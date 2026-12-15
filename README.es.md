@@ -14,7 +14,7 @@ Háblale o escríbele. Tú eliges qué archivos, calendarios y apps puede usar. 
 
 ## Primeros pasos
 
-[**Descargar Faro**](https://github.com/luumlabs/Faro/releases/latest) · Gratis y de código abierto bajo la [AGPL](LICENSE.md). Los proveedores externos pueden cobrar por el uso de sus modelos.
+[**Descargar Faro**](https://github.com/luumlabs/Faro/releases/latest) · [Verifica tu descarga](docs/security-model.es.md#verifica-una-descarga-de-faro) · Gratis y de código abierto bajo la [AGPL](LICENSE.md). Los proveedores externos pueden cobrar por el uso de sus modelos.
 
 | Dispositivo | Descarga | Primer paso |
 | --- | --- | --- |

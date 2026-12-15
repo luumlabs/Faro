@@ -172,3 +172,58 @@ tienes que probar que eres tú.
   tuberías: no hay un socket por el que otro programa pueda colarse.
 
 </details>
+
+## Verifica una descarga de Faro
+
+Abre las [versiones oficiales](https://github.com/luumlabs/Faro/releases). Descarga el archivo para tu dispositivo y la lista `SHA256SUMS` de **la misma versión**. Comprueba el archivo original antes de extraerlo o firmarlo.
+
+### Comprueba un archivo
+
+Desde la carpeta de descargas, ejecuta el comando de tu sistema. Sustituye el nombre del ejemplo por el del archivo que descargaste.
+
+| Sistema | Ejemplo |
+| --- | --- |
+| macOS | `shasum -a 256 Faro-0.2.0-mac.zip` |
+| Linux | `sha256sum Faro-Server-Linux-amd64.tar.gz` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Faro-Android.apk` |
+
+Compara los 64 caracteres hexadecimales con la línea de `SHA256SUMS` que lleva ese mismo nombre. Las mayúsculas y minúsculas son equivalentes. Si los valores difieren, detente y vuelve a descargar ambos archivos. La suma permite comprobar si el archivo coincide con la lista publicada. La firma permite verificar también quién lo firmó.
+
+### Comprueba la app
+
+**Mac.** Descomprime el ZIP. Desde la carpeta que contiene `Faro.app`, ejecuta ambos comandos antes de abrir la app.
+
+```sh
+codesign --verify --deep --strict --verbose=1 Faro.app
+spctl --assess --type execute --verbose Faro.app
+```
+
+Para la versión de GitHub, busca `valid on disk`, `accepted` y `Notarized Developer ID`. Si macOS rechaza la app, mantén Gatekeeper activo y [avísanos en privado](../SECURITY.md).
+
+**Android.** Con las herramientas de compilación del SDK de Android en tu ruta de comandos, comprueba el APK con [apksigner](https://developer.android.com/tools/apksigner).
+
+```sh
+apksigner verify --print-certs Faro-Android.apk
+```
+
+La huella SHA-256 del **certificado de firma** de la versión 0.2.0 es
+`c094dc75c2b0c0bda592a89fd27c8524ee3610e70af3b7389d0197683f1e0218`.
+Esta huella identifica la clave de firma. Cada archivo APK tiene su propia suma de verificación.
+
+**iPhone y iPad.** Comprueba primero el IPA original. [Firmarlo con tu cuenta](mobile-source.es.md) cambia su suma. La versión de GitHub carece de notificaciones push.
+
+**Linux.** Los dos archivos contienen la base de línea de comandos. Elige `amd64` para x86-64 o `arm64` para AArch64. El instalador opcional `install-node` verifica por separado la descarga de Node. Consulta las [opciones para Linux](plataformas.es.md).
+
+### Revisa las herramientas de npm incluidas en 0.2.0
+
+El [archivo de dependencias](../desktop/npm-runtime/package-lock.json) recoge las versiones que distribuye npm. El [script de empaquetado](../desktop/scripts/bundle-npm.py) sustituye las copias de tar, glob, minimatch y node-gyp y aplica el [parche de compatibilidad con tar](../desktop/npm-runtime/npm-11.21.3-tar8.patch). Desde la carpeta que contiene `Faro.app`, comprueba las versiones de la descarga firmada para Mac.
+
+```sh
+dir=Faro.app/Contents/Resources/node/lib/node_modules/npm/node_modules
+for pkg in tar glob minimatch node-gyp; do
+  printf '%s ' "$pkg"
+  plutil -extract version raw -o - "$dir/$pkg/package.json"
+done
+```
+
+Para 0.2.0 deben aparecer tar 8.1.6, glob 14.0.8, minimatch 11.0.11 y node-gyp 13.2.0. Los paquetes portátiles de Linux omiten npm.

@@ -164,3 +164,58 @@ One rule sits under all of it: narrowing what Faro may do is free from anywhere;
   socket for another program to slip into.
 
 </details>
+
+## Verify a Faro download
+
+Start at the [official releases](https://github.com/luumlabs/Faro/releases). Download the file for your device and `SHA256SUMS` from **the same release**. Keep the file in its original form until you have checked it.
+
+### Check a single file
+
+From the download folder, run the command for your system. Replace the example filename with the one you downloaded.
+
+| System | Example |
+| --- | --- |
+| macOS | `shasum -a 256 Faro-0.2.0-mac.zip` |
+| Linux | `sha256sum Faro-Server-Linux-amd64.tar.gz` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Faro-Android.apk` |
+
+Compare all 64 hexadecimal characters with the line for that exact filename in `SHA256SUMS`. Letter case does not matter. If they differ, stop and download both files again. A matching checksum confirms that the file matches the published list. A signature also lets you check who signed it.
+
+### Check the app
+
+**Mac.** Unzip the archive. In the folder containing `Faro.app`, run both commands before opening the app.
+
+```sh
+codesign --verify --deep --strict --verbose=1 Faro.app
+spctl --assess --type execute --verbose Faro.app
+```
+
+For the GitHub release, look for `valid on disk`, `accepted` and `Notarized Developer ID`. If macOS rejects the app, keep Gatekeeper enabled and [report the problem privately](../SECURITY.md).
+
+**Android.** With Android SDK Build Tools on your path, run [apksigner](https://developer.android.com/tools/apksigner) on the APK.
+
+```sh
+apksigner verify --print-certs Faro-Android.apk
+```
+
+The SHA-256 digest of the **signing certificate** for version 0.2.0 is
+`c094dc75c2b0c0bda592a89fd27c8524ee3610e70af3b7389d0197683f1e0218`.
+This fingerprint identifies the signing key. Each APK has its own file checksum.
+
+**iPhone and iPad.** Check the original IPA first. [Signing it yourself](mobile-source.md) changes its checksum. The GitHub edition does not include push notifications.
+
+**Linux.** The two archives contain the command-line base. Choose `amd64` for x86-64 or `arm64` for AArch64. The optional `install-node` script checks the Node download separately. See [Linux options](plataformas.md).
+
+### Inspect the bundled npm tools in 0.2.0
+
+The [build lockfile](../desktop/npm-runtime/package-lock.json) records npm’s upstream dependencies. The [packaging script](../desktop/scripts/bundle-npm.py) replaces the bundled copies of tar, glob, minimatch and node-gyp and applies the [tar compatibility patch](../desktop/npm-runtime/npm-11.21.3-tar8.patch). To inspect the actual versions in the signed Mac download, run this in the folder containing `Faro.app`.
+
+```sh
+dir=Faro.app/Contents/Resources/node/lib/node_modules/npm/node_modules
+for pkg in tar glob minimatch node-gyp; do
+  printf '%s ' "$pkg"
+  plutil -extract version raw -o - "$dir/$pkg/package.json"
+done
+```
+
+For 0.2.0, expect tar 8.1.6, glob 14.0.8, minimatch 11.0.11 and node-gyp 13.2.0. The portable Linux archives omit npm.

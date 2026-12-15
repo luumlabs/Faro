@@ -185,7 +185,7 @@ El iPhone o iPad necesita iOS o iPadOS 18.1 o posterior y una base Faro propia e
 
 Para compilar desde una copia nueva del repositorio público, sigue la [guía comunitaria de Android e iOS](mobile-source.es.md).
 
-1. En el ordenador, descarga `Faro-Mobile-GitHub.ipa` y `SHA256SUMS` de la misma versión. Comprueba el archivo siguiendo las instrucciones de esa versión.
+1. En el ordenador, descarga `Faro-Mobile-GitHub.ipa` y `SHA256SUMS` de la misma versión. [Verifica el archivo con la suma publicada](security-model.es.md#verifica-una-descarga-de-faro) antes de firmarlo.
 2. Una opción para Linux, macOS y Windows es **iloader**. Descarga la versión estable del sitio del proyecto. En Linux necesita `usbmuxd` para reconocer el móvil por USB. [Sitio oficial de iloader](https://iloader.app/)
 3. Conecta el iPhone o iPad por USB, desbloquéalo y acepta **Confiar** si te lo pide. En iloader selecciona el dispositivo, inicia sesión con tu propia cuenta de Apple, pulsa **Importar IPA** y elige el archivo de Faro. La firma vincula esa instalación a tu cuenta.
 4. Para abrir la compilación de desarrollo, activa **Ajustes › Privacidad y seguridad › Modo de desarrollador** y confirma el reinicio si iOS lo solicita. Si aparece «Desarrollador no fiable», autoriza tu propia cuenta en **Ajustes › General › VPN y gestión de dispositivos**.

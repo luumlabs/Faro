@@ -14,7 +14,7 @@ Speak or type. Choose which files, calendars and apps Faro can use. It can watch
 
 ## Get started
 
-[**Download Faro**](https://github.com/luumlabs/Faro/releases/latest) · Free and open source under the [AGPL](LICENSE.md). Hosted models may charge for usage.
+[**Download Faro**](https://github.com/luumlabs/Faro/releases/latest) · [Verify your download](docs/security-model.md#verify-a-faro-download) · Free and open source under the [AGPL](LICENSE.md). Hosted models may charge for usage.
 
 | Device | What to download | First step |
 | --- | --- | --- |

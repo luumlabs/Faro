@@ -181,7 +181,7 @@ Your iPhone or iPad needs iOS or iPadOS 18.1 or later and a running Faro base of
 
 For a fresh checkout of the public repository, follow the [community Android and iOS build instructions](mobile-source.md).
 
-1. On the computer, download `Faro-Mobile-GitHub.ipa` and `SHA256SUMS` from the same release. Follow the checksum instructions in that release to verify the file.
+1. On the computer, download `Faro-Mobile-GitHub.ipa` and `SHA256SUMS` from the same release. [Check the file against the published checksum](security-model.md#verify-a-faro-download) before signing it.
 2. One option for Linux, macOS and Windows is **iloader**. Download the stable version from the project’s site. Linux needs `usbmuxd` to recognize the device over USB. [Official iloader site](https://iloader.app/)
 3. Connect the iPhone or iPad over USB, unlock it and tap **Trust** if prompted. In iloader, select the device, sign in with your own Apple account, choose **Import IPA** and select the Faro file. Signing associates this installation with your account.
 4. To open the development build, enable **Settings › Privacy & Security › Developer Mode** and confirm the restart if iOS asks. If you see “Untrusted Developer”, trust your own account under **Settings › General › VPN & Device Management**.
