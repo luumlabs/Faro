@@ -1,47 +1,106 @@
-"""Stage the pinned npm CLI and its reviewed dependency updates inside the Mac app."""
+"""Build the npm used by Mac and Linux connectors from one reviewed dependency tree."""
+import base64
+import hashlib
 import json
-import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 
+def read_json(file):
+    return json.loads(file.read_text(encoding="utf-8"))
+
+
+def install_source(archive, cli, recipe):
+    # The official distribution includes a private node_modules that ignores
+    # project overrides. Authenticate the archive before parsing it and never
+    # extract those modules, even into the temporary build directory.
+    digest = base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode()
+    if "sha512-" + digest != recipe["npmCli"]["integrity"]:
+        raise ValueError("npm CLI archive integrity mismatch")
+    with tarfile.open(archive, "r:gz") as package:
+        for item in package:
+            path = PurePosixPath(item.name).relative_to("package")
+            if "node_modules" in path.parts or item.isdir():
+                continue
+            if ".." in path.parts or not item.isfile():
+                raise ValueError(f"Unexpected npm archive entry: {item.name}")
+            target = cli / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with package.extractfile(item) as source, target.open("xb") as output:
+                shutil.copyfileobj(source, output)
+            target.chmod(0o755 if item.mode & 0o111 else 0o644)
+    manifest = cli / "package.json"
+    upstream = read_json(manifest)
+    if (upstream["name"] != "npm" or upstream["version"] != recipe["npmCli"]["version"]
+            or upstream["dependencies"].keys() != recipe["dependencies"].keys()):
+        raise ValueError("Review the npm CLI version and direct dependencies")
+    upstream["dependencies"] = recipe["dependencies"]
+    manifest.write_text(json.dumps(upstream, indent=2) + "\n", encoding="utf-8")
+
+
+def checked_versions(recipe, lock):
+    # Include nested copies. A top-level version check misses the modules
+    # resolved by pacote, libnpmdiff or another transitive consumer.
+    if lock["packages"][""]["dependencies"] != recipe["dependencies"]:
+        raise ValueError("npm runtime manifest changed without a new lockfile")
+    expected = {}
+    for path, entry in lock["packages"].items():
+        if not path:
+            continue
+        name = entry.get("name") or path.rsplit("node_modules/", 1)[-1]
+        if (entry.get("inBundle") or not re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", entry.get("integrity", ""))
+                or not entry.get("resolved", "").startswith("https://registry.npmjs.org/")):
+            raise ValueError(f"Unverified npm dependency: {path}")
+        if name in recipe["overrides"] and entry["version"] != recipe["dependencies"][name]:
+            raise ValueError(f"Unexpected nested version of {name} at {path}")
+        expected[path] = (name, entry["version"])
+    return expected
+
+
+def verify_modules(cli, expected):
+    remaining = expected.copy()
+    for manifest in (cli / "node_modules").rglob("package.json"):
+        folder = manifest.parent
+        if folder.parent.name != "node_modules" and not (
+                folder.parent.name.startswith("@") and folder.parent.parent.name == "node_modules"):
+            continue
+        path = folder.relative_to(cli).as_posix()
+        pkg = read_json(manifest)
+        if remaining.pop(path, None) != (pkg["name"], pkg["version"]):
+            raise ValueError(f"Unreviewed npm dependency: {path}")
+    if remaining:
+        raise ValueError(f"Missing npm dependencies: {sorted(remaining)}")
+
+
 def bundle(manifests, destination):
-    # npm itself distributes a private node_modules. Overrides in Faro's workspace
-    # do not update that tree. Keep its replacements and their dependencies together
-    # so resolution from a patched package cannot pick an older npm-bundled module.
-    dependencies = json.loads((manifests / "package.json").read_text())["dependencies"]
+    recipe = read_json(manifests / "package.json")
+    expected = checked_versions(recipe, read_json(manifests / "package-lock.json"))
+    version = recipe["npmCli"]["version"]
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError("Expected an exact npm CLI version")
     with tempfile.TemporaryDirectory(dir=destination.parent) as scratch:
         stage = Path(scratch)
+        archive = stage / "npm.tgz"
+        subprocess.run(["curl", "--disable", "--fail", "--silent", "--show-error", "--retry", "3",
+                        "--proto", "=https", "--max-time", "120", "--output", str(archive),
+                        f"https://registry.npmjs.org/npm/-/npm-{version}.tgz"], check=True)
+        cli = stage / "cli"
+        install_source(archive, cli, recipe)
         for filename in ("package.json", "package-lock.json"):
             shutil.copyfile(manifests / filename, stage / filename)
-        subprocess.run(["npm", "ci", "--workspaces=false", "--ignore-scripts", "--no-audit", "--no-fund"],
-                       cwd=stage, check=True)
-        modules = stage / "node_modules"
-        cli = stage / "cli"
-        (modules / "npm").rename(cli)
-        # npm ci verified the upstream tarball against package-lock. Select its
-        # exact patch and retain a copy of the changes alongside the original licenses.
-        npm_version = json.loads((cli / "package.json").read_text())["version"]
-        patch = manifests / f"npm-{npm_version}-tar8.patch"
+        subprocess.run(["npm", "ci", "--workspaces=false", "--ignore-scripts", "--no-bin-links",
+                        "--include=optional", "--no-audit", "--no-fund"], cwd=stage, check=True)
+        (stage / "node_modules").rename(cli / "node_modules")
+        (cli / "node_modules/.package-lock.json").unlink(missing_ok=True)
+        patch = manifests / f"npm-{version}-tar8.patch"
         subprocess.run(["patch", "-f", "-F", "0", "-p1", "-i", str(patch)], cwd=cli, check=True)
         shutil.copyfile(patch, cli / "FARO-TAR8.patch")
-        shutil.rmtree(modules / ".bin", ignore_errors=True)
-        (modules / ".package-lock.json").unlink(missing_ok=True)
-        patches = cli / "faro-dependencies" / "node_modules"
-        patches.parent.mkdir()
-        modules.rename(patches)
-        for name, version in dependencies.items():
-            if name == "npm":
-                continue
-            replacement = patches / name
-            original = cli / "node_modules" / name
-            if json.loads((replacement / "package.json").read_text())["version"] != version or not original.is_dir():
-                raise ValueError(f"Review npm dependency {name} before packaging")
-            shutil.rmtree(original)
-            original.symlink_to(os.path.relpath(replacement, original.parent), target_is_directory=True)
+        verify_modules(cli, expected)
         cli.rename(destination)
 
 

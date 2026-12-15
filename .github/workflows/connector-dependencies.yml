@@ -1,0 +1,47 @@
+name: Connector dependency audit
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/npm-runtime/**'
+      - 'desktop/scripts/bundle-npm.py'
+      - 'desktop/test/npm_runtime.py'
+      - '.github/workflows/connector-dependencies.yml'
+  pull_request:
+    paths:
+      - 'desktop/npm-runtime/**'
+      - 'desktop/scripts/bundle-npm.py'
+      - 'desktop/test/npm_runtime.py'
+      - '.github/workflows/connector-dependencies.yml'
+  schedule:
+    - cron: '37 10 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: python3 -B desktop/test/npm_runtime.py
+      - name: Audit the locked modules
+        working-directory: desktop/npm-runtime
+        run: npm audit --workspaces=false --audit-level=low
+      # The CLI comes from a verified source archive, separately from npm ci.
+      - name: Check the CLI itself against GitHub advisories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -er '.npmCli.version' desktop/npm-runtime/package.json)
+          gh api --method GET /advisories -f ecosystem=npm -f "affects=npm@$version" > "$RUNNER_TEMP/npm-advisories.json"
+          jq -r '.[].html_url' "$RUNNER_TEMP/npm-advisories.json"
+          jq -e 'type == "array" and length == 0' "$RUNNER_TEMP/npm-advisories.json"

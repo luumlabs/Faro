@@ -427,6 +427,17 @@ jobs:
       - name: Type check
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run typecheck
+      - name: Build and exercise the Mac connector runtime
+        run: |
+          runtime="$(mktemp -d)"
+          mkdir -p "$runtime/bin" "$runtime/lib/node_modules" "$runtime/server"
+          cli="$runtime/lib/node_modules/npm"
+          python3 -B desktop/scripts/bundle-npm.py desktop/npm-runtime "$cli"
+          python3 -B desktop/scripts/stage-npm.py "$cli/node_modules" "$runtime/server"
+          node server/scripts/clean-package-metadata.mjs "$runtime/lib/node_modules" "$runtime/server"
+          ln -s "$cli/bin/npm-cli.js" "$runtime/bin/npm"
+          ln -s "$cli/bin/npx-cli.js" "$runtime/bin/npx"
+          PATH="$runtime/bin:$PATH" HOME="$runtime" sh server/scripts/test-connector-npm.sh
       - name: Decode both README videos, soundtrack and images
         run: swift -swift-version 6 scripts/check-previews.swift
       - name: Untranslated text

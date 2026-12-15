@@ -208,7 +208,9 @@ This fingerprint identifies the signing key. Each APK has its own file checksum.
 
 ### Inspect the bundled npm tools in 0.2.0
 
-The [build lockfile](../desktop/npm-runtime/package-lock.json) records npm’s upstream dependencies. The [packaging script](../desktop/scripts/bundle-npm.py) replaces the bundled copies of tar, glob, minimatch and node-gyp and applies the [tar compatibility patch](../desktop/npm-runtime/npm-11.21.3-tar8.patch). To inspect the actual versions in the signed Mac download, run this in the folder containing `Faro.app`.
+For new Mac and Linux container builds, the [packager](../desktop/scripts/bundle-npm.py) verifies npm’s SHA-512 digest against the [recipe](../desktop/npm-runtime/package.json) and skips its private dependency tree. It installs the [locked dependencies](../desktop/npm-runtime/package-lock.json) with lifecycle scripts disabled, applies the [tar compatibility patch](../desktop/npm-runtime/npm-11.21.3-tar8.patch) and checks every installed package against the lockfile, including nested copies.
+
+The signed 0.2.0 build replaced four packages after installation. To inspect the actual versions in the signed Mac download, run this in the folder containing `Faro.app`.
 
 ```sh
 dir=Faro.app/Contents/Resources/node/lib/node_modules/npm/node_modules

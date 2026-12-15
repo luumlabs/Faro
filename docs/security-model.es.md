@@ -216,7 +216,9 @@ Esta huella identifica la clave de firma. Cada archivo APK tiene su propia suma 
 
 ### Revisa las herramientas de npm incluidas en 0.2.0
 
-El [archivo de dependencias](../desktop/npm-runtime/package-lock.json) recoge las versiones que distribuye npm. El [script de empaquetado](../desktop/scripts/bundle-npm.py) sustituye las copias de tar, glob, minimatch y node-gyp y aplica el [parche de compatibilidad con tar](../desktop/npm-runtime/npm-11.21.3-tar8.patch). Desde la carpeta que contiene `Faro.app`, comprueba las versiones de la descarga firmada para Mac.
+En las nuevas compilaciones para Mac y los contenedores de Linux, el [empaquetador](../desktop/scripts/bundle-npm.py) verifica la huella SHA-512 de npm con la [configuración del proyecto](../desktop/npm-runtime/package.json) y omite las dependencias internas que trae npm. Instala las [versiones fijadas](../desktop/npm-runtime/package-lock.json) con los scripts de instalación desactivados, aplica el [parche de compatibilidad con tar](../desktop/npm-runtime/npm-11.21.3-tar8.patch) y contrasta cada paquete instalado con el archivo de dependencias, incluidas las copias anidadas.
+
+La versión firmada 0.2.0 sustituyó cuatro paquetes después de instalarlos. Desde la carpeta que contiene `Faro.app`, comprueba las versiones de la descarga firmada para Mac.
 
 ```sh
 dir=Faro.app/Contents/Resources/node/lib/node_modules/npm/node_modules

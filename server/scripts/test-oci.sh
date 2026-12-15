@@ -89,9 +89,10 @@ docker exec -i "$container" node -e '
   const assert = require("node:assert/strict")
   const fs = require("node:fs")
   const root = "/usr/local/lib/node_modules/npm"
-  const { dependencies } = JSON.parse(fs.readFileSync(0, "utf8"))
+  const { dependencies, npmCli } = JSON.parse(fs.readFileSync(0, "utf8"))
+  assert.equal(require(root + "/package.json").version, npmCli.version, "npm")
   for (const [name, version] of Object.entries(dependencies)) {
-    const dir = name === "npm" ? root : root + "/node_modules/" + name
+    const dir = root + "/node_modules/" + name
     assert.equal(require(dir + "/package.json").version, version, name)
   }
 ' < "$(dirname "$0")/../../desktop/npm-runtime/package.json"
@@ -100,21 +101,8 @@ docker exec -i "$container" sh -eu <<'SH'
 for tool in cc make patch; do
   if command -v "$tool" >/dev/null; then echo "Unexpected build tool: $tool" >&2; exit 1; fi
 done
-# Connectors execute from the data volume. The container temporary mount is noexec.
-fixture=$(mktemp -d "$HOME/npm-connector.XXXXXX")
-trap 'rm -rf "$fixture"' EXIT
-export npm_config_cache="$fixture/cache" npm_config_offline=true npm_config_audit=false npm_config_fund=false
-mkdir "$fixture/package" "$fixture/consumer"
-cd "$fixture/package"
-printf '%s\n' '{"name":"faro-oci-connector","version":"1.0.0","bin":{"oci-connect":"cli.js"}}' > package.json
-printf '%s\n' '#!/usr/bin/env node' 'console.log("oci-connector-ok")' > cli.js
-npm pack --silent --pack-destination "$fixture"
-cd "$fixture/consumer"
-printf '%s\n' '{"name":"local-consumer","version":"1.0.0","private":true}' > package.json
-npm install --ignore-scripts ../faro-oci-connector-1.0.0.tgz
-npm ci --ignore-scripts
-test "$(npx --offline -- oci-connect)" = oci-connector-ok
 SH
+docker exec -i "$container" sh -eu < "$(dirname "$0")/test-connector-npm.sh"
 sh "$(dirname "$0")/test-phone-photo.sh" docker exec -i "$container"
 base=$(id_of_base)
 [[ "$base" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
