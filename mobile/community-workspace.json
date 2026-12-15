@@ -24,6 +24,6 @@
   "scripts": {
     "setup": "node mobile/scripts/prepare-community-lock.mjs && npm ci --ignore-scripts --no-audit --no-fund"
   },
-  "faroDependencyDigest": "7606afe26a38a3ddf6af02d6e8e40a01094fc2c86cf67e424d6d62befa1a2ac8",
+  "faroDependencyDigest": "e3a0f455bd9535da9db5ef6b4086627e87e81a3d8bef95ecc9c392695d382714",
   "faroRegistrySnapshot": "2026-12-09T15:46:24Z"
 }
