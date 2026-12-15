@@ -22,6 +22,8 @@ Hice Faro para mí. Quería dejarle un encargo en la Mac y ver cómo iba desde e
 
 **Al día siguiente, abre la Bitácora.** Ahí ves qué necesita tu atención, qué sigue en marcha y qué tienes hoy en la agenda. Toca una cita vinculada para retomar la conversación. Puedes pedirle a Faro que vigile un precio o esté pendiente de una respuesta y decirle a qué horas prefieres que te deje tranquilo.
 
+[¿Qué merece despertarte?](https://luumlabs.github.io/Faro/Faro-Codex.mp4) En 43 segundos, sigue un viaje de ejemplo en Faro y mira cómo [probamos las horas de silencio](server/test/proactividad-profundidad.test.ts#L270-L306).
+
 ![La Bitácora con un aviso para salir antes hacia el aeropuerto, una búsqueda de seguro de viaje en curso y la agenda de hoy.](.github/media/preview/logbook-es.gif)
 
 [Cómo funcionan las sesiones](docs/features.es.md#sesiones-y-revisiones) · [Agentes y encargos largos](docs/features.es.md#encargos-largos-y-control) · [Vigilancias, horarios y límites](docs/features.es.md)
@@ -57,7 +59,7 @@ Empieza con **una base**. Ahí se guardan tus conversaciones y se ejecutan los e
 | Android 7+ | [APK firmado](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Android.apk) | Instala el APK y empareja el móvil con una base encendida. |
 | iPhone y iPad · iOS/iPadOS 18.1+ | [IPA de la comunidad](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Mobile-GitHub.ipa) | [Firma el IPA con tu cuenta](docs/building.es.md#instalar-el-ipa-de-github) antes de instalarla. Esta edición no incluye avisos push. |
 
-[Última versión](https://github.com/luumlabs/Faro/releases/latest) · [Verificar una descarga](docs/security-model.es.md#verifica-una-descarga-de-faro) · [Emparejar un dispositivo](docs/building.es.md#emparejar-con-la-base) · [Compilar para móvil](docs/mobile-source.es.md) · [Ayuda](https://luumlabs.github.io/faro-support/index.html)
+[Última versión](https://github.com/luumlabs/Faro/releases/latest) · [Verificar una descarga](docs/security-model.es.md#verifica-una-descarga-de-faro) · [Emparejar un dispositivo](docs/building.es.md#emparejar-con-la-base) · [Compilar para móvil](docs/mobile-source.es.md) · [Ayuda](https://luumlabs.github.io/Faro/index.html) · [Política de privacidad](https://luumlabs.github.io/Faro/privacidad.html)
 
 ## ¿Qué se queda en mi equipo?
 

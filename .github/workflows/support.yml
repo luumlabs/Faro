@@ -1,0 +1,51 @@
+name: Support and privacy pages
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/support/**
+      - .github/workflows/support.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: support-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/support
+      - name: Stage the public help site
+        run: |
+          mkdir -p "$RUNNER_TEMP/support"
+          cp docs/support/{index.html,support.html,privacy.html,privacidad.html,faro.css,light.webp,dark.webp} "$RUNNER_TEMP/support/"
+      # A release outage must not take the privacy policy offline.
+      - name: Include the verified demo
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 --max-time 60 --proto '=https' \
+            https://github.com/luumlabs/Faro/releases/download/v0.2.0/Faro-Codex.mp4 -o Faro-Codex.mp4
+          echo 'a71ac73bea9d98f73555f32a0a758c7c29c0dc9f9a9e473c25c10d42d41ed204  Faro-Codex.mp4' | sha256sum -c -
+          mv Faro-Codex.mp4 support/
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/support
+      - id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

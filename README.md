@@ -22,6 +22,8 @@ I built Faro for myself. I wanted to leave a task running on my Mac and check on
 
 **Come back tomorrow.** The Logbook shows what needs you, what’s still running and what’s on your calendar. Open a matching appointment to resume the conversation. Ask Faro to watch for a reply or a price change and tell it when to leave you alone.
 
+[What should wake you up?](https://luumlabs.github.io/Faro/Faro-Codex.mp4) This 43-second film follows a sample trip through Faro and shows how we [test quiet hours](server/test/proactividad-profundidad.test.ts#L270-L306).
+
 ![The Logbook shows a reminder to leave early for the airport, a travel insurance search in progress and today’s appointments.](.github/media/preview/logbook-en.gif)
 
 [How sessions work](docs/features.md#sessions-and-reviews) · [Helpers and long jobs](docs/features.md#long-jobs-and-handing-over-control) · [Watches, quiet hours and limits](docs/features.md)
@@ -57,7 +59,7 @@ Start with **one base**. It holds your conversations and runs the work. A phone 
 | Android 7+ | [Signed APK](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Android.apk) | Install the APK. Generate a pairing code on your base. |
 | iPhone and iPad · iOS/iPadOS 18.1+ | [Community IPA](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Mobile-GitHub.ipa) | [Sign the IPA yourself](docs/building.md#install-the-github-ipa) before installing. This edition has no push notifications. |
 
-[Latest release](https://github.com/luumlabs/Faro/releases/latest) · [Verify a download](docs/security-model.md#verify-a-faro-download) · [Pair a device](docs/building.md#pair-with-your-base) · [Build mobile from source](docs/mobile-source.md) · [Help](https://luumlabs.github.io/faro-support/support.html)
+[Latest release](https://github.com/luumlabs/Faro/releases/latest) · [Verify a download](docs/security-model.md#verify-a-faro-download) · [Pair a device](docs/building.md#pair-with-your-base) · [Build mobile from source](docs/mobile-source.md) · [Help](https://luumlabs.github.io/Faro/support.html) · [Privacy policy](https://luumlabs.github.io/Faro/privacy.html)
 
 ## What stays on my computer?
 

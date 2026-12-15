@@ -41,8 +41,17 @@ DerivedData/
 # Personal signing (team id, bundle id): each Mac keeps its own (see mobile/ios/App/Signing.example.xcconfig)
 *.local.xcconfig
 
-# Your own local notes and reviews: kept out of the repository. Only the guides the READMEs link to are in it, by name.
+# Your own local notes and reviews: kept out of the repository. Track only the published guides and support site files.
 docs/*
+!docs/support/
+docs/support/*
+!docs/support/dark.webp
+!docs/support/faro.css
+!docs/support/index.html
+!docs/support/light.webp
+!docs/support/privacidad.html
+!docs/support/privacy.html
+!docs/support/support.html
 !docs/building.md
 !docs/building.es.md
 !docs/mobile-source.md
