@@ -2,7 +2,7 @@
 
 <p align="center"><strong>Un asistente personal con IA que vive en tu Mac o servidor Linux.</strong></p>
 
-<p align="center"><a href="README.md" lang="en">English</a> · <a href=".github/media/preview/faro-es.mp4?raw=1">Ver el vídeo · 20 s</a> · <a href="#primeros-pasos">Empezar</a></p>
+<p align="center"><a href="README.md" lang="en">English</a> · <a href=".github/media/preview/faro-es.mp4?raw=1">Ver el vídeo · 20 s</a> · <a href="https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-launch.mp4">Recorrido en inglés · 60 s</a> · <a href="#primeros-pasos">Empezar</a></p>
 
 Pregúntale a Faro a qué hora sale tu tren. Camino de la estación, abre el viaje en la Bitácora del móvil y toca **Retomar**. Puedes preguntarle si llegas a comer con Julia. Faro consulta las dos citas sin que tengas que volver a contarle el viaje.
 

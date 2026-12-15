@@ -337,7 +337,7 @@ const server = createServer((req, res) => {
     console.log(`[corto] ${req.url} last=${last?.role} tools=${(body.tools ?? []).length} ran=${ran} «${t.slice(0, 70).replace(/\n/g, ' ')}»`)
     // Quien interpreta la confianza de compras espera JSON y nada más.
     if (sys.includes('confianza de compras')) return sse(res, [chunk({ role: 'assistant', content: JSON.stringify({ decision: 'none', reply: SAY.done }) }), chunk({}, 'stop')])
-    if (sys.includes('Organizas conversaciones por su significado')) {
+    if (sys.includes('Propones a la persona dónde le resultaría más útil continuar')) {
       const result = review(textOf(msgs[lastUserAt]))
       return sse(res, [chunk({ role: 'assistant', content: JSON.stringify(result) }), chunk({}, 'stop')])
     }

@@ -2,7 +2,7 @@
 
 <p align="center"><strong>A personal AI assistant that runs on your Mac or Linux server.</strong></p>
 
-<p align="center"><a href="README.es.md" lang="es">Español</a> · <a href=".github/media/preview/faro-en.mp4?raw=1">Watch the film · 20s</a> · <a href="#get-started">Get started</a></p>
+<p align="center"><a href="README.es.md" lang="es">Español</a> · <a href=".github/media/preview/faro-en.mp4?raw=1">Watch the film · 20s</a> · <a href="https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-launch.mp4">Full tour · 60s</a> · <a href="#get-started">Get started</a></p>
 
 Ask Faro when your train leaves. On the way to the station, open the trip in your Logbook and tap **Resume**. Ask if you’ll make it to lunch. Faro can check both appointments without making you explain the trip again.
 
