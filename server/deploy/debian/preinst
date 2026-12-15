@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+# dpkg resolves the archive's group name on this host when it unpacks the helper.
+case "$1" in install|upgrade)
+    getent group faro-sandbox >/dev/null || addgroup --system --quiet faro-sandbox
+esac

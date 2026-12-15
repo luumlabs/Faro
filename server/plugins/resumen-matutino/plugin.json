@@ -1,0 +1,8 @@
+{
+  "name": "Resumen de la mañana",
+  "description": "Cómo preparar un resumen matutino breve y útil.",
+  "glyph": "sun",
+  "createdBy": "faro",
+  "instructions": "Resumen matutino: reúne solo datos disponibles (calendar_events de hoy, recordatorios, clima local y correo importante). En brief_publish pon headline (frase cálida de tú con lo esencial), agenda (HH:MM), needs_you (hasta 3 decisiones o respuestas necesarias), proposals (hasta 2 ayudas concretas de hoy, pregunta de tú ≤90 caracteres y acción si acepta, sin mantenimiento de Faro ni de la Mac) y weather si consta. Luego un solo notify_user normal de una línea. Sin novedades, dilo en el titular. No inventes.",
+  "tools": []
+}

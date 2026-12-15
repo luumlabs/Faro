@@ -1,0 +1,44 @@
+.privacy-open, .privacy-sheet button {
+  min-height: 44px;
+  color: var(--ink-soft);
+  font-size: .9rem;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+.privacy-open:focus-visible, .privacy-sheet button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.privacy-sheet, .wl-step > .privacy-sheet {
+  margin: auto;
+  padding: 0;
+  width: min(33rem, calc(100% - 2rem));
+  max-height: min(42rem, calc(100dvh - var(--safe-top) - var(--safe-bottom) - 2rem));
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  background: var(--paper);
+  text-align: start;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  animation: none;
+}
+.privacy-sheet::backdrop { background: rgb(0 0 0 / .32); }
+.privacy-sheet > header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .5rem 1.25rem;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.privacy-sheet > header h2 { font-size: 1.06rem; line-height: 1.35; margin: 0; }
+.privacy-sheet > section { padding: 0 1.25rem 1.5rem; user-select: text; -webkit-user-select: text; }
+.privacy-sheet h3 { margin: 1.25rem 0 .35rem; font-size: 1rem; font-weight: 600; }
+.privacy-sheet p { margin: 0; color: var(--ink-soft); font-size: .94rem; line-height: 1.55; }

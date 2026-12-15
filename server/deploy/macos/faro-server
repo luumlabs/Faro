@@ -1,0 +1,18 @@
+#!/bin/sh
+# Run from the extracted distribution or the signed Mac app's Resources.
+set -eu
+entry=$0
+while [ -L "$entry" ]; do
+  target=$(readlink "$entry")
+  case "$target" in /*) entry=$target ;; *) entry=$(dirname "$entry")/$target ;; esac
+done
+runtime=$(CDPATH= cd -P -- "$(dirname "$entry")/.." && pwd)
+export FARO_TSNET_BIN="${FARO_TSNET_BIN:-$runtime/bin/faro-tsnet}"
+# An installed base never answers pages on Vite's development port (api/http.ts ALLOWED_ORIGINS, api/ws.ts originAllowed),
+# however it is started: by launchd, by the Mac app or by hand.
+export FARO_PACKAGED=1
+export PATH="$runtime/node/bin:$PATH"
+if [ "$#" -eq 2 ] && [ "$1" = claude ] && [ "$2" = login ]; then
+  exec "$runtime/bin/claude-login.command"
+fi
+exec "$runtime/node/bin/node" "$runtime/server/dist/faro-server.js" "$@"

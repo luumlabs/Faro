@@ -1,0 +1,16 @@
+[Unit]
+Description=Faro sandbox namespace requests
+ConditionSecurity=apparmor
+ConditionPathExists=/etc/apparmor.d/faro-sandbox
+
+[Socket]
+ListenStream=/run/faro-sandbox.socket
+SocketUser=root
+SocketGroup=faro-sandbox
+SocketMode=0660
+Accept=yes
+MaxConnections=64
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

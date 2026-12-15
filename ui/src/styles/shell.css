@@ -1,0 +1,361 @@
+/*
+ * El armazón: una sola franja arriba y nada más. En el centro, los dos lugares; a sus lados, lo del lugar que está
+ * delante (en Faro: de qué conversación se trata y la lámpara del modelo) y el ajuste. En el iPhone los dos lugares
+ * bajan a una barra compacta.
+ */
+.app {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  --bar: 56px;
+  --top: calc(var(--bar) + var(--safe-top));
+}
+/* La franja flota sobre el papel: lo de debajo (el cielo de la Bitácora) llega hasta el borde de la ventana. */
+.top {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  height: var(--bar);
+  padding: var(--safe-top) max(10px, var(--safe-right)) 0 max(14px, var(--safe-left));
+  box-sizing: content-box;
+}
+.app[data-place='bitacora'][data-scrolled] .top::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--paper);
+  box-shadow: 0 1px var(--line);
+}
+.base-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-soft);
+  font: 500 .75rem/1.2 var(--sans);
+  white-space: nowrap;
+  pointer-events: auto;
+  min-height: 44px;
+  -webkit-app-region: no-drag;
+}
+.base-link:disabled { opacity: 1; cursor: default; }
+.base-link::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lamp);
+}
+.base-link[data-state='live']::before { background: #369674; }
+.base-link[data-state='away']::before { background: #d46a53; }
+.base-link:enabled { text-decoration: underline; text-underline-offset: 3px; }
+/*
+ * Los dos lados. Cada uno lleva lo suyo (`.top-slot`, que pone el lugar de delante: ui/TopSlots.tsx) y un tramo vacío
+ * (`.top-drag`) por el que se arrastra la ventana de la Mac. Nunca la franja entera: una zona de arrastre se come los
+ * clics de todo lo que tapa, y los velos de la franja (::before, ::after) la heredarían.
+ */
+.top-side {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+.top-right {
+  justify-content: flex-end;
+}
+.top-slot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.top-slot:empty {
+  display: none;
+}
+.top-drag {
+  flex: 1 1 12px;
+  align-self: stretch;
+  min-width: 12px;
+  -webkit-app-region: drag;
+}
+/* El sitio de los tres botones de la ventana en la Mac: también se arrastra por ahí. */
+.top-lights {
+  flex: none;
+  width: 68px;
+  min-width: 68px;
+}
+.top .places,
+.top .corner,
+.top-slot {
+  -webkit-app-region: no-drag;
+}
+
+.places {
+  --pad: 4px;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 17.5rem;
+  max-width: 100%;
+  padding: var(--pad);
+  border-radius: 999px;
+  background: var(--paper-sunk);
+  box-shadow: var(--edge);
+}
+.places::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: var(--pad) auto var(--pad) var(--pad);
+  width: calc(50% - var(--pad));
+  border-radius: 999px;
+  background: var(--paper-raised);
+  box-shadow: 0 1px 3px rgb(var(--shade) / .1);
+  transition: transform 180ms var(--ease-out);
+}
+.places[data-place='faro']::before { transform: translateX(100%); }
+.place {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 10px;
+  font: 550 0.8125rem/1.22 var(--sans);
+  white-space: nowrap;
+  color: var(--ink);
+  border-radius: 999px;
+  touch-action: manipulation;
+  transition:
+    color var(--quick) var(--ease),
+    transform var(--tap) var(--spring);
+}
+.place:has(.place-count) { gap: 5px; }
+.place-mark {
+  position: relative;
+  display: grid;
+  flex: none;
+}
+.place-art {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  opacity: 0.7;
+  transition:
+    opacity var(--quick) var(--ease),
+    transform var(--fluid) var(--spring);
+}
+.place-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.place[aria-current='page'] {
+  font-weight: 650;
+}
+.place[aria-current='page'] .place-art {
+  color: var(--ink);
+}
+.place[aria-current='page'],
+.place:hover {
+  color: var(--ink);
+}
+.place:hover .place-art {
+  opacity: 0.9;
+}
+.place[aria-current='page'] .place-art {
+  opacity: 1;
+  transform: scale(1.06);
+}
+.place:active {
+  transform: scale(0.96);
+}
+.place:focus-visible {
+  outline: 2px solid var(--lamp);
+  outline-offset: -3px;
+}
+/* El recuento completo está en el nombre accesible; el punto móvil deja sitio a la palabra y al arte. */
+.place-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.125rem;
+  height: 1.125rem;
+  padding: 0 4px;
+  font: 650 0.625rem/1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--paper);
+  background: var(--lamp-ink);
+  border-radius: 999px;
+}
+@media (forced-colors: active) {
+  .places { border: 1px solid ButtonText; }
+  .place[aria-current='page'] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .place:focus-visible { outline-style: dashed; }
+  :root .places {
+    background: ButtonFace;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* El ajuste: un botón redondo y callado en su esquina. */
+.corner {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  color: var(--ink-faint);
+  border-radius: 999px;
+  transition:
+    color var(--quick) var(--spring),
+    background var(--quick) var(--spring),
+    transform var(--quick) var(--spring);
+}
+.corner:hover,
+.corner[aria-expanded='true'] {
+  color: var(--ink);
+  background: var(--line);
+}
+.corner:hover svg {
+  transform: rotate(12deg);
+}
+.corner svg {
+  transition: transform var(--calm) var(--spring);
+}
+.corner:active {
+  transform: scale(0.96);
+}
+
+.stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+/* Cada lugar es la pantalla de una app, no una página: entrada fluida y limpia al cambiar de vista. */
+.view {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overscroll-behavior: none;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--enter-dir, 1) * 10px), 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* En el chat solo desliza .thread: .view nunca crea un segundo contenedor desplazable alrededor de .chat
+   (en iOS WKWebView un contenedor padre con overflow-y: auto podía desplazarse al arrastrar una selección hasta el final). */
+.view:has(> .chat) {
+  overflow: clip;
+}
+.view::-webkit-scrollbar {
+  display: none;
+}
+/* Keep the scroll positions while hidden. Only the two view surfaces move during a switch. */
+.app[inert]:not([data-reconnecting]), .view[data-view-state='hidden'] {
+  visibility: hidden;
+  pointer-events: none;
+}
+.view[inert] *, .view[data-view-state='hidden'] { animation-play-state: paused !important; }
+.view[data-view-state='active'] {
+  z-index: 2;
+  animation: view-in 200ms var(--ease-out) backwards;
+}
+.view[data-view-state='leaving'] {
+  z-index: 1;
+  pointer-events: none;
+  animation: view-out 150ms ease-out forwards;
+}
+@keyframes view-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .places::before, .place, .place-art, .corner, .corner svg { transition: none; }
+  .view[data-view-state] { animation: none; }
+  .view[data-view-state='leaving'] { visibility: hidden; }
+}
+.column {
+  width: min(100%, var(--measure));
+  margin: 0 auto;
+  padding: 0 var(--gutter) calc(96px + var(--safe-bottom));
+}
+
+/*
+ * El iPhone: los dos lugares bajan a una barra compacta; arriba queda lo del lugar (a la izquierda) y el
+ * ajuste (a la derecha), en una fila que solo ocupa lo que lleva: el resto es de la página.
+ */
+@media (max-width: 720px) {
+  .app {
+    --bar: 46px;
+  }
+  .top {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px;
+    pointer-events: none;
+  }
+  .top-slot,
+  .top .corner {
+    pointer-events: auto;
+  }
+  .top .places {
+    display: none;
+  }
+  .top-drag {
+    display: none;
+  }
+  .top-left .top-slot {
+    flex: 1;
+  }
+  .dock {
+    position: fixed;
+    z-index: 20;
+    inset-inline: 0;
+    margin-inline: auto;
+    bottom: calc(12px + var(--safe-bottom));
+    width: min(15rem, calc(100% - 28px));
+  }
+  .dock .place {
+    gap: 6px;
+    min-height: 44px;
+    padding: 6px 8px;
+  }
+  .dock .place-art {
+    width: 22px;
+    height: 22px;
+  }
+  .dock .place-count {
+    position: absolute;
+    inset: 8px 8px auto auto;
+    min-width: 0;
+    width: 5px;
+    height: 5px;
+    padding: 0;
+    font-size: 0;
+    pointer-events: none;
+  }
+}
+@media (pointer: coarse) {
+  /* Los lugares de arriba (el iPad) crecen a 44 puntos sin moverse de su sitio. */
+  .top .place { min-height: 44px; }
+  .corner { width: 44px; height: 44px; }
+}
+@media (min-width: 721px) {
+  .dock {
+    display: none;
+  }
+}

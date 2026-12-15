@@ -1,0 +1,5 @@
+Faro Mobile necesita una base propia encendida. Puedes usar una Mac con Apple silicon o un PC o servidor Linux con Faro Server instalado. Tus conversaciones se guardan en esa base y Faro trabaja desde allí. Tu iPhone o iPad se conecta por tu red privada.
+
+Escanea el código de tu base para retomar el mismo chat desde el móvil, ver en la Bitácora qué hizo Faro y responder cuando algo necesite tu atención.
+
+Faro Mobile es gratis. El chat, la Bitácora, las tareas y los avisos están incluidos. Empareja tu base para empezar.

@@ -1,0 +1,606 @@
+/*
+ * En vivo: lo que Faro hace en su navegador o en la Mac, visto desde la conversación (chat/Live.tsx, chat/Handoff.tsx).
+ *
+ * Nada de esto es un panel: es una imagen quieta sobre el papel, con un borde de un pelo, y unas pocas palabras.
+ */
+
+/* ── Bajo la línea de lo que hace: la imagen de su navegador (o de la app), sola, del ancho de la columna ── */
+.work-open {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  min-width: 0;
+  width: 100%;
+}
+/* Ocupa la columna entera (en el teléfono, la pantalla menos los márgenes) y nunca se sale de ella. */
+.live-turn {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  margin: 4px 0 6px;
+  animation: appear var(--calm) var(--ease) both;
+}
+/* Abierta otra vez enseguida (una marca bajó la línea del turno, Faro volvió a su navegador): es la misma ventana,
+   no vuelve a aparecer. */
+.live-turn.kept {
+  animation: none;
+}
+/* La otra superficie, lista y fuera de la vista en la misma caja: Faro acaba de pasar a ella y su primera imagen viene
+   de camino, o acaba de dejarla y puede volver enseguida (chat/Live.tsx LiveView). No ocupa sitio, no se ve, no se
+   toca. */
+.live-turn > .live.rest {
+  position: absolute;
+  inset: 0 0 auto;
+  visibility: hidden;
+  pointer-events: none;
+}
+/* Cuando Faro deja de usar su navegador o la app, la imagen se pliega despacio sobre sí misma y se va: lo de abajo
+   sube con ella, sin salto (el hilo guarda su sitio: chat/follow.ts). Solo mientras se pliega se recorta: entera,
+   su cabecera sigue pudiendo pegarse arriba. */
+.live-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  width: 100%;
+  min-width: 0;
+  transition:
+    grid-template-rows var(--calm) var(--ease),
+    opacity var(--calm) var(--ease);
+}
+.live-fold.away {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+.live-fold.away > .live-turn {
+  min-height: 0;
+  margin-block: 0;
+  overflow: hidden;
+}
+/* Dentro del turno la imagen ya está: al tomar el control no vuelve a aparecer, se queda. */
+.live-turn .live {
+  margin-top: 0;
+  animation: none;
+}
+/* Sobre el papel del hilo (no el de una tarjeta), la cabecera se pega con el color del papel, y tapa también la
+   franja que queda entre ella y el borde de arriba del hilo: la página no asoma por encima de su nombre. */
+.live-turn .live-head.stuck {
+  margin: 0;
+  padding: 4px 0 6px;
+  background: var(--paper);
+}
+/* …y la línea de lo que hace, que está justo encima cuando nada se ha movido, se pinta sobre esa franja. */
+.work > .work-line {
+  position: relative;
+  z-index: 3;
+}
+.live-turn .live-head.stuck::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 28px;
+  background: var(--paper);
+}
+/* Lo único que se pulsa bajo la imagen: tomar el control, o devolverlo. */
+.live-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-width: 0;
+}
+.live-acts-say {
+  min-width: 0;
+  font: var(--t-small);
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+.live-turn .ask-error {
+  margin-top: 0;
+}
+/* De quién es la página: una línea de Faro en el borde de arriba, fuera de la imagen (la página no puede pintar
+   encima ni imitarla). El dominio propio va en tinta fuerte y nunca se corta por la derecha: lo largo se recorta por
+   la izquierda (components/site.ts) y, si aun así no cabe, parte la línea en vez de esconderse. */
+.live-site {
+  min-width: 0;
+  font: var(--t-small);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.live-site strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+/* «Ventana emergente de …», tras el sitio de la propia ventana: en la cabecera, donde nunca tapa la página. */
+.live-popup {
+  color: var(--ink-soft);
+}
+.live-popup::before {
+  content: ' · ';
+}
+/* La cabecera de la página: de quién es y, mientras ella la maneja, lo poco que puede hacerle (como la barra de un
+   navegador, encima). Entonces se queda a la vista mientras el hilo se mueve (el teclado del teléfono sube el punto
+   que tocó): pegada bajo el desvanecido de arriba del hilo, sobre el papel de la tarjeta. */
+.live-head {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.live-head.stuck {
+  position: sticky;
+  top: 28px;
+  z-index: 2;
+  margin: 0 -8px;
+  padding: 5px 8px 6px;
+  background: var(--paper-raised);
+  box-shadow: 0 1px 0 var(--line);
+}
+/* Dónde está la mano de Faro: un aro de luz sobre la imagen, nunca parte de la página. */
+/* El puntero de Faro sobre la imagen: una flecha en su luz, con la punta justo en el punto. */
+.live-hand {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  transition:
+    left var(--quick) var(--ease),
+    top var(--quick) var(--ease);
+}
+.live-hand svg {
+  position: absolute;
+  left: -2px;
+  top: -1.5px;
+  overflow: visible;
+  fill: var(--lamp);
+  stroke: var(--paper-raised);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.3));
+}
+/* Donde pulsa se abre un anillo: tan deprisa como va la mano, que un modelo rápido pulsa varias veces por segundo. */
+.live-hand::before {
+  content: '';
+  position: absolute;
+  left: -11px;
+  top: -11px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--lamp);
+  opacity: 0;
+  transform: scale(0.4);
+  transition:
+    opacity var(--quick) var(--ease),
+    transform var(--quick) var(--ease);
+}
+.live-hand.down::before {
+  opacity: 0.7;
+  transform: scale(1);
+}
+
+/* ── El escenario: la página (o la ventana de la Mac), vista mientras Faro trabaja y en sus manos cuando la toma ── */
+.live {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  min-width: 0;
+  animation: appear var(--calm) var(--ease) both;
+}
+.live-stage {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  min-height: 120px;
+  overflow: hidden;
+  border-radius: var(--r-s);
+  background: var(--paper-sunk);
+  box-shadow: 0 0 0 1px var(--line-strong);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: box-shadow var(--quick) var(--ease);
+}
+/* La imagen con su propia forma: tan ancha como la columna, nunca más alta que la pantalla, y sin estirarse más
+   allá de su tamaño. La caja que la envuelve se ciñe a ella, así la mano de Faro cae donde está en la página. */
+.live-pic {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+}
+.live-stage img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 76svh;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+/* En el teléfono, cuando ella la maneja, la página se dibuja al tamaño de esta caja (se lo dice al navegador). */
+.live-stage.phone {
+  height: clamp(320px, 45svh, 480px);
+}
+.ask .live-stage.phone {
+  margin: 0 -8px;
+}
+.live-stage.phone .live-pic {
+  width: 100%;
+  height: 100%;
+}
+/* …y la caja toma el sitio que el hilo tiene de verdad: lo que la envuelve (el turno en marcha, o la tarjeta de
+   «Te toca») mide lo que el hilo deja ver con el teclado abajo (--live-room, que mide chat/Live.tsx) menos su
+   desvanecido de arriba, donde se pega la cabecera de la página, y su margen de abajo, sobre la pluma; la página se
+   queda con todo lo que no ocupan sus palabras y «Devolver el control». Con el teclado arriba la página no cambia
+   de tamaño: el hilo sube el punto que tocó al sitio que queda encima del teclado (api/keyboard.ts). */
+.live-turn.fill,
+.ask.handoff.fill {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(var(--live-room, 34rem) - 28px - 36px);
+}
+.live-turn.fill > *,
+.ask.handoff.fill > * {
+  flex: none;
+}
+.live-turn.fill > .live.fill,
+.ask.handoff.fill > .live.fill {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+.live.fill > * {
+  flex: none;
+}
+/* Nunca más baja que antes de llenar el sitio: en un teléfono pequeño el hilo se desplaza un poco, como siempre. */
+.live.fill > .live-stage.phone {
+  flex: 1 0 20rem;
+  height: auto;
+}
+/* La imagen llena la caja, sea cual sea el alto que le haya tocado. */
+.live.fill > .live-stage.phone .live-pic {
+  position: absolute;
+  inset: 0;
+}
+/* Lo que haya que decirle mientras la maneja va sobre el pie de la página, no debajo: una línea que aparece y se va
+   no le quita alto a la página (cada alto nuevo es otro tamaño que decirle al navegador). */
+.live.fill {
+  position: relative;
+}
+/* (La superficie que descansa ya es absoluta: con su línea encima no vuelve a ocupar sitio en la caja.) */
+.live:not(.rest):has(> .live-note.over) {
+  position: relative;
+}
+.live.fill > .live-note,
+.live > .live-note.over {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  z-index: 1;
+  padding: 6px 10px;
+  border-radius: var(--r-s);
+  background: var(--paper-raised);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.live-stage.phone img {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  object-position: top;
+  transform-origin: center top;
+}
+.live-stage.driving {
+  cursor: default;
+  touch-action: none;
+}
+/* Mientras ella la tiene, el dedo se queda en la página o la ventana aunque su imagen se esté ajustando: el hilo no se
+   mueve debajo y el toque no se pierde (chat/Live.tsx no manda nada hasta que esté lista). */
+.live-stage.phone,
+.live-stage.mac.held {
+  touch-action: none;
+}
+/* La última imagen de la ventana, mientras la siguiente no se pudo hacer: se queda, más tenue, hasta que llegue. */
+.live-stage[data-stale] .live-pic img {
+  opacity: 0.55;
+  transition: opacity var(--quick) var(--ease);
+}
+/* Mientras escribe en la página: el borde toma la luz del faro (lo que teclea va allí, no a la conversación). */
+.live-stage.typing {
+  box-shadow: 0 0 0 1.5px var(--lamp);
+}
+/* La ventana del Mac en su caja, que guarda el alto de la más alta que ha enseñado (chat/Live.tsx), y bajo el turno
+   la página o la ventana en la suya, que guarda el de la imagen más alta del turno: una más baja va en medio, ceñida a
+   su imagen, para que la mano de Faro caiga donde está. */
+.live-stage:not(.phone) .live-pic {
+  align-self: center;
+}
+/* Bajo el turno, mientras la primera imagen de su página viene de camino, la caja ya tiene la forma de una página:
+   la imagen llega a ella, en vez de empujar la conversación hacia abajo. (Una página que no se abre, o sin conexión,
+   sigue siendo una línea tranquila.) */
+.live-turn .live-stage[data-opening]:not(.phone) {
+  aspect-ratio: 1280 / 900;
+  max-height: 76svh;
+}
+.live-stage-wait {
+  place-self: center;
+  max-width: 24rem;
+  padding: 18px;
+  font: var(--t-small);
+  color: var(--ink-faint);
+  text-align: center;
+  text-wrap: balance;
+}
+/* En el hilo, la espera de una imagen del Mac ocupa una línea y deja a la vista la acción. */
+.live-stage.mac[data-awaiting-frame] {
+  min-height: 44px;
+}
+.live-stage.mac[data-awaiting-frame] > .live-stage-wait {
+  padding: 8px 12px;
+}
+/* El campo que recibe el teclado: está, pero no se ve; se coloca donde ella tocó. 16 px: iOS no amplía la página. */
+.live-keys {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+  caret-color: transparent;
+  font-size: 16px;
+}
+.live-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: baseline;
+  font: var(--t-small);
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+.live-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+.live-note .link,
+.live-tools .link,
+.handoff-heading .live-switch {
+  margin-top: 0;
+}
+.live-tools .link:disabled,
+.live-note .link:disabled {
+  opacity: 0.5;
+}
+.live-tools .link[aria-pressed='true'] {
+  color: var(--ink);
+}
+.ask.handoff {
+  padding: 14px 16px;
+  border-radius: var(--r-m);
+  box-shadow: var(--edge);
+}
+.handoff-heading, .live-head.stuck:has(.browser-tools) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.handoff-heading .ask-who, .handoff-heading .live-switch { margin: 0; }
+.ask.handoff .ask-what { font: 550 1rem/1.4 var(--sans); }
+.handoff .ask-say { align-items: center; }
+.handoff .ask-say input {
+  background: var(--paper-sunk);
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--r-s);
+}
+.handoff .ask-say input:focus { border-color: var(--line-strong); }
+.code-manual summary { color: var(--ink-soft); font: var(--t-small); cursor: pointer; padding-block: 12px; }
+.live-head .browser-tools {
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+}
+.browser-tool {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--ink);
+}
+.browser-tool:disabled { opacity: .4; }
+.browser-tool:is(:hover, :focus-visible, [aria-pressed='true']) { background: var(--paper-sunk); }
+.browser-tools .link { padding-inline: 6px; font-size: .8125rem; }
+@media (pointer: coarse) {
+  .browser-tool { width: 44px; height: 44px; }
+  .handoff-heading .live-switch, .browser-tools .link { min-height: 44px; }
+  /* Each button has its own full touch target. The generic link extension
+     would cover the next button and the first row of the page on iOS. */
+  .browser-tools .link { min-width: 44px; }
+  .browser-tools .link::before { content: none; }
+}
+@media (max-width: 720px) {
+  .ask.handoff .ask-answers .primary { flex: 1; min-height: 44px; }
+  .live-head .browser-tools { width: 100%; justify-content: space-between; }
+}
+@media (min-width: 721px) {
+  :is(.live-turn, .ask.handoff):popover-open > * {
+    width: min(100%, 86rem);
+    margin-inline: auto;
+  }
+}
+
+@media (pointer: coarse) {
+  .live-tools {
+    gap: 4px 22px;
+    padding: 6px 0;
+  }
+}
+
+:root[data-still] .live-hand,
+:root[data-still] .live-hand::before {
+  transition: none;
+}
+
+/* ── Franja discreta de control retenido (C2: navegador o Mac en sus manos) ── */
+.handoff-bar {
+  position: relative;
+  width: min(100%, var(--measure));
+  margin: 0 auto 6px;
+  padding: 0 var(--gutter);
+  animation: rise var(--calm) var(--ease-out) both;
+}
+.handoff-bar.in-bt {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+/* It slides with the rest of the chat when the reader opens (articulos.css). Through `translate`, not `transform`: the
+   entrance above ends on `transform: none` and, kept by its fill, would win over the shift for good. */
+.chat .handoff-bar {
+  transition: translate var(--slow) var(--ease-out);
+}
+.chat[data-reading] .handoff-bar {
+  translate: calc(var(--reader-w) / -2) 0;
+}
+.handoff-bar-done {
+  display: flex;
+  justify-content: center;
+  padding-top: 2px;
+  padding-bottom: 4px;
+}
+.handoff-bar.in-bt.handoff-bar-done {
+  justify-content: flex-start;
+}
+.handoff-bar-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.handoff-bar-item {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 14px 11px 16px;
+  background: var(--paper-raised);
+  border-radius: var(--r-m);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 12px 28px -22px rgb(var(--shade) / 0.35);
+}
+.handoff-bar-item.is-stale {
+  background: color-mix(in srgb, var(--paper-raised) 82%, var(--lamp-soft));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--lamp) 45%, var(--line)),
+    0 14px 30px -22px rgb(var(--shade) / 0.38);
+}
+.handoff-bar-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lamp);
+  animation: breathe 2.6s steps(8, end) infinite;
+}
+.handoff-bar-item.is-stale .handoff-bar-dot {
+  box-shadow: 0 0 0 3px var(--lamp-soft);
+}
+:root[data-away] .handoff-bar-dot {
+  animation-play-state: paused;
+}
+.handoff-bar-copy {
+  flex: 1 1 12rem;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.handoff-bar-title {
+  font: var(--t-small);
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.handoff-bar-item.is-stale .handoff-bar-title {
+  color: var(--lamp-ink);
+}
+.handoff-bar-why {
+  font: var(--t-small);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.handoff-bar-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-left: auto;
+}
+.handoff-bar-acts .link {
+  margin-top: 0;
+}
+.handoff-return {
+  padding: 6px 13px 7px;
+  font-size: 0.8125rem;
+}
+.handoff-bar-confirm {
+  margin-top: 6px;
+}
+.handoff-bar-err {
+  margin-top: 6px;
+}
+@media (max-width: 720px) {
+  .handoff-bar-item {
+    padding: 10px 12px 11px;
+  }
+  .handoff-bar-acts {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+}
+
+
+/* A held page uses the same stage, input fence and return controls in the top layer. */
+:is(.live-turn, .ask.handoff):popover-open {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  min-height: 0;
+  margin: 0;
+  padding: max(var(--safe-top), 8px) max(var(--safe-right), 8px) max(var(--safe-bottom), 8px) max(var(--safe-left), 8px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: 0;
+  color: var(--ink);
+  background: var(--paper);
+  animation: none;
+}
+:is(.live-turn, .ask.handoff):popover-open .live-head.stuck {
+  top: 0;
+  margin: 0;
+  background: var(--paper);
+}
+:is(.live-turn, .ask.handoff):popover-open .live-stage.phone { margin: 0; }

@@ -1,0 +1,17 @@
+export default {
+  searchInput: 'Indica un tema de búsqueda público.',
+  reachNoRedditThreads: 'El índice de Reddit no devolvió enlaces a hilos.',
+  reachEmpty: 'Sin resultados.',
+  reachUnavailable: 'Esta fuente no está disponible.',
+  linksOnly: 'Esta fuente o modo de búsqueda no admite lectura automática. Usa un enlace externo o texto que puedas compartir.',
+  reachBlocked: 'El sitio restringió el acceso.',
+  reachTimeout: 'La fuente tardó demasiado en responder.',
+  backup: 'Exa alcanzó su límite. Resultados de respaldo de {names}.',
+  reachLimited: 'La fuente está limitando las solicitudes.',
+  retiredCommand: 'Puedes pedirle a Faro directamente que busque en la web, YouTube o Reddit.',
+  privateTerms: 'Faro no envía credenciales en una búsqueda.',
+  scopeChanged: 'Cambió el ámbito de búsqueda. Vuelve a consultar con la configuración actual.',
+  buscarEnLaWebQuery: 'Buscar en la web: {query}',
+  leerUrl: 'Leer {url}',
+  leerVariasUrls: 'Leer {n} páginas web',
+}

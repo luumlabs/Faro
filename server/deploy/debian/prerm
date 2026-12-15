@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+[ "$1" = remove ] || exit 0
+if [ -d /run/systemd/system ]; then
+    deb-systemd-invoke stop faro-sandbox.socket >/dev/null || true
+fi
+profile=/etc/apparmor.d/faro-sandbox
+[ "$(readlink "$profile" || true)" = /usr/share/faro-server/faro-sandbox.apparmor ] || exit 0
+if command -v aa-enabled >/dev/null && aa-enabled --quiet && command -v apparmor_parser >/dev/null; then
+    apparmor_parser -R "$profile" || echo "Warning: could not remove AppArmor profile $profile." >&2
+fi
+rm "$profile"

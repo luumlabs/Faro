@@ -1,0 +1,2913 @@
+/*
+ * Faro: una conversación. Lo que dice ella va a la derecha, en papel hundido; lo que dice Faro es texto sobre el
+ * papel, sin burbuja. Lo que Faro hace mientras tanto es una sola línea tranquila que se puede abrir.
+ *
+ * Nada de aquí mueve lo que ya está escrito: lo nuevo aparece (sube unos píxeles y entra), las cajas de las
+ * imágenes tienen su alto desde el principio y, mientras Faro escribe, la página solo crece por abajo.
+ */
+/* Una sola columna, del ancho de la ventana: una línea que no cabe (la cita de la bandeja, chat/Tray.tsx) se corta en
+   «…» y no ensancha el chat. Sin ella, al seleccionar unas líneas de Faro el hilo y el campo se iban a la derecha. */
+.chat {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: var(--top);
+  overflow: clip;
+}
+
+/* Bajo la franja de arriba, solo cuando ella retiene un control: una franja discreta (chat/Handoff.tsx). */
+.chat-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+/*
+ * De qué conversación se trata: en la franja de arriba, a la izquierda (ui/TopSlots.tsx). Un título que se pulsa:
+ * detrás están sus conversaciones, «Faro» la primera.
+ */
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 5px 10px 6px 12px;
+  font: var(--t-small);
+  color: var(--ink-soft);
+  border-radius: 999px;
+  transition:
+    background var(--quick) var(--spring),
+    color var(--quick) var(--spring),
+    transform var(--tap) var(--spring);
+}
+.who:hover,
+.who[aria-expanded='true'] {
+  background: var(--line);
+  color: var(--ink);
+}
+.who:active {
+  transform: scale(0.97);
+}
+/* The agent's name is the person's to choose, and as long as they like: when there is no room it is cut with «…» too,
+   but only once the session's title has been cut down to nothing (the title's shrink weight is what makes it go first:
+   a short name must not lose even a fraction of a pixel, or it would show «…» for it). */
+.who b {
+  min-width: 0;
+  overflow: hidden;
+  font: 500 0.9375rem/1.2 var(--serif);
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.who-title {
+  flex-shrink: 100000;
+  min-width: 0;
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.who-brand { display: none; }
+.who > svg {
+  flex: none;
+  opacity: 0.6;
+  transition: transform var(--calm) var(--ease);
+}
+.who[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+@media (max-width: 720px) {
+  .who-brand { display: grid; flex: none; }
+  .who-brand .place-art { width: 24px; height: 24px; opacity: 1; }
+}
+
+/* El hilo. */
+.thread-wrap {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+}
+.thread {
+  position: absolute;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}
+.thread::-webkit-scrollbar {
+  display: none;
+}
+.thread:focus-visible {
+  outline-offset: -4px;
+  border-radius: var(--r-m);
+}
+.thread-in {
+  width: min(100%, var(--measure));
+  min-width: 0;
+  margin: 0 auto;
+  padding: 22px var(--gutter) 30px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+/* Lo que se pliega mientras Faro trabaja no acorta la página bajo sus ojos: esta cola guarda el sitio y, cuando
+   termina, se cierra despacio (chat/follow.ts). */
+.thread-tail {
+  transition: height var(--calm) var(--ease);
+}
+.row {
+  min-width: 0;
+  animation: rise var(--calm) var(--ease-out) both;
+}
+
+/* Lo suyo. */
+.row.hers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: end;
+  gap: 5px;
+}
+.said.hers {
+  max-width: 82%;
+  padding: 10px 16px 11px;
+  line-height: 1.45;
+  background: var(--paper-sunk);
+  border-radius: 19px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  transition: opacity var(--calm) var(--ease);
+}
+.said.hers .pics + .selectable,
+.said.hers .docs + .selectable {
+  display: block;
+  margin-top: 8px;
+}
+/* No se envió: lo suyo, apagado. */
+.row.hers.failed .said {
+  opacity: 0.6;
+}
+/* En espera (Faro está con otra cosa): la burbuja queda en línea, sin relleno, con su letra entera: se lee bien y se
+   ve que aún no ha llegado. «En espera» se dice una vez, sobre la primera; cada una lleva su «Quitar». */
+.row.hers.held .said {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-soft);
+}
+.hers-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--t-label);
+  letter-spacing: var(--track);
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: 2px;
+}
+.hers-wait-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lamp);
+  animation: breathe 2.6s steps(8, end) infinite;
+}
+:root[data-away] .hers-wait-dot {
+  animation-play-state: paused;
+}
+.row.hers.held + .row.hers.held .hers-wait {
+  display: none;
+}
+.row.hers.held + .row.hers.held {
+  margin-top: -10px;
+}
+.hers-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+  font: var(--t-small);
+  color: var(--ink-faint);
+}
+.row.hers.failed .hers-note {
+  color: var(--warn);
+}
+.hers-note .link,
+.listen .link,
+.oops .link,
+.sheet .link {
+  margin-top: 0;
+}
+
+@media (pointer: coarse) {
+  .link.queue-action {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .link.queue-action::before {
+    inset: 0;
+  }
+}
+
+/* Lo de Faro: texto sobre el papel. */
+.row.his {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 12px;
+}
+.row.his:empty {
+  display: none;
+}
+/* Faro habla en la sans que se lee sola (Inter, como ChatGPT); lo de ella, en la misma. */
+.prose {
+  min-width: 0;
+  max-width: 100%;
+  font: var(--t-voice);
+  overflow-wrap: anywhere;
+  animation: appear var(--calm) var(--ease) both;
+}
+/* A row whose drawing broke (chat/Thread.tsx `Plain`): its words as they are, line breaks kept. */
+.prose.plain {
+  white-space: pre-wrap;
+}
+.prose-part {
+  min-width: 0;
+  max-width: 100%;
+}
+.prose-part > :first-child {
+  margin-top: 0;
+}
+.prose > .prose-part:last-child > :last-child {
+  margin-bottom: 0;
+}
+.prose-table-scroll {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  container-type: inline-size;
+  scrollbar-width: thin;
+}
+.prose p,
+.prose ul,
+.prose ol,
+.prose pre,
+.prose blockquote,
+.prose table {
+  margin: 0 0 0.75em;
+}
+.prose ul,
+.prose ol {
+  padding-left: 1.3em;
+}
+.prose li + li {
+  margin-top: 0.3em;
+}
+.prose li > p {
+  margin-bottom: 0.3em;
+}
+.prose h1,
+.prose h2,
+.prose h3 {
+  font: 400 1.25rem/1.3 var(--serif);
+  margin: 1.1em 0 0.4em;
+}
+.prose h4,
+.prose h5,
+.prose h6 {
+  font: 500 1rem/1.4 var(--sans);
+  margin: 1em 0 0.3em;
+}
+.prose strong,
+.prose b {
+  font-weight: 600;
+}
+.prose a {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  cursor: pointer;
+}
+.prose a:hover {
+  text-decoration-color: currentColor;
+}
+.prose hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1.2em 0;
+}
+.prose code {
+  font: 0.86em var(--mono);
+  padding: 1px 5px 2px;
+  background: var(--paper-sunk);
+  border-radius: 5px;
+}
+.prose pre {
+  max-width: 100%;
+  padding: 12px 14px;
+  background: var(--paper-sunk);
+  border-radius: var(--r-s);
+  overflow-x: auto;
+}
+.prose pre code {
+  padding: 0;
+  background: none;
+}
+.prose blockquote {
+  padding-left: 14px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--ink-soft);
+}
+.prose table {
+  border-collapse: collapse;
+  font: 400 0.9rem/1.5 var(--sans);
+  overflow-wrap: break-word;
+}
+.prose th,
+.prose td {
+  padding: 6px 12px 6px 0;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.prose th {
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+.vis-scroll {
+  container-type: inline-size;
+}
+.prose-table-scroll :where(table:has(th[scope='row'])) tr > th:first-child,
+.vis-scroll :where(table:has(th[scope='row'])) tr > th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  min-width: min(32cqi, 8em);
+  max-width: min(38cqi, 14em);
+  padding-inline-end: .75em;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  background: var(--paper);
+  box-shadow: 1px 0 var(--line);
+}
+.vis-scroll table:has(th[scope='row']) tr > th:first-child .pl-sort {
+  white-space: normal;
+  text-align: start;
+}
+.prose-table-scroll:has(th[scope='row']),
+.vis-scroll:has(th[scope='row']) {
+  scroll-padding-inline-start: 38%;
+}
+.prose-table-scroll thead th,
+.vis-scroll thead th:has(.pl-sort) {
+  max-width: min(56cqi, 18em);
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.vis-scroll .pl-sort {
+  max-width: 100%;
+}
+/* In a very narrow text measure, the label and its values can use the full column. */
+@container (max-width: 10em) {
+  :is(.vis-scroll, .prose-table-scroll) .table-pairs,
+  .table-pairs :is(thead, tbody, tr) {
+    display: block;
+    width: 100%;
+  }
+  :is(.vis-scroll, .prose-table-scroll) table.table-pairs tr > :is(th, td) {
+    display: block;
+    position: static;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+    padding: .18em 0;
+    border: 0;
+    box-shadow: none;
+  }
+  :is(.vis-scroll, .prose-table-scroll) .table-pairs tr > th[scope='row'] {
+    border-block-start: 1px solid var(--line-strong);
+    padding-block-start: .6em;
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .table-pairs tbody tr {
+    padding-block-end: .6em;
+  }
+  .table-pairs [data-column]::before {
+    content: attr(data-column) / '';
+    display: block;
+    color: var(--ink-soft);
+    font-size: .85em;
+  }
+  .prose-table-scroll .table-pairs thead:not(:has(a)) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .vis-scroll .table-pairs thead .pl-sort {
+    min-height: 44px;
+    margin: 0;
+    text-align: start;
+  }
+  .vis-scroll .table-pairs thead .pl-sort::before {
+    content: none;
+  }
+}
+@supports (font: -apple-system-body) {
+  :root[data-phone] :is(.prose-table-scroll, .pl-numbers) {
+    font: -apple-system-body;
+    font-family: var(--sans);
+  }
+  :root[data-phone] .prose-table-scroll table {
+    font-size: .9em;
+  }
+}
+
+/* Where an answer came from: the sites it read, quiet under its words. */
+.sources {
+  margin: 2px 0 0;
+  font: var(--t-small);
+  color: var(--ink-faint);
+  overflow-wrap: anywhere;
+}
+.sources a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 2px;
+}
+.sources a:hover {
+  color: var(--ink);
+}
+/* The action bar uses the same outline icons as the message field. */
+.chat-icon { display: block; flex: none; pointer-events: none; }
+.listen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  margin: -6px 0 0 -6px;
+  font: var(--t-small);
+  color: var(--ink-faint);
+  opacity: 0;
+  transition: opacity var(--quick) var(--ease);
+}
+.answer-act {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
+  color: var(--ink-soft);
+  transition:
+    opacity var(--quick) var(--ease),
+    background-color var(--quick) var(--ease);
+}
+.answer-act:hover,
+.answer-act[aria-pressed='true'] {
+  opacity: 1;
+  background: var(--paper-sunk);
+}
+.answer-act.confirmed {
+  opacity: 1;
+  background: var(--paper-sunk);
+}
+.answer-confirmed {
+  margin-left: 4px;
+  font: var(--t-small);
+  color: var(--lamp-ink);
+  animation: appear var(--quick) var(--ease) both;
+}
+.answer-act:focus-visible {
+  opacity: 1;
+}
+.answer-art {
+  display: block;
+  overflow: visible;
+}
+.row.his:hover .listen,
+.row.his:focus-within .listen,
+.listen.on {
+  opacity: 1;
+}
+@media (hover: none) {
+  .listen {
+    opacity: 1;
+  }
+}
+@media (pointer: coarse) {
+  .answer-act {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Donde un turno siguió después de una decisión suya, o una línea que no es de nadie: una nota tenue y un hilo. */
+.mark {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: var(--t-small);
+  color: var(--ink-faint);
+}
+.mark::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+/* Un tema que siguió en su propia conversación, y de dónde vino lo copiado en ella: una marca que lleva allí. */
+button.mark.went {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--quick) var(--ease);
+}
+button.mark.went:hover {
+  color: var(--ink-soft);
+}
+button.mark.went:focus-visible {
+  outline: 2px solid var(--lamp);
+  outline-offset: 2px;
+  border-radius: var(--r-s);
+}
+.went-to {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Algo salió mal: una frase, sin alarma, y cómo seguir. */
+.oops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  color: var(--warn);
+}
+.oops p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Actividad del turno. Una sola frase dice lo que Faro hace: su dibujo pequeño lleva el gesto, las palabras llevan
+   la información y, mientras trabaja, una ola de luz las recorre letra a letra (solo tinta: de suave a plena). */
+.work-comment {
+  margin: 4px 0 0;
+  font: var(--t-body);
+  line-height: 1.45;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.work {
+  /* El alto del primer renglón de la frase: el dibujo y la flecha se centran en él, no en el bloque entero. */
+  --work-row: calc(1.0625rem * 1.3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+}
+
+.work[data-activity-state='done'],
+.work[data-activity-state='stopped'],
+.work[data-activity-state='paused'],
+.work[data-activity-state='issue'] {
+  --work-row: calc(0.9375rem * 1.3);
+}
+
+.work-line,
+.work-static {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  /* Un renglón solo queda centrado en sus 44 px de alto; con más renglones, el dibujo sigue junto al primero. */
+  padding-block: max(4px, calc((44px - var(--work-row)) / 2));
+  padding-inline: 0 10px;
+  border-radius: 12px;
+  color: var(--ink);
+  font: var(--t-small);
+  text-align: start;
+  transition: background var(--quick) var(--ease);
+}
+
+/* Con su navegador o la Mac en vivo debajo, el renglón guarda el sitio de dos renglones de palabras, diga lo que diga
+   (uno o dos): la imagen de debajo no se mueve cuando las palabras cambian. */
+.work[data-live] > .work-line,
+.work[data-live] > .work-static {
+  min-height: calc(44px + var(--work-row));
+}
+
+@media (hover: hover) {
+  button.work-line:hover,
+  .work-burst > summary:hover {
+    background: color-mix(in srgb, var(--ink) 4%, transparent);
+  }
+}
+
+button.work-line:active,
+.work-burst > summary:active {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+button.work-line:focus-visible,
+.work-burst > summary:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.work-mark,
+.ws-art {
+  display: grid;
+  place-items: center;
+}
+
+/* El dibujo va suelto junto a la frase, sin baldosa ni papel debajo: ocupa el alto de su primer renglón y, más
+   alto que él, sobresale por igual arriba y abajo. */
+.work-mark {
+  flex: none;
+  width: 30px;
+  height: var(--work-row);
+}
+
+.work-mark > * {
+  grid-area: 1 / 1;
+}
+
+/* El motivo que está actuando es una película (art/action-film.ts): la mueve el reloj único, no esta hoja. */
+.work-mark .action-art {
+  width: 30px;
+  height: 22.5px;
+}
+
+.work-mark .action-art-faro {
+  width: 24px;
+  height: 24px;
+}
+
+.work-mark .step-art {
+  width: 20px;
+  height: 20px;
+  opacity: .78;
+}
+
+.step-art {
+  display: inline-block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  line-height: 0;
+}
+
+.step-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.work-dot {
+  width: 7px;
+  height: 7px;
+  margin: 0 6px;
+  border-radius: 50%;
+  background: none;
+  box-shadow: inset 0 0 0 1.4px var(--ink-faint);
+  flex: none;
+}
+
+/* Mientras trabaja, la frase sola. Detrás y más callado, solo lo que es noticia: que espera su sí y, al acabar, cuántos
+   pasos y el estado si hay que decirlo. Cada cosa que sigue a la frase trae delante un hueco con un punto dibujado. El
+   hueco de lo que empieza un renglón cae fuera del borde izquierdo y se recorta, así ningún renglón empieza con un punto
+   (Faro se escribe de izquierda a derecha en sus dos idiomas). El recorte deja sitio arriba y abajo a las palabras que
+   suben al cambiar, y todo el que haga falta a la derecha: las que se van pueden ser más largas que las que llegan. */
+.work-text {
+  --work-gap: 17px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+  margin-inline-start: calc(-1 * var(--work-gap));
+  clip-path: inset(-14px -100vw -14px var(--work-gap));
+}
+
+.work-say {
+  position: relative;
+  display: inline-block;
+  min-width: 0;
+  max-width: calc(100% - var(--work-gap));
+  margin-inline-start: var(--work-gap);
+}
+
+.work-title {
+  overflow-wrap: anywhere;
+}
+
+.work-title {
+  display: block;
+  min-height: 1.3em;
+  color: var(--ink);
+  font: 400 1.0625rem/1.3 var(--serif);
+  letter-spacing: -0.003em;
+}
+
+/* Lo que ya pasó se dice más bajo: la respuesta es lo que se lee. */
+.work[data-activity-state='done'] .work-title,
+.work[data-activity-state='stopped'] .work-title,
+.work[data-activity-state='paused'] .work-title,
+.work[data-activity-state='issue'] .work-title {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+@media (hover: hover) {
+  button.work-line:hover .work-title {
+    color: var(--ink);
+  }
+}
+
+/* Dos renglones como mucho: lo demás está al abrirla. Lo que espera su sí se lee entero. */
+.work:not([data-activity-state='held']) .work-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* Las palabras que se van no ocupan sitio (lo que sigue a la frase no salta mientras cambian) y conservan el ancho
+   que tenían (WorkLine.tsx se lo da): salen con sus mismos renglones. */
+.work-title.out {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: max-content;
+  pointer-events: none;
+}
+
+.work-word {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.work-word > span {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* La ola: cada letra sube de suave a plena y vuelve, una tras otra. Empieza ya en marcha (retraso negativo), así
+     la frase nueva no aparece entera y luego se apaga. */
+  :root:not([data-still]) .work-wave .work-word > span {
+    animation: work-wave 2.6s ease-in-out infinite;
+    animation-delay: calc(var(--i) * 46ms - 2.6s);
+  }
+  :root[data-away] .work-wave .work-word > span {
+    animation-play-state: paused;
+  }
+
+  /* Las palabras cambian subiendo: las de antes salen por arriba y, cuando casi se han ido, las nuevas llegan desde
+     abajo (no se leen dos frases a la vez, una sobre otra). */
+  :root:not([data-still]) .work-title.in {
+    animation: work-say-in 280ms cubic-bezier(.2, .8, .2, 1) 110ms both;
+  }
+  :root:not([data-still]) .work-title.out {
+    animation: work-say-out 170ms ease-in both;
+  }
+
+  :root:not([data-still], [data-away]) .work > .work-open:not([hidden]) {
+    animation: work-disclose var(--quick) var(--ease-out) both;
+  }
+}
+
+@keyframes work-wave {
+  0%, 44%, 100% { opacity: .5; transform: none; }
+  20% { opacity: 1; transform: translateY(-1px); }
+}
+
+@keyframes work-say-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes work-say-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-8px); }
+}
+
+@keyframes work-disclose {
+  from { opacity: .78; }
+  to { opacity: 1; }
+}
+
+.work-meta {
+  display: contents;
+  color: var(--ink-soft);
+  font: 400 0.8125rem/1.3 var(--sans);
+}
+
+.work-meta > span:not(.sr) {
+  position: relative;
+  min-width: 0;
+  padding-inline-start: var(--work-gap);
+  overflow-wrap: anywhere;
+}
+
+/* El punto es un dibujo, no un carácter: un lector de pantalla no lo lee. */
+.work-meta > span:not(.sr)::before {
+  content: '';
+  position: absolute;
+  inset-block-start: calc(50% - 1px);
+  inset-inline-start: calc(var(--work-gap) / 2 - 1.5px);
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .5;
+}
+
+.work-state {
+  font-weight: 500;
+}
+
+.work[data-activity-state='held'] .work-state,
+.work[data-activity-state='retry'] .work-state,
+.work[data-activity-state='issue'] .work-state {
+  color: var(--ink);
+}
+
+.work-trail,
+.ws-took {
+  font-variant-numeric: tabular-nums;
+}
+
+.work-line .chev,
+.work-burst .chev {
+  color: var(--ink-soft);
+  transition: transform var(--quick) var(--ease);
+}
+
+.work-line > .chev {
+  flex: none;
+  margin-block: calc((var(--work-row) - 12px) / 2);
+  margin-inline-start: -3px;
+  opacity: .7;
+}
+
+.work-line[aria-expanded='true'] .chev,
+.work-burst[open] > summary .chev {
+  transform: rotate(90deg);
+}
+
+.work > .work-open {
+  display: grid;
+  justify-items: stretch;
+  gap: 8px;
+  width: auto;
+  min-width: 0;
+  margin: 0 6px 6px 14px;
+  padding: 3px 0 4px 16px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--ink) 17%, transparent);
+  border-end-start-radius: 9px 12px;
+}
+
+.work > .work-open[hidden] {
+  display: none;
+}
+
+.work-steps,
+.work-burst-steps,
+.work-updates-list {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: 400 0.8125rem/1.4 var(--sans);
+  color: var(--ink-soft);
+}
+
+.ws {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 14px;
+  align-items: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 4px 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.ws-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.ws-body a {
+  width: fit-content;
+  max-width: 100%;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.ws-body a:hover {
+  text-decoration-color: currentColor;
+}
+
+.ws-body .mono {
+  font: 0.78rem/1.5 var(--mono);
+}
+
+.ws-note,
+.ws-took {
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+}
+
+.ws.now .ws-body,
+.ws.off .ws-note {
+  font-weight: 600;
+}
+
+.ws-mark {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 16px;
+  color: var(--ink-soft);
+}
+
+.ws-mark.owed::before,
+.ws-mark.unsure::before,
+.ws-mark.dropped::before {
+  content: '';
+  border-radius: 50%;
+}
+
+.ws-mark.owed::before,
+.ws-mark.unsure::before {
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentColor;
+}
+
+.ws-mark.owed::before {
+  background: currentColor;
+}
+
+.ws-mark.dropped::before {
+  width: 7px;
+  height: 1px;
+  background: currentColor;
+}
+
+.ws-mark.off {
+  width: 12px;
+  height: 12px;
+  margin: 2px 1px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font: 700 0.625rem/1 var(--sans);
+}
+
+.ws-aside {
+  margin: 2px 16px 3px 30px;
+  font: italic 400 0.9375rem/1.45 var(--serif);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.work-burst > summary {
+  list-style: none;
+  cursor: pointer;
+  border-radius: 7px;
+}
+
+.work-burst > summary::-webkit-details-marker {
+  display: none;
+}
+
+.work-burst-steps {
+  margin-inline-start: 11px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--line);
+}
+
+@media (pointer: coarse) {
+  .work-burst > summary .ws {
+    min-height: 44px;
+    align-content: center;
+  }
+
+  .ws-body a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+.work-updates,
+.work-progress {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding-inline: 3px;
+  font: 400 0.75rem/1.4 var(--sans);
+  color: var(--ink-soft);
+}
+
+.work-updates-list {
+  gap: 3px;
+  font: inherit;
+}
+
+.work-updates-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 7px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.work-updates-group {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.work-progress.has-steps,
+.work-updates.has-steps {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.work-progress-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.work-progress-goal {
+  font: italic 400 0.875rem/1.35 var(--serif);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.work-progress-round {
+  font-variant-numeric: tabular-nums;
+}
+
+.work-progress-verified,
+.work-progress-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 7px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.work-progress-icon {
+  flex: none;
+  align-self: center;
+}
+
+.work-progress-now .work-dot {
+  align-self: center;
+  margin: 0 2px;
+  background: currentColor;
+}
+
+.work-progress-label,
+.work-progress-kicker {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.work-progress-lists,
+.work-progress-group,
+.work-progress-items {
+  display: grid;
+  gap: 4px;
+}
+
+.work-progress-items {
+  margin: 0;
+  padding-inline-start: 17px;
+  overflow-wrap: anywhere;
+}
+
+/* Imágenes: su caja tiene el alto desde el principio; la que llega tarde no mueve nada. */
+.pics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pic {
+  display: block;
+  height: 220px;
+  min-width: 120px;
+  max-width: 100%;
+  overflow: hidden;
+  background: var(--paper-sunk);
+  border-radius: var(--r-s);
+}
+.pic img {
+  display: block;
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  animation: appear var(--calm) var(--ease) both;
+}
+.pic.hers {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  min-width: 0;
+  background: var(--line);
+}
+.pic.hers img {
+  width: 100%;
+  object-fit: cover;
+  transition:
+    filter calc(var(--calm) * 1.3) var(--ease),
+    opacity calc(var(--calm) * 1.3) var(--ease);
+}
+/* Lo suyo aún de camino a la Mac: la foto espera en tinta, con la luz dando la vuelta, y toma sus colores al llegar. */
+.pic.hers.travels img {
+  filter: grayscale(1) contrast(0.9);
+  opacity: 0.72;
+}
+.pic.hers .pic-way {
+  --way: 2.2;
+  animation: appear var(--calm) var(--ease) both;
+}
+/* Una foto de camino: un punto de la luz del faro recorre su borde, con una estela que se apaga detrás. Es el único
+   color; quieta (sin movimiento), la luz espera en su esquina. */
+.pic-way {
+  --turn: 1.7s;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--mark-beam);
+  stroke-linecap: round;
+  stroke-width: var(--way, 3);
+}
+/* Cada trazo descansa donde entra en la vuelta (--at, en centésimas del borde): la estela, de lo más tenue a lo más
+   vivo, y la luz en su punta. */
+.pic-way path {
+  stroke-dashoffset: var(--at);
+}
+.pic-way-far {
+  --at: 0;
+  stroke-dasharray: 34 66;
+  opacity: 0.12;
+}
+.pic-way-wake {
+  --at: -12;
+  stroke-dasharray: 22 78;
+  opacity: 0.2;
+}
+.pic-way-near {
+  --at: -23;
+  stroke-dasharray: 11 89;
+  opacity: 0.34;
+}
+.pic-way-light {
+  --at: -34;
+  stroke-dasharray: 0.01 99.99;
+  stroke-width: calc(var(--way, 3) * 1.6);
+  filter: drop-shadow(0 0 2px var(--mark-beam));
+}
+/* La vuelta va en números llanos, de 0 a −100: con un calc() sobre la variable Chromium no la interpola y la luz no
+   se movía. Cada trazo entra en ella por donde descansa, con su retraso. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-still]) .pic-way path {
+    animation: pic-way var(--turn) linear infinite;
+    animation-delay: calc(var(--turn) * var(--at) / 100);
+  }
+}
+:root[data-away] .pic-way path {
+  animation-play-state: paused;
+}
+@keyframes pic-way {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+.pic.ready {
+  cursor: zoom-in;
+}
+.pic-none {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 0 14px;
+  font: var(--t-small);
+  color: var(--ink-faint);
+}
+/* Las imágenes, en grande, sobre la conversación: una cada vez, y el dedo (o las flechas) pasa a la siguiente. */
+.pic-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--paper-sunk);
+  animation: appear var(--calm) var(--ease) both;
+}
+.pv-strip {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.pv-strip::-webkit-scrollbar {
+  display: none;
+}
+/* Ampliada, la imagen es lo que se mueve: la tira se queda quieta. */
+.pv-strip.locked {
+  overflow-x: hidden;
+}
+.pv-page {
+  flex: 0 0 100%;
+  display: grid;
+  min-width: 0;
+  padding: calc(62px + var(--safe-top)) 20px calc(62px + var(--safe-bottom));
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  cursor: zoom-out;
+}
+.pv-box {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  touch-action: pan-x;
+}
+.pv-strip.locked .pv-box {
+  touch-action: none;
+}
+.pv-box img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  border-radius: var(--r-s);
+  box-shadow: 0 30px 80px -40px rgb(var(--shade) / 0.6);
+  cursor: zoom-in;
+}
+.pv-strip.locked img {
+  cursor: grab;
+}
+/* Acercarla o devolverla a su sitio va despacio; bajo los dedos, sigue a los dedos. */
+.pv-box img.gently {
+  transition: transform var(--calm) var(--ease);
+}
+.pv-top {
+  position: absolute;
+  top: calc(12px + var(--safe-top));
+  left: 14px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+.pv-top > * {
+  pointer-events: auto;
+}
+.pv-count {
+  margin-right: auto;
+  padding-left: 6px;
+  font: var(--t-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+.pv-send,
+.pv-close,
+.pv-turn {
+  background: var(--paper-raised);
+  box-shadow: 0 0 0 1px var(--line);
+}
+/* Lo que lleva guardar un video grande lo dice el botón mismo: cifras que no bailan, y la tinta más suave mientras trae. */
+.pv-send {
+  max-width: calc(100vw - 96px);
+  font-variant-numeric: tabular-nums;
+}
+.pv-send.busy {
+  color: var(--ink-soft);
+  cursor: progress;
+}
+.pv-turn {
+  position: absolute;
+  top: 50%;
+  margin-top: -19px;
+}
+.pv-prev {
+  left: 14px;
+}
+.pv-next {
+  right: 14px;
+}
+/* Con el dedo se desliza: las flechas son para el puntero. */
+@media (pointer: coarse) {
+  .pv-turn {
+    display: none;
+  }
+}
+.pv-words {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: calc(18px + var(--safe-bottom));
+  margin: 0 auto;
+  max-width: 40rem;
+  text-align: center;
+  text-wrap: balance;
+  font: var(--t-small);
+  color: var(--ink-soft);
+}
+
+/* Lo que te muestra: gráficas y tablas (chat/Visual.tsx). Las tarjetas, la galería y las láminas, en visual.css. */
+.vis {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  animation: appear var(--calm) var(--ease) both;
+}
+.vis-title {
+  font: var(--t-lead);
+  text-wrap: balance;
+}
+.vis-sub {
+  font: var(--t-small);
+  color: var(--ink-soft);
+}
+.vis-chart {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+/* Su título y su subtítulo: el pie de una foto o de un video que lleva dentro es suyo. */
+.vis-chart > figcaption {
+  display: grid;
+  gap: 1px;
+}
+/*
+ * The title of every piece, whatever it draws (a chart, a calendar, a plan, a table, the weather, a gallery): words
+ * Faro wrote, so in its serif (arte-de-faro.md §4), one size and weight for all of them, under the board's own title.
+ */
+.vis-chart-title {
+  font: var(--t-piece);
+  color: var(--ink);
+  text-wrap: balance;
+}
+.vis-scroll {
+  overflow-x: auto;
+  border-radius: 6px;
+  /* If the table does not fit it slides; its bar is a hair of ink, not a grey piece of interface. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+/*
+ * A table, like a ledger in ink: no boxes, only a hairline between one row and the next; figures on the right and
+ * tabular; the heading small and faint with a firmer hairline under it; the total firm over another firm hairline.
+ * It is in `em`: inside a slide it grows with it.
+ */
+.vis table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875em;
+  line-height: 1.4;
+}
+.vis th,
+.vis td {
+  padding: 0.5em 1.15em 0.55em 0;
+  text-align: left;
+  font-weight: 400;
+  vertical-align: top;
+  border: 0 solid var(--line);
+  border-top-width: 1px;
+}
+.vis th:last-child,
+.vis td:last-child {
+  padding-right: 0.15em;
+}
+.vis thead th {
+  padding-top: 0.15em;
+  padding-bottom: 0.5em;
+  border-top-width: 0;
+  font: 400 0.9286em/1.35 var(--sans);
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+.vis thead + tbody tr:first-child > * {
+  border-top-color: var(--line-strong);
+}
+.vis tbody:first-child tr:first-child > * {
+  border-top-width: 0;
+}
+.vis .num {
+  text-align: right;
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+.vis tr.total > * {
+  font-weight: 500;
+  border-top-color: var(--line-strong);
+}
+/*
+ * The column it is sorted by: its name in ink, with the brush stroke of what is chosen under it and the drawn wedge
+ * (art/controls.ts) hung on the outer side, so the name stays right where it was over its figures.
+ */
+.vis th[aria-sort] .pl-sort > span:not(.ex-glyph) {
+  position: relative;
+  font-weight: 500;
+}
+.vis th[aria-sort] .pl-sort > span:not(.ex-glyph)::after {
+  content: '';
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  bottom: -3px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: var(--ink);
+  opacity: 0.55;
+  transform-origin: left center;
+  -webkit-mask-image: var(--brush);
+  mask-image: var(--brush);
+}
+.vis th .pl-sort {
+  position: relative;
+}
+.vis th .pl-sort .ex-glyph {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  /* The wedge is drawn small inside its box: at 12 px it was a speck on a screen that is not a Retina one. */
+  width: 16px;
+  height: 16px;
+}
+.vis th:not(.num) .pl-sort .ex-glyph {
+  left: 100%;
+  margin-left: 1px;
+}
+.vis th.num .pl-sort .ex-glyph {
+  right: 100%;
+  margin-right: 1px;
+}
+/*
+ * With a finger, a heading that orders is 44 pt to touch, not only as big as its word. What reaches above it would be
+ * clipped by the scroller, so the room above is the heading's own padding.
+ */
+@media (hover: none), (pointer: coarse) {
+  .vis thead th {
+    padding-top: 13px;
+  }
+  /* Centred on its word and never narrower than 44: a heading of three letters («Qué») is as easy to reach as a long one. */
+  .vis th .pl-sort::before {
+    top: -12px;
+    bottom: -12px;
+    left: 50%;
+    right: auto;
+    width: max(44px, calc(100% + 28px));
+    translate: -50% 0;
+  }
+  /* At the edges of the table it reaches inwards: what reaches past them is clipped by the scroller. */
+  .vis th:first-child .pl-sort::before {
+    left: -2px;
+    translate: none;
+  }
+  .vis th:last-child:not(:first-child) .pl-sort::before {
+    left: auto;
+    right: -2px;
+    translate: none;
+  }
+}
+.vis-bullets {
+  margin: 2px 0 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 4px;
+}
+.vis-bullets .sub {
+  margin-left: 1.2em;
+  color: var(--ink-soft);
+}
+.vis-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 28px;
+}
+.vis-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 34px;
+  margin: 4px 0 0;
+}
+.vis-metrics dd {
+  margin: 0;
+  font: var(--t-title);
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.vis-metrics dd small {
+  font: var(--t-small);
+  color: var(--ink-soft);
+}
+.vis-metrics dd small.good {
+  color: var(--ok);
+}
+.vis-metrics dd small.bad {
+  color: var(--warn);
+}
+.vis-metrics dt {
+  font: var(--t-small);
+  color: var(--ink-soft);
+}
+.vis-take {
+  font: var(--t-lead);
+}
+.vis-choice {
+  display: grid;
+  gap: 4px;
+  transition: opacity var(--calm) var(--ease);
+}
+.vis-choice.busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.vis-choice .ask-answers {
+  margin-top: 10px;
+}
+.vis-closed {
+  margin-top: 4px;
+  font: var(--t-small);
+  color: var(--ink-soft);
+}
+
+/* Una tarjeta dentro de la conversación (un permiso, una pregunta, «te toca»). */
+.thread-in > .ask {
+  animation: rise var(--slow) var(--ease-out) both;
+}
+.thread-in > .ask + .ask {
+  margin-top: 0;
+}
+/* La página que Faro está mirando, en pequeño y quieta. */
+.still {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font: var(--t-small);
+  color: var(--ink-soft);
+  animation: appear var(--calm) var(--ease) both;
+}
+.still img {
+  flex: none;
+  width: 132px;
+  height: 84px;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+/* Volver al final. */
+/* «Mensajes anteriores», over the first row of a long conversation: quiet, and as wide as a thumb needs. */
+.thread-earlier {
+  display: block;
+  margin: 0 auto 6px;
+  padding: 10px 16px;
+  border: 0;
+  background: none;
+  font: var(--t-small);
+  color: var(--ink-faint);
+  cursor: pointer;
+}
+.thread-earlier:hover {
+  color: var(--ink);
+}
+.thread-earlier:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.to-end {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  margin-left: -19px;
+  z-index: 2;
+  background: var(--paper-raised);
+  box-shadow: 0 0 0 1px var(--line-strong);
+  animation: appear var(--calm) var(--ease) both;
+}
+.to-end:hover {
+  background: var(--paper-raised);
+}
+
+/* Escribirle: un campo que flota sobre el papel. */
+.composer-wrap {
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px var(--gutter) calc(14px + var(--safe-bottom));
+}
+.composer-in {
+  width: min(100%, var(--measure));
+  min-width: 0;
+  max-width: 100%;
+  margin: 0 auto;
+}
+.composer-note {
+  padding: 0 14px 8px;
+  font: var(--t-small);
+  color: var(--ink-soft);
+  text-wrap: pretty;
+  animation: appear var(--calm) var(--ease) both;
+}
+/*
+ * «Te toca» (chat/Needs.tsx): lo que espera su mano, dicho sobre el campo cuando su tarjeta no está a la vista. En el
+ * oro de la lámpara, como todo lo que es suyo decidir; una sola línea, y un toque lleva a la tarjeta.
+ */
+.needs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 36px;
+  margin: 0 auto 8px;
+  padding: 6px 12px 7px 12px;
+  font: var(--t-small);
+  color: var(--lamp-ink);
+  text-align: start;
+  background: linear-gradient(color-mix(in srgb, var(--lamp) 9%, transparent), color-mix(in srgb, var(--lamp) 9%, transparent)), var(--paper-raised);
+  border-radius: 999px;
+  box-shadow: var(--edge), inset 0 0 0 1px color-mix(in srgb, var(--lamp) 32%, transparent), var(--lift-1);
+  animation: rise var(--fluid) var(--spring) both;
+  transition: transform var(--tap) var(--spring);
+}
+.needs:active {
+  transform: scale(0.98);
+}
+/* La tarjeta a la que lleva «Te toca» recibe el foco ella misma: con el teclado se ve su borde de lámpara; con el dedo, nada. */
+.needs-card:focus,
+.slide-choice:focus {
+  outline: none;
+}
+.needs-card:focus-visible,
+.slide-choice:focus-visible {
+  outline: 2px solid var(--lamp);
+  outline-offset: 4px;
+  border-radius: var(--r-l);
+}
+.needs-ring {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 2px var(--lamp),
+    0 0 0 4px var(--lamp-soft);
+  animation: breathe 2.6s ease-in-out infinite;
+}
+:root[data-away] .needs-ring {
+  animation-play-state: paused;
+}
+.needs-words {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+.needs-words b {
+  flex: none;
+  font-weight: 600;
+}
+.needs-what {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.needs-more {
+  flex: none;
+  color: var(--ink-faint);
+}
+.needs .chev {
+  flex: none;
+  opacity: 0.6;
+}
+@media (pointer: coarse) {
+  .needs {
+    min-height: 44px;
+  }
+}
+/* Ráfaga en cola mientras Faro trabaja: una línea cálida y quieta justo encima de la pluma. */
+.composer-queue {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px 7px;
+  font: var(--t-small);
+  color: var(--lamp-ink);
+  animation: appear var(--quick) var(--ease) both;
+}
+.composer-queue-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lamp);
+  animation: breathe 2.6s steps(8, end) infinite;
+}
+:root[data-away] .composer-queue-dot {
+  animation-play-state: paused;
+}
+/* Tras «no pude escribir lo que dijiste»: volver a intentarlo con lo grabado, o dejarlo. */
+.composer-retry {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 2px;
+  margin-left: 6px;
+}
+.dictation-retry-word {
+  padding: 4px 7px;
+  min-height: 28px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+@media (pointer: coarse) {
+  .dictation-retry-word {
+    min-height: 44px;
+  }
+}
+@media (pointer: fine) {
+  .composer-note .round.small {
+    width: 28px;
+    height: 28px;
+  }
+}
+.composer {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 4px;
+  padding: 6px;
+  /* A pill at one line, the same soft corners on a longer draft. */
+  border-radius: 28px;
+  background: var(--composer-surface);
+  box-shadow: var(--edge), 0 2px 8px rgb(var(--shade) / .05);
+  transition:
+    box-shadow var(--quick) var(--spring),
+    background var(--quick) var(--spring);
+}
+.composer:hover {
+  box-shadow: inset 0 0 0 1px var(--line-strong), 0 2px 8px rgb(var(--shade) / .06);
+}
+.composer:focus-within {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 27%, transparent), 0 3px 10px rgb(var(--shade) / .07);
+}
+/* Al enviar, el filo se enciende un momento con la luz del faro (el único color de la hoja) y vuelve. */
+.composer.sent {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--mark-beam) 72%, transparent),
+    0 2px 8px rgb(var(--shade) / .05);
+}
+.composer-entry {
+  display: grid;
+  min-width: 0;
+  align-items: center;
+}
+.composer-entry > * { grid-area: 1 / 1; }
+.composer-entry > textarea[aria-hidden='true'] { opacity: 0; pointer-events: none; }
+.composer textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  resize: none;
+  border: 0;
+  outline: 0;
+  background: none;
+  padding: 10px 8px 11px;
+  font-size: 1rem;
+  line-height: 1.4;
+  max-height: 12rem;
+  overflow-y: auto;
+  scrollbar-width: none;
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.composer textarea::placeholder {
+  opacity: 1;
+  color: var(--instrument-secondary-ink);
+  /* One line always: a long hint is cut with «…», never wrapped under the field's edge (narrow phones). */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.composer textarea:disabled {
+  cursor: default;
+}
+.composer-go {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+}
+/* Reserve the same space for each composer control. */
+.composer .round,
+.composer .round-gap {
+  width: 40px;
+  height: 40px;
+}
+.round {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  color: var(--ink-soft);
+  transition:
+    background var(--quick) var(--ease),
+    color var(--quick) var(--ease),
+    opacity var(--quick) var(--ease),
+    transform var(--quick) var(--ease);
+}
+.composer .round-gap { flex: none; }
+.composer-attach {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.composer-attach input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px;
+  cursor: pointer;
+}
+.composer-attach input::file-selector-button {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.composer-attach input::-webkit-file-upload-button {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+/* Keep the native file input and its entire hit area stationary. Only the ink answers the tap. */
+.round.composer-attach,
+.round.composer-attach:hover,
+.round.composer-attach:active {
+  background: transparent;
+  color: var(--ink-soft);
+  transform: none;
+}
+.composer-attach input { touch-action: manipulation; }
+.composer-attach::before {
+  content: '';
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--line);
+  opacity: 0;
+  pointer-events: none;
+}
+.composer-attach > svg { position: relative; pointer-events: none; }
+@media (hover: hover) and (pointer: fine) {
+  .round.composer-attach:hover { color: var(--ink); }
+  .composer-attach:hover::before { opacity: .65; }
+}
+.composer-attach:has(input:is(:active, [data-pressed]))::before { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .composer-attach::before { transition: opacity 100ms ease-out; }
+  .composer-attach > svg { transition: transform 140ms ease-out; }
+  .composer-attach:has(input:is(:active, [data-pressed])) > svg {
+    transform: scale(.9);
+    transition-duration: 65ms;
+  }
+}
+.composer-attach:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.composer-attach:has(input:disabled) { opacity: .4; pointer-events: none; }
+.round:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+.round:active {
+  transform: scale(0.94);
+}
+.round:disabled {
+  opacity: 0.4;
+  background: none;
+  transform: none;
+}
+.composer-go .dictation-control[data-dictation-phase='idle']:enabled:last-child:not(:active),
+.round.send {
+  color: var(--paper-raised);
+  background: var(--ink);
+}
+.composer-go .dictation-control[data-dictation-phase='idle']:enabled:last-child:not(:active):hover,
+.round.send:hover { background: var(--ink-soft); }
+.round.send:disabled {
+  color: var(--ink-faint);
+  background: var(--paper-sunk);
+}
+/* Pulsado mientras una foto aún se aligera: se queda hundido hasta que sale (chat/Composer.tsx sendsWhenRead). */
+.round.send[aria-busy='true'] {
+  opacity: 0.55;
+  transform: scale(0.94);
+}
+.round.halt {
+  color: var(--ink);
+  background: var(--paper-raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.round.halt:hover { background: var(--paper-sunk); }
+.round-gap {
+  width: 38px;
+}
+/* Las imágenes que van a salir con el mensaje. */
+.attached {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 6px 6px 4px;
+}
+.attached li {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  animation: appear var(--calm) var(--ease) both;
+}
+.attached img,
+.attached-none {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  color: var(--ink-faint);
+  background: var(--paper-sunk);
+  border-radius: 12px;
+}
+/* Una foto recién elegida: en tinta mientras se aligera y cruza hacia la Mac, con la luz dando la vuelta a su borde;
+   cuando la Mac la tiene toma sus colores y su borde se enciende una vez. La que irá dentro del mensaje se ve tal cual. */
+.attached-pic img {
+  transition:
+    filter calc(var(--calm) * 1.3) var(--ease),
+    opacity calc(var(--calm) * 1.3) var(--ease);
+}
+.attached-pic[data-way='going'] img {
+  filter: grayscale(1) contrast(0.9);
+  opacity: 0.72;
+}
+/* La luz pasa por delante del botón de quitar: nunca se esconde tras él, y no estorba al dedo. */
+.attached-pic .pic-way {
+  --way: 3.6;
+  z-index: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-still]) .attached-pic[data-way='there']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 12px;
+    pointer-events: none;
+    box-shadow:
+      inset 0 0 0 1.5px color-mix(in srgb, var(--mark-beam) 78%, transparent),
+      0 0 14px -3px color-mix(in srgb, var(--mark-beam) 58%, transparent);
+    animation: pic-there 900ms var(--ease-out) both;
+  }
+}
+@keyframes pic-there {
+  0% {
+    opacity: 0;
+  }
+  22% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.attached button {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--paper);
+  background: var(--ink);
+  border-radius: 50%;
+}
+/* Un documento adjunto: una etiqueta tranquila, no un archivo que abrir. Más baja que una miniatura, a su altura. */
+.attached li.attached-doc {
+  align-self: center;
+  width: auto;
+  max-width: 100%;
+  height: 36px;
+}
+.attached-doc .doc {
+  height: 100%;
+  padding: 0 13px 0 10px;
+  background: var(--paper-sunk);
+  border-radius: 11px;
+}
+@media (pointer: coarse) {
+  .attached li:not(.rf) > button {
+    inset: 0 0 auto auto;
+    width: 44px;
+    height: 44px;
+    place-items: start end;
+    background: transparent;
+  }
+  .attached li:not(.rf) > button .chat-icon {
+    box-sizing: content-box;
+    padding: 4.5px;
+    background: var(--ink);
+    border-radius: 50%;
+  }
+  .attached li.attached-doc { height: 44px; }
+  .attached-doc .doc { padding-inline-end: 36px; }
+  .attached li.attached-doc > button { place-items: center; }
+}
+.doc {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  font: var(--t-small);
+  white-space: nowrap;
+}
+.doc svg {
+  flex: none;
+  color: var(--ink-faint);
+}
+.doc-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink);
+}
+.doc-size {
+  flex: none;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+/* En su burbuja: uno por línea, sobre el papel de la burbuja. */
+.docs {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.docs li {
+  min-width: 0;
+}
+.pics + .docs {
+  margin-top: 8px;
+}
+/* Mientras habla: el campo es la voz. */
+.voice {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 2.6rem;
+  padding: 9px 6px 10px;
+  font-size: 1rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+.dictation-status {
+  container: dictation / inline-size;
+  min-width: 0;
+  color: var(--ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.dictation-state {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 9px;
+  row-gap: 1px;
+}
+.dictation-time {
+  color: var(--ink-faint);
+  font-size: .78em;
+  font-variant-numeric: tabular-nums;
+}
+.dictation-mark,
+.dictation-wave {
+  flex: none;
+  pointer-events: none;
+}
+.dictation-wave {
+  color: var(--ink);
+  overflow: visible;
+}
+.dictation-wave rect {
+  --gain: .62;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scaleY(.16);
+  opacity: .65;
+}
+.dictation-wave rect:nth-child(even) { --gain: .76; }
+.dictation-wave rect:nth-child(3) { --gain: .84; }
+.dictation-status[data-phase='recording'] .dictation-wave rect {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-still]) .dictation-status[data-phase='recording'] .dictation-wave rect {
+    transform: scaleY(calc(.16 + var(--dictation-level, 0) * var(--gain)));
+  }
+}
+@container dictation (width < 110px) {
+  .dictation-status > :is(.dictation-wave, .dictation-mark) {
+    display: none;
+  }
+}
+.composer .dictation-finish,
+.quick-bar .dictation-finish {
+  background: var(--ink);
+  color: var(--paper-raised);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .22);
+}
+.composer .dictation-finish:hover,
+.quick-bar .dictation-finish:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--paper-raised));
+  color: var(--paper-raised);
+}
+.dictation-control {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+:is(.composer, .quick-bar) .dictation-control[data-dictation-phase='opening'] {
+  background: var(--line);
+  box-shadow: inset 0 0 0 1px var(--ink-soft);
+  color: var(--ink);
+  transition: none;
+}
+.dictation-control:active:enabled {
+  transform: none;
+  box-shadow: inset 0 0 0 1px var(--ink-soft);
+}
+.dictation-control:not(.dictation-finish):active:enabled {
+  background-color: var(--paper-raised);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-still]) .dictation-control > svg {
+    transition: transform 120ms var(--ease-out);
+  }
+  :root:not([data-still]) .dictation-control:active:enabled > svg {
+    transform: scale(.88);
+  }
+}
+:is(.composer, .quick-bar) .dictation-control:focus-visible,
+.composer .dictation-cancel:focus-visible,
+.quick-bar .quick-cancel:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+@media (max-width: 350px) {
+  .composer:has(.halt) .dictation-status {
+    padding-inline: 0;
+  }
+}
+@media (forced-colors: active) {
+  .composer .dictation-finish,
+  .quick-bar .dictation-finish {
+    border: 1px solid ButtonText;
+  }
+}
+/* WebKit exposes the chosen iOS text size through its native body font (17 pt at Large).
+   Keep Faro's typeface and normal sizes; allow the dictation controls to grow and wrap. */
+@supports (font: -apple-system-body) {
+  :root[data-phone] .composer {
+    font: -apple-system-body;
+    font-family: var(--sans);
+  }
+  :root[data-phone] .composer textarea,
+  :root[data-phone] .composer .voice {
+    font-size: max(16px, calc(16em / 17));
+    line-height: 1.4;
+  }
+  :root[data-phone] .composer textarea {
+    max-height: min(12em, 40dvh);
+  }
+  @supports (field-sizing: content) {
+    :root[data-phone] .composer textarea {
+      field-sizing: content;
+      /* Reflow an open draft on text-size changes, overriding the inline fallback for older WebKit. */
+      height: auto !important;
+    }
+  }
+  :root[data-phone] .composer .voice {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+@media (pointer: coarse) {
+  .composer .round,
+  .composer .round-gap {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (max-width: 720px) {
+  /* La cápsula de los dos lugares vive abajo (54 de alto, a 14 del borde): el campo queda 20 por encima. */
+  .composer-wrap {
+    padding-bottom: calc(80px + var(--safe-bottom));
+  }
+  .who {
+    min-height: 44px;
+  }
+  .said.hers {
+    max-width: 88%;
+  }
+  .vis-columns {
+    grid-template-columns: 1fr;
+  }
+  .pic {
+    height: 180px;
+  }
+}
+/* El iPhone: la vista no se encoge con el teclado (api/keyboard.ts dice cuánto tapa). Mientras el teclado se mueve,
+   lo que hay en el hilo y el campo se deslizan con él (`translate`: no se recoloca nada, va fluido); cuando ha
+   llegado, el sitio se le da de una vez (`--kb-pad`, `kb-landed`) y el deslizamiento vuelve a cero en el mismo
+   cuadro. La cápsula de lugares queda detrás del teclado. */
+:root[data-phone] .chat {
+  padding-bottom: var(--kb-pad, 0px);
+}
+:root[data-phone] .chat .thread-in,
+:root[data-phone] .chat .chat-empty,
+:root[data-phone] .chat .composer-wrap {
+  translate: 0 calc(-1 * var(--kb-shift, 0px));
+  transition: translate var(--kb-shift-dur, 0ms) var(--kb-ease, ease);
+}
+html.kb-landed .composer-wrap {
+  padding-bottom: 8px;
+}
+
+/* Antes de la primera palabra. */
+.chat-empty {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  min-height: 100%;
+  padding: 0 var(--gutter) 40px;
+  text-align: center;
+}
+.chat-top,
+.thread-wrap,
+.composer-wrap {
+  position: relative;
+  z-index: 1;
+}
+.chat-empty > .wash {
+  inset: 0 0 auto 0;
+  height: 320px;
+  opacity: 0.78;
+}
+.chat-empty h1 {
+  position: relative;
+  font: var(--t-title);
+  text-wrap: balance;
+}
+.chat-problem {
+  max-width: 28rem;
+  font: var(--t-lead);
+  color: var(--ink-soft);
+}
+.chat-problem + .btn {
+  margin-top: 10px;
+}
+.chat-why {
+  max-width: 28rem;
+  margin-bottom: 10px;
+  font: var(--t-small);
+  color: var(--ink-faint);
+  overflow-wrap: anywhere;
+}
+.chat-ideas {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  margin-top: 14px;
+}
+.idea {
+  padding: 9px 16px 10px;
+  font: var(--t-lead);
+  color: var(--ink-soft);
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px transparent;
+  transition:
+    color var(--quick) var(--spring),
+    background var(--quick) var(--spring),
+    box-shadow var(--quick) var(--spring),
+    transform var(--tap) var(--spring);
+}
+.idea:hover {
+  color: var(--ink);
+  background: var(--paper-raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  transform: translateY(-1px);
+}
+.idea:active {
+  transform: scale(0.985);
+}
+
+/* The same anchored popover on a phone, a tablet and the desktop. Keep the active chat in view. */
+.sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  --menu-x: max(12px, var(--safe-left));
+  --menu-y: calc(var(--safe-top) + 52px);
+}
+.sheet-veil {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.12);
+}
+.sheet {
+  position: absolute;
+  top: var(--menu-y);
+  left: var(--menu-x);
+  width: min(21.5rem, calc(100% - var(--menu-x) - max(16px, var(--safe-right))));
+  max-height: min(28rem, 55vh, calc(100% - var(--menu-y) - var(--kb, 0px) - var(--safe-bottom) - 12px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 6px;
+  background: var(--paper-raised);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 10px 34px rgb(0 0 0 / 0.16);
+  outline: none;
+  transform-origin: 20% top;
+  animation: session-open 145ms var(--ease-out) both;
+}
+@keyframes session-open {
+  from { opacity: 0; transform: translateY(-4px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+.sheet > section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sheet > section > :not(.sheet-list) { flex: none; }
+@media (min-width: 721px) {
+  .sheet-layer { --menu-y: calc(var(--safe-top) + 58px); }
+  :root:has(.in-mac) .sheet-layer { --menu-x: 82px; }
+}
+.sheet-head .sheet-label {
+  margin: 0 0 0 10px;
+  color: var(--ink);
+  font: 600 0.9375rem/1.25 var(--sans);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.sheet-label {
+  margin: 4px 12px 6px;
+  font: var(--t-label);
+  letter-spacing: var(--track);
+  text-transform: uppercase;
+  color: var(--instrument-secondary-ink);
+}
+.sheet-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  margin: 0 0 4px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 4px;
+}
+.sheet-new {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  gap: 2px;
+}
+.sheet-new .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-soft);
+  text-decoration: none;
+  padding: 0 8px;
+  min-height: 42px;
+  font: 500 0.8125rem/1 var(--sans);
+  border-radius: 10px;
+}
+.sheet-new .link::before { display: none; }
+.sheet-new .link:hover { background: var(--line); }
+.sheet-new .link:nth-child(2) { color: var(--ink); font-weight: 600; }
+.sheet-new .sheet-close {
+  margin: 0;
+  width: 40px;
+  height: 40px;
+}
+.sheet-new .sheet-close::before { display: none; }
+.sheet-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 4px;
+  color: var(--ink-faint);
+  border-radius: 50%;
+  transition: color var(--quick) var(--ease), background var(--quick) var(--ease);
+}
+.sheet-close:hover {
+  color: var(--ink);
+  background: var(--line);
+}
+.sheet-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sheet-item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 1px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 12px 9px;
+  text-align: left;
+  border-radius: var(--r-s);
+  transition:
+    background var(--quick) var(--spring),
+    transform var(--tap) var(--spring);
+}
+.sheet-item:hover {
+  background: var(--line);
+}
+.sheet-item:active {
+  transform: scale(0.985);
+}
+.sheet-item[aria-current='true'] {
+  background: var(--beam-soft);
+}
+/* The scrollport clips external outlines, including focus restored to the trailing menu after a rename. */
+.sheet button:focus-visible {
+  outline-offset: -2px;
+}
+/*
+ * Delante del nombre, su señal, en la misma columna para todas: el faro en «Faro», la luz de lo que trabaja, el aro de
+ * lo que la espera, el reloj de lo programado; lo demás, nada (y su nombre en la misma línea que los otros).
+ */
+.sheet-mark {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  min-height: 24px;
+  color: var(--ink-soft);
+}
+.sheet-mark .sheet-dot {
+  width: 8px;
+  height: 8px;
+}
+.sheet-row.is-live .sheet-mark .sheet-dot {
+  background: var(--lamp);
+  box-shadow: 0 0 0 3px var(--lamp-soft);
+  animation: breathe 2.6s steps(8, end) infinite;
+}
+.sheet-row.is-turn .sheet-mark .sheet-dot {
+  box-shadow: inset 0 0 0 1.5px var(--lamp);
+}
+:root[data-away] .sheet-mark .sheet-dot {
+  animation-play-state: paused;
+}
+.sheet-name {
+  min-width: 0;
+  font: 500 0.9375rem/1.35 var(--sans);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--t-small);
+  color: var(--instrument-secondary-ink);
+}
+/* Sesiones activas o esperando turno: un punto de luz sutil, sin cajas ni insignias duras. */
+.sheet-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+  color: var(--lamp-ink);
+}
+.sheet-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.sheet-state.running .sheet-dot {
+  background: var(--lamp);
+  animation: breathe 2.6s steps(8, end) infinite;
+}
+.sheet-state.turn .sheet-dot {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--lamp);
+}
+.sheet-row.is-turn .sheet-item {
+  background: color-mix(in srgb, var(--lamp-soft) 45%, transparent);
+}
+.sheet-row.is-turn .sheet-sub,
+.sheet-row.is-live .sheet-item:hover .sheet-sub,
+.sheet-row.is-turn .sheet-item:hover .sheet-sub {
+  color: var(--ink-soft);
+}
+.sheet-row.is-live .sheet-item:hover,
+.sheet-row.is-turn .sheet-item:hover {
+  background: var(--lamp-soft);
+}
+:root[data-away] .sheet-state.running .sheet-dot {
+  animation-play-state: paused;
+}
+/* One thumb-sized overflow control per row. Editing never opens another modal. */
+.sheet-row { position: relative; }
+.sheet-row .sheet-item {
+  padding: 7px 48px 7px 8px;
+  column-gap: 8px;
+  min-height: 52px;
+}
+.sheet-more, .sheet-del, .sheet-ren, .sheet-peek {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  margin-top: -22px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--ink-faint);
+  border-radius: var(--r-s);
+}
+.sheet-more:hover, .sheet-del:hover, .sheet-ren:hover, .sheet-peek:hover { color: var(--ink); background: var(--line); }
+.sheet-row[data-peek] .sheet-item { padding-right: 90px; }
+.sheet-row[data-peek] .sheet-sub {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sheet-row[data-peek] .sheet-mark:empty { display: none; }
+.sheet-row[data-peek] .sheet-mark:empty ~ span { grid-column: 1 / -1; }
+.sheet-row[data-peek] .sheet-more, .sheet-peek { top: 4px; margin-top: 0; }
+.sheet-peek { right: 44px; color: var(--instrument-secondary-ink); }
+.sheet-peek[aria-expanded='true'] { color: var(--lamp-ink); }
+.sheet-row:not(.is-live, .is-turn):has(.sheet-peek[aria-expanded='true']) .sheet-sub { display: none; }
+.sheet-passage {
+  margin: 3px 10px 12px 19px;
+  padding: 2px 0 2px 19px;
+  border-left: 1px solid var(--line-strong);
+  color: var(--instrument-secondary-ink);
+  font: var(--t-small);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.sheet-passage p { margin: 0; }
+.sheet-passage p + p { margin-top: 11px; }
+.sheet-passage strong { display: block; font-weight: 600; }
+.sheet-passage [data-hit] { color: var(--ink); scroll-margin-block: 12px; }
+.sheet-row mark { background: var(--beam-soft); color: var(--ink); font-weight: 600; border-radius: 3px; }
+.sheet-row:not([data-edit]) .sheet-ren, .sheet-row:not([data-edit]) .sheet-del { display: none; }
+.sheet-row[data-edit] .sheet-item { padding-right: 134px; }
+.sheet-row[data-edit].is-main .sheet-item { padding-right: 90px; }
+.sheet-row[data-edit] .sheet-del { right: 44px; color: var(--ink); }
+.sheet-row[data-edit] .sheet-ren { right: 88px; color: var(--ink); }
+.sheet-row[data-edit] .sheet-more { background: var(--line); }
+/* Su nombre, escrito en la misma línea: la caja de buscar, y las dos palabras de borrar. */
+.sheet-rename form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px 5px 12px;
+  animation: appear var(--calm) var(--ease) both;
+}
+.sheet-rename-box {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: var(--t-small);
+}
+.sheet-rename-box:focus {
+  outline: none;
+  border-color: var(--line-strong);
+}
+/* En el iPhone el nombre tiene la línea entera, y sus dos palabras van debajo, a la derecha. */
+@media (max-width: 720px) {
+  .sheet-rename form {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .sheet-rename-box {
+    flex-basis: 100%;
+  }
+}
+.sheet-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px 5px 12px;
+  font: var(--t-small);
+  animation: appear var(--calm) var(--ease) both;
+}
+.sheet-confirm span {
+  flex: 1;
+  min-width: 0;
+}
+/* Buscar en sus conversaciones: una línea, solo cuando hay bastantes para buscar. Lo viejo se encuentra aquí. */
+.sheet-search {
+  display: block;
+  width: calc(100% - 24px);
+  margin: 2px 12px 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--paper) 24%, transparent);
+  color: var(--ink);
+  font: var(--t-small);
+}
+.sheet-search::placeholder {
+  color: var(--instrument-secondary-ink);
+  opacity: 1;
+}
+.sheet-search:focus {
+  outline: none;
+  border-color: var(--line-strong);
+}
+.sheet-quiet {
+  padding: 2px 12px 8px;
+  font: var(--t-small);
+  color: var(--instrument-secondary-ink);
+}
+@media (max-width: 720px) {
+  .sheet-rename-box, .sheet-search { font-size: 16px; }
+  .sheet-search { width: calc(100% - 8px); margin: 4px; }
+  .sheet-confirm { flex-wrap: wrap; justify-content: flex-end; }
+  .sheet-confirm span { flex-basis: 100%; }
+}
+.sheet-quiet:empty { display: none; }
+@media (max-width: 360px) {
+  .sheet-new .link { padding-inline: 5px; }
+  .sheet-head .sheet-label { margin-left: 5px; font-size: 14px; }
+}
+@media (max-height: 420px) {
+  .sheet { max-height: calc(100% - var(--menu-y) - var(--kb, 0px) - var(--safe-bottom) - 6px); }
+  .sheet-list { min-height: 54px; }
+}
+@media (pointer: coarse) {
+  .to-end {
+    margin-left: -22px;
+  }
+}
+
+/*
+ * Lo otro que trabaja, en una sola línea bajo la franja de arriba (chat/Elsewhere.tsx): su luz, su nombre, si está en
+ * marcha o le toca a ella, y «Ir ›». Se toca y se pasa a esa conversación; la de aquí sigue siendo la única en vivo.
+ */
+.elsewhere {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: min(100%, var(--measure));
+  min-width: 0;
+  min-height: 38px;
+  margin: 0 auto 4px;
+  padding: 6px calc(var(--gutter) + 2px);
+  font: var(--t-small);
+  color: var(--ink-soft);
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  animation: rise var(--calm) var(--ease-out) both;
+  transition:
+    color var(--quick) var(--ease),
+    translate var(--slow) var(--ease-out);
+}
+.chat[data-reading] .elsewhere {
+  translate: calc(var(--reader-w) / -2) 0;
+}
+.elsewhere:hover {
+  color: var(--ink);
+}
+.elsewhere:focus-visible {
+  outline: 2px solid var(--lamp);
+  outline-offset: -2px;
+  border-radius: var(--r-s);
+}
+.elsewhere-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lamp);
+  box-shadow: 0 0 0 3px var(--lamp-soft);
+  animation: breathe 2.6s steps(8, end) infinite;
+}
+.elsewhere.turn .elsewhere-dot {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--lamp);
+  animation: none;
+}
+:root[data-away] .elsewhere-dot {
+  animation-play-state: paused;
+}
+.elsewhere-what {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.elsewhere-what b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.elsewhere.turn .elsewhere-state {
+  font-weight: 500;
+  color: var(--lamp-ink);
+}
+.elsewhere-go {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--ink-faint);
+  transition: color var(--quick) var(--ease);
+}
+.elsewhere:hover .elsewhere-go {
+  color: var(--ink);
+}
+@media (pointer: coarse) {
+  .elsewhere {
+    min-height: 44px;
+  }
+}
+
+.session-suggestion {
+  margin-inline: 4px;
+  padding: 10px 12px;
+  background: var(--paper-sunk);
+  border-radius: 18px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.35;
+}
+.session-suggestion p { margin: 0 3px 6px; overflow-wrap: anywhere; }
+.session-suggestion small { display: block; margin-block-start: 2px; color: var(--ink-soft); font-size: 13px; }
+.session-suggestion > div { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.session-suggestion button {
+  min-height: 36px;
+  padding: 5px 9px;
+  border-radius: 18px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 550;
+}
+.session-suggestion button:first-child { color: var(--paper); background: var(--ink); }
+.session-suggestion button:disabled { opacity: .6; }
+@media (pointer: coarse) {
+  .session-suggestion button { min-height: 44px; }
+}
+@media (max-width: 420px) {
+  .session-suggestion > div:has(button:nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .session-suggestion button { overflow-wrap: anywhere; }
+}
+.session-suggestion button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+@media (hover: hover) {
+  .session-suggestion button:not(:first-child):hover { background: var(--paper); color: var(--ink); }
+}
+
+.topic-destination {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-inline: 12px 4px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+.topic-destination > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.topic-destination.code-permission > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.topic-destination button {
+  margin-left: auto;
+  flex: none;
+  min-height: 36px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.sheet-row.is-related .sheet-mark::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-top: -5px;
+  border: solid var(--ink-faint);
+  border-width: 0 0 1px 1px;
+  border-bottom-left-radius: 3px;
+}
+.sheet-row.is-related .sheet-mark:has(svg)::before { display: none; }

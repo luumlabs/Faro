@@ -1,0 +1,70 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+# The system socket admits only the enrolled account. Namespace creation is
+# confined to its one-shot provider. None of these roles grants userns creation.
+profile faro-sandbox /usr/lib/faro-server/sandbox-ns flags=(attach_disconnected,mediate_deleted) {
+  deny userns,
+  capability sys_admin,
+  capability net_admin,
+  capability setpcap,
+  capability sys_chroot,
+  capability dac_override,
+  allow file rwlkm /{**,},
+  allow network,
+  allow unix,
+  allow signal,
+  allow ptrace (read,readby) peer=faro-sandbox**,
+  allow mount,
+  allow umount,
+  allow pivot_root,
+  /usr/lib/faro-server/sandbox-net ix,
+  /usr/bin/ip pix -> &faro-sandbox//&faro-sandbox-network,
+  /usr/sbin/ip pix -> &faro-sandbox//&faro-sandbox-network,
+  /usr/sbin/nft pix -> &faro-sandbox//&faro-sandbox-network,
+  /usr/bin/bwrap pix -> &faro-sandbox//&faro-sandbox-mount,
+  allow pix /** -> &faro-sandbox//&faro-sandbox-guest,
+}
+
+profile faro-sandbox-network flags=(attach_disconnected,mediate_deleted) {
+  deny userns,
+  capability net_admin,
+  allow file r /{**,},
+  /dev/null rw,
+  /{usr/,}lib{,32,64}/** mr,
+  /usr/{sbin,bin}/{ip,nft} mr,
+  allow network,
+  allow unix,
+  allow signal,
+}
+
+profile faro-sandbox-mount flags=(attach_disconnected,mediate_deleted) {
+  deny userns,
+  capability sys_admin,
+  capability sys_chroot,
+  capability dac_override,
+  capability setpcap,
+  allow file rwlkm /{**,},
+  allow network,
+  allow unix,
+  allow signal,
+  allow ptrace (read,readby) peer=faro-sandbox**,
+  allow mount,
+  allow umount,
+  allow pivot_root,
+  allow pix /** -> &faro-sandbox-mount//&faro-sandbox-guest,
+}
+
+profile faro-sandbox-guest flags=(attach_disconnected,mediate_deleted) {
+  audit deny capability,
+  deny userns,
+  deny mount,
+  deny umount,
+  deny pivot_root,
+  allow file rwlkm /{**,},
+  allow network,
+  allow unix,
+  allow signal,
+  allow ptrace (read,readby) peer=faro-sandbox**,
+  allow pix /** -> &faro-sandbox-guest,
+}

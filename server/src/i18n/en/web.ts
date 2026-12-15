@@ -1,0 +1,17 @@
+export default {
+  searchInput: 'Enter a public search topic.',
+  reachNoRedditThreads: 'The Reddit index returned no discussion links.',
+  reachEmpty: 'No results.',
+  reachUnavailable: 'This source is unavailable.',
+  linksOnly: 'Automatic reading is unavailable for this source or search mode. Use an external link or text you can share.',
+  reachBlocked: 'The site restricted access.',
+  reachTimeout: 'The source took too long to respond.',
+  backup: 'Exa reached its limit. Backup results from {names}.',
+  reachLimited: 'The source is limiting requests.',
+  retiredCommand: 'Ask Faro directly to search the web, YouTube or Reddit.',
+  privateTerms: 'Faro does not send credentials in a search.',
+  scopeChanged: 'The search scope changed. Search again with the current settings.',
+  buscarEnLaWebQuery: 'Search the web: {query}',
+  leerUrl: 'Read {url}',
+  leerVariasUrls: 'Read {n} web pages',
+}

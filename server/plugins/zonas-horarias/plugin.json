@@ -1,0 +1,16 @@
+{
+  "name": "Husos horarios",
+  "description": "Convierte un instante entre ciudades con los cambios de día y de horario de verano.",
+  "glyph": "clock",
+  "createdBy": "faro",
+  "tools": [{
+    "name": "convertir",
+    "description": "Convert an instant into local dates, times and UTC offsets in several IANA time zones. Omit instant for now.",
+    "parameters": {"type":"object","properties":{
+      "instant":{"type":"string","description":"ISO 8601 timestamp with explicit Z or offset, such as 2027-01-15T16:00:00Z."},
+      "zones":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":12,"description":"IANA names, e.g. America/New_York and Europe/Madrid."}
+    },"required":["zones"]},
+    "risk": 0,
+    "file": "convertir.mjs"
+  }]
+}

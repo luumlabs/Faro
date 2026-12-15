@@ -1,0 +1,374 @@
+import { redditCommentIdentity } from '../../../../shared/reddit-comment.ts'
+import type { Message } from '../../api/store.ts'
+import { answeredMark, arrange, group, NOTE_TOOLS, readTurn, shownStretches, type ChatMessage, type Reading, type Stretch } from './turn.ts'
+import type { GalleryChart, FilesChart } from './visual/types.ts'
+import { fileCards, galleryImages, readVisual, visualImages } from './visual/read.ts'
+import { cleanUrl, turnSources } from './steps.ts'
+import { vaultHost } from '../../../../shared/vault-hosts.ts'
+
+/*
+ * The conversation as the rows the screen draws (ui/test/thread.test.ts). Pure: views/Faro.tsx and chat/Thread.tsx
+ * only paint what this says.
+ *
+ * What it settles:
+ *  - Order: her messages and Faro's turns as the model read them (turn.ts `arrange`, `group`); hers still waiting
+ *    for the agent — written while it worked, or that did not reach the Mac — go last, after the turn at work.
+ *  - Keys that never change under a row: her bubble keeps the key it was born with when the server's copy takes its
+ *    place, and a turn of Faro's is named after the row before it, so the empty turn drawn the moment a run starts
+ *    is the same row its first words land in. Nothing is taken down and put up again, so nothing blinks.
+ *  - One live turn at most: the last one, and only while the run is under way.
+ *  - A run's error is said once: by the line the server saved, or else by the one the run left behind.
+ *  - Her answer to a question of Faro's is said the moment she gives it, as her words are: in its place when nothing
+ *    ran, after the turn at work when Faro was busy. When the server's mark comes, it takes that place, under the same
+ *    key (`said:` and the question's id).
+ */
+
+/** A reply in flight, as the store keeps it. */
+export interface DraftLike {
+  messageId?: string
+  text: string
+  reasoning?: string
+  tools: string[]
+}
+
+export type Row = (
+  | { kind: 'hers'; key: string; message: ChatMessage }
+  | { kind: 'agent'; key: string; stretches: Stretch[]; live: boolean; sourceHistory?: Message[] | null }
+  | { kind: 'error'; key: string; message: ChatMessage; last: boolean }
+  | { kind: 'note'; key: string; message: ChatMessage }
+  /** A question of Faro's she answered: its words in Faro's voice, then hers. */
+  | { kind: 'asked'; key: string; message: ChatMessage }
+) & { cameFrom?: Message['carried']; continuesIn?: Message['apart'] }
+
+/** Her answer to a question of Faro's, given on this screen, before the server's mark says it. */
+export interface Answering {
+  askId: string
+  asked: string
+  answered: string
+  /** Given while Faro was at work in this chat: it waits after that turn, as her words do. */
+  midTurn: boolean
+}
+
+/** Where her answers go on screen until their marks come, and after: always under this key. */
+export const answerKey = (askId: string) => `said:${askId}`
+
+export interface ThreadView {
+  rows: Row[]
+  /** Hers that wait: queued for the agent, on their way while it works, or that did not go. */
+  waiting: ChatMessage[]
+  /** Her answers given while Faro was at work, that wait after the turn at work. */
+  answers: Answering[]
+  /** A saved line already says what went wrong with the last run. */
+  savedError: boolean
+  /** Nothing said yet and nothing under way. */
+  empty: boolean
+}
+
+export function threadRows(
+  list: ChatMessage[],
+  {
+    running,
+    keyOf = (m) => m.id,
+    midTurn = () => false,
+    answering = [],
+  }: {
+    running: boolean
+    /** The key her bubble was born with (the store's `sent[id].key`), or its id. */
+    keyOf?: (m: ChatMessage) => string
+    /** Whether a bubble of hers was sent while the agent worked. */
+    midTurn?: (m: ChatMessage) => boolean
+    /** Her answers to Faro's questions given on this screen (their marks may not have come yet). */
+    answering?: Answering[]
+  },
+): ThreadView {
+  const arranged = arrange(list)
+  // Hers sent while nothing ran is simply the next thing said: it stands in its place at once, not among the waiting.
+  const fresh = arranged.waiting.filter((m) => m.pending && !m.failed && !m.queued && !midTurn(m))
+  const waiting = arranged.waiting.filter((m) => !fresh.includes(m))
+  // An answer of hers whose mark came is that mark; the others are said now, the way her words would be.
+  const marked = new Set(list.flatMap((m) => (m.hidden && answeredMark(m) ? [m.askId!] : [])))
+  const unmarked = answering.filter((a) => !marked.has(a.askId))
+  const lastSeq = arranged.settled.at(-1)?.seq ?? 0
+  const said = unmarked.filter((a) => !a.midTurn).map((a, i): ChatMessage => ({ id: answerKey(a.askId), seq: lastSeq + (i + 1) / 100, conversationId: list[0]?.conversationId ?? '', role: 'user', content: '', reasoning: '', source: 'ask', hidden: true, createdAt: '', askId: a.askId, asked: a.asked, answered: a.answered }))
+  const turns = group([...arranged.settled, ...said, ...fresh])
+  // After «Reintentar» the new answer takes the place of what it redoes: the error or the «lo paraste» before it goes.
+  const kept = turns.filter((t, i) => !((t.kind === 'error' || t.kind === 'stop') && turns[i + 1]?.kind === 'agent' && turns[i + 1]!.stretches?.[0]?.mark?.source === 'retry'))
+  const rows: Row[] = []
+  let prev = 'top'
+  let sourceHistory: Message[] | undefined
+  let origin: string | undefined
+  let linked: Row | undefined
+  for (const [index, t] of kept.entries()) {
+    const m = t.messages[0]
+    let row: Row
+    if (t.kind === 'user') row = { kind: 'hers', key: keyOf(m!), message: m! }
+    else if (t.kind === 'error') row = { kind: 'error', key: m!.id, message: m!, last: false }
+    else if (t.kind === 'note') row = { kind: 'note', key: m!.id, message: m! }
+    else if (t.kind === 'asked') row = { kind: 'asked', key: answerKey(m!.askId!), message: m! }
+    else row = { kind: 'agent', key: `a:${prev}`, stretches: t.kind === 'stop' ? [{ messages: t.messages }] : shownStretches(t.stretches ?? []).shown, live: false }
+    // A mid-turn question splits one answer into rows. Reserve the panel for the final row
+    // and carry calls as well as receipts so a mixed action turn cannot become a citation.
+    if (row.kind === 'agent' && t.kind !== 'stop') {
+      if (row.stretches[0]?.mark?.source === 'retry') sourceHistory = undefined
+      const next = kept[index + 1]
+      if (next?.kind === 'user' && next.messages[0]?.readAfter !== undefined) {
+        row.sourceHistory = null
+        for (const stretch of row.stretches) for (const message of stretch.messages) {
+          if (message.role === 'tool' || message.toolCalls?.length) (sourceHistory ??= []).push(message)
+        }
+      } else if (sourceHistory) {
+        row.sourceHistory = sourceHistory
+        sourceHistory = undefined
+      }
+    } else if (row.kind !== 'hers' || row.message.readAfter === undefined) {
+      sourceHistory = undefined
+    }
+    // A destination may already have a history or receive several groups of copied turns.
+    // Link back once at the start of each group, even if pagination starts at an answer.
+    if (m?.carried?.from && m.carried.from !== origin) row.cameFrom = m.carried
+    origin = m?.carried?.from
+    // Modern moves mark each selected question. Keep one link below the final visible
+    // answer of a run to the same destination. Legacy tool receipts stay inside the turn.
+    if (row.kind === 'hers' && row.message.apart?.conversationId) {
+      if (linked?.continuesIn?.conversationId === row.message.apart.conversationId) delete linked.continuesIn
+      row.continuesIn = row.message.apart
+      linked = row
+    } else if (row.kind === 'agent' && linked?.continuesIn) {
+      row.continuesIn = linked.continuesIn
+      delete linked.continuesIn
+      linked = row
+    } else {
+      linked = undefined
+    }
+    rows.push(row)
+    prev = row.key
+  }
+  const last = rows[rows.length - 1]
+  if (running) {
+    if (last?.kind === 'agent') last.live = true
+    else rows.push({ kind: 'agent', key: `a:${prev}`, stretches: [{ messages: [] }], live: true })
+  } else if (last?.kind === 'error') last.last = true
+  const visible = list.filter((m) => !m.hidden)
+  const lastMine = visible.map((m) => m.role === 'user').lastIndexOf(true)
+  return {
+    rows,
+    waiting,
+    answers: unmarked.filter((a) => a.midTurn),
+    savedError: visible.some((m, i) => i > lastMine && m.source === 'error'),
+    empty: !rows.length && !waiting.length && !running,
+  }
+}
+
+/** Assistant entries that are the agent speaking for itself (turn.ts reads its answer and its notes from these). */
+const SPOKEN = new Set(['agent', 'stopped', 'note', 'paused', 'interrupted'])
+
+/** How long words in flight may run, after a step, and still be a remark on the way to the next (readStretch). */
+export const PASSING_CHARS = 320
+
+/** The first sentence of words still coming, once it is whole (what follows it has begun); none before. */
+export function wholeSentence(text: string): string {
+  return text.replace(/\s+/g, ' ').trimStart().match(/^.+?[.!?…](?=\s)/)?.[0] ?? ''
+}
+
+/**
+ * Words in flight that may still be a remark on the way to a step. After a step, until they run past one (an answer
+ * after work is seldom that short, and a remark between steps seldom longer). Before any, only while they are one
+ * sentence on one line: a reply that goes on past its first sentence is written as it comes, as always.
+ */
+export function onTheWay(text: string, stepped: boolean): boolean {
+  if (stepped) return text.length < PASSING_CHARS
+  const flat = text.replace(/\s+/g, ' ').trim()
+  if (/\n/.test(text.trim()) || flat.length >= 160) return false
+  const first = wholeSentence(text)
+  return !first || !flat.slice(first.length).trim()
+}
+
+/** The reply in flight as one more message of the turn: its words are the answer until a step says they were a note. */
+export function draftMessage(conversationId: string, draft: DraftLike, after: number): Message {
+  return {
+    id: draft.messageId ?? 'draft',
+    seq: after + 0.5,
+    conversationId,
+    role: 'assistant',
+    content: draft.text,
+    reasoning: draft.reasoning ?? '',
+    toolCalls: draft.tools.length ? draft.tools.map((name, i) => ({ id: `live${i}`, name, arguments: '' })) : undefined,
+    source: 'agent',
+    hidden: false,
+    createdAt: '',
+  }
+}
+
+export interface StretchView {
+  /** Stable while only the draft's words change. */
+  saved: Message[]
+  inFlight?: Message
+  /** The stretch's messages, with the reply in flight last while it is being written. */
+  messages: Message[]
+  reading: Reading
+  /** The answer is still being written (its last words are the draft's). */
+  writing: boolean
+  /** Saved lines that are not the agent's own voice (an introduction, a receipt of the Cofre): shown as they are. */
+  plain: Message[]
+  /** Charts, tables and decks a tool showed. */
+  visuals: Message[]
+  /** Pictures a tool showed or made, but for the ones a gallery or a slide of the same stretch already shows in its place. */
+  pictures: { id: string; mime: string }[]
+  /** Steps that took a topic to its own conversation: a line that goes there, under what was said. */
+  apart: Message[]
+  /** She stopped it. */
+  stopped: boolean
+}
+
+export interface Source {
+  research?: true
+  url: string
+  section?: string
+  /** The site as she reads it: «kitco.com». */
+  site: string
+  /** The step's message that read or found it: what opens it in Faro's reader and names it to the Mac (api/reader.ts). */
+  from?: string
+  /** Its title as that step said it, when it said one: what the slip and the reader show before the Mac answers. */
+  title?: string
+}
+
+/** Steps that do something somewhere: a turn that took one was not reading to answer, and has no «Fuentes». */
+const ACTS = /^(browser_(click|type|actions|fill_login|fill_card|select|key|upload|handoff)|mac_(?!screenshot|apps)|mail_(send|draft)|imessage_send|payment_|purchase_|vault_|calendar_(create|update|delete)|apple_calendar_write|reminder_create|notes_create|shell_run)/
+/** A step in a page declared only to move around in it (tools/effects.ts «navegar»): reading, not acting. */
+const BROWSING = /^browser_(click|key|actions)$/
+
+function acts(call: { name: string; arguments: string }): boolean {
+  if (!ACTS.test(call.name)) return false
+  if (!BROWSING.test(call.name)) return true
+  try {
+    const a = JSON.parse(call.arguments || '{}')
+    const effects = Array.isArray(a.steps) ? a.steps.map((s: { efecto?: unknown }) => s?.efecto) : [a.efecto]
+    return !effects.every((e: unknown) => e === 'navegar')
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Where an answer came from, for the line under it: the pages a turn read (their final address, not the one asked
+ * for; never one that failed, was refused or was a human-verification page: steps.ts turnSources), up to five.
+ * Ordinary pages share a button per site. Verified manual sections keep their headings and exact addresses.
+ * Without the address's tokens or credentials, never a password manager's page nor one of this Mac. A
+ * turn that acted (bought, sent, filled) read pages to do it, not to answer: none.
+ */
+export function sourcesOf(messages: readonly Message[], max = Infinity): Source[] {
+  if (messages.some((m) => m.toolCalls?.some(acts))) return []
+  const out: Source[] = []
+  for (const found of turnSources(messages as Message[])) {
+    let url: URL
+    try {
+      url = new URL(found.section ? found.url : cleanUrl(found.url))
+    } catch {
+      continue
+    }
+    url.username = ''
+    url.password = ''
+    if (!/^https?:$/.test(url.protocol) || vaultHost(url.href) || /^(localhost|127\.|10\.|192\.168\.|0\.|\[)|\.local$/.test(url.hostname)) continue
+    const site = url.hostname.replace(/^(www|m|amp)\./, '')
+    const title = found.title.replace(/\s+/g, ' ').trim().slice(0, 200)
+    const duplicate = out.some(x => found.section || found.research || x.research ? x.url === url.href : x.site === site && !redditCommentIdentity(x.url))
+    if (out.length < max && !duplicate) out.push({ url: url.href, site, ...(found.research ? { research: true } : {}), ...(found.section ? { section: found.section } : {}), ...(found.from ? { from: found.from } : {}), ...(title ? { title } : {}) })
+  }
+  return out
+}
+
+/** A trailing list of links already in the popup can be folded without dropping any of the answer's prose. */
+export function foldSourceLinks(text: string, sources: readonly Source[]): string {
+  if (!sources.length) return text
+  const footer = /\n\s*\n(?:#{1,4} +)?(?:\*\*)?(?:fuentes?|sources?|referencias|references)\b(?:\*\*)?\s*[:：]?\s*(?:\*\*)?[ \t]*/gi
+  const match = [...text.matchAll(footer)].at(-1)
+  if (!match || !text.slice(0, match.index).trim() || /^(?: {0,3})(?:```|~~~)/m.test(text.slice(match.index))) return text
+  const urls = new Set(sources.map(s => s.url))
+  let links = 0
+  const rest = text.slice(match.index + match[0].length).replace(/\[[^\]\n]+\]\((https?:\/\/[^\s)]+)\)/g, (link, url: string) => {
+    if (!urls.has(url) && !urls.has(cleanUrl(url))) return link
+    links++
+    return ''
+  })
+  return links && /^(?:[\s.,·*•-]|\b(?:and|y)\b)*$/i.test(rest) ? text.slice(0, match.index).trimEnd() : text
+}
+
+// Some providers show one photo per call. Coalesce adjacent photo-only boards in this stretch
+// without changing the saved messages, comparison layouts, slides or file actions.
+function photoGroups(visuals: Message[]): Message[] {
+  if (visuals.length < 2) return visuals
+  const result: Message[] = []
+  let group: { first: Message; chart: GalleryChart | FilesChart; locale: string; size: number } | undefined
+  const flush = () => {
+    if (!group) return
+    const { first, chart, locale, size } = group
+    result.push(size === 1 ? first : { ...first, visual: { v: 1, kind: 'board', locale, charts: [chart] } })
+    group = undefined
+  }
+  for (const message of visuals) {
+    const board = readVisual(message.visual)
+    if (board?.kind === 'board' && board.charts.length === 1) {
+      const c = board.charts[0]!
+      if (group && (c.type !== group.chart.type || board.locale !== group.locale)) flush()
+      if (c.type === 'gallery' && (!c.mode || c.mode === 'resource')) {
+        const images = galleryImages(c.images)
+        if (images.length) {
+          group ??= { first: message, chart: { type: 'gallery', mode: 'resource', images: [] }, locale: board.locale, size: 0 }
+          const join = (...parts: unknown[]) => [...new Set(parts.filter(p => typeof p === 'string' && p.trim()))].join(' · ') || undefined
+          if (group.chart.type === 'gallery') {
+            for (const g of images) group.chart.images.push({ ...g, caption: join(board.title, c.title, g.caption), detail: join(c.subtitle, g.detail, c.caption) })
+            group.size++
+            continue
+          }
+        }
+      }
+      if (c.type === 'files' && !board.title && !c.title && !c.caption && !c.subtitle) {
+        const items = fileCards(c.items)
+        if (items.length && items.every(f => f.image)) {
+          group ??= { first: message, chart: { type: 'files', items: [] }, locale: board.locale, size: 0 }
+          if (group.chart.type === 'files') {
+            for (const item of items) group.chart.items.push(item)
+            group.size++
+            continue
+          }
+        }
+      }
+    }
+    flush()
+    result.push(message)
+  }
+  flush()
+  return result
+}
+
+/**
+ * One stretch of a turn, read: what is the answer and what were notes on the way (turn.ts), with the reply in flight
+ * counted in. A draft whose message is already saved (its id is among the stretch's) adds nothing: the words are not
+ * said twice in the frame where one becomes the other.
+ */
+export function readStretch(stretch: Stretch, conversationId: string, { live = false, draft }: { live?: boolean; draft?: DraftLike } = {}): StretchView {
+  const saved = stretch.messages as Message[]
+  const inFlight = live && draft && (draft.text || draft.tools.length) && !saved.some((m) => m.id === draft.messageId) ? draftMessage(conversationId, draft, saved[saved.length - 1]?.seq ?? 0) : undefined
+  // Words in flight with no step after them yet are, while it works, mostly a remark on the way to one («Voy a abrir
+  // la página.»). Drawn as the answer and taken back as the step came, they came and went under the picture, and the
+  // picture with them. So they wait (`onTheWay`): they are the answer once stored without a step, or once they run
+  // past a remark; meanwhile, after a step, the line says their first whole sentence, once.
+  const stepped = saved.some((m) => m.role === 'assistant' && !!m.toolCalls?.some((c) => !NOTE_TOOLS.has(c.name)))
+  const passing = !!inFlight && !inFlight.toolCalls?.length && onTheWay(inFlight.content, stepped)
+  const shown = passing ? { ...inFlight!, content: stepped ? wholeSentence(inFlight!.content) : '' } : inFlight
+  const messages = shown ? [...saved, shown] : saved
+  const reading = readTurn(messages, { live, onTheWay: passing ? inFlight!.id : undefined })
+  const placed = new Set(saved.flatMap((m) => (m.visual ? visualImages(m.visual) : [])))
+  return {
+    saved,
+    inFlight,
+    messages,
+    reading,
+    writing: !!inFlight && reading.answerIds.includes(inFlight.id),
+    plain: saved.filter((m) => m.role === 'assistant' && !SPOKEN.has(m.source) && m.source !== 'stop' && m.source !== 'error' && !!m.content.trim()),
+    visuals: photoGroups(saved.filter(m => m.visual != null)),
+    pictures: saved.filter((m) => m.role !== 'user').flatMap((m) => m.images ?? []).filter((image) => !placed.has(image.id)),
+    apart: saved.filter((m) => m.role === 'tool' && !!m.apart?.conversationId),
+    stopped: saved.some((m) => m.source === 'stop'),
+  }
+}

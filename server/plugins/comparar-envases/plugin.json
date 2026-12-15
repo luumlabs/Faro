@@ -1,0 +1,19 @@
+{
+  "name": "Precio por unidad",
+  "description": "Compara envases, paquetes y tamaños en una misma moneda según el precio por litro, kilo o unidad.",
+  "glyph": "spark",
+  "createdBy": "faro",
+  "tools": [{
+    "name": "comparar",
+    "description": "Rank comparable pack prices by cost per kg, liter or item. Use only known prices and amounts. Never compare currencies or weight with volume.",
+    "parameters": {"type":"object","properties":{
+      "items":{"type":"array","minItems":2,"maxItems":20,"items":{"type":"object","properties":{
+        "name":{"type":"string"},"price":{"type":"number","description":"Total price for the pack."},"currency":{"type":"string","description":"ISO code."},
+        "count":{"type":"integer","description":"Number of containers, default 1."},"amount":{"type":"number","description":"Amount per container."},
+        "unit":{"type":"string","enum":["g","kg","oz","lb","ml","l","fl oz US","unit"]}
+      },"required":["name","price","currency","amount","unit"]}}
+    },"required":["items"]},
+    "risk": 0,
+    "file": "comparar.mjs"
+  }]
+}

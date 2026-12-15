@@ -1,0 +1,5 @@
+Faro Mobile needs your own base running on an Apple silicon Mac or a Linux computer or server with Faro Server installed. Your base keeps your conversations and runs Faro’s tasks. Your iPhone or iPad connects to it over your private network.
+
+Scan the code on your base to pick up the same chat on your phone, see what Faro has done in the Logbook and respond when something needs your attention.
+
+Faro Mobile is free, including chat, the Logbook, tasks and notifications. Connect your base to get started.

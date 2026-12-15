@@ -1,0 +1,44 @@
+name: README links and media
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'README*.md'
+      - 'docs/*.md'
+      - 'ROADMAP*.md'
+      - 'CHANGELOG.md'
+      - 'desktop/build/icon.png'
+      - '.github/media/preview/**'
+      - '.github/social.png'
+      - '.github/workflows/readme.yml'
+      - 'scripts/check-readme.py'
+  pull_request:
+    paths:
+      - 'README*.md'
+      - 'docs/*.md'
+      - 'ROADMAP*.md'
+      - 'CHANGELOG.md'
+      - 'desktop/build/icon.png'
+      - '.github/media/preview/**'
+      - '.github/social.png'
+      - '.github/workflows/readme.yml'
+      - 'scripts/check-readme.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The merge commit used for a pull request may not be available anonymously.
+      - if: github.event_name == 'pull_request'
+        run: python3 scripts/check-readme.py
+      - if: github.event_name != 'pull_request'
+        run: python3 scripts/check-readme.py --public

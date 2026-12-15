@@ -1,0 +1,53 @@
+name: Main checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check source and media
+        run: |
+          python3 scripts/test-check-index.py
+          python3 scripts/check-index.py
+          python3 scripts/check-readme.py
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node scripts/lockfile-check.mjs
+      # The server image resolves its own manifest, independently of the workspace lockfile.
+      - name: Verify the Linux server dependency snapshot
+        run: node server/scripts/prepare-linux-dependencies.mjs "$RUNNER_TEMP/faro-linux-npm"
+      - run: npm run typecheck
+      - name: Conversation, search, helpers and scheduled work
+        working-directory: server
+        run: node test/hermetico.mjs test/tema-aparte.test.ts test/marketplace.test.ts test/continuation-order.test.ts test/task-outcome.test.ts test/splash-paralelo.test.ts test/ayudantes-turno.test.ts test/ayudantes-lectura.test.ts test/busqueda-por-turno.test.ts test/base-sin-app.test.ts
+      - name: Composer, dictation and browser controls
+        working-directory: ui
+        run: node ../server/test/hermetico.mjs test/enviar-tal-cual.test.ts test/dictado-compositor.test.ts test/recargas-solapadas.test.ts test/browser-control.test.ts test/live-turn.test.ts test/cosas.test.ts test/lector-pagina.test.ts test/privacy-notice.test.ts test/session-suggestion.test.ts
+      - name: Releases, update recovery, browser handoff and page interaction
+        working-directory: desktop
+        run: node ../server/test/hermetico.mjs --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test/updates.test.ts test/update-recovery.test.ts test/store-channel.test.ts test/server-lifecycle.test.ts test/release-target.test.ts test/agent-page.test.ts test/browser-view.test.ts
+      - name: iOS signatures, privacy manifests and packaged web contents
+        run: python3 -B mobile/scripts/test-ios-export.py
+      - name: Mac App Store signing profiles and package contents
+        run: python3 -B desktop/test/store_signing.py

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Match .waiting-shore in bitacora.css. Leave 40 pt below the image for the gap and the connection status. -->
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="23504" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="01J-lp-oVM">
+    <device id="retina6_12" orientation="portrait" appearance="light"/>
+    <dependencies>
+        <deployment identifier="iOS"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="23506"/>
+        <capability name="Named colors" minToolsVersion="9.0"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <scenes>
+        <!--Launch-->
+        <scene sceneID="EHf-IW-A2E">
+            <objects>
+                <viewController id="01J-lp-oVM" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="Fr0-pp-r01">
+                        <rect key="frame" x="0.0" y="0.0" width="390" height="844"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="LaunchMarkFaro" translatesAutoresizingMaskIntoConstraints="NO" id="Fr0-mk-001" userLabel="LaunchMarkFaro">
+                                <rect key="frame" x="23.4" y="320.285714" width="343.2" height="163.428572"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" relation="lessThanOrEqual" constant="420" id="Fr0-mw-001"/>
+                                    <constraint firstAttribute="width" priority="999" constant="420" id="Fr0-mw-002"/>
+                                    <constraint firstAttribute="width" secondItem="Fr0-mk-001" secondAttribute="height" multiplier="21:10" id="Fr0-mh-001"/>
+                                </constraints>
+                            </imageView>
+                        </subviews>
+                        <color key="backgroundColor" name="Paper"/>
+                        <constraints>
+                            <constraint firstItem="Fr0-mk-001" firstAttribute="width" relation="lessThanOrEqual" secondItem="Fr0-pp-r01" secondAttribute="width" multiplier="0.88" id="Fr0-mw-003"/>
+                            <constraint firstItem="Fr0-mk-001" firstAttribute="width" relation="lessThanOrEqual" secondItem="Fr0-pp-r01" secondAttribute="height" multiplier="0.84" id="Fr0-mw-004"/>
+                            <constraint firstItem="Fr0-mk-001" firstAttribute="centerX" secondItem="Fr0-pp-r01" secondAttribute="centerX" id="Fr0-mx-001"/>
+                            <constraint firstItem="Fr0-mk-001" firstAttribute="centerY" secondItem="Fr0-pp-r01" secondAttribute="centerY" constant="-20" id="Fr0-my-001"/>
+                        </constraints>
+                    </view>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="53" y="375"/>
+        </scene>
+    </scenes>
+    <resources>
+        <image name="LaunchMarkFaro" width="420" height="200"/>
+        <namedColor name="Paper">
+            <color red="0.96078431372549" green="0.96078431372549" blue="0.96078431372549" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </namedColor>
+    </resources>
+</document>

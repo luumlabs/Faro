@@ -1,0 +1,13 @@
+Package: faro-server
+Section: net
+Priority: optional
+Maintainer: Luum Labs <luumlabs@users.noreply.github.com>
+Homepage: https://github.com/luumlabs/faro
+Pre-Depends: adduser
+Depends: init-system-helpers, bubblewrap, iproute2, nftables, ca-certificates, libc6 (>= 2.36), libstdc++6 (>= 12), libgcc-s1, libatomic1, libvips-tools,
+ libheif-plugin-libde265 | libheif1 (<< 1.16)
+Recommends: systemd, npm
+Description: Personal Faro base and private pairing service
+ Run a Faro base on a Linux machine under your own account.
+ The package includes the server runtime, private tunnel and a systemd user unit.
+ On AppArmor systems a group-restricted socket creates private user namespaces for tools.

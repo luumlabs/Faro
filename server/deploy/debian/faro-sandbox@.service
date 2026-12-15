@@ -1,0 +1,16 @@
+[Unit]
+Description=Create one private user namespace for a Faro sandbox
+
+[Service]
+ExecStart=/usr/lib/faro-server/sandbox-provider
+StandardInput=socket
+StandardOutput=null
+StandardError=journal
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SETUID CAP_SETGID
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=user
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+UMask=0077
+RuntimeMaxSec=5

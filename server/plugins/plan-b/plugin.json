@@ -1,0 +1,8 @@
+{
+  "name": "Plan B",
+  "description": "Prueba una cita sin mover nada y sigue el último hueco útil para una entrega.",
+  "glyph": "clock",
+  "createdBy": "faro",
+  "instructions": "Con un plazo y duración reales, usa calendar_events (focus en minutos, to plazo, tryStart y tryEnd para probar una cita). Si rompe el último hueco, ofrece la alternativa. No reserves. Para una entrega pendiente, plan_check con margen en minutos y cuando plazo ajusta solo la revisión. Omite hipótesis, planes ya cubiertos y datos incompletos.",
+  "tools": []
+}

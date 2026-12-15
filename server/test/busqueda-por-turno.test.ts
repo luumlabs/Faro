@@ -1,0 +1,529 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { once } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { waitFor } from './support/wait.ts'
+import { PROVIDERS } from '../src/providers/catalog.ts'
+import type { ChatRequest, ToolCall } from '../src/providers/types.ts'
+import { duck, reach, webTools } from '../src/tools/web.ts'
+import type { AgentReachRequest, AgentReachResult } from '../src/tools/agent-reach.ts'
+import { publicMessage } from '../src/agents/conversations.ts'
+import { checkSearchPause, searchRetryAt } from '../src/tools/search-budget.ts'
+import { searchCommand } from '../src/tools/search-command.ts'
+
+process.env.FARO_SECRETS = 'file'
+process.env.FARO_DISABLE_CLI_SEARCH = '1'
+const { App } = await import('../src/app.ts')
+
+function chatWorld(t: TestContext, respond?: (req: ChatRequest, n: number) => ToolCall[] | undefined) {
+  const dir = mkdtempSync(join(tmpdir(), 'faro-indexes-'))
+  const app = new App({ dataDir: dir })
+  const agent = app.agents.create({ template: 'main', role: 'main', provider: 'local', model: 'fixture' })
+  const chat = app.conversations.create(agent.id)
+  const sent: ChatRequest[] = []
+  const local = PROVIDERS.find(p => p.id === 'local')!
+  t.mock.method(local, 'models', async () => [{ id: 'fixture', tools: true }])
+  t.mock.method(local, 'chat', async function* (req: ChatRequest) {
+    const calls = req.tools.length ? respond?.(req, sent.push(req)) : undefined
+    yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: calls ? '' : 'Listo.', toolCalls: calls } }
+  })
+  const turn = (text: string, source = 'mac') => app.runtime.turn(chat.id, { source, text }, { depth: 0 })
+  const replies = () => app.conversations.messages(chat.id).filter(m => m.role === 'tool' && m.toolName === 'web_search')
+  t.after(async () => { await app.stop(); rmSync(dir, { recursive: true, force: true }) })
+  return { app, agent, chat, turn, sent, replies }
+}
+
+for (const channel of ['web', 'youtube', 'reddit'] as const) {
+  test('ordinary chat discovers and reads a chosen ' + channel + ' source', async t => {
+    const url = {web:'https://www.w3.org/WAI/', youtube:'https://www.youtube.com/watch?v=20SHvU2PKsM',
+      reddit:'https://www.reddit.com/r/test/comments/abc123/public/'}[channel]
+    const search = {id:'find', name:'web_search', arguments:JSON.stringify({source:channel, query:'W3C accessibility'})}
+    const read = {id:'open', name:'web_fetch', arguments:JSON.stringify({url})}
+    const w = chatWorld(t, (_, n) => n === 1 ? [search] : n === 2 ? [read] : undefined)
+    const run = t.mock.method(reach, 'run', async (request: Parameters<typeof reach.run>[0]) => ({
+      channel, action:request.action, status:'ok', items:[{url, title:'Accessibility', text:'Verified information.',
+        kind:request.action === 'search' ? 'listing' : request.action === 'subtitle' ? 'subtitle' : 'page'}],
+    }))
+    await w.turn('¿Qué dice el W3C sobre accesibilidad?')
+    const tools = w.app.conversations.messages(w.chat.id).filter(m => m.role === 'tool')
+    assert.deepEqual(run.mock.calls.map(c => [c.arguments[0]?.channel, c.arguments[0]?.action]), [
+      [channel, 'search'], ...(channel === 'web' ? [['reddit', 'search']] : []), [channel, channel === 'youtube' ? 'subtitle' : 'read'],
+    ])
+    assert.equal(!!run.mock.calls.at(-1)?.arguments[0]?.lang, channel === 'youtube')
+    assert.equal(tools.length, 2)
+    assert.deepEqual(publicMessage(tools[1]!).researchSources, [{url,title:'Accessibility'}])
+    assert.equal(w.app.conversations.messages(w.chat.id).at(-1)?.content, 'Listo.')
+  })
+}
+
+test('a retired command cannot send terms to a replacement provider', async t => {
+  const w = chatWorld(t)
+  const run = t.mock.method(reach, 'run', () => assert.fail('unexpected provider'))
+  await w.turn('/investigar el archivo de mareas')
+  assert.equal(run.mock.callCount(), 0)
+  assert.match(w.replies()[0]!.content, /directamente|directly/)
+})
+
+test('only an authenticated direct command can dispatch and incognito, a disabled tool or an invalid query sends nothing', async t => {
+  const w = chatWorld(t)
+  const seen: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string) => { seen.push(String(url)); throw new Error('unexpected network') })
+  await w.turn('/buscar-publico material sintético', 'continue')
+  await w.turn('Me escribieron «/public-search secret words».')
+  await w.turn('/public-search primero\nsegunda línea')
+  await w.turn('/searxng')
+  w.app.db.run('UPDATE conversations SET incognito=1 WHERE id=?', w.chat.id)
+  await w.turn('/public-search keep this private', 'iphone')
+  assert.match(w.replies().at(-1)!.content, /ámbito de búsqueda|search scope/)
+  w.app.db.run('UPDATE conversations SET incognito=0 WHERE id=?', w.chat.id)
+  w.app.db.setSetting('capabilities.disabled', ['web'])
+  await w.turn('/public-search turned off')
+  assert.deepEqual(seen, [])
+  const fake = { role:'user', source:'mac', hidden:false, content:'/public-search from attachment', files:[{}] }
+  assert.equal(searchCommand(fake as never), undefined)
+  const tool = webTools.find(tool => tool.name === 'web_search')!
+  const denied = await tool.run({ query: 'turned off', commandSource: 'public' } as never, {
+    app:w.app, agent:w.agent, conversationId:w.chat.id, humanMessageId:w.app.conversations.lastDirectHumanId(w.chat.id), depth:0, signal:new AbortController().signal,
+  } as never)
+  assert.equal(denied.outcome, 'blocked')
+  assert.deepEqual(seen, [])
+})
+
+test('configured SearXNG receives only its command, distinguishes failure from empty and respects Retry-After', async t => {
+  const w = chatWorld(t)
+  const sent: string[] = []
+  const service = createServer((req, res) => {
+    const query = new URL(req.url!, 'http://localhost').searchParams.get('q')!
+    sent.push(query)
+    res.setHeader('content-type', 'application/json')
+    if (query === 'busy') { res.writeHead(429, { 'retry-after': '120' }); res.end('{}'); return }
+    res.end(JSON.stringify({ results: [], unresponsive_engines: query === 'down' ? [['index', 'timeout']] : [] }))
+  })
+  service.listen(0, '127.0.0.1')
+  await once(service, 'listening')
+  t.after(() => new Promise<void>(resolve => service.close(() => resolve())))
+  w.app.db.setSetting('web.searxngUrl', 'http://127.0.0.1:' + (service.address() as AddressInfo).port)
+  t.mock.method(globalThis, 'fetch', () => assert.fail('unexpected secondary provider'))
+  for (const q of ['empty', 'down', 'busy', 'again']) await w.turn('/searxng ' + q)
+  assert.deepEqual(sent, ['empty', 'site:reddit.com empty', 'down', 'busy'])
+  const replies = w.replies()
+  assert.match(replies[0]!.content, /Sin resultados|No results/)
+  assert.equal(replies[1]!.meta?.outcome, 'unverified')
+  assert.match(replies[2]!.content, /HTTP 429/)
+  assert.match(replies[3]!.content, /HTTP 429/)
+})
+
+test('one unavailable private index stops keyword retries, permits a known page and leaves a new turn available', async t => {
+  const query = (id: string): ToolCall => ({ id, name:'web_search', arguments:JSON.stringify({query:'test ' + id}) })
+  const w = chatWorld(t, (_req, n) => n === 1 ? [query('first'), query('second')] : n === 2
+    ? [query('paraphrase'), { id:'read', name:'web_fetch', arguments:JSON.stringify({url:'https://example.org/library'}) }] : undefined)
+  w.app.db.setSetting('web.privateSearchOnly', true)
+  const seen: string[] = []
+  const before = Date.now()
+  Object.assign(duck, { gapMs: 0, restsUntil: 0, turn: Promise.resolve() })
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    seen.push(new URL(url).hostname)
+    return new Response('rate limited', { status: 429, headers: { 'retry-after': '75' } })
+  })
+  const read = t.mock.method(webTools.find(t => t.name === 'web_fetch')!, 'run', async () => ({content:'Read from the supplied page.', tainted:true}))
+  await w.turn('Investiga este asunto. Te comparto https://example.org/library')
+  assert.deepEqual(seen, ['html.duckduckgo.com'])
+  assert(duck.restsUntil >= before + 75_000)
+  assert.equal(read.mock.callCount(), 1)
+  assert.equal(w.replies().filter(r => r.meta?.outcome === 'unverified').length, 1)
+  assert(!w.sent[1]!.tools.some(t => t.name === 'web_search'))
+  assert(w.sent[1]!.tools.some(t => t.name === 'web_fetch'))
+  await w.turn('Nueva pregunta.')
+  assert(w.sent.at(-1)!.tools.some(t => t.name === 'web_search'))
+  duck.restsUntil = 0
+  const now = Date.UTC(2030, 1, 1)
+  assert.equal(searchRetryAt(new Date(now + 120_000).toUTCString(), 60_000, now), now + 120_000)
+})
+
+
+test('history removes only the old host receipt and never edits a user-authored quotation', async t => {
+  const w = chatWorld(t)
+  for (const receipt of ['**Fuentes de la investigación**\n\nFichas pertinentes: 2.', '**Research sources**\n\nRelevant listings: 2.']) {
+    const content = 'La medición fue de 32 minutos.\n\n' + receipt
+    const base = w.app.conversations.add(w.chat.id, {role:'assistant',content,source:'agent',meta:{researchFooterOf:'old'}})
+    assert.equal(publicMessage(base).content, 'La medición fue de 32 minutos.')
+    assert.equal(publicMessage({...base, role:'user'}).content, content)
+    assert.equal(publicMessage({...base, meta:{}}).content, content)
+  }
+})
+
+
+test('a denied ordinary search and a search approved after tightening its scope send no terms outside the gate', async t => {
+  const w = chatWorld(t, (_req, n) => n === 1 || n === 3 ? [{id:'gate-' + n,name:'web_search',arguments:JSON.stringify({query:'Cobalt survey'})}] : undefined)
+  const rule = (effect:'deny'|'ask') => w.app.policy.addRule({agentId:w.agent.id, category:'web', tool:'web_search', effect, conditions:{}, note:'QA', expiresAt:null})
+  t.mock.method(globalThis, 'fetch', () => assert.fail('a disallowed query reached a remote host'))
+  const attempts = t.mock.method(reach, 'run', () => assert.fail('a denied or obsolete permission reached Agent Reach'))
+  const deny = rule('deny')
+  await w.turn('Find the public report.')
+  assert.match(w.replies()[0]!.content, /Bloqueado|Blocked/i)
+  w.app.policy.deleteRule(deny.id)
+  w.app.db.setSetting('autonomy', 'ask')
+  rule('ask')
+  await w.turn('Look up the report again.')
+  const pending = w.app.approvals.list('pending')[0]!
+  assert.equal(pending.action.searchScope,'agent-reach')
+  assert.match(String(pending.action.details?.Sitio), /Reddit/)
+  w.app.db.setSetting('web.privateSearchOnly', true)
+  const beforeApproval = w.app.conversations.messages(w.chat.id).at(-1)!.seq
+  w.app.approvals.decide(pending.id,'approve',{by:'desktop',strong:false})
+  const feedback = await waitFor(()=>w.app.conversations.messages(w.chat.id, {includeHidden:true}).find(m=>m.seq > beforeApproval && m.role === 'user'), {ms:5000})
+  assert.equal(attempts.mock.callCount(), 0)
+  assert.match(feedback.content, /scope changed|ámbito de búsqueda|cambi[oó]|changed|ya no|no longer|coincide|expired|caduc/i)
+})
+
+test('approving an ordinary model search attaches the evidence to the original tool step', async t => {
+  const w = chatWorld(t, (_req, n) => n === 1
+    ? [{id:'ordinary-lookup', name:'web_search', arguments:JSON.stringify({query:'Alto Glacier report', scale:'quick'})}]
+    : undefined)
+  w.app.db.setSetting('autonomy', 'ask')
+  w.app.policy.addRule({agentId:w.agent.id, category:'web', tool:'web_search', effect:'ask', conditions:{}, note:'QA', expiresAt:null})
+  const url = 'https://paper.example/alto-glacier'
+  let requests = 0
+  t.mock.method(reach, 'run', async () => {
+    requests++
+    return { channel:'web', action:'search', status:'ok', items:[{url, title:'Alto Glacier', kind:'listing', text:'three sampling sites'}] }
+  })
+  await w.turn('Where is the Alto Glacier report?')
+  assert.equal(requests, 0)
+  const previous = w.replies().at(-1)!
+  const pending = w.app.approvals.list('pending')[0]!
+  assert(pending)
+  w.app.approvals.decide(pending.id, 'approve', {by:'desktop', strong:false})
+  const stored = await waitFor(() => {
+    const m = w.app.conversations.message(previous.id)
+    return m && publicMessage(m).researchSources?.some(s => s.url === url) ? m : undefined
+  }, {ms:6000})
+  assert.match(stored.content, /three sampling sites/)
+  assert.equal(requests, 2)
+})
+
+const glacier = 'https://survey.example/alto-glacier'
+const thread = 'https://www.reddit.com/r/glaciers/comments/abc123/field_notes/'
+const listing = (url: string, title = 'Alto Glacier', text = 'Field notes.') => ({ url, title, text, kind: 'listing' as const })
+const query = (args: Record<string, unknown>): ToolCall => ({ id: 'find', name: 'web_search', arguments: JSON.stringify({query:'Alto Glacier', ...args}) })
+
+test('one ordinary search starts both channels before either resolves and stores only the distinct, budgeted listings from the requested channels', async t => {
+  const w = chatWorld(t, (_, n) => n === 1 ? [query({limit:4})] : undefined)
+  const started: AgentReachRequest[] = []
+  const allStarted = Promise.withResolvers<void>()
+  const withheld = 'https://unrelated.example/brioche'
+  const alias = thread.replace('www.', 'old.').replace('field_notes/', 'another_title/')
+  const discarded = 'https://survey.example/discarded'
+  t.mock.method(reach, 'run', async (req: AgentReachRequest): Promise<AgentReachResult> => {
+    started.push(req)
+    if (started.length === 2) allStarted.resolve()
+    await allStarted.promise
+    const items = req.channel === 'web'
+      ? [listing(alias), listing(glacier), listing('https://survey.example/second'), listing('https://survey.example/third'), listing(discarded)]
+      : [listing(withheld, 'Baking brioche', 'How to weigh flour.'), listing(thread, 'Alto Glacier', 'An unverified pointer: https://unsafe.example/unconfirmed')]
+    return { channel:req.channel, action:req.action, status:'ok', items }
+  })
+  await w.turn('¿Qué se sabe sobre Alto Glacier?')
+  assert.deepEqual(started.map(q => [q.channel, q.query, q.limit]), [['web', 'Alto Glacier', 4], ['reddit', 'Alto Glacier', 2]])
+  const [receipt] = w.replies()
+  assert.equal(w.replies().length, 1)
+  const urls = [glacier, thread, 'https://survey.example/second', 'https://survey.example/third']
+  assert.deepEqual(receipt!.meta?.searchUrls, urls)
+  assert.deepEqual(publicMessage(receipt!).researchSources?.map(s => s.url), urls)
+  assert.match(receipt!.content, /Resultado del índice/)
+  assert(!receipt!.content.includes(withheld) && !receipt!.content.includes(discarded))
+})
+
+test('a failed channel contributes no links and leaves any evidence from the other channel available, even at limit one', async t => {
+  const w = chatWorld(t, (_, n) => n % 2 ? [query({limit:1})] : undefined)
+  let mode: 'blocked' | 'throw' | 'offsite' | 'both' = 'blocked'
+  t.mock.method(reach, 'run', async (req: AgentReachRequest): Promise<AgentReachResult> => {
+    const base = {channel:req.channel, action:req.action, items:[]}
+    if (req.channel === 'web' && mode === 'throw') throw Error('transport failed')
+    if (req.channel === 'web' && mode === 'both') return { ...base, status:'timeout' }
+    if (req.channel === 'reddit' && (mode === 'blocked' || mode === 'both')) return { ...base, status:'blocked' }
+    return { ...base, status:'ok', items:[req.channel === 'web' ? listing(glacier) :
+      mode === 'offsite' ? listing('https://baking.example/', 'Baking', 'A brioche recipe') : listing(thread)] }
+  })
+  for (const sample of ['blocked', 'throw', 'offsite', 'both'] as const) {
+    mode = sample
+    await w.turn('Find the Alto Glacier survey again.')
+    const r = w.replies().at(-1)!
+    assert.deepEqual(publicMessage(r).researchSources?.map(s => s.url), mode === 'both' ? [] : [mode === 'throw' ? thread : glacier])
+    assert.equal(r.meta?.outcome === 'unverified', mode === 'both')
+    if (mode === 'blocked' || mode === 'both') assert.match(r.content, /Reddit — .*?(restringi|restrict)/)
+    if (mode === 'offsite') assert.match(r.content, /enlaces a hilos|discussion links/)
+  }
+})
+
+test('a scoped site operator or single-source request issues only one query', async t => {
+  let args: Record<string, unknown> = {}
+  const w = chatWorld(t, (_, n) => n % 2 ? [query(args)] : undefined)
+  const run = t.mock.method(reach, 'run', async (req: AgentReachRequest): Promise<AgentReachResult> => ({
+    channel:req.channel, action:req.action, status:'ok', items:[listing(thread), listing(glacier)],
+  }))
+  for (args of [{source:'web_only'}, {query:'site:survey.example glacier'}, {query:'Glacier -site:reddit.com'}, {source:'reddit'}, {source:'youtube'}]) {
+    const before = run.mock.callCount()
+    await w.turn('Busca este tema público en la fuente elegida.')
+    assert.equal(run.mock.callCount(), before + 1)
+    assert.equal(run.mock.calls.at(-1)!.arguments[0].query, args.query ?? 'Alto Glacier')
+    if (args.source === 'web_only') assert.deepEqual(w.replies().at(-1)?.meta?.searchUrls, [glacier])
+  }
+})
+
+for (const privacy of ['private', 'incognito'] as const) {
+  test(privacy + ' keeps both searches inside DDG and never turns its listings into hosted-reader permissions', async t => {
+    const w = chatWorld(t, (_, n) => n === 1 ? [query({})] : undefined)
+    if (privacy === 'incognito') w.app.db.run('UPDATE conversations SET incognito=1 WHERE id=?', w.chat.id)
+    else w.app.db.setSetting('web.privateSearchOnly', true)
+    t.mock.method(reach, 'run', () => assert.fail('private terms sent to a hosted provider'))
+    const seen: string[] = []
+    t.mock.method(globalThis, 'fetch', async (raw: string) => {
+      const u = new URL(raw)
+      assert.equal(u.hostname, 'html.duckduckgo.com')
+      const q = u.searchParams.get('q')!
+      seen.push(q)
+      const link = q.startsWith('site:reddit.com ') ? thread : glacier
+      return new Response('<a class="result__a" href="' + link + '">Alto Glacier</a><a class="result__snippet">A field note</a>')
+    })
+    await w.turn('What is known about Alto Glacier?')
+    assert.deepEqual(seen, ['Alto Glacier', 'site:reddit.com Alto Glacier'])
+    const receipt = w.replies()[0]!
+    assert.deepEqual(publicMessage(receipt).researchSources?.map(s => s.url), [glacier, thread])
+    assert.equal(receipt.meta?.reachResult, undefined)
+  })
+}
+
+test('the configured SearXNG instance remains pinned between the two same-origin requests', async t => {
+  const w = chatWorld(t)
+  t.mock.method(reach, 'run', () => assert.fail('SearXNG terms escaped the instance'))
+  const requests: string[] = []
+  const service = createServer((req, res) => {
+    const q = new URL(req.url!, 'http://localhost').searchParams.get('q')!
+    requests.push(q)
+    if (q === 'change glacier') w.app.db.setSetting('web.searxngUrl', '')
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify({results:[{url:q.startsWith('site:reddit.com') ? thread : glacier, title:'Alto Glacier'}]}))
+  })
+  service.listen(0, '127.0.0.1')
+  await once(service, 'listening')
+  t.after(() => new Promise<void>(resolve => service.close(() => resolve())))
+  w.app.db.setSetting('web.searxngUrl','http://127.0.0.1:'+(service.address() as AddressInfo).port)
+  await w.turn('/searxng Alto Glacier')
+  assert.deepEqual(w.replies()[0]!.meta?.searchUrls, [glacier, thread])
+  await w.turn('/searxng site:reddit.com glacier')
+  await w.turn('/searxng change glacier')
+  assert.deepEqual(requests, ['Alto Glacier', 'site:reddit.com Alto Glacier', 'site:reddit.com glacier', 'change glacier'])
+  assert.match(w.replies().at(-1)!.content, /scope changed|ámbito de búsqueda/i)
+})
+
+test('the public projection of a historical Reddit receipt exposes only index-confirmed source rows', t => {
+  const w = chatWorld(t)
+  const row = w.app.conversations.add(w.chat.id, {role:'tool', source:'tool', toolName:'web_reddit', content:thread,
+    meta:{searchUrls:[thread], researchSources:[{url:thread,title:'A public discussion'}, {url:'https://unverified.example',title:'Invented'}]}})
+  assert.deepEqual(publicMessage(row).researchSources, [{url:thread, title:'A public discussion'}])
+  assert.equal(publicMessage({...row, toolName:'other_tool'}).researchSources, undefined)
+})
+
+
+test('a discussion found in another language stays a listing the model can decide to read', async t => {
+  const w = chatWorld(t, (_, n) => n === 1 ? [query({query:'cachalotes'})] : undefined)
+  t.mock.method(reach, 'run', async (req: AgentReachRequest): Promise<AgentReachResult> => ({
+    channel:req.channel, action:req.action, status:req.channel === 'web' ? 'empty' : 'ok',
+    items:req.channel === 'web' ? [] : [listing(thread, 'Sperm whales', 'A discussion of deep dives.')],
+  }))
+  await w.turn('¿Qué se sabe de los cachalotes?')
+  const r = w.replies()[0]!
+  assert.deepEqual(publicMessage(r).researchSources, [{url:thread, title:'Sperm whales'}])
+  assert.match(r.content, /Resultado del índice/)
+  assert.equal(publicMessage(r).sourceComments, undefined)
+})
+
+test('Exa quota keeps web and Reddit available in a live chat, with separate public indexes and no invented sources', async t => {
+  const w = chatWorld(t, (_, n) => n === 1 ? [query({})] : undefined)
+  t.mock.method(reach, 'run', async (r: AgentReachRequest) => ({ channel:r.channel, action:r.action, status:'rate-limited', items:[] }))
+  const sent: string[] = []
+  t.mock.method(globalThis, 'fetch', async (raw: string | URL, init?: RequestInit) => {
+    const u = new URL(raw)
+    sent.push(u.hostname + ' ' + u.searchParams.get('q'))
+    assert.equal(init?.redirect,'error')
+    if (u.hostname === 'html.duckduckgo.com') return new Response(
+      [glacier,thread].map(url=>'<a class="result__a" href="'+url+'">Alto</a><a class="result__snippet">Reading</a>').join(''))
+    return Response.json({results:[
+      { title:'wrong',url:'http://localhost/private' },{ title:'wrong',url:'https://example.org/?token=secret' },
+      { title:'Alto',url:glacier,content:'A glacier' },{ title:'duplicate',url:glacier },
+    ]})
+  })
+  await w.turn('Busca Alto Glacier')
+  assert.deepEqual(sent.sort(), ['api.mwmbl.org Alto Glacier','html.duckduckgo.com site:reddit.com Alto Glacier'])
+  const receipt = w.replies()[0]!
+  assert.deepEqual(receipt.meta?.searchUrls,[glacier,thread])
+  assert.match(receipt.content,/Mwmbl/)
+  assert.match(receipt.content,/DuckDuckGo/)
+  assert.doesNotMatch(receipt.content,/localhost|token=|duplicate/)
+})
+
+test('only a live public quota failure can reach another index and a scoped result stays on site', async t => {
+  let status = 'rate-limited'
+  const w = chatWorld(t, (_, n) => n % 2 ? [query({source:'web_only',query:'site:survey.example ice'})] : undefined)
+  const sent: string[] = []
+  t.mock.method(reach, 'run', async (r: AgentReachRequest) => ({channel:r.channel, action:r.action, status, items:[]}))
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    sent.push(new URL(url).hostname)
+    return Response.json({results:[{url:'https://not-survey.example/ice',title:'wrong'},{url:glacier,title:'Alto'}]})
+  })
+  await w.turn('Busca las notas en survey.example')
+  assert.deepEqual(w.replies()[0]?.meta?.searchUrls,[glacier])
+  for(status of ['empty','blocked','timeout','invalid','unavailable']) await w.turn('Busca otra vez las notas en survey.example')
+  assert.deepEqual(sent, ['api.mwmbl.org'])
+})
+
+test('when Exa and the Reddit backup are limited together, keep web results and let the same turn search YouTube', async t => {
+  const video = 'https://www.youtube.com/watch?v=20SHvU2PKsM'
+  const previous = { restsUntil: duck.restsUntil, gapMs: duck.gapMs }
+  t.after(() => { Object.assign(duck, previous) })
+  duck.restsUntil = duck.gapMs = 0
+  const w = chatWorld(t, (_, n) => {
+    if (n === 1) return [query({})]
+    if (n === 2) return [{ ...query({ source: 'reddit' }), id: 'discussion' }]
+    if (n === 3) return [{ ...query({ source: 'youtube' }), id: 'video' }]
+  })
+  const sent: string[] = []
+  t.mock.method(reach, 'run', async (r: AgentReachRequest): Promise<AgentReachResult> => {
+    if (r.channel === 'youtube') return { channel: r.channel, action: r.action, status: 'ok', items: [listing(video)] }
+    return { channel: r.channel, action: r.action, status: 'rate-limited', items: [] }
+  })
+  t.mock.method(globalThis, 'fetch', async (raw: string | URL) => {
+    const host = new URL(raw).hostname
+    sent.push(host)
+    if (host === 'html.duckduckgo.com') return new Response(null, { status: 429, headers: { 'retry-after': '120' } })
+    return Response.json({ results: [{ title: 'Alto', url: glacier, content: 'Field notes.' }] })
+  })
+  await w.turn('Busca en la web, en Reddit y en YouTube información sobre Alto Glacier.')
+  const replies = w.replies()
+  assert.equal(replies.length, 3)
+  assert.deepEqual(sent.sort(), ['api.mwmbl.org', 'html.duckduckgo.com'])
+  assert.match(replies[0]!.content, /Mwmbl/)
+  assert.match(replies[0]!.content, /Reddit — .*limit/i)
+  assert.deepEqual(replies[0]!.meta?.searchUrls, [glacier])
+  assert.deepEqual(publicMessage(replies[0]!).researchSources, [{ url: glacier, title: 'Alto' }])
+  assert.equal(replies[1]!.meta?.outcome, 'unverified')
+  assert.deepEqual(replies[2]!.meta?.searchUrls, [video])
+})
+
+test('a late quota error cannot widen the search after the person switched to private search', async t => {
+  const w = chatWorld(t, (_, n) => n === 1 ? [query({source:'web_only'})] : undefined)
+  t.mock.method(reach, 'run', async (r: AgentReachRequest) => {
+    w.app.db.setSetting('web.privateSearchOnly',true)
+    return {channel:r.channel,action:r.action,status:'rate-limited',items:[]}
+  })
+  let sent = false
+  t.mock.method(globalThis, 'fetch', async () => { sent=true; throw Error('unexpected network request') })
+  await w.turn('Busca Alto Glacier')
+  assert.equal(sent,false)
+  assert.equal(w.replies()[0]?.meta?.outcome,'unverified')
+})
+
+test('concurrent helpers respect the same backup Retry-After, without hiding a working sibling', async t => {
+  const {backupSearch} = await import('../src/tools/search-backup.ts')
+  let calls=0
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++
+    return new Response(null,{status:429,headers:{'Retry-After':'180'}})
+  })
+  const attempts = await Promise.allSettled(['ice','rock','river'].map(q=>backupSearch('web',q,5,()=>{})))
+  assert.deepEqual(attempts.map(r=>r.status),['rejected','rejected','rejected'])
+  assert.equal(calls,1)
+})
+
+test('a base can choose its own Reddit backup. Only discussion URLs from that instance survive, and a changed destination receives nothing', async t => {
+  const before = process.env.FARO_REDDIT_BACKUP
+  process.env.FARO_REDDIT_BACKUP = 'searxng'
+  t.after(() => { if (before === undefined) delete process.env.FARO_REDDIT_BACKUP; else process.env.FARO_REDDIT_BACKUP = before })
+  const w = chatWorld(t, (_, n) => n % 2 ? [query({source:'reddit'})] : undefined)
+  const requests: string[] = []
+  const service = createServer((req,res) => {
+    requests.push(new URL(req.url!, 'http://localhost').searchParams.get('q')!)
+    res.setHeader('content-type','application/json')
+    res.end(JSON.stringify({results:[{url:glacier,title:'Wrong site'}, {url:thread,title:'Alto Glacier'}]}))
+  })
+  service.listen(0,'127.0.0.1')
+  await once(service,'listening')
+  t.after(() => new Promise<void>(resolve => service.close(() => resolve())))
+  const url='http://127.0.0.1:'+(service.address() as AddressInfo).port
+  w.app.db.setSetting('web.searxngUrl',url)
+  let changed=false
+  t.mock.method(reach,'run',async (req:AgentReachRequest)=>{
+    if(changed) w.app.db.setSetting('web.searxngUrl',url+'/other')
+    return {channel:req.channel,action:req.action,status:'rate-limited',items:[]}
+  })
+  await w.turn('Busca Alto Glacier en Reddit.')
+  assert.deepEqual(w.replies()[0]!.meta?.searchUrls,[thread])
+  assert.match(w.replies()[0]!.content,/SearXNG/)
+  changed=true
+  await w.turn('Repite la búsqueda en Reddit.')
+  assert.equal(w.replies()[1]!.meta?.outcome,'unverified')
+  assert.deepEqual(requests,['site:reddit.com Alto Glacier'])
+})
+
+test('Store pairing limits the entire shared base to approved discovery, without publisher snippets', async t => {
+  // Clear a simulated provider backoff left by the earlier 429 test.
+  checkSearchPause('https://api.mwmbl.org', Number.MAX_SAFE_INTEGER)
+  const { Auth } = await import('../src/api/auth.ts')
+  const w = chatWorld(t, (_, n) => n === 1 ? [query({})] : undefined)
+  const auth = new Auth(w.app.db, { admin: 'a'.repeat(32), strong: 's'.repeat(32), bridge: 'b'.repeat(32) })
+  assert.equal(w.app.storeWeb, false)
+  const phone = () => auth.completePairing({ ...auth.startPairing(), name: 'iPhone', platform: 'ios-store' }, 'test').device
+  const first = phone(), second = phone()
+  assert.equal(first.platform, 'ios')
+  auth.revoke(first.id)
+  assert.equal(w.app.storeWeb, true)
+  const sent: string[] = []
+  const remote = t.mock.method(reach, 'run', async () => { throw Error('Unexpected hosted request') })
+  t.mock.method(globalThis, 'fetch', async (url: URL, init?: RequestInit) => {
+    sent.push(new URL(url).hostname)
+    assert.equal(init?.redirect, 'error')
+    return Response.json({ results: [
+      { title: 'Unlicensed', content: 'Original body', url: glacier },
+      { title: 'Reddit', content: 'External discussion', url: thread },
+      { title: 'Short link', content: 'Subtitles', url: 'https://youtu.be/20SHvU2PKsM' },
+    ] })
+  })
+  await w.turn('Busca Alto Glacier')
+  assert.deepEqual(sent, ['api.mwmbl.org'])
+  const receipt = w.replies()[0]!
+  assert.deepEqual(receipt.meta?.searchUrls, [glacier])
+  assert.doesNotMatch(receipt.content, /Original body|Unlicensed|Reddit|External discussion|Subtitles|youtu\.be/i)
+  assert.equal(remote.mock.callCount(), 0)
+  auth.revoke(second.id)
+  assert.equal(w.app.storeWeb, false)
+})
+
+test('Store restrictions apply to redirects, previews, full reads and private searches', async t => {
+  const { directLinkOnly } = await import('../../shared/publisher-access.ts')
+  const w = chatWorld(t)
+  const { Auth } = await import('../src/api/auth.ts')
+  const auth = new Auth(w.app.db, { admin: 'a'.repeat(32), strong: 's'.repeat(32), bridge: 'b'.repeat(32) })
+  auth.completePairing({ ...auth.startPairing(), name: 'iPad', platform: 'ios-store' }, 'test')
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw Error('Unexpected request') })
+  const remote = t.mock.method(reach, 'run', async () => { throw Error('Unexpected request') })
+  for (const url of ['https://WWW.Reddit.COM./', 'https://www.youtube.com/watch?v=20SHvU2PKsM',
+    'https://r.jina.ai/https://example.org/', 'https://developer.apple.com/', 'https://user@redd.it/123']) {
+    assert.equal(directLinkOnly(url), true)
+    assert.equal(await w.app.previews.article(url), undefined)
+  }
+  assert.equal(directLinkOnly('https://notreddit.com/reddit.com'), false)
+  const ctx = { app:w.app, agent:w.agent, conversationId:w.chat.id, signal:new AbortController().signal } as any
+  const read = webTools.find(t => t.name === 'web_fetch')!
+  const search = webTools.find(t => t.name === 'web_search')!
+  assert.equal((await read.run({ url:thread, mode:'full' } as any, ctx)).outcome, 'blocked')
+  for (const source of ['reddit','youtube'] as const) assert.equal((await search.run({query: 'Test', source}, ctx)).outcome, 'blocked')
+  w.app.db.setSetting('web.privateSearchOnly', true)
+  assert.equal((await search.run({query:'Test'}, ctx)).outcome, 'blocked')
+  assert.equal(fetch.mock.callCount(), 0)
+  assert.equal(remote.mock.callCount(), 0)
+})

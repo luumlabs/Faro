@@ -1,0 +1,8 @@
+{
+  "name": "Productos",
+  "description": "Busca artículos en tiendas, agrupa las fichas y compara los precios publicados para cada variante.",
+  "glyph": "bag",
+  "createdBy": "faro",
+  "instructions": "Para encontrar productos usa web_search con products=true y el nombre del producto. Para una tienda concreta incluye site:dominio en la búsqueda. Las fichas encontradas ya se muestran juntas en el chat. Si ya tienes enlaces directos puedes agruparlos en show_chart de tipo things. Distingue tiendas, variantes y precios comprobados. Un resultado de búsqueda no confirma un precio.",
+  "tools": []
+}

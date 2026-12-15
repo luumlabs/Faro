@@ -1,0 +1,38 @@
+services:
+  faro:
+    build:
+      context: ../..
+      dockerfile: server/deploy/Dockerfile
+    init: true
+    restart: unless-stopped
+    read_only: true
+    environment:
+      - LANG
+      - LANGUAGE
+      - LC_ALL
+      - LC_MESSAGES
+      - LC_TIME
+      # Some hosts set their time zone in the environment.
+      - TZ
+    tmpfs:
+      - /tmp:mode=1777
+    # The computer running the container, where Ollama, LM Studio or oMLX serve local models (docs/plataformas.md).
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      # Linux engines can share the host's zone file even when TZ is unset.
+      - type: bind
+        source: /etc/localtime
+        target: /etc/localtime
+        read_only: true
+        bind:
+          create_host_path: false
+      - data:/var/lib/faro-data
+      - keys:/var/lib/faro-keys
+volumes:
+  data:
+  keys:

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 288 288" width="288" height="288" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Nine 96 pt cells on the InkStamp grid. Tonal washes and separate dry brush strokes, in alpha only. -->
+  <g id="profile">
+    <path d="M50 8Q70 10 68 31Q65 48 48 49Q29 46 28 29Q28 8 50 8M8 82Q15 52 47 52Q81 54 88 84Q42 89 8 82" opacity=".18"/>
+    <path d="M47 5C63 3 72 15 71 29Q71 44 54 50L43 49Q65 44 62 25Q61 13 45 12Q32 16 34 31Q36 44 50 48L40 48Q25 44 25 28Q24 10 47 5M6 84Q8 57 36 51Q55 48 73 56Q87 63 90 85L79 83Q76 61 51 59Q21 56 14 84Z" opacity=".84"/>
+    <path d="M27 30Q24 7 50 8Q68 10 66 34M39 46Q52 51 63 39M12 83Q47 87 84 83" fill="none" stroke="black" stroke-width="3.5" opacity=".6"/>
+    <path d="M58 16Q59 37 35 38Q46 47 58 40Q69 32 58 16M59 58Q70 72 22 83L82 82Q80 63 59 58" opacity=".29"/>
+  </g>
+  <g id="routine" transform="translate(96 0) rotate(-5 48 48)">
+    <path d="M14 17L80 14L83 87L13 89Z" opacity=".18"/>
+    <path d="M12 14Q38 10 82 13L84 90Q44 94 10 89ZM18 21L17 83L76 81L75 18Z" fill-rule="evenodd" opacity=".85"/>
+    <path d="M33 11Q36 4 48 4Q60 4 61 11L67 12L66 24L29 24L29 11Z" opacity=".9"/>
+    <path d="M25 39L32 45L44 32M25 63L32 69L44 55M51 40L67 39M52 63L66 63" fill="none" stroke="black" stroke-width="6.8" opacity=".82"/>
+    <path d="M13 25L12 86L79 85L82 35M39 77L74 75M18 22L16 61" fill="none" stroke="black" stroke-width="2.5" opacity=".52"/>
+  </g>
+  <g id="spark" transform="translate(192 0)">
+    <path d="M42 6Q50 42 82 48Q47 55 42 91Q35 56 5 48Q36 42 42 6" opacity=".28"/>
+    <path d="M39 9Q43 2 46 9C50 33 56 40 81 45Q89 49 80 52Q51 56 46 88Q42 96 39 89Q33 59 6 53Q0 49 5 46Q34 39 39 9ZM42 28Q37 42 23 49Q39 55 42 69Q48 55 62 49Q48 42 42 28" fill-rule="evenodd" opacity=".91"/>
+    <path d="M43 22L44 74Q50 57 67 49Q51 42 43 22M75 3Q78 17 91 18Q79 21 75 35Q71 22 60 19Q72 16 75 3M78 64L83 73L92 77L82 80L77 91L74 80L65 77L74 73Z" opacity=".69"/>
+    <path d="M7 50Q31 51 42 88M42 8Q47 39 74 47" fill="none" stroke="black" stroke-width="2.7" opacity=".48"/>
+  </g>
+  <g id="links" transform="translate(0 96) rotate(-38 48 48)">
+    <path d="M3 49Q3 27 25 27L38 27Q56 29 55 49M92 48Q92 69 71 70L58 69Q40 69 40 49" fill="none" stroke="black" stroke-width="10" opacity=".18"/>
+    <path d="M42 61Q36 68 19 65C-1 61 0 29 22 29L35 29Q50 29 53 45M54 35C61 28 74 27 81 32C97 41 94 66 73 67L61 67Q45 68 43 52" fill="none" stroke="black" stroke-width="8.4" opacity=".85"/>
+    <path d="M27 48Q43 46 69 48" fill="none" stroke="black" stroke-width="7.5" opacity=".8"/>
+    <path d="M4 41Q8 24 34 25M64 31Q86 27 90 47M17 62L35 62M27 52L68 51" fill="none" stroke="black" stroke-width="2.5" opacity=".62"/>
+  </g>
+  <g id="phone" transform="translate(96 96) rotate(5 48 48)">
+    <path d="M20 12L75 9L76 88L20 88Z" opacity=".17"/>
+    <path d="M17 16Q17 5 29 4L69 5Q79 6 79 16L78 83Q78 92 68 92L28 91Q17 91 17 81ZM25 14L25 78Q48 80 70 78L71 14Z" fill-rule="evenodd" opacity=".89"/>
+    <path d="M26 77L69 30L70 78M24 59L62 14L70 15L25 68" opacity=".2"/>
+    <path d="M37 15L58 15M43 85L53 85" stroke="black" stroke-width="5" opacity=".7"/>
+    <path d="M17 22L16 79M77 23L76 70M66 80L32 79" fill="none" stroke="black" stroke-width="3" opacity=".65"/>
+  </g>
+  <g id="display" transform="translate(192 96)">
+    <path d="M9 17L88 16L87 70L8 69Z" opacity=".16"/>
+    <path d="M6 18Q6 11 13 11L83 10Q92 11 92 18L91 64Q91 71 83 72L55 71L58 79Q76 81 71 85L26 85Q21 81 39 79L41 71L12 72Q4 72 5 65ZM13 19L13 59L83 58L84 18Z" fill-rule="evenodd" opacity=".87"/>
+    <path d="M35 58L82 20L82 58M16 54Q39 27 52 20L61 19L22 57" opacity=".22"/>
+    <path d="M8 21L6 68L71 70M24 85L72 84M16 15L88 14" fill="none" stroke="black" stroke-width="3.4" opacity=".63"/>
+  </g>
+  <g id="archive" transform="translate(0 192) rotate(-3 48 48)">
+    <path d="M10 19L84 19L79 82L16 81Z" opacity=".21"/>
+    <path d="M14 35L18 83L79 82L83 35M33 49Q48 55 63 49" fill="none" stroke="black" stroke-width="7.5" opacity=".86"/>
+    <path d="M5 15Q37 11 90 15L89 38L6 39ZM13 22L14 32L81 31L82 21Z" fill-rule="evenodd" opacity=".94"/>
+    <path d="M16 38L79 38L78 45L16 42M76 48Q69 73 22 80L79 80M11 21L82 21L83 32L12 32" opacity=".32"/>
+    <path d="M13 39L15 83L72 85M6 17L88 16M81 66L84 42" stroke="black" stroke-width="2.5" fill="none" opacity=".58"/>
+  </g>
+</svg>

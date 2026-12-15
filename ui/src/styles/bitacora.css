@@ -1,0 +1,1201 @@
+/* Bitácora: una portada breve, la hoja de hoy y el registro de lo que pasó. */
+.bitacora {
+  --bt-width: 69rem;
+  --bt-hour: min(6.25rem, max(3rem, 2.6em));
+  --bt-thread: 1.25rem;
+}
+:root[data-clock='12'] .bitacora {
+  --bt-hour: min(6.25rem, max(4.75rem, 3em));
+}
+.bitacora :is(.bt-mast, .bt-body) {
+  width: min(100%, var(--bt-width));
+}
+.bt-mast {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 20px;
+  padding-top: calc(var(--top) + clamp(1.15rem, 5vw, 3.75rem));
+  padding-bottom: clamp(.7rem, 2.8vw, 1.6rem);
+}
+.bt-mast-copy {
+  min-width: 0;
+}
+.bt-date {
+  color: var(--ink-soft);
+  font: 550 .82em/1.35 var(--sans);
+}
+.bt-date::first-letter {
+  text-transform: uppercase;
+}
+.bt-mast h1 {
+  margin: 2px 0 0;
+  font: 500 clamp(2em, 4.7vw, 3.65em)/1.04 var(--serif);
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+.bt-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(18px, 4vw, 40px);
+  padding-top: 0;
+}
+.bt-top,
+.bt-rest,
+.bt-side {
+  min-width: 0;
+  align-content: start;
+}
+.bt-top {
+  display: grid;
+  gap: clamp(18px, 4vw, 32px);
+}
+.bt-rest {
+  display: grid;
+  gap: 18px;
+}
+.bt-rest:empty {
+  display: none;
+}
+.bt-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  align-items: baseline;
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 8px;
+  color: var(--ink-soft);
+  font: 450 .88em/1.4 var(--sans);
+}
+.bt-status p {
+  flex: 0 1 auto;
+}
+/* «Reintentar» and «Conectar con otra base» sit in the line as its own words do, one gap apart (ui/Away.tsx). */
+.bt-status .bt-away {
+  display: contents;
+}
+.bt-top > section,
+.bt-side,
+.bt-archive {
+  border-block-start: 1px solid var(--line-strong);
+  padding-block-start: 12px;
+}
+.bt-quiet {
+  color: var(--ink-soft);
+  font: 400 .93em/1.45 var(--sans);
+}
+.bt-priority,
+.bt-turn {
+  display: grid;
+  gap: 12px;
+}
+.bt-trouble {
+  margin-block: 10px 0;
+}
+.bt-trouble h3,
+.bt-brief h3,
+.bt-attention #bt-told {
+  margin-block: 0 8px;
+  color: var(--ink);
+  font: 600 1em/1.3 var(--serif);
+}
+.bt-attention #bt-told {
+  padding: 0;
+}
+.bt-attention #bt-told::after {
+  content: none;
+}
+.bt-attention #bt-told-sec {
+  margin-block-start: 18px;
+}
+.bt-archive {
+  padding-block-start: 0;
+}
+.bt-archive h2 {
+  font: 600 1.25em/1.3 var(--serif);
+}
+.bt-history-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding-block: 8px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.bt-history-toggle .chev {
+  flex: none;
+  transition: transform var(--quick) var(--ease);
+}
+.bt-history-toggle[aria-expanded='true'] .chev {
+  transform: rotate(90deg);
+}
+#bt-history-content:not([hidden]) {
+  padding-block: 8px 14px;
+}
+.bt-text-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding-inline: 2px;
+  font: 550 .865em/1.3 var(--sans);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: .18em;
+  color: var(--ink);
+}
+.bt-brief {
+  display: grid;
+  gap: 4px;
+  border-top: 1px solid var(--line);
+  margin-block-start: 18px;
+  padding-block-start: 12px;
+}
+.bt-brief h3 {
+  margin: 0;
+}
+.bt-brief-weather {
+  color: var(--ink-soft);
+  font: 400 .83em/1.35 var(--sans);
+}
+.bt-sum-open {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5em;
+  min-height: 44px;
+  padding-block: 4px;
+  font: 400 1.05em/1.35 var(--serif);
+  overflow-wrap: anywhere;
+}
+.bt-sum-open .chev {
+  flex: none;
+}
+.bitacora :is(.bt-text-action, .bt-history-toggle, .coming-toggle):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+@media (min-width: 940px) {
+  .bt-body {
+    grid-template-columns: minmax(0, 1.58fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .bt-top { grid-column: 1; }
+  .bt-side { grid-column: 2; }
+  .bt-status, .bt-rest { grid-column: 1 / -1; }
+}
+@media (pointer: coarse) {
+  .bitacora :is(.bt-text-action, .coming-toggle, .day-task, .done-line, .learned-line, .bt-run-line) {
+    min-height: 44px;
+  }
+}
+@supports (font: -apple-system-body) {
+  @media (pointer: coarse) {
+    .bitacora {
+      font: -apple-system-body;
+      font-family: var(--sans);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bt-history-toggle .chev {
+    transition: none;
+  }
+}
+
+/* En el teléfono la hoja empieza con sus cuatro entradas. Cada detalle abre en su propio espacio. */
+.bitacora[data-phone-book] :is(.bt-mast, .bt-return, .bt-body) {
+  padding-inline-start: max(var(--gutter), var(--safe-left));
+  padding-inline-end: max(var(--gutter), var(--safe-right));
+  font-size: inherit;
+}
+.bitacora[data-phone-book] .bt-body { grid-template-columns: minmax(0, 1fr); }
+.bitacora[data-phone-book] .bt-body > :is(.bt-top, .bt-side) { grid-column: 1; }
+.bt-mast { position: relative; isolation: isolate; }
+/*
+ * La costa de la Bitácora es una película pequeña (art/CoastFilm.tsx): la lámina a tinta, el oleaje, la hierba, la
+ * gaviota y la luz del faro, pintados en su lienzo fotograma a fotograma. Este hueco dice dónde va la lámina (a su
+ * derecha y abajo); el lienzo cubre toda la cabecera para que el haz la cruce. La luz es el único color de la hoja.
+ * Es grande: una estampa que encabeza la hoja, con el mar llegando hasta el nombre, no una viñeta en una esquina.
+ */
+.bt-coast {
+  --coast-size: contain;
+  --coast-fit: contain;
+  --coast-light: #b0541f;
+  display: block;
+  pointer-events: none;
+  color: var(--ink);
+  position: absolute;
+  z-index: -1;
+  right: 3%;
+  bottom: .5rem;
+  width: 48%;
+  height: min(15.5vw, 176px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .bt-coast { --coast-light: #ffb45c; }
+}
+:root[data-theme='dark'] .bt-coast { --coast-light: #ffb45c; }
+.bt-coast-film {
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+/* Mientras la película no tiene sus piezas (o donde no hay lienzo), la lámina impresa tal cual. */
+.bt-coast:not([data-film]) {
+  background: url('../art/bitacora-costa.png') right bottom / var(--coast-size) no-repeat;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .bt-coast:not([data-film]) { filter: grayscale(1) invert(1); }
+}
+:root[data-theme='dark'] .bt-coast:not([data-film]) { filter: grayscale(1) invert(1); }
+.bitacora[data-phone-book='index'] .bt-mast {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  align-items: end;
+  gap: 8px;
+  padding-block: calc(var(--top) + clamp(0px, 1.5dvh, 16px)) 0;
+}
+.bitacora[data-phone-book='index'] .bt-mast-copy { grid-area: 1 / 1; }
+.bitacora[data-phone-book='index'] .bt-mast h1 {
+  font-size: clamp(2.3em, 10vw, 3.1em);
+  letter-spacing: -.045em;
+}
+.bitacora[data-phone-book='index'] .bt-coast {
+  --coast-size: auto 100%;
+  --coast-fit: height;
+  position: relative;
+  inset: auto;
+  grid-area: 1 / 2;
+  justify-self: end;
+  width: 100%;
+  height: clamp(38px, 8dvh, 78px);
+}
+/* En un teléfono alto y de pie la costa encabeza la hoja de lado a lado, y el día y su nombre van debajo. */
+@media (min-height: 701px) and (max-width: 520px) and (orientation: portrait) {
+  .bitacora[data-phone-book='index'] .bt-mast { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+  .bitacora[data-phone-book='index'] .bt-mast-copy { grid-area: 2 / 1; }
+  .bitacora[data-phone-book='index'] .bt-coast {
+    --coast-size: contain;
+    --coast-fit: contain;
+    grid-area: 1 / 1;
+    height: clamp(84px, 14dvh, 124px);
+  }
+}
+.bitacora[data-phone-book='index'] .bt-body {
+  gap: 6px;
+  padding-block-end: calc(72px + var(--safe-bottom));
+}
+.bt-index {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: clamp(16px, 5vw, 30px);
+  row-gap: clamp(14px, 3.7dvh, 36px);
+  min-width: 0;
+  padding-block-start: clamp(18px, 4.6dvh, 42px);
+}
+.bt-index-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: start;
+  gap: .35em;
+  min-width: 0;
+  min-height: 44px;
+  text-align: start;
+  padding: 2px 0;
+}
+.bt-index-row:active { opacity: .72; }
+.bt-overview-head {
+  display: flex;
+  gap: .45em;
+  align-items: center;
+  color: var(--ink-soft);
+  font: 580 .85em/1.22 var(--sans);
+}
+.bt-overview-head svg { flex: none; color: var(--ink); }
+.bt-overview-time { margin-inline-start: auto; font-variant-numeric: tabular-nums; color: var(--ink); }
+.bt-overview-value, .bt-overview-detail {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.bt-overview-value {
+  font: 500 clamp(1.35em, 5.6vw, 1.75em)/1.15 var(--serif);
+  letter-spacing: -.022em;
+  color: var(--ink);
+}
+.bt-overview-detail { color: var(--ink-soft); font: 450 .86em/1.3 var(--sans); }
+.bt-overview-day, .bt-overview-history { grid-column: 1 / -1; }
+.bt-overview-day {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: clamp(12px, 2.7dvh, 26px);
+}
+.bt-overview-history .bt-overview-value { font-size: 1.23em; }
+.bt-return {
+  padding-block: var(--top) .45em;
+}
+.bt-back {
+  display: inline-flex;
+  align-items: center;
+  gap: .25em;
+  min-block-size: 44px;
+  padding-inline: .3em .65em;
+  color: var(--ink);
+  font: 550 1em/1.25 var(--sans);
+}
+.bitacora[data-phone-book='detail'] .bt-body { gap: .75em; }
+.bitacora[data-phone-book='detail'] .bt-label:focus { outline: none; }
+.bitacora[data-phone-book='detail'] .bt-top > section,
+.bitacora[data-phone-book='detail'] .bt-archive { padding-block-start: 12px; }
+.bitacora [hidden] { display: none !important; }
+.bitacora :is(.bt-back, .bt-index-row, .bt-pages button):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+.bt-pages {
+  display: flex;
+  align-items: center;
+  gap: .45em;
+  min-inline-size: 0;
+  margin-block: .2em .45em;
+  font: 450 .9em/1.25 var(--sans);
+}
+.bt-pages > span { flex: 1; text-align: center; }
+.bt-pages button {
+  display: grid;
+  place-items: center;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  border-radius: 999px;
+  background: var(--paper-raised);
+  box-shadow: var(--instrument-rim);
+}
+.bt-pages button:disabled { opacity: .38; }
+@media (max-height: 700px) {
+  .bitacora[data-phone-book='index'] .bt-mast { padding-block-start: var(--top); }
+  .bitacora[data-phone-book='index'] .bt-body { padding-block-end: calc(60px + var(--safe-bottom)); }
+  .bt-index { row-gap: 12px; padding-block-start: 14px; }
+  .bt-overview-head svg { width: 20px; height: 20px; }
+  .bt-overview-detail { -webkit-line-clamp: 1; }
+}
+@media (max-width: 350px) and (orientation: portrait) {
+  .bt-index { gap: 8px 14px; padding-block-start: 10px; }
+  .bt-overview-head { font-size: .8em; gap: .3em; }
+  .bt-overview-value { font-size: 1.24em; }
+  .bt-overview-day { padding-block-start: 8px; }
+}
+@media (max-height: 490px) and (orientation: landscape) {
+  .bitacora[data-phone-book='index'] .bt-mast {
+    padding-block: calc(var(--safe-top) + 4px) 0;
+    padding-inline-end: calc(var(--gutter) + var(--bar));
+    align-items: center;
+  }
+  .bitacora[data-phone-book='index'] .bt-mast-copy { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5em; }
+  .bitacora[data-phone-book='index'] .bt-mast h1 { font-size: 1.7em; order: -1; }
+  .bitacora[data-phone-book='index'] .bt-coast { height: 30px; max-width: 110px; }
+  .bitacora[data-phone-book='index'] .bt-body { padding-block-end: 0; }
+  .bt-index { gap: 6px 18px; padding-block-start: 5px; }
+  .bt-index-row { gap: 2px; }
+  .bt-overview-day, .bt-overview-history { grid-column: auto; border: 0; padding-block-start: 0; }
+  .bt-overview-value, .bt-overview-history .bt-overview-value { -webkit-line-clamp: 1; font-size: 1.12em; }
+  .bt-overview-head { font-size: .8em; }
+  .bt-overview-head svg { width: 17px; height: 17px; }
+  .bt-overview-detail { display: none; }
+}
+.bt-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 18px;
+  margin-bottom: 14px;
+}
+.bt-section-head .bt-label {
+  margin-bottom: 0;
+}
+/*
+ * El título de cada apartado (Te aviso, He hecho, Hoy…): en la letra de Faro, en negrita y con
+ * una pincelada de acuarela debajo, para que se vea de un vistazo dónde empieza cada cosa. La pincelada es una
+ * máscara: su color es la aguada de la luz, de día y de noche.
+ */
+.bt-label {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  font: 600 1.1875em/1.25 var(--serif);
+  letter-spacing: 0.002em;
+  color: var(--ink);
+  padding-bottom: 7px;
+  margin-bottom: 14px;
+}
+.bt-label::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  right: -5px;
+  bottom: 1px;
+  height: 7px;
+  background: var(--bt-wash, var(--wash-light));
+  opacity: calc(var(--bt-wash-strength, 0.6) * 0.85);
+  pointer-events: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M1.5 5.6C14 3.2 38 2.4 62 2.6C78 2.7 92 3.4 98.6 4.6C99.6 5.4 98.8 6.6 97 6.9C84 7.6 70 7.4 56 8C38 8.8 18 9.2 3.4 8.6C0.8 8.2 0.2 6.6 1.5 5.6Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M1.5 5.6C14 3.2 38 2.4 62 2.6C78 2.7 92 3.4 98.6 4.6C99.6 5.4 98.8 6.6 97 6.9C84 7.6 70 7.4 56 8C38 8.8 18 9.2 3.4 8.6C0.8 8.2 0.2 6.6 1.5 5.6Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+}
+
+/*
+ * Cada parte de la hoja tiene su aguada bajo el título: la de la luz es de lo que pide su mano (lo que le pregunta,
+ * lo que falla); su día lleva la del mar, lo que le avisó la de la arena y lo que hizo la del rosa del faro.
+ */
+#bt-day,
+#bt-morrow {
+  --bt-wash: var(--wash-sea);
+  --bt-wash-strength: 0.75;
+}
+#bt-told {
+  --bt-wash: var(--wash-sand);
+  --bt-wash-strength: 0.95;
+}
+#bt-done {
+  --bt-wash: var(--wash-rose);
+  --bt-wash-strength: 0.7;
+}
+
+/* He hecho: frases, con la hora al margen (la misma columna de horas que «Hoy»). */
+.done {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+.done li {
+  display: grid;
+  grid-template-columns: var(--bt-hour) minmax(0, 1fr);
+  column-gap: var(--bt-thread);
+  font: var(--t-body);
+  text-wrap: pretty;
+}
+.done-when {
+  font: var(--t-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-faint);
+  padding-top: 3px;
+  text-align: end;
+  white-space: nowrap;
+}
+/* Una línea que pasó en una conversación se toca entera y lleva allí: la flecha lo dice sin una palabra más. */
+.done-line {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: var(--bt-hour) minmax(0, 1fr) auto;
+  column-gap: var(--bt-thread);
+  margin: -7px 0;
+  padding: 7px 0;
+  text-align: left;
+  text-wrap: pretty;
+}
+.done-line .chev,
+.bt-sum-open .chev {
+  color: var(--ink-faint);
+  transition: color var(--calm) var(--ease);
+}
+.done-line .chev {
+  margin-top: 5px;
+}
+.done-line:hover .chev,
+.bt-sum-open:hover .chev {
+  color: var(--ink);
+}
+/* La línea del día a tinta: el hilo baja entre la hora y lo que pasó, y cada cosa cuelga de él por un punto. */
+.done.bt-timeline {
+  position: relative;
+  gap: 16px;
+}
+.done.bt-timeline::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--bt-hour) + var(--bt-thread) / 2);
+  top: 10px;
+  bottom: 10px;
+  width: 1px;
+  background: linear-gradient(to bottom, var(--line-strong), var(--line) 85%, transparent);
+  pointer-events: none;
+}
+.done.bt-timeline > li {
+  position: relative;
+}
+.done.bt-timeline > li::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--bt-hour) + var(--bt-thread) / 2 - 2.5px);
+  top: 0.62em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1.5px var(--ink-faint);
+  pointer-events: none;
+}
+.done.bt-timeline > li.is-memory::before {
+  background: var(--ink-faint);
+  box-shadow: none;
+}
+.bt-more {
+  margin-top: 14px;
+}
+/* Actividad viva en marcha: pulso de luz + paso actual de TaskProgress, clicable hacia su conversación. */
+.bt-running {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+/* Con las mismas columnas que la línea del día (hora, hilo, lo que pasa): la regla general de `.working`, que va más
+   abajo, no la deshace en una fila. */
+.working.bt-run-line {
+  display: grid;
+  grid-template-columns: .8em minmax(0, 1fr) auto;
+  column-gap: .45em;
+  align-items: start;
+  width: 100%;
+  margin: -7px 0;
+  padding: 7px 0;
+  text-align: left;
+}
+/* El punto que respira ocupa el sitio de la hora: está pasando ahora, y es la luz del faro. */
+.bt-run-line .work-dot {
+  justify-self: end;
+  margin-top: 0.48em;
+  background: var(--mark-beam);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--mark-beam) 60%, transparent);
+}
+.bt-run-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.bt-run-title {
+  font: 550 .96em/1.38 var(--sans);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.bt-run-step {
+  font: 400 .83em/1.4 var(--sans);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.bt-run-line .chev {
+  margin-top: 5px;
+  color: var(--ink-faint);
+  transition: color var(--quick) var(--ease);
+}
+.bt-run-line:hover .chev {
+  color: var(--ink);
+}
+:root[data-away] .working .work-dot {
+  animation-play-state: paused;
+}
+/*
+ * «Aprendí…»: la línea se toca (o el cursor descansa en ella) y debajo sale una burbuja con lo aprendido y una sola
+ * cosa que hacer, «Hablar sobre esto» (ui/Learned.tsx). La burbuja flota sobre lo de abajo: no mueve la página.
+ */
+.learned {
+  position: relative;
+  display: block;
+}
+.done .learned {
+  grid-column: 1 / -1;
+}
+.done .learned-line {
+  display: grid;
+  grid-template-columns: var(--bt-hour) minmax(0, 1fr) auto;
+  column-gap: var(--bt-thread);
+  width: 100%;
+  margin: -7px 0;
+  padding: 7px 0;
+  text-align: left;
+  text-wrap: pretty;
+}
+.learned-line .chev {
+  margin-top: 5px;
+  color: var(--ink-faint);
+  transition:
+    color var(--calm) var(--ease),
+    transform var(--calm) var(--ease);
+}
+.learned-line:hover .chev {
+  color: var(--ink);
+}
+.learned-line[aria-expanded='true'] .chev {
+  transform: rotate(180deg);
+}
+/* Cada parte de la Bitácora entra con su propia animación y queda en su propia capa: la que tiene la burbuja
+   abierta pasa por encima de las que vienen después. */
+.bt-body > :has(.learned-bubble) {
+  position: relative;
+  z-index: 5;
+}
+.learned-bubble {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 10px);
+  left: calc(3.4rem + 6px);
+  width: min(26rem, calc(100% - 3.4rem - 6px));
+  max-height: min(60vh, 26rem);
+  overflow-y: auto;
+  padding: 14px 16px 12px;
+  font: var(--t-small);
+  color: var(--ink);
+  text-align: left;
+  background: var(--paper-raised);
+  border-radius: var(--r-m);
+  box-shadow: var(--edge), var(--lift-2);
+  animation: notice-in var(--quick) var(--ease) backwards;
+}
+.learned-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 9px;
+}
+/* (Dentro de «He hecho» sus renglones no son los de esa lista: ni hora al margen ni rejilla.) */
+.learned-list li,
+.done .learned-list li {
+  display: block;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.learned-profile {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.learned-quiet {
+  color: var(--ink-faint);
+}
+.learned-list + .learned-quiet {
+  margin-top: 8px;
+}
+.learned-talk {
+  display: inline-block;
+  margin-top: 12px;
+  min-height: 28px;
+  color: var(--ink);
+}
+/* En el aviso que llega mientras mira Faro: la burbuja sale bajo él, a todo su ancho. */
+.notice-learned .learned-line,
+.notice-learned .notice {
+  display: block;
+  width: 100%;
+}
+.notice-learned .learned-bubble {
+  left: 0;
+  width: 100%;
+  top: calc(100% + 8px);
+}
+
+/* El titular del resumen de la mañana, cuando hay dónde leerlo entero. */
+.bt-sum-open {
+  text-align: left;
+}
+.bt-sum-open .chev {
+  margin-left: 6px;
+  vertical-align: -1px;
+}
+
+/*
+ * Hoy: el día como una línea de horas. Un hilo de tinta baja junto a las horas y cada cosa cuelga de él por un punto;
+ * lo que toca ya (o se pasó) lleva el punto de la luz, que es lo único que brilla. Nada de cajas ni franjas.
+ */
+.day {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  align-content: start;
+}
+.day::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: calc(var(--bt-hour) + var(--bt-thread) / 2);
+  width: 1px;
+  background: var(--line-strong);
+}
+.day li {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--bt-hour) minmax(0, 1fr);
+  column-gap: var(--bt-thread);
+  align-items: baseline;
+  padding: 9px 0;
+}
+.day li::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--bt-hour) + var(--bt-thread) / 2 - 2.5px);
+  top: 1.02rem;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1.5px var(--ink-faint);
+}
+.day time {
+  font: var(--t-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+  text-align: end;
+  white-space: nowrap;
+}
+.day-what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bt-margin {
+  display: flex;
+  align-items: start;
+  gap: .6rem;
+  padding: .8rem .9rem;
+  margin: .6rem 0 1rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--lamp) 9%, transparent);
+  overflow-wrap: anywhere;
+}
+.bt-margin svg { color: var(--lamp-ink); flex: none; margin-top: .12em; }
+.bt-margin strong, .day-resume span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.bt-margin strong { font-weight: 580; }
+.bt-margin span { display: block; margin-top: 3px; font: var(--t-small); color: var(--ink-soft); text-wrap: balance; }
+.day-resume {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  max-width: 100%;
+  min-height: 2rem;
+  font: var(--t-small);
+  text-align: start;
+  color: var(--lamp-ink);
+}
+.day-resume svg { flex: none; }
+.day-resume:hover span { text-decoration: underline; text-underline-offset: .18em; }
+@media (pointer: coarse) { .day-resume { min-height: 44px; } }
+.day-task {
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.2em;
+}
+.day .past {
+  color: var(--ink-faint);
+}
+.day .past time {
+  color: var(--ink-soft);
+}
+.day .past::before {
+  background: var(--ink-faint);
+  box-shadow: none;
+  opacity: 0.6;
+}
+/*
+ * La luz del faro en su día, el único color de la hoja. Lo siguiente que le toca lleva un punto de luz: ahí está ella
+ * en su día. Lo que toca ya, o se pasó, lo lleva encendido, con su halo; su hora, en la tinta de lo que pide su mano.
+ */
+.day .next::before {
+  background: var(--mark-beam);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mark-beam) 16%, transparent);
+}
+.day .now::before,
+.day .overdue::before {
+  background: var(--mark-beam);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--mark-beam) 20%, transparent),
+    0 0 12px color-mix(in srgb, var(--mark-beam) 55%, transparent);
+}
+.day .now time,
+.day .overdue time {
+  color: var(--lamp-ink);
+  font-weight: 500;
+}
+.day .now .day-what,
+.day .overdue .day-what {
+  font-weight: 500;
+}
+/* Lo que no tiene hora («todo el día») se dice bajo su nombre, callado; lo atrasado lleva la luz. */
+.day em.day-quiet {
+  color: var(--ink-faint);
+}
+/* «en 34 min» cambia cada minuto: bajo lo que es, en una sola línea y con cifras del mismo ancho. */
+.day em {
+  grid-column: 2;
+  margin-top: 1px;
+  font: var(--t-small);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--lamp-ink);
+}
+
+.day small {
+  display: block;
+  margin-top: 1px;
+  font: var(--t-small);
+  color: var(--ink-faint);
+}
+.working {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 14px;
+  font: var(--t-body);
+  color: var(--ink-soft);
+}
+.working .work-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lamp);
+  animation: breathe 2.6s steps(8, end) infinite;
+}
+.health {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  font: var(--t-body);
+}
+.health b {
+  font-weight: 500;
+}
+.health span {
+  color: var(--ink-soft);
+}
+/* «Ahora no»: una palabra al lado de lo que lo arregla. Lo aparta de aquí; en Ajustes sigue. */
+.health-aside {
+  margin: 0;
+  min-height: 28px;
+}
+
+/* Mientras llega al servidor, o mientras reconecta en el iPhone sin desmontar el lugar abierto debajo. */
+.waiting {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  overscroll-behavior: contain;
+  z-index: 90;
+  background: var(--paper);
+}
+.waiting-in {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 13px;
+  padding: max(16px, var(--safe-top), var(--safe-bottom)) var(--gutter);
+  text-align: center;
+}
+/* Mismo encuadre que LaunchScreen en iOS. La torre permanece fija desde
+ * el primer fotograma. A la derecha queda espacio para el haz de vuelta. */
+.waiting-shore {
+  position: relative;
+  isolation: isolate;
+  width: min(88vw, 84dvh, 420px);
+  aspect-ratio: 21 / 10;
+  pointer-events: none;
+  mask-image: linear-gradient(to right, transparent, #000 24%, #000 86%, transparent);
+}
+.waiting-shore .bt-coast {
+  --coast-size: auto 100%;
+  --coast-fit: height;
+  inset: 0 12% 0 0;
+  width: auto;
+  height: auto;
+}
+.waiting-line {
+  font: var(--t-lead);
+  line-height: max(27px, 1.5em);
+  color: var(--ink-soft);
+  text-wrap: balance;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-still]) .waiting-line:last-child {
+    animation: coast-caption 160ms ease-out 140ms backwards;
+  }
+  @keyframes coast-caption { from { opacity: 0; } to { opacity: 1; } }
+}
+.dev-form {
+  display: grid;
+  gap: 8px;
+  width: min(20rem, 80vw);
+  margin-top: 6px;
+}
+
+/* ── Avisos en la Bitácora (ui/Notices.tsx) ── */
+
+/* Lo que no depende del día: que estoy en pausa, o si quiere que la avise. Una frase y una palabra que se toca. */
+.bt-standing {
+  display: grid;
+  gap: 10px;
+}
+.bt-stand {
+  font: var(--t-lead);
+  color: var(--ink-soft);
+}
+.bt-stand .link {
+  margin: 0 0 0 4px;
+}
+.bt-stand-bad {
+  font: var(--t-small);
+  color: var(--warn);
+}
+/* Te aviso: lo que le dije, en líneas con la hora al margen (como «He hecho»). Cada línea entera se toca. */
+/*
+ * Una lista de bloques, y cada línea una fila flexible (no rejillas anidadas): al girar el iPad, WebKit se quedaba con
+ * el alto que la línea tuvo a otro ancho y abría un hueco bajo cada aviso.
+ */
+.told {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.told li + li {
+  border-top: 1px solid var(--line);
+}
+.told-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.told-line {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: var(--bt-hour) minmax(0, 1fr);
+  column-gap: var(--bt-thread);
+  min-height: 44px;
+  padding: 11px 0;
+  font: var(--t-body);
+  text-align: left;
+  text-wrap: pretty;
+}
+.told li:first-child .told-line {
+  padding-top: 0;
+}
+.told-words {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Lo que avisó lo dice Faro: en serif, como todo lo suyo. */
+.told-title {
+  font: 400 1.0625rem/1.4 var(--serif);
+  color: var(--ink);
+}
+.told li.is-urgent .told-title {
+  font-weight: 500;
+  color: var(--lamp-ink);
+}
+/* Lo urgente lleva la luz del faro entre su hora y sus palabras, donde el día lleva sus puntos. */
+.told li.is-urgent .told-words {
+  position: relative;
+}
+.told li.is-urgent .told-words::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--bt-thread) / -2 - 3px);
+  top: .62em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mark-beam);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--mark-beam) 20%, transparent),
+    0 0 12px color-mix(in srgb, var(--mark-beam) 55%, transparent);
+}
+.told-words small {
+  display: block;
+  margin-top: 2px;
+  font: var(--t-small);
+  color: var(--ink-soft);
+}
+/* Lo que traía «Mientras dormías»: una línea corta por cosa, con su punto de tinta. */
+.told-items {
+  display: grid;
+  gap: 3px;
+  margin-top: 4px;
+}
+.told-words .told-items small {
+  position: relative;
+  margin-top: 0;
+  padding-left: 13px;
+}
+.told-items small::before {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: 0.62em;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink-faint);
+}
+/* Una línea que se lee aquí mismo no se toca: no lleva a ningún sitio. */
+.told-line.is-still {
+  cursor: default;
+}
+/* Quién y dónde, bajo una respuesta que esperaba en un chat. */
+.told-words .told-where {
+  color: var(--ink-faint);
+}
+.told-why {
+  display: block;
+  margin-top: 3px;
+  font: italic 0.84rem/1.45 var(--serif);
+  color: var(--ink-faint);
+}
+/* La marca de «visto» al final de la línea: pequeña, a tinta suave; las palabras son de la línea. */
+.told-dismiss {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 32px;
+  min-height: 32px;
+  margin: 7px -8px 0 0;
+  padding: 5px 8px 6px;
+  font: var(--t-small);
+  color: var(--ink-faint);
+  border-radius: 999px;
+  transition:
+    color var(--quick) var(--ease),
+    background var(--quick) var(--ease);
+}
+.told li:first-child .told-dismiss {
+  margin-top: -4px;
+}
+/* «Todo visto», a la altura del título: esta sí lleva sus palabras. */
+.told-dismiss.told-all {
+  margin: -5px -10px -6px 0;
+  padding: 5px 10px 6px;
+}
+.told-dismiss:hover {
+  color: var(--ink);
+  background: var(--line);
+}
+/* El visto, dibujado a mano (el mismo trazo que marca una respuesta elegida): tenue hasta que se acerca. */
+.told-tick.ex-glyph {
+  width: 21px;
+  height: 21px;
+  opacity: 0.78;
+  transition: opacity var(--quick) var(--ease);
+}
+.told-dismiss:hover .told-tick {
+  opacity: 1;
+}
+.told-all .told-tick.ex-glyph {
+  width: 18px;
+  height: 18px;
+}
+@media (pointer: coarse) {
+  .told-dismiss {
+    min-height: 44px;
+  }
+}
+
+/*
+ * «Lo que viene»: one quiet line under her day; open, the days after it, each with a few lines in the day's own
+ * hand, a little smaller, so the section does not grow heavier than today itself.
+ */
+.coming {
+  margin-top: 14px;
+}
+.coming-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--t-small);
+  color: var(--ink-soft);
+}
+.coming-toggle:hover {
+  color: var(--ink);
+}
+.coming-toggle .chev {
+  transition: transform var(--calm) var(--ease);
+}
+.coming.open .coming-toggle .chev {
+  transform: rotate(90deg);
+}
+.coming-day {
+  margin-top: 18px;
+}
+/* Mañana, al caer la tarde: bajo el día de hoy, con su misma línea de horas y a su mismo tamaño. */
+.bt-morrow {
+  margin-top: 26px;
+}
+.coming-day.bt-morrow h3 {
+  font: 600 1rem/1.25 var(--serif);
+  color: var(--ink-soft);
+  margin-bottom: 4px;
+}
+.coming-day.bt-morrow .day li {
+  padding: 9px 0;
+  font: var(--t-body);
+  color: var(--ink);
+}
+.coming-day h3 {
+  font: var(--t-small);
+  color: var(--ink-faint);
+  margin-bottom: 2px;
+}
+.coming-day h3::first-letter {
+  text-transform: uppercase;
+}
+.coming-day .day li {
+  padding: 8px 0;
+  font: var(--t-small);
+  color: var(--ink-soft);
+}
+.coming-day .day em {
+  color: var(--ink-faint);
+}
+.coming-none,
+.coming-more {
+  margin-top: 12px;
+  font: var(--t-small);
+  color: var(--ink-faint);
+}
+.coming-more {
+  margin-top: 4px;
+}

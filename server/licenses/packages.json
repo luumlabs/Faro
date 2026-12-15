@@ -1,0 +1,5 @@
+{
+  "sherpa-onnx-node": {"files": ["LICENSE-sherpa-onnx"], "source": "https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.1/LICENSE"},
+  "sherpa-onnx-darwin-arm64": {"files": ["LICENSE-sherpa-onnx", "ThirdPartyNotices-sherpa-onnx.txt", "LICENSE-onnxruntime", "ThirdPartyNotices-onnxruntime.txt"], "source": "sherpa-onnx v2.0.1 (https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.1, with the license files of what it compiles in) and ONNX Runtime v1.28.2 (https://github.com/microsoft/onnxruntime/tree/v1.28.2: LICENSE and ThirdPartyNotices.txt)"},
+  "@node-llama-cpp/mac-arm64-metal": {"files": ["LICENSE-llama.cpp", "ThirdPartyNotices-llama.cpp.txt"], "source": "llama.cpp and ggml at release v0.9.0 as node-llama-cpp 3.22.3 bundles them (https://github.com/ggml-org/llama.cpp, commit eaced9a156dcfc8133231a0a292cda094b9fdc78: LICENSE, licenses/LICENSE-jsonhpp, vendor/cpp-httplib/LICENSE, vendor/sheredom/subprocess.h) and node-addon-api 8.9.2 (LICENSE.md)", "append": true}
+}

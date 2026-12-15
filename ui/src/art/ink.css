@@ -1,0 +1,95 @@
+/* The same dry brush impression as the coast, printed into the ink alone. Labels, targets and data stay crisp. */
+:where(.faro-ink, .action-art:not(.action-art-faro), .answer-art, .setting-art,
+       .ol-mark, .step-art > svg, .ex-glyph > svg, .pn-sk > svg, .slide-mark > svg) {
+  -webkit-mask: url('./ink-tooth.png') 0 0 / 18px 12px repeat;
+  mask: url('./ink-tooth.png') 0 0 / 18px 12px repeat;
+}
+.faro-stamp[data-stamp] {
+  -webkit-mask: var(--stamp-sheet, url('./ink-stamps.png')) var(--stamp-x, 0%) var(--stamp-y, 0%) / 300% 300% no-repeat;
+  mask: var(--stamp-sheet, url('./ink-stamps.png')) var(--stamp-x, 0%) var(--stamp-y, 0%) / 300% 300% no-repeat;
+}
+.faro-stamp:is([data-stamp='book'], [data-stamp='bell'], [data-stamp='gear']) { --stamp-x: 50%; }
+.faro-stamp:is([data-stamp='nib'], [data-stamp='calendar'], [data-stamp='paperclip']) { --stamp-x: 100%; }
+.faro-stamp:is([data-stamp='key'], [data-stamp='bell'], [data-stamp='calendar']) { --stamp-y: 50%; }
+.faro-stamp:is([data-stamp='conversation'], [data-stamp='gear'], [data-stamp='paperclip']) { --stamp-y: 100%; }
+
+/* Settings share one extra sheet. Paper grain stays inside the impression. */
+.faro-stamp:is([data-stamp='profile'], [data-stamp='routine'], [data-stamp='spark'], [data-stamp='links'], [data-stamp='phone'], [data-stamp='display'], [data-stamp='archive']) {
+  --stamp-sheet: url('./settings-stamps.svg');
+}
+.faro-stamp:is([data-stamp='routine'], [data-stamp='phone']) { --stamp-x: 50%; }
+.faro-stamp:is([data-stamp='spark'], [data-stamp='display']) { --stamp-x: 100%; }
+.faro-stamp:is([data-stamp='links'], [data-stamp='phone'], [data-stamp='display']) { --stamp-y: 50%; }
+.faro-stamp[data-stamp='archive'] { --stamp-y: 100%; }
+.setting-art.faro-stamp > rect {
+  -webkit-mask: url('./ink-tooth.png') 0 0 / 16px 12px repeat;
+  mask: url('./ink-tooth.png') 0 0 / 16px 12px repeat;
+}
+
+/* Exposures react once to an interaction and settle back onto the paper. Only the drawing moves. */
+.corner:hover > svg.faro-stamp { transform: none; }
+:where(.faro-stamp, .faro-ink, .mk > svg, .setting-art, .step-art > svg, .answer-art) { pointer-events: none; }
+.mk > .faro-ink {
+  -webkit-mask-position: var(--ink-tooth-offset, 0 0);
+  mask-position: var(--ink-tooth-offset, 0 0);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-still]) :where(button, a[href], summary, [role='button'], [role='option'], [role='radio'], [role='tab']) {
+    --ink-attention: none;
+    --ink-impression: none;
+    --ink-press: none;
+  }
+  :root:not([data-still]) :where(button, a[href], summary, [role='button'], [role='option'], [role='radio'], [role='tab']):not(:disabled, [aria-disabled='true']):focus-visible {
+    --ink-attention: ink-rustle;
+  }
+  :root:not([data-still]) :where(button, a[href], summary, [role='button'], [role='option'], [role='radio'], [role='tab']):not(:disabled, [aria-disabled='true']):is([aria-checked='true'], [aria-current='page'], [aria-selected='true'], [aria-pressed='true'], [aria-expanded='true']) {
+    --ink-impression: ink-settle;
+  }
+  :root:not([data-still]) :where(button, a[href], summary, [role='button'], [role='option'], [role='radio'], [role='tab']):not(:disabled, [aria-disabled='true']):active {
+    --ink-press: ink-contact;
+  }
+  :root:not([data-still]) :where(.faro-stamp, .faro-ink, .mk > svg, .setting-art, .step-art > svg, .answer-art) {
+    animation:
+      var(--ink-attention, none) 460ms steps(1, end),
+      var(--ink-impression, none) 520ms steps(1, end),
+      var(--ink-press, none) 280ms steps(1, end);
+    animation-play-state: var(--ink-play, running);
+  }
+  :root[data-away] { --ink-play: paused; }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  :root:not([data-still]) :where(button, a[href], summary, [role='button'], [role='option'], [role='radio'], [role='tab']):not(:disabled, [aria-disabled='true']):hover {
+    --ink-attention: ink-rustle;
+  }
+}
+@keyframes ink-rustle {
+  0%, 100% { translate: none; rotate: none; --ink-tooth-offset: 0 0; }
+  22% { translate: 0 -1px; rotate: -6deg; --ink-tooth-offset: 2px -1px; }
+  48% { translate: 0 -.5px; rotate: 4deg; --ink-tooth-offset: -1px 2px; }
+  74% { translate: none; rotate: -2deg; --ink-tooth-offset: 1px 0; }
+}
+@keyframes ink-settle {
+  0%, 100% { translate: none; rotate: none; --ink-tooth-offset: 0 0; }
+  18% { translate: 0 -1.8px; rotate: -8deg; --ink-tooth-offset: -2px 1px; }
+  42% { translate: .5px -.6px; rotate: 4deg; --ink-tooth-offset: 1px 2px; }
+  70% { translate: -.3px 0; rotate: -2deg; --ink-tooth-offset: 1px 0; }
+}
+@keyframes ink-contact {
+  0% { scale: .89; }
+  32% { scale: .94; }
+  66%, 100% { scale: 1; }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  :where(.faro-ink, .action-art, .answer-art, .setting-art, .ol-mark, .step-art > svg,
+         .ex-glyph > svg, .pn-sk > svg, .slide-mark > svg):not(.faro-stamp) {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+/* A lighthouse prints in place, including its navigation and model-picker stamps. */
+:root:not([data-still]) :is(.mk[data-mark='lighthouse'] > svg, .setting-art:has(.beacon)) {
+  animation: none;
+}
+.place[aria-current='page'] .place-beacon { transform: none; }

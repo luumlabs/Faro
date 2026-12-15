@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+export PATH="/opt/faro/bin:$PATH"
+export FARO_TSNET_BIN="${FARO_TSNET_BIN:-/opt/faro/bin/faro-tsnet}"
+# An installed base never answers pages on Vite's development port (api/http.ts ALLOWED_ORIGINS, api/ws.ts originAllowed),
+# however it is started: by systemd, in Docker or by hand.
+export FARO_PACKAGED=1
+if [ "$#" -eq 2 ] && [ "$1" = claude ] && [ "$2" = login ]; then
+  exec "/opt/faro/bin/claude-login.command"
+fi
+exec /opt/faro/bin/node /opt/faro/server/dist/faro-server.js "$@"

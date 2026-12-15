@@ -1,0 +1,518 @@
+/*
+ * Con qué piensa y cuánto, desde el campo donde se escribe (chat/ThinkWith.tsx). Un botón pequeño junto al
+ * micrófono: el dibujo del modelo, su nombre donde cabe y tres barritas de cuánto piensa. Y la hoja que abre: los
+ * modelos que se pueden elegir ahora y la escala de esfuerzo. Todo en tinta; la única luz es el punto del modelo en
+ * uso, la linterna del faro.
+ */
+
+/* ── El botón ── */
+.think-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  max-width: 13.5rem;
+  padding: 0 12px 0 10px;
+  border-radius: 20px;
+  color: var(--ink-soft);
+  font: 500 0.8125rem/1 var(--sans);
+  transition:
+    background var(--quick) var(--ease),
+    color var(--quick) var(--ease),
+    transform var(--quick) var(--ease);
+}
+.think-chip:hover,
+.think-chip[aria-expanded='true'] {
+  background: var(--line);
+  color: var(--ink);
+}
+.think-chip:active {
+  transform: scale(0.96);
+}
+.think-chip:focus-visible {
+  border-radius: 20px;
+}
+.think-chip-mark {
+  --mk-size: 1.25rem;
+}
+.think-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Sin modelo con el que pensar: más apagado, y la hoja dice por qué. */
+.think-chip.off {
+  color: var(--ink-faint);
+}
+.think-bars {
+  flex: none;
+}
+.think-bars rect {
+  fill: currentColor;
+  opacity: 0.24;
+  transition: opacity var(--quick) var(--ease);
+}
+.think-bars rect.on {
+  opacity: 1;
+}
+/* Cuando Faro elige solo cuánto pensar, las barras son las suyas: más suaves. */
+.think-bars.auto rect.on {
+  opacity: 0.6;
+}
+/* Sin sitio para el nombre (el iPhone, una ventana estrecha): solo los dibujos, del tamaño de los demás botones. */
+.think-chip.compact {
+  justify-content: center;
+  gap: 4px;
+  min-width: 40px;
+  padding: 0 6px;
+}
+.think-chip.compact .think-chip-name {
+  display: none;
+}
+@media (max-width: 720px) {
+  .think-chip {
+    justify-content: center;
+    gap: 4px;
+    min-width: 40px;
+    padding: 0 6px;
+  }
+  .think-chip .think-chip-name {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .think-chip {
+    height: 44px;
+    border-radius: 22px;
+  }
+  .think-chip.compact {
+    min-width: 44px;
+  }
+}
+
+/* ── La hoja ── */
+.think-sheet {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  width: min(22.5rem, calc(100% - 24px));
+  max-height: min(78vh, 38rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding: 12px 12px 8px;
+  background: var(--paper-raised);
+  border-radius: var(--r-m);
+  box-shadow: var(--instrument-rim), var(--lift-3);
+  outline: none;
+  animation: rise var(--quick) var(--ease-out) both;
+}
+.think-sheet::-webkit-scrollbar {
+  display: none;
+}
+/* Todo cabe sin deslizar la hoja: lo que cede es la lista de modelos, que desliza por dentro. */
+.think-sheet > * {
+  flex: none;
+}
+/* En Android (y en una ventana web estrecha) sube desde abajo, a lo ancho. */
+.think-sheet.low {
+  left: 10px;
+  right: 10px;
+  bottom: calc(max(var(--safe-bottom), var(--kb, 0px)) + 10px);
+  max-height: min(70vh, calc(100% - var(--kb, 0px) - var(--safe-top) - 24px));
+  width: auto;
+  animation-name: sheet-up;
+}
+/* En iOS el chat sigue a la vista y el menú nace del botón, incluso en una ventana dividida. */
+.think-layer[data-popover] .sheet-veil {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  animation: none;
+}
+.think-layer[data-popover] .think-sheet {
+  animation: think-pop-in var(--quick) var(--spring) both;
+}
+.think-layer[data-popover] .sheet-close {
+  position: relative;
+}
+.think-layer[data-popover] .sheet-close::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+@keyframes think-pop-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .think-layer[data-popover] .think-sheet { animation: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root .think-sheet {
+    background: var(--paper-raised);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.think-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.think-head .sheet-label,
+.think-row .sheet-label {
+  margin: 4px 6px;
+}
+.think-now {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 6px 10px;
+  color: var(--ink);
+  font: 400 1.3125rem/1.2 var(--serif);
+}
+.think-now > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.think-now-mark {
+  --mk-size: 1.6rem;
+}
+.think-say {
+  margin: -2px 6px 10px;
+  color: var(--ink-soft);
+  font: var(--t-small);
+  text-wrap: pretty;
+}
+
+/* Cuánto piensa: «Auto» y una barra por nivel, de nada a lo más que da el modelo. */
+.think-effort {
+  margin-bottom: 10px;
+}
+.think-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.think-word {
+  margin-right: 6px;
+  color: var(--ink-soft);
+  font: var(--t-small);
+}
+.think-scale {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 6px 0;
+}
+.think-auto {
+  flex: none;
+  position: relative;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 16px;
+  color: var(--ink-soft);
+  font: 500 0.8125rem/1 var(--sans);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition:
+    background var(--quick) var(--ease),
+    color var(--quick) var(--ease),
+    box-shadow var(--quick) var(--ease);
+}
+.think-auto:hover {
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.think-auto[aria-checked='true'] {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.think-auto:focus-visible {
+  border-radius: 16px;
+}
+.think-steps {
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-end;
+  flex: 1;
+  height: 40px;
+  min-width: 0;
+}
+/* Pocas barras, anchas de tocar; muchas se aprietan sin salirse de la hoja. */
+.think-step {
+  flex: 0 1 40px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 26px;
+  padding-bottom: 6px;
+  border-radius: 10px;
+  transition: background var(--quick) var(--ease);
+}
+.think-step:hover {
+  background: color-mix(in srgb, var(--line) 70%, transparent);
+}
+.think-step:focus-visible {
+  border-radius: 10px;
+}
+.think-bar {
+  display: block;
+  width: 8px;
+  height: calc(6px + var(--h) * 22px);
+  border-radius: 4px;
+  background: var(--ink);
+  opacity: 0.2;
+  transition:
+    opacity var(--quick) var(--ease),
+    box-shadow var(--quick) var(--ease);
+}
+/* «Nada»: un punto en el renglón, no una barra. */
+.think-step.none .think-bar {
+  height: 8px;
+  border-radius: 50%;
+}
+.think-step.lit .think-bar {
+  opacity: 1;
+}
+.think-scale.auto .think-step.lit .think-bar {
+  opacity: 0.55;
+}
+/* El nivel que ella eligió lleva un halo de tinta: se ve cuál es aunque las de debajo estén igual de llenas. */
+.think-step[aria-checked='true'] .think-bar {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 16%, transparent);
+}
+.think-auto:disabled,
+.think-step:disabled,
+.think-model:disabled {
+  opacity: 0.5;
+}
+.think-step:disabled:hover {
+  background: none;
+}
+
+/* Los modelos que se pueden elegir ahora, por programa de la Mac o servicio de la nube. La hoja mide lo que tiene: con
+   uno o dos modelos no deja hueco debajo. */
+.think-sheet > .think-choose {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+/* Con tres o más, cuando la hoja no cabe, lo que cede es su lista, que desliza por dentro: nunca tanto que no se vea
+   un modelo y medio. */
+.think-sheet > .think-choose:has(.think-model:nth-of-type(3)) {
+  min-height: 9.5rem;
+}
+.think-choose > * {
+  flex: none;
+}
+/* Se desliza de lado con el dedo, y en la Mac también con dos dedos hacia arriba o abajo o arrastrándola
+   (chat/sideways.ts): arrastrar no selecciona sus nombres. */
+.think-places {
+  display: flex;
+  gap: 6px;
+  margin: 0 -12px;
+  padding: 0 14px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.think-places::-webkit-scrollbar {
+  display: none;
+}
+.think-place {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px 0 10px;
+  border-radius: 16px;
+  color: var(--ink-soft);
+  font: 500 0.8125rem/1 var(--sans);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition:
+    background var(--quick) var(--ease),
+    color var(--quick) var(--ease),
+    box-shadow var(--quick) var(--ease);
+}
+.think-place:hover {
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.think-place[aria-selected='true'] {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.think-place:focus-visible {
+  border-radius: 16px;
+}
+.think-place-mark {
+  --mk-size: 1.1rem;
+}
+.think-where {
+  margin: 0 6px 4px;
+  color: var(--ink-faint);
+  font: var(--t-small);
+}
+.think-sheet .think-filter {
+  width: calc(100% - 12px);
+  margin: 4px 6px 6px;
+}
+/* El sitio abierto: su línea, su filtro y su lista, que es la que cede cuando la hoja es baja. */
+.think-choose > .think-panel {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.think-panel > * {
+  flex: none;
+}
+.think-panel > .think-list {
+  flex: 0 1 auto;
+  display: grid;
+  align-content: start;
+  min-height: 0;
+  max-height: 16.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.think-list::-webkit-scrollbar {
+  display: none;
+}
+.think-model {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 8px 6px 6px;
+  border-radius: 12px;
+  color: var(--ink-soft);
+  font: var(--t-body);
+  line-height: 1.3;
+  text-align: left;
+  transition:
+    background var(--quick) var(--ease),
+    color var(--quick) var(--ease);
+}
+.think-model:hover {
+  background: color-mix(in srgb, var(--line) 70%, transparent);
+  color: var(--ink);
+}
+.think-model:disabled:hover {
+  background: none;
+}
+.think-model[aria-checked='true'] {
+  color: var(--ink);
+}
+.think-model:focus-visible {
+  border-radius: 12px;
+  outline-offset: -2px;
+}
+.think-model-mark {
+  --mk-size: 1.2rem;
+}
+.think-model-what {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.think-model-what small,
+.think-model-note {
+  color: var(--ink-faint);
+  font: var(--t-small);
+}
+.think-model-note {
+  flex: none;
+}
+.think-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: 0 4px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.25px var(--ink-faint);
+  transition:
+    background var(--calm) var(--ease),
+    box-shadow var(--calm) var(--ease);
+}
+/* El modelo en uso: la linterna encendida. */
+.think-model[aria-checked='true'] .think-dot {
+  background: var(--mark-beam);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--mark-beam) 20%, transparent),
+    0 0 12px color-mix(in srgb, var(--mark-beam) 55%, transparent);
+}
+.think-quiet {
+  margin: 4px 6px 8px;
+  color: var(--ink-faint);
+  font: var(--t-small);
+}
+.think-choose > .think-say {
+  margin: 8px 6px 4px;
+}
+
+.think-foot {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.think-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 8px 0 6px;
+  border-radius: 12px;
+  color: var(--ink-soft);
+  font: var(--t-small);
+  text-align: left;
+  transition:
+    background var(--quick) var(--ease),
+    color var(--quick) var(--ease);
+}
+.think-more:hover {
+  background: color-mix(in srgb, var(--line) 70%, transparent);
+  color: var(--ink);
+}
+.think-more:focus-visible {
+  border-radius: 12px;
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .think-steps {
+    height: 44px;
+  }
+  .think-auto::before,
+  .think-place::before {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
+  }
+  .think-place {
+    position: relative;
+  }
+  .think-model,
+  .think-more {
+    min-height: 44px;
+  }
+}

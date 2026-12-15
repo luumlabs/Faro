@@ -1,0 +1,59 @@
+/*
+ * El iPhone, más recogido. La misma página que en la Mac, con menos aire: en una pantalla estrecha y alta cada
+ * renglón de más es un gesto de más, y lo que en la Mac respira aquí obliga a deslizar. Solo cambia la medida: letra
+ * un punto menor, cabeceras y huecos más cortos, renglones de lista de 42 px. Nada se quita y nada baja de 44 px al
+ * tocar (styles/*.css, @media (pointer: coarse)).
+ *
+ * Va la última (main.tsx) y con «:root» delante para ganar a la hoja de cada pantalla sin depender del orden.
+ */
+@media (max-width: 720px) {
+  :root:root {
+    --t-display: 400 1.75rem/1.14 var(--serif);
+    --t-title: 400 1.5rem/1.2 var(--serif);
+    --t-lead: 400 1.0625rem/1.42 var(--serif);
+    --t-body: 400 0.9375rem/1.45 var(--sans);
+  }
+  /* Un campo de menos de 16 px hace que iOS acerque la página sola. */
+  :root input,
+  :root textarea,
+  :root select {
+    font-size: 16px;
+  }
+
+  /* ── Bitácora ── */
+  :root .bt-body {
+    gap: 26px;
+  }
+  :root .bt-label {
+    margin-bottom: 10px;
+  }
+
+  /* ── Ajustes ── */
+  :root .aj-column {
+    gap: 14px;
+  }
+  /* The side padding matches the line's own negative margin (ajustes.css), so its words start where the labels do. */
+  :root .aj-line {
+    padding: 8px 8px 9px;
+    min-height: 44px;
+  }
+
+  /* ── La conversación ── (una duda de Faro en ella habla con la misma letra: cards.css .ask.talk) */
+  :root .prose,
+  :root .ask.talk .ask-what {
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+}
+
+/*
+ * El dedo y la letra de un campo: iOS acerca la página sola al tocar un campo de menos de 16 px, y eso pasa en
+ * cualquier pantalla táctil, no solo en la estrecha: el iPad y el iPhone tumbado quedan fuera de la regla de arriba.
+ */
+@media (pointer: coarse) {
+  :root input,
+  :root textarea,
+  :root select {
+    font-size: max(16px, 1em);
+  }
+}

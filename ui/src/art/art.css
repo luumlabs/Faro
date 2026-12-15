@@ -1,0 +1,510 @@
+/* Las aguadas: dos estratos de nubes fluidas que se deslizan en contraparalaje continuo (cero stop-motion) y
+   responden con una ráfaga veloz y desaceleración sedosa al cambiar entre apartados. */
+.wash {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 44%, transparent 98%);
+  mask-image: linear-gradient(to bottom, #000 44%, transparent 98%);
+}
+.wash-travel {
+  position: absolute;
+  inset: 0;
+  will-change: transform, opacity;
+}
+.wash-layer {
+  position: absolute;
+  inset: -12% -16%;
+  opacity: 0;
+  transform: translate3d(0, 0, 0);
+  will-change: transform, opacity;
+  mix-blend-mode: multiply;
+}
+.wash-layer svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+.wash-layer-0.is-ready {
+  animation:
+    wash-in 1200ms var(--ease-out) both,
+    drift-a 38s cubic-bezier(0.45, 0.05, 0.55, 0.95) 1200ms infinite alternate;
+}
+.wash-layer-1.is-ready {
+  animation:
+    wash-in 1500ms var(--ease-out) 140ms both,
+    drift-b 50s cubic-bezier(0.45, 0.05, 0.55, 0.95) 1640ms infinite alternate;
+}
+/* Ráfaga direccional al cambiar de apartado: doble paralaje rápido que desacelera suavemente hasta acoplarse. */
+.wash[data-gust='a'] .wash-travel-0 {
+  animation: wash-gust-far-a 860ms cubic-bezier(0.1, 0.94, 0.22, 1) both;
+}
+.wash[data-gust='b'] .wash-travel-0 {
+  animation: wash-gust-far-b 860ms cubic-bezier(0.1, 0.94, 0.22, 1) both;
+}
+.wash[data-gust='a'] .wash-travel-1 {
+  animation: wash-gust-near-a 1040ms cubic-bezier(0.08, 0.95, 0.2, 1) both;
+}
+.wash[data-gust='b'] .wash-travel-1 {
+  animation: wash-gust-near-b 1040ms cubic-bezier(0.08, 0.95, 0.2, 1) both;
+}
+/* On the phone, the view and the lens already move together. Keep the watercolor on the paper. */
+@media (max-width: 720px) {
+  .wash[data-gust] .wash-travel { animation: none; }
+}
+/* The two places share this sky. Its existing layers slide between two resting positions, so
+   a second switch reverses the transition from the position already on the screen. */
+.app > .app-sky[data-gust] .wash-travel { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-away]):not([data-still]) .app-sky .wash-travel {
+    transition: transform var(--sky-time) cubic-bezier(.25, .65, .25, 1);
+  }
+  .app-sky .wash-travel-0 {
+    --sky-shift: clamp(-14px, -1.1vw, -5px);
+    --sky-time: 450ms;
+  }
+  .app-sky .wash-travel-1 {
+    --sky-shift: clamp(-26px, -2.3vw, -10px);
+    --sky-time: 540ms;
+  }
+  .app[data-place='faro'] > .app-sky .wash-travel {
+    transform: translate3d(var(--sky-shift), 0, 0);
+  }
+}
+@keyframes wash-gust-far-a {
+  0% {
+    transform: translate3d(calc(var(--gust-dir, 1) * 18%), -1.4%, 0) scaleX(1.065);
+    opacity: 0.48;
+  }
+  26% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scaleX(1);
+    opacity: 1;
+  }
+}
+@keyframes wash-gust-far-b {
+  0% {
+    transform: translate3d(calc(var(--gust-dir, 1) * 18%), -1.4%, 0) scaleX(1.065);
+    opacity: 0.48;
+  }
+  26% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scaleX(1);
+    opacity: 1;
+  }
+}
+@keyframes wash-gust-near-a {
+  0% {
+    transform: translate3d(calc(var(--gust-dir, 1) * 32%), 2.2%, 0) scaleX(1.12);
+    opacity: 0.36;
+  }
+  28% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scaleX(1);
+    opacity: 1;
+  }
+}
+@keyframes wash-gust-near-b {
+  0% {
+    transform: translate3d(calc(var(--gust-dir, 1) * 32%), 2.2%, 0) scaleX(1.12);
+    opacity: 0.36;
+  }
+  28% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scaleX(1);
+    opacity: 1;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .wash-layer {
+    mix-blend-mode: screen;
+  }
+}
+:root[data-theme='dark'] .wash-layer {
+  mix-blend-mode: screen;
+}
+/* El agua llega: la bruma se abre suave desde un poco más pequeña. */
+@keyframes wash-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes drift-a {
+  0% {
+    transform: translate3d(-4.4%, 0.7%, 0) scale(1);
+    opacity: 0.84;
+  }
+  34% {
+    transform: translate3d(-0.8%, -1.1%, 0) scale(1.028);
+    opacity: 0.98;
+  }
+  68% {
+    transform: translate3d(2.4%, -0.4%, 0) scale(1.018);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(4.8%, 0.5%, 0) scale(1.01);
+    opacity: 0.86;
+  }
+}
+@keyframes drift-b {
+  0% {
+    transform: translate3d(3.9%, -0.6%, 0) scale(1.02);
+    opacity: 0.74;
+  }
+  36% {
+    transform: translate3d(0.4%, 1.2%, 0) scale(1);
+    opacity: 0.92;
+  }
+  70% {
+    transform: translate3d(-2.5%, 0.3%, 0) scale(1.025);
+    opacity: 0.88;
+  }
+  100% {
+    transform: translate3d(-4.6%, -0.8%, 0) scale(1.032);
+    opacity: 0.76;
+  }
+}
+
+.waiting > .wash,
+.wl-column > .wash {
+  opacity: 0.94;
+}
+
+/* Palomitas minimalistas en trazo tipo check (art/SkyBirds.tsx): aleteo articulado suave y viento a favor entre apartados. */
+.sky-birds {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  color: var(--ink);
+  will-change: transform;
+}
+.sky-birds[data-gust='a'] {
+  animation: birds-gust-a 960ms cubic-bezier(0.12, 0.94, 0.22, 1) both;
+}
+.sky-birds[data-gust='b'] {
+  animation: birds-gust-b 960ms cubic-bezier(0.12, 0.94, 0.22, 1) both;
+}
+@keyframes birds-gust-a {
+  from {
+    transform: translate3d(calc(var(--gust-dir, 1) * 9vw), 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes birds-gust-b {
+  from {
+    transform: translate3d(calc(var(--gust-dir, 1) * 9vw), 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+.sky-birds-chat {
+  inset: 0 0 auto 0;
+  height: 290px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 54%, transparent);
+  mask-image: linear-gradient(to bottom, #000 54%, transparent);
+  left: calc(50% + var(--measure) / 2 + 16px);
+}
+@media (max-width: 720px) {
+  .sky-birds-chat {
+    display: none;
+  }
+}
+.sky-bird {
+  position: absolute;
+  left: 0;
+  display: block;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.sky-bird-ltr {
+  animation: sky-glide-ltr 50s linear infinite;
+}
+.sky-bird-rtl {
+  animation: sky-glide-rtl 64s linear infinite;
+}
+.sky-bird-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+@keyframes sky-glide-ltr {
+  0% {
+    transform: translate3d(-6vw, 10px, 0) rotate(-2deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: var(--bird-opacity, 0.36);
+  }
+  38% {
+    transform: translate3d(36vw, -7px, 0) rotate(-1deg);
+  }
+  68% {
+    transform: translate3d(68vw, -2px, 0) rotate(1deg);
+  }
+  90% {
+    opacity: var(--bird-opacity, 0.36);
+  }
+  100% {
+    transform: translate3d(106vw, -12px, 0) rotate(-1deg);
+    opacity: 0;
+  }
+}
+@keyframes sky-glide-rtl {
+  0% {
+    transform: translate3d(106vw, 8px, 0) rotate(2deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: var(--bird-opacity, 0.26);
+  }
+  42% {
+    transform: translate3d(60vw, -8px, 0) rotate(1deg);
+  }
+  72% {
+    transform: translate3d(28vw, -1px, 0) rotate(-1deg);
+  }
+  90% {
+    opacity: var(--bird-opacity, 0.26);
+  }
+  100% {
+    transform: translate3d(-6vw, -10px, 0) rotate(1deg);
+    opacity: 0;
+  }
+}
+:root[data-away] .sky-bird,
+:root[data-still] .sky-bird {
+  animation-play-state: paused !important;
+}
+:root[data-still] .sky-bird {
+  opacity: var(--bird-opacity, 0.36);
+}
+
+/* The ink plate and its lantern stay registered to the same drawing in both themes. */
+.beacon-night {
+  display: none;
+}
+.beacon-unlit image {
+  filter: grayscale(1);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .beacon-day { display: none; }
+  :root:not([data-theme='light']) .beacon-night { display: inline; }
+}
+:root[data-theme='dark'] .beacon-day { display: none; }
+:root[data-theme='dark'] .beacon-night { display: inline; }
+.lighthouse {
+  position: relative;
+  flex: none;
+  color: var(--ink);
+}
+.lh-drawing {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+/*
+ * The light is the one colour: a warm wash on the day's paper, and by night it adds to the dark. Its film
+ * (beacon-film.ts) turns the lamp; here is only how strong it is on each paper.
+ */
+.beacon-beams {
+  --beam-strength: 0.5;
+  opacity: calc(var(--beam-strength) * var(--beam-intensity, 1));
+}
+.beacon-halo {
+  opacity: 0.5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .beacon-beams { --beam-strength: 0.82; }
+  :root:not([data-theme='light']) .beacon-halo { opacity: 1; }
+}
+:root[data-theme='dark'] .beacon-beams { --beam-strength: 0.82; }
+:root[data-theme='dark'] .beacon-halo { opacity: 1; }
+/*
+ * The large lighthouse (Lighthouse.tsx `soft`): its one beam is light in the air. On the day's paper the beam's pigment
+ * thinned alone reads pink, so there it is mixed with the light's own wash and reads as lamplight; by night it is the
+ * beam itself, and stronger, as a beam is in the dark.
+ */
+.beacon[data-soft] {
+  --beam-air: color-mix(in oklab, var(--mark-beam) 58%, var(--mark-wash-light));
+}
+.beacon[data-soft] .beacon-beams {
+  --beam-strength: 0.78;
+}
+.beacon[data-soft] .beacon-halo {
+  opacity: 0.8;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .beacon[data-soft] { --beam-air: var(--mark-beam); }
+  :root:not([data-theme='light']) .beacon[data-soft] .beacon-beams { --beam-strength: 0.9; }
+  :root:not([data-theme='light']) .beacon[data-soft] .beacon-halo { opacity: 1; }
+}
+:root[data-theme='dark'] .beacon[data-soft] { --beam-air: var(--mark-beam); }
+:root[data-theme='dark'] .beacon[data-soft] .beacon-beams { --beam-strength: 0.9; }
+:root[data-theme='dark'] .beacon[data-soft] .beacon-halo { opacity: 1; }
+/*
+ * The mark in the bar and over the chat is small: there the lantern's glow is drawn larger and fuller (about the
+ * lantern, shared/faro-mark.ts MARK_CENTER and MARK_LANTERN), so the one colour of the page still reads at that size.
+ */
+.place-beacon .beacon-halo {
+  opacity: 0.95;
+  transform: scale(1.7);
+  transform-origin: 12px 6.55px;
+}
+.place-beacon .beacon-beams {
+  --beam-strength: 0.8;
+}
+/*
+ * The link to her base is said by the mark's lantern and never by a notice (api/link.ts keeps `data-link` on the
+ * root): low while the base is slow to answer, dark while it is out of reach, and up again when it answers. The fade
+ * is the only motion; where she asked for less it is a plain change (styles/base.css).
+ */
+.place-beacon .beacon-light,
+.place-beacon .beacon-beams,
+.place-beacon image {
+  transition: opacity 600ms var(--ease), filter 600ms var(--ease);
+}
+:root[data-link='slow'] .place-beacon .beacon-light {
+  opacity: 0.3;
+}
+:root[data-link='away'] .place-beacon .beacon-light,
+:root[data-link='slow'] .place-beacon .beacon-beams,
+:root[data-link='away'] .place-beacon .beacon-beams {
+  opacity: 0;
+}
+:root[data-link='away'] .place-beacon image {
+  filter: grayscale(1);
+}
+/*
+ * Lo que se mueve solo se queda quieto con la ventana detrás (`data-away`) o en capturas (`data-still`).
+ */
+:root[data-away] .wash-layer,
+:root[data-away] .wash-travel,
+:root[data-still] .wash-travel,
+:root[data-still] .sky-birds {
+  animation-play-state: paused !important;
+}
+:root[data-still] .wash-layer.is-ready {
+  animation: none !important;
+  opacity: 1 !important;
+}
+.action-art-faro {
+  width: 28px;
+  height: 28px;
+}
+/*
+ * The small paintings of what Faro is doing (ActionArt.tsx). They are films: action-film.ts places their pieces one
+ * held drawing at a time, so nothing here animates them.
+ */
+.action-art {
+  flex: none;
+  width: 34px;
+  height: 26px;
+  overflow: visible;
+}
+/* Confirmación táctil en tinta y acuarela (AnswerArt.tsx, InkConfirm): mancha que florece y tilde que se traza. */
+.ink-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--t-small);
+  color: var(--lamp-ink);
+  animation: appear var(--quick) var(--ease) both;
+}
+.answer-art.is-confirm .answer-wash-bloom {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: answer-bloom 420ms var(--ease-out) both;
+}
+.answer-art.is-confirm .answer-tick {
+  stroke-dasharray: 140;
+  stroke-dashoffset: 140;
+  animation: answer-draw 360ms var(--ease-out) 40ms both;
+}
+@keyframes answer-bloom {
+  from {
+    opacity: 0;
+    transform: scale(0.76);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes answer-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+:root[data-still] .answer-art.is-confirm .answer-wash-bloom,
+:root[data-still] .answer-art.is-confirm .answer-tick {
+  animation: none !important;
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wash-layer,
+  .wash-travel,
+  .sky-birds,
+  .sky-bird {
+    animation: none !important;
+  }
+  .wash-layer.is-ready {
+    opacity: 1;
+  }
+  .sky-bird {
+    opacity: var(--bird-opacity, 0.34);
+  }
+  .answer-art.is-confirm .answer-wash-bloom,
+  .answer-art.is-confirm .answer-tick {
+    animation: none !important;
+    stroke-dashoffset: 0;
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/*
+ * Only the painted symbols pick up the original pigments. The sky and glass inherit neutral tones, and so do the
+ * small films of what Faro is doing: they are ink and its washes, and their one colour is the light.
+ */
+:where(.action-art) {
+  --beam: var(--mark-beam);
+  --warn: var(--mark-warn);
+}
+:where(.lh-drawing, .place-art, .setting-art, .answer-art) {
+  --beam: var(--mark-beam);
+  --warn: var(--mark-warn);
+  --wash-sea: var(--mark-wash-sea);
+  --wash-light: var(--mark-wash-light);
+  --wash-sand: var(--mark-wash-sand);
+  --wash-rose: var(--mark-wash-rose);
+  --glow-sea: var(--mark-glow-sea);
+  --glow-light: var(--mark-glow-light);
+  --glow-sand: var(--mark-glow-sand);
+  --glow-rose: var(--mark-glow-rose);
+}
