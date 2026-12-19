@@ -2,24 +2,37 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { FaroWriting, platform, mobileOS } from '../api/platform.ts'
 import { t } from '../i18n/index.ts'
-import { checklist, listItems, writingRequest } from './writing-pad.ts'
+import { chatRequest, checklist, findPassages, listItems, localAgenda, localThread, type LocalThread, type LocalTurn } from './writing-pad.ts'
 import '../styles/writing.css'
 
+type Page = 'notes' | 'chat' | 'agenda'
+function title(thread: LocalThread) {
+  const line = thread.turns[0]?.question || listItems(thread.draft)[0]?.text
+  return line ? Array.from(line).slice(0, 38).join('') : t('bienvenida.padSinTitulo') + ' ' + thread.id
+}
+
+/** Kept entirely in memory, with no base requests, sync, or account lookup. */
 function Pad({ close }: { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const file = useRef<HTMLInputElement>(null)
+  const end = useRef<HTMLDivElement>(null)
   const [available, setAvailable] = useState<boolean>()
-  const [draft, setDraft] = useState('')
-  const [list, setList] = useState(false)
-  const [request, setRequest] = useState('')
-  const [answer, setAnswer] = useState('')
+  const [threads, setThreads] = useState(() => [localThread(1)])
+  const [selected, setSelected] = useState(1)
+  const [page, setPage] = useState<Page>('notes')
+  const [search, setSearch] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<'model' | 'file'>()
   const [confirm, setConfirm] = useState(false)
-  const [previous, setPrevious] = useState<string>()
   const current = useRef(0)
-  const prompt = writingRequest(draft, request)
-  const items = listItems(draft)
+  const thread = threads.find(s => s.id === selected)!
+  const { draft, list, turns, previous, request } = thread
+  const agenda = localAgenda(threads)
+  const model = available && !search
+  const prompt = model ? chatRequest(draft, request, turns) : request.trim()
   const desktop = window.faroDesktop?.writing
+  const patch = (changes: Partial<LocalThread>, id = selected) =>
+    setThreads(all => all.map(s => s.id === id ? { ...s, ...changes } : s))
   useEffect(() => {
     const element = dialog.current!
     element.showModal()
@@ -28,38 +41,62 @@ function Pad({ close }: { close: () => void }) {
     status.then(value => { if (live) setAvailable(value) }, () => { if (live) setAvailable(false) })
     return () => { live = false; current.current++; element.close() }
   }, [desktop])
+  useEffect(() => {
+    if (page === 'chat' && turns.length) end.current?.scrollIntoView({ block: 'nearest' })
+  }, [page, turns])
 
   const exit = () => {
-    if (draft || request || answer || busy) setConfirm(true)
+    if (busy || threads.some(s => s.draft || s.request || s.turns.length || s.previous)) setConfirm(true)
     else close()
   }
-  const replace = (value: string) => {
-    setPrevious(draft)
-    setDraft(value)
-    setList(false)
-    setAnswer('')
-    setRequest('')
+  const change = (id: number) => {
+    setSelected(id)
+    setPage('notes')
+    setError(undefined)
+    setSearch(false)
+  }
+  const replace = (text: string) => {
+    patch({ previous: draft, draft: text, list: false })
+    setPage('notes')
+    setError(undefined)
+  }
+  const read = async (input: File) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      if (input.size > 64000) throw Error()
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(await input.arrayBuffer())
+      if (!text.trim() || text.includes('\u0000') || text.length > 16000) throw Error()
+      replace(text)
+    } catch { setError('file') }
+    finally { setBusy(false) }
   }
   const write = async () => {
-    if (!available || busy || !prompt) return
+    if (available === undefined || busy || !prompt || (!model && !draft.trim())) return
     const turn = ++current.current
     setBusy(true)
-    setError(false)
-    setAnswer('')
+    setError(undefined)
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      const task = desktop ? desktop(prompt) : FaroWriting.write({ prompt }).then(r => r.text)
-      const result = await Promise.race([task, new Promise<never>((_, reject) => { timer = setTimeout(reject, 65000) })])
-      if (!result.trim()) throw new Error()
-      if (turn === current.current) setAnswer(result)
+      let result: LocalTurn
+      if (model) {
+        const task = desktop ? desktop(prompt) : FaroWriting.write({ prompt }).then(r => r.text)
+        const answer = await Promise.race([task, new Promise<never>((_, reject) => { timer = setTimeout(reject, 65000) })])
+        if (!answer.trim()) throw Error()
+        result = { mode: 'model', question: request, answer }
+      } else {
+        const answer = findPassages(draft, request).join('\n\n') || t('bienvenida.padSinResultados')
+        result = { mode: 'search', question: request, answer }
+      }
+      if (turn === current.current) patch({ request: '', turns: [...turns, result] })
     } catch {
-      if (turn === current.current) setError(true)
+      if (turn === current.current) setError('model')
     } finally {
       clearTimeout(timer)
       if (turn === current.current) setBusy(false)
     }
   }
-
+  const show = (next: Page) => { setError(undefined); setPage(next) }
   return createPortal(<dialog ref={dialog} className="writing-pad" aria-labelledby="pad-title"
     onCancel={event => { event.preventDefault(); if (confirm) setConfirm(false); else exit() }}>
     <header><h1 id="pad-title">{t('bienvenida.cuaderno')}</h1>
@@ -71,40 +108,92 @@ function Pad({ close }: { close: () => void }) {
         <button className="btn" onClick={close}>{t('bienvenida.borrarPad')}</button></div>
     </div> : <>
       <p>{t('bienvenida.padPrivado')}</p>
-      {list ? <div className="writing-items">
-        {items.map((item, index) => <label key={index}>
-          <input type="checkbox" checked={item.checked} onChange={() => setDraft(checklist(draft, index))} />
-          <span>{item.text}</span>
-        </label>)}
-      </div> : <textarea aria-label={t('bienvenida.cuaderno')} placeholder={t('bienvenida.textoPad')}
-        value={draft} onChange={e => setDraft(e.target.value)} rows={6} disabled={busy} maxLength={16000} />}
-      <div className="writing-row">
-        <button className="btn" type="button" disabled={busy || !items.length}
-          onClick={() => { if (!list) { setPrevious(draft); setDraft(checklist(draft)) }; setList(!list) }}>
-          {t(list ? 'bienvenida.editarPad' : 'bienvenida.listaPad')}
-        </button>
-        {previous !== undefined && <button className="link" type="button" disabled={busy}
-          onClick={() => { setDraft(previous); setPrevious(undefined); setList(false) }}>{t('bienvenida.deshacerPad')}</button>}
+      <div className="pad-sessions">
+        <select aria-label={t('bienvenida.padSesiones')} value={selected} disabled={busy}
+          onChange={e => change(Number(e.target.value))}>
+          {threads.map(s => <option key={s.id} value={s.id}>{s.id} · {title(s)}</option>)}
+        </select>
+        <button className="btn" disabled={busy} onClick={() => {
+          const s = localThread(threads.length + 1)
+          setThreads([...threads, s])
+          change(s.id)
+        }}>+ {t('bienvenida.padNueva')}</button>
       </div>
-      {available === false && <p>{t('bienvenida.sinModeloPad')}</p>}
-      {available && !list && <form onSubmit={e => { e.preventDefault(); void write() }}>
-        <label htmlFor="writing-request">{t('bienvenida.escribePad')}</label>
+      <div className="pad-tabs">
+        {(['notes', 'chat', 'agenda'] as const).map(tab =>
+          <button key={tab} type="button" disabled={busy} aria-pressed={page === tab} onClick={() => show(tab)}>
+            {t(tab === 'notes' ? 'bienvenida.padNotas' : tab === 'chat' ? 'bienvenida.padChat' : 'bienvenida.padAgenda')}
+          </button>)}
+      </div>
+      {page === 'agenda' ? <>
+        {!agenda.length ? <p>{t('bienvenida.padVacia')}</p> : <>
+          <p>{t('bienvenida.padPendientes')} · {agenda.filter(x => x.checked).length}/{agenda.length}</p>
+          <div className="writing-items">{agenda.map(item => <label key={item.id + '-' + item.index}>
+            <input type="checkbox" checked={item.checked} onChange={() => {
+              const source = threads.find(s => s.id === item.id)!
+              patch({ draft: checklist(source.draft, item.index) }, source.id)
+            }} />
+            <span>{item.text}</span><small>#{item.id}</small>
+          </label>)}</div>
+        </>}
+      </> : page === 'notes' ? <>
+        {list ? <div className="writing-items">
+          {listItems(draft).map((item, index) => <label key={index}>
+            <input type="checkbox" checked={item.checked} onChange={() => patch({ draft: checklist(draft, index) })} />
+            <span>{item.text}</span>
+          </label>)}
+        </div> : <textarea aria-label={t('bienvenida.padNotas')} placeholder={t('bienvenida.textoPad')} autoComplete="off"
+          value={draft} onChange={e => patch({ draft: e.target.value })} rows={6} disabled={busy} maxLength={16000} />}
         <div className="writing-row">
-          <input id="writing-request" value={request} placeholder={t('bienvenida.ejemploPad')} disabled={busy}
-            onChange={e => { setRequest(e.target.value); setError(false) }} maxLength={1500} />
-          <button className="btn primary" disabled={busy || !prompt}>{t('bienvenida.pedirPad')}</button>
+          <button className="btn" type="button" disabled={busy || !listItems(draft).length}
+            onClick={() => patch(list ? { list: false } : { previous: draft, draft: checklist(draft), list: true })}>
+            {t(list ? 'bienvenida.editarPad' : 'bienvenida.listaPad')}
+          </button>
+          {!draft && <button className="link" disabled={busy} onClick={() => replace(t('bienvenida.padMuestra'))}>{t('bienvenida.padEjemplo')}</button>}
+          <input type="file" ref={file} hidden accept=".txt,.md,text/plain,text/markdown" onChange={e => {
+            const f = e.target.files?.[0]
+            e.target.value = ''
+            if (f) void read(f)
+          }} />
+          <button type="button" className="link" disabled={busy} onClick={() => file.current?.click()}>{t('bienvenida.padAñadir')}</button>
+          {previous !== undefined && <button className="link" type="button" disabled={busy}
+            onClick={() => patch({ draft: previous, previous: undefined, list: false })}>{t('bienvenida.deshacerPad')}</button>}
         </div>
-        {request.trim() && !prompt && <p role="alert">{t('bienvenida.largoPad')}</p>}
-        <div role="status">{busy ? t('bienvenida.escribiendoPad') : error ? t('bienvenida.errorPad') : ''}</div>
-        {answer && <section><div className="writing-answer">{answer}</div>
-          <button className="btn" type="button" onClick={() => replace(answer)}>{t('bienvenida.usarPad')}</button>
-        </section>}
-      </form>}
+        {error === 'file' && <p role="alert">{t('bienvenida.padArchivoError')}</p>}
+      </> : <>
+        {available === false && <p>{t('bienvenida.sinModeloPad')}</p>}
+        {available && <div className="writing-row"><button type="button" className="link" disabled={busy}
+          onClick={() => { setSearch(!search); setError(undefined) }}>
+          {t(search ? 'bienvenida.padModelo' : 'bienvenida.padBuscar')}</button></div>}
+        <div className="pad-transcript" role="log">
+          {turns.map((turn, index) => <section key={index}>
+            <div className="pad-question">{turn.question}</div>
+            <small>{t(turn.mode === 'model' ? 'bienvenida.padModelo' : 'bienvenida.padResultados')}</small>
+            <div className="writing-answer">{turn.answer}</div>
+            {turn.mode === 'model' && <button className="link" disabled={busy}
+              onClick={() => replace(turn.answer)}>{t('bienvenida.usarPad')}</button>}
+          </section>)}
+          <div ref={end}/>
+        </div>
+        {!model && !draft.trim() && available !== undefined &&
+          <button className="btn" disabled={busy} onClick={() => replace(t('bienvenida.padMuestra'))}>{t('bienvenida.padEjemplo')}</button>}
+        <form onSubmit={e => { e.preventDefault(); void write() }}>
+          <label htmlFor="writing-request">{t(model ? 'bienvenida.escribePad' : 'bienvenida.padBuscarInfo')}</label>
+          <div className="writing-row">
+            <input id="writing-request" value={request} autoComplete="off"
+              placeholder={t(model ? 'bienvenida.padConversar' : 'bienvenida.padBuscar')} disabled={busy}
+              onChange={e => { patch({ request: e.target.value }); setError(undefined) }} maxLength={1500} />
+            <button className="btn primary" disabled={busy || available === undefined || !prompt || (!model && !draft.trim())}>
+              {t(model ? 'bienvenida.pedirPad' : 'bienvenida.padBusqueda')}</button>
+          </div>
+          {request.trim() && !prompt && <p role="alert">{t('bienvenida.largoPad')}</p>}
+          <div role="status">{busy ? t('bienvenida.escribiendoPad') : error ? t('bienvenida.errorPad') : ''}</div>
+        </form>
+      </>}
     </>}
   </dialog>, document.body)
 }
 
-/** Public, account-free writing surface, distinct from pairing a full assistant. */
 export function Writing() {
   const [open, setOpen] = useState(false)
   if (!(platform === 'mobile' && mobileOS() === 'ios') && !window.faroDesktop?.writing) return null

@@ -58,10 +58,43 @@ async function check() {
     pad.querySelector('.writing-row button').click()
     await new Promise(resolve => setTimeout(resolve, 30))
     if (pad.querySelectorAll('input[type=checkbox]').length !== 2) return false
+    const pause = () => new Promise(resolve => setTimeout(resolve, 50))
+    pad.querySelector('.pad-sessions button').click()
+    await pause()
+    if (pad.querySelector('textarea').value) return false
+    pad.querySelectorAll('.pad-tabs button')[2].click()
+    await pause()
+    const rows = pad.querySelectorAll('input[type=checkbox]')
+    if (rows.length !== 2) return false
+    rows[1].click()
+    await pause()
+    const select = pad.querySelector('select')
+    select.value = '1'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await pause()
+    if (!pad.querySelectorAll('input[type=checkbox]')[1]?.checked) return false
+    pad.querySelectorAll('.pad-tabs button')[1].click()
+    await pause()
+    const search = pad.querySelector('.writing-row .link')
+    if (search) { search.click(); await pause() }
+    const request = pad.querySelector('#writing-request')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(request, 'Proofread')
+    request.dispatchEvent(new Event('input', { bubbles: true }))
+    await pause()
+    pad.querySelector('form button').click()
+    await pause()
+    if (!pad.querySelector('.writing-answer')?.textContent.includes('Proofread')) return false
     pad.querySelector('header button').click()
     await new Promise(resolve => setTimeout(resolve, 30))
     pad.querySelector('[role=alert] button:last-child').click()
     await new Promise(resolve => setTimeout(resolve, 30))
+    if (document.querySelector('dialog.writing-pad')) return false
+    entry.click()
+    await pause()
+    const clean = document.querySelector('dialog.writing-pad')
+    if (clean.querySelector('textarea').value || clean.querySelectorAll('option').length !== 1) return false
+    clean.querySelector('header button').click()
+    await pause()
     return !document.querySelector('dialog.writing-pad')
   })()`), 'Account-free writing unavailable')
   log('account-free writing and local checklist')

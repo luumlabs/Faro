@@ -147,6 +147,24 @@ final class LinuxBaseTests: XCTestCase {
                 """, arguments: ["selector": selector, "text": text], in: nil, contentWorld: .page)
         }
         try await waitFor("!!document.querySelector('.wl-setup')", "The pairing screen did not open.")
+        // Exercise local work on a fresh install, before creating any network identity.
+        if Bundle.main.object(forInfoDictionaryKey: "FaroDistribution") as? String == "app-store" {
+            _ = try await web.evaluateJavaScript("document.querySelector('.writing-entry').click()")
+            try await waitFor("!!document.querySelector('dialog.writing-pad textarea')", "No local workspace")
+            try await typeIn("dialog.writing-pad textarea", "Paper tickets\nPack water")
+            try await waitFor("!document.querySelector('.writing-row button').disabled", "Cannot make a list")
+            _ = try await web.evaluateJavaScript("document.querySelector('.writing-row button').click()")
+            try await waitFor("document.querySelectorAll('.writing-items input').length === 2", "Local tasks missing")
+            _ = try await web.evaluateJavaScript("document.querySelector('.pad-sessions button').click()")
+            try await waitFor("document.querySelector('.writing-pad textarea')?.value === ''", "Sessions leaked content")
+            _ = try await web.evaluateJavaScript("document.querySelectorAll('.pad-tabs button')[2].click()")
+            try await waitFor("document.querySelectorAll('.writing-items input').length === 2", "No tasks in Logbook")
+            _ = try await web.evaluateJavaScript("document.querySelector('.writing-pad header button').click()")
+            try await waitFor("!!document.querySelector('.writing-pad [role=alert] button:last-child')", "Missing erase confirmation")
+            _ = try await web.evaluateJavaScript("document.querySelector('.writing-pad [role=alert] button:last-child').click()")
+            try await waitFor("!document.querySelector('.writing-pad')", "Failed to close local workspace")
+            XCTAssertFalse(try items.hasDeviceSession())
+        }
         // The only test-specific transport setting is the coordinator. The app performs the actual pairing.
         let running = try await web.callAsyncJavaScript("""
             const s = await Capacitor.Plugins.FaroTailscale.start({hostname:'faro-mobile-qa', controlURL:control, verbose:diagnostic});

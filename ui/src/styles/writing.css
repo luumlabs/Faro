@@ -11,7 +11,7 @@
 .writing-pad header { justify-content: space-between; }
 .writing-pad h1 { font: 500 1.45rem/1.2 var(--serif, Georgia); margin: 0; }
 .writing-pad p { line-height: 1.45; color: var(--ink-soft, var(--ink)); font-size: .94rem; margin: 12px 0; }
-.writing-pad textarea, .writing-pad input:not([type=checkbox]), .writing-items {
+.writing-pad textarea, .writing-pad input:not([type=checkbox]):not([type=file]), .writing-items {
   width: 100%; min-width: 0; color: var(--ink); background: var(--paper); border: 1px solid var(--line);
   border-radius: 14px; padding: 12px; box-sizing: border-box; font: 400 1rem/1.5 var(--sans);
   user-select: text; -webkit-user-select: text;
@@ -19,10 +19,38 @@
 .writing-pad textarea { display: block; resize: vertical; min-height: 100px; }
 .writing-row { margin-top: 10px; }
 .writing-pad .btn { min-height: 42px; }
-.writing-pad input:not([type=checkbox]) { flex: 1 1 180px; }
+.writing-pad input:not([type=checkbox]):not([type=file]) { flex: 1 1 180px; }
 .writing-pad form { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; }
 .writing-pad form > label { font-size: .88rem; }
 .writing-pad [role=status]:not(:empty) { margin-top: 14px; }
 .writing-answer { margin: 15px 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .writing-items label { display: flex; gap: 10px; align-items: center; min-height: 42px; overflow-wrap: anywhere; }
 .writing-items input:checked + span { text-decoration: line-through; opacity: .7; }
+.writing-pad input[type=file][hidden] { display: none; }
+.writing-pad .link { min-height: 42px; }
+.pad-sessions, .pad-tabs { display:flex; align-items:center; gap:8px; margin:12px 0; }
+.pad-sessions select {
+  flex:1; min-width:0; max-width:100%; text-overflow:ellipsis; font: inherit;
+  color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:14px;
+  padding:0 10px; height:44px;
+}
+.pad-tabs { gap:2px; background:var(--paper); padding:4px; border-radius:19px; }
+.pad-tabs button {
+  flex:1; min-width:0; min-height:42px; border:0; color:var(--ink-soft, var(--ink));
+  padding:6px 2px; border-radius:16px; font:500 .88rem/1.2 var(--sans); overflow-wrap:anywhere;
+  cursor:pointer; background:transparent;
+}
+.pad-tabs button[aria-pressed=true] { background:var(--paper-raised);color:var(--ink);box-shadow:0 1px 4px #0001; }
+.pad-transcript { max-height:34dvh; overflow-y:auto; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
+.pad-question { margin:14px 0 12px auto; width:fit-content; max-width:86%; background:var(--paper);
+  border-radius:18px 18px 4px 18px; padding:12px; white-space:pre-wrap; }
+.pad-transcript small, .writing-items small { color:var(--ink-soft, var(--ink)); }
+.writing-items small { margin-inline-start:auto; }
+.pad-transcript .writing-answer { margin:6px 0; }
+.writing-items label span { min-width:0; }
+.writing-pad button:focus-visible, .writing-pad select:focus-visible { outline:2px solid var(--ink); outline-offset:-3px; }
+@media(max-width:390px) {
+  .writing-pad { width:96vw; padding:14px; }
+  .writing-pad header h1 { font-size:1.18rem; }
+  .writing-pad .writing-row input#writing-request { flex-basis:110px; }
+}
