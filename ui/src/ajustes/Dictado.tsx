@@ -58,7 +58,7 @@ export function Dictado({ dictation, model }: { dictation: Dictation; model: Dic
       <Line label={label}>
         {line.state === 'absent' ? (
           <Word disabled={busy} onClick={() => ask(() => api().post<LocalDictation>('/api/voice/local/install', { model }))}>
-            {t('concedido.instalar')}
+            {t('concedido.instalar')}{model === 'parakeet' && ' · 670 MB'}
           </Word>
         ) : line.state === 'installing' ? (
           <>
@@ -69,7 +69,7 @@ export function Dictado({ dictation, model }: { dictation: Dictation; model: Dic
           </>
         ) : line.state === 'installed' ? (
           <>
-            <Switch label={label} on={line.on} disabled={busy} onChange={(on) => void run(() => saveSetting(dictationPatch(on, model)))} />
+            <Switch label={label} on={line.on} disabled={busy} onChange={(on) => void run(() => saveSetting(dictationPatch(on, model, host)))} />
             <Remove busy={busy} onRemove={() => ask(() => api().del<LocalDictation>(`/api/voice/local?model=${model}`))} />
           </>
         ) : null}

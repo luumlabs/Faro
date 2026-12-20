@@ -85,6 +85,10 @@ contextBridge.exposeInMainWorld('faroDesktop', {
   setShellState: (state: unknown) => ipcRenderer.send('faro:shellState', state),
   setPaused: (paused: boolean) => ipcRenderer.invoke('faro:setPaused', paused),
   ...(!boot.managedByStore && process.platform === 'darwin' ? { openCompanion: () => ipcRenderer.send('faro:openCompanion') } : {}),
+  ...(!boot.managedByStore && process.platform === 'darwin' && location.hash !== '#companion' && location.hash !== '#quick' ? {
+    dictation: (input: unknown) => ipcRenderer.invoke('faro:dictation', input),
+    onDictation: (cb: (event: { key: string; partial: string }) => void) => listen('faro:dictationPreview', cb),
+  } : {}),
   ...(location.hash === '#companion' && !boot.managedByStore ? {
     companion: (name: string, data?: unknown) => ipcRenderer.invoke('faro:companion', name, data),
     onCompanionMedia: (cb: (event: unknown) => void) => listen('faro:companionMedia', cb),

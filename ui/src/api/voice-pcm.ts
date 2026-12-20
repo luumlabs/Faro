@@ -2,6 +2,13 @@ import { MAX_TAKE_SECONDS } from '../components/take.ts'
 
 const OUTPUT_RATE = 16_000
 const FILTER_PHASES = 64
+const PACKET_BYTES = OUTPUT_RATE * .04 * 2
+
+/** Chat keeps a WAV in memory for recovery while a local recognizer listens to the same samples. */
+export interface VoicePreview {
+  start(prepareFallback: () => void): void
+  packet(bytes: Uint8Array): void
+}
 
 /** Windowed low-pass filters centered at fractional source samples. The cutoff is 90% of the output Nyquist. */
 function filters(inputRate: number, half: number): Float64Array[] {
@@ -49,8 +56,14 @@ export class VoiceWav {
 
   // For a live peer, flush 40 ms of raw samples at a time. Do not retain a WAV or a transcript.
   private readonly packet?: (bytes: Uint8Array) => void
-  constructor(inputRate: number, packet?: (bytes: Uint8Array) => void) {
-    this.packet = packet
+  readonly preview?: VoicePreview
+  private readonly previewBlock?: DataView<ArrayBuffer>
+  constructor(inputRate: number, output?: ((bytes: Uint8Array) => void) | VoicePreview) {
+    if (typeof output === 'function') this.packet = output
+    else if (output) {
+      this.preview = output
+      this.previewBlock = new DataView(new ArrayBuffer(PACKET_BYTES))
+    }
     this.inputRate = inputRate
     this.half = inputRate > OUTPUT_RATE ? Math.max(4, Math.min(24, Math.ceil(4 * inputRate / OUTPUT_RATE))) : 0
     this.taps = this.half ? filters(inputRate, this.half) : []
@@ -110,10 +123,15 @@ export class VoiceWav {
   private write(value: number): void {
     const clamped = Math.max(-1, Math.min(1, value))
     const pcm = clamped < 0 ? clamped * 32768 : clamped * 32767
+    if (this.previewBlock) {
+      const offset = this.written * 2 % PACKET_BYTES
+      this.previewBlock.setInt16(offset, pcm, true)
+      if (offset + 2 === PACKET_BYTES) this.preview!.packet(new Uint8Array(this.previewBlock.buffer.slice(0)))
+    }
     if (this.packet) {
       this.pcm.setInt16(this.used, pcm, true)
       this.used += 2
-      if (this.used === 1280) {
+      if (this.used === PACKET_BYTES) {
         this.packet(this.block.slice(0, this.used))
         this.used = 0
       }
@@ -132,6 +150,8 @@ export class VoiceWav {
   finish(): { audio: string; seconds: number } | null {
     if (this.packet || this.inputSamples < this.inputRate * 0.5) return null
     if (this.inputRate !== OUTPUT_RATE) this.convert(new Float32Array(0), true)
+    const tail = this.written * 2 % PACKET_BYTES
+    if (this.previewBlock && tail) this.preview!.packet(new Uint8Array(this.previewBlock.buffer.slice(0, tail)))
     const v = this.headerView
     const tag = (at: number, word: string) => {
       for (let i = 0; i < word.length; i++) v.setUint8(at + i, word.charCodeAt(i))

@@ -1,6 +1,6 @@
 'use strict'
 /*
- * One dictation on this Mac, or one live panel session (--companion yes). SenseVoice Small on
+ * One dictation on this Mac, or one live desktop session (--companion yes). SenseVoice Small on
  * sherpa-onnx: with the model loaded this process takes about 1.1 GB, which is why the server never loads it itself.
  * It reads the files it is given and nothing else; nothing here uses the network.
  *
@@ -74,13 +74,22 @@ function pieces(samples, vad = detector(0.25)) {
     vad.acceptWaveform(samples.subarray(at, at + WINDOW))
     note()
   }
+  // A stop or phrase boundary rarely falls on a 32 ms VAD boundary. Include the last
+  // syllable in detection, then clamp the selected audio back to the original length.
+  const tail = samples.length % WINDOW
+  if (tail) {
+    const padded = new Float32Array(WINDOW)
+    padded.set(samples.subarray(-tail))
+    vad.acceptWaveform(padded)
+    note()
+  }
   vad.flush()
   note()
   // A little of the silence around each piece, and never more than half the pause it shares with the next one.
   return cuts.map((cut, i) => {
     const before = i ? (cuts[i - 1].to + cut.from) >> 1 : 0
     const after = i + 1 < cuts.length ? (cut.to + cuts[i + 1].from) >> 1 : samples.length
-    return samples.subarray(Math.max(cut.from - AROUND, before), Math.min(cut.to + AROUND, after))
+    return samples.subarray(Math.max(cut.from - AROUND, before), Math.min(cut.to + AROUND, after, samples.length))
   })
 }
 

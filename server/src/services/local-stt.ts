@@ -14,9 +14,8 @@ import { AppSwapped } from '../tools/app-launch.ts'
 import { log, UserError } from '../util.ts'
 
 /*
- * Dictation on this Mac, on sherpa-onnx: what she says is transcribed here and goes nowhere. Two models, each one
- * hers to install in Ajustes › Cómo trabajo (Faro never picks one by itself); her iPhone or iPad uses it too (the
- * audio comes to the Mac as with every other engine).
+ * Dictation on this Mac with sherpa-onnx. When installed, Parakeet is the automatic choice for live
+ * desktop dictation. Audio from a paired iPhone or iPad also comes to the Mac for recognition.
  *
  *   - Parakeet (NVIDIA's parakeet-tdt-0.6b-v3 as post-trained by Moondream, «Ultra»): Spanish and English, and the
  *     other European languages it was trained on, with punctuation and capitals; it tells the language by itself.
@@ -29,10 +28,9 @@ import { log, UserError } from '../util.ts'
  * Face). Only the files below, by their pinned revision, over https, each one checked against its exact size and
  * SHA-256 before it takes its name; they are model data, and nothing downloaded is ever run.
  *
- * With a model loaded a process takes one to two GB, so the server never loads it: each take runs in a process of
- * its own that ends with it (services/sensevoice-worker.cjs; loading and transcribing take from half a second to
- * a second), inside Faro's box (tools/seatbelt.ts): no network, none of Faro's data but the model, nothing written
- * outside the temporary folders.
+ * A model needs one to two GB. A sandboxed worker owns it for a single WAV or a live dictation session.
+ * Only the model folder is visible from Faro's data. The worker has no network access and processes
+ * live PCM in memory.
  */
 
 export interface ModelFile {
@@ -145,12 +143,13 @@ export class LocalStt {
   private published = 0
   /** One take at a time: two workers would be two models in memory. */
   private turn: Promise<unknown> = Promise.resolve()
-  /** File → what it was (size, times, inode) when its sha256 was last found right: hashed again only when that changed. */
   private activeTakes = 0
   private generation = 0
   private warming?: Promise<void>
   private standby?: { worker: ReturnType<LocalStt['launch']>; box: string; expiry: NodeJS.Timeout }
+  private opening?: AbortSignal
   private companion?: ChildProcess
+  /** File → what it was (size, times, inode) when its sha256 was last found right: hashed again only when that changed. */
   private checked = new Map<string, string>()
 
   constructor(dataDir: string, opts: LocalSttOptions = {}) {
@@ -286,8 +285,15 @@ export class LocalStt {
     return this.status()
   }
 
+  private liveInUse(): boolean {
+    return !!(this.opening && !this.opening.aborted) || !!(this.companion && !this.companion.killed)
+  }
+
   /** One take (WAV), transcribed by a process of its own. The audio is on disk only meanwhile, readable by her user alone. */
   transcribe(wav: Buffer, signal?: AbortSignal): Promise<{ text: string; lang: string }> {
+    // A different device may send a WAV while the desktop mic owns the model. Do not start
+    // another 1.8 GB worker or retain the recording for the entire live session.
+    if (this.liveInUse()) return Promise.reject(new UserError(say('runtime.providerBusy', { label: 'Parakeet' }), 409))
     this.activeTakes++
     // The caller can abandon a queued take without releasing the slot held by
     // the preceding worker. Drop its audio as soon as the request closes.
@@ -317,26 +323,31 @@ export class LocalStt {
       const stamp = `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`
       if (this.checked.get(f.name) === stamp) continue
       const hash = createHash('sha256')
-      for await (const chunk of createReadStream(path, { signal })) hash.update(chunk as Buffer)
+      // Parakeet's encoder alone is 652 MB. Use fewer async reads on the first recording.
+      for await (const chunk of createReadStream(path, { signal, highWaterMark: 1024 * 1024 })) hash.update(chunk as Buffer)
       if (hash.digest('hex') !== f.sha256) return false
       this.checked.set(f.name, stamp)
     }
     return true
   }
 
-  /** The panel sends independent cumulative PCM samples to one resident Parakeet. No WAV or scratch files. */
+  /** One desktop microphone sends PCM prefixes to its own resident Parakeet. No WAV or scratch files. */
   async openCompanion(signal: AbortSignal) {
-    if (this.model.id !== 'parakeet' || !this.ready() || this.activeTakes || signal.aborted) return
+    if (this.model.id !== 'parakeet' || !this.ready() || this.activeTakes || this.liveInUse() || signal.aborted) return
     this.releaseStandby()
     const generation = this.generation
-    if (!await this.intact(signal) || signal.aborted || generation !== this.generation || !this.ready()) return
+    this.opening = signal
+    try {
+      if (!await this.intact(signal) || signal.aborted || this.activeTakes || generation !== this.generation || !this.ready()) return
+    } finally {
+      if (this.opening === signal) this.opening = undefined
+    }
     const argv = [process.execPath, this.worker, ...this.model.args(this.dir), '--companion', 'yes']
     const spec = sandboxed(argv, {
       workDir: join(tmpdir(), 'faro-speech-' + randomUUID()), dataDir: this.dataDir,
       network: 'none', inner: [{ path: this.dir, write: false }], launchApps: false,
     })
     if (process.platform === 'darwin' && !spec.profile) return
-    this.releaseStandby()
     const child = spawn(spec.command, spec.args, { env: {}, stdio: ['pipe', 'pipe', 'ignore'] })
     this.companion = child
     child.once('close', () => { if (this.companion === child) this.companion = undefined })
@@ -346,7 +357,7 @@ export class LocalStt {
   /** Start loading a model on a recording gesture. No microphone access or audio reaches the worker here. */
   prepare(): Promise<void> {
     if (this.warming) return this.warming
-    if (this.activeTakes || this.companion || this.standby || !this.ready()) return Promise.resolve()
+    if (this.activeTakes || this.liveInUse() || this.standby || !this.ready()) return Promise.resolve()
     const generation = this.generation
     this.warming = this.intact().then(ok => {
       if (!ok || generation !== this.generation) return

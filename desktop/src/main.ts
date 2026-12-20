@@ -2,6 +2,7 @@
 // With the additional terms under section 7 of the license in NOTICE.md, at the root of the repository.
 import { app, BrowserWindow, crashReporter, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, safeStorage, screen, session, shell, systemPreferences, Tray, type MenuItemConstructorOptions, type WebContents, type WebFrameMain } from 'electron'
 import { execFile, spawn } from 'node:child_process'
+import { CHAT_SPEECH_PATH, ChatDictation } from './chat-dictation'
 import { CompanionWindow } from './companion-window'
 import { armQuitWatchdog } from './quit-watchdog'
 import { join } from 'node:path'
@@ -205,6 +206,7 @@ let updateOffer: string | undefined
 
 // ── Main window ──────────────────────────────────────────────────────────────
 
+let dictation: ChatDictation | undefined
 const windowFile = () => join(paths.data(), 'window.json')
 
 /** Last size and place of the window, if a display still shows its title bar (a monitor may be gone). */
@@ -355,6 +357,18 @@ function createWindow() {
   // A reload loses the page's command listener until it subscribes again.
   win.webContents.on('did-start-loading', () => (shellReady = false))
   const w = win
+  if (process.platform === 'darwin' && !process.mas) {
+    const bridge = new ChatDictation(
+      data => server.call('POST', CHAT_SPEECH_PATH, data),
+      event => { if (live(w) && win === w) w.webContents.send('faro:dictationPreview', event) },
+    )
+    dictation = bridge
+    const close = () => bridge.close()
+    w.on('hide', close)
+    w.webContents.on('did-start-loading', close)
+    w.webContents.on('render-process-gone', close)
+    w.webContents.on('destroyed', close)
+  }
   afterFilesChecked(() => {
     if (!w.isDestroyed()) void w.loadURL(uiUrl())
   })
@@ -1104,6 +1118,10 @@ function registerIpc() {
     await setPaused(!!next)
     return paused
   })
+  ipcMain.handle('faro:dictation', (e, input: unknown) => {
+    if (!isAppWindow(e) || !dictation || !win?.isVisible() || quitting) throw new Error('No permitido')
+    return dictation.command(input)
+  })
   ipcMain.on('faro:openCompanion', (e) => {
     if (!isAppWindow(e)) return
     companion?.show()
@@ -1321,6 +1339,7 @@ if (primary) {
     closeProtectedSetup()
     keepAwake?.stop()
     notices.stop()
+    dictation?.close()
     void Promise.allSettled([
       browser ? Promise.resolve(browser.stop()).catch((e) => quitLog(`browser stop failed: ${String(e)}`)) : Promise.resolve(),
       Promise.resolve(tailnet.stop()).catch((e) => quitLog(`tailnet stop failed: ${String(e)}`)),
@@ -1374,8 +1393,9 @@ if (primary) {
     const took: string[] = []
     const mark = (what: string) => took.push(`${what} ${Date.now() - began} ms`)
     // Logging out, restarting or shutting down: macOS says so before it asks the apps to quit (stay-running.ts).
-    powerMonitor.on('lock-screen', () => { void companion?.close() })
-    powerMonitor.on('suspend', () => { void companion?.close() })
+    const stopMedia = () => { dictation?.close(); void companion?.close() }
+    powerMonitor.on('lock-screen', stopMedia)
+    powerMonitor.on('suspend', stopMedia)
     powerMonitor.on('shutdown', () => quitIntent.poweringOff())
     // Waking from Mac sleep: nudge tsnet to rebind UDP/DERP immediately so paired iPhones reconnect without waiting.
     powerMonitor.on('resume', () => tailnet.woke())
@@ -1415,7 +1435,7 @@ if (primary) {
     // A server that died comes back with new tokens: the page reloads to get its own, and hears the network again.
     // Registered before the first start ends: a restart while the rest of starting goes on must not be missed.
     server.onRestart(() => {
-      void companion?.close()
+      stopMedia()
       reloadPages([win, quick], afterFilesChecked)
       void server.call('PUT', '/api/system/network', tailnet.status).catch(() => undefined)
     })

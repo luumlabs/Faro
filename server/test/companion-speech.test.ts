@@ -44,7 +44,10 @@ async function fixture(t: TestContext) {
     exports.Vad = class {
       constructor() { this.reset() }
       reset() { this.count = 0; this.empty = true }
-      acceptWaveform(samples) { if (samples[0]) this.count += samples.length }
+      acceptWaveform(samples) {
+        if (samples.length !== 512) throw new Error('wrong VAD window')
+        if (samples[0]) this.count += samples.length
+      }
       flush() { if (this.count) this.empty = false }
       isEmpty() { return this.empty }
       front() { return { start: 0, samples: { length: this.count } } }
@@ -57,6 +60,7 @@ async function fixture(t: TestContext) {
     }
   `)
   localStt(app, { model: 'parakeet', worker, files, supported: true, fetch: () => { throw new Error('Unexpected download') } })
+  app.media.chooseStt('parakeet')
   const auth = new Auth(app.db, { admin, strong, bridge: 'b'.repeat(32) })
   const api = createApi(app, auth, { get: () => null, set() {} })
   const server = createServer((req, res) => void api(req, res))
@@ -66,8 +70,8 @@ async function fixture(t: TestContext) {
     await app.stop()
     rmSync(root, { recursive: true, force: true })
   })
-  const send = async (data: Record<string, unknown>, status = 200, main = true) => {
-    const response = await fetch('http://127.0.0.1:' + port + path, {
+  const request = (endpoint: string) => async (data: Record<string, unknown>, status = 200, main = true) => {
+    const response = await fetch('http://127.0.0.1:' + port + endpoint, {
       method: 'POST', body: JSON.stringify({ key, ...data }),
       headers: { authorization: 'Bearer ' + admin, 'content-type': 'application/json', ...(main ? { 'x-faro-companion': proof } : {}) },
     })
@@ -76,7 +80,7 @@ async function fixture(t: TestContext) {
     return await response.json() as { text?: string; ready?: boolean }
   }
   const direct = (body: Record<string, unknown>, signal = new AbortController().signal) => companionSpeech(app, id, { key, ...body }, signal)
-  return { app, id, key, lock, send, direct, model, weights }
+  return { app, id, key, lock, send: request(path), chat: request('/api/voice/local/live'), direct, model, weights }
 }
 
 test('panel speech requires Electron main, an unlocked private session and verified local weights', async t => {
@@ -167,4 +171,67 @@ test('muting during cold start and a delayed stop cannot revive or cancel anothe
   const reply = await f.direct({ key: replacement, pcm: pcm(8), final: true })
   assert.ok('text' in reply && reply.text?.endsWith('/4096'))
   await f.direct({ key: replacement, stop: true })
+})
+
+test('the chat mic requires the desktop main proof, a fresh unlocked Mac and a selected local model', async t => {
+  const f = await fixture(t)
+  await f.chat({ start: true }, 403, false)
+  await f.chat({ start: true, key: 'x' }, 400)
+  await f.chat({ start: true, id: f.id }, 400)
+  await f.chat({ pcm: pcm(940), final: false }, 413)
+  f.lock(true)
+  await f.chat({ start: true }, 409)
+  f.lock(false)
+  assert.deepEqual(await f.chat({ start: true }), { ready: false })
+  writeFileSync(f.weights, 'ok')
+  for (const engine of ['mac', 'groq', 'openai', 'sensevoice'] as const) {
+    f.app.media.chooseStt(engine)
+    assert.deepEqual(await f.chat({ start: true }), { ready: false })
+    assert.deepEqual(await f.send({ start: true }), { ready: false })
+  }
+})
+
+test('chat and panel keep distinct microphone owners even with matching keys and a delayed stop', boxed, async t => {
+  const f = await fixture(t)
+  writeFileSync(f.weights, 'ok')
+  const sample = { pcm: pcm(11), final: false }
+  assert.deepEqual(await f.send({ start: true }), { ready: true })
+  assert.deepEqual(await f.chat({ start: true }), { ready: false })
+  await f.chat(sample, 409)
+  await f.chat({ stop: true })
+  const panel = await f.send(sample)
+  assert.ok(panel.text?.endsWith('/5632'))
+  await f.send({ stop: true })
+
+  // Chat dictation does not need access to the user's apps or create a private panel session.
+  f.app.db.setSetting('capabilities.disabled', ['mac'])
+  assert.deepEqual(await f.chat({ start: true }), { ready: true })
+  const local = localStt(f.app, undefined, 'parakeet')
+  await local.prepare()
+  await assert.rejects(local.transcribe(Buffer.from('test')), { status: 409 })
+  assert.equal(await local.openCompanion(new AbortController().signal), undefined)
+  f.app.db.setSetting('capabilities.disabled', [])
+  assert.deepEqual(await f.send({ start: true }), { ready: false })
+  await f.send(sample, 409)
+  await f.send({ stop: true })
+  f.app.runtime.stop(f.id)
+  const chat = await f.chat(sample)
+  assert.notEqual(panel.text, chat.text)
+  const pid = chat.text!.split('/')[0]
+  // A non-aligned final frame must be included exactly once, without any VAD padding in the answer.
+  const short = Buffer.alloc(1024 * 11 + 242, 12).toString('base64')
+  assert.deepEqual(await f.chat({ pcm: short, final: true }), { text: pid + '/5753' })
+  // The mock VAD emits any nonzero frame, even one shorter than its 512-sample window.
+  assert.deepEqual(await f.chat({ pcm: Buffer.alloc(242, 12).toString('base64'), final: true }), { text: pid + '/121' })
+  assert.deepEqual(await f.chat({ pcm: Buffer.alloc(1400).toString('base64'), final: true }), { text: '' })
+  assert.deepEqual(readdirSync(f.model), ['tokens.txt'])
+  assert.equal(f.app.conversations.messages(f.id).length, 0)
+  f.lock(true)
+  f.lock(false)
+  await f.chat(sample, 409)
+  assert.deepEqual(await f.chat({ start: true }), { ready: true })
+  f.app.media.chooseStt('mac')
+  await f.chat(sample, 409)
+  f.app.media.chooseStt('parakeet')
+  await f.chat(sample, 409)
 })

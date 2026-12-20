@@ -17,7 +17,32 @@ app.commandLine.appendSwitch('lang', 'en-US')
 const id = 'cmp_demo'
 const agentId = 'agent_test'
 const state = { settings: { lang: 'en', locale: 'en-US' }, agents: [{ id: agentId, role: 'main', name: 'Faro' }], running: [], approvals: [], providers: [], asks: [] }
+// A playable, silent 16-kHz WAV exercises Chromium decoding without using an audio device.
+const replies = []
+const wav = Buffer.alloc(44 + 19200)
+wav.write('RIFF')
+wav.writeUInt32LE(wav.length - 8, 4)
+wav.write('WAVEfmt ', 8)
+wav.writeUInt32LE(16, 16)
+wav.writeUInt16LE(1, 20)
+wav.writeUInt16LE(1, 22)
+wav.writeUInt32LE(16000, 24)
+wav.writeUInt32LE(32000, 28)
+wav.writeUInt16LE(2, 32)
+wav.writeUInt16LE(16, 34)
+wav.write('data', 36)
+wav.writeUInt32LE(wav.length - 44, 40)
 const base = createServer((req, res) => {
+  if (req.url === '/api/voice/speak' && req.method === 'POST') {
+    let body = ''
+    req.on('data', bytes => { body += bytes })
+    req.on('end', () => {
+      replies.push(JSON.parse(body))
+      res.writeHead(200, { 'content-type': 'audio/wav', 'access-control-allow-origin': '*' })
+      res.end(wav)
+    })
+    return
+  }
   res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type' })
   res.end(JSON.stringify(req.url === '/api/state' ? state : []))
 })
@@ -39,7 +64,11 @@ async function run() {
   ipcMain.handle('faro:askMicrophone', () => true)
   ipcMain.on('faro:bootstrap', e => { e.returnValue = { serverUrl, token: 'fixture', locale: 'en-US' } })
   ipcMain.handle('faro:companion', (_e, name, data) => {
-    if (name === 'start') return id
+    if (name === 'models') return { provider: 'local', model: 'text-only', compatible: false, alternatives: [{ provider: 'test', model: 'tools' }] }
+    if (name === 'start') {
+      assert.deepEqual(data, { provider: 'test', model: 'tools' })
+      return id
+    }
     if (name === 'mediaOffer') return { vision: false, selected: 1, choices: [{ id: 1, label: 'Desk' }, { id: 2, label: 'Studio' }], provider: 'test', model: 'Text' }
     if (name === 'video') {
       starts++
@@ -79,6 +108,7 @@ async function run() {
     },
   })
   const wc = pane.webContents
+  wc.setAudioMuted(true)
   const js = code => wc.executeJavaScript(code)
   const until = async check => {
     for (let i = 0; i < 150; i++) {
@@ -103,9 +133,16 @@ async function run() {
     ...(role === 'user' ? { requestId: sends.at(-1).requestId } : {}),
   } })
   await pane.loadFile(join(root, 'ui/dist/index.html'), { hash: 'companion' })
+  await until(() => js('!!document.querySelector(".os-models button")'))
+  assert.match(await js('document.querySelector(".os-models").innerText'), /text-only/)
+  assert.equal(await js('document.querySelector(".os-mic").disabled'), true)
+  await js('document.querySelector(".os-models button").click()')
   await until(() => js('!!document.querySelector(".os-mic:enabled")'))
+  wc.send('faro:companion', 'toggle')
   await until(() => pane.getSize()[0] === 238 && pane.getSize()[1] === 48)
   assert.equal(await js('document.activeElement === document.querySelector("input")'), true)
+  assert.equal(await js('typeof window.faroDesktop.dictation'), 'undefined')
+  assert.equal(await js('typeof window.faroDesktop.onDictation'), 'undefined')
   assert.equal(starts + packets + sends.length, 0)
   await wc.insertText('¿Árbol?')
   await until(() => pane.getSize()[0] === 516 && pane.getSize()[1] > 48)
@@ -169,6 +206,7 @@ async function run() {
     Object.defineProperty(document,'hidden',{value:false,configurable:true})
     const tone = new AudioContext(), oscillator = tone.createOscillator(), output = tone.createMediaStreamDestination()
     oscillator.connect(output); oscillator.start()
+    window.fixtureTrack = output.stream.getAudioTracks()[0]
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => output.stream })
     document.querySelector(".os-mic").click()
   }`)
@@ -188,12 +226,38 @@ async function run() {
   await until(() => sends.length === before+2)
   assert.equal(interrupted, 2)
   assert.equal(sends.at(-1).text, 'Stop.')
+  assert.equal(replies.length, 0, 'typed replies and interrupted runs stay silent')
+  wc.send('faro:companion', 'toggle')
+  await until(() => pane.getSize()[1] === 48)
+  assert.ok(await js('document.querySelector("header .os-talkback") && document.querySelector("header").scrollWidth <= document.body.clientWidth'))
+  message('user', 4, sends.at(-1).text)
+  message('assistant', 5, 'Stopped. Anything else?')
+  emit({type:'run.finished', ...last})
+  await until(() => js('!!document.querySelector(".os-wave[data-speaking]") && !window.fixtureTrack.enabled'))
+  assert.deepEqual(replies, [{ conversationId:id, onDevice:true, text:'Stopped. Anything else?' }])
+  assert.equal(pane.getSize()[1], 48)
+  await until(() => js('window.fixtureTrack.enabled && !document.querySelector(".os-wave[data-speaking]")'))
+  assert.equal(replies.length, 1)
+  wc.send('faro:companionMedia', {key:micKey, final:'Read the chart.'})
+  await until(() => sends.length === before+3)
+  message('user', 6, sends.at(-1).text)
+  message('assistant', 7, 'The line is rising.')
+  await until(() => js('!!document.querySelector(".os-wave[data-speaking]")'))
+  await js('document.querySelector(".os-talkback").click()')
+  await until(() => js('window.fixtureTrack.enabled && !document.querySelector(".os-wave[data-speaking]")'))
+  wc.send('faro:companionMedia', {key:micKey, final:'And now?'})
+  await until(() => sends.length === before+4)
+  message('user', 8, sends.at(-1).text)
+  message('assistant', 9, 'It is steady.')
+  await wait(170)
+  assert.equal(replies.length, 2)
+  console.log('PASS: selected model, compact conversation, one reading per spoken turn, echo gate, resume and silence')
   await js('document.querySelector(".os-mic").click()')
   wc.send('faro:companionMedia', {key:micKey, final:'Ignore this late instruction.'})
   await wait(130)
-  assert.equal(sends.length,before+2)
+  assert.equal(sends.length,before+4)
   wc.send('faro:companion', 'destinationChanged')
-  await until(() => js('document.querySelector(".os-mic").disabled && document.body.innerText.includes("private session")'))
+  await until(() => js('document.querySelector(".os-mic")?.disabled && document.body.innerText.includes("private session")'))
   assert.equal(await js('!!document.querySelector(".os-answer")'), false)
   console.log('PASS: opt-in display, PCM packets, partial interruption, final only and muted input')
   console.log('PASS: guide, mark, act, correction, stop, reject late mark, collapse and reopen')

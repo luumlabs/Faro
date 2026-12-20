@@ -1,6 +1,7 @@
 import { acceptCompanionFrame, companionDestination, companionMedia, COMPANION_FRAME_BODY, stopCompanionMedia } from '../services/companion-media.ts'
+import { companionChoice, companionModels } from '../services/companion-models.ts'
 import { companionLive } from '../services/companion-live.ts'
-import { companionSpeech, COMPANION_SPEECH_BODY } from '../services/companion-speech.ts'
+import { chatSpeech, companionSpeech, COMPANION_SPEECH_BODY } from '../services/companion-speech.ts'
 import { companionOptions, isCompanion, visibleRuns } from '../agents/companion.ts'
 import { inMacAppSandbox } from '../host-paths.ts'
 import pkg from '../../package.json' with { type: 'json' }
@@ -370,7 +371,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // ── Voice & images ──
   // `conversationId`: dictating into, or reading aloud from, an incognito chat or an agent on a local model stays on
   // the Mac (services/side-providers.ts).
-  const voiceOnDevice = (body: any) => ({ onDevice: typeof body.conversationId === 'string' && !!staysOnMac(app, { conversationId: body.conversationId }) })
+  const voiceOnDevice = (body: any) => ({ onDevice: body.onDevice === true || (typeof body.conversationId === 'string' && !!staysOnMac(app, { conversationId: body.conversationId })) })
   function dictationScope(body: { conversationId?: unknown }) {
     if (body.conversationId !== undefined && typeof body.conversationId !== 'string') throw new UserError(say('http.jsonInvalido'))
     // A deleted private conversation cannot turn a retry into an ordinary cloud dictation.
@@ -595,12 +596,19 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   on('DELETE', '/api/agents/:id/browser', ({ params }) => app.profiles.wipe(app.agents.get(params.id!).id))
 
   // An independent, private room for the desktop panel. Never end or reuse an existing chat.
-  on('POST', '/api/companion/sessions', () => {
+  const panelAgent = () => {
     const agent = app.agents.main()
     if (app.host !== 'app' || !app.realMac || !agent || !toolsFor(app, agent).some(t => t.name === 'mac_ui'))
       throw new UserError(say('computer.companionControl'), 409)
+    return agent
+  }
+  on('GET', '/api/companion/models', () => companionModels(app, panelAgent()), { desktopOnly: true })
+  on('POST', '/api/companion/sessions', async ({ body, req, res }) => {
+    const agent = panelAgent()
+    const selected = await companionChoice(app, agent, body)
+    if (req.aborted || res?.destroyed || panelAgent().id !== agent.id) throw new UserError(say('computer.companionUnavailable'), 409)
     const { id } = createConversation(app.db, agent.id, 'chat', '', true, { bank: 0, tainted: false, deferPublish: true, companion: true })
-    companionDestination(app, id, agent)
+    companionDestination(app, id, agent, selected)
     return { id }
   }, { desktopOnly: true })
 
@@ -614,15 +622,20 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     } finally { res?.off('close', cancel) }
   }, { desktopOnly: true })
 
-  on('POST', '/api/companion/sessions/:id/speech', async ({ params, body, req, res }) => {
+  const liveDictation: Handler = async ({ params, body, req, res }) => {
     const controller = new AbortController()
     const cancel = () => controller.abort()
     res?.once('close', cancel)
     try {
       if (req.aborted || res?.destroyed) cancel()
-      return await companionSpeech(app, params.id!, body, controller.signal)
+      return params.id === undefined
+        ? await chatSpeech(app, body, controller.signal)
+        : await companionSpeech(app, params.id, body, controller.signal)
     } finally { res?.off('close', cancel) }
-  }, { desktopOnly: true, maxBody: COMPANION_SPEECH_BODY })
+  }
+  const speechOptions = { desktopOnly: true, maxBody: COMPANION_SPEECH_BODY }
+  on('POST', '/api/companion/sessions/:id/speech', liveDictation, speechOptions)
+  on('POST', '/api/voice/local/live', liveDictation, speechOptions)
 
   on('POST', '/api/companion/sessions/:id/interrupt', ({ params }) => ({ stopped: app.runtime.interruptCompanion(params.id!) }), { desktopOnly: true })
   on('GET', '/api/companion/sessions/:id/media', ({ params }) => companionMedia(app, params.id!), { desktopOnly: true })
@@ -1512,9 +1525,9 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
       if (found.route.desktopOnly && who.kind !== 'desktop') return send(403, { error: say(app.host === 'server' ? 'http.noSeCambiaDesdeUnMovilVinculado' : 'http.soloDesdeLaAppDeLaMac') })
       const routePath = found.route.parts.join('/')
       const action = `${req.method} ${routePath}`
-      // Only the panel via Electron main may start a turn, steer it or change its mode.
+      // Only Electron main can operate the panel or a live dictation worker.
       const panelMessage = isCompanion(found.params.id) && action === 'POST api/conversations/:id/messages'
-      if ((found.route.parts[1] === 'companion' || panelMessage) && !auth.isCompanionMain(req.headers['x-faro-companion']))
+      if ((found.route.parts[1] === 'companion' || panelMessage || found.route.handler === liveDictation) && !auth.isCompanionMain(req.headers['x-faro-companion']))
         return send(403, { error: say('http.soloDesdeLaAppDeLaMac') })
       if (Object.values(found.params).some(isCompanion)) {
         macOnly(who, app.host)

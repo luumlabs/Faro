@@ -179,7 +179,7 @@ test('C017: the real quit handlers hold Electron’s instance lock until the ser
   const handlers = source.slice(source.indexOf('  let serverStopped = false'), source.indexOf("  app.on('window-all-closed'"))
   const events = new EventEmitter()
   const exits: number[] = [], signals: number[] = []
-  let guards = 0
+  let guards = 0, dictationsClosed = 0
   const cancelled: number[] = []
   let stopped!: () => void
   const stop = new Promise<void>((resolve) => { stopped = resolve })
@@ -190,7 +190,7 @@ test('C017: the real quit handlers hold Electron’s instance lock until the ser
     if (!prevented) events.emit('will-quit')
   } }
   runInNewContext(transformSync(handlers, { loader: 'ts' }).code, {
-    app, companion: undefined, quitting: false, quitIntent: { quitting: () => true }, quitLog: noop,
+    app, companion: undefined, dictation: { close: () => dictationsClosed++ }, quitting: false, quitIntent: { quitting: () => true }, quitLog: noop,
     setTimeout: (_fn: () => void, ms: number) => { signals.push(ms); return 1 }, clearInterval: noop, pollTimer: 1,
     clearTimeout: (timer: number) => cancelled.push(timer), attentionTimer: 2,
     armQuitWatchdog: () => guards++, process: { pid: 1, exit: (code: number) => exits.push(code) },
@@ -201,6 +201,7 @@ test('C017: the real quit handlers hold Electron’s instance lock until the ser
   assert.deepEqual(cancelled, [2], 'a queued badge read stops before the base exits')
   app.quit(); await turn(); assert.deepEqual(exits, [], 'a second quit still waits for the same shutdown')
   assert.equal(guards, 1, 'one in-process watchdog for the entire shutdown')
+  assert.equal(dictationsClosed, 1, 'release the chat recognizer before the base exits')
   stopped(); await turn(); assert.deepEqual(exits, [0])
   assert.ok(signals[0]! >= 10_000, 'the parent deadline leaves room for graceful stop and escalation')
 })

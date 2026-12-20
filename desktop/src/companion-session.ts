@@ -4,9 +4,25 @@ export type CompanionInput = { text: string; requestId: string; companion: 'guid
 
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
 
+type Choice = { provider: string; model: string }
+type Offer = Choice & { compatible: boolean; alternatives: Choice[] }
+
+function choice(input: unknown, allowEmpty = false): Choice | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return
+  const { provider, model } = input as Record<string, unknown>
+  const label = (value: unknown): value is string => typeof value === 'string' && value.length <= 512 &&
+    (allowEmpty || !!value.trim()) && !/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(value)
+  if (label(provider) && label(model)) return { provider, model }
+}
+
+const same = (a: Choice, b?: Choice) => a.provider === b?.provider && a.model === b.model
+
 export class CompanionSession {
   private call: Call
   private opening?: Promise<string>
+  private checking?: Promise<Offer>
+  private offer?: Offer
+  private selected?: Choice
   private generation = 0
   private tail = Promise.resolve()
   private closing?: Promise<void>
@@ -17,12 +33,52 @@ export class CompanionSession {
 
   constructor(call: Call) { this.call = call }
 
-  start(): Promise<string> {
+  // Before opening a room only. Reconnecting must never re-target an existing
+  // session or advertise the main chat model in place of the chosen one.
+  async models(): Promise<Offer> {
+    if (this.closing) throw new Error('companion_closed')
+    if (this.opening) {
+      if (!this.selected) throw new Error('companion_already_started')
+      return { ...this.selected, compatible: true, alternatives: [] }
+    }
+    if (!this.checking) {
+      this.offer = undefined
+      this.checking = this.call('GET', '/api/companion/models').then(data => {
+        if (this.closing) throw new Error('companion_closed')
+        const current = choice(data, data?.compatible === false)
+        if (!current || typeof data.compatible !== 'boolean' || !Array.isArray(data.alternatives)) {
+          throw new Error('companion_invalid_models')
+        }
+        const alternatives: Choice[] = []
+        if (!data.compatible) {
+          for (const item of data.alternatives) {
+            const other = choice(item)
+            if (other && !same(other, current)) alternatives.push(other)
+          }
+        }
+        return this.offer = { ...current, compatible: data.compatible, alternatives }
+      }).finally(() => { this.checking = undefined })
+    }
+    return structuredClone(await this.checking)
+  }
+
+  start(input?: unknown): Promise<string> {
     if (this.closing) return Promise.reject(new Error('companion_closed'))
-    return this.opening ??= this.call('POST', '/api/companion/sessions', {}).then(({ id }) => {
+    const selected = choice(input)
+    if (input !== undefined && !selected) return Promise.reject(new Error('companion_invalid_model'))
+    if (this.opening) {
+      if (selected && !same(selected, this.selected)) return Promise.reject(new Error('companion_already_started'))
+      return this.opening
+    }
+    if (this.checking || (selected
+      ? !this.offer?.alternatives.some(item => same(item, selected))
+      : this.offer?.compatible === false)) return Promise.reject(new Error('companion_invalid_model'))
+    this.selected = selected ?? choice(this.offer)
+    this.offer = undefined
+    return this.opening = this.call('POST', '/api/companion/sessions', selected ?? {}).then(({ id }) => {
       if (!validId(id) || !id.startsWith('cmp_')) throw new Error('companion_invalid_session')
       return this.id = id
-    }).catch(error => { this.opening = undefined; throw error })
+    }).catch(error => { this.opening = undefined; this.selected = undefined; throw error })
   }
 
   send(input: CompanionInput) {

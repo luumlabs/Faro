@@ -5,6 +5,7 @@ import { adoptOlderDraft, clearDraft, readDraft, readDraftEntry, selectDraft, wr
 import { neverArrived, ownWords, timedOut } from '../api/failed.ts'
 import { haptic, mobileLayout, platform } from '../api/platform.ts'
 import { Recorder, stopSpeaking, transcribe } from '../api/voice.ts'
+import { chatDictation } from './dictation-stream.ts'
 import { ACCEPT, FILE_LIMIT, FILE_MAX_BYTES, IMAGE_LIMIT, pickAttachments, type DocKind, type Refusal } from '../components/chat/attach.ts'
 import { addPointed, type Pointed } from '../components/chat/refs.ts'
 import { composerFace, editedDictation, withDictation, type VoicePhase } from '../components/chat/turn.ts'
@@ -343,6 +344,13 @@ export const Composer = forwardRef<
   const dictationMeter = useDictationMeter(() => setVoice('recording'))
   const microphone = useRef<HTMLButtonElement>(null)
   const recorder = useRef<Recorder | null>(null)
+  const liveVoice = useRef<ReturnType<typeof chatDictation>>(undefined)
+  const [voicePreview, setVoicePreview] = useState('')
+  const closeLiveVoice = useCallback(() => {
+    liveVoice.current?.cancel()
+    liveVoice.current = undefined
+    setVoicePreview('')
+  }, [])
   // The take that is ending: its last samples are waited for (finishVoice).
   const ending = useRef<Recorder | null>(null)
   // The take on its way to the Mac to be written down (writeDown), until its words are in the field or it failed.
@@ -433,6 +441,8 @@ export const Composer = forwardRef<
     return () => {
       voiceRequest.current++
       clearVoiceSuspension()
+      const local = liveVoice.current?.localOnly
+      closeLiveVoice()
       // The field goes away (another chat, a question that takes it, a full-screen wait)
       // with something she said not written down yet: a take that waited for the link, one on its way to the Mac, one
       // still recording. It is set aside for this chat (components/take.ts parkTake), in memory only and never past
@@ -447,6 +457,7 @@ export const Composer = forwardRef<
       if (incognito) recorder.current?.cancel()
       const said = incognito ? null : recorder.current?.stop() ?? null
       const left = earlier && said ? joinTakes(earlier, said) ?? said : earlier ?? said
+      if (left && local) left.manualRetry = true
       if (left && viewKey && !incognito) parkTake(viewKey, left, until, Date.now(), parkingBase.current)
       writing.current = null
       writingUntil.current = 0
@@ -460,7 +471,7 @@ export const Composer = forwardRef<
       clearTimeout(sentTimer.current)
       setSentPulse(false)
     }
-  }, [conversationId, viewKey, incognito, locked, dropVoiceRetry, clearVoiceSuspension])
+  }, [conversationId, viewKey, incognito, locked, dropVoiceRetry, clearVoiceSuspension, closeLiveVoice])
 
   // What she said here before the field went away is hers again: it waits as a take the link let down does, and is
   // written down by itself as soon as the link is up (writeWaiting). After the draft's effect above: its line stays.
@@ -469,7 +480,8 @@ export const Composer = forwardRef<
     const back = unparkTake(viewKey)
     if (!back) return
     kept.current.keep(back.take, conversationId)
-    offerVoiceRetry(t('chat.dictadoAlReconectar'), back.until, 'up')
+    if (back.take.manualRetry) offerVoiceRetry(t('chat.dictadoParcial'), back.until)
+    else offerVoiceRetry(t('chat.dictadoAlReconectar'), back.until, 'up')
   }, [conversationId, viewKey, incognito, locked, offerVoiceRetry])
 
   // The audio waits only as long as the line that offers the retry is on screen; one that waits for the link, until
@@ -800,6 +812,7 @@ export const Composer = forwardRef<
   const cancelVoice = useCallback(() => {
     voiceRequest.current++
     clearVoiceSuspension()
+    closeLiveVoice()
     voiceUpload.current?.abort()
     voiceUpload.current = null
     // She took it back: nothing of it is left to be set aside.
@@ -809,7 +822,7 @@ export const Composer = forwardRef<
     recorder.current?.cancel()
     recorder.current = null
     setVoice('idle')
-  }, [clearVoiceSuspension])
+  }, [clearVoiceSuspension, closeLiveVoice])
 
   const cancelFromControl = useCallback(() => {
     // The microphone becomes focusable again after an in-flight transcription is cancelled.
@@ -874,6 +887,9 @@ export const Composer = forwardRef<
 
   useEffect(() => {
     const suspend = () => {
+      // Stop desktop previews immediately. Keep the take for retry if the local worker was interrupted.
+      liveVoice.current?.cancel()
+      setVoicePreview('')
       endOnLeave()
       // (A take that was ending as she left is on its way to the Mac a moment later: finishVoice.)
       if (platform !== 'mobile' || (!voiceUpload.current && !ending.current)) return
@@ -939,7 +955,12 @@ export const Composer = forwardRef<
       // A new take replaces the one she was offered to try again.
       dropVoiceRetry()
     }
-    const r = new Recorder(conversationId)
+    // A parked take and a new one must be decoded together, not just the last part.
+    const engine = getState().settings?.dictationEngine
+    liveVoice.current = !follows && !noLink.current && (!engine || engine === 'auto' || engine === 'parakeet')
+      ? chatDictation(window.faroDesktop, setVoicePreview)
+      : undefined
+    const r = new Recorder(conversationId, liveVoice.current?.encode)
     recorder.current = r
     dictationMeter.reset()
     setVoice('opening')
@@ -956,6 +977,8 @@ export const Composer = forwardRef<
           // The system took the microphone as she left the app: written down as if she had pressed stop.
           if (document.hidden || nativeBackground.current) { void finishing.current(); return }
           const partial = r.stop()
+          const local = liveVoice.current?.localOnly
+          closeLiveVoice()
           recorder.current = null
           setVoice('idle')
           // An earlier take that waits for the link goes on waiting as it did, with what this one added to it.
@@ -967,7 +990,7 @@ export const Composer = forwardRef<
           }
           kept.current.keep(withWaiting(partial), conversationId)
           // Without the link what was recorded waits for it; with it, she is offered to have it written down.
-          if (noLink.current || waited) waitForLink(undefined, noLink.current ? 'up' : waited || 'up')
+          if (!local && (noLink.current || waited)) waitForLink(undefined, noLink.current ? 'up' : waited || 'up')
           else offerVoiceRetry(t('chat.dictadoParcial'))
         },
         room,
@@ -975,6 +998,7 @@ export const Composer = forwardRef<
     } catch (e) {
       r.cancel()
       if (recorder.current !== r) return
+      closeLiveVoice()
       recorder.current = null
       setVoice('idle')
       setNote(t(e instanceof DOMException && e.name === 'NotAllowedError' ? 'chat.sinMicrofono' : 'chat.microfonoInterrumpido'))
@@ -1028,13 +1052,15 @@ export const Composer = forwardRef<
     if (recorder.current !== r) return
     recorder.current = null
     if (!heard) {
+      closeLiveVoice()
       clearVoiceSuspension()
       setVoice('idle')
       setNote(t('chat.noTeOi'))
       return
     }
     const take = withWaiting(heard)
-    if (noLink.current) {
+    if (noLink.current && !liveVoice.current?.localOnly) {
+      closeLiveVoice()
       clearVoiceSuspension()
       setVoice('idle')
       kept.current.keep(take, conversation.current)
@@ -1062,7 +1088,15 @@ export const Composer = forwardRef<
     setEditDuringUpload(beside || !!voiceSuspension.current)
     setVoice('transcribing')
     try {
-      const done = await dictate(kept.current, take, where, (audio, id) => transcribe(audio, id, upload.signal), here)
+      const stream = liveVoice.current
+      const done = await dictate(kept.current, take, where, async (audio, id) => {
+        if (stream) {
+          const local = await stream.finish()
+          if (!here() || upload.signal.aborted) return ''
+          if (local !== null) return local
+        }
+        return transcribe(audio, id, upload.signal)
+      }, here)
       if ('gone' in done || !here()) return
       const suspended = voiceSuspension.current
       if (suspended && (nativeBackground.current || document.hidden)) {
@@ -1104,6 +1138,7 @@ export const Composer = forwardRef<
         writingUntil.current = 0
       }
       if (here()) {
+        closeLiveVoice()
         clearVoiceSuspension()
         setVoice('idle')
       }
@@ -1382,7 +1417,7 @@ export const Composer = forwardRef<
                 void add(pasted)
               }}
             />
-            <DictationStatus phase={coversDraft ? voice : 'idle'} meter={dictationMeter.meter} clock={dictationMeter.clock} className="voice" />
+            <DictationStatus partial={voicePreview} phase={coversDraft ? voice : 'idle'} meter={dictationMeter.meter} clock={dictationMeter.clock} className="voice" />
           </div>
           <div className="composer-go">
             {face.think && <ThinkChip key="think" compact={mobileLayout} />}

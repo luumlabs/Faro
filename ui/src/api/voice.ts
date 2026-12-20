@@ -2,7 +2,7 @@ import { api } from './store'
 import { platform } from './platform'
 import { speechChunks, takeIsFull, type Take } from '../components/take.ts'
 import { DICTATION_RESPONSE_MS } from '../../../shared/dictation.ts'
-import { VoiceWav } from './voice-pcm.ts'
+import { VoiceWav, type VoicePreview } from './voice-pcm.ts'
 
 const inputDeadlineMs = 3_000
 /** How long the end of a take waits for the samples still on their way from the audio thread. */
@@ -45,6 +45,7 @@ interface Ending {
 /** A single WAV by default. A hands-free session can close phrases without reopening the input. */
 interface Recording {
   readonly inputSamples: number
+  readonly preview?: VoicePreview
   append(data: Float32Array, level: number): void
   finish(): Take | null
 }
@@ -52,6 +53,11 @@ interface Recording {
 export class Recorder {
   private ctx?: AudioContext
   private stream?: MediaStream
+
+  /** Keep capture and its sample clock alive, but feed silence while a local reply plays. */
+  holdInput(hold: boolean) {
+    for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = !hold
+  }
   private source?: MediaStreamAudioSourceNode
   private node?: AudioNode
   /** Lets go of the capture node's callback: the worklet's port or the ScriptProcessor's handler. */
@@ -182,7 +188,12 @@ export class Recorder {
         queueMicrotask(() => { if (!this.ended) onFull() })
       }
       onFrame(level, this.take.inputSamples / rate)
-      if (first && !this.ended && !this.streaming) prepareDictation(this.conversationId)
+      if (first && !this.ended && !this.streaming) {
+        // Opening a live decoder supersedes the one-shot warm-up. Never launch both.
+        const prepare = () => prepareDictation(this.conversationId)
+        if (this.take.preview) this.take.preview.start(prepare)
+        else prepare()
+      }
     }
     const node = this.node = (worklet && this.workletNode(context, rate, capture)) || this.processorNode(context, capture)
     source.connect(node)
@@ -364,11 +375,11 @@ export function stopSpeaking() {
  * a voice asked for earlier that arrives later is dropped unheard (two answers never play over each other, and there
  * is never a voice that «stop» cannot reach). Resolves when the whole answer was read, or it was stopped.
  */
-export async function speak(text: string, key: string, conversationId?: string) {
+export async function speak(text: string, key: string, conversationId?: string, onDevice = false) {
   stopSpeaking()
   const mine = ++turn
   const pieces = speechChunks(text)
-  const make = (i: number) => api().blob('POST', '/api/voice/speak', { text: pieces[i], ...(conversationId ? { conversationId } : {}) })
+  const make = (i: number) => api().blob('POST', '/api/voice/speak', { text: pieces[i], ...(conversationId ? { conversationId } : {}), ...(onDevice ? { onDevice } : {}) })
   let coming: Promise<Blob> | undefined = pieces.length ? make(0) : undefined
   try {
     for (let i = 0; i < pieces.length; i++) {

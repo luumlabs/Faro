@@ -3,143 +3,120 @@
 All notable changes to Faro. Versions follow `MAJOR.MINOR.PATCH`. A signed copy of the Mac app looks for new versions
 in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/building.md) for installation from source.
 
+## [0.3.1] - 2026-12-20 · Mac early access
+
+- **Live dictation.** Install Parakeet (670 MB) once in Settings → How I work. Mac chat and Faro on Screen share the local recognizer.
+- **Automatic selection.** Installed Parakeet comes first on Mac. Explicit dictation choices still win.
+- **Chat previews.** See words as you speak. Only the final transcript enters the draft or the message you chose to send.
+- **Short commands.** Releasing the mic flushes the last audio instead of waiting for another pause.
+- **Spoken replies.** Press **⌘D** in Faro on Screen to talk. Your Mac reads the answer after the model finishes.
+- **Quiet mode.** Tap the speaker to silence replies. Press **⌘D** during playback to interrupt and resume listening.
+- **Model choice.** If your connection is unavailable or the model reports no tool support, choose a compatible connection for the panel alone.
+- **Capture.** Minimize a voice-only session to continue talking. Minimizing with Live on ends sharing and audio. Close the panel to stop both. See [Privacy](docs/privacy.md).
+
+### En español · 0.3.1 · 2026-12-20
+
+- **Dictado en directo.** Instala Parakeet (670 MB) una vez en Ajustes → Cómo trabajo. El chat de la Mac y Faro en pantalla comparten el reconocimiento local.
+- **Selección automática.** La Mac da prioridad a Parakeet instalado y respeta cualquier motor que tú elijas.
+- **Vista previa.** Ves las palabras mientras hablas. Solo la transcripción final llega al borrador o al mensaje que elegiste enviar.
+- **Órdenes cortas.** Al soltar el micrófono se procesa el final del audio sin esperar otra pausa.
+- **Respuestas en voz alta.** Pulsa **⌘D** en Faro en pantalla para hablar. Cuando el modelo termina, la Mac lee la respuesta.
+- **Silencio.** Toca el altavoz para silenciar las respuestas. Pulsa **⌘D** durante la lectura para interrumpir y volver a hablar.
+- **Modelo del panel.** Si tu conexión no está disponible o el modelo declara que no admite herramientas, puedes elegir otra conexión compatible solo para el panel.
+- **Captura.** Recoge el panel para seguir hablando en una sesión de solo voz. Si compartes pantalla, recogerlo detiene el vídeo y el audio. Cerrarlo siempre detiene ambos. Consulta [Privacidad](docs/privacy.es.md).
+
 ## [0.3.0] - 2026-12-20 · Mac early access
 
-Press **Control + Space** or choose **File → Faro on Screen** on your Mac. The compact panel opens over the app you’re using. Press **Command + D** to speak and **Esc** twice to stop.
+**[Faro on Screen](docs/features.md#faro-on-screen)** opens over the app you’re using in the direct Mac download.
+Press **Control + Space** or choose **File → Faro on Screen**. With the panel focused, press **Command + D** to speak.
+Press **Esc** twice to stop the task and end capture.
 
-Pulsa **Control + Espacio** o elige **Archivo → Faro en pantalla** en la Mac. El panel compacto se abre sobre la aplicación que tienes delante. Pulsa **Comando + D** para hablar y **Esc** dos veces para detenerlo.
+- **Guide me.** Ask where a control is and Faro can point to it, circle it or leave a note.
+- **Take action.** Switch modes to let Faro operate the window. You can correct the task while it runs.
+- **Live.** Choose the display you want to share. If you opt into Gemini Live with a compatible Google setup,
+  Google receives streaming audio and images while the mic is on. See [Privacy](docs/privacy.md).
+- **Sessions.** Search in context, preview how many questions will move and choose whether to move a topic.
+  Queued replies and side questions follow the original exchange. Links between chats follow renames and disappear
+  on deletion. Each chat has its own Stop control. Incognito chats stay separate.
+- **Helpers.** Split research across temporary helpers, draft from several short messages and check progress
+  without leaving the conversation. Sources appear together at the end.
+- **Models and dictation.** Faro detects Splash and oMLX and lists a local model once across aliases.
+  `Qwen4-35B-A3B` supports images, tools, 4 thinking levels, 200K context and 16K output. Automatic dictation
+  stays on the Mac. Choosing Groq, Venice or OpenAI for dictation sends audio there even with a local chat model.
+- **Routines.** Ask Faro to check something regularly. Review routines in Settings and lower your daily spending
+  limit in chat. Raising or removing it requires your confirmation.
+- **Browsing.** Open the original browser window on Mac or zoom the live view on iPhone and iPad.
+  Agent Reach remains the primary search tool. If Exa reaches its limit, public searches can use other indexes.
+- **Chat and Logbook.** Hand-drawn controls, a coastal opening animation and a single progress line make steps
+  easier to follow. Pick an item from a row of product cards, open an article at its headline or answer a
+  question with a tap. Internal tool calls stay out of session previews and search.
+- **Reports.** Timelines preserve the dates you supply. Faro can draw family trees and organization charts,
+  compare quotes on a slide and show annotated figures at full width.
+- **Recovery.** A stopped reply keeps its visible text. Summaries preserve your words first. Reconnecting refreshes
+  stale chats and badges, retries stay with the original base and slow transfers retain attachments and voice notes.
+- **Privacy and reliability.** Forgetting a memory clears related notices. Paused providers stop receiving memories
+  for indexing. Installed builds reject pages from the Vite development port. Unresponsive Linux bases restart,
+  and Mac builds check startup before replacing the app.
 
-**[Faro on Screen](docs/features.md#faro-on-screen)** is available in direct Mac builds. Ask by voice or
-text for a pointer in the active window, then switch to actions and steer the task as it runs.
-Share a display with **Live**, interrupt with spoken corrections, or opt into streaming voice and video
-through Gemini Live with a compatible Google setup.
+#### Before upgrading
 
-**[Faro en pantalla](docs/features.es.md#faro-en-pantalla)** llega a la edición de Mac de descarga directa.
-Pide que te señale un control por voz o texto, cambia a «Hazlo» y corrige el rumbo mientras trabaja.
-Comparte una pantalla con **En vivo**, interrumpe hablando o elige voz y vídeo en directo mediante
-Gemini Live si tienes una configuración de Google compatible.
+- **Finances.** The first launch removes stored bank connections, accounts, transactions and Actual Budget data.
+  Revoke access separately at your bank provider. YNAB and PocketSmith remain available through their own sign-ins.
+- **Specialists.** Faro archives permanent specialists and takes over their chats, tasks, skills and memories.
+  Open specialist suggestions and unfinished team jobs are cancelled.
 
-### Earlier changes included in this build
+The Mac app, server, interface and mobile clients share the free, public `luumlabs/faro` repository.
+See the [roadmap](ROADMAP.md) for the planned iPhone and iPad App Store edition.
 
-Faro keeps queued replies and side questions with their original requests when you move a topic.
-The suggestion shows how many questions will follow you. A helper can draft a complete text from
-several short messages. Privacy information is available before pairing and in Settings.
+### En español
 
-Al cambiar de sesión, las respuestas en cola y los incisos conservan su relación con la pregunta original.
-La sugerencia indica cuántas preguntas se copiarán. Un ayudante puede redactar un texto a partir de varios
-mensajes seguidos. Puedes consultar la política de privacidad antes de vincular el dispositivo y en Ajustes.
+**0.3.0 · 2026-12-20 · Acceso anticipado para Mac**
 
-You can open the original browser window while you have control on Mac and zoom the live view on iPhone and iPad.
-If Exa reaches its limit in a live chat, public searches can use independent indexes. Agent Reach remains the primary search tool.
+**[Faro en pantalla](docs/features.es.md#faro-en-pantalla)** se abre sobre la aplicación que estás usando en la
+edición de Mac de descarga directa. Pulsa **Control + Espacio** o elige **Archivo → Faro en pantalla**.
+Con el panel activo, pulsa **Comando + D** para hablar y **Esc** dos veces para detener la tarea y la captura.
 
-En Mac puedes abrir la ventana original del navegador mientras tengas el control. En iPhone y iPad puedes ampliar la vista en vivo.
-Si Exa alcanza su límite en el chat, las búsquedas públicas pueden usar otros índices. Agent Reach sigue siendo la herramienta principal.
+- **Guíame.** Pregunta dónde está un control y Faro puede señalarlo, rodearlo o dejarte una nota.
+- **Hazlo.** Cambia de modo para que Faro maneje la ventana. Puedes darle indicaciones mientras trabaja.
+- **En vivo.** Elige qué pantalla compartir. Si activas Gemini Live con una configuración de Google compatible,
+  Google recibe audio e imágenes en directo mientras el micrófono está activo. Consulta [Privacidad](docs/privacy.es.md).
+- **Sesiones.** Lee los resultados en contexto, comprueba cuántas preguntas se trasladarán y decide si quieres
+  mover el tema. Las respuestas en cola y los incisos acompañan al intercambio original. Los enlaces entre chats
+  se actualizan al renombrarlos y desaparecen al borrarlos. Cada chat tiene su propio botón para detener la tarea.
+  Las conversaciones de incógnito siguen separadas.
+- **Ayudantes.** Reparte una investigación entre ayudantes temporales, prepara un borrador a partir de varios
+  mensajes y consulta el progreso sin salir del chat. Las fuentes aparecen juntas al final.
+- **Modelos y dictado.** Faro detecta Splash y oMLX y muestra cada modelo local una sola vez aunque tenga varios
+  nombres. `Qwen4-35B-A3B` admite imágenes, herramientas, 4 niveles de razonamiento, 200K de contexto y 16K de salida.
+  El dictado automático permanece en la Mac. Si eliges Groq, Venice u OpenAI para dictar, ese proveedor recibe
+  el audio aunque uses un modelo local en el chat.
+- **Rutinas.** Pide a Faro que revise algo periódicamente. Consulta las rutinas en Ajustes y baja el límite de
+  gasto diario desde el chat. Subirlo o quitarlo requiere tu confirmación.
+- **Navegación.** Abre la ventana original del navegador en Mac o amplía la vista en vivo desde el iPhone o
+  el iPad. Agent Reach sigue siendo la herramienta principal. Si Exa alcanza su límite, las búsquedas públicas
+  pueden recurrir a otros índices.
+- **Chat y Bitácora.** Los controles dibujados a mano, la animación costera de inicio y una línea de progreso
+  permiten seguir cada paso. Elige productos en una fila de tarjetas, abre un artículo por el titular o responde
+  con un toque. Las búsquedas y vistas previas de sesiones omiten las llamadas internas a herramientas.
+- **Informes.** Las cronologías conservan las fechas que indiques. Faro puede dibujar árboles familiares y
+  organigramas, comparar ofertas en una diapositiva y mostrar cifras con notas a todo el ancho.
+- **Recuperación.** Al detener una respuesta se conserva el texto visible. Los resúmenes dan prioridad a tus
+  palabras. Al reconectar se actualizan chats y avisos, los reintentos permanecen en la base original y las
+  conexiones lentas conservan los adjuntos y las notas de voz.
+- **Privacidad y estabilidad.** Al olvidar un recuerdo se eliminan los avisos relacionados. Los proveedores en pausa
+  dejan de recibir recuerdos para indexarlos. Las instalaciones rechazan páginas del puerto de desarrollo de Vite.
+  Las bases Linux que dejan de responder se reinician y el instalador de Mac comprueba el arranque antes de sustituir la app.
 
-You can now read a search result in context from the sessions menu while keeping your current chat open.
-Old tool calls stay out of search results and session previews. The opening animation shares the Logbook coast.
-Mac builds verify startup before replacing the previous app and preserve neighboring files.
+#### Antes de actualizar
 
-Ahora puedes leer un resultado de búsqueda en contexto desde Sesiones sin salir del chat actual.
-La búsqueda y las vistas previas ocultan las antiguas llamadas internas. La animación de inicio usa la costa de Bitácora.
-En Mac, el empaquetador comprueba que la app arranca antes de sustituir la anterior y conserva los demás archivos de la carpeta.
+- **Finanzas.** En el primer arranque se borran las conexiones bancarias, las cuentas, los movimientos y los datos
+  de Actual Budget guardados. Revoca los permisos por separado en tu proveedor bancario. YNAB y PocketSmith siguen
+  disponibles con sus propios inicios de sesión.
+- **Especialistas.** Faro archiva los especialistas permanentes y recibe sus chats, tareas, habilidades y recuerdos.
+  Se cancelan las sugerencias abiertas de especialistas y los encargos de equipo pendientes.
 
-After you accept a move, the original chat links to the new session below the last related answer. Each group of copied
-messages has a link back. Links follow renames and disappear when you delete the other session.
-
-Al aceptar un traslado, el chat original muestra un enlace a la sesión debajo de la última respuesta del tema. Cada grupo
-de mensajes copiados tiene su enlace de vuelta. Si cambias el nombre de la sesión, el enlace se actualiza. Si la borras, desaparece.
-
-Your conversations share one list, with Faro first. Each chat keeps its own activity, screen and questions. Stop cancels work in that conversation. Faro can suggest a separate conversation for a topic or check an existing thread for a match. If you accept, Faro carries the relevant exchange over and links the two chats. Incognito chats stay separate.
-
-Tus conversaciones comparten una lista con Faro en primer lugar. Cada chat conserva su actividad, su pantalla y sus preguntas. Detener cancela el trabajo de esa conversación. Faro puede proponerte una sesión aparte o comprobar si el tema encaja en una que ya tienes. Si aceptas, lleva allí el intercambio pertinente y enlaza ambas conversaciones. Los chats de incógnito se mantienen separados.
-
-Faro can show the dated milestones in a story, draw the reporting lines in an organization and group family members under their parents. It keeps the dates as you supplied them. A presentation of supplier quotes can compare their prices on one slide and finish with the decision.
-
-Faro puede mostrar los hitos de una historia, dibujar a quién reporta cada persona y reunir a los miembros de una familia bajo sus padres. Respeta la precisión de las fechas que le das. En una presentación de ofertas puede comparar los precios en una lámina y cerrar con la decisión.
-
-Faro can split an investigation among temporary helpers. You can check each one in the chat and keep talking while they work. Sources appear together under the final answer. The old permanent specialists are archived on upgrade and their chats, tasks, skills and memories move to Faro. Open specialist suggestions and unfinished team jobs are cancelled.
-
-Faro puede repartir una investigación entre ayudantes temporales. Puedes consultar el avance de cada uno y seguir conversando mientras trabajan. Las fuentes aparecen juntas al final del informe. Al actualizar, los especialistas permanentes se archivan y sus chats, tareas, habilidades y recuerdos pasan a Faro. Se cancelan las sugerencias abiertas de especialistas y los encargos de equipo que quedaron a medias.
-
-Faro has a new look: neutral paper, black and gray ink, and glass for what floats (permissions, questions, the settings sheet), by day and by night. The painted drawings keep their pigments, and the warm light of the lamp shows only where it means something, as a small point or a glow. One bar at the top carries the places and what the screen is about. Articles are told as open stories (headline, what Faro says of it, its picture, and a line to read it here or ask about it), while home pages and pages that could not be read stay plain links. The reader opens at the title, and the lighthouse in the icon reads at small sizes.
-
-Faro tiene una cara nueva: papel neutro, tinta negra y gris, y cristal para lo que flota (permisos, preguntas, la hoja de ajustes), de día y de noche. Los dibujos pintados conservan sus pigmentos, y la luz cálida de la lámpara solo aparece donde significa algo, como un punto pequeño o un resplandor. Una sola barra arriba lleva los lugares y de qué va la pantalla. Los artículos se cuentan como historias abiertas (titular, lo que Faro dice de él, su foto y una línea para leerlo aquí o preguntar por él), y las portadas y las páginas que no se pudieron leer quedan como enlaces. El lector se abre por el título, y el faro del icono se lee en pequeño.
-
-When a few answers cover a doubt, Faro asks in the chat in its own words and puts them under the question, small, to tap. The one it recommends carries a point of light, *Something else* lets you write your own, and *Later* leaves it for later. Your answer stays written there as your own words.
-
-Cuando unas pocas respuestas cubren una duda, Faro pregunta en el chat con sus palabras y las pone debajo, pequeñas, para tocar. La que recomienda lleva un punto de luz, *Otra cosa* te deja escribir la tuya y *Más tarde* la deja para luego. Tu respuesta queda escrita ahí como tus palabras.
-
-What Faro shows you (a product, a listing, anything it found) comes as a small square tile, always with a picture: the shop's own, else the page's, else one Faro names, and a drawing of Faro's when there is none. Several fit in a row so you can choose. A touch opens one, and the ring in the corner of its picture picks it, to ask about it.
-
-Lo que Faro te enseña (un producto, un anuncio, cualquier cosa que encontró) llega como un cuadrado pequeño, siempre con su foto: la de la tienda, si no la de la página, si no una que Faro nombra, y un dibujo de Faro cuando no hay ninguna. Caben varios por fila para que elijas. Un toque abre uno, y el aro de la esquina de su foto lo elige, para preguntar por él.
-
-Faro can plan a look that repeats by itself (every few hours, or every day at about the hour you usually ask), and tells you so the way a person would. *Settings › How I work* lists each one under *Rules and routines*. Faro also sees what its own work costs and paces itself with that: nothing with a model on your Mac, dollars against your daily cap with a model paid per use, tokens with a plan. Ask it in the chat to lower that cap; raising or removing it is yours to confirm.
-
-Faro puede apuntarse una mirada que se repite sola (cada pocas horas, o cada día hacia la hora a la que sueles preguntar), y te lo dice como lo diría una persona. *Ajustes › Cómo trabajo* enseña cada una en *Reglas y rutinas*. Faro ve además lo que cuesta su propio trabajo y se mide con eso: nada con un modelo en tu Mac, dólares contra tu tope diario con un modelo de pago por uso, tokens con un plan. Pídele en el chat que baje ese tope; subirlo o quitarlo lo confirmas tú.
-
-Dictation can leave the Mac when you choose the engine on purpose: a fixed Groq, Venice or OpenAI engine now transcribes your voice even in a conversation whose model is local. Automatic dictation keeps those words on the Mac, as before, and the setting says so.
-
-El dictado puede salir de la Mac cuando eliges el motor a propósito: un motor fijo Groq, Venice u OpenAI ahora transcribe tu voz incluso en una conversación cuyo modelo es local. El dictado automático sigue dejando esas palabras en la Mac, como antes, y el ajuste lo dice.
-
-Faro finds the local engine that is running (Splash or oMLX) and names it for what it is, and Qwen4-35B-A3B arrives as an officially supported local setup, with the card it needs: 200K of context, images, tools, its four thinking levels in the picker (sent as `reasoning_effort`) and an output cap of 16K. oMLX has its own drawn mark and Qwen's is beside the model.
-
-Faro encuentra el motor local que esté corriendo (Splash u oMLX) y lo nombra por lo que es, y Qwen4-35B-A3B llega como configuración local con apoyo oficial, con la ficha que necesita: 200K de contexto, imágenes, herramientas, sus cuatro niveles de pensamiento en el selector (enviados como `reasoning_effort`) y un tope de salida de 16K. oMLX tiene su propia marca dibujada y la de Qwen va junto al modelo.
-
-A model your local engine lists under two names (Splash gives the full name its publisher chose and a short one) now appears once, in Settings, in the picker and on the welcome screen, and Faro finds it by either name. Chosen by its full name, Qwen4 no longer loses its card. Qwen's mark is now its own three arms, and DeepSeek and gpt-oss models running on your Mac carry their family's mark too.
-
-Un modelo que tu motor local lista con dos nombres (Splash da el nombre completo que eligió quien lo publica y uno corto) aparece ahora una sola vez, en Ajustes, en el selector y en la bienvenida, y Faro lo encuentra por cualquiera de los dos. Elegido por su nombre completo, Qwen4 ya no pierde su ficha. La marca de Qwen es ahora la suya, de tres brazos, y los modelos DeepSeek y gpt-oss que corren en tu Mac también llevan la de su familia.
-
-On iPhone and iPad, touching the + where you write, or Logbook and Faro at the bottom, no longer flashes a gray box for an instant. The + darkens under your finger instead.
-
-En iPhone y iPad, tocar el + donde escribes, o Bitácora y Faro abajo, ya no hace aparecer un instante un recuadro gris. El + se oscurece bajo el dedo.
-
-Faro now lives in one public repository, `luumlabs/faro`, with its whole source: the Mac app and its native parts, the server, the interface and the mobile clients.
-
-Faro vive ahora en un único repositorio público, `luumlabs/faro`, con todo su código: la app de la Mac y sus piezas nativas, el servidor, la interfaz y los clientes móviles.
-
-While Faro works, one line says what it is doing now, with a small moving drawing of that kind of step, and how many steps and how long. Once it is done, the line is the one sentence that says what it did, and each step is one tap away. Steps that did not come out are no longer listed in red under it, and a step whose result could not be confirmed (a page still loading after a click) says so quietly; Faro checks it in its next step.
-
-Mientras Faro trabaja, una sola línea dice lo que hace ahora, con un dibujo pequeño que se mueve según la clase de paso, y cuántos pasos y cuánto tiempo lleva. Al acabar, la línea es la frase que dice lo que hizo, y cada paso está a un toque. Los pasos que no salieron ya no se listan en rojo debajo, y un paso cuyo resultado no se pudo confirmar (una página que aún carga tras un clic) lo dice con calma; Faro lo comprueba en el paso siguiente.
-
-Adding, speaking and sending are now drawn by hand where you write to Faro, like the controls under its answers, and so are the drawings beside the entries of Settings.
-
-Añadir, hablar y enviar están ahora dibujados a mano donde le escribes a Faro, como los controles bajo sus respuestas, y también los dibujos junto a cada entrada de Ajustes.
-
-A fact sheet that gives more than a few words per fact, like a report of figures with their notes, now goes down the page one fact at a time and takes the board's whole width, instead of a narrow column beside another. Each fact has its label as a small heading, the figure that opens it set large, and its note under it. A line chart of a single moment (the first day of a month) is now its figure, large, instead of a lonely dot on an empty grid.
-
-Una ficha que da más que unas palabras por dato, como un informe de cifras con sus notas, baja ahora dato a dato y ocupa todo el ancho del tablero, en vez de una columna estrecha junto a otra. Cada dato lleva su rótulo como un pequeño título, la cifra con la que empieza en grande y su nota debajo. Una gráfica de línea de un solo momento (el primer día del mes) es ahora su cifra, grande, en vez de un punto suelto en una cuadrícula vacía.
-
-Finances are gone: the screen, the bank feeds, Actual Budget and Faro's review of your transactions. Your money now reaches Faro through connectors like YNAB and PocketSmith, each with its own official sign-in. The first time Faro opens after the update, it deletes what it kept of all that (your bank connections, accounts, transactions and Actual Budget) and reminds you that the permission you gave at a bank provider (SimpleFIN, Enable Banking, GoCardless, Pluggy or Akahu) stays there until you withdraw it.
-
-Finanzas ya no está: ni la pantalla, ni las conexiones con el banco, ni Actual Budget, ni la revisión que Faro hacía de tus movimientos. Tu dinero le llega ahora a Faro por conectores como YNAB y PocketSmith, cada uno con su inicio de sesión oficial. La primera vez que Faro se abre tras la actualización, borra lo que guardaba de todo eso (las conexiones con tus bancos, las cuentas, los movimientos y Actual Budget) y te recuerda que el permiso que diste en un proveedor bancario (SimpleFIN, Enable Banking, GoCardless, Pluggy o Akahu) sigue allí hasta que lo retires.
-
-When a long chat is summarized, your words come before anything else, even after hundreds of steps or pages: steps fold into one line, and Faro's long replies give way first. Every cut says so.
-
-Cuando un chat largo se resume, tus palabras van antes que todo lo demás, aunque antes haya cientos de pasos o páginas: los pasos se resumen en una línea, y las respuestas largas de Faro ceden primero. Cada corte lo dice.
-
-If Faro closes, or you press *Stop it*, while it is writing, what you already saw stays; if Faro closed, it says so, and saying "continue" picks it up. A turn that fails before answering leaves a line saying so instead of silence. Chats that read outside content no longer feed the short summary of your other topics that a clean chat gets.
-
-Si Faro se cierra, o pulsas *Detener*, mientras escribe, lo que ya viste se queda; si Faro se cerró, lo dice, y decirle «sigue» lo retoma. Un turno que falla antes de responder deja una línea que lo dice, en vez de silencio. Los chats que leyeron contenido de fuera ya no alimentan el resumen breve de tus otros temas que recibe un chat limpio.
-
-Photos and documents now arrive whole over a slow connection, a message that did arrive is no longer offered again in the composer, and what changes while a chat reloads (a message taken back, *Waiting* ending) is no longer lost. After a gap, the Mac no longer shows Faro working when it has finished, and the turn's clock is right. On the iPhone, a slow connection no longer cuts downloads, uploads or voice notes, *Faro connecting…* no longer stays when the network is back, and an iPhone opened without network connects by itself when it returns.
-
-Las fotos y los documentos llegan enteros aunque la conexión sea lenta, un mensaje que sí llegó ya no vuelve al campo como si no se hubiera enviado, y lo que cambia mientras un chat se recarga (un mensaje retirado, un *En espera* que termina) ya no se pierde. Tras un corte, la Mac ya no muestra a Faro trabajando cuando ya terminó, y el reloj del turno es el correcto. En el iPhone, una conexión lenta ya no corta descargas, subidas ni notas de voz, *Faro conectándose…* ya no se queda cuando vuelve la red, y un iPhone abierto sin red se conecta solo cuando vuelve.
-
-When you forget something, it also leaves the screens that were showing it and the notices on your lock screen. A model list from before you changed a key or an address is never shown again, and a provider you paused or turned off no longer gets your memories to index. A Linux base that stops answering restarts by itself, as on the Mac, and has the same time as the Mac to open its database.
-
-Cuando olvidas algo, también desaparece de las pantallas que lo mostraban y de los avisos de la pantalla bloqueada. La lista de modelos de antes de cambiar una clave o una dirección ya no vuelve, y un proveedor en pausa o apagado ya no recibe tus recuerdos para indexarlos. Una base Linux que deja de responder se reinicia sola, como en la Mac, y tiene el mismo tiempo que la Mac para abrir su base de datos.
-
-After a reconnect, a chat that was not read again shows what the base has now instead of the copy from before the gap, and while Faro works the chat reads its history a quarter as often. A message waiting for the connection stays with the base where you wrote it: switching bases cancels its pending retry, and a late receipt from the first base can no longer change the open chat. If a message saved in another chat loses its confirmation, *Try again* sends the same request again. On the Mac, the notice count on the Dock and in the menu bar now follows the base, even with the window closed.
-
-Después de reconectar, un chat que no se volvió a leer enseña lo que la base tiene ahora y no la copia de antes del corte, y mientras Faro trabaja el chat lee su historial una cuarta parte de las veces. Un mensaje que espera a la conexión queda con la base donde lo escribiste: cambiar de base cancela su reintento pendiente, y una confirmación tardía de la base anterior ya no cambia el chat abierto. Si un mensaje guardado en otro chat pierde su confirmación, *Reintentar* repite el mismo envío. En la Mac, el contador de avisos del Dock y de la barra de menús sigue ahora a la base, incluso con la ventana cerrada.
-
-Faro will remain free on every platform, including the planned iPhone and iPad App Store edition. [Roadmap](ROADMAP.md)
-
-Faro seguirá siendo gratis en todas las plataformas, incluida la futura edición de la App Store para iPhone y iPad. [Hoja de ruta](ROADMAP.es.md)
-
-An installed base (the Mac app, Faro Server, the Debian package and the Docker image) no longer accepts pages from Vite's development port, which every build allowed until now. Only a development copy does.
-
-Una base instalada (la app de la Mac, Faro Server, el paquete de Debian y la imagen de Docker) ya no acepta páginas del puerto de desarrollo de Vite, que hasta ahora todas aceptaban. Solo lo hace una copia de desarrollo.
+La app de Mac, el servidor, la interfaz y los clientes móviles comparten el repositorio público y gratuito
+`luumlabs/faro`. Consulta la [hoja de ruta](ROADMAP.es.md) para la futura edición de la App Store para iPhone y iPad.
 
 ## [0.2.0] - early access
 

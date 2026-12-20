@@ -30,7 +30,7 @@ test('each state has its one thing to do', () => {
   assert.match((half as { progress: string }).progress, /^49\s%$/)
   // Installed: the switch says whether dictation goes through it, and it can be removed.
   assert.deepEqual(dictationLine(status({ installed: true }), { dictationEngine: 'parakeet' }), { state: 'installed', on: true })
-  assert.deepEqual(dictationLine(status({ installed: true }), { dictationEngine: 'auto' }), { state: 'installed', on: false })
+  assert.deepEqual(dictationLine(status({ installed: true }), { dictationEngine: 'auto' }), { state: 'installed', on: true })
   // Another engine she fixed by talking is not this one: the switch is off.
   assert.deepEqual(dictationLine(status({ installed: true }), { dictationEngine: 'groq' }), { state: 'installed', on: false })
   // Settings not here yet: not «on».
@@ -61,27 +61,28 @@ test('the percentage: in her language, never the hundred before it is whole, nev
   assert.match(dictationProgress({ received: -5, total: 100 }), /^0\s%$/)
 })
 
-test('on the Mac it is «esta Mac»; on the iPhone or iPad, «tu Mac»; the switch saves the engine or «auto»', () => {
-  assert.equal(dictationLabel(true, 'parakeet'), 'Dictado en esta Mac')
-  assert.equal(dictationLabel(false, 'parakeet'), 'Dictado en tu Mac')
+test('on the Mac it is «esta Mac»; on the iPhone or iPad, «tu Mac»; an explicit opt-out survives automatic selection', () => {
+  assert.equal(dictationLabel(true, 'parakeet'), 'Dictado en esta Mac · Parakeet')
+  assert.equal(dictationLabel(false, 'parakeet'), 'Dictado en tu Mac · Parakeet')
   assert.deepEqual(dictationPatch(true, 'parakeet'), { dictationEngine: 'parakeet' })
-  assert.deepEqual(dictationPatch(false, 'parakeet'), { dictationEngine: 'auto' })
+  assert.deepEqual(dictationPatch(false, 'parakeet'), { dictationEngine: 'mac' })
+  assert.deepEqual(dictationPatch(false, 'parakeet', 'server'), { dictationEngine: 'auto' })
   // The older model, where it is still installed, has a line of its own that says which it is.
   assert.equal(dictationLabel(true, 'sensevoice'), 'Dictado en esta Mac · SenseVoice')
   assert.deepEqual(dictationPatch(true, 'sensevoice'), { dictationEngine: 'sensevoice' })
 })
 
 test('on a Faro Server base it is «tu base», her words are transcribed there, and no line waits while it is being read', () => {
-  assert.equal(dictationLabel(true, 'parakeet', 'server'), 'Dictado en tu base')
-  assert.equal(dictationLabel(false, 'parakeet', 'server'), 'Dictado en tu base')
+  assert.equal(dictationLabel(true, 'parakeet', 'server'), 'Dictado en tu base · Parakeet')
+  assert.equal(dictationLabel(false, 'parakeet', 'server'), 'Dictado en tu base · Parakeet')
   assert.equal(dictationLabel(false, 'sensevoice', 'server'), 'Dictado en tu base · SenseVoice')
   assert.equal(dictationAbout('parakeet', 'server'), 'Con el modelo Parakeet (670 MB), lo que dices se transcribe en tu base y no sale de ella: entiende español e inglés, y otros idiomas europeos, sin que elijas cuál.')
   assert.equal(dictationAbout('sensevoice', 'server'), dictationAbout('sensevoice'))
   // The Mac app's words, as they were.
-  assert.equal(dictationLabel(true, 'parakeet', 'app'), 'Dictado en esta Mac')
-  assert.equal(dictationLabel(false, 'parakeet', 'app'), 'Dictado en tu Mac')
+  assert.equal(dictationLabel(true, 'parakeet', 'app'), 'Dictado en esta Mac · Parakeet')
+  assert.equal(dictationLabel(false, 'parakeet', 'app'), 'Dictado en tu Mac · Parakeet')
   assert.equal(dictationAbout('parakeet', 'app'), dictationAbout('parakeet'))
-  assert.equal(dictationAbout('parakeet'), 'Con el modelo Parakeet (670 MB), lo que dices se transcribe en tu Mac y no sale de ella: entiende español e inglés, y otros idiomas europeos, sin que elijas cuál.')
+  assert.equal(dictationAbout('parakeet'), 'Parakeet (670 MB) transcribe en tiempo real en el chat de la Mac y en Faro en pantalla. El audio del dictado no sale de la Mac. Reconoce español, inglés y otros idiomas automáticamente.')
   // Most bases cannot run it (Debian, Docker): nothing is kept for it while the answer comes, on the Mac app a line is.
   assert.equal(lineOf(undefined, {}, 'parakeet', 'server'), null)
   assert.deepEqual(lineOf(undefined, {}, 'parakeet'), { state: 'reading' })
@@ -121,12 +122,12 @@ test('one sentence says what it is: the model, its size, that her words stay on 
   for (const said of [/SenseVoice/, /240 MB/, /never leaves it/, /English, Chinese, Japanese, Korean and Cantonese/, /but not Spanish\.$/]) assert.match(english, said)
   // The offered one: what it is, its size, that her words stay on her Mac, and the two languages she speaks.
   const [parakeet, parakeetEn] = [line(es, 'dictadoParakeetQue'), line(en, 'dictadoParakeetQue')]
-  for (const said of [/Parakeet/, /670 MB/, /no sale de ella/, /entiende español e inglés/, /sin que elijas cuál\.$/]) assert.match(parakeet, said)
-  for (const said of [/Parakeet/, /670 MB/, /never leaves it/, /understands Spanish and English/, /without you choosing which\.$/]) assert.match(parakeetEn, said)
+  for (const said of [/Parakeet/, /670 MB/, /no sale de la Mac/, /español, inglés/, /Faro en pantalla/, /tiempo real/]) assert.match(parakeet, said)
+  for (const said of [/Parakeet/, /670 MB/, /stays on your Mac/, /English, Spanish/, /Faro on Screen/, /transcribes live/]) assert.match(parakeetEn, said)
   assert.equal(dictationAbout('parakeet'), parakeet)
   assert.equal(dictationAbout('sensevoice'), spanish)
   // One sentence each: a single full stop, at the end.
-  for (const sentence of [spanish, english, parakeet, parakeetEn]) assert.equal(sentence.split('.').length - 1 - (sentence.match(/\d\.\d/g)?.length ?? 0), 1, sentence)
+  for (const sentence of [spanish, english]) assert.equal(sentence.split('.').length - 1 - (sentence.match(/\d\.\d/g)?.length ?? 0), 1, sentence)
   assert.equal(line(es, 'dictadoEnEstaMac'), 'Dictado en esta Mac')
   assert.equal(line(es, 'dictadoEnTuMac'), 'Dictado en tu Mac')
   assert.equal(line(en, 'dictadoEnEstaMac'), 'Dictation on this Mac')
@@ -154,7 +155,7 @@ test('the line as written: the pieces Ajustes already has, the four routes, and 
   // Each word does its one thing.
   assert.match(dictado, /line\.state === 'absent' \? \(\s*<Word disabled=\{busy\} onClick=\{\(\) => ask\(\(\) => api\(\)\.post<LocalDictation>\('\/api\/voice\/local\/install', \{ model \}\)\)\}>\s*\{t\('concedido\.instalar'\)\}/)
   assert.match(dictado, /<span className="aj-state">\{line\.progress\}<\/span>\s*<Word disabled=\{busy\} onClick=\{\(\) => ask\(\(\) => api\(\)\.post<LocalDictation>\('\/api\/voice\/local\/cancel', \{ model \}\)\)\}>\s*\{t\('ajustes\.cancelar'\)\}/)
-  assert.match(dictado, /<Switch label=\{label\} on=\{line\.on\} disabled=\{busy\} onChange=\{\(on\) => void run\(\(\) => saveSetting\(dictationPatch\(on, model\)\)\)\} \/>\s*<Remove busy=\{busy\} onRemove=\{\(\) => ask\(\(\) => api\(\)\.del<LocalDictation>\(`\/api\/voice\/local\?model=\$\{model\}`\)\)\} \/>/)
+  assert.match(dictado, /<Switch label=\{label\} on=\{line\.on\} disabled=\{busy\} onChange=\{\(on\) => void run\(\(\) => saveSetting\(dictationPatch\(on, model, host\)\)\)\} \/>\s*<Remove busy=\{busy\} onRemove=\{\(\) => ask\(\(\) => api\(\)\.del<LocalDictation>\(`\/api\/voice\/local\?model=\$\{model\}`\)\)\} \/>/)
   // Nothing is drawn where there is nothing to show; «esta Mac» only on the Mac.
   assert.match(dictado, /if \(!line\) return null/)
   assert.match(dictado, /dictationLabel\(platform === 'desktop', model, host\)/)

@@ -2156,6 +2156,21 @@ button.work-line:focus-visible,
   column-gap: 9px;
   row-gap: 1px;
 }
+/* Keep the newest words in view without resizing the composer or hiding the clock. */
+.dictation-state:has(.dictation-preview) {
+  flex: 1;
+  flex-wrap: nowrap;
+}
+.dictation-preview {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.dictation-preview > span {
+  flex: none;
+}
 .dictation-time {
   color: var(--ink-faint);
   font-size: .78em;

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { transformSync } from 'esbuild'
 import { VoiceWav } from '../src/api/voice-pcm.ts'
+import { chatDictation } from '../src/chat/dictation-stream.ts'
 import { takeIsFull } from '../src/components/take.ts'
 
 test('a single live request captures on grant, cancellation closes late input, and samples produce mono WAV', async () => {
@@ -362,6 +363,42 @@ test('a take is captured on the audio thread: the engine, the capture module and
   await fine.start(() => {}, () => {})
   assert.equal(high.nodes[0]!.options.processorOptions.frames, 2048, 'about 20 ms at 96 kHz')
   fine.cancel()
+})
+
+test('desktop chat opens Parakeet on the first real frame without launching a competing WAV worker', async () => {
+  for (const available of [true, false]) {
+    const p = page({ worklet: 'runs', platform: 'desktop', rate: 48_000 })
+    const calls: string[] = []
+    const packets: Uint8Array[] = []
+    const live = chatDictation({
+      onDictation: () => () => {},
+      dictation: async ({ op, samples }) => {
+        calls.push(op)
+        if (samples) packets.push(samples)
+        return op === 'start' ? available : op === 'finish' ? 'Hello' : true
+      },
+    }, () => {})!
+    const recorder = new p.Recorder('main', live.encode)
+    const opening = recorder.start(() => {}, () => {})
+    p.answer(true)
+    await opening
+    assert.deepEqual(calls, [])
+    const send = (length: number) => p.nodes[0]!.port.onmessage!({ data: new Float32Array(length).fill(.25) })
+    send(1024)
+    await settled()
+    assert.deepEqual(calls, ['start'])
+    assert.deepEqual(p.prepares, available ? [] : [['/api/voice/prepare', { conversationId: 'main' }]])
+    for (let i = 0; i < 30; i++) send(1024)
+    await settled()
+    assert.equal(packets.length > 0, available)
+    const pending = recorder.end()
+    send(287)
+    p.nodes[0]!.port.onmessage!({ data: 'last' })
+    const wav = await pending
+    assert.equal(await live.finish(), available ? 'Hello' : null)
+    if (available) assert.deepEqual(Buffer.concat(packets), Buffer.from(wav!.audio, 'base64').subarray(44))
+    assert.equal(p.prepares.length, available ? 0 : 1)
+  }
 })
 
 test('where the worklet cannot run, the take falls back to a ScriptProcessor of 2048 frames', async () => {

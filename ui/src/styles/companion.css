@@ -124,3 +124,17 @@
   from { clip-path: inset(0 27% 60% round 18px); }
   to { clip-path: inset(0 round 11px); }
 }
+
+/* Compact voice session. The waveform stays centered between the lantern and controls. */
+.onscreen[data-compact] .os-summary:has(.os-wave) { padding: 3px; gap: 4px; justify-content: center; }
+.onscreen .os-talkback[aria-pressed=false] { position: relative; color: var(--ink-faint); }
+.onscreen .os-talkback[aria-pressed=false]::after {
+  content: ''; position: absolute; height: 1.5px; width: 20px; background: currentColor;
+  transform: rotate(-45deg); box-shadow: 0 1px var(--paper);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .onscreen .os-wave[data-speaking] i { animation: os-speak .52s steps(5) infinite alternate; }
+  .onscreen .os-wave[data-busy] i { animation: os-speak 1.3s ease-in-out infinite alternate; opacity: .6; }
+  @keyframes os-speak { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+}
+.onscreen .os-models button { max-width: 100%; overflow-wrap: anywhere; }

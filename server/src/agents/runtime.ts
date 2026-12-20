@@ -1,4 +1,5 @@
-import { assertCompanionTurn, ExpiredCompanionFrame, forgetCompanionDestination, latestCompanionFrame, stopCompanionMedia } from '../services/companion-media.ts'
+import { changedCompanionModel } from '../services/companion-models.ts'
+import { assertCompanionTurn, companionDestination, ExpiredCompanionFrame, forgetCompanionDestination, latestCompanionFrame, stopCompanionMedia } from '../services/companion-media.ts'
 import { companionPrompt, isCompanion, type CompanionOptions } from './companion.ts'
 import { activeOrder, continuationOrder } from '../tools/request-scope.ts'
 import { readingSections, readWithHelpers } from '../tools/read-sections.ts'
@@ -1928,7 +1929,8 @@ export class Runtime {
     // A private chat, and work born in one, thinks with her own model even while another stands in for it: its
     // words do not go to another service because hers ran out.
     const privately = conversation.incognito || !!opts.incognito
-    let agent = privately ? withHers(app, app.agents.get(conversation.agentId)) : app.agents.get(conversation.agentId)
+    const assigned = app.agents.get(conversation.agentId)
+    let agent = companion ? companionDestination(app, conversationId, assigned) : privately ? withHers(app, assigned) : assigned
     let provider = app.providers.get(agent.provider)
     /** The providers that ran out, or could not be used, in this turn: none is asked twice. */
     const ranOut = new Set<string>()
@@ -1989,6 +1991,7 @@ export class Runtime {
       throw e
     }
     let info = await app.providers.modelInfo(agent.provider, agent.model)
+    if (companion && info?.tools === false) throw changedCompanionModel()
     let vision = info?.vision ?? false
     // A background pass always reasons low, whatever the agent's own level (unless it never reasons).
     const effort = (chosen: ReasoningLevel): ReasoningLevel => (opts.pass && chosen !== 'off' ? 'low' : chosen)

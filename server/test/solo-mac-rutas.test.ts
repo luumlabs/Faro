@@ -22,12 +22,14 @@ const KEY = 'k'.repeat(43)
 const viaTsnet = (addr = '100.64.0.7') => ({ 'x-faro-proxy-key': KEY, 'x-faro-tailnet-user': 'lupe@example.com', 'x-faro-tailnet-node': 'faro-iphone.tail1234.ts.net', 'x-faro-tailnet-addr': addr, 'x-faro-via': 'tailscale' })
 
 const MAC_ONLY = [
+  'GET /api/companion/models',
   'POST /api/companion/sessions',
   'POST /api/companion/sessions/:id/interrupt',
   'GET /api/companion/sessions/:id/media',
   'POST /api/companion/sessions/:id/frame',
   'POST /api/companion/sessions/:id/live',
   'POST /api/companion/sessions/:id/speech',
+  'POST /api/voice/local/live',
   'POST /api/providers/chatgpt/connect',
   'GET /api/onboarding/local',
   'POST /api/onboarding/first-look',

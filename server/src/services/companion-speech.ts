@@ -4,7 +4,7 @@ import { isCompanion } from '../agents/companion.ts'
 import { say } from '../i18n/index.ts'
 import { AppSwapped } from '../tools/app-launch.ts'
 import { UserError } from '../util.ts'
-import { assertCompanionInput } from './companion-media.ts'
+import { assertMicrophoneInput } from './companion-media.ts'
 import { localStt, type LocalStt } from './local-stt.ts'
 
 const PCM_BYTES = 30 * 16000 * 2
@@ -16,7 +16,7 @@ const invalid = () => new UserError(say('http.jsonInvalido'), 400)
 const unavailable = () => new UserError(say('computer.companionUnavailable'), 409)
 type Worker = NonNullable<Awaited<ReturnType<LocalStt['openCompanion']>>>
 interface Listening {
-  id: string
+  id: string | null // null belongs to the main chat, never a room ID supplied by a renderer
   key: string
   controller: AbortController
   child?: Worker
@@ -25,7 +25,8 @@ interface Listening {
   pending?: { resolve: (text: string) => void; reject: (error: Error) => void }
 }
 
-// Only the panel can own this worker. Never share its recognizer with another room or a regular dictation.
+// One live microphone on the desktop. A chat and a panel may never take over one another's
+// worker or read one another's results, even with a matching key.
 const current = new WeakMap<App, Listening>()
 
 export function stopCompanionSpeech(app: App, id?: string) {
@@ -80,16 +81,25 @@ async function open(app: App, active: Listening) {
   return true
 }
 
+export async function companionSpeech(app: App, id: string, body: Record<string, unknown>, signal: AbortSignal) {
+  if (!isCompanion(id)) throw unavailable()
+  return liveSpeech(app, id, body, signal)
+}
+
+export function chatSpeech(app: App, body: Record<string, unknown>, signal: AbortSignal) {
+  return liveSpeech(app, null, body, signal)
+}
+
 /** Electron segments speech. Each prefix, including the last, goes through the same independent decode.
  * Keep no audio, transcript, file, log entry or conversation message here. */
-export async function companionSpeech(app: App, id: string, body: Record<string, unknown>, signal: AbortSignal) {
+async function liveSpeech(app: App, id: string | null, body: Record<string, unknown>, signal: AbortSignal) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw invalid()
   const { key, pcm, final } = body
-  if (!isCompanion(id)) throw unavailable()
   if (typeof key !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(key)) throw invalid()
   const count = Object.keys(body).length
   const prior = current.get(app)
   if (body.stop === true && count === 2) {
-    if (prior?.id === id && prior.key === key) stopCompanionSpeech(app, id)
+    if (prior?.id === id && prior.key === key) stopCompanionSpeech(app)
     return { ok: true }
   }
   if (signal.aborted) throw unavailable()
@@ -99,10 +109,13 @@ export async function companionSpeech(app: App, id: string, body: Record<string,
     if (count !== 3 || typeof final !== 'boolean' || typeof pcm !== 'string' || !pcm.length || pcm.length > BASE64_MAX || pcm.length % 4) throw invalid()
     if (!prior?.ready || prior.id !== id || prior.key !== key || prior.pending) throw unavailable()
     bytes = Buffer.from(pcm, 'base64')
-    if (bytes.length % 2 || bytes.length > PCM_BYTES || bytes.toString('base64') !== pcm) throw invalid()
-  }
-  if (starting) {
-    assertCompanionInput(app, id)
+    if (bytes.length % 2 || bytes.length > PCM_BYTES || bytes.toString('base64') !== pcm) {
+      bytes.fill(0)
+      throw invalid()
+    }
+  } else {
+    assertMicrophoneInput(app, id)
+    if (app.media.sttNow()?.engine !== 'parakeet' || (prior && prior.id !== id)) return { ready: false }
     stopCompanionSpeech(app)
   }
   const active: Listening = starting ? { id, key, controller: new AbortController(), ready: false } : prior!
@@ -110,9 +123,13 @@ export async function companionSpeech(app: App, id: string, body: Record<string,
   const cancel = () => { if (current.get(app) === active) stopCompanionSpeech(app) }
   signal.addEventListener('abort', cancel, { once: true })
   const timeout = setTimeout(cancel, starting ? 12_000 : 6000)
+  const checkInput = () => {
+    assertMicrophoneInput(app, id)
+    if (app.media.sttNow()?.engine !== 'parakeet') throw unavailable()
+  }
   try {
     if (bytes) {
-      assertCompanionInput(app, id)
+      checkInput()
       if (!active.child?.stdin.writable) throw unavailable()
       renew(app, active)
       const header = Buffer.allocUnsafe(4)
@@ -122,7 +139,7 @@ export async function companionSpeech(app: App, id: string, body: Record<string,
       active.child.stdin.write(bytes)
       const text = await result
       if (current.get(app) !== active) throw unavailable()
-      assertCompanionInput(app, id)
+      checkInput()
       return { text }
     }
     const ready = await open(app, active).catch(error => {
@@ -130,9 +147,9 @@ export async function companionSpeech(app: App, id: string, body: Record<string,
       return false
     })
     if (current.get(app) !== active) throw unavailable()
-    assertCompanionInput(app, id)
     if (!ready) cancel()
     else {
+      checkInput()
       active.ready = true
       renew(app, active)
     }

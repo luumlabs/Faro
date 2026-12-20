@@ -72,8 +72,9 @@ function durationText(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
-export function DictationStatus({ phase, meter, clock, className }: {
+export function DictationStatus({ phase, meter, clock, className, partial }: {
   phase: VoicePhase
+  partial?: string
   meter: RefObject<SVGSVGElement | null>
   clock: (el: HTMLSpanElement | null) => void
   className: string
@@ -87,7 +88,7 @@ export function DictationStatus({ phase, meter, clock, className }: {
         <div className={`${className} dictation-status`} data-phase={phase} aria-hidden="true">
           {recording ? <ChatIcon name="signal" className="dictation-wave" size={22} ref={meter} /> : <ChatIcon name="text" className="dictation-mark" size={20} />}
           <span className="dictation-state">
-            <span>{label}</span>
+            {partial ? <span className="dictation-preview" dir="auto"><span>{partial}</span></span> : <span>{label}</span>}
             {recording && <span ref={clock} className="dictation-time" />}
           </span>
         </div>

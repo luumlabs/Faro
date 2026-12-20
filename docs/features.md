@@ -65,13 +65,19 @@ You can also open the panel from **Settings → This Mac**. Drag the lighthouse 
    connection changes, reopen the panel to start a separate session.
 4. Press **Command + D** with the panel focused to talk, with or without video. Faro can show partial words,
    interrupt a step when you begin a correction and wait for a complete phrase before acting on it. It uses
-   Parakeet if installed, on-device Apple recognition if available, or local dictation by phrase. The mic turns
-   off after eight minutes without recognized speech in streaming mode. Press **Command + D** to mute it sooner.
+   Parakeet by default once installed, or Apple recognition or dictation by phrase when needed.
+   Leave the microphone on to hear your Mac read the reply. Use the speaker button to silence replies.
+   While Faro speaks, input pauses to avoid echo. **Command + D** interrupts the reply and resumes listening.
+   Press it while listening to mute the mic. Streaming stops after eight minutes without recognized speech.
 5. With a visual Google model and an API key, you can choose **Use Gemini Live**. While your mic is on, Google
    receives live audio and a stream of images. Charges may apply. In **Guide me**, you can hear spoken hints.
    Your usual panel model handles the transcribed instructions and controls the tools.
 6. Select **Stop** or press **Esc twice** within a second to interrupt the task and end capture. This cannot undo
-   a completed action. Collapsing the panel ends capture and keeps Stop within reach. **×** closes the session.
+   a completed action. Keep talking in the compact panel in voice-only mode. Collapsing during screen sharing stops both video and audio. **×** ends the session.
+
+The panel uses your connected model. Voice works separately, so the model does not need built-in audio.
+If the connection is missing or the model reports that it cannot use tools, Faro offers compatible models
+from your connected services when available. Your choice applies only to this panel. Your main chat keeps its model.
 
 Accessibility lets Faro read and operate controls. Screen Recording lets it capture images. Hide sensitive
 content and notifications before sharing. Choose a local model to keep the content on your Mac. The panel
@@ -208,12 +214,13 @@ purchase when scheduling it. [How your limits work](security-model.md)
   OpenAI-compatible server (whisper.cpp, speaches) or macOS's on-device recognition (`native/voice`). To speak: Venice
   (Kokoro), OpenAI, a local server (Kokoro-FastAPI) or the Mac's own voices; and Groq (Orpheus), in English only and
   only if you choose its voice.
+- **Live previews.** On Mac, installing Parakeet enables live dictation in chat and Faro on Screen. In chat,
+  partial words leave your existing draft intact. Automatic dictation prefers installed Parakeet. A manual choice takes priority.
 - **Dictation on the Mac.** In *Settings › How I work* you can install the Parakeet model (670 MB): what you say is
   transcribed on your Mac and never leaves it, and the iPhone and iPad use it too. It understands Spanish and English,
   and other European languages, with punctuation, and tells the language by itself. An older model, SenseVoice
   (240 MB; English, Chinese, Japanese, Korean and Cantonese, no Spanish), keeps working where it is installed. Faro
-  downloads only each model's pinned files, checks each one's size and SHA-256, and runs every take in a process of its
-  own, boxed and without network.
+  downloads only each model's pinned files, checks each one's size and SHA-256, and runs recognition in a sandbox without network access.
 - **Images**: `image_generate` with Venice, OpenAI or a local server. Charts, tables and slides are drawn by the
   interface.
 - **Attachments**: PDF, Word and similar (`.docx`, `.doc`, `.odt`, `.rtf`), spreadsheets (`.xlsx`, `.csv`, `.tsv`),

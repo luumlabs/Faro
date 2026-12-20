@@ -33,6 +33,7 @@ interface Options {
   busy: boolean
   onPhrase: (text: string) => Promise<void>
   onError: (text: string) => void
+  onInput: () => void
   interrupt: () => void
 }
 interface Input {
@@ -225,6 +226,7 @@ export function useScreenMedia(options: Options) {
           return report(t('chat.dictadoPrivado'))
         // A brief correction can arrive as a final without a preview. Fence the old
         // action in either case, and only dispatch the finished phrase after the fence.
+        if (text) latest.current.onInput()
         if (text && latest.current.busy && !mic.correcting) {
           latest.current.interrupt()
           mic.correcting = command('interrupt').catch(fail)
@@ -249,7 +251,12 @@ export function useScreenMedia(options: Options) {
     }
   }, [options.id, stop, mute, report])
 
-  return { offer, picture, share, selectDisplay, display: offer?.choices.find(d => d.id === offer.selected)?.label, confirm, stop, mute, toggle, listening, cloud, partial,
+  const holdInput = useCallback((hold: boolean) => {
+    current.current?.recorder?.holdInput(hold)
+    fallback.holdInput(hold)
+  }, [fallback.holdInput])
+
+  return { holdInput, offer, picture, share, selectDisplay, display: offer?.choices.find(d => d.id === offer.selected)?.label, confirm, stop, mute, toggle, listening, cloud, partial,
     level: state === 'off' ? fallback.level : level, transcribing: fallback.transcribing,
     micStarting: state === 'starting', segmented: fallback.listening, active: picture === 'live',
     connecting: picture !== 'off' && picture !== 'live' }

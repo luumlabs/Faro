@@ -235,7 +235,9 @@ export class Media {
   /** Dictation with a model she installed on this Mac, where there is one to ask (services/local-stt.ts). */
   private onMac?: (model: LocalModelId) => InstalledRecognizer
 
-  constructor(db: Db, providers: ProviderService, onMac?: (model: LocalModelId) => InstalledRecognizer) {
+  private preferParakeet: boolean
+  constructor(db: Db, providers: ProviderService, onMac?: (model: LocalModelId) => InstalledRecognizer, preferParakeet = false) {
+    this.preferParakeet = preferParakeet
     this.db = db
     this.providers = providers
     this.onMac = onMac
@@ -310,6 +312,8 @@ export class Media {
   }
 
   private sttAuto(also?: string): SttEngine | null {
+    // Local dictation takes precedence over a connected API only after an explicit model installation.
+    if (this.preferParakeet && this.onMac?.('parakeet').ready()) return 'parakeet'
     for (const e of ['groq', 'venice', 'openai'] as const) if (this.has(e, also)) return e
     return nativeBin('faro-voice', 'voice') ? 'mac' : null
   }

@@ -49,16 +49,20 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
     'api/voice.ts': `
       const voice = globalThis.__testFaroVoice
       export class Recorder {
+        constructor(id, encode) { this.wav = encode?.(16_000) }
         async start(onFrame, _onFull, onInterrupted, room) {
           voice.opened++; voice.frame = onFrame; voice.interrupt = onInterrupted; voice.room = room
           await voice.open()
           if (this.over) return
           this.listening = true
+          this.wav?.append(new Float32Array(8250).fill(.12))
+          this.wav?.preview.start(() => {})
           if (voice.autoFrame) onFrame(0, 0.04)
         }
         resume() { voice.woken++ }
         // What has arrived, once: nothing while the microphone still opens, nor after the take was handed over.
         stop() {
+          if (!this.over) this.wav?.finish()
           const heard = !this.over && this.listening && voice.hasAudio ? voice.take ?? {audio:'AAEC',seconds:2} : null
           this.over = true
           this.settle?.(heard)
@@ -966,6 +970,90 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
     assert.equal(written(), 'Dime cómo cambiar mi contraseña en Gmail')
     assert.equal(sent.length, previous + 1, 'an ambiguous mention is editable but never goes automatically')
     assert.ok(![...saved.values()].some(v => v.includes('secreto123') || v.includes('mi contraseña en Gmail')))
+    if (!mobile) {
+      const before = voice.uploads
+      let key = ''
+      let active = 0
+      let publish!: (data: { key: string; partial: string }) => void
+      let final: string | null | Promise<string> = 'texto completo'
+      const calls: string[] = []
+      Object.assign(dom.window, { faroDesktop: {
+        dictation: async (command: { op: string; key: string }) => {
+          calls.push(command.op)
+          key = command.key
+          return command.op === 'finish' ? final : true
+        },
+        onDictation(listener: typeof publish) {
+          publish = listener
+          active++
+          return () => { active-- }
+        },
+      } })
+      await show('parakeet')
+      await act(async () => typeInto(input(), 'Borrador'))
+      await click(0)
+      assert.equal(active, 1)
+      assert.ok(calls.includes('pcm'), 'PCM sent while the microphone is still open')
+      await act(async () => publish({ key, partial: 'texto provisional' }))
+      assert.equal(host.querySelector('.dictation-preview')?.textContent, 'texto provisional')
+      assert.equal(written(), 'Borrador')
+      assert.ok(![...saved.values()].some(v => v.includes('provisional')))
+      await escape()
+      assert.equal(active, 0)
+      assert.equal(calls.at(-1), 'cancel')
+      assert.equal(written(), 'Borrador')
+      assert.equal(host.querySelector('.dictation-preview'), null)
+      await click(0)
+      await click(0)
+      assert.equal(written(), 'Borrador texto completo')
+      assert.equal(active, 0)
+      assert.equal(voice.uploads, before)
+      assert.equal(sent.length, previous + 1)
+      await show('parakeet-direct')
+      await direct('never upload')
+      assert.deepEqual(sent.at(-1), { text: 'texto completo', spoken: true })
+      assert.equal(sent.length, previous + 2)
+      assert.equal(written(), '')
+      final = null
+      await direct('never upload')
+      assert.ok(retry())
+      assert.equal(sent.length, previous + 2)
+      assert.equal(voice.uploads, before)
+      await escape()
+      await click(0)
+      const late = publish
+      const old = key
+      await show('parakeet-neighbor')
+      assert.equal(active, 0)
+      await act(async () => late({ key: old, partial: 'otro chat' }))
+      assert.equal(host.querySelector('.dictation-preview'), null)
+      await show('parakeet-direct')
+      assert.ok(retry(), 'a parked local take can be recovered by hand')
+      assert.equal(voice.uploads, before, 'returning to a chat cannot silently upload a local take')
+      assert.equal(sent.length, previous + 2)
+      await escape()
+      const visibility = (hidden: boolean) => act(async () => {
+        Object.assign(dom.document, { hidden })
+        dom.document.dispatchEvent(new FakeEvent('visibilitychange'))
+      })
+      await click(0)
+      await visibility(true)
+      assert.equal(active, 0)
+      assert.equal(calls.at(-1), 'cancel')
+      await visibility(false)
+      assert.ok(retry(), 'an interrupted take is available for a manual retry')
+      await escape()
+      let finish!: (text: string) => void
+      final = new Promise<string>(resolve => { finish = resolve })
+      await direct('never upload')
+      assert.equal(calls.at(-1), 'finish')
+      await escape()
+      assert.equal(active, 0)
+      await act(async () => finish('ignorar esta respuesta tardía'))
+      assert.equal(voice.uploads, before)
+      assert.equal(sent.length, previous + 2)
+      assert.equal(written(), '')
+    }
   } finally {
     await act(async () => root.unmount())
     dom.remove()

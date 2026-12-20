@@ -121,6 +121,8 @@ export interface DesktopBridge {
   /** Updates from GitHub Releases (desktop/src/updater.ts; api/updates.ts). Absent on an app built before them. */
   updates?: MacUpdatesBridge
   askMicrophone?(): Promise<boolean>
+  dictation?(input: { op: 'start' | 'pcm' | 'finish' | 'cancel'; key: string; samples?: Uint8Array }): Promise<boolean | string | null>
+  onDictation?(listener: (event: { key: string; partial: string }) => void): () => void
   // Mac shell (desktop/src/main.ts). Optional: a page built ahead of the app must not break on an older bridge.
   /** Menu bar, tray and quick-panel commands; subscribing tells the app the page is listening. */
   onCommand?(cb: (c: ShellCommand) => void): () => void
@@ -132,7 +134,7 @@ export interface DesktopBridge {
   setPaused?(paused: boolean): Promise<boolean>
   openCompanion?(): void
   // Only in the temporary screen panel on the direct Mac build.
-  companion?(command: 'mediaOffer' | 'mediaEnd' | 'mute' | 'interrupt' | 'video' | 'voice' | 'pcm' | 'start' | 'send' | 'stop' | 'close' | 'resize' | 'point' | 'clear' | 'access' | 'review' | 'settings', data?: unknown): Promise<unknown>
+  companion?(command: 'models' | 'mediaOffer' | 'mediaEnd' | 'mute' | 'interrupt' | 'video' | 'voice' | 'pcm' | 'start' | 'send' | 'stop' | 'close' | 'resize' | 'point' | 'clear' | 'access' | 'review' | 'settings', data?: unknown): Promise<unknown>
   onCompanionMedia?(cb: (event: unknown) => void): () => void
   onCompanion?(cb: (event: string) => void): () => void
   // Quick panel (⌥Space) only.

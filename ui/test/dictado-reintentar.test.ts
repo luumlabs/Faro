@@ -128,7 +128,7 @@ test('the audio stays in memory: no storage, no file, no network is touched whil
 test('the composer and the panel offer the retry beside the failure line, and let the audio go when it is not on offer', () => {
   const composer = read('chat/Composer.tsx')
   // The failure goes through dictate(): a failed upload is kept; the retry takes it out and writes it down again.
-  assert.match(composer, /dictate\(kept\.current, take, where, \(audio, id\) => transcribe\(audio, id, upload\.signal\), here\)/)
+  assert.match(composer, /dictate\(kept\.current, take, where, async \(audio, id\) => \{[^]*?await stream\.finish\(\)[^]*?return transcribe\(audio, id, upload\.signal\)\s+\}, here\)/)
   // (The time the take had left goes with it into the new try.)
   assert.match(composer, /const again = kept\.current\.takeOut\(conversationId\)\n[^\n]*\n\s+const until = retryUntil\.current\n\s+dropVoiceRetry\(auto\)\n\s+setNote\(''\)\n\s+if \(again\) void writeDown\(again, auto, until\)/)
   // Esc is the field's only while the field is hers: under another place or a sheet it is left to them.

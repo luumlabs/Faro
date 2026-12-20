@@ -69,7 +69,9 @@ export class CompanionWindow {
       try {
         return await this.host.call(method, path, body)
       } catch (error) {
-        if (this.panel === q && error instanceof Error && error.name === 'companion_destination_changed') {
+        // A stale offer before creating a room can be retried in this panel.
+        // Only a room that already holds private context has to close.
+        if (this.panel === q && this.active?.id && error instanceof Error && error.name === 'companion_destination_changed') {
           this.media?.end()
           this.marker.clear()
           this.contents?.send('faro:companion', 'destinationChanged')
@@ -187,8 +189,9 @@ export class CompanionWindow {
     const q = this.panel, session = this.active
     if (!q || !session || (!this.host.ready() && name !== 'close' && name !== 'stop' && name !== 'mediaEnd' && name !== 'mute')) throw new Error('companion_closed')
     switch (name) {
+      case 'models': return session.models()
       case 'start': {
-        const id = await session.start()
+        const id = await session.start(data)
         if (session !== this.active) return
         this.media ??= new CompanionMedia(id, this.forPanel(q), mediaHelper(paths.macctl(), paths.voice(), paths.data()), msg => {
           if (session === this.active) this.contents?.send('faro:companionMedia', msg)

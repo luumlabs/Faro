@@ -89,3 +89,73 @@ test('full stop still closes the live session when a spoken correction is pendin
   finish()
   await partial
 })
+
+const current = { provider: 'local', model: 'base' }
+const alternative = { provider: 'known', model: 'publisher/agent:1' }
+const modelsPath = '/api/companion/models'
+const roomPath = '/api/companion/sessions'
+
+test('the current model takes one compatibility check, creates an ordinary room and exposes no alternatives', async () => {
+  const calls: unknown[][] = []
+  const session = new CompanionSession(async (...args) => {
+    calls.push(args)
+    if (args[0] === 'GET') return { ...current, compatible: true, alternatives: [alternative], setup: 'private' }
+    return { id: sessionId }
+  })
+  const expected = { ...current, compatible: true, alternatives: [] }
+  const pending = Promise.all([session.models(), session.models()])
+  await assert.rejects(session.start())
+  assert.deepEqual(await pending, [expected, expected])
+  await assert.rejects(session.start(alternative))
+  assert.equal(await session.start(), sessionId)
+  assert.deepEqual(await session.models(), expected)
+  await assert.rejects(session.start(alternative))
+  assert.deepEqual(calls, [['GET', modelsPath], ['POST', roomPath, {}]])
+})
+
+test('only the offered provider and model reach a new panel, with no switch or provider leak on reconnect', async () => {
+  const calls: unknown[][] = []
+  const session = new CompanionSession(async (...args) => {
+    calls.push(args)
+    return args[0] === 'GET'
+      ? { ...current, compatible: false, alternatives: [null, current, { ...alternative, extra: 'private' }, { ...alternative, model: '\r' }] }
+      : { id: sessionId }
+  })
+  await assert.rejects(session.start(alternative))
+  const offer = await session.models()
+  assert.deepEqual(offer, { ...current, compatible: false, alternatives: [alternative] })
+  offer.alternatives[0]!.model = 'other'
+  for (const input of [undefined, null, {}, current, { ...alternative, model: 'other' }, { ...alternative, provider: 'other' },
+      { ...alternative, model: 'x'.repeat(513) }, { ...alternative, model: 'bad\nname' }]) {
+    await assert.rejects(session.start(input))
+  }
+  const first = session.start({ ...alternative, id: 'cmp_other', apiKey: 'private' })
+  await assert.rejects(session.start(current))
+  assert.equal(await first, sessionId)
+  assert.equal(await session.start(alternative), sessionId)
+  assert.equal(await session.start(), sessionId)
+  assert.deepEqual(await session.models(), { ...alternative, compatible: true, alternatives: [] })
+  assert.deepEqual(calls, [['GET', modelsPath], ['POST', roomPath, alternative]])
+})
+
+test('failed and refreshed checks discard stale choices, closing during a catalog read opens no room', async () => {
+  const empty = { provider: '', model: '', compatible: false, alternatives: [] }
+  const session = new CompanionSession(async () => empty)
+  assert.deepEqual(await session.models(), empty)
+  await assert.rejects(session.start())
+  await assert.rejects(session.start(alternative))
+  const pending = session.models()
+  await session.close()
+  await assert.rejects(pending, /companion_closed/)
+  await assert.rejects(session.models())
+  await assert.rejects(session.start())
+
+  let rev = 0
+  const refreshed = new CompanionSession(async method => {
+    assert.equal(method, 'GET')
+    return rev++ ? {} : { ...current, compatible: false, alternatives: [alternative] }
+  })
+  await refreshed.models()
+  await assert.rejects(refreshed.models(), /companion_invalid_models/)
+  await assert.rejects(refreshed.start(alternative))
+})

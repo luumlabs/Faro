@@ -74,6 +74,7 @@ async function fixture(t: TestContext, vision = true) {
   })
   const dir = mkdtempSync(join(tmpdir(), 'faro-companion-'))
   const app = new App({ dataDir: dir, realMac: true })
+  await app.providers.configure(provider, { enabled: true })
   const agent = app.agents.create({ template: 'main', provider, model: 'fake' })
   const main = app.branches.ensureMain(agent.id)
   const auth = new Auth(app.db, { admin: ADMIN, bridge: 'b'.repeat(32), strong: STRONG })
@@ -542,7 +543,7 @@ test('a provider error echoing private OCR stays out of chat, run events and the
 
 test('an address or key change during provider admission blocks a pending mac_ui picture and its AX context', async t => {
   const f = await fixture(t)
-  let setup = 0
+  let setup = f.app.providers.setup(f.agent.provider)
   t.mock.method(f.app.providers, 'setup', () => setup)
   t.mock.method(f.app.providers, 'price', async () => {
     if (f.helper.some(c => c.args.screenshot)) setup++
@@ -700,6 +701,7 @@ test('only Electron main can mint a Gemini grant, without exposing the provider 
     if (failure === 'secret') throw new Error(fakeKey)
     return { apiKey: fakeKey, baseUrl: 'https://example.invalid', extra: oauth ? { accessToken: 'mock-oauth' } : {} }
   })
+  f.app.db.run("INSERT OR REPLACE INTO providers (id,enabled,has_key,extra,updated_at) VALUES ('google',1,1,'{}','test')")
   f.app.db.run("UPDATE agents SET provider = 'google', model = 'demo' WHERE id = ?", f.agent.id)
   // The previous panel belonged to the fake provider, even before its first turn.
   const closed = await f.http(f.mediaPath + '/media', undefined, ADMIN, 'GET', 409)
@@ -751,4 +753,98 @@ test('only Electron main can mint a Gemini grant, without exposing the provider 
   assert.equal(sent.length, 4)
   assert.equal(sent.at(-1)!.options.signal?.aborted, true)
   assert.ok(!JSON.stringify(f.app.db.all('SELECT * FROM messages')).includes(issued))
+})
+
+test('model checks are main-only, accept Accessibility without video and never fan out on unknown metadata', async t => {
+  const f = await fixture(t, false)
+  const provider = f.agent.provider
+  const path = 'companion/models'
+  await f.http(path, undefined, ADMIN, 'GET', 403, '')
+  await f.http(path, undefined, f.phone, 'GET', 403)
+  const calls: string[] = []
+  t.mock.method(f.app.providers, 'models', async (id: string) => {
+    calls.push(id)
+    if (calls.length > 1) throw new Error('offline')
+    return [{ id: 'fake', tools: true, vision: false }]
+  })
+  const expected = { provider, model: 'fake', compatible: true, alternatives: [] }
+  assert.deepEqual(await f.http(path), expected)
+  assert.deepEqual(await f.http(path), expected)
+  assert.deepEqual(calls, [provider, provider])
+  await f.http('companion/sessions', { provider, model: 'fake' }, ADMIN, 'POST', 409)
+  await f.http('companion/sessions', { model: 'fake' }, ADMIN, 'POST', 400)
+  await f.http('companion/sessions', { provider, model: 'fake', context: 'secret' }, ADMIN, 'POST', 400)
+  f.app.agents.update(f.agent.id, { model: 'not-the-model-shown' })
+  await f.http('companion/sessions', {}, ADMIN, 'POST', 409)
+})
+
+test('incompatible defaults cannot dispatch; a selected tool model is scoped to a fresh private panel only', async t => {
+  const f = await fixture(t)
+  const provider = f.agent.provider
+  const selected = { provider, model: 'window' }
+  const foreign = { provider: 'deepseek', model: 'other' }
+  // Enable an additional provider without contacting it. All catalogs, tools and replies are local fixtures.
+  f.app.db.run("INSERT OR REPLACE INTO providers (id,enabled,has_key,extra,updated_at) VALUES ('deepseek',1,1,'{}','test')")
+  let tools = true
+  t.mock.method(f.app.providers, 'models', async (id: string) => {
+    if (id === foreign.provider) return [{ id: 'other', tools: true }]
+    assert.equal(id, provider)
+    return [{ id: 'fake', tools: false, vision: true }, { id: 'unknown' }, { id: 'window', tools, vision: false },
+      { id: 'window', tools }, { id: 'bad\nname', tools: true }]
+  })
+  const rooms = () => f.app.db.get<{ n: number }>('SELECT count(*) AS n FROM conversations')?.n
+  const before = rooms()
+  await f.http('companion/sessions', selected, ADMIN, 'POST', 409)
+  assert.deepEqual(await f.http('companion/models'), {
+    provider, model: 'fake', compatible: false, alternatives: [selected, foreign],
+  })
+  await f.http('companion/sessions', {}, ADMIN, 'POST', 409)
+  await f.http('companion/sessions', { provider, model: 'unknown' }, ADMIN, 'POST', 409)
+  await f.http('companion/sessions', { provider: 'local', model: 'window' }, ADMIN, 'POST', 409)
+  tools = false
+  await f.http('companion/sessions', selected, ADMIN, 'POST', 409)
+  assert.equal(rooms(), before)
+  tools = true
+  await f.http('companion/sessions/' + f.id + '/media', undefined, ADMIN, 'GET', 409)
+  await f.send('guide')
+  await f.done()
+  assert.equal(f.requests.length, 0)
+  const { id } = await f.http('companion/sessions', selected)
+  assert.notEqual(id, f.id)
+  assert.equal(f.app.conversations.get(id).incognito, true)
+  assert.equal(f.app.conversations.messages(id).length, 0)
+  const media = await f.http('companion/sessions/' + id + '/media')
+  assert.deepEqual({ provider: media.provider, model: media.model, vision: media.vision }, { ...selected, vision: false })
+  await f.http('conversations/' + id + '/messages', { companion: 'guide', text: 'Solo esta pantalla' })
+  await until(() => !f.app.runtime.isRunning(id))
+  assert.equal(f.requests.length, 1)
+  assert.equal(f.requests[0]?.model, 'window')
+  assert.equal(f.app.agents.main()?.model, 'fake')
+  assert.ok(!JSON.stringify(f.requests[0]?.messages).includes('Mira esta ventana'))
+  f.app.agents.update(f.agent.id, { model: 'changed' })
+  f.app.agents.update(f.agent.id, { model: 'fake' })
+  await f.http('conversations/' + id + '/messages', { companion: 'guide', text: 'Stop' }, ADMIN, 'POST', 409)
+  assert.equal(f.requests.length, 1)
+})
+
+test('a disconnected default can use a connected provider without sending old context or surviving a key change', async t => {
+  const f = await fixture(t)
+  const provider = f.agent.provider
+  const selected = { provider, model: 'fake' }
+  f.app.agents.update(f.agent.id, { provider: 'disconnected', model: 'missing' })
+  const expected = { provider: 'disconnected', model: 'missing', compatible: false, alternatives: [selected] }
+  assert.deepEqual(await f.http('companion/models'), expected)
+  await f.app.providers.configure(provider, { enabled: false })
+  await f.app.providers.configure(provider, { enabled: true })
+  await f.http('companion/sessions', selected, ADMIN, 'POST', 409)
+  assert.deepEqual(await f.http('companion/models'), expected)
+  const { id } = await f.http('companion/sessions', selected)
+  const path = 'conversations/' + id + '/messages'
+  await f.http(path, { companion: 'guide', text: 'New room' })
+  await until(() => !f.app.runtime.isRunning(id))
+  assert.equal(f.requests.length, 1)
+  assert.equal(f.app.agents.main()?.provider, 'disconnected')
+  await f.app.providers.configure(provider, { enabled: true })
+  assert.equal((await f.http(path, { companion: 'guide', text: 'Change' }, ADMIN, 'POST', 409)).code, 'companion_destination_changed')
+  assert.equal(f.requests.length, 1)
 })

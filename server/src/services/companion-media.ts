@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto'
 import type { App } from '../app.ts'
 import type { Agent } from '../agents/agents.ts'
 import { isCompanion } from '../agents/companion.ts'
-import { withHers } from '../agents/relief.ts'
+import { changedCompanionModel as changed } from './companion-models.ts'
+import { withHers, type Choice } from '../agents/relief.ts'
 import { say } from '../i18n/index.ts'
 import { detectStoredSecret } from '../memory/memory.ts'
 import type { ChatMessage } from '../providers/types.ts'
@@ -35,7 +36,7 @@ interface Stream {
 const sessions = new WeakMap<App, Map<string, Stream>>()
 // Unlike a frame token, a room may contain private AX text and previous replies across stops.
 // Pin the recipient on opening and never migrate that history, even after switching back.
-type Destination = { provider: string; model: string; setup: number; revoked?: boolean }
+type Destination = Choice & { setup: number; override?: Choice & { setup: number }; revoked?: boolean }
 const destinations = new WeakMap<App, Map<string, Destination>>()
 export function forgetCompanionDestination(app: App, id?: string) {
   if (id === undefined) destinations.delete(app)
@@ -47,7 +48,6 @@ const BASE64_LENGTH = Math.ceil(JPEG_BYTES / 3) * 4
 export const COMPANION_FRAME_BODY = BASE64_LENGTH + 1024
 const unavailable = () => new UserError(say('computer.companionUnavailable'), 409)
 const invalid = () => new UserError(say('computer.companionFrame'), 400)
-const changed = () => new UserError(say('computer.companionDestination'), 409, 'companion_destination_changed')
 
 function clearSample(stream: Stream) {
   if (stream.sample) clearTimeout(stream.sample.timer)
@@ -94,22 +94,24 @@ function recipient(app: App, id: string) {
   return companionDestination(app, id, agent)
 }
 
-export function companionDestination(app: App, id: string, agent: Agent) {
+export function companionDestination(app: App, id: string, agent: Agent, selection?: Choice) {
   const target = withHers(app, agent)
   const { provider, model } = target
   const setup = app.providers.setup(provider)
   let rooms = destinations.get(app)
   if (!rooms) destinations.set(app, rooms = new Map())
   const previous = rooms.get(id)
-  if (!previous) rooms.set(id, { provider, model, setup })
-  else if (previous.revoked || previous.provider !== provider || previous.model !== model || previous.setup !== setup) {
+  const override = previous?.override ?? (selection && { ...selection, setup: app.providers.setup(selection.provider) })
+  if (!previous) rooms.set(id, { provider, model, setup, override })
+  else if (selection || previous.revoked || previous.provider !== provider || previous.model !== model || previous.setup !== setup ||
+      (override && app.providers.setup(override.provider) !== override.setup)) {
     if (!previous.revoked) {
       previous.revoked = true
       app.runtime.stop(id)
     }
     throw changed()
   }
-  return target
+  return override ? { ...target, provider: override.provider, model: override.model } : target
 }
 
 /** Revoke in-flight requests and delayed approvals, including during a quick change and change back. */
@@ -128,9 +130,10 @@ export function assertCompanionTurn(app: App, id: string) {
   if (screen(app) === 'private') throw unavailable()
 }
 
-/** Shared prerequisite for local microphone input. It does not depend on sharing a display. */
-export function assertCompanionInput(app: App, id: string) {
-  recipient(app, id)
+/** Local chat dictation requires an unlocked desktop, without requiring permission to operate apps. */
+export function assertMicrophoneInput(app: App, id: string | null) {
+  if (id !== null) recipient(app, id)
+  else if (app.host !== 'app' || !app.realMac || app.runtime.isClosing() || app.runtime.isPaused()) throw unavailable()
   if (screen(app) !== 'ready') throw unavailable()
 }
 
@@ -150,6 +153,7 @@ export async function companionMedia(app: App, id: string): Promise<Media> {
   active.set(id, { media, controller: new AbortController() })
   try {
     const info = await app.providers.modelInfo(provider, model)
+    if (info?.tools === false) throw changed()
     media.vision = info?.vision === true
     checked(app, id, media.token)
     if (provider === 'google' && !app.providers.google.session().signedIn) {

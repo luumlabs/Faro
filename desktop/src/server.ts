@@ -7,6 +7,7 @@ import { app, systemPreferences } from 'electron'
 import type WebSocket from 'ws'
 import { dialLocal } from './bridge-socket'
 import { findNode, loginPath, paths } from './paths'
+import { CHAT_SPEECH_PATH } from './chat-dictation'
 import { serverArgs, serverEnv } from './launch-guard'
 import { provenSocket, requestOn } from './server-proof'
 import { newerDataFailure, pidFileText, readPidFile, RotatingLog, scrubOldLines } from './server-files'
@@ -381,7 +382,7 @@ export class ServerProcess {
         authorization: `Bearer ${this.tokens.admin}`,
         accept: 'application/json',
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...((path.startsWith('/api/companion/') || (method === 'POST' && /^\/api\/conversations\/cmp_[\w-]+\/messages$/.test(path))) ? {
+        ...((path.startsWith('/api/companion/') || (method === 'POST' && (path === CHAT_SPEECH_PATH || /^\/api\/conversations\/cmp_[\w-]+\/messages$/.test(path)))) ? {
           'x-faro-companion': createHmac('sha256', this.tokens.strong).update('faro:companion:v1').digest('hex'),
         } : {}),
         ...(strong ? { 'x-faro-strong': this.tokens.strong } : {}),

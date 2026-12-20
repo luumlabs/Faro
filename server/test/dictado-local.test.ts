@@ -348,6 +348,21 @@ function macHelper(t: any) {
   return () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [])
 }
 
+test('installed Parakeet wins in automatic Mac dictation without overriding a user choice or server base', () => {
+  const voice = { stt: { engine: 'auto' }, tts: { engine: 'auto' } }
+  const db = { setting: () => voice } as any
+  const providers = { list: () => [{ id: 'groq', enabled: true, configured: true }] } as any
+  const models = (model: string) => ({ ready: () => model === 'parakeet', transcribe: async () => ({ text: '', lang: '' }) })
+  const mac = new Media(db, providers, models, true)
+  assert.equal(mac.sttNow()?.engine, 'parakeet')
+  assert.equal(mac.engines('openai').stt, 'parakeet')
+  assert.equal(new Media(db, providers, models, false).sttNow()?.engine, 'groq')
+  for (const engine of ['groq', 'mac']) {
+    voice.stt.engine = engine
+    assert.equal(mac.sttNow()?.engine, engine)
+  }
+})
+
 test('«auto» never is SenseVoice: installed or not, Faro picks what it picked before', (t) => {
   macHelper(t)
   for (const ready of [true, false]) {

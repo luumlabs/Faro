@@ -248,7 +248,7 @@ export class App {
     this.mcp = new McpHub(this.db, this.secrets, this.runtimes, () => protonSetup(this).connectorEnv())
     // A Pass-linked login in the Cofre trusts the same pass-cli Proton's setup does (after a brew upgrade, too).
     this.vault.passTrust = (secret) => protonSetup(this).passTrust(secret)
-    this.media = new Media(this.db, this.providers, (model) => localStt(this, undefined, model))
+    this.media = new Media(this.db, this.providers, (model) => localStt(this, undefined, model), this.host === 'app')
     this.plugins = new Plugins(this.db, options.dataDir)
     this.previews = new LinkPreviews(join(options.dataDir, 'previews'), {
       fetch: (url, init, size) => safeFetch(url, init, size, target => !this.storeWeb || !directLinkOnly(target)),

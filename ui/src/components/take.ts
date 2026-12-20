@@ -115,6 +115,8 @@ export function takeIsFull(samples: number, rate: number, seconds = MAX_TAKE_SEC
 export interface Take {
   audio: string
   seconds: number
+  /** A local stream was interrupted. A different decoder must never be tried automatically. */
+  manualRetry?: true
 }
 
 /**
@@ -192,7 +194,9 @@ export function parkTake(view: string, take: Take, until: number, now = Date.now
   }, until - now)
   // Where timers hold a process open (the tests), this one does not.
   ;(timer as { unref?: () => void }).unref?.()
-  parked.set(view, { take: { audio: take.audio, seconds: take.seconds }, until, timer })
+  const saved: Take = { audio: take.audio, seconds: take.seconds }
+  if (take.manualRetry) saved.manualRetry = true
+  parked.set(view, { take: saved, until, timer })
 }
 
 /** Takes it back (it is no longer set aside), unless its time has passed. */

@@ -131,5 +131,6 @@ export function useLiveDictation(options: Options) {
     })
   }, [stop])
 
-  return { listening, transcribing, level, toggle, stop }
+  const holdInput = useCallback((hold: boolean) => current.current?.recorder.holdInput(hold), [])
+  return { listening, transcribing, level, toggle, stop, holdInput }
 }

@@ -69,13 +69,19 @@ También puedes abrir el panel desde **Ajustes → Esta Mac**. Arrástralo por e
    vuelve a abrir el panel para empezar una sesión aparte.
 4. Pulsa **⌘D** con el panel activo para hablar, con o sin vídeo. Faro puede mostrar lo que entiende
    mientras hablas, interrumpir un paso y esperar la frase completa antes de ejecutar la corrección.
-   Usa Parakeet si está instalado, el reconocimiento local de Apple si está disponible o dictado por frases.
-   En directo, el micro se apaga tras ocho minutos sin reconocer voz. Puedes silenciarlo con **⌘D**.
+   Usa por defecto Parakeet una vez instalado, o el reconocimiento de Apple o el dictado por frases cuando haga falta.
+   Deja el micrófono encendido para oír la respuesta. El botón del altavoz silencia la lectura.
+   Mientras Faro habla, la entrada se pausa para evitar el eco. Pulsa **⌘D** para interrumpir y volver a hablar.
+   Si lo pulsas mientras escucha, se silencia el micro. En directo se apaga tras ocho minutos sin reconocer voz.
 5. Si usas un modelo visual de Google con clave de API, puedes elegir **Usar Gemini Live**. Mientras el micro
    esté encendido, Google recibirá el audio y una secuencia de imágenes. Puede tener coste. En **Guíame** oirás
    pistas de voz. El modelo habitual del panel recibe las instrucciones transcritas y controla las herramientas.
 6. **Detener** o **Esc dos veces** en un segundo interrumpe el trabajo y la captura. No deshace acciones
-   completadas. Recoger el panel apaga la captura y deja el botón de parada accesible. **×** cierra la sesión.
+   completadas. Si usas solo voz, puedes seguir hablando con el panel recogido. Si compartes pantalla, recogerlo detiene el vídeo y el audio. **×** cierra la sesión.
+
+El panel usa tu modelo conectado. La voz funciona por separado, así que el modelo no necesita admitir audio.
+Si falta la conexión o el modelo declara que no admite herramientas, Faro te ofrece modelos compatibles
+de tus servicios conectados cuando los haya. Tu elección solo afecta a este panel. El chat principal conserva su modelo.
 
 Accesibilidad permite leer y manejar los controles. Grabación de pantalla permite capturar imágenes. Antes
 de compartir, oculta datos privados y avisos. Para mantener el contenido en la Mac, elige un modelo local.
@@ -214,12 +220,13 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   compatible con OpenAI (whisper.cpp, speaches) o el reconocimiento de macOS en el propio equipo (`native/voice`). Para
   hablar: Venice (Kokoro), OpenAI, un servidor local (Kokoro-FastAPI) o las voces de la Mac; y Groq (Orpheus), solo en
   inglés y solo si eliges su voz.
+- **Vista previa en directo.** Instalar Parakeet activa el dictado en directo en el chat de la Mac y en Faro en pantalla.
+  En el chat, las palabras provisionales dejan intacto tu borrador. El dictado automático da prioridad a Parakeet si está instalado y respeta tu selección manual.
 - **Dictado en la Mac.** En *Ajustes › Cómo trabajo* puedes instalar el modelo Parakeet (670 MB): lo que dices se
   transcribe en tu Mac y no sale de ella, y el iPhone y el iPad lo usan también. Entiende español e inglés, y otros
   idiomas europeos, con su puntuación, y sabe solo en cuál hablas. Un modelo anterior, SenseVoice (240 MB; inglés,
   chino, japonés, coreano y cantonés, sin español), sigue funcionando donde esté instalado. Faro baja solo los archivos
-  fijados de cada modelo, comprueba el tamaño y el SHA-256 de cada uno, y cada dictado corre en un proceso propio, en
-  su caja y sin red.
+  fijados de cada modelo, comprueba el tamaño y el SHA-256 de cada uno, y ejecuta el reconocimiento en un proceso aislado sin acceso a la red.
 - **Imágenes**: `image_generate` con Venice, OpenAI o un servidor local. Las gráficas, las tablas y las diapositivas
   las dibuja la interfaz.
 - **Adjuntos**: PDF, Word y parecidos (`.docx`, `.doc`, `.odt`, `.rtf`), hojas de cálculo (`.xlsx`, `.csv`, `.tsv`),
