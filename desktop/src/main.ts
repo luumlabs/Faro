@@ -1035,6 +1035,18 @@ function registerIpc() {
       return repairPane(which)
     })
   }
+  // An explicit microphone start takes the audio focus from the other Faro windows.
+  // No audio, conversation identifiers or transcripts cross this boundary. The panel can
+  // keep listening while other applications have focus, until another Faro input starts.
+  ipcMain.handle('faro:claimVoice', e => {
+    if (!isFaroPage(e) || quitting || !BrowserWindow.fromWebContents(e.sender)?.isVisible()) return false
+    if (!isAppWindow(e)) dictation?.close()
+    if (companion?.contents && e.sender !== companion.contents) void companion.command('mute').catch(() => {})
+    for (const peer of [live(win), live(quick), companion?.contents]) {
+      if (peer && peer !== e.sender && !peer.isDestroyed()) peer.send('faro:voiceTaken')
+    }
+    return true
+  })
   ipcMain.handle('faro:askMicrophone', async (e) => {
     if (!isFaroPage(e)) throw new Error('No permitido')
     if (process.platform !== 'darwin') return true
@@ -1128,9 +1140,6 @@ function registerIpc() {
   })
   ipcMain.handle('faro:companion', (e, name: string, data: unknown) => {
     if (!isFaroPage(e) || !companion || e.sender !== companion.contents) throw new Error('No permitido')
-    // Cancel any in-flight read-aloud as well as audio already playing. Never raise
-    // the main window or let its reply become a spoken instruction for this panel.
-    if (name === 'voice' && shellReady) sendCommand('stopReading')
     return companion.command(name, data)
   })
   ipcMain.on('faro:quickHide', (e) => {

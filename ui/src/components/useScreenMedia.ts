@@ -3,7 +3,7 @@ import { codeInChat } from '../../../shared/code-given.ts'
 import { spoken } from '../../../shared/dictation.ts'
 import { draftMayHoldSecret } from '../../../shared/vault-chat.ts'
 import { Recorder } from '../api/voice.ts'
-import { VoiceWav } from '../api/voice-pcm.ts'
+import { nextPcmBatch, VoiceWav } from '../api/voice-pcm.ts'
 import { locale, t } from '../i18n/index.ts'
 import { privateDictation } from './private-input.ts'
 import { useLiveDictation } from './useLiveDictation.ts'
@@ -39,10 +39,14 @@ interface Options {
 interface Input {
   key: string
   onReady?: () => void
+  onFallback?: () => void
+  segmented?: (samples: Uint8Array) => void
   recorder?: Recorder
   speaker?: AudioContext
   offset: number
   correcting?: Promise<unknown>
+  dispatch?: Promise<void>
+  pending: number
 }
 
 /** One sink per direct audio connection. Never let old replies play after a correction. */
@@ -76,15 +80,15 @@ export function useScreenMedia(options: Options) {
   const [state, setState] = useState<'off' | 'starting' | 'listening'>('off')
   const [partial, setPartial] = useState('')
   const [level, setLevel] = useState(0)
-  const fallback = useLiveDictation({ conversationId: options.id || undefined, onPhrase: options.onPhrase, onError: options.onError })
+  const fallback = useLiveDictation({ conversationId: options.id || undefined, onInput: options.onInput, onPhrase: options.onPhrase, onError: options.onError })
   const stopFallback = fallback.stop
   const fallbackStart = useRef(fallback.toggle)
   useLayoutEffect(() => { fallbackStart.current = fallback.toggle })
   const mute = useCallback(() => {
     const mic = current.current
     current.current = null
-    if (mic) mic.onReady = undefined
-    mic?.recorder?.cancel()
+    if (mic) mic.onReady = mic.onFallback = undefined
+    if (!mic?.segmented) mic?.recorder?.cancel()
     void mic?.speaker?.close().catch(() => {})
     if (mic) void command('mute').catch(() => {})
     stopFallback()
@@ -140,7 +144,7 @@ export function useScreenMedia(options: Options) {
     if (current.current || listening) return mute()
     if (picture !== 'off' && picture !== 'live') return
     const key = crypto.randomUUID()
-    const input: Input = { key, offset: 0 }
+    const input: Input = { key, offset: 0, pending: 0 }
     current.current = input
     if (cloud && options.guide) input.speaker = new AudioContext()
     // Begin local capture with the keypress. A cold recognizer can take a second to open.
@@ -152,7 +156,7 @@ export function useScreenMedia(options: Options) {
     const flush = () => {
       if (!ready || !here() || sending || !queue.length) return
       sending = true
-      const samples = queue.shift()
+      const samples = nextPcmBatch(queue)
       void command('pcm', { key, samples }).then(ok => {
         sending = false
         if (!ok) fail()
@@ -162,13 +166,14 @@ export function useScreenMedia(options: Options) {
     const begin = () => {
       const recorder = input.recorder = new Recorder(options.id, rate => new VoiceWav(rate, samples => {
         if (!here()) return
+        if (input.segmented) return input.segmented(samples)
         if (queue.length >= (ready ? 100 : 400)) return fail()
         queue.push(samples)
         flush()
       }), true)
       let next = 0
       void recorder.start((rms, seconds) => {
-        if (seconds < next || !here()) return
+        if (input.segmented || seconds < next || !here()) return
         next = seconds + 0.06
         setLevel(Math.min(1, Math.round(rms * 800) / 100))
       }, mute, fail).then(() => {
@@ -176,8 +181,25 @@ export function useScreenMedia(options: Options) {
         if (here() && ready) setState('listening')
       }).catch(err => { if (here()) report(t(err?.name === 'NotAllowedError' ? 'chat.sinMicrofono' : 'quick.microFailed')) })
     }
+    input.onFallback = () => {
+      if (!here() || cloud || ready || !input.recorder) return fail()
+      input.onReady = input.onFallback = undefined
+      setState('off')
+      setLevel(0)
+      fallbackStart.current({
+        recorder: input.recorder,
+        listen(receive) {
+          input.segmented = receive
+          for (const packet of queue.splice(0)) if (here()) receive(packet)
+        },
+        release() {
+          input.segmented = undefined
+          if (here()) current.current = null
+        },
+      })
+    }
     input.onReady = () => {
-      input.onReady = undefined
+      input.onReady = input.onFallback = undefined
       ready = true
       if (capturing) setState('listening')
       if (cloud) begin()
@@ -195,6 +217,11 @@ export function useScreenMedia(options: Options) {
     const hidden = () => { if (document.hidden) stop() }
     window.addEventListener('pagehide', stop)
     document.addEventListener('visibilitychange', hidden)
+    const release = host.onVoiceTaken?.(() => {
+      // Keep display sharing independent. Never rearm this microphone automatically.
+      latest.current.onInput()
+      mute()
+    })
     const off = host.onCompanionMedia?.(event => {
       const msg = event as StreamEvent
       if (msg.video && msg.key === video.current) {
@@ -204,12 +231,11 @@ export function useScreenMedia(options: Options) {
       }
       const mic = current.current
       if (!mic || msg.key !== mic.key || document.hidden) return
-      const here = () => current.current === mic
+      const here = () => current.current === mic && !document.hidden
       const fail = () => { if (here()) report(t('quick.microFailed')) }
-      if (msg.voice === 'fallback') {
-        mute()
-        fallbackStart.current()
-      } else if (msg.voice === 'idle') {
+      if (mic.segmented) return
+      if (msg.voice === 'fallback') mic.onFallback?.()
+      else if (msg.voice === 'idle') {
         mute()
         latest.current.onError(t('quick.idleMic'))
       } else if (msg.voice === 'failed') fail()
@@ -235,15 +261,22 @@ export function useScreenMedia(options: Options) {
           setPartial(text.slice(-160))
         } else {
           setPartial('')
+          if (!text) return
+          // A second final can beat both the stop acknowledgement and the previous send.
+          // Keep the fence until dispatch and preserve order without accumulating stale commands.
+          if (mic.pending >= 4) return fail()
+          mic.pending++
           const correcting = mic.correcting
-          mic.correcting = undefined
-          if (text) void Promise.resolve(correcting).then(() => {
-            if (here()) return latest.current.onPhrase(text)
-          }).catch(fail)
+          mic.dispatch = Promise.all([mic.dispatch, correcting]).then(() => {
+            if (!here()) return
+            if (mic.correcting === correcting) mic.correcting = undefined
+            return latest.current.onPhrase(text)
+          }).catch(fail).finally(() => { mic.pending-- })
         }
       }
     })
     return () => {
+      release?.()
       off?.()
       window.removeEventListener('pagehide', stop)
       document.removeEventListener('visibilitychange', hidden)
@@ -252,8 +285,8 @@ export function useScreenMedia(options: Options) {
   }, [options.id, stop, mute, report])
 
   const holdInput = useCallback((hold: boolean) => {
-    current.current?.recorder?.holdInput(hold)
-    fallback.holdInput(hold)
+    if (current.current?.segmented) fallback.holdInput(hold)
+    else current.current?.recorder?.holdInput(hold)
   }, [fallback.holdInput])
 
   return { holdInput, offer, picture, share, selectDisplay, display: offer?.choices.find(d => d.id === offer.selected)?.label, confirm, stop, mute, toggle, listening, cloud, partial,

@@ -103,17 +103,25 @@ export function nativeBin(name: string, sub: string, from = import.meta.dirname)
 }
 
 /** `say` reads the text from stdin, so a reply can never be taken as an option (-o, -f…). */
-function sayToFile(voice: string | undefined, file: string, text: string): Promise<void> {
+function sayToFile(voice: string | undefined, file: string, text: string, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted()
   return new Promise((resolvePromise, reject) => {
     const args = [...(voice ? ['-v', voice] : []), '--file-format=m4af', '--data-format=aac', '-o', file, '-f', '-']
     const child = spawn('/usr/bin/say', args, { stdio: ['pipe', 'ignore', 'pipe'] })
     let err = ''
-    const timer = setTimeout(() => child.kill('SIGKILL'), 120_000)
+    const kill = () => child.kill('SIGKILL')
+    const timer = setTimeout(kill, 120_000)
+    signal?.addEventListener('abort', kill, { once: true })
+    // A stopped process can close the pipe before it consumes the text. Wait for close
+    // before cleaning its directory or trying the default voice.
+    child.stdin.on('error', e => { err = e.message })
     child.stderr.on('data', (d) => (err += d))
-    child.on('error', reject)
+    child.on('error', e => { err = e.message })
     child.on('close', (code) => {
       clearTimeout(timer)
-      if (code === 0) resolvePromise()
+      signal?.removeEventListener('abort', kill)
+      if (signal?.aborted) reject(signal.reason)
+      else if (code === 0) resolvePromise()
       else reject(new Error(err.trim() || `say salió con ${code}`))
     })
     child.stdin.end(text)
@@ -537,7 +545,8 @@ export class Media {
   }
 
   /** Text to speech; returns playable audio. `onDevice`: read with the Mac's own voices (see transcribe). */
-  async speak(text: string, opts: { onDevice?: boolean } = {}): Promise<{ data: Buffer; mime: string }> {
+  async speak(text: string, opts: { onDevice?: boolean; signal?: AbortSignal } = {}): Promise<{ data: Buffer; mime: string }> {
+    opts.signal?.throwIfAborted()
     // The existing spoken length applies after cleaning, without rescanning malformed link prefixes.
     const clean = linkLabels(text
       .replace(/```[\s\S]*?```/g, ' ')
@@ -554,7 +563,10 @@ export class Media {
       const file = join(dir, 'speech.m4a')
       try {
         const voice = s.engine === 'mac' && s.voice ? s.voice : ttsDefault().mac!.voice
-        await sayToFile(voice, file, clean).catch(() => sayToFile(undefined, file, clean))
+        await sayToFile(voice, file, clean, opts.signal).catch(error => {
+          if (!voice || opts.signal?.aborted) throw error
+          return sayToFile(undefined, file, clean, opts.signal)
+        })
         return { data: readFileSync(file), mime: 'audio/mp4' }
       } finally {
         rmSync(dir, { recursive: true, force: true })
@@ -563,11 +575,13 @@ export class Media {
     const { base, key } = await this.endpoint(engine, s.url)
     const d = ttsDefault()[engine]!
     const request = async (input: string, format: 'mp3' | 'wav') => {
+      opts.signal?.throwIfAborted()
       const res = await fetch(`${base}/audio/speech`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
         body: JSON.stringify({ model: (s.engine === engine && s.model) || d.model, voice: (s.engine === engine && s.voice) || d.voice, input, response_format: format }),
-        signal: AbortSignal.timeout(90_000),
+        redirect: opts.onDevice ? 'error' : 'follow',
+        signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(90_000)]) : AbortSignal.timeout(90_000),
       })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))

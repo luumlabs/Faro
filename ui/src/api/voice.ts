@@ -53,9 +53,12 @@ interface Recording {
 export class Recorder {
   private ctx?: AudioContext
   private stream?: MediaStream
+  private held = false
+  private detachTracks?: () => void
 
   /** Keep capture and its sample clock alive, but feed silence while a local reply plays. */
   holdInput(hold: boolean) {
+    this.held = hold
     for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = !hold
   }
   private source?: MediaStreamAudioSourceNode
@@ -112,6 +115,13 @@ export class Recorder {
       if (context.state !== 'running') void context.resume().catch(() => undefined)
       let workletReady = false
       addCapture(context, () => { workletReady = true })
+      // Claim even when permission was granted earlier. If another window starts while
+      // this bridge call is pending, its cancellation must prevent a late microphone open.
+      if (platform === 'desktop' && window.faroDesktop?.claimVoice) {
+        const active = await window.faroDesktop.claimVoice()
+        if (this.ended) return
+        if (!active) throw new DOMException('', 'NotReadableError')
+      }
       // macOS's own question comes first until a take has started in this launch; after that it would only add a
       // round trip through the main process. While it is asked, the ⌥Space panel keeps its focus.
       if (platform === 'desktop' && !macGranted) {
@@ -138,6 +148,7 @@ export class Recorder {
         return
       }
       this.stream = stream
+      if (this.held) this.holdInput(true)
       // Attach as soon as the microphone delivers its stream. Waiting for a late module would discard the opening
       // syllable. Use one processor for the whole take so switching never drops or duplicates a sample.
       await this.listen(context, stream, workletReady, onFrame, onFull, onInterrupted, room)
@@ -162,6 +173,7 @@ export class Recorder {
     const tracks = stream.getAudioTracks()
     if (!tracks.length || tracks.every(track => track.readyState === 'ended')) throw new DOMException('', 'NotReadableError')
     for (const track of tracks) track.addEventListener('ended', interrupted, { once: true })
+    this.detachTracks = () => { for (const track of tracks) track.removeEventListener('ended', interrupted) }
     const source = this.source = context.createMediaStreamSource(stream)
     const rate = this.rate = context.sampleRate
     this.take = this.encode(rate)
@@ -178,6 +190,8 @@ export class Recorder {
       if (!this.take || this.ended || this.full || !data.length || tracks.every(track => track.muted || track.readyState === 'ended')) return
       const first = this.take.inputSamples === 0
       lastFrame = performance.now()
+      // Blocks already posted by the worklet can still arrive after the track was disabled.
+      if (this.held) data = new Float32Array(data.length)
       let sum = 0
       for (let i = 0; i < data.length; i += 8) sum += data[i]! * data[i]!
       const level = Math.sqrt(sum / Math.ceil(data.length / 8))
@@ -263,6 +277,8 @@ export class Recorder {
     this.ended = true
     clearTimeout(this.inputTimer)
     if (this.ctx) this.ctx.onstatechange = null
+    this.detachTracks?.()
+    this.detachTracks = undefined
     this.release?.()
     this.release = undefined
     this.askLast = undefined
@@ -332,18 +348,21 @@ export function prepareDictation(conversationId?: string): void {
 }
 
 /** `conversationId`: an incognito chat or an agent on a local model keeps the voice on the Mac (the server decides). */
-export async function transcribe(audio: string, conversationId?: string, signal?: AbortSignal): Promise<string> {
+export async function transcribe(audio: string, conversationId?: string, signal?: AbortSignal, onDevice = false): Promise<string> {
   const timeout = AbortSignal.timeout(DICTATION_RESPONSE_MS)
-  const body = { audio, mime: 'audio/wav', ...(conversationId ? { conversationId } : {}) }
+  const body = { audio, mime: 'audio/wav', ...(conversationId ? { conversationId } : {}), ...(onDevice ? { onDevice } : {}) }
   const r = await api().request<{ text: string }>('POST', '/api/voice/transcribe', body, {}, 'json', signal ? AbortSignal.any([signal, timeout]) : timeout)
   return r.text
 }
 
 // ── Spoken replies ──
 
-let current: { audio: HTMLAudioElement; url: string; key: string; done: () => void } | null = null
-/** Bumped by every `speak` and every `stopSpeaking`: an audio still on its way when it moves is never played. */
-let turn = 0
+interface Playback {
+  controller: AbortController
+  audible: boolean
+  release?: () => void
+}
+let current: Playback | undefined
 const listeners = new Set<(key: string | null) => void>()
 
 export function onSpeaking(cb: (key: string | null) => void): () => void {
@@ -358,15 +377,13 @@ function emit(key: string | null) {
 }
 
 export function stopSpeaking() {
-  // Also what has been asked for and has not arrived yet: it must not start after «stop».
-  turn++
-  if (!current) return
-  const { audio, url, done } = current
-  current = null
-  audio.pause()
-  URL.revokeObjectURL(url)
-  done()
-  emit(null)
+  const playback = current
+  if (!playback) return
+  current = undefined
+  // Stop a pending first piece or prefetch too, even between audio elements.
+  playback.controller.abort()
+  playback.release?.()
+  if (playback.audible) emit(null)
 }
 
 /**
@@ -377,53 +394,53 @@ export function stopSpeaking() {
  */
 export async function speak(text: string, key: string, conversationId?: string, onDevice = false) {
   stopSpeaking()
-  const mine = ++turn
   const pieces = speechChunks(text)
-  const make = (i: number) => api().blob('POST', '/api/voice/speak', { text: pieces[i], ...(conversationId ? { conversationId } : {}), ...(onDevice ? { onDevice } : {}) })
-  let coming: Promise<Blob> | undefined = pieces.length ? make(0) : undefined
+  if (!pieces.length) return
+  const mine: Playback = { controller: new AbortController(), audible: false }
+  current = mine
+  const make = (i: number) => api().blob('POST', '/api/voice/speak', {
+    text: pieces[i], ...(conversationId ? { conversationId } : {}), ...(onDevice ? { onDevice } : {}),
+  }, undefined, { signal: mine.controller.signal })
   try {
+    let coming: Promise<Blob> | undefined = make(0)
     for (let i = 0; i < pieces.length; i++) {
       const blob = await coming!
-      // Something else was asked for (or she stopped it) while this one was being made.
-      if (mine !== turn) return
-      // The next piece is made while this one plays.
+      if (current !== mine) return
       coming = i + 1 < pieces.length ? make(i + 1) : undefined
       coming?.catch(() => undefined)
+      const audio = new Audio()
       const url = URL.createObjectURL(blob)
-      const audio = new Audio(url)
       let broken = false
-      const ended = new Promise<void>((done) => {
-        current = { audio, url, key, done }
-        audio.onended = () => done()
-        // A piece that cannot be decoded ends the reading as a failure, never as «Parar» left with nothing playing.
-        audio.onerror = () => ((broken = true), done())
-        // Paused by the system (the app went to the background on iOS), not by Faro: the reading stops there.
-        audio.onpause = () => {
-          if (current?.audio === audio && !audio.ended) stopSpeaking()
+      const ended = new Promise<void>(done => {
+        const release = mine.release = () => {
+          mine.release = undefined
+          audio.onended = audio.onerror = audio.onpause = null
+          audio.pause()
+          URL.revokeObjectURL(url)
+          done()
         }
+        audio.onended = () => done()
+        audio.onerror = () => { broken = true; done() }
+        // A system pause (e.g. iOS moved to the background) ends the entire reading.
+        audio.onpause = () => { if (mine.release === release && !audio.ended) stopSpeaking() }
       })
-      if (i === 0) emit(key)
-      try {
-        await audio.play()
-      } catch (e) {
-        // Stopped or replaced before it could start (that already released it): not a failure.
-        if (current?.audio !== audio) return
-        throw e
+      audio.src = url
+      if (!mine.audible) {
+        mine.audible = true
+        emit(key)
       }
+      if (current !== mine) return
+      // Some web views leave play() pending when stopped before playback starts.
+      await Promise.race([audio.play(), ended])
       await ended
-      if (mine !== turn) return
+      if (current !== mine) return
       if (broken) throw new Error('audio')
-      URL.revokeObjectURL(url)
+      mine.release?.()
     }
   } catch (e) {
-    // It could not go on: what it held is released and nothing claims to be playing.
-    if (mine === turn) stopSpeaking()
+    if (current !== mine) return
     throw e
-  }
-  // Read to the end.
-  if (mine === turn) {
-    current = null
-    turn++
-    emit(null)
+  } finally {
+    if (current === mine) stopSpeaking()
   }
 }

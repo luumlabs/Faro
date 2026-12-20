@@ -7,15 +7,24 @@ import { prepareDictation, Recorder, transcribe } from '../api/voice.ts'
 import { VoicePhrases } from '../api/voice-phrases.ts'
 import { t } from '../i18n/index.ts'
 import { privateDictation } from './private-input.ts'
-import type { Take } from './take.ts'
+import { takeIsFull, type Take } from './take.ts'
 
 interface Options {
   conversationId: string | undefined
+  onInput?: () => void
   onPhrase: (text: string) => void
   onError: (message: string) => void
 }
 
+/** Local PCM already captured while live dictation checked availability. */
+interface Handoff {
+  recorder: Recorder
+  listen: (receive: (samples: Uint8Array) => void) => void
+  release: () => void
+}
+
 interface Session {
+  handoff?: Handoff
   recorder: Recorder
   upload: AbortController
   pending: string[]
@@ -37,6 +46,7 @@ export function useLiveDictation(options: Options) {
     current.current = null
     session.pending.length = 0
     session.upload.abort()
+    session.handoff?.release()
     session.recorder.cancel()
     setListening(false)
     setTranscribing(false)
@@ -54,18 +64,20 @@ export function useLiveDictation(options: Options) {
     }
   }, [options.conversationId, stop])
 
-  const toggle = useCallback(() => {
+  const toggle = useCallback((handoff?: Handoff) => {
     if (current.current) return stop()
     if (document.hidden) return
     const { conversationId } = latest.current
     if (!conversationId) return latest.current.onError(t('quick.despertando'))
 
-    const recorder = new Recorder(conversationId, rate => new VoicePhrases(rate, enqueue, () => {
+    const encode = (rate: number) => new VoicePhrases(rate, enqueue, () => {
+      if (here()) latest.current.onInput?.()
       // Recorder prewarms when input starts. A local worker serves just one WAV, so let it
       // start again while the next phrase is being spoken. No audio is sent with this hint.
       if (here() && !session.pending.length && recorder.capturedSeconds > 1) prepareDictation(conversationId)
-    }))
-    const session: Session = { recorder, upload: new AbortController(), pending: [], closing: false }
+    })
+    const recorder = handoff?.recorder ?? new Recorder(conversationId, encode)
+    const session: Session = { recorder, handoff, upload: new AbortController(), pending: [], closing: false }
     current.current = session
     setListening(true)
     const here = () => current.current === session && !document.hidden
@@ -112,21 +124,44 @@ export function useLiveDictation(options: Options) {
       if (session.pending.length >= 4) return fail(t('chat.noPudeEscribirLoQueDijiste'))
       if (session.pending.push(take.audio) === 1) void drain()
     }
-    const full = () => {
+    const full = (last: Take | null) => {
       if (!here()) return
       session.closing = true
-      const last = recorder.stop()
       setListening(false)
       setLevel(0)
       if (last) enqueue(last)
       if (!session.pending.length) stop()
     }
     let nextFrame = 0
-    void recorder.start((rms, seconds) => {
+    const frame = (rms: number, seconds: number) => {
       if (!here() || seconds < nextFrame) return
       nextFrame = seconds + 0.06
       setLevel(Math.min(1, Math.round(rms * 800) / 100))
-    }, full, () => fail(t('chat.microfonoInterrumpido'))).catch(error => {
+    }
+    if (handoff) {
+      // Both the buffered prefix and subsequent samples use the same 16 kHz PCM
+      // stream. No second permission request, gap or repeated first phrase.
+      const phrases = encode(16_000)
+      handoff.listen(bytes => {
+        if (!here() || session.closing) return
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+        const samples = new Float32Array(bytes.byteLength / 2)
+        let energy = 0
+        for (let i = 0; i < samples.length; i++) {
+          const value = view.getInt16(i * 2, true) / 32768
+          samples[i] = value
+          energy += value * value
+        }
+        const rms = Math.sqrt(energy / samples.length)
+        phrases.append(samples, rms)
+        if (takeIsFull(phrases.inputSamples, 16_000)) {
+          recorder.cancel()
+          full(phrases.finish())
+        } else frame(rms, phrases.inputSamples / 16_000)
+      })
+      return
+    }
+    void recorder.start(frame, () => { if (here()) full(recorder.stop()) }, () => fail(t('chat.microfonoInterrumpido'))).catch(error => {
       fail(t(error?.name === 'NotAllowedError' ? 'chat.sinMicrofono' : 'chat.microfonoInterrumpido'))
     })
   }, [stop])

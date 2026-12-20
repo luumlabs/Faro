@@ -371,21 +371,21 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // ── Voice & images ──
   // `conversationId`: dictating into, or reading aloud from, an incognito chat or an agent on a local model stays on
   // the Mac (services/side-providers.ts).
-  const voiceOnDevice = (body: any) => ({ onDevice: body.onDevice === true || (typeof body.conversationId === 'string' && !!staysOnMac(app, { conversationId: body.conversationId })) })
-  function dictationScope(body: { conversationId?: unknown }) {
+  function voiceScope(body: { conversationId?: unknown; onDevice?: unknown }) {
     if (body.conversationId !== undefined && typeof body.conversationId !== 'string') throw new UserError(say('http.jsonInvalido'))
-    // A deleted private conversation cannot turn a retry into an ordinary cloud dictation.
+    // A deleted private conversation cannot turn a retry or the next spoken sentence into a cloud request.
     const conversationId = body.conversationId === undefined ? undefined : app.conversations.get(body.conversationId).id
     const privacy = staysOnMac(app, { conversationId })
-    return { onDevice: !!privacy, allowExplicitExternal: privacy === 'local' }
+    const strictlyLocal = body.onDevice === true
+    return { onDevice: strictlyLocal || !!privacy, allowExplicitExternal: !strictlyLocal && privacy === 'local' }
   }
   on('POST', '/api/voice/prepare', ({ body }) => {
-    const scope = dictationScope(body)
+    const scope = voiceScope(body)
     void app.media.prepareDictation(scope).catch(() => {})
     return { ok: true }
   })
   on('POST', '/api/voice/transcribe', async ({ req, res, body }) => {
-    const scope = dictationScope(body)
+    const scope = voiceScope(body)
     const audio = Buffer.from(typeof body.audio === 'string' ? body.audio : '', 'base64')
     if (audio.length < 1000) throw new UserError(say('http.noSeEscuchoNada'))
     const language = typeof body.language === 'string' ? body.language : undefined
@@ -406,9 +406,23 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
       res?.off('close', cancel)
     }
   })
-  on('POST', '/api/voice/speak', async ({ body }) => {
-    const out = await app.media.speak(String(body.text ?? ''), voiceOnDevice(body))
-    return new Raw(out.data, out.mime)
+  on('POST', '/api/voice/speak', async ({ req, res, body }) => {
+    const { onDevice } = voiceScope(body)
+    const left = new AbortController()
+    const cancel = () => left.abort()
+    req.once('aborted', cancel)
+    res?.once('close', cancel)
+    try {
+      if (req.aborted || res?.destroyed) return null
+      const out = await app.media.speak(String(body.text ?? ''), { onDevice, signal: left.signal })
+      return new Raw(out.data, out.mime)
+    } catch (error) {
+      if (left.signal.aborted) return null
+      throw error
+    } finally {
+      req.off('aborted', cancel)
+      res?.off('close', cancel)
+    }
   })
   // Dictation on this Mac with SenseVoice (services/local-stt.ts): how it stands, and installing, cancelling and
   // removing it, from any of her apps like the rest of Ajustes. Installing answers at once; `voice.local` follows it.

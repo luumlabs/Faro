@@ -179,10 +179,11 @@ export const Composer = forwardRef<
     saveCodes?: () => Promise<boolean>
     onSend: (payload: Outgoing, spoken: boolean) => Promise<boolean>
     onStop: () => void
+    onVoiceStart?: () => void
     /** Over the field: the tray of what she picked or selected (chat/Tray.tsx). */
     tray?: ReactNode
   }
->(function Composer({ conversationId, viewKey = conversationId, olderDraft, incognito, agentName, running, locked, selected = true, reconnecting = false, saveCodes, onSend, onStop, tray }, ref) {
+>(function Composer({ conversationId, viewKey = conversationId, olderDraft, incognito, agentName, running, locked, selected = true, reconnecting = false, saveCodes, onSend, onStop, onVoiceStart, tray }, ref) {
   const viewActive = useContext(ViewActiveContext)
   const [text, setText] = useState('')
   const [images, setImages] = useState<Picked[]>([])
@@ -359,7 +360,8 @@ export const Composer = forwardRef<
   // set aside meanwhile, does not begin its time anew.
   const writingUntil = useRef(0)
   // The base this field was drawn for (components/take.ts): what it sets aside is for that base only.
-  const parkingBase = useRef(takesBase())
+  const audioBase = useStore(() => takesBase())
+  const parkingBase = useRef(audioBase)
   const voiceRequest = useRef(0)
   const sendTranscript = useRef<{ request: number; words: string } | null>(null)
   const voiceUpload = useRef<AbortController | null>(null)
@@ -438,6 +440,7 @@ export const Composer = forwardRef<
   }, [olderDraft, viewKey, conversationId, incognito, locked])
 
   useLayoutEffect(() => {
+    parkingBase.current = audioBase
     return () => {
       voiceRequest.current++
       clearVoiceSuspension()
@@ -471,7 +474,7 @@ export const Composer = forwardRef<
       clearTimeout(sentTimer.current)
       setSentPulse(false)
     }
-  }, [conversationId, viewKey, incognito, locked, dropVoiceRetry, clearVoiceSuspension, closeLiveVoice])
+  }, [conversationId, viewKey, incognito, locked, dropVoiceRetry, clearVoiceSuspension, closeLiveVoice, audioBase])
 
   // What she said here before the field went away is hers again: it waits as a take the link let down does, and is
   // written down by itself as soon as the link is up (writeWaiting). After the draft's effect above: its line stays.
@@ -824,6 +827,12 @@ export const Composer = forwardRef<
     setVoice('idle')
   }, [clearVoiceSuspension, closeLiveVoice])
 
+  // Taking the microphone in another Faro window is explicit cancellation. Never
+  // finish and auto-send the old take, nor park it to resume in this conversation.
+  useLayoutEffect(() => window.faroDesktop?.onVoiceTaken?.(() => {
+    if (recorder.current || voiceUpload.current) cancelVoice()
+  }), [cancelVoice])
+
   const cancelFromControl = useCallback(() => {
     // The microphone becomes focusable again after an in-flight transcription is cancelled.
     flushSync(cancelVoice)
@@ -946,6 +955,7 @@ export const Composer = forwardRef<
     }
     voiceRequest.current++
     returnToField.current = !mobileLayout || document.activeElement === field.current
+    onVoiceStart?.()
     stopSpeaking()
     if (waitsForLink.current && kept.current.heldIn(conversationId)) {
       // A take that waits for the link stays, with its time begun again: this one will follow it (withWaiting).
@@ -988,6 +998,7 @@ export const Composer = forwardRef<
             else setNote(t('chat.microfonoInterrumpido'))
             return
           }
+          if (local) partial.manualRetry = true
           kept.current.keep(withWaiting(partial), conversationId)
           // Without the link what was recorded waits for it; with it, she is offered to have it written down.
           if (!local && (noLink.current || waited)) waitForLink(undefined, noLink.current ? 'up' : waited || 'up')
@@ -1091,11 +1102,14 @@ export const Composer = forwardRef<
       const stream = liveVoice.current
       const done = await dictate(kept.current, take, where, async (audio, id) => {
         if (stream) {
-          const local = await stream.finish()
+          const local = await stream.finish().catch(error => {
+            if (stream.localOnly) take.manualRetry = true
+            throw error
+          })
           if (!here() || upload.signal.aborted) return ''
           if (local !== null) return local
         }
-        return transcribe(audio, id, upload.signal)
+        return transcribe(audio, id, upload.signal, take.manualRetry)
       }, here)
       if ('gone' in done || !here()) return
       const suspended = voiceSuspension.current
@@ -1109,7 +1123,7 @@ export const Composer = forwardRef<
         // without it. One that ran out of its time, or that the Mac refused, is offered for a retry by hand.
         // (Never past the time it had left, when it had waited before: another try does not begin that anew.)
         const within = (limit: number) => (until ? Math.min(until, limit) : limit)
-        if (neverArrived(done.failed)) { waitForLink(within(suspended?.until ?? Date.now() + linkWaitMs), suspended || noLink.current ? 'up' : 'back'); return }
+        if (!take.manualRetry && neverArrived(done.failed)) { waitForLink(within(suspended?.until ?? Date.now() + linkWaitMs), suspended || noLink.current ? 'up' : 'back'); return }
         const why = timedOut(done.failed) ? t('chat.dictadoTardo') : ownWords(done.failed, 'chat.noPudeEscribirLoQueDijiste')
         offerVoiceRetry(why, within(suspended?.until ?? Date.now() + retryAudioMs))
         return

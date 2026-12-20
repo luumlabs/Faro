@@ -1,5 +1,5 @@
 import type { DesktopBridge } from '../api/platform.ts'
-import { VoiceWav, type VoicePreview } from '../api/voice-pcm.ts'
+import { nextPcmBatch, VoiceWav, type VoicePreview } from '../api/voice-pcm.ts'
 import { guardOf, privateDictation } from '../components/private-input.ts'
 
 const maxPackets = 500 // 20 s at 40 ms each, including the desktop's 16 s cold-start deadline.
@@ -34,13 +34,7 @@ export function chatDictation(host: Pick<DesktopBridge, 'dictation' | 'onDictati
   const drain = async () => {
     try {
       while (!closed && queue.length) {
-        // A cold start can accumulate a few seconds. Catch up without hundreds of IPC round trips.
-        const packets = queue.splice(0, 6)
-        const samples = packets.length === 1 ? packets[0] : new Uint8Array(packets.reduce((n, p) => n + p.length, 0))
-        if (packets.length > 1) {
-          let offset = 0
-          for (const packet of packets) { samples.set(packet, offset); offset += packet.length }
-        }
+        const samples = nextPcmBatch(queue)
         if (await command({ op: 'pcm', key, samples }) !== true) { close(); return }
       }
     } catch {

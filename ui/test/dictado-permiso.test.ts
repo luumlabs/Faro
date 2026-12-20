@@ -37,7 +37,7 @@ test('a single live request captures on grant, cancellation closes late input, a
   const resumed = new Promise<void>(resolve => { enteredResume = resolve })
   const released = new Promise<void>(resolve => { releaseResume = resolve })
   let nextStream!: () => void
-  const track = Object.assign(new EventTarget(), { stop: () => { stopped++ }, muted: false })
+  const track = Object.assign(new EventTarget(), { stop: () => { stopped++ }, muted: false, enabled: true })
   const stream = { getTracks: () => [track], getAudioTracks: () => [track] }
   const media = { getUserMedia: () => new Promise<typeof stream>(resolve => {
     mediaRequests++
@@ -255,6 +255,34 @@ test('a single live request captures on grant, cancellation closes late input, a
   nextStream()
   await laterOpening
   later.stop()
+
+  const levels: number[] = []
+  const gated = new Recorder()
+  const gatedOpening = gated.start(level => levels.push(level), noop)
+  gated.holdInput(true)
+  nextStream()
+  await gatedOpening
+  assert.equal(track.enabled, false, 'a reading began while the microphone was opening')
+  processAudio(routeRate, new Float32Array(2048).fill(0.5))
+  gated.holdInput(false)
+  assert.equal(track.enabled, true)
+  processAudio(routeRate, new Float32Array(2048).fill(0.5))
+  assert.deepEqual(levels, [0, 0.5], 'already-buffered frames are silent during playback')
+  gated.stop()
+
+  let grant!: (granted: boolean) => void
+  const claimed = new Promise<boolean>(resolve => { grant = resolve })
+  const count = mediaRequests
+  Object.assign(window.faroDesktop, { claimVoice: () => claimed })
+  const stale = new Recorder()
+  const openingStale = stale.start(noop, noop)
+  stale.cancel()
+  grant(true)
+  await openingStale
+  assert.equal(mediaRequests, count, 'a late focus grant cannot restart a cancelled microphone')
+  Object.assign(window.faroDesktop, { claimVoice: async () => false })
+  await assert.rejects(new Recorder().start(noop, noop), { name: 'NotReadableError' })
+  assert.equal(mediaRequests, count)
 })
 
 /** voice.ts in a page of its own: an engine with or without AudioWorklet, and a microphone that answers at once. */

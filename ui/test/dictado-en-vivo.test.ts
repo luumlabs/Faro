@@ -54,6 +54,7 @@ async function panel(t: TestContext, send?: (text: string) => Promise<void>) {
   const errors: string[] = []
   const devices: Mic[] = []
   const prepared: string[] = []
+  let inputStarts = 0
   let refuse = false
   class Mic {
     input: VoicePhrases
@@ -96,7 +97,7 @@ async function panel(t: TestContext, send?: (text: string) => Promise<void>) {
   })
   let voice!: ReturnType<typeof useLiveDictation>
   function Panel({ id }: { id?: string }) {
-    voice = useVoice({ conversationId: id, onPhrase: text => { phrases.push(text); return send?.(text) }, onError: message => errors.push(message) })
+    voice = useVoice({ conversationId: id, onInput: () => { inputStarts++ }, onPhrase: text => { phrases.push(text); return send?.(text) }, onError: message => errors.push(message) })
     return null
   }
   const render = (id?: string) => act(async () => root.render(createElement(Panel, { id })))
@@ -104,6 +105,7 @@ async function panel(t: TestContext, send?: (text: string) => Promise<void>) {
   return {
     devices, uploads, phrases, errors, dom, render, prepared,
     get voice() { return voice },
+    get inputStarts() { return inputStarts },
     get mic() { return devices.at(-1)! },
     refuse() { refuse = true },
     toggle: () => act(async () => voice.toggle()),
@@ -122,6 +124,7 @@ test('hands-free corrections keep their order while working in another window', 
   await p.toggle()
   await act(async () => p.mic.play(0.2, 0.5))
   assert.equal(p.voice.level, 1)
+  assert.equal(p.inputStarts, 1, "speech cancels a pending reading before the first upload")
   await p.phrase()
   await act(async () => { p.dom.window.dispatchEvent(new FakeEvent('blur')) })
   await p.phrase()

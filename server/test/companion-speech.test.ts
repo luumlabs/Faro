@@ -80,7 +80,10 @@ async function fixture(t: TestContext) {
     return await response.json() as { text?: string; ready?: boolean }
   }
   const direct = (body: Record<string, unknown>, signal = new AbortController().signal) => companionSpeech(app, id, { key, ...body }, signal)
-  return { app, id, key, lock, send: request(path), chat: request('/api/voice/local/live'), direct, model, weights }
+  const voice = (route: 'speak' | 'transcribe', body: object, signal?: AbortSignal) => fetch('http://127.0.0.1:' + port + '/api/voice/' + route, {
+    method: 'POST', headers: { authorization: 'Bearer ' + admin, 'content-type': 'application/json' }, body: JSON.stringify(body), signal,
+  })
+  return { app, id, key, lock, send: request(path), chat: request('/api/voice/local/live'), direct, model, weights, voice }
 }
 
 test('panel speech requires Electron main, an unlocked private session and verified local weights', async t => {
@@ -234,4 +237,49 @@ test('chat and panel keep distinct microphone owners even with matching keys and
   await f.chat(sample, 409)
   f.app.media.chooseStt('parakeet')
   await f.chat(sample, 409)
+})
+
+test('voice retries preserve local scope and reject stale conversations before starting either decoder', async t => {
+  const { app, id, voice } = await fixture(t)
+  const contexts: unknown[] = []
+  app.media.speak = async (_text, scope) => {
+    contexts.push(scope?.onDevice)
+    return { data: Buffer.from('fixture'), mime: 'audio/wav' }
+  }
+  app.media.transcribe = async (_audio, _mime, _language, scope) => {
+    contexts.push([scope?.onDevice, scope?.allowExplicitExternal])
+    return 'synthetic'
+  }
+  const audio = Buffer.alloc(1500).toString('base64')
+  assert.equal((await voice('speak', { text: 'private', conversationId: id })).status, 200)
+  assert.equal((await voice('speak', { text: 'private', onDevice: true })).status, 200)
+  assert.equal((await voice('transcribe', { audio, onDevice: true })).status, 200)
+  assert.equal((await voice('transcribe', { audio, conversationId: id })).status, 200)
+  for (const action of ['speak', 'transcribe'] as const) {
+    for (const conversationId of ['missing', 123]) {
+      const result = await voice(action, { conversationId, audio, text: 'dropped' })
+      assert.ok(result.status >= 400 && result.status < 500)
+    }
+  }
+  assert.deepEqual(contexts, [true, true, [true, false], [true, false]])
+})
+
+test('closing the client while a reading is prepared cancels that synthesis', { timeout: 5000 }, async t => {
+  const { app, id, voice } = await fixture(t)
+  const began = Promise.withResolvers<void>()
+  const stopped = Promise.withResolvers<void>()
+  app.media.speak = async (_text, scope) => {
+    assert.ok(scope?.signal)
+    scope.signal.addEventListener('abort', () => stopped.resolve(), { once: true })
+    began.resolve()
+    await stopped.promise
+    scope.signal.throwIfAborted()
+    throw new Error('synthesis should be cancelled')
+  }
+  const controller = new AbortController()
+  const response = voice('speak', { text: 'cancel', conversationId: id }, controller.signal)
+  await began.promise
+  controller.abort()
+  await assert.rejects(response, { name: 'AbortError' })
+  await stopped.promise
 })

@@ -30,10 +30,10 @@ import { Thread } from '../chat/Thread.tsx'
 import { ActivityAnnouncements } from '../chat/ActivityAnnouncements.tsx'
 import { Tray, TrayContext, type TrayActions } from '../chat/Tray.tsx'
 import { pendingHandoff } from '../components/chat/steps.ts'
-import { readStretch, threadRows } from '../components/chat/thread.ts'
+import { spokenReply } from '../components/chat/spoken-reply.ts'
 import { loginComplete, loginPrefill, saveProblem, type LoginPrefill } from '../components/chat/vault-create.ts'
 import { returnBrowser, returnMac } from '../components/chat/live.ts'
-import { isMark, type ChatMessage } from '../components/chat/turn.ts'
+import { isMark } from '../components/chat/turn.ts'
 import { t, type Key } from '../i18n/index.ts'
 import { Icon } from '../ui/Icon.tsx'
 import { TopSlot } from '../ui/TopSlots.tsx'
@@ -57,11 +57,11 @@ const NOT_SAVED = { missing: 'chat.secretoFalta', changed: 'chat.secretoAhoraNo'
  */
 
 /** The desktop keeps its live conversation in memory. Mobile only remembers an authenticated pointer. */
-let remembered: { agentId: string; conversation: Conversation } | null = null
+let remembered: { clientEpoch: number; agentId: string; conversation: Conversation } | null = null
 
 function rememberChat(deviceId: string | undefined, agentId: string, conversation: Conversation) {
   if (platform !== 'mobile') {
-    remembered = { agentId, conversation }
+    remembered = { clientEpoch: getState().clientEpoch, agentId, conversation }
     return
   }
   if (!deviceId || deviceId !== chatDevice(getState().me)) return
@@ -74,9 +74,6 @@ function rememberChat(deviceId: string | undefined, agentId: string, conversatio
  * never what the browser says of a request that did not get through («Load failed», «The operation was aborted.»).
  */
 const failedWords = (e: unknown, fallback: Key) => (e instanceof ApiError && e.message ? e.message : t(fallback))
-
-/** Conversations whose last message she spoke: their answer is read aloud when it is done (if she wants that). */
-const spokenTo = new Set<string>()
 
 /**
  * Her message, held while the private form it opened is open (or the line under a whole login the Cofre took), for
@@ -123,9 +120,10 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   liveNow.current = live
   const agents = useStore((s) => s.agents)
   const name = useStore((s) => String(s.settings?.userName ?? '').trim())
-  const [agentId, setAgentId] = useState(() => remembered?.agentId ?? mainOf(agents)?.id ?? '')
+  const previous = remembered?.clientEpoch === getState().clientEpoch ? remembered : null
+  const [agentId, setAgentId] = useState(() => previous?.agentId ?? mainOf(agents)?.id ?? '')
   // Coming back, what she left is on screen at once (its messages are still in the store) while it is read again.
-  const [conversation, setConversation] = useState<Conversation | null>(() => remembered?.conversation ?? null)
+  const [conversation, setConversation] = useState<Conversation | null>(() => previous?.conversation ?? null)
   const [problem, setProblem] = useState('')
   const [sheet, setSheet] = useState(false)
   // A login she began to give while talking: its private form in the thread (a site and an address are kept here to
@@ -135,6 +133,29 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   loginNow.current = login
   const agent = agents.find((a) => a.id === agentId) ?? mainOf(agents)
   const id = conversation?.id
+  // Only a request spoken in this visible conversation can start automatic audio.
+  const voiceClient = useStore(s => s.clientEpoch)
+  const spokenTo = useRef(new Map<string, string>()).current
+  useLayoutEffect(() => {
+    const silence = () => {
+      spokenTo.clear()
+      stopSpeaking()
+    }
+    const hidden = () => { if (document.hidden) silence() }
+    const scene = (e: Event) => { if ((e as CustomEvent).detail?.foreground === false) silence() }
+    if (!selected || !id) return
+    const off = window.faroDesktop?.onVoiceTaken?.(silence)
+    window.addEventListener('pagehide', silence)
+    window.addEventListener('faro:scene', scene)
+    document.addEventListener('visibilitychange', hidden)
+    return () => {
+      off?.()
+      silence()
+      window.removeEventListener('pagehide', silence)
+      window.removeEventListener('faro:scene', scene)
+      document.removeEventListener('visibilitychange', hidden)
+    }
+  }, [id, selected, spokenTo, voiceClient])
   const shownId = useRef(id)
   shownId.current = id
   // For a message held for the link (api/held.ts): the conversation on screen now.
@@ -177,28 +198,31 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   const more = useStore((s) => (id ? !!s.reach[id]?.more : false))
   const [fetching, setFetching] = useState(false)
   /** How far from the end she was when she asked: the rows she was reading stay where they are when the earlier ones come in above. */
-  const fromEnd = useRef<number | null>(null)
+  const fromEnd = useRef<{ id: string; distance: number } | null>(null)
   const firstId = useStore((s) => (id ? s.messages[id]?.[0]?.id : undefined))
   const earlier = async () => {
     const el = scroller.current
     if (!id || !el || fetching) return
     follow.letGo()
-    fromEnd.current = el.scrollHeight - el.scrollTop
+    const request = { id, distance: el.scrollHeight - el.scrollTop }
+    fromEnd.current = request
     setFetching(true)
     try {
       await loadEarlier(id)
     } catch {
-      fromEnd.current = null
+      // Keep the current messages and allow another try.
     } finally {
-      setFetching(false)
+      if (fromEnd.current === request) setFetching(false)
     }
   }
   useLayoutEffect(() => {
     const el = scroller.current
-    if (!el || fromEnd.current === null) return
-    el.scrollTop = el.scrollHeight - fromEnd.current
+    const anchor = fromEnd.current
+    if (!anchor) return
+    if (el && anchor.id === id) el.scrollTop = el.scrollHeight - anchor.distance
     fromEnd.current = null
-  }, [firstId])
+    setFetching(false)
+  }, [id, firstId])
   // Nothing came (there was nothing before), or she went to another conversation meanwhile: no place is owed.
   useEffect(() => {
     if (!fetching) fromEnd.current = null
@@ -217,10 +241,11 @@ export function Faro({ selected = true }: { selected?: boolean }) {
    */
   const open = useCallback(async (toAgent: string, conversationId?: string, shown?: Conversation) => {
     const mine = ++attempt.current
+    const { clientEpoch } = getState()
     const deviceId = platform === 'mobile' ? chatDevice(getState().me) : undefined
     const saved = readMobileChat(deviceId)
     const restoring = saved && saved.agentId === toAgent && saved.conversationId === conversationId
-    const stillOpening = () => mine === attempt.current && (!deviceId || deviceId === chatDevice(getState().me))
+    const stillOpening = () => mine === attempt.current && getState().clientEpoch === clientEpoch && (!deviceId || deviceId === chatDevice(getState().me))
     const ahead = !restoring && shown && shown.id === conversationId && (shown.agentId || toAgent) === toAgent ? shown : null
     asked.current = conversationId
     setProblem('')
@@ -279,7 +304,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
         void open(saved.agentId, saved.conversationId)
       } else {
         if (saved) forgetMobileChat(saved.conversationId)
-        const back = remembered && list.some((a) => a.id === remembered!.agentId) ? remembered : null
+        const back = previous && list.some((a) => a.id === previous.agentId) ? previous : null
         const first = back?.agentId ?? mainOf(list)?.id
         if (first) void open(first, back?.conversation.id)
       }
@@ -288,8 +313,6 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     window.addEventListener('faro:open-conversation', onRequest)
     return () => {
       window.removeEventListener('faro:open-conversation', onRequest)
-      // A voice reading an answer does not follow her to another place.
-      stopSpeaking()
     }
   }, [open])
 
@@ -456,6 +479,8 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   const post = useCallback(
     async (payload: Outgoing, spoken: boolean) => {
       if (!id) return false
+      spokenTo.delete(id)
+      stopSpeaking()
       // What she says next ends the offer under a whole login the Cofre took: that message is no longer her last one.
       if (loginNow.current?.saved) setLogin(null)
       // A page or an app waits for a verification code and this can be nothing but one: it goes straight there, never
@@ -520,8 +545,9 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       if (choosingNow.current) return false
       follow.toEnd()
       void haptic('light')
-      if (spoken) spokenTo.add(id)
       const requestId = crypto.randomUUID()
+      if (spoken && selected && !document.hidden && getState().settings?.voiceAutoSpeak === true) spokenTo.set(id, requestId)
+      const disarm = () => { if (spokenTo.get(id) === requestId) spokenTo.delete(id) }
       // Written while the link is not confirmed (api/link.ts): its bubble says «Enviando…» while it waits for the link
       // and the fresh picture, then it goes once; not if a question that takes only its buttons came meanwhile, nor if
       // anything she had not seen is in front by then (heldHow). Its words wait in the field's draft meanwhile, so
@@ -530,13 +556,14 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       if (offer && !wait && !payload.images.length && !payload.files?.length && !payload.refs?.length) {
         how.resolveTopic = async () => {
           const decision = await chooseTopic(undefined, payload.text)
-          if (decision !== undefined) spokenTo.delete(id)
+          if (decision !== undefined) disarm()
           return decision
         }
       }
       if (how.hold || how.resolveTopic) keepUnsent(id, !!conversation?.incognito, payload.text, id, requestId)
       const ok = await sendMessage(id, { ...payload, requestId }, undefined, how)
       if (!ok) {
+        disarm()
         const failed = getState().messages[id]?.find((m) => m.failed && m.requestId === requestId)
         if (failed?.refused) {
           // The Mac refused these words: a question here takes only its buttons, and this screen did not know yet.
@@ -544,7 +571,6 @@ export function Faro({ selected = true }: { selected?: boolean }) {
           // are what she sees.
           dropLocal(id, failed.id)
           releaseUnsent(id, payload.text, requestId)
-          spokenTo.delete(id)
           void loadAsks()
           composer.current?.say(t('choiceCard.respuestaPrivada'))
         } else if (failed?.outdated && scopeNow.current === id && composer.current?.free()) {
@@ -552,14 +578,12 @@ export function Faro({ selected = true }: { selected?: boolean }) {
           // her words and attachments go back to the field, to send again with that before her. The draft keeps them
           // meanwhile (not released: a relaunch must not lose them).
           dropLocal(id, failed.id)
-          spokenTo.delete(id)
           composer.current?.say(t('chat.llegoAlgo'))
           return false
         } else if (failed?.fileRefusal) {
           // The Mac did not take one of the documents: trying again would end the same way. Its sentence is said,
           // the bubble leaves, and her words and attachments go back to the field so she can take that one out.
           dropLocal(id, failed.id)
-          spokenTo.delete(id)
           composer.current?.say(failed.fileRefusal)
           return false
         } else if (failed) {
@@ -575,7 +599,6 @@ export function Faro({ selected = true }: { selected?: boolean }) {
           // the time the link is back (deleted on the Mac meanwhile: the store let go of it, and of the bubble): no
           // bubble is left to say it did not go. Where the field is still the one she wrote in, her words go back to it
           // with one line.
-          spokenTo.delete(id)
           if (scopeNow.current === id && composer.current?.free()) {
             composer.current.say(t('chat.noSeEnvio'))
             return false
@@ -584,7 +607,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       }
       return true
     },
-    [id, conversation?.incognito, chooseTopic, offer, follow, heldHow],
+    [id, conversation?.incognito, chooseTopic, offer, follow, heldHow, selected, spokenTo],
   )
 
   /**
@@ -599,15 +622,15 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     if (!id || !was?.held || !liveNow.current) return
     loginNow.current = null
     setLogin(null)
-    const { payload, spoken, requestId } = was.held
+    const { payload, spoken, requestId = crypto.randomUUID() } = was.held
     follow.toEnd()
     void haptic('light')
-    if (spoken) spokenTo.add(id)
-    if (await sendMessage(id, { ...payload, plain: true, ...(requestId ? { requestId } : {}) })) return
+    if (spoken && selected && !document.hidden && getState().settings?.voiceAutoSpeak === true) spokenTo.set(id, requestId)
+    if (await sendMessage(id, { ...payload, plain: true, requestId })) return
+    if (spokenTo.get(id) === requestId) spokenTo.delete(id)
     const failed = getState().messages[id]?.find((m) => m.failed && m.plain && m.content === payload.text && !unsentPayload(m.id))
     if (failed?.refused) {
       dropLocal(id, failed.id)
-      spokenTo.delete(id)
       // A question here may take only its buttons now: its card is fetched so they are what she sees.
       void loadAsks()
       // Back only where it was opened: in another conversation it would save to another agent.
@@ -618,7 +641,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       // The bubble says it did not go; what it carried waits on this screen for «Reintentar» (never in the draft).
       rememberUnsent(failed.id, { text: payload.text, images: payload.images.map(({ mime, data }) => ({ mime, data })), files: payload.files, refs: payload.refs })
     }
-  }, [id, follow])
+  }, [id, follow, selected, spokenTo])
 
   // The tray (chat/Tray.tsx): what she points to goes to the field as chips, or leaves at once as her message.
   const sendNow = useRef(post)
@@ -641,7 +664,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     void api()
       .post(`/api/conversations/${id}/stop`)
       .catch(() => undefined)
-  }, [id])
+  }, [id, spokenTo])
 
   /** «Reintentar» under a turn that broke. */
   const retry = useCallback((conversationId?: string) => {
@@ -663,21 +686,24 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     if (!incognito && !conversation?.incognito && !conversation?.main && id && list && !list.some((m) => !m.hidden) && !(id in getState().running)) return composer.current?.focus()
     creating.current = true
     const mine = ++attempt.current
+    const { clientEpoch } = getState()
     const deviceId = platform === 'mobile' ? chatDevice(getState().me) : undefined
+    const stillCreating = () => mine === attempt.current && getState().clientEpoch === clientEpoch && (!deviceId || deviceId === chatDevice(getState().me))
     try {
       let c = await api().post<Conversation>(`/api/agents/${agent.id}/conversations`)
+      if (getState().clientEpoch !== clientEpoch) return
       if (incognito) {
         // Marked on the server before it is shown: if that fails there is no page, never an ordinary one in its place.
         c = await api().put<Conversation>(`/api/conversations/${c.id}/incognito`, { on: true })
         if (!c.incognito) throw new Error(t('chat.noPudeAbrirla'))
       }
-      if (mine !== attempt.current || (deviceId && deviceId !== chatDevice(getState().me))) return
+      if (!stillCreating()) return
       asked.current = c.id
       setConversation(c)
       rememberChat(deviceId, agent.id, c)
       await loadMessages(c.id)
     } catch (e) {
-      composer.current?.say(failedWords(e, 'chat.noPudeAbrirla'))
+      if (stillCreating()) composer.current?.say(failedWords(e, 'chat.noPudeAbrirla'))
     } finally {
       creating.current = false
     }
@@ -704,15 +730,16 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   const wasRunning = useRef<{ id?: string; running: boolean }>({ id, running: false })
   useEffect(() => {
     const prev = wasRunning.current
-    if (prev.id === id && prev.running && !running && id && spokenTo.delete(id) && getState().settings?.voiceAutoSpeak === true) {
-      const rows = threadRows((getState().messages[id] ?? []) as ChatMessage[], { running: false }).rows
-      const last = rows.findLast((r) => r.kind === 'agent')
-      const stretch = last?.kind === 'agent' ? last.stretches[last.stretches.length - 1] : undefined
-      const reading = stretch ? readStretch(stretch, id).reading : undefined
-      if (reading?.answer.trim()) void speak(reading.answer, reading.answerIds[0] ?? id, id).catch(() => undefined)
+    const request = id && spokenTo.get(id)
+    if (prev.id === id && prev.running && !running && id && request && selected && !document.hidden) {
+      const state = getState()
+      const reading = spokenReply(state.messages[id] ?? [], id, request)
+      if (reading !== 'waiting' && spokenTo.delete(id) && getState().settings?.voiceAutoSpeak === true) {
+        if (reading && !state.errors[id]) void speak(reading.answer, reading.answerIds[0] ?? request, id).catch(() => undefined)
+      }
     }
     wasRunning.current = { id, running }
-  }, [running, id])
+  }, [running, id, selected, spokenTo])
 
   // Her list is read ahead once the conversation settles (and after each turn, which may name it), so the name at the
   // top opens it whole, at once, even over the iPhone's network.
@@ -834,7 +861,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
               )}
             </div>
 
-            <Composer ref={composer} viewKey={id} olderDraft={conversation?.main && agent ? `trunk:${agent.id}` : undefined} conversationId={loaded ? id : undefined} incognito={!!conversation?.incognito} agentName={agentName} running={running} locked={locked} selected={selected} reconnecting={!live} saveCodes={saveCodes} onSend={post} onStop={stop} tray={<>
+            <Composer ref={composer} viewKey={id} olderDraft={conversation?.main && agent ? `trunk:${agent.id}` : undefined} conversationId={loaded ? id : undefined} incognito={!!conversation?.incognito} agentName={agentName} running={running} locked={locked} selected={selected} reconnecting={!live} saveCodes={saveCodes} onSend={post} onStop={stop} onVoiceStart={() => spokenTo.clear()} tray={<>
               {offer && <SessionSuggestion offer={offer} busy={choosing} choose={choice => void chooseTopic(choice)} />}
               <Needs scroller={scroller} namedAbove={namedAbove} />
               <Tray />

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { pendingNow } from '../api/asks.ts'
 import { FaroClient } from '../api/client.ts'
 import { resolveConnection } from '../api/platform.ts'
@@ -76,11 +76,9 @@ export function Companion() {
   const voiceActive = voice.listening || voice.transcribing
   const localReply = voiceActive && !(voice.cloud && mode === 'guide')
   const reply = useScreenReply({
-    id, enabled: localReply && !blocked && !error && status === 'idle',
+    id, enabled: localReply && !blocked && status === 'idle',
     busy: busy || view.writing || !!voice.partial,
-    // Voice corrections may be incorporated into the first turn. Match the last instruction, not its anchor.
-    request: messages?.findLast(m => m.role === 'user' && !m.queued)?.requestId,
-    answer: !view.failed ? view.answers.at(-1) : undefined, holdInput: voice.holdInput,
+    messages, failed: !!view.failed || !!error, holdInput: voice.holdInput,
     onFailure: () => setError(t('quick.readFailed')),
   })
   const endMedia = useCallback(() => { reply.cancel(); voice.stop() }, [reply.cancel, voice.stop])
@@ -220,15 +218,20 @@ export function Companion() {
     setStatus('idle')
     voice.toggle()
   }
-  useEffect(() => {
+  const shortcutMic = useEffectEvent(() => {
+    // Explain an unavailable mic immediately. Never queue a microphone start for later.
+    if (blocked || voice.connecting) setCompact(false)
+    else mic()
+  })
+  useLayoutEffect(() => {
     function shortcut(e: KeyboardEvent) {
-      if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey || e.key.toLowerCase() !== 'd' || e.isComposing) return
+      if (e.defaultPrevented || document.hidden || !e.metaKey || e.shiftKey || e.altKey || e.ctrlKey || e.key.toLowerCase() !== 'd' || e.isComposing) return
       e.preventDefault()
-      if (!e.repeat) mic()
+      if (!e.repeat) shortcutMic()
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  })
+  }, [])
 
   async function send(raw: string, byVoice = false) {
     const text = raw.trim()

@@ -9,7 +9,11 @@ const { WebSocketServer } = require('ws')
 const assert = require('node:assert/strict')
 const { setTimeout: wait } = require('node:timers/promises')
 
+// Run the same scenarios against the signed app's renderer and preload before distribution.
 const root = join(__dirname, '../..')
+const resources = process.env.FARO_TEST_MAC_APP && join(process.env.FARO_TEST_MAC_APP, 'Contents/Resources')
+const preload = resources ? join(resources, 'app.asar/dist/preload.cjs') : join(root, 'desktop/dist/preload.cjs')
+const page = resources ? join(resources, 'ui/index.html') : join(root, 'ui/dist/index.html')
 const profile = mkdtempSync(join(tmpdir(), 'faro-panel-test-'))
 app.setPath('userData', profile)
 app.dock?.hide()
@@ -60,7 +64,13 @@ async function run() {
   await new Promise(resolve => base.listen(0, '127.0.0.1', resolve))
   const serverUrl = 'http://127.0.0.1:' + base.address().port
   const sends = [], marks = []
-  let stops = 0, starts = 0, ended = 0, micKey, interrupted = 0, packets = 0
+  let stops = 0, starts = 0, ended = 0, micKey, interrupted = 0, packets = 0, claims = 0
+  ipcMain.handle('faro:claimVoice', (e, ...args) => {
+    assert.equal(e.sender, wc)
+    assert.deepEqual(args, [], 'no audio or identifiers in the focus signal')
+    claims++
+    return true
+  })
   ipcMain.handle('faro:askMicrophone', () => true)
   ipcMain.on('faro:bootstrap', e => { e.returnValue = { serverUrl, token: 'fixture', locale: 'en-US' } })
   ipcMain.handle('faro:companion', (_e, name, data) => {
@@ -84,7 +94,7 @@ async function run() {
     if (name === 'pcm') {
       assert.equal(data.key, micKey)
       assert.ok(data.samples instanceof Uint8Array)
-      assert.equal(data.samples.length, 1280)
+      assert.ok(data.samples.length >= 1280 && data.samples.length <= 6 * 1280 && data.samples.length % 1280 === 0)
       packets++
       return true
     }
@@ -104,7 +114,7 @@ async function run() {
     show: false, width: 516, height: 138, frame: false,
     webPreferences: {
       offscreen: true, backgroundThrottling: false, contextIsolation: true, sandbox: true,
-      nodeIntegration: false, preload: join(root, 'desktop/dist/preload.cjs'),
+      nodeIntegration: false, preload,
     },
   })
   const wc = pane.webContents
@@ -132,7 +142,7 @@ async function run() {
     source: role === 'user' ? 'mac' : 'agent', reasoning: '', hidden: false,
     ...(role === 'user' ? { requestId: sends.at(-1).requestId } : {}),
   } })
-  await pane.loadFile(join(root, 'ui/dist/index.html'), { hash: 'companion' })
+  await pane.loadFile(page, { hash: 'companion' })
   await until(() => js('!!document.querySelector(".os-models button")'))
   assert.match(await js('document.querySelector(".os-models").innerText'), /text-only/)
   assert.equal(await js('document.querySelector(".os-mic").disabled'), true)
@@ -206,11 +216,16 @@ async function run() {
     Object.defineProperty(document,'hidden',{value:false,configurable:true})
     const tone = new AudioContext(), oscillator = tone.createOscillator(), output = tone.createMediaStreamDestination()
     oscillator.connect(output); oscillator.start()
-    window.fixtureTrack = output.stream.getAudioTracks()[0]
-    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => output.stream })
-    document.querySelector(".os-mic").click()
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+      const stream = output.stream.clone()
+      window.fixtureTrack = stream.getAudioTracks()[0]
+      return stream
+    } })
+    window.shortcut = () => window.dispatchEvent(new KeyboardEvent('keydown', { key:'d', metaKey:true, bubbles:true, cancelable:true }))
+    window.shortcut()
   }`)
   await until(() => packets >= 2)
+  assert.equal(claims, 1)
   const before = sends.length
   const last = { conversationId: id, agentId, runId: 'run_voice' }
   emit({type:'run.started', ...last})
@@ -243,8 +258,10 @@ async function run() {
   message('user', 6, sends.at(-1).text)
   message('assistant', 7, 'The line is rising.')
   await until(() => js('!!document.querySelector(".os-wave[data-speaking]")'))
-  await js('document.querySelector(".os-talkback").click()')
+  await js('window.shortcut()')
   await until(() => js('window.fixtureTrack.enabled && !document.querySelector(".os-wave[data-speaking]")'))
+  assert.equal(pane.getSize()[1], 48)
+  await js('document.querySelector(".os-talkback").click()')
   wc.send('faro:companionMedia', {key:micKey, final:'And now?'})
   await until(() => sends.length === before+4)
   message('user', 8, sends.at(-1).text)
@@ -252,6 +269,16 @@ async function run() {
   await wait(170)
   assert.equal(replies.length, 2)
   console.log('PASS: selected model, compact conversation, one reading per spoken turn, echo gate, resume and silence')
+  const oldKey = micKey
+  wc.send('faro:voiceTaken')
+  await until(() => js('window.fixtureTrack.readyState === "ended" && !document.querySelector(".os-talkback")'))
+  wc.send('faro:companionMedia', { key:oldKey, final:'Discarded after switching to chat.' })
+  await wait(90)
+  assert.equal(claims, 1, 'the old microphone stays off until the next explicit start')
+  await js('window.shortcut()')
+  await until(async () => claims === 2 && micKey !== oldKey && await js('window.fixtureTrack.readyState === "live"'))
+  wc.send('faro:companionMedia', { key:oldKey, final:'Discarded after restart.' })
+  console.log('PASS: another window releases the microphone and a new shortcut starts a fresh capture')
   await js('document.querySelector(".os-mic").click()')
   wc.send('faro:companionMedia', {key:micKey, final:'Ignore this late instruction.'})
   await wait(130)

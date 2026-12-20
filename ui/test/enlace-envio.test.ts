@@ -433,5 +433,5 @@ test('held for a conversation the Mac deleted meanwhile: it does not go, and the
   }
   // No bubble is left to say it did not go: the view gives her words back to the field she wrote them in.
   const view = readFileSync(new URL('../src/views/Faro.tsx', import.meta.url), 'utf8')
-  assert.match(view, /\} else if \(\(how\.hold \|\| how\.patient\) && !getState\(\)\.messages\[id\]\?\.some\(\(m\) => m\.requestId === requestId\)\) \{\n(?:\s+\/\/[^\n]*\n)+\s+spokenTo\.delete\(id\)\n\s+if \(scopeNow\.current === id && composer\.current\?\.free\(\)\) \{\n\s+composer\.current\.say\(t\('chat\.noSeEnvio'\)\)\n\s+return false/)
+  assert.match(view, /\} else if \(\(how\.hold \|\| how\.patient\) && !getState\(\)\.messages\[id\]\?\.some\(\(m\) => m\.requestId === requestId\)\) \{\n(?:\s+\/\/[^\n]*\n)+\s+if \(scopeNow\.current === id && composer\.current\?\.free\(\)\) \{\n\s+composer\.current\.say\(t\('chat\.noSeEnvio'\)\)\n\s+return false/)
 })

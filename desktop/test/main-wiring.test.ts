@@ -113,3 +113,12 @@ test('every helper main launches from the bundle asks whether the bundle is stil
   assert.ok(setup.indexOf('placeIntact()', at('constructor()')) < at("spawn(paths.macctl()"), 'before macctl')
   assert.ok(setup.indexOf('placeIntact()', at("components(), 'Faro Validation.app'")) < at("spawn(join(fixture"), 'before the validation app')
 })
+
+test('voice focus belongs to visible Faro windows and only peers receive a payload-free cancellation', () => {
+  const focus = doors().find(d => d.channel === 'faro:claimVoice')?.code.join('\n')
+  assert.ok(focus)
+  assert.match(focus, /if \(!isFaroPage\(e\) \|\| quitting \|\| !BrowserWindow\.fromWebContents\(e\.sender\)\?\.isVisible\(\)\) return false/)
+  assert.match(focus, /if \(!isAppWindow\(e\)\) dictation\?\.close\(\)/)
+  assert.match(focus, /e\.sender !== companion\.contents\) void companion\.command\('mute'\)/)
+  assert.match(focus, /peer !== e\.sender && !peer\.isDestroyed\(\)\) peer\.send\('faro:voiceTaken'\)/)
+})

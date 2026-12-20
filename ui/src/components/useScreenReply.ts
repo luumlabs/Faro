@@ -1,20 +1,22 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { onSpeaking, speak, stopSpeaking } from '../api/voice.ts'
-import { guardOf } from './private-input.ts'
+import { spokenReply } from './chat/spoken-reply.ts'
+import type { ChatMessage } from './chat/turn.ts'
 
 interface Reply {
   id: string
   enabled: boolean
   busy: boolean
-  request?: string | null
-  answer?: string
+  messages?: ChatMessage[]
+  failed: boolean
   holdInput: (hold: boolean) => void
   onFailure: () => void
 }
 
 /** Only a spoken request in this microphone session can arm a reading. A reconnect, typed
  * follow-up or late model response must never start audio in an unattended panel. */
-export function useScreenReply({ id, enabled, busy, request, answer, holdInput, onFailure }: Reply) {
+export function useScreenReply({ id, enabled, busy, messages, failed, holdInput, onFailure }: Reply) {
+  const failedReading = useEffectEvent(onFailure)
   const [audible, setAudible] = useState(true)
   const [speaking, setSpeaking] = useState(false)
   const armed = useRef<string | undefined>(undefined)
@@ -52,16 +54,18 @@ export function useScreenReply({ id, enabled, busy, request, answer, holdInput, 
 
   useLayoutEffect(() => {
     if (!enabled || !audible || document.hidden) return cancel()
-    if (busy || !answer || !request || request !== armed.current) return
+    const request = armed.current
+    if (busy || !request || !messages || failed) return
+    const reading = spokenReply(messages, id, request)
+    if (!reading || reading === 'waiting') return
     armed.current = undefined
-    if (guardOf(answer)) return
     playing.current = request
-    void speak(answer, request, id, true).catch(() => {
-      if (playing.current === request) onFailure()
+    void speak(reading.answer, request, id, true).catch(() => {
+      if (playing.current === request) failedReading()
     }).finally(() => {
       if (playing.current === request) playing.current = undefined
     })
-  }, [enabled, audible, busy, answer, request, id, cancel, onFailure])
+  }, [enabled, audible, busy, messages, failed, id, cancel])
 
   return { arm, cancel, speaking, audible, toggle: () => { cancel(); setAudible(was => !was) } }
 }

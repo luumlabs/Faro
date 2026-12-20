@@ -120,6 +120,8 @@ export interface DesktopBridge {
   setTheme?(pref: 'system' | 'light' | 'dark'): void
   /** Updates from GitHub Releases (desktop/src/updater.ts; api/updates.ts). Absent on an app built before them. */
   updates?: MacUpdatesBridge
+  claimVoice?(): Promise<boolean>
+  onVoiceTaken?(listener: () => void): () => void
   askMicrophone?(): Promise<boolean>
   dictation?(input: { op: 'start' | 'pcm' | 'finish' | 'cancel'; key: string; samples?: Uint8Array }): Promise<boolean | string | null>
   onDictation?(listener: (event: { key: string; partial: string }) => void): () => void

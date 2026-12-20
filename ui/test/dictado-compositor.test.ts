@@ -22,7 +22,12 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
   Object.assign(FakeElement.prototype, {
     setSelectionRange(start: number, end: number) { Object.assign(this, { selectionStart: start, selectionEnd: end }) },
   })
-  Object.assign(dom.window, { setTimeout, clearTimeout })
+  let voiceTaken: (() => void) | undefined
+  const onVoiceTaken = (cb: () => void) => {
+    voiceTaken = cb
+    return () => { voiceTaken = undefined }
+  }
+  Object.assign(dom.window, { setTimeout, clearTimeout, ...(!mobile ? { faroDesktop: { onVoiceTaken } } : {}) })
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }, frames)
   const saved = new Map<string, string>()
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => saved.set(k, v), removeItem: (k: string) => saved.delete(k) } })
@@ -34,7 +39,7 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
   const ref = createRef<{ fill(text: string): void }>()
   const sent: { text: string; spoken: boolean }[] = []
   const viewActive = createContext(true)
-  const voice = { opened: 0, cancelled: 0, uploads: 0, woken: 0, signal: undefined as AbortSignal | undefined,
+  const voice = { localRetry: false, opened: 0, cancelled: 0, uploads: 0, woken: 0, signal: undefined as AbortSignal | undefined,
     where: undefined as string | undefined, hasAudio: true, autoFrame: false, open: () => Promise.resolve(),
     take: undefined as { audio: string; seconds: number } | undefined, sent: '',
     // What the last take was asked: how long it may run (after one that waits) and how long its end lingered; and a
@@ -78,7 +83,7 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
         cancel() { voice.cancelled++; this.over = true; this.settle?.(null) }
       }
       export const stopSpeaking = () => {}
-      export const transcribe = async (audio, where, signal) => { voice.uploads++; voice.sent = audio; voice.where = where; voice.signal = signal; return voice.transcript() }
+      export const transcribe = async (audio, where, signal, localRetry) => { voice.localRetry = localRetry; voice.uploads++; voice.sent = audio; voice.where = where; voice.signal = signal; return voice.transcript() }
     `,
   })
   let commits = 0
@@ -978,6 +983,7 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
       let final: string | null | Promise<string> = 'texto completo'
       const calls: string[] = []
       Object.assign(dom.window, { faroDesktop: {
+        onVoiceTaken,
         dictation: async (command: { op: string; key: string }) => {
           calls.push(command.op)
           key = command.key
@@ -1053,6 +1059,22 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
       assert.equal(voice.uploads, before)
       assert.equal(sent.length, previous + 2)
       assert.equal(written(), '')
+      final = null
+      await direct('recovered draft')
+      assert.ok(retry())
+      await fire(retry()!, 'click', { detail: 0 })
+      assert.equal(voice.localRetry, true, 'a failed live take can only be retried on the device')
+      assert.equal(written(), 'recovered draft')
+      assert.equal(sent.length, previous + 2, 'a recovered take is for review and never auto-sent')
+      await click(0)
+      assert.equal(active, 1)
+      assert.ok(voiceTaken)
+      await act(async () => voiceTaken!())
+      assert.equal(active, 0)
+      assert.equal(calls.at(-1), 'cancel')
+      assert.equal(written(), 'recovered draft', 'other-window input preserves the existing draft')
+      assert.equal(retry(), null)
+      assert.equal(sent.length, previous + 2)
     }
   } finally {
     await act(async () => root.unmount())

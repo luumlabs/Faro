@@ -276,12 +276,16 @@ export function Quick() {
     const onBlur = () => {
       if (!recorder.current?.requestingNativePermission || document.hidden) clearPanel()
     }
+    const off = bridge()?.onVoiceTaken?.(() => {
+      if (recorder.current || voiceUpload.current) latest.current.cancelVoice()
+    })
     const onVisibility = () => { if (document.hidden) clearPanel() }
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('keydown', onKey)
     window.addEventListener('blur', onBlur)
     window.addEventListener('pagehide', clearPanel)
     return () => {
+      off?.()
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('blur', onBlur)

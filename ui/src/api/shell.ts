@@ -11,7 +11,6 @@ import { startRepaintOnReturn } from './repaint.ts'
 import { startStatusTap } from './status-tap.ts'
 import { refreshSettings, requestConversation, useStore } from './store.ts'
 import { applyTheme } from './theme.ts'
-import { stopSpeaking } from './voice.ts'
 import { H24 } from '../fmt.ts'
 
 /*
@@ -124,9 +123,6 @@ export function useShell(place: Place, go: (p: Place) => void, openSettings: (le
     return desktop.onCommand((c) => {
       const arg = c.arg as any
       switch (c.command) {
-        case 'stopReading':
-          stopSpeaking()
-          break
         case 'go': {
           const raw = String(arg ?? '')
           const to = placeOf(raw)

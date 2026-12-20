@@ -119,6 +119,11 @@ export interface Take {
   manualRetry?: true
 }
 
+/** A retry can outlive the recorder and the active model. Keep its original scope. */
+const copyTake = (take: Take): Take => ({
+  audio: take.audio, seconds: take.seconds, ...(take.manualRetry ? { manualRetry: true } : {}),
+})
+
 /**
  * The audio of a dictation whose upload failed, kept so she can try again instead of saying it all over. It lives only
  * in this object (the page's memory): never written to storage, never sent anywhere but to the transcription it was
@@ -131,7 +136,7 @@ export class KeptTake {
 
   /** Holds `take`, said in the conversation `where` (undefined: the quick panel before it has one). */
   keep(take: Take, where: string | undefined) {
-    this.kept = { audio: take.audio, seconds: take.seconds, where }
+    this.kept = { ...copyTake(take), where }
   }
 
   /** Whether a take is waiting. */
@@ -153,7 +158,7 @@ export class KeptTake {
   takeOut(where: string | undefined): Take | null {
     const kept = this.kept
     this.kept = null
-    return kept && kept.where === where ? { audio: kept.audio, seconds: kept.seconds } : null
+    return kept && kept.where === where ? copyTake(kept) : null
   }
 
   /** Lets it go. */
@@ -194,9 +199,7 @@ export function parkTake(view: string, take: Take, until: number, now = Date.now
   }, until - now)
   // Where timers hold a process open (the tests), this one does not.
   ;(timer as { unref?: () => void }).unref?.()
-  const saved: Take = { audio: take.audio, seconds: take.seconds }
-  if (take.manualRetry) saved.manualRetry = true
-  parked.set(view, { take: saved, until, timer })
+  parked.set(view, { take: copyTake(take), until, timer })
 }
 
 /** Takes it back (it is no longer set aside), unless its time has passed. */
@@ -249,7 +252,7 @@ export function joinTakes(first: Take, second: Take): Take | null {
   const sizes = new DataView(whole.buffer)
   sizes.setUint32(4, whole.length - 8, true)
   sizes.setUint32(40, whole.length - WAV_HEAD, true)
-  return { audio: base64Of(whole), seconds: first.seconds + second.seconds }
+  return { audio: base64Of(whole), seconds: first.seconds + second.seconds, ...(first.manualRetry || second.manualRetry ? { manualRetry: true } : {}) }
 }
 
 /** What one attempt to write a take down came to: her words, a failure (the take is kept for a retry), or she was gone. */

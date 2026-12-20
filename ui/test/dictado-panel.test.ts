@@ -11,7 +11,11 @@ test('explicit cancellation restores the Quick field and Escape rejects a pendin
   Object.assign(dom.document, { hasFocus: () => false })
   Object.assign(FakeElement.prototype, { setSelectionRange() {} })
   let hidden = 0
-  Object.assign(dom.window, { faroDesktop: { quickHide: () => { hidden++ } } })
+  let voiceTaken: (() => void) | undefined
+  Object.assign(dom.window, { faroDesktop: {
+    quickHide: () => { hidden++ },
+    onVoiceTaken: (cb: () => void) => { voiceTaken = cb; return () => { voiceTaken = undefined } },
+  } })
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, location: new URL('http://localhost/') })
   Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => null, setItem: () => {} }, configurable: true })
   let resolve!: (text: string) => void
@@ -115,10 +119,18 @@ test('explicit cancellation restores the Quick field and Escape rejects a pendin
     await act(async () => last())
     assert.equal(capture.uploads, uploads + 1)
     capture.end = undefined
+    await click(mic)
+    await act(async () => firstFrame())
+    assert.ok(voiceTaken)
+    await act(async () => voiceTaken!())
+    assert.equal(mic.getAttribute('data-dictation-phase'), 'idle')
+    assert.equal(capture.uploads, uploads + 1)
+    assert.equal((field as FakeElement & { value?: string }).value, 'frase entera')
     await escape()
     assert.equal(hidden, 1)
   } finally {
     await act(async () => root.unmount())
+    assert.equal(voiceTaken, undefined)
     dom.remove()
     delete (globalThis as Record<string, unknown>).__quickCapture
     delete (globalThis as Record<string, unknown>).__quickDictation

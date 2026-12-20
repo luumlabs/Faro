@@ -249,9 +249,13 @@ export class FaroClient {
   }
 
   /** Raw response (audio) with the auth header. */
-  async blob(method: string, path: string, body?: unknown, timeoutMs = 60_000, options?: Pick<RequestInit, 'redirect' | 'cache' | 'referrerPolicy'>): Promise<Blob> {
+  async blob(method: string, path: string, body?: unknown, timeoutMs = 60_000, options?: Pick<RequestInit, 'redirect' | 'cache' | 'referrerPolicy' | 'signal'>): Promise<Blob> {
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : undefined
     const timer = ctl && setTimeout(() => ctl.abort(), timeoutMs)
+    const signal = options?.signal
+    const cancel = () => ctl?.abort(signal?.reason)
+    if (signal?.aborted) cancel()
+    else signal?.addEventListener('abort', cancel, { once: true })
     try {
       const res = await fetch(await this.url(path), {
         ...options, method,
@@ -263,6 +267,7 @@ export class FaroClient {
       return await res.blob()
     } finally {
       if (timer) clearTimeout(timer)
+      signal?.removeEventListener('abort', cancel)
     }
   }
 

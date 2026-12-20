@@ -49,6 +49,8 @@ contextBridge.exposeInMainWorld('faroDesktop', {
   tailnetLogin: () => ipcRenderer.invoke('faro:tailnetLogin'),
   /** Signs this Mac's node out of Tailscale; resolves once it is out (status `logged_out`, then `needs_login`). */
   tailnetLogout: () => ipcRenderer.invoke('faro:tailnetLogout'),
+  claimVoice: () => ipcRenderer.invoke('faro:claimVoice'),
+  onVoiceTaken: (cb: () => void) => listen('faro:voiceTaken', () => cb()),
   askMicrophone: () => ipcRenderer.invoke('faro:askMicrophone'),
   ...(boot.managedByStore ? {} : {
     /** «Dar acceso a tu Mac»: Accessibility and Screen Recording for Faro, read live, and whose row decides; never prompts. */

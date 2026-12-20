@@ -4,6 +4,17 @@ const OUTPUT_RATE = 16_000
 const FILTER_PHASES = 64
 const PACKET_BYTES = OUTPUT_RATE * .04 * 2
 
+/** Up to six 40 ms packets fit in the desktop bridge’s 8192-byte PCM limit.
+ * One packet in steady state, a short batch to catch up after a cold start. */
+export function nextPcmBatch(queue: Uint8Array[]): Uint8Array {
+  const packets = queue.splice(0, 6)
+  if (packets.length === 1) return packets[0]!
+  const samples = new Uint8Array(packets.reduce((size, packet) => size + packet.length, 0))
+  let offset = 0
+  for (const packet of packets) { samples.set(packet, offset); offset += packet.length }
+  return samples
+}
+
 /** Chat keeps a WAV in memory for recovery while a local recognizer listens to the same samples. */
 export interface VoicePreview {
   start(prepareFallback: () => void): void

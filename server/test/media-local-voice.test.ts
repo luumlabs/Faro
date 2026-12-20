@@ -210,3 +210,25 @@ test('with no way to dictate, a base without the Mac voice (Debian, Docker) name
     }
   }
 })
+
+test('on-device playback refuses redirects and cancellation reaches an in-flight local voice server', async t => {
+  const settings = { tts: { engine: 'local', url: 'http://127.0.0.1:8877/v1' } }
+  const media = new Media({ setting: () => settings } as any, {} as any)
+  const began = Promise.withResolvers<void>()
+  const controller = new AbortController()
+  const network = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, settings.tts.url + '/audio/speech')
+    assert.equal(init.redirect, 'error')
+    assert.ok(init.signal)
+    began.resolve()
+    return new Promise<Response>((_, reject) => {
+      init.signal!.addEventListener('abort', () => reject(init.signal!.reason), { once: true })
+    })
+  })
+  const reading = media.speak('Preview', { onDevice: true, signal: controller.signal })
+  await Promise.race([began.promise, reading])
+  controller.abort()
+  await assert.rejects(reading, { name: 'AbortError' })
+  await assert.rejects(media.speak('Next', { onDevice: true, signal: controller.signal }), { name: 'AbortError' })
+  assert.equal(network.mock.callCount(), 1)
+})
