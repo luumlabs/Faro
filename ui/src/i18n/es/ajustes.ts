@@ -1,5 +1,7 @@
 // Ajustes: una sola hoja. Pocas palabras, dichas llanamente.
 export default {
+  openScreen: 'Abrir',
+  screenDetail: 'Pide ayuda o controla tu Mac por voz o texto. Elige un atajo en el menú Archivo.',
   masSenseVoice: 'SenseVoice · 240 MB · Idiomas y privacidad',
   masParakeet: 'Parakeet · 670 MB · Idiomas y privacidad',
   modoTrabajo: 'Modo de trabajo',

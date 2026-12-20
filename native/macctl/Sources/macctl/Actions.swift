@@ -103,7 +103,8 @@ enum Act {
         try Guard.requireInteractiveSession()
         Session.beginAct(session, agent: a.string("agent"))
         defer { Session.finishAct() }
-        let c = try await Engine.context(a.string("app"), action: "operate")
+        let front = a.bool("frontOnly") == true
+        let c = try await Engine.context(a.string("app"), action: "operate", launch: !front)
         guard let steps = a.steps(), !steps.isEmpty else { throw MacCtlError(ErrorCode.usage, "act: 'steps' must be a non-empty list") }
         guard steps.count <= maxSteps else { throw MacCtlError(ErrorCode.invalidArgument, "act: at most \(maxSteps) steps per call") }
         let explicitForeground = a.bool("foreground") == true
@@ -128,6 +129,14 @@ enum Act {
                 try Guard.requireInteractiveSession()
                 Session.touch(session, agent: a.string("agent"), app: c.name, near: near)
                 if browser, let el = try Engine.element(c, step) { touched += Pages.around(el) ?? [] }
+                if front {
+                    guard Int(c.pid) == a.int("frontPid"),
+                          let surface = try Engine.requireFront(c, window: window),
+                          Int(surface.id) == a.int("frontWindowId") else {
+                        throw MacCtlError(ErrorCode.noWindow, "the active window changed; read it again before acting")
+                    }
+                    if let e = takenOver(i, step) { throw e }
+                }
                 let r = try await perform(step, c, explicitForeground: explicitForeground || step.bool("foreground") == true)
                 results.append(r.json)
                 observationError = r.observationError

@@ -50,6 +50,7 @@ document.addEventListener('visibilitychange', away)
 away()
 
 // «#quick»: el panel de ⌥Espacio, en su propia ventana de la Mac. Se conecta solo y no arranca el armazón.
+const companion = location.hash === '#companion' && !!window.faroDesktop?.companion && !Capacitor.isNativePlatform()
 const quick = location.hash === '#quick' && !Capacitor.isNativePlatform()
 // The last resort: anything that breaks while it is drawn leaves a way back, not a blank window on every device
 // (ui/Safe.tsx). The conversation's rows and the panel's answer have their own, closer ones.
@@ -60,11 +61,13 @@ const starting = <Waiting line={t('ui.conectando')} />
 const App = apart(() => import('./App.tsx').then((m) => m.App), starting)
 const Quick = apart(() => import('./views/Quick.tsx').then((m) => m.Quick), starting)
 // What this window draws is asked for now, all of it at once; one that does not arrive is asked for again when drawn.
-void (quick ? Quick : App).preload().catch(() => undefined)
+const Companion = apart(() => import('./views/Companion.tsx').then((m) => m.Companion), starting)
+const Surface = companion ? Companion : quick ? Quick : App
+void Surface.preload().catch(() => undefined)
 const root = createRoot(document.getElementById('root')!)
 function start() {
-  if (!quick) startShell()
-  root.render(<Safe fallback={broken}>{quick ? <Quick /> : <App />}</Safe>)
+  if (!quick && !companion) startShell()
+  root.render(<Safe fallback={broken}><Surface /></Safe>)
 }
 if (Capacitor.getPlatform() === 'android') {
   root.render(starting)

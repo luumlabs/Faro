@@ -443,9 +443,9 @@ function hiding<M extends { content: string; reasoning?: string; context?: strin
   return out
 }
 
-export function createConversation(db: Db, agentId: string, kind: Conversation['kind'], title: string, incognito: boolean, scope?: { bank: number; tainted: boolean; deferPublish?: boolean }): Conversation {
+export function createConversation(db: Db, agentId: string, kind: Conversation['kind'], title: string, incognito: boolean, scope?: { bank: number; tainted: boolean; deferPublish?: boolean; companion?: boolean }): Conversation {
   const ts = now()
-  const conversationId = id('cnv')
+  const conversationId = id(scope?.companion && incognito ? 'cmp' : 'cnv')
   db.insert('conversations', { id: conversationId, agent_id: agentId, kind, title: title && plainTitle(title), created_at: ts, updated_at: ts, incognito: incognito ? 1 : 0, bank: scope?.bank ?? 0, tainted: scope?.tainted ? 1 : 0 })
   const conversation = toConversation(db.get('SELECT * FROM conversations WHERE id = ?', conversationId)!)
   if (!scope?.deferPublish) bus.publish({ type: 'conversation.updated', conversation: incognito ? { ...conversation, title: '' } : conversation })
@@ -536,7 +536,7 @@ export class ConversationService {
          ) END AS last_message,
            CASE WHEN c.incognito = 0 AND c.id IS NOT ${MAIN_ID} THEN (SELECT t.schedule FROM tasks t WHERE t.conversation_id = c.id AND t.agent_id = c.agent_id AND t.enabled = 1 AND t.next_run_at IS NOT NULL ORDER BY t.next_run_at LIMIT 1) END AS task_schedule
          FROM conversations c
-         WHERE c.agent_id = ? AND ${PERSONAL_SESSION}
+         WHERE c.agent_id = ? AND c.id NOT GLOB 'cmp_*' AND ${PERSONAL_SESSION}
          ORDER BY main DESC, c.updated_at DESC LIMIT ?`,
         agentId,
         limit,

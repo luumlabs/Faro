@@ -5,6 +5,12 @@ in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/bu
 
 ## Unreleased
 
+**[Faro on Screen](docs/features.md#faro-on-screen)** is available in direct Mac builds. Ask by voice or
+text for a pointer in the active window, then switch to actions and steer the task as it runs.
+
+**[Faro en pantalla](docs/features.es.md#faro-en-pantalla)** llega a la edición de Mac de descarga directa.
+Pide que te señale un control por voz o texto, cambia a «Hazlo» y corrige el rumbo mientras trabaja.
+
 Faro keeps queued replies and side questions with their original requests when you move a topic.
 The suggestion shows how many questions will follow you. A helper can draft a complete text from
 several short messages. Privacy information is available before pairing and in Settings.

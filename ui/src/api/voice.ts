@@ -42,6 +42,13 @@ interface Ending {
   timer?: ReturnType<typeof setTimeout>
 }
 
+/** A single WAV by default. A hands-free session can close phrases without reopening the input. */
+interface Recording {
+  readonly inputSamples: number
+  append(data: Float32Array, level: number): void
+  finish(): Take | null
+}
+
 export class Recorder {
   private ctx?: AudioContext
   private stream?: MediaStream
@@ -54,7 +61,8 @@ export class Recorder {
   /** Set while the take ends: called once the capture node has handed over everything up to that moment. */
   private last?: () => void
   private ending?: Ending
-  private take?: VoiceWav
+  private take?: Recording
+  private readonly encode: (rate: number) => Recording
   private rate = 0
   private inputTimer?: ReturnType<typeof setTimeout>
   /** Set when the take ends before the microphone finished opening, so it is closed instead of left on. */
@@ -63,8 +71,9 @@ export class Recorder {
   private full = false
   private readonly conversationId?: string
 
-  constructor(conversationId?: string) {
+  constructor(conversationId?: string, encode: (rate: number) => Recording = rate => new VoiceWav(rate)) {
     this.conversationId = conversationId
+    this.encode = encode
   }
 
   requestingNativePermission = false
@@ -147,7 +156,7 @@ export class Recorder {
     for (const track of tracks) track.addEventListener('ended', interrupted, { once: true })
     const source = this.source = context.createMediaStreamSource(stream)
     const rate = this.rate = context.sampleRate
-    this.take = new VoiceWav(rate)
+    this.take = this.encode(rate)
     // A device can keep a live stream and a running context while it stops delivering audio.
     let lastFrame = performance.now()
     const checkInput = () => {
@@ -161,14 +170,16 @@ export class Recorder {
       if (!this.take || this.ended || this.full || !data.length || tracks.every(track => track.muted || track.readyState === 'ended')) return
       const first = this.take.inputSamples === 0
       lastFrame = performance.now()
-      this.take.append(data)
+      let sum = 0
+      for (let i = 0; i < data.length; i += 8) sum += data[i]! * data[i]!
+      const level = Math.sqrt(sum / Math.ceil(data.length / 8))
+      this.take.append(data, level)
+      if (this.ended) return
       if (takeIsFull(this.take.inputSamples, rate, room)) {
         this.full = true
         queueMicrotask(() => { if (!this.ended) onFull() })
       }
-      let sum = 0
-      for (let i = 0; i < data.length; i += 8) sum += data[i]! * data[i]!
-      onFrame(Math.sqrt(sum / Math.ceil(data.length / 8)), this.take.inputSamples / rate)
+      onFrame(level, this.take.inputSamples / rate)
       if (first && !this.ended) prepareDictation(this.conversationId)
     }
     const node = this.node = (worklet && this.workletNode(context, rate, capture)) || this.processorNode(context, capture)

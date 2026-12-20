@@ -190,7 +190,7 @@ test('C017: the real quit handlers hold Electron’s instance lock until the ser
     if (!prevented) events.emit('will-quit')
   } }
   runInNewContext(transformSync(handlers, { loader: 'ts' }).code, {
-    app, quitting: false, quitIntent: { quitting: () => true }, quitLog: noop,
+    app, companion: undefined, quitting: false, quitIntent: { quitting: () => true }, quitLog: noop,
     setTimeout: (_fn: () => void, ms: number) => { signals.push(ms); return 1 }, clearInterval: noop, pollTimer: 1,
     clearTimeout: (timer: number) => cancelled.push(timer), attentionTimer: 2,
     armQuitWatchdog: () => guards++, process: { pid: 1, exit: (code: number) => exits.push(code) },

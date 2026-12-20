@@ -16,6 +16,7 @@
     "release": "scripts/release-mac.sh",
     "test:store": "bash scripts/test-store-mac.sh",
     "pack:store": "bash scripts/build-store-mac.sh",
+    "test:companion": "electron test/companion-ui.cjs",
     "test:browser": "node test/browser/run.mjs"
   },
   "faro": {

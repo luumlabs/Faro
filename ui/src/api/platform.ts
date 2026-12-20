@@ -130,6 +130,10 @@ export interface DesktopBridge {
   contextMenu?(items: ContextMenuItem[]): Promise<string | null>
   /** Pauses or resumes every agent; resolves to the new state. */
   setPaused?(paused: boolean): Promise<boolean>
+  openCompanion?(): void
+  // Only in the temporary screen panel on the direct Mac build.
+  companion?(command: 'start' | 'send' | 'stop' | 'close' | 'resize' | 'point' | 'clear' | 'access' | 'review' | 'settings', data?: unknown): Promise<unknown>
+  onCompanion?(cb: (event: string) => void): () => void
   // Quick panel (⌥Space) only.
   quickHide?(): void
   quickResize?(height: number): void

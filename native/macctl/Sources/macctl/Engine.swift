@@ -201,18 +201,38 @@ enum Engine {
         return wins.first.map { ($0, 0) }
     }
 
+    /// The companion follows the foreground app, never an arbitrary fallback window of the same process.
+    static func requireFront(_ c: Ctx, window: AXUIElement?) throws -> CGWindowInfo? {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == c.pid,
+              let window, let focused = AXH.element(AXH.get(c.appEl, kAXFocusedWindowAttribute)),
+              CFEqual(window, focused) else {
+            throw MacCtlError(ErrorCode.noWindow, "the active window changed; read it again")
+        }
+        guard let frame = AXH.frame(window) else { return nil }
+        let list = Windows.onScreen().filter { $0.pid == c.pid && $0.layer == 0 && $0.alpha > 0.01 && $0.bounds.width > 1 && $0.bounds.height > 1 }
+        return VisibleWindow.match(list, frame: frame, bounds: { $0.bounds })
+    }
+
     // MARK: State
 
     static func state(_ a: Req) async throws -> JSON {
         try Guard.requireInteractiveSession()
-        let c = try await context(a.string("app"), action: "read")
+        let front = a.bool("frontOnly") == true
+        // A non-activating panel can have keyboard focus without being the active application.
+        let active = front ? NSWorkspace.shared.frontmostApplication : nil
+        if front, let expected = a.int("frontPid"), active.map({ Int($0.processIdentifier) }) != expected {
+            throw MacCtlError(ErrorCode.noWindow, "the foreground app changed")
+        }
+        let c = try await context(front ? active.map { String($0.processIdentifier) } : a.string("app"), action: "read", launch: !front)
         return try await state(c, a)
     }
 
     static func state(_ c: Ctx, _ a: Req) async throws -> JSON {
         let depth = min(40, max(1, a.int("depth") ?? 16))
         let maxNodes = min(3000, max(20, a.int("max") ?? 450))
-        let target = try targetWindow(c, index: a.int("window"))
+        let front = a.bool("frontOnly") == true
+        let target = try targetWindow(c, index: front ? nil : a.int("window"))
+        if front { _ = try requireFront(c, window: target?.el) }
         let deadline = Date().addingTimeInterval(min(10, max(1, a.double("budget") ?? 6)))
         var limits = CrawlLimits(maxDepth: depth, maxVisits: max(maxNodes * 3, 300), deadline: deadline)
         let reg = c.reg
@@ -249,15 +269,16 @@ enum Engine {
         do { wins = try windows(c) }
         catch let error as MacCtlError where error.code == ErrorCode.screenLocked { throw error }
         catch { wins = [] }
+        let active = front ? try requireFront(c, window: target?.el) : nil
         if let t = target {
             o.set("window", .from(AXH.string(AXH.get(t.el, kAXTitleAttribute))))
             if let fr = AXH.frame(t.el) {
                 o.set("frame", Windows.frameJSON(fr))
-                let exact = Windows.onScreen().filter { $0.pid == c.pid && $0.layer == 0 && abs($0.bounds.minX - fr.minX) < 2 && abs($0.bounds.minY - fr.minY) < 2 && abs($0.bounds.width - fr.width) < 2 && abs($0.bounds.height - fr.height) < 2 }
+                let exact = front ? [active].compactMap { $0 } : Windows.onScreen().filter { $0.pid == c.pid && $0.layer == 0 && abs($0.bounds.minX - fr.minX) < 2 && abs($0.bounds.minY - fr.minY) < 2 && abs($0.bounds.width - fr.width) < 2 && abs($0.bounds.height - fr.height) < 2 }
                 if exact.count == 1 { o.set("windowId", .int(Int(exact[0].id))) }
             }
         }
-        if wins.count > 1 {
+        if !front && wins.count > 1 {
             o.set("windows", .array(wins.enumerated().map { i, w in
                 ["index": .int(i), "title": .from(AXH.string(AXH.get(w, kAXTitleAttribute))), "current": .bool(target?.index == i)]
             }))
@@ -300,13 +321,13 @@ enum Engine {
         if truncated { o.set("truncated", true) }
         if target == nil { o.set("warning", "the app has no window open (it may be in another Space, minimized, or still launching)") }
         if !warnings.isEmpty { o.set("warning", .string(warnings.joined(separator: "; "))) }
-        if a.bool("screenshot") == true {
+        if a.bool("screenshot") == true, !front || active != nil {
             // Private input in the app: the reading goes on as text, and says there is no picture and why.
-            do { o.set("screenshot", try await Snap.window(c, target?.el, out: a.string("out"), maxWidth: a.int("maxWidth") ?? 1440)) }
+            do { o.set("screenshot", try await Snap.window(c, target?.el, out: a.string("out"), maxWidth: a.int("maxWidth") ?? 1440, only: active)) }
             catch let error as MacCtlError where error.code == ErrorCode.privateCapture { o.set("captureRefused", .string(error.code)) }
         }
         try Guard.requireInteractiveSession()
-        reg.last = (windowKey, lines)
+        if front { reg.last = nil } else { reg.last = (windowKey, lines) }
         return o.json
     }
 
@@ -329,6 +350,8 @@ enum Engine {
         guard let el else { return o.json }
         let n = AXH.fetch(el, ref: String(c.reg.id(el)), withActions: true).node
         o.set("id", .string(n.ref))
+        // A guide can point to an AX element without taking a screenshot or moving the mouse.
+        if let frame = AXH.frame(el) { o.set("elementFrame", Windows.frameJSON(frame)) }
         o.set("role", .from(n.role))
         o.setIfPresent("subrole", n.subrole)
         o.setIfPresent("title", n.title)
@@ -522,10 +545,10 @@ enum Engine {
 enum Snap {
     /// Captures the window (even when covered by others) through ScreenCaptureKit. Image pixel (px, py) is screen
     /// point (origin.x + px / scale, origin.y + py / scale).
-    static func window(_ c: Engine.Ctx, _ win: AXUIElement?, out: String?, maxWidth: Int) async throws -> JSON {
+    static func window(_ c: Engine.Ctx, _ win: AXUIElement?, out: String?, maxWidth: Int, only: CGWindowInfo? = nil) async throws -> JSON {
         try Perm.requireScreenRecording()
         let frame = win.flatMap(AXH.frame)
-        guard let info = cgWindow(pid: c.pid, frame: frame) else {
+        guard let info = only ?? cgWindow(pid: c.pid, frame: frame) else {
             throw MacCtlError(ErrorCode.noWindow, "\(c.name) has no capturable window (minimized or in another Space?)")
         }
         let path = out ?? (NSTemporaryDirectory() as NSString).appendingPathComponent("macctl-\(UUID().uuidString).png")

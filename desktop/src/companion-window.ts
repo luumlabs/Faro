@@ -1,0 +1,176 @@
+import { BrowserWindow, globalShortcut, screen, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { join } from 'node:path'
+import { spawn } from 'node:child_process'
+import { t } from './i18n/index.ts'
+import { CompanionSession } from './companion-session'
+import { CompanionMarker } from './companion-marker'
+import { paths } from './paths'
+import { macAccess } from './mac-access'
+
+const shortcuts = ['Control+Space', 'Control+Shift+Space', 'Command+Shift+Space']
+const symbols = ['⌃ Space', '⌃ ⇧ Space', '⌘ ⇧ Space']
+
+export class CompanionWindow {
+  private host: {
+    ready: () => boolean
+    call: (method: string, path: string, body?: unknown) => Promise<any>
+    bind: (wc: WebContents) => string
+    menus: () => void
+    save: (key: string) => void
+    review: (approvalId?: string) => void
+    access: () => void
+    cleanupFailed: () => void
+  }
+  private key?: string
+  private panel?: BrowserWindow
+  private active?: CompanionSession
+  private marker = new CompanionMarker()
+
+  constructor(host: CompanionWindow['host']) { this.host = host }
+  get contents() { return this.panel && !this.panel.isDestroyed() ? this.panel.webContents : undefined }
+
+  register(preferred?: string) {
+    for (const k of new Set([preferred, ...shortcuts])) if (k && this.setKey(k)) break
+    this.host.menus()
+  }
+
+  private setKey(key: string) {
+    if (key === this.key) return true
+    if (!shortcuts.includes(key)) return false
+    try {
+      if (!globalShortcut.register(key, () => this.toggle())) return false
+    } catch { return false }
+    if (this.key) globalShortcut.unregister(this.key)
+    this.key = key
+    return true
+  }
+
+  menu(settings = false): MenuItemConstructorOptions[] {
+    const entries: MenuItemConstructorOptions[] = [
+      { label: t('main.onScreen'), accelerator: this.key, registerAccelerator: false, click: () => this.show() },
+    ]
+    if (this.panel) entries.push({ label: t('main.stopScreen'), click: () => this.stop() })
+    if (settings) entries.push({ label: t('main.screenShortcut'), submenu: shortcuts.map((key, i) => ({
+      type: 'radio', label: symbols[i], checked: key === this.key,
+      click: () => {
+        if (this.setKey(key)) this.host.save(key)
+        else this.contents?.send('faro:companion', 'occupied')
+        this.host.menus()
+      },
+    })) })
+    return entries
+  }
+
+  private toggle() {
+    if (!this.panel?.isFocused()) this.show()
+    else this.contents?.send('faro:companion', 'toggle')
+  }
+
+  show() {
+    if (!this.host.ready()) return
+    if (this.panel) {
+      this.panel.show()
+      this.panel.focus()
+      this.contents?.send('faro:companion', 'focus')
+      return
+    }
+    const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+    const width = Math.min(516, a.width)
+    // Leave room at the top for the native Mac engine's Stop control during an action.
+    const q = new BrowserWindow({
+      x: Math.round(a.x + (a.width - width) / 2), y: a.y + 62, width, height: 138,
+      show: false, frame: false, type: 'panel', resizable: false, minimizable: false,
+      maximizable: false, fullscreenable: false, skipTaskbar: true, hiddenInMissionControl: true,
+      alwaysOnTop: true, hasShadow: true, roundedCorners: true, backgroundColor: '#00000000',
+      title: t('main.onScreen'),
+      webPreferences: {
+        preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true,
+        nodeIntegration: false, spellcheck: false,
+      },
+    })
+    this.panel = q
+    this.active = new CompanionSession(this.host.call)
+    q.setAlwaysOnTop(true, 'floating')
+    q.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+    q.setContentProtection(true)
+    const url = this.host.bind(q.webContents)
+    // The native watcher reads only Escape. EOF on its stdin ends it, even on a crash.
+    const watcher = spawn(paths.macctl(), ['companion-escape'], { stdio: ['pipe', 'pipe', 'ignore'] })
+    watcher.on('error', () => {}) // In development without the helper, focused Esc and Stop still work.
+    watcher.stdout.on('data', () => { if (this.panel === q) this.stop() })
+    let esc = -Infinity
+    q.webContents.on('before-input-event', (e, input) => {
+      if (input.type !== 'keyDown' || input.key !== 'Escape' || input.isAutoRepeat) return
+      e.preventDefault()
+      const at = performance.now()
+      if (at - esc <= 1000) { this.stop(); esc = -Infinity }
+      else esc = at
+    })
+    q.once('ready-to-show', () => { if (this.panel === q) { q.show(); q.focus() } })
+    q.webContents.once('render-process-gone', () => { if (this.panel === q) void this.close() })
+    q.on('hide', () => { if (q === this.panel) this.contents?.send('faro:companion', 'collapse') })
+    q.on('closed', () => {
+      watcher.stdin.end()
+      if (this.panel === q) void this.close()
+    })
+    q.webContents.once('did-finish-load', () => {
+      // A reload must not leave a task running behind a fresh panel.
+      q.webContents.once('did-start-navigation', (_e, _url, inPlace, main) => {
+        if (main && !inPlace && this.panel === q) void this.close()
+      })
+    })
+    this.host.menus()
+    void q.loadURL(url).catch(() => { if (this.panel === q) void this.close() })
+  }
+
+  async close() {
+    const q = this.panel, session = this.active
+    if (!q) return
+    this.panel = undefined
+    this.active = undefined
+    this.marker.clear()
+    if (!q.isDestroyed()) q.destroy()
+    this.host.menus()
+    await session?.close().catch(this.host.cleanupFailed)
+  }
+
+  private stop() {
+    if (!this.active) return
+    this.marker.clear()
+    this.contents?.send('faro:companion', 'stopping')
+    const current = this.active
+    void current.stop().then(() => {
+      if (this.active === current) this.contents?.send('faro:companion', 'stopped')
+    }, () => {
+      if (this.active === current) this.contents?.send('faro:companion', 'stopFailed')
+    })
+  }
+
+  async command(name: string, data?: any) {
+    const q = this.panel, session = this.active
+    if (!q || !session || (!this.host.ready() && name !== 'close' && name !== 'stop')) throw new Error('companion_closed')
+    switch (name) {
+      case 'start': return session.start()
+      case 'access': {
+        const { accessibility, screenRecording } = await macAccess()
+        return { accessibility, screenRecording }
+      }
+      case 'settings': this.host.access(); return
+      case 'review': if (session.id) this.host.review(typeof data === 'string' ? data : undefined); return
+      case 'send': this.marker.clear(); return session.send(data)
+      case 'stop': this.stop(); return
+      case 'close': return this.close()
+      case 'clear': this.marker.clear(); return
+      case 'point': if (q.isVisible() && session.id && data?.conversationId === session.id) return this.marker.show(data); return false
+      case 'resize': {
+        if (!Number.isFinite(data)) return
+        const b = q.getBounds()
+        const a = screen.getDisplayMatching(b).workArea
+        const height = Math.min(a.height, 408, Math.max(48, Math.ceil(data)))
+        if (height !== b.height) q.setBounds({ ...b, height, y: Math.max(a.y, Math.min(b.y, a.y + a.height - height)) })
+        return
+      }
+      default: throw new Error('companion_unknown_command')
+    }
+  }
+}

@@ -1,0 +1,65 @@
+/* A non-activating Mac panel. Only the header is draggable, so selection in the answer stays native. */
+.onscreen {
+  width: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 13px/1.35 var(--sans);
+  padding: 4px 12px 11px;
+}
+.onscreen[data-compact] { padding-block: 2px; }
+.onscreen header, .onscreen form, .onscreen footer, .onscreen .os-mode, .onscreen .os-wave {
+  display: flex;
+  align-items: center;
+}
+.onscreen header { gap: 4px; height: 44px; -webkit-app-region: drag; }
+.onscreen .os-space { flex: 1; }
+.onscreen button, .onscreen select {
+  -webkit-app-region: no-drag;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: 500 12px/1.25 var(--sans);
+}
+.onscreen .os-icon { display: grid; place-items: center; width: 30px; height: 30px; flex: none; }
+.onscreen button:hover, .onscreen select:hover { background: var(--line); }
+.onscreen button:disabled { opacity: 0.45; cursor: default; }
+.onscreen button:focus-visible, .onscreen select:focus-visible { outline: 2px solid var(--beam); outline-offset: 1px; }
+.onscreen .os-mode { background: var(--paper-sunk); border-radius: 18px; padding: 2px; margin-left: 3px; }
+.onscreen .os-mode button { padding: 5px 12px; color: var(--ink-faint); }
+.onscreen .os-mode [aria-pressed=true] {
+  color: var(--ink);
+  background: var(--paper-raised);
+  box-shadow: 0 1px 3px rgb(var(--shade) / .12);
+}
+.onscreen select { padding: 5px; color: var(--ink-soft); }
+.onscreen form {
+  gap: 3px;
+  border-radius: 23px;
+  background: var(--composer-surface);
+  border: 1px solid var(--line);
+  padding: 6px 7px 6px 16px;
+  margin-top: 3px;
+}
+.onscreen form:focus-within { border-color: var(--line-strong); }
+.onscreen form input {
+  flex: 1; width: 0; min-width: 0; color: var(--ink); background: transparent; padding: 0; border: 0;
+  font: 400 15px/1.4 var(--sans); outline: none; box-shadow: none;
+}
+.onscreen form input::placeholder { color: var(--ink-faint); }
+.onscreen .os-stop, .onscreen .os-send, .onscreen .os-mic[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.onscreen .os-stop:hover, .onscreen .os-send:hover, .onscreen .os-mic[aria-pressed=true]:hover { background: var(--ink-soft); }
+.onscreen .os-wave { gap: 2px; height: 28px; }
+.onscreen .os-wave i { width: 2px; border-radius: 3px; background: currentColor; transition: height 60ms linear; }
+.onscreen .os-summary { display: flex; align-items: center; justify-content: space-between; flex: 1; min-width: 0; gap: 8px; padding: 6px 12px; }
+.onscreen .os-answer { max-height: 190px; overflow: auto; padding: 6px 10px 10px; overflow-wrap: anywhere; }
+.onscreen .os-answer .prose { font: 400 14px/1.52 var(--sans); }
+.onscreen footer { padding: 8px 8px 0; gap: 8px; color: var(--ink-faint); font-size: 12px; }
+.onscreen footer span { flex: 1; min-width: 0; overflow-wrap: anywhere; max-height: 65px; overflow: auto; }
+.onscreen footer button { flex: none; color: var(--ink); padding: 2px 4px; }
+@media (max-width: 455px) {
+  .onscreen .os-mode button { padding-inline: 7px; }
+  .onscreen select { max-width: 78px; }
+  .onscreen header { gap: 1px; }
+}

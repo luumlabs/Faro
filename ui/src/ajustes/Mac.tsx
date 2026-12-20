@@ -164,6 +164,11 @@ export function MacAcceso({ children }: { children?: ReactNode }) {
   const step = protectionStep(setup, status, locked === true)
   return (
     <>
+      {bridge?.openCompanion && (
+        <Line label={t('quick.screen')} detail={t('ajustes.screenDetail')}>
+          <Word onClick={bridge.openCompanion}>{t('ajustes.openScreen')}</Word>
+        </Line>
+      )}
       {access && bridge?.openPrivacyPane
         ? missingPanes(access)
             .map((pane) => paneLine(pane, access, { opened, waiting, back }))

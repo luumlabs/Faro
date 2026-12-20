@@ -1,3 +1,4 @@
+import { isCompanion } from './companion.ts'
 import { inMacAppSandbox } from '../host-paths.ts'
 import type { App } from '../app.ts'
 import type { Agent } from './agents.ts'
@@ -137,7 +138,7 @@ export function systemPrompt(app: App, agent: Agent, tools: Tool[], memory: stri
   // Its own skills right after its memory: Hermes' memory guidance with skill_manage («skills come first»).
   if (skills) parts.push(skills)
   const products = tools.some(t => t.name === 'web_search' && (t.parameters.properties as Record<string, unknown>)?.products)
-  const plugins = app.plugins.skills(opts.conversationId ? app.runtime?.routineIn?.(opts.conversationId) : undefined, products)
+  const plugins = isCompanion(opts.conversationId) ? [] : app.plugins.skills(opts.conversationId ? app.runtime?.routineIn?.(opts.conversationId) : undefined, products)
   if (plugins.length && tools.length) parts.push(`# Your plugins' instructions\n${plugins.map((s) => `## ${s.name}\n${s.instructions}`).join('\n\n')}`)
   const groups = new Set(tools.map((t) => t.group))
   // Not in its list: switched off or not its own (a permission or a connection the person can give), or not on this
@@ -153,7 +154,9 @@ export function systemPrompt(app: App, agent: Agent, tools: Tool[], memory: stri
   if (tools.some(t => t.name === 'conversation_title')) parts.push('Use conversation_title to name the subject of this chat. Preserve its focus, her titles and Faro. Session suggestions are handled separately.')
   if (groups.has('web')) parts.push(RESEARCH_GUIDE)
   // The line on mac_ui only where there is mac_ui: a Faro Server base's own desktop comes in the same group, with its own tools.
-  if (groups.has('browser') || groups.has('mac')) {
+  if (isCompanion(opts.conversationId)) {
+    if (tools.some(t => t.name === 'mac_click')) parts.push(EFFECT_GUIDE)
+  } else if (groups.has('browser') || groups.has('mac')) {
     const store = inMacAppSandbox()
     const guide = [store ? STORE_BROWSING_HEAD : BROWSING_HEAD]
     if (groups.has('browser')) guide.push(BROWSING_WEB(store))

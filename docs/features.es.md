@@ -47,6 +47,28 @@
   iPhone o el iPad, Faro ya no lo toca. Lo que le pediste olvidar, y lo que llegó de un chat de incógnito, nunca llega
   a un título.
 
+## Faro en pantalla
+
+En la edición de Mac de descarga directa, abre **Archivo → Faro en pantalla** o pulsa **⌃ Espacio**.
+Si ya usas ese atajo, el menú Archivo muestra el que se pudo registrar y permite cambiarlo.
+También puedes abrir el panel desde **Ajustes → Esta Mac**. Arrástralo por el faro para ver lo que hay debajo.
+
+1. Abre una app y elige **Guíame**. Prueba con «¿Dónde cambio el tipo de gráfico?». Faro puede leer los
+   controles de la ventana, señalar uno con una marca o dejar una nota. En este modo no puede pulsar ni escribir.
+2. Cambia a **Hazlo** y pide «Cámbialo por barras». Conserva el hilo y vuelve a mirar antes de actuar.
+   Puedes corregirlo mientras trabaja, por ejemplo «Deja la leyenda a la derecha». El selector de ritmo
+   espacia las acciones. La velocidad de respuesta depende del modelo.
+3. **⌘D** en el panel alterna el micrófono. Al activarlo se envía cada frase tras una pausa. El dictado
+   necesita transcripción local. Al recoger el panel se apaga el micrófono y sigue visible el botón de parada.
+4. Pulsa **Detener** o **Esc dos veces** en un segundo. Detener interrumpe lo pendiente, aunque no revierte
+   lo que ya se hizo. Cierra con **×** para finalizar la sesión temporal.
+
+Accesibilidad permite leer controles. La grabación de pantalla permite consultar imágenes de la ventana
+activa con un modelo visual. Faro trabaja por observaciones sucesivas. El proveedor de modelo elegido puede
+recibir el texto de la ventana y capturas. Evita abrir datos confidenciales y usa un modelo local si quieres
+mantener el contenido en la Mac. La conversación se separa de Faro principal y se elimina al cerrar el panel.
+El registro de operaciones y los cambios realizados en otras aplicaciones tienen su propia duración.
+
 ## Cómo trabajo
 
 Elige **Autónomo** o **Cuidadoso** en *Ajustes → Cómo trabajo*. Autónomo viene activado de inicio.

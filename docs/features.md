@@ -44,6 +44,27 @@
   really changes. Rename a chat in the sessions menu, on the Mac, the iPhone or the iPad, and Faro leaves the name
   alone. What you asked it to forget, and anything from an incognito chat, never reaches a title.
 
+## Faro on Screen
+
+In the direct Mac download, choose **File → Faro on Screen** or press **Control + Space**.
+If another app uses that shortcut, the File menu shows the one Faro could register and lets you change it.
+You can also open the panel from **Settings → This Mac**. Drag the lighthouse to move it out of the way.
+
+1. Open an app and choose **Guide me**. Try “Where do I change the chart type?” Faro can read the controls
+   in the window, point to one, circle it or leave a note. This mode cannot click or type.
+2. Choose **Take action** and ask “Make it a bar chart.” Faro keeps the conversation and checks the window
+   again before acting. You can add “Keep the legend on the right” while it works. The speed selector adjusts
+   the pause between actions. Response time depends on your model.
+3. **Command + D** toggles the microphone in the panel. With the mic on, each pause sends a phrase.
+   Dictation requires local transcription. Collapsing the panel mutes the mic and keeps Stop within reach.
+4. Select **Stop** or press **Esc twice** within a second to interrupt pending work. This cannot undo a
+   completed action. Close with **×** to end the temporary session.
+
+Accessibility lets Faro read controls. Screen Recording allows a visual model to inspect snapshots of the
+active window. Your chosen model provider can receive window text and images. Keep sensitive information out
+of view and use a local model if you want that content to stay on your Mac. The conversation stays separate
+from your main chat and is deleted on close. Activity records and changes in other apps can outlive the panel.
+
 ## How I work
 
 Select **Autonomous** or **Careful** in *Settings → How I work*. Autonomous is the default.

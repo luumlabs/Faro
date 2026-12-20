@@ -2,6 +2,7 @@
 // With the additional terms under section 7 of the license in NOTICE.md, at the root of the repository.
 import { app, BrowserWindow, crashReporter, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, safeStorage, screen, session, shell, systemPreferences, Tray, type MenuItemConstructorOptions, type WebContents, type WebFrameMain } from 'electron'
 import { execFile, spawn } from 'node:child_process'
+import { CompanionWindow } from './companion-window'
 import { armQuitWatchdog } from './quit-watchdog'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeSync } from 'node:fs'
@@ -398,9 +399,9 @@ function isQuickPanel(e: IpcEvent) {
   return trustedSender(e.sender, e.senderFrame, [live(quick)])
 }
 
-/** Faro's page in either of its windows (the main window or the ⌥Space panel). */
+/** Only the top frames of Faro's own windows. */
 function isFaroPage(e: IpcEvent) {
-  return trustedSender(e.sender, e.senderFrame, [live(win), live(quick)])
+  return trustedSender(e.sender, e.senderFrame, [live(win), live(quick), companion?.contents])
 }
 
 function revealWindow() {
@@ -476,6 +477,7 @@ function buildMenu() {
         { label: tx('main.nuevaDeIncognito'), accelerator: 'Shift+CmdOrCtrl+N', click: () => toMain('newIncognito') },
         { type: 'separator' },
         { label: tx('main.preguntarAFaro'), accelerator: quickPreferred ?? undefined, registerAccelerator: false, click: showQuick },
+        ...(companion?.menu(true) ?? []),
         { type: 'separator' },
         { role: 'close', label: tx('main.cerrarVentana') },
       ],
@@ -549,6 +551,7 @@ function refreshTray() {
       ...(updateOffer ? [{ label: tx('main.actualizarFaroALaUpdateoffer', { updateOffer }), click: () => openUpdates(false) }, { type: 'separator' } as const] : []),
       { label: tx('main.abrirFaro'), click: () => showWindow() },
       { label: tx('main.preguntarAFaro'), accelerator: quickPreferred ?? undefined, registerAccelerator: false, click: showQuick },
+      ...(companion?.menu() ?? []),
       { type: 'separator' },
       { label: paused ? tx('main.reanudarFaro') : tx('main.pausarFaro'), click: () => void togglePause() },
       ...(process.mas ? [] : [{ label: tx('main.abrirAlIniciarSesion'), type: 'checkbox' as const, checked: app.getLoginItemSettings().openAtLogin, click: () => { app.setLoginItemSettings({ openAtLogin: !app.getLoginItemSettings().openAtLogin }); refreshTray() } }]),
@@ -769,6 +772,21 @@ function toggleQuick() {
   if (quick && !quick.isDestroyed() && quick.isVisible() && quick.isFocused()) quick.hide()
   else showQuick()
 }
+
+const screenKeyFile = () => join(paths.data(), 'screen-shortcut.txt')
+const companion = process.platform !== 'darwin' || process.mas ? undefined : new CompanionWindow({
+  ready: () => filesIntact && place.same() && server.isUp && !quitting,
+  call: (method, path, body) => server.call(method, path, body),
+  bind: (wc) => {
+    lockToUi(wc, 'companion')
+    return uiUrl().split('#')[0] + '#companion'
+  },
+  menus: () => { if (!quitting) { buildMenu(); refreshTray() } },
+  save: (key) => { try { writeFileReplacing(screenKeyFile(), key) } catch {} },
+  review: (approvalId) => toMain('notification', { approvalId, target: { kind: 'today' } }),
+  access: () => toMain('go', 'settings:mac'),
+  cleanupFailed: () => serverLog('companion_cleanup_failed'),
+})
 
 function registerQuickShortcut() {
   if (quickRegistered || quitting || !app.isReady()) return
@@ -1086,6 +1104,14 @@ function registerIpc() {
     await setPaused(!!next)
     return paused
   })
+  ipcMain.on('faro:openCompanion', (e) => {
+    if (!isAppWindow(e)) return
+    companion?.show()
+  })
+  ipcMain.handle('faro:companion', (e, name: string, data: unknown) => {
+    if (!isFaroPage(e) || !companion || e.sender !== companion.contents) throw new Error('No permitido')
+    return companion.command(name, data)
+  })
   ipcMain.on('faro:quickHide', (e) => {
     if (isQuickPanel(e)) quick?.hide()
   })
@@ -1295,7 +1321,7 @@ if (primary) {
     void Promise.allSettled([
       browser ? Promise.resolve(browser.stop()).catch((e) => quitLog(`browser stop failed: ${String(e)}`)) : Promise.resolve(),
       Promise.resolve(tailnet.stop()).catch((e) => quitLog(`tailnet stop failed: ${String(e)}`)),
-      Promise.resolve(server.stop()).catch((e) => quitLog(`server stop failed: ${String(e)}`)),
+      Promise.resolve(companion?.close()).then(() => server.stop()).catch((e) => quitLog(`server stop failed: ${String(e)}`)),
     ]).finally(() => {
       serverStopped = true
       app.quit()
@@ -1345,6 +1371,8 @@ if (primary) {
     const took: string[] = []
     const mark = (what: string) => took.push(`${what} ${Date.now() - began} ms`)
     // Logging out, restarting or shutting down: macOS says so before it asks the apps to quit (stay-running.ts).
+    powerMonitor.on('lock-screen', () => { void companion?.close() })
+    powerMonitor.on('suspend', () => { void companion?.close() })
     powerMonitor.on('shutdown', () => quitIntent.poweringOff())
     // Waking from Mac sleep: nudge tsnet to rebind UDP/DERP immediately so paired iPhones reconnect without waiting.
     powerMonitor.on('resume', () => tailnet.woke())
@@ -1384,6 +1412,7 @@ if (primary) {
     // A server that died comes back with new tokens: the page reloads to get its own, and hears the network again.
     // Registered before the first start ends: a restart while the rest of starting goes on must not be missed.
     server.onRestart(() => {
+      void companion?.close()
       reloadPages([win, quick], afterFilesChecked)
       void server.call('PUT', '/api/system/network', tailnet.status).catch(() => undefined)
     })
@@ -1417,6 +1446,11 @@ if (primary) {
     // Ready before the first ⌥Space, so it opens at once.
     createQuick()
     registerQuickShortcut()
+    if (companion) {
+      let saved: string | undefined
+      try { saved = readPlainFile(screenKeyFile()) ?? undefined } catch {}
+      companion.register(saved)
+    }
     tailnet.onChange((s) => {
       // The window may be gone (closed, or between two): the network state still reaches the server.
       if (win && !win.isDestroyed()) win.webContents.send('faro:tailnet', s)

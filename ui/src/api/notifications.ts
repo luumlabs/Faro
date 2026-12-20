@@ -396,13 +396,13 @@ function onAskUpdated(raw: unknown) {
 /** Every event from the server passes through here (api/store.ts). */
 /** El panel de ⌥Espacio oye los mismos eventos que la ventana: solo la ventana avisa (si no, un aviso llegado con el
  * panel delante se marcaría como visto sin que nadie lo dibujara). */
-const isQuick = typeof location !== 'undefined' && location.hash === '#quick'
+const isPanel = typeof location !== 'undefined' && (location.hash === '#quick' || location.hash === '#companion')
 
 // iOS replaces the whole set of categories on every registration, so it is done from what the Mac says is open.
 if (platform === 'mobile') onAsksLoaded(() => void phone.registerAskTypes())
 
 export function handleNoticeEvent(e: any) {
-  if (isQuick) return
+  if (isPanel) return
   if (!e || typeof e.type !== 'string') return
   switch (e.type) {
     case 'ready':

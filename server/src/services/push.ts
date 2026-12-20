@@ -1,3 +1,4 @@
+import { isCompanion } from '../agents/companion.ts'
 import { connect, type ClientHttp2Session } from 'node:http2'
 import { createCipheriv, createDecipheriv, createPrivateKey, randomBytes, randomUUID, sign, type KeyObject } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -709,7 +710,7 @@ export class PushService {
   }
 
   private routeApproval(a: Approval) {
-    if (a.status !== 'pending') return
+    if (a.status !== 'pending' || isCompanion(a.conversationId)) return
     this.dispatch(this.approvalItem(a), false)
   }
 
@@ -848,7 +849,7 @@ export class PushService {
         )
         .map((r) => this.app.notifications.get(r.id))
         .filter((n): n is Notification => !!n)
-      const approvals = this.app.approvals.list('pending').filter((a) => a.createdAt >= since && !this.app.db.get("SELECT 1 FROM notice_deliveries d WHERE d.device = ? AND d.notice = ? AND NOT (d.via = 'apns' AND d.at < ?)", deviceId, `apr:${a.id}`, stale))
+      const approvals = this.app.approvals.list('pending').filter((a) => !isCompanion(a.conversationId) && a.createdAt >= since && !this.app.db.get("SELECT 1 FROM notice_deliveries d WHERE d.device = ? AND d.notice = ? AND NOT (d.via = 'apns' AND d.at < ?)", deviceId, `apr:${a.id}`, stale))
       const items = [...rows.map((n) => ({ item: this.noticeItem(n), n })), ...approvals.map((a) => ({ item: this.approvalItem(a), n: undefined }))].sort((a, b) => (a.item.at < b.item.at ? -1 : 1)).slice(-FETCH_MAX)
       for (const { item, n } of items) {
         if (!this.reoffer(deviceId, item.id, stale) && !this.mark(deviceId, item.id, 'fetch')) continue
@@ -863,7 +864,7 @@ export class PushService {
     this.noteHanded(deviceId, upcoming)
     const cleared = Object.entries(this.app.db.setting<Record<string, Record<string, number>>>(CLEARED_STAND_INS, {})[deviceId] ?? {})
       .filter(([, at]) => at >= this.clock() - CLEAR_WINDOW_MS).map(([id]) => id)
-    return { notices, clear: [...new Set([...this.toClear(deviceId), ...replaced, ...cleared])], badge: noticeSummary(this.app).badge, upcoming, at: this.nowIso() }
+    return { notices, clear: [...new Set([...this.toClear(deviceId), ...replaced, ...cleared])], badge: noticeSummary(this.app, false).badge, upcoming, at: this.nowIso() }
   }
 
   /** What this device showed outside the app that is no longer live (read, seen, replaced, answered, decided). */
@@ -1067,7 +1068,7 @@ export class PushService {
     }
     const payload = {
       aps: { alert: { title: 'Faro', body: say('push.newNotice') }, ...(item.level === 'passive' ? {} : { sound: 'default' }), 'interruption-level': item.level === 'timeSensitive' ? 'time-sensitive' : item.level, 'mutable-content': 1, 'thread-id': 'faro' },
-      f: seal(key, { v: 1, item, clear, badge: noticeSummary(this.app).badge }),
+      f: seal(key, { v: 1, item, clear, badge: noticeSummary(this.app, false).badge }),
     }
     try {
       const res = await this.deliver(deviceId, r.apns_env, {
@@ -1122,7 +1123,7 @@ export class PushService {
     if (!c || !r?.apns_token || !r.topic || !key || !this.alive()) return
     try {
       const allIds = [...c.ids].slice(0, 100)
-      const badge = noticeSummary(this.app).badge
+      const badge = noticeSummary(this.app, false).badge
       // Keep each encrypted APNs payload safely below Apple's 4,096-byte background push cap.
       for (let i = 0; i < allIds.length; i += 25) {
         const batch = allIds.slice(i, i + 25)

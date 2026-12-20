@@ -256,7 +256,7 @@ test('nothing in the app goes through React.lazy or a Suspense boundary: each pa
   // The window's own parts are asked for before anything is drawn, the iPhone's two at the same time.
   assert.match(main, /const App = apart\(\(\) => import\('\.\/App\.tsx'\)\.then\(\(m\) => m\.App\), starting\)/)
   assert.match(main, /const Quick = apart\(\(\) => import\('\.\/views\/Quick\.tsx'\)\.then\(\(m\) => m\.Quick\), starting\)/)
-  assert.match(main, /void \(quick \? Quick : App\)\.preload\(\)\.catch\(\(\) => undefined\)\nconst root = createRoot\(/)
+  assert.match(main, /void Surface\.preload\(\)\.catch\(\(\) => undefined\)\nconst root = createRoot\(/)
   // Settings' file is fetched a moment after the start, with the chat's pre-mount: its first opening is like the rest.
   assert.match(app, /setMounted\(\(m\) => \(m\.includes\('faro'\) \? m : \[\.\.\.m, 'faro'\]\)\)\n\s*void Ajustes\.preload\(\)\.catch\(\(\) => undefined\)\n\s*\}, 1800\)/)
   // Each still falls back alone: a part that does not arrive, or breaks, leaves the rest of the app standing.

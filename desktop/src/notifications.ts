@@ -304,7 +304,7 @@ export class MacNotices {
   }
 
   private onApproval(a: any) {
-    if (typeof a?.id !== 'string' || a.status !== 'pending') return
+    if (typeof a?.id !== 'string' || a.status !== 'pending' || a.conversationId?.startsWith('cmp_')) return
     const notice = { alert: true, read: false, seen: false, kind: 'approval', agentId: a.agentId ?? null, conversationId: a.conversationId ?? null }
     const verdict = decide(notice, this.windowState())
     if (verdict !== 'system') return

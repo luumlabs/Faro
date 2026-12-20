@@ -1,4 +1,13 @@
 export default {
+  companionOpen: 'Start a screen session to use this mode.',
+  companionMode: 'Choose how you want Faro to help you on screen.',
+  companionMessage: 'Type or dictate an instruction for this window.',
+  companionUnavailable: 'This screen session is unavailable.',
+  companionEnded: 'The screen session has ended.',
+  companionControl: 'Control of this Mac is unavailable. Check Settings › Connections.',
+  companionSecret: 'Enter passwords and codes directly in the app.',
+  companionUnsupported: 'This action is unavailable during a screen session.',
+  companionPoint: 'Point on screen',
   guestObserve: 'View this conversation’s workspace desktop',
   guestAct: 'Use this conversation’s workspace desktop',
   guestPrivate: 'Take control of the desktop to enter that private information.',

@@ -1,3 +1,4 @@
+import { isCompanion } from '../agents/companion.ts'
 import type { App } from '../app.ts'
 import type { Principal } from '../api/auth.ts'
 import type { Approval } from '../gate/approvals.ts'
@@ -50,7 +51,7 @@ export function watchNotices(app: App): () => void {
     try {
       if (e.type === 'message.created') {
         const m = e.message as { role?: string; source?: string; conversationId?: string; createdAt?: string } | undefined
-        if (m?.role !== 'user' || (m.source !== 'mac' && m.source !== 'iphone') || !m.conversationId) return
+        if (m?.role !== 'user' || (m.source !== 'mac' && m.source !== 'iphone') || !m.conversationId || isCompanion(m.conversationId)) return
         if (waiting.size > 200) waiting.clear()
         waiting.set(m.conversationId, Date.parse(m.createdAt ?? '') || Date.now())
         // She is in that chat, writing: the answer that waited there waits no more (it leaves every device).
@@ -202,9 +203,9 @@ function connectorNeedsSignIn(app: App, serverId: string) {
 }
 
 /** What a device that comes back catches up on, and the number on its icon. */
-export function noticeSummary(app: App): { unseen: Notification[]; approvals: Approval[]; badge: number } {
+export function noticeSummary(app: App, desktop = true): { unseen: Notification[]; approvals: Approval[]; badge: number } {
   const unseen = app.notifications.unseen()
-  const approvals = app.approvals.list('pending')
+  const approvals = app.approvals.list('pending').filter(a => desktop || !isCompanion(a.conversationId))
   return { unseen: unseen.map((n) => ({ ...n, level: noticeLevel(app, n) })), approvals: approvals.map((a) => ({ ...a, level: approvalLevel(app, a) })), badge: approvals.length + unseen.length }
 }
 

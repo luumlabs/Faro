@@ -430,17 +430,19 @@ test('the window is narrower than the phone sheet’s breakpoint: the line and t
 test('main.tsx draws the panel on #quick instead of the app, without the shell, and phone.css stays last', () => {
   const main = read('../src/main.tsx')
   assert.match(main, /const quick = location\.hash === '#quick' && !Capacitor\.isNativePlatform\(\)/)
-  assert.match(main, /if \(!quick\) startShell\(\)/)
+  assert.match(main, /if \(!quick && !companion\) startShell\(\)/)
   // Inside the last-resort boundary: something that breaks while drawn leaves «Reintentar», not a blank window.
-  assert.match(main, /<Safe fallback=\{broken\}>\{quick \? <Quick \/> : <App \/>\}<\/Safe>/)
+  assert.match(main, /<Safe fallback=\{broken\}><Surface \/><\/Safe>/)
+  assert.ok(main.includes('const Surface = companion ? Companion : quick ? Quick : App'))
   const imports = [...main.matchAll(/^import .*$/gm)].map((m) => m[0])
   assert.equal(imports[imports.length - 1], "import './styles/phone.css'")
 })
 
 test('the panel’s words exist in both languages, key for key', () => {
   assert.deepEqual(Object.keys(en).sort(), Object.keys(es).sort())
-  for (const k of view.matchAll(/'quick\.([A-Za-z]+)'/g)) assert.ok(k[1]! in es, `quick.${k[1]}`)
-  for (const k of Object.keys(es)) assert.match(view, new RegExp(`'quick\\.${k}'`), `quick.${k} is not used`)
+  const panels = view + read('../src/views/Companion.tsx')
+  for (const k of panels.matchAll(/'quick\.([A-Za-z]+)'/g)) assert.ok(k[1]! in es, `quick.${k[1]}`)
+  for (const k of Object.keys(es)) assert.match(panels, new RegExp(`'quick\\.${k}'`), `quick.${k} is not used`)
 })
 
 test('why something did not go is read from the status code, never from the server\'s words', () => {

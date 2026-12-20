@@ -1,3 +1,4 @@
+import { isCompanion } from '../agents/companion.ts'
 import { agendaIndex } from '../../../shared/conversation-topics.ts'
 import { safeTopicText } from '../memory/branches.ts'
 import { visibleMargin } from './margin-watch.ts'
@@ -864,7 +865,7 @@ function isAppointment(t: { schedule: { type: string } }) {
   return t.schedule.type !== 'watch' && t.schedule.type !== 'interval'
 }
 
-export async function todayView(app: App, opts: { refresh?: boolean } = {}) {
+export async function todayView(app: App, opts: { refresh?: boolean; desktop?: boolean } = {}) {
   const start = startOfDay()
   // Today and tomorrow: at night Hoy's arc looks at the day to come (the client keeps each to its day).
   const end = new Date(start)
@@ -890,7 +891,7 @@ export async function todayView(app: App, opts: { refresh?: boolean } = {}) {
   ].slice(0, 2)
 
   const activity = app.activity.list(80)
-  const pending = app.approvals.list('pending')
+  const pending = app.approvals.list('pending').filter(a => opts.desktop !== false || !isCompanion(a.conversationId))
   const waiting = new Set(pending.map((a) => a.conversationId).filter(Boolean))
   // The vigía and the checks work out of sight (services/vigia.ts): they are not «Trabajando en…».
   const background = new Set(Object.values(app.db.setting<Record<string, string>>('vigia.conversations', {})))
@@ -947,7 +948,7 @@ export async function todayView(app: App, opts: { refresh?: boolean } = {}) {
     // What is being worked on, in a few words. A run waiting for an approval is already in "Te necesita".
     running: app.runtime
       .running()
-      .filter((c) => !waiting.has(c) && !background.has(c))
+      .filter((c) => !waiting.has(c) && !background.has(c) && !isCompanion(c))
       .map((c) => {
         try {
           const conv = app.conversations.get(c)

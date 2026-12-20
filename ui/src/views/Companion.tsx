@@ -1,0 +1,283 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { pendingNow } from '../api/asks.ts'
+import { FaroClient } from '../api/client.ts'
+import { resolveConnection } from '../api/platform.ts'
+import { attachClient, loadMessages, useStore } from '../api/store.ts'
+import { Lighthouse } from '../art/Lighthouse.tsx'
+import { Prose } from '../chat/Prose.tsx'
+import { guardOf, quickTurn } from '../components/quick.ts'
+import { useLiveDictation } from '../components/useLiveDictation.ts'
+import { followServerLanguage, t } from '../i18n/index.ts'
+import { ChatIcon } from '../ui/ChatIcon.tsx'
+import '../styles/companion.css'
+
+const host = window.faroDesktop!
+const command = host.companion!
+type Mode = 'guide' | 'act'
+type Access = { accessibility: boolean; screenRecording: boolean }
+
+/** This window never takes over the main chat. Text drafts and microphone samples stay with the panel. */
+export function Companion() {
+  const field = useRef<HTMLInputElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  const [attempt, retry] = useState(0)
+  const [id, setId] = useState('')
+  const [mode, setMode] = useState<Mode>('guide')
+  const [speed, setSpeed] = useState('normal')
+  const [compact, setCompact] = useState(false)
+  const [access, setAccess] = useState<Access>()
+  const [unavailable, setUnavailable] = useState(false)
+  const [hasText, setHasText] = useState(false)
+  const [error, setError] = useState('')
+  const [mark, setMark] = useState<number | null>(null)
+  const [pending, setPending] = useState(0)
+  const [status, setStatus] = useState<'idle' | 'stopping' | 'stopped' | 'stopFailed'>('idle')
+  const generation = useRef(0)
+  const accepting = useRef(false)
+  const lang = useStore(s => s.settings?.lang)
+  const locale = useStore(s => s.settings?.locale)
+  const paused = useStore(s => !!s.settings?.paused)
+  const conn = useStore(s => s.conn)
+  const messages = useStore(s => s.messages[id])
+  const running = useStore(s => id in s.running)
+  const draft = useStore(s => s.drafts[id])
+  const failure = useStore(s => s.errors[id])
+  const approval = useStore(s => s.approvals.find(a => a.conversationId === id)?.id)
+  const ask = useStore(s => s.asks.some(a => a.conversationId === id && pendingNow(a)))
+  const review = !!approval || ask
+  const view = useMemo(() => {
+    // A correction belongs to the current answer. It must not hide that answer by opening another block.
+    const latest = messages?.findLast(m => m.role === 'user' && m.steering !== 'incorporated' && !m.queued)
+    return quickTurn({ conversationId: id, messages: messages ?? [], after: latest ? latest.seq - 1 : 0,
+      requestId: latest?.requestId ?? undefined, running, draft, error: failure })
+  }, [id, messages, running, draft, failure])
+  const online = useStore(s => s.ready && s.conn === 'online' ? s.connectionEpoch : null)
+  const ready = !!id && online !== null && !!messages && !unavailable
+  const busy = running || pending > 0 || !!messages?.some(m => m.queued)
+  const blocked = !ready || paused || review || status === 'stopping' || status === 'stopFailed'
+  const voice = useLiveDictation({ conversationId: id || undefined, onPhrase: text => send(text), onError: setError })
+  const { stop: mute } = voice
+  const voiceActive = voice.listening || voice.transcribing
+
+  useEffect(() => followServerLanguage({ lang, locale }), [lang, locale])
+  useEffect(() => {
+    if (blocked) mute()
+    if (review) setCompact(false)
+  }, [blocked, review, mute])
+
+  useLayoutEffect(() => {
+    document.title = t('quick.screen')
+    const root = panel.current!
+    const resize = () => { void command('resize', root.offsetHeight).catch(() => {}) }
+    const observer = new ResizeObserver(resize)
+    observer.observe(root)
+    resize()
+    return () => observer.disconnect()
+  }, [])
+
+  const clear = useCallback(() => {
+    setMark(null)
+    void command('clear').catch(() => {})
+  }, [])
+  useEffect(() => {
+    if (!mark) return
+    const timer = setTimeout(() => setMark(null), 20_000)
+    return () => clearTimeout(timer)
+  }, [mark])
+  useEffect(() => {
+    let alive = true
+    let client: FaroClient | undefined
+    const check = () => void command('access').then(a => { if (alive) setAccess(a as Access) }).catch(() => {})
+    const connect = async () => {
+      const c = await resolveConnection()
+      if (!c) throw new Error()
+      if (!alive) return
+      client = new FaroClient(c)
+      attachClient(client)
+      const cid = await command('start')
+      if (typeof cid !== 'string' || !cid) throw new Error()
+      if (!alive) return
+      let run: string | undefined
+      client.on(e => {
+        if (!alive || e.conversationId !== cid) return
+        if (e.type === 'run.started') run = e.runId
+        if (e.type === 'run.finished' && run === e.runId) run = undefined
+        if (e.type !== 'companion.point' || !run || run !== e.runId || !accepting.current) return
+        const current = generation.current
+        void command('point', e).then(ok => {
+          if (!alive || generation.current !== current || !accepting.current) return
+          setMark(ok && e.kind !== 'clear' ? performance.now() : null)
+          if (ok === false) setError(t('quick.failedMark'))
+        }).catch(() => {})
+      })
+      if (alive) setId(cid)
+    }
+    setId('')
+    setUnavailable(false)
+    setError('')
+    check()
+    void connect().catch(() => { if (alive) setUnavailable(true) })
+    window.addEventListener('focus', check)
+    const stay = (e: Event) => e.preventDefault()
+    window.addEventListener('drop', stay)
+    window.addEventListener('dragover', stay)
+    return () => {
+      alive = false
+      client?.close()
+      window.removeEventListener('focus', check)
+      window.removeEventListener('drop', stay)
+      window.removeEventListener('dragover', stay)
+    }
+  }, [attempt])
+
+  // A load started before WebSocket ready can be discarded by the store's new connection epoch.
+  // Only accept the first request once the live subscription and the empty page are both installed.
+  useEffect(() => {
+    if (!id || online === null) return
+    let current = true
+    void loadMessages(id).catch(() => { if (current) setUnavailable(true) })
+    return () => { current = false }
+  }, [id, online])
+
+  const invalidate = useCallback(() => {
+    mute()
+    generation.current++
+    accepting.current = false
+    setMark(null)
+    setPending(0)
+    setError('')
+  }, [mute])
+  const collapse = useCallback(() => { mute(); setCompact(true) }, [mute])
+  function stop() {
+    invalidate()
+    setStatus('stopping')
+    void command('stop').catch(() => setStatus('stopFailed'))
+  }
+  useEffect(() => host.onCompanion!(event => {
+    if (event === 'focus') {
+      setCompact(false)
+      field.current?.focus()
+    } else if (event === 'collapse') collapse()
+    else if (event === 'toggle') { mute(); setCompact(was => !was) }
+    else if (event === 'occupied') setError(t('quick.occupied'))
+    else if (event === 'stopped' || event === 'stopping' || event === 'stopFailed') {
+      invalidate()
+      setStatus(event)
+      if (event === 'stopFailed') setCompact(false)
+    }
+  }), [invalidate, collapse, mute])
+  useEffect(() => { if (!compact) field.current?.focus() }, [compact, ready])
+
+  function mic() {
+    if (blocked) return
+    setCompact(false)
+    setError('')
+    voice.toggle()
+  }
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey || e.key.toLowerCase() !== 'd' || e.isComposing) return
+      e.preventDefault()
+      if (!e.repeat) mic()
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  })
+
+  async function send(raw: string) {
+    const text = raw.trim()
+    if (!text || blocked) return
+    const guard = guardOf(text)
+    if (guard) { mute(); setError(t(guard === 'code' ? 'chat.codigoPrivado' : 'quick.secreto')); return }
+    const mine = generation.current
+    accepting.current = true
+    setError('')
+    setStatus('idle')
+    setPending(n => n + 1)
+    setMark(null)
+    try {
+      await command('send', { text, requestId: crypto.randomUUID(), companion: mode, speed })
+    } catch {
+      if (mine === generation.current) { mute(); setError(t('quick.screenRetry')) }
+    } finally {
+      if (mine === generation.current) setPending(n => n - 1)
+    }
+  }
+  function choose(next: Mode) {
+    if (next === mode) return
+    // A voice phrase begun in Guide must never acquire permission to act on its way back.
+    mute()
+    if (busy) stop()
+    setMode(next)
+    field.current?.focus()
+  }
+
+  const problem = access && (!access.accessibility ? t('quick.noAccess') : !access.screenRecording ? t('quick.noScreen') : '')
+  const stopped = status === 'stopped'
+  const line = status === 'stopFailed' ? t('quick.stopFailed') : status === 'stopping' ? t('quick.stopping')
+    : unavailable ? t('quick.notReady') : conn === 'offline' ? t('quick.sinConexion')
+    : !ready ? t('quick.despertando') : paused ? t('quick.enPausa') : error || (review ? t('quick.screenWaiting')
+    : voice.transcribing ? t('quick.screenWriting') : voice.listening ? t('quick.screenListening')
+    : stopped ? t('quick.screenStopped') : busy ? view.line?.text || t('quick.stopHelp')
+    : view.failed || problem || (view.answers.length ? '' : t('quick.screenIntro')))
+  const showStop = busy || voiceActive || review || status === 'stopFailed' || status === 'stopping'
+  const answer = status === 'idle' && !pending ? view.answers.at(-1) : ''
+  const micLabel = t(voiceActive ? 'quick.mute' : 'quick.screenMic')
+
+  return (
+    <main ref={panel} className="onscreen" aria-label={t('quick.screen')} data-compact={compact || undefined}>
+      <header>
+        <Lighthouse size={36} lit={ready} working={busy} />
+        {compact ? (
+          <button className="os-summary" title={t('quick.expand')} onClick={() => setCompact(false)}>
+            {busy || error || stopped ? line : t('quick.screenActive')}<ChatIcon name="expand" size={16} />
+          </button>
+        ) : (
+          <>
+            <div className="os-mode">
+              {(['guide', 'act'] as const).map(m =>
+                <button key={m} aria-pressed={mode === m} title={t(m === 'guide' ? 'quick.guideTitle' : 'quick.actTitle')}
+                  onClick={() => choose(m)}>{t(m === 'guide' ? 'quick.guide' : 'quick.act')}</button>)}
+            </div>
+            <div className="os-space" />
+            {mode === 'act' && <select aria-label={t('quick.speed')} title={t('quick.speed')} value={speed} onChange={e => setSpeed(e.target.value)}>
+              <option value="slow">{t('quick.slow')}</option>
+              <option value="normal">{t('quick.normal')}</option>
+              <option value="fast">{t('quick.fast')}</option>
+            </select>}
+          </>
+        )}
+        {showStop && <button className="os-icon os-stop" aria-label={t('quick.stopScreen')} title={t('quick.stopScreen')} onClick={stop}><ChatIcon name="stop" size={16} /></button>}
+        {!compact && <button className="os-icon" aria-label={t('quick.collapse')} title={t('quick.collapse')} onClick={collapse}><ChatIcon name="collapse" size={17} /></button>}
+        <button className="os-icon" aria-label={t('quick.endScreen')} title={t('quick.endScreen')} onClick={() => { invalidate(); void command('close').catch(() => {}) }}><ChatIcon name="close" size={18} /></button>
+      </header>
+      <div hidden={compact}>
+        {answer && <section className="os-answer selectable" aria-live="polite"><Prose text={answer} writing={view.writing} /></section>}
+        <form onSubmit={e => {
+          e.preventDefault()
+          const el = field.current!
+          if (blocked || !el.value.trim()) return
+          void send(el.value)
+          el.value = ''
+          setHasText(false)
+        }}>
+          <input ref={field} autoFocus autoComplete="off" spellCheck={false} maxLength={8000}
+            aria-label={t('quick.campo')} placeholder={t(busy ? 'quick.steer' : mode === 'guide' ? 'quick.guideInput' : 'quick.actInput')}
+            onInput={e => setHasText(!!e.currentTarget.value.trim())} />
+          <button type="button" className="os-icon os-mic" disabled={blocked} aria-label={micLabel} title={micLabel}
+            aria-pressed={voiceActive} aria-keyshortcuts="Meta+D" onClick={mic}>
+            {voiceActive ? <span className="os-wave">{[8, 15, 22, 12, 8].map((h, i) => <i key={i} style={{ height: 4 + h * voice.level }} />)}</span> : <ChatIcon name="mic" />}
+          </button>
+          {hasText && <button className="os-icon os-send" type="submit" disabled={blocked} aria-label={t('quick.screenSend')}><ChatIcon name="send" size={18} /></button>}
+        </form>
+        {(line || mark || review) && <footer>
+          <span role="status">{line}</span>
+          {mark && <button onClick={clear}>{t('quick.clear')}</button>}
+          {review ? <button onClick={() => { mute(); void command('review', approval) }}>{t('quick.screenReview')}</button>
+            : (unavailable || problem || paused) && !busy && <button onClick={() => { mute(); void command('settings') }}>{t('quick.access')}</button>}
+          {unavailable && <button onClick={() => retry(n => n + 1)}>{t('quick.reconnect')}</button>}
+        </footer>}
+      </div>
+    </main>
+  )
+}

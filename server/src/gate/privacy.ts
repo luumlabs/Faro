@@ -1,3 +1,4 @@
+import { isCompanion } from '../agents/companion.ts'
 import { lstatSync, readdirSync, rmSync, truncateSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Db } from '../db.ts'
@@ -640,7 +641,7 @@ export function endIncognito(app: App, which: { agentId?: string; idleMs?: numbe
     // A thread work from an incognito chat ran in ends with that chat; on its own only when Faro starts again, or once
     // it sat unused. Never while work in it is still open; as soon as nothing is, once the chat it came from is gone.
     const work = r.kind === 'delegation'
-    if (which.agentId && (work || r.agent_id !== which.agentId)) continue
+    if (which.agentId && (work || isCompanion(r.id) || r.agent_id !== which.agentId)) continue
     if (!app.db.get('SELECT 1 FROM conversations WHERE id = ?', r.id)) continue
     if (work) {
       const orphan = !askedFromLiveChat(app, r.id)
@@ -705,7 +706,7 @@ function cancelUnanswerable(app: App, room: string) {
 }
 
 /** Deletes one incognito conversation with what it asked her, announced and left in the Bitácora. */
-function endConversation(app: App, conversationId: string) {
+export function endConversation(app: App, conversationId: string) {
   app.approvals.expireForConversation(conversationId, 'deleted')
   app.runtime.stop(conversationId)
   const notices = app.db.all<{ id: string }>('SELECT id FROM notifications WHERE conversation_id = ?', conversationId).map((n) => n.id)

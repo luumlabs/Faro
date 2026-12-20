@@ -353,6 +353,7 @@ export class App {
       }
     })
     this.conversations.afterDelete = (id) => {
+      this.runtime.forgetCompanion(id)
       this.reflection.cancel(id)
       this.db.shrinkWal()
       this.backups.refreshSoon()

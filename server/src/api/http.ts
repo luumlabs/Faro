@@ -1,3 +1,4 @@
+import { companionOptions, isCompanion, visibleRuns } from '../agents/companion.ts'
 import { inMacAppSandbox } from '../host-paths.ts'
 import pkg from '../../package.json' with { type: 'json' }
 import { searxngBaseUrl } from '../tools/private-index.ts'
@@ -19,9 +20,9 @@ import { proofBody } from '../../../shared/proof.ts'
 import { PROOF_NONCE_HEADER, PROOF_SIGNATURE_HEADER, proofOf } from '../../../shared/proof.ts'
 import { agentPatchWidens, aloneCapRaised } from '../../../shared/widening.ts'
 import { ALONE_DAILY_USD } from '../services/budget.ts'
-import { publicPage } from '../agents/conversations.ts'
+import { createConversation, publicPage } from '../agents/conversations.ts'
 import { approvalMessage, autonomyMessage, ruleDeleteMessage, ruleMessage, STRONG_RULE_CATEGORIES, verifyDeviceSignature, type Decision } from '../gate/approvals.ts'
-import { endIncognito, eraseAll, eraseMessage, erasePhrase, erasePhraseOk, exportChunks } from '../gate/privacy.ts'
+import { endConversation, endIncognito, eraseAll, eraseMessage, erasePhrase, erasePhraseOk, exportChunks } from '../gate/privacy.ts'
 import { staysOnMac } from '../services/side-providers.ts'
 import { isLocalModel, localStt, type LocalModelId, type LocalSttStatus } from '../services/local-stt.ts'
 import { localEmbeddings } from '../services/local-embeddings.ts'
@@ -34,7 +35,7 @@ import { taskView } from '../services/basics.ts'
 import { comingView, learnedIn, todayView } from '../services/today.ts'
 import { answerAsk, assertSafeAskChatReply, getAsk, laterAsk, listAsks } from '../services/attention.ts'
 import { withChoiceState } from '../tools/visuals.ts'
-import { baseGroups } from '../tools/registry.ts'
+import { baseGroups, toolsFor } from '../tools/registry.ts'
 import { rhythmView } from '../services/rhythm.ts'
 import { deleteCheck, listChecks, notePresence } from '../services/vigia.ts'
 import { noticeSummary, reportNoticePermission } from '../services/notices.ts'
@@ -228,14 +229,14 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     me: who.kind === 'desktop' ? { kind: 'desktop' } : { kind: 'device', id: who.deviceId, name: who.name },
     agents: app.agents.list(),
     providers: app.providers.list(),
-    approvals: app.approvals.list('pending').map((a) => app.runtime.marked(a)),
+    approvals: app.approvals.list('pending').filter(a => who.kind === 'desktop' || !isCompanion(a.conversationId)).map((a) => app.runtime.marked(a)),
     collaborations: app.collaboration.list(),
     vaultCreates: listVaultCreates(app),
-    running: app.runtime.running(),
-    taskProgress: app.runtime.runningProgress(),
+    running: app.runtime.running().filter(id => who.kind === 'desktop' || !isCompanion(id)),
+    taskProgress: visibleRuns(who.kind === 'desktop', app.runtime.runningProgress()),
     // Which agent each running conversation belongs to, so a reconnecting app shows who is working, and since when.
-    runningAgents: app.runtime.runningAgents(),
-    runStarts: app.runtime.runStarts(),
+    runningAgents: visibleRuns(who.kind === 'desktop', app.runtime.runningAgents()),
+    runStarts: visibleRuns(who.kind === 'desktop', app.runtime.runStarts()),
     unread: app.notifications.unread(),
     // Who runs this base: the Mac app, or Faro Server on its own, with no browser and no Mac to drive (App.host).
     host: app.host,
@@ -292,7 +293,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   for (const r of calendarRoutes(app)) on(r.method, r.path, r.handler)
 
   // ── Today: everything that needs the person, in one place ──
-  on('GET', '/api/today', ({ query }) => todayView(app, { refresh: query.get('refresh') === '1' }))
+  on('GET', '/api/today', ({ query, who }) => todayView(app, { desktop: who.kind === 'desktop', refresh: query.get('refresh') === '1' }))
   // The days after today, read only when she opens «Lo que viene» in the Bitácora.
   on('GET', '/api/today/coming', () => comingView(app))
   // What the reflections behind a line of «Aprendí…» learned: read when she rests on that line or touches it.
@@ -589,6 +590,15 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   on('POST', '/api/agents/:id/browser/sign-out', ({ params, body }) => app.profiles.signOut(app.agents.get(params.id!).id, body.site))
   on('DELETE', '/api/agents/:id/browser', ({ params }) => app.profiles.wipe(app.agents.get(params.id!).id))
 
+  // An independent, private room for the desktop panel. Never end or reuse an existing chat.
+  on('POST', '/api/companion/sessions', () => {
+    const agent = app.agents.main()
+    if (app.host !== 'app' || !app.realMac || !agent || !toolsFor(app, agent).some(t => t.name === 'mac_ui'))
+      throw new UserError(say('computer.companionControl'), 409)
+    const { id } = createConversation(app.db, agent.id, 'chat', '', true, { bank: 0, tainted: false, deferPublish: true, companion: true })
+    return { id }
+  }, { desktopOnly: true })
+
   // ── Conversations ──
   // Each row says whether it is the agent's permanent conversation (`main`: Faro's own, memory/branches.ts).
   // `q`: her sessions with this agent that mention those words, with the bit that does (the sessions sheet's search).
@@ -629,6 +639,10 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // Her name for a session, from the Mac or a paired phone: every screen hears it, and Faro never renames it again.
   on('PATCH', '/api/conversations/:id', ({ params, body }) => app.titles.rename(params.id!, body?.title))
   on('DELETE', '/api/conversations/:id', ({ params }) => {
+    if (isCompanion(params.id)) {
+      endConversation(app, params.id!)
+      return { ok: true }
+    }
     // What it asked goes with it: a yes from Hoy afterwards runs nothing.
     app.approvals.expireForConversation(params.id!, 'deleted')
     app.runtime.stop(params.id!)
@@ -724,12 +738,17 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   /** `cards: false` in the body: the screen she wrote on draws none of this conversation's cards (⌥Space). */
   const postMessage = async ({ params, body, who, prove }: Parameters<Handler>[0]) => {
     const conversation = app.conversations.get(params.id!)
+    const companion = companionOptions(conversation.id, body)
     const text = String(body.text ?? '').slice(0, 100_000)
     const requestId = typeof body.requestId === 'string' && body.requestId ? body.requestId.slice(0, 100) : undefined
     assertSafeAskChatReply(app.db, conversation.id, text, app.host)
     // A page or an app waits for a code and this can be nothing but one: it goes there, not to the model (an app that
     // did not send it to /code itself). Her bubble shows it masked. «ok 15» or «room 101» are her words, and go on.
     const code = chatCode(conversation.id, text, !!body.images?.length || !!body.files?.length)
+    if (companion) {
+      if (code || privateAsWritten(text) || isVaultSecretText(text)) throw new UserError(say('computer.companionSecret'))
+      return app.runtime.sendCompanion(conversation.id, text, requestId, companion)
+    }
     if (code) {
       herCode(app, conversation.id, code)
       return { code: true, queued: false }
@@ -881,11 +900,12 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // ── Approvals ──
   // An approved step still waiting behind an earlier ask on the same site says what it waits for (stepState, waitsFor).
   // One whose step still carries something she asked to forget says so (carriesForgotten).
-  on('GET', '/api/approvals', ({ query }) => app.approvals.list(query.get('status') ?? undefined, 100).map((a) => app.runtime.marked(a.stepState === 'queued' && app.runtime.waitsFor(a.id) ? { ...a, waitsFor: app.runtime.waitsFor(a.id) } : a)))
+  on('GET', '/api/approvals', ({ query, who }) => app.approvals.list(query.get('status') ?? undefined, 100).filter(a => who.kind === 'desktop' || !isCompanion(a.conversationId)).map((a) => app.runtime.marked(a.stepState === 'queued' && app.runtime.waitsFor(a.id) ? { ...a, waitsFor: app.runtime.waitsFor(a.id) } : a)))
   on('POST', '/api/approvals/:id/decide', ({ params, body, who }) => {
     const decision = body.decision as Decision
     if (!['approve', 'always', 'deny'].includes(decision)) throw new UserError(say('http.decisionInvalida'))
     const approval = app.approvals.get(params.id!)
+    if (isCompanion(approval.conversationId)) macOnly(who, app.host)
     if (approval.action.collaboration) app.collaboration.validateDecision(approval.id, body.fingerprint, decision)
     let strong = false
     let by = 'desktop'
@@ -1151,7 +1171,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     if (body.read === true && ids.length) app.notifications.markRead(ids)
     return { ok: true }
   })
-  on('GET', '/api/notifications/summary', () => noticeSummary(app))
+  on('GET', '/api/notifications/summary', ({ who }) => noticeSummary(app, who.kind === 'desktop'))
   on('PUT', '/api/notifications/device', ({ body, who }) => {
     const entry = reportNoticePermission(app, who, body.permission)
     if (!entry) throw new UserError(say('http.estadoDePermisoInvalido'))
@@ -1457,6 +1477,14 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
       // `code` tells a phone whether to forget its pairing ('revoked', 'expired') or just try again later.
       if (!who) return send(401, { error: REFUSAL_TEXT[checked.why ?? 'unknown'], code: checked.why ?? 'unknown' })
       if (found.route.desktopOnly && who.kind !== 'desktop') return send(403, { error: say(app.host === 'server' ? 'http.noSeCambiaDesdeUnMovilVinculado' : 'http.soloDesdeLaAppDeLaMac') })
+      if (Object.values(found.params).some(isCompanion)) {
+        macOnly(who, app.host)
+        // A live session cannot lose its private flag, retry outside its mode or acquire a remote driver.
+        const path = found.route.parts.join('/')
+        if (path.startsWith('api/computer/') || (path.startsWith('api/conversations/') &&
+            !['api/conversations/:id', 'api/conversations/:id/messages', 'api/conversations/:id/stop', 'api/conversations/:id/queue/:messageId/steer', 'api/conversations/:id/queue/:messageId'].includes(path)))
+          throw new UserError(say('computer.companionUnsupported'), 409)
+      }
       if (url.pathname.startsWith('/api/media/')) {
         const file = app.conversations.readImage(found.params.id!)
         if (!file) return send(404, { error: 'No encontrado' })
@@ -1472,6 +1500,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
         return await serveFile(req, res, file)
       }
       const body = ['POST', 'PUT', 'PATCH'].includes(req.method ?? '') ? await readBody(req, found.route.open ? MAX_OPEN_BODY : MAX_BODY) : {}
+      if (isCompanion(body?.conversationId) || isCompanion(url.searchParams.get('conversation'))) macOnly(who, app.host)
       // One proof per request, bound to this method, this path and this body (api/proof.ts).
       const prove = proverFor(app.db, who, { method: req.method ?? 'GET', path: url.pathname, body, headers: req.headers }, app.host)
       let result: unknown

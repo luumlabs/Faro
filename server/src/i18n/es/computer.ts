@@ -1,4 +1,13 @@
 export default {
+  companionOpen: 'Abre una sesión de pantalla para usar este modo.',
+  companionMode: 'Elige cómo quieres que te acompañe en pantalla.',
+  companionMessage: 'Escribe o dicta una indicación para esta ventana.',
+  companionUnavailable: 'Sesión de pantalla no disponible.',
+  companionEnded: 'La sesión de pantalla terminó.',
+  companionControl: 'El control de esta Mac no está disponible. Revisa Ajustes › Conexiones.',
+  companionSecret: 'Introduce las claves y los códigos directamente en la aplicación.',
+  companionUnsupported: 'Esta operación no está disponible en la sesión de pantalla.',
+  companionPoint: 'Señalar en pantalla',
   guestObserve: 'Ver el escritorio de trabajo de esta conversación',
   guestAct: 'Usar el escritorio de trabajo de esta conversación',
   guestPrivate: 'Toma el control del escritorio para introducir ese dato privado.',

@@ -84,6 +84,11 @@ contextBridge.exposeInMainWorld('faroDesktop', {
   },
   setShellState: (state: unknown) => ipcRenderer.send('faro:shellState', state),
   setPaused: (paused: boolean) => ipcRenderer.invoke('faro:setPaused', paused),
+  ...(!boot.managedByStore && process.platform === 'darwin' ? { openCompanion: () => ipcRenderer.send('faro:openCompanion') } : {}),
+  ...(location.hash === '#companion' && !boot.managedByStore ? {
+    companion: (name: string, data?: unknown) => ipcRenderer.invoke('faro:companion', name, data),
+    onCompanion: (cb: (event: string) => void) => listen('faro:companion', cb),
+  } : {}),
   quickHide: () => ipcRenderer.send('faro:quickHide'),
   quickResize: (height: number) => ipcRenderer.send('faro:quickResize', height),
   openMain: (target?: unknown) => ipcRenderer.send('faro:openMain', target),

@@ -49,9 +49,10 @@ test('the doors that change Faro or the Mac take only the main window, the page 
 })
 
 test('the windows keep their sandbox: context isolation on, no Node in the page, nothing that loosens the web', () => {
-  const blocks = [...main.matchAll(/webPreferences: \{([^}]*)\}/g)].map((m) => m[1])
+  const companion = readFileSync(new URL('../src/companion-window.ts', import.meta.url), 'utf8')
+  const blocks = [...(main + companion).matchAll(/webPreferences: \{([^}]*)\}/g)].map((m) => m[1])
   const withPreload = blocks.filter((b) => /preload/.test(b))
-  assert.equal(withPreload.length, 2, 'the main window and the quick panel load the preload')
+  assert.equal(withPreload.length, 3, 'only main, quick and the screen panel have a bridge')
   for (const b of blocks.filter((b) => !/offscreen/.test(b))) {
     assert.match(b, /contextIsolation: true/)
     assert.match(b, /sandbox: true/)
@@ -68,7 +69,7 @@ test('a window never leaves Faro\'s own page: windows and navigations are denied
   assert.match(body, /will-redirect', \(e, url\) => \{\s*if \(!allowed\(url\)\) e\.preventDefault\(\)/)
   assert.match(main, /will-attach-webview', \(ev\) => ev\.preventDefault\(\)/)
   // Every window of Faro's own page is locked, and every shell.openExternal goes through the same filter.
-  assert.equal((main.match(/lockToUi\(/g) ?? []).length, 3, 'its definition, the main window and the panel')
+  assert.equal((main.match(/lockToUi\(/g) ?? []).length, 4, 'its definition, the main window and both panels')
   const outside = main.split('\n').filter((l) => l.includes('shell.openExternal('))
   assert.equal(outside.length, 4, 'the two window handlers, the faro:openExternal door and the Tailscale sign-in link')
   for (const line of outside) assert.match(line, /opensOutside\(url\)/, line)

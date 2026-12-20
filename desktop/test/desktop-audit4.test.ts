@@ -73,7 +73,7 @@ test('C096/C137: the real tray handlers track external login changes and keep th
   const handler = main.match(/function refreshTray\(\) \{[\s\S]*?\n\}/)![0]
   let login = false, badge = '', menu: any[] = []
   const noop = () => undefined
-  const context: any = { attention: 1, unseen: 3, paused: false, updateOffer: undefined, quickPreferred: undefined,
+  const context: any = { attention: 1, unseen: 3, paused: false, updateOffer: undefined, companion: undefined, quickPreferred: undefined,
     process: { platform: 'darwin' }, tx: (key: string) => key, needsYou: String, unseenText: String,
     toMain: noop, showWindow: noop, showQuick: noop, togglePause: noop, quitDeliberately: noop, openUpdates: noop,
     Menu: { buildFromTemplate: (template: any[]) => { menu = template; return template } },
