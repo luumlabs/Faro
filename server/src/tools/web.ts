@@ -6,6 +6,7 @@ import { currentSearchCommand, type SearchCommand } from './search-command.ts'
 import { duckSearch, searxngBaseUrl, searxngSearch } from './private-index.ts'
 import type { ToolSpec } from '../providers/types.ts'
 import { runAgentReach, searchCoolingDown } from './agent-reach.ts'
+import { matchesSiteQuery } from './search-domains.ts'
 import { backupSearch, redditBackup } from './search-backup.ts'
 import { isRedditUrl, mergeSearchListings } from './search-listings.ts'
 import { ordinarySearchChat, webSearchScope } from './search-profile.ts'
@@ -142,6 +143,10 @@ async function searchIndexes(args: ReturnType<typeof searchArgs>, ctx: ToolConte
     try {
       if (hosted) {
         const primary = await reach.run({ channel, action: 'search', query, limit: count }, { dataDir: ctx.app.options.dataDir, signal: ctx.signal })
+        if (primary.status === 'ok' && /(?:^|[\s(])-?site:/i.test(query)) {
+          const items = primary.items.filter(item => matchesSiteQuery(item.url, query))
+          return { ...primary, items, status: items.length ? 'ok' : 'empty' }
+        }
         if (primary.status !== 'rate-limited' || channel === 'youtube' || !backupAllowed()) return primary
         check()
         const other = await backupSearch(channel, query, count, check, ctx.signal, plan?.instance, products)
@@ -163,7 +168,8 @@ async function searchIndexes(args: ReturnType<typeof searchArgs>, ctx: ToolConte
         hits = await searxngSearch(ctx.app, { query: terms, lang: language().lang, signal: ctx.signal })
         if (!hits) return { ...base, status: 'unavailable' }
       }
-      const items = hits.filter(h => !ctx.app.storeWeb || !directLinkOnly(h.url)).slice(0, count).map(h => ({ url: h.url, title: h.title, text: h.snippet, kind: 'listing' as const }))
+      const items = hits.filter(h => (!ctx.app.storeWeb || !directLinkOnly(h.url)) &&
+        (!domain || matchesSiteQuery(h.url, domain)) && matchesSiteQuery(h.url, query)).slice(0, count).map(h => ({ url: h.url, title: h.title, text: h.snippet, kind: 'listing' as const }))
       return { ...base, items, status: items.length ? 'ok' : 'empty' }
     } catch (err) {
       ctx.signal?.throwIfAborted()

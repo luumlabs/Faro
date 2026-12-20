@@ -156,3 +156,26 @@ test('one read gives the whole catalog the same connection state as each individ
   assert.equal(queries.mock.callCount(), 1)
   assert.equal(singles.mock.callCount(), 0)
 })
+
+for (const oauth of ['chatgpt', 'google']) {
+  test(oauth + ' cannot return a credential read before disconnection', async t => {
+    const { service } = fixture(t)
+    const waiting = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>()
+    const token = async () => {
+      waiting.resolve()
+      await resume.promise
+      return 'expired-fixture'
+    }
+    if (oauth === 'chatgpt') {
+      t.mock.method(service.chatgpt, 'accessToken', token)
+      t.mock.method(service.chatgpt, 'signOut', async () => ({ revoked: true }))
+    } else {
+      t.mock.method(service.google, 'credentials', async () => ({ accessToken: await token(), project: 'demo' }))
+    }
+    const read = service.config(oauth)
+    await waiting.promise
+    await service.configure(oauth, { apiKey: null })
+    resume.resolve()
+    await assert.rejects(read, { code: 'provider_configuration_changed' })
+  })
+}

@@ -91,6 +91,8 @@ export class ProviderService {
     this.chatgpt = new ChatGPTAuth(db, secrets, () => this.changed('chatgpt'))
     let googleSync = Promise.resolve()
     this.google = new GoogleAuth(db, secrets, () => {
+      // Invalidate outstanding reads before the asynchronous SQLite sync.
+      this.changed('google')
       // Signed in counts as connected; signed out with no key left, as not. Serialized to avoid async races.
       googleSync = googleSync
         .then(async () => {
@@ -106,7 +108,6 @@ export class ProviderService {
             signedIn || key ? 1 : 0,
             now(),
           )
-          this.changed('google')
           clearModelUsageCache('google')
           this.embedPause.clear('google')
           bus.publish({ type: 'providers.updated' })
@@ -318,16 +319,24 @@ export class ProviderService {
     if (!p) throw new UserError(say('service.proveedorDesconocidoId', { id }), 404)
     while (this.writes.has(id)) await this.writes.get(id)
     const setup = this.setup(id)
+    const current = () => {
+      if (this.setup(id) !== setup || this.writes.has(id)) throw connectionChanged()
+    }
     const row = this.row(id)
     // The ChatGPT session token only ever goes to OpenAI's API, whatever base URL is stored.
-    if (p.auth === 'oauth') return { apiKey: await this.chatgpt.accessToken(), baseUrl: p.defaultBaseUrl, extra: {} }
+    if (p.auth === 'oauth') {
+      const apiKey = await this.chatgpt.accessToken()
+      current()
+      return { apiKey, baseUrl: p.defaultBaseUrl, extra: {} }
+    }
     // Gemini signed in with Google: the access token goes only to Google's API, whatever base URL is stored.
     if (id === 'google') {
       const signedIn = await this.google.credentials()
+      current()
       if (signedIn) return { baseUrl: p.defaultBaseUrl, extra: { accessToken: signedIn.accessToken, project: signedIn.project } }
     }
     const apiKey = p.auth === 'api-key' && row?.has_key ? await this.secrets.get(`provider:${id}`) : undefined
-    if (this.setup(id) !== setup || this.writes.has(id)) throw connectionChanged()
+    current()
     if (p.auth === 'api-key' && !apiKey) throw new UserError(say('service.labelNoTieneApiKey', { label: p.label }), 412, 'provider_key_missing')
     return { apiKey, baseUrl: id === 'google' ? p.defaultBaseUrl : row?.base_url || p.defaultBaseUrl, extra: parseJson(row?.extra, {}) }
   }

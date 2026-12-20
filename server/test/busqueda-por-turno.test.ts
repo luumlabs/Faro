@@ -271,7 +271,7 @@ test('a scoped site operator or single-source request issues only one query', as
     await w.turn('Busca este tema público en la fuente elegida.')
     assert.equal(run.mock.callCount(), before + 1)
     assert.equal(run.mock.calls.at(-1)!.arguments[0].query, args.query ?? 'Alto Glacier')
-    if (args.source === 'web_only') assert.deepEqual(w.replies().at(-1)?.meta?.searchUrls, [glacier])
+    if (args.source === 'web_only' || args.query) assert.deepEqual(w.replies().at(-1)?.meta?.searchUrls, [glacier])
   }
 })
 
@@ -526,4 +526,16 @@ test('Store restrictions apply to redirects, previews, full reads and private se
   assert.equal((await search.run({query:'Test'}, ctx)).outcome, 'blocked')
   assert.equal(fetch.mock.callCount(), 0)
   assert.equal(remote.mock.callCount(), 0)
+})
+
+test('private search enforces both requested and excluded domains when the index ignores site operators', async t => {
+  let args: Record<string, unknown> = {}
+  const w = chatWorld(t, (_, n) => n % 2 ? [query(args)] : undefined)
+  w.app.db.setSetting('web.privateSearchOnly', true)
+  t.mock.method(globalThis, 'fetch', async () => new Response([thread, glacier, 'https://survey.example.other.test/glacier']
+    .map(url => '<a class="result__a" href="' + url + '">Glacier</a><a class="result__snippet">Survey</a>').join('')))
+  for (args of [{ source:'reddit' }, { query:'site:survey.example glacier -site:reddit.com' }]) {
+    await w.turn('Look up the Alto Glacier notes on that site.')
+    assert.deepEqual(w.replies().at(-1)?.meta?.searchUrls, [args.source ? thread : glacier])
+  }
 })

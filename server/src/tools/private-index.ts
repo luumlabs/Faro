@@ -3,7 +3,7 @@ import type { App } from '../app.ts'
 import { readTextBounded } from '../providers/http.ts'
 import { decodeEntities } from '../services/html-text.ts'
 import { isMetadataHost } from '../services/metadata-host.ts'
-import { parseJson } from '../util.ts'
+import { parseJson, untilAborted } from '../util.ts'
 import { articleHeaders, fetchOnce, guardedLookup } from './netguard.ts'
 import { faroPorts } from './seatbelt.ts'
 import { checkSearchPause, rememberSearchPause, searchRetryAt, SearchHttpError } from './search-budget.ts'
@@ -146,6 +146,7 @@ async function duckAsk(query: string, signal?: AbortSignal): Promise<{ hits: Ind
 }
 
 export function duckSearch(query: string, signal?: AbortSignal, beforeRequest?: () => void): Promise<{ hits: IndexHit[]; content: string; urls: string[]; limited?: boolean }> {
+  if (signal?.aborted) return Promise.reject(signal.reason)
   let went = false
   const asked = duck.turn.then(async () => {
     signal?.throwIfAborted()
@@ -160,5 +161,5 @@ export function duckSearch(query: string, signal?: AbortSignal, beforeRequest?: 
     return found
   })
   duck.turn = asked.catch(() => undefined).then(() => (went && duck.gapMs ? new Promise((r) => setTimeout(r, duck.gapMs)) : undefined))
-  return asked
+  return signal ? untilAborted(asked, signal) : asked
 }

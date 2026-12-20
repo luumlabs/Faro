@@ -848,3 +848,59 @@ test('a disconnected default can use a connected provider without sending old co
   assert.equal((await f.http(path, { companion: 'guide', text: 'Change' }, ADMIN, 'POST', 409)).code, 'companion_destination_changed')
   assert.equal(f.requests.length, 1)
 })
+
+test('the last shortcut check owns the offer when an older catalog returns late', async t => {
+  const f = await fixture(t)
+  const provider = f.agent.provider
+  const first = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  let count = 0
+  t.mock.method(f.app.providers, 'modelInfo', async () => {
+    if (++count === 1) {
+      first.resolve()
+      await release.promise
+      return { id: 'fake', tools: false }
+    }
+    return { id: 'fake', tools: true }
+  })
+  const stale = f.http('companion/models', undefined, ADMIN, 'GET', 409)
+  await first.promise
+  const current = await f.http('companion/models')
+  assert.deepEqual(current, { provider, model: 'fake', compatible: true, alternatives: [] })
+  release.resolve()
+  await stale
+  const opened = await f.http('companion/sessions', {})
+  assert.ok(opened.id.startsWith('cmp_'))
+  assert.equal(f.requests.length, 0)
+})
+
+test('the screen panel includes image-capable options even when six text models sort first', async t => {
+  const f = await fixture(t)
+  const provider = f.agent.provider
+  t.mock.method(f.app.providers, 'models', async () => [
+    { id: 'fake', tools: false },
+    ...Array.from({ length: 7 }, (_, i) => ({ id: 'text-' + i, tools: true })),
+    { id: 'vision', tools: true, vision: true },
+    { id: 'image-generator', tools: false, vision: true },
+  ])
+  const offer = await f.http('companion/models')
+  assert.equal(offer.compatible, false)
+  assert.equal(offer.alternatives.length, 6)
+  assert.deepEqual(offer.alternatives[0], { provider, model: 'vision' })
+  assert.deepEqual(offer.alternatives[1], { provider, model: 'text-0' })
+  assert.equal(f.requests.length, 0)
+})
+
+test('a fifth connection remains selectable even when the earlier catalogs could fill the panel', async t => {
+  const f = await fixture(t)
+  const connected = [f.agent.provider, 'deepseek', 'openai', 'anthropic', 'google']
+  for (const id of connected.slice(1)) f.app.db.run("INSERT OR REPLACE INTO providers (id,enabled,has_key,extra,updated_at) VALUES (?,1,1,'{}','test')", id)
+  t.mock.method(f.app.providers, 'models', async () => [
+    { id: 'fake', tools: false },
+    ...Array.from({ length: 8 }, (_, i) => ({ id: 'tools-' + i, tools: true })),
+  ])
+  const { alternatives } = await f.http('companion/models')
+  assert.equal(alternatives.length, 24)
+  assert.deepEqual(new Set(alternatives.slice(0, 5).map((m: { provider: string }) => m.provider)), new Set(connected))
+  assert.equal(f.requests.length, 0)
+})

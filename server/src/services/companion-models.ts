@@ -6,7 +6,9 @@ import { UserError } from '../util.ts'
 
 type Pinned = Choice & { setup: number }
 type Offer = { agentId: string; original: Pinned; compatible: boolean; alternatives: Pinned[] }
-const offers = new WeakMap<App, Offer>()
+const PER_CONNECTION = 6
+const MAX_ALTERNATIVES = 24
+const offers = new WeakMap<App, Offer | { checking: true }>()
 export const changedCompanionModel = () => new UserError(say('computer.companionDestination'), 409, 'companion_destination_changed')
 
 const valid = (value: unknown): value is string => typeof value === 'string' && !!value.trim() && value.length <= 512 && !/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(value)
@@ -39,10 +41,14 @@ function unchanged(app: App, agent: Agent, original: Pinned) {
 
 /** Only the trusted desktop asks. No transcript, frame, tool or prompt goes to a catalog. */
 export async function companionModels(app: App, agent: Agent) {
-  offers.delete(app)
+  // Closing and immediately reopening starts a second check. Only the last
+  // window may publish its suggestions, even after that list has been consumed.
+  const pending = { checking: true } as const
+  offers.set(app, pending)
   const original = pin(app, withHers(app, agent))
   const providers = enabled(app)
   const ok = await compatible(app, original, providers)
+  if (offers.get(app) !== pending) throw changedCompanionModel()
   const alternatives: Pinned[] = []
   if (!ok) {
     // Prefer the current connection, then offer a few explicit tool-capable options on each other one.
@@ -51,16 +57,28 @@ export async function companionModels(app: App, agent: Agent) {
       const setup = app.providers.setup(provider)
       const models = await bounded(app.providers.models(provider))
       const ids = new Set<string>()
-      for (const m of models ?? []) {
+      // Reserve room for models that can see the screen before filling the
+      // short list with Accessibility-only options. Never reorder the shared cache.
+      const options = (models ?? []).filter(m => m.vision === true)
+      for (const m of models ?? []) if (m.vision !== true) options.push(m)
+      for (const m of options) {
         if (m.tools !== true || !valid(m.id) || (provider === original.provider && m.id === original.model)) continue
         ids.add(m.id)
-        if (ids.size === 6) break
+        if (ids.size === PER_CONNECTION) break
       }
       return [...ids].map(model => ({ provider, model, setup }))
     }))
-    for (const item of lists.flat()) if (app.providers.setup(item.provider) === item.setup && alternatives.length < 24) alternatives.push(item)
+    // Give each connected provider a place before filling the rest of the menu.
+    for (let rank = 0; rank < PER_CONNECTION && alternatives.length < MAX_ALTERNATIVES; rank++) {
+      for (const list of lists) {
+        const item = list[rank]
+        if (item && app.providers.setup(item.provider) === item.setup) alternatives.push(item)
+        if (alternatives.length === MAX_ALTERNATIVES) break
+      }
+    }
   }
   unchanged(app, agent, original)
+  if (offers.get(app) !== pending) throw changedCompanionModel()
   offers.set(app, { agentId: agent.id, original, compatible: ok, alternatives })
   return { ...choice(original), compatible: ok, alternatives: alternatives.map(choice) }
 }
@@ -74,6 +92,7 @@ export async function companionChoice(app: App, agent: Agent, body: Record<strin
   const original = pin(app, withHers(app, agent))
   const providers = enabled(app)
   const offer = offers.get(app)
+  if (offer && 'checking' in offer) throw changedCompanionModel()
   // Also bind an ordinary {} open to the default the desktop just displayed.
   if (offer && (offer.agentId !== agent.id || !same(original, offer.original))) throw changedCompanionModel()
   const selected = offer?.alternatives.find(item => item.provider === provider && item.model === model)

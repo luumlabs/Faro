@@ -1,4 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises'
+import { untilAborted } from '../util.ts'
+import { matchesSiteQuery } from './search-domains.ts'
 import { readTextBounded } from '../providers/http.ts'
 import { backupListings, type AgentReachResult } from './agent-reach.ts'
 import type { App } from '../app.ts'
@@ -13,6 +15,7 @@ let queue = Promise.resolve()
 let nextStart = 0
 
 async function webRows(query: string, check: () => void, signal?: AbortSignal) {
+  signal?.throwIfAborted()
   const deadline = AbortSignal.any([AbortSignal.timeout(10_000), ...(signal ? [signal] : [])])
   const job = queue.then(async () => {
     deadline.throwIfAborted()
@@ -40,20 +43,8 @@ async function webRows(query: string, check: () => void, signal?: AbortSignal) {
     })
   })
   queue = job.then(() => undefined, () => undefined)
-  return job
-}
-
-// Some indexes ignore site: operators. Never pass off a different host as
-// a scoped match, even if its snippet mentions the requested host.
-function inScope(url: string, query: string) {
-  const host = new URL(url).hostname.toLowerCase().replace(/\.$/, '')
-  const sites = [...query.matchAll(/(?:^|[\s(])(-?)site:([^\s)]+)/gi)]
-  const positive = sites.filter(m => !m[1])
-  const matches = (m: RegExpMatchArray) => {
-    const name = URL.parse(/^https?:\/\//i.test(m[2]!) ? m[2]! : 'https://' + m[2]!)?.hostname.toLowerCase().replace(/\.$/, '')
-    return !!name && (host === name || host.endsWith('.' + name))
-  }
-  return (!positive.length || positive.some(matches)) && !sites.some(m => m[1] && matches(m))
+  // Keep the slot until the preceding job finishes, but release the cancelled caller now.
+  return untilAborted(job, deadline)
 }
 
 // An existing /searxng command is always private to that command. Only
@@ -73,7 +64,7 @@ export async function backupSearch(channel: 'web' | 'reddit', query: string, cou
       if (!products || signal?.aborted) throw e
       rows = []
     }
-    if (products && !backupListings(rows, channel, 100).items.some(item => inScope(item.url, query))) {
+    if (products && !backupListings(rows, channel, 100).items.some(item => matchesSiteQuery(item.url, query))) {
       check()
       const found = await duckSearch(query, signal, check)
       base.backend = 'DuckDuckGo'
@@ -94,6 +85,6 @@ export async function backupSearch(channel: 'web' | 'reddit', query: string, cou
     }
   }
   const hits = backupListings(rows, channel, 100)
-  const items = hits.items.filter(item => inScope(item.url, query)).slice(0, count)
+  const items = hits.items.filter(item => matchesSiteQuery(item.url, query)).slice(0, count)
   return { ...base, items, status: items.length || hits.status !== 'ok' ? hits.status : 'empty' }
 }
