@@ -132,7 +132,8 @@ export interface DesktopBridge {
   setPaused?(paused: boolean): Promise<boolean>
   openCompanion?(): void
   // Only in the temporary screen panel on the direct Mac build.
-  companion?(command: 'start' | 'send' | 'stop' | 'close' | 'resize' | 'point' | 'clear' | 'access' | 'review' | 'settings', data?: unknown): Promise<unknown>
+  companion?(command: 'mediaOffer' | 'mediaEnd' | 'mute' | 'interrupt' | 'video' | 'voice' | 'pcm' | 'start' | 'send' | 'stop' | 'close' | 'resize' | 'point' | 'clear' | 'access' | 'review' | 'settings', data?: unknown): Promise<unknown>
+  onCompanionMedia?(cb: (event: unknown) => void): () => void
   onCompanion?(cb: (event: string) => void): () => void
   // Quick panel (⌥Space) only.
   quickHide?(): void

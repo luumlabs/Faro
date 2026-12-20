@@ -396,6 +396,17 @@ export class ProviderService {
     const agentId =req.agentId ?? (req.cacheKey?.startsWith('agent:') ? req.cacheKey.slice(6) : undefined)
     const purpose = req.purpose ?? (req.background ? 'background' : req.cacheKey === 'memory' ? 'memory' : 'chat')
     const price = await this.price(p.id, req.model)
+    if (req.monitorContext) {
+      // Local queues and model metadata may take longer than the lifetime of a frame.
+      // Pick it now, charge for it normally and keep it out of the cached conversation.
+      req.signal?.throwIfAborted()
+      const { monitorContext, ...base } = req
+      const sample = monitorContext()
+      req = sample ? {
+        ...base, messages: [...base.messages, sample.message],
+        beforeSend: () => { base.beforeSend?.(); sample.beforeSend() },
+      } : base
+    }
     const ticket = this.budget.reserve({ provider: p.id, providerLabel: p.label, model: req.model, agentId, purpose, price, estimateUsd: price ? maxCost(p.id, req, price) : 0, quiet: req.purpose === 'skills', alone: !!req.alone })
     // Metadata/OAuth/price reads may await. Recheck before entering the adapter,
     // then again at each adapter HTTP boundary (including retries).

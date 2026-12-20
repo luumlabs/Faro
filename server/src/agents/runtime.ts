@@ -1,3 +1,4 @@
+import { ExpiredCompanionFrame, latestCompanionFrame, stopCompanionMedia } from '../services/companion-media.ts'
 import { companionPrompt, isCompanion, type CompanionOptions } from './companion.ts'
 import { activeOrder, continuationOrder } from '../tools/request-scope.ts'
 import { readingSections, readWithHelpers } from '../tools/read-sections.ts'
@@ -1245,7 +1246,7 @@ export class Runtime {
     const previous = this.companions.get(conversationId)
     // A different mode is a different tool list. A correction also revokes any pending click, including a yes
     // waiting behind another action. Keep the original conversation so her new turn knows what just happened.
-    if (previous && (previous.mode !== options.mode || [...this.open].some(step => step.conversationId === conversationId))) this.stop(conversationId)
+    if (previous && (previous.mode !== options.mode || [...this.open].some(step => step.conversationId === conversationId))) this.interruptCompanion(conversationId)
     const current = this.companions.get(conversationId)
     if (current) current.speed = options.speed
     else this.companions.set(conversationId, options)
@@ -1418,6 +1419,17 @@ export class Runtime {
    * only the run is cut, as a pause cuts it; what she was asked, and the steps she approved, stay hers to decide.
    */
   stop(conversationId: string, by: 'her' | 'lock' = 'her') {
+    if (isCompanion(conversationId)) stopCompanionMedia(this.app, conversationId)
+    return this.stopWork(conversationId, by)
+  }
+
+  /** She started speaking again. Revoke all prior work and approvals while keeping the live input open. */
+  interruptCompanion(conversationId: string) {
+    if (!isCompanion(conversationId) || !this.app.conversations.get(conversationId).incognito) throw new UserError(say('computer.companionUnavailable'), 409)
+    return this.stopWork(conversationId, 'her')
+  }
+
+  private stopWork(conversationId: string, by: 'her' | 'lock') {
     stopVerification({ app: this.app, conversationId })
     const a = this.active.get(conversationId)
     const companion = isCompanion(conversationId)
@@ -1525,6 +1537,7 @@ export class Runtime {
   /** Once deleted, no retry, approval or typing history should survive this private panel. */
   forgetCompanion(conversationId: string) {
     if (!isCompanion(conversationId)) return
+    stopCompanionMedia(this.app, conversationId)
     this.companions.delete(conversationId)
     this.forgive(conversationId)
     for (const key of this.sent.keys()) if (key.startsWith(`["${conversationId}",`)) this.sent.delete(key)
@@ -1545,6 +1558,7 @@ export class Runtime {
     // Shutting down is not «Detener»: what is pending stays pending and expires at the next boot, with a note; what
     // is queued stays on disk and runs at the next start (recover()); the turn being cut says so in its conversation.
     this.closing = true
+    stopCompanionMedia(this.app)
     for (const a of this.active.values()) {
       a.queue.length = 0
       a.burstWake?.()
@@ -1952,6 +1966,7 @@ export class Runtime {
       if (notes.length) forgot = { note: notes } as any
     }
     let cfg: Awaited<ReturnType<typeof app.providers.config>>
+    const companionSetup = companion ? app.providers.setup(agent.provider) : undefined
     try {
       cfg = await app.providers.config(agent.provider)
     } catch (e: any) {
@@ -2672,6 +2687,7 @@ export class Runtime {
         let compactedOn400 = false
         // This request was already tried once without the pictures its provider refused (A030).
         let picturesOut = false
+        let staleFrames = 0
         let label = app.providers.list().find((p) => p.id === agent.provider)?.label ?? agent.provider
         // A reply that breaks mid-stream (a dropped connection, a hung or cut stream) is asked for again: nothing of it
         // ran, since tool calls only run once a reply is complete (H4). Failures before the stream are retried by the
@@ -2686,11 +2702,22 @@ export class Runtime {
           partial = ''
           result = undefined
           let triedHint = false
+          let monitor: ReturnType<typeof latestCompanionFrame>
           try {
             const hinted = suggestVisual ? visualRequestHistory(history, opened, context, budget - tokens, tools) : undefined
             suggestVisual = false
             triedHint = !!hinted
             generationSignal.throwIfAborted()
+            // The monitor never enters the reusable history, summaries, receipts or local media store.
+            // A mac_ui picture is authoritative for its own coordinate space and takes precedence.
+            const messages = answerNow ? conversationOnly(history, interludeStatus()) : hinted ?? history
+            const monitorContext = companion && !answerNow && !picturesOut && staleFrames < 2 && !liveWindow &&
+              tools.some(t => t.name === 'mac_ui') ? () => {
+                if (this.companions.get(conversationId) !== companion || companionSetup !== app.providers.setup(agent.provider)) return
+                monitor = latestCompanionFrame(app, conversationId, agent, vision)
+                if (monitor) markTainted()
+                return monitor
+              } : undefined
             const stream = provider.chat(
               {
                 model: agent.model,
@@ -2705,7 +2732,8 @@ export class Runtime {
                   helpers?.started ? helpers.conversationStatus() : interludeStatus(),
                   'Todo salvo el último mensaje es historial de referencia. El encargo pendiente se resolverá después. Contesta únicamente la pregunta inmediata en una sola línea, con el formato que la persona pidió. Termina en cuanto la hayas contestado, sin comentarios adicionales.',
                 ].join('\n') : companion ? `${system}\n\n${companionPrompt(companion)}` : system,
-                messages: answerNow ? conversationOnly(history, interludeStatus()) : hinted ?? history,
+                messages,
+                ...(monitorContext ? { monitorContext } : {}),
                 interactive: tracksProgress && (!awaitingHelpers || !!answerNow),
                 ...(answerNow ? { interlude: true } : {}),
                 tools: answerNow || closePass || (ending && DROPS_TOOLS_TO_CLOSE.has(agent.provider)) ? [] : availableSpecs,
@@ -2773,6 +2801,13 @@ export class Runtime {
               } else app.conversations.add(conversationId, { id: messageId, ...this.closeCut(conversationId, why, undefined, fromSeq) })
               noted = true
               throw e
+            }
+            if (monitor && (e instanceof ExpiredCompanionFrame || refusedPictures(e, [monitor.message]) || contextTooLong(e))) {
+              // Once with the newest reading after a queue delay, then with no monitor if it keeps changing.
+              staleFrames = e instanceof ExpiredCompanionFrame ? staleFrames + 1 : 2
+              messageId = id('msg')
+              attempt = 0
+              continue
             }
             // The provider may know a smaller window than our estimate: retry the original request first.
             if (triedHint && (contextTooLong(e) || refusedAsTooBig(e))) {
@@ -5058,6 +5093,7 @@ export class Runtime {
    */
   eraseAll() {
     this.erasing = true
+    stopCompanionMedia(this.app)
     for (const [conversationId, a] of this.active) {
       for (const item of a.queue.splice(0)) if (item.kind === 'scheduled' || item.kind === 'task') safely(() => item.skip?.())
       a.burstWake?.()

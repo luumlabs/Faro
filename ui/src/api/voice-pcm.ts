@@ -47,7 +47,10 @@ export class VoiceWav {
 
   private readonly inputRate: number
 
-  constructor(inputRate: number) {
+  // For a live peer, flush 40 ms of raw samples at a time. Do not retain a WAV or a transcript.
+  private readonly packet?: (bytes: Uint8Array) => void
+  constructor(inputRate: number, packet?: (bytes: Uint8Array) => void) {
+    this.packet = packet
     this.inputRate = inputRate
     this.half = inputRate > OUTPUT_RATE ? Math.max(4, Math.min(24, Math.ceil(4 * inputRate / OUTPUT_RATE))) : 0
     this.taps = this.half ? filters(inputRate, this.half) : []
@@ -106,7 +109,14 @@ export class VoiceWav {
   private write(value: number): void {
     const clamped = Math.max(-1, Math.min(1, value))
     const pcm = clamped < 0 ? clamped * 32768 : clamped * 32767
-    if (this.written < 2) this.headerView.setInt16(44 + this.written * 2, pcm, true)
+    if (this.packet) {
+      this.pcm.setInt16(this.used, pcm, true)
+      this.used += 2
+      if (this.used === 1280) {
+        this.packet(this.block.slice(0, this.used))
+        this.used = 0
+      }
+    } else if (this.written < 2) this.headerView.setInt16(44 + this.written * 2, pcm, true)
     else {
       this.pcm.setInt16(this.used, pcm, true)
       this.used += 2
@@ -119,7 +129,7 @@ export class VoiceWav {
   }
 
   finish(): { audio: string; seconds: number } | null {
-    if (this.inputSamples < this.inputRate * 0.5) return null
+    if (this.packet || this.inputSamples < this.inputRate * 0.5) return null
     if (this.inputRate !== OUTPUT_RATE) this.convert(new Float32Array(0), true)
     const v = this.headerView
     const tag = (at: number, word: string) => {

@@ -71,7 +71,9 @@ export class Recorder {
   private full = false
   private readonly conversationId?: string
 
-  constructor(conversationId?: string, encode: (rate: number) => Recording = rate => new VoiceWav(rate)) {
+  private readonly streaming: boolean
+  constructor(conversationId?: string, encode: (rate: number) => Recording = rate => new VoiceWav(rate), streaming = false) {
+    this.streaming = streaming
     this.conversationId = conversationId
     this.encode = encode
   }
@@ -180,7 +182,7 @@ export class Recorder {
         queueMicrotask(() => { if (!this.ended) onFull() })
       }
       onFrame(level, this.take.inputSamples / rate)
-      if (first && !this.ended) prepareDictation(this.conversationId)
+      if (first && !this.ended && !this.streaming) prepareDictation(this.conversationId)
     }
     const node = this.node = (worklet && this.workletNode(context, rate, capture)) || this.processorNode(context, capture)
     source.connect(node)

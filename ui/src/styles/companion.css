@@ -63,3 +63,17 @@
   .onscreen select { max-width: 78px; }
   .onscreen header { gap: 1px; }
 }
+.onscreen .os-live { display: flex; align-items: center; gap: 5px; padding: 6px 8px; white-space: nowrap; }
+.onscreen .os-live i { width: 8px; height: 8px; border: 1.5px solid currentColor; border-radius: 50%; }
+.onscreen .os-live[aria-pressed=true] i { background: #de6141; border-color: #de6141; }
+.onscreen .os-live[aria-pressed=true], .onscreen .os-indicator { background: var(--paper-sunk); }
+.onscreen .os-indicator { font-size: 11px; padding: 4px 8px; }
+.onscreen .os-consent { display: grid; gap: 6px; padding: 8px 10px; font-size: 13px; color: var(--ink-soft); }
+.onscreen .os-consent strong { color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
+.onscreen .os-consent div { display: flex; gap: 5px; flex-wrap: wrap; margin-block: 3px; }
+.onscreen .os-consent button { padding: 7px 11px; }
+.onscreen .os-consent button:first-child { background: var(--ink); color: var(--paper); }
+@media (max-width: 390px) {
+  .onscreen .os-live { font-size: 0; gap: 0; padding: 9px; }
+  .onscreen header .os-icon { width: 25px; }
+}

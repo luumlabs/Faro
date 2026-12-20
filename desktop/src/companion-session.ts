@@ -11,6 +11,7 @@ export class CompanionSession {
   private tail = Promise.resolve()
   private closing?: Promise<void>
   private stopping?: Promise<void>
+  private interrupting?: Promise<void>
   private sending = false
   id?: string
 
@@ -26,7 +27,7 @@ export class CompanionSession {
 
   send(input: CompanionInput) {
     const id = this.id
-    if (!id || this.closing || this.stopping || !input || typeof input.text !== 'string' || !input.text.trim() ||
+    if (!id || this.closing || this.stopping || this.interrupting || !input || typeof input.text !== 'string' || !input.text.trim() ||
         input.text.length > 8000 || !validId(input.requestId) || !['guide', 'act'].includes(input.companion) ||
         !['slow', 'normal', 'fast'].includes(input.speed)) return Promise.reject(new Error('companion_invalid_instruction'))
     const { text, requestId, companion, speed } = input
@@ -44,22 +45,29 @@ export class CompanionSession {
     return task
   }
 
+  /** An interruption fences a pending send but leaves the media connection open.
+   * A subsequent full Stop must still go through, even if the interruption has not returned. */
+  interrupt(): Promise<void> {
+    if (!this.id || this.closing || this.stopping) return Promise.resolve()
+    return this.interrupting ??= this.fence('/api/companion/sessions/' + this.id + '/interrupt')
+      .finally(() => { this.interrupting = undefined })
+  }
+
   stop(): Promise<void> {
-    if (this.stopping) return this.stopping
+    if (!this.id) return Promise.resolve()
+    return this.stopping ??= this.fence('/api/conversations/' + this.id + '/stop')
+      .finally(() => { this.stopping = undefined })
+  }
+
+  private async fence(path: string) {
     this.generation++
-    const id = this.id
-    if (!id) return Promise.resolve()
-    const cancel = () => this.call('POST', '/api/conversations/' + id + '/stop', {})
-    // Interrupt immediately. If a POST was already on the wire, also fence it on the far side.
+    const cancel = () => this.call('POST', path, {})
     const pending = this.sending
     const first = cancel()
-    this.stopping = (async () => {
-      if (pending) {
-        await Promise.allSettled([first, this.tail])
-        await cancel()
-      } else await first
-    })().finally(() => { this.stopping = undefined })
-    return this.stopping
+    if (pending) {
+      await Promise.allSettled([first, this.tail])
+      await cancel()
+    } else await first
   }
 
   close(): Promise<void> {

@@ -1,5 +1,5 @@
-import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -150,6 +150,7 @@ export class LocalStt {
   private generation = 0
   private warming?: Promise<void>
   private standby?: { worker: ReturnType<LocalStt['launch']>; box: string; expiry: NodeJS.Timeout }
+  private companion?: ChildProcess
   private checked = new Map<string, string>()
 
   constructor(dataDir: string, opts: LocalSttOptions = {}) {
@@ -271,6 +272,7 @@ export class LocalStt {
 
   /** The model leaves this Mac (and a download under way stops). */
   remove(): LocalSttStatus {
+    this.companion?.kill('SIGKILL')
     this.releaseStandby()
     const prev = this.job
     if (prev) {
@@ -308,24 +310,43 @@ export class LocalStt {
    * others of the same size in their place, and what a swapped model «hears» is sent to Faro as her message: so
    * each is hashed again whenever it changed on disk (its inode's change time cannot be set back), before any take.
    */
-  private async intact(): Promise<boolean> {
+  private async intact(signal?: AbortSignal): Promise<boolean> {
     for (const f of this.files) {
       const path = join(this.dir, f.name)
       const st = statSync(path)
       const stamp = `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`
       if (this.checked.get(f.name) === stamp) continue
       const hash = createHash('sha256')
-      for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
+      for await (const chunk of createReadStream(path, { signal })) hash.update(chunk as Buffer)
       if (hash.digest('hex') !== f.sha256) return false
       this.checked.set(f.name, stamp)
     }
     return true
   }
 
+  /** The panel sends independent cumulative PCM samples to one resident Parakeet. No WAV or scratch files. */
+  async openCompanion(signal: AbortSignal) {
+    if (this.model.id !== 'parakeet' || !this.ready() || this.activeTakes || signal.aborted) return
+    this.releaseStandby()
+    const generation = this.generation
+    if (!await this.intact(signal) || signal.aborted || generation !== this.generation || !this.ready()) return
+    const argv = [process.execPath, this.worker, ...this.model.args(this.dir), '--companion', 'yes']
+    const spec = sandboxed(argv, {
+      workDir: join(tmpdir(), 'faro-speech-' + randomUUID()), dataDir: this.dataDir,
+      network: 'none', inner: [{ path: this.dir, write: false }], launchApps: false,
+    })
+    if (process.platform === 'darwin' && !spec.profile) return
+    this.releaseStandby()
+    const child = spawn(spec.command, spec.args, { env: {}, stdio: ['pipe', 'pipe', 'ignore'] })
+    this.companion = child
+    child.once('close', () => { if (this.companion === child) this.companion = undefined })
+    return child
+  }
+
   /** Start loading a model on a recording gesture. No microphone access or audio reaches the worker here. */
   prepare(): Promise<void> {
     if (this.warming) return this.warming
-    if (this.activeTakes || this.standby || !this.ready()) return Promise.resolve()
+    if (this.activeTakes || this.companion || this.standby || !this.ready()) return Promise.resolve()
     const generation = this.generation
     this.warming = this.intact().then(ok => {
       if (!ok || generation !== this.generation) return

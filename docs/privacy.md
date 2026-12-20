@@ -38,7 +38,8 @@
   - your memories (to index them) and memory searches, through Venice or OpenAI **only when that is the provider of
     Faro's own model** (never through another provider you did not choose for Faro, never for incognito chats, and never
     when you use a model on your Mac or turn on *Search by meaning on this Mac*);
-  - your voice when you dictate, through Groq, Venice or OpenAI if you have connected one, unless dictation is set to
+  - **Faro on Screen in the direct Mac download**. If you share a display, your model can receive images of the entire display or text read on your Mac, including other apps and notifications. Local dictation sends transcribed words to the model. If you choose Gemini Live and turn on your microphone, Google receives live audio and images while it is on. Collapsing or closing the panel stops capture. Your provider’s retention policy applies.
+  - your voice when you dictate in a regular chat, through Groq, Venice or OpenAI if you have connected one, unless dictation is set to
     Parakeet (installing it does that) or to the Mac's own recognition; and the text Faro reads aloud, through Venice or
     OpenAI if you have connected one, unless you chose the Mac's voices, or through Groq if you chose its voice (it
     reads English only). Never for incognito chats or when Faro uses a model on your Mac: then Faro uses the Mac's own

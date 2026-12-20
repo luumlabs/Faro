@@ -20,6 +20,7 @@ export const paths = {
   },
   serverCwd: () => (app.isPackaged ? join(process.resourcesPath, 'server') : join(repo, 'server')),
   tsnet: () => (app.isPackaged ? join(process.resourcesPath, 'bin/faro-tsnet') : join(repo, 'native/tsnet/bin/faro-tsnet')),
+  voice: () => (app.isPackaged ? join(process.resourcesPath, 'bin/faro-voice') : join(repo, 'native/voice/bin/faro-voice')),
   macctl: () => (app.isPackaged ? join(process.resourcesPath, 'bin/macctl') : join(repo, 'native/macctl/bin/macctl')),
   /** Owner authentication (Touch ID or the login password) for sensitive actions on a Mac without Touch ID. */
   claudeLogin: () => (app.isPackaged ? join(process.resourcesPath, 'bin/claude-login.command') : join(repo, 'server/deploy/claude-login.command')),

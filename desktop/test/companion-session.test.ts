@@ -73,3 +73,19 @@ test('closing during startup retires the late room even when /stop is offline', 
   await Promise.all([opening, closing])
   assert.deepEqual(deleted, [base])
 })
+
+test('full stop still closes the live session when a spoken correction is pending', async () => {
+  let finish!: () => void
+  const calls: string[] = []
+  const s = new CompanionSession(async (_, path) => {
+    calls.push(path)
+    if (path.endsWith('/interrupt')) await new Promise<void>(resolve => { finish = resolve })
+    return { id: sessionId }
+  })
+  await s.start()
+  const partial = s.interrupt()
+  await s.stop()
+  assert.deepEqual(calls.slice(-2), ['/api/companion/sessions/' + sessionId + '/interrupt', base + '/stop'])
+  finish()
+  await partial
+})

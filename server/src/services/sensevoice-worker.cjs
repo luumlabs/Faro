@@ -1,6 +1,6 @@
 'use strict'
 /*
- * One dictation on this Mac, then it ends (services/local-stt.ts starts it for every take). SenseVoice Small on
+ * One dictation on this Mac, or one live panel session (--companion yes). SenseVoice Small on
  * sherpa-onnx: with the model loaded this process takes about 1.1 GB, which is why the server never loads it itself.
  * It reads the files it is given and nothing else; nothing here uses the network.
  *
@@ -52,9 +52,12 @@ function transcribe(heard) {
   return { text: String(result.text ?? '').trim(), lang: String(result.lang ?? '').replace(/[^a-z]/gi, '') }
 }
 
+function detector(minSpeechDuration) {
+  return new sherpa.Vad({ sileroVad: { model: paths.vad, threshold: 0.5, minSilenceDuration: 0.3, minSpeechDuration, maxSpeechDuration: LONG_SECONDS, windowSize: WINDOW }, sampleRate: RATE, numThreads: 1, provider: 'cpu', debug: 0 }, 2 * LONG_SECONDS)
+}
+
 /** A long take in pieces of about LONG_SECONDS at most, cut where she pauses; what is not speech is left out. */
-function pieces(samples) {
-  const vad = new sherpa.Vad({ sileroVad: { model: paths.vad, threshold: 0.5, minSilenceDuration: 0.3, minSpeechDuration: 0.25, maxSpeechDuration: LONG_SECONDS, windowSize: WINDOW }, sampleRate: RATE, numThreads: 1, provider: 'cpu', debug: 0 }, 2 * LONG_SECONDS)
+function pieces(samples, vad = detector(0.25)) {
   /** Each piece as [from, to) in samples: stretches of speech one after another, while they fit. */
   const cuts = []
   const note = () => {
@@ -81,10 +84,7 @@ function pieces(samples) {
   })
 }
 
-function readTake() {
-  const wave = sherpa.readWave(paths.wav)
-  // The apps record at 16 kHz already; any other WAV is brought to it, for the detector and the model alike.
-  const samples = wave.sampleRate === RATE ? wave.samples : new sherpa.LinearResampler(wave.sampleRate, RATE).flush(wave.samples)
+function decode(samples, vad) {
   // Quiet takes can lose the start of a word in voice detection. Leave normal levels and near-silence alone.
   if (parakeet) {
     let peak = 0
@@ -94,12 +94,47 @@ function readTake() {
       for (let i = 0; i < samples.length; i++) samples[i] *= gain
     }
   }
-  const parts = (samples.length > LONG_SECONDS * RATE ? pieces(samples) : [samples]).map(transcribe).filter((part) => part.text)
+  const parts = (vad || samples.length > LONG_SECONDS * RATE ? pieces(samples, vad) : [samples]).map(transcribe).filter((part) => part.text)
   const lang = parts[0]?.lang ?? ''
   // Chinese, Japanese and Cantonese are written without spaces between sentences.
-  process.stdout.write(JSON.stringify({ text: parts.map((part) => part.text).join(/^(zh|ja|yue)$/.test(lang) ? '' : ' '), lang }))
+  return { text: parts.map((part) => part.text).join(/^(zh|ja|yue)$/.test(lang) ? '' : ' '), lang }
+}
+
+function readTake() {
+  const wave = sherpa.readWave(paths.wav)
+  // The apps record at 16 kHz already; any other WAV is brought to it, for the detector and the model alike.
+  const samples = wave.sampleRate === RATE ? wave.samples : new sherpa.LinearResampler(wave.sampleRate, RATE).flush(wave.samples)
+  process.stdout.write(JSON.stringify(decode(samples)))
+}
+
+// One complete prefix per request, never concatenated with the previous guess. stderr is closed by the caller.
+function listen() {
+  // A sound loud enough to start a live phrase can be a notification or a keyboard. Require actual speech.
+  const vad = detector(0.12)
+  let size = 0
+  process.stdin.on('readable', () => {
+    if (!size) {
+      const header = process.stdin.read(4)
+      if (!header) return
+      size = header.readUInt32LE(0)
+      if (!size || size > 30 * RATE * 2 || size % 2) process.exit(1)
+    }
+    const bytes = process.stdin.read(size)
+    if (!bytes) return
+    if (bytes.length !== size) process.exit(1)
+    const samples = new Float32Array(size / 2)
+    for (let i = 0; i < samples.length; i++) samples[i] = bytes.readInt16LE(2 * i) / 32768
+    size = 0
+    bytes.fill(0)
+    const { text } = decode(samples, vad)
+    vad.reset()
+    samples.fill(0)
+    process.stdout.write(JSON.stringify({ text }) + '\n')
+  })
+  process.stdout.write('{"ready":true}\n')
 }
 
 // A prepared worker holds only model weights. It gets one signal after the private WAV is complete.
-if (paths.wait === 'yes') process.stdin.once('data', readTake)
+if (parakeet && paths.companion === 'yes') listen()
+else if (paths.wait === 'yes') process.stdin.once('data', readTake)
 else readTake()

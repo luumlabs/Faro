@@ -1,4 +1,5 @@
 export default {
+  companionFrame: 'La captura de pantalla no tiene un formato válido.',
   companionOpen: 'Abre una sesión de pantalla para usar este modo.',
   companionMode: 'Elige cómo quieres que te acompañe en pantalla.',
   companionMessage: 'Escribe o dicta una indicación para esta ventana.',

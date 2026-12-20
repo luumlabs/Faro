@@ -58,16 +58,24 @@ También puedes abrir el panel desde **Ajustes → Esta Mac**. Arrástralo por e
 2. Cambia a **Hazlo** y pide «Cámbialo por barras». Conserva el hilo y vuelve a mirar antes de actuar.
    Puedes corregirlo mientras trabaja, por ejemplo «Deja la leyenda a la derecha». El selector de ritmo
    espacia las acciones. La velocidad de respuesta depende del modelo.
-3. **⌘D** en el panel alterna el micrófono. Al activarlo se envía cada frase tras una pausa. El dictado
-   necesita transcripción local. Al recoger el panel se apaga el micrófono y sigue visible el botón de parada.
-4. Pulsa **Detener** o **Esc dos veces** en un segundo. Detener interrumpe lo pendiente, aunque no revierte
-   lo que ya se hizo. Cierra con **×** para finalizar la sesión temporal.
+3. Pulsa **En vivo**. Revisa el nombre de la pantalla y el modelo antes de compartir. Hasta que pares, Faro
+   observa el monitor completo, incluso si cambias de app. Con un modelo visual recoge hasta dos imágenes
+   por segundo. Con otro de texto, la Mac lee las palabras de la pantalla una vez por segundo. Al responder
+   o dar otro paso, tu modelo puede recibir la lectura más reciente. Cada lectura caduca en tres segundos.
+4. Pulsa **⌘D** con el panel activo para hablar, con o sin vídeo. Faro puede mostrar lo que entiende
+   mientras hablas, interrumpir un paso y esperar la frase completa antes de ejecutar la corrección.
+   Usa Parakeet si está instalado, el reconocimiento local de Apple si está disponible o dictado por frases.
+   El micrófono se apaga a los ocho minutos. También puedes silenciarlo con **⌘D**.
+5. Si usas un modelo visual de Google con clave de API, puedes elegir **Usar Gemini Live**. Mientras el micro
+   esté encendido, Google recibirá el audio y una secuencia de imágenes. Puede tener coste. En **Guíame** oirás
+   pistas de voz. El modelo habitual del panel recibe las instrucciones transcritas y controla las herramientas.
+6. **Detener** o **Esc dos veces** en un segundo interrumpe el trabajo y la captura. No deshace acciones
+   completadas. Recoger el panel apaga la captura y deja el botón de parada accesible. **×** cierra la sesión.
 
-Accesibilidad permite leer controles. La grabación de pantalla permite consultar imágenes de la ventana
-activa con un modelo visual. Faro trabaja por observaciones sucesivas. El proveedor de modelo elegido puede
-recibir el texto de la ventana y capturas. Evita abrir datos confidenciales y usa un modelo local si quieres
-mantener el contenido en la Mac. La conversación se separa de Faro principal y se elimina al cerrar el panel.
-El registro de operaciones y los cambios realizados en otras aplicaciones tienen su propia duración.
+Accesibilidad permite leer y manejar los controles. Grabación de pantalla permite capturar imágenes. Antes
+de compartir, oculta datos privados y avisos. Para mantener el contenido en la Mac, elige un modelo local.
+La conversación se separa de Faro principal y se elimina al cerrar. El registro de operaciones y los cambios
+realizados en otras aplicaciones tienen su propia duración.
 
 ## Cómo trabajo
 

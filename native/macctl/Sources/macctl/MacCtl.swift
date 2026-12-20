@@ -6,6 +6,9 @@ import MacCtlCore
 struct MacCtl {
     static func main() {
         let argv = Array(CommandLine.arguments.dropFirst())
+        if argv.first == "companion-video" {
+            MainActor.assumeIsolated { CompanionVideo.run(argv) }
+        }
         if argv == ["companion-escape"] {
             watchEscape()
             return

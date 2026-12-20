@@ -2,7 +2,7 @@ import { hourCycleTag, serverPort } from './app-profile'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { randomBytes } from 'node:crypto'
+import { createHmac, randomBytes } from 'node:crypto'
 import { app, systemPreferences } from 'electron'
 import type WebSocket from 'ws'
 import { dialLocal } from './bridge-socket'
@@ -381,6 +381,9 @@ export class ServerProcess {
         authorization: `Bearer ${this.tokens.admin}`,
         accept: 'application/json',
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(path.startsWith('/api/companion/') ? {
+          'x-faro-companion': createHmac('sha256', this.tokens.strong).update('faro:companion:v1').digest('hex'),
+        } : {}),
         ...(strong ? { 'x-faro-strong': this.tokens.strong } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,

@@ -20,6 +20,13 @@ import MacCtlCore
 /// until they close or, for a secret written on a page, until the window shows no page of that address.
 final class PrivateInput: @unchecked Sendable {
     static let shared = PrivateInput()
+    /// The companion runs in its own process. Re-read marks written by the resident helper
+    /// before releasing each frame, including a heartbeat for an unchanged screen.
+    static func requirePublicDisplay() throws {
+        let current = PrivateInput()
+        if current.unreadable || !current.protected.isEmpty { try current.requirePublicCapture() }
+    }
+
     private struct ProcessMark: Hashable {
         let pid: pid_t
         let launched: Date?

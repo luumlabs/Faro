@@ -230,3 +230,22 @@ test('a missing chat, a failed recognizer, interrupted input or a denial never l
   assert.equal(p.errors.length, 5)
   assert.ok(p.errors.every(message => !message.includes('test-provider-detail')))
 })
+
+test('live PCM sends forty milliseconds per packet without retaining a second WAV', async () => {
+  const { VoiceWav } = await import('../src/api/voice-pcm.ts')
+  for (const rate of [16_000, 44_100, 48_000, 96_000]) {
+    const packets: Uint8Array[] = []
+    const audio = new VoiceWav(rate, bytes => packets.push(bytes))
+    const regular = new VoiceWav(rate)
+    const chunk = new Float32Array(rate + 128)
+    for (let i = 0; i < chunk.length; i++) chunk[i] = Math.sin(i / rate * 440 * 2 * Math.PI) * 0.7
+    for (let i = 0; i < chunk.length; i += 341) {
+      audio.append(chunk.subarray(i, i + 341))
+      regular.append(chunk.subarray(i, i + 341))
+    }
+    assert.equal(packets.length, 25)
+    assert.ok(packets.every(p => p.length === 1280))
+    assert.equal(audio.finish(), null)
+    assert.deepEqual(Buffer.concat(packets), Buffer.from(regular.finish()!.audio, 'base64').subarray(44, 32044))
+  }
+})

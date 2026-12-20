@@ -7,9 +7,13 @@ in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/bu
 
 **[Faro on Screen](docs/features.md#faro-on-screen)** is available in direct Mac builds. Ask by voice or
 text for a pointer in the active window, then switch to actions and steer the task as it runs.
+Share a display with **Live**, interrupt with spoken corrections, or opt into streaming voice and video
+through Gemini Live with a compatible Google setup.
 
 **[Faro en pantalla](docs/features.es.md#faro-en-pantalla)** llega a la edición de Mac de descarga directa.
 Pide que te señale un control por voz o texto, cambia a «Hazlo» y corrige el rumbo mientras trabaja.
+Comparte una pantalla con **En vivo**, interrumpe hablando o elige voz y vídeo en directo mediante
+Gemini Live si tienes una configuración de Google compatible.
 
 Faro keeps queued replies and side questions with their original requests when you move a topic.
 The suggestion shows how many questions will follow you. A helper can draft a complete text from

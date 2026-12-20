@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict'
+import { createHash, createHmac, randomUUID } from 'node:crypto'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+
+process.env.FARO_SECRETS = 'file'
+const { App } = await import('../src/app.ts')
+const { Auth } = await import('../src/api/auth.ts')
+const { createApi } = await import('../src/api/http.ts')
+const { createConversation } = await import('../src/agents/conversations.ts')
+const { localStt } = await import('../src/services/local-stt.ts')
+const { companionSpeech } = await import('../src/services/companion-speech.ts')
+const { reportAvailability } = await import('../src/services/availability.ts')
+const { sandboxAvailable } = await import('../src/tools/seatbelt.ts')
+
+const boxed = sandboxAvailable() ? {} : { skip: 'No local sandbox' }
+const admin = 'a'.repeat(32), strong = 's'.repeat(32)
+const proof = createHmac('sha256', strong).update('faro:companion:v1').digest('hex')
+const pcm = (frames: number) => Buffer.alloc(frames * 1024, 12).toString('base64')
+
+// Exercise the real worker and its pipe protocol with a tiny fake model and no microphone, app or provider.
+async function fixture(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'faro-panel-speech-'))
+  const dataDir = join(root, 'data')
+  const app = new App({ dataDir, realMac: true })
+  const agent = app.agents.create({ template: 'main', provider: 'none', model: 'none' })
+  const id = createConversation(app.db, agent.id, 'chat', '', true, { bank: 0, tainted: false, deferPublish: true, companion: true }).id
+  const path = '/api/companion/sessions/' + id + '/speech'
+  const key = randomUUID()
+  const lock = (locked: boolean) => reportAvailability(app, app, 1, { mode: 'working', holding: true, suspended: false, locked, error: false, onBattery: false })
+  lock(false)
+  const model = join(dataDir, 'models', 'parakeet')
+  mkdirSync(model, { recursive: true })
+  const weights = join(model, 'tokens.txt')
+  const files = [{ name: 'tokens.txt', bytes: 2, sha256: createHash('sha256').update('ok').digest('hex'), url: 'https://invalid.test/model' }]
+  const worker = join(root, 'worker.cjs')
+  copyFileSync(new URL('../src/services/sensevoice-worker.cjs', import.meta.url), worker)
+  mkdirSync(join(root, 'node_modules'))
+  writeFileSync(join(root, 'node_modules/sherpa-onnx-node.js'), `
+    if (process.argv.includes('--wav') || !process.argv.includes('--companion')) process.exit(2)
+    exports.Vad = class {
+      constructor() { this.reset() }
+      reset() { this.count = 0; this.empty = true }
+      acceptWaveform(samples) { if (samples[0]) this.count += samples.length }
+      flush() { if (this.count) this.empty = false }
+      isEmpty() { return this.empty }
+      front() { return { start: 0, samples: { length: this.count } } }
+      pop() { this.empty = true }
+    }
+    exports.OfflineRecognizer = class {
+      createStream() { return { acceptWaveform({samples}) { this.n = samples.filter(v => v).length } } }
+      decode() {}
+      getResult(stream) { return { text: process.pid + '/' + stream.n } }
+    }
+  `)
+  localStt(app, { model: 'parakeet', worker, files, supported: true, fetch: () => { throw new Error('Unexpected download') } })
+  const auth = new Auth(app.db, { admin, strong, bridge: 'b'.repeat(32) })
+  const api = createApi(app, auth, { get: () => null, set() {} })
+  const server = createServer((req, res) => void api(req, res))
+  const port = await new Promise<number>(r => server.listen(0, '127.0.0.1', () => r((server.address() as any).port)))
+  t.after(async () => {
+    server.close()
+    await app.stop()
+    rmSync(root, { recursive: true, force: true })
+  })
+  const send = async (data: Record<string, unknown>, status = 200, main = true) => {
+    const response = await fetch('http://127.0.0.1:' + port + path, {
+      method: 'POST', body: JSON.stringify({ key, ...data }),
+      headers: { authorization: 'Bearer ' + admin, 'content-type': 'application/json', ...(main ? { 'x-faro-companion': proof } : {}) },
+    })
+    assert.equal(response.status, status)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    return await response.json() as { text?: string; ready?: boolean }
+  }
+  const direct = (body: Record<string, unknown>, signal = new AbortController().signal) => companionSpeech(app, id, { key, ...body }, signal)
+  return { app, id, key, lock, send, direct, model, weights }
+}
+
+test('panel speech requires Electron main, an unlocked private session and verified local weights', async t => {
+  const f = await fixture(t)
+  await f.send({ start: true }, 403, false)
+  await f.send({ start: true, key: 'invalid' }, 400)
+  await f.send({ start: true, pcm: pcm(1) }, 400)
+  await f.send({ pcm: pcm(1), final: true }, 409)
+  f.lock(true)
+  await f.send({ start: true }, 409)
+  f.lock(false)
+  assert.deepEqual(await f.send({ start: true }), { ready: false })
+  writeFileSync(f.weights, 'no')
+  assert.deepEqual(await f.send({ start: true }), { ready: false })
+  assert.deepEqual(readdirSync(f.model), ['tokens.txt'])
+  const other = f.app.branches.ensureMain(f.app.agents.main()!.id)
+  await assert.rejects(companionSpeech(f.app, other, { key: f.key, start: true }, new AbortController().signal), { status: 409 })
+})
+
+test('a single resident worker decodes fresh prefixes and a final, with no audio file or chat message', boxed, async t => {
+  const f = await fixture(t)
+  writeFileSync(f.weights, 'ok')
+  assert.deepEqual(await f.send({ start: true }), { ready: true })
+  const a = await f.send({ pcm: pcm(20), final: false })
+  const pid = a.text!.split('/')[0]
+  assert.equal(a.text, pid + '/10240')
+  assert.deepEqual(await f.send({ pcm: pcm(70), final: false }), { text: pid + '/35840' })
+  assert.deepEqual(await f.send({ pcm: pcm(150), final: true }), { text: pid + '/76800' })
+  assert.deepEqual(await f.send({ pcm: Buffer.alloc(16000).toString('base64'), final: true }), { text: '' })
+  assert.equal(f.app.conversations.messages(f.id).length, 0)
+  assert.deepEqual(readdirSync(f.model), ['tokens.txt'])
+  for (const data of [{ pcm: 'AB==', final: false }, { pcm: 'x', final: true }, { pcm: '   !', final: false }, { pcm: pcm(3) }, { pcm: '', final: false }]) await f.send(data, 400)
+  await f.send({ pcm: pcm(940), final: true }, 413)
+  await f.send({ key: randomUUID(), pcm: pcm(20), final: true }, 409)
+  await f.send({ key: randomUUID(), stop: true })
+  f.app.runtime.interruptCompanion(f.id)
+  assert.deepEqual(await f.send({ pcm: pcm(10), final: true }), { text: pid + '/5120' })
+  assert.deepEqual(await f.send({ stop: true }), { ok: true })
+  await f.send({ pcm: pcm(10), final: true }, 409)
+})
+
+test('no queued guesses or late answers on abort, screen lock, Stop or deletion', boxed, async t => {
+  const f = await fixture(t)
+  writeFileSync(f.weights, 'ok')
+  for (const cause of ['abort', 'lock', 'stop', 'delete']) {
+    assert.deepEqual(await f.send({ start: true }), { ready: true })
+    const controller = new AbortController()
+    const sample = { pcm: pcm(12), final: false }
+    const first = assert.rejects(f.direct(sample, controller.signal), { status: 409 })
+    const second = assert.rejects(f.direct(sample), { status: 409 })
+    if (cause === 'abort') controller.abort()
+    if (cause === 'lock') { f.lock(true); f.lock(false) }
+    if (cause === 'stop') f.app.runtime.stop(f.id)
+    if (cause === 'delete') f.app.conversations.delete(f.id)
+    await Promise.all([first, second])
+    await f.send(sample, 409)
+  }
+  await f.send({ start: true }, 409)
+})

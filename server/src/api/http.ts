@@ -1,3 +1,6 @@
+import { acceptCompanionFrame, companionMedia, COMPANION_FRAME_BODY, stopCompanionMedia } from '../services/companion-media.ts'
+import { companionLive } from '../services/companion-live.ts'
+import { companionSpeech, COMPANION_SPEECH_BODY } from '../services/companion-speech.ts'
 import { companionOptions, isCompanion, visibleRuns } from '../agents/companion.ts'
 import { inMacAppSandbox } from '../host-paths.ts'
 import pkg from '../../package.json' with { type: 'json' }
@@ -124,6 +127,7 @@ interface Route {
   handler: Handler
   open?: boolean
   desktopOnly?: boolean
+  maxBody?: number
 }
 
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -214,7 +218,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     return visible
   }
   const routes: Route[] = []
-  const on = (method: string, path: string, handler: Handler, opts: { open?: boolean; desktopOnly?: boolean } = {}) =>
+  const on = (method: string, path: string, handler: Handler, opts: { open?: boolean; desktopOnly?: boolean; maxBody?: number } = {}) =>
     routes.push({ method, parts: path.split('/').filter(Boolean), handler, ...opts })
 
   // ── System ──
@@ -598,6 +602,24 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     const { id } = createConversation(app.db, agent.id, 'chat', '', true, { bank: 0, tainted: false, deferPublish: true, companion: true })
     return { id }
   }, { desktopOnly: true })
+
+  on('POST', '/api/companion/sessions/:id/live', ({ params, body }) =>
+    companionLive(app, params.id!, body.token), { desktopOnly: true })
+
+  on('POST', '/api/companion/sessions/:id/speech', async ({ params, body, req, res }) => {
+    const controller = new AbortController()
+    const cancel = () => controller.abort()
+    res?.once('close', cancel)
+    try {
+      if (req.aborted || res?.destroyed) cancel()
+      return await companionSpeech(app, params.id!, body, controller.signal)
+    } finally { res?.off('close', cancel) }
+  }, { desktopOnly: true, maxBody: COMPANION_SPEECH_BODY })
+
+  on('POST', '/api/companion/sessions/:id/interrupt', ({ params }) => ({ stopped: app.runtime.interruptCompanion(params.id!) }), { desktopOnly: true })
+  on('GET', '/api/companion/sessions/:id/media', ({ params }) => companionMedia(app, params.id!), { desktopOnly: true })
+  on('POST', '/api/companion/sessions/:id/frame', ({ params, body }) => acceptCompanionFrame(app, params.id!, body),
+    { desktopOnly: true, maxBody: COMPANION_FRAME_BODY })
 
   // ── Conversations ──
   // Each row says whether it is the agent's permanent conversation (`main`: Faro's own, memory/branches.ts).
@@ -1023,7 +1045,10 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     const paused = !!body.paused
     if (paused !== app.runtime.isPaused()) {
       app.db.setSetting('paused', paused)
-      if (paused) for (const c of app.runtime.running()) app.runtime.stop(c)
+      if (paused) {
+        stopCompanionMedia(app)
+        for (const c of app.runtime.running()) app.runtime.stop(c)
+      }
       // A routine the pause cut after it had acted goes on now where it was, before anything due could start it over.
       else app.runtime.resumeHeld()
       // The activity event also tells every other screen (Mac, iPhone) to refresh the pause state.
@@ -1477,6 +1502,8 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
       // `code` tells a phone whether to forget its pairing ('revoked', 'expired') or just try again later.
       if (!who) return send(401, { error: REFUSAL_TEXT[checked.why ?? 'unknown'], code: checked.why ?? 'unknown' })
       if (found.route.desktopOnly && who.kind !== 'desktop') return send(403, { error: say(app.host === 'server' ? 'http.noSeCambiaDesdeUnMovilVinculado' : 'http.soloDesdeLaAppDeLaMac') })
+      if (found.route.parts[1] === 'companion' && !auth.isCompanionMain(req.headers['x-faro-companion']))
+        return send(403, { error: say('http.soloDesdeLaAppDeLaMac') })
       if (Object.values(found.params).some(isCompanion)) {
         macOnly(who, app.host)
         // A live session cannot lose its private flag, retry outside its mode or acquire a remote driver.
@@ -1499,7 +1526,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
         if (!file) return send(404, { error: say('http.archivoYaNoEsta') })
         return await serveFile(req, res, file)
       }
-      const body = ['POST', 'PUT', 'PATCH'].includes(req.method ?? '') ? await readBody(req, found.route.open ? MAX_OPEN_BODY : MAX_BODY) : {}
+      const body = ['POST', 'PUT', 'PATCH'].includes(req.method ?? '') ? await readBody(req, found.route.open ? MAX_OPEN_BODY : found.route.maxBody ?? MAX_BODY) : {}
       if (isCompanion(body?.conversationId) || isCompanion(url.searchParams.get('conversation'))) macOnly(who, app.host)
       // One proof per request, bound to this method, this path and this body (api/proof.ts).
       const prove = proverFor(app.db, who, { method: req.method ?? 'GET', path: url.pathname, body, headers: req.headers }, app.host)

@@ -245,7 +245,7 @@ if stale "$ROOT/native/tsnet/bin/faro-tsnet" "$ROOT"/native/tsnet/*.go "$ROOT/na
   || "$ROOT/native/tsnet/toolchain-changed.sh" "$ROOT"; then
   "$ROOT/native/tsnet/build.sh" >/dev/null
 fi
-if stale "$ROOT/native/voice/bin/faro-voice" "$ROOT/native/voice/main.swift" "$ROOT/native/voice/Info.plist"; then
+if stale "$ROOT/native/voice/bin/faro-voice" "$ROOT/native/voice/main.swift" "$ROOT/native/voice/CompanionSpeech.swift" "$ROOT/native/voice/build.sh" "$ROOT/native/voice/Info.plist"; then
   "$ROOT/native/voice/build.sh" >/dev/null
 fi
 cp "$ROOT/native/tsnet/bin/faro-tsnet" "$ROOT/native/macctl/bin/macctl" "$ROOT/native/voice/bin/faro-voice" "$ROOT/native/auth/bin/faro-auth" "$ROOT/native/pdftext/bin/faro-pdftext" "$RES/bin/"

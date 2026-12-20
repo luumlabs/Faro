@@ -77,6 +77,8 @@ export interface ChatRequest {
   json?: boolean
   /** Called when a transient failure is being retried before the stream starts. */
   onRetry?: (event: Extract<StreamEvent, { type: 'retry' }>) => void
+  /** One panel observation picked after the local model queue, only for the outgoing request. */
+  monitorContext?: () => { message: ChatMessage; beforeSend: () => void } | undefined
   /** Internal scope check, immediately before every HTTP attempt. Never serialized. */
   beforeSend?: () => void
   /**

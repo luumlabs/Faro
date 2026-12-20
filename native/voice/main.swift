@@ -3,6 +3,7 @@
 //
 //   faro-voice transcribe --file audio.wav [--locale es-ES]   → {"text": "...", "onDevice": true}
 //   faro-voice status [--locale es-ES]                         → {"authorized": bool, "available": bool, "onDevice": bool}
+//   faro-voice companion-speech es-ES   (stdin: s16le mono 16 kHz) → NDJSON ready, partial, final, error
 import AVFoundation
 import Foundation
 import Speech
@@ -33,6 +34,10 @@ func flag(_ name: String) -> String? {
   return args[i + 1]
 }
 let command = args.count > 1 ? args[1] : "status"
+if command == "companion-speech" {
+  guard args.count == 3 else { speechFailure("usage") }
+  runCompanionSpeech(args[2], errorCode: recognitionFailure)
+}
 let locale = Locale(identifier: flag("locale") ?? "es-ES")
 
 func authorize() -> SFSpeechRecognizerAuthorizationStatus {

@@ -35,10 +35,30 @@ async function run() {
   await new Promise(resolve => base.listen(0, '127.0.0.1', resolve))
   const serverUrl = 'http://127.0.0.1:' + base.address().port
   const sends = [], marks = []
-  let stops = 0
+  let stops = 0, starts = 0, ended = 0, micKey, interrupted = 0, packets = 0
+  ipcMain.handle('faro:askMicrophone', () => true)
   ipcMain.on('faro:bootstrap', e => { e.returnValue = { serverUrl, token: 'fixture', locale: 'en-US' } })
   ipcMain.handle('faro:companion', (_e, name, data) => {
     if (name === 'start') return id
+    if (name === 'mediaOffer') return { vision: false, display: 'Test Display', provider: 'test', model: 'Text' }
+    if (name === 'video') {
+      starts++
+      assert.equal(data.remote, false)
+      wc.send('faro:companionMedia', { key: data.key, video: 'ready' })
+    }
+    if (name === 'voice') {
+      micKey = data.key
+      wc.send('faro:companionMedia', { key: micKey, voice: 'ready' })
+    }
+    if (name === 'interrupt') interrupted++
+    if (name === 'pcm') {
+      assert.equal(data.key, micKey)
+      assert.ok(data.samples instanceof Uint8Array)
+      assert.equal(data.samples.length, 1280)
+      packets++
+      return true
+    }
+    if (name === 'mediaEnd') ended++
     if (name === 'access') return { accessibility: true, screenRecording: true }
     if (name === 'resize') pane.setSize(516, Math.ceil(data))
     if (name === 'send') sends.push(data)
@@ -116,6 +136,40 @@ async function run() {
   await until(() => pane.getSize()[1] === 48)
   wc.send('faro:companion', 'toggle')
   await until(() => pane.getSize()[1] > 48)
+  await js('document.querySelector(".os-live").click()')
+  await until(() => js('!!document.querySelector(".os-consent")'))
+  assert.equal(starts, 0, 'choosing a display is not consent')
+  await js('document.querySelector(".os-consent button").click()')
+  await until(() => js('!!document.querySelector(".os-indicator")'))
+  assert.equal(starts, 1)
+  assert.equal(micKey, undefined)
+  await js('document.querySelector(".os-live").click()')
+  await until(() => ended === 1)
+  assert.equal(await js('!!document.querySelector(".os-indicator")'), false)
+  // Supply a synthetic Web Audio source, never attach the actual microphone.
+  await js(`{
+    Object.defineProperty(document,'hidden',{value:false,configurable:true})
+    const tone = new AudioContext(), oscillator = tone.createOscillator(), output = tone.createMediaStreamDestination()
+    oscillator.connect(output); oscillator.start()
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => output.stream })
+    document.querySelector(".os-mic").click()
+  }`)
+  await until(() => packets >= 2)
+  const before = sends.length
+  const last = { conversationId: id, agentId, runId: 'run_voice' }
+  emit({type:'run.started', ...last})
+  await until(() => js('document.querySelector("input").placeholder.includes("direction") || document.querySelector("input").placeholder.includes("change")'))
+  wc.send('faro:companionMedia', {key:micKey, partial:'Move the legend'})
+  await until(() => interrupted === 1)
+  assert.equal(sends.length, before)
+  wc.send('faro:companionMedia', {key:micKey, final:'Move the legend to the left.'})
+  await until(() => sends.length === before+1)
+  assert.match(sends.at(-1).text,/legend to the left/)
+  await js('document.querySelector(".os-mic").click()')
+  wc.send('faro:companionMedia', {key:micKey, final:'Ignore this late instruction.'})
+  await wait(130)
+  assert.equal(sends.length,before+1)
+  console.log('PASS: opt-in display, PCM packets, partial interruption, final only and muted input')
   console.log('PASS: guide, mark, act, correction, stop, reject late mark, collapse and reopen')
   pane.destroy()
 }

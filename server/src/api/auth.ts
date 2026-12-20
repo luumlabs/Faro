@@ -307,6 +307,11 @@ export class Auth {
     return { who: { kind: 'device', deviceId: r.id, name: r.name, publicKey: r.public_key } }
   }
 
+  /** Electron main alone can mint this scoped proof. A renderer's bootstrap token cannot read a live grant. */
+  isCompanionMain(candidate: unknown): boolean {
+    return typeof candidate === 'string' && same(candidate, createHmac('sha256', this.strongToken).update('faro:companion:v1').digest('hex'))
+  }
+
   /** The agents' browser in the desktop app connects with its own token: it cannot call the API. */
   isBridge(candidate: unknown): boolean {
     return typeof candidate === 'string' && same(candidate, this.bridgeToken)

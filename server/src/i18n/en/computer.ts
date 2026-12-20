@@ -1,4 +1,5 @@
 export default {
+  companionFrame: 'The screen capture has an invalid format.',
   companionOpen: 'Start a screen session to use this mode.',
   companionMode: 'Choose how you want Faro to help you on screen.',
   companionMessage: 'Type or dictate an instruction for this window.',

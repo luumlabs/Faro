@@ -6,7 +6,7 @@ import { attachClient, loadMessages, useStore } from '../api/store.ts'
 import { Lighthouse } from '../art/Lighthouse.tsx'
 import { Prose } from '../chat/Prose.tsx'
 import { guardOf, quickTurn } from '../components/quick.ts'
-import { useLiveDictation } from '../components/useLiveDictation.ts'
+import { useScreenMedia } from '../components/useScreenMedia.ts'
 import { followServerLanguage, t } from '../i18n/index.ts'
 import { ChatIcon } from '../ui/ChatIcon.tsx'
 import '../styles/companion.css'
@@ -55,7 +55,14 @@ export function Companion() {
   const ready = !!id && online !== null && !!messages && !unavailable
   const busy = running || pending > 0 || !!messages?.some(m => m.queued)
   const blocked = !ready || paused || review || status === 'stopping' || status === 'stopFailed'
-  const voice = useLiveDictation({ conversationId: id || undefined, onPhrase: text => send(text), onError: setError })
+  const voice = useScreenMedia({ id, guide: mode === 'guide', busy, onPhrase: text => send(text), onError: setError,
+    interrupt: () => {
+      generation.current++
+      accepting.current = false
+      setPending(0)
+      setMark(null)
+    },
+  })
   const { stop: mute } = voice
   const voiceActive = voice.listening || voice.transcribing
 
@@ -206,7 +213,7 @@ export function Companion() {
   function choose(next: Mode) {
     if (next === mode) return
     // A voice phrase begun in Guide must never acquire permission to act on its way back.
-    mute()
+    voice.mute()
     if (busy) stop()
     setMode(next)
     field.current?.focus()
@@ -217,10 +224,14 @@ export function Companion() {
   const line = status === 'stopFailed' ? t('quick.stopFailed') : status === 'stopping' ? t('quick.stopping')
     : unavailable ? t('quick.notReady') : conn === 'offline' ? t('quick.sinConexion')
     : !ready ? t('quick.despertando') : paused ? t('quick.enPausa') : error || (review ? t('quick.screenWaiting')
-    : voice.transcribing ? t('quick.screenWriting') : voice.listening ? t('quick.screenListening')
+    : voice.partial || (voice.micStarting ? t('quick.startMic')
+    : voice.connecting ? (voice.picture === 'offered' ? '' : t('quick.startStream'))
+    : voice.segmented ? t('quick.screenListening')
+    : voice.listening ? t(voice.cloud ? 'quick.cloudMic' : 'quick.liveMic')
+    : voice.transcribing ? t('quick.screenWriting')
     : stopped ? t('quick.screenStopped') : busy ? view.line?.text || t('quick.stopHelp')
-    : view.failed || problem || (view.answers.length ? '' : t('quick.screenIntro')))
-  const showStop = busy || voiceActive || review || status === 'stopFailed' || status === 'stopping'
+    : view.failed || problem || (view.answers.length || voice.active ? '' : t('quick.screenIntro'))))
+  const showStop = busy || voice.active || voiceActive || review || status === 'stopFailed' || status === 'stopping'
   const answer = status === 'idle' && !pending ? view.answers.at(-1) : ''
   const micLabel = t(voiceActive ? 'quick.mute' : 'quick.screenMic')
 
@@ -240,6 +251,11 @@ export function Companion() {
                   onClick={() => choose(m)}>{t(m === 'guide' ? 'quick.guide' : 'quick.act')}</button>)}
             </div>
             <div className="os-space" />
+            <button className="os-live" aria-pressed={voice.active} disabled={blocked && !voice.active}
+              title={t(voice.active ? 'quick.stopSharing' : 'quick.shareTitle')} onClick={() => {
+                setStatus('idle')
+                voice.share()
+              }}><i />{t(voice.picture === 'live' ? 'quick.sharing' : 'quick.share')}</button>
             {mode === 'act' && <select aria-label={t('quick.speed')} title={t('quick.speed')} value={speed} onChange={e => setSpeed(e.target.value)}>
               <option value="slow">{t('quick.slow')}</option>
               <option value="normal">{t('quick.normal')}</option>
@@ -252,7 +268,15 @@ export function Companion() {
         <button className="os-icon" aria-label={t('quick.endScreen')} title={t('quick.endScreen')} onClick={() => { invalidate(); void command('close').catch(() => {}) }}><ChatIcon name="close" size={18} /></button>
       </header>
       <div hidden={compact}>
-        {answer && <section className="os-answer selectable" aria-live="polite"><Prose text={answer} writing={view.writing} /></section>}
+        {voice.picture === 'offered' && voice.offer && <div className="os-consent">
+          <strong>{voice.offer.display} · {voice.offer.provider} / {voice.offer.model}</strong>
+          <span>{t(voice.offer.vision ? 'quick.shareVision' : 'quick.shareOCR')}</span>
+          {voice.offer.gemini && <span>{t('quick.cloudNote')}</span>}
+          <div><button onClick={() => voice.confirm(false)}>{t('quick.startVideo')}</button>
+            {voice.offer.gemini && <button onClick={() => voice.confirm(true)}>{t('quick.startCloud')}</button>}
+            <button onClick={voice.stop}>{t('quick.cancelVideo')}</button></div>
+        </div>}
+        {answer && !voice.connecting && <section className="os-answer selectable" aria-live="polite"><Prose text={answer} writing={view.writing} /></section>}
         <form onSubmit={e => {
           e.preventDefault()
           const el = field.current!
@@ -264,13 +288,16 @@ export function Companion() {
           <input ref={field} autoFocus autoComplete="off" spellCheck={false} maxLength={8000}
             aria-label={t('quick.campo')} placeholder={t(busy ? 'quick.steer' : mode === 'guide' ? 'quick.guideInput' : 'quick.actInput')}
             onInput={e => setHasText(!!e.currentTarget.value.trim())} />
-          <button type="button" className="os-icon os-mic" disabled={blocked} aria-label={micLabel} title={micLabel}
+          <button type="button" className="os-icon os-mic" disabled={blocked || voice.connecting} aria-label={micLabel} title={micLabel}
             aria-pressed={voiceActive} aria-keyshortcuts="Meta+D" onClick={mic}>
             {voiceActive ? <span className="os-wave">{[8, 15, 22, 12, 8].map((h, i) => <i key={i} style={{ height: 4 + h * voice.level }} />)}</span> : <ChatIcon name="mic" />}
           </button>
           {hasText && <button className="os-icon os-send" type="submit" disabled={blocked} aria-label={t('quick.screenSend')}><ChatIcon name="send" size={18} /></button>}
         </form>
-        {(line || mark || review) && <footer>
+        {(line || mark || review || voice.picture === 'live') && <footer>
+          {voice.picture === 'live' && <button className="os-indicator" onClick={voice.stop} title={t('quick.stopSharing')}>
+            {t(voice.cloud ? 'quick.cloud' : voice.offer?.vision ? 'quick.inVideo' : 'quick.inOCR')} ×
+          </button>}
           <span role="status">{line}</span>
           {mark && <button onClick={clear}>{t('quick.clear')}</button>}
           {review ? <button onClick={() => { mute(); void command('review', approval) }}>{t('quick.screenReview')}</button>

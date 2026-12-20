@@ -1,3 +1,4 @@
+import { CompanionMedia, mediaHelper } from './companion-media.ts'
 import { BrowserWindow, globalShortcut, screen, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -24,6 +25,7 @@ export class CompanionWindow {
   private key?: string
   private panel?: BrowserWindow
   private active?: CompanionSession
+  private media?: CompanionMedia
   private marker = new CompanionMarker()
 
   constructor(host: CompanionWindow['host']) { this.host = host }
@@ -108,7 +110,11 @@ export class CompanionWindow {
     })
     q.once('ready-to-show', () => { if (this.panel === q) { q.show(); q.focus() } })
     q.webContents.once('render-process-gone', () => { if (this.panel === q) void this.close() })
-    q.on('hide', () => { if (q === this.panel) this.contents?.send('faro:companion', 'collapse') })
+    q.on('hide', () => {
+      if (q !== this.panel) return
+      this.media?.end()
+      this.contents?.send('faro:companion', 'collapse')
+    })
     q.on('closed', () => {
       watcher.stdin.end()
       if (this.panel === q) void this.close()
@@ -126,6 +132,8 @@ export class CompanionWindow {
   async close() {
     const q = this.panel, session = this.active
     if (!q) return
+    this.media?.end()
+    this.media = undefined
     this.panel = undefined
     this.active = undefined
     this.marker.clear()
@@ -135,6 +143,7 @@ export class CompanionWindow {
   }
 
   private stop() {
+    this.media?.end()
     if (!this.active) return
     this.marker.clear()
     this.contents?.send('faro:companion', 'stopping')
@@ -148,9 +157,35 @@ export class CompanionWindow {
 
   async command(name: string, data?: any) {
     const q = this.panel, session = this.active
-    if (!q || !session || (!this.host.ready() && name !== 'close' && name !== 'stop')) throw new Error('companion_closed')
+    if (!q || !session || (!this.host.ready() && name !== 'close' && name !== 'stop' && name !== 'mediaEnd' && name !== 'mute')) throw new Error('companion_closed')
     switch (name) {
-      case 'start': return session.start()
+      case 'start': {
+        const id = await session.start()
+        if (session !== this.active) return
+        this.media ??= new CompanionMedia(id, this.host.call, mediaHelper(paths.macctl(), paths.voice(), paths.data()), msg => {
+          if (session === this.active) this.contents?.send('faro:companionMedia', msg)
+        })
+        return id
+      }
+      case 'mediaEnd': this.media?.end(); return
+      case 'mute': this.media?.mute(); return
+      case 'mediaOffer': {
+        if (!this.media || !q.isVisible()) throw new Error('media_not_ready')
+        const display = screen.getDisplayMatching(q.getBounds())
+        const cfg = await this.media.prepare(display.id)
+        return cfg && { ...cfg, display: display.label }
+      }
+      case 'video':
+      case 'voice': {
+        if (!this.media || !q.isVisible()) throw new Error('media_not_ready')
+        return name === 'video' ? this.media.video(data?.key, data?.remote === true)
+          : this.media.voice(data?.key, data?.language, data?.guide === true)
+      }
+      case 'pcm': return this.media?.audio(data?.key, data?.samples)
+      case 'interrupt': {
+        this.marker.clear()
+        return session.interrupt()
+      }
       case 'access': {
         const { accessibility, screenRecording } = await macAccess()
         return { accessibility, screenRecording }

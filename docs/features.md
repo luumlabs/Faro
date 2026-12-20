@@ -55,15 +55,24 @@ You can also open the panel from **Settings → This Mac**. Drag the lighthouse 
 2. Choose **Take action** and ask “Make it a bar chart.” Faro keeps the conversation and checks the window
    again before acting. You can add “Keep the legend on the right” while it works. The speed selector adjusts
    the pause between actions. Response time depends on your model.
-3. **Command + D** toggles the microphone in the panel. With the mic on, each pause sends a phrase.
-   Dictation requires local transcription. Collapsing the panel mutes the mic and keeps Stop within reach.
-4. Select **Stop** or press **Esc twice** within a second to interrupt pending work. This cannot undo a
-   completed action. Close with **×** to end the temporary session.
+3. Choose **Live**. Check the display and model before you share. Faro observes the entire display, even
+   when you switch apps. It captures up to two images a second for a visual model. For a text model, your Mac
+   reads text on the screen once a second. Your model can receive the latest reading when it answers or takes
+   another step. Readings expire after three seconds.
+4. Press **Command + D** with the panel focused to talk, with or without video. Faro can show partial words,
+   interrupt a step when you begin a correction and wait for a complete phrase before acting on it. It uses
+   Parakeet if installed, on-device Apple recognition if available, or local dictation by phrase. The mic turns
+   off after eight minutes. Press **Command + D** to mute it sooner.
+5. With a visual Google model and an API key, you can choose **Use Gemini Live**. While your mic is on, Google
+   receives live audio and a stream of images. Charges may apply. In **Guide me**, you can hear spoken hints.
+   Your usual panel model handles the transcribed instructions and controls the tools.
+6. Select **Stop** or press **Esc twice** within a second to interrupt the task and end capture. This cannot undo
+   a completed action. Collapsing the panel ends capture and keeps Stop within reach. **×** closes the session.
 
-Accessibility lets Faro read controls. Screen Recording allows a visual model to inspect snapshots of the
-active window. Your chosen model provider can receive window text and images. Keep sensitive information out
-of view and use a local model if you want that content to stay on your Mac. The conversation stays separate
-from your main chat and is deleted on close. Activity records and changes in other apps can outlive the panel.
+Accessibility lets Faro read and operate controls. Screen Recording lets it capture images. Hide sensitive
+content and notifications before sharing. Choose a local model to keep the content on your Mac. The panel
+conversation stays separate from your main chat and is deleted on close. Activity records and changes in
+other apps can outlive the panel.
 
 ## How I work
 
