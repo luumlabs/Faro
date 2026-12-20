@@ -1,7 +1,7 @@
 // Copies the runtime closure of the packages the bundled server loads at run time on the Mac (not bundled:
 // sherpa-onnx with ONNX Runtime, for dictation; node-llama-cpp with its prebuilt llama.cpp for Metal, for search by
-// meaning) from the workspace node_modules into server/build/vendor/node_modules, for the .app. The Linux server
-// loads nothing outside its bundle, so it has no copy.
+// meaning) from the workspace node_modules into server/build/vendor/node_modules, for the .app. The Linux build
+// stages its own target-specific speech libraries in server/deploy/Dockerfile.
 //
 // Each dependency is found the way Node finds it from the package that needs it: in that package's own node_modules
 // first, then in each folder above, up to the workspace's. A package nested in another's node_modules travels inside
@@ -9,7 +9,7 @@
 import { cpSync, existsSync, readFileSync, rmSync, mkdirSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 
-if (process.argv.length > 2) throw new Error('vendor.mjs takes no arguments: it copies what the Mac app loads (the Linux server loads nothing outside its bundle).')
+if (process.argv.length > 2) throw new Error('vendor.mjs takes no arguments: it copies what the Mac app loads.')
 const workspace = resolve(import.meta.dirname, '../..')
 const root = join(workspace, 'node_modules')
 const vendor = resolve(import.meta.dirname, '../build/vendor')
@@ -51,7 +51,7 @@ const RUNTIME = {
 }
 const SKIPPED = new Set(['test', 'tests', 'docs', '.github'])
 const seen = new Set()
-// Local dictation and the Metal embedding worker are offered only by the Mac runtime.
+// The Mac runtime also carries the Metal embedding worker.
 const macPackages = ['sherpa-onnx-node', 'node-llama-cpp']
 const queue = macPackages.map((name) => ({ name, from: workspace, optional: false, by: 'server' }))
 while (queue.length) {

@@ -91,7 +91,7 @@ export default {
   dictadoEnTuMac: 'Dictation on your Mac',
   dictadoEnTuBase: 'Dictation on your base',
   dictadoParakeetQue: 'Parakeet (670 MB) transcribes live in Mac chat and Faro on Screen. Dictation audio stays on your Mac. It recognizes English, Spanish and other languages automatically.',
-  parakeetSeTranscribeEnTuBase: 'With the Parakeet model (670 MB), what you say is transcribed on your base and never leaves it: it understands Spanish and English, and other European languages, without you choosing which.',
+  parakeetSeTranscribeEnTuBase: 'Parakeet (670 MB) shows text as you speak. Your base processes the audio without sending it to an external service. It recognizes Spanish, English and other languages automatically.',
   dictadoQue: 'With the SenseVoice model (240 MB), what you say is transcribed on your Mac and never leaves it: it understands English, Chinese, Japanese, Korean and Cantonese, but not Spanish.',
 
   // 3. How you like it

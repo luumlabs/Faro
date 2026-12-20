@@ -22,22 +22,25 @@ interface Listening {
   child?: Worker
   expiry?: NodeJS.Timeout
   ready: boolean
+  onStop?: () => void
   pending?: { resolve: (text: string) => void; reject: (error: Error) => void }
 }
 
-// One live microphone on the desktop. A chat and a panel may never take over one another's
-// worker or read one another's results, even with a matching key.
+// One live decoder on the base. Chat, panel and paired clients may never take over one
+// another's worker or read one another's results, even with a matching key.
 const current = new WeakMap<App, Listening>()
 
-export function stopCompanionSpeech(app: App, id?: string) {
+export function stopCompanionSpeech(app: App, id?: string, scope: 'all' | 'desktop' = 'all') {
   const active = current.get(app)
   if (!active || (id !== undefined && id !== active.id)) return
+  if (scope === 'desktop' && active.id?.startsWith('dictation:')) return
   current.delete(app)
   active.controller.abort()
   clearTimeout(active.expiry)
   active.pending?.reject(unavailable())
   active.pending = undefined
   active.child?.kill('SIGKILL')
+  active.onStop?.()
 }
 
 function wait(active: Listening) {
@@ -90,14 +93,25 @@ export function chatSpeech(app: App, body: Record<string, unknown>, signal: Abor
   return liveSpeech(app, null, body, signal)
 }
 
-/** Electron segments speech. Each prefix, including the last, goes through the same independent decode.
+// A paired client supplies only its own recorded samples. It cannot address a panel,
+// capture this computer's microphone, or preempt an existing desktop decoder.
+export function pairedSpeech(app: App, stream: string, body: Record<string, unknown>, signal: AbortSignal, onStop: () => void) {
+  return liveSpeech(app, 'dictation:' + stream, body, signal, onStop)
+}
+
+/** The local segmenter splits speech. Each prefix, including the last, goes through the same independent decode.
  * Keep no audio, transcript, file, log entry or conversation message here. */
-async function liveSpeech(app: App, id: string | null, body: Record<string, unknown>, signal: AbortSignal) {
+async function liveSpeech(app: App, id: string | null, body: Record<string, unknown>, signal: AbortSignal, onStop?: () => void) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw invalid()
   const { key, pcm, final } = body
   if (typeof key !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(key)) throw invalid()
   const count = Object.keys(body).length
   const prior = current.get(app)
+  const paired = id?.startsWith('dictation:')
+  const checkScope = () => {
+    if (!paired) return assertMicrophoneInput(app, id)
+    if (app.runtime.isClosing() || app.runtime.isPaused()) throw unavailable()
+  }
   if (body.stop === true && count === 2) {
     if (prior?.id === id && prior.key === key) stopCompanionSpeech(app)
     return { ok: true }
@@ -114,8 +128,8 @@ async function liveSpeech(app: App, id: string | null, body: Record<string, unkn
       throw invalid()
     }
   } else {
-    assertMicrophoneInput(app, id)
-    if (app.media.sttNow()?.engine !== 'parakeet' || (prior && prior.id !== id)) return { ready: false }
+    checkScope()
+    if (app.media.sttNow()?.engine !== 'parakeet' || (prior && (paired || prior.id !== id))) return { ready: false }
     stopCompanionSpeech(app)
   }
   const active: Listening = starting ? { id, key, controller: new AbortController(), ready: false } : prior!
@@ -124,7 +138,7 @@ async function liveSpeech(app: App, id: string | null, body: Record<string, unkn
   signal.addEventListener('abort', cancel, { once: true })
   const timeout = setTimeout(cancel, starting ? 12_000 : 6000)
   const checkInput = () => {
-    assertMicrophoneInput(app, id)
+    checkScope()
     if (app.media.sttNow()?.engine !== 'parakeet') throw unavailable()
   }
   try {
@@ -151,6 +165,7 @@ async function liveSpeech(app: App, id: string | null, body: Record<string, unkn
     else {
       checkInput()
       active.ready = true
+      active.onStop = onStop
       renew(app, active)
     }
     return { ready }

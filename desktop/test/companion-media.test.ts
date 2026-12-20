@@ -5,7 +5,7 @@ import { setImmediate as tick } from 'node:timers/promises'
 import type WebSocket from 'ws'
 import { GeminiStream } from '../src/companion-gemini.ts'
 import { CompanionMedia } from '../src/companion-media.ts'
-import { LocalPartials } from '../src/companion-partials.ts'
+import { LocalPartials } from '../../shared/companion-partials.ts'
 
 const key = '4dadb350-3826-458c-8aff-42c03827c80d'
 

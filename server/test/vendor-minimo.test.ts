@@ -9,8 +9,8 @@ import { join } from 'node:path'
  * server/scripts/vendor.mjs copies into the Mac app only what the server loads outside its bundle: sherpa-onnx with its
  * Mac libraries, and node-llama-cpp with its prebuilt Metal binaries; not what only their command lines and builds from
  * source use, not other systems' binaries, tests, docs, source maps or type declarations. It works under a folder named
- * docs, and it fails when something the server needs is not installed or did not reach the copy. The Linux server loads
- * nothing outside its bundle, so there is nothing to call it with.
+ * docs, and it fails when something the server needs is not installed or did not reach the copy. The Linux image
+ * separately stages sherpa-onnx for its target architecture.
  */
 
 function workspace() {

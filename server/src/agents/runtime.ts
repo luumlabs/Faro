@@ -5,7 +5,7 @@ import { activeOrder, continuationOrder } from '../tools/request-scope.ts'
 import { readingSections, readWithHelpers } from '../tools/read-sections.ts'
 import type { App } from '../app.ts'
 import { assertSafeAskChatReply } from '../services/attention.ts'
-import { isQwen4, resolveEffort, type ModelPolicyInfo } from '../../../shared/model-policy.ts'
+import { isQwen4, resolveEffort, supportedEfforts, type ModelPolicyInfo } from '../../../shared/model-policy.ts'
 import { herWord } from '../../../shared/her-words.ts'
 import type { Agent } from './agents.ts'
 import { publicMessage, type Conversation, type Message, type StoredImage } from './conversations.ts'
@@ -1572,8 +1572,10 @@ export class Runtime {
    * Yields a microtask (and up to `turn.burstMs` if the head of the queue is a fresh chat burst) so rapid-fire
    * user messages arrive together before starting a model pass (C3). Woken immediately on shutdown, pause, or new arrival.
    */
-  private async waitBurst(active: Active): Promise<void> {
+  private async waitBurst(active: Active, conversationId: string): Promise<void> {
     await Promise.resolve()
+    // Panel instructions steer immediately and cannot be merged. Never wait out a chat's burst window here.
+    if (isCompanion(conversationId)) return
     if (this.closing || this.erasing || this.isPaused() || !this.isCoalesceablePerson(active.queue[0])) return
     const configuredMs = this.burstMs()
     const hasCoalesceablePair = active.queue.length > 1 && this.canCoalesce(active.queue[0]!, active.queue[1]!)
@@ -1672,7 +1674,7 @@ export class Runtime {
       active.startedAt = new Date().toISOString()
       bus.publish({ type: 'run.started', conversationId, agentId, runId: active.runId, startedAt: active.startedAt, ...(startedProgress ? { taskProgress: startedProgress } : {}) })
       while (active.queue.length) {
-        await this.waitBurst(active)
+        await this.waitBurst(active, conversationId)
         if (!active.queue.length) break
         if (this.isPaused()) {
           const item = active.queue.shift()!
@@ -2001,10 +2003,17 @@ export class Runtime {
     let info = await app.providers.modelInfo(agent.provider, agent.model)
     if (companion && info?.tools === false) throw changedCompanionModel()
     let vision = info?.vision ?? false
-    // A background pass always reasons low, whatever the agent's own level (unless it never reasons).
-    const effort = (chosen: ReasoningLevel): ReasoningLevel => (opts.pass && chosen !== 'off' ? 'low' : chosen)
-    void app.memory.warm().catch(() => undefined)
-    let reasoning = effort(this.reasoningFor(agent, info, !!opts.background))
+    const effort = (): ReasoningLevel => {
+      const chosen = this.reasoningFor(agent, info, !!opts.background)
+      if (opts.pass && chosen !== 'off') return 'low'
+      // A live panel may need a model call per control. Keep explicit choices and lighter defaults intact.
+      if (companion && agent.reasoning === 'auto' && !['off', 'minimal', 'low'].includes(chosen)
+          && supportedEfforts(agent.provider, agent.model, info).includes('low')) return 'low'
+      return chosen
+    }
+    // The panel reads standing rules directly and never recalls memories with the embedder.
+    if (!companion) void app.memory.warm().catch(() => undefined)
+    let reasoning = effort()
     this.reasoningUsed.set(conversationId, reasoning)
     let tools = toolsFor(app, agent)
     if (companion) {
@@ -2286,7 +2295,7 @@ export class Runtime {
       provider = app.providers.get(next.provider)
       info = await app.providers.modelInfo(next.provider, next.model)
       vision = info?.vision ?? false
-      reasoning = effort(this.reasoningFor(next, info, !!opts.background))
+      reasoning = effort()
       this.reasoningUsed.set(conversationId, reasoning)
     }
     // A tool brought back something written from an incognito chat (a task's result it waited for): from here on this
@@ -3447,7 +3456,7 @@ export class Runtime {
     const companion = this.companions.get(ctx.conversationId)
     if (companion?.mode === 'act' && tool.name !== 'mac_ui' && tool.name !== 'mac_point') {
       // Wait before describing the step, so its target and permissions are checked after the pause.
-      const delay = { slow: 1500, normal: 450, fast: 0 }[companion.speed]
+      const delay = { slow: 1500, normal: 150, fast: 0 }[companion.speed]
       if (delay) await sleep(delay, ctx.signal)
     }
     const args: any = tool.name === 'browser_verification' ? (parsed.args.done === true ? { done: true } : {}) : parsed.args

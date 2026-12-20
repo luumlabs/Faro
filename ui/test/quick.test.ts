@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import type { ChatMessage } from '../src/components/chat/turn.ts'
-import { QUICK_BAR, QUICK_FOOT, QUICK_STALE_MS, QUICK_STEP, QUICK_TALL, asksInTurn, guardOf, looksLikeCard, quickHeight, quickNote, quickStale, quickTurn, whyOf } from '../src/components/quick.ts'
+import { QUICK_BAR, QUICK_FOOT, QUICK_STALE_MS, QUICK_STEP, QUICK_TALL, asksInTurn, guardOf, looksLikeCard, quickHeight, quickNote, quickOwnsRun, quickStale, quickTurn, whyOf } from '../src/components/quick.ts'
 import { isOneTimeCodeText, isVaultSecretText } from '../../shared/vault-chat.ts'
 import es from '../src/i18n/es/quick.ts'
 import en from '../src/i18n/en/quick.ts'
@@ -284,17 +284,17 @@ test('stopped, the line says so; a chart or a picture is said to be in Faro', ()
 // ── The window ───────────────────────────────────────────────────────────────────────────────────────────
 
 test('the heights asked of the Mac: the bar alone, the bar and its note, an answer by steps up to the tallest', () => {
-  assert.equal(quickHeight({}), 88)
-  assert.equal(quickHeight({ note: 36 }), 124)
-  assert.equal(quickHeight({ note: 55.2 }), 144, 'a note of two lines, whole pixels')
+  assert.equal(quickHeight({}), 64)
+  assert.equal(quickHeight({ note: 36 }), 100)
+  assert.equal(quickHeight({ note: 55.2 }), 120, 'a note of two lines, whole pixels')
   // With an answer: never under two steps, the content and its foot rounded up to a step, never over the tallest.
-  assert.equal(quickHeight({ turn: 0 }), 176)
-  assert.equal(quickHeight({ turn: 44 }), 176)
-  assert.equal(quickHeight({ turn: 45 }), 220)
-  assert.equal(quickHeight({ turn: 130 }), 264)
-  assert.equal(quickHeight({ turn: 130, note: 36 }), 308)
-  assert.equal(quickHeight({ turn: 5000 }), 420)
-  assert.equal(quickHeight({ note: 5000 }), 420)
+  assert.equal(quickHeight({ turn: 0 }), 152)
+  assert.equal(quickHeight({ turn: 44 }), 152)
+  assert.equal(quickHeight({ turn: 45 }), 196)
+  assert.equal(quickHeight({ turn: 130 }), 240)
+  assert.equal(quickHeight({ turn: 130, note: 36 }), 284)
+  assert.equal(quickHeight({ turn: 5000 }), 372)
+  assert.equal(quickHeight({ note: 5000 }), 372)
   for (let turn = 0; turn < 600; turn += 7) {
     const h = quickHeight({ turn })
     assert.ok(h >= QUICK_BAR + 2 * QUICK_STEP && h <= QUICK_TALL, `${turn} → ${h}`)
@@ -305,13 +305,13 @@ test('the heights asked of the Mac: the bar alone, the bar and its note, an answ
 
 test('while there is an answer the window never shrinks under her; without one it goes back to the bar', () => {
   assert.equal(quickHeight({ turn: 60, floor: 308 }), 308)
-  assert.equal(quickHeight({ turn: 300, floor: 308 }), 420)
-  assert.equal(quickHeight({ turn: 60, floor: 9999 }), 420)
-  assert.equal(quickHeight({ turn: null, floor: 308 }), 88)
+  assert.equal(quickHeight({ turn: 300, floor: 308 }), 372)
+  assert.equal(quickHeight({ turn: 60, floor: 9999 }), 372)
+  assert.equal(quickHeight({ turn: null, floor: 308 }), 64)
   // What cannot be a height is no height.
-  assert.equal(quickHeight({ note: Number.NaN, turn: null }), 88)
-  assert.equal(quickHeight({ note: -20, turn: -5, floor: Number.NaN }), 176)
-  assert.equal(quickHeight({ note: Number.POSITIVE_INFINITY }), 88)
+  assert.equal(quickHeight({ note: Number.NaN, turn: null }), 64)
+  assert.equal(quickHeight({ note: -20, turn: -5, floor: Number.NaN }), 152)
+  assert.equal(quickHeight({ note: Number.POSITIVE_INFINITY }), 64)
 })
 
 test('the panel’s heights are the main process’s and the stylesheet’s', () => {
@@ -423,7 +423,7 @@ test('the window is narrower than the phone sheet’s breakpoint: the line and t
   assert.match(phone, /:root \.prose(,\s*:root [^,{]+)* \{/)
   const css = read('../src/styles/quick.css').replace(/\/\*[\s\S]*?\*\//g, '')
   // `:root input` is (0,1,1) and `:root .prose` (0,2,0): two classes for the field, three for the prose.
-  assert.match(css, /\.quick-ask \.quick-field,\s*\.quick-voice \{[^}]*font: 400 1\.375rem/)
+  assert.match(css, /\.quick-ask \.quick-field,\s*\.quick-voice \{[^}]*font: 400 1\.1875rem/)
   assert.match(css, /\.quick-turn-in \.prose\.quick-prose \{[^}]*font: 400 1rem/)
 })
 
@@ -464,6 +464,18 @@ test('why something did not go is read from the status code, never from the serv
   const chat = readFileSync(new URL('../src/views/Faro.tsx', import.meta.url), 'utf8')
   const secret = chat.slice(chat.indexOf('if (isVaultSecretText(payload.text))'), chat.indexOf('follow.toEnd()\n      void haptic'))
   assert.ok(secret.length > 100 && !/\.message/.test(secret) && secret.includes('saveProblem('))
+})
+
+test('Quick stays for its own work across tool calls, corrections and a queued follow-up, not the next device’s job', () => {
+  const mine = hers('find a recipe', { requestId: 'mine' })
+  const phone = hers('start a timer', { requestId: 'other' })
+  const running = [mine, call('mac_focus'), hers('step', { hidden: true }), hers('vegan', { steering: 'incorporated' })]
+  assert.ok(quickOwnsRun(running, 'mine'))
+  assert.ok(quickOwnsRun([...running, { ...phone, queued: true }], 'mine'))
+  assert.ok(quickOwnsRun([phone, { ...mine, queued: true }], 'mine'))
+  assert.equal(quickOwnsRun([...running, phone], 'mine'), false)
+  assert.equal(quickOwnsRun([{ ...mine, failed: true }], 'mine'), false)
+  assert.equal(quickOwnsRun([], 'mine'), false)
 })
 
 test('the quick panel offers the queued question belonging to its send when a second device adds a message', () => {

@@ -141,6 +141,7 @@ export interface DesktopBridge {
   onCompanion?(cb: (event: string) => void): () => void
   // Quick panel (⌥Space) only.
   quickHide?(): void
+  quickWorking?(working: boolean): void
   quickResize?(height: number): void
   openMain?(target?: { agentId?: string; conversationId?: string }): void
   onQuickShown?(cb: () => void): () => void

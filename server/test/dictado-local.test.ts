@@ -34,6 +34,7 @@ const { Media, spoken } = await import('../src/services/media.ts')
 const { SettingRefused, applySetting, patchSettings, settingsHistory } = await import('../src/settings/registry.ts')
 const { specs, toolsFor } = await import('../src/tools/registry.ts')
 const { sandboxAvailable } = await import('../src/tools/seatbelt.ts')
+const { linuxSandbox } = await import('../src/tools/bubblewrap.ts')
 const { faroConfigure, faroStatus } = await import('../src/tools/self.ts')
 
 import type { App as AppType } from '../src/app.ts'
@@ -440,6 +441,43 @@ test('a take with no words in it is nothing said: a lone «.» is never sent as 
 })
 
 // ── The second model: Spanish and English ──
+
+for (const arch of ['arm64', 'x64'] as const) {
+  test(`Linux ${arch}: Parakeet needs the matching native worker and a live sandbox, even after installation`, async t => {
+    t.mock.property(process, 'platform', 'linux')
+    t.mock.property(process, 'arch', arch)
+    let available = true
+    t.mock.method(linuxSandbox, 'available', () => available)
+    const check = t.mock.method(linuxSandbox, 'check', async () => false)
+    const dir = folder('linux-' + arch)
+    const worker = join(dir, 'dist/sensevoice-worker.cjs')
+    const wrapper = join(dir, 'node_modules/sherpa-onnx-node/index.js')
+    for (const file of [worker, wrapper]) {
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, 'throw Error("Do not load native speech in the server")')
+    }
+    const native = join(dir, 'node_modules/sherpa-onnx-linux-' + arch)
+    mkdirSync(native)
+    for (const lib of ['sherpa-onnx.node', 'libonnxruntime.so']) writeFileSync(join(native, lib), '')
+    const options = { worker, model: 'parakeet' as const, files: [] }
+    assert.equal(new LocalStt(dir, options).ready(), false)
+    writeFileSync(join(native, 'libsherpa-onnx-c-api.so'), '')
+    const model = new LocalStt(dir, options)
+    assert.equal(model.ready(), true)
+    assert.equal(new LocalStt(dir, { ...options, model: 'sensevoice' }).ready(), false)
+    // The probe can fail between status, the foreground hint and the first packet.
+    await model.prepareLive()
+    assert.equal(check.mock.callCount(), 1)
+    assert.equal(await model.openCompanion(new AbortController().signal), undefined)
+    assert.equal(check.mock.callCount(), 2)
+    available = false
+    assert.deepEqual(model.status(), { installed: true, supported: false })
+    assert.equal(model.ready(), false)
+    assert.throws(() => model.install(), (e: any) => e.status === 412)
+    available = true
+    assert.equal(model.ready(), true)
+  })
+}
 
 test('Parakeet: Spanish and English on her Mac, with its own files, folder and worker arguments; chosen, it is what dictates', async (t) => {
   // Asked for: a very good local model, in Spanish and English, that tells the language by itself and is very fast.
@@ -874,5 +912,9 @@ test('the worker is a file of its own that asks for sherpa-onnx and nothing that
   assert.match(pkg.scripts.build, /--external:sherpa-onnx-node /)
   assert.match(pkg.scripts.build, /&& cp src\/services\/sensevoice-worker\.cjs dist\/ &&/)
   assert.match(read('scripts/vendor.mjs'), /const macPackages = \['sherpa-onnx-node'[,\]]/)
+  const dockerfile = read('deploy/Dockerfile')
+  assert.ok(dockerfile.includes('node_modules/sherpa-onnx-node "node_modules/sherpa-onnx-linux-$(node -p process.arch)" /out/server/node_modules/'))
+  assert.match(dockerfile, /--copied \/speech/)
+  assert.match(dockerfile, /createRequire\('\/opt\/faro\/server\/dist\/sensevoice-worker.cjs'\)\('sherpa-onnx-node'\)/)
   assert.match(read('../desktop/scripts/assemble-mac.sh'), /cp "\$ROOT\/server\/dist\/sensevoice-worker\.cjs" "\$RES\/server\/dist\/"/)
 })

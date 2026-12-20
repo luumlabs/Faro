@@ -179,10 +179,17 @@ export function quickTurn({ conversationId, messages, after, requestId, running,
 
 // ── The window ───────────────────────────────────────────────────────────────────────────────────────────
 
+/** A second device can use the same chat. Only hold this panel for its own pending or current turn. */
+export function quickOwnsRun(messages: ChatMessage[], requestId: string): boolean {
+  const latest = messages.findLast(m => m.role === 'user' && !m.hidden && !m.failed &&
+    (m.requestId === requestId || (!m.queued && !m.pending && m.steering !== 'incorporated')))
+  return latest?.requestId === requestId
+}
+
 /** The bar alone: the line to write in (desktop/src/main.ts QUICK_H; the main process never goes below it). */
-export const QUICK_BAR = 88
+export const QUICK_BAR = 64
 /** The tallest the main process allows (desktop/src/main.ts QUICK_TALL). */
-export const QUICK_TALL = 420
+export const QUICK_TALL = 372
 /** Under an answer: the line with «Abrir en Faro» (styles/quick.css `.quick-foot`). */
 export const QUICK_FOOT = 44
 /** With an answer the window grows by steps, never by the pixel: a few calm moves instead of one per line written. */

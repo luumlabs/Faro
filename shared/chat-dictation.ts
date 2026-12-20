@@ -1,4 +1,4 @@
-import { spoken } from '../../shared/dictation.ts'
+import { spoken } from './dictation.ts'
 import { LocalPartials } from './companion-partials.ts'
 
 export const CHAT_SPEECH_PATH = '/api/voice/local/live'
@@ -15,7 +15,7 @@ type Take = {
 }
 
 /**
- * One recording belongs to one main renderer. It supplies PCM from its existing,
+ * One recording belongs to one renderer or authenticated device. It supplies PCM from its existing,
  * user-started recorder. This bridge cannot open a microphone or send a chat message.
  * Reuse the panel's decoder, but accumulate its completed phrases until key-up.
  */

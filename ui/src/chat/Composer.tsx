@@ -5,7 +5,7 @@ import { adoptOlderDraft, clearDraft, readDraft, readDraftEntry, selectDraft, wr
 import { neverArrived, ownWords, timedOut } from '../api/failed.ts'
 import { haptic, mobileLayout, platform } from '../api/platform.ts'
 import { Recorder, stopSpeaking, transcribe } from '../api/voice.ts'
-import { chatDictation } from './dictation-stream.ts'
+import { chatDictation, pairedDictation } from './dictation-stream.ts'
 import { ACCEPT, FILE_LIMIT, FILE_MAX_BYTES, IMAGE_LIMIT, pickAttachments, type DocKind, type Refusal } from '../components/chat/attach.ts'
 import { addPointed, type Pointed } from '../components/chat/refs.ts'
 import { composerFace, editedDictation, withDictation, type VoicePhase } from '../components/chat/turn.ts'
@@ -967,9 +967,13 @@ export const Composer = forwardRef<
     }
     // A parked take and a new one must be decoded together, not just the last part.
     const engine = getState().settings?.dictationEngine
-    liveVoice.current = !follows && !noLink.current && (!engine || engine === 'auto' || engine === 'parakeet')
-      ? chatDictation(window.faroDesktop, setVoicePreview)
-      : undefined
+    liveVoice.current = undefined
+    if (!follows && !noLink.current && (!engine || engine === 'auto' || engine === 'parakeet')) {
+      const client = api()
+      const host = window.faroDesktop ?? pairedDictation((body, signal) =>
+        client.request('POST', '/api/voice/preview', body, {}, 'json', signal))
+      liveVoice.current = chatDictation(host, setVoicePreview)
+    }
     const r = new Recorder(conversationId, liveVoice.current?.encode)
     recorder.current = r
     dictationMeter.reset()

@@ -6,6 +6,7 @@ export default {
   dondePantallaEncendida: 'Ajustes › Esta Mac › «Dejar la pantalla siempre encendida»',
   dondeMacBloqueada: 'Ajustes › Esta Mac › «Usar la Mac con la pantalla bloqueada»',
   dondeDictadoEnLaMac: 'Ajustes › Cómo trabajo › «Dictado en esta Mac» (en tus otros aparatos, «Dictado en tu Mac»)',
+  dondeDictadoEnLaBase: 'Ajustes › Cómo trabajo › «Dictado en tu base»',
   cambiarElAjusteName: 'Cambiar el ajuste «{name}»',
   cambioElAjusteName: 'Cambió el ajuste «{name}» porque se lo pediste',
   pedirLaLlaveDeLabel: 'Pedirte en privado la llave de {label}',

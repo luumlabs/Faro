@@ -2151,30 +2151,45 @@ button.work-line:focus-visible,
 .dictation-state {
   min-width: 0;
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 9px;
-  row-gap: 1px;
+  align-items: center;
+  gap: 9px;
 }
-/* Keep the newest words in view without resizing the composer or hiding the clock. */
-.dictation-state:has(.dictation-preview) {
-  flex: 1;
-  flex-wrap: nowrap;
-}
+.voice .dictation-state { gap: 6px; }
+.voice:has(.dictation-preview) .dictation-state { display: contents; }
+.voice .dictation-time { order: 1; }
+/* The recognizer can revise an entire phrase. Keep the tail in view without
+   forcing selection changes, scrolling the chat, or measuring each new word. */
 .dictation-preview {
   display: flex;
+  flex: 1;
+  flex-direction: column;
   justify-content: flex-end;
   min-width: 0;
+  max-height: 4.2em;
+  max-height: 3lh;
   overflow: hidden;
-  white-space: nowrap;
+  font-weight: 400;
+  white-space: pre-wrap;
 }
 .dictation-preview > span {
   flex: none;
+  padding-inline-end: 5px;
+}
+.dictation-status[data-phase='recording'] .dictation-preview > span::after {
+  content: '';
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-inline: 3px -5px;
+  vertical-align: -.13em;
+  border-radius: 1px;
+  background: var(--mark-beam);
 }
 .dictation-time {
   color: var(--ink-faint);
   font-size: .78em;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .dictation-mark,
 .dictation-wave {
@@ -2202,10 +2217,29 @@ button.work-line:focus-visible,
     transform: scaleY(calc(.16 + var(--dictation-level, 0) * var(--gain)));
   }
 }
-@container dictation (width < 110px) {
-  .dictation-status > :is(.dictation-wave, .dictation-mark) {
-    display: none;
+/* Give spoken words the full width above the controls on narrow screens.
+   Keep the cancel and finish buttons in their usual columns under the user's fingers. */
+@media (max-width: 535px) {
+  .composer.talking:has(.dictation-preview) {
+    grid-template-areas: 'preview preview preview' 'cancel voice actions';
   }
+  .composer.talking:has(.dictation-preview):has(.attached) {
+    grid-template-areas: 'files files files' 'preview preview preview' 'cancel voice actions';
+  }
+  .composer.talking:has(.dictation-preview) > .attached { grid-area: files; }
+  .composer.talking:has(.dictation-preview) > .dictation-cancel { grid-area: cancel; }
+  .composer.talking:has(.dictation-preview) > .composer-go { grid-area: actions; }
+  .composer-entry:has(.dictation-preview), .voice:has(.dictation-preview) { display: contents; }
+  .composer-entry:has(.dictation-preview) > textarea,
+  .voice:has(.dictation-preview) .dictation-state { grid-area: voice; }
+  .voice:has(.dictation-preview) .dictation-state { display: flex; align-self: center; }
+  .voice .dictation-preview { grid-area: preview; margin: 6px 12px 0; }
+}
+@container dictation (width < 110px) {
+  .dictation-status .dictation-mark { display: none; }
+}
+@container dictation (width < 75px) {
+  .dictation-status .dictation-wave { display: none; }
 }
 .composer .dictation-finish,
 .quick-bar .dictation-finish {

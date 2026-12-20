@@ -1,13 +1,14 @@
 THIRD-PARTY SOFTWARE NOTICES AND INFORMATION FOR SHERPA-ONNX 2.0.1
 
-The npm packages sherpa-onnx-node 2.0.1 and sherpa-onnx-darwin-arm64 2.0.1 (sherpa-onnx at tag v2.0.1, commit
+The npm packages sherpa-onnx-node, sherpa-onnx-darwin-arm64, sherpa-onnx-linux-arm64 and
+sherpa-onnx-linux-x64 at version 2.0.1 (sherpa-onnx at tag v2.0.1, commit
 af2d8d81dbfa61c4cea4c568da78f3982edca005, https://github.com/k2-fsa/sherpa-onnx) carry no notices file of their own.
 This one was put together for Faro from the license files of the components that sherpa-onnx v2.0.1 compiles into
-libsherpa-onnx-c-api.dylib and sherpa-onnx.node for macOS (arm64), at the exact versions its CMake files pin
+the sherpa-onnx libraries and sherpa-onnx.node for macOS (arm64) and Linux (arm64, x64), at the versions its CMake files pin
 (cmake/*.cmake at that tag, and kaldi-decoder's and kaldi-native-fbank's own), each taken unchanged from that
 project's repository at that tag or commit.
 
-sherpa-onnx's own license (Apache-2.0) is in LICENSE-sherpa-onnx. ONNX Runtime 1.28.2 (libonnxruntime.dylib, MIT)
+sherpa-onnx's own license (Apache-2.0) is in LICENSE-sherpa-onnx. ONNX Runtime 1.28.2 (libonnxruntime.dylib or libonnxruntime.so, MIT)
 has its license in LICENSE-onnxruntime and its own notices in ThirdPartyNotices-onnxruntime.txt.
 
 Components:

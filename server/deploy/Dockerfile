@@ -47,12 +47,16 @@ RUN node server/scripts/prepare-linux-dependencies.mjs /tmp/faro-linux-npm \
 COPY shared/ shared/
 COPY server/ server/
 COPY scripts/licenses.mjs scripts/licenses.mjs
-# On Linux the server loads nothing outside its bundle: no package is copied beside it.
 RUN npm --prefix server run build
 RUN find server/dist -name '*.map' -delete \
     && mkdir -p /out/server/mcp/proton/dist \
     && cp -r server/dist /out/server/ \
     && cp server/mcp/proton/dist/index.mjs /out/server/mcp/proton/dist/
+# Only the offline speech worker needs native modules. Use the pinned target packages from npm ci.
+# No model weights are shipped. Dictation stays unavailable without a working Linux sandbox.
+RUN mkdir -p /out/server/node_modules \
+    && cp -R node_modules/sherpa-onnx-node "node_modules/sherpa-onnx-linux-$(node -p process.arch)" /out/server/node_modules/ \
+    && node server/scripts/clean-package-metadata.mjs /out/server/node_modules
 COPY LICENSE.md NOTICE.md TRADEMARKS.md THIRD_PARTY_NOTICES.md /out/
 COPY --chmod=755 server/deploy/faro-server server/deploy/claude-login.command /out/bin/
 
@@ -60,11 +64,12 @@ COPY --chmod=755 server/deploy/faro-server server/deploy/claude-login.command /o
 FROM node-host AS licenses
 WORKDIR /src
 RUN --mount=type=bind,from=build,source=/src,target=/src \
+    --mount=type=bind,from=build,source=/out/server/node_modules,target=/speech \
     --mount=type=bind,from=tunnel,source=/usr/local/go,target=/usr/local/go \
     --mount=type=bind,from=tunnel,source=/go/pkg/mod,target=/go/pkg/mod \
     --mount=type=bind,from=tunnel,source=/out,target=/tunnel \
     PATH="/usr/local/go/bin:$PATH" GOMODCACHE=/go/pkg/mod GOTOOLCHAIN=local \
-    node scripts/licenses.mjs --strict --out /THIRD_PARTY_LICENSES.md --texts server/licenses/packages.json \
+    node scripts/licenses.mjs --strict --out /THIRD_PARTY_LICENSES.md --texts server/licenses/packages.json --copied /speech \
     --dir "The Swift Programming Language|6.4|Apache-2.0 with Swift Runtime Library Exception|server/licenses/swift-book" \
     --meta server:build/meta-server.json --meta server:build/meta-proton.json --go /tunnel/faro-tsnet --go /tunnel/sandbox-net
 
@@ -96,6 +101,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 # Mount onto a regular file so the image's UTC symlink cannot name the host's zone as UTC.
 RUN rm -f /etc/localtime && cp /usr/share/zoneinfo/Etc/UTC /etc/localtime
 COPY --from=build /out /opt/faro
+RUN node -e "const s = require('node:module').createRequire('/opt/faro/server/dist/sensevoice-worker.cjs')('sherpa-onnx-node'); if (!s.OfflineRecognizer || !s.Vad) throw Error('Missing Linux speech runtime')"
 COPY --from=agent-reach /out/agent-reach /opt/faro/server/agent-reach
 COPY --from=tunnel /out/faro-tsnet /opt/faro/bin/faro-tsnet
 COPY --from=licenses /THIRD_PARTY_LICENSES.md /opt/faro/THIRD_PARTY_LICENSES.md

@@ -54,7 +54,7 @@ Si ya usas ese atajo, el menú Archivo muestra el que se pudo registrar y permit
 También puedes abrir el panel desde **Ajustes → Esta Mac**. Arrástralo por el faro para ver lo que hay debajo.
 
 1. Abre una app y elige **Guíame**. Prueba con «¿Dónde cambio el tipo de gráfico?». Faro puede leer los
-   controles de la ventana, señalar uno con una marca o dejar una nota. En este modo no puede pulsar ni escribir.
+   controles de la ventana, rodear uno, subrayar una etiqueta o dejar una nota. En este modo no puede pulsar ni escribir.
 2. Cambia a **Hazlo** y pide «Cámbialo por barras». Conserva el hilo y vuelve a mirar antes de actuar.
    Puedes corregirlo mientras trabaja, por ejemplo «Deja la leyenda a la derecha». El selector de ritmo
    espacia las acciones. La velocidad de respuesta depende del modelo.
@@ -71,7 +71,8 @@ También puedes abrir el panel desde **Ajustes → Esta Mac**. Arrástralo por e
    mientras hablas, interrumpir un paso y esperar la frase completa antes de ejecutar la corrección.
    Usa por defecto Parakeet una vez instalado, o el reconocimiento de Apple o el dictado por frases cuando haga falta.
    Deja el micrófono encendido para oír la respuesta. El botón del altavoz silencia la lectura.
-   Mientras Faro habla, la entrada se pausa para evitar el eco. Pulsa **⌘D** para interrumpir y volver a hablar.
+   Si el micrófono admite cancelación de eco, puedes interrumpir una respuesta local hablando. Faro hace
+   una pausa breve para comprobar que tu voz continúa. También puedes pulsar **⌘D** para interrumpirlo.
    Si lo pulsas mientras escucha, se silencia el micro. En directo se apaga tras ocho minutos sin reconocer voz.
 5. Si usas un modelo visual de Google con clave de API, puedes elegir **Usar Gemini Live**. Mientras el micro
    esté encendido, Google recibirá el audio y una secuencia de imágenes. Puede tener coste. En **Guíame** oirás
@@ -220,13 +221,19 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   compatible con OpenAI (whisper.cpp, speaches) o el reconocimiento de macOS en el propio equipo (`native/voice`). Para
   hablar: Venice (Kokoro), OpenAI, un servidor local (Kokoro-FastAPI) o las voces de la Mac; y Groq (Orpheus), solo en
   inglés y solo si eliges su voz.
-- **Vista previa en directo.** Instalar Parakeet activa el dictado en directo en el chat de la Mac y en Faro en pantalla.
-  En el chat, las palabras provisionales dejan intacto tu borrador. El dictado automático da prioridad a Parakeet si está instalado y respeta tu selección manual.
+- **Dictado en directo.** Instala Parakeet en la base y actualiza las dos apps. Toca el micrófono en el chat
+  de iPhone, iPad, Android, Mac o Linux. Verás las palabras mientras hablas. Faro puede corregirlas al escuchar
+  el resto de la frase. Pulsa ✓ para editar el texto, × para cancelar y conservar el borrador, o la flecha para enviar.
+  La vista previa necesita conexión con la base. Si usas otra opción de dictado o una base anterior,
+  el texto puede aparecer al terminar. Faro en pantalla también usa Parakeet en la Mac.
 - **Dictado en la Mac.** En *Ajustes › Cómo trabajo* puedes instalar el modelo Parakeet (670 MB): lo que dices se
   transcribe en tu Mac y no sale de ella, y el iPhone y el iPad lo usan también. Entiende español e inglés, y otros
   idiomas europeos, con su puntuación, y sabe solo en cuál hablas. Un modelo anterior, SenseVoice (240 MB; inglés,
   chino, japonés, coreano y cantonés, sin español), sigue funcionando donde esté instalado. Faro baja solo los archivos
   fijados de cada modelo, comprueba el tamaño y el SHA-256 de cada uno, y ejecuta el reconocimiento en un proceso aislado sin acceso a la red.
+- **Dictado en Linux.** Si instalaste Faro Server de forma nativa en x64 o arm64, puedes instalar Parakeet (670 MB)
+  en *Ajustes › Cómo trabajo*. La base transcribe en directo el audio del chat y de los dispositivos vinculados.
+  El modelo solo se descarga si lo eliges. Esta opción requiere que funcione el aislamiento de Faro y no está disponible en el contenedor estándar de Docker.
 - **Imágenes**: `image_generate` con Venice, OpenAI o un servidor local. Las gráficas, las tablas y las diapositivas
   las dibuja la interfaz.
 - **Adjuntos**: PDF, Word y parecidos (`.docx`, `.doc`, `.odt`, `.rtf`), hojas de cálculo (`.xlsx`, `.csv`, `.tsv`),

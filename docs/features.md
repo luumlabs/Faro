@@ -51,7 +51,7 @@ If another app uses that shortcut, the File menu shows the one Faro could regist
 You can also open the panel from **Settings → This Mac**. Drag the lighthouse to move it out of the way.
 
 1. Open an app and choose **Guide me**. Try “Where do I change the chart type?” Faro can read the controls
-   in the window, point to one, circle it or leave a note. This mode cannot click or type.
+   in the window, point, circle a control, underline a label or leave a note. This mode cannot click or type.
 2. Choose **Take action** and ask “Make it a bar chart.” Faro keeps the conversation and checks the window
    again before acting. You can add “Keep the legend on the right” while it works. The speed selector adjusts
    the pause between actions. Response time depends on your model.
@@ -67,7 +67,8 @@ You can also open the panel from **Settings → This Mac**. Drag the lighthouse 
    interrupt a step when you begin a correction and wait for a complete phrase before acting on it. It uses
    Parakeet by default once installed, or Apple recognition or dictation by phrase when needed.
    Leave the microphone on to hear your Mac read the reply. Use the speaker button to silence replies.
-   While Faro speaks, input pauses to avoid echo. **Command + D** interrupts the reply and resumes listening.
+   With echo cancellation, speaking over a local reply can interrupt it. Faro briefly pauses playback
+   to check that the voice continues. You can always use **Command + D** to interrupt and resume listening.
    Press it while listening to mute the mic. Streaming stops after eight minutes without recognized speech.
 5. With a visual Google model and an API key, you can choose **Use Gemini Live**. While your mic is on, Google
    receives live audio and a stream of images. Charges may apply. In **Guide me**, you can hear spoken hints.
@@ -214,13 +215,19 @@ purchase when scheduling it. [How your limits work](security-model.md)
   OpenAI-compatible server (whisper.cpp, speaches) or macOS's on-device recognition (`native/voice`). To speak: Venice
   (Kokoro), OpenAI, a local server (Kokoro-FastAPI) or the Mac's own voices; and Groq (Orpheus), in English only and
   only if you choose its voice.
-- **Live previews.** On Mac, installing Parakeet enables live dictation in chat and Faro on Screen. In chat,
-  partial words leave your existing draft intact. Automatic dictation prefers installed Parakeet. A manual choice takes priority.
+- **Live dictation.** Install Parakeet on the base and update both apps. Tap the microphone in chat on
+  iPhone, iPad, Android, Mac or Linux. Words appear as you speak and may change as Faro hears more.
+  Choose ✓ to edit the text, × to cancel and keep your draft, or the send arrow to send it.
+  Paired devices need a connection to the base for previews. With an older base or a different
+  dictation engine the transcript may arrive only after you finish. Faro on Screen also uses Parakeet on Mac.
 - **Dictation on the Mac.** In *Settings › How I work* you can install the Parakeet model (670 MB): what you say is
   transcribed on your Mac and never leaves it, and the iPhone and iPad use it too. It understands Spanish and English,
   and other European languages, with punctuation, and tells the language by itself. An older model, SenseVoice
   (240 MB; English, Chinese, Japanese, Korean and Cantonese, no Spanish), keeps working where it is installed. Faro
   downloads only each model's pinned files, checks each one's size and SHA-256, and runs recognition in a sandbox without network access.
+- **Dictation on Linux.** On a native x64 or arm64 Faro Server, install Parakeet (670 MB) in *Settings › How I work*.
+  The base transcribes audio from chat and paired devices, including live previews. Model weights download only when
+  you choose to install them. This option requires a working Faro sandbox and is unavailable in the standard Docker container.
 - **Images**: `image_generate` with Venice, OpenAI or a local server. Charts, tables and slides are drawn by the
   interface.
 - **Attachments**: PDF, Word and similar (`.docx`, `.doc`, `.odt`, `.rtf`), spreadsheets (`.xlsx`, `.csv`, `.tsv`),

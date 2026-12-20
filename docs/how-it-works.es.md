@@ -81,7 +81,7 @@ Mac: Faro.app (Electron)                          faro-tsnet (tsnet: nodo propio
  └─ servidor de Faro (Node, 127.0.0.1) ◄────────────────────────────────┘
      ├─ Faro: un solo bucle con herramientas
      ├─ proveedores: DeepSeek · Venice · Groq · Anthropic · OpenAI · ChatGPT · Google Gemini · xAI Grok · OpenRouter · Command Code · OpenCode Zen · local
-     ├─ voz: dictado (Groq Whisper, Venice, OpenAI, un servidor local, el reconocimiento de macOS, Parakeet en la Mac) y voz (Venice, OpenAI, Groq en inglés, un servidor local, las voces de la Mac)
+     ├─ voz: dictado (Groq Whisper, Venice, OpenAI, un servidor local, el reconocimiento de macOS, Parakeet en la Mac o Linux nativo) y voz (Venice, OpenAI, Groq en inglés, un servidor local, las voces de la Mac)
      ├─ imágenes: Venice, OpenAI o un servidor local
      ├─ memoria: perfil + recuerdos (FTS5 + embeddings) + reflexión en segundo plano + habilidades
      ├─ puerta de permisos: niveles de riesgo, reglas, aprobaciones con Face ID / Touch ID

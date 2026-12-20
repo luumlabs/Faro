@@ -1,4 +1,4 @@
-import type { SpeechEvent } from './companion-gemini.ts'
+type SpeechEvent = { partial: string } | { final: string }
 
 const FRAME = 1280 // 40 ms of 16 kHz signed little-endian mono PCM
 const PAUSE = 13 // 520 ms

@@ -20,7 +20,7 @@ import { withDictation, type ChatMessage, type VoicePhase } from '../components/
 import type { LineNow } from '../components/chat/work.ts'
 import { dictate, KeptTake, type Take } from '../components/take.ts'
 import { privateDictation } from '../components/private-input.ts'
-import { asksInTurn, guardOf, quickHeight, quickNote, quickStale, quickTurn, quickTranscribe, type Guard, type QuickTurn, type Say, whyOf, type Why } from '../components/quick.ts'
+import { asksInTurn, guardOf, quickHeight, quickNote, quickOwnsRun, quickStale, quickTurn, quickTranscribe, type Guard, type QuickTurn, type Say, whyOf, type Why } from '../components/quick.ts'
 import { followServerLanguage, t, type Key } from '../i18n/index.ts'
 import { Safe } from '../ui/Safe.tsx'
 import '../styles/quick.css'
@@ -39,7 +39,8 @@ import '../styles/quick.css'
  *  - Lo que escribe no se guarda en ninguna parte: el campo no pasa por el estado de React, y se vacía al enviar,
  *    al esconderse el panel y al perder el foco. No hay borradores. Si no llegó a salir, vuelve a la línea solo
  *    mientras ella sigue aquí; si ya se fue, al volver una frase dice que no se envió.
- *  - Esc lo esconde; al perder el foco lo esconde la app. El micrófono (mantener pulsado, o tocar y volver a tocar)
+ *  - Esc lo esconde. Al perder el foco solo queda visible si trabaja en esta consulta. El micrófono
+ *    (mantener pulsado, o tocar y volver a tocar)
  *    deja lo dictado en la línea: ↩ lo envía.
  *  - La ventana crece con la respuesta, hasta el máximo de la app (`quickResize`); una respuesta terminada hace
  *    más de cinco minutos se retira al volver a abrir.
@@ -133,7 +134,7 @@ export function Quick() {
   const kept = useRef(new KeptTake())
   /** Cada dictado tiene su número: lo que llega de uno que ya se dejó no toca la línea. */
   const take = useRef(0)
-  const busy = useRef(false)
+  const [sending, setSending] = useState(false)
   /** Cuándo dejó Faro de trabajar en lo que hay en pantalla. */
   const quiet = useRef(Date.now())
   /** Lo más alta que ha estado la ventana con esta respuesta. */
@@ -144,6 +145,10 @@ export function Quick() {
   const cid = turn?.conversationId
   const sentAt = turn?.at ?? 0
   const running = useStore((s) => (cid ? cid in s.running : false))
+  const working = useStore(s => !!turn && s.conn === 'online' && turn.conversationId in s.running &&
+    quickOwnsRun(s.messages[turn.conversationId] ?? [], turn.requestId))
+  const keepVisible = sending || working
+  useLayoutEffect(() => { bridge()?.quickWorking?.(keepVisible) }, [keepVisible])
   const approvals = useStore((s) => (cid ? s.approvals.filter((a) => a.conversationId === cid).map((a) => a.tool) : []))
   const asks = useStore((s) => (cid ? asksInTurn(s.asks.filter(pendingNow), cid, sentAt) : 0))
   const handoff = useStore((s) => (cid ? !!pendingHandoff(s, cid) : false))
@@ -267,7 +272,7 @@ export function Quick() {
       if (latest.current.voice !== 'idle') latest.current.cancelFromControl()
       else latest.current.hide()
     }
-    // Sin el foco, la app lo esconde: el micrófono se apaga y lo que estaba a medio escribir no se queda.
+    // Aunque siga mostrando la respuesta, perder el foco apaga el micrófono y borra el borrador.
     const clearPanel = () => {
       latest.current.cancelVoice()
       latest.current.wipe()
@@ -312,7 +317,7 @@ export function Quick() {
 
   const send = async () => {
     const el = field.current
-    if (!el || busy.current || voice !== 'idle') return
+    if (!el || sending || voice !== 'idle') return
     const words = el.value.trim()
     if (!words) return
     // Lo que parece un secreto no se envía ni se queda: el campo se vacía y una frase dice dónde va.
@@ -323,7 +328,7 @@ export function Quick() {
     }
     if (!ready || !main) return tell(offline || conn === 'offline' ? 'offline' : 'waking')
     // Desde ↩ sus palabras ya no están en el campo: van de camino, y solo vuelven a él si no llegan a salir.
-    busy.current = true
+    setSending(true)
     wipe()
     setSaid(null)
     const before = turn
@@ -370,7 +375,7 @@ export function Quick() {
       // El porqué sale del código del servidor, nunca de su texto (puede repetir lo que ella escribió).
       back('unsent', whyOf(e))
     } finally {
-      busy.current = false
+      setSending(false)
     }
   }
 
@@ -535,7 +540,7 @@ export function Quick() {
   return (
     <main className="quick-panel" data-open={turn ? '' : undefined} aria-label={t('quick.titulo')}>
       <div className="quick-bar" {...mic.region}>
-        <Lighthouse size={60} lit={lit} working={atWork} />
+        <Lighthouse size={44} lit={lit} working={atWork} />
         <div className="quick-ask">
           {/* Sin `value`: lo que escribe no pasa por el estado. Sigue montado mientras dicta, para no perderlo. */}
           <input

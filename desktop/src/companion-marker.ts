@@ -1,16 +1,17 @@
 import { BrowserWindow, screen, type Rectangle } from 'electron'
 
-type Mark = { kind: 'point' | 'circle' | 'note'; x: number; y: number; label: string }
+type Mark = { kind: 'point' | 'circle' | 'note' | 'underline'; width?: number; x: number; y: number; label: string }
 
 function parse(data: unknown): Mark | 'clear' | undefined {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return
-  const { kind = 'point', x, y, label = '' } = data as Record<string, unknown>
+  const { kind = 'point', x, y, width, label = '' } = data as Record<string, unknown>
   if (kind === 'clear') return 'clear'
-  if (kind !== 'point' && kind !== 'circle' && kind !== 'note') return
+  if (kind !== 'point' && kind !== 'circle' && kind !== 'note' && kind !== 'underline') return
   if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y) || typeof label !== 'string') return
+  if (kind === 'underline' && (typeof width !== 'number' || !Number.isFinite(width) || width <= 0 || width > 280)) return
   const text = label.slice(0, 512).replace(/[\s\p{Cc}\p{Bidi_Control}]+/gu, ' ').trim()
   const chars = Array.from(text)
-  return { kind, x, y, label: chars.length > 96 ? chars.slice(0, 95).join('') + '…' : text }
+  return { kind, x, y, width: kind === 'underline' ? width as number : undefined, label: chars.length > 96 ? chars.slice(0, 95).join('') + '…' : text }
 }
 
 function contains(b: Rectangle, p: Mark) {
@@ -43,14 +44,20 @@ function page(p: Mark, b: Rectangle) {
   const side = below ? `top:${y + 40}px` : `bottom:${b.height - y + 40}px`
   const align = x < b.width / 3 ? 'start' : x > 2 * b.width / 3 ? 'end' : 'center'
   const label = p.label.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-  const path = ink[p.kind]
+  // Stay inside the chosen display. The stroke always runs left to right, including at a seam.
+  const underline = p.kind === 'underline'
+  const left = Math.max(-x, -(p.width ?? 0) / 2)
+  const right = Math.min(b.width - x, (p.width ?? 0) / 2)
+  const path = p.kind === 'underline'
+    ? ['M', left, 1, 'Q', (left + right) / 2, 3, right, 0].join(' ')
+    : ink[p.kind]
   return `<!doctype html><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Faro</title>
 <style>
   body { margin:0; overflow:hidden; color:#181818; pointer-events:none }
   svg { position:absolute; left:${x - 48}px; top:${y - 38}px; overflow:visible;
-    transform:scale(${x > b.width / 2 ? -1 : 1},${below ? 1 : -1}); filter:drop-shadow(0 2px 3px #0003) }
+    transform:scale(${!underline && x > b.width / 2 ? -1 : 1},${underline || below ? 1 : -1}); filter:drop-shadow(0 2px 3px #0003) }
   path { fill:none; stroke-linecap:round; stroke-linejoin:round }
   aside { position:absolute; ${side}; left:10px; right:10px; display:flex; justify-content:${align} }
   span { min-width:0; padding:9px 14px; background:#fffdf7; border:1px solid #18181838;
@@ -73,11 +80,11 @@ function page(p: Mark, b: Rectangle) {
     <stop offset="100%" stop-color="#edb64e" stop-opacity="0"/>
   </radialGradient></defs>
   <g transform="translate(${dx} ${dy}) scale(${1 - dx / 42} ${1 - dy / 28})">
-    <ellipse class="light" rx="${p.kind === 'circle' ? 52 : 15}" ry="${p.kind === 'circle' ? 34 : 15}" fill="url(#lamp)" opacity=".48"/>
+    <ellipse style="display:${underline ? 'none' : 'inline'}" class="light" rx="${p.kind === 'circle' ? 52 : 15}" ry="${p.kind === 'circle' ? 34 : 15}" fill="url(#lamp)" opacity=".48"/>
     <path pathLength="1" stroke="white" stroke-width="5" vector-effect="non-scaling-stroke" d="${path}"/>
-    <path pathLength="1" stroke="currentColor" stroke-width="2.3" vector-effect="non-scaling-stroke" d="${path}"/>
+    <path pathLength="1" stroke="${underline ? '#b56812' : 'currentColor'}" stroke-width="2.3" vector-effect="non-scaling-stroke" d="${path}"/>
   </g>
-  ${p.kind === 'circle' ? '' : '<circle r="3.5" fill="#ffd778" stroke="currentColor" stroke-width="1.5"/>'}
+  ${p.kind === 'circle' || underline ? '' : '<circle r="3.5" fill="#ffd778" stroke="currentColor" stroke-width="1.5"/>'}
 </svg>
 ${label ? `<aside><span><bdi>${label}</bdi></span></aside>` : ''}`
 }

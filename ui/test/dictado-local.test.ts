@@ -76,7 +76,7 @@ test('on a Faro Server base it is «tu base», her words are transcribed there, 
   assert.equal(dictationLabel(true, 'parakeet', 'server'), 'Dictado en tu base · Parakeet')
   assert.equal(dictationLabel(false, 'parakeet', 'server'), 'Dictado en tu base · Parakeet')
   assert.equal(dictationLabel(false, 'sensevoice', 'server'), 'Dictado en tu base · SenseVoice')
-  assert.equal(dictationAbout('parakeet', 'server'), 'Con el modelo Parakeet (670 MB), lo que dices se transcribe en tu base y no sale de ella: entiende español e inglés, y otros idiomas europeos, sin que elijas cuál.')
+  assert.equal(dictationAbout('parakeet', 'server'), 'Parakeet (670 MB) muestra el texto mientras dictas. Tu base procesa el audio sin enviarlo a un servicio externo. Reconoce español, inglés y otros idiomas automáticamente.')
   assert.equal(dictationAbout('sensevoice', 'server'), dictationAbout('sensevoice'))
   // The Mac app's words, as they were.
   assert.equal(dictationLabel(true, 'parakeet', 'app'), 'Dictado en esta Mac · Parakeet')

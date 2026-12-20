@@ -1,4 +1,4 @@
-import { LocalPartials } from './companion-partials.ts'
+import { LocalPartials } from '../../shared/companion-partials.ts'
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'

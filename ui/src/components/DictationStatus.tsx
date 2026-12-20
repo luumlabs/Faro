@@ -81,16 +81,21 @@ export function DictationStatus({ phase, meter, clock, className, partial }: {
 }) {
   const recording = phase === 'recording'
   const label = recording ? t('chat.teEscucho') : phase === 'transcribing' ? t('chat.escribiendoLoQueDijiste') : ''
+  // A preview replaces itself as recognition improves. Announce phase changes only,
+  // never a running clock or tentative words that the user has not sent.
+  const preview = partial?.trim()
+  const showLabel = !preview && (!recording || partial === undefined)
   return (
     <>
       <span className="sr dictation-announcement" role="status">{label}</span>
       {label && (
         <div className={`${className} dictation-status`} data-phase={phase} aria-hidden="true">
-          {recording ? <ChatIcon name="signal" className="dictation-wave" size={22} ref={meter} /> : <ChatIcon name="text" className="dictation-mark" size={20} />}
           <span className="dictation-state">
-            {partial ? <span className="dictation-preview" dir="auto"><span>{partial}</span></span> : <span>{label}</span>}
+            {recording ? <ChatIcon name="signal" className="dictation-wave" size={22} ref={meter} /> : <ChatIcon name="text" className="dictation-mark" size={20} />}
+            {showLabel && <span>{label}</span>}
             {recording && <span ref={clock} className="dictation-time" />}
           </span>
+          {preview && <span className="dictation-preview" dir="auto"><span>{preview}</span></span>}
         </div>
       )}
     </>
@@ -120,7 +125,7 @@ export function DictationControl({ phase, beginLabel, beginHint, className, disa
       disabled={disabled || phase === 'transcribing'}
       onContextMenu={e => e.preventDefault()}
     >
-      {recording ? <ChatIcon name="stop" size={20} />
+      {recording ? <ChatIcon name="check" size={20} />
         : <ChatIcon size={22} name={phase === 'transcribing' ? 'text' : 'mic'} />}
     </button>
   )

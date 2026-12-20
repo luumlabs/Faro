@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chatDictation } from '../src/chat/dictation-stream.ts'
+import { chatDictation, pairedDictation } from '../src/chat/dictation-stream.ts'
 import type { DesktopBridge } from '../src/api/platform.ts'
 
 type Command = NonNullable<DesktopBridge['dictation']>
@@ -124,4 +124,67 @@ test('a stalled cold start has finite buffering and cancellation drops all pendi
   ready(true)
   await assert.rejects(stream.finish())
   assert.equal(calls.length, 2)
+})
+
+test('paired voice previews send deltas in order and flush the last syllable exactly once', async () => {
+  const sent: Record<string, unknown>[] = []
+  const updates: string[] = []
+  const stream = chatDictation(pairedDictation(async body => {
+    sent.push(body)
+    if (body.op === 'start') return { ready: true }
+    if (body.op === 'finish') return { text: 'Mañana por la tarde.' }
+    return { partial: 'Mañana' }
+  }), s => updates.push(s))!
+  const wav = stream.encode(16000)
+  wav.preview!.start(() => assert.fail('unexpected fallback'))
+  await flush()
+  const packet = () => wav.append(Float32Array.from({ length: 640 }, (_, i) => .2 * Math.cos(i)))
+  for (let i = 0; i < 4; i++) packet()
+  await flush()
+  assert.equal(sent.length, 1)
+  packet()
+  await flush()
+  assert.deepEqual(updates, ['Mañana'])
+  for (let i = 0; i < 8; i++) packet()
+  wav.append(new Float32Array(48))
+  const take = wav.finish()!
+  assert.equal(await stream.finish(), 'Mañana por la tarde.')
+  assert.deepEqual(sent.map(m => [m.op, m.seq]), [['start',0],['pcm',1],['pcm',2],['pcm',3],['finish',4]])
+  assert.deepEqual(Buffer.concat(sent.filter(m => m.op === 'pcm').map(m => Buffer.from(m.pcm as string, 'base64'))),
+    Buffer.from(take.audio, 'base64').subarray(44))
+  assert.deepEqual(updates, ['Mañana'])
+})
+
+test('paired previews cancel in flight and a late response never surfaces in another chat', async () => {
+  let resolve!: (v: { partial: string }) => void
+  let pending: AbortSignal | undefined
+  const stream = chatDictation(pairedDictation(async (body, signal) => {
+    if (body.op === 'start') return { ready: true }
+    if (body.op === 'cancel') return {}
+    pending = signal
+    return new Promise(r => { resolve = r })
+  }), () => assert.fail('late preview'))!
+  const wav = stream.encode(16000)
+  wav.preview!.start(() => assert.fail())
+  await flush()
+  wav.append(new Float32Array(640 * 5))
+  assert.ok(pending)
+  stream.cancel()
+  assert.ok(pending.aborted)
+  resolve({ partial: 'Lost' })
+  await flush()
+  await assert.rejects(stream.finish())
+})
+
+test('a base without the preview endpoint falls back before sending a single sample', async () => {
+  let fallback = 0
+  const stream = chatDictation(pairedDictation(async ({ op }) => {
+    assert.equal(op, 'start')
+    throw { status: 404 }
+  }), () => assert.fail())!
+  stream.encode(16000).preview!.start(() => fallback++)
+  await flush()
+  assert.equal(fallback, 1)
+  assert.equal(await stream.finish(), null)
+  assert.equal(stream.localOnly, false)
 })

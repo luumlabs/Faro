@@ -6,7 +6,7 @@ import { t } from './i18n/index.ts'
 import { CompanionSession } from './companion-session'
 import { CompanionMarker } from './companion-marker'
 import { paths } from './paths'
-import { companionBounds, entryWidth } from './companion-bounds'
+import { companionBounds, entryHeight, entryWidth } from './companion-bounds'
 import { macAccess } from './mac-access'
 
 const shortcuts = ['Control+Space', 'Control+Shift+Space', 'Command+Shift+Space']
@@ -98,7 +98,7 @@ export class CompanionWindow {
     const width = Math.min(entryWidth, a.width)
     // Leave room at the top for the native Mac engine's Stop control during an action.
     const q = new BrowserWindow({
-      x: Math.round(a.x + (a.width - width) / 2), y: a.y + 62, width, height: 48,
+      x: Math.round(a.x + (a.width - width) / 2), y: a.y + 62, width, height: entryHeight,
       show: false, frame: false, type: 'panel', resizable: false, minimizable: false,
       maximizable: false, fullscreenable: false, skipTaskbar: true, hiddenInMissionControl: true,
       alwaysOnTop: true, hasShadow: true, roundedCorners: true, backgroundColor: '#00000000',

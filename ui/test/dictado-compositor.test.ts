@@ -39,7 +39,20 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
   const ref = createRef<{ fill(text: string): void }>()
   const sent: { text: string; spoken: boolean }[] = []
   const viewActive = createContext(true)
-  const voice = { localRetry: false, opened: 0, cancelled: 0, uploads: 0, woken: 0, signal: undefined as AbortSignal | undefined,
+  // Most cases exercise WAV dictation on a base that predates live previews.
+  const previewOps: string[] = []
+  let paired = false
+  const request = async (method: string, path: string, body: { op: string }) => {
+    assert.equal(method, 'POST')
+    assert.equal(path, '/api/voice/preview')
+    if (!paired) throw Object.assign(new Error('Unsupported preview'), { status: 404 })
+    previewOps.push(body.op)
+    if (body.op === 'start') return { ready: true }
+    if (body.op === 'pcm') return { partial: 'frase en curso' }
+    if (body.op === 'finish') return { text: 'la frase terminada' }
+    return {}
+  }
+  const voice = { request, localRetry: false, opened: 0, cancelled: 0, uploads: 0, woken: 0, signal: undefined as AbortSignal | undefined,
     where: undefined as string | undefined, hasAudio: true, autoFrame: false, open: () => Promise.resolve(),
     take: undefined as { audio: string; seconds: number } | undefined, sent: '',
     // What the last take was asked: how long it may run (after one that waits) and how long its end lingered; and a
@@ -50,7 +63,7 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
   const { Composer } = await load<{ Composer: ElementType }>('src/chat/Composer.tsx', {
     'art/sky-motion.ts': 'export const ViewActiveContext = globalThis.__testFaroViewActive',
     'api/platform.ts': `export const mobileLayout = ${mobile}, platform = '${mobile ? 'mobile' : 'web'}', haptic = async () => {}, openExternal = async () => {}`,
-    'api/store.ts': "export const getState = () => ({ codes: {}, conn: 'online' }), useStore = fn => fn(getState()), api = () => ({})",
+    'api/store.ts': "export const getState = () => ({ codes: {}, conn: 'online' }), useStore = fn => fn(getState()), api = () => globalThis.__testFaroVoice",
     'api/voice.ts': `
       const voice = globalThis.__testFaroVoice
       export class Recorder {
@@ -143,6 +156,8 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
     assert.equal(host.querySelector('.dictation-announcement'), announcement)
     assert.match(announcement.textContent, /^(Grabando|Recording)$/)
     assert.equal(timer()?.textContent, '0:01')
+    assert.equal(status()?.textContent, '0:01', 'before the first words the chat shows the meter and clock without a recording banner')
+    assert.ok(status()?.querySelector('.dictation-wave'))
     assert.equal(status()?.getAttribute('aria-hidden'), 'true', 'the time does not announce every second')
     const commitsBeforeSamples = commits
     await act(async () => voice.frame(0.2, 2.08))
@@ -975,7 +990,29 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
     assert.equal(written(), 'Dime cómo cambiar mi contraseña en Gmail')
     assert.equal(sent.length, previous + 1, 'an ambiguous mention is editable but never goes automatically')
     assert.ok(![...saved.values()].some(v => v.includes('secreto123') || v.includes('mi contraseña en Gmail')))
-    if (!mobile) {
+    if (mobile) {
+      paired = true
+      const before = voice.uploads
+      await show('paired-preview')
+      await act(async () => typeInto(input(), 'Borrador'))
+      await click(0)
+      assert.equal(previewOps[0], 'start')
+      assert.ok(previewOps.includes('pcm'))
+      assert.equal(host.querySelector('.dictation-preview')?.textContent, 'frase en curso')
+      assert.equal(written(), 'Borrador')
+      assert.ok(![...saved.values()].some(v => v.includes('frase en curso')))
+      await click(0)
+      assert.equal(previewOps.at(-1), 'finish')
+      assert.equal(written(), 'Borrador la frase terminada')
+      assert.equal(host.querySelector('.dictation-preview'), null)
+      assert.equal(voice.uploads, before, 'the live transcript replaces a second WAV upload')
+      await click(0)
+      await escape()
+      assert.equal(previewOps.at(-1), 'cancel')
+      assert.equal(host.querySelector('.dictation-preview'), null)
+      assert.equal(written(), 'Borrador la frase terminada')
+      assert.equal(sent.length, previous + 1)
+    } else {
       const before = voice.uploads
       let key = ''
       let active = 0
@@ -1002,6 +1039,17 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
       assert.ok(calls.includes('pcm'), 'PCM sent while the microphone is still open')
       await act(async () => publish({ key, partial: 'texto provisional' }))
       assert.equal(host.querySelector('.dictation-preview')?.textContent, 'texto provisional')
+      const liveClock = timer()
+      const livePreview = host.querySelector('.dictation-preview')!
+      assert.equal(livePreview.getAttribute('dir'), 'auto')
+      await act(async () => publish({ key, partial: 'texto provisional corregido' }))
+      assert.equal(host.querySelector('.dictation-preview'), livePreview)
+      assert.equal(livePreview.textContent, 'texto provisional corregido', 'a hypothesis replaces earlier words in place')
+      assert.equal(timer(), liveClock, 'the clock keeps counting while words change')
+      assert.match(host.querySelector('.dictation-announcement')!.textContent ?? '', /^(Grabando|Recording)$/)
+      await act(async () => publish({ key, partial: '' }))
+      assert.equal(host.querySelector('.dictation-preview'), null, 'a cleared hypothesis leaves no stale words')
+      await act(async () => publish({ key, partial: 'texto provisional' }))
       assert.equal(written(), 'Borrador')
       assert.ok(![...saved.values()].some(v => v.includes('provisional')))
       await escape()

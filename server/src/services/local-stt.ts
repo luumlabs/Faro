@@ -9,13 +9,13 @@ import { fileURLToPath } from 'node:url'
 import type { App } from '../app.ts'
 import { bus } from '../bus.ts'
 import { say } from '../i18n/index.ts'
-import { sandboxed } from '../tools/seatbelt.ts'
+import { checkLocalSandbox, localSandboxAvailable, sandboxed } from '../tools/seatbelt.ts'
 import { AppSwapped } from '../tools/app-launch.ts'
 import { log, UserError } from '../util.ts'
 
 /*
- * Dictation on this Mac with sherpa-onnx. When installed, Parakeet is the automatic choice for live
- * desktop dictation. Audio from a paired iPhone or iPad also comes to the Mac for recognition.
+ * Dictation on the base with sherpa-onnx. The Mac app prefers an installed Parakeet automatically.
+ * On a server the install action selects it explicitly, so switching it off stays effective.
  *
  *   - Parakeet (NVIDIA's parakeet-tdt-0.6b-v3 as post-trained by Moondream, «Ultra»): Spanish and English, and the
  *     other European languages it was trained on, with punctuation and capitals; it tells the language by itself.
@@ -88,7 +88,7 @@ const PREPARE_IDLE_MS = 30_000
 const RUN_OUTPUT = 4 * 1024 * 1024
 
 export interface LocalSttStatus {
-  /** This Mac can run it: Apple silicon, and the speech package is in Faro. */
+  /** This base has the speech runtime for its architecture and can run the worker. */
   supported: boolean
   /** The three files are here, each with its exact size (their SHA-256 was checked when they were installed). */
   installed: boolean
@@ -115,14 +115,19 @@ interface Job {
   received: number
 }
 
-/** Apple silicon, the worker, and sherpa-onnx-node found from where the worker will ask for it (in the app, only inside it: desktop/build/server-guard.cjs). */
-function canRun(worker: string): boolean {
-  if (process.platform !== 'darwin' || process.arch !== 'arm64' || !existsSync(worker)) return false
+/** Resolve the native runtime from the worker without loading an addon into the server process. */
+function canRun(worker: string, model: LocalModelId): boolean {
+  const linux = process.platform === 'linux'
+  if (linux ? model !== 'parakeet' || !['arm64', 'x64'].includes(process.arch)
+    : process.platform !== 'darwin' || process.arch !== 'arm64') return false
+  if (!existsSync(worker)) return false
   try {
     const wrapper = createRequire(worker).resolve('sherpa-onnx-node')
     const require = createRequire(wrapper)
-    require.resolve('sherpa-onnx-darwin-arm64/sherpa-onnx.node')
-    require.resolve('sherpa-onnx-darwin-arm64/libonnxruntime.dylib')
+    const native = `sherpa-onnx-${process.platform}-${process.arch}`
+    require.resolve(native + '/sherpa-onnx.node')
+    require.resolve(native + (linux ? '/libonnxruntime.so' : '/libonnxruntime.dylib'))
+    if (linux) require.resolve(native + '/libsherpa-onnx-c-api.so')
     return true
   } catch {
     return false
@@ -136,7 +141,7 @@ export class LocalStt {
   private files: readonly ModelFile[]
   private fetch: typeof fetch
   private worker: string
-  private supported: boolean
+  private supported: () => boolean
   private timeoutMs: number
   private job: Job | null = null
   private error: string | undefined
@@ -149,6 +154,9 @@ export class LocalStt {
   private standby?: { worker: ReturnType<LocalStt['launch']>; box: string; expiry: NodeJS.Timeout }
   private opening?: AbortSignal
   private companion?: ChildProcess
+  private priming?: Promise<void>
+  private liveStandby?: { child: NonNullable<ReturnType<LocalStt['launchLive']>>; expiry: NodeJS.Timeout }
+  private lastPrime = -Infinity
   /** File → what it was (size, times, inode) when its sha256 was last found right: hashed again only when that changed. */
   private checked = new Map<string, string>()
 
@@ -159,7 +167,11 @@ export class LocalStt {
     this.files = opts.files ?? this.model.files
     this.fetch = opts.fetch ?? fetch
     this.worker = opts.worker ?? WORKER
-    this.supported = opts.supported ?? canRun(this.worker)
+    // A missing sandbox may recover after startup. Recheck availability without ever falling back to an unboxed worker.
+    const runtime = opts.supported ?? canRun(this.worker, this.model.id)
+    this.supported = opts.supported === undefined && process.platform === 'linux'
+      ? () => runtime && localSandboxAvailable(false)
+      : () => runtime
     this.timeoutMs = opts.timeoutMs ?? RUN_MS
   }
 
@@ -173,16 +185,16 @@ export class LocalStt {
     })
   }
 
-  /** Installed, on a Mac that can run it: dictation may go to it. */
+  /** Dictation may only use an installed, supported model. */
   ready(): boolean {
-    return this.supported && this.present()
+    return this.supported() && this.present()
   }
 
   status(): LocalSttStatus {
     const job = this.job
     const installed = this.present()
     return {
-      supported: this.supported,
+      supported: this.supported(),
       installed,
       // (Stopped, or whole already: no longer coming down.)
       ...(job && !job.abort.signal.aborted && !installed ? { installing: { received: job.received, total: this.files.reduce((n, f) => n + f.bytes, 0) } } : {}),
@@ -202,7 +214,7 @@ export class LocalStt {
    * nothing. `done` runs once the three files are in place.
    */
   install(done?: () => void): LocalSttStatus {
-    if (!this.supported) throw new UserError(say('media.dictadoLocalNoAqui'), 412)
+    if (!this.supported()) throw new UserError(say('media.dictadoLocalNoAqui'), 412)
     if (!this.job && !this.present()) {
       const job: Job = { abort: new AbortController(), received: 0 }
       this.job = job
@@ -269,7 +281,7 @@ export class LocalStt {
     return this.status()
   }
 
-  /** The model leaves this Mac (and a download under way stops). */
+  /** Remove this model from the base, stopping any pending download. */
   remove(): LocalSttStatus {
     this.companion?.kill('SIGKILL')
     this.releaseStandby()
@@ -294,6 +306,7 @@ export class LocalStt {
     // A different device may send a WAV while the desktop mic owns the model. Do not start
     // another 1.8 GB worker or retain the recording for the entire live session.
     if (this.liveInUse()) return Promise.reject(new UserError(say('runtime.providerBusy', { label: 'Parakeet' }), 409))
+    if (this.liveStandby || this.priming) this.releaseStandby()
     this.activeTakes++
     // The caller can abandon a queued take without releasing the slot held by
     // the preceding worker. Drop its audio as soon as the request closes.
@@ -331,24 +344,58 @@ export class LocalStt {
     return true
   }
 
-  /** One desktop microphone sends PCM prefixes to its own resident Parakeet. No WAV or scratch files. */
-  async openCompanion(signal: AbortSignal) {
-    if (this.model.id !== 'parakeet' || !this.ready() || this.activeTakes || this.liveInUse() || signal.aborted) return
-    this.releaseStandby()
-    const generation = this.generation
-    this.opening = signal
-    try {
-      if (!await this.intact(signal) || signal.aborted || this.activeTakes || generation !== this.generation || !this.ready()) return
-    } finally {
-      if (this.opening === signal) this.opening = undefined
-    }
+  private launchLive() {
     const argv = [process.execPath, this.worker, ...this.model.args(this.dir), '--companion', 'yes']
     const spec = sandboxed(argv, {
       workDir: join(tmpdir(), 'faro-speech-' + randomUUID()), dataDir: this.dataDir,
       network: 'none', inner: [{ path: this.dir, write: false }], launchApps: false,
     })
     if (process.platform === 'darwin' && !spec.profile) return
-    const child = spawn(spec.command, spec.args, { env: {}, stdio: ['pipe', 'pipe', 'ignore'] })
+    return spawn(spec.command, spec.args, { env: {}, stdio: ['pipe', 'pipe', 'ignore'] })
+  }
+
+  /** A foreground hint loads just the model. The worker has no microphone, network,
+   * audio or client state. Its first and only owner consumes its buffered ready line. */
+  prepareLive(reason: 'foreground' | 'next' = 'foreground'): Promise<void> {
+    if (this.priming) return this.priming
+    if (this.model.id !== 'parakeet' || this.activeTakes || this.liveInUse() || this.liveStandby ||
+        this.standby || this.warming || !this.ready() || (reason === 'foreground' && performance.now() - this.lastPrime < PREPARE_IDLE_MS)) return Promise.resolve()
+    this.lastPrime = performance.now()
+    const generation = this.generation
+    this.priming = (async () => {
+      if (process.platform === 'linux' && !await checkLocalSandbox(false)) return
+      if (!await this.intact() || generation !== this.generation || this.activeTakes || this.liveInUse() || !this.ready()) return
+      const child = this.launchLive()
+      if (!child) return
+      const discard = () => { if (this.liveStandby?.child === child) this.releaseStandby() }
+      const expiry = setTimeout(discard, PREPARE_IDLE_MS)
+      expiry.unref()
+      this.liveStandby = { child, expiry }
+      child.once('error', discard)
+      child.once('close', discard)
+    })().catch(() => {}).finally(() => { this.priming = undefined })
+    return this.priming
+  }
+
+  /** One microphone sends PCM prefixes to its own resident Parakeet. No WAV or scratch files. */
+  async openCompanion(signal: AbortSignal) {
+    if (this.priming) await this.priming
+    if (this.model.id !== 'parakeet' || !this.ready() || this.activeTakes || this.liveInUse() || signal.aborted) return
+    if (!this.liveStandby) this.releaseStandby()
+    const generation = this.generation
+    this.opening = signal
+    try {
+      if (process.platform === 'linux' && (!await checkLocalSandbox(false) || signal.aborted)) return
+      if (!await this.intact(signal) || signal.aborted || this.activeTakes || generation !== this.generation || !this.ready()) return
+    } finally {
+      if (this.opening === signal) this.opening = undefined
+    }
+    const warm = this.liveStandby
+    if (warm) clearTimeout(warm.expiry)
+    this.liveStandby = undefined
+    const child = warm && !warm.child.killed && warm.child.exitCode === null && warm.child.signalCode === null
+      ? warm.child : this.launchLive()
+    if (!child) return
     this.companion = child
     child.once('close', () => { if (this.companion === child) this.companion = undefined })
     return child
@@ -356,6 +403,7 @@ export class LocalStt {
 
   /** Start loading a model on a recording gesture. No microphone access or audio reaches the worker here. */
   prepare(): Promise<void> {
+    if (this.liveStandby || this.priming) return Promise.resolve()
     if (this.warming) return this.warming
     if (this.activeTakes || this.liveInUse() || this.standby || !this.ready()) return Promise.resolve()
     const generation = this.generation
@@ -379,6 +427,12 @@ export class LocalStt {
 
   releaseStandby() {
     this.generation++
+    if (this.liveStandby) {
+      const { child, expiry } = this.liveStandby
+      this.liveStandby = undefined
+      clearTimeout(expiry)
+      child.kill('SIGKILL')
+    }
     if (!this.standby) return
     const { worker, box, expiry } = this.standby
     this.standby = undefined
@@ -451,7 +505,7 @@ export class LocalStt {
 const instances = new WeakMap<App, Map<LocalModelId, LocalStt>>()
 
 /**
- * The app's dictation on this Mac with one model (SenseVoice when not said). `opts`: what a test puts in place of
+ * The app's dictation on this base with one model (SenseVoice when not said). `opts`: what a test puts in place of
  * the model, the network and the worker.
  */
 export function localStt(app: App, opts?: LocalSttOptions, id: LocalModelId = opts?.model ?? 'sensevoice'): LocalStt {

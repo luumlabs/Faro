@@ -43,7 +43,11 @@ const base = createServer((req, res) => {
     req.on('end', () => {
       replies.push(JSON.parse(body))
       res.writeHead(200, { 'content-type': 'audio/wav', 'access-control-allow-origin': '*' })
-      res.end(wav)
+      if (replies.length < 3) return res.end(wav)
+      const long = Buffer.concat([wav, Buffer.alloc(48_000)])
+      long.writeUInt32LE(long.length - 8, 4)
+      long.writeUInt32LE(long.length - 44, 40)
+      res.end(long)
     })
     return
   }
@@ -100,7 +104,7 @@ async function run() {
     }
     if (name === 'mediaEnd') ended++
     if (name === 'access') return { accessibility: true, screenRecording: true }
-    if (name === 'resize') pane.setSize(data.compact ? 238 : 516, Math.ceil(data.height))
+    if (name === 'resize') pane.setSize(data.compact ? 200 : 396, Math.ceil(data.height))
     if (name === 'send') sends.push(data)
     if (name === 'point') { marks.push(data); return true }
     if (name === 'stop') {
@@ -111,7 +115,7 @@ async function run() {
   })
   nativeTheme.themeSource = 'light'
   const pane = new BrowserWindow({
-    show: false, width: 516, height: 138, frame: false,
+    show: false, width: 396, height: 138, frame: false,
     webPreferences: {
       offscreen: true, backgroundThrottling: false, contextIsolation: true, sandbox: true,
       nodeIntegration: false, preload,
@@ -149,23 +153,29 @@ async function run() {
   await js('document.querySelector(".os-models button").click()')
   await until(() => js('!!document.querySelector(".os-mic:enabled")'))
   wc.send('faro:companion', 'toggle')
-  await until(() => pane.getSize()[0] === 238 && pane.getSize()[1] === 48)
+  await until(() => pane.getSize()[0] === 200 && pane.getSize()[1] === 40)
   assert.equal(await js('document.activeElement === document.querySelector("input")'), true)
   assert.equal(await js('typeof window.faroDesktop.dictation'), 'undefined')
   assert.equal(await js('typeof window.faroDesktop.onDictation'), 'undefined')
   assert.equal(starts + packets + sends.length, 0)
   await wc.insertText('¿Árbol?')
-  await until(() => pane.getSize()[0] === 516 && pane.getSize()[1] > 48)
+  await until(() => pane.getSize()[0] === 396 && pane.getSize()[1] > 40)
   assert.equal(await js('document.activeElement.value'), '¿Árbol?', 'the first IME or paste input survives opening')
   await js('document.querySelector("input").value = ""')
   await js('document.querySelector("input").dispatchEvent(new Event("input", { bubbles:true }))')
   wc.send('faro:companion', 'toggle')
-  await until(() => pane.getSize()[0] === 238)
+  await until(() => pane.getSize()[0] === 200)
   await js('document.querySelector("input").click()')
-  await until(() => pane.getSize()[0] === 516)
+  await until(() => pane.getSize()[0] === 396)
   assert.equal(sends.length, 0)
   await ask('Where can I change the chart type?')
   assert.equal(sends[0].companion, 'guide')
+  await until(() => js('!!document.querySelector(".os-stop")'))
+  wc.send('faro:companion', 'toggle')
+  await until(() => js('document.querySelector(".os-summary")?.innerText === "Working" && document.querySelector(".onscreen").offsetHeight === 40'))
+  assert.deepEqual(pane.getSize(), [200,40])
+  wc.send('faro:companion', 'toggle')
+  await until(() => pane.getSize()[0] === 396)
   const run = { conversationId: id, agentId, runId: 'run_1' }
   emit({ type: 'run.started', ...run })
   message('user', 1, sends[0].text)
@@ -194,9 +204,9 @@ async function run() {
   assert.equal(stops, 1)
   assert.equal(marks.length, 1)
   wc.send('faro:companion', 'toggle')
-  await until(() => pane.getSize()[1] === 48)
+  await until(() => pane.getSize()[1] === 40)
   wc.send('faro:companion', 'toggle')
-  await until(() => pane.getSize()[1] > 48)
+  await until(() => pane.getSize()[1] > 40)
   await js('document.querySelector(".os-live").click()')
   await until(() => js('!!document.querySelector(".os-consent")'))
   assert.equal(await js('document.querySelector(".os-live").getAttribute("aria-pressed")'), 'false')
@@ -243,14 +253,14 @@ async function run() {
   assert.equal(sends.at(-1).text, 'Stop.')
   assert.equal(replies.length, 0, 'typed replies and interrupted runs stay silent')
   wc.send('faro:companion', 'toggle')
-  await until(() => pane.getSize()[1] === 48)
+  await until(() => pane.getSize()[1] === 40)
   assert.ok(await js('document.querySelector("header .os-talkback") && document.querySelector("header").scrollWidth <= document.body.clientWidth'))
   message('user', 4, sends.at(-1).text)
   message('assistant', 5, 'Stopped. Anything else?')
   emit({type:'run.finished', ...last})
   await until(() => js('!!document.querySelector(".os-wave[data-speaking]") && !window.fixtureTrack.enabled'))
   assert.deepEqual(replies, [{ conversationId:id, onDevice:true, text:'Stopped. Anything else?' }])
-  assert.equal(pane.getSize()[1], 48)
+  assert.equal(pane.getSize()[1], 40)
   await until(() => js('window.fixtureTrack.enabled && !document.querySelector(".os-wave[data-speaking]")'))
   assert.equal(replies.length, 1)
   wc.send('faro:companionMedia', {key:micKey, final:'Read the chart.'})
@@ -260,7 +270,7 @@ async function run() {
   await until(() => js('!!document.querySelector(".os-wave[data-speaking]")'))
   await js('window.shortcut()')
   await until(() => js('window.fixtureTrack.enabled && !document.querySelector(".os-wave[data-speaking]")'))
-  assert.equal(pane.getSize()[1], 48)
+  assert.equal(pane.getSize()[1], 40)
   await js('document.querySelector(".os-talkback").click()')
   wc.send('faro:companionMedia', {key:micKey, final:'And now?'})
   await until(() => sends.length === before+4)
@@ -279,10 +289,27 @@ async function run() {
   await until(async () => claims === 2 && micKey !== oldKey && await js('window.fixtureTrack.readyState === "live"'))
   wc.send('faro:companionMedia', { key:oldKey, final:'Discarded after restart.' })
   console.log('PASS: another window releases the microphone and a new shortcut starts a fresh capture')
+  // Emulate a route with WebRTC echo cancellation. The synthetic oscillator is
+  // independent of the muted player, so it continues even during the echo check.
+  await js(`{
+    window.fixtureTrack.getSettings = () => ({ echoCancellation: true })
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function() { window.player = this; return play.call(this) }
+    document.querySelector('.os-talkback').click()
+  }`)
+  wc.send('faro:companionMedia', { key:micKey, final:'Tell me about the trend.' })
+  await until(() => sends.length === before + 5)
+  message('user', 10, sends.at(-1).text)
+  message('assistant', 11, 'The line is rising again.')
+  await until(() => js('window.fixtureTrack.enabled && !!document.querySelector(".os-wave[data-speaking]")'))
+  await until(() => js('window.player?.paused && !document.querySelector(".os-wave[data-speaking]")'))
+  assert.ok(await js('!window.player.ended && window.player.currentTime < 1.5 && window.fixtureTrack.readyState === "live"'))
+  assert.equal(replies.length, 3)
+  console.log('PASS: speech interrupts a local reply without muting or restarting an echo-cancelled microphone')
   await js('document.querySelector(".os-mic").click()')
   wc.send('faro:companionMedia', {key:micKey, final:'Ignore this late instruction.'})
   await wait(130)
-  assert.equal(sends.length,before+4)
+  assert.equal(sends.length,before+5)
   wc.send('faro:companion', 'destinationChanged')
   await until(() => js('document.querySelector(".os-mic")?.disabled && document.body.innerText.includes("private session")'))
   assert.equal(await js('!!document.querySelector(".os-answer")'), false)

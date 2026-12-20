@@ -1,6 +1,7 @@
 import { acceptCompanionFrame, companionDestination, companionMedia, COMPANION_FRAME_BODY, stopCompanionMedia } from '../services/companion-media.ts'
 import { companionChoice, companionModels } from '../services/companion-models.ts'
 import { companionLive } from '../services/companion-live.ts'
+import { previewDictation } from '../services/preview-dictation.ts'
 import { chatSpeech, companionSpeech, COMPANION_SPEECH_BODY } from '../services/companion-speech.ts'
 import { companionOptions, isCompanion, visibleRuns } from '../agents/companion.ts'
 import { inMacAppSandbox } from '../host-paths.ts'
@@ -333,6 +334,12 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // A heartbeat: the app came to the front or is in use. Who it is comes from the token.
   on('POST', '/api/presence', ({ body, who }) => {
     const { ok, quiet, wake } = notePresence(app, { device: who.kind === 'desktop' ? 'mac' : who.deviceId, at: body.at, reason: body.reason })
+    // Load weights in parallel with opening the chat, never audio. No additional
+    // heartbeat, device permission, content or third-party call is involved.
+    if (body.reason === 'foreground' && (who.kind === 'device' || app.host === 'server')
+        && !app.runtime.isClosing() && !app.runtime.isPaused() && app.media.sttNow()?.engine === 'parakeet') {
+      void localStt(app, undefined, 'parakeet').prepareLive().catch(() => {})
+    }
     return { ok, quiet, wake }
   })
   on('GET', '/api/rhythm', () => rhythmView(app.db))
@@ -379,6 +386,16 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     const strictlyLocal = body.onDevice === true
     return { onDevice: strictlyLocal || !!privacy, allowExplicitExternal: !strictlyLocal && privacy === 'local' }
   }
+  on('POST', '/api/voice/preview', ({ who, req, res, body }) => {
+    // No renderer-supplied principal, conversation or desktop bridge credential.
+    if (who.kind === 'desktop' && app.host !== 'server') throw new UserError(say('http.soloDesdeLaAppDeLaMac'), 403)
+    const owner = who.kind === 'desktop' ? null : who.deviceId
+    const left = new AbortController()
+    const abort = () => left.abort()
+    res?.once('close', abort)
+    if (req.aborted || res?.destroyed) abort()
+    return previewDictation(app, owner, body, left.signal).finally(() => res?.off('close', abort))
+  }, { maxBody: 12 * 1024 })
   on('POST', '/api/voice/prepare', ({ body }) => {
     const scope = voiceScope(body)
     void app.media.prepareDictation(scope).catch(() => {})

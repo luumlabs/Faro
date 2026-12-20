@@ -400,11 +400,12 @@ export const SETTINGS: readonly SettingEntry[] = [
     options: ['auto', ...STT_ENGINES],
     default: 'auto',
     description: 'Motor de dictado. En Mac: Parakeet (ES/EN) o SenseVoice. En un chat con modelo local, elegir Groq, Venice u OpenAI envía el audio al proveedor. Incógnito siempre se queda en la Mac.',
-    baseDescription: 'Motor de dictado. En Mac: Parakeet (ES/EN) o SenseVoice. En un chat con modelo local, elegir Groq, Venice u OpenAI envía el audio al proveedor. Incógnito siempre se queda en la base.',
+    baseDescription: 'Motor de dictado. Las bases compatibles ofrecen Parakeet (ES/EN). En un chat con modelo local, elegir Groq, Venice u OpenAI envía el audio al proveedor. Incógnito siempre se queda en la base.',
     who: 'chat',
     // A model on her Mac is installed, not connected, and installing it (hundreds of MB onto her Mac) is hers: asked
     // for before that, the agent tells her the place.
-    where: (app, asked) => (isLocalModel(asked) && localStt(app, undefined, asked).status().supported ? say('selfTools.dondeDictadoEnLaMac') : undefined),
+    where: (app, asked) => isLocalModel(asked) && localStt(app, undefined, asked).status().supported
+      ? say(app.host === 'server' ? 'selfTools.dondeDictadoEnLaBase' : 'selfTools.dondeDictadoEnLaMac') : undefined,
     read: (app) => app.media.voice().stt.engine,
     // Only one that can work now: its provider is connected, it is this Mac, or she installed it here.
     normalize: (v, app) => (v === 'auto' || app.media.sttChoices().includes(v as SttEngine) ? (v as SttEngine | 'auto') : INVALID),

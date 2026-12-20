@@ -3,6 +3,7 @@ export default {
   dondePantallaEncendida: 'Settings › This Mac › “Keep the display always on”',
   dondeMacBloqueada: 'Settings › This Mac › “Use the Mac with the screen locked”',
   dondeDictadoEnLaMac: 'Settings › How I work › “Dictation on this Mac” (on your other devices, “Dictation on your Mac”)',
+  dondeDictadoEnLaBase: 'Settings › How I work › “Dictation on your base”',
   verComoEstaFaro: 'See how Faro is doing',
   cambiarElAjusteName: 'Change the setting “{name}”',
   cambioElAjusteName: 'Changed the setting “{name}” because you asked',

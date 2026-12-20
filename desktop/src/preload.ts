@@ -97,6 +97,7 @@ contextBridge.exposeInMainWorld('faroDesktop', {
     onCompanion: (cb: (event: string) => void) => listen('faro:companion', cb),
   } : {}),
   quickHide: () => ipcRenderer.send('faro:quickHide'),
+  ...(location.hash === '#quick' ? { quickWorking: (working: boolean) => ipcRenderer.send('faro:quickWorking', working) } : {}),
   quickResize: (height: number) => ipcRenderer.send('faro:quickResize', height),
   openMain: (target?: unknown) => ipcRenderer.send('faro:openMain', target),
   onQuickShown: (cb: () => void) => listen('faro:quickShown', () => cb()),

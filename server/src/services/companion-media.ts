@@ -80,7 +80,12 @@ function screen(app: App) {
 /** Revoke even between requests. A quick lock/unlock must never restore a pre-lock frame. */
 export function companionPowerChanged(app: App) {
   const state = screen(app)
-  if (state !== 'ready') stopCompanionMedia(app)
+  // Revoke the desktop microphone and display immediately. A paired phone can still
+  // transcribe its own samples while the base's screen is locked or unavailable.
+  if (state !== 'ready') {
+    stopCompanionSpeech(app, undefined, 'desktop')
+    stopDisplay(app)
+  }
   if (state === 'private') {
     for (const id of destinations.get(app)?.keys() ?? []) app.runtime.stop(id, 'lock')
   }

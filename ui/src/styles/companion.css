@@ -4,13 +4,27 @@
   background: var(--paper);
   color: var(--ink);
   font: 400 13px/1.35 var(--sans);
-  padding: 4px 12px 11px;
+  padding: 3px 8px 8px;
+}
+/* Match companionBounds. Measuring relative to the current viewport here would prevent the
+   window from growing after a 40px start. Keep the controls reachable even in a long prompt. */
+.onscreen:not([data-compact]) {
+  display: flex;
+  flex-direction: column;
+  max-height: 352px;
+}
+.onscreen:not([data-compact]) > div {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 .onscreen header, .onscreen form, .onscreen footer, .onscreen .os-mode, .onscreen .os-wave {
   display: flex;
   align-items: center;
 }
-.onscreen header { gap: 4px; height: 44px; -webkit-app-region: drag; }
+.onscreen header { gap: 2px; min-height: 36px; flex: none; -webkit-app-region: drag; }
+/* The shared .working row in Logbook has a bottom margin. A spinning beacon must stay centered. */
+.onscreen header > .lighthouse { margin: 0; }
 .onscreen .os-space { flex: 1; }
 .onscreen button, .onscreen select {
   -webkit-app-region: no-drag;
@@ -21,63 +35,65 @@
   cursor: pointer;
   font: 500 12px/1.25 var(--sans);
 }
-.onscreen .os-icon { display: grid; place-items: center; width: 30px; height: 30px; flex: none; }
+.onscreen .os-icon { display: grid; place-items: center; width: 26px; height: 26px; flex: none; }
 .onscreen button:hover, .onscreen select:hover { background: var(--line); }
 .onscreen button:disabled { opacity: 0.45; cursor: default; }
 .onscreen button:focus-visible, .onscreen select:focus-visible { outline: 2px solid var(--beam); outline-offset: 1px; }
-.onscreen .os-mode { background: var(--paper-sunk); border-radius: 18px; padding: 2px; margin-left: 3px; }
-.onscreen .os-mode button { padding: 5px 12px; color: var(--ink-faint); }
+.onscreen .os-mode { background: var(--paper-sunk); border-radius: 18px; padding: 2px; }
+.onscreen .os-mode button { padding: 4px 6px; white-space: nowrap; color: var(--ink-faint); }
 .onscreen .os-mode [aria-pressed=true] {
   color: var(--ink);
   background: var(--paper-raised);
   box-shadow: 0 1px 3px rgb(var(--shade) / .12);
 }
-.onscreen select { padding: 5px; color: var(--ink-soft); }
+.onscreen select { padding: 5px 3px; color: var(--ink-soft); }
+.onscreen header select { field-sizing: content; font-size: 11.5px; }
 .onscreen form {
   gap: 3px;
-  border-radius: 23px;
+  border-radius: 20px;
   background: var(--composer-surface);
   border: 1px solid var(--line);
-  padding: 6px 7px 6px 16px;
+  padding: 4px 5px 4px 12px;
   margin-top: 3px;
 }
 .onscreen form:focus-within { border-color: var(--line-strong); }
 .onscreen form input {
   flex: 1; width: 0; min-width: 0; color: var(--ink); background: transparent; padding: 0; border: 0;
-  font: 400 15px/1.4 var(--sans); outline: none; box-shadow: none;
+  font: 400 14px/1.4 var(--sans); outline: none; box-shadow: none;
 }
 .onscreen form input::placeholder { color: var(--ink-faint); }
 .onscreen .os-stop, .onscreen .os-send, .onscreen .os-mic[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 .onscreen .os-stop:hover, .onscreen .os-send:hover, .onscreen .os-mic[aria-pressed=true]:hover { background: var(--ink-soft); }
-.onscreen .os-wave { gap: 2px; height: 28px; }
+.onscreen .os-wave { gap: 2px; height: 24px; }
 .onscreen .os-wave i { width: 2px; border-radius: 3px; background: currentColor; transition: height 60ms linear; }
-.onscreen .os-summary { display: flex; align-items: center; justify-content: space-between; flex: 1; min-width: 0; gap: 8px; padding: 6px 12px; }
+.onscreen .os-summary { display: flex; align-items: center; justify-content: space-between; flex: 1; min-width: 0; gap: 3px; padding: 5px 4px; }
 .onscreen .os-caption {
-  padding: 2px 10px 6px;
+  margin: 2px 0 4px;
+  padding-inline: 7px;
   color: var(--ink-soft);
-  font: 400 14px/1.35 var(--sans);
   overflow-wrap: anywhere;
-  max-height: 46px;
+  max-height: 2lh;
   overflow: auto;
 }
-.onscreen .os-answer { max-height: 190px; overflow: auto; padding: 6px 10px 10px; overflow-wrap: anywhere; }
-.onscreen .os-answer .prose { font: 400 14px/1.52 var(--sans); }
-.onscreen footer { padding: 8px 8px 0; gap: 8px; color: var(--ink-faint); font-size: 12px; }
-.onscreen footer > span { flex: 1; min-width: 0; overflow-wrap: anywhere; max-height: 65px; overflow: auto; }
-.onscreen footer button { flex: none; color: var(--ink); padding: 2px 4px; }
-@media (max-width: 455px) {
-  .onscreen .os-mode button { padding-inline: 7px; }
-  .onscreen select { max-width: 78px; }
-  .onscreen header { gap: 1px; }
+.onscreen .os-answer {
+  margin: 5px 0 8px;
+  padding-inline: 7px;
+  font: 400 14px/20px var(--sans);
+  max-height: 8lh;
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
-.onscreen .os-live { display: flex; align-items: center; gap: 5px; padding: 6px 8px; white-space: nowrap; }
-.onscreen .os-live i { width: 8px; height: 8px; border: 1.5px solid currentColor; border-radius: 50%; }
-.onscreen .os-live[aria-pressed=true] i { background: #de6141; border-color: #de6141; }
-.onscreen .os-live[aria-pressed=true], .onscreen .os-indicator { background: var(--paper-sunk); }
+.onscreen .os-answer .prose { font: inherit; }
+.onscreen:has(.os-caption) .os-answer { max-height: 6lh; }
+.onscreen :is(.os-caption, .os-answer, .os-consent) { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.onscreen footer { padding: 6px 5px 0; flex-wrap: wrap; gap: 4px; color: var(--ink-faint); font-size: 12px; }
+.onscreen footer > span { flex: 1 1 90px; min-width: 0; overflow-wrap: anywhere; max-height: 64px; overflow: auto; }
+.onscreen footer button { flex: none; color: var(--ink); padding: 2px 4px; }
+.onscreen .os-live { display: flex; align-items: center; gap: 4px; padding: 5px; white-space: nowrap; color: var(--ink-soft); }
+.onscreen .os-live[aria-pressed=true], .onscreen .os-indicator { background: var(--paper-sunk); color: var(--ink); }
 .onscreen .os-indicator { display: flex; gap: 5px; max-width: 46%; font-size: 11px; padding: 4px 8px; }
 .onscreen .os-indicator span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.onscreen:has(.os-caption) .os-answer { max-height: 154px; }
-.onscreen .os-consent { max-height: 265px; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px 10px; font-size: 13px; color: var(--ink-soft); }
+.onscreen .os-consent { max-height: 220px; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 7px; font-size: 13px; color: var(--ink-soft); }
 .onscreen .os-consent strong { color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
 .onscreen .os-consent div { display: flex; gap: 5px; flex-wrap: wrap; margin-block: 3px; }
 .onscreen .os-consent .os-destination {
@@ -86,29 +102,47 @@
 .onscreen .os-destination select { border-radius: 8px; max-width: 100%; background: var(--paper-sunk); color: var(--ink); }
 .onscreen .os-consent button { padding: 7px 11px; }
 .onscreen .os-consent button:first-child { background: var(--ink); color: var(--paper); }
-@media (max-width: 390px) {
-  .onscreen .os-live { font-size: 0; gap: 0; padding: 9px; }
-  .onscreen header .os-icon { width: 25px; }
+/* Keep the display button and all controls visible in action mode. */
+.onscreen header:has(select) .os-live span { display: none; }
+@media (max-width: 392px) {
+  .onscreen header { gap: 1px; }
+  .onscreen .os-live span { display: none; }
+  .onscreen .os-mode button { padding-inline: 5px; font-size: 11.5px; }
+  .onscreen header .os-icon { width: 24px; }
+}
+@media (max-width: 374px) {
+  .onscreen header:has(select) .lighthouse { display: none; }
+}
+@media (max-width: 346px) {
+  .onscreen:not([data-compact]) header { gap: 0; flex-wrap: wrap; padding-block: 3px; }
+  .onscreen header select { padding-inline: 0; font-size: 11px; }
+  .onscreen .os-mode button { padding-inline: 3px; font-size: 11px; }
+  .onscreen header > :last-child { margin-left: auto; }
 }
 
-.onscreen[data-compact] { padding: 2px 7px; position: relative; }
+.onscreen[data-compact] { padding: 2px 5px; position: relative; }
 .onscreen .os-summary span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.onscreen .os-summary svg { flex: none; }
+.onscreen .os-summary svg { flex: none; color: var(--ink-faint); }
 .onscreen[data-entry] form {
-  position: absolute; inset: 5px 37px 5px 68px; margin: 0; padding: 0;
-  background: transparent; border: 0; gap: 0; -webkit-app-region: no-drag;
+  position: absolute; inset: 3px 32px 3px 53px; margin: 0; padding: 0;
+  background: transparent; border: 0; -webkit-app-region: no-drag;
 }
-.onscreen[data-entry] form input { height: 100%; font-size: 14px; }
+.onscreen[data-entry] form input { height: 100%; font-size: 12.5px; }
 .onscreen[data-entry] form .os-mic { background: var(--paper-sunk); }
-.onscreen .os-coast { position: relative; width: 60px; height: 42px; flex: none; }
-.os-coast .lighthouse { position: absolute; top: 0; left: 8px; }
+.onscreen[data-entry] form .os-mic:hover { background: var(--line-strong); }
+.onscreen .os-coast { position: relative; width: 46px; height: 32px; flex: none; }
+.os-coast .lighthouse { position: absolute; top: 0; left: 6px; }
+@media (max-width: 185px) {
+  .onscreen[data-compact] .lighthouse, .onscreen[data-compact] .os-coast { display: none; }
+  .onscreen[data-entry] form { left: 10px; }
+}
 .os-coast > svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke-width: 1.05; }
 @media (prefers-reduced-motion: no-preference) {
   .os-coast .lighthouse { animation: os-paint .56s steps(1) both; }
   .os-coast > svg path { stroke-dasharray: 1; animation: os-sketch .52s steps(6) both; }
   .os-coast > svg path:nth-child(2) { animation-delay: .12s; }
   .os-coast > svg path:nth-child(3) { animation-delay: .34s; }
-  .onscreen:not([data-compact]) { animation: os-open .18s cubic-bezier(.18,.7,.32,1) both; }
+  .onscreen:not([data-compact]) { animation: os-open .14s cubic-bezier(.18,.7,.32,1); }
 }
 @keyframes os-paint {
   0% { clip-path: polygon(0 98%, 100% 90%, 100% 100%, 0 100%); }
@@ -121,12 +155,12 @@
 }
 @keyframes os-sketch { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes os-open {
-  from { clip-path: inset(0 27% 60% round 18px); }
-  to { clip-path: inset(0 round 11px); }
+  from { transform: translateY(-3px); opacity: .8; }
+  to { transform: translateY(0); opacity: 1; }
 }
 
 /* Compact voice session. The waveform stays centered between the lantern and controls. */
-.onscreen[data-compact] .os-summary:has(.os-wave) { padding: 3px; gap: 4px; justify-content: center; }
+.onscreen[data-compact] .os-summary:has(.os-wave) { padding: 2px; gap: 3px; justify-content: center; }
 .onscreen .os-talkback[aria-pressed=false] { position: relative; color: var(--ink-faint); }
 .onscreen .os-talkback[aria-pressed=false]::after {
   content: ''; position: absolute; height: 1.5px; width: 20px; background: currentColor;

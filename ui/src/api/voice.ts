@@ -1,3 +1,4 @@
+import { VoiceInterruption } from './voice-interruption.ts'
 import { api } from './store'
 import { platform } from './platform'
 import { speechChunks, takeIsFull, type Take } from '../components/take.ts'
@@ -54,12 +55,17 @@ export class Recorder {
   private ctx?: AudioContext
   private stream?: MediaStream
   private held = false
+  private interruption?: VoiceInterruption
   private detachTracks?: () => void
 
-  /** Keep capture and its sample clock alive, but feed silence while a local reply plays. */
+  /** An unsupported route stays half-duplex. Never enable an extra input or open a new one. */
   holdInput(hold: boolean) {
     this.held = hold
-    for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = !hold
+    this.interruption?.close()
+    const tracks = this.stream?.getAudioTracks() ?? []
+    const allow = hold && this.streaming && tracks.length === 1 && tracks[0]!.getSettings?.().echoCancellation === true
+    this.interruption = allow ? new VoiceInterruption() : undefined
+    for (const track of tracks) track.enabled = !hold || allow
   }
   private source?: MediaStreamAudioSourceNode
   private node?: AudioNode
@@ -191,7 +197,11 @@ export class Recorder {
       const first = this.take.inputSamples === 0
       lastFrame = performance.now()
       // Blocks already posted by the worklet can still arrive after the track was disabled.
-      if (this.held) data = new Float32Array(data.length)
+      if (this.held) {
+        const speech = this.interruption?.push(data, rate, () => current?.pauseForVoice?.())
+        if (speech) this.holdInput(false)
+        data = speech ?? new Float32Array(data.length)
+      }
       let sum = 0
       for (let i = 0; i < data.length; i += 8) sum += data[i]! * data[i]!
       const level = Math.sqrt(sum / Math.ceil(data.length / 8))
@@ -275,6 +285,8 @@ export class Recorder {
 
   private teardown() {
     this.ended = true
+    this.interruption?.close()
+    this.interruption = undefined
     clearTimeout(this.inputTimer)
     if (this.ctx) this.ctx.onstatechange = null
     this.detachTracks?.()
@@ -360,6 +372,7 @@ export async function transcribe(audio: string, conversationId?: string, signal?
 interface Playback {
   controller: AbortController
   audible: boolean
+  pauseForVoice?: () => ((interrupt: boolean) => boolean) | undefined
   release?: () => void
 }
 let current: Playback | undefined
@@ -412,7 +425,22 @@ export async function speak(text: string, key: string, conversationId?: string, 
       const url = URL.createObjectURL(blob)
       let broken = false
       const ended = new Promise<void>(done => {
+        let checking = false
+        mine.pauseForVoice = () => {
+          if (checking || audio.paused || audio.ended || current !== mine) return
+          checking = true
+          audio.pause()
+          return interrupt => {
+            if (!checking || current !== mine || !mine.release) return false
+            checking = false
+            if (interrupt) stopSpeaking()
+            else void audio.play().catch(() => { broken = true; done() })
+            return true
+          }
+        }
         const release = mine.release = () => {
+          checking = false
+          mine.pauseForVoice = undefined
           mine.release = undefined
           audio.onended = audio.onerror = audio.onpause = null
           audio.pause()
@@ -422,7 +450,7 @@ export async function speak(text: string, key: string, conversationId?: string, 
         audio.onended = () => done()
         audio.onerror = () => { broken = true; done() }
         // A system pause (e.g. iOS moved to the background) ends the entire reading.
-        audio.onpause = () => { if (mine.release === release && !audio.ended) stopSpeaking() }
+        audio.onpause = () => { if (mine.release === release && !checking && audio.paused && !audio.ended) stopSpeaking() }
       })
       audio.src = url
       if (!mine.audible) {

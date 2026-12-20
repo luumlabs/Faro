@@ -3561,7 +3561,7 @@ export function forgetCompanionSession(id: string, app: App) {
   sheTookOver(id)
 }
 
-type Marker = { element?: number; x?: number; y?: number; kind?: 'point' | 'circle' | 'note'; label?: string }
+type Marker = { element?: number; x?: number; y?: number; kind?: 'point' | 'circle' | 'note' | 'underline'; label?: string }
 type FrontView = {
   pid: number
   windowId: number
@@ -3687,7 +3687,7 @@ export function companionMacTools(available: Tool[], options: CompanionOptions, 
     description: 'Señala un control sin pulsarlo. Usa un elemento [N] de mac_ui o x/y en píxeles de su captura. Vuelve a leer tras un cambio.',
     parameters: obj({
       element: elementParam, x: num('Píxel horizontal'), y: num('Píxel vertical'),
-      kind: str('Tipo de indicación', { enum: ['point', 'circle', 'note'] }),
+      kind: str('Usa underline para subrayar el texto de un elemento o una palabra centrada en x/y', { enum: ['point', 'circle', 'note', 'underline'] }),
       label: str('Etiqueta breve, sin formato ni datos privados'),
     }),
     describe: () => ({ tool: 'mac_point', category: 'mac', tier: 0, title: sayx('computer.companionPoint'), details: {} }),
@@ -3695,7 +3695,7 @@ export function companionMacTools(available: Tool[], options: CompanionOptions, 
       const view = target
       if (!view || !isCompanion(ctx.conversationId)) throw frontChanged()
       const kind = a.kind ?? 'point'
-      if (!['point', 'circle', 'note'].includes(kind)) throw new ToolError('Elige point, circle o note.')
+      if (!['point', 'circle', 'note', 'underline'].includes(kind)) throw new ToolError('Elige point, circle, note o underline.')
       const label = typeof a.label === 'string' && !detectSecret(a.label) ? cofreless(ctx.conversationId, a.label).replace(/[<>\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) : ''
       let position: { x: number; y: number } | undefined
       if (a.element !== undefined) {
@@ -3714,7 +3714,14 @@ export function companionMacTools(available: Tool[], options: CompanionOptions, 
         position = { x: f.x + f.w / 2, y: f.y + f.h / 2 }
       }
       if (!Number.isFinite(position.x) || !Number.isFinite(position.y)) throw frontChanged()
-      bus.publish({ type: 'companion.point', conversationId: ctx.conversationId, runId: runId ?? ctx.runId, ...position, label, kind })
+      // A labelled AX control gives us its exact baseline and width in screen points.
+      // A screenshot hit may resolve to an entire page, so keep its mark local to the chosen word.
+      const frame = a.element !== undefined ? live.elementFrame : undefined
+      const line = kind === 'underline' ? {
+        y: frame ? frame.y + frame.h : position.y + 8,
+        width: frame ? Math.min(280, frame.w) : 76,
+      } : undefined
+      bus.publish({ type: 'companion.point', conversationId: ctx.conversationId, runId: runId ?? ctx.runId, ...position, ...line, label, kind })
       return { content: 'Indicación enviada al panel. No se ha pulsado ningún control.' }
     },
   })

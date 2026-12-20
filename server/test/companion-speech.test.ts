@@ -13,6 +13,7 @@ const { createApi } = await import('../src/api/http.ts')
 const { createConversation } = await import('../src/agents/conversations.ts')
 const { localStt } = await import('../src/services/local-stt.ts')
 const { companionSpeech } = await import('../src/services/companion-speech.ts')
+const { previewDictation } = await import('../src/services/preview-dictation.ts')
 const { reportAvailability } = await import('../src/services/availability.ts')
 const { sandboxAvailable } = await import('../src/tools/seatbelt.ts')
 
@@ -22,10 +23,10 @@ const proof = createHmac('sha256', strong).update('faro:companion:v1').digest('h
 const pcm = (frames: number) => Buffer.alloc(frames * 1024, 12).toString('base64')
 
 // Exercise the real worker and its pipe protocol with a tiny fake model and no microphone, app or provider.
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, host: 'app' | 'server' = 'app') {
   const root = mkdtempSync(join(tmpdir(), 'faro-panel-speech-'))
   const dataDir = join(root, 'data')
-  const app = new App({ dataDir, realMac: true })
+  const app = new App({ dataDir, realMac: true, host })
   const agent = app.agents.create({ template: 'main', provider: 'none', model: 'none' })
   const id = createConversation(app.db, agent.id, 'chat', '', true, { bank: 0, tainted: false, deferPublish: true, companion: true }).id
   const path = '/api/companion/sessions/' + id + '/speech'
@@ -56,7 +57,7 @@ async function fixture(t: TestContext) {
     exports.OfflineRecognizer = class {
       createStream() { return { acceptWaveform({samples}) { this.n = samples.filter(v => v).length } } }
       decode() {}
-      getResult(stream) { return { text: process.pid + '/' + stream.n } }
+      getResult(stream) { return { text: stream.n === 6400 ? 'prefix ' + 'long '.repeat(60) + 'tail' : process.pid + '/' + stream.n } }
     }
   `)
   localStt(app, { model: 'parakeet', worker, files, supported: true, fetch: () => { throw new Error('Unexpected download') } })
@@ -70,21 +71,154 @@ async function fixture(t: TestContext) {
     await app.stop()
     rmSync(root, { recursive: true, force: true })
   })
-  const request = (endpoint: string) => async (data: Record<string, unknown>, status = 200, main = true) => {
+  const request = (endpoint: string, token = admin) => async (data: Record<string, unknown>, status = 200, main = true) => {
     const response = await fetch('http://127.0.0.1:' + port + endpoint, {
       method: 'POST', body: JSON.stringify({ key, ...data }),
-      headers: { authorization: 'Bearer ' + admin, 'content-type': 'application/json', ...(main ? { 'x-faro-companion': proof } : {}) },
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', ...(main ? { 'x-faro-companion': proof } : {}) },
     })
     assert.equal(response.status, status)
     assert.equal(response.headers.get('cache-control'), 'no-store')
-    return await response.json() as { text?: string; ready?: boolean }
+    return await response.json() as { text?: string; partial?: string; ready?: boolean }
   }
   const direct = (body: Record<string, unknown>, signal = new AbortController().signal) => companionSpeech(app, id, { key, ...body }, signal)
   const voice = (route: 'speak' | 'transcribe', body: object, signal?: AbortSignal) => fetch('http://127.0.0.1:' + port + '/api/voice/' + route, {
     method: 'POST', headers: { authorization: 'Bearer ' + admin, 'content-type': 'application/json' }, body: JSON.stringify(body), signal,
   })
-  return { app, id, key, lock, send: request(path), chat: request('/api/voice/local/live'), direct, model, weights, voice }
+  const pair = (name: string) => auth.completePairing({ secret: auth.startPairing('direct').secret, name, platform: 'ios' }, name, host)
+  const preview = (token: string) => (data: Record<string, unknown>, status = 200) =>
+    request('/api/voice/preview', token)(data, status, false)
+  return { app, id, key, lock, send: request(path), chat: request('/api/voice/local/live'), direct, model, weights, voice, pair, preview, request, auth, path }
 }
+
+test('a voice preview accepts only paired clients or a server base, never panel credentials or room IDs', async t => {
+  const f = await fixture(t)
+  const start = { op: 'start', seq: 0 }
+  const { token } = f.pair('phone')
+  const phone = f.preview(token)
+  await f.preview('invalid')(start, 401)
+  await f.preview(admin)(start, 403)
+  await f.request('/api/voice/preview')(start, 403, true)
+  await f.request(f.path, token)({ start: true }, 403, true)
+  await f.request('/api/voice/local/live', token)({ start: true }, 403, true)
+  await phone({ ...start, conversationId: f.id }, 403)
+  for (const extra of [{ id: f.id }, { owner: 'base' }, { key: '' }, { seq: -1 }, { op: 'other' }, { pcm: pcm(1) }])
+    await phone({ ...start, ...extra }, 400)
+  await phone({ op: 'pcm', seq: 1, pcm: pcm(12) }, 413)
+  assert.deepEqual(await phone(start), { ready: false })
+  f.app.media.chooseStt('groq')
+  assert.deepEqual(await phone(start), { ready: false })
+})
+
+test('paired audio remains bound to its device and sequence, including when every caller uses the same key', boxed, async t => {
+  const f = await fixture(t)
+  writeFileSync(f.weights, 'ok')
+  const phone = f.preview(f.pair('phone').token), tablet = f.preview(f.pair('tablet').token)
+  const start = { op: 'start', seq: 0 }
+  const packet = { op: 'pcm', seq: 1, pcm: pcm(6) }
+  const finish = { op: 'finish', seq: 2 }
+  assert.deepEqual(await f.send({ start: true }), { ready: true })
+  assert.deepEqual(await phone(start), { ready: false })
+  await phone({ op: 'cancel', seq: 1 })
+  assert.ok((await f.send({ pcm: pcm(12), final: true })).text?.endsWith('/6144'))
+  await f.send({ stop: true })
+  assert.deepEqual(await phone(start), { ready: true })
+  assert.deepEqual(await tablet(start), { ready: false })
+  assert.deepEqual(await f.send({ start: true }), { ready: false })
+  await f.chat({ stop: true })
+  await tablet(packet, 409)
+  await tablet({ op: 'cancel', seq: 1 })
+  await phone({ ...packet, key: randomUUID() }, 409)
+  await phone({ ...packet, seq: 2 }, 409)
+  await phone(packet)
+  f.lock(true)
+  await phone(packet, 409)
+  await tablet(finish, 409)
+  const answer = await phone(finish)
+  assert.ok(answer.text?.endsWith('/3072'))
+  f.lock(false)
+  await phone(finish, 409)
+  assert.deepEqual(await tablet(start), { ready: true })
+  await phone({ op: 'cancel', seq: 3 })
+  await tablet({ ...packet, pcm: 'AA==' }, 400)
+  await tablet(packet, 409)
+  assert.deepEqual(await f.chat({ start: true }), { ready: true })
+  await f.chat({ stop: true })
+  assert.equal(f.app.conversations.messages(f.id).length, 0)
+  assert.deepEqual(readdirSync(f.model), ['tokens.txt'])
+})
+
+test('a server base needs no desktop session and passes the full prefix for the client’s sensitive-input check', boxed, async t => {
+  const f = await fixture(t, 'server')
+  writeFileSync(f.weights, 'ok')
+  assert.equal(f.app.realMac, false)
+  const base = f.preview(admin)
+  const other = f.preview(f.pair('tablet').token)
+  assert.deepEqual(await base({ op: 'start', seq: 0 }), { ready: true })
+  await base({ op: 'pcm', seq: 1, pcm: Buffer.alloc(6400, 12).toString('base64') })
+  await base({ op: 'pcm', seq: 2, pcm: Buffer.alloc(6400, 12).toString('base64') })
+  let partial: string | undefined
+  let seq = 3
+  while (!partial && seq < 35) {
+    await new Promise(r => setTimeout(r, 10))
+    const read = { op: 'pcm', seq: seq++, pcm: 'AAA=' }
+    await other(read, 409)
+    partial = (await base(read)).partial
+  }
+  assert.equal(partial, 'prefix ' + 'long '.repeat(60) + 'tail')
+  assert.deepEqual(await base({ op: 'finish', seq }), { text: partial })
+  assert.equal(f.app.conversations.messages(f.id).length, 0)
+})
+
+test('preview shutdown drops buffered speech on revocation, disconnect, pause and base shutdown', boxed, async t => {
+  const f = await fixture(t)
+  writeFileSync(f.weights, 'ok')
+  const first = f.pair('first'), second = f.pair('second')
+  const start = { op: 'start', seq: 0 }
+  const cancelled = new AbortController()
+  const cold = previewDictation(f.app, first.device.id, { ...start, key: f.key }, cancelled.signal)
+  cancelled.abort()
+  await assert.rejects(cold, { status: 409 })
+  const next = f.preview(second.token)
+  assert.deepEqual(await f.preview(first.token)(start), { ready: true })
+  f.auth.revoke(first.device.id)
+  await f.preview(first.token)({ op: 'finish', seq: 1 }, 401)
+  assert.deepEqual(await next(start), { ready: true })
+  await f.request('/api/pause')({ paused: true })
+  await f.request('/api/pause')({ paused: false })
+  await next({ op: 'finish', seq: 1 }, 409)
+  assert.deepEqual(await next(start), { ready: true })
+  await next({ op: 'pcm', pcm: pcm(6), seq: 1 })
+  f.app.runtime.stopAll()
+  await next({ op: 'finish', seq: 2 }, 409)
+  await next(start, 409)
+})
+
+test('a paired take cannot overlap another packet, outlive a cancellation or retain an idle worker', boxed, async t => {
+  const f = await fixture(t)
+  writeFileSync(f.weights, 'ok')
+  const { device } = f.pair('phone')
+  const call = (op: string, seq: number, samples?: string) =>
+    previewDictation(f.app, device.id, { op, seq, key: f.key, ...(samples ? { pcm: samples } : {}) }, new AbortController().signal)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    assert.deepEqual(await call('start', 0), { ready: true })
+    const first = call('pcm', 1, pcm(6))
+    await assert.rejects(call('pcm', 2, pcm(6)), { status: 409 })
+    await first
+    const late = assert.rejects(call('finish', 2), { status: 409 })
+    await call('cancel', 3)
+    await late
+    assert.deepEqual(await call('start', 0), { ready: true })
+    t.mock.timers.tick(19_000)
+    await call('pcm', 1, pcm(1))
+    t.mock.timers.tick(19_000)
+    await call('pcm', 2, pcm(1))
+    t.mock.timers.tick(20_001)
+    await assert.rejects(call('finish', 3), { status: 409 })
+    assert.deepEqual(await f.direct({ start: true }), { ready: true })
+    await f.direct({ stop: true })
+  } finally { t.mock.timers.reset() }
+})
 
 test('panel speech requires Electron main, an unlocked private session and verified local weights', async t => {
   const f = await fixture(t)
@@ -282,4 +416,35 @@ test('closing the client while a reading is prepared cancels that synthesis', { 
   controller.abort()
   await assert.rejects(response, { name: 'AbortError' })
   await stopped.promise
+})
+
+test('foreground prepares an empty worker and successive paired takes never share a decoder', boxed, async t => {
+  const f = await fixture(t)
+  const model = localStt(f.app, undefined, 'parakeet')
+  const state = model as unknown as { liveStandby?: { child: { pid: number; killed: boolean } }; priming?: Promise<void> }
+  writeFileSync(f.weights, 'ok')
+  const { token } = f.pair('phone')
+  const phone = f.preview(token)
+  await f.request('/api/presence', token)({ reason: 'foreground', at: new Date().toISOString() }, 200, false)
+  await state.priming
+  const first = state.liveStandby?.child
+  assert.ok(first?.pid)
+  await model.prepareLive()
+  assert.equal(state.liveStandby?.child, first)
+  const dictate = async () => {
+    assert.deepEqual(await phone({ op: 'start', seq: 0 }), { ready: true })
+    await phone({ op: 'pcm', seq: 1, pcm: pcm(6) })
+    return (await phone({ op: 'finish', seq: 2 })).text
+  }
+  assert.equal(await dictate(), first.pid + '/3072')
+  await state.priming
+  const second = state.liveStandby?.child
+  assert.ok(second?.pid && first.killed)
+  assert.notEqual(second.pid, first.pid)
+  assert.equal(await dictate(), second.pid + '/3072')
+  await state.priming
+  const unused = state.liveStandby?.child
+  assert.ok(unused?.pid)
+  model.releaseStandby()
+  assert.ok(unused.killed)
 })

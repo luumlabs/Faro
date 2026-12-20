@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as turn } from 'node:timers/promises'
-import { ChatDictation } from '../src/chat-dictation.ts'
+import { ChatDictation } from '../../shared/chat-dictation.ts'
 
 const key = randomUUID()
 const talk = (frames = 1) => Buffer.alloc(1280 * frames, 49)

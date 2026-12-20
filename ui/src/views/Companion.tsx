@@ -40,6 +40,9 @@ export function Companion() {
   const [error, setError] = useState('')
   const [mark, setMark] = useState<number | null>(null)
   const [pending, setPending] = useState(0)
+  // The HTTP acknowledgement can beat the run event. Hold the working indicator
+  // across that gap, but never count a lost event as a permanently running task.
+  const [awaiting, setAwaiting] = useState('')
   const [status, setStatus] = useState<'idle' | 'stopping' | 'stopped' | 'stopFailed'>('idle')
   const generation = useRef(0)
   const accepting = useRef(false)
@@ -62,7 +65,16 @@ export function Companion() {
   }, [id, messages, running, draft, failure, latest])
   const online = useStore(s => s.ready && s.conn === 'online' ? s.connectionEpoch : null)
   const ready = !!id && online !== null && !!messages && !unavailable
-  const busy = running || pending > 0 || !!messages?.some(m => m.queued)
+  const busy = running || pending > 0 || !!awaiting || !!messages?.some(m => m.queued)
+  useEffect(() => {
+    if (!awaiting || pending) return
+    if (running || latest?.requestId === awaiting || !ready) {
+      setAwaiting('')
+      return
+    }
+    const timeout = setTimeout(() => setAwaiting(''), 1500)
+    return () => clearTimeout(timeout)
+  }, [awaiting, pending, ready, running, latest])
   const blocked = changed || !ready || paused || review || status === 'stopping' || status === 'stopFailed'
   const voice = useScreenMedia({ id, guide: mode === 'guide', busy, onPhrase: text => send(text, true), onError: setError,
     onInput: () => reply.cancel(),
@@ -70,6 +82,7 @@ export function Companion() {
       generation.current++
       accepting.current = false
       setPending(0)
+      setAwaiting('')
       setMark(null)
     },
   })
@@ -180,6 +193,7 @@ export function Companion() {
     accepting.current = false
     setMark(null)
     setPending(0)
+    setAwaiting('')
     setError('')
   }, [endMedia])
   // Minimize a voice conversation without losing the microphone. Never hide display sharing.
@@ -246,11 +260,12 @@ export function Companion() {
     setPending(n => n + 1)
     setMark(null)
     const requestId = crypto.randomUUID()
+    if (!busy) setAwaiting(requestId)
     reply.arm(byVoice ? requestId : undefined)
     try {
       await command('send', { text, requestId, companion: mode, speed })
     } catch {
-      if (mine === generation.current) { endMedia(); setError(t('quick.screenRetry')) }
+      if (mine === generation.current) { setAwaiting(''); endMedia(); setError(t('quick.screenRetry')) }
     } finally {
       if (mine === generation.current) setPending(n => n - 1)
     }
@@ -274,7 +289,7 @@ export function Companion() {
     : reply.speaking ? t('quick.speaking')
     : voice.micStarting ? t('quick.startMic')
     : voice.connecting ? (voice.picture === 'offered' ? '' : t('quick.startStream'))
-    : busy ? view.line?.text || t('quick.stopHelp')
+    : busy ? view.line?.text || t('quick.screenWorking')
     : voice.transcribing ? t('quick.screenWriting')
     : voice.segmented ? t('quick.screenListening')
     : voice.listening ? t(voice.cloud ? 'quick.cloudMic' : 'quick.liveMic')
@@ -293,27 +308,31 @@ export function Companion() {
   useLayoutEffect(() => {
     if (entry || !compact) field.current?.focus()
   }, [entry, compact])
+  const liveLabel = t(voice.active ? 'quick.stopSharing' : voice.connecting ? 'quick.cancelVideo' : 'quick.shareTitle')
+  const shortStatus = busy ? t('quick.screenWorking') : error || stopped || view.failed ? line
+    : answer ? t('quick.screenAnswer') : t('quick.screenActive')
+  const expandLabel = [line || shortStatus, t('quick.expand')].join(' · ')
   const micLabel = t(reply.speaking ? 'quick.interruptReply' : voiceActive ? 'quick.mute' : 'quick.screenMic')
   const speakerLabel = t(reply.audible ? 'quick.muteReply' : 'quick.enableReply')
   const speaker = localReply && <button className="os-icon os-talkback" type="button" aria-label={speakerLabel}
     title={speakerLabel} aria-pressed={reply.audible} onClick={reply.toggle}><ChatIcon name="listen" size={17} /></button>
   const micButton = <button type="button" className="os-icon os-mic" disabled={blocked || voice.connecting} aria-label={micLabel} title={micLabel}
     aria-pressed={voiceActive} aria-keyshortcuts="Meta+D" onClick={mic}>
-    {voiceActive && !compact && !reply.speaking ? <span className="os-wave">{[8, 15, 22, 12, 8].map((h, i) => <i key={i} style={{ height: 4 + h * voice.level }} />)}</span> : <ChatIcon name="mic" size={18} />}
+    {voiceActive && !compact && !reply.speaking ? <span className="os-wave">{[7, 12, 17, 10, 7].map((h, i) => <i key={i} style={{ height: 3 + h * voice.level }} />)}</span> : <ChatIcon name="mic" size={17} />}
   </button>
 
   return (
     <main ref={panel} className="onscreen" aria-label={t('quick.screen')} data-compact={compact || undefined} data-entry={entry || undefined}>
       <header>
-        {entry ? <Coast ready={ready} /> : <Lighthouse size={36} lit={ready} working={busy || reply.speaking} />}
+        {entry ? <Coast ready={ready} /> : <Lighthouse size={28} lit={ready} working={busy || reply.speaking} />}
         {entry ? <div className="os-space" /> : compact ? (
           <>
-            <button className="os-summary" title={t('quick.expand')} onClick={() => setCompact(false)}
-              aria-label={voiceActive ? [line, t('quick.expand')].join(' · ') : undefined}>
+            <button className="os-summary" title={expandLabel} onClick={() => setCompact(false)}
+              aria-label={expandLabel}>
               {voiceActive ? <span className="os-wave" data-speaking={reply.speaking || undefined} data-busy={busy || undefined}>
                 {[6, 12, 18, 10, 16, 8, 4].map((h, i) => <i key={i} style={{ height: 3 + h * (reply.speaking || busy ? 1 : voice.level), animationDelay: -i * 119 + 'ms' }} />)}
-              </span> : <span>{busy || error || stopped ? line : t('quick.screenActive')}</span>}
-              <ChatIcon name="expand" size={15} />
+              </span> : <span role="status">{shortStatus}</span>}
+              <ChatIcon name="expand" size={13} />
             </button>
             {speaker}
             {!incompatible && micButton}
@@ -326,11 +345,19 @@ export function Companion() {
                   onClick={() => choose(m)}>{t(m === 'guide' ? 'quick.guide' : 'quick.act')}</button>)}
             </div>
             <div className="os-space" />
-            <button className="os-live" aria-pressed={voice.active} disabled={blocked && !voice.active}
-              title={t(voice.active ? 'quick.stopSharing' : voice.connecting ? 'quick.cancelVideo' : 'quick.shareTitle')} onClick={() => {
+            <button className="os-live" aria-label={liveLabel}
+              aria-pressed={voice.active} disabled={blocked && !voice.active}
+              title={liveLabel} onClick={() => {
                 setStatus('idle')
                 voice.share()
-              }}><i />{t(voice.active ? 'quick.sharing' : voice.connecting ? 'quick.cancelVideo' : 'quick.share')}</button>
+              }}>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+                <rect x="2" y="3" width="16" height="11.5" rx="2.5" />
+                <path d="M10 14.5v2.8m-4 0h8" />
+                {voice.active && <circle cx="10" cy="8.8" r="2.5" stroke="none" fill="var(--mark-beam)" />}
+              </svg>
+              <span>{t(voice.active ? 'quick.sharing' : voice.connecting ? 'quick.cancelVideo' : 'quick.share')}</span>
+            </button>
             {mode === 'act' && <select aria-label={t('quick.speed')} title={t('quick.speed')} value={speed} onChange={e => setSpeed(e.target.value)}>
               <option value="slow">{t('quick.slow')}</option>
               <option value="normal">{t('quick.normal')}</option>
@@ -340,7 +367,7 @@ export function Companion() {
         )}
         {showStop && <button className="os-icon os-stop" aria-label={t('quick.stopScreen')} title={t('quick.stopScreen')} onClick={stop}><ChatIcon name="stop" size={16} /></button>}
         {!compact && !incompatible && <button className="os-icon" aria-label={t('quick.collapse')} title={t('quick.collapse')} onClick={minimize}><ChatIcon name="collapse" size={17} /></button>}
-        <button className="os-icon" aria-label={t('quick.endScreen')} title={t('quick.endScreen')} onClick={() => { invalidate(); void command('close').catch(() => {}) }}><ChatIcon name="close" size={18} /></button>
+        <button className="os-icon" aria-label={t('quick.endScreen')} title={t('quick.endScreen')} onClick={() => { invalidate(); void command('close').catch(() => {}) }}><ChatIcon name="close" size={17} /></button>
       </header>
       <div hidden={compact && !entry}>
         {incompatible && <section className="os-consent os-models" aria-live="polite">
@@ -418,7 +445,7 @@ export function Companion() {
 /** Small hand-painted vignette. The coast is drawn in short exposures, then only the lantern turns. */
 function Coast({ ready }: { ready: boolean }) {
   return <div className="os-coast" aria-hidden="true">
-    <Lighthouse size={37} lit={ready} />
+    <Lighthouse size={29} lit={ready} />
     <svg viewBox="0 0 60 42" fill="none" stroke="currentColor" strokeLinecap="round">
       <path pathLength="1" d="M2 36q6 .7 11-.2l7-1.8 4 .6 3-1 4 .8 4-.3 5 1.4 6 .7 9-.5M8 38h8l5-.9 9 .8 7-.2 9 .9" />
       <path pathLength="1" d="M12 36l10-1 4 .9 6-1 8 1.6M20 40l7-.8 5 .4 4-.2" opacity=".6" />

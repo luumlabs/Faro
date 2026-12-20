@@ -114,6 +114,16 @@ test('every helper main launches from the bundle asks whether the bundle is stil
   assert.ok(setup.indexOf('placeIntact()', at("components(), 'Faro Validation.app'")) < at("spawn(join(fixture"), 'before the validation app')
 })
 
+test('Quick can stay on blur without stealing focus or coming back after an explicit dismissal', () => {
+  const channels = new Map(doors().map(d => [d.channel, d.code.join('\n')]))
+  assert.match(channels.get('faro:quickWorking')!, /if \(isQuickPanel\(e\) && typeof working === 'boolean'\) quickWorking = working/)
+  assert.doesNotMatch(channels.get('faro:quickWorking')!, /\.(show|focus)\(|showQuick\(/)
+  const quick = main.slice(main.indexOf('function createQuick('), main.indexOf('function showQuick('))
+  assert.match(quick, /on\('blur', \(\) => \{\s*if \(!quickWorking && quickMicrophonePrompt !== q && !q.webContents.isDevToolsOpened\(\)\) q.hide\(\)/)
+  assert.match(channels.get('faro:quickHide')!, /if \(isQuickPanel\(e\)\) quick\?\.hide\(\)/)
+  assert.match(main, /function toggleQuick\(\) \{\s*if \(quick && !quick.isDestroyed\(\) && quick.isVisible\(\)\) quick.hide\(\)/)
+})
+
 test('voice focus belongs to visible Faro windows and only peers receive a payload-free cancellation', () => {
   const focus = doors().find(d => d.channel === 'faro:claimVoice')?.code.join('\n')
   assert.ok(focus)

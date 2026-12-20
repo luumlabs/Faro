@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { WebSocket } from 'ws'
-import type { ChatMessage, ChatRequest } from '../src/providers/types.ts'
+import type { ChatMessage, ChatRequest, ModelInfo } from '../src/providers/types.ts'
 import { until } from './support/wait.ts'
 
 process.env.FARO_SECRETS = 'file'
@@ -129,6 +129,65 @@ test('a desktop renderer cannot post, change mode or steer a panel through ordin
   await f.http(f.path + '/stop', {}, ADMIN, 'POST', 200, '')
   assert.equal(f.app.conversations.messages(f.id).length, 0)
   assert.equal(f.requests.length, 0)
+})
+
+test('live panel auto effort stays responsive across tool calls without changing the chat or explicit choices', async t => {
+  const f = await fixture(t, false)
+  const warm = t.mock.method(f.app.memory, 'warm', async () => {})
+  const info: ModelInfo = { id: 'fake', tools: true, vision: false, reasoningLevels: ['off', 'low', 'high'], reasoningDefault: 'high' }
+  t.mock.method(f.app.providers, 'models', async () => [info])
+  f.script.push(reply(call('mac_ui')))
+  await f.send('guide')
+  await f.done()
+  assert.deepEqual(f.requests.map(r => r.reasoning), ['low', 'low'])
+  assert.equal(warm.mock.callCount(), 0)
+  assert.equal(f.app.agents.get(f.agent.id).reasoning, 'auto')
+  f.app.runtime.send(f.main, { source: 'mac', text: 'Hola' })
+  await until(() => !f.app.runtime.isRunning(f.main))
+  assert.equal(f.requests.at(-1)?.reasoning, 'high')
+  assert.ok(warm.mock.callCount() > 0)
+
+  const check = async (mode: 'guide' | 'act', expected: 'high' | 'off') => {
+    const before = f.requests.length
+    await f.send(mode)
+    await f.done()
+    assert.deepEqual(f.requests.slice(before).map(r => r.reasoning), [expected])
+  }
+  for (const reasoning of ['high', 'off'] as const) {
+    f.app.agents.update(f.agent.id, { reasoning })
+    await check('act', reasoning)
+  }
+  f.app.agents.update(f.agent.id, { reasoning: 'auto' })
+  info.reasoningDefault = 'off'
+  await check('guide', 'off')
+  info.reasoningDefault = 'high'
+  info.reasoningLevels = ['off', 'high']
+  await check('act', 'high')
+})
+
+test('a live instruction skips chat burst delays and the balanced action pause is still interruptible', async t => {
+  const f = await fixture(t, false)
+  f.app.db.setSetting('turn.burstMs', 1200)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const send = () => f.app.runtime.sendCompanion(f.id, 'Abre TextEdit', crypto.randomUUID(), { mode: 'act', speed: 'normal' })
+    f.script.push(reply(open()), reply(), reply(open()))
+    send()
+    await until(() => f.requests.length === 1)
+    const opens = () => f.helper.filter(c => c.cmd === 'open').length
+    t.mock.timers.tick(149)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    assert.equal(opens(), 0)
+    t.mock.timers.tick(1)
+    await f.done()
+    assert.equal(opens(), 1)
+    send()
+    await until(() => f.requests.length === 3)
+    f.app.runtime.stop(f.id)
+    t.mock.timers.tick(150)
+    await f.done()
+    assert.equal(opens(), 1)
+  } finally { t.mock.timers.reset() }
 })
 
 test('private guide reads only the front window, converts Retina coordinates and cannot acquire action tools', async t => {
@@ -903,4 +962,15 @@ test('a fifth connection remains selectable even when the earlier catalogs could
   assert.equal(alternatives.length, 24)
   assert.deepEqual(new Set(alternatives.slice(0, 5).map((m: { provider: string }) => m.provider)), new Set(connected))
   assert.equal(f.requests.length, 0)
+})
+
+test('a spoken question can underline an observed label without clicking it or trusting a model-supplied width', async t => {
+  const f = await fixture(t, false)
+  const events = await f.connect()
+  f.script.push(reply(call('mac_ui', {})), reply(call('mac_point', { element: 12, kind: 'underline', label: '¿Este documento?' })))
+  await f.send('guide')
+  await f.done()
+  await until(() => events.some(e => e.type === 'run.finished'))
+  assert.deepEqual(events.filter(e => e.type === 'companion.point').map(e => [e.kind, e.x, e.y, e.width, e.label]),
+    [['underline', -574, 224, 52, '¿Este documento?']])
 })

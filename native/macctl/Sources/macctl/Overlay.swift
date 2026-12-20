@@ -61,30 +61,44 @@ enum Ink {
 /// on any app. A click opens a ring that spreads and fades.
 final class AgentCursorView: NSView {
     private let nib = CAShapeLayer()
+    private let halo = CAShapeLayer()
     private let seal = CAShapeLayer()
+    private var glide: CursorGlide?
+    private var link: CADisplayLink?
+    private var began: CFTimeInterval = 0
+    private var stampOnArrival = false
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = false
-        // The ring sits under the pointer and starts hidden; it is only animated on a click.
+        // A pale edge keeps the warm ring visible over both dark and amber surfaces.
+        halo.strokeColor = Ink.paper.cgColor
+        halo.lineWidth = 4
         seal.strokeColor = Ink.lamp.cgColor
-        seal.fillColor = .clear
-        seal.lineWidth = 1.5
-        seal.opacity = 0
-        layer?.addSublayer(seal)
+        seal.lineWidth = 2
+        for ring in [halo, seal] {
+            ring.fillColor = .clear
+            ring.opacity = 0
+            layer?.addSublayer(ring)
+        }
         nib.fillColor = Ink.lamp.cgColor
         nib.strokeColor = Ink.paper.cgColor
-        nib.lineWidth = 1.4
+        nib.lineWidth = 1.8
         nib.lineJoin = .round
         nib.shadowColor = NSColor.black.cgColor
-        nib.shadowOpacity = 0.28
+        nib.shadowOpacity = 0.5
         nib.shadowOffset = CGSize(width: 0, height: -1)
         nib.shadowRadius = 2
         layer?.addSublayer(nib)
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        for shape in [nib, halo, seal] { shape.contentsScale = window?.backingScaleFactor ?? 1 }
+    }
 
     /// The side of the square panel the pointer lives in, and where its tip is inside it (from the top-left corner):
     /// room all around the tip for the ring to open without being cut by the panel's edge.
@@ -112,38 +126,96 @@ final class AgentCursorView: NSView {
         nib.frame = bounds
         nib.path = nibPath
         // The ring is its own small square centred on the tip, so it grows from the point of the action.
-        seal.frame = CGRect(x: Self.tip - 12, y: Self.box - Self.tip - 12, width: 24, height: 24)
-        seal.path = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: 24, height: 24), transform: nil)
+        for ring in [halo, seal] {
+            ring.frame = CGRect(x: Self.tip - 12, y: Self.box - Self.tip - 12, width: 24, height: 24)
+            ring.path = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: 24, height: 24), transform: nil)
+        }
         CATransaction.commit()
     }
 
-    /// A ring that spreads and fades where the pointer presses (no focus, no system pointer).
-    func stamp() {
-        let grow = CABasicAnimation(keyPath: "transform.scale")
-        grow.fromValue = 0.35
-        grow.toValue = 1.7
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0.75
-        fade.toValue = 0
-        for (animation, key) in [(grow, "stamp.grow"), (fade, "stamp.fade")] {
-            animation.duration = 0.42
-            animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            seal.add(animation, forKey: key)
+    /// Run only during a move. Neither input dispatch nor the user's pointer waits for the visual.
+    func move(to origin: CGPoint, pressed: Bool, animate: Bool) {
+        guard let window else { return }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        // A control can be located first and then pressed before the first frame is drawn.
+        if animate, !reduceMotion, glide?.destination == origin {
+            stampOnArrival = stampOnArrival || pressed
+            return
         }
-        seal.opacity = 0
+        cancelMove()
+        guard animate, let next = CursorGlide(from: window.frame.origin, to: origin, reduceMotion: reduceMotion) else {
+            window.setFrameOrigin(origin)
+            if pressed { stamp() }
+            return
+        }
+        glide = next
+        stampOnArrival = pressed
+        began = CACurrentMediaTime()
+        let clock = window.displayLink(target: self, selector: #selector(frameTick(_:)))
+        link = clock
+        clock.add(to: .main, forMode: .common)
+    }
+
+    @objc private func frameTick(_ clock: CADisplayLink) {
+        guard clock === link else { return }
+        guard let window, window.isVisible, let glide else { cancelMove(); return }
+        let elapsed = clock.targetTimestamp - began
+        window.setFrameOrigin(glide.position(after: elapsed))
+        if elapsed >= glide.duration {
+            let pressed = stampOnArrival
+            cancelMove()
+            if pressed { stamp() }
+        }
+    }
+
+    func cancelMove() {
+        link?.invalidate()
+        link = nil
+        glide = nil
+        stampOnArrival = false
+        halo.removeAllAnimations()
+        seal.removeAllAnimations()
+    }
+
+    /// The ring always opens at the final tip, never over another control on the way there.
+    private func stamp() {
+        let grow = CABasicAnimation(keyPath: "transform.scale")
+        grow.fromValue = 0.4
+        grow.toValue = 1.6
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.94
+        fade.toValue = 0
+        let pulse = CAAnimationGroup()
+        pulse.animations = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? [fade] : [grow, fade]
+        pulse.duration = 0.42
+        grow.duration = pulse.duration
+        fade.duration = pulse.duration
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        for ring in [halo, seal] { ring.add(pulse, forKey: "stamp") }
     }
 }
 
 @MainActor
 enum Overlay {
-    private static var actionPoint: (point: CGPoint, pid: pid_t, window: CGWindowID, conversation: String?, at: Date, pressed: Bool, sequence: Int)?
+    private static var actionPoint: (point: CGPoint, pid: pid_t, window: CGWindowID?, conversation: String?, at: Date, pressed: Bool, sequence: Int)?
     private static var actionSequence = 0
 
     /// The agent's pointer only, tied to the exact window. Never the owner's system pointer or desktop pixels.
-    static func record(_ point: CGPoint?, pid: pid_t, window: CGWindowID?, conversation: String?, pressed: Bool = false) {
-        guard let point, let window else { actionPoint = nil; return }
+    static func record(_ point: CGPoint?, pid: pid_t, window: CGWindowID?, conversation: String?) -> Int {
         actionSequence += 1
-        actionPoint = (point, pid, window, conversation, Date(), pressed, actionSequence)
+        actionPoint = point.map { ($0, pid, window, conversation, Date(), false, actionSequence) }
+        pointAt(point)
+        return actionSequence
+    }
+
+    /// An asynchronous delivery may finish after another step took over. Never flash its target or
+    /// re-resolve the window after a click removed the very control that was pressed.
+    static func pressed(_ sequence: Int) {
+        guard let target = actionPoint, target.sequence == sequence, Flags.shared.active,
+              !Flags.shared.abortRequested, !Session.personHasControl, !Guard.locked else { return }
+        actionSequence += 1
+        actionPoint = (target.point, target.pid, target.window, target.conversation, Date(), true, actionSequence)
+        pointAt(target.point, pressed: true)
     }
 
     static func liveCursor(pid: pid_t, window: CGWindowID, bounds: CGRect, conversation: String) -> JSON {
@@ -261,38 +333,28 @@ enum Overlay {
     }
 
     /// The agent's cursor glides to `point` (global coordinates), where it is about to act.
-    static func pointAt(_ point: CGPoint?) {
-        guard let point, Flags.shared.active, !Guard.locked else { return }
+    private static func pointAt(_ point: CGPoint?, pressed: Bool = false) {
+        guard let point, Flags.shared.active, !Guard.locked,
+              let display = NSScreen.screens.first(where: { cocoa($0.frame).contains(point) }) else {
+            hideCursor()
+            return
+        }
         if cursor == nil {
             let side = AgentCursorView.box
             let c = panel(NSRect(x: 0, y: 0, width: side, height: side), clickThrough: true)
             c.contentView = AgentCursorView(frame: NSRect(x: 0, y: 0, width: side, height: side))
             cursor = c
         }
-        guard let cursor else { return }
+        guard let cursor, let view = cursor.contentView as? AgentCursorView else { return }
         if cursor.windowNumber > 0 {
             cursorLock.lock()
             cursorWindowNumber = UInt32(cursor.windowNumber)
             cursorLock.unlock()
         }
         let origin = cocoa(CGRect(x: point.x - AgentCursorView.tip, y: point.y - AgentCursorView.tip, width: AgentCursorView.box, height: AgentCursorView.box)).origin
-        if !cursor.isVisible {
-            cursor.setFrameOrigin(origin)
-            cursor.orderFrontRegardless()
-            return
-        }
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.16
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            cursor.animator().setFrameOrigin(origin)
-        }
-    }
-
-    /// The agent acts here: its pointer lands and the ring opens, without touching the person's pointer.
-    static func tap(_ point: CGPoint?) {
-        pointAt(point)
-        guard cursor?.isVisible == true, let view = cursor?.contentView as? AgentCursorView else { return }
-        view.stamp()
+        // Don't cross a gap between monitors or animate along an unrelated display.
+        view.move(to: origin, pressed: pressed, animate: cursor.isVisible && cursor.screen == display)
+        if !cursor.isVisible { cursor.orderFrontRegardless() }
     }
 
     static func hide() {
@@ -308,6 +370,11 @@ enum Overlay {
                 }
             })
         }
+        hideCursor()
+    }
+
+    private static func hideCursor() {
+        (cursor?.contentView as? AgentCursorView)?.cancelMove()
         cursor?.orderOut(nil)
         cursorLock.lock()
         cursorWindowNumber = nil

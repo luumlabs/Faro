@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as turn } from 'node:timers/promises'
-import { LocalPartials } from '../src/companion-partials.ts'
+import { LocalPartials } from '../../shared/companion-partials.ts'
 import type { SpeechEvent } from '../src/companion-gemini.ts'
 
 const pcm = (frames: number, value = 1000) => {

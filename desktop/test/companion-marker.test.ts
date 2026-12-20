@@ -130,3 +130,14 @@ test('stale loads, errors and expiry cannot revive an old marker or clear its su
   assert.ok(windows[4]!.destroyed)
   assert.deepEqual(screen.eventNames(), [])
 })
+
+test('underlines fit their target, clip at monitor edges and keep text inert', t => {
+  const { marker, windows } = fixture(t)
+  const line = { x: primary.x + 10, y: primary.y + 30, kind: 'underline', width: 90, label: '<button>Which one?</button>' }
+  assert.equal(marker.show(line), true)
+  const pane = windows.at(-1)!
+  assert.match(pane.html, /M -10 1 Q 17.5 3 45 0/)
+  assert.ok(pane.html.includes('&lt;button&gt;Which one?&lt;/button&gt;'))
+  assert.ok(!pane.html.includes('<circle r='))
+  for (const width of [0, -5, Infinity, NaN, 281, null, '90']) assert.equal(marker.show({ ...line, width }), false)
+})

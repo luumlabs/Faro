@@ -2,7 +2,7 @@
 // With the additional terms under section 7 of the license in NOTICE.md, at the root of the repository.
 import { app, BrowserWindow, crashReporter, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, safeStorage, screen, session, shell, systemPreferences, Tray, type MenuItemConstructorOptions, type WebContents, type WebFrameMain } from 'electron'
 import { execFile, spawn } from 'node:child_process'
-import { CHAT_SPEECH_PATH, ChatDictation } from './chat-dictation'
+import { CHAT_SPEECH_PATH, ChatDictation } from '../../shared/chat-dictation.ts'
 import { CompanionWindow } from './companion-window'
 import { armQuitWatchdog } from './quit-watchdog'
 import { join } from 'node:path'
@@ -162,6 +162,7 @@ let keepAwake: KeepAwake | undefined
 let win: BrowserWindow | undefined
 let quick: BrowserWindow | undefined
 let quickMicrophonePrompt: BrowserWindow | undefined
+let quickWorking = false
 let tray: Tray | undefined
 let quitting = false
 /** Until the app's files are known to be the ones it was built with (whenReady, `files`), no window opens. */
@@ -704,9 +705,9 @@ let unseen = 0
 
 // ── Quick panel (⌥Space) ─────────────────────────────────────────────────────
 
-const QUICK_W = 640
-const QUICK_H = 88
-const QUICK_TALL = 420
+const QUICK_W = 496
+const QUICK_H = 64
+const QUICK_TALL = 372
 const QUICK_KEYS = ['Alt+Space', 'Control+Alt+Space']
 /** The shortcut the person knows (the first one macOS let Faro have); registered only while it is needed. */
 let quickPreferred: string | null = null
@@ -721,8 +722,9 @@ function reducedMotion() {
 }
 
 /**
- * A Spotlight-like panel: frameless, floating over every Space (full-screen apps included), hidden when it
- * loses focus. As an NSPanel it takes the keyboard without bringing Faro forward, so the app the person was
+ * A Spotlight-like panel: frameless, floating over every Space (full-screen apps included). An idle panel
+ * hides on blur. While working, activating the target app must leave the reply visible without reclaiming
+ * the keyboard. As an NSPanel it takes the keyboard without bringing Faro forward, so the app the person was
  * using stays in front (and an agent can read it). It shows the same page as the window, on its `#quick` view.
  */
 function createQuick() {
@@ -758,11 +760,14 @@ function createQuick() {
   logRenderer(quick.webContents, 'quick')
   recoverRenderer(quick)
   lockToUi(quick.webContents, 'quick')
-  quick.on('blur', () => {
-    if (quickMicrophonePrompt !== quick && !quick?.webContents.isDevToolsOpened()) quick?.hide()
-  })
-  quick.on('closed', () => (quick = undefined))
   const q = quick
+  q.on('blur', () => {
+    if (!quickWorking && quickMicrophonePrompt !== q && !q.webContents.isDevToolsOpened()) q.hide()
+  })
+  q.webContents.on('render-process-gone', () => { if (quick === q) quickWorking = false })
+  q.on('closed', () => {
+    if (quick === q) { quickWorking = false; quick = undefined }
+  })
   afterFilesChecked(() => {
     if (!q.isDestroyed()) void q.loadURL(`${uiUrl().split('#')[0]}#quick`)
   })
@@ -783,7 +788,7 @@ function showQuick() {
 }
 
 function toggleQuick() {
-  if (quick && !quick.isDestroyed() && quick.isVisible() && quick.isFocused()) quick.hide()
+  if (quick && !quick.isDestroyed() && quick.isVisible()) quick.hide()
   else showQuick()
 }
 
@@ -1145,6 +1150,9 @@ function registerIpc() {
   ipcMain.on('faro:quickHide', (e) => {
     if (isQuickPanel(e)) quick?.hide()
   })
+  ipcMain.on('faro:quickWorking', (e, working: unknown) => {
+    if (isQuickPanel(e) && typeof working === 'boolean') quickWorking = working
+  })
   // The panel grows downward while a reply streams, and shrinks back to its bar.
   ipcMain.on('faro:quickResize', (e, h: unknown) => {
     if (!isQuickPanel(e) || !quick) return
@@ -1402,7 +1410,7 @@ if (primary) {
     const took: string[] = []
     const mark = (what: string) => took.push(`${what} ${Date.now() - began} ms`)
     // Logging out, restarting or shutting down: macOS says so before it asks the apps to quit (stay-running.ts).
-    const stopMedia = () => { dictation?.close(); void companion?.close() }
+    const stopMedia = () => { dictation?.close(); quick?.hide(); void companion?.close() }
     powerMonitor.on('lock-screen', stopMedia)
     powerMonitor.on('suspend', stopMedia)
     powerMonitor.on('shutdown', () => quitIntent.poweringOff())
