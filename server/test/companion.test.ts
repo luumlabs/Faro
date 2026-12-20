@@ -974,3 +974,67 @@ test('a spoken question can underline an observed label without clicking it or t
   assert.deepEqual(events.filter(e => e.type === 'companion.point').map(e => [e.kind, e.x, e.y, e.width, e.label]),
     [['underline', -574, 224, 52, '¿Este documento?']])
 })
+
+test('on Screen reopens one local dialogue with central memory, never an old action, frame or chat', async t => {
+  const f = await fixture(t)
+  const history = 'companion/history'
+  const room = 'companion/sessions/' + f.id + '/history'
+  await f.http(history, undefined, f.phone, 'GET', 403)
+  await f.http(room, undefined, ADMIN, 'GET', 403, '')
+  await f.http(history, undefined, ADMIN, 'DELETE', 403, '')
+  await f.http('companion/sessions/' + f.main + '/history', undefined, ADMIN, 'GET', 409)
+  f.app.memory.remember({ content: 'En mis informes prefiero títulos color ciruela.', kind: 'preference', pinned: true })
+  f.app.conversations.add(f.main, { source: 'mac', role: 'user', content: 'UNRELATED_MAIN_TEXT' })
+  f.script.push(reply(call('mac_ui')), { role: 'assistant', content: 'Encontré las dos columnas.', reasoning: 'NEVER_COPY_REASONING' })
+  await f.http(f.path + '/messages', { companion: 'guide', text: 'Compara las columnas del jueves.' })
+  await f.done()
+  assert.match(f.requests[0]!.system, /títulos color ciruela/)
+  assert.deepEqual((await f.http(room)).messages, [])
+  const saved = (await f.http(history)).messages
+  assert.deepEqual(saved.map((m: any) => [m.role, m.text]), [['user', 'Compara las columnas del jueves.'], ['assistant', 'Encontré las dos columnas.']])
+  for (const m of saved) {
+    assert.deepEqual(Object.keys(m).sort(), ['at', 'role', 'text'])
+    assert.ok(Number.isFinite(Date.parse(m.at)))
+  }
+  await f.http(f.path, undefined, ADMIN, 'DELETE')
+  const { id } = await f.http('companion/sessions', {})
+  const reopened = 'companion/sessions/' + id + '/history'
+  assert.notEqual(id, f.id)
+  assert.deepEqual((await f.http(reopened)).messages, saved)
+  assert.deepEqual(f.app.conversations.messages(id), [])
+  assert.equal(f.requests.length, 2)
+  assert.equal(f.app.branches.ensureMain(f.agent.id), f.main)
+  await f.http('conversations/' + id + '/messages', { companion: 'guide', text: '¿Y cuál es mayor?' })
+  await until(() => !f.app.runtime.isRunning(id))
+  const next = JSON.stringify(f.requests.at(-1)!.messages)
+  assert.match(next, /columnas del jueves/)
+  assert.match(next, /Encontré las dos columnas/)
+  assert.doesNotMatch(next, /NEVER_COPY_REASONING|UNRELATED_MAIN_TEXT|mac_ui/)
+  assert.deepEqual((await f.http(reopened)).messages, saved)
+  await f.http(room, undefined, ADMIN, 'DELETE', 409)
+  await f.http(reopened, undefined, f.phone, 'DELETE', 403)
+  assert.equal((await f.http(history)).messages.length, 4)
+  assert.deepEqual(await f.http(reopened, undefined, ADMIN, 'DELETE'), { ok: true })
+  await f.http('conversations/' + id + '/messages', { companion: 'act', text: 'Otra vez' }, ADMIN, 'POST', 409)
+  assert.deepEqual(await f.http(reopened, undefined, ADMIN, 'DELETE'), { ok: true })
+  await f.http('conversations/' + id, undefined, ADMIN, 'DELETE')
+  assert.deepEqual(await f.http(history), { messages: [] })
+  assert.equal(f.app.conversations.messages(f.main).length, 1)
+  assert.deepEqual(await f.http(history, undefined, ADMIN, 'DELETE'), { ok: true })
+})
+
+test('on Screen keeps secrets and previous connections out of model context', async t => {
+  const f = await fixture(t)
+  f.script.push({ role: 'assistant', content: 'Tu código de acceso es 875509.' })
+  await f.send('guide')
+  await f.done()
+  const read = async () => (await f.http('companion/history')).messages
+  assert.equal((await read()).length, 1)
+  await f.http(f.path, undefined, ADMIN, 'DELETE')
+  f.app.db.run("UPDATE providers SET updated_at = 'new-account' WHERE id = ?", f.agent.provider)
+  const { id } = await f.http('companion/sessions', {})
+  await f.http('conversations/' + id + '/messages', { companion: 'guide', text: '¿Dónde está el menú?' })
+  await until(() => !f.app.runtime.isRunning(id))
+  assert.doesNotMatch(JSON.stringify(f.requests.at(-1)!.messages), /Mira esta ventana|875509/)
+  assert.equal((await read()).length, 3)
+})

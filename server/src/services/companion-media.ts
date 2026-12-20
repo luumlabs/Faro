@@ -1,3 +1,4 @@
+import { screenHistoryCleared, unlinkScreenHistory } from './companion-history.ts'
 import { stopCompanionSpeech } from './companion-speech.ts'
 import { randomUUID } from 'node:crypto'
 import type { App } from '../app.ts'
@@ -39,6 +40,7 @@ const sessions = new WeakMap<App, Map<string, Stream>>()
 type Destination = Choice & { setup: number; override?: Choice & { setup: number }; revoked?: boolean }
 const destinations = new WeakMap<App, Map<string, Destination>>()
 export function forgetCompanionDestination(app: App, id?: string) {
+  unlinkScreenHistory(app, id)
   if (id === undefined) destinations.delete(app)
   else destinations.get(app)?.delete(id)
 }
@@ -92,7 +94,7 @@ export function companionPowerChanged(app: App) {
 }
 
 function recipient(app: App, id: string) {
-  if (!isCompanion(id) || app.host !== 'app' || !app.realMac || app.runtime.isClosing() || app.runtime.isPaused()) throw unavailable()
+  if (!isCompanion(id) || screenHistoryCleared(app, id) || app.host !== 'app' || !app.realMac || app.runtime.isClosing() || app.runtime.isPaused()) throw unavailable()
   const agent = app.agents.main()
   if (!agent || !agent.tools.includes('mac') || app.db.setting<string[]>('capabilities.disabled', []).includes('mac') ||
       !app.db.get("SELECT 1 FROM conversations WHERE id = ? AND agent_id = ? AND kind = 'chat' AND incognito = 1", id, agent.id)) throw unavailable()
@@ -130,6 +132,10 @@ export function recheckCompanionDestinations(app: App) {
 }
 
 /** Even a session without a display stream can take a one-off front-window observation. */
+export function assertScreenHistoryAccess(app: App) {
+  if (app.host !== 'app' || !app.realMac || app.runtime.isClosing() || screen(app) === 'private') throw unavailable()
+}
+
 export function assertCompanionTurn(app: App, id: string) {
   recipient(app, id)
   if (screen(app) === 'private') throw unavailable()

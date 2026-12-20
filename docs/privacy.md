@@ -39,6 +39,10 @@
     Faro's own model** (never through another provider you did not choose for Faro, never for incognito chats, and never
     when you use a model on your Mac or turn on *Search by meaning on this Mac*);
   - **Faro on Screen in the direct Mac download**. If you share a display, your model can receive images of windows on that display or text your Mac reads from them. Other apps and notifications may be visible. Moving the panel keeps the same display shared. The model can also read the active window even if it is on another monitor. Local dictation sends transcribed words to the model. If you choose Gemini Live and turn on your microphone, Google receives live audio and images while it is on. In a voice-only session, the microphone remains active in the compact panel. The speaker button silences spoken replies. Collapsing while sharing a display ends video and audio. Closing the panel always stops capture. Your provider’s retention policy applies.
+  - **Faro on Screen history.** Your Mac keeps up to 200 text messages after the panel closes. Recent dialogue
+    can be sent back to the same model on the same connection when you resume. Your regular model has access
+    to Faro’s central memory. Screen captures, audio, permissions and raw tool results stay out of the transcript.
+    Faro excludes this thread from its backups and exports. Remove it in **On Screen history → Clear history**.
   - **Live dictation with Parakeet.** When you start recording on a paired device, small audio packets travel
     to your base over the private connection. The base sends back partial text as you speak. Opening the app
     may preload model weights for up to 30 seconds without accessing the microphone. Each recording gets

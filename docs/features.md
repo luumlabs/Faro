@@ -62,7 +62,7 @@ You can also open the panel from **Settings → This Mac**. Drag the lighthouse 
    The model can receive the latest reading at each step. Identical frames reuse the current reading on
    your Mac. It expires after three seconds without a fresh sample. Browsers whose visible pages cannot
    be verified may be excluded from video. Active window access works across displays. If the model or
-   connection changes, reopen the panel to start a separate session.
+   connection changes, reopen the panel to connect to the selected model.
 4. Press **Command + D** with the panel focused to talk, with or without video. Faro can show partial words,
    interrupt a step when you begin a correction and wait for a complete phrase before acting on it. It uses
    Parakeet by default once installed, or Apple recognition or dictation by phrase when needed.
@@ -74,16 +74,23 @@ You can also open the panel from **Settings → This Mac**. Drag the lighthouse 
    receives live audio and a stream of images. Charges may apply. In **Guide me**, you can hear spoken hints.
    Your usual panel model handles the transcribed instructions and controls the tools.
 6. Select **Stop** or press **Esc twice** within a second to interrupt the task and end capture. This cannot undo
-   a completed action. Keep talking in the compact panel in voice-only mode. Collapsing during screen sharing stops both video and audio. **×** ends the session.
+   a completed action. Keep talking in the compact panel in voice-only mode. Collapsing during screen sharing stops both video and audio. **×** closes the panel and stops capture.
 
 The panel uses your connected model. Voice works separately, so the model does not need built-in audio.
 If the connection is missing or the model reports that it cannot use tools, Faro offers compatible models
 from your connected services when available. Your choice applies only to this panel. Your main chat keeps its model.
 
 Accessibility lets Faro read and operate controls. Screen Recording lets it capture images. Hide sensitive
-content and notifications before sharing. Choose a local model to keep the content on your Mac. The panel
-conversation stays separate from your main chat and is deleted on close. Activity records and changes in
-other apps can outlive the panel.
+content and notifications before sharing. Choose a local model to keep the content on your Mac.
+
+**One thread for your screen.** Expand the panel and open **On Screen history** to see what you said or typed.
+Reopen it, even after restarting your Mac, and ask “What about the other column?” to pick up a recent exchange.
+Your regular model shares Faro’s profile, notebook and pinned memories. Your main chat stays separate.
+When you change connections or models, you can still read the local history. The new model starts without
+the previous context.
+
+Local history holds up to 200 text messages. **Clear history** removes that thread and closes the panel.
+Completed changes in other apps stay in place.
 
 ## How I work
 

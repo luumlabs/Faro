@@ -1,4 +1,5 @@
-import { acceptCompanionFrame, companionDestination, companionMedia, COMPANION_FRAME_BODY, stopCompanionMedia } from '../services/companion-media.ts'
+import { clearScreenHistory, openScreenHistory, screenHistory } from '../services/companion-history.ts'
+import { assertScreenHistoryAccess, acceptCompanionFrame, companionDestination, companionMedia, COMPANION_FRAME_BODY, stopCompanionMedia } from '../services/companion-media.ts'
 import { companionChoice, companionModels } from '../services/companion-models.ts'
 import { companionLive } from '../services/companion-live.ts'
 import { previewDictation } from '../services/preview-dictation.ts'
@@ -639,9 +640,22 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     const selected = await companionChoice(app, agent, body)
     if (req.aborted || res?.destroyed || panelAgent().id !== agent.id) throw new UserError(say('computer.companionUnavailable'), 409)
     const { id } = createConversation(app.db, agent.id, 'chat', '', true, { bank: 0, tainted: false, deferPublish: true, companion: true })
-    companionDestination(app, id, agent, selected)
+    const target = companionDestination(app, id, agent, selected)
+    openScreenHistory(app, id, target, !selected)
     return { id }
   }, { desktopOnly: true })
+
+  // Read and clear the fixed local thread even when no compatible model is connected.
+  for (const path of ['/api/companion/history', '/api/companion/sessions/:id/history']) {
+    on('GET', path, ({ params }) => {
+      assertScreenHistoryAccess(app)
+      return screenHistory(app, params.id)
+    }, { desktopOnly: true })
+    on('DELETE', path, ({ params }) => {
+      assertScreenHistoryAccess(app)
+      return clearScreenHistory(app, params.id)
+    }, { desktopOnly: true })
+  }
 
   on('POST', '/api/companion/sessions/:id/live', async ({ params, body, req, res }) => {
     const controller = new AbortController()

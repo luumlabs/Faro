@@ -56,6 +56,9 @@
   padding: 4px 5px 4px 12px;
   margin-top: 3px;
 }
+.onscreen form:has(.os-history-toggle) { padding-inline-start: 5px; }
+.onscreen .os-history-toggle { color: var(--ink-faint); }
+.onscreen .os-history-toggle[aria-expanded=true] { color: var(--ink); background: var(--paper-sunk); }
 .onscreen form:focus-within { border-color: var(--line-strong); }
 .onscreen form input {
   flex: 1; width: 0; min-width: 0; color: var(--ink); background: transparent; padding: 0; border: 0;
@@ -85,7 +88,38 @@
 }
 .onscreen .os-answer .prose { font: inherit; }
 .onscreen:has(.os-caption) .os-answer { max-height: 6lh; }
-.onscreen :is(.os-caption, .os-answer, .os-consent) { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.onscreen .os-history {
+  margin: 1px 5px 7px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.onscreen .os-history-actions { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+.onscreen .os-history-actions span { flex: 1; margin-inline-start: 2px; font-weight: 500; }
+.onscreen .os-history button { padding: 4px 7px; color: var(--ink); }
+/* A second click in the same place can only cancel, never confirm deletion. */
+.onscreen .os-history .os-forget { order: -1; color: var(--paper); background: var(--mark-warn); }
+.onscreen .os-history [role=alert] { color: var(--mark-warn); }
+.onscreen .os-transcript {
+  font: 400 13px/19px var(--sans);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  padding-inline: 2px;
+  max-height: 9lh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.onscreen .os-transcript article + article { margin-top: 8px; }
+.onscreen .os-transcript [data-role=user] {
+  background: var(--paper-sunk);
+  margin-left: auto;
+  width: fit-content;
+  max-width: 88%;
+  padding: 5px 10px;
+  border-radius: 14px;
+  white-space: pre-wrap;
+}
+.onscreen .os-transcript .prose { font: inherit; }
+.onscreen :is(.os-caption, .os-answer, .os-consent, .os-transcript) { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .onscreen footer { padding: 6px 5px 0; flex-wrap: wrap; gap: 4px; color: var(--ink-faint); font-size: 12px; }
 .onscreen footer > span { flex: 1 1 90px; min-width: 0; overflow-wrap: anywhere; max-height: 64px; overflow: auto; }
 .onscreen footer button { flex: none; color: var(--ink); padding: 2px 4px; }

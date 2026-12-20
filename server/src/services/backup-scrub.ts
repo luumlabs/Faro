@@ -40,6 +40,11 @@ export function scrub(path: string, compact = true) {
     if (has('research_checkpoints', 'snapshot')) {
       removed = Number(db.prepare('DELETE FROM research_checkpoints').run().changes) > 0
     }
+    // A closed desktop panel can have retained text even when no private rooms remain.
+    if (has('companion_history', 'seq')) {
+      const history = db.prepare('DELETE FROM companion_history').run()
+      removed ||= Number(history.changes) > 0
+    }
     // A pending private transition must survive recovery as uncertainty about the profile,
     // without keeping the identifiers of private chats that this copy removes.
     if (has('settings', 'value')) {

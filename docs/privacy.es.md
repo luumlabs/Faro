@@ -41,6 +41,11 @@
     proveedor del propio modelo de Faro** (nunca por otro proveedor que no elegiste para Faro, nunca en los chats de
     incógnito y nunca cuando usas un modelo en tu Mac o activas *Buscar por significado en esta Mac*);
   - **Faro en pantalla en la edición de descarga directa para Mac**. Si compartes una pantalla, tu modelo puede recibir imágenes de las ventanas de esa pantalla o texto que la Mac lee en ellas. Otras apps y notificaciones pueden quedar visibles. Mover el panel no cambia la pantalla compartida. El modelo también puede leer la ventana activa aunque esté en otro monitor. El dictado local envía al modelo las palabras transcritas. Si eliges Gemini Live y enciendes el micrófono, Google recibe directamente voz e imágenes mientras esté activo. En una sesión de solo voz, el micrófono permanece activo en el panel compacto. El botón del altavoz silencia las respuestas. Si compartes pantalla, recoger el panel detiene el vídeo y el audio. Cerrarlo siempre detiene la captura. El proveedor aplica sus propias condiciones de conservación.
+  - **Historial de Faro en pantalla.** La Mac conserva hasta 200 mensajes de texto del panel incluso después
+    de cerrarlo. El mismo modelo y conexión pueden recibir el diálogo reciente al retomar el hilo. El modelo
+    habitual tiene acceso a la memoria central de Faro. Las capturas, el audio, los permisos y los resultados
+    internos de herramientas quedan fuera del historial. El hilo se excluye de las copias y exportaciones de
+    Faro. Puedes eliminarlo en **Historial del panel → Borrar historial**.
   - **Dictado en directo con Parakeet.** Al iniciar una grabación en un dispositivo vinculado, el audio llega
     a tu base por la conexión privada en fragmentos pequeños. La base devuelve el texto mientras hablas.
     Al abrir la app, Faro puede preparar el modelo hasta 30 segundos sin acceder al micrófono. Cada grabación

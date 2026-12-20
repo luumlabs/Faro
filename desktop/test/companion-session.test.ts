@@ -159,3 +159,107 @@ test('failed and refreshed checks discard stale choices, closing during a catalo
   await assert.rejects(refreshed.models(), /companion_invalid_models/)
   await assert.rejects(refreshed.start(alternative))
 })
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+const shared = '/api/companion/history'
+const scoped = roomPath + '/' + sessionId + '/history'
+const line = { role: 'user', text: 'Show me the switch.', at: '2026-12-01T12:00:00.000Z' }
+
+test('reading history without a model neither opens a room nor replays old commands', async () => {
+  const calls: string[][] = []
+  const s = new CompanionSession(async (method, path) => {
+    calls.push([method, path])
+    return { messages: [{ ...line, token: 'ignored', images: ['ignored'], toolCalls: ['ignored'] }], private: true }
+  })
+  assert.deepEqual(await s.history(), { messages: [line] })
+  await s.close()
+  await assert.rejects(s.history(), /companion_closed/)
+  assert.deepEqual(calls, [['GET', shared]])
+})
+
+test('a room opening during a history read excludes its current messages, malformed records never reach IPC', async () => {
+  const slow = deferred<unknown>()
+  const calls: string[][] = []
+  let messages: unknown = [{ ...line, role: 'assistant' }]
+  const s = new CompanionSession(async (method, path) => {
+    calls.push([method, path])
+    if (path === shared) return slow.promise
+    return path === roomPath ? { id: sessionId } : { messages }
+  })
+  const read = s.history()
+  await s.start()
+  slow.resolve({ messages: [line] })
+  assert.deepEqual(await read, { messages })
+  assert.deepEqual(calls, [['GET', shared], ['POST', roomPath], ['GET', scoped]])
+  for (messages of [null, {}, [null], [{ ...line, role: 'tool' }], [{ ...line, text: ['ignored'] }],
+      [{ ...line, at: 'not a date' }], [{ ...line, text: 'a'.repeat(8001) }], Array(201).fill(line),
+      Array(17).fill({ ...line, text: 'a'.repeat(8000) })]) {
+    await assert.rejects(s.history(), /companion_invalid_history/)
+  }
+})
+
+test('forgetting an active room fences queued work and racing reads, including a simultaneous close', async () => {
+  const pending = deferred<void>(), sent = deferred<void>()
+  const read = deferred<void>(), erase = deferred<void>()
+  const calls: string[][] = []
+  const s = new CompanionSession(async (method, path) => {
+    calls.push([method, path])
+    if (path === roomPath) return { id: sessionId }
+    if (path.endsWith('/messages')) await sent.promise
+    if (method === 'GET') { await read.promise; return { messages: [line] } }
+    if (path === scoped) { pending.resolve(); await erase.promise }
+    return { ok: true }
+  })
+  await s.start()
+  const first = s.send(phrase)
+  const queued = s.send({ ...phrase, requestId: 'later' })
+  const late = s.history()
+  await Promise.resolve()
+  const clearing = s.forgetHistory()
+  assert.equal(s.forgetHistory(), clearing)
+  assert.equal(calls.at(-1)?.[1], base + '/stop')
+  const closing = s.close()
+  read.resolve()
+  await assert.rejects(late, /companion_closed/)
+  await assert.rejects(s.send(phrase))
+  await assert.rejects(s.history())
+  sent.resolve()
+  await pending.promise
+  assert.deepEqual(calls.slice(1), [
+    ['GET', scoped], ['POST', base + '/messages'], ['POST', base + '/stop'],
+    ['POST', base + '/stop'], ['DELETE', scoped],
+  ])
+  erase.resolve()
+  await Promise.all([first, queued, clearing, closing])
+  assert.deepEqual(calls.at(-1), ['DELETE', base])
+})
+
+test('forget while opening waits for the real room, stop and delete failures can be retried', async () => {
+  const opening = deferred<{ id: string }>()
+  const calls: string[][] = []
+  let stop = true, ok = false
+  const s = new CompanionSession(async (method, path) => {
+    calls.push([method, path])
+    if (path === roomPath) return opening.promise
+    if (path === base + '/stop' && stop) throw new Error('stop failed')
+    return { ok }
+  })
+  const create = s.start()
+  const erase = s.forgetHistory()
+  await assert.rejects(s.start())
+  opening.resolve({ id: sessionId })
+  await create
+  await assert.rejects(erase, /stop failed/)
+  assert.deepEqual(calls, [['POST', roomPath], ['POST', base + '/stop']])
+  stop = false
+  await assert.rejects(s.forgetHistory(), /companion_history_not_deleted/)
+  ok = true
+  await s.forgetHistory()
+  await assert.rejects(s.send(phrase))
+  assert.deepEqual(calls.slice(-2), [['POST', base + '/stop'], ['DELETE', scoped]])
+})

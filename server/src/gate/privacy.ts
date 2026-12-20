@@ -63,6 +63,7 @@ export const EXPORTED_TABLES: Record<string, string> = {
 
 /** The tables of «Borrar todo» the export leaves out, and why (what each is, and where what matters in it already is). */
 export const NOT_EXPORTED: Record<string, string> = {
+  companion_history: 'local Faro on Screen history is private to the Mac and excluded from shared exports',
   faro_calendar_mutations: 'sync bookkeeping of the calendar; the events are in calendar',
   faro_calendar_meta: 'sync bookkeeping of the calendar',
   calendar_event_receipts: 'receipts that stop an event from being created twice',
@@ -363,6 +364,7 @@ export interface EraseResult {
  * learned or what it did here, and erase covers it. Children before parents (foreign keys).
  */
 export const ERASED_TABLES = [
+  'companion_history',
   'faro_calendar_records', 'faro_calendar_mutations', 'faro_calendar_meta', 'calendar_event_receipts',
   // Her standing instructions: her words.
   'standing_instructions',

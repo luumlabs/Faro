@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { pendingNow } from '../api/asks.ts'
 import { FaroClient } from '../api/client.ts'
-import { resolveConnection } from '../api/platform.ts'
+import { resolveConnection, type CompanionHistory } from '../api/platform.ts'
 import { attachClient, loadMessages, useStore } from '../api/store.ts'
 import { Lighthouse } from '../art/Lighthouse.tsx'
 import { Prose } from '../chat/Prose.tsx'
+import { arrange, type ChatMessage } from '../components/chat/turn.ts'
+import { df } from '../components/chat/visual/format.ts'
 import { guardOf, quickTurn } from '../components/quick.ts'
 import { useScreenReply } from '../components/useScreenReply.ts'
 import { useScreenMedia } from '../components/useScreenMedia.ts'
-import { followServerLanguage, t } from '../i18n/index.ts'
+import { followServerLanguage, locale as uiLocale, t } from '../i18n/index.ts'
 import { ChatIcon } from '../ui/ChatIcon.tsx'
 import '../styles/companion.css'
 
@@ -31,6 +33,8 @@ export function Companion() {
   const [mode, setMode] = useState<Mode>('guide')
   const [speed, setSpeed] = useState('normal')
   const [compact, setCompact] = useState(true)
+  const [history, setHistory] = useState(false)
+  const [forgetting, setForgetting] = useState(false)
   const [access, setAccess] = useState<Access>()
   const [incompatible, setIncompatible] = useState<ModelCheck>()
   const [choice, setChoice] = useState<Choice>()
@@ -75,7 +79,7 @@ export function Companion() {
     const timeout = setTimeout(() => setAwaiting(''), 1500)
     return () => clearTimeout(timeout)
   }, [awaiting, pending, ready, running, latest])
-  const blocked = changed || !ready || paused || review || status === 'stopping' || status === 'stopFailed'
+  const blocked = changed || forgetting || !ready || paused || review || status === 'stopping' || status === 'stopFailed'
   const voice = useScreenMedia({ id, guide: mode === 'guide', busy, onPhrase: text => send(text, true), onError: setError,
     onInput: () => reply.cancel(),
     interrupt: () => {
@@ -196,8 +200,20 @@ export function Companion() {
     setAwaiting('')
     setError('')
   }, [endMedia])
+  const forget = useCallback(async () => {
+    setForgetting(true)
+    invalidate()
+    try {
+      await command('forgetHistory')
+      void command('close').catch(() => {})
+    } catch (error) {
+      setForgetting(false)
+      throw error
+    }
+  }, [invalidate])
   // Minimize a voice conversation without losing the microphone. Never hide display sharing.
   const minimize = useCallback(() => {
+    setHistory(false)
     if (voice.picture !== 'off') endMedia()
     setCompact(true)
   }, [endMedia, voice.picture])
@@ -210,10 +226,11 @@ export function Companion() {
     if (event === 'focus') {
       if (field.current?.getClientRects().length) field.current.focus()
       else setCompact(false)
-    } else if (event === 'collapse') { endMedia(); setCompact(true) }
+    } else if (event === 'collapse') { endMedia(); setHistory(false); setCompact(true) }
     else if (event === 'toggle') { if (compact) setCompact(false); else minimize() }
     else if (event === 'destinationChanged') {
       invalidate()
+      setHistory(false)
       setCompact(false)
       setChanged(true)
     }
@@ -228,6 +245,7 @@ export function Companion() {
   function mic() {
     if (blocked || voice.connecting) return
     if (reply.speaking) return reply.cancel()
+    setHistory(false)
     setError('')
     setStatus('idle')
     voice.toggle()
@@ -252,6 +270,7 @@ export function Companion() {
     if (!text || blocked || voice.connecting) return
     const guard = guardOf(text)
     if (guard) { endMedia(); setError(t(guard === 'code' ? 'chat.codigoPrivado' : 'quick.secreto')); return }
+    setHistory(false)
     following.current = true
     const mine = generation.current
     accepting.current = true
@@ -348,6 +367,7 @@ export function Companion() {
             <button className="os-live" aria-label={liveLabel}
               aria-pressed={voice.active} disabled={blocked && !voice.active}
               title={liveLabel} onClick={() => {
+                setHistory(false)
                 setStatus('idle')
                 voice.share()
               }}>
@@ -370,7 +390,8 @@ export function Companion() {
         <button className="os-icon" aria-label={t('quick.endScreen')} title={t('quick.endScreen')} onClick={() => { invalidate(); void command('close').catch(() => {}) }}><ChatIcon name="close" size={17} /></button>
       </header>
       <div hidden={compact && !entry}>
-        {incompatible && <section className="os-consent os-models" aria-live="polite">
+        {history && <ScreenHistory messages={messages} forgetting={forgetting} forget={forget} />}
+        {!history && incompatible && <section className="os-consent os-models" aria-live="polite">
           <strong>{t('quick.needTools', { model: incompatible.model || incompatible.provider || t('quick.currentModel') })}</strong>
           <span>{t(incompatible.alternatives.length ? 'quick.suggestModel' : 'quick.connectModel')}</span>
           {suggested && incompatible.alternatives.length > 1 && <div className="os-destination">
@@ -403,7 +424,7 @@ export function Companion() {
             <button onClick={voice.stop}>{t('quick.cancelVideo')}</button></div>
         </div>}
         {caption && <div className="os-caption" dir="auto" title={caption}>{caption.slice(-128)}</div>}
-        {answer && !voice.connecting && <section className="os-answer selectable" ref={answerBox} aria-live="polite"
+        {!history && answer && !voice.connecting && <section className="os-answer selectable" ref={answerBox} aria-live="polite"
           onScroll={({ currentTarget: box }) => { following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 18 }}>
           <Prose text={answer} writing={view.writing} />
         </section>}
@@ -416,6 +437,13 @@ export function Companion() {
           el.value = ''
           setHasText(false)
         }}>
+          {!compact && !changed && voice.picture === 'off' && <button className="os-icon os-history-toggle" type="button"
+            title={t('quick.screenHistory')} aria-label={t('quick.screenHistory')} aria-expanded={history} aria-controls={history ? 'os-history' : undefined}
+            disabled={forgetting} onClick={() => setHistory(!history)}>
+            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 4v5h5M3.5 9a9 9 0 1 1 .15 6M12 7.5V12l3 2" />
+            </svg>
+          </button>}
           <input ref={field} autoFocus autoComplete="off" spellCheck={false} maxLength={8000}
             aria-label={t('quick.campo')} placeholder={t(entry ? 'quick.startTyping' : busy ? 'quick.steer' : mode === 'guide' ? 'quick.guideInput' : 'quick.actInput')}
             onClick={() => setCompact(false)} onCompositionStart={() => setCompact(false)}
@@ -441,6 +469,72 @@ export function Companion() {
     </main>
   )
 }
+
+// The archive is a read-only transcript. It never enters the live store, speech queue or tool UI.
+const ScreenHistory = memo(function ScreenHistory({ messages, forgetting, forget }: {
+  messages?: ChatMessage[]
+  forgetting: boolean
+  forget: () => Promise<void>
+}) {
+  const scroll = useRef<HTMLDivElement>(null)
+  const [attempt, retry] = useState(0)
+  const [previous, setPrevious] = useState<CompanionHistory['messages'] | null>()
+  const [confirm, setConfirm] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let current = true
+    setPrevious(undefined)
+    void command('history').then(({ messages }) => {
+      if (current) setPrevious(messages)
+    }).catch(() => { if (current) setPrevious(null) })
+    return () => { current = false }
+  }, [attempt])
+
+  const items = useMemo(() => {
+    const list = [...(previous ?? [])]
+    for (const m of arrange(messages ?? []).settled) {
+      if (m.hidden || m.toolCalls?.length || !m.content.trim()) continue
+      if ((m.role === 'user' && m.source === 'mac') || (m.role === 'assistant' && m.source === 'agent')) {
+        list.push({ role: m.role, text: m.content, at: m.createdAt })
+      }
+    }
+    return list
+  }, [previous, messages])
+  useLayoutEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
+  }, [previous])
+
+  return <section className="os-history" id="os-history" aria-label={t('quick.screenHistory')}>
+    <div className="os-history-actions">
+      {confirm ? <>
+        <span id="os-confirm" role="status">{t('quick.forgetQuestion')}</span>
+        <button disabled={forgetting} onClick={() => setConfirm(false)}>{t('chat.cancelar')}</button>
+        <button className="os-forget" aria-describedby="os-confirm" disabled={forgetting} onClick={() => {
+          setFailed(false)
+          void forget().catch(() => { setFailed(true); setConfirm(false) })
+        }}>{t('chat.borrar')}</button>
+      </> : <>
+        <span>{t('quick.screenHistory')}</span>
+        <button onClick={() => setConfirm(true)}>{t('quick.forgetHistory')}</button>
+      </>}
+    </div>
+    {failed && <div role="alert">{t('quick.forgetFailed')}</div>}
+    {previous === null && <div role="status">{t('quick.historyFailed')} <button onClick={() => retry(n => n + 1)}>{t('quick.reconnect')}</button></div>}
+    {previous === undefined && <div role="status">{t('quick.historyLoading')}</div>}
+    {previous && !items.length && <div>{t('quick.historyEmpty')}</div>}
+    <div className="os-transcript selectable" ref={scroll}>
+      {items.map(({ role, text, at }, index) => {
+        const author = role === 'user' ? t('ajustes.tu') : 'Faro'
+        const time = Date.parse(at)
+        return <article key={index} data-role={role} aria-label={author} dir="auto"
+          title={Number.isFinite(time) ? author + ' · ' + stamp.format(time) : author}>
+          {role === 'user' ? text : <Prose text={text} />}
+        </article>
+      })}
+    </div>
+  </section>
+})
+const stamp = df(uiLocale, { dateStyle: 'medium', timeStyle: 'short' })
 
 /** Small hand-painted vignette. The coast is drawn in short exposures, then only the lantern turns. */
 function Coast({ ready }: { ready: boolean }) {

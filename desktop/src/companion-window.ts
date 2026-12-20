@@ -27,6 +27,7 @@ export class CompanionWindow {
   private panel?: BrowserWindow
   private active?: CompanionSession
   private media?: CompanionMedia
+  private forgetting?: Promise<void>
   private marker = new CompanionMarker()
 
   constructor(host: CompanionWindow['host']) { this.host = host }
@@ -87,7 +88,7 @@ export class CompanionWindow {
   }
 
   show() {
-    if (!this.host.ready()) return
+    if (this.forgetting || !this.host.ready()) return
     if (this.panel) {
       this.panel.show()
       this.panel.focus()
@@ -160,7 +161,7 @@ export class CompanionWindow {
   }
 
   async close() {
-    const q = this.panel, session = this.active
+    const q = this.panel, session = this.active, forgetting = this.forgetting
     if (!q) return
     this.media?.end()
     this.media = undefined
@@ -170,9 +171,22 @@ export class CompanionWindow {
     if (!q.isDestroyed()) q.destroy()
     this.host.menus()
     await session?.close().catch(this.host.cleanupFailed)
+    if (this.forgetting === forgetting) this.forgetting = undefined
+  }
+
+  private forgetHistory(session: CompanionSession) {
+    if (this.forgetting) return this.forgetting
+    this.media?.end()
+    this.marker.clear()
+    return this.forgetting = session.forgetHistory().then(() => {
+      // The renderer acknowledges the reply with 'close'. Destroying it here
+      // would discard the IPC result. Retire a stalled renderer as a fallback.
+      setTimeout(() => { if (this.active === session) void this.close() }, 2000)
+    }, error => { this.forgetting = undefined; throw error })
   }
 
   private stop() {
+    if (this.forgetting) return
     this.media?.end()
     if (!this.active) return
     this.marker.clear()
@@ -188,11 +202,14 @@ export class CompanionWindow {
   async command(name: string, data?: any) {
     const q = this.panel, session = this.active
     if (!q || !session || (!this.host.ready() && name !== 'close' && name !== 'stop' && name !== 'mediaEnd' && name !== 'mute')) throw new Error('companion_closed')
+    if (this.forgetting && name !== 'clear' && !['forgetHistory', 'close', 'stop', 'mediaEnd', 'mute'].includes(name)) throw new Error('companion_closed')
     switch (name) {
+      case 'history': return session.history()
+      case 'forgetHistory': return this.forgetHistory(session)
       case 'models': return session.models()
       case 'start': {
         const id = await session.start(data)
-        if (session !== this.active) return
+        if (session !== this.active || this.forgetting) return
         this.media ??= new CompanionMedia(id, this.forPanel(q), mediaHelper(paths.macctl(), paths.voice(), paths.data()), msg => {
           if (session === this.active) this.contents?.send('faro:companionMedia', msg)
         })

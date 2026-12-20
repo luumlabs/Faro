@@ -24,6 +24,10 @@ const viaTsnet = (addr = '100.64.0.7') => ({ 'x-faro-proxy-key': KEY, 'x-faro-ta
 const MAC_ONLY = [
   'GET /api/companion/models',
   'POST /api/companion/sessions',
+  'GET /api/companion/history',
+  'DELETE /api/companion/history',
+  'GET /api/companion/sessions/:id/history',
+  'DELETE /api/companion/sessions/:id/history',
   'POST /api/companion/sessions/:id/interrupt',
   'GET /api/companion/sessions/:id/media',
   'POST /api/companion/sessions/:id/frame',

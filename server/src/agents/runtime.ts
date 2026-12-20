@@ -31,7 +31,8 @@ import { searxngBaseUrl } from '../tools/private-index.ts'
 import { chatSpecs } from '../tools/chat-specs.ts'
 import { searchCommand, startsSearchCommand } from '../tools/search-command.ts'
 import { invalidVisual, visualToolNames } from '../tools/visuals.ts'
-import { freezeMemory } from '../memory/snapshot.ts'
+import { rememberScreenLine, screenContinuity, screenUsesMainModel } from '../services/companion-history.ts'
+import { freezeMemory, memorySection } from '../memory/snapshot.ts'
 import { recallContinuity, continuityBlock, continuityRowText } from '../memory/continuity.ts'
 import { detectStoredSecret } from '../memory/memory.ts'
 import { stopVerification, VerificationRejected } from '../services/browser-verification.ts'
@@ -1079,6 +1080,7 @@ export class Runtime {
       if (corrected && active.currentItem?.rowId)
         this.store.revokeInstruction(active.currentItem.rowId, active.currentItem.opts.background ? undefined : corrected)
     })
+    if (isCompanion(conversationId)) for (const m of keptMessages) rememberScreenLine(this.app, m)
     for (const m of keptMessages) bus.publish({ type: 'message.updated', message: publicMessage(m) })
     for (const q of hers) active.queue.splice(active.queue.indexOf(q), 1)
     const conversation = this.app.conversations.get(conversationId)
@@ -1957,6 +1959,7 @@ export class Runtime {
     // with their <contexto> and what was recalled before the model reads them.
     const inputs = batch?.length ? batch.map((b) => b.input) : input.coalesced?.length ? input.coalesced : [input]
     const openedList = inputs.map((inp) => this.keep(conversationId, inp))
+    if (companion) for (const m of openedList) rememberScreenLine(app, m)
     const opened = openedList.at(-1)!
     // The turn is known by the first message that opened it. What it writes to itself between steps, the words of hers
     // it reads on the way and the rest of a burst carry that seq (meta.turnOf), so a turn's rows are told from another's.
@@ -2024,9 +2027,14 @@ export class Runtime {
     const signal = opts.signal ?? new AbortController().signal
     // The memory part of the system prompt is frozen per conversation so the cached prefix survives new
     // memories; what changed since reaches the model once, at the end of this message.
-    // The panel keeps her standing rules, without pulling in another chat, profile or plugin instructions.
+    // Same main agent, profile, notebook and pinned memories, but no other chat, automatic
+    // recall or plugin instructions. A one-off alternative keeps the rules-only boundary.
     const memoryForTurn = (last?: string): ReturnType<typeof freezeMemory> => {
       if (!companion) return freezeMemory(app, conversation, agent, tools, last)
+      if (screenUsesMainModel(app, conversationId)) {
+        const core = memorySection(app, agent, { bank: bankCarried(app.db, conversationId) })
+        return { ...core, corrections: [], refreshed: false, skills: '' }
+      }
       const rules = app.memory.rules(agent.id, undefined, bankCarried(app.db, conversationId))
       return { text: rules.map(r => r.content).join('\n'), ids: rules.map(r => r.id), corrections: [], refreshed: false, skills: '' }
     }
@@ -2188,7 +2196,7 @@ export class Runtime {
       host: app.host,
       memories,
       episode,
-      continuity: [continuity, decisions, previousActions].filter(Boolean).join('\n\n') || undefined,
+      continuity: [continuity, decisions, previousActions, companion && screenContinuity(app, conversationId, openedList[0]!.seq)].filter(Boolean).join('\n\n') || undefined,
       corrections: frozen.corrections,
       pendingApprovals: companion ? 0 : app.approvals.pendingCount(),
       inbox: inbox.map((m) => app.dispatch.fenced(m)),
@@ -3042,6 +3050,7 @@ export class Runtime {
           provider: agent.provider,
           model: agent.model,
         })
+        if (companion && !kept.toolCalls?.length) rememberScreenLine(app, assistant)
         notesReplyId = assistant.id
         notesArchiveId = assistant.id
         said.push({ text: kept.content, tools: (message.toolCalls ?? []).map((c) => c.name), continued: cut })

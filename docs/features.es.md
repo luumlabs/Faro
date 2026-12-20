@@ -66,7 +66,7 @@ También puedes abrir el panel desde **Ajustes → Esta Mac**. Arrástralo por e
    Si la imagen sigue idéntica, la Mac reutiliza la lectura. Caduca tras tres segundos sin una muestra nueva.
    Si Faro no puede comprobar las páginas visibles de un navegador, puede excluirlo del vídeo.
    El acceso a la ventana activa funciona incluso si está en otro monitor. Si cambias de modelo o conexión,
-   vuelve a abrir el panel para empezar una sesión aparte.
+   vuelve a abrir el panel para conectar el modelo elegido.
 4. Pulsa **⌘D** con el panel activo para hablar, con o sin vídeo. Faro puede mostrar lo que entiende
    mientras hablas, interrumpir un paso y esperar la frase completa antes de ejecutar la corrección.
    Usa por defecto Parakeet una vez instalado, o el reconocimiento de Apple o el dictado por frases cuando haga falta.
@@ -78,7 +78,7 @@ También puedes abrir el panel desde **Ajustes → Esta Mac**. Arrástralo por e
    esté encendido, Google recibirá el audio y una secuencia de imágenes. Puede tener coste. En **Guíame** oirás
    pistas de voz. El modelo habitual del panel recibe las instrucciones transcritas y controla las herramientas.
 6. **Detener** o **Esc dos veces** en un segundo interrumpe el trabajo y la captura. No deshace acciones
-   completadas. Si usas solo voz, puedes seguir hablando con el panel recogido. Si compartes pantalla, recogerlo detiene el vídeo y el audio. **×** cierra la sesión.
+   completadas. Si usas solo voz, puedes seguir hablando con el panel recogido. Si compartes pantalla, recogerlo detiene el vídeo y el audio. **×** cierra el panel y detiene la captura.
 
 El panel usa tu modelo conectado. La voz funciona por separado, así que el modelo no necesita admitir audio.
 Si falta la conexión o el modelo declara que no admite herramientas, Faro te ofrece modelos compatibles
@@ -86,8 +86,15 @@ de tus servicios conectados cuando los haya. Tu elección solo afecta a este pan
 
 Accesibilidad permite leer y manejar los controles. Grabación de pantalla permite capturar imágenes. Antes
 de compartir, oculta datos privados y avisos. Para mantener el contenido en la Mac, elige un modelo local.
-La conversación se separa de Faro principal y se elimina al cerrar. El registro de operaciones y los cambios
-realizados en otras aplicaciones tienen su propia duración.
+
+**Un hilo para la pantalla.** Abre el panel y pulsa **Historial del panel** para volver a lo que hablaste
+por voz o por escrito. Al volver a abrirlo, incluso después de reiniciar la Mac, puedes preguntar «¿Y la
+otra columna?» sin repetir el contexto reciente. El modelo habitual comparte el perfil, el cuaderno y los
+recuerdos fijados de Faro. El chat principal queda aparte. Al cambiar de conexión o de modelo, el texto
+sigue visible en la Mac y el nuevo modelo comienza sin el contexto anterior.
+
+El historial local conserva hasta 200 mensajes de texto. **Borrar historial** elimina ese hilo y cierra
+el panel. Las operaciones que ya se completaron en otras aplicaciones conservan sus efectos.
 
 ## Cómo trabajo
 

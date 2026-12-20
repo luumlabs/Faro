@@ -54,6 +54,10 @@ export function endpointUrl(e: Endpoint, path: string, ws = false): string {
   return ws ? url.replace(/^http/, 'ws') : url
 }
 
+export interface CompanionHistory {
+  messages: Array<{ role: 'user' | 'assistant'; text: string; at: string }>
+}
+
 export interface DesktopBridge {
   platform: 'desktop'
   writing?(input: string | null): Promise<string>
@@ -136,6 +140,8 @@ export interface DesktopBridge {
   setPaused?(paused: boolean): Promise<boolean>
   openCompanion?(): void
   // Only in the temporary screen panel on the direct Mac build.
+  companion?(command: 'history'): Promise<CompanionHistory>
+  companion?(command: 'forgetHistory'): Promise<void>
   companion?(command: 'models' | 'mediaOffer' | 'mediaEnd' | 'mute' | 'interrupt' | 'video' | 'voice' | 'pcm' | 'start' | 'send' | 'stop' | 'close' | 'resize' | 'point' | 'clear' | 'access' | 'review' | 'settings', data?: unknown): Promise<unknown>
   onCompanionMedia?(cb: (event: unknown) => void): () => void
   onCompanion?(cb: (event: string) => void): () => void

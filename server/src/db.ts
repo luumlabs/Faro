@@ -1397,6 +1397,19 @@ export const MIGRATIONS: string[] = [
      WHEN last_result LIKE 'Falló:%' THEN 'failed'
      WHEN last_result LIKE 'Se interrumpió:%' THEN 'uncertain'
      ELSE 'completed' END WHERE last_run_at IS NOT NULL;`,
+  // Text retained by Faro on Screen belongs to the agent. Each live room and its
+  // original messages are disposable, so neither identifier is a foreign key.
+  `CREATE TABLE companion_history (
+     seq INTEGER PRIMARY KEY AUTOINCREMENT,
+     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+     room TEXT NOT NULL,
+     message_id TEXT NOT NULL UNIQUE,
+     destination TEXT NOT NULL,
+     role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+     text TEXT NOT NULL,
+     created_at TEXT NOT NULL
+   );
+   CREATE INDEX companion_history_agent ON companion_history(agent_id, seq);`,
 ]
 
 /**
