@@ -349,6 +349,13 @@ enum FaroShown {
     /// Everything either side recorded.
     static func all() -> FaroShownLedger { ledger(extensionAccount).merged(with: ledger(appAccount)) }
 
+    static func forget() {
+        lock.lock()
+        defer { lock.unlock() }
+        FaroNoticeKeychain.delete(appAccount)
+        FaroNoticeKeychain.delete(extensionAccount)
+    }
+
     /// Records that these notices were put on the lock screen, in this side's own ledger.
     static func record(_ ids: [String], account: String, now: Date = Date()) {
         guard !ids.isEmpty else { return }
@@ -375,6 +382,12 @@ final class FaroHandled: @unchecked Sendable {
         if ids.count > 300 { ids.removeFirst(ids.count - 300) }
     }
 
+    func forget() {
+        lock.lock()
+        defer { lock.unlock() }
+        ids.removeAll()
+    }
+
     func contains(_ id: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -388,7 +401,7 @@ final class FaroHandled: @unchecked Sendable {
         let end = ProcessInfo.processInfo.systemUptime + timeout
         while !contains(id) {
             if ProcessInfo.processInfo.systemUptime >= end { return false }
-            try? await Task.sleep(nanoseconds: 50_000_000)
+            do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return false }
         }
         return true
     }
@@ -400,19 +413,34 @@ final class FaroHandled: @unchecked Sendable {
 /// The closures also let tests run two independent registries against a fake shared store, without the Keychain.
 actor FaroNoticeCategories {
     static let shared = FaroNoticeCategories(
-        save: FaroCategoryStore.save, stored: FaroCategoryStore.all,
+        save: FaroCategoryStore.save, stored: FaroCategoryStore.all, erase: FaroCategoryStore.forget,
         read: { await UNUserNotificationCenter.current().notificationCategories() },
         write: { UNUserNotificationCenter.current().setNotificationCategories($0) })
 
     private let save: (UNNotificationCategory) -> Void
     private let stored: () -> [UNNotificationCategory]
+    private let erase: () -> Void
     private let read: () async -> Set<UNNotificationCategory>
     private let write: (Set<UNNotificationCategory>) async -> Void
     private var tail: Task<Void, Never>?
 
-    init(save: @escaping (UNNotificationCategory) -> Void, stored: @escaping () -> [UNNotificationCategory],
+    init(save: @escaping (UNNotificationCategory) -> Void, stored: @escaping () -> [UNNotificationCategory], erase: @escaping () -> Void = {},
          read: @escaping () async -> Set<UNNotificationCategory>, write: @escaping (Set<UNNotificationCategory>) async -> Void) {
-        self.save = save; self.stored = stored; self.read = read; self.write = write
+        self.save = save; self.stored = stored; self.erase = erase; self.read = read; self.write = write
+    }
+
+    /// Forget button labels and question IDs after an unpair. An unfinished registration cannot put them back.
+    func forget() async {
+        let previous = tail
+        previous?.cancel()
+        let task = Task {
+            await previous?.value
+            erase()
+            let keep = await read().filter { !$0.identifier.hasPrefix("faro-ask-") }
+            await write(keep)
+        }
+        tail = task
+        await task.value
     }
 
     func register(_ categories: [UNNotificationCategory], verificationWindow: TimeInterval = 2) async {
@@ -459,6 +487,10 @@ private enum FaroCategoryStore {
         if let id { q[kSecAttrAccount as String] = id }
         if let group = FaroNoticeKeychain.group { q[kSecAttrAccessGroup as String] = group }
         return q
+    }
+
+    static func forget() {
+        SecItemDelete(query() as CFDictionary)
     }
 
     static func save(_ category: UNNotificationCategory) {

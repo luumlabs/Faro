@@ -224,8 +224,10 @@ public final class FaroTailscalePlugin extends Plugin {
     }
 
     private void changedPath(boolean online) {
+        if (destroyed) return;
         interruptCheck();
         submit(() -> {
+            wakeChecks.pathChanged();
             if (active) invalidate(); else pathChanged = true;
             JSObject event = new JSObject();
             event.put("online", online);

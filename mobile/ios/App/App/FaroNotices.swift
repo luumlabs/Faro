@@ -26,6 +26,7 @@ import UserNotifications
 
 private let log = Logger(subsystem: "faro.notices", category: "background")
 
+// MARK: notice registration begin
 /// How this iPhone reaches the Mac for notices, and its narrow token (Keychain, readable after the first unlock).
 struct FaroNoticeConfig: Codable {
     var mode: String
@@ -38,21 +39,48 @@ struct FaroNoticeConfig: Codable {
     static let account = "config"
     static let keyAccount = "key"
 
+    // A registration rotates both credentials. A previous request can finish, even with a 401,
+    // while a new registration is already installed. Keep the revision in this process only.
+    private static let serial = OSAllocatedUnfairLock(initialState: UInt64(0))
+    private enum CodingKeys: String, CodingKey { case mode, host, port, url, fetchToken, hostname }
+    var revision = FaroNoticeConfig.serial.withLock { $0 }
+    var isCurrent: Bool { Self.serial.withLock { $0 == revision } }
+
     static func load() -> FaroNoticeConfig? {
-        guard let data = FaroNoticeKeychain.read(account) else { return nil }
-        return try? JSONDecoder().decode(FaroNoticeConfig.self, from: data)
+        let (bytes, revision) = serial.withLock { (FaroNoticeKeychain.read(account), $0) }
+        guard let bytes, var config = try? JSONDecoder().decode(Self.self, from: bytes) else { return nil }
+        config.revision = revision
+        return config
     }
 
-    func save() -> Bool {
-        guard let data = try? JSONEncoder().encode(self) else { return false }
-        return FaroNoticeKeychain.write(data, Self.account)
+    func save(key: Data) -> Bool {
+        guard key.count == 32, let data = try? JSONEncoder().encode(self) else { return false }
+        return Self.serial.withLock { current in
+            guard current == revision else { return false }
+            guard FaroNoticeKeychain.write(data, Self.account) else { return false }
+            current &+= 1
+            guard FaroNoticeKeychain.write(key, Self.keyAccount) else {
+                // A new fetch token must never be paired with the previous Mac's notice key.
+                FaroNoticeKeychain.delete(Self.account)
+                FaroNoticeKeychain.delete(Self.keyAccount)
+                return false
+            }
+            return true
+        }
     }
 
-    static func clear() {
-        FaroNoticeKeychain.delete(account)
-        FaroNoticeKeychain.delete(keyAccount)
+    @discardableResult
+    static func clear(ifCurrent config: Self? = nil) -> Bool {
+        serial.withLock { current in
+            if let config, config.revision != current { return false }
+            current &+= 1
+            FaroNoticeKeychain.delete(account)
+            FaroNoticeKeychain.delete(keyAccount)
+            return true
+        }
     }
 }
+// MARK: notice registration end
 
 /// What the background refresh did last (Ajustes shows it: how often iOS really lets it run).
 struct FaroBackgroundStats: Codable {
@@ -65,7 +93,12 @@ struct FaroBackgroundStats: Codable {
 
     static let key = "faro.notices.background"
     static func load() -> FaroBackgroundStats {
-        guard let d = UserDefaults.standard.data(forKey: key), let s = try? JSONDecoder().decode(FaroBackgroundStats.self, from: d) else { return FaroBackgroundStats() }
+        guard let d = UserDefaults.standard.data(forKey: key), var s = try? JSONDecoder().decode(FaroBackgroundStats.self, from: d) else { return FaroBackgroundStats() }
+        // Older builds persisted raw network diagnostics, which may include the private loopback URL.
+        if let error = s.lastError, error.contains("://") || error.contains("_ft=") {
+            s.lastError = nil
+            s.save()
+        }
         return s
     }
     func save() {
@@ -77,9 +110,27 @@ enum FaroNoticeError: Error {
     case notConfigured, unauthorized, http(Int)
 }
 
+// Only stable codes are safe to log. A URL-loading error can include the tunnel secret and the request URL.
+private func noticeFailure(_ error: Error) -> String {
+    if case FaroNoticeError.http(let status) = error { return "HTTP \(status)" }
+    if let urlError = error as? URLError { return "network \(urlError.code.rawValue)" }
+    if error is DecodingError { return "invalid response" }
+    return "notification \((error as NSError).code)"
+}
+
+/// A redirect is not a new origin for lock-screen answers, identifiers or credentials.
+private final class NoticeOrigin: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 /// Talking to the Mac with the narrow token: through the tailnet forwarder (or a direct URL in development).
 enum FaroMac {
     static func post(_ path: String, body: [String: Any], config: FaroNoticeConfig, timeout: TimeInterval) async throws -> Data {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        guard config.isCurrent else { throw FaroNoticeError.notConfigured }
         var url: URL
         if config.mode == "tailscale" {
             let ep = try await FaroTailnet.endpoint(hostname: config.hostname ?? "faro-iphone", host: config.host, port: UInt16(clamping: config.port), timeout: max(5, timeout - 6))
@@ -89,14 +140,23 @@ enum FaroMac {
             guard let u = URL(string: (config.url ?? "http://\(config.host):\(config.port)") + path) else { throw FaroNoticeError.notConfigured }
             url = u
         }
-        var req = URLRequest(url: url, timeoutInterval: 8)
+        try Task.checkCancellation()
+        guard config.isCurrent else { throw FaroNoticeError.notConfigured }
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        guard remaining > 0 else { throw URLError(.timedOut) }
+        var req = URLRequest(url: url, timeoutInterval: min(8, remaining))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         req.setValue("Bearer \(config.fetchToken)", forHTTPHeaderField: "authorization")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let session = URLSession(configuration: .ephemeral)
+        let transport = URLSessionConfiguration.ephemeral
+        transport.timeoutIntervalForResource = remaining
+        transport.httpShouldSetCookies = false
+        let session = URLSession(configuration: transport, delegate: NoticeOrigin(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         let (data, response) = try await session.data(for: req)
+        try Task.checkCancellation()
+        guard config.isCurrent else { throw FaroNoticeError.notConfigured }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 { throw FaroNoticeError.unauthorized }
         guard (200..<300).contains(status) else { throw FaroNoticeError.http(status) }
@@ -108,6 +168,9 @@ enum FaroMac {
 enum FaroLockScreen {
     static func forgetPairing() {
         FaroNoticeConfig.clear()
+        FaroShown.forget()
+        FaroHandled.shared.forget()
+        UserDefaults.standard.removeObject(forKey: FaroBackgroundStats.key)
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: FaroBackground.taskId)
         // All notices scheduled by this app belong to its single paired base.
         // Removing them directly also works when the system delays a pending-requests query.
@@ -116,7 +179,7 @@ enum FaroLockScreen {
         center.removeAllDeliveredNotifications()
     }
 
-    static func post(_ items: [FaroLockItem]) async -> Int {
+    static func post(_ items: [FaroLockItem], config: FaroNoticeConfig) async -> Int {
         let center = UNUserNotificationCenter.current()
         var posted = 0
         // What the Mac offers again (a push Apple took that this phone never showed) may in fact have been shown, and
@@ -129,22 +192,27 @@ enum FaroLockScreen {
         // Mac offers again: it is replaced by the real one, not left beside it.
         let sealed = FaroNotice.sealedNotices(delivered.map(\.request), key: FaroNoticeKeychain.read("key"))
         for item in items {
+            guard config.isCurrent, !Task.isCancelled else { return posted }
             let generic = sealed.filter { $0.value == item.id }.map(\.key)
             if !generic.isEmpty { center.removeDeliveredNotifications(withIdentifiers: generic) }
             if FaroNotice.alreadyShown(item.id, ledger: ledger, delivered: onScreen, identifiers: identifiers) { continue }
-            if let ask = item.ask { await FaroNotice.register(ask) }
+            if let ask = item.ask {
+                await FaroNotice.register(ask)
+                guard config.isCurrent, !Task.isCancelled else { return posted }
+            }
             let content = UNMutableNotificationContent()
             FaroNotice.fill(content, with: item)
             let request = UNNotificationRequest(identifier: String(FaroNotice.numericId(item.id)), content: content, trigger: nil)
             do {
                 try await center.add(request)
+                guard config.isCurrent else { return posted }
                 posted += 1
                 FaroShown.record([item.id], account: FaroShown.appAccount)
             } catch {
-                log.error("post: \(error.localizedDescription, privacy: .public)")
+                log.error("post: \(noticeFailure(error), privacy: .public)")
             }
             // The real brief or digest arrived: its stand-in for today is not needed.
-            if item.kind == "brief" || item.kind == "digest" { await dropTodaysStandIn() }
+            if item.kind == "brief" || item.kind == "digest" { await dropTodaysStandIn(config) }
         }
         return posted
     }
@@ -159,15 +227,16 @@ enum FaroLockScreen {
         return faro
     }
 
-    static func dropTodaysStandIn() async {
+    static func dropTodaysStandIn(_ config: FaroNoticeConfig) async {
         let center = UNUserNotificationCenter.current()
         let today = day(Date())
         let pending = await center.pendingNotificationRequests().filter { r in scheduled(r).map { $0["scheduled"] as? String == "brief" && $0["day"] as? String == today } == true }
+        guard config.isCurrent, !Task.isCancelled else { return }
         center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier))
     }
 
     /// Keeps the phone's own schedule equal to the Mac's list (the web view's syncSchedule, natively).
-    static func schedule(_ upcoming: [FetchAnswer.Upcoming]) async {
+    static func schedule(_ upcoming: [FetchAnswer.Upcoming], config: FaroNoticeConfig? = nil) async {
         let center = UNUserNotificationCenter.current()
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -177,10 +246,12 @@ enum FaroLockScreen {
             want[String(FaroNotice.numericId("sched:\(u.key)"))] = (u, at)
         }
         let pending = await center.pendingNotificationRequests()
+        guard config?.isCurrent != false, !Task.isCancelled else { return }
         let stale = pending.filter { scheduled($0) != nil && want[$0.identifier] == nil }.map(\.identifier)
         if !stale.isEmpty { center.removePendingNotificationRequests(withIdentifiers: stale) }
         let byID = Dictionary(uniqueKeysWithValues: pending.map { ($0.identifier, $0) })
         for (id, (u, at)) in want {
+            guard config?.isCurrent != false, !Task.isCancelled else { return }
             let target = u.target.mapValues { $0.any }
             let metadata: [String: Any] = ["target": target, "scheduled": u.kind, "at": u.at, "day": day(at)]
             if let existing = byID[id] {
@@ -201,11 +272,13 @@ enum FaroLockScreen {
     }
 
     /// The whole answer of one refresh.
-    fileprivate static func apply(_ a: FetchAnswer) async -> Int {
-        let posted = await post(a.notices)
+    fileprivate static func apply(_ a: FetchAnswer, config: FaroNoticeConfig) async -> Int {
+        let posted = await post(a.notices, config: config)
+        guard config.isCurrent, !Task.isCancelled else { return posted }
         await FaroNotice.clear(a.clear)
+        guard config.isCurrent, !Task.isCancelled else { return posted }
         try? await UNUserNotificationCenter.current().setBadgeCount(max(0, min(a.badge, 999)))
-        if let upcoming = a.upcoming { await schedule(upcoming) }
+        if let upcoming = a.upcoming { await schedule(upcoming, config: config) }
         return posted
     }
 }
@@ -246,7 +319,7 @@ final class FaroBackground {
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
-            log.error("schedule: \(error.localizedDescription, privacy: .public)")
+            log.error("schedule: \(noticeFailure(error), privacy: .public)")
         }
     }
 
@@ -282,13 +355,19 @@ final class FaroBackground {
             stats.runs += 1
             stats.lastAt = start
         }
-        defer { stats.lastMs = Int(Date().timeIntervalSince(start) * 1000); stats.save() }
+        defer {
+            if config.isCurrent {
+                stats.lastMs = Int(Date().timeIntervalSince(start) * 1000)
+                stats.save()
+            }
+        }
         do {
             // What this phone really showed (the extension's record and its lock screen) goes with the request: the Mac
             // counts a push as shown only once told so, and offers one it never heard about again after a while.
             let data = try await FaroMac.post("/api/push/fetch", body: ["claim": true, "confirm": await FaroNotice.shownIds()], config: config, timeout: budget)
             let answer = try JSONDecoder().decode(FetchAnswer.self, from: data)
-            let posted = await FaroLockScreen.apply(answer)
+            let posted = await FaroLockScreen.apply(answer, config: config)
+            guard config.isCurrent, !Task.isCancelled else { return false }
             stats.lastPosted = posted
             stats.lastError = nil
             stats.lastOkAt = Date()
@@ -296,12 +375,11 @@ final class FaroBackground {
             return true
         } catch FaroNoticeError.unauthorized {
             // This phone was removed from the Mac (or set up again): stop asking until the app sets it up again.
-            FaroNoticeConfig.clear()
-            stats.lastError = "unauthorized"
+            if FaroNoticeConfig.clear(ifCurrent: config) { log.error("refresh: unauthorized") }
             return true
         } catch {
-            stats.lastError = String(describing: error).prefix(120).description
-            log.error("refresh: \(String(describing: error), privacy: .public)")
+            stats.lastError = noticeFailure(error)
+            log.error("refresh: \(noticeFailure(error), privacy: .public)")
             return false
         }
     }
@@ -333,15 +411,16 @@ enum FaroLockAnswer {
         bg = app.beginBackgroundTask(withName: "faro.answer") {
             work?.cancel()
             if first() {
-                UNUserNotificationCenter.current().add(notSent(c.askId, request)) { _ in }
+                if config.isCurrent { UNUserNotificationCenter.current().add(notSent(c.askId, request)) { _ in } }
                 done()
             }
             app.endBackgroundTask(bg)
             bg = .invalid
         }
-        work = Task {
+        work = Task { @MainActor in
             var sent = false
             var gone = false
+            var unauthorized = false
             do {
                 _ = try await FaroMac.post("/api/push/answer", body: c.body, config: config, timeout: 25)
                 sent = true
@@ -349,12 +428,16 @@ enum FaroLockAnswer {
                 gone = true
             } catch FaroNoticeError.unauthorized {
                 // The Mac removed this phone: its narrow credentials are dead (FaroBackground.run does the same).
-                FaroNoticeConfig.clear()
-                log.error("answer: unauthorized")
+                unauthorized = true
             } catch {
-                log.error("answer: \(String(describing: error), privacy: .public)")
+                log.error("answer: \(noticeFailure(error), privacy: .public)")
             }
             guard first() else { return }
+            defer {
+                done()
+                if bg != .invalid { app.endBackgroundTask(bg) }
+            }
+            guard config.isCurrent else { return }
             if sent {
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [request.identifier])
             } else if gone {
@@ -364,8 +447,7 @@ enum FaroLockAnswer {
             } else {
                 try? await UNUserNotificationCenter.current().add(notSent(c.askId, request))
             }
-            done()
-            if bg != .invalid { app.endBackgroundTask(bg) }
+            if unauthorized && FaroNoticeConfig.clear(ifCurrent: config) { log.error("answer: unauthorized") }
         }
         return true
     }
@@ -430,6 +512,13 @@ final class FaroNotificationDelegate: NSObject, UNUserNotificationCenterDelegate
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
+        // Capacitor and UIApplication handle these on the main thread. Keep the waiting queue there too.
+        if !Thread.isMainThread {
+            DispatchQueue.main.async {
+                self.userNotificationCenter(center, didReceive: response, withCompletionHandler: completionHandler)
+            }
+            return
+        }
         if FaroLockAnswer.send(response, done: completionHandler) { return }
         if response.notification.request.trigger is UNPushNotificationTrigger {
             // Capacitor would hand a pushed notice to a push plugin Faro does not use: the web view hears it here.
@@ -439,6 +528,12 @@ final class FaroNotificationDelegate: NSObject, UNUserNotificationCenterDelegate
         }
         if let router { return router.userNotificationCenter(center, didReceive: response, withCompletionHandler: completionHandler) }
         held.append((response, completionHandler))
+    }
+
+    func forgetPending() {
+        let waiting = held
+        held = []
+        for h in waiting { h.done() }
     }
 
     /// The web view listens for pushed taps now: what waited goes to it.
@@ -611,19 +706,21 @@ public class FaroNoticesPlugin: CAPPlugin, CAPBridgedPlugin {
             return call.reject("Faltan datos", "INVALID_ARGUMENT")
         }
         let config = FaroNoticeConfig(mode: call.getString("mode") ?? "tailscale", host: host, port: call.getInt("port") ?? 80, url: call.getString("url"), fetchToken: token, hostname: call.getString("hostname"))
-        guard config.save() else { return call.reject("No pude guardarlo en el llavero", "KEYCHAIN_ERROR") }
-        if let key = call.getString("key").flatMap({ Data(base64Encoded: $0) }), key.count == 32 {
-            guard FaroNoticeKeychain.write(key, FaroNoticeConfig.keyAccount) else {
-                return call.reject("No pude guardar la clave de avisos en el llavero", "KEYCHAIN_ERROR")
-            }
+        guard let key = call.getString("key").flatMap({ Data(base64Encoded: $0) }), key.count == 32 else {
+            return call.reject("Faltan datos", "INVALID_ARGUMENT")
         }
+        guard config.save(key: key) else { return call.reject("No pude guardarlo en el llavero", "KEYCHAIN_ERROR") }
         FaroBackground.shared.schedule()
         call.resolve()
     }
 
     @objc func forget(_ call: CAPPluginCall) {
         FaroLockScreen.forgetPairing()
-        call.resolve()
+        Task { @MainActor in
+            FaroNotificationDelegate.shared.forgetPending()
+            await FaroNoticeCategories.shared.forget()
+            call.resolve()
+        }
     }
 
     @objc func registerPush(_ call: CAPPluginCall) {

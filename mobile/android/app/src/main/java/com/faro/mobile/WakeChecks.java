@@ -10,6 +10,13 @@ final class WakeChecks {
         longWake = awayMs >= 300_000;
     }
 
+    // The WebView can diagnose a new path without a foreground transition. Observations
+    // from the old route must not block recovery or start an unrelated long-wake probe.
+    void pathChanged() {
+        checked = false;
+        longWake = false;
+    }
+
     boolean take(boolean requested, boolean currentPath) {
         if (checked || !requested || !currentPath) return false;
         checked = true;

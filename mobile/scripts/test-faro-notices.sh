@@ -18,3 +18,13 @@ swiftc "$MOBILE/ios/App/Shared/FaroNoticeShared.swift" \
     "$MOBILE/ios/App/FaroNoticesService/NotificationService.swift" \
     "$MOBILE/ios/Tests/NotificationDeliveryChecks.swift" -o "$MOBILE/build/faro-notice-delivery-test"
 "$MOBILE/build/faro-notice-delivery-test"
+
+# Exercise the app's registration code with an isolated dictionary in place of the Keychain.
+{
+  echo 'import Foundation'
+  echo 'import os'
+  sed -n '/MARK: notice registration begin/,/MARK: notice registration end/p' "$MOBILE/ios/App/App/FaroNotices.swift"
+} > "$MOBILE/build/NoticeRegistration.swift"
+swiftc "$MOBILE/build/NoticeRegistration.swift" "$MOBILE/ios/Tests/NotificationRegistrationChecks.swift" \
+    -o "$MOBILE/build/faro-notice-registration-test"
+"$MOBILE/build/faro-notice-registration-test"

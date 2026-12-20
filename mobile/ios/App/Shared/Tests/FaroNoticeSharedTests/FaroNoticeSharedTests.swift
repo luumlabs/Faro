@@ -183,6 +183,19 @@ final class FaroNoticeSharedTests: XCTestCase {
         handled.add(["ntf_2"])
         let arrived = await late.value
         XCTAssertTrue(arrived)
+        handled.forget()
+        XCTAssertFalse(handled.contains("ntf_1"))
+        XCTAssertFalse(handled.contains("ntf_2"))
+    }
+
+    func testCancelledPushWaitEndsWithoutSpinningUntilItsDeadline() async {
+        let handled = FaroHandled()
+        let began = ProcessInfo.processInfo.systemUptime
+        let wait = Task { await handled.wait(for: "missing", timeout: 2) }
+        wait.cancel()
+        let result = await wait.value
+        XCTAssertFalse(result)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - began, 1)
     }
 
     /// B097: a sealed push the extension could not open stays as Apple's generic banner with only the sealed `f`; once
