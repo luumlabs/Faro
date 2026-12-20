@@ -168,3 +168,45 @@ test('erasing personal data removes watcher timing and durable delivery receipts
   eraseData(app.db, app.options.dataDir)
   for (const key of keys) assert.equal(app.db.setting(key, null), null)
 })
+
+test('a result queued after an answer never becomes part of the answer or changes its authority', async (t) => {
+  const { app, chat } = fixture(t)
+  const meta = { askId: 'synthetic', asked: '¿Qué ruta?', answered: 'La corta' }
+  app.runtime.resume(chat.id, 'La corta', 'ask', false, false, undefined, undefined, { meta })
+  app.runtime.resume(chat.id, 'Resultado externo', 'browser', true)
+  const rows = new QueueStore(app.db).all().filter((row) => row.conversationId === chat.id)
+  app.db.setSetting('paused', true)
+  await finished(app, chat.id)
+  assert.equal(rows.length, 2)
+  assert.equal(rows.find((r) => r.input.meta?.askId === meta.askId)?.input.text, 'La corta')
+  assert.equal(rows.find((r) => r.input.source === 'browser')?.opts.tainted, true)
+})
+
+test('a new Never rule still cancels an approved action at the last asynchronous boundary', async (t) => {
+  const { app, ctx } = fixture(t)
+  let writes = 0
+  const action = { tool: 'synthetic_delivery', category: 'messages', tier: 2, title: 'Entrega sintética', details: {} }
+  const tool = { name: action.tool, group: 'messages', run: async () => { writes++; return { content: 'OK' } } }
+  const pending = (app.runtime as any).runGranted(tool, {}, ctx(), action,
+    { approvalId: 'synthetic', ruleId: null }, { retryKey: 'synthetic', failed() {} })
+  app.policy.addRule({ agentId: null, category: 'messages', tool: action.tool, conditions: {}, effect: 'deny', note: 'Nunca' })
+  const result = await pending
+  assert.equal(writes, 0)
+  assert.equal(result.effect, 'none')
+  assert.equal(result.outcome, 'blocked')
+})
+
+test('coalescing another result honors redactions made while it was queued', async (t) => {
+  const { app, agent, chat } = fixture(t)
+  app.runtime.resume(chat.id, 'Texto retirado', 'browser', true)
+  const store = new QueueStore(app.db)
+  const row = store.all().find((r) => r.conversationId === chat.id)!
+  store.update(row.id, { input: { ...row.input, text: '[olvidado]' } })
+  app.runtime.resume(chat.id, 'Nueva respuesta', 'browser', true)
+  app.db.setSetting('paused', true)
+  await finished(app, chat.id)
+  const inbox = app.agentTasks.takeInbox(agent.id)
+  assert.equal(inbox.length, 1)
+  assert.equal(inbox[0]?.body, '[olvidado]\n\nNueva respuesta')
+  assert.equal(inbox[0]?.tainted, true)
+})

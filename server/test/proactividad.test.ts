@@ -187,7 +187,7 @@ test('updates: her later words drop or move a pending follow-up; nothing without
   assert.equal(pending.length, 1)
   assert.ok(P.mentionsPending('se canceló la entrevista', pending))
   assert.ok(!P.mentionsPending('vale, gracias', pending))
-  const update = (updates: unknown, texts: string[]) => P.applyFollowupUpdates(app, { agentId: 'agt_main', updates, personTexts: texts, pending, conversationId: 'cnv_1' })
+  const update = (updates: unknown, texts: string[]) => P.applyFollowupUpdates(app, { agentId: 'agt_main', updates, personTexts: texts, pending: P.pendingFollowups(app, 'agt_main'), conversationId: 'cnv_1' })
   assert.equal(update([{ id: task!.id, op: 'drop', evidence: 'ya no voy' }], ['al final voy']), 0)
   assert.equal(update([{ id: 'tsk_otra', op: 'drop', evidence: 'al final voy' }], ['al final voy']), 0)
   const monday = inHours(24 * 5)
@@ -287,4 +287,17 @@ test('heartbeat: an automatic follow-up whose mandate lapsed is not run, it beco
   assert.equal(app.tasks.get(task!.id).createdBy, 'suggested')
   assert.equal(outcomes(app.db).at(-1)![0], 'demoted')
   cleanup()
+})
+
+test('an old follow-up plan cannot cancel a proposal the person accepted in the meantime', t => {
+  const { app, tasks, cleanup } = fresh()
+  t.after(cleanup)
+  propose(app, 'observe')
+  const pending = P.pendingFollowups(app, 'agt_main')
+  const id = pending[0]!.id
+  tasks.update(id, { enabled: true })
+  assert.equal(P.applyFollowupUpdates(app, { agentId: 'agt_main', pending, personTexts: ['Se canceló la entrevista'],
+    updates: [{ id, op: 'drop', evidence: 'Se canceló' }] }), 0)
+  assert.equal(tasks.get(id).createdBy, 'user')
+  assert.equal(tasks.get(id).enabled, true)
 })

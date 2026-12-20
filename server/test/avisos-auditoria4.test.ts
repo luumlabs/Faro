@@ -310,3 +310,34 @@ test('C008: a late scan and the phone use the same current learned waking time',
   assert.ok(phone, 'the late scan does not recalculate a different historical wake time')
   assert.equal(Date.parse(phone.at), late.at + 60000)
 })
+
+test('an all-day occurrence already delivered does not ring again after the wake time moves', t => {
+  const { app } = fixture(t)
+  app.db.setSetting('rhythm.quiet', { start: '23:00', end: '07:30' })
+  internalCalendar(app).create(allDay('2030-03-10'), randomUUID())
+  const morning = Date.parse('2030-03-10T11:31:00Z')
+  assert.equal(fireCalendarAlarms(app, morning), 1)
+  app.db.setSetting('rhythm.quiet', { start: '23:00', end: '09:30' })
+  assert.equal(upcomingNotices(app, new Date(morning)).some(n => n.title === 'All-day appointment'), false)
+  assert.equal(fireCalendarAlarms(app, morning + 2 * 3_600_000), 0)
+  assert.equal(app.notifications.list().length, 1)
+})
+
+test('a bad calendar row cannot suppress valid alarms on either the phone or the server', t => {
+  const { app } = fixture(t)
+  app.db.setSetting('rhythm.quiet', { start: '23:00', end: '07:30' })
+  internalCalendar(app).create(allDay('2030-03-10'), randomUUID())
+  app.db.insert('faro_calendar_records', { id: 'broken', revision: 1, payload: '{"draft":{"reminderMinutes":5,' })
+  const morning = Date.parse('2030-03-10T11:31:00Z')
+  assert.equal(upcomingNotices(app, new Date(morning - 120_000)).some(n => n.title === 'All-day appointment'), true)
+  assert.equal(fireCalendarAlarms(app, morning), 1)
+})
+
+test('correcting a fast clock does not throttle alarms until the wrong time returns', t => {
+  const { app } = fixture(t)
+  const morning = Date.parse('2030-03-10T11:31:00Z')
+  assert.equal(fireCalendarAlarms(app, morning + 6 * 3_600_000), 0)
+  app.db.setSetting('rhythm.quiet', { start: '23:00', end: '07:30' })
+  internalCalendar(app).create(allDay('2030-03-10'), randomUUID())
+  assert.equal(fireCalendarAlarms(app, morning), 1)
+})

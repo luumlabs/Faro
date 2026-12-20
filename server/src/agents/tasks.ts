@@ -1,7 +1,7 @@
 import type { App } from '../app.ts'
 import type { Usage } from '../providers/types.ts'
 import { bus } from '../bus.ts'
-import { id, now, parseJson, sha256, UserError } from '../util.ts'
+import { id, now, parseJson, UserError } from '../util.ts'
 import { bankLevel, mayReceiveBank } from '../services/bank-context.ts'
 
 /** What may wait in an agent's inbox: notes to it, and the replies and errors of its own tasks. */
@@ -319,12 +319,6 @@ export class AgentTasks {
   openByKey(dedupeKey: string): AgentTask | undefined {
     const r = this.db.get("SELECT * FROM agent_tasks WHERE dedupe_key = ? AND state IN ('submitted','working','input-required')", dedupeKey)
     return r ? toTask(r) : undefined
-  }
-
-  /** The same request to the same worker while one is open joins it; work from an incognito chat only joins its own kind. */
-  static dedupeKey(requesterId: string, workerId: string, title: string, instructions: string, explicit?: string, incognito = false): string {
-    const key = explicit?.trim() ? `key:${requesterId}:${explicit.trim().slice(0, 120)}` : `auto:${sha256(`${requesterId}\n${workerId}\n${title.trim()}\n${instructions.trim()}`).slice(0, 32)}`
-    return incognito ? `inc:${key}` : key
   }
 
   create(input: {

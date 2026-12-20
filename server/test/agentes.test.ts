@@ -900,3 +900,52 @@ test('habilidades: a sensitive line of a loaded skill, or a preference kept for 
   assert.equal(compras.name, 'Compras')
   await cleanup()
 })
+
+test('a pause after dispatch but before the worker starts keeps its instructions, once', async () => {
+  const { app, faro, inv, cleanup } = setup()
+  try {
+    const { task } = app.dispatch.submit({
+      requester: faro, worker: inv, title: 'Instrucciones', instructions: 'Revisar el documento índigo',
+      originConversationId: null, originRunId: null, cap: faro.tools, tainted: false, waitSeconds: 0, onDone: 'inbox',
+    })
+    app.dispatch.pump()
+    assert.equal(app.dispatch.isRunning(task.id), true)
+    app.db.setSetting('paused', true)
+    await until(() => !app.dispatch.isRunning(task.id))
+    assert.equal(app.agentTasks.find(task.id)?.state, 'submitted')
+    assert.deepEqual(app.agentTasks.pendingFor(task.id, inv.id).map((m) => m.type), ['request'])
+    assert.equal(requests.length, 0)
+
+    app.db.setSetting('paused', false)
+    app.dispatch.pump()
+    await until(() => app.agentTasks.find(task.id)?.state === 'completed')
+    assert.equal(requests.filter((r) => who(r) === inv.id && JSON.stringify(r.messages).includes('documento índigo')).length, 1)
+    assert.equal(app.agentTasks.pendingFor(task.id, inv.id).length, 0)
+  } finally {
+    await cleanup()
+  }
+})
+
+test('task retries join the same worker in the same session and scope only', async () => {
+  const { app, faro, inv, compras, cleanup } = setup()
+  try {
+    app.db.setSetting('paused', true)
+    const one = app.conversations.create(faro.id)
+    const two = app.conversations.create(faro.id)
+    const base = {
+      requester: faro, worker: inv, title: 'Consulta', instructions: 'Compara los documentos',
+      originConversationId: one.id, originRunId: null, cap: faro.tools, tainted: false, waitSeconds: 0,
+    }
+    for (const idempotencyKey of [undefined, 'consulta']) {
+      const req = { ...base, idempotencyKey }
+      const first = app.dispatch.submit(req).task
+      assert.equal(app.dispatch.submit({ ...req, originRunId: 'retry' }).task.id, first.id)
+      assert.notEqual(app.dispatch.submit({ ...req, originConversationId: two.id }).task.id, first.id)
+      assert.notEqual(app.dispatch.submit({ ...req, worker: compras }).task.id, first.id)
+      assert.notEqual(app.dispatch.submit({ ...req, cap: [], capped: true }).task.id, first.id)
+      assert.notEqual(app.dispatch.submit({ ...req, tainted: true }).task.id, first.id)
+    }
+  } finally {
+    await cleanup()
+  }
+})

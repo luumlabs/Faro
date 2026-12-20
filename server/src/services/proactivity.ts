@@ -365,7 +365,11 @@ export function applyFollowupUpdates(app: ProactiveApp, input: { agentId: string
     } catch {
       continue
     }
-    if (task.lastRunAt) continue
+    // The model read a snapshot. A later edit, acceptance or pause belongs to the person and wins
+    // over that older answer; two conflicting operations in a single answer cannot both apply.
+    if (task.lastRunAt || !task.mandate || task.agentId !== input.agentId || task.createdBy !== was.createdBy ||
+        task.enabled !== was.enabled || task.nextRunAt !== was.nextRunAt || task.title !== was.title ||
+        task.instructions !== was.instructions || task.question !== was.question) continue
     const base = { agentId: input.agentId, conversationId: input.conversationId ?? task.mandate?.conversationId, taskId: task.id, rules: task.mandate?.rules, title: task.title, question: task.question ?? '', evidence: clean(u.evidence, 300) }
     if (!quotedFrom(u.evidence, input.personTexts)) {
       recordDecision(app.db, { ...base, outcome: 'ignored', reason: `cambio sin cita literal de tu persona (${u.op === 'drop' ? 'quitar' : 'mover'})`, dueAt: task.nextRunAt })
@@ -384,6 +388,7 @@ export function applyFollowupUpdates(app: ProactiveApp, input: { agentId: string
       continue
     }
     const at = new Date(when).toISOString()
+    shown.delete(task.id)
     app.tasks.update(task.id, { schedule: { type: 'once', at } })
     const question = clean(u.question, 120)
     if (question && question.length <= 90 && question.endsWith('?')) app.db.update('tasks', task.id, { question })

@@ -334,3 +334,24 @@ test('A222 · a check bound to its hour is not folded into a vigía pass that st
   await second.run
   assert.equal(row(early.check.id), 'done')
 })
+
+test('a failed wake notification can retry without restarting or re-running the brief', async t => {
+  const { app, queued } = setup(t)
+  const at = new Date()
+  app.setMorningBrief(true)
+  app.db.setSetting('rhythm.lastWakeDay', '')
+  const send = app.notifications.send.bind(app.notifications)
+  t.mock.method(app.notifications, 'send', () => { throw new Error('synthetic storage error') }, { times: 1 })
+  const waking = V.wakeUp(app, 'presence', at)
+  assert.equal(queued.length, 1)
+  queued[0]!.opts.wakeCapture!.notice = { title: 'Buenos días', body: 'Visita de prueba a las 16:00' }
+  queued[0]!.done!('Resumen listo')
+  await assert.rejects(waking, /synthetic storage error/)
+  app.notifications.send = send
+  assert.equal(R.lastWakeDay(app.db), '')
+  const retry = await V.wakeUp(app, 'presence', at)
+  assert.equal(queued.length, 1)
+  assert.match(retry!.body, /Visita de prueba/)
+  assert.equal(await V.wakeUp(app, 'red', at), null)
+  assert.equal(app.notifications.list().length, 1)
+})

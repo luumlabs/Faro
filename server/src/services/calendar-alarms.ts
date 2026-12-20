@@ -1,4 +1,5 @@
 import type { App } from '../app.ts'
+import { parseJson } from '../util.ts'
 import { deliverNotice } from './attention.ts'
 import { lockScreenText } from './basics.ts'
 import { language, say } from '../i18n/index.ts'
@@ -14,6 +15,8 @@ import type { CalendarRecord } from '../../../shared/calendar.ts'
 export interface CalendarAlarm {
   /** An occurrence and alarm instant: editing its notes does not ring it again. */
   key: string
+  /** All-day delivery follows the date and reminder offset, even if her typical waking hour changes. */
+  dayKey?: string
   /** Receipt used by the previous build, while this record still has the same version. */
   legacyKey: string
   /** When it rings (ms). */
@@ -44,7 +47,10 @@ function alarmed(app: App, from: number, to: number): CalendarRecord[] {
     )
   let rows: { payload: string }[]
   try { rows = select('INDEXED BY faro_calendar_span') } catch { rows = select('') }
-  return rows.map((r) => JSON.parse(r.payload) as CalendarRecord).filter((r) => !r.deleted && (!r.source || r.modified) && Number.isInteger(r.draft.reminderMinutes))
+  // A malformed record must not suppress every other reminder in the same window.
+  return rows.map(r => parseJson<CalendarRecord | null>(r.payload, null)).filter((r): r is CalendarRecord =>
+    !!r?.draft && !r.deleted && (!r.source || !!r.modified) && Array.isArray(r.exclusions) &&
+    typeof r.draft.title === 'string' && Number.isInteger(r.draft.reminderMinutes))
 }
 
 /** The alarms ringing from `from` to `until` (ms), soonest first. */
@@ -68,6 +74,7 @@ export function calendarAlarms(app: App, from: number, until: number): CalendarA
       if (at < from || at > until) continue
       out.push({
         key: `calendar:${record.id}:${e.occurrence}:${at}`,
+        ...(e.allDay ? { dayKey: `calendar:${record.id}:${e.occurrence}:day:${start}:${minutes}` } : {}),
         legacyKey: `calendar:${record.id}:${e.occurrence}:${record.version}`,
         at,
         start,
@@ -81,6 +88,12 @@ export function calendarAlarms(app: App, from: number, until: number): CalendarA
   return out.sort((a, b) => a.at - b.at)
 }
 
+// Keep the phone's stand-in bound to the real instant, including on upgrades from prior alarm keys.
+export function alarmDelivered(app: App, alarm: CalendarAlarm): boolean {
+  return !!((alarm.dayKey && app.notifications.sent(alarm.dayKey)) ||
+    app.notifications.sent(alarm.key) || app.notifications.sent(alarm.legacyKey))
+}
+
 const LOOKED = new WeakMap<App, number>()
 
 /**
@@ -88,13 +101,14 @@ const LOOKED = new WeakMap<App, number>()
  * or a second beat repeats nothing). It rings free, as a reminder she asked for: the hour was hers.
  */
 export function fireCalendarAlarms(app: App, at = Date.now()): number {
-  if (at - (LOOKED.get(app) ?? 0) < 20_000) return 0
+  const previous = LOOKED.get(app)
+  if (previous !== undefined && at >= previous && at - previous < 20_000) return 0
   LOOKED.set(app, at)
   let sent = 0
   for (const a of calendarAlarms(app, at - 48 * 3_600_000, at)) {
     // Not for an event that began a while ago, nor one already told.
-    if (a.expires <= at || app.notifications.sent(a.key) || app.notifications.sent(a.legacyKey)) continue
-    deliverNotice(app, { agentId: null, conversationId: null, title: a.title, body: a.body, nivel: 'ahora', porQueAhora: say('calendar.alarmWhy'), origin: 'chat', hers: true, tainted: a.tainted, deterministic: true, at: new Date(at), fact: a.key, standIn: a.key })
+    if (a.expires <= at || alarmDelivered(app, a)) continue
+    deliverNotice(app, { agentId: null, conversationId: null, title: a.title, body: a.body, nivel: 'ahora', porQueAhora: say('calendar.alarmWhy'), origin: 'chat', hers: true, tainted: a.tainted, deterministic: true, at: new Date(at), until: new Date(a.expires).toISOString(), fact: a.dayKey ?? a.key, standIn: a.key })
     sent++
   }
   return sent

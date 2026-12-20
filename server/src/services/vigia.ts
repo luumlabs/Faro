@@ -1915,6 +1915,9 @@ export const wakeDigestKey = (day: string) => `rhythm.wakeDigest:${day}`
 
 /** A wake whose digest is being put together: the brief can take minutes. */
 const waking = new WeakSet<App>()
+// If the notification write fails, keep the finished brief only in memory, scoped to this wake receipt.
+// Retrying the delivery must not ask the agent to run the morning task again.
+const wakeRetry = new WeakMap<App, { day: string; brief: NonNullable<Parameters<typeof sendDigest>[1]>['brief'] }>()
 
 /**
  * She woke up (a heartbeat after her quiet hours, or the net): once per day, expire what is stale, pause routines
@@ -1925,11 +1928,17 @@ export async function wakeUp(app: App, _by: 'presence' | 'red', at = new Date())
   const { quiet } = rhythm(app.db, at)
   const day = wakeDay(quiet, at)
   const before = lastWakeDay(app.db)
-  if (day === before) return null
+  if (day === before || waking.has(app)) return null
   // Until its digest is out, what the night held waits for it (proactiveTick does not ring it one by one meanwhile).
   waking.add(app)
   try {
     return await deliverWake(app, at, day, before)
+  } catch (error) {
+    // Retry a failed delivery on the next beat. If only filing the digest failed after it went out,
+    // its durable receipt wins and recovery will finish the bookkeeping without waking her again.
+    if (app.notifications.sent(wakeDigestKey(day))) wakeRetry.delete(app)
+    else if (lastWakeDay(app.db) === day) app.db.setSetting('rhythm.lastWakeDay', before)
+    throw error
   } finally {
     waking.delete(app)
   }
@@ -1948,10 +1957,13 @@ async function deliverWake(app: App, at: Date, day: string, before: string): Pro
   app.db.setSetting(WAKE_OWED, { day, before, routines } satisfies WakeOwed)
   syncBriefTime(app, at)
   const task = briefTask(app)
-  let brief: { title: string; body: string; tainted?: boolean } | null = null
+  const retry = wakeRetry.get(app)
+  const retrying = cut?.day === day && retry?.day === day
+  if (!retrying) wakeRetry.delete(app)
+  let brief = retrying ? retry.brief ?? null : null
   // One under way is today's (a restart cut it between two rounds and it goes on: agents/runtime.ts recover), not one
   // to run again from the start.
-  if (task?.enabled && briefMode(app.db) === 'wake' && !ranOn(task, at) && app.runningSince(task.id) === undefined) {
+  if (!retrying && task?.enabled && briefMode(app.db) === 'wake' && !ranOn(task, at) && app.runningSince(task.id) === undefined) {
     // The vigía starts its day after the brief: no second look at the same mail right away.
     app.db.setSetting('vigia.lastAttemptAt', at.toISOString())
     const ran = await runWakeBrief(app, task, at)
@@ -1969,8 +1981,10 @@ async function deliverWake(app: App, at: Date, day: string, before: string): Pro
     app.db.setSetting('rhythm.lastWakeDay', before)
     return null
   }
+  wakeRetry.set(app, { day, brief: brief ?? undefined })
   const sent = sendDigest(app, { at: brief ? new Date(Math.max(Date.now(), at.getTime())) : at, brief: brief ?? undefined, routines, idempotencyKey: wakeDigestKey(day) })
   app.db.run('DELETE FROM settings WHERE key = ?', WAKE_OWED)
+  wakeRetry.delete(app)
   return sent
 }
 

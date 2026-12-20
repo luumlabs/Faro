@@ -189,6 +189,8 @@ export async function lookOnce(app: App, task: Task): Promise<'refused' | 'faile
   // Removed, switched off or changed while it looked: nothing of this look is kept.
   const now = app.tasks.find(task.id)
   if (!now?.enabled || now.schedule.type !== 'watch' || now.schedule.command !== task.schedule.command || now.watch?.once?.key !== task.watch?.once?.key) return 'nothing'
+  if (now.nextRunAt !== task.nextRunAt || now.instructions !== task.instructions ||
+      now.schedule.minutes !== task.schedule.minutes || now.agentId !== task.agentId) return 'nothing'
   if (!enforceMandate(app, now)) return 'nothing'
   // Paused or already running while the command executed: do not burn daily fires/streak or push next_run_at away.
   if (app.runtime.isPaused() || app.runningSince(task.id) !== undefined || app.runtime.routineBlocked(task.id)) return 'waits'

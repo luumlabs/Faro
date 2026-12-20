@@ -875,3 +875,34 @@ test('a paraphrase can be repaired with exact evidence, never with the title alo
   assert.equal(offer?.existing?.id, room)
   assert.deepEqual(calls[3], calls[2])
 })
+
+test('editing the context of a follow-up during classification invalidates the proposed topic', async () => {
+  const { app, c, guide, faro, ask, answers } = setup()
+  const context = ask(faro, 'Estoy revisando las visitas de Brio.')
+  const latest = ask(faro, 'Compara cómo evolucionó desde entonces.')
+  const pending = Promise.withResolvers<string>()
+  const side = app.reflection.side
+  app.reflection.side = async () => pending.promise
+  const review = guide.review(faro)
+  app.db.run('UPDATE messages SET content = ? WHERE id = ?', 'Estoy revisando el consumo de energía.', context.id)
+  pending.resolve(JSON.stringify(proposal([2])))
+  assert.equal(await review, undefined)
+  assert.equal(c.message(latest.id)?.meta?.sessionOffer, undefined)
+  app.reflection.side = side
+  answers.push({ ...proposal([1, 2]), titulo: 'Consumo energético' })
+  assert.equal((await guide.review(faro))?.title, 'Consumo energético')
+})
+
+test('a typed refusal cannot mark a changed question as declined while the model interprets it', async () => {
+  const { app, c, guide, faro, ask, answers } = setup()
+  const question = ask(faro, 'Compara las visitas de Brio')
+  answers.push(proposal())
+  const offer = (await guide.review(faro))!
+  const pending = Promise.withResolvers<string>()
+  app.reflection.side = async () => pending.promise
+  const decision = guide.choose(faro, offer.id, undefined, 'Aquí está bien')
+  app.db.run('UPDATE messages SET content = ? WHERE id = ?', 'Revisa los gastos de abril', question.id)
+  pending.resolve('{"eleccion":"quedarme"}')
+  await assert.rejects(decision)
+  assert.equal(c.message(question.id)?.meta?.sessionStayed, undefined)
+})

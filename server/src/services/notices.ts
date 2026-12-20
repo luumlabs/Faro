@@ -4,7 +4,7 @@ import type { Principal } from '../api/auth.ts'
 import type { Approval } from '../gate/approvals.ts'
 import { bus, type FaroEvent } from '../bus.ts'
 import { lockScreenText, nextRun, type Notification, type Task } from './basics.ts'
-import { calendarAlarms } from './calendar-alarms.ts'
+import { alarmDelivered, calendarAlarms } from './calendar-alarms.ts'
 import { signInEpoch } from './mcp.ts'
 import { handoffThread } from './handoff.ts'
 import { pushService, noticeLevel, approvalLevel } from './push.ts'
@@ -305,6 +305,7 @@ export function upcomingNotices(app: App, from = new Date(), days = 7, limit = 4
   // The alarms of events in Faro's calendar, a minute after their time like the reminders (the Mac's real one goes first).
   try {
     for (const a of calendarAlarms(app, from.getTime(), until.getTime())) {
+      if (alarmDelivered(app, a)) continue
       const iso = new Date(a.at + 60_000).toISOString()
       out.push({ key: a.key, kind: 'reminder', at: iso, title: a.tainted ? say('notices.reminderTitle') : a.title, body: a.body, target: { kind: 'today' } })
     }

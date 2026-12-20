@@ -100,6 +100,7 @@ export class TurnHelpers {
   private revision = 0
   private readRevision = 0
   private notifiedRevision = 0
+  private unsaved = false
   private readonly listeners = new Set<() => void>()
 
   constructor(options: Options) {
@@ -326,8 +327,14 @@ export class TurnHelpers {
     if (this.closed || this.jobs.get(job.view.id) !== job || !activeHelper(job.view.phase)) return
     job.view = { ...job.view, phase, sources: job.pages.length }
     if (!activeHelper(phase)) this.revision++
-    this.publish()
-    if (!activeHelper(phase)) for (const wake of [...this.listeners]) wake()
+    try {
+      this.unsaved = true
+      this.publish()
+      this.unsaved = false
+    } finally {
+      // A card write failure must not strand a supervisor already waiting for this terminal result.
+      if (!activeHelper(phase)) for (const wake of [...this.listeners]) wake()
+    }
   }
 
   /** The normal queue has accepted input. Wake a blocked review without polling the database. */
@@ -360,10 +367,13 @@ export class TurnHelpers {
       if (activeHelper(job.view.phase)) job.view.phase = 'stopped'
       job.abort.abort()
     }
-    if (active && save) this.publish()
-    this.closed = true
-    delete this.options.ctx.researchReads
-    for (const wake of [...this.listeners]) wake()
+    try {
+      if ((active || this.unsaved) && save) this.publish()
+    } finally {
+      this.closed = true
+      delete this.options.ctx.researchReads
+      for (const wake of [...this.listeners]) wake()
+    }
   }
 
   private launch(job: Job) {

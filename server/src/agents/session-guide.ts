@@ -351,9 +351,9 @@ export class SessionGuide {
     }
   }
 
-  private input(here: Conversation, latest: string) {
+  private input(here: Conversation, latest: string, snapshot?: Snapshot) {
     const app = this.app
-    const turns = exchanges(app, here, 'questions')
+    const turns = exchanges(app, here, 'questions', snapshot)
     const last = turns.at(-1)?.question
     if (last?.id !== latest || last.meta?.carried || last.meta?.stayHere || last.meta?.sessionStayed || pendingSession(last)) return
     const excerpts = questionExcerpts(turns.map(t => t.question))
@@ -411,8 +411,13 @@ export class SessionGuide {
       if (signal.aborted || this.seen.get(room) !== latest || !now || app.runtime.isPaused() || now.title !== here.title ||
           maxSeq(app.db, room) !== through || !topicAvailable(app, now) || app.conversations.lastDirectHumanId(room, true) !== latest ||
           app.memory.tombstoned(title, { snapshot }) || app.memory.tombstoned(now.title, { snapshot })) return false
-      const safe = new Map(exchanges(app, now, 'questions', snapshot).map(t => [t.question.id, t.question.content]))
-      return questions.every(m => safe.get(m.id) === m.content)
+      // The topic of a follow-up can depend on an earlier question the reviewer didn't select.
+      // Reuse the same bounded digest as the preview, also catching edits which leave maxSeq unchanged.
+      if (this.input(now, latest, snapshot)?.stamp !== stamp) {
+        this.seen.delete(room)
+        return false
+      }
+      return true
     }
     const snapshot = app.memory.tombstoneSnapshot()
     if (!valid(snapshot)) return
@@ -504,6 +509,8 @@ export class SessionGuide {
     }
     const { here, m, pending } = read()
     const { offer, ids } = pending
+    // Interpreting a typed answer yielded to other devices. Recheck before consuming even a refusal.
+    if ((choice === 'existing' || text !== undefined) && !this.canPresent(here, m)) return withdraw(m)
     if (choice === 'stay') {
       const { sessionOffer: _old, ...meta } = m.meta!
       app.conversations.updateMessage(m.id, { meta: { ...meta, sessionStayed: true } })
@@ -515,7 +522,6 @@ export class SessionGuide {
     if (destination && !target) return withdraw(m)
     if (target && (target.main ? choice !== 'main' : target.title !== offer.existing?.title || app.memory.tombstoned(target.title)) ||
         !safeTopicText(offer.title) || app.memory.tombstoned(offer.title)) return withdraw(m)
-    if ((choice === 'existing' || text !== undefined) && !this.canPresent(here, m)) return withdraw(m)
     const result = takeApart(app, here, ids, pending.sourceStamp, offer.title, target)
     if (!result) return withdraw(m)
     return { handled: true, destination: result.id }

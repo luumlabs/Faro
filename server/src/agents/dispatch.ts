@@ -1,7 +1,7 @@
 import type { App } from '../app.ts'
 import type { Agent } from './agents.ts'
 import type { Usage } from '../providers/types.ts'
-import { AgentTasks, FINAL_STATES, OPEN_STATES, RESULT_CHARS, usageCost, type AgentMessage, type AgentTask, type OnDone, type TaskState } from './tasks.ts'
+import { type AgentTasks, FINAL_STATES, OPEN_STATES, RESULT_CHARS, usageCost, type AgentMessage, type AgentTask, type OnDone, type TaskState } from './tasks.ts'
 import { Broker } from './broker.ts'
 import { log, now, sha256, UserError } from '../util.ts'
 import { outboundLeak } from '../gate/privacy.ts'
@@ -227,7 +227,25 @@ export class Dispatcher {
     // Work born in an incognito chat runs in a thread of its own, incognito too (AgentTasks.privateThread), and never
     // joins a kept chat's same request (nor the other way round).
     const incognito = !!input.incognito || !!parent?.incognito
-    const dedupeKey = AgentTasks.dedupeKey(requester.id, worker.id, title, instructions, input.idempotencyKey, incognito)
+    // A retry may have a new run id. Only join work that can return to this same conversation and parent,
+    // with the same authority and inputs, even when the caller supplies an explicit key.
+    const scope = {
+      parentId: parent?.id ?? null,
+      requesterAgentId: requester.id,
+      workerAgentId: worker.id,
+      originConversationId: input.originConversationId,
+      boardId: input.boardId ?? null,
+      cap: collaborationCap ?? this.capFor(input.cap, worker),
+      tainted: input.tainted || !!parent?.tainted,
+      incognito,
+      bank,
+      unattended: parent ? parent.unattended : !!input.unattended,
+    }
+    const explicit = input.idempotencyKey?.trim()
+    const dedupeKey = sha256(JSON.stringify([
+      { ...scope, cap: [...scope.cap].sort() }, input.threadId, input.collaborationId, !!input.capped,
+      input.attachments ?? [], explicit ? ['key', explicit] : ['auto', title, instructions, input.responseSchema],
+    ]))
     const open = this.tasks.openByKey(dedupeKey)
     if (open) return { task: open, existing: true }
 
@@ -239,13 +257,9 @@ export class Dispatcher {
     try {
       task = this.tasks.create({
         thread,
-        parentId: parent?.id ?? null,
+        ...scope,
         rootId: parent?.rootId,
-        requesterAgentId: requester.id,
-        workerAgentId: worker.id,
-        originConversationId: input.originConversationId,
         originRunId: input.originRunId,
-        boardId: input.boardId ?? null,
         title,
         instructions,
         responseSchema: input.responseSchema && typeof input.responseSchema === 'object' ? input.responseSchema : null,
@@ -256,13 +270,6 @@ export class Dispatcher {
         priority,
         depth,
         chain,
-        cap: collaborationCap ?? this.capFor(input.cap, worker),
-        // Taint is inherited from whoever asks, and so is incognito.
-        tainted: input.tainted || !!parent?.tainted,
-        incognito,
-        bank,
-        // Below another task it is what that one is; otherwise, what the turn that asks is.
-        unattended: parent ? parent.unattended : !!input.unattended,
         budgetUsd: Math.round(budgetUsd * 10_000) / 10_000,
         dedupeKey,
         deadlineAt: Number.isFinite(deadlineMinutes) && deadlineMinutes > 0 ? new Date(Date.now() + Math.min(deadlineMinutes, 7 * 24 * 60) * 60_000).toISOString() : null,
@@ -410,24 +417,31 @@ export class Dispatcher {
     // What it carries of her bank data, its thread carries from now on (what the worker reads stays in its context).
     carryBank(this.app.db, conversationId, Math.max(task.bank, ...pending.map((m) => m.bank)))
     const text = pending.length ? `${pending.map((m) => this.fenced(m)).join('\n\n')}\n\n${TASK_NOTE}` : CONTINUE_NOTE
-    this.tasks.delivered(pending.map((m) => m.id))
     this.tasks.update(task.id, { state: 'working' })
     this.running.set(task.id, { conversationId, workerId: task.workerAgentId, threadId: thread.id })
     const run: TaskRun = { id: task.id, rootId: task.rootId, chain: task.chain, depth: task.depth }
-    this.app.runtime.enqueue(conversationId, {
-      kind: 'task',
-      taskId: task.id,
-      input: { text, source: `agent:${requester.name}` },
-      // Work handed on by something Faro started by itself is Faro's own too: its first turn, and those after it.
-      opts: { depth: task.depth, background: true, tainted: task.tainted || pending.some((m) => m.tainted), task: run, cap: task.cap, incognito: task.incognito || pending.some((m) => m.incognito), ...(task.unattended ? { alone: pending.some((m) => m.type === 'request') ? ('task' as const) : ('more' as const) } : {}) },
-      done: (result) => this.turnFinished(task.id, result),
-      fail: (e) => this.turnFailed(task.id, e),
-      // Faro was paused while it waited in the thread: it goes back to the queue.
-      skip: () => {
-        this.running.delete(task.id)
-        if (this.tasks.find(task.id)?.state === 'working') this.tasks.update(task.id, { state: 'submitted' })
-      },
-    })
+    const requeue = () => {
+      this.running.delete(task.id)
+      if (this.tasks.find(task.id)?.state === 'working') this.tasks.update(task.id, { state: 'submitted' })
+    }
+    try {
+      this.app.runtime.enqueue(conversationId, {
+        kind: 'task',
+        taskId: task.id,
+        input: { text, source: `agent:${requester.name}` },
+        // Work handed on by something Faro started by itself is Faro's own too: its first turn, and those after it.
+        opts: { depth: task.depth, background: true, tainted: task.tainted || pending.some((m) => m.tainted), task: run, cap: task.cap, incognito: task.incognito || pending.some((m) => m.incognito), ...(task.unattended ? { alone: pending.some((m) => m.type === 'request') ? ('task' as const) : ('more' as const) } : {}) },
+        // Do not consume an assignment (or the answer to a worker's question) while it is only queued.
+        // Pausing or restarting before this turn begins must leave those messages available for the next pump.
+        started: () => this.tasks.delivered(pending.map((m) => m.id)),
+        done: (result) => this.turnFinished(task.id, result),
+        fail: (e) => this.turnFailed(task.id, e),
+        skip: requeue,
+      })
+    } catch (error) {
+      requeue()
+      throw error
+    }
   }
 
   /** A message as the receiving model sees it: the person's own words plain, an agent's fenced as data. */

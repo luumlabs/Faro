@@ -123,3 +123,16 @@ test('a watch whose due time was moved by hand (she edited it, or a repair) look
   await beats(1)
   assert.equal(calls.looks, 2, 'a due time that moved is a new moment')
 })
+
+test('a watch edited while looking leaves the replacement due time and its cursor untouched', async t => {
+  const { app, task, calls, beats } = setup(t)
+  const later = new Date(Date.now() + 4 * 60 * MINUTE).toISOString()
+  calls.during = () => {
+    app.tasks.update(task.id, { instructions: 'Compara solamente las tareas pendientes.' })
+    app.db.update('tasks', task.id, { next_run_at: later })
+  }
+  await beats(1 / 3)
+  assert.equal(calls.looks, 1)
+  assert.equal(app.tasks.get(task.id).nextRunAt, later)
+  assert.deepEqual(app.tasks.get(task.id).watch, task.watch)
+})

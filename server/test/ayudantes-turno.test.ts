@@ -1069,3 +1069,30 @@ test('a new assignment received during direct reads can delegate without restori
     if (app.runtime.isRunning(chat.id)) app.runtime.stop(chat.id)
   }
 })
+
+test('a failed final helper card write cannot leave the supervisor waiting forever', { timeout: 6000 }, async t => {
+  let step = 0
+  const { app, chat } = await scenario(t, async function* (req) {
+    if (req.auxiliaryRead) {
+      await delay(100)
+      yield done('Coste estimado para el tren')
+    } else if (req.tools.length) {
+      if (++step === 1) yield call('start', { action: 'start', jobs: [jobs[0]] })
+      else if (step === 2) yield done('Respuesta temprana')
+      else yield done('Comparación terminada.')
+    } else yield done('')
+  })
+  const update = app.conversations.updateMessage.bind(app.conversations)
+  let rejected = false
+  t.mock.method(app.conversations, 'updateMessage', (...args: Parameters<typeof update>) => {
+    const helpers = args[1].meta?.helpers as { phase: string }[] | undefined
+    if (!rejected && helpers?.some(h => h.phase === 'done')) {
+      rejected = true
+      throw new Error('Synthetic failure writing a helper card')
+    }
+    return update(...args)
+  })
+  const answer = await app.runtime.turn(chat.id, input, { depth: 0, signal: AbortSignal.timeout(3000) })
+  assert.equal(rejected, true)
+  assert.equal(answer, 'Comparación terminada.')
+})

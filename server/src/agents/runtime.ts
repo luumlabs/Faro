@@ -1286,8 +1286,9 @@ export class Runtime {
     // Erasing: a result delivered now would start a turn with the history that is going.
     if (this.erasing) return false
     // A late result is kept by its producer, but cannot revive a worker that left the team.
-    const owner = this.app.conversations.get(conversationId).agentId
-    if (!this.app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', owner)) return false
+    const conversation = this.app.conversations.get(conversationId)
+    if (!this.app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', conversation.agentId)) return false
+    const background = scope?.background ?? conversation.kind !== 'chat'
     // Only an explicit link to the original authenticated instruction can survive a hidden continuation.
     // A changed instruction, another chat or an arbitrary synthetic message grants nothing.
     const link = continuationOrder(this.app, conversationId, humanMessageId)
@@ -1296,10 +1297,7 @@ export class Runtime {
     // is open, in the dispatcher's queue, with the task's limits and its answer as the task's result (A036). Once the
     // task has ended, a turn of its own runs here, and what it answers still goes to whoever asked for that task
     // (agents/dispatch.ts continued) instead of staying where nobody reads it.
-    let thread = false
-    try {
-      thread = this.app.conversations.get(conversationId).kind === 'delegation'
-    } catch {}
+    const thread = conversation.kind === 'delegation'
     if (thread) {
       const receipt = deliveryKey ? `resume.receipt:${conversationId}:${deliveryKey}` : undefined
       if (receipt && this.app.db.setting(receipt, false)) return true
@@ -1312,15 +1310,14 @@ export class Runtime {
     if (deliveryKey) {
       // Durable acceptance is committed before a turn starts. A producer may safely retry after a crash
       // between this receipt and its own deliveredAt write, even if the turn has already finished.
-      const conversation = this.app.conversations.get(conversationId)
       const receipt = `resume.receipt:${conversationId}:${deliveryKey}`
-      const item: QueueItem = { kind: 'resume', input: { text, source, hidden: true, ...(scope?.meta ? { meta: scope.meta } : {}) }, opts: { depth: scope?.depth ?? 0, background: scope?.background ?? conversation.kind !== 'chat', passOn: passedOn, ...(scope?.cap ? { cap: scope.cap } : {}), ...(scope?.alone ? { alone: 'more' as const } : {}), tainted, incognito, ...link }, ...(followUp ? { done: followUp } : {}) }
+      const item: QueueItem = { kind: 'resume', input: { text, source, hidden: true, ...(scope?.meta ? { meta: scope.meta } : {}) }, opts: { depth: scope?.depth ?? 0, background, passOn: passedOn, ...(scope?.cap ? { cap: scope.cap } : {}), ...(scope?.alone ? { alone: 'more' as const } : {}), tainted, incognito, ...link }, ...(followUp ? { done: followUp } : {}) }
       const accepted = this.app.db.tx(() => {
         if (this.app.db.setting(receipt, false)) return false
         // Dated: a receipt only covers the moment between this acceptance and the producer's own «delivered» mark,
         // so old ones are dropped at the next start (pruneReceipts) instead of piling up for ever.
         if (this.isPaused()) {
-          this.app.agentTasks.message({ from: null, to: conversation.agentId, type: 'inform', body: text, tainted, incognito, bank: scope?.bank })
+          this.app.agentTasks.message({ from: null, to: conversation.agentId, type: 'inform', body: text, tainted, incognito, bank: Math.max(scope?.bank ?? 0, bankCarried(this.app.db, conversationId)) })
           this.app.db.setSetting(receipt, new Date().toISOString())
           return false
         }
@@ -1336,34 +1333,28 @@ export class Runtime {
     // keeps something with its entry (her answer to a question: what was asked and what she answered) is a turn of its own.
     const queue = this.active.get(conversationId)?.queue ?? []
     const approved = lastIndex(queue, (q) => q.kind === 'approved')
-    const waiting = scope?.meta || link.workMessageId || scope?.workMessageId ? undefined : queue.find((q, i) => i > approved && q.kind === 'resume' && !q.opts.workMessageId && q.opts.humanMessageId === humanMessageId && q.opts.depth === (scope?.depth ?? 0) && q.opts.background === (scope?.background ?? this.app.conversations.get(conversationId).kind !== 'chat') && stableJson(q.opts.cap ?? null) === stableJson(scope?.cap ?? null) && q.opts.passOn === passedOn)
+    const waiting = scope?.meta || link.workMessageId || scope?.workMessageId ? undefined : queue.find((q, i) =>
+      i > approved && q.kind === 'resume' && !q.input.meta && !continues(q) && !q.input.resumingInterrupted &&
+      q.input.source === source && !q.opts.workMessageId && q.opts.humanMessageId === humanMessageId &&
+      q.opts.depth === (scope?.depth ?? 0) && !!q.opts.background === background &&
+      !!q.opts.alone === !!scope?.alone && !!q.opts.incognito === incognito &&
+      stableJson(q.opts.cap ?? null) === stableJson(scope?.cap ?? null) && q.opts.passOn === passedOn)
     if (waiting) {
       waiting.done ??= followUp
-      waiting.input = { ...waiting.input, text: `${waiting.input.text}\n\n${text}` }
-      // A turn that also carries something of hers is hers.
-      waiting.opts = { ...waiting.opts, tainted: waiting.opts.tainted || tainted, ...(waiting.opts.incognito || incognito ? { incognito: true } : {}), ...(waiting.opts.alone && !scope?.alone ? { alone: undefined } : {}) }
+      // A queued result may have been redacted since it arrived. Never reintroduce its old text.
+      const fresh = this.store.input(waiting.rowId) ?? waiting.input
+      waiting.input = { ...fresh, text: `${fresh.text}\n\n${text}` }
+      waiting.opts = { ...waiting.opts, tainted: waiting.opts.tainted || tainted }
       this.store.update(waiting.rowId, { input: waiting.input, opts: waiting.opts })
       return true
     }
-    let background = true
-    try {
-      background = this.app.conversations.get(conversationId).kind !== 'chat'
-    } catch {}
     const item: QueueItem = {
       kind: 'resume',
       input: { text, source, hidden: true, ...(scope?.meta ? { meta: scope.meta } : {}) },
       // A result produced from something written in an incognito chat keeps nothing where it lands either: its turn
       // runs as incognito and marks the conversation (skill_blocked_seq), so no skill learns it (§9.7).
-      opts: { depth: scope?.depth ?? 0, background: scope?.background ?? background, ...(scope?.cap ? { cap: scope.cap } : {}), passOn: passedOn, tainted, ...link, ...(source === 'ask' && scope?.workMessageId ? { workMessageId: scope.workMessageId } : {}), ...(incognito ? { incognito: true } : {}), ...(scope?.alone ? { alone: 'more' as const } : {}) },
+      opts: { depth: scope?.depth ?? 0, background, ...(scope?.cap ? { cap: scope.cap } : {}), passOn: passedOn, tainted, ...link, ...(source === 'ask' && scope?.workMessageId ? { workMessageId: scope.workMessageId } : {}), ...(incognito ? { incognito: true } : {}), ...(scope?.alone ? { alone: 'more' as const } : {}) },
       ...(followUp ? { done: followUp } : {}),
-      // Paused before its turn: it waits in the agent's mailbox instead.
-      // It reads the item as it is now: results grouped into it afterwards (above) go to the mailbox too.
-      skip: () => {
-        try {
-          const agentId = this.app.conversations.get(conversationId).agentId
-          this.app.agentTasks.message({ from: null, to: agentId, type: 'inform', body: item.input.text, tainted: !!item.opts.tainted, incognito: !!item.opts.incognito, bank: bankCarried(this.app.db, conversationId) })
-        } catch {}
-      },
     }
     this.enqueue(conversationId, item)
     return true
@@ -1646,6 +1637,19 @@ export class Runtime {
     return { item: merged, batch }
   }
 
+  /** A result paused after acceptance waits in the mailbox, just as if already paused at delivery.
+   * Read the persisted text (a forget may have changed it). If moving it fails, leave the row for recovery. */
+  private parkResult(conversationId: string, item: QueueItem) {
+    this.app.db.tx(() => {
+      const input = item.rowId ? this.store.input(item.rowId) : item.input
+      if (!input) return
+      const agentId = this.app.conversations.get(conversationId).agentId
+      this.app.agentTasks.message({ from: null, to: agentId, type: 'inform', body: input.text,
+        tainted: !!item.opts.tainted, incognito: !!item.opts.incognito, bank: bankCarried(this.app.db, conversationId) })
+      if (item.rowId) this.app.db.run('DELETE FROM run_queue WHERE id = ?', item.rowId)
+    })
+  }
+
   private async drain(conversationId: string, active: Active) {
     let agentId: string | undefined
     let error: string | undefined
@@ -1672,6 +1676,10 @@ export class Runtime {
         if (!active.queue.length) break
         if (this.isPaused()) {
           const item = active.queue.shift()!
+          if (item.kind === 'resume' && !item.skip && item.opts.passOn !== undefined && !continues(item) && !item.input.resumingInterrupted) {
+            safely(() => this.parkResult(conversationId, item))
+            continue
+          }
           // A callback that throws (a full disk) never ends the loop: the rest of the queue still gets its turn.
           safely(() => {
             if (item.skip) item.skip(!!item.opts.actedBefore, item.opts)
@@ -3645,6 +3653,15 @@ export class Runtime {
     const live = this.companions.get(ctx.conversationId)
     if (isCompanion(ctx.conversationId) && (!live || (live.mode !== 'act' && !['mac_ui', 'mac_point'].includes(tool.name)) || this.hasPendingTakeIn(ctx.conversationId))) {
       return { content: say('runtime.stepWaitsForMessage'), outcome: 'blocked', effect: 'none', next: 'none' }
+    }
+    // A previous approval does not override a later Never rule or a capability switched off while
+    // the step waited in the queue, for its browser page, or for another agent. Do not ask a second time.
+    if (grant?.approvalId) {
+      const disabled = switchedOffNote(app, ctx.agent, tool)
+      const latest = app.policy.evaluate(ctx.agent.id, action, ctx.tainted, [], ctx.task?.chain ?? [])
+      if (disabled || latest.effect === 'deny') {
+        return { content: disabled ?? `Bloqueado por una regla de tu persona (${latest.reason}). No lo intentes por otra vía.`, outcome: 'blocked', effect: 'none', next: 'none' }
+      }
     }
     if (grant?.current && !grant.current()) {
       return { content: say('runtime.stepWaitsForMessage'), outcome: 'blocked', effect: 'none', next: 'none' }
