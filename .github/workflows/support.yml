@@ -44,6 +44,14 @@ jobs:
             https://github.com/luumlabs/Faro/releases/download/v0.2.0/Faro-Codex.mp4 -o Faro-Codex.mp4
           echo 'a71ac73bea9d98f73555f32a0a758c7c29c0dc9f9a9e473c25c10d42d41ed204  Faro-Codex.mp4' | sha256sum -c -
           mv Faro-Codex.mp4 support/
+      - name: Include the Faro on Screen demo
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 --max-time 60 --proto '=https' \
+            https://github.com/luumlabs/Faro/releases/download/v0.3.0/Faro-by-Voice-1080p.mp4 -o Faro-by-Voice-1080p.mp4
+          echo '19295d3fae39c34ef292a0733e28e57486fb8ac111cab33ca7d739e64331e13f  Faro-by-Voice-1080p.mp4' | sha256sum -c -
+          mv Faro-by-Voice-1080p.mp4 support/
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: ${{ runner.temp }}/support
