@@ -1,4 +1,5 @@
 export default {
+  connectionChanged: 'La conexión cambió. Revisa el proveedor elegido y vuelve a intentarlo.',
   proveedorDesconocidoId: 'Proveedor desconocido: {id}',
   modeloLocal: 'Modelo local',
   labelSeConectaIniciando: '{label} se conecta iniciando sesión, no con una llave.',

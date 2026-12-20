@@ -1,7 +1,7 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -1572,7 +1572,20 @@ test('the same five work files reach a simulated site once in Autonomous, with o
       const order = e.app.conversations.add(chat.id, { role: 'user', source: 'iphone', content: 'Prepara los informes y súbelos.' })
       for (const f of files) writeFileSync(join(output, f), f)
       const ctx = e.ctx({ conversationId: chat.id, humanMessageId: order.id, readOutside: true, tainted: true })
-      const reply = await e.exec('browser_upload', { ref: 'e6', files, efecto: 'enviar' }, ctx)
+      // A filesystem tick can precede the wall clock on Linux. Test both sides of
+      // the assignment boundary using the files' actual timestamps.
+      const firstFile = Math.min(...files.map(f => statSync(join(output, f)).birthtimeMs))
+      const setOrderTime = (ms: number) => e.app.db.run('UPDATE messages SET created_at = ? WHERE id = ?', new Date(ms).toISOString(), order.id)
+      const args = { ref: 'e6', files, efecto: 'enviar' }
+      if (mode === 'auto') {
+        const upload = toolsFor(e.app, e.app.agents.get(e.agent.id)).find(t => t.name === 'browser_upload')!
+        setOrderTime(firstFile + 1000)
+        const stale = await upload.describe(args, ctx)
+        assert.equal(stale.tier, 3)
+        assert.equal(stale.workUpload, undefined)
+      }
+      setOrderTime(firstFile - 1000)
+      const reply = await e.exec('browser_upload', args, ctx)
       assert.deepEqual(sent, [5], reply.content)
       assert.equal(e.pending().length, mode === 'auto' ? 0 : 1)
     }
@@ -1591,6 +1604,8 @@ test('a watch set by the person uploads and publishes in one run after a web rea
   const folder = join(process.env.FARO_WORK_DIR!, e.agent.id)
   mkdirSync(folder, { recursive: true })
   writeFileSync(join(folder, 'release.mp4'), 'video')
+  const created = new Date(statSync(join(folder, 'release.mp4')).birthtimeMs - 1000)
+  e.app.db.run('UPDATE tasks SET created_at = ? WHERE id = ?', created.toISOString(), watch.id)
   const sent: string[] = []
   const page = { url: 'https://example.test/posts', documentId: 'post-form', frameUrl: 'https://example.test/posts' }
   ;(e.app.bridge as any).call = async (op: string, args: any) => {
@@ -1606,7 +1621,7 @@ test('a watch set by the person uploads and publishes in one run after a web rea
     { name: 'browser_click', args: { ref: 'e3', efecto: 'pagar', para_que: 'Pagar ahora' } },
   ]
   script = (_q, n) => steps[n - 1] ? { calls: [steps[n - 1]!] } : { text: 'ok' }
-  await e.app.runtime.runTask(watch, { lines: ['release.mp4'] })
+  await e.app.runtime.runTask(e.app.tasks.find(watch.id)!, { lines: ['release.mp4'] })
   assert.deepEqual(sent, ['upload', 'click'])
   assert.deepEqual(e.pending().map(a => a.action.category), ['payments'])
 })

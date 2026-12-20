@@ -38,6 +38,9 @@ run "escritorio" npm test -w desktop
 # The agents' browser for real (hidden Electron windows on a temporary profile): what no unit test reaches.
 run "navegador de los agentes (test:browser)" npm run test:browser -w desktop
 
+# Exercise the shipped renderer and preload together, not a stale local dist.
+run "panel de pantalla y voz (test:companion)" bash -c 'npm run build -w ui && npm run build -w desktop && npm run test:companion -w desktop'
+
 run "iPhone: guion de compilación con avisos (test:build-push)" npm run test:build-push -w mobile
 
 if command -v swift >/dev/null 2>&1; then

@@ -42,6 +42,10 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
 const named = (models: ModelInfo[], model: string): ModelInfo | undefined =>
   models.find((m) => m.id === model) ?? models.find((m) => m.aliases?.includes(model))
 
+type ProviderRow = { id: string; enabled: number; base_url: string | null; has_key: number; extra: string }
+type Configuration = { apiKey?: string | null; baseUrl?: string | null; enabled?: boolean }
+const connectionChanged = () => new UserError(say('service.connectionChanged'), 409, 'provider_configuration_changed')
+
 /** Provider configuration lives in SQLite; API keys live only in the Keychain. */
 export class ProviderService {
   private readonly localReads = new LocalReadQueue()
@@ -58,6 +62,8 @@ export class ProviderService {
     return this.readingPressure.capacity(provider + '/' + model, local)
   }
 
+  private readonly writes = new Map<string, Promise<void>>()
+  private readonly catalogs = new Map<string, Promise<ModelInfo[]>>()
   private modelCache = new Map<string, { at: number; models: ModelInfo[] }>()
   /**
    * Each provider's setup as it stands, counted: a new key, address, on/off or sign-in moves it on. A model list asked
@@ -110,15 +116,19 @@ export class ProviderService {
   }
 
   private row(id: string) {
-    return this.db.get<{ enabled: number; base_url: string | null; has_key: number; extra: string }>('SELECT * FROM providers WHERE id = ?', id)
+    return this.db.get<ProviderRow>('SELECT * FROM providers WHERE id = ?', id)
   }
 
   list(): ProviderStatus[] {
-    return PROVIDERS.map((p) => this.status(p))
+    const rows = new Map(this.db.all<ProviderRow>('SELECT * FROM providers').map(row => [row.id, row]))
+    return PROVIDERS.map(p => this.describe(p, rows.get(p.id)))
   }
 
   status(p: Provider): ProviderStatus {
-    const row = this.row(p.id)
+    return this.describe(p, this.row(p.id))
+  }
+
+  private describe(p: Provider, row?: ProviderRow): ProviderStatus {
     return {
       id: p.id,
       label: p.label,
@@ -135,7 +145,21 @@ export class ProviderService {
     }
   }
 
-  async configure(id: string, input: { apiKey?: string | null; baseUrl?: string | null; enabled?: boolean }) {
+  /** A key and its endpoint live in separate stores. Serialize writes per connection, including
+   * a switch or disconnect arriving while the credential store is busy. Network probes stay outside. */
+  configure(id: string, input: Configuration, expectedSetup?: number): Promise<ProviderStatus> {
+    const prior = this.writes.get(id) ?? Promise.resolve()
+    const result = prior.then(() => {
+      if (expectedSetup !== undefined && expectedSetup !== this.setup(id)) throw connectionChanged()
+      return this.saveConfiguration(id, input)
+    })
+    const clear = () => { if (this.writes.get(id) === pending) this.writes.delete(id) }
+    const pending = result.then(clear, clear)
+    this.writes.set(id, pending)
+    return result
+  }
+
+  private async saveConfiguration(id: string, input: Configuration) {
     const p = providerById(id)
     if (!p) throw new UserError(say('service.proveedorDesconocidoId', { id }), 404)
     if (p.auth === 'oauth') {
@@ -150,14 +174,19 @@ export class ProviderService {
       return this.status(p)
     }
     const row = this.row(id)
-    if (input.baseUrl) {
+    if (input.apiKey != null && (typeof input.apiKey !== 'string' || !input.apiKey.trim()))
+      throw new UserError(say('service.introduceLaClaveDelProveedor'))
+    // A newly pasted key without an accompanying endpoint belongs to the provider itself.
+    if (input.apiKey && input.baseUrl === undefined) input = { ...input, baseUrl: null }
+    if (input.baseUrl !== undefined && input.apiKey !== null) {
       let next: URL
       try {
-        next = new URL(input.baseUrl)
+        next = new URL(input.baseUrl || p.defaultBaseUrl)
       } catch {
         throw new UserError(say('service.laUrlDelServidorNoEsValida'))
       }
       if (!['http:', 'https:'].includes(next.protocol)) throw new UserError(say('service.laUrlDelServidorDebeEmpezar'))
+      if (next.username || next.password || next.search || next.hash) throw new UserError(say('service.direccionDeProveedorNoValida'))
       // A key travels encrypted: plain http only to this Mac itself (a local model server).
       if (next.protocol === 'http:' && p.auth === 'api-key' && !LOOPBACK.has(next.hostname)) throw new UserError(say('service.laUrlDelServidorDebeEmpezar'))
       // Gemini's key and Google sign-in only ever go to Google: its address is not hers to change.
@@ -171,7 +200,14 @@ export class ProviderService {
     }
     // «Desconectar» leaves nothing behind, the address included: an address set while there was no key (by anyone
     // who could reach this route) must not be waiting for the key she pastes next.
-    if (input.apiKey === null && input.baseUrl === undefined) input = { ...input, baseUrl: null }
+    if (input.apiKey === null) input = { ...input, baseUrl: null }
+    // A keychain write cannot share SQLite's transaction. Unbind an old origin
+    // first, so an interrupted switch cannot use the new key at the previous host.
+    if (p.auth === 'api-key' && input.apiKey && row?.has_key &&
+        new URL(row.base_url || p.defaultBaseUrl).origin !== new URL(input.baseUrl || p.defaultBaseUrl).origin) {
+      this.writeConfiguration(id, false, row.base_url, 0)
+      this.configurationChanged(id)
+    }
     if (input.apiKey) await this.secrets.set(`provider:${id}`, input.apiKey.trim())
     if (input.apiKey === null) await this.secrets.delete(`provider:${id}`)
     // «Desconectar» Gemini leaves nothing behind: the key and the Google sign-in both go. Pasting a key means that
@@ -228,6 +264,7 @@ export class ProviderService {
     } catch {
       return 'unreachable'
     }
+    if (!probe || typeof probe !== 'object') return 'failed'
     const models = probe.data ?? probe.models ?? []
     if (!Array.isArray(models) || !models.some((m) => typeof m?.id === 'string' || (id === 'google' && typeof m?.name === 'string'))) return 'empty'
     // Command Code's GET /provider/v1/models is public (returns 200 even with an invalid key).
@@ -258,22 +295,29 @@ export class ProviderService {
     let target: URL
     try { target = new URL(input.baseUrl || p.defaultBaseUrl) } catch { throw new UserError(say('service.direccionDeProveedorNoValida'), 400) }
     if (!['https:', 'http:'].includes(target.protocol) || target.username || target.password || target.hash || target.search || (target.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname))) throw new UserError(say('service.usaUnaDireccionHttpsSin'), 400)
+    if (id === 'google' && target.origin !== new URL(p.defaultBaseUrl).origin) throw new UserError(say('service.direccionDeProveedorNoValida'))
+    while (this.writes.has(id)) await this.writes.get(id)
+    const setup = this.setup(id)
     const before = this.status(p)
-    if (before.configured && !input.apiKey && new URL(before.baseUrl).origin !== target.origin) throw new UserError(say('service.introduceUnaClaveNuevaPara'), 400)
-    const key = input.apiKey?.trim() || (p.auth === 'api-key' ? await this.secrets.get(`provider:${id}`) : undefined)
+    if (input.apiKey !== undefined && (typeof input.apiKey !== 'string' || !input.apiKey.trim())) throw new UserError(say('service.introduceLaClaveDelProveedor'))
+    if (p.auth === 'api-key' && before.configured && !input.apiKey && new URL(before.baseUrl).origin !== target.origin) throw new UserError(say('service.introduceUnaClaveNuevaPara'), 400)
+    const key = input.apiKey?.trim() || (p.auth === 'api-key' && before.configured ? await this.secrets.get(`provider:${id}`) : undefined)
     if (p.auth === 'api-key' && !key) throw new UserError(say('service.introduceLaClaveDelProveedor'), 400)
+    if (this.setup(id) !== setup || this.writes.has(id)) throw connectionChanged()
     const verdict = await this.probe(id, key, target.toString().replace(/\/$/, ''))
     if (verdict === 'rejected') throw new UserError(say('service.elProveedorRechazoLaClave'), 412)
     if (verdict === 'failed') throw new UserError(say('service.elProveedorNoRespondio'), 412)
     if (verdict === 'unreachable') throw new UserError(say('service.noSePudoComprobarLaConexion'), 502)
     if (verdict === 'empty') throw new UserError(say('service.elProveedorNoDevolvioModelos'), 412)
     // What was checked is what is kept: with no address given, the provider's own one — never one left in the row.
-    return this.configure(id, { ...input, baseUrl: input.baseUrl ?? null, enabled: true })
+    return this.configure(id, { ...input, baseUrl: input.baseUrl ? target.toString().replace(/\/$/, '') : null, enabled: true }, setup)
   }
 
   async config(id: string): Promise<ProviderConfig> {
     const p = providerById(id)
     if (!p) throw new UserError(say('service.proveedorDesconocidoId', { id }), 404)
+    while (this.writes.has(id)) await this.writes.get(id)
+    const setup = this.setup(id)
     const row = this.row(id)
     // The ChatGPT session token only ever goes to OpenAI's API, whatever base URL is stored.
     if (p.auth === 'oauth') return { apiKey: await this.chatgpt.accessToken(), baseUrl: p.defaultBaseUrl, extra: {} }
@@ -282,7 +326,8 @@ export class ProviderService {
       const signedIn = await this.google.credentials()
       if (signedIn) return { baseUrl: p.defaultBaseUrl, extra: { accessToken: signedIn.accessToken, project: signedIn.project } }
     }
-    const apiKey = p.auth === 'api-key' ? await this.secrets.get(`provider:${id}`) : undefined
+    const apiKey = p.auth === 'api-key' && row?.has_key ? await this.secrets.get(`provider:${id}`) : undefined
+    if (this.setup(id) !== setup || this.writes.has(id)) throw connectionChanged()
     if (p.auth === 'api-key' && !apiKey) throw new UserError(say('service.labelNoTieneApiKey', { label: p.label }), 412, 'provider_key_missing')
     return { apiKey, baseUrl: id === 'google' ? p.defaultBaseUrl : row?.base_url || p.defaultBaseUrl, extra: parseJson(row?.extra, {}) }
   }
@@ -293,17 +338,32 @@ export class ProviderService {
     const p = providerById(id)
     if (!p) throw new UserError(say('service.proveedorDesconocidoId', { id }), 404)
     const setup = this.setup(id)
-    let listed: ModelInfo[]
+    // Chat, helpers, Settings and the panel can all ask while a cold catalog loads. Read the
+    // credentials and contact the provider once. A new setup always gets a fresh request.
+    let catalog = this.catalogs.get(id)
+    if (!catalog) {
+      const loading = this.loadModels(p, setup)
+      this.catalogs.set(id, loading)
+      const clear = () => { if (this.catalogs.get(id) === loading) this.catalogs.delete(id) }
+      void loading.then(clear, clear)
+      catalog = loading
+    }
     try {
-      listed = await p.models(await this.config(id))
+      return await catalog
     } catch (e) {
-      // A list that could not be read now (a blip after waking, a 5xx, a timeout) does not unlearn what was known:
-      // the last one keeps serving, its prices too, and the next refresh is tried a minute later. Asked for a
-      // fresh list (Ajustes), she hears why it failed. Known before a change of key or address, it is not known now.
+      // A failed explicit refresh is visible in Settings. Ordinary callers can keep using the
+      // last good catalog and retry in a minute, but never restore an earlier connection.
       if (refresh || !cached || this.setup(id) !== setup) throw e
       this.modelCache.set(id, { at: Date.now() - 3_600_000 + 60_000, models: cached.models })
       return cached.models
     }
+  }
+
+  private async loadModels(p: Provider, setup: number) {
+    const id = p.id
+    const cfg = await this.config(id)
+    if (this.setup(id) !== setup) throw connectionChanged()
+    const listed = await p.models(cfg)
     const models = listed.map(m => ({ ...m, reasoningLevels: supportedEfforts(id, m.id, m) }))
     models.sort((a, b) => a.id.localeCompare(b.id))
     if (this.setup(id) === setup) this.modelCache.set(id, { at: Date.now(), models })
@@ -318,6 +378,7 @@ export class ProviderService {
   /** Its key, address, on/off or sign-in changed: the list it gave goes, and what was chosen from it is chosen again. */
   private changed(id: string) {
     this.modelCache.delete(id)
+    this.catalogs.delete(id)
     this.setups.set(id, this.setup(id) + 1)
   }
 

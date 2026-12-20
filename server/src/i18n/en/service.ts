@@ -1,4 +1,5 @@
 export default {
+  connectionChanged: 'The connection changed. Check the selected provider and try again.',
   proveedorDesconocidoId: 'Unknown provider: {id}',
   modeloLocal: 'Local model',
   labelSeConectaIniciando: '{label} connects by signing in, not with a key.',

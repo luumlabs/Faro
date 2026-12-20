@@ -1,0 +1,158 @@
+import test, { type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { Db } from '../src/db.ts'
+import { ProviderService } from '../src/providers/service.ts'
+import { PROVIDERS } from '../src/providers/catalog.ts'
+
+const id = 'catalog-fixture'
+const base = 'https://catalog.invalid/v1'
+const other = 'https://other.invalid/v1'
+function fixture(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'faro-catalog-'))
+  const db = new Db(join(root, 'catalog.db'))
+  const keys = new Map<string, string>()
+  const store = {
+    get: async (name: string) => keys.get(name),
+    set: async (name: string, key: string) => { keys.set(name, key) },
+    delete: async (name: string) => { keys.delete(name) },
+  }
+  const service = new ProviderService(db, store)
+  const provider = {
+    id, auth: 'api-key' as const, label: 'Fixture', description: '', defaultBaseUrl: base, cacheStrategy: '',
+    models: async () => [{ id: 'fixture' }], async *chat() {},
+  }
+  PROVIDERS.push(provider)
+  t.after(() => {
+    PROVIDERS.splice(PROVIDERS.indexOf(provider), 1)
+    db.close()
+    rmSync(root, { recursive: true, force: true })
+  })
+  return { service, provider, store, db }
+}
+
+test('concurrent catalog lookups share one provider call, including panel preflight, live media and chat', async t => {
+  const { service, provider } = fixture(t)
+  await service.configure(id, { apiKey: 'fixture' })
+  const get = t.mock.method(provider, 'models')
+  const reads = await Promise.all(Array.from({ length: 20 }, () => service.modelInfo(id, 'fixture')))
+  assert.ok(reads.every(item => item?.id === 'fixture'))
+  assert.equal(get.mock.callCount(), 1)
+  await service.models(id, true)
+  assert.equal(get.mock.callCount(), 2, 'a later explicit refresh is a new request')
+})
+
+test('a changed connection can load immediately, an older completion cannot delete its in-flight work', async t => {
+  const { service, provider } = fixture(t)
+  await service.configure(id, { apiKey: 'one' })
+  const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>()
+  const entered = Promise.withResolvers<void>()
+  let calls = 0
+  t.mock.method(provider, 'models', async () => {
+    const n = ++calls
+    entered.resolve()
+    await (n === 1 ? first : second).promise
+    return [{ id: 'result-' + n }]
+  })
+  const previous = service.models(id)
+  await entered.promise
+  await service.configure(id, { apiKey: 'two' })
+  const current = service.models(id)
+  first.resolve()
+  await previous
+  const follower = service.models(id)
+  second.resolve()
+  assert.deepEqual(await follower, await current)
+  assert.equal((await current)[0]?.id, 'result-2')
+  assert.equal(calls, 2)
+})
+
+test('a failed shared refresh retries cleanly without caching an error', async t => {
+  const { service, provider } = fixture(t)
+  await service.configure(id, { apiKey: 'fixture' })
+  let calls = 0
+  t.mock.method(provider, 'models', async () => {
+    if (++calls === 1) throw new Error('offline')
+    return [{ id: 'fixture' }]
+  })
+  const [manual, chat] = await Promise.allSettled([service.models(id, true), service.modelInfo(id, 'fixture')])
+  assert.equal(manual.status, 'rejected')
+  assert.deepEqual(chat, { status: 'fulfilled', value: undefined })
+  assert.equal((await service.models(id))[0]?.id, 'fixture')
+  assert.equal(calls, 2)
+})
+
+test('a provider read overlapping a stored credential change never pairs different settings', async t => {
+  const { service, store } = fixture(t)
+  await service.configure(id, { apiKey: 'one', baseUrl: other })
+  const original = store.get
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  store.get = async name => { entered.resolve(); await release.promise; return original(name) }
+  const read = service.config(id)
+  await entered.promise
+  await service.configure(id, { apiKey: 'two' })
+  release.resolve()
+  await assert.rejects(read, { code: 'provider_configuration_changed' })
+  assert.deepEqual(await service.config(id), { apiKey: 'two', baseUrl: base, extra: {} })
+})
+
+test('a delayed verification cannot undo a newer disconnect and an interrupted write unblocks later edits', async t => {
+  const { service, store } = fixture(t)
+  await service.configure(id, { apiKey: 'one', baseUrl: other })
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  t.mock.method(service, 'probe', async () => { entered.resolve(); await release.promise; return 'ok' })
+  const older = service.connect(id, { apiKey: 'two' })
+  await entered.promise
+  await service.configure(id, { apiKey: null })
+  release.resolve()
+  await assert.rejects(older, { code: 'provider_configuration_changed' })
+  await assert.rejects(service.config(id), { code: 'provider_key_missing' })
+  const original = store.set
+  store.set = async () => { throw new Error('busy') }
+  await assert.rejects(service.configure(id, { apiKey: 'three' }), /busy/)
+  store.set = original
+  await service.configure(id, { apiKey: 'four' })
+  assert.equal((await service.config(id)).apiKey, 'four')
+})
+
+test('resetting an endpoint needs a fresh key, and malformed catalog responses keep the current connection', async t => {
+  const { service } = fixture(t)
+  await service.configure(id, { apiKey: 'one', baseUrl: other })
+  await assert.rejects(service.configure(id, { baseUrl: null }), { status: 400 })
+  await assert.rejects(service.configure(id, { baseUrl: '' }), { status: 400 })
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json(null))
+  await assert.rejects(service.connect('google', { baseUrl: other, apiKey: 'fixture' }), { status: 400 })
+  assert.equal(request.mock.callCount(), 0)
+  await assert.rejects(service.connect(id, { apiKey: 'two' }), { status: 412 })
+  assert.deepEqual(await service.config(id), { apiKey: 'one', baseUrl: other, extra: {} })
+})
+
+test('an interrupted switch between origins leaves the key unbound even after restart', async t => {
+  const { service, store, db } = fixture(t)
+  await service.configure(id, { apiKey: 'old', baseUrl: other })
+  const original = store.set
+  store.set = async (name, key) => { await original(name, key); throw new Error('interrupted') }
+  await assert.rejects(service.configure(id, { apiKey: 'new' }), /interrupted/)
+  const restarted = new ProviderService(db, store)
+  assert.equal(restarted.list().find(p => p.id === id)?.configured, false)
+  await assert.rejects(restarted.config(id), { code: 'provider_key_missing' })
+  const probe = t.mock.method(restarted, 'probe')
+  await assert.rejects(restarted.connect(id, { baseUrl: other }), { status: 400 })
+  assert.equal(probe.mock.callCount(), 0)
+  store.set = original
+  await restarted.configure(id, { apiKey: 'replacement' })
+  assert.equal((await restarted.config(id)).baseUrl, base)
+})
+
+test('one read gives the whole catalog the same connection state as each individual provider', async t => {
+  const { service, db } = fixture(t)
+  await service.configure(id, { apiKey: 'fixture', baseUrl: other })
+  const expected = PROVIDERS.map(p => service.status(p))
+  const queries = t.mock.method(db, 'all')
+  const singles = t.mock.method(db, 'get')
+  assert.deepEqual(service.list(), expected)
+  assert.equal(queries.mock.callCount(), 1)
+  assert.equal(singles.mock.callCount(), 0)
+})
