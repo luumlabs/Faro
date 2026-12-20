@@ -17,6 +17,7 @@ export default {
   startStream: 'Preparando pantalla…',
   streamFailed: 'La captura se detuvo. Revisa los permisos y si hay alguna ventana protegida.',
   startMic: 'Abriendo el micrófono…',
+  noInput: 'No detecté ningún micrófono. Puedes escribir aquí.',
   microFailed: 'Se interrumpió el audio. Vuelve a activar el micrófono.',
   liveMic: 'Escuchando en la Mac',
   cloudMic: 'Voz y vídeo en Gemini Live',

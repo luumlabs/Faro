@@ -179,7 +179,10 @@ export function useScreenMedia(options: Options) {
       }, mute, fail).then(() => {
         capturing = true
         if (here() && ready) setState('listening')
-      }).catch(err => { if (here()) report(t(err?.name === 'NotAllowedError' ? 'chat.sinMicrofono' : 'quick.microFailed')) })
+      }).catch(err => {
+        if (!here()) return
+        report(t(err?.name === 'NotFoundError' ? 'quick.noInput' : err?.name === 'NotAllowedError' ? 'chat.sinMicrofono' : 'quick.microFailed'))
+      })
     }
     input.onFallback = () => {
       if (!here() || cloud || ready || !input.recorder) return fail()

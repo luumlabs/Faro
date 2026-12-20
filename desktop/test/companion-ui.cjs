@@ -70,6 +70,7 @@ async function run() {
   const sends = [], marks = []
   let historyReads = 0, forgets = 0, closes = 0, archived = [], failRead = false
   let releaseHistory
+  let voiceEntry = false, entryChecks = 0
   let stops = 0, starts = 0, ended = 0, micKey, interrupted = 0, packets = 0, claims = 0
   ipcMain.handle('faro:claimVoice', (e, ...args) => {
     assert.equal(e.sender, wc)
@@ -80,6 +81,10 @@ async function run() {
   ipcMain.handle('faro:askMicrophone', () => true)
   ipcMain.on('faro:bootstrap', e => { e.returnValue = { serverUrl, token: 'fixture', locale: 'en-US' } })
   ipcMain.handle('faro:companion', (_e, name, data) => {
+    if (name === 'voiceEntry') {
+      entryChecks++
+      return voiceEntry
+    }
     if (name === 'close') closes++
     if (name === 'history') {
       historyReads++
@@ -92,10 +97,10 @@ async function run() {
       archived = []
       return
     }
-    if (name === 'models' && id === 'cmp_reopened') return { compatible: true }
+    if (name === 'models' && id !== 'cmp_demo') return { compatible: true }
     if (name === 'models') return { provider: 'local', model: 'text-only', compatible: false, alternatives: [{ provider: 'test', model: 'tools' }] }
     if (name === 'start') {
-      assert.deepEqual(data, id === 'cmp_reopened' ? undefined : { provider: 'test', model: 'tools' })
+      assert.deepEqual(data, id === 'cmp_demo' ? { provider: 'test', model: 'tools' } : undefined)
       return id
     }
     if (name === 'mediaOffer') return { vision: false, selected: 1, choices: [{ id: 1, label: 'Desk' }, { id: 2, label: 'Studio' }], provider: 'test', model: 'Text' }
@@ -119,7 +124,10 @@ async function run() {
     }
     if (name === 'mediaEnd') ended++
     if (name === 'access') return { accessibility: true, screenRecording: true }
-    if (name === 'resize') pane.setSize(data.compact ? 200 : 396, Math.ceil(data.height))
+    if (name === 'resize') {
+      const width = !data.compact ? 396 : !data.beacon ? 200 : data.caption ? 324 : 124
+      pane.setSize(width, Math.ceil(data.height))
+    }
     if (name === 'send') sends.push(data)
     if (name === 'point') { marks.push(data); return true }
     if (name === 'stop') {
@@ -130,7 +138,7 @@ async function run() {
   })
   nativeTheme.themeSource = 'light'
   const pane = new BrowserWindow({
-    show: false, width: 396, height: 138, frame: false,
+    show: false, width: 396, height: 138, frame: false, transparent: true, backgroundColor: '#00000000',
     webPreferences: {
       offscreen: true, backgroundThrottling: false, contextIsolation: true, sandbox: true,
       nodeIntegration: false, preload,
@@ -138,7 +146,24 @@ async function run() {
   })
   const wc = pane.webContents
   wc.setAudioMuted(true)
+  // Even if auto-start races the fixture, Chromium must never ask for a real input device.
+  wc.session.setPermissionRequestHandler((_wc, _permission, answer) => answer(false))
+  wc.session.setPermissionCheckHandler(() => false)
   const js = code => wc.executeJavaScript(code)
+  const syntheticMic = (missing = false) => js(`{
+    Object.defineProperty(document,'hidden',{value:false,configurable:true})
+    const tone = new AudioContext(), oscillator = tone.createOscillator(), output = tone.createMediaStreamDestination()
+    oscillator.connect(output); oscillator.start()
+    window.fixtureCaptures = 0
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+      window.fixtureCaptures++
+      if (${missing}) throw new DOMException('No test input', 'NotFoundError')
+      const stream = output.stream.clone()
+      window.fixtureTrack = stream.getAudioTracks()[0]
+      return stream
+    } })
+    void (window.shortcut = () => window.dispatchEvent(new KeyboardEvent('keydown', { key:'d', metaKey:true, bubbles:true, cancelable:true })))
+  }`)
   const until = async check => {
     for (let i = 0; i < 150; i++) {
       if (await check()) return
@@ -148,10 +173,11 @@ async function run() {
   }
   // React can commit the compact DOM before the ResizeObserver's IPC reaches
   // BrowserWindow. Wait for the native frame too, including after a reload.
-  const compactFrame = () => until(() => {
+  const compactFrame = (w = 200, h = 40) => until(() => {
     const [width, height] = pane.getSize()
-    return width === 200 && height === 40
+    return width === w && height === h
   })
+  const beaconFrame = () => compactFrame(124, 66)
   const ask = async text => {
     const expected = sends.length + 1
     await js(`{
@@ -258,19 +284,8 @@ async function run() {
   await js('document.querySelector(".os-live").click()')
   await until(() => ended === 1)
   assert.equal(await js('!!document.querySelector(".os-indicator")'), false)
-  // Supply a synthetic Web Audio source, never attach the actual microphone.
-  await js(`{
-    Object.defineProperty(document,'hidden',{value:false,configurable:true})
-    const tone = new AudioContext(), oscillator = tone.createOscillator(), output = tone.createMediaStreamDestination()
-    oscillator.connect(output); oscillator.start()
-    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
-      const stream = output.stream.clone()
-      window.fixtureTrack = stream.getAudioTracks()[0]
-      return stream
-    } })
-    window.shortcut = () => window.dispatchEvent(new KeyboardEvent('keydown', { key:'d', metaKey:true, bubbles:true, cancelable:true }))
-    window.shortcut()
-  }`)
+  await syntheticMic()
+  await js('window.shortcut()')
   await until(() => packets >= 2)
   assert.equal(claims, 1)
   const before = sends.length
@@ -290,24 +305,24 @@ async function run() {
   assert.equal(sends.at(-1).text, 'Stop.')
   assert.equal(replies.length, 0, 'typed replies and interrupted runs stay silent')
   wc.send('faro:companion', 'toggle')
-  await compactFrame()
+  await beaconFrame()
   assert.ok(await js('document.querySelector("header .os-talkback") && document.querySelector("header").scrollWidth <= document.body.clientWidth'))
   message('user', 4, sends.at(-1).text)
   message('assistant', 5, 'Stopped. Anything else?')
   emit({type:'run.finished', ...last})
-  await until(() => js('!!document.querySelector(".os-wave[data-speaking]") && !window.fixtureTrack.enabled'))
+  await until(() => js('!!document.querySelector(".os-beacon[data-speaking]") && !window.fixtureTrack.enabled'))
   assert.deepEqual(replies, [{ conversationId:id, onDevice:true, text:'Stopped. Anything else?' }])
-  assert.equal(pane.getSize()[1], 40)
-  await until(() => js('window.fixtureTrack.enabled && !document.querySelector(".os-wave[data-speaking]")'))
+  await beaconFrame()
+  await until(() => js('window.fixtureTrack.enabled && !document.querySelector(".os-beacon[data-speaking]")'))
   assert.equal(replies.length, 1)
   wc.send('faro:companionMedia', {key:micKey, final:'Read the chart.'})
   await until(() => sends.length === before+3)
   message('user', 6, sends.at(-1).text)
   message('assistant', 7, 'The line is rising.')
-  await until(() => js('!!document.querySelector(".os-wave[data-speaking]")'))
+  await until(() => js('!!document.querySelector(".os-beacon[data-speaking]")'))
   await js('window.shortcut()')
-  await until(() => js('window.fixtureTrack.enabled && !document.querySelector(".os-wave[data-speaking]")'))
-  assert.equal(pane.getSize()[1], 40)
+  await until(() => js('window.fixtureTrack.enabled && !document.querySelector(".os-beacon[data-speaking]")'))
+  await beaconFrame()
   await js('document.querySelector(".os-talkback").click()')
   wc.send('faro:companionMedia', {key:micKey, final:'And now?'})
   await until(() => sends.length === before+4)
@@ -338,8 +353,8 @@ async function run() {
   await until(() => sends.length === before + 5)
   message('user', 10, sends.at(-1).text)
   message('assistant', 11, 'The line is rising again.')
-  await until(() => js('window.fixtureTrack.enabled && !!document.querySelector(".os-wave[data-speaking]")'))
-  await until(() => js('window.player?.paused && !document.querySelector(".os-wave[data-speaking]")'))
+  await until(() => js('window.fixtureTrack.enabled && !!document.querySelector(".os-beacon[data-speaking]")'))
+  await until(() => js('window.player?.paused && !document.querySelector(".os-beacon[data-speaking]")'))
   assert.ok(await js('!window.player.ended && window.player.currentTime < 1.5 && window.fixtureTrack.readyState === "live"'))
   assert.equal(replies.length, 3)
   console.log('PASS: speech interrupts a local reply without muting or restarting an echo-cancelled microphone')
@@ -403,6 +418,109 @@ async function run() {
   assert.equal(archived.length, 0)
   assert.deepEqual(activity(), beforeReopen)
   console.log('PASS: on-demand history across openings, collapse, retry, cancel and confirmed deletion without replay')
+
+  // Only the native show acknowledgement may arm a fresh, visible panel. Keep that
+  // IPC pending until the renderer has a synthetic source (or no device at all).
+  const openVoice = async (missing = false) => {
+    id = missing ? 'cmp_missing' : 'cmp_voice'
+    const before = claims, checks = entryChecks
+    let shown
+    voiceEntry = new Promise(resolve => { shown = resolve })
+    await pane.loadFile(page, { hash: 'companion', query: { reopen: id } })
+    await syntheticMic(missing)
+    await until(() => entryChecks > checks)
+    assert.equal(claims, before, 'no microphone claim before the panel is shown')
+    await js("void Object.defineProperty(document, 'hidden', {value:true, configurable:true})")
+    shown(true)
+    await wait(40)
+    assert.equal(claims, before, 'wait for the renderer to be visible')
+    await js("void Object.defineProperty(document, 'hidden', {value:false, configurable:true});document.dispatchEvent(new Event('visibilitychange'))")
+    await until(() => js('window.fixtureCaptures === 1'))
+    assert.equal(claims, before + 1)
+  }
+  const expanded = () => until(() => pane.getSize()[0] === 396)
+  const collapse = async () => {
+    wc.send('faro:companion', 'toggle')
+    await beaconFrame()
+    await until(() => js('document.activeElement === document.querySelector("input")'))
+  }
+  const clearDraft = () => js(`{
+    const el = document.querySelector('input')
+    el.value = ''
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  }`)
+  const initialPackets = packets, initialClaims = claims, initialStarts = starts, initialSends = sends.length
+  const beaconPosition = () => js(`(() => {
+    const box = document.querySelector('.os-beacon').getBoundingClientRect()
+    return [box.left + box.width/2 - innerWidth/2, box.top + box.height/2]
+  })()`)
+  await openVoice()
+  await until(() => packets > initialPackets)
+  await beaconFrame()
+  await js("window.dispatchEvent(new Event('blur'))")
+  assert.equal(await js("!!document.elementFromPoint(innerWidth/2,33)?.closest('.os-beacon')"), true)
+  assert.equal(await js("document.documentElement.hasAttribute('data-away')"), false)
+  const lamp = () => js("document.querySelector('[data-light]').getAttribute('transform')")
+  const firstExposure = await lamp()
+  if (!await js("matchMedia('(prefers-reduced-motion: reduce)').matches")) {
+    await until(async () => (await lamp()) !== firstExposure)
+  }
+  const liveKey = micKey
+  assert.ok(await js('!!document.querySelector(".onscreen[data-compact][data-beacon] .os-beacon")'))
+  assert.equal(await js('document.activeElement === document.querySelector("input")'), true)
+  assert.deepEqual(await beaconPosition(), [0, 33])
+  assert.ok(await js('!!document.querySelector(".os-mic[aria-pressed=true]") && !!document.querySelector(".os-talkback")'))
+  assert.equal(starts, initialStarts, 'opening a microphone never starts display sharing')
+  wc.send('faro:companionMedia', { key: liveKey, partial: 'Show me where to change the chart type' })
+  await compactFrame(324, 122)
+  await until(() => js('document.querySelector(".onscreen[data-beacon] .os-dictation")?.innerText.includes("change the chart type")'))
+  assert.deepEqual(await beaconPosition(), [0, 33], 'dictation must not shift the beacon')
+  assert.equal(sends.length, initialSends, 'partial captions are not instructions')
+  wc.send('faro:companionMedia', { key: liveKey, partial: '' })
+  await beaconFrame()
+  await click('.os-beacon')
+  await expanded()
+  assert.equal(await js('window.fixtureTrack.readyState'), 'live')
+  await collapse()
+  await wc.insertText('¿Árbol?')
+  await expanded()
+  assert.equal(await js('document.activeElement.value'), '¿Árbol?')
+  await clearDraft()
+  await collapse()
+  await js('document.activeElement.dispatchEvent(new CompositionEvent("compositionstart", {bubbles:true}))')
+  await expanded()
+  await wc.insertText('京都')
+  await js('document.activeElement.dispatchEvent(new CompositionEvent("compositionend", {bubbles:true, data:"京都"}))')
+  assert.equal(await js('document.activeElement.value'), '京都')
+  await clearDraft()
+  await collapse()
+  assert.ok(await js('!!document.querySelector(".os-talkback") && !!document.querySelector(".os-mic[aria-pressed=true]")'))
+  assert.equal(await js('window.fixtureTrack.readyState'), 'live')
+  assert.equal(micKey, liveKey, 'typing and collapsing keep the same input session')
+  assert.equal(await js('window.fixtureCaptures'), 1)
+  assert.equal(claims, initialClaims + 1)
+  assert.equal(sends.length, initialSends)
+  wc.send('faro:voiceTaken')
+  await until(() => js('window.fixtureTrack.readyState === "ended" && !document.querySelector(".os-talkback")'))
+  wc.send('faro:companion', 'focus')
+  wc.send('faro:companionMedia', { key: liveKey, final: 'Do not send this.' })
+  await wait(100)
+  assert.equal(claims, initialClaims + 1, 'refocusing cannot reactivate an input taken by another window')
+  assert.equal(sends.length, initialSends)
+  console.log('PASS: one voice entry, live compact caption, click, paste, IME, collapse and microphone transfer')
+
+  const quiet = packets
+  await openVoice(true)
+  await expanded()
+  await until(() => js('document.activeElement === document.querySelector("input") && !document.querySelector(".os-talkback")'))
+  assert.equal(await js('!!document.querySelector(".onscreen[data-beacon]")'), false)
+  await wc.insertText('Use the keyboard instead.')
+  assert.equal(await js('document.activeElement.value'), 'Use the keyboard instead.')
+  assert.equal(await js('window.fixtureCaptures'), 1, 'a missing microphone must not trigger another claim')
+  assert.equal(packets, quiet)
+  assert.equal(starts, initialStarts)
+  assert.equal(sends.length, initialSends)
+  console.log('PASS: missing audio input opens the chat without sending anything or retrying')
   pane.destroy()
 }
 

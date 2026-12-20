@@ -17,3 +17,13 @@ test('opening near the edges stays within the current display work area', () => 
   const narrow = { ...area, width: 342, height: 290 }
   assert.deepEqual(companionBounds(entry, narrow, { compact: false, height: 300 }), narrow)
 })
+
+test('voice has one small footprint and one caption lane, both anchored to the same centre', () => {
+  const voice = { compact: true, height: 66, beacon: true }
+  const quiet = companionBounds(entry, area, voice)
+  assert.deepEqual(quiet, { x: -782, y: 86, width: 124, height: 66 })
+  const caption = companionBounds(quiet, area, { ...voice, caption: true, height: 999 })
+  assert.deepEqual(caption, { x: -882, y: 86, width: 324, height: 122 })
+  assert.deepEqual(companionBounds(caption, area, voice), quiet)
+  assert.equal(companionBounds(quiet, area, { ...voice, compact: false }).width, 396)
+})

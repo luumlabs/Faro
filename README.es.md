@@ -16,7 +16,7 @@
 
 <p align="center"><img src=".github/media/preview/faro-voice-panel.gif" width="238" height="48" alt="Faro hablando en el panel compacto de la Mac. El altavoz silencia las respuestas."></p>
 
-**Habla y escucha.** Instala **Parakeet** en *Ajustes → Cómo trabajo → Voz* para dictar en directo en el chat y en el panel. Pulsa **⌘D** en el panel y deja el micro encendido. Faro responde en voz alta y vuelve a escuchar. **Esc dos veces** lo detiene. [Guía y permisos](docs/features.es.md#faro-en-pantalla)
+**Habla y escucha.** Instala **Parakeet** en *Ajustes → Cómo trabajo → Voz* para dictar en directo en el chat y en el panel. En la rama de desarrollo, el panel se abre por voz si hay micrófono. **⌘D** enciende o apaga el micro. Faro responde en voz alta y vuelve a escuchar. **Esc dos veces** lo detiene. [Guía y permisos](docs/features.es.md#faro-en-pantalla)
 
 ## Mientras estás fuera
 

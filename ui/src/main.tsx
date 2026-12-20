@@ -40,9 +40,12 @@ if (new URLSearchParams(location.search).has('still')) document.documentElement.
 // Con la ventana detrás de otra, minimizada u oculta (el panel de ⌥Espacio guardado), lo que se mueve solo se queda
 // quieto: nadie lo mira y repintarlo gasta batería (art.css `data-away`).
 // (Solo en la Mac se mira también el foco: en el iPhone la página no siempre dice tenerlo aunque esté delante.)
+// The floating companion stays visible over the app receiving the keystrokes.
+const companion = location.hash === '#companion' && !!window.faroDesktop?.companion && !Capacitor.isNativePlatform()
+if (companion) document.documentElement.dataset.companion = ''
 const inMac = 'faroDesktop' in window
 const away = () => {
-  if (document.hidden || (inMac && !document.hasFocus())) document.documentElement.dataset.away = ''
+  if (document.hidden || (inMac && !companion && !document.hasFocus())) document.documentElement.dataset.away = ''
   else delete document.documentElement.dataset.away
 }
 for (const event of ['focus', 'blur']) window.addEventListener(event, away)
@@ -50,7 +53,6 @@ document.addEventListener('visibilitychange', away)
 away()
 
 // «#quick»: el panel de ⌥Espacio, en su propia ventana de la Mac. Se conecta solo y no arranca el armazón.
-const companion = location.hash === '#companion' && !!window.faroDesktop?.companion && !Capacitor.isNativePlatform()
 const quick = location.hash === '#quick' && !Capacitor.isNativePlatform()
 // The last resort: anything that breaks while it is drawn leaves a way back, not a blank window on every device
 // (ui/Safe.tsx). The conversation's rows and the panel's answer have their own, closer ones.
@@ -61,7 +63,7 @@ const starting = <Waiting line={t('ui.conectando')} />
 const App = apart(() => import('./App.tsx').then((m) => m.App), starting)
 const Quick = apart(() => import('./views/Quick.tsx').then((m) => m.Quick), starting)
 // What this window draws is asked for now, all of it at once; one that does not arrive is asked for again when drawn.
-const Companion = apart(() => import('./views/Companion.tsx').then((m) => m.Companion), starting)
+const Companion = apart(() => import('./views/Companion.tsx').then((m) => m.Companion), null)
 const Surface = companion ? Companion : quick ? Quick : App
 void Surface.preload().catch(() => undefined)
 const root = createRoot(document.getElementById('root')!)

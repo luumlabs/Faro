@@ -51,7 +51,17 @@
 
 En la edición de Mac de descarga directa, abre **Archivo → Faro en pantalla** o pulsa **⌃ Espacio**.
 Si ya usas ese atajo, el menú Archivo muestra el que se pudo registrar y permite cambiarlo.
-También puedes abrir el panel desde **Ajustes → Esta Mac**. Arrástralo por el faro para ver lo que hay debajo.
+También puedes abrir el panel desde **Ajustes → Esta Mac**. Arrastra la cabecera para ver lo que hay debajo.
+
+**Entrada por voz en la compilación actual del código fuente.** La primera vez que abras el panel, macOS
+puede pedir acceso al micrófono. Si está disponible, verás el faro pequeño y debajo irán apareciendo
+tus palabras. Pasa el puntero por el faro para ver los controles de voz. Pulsa el faro o empieza a escribir
+para abrir el chat. Si falta el micrófono, se abre el campo de texto. El vídeo se activa por separado.
+
+Prueba con «Busca el botón Exportar y subráyalo». Faro puede localizar varias etiquetas de una vez o
+esperar hasta cinco segundos a que aparezca un control. Si hay una única coincidencia exacta, puede
+señalarla sin pulsar. Cuando una acción devuelve una nueva vista verificada, Faro puede usar sus controles
+numerados en el siguiente turno. Si cambia la ventana o la página, vuelve a leerla.
 
 1. Abre una app y elige **Guíame**. Prueba con «¿Dónde cambio el tipo de gráfico?». Faro puede leer los
    controles de la ventana, rodear uno, subrayar una etiqueta o dejar una nota. En este modo no puede pulsar ni escribir.
@@ -67,7 +77,7 @@ También puedes abrir el panel desde **Ajustes → Esta Mac**. Arrástralo por e
    Si Faro no puede comprobar las páginas visibles de un navegador, puede excluirlo del vídeo.
    El acceso a la ventana activa funciona incluso si está en otro monitor. Si cambias de modelo o conexión,
    vuelve a abrir el panel para conectar el modelo elegido.
-4. Pulsa **⌘D** con el panel activo para hablar, con o sin vídeo. Faro puede mostrar lo que entiende
+4. Pulsa **⌘D** con el panel activo para encender o apagar el micrófono. Faro puede mostrar lo que entiende
    mientras hablas, interrumpir un paso y esperar la frase completa antes de ejecutar la corrección.
    Usa por defecto Parakeet una vez instalado, o el reconocimiento de Apple o el dictado por frases cuando haga falta.
    Deja el micrófono encendido para oír la respuesta. El botón del altavoz silencia la lectura.

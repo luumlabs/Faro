@@ -140,6 +140,7 @@ export interface DesktopBridge {
   setPaused?(paused: boolean): Promise<boolean>
   openCompanion?(): void
   // Only in the temporary screen panel on the direct Mac build.
+  companion?(command: 'voiceEntry'): Promise<boolean>
   companion?(command: 'history'): Promise<CompanionHistory>
   companion?(command: 'forgetHistory'): Promise<void>
   companion?(command: 'models' | 'mediaOffer' | 'mediaEnd' | 'mute' | 'interrupt' | 'video' | 'voice' | 'pcm' | 'start' | 'send' | 'stop' | 'close' | 'resize' | 'point' | 'clear' | 'access' | 'review' | 'settings', data?: unknown): Promise<unknown>

@@ -17,6 +17,7 @@ export default {
   startStream: 'Preparing the screen…',
   streamFailed: 'Screen sharing stopped. Check permissions and look for a protected window.',
   startMic: 'Starting microphone…',
+  noInput: 'No microphone found. You can type here.',
   microFailed: 'Audio stopped. Try turning the mic on again.',
   liveMic: 'Listening on this Mac',
   cloudMic: 'Voice and video on Gemini Live',

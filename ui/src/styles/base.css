@@ -250,3 +250,7 @@ a {
     inset: -5px 0;
   }
 }
+
+/* Keep the transparent on-screen panel clear while its first ink frame loads. */
+html[data-companion], html[data-companion] body { background: transparent; }
+html[data-companion] body::before { display: none; }

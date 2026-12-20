@@ -48,7 +48,17 @@
 
 In the direct Mac download, choose **File → Faro on Screen** or press **Control + Space**.
 If another app uses that shortcut, the File menu shows the one Faro could register and lets you change it.
-You can also open the panel from **Settings → This Mac**. Drag the lighthouse to move it out of the way.
+You can also open the panel from **Settings → This Mac**. Drag the header to move it out of the way.
+
+**Voice on opening in the current source build.** The first time you open a panel, macOS may ask for
+microphone access. With a working mic, the small lighthouse listens and shows your words underneath
+as they arrive. Point at the lighthouse to see the voice controls. Click it or start typing to open
+the chat. Without an available microphone, the text field opens instead. Video always starts separately.
+
+Try “Find the Export button and underline it.” Faro can look up several labels in one pass or wait
+up to five seconds for a control to appear. It can mark an exact, unique label without clicking.
+When an action returns a verified new view, Faro can use those numbered controls on the next turn.
+If the page or window changes, Faro needs to read it again.
 
 1. Open an app and choose **Guide me**. Try “Where do I change the chart type?” Faro can read the controls
    in the window, point, circle a control, underline a label or leave a note. This mode cannot click or type.
@@ -63,7 +73,7 @@ You can also open the panel from **Settings → This Mac**. Drag the lighthouse 
    your Mac. It expires after three seconds without a fresh sample. Browsers whose visible pages cannot
    be verified may be excluded from video. Active window access works across displays. If the model or
    connection changes, reopen the panel to connect to the selected model.
-4. Press **Command + D** with the panel focused to talk, with or without video. Faro can show partial words,
+4. Press **Command + D** with the panel focused to toggle the microphone. Faro can show partial words,
    interrupt a step when you begin a correction and wait for a complete phrase before acting on it. It uses
    Parakeet by default once installed, or Apple recognition or dictation by phrase when needed.
    Leave the microphone on to hear your Mac read the reply. Use the speaker button to silence replies.

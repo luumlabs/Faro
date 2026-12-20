@@ -6,7 +6,7 @@ import { t } from './i18n/index.ts'
 import { CompanionSession } from './companion-session'
 import { CompanionMarker } from './companion-marker'
 import { paths } from './paths'
-import { companionBounds, entryHeight, entryWidth } from './companion-bounds'
+import { companionBounds, beaconHeight, beaconWidth } from './companion-bounds'
 import { macAccess } from './mac-access'
 
 const shortcuts = ['Control+Space', 'Control+Shift+Space', 'Command+Shift+Space']
@@ -29,6 +29,7 @@ export class CompanionWindow {
   private media?: CompanionMedia
   private forgetting?: Promise<void>
   private marker = new CompanionMarker()
+  private opening?: Promise<boolean>
 
   constructor(host: CompanionWindow['host']) { this.host = host }
   get contents() { return this.panel && !this.panel.isDestroyed() ? this.panel.webContents : undefined }
@@ -96,13 +97,13 @@ export class CompanionWindow {
       return
     }
     const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
-    const width = Math.min(entryWidth, a.width)
+    const width = Math.min(beaconWidth, a.width)
     // Leave room at the top for the native Mac engine's Stop control during an action.
     const q = new BrowserWindow({
-      x: Math.round(a.x + (a.width - width) / 2), y: a.y + 62, width, height: entryHeight,
+      x: Math.round(a.x + (a.width - width) / 2), y: a.y + 62, width, height: beaconHeight,
       show: false, frame: false, type: 'panel', resizable: false, minimizable: false,
       maximizable: false, fullscreenable: false, skipTaskbar: true, hiddenInMissionControl: true,
-      alwaysOnTop: true, hasShadow: true, roundedCorners: true, backgroundColor: '#00000000',
+      alwaysOnTop: true, transparent: true, hasShadow: false, roundedCorners: true, backgroundColor: '#00000000',
       title: t('main.onScreen'),
       webPreferences: {
         preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true,
@@ -127,7 +128,18 @@ export class CompanionWindow {
       if (at - esc <= 1000) { this.stop(); esc = -Infinity }
       else esc = at
     })
-    q.once('ready-to-show', () => { if (this.panel === q) { q.show(); q.focus() } })
+    // The renderer can finish its handshake before ready-to-show. Only the first
+    // opening of this panel may start voice. Refocusing and reconnecting cannot.
+    q.once('blur', () => { if (this.panel === q) this.opening = undefined })
+    this.opening = new Promise<boolean>(resolve => {
+      q.once('closed', () => resolve(false))
+      q.once('ready-to-show', () => {
+        if (this.panel !== q) return resolve(false)
+        q.show()
+        q.focus()
+        resolve(q.isVisible())
+      })
+    })
     q.webContents.once('render-process-gone', () => { if (this.panel === q) void this.close() })
     q.once('unresponsive', () => { if (this.panel === q) void this.close() })
     // A shared display is pinned. Never inherit another monitor after a hot unplug or a remap.
@@ -166,6 +178,7 @@ export class CompanionWindow {
     this.media?.end()
     this.media = undefined
     this.panel = undefined
+    this.opening = undefined
     this.active = undefined
     this.marker.clear()
     if (!q.isDestroyed()) q.destroy()
@@ -204,6 +217,11 @@ export class CompanionWindow {
     if (!q || !session || (!this.host.ready() && name !== 'close' && name !== 'stop' && name !== 'mediaEnd' && name !== 'mute')) throw new Error('companion_closed')
     if (this.forgetting && name !== 'clear' && !['forgetHistory', 'close', 'stop', 'mediaEnd', 'mute'].includes(name)) throw new Error('companion_closed')
     switch (name) {
+      case 'voiceEntry': {
+        const opening = this.opening
+        this.opening = undefined
+        return !!opening && await opening && this.panel === q && q.isVisible() && !this.forgetting
+      }
       case 'history': return session.history()
       case 'forgetHistory': return this.forgetHistory(session)
       case 'models': return session.models()

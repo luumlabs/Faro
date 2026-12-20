@@ -69,3 +69,16 @@ test('a stalled renderer is closed after a successful erase without a close ackn
   t.mock.timers.tick(2500)
   assert.equal(events.at(-1), 'destroy')
 })
+
+test('voice entry is tied to the visible opening and consumed before another claim', async t => {
+  const { window } = panel(t, async () => assert.fail())
+  const q = { isVisible: () => true }
+  Object.assign(window, { panel: q, opening: Promise.resolve(true) })
+  assert.deepEqual(await Promise.all([window.command('voiceEntry'), window.command('voiceEntry')]), [true, false])
+  Object.assign(window, { opening: Promise.resolve(true) })
+  const claim = window.command('voiceEntry')
+  q.isVisible = () => false
+  assert.equal(await claim, false)
+  q.isVisible = () => true
+  assert.equal(await window.command('voiceEntry'), false)
+})

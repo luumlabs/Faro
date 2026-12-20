@@ -3,6 +3,7 @@ import { pendingNow } from '../api/asks.ts'
 import { FaroClient } from '../api/client.ts'
 import { resolveConnection, type CompanionHistory } from '../api/platform.ts'
 import { attachClient, loadMessages, useStore } from '../api/store.ts'
+import { VoiceCoast } from '../art/VoiceCoast.tsx'
 import { Lighthouse } from '../art/Lighthouse.tsx'
 import { Prose } from '../chat/Prose.tsx'
 import { arrange, type ChatMessage } from '../components/chat/turn.ts'
@@ -33,6 +34,9 @@ export function Companion() {
   const [mode, setMode] = useState<Mode>('guide')
   const [speed, setSpeed] = useState('normal')
   const [compact, setCompact] = useState(true)
+  const [opening, setOpening] = useState(true)
+  const [lastSpoken, setLastSpoken] = useState('')
+  const captionBox = useRef<HTMLSpanElement>(null)
   const [history, setHistory] = useState(false)
   const [forgetting, setForgetting] = useState(false)
   const [access, setAccess] = useState<Access>()
@@ -109,7 +113,10 @@ export function Companion() {
   useLayoutEffect(() => {
     document.title = t('quick.screen')
     const root = panel.current!
-    const resize = () => { void command('resize', { height: root.offsetHeight, compact: root.hasAttribute('data-compact') }).catch(() => {}) }
+    const resize = () => { void command('resize', {
+      height: root.offsetHeight, compact: root.hasAttribute('data-compact'),
+      beacon: root.hasAttribute('data-beacon'), caption: root.hasAttribute('data-caption'),
+    }).catch(() => {}) }
     const observer = new ResizeObserver(resize)
     observer.observe(root)
     resize()
@@ -192,6 +199,7 @@ export function Companion() {
   }, [id, online])
 
   const invalidate = useCallback(() => {
+    setOpening(false)
     endMedia()
     generation.current++
     accepting.current = false
@@ -224,8 +232,8 @@ export function Companion() {
   }
   useEffect(() => host.onCompanion!(event => {
     if (event === 'focus') {
-      if (field.current?.getClientRects().length) field.current.focus()
-      else setCompact(false)
+      if (compact) setCompact(false)
+      else field.current?.focus()
     } else if (event === 'collapse') { endMedia(); setHistory(false); setCompact(true) }
     else if (event === 'toggle') { if (compact) setCompact(false); else minimize() }
     else if (event === 'destinationChanged') {
@@ -243,6 +251,7 @@ export function Companion() {
   }), [invalidate, compact, minimize, endMedia])
 
   function mic() {
+    setOpening(false)
     if (blocked || voice.connecting) return
     if (reply.speaking) return reply.cancel()
     setHistory(false)
@@ -250,9 +259,56 @@ export function Companion() {
     setStatus('idle')
     voice.toggle()
   }
+  // Consume this opening exactly once, including a failed start. A stopped,
+  // interrupted or transferred microphone must stay off until explicitly started.
+  const voiceEntry = useRef<Promise<boolean> | undefined>(undefined)
+  const startVoice = useEffectEvent(() => {
+    if (opening && !blocked && !busy && !voiceActive && status === 'idle' &&
+        !error && !incompatible && !hasText && !document.hidden && voice.picture === 'off') mic()
+  })
+  useEffect(() => {
+    if (!opening) return
+    if (changed || incompatible || unavailable || error || paused || busy || review || hasText || status !== 'idle') {
+      setOpening(false)
+      return
+    }
+    if (!ready) return
+    let alive = true
+    voiceEntry.current ??= command('voiceEntry').catch(() => false)
+    const shown = () => {
+      if (!alive || document.hidden) return
+      startVoice()
+      setOpening(false)
+    }
+    void voiceEntry.current.then(ok => {
+      if (!alive) return
+      if (!ok) setOpening(false)
+      else if (document.hidden) document.addEventListener('visibilitychange', shown, { once: true })
+      else shown()
+    })
+    return () => {
+      alive = false
+      document.removeEventListener('visibilitychange', shown)
+    }
+  }, [opening, ready, changed, incompatible, unavailable, error, paused, busy, review, hasText, status])
+  useEffect(() => {
+    if (!opening) return
+    const cancel = () => setOpening(false)
+    const timer = setTimeout(cancel, 10000)
+    const hidden = () => { if (document.hidden) cancel() }
+    const off = host.onVoiceTaken?.(cancel)
+    window.addEventListener('blur', cancel)
+    document.addEventListener('visibilitychange', hidden)
+    return () => {
+      clearTimeout(timer)
+      off?.()
+      window.removeEventListener('blur', cancel)
+      document.removeEventListener('visibilitychange', hidden)
+    }
+  }, [opening])
   const shortcutMic = useEffectEvent(() => {
     // Explain an unavailable mic immediately. Never queue a microphone start for later.
-    if (blocked || voice.connecting) setCompact(false)
+    if (blocked || voice.connecting) { setOpening(false); setCompact(false) }
     else mic()
   })
   useLayoutEffect(() => {
@@ -270,6 +326,7 @@ export function Companion() {
     if (!text || blocked || voice.connecting) return
     const guard = guardOf(text)
     if (guard) { endMedia(); setError(t(guard === 'code' ? 'chat.codigoPrivado' : 'quick.secreto')); return }
+    setLastSpoken(byVoice ? text.slice(-160) : '')
     setHistory(false)
     following.current = true
     const mine = generation.current
@@ -291,6 +348,7 @@ export function Companion() {
   }
   function choose(next: Mode) {
     if (next === mode) return
+    setOpening(false)
     // A voice phrase begun in Guide must never acquire permission to act on its way back.
     voice.mute()
     if (busy) stop()
@@ -323,10 +381,23 @@ export function Companion() {
     if (box && following.current && view.writing) box.scrollTop = box.scrollHeight
   }, [answer, view.writing])
   // The small panel uses the same input. Native paste, dead keys and IME composition survive expansion.
-  const entry = compact && !incompatible && !showStop && !stopped && !changed && !error && !view.failed && !answer
+  const beacon = compact && (opening || voiceActive) && voice.picture === 'off' && !changed && !review &&
+    !error && !incompatible && !unavailable && !paused && status === 'idle'
+  const words = beacon && voiceActive ? voice.partial || lastSpoken : ''
+  useEffect(() => {
+    if (!lastSpoken) return
+    if (!voiceActive || voice.partial) { setLastSpoken(''); return }
+    const clear = setTimeout(() => setLastSpoken(''), 1700)
+    return () => clearTimeout(clear)
+  }, [lastSpoken, voiceActive, voice.partial])
   useLayoutEffect(() => {
-    if (entry || !compact) field.current?.focus()
-  }, [entry, compact])
+    const box = captionBox.current
+    if (box) box.scrollTop = box.scrollHeight
+  }, [words])
+  const entry = compact && !beacon && !incompatible && !showStop && !stopped && !changed && !error && !view.failed && !answer
+  useLayoutEffect(() => {
+    if (entry || beacon || !compact) field.current?.focus()
+  }, [entry, beacon, compact])
   const liveLabel = t(voice.active ? 'quick.stopSharing' : voice.connecting ? 'quick.cancelVideo' : 'quick.shareTitle')
   const shortStatus = busy ? t('quick.screenWorking') : error || stopped || view.failed ? line
     : answer ? t('quick.screenAnswer') : t('quick.screenActive')
@@ -341,16 +412,29 @@ export function Companion() {
   </button>
 
   return (
-    <main ref={panel} className="onscreen" aria-label={t('quick.screen')} data-compact={compact || undefined} data-entry={entry || undefined}>
-      <header>
+    <main ref={panel} className="onscreen" aria-label={t('quick.screen')} data-compact={compact || undefined} data-entry={entry || undefined}
+      data-beacon={beacon || undefined} data-caption={!!words || undefined}>
+      {beacon ? <>
+        <header className="os-voice">
+          <button type="button" className="os-beacon" aria-label={expandLabel} title={expandLabel}
+            data-busy={busy || undefined} data-speaking={reply.speaking || undefined}
+            data-listening={voiceActive && !voice.micStarting || undefined} onClick={() => setCompact(false)}>
+            <VoiceCoast lit={voiceActive && !voice.micStarting} working={busy} speaking={reply.speaking} level={voice.level} />
+          </button>
+          <div className="os-left">{micButton}{speaker}</div>
+          <div className="os-right">
+            {showStop && <button className="os-icon os-stop" aria-label={t('quick.stopScreen')} title={t('quick.stopScreen')} onClick={stop}><ChatIcon name="stop" size={14} /></button>}
+            <button className="os-icon" aria-label={t('quick.endScreen')} title={t('quick.endScreen')} onClick={() => { invalidate(); void command('close').catch(() => {}) }}><ChatIcon name="close" size={15} /></button>
+          </div>
+        </header>
+        {!!words && <div className="os-dictation" aria-live="polite" dir="auto"><span ref={captionBox}>{words}</span></div>}
+      </> : <header>
         {entry ? <Coast ready={ready} /> : <Lighthouse size={28} lit={ready} working={busy || reply.speaking} />}
         {entry ? <div className="os-space" /> : compact ? (
           <>
             <button className="os-summary" title={expandLabel} onClick={() => setCompact(false)}
               aria-label={expandLabel}>
-              {voiceActive ? <span className="os-wave" data-speaking={reply.speaking || undefined} data-busy={busy || undefined}>
-                {[6, 12, 18, 10, 16, 8, 4].map((h, i) => <i key={i} style={{ height: 3 + h * (reply.speaking || busy ? 1 : voice.level), animationDelay: -i * 119 + 'ms' }} />)}
-              </span> : <span role="status">{shortStatus}</span>}
+              <span role="status">{shortStatus}</span>
               <ChatIcon name="expand" size={13} />
             </button>
             {speaker}
@@ -388,8 +472,8 @@ export function Companion() {
         {showStop && <button className="os-icon os-stop" aria-label={t('quick.stopScreen')} title={t('quick.stopScreen')} onClick={stop}><ChatIcon name="stop" size={16} /></button>}
         {!compact && !incompatible && <button className="os-icon" aria-label={t('quick.collapse')} title={t('quick.collapse')} onClick={minimize}><ChatIcon name="collapse" size={17} /></button>}
         <button className="os-icon" aria-label={t('quick.endScreen')} title={t('quick.endScreen')} onClick={() => { invalidate(); void command('close').catch(() => {}) }}><ChatIcon name="close" size={17} /></button>
-      </header>
-      <div hidden={compact && !entry}>
+      </header>}
+      <div hidden={compact && !entry && !beacon} className={beacon ? 'os-typeahead' : undefined}>
         {history && <ScreenHistory messages={messages} forgetting={forgetting} forget={forget} />}
         {!history && incompatible && <section className="os-consent os-models" aria-live="polite">
           <strong>{t('quick.needTools', { model: incompatible.model || incompatible.provider || t('quick.currentModel') })}</strong>
@@ -423,15 +507,15 @@ export function Companion() {
             {voice.offer.gemini && <button onClick={() => voice.confirm(true)}>{t('quick.startCloud')}</button>}
             <button onClick={voice.stop}>{t('quick.cancelVideo')}</button></div>
         </div>}
-        {caption && <div className="os-caption" dir="auto" title={caption}>{caption.slice(-128)}</div>}
-        {!history && answer && !voice.connecting && <section className="os-answer selectable" ref={answerBox} aria-live="polite"
+        {!beacon && caption && <div className="os-caption" dir="auto" title={caption}>{caption.slice(-128)}</div>}
+        {!beacon && !history && answer && !voice.connecting && <section className="os-answer selectable" ref={answerBox} aria-live="polite"
           onScroll={({ currentTarget: box }) => { following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 18 }}>
           <Prose text={answer} writing={view.writing} />
         </section>}
         <form onSubmit={e => {
           e.preventDefault()
           const el = field.current!
-          if (entry) { setCompact(false); return }
+          if (entry || beacon) { setCompact(false); return }
           if (!canSubmit || !el.value.trim()) return
           void send(el.value)
           el.value = ''
@@ -446,8 +530,9 @@ export function Companion() {
           </button>}
           <input ref={field} autoFocus autoComplete="off" spellCheck={false} maxLength={8000}
             aria-label={t('quick.campo')} placeholder={t(entry ? 'quick.startTyping' : busy ? 'quick.steer' : mode === 'guide' ? 'quick.guideInput' : 'quick.actInput')}
-            onClick={() => setCompact(false)} onCompositionStart={() => setCompact(false)}
+            onClick={() => setCompact(false)} onCompositionStart={() => { setOpening(false); setCompact(false) }}
             onInput={e => {
+              setOpening(false)
               setCompact(false)
               setHasText(!!e.currentTarget.value.trim())
             }} />
