@@ -147,3 +147,10 @@ export function adoptLegacyUpdates(o: { dataDir: string; target: string | null; 
   }
   rmSync(aside, { recursive: true, force: true })
 }
+
+/** Settings and the menu can request an installation before the same feed check resolves.
+ * Reserve the one staging directory before waiting. A failed attempt can be retried. */
+export function singleInstall<T>(install: () => Promise<T>) {
+  let active: Promise<T> | undefined
+  return () => active ??= Promise.resolve().then(install).finally(() => { active = undefined })
+}

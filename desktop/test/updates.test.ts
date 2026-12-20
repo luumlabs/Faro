@@ -39,7 +39,7 @@ import {
 } from '../src/update-core.ts'
 import { updateDownloadDir } from '../src/update-core.ts'
 import { HELPER_TAG, spawnHelper } from '../src/update-spawn.ts'
-import { adoptLegacyUpdates, dropStaleHelperPid, helperAlive, helperFiles, legacyUpdateDir, retireUpdate, updateFiles, updateStateDir } from '../src/update-state.ts'
+import { singleInstall, adoptLegacyUpdates, dropStaleHelperPid, helperAlive, helperFiles, legacyUpdateDir, retireUpdate, updateFiles, updateStateDir } from '../src/update-state.ts'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1252,4 +1252,26 @@ test('the update helper keeps the display on while it works only when Faro was k
   assert.match(held, /^\/usr\/bin\/caffeinate -d -i -w \$\$ >\/dev\/null 2>&1 &$/m, 'tied to the helper: it ends with it')
   assert.doesNotMatch(not, /caffeinate/)
   for (const script of [held, not]) assert.equal(spawnSync('/bin/sh', ['-n'], { input: script }).status, 0)
+})
+
+test('concurrent installs share the pending check and the staging directory, including after a failed download', async () => {
+  let release!: () => void
+  const check = new Promise<void>(resolve => { release = resolve })
+  let checks = 0, stages = 0
+  const install = singleInstall(async () => {
+    checks++
+    await check
+    if (++stages === 1) throw new Error('offline')
+    return 'installed'
+  })
+  const menu = install(), settings = install()
+  assert.equal(menu, settings)
+  await Promise.resolve()
+  assert.equal(checks, 1)
+  assert.equal(stages, 0)
+  release()
+  await assert.rejects(menu, /offline/)
+  assert.equal(stages, 1)
+  assert.deepEqual(await Promise.all([install(), install()]), ['installed', 'installed'])
+  assert.equal(stages, 2)
 })

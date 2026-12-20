@@ -6,7 +6,7 @@ import { paths } from './paths'
 import { readPlainFile, writeFileReplacing } from './safe-write'
 import { RENDERER_LOG_MAX, RotatingLog } from './server-files'
 import { spawnHelper } from './update-spawn'
-import { adoptLegacyUpdates, dropStaleHelperPid, helperAlive, helperFiles, retireUpdate, updateFiles, updateStateDir } from './update-state.ts'
+import { singleInstall, adoptLegacyUpdates, dropStaleHelperPid, helperAlive, helperFiles, retireUpdate, updateFiles, updateStateDir } from './update-state.ts'
 import {
   appBundleOf,
   carriedKeys,
@@ -341,9 +341,10 @@ const blockText = (b: UpdateBlock) => t(BLOCK_KEY[b])
  * «Actualizar ahora»: download, verify, hand over to the helper and quit. Resolves with the state (on success,
  * 'restarting': the app quits a moment later). Never throws.
  */
-export async function updateNow(): Promise<UpdateState> {
+export const updateNow = singleInstall(async (): Promise<UpdateState> => {
   if (state.status === 'downloading' || state.status === 'verifying' || state.status === 'restarting') return state
-  if (!offer) await checkForUpdates(true)
+  // A check in progress might withdraw or replace the previous offer.
+  if (checking || !offer) await checkForUpdates(true)
   const m = offer
   if (!m) return state
   const blocked = blockedNow()
@@ -394,7 +395,7 @@ export async function updateNow(): Promise<UpdateState> {
     set({ status: 'error', error, progress: undefined, failedBefore: error.code === 'verify' || error.code === 'signer' || error.code === 'install' || state.failedBefore })
   }
   return state
-}
+})
 
 /** Whether Faro holds the display on now (main.ts gives the keep-awake controller's answer). */
 let holdingDisplay: () => boolean = () => false
