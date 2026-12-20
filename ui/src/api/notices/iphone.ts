@@ -101,8 +101,10 @@ export async function mayShow(id: string): Promise<boolean> {
  */
 export async function confirmShown(also: string[] = []): Promise<void> {
   if (!hasClient()) return
+  const { clientEpoch } = getState()
   try {
     const native = mobileOS() === 'android' ? [] : await FaroNotices.shown().then((r) => (Array.isArray(r?.ids) ? r.ids.filter((x) => typeof x === 'string') : []), () => [] as string[])
+    if (!hasClient() || getState().clientEpoch !== clientEpoch) return
     const ids = [...new Set([...native, ...also])].slice(-100)
     await api().post('/api/push/confirm', { ids })
   } catch {}
@@ -124,6 +126,7 @@ const typeId = (askId: string) => `faro-ask-${askId}`
  * does not count it as said (coming back to Faro says it then).
  */
 export async function post(id: string, words: { title: string; body: string }, tap: Tap, o: { urgent?: boolean; ask?: NoticeAsk } = {}): Promise<boolean> {
+  const { clientEpoch } = getState()
   const ask = o.ask && askAsNotified(o.ask, getState().asks.find((a) => a.id === o.ask!.id))
   // iOS shows a notification's buttons only if their category was registered before it is delivered.
   const android = mobileOS() === 'android'
@@ -133,10 +136,12 @@ export async function post(id: string, words: { title: string; body: string }, t
   }
   const faro = { ...tap, ...(ask?.replyPolicy ? { replyPolicy: ask.replyPolicy } : {}) }
   const { ln } = await local()
+  if (clientEpoch !== getState().clientEpoch) return false
   const notice = { id: numericId(id), title: words.title, body: words.body, extra: { faro }, threadIdentifier: 'faro', sound: 'default', interruptionLevel: o.urgent ? 'timeSensitive' as const : 'active' as const }
   try {
     if (android) {
       const { postAndroidNotice } = await import('./android.ts')
+      if (clientEpoch !== getState().clientEpoch) return false
       await postAndroidNotice(ln, notice, ask, lockSafe)
     } else {
       await ln.schedule({ notifications: [{ ...notice, ...(ask ? { actionTypeId: typeId(ask.id) } : {}) }] })
@@ -168,26 +173,34 @@ export async function registerAskTypes() {
  */
 export async function clear(ids: string[]) {
   if (!ids.length) return
+  const { clientEpoch } = getState()
   if (mobileOS() === 'ios' && await FaroNotices.clear({ ids }).then(() => true, () => false)) return
   const { ln } = await local()
+  if (getState().clientEpoch !== clientEpoch) return
   await ln.removeDeliveredNotificationsById({ ids: ids.map(numericId) }).catch(() => undefined)
+  if (getState().clientEpoch !== clientEpoch) return
   await ln.cancel({ notifications: ids.filter((x) => x.startsWith('sched:')).map((x) => ({ id: numericId(x) })) }).catch(() => undefined)
 }
 
 /** Everything was read elsewhere. */
 export async function clearAll() {
-  await (await local()).ln.removeAllDeliveredNotifications().catch(() => undefined)
+  const { clientEpoch } = getState()
+  try {
+    const { ln } = await local()
+    if (getState().clientEpoch === clientEpoch) await ln.removeAllDeliveredNotifications()
+  } catch {}
 }
 
 /** A question stopped waiting (`closed`) or changed its contract: its notification leaves the lock screen. */
 export async function askLeft(askId: string, closed: boolean) {
+  const { clientEpoch } = getState()
   const n = notified.get(askId)
   if (closed) notified.delete(askId)
   if (n) void clear([n.noticeId])
   try {
     const { ln } = await local()
     const mine = (await ln.getDeliveredNotifications()).notifications.filter((d) => d.extra?.faro?.askId === askId)
-    if (mine.length) await ln.removeDeliveredNotificationsById({ ids: mine.map((d) => d.id) })
+    if (getState().clientEpoch === clientEpoch && mine.length) await ln.removeDeliveredNotificationsById({ ids: mine.map((d) => d.id) })
   } catch {}
 }
 
@@ -219,6 +232,7 @@ async function reconcileSchedule() {
   if (!Array.isArray(sync.upcoming)) return
   const { ln } = await local()
   const pending = (await ln.getPending()).notifications
+  if (!hasClient() || api() !== client) return
   const byId = new Map(pending.map(n => [n.id, n]))
   const now = Date.now()
   const want = new Map(sync.upcoming.filter(u => Date.parse(u.at) > now).map(u => [numericId(`sched:${u.key}`), u]))
@@ -239,6 +253,7 @@ async function reconcileSchedule() {
   if (!changed.length || !hasClient() || api() !== client) return
   // Background sync may use an existing exact-alarm grant, but must never open Android Settings.
   const exact = mobileOS() === 'android' && await ln.checkExactNotificationSetting().then(r => r.exact_alarm === 'granted', () => false)
+  if (!hasClient() || api() !== client) return
   await ln.schedule({ notifications: changed.map(n => ({ ...n, isExactNotification: exact })) })
 }
 
@@ -261,13 +276,17 @@ export function syncSchedule(): Promise<void> {
 
 /** Today's brief arrived for real: its scheduled stand-in is not needed (pending) or already said (delivered). */
 export async function dropScheduledBrief() {
+  const { clientEpoch } = getState()
   try {
     const { ln } = await local()
     const today = dayOf(new Date())
     const standIn = (n: { extra?: any }) => n.extra?.faro?.scheduled === 'brief' && n.extra.faro.day === today
     const pending = (await ln.getPending()).notifications.filter(standIn)
+    if (getState().clientEpoch !== clientEpoch) return
     if (pending.length) await ln.cancel({ notifications: pending.map((p) => ({ id: p.id })) })
+    if (getState().clientEpoch !== clientEpoch) return
     const delivered = (await ln.getDeliveredNotifications()).notifications.filter(standIn)
+    if (getState().clientEpoch !== clientEpoch) return
     if (delivered.length) await ln.removeDeliveredNotificationsById({ ids: delivered.map((d) => d.id) })
   } catch {}
 }
@@ -277,6 +296,16 @@ export async function dropScheduledBrief() {
 const SETUP_KEY = 'faro.notices.lockScreen'
 const SETUP_EVERY_MS = 7 * 86_400_000
 let settingUp: Promise<void> | undefined
+let setupEpoch: number | undefined
+let registration = 0
+
+/** Invalidate late APNs results and action buttons belonging to a disconnected Mac. */
+export function resetNoticeSession() {
+  registration++
+  settingUp = undefined
+  notified.clear()
+  syncRequested = false
+}
 
 /**
  * The Mac registers this phone and hands over a narrow token (it can only read this phone's lock-screen notices and
@@ -286,11 +315,16 @@ let settingUp: Promise<void> | undefined
  */
 export function setupLockScreen(): Promise<void> {
   if (mobileOS() === 'android' || !hasClient()) return Promise.resolve()
-  settingUp ??= (async () => {
+  const { clientEpoch } = getState()
+  if (settingUp && setupEpoch === clientEpoch) return settingUp
+  setupEpoch = clientEpoch
+  const attempt = ++registration
+  const active = () => registration === attempt && hasClient() && getState().clientEpoch === clientEpoch
+  settingUp = (async () => {
     try {
       const pairing = savedPairing()
       const st = await FaroNotices.status()
-      if (!pairing) return
+      if (!pairing || !active()) return
       // Background refresh and sealed-notice keys are useful even while APNs is silent. Configure with the
       // saved token first; a new one updates that registration afterwards. Native registration has a deadline.
       const push = st.pushAvailable ? FaroNotices.registerPush().then((r) => r.token, () => st.apnsToken) : Promise.resolve(undefined)
@@ -303,8 +337,11 @@ export function setupLockScreen(): Promise<void> {
       })()
       const device = await storedDeviceToken().then((t) => (t ? tokenHash(t) : undefined), () => undefined)
       const configure = async (apnsToken: string | undefined) => {
+        if (!active()) return
         const r = await api().post<{ fetchToken: string; key: string }>('/api/push/register', { apnsToken, environment: st.environment, topic: st.topic })
+        if (!active()) return
         await FaroNotices.configure({ mode: pairing.mode, host: pairing.host, port: pairing.port, url: pairing.url, fetchToken: r.fetchToken, key: r.key, hostname: 'faro-iphone' })
+        if (!active()) return
         localStorage.setItem(SETUP_KEY, JSON.stringify({ at: Date.now(), host: pairing.host, apnsToken, device } satisfies LockScreenMark))
       }
       const cachedToken = st.pushAvailable ? st.apnsToken : undefined
@@ -314,7 +351,7 @@ export function setupLockScreen(): Promise<void> {
     } catch {
       // It did not take this time: the app's own path (its few seconds behind) still works, and the next connect tries again.
     } finally {
-      settingUp = undefined
+      if (registration === attempt) settingUp = undefined
     }
   })()
   return settingUp
@@ -325,6 +362,7 @@ export function setupLockScreen(): Promise<void> {
  * would go on opening the Mac's sealed pushes, and a new pairing would find a registration that is not its own).
  */
 export async function forgetLockScreen(): Promise<void> {
+  resetNoticeSession()
   try { localStorage.removeItem(SETUP_KEY) } catch {}
   if (mobileOS() === 'ios') await FaroNotices.forget().catch(() => undefined)
 }

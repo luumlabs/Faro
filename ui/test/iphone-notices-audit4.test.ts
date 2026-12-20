@@ -11,6 +11,7 @@ function fixture(os: 'ios' | 'android' = 'ios', overrides: Record<string, unknow
   let status: any = { configured: false, pushAvailable: true, environment: 'development', topic: 'test', apnsToken: 'cached' }
   const native = {
     status: async () => status,
+    forget: async () => { status = { ...status, configured: false } },
     registerPush: () => push(),
     registerCategories: async (o: any) => { categories.push(o) },
     configure: async (o: any) => { configurations.push(o); status = { ...status, configured: true, host: o.host } },
@@ -23,7 +24,7 @@ function fixture(os: 'ios' | 'android' = 'ios', overrides: Record<string, unknow
     local: async () => ({ ln: { registerActionTypes: (options: any) => { assert.equal(os, 'android'); categories.push(options) } } }),
     ...rules,
     ...overrides,
-    localStorage: { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v) },
+    localStorage: { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v), removeItem: (k: string) => values.delete(k) },
   }
   const source = readFileSync(new URL('../src/api/notices/iphone.ts', import.meta.url), 'utf8').replace(/^import .*\n/gm, '')
   const module = { exports: {} as any }
@@ -123,4 +124,57 @@ test('mobile reconciles edited, moved, legacy and removed reminders, including e
   await phone.syncSchedule()
   assert.deepEqual(cancelled, [id])
   assert.deepEqual([...pending.keys()], [9])
+})
+
+test('unpairing while Apple registers push does not revive the old background connection', async () => {
+  const f = fixture()
+  let finish!: (r: { token: string }) => void
+  f.setPush(() => new Promise(r => { finish = r }))
+  const first = f.phone.setupLockScreen()
+  await tick()
+  assert.equal(f.configurations.length, 1)
+  await f.phone.forgetLockScreen()
+  finish({ token: 'late-token' })
+  await first
+  assert.equal(f.registrations.length, 1)
+  assert.equal(f.configurations.length, 1)
+})
+
+test('a registration response for another base cannot overwrite the new lock-screen credentials', async () => {
+  let clientEpoch = 1
+  let finish!: (r: { fetchToken: string; key: string }) => void
+  const f = fixture('ios', {
+    getState: () => ({ clientEpoch, asks: [] }),
+    api: () => ({ post: () => clientEpoch === 1 ? new Promise(r => { finish = r }) : Promise.resolve({ fetchToken: 'new-base', key: 'fixture' }) }),
+  })
+  f.setPush(async () => ({ token: 'cached' }))
+  const old = f.phone.setupLockScreen()
+  await tick()
+  clientEpoch++
+  const next = f.phone.setupLockScreen()
+  finish({ fetchToken: 'old-base', key: 'fixture' })
+  await Promise.all([old, next])
+  assert.deepEqual(f.configurations.map(c => c.fetchToken), ['new-base'])
+})
+
+test('old read receipts cannot clear another base’s delivered notices or scheduled brief', async () => {
+  let clientEpoch = 0
+  let removed = 0
+  const d = new Date()
+  const day = [d.getFullYear(), d.getMonth()+1, d.getDate()].join('-')
+  const notifications = [{ id: 17, extra: { faro: { scheduled: 'brief', day, askId: 'question' } } }]
+  const remove = async () => { removed++ }
+  const ln = {
+    removeAllDeliveredNotifications: remove, removeDeliveredNotificationsById: remove, cancel: remove,
+    getPending: async () => { clientEpoch++; return { notifications } },
+    getDeliveredNotifications: async () => { clientEpoch++; return { notifications } },
+  }
+  const { phone } = fixture('android', { getState: () => ({ clientEpoch, asks: [] }), local: async () => ({ ln }) })
+  const all = phone.clearAll()
+  const some = phone.clear(['sched:brief'])
+  clientEpoch++
+  await Promise.all([all, some, phone.askLeft('question', false), phone.dropScheduledBrief()])
+  assert.equal(removed, 0)
+  await phone.clearAll()
+  assert.equal(removed, 1)
 })

@@ -43,7 +43,8 @@ test('Ola 3: clientEpoch rebinds media, live and private hooks', () => {
 test('Ola 3: Faro.tsx speaks only where she wrote, shows a new page only if she is still there, and scopes wasRunning to conversation id', () => {
   const faro = read('views/Faro.tsx')
   assert.match(faro, /if \(failed\.outdated && scopeNow\.current === id\) composer\.current\?\.say\(t\('chat\.llegoAlgo'\)\)/)
-  assert.match(faro, /if \(mine !== attempt\.current \|\| \(deviceId && deviceId !== chatDevice\(getState\(\)\.me\)\)\) return/)
+  assert.match(faro, /const stillCreating = \(\) => mine === attempt\.current && getState\(\)\.clientEpoch === clientEpoch && \(!deviceId \|\| deviceId === chatDevice\(getState\(\)\.me\)\)/)
+  assert.match(faro, /if \(!stillCreating\(\)\) return\s+asked\.current = c\.id\s+setConversation\(c\)/)
   assert.match(faro, /prev\.id === id && prev\.running && !running/)
 })
 

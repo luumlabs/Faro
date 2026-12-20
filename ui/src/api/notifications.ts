@@ -133,20 +133,29 @@ const SHOWN_KEY = 'faro.notices.shown'
 const shown = new Set<string>(
   (() => {
     try {
-      return JSON.parse(localStorage.getItem(SHOWN_KEY) ?? '[]') as string[]
+      const ids = JSON.parse(localStorage.getItem(SHOWN_KEY) ?? '[]')
+      return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string').slice(-300) : []
     } catch {
       return []
     }
   })(),
 )
 
+let savingShown = false
 function remember(id: string) {
+  const fresh = !shown.has(id)
   shown.add(id)
+  if (shown.size > 300) shown.delete(shown.values().next().value!)
   // The native side hides a push that arrives with Faro in front only for what this page has live.
   if (platform === 'mobile') phone.handled([id])
-  try {
-    localStorage.setItem(SHOWN_KEY, JSON.stringify([...shown].slice(-300)))
-  } catch {}
+  // A single summary can carry hundreds of IDs. Persist the batch once.
+  if (!fresh || savingShown) return
+  savingShown = true
+  queueMicrotask(() => {
+    savingShown = false
+    if (!shown.size) return
+    try { localStorage.setItem(SHOWN_KEY, JSON.stringify([...shown])) } catch {}
+  })
 }
 
 /**
@@ -171,14 +180,18 @@ let pendingSeen: { ids: string[]; read: boolean }[] = []
 /** Shown here (`read`: opened here): the other device drops it and does not say it again. */
 function markSeen(ids: string[], read = false) {
   if (!ids.length) return
-  if (!hasClient()) return void pendingSeen.push({ ids, read })
-  void api()
-    .post('/api/notifications/seen', { ids, read })
-    .catch(() => pendingSeen.push({ ids, read }))
+  const { clientEpoch } = getState()
+  const retry = () => {
+    if (clientEpoch !== getState().clientEpoch) return
+    pendingSeen.push({ ids, read })
+    if (pendingSeen.length > 50) pendingSeen.shift()
+  }
+  if (!hasClient()) return retry()
+  void api().post('/api/notifications/seen', { ids, read }).catch(retry)
 }
 
 function flushSeen() {
-  const waiting = pendingSeen.slice(-50)
+  const waiting = pendingSeen
   pendingSeen = []
   for (const w of waiting) markSeen(w.ids, w.read)
 }
@@ -201,12 +214,22 @@ interface Summary {
 }
 const summary = () => api().get<Summary>('/api/notifications/summary')
 
+// A live event, a newer summary or a change of base takes precedence over a slow HTTP response.
+let noticeRevision = 0
+let badgeRead = 0
+let catchRead = 0
+
 function refreshBadgeSoon() {
+  noticeRevision++
+  const read = ++badgeRead
   clearTimeout(badgeTimer)
   badgeTimer = window.setTimeout(() => {
-    if (!hasClient()) return
+    if (!hasClient() || returning()) return
+    const epoch = getState().connectionEpoch
     void summary()
-      .then((s) => setBadge(s.badge))
+      .then((s) => {
+        if (read === badgeRead && epoch === getState().connectionEpoch) setBadge(s.badge)
+      })
       .catch(() => undefined)
   }, 700)
 }
@@ -247,9 +270,10 @@ function returning() {
 async function reportPermission() {
   if (platform !== 'mobile' || !hasClient() || returning() || !permissionNow || reported === permissionNow) return
   const p = permissionNow
+  const { clientEpoch } = getState()
   try {
     await api().put('/api/notifications/device', { permission: p })
-    reported = p
+    if (clientEpoch === getState().clientEpoch) reported = p
   } catch {}
 }
 
@@ -301,7 +325,11 @@ export async function allowNotices(): Promise<void> {
 async function onLockScreen(id: string, words: { title: string; body: string }, tap: Tap, o: { urgent?: boolean; ask?: NoticeAsk } = {}) {
   // Scheduling would make iOS ask for permission: that belongs to the Bitácora's offer, never to a notice.
   if (permissionNow !== 'granted') return
-  if (!(await phone.mayShow(id)) || (await phone.post(id, words, tap, o))) remember(id)
+  const { clientEpoch } = getState()
+  const claimed = await phone.mayShow(id)
+  if (getState().clientEpoch !== clientEpoch) return
+  const shownHere = !claimed || await phone.post(id, words, tap, o)
+  if (shownHere && getState().clientEpoch === clientEpoch) remember(id)
 }
 
 // ── Coming back ──────────────────────────────────────────────────────────────────────────────────────────
@@ -327,18 +355,33 @@ const awaitingConfirmation = new Set<string>()
 
 async function catchUp() {
   if (!hasClient() || returning()) return
+  const { clientEpoch, connectionEpoch } = getState()
+  const revision = noticeRevision
+  const read = ++catchRead
+  const current = () => {
+    const state = getState()
+    if (read !== catchRead || clientEpoch !== state.clientEpoch || connectionEpoch !== state.connectionEpoch || returning()) return false
+    if (revision === noticeRevision) return true
+    // A notice or decision overtook this response. Re-read the rest instead of dropping it.
+    catchUpSoon()
+    return false
+  }
+  const badge = ++badgeRead
+  clearTimeout(badgeTimer)
   let s: Summary
   try {
     s = await summary()
   } catch {
     return
   }
-  setBadge(s.badge)
+  if (!current()) return
+  if (badge === badgeRead) setBadge(s.badge)
   // Before the Mac is asked what was shown: what this phone really showed makes its pushes final there.
   if (platform === 'mobile') await phone.confirmShown()
-  if (!inFront()) return
+  if (!current() || !inFront()) return
   // What this device's lock screen or Notification Center already showed is not announced again.
   const delivered = await deliveredHere()
+  if (!current() || !inFront()) return
   for (const id of delivered.settled) remember(id)
   awaitingConfirmation.clear()
   for (const id of delivered.waiting) awaitingConfirmation.add(id)
@@ -398,14 +441,21 @@ function onAskUpdated(raw: unknown) {
  * panel delante se marcaría como visto sin que nadie lo dibujara). */
 const isPanel = typeof location !== 'undefined' && (location.hash === '#quick' || location.hash === '#companion')
 
-// iOS replaces the whole set of categories on every registration, so it is done from what the Mac says is open.
-if (platform === 'mobile') onAsksLoaded(() => void phone.registerAskTypes())
+// Bind after the modules are initialized. Mobile can start through asks.ts, which itself imports the store.
+let listeningForAsks = false
+function listenForAsks() {
+  if (listeningForAsks) return
+  listeningForAsks = true
+  // iOS replaces the whole set of categories on every registration. Use only a completed read of open questions.
+  if (platform === 'mobile') onAsksLoaded(() => void phone.registerAskTypes())
+}
 
 export function handleNoticeEvent(e: any) {
   if (isPanel) return
   if (!e || typeof e.type !== 'string') return
   switch (e.type) {
     case 'ready':
+      listenForAsks()
       // Every connection hears this device's permission again: the Mac may be another one, or may have lost it.
       reported = undefined
       // After a gap the state and the chat on screen are read first (store.ts whenSynced): then all of this.
@@ -517,6 +567,7 @@ function whenKnown(tap: Tap, go: () => void) {
   }
   const unseen = () => !!tap.approvalId && !getState().approvals.some((a) => a.id === tap.approvalId)
   const read = () => {
+    if (waitingTap !== tap) return
     if (!unseen() || platform !== 'mobile') return follow()
     let reading = getState().syncing
     const done = () => {
@@ -621,7 +672,10 @@ function onPhoneAction(faro: unknown, actionId: string, input?: string) {
   if (actionId === 'review') return answered('review', askId, tap)
   const choice = askChoice(actionId, input)
   if (!choice) return openTap(tap)
-  void answerSoon(askId, choice).then((r) => answered(r, askId, tap))
+  const { clientEpoch } = getState()
+  void answerSoon(askId, choice).then((r) => {
+    if (getState().clientEpoch === clientEpoch) answered(r, askId, tap)
+  })
 }
 
 // ── The Bitácora ─────────────────────────────────────────────────────────────────────────────────────────
@@ -641,6 +695,30 @@ function useFacing(): boolean {
 const dismissed = new Set<string>()
 let dismissedVersion = 0
 const dismissSubs = new Set<() => void>()
+
+/** These taps, timers and read receipts belong only to the previous Mac. */
+export function resetNotices() {
+  clearTimeout(badgeTimer)
+  clearTimeout(catchTimer)
+  clearTimeout(syncTimer)
+  catchRead++
+  badgeRead++
+  pendingSeen = []
+  awaitingConfirmation.clear()
+  told.clear()
+  dismissed.clear()
+  dismissedVersion++
+  shown.clear()
+  try { localStorage.removeItem(SHOWN_KEY) } catch {}
+  forgetTap()
+  dismissLine()
+  reported = undefined
+  mayFollowTopic = undefined
+  screen = { ...screen, chat: null }
+  tellMac()
+  if (!isPanel) setBadge(0)
+  if (platform === 'mobile') phone.resetNoticeSession()
+}
 
 /**
  * Marks Bitácora notices as seen/read without navigating away, removing them from «Te aviso» immediately. Several at

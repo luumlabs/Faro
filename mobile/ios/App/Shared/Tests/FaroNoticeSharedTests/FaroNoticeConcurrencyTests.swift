@@ -88,6 +88,19 @@ final class FaroNoticeConcurrencyTests: XCTestCase {
         XCTAssertEqual(center.count, 2)
     }
 
+    func testUnpairRemovesOldActionLabelsWithoutRemovingUnrelatedCategories() async {
+        var stored = [String: UNNotificationCategory]()
+        var center: Set<UNNotificationCategory> = [category("unrelated")]
+        let registry = FaroNoticeCategories(save: { stored[$0.identifier] = $0 }, stored: { Array(stored.values) },
+            erase: { stored.removeAll() }, read: { center }, write: { center = $0 })
+        await registry.register([category("faro-ask-before")])
+        XCTAssertEqual(stored.count, 1)
+        await registry.forget()
+        XCTAssertTrue(stored.isEmpty)
+        await registry.register([category("faro-ask-after")])
+        XCTAssertEqual(Set(center.map(\.identifier)), ["unrelated", "faro-ask-after"])
+    }
+
     func testAnUnavailableCategoryServiceCannotHoldTheExtensionForever() async {
         var saved: [UNNotificationCategory] = []
         let registry = FaroNoticeCategories(save: { saved.append($0) }, stored: { saved }, read: { [] }, write: { _ in })

@@ -312,22 +312,26 @@ function learnBackground(r: Rhythm) {
   })
 }
 
-let rhythmLoad: Promise<Rhythm | null> | null = null
+let rhythmLoad: { clientEpoch: number; request: Promise<Rhythm | null> } | null = null
 
 /** Her rhythm (and, with it, which conversation is the vigía's). */
 export function loadRhythm(): Promise<Rhythm | null> {
-  rhythmLoad ??= api()
+  const { clientEpoch } = getState()
+  if (rhythmLoad && rhythmLoad.clientEpoch === clientEpoch) return rhythmLoad.request
+  const request = api()
     .get(ENDPOINTS.rhythm)
     .then((raw) => {
+      if (clientEpoch !== getState().clientEpoch) return null
       const r = readRhythm(raw)
       learnBackground(r)
       return r
     })
     .catch(() => null)
     .finally(() => {
-      rhythmLoad = null
+      if (rhythmLoad?.request === request) rhythmLoad = null
     })
-  return rhythmLoad
+  rhythmLoad = { clientEpoch, request }
+  return request
 }
 
 // ── Asks in the store ────────────────────────────────────────────────────────────────────────────────────
@@ -501,15 +505,18 @@ export class VaultReviewRequired extends Error {
 
 /** Navigation never supplies consent: the full card must be seen and pressed separately. */
 export async function openAskReview(id: string) {
+  const { clientEpoch } = getState()
   let ask = currentAsk(id)
   if (hasClient()) {
     try {
       const fresh = readAsk(await api().get(ENDPOINTS.ask(id)))
+      if (clientEpoch !== getState().clientEpoch) return
       if (fresh) { upsertAsk(fresh); ask = currentAsk(id) }
     } catch { /* An already loaded review remains readable while offline. */ }
   }
   // Loaded here, not imported at the top: notifications.ts imports this module (no separate chunk is meant).
   const { openTarget } = await import('./notifications')
+  if (clientEpoch !== getState().clientEpoch) return
   openTarget(ask?.agentId && ask.conversationId ? { kind: 'conversation', agentId: ask.agentId, conversationId: ask.conversationId } : { kind: 'today' })
 }
 
@@ -520,17 +527,20 @@ function currentAsk(id: string) { return getState().asks.find((a) => a.id === id
  * reached this device yet, so the chat opens on it and not on Faro.
  */
 export async function openCreatedAgent(fresh: Ask | undefined) {
+  const { clientEpoch } = getState()
   const g = fresh?.agentSuggestion
   if (!g?.agentId) return
   if (!getState().agents.some((a) => a.id === g.agentId)) {
     try {
       const agents = await api().get<State['agents']>('/api/agents')
+      if (clientEpoch !== getState().clientEpoch) return
       if (Array.isArray(agents)) setState(() => ({ agents: [...agents].sort((a, b) => (a.role === 'main' ? -1 : b.role === 'main' ? 1 : 0)) }))
     } catch {
       // Offline for a moment: its chat opens with whatever the store has.
     }
   }
   const { openTarget } = await import('./notifications')
+  if (clientEpoch !== getState().clientEpoch) return
   openTarget({ kind: 'conversation', agentId: g.agentId, ...(g.conversationId ? { conversationId: g.conversationId } : {}) })
 }
 
@@ -550,6 +560,7 @@ function checkedChoice(id: string, raw: unknown): Choice {
  * never one read later, so her yes is for the agent she saw. Returns the question as the server left it.
  */
 export async function answerAsk(id: string, c: Choice, renderedToken?: string, renderedSuggestion?: string): Promise<Ask | undefined> {
+  const { clientEpoch } = getState()
   const rendered = currentAsk(id)
   if ((vaultReviewRequired(rendered) || ('option' in c && isVaultOption(c.option))) && (!rendered || !reviewedVaultChoice(rendered, c, renderedToken))) throw new VaultReviewRequired()
   const renderedContract = rendered ? askContract(rendered) : undefined
@@ -557,7 +568,7 @@ export async function answerAsk(id: string, c: Choice, renderedToken?: string, r
   // Notifications and slides can outlive their options. Resolve the canonical contract before any optimistic
   // answer or POST, including when no copy of the question is loaded on this device.
   const canonical = readAsk(await api().get(ENDPOINTS.ask(id)))
-  if (!canonical) throw new ChoiceRejected()
+  if (!canonical || canonical.id !== id || clientEpoch !== getState().clientEpoch) throw new ChoiceRejected()
   upsertAsk(canonical)
   const before = currentAsk(id)!
   const vault = vaultReviewRequired(canonical) || vaultReviewRequired(before)
@@ -587,7 +598,9 @@ export async function answerAsk(id: string, c: Choice, renderedToken?: string, r
       : applies
         ? await api().signed('POST', ENDPOINTS.answer(id), { ...c, vaultEditToken: renderedToken }, tx('ajustes.motivoCofre'))
         : await api().post(ENDPOINTS.answer(id), vault ? { ...c, vaultEditToken: renderedToken } : 'option' in c && c.option === 'agent-create' && renderedSuggestion ? { ...c, suggestionToken: renderedSuggestion } : c)
+    if (clientEpoch !== getState().clientEpoch) throw new ChoiceRejected()
     const fresh = readAsk(r)
+    if (fresh && fresh.id !== id) throw new ChoiceRejected()
     if (vault && (!fresh || fresh.status !== 'answered' || fresh.answer?.option !== ('option' in c ? c.option : undefined) || fresh.vaultEdit?.token !== renderedToken)) throw new VaultReviewRequired(tx('choiceCard.vaultUnconfirmed'))
     if (fresh) upsertAsk({ ...fresh, here: true })
     if (vault) {
@@ -596,6 +609,7 @@ export async function answerAsk(id: string, c: Choice, renderedToken?: string, r
     }
     return fresh ?? undefined
   } catch (e) {
+    if (clientEpoch !== getState().clientEpoch) throw new ChoiceRejected()
     // Roll back only our own optimistic object. A newer policy/event wins over a delayed failure.
     if (optimistic) setState((s) => ({ asks: s.asks.map((a) => a === optimistic ? before : a) }))
     if (e instanceof ApiError && (e.status === 404 || e.status === 409 || e.status === 410)) {
@@ -636,8 +650,13 @@ function queueable(p: Pending): boolean {
   return !ask || (!vaultReviewRequired(ask) && choiceAllowed(ask, c))
 }
 
+function finalAnswerError(error: unknown) {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status)
+}
+
 /** From a notification: answer now if the server is reachable, else keep it and send it when it is. */
 export async function answerSoon(id: string, c: Choice): Promise<'sent' | 'queued' | 'gone' | 'review'> {
+  const { clientEpoch } = getState()
   if (vaultReviewRequired(currentAsk(id)) || ('option' in c && isVaultOption(c.option))) { writeOutbox(readOutbox()); return 'review' }
   try { c = checkedChoice(id, c) } catch { writeOutbox(readOutbox()); return 'gone' }
   if (hasClient()) {
@@ -646,33 +665,59 @@ export async function answerSoon(id: string, c: Choice): Promise<'sent' | 'queue
       return 'sent'
     } catch (e) {
       if (e instanceof VaultReviewRequired) return 'review'
-      if (e instanceof ChoiceRejected || (e instanceof ApiError && e.status < 500)) return 'gone'
+      if (e instanceof ChoiceRejected || finalAnswerError(e)) return 'gone'
     }
   }
+  if (clientEpoch !== getState().clientEpoch) return 'gone'
   const pending = { id, c, at: Date.now() }
   if (!queueable(pending)) { writeOutbox(readOutbox()); return 'gone' }
   writeOutbox([...readOutbox().filter((p) => p.id !== id), pending])
   return 'queued'
 }
 
-let flushing = false
+let flushing: number | undefined
+
+/** Erased or unpaired. Notification buttons and their contracts must never follow another Mac. */
+export function resetAskSession() {
+  clearTimeout(rhythmSoon)
+  rhythmLoad = null
+  background.clear()
+  try { localStorage.removeItem(BACKGROUND_KEY) } catch {}
+  privateAsks.clear()
+  asksLoad++
+  asksLoaded = false
+  privateAskRetryMs = 1000
+  flushing = undefined
+  writeOutbox([])
+}
+
 export async function flushOutbox() {
-  if (flushing) return
+  const { clientEpoch } = getState()
+  if (flushing === clientEpoch) return
   const list = readOutbox()
   writeOutbox(list)
   if (!list.length || !hasClient()) return
-  flushing = true
-  writeOutbox([])
+  flushing = clientEpoch
+  const current = () => flushing === clientEpoch && getState().clientEpoch === clientEpoch
+  // Keep each answer until it is acknowledged or permanently rejected. A reconnect
+  // can replace the transport without unpairing, including in the middle of a GET.
   try {
-  for (const p of list) {
-    if (Date.now() - p.at > 24 * 3_600_000) continue
-    try {
-      await answerAsk(p.id, p.c)
-    } catch (e) {
-      if (!(e instanceof ChoiceRejected) && !(e instanceof VaultReviewRequired) && !(e instanceof ApiError && e.status < 500)) writeOutbox([...readOutbox(), p])
+    for (const p of list) {
+      if (!current()) return
+      const same = (q: Pending) => q.id === p.id && q.at === p.at && JSON.stringify(q.c) === JSON.stringify(p.c)
+      if (!readOutbox().some(same)) continue
+      try {
+        await answerAsk(p.id, p.c)
+      } catch (e) {
+        if (!current()) return
+        if (!(e instanceof ChoiceRejected) && !(e instanceof VaultReviewRequired) && !finalAnswerError(e)) continue
+      }
+      if (!current()) return
+      writeOutbox(readOutbox().filter(q => !same(q)))
     }
+  } finally {
+    if (flushing === clientEpoch) flushing = undefined
   }
-  } finally { flushing = false }
 }
 
 // ── Text that may leave the app ──────────────────────────────────────────────────────────────────────────

@@ -35,6 +35,7 @@ function load(file: string, dependencies: Record<string, unknown>, globals: Reco
     JSON,
     setTimeout,
     clearTimeout,
+    queueMicrotask,
     Promise,
     require: (name: string) => (name === 'react/jsx-runtime' ? { jsx, jsxs: jsx, Fragment: 'Fragment' } : (dependencies[name] ?? {})),
     ...globals,

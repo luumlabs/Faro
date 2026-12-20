@@ -13,8 +13,8 @@
  *    whatever else in the conversation says the same — except their own stored copy (the same `requestId`): the Mac
  *    had them after all, and only the answer was lost on the way back.
  *  - Her words still on their way leave only for their own stored copy — the one the Mac named when it accepted
- *    them, or a message with the same words that was not here before — never for an older message that merely says
- *    the same («sí»).
+ *    them, or a message with the same request key. Only legacy messages without either key
+ *    can be matched by words, and only when the stored copy was not here before.
  */
 
 export interface Mergeable {
@@ -35,27 +35,37 @@ export interface Mergeable {
 }
 
 /** The stored copy of a bubble sent from here: the message the Mac keeps under the same key. */
-const sameRequest = (stored: Mergeable, local: Mergeable) => !!local.requestId && stored.requestId === local.requestId
+const sameRequest = (stored: Mergeable, local: Mergeable) => stored.role === 'user' && !!local.requestId && stored.requestId === local.requestId
 
 export const isLocal = (m: { id: string }) => m.id.startsWith('local:')
 
-/** A stored message of hers that says what a bubble sent from here says (same words, same number of pictures and documents). */
+/** Legacy fallback only. Another device can send the exact same text and attachments under a different key. */
 export const sameWords = (stored: Mergeable, local: Mergeable) =>
-  stored.role === 'user' && stored.content.trim() === local.content.trim() && (stored.images?.length ?? 0) === (local.images?.length ?? 0) && (stored.files?.length ?? 0) === (local.files?.length ?? 0)
+  !stored.requestId && !local.requestId && stored.role === 'user' && stored.content.trim() === local.content.trim() && (stored.images?.length ?? 0) === (local.images?.length ?? 0) && (stored.files?.length ?? 0) === (local.files?.length ?? 0)
+
+/** Joins normally arrive in sequence. Only sort a newly allocated result when the network reordered it. */
+function inSequence<M extends { id: string; seq?: number }>(list: M[]): M[] {
+  const order = (m: M) => isLocal(m) ? Infinity : m.seq
+  for (let i = 1; i < list.length; i++) {
+    const a = order(list[i - 1]!)
+    const b = order(list[i]!)
+    if (a !== undefined && b !== undefined && a > b) return list.sort((x, y) => (order(x) ?? Infinity) - (order(y) ?? Infinity))
+  }
+  return list
+}
 
 /**
  * `loaded`: what the server just returned. `current`: what the screen holds now. `before`: what it held when the
  * reload was asked for (undefined on a first load) — the line between «was here and the server dropped it» and
  * «arrived meanwhile».
  */
-export function mergeLoaded<M extends Mergeable>(loaded: readonly M[], current: readonly M[] | undefined, before: readonly M[] | undefined, limit = PAGE): M[] {
+export function mergeLoaded<M extends Mergeable>(loaded: readonly M[], current: readonly M[] | undefined, before: readonly M[] | undefined, limit = PAGE, raw: readonly M[] = loaded): M[] {
   const inLoaded = new Set(loaded.map((m) => m.id))
-  const wasHere = new Set((before ?? []).map((m) => m.id))
+  const heldBefore = new Map((before ?? []).map((m) => [m.id, m]))
   const now = current ?? []
-  const arrived = now.filter((m) => !isLocal(m) && !inLoaded.has(m.id) && !wasHere.has(m.id))
+  const arrived = now.filter((m) => !isLocal(m) && !inLoaded.has(m.id) && !heldBefore.has(m.id))
   // A reload over a list already on screen: a message there when it was asked for and changed since is newer here than
   // on the page; one that was there and is no longer (taken back) must not come back with the page.
-  const heldBefore = new Map((before ?? []).map((m) => [m.id, m]))
   const heldNow = new Map(now.map((m) => [m.id, m]))
   const page = current === undefined ? loaded : loaded.flatMap((m) => {
     if (!heldBefore.has(m.id)) return [m]
@@ -64,18 +74,27 @@ export function mergeLoaded<M extends Mergeable>(loaded: readonly M[], current: 
   })
   // A full latest page says nothing about older rows already on screen. Only rows inside its sequence window can
   // be treated as deleted; short pages still describe the whole requested history.
-  const first = loaded.length >= limit ? loaded[0]?.seq : undefined
+  // Use the raw page size. A withdrawal in transit can make a full page look short.
+  const first = raw.length >= limit ? raw[0]?.seq : undefined
   const older = first === undefined ? [] : now.filter((m) => !isLocal(m) && m.seq !== undefined && m.seq < first && !inLoaded.has(m.id))
   const olderIds = new Set(older.map((m) => m.id))
-  const stored = [...older, ...page, ...arrived.filter((m) => !olderIds.has(m.id))]
+  const stored = inSequence([...older, ...page, ...arrived.filter((m) => !olderIds.has(m.id))])
+  if (!now.some(isLocal)) return stored
+  const received = new Set<string>()
+  for (const m of stored) if (m.role === 'user' && m.requestId) received.add(m.requestId)
+  const claimed = new Set<string>()
   const mine = now.filter((m) => {
     if (!isLocal(m)) return false
     // It reached the Mac after all (the answer to it was lost): its stored copy is here, so the bubble has done its part.
-    if (stored.some((x) => sameRequest(x, m))) return false
+    if (m.requestId && received.has(m.requestId)) return false
     if (m.failed) return true
     if (m.storedId) return !stored.some((x) => x.id === m.storedId)
     // On its way, and the Mac has not named it yet: only a copy that was not here before can be it.
-    return !(before && stored.some((x) => !wasHere.has(x.id) && sameWords(x, m)))
+    if (!before || m.requestId) return true
+    const match = stored.find((x) => !heldBefore.has(x.id) && !claimed.has(x.id) && sameWords(x, m))
+    if (!match) return true
+    claimed.add(match.id)
+    return false
   })
   return [...stored, ...mine]
 }
@@ -93,8 +112,8 @@ export function withArrivals<M extends { id: string; seq?: number }>(loaded: rea
   const onPage = new Set(page.map((m) => m.id))
   // One older than the page (a change to an old step, as a forget makes) is not on this screen yet: put after the
   // page, it would leave a hole before it that «Mensajes anteriores» could never fill.
-  const first = page[0]?.seq
-  return [...page, ...got.filter((m) => !onPage.has(m.id) && !gone.has(m.id) && (first === undefined || m.seq === undefined || m.seq >= first))]
+  const first = loaded[0]?.seq
+  return inSequence([...page, ...got.filter((m) => !onPage.has(m.id) && !gone.has(m.id) && (first === undefined || m.seq === undefined || m.seq >= first))])
 }
 
 /**
@@ -102,7 +121,7 @@ export function withArrivals<M extends { id: string; seq?: number }>(loaded: rea
  * on their way stay last.
  */
 export function insertBySeq<M extends { id: string; seq: number }>(list: readonly M[], m: M): M[] {
-  const at = list.findIndex((x) => !x.id.startsWith('local:') && x.seq > m.seq)
+  const at = list.findIndex((x) => isLocal(x) || x.seq > m.seq)
   return at < 0 ? [...list, m] : [...list.slice(0, at), m, ...list.slice(at)]
 }
 
@@ -137,6 +156,8 @@ export const RELOAD_MAX = 1000
  */
 export interface Reach {
   more: boolean
+  /** Earliest sequence covered by the initial full page. An isolated live row is not a page. */
+  cursor?: number
   from?: number
 }
 
@@ -162,24 +183,26 @@ export function reloadBefore(reach: Reach | undefined, page: readonly { seq: num
  * of the iPhone cost a full page each, and the one on screen waited behind them.
  */
 export function readAgain(lists: Readonly<Record<string, readonly Mergeable[]>>, onScreen: readonly string[], running: readonly string[]): string[] {
-  const visible = onScreen.filter((id) => Object.hasOwn(lists, id))
+  // Even the first read can be interrupted by a reconnect. Its old answer will be discarded.
+  const visible = onScreen.filter(Boolean)
   const other = Object.keys(lists).filter((id) => running.includes(id) || lists[id]!.some(isLocal))
   return [...new Set([...visible, ...other])]
 }
 
 /** After a (re)load: a full page means there may be more before it; one that went back keeps what it knew. */
-export function reachAfterLoad(reach: Reach | undefined, loaded: number): Reach {
-  return reach?.from ? reach : { more: loaded >= PAGE }
+export function reachAfterLoad(reach: Reach | undefined, loaded: number, first?: number): Reach {
+  if (reach?.from) return reach
+  return loaded >= PAGE && first !== undefined ? { more: true, cursor: first } : { more: loaded >= PAGE }
 }
 
 /**
  * Earlier messages, put before what the screen holds (never twice: one of them may have arrived meanwhile), and
  * how far back the screen goes now.
  */
-export function withEarlier<M extends { id: string; seq: number }>(earlier: readonly M[], current: readonly M[], reach: Reach | undefined): { list: M[]; reach: Reach } {
+export function withEarlier<M extends { id: string; seq: number }>(earlier: readonly M[], current: readonly M[], reach: Reach | undefined, raw: readonly M[] = earlier): { list: M[]; reach: Reach } {
   const have = new Set(current.map((m) => m.id))
   const add = earlier.filter((m) => !have.has(m.id))
-  return { list: [...add, ...current], reach: { more: earlier.length >= PAGE, from: add[0]?.seq ?? reach?.from } }
+  return { list: inSequence([...add, ...current]), reach: { more: raw.length >= PAGE, from: raw[0]?.seq ?? reach?.from } }
 }
 
 /**

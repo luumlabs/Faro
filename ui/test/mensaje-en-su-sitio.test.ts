@@ -11,3 +11,8 @@ test('a message that arrives older than the ones a list holds goes in its place;
   assert.deepEqual(insertBySeq([m('a', 1), m('c', 3), m('local:x', 3)], m('b', 2)).map((x) => x.id), ['a', 'b', 'c', 'local:x'])
   assert.deepEqual(insertBySeq([], m('a', 1)).map((x) => x.id), ['a'])
 })
+
+test('a newer message from another screen also goes before the local bubble', () => {
+  const list = [{ id: 'stored', seq: 5 }, { id: 'local:pending', seq: 5 }]
+  assert.deepEqual(insertBySeq(list, { id: 'other-device', seq: 6 }).map(m => m.id), ['stored', 'other-device', 'local:pending'])
+})

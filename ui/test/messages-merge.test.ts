@@ -140,7 +140,7 @@ test('the store reconciles on reload (with what it held when it asked) instead o
   assert.ok(load.indexOf('const before = state.messages[conversationId]') < load.indexOf('await api().get('), 'the baseline is taken before the request')
   // What changed meanwhile goes over a reload's page; a first load takes all that arrived.
   assert.match(load, /const loaded = before \? overPage\(list, wait\.got, wait\.gone, wait\.changed\) : withArrivals\(list, \[\.\.\.wait\.got\.values\(\)\], wait\.gone, wait\.changed\)/)
-  assert.match(load, /mergeLoaded\(loaded, s\.messages\[conversationId\], before, s\.reach\[conversationId\]\?\.from \? Infinity : PAGE\)/)
+  assert.match(load, /mergeLoaded\(loaded, s\.messages\[conversationId\], before, reach\?\.from \? Infinity : PAGE, list\)/)
   assert.ok(src.includes('localFor(list, m)') && src.includes('acceptLocal('))
 })
 
@@ -290,6 +290,7 @@ test('a reconnect reads again the conversation on screen, one at work and one wi
   assert.deepEqual(readAgain(lists, ['shown'], ['working', 'elsewhere']), ['shown', 'working', 'sending', 'unsent'])
   const { shown, ...other } = lists
   assert.deepEqual(readAgain({ ...other, shown }, ['shown'], ['working']), ['shown', 'working', 'sending', 'unsent'], 'visible thread is first even when cached later')
+  assert.deepEqual(readAgain({}, ['first-open'], []), ['first-open'], 'the first read was interrupted before creating its list')
   assert.deepEqual(readAgain(lists, [''], []), ['sending', 'unsent'], 'nothing on screen')
   // The store marks the rest, the panel asks before it uses one, and a deleted conversation is not kept.
   const store = readFileSync(new URL('../src/api/store.ts', import.meta.url), 'utf8')
@@ -302,4 +303,28 @@ test('a reconnect reads again the conversation on screen, one at work and one wi
   const faro = readFileSync(new URL('../src/views/Faro.tsx', import.meta.url), 'utf8')
   assert.match(faro, /const words = ahead && !ahead\.incognito && !getState\(\)\.messages\[ahead\.id\] \? loadMessages\(ahead\.id\) : undefined/)
   assert.match(faro, /rememberChat\(deviceId, openedAgent, found\)\n\s+await \(words && found\.id === ahead\?\.id \? words : loadMessages\(found\.id\)\)/)
+})
+
+test('same words and attachments on another device cannot acknowledge our request', () => {
+  const bubble = user('local:phone', 'sí', { requestId: 'phone', pending: true, images: ['phone.png'] })
+  const other = user('m2', 'sí', { requestId: 'mac', images: ['mac.png'] })
+  const ours = user('m3', 'sí', { requestId: 'phone', images: ['phone.png'] })
+  assert.equal(localFor([bubble], other), undefined)
+  assert.equal(localFor([bubble], { ...other, requestId: undefined }), undefined)
+  assert.deepEqual(mergeLoaded([other], [bubble], [bubble]), [other, bubble])
+  assert.deepEqual(mergeLoaded([other, ours], [other, bubble], [bubble]), [other, ours])
+  assert.equal(localFor([bubble], ours), bubble)
+})
+
+test('first read merges unordered socket messages into the page by sequence', () => {
+  const m = (seq: number) => ({ id: 'm' + seq, seq })
+  assert.deepEqual(withArrivals([m(1), m(3)], [m(5), m(4), m(2)], new Set(), new Set()), [1, 2, 3, 4, 5].map(m))
+})
+
+test('paging up restores the order when one older row has arrived early over the socket', () => {
+  const row = (seq: number) => ({ id: 'm' + seq, seq })
+  const arriving = [96, 97, 98, 99].map(row)
+  const current = [...[97, 100, 101].map(row), { id: 'local:sent', seq: 100 }]
+  const page = withEarlier(arriving, current, { more: true, from: 100 })
+  assert.deepEqual(page.list.map(m => m.id), ['m96', 'm97', 'm98', 'm99', 'm100', 'm101', 'local:sent'])
 })

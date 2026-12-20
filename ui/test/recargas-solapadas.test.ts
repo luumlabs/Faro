@@ -86,3 +86,70 @@ test('reconnecting restores the exact stretch across three server pages in order
   await store.loadMessages(id)
   assert.deepEqual(S().messages[id].map((m: { id: string }) => m.id), server.slice(100).map(m => m.id))
 })
+
+async function earlierPage() {
+  const b = new Base()
+  net.base = b
+  store.attachClient(new FaroClient({ baseUrl: 'http://base.test', token: 'tok' }), () => {})
+  await until(() => S().ready && S().conn === 'online', 5000, 'ready')
+  const id = 'cnv_older'
+  const server = b.conv(id)
+  for (let i = 0; i < 620; i++) {
+    const seq = ++b.seq
+    server.push({ id: 'm' + seq, seq, conversationId: id, role: 'user', source: 'mac',
+      content: 'Mensaje ' + seq, reasoning: '', hidden: false, createdAt: new Date().toISOString() })
+  }
+  await store.loadMessages(id)
+  const path = '/api/conversations/' + id + '/messages'
+  let read = false
+  b.onRead = (p) => { if (p === path) read = true }
+  b.lagAfter.set(path, 160)
+  return { b, id, server, path, onRead: () => until(() => read, 2000, 'request read') }
+}
+
+test('a withdrawal and a redaction that overtake an earlier page are not undone when it arrives', async t => {
+  t.after(() => store.detachClient())
+  const { b, id, server, onRead } = await earlierPage()
+  const loading = store.loadEarlier(id)
+  await onRead()
+  b.update(id, server[20]!.id, { hidden: true })
+  b.update(id, server[21]!.id, { content: '[forgotten]' })
+  await loading
+  const shown = S().messages[id]
+  assert.equal(shown[0].id, server[21]!.id)
+  assert.equal(shown[0].content, '[forgotten]')
+  assert.equal(S().reach[id].more, true)
+  await store.loadEarlier(id)
+  assert.deepEqual(S().messages[id].map((m: { id: string }) => m.id), server.filter(m => !m.hidden).map(m => m.id))
+})
+
+test('a delayed refresh does not move an earlier page to the end of the conversation', async t => {
+  t.after(() => store.detachClient())
+  const { b, id, server, onRead, path } = await earlierPage()
+  const refreshing = store.loadMessages(id)
+  await onRead()
+  b.lagAfter.delete(path)
+  await store.loadEarlier(id)
+  await refreshing
+  const shown = S().messages[id]
+  assert.equal(shown[0].id, server[20]!.id)
+  assert.deepEqual(shown.map((m: { id: string }) => m.id), server.slice(20).map(m => m.id))
+})
+
+test('an isolated older live message cannot advance the full-page cursor before pagination', async t => {
+  t.after(() => store.detachClient())
+  const { b, id, server, path } = await earlierPage()
+  b.lagAfter.delete(path)
+  const deliver = async (offset: number) => {
+    const message = server[offset]!
+    b.emit({ type: 'message.created', message })
+    await until(() => S().messages[id][0]?.id === message.id, 2000, 'older socket message')
+  }
+  await deliver(316)
+  await store.loadEarlier(id)
+  assert.equal(S().messages[id].at(298).id, server[318]!.id)
+  assert.deepEqual(S().messages[id].map((m: { id: string }) => m.id), server.slice(20).map(m => m.id))
+  await deliver(16)
+  await store.loadEarlier(id)
+  assert.deepEqual(S().messages[id].map((m: { id: string }) => m.id), server.map(m => m.id))
+})

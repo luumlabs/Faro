@@ -97,9 +97,39 @@ export function reconcileHealthOverrides(
   return changed ? next : (prev as Record<string, boolean>)
 }
 
+/** A slow calendar gets a quick retry, then progressively more time. Hide the timer with the page. */
+function pendingAgenda(load: () => void, resumeHere = false) {
+  let delay = 3000
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let waiting = false
+  const resume = () => {
+    if (!waiting || document.visibilityState !== 'visible') return
+    waiting = false
+    document.removeEventListener('visibilitychange', resume)
+    load()
+  }
+  const retry = () => {
+    timer = setTimeout(() => {
+      if (document.visibilityState !== 'hidden') return load()
+      // Today already refreshes on foreground. The open upcoming section needs its own wakeup.
+      if (resumeHere) {
+        waiting = true
+        document.addEventListener('visibilitychange', resume)
+      }
+    }, delay)
+    delay = Math.min(delay * 2, 60_000)
+  }
+  const stop = () => {
+    clearTimeout(timer)
+    if (waiting) document.removeEventListener('visibilitychange', resume)
+    waiting = false
+  }
+  return { retry, stop }
+}
+
 /**
  * Today, kept fresh without polling: read on connect and whenever something that changes it happens (activity, a run
- * starting or ending, a permission, a notice, the calendar). Reminders can take a moment to arrive: one retry.
+ * starting or ending, a permission, a notice, the calendar). Pending reminders are retried with backoff.
  *
  * `today` is null until the first answer: the page must not say «nothing» before it knows. `failed`: the last read
  * did not arrive (what is on screen, if anything, is the previous one); `retry` reads again. `online`: without a
@@ -139,7 +169,7 @@ export function useToday() {
     // The first read, a reconnection and her own «retry» go at once; the events of a run wait for it to be quiet.
     const now = seen.current.asked !== asked || seen.current.epoch !== epoch || seen.current.day !== day
     seen.current = { asked, epoch, day }
-    let again: ReturnType<typeof setTimeout> | undefined
+    const agenda = pendingAgenda(() => void load())
     const load = () =>
       api()
         .get('/api/today')
@@ -148,7 +178,7 @@ export function useToday() {
           setToday(t)
           setReadAt(Date.now())
           setFailed(false)
-          if (t.agendaPending && !disposed) again = setTimeout(load, 3000)
+          if (t.agendaPending && !disposed) agenda.retry()
         })
         .catch(() => {
           if (mine === turn.current) setFailed(true)
@@ -169,7 +199,7 @@ export function useToday() {
     return () => {
       disposed = true
       cancel()
-      clearTimeout(again)
+      agenda.stop()
     }
   }, [quiet, stamp, asked, epoch, day])
   /** «Ahora no»: the trouble leaves the Bitácora and top of Ajustes at once, and the Mac is told until fixed or a new trouble occurs. */
@@ -188,7 +218,7 @@ export function useToday() {
 }
 
 /**
- * «Lo que viene»: read only once she opens it (reminders can take a moment: one retry while they are pending), and
+ * «Lo que viene»: read only once she opens it (retrying while reminders are pending), and
  * again when she comes back online. `coming` is null until the first answer.
  */
 /** `day`: the day it is read on; when it changes (midnight, a device that slept) the days ahead are read again. */
@@ -202,7 +232,7 @@ export function useComing(open: boolean, day = '') {
   useEffect(() => {
     if (!open || !online) return
     let alive = true
-    let again: ReturnType<typeof setTimeout> | undefined
+    const agenda = pendingAgenda(() => void load(), true)
     const load = () =>
       api()
         .get('/api/today/coming')
@@ -210,7 +240,7 @@ export function useComing(open: boolean, day = '') {
           if (!alive) return
           setComing(c)
           setFailed(false)
-          if (c.pending) again = setTimeout(load, 3000)
+          if (c.pending) agenda.retry()
         })
         .catch(() => alive && setFailed(true))
     // Bulk imports and renames may publish several changes in one burst.
@@ -218,7 +248,7 @@ export function useComing(open: boolean, day = '') {
     return () => {
       clearTimeout(first)
       alive = false
-      clearTimeout(again)
+      agenda.stop()
     }
   }, [open, online, epoch, day, stamp])
   return { coming, failed }

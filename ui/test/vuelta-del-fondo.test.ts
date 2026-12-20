@@ -180,7 +180,7 @@ test('woken in the background, the wait for the private network keeps its limit,
   assert.match(notices, /task\.expirationHandler = \{\n\s+work\.cancel\(\)\n\s+complete\(false\)\n\s+\}/)
   // A lock-screen answer still on its way when the time runs out: she is told now, the tap is completed, the send
   // is cancelled; whichever ends first settles it.
-  assert.match(notices, /bg = app\.beginBackgroundTask\(withName: "faro\.answer"\) \{\n\s+work\?\.cancel\(\)\n\s+if first\(\) \{\n\s+UNUserNotificationCenter\.current\(\)\.add\(notSent\(c\.askId, request\)\) \{ _ in \}\n\s+done\(\)\n\s+\}/)
+  assert.match(notices, /bg = app\.beginBackgroundTask\(withName: "faro\.answer"\) \{\n\s+work\?\.cancel\(\)\n\s+if first\(\) \{\n\s+if config\.isCurrent \{ UNUserNotificationCenter\.current\(\)\.add\(notSent\(c\.askId, request\)\) \{ _ in \} \}\n\s+done\(\)\n\s+\}/)
   assert.match(notices, /guard first\(\) else \{ return \}/)
 })
 

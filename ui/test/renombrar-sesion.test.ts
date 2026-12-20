@@ -229,8 +229,8 @@ test('a new title from anywhere reaches this screen: the sheet and the name at t
     './send-limit.ts': sendLimits,
     '../components/take.ts': takes,
     './drafts.ts': { releaseUnsent: noop, forgetConversationDrafts: noop },
-    './notifications': { handleNoticeEvent: noop },
-    './asks': { onAskEvent: noop },
+    './notifications': { resetNotices: noop, handleNoticeEvent: noop },
+    './asks': { resetAskSession: noop, onAskEvent: noop },
     './platform': { haptic: noop },
     '../../../shared/vault-chat.ts': { isVaultSecretText: () => false },
   }, { crypto: { randomUUID: () => 'request' } })

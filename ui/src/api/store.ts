@@ -2,8 +2,8 @@ import { liveViewScope } from '../../../shared/live-view'
 import { useRef, useSyncExternalStore } from 'react'
 import type { FaroClient } from './client'
 import { haptic, platform } from './platform'
-import { chatOnScreen, handleNoticeEvent } from './notifications'
-import { isBackground, onAskEvent, type Ask } from './asks'
+import { chatOnScreen, resetNotices, handleNoticeEvent } from './notifications'
+import { isBackground, onAskEvent, resetAskSession, type Ask } from './asks'
 import { resumeDrafts } from './drafts-resume'
 import { patience } from './send-patience.ts'
 import { inOrder } from './held.ts'
@@ -377,6 +377,8 @@ function publishState(p: Partial<State>, read?: number) {
     if (sent) p = { ...p, sent }
   }
   const connectionEpoch = state.connectionEpoch + (p.conn !== undefined && p.conn !== state.conn ? 1 : 0)
+  // A previous connection's live changes cannot override a fresh page after a gap.
+  if (connectionEpoch !== state.connectionEpoch) arriving.clear()
   state = { ...state, ...p, connectionEpoch }
   for (const s of subs) s()
 }
@@ -689,7 +691,20 @@ export function setHandoffs(list: unknown) {
  * gap, taken in by Faro just after the page was read), was lost too: the page's older copy stayed («En espera»), and
  * one taken back came back.
  */
-const arriving = new Map<string, { loads: number; got: Map<string, Message>; gone: Set<string>; changed: Set<string> }>()
+type PageWait = { loads: number; got: Map<string, Message>; gone: Set<string>; changed: Set<string> }
+const arriving = new Map<string, PageWait>()
+
+/** Old and new pages share the same live edits until the last overlapping read finishes. */
+function beginPage(conversationId: string): PageWait {
+  const wait = arriving.get(conversationId) ?? { loads: 0, got: new Map(), gone: new Set(), changed: new Set() }
+  wait.loads++
+  arriving.set(conversationId, wait)
+  return wait
+}
+
+function finishPage(conversationId: string, wait: PageWait) {
+  if (--wait.loads === 0 && arriving.get(conversationId) === wait) arriving.delete(conversationId)
+}
 
 /**
  * Conversations a reconnect did not read again (api/messages-merge.ts `readAgain`): what they hold may be missing
@@ -709,9 +724,7 @@ export async function loadMessages(conversationId: string) {
   // What the screen held when the reload was asked for: what is on it by the time the answer lands and was not then
   // arrived meanwhile (a `message.created` that overtook this answer), and is kept.
   const before = state.messages[conversationId]
-  const wait = arriving.get(conversationId) ?? { loads: 0, got: new Map(), gone: new Set(), changed: new Set() }
-  wait.loads++
-  arriving.set(conversationId, wait)
+  const wait = beginPage(conversationId)
   try {
     // The last page; or, once she asked for what came earlier, everything from there on (a reload never takes it away).
     const reach = state.reach[conversationId]
@@ -733,39 +746,43 @@ export async function loadMessages(conversationId: string) {
       // What arrived while the page was on its way goes in once, with the first load that lands: on a first load, all of
       // it; on a reload, what changed or was taken back (what was created is on the screen's list already).
       const loaded = before ? overPage(list, wait.got, wait.gone, wait.changed) : withArrivals(list, [...wait.got.values()], wait.gone, wait.changed)
-      // Another read of it still on its way may have been read before these changes too: they are kept for it, and go
-      // with the last one to land (going over a page again is harmless: it is always the latest copy).
-      if (wait.loads === 1) {
-        wait.got.clear()
-        wait.gone.clear()
-        wait.changed.clear()
-      }
       // Read under the connection it was asked on: nothing of a later gap can be missing from it.
       if (s.connectionEpoch === epoch) stale.delete(conversationId)
       // Reconciled, never replaced (api/messages-merge.ts): hers that did not go, or are still on their way, stay.
-      return { messages: { ...s.messages, [conversationId]: mergeLoaded(loaded, s.messages[conversationId], before, s.reach[conversationId]?.from ? Infinity : PAGE) }, reach: { ...s.reach, [conversationId]: reachAfterLoad(s.reach[conversationId], list.length) } }
+      return { messages: { ...s.messages, [conversationId]: mergeLoaded(loaded, s.messages[conversationId], before, reach?.from ? Infinity : PAGE, list) }, reach: { ...s.reach, [conversationId]: reachAfterLoad(s.reach[conversationId], list.length, list[0]?.seq) } }
     })
     noteSyncDone(epoch, conversationId)
   } finally {
-    if (--wait.loads === 0 && arriving.get(conversationId) === wait) arriving.delete(conversationId)
+    finishPage(conversationId, wait)
   }
 }
 
 /** «Mensajes anteriores»: the page before the first message on screen, put before it. */
 export async function loadEarlier(conversationId: string) {
   if (!hasClient()) return
-  const cEpoch = state.clientEpoch
-  const first = state.messages[conversationId]?.find((m) => !isLocal(m))
-  if (!first) return
-  const earlier: Message[] = await api().get(`/api/conversations/${conversationId}/messages?limit=${PAGE}&marks=1&before=${first.seq}`)
-  if (!hasClient() || state.clientEpoch !== cEpoch) return
-  setState((s) => {
-    if (s.clientEpoch !== cEpoch) return {}
-    const now = s.messages[conversationId]
-    if (!now) return {}
-    const next = withEarlier(earlier, now, s.reach[conversationId])
-    return { messages: { ...s.messages, [conversationId]: next.list }, reach: { ...s.reach, [conversationId]: next.reach } }
-  })
+  const { clientEpoch, connectionEpoch } = state
+  const reachBefore = state.reach[conversationId]
+  // An out-of-order socket arrival may precede this page without filling the gap in between.
+  const cursor = reachBefore?.from ?? reachBefore?.cursor ?? state.messages[conversationId]?.find((m) => !isLocal(m))?.seq
+  if (cursor === undefined) return
+  const wait = beginPage(conversationId)
+  try {
+    const path = `/api/conversations/${conversationId}/messages?limit=${PAGE}&marks=1&before=${cursor}`
+    const earlier: Message[] = await api().get(path)
+    if (!hasClient() || arriving.get(conversationId) !== wait) return
+    setState((s) => {
+      if (s.clientEpoch !== clientEpoch || s.connectionEpoch !== connectionEpoch) return {}
+      const now = s.messages[conversationId]
+      const reach = s.reach[conversationId]
+      // A concurrent «Mensajes anteriores» has already advanced this cursor.
+      if (!now || reach?.from !== reachBefore?.from) return {}
+      const page = overPage(earlier, wait.got, wait.gone, wait.changed)
+      const next = withEarlier(page, now, reach, earlier)
+      return { messages: { ...s.messages, [conversationId]: next.list }, reach: { ...s.reach, [conversationId]: next.reach } }
+    })
+  } finally {
+    finishPage(conversationId, wait)
+  }
 }
 
 function upsertMessage(m: Message) {
@@ -783,12 +800,12 @@ function upsertMessage(m: Message) {
       if (wait && !wait.got.has(m.id)) wait.got.set(m.id, m)
       return { drafts }
     }
-    // Her bubble sent from here becomes the stored one, in place: it never shows twice nor jumps (CH-A2).
+    // Keep the bubble key, but use the confirmed order, even when two replies arrive out of sequence.
     const local = localFor(list, m)
     if (local) {
       const sent = s.sent[local.id]
       return {
-        messages: { ...s.messages, [m.conversationId]: list.map((x) => (x === local ? m : x)) },
+        messages: { ...s.messages, [m.conversationId]: insertBySeq(list.filter((x) => x !== local), m) },
         drafts,
         ...(sent ? { sent: { ...s.sent, [m.id]: { ...sent, key: local.id } } } : {}),
       }
@@ -1635,6 +1652,7 @@ function onEvent(e: any) {
       bump('conversation')
       break
     case 'data.erased': {
+      forgetPendingActions()
       sessionNames.clear()
       // «Borrar todo» was done on another screen: the chat, the cards and the notes this one holds no longer exist.
       // It starts again from nothing, like the one that asked (views/Ajustes.tsx). Its drafts go first: the reload
@@ -1680,11 +1698,20 @@ export function attachClient(c: FaroClient, onUnauthorized?: FaroClient['onUnaut
   c.connect()
 }
 
+function forgetPendingActions() {
+  forgetRequests()
+  composerText = null
+  composerFocus = false
+  forgetParkedTakes()
+  resetNotices()
+  resetAskSession()
+}
+
 export function detachClient() {
   client?.close()
   client = null
   // What she said to this base and was set aside for its chats (components/take.ts) does not wait for another one.
-  forgetParkedTakes()
+  forgetPendingActions()
   stale.clear()
   arriving.clear()
   sessionNames.clear()

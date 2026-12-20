@@ -59,6 +59,8 @@ interface Way {
   attachClient(c: unknown): void
   detachClient(): void
   refreshState(): Promise<void>
+  loadRhythm(): Promise<unknown>
+  flushOutbox(): Promise<void>
   takeRequest(): { agentId: string; conversationId: string } | undefined
   takeBook(): BookSpot | undefined
   requestConversation(agentId: string, conversationId: string, card?: string): void
@@ -84,7 +86,7 @@ async function bundle(phone = false): Promise<Way> {
   const out = await build({
     stdin: {
       contents:
-        "export { goTo, goToCard, forgetTap, setOpener } from '../src/api/notifications.ts'; export { attachClient, detachClient, refreshState, takeRequest, takeBook, requestConversation, requestBook, forgetRequests, wantedCard, setState } from '../src/api/store.ts'",
+        "export { flushOutbox, loadRhythm } from '../src/api/asks.ts'; export { goTo, goToCard, forgetTap, setOpener } from '../src/api/notifications.ts'; export { attachClient, detachClient, refreshState, takeRequest, takeBook, requestConversation, requestBook, forgetRequests, wantedCard, setState } from '../src/api/store.ts'",
       resolveDir: fileURLToPath(new URL('.', import.meta.url)),
       loader: 'ts',
     },
@@ -133,7 +135,7 @@ const mac = {
 }
 const client = {
   onUnauthorized: undefined as unknown,
-  get: async (path: string) => (path === '/api/state' ? mac.state : null),
+  get: async (path: string) => (path === '/api/state' ? mac.state : path === '/api/rhythm' ? { vigia: { conversationId: PASS } } : null),
   post: async () => ({}),
   put: async () => ({}),
   patch: async () => ({}),
@@ -182,6 +184,8 @@ function watch(w: Way = way) {
 /** The link comes up: the state is read. */
 async function linkUp(w: Way = way) {
   w.attachClient(client)
+  // Detaching forgets the previous Mac's background conversation IDs.
+  await w.loadRhythm()
   await w.refreshState()
   await settle()
 }
@@ -436,4 +440,66 @@ test('a request lasts while the place draws (well past 30 s), is taken once, and
   way.requestConversation('ana', 'cnv_otra')
   assert.equal(way.wantedCard(), undefined, 'a later tap without a card asks for none')
   Date.now = realNow
+})
+
+test('a replacement client reads its own rhythm while the old client is still responding', async t => {
+  fresh()
+  t.after(() => way.detachClient())
+  let releaseOld!: (r: unknown) => void
+  let releaseNext!: (r: unknown) => void
+  let requests = 0
+  way.attachClient({ ...client, get: () => new Promise(resolve => { releaseOld = resolve }) })
+  const old = way.loadRhythm()
+  way.attachClient({ ...client, get: () => { requests++; return new Promise(resolve => { releaseNext = resolve }) } })
+  const next = way.loadRhythm()
+  assert.equal(requests, 1)
+  releaseOld({ vigia: { conversationId: 'old' } })
+  assert.equal(await old, null)
+  assert.equal(way.loadRhythm(), next)
+  releaseNext({ vigia: { conversationId: 'new' } })
+  assert.equal((await next as any).vigia.conversationId, 'new')
+  const again = way.loadRhythm()
+  assert.equal(requests, 2)
+  releaseNext({ vigia: { conversationId: 'fresh' } })
+  assert.equal((await again as any).vigia.conversationId, 'fresh')
+})
+
+test('a reconnect during a notification answer keeps unconfirmed choices and protects newer ones', async t => {
+  fresh()
+  t.after(() => way.detachClient())
+  const key = 'faro.asks.outbox'
+  const now = Date.now()
+  const first = { id: 'ask_one', at: now, c: { option: 'yes' } }
+  const second = { id: 'ask_two', at: now, c: { option: 'no' } }
+  const replacement = { ...second, at: now + 1, c: { option: 'yes' } }
+  let release!: (r: unknown) => void
+  const calls: string[] = []
+  way.attachClient({ ...client, get: () => new Promise(resolve => { release = resolve }) })
+  storage.setItem(key, JSON.stringify([first, second]))
+  const earlier = way.flushOutbox()
+  way.attachClient({ ...client, get: async (url: string) => {
+    calls.push(url)
+    if (calls.length === 1) storage.setItem(key, JSON.stringify([first, replacement]))
+    return null
+  } })
+  await way.flushOutbox()
+  release(null)
+  await earlier
+  assert.deepEqual(calls, ['/api/asks/ask_one'])
+  assert.deepEqual(JSON.parse(storage.getItem(key) ?? '[]'), [replacement])
+  await way.flushOutbox()
+  assert.deepEqual(calls, ['/api/asks/ask_one', '/api/asks/ask_two'])
+  assert.equal(storage.getItem(key), null)
+})
+
+test('a failed delivery remains queued for the next connection, but unpairing clears it', async () => {
+  fresh()
+  const key = 'faro.asks.outbox'
+  way.attachClient({ ...client, get: async () => { throw new Error('disconnected') } })
+  const queued = [{ id: 'ask_retry', at: Date.now(), c: { option: 'yes' } }]
+  storage.setItem(key, JSON.stringify(queued))
+  await way.flushOutbox()
+  assert.deepEqual(JSON.parse(storage.getItem(key) ?? '[]'), queued)
+  way.detachClient()
+  assert.equal(storage.getItem(key), null)
 })

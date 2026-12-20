@@ -187,3 +187,36 @@ test('C138: the viewport allows magnification in the native web view', () => {
   assert.doesNotMatch(viewport, /user-scalable=no|maximum-scale=1(?:,|$)/)
   assert.match(viewport, /initial-scale=1/)
 })
+
+test('a busy calendar does not trigger a permanent three-second loop and new events reset its retry', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] })
+  const f = todayFixture()
+  try {
+    const reads = () => f.asked.filter(r => r.path === '/api/today')
+    const pending = async () => {
+      reads().at(-1)!.answer.resolve({ agendaPending: true, agenda: [], running: [], done: [] })
+      await settle()
+      f.draw()
+    }
+    f.draw()
+    await pending()
+    t.mock.timers.tick(3000)
+    assert.equal(reads().length, 2)
+    await pending()
+    t.mock.timers.tick(3000)
+    assert.equal(reads().length, 2)
+    t.mock.timers.tick(3000)
+    assert.equal(reads().length, 3)
+    await pending()
+    f.listeners.get('focus')!()
+    f.draw()
+    assert.equal(reads().length, 4)
+    await pending()
+    t.mock.timers.tick(3000)
+    assert.equal(reads().length, 5)
+    reads().at(-1)!.answer.resolve({ agendaPending: false, agenda: [], running: [], done: [] })
+    await settle()
+    t.mock.timers.tick(60_000)
+    assert.equal(reads().length, 5)
+  } finally { f.unmount() }
+})
