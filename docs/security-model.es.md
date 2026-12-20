@@ -183,7 +183,7 @@ Desde la carpeta de descargas, ejecuta el comando de tu sistema. Sustituye el no
 
 | Sistema | Ejemplo |
 | --- | --- |
-| macOS | `shasum -a 256 Faro-0.3.0-mac.zip` |
+| macOS | `shasum -a 256 Faro-0.3.1-mac.zip` |
 | Linux | `sha256sum Faro-Server-Linux-amd64.tar.gz` |
 | Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Faro-Android.apk` |
 
