@@ -3,6 +3,32 @@
 All notable changes to Faro. Versions follow `MAJOR.MINOR.PATCH`. A signed copy of the Mac app looks for new versions
 in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/building.md) for installation from source.
 
+## [0.3.2] - 2026-12-20 · Mac early access
+
+- **Spoken replies.** Faro ties each reading to the voice message you sent. Switching chats or stopping playback cancels pending speech.
+- **Faro on Screen.** Reopening the panel discards stale model suggestions. If you need a different model, options with screen vision appear first within each connection.
+- **Model connections.** Chat and helpers share one catalog request. Changing a connection keeps an older response from replacing your settings.
+- **Chat history.** Messages stay in order when another device sends the same words or an older page arrives late.
+- **Sessions.** Editing a question invalidates suggestions based on the previous conversation.
+- **Delegation.** Similar requests in separate conversations stay separate. A paused helper keeps instructions that it has yet to start.
+- **Reminders.** Changing your morning routine no longer repeats an all-day reminder. A failed digest can retry without rerunning the briefing.
+- **Search.** Cancelling a queued search releases the chat immediately. Private results respect site filters even when the index ignores them.
+- **Updates.** The menu and Settings share one download when you start an update from both places.
+- **Privacy.** A late response from a previous Mac cannot replace notification settings after you switch bases. See [Privacy](docs/privacy.md).
+
+### En español · 0.3.2 · 2026-12-20
+
+- **Respuestas en voz alta.** Faro vincula la lectura al mensaje que dictaste. Cambiar de chat o detener la reproducción cancela la voz pendiente.
+- **Faro en pantalla.** Al reabrir el panel se descartan las sugerencias antiguas. Si necesitas otro modelo, verás primero los que admiten imágenes dentro de cada conexión.
+- **Conexiones.** El chat y los ayudantes comparten una consulta al catálogo. Al cambiar una conexión, una respuesta anterior ya no puede sobrescribir tus ajustes.
+- **Historial.** Los mensajes mantienen el orden aunque otro dispositivo envíe las mismas palabras o una página anterior llegue tarde.
+- **Sesiones.** Editar una pregunta invalida las sugerencias basadas en la conversación anterior.
+- **Delegación.** Los encargos similares de chats distintos se mantienen separados. Al pausar un ayudante, se conservan las instrucciones que tiene pendientes de iniciar.
+- **Recordatorios.** Cambiar tu horario matinal ya no repite el aviso de un evento de día completo. Si falla la entrega del resumen, Faro puede reintentarlo sin prepararlo de nuevo.
+- **Búsquedas.** Cancelar una búsqueda en espera libera el chat de inmediato. Las búsquedas privadas respetan los filtros de sitio aunque el índice los ignore.
+- **Actualizaciones.** Si inicias la actualización desde el menú y desde Ajustes, Faro realiza una sola descarga.
+- **Privacidad.** Al cambiar de base, las respuestas pendientes de la Mac anterior ya no pueden sustituir la configuración de avisos. Consulta [Privacidad](docs/privacy.es.md).
+
 ## [0.3.1] - 2026-12-20 · Mac early access
 
 - **Live dictation.** Install Parakeet (670 MB) once in Settings → How I work. Mac chat and Faro on Screen share the local recognizer.
