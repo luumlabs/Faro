@@ -1157,7 +1157,12 @@ function tableValue(s: string): boolean {
       const take = headerType(cells[idx]!)
       if (take) header.push({ idx, takes: take })
     }
-    if (!header.length) continue
+    if (!header.length) {
+      // Only a data row leaves the column types unchanged and never looks ahead.
+      // Identical adjacent rows therefore have the same result in this scan.
+      while (n + 1 < lines.length && lines[n + 1] === lines[n]) n++
+      continue
+    }
     if (cells.length === 2 && header[0]!.idx === 0 && !DIVIDER.test(lines[n + 1]?.trim() ?? '')) {
       if (cellValue(cells[1], header[0]!.takes)) return true
     } else cols = header

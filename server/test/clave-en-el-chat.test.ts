@@ -1254,6 +1254,11 @@ test("round 5 secrets, drafts and mentions: all Judge 5 F1-F9 findings fixed", (
   const held = ROUND5_MENTIONS.filter((m) => (isVaultSecretText(m) || isVaultSecretText(m, KEY_SHAPE)) !== GATE_HOLDS.has(m))
   assert.deepEqual(held, [])
 
+  // Repeating empty data rows must not skip a different value or forget its column.
+  const rows = '| Site | Password |\n|---|---|\n' + '| shop | |\n'.repeat(500)
+  for (const scan of [isVaultSecretText, draftMayHoldSecret]) {
+    assert.equal(scan(rows + '| shop | DemoOnly734! |'), true)
+  }
   const bigF9 = `${'clave|'.repeat(8333)}x|\n${'a|\n'.repeat(16666)}`
   const t0 = cpuNow()
   isVaultSecretText(bigF9)
