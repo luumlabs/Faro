@@ -23,6 +23,7 @@ export default {
   cloud: 'Gemini Live',
   inVideo: 'Pantalla',
   inOCR: 'Texto en pantalla',
+  startTyping: 'Escribe aquí…',
   screen: 'Faro en pantalla',
   guide: 'Guíame',
   act: 'Hazlo',

@@ -3674,6 +3674,11 @@ export function companionMacTools(available: Tool[], options: CompanionOptions, 
           ...(result.images && shot?.origin && shot.scale > 0 ? { pixels: { width: shot.width, height: shot.height } } : {}),
         }
       }
+      if (!target && !st?.locked && !st?.vault && !st?.noPicture) {
+        // An AX tree can be readable while the WindowServer surface is still ambiguous.
+        // Do not let an otherwise useful reading send the model into a retry loop.
+        return { ...result, content: result.content + '\nSolo lectura. No pude identificar una única ventana visible. No repitas mac_ui ni intentes marcar o actuar hasta que se mueva o cambie de tamaño la ventana.' }
+      }
       return result
     },
   })

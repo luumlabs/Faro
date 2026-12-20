@@ -65,6 +65,20 @@ final class VisibleWindowTests: XCTestCase {
         XCTAssertFalse(allowed(buttons.map { $0.offsetBy(dx: 45, dy: 0) }))
     }
 
+    func testUnifiedToolbarNeedsMatchingTitleControls() {
+        let owner = CGRect(x: -1100, y: 24, width: 1080, height: 710)
+        let chrome = CGRect(x: -1084, y: 40, width: 66, height: 20)
+        let buttons = [4, 26, 48].map { CGRect(x: chrome.minX + CGFloat($0), y: 43, width: 14, height: 14) }
+        func match(_ controls: [CGRect], _ surfaces: [CGRect]) -> CGRect? {
+            VisibleWindow.match(surfaces, frame: owner, bounds: { $0 }, title: { _ in "Window" }, buttons: { controls })
+        }
+        XCTAssertEqual(match(buttons, [chrome, owner]), owner)
+        XCTAssertNil(match([], [chrome, owner]))
+        XCTAssertNil(match([buttons[0]], [chrome, owner]))
+        XCTAssertNil(match(buttons, [chrome, owner, owner]))
+        XCTAssertNil(match(buttons, [chrome.offsetBy(dx: 12, dy: 0), owner]))
+    }
+
     func testDelayedCaptureNeedsSameOwnerFrameAndWindow() {
         let frame = CGRect(x: -800, y: 100, width: 500, height: 400)
         func unchanged(_ pid: Int32?, _ id: UInt32?, _ live: CGRect?) -> Bool {

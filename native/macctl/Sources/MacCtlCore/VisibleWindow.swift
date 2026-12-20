@@ -35,7 +35,9 @@ public enum VisibleWindow {
         guard ["", "window", "ventana"].contains(label), owner.contains(box),
               owner.width > box.width, owner.height > box.height else { return false }
         let dx = box.minX - owner.minX, dy = box.minY - owner.minY
-        guard (3...12).contains(dx), (3...12).contains(dy),
+        // Safari's unified toolbar insets the title controls farther than a standard title bar.
+        // Away from the standard footprint the two-button AX proof below is mandatory.
+        guard (3...18).contains(dx), (3...18).contains(dy),
               (48...90).contains(box.width), (15...28).contains(box.height) else { return false }
         let buttons = buttons.filter { !$0.isEmpty }
         guard buttons.allSatisfy({

@@ -27,7 +27,7 @@ export function Companion() {
   const [id, setId] = useState('')
   const [mode, setMode] = useState<Mode>('guide')
   const [speed, setSpeed] = useState('normal')
-  const [compact, setCompact] = useState(false)
+  const [compact, setCompact] = useState(true)
   const [access, setAccess] = useState<Access>()
   const [unavailable, setUnavailable] = useState(false)
   const [hasText, setHasText] = useState(false)
@@ -72,13 +72,13 @@ export function Companion() {
   useEffect(() => followServerLanguage({ lang, locale }), [lang, locale])
   useEffect(() => {
     if (blocked) endMedia()
-    if (review) setCompact(false)
-  }, [blocked, review, endMedia])
+    if (review || unavailable || paused || error || changed) setCompact(false)
+  }, [blocked, review, unavailable, paused, error, changed, endMedia])
 
   useLayoutEffect(() => {
     document.title = t('quick.screen')
     const root = panel.current!
-    const resize = () => { void command('resize', root.offsetHeight).catch(() => {}) }
+    const resize = () => { void command('resize', { height: root.offsetHeight, compact: root.hasAttribute('data-compact') }).catch(() => {}) }
     const observer = new ResizeObserver(resize)
     observer.observe(root)
     resize()
@@ -165,8 +165,8 @@ export function Companion() {
   }
   useEffect(() => host.onCompanion!(event => {
     if (event === 'focus') {
-      setCompact(false)
-      field.current?.focus()
+      if (field.current?.getClientRects().length) field.current.focus()
+      else setCompact(false)
     } else if (event === 'collapse') collapse()
     else if (event === 'toggle') { endMedia(); setCompact(was => !was) }
     else if (event === 'destinationChanged') {
@@ -181,7 +181,6 @@ export function Companion() {
       if (event === 'stopFailed') setCompact(false)
     }
   }), [invalidate, collapse, endMedia])
-  useEffect(() => { if (!compact) field.current?.focus() }, [compact, ready])
 
   function mic() {
     if (blocked || voice.connecting) return
@@ -251,15 +250,20 @@ export function Companion() {
     const box = answerBox.current
     if (box && following.current && view.writing) box.scrollTop = box.scrollHeight
   }, [answer, view.writing])
+  // The small panel uses the same input. Native paste, dead keys and IME composition survive expansion.
+  const entry = compact && !showStop && !stopped && !changed && !error && !view.failed && !answer
+  useLayoutEffect(() => {
+    if (entry || !compact) field.current?.focus()
+  }, [entry, compact])
   const micLabel = t(voiceActive ? 'quick.mute' : 'quick.screenMic')
 
   return (
-    <main ref={panel} className="onscreen" aria-label={t('quick.screen')} data-compact={compact || undefined}>
+    <main ref={panel} className="onscreen" aria-label={t('quick.screen')} data-compact={compact || undefined} data-entry={entry || undefined}>
       <header>
-        <Lighthouse size={36} lit={ready} working={busy} />
-        {compact ? (
+        {entry ? <Coast ready={ready} /> : <Lighthouse size={36} lit={ready} working={busy} />}
+        {entry ? <div className="os-space" /> : compact ? (
           <button className="os-summary" title={t('quick.expand')} onClick={() => setCompact(false)}>
-            {busy || error || stopped ? line : t('quick.screenActive')}<ChatIcon name="expand" size={16} />
+            <span>{busy || error || stopped ? line : t('quick.screenActive')}</span><ChatIcon name="expand" size={16} />
           </button>
         ) : (
           <>
@@ -285,7 +289,7 @@ export function Companion() {
         {!compact && <button className="os-icon" aria-label={t('quick.collapse')} title={t('quick.collapse')} onClick={collapse}><ChatIcon name="collapse" size={17} /></button>}
         <button className="os-icon" aria-label={t('quick.endScreen')} title={t('quick.endScreen')} onClick={() => { invalidate(); void command('close').catch(() => {}) }}><ChatIcon name="close" size={18} /></button>
       </header>
-      <div hidden={compact}>
+      <div hidden={compact && !entry}>
         {voice.picture === 'offered' && voice.offer && <div className="os-consent">
           <div className="os-destination">
             {voice.offer.choices.length > 1 ? (
@@ -310,21 +314,26 @@ export function Companion() {
         <form onSubmit={e => {
           e.preventDefault()
           const el = field.current!
+          if (entry) { setCompact(false); return }
           if (!canSubmit || !el.value.trim()) return
           void send(el.value)
           el.value = ''
           setHasText(false)
         }}>
           <input ref={field} autoFocus autoComplete="off" spellCheck={false} maxLength={8000}
-            aria-label={t('quick.campo')} placeholder={t(busy ? 'quick.steer' : mode === 'guide' ? 'quick.guideInput' : 'quick.actInput')}
-            onInput={e => setHasText(!!e.currentTarget.value.trim())} />
+            aria-label={t('quick.campo')} placeholder={t(entry ? 'quick.startTyping' : busy ? 'quick.steer' : mode === 'guide' ? 'quick.guideInput' : 'quick.actInput')}
+            onClick={() => setCompact(false)} onCompositionStart={() => setCompact(false)}
+            onInput={e => {
+              setCompact(false)
+              setHasText(!!e.currentTarget.value.trim())
+            }} />
           <button type="button" className="os-icon os-mic" disabled={blocked || voice.connecting} aria-label={micLabel} title={micLabel}
             aria-pressed={voiceActive} aria-keyshortcuts="Meta+D" onClick={mic}>
             {voiceActive ? <span className="os-wave">{[8, 15, 22, 12, 8].map((h, i) => <i key={i} style={{ height: 4 + h * voice.level }} />)}</span> : <ChatIcon name="mic" />}
           </button>
-          {hasText && <button className="os-icon os-send" type="submit" disabled={!canSubmit} aria-label={t('quick.screenSend')}><ChatIcon name="send" size={18} /></button>}
+          {!entry && hasText && <button className="os-icon os-send" type="submit" disabled={!canSubmit} aria-label={t('quick.screenSend')}><ChatIcon name="send" size={18} /></button>}
         </form>
-        {(line || mark || review || voice.picture === 'live') && <footer>
+        {!compact && (line || mark || review || voice.picture === 'live') && <footer>
           {voice.picture === 'live' && <button className="os-indicator" onClick={voice.stop} title={t('quick.stopSharing') + ' · ' + voice.display}>
             <span>{t(voice.cloud ? 'quick.cloud' : voice.offer?.vision ? 'quick.inVideo' : 'quick.inOCR')} · {voice.display}</span> ×
           </button>}
@@ -337,4 +346,16 @@ export function Companion() {
       </div>
     </main>
   )
+}
+
+/** Small hand-painted vignette. The coast is drawn in short exposures, then only the lantern turns. */
+function Coast({ ready }: { ready: boolean }) {
+  return <div className="os-coast" aria-hidden="true">
+    <Lighthouse size={37} lit={ready} />
+    <svg viewBox="0 0 60 42" fill="none" stroke="currentColor" strokeLinecap="round">
+      <path pathLength="1" d="M2 36q6 .7 11-.2l7-1.8 4 .6 3-1 4 .8 4-.3 5 1.4 6 .7 9-.5M8 38h8l5-.9 9 .8 7-.2 9 .9" />
+      <path pathLength="1" d="M12 36l10-1 4 .9 6-1 8 1.6M20 40l7-.8 5 .4 4-.2" opacity=".6" />
+      <path pathLength="1" d="M39 12q2 0 3.1 1.3 1-2.5 4-2.7M47 6q1.3-.3 2 .5 1-1.5 3-1.7" />
+    </svg>
+  </div>
 }

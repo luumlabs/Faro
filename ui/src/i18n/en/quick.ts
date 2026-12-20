@@ -23,6 +23,7 @@ export default {
   cloud: 'Gemini Live',
   inVideo: 'Screen',
   inOCR: 'Screen text',
+  startTyping: 'Ask Faro…',
   screen: 'Faro on Screen',
   guide: 'Guide me',
   act: 'Take action',

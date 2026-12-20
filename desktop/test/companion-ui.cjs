@@ -61,7 +61,7 @@ async function run() {
     }
     if (name === 'mediaEnd') ended++
     if (name === 'access') return { accessibility: true, screenRecording: true }
-    if (name === 'resize') pane.setSize(516, Math.ceil(data))
+    if (name === 'resize') pane.setSize(data.compact ? 238 : 516, Math.ceil(data.height))
     if (name === 'send') sends.push(data)
     if (name === 'point') { marks.push(data); return true }
     if (name === 'stop') {
@@ -104,6 +104,19 @@ async function run() {
   } })
   await pane.loadFile(join(root, 'ui/dist/index.html'), { hash: 'companion' })
   await until(() => js('!!document.querySelector(".os-mic:enabled")'))
+  await until(() => pane.getSize()[0] === 238 && pane.getSize()[1] === 48)
+  assert.equal(await js('document.activeElement === document.querySelector("input")'), true)
+  assert.equal(starts + packets + sends.length, 0)
+  await wc.insertText('¿Árbol?')
+  await until(() => pane.getSize()[0] === 516 && pane.getSize()[1] > 48)
+  assert.equal(await js('document.activeElement.value'), '¿Árbol?', 'the first IME or paste input survives opening')
+  await js('document.querySelector("input").value = ""')
+  await js('document.querySelector("input").dispatchEvent(new Event("input", { bubbles:true }))')
+  wc.send('faro:companion', 'toggle')
+  await until(() => pane.getSize()[0] === 238)
+  await js('document.querySelector("input").click()')
+  await until(() => pane.getSize()[0] === 516)
+  assert.equal(sends.length, 0)
   await ask('Where can I change the chart type?')
   assert.equal(sends[0].companion, 'guide')
   const run = { conversationId: id, agentId, runId: 'run_1' }

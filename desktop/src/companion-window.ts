@@ -6,6 +6,7 @@ import { t } from './i18n/index.ts'
 import { CompanionSession } from './companion-session'
 import { CompanionMarker } from './companion-marker'
 import { paths } from './paths'
+import { companionBounds, entryWidth } from './companion-bounds'
 import { macAccess } from './mac-access'
 
 const shortcuts = ['Control+Space', 'Control+Shift+Space', 'Command+Shift+Space']
@@ -92,10 +93,10 @@ export class CompanionWindow {
       return
     }
     const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
-    const width = Math.min(516, a.width)
+    const width = Math.min(entryWidth, a.width)
     // Leave room at the top for the native Mac engine's Stop control during an action.
     const q = new BrowserWindow({
-      x: Math.round(a.x + (a.width - width) / 2), y: a.y + 62, width, height: 138,
+      x: Math.round(a.x + (a.width - width) / 2), y: a.y + 62, width, height: 48,
       show: false, frame: false, type: 'panel', resizable: false, minimizable: false,
       maximizable: false, fullscreenable: false, skipTaskbar: true, hiddenInMissionControl: true,
       alwaysOnTop: true, hasShadow: true, roundedCorners: true, backgroundColor: '#00000000',
@@ -228,11 +229,10 @@ export class CompanionWindow {
       case 'clear': this.marker.clear(); return
       case 'point': if (q.isVisible() && session.id && data?.conversationId === session.id) return this.marker.show(data); return false
       case 'resize': {
-        if (!Number.isFinite(data)) return
+        if (!Number.isFinite(data?.height) || typeof data.compact !== 'boolean') return
         const b = q.getBounds()
-        const a = screen.getDisplayMatching(b).workArea
-        const height = Math.min(a.height, 408, Math.max(48, Math.ceil(data)))
-        if (height !== b.height) q.setBounds({ ...b, height, y: Math.max(a.y, Math.min(b.y, a.y + a.height - height)) })
+        const next = companionBounds(b, screen.getDisplayMatching(b).workArea, data)
+        if (b.width !== next.width || b.height !== next.height || b.x !== next.x || b.y !== next.y) q.setBounds(next)
         return
       }
       default: throw new Error('companion_unknown_command')
