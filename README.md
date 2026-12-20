@@ -4,15 +4,15 @@
 
 <p align="center"><a href="#get-started"><strong>Download</strong></a> · <a href=".github/media/preview/faro-en.mp4?raw=1">Demo · 20 s</a> · <a href="docs/features.md">Features</a> · <a href="README.es.md" lang="es">Español</a></p>
 
-## Faro on Screen · Mac 0.3.1
+## Faro on Screen · Mac 0.3.2
 
 > Add one pack of fresh blueberries for under six dollars.
 
 [![Watch Faro compare groceries in Safari and fill a cart without checking out.](.github/media/preview/faro-on-screen.jpg)](https://luumlabs.github.io/Faro/Faro-by-Voice-1080p.mp4)
 
-[**Breakfast by voice · 1 min 55 s**](https://github.com/luumlabs/faro/releases/download/v0.3.1/Faro-by-Voice-1080p.mp4) · Edited demo with some manual navigation. We passed transcripts of synthetic speech to DeepSeek.
+[**Breakfast by voice · 1 min 55 s**](https://github.com/luumlabs/faro/releases/download/v0.3.2/Faro-by-Voice-1080p.mp4) · Edited demo with some manual navigation. We passed transcripts of synthetic speech to DeepSeek.
 
-[Download Faro for Mac](https://github.com/luumlabs/faro/releases/download/v0.3.1/Faro-0.3.1-mac.zip) and press **Control + Space** over any app. Choose **Guide me** for pointers or **Take action** to let Faro click and type.
+[Download Faro for Mac](https://github.com/luumlabs/faro/releases/download/v0.3.2/Faro-0.3.2-mac.zip) and press **Control + Space** over any app. Choose **Guide me** for pointers or **Take action** to let Faro click and type.
 
 <p align="center"><img src=".github/media/preview/faro-voice-panel.gif" width="238" height="48" alt="Faro speaking in the compact Mac panel. The speaker button silences replies."></p>
 
@@ -66,7 +66,7 @@ Leave your Mac or Linux **base** running. Pick a model and [pair your phone or t
 
 | Device | Download |
 | --- | --- |
-| Mac · Apple silicon, macOS 14+ | [Faro 0.3.1 · signed and notarized](https://github.com/luumlabs/faro/releases/download/v0.3.1/Faro-0.3.1-mac.zip) |
+| Mac · Apple silicon, macOS 14+ | [Faro 0.3.2 · signed and notarized](https://github.com/luumlabs/faro/releases/download/v0.3.2/Faro-0.3.2-mac.zip) |
 | Linux · server | [x86-64](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Server-Linux-amd64.tar.gz) · [ARM64](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Server-Linux-arm64.tar.gz) · [Docker](docs/plataformas.md#start-the-base-with-docker-compose) |
 | iPhone & iPad · iOS/iPadOS 18.1+ | [IPA](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Mobile-GitHub.ipa) · [Sign it yourself](docs/building.md#install-the-github-ipa) · No push notifications |
 | Android 7+ | [Signed APK](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Android.apk) |
