@@ -146,6 +146,12 @@ async function run() {
     }
     throw new Error('Panel did not reach expected state: ' + await js('document.body.innerText.slice(0, 300)'))
   }
+  // React can commit the compact DOM before the ResizeObserver's IPC reaches
+  // BrowserWindow. Wait for the native frame too, including after a reload.
+  const compactFrame = () => until(() => {
+    const [width, height] = pane.getSize()
+    return width === 200 && height === 40
+  })
   const ask = async text => {
     const expected = sends.length + 1
     await js(`{
@@ -177,7 +183,7 @@ async function run() {
   await click('.os-models button')
   await until(() => js('!!document.querySelector(".os-mic:enabled")'))
   wc.send('faro:companion', 'toggle')
-  await until(() => pane.getSize()[0] === 200 && pane.getSize()[1] === 40)
+  await compactFrame()
   assert.equal(await js('document.activeElement === document.querySelector("input")'), true)
   assert.equal(await js('typeof window.faroDesktop.dictation'), 'undefined')
   assert.equal(await js('typeof window.faroDesktop.onDictation'), 'undefined')
@@ -188,7 +194,7 @@ async function run() {
   await js('document.querySelector("input").value = ""')
   await js('document.querySelector("input").dispatchEvent(new Event("input", { bubbles:true }))')
   wc.send('faro:companion', 'toggle')
-  await until(() => pane.getSize()[0] === 200)
+  await compactFrame()
   await js('document.querySelector("input").click()')
   await until(() => pane.getSize()[0] === 396)
   assert.equal(sends.length, 0)
@@ -197,7 +203,7 @@ async function run() {
   await until(() => js('!!document.querySelector(".os-stop")'))
   wc.send('faro:companion', 'toggle')
   await until(() => js('document.querySelector(".os-summary")?.innerText === "Working" && document.querySelector(".onscreen").offsetHeight === 40'))
-  assert.deepEqual(pane.getSize(), [200,40])
+  await compactFrame()
   wc.send('faro:companion', 'toggle')
   await until(() => pane.getSize()[0] === 396)
   const run = { conversationId: id, agentId, runId: 'run_1' }
@@ -234,7 +240,7 @@ async function run() {
   assert.equal(stops, 1)
   assert.equal(marks.length, 1)
   wc.send('faro:companion', 'toggle')
-  await until(() => pane.getSize()[1] === 40)
+  await compactFrame()
   wc.send('faro:companion', 'toggle')
   await until(() => pane.getSize()[1] > 40)
   await js('document.querySelector(".os-live").click()')
@@ -284,7 +290,7 @@ async function run() {
   assert.equal(sends.at(-1).text, 'Stop.')
   assert.equal(replies.length, 0, 'typed replies and interrupted runs stay silent')
   wc.send('faro:companion', 'toggle')
-  await until(() => pane.getSize()[1] === 40)
+  await compactFrame()
   assert.ok(await js('document.querySelector("header .os-talkback") && document.querySelector("header").scrollWidth <= document.body.clientWidth'))
   message('user', 4, sends.at(-1).text)
   message('assistant', 5, 'Stopped. Anything else?')
@@ -357,7 +363,7 @@ async function run() {
   id = 'cmp_reopened'
   await pane.loadFile(page, { hash: 'companion', query: { reopen: '1' } })
   await until(() => js('!!document.querySelector(".os-mic:enabled")'))
-  assert.deepEqual(pane.getSize(), [200, 40])
+  await compactFrame()
   assert.equal(historyReads, 2)
   await click('input')
   await until(() => pane.getSize()[0] === 396)
@@ -374,7 +380,7 @@ async function run() {
   })()`))
   assert.ok(pane.getSize()[1] <= 352)
   wc.send('faro:companion', 'toggle')
-  await until(() => pane.getSize()[1] === 40)
+  await compactFrame()
   await click('input')
   await until(() => pane.getSize()[0] === 396)
   assert.equal(await js('!!document.querySelector(".os-history")'), false)
