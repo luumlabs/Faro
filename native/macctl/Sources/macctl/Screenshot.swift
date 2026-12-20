@@ -92,7 +92,9 @@ enum Screenshot {
     }
 
     /// One window by id, including windows covered by others or off the current Space.
-    static func captureWindow(id: CGWindowID, rect: CGRect, out: String, maxWidth: Int) async throws -> JSON {
+    @MainActor
+    static func captureWindow(id: CGWindowID, rect: CGRect, out: String, maxWidth: Int,
+                              verify: (pid_t?, CGRect) throws -> Void) async throws -> JSON {
         try Perm.requireScreenRecording()
         try PrivateInput.shared.requirePublicCapture(pid: Windows.all().first(where: { $0.id == id })?.pid)
         let content: SCShareableContent
@@ -122,6 +124,7 @@ enum Screenshot {
         try PrivateInput.shared.requirePublicCapture(pid: scWindow.owningApplication?.processID)
         let url = URL(fileURLWithPath: (out as NSString).expandingTildeInPath).standardizedFileURL
         let maskedImage = try PrivateInput.shared.masked(image, rect: rect, pid: scWindow.owningApplication?.processID)
+        try verify(scWindow.owningApplication?.processID, scWindow.frame)
         try writeSecurePNG(maskedImage, to: url)
         var o = JSONObject()
         o.set("path", .string(url.path))

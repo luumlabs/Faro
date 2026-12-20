@@ -75,3 +75,12 @@ test('a route cannot overrun the eight-minute limit in its last callback or grow
   assert.equal(saved.seconds, MAX_TAKE_SECONDS)
   assert.equal(saved.audio.length, 4 * Math.ceil((44 + MAX_TAKE_SECONDS * 32_000) / 3))
 })
+
+test('live packet delivery continues past the WAV size limit without retaining a recording', () => {
+  let packets = 0
+  const live = new VoiceWav(16_000, () => { packets++ })
+  const second = new Float32Array(16_000)
+  for (let i = 0; i <= MAX_TAKE_SECONDS; i++) live.append(second)
+  assert.equal(packets, (MAX_TAKE_SECONDS + 1) * 25)
+  assert.equal(live.finish(), null)
+})

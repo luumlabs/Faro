@@ -158,6 +158,11 @@ enum AXH {
         return CGRect(origin: p, size: s)
     }
 
+    static func titleButtonFrames(_ window: AXUIElement) -> [CGRect] {
+        let (buttons, _) = multi(window, [kAXCloseButtonAttribute, kAXMinimizeButtonAttribute, kAXZoomButtonAttribute])
+        return buttons.compactMap { element($0).flatMap(frame) }
+    }
+
     static func actions(_ el: AXUIElement) -> [String] {
         var names: CFArray?
         guard AXUIElementCopyActionNames(el, &names) == .success, let arr = names as? [String] else { return [] }

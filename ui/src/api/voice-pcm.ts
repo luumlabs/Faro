@@ -57,7 +57,8 @@ export class VoiceWav {
   }
 
   append(data: Float32Array): void {
-    const remaining = Math.floor(MAX_TAKE_SECONDS * this.inputRate) - this.inputSamples
+    // A live sink drops each packet as it goes. Only saved WAV takes need a file-size limit.
+    const remaining = this.packet ? data.length : Math.floor(MAX_TAKE_SECONDS * this.inputRate) - this.inputSamples
     if (remaining <= 0 || !data.length) return
     const chunk = data.length <= remaining ? data : data.subarray(0, remaining)
     if (this.inputRate === OUTPUT_RATE) {

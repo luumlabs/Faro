@@ -1,5 +1,5 @@
 import { CompanionMedia, mediaHelper } from './companion-media.ts'
-import { BrowserWindow, globalShortcut, screen, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { BrowserWindow, globalShortcut, screen, type Display, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { t } from './i18n/index.ts'
@@ -63,6 +63,21 @@ export class CompanionWindow {
     return entries
   }
 
+  private forPanel(q: BrowserWindow) {
+    return async (method: string, path: string, body?: unknown) => {
+      try {
+        return await this.host.call(method, path, body)
+      } catch (error) {
+        if (this.panel === q && error instanceof Error && error.name === 'companion_destination_changed') {
+          this.media?.end()
+          this.marker.clear()
+          this.contents?.send('faro:companion', 'destinationChanged')
+        }
+        throw error
+      }
+    }
+  }
+
   private toggle() {
     if (!this.panel?.isFocused()) this.show()
     else this.contents?.send('faro:companion', 'toggle')
@@ -91,7 +106,7 @@ export class CompanionWindow {
       },
     })
     this.panel = q
-    this.active = new CompanionSession(this.host.call)
+    this.active = new CompanionSession(this.forPanel(q))
     q.setAlwaysOnTop(true, 'floating')
     q.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
     q.setContentProtection(true)
@@ -110,12 +125,24 @@ export class CompanionWindow {
     })
     q.once('ready-to-show', () => { if (this.panel === q) { q.show(); q.focus() } })
     q.webContents.once('render-process-gone', () => { if (this.panel === q) void this.close() })
+    q.once('unresponsive', () => { if (this.panel === q) void this.close() })
+    // A shared display is pinned. Never inherit another monitor after a hot unplug or a remap.
+    const removed = (_: unknown, display: Display) => {
+      if (this.panel === q && this.media?.uses(display.id)) this.stop()
+    }
+    const changed = (e: unknown, display: Display, fields: string[]) => {
+      if (fields.some(f => f === 'bounds' || f === 'scaleFactor' || f === 'rotation')) removed(e, display)
+    }
+    screen.on('display-removed', removed)
+    screen.on('display-metrics-changed', changed)
     q.on('hide', () => {
       if (q !== this.panel) return
       this.media?.end()
       this.contents?.send('faro:companion', 'collapse')
     })
     q.on('closed', () => {
+      screen.off('display-removed', removed)
+      screen.off('display-metrics-changed', changed)
       watcher.stdin.end()
       if (this.panel === q) void this.close()
     })
@@ -162,7 +189,7 @@ export class CompanionWindow {
       case 'start': {
         const id = await session.start()
         if (session !== this.active) return
-        this.media ??= new CompanionMedia(id, this.host.call, mediaHelper(paths.macctl(), paths.voice(), paths.data()), msg => {
+        this.media ??= new CompanionMedia(id, this.forPanel(q), mediaHelper(paths.macctl(), paths.voice(), paths.data()), msg => {
           if (session === this.active) this.contents?.send('faro:companionMedia', msg)
         })
         return id
@@ -172,13 +199,16 @@ export class CompanionWindow {
       case 'mediaOffer': {
         if (!this.media || !q.isVisible()) throw new Error('media_not_ready')
         const display = screen.getDisplayMatching(q.getBounds())
-        const cfg = await this.media.prepare(display.id)
-        return cfg && { ...cfg, display: display.label }
+        const choices = screen.getAllDisplays().map(({ id, label, size }, i) => ({
+          id, label: (i + 1) + ' · ' + (label || size.width + ' × ' + size.height),
+        }))
+        const cfg = await this.media.prepare(display.id, choices.map(d => d.id))
+        return cfg && { ...cfg, selected: display.id, choices }
       }
       case 'video':
       case 'voice': {
         if (!this.media || !q.isVisible()) throw new Error('media_not_ready')
-        return name === 'video' ? this.media.video(data?.key, data?.remote === true)
+        return name === 'video' ? this.media.video(data?.key, data?.remote === true, data?.display)
           : this.media.voice(data?.key, data?.language, data?.guide === true)
       }
       case 'pcm': return this.media?.audio(data?.key, data?.samples)

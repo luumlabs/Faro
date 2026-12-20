@@ -381,7 +381,7 @@ export class ServerProcess {
         authorization: `Bearer ${this.tokens.admin}`,
         accept: 'application/json',
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...(path.startsWith('/api/companion/') ? {
+        ...((path.startsWith('/api/companion/') || (method === 'POST' && /^\/api\/conversations\/cmp_[\w-]+\/messages$/.test(path))) ? {
           'x-faro-companion': createHmac('sha256', this.tokens.strong).update('faro:companion:v1').digest('hex'),
         } : {}),
         ...(strong ? { 'x-faro-strong': this.tokens.strong } : {}),
@@ -392,7 +392,11 @@ export class ServerProcess {
     try {
       data = JSON.parse(res.text)
     } catch {}
-    if (res.status < 200 || res.status >= 300) throw new Error(data?.error ?? `HTTP ${res.status}`)
+    if (res.status < 200 || res.status >= 300) {
+      const error = new Error(data?.error ?? 'HTTP ' + res.status)
+      if (res.status === 409 && data?.code === 'companion_destination_changed') error.name = data.code
+      throw error
+    }
     return data
   }
 }

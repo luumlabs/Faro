@@ -58,14 +58,19 @@ También puedes abrir el panel desde **Ajustes → Esta Mac**. Arrástralo por e
 2. Cambia a **Hazlo** y pide «Cámbialo por barras». Conserva el hilo y vuelve a mirar antes de actuar.
    Puedes corregirlo mientras trabaja, por ejemplo «Deja la leyenda a la derecha». El selector de ritmo
    espacia las acciones. La velocidad de respuesta depende del modelo.
-3. Pulsa **En vivo**. Revisa el nombre de la pantalla y el modelo antes de compartir. Hasta que pares, Faro
-   observa el monitor completo, incluso si cambias de app. Con un modelo visual recoge hasta dos imágenes
-   por segundo. Con otro de texto, la Mac lee las palabras de la pantalla una vez por segundo. Al responder
-   o dar otro paso, tu modelo puede recibir la lectura más reciente. Cada lectura caduca en tres segundos.
+3. Pulsa **En vivo**, elige la pantalla y revisa el modelo. La captura empieza cuando confirmas.
+   Verás el nombre de la pantalla compartida aunque arrastres el panel a otro monitor. Para cambiarla,
+   deja de compartir y pulsa **En vivo** otra vez. Faro puede ver las ventanas de esa pantalla, incluidas
+   las de otras apps que abras. Con un modelo visual recoge hasta dos imágenes por segundo. Con uno de texto,
+   la Mac lee las palabras una vez por segundo. Tu modelo puede recibir la última lectura en cada paso.
+   Si la imagen sigue idéntica, la Mac reutiliza la lectura. Caduca tras tres segundos sin una muestra nueva.
+   Si Faro no puede comprobar las páginas visibles de un navegador, puede excluirlo del vídeo.
+   El acceso a la ventana activa funciona incluso si está en otro monitor. Si cambias de modelo o conexión,
+   vuelve a abrir el panel para empezar una sesión aparte.
 4. Pulsa **⌘D** con el panel activo para hablar, con o sin vídeo. Faro puede mostrar lo que entiende
    mientras hablas, interrumpir un paso y esperar la frase completa antes de ejecutar la corrección.
    Usa Parakeet si está instalado, el reconocimiento local de Apple si está disponible o dictado por frases.
-   El micrófono se apaga a los ocho minutos. También puedes silenciarlo con **⌘D**.
+   En directo, el micro se apaga tras ocho minutos sin reconocer voz. Puedes silenciarlo con **⌘D**.
 5. Si usas un modelo visual de Google con clave de API, puedes elegir **Usar Gemini Live**. Mientras el micro
    esté encendido, Google recibirá el audio y una secuencia de imágenes. Puede tener coste. En **Guíame** oirás
    pistas de voz. El modelo habitual del panel recibe las instrucciones transcritas y controla las herramientas.

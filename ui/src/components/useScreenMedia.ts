@@ -13,14 +13,15 @@ const command = host.companion!
 interface Offer {
   provider: string
   model: string
-  display: string
+  selected: number
+  choices: { id: number; label: string }[]
   gemini: boolean
   vision: boolean
 }
 type StreamEvent = {
   key: string
-  voice?: 'ready' | 'failed' | 'fallback'
-  video?: 'ready' | 'failed'
+  voice?: 'ready' | 'failed' | 'fallback' | 'idle'
+  video?: 'ready' | 'failed' | 'denied'
   partial?: string
   final?: string
   sound?: string
@@ -119,12 +120,16 @@ export function useScreenMedia(options: Options) {
     }).catch(() => { if (video.current === key) report(t('quick.streamFailed')) })
   }, [mute, report, stop])
 
+  function selectDisplay(selected: number) {
+    if (picture === 'offered' && offer?.choices.some(d => d.id === selected)) setOffer({ ...offer, selected })
+  }
+
   function confirm(remote: boolean) {
     if (picture !== 'offered' || !offer || !video.current) return
     const key = video.current
     setCloud(remote)
     setPicture('starting')
-    void command('video', { key, remote }).catch(() => {
+    void command('video', { key, remote, display: offer.selected }).catch(() => {
       if (video.current === key) report(t('quick.streamFailed'))
     })
   }
@@ -142,7 +147,7 @@ export function useScreenMedia(options: Options) {
     const here = () => current.current === input
     const fail = () => { if (here()) report(t('quick.microFailed')) }
     const queue: Uint8Array[] = []
-    let ready = false, sending = false
+    let ready = false, capturing = false, sending = false
     const flush = () => {
       if (!ready || !here() || sending || !queue.length) return
       sending = true
@@ -156,7 +161,7 @@ export function useScreenMedia(options: Options) {
     const begin = () => {
       const recorder = input.recorder = new Recorder(options.id, rate => new VoiceWav(rate, samples => {
         if (!here()) return
-        if (queue.length >= 100) return fail()
+        if (queue.length >= (ready ? 100 : 400)) return fail()
         queue.push(samples)
         flush()
       }), true)
@@ -166,12 +171,14 @@ export function useScreenMedia(options: Options) {
         next = seconds + 0.06
         setLevel(Math.min(1, Math.round(rms * 800) / 100))
       }, mute, fail).then(() => {
-        if (here()) setState('listening')
+        capturing = true
+        if (here() && ready) setState('listening')
       }).catch(err => { if (here()) report(t(err?.name === 'NotAllowedError' ? 'chat.sinMicrofono' : 'quick.microFailed')) })
     }
     input.onReady = () => {
       input.onReady = undefined
       ready = true
+      if (capturing) setState('listening')
       if (cloud) begin()
       else flush()
     }
@@ -191,7 +198,7 @@ export function useScreenMedia(options: Options) {
       const msg = event as StreamEvent
       if (msg.video && msg.key === video.current) {
         if (msg.video === 'ready') setPicture('live')
-        else report(t('quick.streamFailed'))
+        else report(t(msg.video === 'denied' ? 'quick.noScreen' : 'quick.streamFailed'))
         return
       }
       const mic = current.current
@@ -201,6 +208,9 @@ export function useScreenMedia(options: Options) {
       if (msg.voice === 'fallback') {
         mute()
         fallbackStart.current()
+      } else if (msg.voice === 'idle') {
+        mute()
+        latest.current.onError(t('quick.idleMic'))
       } else if (msg.voice === 'failed') fail()
       else if (msg.voice === 'ready') mic.onReady?.()
       else if (msg.interrupt && mic.speaker) {
@@ -213,12 +223,14 @@ export function useScreenMedia(options: Options) {
         const text = spoken(msg.final ?? msg.partial ?? '').replace(/\s+/g, ' ').trim()
         if (text && (codeInChat(text) || privateDictation(text) || draftMayHoldSecret(text.replace(/[.!?…]+$/, ''))))
           return report(t('chat.dictadoPrivado'))
+        // A brief correction can arrive as a final without a preview. Fence the old
+        // action in either case, and only dispatch the finished phrase after the fence.
+        if (text && latest.current.busy && !mic.correcting) {
+          latest.current.interrupt()
+          mic.correcting = command('interrupt').catch(fail)
+        }
         if (msg.final === undefined) {
           setPartial(text.slice(-160))
-          if (text && latest.current.busy && !mic.correcting) {
-            latest.current.interrupt()
-            mic.correcting = command('interrupt').catch(fail)
-          }
         } else {
           setPartial('')
           const correcting = mic.correcting
@@ -237,8 +249,8 @@ export function useScreenMedia(options: Options) {
     }
   }, [options.id, stop, mute, report])
 
-  return { offer, picture, share, confirm, stop, mute, toggle, listening, cloud, partial,
+  return { offer, picture, share, selectDisplay, display: offer?.choices.find(d => d.id === offer.selected)?.label, confirm, stop, mute, toggle, listening, cloud, partial,
     level: state === 'off' ? fallback.level : level, transcribing: fallback.transcribing,
-    micStarting: state === 'starting', segmented: fallback.listening, active: picture !== 'off',
+    micStarting: state === 'starting', segmented: fallback.listening, active: picture === 'live',
     connecting: picture !== 'off' && picture !== 'live' }
 }

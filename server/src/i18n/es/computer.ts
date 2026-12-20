@@ -3,6 +3,8 @@ export default {
   companionOpen: 'Abre una sesión de pantalla para usar este modo.',
   companionMode: 'Elige cómo quieres que te acompañe en pantalla.',
   companionMessage: 'Escribe o dicta una indicación para esta ventana.',
+  companionModelError: 'El modelo no pudo completar la respuesta. Vuelve a intentarlo.',
+  companionDestination: 'Cambió el modelo o la conexión. Cierra el panel y vuelve a abrirlo para iniciar una sesión privada nueva.',
   companionUnavailable: 'Sesión de pantalla no disponible.',
   companionEnded: 'La sesión de pantalla terminó.',
   companionControl: 'El control de esta Mac no está disponible. Revisa Ajustes › Conexiones.',

@@ -20,6 +20,9 @@ type Access = { accessibility: boolean; screenRecording: boolean }
 export function Companion() {
   const field = useRef<HTMLInputElement>(null)
   const panel = useRef<HTMLElement>(null)
+  const answerBox = useRef<HTMLElement>(null)
+  const following = useRef(true)
+  const [changed, setChanged] = useState(false)
   const [attempt, retry] = useState(0)
   const [id, setId] = useState('')
   const [mode, setMode] = useState<Mode>('guide')
@@ -54,7 +57,7 @@ export function Companion() {
   const online = useStore(s => s.ready && s.conn === 'online' ? s.connectionEpoch : null)
   const ready = !!id && online !== null && !!messages && !unavailable
   const busy = running || pending > 0 || !!messages?.some(m => m.queued)
-  const blocked = !ready || paused || review || status === 'stopping' || status === 'stopFailed'
+  const blocked = changed || !ready || paused || review || status === 'stopping' || status === 'stopFailed'
   const voice = useScreenMedia({ id, guide: mode === 'guide', busy, onPhrase: text => send(text), onError: setError,
     interrupt: () => {
       generation.current++
@@ -63,14 +66,14 @@ export function Companion() {
       setMark(null)
     },
   })
-  const { stop: mute } = voice
+  const { stop: endMedia } = voice
   const voiceActive = voice.listening || voice.transcribing
 
   useEffect(() => followServerLanguage({ lang, locale }), [lang, locale])
   useEffect(() => {
-    if (blocked) mute()
+    if (blocked) endMedia()
     if (review) setCompact(false)
-  }, [blocked, review, mute])
+  }, [blocked, review, endMedia])
 
   useLayoutEffect(() => {
     document.title = t('quick.screen')
@@ -147,14 +150,14 @@ export function Companion() {
   }, [id, online])
 
   const invalidate = useCallback(() => {
-    mute()
+    endMedia()
     generation.current++
     accepting.current = false
     setMark(null)
     setPending(0)
     setError('')
-  }, [mute])
-  const collapse = useCallback(() => { mute(); setCompact(true) }, [mute])
+  }, [endMedia])
+  const collapse = useCallback(() => { endMedia(); setCompact(true) }, [endMedia])
   function stop() {
     invalidate()
     setStatus('stopping')
@@ -165,20 +168,26 @@ export function Companion() {
       setCompact(false)
       field.current?.focus()
     } else if (event === 'collapse') collapse()
-    else if (event === 'toggle') { mute(); setCompact(was => !was) }
+    else if (event === 'toggle') { endMedia(); setCompact(was => !was) }
+    else if (event === 'destinationChanged') {
+      invalidate()
+      setCompact(false)
+      setChanged(true)
+    }
     else if (event === 'occupied') setError(t('quick.occupied'))
     else if (event === 'stopped' || event === 'stopping' || event === 'stopFailed') {
       invalidate()
       setStatus(event)
       if (event === 'stopFailed') setCompact(false)
     }
-  }), [invalidate, collapse, mute])
+  }), [invalidate, collapse, endMedia])
   useEffect(() => { if (!compact) field.current?.focus() }, [compact, ready])
 
   function mic() {
-    if (blocked) return
+    if (blocked || voice.connecting) return
     setCompact(false)
     setError('')
+    setStatus('idle')
     voice.toggle()
   }
   useEffect(() => {
@@ -193,9 +202,10 @@ export function Companion() {
 
   async function send(raw: string) {
     const text = raw.trim()
-    if (!text || blocked) return
+    if (!text || blocked || voice.connecting) return
     const guard = guardOf(text)
-    if (guard) { mute(); setError(t(guard === 'code' ? 'chat.codigoPrivado' : 'quick.secreto')); return }
+    if (guard) { endMedia(); setError(t(guard === 'code' ? 'chat.codigoPrivado' : 'quick.secreto')); return }
+    following.current = true
     const mine = generation.current
     accepting.current = true
     setError('')
@@ -205,7 +215,7 @@ export function Companion() {
     try {
       await command('send', { text, requestId: crypto.randomUUID(), companion: mode, speed })
     } catch {
-      if (mine === generation.current) { mute(); setError(t('quick.screenRetry')) }
+      if (mine === generation.current) { endMedia(); setError(t('quick.screenRetry')) }
     } finally {
       if (mine === generation.current) setPending(n => n - 1)
     }
@@ -221,18 +231,26 @@ export function Companion() {
 
   const problem = access && (!access.accessibility ? t('quick.noAccess') : !access.screenRecording ? t('quick.noScreen') : '')
   const stopped = status === 'stopped'
-  const line = status === 'stopFailed' ? t('quick.stopFailed') : status === 'stopping' ? t('quick.stopping')
+  const line = changed ? t('quick.destinationChanged')
+    : status === 'stopFailed' ? t('quick.stopFailed') : status === 'stopping' ? t('quick.stopping')
     : unavailable ? t('quick.notReady') : conn === 'offline' ? t('quick.sinConexion')
     : !ready ? t('quick.despertando') : paused ? t('quick.enPausa') : error || (review ? t('quick.screenWaiting')
-    : voice.partial || (voice.micStarting ? t('quick.startMic')
+    : stopped ? t('quick.screenStopped')
+    : voice.micStarting ? t('quick.startMic')
     : voice.connecting ? (voice.picture === 'offered' ? '' : t('quick.startStream'))
+    : busy ? view.line?.text || t('quick.stopHelp')
+    : voice.transcribing ? t('quick.screenWriting')
     : voice.segmented ? t('quick.screenListening')
     : voice.listening ? t(voice.cloud ? 'quick.cloudMic' : 'quick.liveMic')
-    : voice.transcribing ? t('quick.screenWriting')
-    : stopped ? t('quick.screenStopped') : busy ? view.line?.text || t('quick.stopHelp')
-    : view.failed || problem || (view.answers.length || voice.active ? '' : t('quick.screenIntro'))))
-  const showStop = busy || voice.active || voiceActive || review || status === 'stopFailed' || status === 'stopping'
-  const answer = status === 'idle' && !pending ? view.answers.at(-1) : ''
+    : view.failed || problem || (view.answers.length || voice.active ? '' : t('quick.screenIntro')))
+  const showStop = busy || voice.active || voice.picture === 'starting' || voiceActive || review || status === 'stopFailed' || status === 'stopping'
+  const answer = !changed && status === 'idle' && !pending ? view.answers.at(-1) : ''
+  const caption = voice.partial || (busy && !pending && !answer && voiceActive ? view.question : '')
+  const canSubmit = !blocked && !voice.connecting
+  useLayoutEffect(() => {
+    const box = answerBox.current
+    if (box && following.current && view.writing) box.scrollTop = box.scrollHeight
+  }, [answer, view.writing])
   const micLabel = t(voiceActive ? 'quick.mute' : 'quick.screenMic')
 
   return (
@@ -252,10 +270,10 @@ export function Companion() {
             </div>
             <div className="os-space" />
             <button className="os-live" aria-pressed={voice.active} disabled={blocked && !voice.active}
-              title={t(voice.active ? 'quick.stopSharing' : 'quick.shareTitle')} onClick={() => {
+              title={t(voice.active ? 'quick.stopSharing' : voice.connecting ? 'quick.cancelVideo' : 'quick.shareTitle')} onClick={() => {
                 setStatus('idle')
                 voice.share()
-              }}><i />{t(voice.picture === 'live' ? 'quick.sharing' : 'quick.share')}</button>
+              }}><i />{t(voice.active ? 'quick.sharing' : voice.connecting ? 'quick.cancelVideo' : 'quick.share')}</button>
             {mode === 'act' && <select aria-label={t('quick.speed')} title={t('quick.speed')} value={speed} onChange={e => setSpeed(e.target.value)}>
               <option value="slow">{t('quick.slow')}</option>
               <option value="normal">{t('quick.normal')}</option>
@@ -269,18 +287,30 @@ export function Companion() {
       </header>
       <div hidden={compact}>
         {voice.picture === 'offered' && voice.offer && <div className="os-consent">
-          <strong>{voice.offer.display} · {voice.offer.provider} / {voice.offer.model}</strong>
+          <div className="os-destination">
+            {voice.offer.choices.length > 1 ? (
+              <select value={voice.offer.selected} aria-label={t('quick.display')} onChange={e => voice.selectDisplay(Number(e.target.value))}>
+                {voice.offer.choices.map(d => <option key={d.id} value={d.id}>{d.label}</option>)}
+              </select>
+            ) : <strong>{voice.display}</strong>}
+            <span>{voice.offer.provider} / {voice.offer.model}</span>
+          </div>
           <span>{t(voice.offer.vision ? 'quick.shareVision' : 'quick.shareOCR')}</span>
+          <span>{t('quick.displayNote')}</span>
           {voice.offer.gemini && <span>{t('quick.cloudNote')}</span>}
           <div><button onClick={() => voice.confirm(false)}>{t('quick.startVideo')}</button>
             {voice.offer.gemini && <button onClick={() => voice.confirm(true)}>{t('quick.startCloud')}</button>}
             <button onClick={voice.stop}>{t('quick.cancelVideo')}</button></div>
         </div>}
-        {answer && !voice.connecting && <section className="os-answer selectable" aria-live="polite"><Prose text={answer} writing={view.writing} /></section>}
+        {caption && <div className="os-caption" dir="auto" title={caption}>{caption.slice(-128)}</div>}
+        {answer && !voice.connecting && <section className="os-answer selectable" ref={answerBox} aria-live="polite"
+          onScroll={({ currentTarget: box }) => { following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 18 }}>
+          <Prose text={answer} writing={view.writing} />
+        </section>}
         <form onSubmit={e => {
           e.preventDefault()
           const el = field.current!
-          if (blocked || !el.value.trim()) return
+          if (!canSubmit || !el.value.trim()) return
           void send(el.value)
           el.value = ''
           setHasText(false)
@@ -292,16 +322,16 @@ export function Companion() {
             aria-pressed={voiceActive} aria-keyshortcuts="Meta+D" onClick={mic}>
             {voiceActive ? <span className="os-wave">{[8, 15, 22, 12, 8].map((h, i) => <i key={i} style={{ height: 4 + h * voice.level }} />)}</span> : <ChatIcon name="mic" />}
           </button>
-          {hasText && <button className="os-icon os-send" type="submit" disabled={blocked} aria-label={t('quick.screenSend')}><ChatIcon name="send" size={18} /></button>}
+          {hasText && <button className="os-icon os-send" type="submit" disabled={!canSubmit} aria-label={t('quick.screenSend')}><ChatIcon name="send" size={18} /></button>}
         </form>
         {(line || mark || review || voice.picture === 'live') && <footer>
-          {voice.picture === 'live' && <button className="os-indicator" onClick={voice.stop} title={t('quick.stopSharing')}>
-            {t(voice.cloud ? 'quick.cloud' : voice.offer?.vision ? 'quick.inVideo' : 'quick.inOCR')} ×
+          {voice.picture === 'live' && <button className="os-indicator" onClick={voice.stop} title={t('quick.stopSharing') + ' · ' + voice.display}>
+            <span>{t(voice.cloud ? 'quick.cloud' : voice.offer?.vision ? 'quick.inVideo' : 'quick.inOCR')} · {voice.display}</span> ×
           </button>}
           <span role="status">{line}</span>
           {mark && <button onClick={clear}>{t('quick.clear')}</button>}
-          {review ? <button onClick={() => { mute(); void command('review', approval) }}>{t('quick.screenReview')}</button>
-            : (unavailable || problem || paused) && !busy && <button onClick={() => { mute(); void command('settings') }}>{t('quick.access')}</button>}
+          {review ? <button onClick={() => { endMedia(); void command('review', approval) }}>{t('quick.screenReview')}</button>
+            : (unavailable || problem || paused) && !busy && <button onClick={() => { endMedia(); void command('settings') }}>{t('quick.access')}</button>}
           {unavailable && <button onClick={() => retry(n => n + 1)}>{t('quick.reconnect')}</button>}
         </footer>}
       </div>

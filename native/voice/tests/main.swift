@@ -103,7 +103,7 @@ do {
   precondition(f.requests[1].ends == 1)
   f.requests[1].update(.partial("guess"))
   f.requests[1].update(.failure("no_speech"))
-  precondition(f.output == [["final": "Primera"], ["partial": "guess"], ["partial": ""]])
+  precondition(f.output == [["final": "Primera"], ["partial": "guess"], ["final": ""]])
   precondition(f.result == ["ok"])
 }
 
@@ -136,6 +136,36 @@ do {
 do {
   let f = Fixture()
   for _ in 0..<45 { f.stream.receive(pcm(750, frames: 50)) }
+  precondition(f.output.isEmpty && f.requests[0].ends == 1 && f.result.isEmpty)
+  f.stream.receive(second + pause)
+  f.requests[0].update(.final("Revisa el texto"))
+  f.requests[0].update(.final("late duplicate"))
+  f.requests[1].update(.partial("antes"))
+  f.requests[1].update(.final("antes de enviarlo"))
+  precondition(f.output == [
+    ["partial": "Revisa el texto"], ["partial": "Revisa el texto antes"],
+    ["final": "Revisa el texto antes de enviarlo"]
+  ])
+  f.stream.endInput()
+  precondition(f.result == ["ok"])
+}
+
+do {
+  let f = Fixture()
+  for _ in 0..<30 { f.stream.receive(pcm(750, frames: 50)) }
+  f.stream.receive(pause)
+  precondition(f.requests[0].ends == 1)
+  f.requests[0].update(.final("Terminé"))
+  precondition(f.output.compactMap { $0["final"] } == ["Terminé"])
+  f.stream.receive(first + pause)
+  f.requests[1].update(.final("Otra indicación"))
+  precondition(f.output.last == ["final": "Otra indicación"])
+}
+
+do {
+  let f = Fixture()
+  f.stream.receive(first)
+  f.requests[0].update(.final(String(repeating: "a", count: 8001)))
   precondition(f.output.isEmpty && f.requests[0].cancelled && f.result == ["phrase_too_long"])
 }
 print("Synthetic speech stream checks passed")

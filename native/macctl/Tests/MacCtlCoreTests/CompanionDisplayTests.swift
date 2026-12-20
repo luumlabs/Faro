@@ -58,6 +58,113 @@ final class CompanionDisplayTests: XCTestCase {
         XCTAssertNil(CompanionDisplay.fit(width: 1080, height: 0))
     }
 
+    func testLossOfDisplayLockSwitchAndSleepAlwaysEndTheSession() throws {
+        let request = try XCTUnwrap(CompanionDisplay(args, parentPID: 42))
+        let selected = CGRect(x: -1440, y: 150, width: 1440, height: 900)
+        func active(parent: Int32 = 42, awake: Bool = true, screen: Bool = true,
+                    frame: CGRect? = nil, console: Bool? = true, locked: Bool = false) -> Bool {
+            request.sessionActive(parentPID: parent, active: screen, asleep: !awake, initial: selected,
+                                  current: frame ?? selected, onConsole: console, locked: locked)
+        }
+        XCTAssertTrue(active())
+        XCTAssertFalse(active(parent: 1))
+        XCTAssertFalse(active(awake: false))
+        XCTAssertFalse(active(screen: false))
+        XCTAssertFalse(active(console: nil))
+        XCTAssertFalse(active(console: false))
+        XCTAssertFalse(active(locked: true))
+        XCTAssertFalse(active(frame: selected.offsetBy(dx: 1440, dy: 0)))
+        XCTAssertFalse(active(frame: .zero))
+    }
+
+    func testBrowserPageRequiresAReadingOlderThanTheCapturedPixels() {
+        var fence = CompanionPageFence<String>()
+        let first: Set = ["tabA"]
+        let other: Set = ["tabB"]
+        let both = first.union(other)
+        fence.observe(first, at: 20)
+        XCTAssertFalse(fence.accepts(first, captured: 0, now: 30))
+        XCTAssertFalse(fence.accepts(first, captured: 19, now: 30))
+        XCTAssertFalse(fence.accepts(first, captured: 31, now: 30))
+        XCTAssertTrue(fence.accepts(first, captured: 21, now: 30))
+        XCTAssertFalse(fence.accepts(other, captured: 32, now: 42))
+        XCTAssertFalse(fence.accepts(other, captured: 41, now: 50))
+        XCTAssertTrue(fence.accepts(other, captured: 43, now: 50))
+        XCTAssertFalse(fence.accepts(both, captured: 54, now: 60))
+        XCTAssertFalse(fence.accepts([], captured: 64, now: 70))
+        XCTAssertFalse(fence.accepts([], captured: 64, now: 80))
+        XCTAssertTrue(fence.accepts([], captured: 81, now: 90))
+        let publicPlace = "https://example.com"
+        XCTAssertTrue(CompanionDisplay.confirmsPublicPage(publicPlace, now: publicPlace))
+        XCTAssertFalse(CompanionDisplay.confirmsPublicPage(publicPlace, now: "https://bitwarden.com"))
+        XCTAssertFalse(CompanionDisplay.confirmsPublicPage(publicPlace, now: nil))
+        XCTAssertFalse(CompanionDisplay.confirmsPublicPage("about:logins", now: "about:logins"))
+    }
+
+    func testSlowFreshSampleCannotReplaceNewerStreamPixels() {
+        let frames = LatestDisplayFrame<String>()
+        XCTAssertTrue(frames.replace("new", displayTime: 145))
+        XCTAssertFalse(frames.replace("late", displayTime: 122))
+        XCTAssertEqual(frames.take()?.0, "new")
+        XCTAssertFalse(frames.replace("previous filter", displayTime: 141))
+        XCTAssertNil(frames.take())
+        XCTAssertTrue(frames.replace("fresh", displayTime: 160))
+        XCTAssertEqual(frames.take()?.0, "fresh")
+    }
+
+    func testTransientProtectedProcessesCannotEnterAnyFilterGeneration() throws {
+        let stream = try XCTUnwrap(CompanionDisplay(args, parentPID: 42))
+        func owners(_ apps: [Int32: String], trusted: Bool = true) -> [Int32: String] {
+            stream.allowed(apps.map { AppRecord(name: "", bundleId: $0.value, pid: $0.key) },
+                           ownPID: 34, deny: .standard(env: "org.test.private"), accessibility: trusted)
+        }
+        let original: [Int32: String] = [42: "com.faro.desktop", 34: "com.faro.macctl", 9: "com.apple.TextEdit"]
+        let first = owners(original)
+        XCTAssertEqual(first, [9: "com.apple.TextEdit"])
+        // Both a fast open/close between refreshes and a refresh *while open* exclude the app.
+        for bundle in ["com.apple.Passwords", "com.apple.Passwords.helper", "org.test.private", "com.1password.app",
+                       "com.apple.notificationcenterui", "com.apple.dock", "com.apple.controlcenter", ""] {
+            XCTAssertNil(first[70])
+            XCTAssertEqual(owners(original.merging([70: bundle]) { _, new in new }), first)
+        }
+        var changed = original
+        changed[70] = "com.apple.Safari"
+        XCTAssertNil(owners(changed, trusted: false)[70])
+        XCTAssertEqual(owners(changed)[70], "com.apple.Safari")
+        changed[70] = "com.apple.Passwords"
+        XCTAssertNil(owners(changed)[70])
+        let conflicting = [AppRecord(name: "", bundleId: "com.apple.TextEdit", pid: 9),
+                           AppRecord(name: "", bundleId: "com.apple.Preview", pid: 9)]
+        XCTAssertTrue(stream.allowed(conflicting, ownPID: 34, deny: .standard(env: nil), accessibility: true).isEmpty)
+    }
+
+    func testIdleHeartbeatsSkipFreshInspectionAndARefusalDropsOldPixels() throws {
+        var encoder = CompanionDisplayEncoder(try XCTUnwrap(CompanionDisplay(args, parentPID: 42)))
+        let surfaces = LatestDisplayFrame<CVPixelBuffer>()
+        var inspections = 0
+        surfaces.replace(try fixture("Fixture"), displayTime: 45)
+        let first = try XCTUnwrap(encoder.tick(surfaces, at: 0) { stamp in
+            XCTAssertEqual(stamp, 45)
+            inspections += 1
+        })
+        XCTAssertEqual(encoder.delay(at: 0.1), 0.3, accuracy: 0.0001)
+        for second in 1...60 {
+            XCTAssertEqual(try encoder.tick(surfaces, at: Double(second)) { _ in inspections += 1 }, first)
+        }
+        XCTAssertEqual(inspections, 1)
+        surfaces.replace(try fixture("Do not publish"))
+        XCTAssertThrowsError(try encoder.tick(surfaces, at: 61) { _ in
+            inspections += 1
+            throw CompanionDisplayEncoder.Failure.unusableFrame
+        })
+        XCTAssertEqual(inspections, 2)
+        XCTAssertNil(try encoder.tick(surfaces, at: 62))
+        surfaces.replace(try fixture())
+        XCTAssertNotNil(try encoder.tick(surfaces, at: 63))
+        encoder.invalidate()
+        XCTAssertNil(try encoder.tick(surfaces, at: 65))
+    }
+
     /// The same BGRA surface format as the stream, drawn entirely in memory. No display APIs.
     private func fixture(_ text: String = "", width: Int = 1024, height: Int = 576) throws -> CVPixelBuffer {
         var raw: CVPixelBuffer?

@@ -53,10 +53,18 @@
 .onscreen .os-wave { gap: 2px; height: 28px; }
 .onscreen .os-wave i { width: 2px; border-radius: 3px; background: currentColor; transition: height 60ms linear; }
 .onscreen .os-summary { display: flex; align-items: center; justify-content: space-between; flex: 1; min-width: 0; gap: 8px; padding: 6px 12px; }
+.onscreen .os-caption {
+  padding: 2px 10px 6px;
+  color: var(--ink-soft);
+  font: 400 14px/1.35 var(--sans);
+  overflow-wrap: anywhere;
+  max-height: 46px;
+  overflow: auto;
+}
 .onscreen .os-answer { max-height: 190px; overflow: auto; padding: 6px 10px 10px; overflow-wrap: anywhere; }
 .onscreen .os-answer .prose { font: 400 14px/1.52 var(--sans); }
 .onscreen footer { padding: 8px 8px 0; gap: 8px; color: var(--ink-faint); font-size: 12px; }
-.onscreen footer span { flex: 1; min-width: 0; overflow-wrap: anywhere; max-height: 65px; overflow: auto; }
+.onscreen footer > span { flex: 1; min-width: 0; overflow-wrap: anywhere; max-height: 65px; overflow: auto; }
 .onscreen footer button { flex: none; color: var(--ink); padding: 2px 4px; }
 @media (max-width: 455px) {
   .onscreen .os-mode button { padding-inline: 7px; }
@@ -67,10 +75,16 @@
 .onscreen .os-live i { width: 8px; height: 8px; border: 1.5px solid currentColor; border-radius: 50%; }
 .onscreen .os-live[aria-pressed=true] i { background: #de6141; border-color: #de6141; }
 .onscreen .os-live[aria-pressed=true], .onscreen .os-indicator { background: var(--paper-sunk); }
-.onscreen .os-indicator { font-size: 11px; padding: 4px 8px; }
-.onscreen .os-consent { display: grid; gap: 6px; padding: 8px 10px; font-size: 13px; color: var(--ink-soft); }
+.onscreen .os-indicator { display: flex; gap: 5px; max-width: 46%; font-size: 11px; padding: 4px 8px; }
+.onscreen .os-indicator span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onscreen:has(.os-caption) .os-answer { max-height: 154px; }
+.onscreen .os-consent { max-height: 265px; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px 10px; font-size: 13px; color: var(--ink-soft); }
 .onscreen .os-consent strong { color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
 .onscreen .os-consent div { display: flex; gap: 5px; flex-wrap: wrap; margin-block: 3px; }
+.onscreen .os-consent .os-destination {
+  align-items: center; justify-content: space-between; font-size: 12px; overflow-wrap: anywhere;
+}
+.onscreen .os-destination select { border-radius: 8px; max-width: 100%; background: var(--paper-sunk); color: var(--ink); }
 .onscreen .os-consent button { padding: 7px 11px; }
 .onscreen .os-consent button:first-child { background: var(--ink); color: var(--paper); }
 @media (max-width: 390px) {

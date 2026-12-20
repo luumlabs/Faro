@@ -8,7 +8,9 @@ import type { ProgressNoteOperation } from '../../../shared/task-progress.ts'
 
 export interface ToolContext {
   /** Front window observed on this panel turn. Server-owned, never taken from tool arguments. */
-  companionTarget?: { pid: number; windowId: number }
+  companionTarget?: { pid: number; windowId: number; recheck: () => Promise<void> }
+  /** Also protects steps delayed by a tool queue or an approval. */
+  companionGuard?: () => void
   wakeCapture?: import('../services/attention.ts').WakeCapture
   /** Host-owned activation of the one-shot watch whose news this run is handling. */
   watchOnce?: string

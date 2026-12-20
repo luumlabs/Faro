@@ -37,18 +37,23 @@ async function fixture(t: TestContext, vision = true) {
   const script: (ChatMessage | typeof pending)[] = []
   const helper: { cmd: string; args: any }[] = []
   const window = { app: { pid: 9, name: 'TextEdit', bundleId: 'com.apple.TextEdit' }, windowId: 6, window: 'Proyecto A' }
-  const screen = { shotId: 6, describedId: 6 as number | undefined, currentId: 6, title: 'Crear', currentTitle: 'Proyecto A' }
+  const focused = '[21] TextField "Proyecto"'
+  const pages = ['example.invalid']
+  const screen = { shotId: 6, describedId: 6 as number | undefined, currentId: 6, title: 'Crear', currentTitle: 'Proyecto A',
+    focused, pages, liveId: '12', beforeDispatch: undefined as (() => void) | undefined }
   class Engine extends MacEngine {
     constructor() { super(() => undefined) }
     override async call<T>(cmd: string, args: any = {}): Promise<T> {
       helper.push({ cmd, args })
       if (cmd === 'state') {
         if (args.screenshot) writeFileSync(args.out, PNG)
-        return { ...window, ...(args.max === 20 ? { windowId: screen.currentId, window: screen.currentTitle } : {}), text: '[12] Button "Crear" desc="Documento [35]"', windows: [{ title: 'Secreto de fondo' }], ...(args.screenshot ? {
+        if (args.max === 20) screen.beforeDispatch?.()
+        return { ...window, focused, pages, ...(args.max === 20 ? { windowId: screen.currentId, window: screen.currentTitle,
+          focused: screen.focused, pages: screen.pages } : {}), text: '[12] Button "Crear" desc="Documento [35]"', windows: [{ title: 'Secreto de fondo' }], ...(args.screenshot ? {
           screenshot: { path: args.out, windowId: screen.shotId, width: 840, height: 600, scale: 2, scaleY: 1.5, origin: { x: -800, y: 100 } },
         } : {}) } as T
       }
-      if (cmd === 'describe') return { ...window, windowId: screen.describedId, id: '12', role: 'AXButton', window: screen.currentTitle, title: screen.title, label: 'Documento [35]', elementFrame: { x: -600, y: 200, w: 52, h: 24 } } as T
+      if (cmd === 'describe') return { ...window, windowId: screen.describedId, id: args.app === String(window.app.pid) ? screen.liveId : '12', role: 'AXButton', window: screen.currentTitle, title: screen.title, label: 'Documento [35]', elementFrame: { x: -600, y: 200, w: 52, h: 24 } } as T
       if (cmd === 'act') return { ok: true, steps: [{ action: 'click', route: 'ax', element: '[12] Button "Crear"' }], state: { ...window, text: '[12] Button "Crear"' } } as T
       if (cmd === 'open') return { ...window.app, active: true } as T
       if (cmd === 'config') return {} as T
@@ -89,7 +94,7 @@ async function fixture(t: TestContext, vision = true) {
   const http = async (path: string, body?: unknown, token = ADMIN, method = body ? 'POST' : 'GET', status = 200, mainProof = MAIN_PROOF) => {
     const r = await localFetch('http://127.0.0.1:' + port + '/api/' + path, {
       method, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json',
-        ...(mainProof && path.startsWith('companion/') ? { 'x-faro-companion': mainProof } : {}) }, body: body ? JSON.stringify(body) : undefined,
+        ...(mainProof && (path.startsWith('companion/') || (method === 'POST' && path.endsWith('/messages'))) ? { 'x-faro-companion': mainProof } : {}) }, body: body ? JSON.stringify(body) : undefined,
     })
     const data: any = await r.json()
     assert.equal(r.status, status, path + ' ' + JSON.stringify(data))
@@ -109,6 +114,21 @@ async function fixture(t: TestContext, vision = true) {
   const done = () => until(() => !app.runtime.isRunning(id))
   return { app, agent, main, requests, helper, script, id, phone, http, path, send, done, connect, screen, window }
 }
+
+test('a desktop renderer cannot post, change mode or steer a panel through ordinary chat routes', async t => {
+  const f = await fixture(t)
+  for (const proof of ['', 'wrong']) {
+    for (const companion of ['guide', 'act'])
+      await f.http(f.path + '/messages', { text: 'Mira', companion }, ADMIN, 'POST', 403, proof)
+  }
+  await f.http(f.path + '/queue/fake/steer', {}, ADMIN, 'POST', 409)
+  await f.http(f.path + '/queue/fake', undefined, ADMIN, 'DELETE', 409)
+  await f.http(f.path + '/retry', {}, ADMIN, 'POST', 409)
+  await f.http(f.path, { title: 'Fake' }, ADMIN, 'PATCH', 409)
+  await f.http(f.path + '/stop', {}, ADMIN, 'POST', 200, '')
+  assert.equal(f.app.conversations.messages(f.id).length, 0)
+  assert.equal(f.requests.length, 0)
+})
 
 test('private guide reads only the front window, converts Retina coordinates and cannot acquire action tools', async t => {
   const f = await fixture(t)
@@ -148,6 +168,8 @@ test('private guide reads only the front window, converts Retina coordinates and
   assert.equal(f.app.conversations.messages(f.main).length, 0)
   await f.http(f.path, undefined, ADMIN, 'DELETE')
   assert.throws(() => f.app.conversations.get(f.id))
+  const late = f.app.activity.add(f.agent.id, 'action', 'LATE_PRIVATE_MARK', { conversationId: f.id })
+  assert.ok(!f.app.activity.list().some(a => a.id === late.id))
 })
 
 test('non-vision guide uses an observed AX reference and does not guess unobserved controls', async t => {
@@ -304,6 +326,48 @@ test('changing document or button text invalidates a still-numbered window or co
   assert.ok(!f.helper.some(c => c.cmd === 'act'))
 })
 
+test('coordinates, browser pages, keyboard focus and one-action limits are rechecked before native dispatch', async t => {
+  const f = await fixture(t)
+  const run = async (step: ReturnType<typeof call>) => {
+    f.script.push(reply(call('mac_ui')), reply(step))
+    await f.send('act')
+    await f.done()
+  }
+  const at = () => click({ element: undefined, x: 200, y: 50 })
+  f.screen.pages = ['other.invalid']
+  await run(click())
+  f.screen.pages = ['example.invalid']
+  f.screen.title = 'Eliminar'
+  await run(at())
+  f.screen.title = 'Crear'
+  f.screen.liveId = '14'
+  await run(at())
+  f.screen.liveId = '12'
+  f.screen.focused = '[22] TextField "Otro"'
+  await run(call('mac_keyboard', { text: 'abc' }))
+  f.screen.focused = '[21] TextField "Proyecto"'
+  await run(call('mac_keyboard', { text: 'abc', combo: 'Return' }))
+  await run(call('mac_keyboard', { combo: 'Return', repeat: 2 }))
+  assert.ok(!f.helper.some(c => c.cmd === 'act'))
+  await run(at())
+  await run(call('mac_keyboard', { text: 'abc' }))
+  assert.deepEqual(f.helper.filter(c => c.cmd === 'act').map(c => c.args.steps[0].action), ['click', 'type'])
+})
+
+test('a new Never rule during the last window check cancels an already judged click', async t => {
+  const f = await fixture(t)
+  let changed = false
+  f.screen.beforeDispatch = () => {
+    changed = true
+    f.app.policy.addRule({ agentId: null, category: 'mac', tool: 'mac_click', conditions: {}, effect: 'deny', note: 'Nunca' })
+  }
+  f.script.push(reply(call('mac_ui')), reply(click()))
+  await f.send('act')
+  await f.done()
+  assert.ok(changed)
+  assert.ok(!f.helper.some(c => c.cmd === 'act'))
+})
+
 test('the panel does not inherit reminders and deletion releases private per-session history', async t => {
   const f = await fixture(t)
   f.app.db.insert('checks', {
@@ -360,6 +424,7 @@ test('only a private desktop stream can supply a fresh monitor image; mac_ui out
   assert.deepEqual(await f.upload({ token, ...picture }), { ok: false, waiting: true })
   f.power()
   await f.upload({ ...picture }, 409)
+  assert.deepEqual(await f.upload({ token, unchanged: true }), { ok: false })
   await f.upload({ token, ...picture, width: 2 }, 400)
   await f.upload({ token, ...picture, jpeg: PNG.toString('base64') }, 400)
   await f.upload({ token, ...picture, text: 'Other' }, 400)
@@ -425,6 +490,7 @@ test('lock, suspend, stop, token rotation, provider changes and deletion each re
   await f.upload({ token: first.token, ...picture }, 409)
   await f.upload({ token: first.token }) // A delayed close must not touch the replacement.
   await f.upload(second)
+  assert.deepEqual(await f.upload({ token: second.token, unchanged: true }), { ok: true })
   f.power(true)
   await f.http(f.mediaPath + '/media', undefined, ADMIN, 'GET', 409)
   f.power()
@@ -441,12 +507,90 @@ test('lock, suspend, stop, token rotation, provider changes and deletion each re
   assert.ok(!f.requests.at(-1)!.messages.some(m => m.images))
   const fifth = await next()
   f.app.db.run("UPDATE agents SET model = 'another-fake' WHERE id = ?", f.agent.id)
+  const invalid = await f.upload({ token: fifth.token, unchanged: true }, 409)
+  assert.equal(invalid.code, 'companion_destination_changed')
   await f.upload(fifth, 409)
   f.app.db.run("UPDATE agents SET model = 'fake' WHERE id = ?", f.agent.id)
-  const sixth = await next()
-  await f.http(f.path, undefined, ADMIN, 'DELETE')
-  await f.upload(sixth, 409)
-  await f.http(f.mediaPath + '/media', undefined, ADMIN, 'GET', 409)
+  assert.equal((await f.http(f.mediaPath + '/media', undefined, ADMIN, 'GET', 409)).code, invalid.code)
+  assert.equal((await f.http(f.path + '/messages', { companion: 'guide', text: 'Mira' }, ADMIN, 'POST', 409)).code, invalid.code)
+  const { id } = await f.http('companion/sessions', {})
+  const newRoom = 'companion/sessions/' + id
+  const { token } = await f.http(newRoom + '/media')
+  await f.http(newRoom + '/frame', { token, ...picture })
+  await f.http('conversations/' + id, undefined, ADMIN, 'DELETE')
+  await f.http(newRoom + '/frame', { token, ...picture }, ADMIN, 'POST', 409)
+  await f.http(newRoom + '/media', undefined, ADMIN, 'GET', 409)
+})
+
+test('a provider error echoing private OCR stays out of chat, run events and the database', async t => {
+  const f = await streamFixture(t, false)
+  const events = await f.connect()
+  f.power()
+  const { token } = await f.media()
+  const text = 'PRIVATE_OCR_EXAMPLE'
+  await f.upload({ token, width: 800, height: 600, text })
+  f.script.push(async () => { throw Object.assign(new Error('Request rejected: ' + text), { status: 422 }) })
+  await f.send('guide')
+  await f.done()
+  await until(() => events.some(e => e.type === 'run.finished'))
+  assert.ok(f.requests[0]!.messages.at(-1)!.content.includes(text))
+  const history = JSON.stringify(f.app.db.all('SELECT * FROM messages'))
+  assert.match(history, /HTTP 422/)
+  assert.ok(!history.includes(text))
+  assert.ok(!JSON.stringify(events).includes(text))
+})
+
+test('an address or key change during provider admission blocks a pending mac_ui picture and its AX context', async t => {
+  const f = await fixture(t)
+  let setup = 0
+  t.mock.method(f.app.providers, 'setup', () => setup)
+  t.mock.method(f.app.providers, 'price', async () => {
+    if (f.helper.some(c => c.args.screenshot)) setup++
+    return undefined
+  })
+  f.script.push(reply(call('mac_ui')), reply(click()))
+  await f.send('act')
+  await f.done()
+  assert.ok(f.helper.some(c => c.args.screenshot))
+  assert.equal(f.requests.length, 1)
+  assert.ok(!f.requests.some(r => r.messages.some(m => m.images || m.content.includes('Crear'))))
+  assert.ok(!f.helper.some(c => c.cmd === 'act'))
+  assert.throws(() => f.requests[0]!.beforeSend!())
+  const response = await f.http(f.path + '/messages', { companion: 'act', text: 'Mira' }, ADMIN, 'POST', 409)
+  assert.equal(response.code, 'companion_destination_changed')
+})
+
+test('a quick lock cancels the model and prevents a previous instruction from reviving on unlock', async t => {
+  const f = await streamFixture(t)
+  f.power()
+  f.script.push(pending)
+  await f.send('act')
+  await until(() => f.requests.length > 0)
+  f.power(true)
+  f.power()
+  await f.done()
+  assert.equal(f.requests[0]!.signal?.aborted, true)
+  assert.throws(() => f.requests[0]!.beforeSend!())
+  await f.send('guide')
+  await f.done()
+  assert.equal(f.requests.length, 2)
+})
+
+test('a model change cancels pending actions without waiting for the next frame or approval', async t => {
+  const f = await fixture(t)
+  f.app.db.setSetting('autonomy', 'ask')
+  f.app.policy.addRule({ agentId: null, category: 'mac', tool: '*', conditions: {}, effect: 'ask', note: 'Confirmar' })
+  f.script.push(reply(open()))
+  await f.send('act')
+  await f.done()
+  const approval = f.app.approvals.list('pending')[0]!
+  assert.ok(approval)
+  f.app.agents.update(f.agent.id, { model: 'another-fake' })
+  assert.equal(f.app.approvals.get(approval.id).status, 'expired')
+  f.app.agents.update(f.agent.id, { model: 'fake' })
+  assert.ok(!f.helper.some(c => c.cmd === 'open'))
+  const response = await f.http(f.path + '/messages', { companion: 'act', text: 'Mira' }, ADMIN, 'POST', 409)
+  assert.equal(response.code, 'companion_destination_changed')
 })
 
 test('a monitor reading expires after three seconds, including while waiting at a provider boundary', async t => {
@@ -459,6 +603,7 @@ test('a monitor reading expires after three seconds, including while waiting at 
   const check = f.requests.at(-1)!.beforeSend!
   check()
   await new Promise(r => setTimeout(r, 3050))
+  assert.deepEqual(await f.upload({ token, unchanged: true }), { ok: false })
   assert.throws(check)
   await f.send('guide')
   await f.done()
@@ -523,6 +668,7 @@ test('the latest reading is chosen after provider admission, and duplicate heart
   assert.match(f.requests[0]!.messages.at(-1)!.content, /AFTER_QUEUE/)
   assert.doesNotMatch(JSON.stringify(f.requests[0]!.messages), /BEFORE_QUEUE/)
   await put('AFTER_QUEUE')
+  assert.deepEqual(await f.upload({ token, unchanged: true }), { ok: true })
   const check = f.requests[0]!.beforeSend!
   check()
   await f.http(f.path + '/stop', {})
@@ -543,7 +689,7 @@ test('only Electron main can mint a Gemini grant, without exposing the provider 
     sent.push({ url, options })
     if (failure === 'http') return new Response(fakeKey, { status: 403 })
     if (failure === 'format') return Response.json({ name: 'https://fake.invalid/' + fakeKey })
-    if (failure === 'late') f.app.runtime.stop(f.id)
+    if (failure === 'late') f.app.runtime.stop(googleId)
     return Response.json({ name: issued, secret: fakeKey })
   })
   t.mock.method(f.app.providers, 'modelInfo', async () => ({ id: 'demo', vision: true }))
@@ -555,18 +701,23 @@ test('only Electron main can mint a Gemini grant, without exposing the provider 
     return { apiKey: fakeKey, baseUrl: 'https://example.invalid', extra: oauth ? { accessToken: 'mock-oauth' } : {} }
   })
   f.app.db.run("UPDATE agents SET provider = 'google', model = 'demo' WHERE id = ?", f.agent.id)
-  const live = f.mediaPath + '/live'
+  // The previous panel belonged to the fake provider, even before its first turn.
+  const closed = await f.http(f.mediaPath + '/media', undefined, ADMIN, 'GET', 409)
+  assert.equal(closed.code, 'companion_destination_changed')
+  const { id: googleId } = await f.http('companion/sessions', {})
+  const path = 'companion/sessions/' + googleId
+  const live = path + '/live'
   await f.http('companion/sessions', {}, ADMIN, 'POST', 403, '')
-  await f.http(f.mediaPath + '/media', undefined, ADMIN, 'GET', 403, '')
-  await f.http(f.mediaPath + '/media', undefined, ADMIN, 'GET', 403, 'invalid-proof')
+  await f.http(path + '/media', undefined, ADMIN, 'GET', 403, '')
+  await f.http(path + '/media', undefined, ADMIN, 'GET', 403, 'invalid-proof')
   assert.equal(keyReads, 0)
   oauth = true
-  const denied = await f.media()
+  const denied = await f.http(path + '/media')
   assert.equal(denied.gemini, false)
   await f.http(live, { token: denied.token }, ADMIN, 'POST', 409)
   assert.equal(keyReads, 0)
   oauth = false
-  const { token, gemini } = await f.media()
+  const { token, gemini } = await f.http(path + '/media')
   assert.equal(gemini, true)
   const prior = keyReads
   await f.http(live, { token }, f.phone, 'POST', 403)
@@ -598,5 +749,6 @@ test('only Electron main can mint a Gemini grant, without exposing the provider 
   await f.http(live, { token }, ADMIN, 'POST', 409)
   assert.equal(keyReads, stopped)
   assert.equal(sent.length, 4)
+  assert.equal(sent.at(-1)!.options.signal?.aborted, true)
   assert.ok(!JSON.stringify(f.app.db.all('SELECT * FROM messages')).includes(issued))
 })

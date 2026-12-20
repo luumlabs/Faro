@@ -177,7 +177,7 @@ export class Recorder {
       const level = Math.sqrt(sum / Math.ceil(data.length / 8))
       this.take.append(data, level)
       if (this.ended) return
-      if (takeIsFull(this.take.inputSamples, rate, room)) {
+      if (!this.streaming && takeIsFull(this.take.inputSamples, rate, room)) {
         this.full = true
         queueMicrotask(() => { if (!this.ended) onFull() })
       }

@@ -136,3 +136,35 @@ test('no queued guesses or late answers on abort, screen lock, Stop or deletion'
   }
   await f.send({ start: true }, 409)
 })
+
+test('the resident recognizer renews on valid speech and is reaped only after sustained inactivity', boxed, async t => {
+  const f = await fixture(t)
+  writeFileSync(f.weights, 'ok')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    assert.deepEqual(await f.direct({ start: true }), { ready: true })
+    // Cross the original deadline twice on the same microphone key, without sleeping in this test.
+    for (let i = 0; i < 3; i++) {
+      t.mock.timers.tick(7 * 60_000)
+      const reply = await f.direct({ pcm: pcm(24), final: i === 2 })
+      assert.ok('text' in reply && reply.text?.endsWith('/12288'))
+    }
+    t.mock.timers.tick(9 * 60_000 + 1)
+    await assert.rejects(f.direct({ pcm: pcm(12), final: true }), { status: 409 })
+  } finally { t.mock.timers.reset() }
+})
+
+test('muting during cold start and a delayed stop cannot revive or cancel another mic', boxed, async t => {
+  const f = await fixture(t)
+  writeFileSync(f.weights, 'ok')
+  const pending = assert.rejects(f.direct({ start: true }), { status: 409 })
+  await f.direct({ stop: true })
+  const replacement = randomUUID()
+  assert.deepEqual(await f.direct({ key: replacement, start: true }), { ready: true })
+  await pending
+  await f.direct({ stop: true })
+  await assert.rejects(f.direct({ pcm: pcm(8), final: true }), { status: 409 })
+  const reply = await f.direct({ key: replacement, pcm: pcm(8), final: true })
+  assert.ok('text' in reply && reply.text?.endsWith('/4096'))
+  await f.direct({ key: replacement, stop: true })
+})

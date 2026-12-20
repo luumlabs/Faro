@@ -26,6 +26,8 @@ final class CompanionSpeech {
   private var request: SpeechInput?
   private var generation = 0
   private var partial = ""
+  private var prefix = ""
+  private var rotating = false
   private var quiet = 0
   private var frames = 0
   private var finishing = false
@@ -60,6 +62,7 @@ final class CompanionSpeech {
     before.removeAll()
     bytes.removeAll()
     partial = ""
+    prefix = ""
     finish(code)
   }
 
@@ -78,9 +81,21 @@ final class CompanionSpeech {
         frames += 1
         quiet = audible ? 0 : quiet + 1
         if quiet >= 26 { endPhrase() } // 520 ms
-        // Never dispatch the first half of a long, unbroken instruction as a complete command.
-        else if frames >= 45 * 50 { return stop("phrase_too_long") }
+        // Renew the recognizer inside a long instruction. Prefer a natural break, well before
+        // the single-task limit. A final from this request is still only part of the phrase.
+        else if (frames >= 30 * 50 && quiet >= 6) || frames >= 45 * 50 { endPhrase(rotate: true) }
       } else {
+        // A short break at a rotation may turn out to be the end of the phrase after all.
+        if !prefix.isEmpty {
+          quiet = audible ? 0 : quiet + 1
+          if quiet >= 26 {
+            send(["final": prefix])
+            prefix = ""
+            partial = ""
+            before.removeAll(keepingCapacity: true)
+            continue
+          }
+        }
         before.append((samples, audible))
         if before.count > 20 { before.removeFirst() }
         // Ignore isolated clicks. Retain 200 ms of lead-in before the onset window.
@@ -97,12 +112,16 @@ final class CompanionSpeech {
     }
     if eof && !finishing && !stopped {
       if request != nil { endPhrase() }
-      else { stop(nil) }
+      else {
+        if !prefix.isEmpty { send(["final": prefix]) }
+        stop(nil)
+      }
     }
   }
 
-  private func endPhrase() {
+  private func endPhrase(rotate: Bool = false) {
     finishing = true
+    rotating = rotate
     let id = generation
     request?.endAudio()
     // Never promote a guess to a command on timeout. Keep the stream alive after EOF until the final.
@@ -114,25 +133,45 @@ final class CompanionSpeech {
   private func receive(_ update: SpeechUpdate, id: Int) {
     guard !stopped, request != nil, id == generation else { return }
     switch update {
-    case .partial(let text):
+    case .partial(let piece):
+      let text = joined(piece)
+      guard text.utf16.count <= 8000 else { return stop("phrase_too_long") }
       if text != partial {
         partial = text
         send(["partial": text])
       }
       return
     case .final(let text):
-      let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !result.isEmpty { send(["final": result]) }
-      else if !partial.isEmpty { send(["partial": ""]) }
+      if !prefix.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return stop("recognition_failed")
+      }
+      let result = joined(text)
+      guard result.utf16.count <= 8000 else { return stop("phrase_too_long") }
+      if rotating {
+        prefix = result
+        if result != partial { send(["partial": result]) }
+      } else {
+        if !result.isEmpty { send(["final": result]) }
+        else if !partial.isEmpty { send(["final": ""]) }
+        prefix = ""
+      }
     case .failure("no_speech"):
-      if !partial.isEmpty { send(["partial": ""]) }
+      // Clear the pending interruption too. A later phrase needs its own chance to stop an action.
+      if !partial.isEmpty { send(["final": ""]) }
+      prefix = ""
     case .failure(let code):
       return stop(code)
     }
     request = nil
-    partial = ""
+    partial = prefix
     finishing = false
     drain()
+  }
+
+  private func joined(_ piece: String) -> String {
+    let text = piece.trimmingCharacters(in: .whitespacesAndNewlines)
+    if prefix.isEmpty { return text }
+    return text.isEmpty ? prefix : prefix + " " + text
   }
 }
 

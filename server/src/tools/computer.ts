@@ -1409,14 +1409,22 @@ async function callIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Reco
   }
   // A stop can land while a handoff ends or protected access is being checked.
   ctx.signal?.throwIfAborted()
-  if (isCompanion(ctx.conversationId) && (cmd === 'act' || cmd === 'open') && ctx.waitsBehind?.() === 'her') throw frontChanged()
+  if (isCompanion(ctx.conversationId)) {
+    ctx.companionGuard?.()
+    if ((cmd === 'act' || cmd === 'open') && (ctx.waitsBehind?.() === 'her' || ctx.grant?.current?.() === false)) throw frontChanged()
+  }
   const staleStep = staleNumber(ctx, served, cmd, args)
   if (staleStep !== undefined) throw new EngineError('the helper restarted since the elements were read', 'ref_not_found', staleStep, undefined, { restarted: true })
   try {
     const r = await e.call<T>(cmd, args, timeoutMs)
-    if (isCompanion(ctx.conversationId) && ctx.signal?.aborted) {
-      dropShotFile(args)
-      ctx.signal.throwIfAborted()
+    if (isCompanion(ctx.conversationId)) {
+      try {
+        ctx.signal?.throwIfAborted()
+        ctx.companionGuard?.()
+      } catch (error) {
+        dropShotFile(args)
+        throw error
+      }
     }
     // A passive read (words noted for her codes while something else is pictured) is not the app the conversation moved to.
     if (!passive) noteApp(ctx, args, r)
@@ -1524,6 +1532,8 @@ async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unk
     if (active.held && !waitingHandoff) {
       throw new ToolError('Tu persona tiene el control de la Mac desde el chat. Espera a que lo devuelva.')
     }
+    // Waiting for the Mac or for someone to finish a handoff can outlive the window we observed.
+    if (cmd === 'act' && ctx.companionTarget) await ctx.companionTarget.recheck()
     const r = await callIn<T>(ctx, e, cmd, { ...args, session: ctx.runId, agent: ctx.agent.name }, timeoutMs)
     if (cmd === 'act') noteMacAccess(true)
     return r
@@ -2358,9 +2368,10 @@ export async function judge(ctx: ToolContext, tool: string, appIn: string | unde
     let d: Described | undefined
     if (s.element !== undefined || (s.x !== undefined && s.y !== undefined)) {
       d = await reading<Described>(ctx, 'describe', { ...(appArg ? { app: appArg } : {}), element: s.element, x: s.x, y: s.y }, 10_000).catch(() => undefined)
-      if (d && s.element !== undefined) {
-        rememberAxDescribed(ctx, d, s.element, appKey)
-        if (steps.length === 1 && declared && typeof declared === 'object') judgedElement.set(declared, d)
+      if (d && s.element !== undefined) rememberAxDescribed(ctx, d, s.element, appKey)
+      if (d && steps.length === 1 && declared && typeof declared === 'object') {
+        // A second description after approval must not overwrite the original coordinate target.
+        if (isCompanion(ctx.conversationId) ? !judgedElement.has(declared) : s.element !== undefined) judgedElement.set(declared, d)
       }
     }
     const { label, line } = saidOf(ctx, d)
@@ -3557,6 +3568,8 @@ type FrontView = {
   name: string
   bundleId?: string
   window?: string
+  focused?: string
+  pages?: string[]
   elements: Map<number, ParsedAxNode>
   pixels?: { width: number; height: number }
   frame?: { x: number; y: number; w: number; h: number }
@@ -3570,10 +3583,11 @@ function observedPoint(view: FrontView, x: unknown, y: unknown) {
 }
 
 /** A describe can resolve an old window of the same process. Check the active window separately. */
-async function checkFront(ctx: ToolContext, view: FrontView) {
+async function checkFront(ctx: ToolContext, view: FrontView, keepFocus = false) {
   const current = await reading<any>(ctx, 'state', { frontOnly: true, frontPid: view.pid, full: true, max: 20, quiet: true })
   ctx.signal.throwIfAborted()
-  if (current?.app?.pid !== view.pid || !sameWindowIdentity(view, current) ||
+  if (current?.app?.pid !== view.pid || !sameWindowIdentity(view, current) || view.window !== current.window ||
+      (keepFocus && view.focused !== current.focused) || JSON.stringify(view.pages) !== JSON.stringify(current.pages) ||
       current.locked || current.vault || onVault(current.pages) || ctx.waitsBehind?.() === 'her') throw frontChanged()
   const f = view.frame
   if (f && (current.frame?.x !== f.x || current.frame.y !== f.y || current.frame.w !== f.w || current.frame.h !== f.h)) throw frontChanged()
@@ -3586,11 +3600,13 @@ async function frontControl(ctx: ToolContext, view: FrontView, at: Marker) {
   }>(ctx, 'describe', { app: String(view.pid), ...(at.element === undefined ? { x: at.x, y: at.y } : { element: at.element }) })
   ctx.signal.throwIfAborted()
   if (ctx.waitsBehind?.() === 'her' || live.app?.pid !== view.pid || !sameWindowIdentity(view, live) || onVault(live.pages)) throw frontChanged()
-  if (at.element !== undefined) {
-    const seen = view.elements.get(at.element)
+  // A coordinate can also resolve to a numbered control. A changed title or role makes it stale too.
+  const element = at.element ?? Number(live.id)
+  if (at.element !== undefined || view.elements.has(element)) {
+    const seen = view.elements.get(element)
     const now = live.line ? parseStateLines(live.line)[0] : undefined
     const title = now?.title ?? (live.title || live.label || (canonRole(live.role) === 'StaticText' ? live.value : undefined))
-    if (!seen || String(live.id) !== String(at.element) || seen.role !== canonRole(live.role) ||
+    if (!seen || String(live.id) !== String(element) || seen.role !== canonRole(live.role) ||
         seen.title !== title || (seen.subrole && seen.subrole !== canonRole(live.subrole)) ||
         (seen.label && seen.label !== live.label) || (seen.identifier && seen.identifier !== live.identifier)) throw frontChanged()
   }
@@ -3605,6 +3621,8 @@ function checkPanelStep(tool: string, args: any, view: FrontView): Marker {
   // Bind even an omitted app. The same args object is retained across judgement, approval and execution.
   args.app = view.bundleId || view.name
   if (args.screenshot || args.window !== undefined) throw frontChanged()
+  if (tool === 'mac_keyboard' && ((args.text && args.combo) || (args.repeat !== undefined && args.repeat !== 1)))
+    throw new ToolError('Escribe el texto o pulsa un atajo una vez. Vuelve a leer la ventana antes de pulsar otra tecla.')
   if (tool === 'mac_actions') {
     if (!Array.isArray(args.steps) || args.steps.length !== 1 || !panelSteps.includes(args.steps[0]?.action))
       throw new ToolError('Usa un solo paso de arrastre, selección, foco o acción secundaria. Para ver la ventana usa mac_ui.')
@@ -3614,6 +3632,7 @@ function checkPanelStep(tool: string, args: any, view: FrontView): Marker {
   if (element !== undefined && (!view.elements.has(element) || x !== undefined || y !== undefined)) throw frontChanged()
   if (x !== undefined || y !== undefined) observedPoint(view, x, y)
   if (tool === 'mac_actions' && step.action === 'drag') {
+    if (element !== undefined || x !== undefined) throw frontChanged()
     observedPoint(view, step.from_x, step.from_y)
     observedPoint(view, step.to_x, step.to_y)
   } else if (tool === 'mac_actions' && element === undefined) throw frontChanged()
@@ -3650,7 +3669,8 @@ export function companionMacTools(available: Tool[], options: CompanionOptions, 
         const shot = st.screenshot
         target = {
           pid: st.app.pid, windowId: st.windowId, name: st.app.name, bundleId: st.app.bundleId, frame: st.frame,
-          window: st.window, elements: new Map(parseStateLines(st.text).filter(n => !n.removed).map(n => [n.id, n])),
+          window: st.window, focused: st.focused, pages: st.pages,
+          elements: new Map(parseStateLines(st.text).filter(n => !n.removed).map(n => [n.id, n])),
           ...(result.images && shot?.origin && shot.scale > 0 ? { pixels: { width: shot.width, height: shot.height } } : {}),
         }
       }
@@ -3707,6 +3727,9 @@ export function companionMacTools(available: Tool[], options: CompanionOptions, 
     const items = { ...MAC_STEP_SCHEMA, properties: { ...MAC_STEP_SCHEMA.properties, action: str('Acción', { enum: panelSteps }) } }
     tools.push({
       ...tool,
+      ...(tool.name === 'mac_keyboard' ? {
+        description: 'Escribe text donde está el cursor o en element, o pulsa combo una sola vez (no ambos). Para enviar texto, léelo con mac_ui antes de pulsar Return.',
+      } : {}),
       ...(tool.name === 'mac_actions' ? {
         description: 'Un solo paso de arrastre, selección, foco o acción secundaria en la ventana al frente.',
         parameters: obj({ app: appParam, steps: { type: 'array', minItems: 1, maxItems: 1, items }, ...effectParams() }, ['steps', 'efecto', 'para_que']),
@@ -3723,10 +3746,23 @@ export function companionMacTools(available: Tool[], options: CompanionOptions, 
         if (!view || judged.get(args) !== view) throw frontChanged()
         target = undefined
         const step = checkPanelStep(tool.name, args, view)
-        await checkFront(ctx, view)
-        if (step.element !== undefined) await frontControl(ctx, view, step)
-        else if (step.x !== undefined) await frontControl(ctx, view, toScreen(ctx, args.app, step.x, step.y!))
-        return tool.run(args, { ...ctx, companionTarget: { pid: view.pid, windowId: view.windowId } })
+        const recheck = async () => {
+          await checkFront(ctx, view, step.element === undefined && step.x === undefined)
+          if (step.element !== undefined) await frontControl(ctx, view, step)
+          else if (step.x !== undefined) {
+            const live = await frontControl(ctx, view, toScreen(ctx, args.app, step.x, step.y!))
+            if (tool.name === 'mac_click') {
+              const before = judgedElement.get(args)
+              if (!before?.id || before.id !== live.id || !sameWindowIdentity(before, live) || before.title !== live.title ||
+                  before.role !== live.role || before.label !== live.label || before.identifier !== live.identifier) throw frontChanged()
+            }
+          } else if (tool.name === 'mac_actions') {
+            const drag = args.steps[0]
+            await frontControl(ctx, view, toScreen(ctx, args.app, drag.from_x, drag.from_y))
+            await frontControl(ctx, view, toScreen(ctx, args.app, drag.to_x, drag.to_y))
+          }
+        }
+        return tool.run(args, { ...ctx, companionTarget: { pid: view.pid, windowId: view.windowId, recheck } })
       },
     })
   }

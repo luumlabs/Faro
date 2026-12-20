@@ -1,4 +1,5 @@
 import { LocalPartials } from './companion-partials.ts'
+import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { GeminiStream, type SpeechEvent } from './companion-gemini.ts'
@@ -9,7 +10,7 @@ interface Helper {
   write(pcm: Buffer): boolean
   stop(): void
 }
-type StartHelper = (kind: 'video' | 'speech', args: string[], receive: (msg: any) => void, exit: () => void) => Helper
+type StartHelper = (kind: 'video' | 'speech', args: string[], receive: (msg: any) => void, exit: (code?: number) => void) => Helper
 
 /** stdout is read only from the signed, bundled helpers. No frames in the renderer, logs or history. */
 export function mediaHelper(video: string, speech: string, data: string): StartHelper {
@@ -30,7 +31,7 @@ export function mediaHelper(video: string, speech: string, data: string): StartH
     child.stdin.on('error', fail)
     child.stdout.on('error', fail)
     child.on('error', fail)
-    child.once('exit', fail)
+    child.once('exit', code => { if (!done) { stop(); exit(code ?? undefined) } })
     lines.on('line', line => {
       if (done) return
       if (line.length > 3_000_000) return fail()
@@ -45,11 +46,11 @@ export function mediaHelper(video: string, speech: string, data: string): StartH
 }
 
 type Display = {
-  key: string; setup: MediaSetup; helper?: Helper; sending?: boolean; clock?: NodeJS.Timeout
-  active: boolean; remote: boolean; last: number
+  key: string; setup: MediaSetup; display: number; helper?: Helper; sending?: boolean; clock?: NodeJS.Timeout
+  active: boolean; remote: boolean; last: number; digest?: string
 }
 type Mic = { key: string; helper?: Helper; remote?: GeminiStream; local?: LocalPartials; timer?: NodeJS.Timeout; running: boolean; guide: boolean }
-type Msg = { key: string } & (SpeechEvent | { video: 'ready' | 'failed' } | { voice: 'ready' | 'failed' | 'fallback' })
+type Msg = { key: string } & (SpeechEvent | { video: 'ready' | 'failed' | 'denied' } | { voice: 'ready' | 'failed' | 'fallback' | 'idle' })
 
 const valid = (key: unknown): key is string => typeof key === 'string' && /^[a-z0-9-]{8,64}$/i.test(key)
 
@@ -59,7 +60,7 @@ export class CompanionMedia {
   private call: Call
   private emit: (msg: Msg) => void
   private helper: StartHelper
-  private offer?: MediaSetup & { display: number }
+  private offer?: MediaSetup & { display: number; choices: number[] }
   private revision = 0
   private display?: Display
   private mic?: Mic
@@ -75,47 +76,57 @@ export class CompanionMedia {
     void this.call('POST', this.root + '/frame', { token }).catch(() => {})
   }
 
-  async prepare(display: number) {
+  uses(display: number) {
+    return this.display?.display === display || !!this.offer?.choices.includes(display)
+  }
+
+  async prepare(display: number, choices: number[] = [display]) {
     this.end()
     const generation = this.revision
     const cfg: MediaSetup = await this.call('GET', this.root + '/media')
     if (generation !== this.revision) { this.revoke(cfg.token); return }
-    this.offer = { ...cfg, display }
+    this.offer = { ...cfg, display, choices }
     return { vision: cfg.vision, provider: cfg.provider, model: cfg.model, gemini: cfg.vision && cfg.gemini }
   }
 
-  video(key: string, remote: boolean) {
+  video(key: string, remote: boolean, display = this.offer?.display) {
     const cfg = this.offer
-    if (!cfg || !valid(key) || this.display || (remote && !(cfg.vision && cfg.gemini))) throw new Error('screen_not_ready')
+    if (!cfg || display === undefined || !cfg.choices.includes(display) || !valid(key) || this.display || (remote && !(cfg.vision && cfg.gemini))) throw new Error('screen_not_ready')
     this.offer = undefined
-    const d: Display = { key, setup: cfg, active: false, remote, last: 0 }
+    const d: Display = { key, display, setup: cfg, active: false, remote, last: 0 }
     this.display = d
-    const fail = () => {
+    const fail = (code?: number) => {
       if (this.display !== d) return
       this.end()
-      this.emit({ key, video: 'failed' })
+      this.emit({ key, video: code === 77 ? 'denied' : 'failed' })
     }
     const arm = (ms: number) => { clearTimeout(d.clock); d.clock = setTimeout(fail, ms) }
     const accept = (frame: any) => {
       if (this.display !== d || d.sending) return
       if (!frame || (cfg.vision ? typeof frame.jpeg !== 'string' : typeof frame.text !== 'string')) return fail()
       const { width, height } = frame
-      const payload = cfg.vision ? { jpeg: frame.jpeg } : { text: frame.text }
-      d.sending = true
+      // A fresh sample is required even if its bytes match. Keep only a fingerprint
+      // here and renew the base's short lease only after it accepted the exact frame.
       const at = performance.now()
-      void this.call('POST', this.root + '/frame', { token: cfg.token, width, height, ...payload }).then(r => {
+      const digest = createHash('sha256').update(String(width) + 'x' + String(height) + ':')
+        .update(cfg.vision ? frame.jpeg : frame.text).digest('base64')
+      const payload = d.digest === digest ? { unchanged: true }
+        : { width, height, ...(cfg.vision ? { jpeg: frame.jpeg } : { text: frame.text }) }
+      d.sending = true
+      void this.call('POST', this.root + '/frame', { token: cfg.token, ...payload }).then(r => {
         if (this.display !== d) return
         d.sending = false
-        if (!r?.ok || performance.now() - at > 1500) return
+        if (!r?.ok || performance.now() - at > 1500) { d.digest = undefined; return }
+        d.digest = digest
         d.last = at
         arm(4500)
         if (!d.active) { d.active = true; this.emit({ key, video: 'ready' }) }
-        if (remote && this.mic?.remote) this.mic.remote.frame(frame.jpeg)
+        if (remote && this.mic?.remote) this.mic.remote.frame(frame.jpeg, digest)
       }).catch(fail)
     }
     arm(23_000)
     try {
-      d.helper = this.helper('video', ['companion-video', String(cfg.display), String(process.pid), ...(cfg.vision ? [] : ['ocr'])], accept, fail)
+      d.helper = this.helper('video', ['companion-video', String(display), String(process.pid), ...(cfg.vision ? [] : ['ocr'])], accept, fail)
     } catch { fail() }
   }
 
@@ -125,15 +136,25 @@ export class CompanionMedia {
     const m: Mic = { key, running: false, guide }
     this.mic = m
     const d = this.display
+    const idle = () => {
+      if (this.mic !== m) return
+      this.mute()
+      this.emit({ key, voice: 'idle' })
+    }
+    const renew = () => {
+      clearTimeout(m.timer)
+      m.timer = setTimeout(idle, 8 * 60_000)
+    }
     const event = (info: SpeechEvent) => {
       if (this.mic !== m || !m.running || ('sound' in info && !m.guide)) return
+      // PCM packets keep coming even during silence. Only recognized speech renews the mic.
+      if (('partial' in info && info.partial.trim()) || ('final' in info && info.final.trim())) renew()
       this.emit({ key, ...info })
     }
     const ready = () => {
       if (this.mic !== m || m.running) return
       m.running = true
-      clearTimeout(m.timer)
-      m.timer = setTimeout(() => fail(), 8 * 60_000)
+      renew()
       this.emit({ key, voice: 'ready' })
     }
     let canFallback = false

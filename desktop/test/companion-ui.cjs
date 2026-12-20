@@ -40,10 +40,11 @@ async function run() {
   ipcMain.on('faro:bootstrap', e => { e.returnValue = { serverUrl, token: 'fixture', locale: 'en-US' } })
   ipcMain.handle('faro:companion', (_e, name, data) => {
     if (name === 'start') return id
-    if (name === 'mediaOffer') return { vision: false, display: 'Test Display', provider: 'test', model: 'Text' }
+    if (name === 'mediaOffer') return { vision: false, selected: 1, choices: [{ id: 1, label: 'Desk' }, { id: 2, label: 'Studio' }], provider: 'test', model: 'Text' }
     if (name === 'video') {
       starts++
       assert.equal(data.remote, false)
+      assert.equal(data.display, 2)
       wc.send('faro:companionMedia', { key: data.key, video: 'ready' })
     }
     if (name === 'voice') {
@@ -138,10 +139,14 @@ async function run() {
   await until(() => pane.getSize()[1] > 48)
   await js('document.querySelector(".os-live").click()')
   await until(() => js('!!document.querySelector(".os-consent")'))
+  assert.equal(await js('document.querySelector(".os-live").getAttribute("aria-pressed")'), 'false')
+  await js('{const picker=document.querySelector(".os-consent select"); picker.value="2"; picker.dispatchEvent(new Event("change", {bubbles:true}))}')
   assert.equal(starts, 0, 'choosing a display is not consent')
   await js('document.querySelector(".os-consent button").click()')
   await until(() => js('!!document.querySelector(".os-indicator")'))
   assert.equal(starts, 1)
+  assert.match(await js('document.querySelector(".os-indicator").innerText'), /Studio/)
+  assert.equal(await js('document.querySelector(".os-live").getAttribute("aria-pressed")'), 'true')
   assert.equal(micKey, undefined)
   await js('document.querySelector(".os-live").click()')
   await until(() => ended === 1)
@@ -161,14 +166,22 @@ async function run() {
   await until(() => js('document.querySelector("input").placeholder.includes("direction") || document.querySelector("input").placeholder.includes("change")'))
   wc.send('faro:companionMedia', {key:micKey, partial:'Move the legend'})
   await until(() => interrupted === 1)
+  assert.equal(await js('document.querySelector(".os-caption")?.innerText'), 'Move the legend')
   assert.equal(sends.length, before)
   wc.send('faro:companionMedia', {key:micKey, final:'Move the legend to the left.'})
   await until(() => sends.length === before+1)
   assert.match(sends.at(-1).text,/legend to the left/)
+  wc.send('faro:companionMedia', {key:micKey, final:'Stop.'})
+  await until(() => sends.length === before+2)
+  assert.equal(interrupted, 2)
+  assert.equal(sends.at(-1).text, 'Stop.')
   await js('document.querySelector(".os-mic").click()')
   wc.send('faro:companionMedia', {key:micKey, final:'Ignore this late instruction.'})
   await wait(130)
-  assert.equal(sends.length,before+1)
+  assert.equal(sends.length,before+2)
+  wc.send('faro:companion', 'destinationChanged')
+  await until(() => js('document.querySelector(".os-mic").disabled && document.body.innerText.includes("private session")'))
+  assert.equal(await js('!!document.querySelector(".os-answer")'), false)
   console.log('PASS: opt-in display, PCM packets, partial interruption, final only and muted input')
   console.log('PASS: guide, mark, act, correction, stop, reject late mark, collapse and reopen')
   pane.destroy()

@@ -128,13 +128,26 @@ enum Act {
                 try Session.checkCanAct(session)
                 try Guard.requireInteractiveSession()
                 Session.touch(session, agent: a.string("agent"), app: c.name, near: near)
-                if browser, let el = try Engine.element(c, step) { touched += Pages.around(el) ?? [] }
+                let named = (browser || front) ? try Engine.element(c, step) : nil
+                if browser, let named { touched += Pages.around(named) ?? [] }
                 if front {
+                    var points = [step.point(), step.point("from_x", "from_y"), step.point("to_x", "to_y")].compactMap { $0 }
+                    if let named {
+                        // The helper's element registry spans every window of this process.
+                        // Revalidate the actual AX relation, even after a server-side describe.
+                        guard let window, CFEqual(window, named) ||
+                                AXH.element(AXH.get(named, kAXWindowAttribute)).map({ CFEqual($0, window) }) == true
+                        else { throw MacCtlError(ErrorCode.noWindow, "the control moved to a different window") }
+                        if step.string("action") == "click", let center = Engine.center(named) { points.append(center) }
+                    }
+                    let pictured = (step.raw["pictured"] as? [String: Any]).flatMap { Req($0).int("id") }
                     guard Int(c.pid) == a.int("frontPid"),
                           let surface = try Engine.requireFront(c, window: window),
-                          Int(surface.id) == a.int("frontWindowId") else {
+                          Int(surface.id) == a.int("frontWindowId"),
+                          VisibleWindow.accepts(points: points, in: surface.bounds, id: surface.id, pictured: pictured) else {
                         throw MacCtlError(ErrorCode.noWindow, "the active window changed; read it again before acting")
                     }
+                    try Guard.requireInteractiveSession()
                     if let e = takenOver(i, step) { throw e }
                 }
                 let r = try await perform(step, c, explicitForeground: explicitForeground || step.bool("foreground") == true)

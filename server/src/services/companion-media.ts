@@ -1,6 +1,7 @@
 import { stopCompanionSpeech } from './companion-speech.ts'
 import { randomUUID } from 'node:crypto'
 import type { App } from '../app.ts'
+import type { Agent } from '../agents/agents.ts'
 import { isCompanion } from '../agents/companion.ts'
 import { withHers } from '../agents/relief.ts'
 import { say } from '../i18n/index.ts'
@@ -28,16 +29,25 @@ interface Sample {
 }
 interface Stream {
   media: Media
-  setup: number
+  controller: AbortController
   sample?: Sample
 }
 const sessions = new WeakMap<App, Map<string, Stream>>()
+// Unlike a frame token, a room may contain private AX text and previous replies across stops.
+// Pin the recipient on opening and never migrate that history, even after switching back.
+type Destination = { provider: string; model: string; setup: number; revoked?: boolean }
+const destinations = new WeakMap<App, Map<string, Destination>>()
+export function forgetCompanionDestination(app: App, id?: string) {
+  if (id === undefined) destinations.delete(app)
+  else destinations.get(app)?.delete(id)
+}
 const FRAME_MS = 3000
 const JPEG_BYTES = 2 * 1024 * 1024
 const BASE64_LENGTH = Math.ceil(JPEG_BYTES / 3) * 4
 export const COMPANION_FRAME_BODY = BASE64_LENGTH + 1024
 const unavailable = () => new UserError(say('computer.companionUnavailable'), 409)
 const invalid = () => new UserError(say('computer.companionFrame'), 400)
+const changed = () => new UserError(say('computer.companionDestination'), 409, 'companion_destination_changed')
 
 function clearSample(stream: Stream) {
   if (stream.sample) clearTimeout(stream.sample.timer)
@@ -56,6 +66,7 @@ function stopDisplay(app: App, id?: string) {
     if (id !== undefined && id !== key) continue
     clearSample(stream)
     active.delete(key)
+    stream.controller.abort()
   }
   if (!active.size) sessions.delete(app)
 }
@@ -68,7 +79,11 @@ function screen(app: App) {
 
 /** Revoke even between requests. A quick lock/unlock must never restore a pre-lock frame. */
 export function companionPowerChanged(app: App) {
-  if (screen(app) !== 'ready') stopCompanionMedia(app)
+  const state = screen(app)
+  if (state !== 'ready') stopCompanionMedia(app)
+  if (state === 'private') {
+    for (const id of destinations.get(app)?.keys() ?? []) app.runtime.stop(id, 'lock')
+  }
 }
 
 function recipient(app: App, id: string) {
@@ -76,7 +91,41 @@ function recipient(app: App, id: string) {
   const agent = app.agents.main()
   if (!agent || !agent.tools.includes('mac') || app.db.setting<string[]>('capabilities.disabled', []).includes('mac') ||
       !app.db.get("SELECT 1 FROM conversations WHERE id = ? AND agent_id = ? AND kind = 'chat' AND incognito = 1", id, agent.id)) throw unavailable()
-  return withHers(app, agent)
+  return companionDestination(app, id, agent)
+}
+
+export function companionDestination(app: App, id: string, agent: Agent) {
+  const target = withHers(app, agent)
+  const { provider, model } = target
+  const setup = app.providers.setup(provider)
+  let rooms = destinations.get(app)
+  if (!rooms) destinations.set(app, rooms = new Map())
+  const previous = rooms.get(id)
+  if (!previous) rooms.set(id, { provider, model, setup })
+  else if (previous.revoked || previous.provider !== provider || previous.model !== model || previous.setup !== setup) {
+    if (!previous.revoked) {
+      previous.revoked = true
+      app.runtime.stop(id)
+    }
+    throw changed()
+  }
+  return target
+}
+
+/** Revoke in-flight requests and delayed approvals, including during a quick change and change back. */
+export function recheckCompanionDestinations(app: App) {
+  for (const [id, destination] of destinations.get(app) ?? []) {
+    if (destination.revoked) continue
+    try { recipient(app, id) } catch {
+      if (!destination.revoked) app.runtime.stop(id)
+    }
+  }
+}
+
+/** Even a session without a display stream can take a one-off front-window observation. */
+export function assertCompanionTurn(app: App, id: string) {
+  recipient(app, id)
+  if (screen(app) === 'private') throw unavailable()
 }
 
 /** Shared prerequisite for local microphone input. It does not depend on sharing a display. */
@@ -95,11 +144,10 @@ export async function companionMedia(app: App, id: string): Promise<Media> {
   // Bound even metadata and tokens when an abandoned panel never closes.
   if (active.size >= 8) {
     const oldest = active.keys().next().value!
-    clearSample(active.get(oldest)!)
-    active.delete(oldest)
+    stopDisplay(app, oldest)
   }
   const media: Media = { provider, model, token: randomUUID(), vision: false, gemini: false }
-  active.set(id, { media, setup: app.providers.setup(provider) })
+  active.set(id, { media, controller: new AbortController() })
   try {
     const info = await app.providers.modelInfo(provider, model)
     media.vision = info?.vision === true
@@ -119,25 +167,28 @@ export async function companionMedia(app: App, id: string): Promise<Media> {
 
 function checked(app: App, id: string, token: unknown) {
   const stream = sessions.get(app)?.get(id)
-  if (!stream || stream.media.token !== token) throw unavailable()
+  if (!stream || stream.media.token !== token) {
+    if (destinations.get(app)?.get(id)?.revoked) throw changed()
+    throw unavailable()
+  }
   try {
-    const agent = recipient(app, id)
+    recipient(app, id)
     const state = screen(app)
-    if (state === 'private' || stream.media.provider !== agent.provider || stream.media.model !== agent.model ||
-        stream.setup !== app.providers.setup(agent.provider)) throw unavailable()
+    if (state === 'private') throw unavailable()
     if (state === 'waiting') clearSample(stream)
     return { stream, ready: state === 'ready' }
-  } catch {
+  } catch (error) {
     stopCompanionMedia(app, id)
+    if (error instanceof UserError) throw error
     throw unavailable()
   }
 }
 
 /** The live broker must use the exact destination for which the desktop obtained consent. */
-export function assertCompanionMedia(app: App, id: string, token: unknown): Media {
+export function assertCompanionMedia(app: App, id: string, token: unknown) {
   const { stream, ready } = checked(app, id, token)
   if (!ready) throw unavailable()
-  return { ...stream.media }
+  return { ...stream.media, signal: stream.controller.signal }
 }
 
 const side = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 4096
@@ -167,6 +218,19 @@ export function acceptCompanionFrame(app: App, id: string, body: Record<string, 
     return { ok: true }
   }
   const { stream, ready } = checked(app, id, token)
+  // Only the still-authorized source can extend a reading it verified has not changed.
+  // A delayed heartbeat cannot bring a dropped, stale or rejected picture back.
+  if (Object.keys(body).length === 2 && body.unchanged === true) {
+    if (!ready) return { ok: false, waiting: true }
+    const now = performance.now()
+    if (!stream.sample || now - stream.sample.at >= FRAME_MS) {
+      clearSample(stream)
+      return { ok: false }
+    }
+    stream.sample.at = now
+    stream.sample.timer.refresh()
+    return { ok: true }
+  }
   const reject = (): never => {
     clearSample(stream)
     throw invalid()

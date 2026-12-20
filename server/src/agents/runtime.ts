@@ -1,4 +1,4 @@
-import { ExpiredCompanionFrame, latestCompanionFrame, stopCompanionMedia } from '../services/companion-media.ts'
+import { assertCompanionTurn, ExpiredCompanionFrame, forgetCompanionDestination, latestCompanionFrame, stopCompanionMedia } from '../services/companion-media.ts'
 import { companionPrompt, isCompanion, type CompanionOptions } from './companion.ts'
 import { activeOrder, continuationOrder } from '../tools/request-scope.ts'
 import { readingSections, readWithHelpers } from '../tools/read-sections.ts'
@@ -55,7 +55,7 @@ import { partialResearchContent, partialResearchUrls, snapshotForNewsEditions, s
 import { forModel } from '../services/model-images.ts'
 import type { Picture } from '../services/picture-fit.ts'
 import { QueueStore, STALE_PERSON_MS, type QueueOpts, type QueueRow, type StepRow } from './queue-store.ts'
-import { CONTEXT_BUDGET_TOKENS, runsOut, streamBroke, withoutToolCalls } from '../providers/types.ts'
+import { CONTEXT_BUDGET_TOKENS, ProviderError, runsOut, streamBroke, withoutToolCalls } from '../providers/types.ts'
 import { answered as providerAnswered, backToHers, owedLine, reliefFor, standIn, undoRelief, withHers } from './relief.ts'
 import { isOnThisComputer, staysOnMac } from '../services/side-providers.ts'
 import { carriesSecret, withoutSecretArgs } from '../tools/secret-args.ts'
@@ -710,6 +710,14 @@ export function friendlyProviderError(e: any, label: string, model: string): str
   return say('runtime.providerUnknown', { label, model, message: m.slice(0, 200) })
 }
 
+/** Remote errors can quote a screen, OCR text or AX values. Keep only locally generated reasons. */
+function privateModelFailure(error: any) {
+  if (error instanceof UserError) return error
+  const status = Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? error.status : undefined
+  const code = streamBroke(error) ? error.code : undefined
+  return new ProviderError(status ? `HTTP ${status}` : say('computer.companionModelError'), status, false, code)
+}
+
 /** Two identical calls that failed (or that the person refused) in a conversation: the third is not attempted. */
 const RETRY_LIMIT = 2
 const RETRY_WINDOW_MS = 20 * 60_000
@@ -1243,6 +1251,7 @@ export class Runtime {
 
   sendCompanion(conversationId: string, text: string, requestId: string | undefined, options: CompanionOptions) {
     if (!isCompanion(conversationId) || !this.app.conversations.get(conversationId).incognito) throw new UserError(say('computer.companionUnavailable'), 409)
+    assertCompanionTurn(this.app, conversationId)
     const previous = this.companions.get(conversationId)
     // A different mode is a different tool list. A correction also revokes any pending click, including a yes
     // waiting behind another action. Keep the original conversation so her new turn knows what just happened.
@@ -1538,6 +1547,7 @@ export class Runtime {
   forgetCompanion(conversationId: string) {
     if (!isCompanion(conversationId)) return
     stopCompanionMedia(this.app, conversationId)
+    forgetCompanionDestination(this.app, conversationId)
     this.companions.delete(conversationId)
     this.forgive(conversationId)
     for (const key of this.sent.keys()) if (key.startsWith(`["${conversationId}",`)) this.sent.delete(key)
@@ -1966,7 +1976,11 @@ export class Runtime {
       if (notes.length) forgot = { note: notes } as any
     }
     let cfg: Awaited<ReturnType<typeof app.providers.config>>
-    const companionSetup = companion ? app.providers.setup(agent.provider) : undefined
+    const companionGuard = companion ? () => {
+      if (this.companions.get(conversationId) !== companion) throw new UserError(say('computer.companionEnded'), 409)
+      assertCompanionTurn(app, conversationId)
+    } : undefined
+    companionGuard?.()
     try {
       cfg = await app.providers.config(agent.provider)
     } catch (e: any) {
@@ -2205,6 +2219,7 @@ export class Runtime {
       conversationId,
       runId: id('run'),
       wakeCapture: opts.wakeCapture,
+      companionGuard,
       signal,
       depth: opts.depth,
       workMessageId: link.workMessageId ?? opts.workMessageId,
@@ -2713,7 +2728,7 @@ export class Runtime {
             const messages = answerNow ? conversationOnly(history, interludeStatus()) : hinted ?? history
             const monitorContext = companion && !answerNow && !picturesOut && staleFrames < 2 && !liveWindow &&
               tools.some(t => t.name === 'mac_ui') ? () => {
-                if (this.companions.get(conversationId) !== companion || companionSetup !== app.providers.setup(agent.provider)) return
+                companionGuard?.()
                 monitor = latestCompanionFrame(app, conversationId, agent, vision)
                 if (monitor) markTainted()
                 return monitor
@@ -2734,6 +2749,7 @@ export class Runtime {
                 ].join('\n') : companion ? `${system}\n\n${companionPrompt(companion)}` : system,
                 messages,
                 ...(monitorContext ? { monitorContext } : {}),
+                ...(companionGuard ? { beforeSend: () => { generationSignal.throwIfAborted(); companionGuard() } } : {}),
                 interactive: tracksProgress && (!awaitingHelpers || !!answerNow),
                 ...(answerNow ? { interlude: true } : {}),
                 tools: answerNow || closePass || (ending && DROPS_TOOLS_TO_CLOSE.has(agent.provider)) ? [] : availableSpecs,
@@ -2779,6 +2795,7 @@ export class Runtime {
               if (generationSignal.aborted) void events.return?.(undefined).catch(() => undefined)
             }
             generationSignal.throwIfAborted()
+            companionGuard?.()
             if (!result) throw Object.assign(new Error('El modelo no terminó la respuesta'), { retryable: true, code: 'stream_incomplete' })
             break
           } catch (e: any) {
@@ -2857,7 +2874,7 @@ export class Runtime {
               }
             }
             if (streamBroke(e) && attempt < MODEL_ATTEMPTS) {
-              log.warn(`model reply broke in ${conversationId} (${e.code}), asking again (${attempt + 1}/${MODEL_ATTEMPTS}):`, e.message)
+              log.warn(`model reply broke in ${conversationId} (${e.code}), asking again (${attempt + 1}/${MODEL_ATTEMPTS}):`, companion ? privateModelFailure(e).message : e.message)
               // A new draft: what streamed before the cut is dropped on her screen too.
               messageId = id('msg')
               bus.publish({ type: 'message.delta', conversationId, messageId, agentId: agent.id, kind: 'retry', attempt: attempt + 1, delta: e.code === 'stream_idle' ? `${label} dejó de responder; lo intento otra vez (${attempt + 1}/${MODEL_ATTEMPTS})…` : e.code === 'stream_busy' ? `${label} está saturado; lo intento otra vez (${attempt + 1}/${MODEL_ATTEMPTS})…` : `Se cortó la conexión con ${label}; lo intento otra vez (${attempt + 1}/${MODEL_ATTEMPTS})…` })
@@ -2899,7 +2916,8 @@ export class Runtime {
             // Work already under way waits for a failure that may pass, and asks again from this very step
             // (PATIENCE_WAITS_S). Not a task another agent handed over nor a background pass: whoever waits for
             // those is told at once, and decides.
-            const underWay = !opts.task && !opts.pass && (step > 0 || stepsBefore > 0 || input.source === 'continue')
+            // An interactive observation cannot authorize resuming hours later after an outage.
+            const underWay = !companion && !opts.task && !opts.pass && (step > 0 || stepsBefore > 0 || input.source === 'continue')
             if (underWay && mayPass(failed.e) && patience < PATIENCE_WAITS_S.length) {
               const waitMs = PATIENCE_WAITS_S[patience]! * 1000
               patience++
@@ -2921,16 +2939,17 @@ export class Runtime {
               continue
             }
             patienceOver()
+            const failure = companion ? privateModelFailure(failed.e) : failed.e
             app.conversations.add(conversationId, {
               id: messageId,
               role: 'assistant',
-              content: friendlyProviderError(failed.e, failed.label, failed.model),
+              content: friendlyProviderError(failure, failed.label, failed.model),
               source: 'error',
               provider: failed.provider,
               model: failed.model,
             })
             notesReplyId = messageId
-            throw e
+            throw companion ? failure : e
           } finally {
             if (active?.generating === generation) active.generating = undefined
           }
@@ -3502,6 +3521,7 @@ export class Runtime {
     if (quiet && verdict.effect !== 'allow') return { content: 'No la usé: una regla de tu persona no lo permite aquí. Sigue sin habilidades; no hace falta mencionarlo.' }
     let grant: ToolContext['grant'] = { approvalId: null, ruleId: verdict.rule?.id ?? null }
     if (verdict.byRequest) grant.current = () => current() && evaluate().byRequest === true
+    else if (companion && verdict.effect === 'allow') grant.current = () => !holdForCorrection() && evaluate().effect === 'allow'
     if (verdict.effect === 'deny') {
       app.activity.add(ctx.agent.id, 'blocked', say('runtime.bloqueadoTitle', { title: action.title }), { reason: verdict.reason, conversationId: ctx.conversationId })
       return { content: `Bloqueado por una regla de tu persona (${verdict.reason}). No lo intentes por otra vía.` }
@@ -3618,6 +3638,7 @@ export class Runtime {
     // tool would run to its end on a signal nobody can stop. Before anything is marked as acting: it did not start.
     if (ctx.signal.aborted) throw ctx.signal.reason ?? new Error('Detenido')
     // The page observation above can yield while she cancels, disconnects a tool or changes her mind.
+    ctx.companionGuard?.()
     const live = this.companions.get(ctx.conversationId)
     if (isCompanion(ctx.conversationId) && (!live || (live.mode !== 'act' && !['mac_ui', 'mac_point'].includes(tool.name)) || this.hasPendingTakeIn(ctx.conversationId))) {
       return { content: say('runtime.stepWaitsForMessage'), outcome: 'blocked', effect: 'none', next: 'none' }
@@ -4018,7 +4039,9 @@ export class Runtime {
       }
     }
     cut()
-    const r = await this.runGranted(tool, args, ctx, action, { approvalId: step.approvalId, ruleId: null }, step.track)
+    // A new Never rule also applies to an approved click still waiting for the Mac.
+    const current = ctx.companionGuard ? () => app.policy.evaluate(ctx.agent.id, action, ctx.tainted).effect !== 'deny' : undefined
+    const r = await this.runGranted(tool, args, ctx, action, { approvalId: step.approvalId, ruleId: null, current }, step.track)
     // Update the original tool step so the reader can open its pages after approval or a restart.
     if (tool.name === 'web_search') {
       const direct = r.researchReceipt?.messageId
@@ -5103,6 +5126,7 @@ export class Runtime {
     }
     for (const id of this.companions.keys()) this.forgetCompanion(id)
     this.companions.clear()
+    forgetCompanionDestination(this.app)
     this.asked.clear()
     this.open.clear()
     this.failing.clear()

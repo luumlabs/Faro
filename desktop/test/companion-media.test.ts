@@ -16,7 +16,7 @@ test('screen stream uses a fixed display, holds at most one request, and rejects
     assert.ok(path.startsWith('/api/companion/sessions/cmp_test/'))
     if (method === 'GET') return { token: 'session-only', provider: 'local', vision: false }
     if (path.endsWith('/frame')) {
-      if (!body.text) { cleared++; return }
+      if (!body.text && !body.unchanged) { cleared++; return }
       bodies.push(body)
       await new Promise<void>(resolve => { sent = resolve })
       return { ok: true }
@@ -45,6 +45,7 @@ test('screen stream uses a fixed display, holds at most one request, and rejects
   sent()
   await tick()
   assert.equal(bodies.length, 2)
+  assert.deepEqual(bodies[1], { token: 'session-only', unchanged: true })
   assert.equal(cleared, 1)
   assert.equal(stopped, 1)
   assert.equal(control.audio(key, new Uint8Array(1280)), false)
@@ -115,4 +116,55 @@ test('Parakeet previews are preemptible, finals do not overlap, and closing drop
   resolve({ text: 'late' })
   await tick()
   assert.deepEqual(events, [{ final: 'Revisa el gráfico.' }])
+})
+
+test('display choice is bound to consent, stale heartbeats resend the image and permission errors end capture', async () => {
+  let receive!: (msg: any) => void, exit!: (code?: number) => void
+  const frames: any[] = [], events: unknown[] = []
+  const media = new CompanionMedia('cmp_fresh', async (method, _path, body) => {
+    if (method === 'GET') return { token: 'fresh', vision: true }
+    frames.push(body)
+    return { ok: frames.length !== 2 }
+  }, (_kind, args, onData, onExit) => {
+    assert.equal(args[1], '9')
+    receive = onData
+    exit = onExit
+    return { write: () => false, stop: () => {} }
+  }, e => events.push(e))
+  await media.prepare(7, [7, 9])
+  assert.throws(() => media.video(key, false, 10))
+  media.video(key, false, 9)
+  assert.ok(media.uses(9) && !media.uses(7))
+  for (const jpeg of ['one', 'one', 'one', 'two']) {
+    receive({ jpeg, width: 1, height: 1 })
+    await tick()
+  }
+  assert.deepEqual(frames.map(f => f.jpeg ?? f.unchanged), ['one', true, 'one', 'two'])
+  exit(77)
+  assert.deepEqual(frames.at(-1), { token: 'fresh' })
+  assert.deepEqual(events, [{ key, video: 'ready' }, { key, video: 'denied' }])
+  assert.equal(media.uses(9), false)
+})
+
+test('speaking extends the mic beyond eight minutes, silence mutes and rejects late speech', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const events: unknown[] = []
+  let receive!: (msg: any) => void, closed = 0
+  const media = new CompanionMedia('cmp_long', async () => ({ ready: false }), (_kind, _args, cb) => {
+    receive = cb
+    return { write: () => true, stop: () => { closed++ } }
+  }, e => events.push(e))
+  await media.voice(key, 'es', true)
+  receive({ ready: true, onDevice: true })
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(7 * 60_000)
+    receive({ final: 'Sigue.' })
+    assert.ok(media.audio(key, new Uint8Array(1280)))
+  }
+  t.mock.timers.tick(8 * 60_000)
+  receive({ partial: 'Late' })
+  assert.deepEqual(events.at(-1), { key, voice: 'idle' })
+  assert.equal(events.length, 5)
+  assert.equal(closed, 1)
+  assert.equal(media.audio(key, new Uint8Array(1280)), false)
 })

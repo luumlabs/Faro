@@ -55,14 +55,18 @@ You can also open the panel from **Settings → This Mac**. Drag the lighthouse 
 2. Choose **Take action** and ask “Make it a bar chart.” Faro keeps the conversation and checks the window
    again before acting. You can add “Keep the legend on the right” while it works. The speed selector adjusts
    the pause between actions. Response time depends on your model.
-3. Choose **Live**. Check the display and model before you share. Faro observes the entire display, even
-   when you switch apps. It captures up to two images a second for a visual model. For a text model, your Mac
-   reads text on the screen once a second. Your model can receive the latest reading when it answers or takes
-   another step. Readings expire after three seconds.
+3. Choose **Live**, pick a display and check the model. Capture starts when you confirm. The name of the
+   shared display stays visible even if you drag the panel elsewhere. To switch displays, stop sharing and
+   choose **Live** again. Sharing covers app windows on that display, including other apps you open.
+   Your Mac captures up to two images a second for visual models or reads text once a second for text models.
+   The model can receive the latest reading at each step. Identical frames reuse the current reading on
+   your Mac. It expires after three seconds without a fresh sample. Browsers whose visible pages cannot
+   be verified may be excluded from video. Active window access works across displays. If the model or
+   connection changes, reopen the panel to start a separate session.
 4. Press **Command + D** with the panel focused to talk, with or without video. Faro can show partial words,
    interrupt a step when you begin a correction and wait for a complete phrase before acting on it. It uses
    Parakeet if installed, on-device Apple recognition if available, or local dictation by phrase. The mic turns
-   off after eight minutes. Press **Command + D** to mute it sooner.
+   off after eight minutes without recognized speech in streaming mode. Press **Command + D** to mute it sooner.
 5. With a visual Google model and an API key, you can choose **Use Gemini Live**. While your mic is on, Google
    receives live audio and a stream of images. Charges may apply. In **Guide me**, you can hear spoken hints.
    Your usual panel model handles the transcribed instructions and controls the tools.

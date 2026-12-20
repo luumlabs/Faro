@@ -210,7 +210,9 @@ enum Engine {
         }
         guard let frame = AXH.frame(window) else { return nil }
         let list = Windows.onScreen().filter { $0.pid == c.pid && $0.layer == 0 && $0.alpha > 0.01 && $0.bounds.width > 1 && $0.bounds.height > 1 }
-        return VisibleWindow.match(list, frame: frame, bounds: { $0.bounds })
+        return VisibleWindow.match(list, frame: frame, bounds: { $0.bounds }, title: { $0.title }) {
+            AXH.titleButtonFrames(window)
+        }
     }
 
     // MARK: State
@@ -220,8 +222,10 @@ enum Engine {
         let front = a.bool("frontOnly") == true
         // A non-activating panel can have keyboard focus without being the active application.
         let active = front ? NSWorkspace.shared.frontmostApplication : nil
-        if front, let expected = a.int("frontPid"), active.map({ Int($0.processIdentifier) }) != expected {
-            throw MacCtlError(ErrorCode.noWindow, "the foreground app changed")
+        if front {
+            guard let active, a.int("frontPid").map({ $0 == Int(active.processIdentifier) }) ?? true else {
+                throw MacCtlError(ErrorCode.noWindow, "the foreground app changed")
+            }
         }
         let c = try await context(front ? active.map { String($0.processIdentifier) } : a.string("app"), action: "read", launch: !front)
         return try await state(c, a)
@@ -232,7 +236,8 @@ enum Engine {
         let maxNodes = min(3000, max(20, a.int("max") ?? 450))
         let front = a.bool("frontOnly") == true
         let target = try targetWindow(c, index: front ? nil : a.int("window"))
-        if front { _ = try requireFront(c, window: target?.el) }
+        let initial = front ? try requireFront(c, window: target?.el) : nil
+        let initialTitle = front ? target.flatMap { AXH.string(AXH.get($0.el, kAXTitleAttribute)) } : nil
         let deadline = Date().addingTimeInterval(min(10, max(1, a.double("budget") ?? 6)))
         var limits = CrawlLimits(maxDepth: depth, maxVisits: max(maxNodes * 3, 300), deadline: deadline)
         let reg = c.reg
@@ -266,12 +271,19 @@ enum Engine {
             o.set("launchedAt", .from(Apps.process(c.app).launched))
         }
         let wins: [AXUIElement]
-        do { wins = try windows(c) }
+        do { wins = front ? [] : try windows(c) }
         catch let error as MacCtlError where error.code == ErrorCode.screenLocked { throw error }
         catch { wins = [] }
         let active = front ? try requireFront(c, window: target?.el) : nil
+        if front && (initial?.id != active?.id || initial?.bounds != active?.bounds) {
+            throw MacCtlError(ErrorCode.captureRaced, "the active window changed during the reading")
+        }
         if let t = target {
-            o.set("window", .from(AXH.string(AXH.get(t.el, kAXTitleAttribute))))
+            let title = AXH.string(AXH.get(t.el, kAXTitleAttribute))
+            if front && title != initialTitle {
+                throw MacCtlError(ErrorCode.captureRaced, "the active document changed during the reading")
+            }
+            o.set("window", .from(title))
             if let fr = AXH.frame(t.el) {
                 o.set("frame", Windows.frameJSON(fr))
                 let exact = front ? [active].compactMap { $0 } : Windows.onScreen().filter { $0.pid == c.pid && $0.layer == 0 && abs($0.bounds.minX - fr.minX) < 2 && abs($0.bounds.minY - fr.minY) < 2 && abs($0.bounds.width - fr.width) < 2 && abs($0.bounds.height - fr.height) < 2 }
@@ -323,7 +335,7 @@ enum Engine {
         if !warnings.isEmpty { o.set("warning", .string(warnings.joined(separator: "; "))) }
         if a.bool("screenshot") == true, !front || active != nil {
             // Private input in the app: the reading goes on as text, and says there is no picture and why.
-            do { o.set("screenshot", try await Snap.window(c, target?.el, out: a.string("out"), maxWidth: a.int("maxWidth") ?? 1440, only: active)) }
+            do { o.set("screenshot", try await Snap.window(c, target?.el, out: a.string("out"), maxWidth: a.int("maxWidth") ?? 1440, only: active, title: initialTitle)) }
             catch let error as MacCtlError where error.code == ErrorCode.privateCapture { o.set("captureRefused", .string(error.code)) }
         }
         try Guard.requireInteractiveSession()
@@ -545,14 +557,25 @@ enum Engine {
 enum Snap {
     /// Captures the window (even when covered by others) through ScreenCaptureKit. Image pixel (px, py) is screen
     /// point (origin.x + px / scale, origin.y + py / scale).
-    static func window(_ c: Engine.Ctx, _ win: AXUIElement?, out: String?, maxWidth: Int, only: CGWindowInfo? = nil) async throws -> JSON {
+    static func window(_ c: Engine.Ctx, _ win: AXUIElement?, out: String?, maxWidth: Int, only: CGWindowInfo? = nil,
+                       title: String? = nil) async throws -> JSON {
         try Perm.requireScreenRecording()
         let frame = win.flatMap(AXH.frame)
         guard let info = only ?? cgWindow(pid: c.pid, frame: frame) else {
             throw MacCtlError(ErrorCode.noWindow, "\(c.name) has no capturable window (minimized or in another Space?)")
         }
         let path = out ?? (NSTemporaryDirectory() as NSString).appendingPathComponent("macctl-\(UUID().uuidString).png")
-        var o = JSONObject(try await Screenshot.captureWindow(id: info.id, rect: info.bounds, out: path, maxWidth: maxWidth))
+        var o = JSONObject(try await Screenshot.captureWindow(id: info.id, rect: info.bounds, out: path, maxWidth: maxWidth) { owner, bounds in
+            guard only != nil else { return }
+            try Guard.requireInteractiveSession()
+            let current = try Engine.requireFront(c, window: win)
+            guard VisibleWindow.sameFrame(bounds, info.bounds),
+                  win.flatMap({ AXH.string(AXH.get($0, kAXTitleAttribute)) }) == title,
+                  VisibleWindow.unchanged(pid: c.pid, id: info.id, frame: info.bounds,
+                                          owner: owner, window: current?.id, bounds: current?.bounds) else {
+                throw MacCtlError(ErrorCode.captureRaced, "the active window changed during the capture")
+            }
+        })
         o.set("windowId", .int(Int(info.id)))
         return o.json
     }

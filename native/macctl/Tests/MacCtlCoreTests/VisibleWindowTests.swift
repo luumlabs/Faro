@@ -12,4 +12,69 @@ final class VisibleWindowTests: XCTestCase {
             XCTAssertNil(VisibleWindow.match(candidates, frame: frame, bounds: { $0 }))
         }
     }
+
+    func testPointAndBothDragEndpointsStayOnTheVerifiedWindow() {
+        let bounds = CGRect(x: -1500, y: -40, width: 480, height: 310)
+        let origin = bounds.origin
+        let inside = CGPoint(x: -1020.5, y: 269.5)
+        XCTAssertTrue(VisibleWindow.accepts(points: [origin, inside], in: bounds, id: 7, pictured: 7))
+        XCTAssertTrue(VisibleWindow.accepts(points: [inside], in: bounds, id: 7, pictured: nil))
+        XCTAssertFalse(VisibleWindow.accepts(points: [inside], in: bounds, id: 7, pictured: 8))
+        for outside in [CGPoint(x: -1020, y: 20), CGPoint(x: -1200, y: 270), CGPoint(x: -1501, y: 50),
+                        CGPoint(x: -1200, y: -41), CGPoint(x: CGFloat.nan, y: 0)] {
+            XCTAssertFalse(VisibleWindow.accepts(points: [inside, outside], in: bounds, id: 7, pictured: 7))
+            XCTAssertFalse(VisibleWindow.accepts(points: [outside, inside], in: bounds, id: 7, pictured: 7))
+        }
+    }
+
+    func testAppKitTitleButtonsInFrontOfTheSingleFocusedSurface() {
+        let frame = CGRect(x: 220, y: 1028, width: 420, height: 192)
+        let controls = CGRect(x: 226, y: 1034, width: 66, height: 20)
+        func match(_ list: [CGRect], title: String? = nil, buttons: [CGRect] = []) -> CGRect? {
+            VisibleWindow.match(list, frame: frame, bounds: { $0 }, title: { _ in title }, buttons: { buttons })
+        }
+        XCTAssertEqual(match([controls, frame]), frame)
+        XCTAssertEqual(match([controls, frame], title: ""), frame)
+        XCTAssertEqual(match([controls, frame], title: "Window"), frame)
+        XCTAssertEqual(match([controls, frame], title: "Ventana"), frame)
+        XCTAssertNil(match([controls, frame], title: "Window 2"))
+        XCTAssertNil(match([controls, frame], title: "Other"))
+        XCTAssertNil(match([controls, frame, frame]))
+        XCTAssertNil(match([controls, controls, frame]))
+        XCTAssertNil(match([controls.offsetBy(dx: 80, dy: 0), frame]))
+        XCTAssertNil(match([controls.offsetBy(dx: 0, dy: 25), frame]))
+        XCTAssertNil(match([controls.insetBy(dx: -2, dy: -2), frame]))
+        let buttons = [232, 254, 276].map { CGRect(x: $0, y: 1037, width: 14, height: 14) }
+        XCTAssertEqual(match([controls.insetBy(dx: -2, dy: -2), frame], buttons: buttons), frame)
+        XCTAssertNil(match([controls, frame], buttons: [buttons[0].offsetBy(dx: 0, dy: 72)]))
+        XCTAssertNil(match([controls, frame], buttons: buttons.map { $0.offsetBy(dx: 0, dy: 72) }))
+    }
+
+    func testBrowserRequiresTitleControlsEvenWithTheExactAppKitFootprint() {
+        let frame = CGRect(x: 220, y: 1028, width: 420, height: 192)
+        let controls = CGRect(x: 226, y: 1034, width: 66, height: 20)
+        let buttons = [232, 254, 276].map { CGRect(x: $0, y: 1037, width: 14, height: 14) }
+        func allowed(_ frames: [CGRect], title: String? = "Window") -> Bool {
+            VisibleWindow.titleAccessory(controls, title: title, owner: frame, buttons: frames, requireButtons: true)
+        }
+        XCTAssertTrue(allowed(buttons))
+        XCTAssertFalse(allowed([]))
+        XCTAssertFalse(allowed([buttons[0]]))
+        XCTAssertFalse(allowed([buttons[0], buttons[0]]))
+        XCTAssertFalse(allowed(buttons, title: "Other"))
+        XCTAssertFalse(allowed(buttons.map { $0.offsetBy(dx: 45, dy: 0) }))
+    }
+
+    func testDelayedCaptureNeedsSameOwnerFrameAndWindow() {
+        let frame = CGRect(x: -800, y: 100, width: 500, height: 400)
+        func unchanged(_ pid: Int32?, _ id: UInt32?, _ live: CGRect?) -> Bool {
+            VisibleWindow.unchanged(pid: 42, id: 2, frame: frame, owner: pid, window: id, bounds: live)
+        }
+        XCTAssertTrue(unchanged(42, 2, frame))
+        XCTAssertFalse(unchanged(42, 9, frame))
+        XCTAssertFalse(unchanged(50, 2, frame))
+        XCTAssertFalse(unchanged(42, 2, frame.offsetBy(dx: 1, dy: 0)))
+        XCTAssertFalse(unchanged(nil, 2, frame))
+        XCTAssertFalse(unchanged(42, nil, nil))
+    }
 }

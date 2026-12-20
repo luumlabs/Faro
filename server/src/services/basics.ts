@@ -1,3 +1,4 @@
+import { isCompanion } from '../agents/companion.ts'
 import { retryDelay, taskOutcome, type TaskOutcome } from './task-outcome.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Db } from '../db.ts'
@@ -32,7 +33,8 @@ export class ActivityLog {
     const item: ActivityItem = { id: id('act'), agentId, kind, title, detail, createdAt: now() }
     // An incognito chat leaves nothing in the Bitácora or «Hecho por ti» (what it did is not written anywhere).
     const conversationId = typeof detail.conversationId === 'string' ? detail.conversationId : activityScope.getStore()?.conversationId
-    if (conversationId && this.db.get('SELECT 1 FROM conversations WHERE id = ? AND incognito = 1', conversationId)) return item
+    // A native command may settle after the panel (and its incognito database row) was closed.
+    if (isCompanion(conversationId) || (conversationId && this.db.get('SELECT 1 FROM conversations WHERE id = ? AND incognito = 1', conversationId))) return item
     this.db.insert('activity', { id: item.id, agent_id: agentId, kind, title, detail: JSON.stringify(detail), created_at: item.createdAt })
     bus.publish({ type: 'activity', item })
     return item

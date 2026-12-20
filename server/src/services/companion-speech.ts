@@ -8,6 +8,8 @@ import { assertCompanionInput } from './companion-media.ts'
 import { localStt, type LocalStt } from './local-stt.ts'
 
 const PCM_BYTES = 30 * 16000 * 2
+// The desktop releases an idle microphone first. Active dictation can keep going past that interval.
+const IDLE_MS = 9 * 60_000
 const BASE64_MAX = Math.ceil(PCM_BYTES / 3) * 4
 export const COMPANION_SPEECH_BODY = BASE64_MAX + 256
 const invalid = () => new UserError(say('http.jsonInvalido'), 400)
@@ -39,6 +41,14 @@ export function stopCompanionSpeech(app: App, id?: string) {
 
 function wait(active: Listening) {
   return new Promise<string>((resolve, reject) => { active.pending = { resolve, reject } })
+}
+
+function renew(app: App, active: Listening) {
+  clearTimeout(active.expiry)
+  active.expiry = setTimeout(() => {
+    if (current.get(app) === active) stopCompanionSpeech(app)
+  }, IDLE_MS)
+  active.expiry.unref()
 }
 
 async function open(app: App, active: Listening) {
@@ -103,11 +113,13 @@ export async function companionSpeech(app: App, id: string, body: Record<string,
   try {
     if (bytes) {
       assertCompanionInput(app, id)
+      if (!active.child?.stdin.writable) throw unavailable()
+      renew(app, active)
       const header = Buffer.allocUnsafe(4)
       header.writeUInt32LE(bytes.length)
       const result = wait(active)
-      active.child!.stdin.write(header)
-      active.child!.stdin.write(bytes)
+      active.child.stdin.write(header)
+      active.child.stdin.write(bytes)
       const text = await result
       if (current.get(app) !== active) throw unavailable()
       assertCompanionInput(app, id)
@@ -122,8 +134,7 @@ export async function companionSpeech(app: App, id: string, body: Record<string,
     if (!ready) cancel()
     else {
       active.ready = true
-      active.expiry = setTimeout(cancel, 9 * 60_000)
-      active.expiry.unref()
+      renew(app, active)
     }
     return { ready }
   } catch (error) {

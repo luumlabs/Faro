@@ -1,4 +1,4 @@
-import { acceptCompanionFrame, companionMedia, COMPANION_FRAME_BODY, stopCompanionMedia } from '../services/companion-media.ts'
+import { acceptCompanionFrame, companionDestination, companionMedia, COMPANION_FRAME_BODY, stopCompanionMedia } from '../services/companion-media.ts'
 import { companionLive } from '../services/companion-live.ts'
 import { companionSpeech, COMPANION_SPEECH_BODY } from '../services/companion-speech.ts'
 import { companionOptions, isCompanion, visibleRuns } from '../agents/companion.ts'
@@ -600,11 +600,19 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     if (app.host !== 'app' || !app.realMac || !agent || !toolsFor(app, agent).some(t => t.name === 'mac_ui'))
       throw new UserError(say('computer.companionControl'), 409)
     const { id } = createConversation(app.db, agent.id, 'chat', '', true, { bank: 0, tainted: false, deferPublish: true, companion: true })
+    companionDestination(app, id, agent)
     return { id }
   }, { desktopOnly: true })
 
-  on('POST', '/api/companion/sessions/:id/live', ({ params, body }) =>
-    companionLive(app, params.id!, body.token), { desktopOnly: true })
+  on('POST', '/api/companion/sessions/:id/live', async ({ params, body, req, res }) => {
+    const controller = new AbortController()
+    const cancel = () => controller.abort()
+    res?.once('close', cancel)
+    try {
+      if (req.aborted || res?.destroyed) cancel()
+      return await companionLive(app, params.id!, body.token, controller.signal)
+    } finally { res?.off('close', cancel) }
+  }, { desktopOnly: true })
 
   on('POST', '/api/companion/sessions/:id/speech', async ({ params, body, req, res }) => {
     const controller = new AbortController()
@@ -1502,14 +1510,17 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
       // `code` tells a phone whether to forget its pairing ('revoked', 'expired') or just try again later.
       if (!who) return send(401, { error: REFUSAL_TEXT[checked.why ?? 'unknown'], code: checked.why ?? 'unknown' })
       if (found.route.desktopOnly && who.kind !== 'desktop') return send(403, { error: say(app.host === 'server' ? 'http.noSeCambiaDesdeUnMovilVinculado' : 'http.soloDesdeLaAppDeLaMac') })
-      if (found.route.parts[1] === 'companion' && !auth.isCompanionMain(req.headers['x-faro-companion']))
+      const routePath = found.route.parts.join('/')
+      const action = `${req.method} ${routePath}`
+      // Only the panel via Electron main may start a turn, steer it or change its mode.
+      const panelMessage = isCompanion(found.params.id) && action === 'POST api/conversations/:id/messages'
+      if ((found.route.parts[1] === 'companion' || panelMessage) && !auth.isCompanionMain(req.headers['x-faro-companion']))
         return send(403, { error: say('http.soloDesdeLaAppDeLaMac') })
       if (Object.values(found.params).some(isCompanion)) {
         macOnly(who, app.host)
-        // A live session cannot lose its private flag, retry outside its mode or acquire a remote driver.
-        const path = found.route.parts.join('/')
-        if (path.startsWith('api/computer/') || (path.startsWith('api/conversations/') &&
-            !['api/conversations/:id', 'api/conversations/:id/messages', 'api/conversations/:id/stop', 'api/conversations/:id/queue/:messageId/steer', 'api/conversations/:id/queue/:messageId'].includes(path)))
+        // Never rename, retry or move queued instructions independently of the panel's mode.
+        if (routePath.startsWith('api/computer/') || (routePath.startsWith('api/conversations/') && !panelMessage &&
+            !['GET api/conversations/:id', 'DELETE api/conversations/:id', 'GET api/conversations/:id/messages', 'POST api/conversations/:id/stop'].includes(action)))
           throw new UserError(say('computer.companionUnsupported'), 409)
       }
       if (url.pathname.startsWith('/api/media/')) {

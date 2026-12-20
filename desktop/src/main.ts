@@ -1110,6 +1110,9 @@ function registerIpc() {
   })
   ipcMain.handle('faro:companion', (e, name: string, data: unknown) => {
     if (!isFaroPage(e) || !companion || e.sender !== companion.contents) throw new Error('No permitido')
+    // Cancel any in-flight read-aloud as well as audio already playing. Never raise
+    // the main window or let its reply become a spoken instruction for this panel.
+    if (name === 'voice' && shellReady) sendCommand('stopReading')
     return companion.command(name, data)
   })
   ipcMain.on('faro:quickHide', (e) => {

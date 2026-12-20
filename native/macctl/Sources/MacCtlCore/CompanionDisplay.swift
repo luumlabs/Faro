@@ -27,14 +27,44 @@ public struct CompanionDisplay: Sendable {
     }
 
     public func exclude(pid: Int32, ownPID: Int32, bundle: String, deny: DenyList, accessibility: Bool) -> Bool {
-        pid == parent || pid == ownPID || Self.isDesktop(bundle) || deny.isDenied(bundle) ||
-        ProtectedPanes.isSettings(bundle) || (!accessibility && WebPage.isBrowser(bundle))
+        let id = bundle.lowercased()
+        // A notification or a task-switcher thumbnail can repeat a protected app's content.
+        let systemSurface = ["com.apple.notificationcenterui", "com.apple.controlcenter", "com.apple.windowmanager",
+                             "com.apple.dock", "com.apple.systemuiserver", "com.apple.screencaptureui"]
+        return pid <= 1 || pid == parent || pid == ownPID || id.isEmpty || Self.isDesktop(bundle) ||
+            id.contains(".helper.") || id.hasSuffix(".helper") || id.hasPrefix("com.apple.webkit.") ||
+            systemSurface.contains(id) || deny.isDenied(id) || deny.entries.contains { id.hasPrefix($0 + ".") } ||
+            ProtectedPanes.isSettings(bundle) || (!accessibility && WebPage.isBrowser(bundle))
+    }
+
+    /// ScreenCaptureKit is given only these exact running applications. A process launched
+    /// between frames starts out invisible. A missing or conflicting identity is never inferred.
+    public func allowed(_ apps: [AppRecord], ownPID: Int32, deny: DenyList, accessibility: Bool) -> [Int32: String] {
+        var admitted = [Int32: String]()
+        var blocked = Set<Int32>()
+        for app in apps {
+            guard !blocked.contains(app.pid), let id = app.bundleId, admitted[app.pid] == nil || admitted[app.pid] == id,
+                  !exclude(pid: app.pid, ownPID: ownPID, bundle: id, deny: deny, accessibility: accessibility)
+            else {
+                blocked.insert(app.pid)
+                admitted.removeValue(forKey: app.pid)
+                continue
+            }
+            admitted[app.pid] = id
+        }
+        return admitted
     }
 
     public static func fit(width: Int, height: Int) -> (width: Int, height: Int)? {
         guard width > 0, height > 0 else { return nil }
         let ratio = min(1, 1344 / Double(width), 896 / Double(height))
         return (max(1, Int((Double(width) * ratio).rounded())), max(1, Int((Double(height) * ratio).rounded())))
+    }
+
+    public func sessionActive(parentPID: Int32, active: Bool, asleep: Bool, initial: CGRect,
+                              current: CGRect, onConsole: Bool?, locked: Bool) -> Bool {
+        parentPID == parent && active && !asleep && onConsole == true && !locked &&
+            !initial.isEmpty && initial == current
     }
 
     /// Mirror shared/vault-hosts.ts and the browser-internal places protected in computer.ts.
@@ -55,21 +85,29 @@ public struct CompanionDisplay: Sendable {
         return vaults.contains(host) || vaults.contains { host.hasSuffix("." + $0) }
     }
 
+    public static func confirmsPublicPage(_ place: String?, now: String?) -> Bool {
+        guard let place, let now, !place.isEmpty, place == now else { return false }
+        return !privatePage(place)
+    }
+
     /// In OCR mode the JPEG encoder is unreachable, even if recognition fails or finds no text.
     public func packet(_ image: CGImage, recognize: (CGImage) throws -> [String]) throws -> Data? {
         guard image.width <= 1344, image.height <= 896 else { return nil }
         var object: [String: Any] = ["width": image.width, "height": image.height]
         if ocr {
             var text = ""
+            var remaining = 3000
             for row in try recognize(image) {
                 let line = row.split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 if line.isEmpty { continue }
-                if !text.isEmpty { text.append("\n") }
+                if !text.isEmpty { text.append("\n"); remaining -= 1 }
                 for c in line {
-                    if text.utf16.count + c.utf16.count > 3000 { break }
+                    let count = c.utf16.count
+                    if count > remaining { break }
+                    remaining -= count
                     text.append(c)
                 }
-                if text.utf16.count >= 2999 { break }
+                if remaining <= 1 { break }
             }
             object["text"] = text
         } else {
@@ -94,11 +132,23 @@ public struct CompanionDisplayEncoder {
 
     public enum Failure: Error { case unusableFrame }
 
-    public mutating func tick(_ frames: LatestDisplayFrame<CVPixelBuffer>, at now: TimeInterval) throws -> Data? {
-        if let lastTick, now - lastTick < 0.8 / Double(request.fps) { return nil }
-        if let buffer = frames.take() {
+    public mutating func invalidate() {
+        packet = nil
+        lastTick = nil
+    }
+
+    public func delay(at now: TimeInterval) -> TimeInterval {
+        guard let lastTick else { return 0 }
+        return max(0, (lastTick + 0.8 / Double(request.fps)) - now)
+    }
+
+    public mutating func tick(_ frames: LatestDisplayFrame<CVPixelBuffer>, at now: TimeInterval,
+                              beforeEncode: (UInt64) throws -> Void = { _ in }) throws -> Data? {
+        guard delay(at: now) == 0 else { return nil }
+        if let (buffer, displayTime) = frames.take() {
             // An unusable replacement invalidates the old frame. Never replay it after a failure.
             packet = nil
+            try beforeEncode(displayTime)
             var image: CGImage?
             guard VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image) == noErr, let image,
                   let encoded = try request.packet(image, recognize: Self.recognize) else { throw Failure.unusableFrame }
@@ -108,12 +158,17 @@ public struct CompanionDisplayEncoder {
         return packet
     }
 
+    private static let languages: [String] = {
+        let recognition = VNRecognizeTextRequest()
+        recognition.recognitionLevel = .fast
+        let available = (try? recognition.supportedRecognitionLanguages()) ?? []
+        return ["es", "en"].compactMap { code in available.first { $0 == code || $0.hasPrefix(code + "-") } }
+    }()
+
     private static func recognize(_ image: CGImage) throws -> [String] {
         let recognition = VNRecognizeTextRequest()
         recognition.recognitionLevel = .fast
         recognition.usesLanguageCorrection = false
-        let available = try recognition.supportedRecognitionLanguages()
-        let languages = ["es", "en"].compactMap { code in available.first { $0 == code || $0.hasPrefix(code + "-") } }
         if !languages.isEmpty { recognition.recognitionLanguages = languages }
         try VNImageRequestHandler(cgImage: image, options: [:]).perform([recognition])
         return (recognition.results ?? []).compactMap { $0.topCandidates(1).first?.string }
@@ -123,19 +178,46 @@ public struct CompanionDisplayEncoder {
 /// One pending surface and one in use. An expensive OCR pass or a slow pipe never queues more work.
 public final class LatestDisplayFrame<Frame>: @unchecked Sendable {
     private let lock = NSLock()
-    private var frame: Frame?
+    private var frame: (Frame, UInt64)?
+    private var newest: UInt64 = 0
 
     public init() {}
 
-    public func replace(_ value: Frame) {
+    /// A one-shot request can finish after the running stream has supplied newer pixels.
+    /// Preserve the most recent timestamp even after the encoder has taken that frame.
+    @discardableResult
+    public func replace(_ value: Frame, displayTime: UInt64 = 0) -> Bool {
         lock.lock()
-        frame = value
-        lock.unlock()
+        defer { lock.unlock() }
+        guard displayTime == 0 || displayTime >= newest else { return false }
+        newest = max(displayTime, newest)
+        frame = (value, displayTime)
+        return true
     }
 
-    public func take() -> Frame? {
+    public func take() -> (Frame, UInt64)? {
         lock.lock()
         defer { frame = nil; lock.unlock() }
         return frame
+    }
+}
+
+/// A browser can switch tabs without changing process or window. A sampled image can
+/// only be used for pages already observed before its WindowServer display timestamp.
+public struct CompanionPageFence<Page: Hashable> {
+    public private(set) var pages = Set<Page>()
+    private var observedAt: UInt64 = 0
+
+    public init() {}
+
+    public mutating func observe(_ current: Set<Page>, at now: UInt64) {
+        pages = current
+        observedAt = now
+    }
+
+    public mutating func accepts(_ current: Set<Page>, captured: UInt64, now: UInt64) -> Bool {
+        let stable = current == pages && ((current.isEmpty && observedAt == 0) || (captured > observedAt && captured <= now))
+        if current != pages { observe(current, at: now) }
+        return stable
     }
 }

@@ -3,6 +3,8 @@ export default {
   companionOpen: 'Start a screen session to use this mode.',
   companionMode: 'Choose how you want Faro to help you on screen.',
   companionMessage: 'Type or dictate an instruction for this window.',
+  companionModelError: 'The model could not complete its response. Try again.',
+  companionDestination: 'The model or connection changed. Close the panel and reopen it to start a new private session.',
   companionUnavailable: 'This screen session is unavailable.',
   companionEnded: 'The screen session has ended.',
   companionControl: 'Control of this Mac is unavailable. Check Settings › Connections.',

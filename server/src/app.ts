@@ -1,4 +1,4 @@
-import { companionPowerChanged, stopCompanionMedia } from './services/companion-media.ts'
+import { companionPowerChanged, recheckCompanionDestinations } from './services/companion-media.ts'
 import { directLinkOnly } from '../../shared/publisher-access.ts'
 import { safeFetch } from './tools/netguard.ts'
 import { inMacAppSandbox } from './host-paths.ts'
@@ -345,10 +345,8 @@ export class App {
       // The bus is one per process and this listener lives from the constructor: an App whose database was closed
       // without stop() (tests open many) stops listening here instead of failing on every other App's events.
       if (!this.db.raw.isOpen) return void this.unwatchForgets?.()
-      if (e.type === 'settings.updated') {
-        this.approvals.retirePrompts()
-        if (this.db.setting<string[]>('capabilities.disabled', []).includes('mac')) stopCompanionMedia(this)
-      }
+      if (e.type === 'settings.updated') this.approvals.retirePrompts()
+      if (e.type === 'settings.updated' || e.type === 'providers.updated' || e.type === 'agent.updated') recheckCompanionDestinations(this)
       if (e.type === 'power.updated' || e.type === 'computer.control') companionPowerChanged(this)
       if (e.type !== 'run.finished' || typeof e.conversationId !== 'string') return
       try {

@@ -9,6 +9,7 @@ export class GeminiStream {
   private socket: WebSocket
   private heard = ''
   private lastVideo = -Infinity
+  private lastDigest?: string
   private alive = true
   private ready = false
   private audioStarted = false
@@ -67,9 +68,13 @@ export class GeminiStream {
     })
   }
 
-  frame(jpeg: string) {
-    if (!this.alive || !this.ready || performance.now() - this.lastVideo < 930 || this.socket.bufferedAmount > 128_000) return
-    this.lastVideo = performance.now()
+  frame(jpeg: string, digest?: string) {
+    const interval = digest && this.lastDigest === digest ? 5000 : 930
+    const now = performance.now()
+    if (!this.alive || !this.ready || !this.audioStarted || this.socket.readyState !== WebSocket.OPEN ||
+        now - this.lastVideo < interval || this.socket.bufferedAmount > 128_000) return
+    this.lastVideo = now
+    this.lastDigest = digest
     this.socket.send(JSON.stringify({ realtimeInput: { video: { data: jpeg, mimeType: 'image/jpeg' } } }))
   }
 
