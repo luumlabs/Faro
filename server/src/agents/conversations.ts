@@ -1543,7 +1543,9 @@ export class ConversationService {
         meta: !interlude && Object.keys(replay).length ? replay : undefined,
       })
     }
-    const kept = pairToolCalls(withoutOldOutlines(out))
+    const paired = pairToolCalls(withoutOldOutlines(out))
+    // Only reference readings that survived pairing, never an orphan or an omitted result.
+    const kept = purpose === 'work' ? withoutRepeatedMacRows(paired) : paired
     const safeSummary = withoutAuthenticationAnswers(conversation.summary)
     if (!safeSummary.trim()) return kept
     // After the summary, what is not left to it: her words, a routine's order and the loaded skills, as they were (in-view.ts).
@@ -1553,6 +1555,59 @@ export class ConversationService {
     if (kept[0]?.role !== 'assistant') summary.push({ role: 'assistant', content: 'Entendido, tengo presente lo anterior.', reasoning: '' })
     return [...summary, ...kept]
   }
+}
+
+/** Full, numbered AX trees only. A focused search, a diff or a failed read is a boundary. */
+function macTree(m: ChatMessage) {
+  if (m.meta?.outcome || m.meta?.next || (m.meta?.effect && m.meta.effect !== 'none')) return
+  // stateText caps its output at 16k, followed by a short optional screenshot note.
+  if (!m.content.startsWith('App: ') || m.content.length < 256 || m.content.length > 20_000 ||
+      m.content.includes('\nCoincidencias') || m.content.includes('\n… (filas AX ')) return
+  const lines = m.content.split('\n')
+  const start = lines.indexOf('Interfaz:') + 1
+  if (!start || lines.slice(1, start - 1).some(line => !/^(Ventanas|Menús|Foco): /.test(line))) return
+  let end = start
+  while (end < lines.length && /^ *\[\d+\] \S/.test(lines[end]!)) end++
+  if (end > start) return { lines, start, count: end - start }
+}
+
+/**
+ * A live Mac session can read hundreds of controls again for a one-field change.
+ * Keep the current tree verbatim. In the preceding read, point only identical runs
+ * at the same row numbers in the next mac_ui. This preserves order, depth, values,
+ * the old focus and warnings. A changed or moved line always stays in its own read.
+ * Comparing neighbours means a cached prefix changes at most once per reading.
+ * Never rewrite the transcript, the tool call, a receipt of an action or its effect.
+ */
+export function withoutRepeatedMacRows(messages: ChatMessage[]): ChatMessage[] {
+  let next: ReturnType<typeof macTree>
+  let out: ChatMessage[] | undefined
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]!
+    if (m.role !== 'tool' || m.toolName !== 'mac_ui') continue
+    const later = next
+    const tree = macTree(m)
+    next = tree
+    if (!tree || !later || tree.lines[0] !== later.lines[0]) continue
+    const { lines, start, count } = tree
+    const same = (row: number) => row < count && row < later.count && lines[start + row] === later.lines[later.start + row]
+    const parts: string[] = []
+    let kept = 0
+    for (let row = 0; row < count;) {
+      if (!same(row)) { row++; continue }
+      const first = row
+      let chars = 0
+      while (same(row)) chars += lines[start + row++]!.length
+      if (chars < 256) continue
+      parts.push(...lines.slice(kept, start + first), `… (filas AX ${first + 1}–${row} idénticas en la siguiente lectura mac_ui)`)
+      kept = start + row
+    }
+    if (!kept) continue
+    parts.push(...lines.slice(kept))
+    out ??= messages.slice()
+    out[i] = { ...m, content: parts.join('\n') }
+  }
+  return out ?? messages
 }
 
 /** Where a page reading of the browser lists what can be pressed on it, after its text (tools/browser.ts snapshotText). */

@@ -112,6 +112,29 @@ final class AppStateTests: XCTestCase {
         XCTAssertFalse(d.worthIt(fullCount: 4))
     }
 
+    func testDiffDoesNotCallReorderedOrRegroupedControlsUnchanged() {
+        func line(_ id: String, _ depth: Int) -> StateLine {
+            StateLine(id: id, depth: depth, text: "[\(id)]")
+        }
+        let root = line("window", 0), group = line("group", 1)
+        let a = line("A", 2), b = line("B", 2)
+        let old = [root, group, a, b]
+        for new in [
+            [root, group, b, a],                // reorder
+            [root, group, a, line("B", 1)],     // change depth
+            [root, line("other", 1), a, b],     // replace parent at the same depth
+            [root, group, a, b, b],             // ambiguous occurrence
+        ] {
+            let diff = StateDiff.compute(old: old, new: new)
+            XCTAssertFalse(diff.isEmpty)
+            XCTAssertFalse(diff.worthIt(fullCount: 100))
+        }
+        // Inserting a sibling shifts offsets without moving surviving controls.
+        let inserted = StateDiff.compute(old: old, new: [root, group, line("new", 2), a, b])
+        XCTAssertEqual(inserted.added.map(\.id), ["new"])
+        XCTAssertTrue(inserted.worthIt(fullCount: 5))
+    }
+
     func testTextFindUsesUTF16AndDisambiguates() {
         let s = "hola 👋 hola mundo hola"
         XCTAssertEqual(TextFind.range(of: "hola", in: s)?.location, 0)

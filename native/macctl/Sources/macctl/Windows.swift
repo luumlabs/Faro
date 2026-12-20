@@ -15,17 +15,19 @@ struct CGWindowInfo {
 
 /// Window listing via CGWindowList (works without any permission; titles need Screen Recording).
 enum Windows {
-    static func onScreen() -> [CGWindowInfo] {
-        list(options: [.optionOnScreenOnly, .excludeDesktopElements])
+    static func onScreen(pid: pid_t? = nil) -> [CGWindowInfo] {
+        list(options: [.optionOnScreenOnly, .excludeDesktopElements], pid: pid)
     }
     static func all() -> [CGWindowInfo] { list(options: [.optionAll, .excludeDesktopElements]) }
-    private static func list(options: CGWindowListOption) -> [CGWindowInfo] {
+    private static func list(options: CGWindowListOption, pid owner: pid_t? = nil) -> [CGWindowInfo] {
+        // Keep the native dictionaries. Reject other processes before bridging their titles and geometry.
         guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID)
-            as? [[String: Any]]
+            as? [NSDictionary]
         else { return [] }
         return list.compactMap { w in
-            guard let num = w[kCGWindowNumber as String] as? NSNumber,
-                  let pid = w[kCGWindowOwnerPID as String] as? NSNumber,
+            guard let pid = w[kCGWindowOwnerPID as String] as? NSNumber,
+                  owner == nil || owner == pid.int32Value,
+                  let num = w[kCGWindowNumber as String] as? NSNumber,
                   let b = w[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: b as CFDictionary)
             else { return nil }

@@ -34,13 +34,20 @@ public struct AppRecord: Equatable, Sendable {
 }
 
 public enum AppMatcher {
+    /// Use the same numeric syntax in the fast PID lookup and in the full matcher.
+    public static func pid(_ query: String) -> Int32? {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, q.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        return Int32(q)
+    }
+
     /// Resolves `--app` (name, bundle id, `.app` name, or numeric pid) against running apps.
     /// Tiers: pid, bundle id, exact name, diacritic-insensitive name, then (if allowed) a unique
     /// name prefix of 3+ characters. Regular (Dock) apps win ties.
     public static func match(_ query: String, in apps: [AppRecord], allowPrefix: Bool = true) -> AppRecord? {
         var q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return nil }
-        if q.allSatisfy({ $0.isASCII && $0.isNumber }), let pid = Int32(q) {
+        if let pid = pid(q) {
             return apps.first { $0.pid == pid }
         }
         if q.lowercased().hasSuffix(".app") { q = String(q.dropLast(4)) }

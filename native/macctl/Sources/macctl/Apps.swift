@@ -147,8 +147,8 @@ enum Apps {
         NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }
     }
 
-    static func records(_ apps: [NSRunningApplication]) -> [AppRecord] {
-        let front = frontmost()?.processIdentifier
+    static func records(_ apps: [NSRunningApplication], includeFront: Bool = true) -> [AppRecord] {
+        let front = includeFront ? frontmost()?.processIdentifier : nil
         return apps.map {
             AppRecord(
                 name: name($0), bundleId: $0.bundleIdentifier, pid: $0.processIdentifier,
@@ -157,8 +157,13 @@ enum Apps {
     }
 
     static func find(_ query: String, allowPrefix: Bool = true) -> NSRunningApplication? {
+        // Matches never depend on foreground status. A PID already names one
+        // process, so don't resolve every app's title and bundle on each probe.
+        if let pid = AppMatcher.pid(query) {
+            return NSWorkspace.shared.runningApplications.first { $0.processIdentifier == pid && !$0.isTerminated }
+        }
         let apps = running()
-        guard let m = AppMatcher.match(query, in: records(apps), allowPrefix: allowPrefix) else { return nil }
+        guard let m = AppMatcher.match(query, in: records(apps, includeFront: false), allowPrefix: allowPrefix) else { return nil }
         return apps.first { $0.processIdentifier == m.pid }
     }
 

@@ -3135,7 +3135,9 @@ export class Runtime {
             : visualsPaused && visual
             ? { content: VISUAL_TEXT_REPLY, outcome: 'blocked', effect: 'none', next: 'report' }
             : await this.execute(call, tools, callCtx, stepProgress, newerInputWaits)
-          if (companion && call.name === 'mac_ui') awaitingWindow = true
+          // A subsequent action needs a model turn to see either the explicit
+          // read or the verified observation returned with its preceding action.
+          if (companion && call.name.startsWith('mac_') && !['mac_point', 'mac_open_app'].includes(call.name)) awaitingWindow = true
           if (observed.searchUnavailable) searchPaused = true
           if (observed.providerPaused) pausedSearchTools.add(call.name)
           if (ctx.watchOnce && (observed.outcome || observed.effect === 'unknown' || stepDidNotRun(observed))) markWatchPartial()

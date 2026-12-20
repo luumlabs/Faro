@@ -339,6 +339,7 @@ struct CrawlLimits {
     var maxDepth: Int
     var maxVisits: Int
     var deadline: Date
+    var outputLimit: Int? = nil
 }
 
 final class RawNode {
@@ -376,7 +377,7 @@ enum Crawler {
             throw MacCtlError(ErrorCode.refNotFound, "ref \(ref) no longer exists; re-run `tree`")
         }
         let root = RawNode(first)
-        var queue: [(AXUIElement, RawNode, Int, RefPath)] = [(rootEl, root, 0, ref)]
+        var queue: [(RawNode, Int, RefPath)] = [(root, 0, ref)]
         var head = 0
         var visited = 1
         var truncated = false
@@ -384,11 +385,15 @@ enum Crawler {
         var warning: String?
 
         crawl: while head < queue.count {
-            let (_, raw, depth, path) = queue[head]
+            let (raw, depth, path) = queue[head]
             head += 1
             if raw.childElements.isEmpty { continue }
             // Depth cut: children stay unexpanded and are reported via `more`.
             if depth >= limits.maxDepth || path.path.count >= 64 { continue }
+            // Each labelled leaf survives pruning. If this is the last open
+            // branch, a root plus that many leaves can fill the entire output.
+            // Stop before asking AX for hundreds of siblings just to discard them.
+            var labelledLeaves = 0
             for (i, childEl) in raw.childElements.enumerated() {
                 if visited >= limits.maxVisits {
                     truncated = true
@@ -413,9 +418,20 @@ enum Crawler {
                 }
                 let child = RawNode(f)
                 raw.kids.append(child)
+                if f.children.isEmpty {
+                    if let limit = limits.outputLimit, head == queue.count, raw.childElements.count >= limit,
+                       TreePruner.hasText(f.node) {
+                        labelledLeaves += 1
+                        if labelledLeaves >= limit - 1, i + 1 < raw.childElements.count {
+                            truncated = true
+                            break crawl // RawNode.toTree accounts for all unvisited siblings in "more".
+                        }
+                    }
+                    continue
+                }
                 let collapsible = TreePruner.isCollapsibleCandidate(
                     role: f.node.role, hasText: TreePruner.hasText(f.node), childCount: f.children.count)
-                queue.append((childEl, child, collapsible ? depth : depth + 1, childRef))
+                queue.append((child, collapsible ? depth : depth + 1, childRef))
             }
         }
         return CrawlResult(root: root.toTree(), visited: visited, truncated: truncated, warning: warning)

@@ -30,6 +30,30 @@ test('keys: letters, named keys, combinations and the signs sites use as shortcu
   assert.equal(keyChar('Enter', false), '')
 })
 
+test('a reading indexes labels once per root, taking the first matching label and seeing revisions on the next pass', () => {
+  const { labelOf } = pageLib()
+  let scans = 0
+  let caption = 'Destination'
+  const label = (id: string, innerText: string) => ({ getAttribute: () => id, innerText })
+  const root = {
+    querySelectorAll(selector: string) {
+      scans++
+      assert.equal(selector, 'label[for]')
+      return [label('a', caption), label('a', 'duplicate'), label('b', 'Departure')]
+    },
+  }
+  const input = (id: string) => ({ getRootNode: () => root, id, getAttribute: () => null }) as unknown as Element
+  const labels = new Map()
+  for (let i = 0; i < 1000; i++) {
+    assert.equal(labelOf(input('a'), labels), 'Destination')
+    assert.equal(labelOf(input('b'), labels), 'Departure')
+  }
+  assert.equal(scans, 1)
+  caption = 'Arrival'
+  assert.equal(labelOf(input('a'), new Map()), 'Arrival')
+  assert.equal(scans, 2)
+})
+
 test('secret fields: passwords, codes and cards are; a search box with a generated id is not (as Google Maps draws it)', () => {
   const { sensitiveText } = pageLib()
   // autocomplete, name, id, placeholder

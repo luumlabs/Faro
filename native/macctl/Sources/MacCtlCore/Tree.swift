@@ -106,60 +106,58 @@ public enum TreePruner {
     ///  - bare structural/static-text/image leaves are dropped
     public static func prune(_ root: TreeNode) -> TreeNode {
         var r = root
-        r.children = root.children.flatMap(pruneSubtree)
+        r.children = root.children.compactMap(pruneSubtree)
         return r
     }
 
-    static func pruneSubtree(_ node: TreeNode) -> [TreeNode] {
+    static func pruneSubtree(_ node: TreeNode) -> TreeNode? {
         var n = node
-        n.children = node.children.flatMap(pruneSubtree)
+        n.children = node.children.compactMap(pruneSubtree)
         // Menu separators: untitled, disabled, childless menu items.
-        if n.role == "AXMenuItem", n.enabled == false, n.children.isEmpty, n.more == 0, !hasText(n) { return [] }
-        guard isBare(n), n.more == 0 else { return [n] }
+        if n.role == "AXMenuItem", n.enabled == false, n.children.isEmpty, n.more == 0, !hasText(n) { return nil }
+        guard isBare(n), n.more == 0 else { return n }
         let role = n.role ?? "AXUnknown"
-        if n.children.isEmpty, droppableLeafRoles.contains(role) { return [] }
-        if n.children.count == 1, structuralRoles.contains(role) { return n.children }
-        return [n]
+        if n.children.isEmpty, droppableLeafRoles.contains(role) { return nil }
+        if n.children.count == 1, structuralRoles.contains(role) { return n.children.first }
+        return n
     }
 
     /// Keeps at most `max` nodes in breadth-first order (so the overview survives and deep
     /// detail is cut first). Parents of removed nodes get their `more` count increased.
     public static func limit(_ roots: [TreeNode], max: Int) -> (roots: [TreeNode], dropped: Int) {
-        let total = roots.reduce(0) { $0 + $1.count }
+        // The breadth-first prefix is a run of complete levels plus one partial
+        // level. Count widths instead of copying, hashing and walking every path.
+        var widths: [Int] = []
+        func count(_ nodes: [TreeNode], depth: Int) {
+            guard !nodes.isEmpty else { return }
+            if widths.count == depth { widths.append(0) }
+            widths[depth] += nodes.count
+            for node in nodes where !node.children.isEmpty { count(node.children, depth: depth + 1) }
+        }
+        count(roots, depth: 0)
+        let total = widths.reduce(0, +)
         guard total > max else { return (roots, 0) }
-        var kept = Set<[Int]>()
-        var queue: [[Int]] = roots.indices.map { [$0] }
-        var head = 0
-        while head < queue.count, kept.count < max {
-            let p = queue[head]
-            head += 1
-            kept.insert(p)
-            let n = node(at: p, in: roots)
-            for i in n.children.indices { queue.append(p + [i]) }
+        guard max > 0 else { return ([], total) }
+        var cutoff = 0, remaining = max
+        while remaining > widths[cutoff] {
+            remaining -= widths[cutoff]
+            cutoff += 1
         }
-        func rebuild(_ n: TreeNode, _ p: [Int]) -> TreeNode {
-            var out = n
-            var kids: [TreeNode] = []
-            var removed = 0
-            for (i, c) in n.children.enumerated() {
-                let cp = p + [i]
-                if kept.contains(cp) { kids.append(rebuild(c, cp)) } else { removed += 1 }
-            }
-            out.children = kids
-            out.more += removed
-            return out
-        }
-        var result: [TreeNode] = []
-        for (i, r) in roots.enumerated() where kept.contains([i]) {
-            result.append(rebuild(r, [i]))
-        }
-        return (result, total - kept.count)
-    }
 
-    static func node(at path: [Int], in roots: [TreeNode]) -> TreeNode {
-        var n = roots[path[0]]
-        for i in path.dropFirst() { n = n.children[i] }
-        return n
+        // Left-to-right DFS visits nodes at a given depth in exactly BFS order.
+        // Only direct omissions count as “more”, preserving any prior depth cut.
+        func keep(_ nodes: [TreeNode], depth: Int) -> [TreeNode] {
+            let amount = depth == cutoff ? min(remaining, nodes.count) : nodes.count
+            if depth == cutoff { remaining -= amount }
+            return nodes.prefix(amount).map { node in
+                guard !node.children.isEmpty else { return node }
+                var out = node
+                out.children = depth == cutoff ? [] : keep(node.children, depth: depth + 1)
+                out.more += node.children.count - out.children.count
+                return out
+            }
+        }
+        return (keep(roots, depth: 0), total - max)
     }
 }
 

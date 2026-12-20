@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { WebSocket, WebSocketServer } from 'ws'
 import { AgentBrowser, useTestNetwork } from '../../src/agent-browser'
 import { NEW_TABS_A_MINUTE, POPUPS_A_MINUTE } from '../../src/agent-popup'
-import { pageScript, pointProbe } from '../../src/agent-page'
+import { clickProbe, findText, pageScript, pointProbe } from '../../src/agent-page'
 import { focusProbe } from '../../src/remote-input'
 import { CertificateAsks } from '../../src/client-certificate'
 import { BrowserBridge } from '../../../server/src/services/bridge'
@@ -1488,6 +1488,70 @@ async function main() {
       const r = await tool('browser_click', { ref: ref(s, /button "Enviar"/), efecto: 'enviar', para_que: 'enviar' })
       expect(!r.startsWith('Error'), r)
       expect(/Enviado/.test(await text()), 'no se pulsó')
+    })
+    await scenario('lectura indexada: etiquetas en raíces independientes y una búsqueda con muchos fragmentos', async () => {
+      await open(`${H}/`)
+      const wc = front().webContents
+      await wc.executeJavaScript(`(() => {
+        document.body.innerHTML = '<label for="city">Ciudad</label><label for="city">Otra</label><input id="city"><input type="submit" value="Continuar"><input type="password" value="never-repeat"><div id="host"></div><p></p><p>final destacado</p>'
+        const shadow = document.getElementById('host').attachShadow({ mode: 'open' })
+        shadow.innerHTML = '<label for="city">Destino</label><input id="city">'
+        const para = document.querySelector('p')
+        para.innerHTML = '<span>hola </span>'.repeat(1000)
+        const rendered = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'innerText').get
+        Object.defineProperty(para, 'innerText', { get() { window.reads++; return rendered.call(this) } })
+      })()`)
+      const reading = await snap()
+      ref(reading, /textbox "Ciudad"/)
+      ref(reading, /textbox "Destino"/)
+      ref(reading, /button "Continuar"/)
+      expect(!reading.includes('never-repeat'), 'se mostró el valor de un campo de contraseña')
+      await wc.executeJavaScript(`document.querySelector('label').textContent = 'Origen'; window.reads = 0`)
+      const found = await wc.executeJavaScript(pageScript(findText, { text: 'destacado', prefix: '', base: 0, max: 5, scroll: false, block: 200 }))
+      expect(found.total === 1 && found.lines[0].includes('final destacado'), 'no apareció el párrafo después de los fragmentos')
+      expect((await wc.executeJavaScript('window.reads')) === 1, 'se leyó varias veces el mismo párrafo sin coincidencias')
+      ref(await snap(), /textbox "Origen"/)
+    })
+    await scenario('referencias copiadas: el original se pulsa una sola vez y su copia nunca recibe el secreto', async () => {
+      await open(`${H}/`)
+      const wc = front().webContents
+      await wc.executeJavaScript(`document.body.innerHTML = '<button>Abrir informe</button><input type="password" aria-label="Clave">'; window.hits = []`)
+      const reading = await snap()
+      const button = ref(reading, /button "Abrir informe"/)
+      const password = ref(reading, /"Clave"/)
+      await wc.executeJavaScript(`(() => {
+        const original = document.querySelector('button')
+        const clone = original.cloneNode(true)
+        original.onclick = () => window.hits.push('original')
+        clone.onclick = () => window.hits.push('clone')
+        original.before(clone)
+        const field = document.querySelector('input')
+        field.replaceWith(field.cloneNode(true))
+      })()`)
+      const strict = pageScript((L, a: { ref: string }) => !!L.findRef(a.ref, true), { ref: password })
+      expect(!(await wc.executeJavaScript(strict)), 'una copia heredó la referencia estricta del original')
+      await wc.executeJavaScript(pageScript((L, a: { ref: string }) => !!L.findRef(a.ref), { ref: password }))
+      expect(!(await wc.executeJavaScript(strict)), 'una consulta normal habilitó una escritura estricta en la copia')
+      await call('click', { ref: button })
+      expect((await wc.executeJavaScript('window.hits.join()')) === 'original', 'se pulsó la copia o se pulsó más de una vez')
+      await snap()
+      const ids = await wc.executeJavaScript(`Array.from(document.querySelectorAll('button'), b => b.dataset.faroRef)`)
+      expect(ids[0] && ids[0] !== button && ids[1] === button, 'la copia se apropió de la referencia original')
+    })
+    await scenario('referencias de filas: un botón repetido no salta de una fila reciclada o eliminada a su vecina', async () => {
+      await open(`${H}/`)
+      const wc = front().webContents
+      await wc.executeJavaScript(`document.body.innerHTML = '<ul><li>Alfa<button>Archivar</button></li><li>Beta<button>Archivar</button></li></ul>'`)
+      const archive = ref(await snap(), /button "Archivar"/)
+      const probe = pageScript(clickProbe, { ref: archive })
+      expect(await wc.executeJavaScript(probe), 'no encontró la fila original')
+      await wc.executeJavaScript(`document.querySelector('li').firstChild.nodeValue = 'Gamma'`)
+      expect(!(await wc.executeJavaScript(probe)), 'se eligió otra fila del mismo nodo reciclado')
+      const fresh = ref(await snap(), /button "Archivar"/)
+      expect(fresh !== archive, 'la fila reciclada conservó la referencia de otro registro')
+      await wc.executeJavaScript(`document.querySelector('li').remove()`)
+      expect(!(await wc.executeJavaScript(pageScript(clickProbe, { ref: fresh }))), 'una eliminación dejó el botón de otra fila como único candidato')
+      expect(!(await wc.executeJavaScript(probe)), 'se eligió el botón de la única otra fila restante')
     })
     await scenario('SPA: navegación sin recarga y lista que se vuelve a dibujar (la referencia sigue valiendo)', async () => {
       await open(`${H}/spa`)

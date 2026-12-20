@@ -179,25 +179,47 @@ export function pageLib() {
       .map((n) => n.textContent || '')
       .join(' ')
       .trim()
-  const labelOf = (el: Element): string => {
+  // A full reading used to run one document-wide selector per id, several times for
+  // every control. Index only the roots that actually need labels, once per pass.
+  // Point probes still query the live DOM. Do not retain names across page scripts.
+  type Labels = Map<Document | ShadowRoot, Map<string, HTMLElement>>
+  const explicitLabel = (el: Element, labels?: Labels) => {
+    const root = rootOf(el)
+    if (!labels) return root.querySelector<HTMLElement>('label[for="' + CSS.escape(el.id) + '"]')
+    let byId = labels.get(root)
+    if (!byId) {
+      byId = new Map()
+      for (const label of root.querySelectorAll<HTMLElement>('label[for]')) {
+        const key = label.getAttribute('for')
+        if (key && !byId.has(key)) byId.set(key, label) // the first match, just as querySelector
+      }
+      labels.set(root, byId)
+    }
+    return byId.get(el.id)
+  }
+  const labelOf = (el: Element, labels?: Labels): string => {
     const h = el as HTMLElement
     const aria = el.getAttribute('aria-label') || (el.getAttribute('aria-labelledby') && byIds(el, el.getAttribute('aria-labelledby')!))
     if (aria) return aria
     if (el.id) {
       try {
-        const l = rootOf(el).querySelector('label[for="' + CSS.escape(el.id) + '"]') as HTMLElement | null
-        if (l && l.innerText) return l.innerText
+        const label = explicitLabel(el, labels)?.innerText
+        if (label) return label
       } catch {}
     }
     const wrap = el.closest('label') as HTMLElement | null
     if (wrap && wrap.innerText) return wrap.innerText
+    // Only an input button's visible caption names it. Never use text-field values.
+    if (el.tagName === 'INPUT' && !el.hasAttribute('data-faro-person') && !el.hasAttribute('data-faro-secret')) {
+      const input = el as HTMLInputElement
+      if (['submit', 'button', 'reset'].includes(input.type) && input.value && !isSecret(input)) return input.value
+      if (input.type === 'image' && input.alt) return input.alt
+    }
     if (isField(el)) return el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name') || ''
     if (el.tagName === 'IFRAME') return el.getAttribute('title') || el.getAttribute('name') || ''
-    const buttonValue = el.tagName === 'INPUT' && ['submit', 'button', 'reset'].includes((el as HTMLInputElement).type) ? (el as HTMLInputElement).value : ''
     return (
       h.innerText ||
       slotted(el) ||
-      buttonValue ||
       el.getAttribute('title') ||
       (el.querySelector?.('img') as HTMLImageElement | null)?.alt ||
       el.getAttribute('alt') ||
@@ -288,8 +310,8 @@ export function pageLib() {
    * An element's name where her own words could be in it: a rich text field of hers (HERS), or what holds one, is named
    * only by its own label or placeholder, as a reading names it (outline). A form field's name never carries its value anyway.
    */
-  const nameOf = (el: Element): string => {
-    if (isField(el) || !(el.closest(HERS) || el.querySelector?.(HERS))) return labelOf(el)
+  const nameOf = (el: Element, labels?: Labels): string => {
+    if (isField(el) || !(el.closest(HERS) || el.querySelector?.(HERS))) return labelOf(el, labels)
     return el.getAttribute('aria-label') || el.getAttribute('placeholder') || ''
   }
   /** An element's text with what she typed by hand in a rich text field of hers inside it (HERS) said as hers, never quoted (as a reading does). */
@@ -413,56 +435,85 @@ export function pageLib() {
 
   // ── Refs that survive a re-render ──
   /** What an element is, independent of the DOM node: role, name, a few stable attributes and the row it is in. */
-  const fpOf = (el: Element, rows?: Map<Element, string>) => {
+  const identity = (el: Element, rows: Map<Element, string>, labels?: Labels) => {
     const row = parentOf(el)?.closest?.(ROW) as HTMLElement | null
     let context = ''
     if (row) {
       // Read once per row in a pass (a list of 500 rows is 500 reads, not one per element in each row).
-      const known = rows?.get(row)
+      const known = rows.get(row)
       context = known ?? norm((row.textContent || '').slice(0, 400)).slice(0, 60)
-      if (known === undefined) rows?.set(row, context)
+      if (known === undefined) rows.set(row, context)
     }
     const id = el.id && !generated(el.id) ? el.id : ''
-    return [roleOf(el), norm(labelOf(el)).slice(0, 60), el.tagName, el.getAttribute('type') || '', el.getAttribute('name') || '', id, el.getAttribute('href') || '', el.getAttribute('placeholder') || '', context].join('|')
-  }
-  const fps = () => ((window as any).__faroFp ||= {}) as Record<string, string>
-  /**
-   * What the control itself is, without the row around it: role, name and stable attributes. Empty when none of them
-   * names it (an unlabeled icon button), so a guess among look-alikes is never made.
-   */
-  const coreOf = (el: Element) => {
-    const id = el.id && !generated(el.id) ? el.id : ''
-    const label = norm(labelOf(el)).slice(0, 60)
+    const caption = labelOf(el, labels)
+    const label = norm(caption).slice(0, 60)
     const name = el.getAttribute('name') || ''
     const href = el.getAttribute('href') || ''
     const placeholder = el.getAttribute('placeholder') || ''
-    if (!label && !name && !id && !href && !placeholder) return ''
-    return [roleOf(el), label, el.tagName, el.getAttribute('type') || '', name, id, href, placeholder].join('|')
+    const key = JSON.stringify([roleOf(el), label, el.tagName, el.getAttribute('type') || '', name, id, href, placeholder])
+    // An unnamed icon is not a safe match when its row changed.
+    return { fp: key + context, core: label || name || id || href || placeholder ? key : '', caption, row: !!row }
   }
-  const cores = () => ((window as any).__faroCore ||= {}) as Record<string, string>
-  /**
-   * The element a ref names: the one tagged with it, or, when a re-render replaced it, the single element with the
-   * same fingerprint; failing that, the single element that is the same control (role, name, attributes) while the
-   * text of its row changed (a counter, a time). Never a guess among several. `strict` (secrets): only the tagged one.
-   */
+  // A framework can copy a DOM attribute, but a cloned node is not the one we read.
+  // Keep no disconnected DOM tree alive. Lookups of live elements, including those
+  // deep inside components, don't need to walk the document or build selectors.
+  type Anchor = { node: WeakRef<Element>; fp: string; core: string; unique: boolean; checkRow: boolean; rebound?: boolean }
+  const anchors = () => ((window as any).__faroAnchors ||= new Map()) as Map<string, Anchor>
+  const live = (ref: string, anchor: Anchor | undefined) => {
+    const el = anchor?.node.deref()
+    return el?.isConnected && el.ownerDocument === document && el.getAttribute('data-faro-ref') === ref ? el : null
+  }
+  const tagOf = (el: Element, fp?: string) => {
+    const ref = el.getAttribute('data-faro-ref')
+    if (!ref) return null
+    const anchor = anchors().get(ref)
+    if (!anchor || anchor.node.deref() !== el) return null
+    if (anchor.checkRow && fp !== undefined && fp !== anchor.fp) return null
+    return ref
+  }
+  const remember = (el: Element, ref: string, control: ReturnType<typeof identity>, unique: boolean, single: boolean) => {
+    const entries = anchors()
+    const node = entries.get(ref)?.node
+    entries.set(ref, { node: node?.deref() === el ? node : new WeakRef(el), fp: control.fp,
+      core: single ? control.core : '', unique, checkRow: !single && control.row })
+    if (el.getAttribute('data-faro-ref') !== ref) el.setAttribute('data-faro-ref', ref)
+  }
+  /** Rebind a vanished node only to an unambiguous match. A changing counter
+   * beside a unique control is fine. A second row's identical button is not,
+   * even if that row is now the only one left. Secrets require the original node. */
   const findRef = (ref: string, strict = false): Element | null => {
-    const sel = '[data-faro-ref="' + ref + '"]'
-    const tagged = document.querySelector(sel) || deepAll(sel, 1)[0] || null
-    if (tagged || strict) return tagged
-    const fp = fps()[ref]
-    if (!fp) return null
-    const rows = new Map<Element, string>()
-    const visible = deepAll(ACT + ',' + STRUCT).filter((x) => isVisible(x))
-    // The one element it is: tagged again with this ref unless a later reading gave it another (both then name it).
-    const only = (same: Element[]) => {
-      if (same.length !== 1) return null
-      if (!same[0]!.getAttribute('data-faro-ref')) same[0]!.setAttribute('data-faro-ref', ref)
-      return same[0]!
+    const anchor = anchors().get(ref)
+    if (!anchor || (strict && anchor.rebound)) return null
+    const tagged = live(ref, anchor)
+    if (tagged) {
+      // A virtual list may recycle the node itself for another record.
+      if (anchor.checkRow && identity(tagged, new Map()).fp !== anchor.fp) return null
+      return tagged
     }
-    const exact = visible.filter((x) => fpOf(x, rows) === fp)
-    if (exact.length) return only(exact)
-    const core = cores()[ref]
-    return core ? only(visible.filter((x) => coreOf(x) === core)) : null
+    if (strict || !anchor.unique) return null
+    const rows = new Map<Element, string>()
+    const labels: Labels = new Map()
+    let exact: Element | undefined, similar: Element | null | undefined
+    const candidates = deepAll(ACT + ',' + STRUCT, 5001)
+    if (candidates.length > 5000) return null // cannot establish uniqueness from a prefix
+    for (const el of candidates) {
+      if (!isVisible(el)) continue
+      const match = identity(el, rows, labels)
+      if (match.fp === anchor.fp) {
+        if (exact) return null
+        exact = el
+      }
+      if (anchor.core && match.core === anchor.core) similar = similar === undefined ? el : null
+    }
+    const found = exact ?? similar
+    if (!found) return null
+    if (!tagOf(found)) {
+      found.setAttribute('data-faro-ref', ref)
+      anchor.node = new WeakRef(found)
+      // A later secret write must not trust a node inferred by a non-strict probe.
+      anchor.rebound = true
+    }
+    return found
   }
 
   /** The text near what is on screen (from half a screen above to two below), joined by block. */
@@ -702,7 +753,7 @@ export function pageLib() {
     return 'overlay'
   }
 
-  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, fpOf, fps, coreOf, cores, findRef, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf }
+  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, identity, anchors, tagOf, live, remember, findRef, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf }
 }
 
 export type Lib = ReturnType<typeof pageLib>
@@ -747,17 +798,18 @@ export interface OutlineResult {
 export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: number }): OutlineResult {
   const w = window as any
   // Visible elements, labels standing in for their hidden inputs, then what only a pointer cursor marks.
-  const found = L.deepAll(L.ACT + ',' + L.STRUCT + ',label', 6000).filter((el) => (el.tagName === 'LABEL' && !el.matches(L.ACT) ? !!L.standIn(el) : L.isVisible(el)))
+  const candidates = L.deepAll(L.ACT + ',' + L.STRUCT + ',label', 6000)
+  const found = candidates.filter((el) => (el.tagName === 'LABEL' && !el.matches(L.ACT) ? !!L.standIn(el) : L.isVisible(el)))
   const pointers = new Set(L.pointerOnes(new Set(found), 300))
   // In page order, the pointer ones among the rest.
   const keep = new Set([...found, ...pointers])
   const all = (pointers.size ? L.deepAll('*', 20000).filter((el) => keep.has(el)) : found).slice(0, 2500)
+  // A truncated outline cannot establish that an action occurs only once in the document.
+  const complete = candidates.length < 6000 && all.length === keep.size
   const containers = new Set(all.filter((el) => el.matches(L.CONTAINER)))
   let n = Math.max(Number(w.__faroRefN) || 0, o.base)
-  const fps = L.fps()
-  const cores = L.cores()
+  const entries = L.anchors()
   const rows = new Map<Element, string>()
-  const seen = new Set<string>()
   const lines: OutlineLine[] = []
   const vh = innerHeight
   const vw = innerWidth
@@ -765,36 +817,32 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
   // A framework drew an element again (a new node for the same «Archivar» of the same row): it gets its old ref back
   // when exactly one new element and exactly one vanished ref share the fingerprint, so a ref read before keeps
   // working and the diff does not show it as gone and new.
-  const live = new Set(L.deepAll('[data-faro-ref]', 20000).map((x) => x.getAttribute('data-faro-ref')))
-  const freshFp = new Map<Element, string>()
-  const freshCount = new Map<string, number>()
-  for (const el of all) {
-    if (el.hasAttribute('data-faro-ref')) continue
-    const fp = L.fpOf(el, rows)
-    freshFp.set(el, fp)
-    freshCount.set(fp, (freshCount.get(fp) ?? 0) + 1)
+  const labels = new Map()
+  const fpCount = new Map<string, number>()
+  const coreCount = new Map<string, number>()
+  let fresh = false
+  const controls = all.map(el => {
+    const control = L.identity(el, rows, labels)
+    const ref = L.tagOf(el, control.fp)
+    if (!ref) fresh = true
+    fpCount.set(control.fp, (fpCount.get(control.fp) ?? 0) + 1)
+    coreCount.set(control.core, (coreCount.get(control.core) ?? 0) + 1)
+    return { el, ref, control }
+  })
+  const orphans = new Map<string, string | null>()
+  if (fresh) {
+    for (const [r, entry] of entries) {
+      if (L.live(r, entry)) continue
+      if (complete && entry.unique && fpCount.get(entry.fp) === 1) orphans.set(entry.fp, orphans.has(entry.fp) ? null : r)
+      // Bound old metadata on long-lived, constantly redrawn pages.
+      if (entries.size > 10000) entries.delete(r)
+    }
   }
-  const orphans = new Map<string, string[]>()
-  if (freshFp.size)
-    for (const [r, fp] of Object.entries(fps)) {
-      if (live.has(r) || !freshCount.has(fp)) continue
-      const list = orphans.get(fp) ?? []
-      list.push(r)
-      orphans.set(fp, list)
-    }
-  for (const el of all) {
+  for (const { el, ref: current, control } of controls) {
     const h = el as HTMLInputElement
-    let ref = el.getAttribute('data-faro-ref')
-    // A page that cloned a tagged element: the copy gets its own ref.
-    if (!ref || seen.has(ref)) {
-      const fp = freshFp.get(el)
-      const back = fp && freshCount.get(fp) === 1 && orphans.get(fp)?.length === 1 ? orphans.get(fp)![0]! : undefined
-      ref = back && !seen.has(back) && !live.has(back) ? back : o.prefix + 'e' + ++n
-      el.setAttribute('data-faro-ref', ref)
-    }
-    seen.add(ref)
-    fps[ref] = freshFp.get(el) ?? L.fpOf(el, rows)
-    cores[ref] = L.coreOf(el)
+    const { fp, core, caption } = control
+    const ref = current ?? orphans.get(fp) ?? o.prefix + 'e' + ++n
+    L.remember(el, ref, control, complete && fpCount.get(fp) === 1, complete && coreCount.get(core) === 1)
     let depth = 0
     for (let a = L.parentOf(el); a && depth < 6; a = L.parentOf(a)) if (containers.has(a)) depth++
     // A label standing in for its hidden input: the input's role, type and state, the label's name and place.
@@ -808,7 +856,7 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
     // Landmarks and forms are named only by their own label, not by all the text inside (that would churn diffs).
     // A rich text field she typed in by hand and has not given (L.HERS) is named, never read.
     const mine = (el as HTMLElement).isContentEditable && !!el.closest(L.HERS)
-    const name = el.matches(L.CONTAINER) ? el.getAttribute('aria-label') || el.getAttribute('title') || '' : mine ? el.getAttribute('aria-label') || el.getAttribute('placeholder') || '' : L.labelOf(el)
+    const name = el.matches(L.CONTAINER) ? el.getAttribute('aria-label') || el.getAttribute('title') || '' : mine ? el.getAttribute('aria-label') || el.getAttribute('placeholder') || '' : caption
     if (name) line += ' ' + q(name)
     else if (!el.matches(L.CONTAINER) && !/^(heading|iframe)$/.test(role) && !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) {
       // An icon-only control: what its test id, icon or class says, marked as a hint (not its name).
@@ -1609,20 +1657,20 @@ export function findText(L: Lib, a: { text: string; prefix: string; base: number
   const want = L.norm(a.text).toLowerCase()
   if (!want) return { lines: [], n: 0, total: 0 }
   let n = Math.max(Number(w.__faroRefN) || 0, a.base)
-  const fps = L.fps()
   const lines: string[] = []
   const used = new Set<Element>()
+  const labels = new Map()
+  const rows = new Map<Element, string>()
   let total = 0
   let first: Element | null = null
   const q = (t: unknown) => '"' + L.norm(t).slice(0, 90).replace(/"/g, "'") + '"'
   const refOf = (el: Element) => {
-    let ref = el.getAttribute('data-faro-ref')
-    if (!ref) {
-      ref = a.prefix + 'e' + ++n
-      el.setAttribute('data-faro-ref', ref)
-      fps[ref] = L.fpOf(el)
-      L.cores()[ref] = L.coreOf(el)
-    }
+    const control = L.identity(el, rows, labels)
+    const current = L.tagOf(el, control.fp)
+    if (current) return current
+    const ref = a.prefix + 'e' + ++n
+    // A text search only samples its matches. It cannot prove a control unique.
+    L.remember(el, ref, control, false, false)
     return ref
   }
   // Elements first: their name has the text.
@@ -1630,7 +1678,7 @@ export function findText(L: Lib, a: { text: string; prefix: string; base: number
     const stand = el.tagName === 'LABEL' ? L.standIn(el) : null
     if (el.tagName === 'LABEL' && !stand) continue
     if (!stand && !L.isVisible(el)) continue
-    const name = L.norm(L.nameOf(el))
+    const name = L.norm(L.nameOf(el, labels))
     if (!name.toLowerCase().includes(want)) continue
     total++
     if (lines.length >= a.max) continue
@@ -1648,7 +1696,12 @@ export function findText(L: Lib, a: { text: string; prefix: string; base: number
     if (!p || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName) || seen.has(p) || p.closest(L.HERS)) continue
     const block = (p.closest(BLOCKS) ?? p) as HTMLElement
     if (seen.has(block)) continue
-    const text = L.textOf(block) || L.norm(t.nodeValue)
+    // Editors frequently split one paragraph into thousands of inline spans.
+    // A miss on its visible text already ruled out that whole block. An empty
+    // block falls back to this text node only, so keep checking its siblings.
+    const body = L.textOf(block)
+    if (body) seen.add(block)
+    const text = body || L.norm(t.nodeValue)
     const at = text.toLowerCase().indexOf(want)
     if (at < 0 || [...used].some((u) => u.contains(block) || block.contains(u))) continue
     seen.add(block)

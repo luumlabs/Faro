@@ -22,7 +22,7 @@ const { toolsFor } = await import('../src/tools/registry.ts')
 
 /** Words written like a tool name that are not tools: parameters, enum values and fields the instructions explain. */
 const NOT_TOOLS = new Set([
-  'user_action', 'email_code', 'screen_locked', 'wait_seconds', 'mensaje_de_agente', 'needs_you', 'por_que_ahora', 'viaje_hoy', 'alguien_espera',
+  'user_action', 'email_code', 'screen_locked', 'wait_ms', 'wait_seconds', 'mensaje_de_agente', 'needs_you', 'por_que_ahora', 'viaje_hoy', 'alguien_espera',
   'plazo_antes_del_resumen', 'lo_pidio', 'vigente_hasta', 'urgente_de_noche', 'termina_cuando', 'para_que', 'watch_once', 'solo_cambios', 'que_mirar',
 ])
 

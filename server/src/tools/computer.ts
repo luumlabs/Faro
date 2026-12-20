@@ -13,7 +13,8 @@ import { appAccountsNote, custodyNote, pickCredential } from './cofre-notes.ts'
 import { hideVaultSecrets, loginsHere, missingNote } from './browser.ts'
 import { fromIncognito } from './incognito.ts'
 import { autonomyOf, normalizeDomain, type Action, type Autonomy } from '../gate/policy.ts'
-import { childEnv, id, truncate } from '../util.ts'
+import { findOnScreen, screenQuery, screenQueryParams, type ScreenQuery } from './screen-query.ts'
+import { childEnv, id, sleep, truncate } from '../util.ts'
 import { codeHost, personGave } from './provenance.ts'
 import { autoMode, channelCode, checkHandoff, CODE_REFUSED, givenSecret, HANDOFF_MOTIVO, HIDDEN, onlySheTypes, secretMayBeTyped, sheTookOver, showsMoney } from './whole-mac.ts'
 import { forgetChannelCodes, codeIsFrom, codeJustWritten, codeSent, herCodeIn, isMoneyCode, noteCodeWritten, noteHerCodes, webChannel } from './her-codes.ts'
@@ -1360,10 +1361,10 @@ async function callIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Reco
     if (isCompanion(ctx.conversationId)) {
       const view = ctx.companionTarget
       if (!view) throw frontChanged()
-      args = { ...args, frontOnly: true, frontPid: view.pid, frontWindowId: view.windowId }
+      args = { ...args, frontOnly: true, frontPid: view.pid, frontWindowId: view.windowId, panelFollowup: true }
     }
   }
-  const { quiet, passive, ...sent } = args
+  const { quiet, passive, excerpt, ...sent } = args
   args = sent
   // The helper keeps one reading per app to say what changed. Where the last one was another conversation's (or the
   // server's own), this conversation has not seen it: it gets the whole interface.
@@ -1391,7 +1392,7 @@ async function callIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Reco
     const overtaken = names.some((name) => (lastPassive.get(name) ?? 0) > sentAt)
     // A read only the server made, right inside a conversation's own step, does not take its baseline away from it. A
     // passive one (words read for her codes) moved the helper's baseline to text no conversation saw: nobody owns it.
-    for (const a of names) readings.set(a, passive || overtaken || (quiet && readings.get(a) !== ctx.conversationId) ? '' : ctx.conversationId)
+    for (const a of names) readings.set(a, excerpt || passive || overtaken || (quiet && readings.get(a) !== ctx.conversationId) ? '' : ctx.conversationId)
     while (readings.size > 300) readings.delete(readings.keys().next().value!)
     // The numbers [N] this read handed the conversation are of this helper process (a new one numbers from 1 again).
     if (!passive && !quiet) {
@@ -1795,7 +1796,8 @@ function noteChannelCodes(ctx: ToolContext, st: any) {
 
 // ── What the model reads ──
 
-export function stateText(st: any, opts: { acted?: boolean } = {}): string {
+export function stateText(st: any, opts: { acted?: boolean; outline?: (rows: string) => void } = {}): string {
+  const limit = 16_000
   if (!st) return ''
   const out: string[] = []
   const app = st.app ? `${st.app.name} (${st.app.bundleId ?? 'sin id'})` : 'app'
@@ -1812,12 +1814,22 @@ export function stateText(st: any, opts: { acted?: boolean } = {}): string {
     out.push('Sin cambios visibles todavía (miré dos veces). No repitas la acción a ciegas: muchas apps tardan; vuelve a mirar con mac_ui y, si de verdad no pasó nada, prueba otro camino (otro elemento, foreground: true o un menú).')
   else if (st.unchanged) out.push('Sin cambios desde la última lectura.')
   else if (st.diff) out.push(`Cambios desde la última lectura (+ nuevo, ~ cambió, - ya no está):\n${st.diff}`)
-  else if (st.text) out.push(`Interfaz:\n${st.text}`)
+  else if (st.text) {
+    // Compute visibility here. Titles and page text can themselves contain
+    // "Interfaz:" or something that looks like a control.
+    const header = 'Interfaz:\n'
+    if (opts.outline && typeof st.text === 'string') {
+      const space = limit - out.join('\n').length - 1 - header.length
+      const end = st.text.length <= space ? st.text.length : Math.max(0, st.text.lastIndexOf('\n', space))
+      opts.outline(st.text.slice(0, end))
+    }
+    out.push(header + st.text)
+  }
   if (st.truncated) out.push('(Recortado: lee otra ventana o con más profundidad si falta algo.)')
   if (st.vault) out.push(`(Es un gestor de contraseñas de tu persona, ${st.vault}: lo que puede ser un secreto va oculto y no se captura. Se usa leyendo en texto.)`)
   if (st.noPicture) out.push(`Sin captura: ${NO_PICTURE[st.noPicture as NoPicture]}`)
   if (st.warning) out.push(`Aviso: ${/no window open/i.test(String(st.warning)) ? 'la app no tiene ninguna ventana abierta (minimizada, en otro Escritorio o aún abriéndose): espera un momento y vuelve a mirar, o tráela al frente con mac_open_app (al_frente: true).' : st.warning}`)
-  return truncate(out.join('\n'), 16_000)
+  return truncate(out.join('\n'), limit)
 }
 
 const ROUTE: Record<string, string> = {
@@ -2642,7 +2654,12 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
     : r?.observationRequired || r?.ok === false
     ? `Entrada enviada; verifica el estado mostrado antes de continuar. ${Number(r?.remainingSteps) > 0 ? `Quedan ${r.remainingSteps} pasos SIN ejecutar. ` : ''}No repitas automáticamente el último paso: su efecto aún no está confirmado.`
     : 'Hecho:'
-  const content = `${said.waited ?? ''}${outcome}\n${stepsText(did)}${state ? `\n\n${stateText(state, { acted: true })}` : ''}${images.length ? `\n\n${shotNote(state.screenshot)}` : ''}`
+  // The input was already delivered. A missing or incomplete observation must
+  // never turn this into a failed action, or authorize a blind retry.
+  const next = state && r?.ok === true && !r.observationRequired && !r.observationError &&
+    !r.remainingSteps && !opts.secret && !opts.code && ctx.action?.category !== 'payments'
+    ? ctx.companionTarget?.followup?.(state) : undefined
+  const content = `${said.waited ?? ''}${outcome}\n${stepsText(did)}${state ? `\n\n${next ?? stateText(state, { acted: true })}` : ''}${images.length ? `\n\n${shotNote(state.screenshot)}` : ''}`
   return { content, images: images.length ? images : undefined, tainted: true }
 }
 
@@ -2690,25 +2707,59 @@ const macOpen = defineTool<{ app: string; al_frente?: boolean }>({
   },
 })
 
-const macUi = defineTool<{ app?: string; window?: number; full?: boolean; screenshot?: boolean }>({
+type MacUIArgs = ScreenQuery & { app?: string; window?: number; full?: boolean; screenshot?: boolean }
+const macUi = defineTool<MacUIArgs>({
   name: 'mac_ui',
   group: 'mac',
   description:
     'Lee una app de la Mac, en segundo plano (la abre si hace falta), como árbol de accesibilidad: cada elemento con un número [N] estable para las demás mac_*. Tras actuar devuelve solo los cambios (+ nuevo, ~ cambió, - ya no está).',
-  parameters: obj({ app: appParam, window: num('Índice de la ventana (por defecto la activa)'), full: bool('Árbol completo en vez de los cambios'), screenshot: bool('Adjuntar una captura, solo si el árbol no basta (lienzos, juegos, diseño)') }),
+  parameters: obj({ ...screenQueryParams, app: appParam, window: num('Índice de la ventana (por defecto la activa)'), full: bool('Árbol completo en vez de los cambios'), screenshot: bool('Adjuntar una captura, solo si el árbol no basta (lienzos, juegos, diseño)') }),
   describe: (a) => ({ tool: 'mac_ui', category: 'mac', tier: 0, title: sayx('computer.mirarV', { v: a.app ?? 'la app al frente' }), details: {}, app: a.app }),
   async run(a, ctx) {
     return (await readMacUI(a, ctx)).result
   },
 })
 
-async function readMacUI(a: { app?: string; window?: number; full?: boolean; screenshot?: boolean }, ctx: ToolContext, guide = false) {
+async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
+  const query = screenQuery(a)
+  if (query?.wait && a.screenshot) throw new ToolError('Usa find y wait_ms sin captura.')
   const path = a.screenshot ? shotPath() : undefined
   const frontOnly = isCompanion(ctx.conversationId)
-  const st = readable(ctx, await reading<any>(ctx, 'state', {
-    ...(frontOnly ? { frontOnly } : { ...(a.app ? { app: a.app } : {}), ...(a.window !== undefined ? { window: a.window } : {}) }),
-    full: !!a.full, ...(path ? { screenshot: true, out: path } : {}),
-  }, 40_000))
+  // Do not let a filtered read become the baseline of a subsequent unfiltered diff.
+  // A repeated read stays in the same window, without another image or another model turn.
+  const deadline = Date.now() + (query?.wait ?? 0)
+  let anchor: { pid: number; id: number; title?: string; pages: string } | undefined
+  let match: ReturnType<typeof findOnScreen> | undefined
+  let completeTree: string | undefined
+  let st: any
+  for (let attempt = 0; ; attempt++) {
+    ctx.signal?.throwIfAborted()
+    if (anchor && ctx.waitsBehind?.() === 'her') throw frontChanged()
+    st = readable(ctx, await reading<any>(ctx, 'state', {
+      ...(frontOnly ? { frontOnly, ...(anchor && { frontPid: anchor.pid }) } : {
+        ...(anchor ? { app: String(anchor.pid) } : a.app ? { app: a.app } : {}), ...(a.window !== undefined ? { window: a.window } : {}),
+      }),
+      ...(query && { excerpt: true, max: 900, ...(query.wait && { budget: 2 }) }),
+      full: !!a.full || !!query, ...(path ? { screenshot: true, out: path } : {}),
+    }, 40_000))
+    if (!query || !st) break
+    ctx.signal.throwIfAborted()
+    const now = { pid: st.app?.pid, id: st.windowId, title: st.window, pages: JSON.stringify(st.pages ?? []) }
+    if (anchor && (anchor.pid !== now.pid || anchor.id !== now.id || anchor.title !== now.title || anchor.pages !== now.pages)) throw frontChanged()
+    if (st.locked || st.vault || st.noPicture || st.warning || typeof st.text !== 'string') break
+    noteChannelCodes(ctx, st)
+    // A hit count on unmasked values would itself reveal information.
+    const masked = withoutCodesPut(ctx.conversationId, cofreless(ctx.conversationId, st.text), HIDDEN)
+    // Never diff an extract against a later full screen. The full masked tree
+    // stays inside this turn solely to confirm that an action changed the view.
+    completeTree = frontOnly && !st.truncated ? masked : undefined
+    match = findOnScreen(masked, query.terms)
+    if (match.found || !query.wait || attempt >= 10 || !Number.isInteger(now.pid) || !(now.pid > 0) ||
+        !Number.isInteger(now.id) || !(now.id > 0) || Date.now() >= deadline) break
+    anchor = now
+    await sleep(Math.min(deadline - Date.now(), 100 * (1 << Math.min(attempt, 3))), ctx.signal)
+    match = undefined
+  }
   if (frontOnly && st) {
     // A legacy helper could choose the largest CG window of this process if AX had no exact match.
     delete st.windows
@@ -2717,8 +2768,9 @@ async function readMacUI(a: { app?: string; window?: number; full?: boolean; scr
       delete st.screenshot
     }
   }
+  if (match) st = { ...st, text: match.text, diff: undefined, unchanged: false }
   rememberAxState(ctx, st, a.app)
-  noteChannelCodes(ctx, st)
+  if (!match) noteChannelCodes(ctx, st)
   const images: { mime: string; data: string }[] = []
   if (st?.screenshot && !st.locked) {
     rememberShot(ctx, a.app, { ...st.screenshot, bundleId: st.app?.bundleId, name: st.app?.name })
@@ -2727,13 +2779,15 @@ async function readMacUI(a: { app?: string; window?: number; full?: boolean; scr
   } else dropImage(st?.screenshot)
   // An app's interface shows what others wrote (mail, messages, web pages): untrusted content.
   const observed = st && !st.locked && !st.vault && !st.warning && !!(st.text || st.diff || st.unchanged)
+  let delivered = ''
+  const readingText = stateText(st, frontOnly ? { outline: rows => { delivered = rows } } : {})
   const result = {
-    content: `${stateText(st)}${images.length ? `\n\n${shotNote(st.screenshot, guide)}` : ''}`,
+    content: `${readingText}${match ? '\n' + match.summary : ''}${images.length ? `\n\n${shotNote(st.screenshot, guide)}` : ''}`,
     images: images.length ? images : undefined,
     tainted: true,
     ...(observed ? { progressObserved: 'inspect-screen' as const } : {}),
   }
-  return { st, result }
+  return { st, result, match, completeTree, delivered }
 }
 
 /**
@@ -3571,6 +3625,9 @@ type FrontView = {
   focused?: string
   pages?: string[]
   elements: Map<number, ParsedAxNode>
+  tree?: string
+  excerpt?: boolean
+  followup?: boolean
   pixels?: { width: number; height: number }
   frame?: { x: number; y: number; w: number; h: number }
 }
@@ -3584,9 +3641,9 @@ function observedPoint(view: FrontView, x: unknown, y: unknown) {
 
 /** A describe can resolve an old window of the same process. Check the active window separately. */
 async function checkFront(ctx: ToolContext, view: FrontView, keepFocus = false) {
-  const current = await reading<any>(ctx, 'state', { frontOnly: true, frontPid: view.pid, full: true, max: 20, quiet: true })
+  const current = await reading<any>(ctx, 'state', { frontOnly: true, frontPid: view.pid, identityOnly: true, full: true, max: 20, quiet: true })
   ctx.signal.throwIfAborted()
-  if (current?.app?.pid !== view.pid || !sameWindowIdentity(view, current) || view.window !== current.window ||
+  if (current?.app?.pid !== view.pid || current.app.bundleId !== view.bundleId || !sameWindowIdentity(view, current) || view.window !== current.window ||
       (keepFocus && view.focused !== current.focused) || JSON.stringify(view.pages) !== JSON.stringify(current.pages) ||
       current.locked || current.vault || onVault(current.pages) || ctx.waitsBehind?.() === 'her') throw frontChanged()
   const f = view.frame
@@ -3613,6 +3670,38 @@ async function frontControl(ctx: ToolContext, view: FrontView, at: Marker) {
   return live
 }
 
+// Work only with post-action observations attested by a compatible native helper.
+// A verified follow-up grants numbered targets, never old image coordinates or
+// implicit keyboard focus. Unchanged or clipped reads require a fresh mac_ui.
+function panelFollowup(ctx: ToolContext, before: FrontView, st: any) {
+  if (st?.panelFollowup !== true || st.locked || st.vault || st.warning || st.truncated || st.noPicture ||
+      st.unchanged || !st.text || typeof st.text !== 'string' || st.app?.pid !== before.pid ||
+      st.app?.bundleId !== before.bundleId || st.app?.name !== before.name || !sameWindowIdentity(before, st) ||
+      before.window !== st.window || JSON.stringify(before.pages) !== JSON.stringify(st.pages) ||
+      onVault(st.pages) || ctx.signal.aborted || ctx.waitsBehind?.() === 'her') return
+  const frame = before.frame
+  if (frame && (st.frame?.x !== frame.x || st.frame.y !== frame.y || st.frame.w !== frame.w || st.frame.h !== frame.h)) return
+  const tree = withoutCodesPut(ctx.conversationId, cofreless(ctx.conversationId, st.text), HIDDEN)
+  if (!before.tree || before.tree === tree || tree.length > 14000) return
+  const nodes = parseStateLines(tree)
+  const elements = new Map(nodes.map(node => [node.id, node]))
+  if (!nodes.length || elements.size !== nodes.length || nodes.some(node => node.removed) ||
+      (st.nodeCount !== undefined && nodes.length !== st.nodeCount)) return
+  // Return only changes when the tree has the exact same shape. A reordering,
+  // insertion or removal might change which control a label describes.
+  const previous = before.tree.split('\n')
+  const current = tree.split('\n')
+  const sameShape = !before.excerpt && previous.length === current.length && current.every((line, i) => {
+    const prefix = line.match(/^ *\[\d+\] [^\s]+/)?.[0]
+    return prefix && previous[i]!.match(/^ *\[\d+\] [^\s]+/)?.[0] === prefix
+  })
+  const diff = sameShape ? current.filter((s, i) => previous[i] !== s).map(s => '~ ' + s.trimStart()).join('\n') : ''
+  const rendered = stateText({ ...st, text: tree, diff: diff && diff.length < tree.length ? diff : undefined })
+  if (rendered.length >= 15900) return
+  const view: FrontView = { ...before, focused: st.focused, elements, pixels: undefined, tree, excerpt: false, followup: true }
+  return { view, content: 'Lectura actual de mac_ui. Puedes usar sus controles [N] en el siguiente turno.\n' + rendered }
+}
+
 const panelSteps = ['drag', 'select_text', 'focus', 'secondary']
 
 function checkPanelStep(tool: string, args: any, view: FrontView): Marker {
@@ -3629,6 +3718,11 @@ function checkPanelStep(tool: string, args: any, view: FrontView): Marker {
   }
   const step = tool === 'mac_actions' ? args.steps[0] : args
   const { element, x, y } = step
+  // A menu ignores element. An extra JSON field must never convert an
+  // untargeted operation into one grounded on an observed control.
+  if (tool === 'mac_menu' && (view.followup || element !== undefined || x !== undefined || y !== undefined)) throw frontChanged()
+  if (tool === 'mac_keyboard' && (x !== undefined || y !== undefined)) throw frontChanged()
+  if (view.followup && element === undefined) throw frontChanged()
   if (element !== undefined && (!view.elements.has(element) || x !== undefined || y !== undefined)) throw frontChanged()
   if (x !== undefined || y !== undefined) observedPoint(view, x, y)
   if (tool === 'mac_actions' && step.action === 'drag') {
@@ -3649,28 +3743,39 @@ export function companionMacTools(available: Tool[], options: CompanionOptions, 
   if (!available.some(t => t.name === 'mac_ui')) return []
   let target: FrontView | undefined
   const judged = new WeakMap<object, FrontView>()
-  const front = defineTool<{ screenshot?: boolean }>({
+  const front = defineTool<ScreenQuery & { screenshot?: boolean; mark?: 'point' | 'underline' | 'circle' }>({
     name: 'mac_ui', group: 'mac',
     description: 'Lee la ventana que tu persona tiene al frente. Los números [N] de sus controles sirven para mac_point.',
-    parameters: obj(vision ? { screenshot: bool('Adjuntar solo la imagen de esta ventana. Por defecto sí.') } : {}),
+    parameters: obj({ ...screenQueryParams,
+      mark: str('Con un único texto de find, señala solo una coincidencia exacta sin pulsarla.', { enum: ['point', 'underline', 'circle'] }),
+      ...(vision && { screenshot: bool('Adjuntar la imagen de esta ventana. Con find se omite por defecto.') }),
+    }),
     describe: (_, ctx) => macUi.describe({}, ctx),
     async run(args, ctx) {
       target = undefined
       forgetCompanionView(ctx.conversationId)
-      const screenshot = vision && args.screenshot !== false
+      const screenshot = vision && (args.screenshot === true || (args.screenshot !== false && args.find === undefined))
+      const query = { find: args.find, wait_ms: args.wait_ms }
+      if (args.mark !== undefined && (!args.find || !['point', 'underline', 'circle'].includes(args.mark))) throw new ToolError('Para señalar usa find y mark.')
       const guide = options.mode === 'guide'
-      const { st, result } = await readMacUI({ full: true, screenshot }, ctx, guide).catch((error) => {
+      const { st, result, match, completeTree, delivered } = await readMacUI({ ...query, full: true, screenshot }, ctx, guide).catch((error) => {
         if (ctx.signal.aborted || !screenshot || !(error instanceof MacToolError) || error.code !== 'no_screen_recording') throw error
-        return readMacUI({ full: true }, ctx, guide)
+        return readMacUI({ ...query, full: true }, ctx, guide)
       })
       ctx.signal.throwIfAborted()
+      if (args.find !== undefined && (!match?.found || match.ambiguous || !match.text || st.warning || delivered !== match.text)) {
+        return { ...result, content: result.content + '\nSolo lectura. No pude confirmar todos los textos. Revisa la ventana con mac_ui antes de actuar.' }
+      }
       if (Number.isInteger(st?.app?.pid) && st.app.pid > 0 && Number.isInteger(st.windowId) && st.windowId > 0 &&
           !st.locked && !st.vault && !st.noPicture && (st.app.name || st.app.bundleId)) {
         const shot = st.screenshot
         target = {
           pid: st.app.pid, windowId: st.windowId, name: st.app.name, bundleId: st.app.bundleId, frame: st.frame,
           window: st.window, focused: st.focused, pages: st.pages,
-          elements: new Map(parseStateLines(st.text).filter(n => !n.removed).map(n => [n.id, n])),
+          elements: new Map(parseStateLines(delivered).filter(n => !n.removed).map(n => [n.id, n])),
+          excerpt: !!match,
+          tree: match ? completeTree : !st.truncated && !st.warning && typeof st.text === 'string' && result.content.length < 15900
+            ? withoutCodesPut(ctx.conversationId, cofreless(ctx.conversationId, st.text), HIDDEN) : undefined,
           ...(result.images && shot?.origin && shot.scale > 0 ? { pixels: { width: shot.width, height: shot.height } } : {}),
         }
       }
@@ -3678,6 +3783,13 @@ export function companionMacTools(available: Tool[], options: CompanionOptions, 
         // An AX tree can be readable while the WindowServer surface is still ambiguous.
         // Do not let an otherwise useful reading send the model into a retry loop.
         return { ...result, content: result.content + '\nSolo lectura. No pude identificar una única ventana visible. No repitas mac_ui ni intentes marcar o actuar hasta que se mueva o cambie de tamaño la ventana.' }
+      }
+      if (args.mark !== undefined) {
+        if (target && match?.unique !== undefined && !st.truncated && !st.warning && !target.elements.get(match.unique)?.secure) {
+          const marked = await point.run({ element: match.unique, kind: args.mark }, ctx)
+          return { ...result, content: result.content + '\n' + marked.content }
+        }
+        return { ...result, content: result.content + '\nNo señalé nada. Hace falta una coincidencia exacta y única en la ventana completa.' }
       }
       return result
     },
@@ -3774,7 +3886,14 @@ export function companionMacTools(available: Tool[], options: CompanionOptions, 
             await frontControl(ctx, view, toScreen(ctx, args.app, drag.to_x, drag.to_y))
           }
         }
-        return tool.run(args, { ...ctx, companionTarget: { pid: view.pid, windowId: view.windowId, recheck } })
+        let next: ReturnType<typeof panelFollowup>
+        const followup = (state: unknown) => {
+          next = panelFollowup(ctx, view, state)
+          return next?.content
+        }
+        const result = await tool.run(args, { ...ctx, companionTarget: { pid: view.pid, windowId: view.windowId, recheck, followup } })
+        if (next && result.content.includes(next.content) && !ctx.signal.aborted && ctx.waitsBehind?.() !== 'her') target = next.view
+        return result
       },
     })
   }

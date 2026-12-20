@@ -61,38 +61,59 @@ public struct StateDiff: Equatable, Sendable {
     public var added: [StateLine]
     public var removed: [StateLine]
     public var changed: [StateLine]
+    // A flat +/-/~ patch cannot describe a new sibling order, a moved
+    // control or multiple occurrences of one ID. Send the current outline.
+    private var needsOutline = false
 
     public init(added: [StateLine] = [], removed: [StateLine] = [], changed: [StateLine] = []) {
         self.added = added; self.removed = removed; self.changed = changed
     }
 
-    public var isEmpty: Bool { added.isEmpty && removed.isEmpty && changed.isEmpty }
+    public var isEmpty: Bool { !needsOutline && added.isEmpty && removed.isEmpty && changed.isEmpty }
     public var count: Int { added.count + removed.count + changed.count }
 
     public static func compute(old: [StateLine], new: [StateLine]) -> StateDiff {
-        var oldById: [String: StateLine] = [:]
-        for l in old where oldById[l.id] == nil { oldById[l.id] = l }
-        var seen = Set<String>()
+        if old == new { return StateDiff() }
         var d = StateDiff()
-        for l in new {
-            guard !seen.contains(l.id) else { continue }
-            seen.insert(l.id)
-            if let o = oldById[l.id] {
-                if o.text != l.text { d.changed.append(l) }
+        var oldById: [String: (index: Int, parent: String?)] = [:]
+        var ancestors: [StateLine] = []
+        func parent(of line: StateLine) -> String? {
+            while let top = ancestors.last, top.depth >= line.depth { ancestors.removeLast() }
+            let parent = ancestors.last?.id
+            ancestors.append(line)
+            return parent
+        }
+        for (i, line) in old.enumerated() {
+            let parentID = parent(of: line)
+            guard oldById[line.id] == nil else { d.needsOutline = true; continue }
+            oldById[line.id] = (i, parentID)
+        }
+        ancestors.removeAll(keepingCapacity: true)
+        var seen = Set<String>()
+        var previous = -1
+        for line in new {
+            let parentID = parent(of: line)
+            guard seen.insert(line.id).inserted else { d.needsOutline = true; continue }
+            if let entry = oldById[line.id] {
+                let source = old[entry.index]
+                if entry.index < previous || entry.parent != parentID || source.depth != line.depth {
+                    d.needsOutline = true
+                }
+                previous = entry.index
+                if source.text != line.text { d.changed.append(line) }
             } else {
-                d.added.append(l)
+                d.added.append(line)
             }
         }
-        for l in old where !seen.contains(l.id) {
-            seen.insert(l.id)
-            d.removed.append(l)
+        for line in old where seen.insert(line.id).inserted {
+            d.removed.append(line)
         }
         return d
     }
 
     /// A diff is worth sending instead of the full state when it is clearly smaller.
     public func worthIt(fullCount: Int) -> Bool {
-        fullCount > 0 && count * 2 < fullCount
+        !needsOutline && fullCount > 0 && count * 2 < fullCount
     }
 
     /// `+ [41] Button "Enviar"` / `- [12] StaticText "Cargando…"` / `~ [7] TextField "Para" value="ana@…"`.

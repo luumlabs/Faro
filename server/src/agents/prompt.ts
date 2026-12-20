@@ -108,7 +108,7 @@ const BROWSING_WEB = (store: boolean) => `- If there are several steps, think th
 - Waiting (a payment, a search, her approving it in her bank): browser_wait; finding something on a long page: browser_find. Screenshots only if the design or an image matters; if what must be pressed has no [eN] reference, browser_click with x/y from the last screenshot.
 - A click inside a frame that changes nothing: screenshot, then press by x/y.
 - Where you post in her name (networks, forums, reviews), only what she asked: no comments or reposts on your own.`
-const BROWSING_MAC = `- On the Mac, mac_ui first; screenshot and x/y only if the app does not expose its interface. If <contexto> says a Mac permission is missing, do not try it or ask for it: use the browser or the app's connection. For authorized sign-in codes use mac_code first.`
+const BROWSING_MAC = `- On the Mac, mac_ui first; screenshot and x/y only if the app does not expose its interface. Use find for several visible names together and wait_ms for loading content. If <contexto> says a Mac permission is missing, do not try it or ask for it: use the browser or the app's connection. For authorized sign-in codes use mac_code first.`
 
 /** Fixed text (cache-friendly), only for agents with web research tools: discovery and reading for the active search tools. */
 const RESEARCH_GUIDE = `# Web research

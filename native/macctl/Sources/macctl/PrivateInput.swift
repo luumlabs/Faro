@@ -75,6 +75,9 @@ final class PrivateInput: @unchecked Sendable {
         }
     }
     private func liveWindows() -> [ProtectedWindow] {
+        // Nothing can match an empty list. Avoid a WindowServer sweep at every
+        // permission check, but never reuse a previous list for a live mark.
+        guard !protected.isEmpty else { return [] }
         let windows = Windows.all()
         return protected.filter { entry in
             NSRunningApplication(processIdentifier: entry.pid)?.launchDate?.timeIntervalSince1970 == entry.launched && windows.contains { $0.id == entry.window && $0.pid == entry.pid }

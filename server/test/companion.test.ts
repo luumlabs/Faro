@@ -39,7 +39,8 @@ async function fixture(t: TestContext, vision = true) {
   const window = { app: { pid: 9, name: 'TextEdit', bundleId: 'com.apple.TextEdit' }, windowId: 6, window: 'Proyecto A' }
   const focused = '[21] TextField "Proyecto"'
   const pages = ['example.invalid']
-  const screen = { shotId: 6, describedId: 6 as number | undefined, currentId: 6, title: 'Crear', currentTitle: 'Proyecto A',
+  const screen = { duringWait: undefined as Record<string, unknown> | undefined, viewText: undefined as undefined | (() => string), after: undefined as Record<string, unknown> | undefined,
+    uncertain: false, shotId: 6, describedId: 6 as number | undefined, currentId: 6, title: 'Crear', currentTitle: 'Proyecto A',
     focused, pages, liveId: '12', beforeDispatch: undefined as (() => void) | undefined }
   class Engine extends MacEngine {
     constructor() { super(() => undefined) }
@@ -49,12 +50,12 @@ async function fixture(t: TestContext, vision = true) {
         if (args.screenshot) writeFileSync(args.out, PNG)
         if (args.max === 20) screen.beforeDispatch?.()
         return { ...window, focused, pages, ...(args.max === 20 ? { windowId: screen.currentId, window: screen.currentTitle,
-          focused: screen.focused, pages: screen.pages } : {}), text: '[12] Button "Crear" desc="Documento [35]"', windows: [{ title: 'Secreto de fondo' }], ...(args.screenshot ? {
+          focused: screen.focused, pages: screen.pages } : {}), text: screen.viewText?.() ?? '[12] Button "Crear" desc="Documento [35]"', windows: [{ title: 'Secreto de fondo' }], ...(args.frontPid && !args.identityOnly ? screen.duringWait : {}), ...(args.screenshot ? {
           screenshot: { path: args.out, windowId: screen.shotId, width: 840, height: 600, scale: 2, scaleY: 1.5, origin: { x: -800, y: 100 } },
         } : {}) } as T
       }
       if (cmd === 'describe') return { ...window, windowId: screen.describedId, id: args.app === String(window.app.pid) ? screen.liveId : '12', role: 'AXButton', window: screen.currentTitle, title: screen.title, label: 'Documento [35]', elementFrame: { x: -600, y: 200, w: 52, h: 24 } } as T
-      if (cmd === 'act') return { ok: true, steps: [{ action: 'click', route: 'ax', element: '[12] Button "Crear"' }], state: { ...window, text: '[12] Button "Crear"' } } as T
+      if (cmd === 'act') return { ok: true, observationRequired: screen.uncertain, steps: [{ action: 'click', route: 'ax', element: '[12] Button "Crear"' }], state: { ...window, text: '[12] Button "Crear"', ...screen.after } } as T
       if (cmd === 'open') return { ...window.app, active: true } as T
       if (cmd === 'config') return {} as T
       throw new Error('Unexpected request to helper ' + cmd)
@@ -405,6 +406,7 @@ test('coordinates, browser pages, keyboard focus and one-action limits are reche
   f.screen.liveId = '12'
   f.screen.focused = '[22] TextField "Otro"'
   await run(call('mac_keyboard', { text: 'abc' }))
+  await run(call('mac_keyboard', { text: 'abc', x: 200, y: 50 }))
   f.screen.focused = '[21] TextField "Proyecto"'
   await run(call('mac_keyboard', { text: 'abc', combo: 'Return' }))
   await run(call('mac_keyboard', { combo: 'Return', repeat: 2 }))
@@ -1037,4 +1039,123 @@ test('on Screen keeps secrets and previous connections out of model context', as
   await until(() => !f.app.runtime.isRunning(id))
   assert.doesNotMatch(JSON.stringify(f.requests.at(-1)!.messages), /Mira esta ventana|875509/)
   assert.equal((await read()).length, 3)
+})
+
+test('find and underline a single control in one round trip, without a screenshot or a click', async t => {
+  const f = await fixture(t)
+  const events = await f.connect()
+  const find = () => reply(call('mac_ui', { find: ['Crear'], mark: 'underline' }))
+  f.script.push(find())
+  await f.send('guide')
+  await f.done()
+  await until(() => events.some(e => e.type === 'run.finished'))
+  assert.deepEqual(events.filter(e => e.type === 'companion.point').map(e => [e.kind, e.x, e.y]), [['underline', -574, 224]])
+  assert.equal(f.helper.filter(c => c.cmd === 'state' && !c.args.identityOnly).length, 1)
+  assert.equal(f.helper.some(c => c.args.screenshot || c.cmd === 'act'), false)
+  assert.match(JSON.stringify(f.requests[1]!.messages), /Coincidencias/)
+  f.screen.viewText = () => '[12] Button "Crear"\n[14] Button "Crear"'
+  f.script.push(find())
+  await f.send('guide')
+  await f.done()
+  await until(() => events.filter(e => e.type === 'run.finished').length === 2)
+  assert.equal(events.filter(e => e.type === 'companion.point').length, 1)
+  assert.match(JSON.stringify(f.requests.at(-1)!.messages.at(-1)), /No señalé nada/)
+})
+
+test('wait_ms follows a delayed label in one model round trip, respects cancellation and sends no intermediate frame', async t => {
+  const f = await fixture(t)
+  const waiting = () => reply(call('mac_ui', { find: ['Crear'], wait_ms: 2000 }))
+  let reads = 0
+  f.screen.viewText = () => ++reads === 3 ? '[12] Button "Crear"' : '[8] StaticText "Preparando"'
+  f.script.push(waiting())
+  await f.send('guide')
+  await f.done()
+  assert.equal(reads, 3)
+  assert.equal(f.requests.length, 2)
+  assert.equal(f.helper.filter(c => c.cmd === 'state' && c.args.frontPid === f.window.app.pid).length, 2)
+  assert.match(JSON.stringify(f.requests.at(-1)?.messages), /Crear/)
+  assert.doesNotMatch(JSON.stringify(f.requests.at(-1)?.messages), /Preparando/)
+  assert.ok(!f.helper.some(c => c.args.screenshot))
+  f.script.push(waiting())
+  await f.send('guide')
+  await until(() => reads > 3)
+  f.app.runtime.stop(f.id)
+  await f.done()
+  assert.equal(f.requests.length, 3)
+  assert.equal(f.helper.some(c => c.cmd === 'act'), false)
+})
+
+test('a verified post-action read grounds the next numbered step without another model read, never the same batch', async t => {
+  const f = await fixture(t)
+  f.screen.after = { panelFollowup: true, pages: ['example.invalid'], nodeCount: 2,
+    text: '[12] Button "Crear" desc="Documento [35]"\n[21] StaticText "Creado"' }
+  f.script.push(reply(call('mac_ui')), reply(click(), click()), reply(click()))
+  await f.send('act')
+  await f.done()
+  const actions = f.helper.filter(c => c.cmd === 'act')
+  assert.equal(actions.length, 2)
+  assert.ok(actions.every(a => a.args.panelFollowup === true))
+  assert.equal(f.helper.filter(c => c.cmd === 'state' && !c.args.identityOnly).length, 1)
+  assert.ok(f.helper.filter(c => c.cmd === 'state' && c.args.identityOnly).length >= 2)
+  assert.match(JSON.stringify(f.requests[2]!.messages), /Lectura actual de mac_ui/)
+  assert.match(JSON.stringify(f.requests[2]!.messages), /No ejecuté este paso/)
+})
+
+test('an incomplete or changed post-action observation cannot supply the next target', async t => {
+  const f = await fixture(t)
+  const verified = { panelFollowup: true, pages: ['example.invalid'], nodeCount: 1, text: '[12] Button "Crear" desc="Documento [35]" value="changed"' }
+  for (const problem of [{ truncated: true }, { warning: 'busy' }, { windowId: 8 }, { window: 'Otro' },
+    { pages: ['other.invalid'] }, { locked: true }, { nodeCount: 2 }, { unchanged: true }, { uncertain: true }]) {
+    f.screen.after = { ...verified, ...problem }
+    f.screen.uncertain = 'uncertain' in problem
+    const count = f.helper.filter(c => c.cmd === 'act').length
+    f.script.push(reply(call('mac_ui')), reply(click()), reply(click()))
+    await f.send('act')
+    await f.done()
+    assert.equal(f.helper.filter(c => c.cmd === 'act').length, count + 1, JSON.stringify(problem))
+  }
+})
+
+test('a warning during a wait cannot leak a replacement window or authorize input there', async t => {
+  const f = await fixture(t)
+  f.screen.viewText = () => '[8] StaticText "Preparando"'
+  f.screen.duringWait = { windowId: 99, window: 'Otro documento', text: '[12] Button "Crear" desc="Other window private text"', warning: 'Timeout' }
+  f.screen.currentId = f.screen.describedId = 99
+  f.screen.currentTitle = 'Otro documento'
+  f.script.push(reply(call('mac_ui', { find: ['Crear'], wait_ms: 1000 })), reply(click()))
+  await f.send('act')
+  await f.done()
+  assert.doesNotMatch(JSON.stringify(f.requests.at(-1)!.messages), /Other window private text|Otro documento/)
+  assert.ok(!f.helper.some(c => c.cmd === 'act'))
+})
+
+test('a partial search cannot authorize input, and a menu cannot borrow a numbered element', async t => {
+  const f = await fixture(t)
+  const menu = call('mac_menu', { app: 'TextEdit', path: 'Ver>Mostrar barra', element: 12, efecto: 'navegar', para_que: 'Mostrar barra' })
+  const find = reply(call('mac_ui', { find: ['Crear'] }))
+  f.screen.after = { panelFollowup: true, pages: ['example.invalid'], nodeCount: 2,
+    text: '[12] Button "Crear" desc="Documento [35]"\n[21] StaticText "Creado"' }
+  f.script.push(reply(call('mac_ui', { find: ['Crear', 'Ausente'] })), reply(click()), find, reply(click()), reply(menu))
+  await f.send('act')
+  await f.done()
+  assert.equal(f.helper.filter(c => c.cmd === 'act').length, 1)
+  assert.match(JSON.stringify(f.requests[4]!.messages), /Lectura actual de mac_ui/)
+  f.script.push(find, reply(click()), reply(click()))
+  await f.send('act')
+  await f.done()
+  assert.equal(f.helper.filter(c => c.cmd === 'act').length, 3)
+})
+
+test('a control outside the delivered text needs a focused read before it can be pressed', async t => {
+  const f = await fixture(t)
+  f.screen.viewText = () => Array.from({ length: 360 }, (_, i) =>
+    '[' + (i+100) + '] StaticText "Contenido de la ficha de información ' + i + '"').join('\n') + '\n[12] Button "Crear" desc="Documento [35]"'
+  f.script.push(reply(call('mac_ui')), reply(click()))
+  await f.send('act')
+  await f.done()
+  assert.ok(!f.helper.some(c => c.cmd === 'act'))
+  f.script.push(reply(call('mac_ui', { find: ['Crear'] })), reply(click()))
+  await f.send('act')
+  await f.done()
+  assert.equal(f.helper.filter(c => c.cmd === 'act').length, 1)
 })

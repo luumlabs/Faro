@@ -189,7 +189,7 @@ enum Act {
             st["app"] = String(c.pid)
             var state: JSON
             do {
-                state = try await Engine.state(c, Req(st))
+                state = try await Engine.state(c, Req(st), afterAction: true)
             } catch {
                 // Any observation failure (lock, capture, closed window) must preserve submitted inputs.
                 o.set("observationRequired", true)
@@ -202,7 +202,7 @@ enum Act {
             if pressed, state["unchanged"]?.boolValue == true, settle < 1, !Flags.shared.abortRequested {
                 Apps.pause(0.75)
                 do {
-                    state = try await Engine.state(c, Req(st))
+                    state = try await Engine.state(c, Req(st), afterAction: true)
                 } catch {
                     o.set("observationRequired", true)
                     o.set("observationError", ["code": .string(Guard.refresh() ? ErrorCode.screenLocked : (error as? MacCtlError)?.code ?? ErrorCode.actionFailed)])

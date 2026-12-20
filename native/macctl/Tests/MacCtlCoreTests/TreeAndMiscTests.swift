@@ -77,6 +77,40 @@ final class TreeTests: XCTestCase {
         XCTAssertEqual(same, [tree])
     }
 
+    func testLimitMatchesBreadthFirstPrefixAtEveryCutAcrossMultipleRoots() {
+        // Uneven branches, several roots and nodes already clipped by the AX budget.
+        func branch(_ id: String, width: Int, depth: Int) -> TreeNode {
+            let children = depth == 0 ? [] : (0..<width).map { i in
+                branch("\(id)/\(i)", width: (width + i + 1) % 5, depth: depth - 1)
+            }
+            return TreeNode(ref: id, children: children, more: depth % 3)
+        }
+        let roots = (0..<5).map { branch(String($0), width: $0, depth: 4) }
+        func breadthFirst(_ nodes: [TreeNode]) -> [TreeNode] {
+            var queue = nodes
+            var i = 0
+            while i < queue.count {
+                let children = queue[i].children
+                queue.append(contentsOf: children)
+                i += 1
+            }
+            return queue
+        }
+        let all = breadthFirst(roots)
+        for budget in -1...all.count + 1 {
+            let (kept, dropped) = TreePruner.limit(roots, max: budget)
+            let actual = breadthFirst(kept)
+            let expected = all.prefix(max(0, budget))
+            XCTAssertEqual(dropped, all.count - expected.count)
+            XCTAssertEqual(actual.map(\.ref), expected.map(\.ref))
+            for (node, source) in zip(actual, expected) {
+                XCTAssertEqual(node.children.map(\.ref), source.children.prefix(node.children.count).map(\.ref))
+                XCTAssertEqual(node.more + node.children.count, source.more + source.children.count)
+            }
+        }
+        XCTAssertTrue(TreePruner.limit([], max: 0).roots.isEmpty)
+    }
+
     func testTextLine() {
         XCTAssertEqual(TreeText.line(button("w0/3/1", "Guardar"), frames: false), "[w0/3/1] AXButton \"Guardar\" (AXPress)")
         let field = TreeNode(ref: "w0/2", role: "AXTextField", label: "Nombre", value: "Ana \"A\"\nB",
@@ -151,6 +185,14 @@ final class SafetyAndMatchingTests: XCTestCase {
         AppRecord(name: "Música", bundleId: "com.apple.Music", pid: 400),
         AppRecord(name: "TextEdit", bundleId: "com.apple.TextEdit", pid: 500),
     ]
+
+    func testFastPIDLookupKeepsMatcherSyntax() {
+        XCTAssertEqual(AppMatcher.pid(" 00200\n"), 200)
+        XCTAssertEqual(AppMatcher.match(" 00200\n", in: apps)?.pid, 200)
+        for invalid in ["", "  ", "+200", "-200", "２00", "200.app", "4294967296", "20 0"] {
+            XCTAssertNil(AppMatcher.pid(invalid), invalid)
+        }
+    }
 
     func testAppMatcher() {
         XCTAssertEqual(AppMatcher.match("calculator", in: apps)?.pid, 100)
