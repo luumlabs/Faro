@@ -38,6 +38,9 @@ const safe = (title: string) => !!title.trim() && !detectStoredSecret(title) && 
  */
 export function workingBeside(app: Pick<App, 'db' | 'conversations' | 'tasks' | 'host'>, here: { conversationId: string; agentId: string; tainted: boolean }, working: Working[], routines = true): string {
   const mine = bankCarried(app.db, here.conversationId)
+  // Concurrent work shares a physical device. A routine only needs to know that it is busy:
+  // a live chat title may be the person's entire first message.
+  const personal = app.conversations.get(here.conversationId).kind === 'chat'
   const lines: string[] = []
   for (const w of working) {
     if (w.conversationId === here.conversationId) continue
@@ -51,7 +54,8 @@ export function workingBeside(app: Pick<App, 'db' | 'conversations' | 'tasks' | 
     if (other.agentId !== here.agentId || other.incognito || other.kind === 'delegation') continue
     const task = w.routineId ? app.tasks.find(w.routineId) : undefined
     if (task?.incognito) continue
-    const named = bankCarried(app.db, other.id) <= mine && (here.tainted || !(task ? task.tainted : other.tainted))
+    const named = personal && (other.kind === 'chat' || !task?.originConversationId || task.originConversationId === here.conversationId) &&
+      bankCarried(app.db, other.id) <= mine && (here.tainted || !(task ? task.tainted : other.tainted))
     const title = task ? task.title : other.title
     const what = w.pass ? 'una mirada de fondo' : task ? 'una tarea programada' : 'otra conversación'
     const name = !w.pass && named && safe(title) ? ` «${clip(title.replace(/\s+/g, ' ').trim(), 80)}»` : ''

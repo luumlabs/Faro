@@ -114,7 +114,7 @@ test('an obsolete draft preview can never send to another session, even with a m
   assert.deepEqual(sent, [])
   assert.equal((await post('/messages', { text: input.text })).status, 200)
   const job = app.tasks.create({ agentId: c.agentId, originConversationId: c.id, title: 'Viaje a Japón', instructions: input.text, schedule: { type: 'daily', time: '10:00' } })
-  assert.equal(app.tasks.executionConversation(job.id), c.id)
+  assert.notEqual(app.tasks.executionConversation(job.id), c.id)
   assert.equal((await post('/messages', { ...input, topic: { ...input.topic, title: 'Antiguo' } })).status, 409)
   openCodeWait(c.id, { kind: 'field', surface: 'browser', place: 'test.example', looking: false }, () => {})
   assert.equal((await post('/messages', input)).status, 409)
@@ -122,4 +122,32 @@ test('an obsolete draft preview can never send to another session, even with a m
   app.conversations.update(c.id, { incognito: true })
   assert.equal((await post('/messages', input)).status, 409)
   assert.deepEqual(sent, [input.text])
+})
+
+test('a single lookup names a live field, never goes to the model, and cannot be replayed or answer a different question', async t => {
+  const { app, c, post, sent } = await setup(t)
+  let used = 0
+  const field = () => openCodeWait(c.id, { kind: 'field', surface: 'browser', place: 'cuenta.ejemplo.com', looking: false }, () => {}, () => { used++; return true })
+  const first = field()
+  const live = field()
+  try {
+    assert.equal((await post('/code', { lookup: 'reply' })).status, 422)
+    assert.equal((await post('/code', { lookup: 'reply', wait: first.id })).status, 409)
+    assert.equal((await post('/code', { lookup: 'once', wait: live.id, code: '482913' })).status, 422)
+    assert.equal(used, 0)
+    assert.equal((await post('/code', { lookup: 'reply', wait: live.id })).status, 200)
+    assert.equal((await post('/code', { lookup: 'once', wait: live.id })).status, 409)
+    assert.equal(used, 1)
+    assert.deepEqual(sent, [])
+    assert.equal(app.conversations.messages(c.id).length, 0)
+    const later = field()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    app.conversations.add(c.id, { role: 'assistant', content: '¿Quieres cambiar la hora?', source: 'chat' })
+    assert.equal((await post('/code', { lookup: 'reply', wait: later.id })).status, 409)
+    assert.equal(used, 1)
+    assert.equal((await post('/code', { lookup: 'once', wait: later.id })).status, 200)
+    assert.equal(used, 2)
+  } finally {
+    closeCodeWait(c.id, codeWaiting(c.id)?.id)
+  }
 })

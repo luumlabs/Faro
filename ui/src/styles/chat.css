@@ -23,6 +23,27 @@
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
+.task-place {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  width: min(100%, var(--measure));
+  margin: 0 auto;
+  padding-inline: var(--gutter);
+  font: var(--t-small);
+  color: var(--instrument-secondary-ink);
+}
+.task-place > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.task-place button {
+  min-height: 44px;
+  color: var(--ink);
+}
+.task-place button:hover { color: var(--lamp-ink); }
 /*
  * De qué conversación se trata: en la franja de arriba, a la izquierda (ui/TopSlots.tsx). Un título que se pulsa:
  * detrás están sus conversaciones, «Faro» la primera.
@@ -2505,6 +2526,34 @@ html.kb-landed .composer-wrap {
   border-bottom: 1px solid var(--line);
   padding-bottom: 4px;
 }
+.sheet-sections {
+  display: inline-flex;
+  gap: 2px;
+}
+.sheet-sections button {
+  position: relative;
+  padding-inline: 8px;
+  min-height: 40px;
+  font: 500 .8125rem/1 var(--sans);
+  color: var(--instrument-secondary-ink);
+  border-radius: 10px;
+}
+.sheet-sections button:hover { background: var(--line); }
+.sheet-sections button[aria-pressed='true'] { color: var(--ink); font-weight: 600; }
+.sheet-sections button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 7px 1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+.sheet-sections button .sheet-dot {
+  position: absolute;
+  top: 6px;
+  right: 2px;
+  background: var(--lamp);
+}
 .sheet-new {
   display: inline-flex;
   align-items: center;
@@ -2829,6 +2878,7 @@ html.kb-landed .composer-wrap {
     color var(--quick) var(--ease),
     translate var(--slow) var(--ease-out);
 }
+.chat[data-reading] .task-place,
 .chat[data-reading] .elsewhere {
   translate: calc(var(--reader-w) / -2) 0;
 }

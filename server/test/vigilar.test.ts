@@ -119,12 +119,13 @@ test('she asks, and the watch is set up: judged and shown as the terminal is, tr
   // A routine by the clock is what it was.
   assert.deepEqual([(await tool.describe({ ...ask, watch: undefined, daily_at: '09:00' }, ctx(m))).category, (await tool.describe({ ...ask, watch: undefined, daily_at: '09:00' }, ctx(m))).tier], ['tasks', 1])
   const r = await tool.run(ask, ctx(m))
-  assert.match(r.content, /^Listo: "Correo de Marco" \(cuando cambie lo que miro cada 10 min\), id tsk_\w+\. Ahora mismo el comando muestra 1 línea: eso ya está visto, y te despierto cuando salga otra\. Díselo en una línea, como lo diría una persona; la hora exacta, solo si ella la dijo o te la pregunta\. Lo que quedó: «Miro cada 10 min y, en cuanto salga algo nuevo, hago «Correo de Marco» aquí\.»$/)
+  assert.match(r.content, /^Listo: "Correo de Marco" \(cuando cambie lo que miro cada 10 min\), id tsk_\w+\. Ahora mismo el comando muestra 1 línea: eso ya está visto, y te despierto cuando salga otra\. Díselo en una línea, como lo diría una persona; la hora exacta, solo si ella la dijo o te la pregunta\. Lo que quedó: «Miro cada 10 min y, en cuanto salga algo nuevo, hago «Correo de Marco» en segundo plano\.»$/)
   assert.deepEqual(inbox.looks, [LIST, LIST], 'looked twice: a command that changes by itself is found now')
   const task = app.tasks.list(main.id)[0]!
   assert.deepEqual(task.schedule, { type: 'watch', command: LIST, minutes: 10 })
   assert.equal(task.watch!.seen!.length, 1)
-  assert.equal(task.conversationId, m.conversationId, 'it runs in the chat where she asked for it')
+  assert.equal(task.originConversationId, m.conversationId)
+  assert.notEqual(task.conversationId, m.conversationId)
   // How often it looks is hers to say, within limits.
   await tool.run({ ...ask, title: 'Cada hora', every_minutes: 60 }, ctx(m))
   await tool.run({ ...ask, title: 'Muy seguido', every_minutes: 1 }, ctx(m))
@@ -534,9 +535,9 @@ test('what woke it is a message of its own, read and never hers; the order only 
   app.db.setSetting('paused', false)
   // No model answers here: the run fails. She is told once, and what it found stays to be tried again.
   await app.runtime.runTask(task(), news(0))
-  // It runs in the chat where she asked for it, after what she said there.
+  // Its room, including the hidden source event, stays separate.
   const conversation = app.conversations.get(app.tasks.get(task().id).conversationId!)
-  assert.equal(conversation.kind, 'chat')
+  assert.equal(conversation.kind, 'task')
   const said = userSaid(conversation.id).filter((m) => m.source !== 'iphone')
   assert.deepEqual(said.map((m) => m.source), ['watch', 'heartbeat'])
   assert.ok(said.every((m) => m.hidden), 'neither is shown to her as hers')
@@ -585,10 +586,10 @@ test('what woke it is a message of its own, read and never hers; the order only 
   assert.equal(resultAtDelivery, 'Revisé el aviso de prueba.', 'consume the external signal only after storing its outcome')
   assert.deepEqual([taken, failed], [2, 2])
   assert.match(wire, /secure-banco-login\.example/)
-  // Her chat read it: from now on it is a chat that read content from outside, and none of it shows as hers.
-  assert.equal(conversation.id, chat.id)
-  assert.equal(app.conversations.get(chat.id).tainted, true)
-  assert.ok(userSaid(chat.id).filter(m => m.source === 'watch' || m.source === 'heartbeat').every(m => m.hidden))
+  assert.notEqual(conversation.id, chat.id)
+  assert.equal(app.conversations.get(conversation.id).tainted, true)
+  assert.equal(app.conversations.get(chat.id).tainted, false)
+  assert.ok(!userSaid(chat.id).some(m => m.source === 'watch' || m.source === 'heartbeat'))
 })
 
 test('her screen locking under a run is not her stopping it: what its look found is tried again, not taken as seen', async (t) => {

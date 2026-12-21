@@ -25,7 +25,7 @@ import { isVaultSecretText } from '../../../shared/vault-chat.ts'
 import { codeConsent, codeInChat } from '../../../shared/code-given.ts'
 import { api, getState, useStore } from '../api/store.ts'
 import { sendAhead, takesAhead, type Ahead, type AheadState } from '../api/ahead.ts'
-import { codePlace } from '../api/codes.ts'
+import { codePlace, codeReply } from '../api/codes.ts'
 import { useLink } from '../api/link.ts'
 import { AwayActions } from '../ui/Away.tsx'
 import { ThinkChip, ThinkSheetHost } from './ThinkWith.tsx'
@@ -87,6 +87,8 @@ export interface Outgoing {
   refs?: Pointed[]
   /** A code, for the page or app that waited for it when she sent it (api/codes.ts): that wait's id. */
   codeWait?: string
+  /** Her reply to a specific visible code lookup offer, never a general instruction. */
+  codeLookupWait?: string
 }
 
 export interface ComposerHandle {
@@ -613,6 +615,13 @@ export const Composer = forwardRef<
   const online = useStore((s) => s.conn === 'online')
   const away = useLink() === 'away'
   const codeTo = waiting && codeInChat(text) ? codePlace(waiting) : undefined
+  // A draft or dictation begun before a question arrived cannot answer it, nor can a replacement question take it.
+  const offered = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (!selected || !waiting?.canLookOnce) offered.current = undefined
+    else if (!text.trim() && voice === 'idle') offered.current = waiting.id
+  }, [selected, waiting, text, voice])
+  const lookup = selected && waiting && !images.length && !docs.length && !arriving.length && !pointed.length && codeReply(waiting, offered.current, text) ? waiting : undefined
   const hasContent = !!text.trim() || images.length > 0 || arriving.length > 0 || docs.length > 0 || pointed.length > 0
   const draftLocked = !conversationId || locked
   // The link is not confirmed (api/link.ts), or on the phone there is none.
@@ -621,7 +630,7 @@ export const Composer = forwardRef<
   const disabled = draftLocked || unlinked
   // Her message goes while the link comes back: it waits for it (store.ts heldToSend), its bubble saying «Enviando…».
   // Not a password, a provider's key or a code: those leave only on a link that is up, and wait here in the field.
-  const sendOff = draftLocked || ((secret || !!codeTo) && unlinked)
+  const sendOff = draftLocked || ((secret || !!codeTo || !!lookup) && unlinked)
   // Whether a take can reach the Mac now. Without the link she can still dictate: the take waits for it (finishVoice).
   const linked = !reconnecting && online
   const noLink = useRef(!linked)
@@ -672,7 +681,8 @@ export const Composer = forwardRef<
     const value = before.trim()
     if (sendOff || voice !== 'idle' || (!value && !images.length && !arriving.length && !docs.length && !pointed.length)) return
     // A secret or a code leaves only on a link that is up (never held): checked on the words as they are now.
-    if (unlinked && (isVaultSecretText(value) || (!!waiting && !!codeInChat(value)))) return
+    if (unlinked && (isVaultSecretText(value) || !!lookup || (!!waiting && !!codeInChat(value)))) return
+    if (lookup && !codeReply(waiting, lookup.id, value)) return
     // A picture still being made lighter goes with her words: they leave the moment it is ready (below), never
     // without it.
     if (arriving.length) {
@@ -703,7 +713,7 @@ export const Composer = forwardRef<
     let ok = false
     try {
       // A code goes to the wait the line above the field named, and to no other that took its place meanwhile.
-      ok = await onSend({ text: value, images: shots.map(({ mime, data, preview }, i) => ({ mime, data, preview, ...(gone[i] ? { ahead: gone[i] } : {}) })), files: papers, ...(refs.length ? { refs } : {}), ...(codeTo && waiting ? { codeWait: waiting.id } : {}) }, dictation.length > 0 && !secret && !codeTo)
+      ok = await onSend({ text: value, images: shots.map(({ mime, data, preview }, i) => ({ mime, data, preview, ...(gone[i] ? { ahead: gone[i] } : {}) })), files: papers, ...(refs.length ? { refs } : {}), ...(codeTo && waiting ? { codeWait: waiting.id } : {}), ...(lookup ? { codeLookupWait: lookup.id } : {}) }, dictation.length > 0 && !secret && !codeTo)
     } catch {
       ok = false
     }
@@ -1244,6 +1254,7 @@ export const Composer = forwardRef<
   let editorNotice = note
   if (!editorNotice) {
     if (codeTo) editorNotice = t('chat.codigoIraA', { place: codeTo })
+    else if (lookup) editorNotice = t('chat.codigoRespuesta', { place: codePlace(lookup) })
     else if (secret && !locked) editorNotice = t(providerKeyIn(text) ? 'chat.pareceUnaLlave' : 'chat.pareceUnaClave')
     else if (uploadBesideDraft) editorNotice = t('chat.escribiendoLoQueDijiste')
   }

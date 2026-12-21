@@ -262,10 +262,13 @@ function linkChoices(ctx: ToolContext, deck: Deck, at: (s: Slide, shown: number)
   const toMake: typeof choices = []
   const lines: string[] = []
   const shownOnly: number[] = []
-  let quiet = false
-  try {
-    quiet = !!ctx.app.conversations.get(ctx.conversationId).incognito
-  } catch {}
+  // The room may have gone away while fillMedia ran. Never rehome a late choice in Main.
+  const here = ctx.app.conversations.find(ctx.conversationId)
+  if (!here || here.agentId !== ctx.agent.id) {
+    strip()
+    return { error: 'La conversación de esta pregunta ya no está disponible.' }
+  }
+  const quiet = here.incognito || ctx.incognito
   // First everything is checked, so that no question is made for a deck that is then refused.
   for (const { s, i } of choices) {
     const n = i + 1
@@ -274,7 +277,7 @@ function linkChoices(ctx: ToolContext, deck: Deck, at: (s: Slide, shown: number)
       try {
         ask = getAsk(ctx.app.db, s.ask)
       } catch {}
-      if (!ask || ask.agentId !== ctx.agent.id) {
+      if (!ask || ask.agentId !== ctx.agent.id || ask.conversationId !== here.id) {
         errors.push(`- slides[${i}].ask: no tienes ninguna pregunta «${s.ask}». Usa el id que te dio ask_person o, mejor, quita "ask" y pon "entonces" en cada opción: Faro crea la pregunta.`)
         continue
       }
@@ -312,13 +315,7 @@ function linkChoices(ctx: ToolContext, deck: Deck, at: (s: Slide, shown: number)
   const made: Ask[] = []
   try {
     const origin = originOf(ctx)
-    let chat: string
-    try {
-      const here = ctx.app.conversations.get(ctx.conversationId)
-      chat = here.kind === 'chat' ? here.id : ctx.app.conversations.current(ctx.agent.id).id
-    } catch {
-      chat = ctx.app.conversations.current(ctx.agent.id).id
-    }
+    const chat = here.kind === 'delegation' ? ctx.app.conversations.current(ctx.agent.id).id : here.id
     const seen = lastPresence(ctx.app.db, new Date(Date.now() + 1), { inFaro: true })
     const foreground = origin === 'chat' && !ctx.background && !!seen && Date.now() - seen.getTime() < 10 * 60_000
     for (const { s, i } of toMake) {
@@ -358,15 +355,21 @@ function linkChoices(ctx: ToolContext, deck: Deck, at: (s: Slide, shown: number)
  * opened again tomorrow still says what she chose, after the question left the app's live list.
  */
 export function withChoiceState<T extends object>(db: Db, m: T): T {
-  const v = (m as { visual?: unknown }).visual as VisualPayload | undefined
+  const { visual: v, conversationId } = m as { visual?: VisualPayload; conversationId?: string }
   if (!v || v.kind !== 'deck' || !v.deck.slides.some((s) => s.layout === 'choice' && s.ask)) return m
   const slides = v.deck.slides.map((s): Slide => {
     if (s.layout !== 'choice' || !s.ask) return s
     let ask: Ask | undefined
     try {
       ask = getAsk(db, s.ask)
-    } catch {
-      return s
+    } catch {}
+    // Old decks could point at an unrelated chat. Keep their text, never surface another room's answer
+    // or leave a button that would start a turn there.
+    if (!ask || ask.conversationId !== conversationId) {
+      return {
+        layout: 'bullets', title: s.title, subtitle: s.subtitle, notes: s.notes,
+        bullets: s.options.map((o) => ({ text: o.label, sub: o.detail ? [o.detail] : undefined })),
+      }
     }
     return { ...s, state: { status: ask.status, later: ask.later, ...(ask.answer ? { option: ask.answer.option, label: ask.answer.label, text: ask.answer.text, at: ask.answer.at } : {}) } }
   })

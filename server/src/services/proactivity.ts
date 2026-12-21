@@ -2,6 +2,7 @@ import type { App } from '../app.ts'
 import type { Db } from '../db.ts'
 import type { ProactiveMandate, Task } from './basics.ts'
 import { bus } from '../bus.ts'
+import { bankCarried } from './bank-context.ts'
 import { containedIn, normalize, quotedFrom, terms } from '../memory/memory.ts'
 import { id, now, sha256, UserError } from '../util.ts'
 import { say } from '../i18n/index.ts'
@@ -262,18 +263,39 @@ export function enforceMandate(app: ProactiveApp, task: Task): boolean {
   return false
 }
 
-/** Proactive tasks that have not run yet, of one agent or all. */
-export function pendingFollowups(app: Pick<App, 'tasks'>, agentId?: string, limit = 10): Task[] {
-  return app.tasks
-    .list(agentId)
-    .filter((t) => t.mandate && !t.lastRunAt && (t.enabled || t.createdBy === 'suggested'))
-    .slice(0, limit)
+// Reconciliation and duplicate detection need the complete set. Only reflection has a prompt budget.
+const isPending = (t: Task) => t.mandate && !t.lastRunAt && (t.enabled || t.createdBy === 'suggested')
+
+export function pendingFollowups(app: Pick<App, 'tasks'>, agentId?: string): Task[] {
+  return app.tasks.list(agentId).filter(isPending)
+}
+
+/** Give the model the follow-ups the person just mentioned, then those of this chat. Preserve the
+ * existing due order for ties. Never let hidden or expired items displace one the model may see. */
+export function reflectionFollowups(db: Db, tasks: Task[], chat: { agentId: string; conversationId: string; bank: number; said: string }): Task[] {
+  const words = new Set(terms(chat.said))
+  const ranked = tasks
+    .filter(t => t.agentId === chat.agentId && isPending(t) && !t.incognito && !isStaleProposal(t) && t.bank <= chat.bank)
+    .map(t => ({
+      task: t,
+      origin: t.mandate?.conversationId ?? t.originConversationId,
+      matches: terms(`${t.title} ${t.question ?? ''}`).filter(w => words.has(w)).length,
+    }))
+    .sort((a, b) => b.matches - a.matches || Number(b.origin === chat.conversationId) - Number(a.origin === chat.conversationId))
+  const visible: Task[] = []
+  for (const { task, origin } of ranked) {
+    // Older follow-ups carried their origin only on the mandate, without copying its bank level.
+    if (bankCarried(db, origin) > chat.bank || bankCarried(db, task.conversationId) > chat.bank) continue
+    visible.push(task)
+    if (visible.length === 10) break
+  }
+  return visible
 }
 
 /** After the mode or the rules change: every pending proactive task is checked against them. Returns how many changed. */
 export function reconcileProactive(app: ProactiveApp): number {
   let changed = 0
-  for (const task of pendingFollowups(app, undefined, 500)) if (!enforceMandate(app, task)) changed++
+  for (const task of pendingFollowups(app)) if (!enforceMandate(app, task)) changed++
   return changed
 }
 
@@ -369,7 +391,8 @@ export function applyFollowupUpdates(app: ProactiveApp, input: { agentId: string
     // over that older answer; two conflicting operations in a single answer cannot both apply.
     if (task.lastRunAt || !task.mandate || task.agentId !== input.agentId || task.createdBy !== was.createdBy ||
         task.enabled !== was.enabled || task.nextRunAt !== was.nextRunAt || task.title !== was.title ||
-        task.instructions !== was.instructions || task.question !== was.question) continue
+        task.instructions !== was.instructions || task.question !== was.question || task.bank !== was.bank ||
+        task.tainted !== was.tainted || task.incognito) continue
     const base = { agentId: input.agentId, conversationId: input.conversationId ?? task.mandate?.conversationId, taskId: task.id, rules: task.mandate?.rules, title: task.title, question: task.question ?? '', evidence: clean(u.evidence, 300) }
     if (!quotedFrom(u.evidence, input.personTexts)) {
       recordDecision(app.db, { ...base, outcome: 'ignored', reason: `cambio sin cita literal de tu persona (${u.op === 'drop' ? 'quitar' : 'mover'})`, dueAt: task.nextRunAt })
@@ -389,10 +412,17 @@ export function applyFollowupUpdates(app: ProactiveApp, input: { agentId: string
     }
     const at = new Date(when).toISOString()
     shown.delete(task.id)
-    app.tasks.update(task.id, { schedule: { type: 'once', at } })
-    const question = clean(u.question, 120)
-    if (question && question.length <= 90 && question.endsWith('?')) app.db.update('tasks', task.id, { question })
-    recordDecision(app.db, { ...base, question: question || base.question, outcome: 'rescheduled', reason: 'cambió la fecha', dueAt: at })
+    const candidate = clean(u.question, 120)
+    const question = candidate.length <= 90 && candidate.endsWith('?') ? candidate : undefined
+    const source = input.conversationId ? app.db.get('SELECT bank, tainted FROM conversations WHERE id = ?', input.conversationId) : undefined
+    app.db.tx(() => {
+      // The revised question and due date can carry more private context than the original.
+      app.db.update('tasks', task.id, {
+        question, bank: Math.max(task.bank, Number(source?.bank ?? 0)), tainted: task.tainted || source?.tainted ? 1 : 0,
+      })
+      app.tasks.update(task.id, { schedule: { type: 'once', at } })
+    })
+    recordDecision(app.db, { ...base, question: question ?? base.question, outcome: 'rescheduled', reason: 'cambió la fecha', dueAt: at })
     app.activity.add(task.agentId, 'task', say('proactivity.movioElSeguimientoTitle', { title: task.title }), { taskId: task.id, proactive: 'rescheduled', at })
     n++
   }

@@ -182,12 +182,13 @@ test('C105: latest literal/Unicode matches, task visibility, result order and li
   assert.deepEqual((await service.searchAsync(owner, 'antigua')).map((c) => c.id), [conversation.id], 'oldest page is still searched')
 })
 
-test('a task asked for in a chat runs in that chat and adds no conversation to her list; the room one had before stays, private and background rooms stay out', async t => {
+test('requested tasks have searchable rooms; private and background rooms stay out', async t => {
   const { db, service, owner, conversation } = fixture(t)
   const tasks = new Tasks(db)
   const input = { agentId: owner, originConversationId: conversation.id, title: 'Encargo sintético', instructions: 'Lee', schedule: { type: 'once' as const, at: new Date(Date.now() + 3600000).toISOString() } }
-  assert.equal(tasks.create(input).conversationId, conversation.id)
-  assert.equal(tasks.create({ ...input, createdBy: 'agent', own: true }).conversationId, conversation.id, 'one Faro set itself there belongs to it too')
+  const requested = tasks.create(input)
+  assert.notEqual(requested.conversationId, conversation.id)
+  assert.notEqual(tasks.create({ ...input, createdBy: 'agent', own: true }).conversationId, conversation.id)
   // A room such a task had before tasks ran in their chat: hers, with what it did there.
   const done = tasks.create({ ...input, title: 'Encargo sintético completado' })
   const before = service.create(owner, 'task', done.title)
@@ -201,8 +202,10 @@ test('a task asked for in a chat runs in that chat and adds no conversation to h
   service.add(hiddenRoom.id, { role: 'assistant', source: 'agent', content: 'Resultado consultable' })
   const otherOwner = agent(db, 'agt_search_other')
   tasks.create({ ...input, agentId: otherOwner, originConversationId: service.create(otherOwner).id })
-  assert.deepEqual(service.list(owner).filter(room => room.kind === 'task').map(room => room.id), [before.id])
-  assert.deepEqual((await service.searchAsync(owner, 'encargo sintetico')).map(room => room.id), [before.id])
+  const rooms = [before.id, requested.conversationId].sort()
+  assert.deepEqual(service.list(owner).filter(room => room.kind === 'task').map(room => room.id).sort(), rooms)
+  assert.deepEqual(service.list(owner, 1, true).map(room => room.kind), ['chat', 'task'])
+  assert.deepEqual((await service.searchAsync(owner, 'encargo sintetico')).map(room => room.id).sort(), rooms)
   assert.deepEqual((await service.searchAsync(owner, 'resultado consultable')).map(room => room.id), [before.id])
   assert.equal(service.messages(conversation.id).length, 0, 'nothing is written in her chat before it runs')
 })
@@ -285,9 +288,9 @@ test('C105: a disconnected real HTTP caller cancels its actual scan; a completed
   const task = app.tasks.create({ agentId: owner, originConversationId: conversation.id, title: 'Documento pericial', instructions: 'Prueba', schedule: { type: 'interval', minutes: 15 } })
   const url = `http://127.0.0.1:${port}/api/agents/${owner}/conversations`
   const headers = { authorization: `Bearer ${admin}` }
-  assert.equal(task.conversationId, conversation.id, 'it runs in the chat it was asked in')
+  assert.notEqual(task.conversationId, conversation.id)
   const listed = await fetch(url, { headers }).then(r => r.json()) as { id: string; kind: string }[]
   assert.ok(listed.some(c => c.id === conversation.id))
-  assert.ok(!listed.some(c => c.kind === 'task'), 'and adds no conversation to her list')
-  assert.deepEqual(await fetch(`${url}?q=pericial`, { headers }).then(r => r.json()), [])
+  assert.ok(listed.some(c => c.kind === 'task' && c.id === task.conversationId))
+  assert.deepEqual((await fetch(`${url}?q=pericial`, { headers }).then(r => r.json()) as { id: string }[]).map(r => r.id), [task.conversationId])
 })

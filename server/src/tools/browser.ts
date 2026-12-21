@@ -799,7 +799,10 @@ const copyNote = (r: Pick<Stepped, 'copyUndone' | 'clipboardChanged'> | undefine
  */
 async function afterAction(ctx: ToolContext, r: Stepped, what: string, { prefix = '', suffix: after = '', viewObserved = false } = {}): Promise<ToolResult> {
   const suffix = after + copyNote(r)
-  const snap: Snapshot | undefined = r?.challenge ? r : await readPage(ctx)
+  const observed: Snapshot | undefined = r?.challenge ? r : await readPage(ctx)
+  // A redirect after a click can be the same passive check as the first navigation.
+  // Wait on the existing page only. Never repeat the submitted action to get past it.
+  const snap = observed && await awaitAutomaticChallenge(ctx, observed, () => readPage({ ...ctx, browserNoReopen: true }, { full: true }))
   const stale = r?.documentChanged || (viewObserved && (!snap || !sameObservedView(r, snap)))
   if (stale) prefix = ''
   // `effect` says what was reached, never success (docs/proactividad-v3.md §2): unknown = it may have been sent and
@@ -2416,8 +2419,7 @@ const fillCard = defineTool<{ authorization: string; number_ref: string; exp_ref
   },
 })
 
-const VERIFY_REASON = 'Revisa esta verificación humana y pulsa «Listo, sigue» al terminar.'
-const RETRY_REASON = 'El sitio rechazó la verificación y recargué la página. Inténtalo una vez más y pulsa «Listo, sigue» al terminar.'
+const verificationReason = (retry = false) => say(retry ? 'browserTools.retryVerification' : 'browserTools.completeVerification')
 
 const browserVerification = defineTool<{ done?: boolean }>({
   name: 'browser_verification',
@@ -2433,7 +2435,7 @@ const browserVerification = defineTool<{ done?: boolean }>({
       const domain = existing.site
       return { tool: 'browser_verification', category: 'notify', tier: 0, title: say('browserTools.verificationTitle', { domain: domain ?? '' }), details: domain ? { Sitio: domain } : {}, domain }
     }
-    const handoff = await browserHandoff.describe({ reason: VERIFY_REASON, motivo: 'captcha' }, { ...ctx, browserNoReopen: true })
+    const handoff = await browserHandoff.describe({ reason: verificationReason(), motivo: 'captcha' }, { ...ctx, browserNoReopen: true })
     return {
       ...handoff,
       tool: 'browser_verification',
@@ -2445,7 +2447,7 @@ const browserVerification = defineTool<{ done?: boolean }>({
     const existing = ctx.app.bridge.control?.(ctx.conversationId)
     if (existing) {
       const action = ctx.action ?? (await browserVerification.describe({}, ctx))
-      return browserHandoff.run({ reason: VERIFY_REASON, motivo: 'captcha' }, { ...ctx, action })
+      return browserHandoff.run({ reason: verificationReason(), motivo: 'captcha' }, { ...ctx, action })
     }
     // Her one retry of a generic rejection (Cloudflare's 300xxx/600xxx, «Retry: Yes»): the same address is asked again
     // and the fresh page is hers to solve. Nothing is pressed for her, and a second rejection ends it.
@@ -2463,7 +2465,18 @@ const browserVerification = defineTool<{ done?: boolean }>({
     // Recheck provenance/password guards at execution, including delayed approval continuations.
     const action = await browserVerification.describe({}, ctx)
     if (ctx.action?.verificationDocument && action.verificationDocument !== ctx.action.verificationDocument) throw new ToolError('La página cambió desde la solicitud de verificación. Vuelve a leerla antes de seguir.')
-    return browserHandoff.run({ reason: retry ? RETRY_REASON : VERIFY_REASON, motivo: 'captcha' }, { ...ctx, action })
+    // The site can finish a passive check while the model is deciding to hand over.
+    // Do not interrupt her with a stale control card, or assert success from a missing reading.
+    if (ctx.action?.verificationBarrier && !action.verificationBarrier) {
+      const fresh = await readPage({ ...ctx, browserNoReopen: true }, { full: true })
+      if (!fresh || fresh.loading || !(fresh.text?.trim() || fresh.elements?.trim())) {
+        return { content: 'La página cambió y sigue sin poder confirmarse. Comprueba su estado antes de repetir el paso.', outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
+      }
+      if (!observeVerification(ctx, fresh)) {
+        return { content: `La página ya no muestra la verificación. Comprueba el resultado antes de repetir el paso.\n\n${snapshotText(fresh, false, ctx.conversationId)}`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
+      }
+    }
+    return browserHandoff.run({ reason: verificationReason(retry), motivo: 'captcha' }, { ...ctx, action })
   },
 })
 
@@ -2479,15 +2492,19 @@ async function codeTarget(ctx: ToolContext, ref: unknown): Promise<{ d: Describe
 }
 
 /** Where a code of her channels is never read for: money on this site (a payment authorized and not yet made, or a page that shows money). */
-async function moneyHere(ctx: ToolContext, domain: string): Promise<boolean> {
+async function moneyHere(ctx: ToolContext, domain: string, origin: string): Promise<boolean> {
   if (ctx.app.vault?.activeAuthorization?.(ctx.agent.id, ctx.conversationId, domain)) return true
-  return showsMoney((await ctx.app.bridge.call<{ text?: string }>('text', { sessionKey: ctx.conversationId }, { signal: ctx.signal }).catch(() => undefined))?.text)
+  const page = await ctx.app.bridge.call<{ url?: string; text?: string }>('text', { sessionKey: ctx.conversationId, noReopen: true }, { signal: ctx.signal }).catch(() => undefined)
+  if (!page?.text?.trim()) throw new ToolError('No pude comprobar si la página confirma un pago. Vuelve a leerla antes de buscar el código.')
+  if (!page.url || !URL.canParse(page.url) || new URL(page.url).origin !== origin) throw new ToolError('La página cambió. Vuelve a leerla antes de buscar el código.')
+  return showsMoney(page.text)
 }
 
 /** A code into its field as her secrets go (the desktop's fill: this site, https, never read back nor pictured). */
-async function putCode(ctx: ToolContext, ref: unknown, code: string, domain: string, expectedDocumentId?: string): Promise<{ url: string; title: string }> {
+async function putCode(ctx: ToolContext, ref: unknown, code: string, domain: string, origin: string, expectedDocumentId?: string, beforeWrite?: () => void): Promise<{ url: string; title: string }> {
   const url = await secureUrl(ctx)
-  if (domainOf(url) !== domain) throw new ToolError('La página cambió; no pongo el código aquí. Vuelve a leerla.')
+  if (new URL(url).origin !== origin) throw new ToolError('La página cambió; no pongo el código aquí. Vuelve a leerla.')
+  beforeWrite?.()
   await ctx.app.bridge.call('fill', { sessionKey: ctx.conversationId, ref: checkRef(ref), value: code, expectedDomain: domain, ...(expectedDocumentId ? { expectedDocumentId } : {}), kind: 'login' }, { signal: ctx.signal })
   // Hers from now on: what the page says of it never reaches the model, and the agent never types it anywhere.
   noteCodeUsed(ctx.conversationId, code)
@@ -2518,9 +2535,10 @@ const browserCode = defineTool<{ ref: string; esperar?: number }>({
     const { d, domain } = await codeTarget(ctx, a.ref)
     if (ctx.action?.domain && domain !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a leerla')
     await requireVerification(ctx, d, true)
-    await secureUrl(ctx)
+    const origin = new URL(await secureUrl(ctx)).origin
+    if (!d.url || new URL(d.url).origin !== origin) throw new ToolError('La página cambió. Vuelve a leerla antes de buscar el código.')
     const seconds = waitSeconds(a.esperar)
-    const got = await awaitCode(ctx, { surface: 'browser', place: domain, web: true, finder: { site: domain }, money: () => moneyHere(ctx, domain) }, seconds)
+    const got = await awaitCode(ctx, { surface: 'browser', place: domain, web: true, finder: { site: domain }, money: () => moneyHere(ctx, domain, origin) }, seconds)
     ctx.signal?.throwIfAborted()
     if (!got.code || !got.source) return { content: noCodeYet(domain, seconds, got.read, got.closed, got.money, 'browser_code'), outcome: 'unverified', effect: 'none' }
     // A code Faro read goes only to a site that is hers by the strict rule, as one the model read would (assertCodePlace).
@@ -2532,10 +2550,10 @@ const browserCode = defineTool<{ ref: string; esperar?: number }>({
     }
     // Re-validate target after waiting (prevents 120s TOCTOU navigation/redirect to another site or document).
     const live = await codeTarget(ctx, a.ref)
-    if (live.domain !== domain || (d.documentId && live.d.documentId && live.d.documentId !== d.documentId)) {
+    if (!live.d.url || new URL(live.d.url).origin !== origin || (d.documentId && live.d.documentId !== d.documentId)) {
       throw new ToolError('La página cambió mientras llegaba el código; vuelve a leerla antes de ponerlo.')
     }
-    const at = await putCode(ctx, a.ref, got.code, domain, live.d.documentId ?? d.documentId)
+    const at = await putCode(ctx, a.ref, got.code, domain, origin, live.d.documentId, got.beforeWrite)
     // What sends a code Faro read is looked at as it was (assertCodeSend: never where money is confirmed).
     if (got.source !== 'person') noteCodeWritten(ctx.conversationId, domain)
     try {
@@ -2569,8 +2587,8 @@ async function putGivenCode(ctx: ToolContext, site: string | undefined, snap: Sn
     }
   }
   try {
-    if (!ref || !domain || siteOf(domain) !== siteOf(site)) throw new Error('no field')
-    await putCode(ctx, ref, code, domain)
+    if (!ref || !domain || !snap?.url || siteOf(domain) !== siteOf(site)) throw new Error('no field')
+    await putCode(ctx, ref, code, domain, new URL(snap.url).origin, snap.documentId)
     try {
       ctx.app.activity?.add(ctx.agent.id, 'credentials', say('browserTools.puseElCodigoQueEscribiste', { domain }))
     } catch {}

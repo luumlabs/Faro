@@ -1,5 +1,5 @@
 import { marginSource, measureMargin, refreshMargins } from './margin-watch.ts'
-import { calendarWatchCondition, calendarWatchFingerprint, calendarWatchOccurrence, calendarWatchRecords, type CalendarWatchCondition } from './calendar-watch.ts'
+import { calendarWatchCondition, calendarWatchFingerprint, calendarWatchOccurrences, calendarWatchRecords, type CalendarWatchCondition } from './calendar-watch.ts'
 import type { App } from '../app.ts'
 import type { Db } from '../db.ts'
 import type { QueueItem } from '../agents/runtime.ts'
@@ -7,6 +7,7 @@ import { bus } from '../bus.ts'
 import { lockScreenText, nextRun, type DigestItem, type Notification, type Task } from './basics.ts'
 import { createAsk, digestedToday, expireAsks, listAsks, noteReply, openAsksNote, ownWhy, pendingDigest, redeliverHeld, sendDigest, toldToday, type WakeCapture } from './attention.ts'
 import { askedLately, habitIn, habitNote, noteAsked, pauseUnwatchedRoutines, proposableFor, recordProposal, ROUTINE_PROMPT, routineFacts, type RoutineCandidate } from './automations.ts'
+import { outcomeWords, type TaskOutcome } from './task-outcome.ts'
 import { ownPace, usdWords } from './own-pace.ts'
 import { proactivityMode } from './proactivity.ts'
 import { calendarHint, reviewSchedule, dayOf, isQuiet, isWake, lastAt, lastPresence, lastWakeDay, markWoke, netDue, nextAt, recordPresence, rhythm, SYSTEM_DEVICE, vigiaConfig, wakeDay } from './rhythm.ts'
@@ -1141,8 +1142,7 @@ function checkPrompt(app: Pick<App, 'db'>, r: CheckRow, at: Date, quotes: Quote[
   const again = parseRepeat(r.repeat)
   const condition = source?.condition
   const series = previous?.changesOnly ? app.db.get<{ value: string }>('SELECT value FROM faro_calendar_meta WHERE key = ?', `watch:${previous.id}`) : undefined
-  const occurrence = series ? calendarWatchOccurrence(series.value, condition ?? 'latest') : undefined
-  const changedDate = occurrence && occurrence.revision > Number(previous?.revision) && /^faro:[a-z0-9-]+$/i.test(occurrence.id) && Number.isFinite(Date.parse(occurrence.occurrence)) ? new Date(occurrence.occurrence).toISOString() : null
+  const occurrences = series ? calendarWatchOccurrences(series.value, condition ?? 'latest', Number(previous?.revision)) : []
   // A background chat has no visible human turn to set its language. Use the configured language
   // for the handoff too, so Spanish tool descriptions do not become the language of an English alert.
   if (source?.changesOnly && language().lang === 'en') {
@@ -1153,7 +1153,7 @@ function checkPrompt(app: Pick<App, 'db'>, r: CheckRow, at: Date, quotes: Quote[
       `Source: calendar/${source.id} (revision ${source.revision}).`,
       sourceGone(app.db, source) ? 'The watched appointment has been cancelled.' :
         `The base detected a change${condition ? ' in the requested field (' + subject + ')' : ''}. Read the current appointment with calendar_events before reporting what changed.`,
-      changedDate && occurrence ? `Occurrence: ${changedDate}, record ${occurrence.id}${occurrence.deleted ? ' (cancelled)' : ''}.` : '',
+      ...occurrences.map(o => `Occurrence: ${new Date(o.occurrence).toISOString()}, record ${o.id}${o.deleted ? ' (cancelled)' : ''}.`),
       r.done_when ? `Stop condition: ${r.done_when}. If it is met, cancel this check with plan_check (cancelar: ${r.id}).` : '',
       again ? 'Faro keeps this watch active after an alert.' : r.private ? 'This is a one-time private check.' : 'Faro stops this watch after its first delivered alert.',
       asks.length ? 'Already open questions, do not ask them again:\n' + asks.map(a => '- ' + a.question).join('\n') : '',
@@ -1168,7 +1168,7 @@ function checkPrompt(app: Pick<App, 'db'>, r: CheckRow, at: Date, quotes: Quote[
     `Motivo: ${r.reason}`,
     `Qué mirar: ${r.what}`,
     ...(source?.changesOnly && sourceGone(app.db, source) ? ['La cita que seguías se ha cancelado.'] : condition ? [`La base ha comprobado un cambio en ${watchChange} desde la referencia. Lee la cita actual antes de avisar.`] : []),
-    ...(changedDate && occurrence ? [`La aparición del ${changedDate} tiene id ${occurrence.id}${occurrence.deleted ? ' y se ha cancelado' : ''}.`] : []),
+    ...occurrences.map(o => `La aparición del ${new Date(o.occurrence).toISOString()} tiene id ${o.id}${o.deleted ? ' y se ha cancelado' : ''}.`),
     ...(margin ? [`Margen verificado en la agenda local, excluido el descanso: ${margin}. Solo si sigue pendiente, avisa una vez de la última hora de inicio o del déficit de tiempo seguido. No asumas que sigue sin hacer, no reserves nada ni repitas el aviso.`] : source ? [`Sigue esta fuente: ${source.kind}/${source.id}${source.revision !== undefined ? ` (revisión ${source.revision})` : ''}. Faro te despierta cuando cambia; si el cambio se perdió con Faro cerrado, esto es la recuperación.`] : []),
     ...(r.private ? [] : ['Le dijiste que lo mirarías.']),
     ...(r.done_when ? [`Terminado cuando: ${r.done_when}. Si ya se cumple, no hay nada que avisar: ${again ? `quítala (plan_check cancelar: ${r.id}) y no volverá` : 'cierra esta revisión y no te apuntes otra'}.`] : []),
@@ -1189,8 +1189,10 @@ function checkPrompt(app: Pick<App, 'db'>, r: CheckRow, at: Date, quotes: Quote[
 export function turnNotes(app: Pick<App, 'db'> & Partial<Pick<App, 'tasks'>>, conversationId: string, agentId: string, at = new Date()): string[] {
   const lines = openAsksNote(app.db, conversationId)
   const here = bankCarried(app.db, conversationId)
-  const all = Number(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM checks WHERE agent_id = ? AND status = 'pending'", agentId)?.n ?? 0)
-  const checks = app.db.all<CheckRow>("SELECT * FROM checks WHERE agent_id = ? AND status = 'pending' ORDER BY due_at LIMIT 5", agentId)
+  const checks = app.db.all<CheckRow & { total: number }>(
+    `SELECT *, COUNT(*) OVER () AS total FROM checks WHERE agent_id = ? AND status = 'pending' AND conversation_id = ?
+     ORDER BY due_at LIMIT 5`, agentId, conversationId)
+  const all = checks[0]?.total ?? 0
   if (checks.length)
     lines.push(
       'Revisiones que tienes apuntadas (quita con plan_check cancelar las que ya no hagan falta):',
@@ -1233,15 +1235,9 @@ export function ownAgenda(app: Pick<App, 'db' | 'agents' | 'providers'>, agentId
 const OWN_WORK_MS = 48 * 3_600_000
 const hour = (ms: number) => new Date(ms).toLocaleTimeString(language().locale, { hour: '2-digit', minute: '2-digit' })
 
-/**
- * What this agent is doing by itself right now, and what it did since she last wrote in this chat, outside it: a
- * routine in a conversation of its own, a planned check. The chat she talks to did not know, and asked «¿por fin lo
- * hiciste?» it cancelled the routine that was publishing and began to publish again (a reported case). What
- * ran in this very chat is already in its history. `before`: the seq of the message that opens this turn.
- * `tainted`: one of those lines comes from a run that read outside content, so the turn that reads it is tainted too.
- * What carries more of her bank data than this chat does is named, not told (`bank`: what the told lines carry): those
- * lines reach every chat, and would keep each one from handing work to anyone (services/bank-context.ts).
- */
+/** The originating chat needs to know that an assignment is running or done, so a question
+ * about it cannot lead to a second run. Its report stays in the task room until explicitly read.
+ * Checks without a task room report only to their origin. */
 export function ownWork(app: Pick<App, 'db'> & Partial<Pick<App, 'runningSince' | 'runtime'>>, conversationId: string, agentId: string, before = Number.MAX_SAFE_INTEGER, at = new Date()): { lines: string[]; tainted: boolean; bank: number } {
   const previous = app.db.get<{ created_at: string }>("SELECT created_at FROM messages WHERE conversation_id = ? AND role = 'user' AND hidden = 0 AND source != 'heartbeat' AND seq < ? ORDER BY seq DESC LIMIT 1", conversationId, before)?.created_at
   const floor = new Date(at.getTime() - OWN_WORK_MS).toISOString()
@@ -1252,37 +1248,31 @@ export function ownWork(app: Pick<App, 'db'> & Partial<Pick<App, 'runningSince' 
   let bank = 0
   const here = bankCarried(app.db, conversationId)
   const away = (level: unknown) => (Number(level) || 0) > here
-  const tasks = app.db.all<{ id: string; title: string; last_run_at: string | null; last_result: string | null; conversation_id: string | null; tainted: number; bank: number }>(
-    'SELECT id, title, last_run_at, last_result, conversation_id, tainted, MAX(bank, COALESCE((SELECT c.bank FROM conversations c WHERE c.id = tasks.conversation_id), 0)) AS bank FROM tasks WHERE agent_id = ? AND incognito = 0 ORDER BY last_run_at DESC',
-    agentId,
-  )
-  const underWay = new Set<string>()
+  const tasks = app.db.all<{ id: string; title: string; last_run_at: string | null; last_result: string | null; last_outcome: TaskOutcome | null; tainted: number; bank: number }>(
+    `SELECT t.id, t.title, t.last_run_at, t.last_result, t.last_outcome, t.tainted, MAX(t.bank, c.bank) AS bank
+     FROM tasks t JOIN conversations c ON c.id = t.conversation_id AND c.agent_id = t.agent_id
+     WHERE t.agent_id = ? AND t.origin_conversation_id = ? AND c.kind = 'task'
+       AND t.incognito = 0 AND c.incognito = 0 AND (t.enabled = 1 OR t.last_run_at > ?)
+     ORDER BY t.last_run_at DESC`, agentId, conversationId, since)
+  const recent: string[] = []
   for (const t of tasks) {
     const began = app.runningSince?.(t.id)
-    const where = app.runtime?.scheduledIn(t.id)
-    if (began === undefined && !where) continue
-    underWay.add(t.id)
-    // This very turn is that routine: a follow-up running in her chat.
-    if (where?.working && where.conversationId === conversationId) continue
-    const inThisChat = !!where && !where.working && where.conversationId === conversationId
-    const title = away(t.bank) ? `(${BANK_NOT_HERE})` : `«${clip(t.title, 100)}»`
-    lines.push(inThisChat ? `- Va aquí mismo, en cuanto acabe este turno: ${title} (${t.id})` : `- En marcha${began === undefined ? '' : ` desde las ${hour(began)}`}: ${title} (${t.id})`)
-    if (away(t.bank)) continue
-    tainted ||= !!t.tainted
-    bank = Math.max(bank, t.bank)
-  }
-  for (const t of tasks.filter((t) => t.last_run_at && t.last_run_at > since && t.conversation_id !== conversationId && !underWay.has(t.id)).slice(0, 5)) {
-    // A task archive is a live reference. Copying its output into another chat's persisted context
-    // would bypass a later deletion, redaction or change of privacy in the original room.
-    if (away(t.bank)) {
-      lines.push(`- ${when(t.last_run_at!)}: rutina ${t.id} (${BANK_NOT_HERE})`)
-      continue
+    const busy = began !== undefined || app.runtime?.scheduledIn(t.id)
+    const hidden = away(t.bank)
+    const title = hidden ? `(${BANK_NOT_HERE})` : `«${clip(t.title, 100)}»`
+    if (busy) {
+      lines.push(`- En marcha${began === undefined ? '' : ` desde las ${hour(began)}`}: ${title} (${t.id})`)
+    } else {
+      if (!t.last_run_at || t.last_run_at <= since || recent.length >= 5) continue
+      if ((!t.last_outcome || t.last_outcome === 'completed') && noNewsResult(t.last_result ?? '')) continue
+      recent.push(`- ${when(t.last_run_at)}: ${title} → ${outcomeWords[t.last_outcome ?? 'completed']} (task_list id=${t.id})`)
     }
-    lines.push(`- ${when(t.last_run_at!)}: «${clip(t.title, 100)}» → ${clip(t.last_result, 240) || 'terminó sin decir nada'}`)
+    if (hidden) continue
     tainted ||= !!t.tainted
     bank = Math.max(bank, t.bank)
   }
-  const checks = app.db.all<CheckRow>("SELECT * FROM checks WHERE agent_id = ? AND (status = 'running' OR (status IN ('done', 'failed') AND ran_at > ?)) ORDER BY COALESCE(ran_at, last_attempt_at) DESC LIMIT 12", agentId, since)
+  lines.push(...recent)
+  const checks = app.db.all<CheckRow>("SELECT * FROM checks WHERE agent_id = ? AND conversation_id = ? AND (status = 'running' OR (status IN ('done', 'failed') AND ran_at > ?)) ORDER BY COALESCE(ran_at, last_attempt_at) DESC LIMIT 12", agentId, conversationId, since)
   for (const c of checks) {
     const what = away(c.bank) ? `(${BANK_NOT_HERE})` : undefined
     if (c.status === 'running') lines.push(`- Mirando ahora${c.last_attempt_at ? ` (desde las ${hour(Date.parse(c.last_attempt_at))})` : ''}: ${what ?? clip(c.what, 120)} (${c.id})`)

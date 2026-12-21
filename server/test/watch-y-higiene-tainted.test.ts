@@ -374,7 +374,7 @@ test('taint hygiene: ownWork ignores quiet check results with punctuation (NADA.
       ago(60),
     )
   }
-  const own = ownWork(app, app.conversations.create(main.id).id, main.id)
+  const own = ownWork(app, chat.id, main.id)
   assert.deepEqual(own, { lines: [], tainted: false, bank: 0 })
 })
 
@@ -813,7 +813,7 @@ test('finding 6: ownWork keeps real check results that begin with «Nada» while
       ago(60),
     )
   }
-  const own = ownWork(app, app.conversations.create(main.id).id, main.id)
+  const own = ownWork(app, chat.id, main.id)
   const joined = own.lines.join('\n')
   assert.match(joined, /Nada en correo, pero el vuelo cambió/, 'real finding starting with Nada must NOT be suppressed')
   assert.match(joined, /Nada más revisar: cargo duplicado/, 'real finding starting with Nada after prefix must NOT be suppressed')

@@ -7,6 +7,7 @@ import { openTarget, useTold } from '../api/notifications.ts'
 import { takeBook, useStore, type ActiveHandoff, type TaskProgress } from '../api/store.ts'
 import { healthHeading, useComing, useToday, type AgendaItem, type DoneItem, type Today } from '../api/today.ts'
 import { plainStep } from '../components/chat/steps.ts'
+import { scheduleWords } from '../ajustes/concedido.ts'
 import { dayDate, dayLines, isTomorrow } from '../components/coming.ts'
 import { CoastFilm } from '../art/CoastFilm.tsx'
 import { InkStamp } from '../art/InkStamp.tsx'
@@ -319,6 +320,14 @@ export function Bitacora() {
   const reads = today?.calendarPermission !== 'off'
   const loading = online && !today && !failed
   const current = !cut && !!today && !failed
+  // The agenda already lists reminders and appointments. A watch between
+  // checks has its own destination without pretending it is working now.
+  const checks = current ? (today.upcoming ?? []).filter(task =>
+    task.enabled && !task.incognito && !task.bank && !task.own && task.conversationId && task.agentId &&
+    task.conversationId !== task.originConversationId &&
+    (task.schedule.type === 'watch' || task.schedule.type === 'interval') &&
+    !(task.conversationId in storeRunning) && !runs.some(run => run.conversationId === task.conversationId)
+  ) : []
   const margin = current && online && today.margin && Date.parse(today.margin.deadline) > +now ? today.margin : undefined
   const fits = !!margin?.latestStart && Date.parse(margin.latestStart) >= +now
   const marginLine = margin && (fits ? t('ui.inicioLimite', { n: margin.minutes, time: clock(margin.latestStart!) }) : t('ui.sinHueco', { n: margin.minutes }))
@@ -341,7 +350,8 @@ export function Bitacora() {
     live: {
       value: run ? run.title || t('ui.tareasActivasBitacora', { n: runs.length })
         : !cut && (liveReady || current) ? t(paused ? 'ajustes.enPausa' : 'ui.sinTareasBreveBitacora') : undefined,
-      detail: run && (runs.length > 1 && run.title ? t('ui.tareasActivasBitacora', { n: runs.length }) : run.step),
+      detail: run ? (runs.length > 1 && run.title ? t('ui.tareasActivasBitacora', { n: runs.length }) : run.step)
+        : checks.length && !paused ? t('ui.revisionesBitacora') : undefined,
     },
     day: { value: margin?.title || event?.title || dayState, detail: marginLine, time: !margin && event ? when(event, now).time : undefined },
     history: { value: last?.text || (current ? t('ui.sinHistorialBreveBitacora') : undefined), time: last ? clock(last.at) : undefined },
@@ -479,6 +489,24 @@ export function Bitacora() {
                   })}
                 </ul>
               ) : (liveReady || today) && <p className="bt-quiet">{t('ui.sinTareasActivasBitacora')}</p>}
+            {!!checks.length && !paused && <>
+              <h3 className="bt-check-heading">{t('ui.revisionesBitacora')}</h3>
+              <ul className="bt-running">
+                {checks.map(task => (
+                  <li key={task.id}>
+                    <button type="button" className="working bt-run-line bt-check"
+                      onClick={() => openTarget({ kind: 'conversation', agentId: task.agentId, conversationId: task.conversationId! })}>
+                      <Icon name="clock" size={14} />
+                      <span className="bt-run-copy">
+                        <span className="bt-run-title">{task.title}</span>
+                        <span className="bt-run-step">{scheduleWords(task.schedule, now)}</span>
+                      </span>
+                      <Icon name="chevron" size={12} className="chev" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>}
           </section>}
         </div>}
 

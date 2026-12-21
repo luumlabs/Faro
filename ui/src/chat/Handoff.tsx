@@ -6,7 +6,7 @@ import { defaultReturnMode, returnActiveHandoff } from '../api/handoffs.ts'
 import { useLink } from '../api/link.ts'
 import { openTarget } from '../api/notifications.ts'
 import { haptic, mobileLayout, platform } from '../api/platform.ts'
-import { api, sendCode, sendMessage, setHandoffs, useStore, type ActiveHandoff } from '../api/store.ts'
+import { api, lookForCodeOnce, sendCode, sendMessage, setHandoffs, useStore, type ActiveHandoff } from '../api/store.ts'
 import { codePlace, type CodeWait } from '../api/codes.ts'
 import { codeGiven } from '../../../shared/code-given.ts'
 import type { HandoffReturnMode } from '../../../shared/handoffs.ts'
@@ -123,12 +123,35 @@ function CodeBox({ conversationId, wait, then }: { conversationId: string; wait:
 /** A step waits for a code with no «Te toca» (browser_code, mac_code): where, what Faro does meanwhile, and the box. */
 function CodeTurn({ conversationId, wait }: { conversationId: string; wait: CodeWait }) {
   const place = visible(codePlace(wait))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const live = useLink() === 'live'
+  const allow = async () => {
+    if (!live || busy || !wait.canLookOnce) return
+    setBusy(true)
+    setError('')
+    try {
+      await lookForCodeOnce(conversationId, wait.id, 'once')
+      void haptic('success')
+    } catch (err) {
+      setError(ownWords(err, 'chat.codigoSolicitudCambio'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const title = wait.looking || wait.canLookOnce ? t('chat.codigoDe', { place }) : t('chat.teToca')
   return (
-    <article className="ask handoff" aria-label={t('chat.teToca')}>
-      <p className="ask-who">{t('chat.teToca')}</p>
-      <p className="ask-what selectable">{t(wait.web ? 'chat.codigoParaSite' : 'chat.codigoParaApp', { place })}</p>
-      <p className="ask-why">{t(wait.looking ? 'chat.codigoLoBusco' : 'chat.codigoEscribelo')}</p>
-      {wait.looking ? (
+    <article className="ask handoff" aria-label={title} data-code-once={wait.canLookOnce ? wait.id : undefined}>
+      <p className="ask-who">{title}</p>
+      {!wait.looking && !wait.canLookOnce && <p className="ask-what selectable">{t(wait.web ? 'chat.codigoParaSite' : 'chat.codigoParaApp', { place })}</p>}
+      <p className="ask-why" aria-live="polite">{t(wait.looking ? 'chat.codigoLoBusco' : wait.canLookOnce ? 'chat.codigoPuedoBuscar' : 'chat.codigoEscribelo')}</p>
+      {wait.canLookOnce && (
+        <div className="ask-answers">
+          <button type="button" className="btn primary" disabled={!live || busy} onClick={allow}>{t('chat.codigoSiUnaVez')}</button>
+          {error && <p className="ask-error" role="alert">{error}</p>}
+        </div>
+      )}
+      {wait.looking || wait.canLookOnce ? (
         <details className="code-manual">
           <summary>{t('chat.codigoManual')}</summary>
           <CodeBox conversationId={conversationId} wait={wait} />

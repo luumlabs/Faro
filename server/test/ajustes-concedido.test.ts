@@ -181,36 +181,36 @@ test('an agent still gets a grant by asking her: agent_grant_request goes throug
 
 // ── 2. Removing a routine or a planned check stops its run ──
 
-test('a follow-up she asked for in a chat runs there: its last line is written to her, and its order stays out of her sight', async (t) => {
+test('a follow-up she asked for in a chat runs separately: its last line is written to her, and its order stays out of her sight', async (t) => {
   // The case: a scheduled follow-up runs in the chat where she is talking with Faro about something else, and ends
   // with a line meant for the record. She takes it for an answer to her. Written to her, it says which task it was.
   const { taskOrder } = await import('../src/agents/runtime.ts')
   const task = { title: 'Lista de la compra', instructions: 'Prepara, sin enviar, la lista de la compra de la semana.' }
   const start = '[Tarea programada «Lista de la compra»]\nPrepara, sin enviar, la lista de la compra de la semana.\n\nHazla ahora. Si hay algo que tu persona deba saber o decidir, usa notify_user. '
   assert.equal(taskOrder(task, false), `${start}Termina con un resumen de una o dos líneas.`)
-  assert.equal(taskOrder(task, true), `${start}Tu último mensaje lo lee ella en este chat, sin haber visto este encargo: escríbeselo a ella, en una o dos líneas, diciendo qué tarea programada era y qué quedó hecho.`)
+  assert.equal(taskOrder(task, true), `${start}Tu último mensaje lo lee ella en la conversación de esta tarea, sin haber visto este encargo: escríbeselo a ella, en una o dos líneas, diciendo qué tarea programada era y qué quedó hecho.`)
   // One that comes back again can say there is nothing new, and leave nothing written for her.
   assert.equal(taskOrder({ ...task, schedule: { type: 'interval', minutes: 60 } }, true), `${taskOrder(task, true)} Si no hay nada nuevo que contarle, responde solo «Nada nuevo»: así no le llega nada.`)
-  // The run in her chat is given that one, and its order stays out of her sight.
+  // Only the task room receives the hidden order.
   const { app, faro, block } = await fixture(t)
   const chat = app.conversations.create(faro.id)
   const followUp = app.tasks.create({ agentId: faro.id, title: 'Lista de la compra', instructions: task.instructions, schedule: { type: 'interval', minutes: 60 }, conversationId: chat.id })
   const hold = block(faro.id)
   const running = app.runtime.runTask(followUp)
   await until(() => !!hold.signal)
-  assert.equal(followUp.conversationId, chat.id)
+  assert.notEqual(followUp.conversationId, chat.id)
   assert.equal(app.conversations.messages(chat.id).length, 0, 'nothing of it is shown to her while it works')
-  const order = app.conversations.messages(chat.id, { includeHidden: true }).find((m) => m.source === 'heartbeat')!
+  const order = app.conversations.messages(followUp.conversationId!, { includeHidden: true }).find((m) => m.source === 'heartbeat')!
   assert.equal(order.content, taskOrder(followUp, true))
   assert.equal(order.hidden, true)
-  app.runtime.stop(chat.id)
+  app.runtime.stop(followUp.conversationId!)
   await running.catch(() => undefined)
 })
 
 test('removing a routine stops its run in flight and the one waiting behind it, and nothing else in that chat; the stopped run reports no failure and writes nothing back', async (t) => {
   const { app, faro, ana, phone, block, queued, told } = await fixture(t)
   const every = { type: 'interval', minutes: 60 } as const
-  // A follow-up she asked for in her chat runs there, next to her own messages.
+  // Her own follow-up in the task room still waits for the scheduled run.
   const chat = app.conversations.create(faro.id)
   const routine = app.tasks.create({ agentId: faro.id, title: 'Mirar el correo', instructions: 'Mira el correo', schedule: every, conversationId: chat.id })
   const other = app.tasks.create({ agentId: ana.id, title: 'Otra rutina', instructions: 'Otra cosa', schedule: every })
@@ -222,7 +222,7 @@ test('removing a routine stops its run in flight and the one waiting behind it, 
   // «Ejecutar ahora» again while it works, and a message of hers: both wait behind the run in flight.
   const inFlight = hold.signal!
   const again = app.runtime.runTask(routine)
-  app.runtime.send(chat.id, { text: '¿Qué tiempo hace hoy?', source: 'mac' })
+  app.runtime.send(routine.conversationId!, { text: '¿Qué tiempo hace hoy?', source: 'mac' })
   await until(() => queued().filter((r) => r.routineId === routine.id).length === 2)
   assert.equal(hold.calls, 1)
 
@@ -237,9 +237,9 @@ test('removing a routine stops its run in flight and the one waiting behind it, 
   await until(() => hold.calls === 2)
   assert.equal(hold.signal!.aborted, false)
   hold.release()
-  await until(() => !app.runtime.isRunning(chat.id))
+  await until(() => !app.runtime.isRunning(routine.conversationId!))
   assert.equal(hold.calls, 2, 'the run that was waiting never started')
-  assert.equal(app.conversations.messages(chat.id).at(-1)!.content, 'NADA')
+  assert.equal(app.conversations.messages(routine.conversationId!).at(-1)!.content, 'NADA')
   // Nothing came back: not the row, not a next run to write, not «No pude hacer…».
   assert.deepEqual(app.tasks.list().map((x) => x.id), [other.id])
   assert.equal(app.runtime.routineBlocked(routine.id), false)

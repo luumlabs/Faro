@@ -11,13 +11,12 @@ import { ago } from '../fmt.ts'
 import { t, type Key } from '../i18n/index.ts'
 import { Icon } from '../ui/Icon.tsx'
 import { plainTitle } from '../../../shared/plain-title.ts'
-import { groupTopics, listOrder } from './conversation-list.ts'
+import { groupTopics, listOrder, sessionSections } from './conversation-list.ts'
 
 /*
- * «Conversaciones»: the one quiet sheet behind the name at the top of the conversation. One list of her conversations
- * with this agent: «Faro» first (her main one, always there), then what waits for her and what is at work, rising with
- * their light, then the rest, the newest first; a job Faro took on and what runs on a schedule (with its clock) are
- * conversations of the list like any other. Old ones sink and the search finds them. Open one, start a new one or an
+ * «Conversaciones»: the compact sheet behind the name at the top. Chats and tasks have separate lists. Within each,
+ * what waits for her and what is at work comes first, with «Faro» pinned in Chats. Search reaches both lists.
+ * Open one, start a new one or an
  * ephemeral one, rename one in its own line, delete one after a second tap. Titles are the server's: Faro gives each
  * chat a short one, and the name she gives one is hers for good (server/src/agents/titles.ts). Every screen hears a new
  * one (conversation.updated). One with no title yet is named by its last line or the line a search found, as plain
@@ -245,7 +244,10 @@ export function Sessions({
 }) {
   // Drawn at once from the last read, when there is one; the read that follows replaces it in a single change.
   const [shown] = useState(() => sheetShownLast(agent.id))
-  const version = useStore((s) => s.versions.conversation ?? 0)
+  // A completed or rescheduled task can lose its clock without changing the room itself.
+  const conversationVersion = useStore((s) => s.versions.conversation ?? 0)
+  const scheduleVersion = useStore((s) => s.versions.calendar ?? 0)
+  const version = conversationVersion + scheduleVersion
   const running = useStore((s) => s.running) ?? EMPTY_REC
   const approvals = useStore((s) => s.approvals) ?? EMPTY_LIST
   const asks = useStore((s) => s.asks) ?? EMPTY_LIST
@@ -256,6 +258,7 @@ export function Sessions({
   const codes = useStore((s) => s.codes) ?? EMPTY_REC
   const pulseState: SessionPulseState = { running, approvals, asks, handoffs, control, macHeld, taskProgress, codes }
   const [list, setList] = useState<Conversation[] | null>(shown?.list ?? null)
+  const [showTasks, setShowTasks] = useState<boolean>()
   const [failed, setFailed] = useState('')
   const [actions, setActions] = useState<string>()
   const [confirming, setConfirming] = useState<string>()
@@ -387,9 +390,20 @@ export function Sessions({
   // her words are in it, with the line that has them.
   const mainId = list?.find((c) => c.main)?.id
   const isMain = (c: Conversation) => !!c.main || c.id === mainId
-  // What waits for her and what works rises with its light; in a search, the Mac's order (the newest first).
+  const { tasks, chats, inTask } = sessionSections(list, current)
+  const taskList = tasks.length > 0 && (!chats.length || (showTasks ?? inTask))
+  const switchList = (tasks: boolean) => {
+    setActions(undefined)
+    setConfirming(undefined)
+    setRenaming(undefined)
+    setShowTasks(tasks)
+  }
+  const working = tasks.some(c => sessionStatus(c.id, pulseState) !== 'idle')
+  const split = !!(tasks.length && chats.length) && !searching && !found
+  // Search spans both lists. Never group a chat with a task of a similar name.
   const { rows, related } = found || searching ? { rows: found?.rows ?? [], related: new Set<string>() }
-    : groupTopics(listOrder(list, (id) => sessionStatus(id, pulseState)), id => sessionStatus(id, pulseState) === 'idle')
+    : taskList ? { rows: listOrder(tasks, id => sessionStatus(id, pulseState)), related: new Set<string>() }
+    : groupTopics(listOrder(chats, id => sessionStatus(id, pulseState)), id => sessionStatus(id, pulseState) === 'idle')
 
   // It takes the screen while it is open: the rest is inert, Esc closes it, and the focus starts inside.
   useEffect(() => {
@@ -471,9 +485,15 @@ export function Sessions({
       <div ref={panel} className="sheet" role="dialog" aria-modal="true" aria-label={t('chat.conversaciones')} tabIndex={-1}>
         <section aria-labelledby="sheet-sessions">
           <div className="sheet-head">
-            <h2 id="sheet-sessions" className="sheet-label">
-              {t('chat.sesionesMenu')}
+            <h2 id="sheet-sessions" className={split ? 'sr' : 'sheet-label'}>
+              {t(taskList && !found && !searching ? 'chat.tareasMenu' : 'chat.sesionesMenu')}
             </h2>
+            {split && <div className="sheet-sections" role="group" aria-label={t('chat.conversaciones')}>
+              <button type="button" aria-pressed={!taskList} onClick={() => switchList(false)}>{t('chat.chatsMenu')}</button>
+              <button type="button" aria-pressed={taskList} onClick={() => switchList(true)}>
+                {t('chat.tareasMenu')}{working && <span className="sheet-dot" aria-hidden="true" />}
+              </button>
+            </div>}
             <span className="sheet-new">
               <button type="button" className="link" disabled={!live} onClick={onNewIncognito}>
                 {t('chat.efimero')}
@@ -496,8 +516,8 @@ export function Sessions({
               className="sheet-search"
               type="search"
               value={query}
-              placeholder={t('chat.buscarConversaciones')}
-              aria-label={t('chat.buscarConversaciones')}
+              placeholder={t(tasks.length ? 'chat.buscarChatsYTareas' : 'chat.buscarConversaciones')}
+              aria-label={t(tasks.length ? 'chat.buscarChatsYTareas' : 'chat.buscarConversaciones')}
               autoCorrect="off"
               autoCapitalize="off"
               spellCheck={false}
@@ -518,7 +538,7 @@ export function Sessions({
             {searching && !failed ? t('chat.buscandoSesiones') : found && !found.rows.length ? t('chat.nadaCon', { q: found.q }) : ''}
           </p>
           {rows.length > 0 && (
-            <ul className="sheet-list" onKeyDown={e => {
+            <ul className="sheet-list" key={found ? 'search' : taskList ? 'tasks' : 'chats'} onKeyDown={e => {
               if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
               if ((e.target as HTMLElement).tagName === 'INPUT') return
               const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.sheet-item'))
@@ -593,10 +613,12 @@ export function Sessions({
                   <li key={c.id} data-session={c.id} data-peek={peek || undefined} data-edit={actions === c.id || undefined} className={`sheet-row${related.has(c.id) ? ' is-related' : ''}${status === 'running' ? ' is-live' : status === 'turn' ? ' is-turn' : ''}${main ? ' is-main' : ''}`}>
                     <button type="button" className="sheet-item" aria-current={c.id === current ? 'true' : undefined} onClick={() => (c.id === current ? onClose() : onOpen(c))}>
                       <span className="sheet-mark" aria-hidden="true">
-                        {main ? <Lighthouse size={22} /> : status !== 'idle' ? <span className="sheet-dot" /> : when ? <Icon name="clock" size={16} /> : null}
+                        {main ? <Lighthouse size={22} /> : status !== 'idle' ? <span className="sheet-dot" /> : when || c.kind === 'task' ? <Icon name="clock" size={16} /> : null}
                       </span>
                       <span className="sheet-name">{shownName}</span>
                       <span className="sheet-sub">
+                        {found && c.kind === 'task' && <>{t('chat.sesionTarea')} · </>}
+                        {!found && c.kind === 'task' && when && c.schedule?.type === 'watch' && <>{t('chat.sesionVigilancia')} · </>}
                         {status !== 'idle' && (
                           <span className={`sheet-state ${status}`}>
                             {main && <span className="sheet-dot" aria-hidden="true" />}

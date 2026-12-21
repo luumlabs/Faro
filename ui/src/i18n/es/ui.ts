@@ -20,6 +20,7 @@ export default {
   sinPendientesBitacora: 'Nada pendiente por ahora.',
   pendientesSinConfirmarBitacora: 'Pendientes sin confirmar.',
   sinTareasActivasBitacora: 'Faro no está ejecutando ninguna tarea.',
+  revisionesBitacora: 'Próximas revisiones',
   sinTareasBreveBitacora: 'Sin tareas activas',
   tareasActivasBitacora: { one: '{n:num} tarea activa', other: '{n:num} tareas activas' },
   actividadSinConexionBitacora: 'No se puede confirmar la actividad.',

@@ -111,54 +111,95 @@ function setup() {
 
 const inAnHour = () => new Date(Date.now() + 3_600_000).toISOString()
 
-test('a follow-up asked for in a chat runs in that chat, says it is done there, and the chat has it in its own history', async () => {
+test('a follow-up keeps its report in its own room and the origin can check just that task', async () => {
   const e = setup()
   const once = await e.exec('task_schedule', { title: 'Repostear el anuncio en el foro', instructions: 'Publica el post con el texto corregido', when: inAnHour() })
-  assert.match(once.content, /hago «Repostear el anuncio en el foro» aquí y te aviso cuando esté\./)
+  assert.match(once.content, /hago «Repostear el anuncio en el foro» en segundo plano y te aviso cuando esté\./)
   const daily = await e.exec('task_schedule', { title: 'Revisar los gastos', instructions: 'Mira los movimientos nuevos', daily_at: '09:00' })
-  assert.match(daily.content, /hago «Revisar los gastos» aquí; solo te escribo si algo cambia de verdad/)
+  assert.match(daily.content, /hago «Revisar los gastos» en segundo plano; solo te escribo si algo cambia de verdad/)
   const quiet = await e.exec('task_schedule', { title: 'Mirar el precio del vuelo', instructions: 'Abre la web y mira el precio', when: new Date(Date.now() + 7_200_000).toISOString(), avisar_al_terminar: false })
-  assert.match(quiet.content, /hago «Mirar el precio del vuelo» aquí; solo te escribo si algo cambia de verdad/)
+  assert.match(quiet.content, /hago «Mirar el precio del vuelo» en segundo plano; solo te escribo si algo cambia de verdad/)
   const tasks = e.app.tasks.list()
   const by = (title: string) => tasks.find((t) => t.title === title)!
   const onceTask = by('Repostear el anuncio en el foro')
   assert.equal(onceTask.originConversationId, e.c.id)
-  assert.equal(onceTask.conversationId, e.c.id)
+  assert.notEqual(onceTask.conversationId, e.c.id)
   assert.equal(onceTask.notifyOnCompletion, true)
   assert.equal(by('Revisar los gastos').originConversationId, e.c.id)
   assert.equal(by('Revisar los gastos').notifyOnCompletion, false)
-  assert.equal(by('Revisar los gastos').conversationId, e.c.id)
+  assert.equal(new Set(tasks.map(t => t.conversationId)).size, 3)
   assert.equal(by('Mirar el precio del vuelo').notifyOnCompletion, false)
-  assert.ok(!e.app.conversations.list(e.agent.id).some((c) => c.kind === 'task'), 'no conversation of its own')
+  assert.ok(tasks.every(t => e.app.conversations.get(t.conversationId!).kind === 'task'))
   // From a task's own conversation there is no chat to come back to.
   const own = e.app.conversations.create(e.agent.id, 'task', 'Vigía')
   await e.exec('task_schedule', { title: 'Reintentar la subida', instructions: 'Prueba otra vez', when: new Date(Date.now() + 10_800_000).toISOString() }, e.ctx({ conversationId: own.id, background: true }))
   assert.equal(e.app.tasks.list().find((t) => t.title === 'Reintentar la subida')!.originConversationId, null)
 
-  // It runs there: what it ends with is written to her, and she hears it is done with what it answered.
+  // Only the notification links to the result.
   script = () => ({ text: 'Publicado en el foro: foro.example/hilos/abc. La moderación lo dejó pasar.' })
   await e.launch(by('Repostear el anuncio en el foro').id)
-  const shown = e.app.conversations.messages(e.c.id)
+  assert.deepEqual(e.app.conversations.messages(e.c.id, { includeHidden: true }), [])
+  const shown = e.app.conversations.messages(onceTask.conversationId!)
   assert.equal(shown.at(-1)!.content, 'Publicado en el foro: foro.example/hilos/abc. La moderación lo dejó pasar.')
   assert.ok(!shown.some((m) => /\[Tarea programada/.test(m.content)), 'the order is not shown as her message')
-  assert.ok(e.app.conversations.messages(e.c.id, { includeHidden: true }).some((m) => m.source === 'heartbeat' && m.hidden))
+  assert.ok(e.app.conversations.messages(onceTask.conversationId!, { includeHidden: true }).some((m) => m.source === 'heartbeat' && m.hidden))
   const [notice] = e.app.notifications.list().filter((n) => n.kind === 'reply')
-  assert.ok(notice, 'a follow-up done in her chat rings once')
-  assert.equal(notice!.conversationId, e.c.id)
+  assert.ok(notice, 'a follow-up rings once')
+  assert.equal(notice!.conversationId, onceTask.conversationId)
   assert.match(notice!.body, /^Publicado en el foro/)
-  // Asked afterwards, the chat has it in its own history: nothing to be told apart, and nothing to do again.
-  script = () => ({ text: 'Sí, quedó publicado a las 20:20.' })
+  script = () => ({ text: 'Sí, quedó publicado.' })
   e.app.runtime.send(e.c.id, { text: '¿Por fin lo publicaste?', source: 'iphone' })
   await until(() => !e.app.runtime.running().length && requests.length >= 2)
-  assert.match(e.told(requests.at(-1)!), /Publicado en el foro: foro\.example/)
-  assert.doesNotMatch(e.told(requests.at(-1)!), /Lo tuyo fuera de este chat/, 'it is not told as something done elsewhere')
+  assert.ok(e.told(requests.at(-1)!).includes('hecha (task_list id=' + onceTask.id + ')'))
+  assert.doesNotMatch(e.told(requests.at(-1)!), /foro\.example/)
+  const result = await e.exec('task_list', { id: onceTask.id })
+  assert.match(result.content, /Publicado en el foro: foro\.example/)
+  assert.doesNotMatch(result.content, /Revisar los gastos/)
+  assert.doesNotMatch((await e.exec('task_list', { id: 'missing' })).content, /Revisar los gastos/)
 })
 
-test('what Faro does by itself outside the chat reaches the chat: under way now, then done and how it went, once', async () => {
+test('a watch fires while Main is busy, finishes independently and consumes the event once', async () => {
   const e = setup()
-  // Asked for in another chat of hers, it works there while she talks here.
+  const main = e.app.conversations.get(e.app.branches.ensureMain(e.agent.id))
+  const task = e.app.tasks.create({ agentId: e.agent.id, originConversationId: main.id,
+    title: 'Precio del tren', instructions: 'Comprueba si cambió', notifyOnCompletion: true,
+    schedule: { type: 'watch', minutes: 10, command: 'test' } })
+  const hold = Promise.withResolvers<void>()
+  script = (_, n) => n === 1 ? { hold: hold.promise, text: 'Listo el borrador' } : { text: 'La tarifa bajó' }
+  e.app.runtime.send(main.id, { text: 'Borrador privado de mi novela', source: 'mac' })
+  await until(() => requests.length === 1)
+  let consumed = 0
+  try {
+    const run = e.app.runtime.runTask(task, { lines: ['precio-sintético'], taken: () => { consumed++ } })
+    await until(() => consumed > 0)
+    await run
+    assert.equal(consumed, 1)
+    assert.equal(e.app.runtime.isRunning(main.id), true)
+    assert.equal(e.app.conversations.current(e.agent.id).id, main.id)
+    assert.doesNotMatch(e.told(requests[1]!), /Borrador privado de mi novela/)
+    assert.match(e.told(requests[1]!), /precio-sintético/)
+    assert.deepEqual(e.app.notifications.list().map(n => n.conversationId), [task.conversationId])
+  } finally {
+    hold.resolve()
+  }
+  await until(() => !e.app.runtime.running().length)
+  const all = e.app.conversations.messages(main.id, { includeHidden: true })
+  assert.equal(all.at(-1)?.content, 'Listo el borrador')
+  assert.ok(!all.some(m => m.source === 'watch' || m.source === 'heartbeat' || m.content.includes('tarifa')))
+  assert.equal(e.app.tasks.executionConversation(task.id), task.conversationId)
   const other = e.app.conversations.create(e.agent.id)
-  await e.exec('task_schedule', { title: 'Repostear el anuncio en el foro', instructions: 'Publica el post con el texto corregido', when: inAnHour(), avisar_al_terminar: true }, e.ctx({ conversationId: other.id }))
+  assert.deepEqual(ownWork(e.app, other.id, e.agent.id).lines, [])
+  assert.ok(!ownWork(e.app, main.id, e.agent.id).lines.join(' ').includes('tarifa'))
+  script = () => ({ text: 'No updates.' })
+  await e.launch(task.id)
+  assert.equal(e.app.notifications.list().filter(n => n.conversationId === task.conversationId).length, 1)
+  assert.deepEqual(ownWork(e.app, main.id, e.agent.id).lines, [])
+  assert.equal(e.app.conversations.messages(task.conversationId!).at(-1)?.content, 'La tarifa bajó')
+})
+
+test('the originating chat works while its routine runs and learns its status once', async () => {
+  const e = setup()
+  await e.exec('task_schedule', { title: 'Repostear el anuncio en el foro', instructions: 'Publica el post con el texto corregido', when: inAnHour(), avisar_al_terminar: true })
   const [task] = e.app.tasks.list()
   let release!: () => void
   const working = new Promise<void>((r) => (release = r))
@@ -168,7 +209,8 @@ test('what Faro does by itself outside the chat reaches the chat: under way now,
   await until(() => requests.length === 1)
   const where = e.app.runtime.scheduledIn(task!.id)
   assert.equal(where?.working, true)
-  assert.equal(where!.conversationId, other.id, 'in the chat it was asked in')
+  assert.equal(where!.conversationId, task!.conversationId)
+  assert.notEqual(where!.conversationId, e.c.id)
 
   e.app.runtime.send(e.c.id, { text: '¿Hiciste lo de Claude AI o no?', source: 'iphone' })
   await until(() => requests.length === 2 && !e.app.runtime.running().includes(e.c.id))
@@ -193,10 +235,10 @@ test('what Faro does by itself outside the chat reaches the chat: under way now,
   e.app.runtime.send(e.c.id, { text: '¿Y ya salió?', source: 'iphone' })
   await until(() => requests.length === 3 && !e.app.runtime.running().length)
   const after = e.told(requests[2]!)
-  assert.match(after, /Lo tuyo fuera de este chat[^\n]*\n- [^\n]*: «Repostear el anuncio en el foro» → Publicado: foro\.example\/hilos\/abc/)
+  assert.match(after, /Lo tuyo fuera de este chat[^\n]*\n- [^\n]*: «Repostear el anuncio en el foro» → hecha \(task_list id=tsk_/)
   e.app.runtime.send(e.c.id, { text: 'Gracias', source: 'iphone' })
   await until(() => requests.length === 4 && !e.app.runtime.running().length)
-  assert.equal((e.told(requests[3]!).match(/→ Publicado: foro/g) ?? []).length, 1, 'kept where it was told, not told again')
+  assert.equal((e.told(requests[3]!).match(/→ hecha \(task_list id=/g) ?? []).length, 1, 'kept where it was told, not told again')
 
   // The list says it is done, and removing it says nothing was cancelled.
   assert.match((await e.exec('task_list', { hechas: true })).content, /Repostear el anuncio en el foro — [^\n]* — hecha el [^\n]*: Publicado: foro\.example/)
@@ -252,7 +294,7 @@ test('a linked reminder keeps a stable private destination across a restart or a
   assert.deepEqual(e.app.tasks.get(task.id).cap, ['tasks'])
 })
 
-test('upgrade preserves task origins and history; a routine asked for in a chat then runs in that chat, and in a room of its own once the chat is gone', async t => {
+test('upgrade keeps historical chats, private flags and stable execution bindings even after an origin disappears', async t => {
   const { DatabaseSync } = await import('node:sqlite')
   const { Db, MIGRATIONS } = await import('../src/db.ts')
   const { Tasks } = await import('../src/services/basics.ts')
@@ -286,14 +328,23 @@ test('upgrade preserves task origins and history; a routine asked for in a chat 
     db.close()
     db = new Db(dir)
     tasks = new Tasks(db)
-    assert.equal(tasks.executionConversation('one'), 'trunk')
+    assert.equal(tasks.executionConversation('one'), one!.conversationId)
     assert.equal(db.get("SELECT COUNT(*) AS n FROM conversations WHERE kind = 'task'")!.n, 4)
     assert.equal(tasks.executionConversation('inflight'), 'old_inflight')
     assert.equal(db.get("SELECT acted FROM run_queue WHERE id = 'rq'")!.acted, 1)
     assert.equal(tasks.executionConversation('private'), 'old_private')
     assert.equal(db.get("SELECT incognito FROM conversations WHERE id = 'old_private'")!.incognito, 1)
     tasks.ran('one', 'Synthetic result', 'trunk')
-    assert.equal(tasks.get('one').conversationId, 'trunk')
+    assert.equal(tasks.get('one').conversationId, one!.conversationId)
+    // A previous app build subsequently reattached a live task to Main.
+    db.run("UPDATE tasks SET conversation_id = 'trunk' WHERE id = 'two'")
+    const upgraded = new Tasks(db)
+    const repaired = upgraded.get('two')
+    assert.notEqual(repaired.conversationId, 'trunk')
+    assert.equal(repaired.originConversationId, 'trunk')
+    assert.equal(repaired.nextRunAt, ts)
+    assert.equal(new Tasks(db).get('two').conversationId, repaired.conversationId)
+    assert.equal(db.get("SELECT COUNT(*) AS n FROM messages WHERE conversation_id = 'trunk'")!.n, 1)
     db.run("DELETE FROM conversations WHERE id = 'trunk'")
     assert.equal(tasks.get('one').originConversationId, null)
     const room = tasks.executionConversation('one')
@@ -346,4 +397,80 @@ test('a linked scheduled review with no news omits only the automatic reply', as
     assert.equal(notices.some(n => n.kind === 'reply'), c.shouldReply, title)
     if (c.explicit) assert.ok(notices.some(n => n.title === 'Cambio confirmado'))
   }
+})
+
+test('restart after migration drops a stale approval and will not repeat an interrupted action in Main', () => {
+  const { app, agent, c } = setup()
+  app.db.setSetting('autonomy', 'ask')
+  const task = app.tasks.create({ agentId: agent.id, originConversationId: c.id, title: 'Rutina',
+    instructions: 'Revisa el informe', schedule: { type: 'once', at: inAnHour() } })
+  const ref = { id: task.id, revision: 'old' }
+  const { approval } = app.approvals.ask({ agentId: agent.id, conversationId: c.id, tainted: false, action: {
+    tool: 'memory_remember', category: 'memory', title: 'Cambio pendiente', tier: 2, details: {},
+  } })
+  const step = { tool: 'memory_remember', args: {}, key: 'test', depth: 0, background: true, tainted: false, cap: null, routineRef: ref }
+  app.db.run("UPDATE approvals SET step = ?, step_state = 'asked' WHERE id = ?", JSON.stringify(step), approval.id)
+  app.db.insert('run_queue', { id: 'rq_old_task', conversation_id: c.id, kind: 'scheduled', routine_id: task.id,
+    input: JSON.stringify({ text: 'Revisa el informe', source: 'heartbeat' }), opts: JSON.stringify({ depth: 0, routineRef: ref }),
+    state: 'running', acting: 'Paso de prueba', acted: 1, created_at: new Date().toISOString() })
+  app.runtime.recover()
+  assert.equal(app.approvals.get(approval.id).status, 'expired')
+  assert.equal(app.db.get('SELECT step_state FROM approvals WHERE id = ?', approval.id)?.step_state, 'dropped')
+  assert.deepEqual(app.conversations.messages(c.id, { includeHidden: true }), [])
+  assert.equal(app.tasks.get(task.id).lastOutcome, 'uncertain')
+  assert.equal(app.tasks.get(task.id).enabled, false)
+  assert.ok(app.conversations.messages(task.conversationId!).some(m => m.source === 'interrupted'))
+  assert.equal(requests.length, 0)
+})
+
+test('similar questions and notice threads in Main and two tasks never replace one another', async () => {
+  const { createAsk, deliverNotice, listAsks } = await import('../src/services/attention.ts')
+  const { app, agent, c } = setup()
+  const room = () => app.tasks.create({ agentId: agent.id, originConversationId: c.id, title: 'Precio',
+    instructions: 'Revisa', schedule: { type: 'interval', minutes: 30 } }).conversationId!
+  const a = room(), b = room()
+  const ask = (id: string, asunto = 'precio') => createAsk(app, {
+    agentId: agent.id, originConversationId: id, conversationId: id, question: '¿Cambio la fecha del viaje a Lisboa?',
+    options: [{ label: 'Cambiar' }, { label: 'Mantener' }], asunto, tainted: false,
+    origin: id === c.id ? 'chat' : 'task', foreground: true,
+  }).ask
+  const main = ask(c.id), first = ask(a), second = ask(b, 'otra-clave')
+  assert.equal(listAsks(app.db, 'open').length, 3)
+  const newer = ask(a)
+  assert.deepEqual(listAsks(app.db, 'open').map(x => x.id).sort(), [main.id, newer.id, second.id].sort())
+  assert.notEqual(first.id, newer.id)
+  deliverNotice(app, { agentId: agent.id, conversationId: a, origin: 'task', asunto: 'precio',
+    title: 'Cambio de tarifa', body: 'Tarifa sintética de prueba', nivel: 'resumen' })
+  assert.match(listAsks(app.db, 'open', a)[0]!.why, /Tarifa sintética/)
+  assert.doesNotMatch(listAsks(app.db, 'open', c.id)[0]!.why ?? '', /Tarifa sintética/)
+})
+
+test('after deleting a task transcript the next reminder still opens a unique room, never Main', () => {
+  const { app, agent, c } = setup()
+  const task = app.tasks.create({ agentId: agent.id, title: 'Billetes', instructions: 'Recuerda el viaje',
+    originConversationId: c.id, schedule: { type: 'once', at: inAnHour() }, reminder: true })
+  const before = task.conversationId!
+  app.conversations.delete(before)
+  const after = app.tasks.get(task.id).conversationId!
+  assert.ok(after && after !== before && after !== c.id)
+  assert.deepEqual(upcomingNotices(app).find(n => n.key.startsWith('task:' + task.id + ':'))?.target,
+    { kind: 'conversation', agentId: agent.id, conversationId: after })
+  assert.equal(app.conversations.get(after).kind, 'task')
+  assert.equal(app.tasks.get(task.id).nextRunAt, task.nextRunAt)
+})
+
+test('a watch linked to a chat cannot add its news to the only open question in Main', async () => {
+  const { createAsk, deliverNotice, listAsks } = await import('../src/services/attention.ts')
+  const { app, agent, c } = setup()
+  const q = createAsk(app, {
+    agentId: agent.id, originConversationId: c.id, conversationId: c.id, question: '¿Cambio el itinerario?',
+    options: [{ label: 'Sí' }, { label: 'No' }], asunto: 'viaje', tainted: false, origin: 'chat', foreground: true,
+  }).ask
+  const t = app.tasks.create({ agentId: agent.id, title: 'Otro itinerario', instructions: 'Revisa',
+    originConversationId: c.id, schedule: { type: 'watch', minutes: 15, command: 'test' } })
+  const notice = deliverNotice(app, { agentId: agent.id, conversationId: t.conversationId, origin: 'task',
+    asunto: 'viaje', title: 'Cambio', body: 'Otro destino de prueba', nivel: 'resumen' })
+  assert.equal(notice.mergedInto, undefined)
+  assert.equal(notice.notification?.conversationId, t.conversationId)
+  assert.equal(listAsks(app.db, 'open', c.id)[0]!.why, q.why)
 })

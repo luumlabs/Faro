@@ -555,16 +555,17 @@ test('H5: «Detener» that lands while the round that queued the continuation st
   e.app.db.close()
 })
 
-test('H5: task_schedule can continue in this very conversation, and its run there is not shown as her message', async () => {
+test('H5: task_schedule continues separately and its order is not shown as her message', async () => {
   const e = setup()
   const out = await e.exec('task_schedule', { title: 'Seguir con los correos', instructions: 'Sigue resumiendo los correos que faltan', when: new Date(Date.now() + 3_600_000).toISOString(), avisar_al_terminar: true })
-  assert.match(out.content, /hago «Seguir con los correos» aquí y te aviso cuando esté/)
+  assert.match(out.content, /hago «Seguir con los correos» en segundo plano y te aviso cuando esté/)
   const [task] = e.app.tasks.list()
   assert.equal(task!.originConversationId, e.c.id)
-  assert.equal(task!.conversationId, e.c.id)
+  assert.notEqual(task!.conversationId, e.c.id)
   script = () => ({ text: 'Seguí: ya están los 9.' })
   await e.app.runtime.runTask(task!)
-  const shown = e.app.conversations.messages(e.c.id)
+  assert.deepEqual(e.app.conversations.messages(e.c.id, { includeHidden: true }), [])
+  const shown = e.app.conversations.messages(task!.conversationId!)
   assert.equal(shown.at(-1)!.content, 'Seguí: ya están los 9.')
   assert.ok(!shown.some((m) => /\[Tarea programada/.test(m.content)))
   e.app.db.close()
@@ -1758,7 +1759,7 @@ test('A self-planned one-off check in the main chat gets a scoped workspace and 
   const task = e.app.tasks.create({ agentId: e.agent.id, title: 'Check', instructions: 'Review local status',
     schedule: { type: 'once', at: new Date(Date.now() + 60_000).toISOString() }, originConversationId: e.c.id,
     createdBy: 'agent', tainted: true, own: true })
-  assert.equal(task.conversationId, e.c.id)
+  assert.notEqual(task.conversationId, e.c.id)
   script = (_q, n) => n === 1 ? { calls: [{ name: 'shell_run', args: { command: 'pwd' } }] }
     : n === 2 ? { calls: [{ name: 'shell_run', args: { command: 'ls' } }] }
     : n === 3 ? { calls: [{ name: 'mac_keyboard', args: { app: 'Editor', combo: 'Return', efecto: 'enviar' } }] }

@@ -17,6 +17,8 @@ export default {
   verificationDone: 'Close verification attempt',
   certificateTitle: 'Use your certificate «{name}» on {domain}',
   certificateTitleUnnamed: 'Use one of your certificates on {domain}',
+  completeVerification: 'Complete the check on the page. I’ll resume when the site accepts it. If I’m still waiting, tap “Done, continue”.',
+  retryVerification: 'The site asked you to try again. Complete the check on the page. I’ll resume when it’s accepted.',
   verificationTitle: 'Hand you control for verification on {domain}',
   abrirUrl: 'Open {url}',
   leerLaPagina: 'Read the page',
@@ -61,6 +63,7 @@ export default {
   puseElCodigoDeTusMensajes: 'Put the code you got in Messages into {domain}',
   puseElCodigoDeTuCorreo: 'Put the code you got by mail into {domain}',
   puseElCodigoQueEscribiste: 'Put the code you gave me into {domain}',
+  codigoUnaVez: 'I can look for it in Messages and Mail on your Mac just this once. Open Faro to choose.',
   codigoTeToca: 'Your turn: the code for {place}',
-  codigoEscribelo: 'Type it in the chat and I’ll put it in, without it going into the conversation.',
+  codigoEscribelo: 'Use the private code field in Faro, or enter it directly on the site or in the app.',
 }

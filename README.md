@@ -22,7 +22,7 @@
 
 > Keep an eye on my flight. If I need to leave early, let me know.
 
-Faro checks your connected inbox and calendar, follows up on tasks and respects quiet hours. See what changed overnight in the **Logbook**.
+Faro checks your connected inbox and calendar and respects quiet hours. Catch up in the **Logbook**. On the development branch, **Tasks** keeps scheduled work out of your chat.
 
 ![Roadworks on the way to the airport. Faro suggests leaving at 7:30, shows an insurance comparison in progress and scrolls to tomorrow’s agenda.](.github/media/preview/logbook-en.gif)
 

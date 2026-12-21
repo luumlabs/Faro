@@ -13,18 +13,40 @@ export function calendarWatchCondition(raw: unknown): CalendarWatchCondition | u
 // of the series itself stays unchanged by later edits to that record. Join its local change history
 // by primary key so watches can catch up after a restart without rewriting a user's calendar record.
 export const calendarWatchRecords = `
-  SELECT event.id, event.payload, max(event.revision, coalesce(json_extract(series.value, '$.latest.revision'), 0)) AS revision,
+  SELECT event.id, event.payload, max(event.revision, coalesce(
+         CASE WHEN json_valid(series.value) THEN CAST(json_extract(series.value, '$.latest.revision') AS INTEGER) END, 0)) AS revision,
          series.value AS series
     FROM faro_calendar_records event LEFT JOIN faro_calendar_meta series ON series.key = 'watch:' || event.id`
 
 interface OccurrenceChange { revision: number; id: string; occurrence: string; deleted: boolean }
-type SeriesChanges = Partial<Record<CalendarWatchCondition | 'latest', OccurrenceChange>>
+type WatchField = CalendarWatchCondition | 'latest'
+type SeriesChanges = Partial<Record<WatchField, OccurrenceChange>> & { prior?: Partial<Record<WatchField, OccurrenceChange[]>> }
+// Bound both the local metadata and the review prompt even after a long absence.
+const MAX_DATES = 10
 const room = (value: string | undefined) => (value ?? '').trim().replace(/\s+/g, ' ')
 const timeFields = (event: Pick<CalendarDraft, 'start' | 'end' | 'allDay' | 'timeZone'>) =>
   [event.start, event.end, event.allDay, event.timeZone]
 
-export function calendarWatchOccurrence(series: string | null | undefined, field: CalendarWatchCondition | 'latest') {
-  return parseJson<SeriesChanges>(series ?? '', {})[field]
+function changes(series: string | null | undefined): SeriesChanges {
+  const fields = parseJson<SeriesChanges | null>(series ?? '', null)
+  return fields && typeof fields === 'object' && !Array.isArray(fields) ? fields : {}
+}
+
+export function calendarWatchOccurrence(series: string | null | undefined, field: WatchField) {
+  return changes(series)[field]
+}
+
+function recent(fields: SeriesChanges, field: WatchField): OccurrenceChange[] {
+  const prior = fields.prior?.[field]
+  return [fields[field], ...(Array.isArray(prior) ? prior.slice(0, MAX_DATES - 1) : [])]
+    .filter((c): c is OccurrenceChange => !!c && Number.isSafeInteger(c.revision) && typeof c.id === 'string'
+      && /^faro:[a-z0-9-]+$/i.test(c.id) && typeof c.occurrence === 'string' && Number.isFinite(Date.parse(c.occurrence)))
+}
+
+/** A watch may have slept through edits to several dates. Show each changed date once in a single
+ * review, restricted to its field and revision. Previous stores have just the last date per field. */
+export function calendarWatchOccurrences(series: string, field: WatchField, since: number): OccurrenceChange[] {
+  return recent(changes(series), field).filter(c => c.revision > since).reverse()
 }
 
 /** Remember which field of a series changed, including edits to previously detached occurrences.
@@ -40,12 +62,18 @@ export function recordOccurrenceChange(db: Db, before: CalendarEvent, after: Cal
   }
   const key = 'watch:' + parent
   const entry = db.get<{ value: string }>('SELECT value FROM faro_calendar_meta WHERE key = ?', key)
-  const fields = parseJson<SeriesChanges>(entry?.value ?? '', {})
+  const fields = changes(entry?.value)
   const change = { revision: saved.revision, id: saved.id, occurrence: before.occurrence, deleted: !after }
-  fields.latest = change
-  if (after && JSON.stringify(timeFields(before)) !== JSON.stringify(timeFields(after))) fields.time = change
-  if (after && room(before.location) !== room(after.location)) fields.location = change
-  if (!after) fields.cancellation = change
+  const remember = (field: WatchField) => {
+    // A detached date keeps its id through moves. Direct cancellations share the parent id.
+    const prior = recent(fields, field).filter(c => c.id !== saved.id || (saved.id === parent && c.occurrence !== before.occurrence))
+    fields.prior = { ...fields.prior, [field]: prior.slice(0, MAX_DATES - 1) }
+    fields[field] = change
+  }
+  remember('latest')
+  if (after && JSON.stringify(timeFields(before)) !== JSON.stringify(timeFields(after))) remember('time')
+  if (after && room(before.location) !== room(after.location)) remember('location')
+  if (!after) remember('cancellation')
   db.run('INSERT INTO faro_calendar_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(fields))
   // The enclosing calendar transaction publishes after save. Listeners defer their read until commit.
   if (!before.recurring) bus.publish({ type: 'calendar.changed', id: parent, revision: saved.revision })

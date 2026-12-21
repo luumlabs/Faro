@@ -18,6 +18,7 @@ export interface CodeWait {
   web: boolean
   /** Faro is also looking for it in her Mensajes and her mail. */
   looking: boolean
+  canLookOnce?: true
   since: number
 }
 
@@ -30,8 +31,16 @@ function entry(w: any): CodeWait | undefined {
     place: w.place,
     web: w.surface !== 'mac' || w.web === true,
     looking: w.looking === true,
+    ...(w.kind === 'field' && w.looking === false && w.canLookOnce === true ? { canLookOnce: true } : {}),
     since: typeof w.since === 'number' ? w.since : Date.now(),
   }
+}
+
+/** Only for the specific question that was on screen before she started writing. Never a general permission. */
+export function codeReply(wait: CodeWait | undefined, asked: string | undefined, text: string): boolean {
+  if (!wait?.canLookOnce || wait.id !== asked || wait.looking || wait.kind !== 'field') return false
+  const reply = text.trim().normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+  return /^(?:(?:ok(?:ay)?[, ]+)?si(?:,? (?:hazlo|adelante|buscalo|ponlo))?|(?:ok(?:ay)?[, ]+)?yes(?:,? (?:go ahead|do it|please))?)[.!]*$/.test(reply)
 }
 
 /** The server's list (/api/state → codes), by conversation. */

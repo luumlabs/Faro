@@ -172,6 +172,59 @@ const choiceOf = (visual: unknown) => (visual as { deck: { slides: Slide[] } }).
 const trip = (over: Record<string, unknown> = {}) => ({ title: 'Mayo', slides: [{ layout: 'title', title: 'Mayo: tres ciudades' }, { layout: 'choice', title: '¿Adónde vamos?', ...over }] })
 const cities = ['Lisboa', 'Sevilla', 'Oporto'].map((label) => ({ etiqueta: label, entonces: `Busco vuelo y hotel en ${label.toUpperCase()}` }))
 
+test('a choice made by a watch resumes only its task, even with Main open', async (t) => {
+  const { app, agent, tool, ctx, cleanup } = setup()
+  t.after(cleanup)
+  const main = app.branches.ensureMain(agent.id)
+  const watch = app.tasks.create({
+    agentId: agent.id, originConversationId: main, createdBy: 'user', title: 'Vuelos', instructions: 'Revisa vuelos.',
+    schedule: { type: 'watch', minutes: 15, command: 'synthetic' },
+  })
+  const room = watch.conversationId!
+  assert.notEqual(room, main)
+  app.conversations.add(main, { role: 'user', content: 'Trabajo en otro tema.' })
+  const before = app.conversations.messages(main, { includeHidden: true })
+  const r = await tool.run(trip({ options: cities.map(({ etiqueta, entonces }) => ({ label: etiqueta, entonces })) }), { ...ctx, conversationId: room, background: true })
+  const slide = choiceOf(r.visual)
+  const ask = A.getAsk(app.db, slide.ask!)
+  assert.equal(ask.conversationId, room)
+  assert.equal(ask.originConversationId, room)
+  A.answerAsk(app, ask.id, { option: tap(slide, 'Sevilla') })
+  assert.match(await heard(app, room), /Busco vuelo y hotel en SEVILLA/)
+  assert.deepEqual(app.conversations.messages(main, { includeHidden: true }), before)
+})
+
+test('a different conversation of the same agent cannot reuse a slide question or read its answer', async (t) => {
+  const { app, agent, c, tool, ctx, cleanup } = setup()
+  t.after(cleanup)
+  const other = app.conversations.create(agent.id)
+  const r = await tool.run(trip({ options: cities.map(({ etiqueta, entonces }) => ({ label: etiqueta, entonces })) }), ctx)
+  const slide = choiceOf(r.visual)
+  const reuse = () => tool.run(trip({ ask: slide.ask, options: ['Sí', 'No'] }), { ...ctx, conversationId: other.id })
+  const refused = await reuse()
+  assert.equal(refused.visual, undefined)
+  assert.match(refused.content, /no tienes ninguna pregunta/)
+  A.answerAsk(app, slide.ask!, { option: tap(slide, 'Sevilla') })
+  const closed = await reuse()
+  assert.match(closed.content, /no tienes ninguna pregunta/)
+  assert.doesNotMatch(closed.content, /Sevilla/)
+  // An old deck stored across rooms must not become a working button in the wrong conversation.
+  const copy = withChoiceState(app.db, { conversationId: other.id, visual: r.visual })
+  assert.equal(choiceOf(copy.visual), undefined)
+  assert.doesNotMatch(JSON.stringify(copy.visual), /"ask"|"state"/)
+  const own = withChoiceState(app.db, { conversationId: c.id, visual: r.visual })
+  assert.equal(choiceOf(own.visual).state?.label, 'Sevilla')
+})
+
+test('a late choice from a missing conversation does not create a question in Main', async (t) => {
+  const { app, tool, ctx, cleanup } = setup()
+  t.after(cleanup)
+  const r = await tool.run(trip({ options: cities.map(({ etiqueta, entonces }) => ({ label: etiqueta, entonces })) }), { ...ctx, conversationId: 'cnv_missing' })
+  assert.equal(r.visual, undefined)
+  assert.match(r.content, /conversación.+no está disponible/)
+  assert.equal(A.listAsks(app.db, 'all').length, 0)
+})
+
 test('V1: with a question whose recommended option is not first, a tap on «Sevilla» answers «Sevilla»', async () => {
   const { app, agent, c, tool, ctx, cleanup } = setup()
   // The audit's case: recommended 2 → the question stores o1=Sevilla, o2=Lisboa; the slide was written in the original order.

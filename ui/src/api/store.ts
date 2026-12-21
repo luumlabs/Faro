@@ -1132,6 +1132,13 @@ export async function steerQueuedMessage(conversationId: string, messageId: stri
   if (status !== 'requested') void loadMessages(conversationId).catch(() => undefined)
 }
 
+/** The named wait only. No optimistic chat message, no offline queue, no reusable grant. */
+export async function lookForCodeOnce(conversationId: string, wait: string, lookup: 'once' | 'reply') {
+  const c = await readyToSend(client)
+  await sendingClient(c).post(`/api/conversations/${encodeURIComponent(conversationId)}/code`, { wait, lookup })
+  sendingClient(c)
+}
+
 export async function sendCode(conversationId: string, code: string, wait: string): Promise<{ id: string; kind: 'field' | 'handoff'; surface: 'browser' | 'mac'; place: string; web: boolean }> {
   const c = await readyToSend(client)
   const result = await sendingClient(c).post(`/api/conversations/${encodeURIComponent(conversationId)}/code`, { code, wait })

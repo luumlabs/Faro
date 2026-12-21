@@ -187,7 +187,7 @@ async function errandAndYes(e: Awaited<ReturnType<typeof setup>>) {
   assert.equal(task.schedule.type, 'once')
   assert.equal(Date.parse(task.nextRunAt!), TOMORROW_9)
   assert.equal(task.originConversationId, c.id)
-  assert.equal(task.conversationId, c.id, 'it runs in this chat')
+  assert.notEqual(task.conversationId, c.id, 'the errand runs in its own room')
   assert.equal(task.createdBy, 'user')
   // The one card: the purchase, with its terms; her words alone authorize nothing.
   const [card] = app.approvals.list('pending')
@@ -279,6 +279,30 @@ test('above what she authorized, the next morning nothing is paid: her yes does 
     assert.equal(e.app.policy.evaluate(e.main.id, { tool: 'payment_authorize', category: 'payments', tier: 3, title: 'Pagar', details: {}, domain: SHOP, merchant: SHOP, amountCents: 5490, currency: 'EUR', paymentContext: pending[0]!.action.paymentContext }, true).rule?.id, rule.id)
   } finally {
     t.mock.timers.reset()
+    await e.close()
+  }
+})
+
+
+test('a purchase authorization cannot be borrowed by another routine, room, edited order or direct follow-up', async () => {
+  const e = await setup()
+  try {
+    const { task, rule } = await errandAndYes(e)
+    const other = e.app.tasks.create({ agentId: e.main.id, title: task.title, instructions: task.instructions,
+      schedule: task.schedule, originConversationId: task.originConversationId, createdBy: 'user' })
+    const covered = (conversationId: string, routineId?: string) => e.app.policy.evaluate(e.main.id, {
+      tool: 'payment_authorize', category: 'payments', tier: 3, title: 'Pagar', details: {}, domain: SHOP,
+      merchant: SHOP, amountCents: 5490, currency: 'EUR', paymentContext: { conversationId, routineId },
+    }, true).rule?.id === rule.id
+    assert.equal(covered(task.conversationId!, task.id), true)
+    assert.equal(covered(task.conversationId!), false)
+    assert.equal(covered(task.conversationId!, other.id), false)
+    assert.equal(covered(other.conversationId!, other.id), false)
+    assert.equal(covered(other.conversationId!, task.id), false)
+    assert.equal(covered(task.originConversationId!, task.id), false)
+    e.app.tasks.update(task.id, { instructions: 'Otra compra' })
+    assert.equal(covered(task.conversationId!, task.id), false)
+  } finally {
     await e.close()
   }
 })

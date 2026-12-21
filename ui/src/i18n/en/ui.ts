@@ -20,6 +20,7 @@ export default {
   sinPendientesBitacora: 'Nothing needs your attention right now.',
   pendientesSinConfirmarBitacora: 'Pending items haven’t been checked.',
   sinTareasActivasBitacora: 'Faro has no active tasks.',
+  revisionesBitacora: 'Upcoming checks',
   sinTareasBreveBitacora: 'No active tasks',
   tareasActivasBitacora: { one: '{n:num} active task', other: '{n:num} active tasks' },
   actividadSinConexionBitacora: 'Current activity couldn’t be checked.',

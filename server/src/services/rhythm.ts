@@ -292,14 +292,27 @@ export function vigiaConfig(db: Db): VigiaConfig {
   return { enabled: db.setting<boolean>('vigia.enabled', true) !== false, everyHours: Number.isFinite(hours) ? Math.min(12, Math.max(1, hours)) : 3 }
 }
 
-// Coalesce a burst at its first signal. Store no content and never push an earlier deadline away.
-const changes = new WeakMap<Db, Partial<Record<'calendar' | 'mail', number>>>()
+// A successful review advances lastRunAt to when it *started*. Keep the first hint to avoid
+// postponing a burst and the latest to catch changes that arrived while the review was running.
+// Two timestamps per source, no content. Skipped and failed passes retain their original deadline.
+type HintWindow = { first: number; latest: number }
+const changes = new WeakMap<Db, Partial<Record<'calendar' | 'mail', HintWindow>>>()
+function unseen(hints: HintWindow | undefined, last: number): number | undefined {
+  if (!hints || hints.latest <= last) return
+  return hints.first > last ? hints.first : hints.latest
+}
+
 function hint(db: Db, source: 'calendar' | 'mail', at: Date) {
   if (db.setting<string>('proactivity', 'auto') !== 'auto' || !vigiaConfig(db).enabled) return
   const last = Date.parse(db.setting<string>('vigia.lastRunAt', ''))
-  if (!(at.getTime() > last)) return
+  const stamp = at.getTime()
+  if (!(stamp > last)) return
   const pending = changes.get(db) ?? {}
-  if ((pending[source] ?? 0) <= last) pending[source] = at.getTime()
+  const previous = pending[source]
+  pending[source] = {
+    first: Math.min(stamp, unseen(previous, last) ?? stamp),
+    latest: Math.max(stamp, previous?.latest ?? stamp),
+  }
   changes.set(db, pending)
 }
 
@@ -316,8 +329,8 @@ export function reviewSchedule(db: Db, at: Date, cfg = vigiaConfig(db)) {
   let source: 'mail' | 'calendar' | undefined
   if (pending && due !== null && cfg.enabled && db.setting<string>('proactivity', 'auto') === 'auto') {
     for (const key of ['mail', 'calendar'] as const) {
-      const signal = pending[key]
-      if (signal === undefined || signal <= last || signal > at.getTime()) continue
+      const signal = unseen(pending[key], last)
+      if (signal === undefined || signal > at.getTime()) continue
       const when = Math.max(last + (key === 'mail' ? 15 : 45) * 60_000, signal + 60_000)
       if (when < due) { due = when; source = key }
     }

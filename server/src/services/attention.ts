@@ -137,6 +137,18 @@ export function threadKey(asunto: unknown, fallback: string): string {
   return base.replace(/ /g, '-').slice(0, 60) || 'general'
 }
 
+// A task can mention the same subject as an unrelated decision in Main. Scope both the
+// question and subsequent notices to its room so they only replace one another there.
+// threadKey normalizes punctuation away, so a model-provided subject cannot select this prefix.
+function attentionThread(db: Db, room: string | null, subject: unknown, fallback: string) {
+  const key = threadKey(subject, fallback)
+  const task = room && db.get(`SELECT t.origin_conversation_id, t.mandate FROM tasks t
+    JOIN conversations c ON c.id = t.conversation_id AND c.agent_id = t.agent_id
+    WHERE c.id = ? AND c.kind = 'task'`, room)
+  if (!task) return key
+  return `${task.origin_conversation_id || task.mandate ? 'routine' : 'monitor'}:${room}:${key}`
+}
+
 /**
  * Alerts an agent's triage let ring since then (what counts for «at most one an hour»): not a handoff («Te toca…»,
  * no level), not a system notice, not what was held.
@@ -351,14 +363,27 @@ export function deliverNotice(
   const deterministic = input.deterministic ?? input.agentId === null
   const t = triage(app.db, { subject: [input.asunto, input.title, input.body].join(' '), nivel: input.nivel, porQueAhora: input.porQueAhora, urgency: input.urgency, origin: input.origin, at, hers: input.hers, tainted: input.tainted, deterministic, conversationId: input.conversationId })
   const free = freeRing(input.hers, input.tainted)
-  const thread = threadKey(input.asunto, input.title)
+  const thread = attentionThread(app.db, input.conversationId, input.asunto, input.title)
   if (t.nivel === 'silencio') {
     // «Lo que vi y no te conté»: only the Bitácora.
     app.activity.add(input.agentId, 'quiet', say('attention.viLockscreentextYNoTeLoConte', { lockScreenText: lockScreenText(input.title, 80) }), { body: input.body.slice(0, 500), conversationId: input.conversationId, thread })
     return { nivel: 'silencio', held: null, replaced: [] }
   }
   // A question is the live item of its subject: news on it go into its card, and may make it ring.
-  const open = app.db.get<AskRow>("SELECT * FROM asks WHERE thread = ? AND status = 'open' ORDER BY created_at DESC LIMIT 1", thread)
+  let open = app.db.get<AskRow>("SELECT * FROM asks WHERE thread = ? AND agent_id IS ? AND status = 'open' ORDER BY created_at DESC LIMIT 1", thread, input.agentId)
+  if (!open && deterministic && !input.agentId) {
+    // A calendar alarm has no agent. Merge only if a single ordinary question matches.
+    const matching = app.db.all<AskRow>("SELECT * FROM asks WHERE thread = ? AND status = 'open' LIMIT 2", thread)
+    if (matching.length === 1) open = matching[0]
+  }
+  // Standalone monitors can feed news to one explicitly named, open question. They cannot
+  // replace a card, choose among competing destinations or address a chat's scheduled work.
+  if (!open && !thread.startsWith('routine:') && input.agentId && typeof input.asunto === 'string' && normalize(input.asunto).trim()) {
+    const key = threadKey(input.asunto, '')
+    const matches = app.db.all<AskRow>(`SELECT * FROM asks WHERE status = 'open' AND agent_id = ?
+      AND (thread = ? OR thread GLOB ?) LIMIT 2`, input.agentId, key, 'monitor:*:' + key)
+    if (matches.length === 1) open = matches[0]
+  }
   if (open) {
     addNews(app, open, input.title, input.body, at, !!input.tainted)
     // Told in its question's card: its producer must not tell it again on every beat (calendar-alarms.ts).
@@ -853,6 +878,8 @@ export function announceAsk(db: Db, askId: string) {
 /** Same subject: the same thread, or nearly the same question. */
 function sameSubject(a: { thread: string; question: string }, b: { thread: string; question: string }): boolean {
   if (a.thread === b.thread) return true
+  const scope = (thread: string) => thread.slice(0, thread.lastIndexOf(':') + 1)
+  if (scope(a.thread) !== scope(b.thread)) return false
   const x = terms(a.question)
   const y = terms(b.question)
   return x.length >= 2 && y.length >= 2 && Math.max(containedIn(x, y), containedIn(y, x)) >= 0.8
@@ -940,7 +967,7 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
 
   // Never the same question again: not one she answered lately, not one she saw (or wrote about) and let expire.
   // One she never saw was not ignored: it may be asked again.
-  const thread = threadKey(input.asunto, question)
+  const thread = attentionThread(app.db, input.conversationId, input.asunto, question)
   const since = new Date(at.getTime() - IGNORED_DAYS * 86_400_000).toISOString()
   // A proposed agent has its own «never again», by theme (agent_suggestions): its questions all read alike.
   for (const r of input.agentSuggestion ? [] : app.db.all<AskRow>("SELECT * FROM asks WHERE created_at >= ? AND status IN ('expired', 'answered') AND agent_suggestion IS NULL ORDER BY created_at DESC", since)) {
@@ -1213,6 +1240,7 @@ export function answerAsk(app: AttentionApp & Pick<App, 'runtime' | 'tasks' | 'c
     // human receipt, atomically with the answer.
     const conversation = fresh.conversation_id ? app.db.get<{ id: string; agent_id: string }>('SELECT id, agent_id FROM conversations WHERE id = ?', fresh.conversation_id) : undefined
     if (conversation && conversation.agent_id !== fresh.agent_id) throw new UserError(say('attention.humanDecisionRequired'), 409)
+    if (!conversation && /^(?:routine|monitor):/.test(fresh.thread)) throw new UserError(say('attention.questionNotFound'), 409)
     conversationId = conversation?.id ?? app.conversations.current(fresh.agent_id).id
     if (conversationId !== fresh.conversation_id) {
       app.db.run('UPDATE asks SET conversation_id = ? WHERE id = ?', conversationId, askId)

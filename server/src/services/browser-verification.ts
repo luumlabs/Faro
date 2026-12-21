@@ -18,9 +18,12 @@ const scope = (ctx: Pick<ToolContext, 'agent' | 'conversationId'>) => `${ctx.con
 export const VERIFICATION_CLOSED = 'verification-ended'
 export const VERIFICATION_HUMAN = 'Es un CAPTCHA o una verificación humana. Este paso ordinario no ha enviado un clic automático. Es una restricción de Faro para los clics genéricos y permisos anteriores, no un rechazo técnico del sitio. Quien demuestra que es humana es tu persona: usa browser_verification para pasarle la página (en el Mac o desde la vista en vivo del iPhone). Faro no pulsa verificaciones, tampoco con permiso. El sitio puede seguir rechazando la verificación manual; comprueba la página al volver.'
 
+// Use the same control labels for waiting and for the action guard. Page prose alone is not a control.
+const HUMAN_CONTROL = /captcha|no soy un robot|not a robot|verify (?:that )?you(?: are|['’]re) (?:a )?human|(?:verifica|confirma|comprueba) que eres (?:human[oa]|una persona)|challenges\.cloudflare\.com/i
+
 export function verificationElement(d: { frameUrl?: string; frameUrls?: string[]; label?: string }): boolean {
   if ([d.frameUrl, ...(d.frameUrls ?? [])].some((raw) => !!verificationProviderHost(raw))) return true
-  return /captcha|no soy un robot|i'?m not a robot|verify you are human|verifica que eres humano/i.test(d.label ?? '')
+  return HUMAN_CONTROL.test(d.label ?? '')
 }
 
 /** Hosts of the challenge provider frames still in the document; its own frames are never challenge frames. */
@@ -78,7 +81,7 @@ export function verificationBarrier(s: Reading): boolean {
 
 /** A verification control she can already see and use (a checkbox, a widget's frame): nothing left to wait for. */
 export function verificationControl(s: Pick<Reading, 'elements'>): boolean {
-  return /(?:checkbox|iframe)[^\n]*(?:captcha|no soy un robot|not a robot|verify you are human|challenges\.cloudflare\.com)/i.test(s.elements ?? '')
+  return (s.elements ?? '').split('\n').some(line => /\b(?:checkbox|iframe|button)\b/i.test(line) && HUMAN_CONTROL.test(line))
 }
 
 /**
@@ -345,11 +348,20 @@ export async function awaitAutomaticChallenge<T extends Reading>(ctx: ToolContex
   if ((!reloaded && prior && sameAttemptSite(prior, first.url) && prior.outcome !== 'clear') || ctx.app.bridge.control?.(ctx.conversationId)) return first
   const limit = Math.min(30_000, Math.max(0, Number(ctx.app.db?.setting?.('browser.automaticChallengeWaitMs', AUTOMATIC_CHALLENGE_WAIT_MS) ?? AUTOMATIC_CHALLENGE_WAIT_MS) || 0))
   const paused = () => ctx.app.db?.setting?.<boolean>('paused', false) === true
-  const outside = () => ctx.app.bridge.call<Outside>('challenge_state', { sessionKey: ctx.conversationId, noReopen: true }, 10_000).catch(() => undefined)
+  const handedOff = () => !!ctx.app.bridge.control?.(ctx.conversationId)
+  if (!limit || paused()) return first
+  const deadline = Date.now() + limit
+  const outside = async () => {
+    ctx.signal?.throwIfAborted()
+    if (paused() || handedOff() || Date.now() >= deadline) return undefined
+    const state = await ctx.app.bridge.call<Outside>('challenge_state', { sessionKey: ctx.conversationId, noReopen: true },
+      { timeoutMs: Math.max(1, Math.min(10_000, deadline - Date.now())), signal: ctx.signal }).catch(() => undefined)
+    ctx.signal?.throwIfAborted()
+    return paused() || handedOff() ? undefined : state
+  }
   let seen = await outside()
   // A desktop that cannot say what the window is doing cannot be waited on: the reading stands as it is.
-  if (!limit || typeof seen?.navigations !== 'number') return first
-  const deadline = Date.now() + limit
+  if (typeof seen?.navigations !== 'number') return first
   // About once a second for the real wait; a shorter wait is looked at in proportion.
   const every = Math.min(1000, Math.max(25, Math.round(limit / 20)))
   let last = first, polls = 0
@@ -366,7 +378,10 @@ export async function awaitAutomaticChallenge<T extends Reading>(ctx: ToolContex
     // A page that is still its site's challenge is not read at all; one known only by its words is read now and then.
     if (!moved && (marked || ++polls % 3)) continue
     const again = await read()
-    if (!again) break
+    ctx.signal?.throwIfAborted()
+    if (!again || handedOff() || paused()) break
+    // A loading frame or empty commit after a redirect does not establish that the site is ready.
+    if (!verificationBlocked(again) && (again.loading || !((again.text ?? '').trim() || (again.elements ?? '').trim()))) continue
     last = again
     if (!verificationBarrier(again) || verificationRejection(again) || verificationControl(again)) break
   }

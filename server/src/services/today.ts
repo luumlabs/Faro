@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process'
 import type { App } from '../app.ts'
 import type { Db } from '../db.ts'
 import { internalCalendar } from './internal-calendar.ts'
+import { bankCarried } from './bank-context.ts'
 import { taskView, type ActivityItem, type Task } from './basics.ts'
 import { enabledRules, isStaleProposal, newMandate, pendingFollowups, recordDecision, similarPending } from './proactivity.ts'
 import { listAsks, todayDigest } from './attention.ts'
@@ -371,6 +372,7 @@ export function isMaintenance(text: string): boolean {
 export function followupProblem(f: any, at = Date.now()): string | undefined {
   if (!f || typeof f !== 'object') return 'vacía'
   for (const k of ['title', 'question', 'evidence', 'benefit', 'when']) if (typeof f[k] !== 'string' || !f[k].trim()) return `sin ${k}`
+  if (f.instructions != null && typeof f.instructions !== 'string') return 'instrucciones inválidas'
   const question = f.question.trim()
   if (question.length > 90) return 'pregunta demasiado larga'
   if (!question.endsWith('?')) return 'no es una pregunta'
@@ -438,7 +440,7 @@ export function proposeFollowups(
 ): number {
   const today = localDate()
   const rules = new Set(enabledRules(app.db).map((r) => r.id))
-  const pending = pendingFollowups(app, input.agentId, 50)
+  const pending = pendingFollowups(app, input.agentId).filter(t => !isStaleProposal(t))
   const turnedDown = declinedTerms(app)
   const source = { agentId: input.agentId, conversationId: input.conversationId ?? null, mode: input.mode }
   let created = 0
@@ -490,6 +492,9 @@ export function proposeFollowups(
       question: f.question.trim(),
       schedule: { type: 'once', at: new Date(f.when).toISOString() },
       createdBy: auto ? 'agent' : 'suggested',
+      originConversationId: input.conversationId,
+      bank: bankCarried(app.db, input.conversationId),
+      notifyOnCompletion: false,
       tainted: input.tainted,
       mandate: newMandate(app.db, { mode: auto ? 'auto' : 'observe', rules: [f.rule], evidence: f.evidence, conversationId: input.conversationId, fromSeq: input.fromSeq, toSeq: input.toSeq }),
     })

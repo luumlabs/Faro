@@ -1,4 +1,5 @@
 import type { App } from '../app.ts'
+import { MATERIAL_CHANGE, scheduleReceipt } from '../services/routine-receipt.ts'
 import type { Db } from '../db.ts'
 import { bus } from '../bus.ts'
 import { z } from 'zod'
@@ -507,6 +508,27 @@ export class Policy {
     return Number(r?.total ?? 0)
   }
 
+  /** A prior purchase approval can follow only its original, unmodified errand into its dedicated room.
+   * The server must have recorded that exact schedule and task id on the human request. */
+  private scheduledPurchase(order: NonNullable<RuleConditions['purchase']>, agentId: string, room: string, routineId?: string): boolean {
+    if (!order.requestId || !order.conversationId) return false
+    const row = this.db.get<{ id: string; schedule: string; instructions: string; notify_on_completion: number; meta: string }>(
+      `SELECT t.id, t.schedule, t.instructions, t.notify_on_completion, m.meta
+       FROM tasks t JOIN conversations r ON r.id = t.conversation_id AND r.agent_id = t.agent_id
+       JOIN messages m ON m.conversation_id = t.origin_conversation_id
+       WHERE t.conversation_id = ? AND t.agent_id = ? AND t.origin_conversation_id = ?
+         AND r.kind = 'task' AND r.incognito = 0 AND t.incognito = 0 AND t.own = 0 AND t.mandate IS NULL
+         AND t.created_by = 'user' AND m.id = ? AND m.role = 'user' AND m.hidden = 0 AND m.source IN ('mac', 'iphone')`,
+      room, agentId, order.conversationId, order.requestId)
+    if (!row || (routineId !== undefined && row.id !== routineId)) return false
+    const receipts = parseJson<{ taskScheduleReceipts?: Record<string, string> }>(row.meta, {})?.taskScheduleReceipts
+    if (!receipts) return false
+    const schedule = parseJson<unknown>(row.schedule, null)
+    const matches = (text: string) => receipts[scheduleReceipt(agentId, schedule, text, !!row.notify_on_completion)] === row.id
+    const suffix = '\n\n' + MATERIAL_CHANGE
+    return matches(row.instructions) || (row.instructions.endsWith(suffix) && matches(row.instructions.slice(0, -suffix.length)))
+  }
+
   private matches(rule: Rule, agentId: string, action: Action, reservation = ''): { ok: boolean; why?: string } {
     if (rule.expiresAt && rule.expiresAt < now()) return { ok: false }
     if (rule.agentId && rule.agentId !== agentId) return { ok: false }
@@ -517,15 +539,11 @@ export class Policy {
     if (c.purchase) {
       const order = c.purchase
       const source = action.paymentContext
-      if (action.tool !== 'payment_authorize' || (order.conversationId && order.conversationId !== source?.conversationId)) return { ok: false }
-      if (order.requestId && order.requestId !== source?.requestId) {
-        // Only a scheduled follow-up created by that request can use its one-off authorization.
-        // Neither a later message nor another task in the same chat inherits it.
-        if (!source?.routineId) return { ok: false }
-        const row = this.db.get<{ meta: string }>('SELECT meta FROM messages WHERE id = ? AND conversation_id = ?', order.requestId, source.conversationId)
-        const receipts = row?.meta && parseJson<{ taskScheduleReceipts?: Record<string, string> }>(row.meta, {})?.taskScheduleReceipts
-        if (!receipts || !Object.values(receipts).includes(source.routineId)) return { ok: false }
-      }
+      if (action.tool !== 'payment_authorize') return { ok: false }
+      if (source?.routineId && order.requestId) {
+        if (!this.scheduledPurchase(order, agentId, source.conversationId, source.routineId)) return { ok: false }
+      } else if ((order.conversationId && order.conversationId !== source?.conversationId) ||
+                 (order.requestId && order.requestId !== source?.requestId)) return { ok: false }
     }
     if (c.domain && !domainMatches(action.domain, c.domain)) return { ok: false }
     // Merchants are identified by the site the server saw, never by a name the model wrote.
@@ -571,7 +589,8 @@ export class Policy {
     const mode = this.autonomy()
     const ts = now()
     const mine = this.rules().filter((r) =>
-      (!r.conditions.purchase?.conversationId || r.conditions.purchase.conversationId === conversationId) &&
+      (!r.conditions.purchase?.conversationId || r.conditions.purchase.conversationId === conversationId ||
+        (!!conversationId && this.scheduledPurchase(r.conditions.purchase, agentId, conversationId))) &&
       (!r.agentId || r.agentId === agentId) && !(r.expiresAt && r.expiresAt < ts))
     const own = mine.map((r) => ruleWords(r, agentName, mode, this.host))
     // The tools define how to act. Only the person's own preferences and actual capabilities

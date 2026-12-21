@@ -301,3 +301,103 @@ test('an old follow-up plan cannot cancel a proposal the person accepted in the 
   assert.equal(tasks.get(id).createdBy, 'user')
   assert.equal(tasks.get(id).enabled, true)
 })
+
+test('reflection finds the referenced follow-up among many, before falling back to its own chat and upcoming dates', async t => {
+  const { app, agent, cleanup } = setup()
+  t.after(cleanup)
+  const here = app.conversations.create(agent.id)
+  const elsewhere = app.conversations.create(agent.id)
+  const restricted = app.conversations.create(agent.id)
+  app.db.update('conversations', restricted.id, { bank: 2 })
+  const add = (title: string, hours: number, origin: string, bank = 0) => app.tasks.create({
+    agentId: agent.id, title, instructions: title, schedule: { type: 'once', at: inHours(hours) },
+    createdBy: 'agent', bank,
+    mandate: P.newMandate(app.db, { mode: 'auto', rules: ['plazo'], evidence: title, conversationId: origin }),
+  })
+  app.tasks.create({ agentId: agent.id, title: 'Entrega Aula incógnito', instructions: 'Privado', incognito: true, schedule: { type: 'once', at: inHours(1) } })
+  const forbidden = add('Entrega Aula privada', 1, elsewhere.id, 1)
+  const legacy = add('Entrega Aula confidencial', 2, restricted.id)
+  const others = Array.from({ length: 13 }, (_, n) => add('Visita ' + n, 3 + n, elsewhere.id))
+  const local = add('Presentación', 72, here.id)
+  const target = add('Entrega Aula', 96, elsewhere.id)
+
+  app.conversations.add(here.id, { role: 'user', content: 'Cancelaron la entrega de Aula', source: 'mac' })
+  fake.reply = () => answer([], [target, legacy, forbidden].map(task => ({ id: task.id, op: 'drop', evidence: 'Cancelaron la entrega' })))
+  await app.reflection.reflect(here.id)
+  const prompt = fake.requests[0]!.messages[0]!.content
+  const ids = Array.from(prompt.matchAll(/\[(tsk_[a-z0-9]+)\]/g), m => m[1])
+  assert.deepEqual(ids, [target.id, local.id, ...others.slice(0, 8).map(task => task.id)])
+  assert.doesNotMatch(prompt, /Entrega Aula (privada|confidencial|incógnito)/)
+  assert.equal(app.tasks.find(target.id), undefined)
+  assert.ok(app.tasks.find(legacy.id))
+  assert.ok(app.tasks.find(forbidden.id))
+  assert.equal(fake.requests.length, 1)
+})
+
+test('a follow-up carries its source privacy level into its own task without posting to that chat', t => {
+  const { app, db, tasks, cleanup } = fresh()
+  t.after(cleanup)
+  db.update('conversations', 'cnv_1', { bank: 2 })
+  assert.equal(propose(app, 'auto'), 1)
+  const [task] = tasks.list()
+  assert.equal(task!.bank, 2)
+  assert.equal(task!.originConversationId, 'cnv_1')
+  assert.notEqual(task!.conversationId, 'cnv_1')
+  assert.equal(task!.notifyOnCompletion, false)
+})
+
+test('turning off proactive work during reflection discards its old proposal', async t => {
+  const { app, agent, cleanup } = setup()
+  t.after(cleanup)
+  const chat = app.conversations.create(agent.id)
+  app.conversations.add(chat.id, { role: 'user', content: personTexts[0]!, source: 'mac' })
+  fake.reply = () => {
+    app.db.setSetting('proactivity', 'off')
+    return answer([followup()])
+  }
+  await app.reflection.reflect(chat.id)
+  assert.equal(fake.requests.length, 1)
+  assert.equal(app.tasks.list().length, 0)
+})
+
+test('a retry still sees the original proposal beyond 50 pending items and an opt-out revokes every outstanding mandate', t => {
+  const { app, tasks, db, cleanup } = fresh()
+  t.after(cleanup)
+  assert.equal(propose(app, 'observe'), 1)
+  db.setSetting('proposals.lastDay', '')
+  db.tx(() => {
+    for (let i = 0; i < 500; i++) tasks.create({
+      agentId: 'agt_main', title: 'Visita ' + i, instructions: 'Visita', schedule: { type: 'once', at: inHours(2) },
+      createdBy: 'suggested', mandate: P.newMandate(db, { mode: 'observe', rules: ['plazo'], evidence: 'Visita' }),
+    })
+  })
+  assert.equal(propose(app, 'observe'), 0)
+  db.setSetting('proactivity', 'off')
+  assert.equal(db.tx(() => P.reconcileProactive(app)), 501)
+  assert.equal(tasks.list().length, 0)
+})
+
+test('one malformed instruction does not block the useful follow-up in the same reflection', t => {
+  const { app, tasks, cleanup } = fresh()
+  t.after(cleanup)
+  assert.equal(propose(app, 'auto', {}, { followups: [followup({ instructions: ['invalid'] }), followup()] }), 1)
+  assert.equal(tasks.list().length, 1)
+  assert.match(tasks.list()[0]!.instructions, /^Pregúntale cómo/)
+})
+
+test('a follow-up moved from a more private chat keeps that privacy level on the revised question', t => {
+  const { app, db, tasks, cleanup } = fresh()
+  t.after(cleanup)
+  propose(app, 'observe')
+  const ts = new Date().toISOString()
+  db.insert('conversations', { id: 'cnv_2', agent_id: 'agt_main', bank: 2, tainted: 1, created_at: ts, updated_at: ts })
+  const pending = P.pendingFollowups(app, 'agt_main')
+  const id = pending[0]!.id
+  const evidence = 'La entrevista es el lunes'
+  assert.equal(P.applyFollowupUpdates(app, { agentId: 'agt_main', pending, personTexts: [evidence], conversationId: 'cnv_2',
+    updates: [{ id, op: 'reschedule', evidence, when: inHours(72), question: '¿Te pregunto por el saldo el lunes?' }] }), 1)
+  const revised = tasks.get(id)
+  assert.equal(revised.bank, 2)
+  assert.equal(revised.tainted, true)
+  assert.deepEqual(P.reflectionFollowups(db, [revised], { agentId: 'agt_main', conversationId: 'cnv_1', bank: 0, said: 'entrevista' }), [])
+})

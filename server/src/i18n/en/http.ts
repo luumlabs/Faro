@@ -91,6 +91,7 @@ export default {
   codigoNoParece: 'That doesn’t look like a code: they’re 4 to 10 letters and digits.',
   nadaEsperaUnCodigo: 'No page or app is waiting for a code right now. I haven’t kept it.',
   esperaOtroCodigo: 'That code was for something that is no longer waiting for it; the one waiting now is for {place}. I didn’t put it anywhere.',
+  codigoEsperaCambiada: 'That request changed or ended. Check which site or app is still waiting.',
   codigoSinEspera: 'I don’t know which page that code is for: type it in the box that asks for it. I didn’t put it anywhere.',
   nodoNoEncontrado: 'Node not found or invalid',
   verOtrasConversaciones: 'See your other conversations',

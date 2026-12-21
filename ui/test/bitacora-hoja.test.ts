@@ -95,6 +95,7 @@ function bitacora(today: unknown, store: Record<string, unknown>, nowMs = Date.p
   const told = stub('Told')
   const trouble = stub('Trouble')
   const standing = () => null
+  const opened: string[] = []
   let state = 0
   const mod = load('views/Bitacora.tsx', {
     react: { useState: (init: unknown) => [state++ === 1 ? o.history ?? init : init, () => {}], useEffect: () => {} },
@@ -102,7 +103,8 @@ function bitacora(today: unknown, store: Record<string, unknown>, nowMs = Date.p
     '../chat/Handoff.tsx': { HeldControlBar: stub('HeldControlBar') },
     '../api/asks.ts': { pendingNow: () => true },
     '../api/link.ts': { useLink: () => o.link ?? 'live', cutOff },
-    '../api/notifications.ts': { openTarget: () => {}, useTold: () => [{ id: 'ntf_1', at: '', title: 'x' }] },
+    '../api/notifications.ts': { openTarget: (target: { conversationId: string }) => opened.push(target.conversationId), useTold: () => [{ id: 'ntf_1', at: '', title: 'x' }] },
+    '../ajustes/concedido.ts': { scheduleWords: (s: { minutes: number }) => `Every ${s.minutes} min` },
     '../api/store.ts': { useStore: (f: any) => f(store) },
     '../api/today.ts': { ...load('api/today.ts', {}),
       useComing: (open: boolean) => ({ coming: open ? (o.coming ?? null) : null, failed: false }),
@@ -128,7 +130,7 @@ function bitacora(today: unknown, store: Record<string, unknown>, nowMs = Date.p
     '../ui/Trouble.tsx': { Trouble: trouble },
     '../words.ts': { greeting: () => 'Buenos días', hora: () => 'dia' },
   }, { matchMedia: () => ({ matches: !!o.phone }) })
-  return { tree: mod.Bitacora(), told, standing, trouble, mod }
+  return { tree: mod.Bitacora(), told, standing, trouble, mod, opened }
 }
 
 /** The page with the lines of «Te aviso» chosen (the harness above always has one). */
@@ -296,6 +298,23 @@ test('the morning brief is linked from the agenda and leaves after eighteen hour
   assert.match(textOf(byClass(page(10), 'bt-brief')[0]), /Hoy comes con Lucía/)
   assert.doesNotMatch(textOf(byClass(page(10), 'bt-mast')[0]), /Hoy comes con Lucía/)
   assert.equal(byClass(page(20), 'bt-brief').length, 0)
+})
+
+test('a watch waiting between checks opens its own result from the Logbook without claiming to be running', () => {
+  const item = { id: 'one', agentId: 'a', title: 'Check flights', enabled: true, originConversationId: 'main',
+    conversationId: 'room', schedule: { type: 'watch', minutes: 10, command: 'PRIVATE_FIXTURE' } }
+  const today = { agenda: [], done: [], running: [], agendaPending: false, upcoming: [
+    item, ...[{ incognito: true }, { bank: 1 }, { own: true }, { enabled: false }, { conversationId: 'main' }, { conversationId: null }, { schedule: { type: 'once' } }].map((x, index) => ({ ...item, title: 'PRIVATE_FIXTURE', conversationId: 'other' + index, ...x })),
+  ] }
+  const view = bitacora(today, {})
+  const section = byClass(view.tree, 'bt-live')[0]
+  assert.match(textOf(section), /ui.sinTareasActivasBitacora.*Check flights.*Every 10 min/)
+  assert.doesNotMatch(textOf(section), /PRIVATE_FIXTURE/)
+  assert.deepEqual(view.opened, [])
+  byClass(section, 'bt-check')[0].props.onClick()
+  assert.deepEqual(view.opened, ['room'])
+  assert.equal(byClass(bitacora(today, { running: { room: 'a' } }).tree, 'bt-check').length, 0)
+  assert.equal(byClass(bitacora(today, { settings: { paused: true } }).tree, 'bt-check').length, 0)
 })
 
 test('an empty day distinguishes attention, live tasks and calendar permission', () => {

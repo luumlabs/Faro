@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyCodeWait, codePlace, codesFrom } from '../src/api/codes.ts'
+import { applyCodeWait, codePlace, codeReply, codesFrom } from '../src/api/codes.ts'
 import { group, type ChatMessage } from '../src/components/chat/turn.ts'
 import { words } from '../src/components/chat/steps.ts'
 import { codeGiven, codeInChat } from '../../shared/code-given.ts'
@@ -64,4 +64,17 @@ test('the step that waits for a code says so, and never what it is', () => {
   assert.equal(kind, 'code')
   assert.equal(words('mac_code')[0], 'code')
   assert.ok(said.doing && said.did)
+})
+
+test('a short yes answers only the lookup question already on screen when she started writing', () => {
+  const offer = { conversationId: 'c', id: 'w', kind: 'field', surface: 'browser', place: 'cuenta.ejemplo.com', looking: false, canLookOnce: true }
+  const wait = codesFrom([offer]).c!
+  for (const text of ['Sí', 'ok, sí.', 'Sí, hazlo', 'Yes', 'yes, go ahead.']) assert.equal(codeReply(wait, 'w', text), true)
+  for (const text of ['¿Sí?', 'sí, pero no ahora', 'ponlo en otro sitio', 'sí 42', '«sí»', 'no', 'ok', 'yes?']) assert.equal(codeReply(wait, 'w', text), false)
+  assert.equal(codeReply(wait, undefined, 'sí'), false)
+  assert.equal(codeReply(wait, 'previous', 'sí'), false)
+  for (const change of [{ looking: true }, { kind: 'handoff' }, { canLookOnce: false }, { canLookOnce: undefined }]) {
+    const state = applyCodeWait({ c: wait }, { type: 'code.waiting', conversationId: 'c', wait: { ...offer, ...change } })
+    assert.equal(codeReply(state.c, 'w', 'sí'), false)
+  }
 })

@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Db } from '../src/db.ts'
 import { Policy } from '../src/gate/policy.ts'
+import { Tasks } from '../src/services/basics.ts'
 import { ConversationService, publicMessage } from '../src/agents/conversations.ts'
 import { BrowserBridge } from '../src/services/bridge.ts'
 import { bus } from '../src/bus.ts'
@@ -15,7 +16,7 @@ import { browserTools } from '../src/tools/browser.ts'
 import { MacEngine, computerTools, macctlEnv, setMacEngine } from '../src/tools/computer.ts'
 import { codeFor } from '../src/tools/her-codes.ts'
 import { FINDER_MAIL, lookForCode, noCodeYet } from '../src/tools/code-finder.ts'
-import { CODES_SETTING, MASK, chatCode, closeCodeWait, codeWaiting, codeWaits, codesAllowed, giveCode, herCode, openCodeWait, takeGivenCode } from '../src/services/codes.ts'
+import { CODES_SETTING, MASK, allowCodeOnce, chatCode, clearCodeMemory, closeCodeWait, codeWaiting, codeWaits, codesAllowed, giveCode, herCode, openCodeWait, takeGivenCode } from '../src/services/codes.ts'
 import { CODE_GIVEN_NOTE } from '../src/services/handoff.ts'
 import { asksForCode, codeConsent, codeGiven, codeInChat } from '../../shared/code-given.ts'
 import { carriesMasked } from '../src/tools/masked-secrets.ts'
@@ -328,6 +329,8 @@ test('may Faro read her codes: her switch (off by default), her own words in thi
   try {
     assert.equal(codesAllowed(ask.app, ask.ctx.conversationId), undefined, 'off by default in «Pregúntame antes»')
     assert.equal(codesAllowed(auto.app, auto.ctx.conversationId), 'auto', '«Automático» already let Faro type the ones it read')
+    assert.equal(codesAllowed({ ...auto.app, host: 'server' }, auto.ctx.conversationId), undefined)
+    assert.equal(codesAllowed({ ...auto.app, realMac: false }, auto.ctx.conversationId), undefined)
     // Words that did not come from her (a note, an agent, a watch) give nothing.
     ask.say('Puedes usar el código que me llegue', 'approval')
     ask.say('Puedes usar el código que me llegue', 'agent:Otro')
@@ -714,5 +717,341 @@ test('a code she gives under a Mac «Te toca» on a page of her browser is that 
     await handoff
   } finally {
     shop.cleanup()
+  }
+})
+
+test('a one-time reply starts this pending lookup without a second tool call, bubble, permanent setting or second prompt', async () => {
+  const dir = quietChannels()
+  const w = browserWorld('ask')
+  const id = w.ctx.conversationId
+  const events: any[] = []
+  const off = bus.subscribe((e) => { if (e.type === 'code.waiting' && e.conversationId === id) events.push(e.wait) })
+  try {
+    w.cofre('cuenta.ejemplo.com')
+    paths.messagesDb = chatDb(dir, [{ text: SMS }])
+    const run = web('browser_code').run({ ref: 'e3', esperar: 5 }, w.ctx)
+    await waiting(id)
+    const request = codeWaiting(id)!
+    assert.equal(request.canLookOnce, true)
+    assert.equal(request.looking, false)
+    assert.throws(() => allowCodeOnce('another', request.id), { status: 409 })
+    assert.throws(() => allowCodeOnce(id, 'stale'), { status: 409 })
+    assert.equal(allowCodeOnce(id, request.id, w.app).looking, true)
+    assert.throws(() => allowCodeOnce(id, request.id), { status: 409 })
+    const answer = await run
+    assert.equal(w.ops('fill').length, 1)
+    assert.equal(w.ops('fill')[0].params.value, CODE)
+    assert.deepEqual(events.map(e => e ? [e.looking, !!e.canLookOnce] : null), [[false, true], [true, false], null])
+    assert.equal(codesAllowed(w.app, id), undefined)
+    assert.equal(w.notices.length, 1)
+    assert.equal(w.conversations.messages(id).length, 0)
+    assert.ok(!JSON.stringify([events, w.notices, w.activity, answer]).includes(CODE))
+  } finally {
+    off()
+    w.cleanup()
+  }
+})
+
+test('a specific instruction during a pending manual wait takes effect immediately, unlike an unrelated yes', async () => {
+  const dir = quietChannels()
+  const w = browserWorld('ask')
+  const id = w.ctx.conversationId
+  try {
+    w.cofre('cuenta.ejemplo.com')
+    paths.messagesDb = chatDb(dir, [{ text: SMS }])
+    const run = web('browser_code').run({ ref: 'e3', esperar: 5 }, w.ctx)
+    await waiting(id)
+    w.say('sí')
+    assert.equal(codeWaiting(id)?.looking, false)
+    w.say('puedes usar el código que me llegue')
+    assert.equal(codeWaiting(id)?.looking, true)
+    assert.match((await run).content, /Puse el código de sus Mensajes/)
+    assert.equal(w.ops('fill').length, 1)
+  } finally {
+    w.cleanup()
+  }
+})
+
+test('a refusal and a payment never offer one-time lookup; an unreadable page cannot silently authorize a lookup', async () => {
+  for (const mode of ['refused', 'payment', 'unreadable']) {
+    quietChannels()
+    const w = browserWorld('ask', mode === 'refused' ? ['No uses mis códigos'] : [])
+    const id = w.ctx.conversationId
+    try {
+      let attempts = 0
+      runner.jxa = async () => { attempts++; return { closed: true } }
+      if (mode === 'payment') w.desktop.shown = 'Confirma la transferencia de 500,00 € a Marta con el código que te enviamos'
+      if (mode === 'unreadable') w.desktop.shown = ''
+      const run = web('browser_code').run({ ref: 'e3', esperar: 5 }, w.ctx)
+      if (mode === 'unreadable') await assert.rejects(run, /No pude comprobar/)
+      else {
+        await waiting(id)
+        assert.equal(codeWaiting(id)?.canLookOnce, undefined)
+        assert.throws(() => allowCodeOnce(id, codeWaiting(id)!.id), { status: 409 })
+        closeCodeWait(id, codeWaiting(id)!.id)
+        await assert.rejects(run, /Ya no se espera/)
+      }
+      assert.equal(attempts, 0)
+      assert.equal(w.ops('fill').length, 0)
+    } finally {
+      w.cleanup()
+    }
+  }
+})
+
+test('a payment that appears after an email lookup started prevents automatic fill', async () => {
+  quietChannels()
+  const w = browserWorld('auto')
+  try {
+    w.cofre('cuenta.ejemplo.com')
+    runner.jxa = async () => {
+      w.desktop.shown = 'Confirma la transferencia de 500,00 € a Marta con el código que te enviamos'
+      return { mails: [{ from: 'no-reply@ejemplo.com', subject: SMS, at: Date.now() }] }
+    }
+    await assert.rejects(web('browser_code').run({ ref: 'e3', esperar: 5 }, w.ctx), /confirma dinero/)
+    assert.equal(w.ops('fill').length, 0)
+  } finally {
+    w.cleanup()
+  }
+})
+
+test('late Mail replies with a missing, stale or future timestamp cannot supply a code', async () => {
+  quietChannels()
+  const w = world('auto')
+  try {
+    const now = Date.now()
+    runner.jxa = async () => ({ mails: [undefined, 'unknown', now - 181_000, now + 60_000].map(at => ({ from: 'no-reply@ejemplo.com', subject: SMS, at })) })
+    const r = await lookForCode(w.ctx.conversationId, { site: 'ejemplo.com' }, now - 10 * 60_000, { mail: true })
+    assert.equal(r.found, undefined)
+  } finally {
+    w.cleanup()
+  }
+})
+
+test('a pending Mail call cannot block an arriving SMS and is aborted as soon as the field resolves', async () => {
+  const dir = quietChannels()
+  const w = browserWorld('auto')
+  try {
+    w.cofre('cuenta.ejemplo.com')
+    let signal: AbortSignal | undefined
+    runner.jxa = async (_app, _script, _args, opts) => {
+      signal = opts.signal
+      paths.messagesDb = chatDb(dir, [{ text: SMS }])
+      return new Promise(resolve => signal?.addEventListener('abort', () => resolve({ closed: true }), { once: true }))
+    }
+    const result = await web('browser_code').run({ ref: 'e3', esperar: 5 }, w.ctx)
+    assert.match(result.content, /Puse el código de sus Mensajes/)
+    assert.equal(signal?.aborted, true)
+    assert.equal(w.notices.length, 0)
+  } finally {
+    w.cleanup()
+  }
+})
+
+test('revocation, replacement or erasure stops an in-flight lookup, even if Mail replies afterwards', async () => {
+  for (const mode of ['revoke', 'replace', 'erase']) {
+    quietChannels()
+    const w = browserWorld('auto')
+    const id = w.ctx.conversationId
+    try {
+      w.cofre('cuenta.ejemplo.com')
+      let signal: AbortSignal | undefined
+      runner.jxa = async (_app, _script, _args, opts) => {
+        signal = opts.signal
+        return new Promise(resolve => signal?.addEventListener('abort', () => resolve({ mails: [{ from: 'no-reply@ejemplo.com', subject: SMS, at: Date.now() }] }), { once: true }))
+      }
+      const run = web('browser_code').run({ ref: 'e3', esperar: 5 }, w.ctx)
+      await waiting(id)
+      if (mode === 'revoke') {
+        w.say('No uses mis códigos')
+        assert.equal(codeWaiting(id)?.looking, false)
+        assert.equal(codeWaiting(id)?.canLookOnce, undefined)
+        closeCodeWait(id, codeWaiting(id)!.id)
+      } else if (mode === 'replace') {
+        openCodeWait(id, { kind: 'handoff', surface: 'browser', place: 'otro.example', looking: false })
+      } else clearCodeMemory()
+      await assert.rejects(run, /Ya no se espera/)
+      assert.equal(signal?.aborted, true)
+      assert.equal(w.ops('fill').length, 0)
+      assert.equal(codeWaiting(id)?.place, mode === 'replace' ? 'otro.example' : undefined)
+    } finally {
+      w.cleanup()
+    }
+  }
+})
+
+test('mac_code can accept a one-time lookup in a running app and uses only mail from that app', async () => {
+  quietChannels()
+  const e = new ModeEngine()
+  engines.push(e)
+  setMacEngine(e)
+  const w = world('ask')
+  const id = w.ctx.conversationId
+  try {
+    let reads = 0
+    runner.jxa = async () => {
+      reads++
+      return { mails: [
+        { from: 'no-reply@otro.example', subject: 'ACME: Tu código de verificación es 615243', at: Date.now() },
+        { from: 'no-reply@acme.example', subject: 'Tu código de verificación es 482913', at: Date.now() },
+      ] }
+    }
+    const run = mac('mac_code').run({ app: 'Acme', element: 22, esperar: 5 }, w.ctx)
+    await waiting(id)
+    assert.equal(reads, 0)
+    const request = codeWaiting(id)!
+    assert.equal(request.surface, 'mac')
+    assert.equal(request.canLookOnce, true)
+    allowCodeOnce(id, request.id)
+    const result = await run
+    assert.equal(reads, 1)
+    assert.match(result.content, /Puse el código de su correo/)
+    assert.equal(e.last('act').steps[0].value, CODE)
+    assert.equal(e.last('act').steps[0].secret, true)
+    assert.ok(!JSON.stringify([w.activity, w.notices, result]).includes(CODE))
+    assert.equal(codesAllowed(w.app, id), undefined)
+  } finally {
+    e.stop()
+    w.cleanup()
+  }
+})
+
+test('a separate task room respects refusals from the original chat but never borrows its positive permission', async () => {
+  const dir = quietChannels()
+  const w = browserWorld('ask', ['Puedes usar mis códigos'])
+  const tasks = new Tasks(w.app.db)
+  const task = tasks.create({ agentId: 'agt_1', title: 'Revisión', instructions: 'Revisión', originConversationId: w.ctx.conversationId,
+    schedule: { type: 'once', at: new Date(Date.now() + 60_000).toISOString() } })
+  const id = task.conversationId!
+  try {
+    w.cofre('cuenta.ejemplo.com')
+    assert.equal(codesAllowed(w.app, w.ctx.conversationId), 'words')
+    assert.equal(codesAllowed(w.app, id), undefined)
+    w.app.db.setSetting('autonomy', 'auto')
+    assert.equal(codesAllowed(w.app, 'missing'), undefined)
+    assert.equal(codesAllowed(w.app, id), 'auto')
+    w.say('No uses mis códigos')
+    assert.equal(codesAllowed(w.app, id), undefined)
+    paths.messagesDb = chatDb(dir, [{ text: SMS }])
+    const run = web('browser_code').run({ ref: 'e3', esperar: 5 }, { ...w.ctx, conversationId: id })
+    await waiting(id)
+    assert.equal(codeWaiting(id)?.looking, false)
+    assert.equal(codeWaiting(id)?.canLookOnce, undefined)
+    closeCodeWait(id, codeWaiting(id)!.id)
+    await assert.rejects(run, /Ya no se espera/)
+    assert.equal(w.ops('fill').length, 0)
+    w.say('Puedes usar mis códigos')
+    assert.equal(codesAllowed(w.app, id), 'auto')
+    tasks.delete(task.id)
+    assert.equal(codesAllowed(w.app, id), undefined)
+  } finally { w.cleanup() }
+})
+
+test('revoking in the parent chat cancels an in-flight task lookup', async () => {
+  quietChannels()
+  const w = browserWorld('auto')
+  const task = new Tasks(w.app.db).create({ agentId: 'agt_1', title: 'Revisión', instructions: 'Revisión', originConversationId: w.ctx.conversationId,
+    schedule: { type: 'once', at: new Date(Date.now() + 60_000).toISOString() } })
+  const id = task.conversationId!
+  try {
+    let signal: AbortSignal | undefined
+    runner.jxa = async (_app, _script, _args, opts) => {
+      signal = opts?.signal
+      return new Promise(resolve => signal?.addEventListener('abort', () => resolve({ closed: true }), { once: true }))
+    }
+    const run = web('browser_code').run({ ref: 'e3', esperar: 5 }, { ...w.ctx, conversationId: id })
+    await waiting(id)
+    assert.equal(codeWaiting(id)?.looking, true)
+    w.say('No uses mis códigos')
+    assert.equal(signal?.aborted, true)
+    assert.equal(codeWaiting(id)?.looking, false)
+    closeCodeWait(id, codeWaiting(id)!.id)
+    await assert.rejects(run, /Ya no se espera/)
+    assert.equal(w.ops('fill').length, 0)
+  } finally { w.cleanup() }
+})
+
+test('a stale one-time offer cannot read mail after a redirect', async () => {
+  quietChannels()
+  const w = browserWorld('ask')
+  try {
+    let reads = 0
+    runner.jxa = async () => { reads++; return { mails: [{ from: 'no-reply@ejemplo.com', subject: SMS, at: Date.now() }] } }
+    const id = w.ctx.conversationId
+    const run = web('browser_code').run({ ref: 'e3', esperar: 5 }, w.ctx)
+    await waiting(id)
+    w.desktop.url = 'https://otro.example/verificar'
+    allowCodeOnce(id, codeWaiting(id)!.id)
+    await assert.rejects(run, /página cambió/)
+    assert.equal(reads, 0)
+    assert.equal(w.ops('fill').length, 0)
+  } finally { w.cleanup() }
+})
+
+test('a refusal after lookup but before the last browser check still prevents dispatch', async () => {
+  for (const mode of ['ask', 'auto'] as const) {
+    const dir = quietChannels()
+    const w = browserWorld(mode)
+    try {
+      paths.messagesDb = chatDb(dir, [{ text: SMS }])
+      w.cofre('cuenta.ejemplo.com')
+      const send = w.desktop.send.bind(w.desktop)
+      w.desktop.send = raw => {
+        if (JSON.parse(raw).op === 'describe' && w.ops('describe').length === 1) w.say('No uses mis códigos')
+        send(raw)
+      }
+      const run = web('browser_code').run({ ref: 'e3', esperar: 5 }, w.ctx)
+      if (mode === 'ask') {
+        await waiting(w.ctx.conversationId)
+        allowCodeOnce(w.ctx.conversationId, codeWaiting(w.ctx.conversationId)!.id)
+      }
+      await assert.rejects(run, /ya no está vigente/)
+      assert.equal(w.ops('fill').length, 0)
+    } finally { w.cleanup() }
+  }
+})
+
+test('a refusal during a native field recheck prevents sending the action to the helper', async () => {
+  const dir = quietChannels()
+  const e = new ModeEngine()
+  engines.push(e)
+  setMacEngine(e)
+  const w = world('auto')
+  try {
+    paths.messagesDb = chatDb(dir, [{ text: 'ACME: Tu código de verificación es 482913', handle: 'ACME' }])
+    const call = e.call.bind(e)
+    e.call = (cmd, args, timeout) => {
+      if (cmd === 'describe' && e.last('describe')) w.say('No uses mis códigos')
+      return call(cmd, args, timeout)
+    }
+    await assert.rejects(mac('mac_code').run({ app: 'Acme', element: 22, esperar: 5 }, w.ctx), /ya no está vigente/)
+    assert.equal(e.last('act'), undefined)
+  } finally {
+    e.stop()
+    w.cleanup()
+  }
+})
+
+test('a stale native one-time offer cannot read mail for a browser that switched sites', async () => {
+  quietChannels()
+  const e = new ModeEngine()
+  engines.push(e)
+  setMacEngine(e)
+  const w = world('ask')
+  try {
+    let reads = 0
+    w.cofre('github.com')
+    runner.jxa = async () => { reads++; return { mails: [{ from: 'no-reply@github.com', subject: 'Tu código de verificación es 482913', at: Date.now() }] } }
+    const run = mac('mac_code').run({ app: 'Google Chrome', element: 23, esperar: 5 }, w.ctx)
+    await waiting(w.ctx.conversationId)
+    const call = e.call.bind(e)
+    e.call = (cmd, args, timeout) => call(cmd, cmd === 'describe' ? { ...args, element: 24 } : args, timeout)
+    allowCodeOnce(w.ctx.conversationId, codeWaiting(w.ctx.conversationId)!.id)
+    await assert.rejects(run, /app cambió/)
+    assert.equal(reads, 0)
+    assert.equal(e.last('act'), undefined)
+  } finally {
+    e.stop()
+    w.cleanup()
   }
 })

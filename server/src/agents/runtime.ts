@@ -664,14 +664,12 @@ const checkingFirst = (app: Pick<App, 'db'>): string[] => {
 }
 
 /**
- * What a scheduled task's run is told. In its own conversation it ends with a summary for the record. In her chat (a
- * follow-up she asked for there) its last message is what she reads, and she never saw this order: a line meant for the
- * record, in the middle of another conversation, reads as an answer to her. `checkFirst`: a restored copy brought it
- * back due, and it may have been done meanwhile.
+ * A linked room shows the final message, without the hidden order that started the run.
+ * A restored copy may have brought a completed task back due, hence the check before acting.
  */
-export function taskOrder(task: Pick<Task, 'title' | 'instructions'> & Partial<Pick<Task, 'nextRunAt' | 'schedule'>>, inHerChat: boolean, woken = false, checkFirst = false): string {
-  const close = inHerChat
-    ? `Tu último mensaje lo lee ella en este chat, sin haber visto este encargo: escríbeselo a ella, en una o dos líneas, diciendo qué tarea programada era y qué quedó hecho.${task.schedule && task.schedule.type !== 'once' ? ' Si no hay nada nuevo que contarle, responde solo «Nada nuevo»: así no le llega nada.' : ''}`
+export function taskOrder(task: Pick<Task, 'title' | 'instructions'> & Partial<Pick<Task, 'nextRunAt' | 'schedule'>>, linked: boolean, woken = false, checkFirst = false): string {
+  const close = linked
+    ? `Tu último mensaje lo lee ella en la conversación de esta tarea, sin haber visto este encargo: escríbeselo a ella, en una o dos líneas, diciendo qué tarea programada era y qué quedó hecho.${task.schedule && task.schedule.type !== 'once' ? ' Si no hay nada nuevo que contarle, responde solo «Nada nuevo»: así no le llega nada.' : ''}`
     : 'Termina con un resumen de una o dos líneas.'
   const due = task.nextRunAt && Date.parse(task.nextRunAt)
   const timing = due && Number.isFinite(due) ? ` Estaba programada para ${task.nextRunAt}${Date.now() - due > 5 * 60_000 ? `; llega ${Math.floor((Date.now() - due) / 60_000)} minutos tarde` : ''}.` : ''
@@ -1403,7 +1401,7 @@ export class Runtime {
     return stopped
   }
 
-  /** A routine runs in her chat only as a follow-up she asked for there (tools/core.ts); otherwise the conversation is its own. */
+  /** A scheduled run can own a task room, never a personal chat. */
   private ownsConversation(conversationId: string): boolean {
     try {
       return this.app.conversations.get(conversationId).kind !== 'chat'
@@ -4478,10 +4476,8 @@ export class Runtime {
       return Promise.resolve()
     }
     let began = Date.now()
-    // Asked for in a chat of hers, it runs there (services/basics.ts executionConversation): she never wrote its order,
-    // and what it ends with is said to her. `from`: where its run begins in that chat.
-    const inHerChat = conversation.kind === 'chat'
-    const linked = inHerChat || task.notifyOnCompletion
+    // Keep the scheduler order and raw watch events out of a linked task's visible timeline.
+    const linked = !!task.originConversationId || task.notifyOnCompletion
     let from = 0
     // Scheduled from a conversation that carried her bank data (or its runs read some): this one carries it too.
     carryBank(app.db, conversation.id, task.bank)
@@ -4587,9 +4583,8 @@ export class Runtime {
             // Work nobody asked for (a mandate) speaks by the rules of its own (services/proactivity.ts).
             const quietReview = complete && !task.reminder && noNewsResult(result)
             if (complete && !once && task.notifyOnCompletion && !task.mandate && !task.incognito && !quietReview) safely(() => followUpDone(app, conversation.id, task.agentId, began, task.id))
-            // A review that comes back to her chat with nothing new leaves nothing there for her to read; the chat's
-            // history keeps what it did.
-            if (quietReview && inHerChat && task.schedule.type !== 'once') safely(() => app.conversations.hideRun(conversation.id, from))
+            // Repeated empty checks do not bury the last useful update in the task timeline.
+            if (quietReview && linked && task.schedule.type !== 'once') safely(() => app.conversations.hideRun(conversation.id, from))
           } finally {
             resolve()
           }
@@ -4868,6 +4863,15 @@ export class Runtime {
       // Its only effects outside Faro may have gone through a delegated agent, which the row does not know (a delegation
       // is not a step that changes anything): a task it created in this run that already acted.
       const delegated = !r.acted && this.delegatedActed(r)
+      // A pre-upgrade routine may still point at Main. Never repair the interrupted task's
+      // tool calls by mutating a personal turn, or resume an approved action in a new window.
+      const scheduled = r.routineId ?? r.opts.routineRef?.id
+      if (scheduled && r.kind !== 'person' && app.tasks.find(scheduled)?.conversationId !== r.conversationId) {
+        if (r.kind === 'scheduled' && app.tasks.find(scheduled)) {
+          this.routineCut({ ...r, routineId: scheduled, acted: r.acted || delegated || !!r.acting })
+        }
+        continue
+      }
       safely(() => {
         // Nothing was half done when it was cut: every step of it that changed something outside Faro had ended, and
         // its result is in the conversation. `acting` is the one that had not: whether it went through is not known.
@@ -4933,7 +4937,10 @@ export class Runtime {
             for (const inp of r.input.coalesced?.length ? r.input.coalesced : [r.input]) this.keep(r.conversationId, inp)
             app.conversations.add(r.conversationId, { role: 'assistant', content: 'Faro se cerró antes de que pudiera leer esto y ya ha pasado bastante tiempo, así que no lo hice. Si sigue haciendo falta, dímelo de nuevo.', source: 'interrupted' })
           }
-        } else if (r.kind === 'resume') this.enqueue(r.conversationId, { kind: 'resume', input: r.input, opts: r.opts, done: this.restoredFollowUp(r) })
+        } else if (r.kind === 'resume') {
+          if (r.opts.routineRef && app.tasks.find(r.opts.routineRef.id)?.conversationId !== r.conversationId) return
+          this.enqueue(r.conversationId, { kind: 'resume', input: r.input, opts: r.opts, done: this.restoredFollowUp(r) })
+        }
         // A routine's continuation whose earlier rounds acted goes on, as a result does: run again when due, it would
         // start over and repeat them. Paused, it waits for her to resume Faro.
         else if (paused && heldRow(r)) return
@@ -5062,6 +5069,21 @@ export class Runtime {
     const app = this.app
     if (!alive || !s.conversationId) return this.store.stepState(s.approvalId, 'dropped')
     const conversationId = s.conversationId
+    const ref = s.step.routineRef
+    if (ref) {
+      const task = app.tasks.find(ref.id)
+      if (!task || task.agentId !== s.agentId || task.conversationId !== conversationId || routineRef(task).revision !== ref.revision) {
+        if (s.status === 'pending') app.approvals.expire(s.approvalId, 'superseded')
+        this.store.stepState(s.approvalId, 'dropped')
+        if (task?.agentId === s.agentId && task.conversationId && app.conversations.get(task.conversationId).kind === 'task') {
+          const uncertain = s.stepState === 'running'
+          const content = uncertain ? 'La tarea cambió mientras se ejecutaba un paso. Revisa el resultado antes de repetirlo.'
+            : 'La tarea cambió. Descarté el paso pendiente de la sesión anterior.'
+          app.conversations.add(task.conversationId, { role: 'assistant', content, source: 'interrupted' })
+        }
+        return
+      }
+    }
     if (s.stepState === 'running') {
       this.store.stepState(s.approvalId, 'done')
       this.note(conversationId, `[Tu persona aprobó «${s.title}» y se estaba haciendo cuando Faro se cerró: no se sabe si llegó a hacerse. Compruébalo antes de repetirlo.]`)

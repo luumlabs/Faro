@@ -7,7 +7,8 @@ import { Briefs } from '../services/today.ts'
 import { captureNotice, deliverNotice, HOUR_HELD, NIVELES, QUIET_HELD, ringFacts, taskDayCap, weightOf } from '../services/attention.ts'
 import { ownActivity } from '../services/own-activity.ts'
 import { isQuiet, rhythm } from '../services/rhythm.ts'
-import { MATERIAL_CHANGE, reminderStandIn, willNotify } from '../services/notices.ts'
+import { MATERIAL_CHANGE, scheduleReceipt } from '../services/routine-receipt.ts'
+import { reminderStandIn, willNotify } from '../services/notices.ts'
 import { deliverCheckAlert, followUpClash } from '../services/vigia.ts'
 import { askPerson, askResolve, delegatedUnattended, herTurn, originOf, planCheckTool } from './proactive.ts'
 import type { Agent } from '../agents/agents.ts'
@@ -17,7 +18,7 @@ import { forgetSummary } from '../memory/forget.ts'
 import { language, say } from '../i18n/index.ts'
 import { currentHumanInstruction } from '../services/payment-trust.ts'
 import { activeOrder } from './request-scope.ts'
-import { localHour, sha256, sleep, spanWords } from '../util.ts'
+import { localHour, sleep, spanWords } from '../util.ts'
 import { EVERY_MINUTES, MAX_PAUSES, readRhythm, REST_MINUTES, rhythmFacts, rhythmFrom, setRhythm, writeRhythm, type WorkRhythm } from '../agents/work-rhythm.ts'
 import { herWord } from '../../../shared/her-words.ts'
 import { memoryProvenance, type MemorySource } from '../memory/provenance.ts'
@@ -441,7 +442,7 @@ function parseSchedule(a: { when?: string; every_minutes?: number; daily_at?: st
   throw new ToolError('Indica when, every_minutes o daily_at')
 }
 
-/** What every routine an agent schedules is told (docs/proactividad-v2.md §5); services/notices.ts keeps the text. */
+/** What every routine an agent schedules is told (docs/proactividad-v2.md §5); services/routine-receipt.ts keeps the text. */
 export { MATERIAL_CHANGE }
 
 const DAY_NAMES = ['', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados', 'domingos']
@@ -451,7 +452,7 @@ const DAY_NAMES = ['', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 's�
  * rings at its hour, also inside her quiet hours (services/attention.ts): nothing to warn her about.
  */
 export function readBack(schedule: Schedule, title: string, reminder: boolean, notify = false, here = false): string {
-  const where = here ? ' aquí' : ''
+  const where = here ? ' en segundo plano' : ''
   if (schedule.type === 'watch') return `Miro cada ${schedule.minutes % 60 === 0 ? `${schedule.minutes / 60} h` : `${schedule.minutes} min`} y, en cuanto salga algo nuevo, hago «${title}»${where}.${schedule.once ? ' Después del primer aviso dejo de mirar.' : ''}`
   let when: string
   if (schedule.type === 'daily') {
@@ -467,7 +468,6 @@ export function readBack(schedule: Schedule, title: string, reminder: boolean, n
     const at = new Date(schedule.at)
     when = `El ${at.toLocaleString(language().locale, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}`
   }
-  // `here`: it runs in this chat (services/basics.ts executionConversation), where its result stays; the notice opens it.
   if (!reminder && notify && schedule.type === 'once') return `${when} hago «${title}»${where} y te aviso cuando esté.`
   return reminder ? `${when} te recuerdo «${title}».` : `${when} hago «${title}»${where}; solo te escribo si algo cambia de verdad.`
 }
@@ -498,7 +498,7 @@ const taskSchedule = defineTool<{ title: string; instructions: string; when?: st
   group: 'tasks',
   onBase: [['también con el Mac apagado', 'también con la base apagada']],
   description:
-    'Programa trabajo futuro para ti (o para otro agente): recordatorios, seguimientos, revisiones periódicas; a su hora recibirás las instrucciones. ' +
+    'Programa trabajo futuro para ti (o para otro agente): recordatorios, seguimientos, revisiones periódicas; se ejecuta aparte, con su propio historial. Incluye en las instrucciones el contexto necesario para hacerla sin este chat. ' +
     'Usa su zona horaria. Avisos de órdenes distintas pueden coexistir aunque se parezcan.',
   parameters: obj(
     {
@@ -559,17 +559,17 @@ const taskSchedule = defineTool<{ title: string; instructions: string; when?: st
       : undefined
     // Keep the original parameter and receipt key for retries from older clients. It now requests a completion notice.
     const inChat = ctx.depth === 0 && conversationKind(ctx) === 'chat'
-    // Asked for in her chat, it runs in that chat (services/basics.ts executionConversation).
+    // The originating chat can check progress without sharing its transcript with the task.
     const here = !other && inChat && !fromIncognito(ctx)
     const notify = (a.avisar_al_terminar ?? (schedule.type === 'once' && inChat)) === true && !other && !ctx.task && !fromIncognito(ctx)
     // Keep only a content hash and task ID on the owning message. A rename during retry does not create another
     // task; two times/content items in one request can coexist. Deleting that message also deletes its receipts.
-    const receiptKey = sha256(JSON.stringify({ agentId: target.id, schedule, instructions: a.instructions.trim(), here: notify }))
+    const receiptKey = scheduleReceipt(target.id, schedule, a.instructions, notify)
     const receiptsOf = (m: typeof human) => (m?.meta?.taskScheduleReceipts ?? {}) as Record<string, string>
     const replay = (receipt: string) => {
       const existing = ctx.app.tasks.find(receipt)
       if (!existing || existing.agentId !== target.id) throw new ToolError('Ese aviso de esta misma petición ya fue retirado. No lo volví a crear; una petición nueva puede programarlo otra vez.')
-      let state = readBack(existing.schedule, existing.title, willNotify(existing), existing.notifyOnCompletion, existing.conversationId === ctx.conversationId)
+      let state = readBack(existing.schedule, existing.title, willNotify(existing), existing.notifyOnCompletion, existing.originConversationId === ctx.conversationId)
       if (existing.watch?.once?.completed) state = 'Entregó el aviso y dejó de mirar.'
       else if (existing.lastOutcome && existing.lastOutcome !== 'completed') state = taskState(ctx.app, existing, true)
       else if (existing.lastRunAt && !(existing.schedule.type === 'watch' && existing.schedule.once)) state = 'Ya se ejecutó.'
@@ -638,27 +638,41 @@ const taskSchedule = defineTool<{ title: string; instructions: string; when?: st
   },
 })
 
-const taskList = defineTool<{ hechas?: boolean }>({
+const taskList = defineTool<{ id?: string; hechas?: boolean }>({
   name: 'task_list',
   group: 'tasks',
   description: 'Las tareas programadas y sugeridas, con su estado: en marcha, hecha (con su resultado) o cuándo toca.',
-  parameters: obj({ hechas: bool('Incluir también las tareas de una sola vez que ya se hicieron (con su resultado)') }),
+  parameters: obj({ id: str('Consultar solo esta tarea por su id, incluso si terminó'), hechas: bool('Incluir también las tareas de una sola vez que ya se hicieron (con su resultado)') }),
   describe: () => ({ tool: 'task_list', category: 'tasks', tier: 0, title: say('core.verTareasProgramadas'), details: {} }),
   async run(a, ctx) {
     // Completed one-offs stay on record, but are only read and parsed when requested.
-    const tasks = a.hechas === true ? ctx.app.tasks.list() : ctx.app.tasks.live()
+    const requested = a.id?.trim()
+    const single = requested ? ctx.app.tasks.find(requested) : undefined
+    const candidates = requested ? (single ? [single] : []) : a.hechas === true ? ctx.app.tasks.list() : ctx.app.tasks.live()
+    const tasks = candidates.filter(t => !t.incognito || t.conversationId === ctx.conversationId || t.originConversationId === ctx.conversationId)
+    if (requested && !tasks.length) return { content: 'No hay una tarea disponible con ese id.' }
     if (!tasks.length) return { content: 'No hay tareas programadas.' }
     const agents = new Map(ctx.app.agents.list().map((x) => [x.id, x.name]))
     // One that carries her bank data is told only to an agent with that access, and the run that reads it carries it.
-    const told = tasks.filter((t) => mayReceiveBank(ctx.app, ctx.agent.id, routineBank(ctx.app, t)))
+    const told = new Map<string, number>()
+    let tainted = false
+    for (const t of tasks) {
+      const room = t.conversationId ? ctx.app.db.get('SELECT bank, tainted, incognito FROM conversations WHERE id = ?', t.conversationId) : undefined
+      const bank = Math.max(t.bank, Number(room?.bank ?? 0))
+      if (room?.incognito && t.conversationId !== ctx.conversationId && t.originConversationId !== ctx.conversationId) continue
+      if (!mayReceiveBank(ctx.app, ctx.agent.id, bank)) continue
+      told.set(t.id, bank)
+      tainted ||= t.tainted || !!room?.tainted
+    }
     return {
       content: tasks
         .map((t) => {
-          const open = told.includes(t)
+          const open = told.has(t.id)
           return `[${t.id}] ${t.enabled ? '●' : '○'} ${open ? t.title : `(${BANK_NOT_YOURS})`} — ${describeSchedule(t.schedule)} — ${agents.get(t.agentId) ?? '?'}${t.createdBy === 'suggested' ? ' (sugerida, inactiva)' : ''} — ${taskState(ctx.app, t, open)}`
         })
         .join('\n'),
-      bank: Math.max(0, ...told.map((t) => routineBank(ctx.app, t))),
+      bank: Math.max(0, ...told.values()),
+      ...(tainted ? { tainted: true } : {}),
     }
   },
 })

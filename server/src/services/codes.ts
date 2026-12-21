@@ -33,27 +33,57 @@ export const CODES_SETTING = 'codes.allowed'
 /** Why Faro may read her codes in this conversation, or undefined: it may not. */
 export type CodesLeave = 'words' | 'setting' | 'auto'
 
-type Reader = Pick<App, 'db'> & { policy?: { autonomy?: () => 'auto' | 'ask' } }
+type Reader = Pick<App, 'db'> & Partial<Pick<App, 'host' | 'realMac'>> & { policy?: { autonomy?: () => 'auto' | 'ask' } }
 
-/**
- * Whether Faro may look for her codes in her Mensajes and her mail in this conversation. Her last word on it in this
- * chat wins (either way), then her switch, then «Automático».
- */
-export function codesAllowed(app: Reader, conversationId: string): CodesLeave | undefined {
-  let words: 'allow' | 'deny' | undefined
+function lastWord(app: Reader, conversationId: string) {
+  const rows = app.db.raw.prepare(
+    `SELECT content FROM messages WHERE conversation_id = ? AND role = 'user' AND hidden = 0 AND source IN (${HUMAN_SOURCES.map(() => '?').join(', ')}) ORDER BY seq DESC`,
+  ).iterate(conversationId, ...HUMAN_SOURCES)
+  for (const r of rows) {
+    const words = codeConsent(r.content)
+    if (words) return words
+  }
+}
+
+type CodeScope = { permission: CodesLeave | 'deny' | undefined; origin?: string }
+
+/** A scheduled task has its own room. A refusal in its verified origin remains binding, but
+ * permission in that other chat never goes with it. A missing room or broken link cannot grant access. */
+export function codeScope(app: Reader, conversationId: string): CodeScope {
+  const denied = { permission: 'deny' } as const
+  if (app.host === 'server' || app.realMac === false) return denied
   try {
-    const rows = app.db.raw.prepare(
-      `SELECT content FROM messages WHERE conversation_id = ? AND role = 'user' AND hidden = 0 AND source IN (${HUMAN_SOURCES.map(() => '?').join(', ')}) ORDER BY seq DESC`,
-    ).iterate(conversationId, ...HUMAN_SOURCES)
-    for (const r of rows) {
-      words = codeConsent(r.content)
-      if (words) break
+    const room = app.db.get('SELECT kind, agent_id FROM conversations WHERE id = ?', conversationId)
+    if (!room) return denied
+    let origin: string | undefined
+    if (room.kind === 'task') {
+      const owner = app.db.get(`SELECT coalesce(origin_conversation_id, json_extract(mandate, '$.conversationId')) AS origin
+        FROM tasks WHERE conversation_id = ? AND agent_id = ?`, conversationId, room.agent_id)
+      if (!owner) return denied
+      if (owner.origin) {
+        if (!app.db.get("SELECT 1 FROM conversations WHERE id = ? AND agent_id = ? AND kind = 'chat'", owner.origin, room.agent_id)) return denied
+        origin = owner.origin
+        if (lastWord(app, owner.origin) === 'deny') return { ...denied, origin }
+      }
     }
-  } catch {}
-  if (words === 'deny') return undefined
-  if (words === 'allow') return 'words'
-  if (app.db.setting<boolean>(CODES_SETTING, false) === true) return 'setting'
-  return autonomyOf(app as any) === 'auto' ? 'auto' : undefined
+    const words = lastWord(app, conversationId)
+    if (words === 'deny') return { ...denied, origin }
+    if (words === 'allow') return { permission: 'words', origin }
+    if (app.db.setting<boolean>(CODES_SETTING, false) === true) return { permission: 'setting', origin }
+    return { permission: autonomyOf(app as any) === 'auto' ? 'auto' : undefined, origin }
+  } catch {
+    // We cannot distinguish a missing history from a refusal.
+    return denied
+  }
+}
+
+export function codePermission(app: Reader, conversationId: string) {
+  return codeScope(app, conversationId).permission
+}
+
+export function codesAllowed(app: Reader, conversationId: string): CodesLeave | undefined {
+  const permission = codePermission(app, conversationId)
+  return permission === 'deny' ? undefined : permission
 }
 
 // ── What waits for a code ──
@@ -71,18 +101,23 @@ export interface CodeWait {
   web: boolean
   /** Faro looks for it in her Mensajes and her mail meanwhile (it may). */
   looking: boolean
+  /** A site/app-specific invitation, absent on manual-only waits, handoffs and while already looking. */
+  canLookOnce?: true
   since: number
 }
 
 interface Open extends CodeWait {
   /** The step that waits: what she gives goes to it. */
   take?: (code: string) => void
+  lookup?: () => boolean
+  stop: AbortController
 }
 
 const waits = new Map<string, Open>()
 
 /** What the apps see of a wait: never a code, which never comes back from here anyway. */
-const view = (conversationId: string, w: CodeWait) => ({ conversationId, id: w.id, kind: w.kind, surface: w.surface, place: w.place, web: w.web, looking: w.looking, since: w.since })
+const details = (w: CodeWait): CodeWait => ({ id: w.id, kind: w.kind, surface: w.surface, place: w.place, web: w.web, looking: w.looking, ...(w.canLookOnce ? { canLookOnce: true } : {}), since: w.since })
+const view = (conversationId: string, w: CodeWait) => ({ conversationId, ...details(w) })
 
 function publish(conversationId: string) {
   const w = waits.get(conversationId)
@@ -97,12 +132,13 @@ export function codeWaits() {
 /** What waits for a code in this conversation, if anything. */
 export function codeWaiting(conversationId: string): CodeWait | undefined {
   const w = waits.get(conversationId)
-  return w && { id: w.id, kind: w.kind, surface: w.surface, place: w.place, web: w.web, looking: w.looking, since: w.since }
+  return w && details(w)
 }
 
 /** Clears all in-memory 2FA waits, given codes, and digests (called on full privacy erasure). */
 export function clearCodeMemory() {
   const ids = [...waits.keys()]
+  for (const wait of waits.values()) wait.stop.abort()
   waits.clear()
   given.clear()
   used.clear()
@@ -114,12 +150,41 @@ export function clearCodeMemory() {
  * A page or an app of this conversation waits for a code: the apps show the box. `take` (a step that waits with its
  * field) gets what she gives. Close it when the wait is over, whatever ended it.
  */
-export function openCodeWait(conversationId: string, w: Omit<CodeWait, 'id' | 'since' | 'web'> & { web?: boolean }, take?: (code: string) => void): { id: string; close: () => void } {
+export function openCodeWait(conversationId: string, w: Omit<CodeWait, 'id' | 'since' | 'web' | 'canLookOnce'> & { web?: boolean }, take?: (code: string) => void, lookup?: () => boolean) {
   const id = randomUUID()
   // In Faro's browser every place is a site; on the Mac, an app unless the step says it is a page of her browser.
-  waits.set(conversationId, { ...w, web: w.surface === 'browser' || w.web === true, id, since: Date.now(), take })
+  const stop = new AbortController()
+  const canLookOnce = w.kind === 'field' && !w.looking && lookup ? true : undefined
+  const next: Open = { ...w, web: w.surface === 'browser' || w.web === true, id, since: Date.now(), take, stop, lookup, canLookOnce }
+  waits.get(conversationId)?.stop.abort()
+  waits.set(conversationId, next)
   publish(conversationId)
-  return { id, close: () => closeCodeWait(conversationId, id) }
+  return {
+    id, signal: stop.signal, close: () => closeCodeWait(conversationId, id),
+    setLooking(looking: boolean) {
+      if (waits.get(conversationId) !== next || (looking === next.looking && !next.canLookOnce)) return
+      next.looking = looking
+      delete next.canLookOnce
+      publish(conversationId)
+    },
+  }
+}
+
+/** Only the exact, currently visible field can accept a one-use permission. No switch or chat history changes. */
+export function allowCodeOnce(conversationId: string, waitId: string, reply?: Pick<App, 'db'>): CodeWait {
+  const w = waits.get(conversationId)
+  const changed = () => new UserError(say('http.codigoEsperaCambiada'), 409)
+  if (!w || w.id !== waitId || !w.canLookOnce || !w.lookup) throw changed()
+  // A spoken or typed yes must still be unambiguous when it reaches the Mac. An explicit button names its own card.
+  if (reply && reply.db.get(`SELECT 1 WHERE
+    EXISTS (SELECT 1 FROM approvals WHERE conversation_id = ? AND status = 'pending') OR
+    EXISTS (SELECT 1 FROM asks WHERE conversation_id = ? AND status = 'open') OR
+    EXISTS (SELECT 1 FROM messages WHERE conversation_id = ? AND hidden = 0 AND role IN ('user','assistant') AND created_at > ?)`,
+    conversationId, conversationId, conversationId, new Date(w.since).toISOString())) throw changed()
+  if (!w.lookup()) throw changed()
+  delete w.lookup
+  delete w.canLookOnce
+  return details(w)
 }
 
 /** That wait is over (by its id: a newer one stays); without an id, the «Te toca» one of this conversation. */
@@ -127,6 +192,7 @@ export function closeCodeWait(conversationId: string, id?: string) {
   const w = waits.get(conversationId)
   if (!w || (id ? w.id !== id : w.kind !== 'handoff')) return
   waits.delete(conversationId)
+  w.stop.abort()
   publish(conversationId)
 }
 
@@ -147,8 +213,9 @@ export function giveCode(conversationId: string, code: string, waitId?: string):
   if (w.take) w.take(code)
   else given.set(conversationId, { code, place: w.place, surface: w.surface, web: w.web, until: Date.now() + GIVEN_MS })
   waits.delete(conversationId)
+  w.stop.abort()
   publish(conversationId)
-  return { id: w.id, kind: w.kind, surface: w.surface, place: w.place, web: w.web, looking: w.looking, since: w.since }
+  return details(w)
 }
 
 /** How her bubble shows a code she gave in the chat. */

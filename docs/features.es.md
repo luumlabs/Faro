@@ -146,6 +146,9 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   Con Splash local y capacidad libre, el análisis puede comenzar mientras Faro responde. Si escribes
   de nuevo, se cancela la revisión anterior. Se usa el presupuesto de memoria y se excluyen los chats
   de incógnito y protegidos. Los adjuntos y las autorizaciones de pago se quedan en su sesión.
+- **Chats y Tareas.** Abre el menú junto al nombre de Faro y elige *Tareas* para ver un encargo programado o una
+  vigilancia. Cada uno tiene su propio historial. El aviso abre el resultado y, al volver al chat anterior,
+  recuperas tu borrador. También puedes preguntar cómo va el trabajo en el chat donde lo pediste.
 - **Cuéntale en el chat qué te importa.** Con la base en marcha, Faro revisa tus pendientes y las fuentes
   conectadas. Puede preparar una reunión o comprobar una respuesta que esperas. Si repites una consulta
   en tres días a horas parecidas, puede anticiparla con una revisión puntual. En *Ajustes › Reglas y rutinas*
@@ -196,8 +199,8 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   conversación suya está trabajando a la vez.
 - **Pausas de verdad.** Faro puede dejar pasar el tiempo, hasta tres horas de una vez, sin hacer nada ni gastar: una
   pausa entre dos partes de un trabajo, lo que algo tarda, volver a mirar dentro de un rato. Mientras dura la ves en el
-  chat con su hora. Si escribes, la pausa termina y te contesta; si a otra tarea de esa conversación le llega su hora,
-  pasa primero y el trabajo sigue después.
+  chat con su hora. Si escribes en ese chat, la pausa termina y te contesta. Las tareas programadas pueden
+  ejecutarse en su propio espacio mientras dura la pausa.
 - **A ritmo de persona, cuando lo pides.** Lo normal es que Faro trabaje de corrido, a su velocidad. Si le pides que
   lleve un trabajo como lo llevaría una persona, él mismo se organiza la jornada: apunta cada cuánto descansa, a qué
   hora para y a qué hora da el día por terminado (o lo que tú le digas, si se lo dices). Un modelo no siente pasar el
@@ -219,7 +222,12 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   del navegador de Faro. Comprueba el sitio en el título. Cierra la ventana para volver a la conversación.
   La sesión sigue abierta. En el iPhone y el iPad, *2×* amplía la imagen. Arrastra para encuadrarla, toca el punto
   que quieras y vuelve a pulsar *2×* para desplazarte por la página.
-  Las verificaciones humanas las completas tú. Algunos sitios pueden rechazar los navegadores integrados.
+  Faro espera las comprobaciones automáticas de la web. Si el sitio pide una verificación humana, complétala
+  en la vista en vivo. Faro puede continuar al detectar que el sitio la aceptó. Algunas webs rechazan los
+  navegadores integrados.
+- **Códigos de acceso en Mac.** Con acceso a Mail o Mensajes, Faro puede completar el código que corresponda
+  a ese inicio de sesión. Si te ofrece buscarlo esta vez, toca *Sí, búscalo* o responde *sí* con la tarjeta
+  a la vista. Ese permiso solo vale para esa solicitud. Los códigos de pago los introduces tú.
 - **Búsqueda de respaldo.** Si Exa alcanza su límite en un chat, Faro puede seguir buscando en la web
   con Mwmbl y en Reddit con DuckDuckGo. Si solo responde una fuente, conserva sus enlaces. Las búsquedas
   de YouTube siguen con Agent Reach. [Destinos y opciones de privacidad](privacy.es.md).

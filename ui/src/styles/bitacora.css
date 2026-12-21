@@ -563,6 +563,15 @@
   display: grid;
   gap: 8px;
 }
+.bt-check-heading {
+  margin: 14px 0 8px;
+  font: 600 .875rem/1.35 var(--sans);
+  color: var(--ink-soft);
+}
+.bt-check > svg:first-child {
+  margin-top: .2em;
+  color: var(--instrument-secondary-ink);
+}
 /* Con las mismas columnas que la línea del día (hora, hilo, lo que pasa): la regla general de `.working`, que va más
    abajo, no la deshace en una fila. */
 .working.bt-run-line {

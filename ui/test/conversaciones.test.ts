@@ -33,6 +33,39 @@ test('the line at the top names the others that need a look, never the one on sc
 
 const working = (step: string): TaskProgress => ({ status: 'running', goal: 'Subir los vídeos', done: [], pending: [], steps: 1, round: 1, updatedAt: '2026-12-10T08:00:00.000Z', currentStep: step })
 
+test('a watch and the main conversation can run together without a second progress line in Main', () => {
+  const sessions = [{ id: 'main', kind: 'chat', main: true }, { id: 'watch', kind: 'task' }, { id: 'topic', kind: 'chat' }]
+  const active = pulses({ main: 'running', watch: 'running' })
+  assert.deepEqual(elsewhere(sessions, 'main', active), [])
+  const waiting = pulses({ main: 'running', watch: 'turn', topic: 'running' })
+  assert.deepEqual(elsewhere(sessions, 'main', waiting).map(x => x.c.id), ['watch', 'topic'])
+  assert.deepEqual(elsewhere(sessions, 'watch', active).map(x => x.c.id), ['main'])
+})
+
+test('the task switch keeps results after a schedule ends and opens only the chosen room', async () => {
+  const sessions = [
+    { id: 'watch', kind: 'task', title: 'Viajes precios de vuelo', schedule: { type: 'watch', minutes: 15, command: 'PRIVATE_FIXTURE' } },
+    { id: 'finished', kind: 'task', title: 'Informe terminado' },
+    { id: 'main', kind: 'chat', main: true, title: 'Faro' },
+    { id: 'topic', kind: 'chat', title: 'Viajes precios de tren' },
+  ] as const
+  const pulse = { running: { watch: 'agt_1', main: 'agt_1' }, taskProgress: { watch: working('Comparando vuelos') } }
+  const sheet = await openSessions(pulse, [...sessions], 'main')
+  assert.deepEqual(sheet.order, ['Faro', 'Viajes precios de tren'])
+  assert.equal(sheet.subs.Faro, 'En marcha')
+  const tasks = sheet.section('task')
+  assert.deepEqual(tasks.map(t => t.name), ['Viajes precios de vuelo', 'Informe terminado'])
+  assert.equal(tasks[0]!.sub, 'En marcha · Comparando vuelos')
+  assert.deepEqual(sheet.opened, [])
+  tasks[1]!.open()
+  assert.deepEqual(sheet.opened, ['finished'])
+  assert.deepEqual(sheet.section('chat').map(c => c.name), sheet.order)
+  const fromTask = await openSessions({}, [...sessions], 'watch')
+  assert.deepEqual(fromTask.order, tasks.map(t => t.name))
+  assert.match(fromTask.subs['Viajes precios de vuelo']!, /Vigilancia.*15/)
+  assert.doesNotMatch(fromTask.subs['Viajes precios de vuelo']!, /PRIVATE_FIXTURE/)
+})
+
 test('each conversation shows its own questions: what another one asks is said by the line at the top, not over the field', () => {
   const owed = [
     { id: 'aqui', conversationId: 'tiktok' },

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { afterQuiet, TODAY_QUIET_MS, type Burst } from './quiet.ts'
 import { api, bump, useStore } from './store.ts'
+import type { Routine } from '../ajustes/concedido.ts'
 
 /** What the Bitácora reads besides what waits on her (those come live from the store): server/src/services/today.ts. */
 export interface AgendaItem {
@@ -34,6 +35,9 @@ export interface Today {
   calendarPermission?: 'granted' | 'off'
   done: DoneItem[]
   running: { conversationId: string; agentId?: string; title?: string; incognito?: boolean }[]
+  /** A preview of upcoming work, already ordered by the base. The UI never
+   * needs instructions, the watch command or the text of a result here. */
+  upcoming?: (Routine & { conversationId: string | null; originConversationId?: string | null; incognito?: boolean; bank?: number; own?: boolean })[]
   activity: { id: string; agentId: string | null; kind: string; title: string; createdAt: string }[]
 }
 /** The days after today that have something, in order (server/src/services/today.ts comingView). */

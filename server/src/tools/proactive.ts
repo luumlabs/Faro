@@ -138,7 +138,8 @@ export const askPerson = defineTool<AskArgs>({
       const here = app.conversations.get(ctx.conversationId)
       chat = here.kind === 'chat' || here.kind === 'task' ? here.id : app.conversations.current(ctx.agent.id).id
     } catch {
-      chat = app.conversations.current(ctx.agent.id).id
+      // A late tool completion must not move an abandoned question into Main.
+      throw new ToolError('La conversación de esta pregunta ya no está disponible.')
     }
     // She is looking at this chat right now: the card is enough. (Using Faro, not just the Mac.)
     const seen = lastPresence(app.db, new Date(Date.now() + 1), { inFaro: true })

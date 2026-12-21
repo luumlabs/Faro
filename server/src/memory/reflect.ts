@@ -5,7 +5,7 @@ import { readingOrder, topicsThatWent, wentLine, type Conversation, type Message
 import type { ReasoningLevel, Usage } from '../providers/types.ts'
 import { localNow, log, now, truncate } from '../util.ts'
 import { declinedProposals, FOLLOWUP_RULES, FOLLOWUP_SHAPE, proposeFollowups } from '../services/today.ts'
-import { applyFollowupUpdates, mentionsPending, pendingFollowups, proactivityMode, proactivitySection } from '../services/proactivity.ts'
+import { applyFollowupUpdates, mentionsPending, proactivityMode, proactivitySection, proactivityVersion, reflectionFollowups } from '../services/proactivity.ts'
 import { containedIn, detectStoredSecret, isTrivial, quotedFrom, terms, type Memory, type RememberInput } from './memory.ts'
 import { withoutAuthenticationAnswers, authenticationSafeMessages, authenticationSafeWindow } from './authentication.ts'
 import { CATEGORY_LABEL, decideScope, mayKeepSensitive, retracts, sensitiveCategory, sensitiveCues, type ScopeHint } from './sensitive.ts'
@@ -569,7 +569,14 @@ export class Reflection {
     const said = unread.filter(herWord).map((m) => m.content).join('\n')
     // Acknowledgements need no model call. A meaningful short sentence can teach just as much as a long one,
     // in English or any other language; its length and a Spanish keyword list cannot decide that it is disposable.
-    if (!said.trim() || (isTrivial(said) && !teaches([said]) && !mentionsPending(said, pendingFollowups(app, agent.id)))) return advance(lastSeq)
+    if (!said.trim()) return advance(lastSeq)
+    if (isTrivial(said) && !teaches([said])) {
+      if (proactivityMode(app.db) === 'off') return advance(lastSeq)
+      const pending = reflectionFollowups(app.db, app.tasks.list(agent.id), {
+        agentId: agent.id, conversationId, bank: bankCarried(app.db, conversationId), said,
+      })
+      if (!mentionsPending(said, pending)) return advance(lastSeq)
+    }
 
     let learned = 0
     let suggested = 0
@@ -580,6 +587,7 @@ export class Reflection {
     /** The memories this pass added or changed: what the Bitácora shows when she asks what was learned. */
     const learnedIds: string[] = []
     const mode = proactivityMode(app.db)
+    const policy = proactivityVersion(app.db)
     // Whether its title may follow the talk now (agents/titles.ts): this pass reads the chat anyway, so it says so.
     const titleLine = app.titles?.askLine(conversationId) ?? ''
     let moved = false
@@ -601,8 +609,12 @@ export class Reflection {
       )
       // Proactive follow-ups are listed on their own, with ids the model may drop or move.
       const routineBank = (t: { bank: number; conversationId: string | null }) => ({ bank: Math.max(t.bank, bankCarried(app.db, t.conversationId)) })
-      const tasks = app.tasks.list().filter((t) => t.enabled && !t.mandate && here(routineBank(t)))
-      const pending = pendingFollowups(app, agent.id).filter((t) => here(routineBank(t)))
+      const allTasks = app.tasks.list()
+      const tasks = allTasks.filter((t) => t.enabled && !t.incognito && !t.mandate && here(routineBank(t)))
+      const active = mode !== 'off' && policy === proactivityVersion(app.db)
+      const pending = !active ? [] : reflectionFollowups(app.db, allTasks, {
+        agentId: agent.id, conversationId, bank: chatBank, said: personTexts.join(' '),
+      })
       const user = [
         `Fecha actual: ${localNow()}`,
         `Agente: ${agent.name} (${agent.tagline})`,
@@ -610,7 +622,7 @@ export class Reflection {
         `## Recuerdos existentes relacionados\n${related.map((m) => `[${m.id}] (${m.kind}, ${m.importance}) ${m.content}`).join('\n') || '(ninguno)'}`,
         tasks.length ? `## Tareas ya programadas (no son recuerdos)\n${tasks.slice(0, 20).map((t) => `- ${t.title}`).join('\n')}` : '',
         declinedProposals(app, chatBank),
-        proactivitySection(app.db, mode, pending),
+        proactivitySection(app.db, active ? mode : 'off', pending),
         `## Conversación nueva${conversation.tainted ? ' (leyó contenido no confiable: web, correo o MCP)' : ''}\n${chunk.text}`,
         titleLine,
         'Devuelve el JSON.',
@@ -664,11 +676,11 @@ export class Reflection {
               && plainEpisodeSource(original.filter(m => m.seq >= chunk.fromSeq && m.seq <= chunk.toSeq), chunk.messages) : undefined,
         })
       }
-      updated += applyFollowupUpdates(app, { agentId: agent.id, updates: out.followup_updates, personTexts, pending, conversationId })
-      suggested +=
-        mode === 'off'
-          ? 0
-          : proposeFollowups(app, { agentId: agent.id, followups: out.followups, tainted: conversation.tainted, mode, personTexts, conversationId, fromSeq: chunk.fromSeq, toSeq: chunk.toSeq })
+      // The person may have paused or changed proactivity while the model was answering.
+      if (active && policy === proactivityVersion(app.db)) {
+        updated += applyFollowupUpdates(app, { agentId: agent.id, updates: out.followup_updates, personTexts, pending, conversationId })
+        suggested += proposeFollowups(app, { agentId: agent.id, followups: out.followups, tainted: conversation.tainted, mode, personTexts, conversationId, fromSeq: chunk.fromSeq, toSeq: chunk.toSeq })
+      }
       app.db.run('UPDATE conversations SET reflect_failures = 0, reflect_retry_at = NULL WHERE id = ?', conversationId)
       noteReflection(app.db, true)
       advance(chunk.toSeq)

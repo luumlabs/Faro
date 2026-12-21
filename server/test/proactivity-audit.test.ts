@@ -355,3 +355,33 @@ test('a failed wake notification can retry without restarting or re-running the 
   assert.equal(await V.wakeUp(app, 'red', at), null)
   assert.equal(app.notifications.list().length, 1)
 })
+
+test('a second change in the same source while a review is running is covered by the next pass exactly once', async t => {
+  for (const source of ['calendar', 'mail'] as const) {
+    const { app, at, queued } = setup(t)
+    const minute = (n: number) => new Date(at.getTime() + n * 60_000)
+    const gap = source === 'calendar' ? 45 : 15
+    const hint = source === 'calendar' ? R.calendarHint : R.mailHint
+    app.db.setSetting('vigia.lastRunAt', minute(-gap).toISOString())
+    hint(app.db, minute(-3))
+    hint(app.db, minute(-1))
+    assert.equal(R.reviewSchedule(app.db, at).source, source)
+    const first = await V.maybeVigia(app, at)
+    assert.ok(first)
+    hint(app.db, minute(1))
+    hint(app.db, minute(2))
+    assert.equal(await V.maybeVigia(app, minute(2)), null)
+    queued[0]!.done!('NADA')
+    await first.run
+    assert.equal(R.reviewSchedule(app.db, minute(3)).due, +minute(gap), source)
+    hint(app.db, minute(gap - 1))
+    assert.equal(await V.maybeVigia(app, minute(gap - 1)), null)
+    const second = await V.maybeVigia(app, minute(gap))
+    assert.ok(second)
+    queued[1]!.done!('NADA')
+    await second.run
+    assert.equal(R.reviewSchedule(app.db, minute(gap + 1)).earlier, false)
+    assert.equal(await V.maybeVigia(app, minute(gap * 2)), null)
+    assert.equal(queued.length, 2)
+  }
+})

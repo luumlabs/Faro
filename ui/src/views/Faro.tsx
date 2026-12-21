@@ -9,7 +9,7 @@ import { forgetConversationDrafts, isDraftBlocked, keepUnsent, releaseUnsent } f
 import { cameSince, newestStored, pictureOf } from '../api/held.ts'
 import { useLink } from '../api/link.ts'
 import { chatDevice, forgetMobileChat, readMobileChat, rememberMobileChat } from '../api/mobile-chat.ts'
-import { api, consumeComposerFocus, dropLocal, getState, loadEarlier, loadMessages, rememberUnsent, sendCode, sendMessage, setTaskProgress, takeComposerText, takeRequest, unsentPayload, useSessionName, useStore, type Agent, type SendHow, type State } from '../api/store.ts'
+import { api, consumeComposerFocus, dropLocal, getState, loadEarlier, loadMessages, lookForCodeOnce, rememberUnsent, sendCode, sendMessage, setTaskProgress, takeComposerText, takeRequest, unsentPayload, useSessionName, useStore, type Agent, type SendHow, type State } from '../api/store.ts'
 import { speak, stopSpeaking } from '../api/voice.ts'
 import { Lighthouse } from '../art/Lighthouse.tsx'
 import { PlaceArt } from '../art/PlaceArt.tsx'
@@ -60,6 +60,12 @@ const NOT_SAVED = { missing: 'chat.secretoFalta', changed: 'chat.secretoAhoraNo'
 let remembered: { clientEpoch: number; agentId: string; conversation: Conversation } | null = null
 
 function rememberChat(deviceId: string | undefined, agentId: string, conversation: Conversation) {
+  // Reading a scheduled result is a detour. Keep the last chat on this device
+  // as the return address, even when she opens a second task from the first.
+  if (conversation.kind === 'task') {
+    if (deviceId && deviceId === chatDevice(getState().me)) forgetMobileChat(conversation.id)
+    return
+  }
   if (platform !== 'mobile') {
     remembered = { clientEpoch: getState().clientEpoch, agentId, conversation }
     return
@@ -162,9 +168,11 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   const scopeNow = useRef(id)
   scopeNow.current = id
   const readyToFollow = useRef(false)
-  readyToFollow.current = active && !sheet && !login
+  readyToFollow.current = active && !sheet && !login && conversation?.kind !== 'task'
   const loaded = useStore((s) => (id ? !!s.messages[id] : false))
   const running = useStore((s) => (id ? id in s.running : false))
+  const inTask = conversation?.kind === 'task'
+  const taskState = useStore(s => inTask && id ? sessionStatus(id, s) : 'idle')
   // Nothing said yet and nothing waiting on her here: the lighthouse and three ways to begin.
   const blank = useStore((s) => {
     if (!id || !s.messages[id]) return false
@@ -287,6 +295,19 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       if (stillOpening()) setProblem(failedWords(e, 'chat.noPudeAbrirla'))
     }
   }, [])
+
+  const returnFromTask = () => {
+    const state = getState()
+    const back = platform === 'mobile' ? readMobileChat(chatDevice(state.me))
+      : remembered?.clientEpoch === state.clientEpoch && !remembered.conversation.incognito
+        ? { agentId: remembered.agentId, conversationId: remembered.conversation.id } : null
+    if (back && back.conversationId !== id && state.agents.some(a => a.id === back.agentId)) {
+      void open(back.agentId, back.conversationId)
+    } else {
+      const main = mainOf(state.agents)
+      if (main) void open(main.id)
+    }
+  }
 
   // On opening: what a notice or the Mac's menu asked for, else where she was, else the main agent's conversation.
   useEffect(() => {
@@ -435,7 +456,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   }, [id])
 
   const suggestion = useStore((s) => {
-    if (!id || !active || sheet || login || locked || conversation?.incognito || conversation?.protectedTopic ||
+    if (!id || !active || sheet || login || locked || inTask || conversation?.incognito || conversation?.protectedTopic ||
         sessionStatus(id, s) !== 'idle') return
     return s.messages[id]?.findLast(m => m.role === 'user' && !m.hidden)?.sessionOffer
   })
@@ -487,6 +508,28 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       // to Faro's words, and the thread shows her bubble masked. To the wait the composer named when she sent it (one
       // that took its place meanwhile refuses it, in the Mac's words). Under «Te toca» the control goes back with it,
       // as «Listo, sigue» would (if that fails, the card is still there to press).
+      if (payload.codeLookupWait) {
+        const s = getState()
+        const offered = s.codes[id]
+        const box = scroller.current?.getBoundingClientRect()
+        const card = scroller.current?.querySelector('[data-code-once]') as HTMLElement | null
+        const rect = card?.getBoundingClientRect()
+        const visible = box && rect && rect.top < box.bottom && rect.bottom > box.top && rect.height > 0
+        if (!visible || !offered?.canLookOnce || offered.id !== payload.codeLookupWait || card?.dataset.codeOnce !== offered.id ||
+          s.approvals.some(a => a.conversationId === id) || s.asks.some(a => a.conversationId === id && pendingNow(a)) || pendingHandoff(s, id)) {
+          composer.current?.say(t('chat.codigoSolicitudCambio'))
+          follow.toEnd()
+          return false
+        }
+        try {
+          await lookForCodeOnce(id, offered.id, 'reply')
+          void haptic('success')
+          return true
+        } catch (e) {
+          composer.current?.say(failedWords(e, 'chat.codigoSolicitudCambio'))
+          return false
+        }
+      }
       const wait = payload.codeWait ?? getState().codes[id]?.id
       const code = wait && !payload.images.length && !payload.files?.length ? codeInChat(payload.text) : undefined
       if (wait && code) {
@@ -683,7 +726,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     // A page not yet written on is already new: no second empty one is made (an ordinary one, asked for again; an
     // incognito one is always its own page, marked before a word is written on it; «Faro» is never the new one).
     const list = id ? getState().messages[id] : undefined
-    if (!incognito && !conversation?.incognito && !conversation?.main && id && list && !list.some((m) => !m.hidden) && !(id in getState().running)) return composer.current?.focus()
+    if (!incognito && !inTask && !conversation?.incognito && !conversation?.main && id && list && !list.some((m) => !m.hidden) && !(id in getState().running)) return composer.current?.focus()
     creating.current = true
     const mine = ++attempt.current
     const { clientEpoch } = getState()
@@ -707,7 +750,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     } finally {
       creating.current = false
     }
-  }, [agent, id, conversation?.incognito, conversation?.main])
+  }, [agent, id, inTask, conversation?.incognito, conversation?.main])
 
   // The Mac's menu: «Nueva conversación» and «Detener» act on what is on screen.
   const menu = useRef({ startNew, stop })
@@ -798,6 +841,17 @@ export function Faro({ selected = true }: { selected?: boolean }) {
               {id && guestDesktop && <GuestDesktopButton key={id} conversation={id} connected={live} />}
             </TopSlot>
             <div className="chat-top">
+              {inTask && <div className="task-place">
+                <button type="button" onClick={returnFromTask}>
+                  <Icon name="back" size={15} />
+                  {t('chat.vivoVolverAlChat')}
+                </button>
+                <span role="status">
+                  <Icon name="clock" size={14} />
+                  {t('chat.sesionTarea')}
+                  {live && taskState !== 'idle' && <> · {t(taskState === 'turn' ? 'chat.sesionTeToca' : 'chat.sesionActiva')}</>}
+                </span>
+              </div>}
               {agent && <Elsewhere shown={others} onGo={(c) => void open(c.agentId || agent.id, c.id, c)} />}
               <HeldControlBar currentConversationId={id} shownHere={cardsHere} />
             </div>
@@ -826,7 +880,12 @@ export function Faro({ selected = true }: { selected?: boolean }) {
                       {t('ui.reintentar')}
                     </button>
                   </div>
-                ) : !id || !loaded ? null : empty ? (
+                ) : !id || !loaded ? null : empty && inTask ? (
+                  <div className="chat-empty rise-in">
+                    <Icon name="clock" size={24} />
+                    <p>{t('chat.sinResultadoTarea')}</p>
+                  </div>
+                ) : empty ? (
                   <div className="chat-empty rise-in">
                     <Lighthouse size={104} />
                     <h1>{name ? t('chat.enQueTeAyudoNombre', { name }) : t('chat.enQueTeAyudo')}</h1>
@@ -885,7 +944,10 @@ export function Faro({ selected = true }: { selected?: boolean }) {
                 }}
                 onDeleted={(gone) => {
                   void haptic('medium')
-                  if (gone === id) void open(agent.id)
+                  if (gone === id) {
+                    if (inTask) returnFromTask()
+                    else void open(agent.id)
+                  }
                 }}
                 onClose={closeSheet}
               />

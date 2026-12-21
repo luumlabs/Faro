@@ -385,13 +385,17 @@ export function publicPage(db: Db, room: Conversation, messages: Message[]) {
 
 /** A work page, never a history/result limit: even one long session gives the server turns while it is searched. */
 // Both the picker and its search show the same rooms. A background pass becomes personal only
-// when she writes in it. A room a task she asked for in a chat had before such tasks ran in that chat
-// (services/basics.ts executionConversation) is hers already.
+// when she writes in it. A task she requested has its own entry from the start.
 const PERSONAL_SESSION = `(c.kind = 'chat' OR (c.kind = 'task' AND (
   EXISTS (SELECT 1 FROM messages h WHERE h.conversation_id = c.id AND h.role = 'user' AND h.source IN ('mac', 'iphone'))
   OR (c.incognito = 0 AND EXISTS (SELECT 1 FROM tasks t WHERE t.conversation_id = c.id AND t.agent_id = c.agent_id
     AND t.origin_conversation_id IS NOT NULL AND t.incognito = 0 AND t.own = 0 AND t.mandate IS NULL AND t.created_by IN ('user', 'agent')))
 )))`
+
+// Search and browse expose the same timing, with any watch command stripped by listedSchedule.
+const LISTED_SCHEDULE = `CASE WHEN c.incognito = 0 AND c.kind = 'task' THEN
+  (SELECT t.schedule FROM tasks t WHERE t.conversation_id = c.id AND t.agent_id = c.agent_id
+     AND t.enabled = 1 AND t.next_run_at IS NOT NULL ORDER BY t.next_run_at LIMIT 1) END`
 
 const SEARCH_MESSAGES = 200
 
@@ -528,19 +532,20 @@ export class ConversationService {
   list(agentId: string, limit = 50, compact = false): Conversation[] {
     // Do not pull snapshots, potentially long summaries or history into an idle list refresh.
     const fields = SESSION_FIELDS(compact)
-    return this.db
-      .all(
+    const page = (kind?: 'chat' | 'task') => this.db.all(
         `SELECT ${fields}, c.id = ${MAIN_ID} AS main, CASE WHEN c.incognito = 1 THEN NULL ELSE (
            SELECT substr(${PREVIEW_TEXT}, 1, 140) AS preview FROM messages m WHERE m.conversation_id = c.id
              AND m.hidden = 0 AND m.role != 'tool' AND m.content != '' AND preview != '' ORDER BY seq DESC LIMIT 1
          ) END AS last_message,
-           CASE WHEN c.incognito = 0 AND c.id IS NOT ${MAIN_ID} THEN (SELECT t.schedule FROM tasks t WHERE t.conversation_id = c.id AND t.agent_id = c.agent_id AND t.enabled = 1 AND t.next_run_at IS NOT NULL ORDER BY t.next_run_at LIMIT 1) END AS task_schedule
+           ${LISTED_SCHEDULE} AS task_schedule
          FROM conversations c
-         WHERE c.agent_id = ? AND c.id NOT GLOB 'cmp_*' AND ${PERSONAL_SESSION}
+         WHERE c.agent_id = ? AND c.id NOT GLOB 'cmp_*' AND ${PERSONAL_SESSION} ${kind ? 'AND c.kind = ?' : ''}
          ORDER BY main DESC, c.updated_at DESC LIMIT ?`,
         agentId,
-        limit,
+        ...(kind ? [kind] : []), limit,
       )
+    // A busy set of watches must not evict recent conversations from the device picker.
+    return (compact ? [...page('chat'), ...page('task')] : page())
       .map(toConversation)
       .map((c) => (c.incognito ? { ...c, title: '', summary: '', ...(c.taskProgress ? { taskProgress: progressWithoutWords(c.taskProgress) } : {}) } : c))
   }
@@ -621,7 +626,7 @@ export class ConversationService {
     // was being searched. Resolve only those few rows after the final yield.
     const results: SearchResult[] = []
     for (const { id, seq } of found) {
-      const current = this.db.get(`SELECT ${SESSION_FIELDS(compact)}, c.id = ${MAIN_ID} AS main
+      const current = this.db.get(`SELECT ${SESSION_FIELDS(compact)}, c.id = ${MAIN_ID} AS main, ${LISTED_SCHEDULE} AS task_schedule
         FROM conversations c WHERE c.id = ? AND c.agent_id = ? AND c.incognito = 0 AND ${PERSONAL_SESSION}`, id, agentId)
       if (!current) continue
       const room = toConversation(current)

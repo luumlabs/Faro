@@ -716,6 +716,15 @@ export class Tasks {
 
   constructor(db: Db) {
     this.db = db
+    // Repair live bindings before a device asks for the agenda or a reminder target. Historical one-offs
+    // retain their original results. A paused task gets the same check when it is enabled again.
+    const shared = db.all<{ id: string }>(`
+      SELECT t.id FROM tasks t LEFT JOIN conversations c ON c.id = t.conversation_id
+      WHERE t.enabled = 1 AND (c.kind IS NOT 'task' OR c.agent_id IS NOT t.agent_id OR c.incognito IS NOT t.incognito
+        OR EXISTS (SELECT 1 FROM tasks other WHERE other.conversation_id = t.conversation_id AND other.id <> t.id))`)
+    if (shared.length) db.tx(() => {
+      for (const t of shared) this.executionConversation(t.id)
+    })
   }
 
   list(agentId?: string): Task[] {
@@ -784,32 +793,26 @@ export class Tasks {
     return this.get(taskId)
   }
 
-  /**
-   * Where a task runs, bound before a model or device can act (a retried launch reads the same binding). One asked
-   * for in a chat of hers runs in that chat: it belongs to that conversation, which reads its work and its result as
-   * the rest of what was said there. Any other (a mandate of Faro's, a suggestion, an incognito one, one whose chat is
-   * gone) has a conversation of its own.
-   */
+  /** Each routine owns one durable execution room. Its origin is a reference, never its queue or history. */
   executionConversation(taskId: string): string {
     return this.db.tx(() => {
       const task = this.get(taskId)
-      const chat = this.chatOf(task)
-      if (chat) {
-        if (task.conversationId !== chat) this.db.update('tasks', task.id, { conversation_id: chat })
-        return chat
-      }
-      const current = task.conversationId ? this.db.get('SELECT kind, agent_id, incognito FROM conversations WHERE id = ?', task.conversationId) : undefined
-      if (current?.kind === 'task' && current.agent_id === task.agentId && !!current.incognito === task.incognito) return task.conversationId!
-      const room = createConversation(this.db, task.agentId, 'task', task.title, task.incognito, { bank: task.bank, tainted: task.tainted })
-      this.db.update('tasks', task.id, { conversation_id: room.id })
+      const current = task.conversationId ? this.db.get('SELECT kind, agent_id, incognito, bank, tainted FROM conversations WHERE id = ?', task.conversationId) : undefined
+      if (current?.kind === 'task' && current.agent_id === task.agentId && !!current.incognito === task.incognito &&
+          !this.db.get('SELECT 1 FROM tasks WHERE conversation_id = ? AND id <> ? LIMIT 1', task.conversationId, task.id)) return task.conversationId!
+      // Older versions ran directly in the originating chat. Preserve its privacy floor without moving
+      // messages, pending approvals, run_queue rows or progress out of a live conversation.
+      const source = current?.kind === 'chat' && current.agent_id === task.agentId ? current : undefined
+      const incognito = task.incognito || !!source?.incognito
+      const bank = Math.max(task.bank, Number(source?.bank ?? 0))
+      const tainted = task.tainted || !!source?.tainted
+      const room = createConversation(this.db, task.agentId, 'task', task.title, incognito, { bank, tainted, deferPublish: true })
+      this.db.update('tasks', task.id, {
+        conversation_id: room.id, origin_conversation_id: task.originConversationId ?? (source ? task.conversationId : null),
+        bank, tainted: Number(tainted), incognito: Number(incognito),
+      })
       return room.id
     })
-  }
-
-  /** The chat of hers a task was asked for in, while it is there to run in (executionConversation). */
-  private chatOf(task: Task): string | undefined {
-    if (!task.originConversationId || task.incognito || task.mandate || task.createdBy === 'suggested') return undefined
-    return this.db.get<{ id: string }>("SELECT id FROM conversations WHERE id = ? AND agent_id = ? AND kind = 'chat' AND incognito = 0", task.originConversationId, task.agentId)?.id
   }
 
   update(taskId: string, patch: { title?: string; instructions?: string; schedule?: Schedule; enabled?: boolean; reminder?: boolean }) {
@@ -914,8 +917,7 @@ export class Tasks {
       retry_count: 0,
       next_run_at: on ? (next?.toISOString() ?? null) : null,
       enabled: on && next ? 1 : 0,
-      // A legacy continuation finishing in its original chat cannot reattach a migrated task there.
-      conversation_id: this.db.get("SELECT 1 FROM conversations WHERE id = ? AND kind = 'task' AND agent_id = ?", conversationId, task.agentId) ? conversationId : undefined,
+      // Only executionConversation binds a room. A late result cannot switch it back.
       updated_at: now(),
     })
     // What the run read of her bank data, its result (and its next runs) carry too (services/bank-context.ts).

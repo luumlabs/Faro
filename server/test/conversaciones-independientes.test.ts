@@ -299,7 +299,7 @@ test('the index by meaning keeps only the text it read, leaves a delicate conver
   } finally { await h.cleanup() }
 })
 
-test('a chat a task of hers will run in again says when in her list, never a watch\'s command; one whose task ran is not marked, nor «Faro»', async () => {
+test('a task room lists its schedule separately, never a watch\'s command; one whose task ran is not marked, nor «Faro»', async () => {
   const h = await boot()
   try {
     const agent = h.app.agents.main()!.id
@@ -313,14 +313,15 @@ test('a chat a task of hers will run in again says when in her list, never a wat
     h.app.tasks.create({ agentId: agent, title: 'Pastilla', instructions: 'Recuérdamelo', schedule: { type: 'daily', time: '23:30' }, originConversationId: faro, createdBy: 'user', reminder: true })
     const rows = (await h.call('GET', `/api/agents/${agent}/conversations`)).json as any[]
     const row = (id: string) => rows.find((c) => c.id === h.app.tasks.get(id).conversationId)
-    assert.equal(row(daily.id)?.id, mail, 'it runs in the chat it was asked in')
+    assert.notEqual(row(daily.id)?.id, mail)
+    assert.equal(rows.find(c => c.id === mail)?.schedule, undefined)
     assert.deepEqual(row(daily.id)?.schedule, { type: 'daily', time: '08:00' })
     assert.deepEqual(row(watch.id)?.schedule, { type: 'watch', minutes: 30 })
     assert.ok(!JSON.stringify(rows).includes('clave=secreta'), 'the command a watch runs stays on the Mac')
-    assert.equal(row(done.id)?.id, tokyo)
+    assert.notEqual(row(done.id)?.id, tokyo)
     assert.equal(row(done.id)?.schedule, undefined)
     assert.equal(rows.find((c) => c.id === faro)?.schedule, undefined)
-    assert.ok(!rows.some((c) => c.kind === 'task'), 'no task adds a conversation of its own')
+    assert.equal(rows.filter((c) => c.kind === 'task').length, 4)
   } finally { await h.cleanup() }
 })
 

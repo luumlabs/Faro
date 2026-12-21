@@ -1,7 +1,7 @@
 export { groupTopics } from '../../../shared/conversation-topics.ts'
 
 /**
- * Her conversations with an agent, as the sheet lists them (chat/Sessions.tsx): one list. «Faro» first (her main one,
+ * Her conversations with an agent, within each section of the sheet (chat/Sessions.tsx). «Faro» first (her main one,
  * `main`), then what waits for her and what is at work (they rise with their light), then the rest as the Mac sends
  * them, the newest first. An old one is never hidden: it sinks, and the search finds it. Pure (test/conversaciones.test.ts).
  */
@@ -14,15 +14,26 @@ export function listOrder<C extends { id: string; main?: boolean }>(rows: readon
   return (rows ?? []).map((c, i) => ({ c, i, r: rank(c) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.c)
 }
 
+/** An active schedule is not a room type. Finished work stays under Tasks, and an
+ * old chat with a schedule (older bases) is still a chat. */
+export function sessionSections<C extends { id: string; kind?: string; main?: boolean }>(list: readonly C[] | null, current?: string) {
+  const chats: C[] = []
+  const tasks: C[] = []
+  for (const row of list ?? []) (row.kind === 'task' && !row.main ? tasks : chats).push(row)
+  return { chats, tasks, inTask: tasks.some(c => c.id === current) }
+}
+
 /**
  * The other conversations that need a look while she is in one (chat/Elsewhere.tsx): those waiting for her first,
  * then those at work, in the list's order. `held`: the ones whose hold of hers the strip above already shows
  * (chat/Handoff.tsx HeldControlBar): said there, they are not said twice.
  */
-export function elsewhere<C extends { id: string; main?: boolean }>(rows: readonly C[] | null | undefined, current: string | undefined, pulse: (id: string) => Pulse, held: ReadonlySet<string> = new Set()): { c: C; pulse: Exclude<Pulse, 'idle'> }[] {
+export function elsewhere<C extends { id: string; main?: boolean; kind?: string }>(rows: readonly C[] | null | undefined, current: string | undefined, pulse: (id: string) => Pulse, held: ReadonlySet<string> = new Set()): { c: C; pulse: Exclude<Pulse, 'idle'> }[] {
   return listOrder((rows ?? []).filter((c) => c.id !== current && !held.has(c.id)), pulse)
     .map((c) => ({ c, pulse: pulse(c.id) }))
-    .filter((x): x is { c: C; pulse: Exclude<Pulse, 'idle'> } => x.pulse !== 'idle')
+    // A scheduled run is visible in Tasks and the Logbook. Only an actual
+    // decision warrants taking space above an unrelated conversation.
+    .filter((x): x is { c: C; pulse: Exclude<Pulse, 'idle'> } => x.pulse === 'turn' || (x.pulse === 'running' && x.c.kind !== 'task'))
     .sort((a, b) => RANK[a.pulse] - RANK[b.pulse])
 }
 

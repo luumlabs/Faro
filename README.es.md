@@ -22,7 +22,7 @@
 
 > Estate pendiente de mi vuelo. Si tengo que salir antes, avísame.
 
-Faro revisa el correo y el calendario que conectes, sigue tus encargos y respeta tu descanso. Al despertar, abre la **Bitácora** para ver las novedades.
+Faro revisa el correo y el calendario que conectes y respeta tu descanso. Ponte al día en **Bitácora**. En la rama de desarrollo, **Tareas** separa las vigilancias de tus chats.
 
 ![Hay obras de camino al aeropuerto. Faro sugiere salir a las 7:30, muestra la comparativa de seguros en curso y pasa a la agenda de mañana.](.github/media/preview/logbook-es.gif)
 

@@ -18,6 +18,7 @@ const read = (path: string) => readFileSync(new URL(`../../src/${path}`, import.
 export interface Row {
   id: string
   title: string
+  kind?: 'chat' | 'task'
   progress?: TaskProgress
   main?: boolean
   schedule?: Schedule
@@ -55,7 +56,7 @@ const textOf = (node: any): string =>
         : textOf(node.props?.children)
 
 /** The module's own exports, with the stand-ins for what is not under test. */
-export async function openSessions(pulse: Pulse, rows: Row[]) {
+export async function openSessions(pulse: Pulse, rows: Row[], current?: string) {
   // Read here, not on top: a test in English sets the language before the words are loaded.
   const { t } = await import('../../src/i18n/index.ts')
   const concedido = await import('../../src/ajustes/concedido.ts')
@@ -82,7 +83,7 @@ export async function openSessions(pulse: Pulse, rows: Row[]) {
   const dependencies: Record<string, unknown> = {
     react,
     'react-dom': { createPortal: (child: unknown) => child },
-    '../api/store.ts': { useStore: (f: any) => f(state), api: () => ({ get: async () => rows.map((r) => ({ id: r.id, agentId: AGENT.id, title: r.title, updatedAt: new Date().toISOString(), ...(r.progress ? { taskProgress: r.progress } : {}), ...(r.main ? { main: true } : {}), ...(r.schedule ? { schedule: r.schedule } : {}) })) }) },
+    '../api/store.ts': { useStore: (f: any) => f(state), api: () => ({ get: async () => rows.map((r) => ({ id: r.id, kind: r.kind, agentId: AGENT.id, title: r.title, updatedAt: new Date().toISOString(), ...(r.progress ? { taskProgress: r.progress } : {}), ...(r.main ? { main: true } : {}), ...(r.schedule ? { schedule: r.schedule } : {}) })) }) },
     '../api/failed.ts': { ownWords: (_e: unknown, k: string) => k },
     '../api/link.ts': { useLink: () => 'live' },
     '../components/inert.ts': { holdInertOutside: () => () => {} },
@@ -111,9 +112,10 @@ export async function openSessions(pulse: Pulse, rows: Row[]) {
     require: (name: string) => (name === 'react/jsx-runtime' ? { jsx, jsxs: jsx, Fragment: 'Fragment' } : (dependencies[name] ?? {})),
   })
   const { Sessions, sessionStatus, agentStatus } = module.exports
+  const opened: string[] = []
   const draw = () => {
     at = 0
-    const tree = Sessions({ agent: AGENT, current: undefined, onOpen() {}, onNew() {}, onNewIncognito() {}, onDeleted() {}, onClose() {} })
+    const tree = Sessions({ agent: AGENT, current, onOpen(c: Row) { opened.push(c.id) }, onNew() {}, onNewIncognito() {}, onDeleted() {}, onClose() {} })
     for (const ef of effects.splice(0)) ef()
     return tree
   }
@@ -122,6 +124,14 @@ export async function openSessions(pulse: Pulse, rows: Row[]) {
   const tree = draw()
   const rowsOf = all(tree, (n) => hasClass(n, 'sheet-row'))
   const nameOf = (row: any) => textOf(all(row, (n) => hasClass(n, 'sheet-name'))[0])
+  const section = (kind: 'chat' | 'task') => {
+    const switches = all(draw(), n => n.type === 'button' && typeof n.props?.['aria-pressed'] === 'boolean')
+    switches[kind === 'task' ? 1 : 0].props.onClick()
+    return all(draw(), n => hasClass(n, 'sheet-row')).map(row => ({
+      name: nameOf(row), sub: textOf(all(row, n => hasClass(n, 'sheet-sub'))[0]),
+      open: all(row, n => hasClass(n, 'sheet-item'))[0].props.onClick,
+    }))
+  }
   /** What each conversation of the list says about itself, by its title: the words of its state, or nothing. */
   const said = Object.fromEntries(rowsOf.map((row) => [nameOf(row), all(row, (n) => hasClass(n, 'sheet-state')).map(textOf)]))
   /** The whole line under each name, by its title («Te toca · pide un código», «Cada día a las 8:00»). */
@@ -135,5 +145,5 @@ export async function openSessions(pulse: Pulse, rows: Row[]) {
     return [nameOf(row), !inner ? '' : hasClass(inner, 'sheet-dot') ? 'dot' : inner.props?.name === 'clock' ? 'clock' : 'faro']
   }))
   const listed = rows.map((r) => ({ id: r.id, agentId: AGENT.id, title: r.title, updatedAt: '' }))
-  return { said, subs, order, marks, sessionStatus: (id: string) => sessionStatus(id, state), agentStatus: () => agentStatus(AGENT.id, state, listed) }
+  return { said, subs, order, marks, section, opened, sessionStatus: (id: string) => sessionStatus(id, state), agentStatus: () => agentStatus(AGENT.id, state, listed) }
 }

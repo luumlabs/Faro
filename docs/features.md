@@ -142,6 +142,9 @@ purchase when scheduling it. [How your limits work](security-model.md)
   With local Splash and spare capacity, review can start while Faro replies. New messages interrupt
   the previous review. This uses the memory budget and excludes incognito and protected chats.
   Attachments and payment approvals stay in their original chat.
+- **Chats and Tasks.** Open the menu beside Faro’s name and choose *Tasks* to see a scheduled job or watch.
+  Each keeps its own history. An alert opens the result. Return to the previous chat to pick up your draft.
+  You can ask about progress in the chat where you scheduled the work.
 - **Tell Faro what to follow in chat.** With the base running, Faro reviews open items and connected sources.
   Upcoming commitments can trigger private preparation. A request made on three different days at similar
   times can lead to a single check ahead of the next occurrence. Dismiss or inspect a watch in *Settings › Rules and routines*.
@@ -189,8 +192,8 @@ purchase when scheduling it. [How your limits work](security-model.md)
   at it, and whether another of its conversations is working at the same moment.
 - **Real pauses.** Faro can let time pass, up to three hours at once, doing nothing and spending nothing: a break
   between two parts of a job, the time something really takes, looking again in a while. While it lasts you see it in
-  the chat with its hour. If you write, the pause ends and it answers you; if another task of that conversation comes
-  due, it goes first and the job goes on after it.
+  the chat with its hour. Writing in that chat ends the pause. A scheduled check can run in its own
+  conversation while the pause continues.
 - **At a person's pace, when you ask.** Faro normally works straight through, at its own speed. Ask it to carry a job
   the way a person would and it organizes its own day: it notes how often it rests, at what hour it stops and at what
   hour it calls it a day (or what you tell it, if you do). A model does not feel time pass, so Faro keeps the clock for
@@ -212,7 +215,11 @@ purchase when scheduling it. [How your limits work](security-model.md)
   Faro’s browser. Check the site in the title bar. Close the window to return to the conversation.
   The session stays open. On iPhone and iPad, tap *2×* to enlarge the picture. Drag to position it,
   tap the spot you want, then tap *2×* again to scroll the page.
-  Complete human checks yourself. Some sites may refuse embedded browsers.
+  Faro waits for automatic website checks. If the site requires a human check, complete it in the live view.
+  Faro can resume once it detects that the site accepted the check. Some sites may refuse embedded browsers.
+- **Sign-in codes on Mac.** With access to Mail or Messages, Faro can fill a matching sign-in code.
+  When you see a one-time lookup offer, choose *Yes, find it* or reply *yes* with that card in view.
+  This applies to the current request only. Faro leaves payment codes to you.
 - **Backup search.** If Exa reaches its limit in a live chat, Faro can continue searching the web with
   Mwmbl and Reddit with DuckDuckGo. If only one index responds, its links remain available. YouTube
   searches continue through Agent Reach. [Search destinations and privacy settings](privacy.md).

@@ -1353,7 +1353,7 @@ function instead(ctx: ToolContext, err: unknown, args: Record<string, unknown>):
 }
 
 /** One call to the helper; with Faro in front and no app named, once more in the conversation's last app. */
-async function callIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Record<string, unknown>, timeoutMs: number): Promise<T> {
+async function callIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Record<string, unknown>, timeoutMs: number, beforeSend?: () => void): Promise<T> {
   // Only the resident action protocol consumes cursor ownership. Legacy CLI commands (apps/screenshot)
   // validate every field against their own schema and must not receive this transport metadata.
   if (cmd === 'act') {
@@ -1416,6 +1416,7 @@ async function callIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Reco
   }
   const staleStep = staleNumber(ctx, served, cmd, args)
   if (staleStep !== undefined) throw new EngineError('the helper restarted since the elements were read', 'ref_not_found', staleStep, undefined, { restarted: true })
+  beforeSend?.()
   try {
     const r = await e.call<T>(cmd, args, timeoutMs)
     if (isCompanion(ctx.conversationId)) {
@@ -1438,6 +1439,7 @@ async function callIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Reco
     const again = e.numbering
     const staleStep = staleNumber(ctx, again, cmd, { ...args, app })
     if (staleStep !== undefined) throw new EngineError('the helper restarted since the elements were read', 'ref_not_found', staleStep, undefined, { restarted: true })
+    beforeSend?.()
     const r = await e.call<T>(cmd, { ...args, app }, timeoutMs)
     if (!passive) noteApp(ctx, { app }, r)
     noted(r, { app }, again)
@@ -1501,7 +1503,7 @@ function sameApp(names: unknown[]): string[] {
 }
 const ownsReading = (ctx: ToolContext, app: string | undefined): boolean => !!app && readings.get(app.toLowerCase()) === ctx.conversationId
 
-async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unknown>, timeoutMs = 45_000, said: { waited?: string } = {}): Promise<T> {
+async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unknown>, timeoutMs = 45_000, said: { waited?: string } = {}, beforeSend?: () => void): Promise<T> {
   withApp(args)
   // A Stop that lands while this call is still preparing (the helper starting, the wait for the Mac's turn) has
   // already fired: a listener added after it never hears it, so it is looked at here, before anything is sent.
@@ -1535,7 +1537,7 @@ async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unk
     }
     // Waiting for the Mac or for someone to finish a handoff can outlive the window we observed.
     if (cmd === 'act' && ctx.companionTarget) await ctx.companionTarget.recheck()
-    const r = await callIn<T>(ctx, e, cmd, { ...args, session: ctx.runId, agent: ctx.agent.name }, timeoutMs)
+    const r = await callIn<T>(ctx, e, cmd, { ...args, session: ctx.runId, agent: ctx.agent.name }, timeoutMs, beforeSend)
     if (cmd === 'act') noteMacAccess(true)
     return r
   } catch (err) {
@@ -2523,7 +2525,7 @@ async function codeStep(ctx: ToolContext, app: string | undefined, s: Step): Pro
  * `secret`: the helper then types it into a password field too.
  * `pageOrigin` goes with a secret chosen for a page of her browser, for the helper to check where it writes.
  */
-async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[], opts: { foreground?: boolean; screenshot?: boolean; state?: boolean; secret?: boolean; code?: boolean; pageOrigin?: string } = {}) {
+async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[], opts: { foreground?: boolean; screenshot?: boolean; state?: boolean; secret?: boolean; code?: boolean; pageOrigin?: string; beforeCodeWrite?: () => void } = {}) {
   const auto = autoMode(ctx)
   // Without `app`, the app the step was judged on (and approved for), not whatever is in front now.
   const target = app || ctx.action?.app
@@ -2588,6 +2590,7 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
       },
       Math.min(300_000, 45_000 + chars * 40 + waits),
       said,
+      opts.beforeCodeWrite,
     )
   let r: any
   if (guardedIndices.size === 0) {
@@ -3558,26 +3561,34 @@ const macCode = defineTool<{ app?: string; element: number; esperar?: number }>(
     if (ctx.action?.domain && site !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a leerla con mac_ui.')
     const seconds = waitSeconds(a.esperar)
     const place = site ?? app.name
+    // Check before reading on her delayed yes and again before writing, even if the field number survived.
+    const recheckTarget = async () => {
+      const live = await macCodeTarget(ctx, a)
+      const sameApp = app.bundleId ? live.app.bundleId === app.bundleId : !!app.name && app.name === live.app.name
+      if (!sameApp || live.site !== site || live.origin !== origin) {
+        throw new ToolError('La página o la app cambió mientras llegaba el código; vuelve a leerla con mac_ui antes de ponerlo.')
+      }
+      return live
+    }
     const money = async () => {
       const st = await reading<{ window?: string; text?: string }>(ctx, 'state', { ...(a.app ? { app: a.app } : {}), full: true, quiet: true }, 40_000).catch(() => undefined)
-      return showsMoney(`${st?.window ?? ''}\n${st?.text ?? ''}`)
+      if (!st?.text?.trim()) throw new ToolError('No pude comprobar si la ventana confirma un pago. Vuelve a leerla antes de buscar el código.')
+      return showsMoney(`${st.window ?? ''}\n${st.text}`)
     }
     // On a page of her browser, the page's site only: never one she gave for the browser as an app, nor another site's.
-    const got = await awaitCode(ctx, { surface: 'mac', place, web: !!site, names: [app.name, app.bundleId ?? '', a.app ?? ''].filter(Boolean), finder: site ? { site } : { app: [app.name, app.bundleId] }, money }, seconds)
+    const got = await awaitCode(ctx, { surface: 'mac', place, web: !!site, names: [app.name, app.bundleId ?? '', a.app ?? ''].filter(Boolean), finder: site ? { site } : { app: [app.name, app.bundleId] }, money, recheckTarget }, seconds)
     ctx.signal?.throwIfAborted()
     if (!got.code || !got.source) return { content: noCodeYet(place, seconds, got.read, got.closed, got.money, 'mac_code'), outcome: 'unverified', effect: 'none' }
     // On a page of her browser, a code Faro read goes only to a site that is hers by the strict rule (assertCodePlace).
     if (site && got.how && !(await codeHost(ctx, site, got.how))) return { content: `Llegó un código, pero no puedo comprobar que ${site} sea quien se lo envió a tu persona: no lo puse. Puede escribirlo ella en el chat (mac_code otra vez) o en la página (mac_handoff, motivo codigo).`, outcome: 'blocked', effect: 'none' }
     // Re-validate the target after waiting (prevents 120s TOCTOU redirect to a phishing origin or different app).
-    const live = await macCodeTarget(ctx, a)
-    if (live.site !== site || live.origin !== origin || (app.bundleId && live.app.bundleId && live.app.bundleId !== app.bundleId)) {
-      throw new ToolError('La página o la app cambió mientras llegaba el código; vuelve a leerla con mac_ui antes de ponerlo.')
-    }
+    const live = await recheckTarget()
+    got.beforeWrite?.()
     // Whatever the app shows of it from now on is masked in what the model reads (withoutCofreSecrets), and never re-typed.
     rememberWritten(ctx.conversationId, got.code)
     noteCodeUsed(ctx.conversationId, got.code)
     rememberMasked(ctx.conversationId, got.code)
-    const r = await runSteps(ctx, a.app, [{ action: 'set_value', element: Number(a.element), value: got.code }], { secret: !!live.d.secure, code: true, ...(origin ? { pageOrigin: origin } : {}) })
+    const r = await runSteps(ctx, a.app, [{ action: 'set_value', element: Number(a.element), value: got.code }], { secret: !!live.d.secure, code: true, beforeCodeWrite: got.beforeWrite, ...(origin ? { pageOrigin: origin } : {}) })
     if (got.source !== 'person') noteCodeWritten(ctx.conversationId, app.bundleId ?? a.app)
     try {
       ctx.app.activity?.add(ctx.agent.id, 'credentials', sayx(got.source === 'person' ? 'browserTools.puseElCodigoQueEscribiste' : got.source === 'mail' ? 'browserTools.puseElCodigoDeTuCorreo' : 'browserTools.puseElCodigoDeTusMensajes', { domain: place }))

@@ -1195,7 +1195,7 @@ test('the tool and the guide: one more field, a description no longer than befor
   // A routine she asked for: said as a person would; what was scheduled stays as a fact.
   const r = await tool('task_schedule').run({ title: 'Revisar el correo del banco Ficticio', instructions: 'Mira si llegó el extracto', daily_at: '07:00', days: [1, 2, 3, 4, 5] }, ctx())
   assert.equal(TOLD_AS, 'Díselo en una línea, como lo diría una persona; la hora exacta, solo si ella la dijo o te la pregunta.')
-  assert.ok(r.content.endsWith(` ${TOLD_AS} Lo que quedó: «Entre semana a las 07:00 hago «Revisar el correo del banco Ficticio» aquí; solo te escribo si algo cambia de verdad.»`), r.content)
+  assert.ok(r.content.endsWith(` ${TOLD_AS} Lo que quedó: «Entre semana a las 07:00 hago «Revisar el correo del banco Ficticio» en segundo plano; solo te escribo si algo cambia de verdad.»`), r.content)
   assert.doesNotMatch(r.content, /así: «/)
   cleanup()
 })
@@ -1658,4 +1658,33 @@ test('a margin stays private by default, waits for a missing import, and recover
     assert.equal(row(app, check.id).status, 'done')
     assert.equal(rows(app).length, 1)
   } finally { cleanup() }
+})
+
+test('one recovery pass covers every changed class since the last review without replaying earlier dates', async t => {
+  const { app, chat, agent, cleanup } = setup()
+  t.after(cleanup)
+  const calendar = internalCalendar(app)
+  const series = calendar.create({ calendarId: 'faro', title: 'Ensayo', start: '2035-01-01T10:00:00Z',
+    end: '2035-01-01T11:00:00Z', allDay: false, timeZone: 'UTC', location: 'A', notes: '', repeat: 'weekly', reminderMinutes: null }, randomUUID())
+  const changeRoom = (day: string, location: string) => calendar.update({ ...calendar.get(series.id, '2035-01-' + day + 'T10:00:00.000Z'), location })
+  const old = changeRoom('01', 'Privada 1')
+  V.planCheck(app, { agentId: agent.id, conversationId: chat.id, what: 'Cambios de sala', reason: 'Pidió aviso', private: false,
+    source: { tipo: 'calendar', id: series.id, solo_cambios: true, cambio: 'location', continua: false } })
+  const first = changeRoom('08', 'Privada 2')
+  const second = changeRoom('15', 'Privada 3')
+  calendar.update({ ...second, location: 'Privada 4' })
+  calendar.update({ ...calendar.get(series.id, '2035-01-22T10:00:00.000Z'), notes: 'Notas privadas' })
+  await look(app, new Date())
+  assert.equal(script.said.length, 1)
+  const prompt = script.said[0]!
+  assert.equal(prompt.split(first.id).length, 2)
+  assert.equal(prompt.split(second.id).length, 2)
+  assert.ok(!prompt.includes(old.id))
+  assert.doesNotMatch(prompt, /Privada|Notas privadas/)
+  const next = changeRoom('29', 'Privada 5')
+  await look(app, new Date())
+  assert.equal(script.said.length, 2)
+  assert.ok(script.said[1]!.includes(next.id))
+  assert.ok(!script.said[1]!.includes(first.id))
+  assert.ok(!script.said[1]!.includes(second.id))
 })

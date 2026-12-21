@@ -42,14 +42,20 @@ test('a paired iPhone loses the HTTP receipt after SQLite commits; the message i
   const app = new App({ dataDir: folder })
   const command = 'Haz un inventario del taller.'
   const result = 'Resultado sintético: cuatro piezas.'
+  const watchOrder = 'Revisar vuelos sintéticos'
+  const watchResult = 'Encontré un nuevo vuelo de prueba.'
+  let releaseWatch!: () => void
+  const waitForWatch = new Promise<void>(resolve => { releaseWatch = resolve })
   let executions = 0
   const provider = {
     id: 'qa-mobile-receipt', label: 'QA', description: 'Local fixture', auth: 'none' as const, defaultBaseUrl: 'http://unused.invalid', cacheStrategy: '',
     async models() { return [{ id: 'fixture', tools: true, vision: false }] },
     async *chat(req: { messages: unknown[] }) {
       const hers = JSON.stringify(req.messages.at(-1)).includes(command)
+      const watch = JSON.stringify(req.messages.at(-1)).includes(watchOrder)
+      if (watch) await waitForWatch
       if (hers) executions++
-      yield { type: 'done' as const, finishReason: 'stop', message: { role: 'assistant' as const, content: hers ? result : '{}' }, usage: { input: 1, output: 1, cachedInput: 0 } }
+      yield { type: 'done' as const, finishReason: 'stop', message: { role: 'assistant' as const, content: hers ? result : watch ? watchResult : '{}' }, usage: { input: 1, output: 1, cachedInput: 0 } }
     },
   }
   PROVIDERS.push(provider)
@@ -61,7 +67,7 @@ test('a paired iPhone loses the HTTP receipt after SQLite commits; the message i
   await app.providers.configure(provider.id, { enabled: true })
   const main = app.agents.create({ template: 'main', role: 'main', provider: provider.id, model: 'fixture', reasoning: 'off' })
   const faro = app.branches.ensureMain(main.id)
-  // Another conversation of hers (a task she asks for in «Faro» runs in «Faro» now, so it is not one).
+  // Another chat she can keep writing in while work happens elsewhere.
   const other = app.conversations.create(main.id, 'chat', 'Restaurar el marco')
   const auth = new Auth(app.db, { admin: crypto.randomUUID(), strong: crypto.randomUUID(), bridge: crypto.randomUUID() })
   const pairing = auth.completePairing({ secret: auth.startPairing().secret, name: 'Móvil de prueba', platform: 'ios' }, 'loopback')
@@ -180,4 +186,35 @@ test('a paired iPhone loses the HTTP receipt after SQLite commits; the message i
   assert.equal(ui.readDraft(other.id), otherDraft)
   assert.ok(saved.get('faro.draft.' + other.id)?.includes(otherDraft))
   assert.equal(ui.readDraft(faro), '', 'what went leaves the field of «Faro»')
+
+  // A watch scheduled from this conversation wakes up while its composer holds a draft.
+  // Its websocket events and result belong to the new room. Only a tap opens it.
+  const watch = app.tasks.create({ agentId: main.id, originConversationId: other.id, createdBy: 'user',
+    title: 'Vuelos de prueba', instructions: watchOrder, schedule: { type: 'watch', minutes: 30, command: 'synthetic' } })
+  const room = watch.conversationId!
+  const visibleResult = () => page.document.body.querySelectorAll('.prose-part')
+    .some(el => (el as unknown as { innerHTML?: string }).innerHTML?.includes(watchResult))
+  assert.notEqual(room, other.id)
+  const work = app.runtime.runTask(watch)
+  try {
+    await until(() => !!ui.getState().running[room], 'the watch has its own active run')
+    assert.equal(ui.getState().running[other.id], undefined)
+    assert.equal(page.document.body.querySelector('.task-place'), null)
+    assert.equal(valueOf(field()!), otherDraft)
+  } finally {
+    releaseWatch()
+    await work
+  }
+  await until(() => !ui.getState().running[room], 'the watch ends')
+  assert.equal(app.conversations.messages(other.id).length, 0)
+  assert.equal(valueOf(field()!), otherDraft)
+  assert.equal(visibleResult(), false)
+  ui.requestConversation(main.id, room)
+  await until(() => !!page.document.body.querySelector('.task-place') && visibleResult(), 'a tap opens the result in its task')
+  assert.ok(ui.getState().messages[room]!.some(m => m.content === watchResult), 'the task holds its own result')
+  assert.equal(valueOf(field()!), '')
+  assert.equal(JSON.parse(saved.get('faro.mobile.chat')!).conversationId, other.id, 'a task never replaces the remembered chat')
+  page.document.body.querySelector('.task-place button')!.dispatchEvent(new FakeEvent('click', { bubbles: true, cancelable: true }))
+  await until(() => !page.document.body.querySelector('.task-place') && !!field() && valueOf(field()!) === otherDraft, 'back opens the previous chat with its unsent draft')
+  assert.equal(visibleResult(), false)
 })

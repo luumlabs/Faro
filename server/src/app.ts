@@ -356,6 +356,10 @@ export class App {
       }
     })
     this.conversations.afterDelete = (id) => {
+      // Deleting a transcript does not cancel its schedule. Repair the next notification target immediately.
+      const active = this.db.all<{ id: string }>('SELECT id FROM tasks WHERE conversation_id = ? AND enabled = 1', id)
+      for (const task of active) this.tasks.executionConversation(task.id)
+      if (active.length) bus.publish({ type: 'task.updated' })
       this.runtime.forgetCompanion(id)
       this.reflection.cancel(id)
       this.db.shrinkWal()

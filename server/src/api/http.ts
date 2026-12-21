@@ -72,7 +72,7 @@ import { fitPicture } from '../services/picture-fit.ts'
 import { STAGED_MAX_BYTES, STAGED_NAME, StagedPictures, stagedOwner } from '../services/staged-pictures.ts'
 import { ATTACHED_MAX_BYTES, checkFiles, type StoredFile } from '../services/attachments.ts'
 import { extractText } from '../services/attachment-text.ts'
-import { chatCode, codeWaits, herCode } from '../services/codes.ts'
+import { allowCodeOnce, chatCode, codeWaits, herCode } from '../services/codes.ts'
 
 /** A handler result sent as raw bytes (audio) instead of JSON. */
 /** A handler result sent as JSON text in pieces, with no length up front (the export of a long history). */
@@ -935,6 +935,11 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   on('POST', '/api/conversations/:id/code', ({ params, body }) => {
     const conversation = app.conversations.get(params.id!)
     if (typeof body?.wait !== 'string' || !body.wait) throw new UserError(say('http.codigoSinEspera'), 422)
+    if (body.lookup === 'once' || body.lookup === 'reply') {
+      if (body.code !== undefined) throw new UserError(say('http.codigoEsperaCambiada'), 422)
+      const w = allowCodeOnce(conversation.id, body.wait, body.lookup === 'reply' ? app : undefined)
+      return { id: w.id, looking: w.looking }
+    }
     const w = herCode(app, conversation.id, body.code, body.wait)
     return { id: w.id, kind: w.kind, surface: w.surface, place: w.place, web: w.web }
   })

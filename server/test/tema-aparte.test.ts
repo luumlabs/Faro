@@ -516,7 +516,7 @@ test('a future routine from this chat does not reserve it and timeouts can be re
   await assert.rejects(guide.review(room))
   assert.ok(await guide.review(room))
   app.db.update('tasks', task.id, {next_run_at:new Date(0).toISOString()})
-  assert.ok(!c.sessionTargets(agent.id, faro).some(t => t.id === room))
+  assert.ok(c.sessionTargets(agent.id, faro).some(t => t.id === room), 'a due routine does not reserve the origin')
 })
 
 test('only a waiting message can be skipped, never a correction or revoked order', () => {

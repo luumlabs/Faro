@@ -419,26 +419,23 @@ test('in a routine\'s run a pause gives way to her words: they get their turn at
   assert.ok(!all.some((m) => /^Sigo con ello/.test(m.content)), 'no «sigo con ello» for a round that only gave way')
 })
 
-test('a pause gives way to another task of that conversation whose hour came, and the work goes on after it', async () => {
+test('a scheduled task runs beside a paused conversation without waking it', async () => {
   const { app, agent, launch, sent, ctx, exec } = setup()
   const c = app.conversations.create(agent.id)
   await exec('task_schedule', { title: 'Mirar la cola', instructions: 'Mira si hay tareas nuevas', when: new Date(Date.now() + 3_600_000).toISOString(), avisar_al_terminar: false }, ctx(c.id))
   const task = app.tasks.list().find((t) => t.title === 'Mirar la cola')!
-  assert.equal(app.tasks.executionConversation(task.id), c.id, 'asked for in this chat, it runs here')
+  assert.notEqual(app.tasks.executionConversation(task.id), c.id)
   script = (req, n) => (n === 1 ? { calls: [{ name: 'wait', args: { minutos: 20 } }] } : sent(req).includes('tu pausa terminó para dar paso') ? { text: 'Sigo y termino.' } : { text: 'Cola mirada: nada nuevo.' })
   app.runtime.send(c.id, { text: 'Haz la jornada con sus pausas', source: 'iphone' })
   await until(() => app.conversations.messages(c.id, { includeHidden: true }).some((m) => m.toolCalls?.some((call) => call.name === 'wait')))
   await sleep(120)
-  const run = launch(task.id)
-  await run
+  await launch(task.id)
+  assert.deepEqual(app.runtime.running(), [c.id])
+  assert.equal(app.conversations.messages(task.conversationId!).at(-1)?.content, 'Cola mirada: nada nuevo.')
+  app.runtime.stop(c.id)
   await until(() => app.runtime.running().length === 0)
   const all = app.conversations.messages(c.id, { includeHidden: true })
-  assert.match(all.find((m) => m.role === 'tool' && m.toolName === 'wait')!.content, /^Esperaste \d+ s de 20 min: en esta conversación espera su turno otro trabajo \(una tarea a su hora o un paso que tu persona aprobó\)\./)
-  const order = all.findIndex((m) => m.meta?.routineOrder === true)
-  const looked = all.findIndex((m) => m.content === 'Cola mirada: nada nuevo.')
-  const goesOn = all.findIndex((m) => m.source === 'continue' && /tu pausa terminó para dar paso/.test(m.content))
-  assert.ok(order > 0 && order < looked && looked < goesOn, `${[order, looked, goesOn]}`)
-  assert.equal(all.at(-1)!.content, 'Sigo y termino.')
+  assert.ok(!all.some(m => m.meta?.routineOrder || m.content === 'Cola mirada: nada nuevo.'))
   assert.equal(app.tasks.get(task.id).lastResult, 'Cola mirada: nada nuevo.')
 })
 
@@ -464,9 +461,9 @@ test('a turn is told which other conversations of its agent are working right no
   script = (_req, n) => (n <= 5 ? { calls: [{ name: 'task_list', args: {} }] } : { text: 'Turno abierto.' })
   await launch(daily.id)
   const room = app.tasks.executionConversation(daily.id)
-  assert.match(sent(requests[2]!), /Ahora mismo también hay trabajo tuyo en marcha fuera de esta conversación[^\n]*:\n- otra conversación «Jornada del viernes», desde las /)
+  assert.match(sent(requests[2]!), /Ahora mismo también hay trabajo tuyo en marcha fuera de esta conversación[^\n]*:\n- otra conversación, desde las /)
   const check = app.conversations.messages(room, { includeHidden: true }).find((m) => m.source === 'continue' && /Llevas 2 pasos en esto/.test(m.content))!
-  assert.match(check.content, /lleva \d+ s\.\nAhora mismo también hay trabajo tuyo en marcha fuera de esta conversación[^\n]*:\n- otra conversación «Jornada del viernes», desde las [^\n]+\nLlevas 2 pasos en esto\./)
+  assert.match(check.content, /lleva \d+ s\.\nAhora mismo también hay trabajo tuyo en marcha fuera de esta conversación[^\n]*:\n- otra conversación, desde las [^\n]+\nLlevas 2 pasos en esto\./)
   release()
   await until(() => app.runtime.running().length === 0)
 })

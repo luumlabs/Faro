@@ -1,8 +1,9 @@
 import { openChatDb, paths, recentMessages, runner } from './apple.ts'
 import { codeFor, noteHerCodes, type CodePlace, type Sender } from './her-codes.ts'
-import { codesAllowed, codeUsed, openCodeWait, takeGivenCode } from '../services/codes.ts'
-import type { ToolContext } from './types.ts'
-import { sleep } from '../util.ts'
+import { codeScope, codeUsed, codeWaiting, openCodeWait, takeGivenCode } from '../services/codes.ts'
+import { ToolError, type ToolContext } from './types.ts'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { bus } from '../bus.ts'
 import { say } from '../i18n/index.ts'
 
 /*
@@ -62,13 +63,20 @@ function pick(conversationId: string, messages: Message[], place: CodePlace): Fo
   return undefined
 }
 
+/** Recompute the cutoff on every response. An undated, future or expired code is not a recent code. */
+function fresh(at: unknown, since: number, now: number): boolean {
+  // Messages can round to a whole second.
+  return typeof at === 'number' && at >= Math.max(since, now - LOOKBACK_MS) && at <= now + 1000
+}
+
 /** Her SMS and iMessages since `since`, newest first; `closed` without Full Disk Access (or no history here). */
 function messagesSince(since: number): Message[] | 'closed' {
   try {
     const db = openChatDb(paths.messagesDb)
     try {
+      const now = Date.now()
       return recentMessages(db, { limit: 25 })
-        .filter((m) => !m.fromMe && !!m.text && (m.date?.getTime() ?? 0) >= since)
+        .filter((m) => !m.fromMe && !!m.text && fresh(m.date?.getTime(), since, now))
         .map((m) => ({ text: m.text.replace(/\s+/g, ' '), sender: { sms: m.handle ?? m.chatIdentifier }, source: 'messages' as const }))
     } finally {
       db.close()
@@ -83,56 +91,54 @@ async function mailSince(since: number, signal?: AbortSignal): Promise<Message[]
   try {
     const r = await runner.jxa('Mail', FINDER_MAIL, { since: new Date(since).toISOString(), limit: 4 }, { timeoutMs: 20_000, signal })
     if (!r || r.closed || !Array.isArray(r.mails)) return 'closed'
+    const now = Date.now()
     return r.mails
-      .filter((m: any) => m && (typeof m.at !== 'number' || m.at >= since))
+      .filter((m: any) => m && fresh(m.at, since, now))
       .map((m: any) => ({ text: `${m.subject ?? ''}\n${m.content ?? ''}`, sender: { mail: String(m.from ?? '') }, source: 'mail' as const }))
   } catch {
     return 'closed'
   }
 }
 
-/** One look: her Mensajes, and (`mail`) her mail too. What could not be read is said in `closed`. */
+/** One bounded read. A cancelled Mail call may still return data. Never select or remember that result. */
+async function readChannel(source: CodeSource, conversationId: string, place: CodePlace, since: number, signal?: AbortSignal) {
+  if (signal?.aborted) return
+  const items = source === 'mail' ? await mailSince(since, signal) : messagesSince(since)
+  if (signal?.aborted || items === 'closed') return 'closed'
+  return pick(conversationId, items, place)
+}
+
+/** One look: an immediate SMS hit needs no Mail access. */
 export async function lookForCode(conversationId: string, place: CodePlace, since: number, opts: { mail: boolean; signal?: AbortSignal }): Promise<{ found?: FoundCode; closed: CodeSource[] }> {
   const closed: CodeSource[] = []
-  const sms = messagesSince(since)
-  if (sms === 'closed') closed.push('messages')
-  else {
-    const found = pick(conversationId, sms, place)
-    if (found) return { found, closed }
-  }
-  if (!opts.mail) return { closed }
-  const mail = await mailSince(since, opts.signal)
-  if (mail === 'closed') closed.push('mail')
-  else {
-    const found = pick(conversationId, mail, place)
-    if (found) return { found, closed }
+  const sources: CodeSource[] = opts.mail ? ['messages', 'mail'] : ['messages']
+  for (const source of sources) {
+    const hit = await readChannel(source, conversationId, place, since, opts.signal)
+    if (hit === 'closed') closed.push(source)
+    else if (hit) return { found: hit, closed }
   }
   return { closed }
 }
 
-/**
- * Looks until a code for `place` arrives, `ms` at most, or `stop` says to stop (she gave it herself, the step was
- * stopped). Mensajes every two seconds, the mail every six.
- */
-export async function waitForCode(conversationId: string, place: CodePlace, since: number, ms: number, stop: () => boolean, signal?: AbortSignal, report?: (closed: CodeSource[]) => void): Promise<{ found?: FoundCode; closed: CodeSource[] }> {
-  const end = Date.now() + ms
-  let mailAt = 0
-  // What could not be read, as its own last look found it.
-  const closed = { messages: false, mail: false }
-  const said = () => (['messages', 'mail'] as const).filter((c) => closed[c])
-  for (;;) {
-    if (stop() || signal?.aborted) return { closed: said() }
-    const mail = Date.now() >= mailAt
-    if (mail) mailAt = Date.now() + POLL.mailMs
-    const r = await lookForCode(conversationId, place, since, { mail, signal })
-    if (r.found) return r
-    closed.messages = r.closed.includes('messages')
-    if (mail) closed.mail = r.closed.includes('mail')
-    report?.(said())
-    const left = end - Date.now()
-    if (left <= 0) return { closed: said() }
-    await sleep(Math.min(POLL.messagesMs, left))
+/** A slow Mail call must not delay Messages. At most one read per channel can be active per wait. */
+async function waitForCode(conversationId: string, place: CodePlace, signal: AbortSignal, closed: Set<CodeSource>) {
+  const first = await lookForCode(conversationId, place, Date.now() - LOOKBACK_MS, { mail: false, signal })
+  if (first.found || signal.aborted) return first.found
+  if (first.closed.length) closed.add('messages')
+  async function poll(source: CodeSource, delay: number) {
+    while (!signal.aborted) {
+      if (delay) await sleep(delay, undefined, { signal })
+      const hit = await readChannel(source, conversationId, place, Date.now() - LOOKBACK_MS, signal)
+      if (signal.aborted) return
+      if (hit === 'closed') closed.add(source)
+      else {
+        closed.delete(source)
+        if (hit) return hit
+      }
+      delay = source === 'mail' ? POLL.mailMs : POLL.messagesMs
+    }
   }
+  return Promise.race([poll('messages', POLL.messagesMs), poll('mail', 0)])
 }
 
 // ── What browser_code and mac_code share ──
@@ -147,15 +153,17 @@ export const CODE_FROM: Record<CodeSource | 'person', string> = { messages: 'de 
 /** What the model hears when no code came: how long it waited, what could not be read, and its ways on. */
 export function noCodeYet(place: string, seconds: number, read: boolean, closed: CodeSource[], money: boolean, tool: string): string {
   const why = money
-    ? 'Aquí se confirma dinero: ese código lo pone tu persona (en el chat, o ella misma). '
+    ? 'Aquí se confirma dinero: ese código lo pone tu persona en la página o en la app. '
     : read
       ? `No ha llegado ningún código de ${place} a sus Mensajes ni a su correo en ${seconds} s, y tu persona no lo escribió. `
       : `Tu persona no escribió el código en ${seconds} s. `
-  const blind = [closed.includes('messages') ? 'sus Mensajes no los puedo leer (falta el Acceso total al disco para Faro)' : '', closed.includes('mail') ? 'Mail no está abierto' : ''].filter(Boolean)
+  const blind = [closed.includes('messages') ? 'no pude leer Mensajes (revisa el historial y el Acceso total al disco de Faro)' : '', closed.includes('mail') ? 'Mail no está abierto o no respondió' : ''].filter(Boolean)
   return `${why}${blind.length ? `(${blind.join('; ')}.) ` : ''}Puedes esperar más con ${tool}, o decírselo en una frase.`
 }
 
 export interface AwaitedCode {
+  /** Browser and Mac recheck after the asynchronous target checks, at dispatch. */
+  beforeWrite?: () => void
   code?: string
   source?: CodeSource | 'person'
   /** How a code Faro read is tied to the place (her-codes.ts codeFor). */
@@ -174,45 +182,128 @@ export interface AwaitedCode {
  * this place in her Mensajes or her mail. `web`: the place is a page's site (one she gave for the browser as an app
  * never goes there); `names`: how she may have given it for an app (its name and id).
  */
-export async function awaitCode(ctx: ToolContext, at: { surface: 'browser' | 'mac'; place: string; web: boolean; names?: string[]; finder: CodePlace; money: () => Promise<boolean> }, seconds: number): Promise<AwaitedCode> {
+export async function awaitCode(ctx: ToolContext, at: { surface: 'browser' | 'mac'; place: string; web: boolean; names?: string[]; finder: CodePlace; money: () => Promise<boolean>; recheckTarget?: () => Promise<unknown> }, seconds: number): Promise<AwaitedCode> {
+  ctx.signal?.throwIfAborted()
   for (const name of [at.place, ...(at.web ? [] : (at.names ?? []))]) {
     const given = name ? takeGivenCode(ctx.conversationId, at.surface, name, at.web) : undefined
     if (given) return { code: given, source: 'person', read: false, closed: [], money: false }
   }
-  const may = !!codesAllowed(ctx.app, ctx.conversationId)
-  const money = may && (await at.money())
-  const read = may && !money
-  let done = false
-  let closed: CodeSource[] = []
-  let take!: (code: string) => void
-  const fromHer = new Promise<string>((resolve) => (take = resolve))
-  const wait = openCodeWait(ctx.conversationId, { kind: 'field', surface: at.surface, place: at.place, web: at.web, looking: read }, (code) => take(code))
-  // When only she can give it, her devices hear it (as a «Te toca» does): the box is in this chat.
-  const thread = `code:${ctx.conversationId}`
-  if (!read) {
-    try {
-      ctx.app.notifications.send({ agentId: ctx.agent.id, title: say('browserTools.codigoTeToca', { place: at.place }), body: say('browserTools.codigoEscribelo'), urgency: 'high', conversationId: ctx.conversationId, thread, tainted: !!ctx.tainted })
-    } catch {}
+  const { app, conversationId } = ctx
+  const { permission: before, origin } = codeScope(app, conversationId)
+  const permission = () => {
+    const scope = codeScope(app, conversationId)
+    return scope.origin === origin ? scope.permission : 'deny'
   }
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    const out = new Promise<'out'>((resolve) => {
-      timer = setTimeout(() => resolve('out'), seconds * 1000)
-      ctx.signal?.addEventListener('abort', () => resolve('out'), { once: true })
+  const money = before !== 'deny' && await at.money()
+  ctx.signal?.throwIfAborted()
+  const initial = before === 'deny' ? before : permission()
+  const automatic = !money && !!initial && initial !== 'deny'
+  const offer = !money && initial === undefined
+  let deliver!: (value: AwaitedCode) => void
+  let fail!: (error: unknown) => void
+  const result = new Promise<AwaitedCode>((resolve, reject) => { deliver = resolve; fail = reject })
+  const closed = new Set<CodeSource>()
+  const until = Date.now() + seconds * 1000
+  let read = false
+  let once = false
+  let lookup: AbortController | undefined
+  let notice: string | undefined
+  const wait = openCodeWait(conversationId, { kind: 'field', surface: at.surface, place: at.place, web: at.web, looking: automatic },
+    (code) => deliver({ code, source: 'person', read, closed: [], money }),
+    offer ? () => {
+      if (lookup || expired() || permission() === 'deny') return false
+      once = true
+      start()
+      return true
+    } : undefined)
+  const signal = AbortSignal.any([wait.signal, ...(ctx.signal ? [ctx.signal] : [])])
+  const expired = () => signal.aborted || Date.now() >= until
+  const permitted = (p: ReturnType<typeof permission>) => p !== 'deny' && (once || !!p)
+  function dismiss() {
+    if (notice) {
+      try { app.notifications.markRead([notice]) } catch {}
+      notice = undefined
+    }
+  }
+  function stop() {
+    lookup?.abort()
+    lookup = undefined
+    once = false
+  }
+  function start() {
+    if (money || expired() || lookup) return
+    const current = new AbortController()
+    lookup = current
+    wait.setLooking(true)
+    dismiss()
+    const search = async () => {
+      // With one-time permission the page may have changed since the question appeared.
+      if (!automatic || read) {
+        if (at.recheckTarget) {
+          await at.recheckTarget()
+          if (expired() || lookup !== current) return
+        }
+        if (await at.money()) throw new ToolError('Aquí se confirma dinero. Ese código lo pone tu persona.')
+        if (expired() || lookup !== current || !permitted(permission())) return
+      }
+      read = true
+      closed.clear()
+      const hit = await waitForCode(conversationId, at.finder, current.signal, closed)
+      current.abort() // Discard the other channel as soon as we have a candidate.
+      if (!hit || expired() || lookup !== current) return
+      if (await at.money()) throw new ToolError('Aquí se confirma dinero. Ese código lo pone tu persona.')
+      if (expired() || lookup !== current || !permitted(permission())) return
+      const oneTime = once
+      deliver({ ...hit, read, closed: [], money, beforeWrite() {
+        ctx.signal?.throwIfAborted()
+        const auth = permission()
+        if (auth === 'deny' || (!oneTime && !auth) || codeWaiting(conversationId) || Date.now() >= until) {
+          throw new ToolError('La autorización para buscar el código ya no está vigente. No lo escribí.')
+        }
+      } })
+    }
+    void search().catch((error) => {
+      if (!expired() && lookup === current) fail(error)
     })
-    const looking = read ? waitForCode(ctx.conversationId, at.finder, Date.now() - LOOKBACK_MS, seconds * 1000, () => done, ctx.signal, (c) => (closed = c)) : new Promise<never>(() => {})
-    const first = await Promise.race([fromHer.then((code) => ({ code })), looking.then((found) => ({ found })), out])
-    if (first !== 'out' && 'code' in first) return { code: first.code, source: 'person', read, closed: [], money }
-    if (first !== 'out' && first.found.found) return { code: first.found.found.code, source: first.found.found.source, how: first.found.found.how, read, closed: [], money }
-    return { read, closed: first === 'out' ? closed : first.found.closed, money }
+  }
+  const finish = () => {
+    stop()
+    deliver({ read, closed: [...closed], money })
+  }
+  const timer = setTimeout(finish, seconds * 1000)
+  signal.addEventListener('abort', finish, { once: true })
+  const off = bus.subscribe((event) => {
+    if (money || expired()) return
+    const message = event.message as { conversationId?: string; role?: string } | undefined
+    const relevant = (id: unknown) => id === conversationId || (!!origin && id === origin)
+    const words = (event.type === 'message.created' || event.type === 'message.updated') && relevant(message?.conversationId) && message?.role === 'user'
+    const removed = event.type === 'conversation.updated' && relevant(event.deleted)
+    if (!words && !removed && event.type !== 'settings.updated' && event.type !== 'task.updated') return
+    const current = permission()
+    if (permitted(current)) start()
+    else if (lookup || current === 'deny') {
+      stop()
+      wait.setLooking(false)
+    }
+  })
+  try {
+    if (signal.aborted) finish()
+    else if (automatic) start()
+    else {
+      try {
+        notice = app.notifications.send({ agentId: ctx.agent.id, title: say('browserTools.codigoTeToca', { place: at.place }), body: say(offer ? 'browserTools.codigoUnaVez' : 'browserTools.codigoEscribelo'), urgency: 'high', conversationId, thread: `code:${conversationId}`, tainted: !!ctx.tainted }).id
+      } catch {}
+    }
+    const answer = await result
+    ctx.signal?.throwIfAborted()
+    if (answer.source !== 'person' && wait.signal.aborted) throw new ToolError('Ya no se espera ese código. Vuelve a comprobar la página o la app.')
+    return answer
   } finally {
-    done = true
+    off()
     clearTimeout(timer)
+    signal.removeEventListener('abort', finish)
+    stop()
     wait.close()
-    // Its notice leaves her devices with it.
-    try {
-      const ids = ctx.app.db.all<{ id: string }>('SELECT id FROM notifications WHERE thread = ? AND read = 0', thread).map((r) => r.id)
-      if (ids.length) ctx.app.notifications.markRead(ids)
-    } catch {}
+    dismiss()
   }
 }

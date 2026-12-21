@@ -680,3 +680,46 @@ test('same-document WAF query/hash token refreshes do not break verification han
   assert.equal(attached.endTurn, true)
   assert.equal(f.notices.length, 0)
 })
+
+test('interactive checks are recognized in both languages without treating ordinary content as a control', () => {
+  for (const elements of ['[e1] checkbox "Verifica que eres humano"', '[e2] button "Verify that you are human"', '[e3] checkbox "Confirma que eres una persona"']) {
+    assert.equal(verificationControl({ elements }), true)
+  }
+  assert.equal(verificationControl({ elements: '[e1] button "Read more"\n[e2] text "Verify you are human"' }), false)
+})
+
+test('a site that cleared before handoff needs no transfer, notice or repeated click', async t => {
+  const e = fixture(t)
+  const v = tool('browser_verification')
+  const action = await v.describe({}, e.ctx)
+  assert.equal(action.verificationBarrier, true)
+  e.move({ title: 'Oferta', text: 'Nueva oferta de trabajo', elements: '[e9] button "Solicitar"' })
+  const result = await v.run({}, { ...e.ctx, action })
+  assert.equal(result.outcome, 'unverified')
+  assert.equal(result.next, 'observe')
+  assert.match(result.content, /Nueva oferta de trabajo/)
+  assert.equal(e.calls.filter(x => ['takeover', 'click', 'reload'].includes(x.op)).length, 0)
+  assert.deepEqual(e.notices, [])
+})
+
+test('a redirect to an empty loading page cannot finish a passive check, and a transfer stops polling', async t => {
+  const e = fixture(t)
+  const url = 'https://jobs.example.test/view'
+  const blocked = { url, ...interstitial }
+  e.db.setSetting('browser.automaticChallengeWaitMs', 700)
+  e.outside(n => ({ url, navigations: n, cookies: [] }))
+  let reads = 0
+  const result = await awaitAutomaticChallenge(e.ctx, blocked, async () => {
+    if (++reads === 1) return { url, title: '', text: '', elements: '', loading: true }
+    return { url, title: 'Oferta', text: 'Nueva oferta', elements: '' }
+  })
+  assert.equal(result.text, 'Nueva oferta')
+  let looks = 0
+  e.outside(n => {
+    looks++
+    if (n === 1) e.app.bridge.control = () => ({ controlId: 'mine' })
+    return { url, navigations: n, cookies: [] }
+  })
+  assert.equal(await awaitAutomaticChallenge(e.ctx, blocked, async () => { throw Error('unexpected read') }), blocked)
+  assert.equal(looks, 2)
+})

@@ -223,9 +223,7 @@ export interface Upcoming {
   target: NoticeTarget
 }
 
-/** What every routine an agent schedules is told (tools/core.ts task_schedule appends it to its instructions). */
-export const MATERIAL_CHANGE =
-  '(Al ejecutarla: si es un recordatorio o un aviso que tu persona pidió, avísale con notify_user, nivel ahora. Si es una revisión, escríbele solo si algo cambió de verdad desde la última vez; si no, no envíes nada.)'
+export { MATERIAL_CHANGE } from './routine-receipt.ts'
 
 /** Explicit intent, independent of the language or a condition in the task's instructions. */
 export function willNotify(task: Pick<Task, 'reminder'>): boolean {
