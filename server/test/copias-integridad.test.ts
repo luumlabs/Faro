@@ -36,19 +36,19 @@ function addFiller(db: InstanceType<typeof Db>, rows = 3000): number {
   return Number((db.raw.prepare("SELECT rootpage FROM sqlite_master WHERE name = 'filler'").get() as any).rootpage)
 }
 
-/** Overwrites the first leaf page of the filler table with garbage: quick_check fails, the other tables stay readable. */
+/** Overwrites the last leaf page of the filler table with garbage: quick_check fails, the other tables stay readable. */
 function damageLeaf(dir: string, root: number) {
   const file = join(dir, 'faro.db')
-  const pageSize = 4096
   const bytes = readFileSync(file)
-  let leaf = 0
-  for (let p = root + 1; p * pageSize <= bytes.length; p++) {
-    if (bytes[(p - 1) * pageSize] === 0x0d) {
-      leaf = p
-      break
-    }
-  }
-  assert.ok(leaf, 'a leaf page of the filler table was found')
+  const encodedSize = bytes.readUInt16BE(16)
+  const pageSize = encodedSize === 1 ? 65536 : encodedSize
+  // The next physical leaf may belong to sqlite_schema. Follow the rightmost child
+  // of the filler table's interior page instead. This fixture has just two levels.
+  const offset = (root - 1) * pageSize
+  assert.equal(bytes[offset], 0x05, 'filler root is an interior table page')
+  const leaf = bytes.readUInt32BE(offset + 8)
+  assert.ok(leaf > 1 && leaf * pageSize <= bytes.length)
+  assert.equal(bytes[(leaf - 1) * pageSize], 0x0d, 'the rightmost child is a table leaf')
   const fd = openSync(file, 'r+')
   writeSync(fd, Buffer.alloc(pageSize, 0xff), 0, pageSize, (leaf - 1) * pageSize)
   closeSync(fd)

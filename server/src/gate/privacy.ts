@@ -63,6 +63,7 @@ export const EXPORTED_TABLES: Record<string, string> = {
 
 /** The tables of «Borrar todo» the export leaves out, and why (what each is, and where what matters in it already is). */
 export const NOT_EXPORTED: Record<string, string> = {
+  detached_task_origins: 'local routing flags for tasks whose source chat was erased. The tasks themselves are in tasks',
   companion_history: 'local Faro on Screen history is private to the Mac and excluded from shared exports',
   faro_calendar_mutations: 'sync bookkeeping of the calendar; the events are in calendar',
   faro_calendar_meta: 'sync bookkeeping of the calendar',
@@ -377,7 +378,7 @@ export const ERASED_TABLES = [
   'research_checkpoints', 'run_queue', 'proactive_decisions', 'vault_create_requests', 'branch_meta', 'messages', 'episodes', 'conversations', 'user_dossier_edges', 'user_dossier_nodes', 'user_research_runs', 'memory_categories', 'memory_scope_changes', 'memory_evidence', 'memories', 'entities', 'memory_tombstones', 'profile',
   'skill_files', 'skill_events', 'skill_tombstones', 'skills',
   // What was done and asked: briefs, routines, rules, approvals, notices, the Bitácora, payments, one-time nonces.
-  'briefs', 'tasks', 'rules', 'approvals', 'notice_deliveries', 'notifications', 'activity', 'ledger', 'nonces', 'payment_trust_turns', 'payment_attempts',
+  'briefs', 'detached_task_origins', 'tasks', 'rules', 'approvals', 'notice_deliveries', 'notifications', 'activity', 'ledger', 'nonces', 'payment_trust_turns', 'payment_attempts',
   // Proactivity: her presence (her rhythm is learned from it), questions, the checks agents planned, routine proposals,
   // and the record of background passes (when Faro looked, what it cost).
   'presence', 'ask_reply_policy', 'vault_edit_proposals', 'ask_human_answers', 'asks', 'checks', 'automation_proposals', 'agent_suggestions', 'background_runs',
