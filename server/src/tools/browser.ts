@@ -938,7 +938,7 @@ function fullText(text: string): string {
   return text.length > 20_000 ? `${text.slice(0, 20_000)}\n… (y ${text.length - 20_000} caracteres más)` : text
 }
 
-const SECRET_FIELD = 'Ese campo es una contraseña, un código o una tarjeta: no lo escribes tú. Usa browser_fill_login o browser_fill_card, o pide a tu persona que tome el control con browser_handoff.'
+const SECRET_FIELD = 'Ese campo es una contraseña, un código o una tarjeta: no lo escribes tú. Usa browser_fill_login, browser_code para un código de acceso o browser_fill_card. Si hace falta intervención manual, usa browser_handoff.'
 /** «Automático»: what the agent hears when it would type into a password or card field something that is not hers. */
 const SECRET_FIELD_AUTO =
   'Ese campo es una contraseña o una tarjeta. Consulta vault_accounts y usa browser_fill_login para la cuenta autorizada del Cofre; para pagar, payment_authorize y browser_fill_card. No inventes ni solicites secretos por chat o ask_person. Si falta la cuenta, tu persona puede añadirla en Ajustes → Cofre. Si solo ella puede completar el acceso en la página, pásale el control con browser_handoff.'
@@ -2546,7 +2546,7 @@ const browserCode = defineTool<{ ref: string; esperar?: number }>({
       try {
         ctx.app.activity?.add(ctx.agent.id, 'blocked', say('browserTools.noEscribiElCodigoEnDomain', { domain }))
       } catch {}
-      return { content: `Llegó un código, pero no puedo comprobar que ${domain} sea quien se lo envió a tu persona: no lo puse. Puede escribirlo ella en el chat (browser_code otra vez) o en la página (browser_handoff, motivo codigo).`, outcome: 'blocked', effect: 'none' }
+      return { content: `Llegó un código, pero no puedo comprobar que ${domain} sea quien se lo envió a tu persona: no lo puse. Puede introducirlo en el campo privado de browser_code o en la página con browser_handoff, motivo codigo.`, outcome: 'blocked', effect: 'none' }
     }
     // Re-validate target after waiting (prevents 120s TOCTOU navigation/redirect to another site or document).
     const live = await codeTarget(ctx, a.ref)

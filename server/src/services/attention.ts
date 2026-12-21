@@ -142,11 +142,12 @@ export function threadKey(asunto: unknown, fallback: string): string {
 // threadKey normalizes punctuation away, so a model-provided subject cannot select this prefix.
 function attentionThread(db: Db, room: string | null, subject: unknown, fallback: string) {
   const key = threadKey(subject, fallback)
-  const task = room && db.get(`SELECT t.origin_conversation_id, t.mandate FROM tasks t
+  const task = room && db.get(`SELECT t.origin_conversation_id, t.mandate, d.task_id AS detached FROM tasks t
+    LEFT JOIN detached_task_origins d ON d.task_id = t.id
     JOIN conversations c ON c.id = t.conversation_id AND c.agent_id = t.agent_id
     WHERE c.id = ? AND c.kind = 'task'`, room)
   if (!task) return key
-  return `${task.origin_conversation_id || task.mandate ? 'routine' : 'monitor'}:${room}:${key}`
+  return `${task.origin_conversation_id || task.detached || task.mandate ? 'routine' : 'monitor'}:${room}:${key}`
 }
 
 /**
@@ -555,7 +556,7 @@ export function assertSafeAsk(input: AskPrivacyContext, host: App['host'] = 'app
   const kind = credentialSolicitation(input)
   if (kind) throw new UserError(kind === 'manual_unlock'
     ? `No solicites la clave de ${machine(host)}. Pide que tu persona la desbloquee directamente en su pantalla y que confirme cuando esté lista; conserva el encargo. No intentes desbloquearla por otra vía.`
-    : 'No solicites contraseñas ni códigos mediante preguntas o chat. Consulta primero vault_accounts y usa el Cofre. Si falta la cuenta, tu persona puede añadirla en Ajustes → Cofre; un código léelo en sus Mensajes o su correo, o pasa el control de la página o app. Pregunta sólo cómo prefiere continuar.', 422)
+    : 'No solicites contraseñas ni códigos mediante preguntas o chat. Consulta primero vault_accounts y usa el Cofre. Si falta la cuenta, usa vault_prepare_account. Para un código de inicio de sesión usa browser_code en el navegador o mac_code en la Mac. Si hace falta intervención manual, pasa el control de la página o app.', 422)
 }
 
 /**

@@ -582,6 +582,7 @@ export interface Task {
   enabled: boolean
   conversationId: string | null
   originConversationId: string | null
+  originDeleted?: true
   notifyOnCompletion: boolean
   /** Explicit unconditional reminder; absent on legacy tasks. Does not change their execution. */
   reminder?: boolean
@@ -680,6 +681,8 @@ export function describeSchedule(s: Schedule): string {
   return `${s.days?.length ? s.days.map((d) => names[d]).join(', ') : 'todos los días'} a las ${s.time}`
 }
 
+const TASK_ROWS = `SELECT t.*, EXISTS(SELECT 1 FROM detached_task_origins d WHERE d.task_id = t.id) AS origin_deleted FROM tasks t`
+
 function toTask(r: any): Task {
   return {
     id: r.id,
@@ -694,6 +697,7 @@ function toTask(r: any): Task {
     enabled: !!r.enabled,
     conversationId: r.conversation_id,
     originConversationId: r.origin_conversation_id ?? null,
+    ...(r.origin_deleted ? { originDeleted: true as const } : {}),
     notifyOnCompletion: !!r.notify_on_completion,
     createdBy: r.created_by,
     reminder: !!r.reminder,
@@ -729,24 +733,24 @@ export class Tasks {
 
   list(agentId?: string): Task[] {
     return (agentId
-      ? this.db.all('SELECT * FROM tasks WHERE agent_id = ? ORDER BY enabled DESC, next_run_at', agentId)
-      : this.db.all('SELECT * FROM tasks ORDER BY enabled DESC, next_run_at')
+      ? this.db.all(`${TASK_ROWS} WHERE agent_id = ? ORDER BY enabled DESC, next_run_at`, agentId)
+      : this.db.all(`${TASK_ROWS} ORDER BY enabled DESC, next_run_at`)
     ).map(toTask)
   }
 
   /** Live tasks: completed one-offs stay on record and can be included explicitly in task_list. */
   live(): Task[] {
-    return this.db.all("SELECT * FROM tasks WHERE NOT (enabled = 0 AND last_run_at IS NOT NULL AND COALESCE(last_outcome,'completed') IN ('completed','stopped') AND json_extract(schedule, '$.type') = 'once') ORDER BY enabled DESC, next_run_at").map(toTask)
+    return this.db.all(`${TASK_ROWS} WHERE NOT (enabled = 0 AND last_run_at IS NOT NULL AND COALESCE(last_outcome,'completed') IN ('completed','stopped') AND json_extract(schedule, '$.type') = 'once') ORDER BY enabled DESC, next_run_at`).map(toTask)
   }
 
   /** One task by id, or none: a lookup, not a parse of every task there ever was. */
   find(taskId: string): Task | undefined {
-    const r = this.db.get('SELECT * FROM tasks WHERE id = ?', taskId)
+    const r = this.db.get(`${TASK_ROWS} WHERE id = ?`, taskId)
     return r ? toTask(r) : undefined
   }
 
   get(taskId: string): Task {
-    const r = this.db.get('SELECT * FROM tasks WHERE id = ?', taskId)
+    const r = this.db.get(`${TASK_ROWS} WHERE id = ?`, taskId)
     if (!r) throw new UserError(say('basics.tareaNoEncontrada'), 404)
     return toTask(r)
   }
@@ -863,7 +867,7 @@ export class Tasks {
   }
 
   due(at = new Date()): Task[] {
-    return this.db.all('SELECT * FROM tasks WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?', at.toISOString()).map(toTask)
+    return this.db.all(`${TASK_ROWS} WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?`, at.toISOString()).map(toTask)
   }
 
   /** A watch looked: what it has seen now, and when it looks again (when `next` is given). Its run, if it woke the agent, is written by ran(). */

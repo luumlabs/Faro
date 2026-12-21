@@ -964,7 +964,7 @@ export default {
   cuentaComoSeEntra: 'How you sign in',
   cuentaConContrasena: 'With a password',
   cuentaConCodigo: 'With a code by email',
-  cuentaCodigoLuego: 'You type the code yourself each time, on the page.',
+  cuentaCodigoLuego: 'The vault saves only the email address. With your permission, Faro can fill the code from Mail on your Mac.',
   cuentaGuardar: 'Save to the Vault',
   cuentaGuardando: 'Saving…',
   cuentaAhoraNo: 'Not now',

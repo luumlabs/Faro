@@ -299,6 +299,42 @@ test('the index by meaning keeps only the text it read, leaves a delicate conver
   } finally { await h.cleanup() }
 })
 
+test('deleting the source chat keeps its watch in the picker and its news out of Main', async (t) => {
+  const { createAsk, deliverNotice, getAsk } = await import('../src/services/attention.ts')
+  const { app, main: agentId, call, cleanup } = await boot()
+  t.after(cleanup)
+  const main = app.branches.ensureMain(agentId)
+  const origin = talk(app, agentId, 'Vuelo', 'Avísame si baja el precio del vuelo.', 'Lo vigilo.')
+  const task = app.tasks.create({
+    agentId, originConversationId: origin, createdBy: 'agent', notifyOnCompletion: false, title: 'Precio del vuelo', instructions: 'Avísame si baja.',
+    schedule: { type: 'watch', command: 'synthetic', minutes: 30 },
+  })
+  const room = task.conversationId!
+  const picker = async () => (await call('GET', `/api/agents/${agentId}/conversations`)).json as { id: string; kind: string }[]
+  assert.ok((await picker()).some(c => c.id === room && c.kind === 'task'))
+  const question = createAsk(app, {
+    agentId, originConversationId: main, conversationId: main, origin: 'chat', foreground: true, tainted: false,
+    asunto: 'precio', question: '¿Cambio el precio de la mesa?', options: [{ label: 'Cambiar' }, { label: 'Mantener' }],
+  }).ask
+  assert.equal((await call('DELETE', `/api/conversations/${origin}`)).status, 200)
+  const rows = await picker()
+  assert.ok(!rows.some(c => c.id === origin))
+  assert.equal(app.tasks.get(task.id).enabled, true)
+  assert.equal(app.tasks.get(task.id).originConversationId, null)
+  assert.equal(app.tasks.get(task.id).originDeleted, true)
+  assert.equal(app.tasks.get(task.id).conversationId, room)
+  const news = deliverNotice(app, {
+    agentId, conversationId: room, origin: 'task', asunto: 'precio', nivel: 'resumen',
+    title: 'Bajó el vuelo', body: 'Tarifa sintética de prueba.',
+  })
+  assert.deepEqual({
+    inPicker: rows.some(c => c.id === room && c.kind === 'task'),
+    mergedInto: news.mergedInto,
+    mainWhy: getAsk(app.db, question.id).why,
+    taskNotice: app.notifications.list().some(n => n.conversationId === room && n.title === 'Bajó el vuelo'),
+  }, { inPicker: true, mergedInto: undefined, mainWhy: question.why, taskNotice: true })
+})
+
 test('a task room lists its schedule separately, never a watch\'s command; one whose task ran is not marked, nor «Faro»', async () => {
   const h = await boot()
   try {

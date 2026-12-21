@@ -942,7 +942,11 @@ test('a separate task room respects refusals from the original chat but never bo
     assert.equal(w.ops('fill').length, 0)
     w.say('Puedes usar mis códigos')
     assert.equal(codesAllowed(w.app, id), 'auto')
+    w.say('No uses mis códigos')
+    w.app.db.run('DELETE FROM conversations WHERE id = ?', w.ctx.conversationId)
+    assert.equal(codesAllowed(w.app, id), undefined, 'deleting the origin cannot lift a refusal')
     tasks.delete(task.id)
+    assert.equal(w.app.db.get('SELECT 1 FROM detached_task_origins WHERE task_id = ?', task.id), undefined)
     assert.equal(codesAllowed(w.app, id), undefined)
   } finally { w.cleanup() }
 })

@@ -58,7 +58,8 @@ export function codeScope(app: Reader, conversationId: string): CodeScope {
     let origin: string | undefined
     if (room.kind === 'task') {
       const owner = app.db.get(`SELECT coalesce(origin_conversation_id, json_extract(mandate, '$.conversationId')) AS origin
-        FROM tasks WHERE conversation_id = ? AND agent_id = ?`, conversationId, room.agent_id)
+        FROM tasks WHERE conversation_id = ? AND agent_id = ?
+          AND NOT EXISTS (SELECT 1 FROM detached_task_origins d WHERE d.task_id = tasks.id)`, conversationId, room.agent_id)
       if (!owner) return denied
       if (owner.origin) {
         if (!app.db.get("SELECT 1 FROM conversations WHERE id = ? AND agent_id = ? AND kind = 'chat'", owner.origin, room.agent_id)) return denied

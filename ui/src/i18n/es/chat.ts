@@ -981,7 +981,7 @@ export default {
   cuentaComoSeEntra: 'Cómo se entra',
   cuentaConContrasena: 'Con contraseña',
   cuentaConCodigo: 'Con un código por correo',
-  cuentaCodigoLuego: 'El código lo escribes tú cada vez, en la página.',
+  cuentaCodigoLuego: 'El Cofre guarda solo el correo. Con tu permiso, Faro puede completar el código desde Mail en tu Mac.',
   cuentaGuardar: 'Guardar en el Cofre',
   cuentaGuardando: 'Guardando…',
   cuentaAhoraNo: 'Ahora no',

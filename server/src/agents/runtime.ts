@@ -4477,7 +4477,7 @@ export class Runtime {
     }
     let began = Date.now()
     // Keep the scheduler order and raw watch events out of a linked task's visible timeline.
-    const linked = !!task.originConversationId || task.notifyOnCompletion
+    const linked = !!task.originConversationId || !!task.originDeleted || task.notifyOnCompletion
     let from = 0
     // Scheduled from a conversation that carried her bank data (or its runs read some): this one carries it too.
     carryBank(app.db, conversation.id, task.bank)

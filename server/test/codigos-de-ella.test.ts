@@ -1488,11 +1488,11 @@ test('what the agent is told: one short rule in her mode, nothing that sends eve
     assert.match(told, /For SMS\/email use browser_code first/)
     assert.match(told, /For authorized sign-in codes use mac_code first/)
     assert.match(web('browser_handoff').description, /motivo codigo \(le llega a ella y no puedes leerlo\)/)
-    // An ask that requests a code is answered with where to read it.
-    assert.throws(() => assertSafeAsk({ question: 'Dime el código de verificación', options: [{ label: 'Te lo paso', then: 'Sigo' }, { label: 'Ahora no', then: 'Lo dejo' }] }), /un código léelo en sus Mensajes o su correo, o pasa el control/)
+    // An ask that requests a code points back to the private field, never a general mailbox tool.
+    assert.throws(() => assertSafeAsk({ question: 'Dime el código de verificación', options: [{ label: 'Te lo paso', then: 'Sigo' }, { label: 'Ahora no', then: 'Lo dejo' }] }), /browser_code.*mac_code.*pasa el control/)
     // The Cofre's own answers for an account that signs in with a code by mail.
     for (const lang of ['es', 'en'] as const) {
-      for (const key of ['vault.passwordlessNoSecret', 'vault.passwordlessFilled', 'vault.accountSavedContinue'] as const) assert.match(sayIn(lang, key, { username: 'lupe@ejemplo.com', item: 'vlt_1' }), lang === 'es' ? /su correo[\s\S]*browser_handoff/ : /their mail[\s\S]*browser_handoff/, `${lang} ${key}`)
+      for (const key of ['vault.passwordlessNoSecret', 'vault.passwordlessFilled', 'vault.accountSavedContinue'] as const) assert.match(sayIn(lang, key, { username: 'lupe@ejemplo.com', item: 'vlt_1' }), /browser_code[\s\S]*browser_handoff/, `${lang} ${key}`)
     }
   } finally {
     auto.cleanup()

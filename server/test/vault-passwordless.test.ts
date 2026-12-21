@@ -203,7 +203,9 @@ test('email-only browser filling reads no password and rejects a password field 
   const args = { username_ref: 'e1', account: item.id }, action = await tool.describe(args, f.ctx)
   const result = await tool.run(args, { ...f.ctx, action })
   assert.equal(fills.length, 1); assert.equal(fills[0].value, fields.username); assert.equal(f.reads.length, 0)
-  assert.match(result.content, /browser_handoff/); assert.match(result.content, /does not confirm sign-in/)
+  assert.match(result.content, /browser_code.*browser_handoff/)
+  assert.doesNotMatch(result.content, /read (it|the code) in their mail/i)
+  assert.match(result.content, /does not confirm sign-in/)
   fills.length = 0
   await assert.rejects(Promise.resolve().then(() => tool.describe({ ...args, password_ref: 'e2' }, f.ctx)), /no saved password/)
   await assert.rejects(tool.run({ ...args, password_ref: 'e2' }, { ...f.ctx, action }), /no saved password/)

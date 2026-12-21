@@ -54,7 +54,7 @@ export function workingBeside(app: Pick<App, 'db' | 'conversations' | 'tasks' | 
     if (other.agentId !== here.agentId || other.incognito || other.kind === 'delegation') continue
     const task = w.routineId ? app.tasks.find(w.routineId) : undefined
     if (task?.incognito) continue
-    const named = personal && (other.kind === 'chat' || !task?.originConversationId || task.originConversationId === here.conversationId) &&
+    const named = personal && !task?.originDeleted && (other.kind === 'chat' || !task?.originConversationId || task.originConversationId === here.conversationId) &&
       bankCarried(app.db, other.id) <= mine && (here.tainted || !(task ? task.tainted : other.tainted))
     const title = task ? task.title : other.title
     const what = w.pass ? 'una mirada de fondo' : task ? 'una tarea programada' : 'otra conversación'

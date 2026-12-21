@@ -15,6 +15,15 @@ type Row = Record<string, any>
  * (settings/registry.ts) — what, from what to what, who made it and when; only the latest few hundred are kept.
  */
 export const SIDE_TABLES = `
+  -- SET NULL removes the origin when a chat is erased. Remember only that the task came
+  -- from a chat, never the deleted id or any of its messages. Removing the task clears it.
+  CREATE TABLE IF NOT EXISTS detached_task_origins (
+    task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE
+  );
+  CREATE TRIGGER IF NOT EXISTS detach_task_origin AFTER UPDATE OF origin_conversation_id ON tasks
+    WHEN OLD.origin_conversation_id IS NOT NULL AND NEW.origin_conversation_id IS NULL BEGIN
+    INSERT OR IGNORE INTO detached_task_origins(task_id) VALUES (NEW.id);
+  END;
   CREATE TABLE IF NOT EXISTS collaboration_requests (
     id TEXT PRIMARY KEY,
     requester_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
