@@ -1,0 +1,48 @@
+--- a/lib/commands/init.js
++++ b/lib/commands/init.js
+@@ -3,3 +3,2 @@
+ const { mkdir } = require('node:fs/promises')
+-const initJson = require('init-package-json')
+ const npa = require('npm-package-arg')
+@@ -8,3 +7,3 @@
+ const PackageJson = require('@npmcli/package-json')
+-const { log, output, input } = require('proc-log')
++const { log } = require('proc-log')
+ const updateWorkspaces = require('../utils/update-workspaces.js')
+@@ -53,2 +52,5 @@
+   async execWorkspaces (args) {
++    if (!args.length) {
++      return this.template()
++    }
+     // if the root package is uninitiated, take care of it first
+@@ -155,28 +157,3 @@
+-  async template (path = process.cwd()) {
+-    const initFile = this.npm.config.get('init-module')
+-    if (!this.npm.config.get('yes') && !this.npm.config.get('force')) {
+-      output.standard([
+-        'This utility will walk you through creating a package.json file.',
+-        'It only covers the most common items, and tries to guess sensible defaults.',
+-        '',
+-        'See `npm help init` for definitive documentation on these fields and exactly what they do.',
+-        '',
+-        'Use `npm install <pkg>` afterwards to install a package and save it as a dependency in the package.json file.',
+-        '',
+-        'Press ^C at any time to quit.',
+-      ].join('\n'))
+-    }
+-
+-    try {
+-      const data = await input.read(() => initJson(path, initFile, this.npm.config))
+-      log.silly('package data', data)
+-      return data
+-    } catch (er) {
+-      if (er.message === 'canceled') {
+-        output.flush()
+-        log.warn('init', 'canceled')
+-      } else {
+-        throw er
+-      }
+-    }
++  async template () {
++    throw new Error('Faro connector npm does not load project templates. Use your system npm for project creation.')
+   }

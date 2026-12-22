@@ -11,6 +11,7 @@
 !desktop/npm-runtime/package.json
 !desktop/npm-runtime/package-lock.json
 !desktop/npm-runtime/npm-11.21.3-tar8.patch
+!desktop/npm-runtime/npm-11.21.3-no-templates.patch
 !desktop/scripts/bundle-npm.py
 !desktop/build/icon.png
 !mobile/package.json

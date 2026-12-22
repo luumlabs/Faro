@@ -43,7 +43,8 @@ class ConnectorRuntime(unittest.TestCase):
         source = self.root / "fixture.tgz"
         cli = self.root / "cli"
         package = {"name": "npm", "version": self.recipe["npmCli"]["version"],
-                   "dependencies": dict.fromkeys(self.recipe["dependencies"], "*")}
+                   "dependencies": dict.fromkeys([*self.recipe["dependencies"], "init-package-json"], "*"),
+                   "bundleDependencies": [*self.recipe["dependencies"], "init-package-json"]}
         with tarfile.open(source, "w:gz") as archive:
             for name, data in (("package/package.json", json.dumps(package).encode()),
                                ("package/node_modules/tar/package.json", b"{}")):
@@ -57,7 +58,18 @@ class ConnectorRuntime(unittest.TestCase):
         self.recipe["npmCli"]["integrity"] = "sha512-" + base64.b64encode(digest).decode()
         bundle["install_source"](source, cli, self.recipe)
         self.assertFalse((cli / "node_modules").exists())
-        self.assertEqual(bundle["read_json"](cli / "package.json")["dependencies"], self.recipe["dependencies"])
+        result = bundle["read_json"](cli / "package.json")
+        self.assertEqual(result["dependencies"], self.recipe["dependencies"])
+        self.assertNotIn("init-package-json", result["bundleDependencies"])
+
+    def test_no_template_evaluator_even_in_nested_modules(self):
+        entry = dict(self.lock["packages"]["node_modules/tar"])
+        for name in ("init-package-json", "promzard"):
+            nested = f"node_modules/other/node_modules/{name}"
+            self.lock["packages"][nested] = entry
+            with self.assertRaisesRegex(ValueError, "template dependency"):
+                bundle["checked_versions"](self.recipe, self.lock)
+            del self.lock["packages"][nested]
 
     def test_missing_extra_and_wrong_modules_fail(self):
         path = "node_modules/@example/test"

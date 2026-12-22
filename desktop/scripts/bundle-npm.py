@@ -37,8 +37,11 @@ def install_source(archive, cli, recipe):
     manifest = cli / "package.json"
     upstream = read_json(manifest)
     if (upstream["name"] != "npm" or upstream["version"] != recipe["npmCli"]["version"]
-            or upstream["dependencies"].keys() != recipe["dependencies"].keys()):
+            or upstream["dependencies"].keys() != recipe["dependencies"].keys() | {"init-package-json"}):
         raise ValueError("Review the npm CLI version and direct dependencies")
+    # Connectors use install/ci/exec, never npm's interactive project templates.
+    # Keep the manifest in sync with the no-templates patch (GHSA-fc4x-77cm-c82f).
+    upstream["bundleDependencies"].remove("init-package-json")
     upstream["dependencies"] = recipe["dependencies"]
     manifest.write_text(json.dumps(upstream, indent=2) + "\n", encoding="utf-8")
 
@@ -53,6 +56,8 @@ def checked_versions(recipe, lock):
         if not path:
             continue
         name = entry.get("name") or path.rsplit("node_modules/", 1)[-1]
+        if name in ("promzard", "init-package-json"):
+            raise ValueError(f"Unexpected npm template dependency: {path}")
         if (entry.get("inBundle") or not re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", entry.get("integrity", ""))
                 or not entry.get("resolved", "").startswith("https://registry.npmjs.org/")):
             raise ValueError(f"Unverified npm dependency: {path}")
@@ -97,9 +102,10 @@ def bundle(manifests, destination):
                         "--include=optional", "--no-audit", "--no-fund"], cwd=stage, check=True)
         (stage / "node_modules").rename(cli / "node_modules")
         (cli / "node_modules/.package-lock.json").unlink(missing_ok=True)
-        patch = manifests / f"npm-{version}-tar8.patch"
-        subprocess.run(["patch", "-f", "-F", "0", "-p1", "-i", str(patch)], cwd=cli, check=True)
-        shutil.copyfile(patch, cli / "FARO-TAR8.patch")
+        for change in ("tar8", "no-templates"):
+            patch = manifests / f"npm-{version}-{change}.patch"
+            subprocess.run(["patch", "-f", "-F", "0", "-p1", "-i", str(patch)], cwd=cli, check=True)
+            shutil.copyfile(patch, cli / f"FARO-{change.upper()}.patch")
         verify_modules(cli, expected)
         cli.rename(destination)
 

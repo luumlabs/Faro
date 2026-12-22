@@ -44,6 +44,7 @@ if __name__ == "__main__":
     check(ROOT, "server/deploy/Dockerfile", [
         "server/deploy/node-runtime/install-dist.sh", "server/deploy/node-runtime/node-binaries.sha256",
         "desktop/npm-runtime/package.json", "desktop/npm-runtime/package-lock.json",
+        "desktop/npm-runtime/npm-11.21.3-no-templates.patch",
         "desktop/npm-runtime/npm-11.21.3-tar8.patch", "desktop/scripts/bundle-npm.py",
         "shared/i18n.ts", "shared/visual-payload.ts",
         "package.json", "ui/src/main.tsx", "ui/src/styles/base.css", "ui/tsconfig.json",

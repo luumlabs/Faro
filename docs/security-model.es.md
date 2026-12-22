@@ -218,6 +218,8 @@ Esta huella identifica la clave de firma. Cada archivo APK tiene su propia suma 
 
 En las nuevas compilaciones para Mac y los contenedores de Linux, el [empaquetador](../desktop/scripts/bundle-npm.py) verifica la huella SHA-512 de npm con la [configuración del proyecto](../desktop/npm-runtime/package.json) y omite las dependencias internas que trae npm. Instala las [versiones fijadas](../desktop/npm-runtime/package-lock.json) con los scripts de instalación desactivados, aplica el [parche de compatibilidad con tar](../desktop/npm-runtime/npm-11.21.3-tar8.patch) y contrasta cada paquete instalado con el archivo de dependencias, incluidas las copias anidadas.
 
+En las nuevas compilaciones de Mac y los contenedores de Linux, el npm interno de los conectores omite las plantillas interactivas. Así se eliminan `init-package-json` y `promzard` ([aviso de seguridad](https://github.com/advisories/GHSA-fc4x-77cm-c82f)). Para crear proyectos con `npm init`, usa el npm del sistema.
+
 La versión firmada 0.2.0 sustituyó cuatro paquetes después de instalarlos. Desde la carpeta que contiene `Faro.app`, comprueba las versiones de la descarga firmada para Mac.
 
 ```sh

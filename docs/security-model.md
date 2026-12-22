@@ -210,6 +210,8 @@ This fingerprint identifies the signing key. Each APK has its own file checksum.
 
 For new Mac and Linux container builds, the [packager](../desktop/scripts/bundle-npm.py) verifies npm’s SHA-512 digest against the [recipe](../desktop/npm-runtime/package.json) and skips its private dependency tree. It installs the [locked dependencies](../desktop/npm-runtime/package-lock.json) with lifecycle scripts disabled, applies the [tar compatibility patch](../desktop/npm-runtime/npm-11.21.3-tar8.patch) and checks every installed package against the lockfile, including nested copies.
 
+New Mac and Linux container builds omit the interactive project templates from the bundled connector CLI. This removes `init-package-json` and `promzard` ([security advisory](https://github.com/advisories/GHSA-fc4x-77cm-c82f)). For project scaffolding with `npm init`, use your system installation of npm.
+
 The signed 0.2.0 build replaced four packages after installation. To inspect the actual versions in the signed Mac download, run this in the folder containing `Faro.app`.
 
 ```sh
