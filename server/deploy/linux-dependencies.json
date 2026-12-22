@@ -1,24 +1,32 @@
 {
-  "registrySnapshot": "2026-12-09T15:46:24Z",
-  "lockSha256": "b2ce2ab7ebf63dd5527d8544751138a54baf415859014e30fc85b5d243fda59e",
+  "registrySnapshot": "2026-12-22T09:21:15Z",
+  "lockSha256": "89d305201d1588ded230f9b19c1027d4ca1839a59b00aad81eee062e8d12fb4f",
   "overrides": {
     "@hono/node-server": "2.1.6",
     "@huggingface/jinja": "0.5.13",
+    "@reflink/reflink": "0.1.19",
     "@simple-git/argv-parser": "3.0.0",
     "cmake-js": "9.0.0",
-    "cross-spawn": "7.0.6",
+    "cross-spawn": "7.1.2",
+    "deepmerge-ts": "8.0.2",
+    "domutils": "4.1.2",
     "encodeurl": "2.0.1",
     "express-rate-limit": "8.7.2",
     "graceful-fs": "4.2.11",
-    "hono": "4.13.16",
+    "hono": "4.13.28",
+    "html-to-text@10.0.1": {
+      "htmlparser2": "12.0.0"
+    },
     "ignore": "7.0.16",
     "ip-address": "10.7.5",
     "jose": "6.2.15",
     "lru-cache": "11.5.3",
     "object-inspect": "1.13.4",
     "pkce-challenge": "5.0.1",
+    "qs": "6.17.1",
     "router": "2.2.0",
     "simple-git": "4.1.0",
+    "stdout-update": "4.0.1",
     "tar": "8.1.6"
   },
   "rootVersions": {
