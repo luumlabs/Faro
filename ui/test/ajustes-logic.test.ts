@@ -239,6 +239,10 @@ test('how hard it thinks: the levels are the model\'s own, with «Automático» 
   assert.deepEqual(words('local', 'llama').values, [])
   // Qwen4 on oMLX: the four levels of its own, so the picker appears.
   assert.deepEqual(words('local', 'qwen4-oq4e').values, ['auto', 'off', 'low', 'high', 'xhigh'])
+  assert.equal(words('local', 'qwen4-oq4e', 'xhigh').chosen, 'xhigh')
+  assert.equal(words('local', 'qwen4-oq4e', 'auto').chosen, 'auto')
+  assert.equal(words('local', 'alias', 'xhigh', { reasoningLevels: ['off', 'low', 'high'], reasoningDefault: 'low' }).chosen, 'high')
+  assert.equal(words('local', 'alias', 'low', { reasoningLevels: ['off', 'high'] }).chosen, 'high')
 })
 
 test('«Pienso con» says which model answers and where it runs, and lights its lamp only when that model can answer', async () => {

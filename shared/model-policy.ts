@@ -71,10 +71,15 @@ export function supportedEfforts(provider: string, model: string, info?: ModelPo
 export function resolveEffort(provider: string, model: string, wanted: ModelEffort | 'auto', info?: ModelPolicyInfo, background = false): ModelEffort {
   const levels = supportedEfforts(provider, model, info)
   if (!levels.length) return 'off'
-  if (background && levels.includes('low')) return 'low'
+  // Only Auto trades reasoning for latency in the background. Explicit Off is a choice too.
   const defaultLevel = info?.reasoningDefault && levels.includes(info.reasoningDefault) ? info.reasoningDefault : levels.includes('medium') ? 'medium' : levels.includes('high') ? 'high' : levels[0]!
   if (wanted === 'auto') return background && levels.includes('low') ? 'low' : defaultLevel
   if (levels.includes(wanted)) return wanted
+  if (provider === 'local' && wanted !== 'off') {
+    // A level saved for another model should still request thinking when supported.
+    const active = REASONING_LEVELS.filter(level => level !== 'off' && levels.includes(level))
+    return active.filter(level => REASONING_LEVELS.indexOf(level) <= REASONING_LEVELS.indexOf(wanted)).at(-1) ?? active[0] ?? 'off'
+  }
   if (wanted === 'off' || wanted === 'minimal') return levels[0]!
   const lower = levels.filter(l => REASONING_LEVELS.indexOf(l) <= REASONING_LEVELS.indexOf(wanted))
   return lower.at(-1) ?? defaultLevel

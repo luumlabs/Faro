@@ -16,6 +16,7 @@ import {
   type Usage,
 } from './types.ts'
 import { id } from '../util.ts'
+import { REASONING_LEVELS } from '../../../shared/model-policy.ts'
 
 /**
  * Per-provider differences on top of the OpenAI chat-completions wire format. Every provider that speaks
@@ -257,11 +258,28 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
   }
 }
 
-export async function openAICompatModels(cfg: ProviderConfig, headers: Record<string, string> = {}): Promise<ModelInfo[]> {
+export async function openAICompatModels(cfg: ProviderConfig, headers: Record<string, string> = {}, options?: { local?: boolean }): Promise<ModelInfo[]> {
   const h: Record<string, string> = { ...headers }
   if (cfg.apiKey) h.authorization = `Bearer ${cfg.apiKey}`
   const body = await getJson(`${cfg.baseUrl.replace(/\/$/, '')}/models`, h)
-  return (body.data ?? body.models ?? []).map((m: any) => ({ id: m.id ?? m.name, label: m.name ?? m.id, ...(m.owned_by === 'splash' ? { localEngine: 'splash' } : {}), ...(typeof m.root === 'string' && m.root && m.root !== (m.id ?? m.name) ? { root: m.root } : {}), context: m.context_window ?? m.max_model_len, ...(Array.isArray(m.input_modalities) ? { vision: m.input_modalities.includes('image') } : {}), ...(Array.isArray(m.effort?.supported_levels) ? { reasoning: true, reasoningLevels: ['off', ...m.effort.supported_levels], reasoningDefault: m.effort.default_level } : {}) }))
+  return (body.data ?? body.models ?? []).map((m: any): ModelInfo => {
+    const model: ModelInfo = {
+      id: m.id ?? m.name, label: m.name ?? m.id,
+      ...(m.owned_by === 'splash' ? { localEngine: 'splash' } : {}),
+      ...(typeof m.root === 'string' && m.root && m.root !== (m.id ?? m.name) ? { root: m.root } : {}),
+      context: m.context_window ?? m.max_model_len,
+      ...(Array.isArray(m.input_modalities) ? { vision: m.input_modalities.includes('image') } : {}),
+    }
+    const levels = m.effort?.supported_levels
+    if (Array.isArray(levels)) {
+      // Local runners can require thinking or explicitly disable it. An empty list is a
+      // declaration as well, so keep it distinct from a missing model capability.
+      model.reasoningLevels = options?.local ? REASONING_LEVELS.filter(level => levels.includes(level)) : ['off', ...levels]
+      model.reasoning = model.reasoningLevels.length > 0
+      if (!options?.local || model.reasoningLevels.includes(m.effort.default_level)) model.reasoningDefault = m.effort.default_level
+    }
+    return model
+  })
 }
 
 export function defineOpenAICompat(info: ProviderInfo, quirks: Quirks, models?: (cfg: ProviderConfig) => Promise<ModelInfo[]>): Provider {

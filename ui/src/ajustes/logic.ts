@@ -2,7 +2,7 @@ import { visible } from '../components/approval-words.ts'
 import { ago, currency, dayMonth, list, money, num, pct } from '../fmt.ts'
 import { fromBrowser } from '../api/failed.ts'
 import { t, type Key } from '../i18n/index.ts'
-import { OPENROUTER_FREE, isQwen4, resolveEffort, supportedEfforts, type ModelEffort } from '../../../shared/model-policy.ts'
+import { OPENROUTER_FREE, REASONING_LEVELS, isQwen4, resolveEffort, supportedEfforts, type ModelEffort } from '../../../shared/model-policy.ts'
 
 /*
  * Lo que Ajustes dice, antes de dibujarlo: cada cosa del servidor (una regla, el estado de la red privada, una
@@ -151,13 +151,16 @@ const EFFORT_WORD: Record<ModelEffort, Key> = {
 /**
  * Los niveles de esfuerzo que ese modelo admite de verdad (cada proveedor tiene los suyos: shared/model-policy.ts),
  * con «Automático» delante diciendo cuál elige Faro por su cuenta. Vacío cuando el modelo no deja elegir: entonces
- * no se enseña nada. `chosen` es lo que está en uso: lo que ella eligió, si ese modelo lo admite; si no, automático.
+ * no se enseña nada. Un modelo local muestra el nivel compatible que efectivamente recibirá.
  */
 export function effortChoices(provider: string, model: string, wanted: string | undefined, info?: ModelInfo): { options: { value: 'auto' | ModelEffort; label: string }[]; chosen: 'auto' | ModelEffort } {
   const levels = supportedEfforts(provider, model, info)
   if (levels.length < 2) return { options: [], chosen: 'auto' }
   const auto = resolveEffort(provider, model, 'auto', info)
   const options = [{ value: 'auto' as const, label: t('ajustes.esfuerzoAuto', { level: t(EFFORT_WORD[auto]).toLowerCase() }) }, ...levels.map((value) => ({ value, label: t(EFFORT_WORD[value]) }))]
+  if (provider === 'local' && REASONING_LEVELS.includes(wanted as ModelEffort)) {
+    return { options, chosen: resolveEffort(provider, model, wanted as ModelEffort, info) }
+  }
   return { options, chosen: levels.includes(wanted as ModelEffort) ? (wanted as ModelEffort) : 'auto' }
 }
 

@@ -358,7 +358,8 @@ export default {
   googleCuentaSin: 'With your Google account.',
   // How hard it thinks: each model has its own levels.
   esfuerzo: 'How hard I think',
-  esfuerzoQue: 'More effort: more thought-through answers, slower and more expensive.',
+  esfuerzoQue: 'Higher effort can take longer and cost more.',
+  esfuerzoLocal: 'Your choice also applies to tasks and subagents. In Auto, Faro adjusts effort for each step.',
   esfuerzoAuto: 'Automatic ({level})',
   esfuerzoNada: 'None',
   esfuerzoMinimo: 'Minimal',

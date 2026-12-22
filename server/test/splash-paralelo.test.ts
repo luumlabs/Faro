@@ -98,8 +98,7 @@ test('Splash accepts three concurrent reads and several same-chat questions befo
     assert.ok(samples.some(s => s.reason === 'stop'))
     assert.doesNotMatch(JSON.stringify(samples), /Valencia|Francia|París|Cuarenta|https:|msg_/)
     assert.equal(readers.length, 3)
-    assert(readers.every(r => r.reasoning === 'xhigh'))
-    assert(direct.every(r => r.reasoning === 'low'))
+    assert([...readers, ...direct].every(r => r.agentId === agent.id && r.reasoning === 'xhigh'))
     assert.equal(searches.length, 1)
     const scoped = searches[0]!
     assert.equal(scoped.humanMessageId, undefined)
@@ -115,6 +114,32 @@ test('Splash accepts three concurrent reads and several same-chat questions befo
     await eventually(() => !app.runtime.isRunning(chat.id))
   }
 })
+
+for (const setting of ['xhigh', 'off', 'auto'] as const) {
+  test(`local helper search and a plan without evidence respect ${setting}`, async t => {
+    const { app, agent, chat } = visualApp()
+    app.agents.update(agent.id, { model, tools: ['tasks', 'web'], reasoning: setting })
+    await app.providers.configure('local', { baseUrl: endpoint, enabled: true })
+    t.mock.method(local, 'models', async () => [{ id: model, localEngine: 'splash' }])
+    t.mock.method(webTools.find(tool => tool.name === 'web_search')!, 'run', async () => ({ content: 'Sin fuentes', researchSources: [] }))
+    const requests: ChatRequest[] = []
+    let started = false
+    t.mock.method(local, 'chat', async function* (req: ChatRequest) {
+      if (req.auxiliaryRead) {
+        requests.push(req)
+        yield completion(JSON.parse(req.messages[0]!.content).material ? 'Pendiente de comprobación.' : 'Valencia tren horarios')
+      } else if (req.tools.length && !started) {
+        started = true
+        yield completion('', { action: 'start', jobs: [{ ...start.jobs[0], source: 'youtube' }] })
+      } else yield completion('Listo.')
+    })
+    await app.runtime.turn(chat.id, { text: 'Investiga los trenes a Valencia.', source: 'mac' }, { depth: 0 })
+    assert.deepEqual(requests.map(r => r.reasoning), setting === 'auto' ? ['off', 'low'] : [setting, setting])
+    assert(requests.every(r => r.agentId === agent.id && r.splashPriority === 'normal'))
+    if (setting === 'xhigh') assert(requests.every(r => (r.maxTokens ?? 0) >= 8192))
+    else assert.equal(requests[0]?.maxTokens, 128)
+  })
+}
 
 test('only the catalog of the actual Splash endpoint enables its wire priorities, including aliases', async t => {
   const { app, agent } = visualApp()

@@ -509,7 +509,10 @@ export class TurnHelpers {
    * Only a validated query can enter the existing search path. */
   private async formulate(input: Assignment, signal: AbortSignal) {
     const instructions = 'Return only one short public search query for this assignment. No personal details, URLs, credentials, commentary or actions. Return an empty string if no public terms are appropriate.'
-    const stream = this.analyze(signal, instructions, JSON.stringify({ assignment: input.brief, source: input.source }), 'off', 128)
+    const { ctx, reasoning } = this.options
+    const effort = ctx.agent.reasoning === 'auto' ? 'off' : reasoning
+    // Reasoning may count against the output cap before the first word of the query.
+    const stream = this.analyze(signal, instructions, JSON.stringify({ assignment: input.brief, source: input.source }), effort, effort === 'off' ? 128 : 8192)
     for await (const e of stream) {
       signal.throwIfAborted()
       if (e.type !== 'done') continue
@@ -570,9 +573,9 @@ export class TurnHelpers {
     // from the rejected response is supplied, even to the same local model.
     const instructions = deliverable ? workSystem : retry ? system +
       ' Write continuous prose. In Spanish use “principal” for importance. Avoid credential labels such as “clave” even as adjectives.' : system
-    // With no evidence, a short verification plan is enough. Leave GPU time for the live chat.
+    // Auto may save GPU time on a plan without evidence. An explicit level applies to every helper call.
     const planning = (source || urls) && !job.pages.length && !job.links.length
-    const effort = planning && agent.provider === 'local' && isQwen4(agent.model) && reasoning !== 'off' ? 'low' : reasoning
+    const effort = planning && agent.reasoning === 'auto' && agent.provider === 'local' && isQwen4(agent.model) && reasoning !== 'off' ? 'low' : reasoning
     const content = JSON.stringify({ request: this.options.briefOnly ? undefined : request, assignment: brief, material, output })
     const stream = this.analyze(signal, instructions, content, effort, deliverable ? 8192 : undefined)
     let regenerate = false

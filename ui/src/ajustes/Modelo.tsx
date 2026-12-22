@@ -329,7 +329,7 @@ function Effort({ provider, model, info }: { provider: string; model: string; in
   if (!options.length) return null
   return (
     <>
-      <Line label={t('ajustes.esfuerzo')} detail={t('ajustes.esfuerzoQue')}>
+      <Line label={t('ajustes.esfuerzo')} detail={t(provider === 'local' ? 'ajustes.esfuerzoLocal' : 'ajustes.esfuerzoQue')}>
         <Words label={t('ajustes.esfuerzo')} value={chosen} options={options} disabled={busy} onChange={(v) => void run(() => setEffort(v))} />
       </Line>
       <Fail>{failed}</Fail>

@@ -19,7 +19,7 @@ import { noteProviderCall } from '../services/health.ts'
 import { clearModelUsageCache, noteProviderSuccess, noteProviderUsageError } from '../services/model-usage-state.ts'
 import type { ChatRequest, ModelInfo, Provider, ProviderConfig, StreamEvent } from './types.ts'
 import { say } from '../i18n/index.ts'
-import { OPENROUTER_FREE, supportedEfforts, resolveEffort } from '../../../shared/model-policy.ts'
+import { OPENROUTER_FREE, isQwen4, supportedEfforts, resolveEffort, type ModelEffort } from '../../../shared/model-policy.ts'
 
 export interface ProviderStatus {
   id: string
@@ -436,7 +436,8 @@ export class ProviderService {
     // Trust only the selected endpoint's catalog. Never infer this capability from the model name.
     req.signal?.throwIfAborted()
     const info = await this.modelInfo(p.id, req.model)
-    const splash = p.id === 'local' && info?.localEngine === 'splash' && this.status(p).baseUrl === cfg.baseUrl
+    const sameEndpoint = p.id !== 'local' || this.status(p).baseUrl === cfg.baseUrl
+    const splash = p.id === 'local' && sameEndpoint && info?.localEngine === 'splash'
     const release = local && !splash ? await this.localReads.acquire(!!req.auxiliaryRead, req.signal) : undefined
     try {
       req.signal?.throwIfAborted()
@@ -444,7 +445,7 @@ export class ProviderService {
       // can starve them for minutes, even when another generation slot is free.
       const splashPriority = !splash ? undefined : req.interactive ? 'foreground'
         : req.auxiliaryRead ? 'normal' : req.background || req.alone ? 'background' : undefined
-      yield* this.metered(p, { ...req, splashPriority }, cfg, info)
+      yield* this.metered(p, { ...req, splashPriority }, cfg, sameEndpoint ? info : undefined)
     } finally {
       release?.()
     }
@@ -455,15 +456,38 @@ export class ProviderService {
     return providerById(providerId)?.auth === 'oauth' && !this.chatgpt.allowBackground()
   }
 
+  /** A local model is shared by chat, side requests and background work. Apply its current
+   * selection after queueing, even to a helper whose default is off. Memory and session
+   * reviews have their own accounting keys, so never change their budget owner here. */
+  private localRequest(req: ChatRequest, info: ModelInfo | undefined, agentId: string | undefined): ChatRequest {
+    const levels = supportedEfforts('local', req.model, info)
+    if (!levels.length) return { ...req, reasoning: 'off', localReasoning: false }
+    type Choice = { model: string; reasoning: ModelEffort | 'auto' }
+    const owner = agentId
+      ? this.db.get<Choice>("SELECT model, reasoning FROM agents WHERE id = ? AND provider = 'local' AND archived = 0", agentId)
+      : req.cacheKey === 'memory' || req.cacheKey === 'faro-sessions'
+        ? this.db.get<Choice>("SELECT model, reasoning FROM agents WHERE role = 'main' AND provider = 'local' AND archived = 0")
+        : undefined
+    const same = owner && (owner.model === req.model || owner.model === info?.id || info?.aliases?.includes(owner.model))
+    const selected = same && owner.reasoning !== 'auto' ? owner.reasoning : undefined
+    const reasoning = resolveEffort('local', req.model, selected ?? req.reasoning, info, req.background)
+    // Qwen counts reasoning against max_tokens. Small JSON helpers otherwise exhaust their
+    // entire 128–1600 token allowance before they can return even one character of the answer.
+    const qwen = isQwen4(req.model) || isQwen4(info?.id ?? '') || isQwen4(info?.root ?? '') || info?.aliases?.some(isQwen4)
+    const expand = selected && reasoning !== 'off' && qwen && req.maxTokens && req.maxTokens < 8192
+    return { ...req, reasoning, localReasoning: true, ...(expand ? { maxTokens: 8192 } : {}) }
+  }
+
   private async *metered(p: Provider, req: ChatRequest, cfg: ProviderConfig, info?: ModelInfo): AsyncGenerator<StreamEvent> {
-    req = { ...req, reasoning: resolveEffort(p.id, req.model, req.reasoning, info, req.background) }
+    const agentId = req.agentId ?? (req.cacheKey?.startsWith('agent:') ? req.cacheKey.slice(6) : undefined)
+    req = p.id === 'local' ? this.localRequest(req, info, agentId)
+      : { ...req, reasoning: resolveEffort(p.id, req.model, req.reasoning, info, req.background) }
     if (req.background && this.backgroundUseBlocked(p.id)) {
       const msg = `Las tareas programadas no usan tu plan de ${p.label} salvo que lo permitas en Ajustes › Modelo de IA.`
       throw friendly(new UserError(msg, 409), msg)
     }
     // A long tool loop outlives a one-hour token: each call takes the current one (refreshed only when due).
     if (p.auth === 'oauth' || (p.id === 'google' && typeof cfg.extra.accessToken === 'string')) cfg = await this.config(p.id)
-    const agentId =req.agentId ?? (req.cacheKey?.startsWith('agent:') ? req.cacheKey.slice(6) : undefined)
     const purpose = req.purpose ?? (req.background ? 'background' : req.cacheKey === 'memory' ? 'memory' : 'chat')
     const price = await this.price(p.id, req.model)
     if (req.monitorContext) {

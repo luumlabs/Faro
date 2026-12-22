@@ -7,6 +7,11 @@ Splash is already running on the Mac, Faro offers it). To connect a provider, op
 Use the model button next to the microphone to switch between connected models and adjust reasoning effort
 when the model supports it.
 
+For local models, a level you select also applies to quick replies, scheduled work, subagents, and memory
+requests using that model. Choose *Auto* to let Faro use lighter settings for short steps. If you switch to a
+model with different levels, the picker shows the compatible level Faro requests. The model determines how
+many reasoning tokens to use and whether it reports them.
+
 Faro uses the provider's official program to sign in. If you set a daily or monthly spending cap,
 Faro reserves each call's maximum known cost before starting it to account for calls still in progress.
 

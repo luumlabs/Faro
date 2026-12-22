@@ -323,11 +323,36 @@ const xai = defineOpenAICompat(
 )
 
 // ── Local (Ollama, LM Studio, llama.cpp, oMLX) ──────────────────────────────────────────────────────────
-// oMLX serves Qwen4-35B-A3B on a Mac. Faro does not draw a brand for it: it is a local server, found on
-// :8000, and the one model Faro knows by its own name (`isQwen4`, with or without its publisher in front) gets the
-// card the harness uses — 200K of context, vision, tools and the model's own thinking levels, sent as
-// `reasoning_effort` (`off` included, which Qwen4 understands). A model the server lists under two names is listed
-// once (shared/host-models.ts `oneRowPerModel`); its other name still finds it (`aliases`).
+// An alias may be the only name she sees, while only the underlying model advertises its
+// capabilities. Prefer the displayed row's declaration, then its siblings, then the Qwen4 fallback.
+async function localModels(cfg: ProviderConfig): Promise<ModelInfo[]> {
+  const models = await openAICompatModels(cfg, {}, { local: true })
+  const byId = new Map(models.map(m => [m.id, m]))
+  return oneRowPerModel(models, m => m.id, m => m.root).map(({ row, also }) => {
+    const siblings = [row, ...also.map(id => byId.get(id)!)]
+    const card: ModelInfo = also.length ? { ...row, aliases: also } : { ...row }
+    card.localEngine ??= siblings.find(m => m.localEngine)?.localEngine
+    const qwen = siblings.some(m => isQwen4(m.id)) || !!row.root && isQwen4(row.root)
+    if (qwen) {
+      if (!card.label || card.label === card.id) card.label = 'Qwen4 35B A3B'
+      card.context ??= 200_000
+      card.vision = true
+      card.tools = true
+    }
+    const declared = siblings.find(m => m.reasoningLevels !== undefined)
+    if (declared) {
+      card.reasoning = declared.reasoning
+      card.reasoningLevels = declared.reasoningLevels
+      card.reasoningDefault = declared.reasoningDefault
+    } else if (qwen) {
+      card.reasoning = true
+      card.reasoningLevels = supportedEfforts('local', 'qwen4')
+      card.reasoningDefault = 'high'
+    }
+    return card
+  })
+}
+
 const local = defineOpenAICompat(
   {
     id: 'local',
@@ -342,24 +367,13 @@ const local = defineOpenAICompat(
     body: (req) => ({
       ...(req.splashPriority ? { priority: req.splashPriority } : {}),
       ...(req.interlude && req.reasoning === 'off' && req.splashPriority === 'foreground' ? { stop: ['\n\n'] } : {}),
-      // The same output cap the harness gives Qwen4: thinking and answer share 16K, and a runaway turn stops.
-      ...(supportedEfforts('local', req.model).length
-        ? { reasoning_effort: req.reasoning, ...(req.maxTokens ? {} : { max_tokens: 16_384 }) }
-        : {}),
+      // The service has the live catalog. Direct calls fall back to the known name.
+      ...((req.localReasoning ?? isQwen4(req.model)) ? { reasoning_effort: req.reasoning } : {}),
+      // The output cap is specific to Qwen4. Other runners keep their own budgets.
+      ...(isQwen4(req.model) && !req.maxTokens ? { max_tokens: 16_384 } : {}),
     }),
   },
-  async (cfg) => oneRowPerModel(await openAICompatModels(cfg), (m) => m.id, (m) => m.root).map(({ row, also }) => (also.length ? { ...row, aliases: also } : row)).map((m) => isQwen4(m.id)
-    ? {
-        ...m,
-        label: m.label && m.label !== m.id ? m.label : 'Qwen4 35B A3B',
-        context: m.context ?? 200_000,
-        vision: true,
-        tools: true,
-        reasoning: true,
-        reasoningLevels: ['off', 'low', 'high', 'xhigh'] as ReasoningLevel[],
-        reasoningDefault: 'high' as ReasoningLevel,
-      }
-    : m),
+  localModels,
 )
 // Not a brand but words: named in her language each time it is said (Ajustes › Modelo, the health board…).
 Object.defineProperty(local, 'label', { get: () => say('service.modeloLocal'), enumerable: true })

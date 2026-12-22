@@ -358,7 +358,8 @@ export default {
   googleCuentaSin: 'Con tu cuenta de Google.',
   // Cuánto piensa: los niveles los pone cada modelo.
   esfuerzo: 'Cuánto pienso',
-  esfuerzoQue: 'Más esfuerzo: respuestas más pensadas, más lentas y más caras.',
+  esfuerzoQue: 'Más esfuerzo puede aumentar la espera y el coste.',
+  esfuerzoLocal: 'El nivel elegido también se aplica a tareas y subagentes. En Automático, Faro lo adapta a cada paso.',
   esfuerzoAuto: 'Automático ({level})',
   esfuerzoNada: 'Nada',
   esfuerzoMinimo: 'Mínimo',

@@ -932,8 +932,8 @@ function noticeOrigin(app: Pick<App, 'db'>, notificationId: string): { agent_id:
 }
 
 /**
- * One background pass of an agent: a hidden input in its background conversation, run as a pass (read-only, low
- * reasoning, short: agents/runtime.ts). When it answers «NADA» and did nothing, every message of the pass is deleted
+ * One background pass of an agent: a hidden input in its background conversation, run as a pass (read-only,
+ * short, lighter reasoning in Auto: agents/runtime.ts). When it answers «NADA» and did nothing, every message of the pass is deleted
  * as it ends (before reflection would look at it). Its final text is read by nobody: when it says something and the
  * pass neither told nor asked her, it is kept as a quiet line in the Bitácora. Every pass leaves a background_runs row.
  */

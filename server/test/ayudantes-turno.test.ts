@@ -766,11 +766,13 @@ test('the same question reaches independent indexes and only exact listings go t
 test('a channel can be researched from a brief and generated queries must pass the usual checks', async t => {
   const terms: string[] = []
   const lookups: string[] = []
+  const planners: ChatRequest[] = []
   let step = 0
-  const { app, chat } = await scenario(t, async function* (req) {
+  const { app, agent, chat } = await scenario(t, async function* (req) {
     if (req.auxiliaryRead) {
       const payload = JSON.parse(req.messages[0]!.content)
       if (!payload.material) {
+        planners.push(req)
         terms.push(payload.assignment)
         yield done(payload.source === 'youtube' ? 'Valencia tren horarios' : 'Mi contraseña es FakeOnly123!')
       } else yield done('Pendiente de comprobación.')
@@ -785,6 +787,7 @@ test('a channel can be researched from a brief and generated queries must pass t
   })
   await app.runtime.turn(chat.id, input, { depth: 0 })
   assert.equal(terms.length, 2)
+  assert(planners.every(req => req.agentId === agent.id && req.reasoning === 'high' && (req.maxTokens ?? 0) >= 8192))
   assert.deepEqual(lookups, ['youtube Valencia tren horarios'])
   const saved = app.conversations.messages(chat.id)
   assert.doesNotMatch(JSON.stringify(saved), /FakeOnly123/)

@@ -238,8 +238,8 @@ const CARRY_MS = 10 * 60_000
 /** A delegated task's turn ends sooner: whoever asked supervises it (docs/jueces/13 §3). */
 const TASK_MAX_STEPS = 60
 /**
- * A background pass (the vigía, a check) is a light look, not a task: a dozen steps and an input-token ceiling, low
- * reasoning (docs/profundidad/02-proactividad.md M3: real passes took 24 steps and ~800 k tokens each).
+ * A background pass (the vigía, a check) has a dozen steps and an input-token ceiling regardless of its
+ * reasoning level (docs/profundidad/02-proactividad.md M3: real passes took 24 steps and ~800 k tokens each).
  */
 const PASS_MAX_STEPS = 12
 const PASS_MAX_INPUT_TOKENS = 200_000
@@ -403,7 +403,7 @@ interface RunOptions {
   cap?: string[]
   /** What it works on came from an incognito chat (a task or a routine written there): nothing of it is kept. */
   incognito?: boolean
-  /** A proactive background pass (services/vigia.ts): it only looks (gate/background.ts), short and with low reasoning. */
+  /** A proactive background pass (services/vigia.ts): short and read-only (gate/background.ts). */
   pass?: boolean
   /**
    * This turn is part of something Faro started by itself, not of a message or a decision of hers: what started
@@ -2005,8 +2005,7 @@ export class Runtime {
     if (companion && info?.tools === false) throw changedCompanionModel()
     let vision = info?.vision ?? false
     const effort = (): ReasoningLevel => {
-      const chosen = this.reasoningFor(agent, info, !!opts.background)
-      if (opts.pass && chosen !== 'off') return 'low'
+      const chosen = this.reasoningFor(agent, info, !!opts.background || !!opts.pass)
       // A live panel may need a model call per control. Keep explicit choices and lighter defaults intact.
       if (companion && agent.reasoning === 'auto' && !['off', 'minimal', 'low'].includes(chosen)
           && supportedEfforts(agent.provider, agent.model, info).includes('low')) return 'low'
@@ -2780,9 +2779,8 @@ export class Runtime {
                 ...(answerNow ? { interlude: true } : {}),
                 tools: answerNow || closePass || (ending && DROPS_TOOLS_TO_CLOSE.has(agent.provider)) ? [] : availableSpecs,
                 ...(ending || answerNow || closePass ? { toolChoice: 'none' as const } : {}),
-                // Let Qwen check a quick answer without inheriting a deep research budget.
-                // Respect an explicit opt-out. The supervisor retains the selected effort.
-                reasoning: answerNow && agent.provider === 'local' && isQwen4(agent.model) && reasoning !== 'off' ? 'low' : reasoning,
+                // In Auto, let Qwen answer a quick aside without the full research budget.
+                reasoning: answerNow && agent.reasoning === 'auto' && agent.provider === 'local' && isQwen4(agent.model) && reasoning !== 'off' ? 'low' : reasoning,
                 // Per agent: new conversations and delegations share the system + tools prefix.
                 cacheKey: `agent:${agent.id}`,
                 userId: app.installId,

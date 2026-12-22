@@ -53,6 +53,8 @@ export interface ChatRequest {
   interactive?: boolean
   /** Set by the provider service only after recognizing the configured local server. */
   splashPriority?: 'foreground' | 'normal' | 'background'
+  /** The selected local model accepts reasoning_effort, including under an alias. Never serialized. */
+  localReasoning?: boolean
   /** Short conversational aside while the current job is still being supervised. */
   interlude?: boolean
   /** A read-only helper stays within the parent turn's accounting and cancellation scope. */

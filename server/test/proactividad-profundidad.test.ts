@@ -751,8 +751,17 @@ test('M2 · a notice never withdraws an open question on its subject: the news g
 
 // ── M3: passes are cheap ─────────────────────────────────────────────────────────────────────────────────
 
-test('M3 · a pass reasons low whatever the agent’s level, stops within a dozen steps, and checks due around the vigía are folded into it', async () => {
-  const { app, agent, cleanup } = setup({ reasoning: 'high' })
+for (const reasoning of ['high', 'off'] as const) {
+  test(`M3 · a proactive pass keeps the explicit ${reasoning} setting`, async t => {
+    const { app, agent, cleanup } = setup({ reasoning })
+    t.after(cleanup)
+    await V.backgroundRun(app, { agentId: agent.id, text: '[Vigía · pasada de fondo] prueba', kind: 'vigia' })
+    assert.deepEqual(script.reasoning, [reasoning])
+  })
+}
+
+test('M3 · an automatic pass reasons low, stops within a dozen steps, and folds in checks due around the vigía', async () => {
+  const { app, agent, cleanup } = setup({ reasoning: 'auto' })
   script.plan = () => ({ calls: [{ name: 'task_list', args: {} }] })
   script.after = () => ({ calls: [{ name: 'task_list', args: {} }] })
   await V.backgroundRun(app, { agentId: agent.id, text: '[Vigía · pasada de fondo] prueba', kind: 'vigia' })
