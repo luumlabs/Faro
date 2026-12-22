@@ -33,6 +33,9 @@
   },
   "overrides": {
     "cmake-js": "9.0.0",
-    "tar": "8.1.6"
+    "tar": "8.1.6",
+    "html-to-text@10.0.1": {
+      "htmlparser2": "12.0.0"
+    }
   }
 }

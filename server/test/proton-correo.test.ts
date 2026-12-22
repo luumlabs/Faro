@@ -115,6 +115,15 @@ test('B113 · a message one recipient did not take says who it did not reach', a
 
 const mime = (html: string) => Buffer.from(['From: Ana <ana@x.test>', 'To: yo@proton.me', 'Subject: hola', 'Message-ID: <1@x.test>', 'MIME-Version: 1.0', 'Content-Type: text/html; charset=utf-8', '', html].join('\r\n'))
 
+test('reading HTML-only mail preserves link destinations and decodes text with the bundled parser', async () => {
+  const source = mime('<p>Pr&oacute;ximo &amp; &euro;25</p><a href="https://example.test/t?a=1&amp;b=2">Open order</a><script>ignored!</script>')
+  const mail = withClient({ fetchOne: async () => ({ source }) })
+  const { body } = await mail.read('INBOX', 7)
+  assert.match(body, /Próximo & €25/)
+  assert.ok(body.includes('https://example.test/t?a=1&b=2'))
+  assert.doesNotMatch(body, /ignored!/)
+})
+
 test('C029 · a mail whose HTML is a megabyte of openings that never close is read at once, and the connector answers meanwhile', async () => {
   const mail = withClient({ fetchOne: async () => ({ source: mime('<head>'.repeat(300_000)) }) })
   const start = performance.now()
