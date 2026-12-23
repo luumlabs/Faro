@@ -68,6 +68,9 @@ import { sanitizeInput, type RemoteInput } from './remote-input.ts'
  * {type: 'viewport', sessionKey, width, height} the phone's page size (0 × 0: the window's own size again). The
  * desktop answers taps with {type: 'focus', sessionKey, editable, kind} so the phone can raise its keyboard.
  *
+ * Windows that wait. {type: 'awaiting', sessions} is every conversation with a step waiting for the person's yes, whole each
+ * time it changes and on every connection: the desktop, which keeps few windows, closes theirs last.
+ *
  * Pop-ups. A page's pop-up («Sign in with Google») is a hidden window of the same conversation, and while it is open
  * it is the page every operation, frame and input above is about; nothing here chooses between them. A frame of one
  * carries {popup: {opener: host}} and a frame of a page whose pop-up Faro refused {popup: {refused: true}}
@@ -187,6 +190,8 @@ export class BrowserBridge {
   holdWaitMs = 75_000
   /** The delegated task whose turn runs in a conversation right now, if any (services/handoff.ts wires the runtime's). */
   taskOf: (sessionKey: string) => string | undefined = () => undefined
+  /** The conversations with a step that waits for the person's yes (services/handoff.ts wires it). */
+  awaiting: () => string[] = () => []
 
   onConnect(hook: () => void) {
     this.connectHooks.push(hook)
@@ -700,6 +705,7 @@ export class BrowserBridge {
     })
     // Only now can the desktop's answers reach a waiting call.
     for (const [sessionKey, drive] of this.watched) this.tellWatch(sessionKey, true, drive)
+    this.tellAwaiting()
     for (const hook of this.connectHooks) hook()
   }
 
@@ -773,6 +779,11 @@ export class BrowserBridge {
   }
   private tellWatch(sessionKey: string, on: boolean, drive: boolean, again = false) {
     if (this.connected) this.socket!.send(JSON.stringify({ type: 'watch', sessionKey, on, drive: on && drive, ...(again ? { again: true } : {}) }))
+  }
+
+  /** Which windows the desktop closes last: said when a step begins or stops waiting for a yes (app.ts). */
+  tellAwaiting() {
+    if (this.connected) this.socket!.send(JSON.stringify({ type: 'awaiting', sessions: this.awaiting() }))
   }
 }
 

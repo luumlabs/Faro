@@ -675,6 +675,8 @@ export class AgentBrowser {
   private watched = new Set<string>()
   /** …and those driven from a live view. */
   private driven = new Set<string>()
+  /** Conversations with a step that waits for the person's yes (the server's list, whole each time). */
+  private awaiting = new Set<string>()
   /** The files its pages handed over (agent-downloads.ts), from the first one. */
   private handed?: Downloads
   /** The document each window was on, and the inputs it had been sent, when it was last waited for (settle). */
@@ -777,6 +779,7 @@ export class AgentBrowser {
       // Connected (again): the first control snapshot carries held windows and pending terminal receipts.
       if (msg.type === 'ready') return this.resync()
       if (msg.type === 'watch') return this.watch(String(msg.sessionKey), !!msg.on, msg.drive === true, msg.again === true)
+      if (msg.type === 'awaiting') return void (this.awaiting = new Set(msg.sessions))
       if (msg.type === 'input') return this.input(String(msg.sessionKey), msg.events, msg)
       if (msg.type === 'viewport') return this.viewport(String(msg.sessionKey), clampViewport(msg.width, msg.height), msg)
       if (!msg.id) return
@@ -827,13 +830,16 @@ export class AgentBrowser {
     const now = Date.now()
     for (const [key, s] of this.sessions) {
       if (s.win.isDestroyed()) this.sessions.delete(key)
-      else if (!s.watched && s.control === 'agent' && now - s.lastUsed > (this.sessions.size < MAX_WINDOWS ? ROOMY_IDLE_MS : IDLE_MS)) {
-        clearInterval(s.frameTimer)
-        this.rememberClosed(key, s)
-        this.destroy(s)
-        this.sessions.delete(key)
-      }
+      else if (!s.watched && s.control === 'agent' && !this.awaiting.has(key) && now - s.lastUsed > (this.sessions.size < MAX_WINDOWS ? ROOMY_IDLE_MS : IDLE_MS)) this.retire(key, s)
     }
+  }
+
+  /** Faro closes a window nobody uses; its page is remembered, to open it again (rememberClosed). */
+  private retire(key: string, s: Session) {
+    clearInterval(s.frameTimer)
+    this.rememberClosed(key, s)
+    this.destroy(s)
+    this.sessions.delete(key)
   }
 
   /** Faro closes a conversation's browser: its own window and, with it, a pop-up in front of it. */
@@ -1070,13 +1076,10 @@ export class AgentBrowser {
       this.sessions.delete(key)
     }
     if (this.sessions.size >= MAX_WINDOWS) {
-      const oldest = [...this.sessions.entries()].filter(([, x]) => !x.watched && x.control === 'agent').sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0]
-      if (oldest) {
-        clearInterval(oldest[1].frameTimer)
-        this.rememberClosed(oldest[0], oldest[1])
-        this.destroy(oldest[1])
-        this.sessions.delete(oldest[0])
-      }
+      // One whose step waits for a yes goes last: its page can be opened again, what was filled in on it cannot.
+      const waits = (of: string) => Number(this.awaiting.has(of))
+      const [oldest] = [...this.sessions].filter(([, x]) => !x.watched && x.control === 'agent').sort(([a, x], [b, y]) => waits(a) - waits(b) || x.lastUsed - y.lastUsed)
+      if (oldest) this.retire(...oldest)
     }
     const win = new BrowserWindow({
       show: false,

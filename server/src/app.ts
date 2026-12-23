@@ -320,6 +320,7 @@ export class App {
       if (e.type === 'settings.updated') this.approvals.retirePrompts()
       if (e.type === 'settings.updated' || e.type === 'providers.updated' || e.type === 'agent.updated') recheckCompanionDestinations(this)
       if (e.type === 'power.updated' || e.type === 'computer.control') companionPowerChanged(this)
+      if (e.type === 'approval.created' || e.type === 'approval.decided') this.bridge.tellAwaiting()
       if (e.type !== 'run.finished' || typeof e.conversationId !== 'string') return
       try {
         this.memory.settleTurn(e.conversationId)

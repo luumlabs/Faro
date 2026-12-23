@@ -770,6 +770,21 @@ test('a pop-up goes with its conversation: the idle sweep, a page that is destro
  assert.equal(browser.sessions.has('fixture'),false);assert.equal(browser.closed.get('fixture').url,'https://example.com/');
 });
 
+test('the window of a conversation with a step that waits for a yes is the last one closed, for being idle or to make room', async () => {
+ const {browser,socket,session:s}=await fresh();s.lastUsed=0;
+ await socket.receive({type:'awaiting',sessions:['fixture']});
+ browser.reap();assert.equal(browser.sessions.get('fixture'),s,'its page opens again by itself; what was filled in on it does not');
+ for(let i=1;i<=5;i++)browser.session(`c${i}`,'synthetic').lastUsed=Date.now()-1000+i;
+ // Six windows, and a seventh: another one gives its place, though it was used later.
+ browser.session('c6','synthetic');assert.deepEqual([...browser.sessions.keys()],['fixture','c2','c3','c4','c5','c6']);
+ // Every one of them waits: the one unused for longest, as always.
+ await socket.receive({type:'awaiting',sessions:['fixture','c2','c3','c4','c5','c6']});
+ browser.session('c7','synthetic');assert.deepEqual([...browser.sessions.keys()],['c2','c3','c4','c5','c6','c7']);
+ // Answered: it is a window like the others again.
+ browser.sessions.get('c2').lastUsed=0;browser.reap();assert.ok(browser.sessions.has('c2'));
+ await socket.receive({type:'awaiting',sessions:[]});browser.reap();assert.equal(browser.sessions.has('c2'),false);
+});
+
 // ── What the Cofre wrote is Faro's to know, not the page's to say ──
 
 test('the secret the Cofre wrote is kept for its document: taken out of whatever the agent is given of the page, and the page is pictured again only once no frame says it, asked apart from the page', async () => {

@@ -87,6 +87,7 @@ export function wireHandoffs(app: App) {
   // older embeddings wire this without delegated tasks: nothing waits for a window there.
   const dispatch = (app as Partial<Pick<App, 'dispatch'>>).dispatch
   app.bridge.taskOf = (sessionKey) => app.runtime.taskIn?.(sessionKey)
+  app.bridge.awaiting = () => app.db.all<{ id: string }>("SELECT DISTINCT conversation_id AS id FROM approvals WHERE status = 'pending' AND conversation_id IS NOT NULL").map((r) => r.id)
   app.bridge.onControlChange?.(() => {
     publishHandoffsUpdated(app)
   })

@@ -115,7 +115,7 @@ test('after Stop nothing more is sent to the desktop, whether or not she holds t
   const why = new AbortController()
   why.abort(new Error('Detenido por ella'))
   await assert.rejects(bridge.call('type', { sessionKey: 'cnv_stop', ref: 'e4', text: 'x' }, { signal: why.signal }), /Detenido por ella/)
-  assert.deepEqual(desktop.sent.map((m) => `${m.op}:${m.params.ref}`), ['click:e1'], 'nothing after the first click was sent')
+  assert.deepEqual(desktop.sent.filter((m) => m.op).map((m) => `${m.op}:${m.params.ref}`), ['click:e1'], 'nothing after the first click was sent')
   // The window in her hands: the same.
   desktop.emit('message', JSON.stringify({ type: 'control', sessionKey: 'cnv_stop2', holder: 'person', controlId: desktop.controlId }))
   await assert.rejects(bridge.call('click', { sessionKey: 'cnv_stop2', ref: 'e5' }, { signal: stop.signal }))

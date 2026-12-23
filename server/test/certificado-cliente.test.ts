@@ -99,6 +99,20 @@ test('a card that expires without her answer is a no for the desktop', async (t)
   assert.deepEqual(desktop.answers(), [{ id: 'cert_late', allow: false }])
 })
 
+test('while a card waits for an answer the desktop knows whose window it is, also one that connects meanwhile', async (t) => {
+  const { app, conversation, desktop } = fixture(t)
+  const awaiting = (who: FakeDesktop) => who.sent.filter((m) => m.type === 'awaiting').map((m) => m.sessions)
+  assert.deepEqual(awaiting(desktop), [[]])
+  desktop.ask(conversation.id)
+  await until(() => app.approvals.list('pending').length === 1)
+  assert.deepEqual(awaiting(desktop).at(-1), [conversation.id])
+  const again = new FakeDesktop()
+  app.bridge.attach(again as any)
+  assert.deepEqual(awaiting(again), [[conversation.id]])
+  app.approvals.decide(app.approvals.list('pending')[0]!.id, 'approve', { by: 'desktop', strong: false })
+  assert.deepEqual(awaiting(again).at(-1), [])
+})
+
 test('in Autonomous a website cannot open a certificate prompt or pick an identity', async t => {
   const { app, conversation, desktop } = fixture(t)
   app.db.setSetting('autonomy', 'auto')
