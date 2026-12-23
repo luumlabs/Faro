@@ -65,15 +65,6 @@ const STATIC: Tool[] = [...coreTools, readSections, parallelWork, ...conversatio
 
 export { pluginTier }
 
-// Reserve the old identifiers. A restored turn or an identically named extension cannot revive them.
-const retired = new Set([
-  'agent_directory', 'agent_ask', 'agent_collaborate', 'agent_collaboration_status',
-  'agent_task_create', 'agent_message', 'agent_task_status', 'agent_task_cancel',
-  'agent_task_update', 'agent_artifact_read', 'agent_handoff', 'agent_grant_request',
-  'board_create', 'board_post', 'board_read',
-])
-export const isCommsTool = (name: string) => retired.has(name)
-
 /**
  * What a plugin or a connector answers is its own text, never one of Faro's receipts. The line she reads in the
  * conversation tells those receipts apart by how they begin («Le pedí permiso a tu persona para…», «Tu persona dijo
@@ -317,8 +308,7 @@ export function baseGroups(app: Pick<App, 'host' | 'realHome'>): Set<string> {
 export function toolsFor(app: App, agent: Agent): Tool[] {
   const disabled = new Set(app.db.setting<string[]>('capabilities.disabled', []))
   const groups = new Set(agent.tools.filter((g) => !disabled.has(g)))
-  // Solo Faro: inter-agent communication tools are retired (single-agent architecture).
-  const available = [...STATIC, ...pluginTools(app), ...mcpTools(app, agent)].filter((t) => groups.has(t.group) && !isCommsTool(t.name) && baseHas(app, t) && !(app.realMac === false && onTheMac(t)) && !(app.realHome === false && inTheHome(t))
+  const available = [...STATIC, ...pluginTools(app), ...mcpTools(app, agent)].filter((t) => groups.has(t.group) && baseHas(app, t) && !(app.realMac === false && onTheMac(t)) && !(app.realHome === false && inTheHome(t))
     // Setting Proton up (installing on her Mac, her mailbox's password) is the main agent's;
     // and so is connecting a model provider.
     && !((t.name === 'proton_connect' || t.name === 'provider_connect') && agent.role !== 'main'))
@@ -335,7 +325,6 @@ export function toolsFor(app: App, agent: Agent): Tool[] {
  * Conexiones, or unknown. Said plainly, so the agent says so instead of going around it.
  */
 export function missingToolNote(app: App, agent: Agent, name: string, tool: Pick<Tool, 'name' | 'group'> | undefined = STATIC.find((t) => t.name === name)): string {
-  if (isCommsTool(name) || name === 'agent_create') return `La herramienta ${name} no está disponible en Faro. Continúa con tus herramientas actuales.`
   if (name.startsWith('plugin__') && !localSandboxAvailable()) return sandboxMissing()
   if (!tool) return `La herramienta ${name} no existe.`
   // What this base does not have at all, first and said as it is: the agent says so instead of looking for a way round,
@@ -358,7 +347,6 @@ export function missingToolNote(app: App, agent: Agent, name: string, tool: Pick
  */
 export function switchedOffNote(app: App, agent: Agent, tool: Pick<Tool, 'name' | 'group'>): string | undefined {
   const disabled = new Set(app.db.setting<string[]>('capabilities.disabled', []))
-  if (isCommsTool(tool.name) || tool.name === 'agent_create') return missingToolNote(app, agent, tool.name, tool)
   // An agent that is not a team member's row (a stand-in) has no groups to compare: only her switch counts.
   const had = agent.tools ?? []
   let now = { ...agent, tools: had }

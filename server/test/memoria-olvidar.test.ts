@@ -250,7 +250,7 @@ test('«Olvida lo del tiroides… en ningún sitio» with no memory: Faro does i
   assert.doesNotMatch(said.split('<contexto>')[1] ?? '', /tiroid|levotirox/i, 'the note never repeats it')
   // Nothing of it was searched again, passed on, or planned.
   assert.match(refused[0]!, /Ya está olvidado/)
-  assert.match(refused[1]!, /agent_message no está disponible/)
+  assert.match(refused[1]!, /agent_message no existe/)
   assert.match(refused[2]!, /No: tu persona acaba de pedir que esto se olvide/)
   assert.equal(app.db.get("SELECT COUNT(*) AS n FROM checks WHERE status = 'pending'")!.n, 0)
   // The chat title Faro wrote is neutral; what was in hand about it went, reworded or not, and only that.
