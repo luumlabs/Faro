@@ -40,7 +40,7 @@ import type { App as AppT } from '../src/app.ts'
 import type { Tool } from '../src/tools/types.ts'
 import type { Action } from '../src/gate/policy.ts'
 
-type Reply = { text?: string; calls?: { name: string; args: unknown }[]; hold?: Promise<unknown> }
+type Reply = { text?: string; calls?: { name: string; args: unknown }[]; hold?: Promise<unknown>; read?: number }
 let script: (req: ChatRequest, n: number) => Reply = () => ({ text: 'ok' })
 let summarize: (req: ChatRequest) => string = () => 'Qué se hace: el trabajo.\nEstado: en marcha.'
 /** The model's own requests, and the ones that ask for a summary. */
@@ -75,12 +75,12 @@ PROVIDERS.push({
     yield {
       type: 'done',
       finishReason: r.calls?.length ? 'tool_calls' : 'stop',
-      usage: { input: 10, output: 1, cachedInput: 0 },
+      usage: { input: r.read ?? 10, output: 1, cachedInput: 0 },
       message: { role: 'assistant', content: r.text ?? '', toolCalls: r.calls?.map((c, i) => ({ id: `c${k}_${i}`, name: c.name, arguments: JSON.stringify(c.args) })) },
     }
   },
   async models() {
-    return [{ id: 'm', tools: true, vision: false }]
+    return [{ id: 'm', tools: true, vision: false }, ...[32, 64, 128, 1000].map((k) => ({ id: `m${k}`, tools: true, vision: false, context: k * 1000 }))]
   },
 })
 
@@ -140,12 +140,49 @@ test('a conversation sends 150 000 tokens of itself unless she says otherwise, a
   assert.equal(CONTEXT_BUDGET_TOKENS, 150_000)
   assert.equal(contextBudget(app, undefined), 150_000, 'a model whose window is not known')
   assert.equal(contextBudget(app, { context: 1_000_000 }), 150_000)
-  assert.equal(contextBudget(app, { context: 200_000 }), 120_000, 'room is left for its instructions, its tools and its answer')
-  assert.equal(contextBudget(app, { context: 32_000 }), 19_200)
-  assert.equal(contextBudget(app, { context: 4_000 }), 8_000, 'never under the least she may set')
+  assert.equal(contextBudget(app, { context: 200_000 }, 30_000), 119_000, 'room is left for its instructions, its tools and its answer')
+  assert.equal(contextBudget(app, { context: 64_000 }, 30_000), 23_800)
+  assert.equal(contextBudget(app, { context: 32_000 }, 30_000), 8_000, 'never under the least she may set')
   app.db.setSetting('context.budgetTokens', 60_000)
-  assert.equal(contextBudget(app, { context: 1_000_000 }), 60_000, 'her setting')
-  assert.equal(contextBudget(app, { context: 32_000 }), 19_200)
+  assert.equal(contextBudget(app, { context: 1_000_000 }, 30_000), 60_000, 'her setting')
+  assert.equal(contextBudget(app, { context: 64_000 }, 30_000), 23_800)
+})
+
+/** A chat of so many thousand tokens, with every tool Faro has, for a model that reads `window` tokens at most and refuses more. */
+function longChat(tokens: number, model: string, window: number, perToken: number) {
+  const { app } = setup()
+  const agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-largo', model, reasoning: 'off' } as any)
+  const c = app.conversations.create(agent.id)
+  for (let i = 0; i < tokens / 0.25; i++) app.conversations.add(c.id, { role: i % 2 ? 'assistant' : 'user', content: `Mensaje ${i} ${'palabra '.repeat(124)}`, source: i % 2 ? 'agent' : 'mac' })
+  /** How far over the window each request went (0: it fitted). */
+  const over: number[] = []
+  const answer = (req: ChatRequest, reply: Reply): Reply => {
+    const chars = req.system.length + JSON.stringify(req.tools).length + req.messages.reduce((n, m) => n + m.content.length + (m.toolCalls ?? []).reduce((k, x) => k + x.arguments.length, 0), 0)
+    const read = Math.round(chars / perToken)
+    over.push(Math.max(0, read - window))
+    if (read > window) throw Object.assign(new Error(`This model's maximum context length is ${window} tokens`), { status: 400 })
+    return { ...reply, read }
+  }
+  return { app, id: c.id, over, answer }
+}
+
+for (const window of [64, 128]) test(`a long chat never sends a model of ${window} 000 tokens more than it can read, its instructions and its tools included`, async () => {
+  // Its words weigh more than counted, as they do in Spanish or in code: 3.3 characters to a token.
+  const f = longChat(140, `m${window}`, window * 1000, 3.3)
+  script = (req, n) => f.answer(req, n < 60 ? { text: 'palabra '.repeat(400), calls: [{ name: 'task_list', args: {} }] } : { text: 'Listo.' })
+  f.app.runtime.send(f.id, { text: 'Repasa la lista', source: 'mac' })
+  await until(() => !f.app.runtime.running().length, 20_000)
+  assert.equal(f.app.conversations.messages(f.id).at(-1)!.content, 'Listo.')
+  assert.deepEqual(f.over, Array(60).fill(0))
+})
+
+for (const [name, model, window] of [['one that reads 32 000 tokens', 'm32', 32_000], ['one whose window is not known', 'm', 40_000]] as const) test(`a long chat moved to a model that reads less, ${name}, is answered at once`, async () => {
+  const f = longChat(110, model, window, 4)
+  script = (req) => f.answer(req, { text: 'Aquí sigo.' })
+  f.app.runtime.send(f.id, { text: 'Hola otra vez', source: 'mac' })
+  await until(() => !f.app.runtime.running().length, 20_000)
+  assert.equal(f.app.conversations.messages(f.id).at(-1)!.content, 'Aquí sigo.')
+  assert.equal(f.over.at(-1), 0)
 })
 
 test('a summary the memory model cannot write is written by the agent\'s own; when neither can, the work goes on without waiting for it at every step', async (t) => {

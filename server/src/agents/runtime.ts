@@ -15,7 +15,7 @@ import { readRhythm, rhythmFacts, rhythmStep, writeRhythm } from './work-rhythm.
 import type { StoredFile } from '../services/attachments.ts'
 import { refsTaint, storedRefs } from '../services/refs.ts'
 import type { StoredRef } from '../../../shared/articles.ts'
-import type { ChatMessage, ImagePart, ModelInfo, ProviderConfig, ReasoningLevel, ToolCall, Usage } from '../providers/types.ts'
+import type { ChatMessage, ImagePart, ModelInfo, ProviderConfig, ReasoningLevel, ToolCall, ToolSpec, Usage } from '../providers/types.ts'
 import type { Tool, ToolContext, ToolQuestion, ToolResult } from '../tools/types.ts'
 import { toolResultMessage } from '../tools/types.ts'
 import { handsFor, recollect } from '../memory/recollect.ts'
@@ -261,16 +261,19 @@ const RECEIPT_KEEP_MS = 7 * 24 * 3_600_000
  * summarized every minute).
  */
 const TASK_CARRY_TOKENS = 16_000
-/** The share of a model's window its conversation may fill: the rest is its instructions, its tools and its answer. */
-const WINDOW_SHARE = 0.6
+/** The share its conversation may fill of what a model can read besides its instructions and tools: the rest is for its answer. */
+const WINDOW_SHARE = 0.7
+/** How many times in a row the older part of a conversation is folded for a request its model cannot read whole. */
+const FOLDS_TO_FIT = 3
 
 /**
  * How much of a conversation goes to the model before its older part is summarized: her setting, within what the model
- * can read (a model whose window is not known gets her setting as it is).
+ * can read besides its instructions and its tools (`fixed`, in tokens). A model whose window is not known gets her
+ * setting as it is.
  */
-export function contextBudget(app: App, info: Pick<ModelInfo, 'context'> | undefined): number {
+export function contextBudget(app: App, info: Pick<ModelInfo, 'context'> | undefined, fixed = 0): number {
   const hers = app.db.setting('context.budgetTokens', CONTEXT_BUDGET_TOKENS)
-  return info?.context ? Math.min(hers, Math.max(8000, Math.floor(info.context * WINDOW_SHARE))) : hers
+  return info?.context ? Math.min(hers, Math.max(8000, Math.round((info.context - fixed) * WINDOW_SHARE))) : hers
 }
 /** A reply cut by the output limit is continued this many times before the person is told. */
 const MAX_CONTINUATIONS = 2
@@ -612,6 +615,17 @@ function historyTokens(history: ChatMessage[]): number {
   return Math.ceil(chars / 4) + images * IMAGE_TOKENS
 }
 
+const specChars = new WeakMap<ToolSpec, number>()
+/** What goes with every request before the conversation: the instructions and the tools, counted as historyTokens counts. */
+function fixedTokens(system: string, tools: ToolSpec[]): number {
+  let chars = system.length
+  for (const t of tools) {
+    if (!specChars.has(t)) specChars.set(t, JSON.stringify(t).length)
+    chars += specChars.get(t)!
+  }
+  return Math.ceil(chars / 4)
+}
+
 /** What stored messages weigh for a model, counted as historyTokens counts what is sent. */
 function storedTokens(messages: Message[]): number {
   let chars = 0
@@ -745,6 +759,12 @@ export class Runtime {
    * (historyTokens): they go on with their big tool results cut until their history is shorter again (turn()).
    */
   private oversized = new Map<string, number>()
+  /**
+   * How much more a request weighs for each model than counted here (four characters to a token), by the last one it
+   * answered: another language or a page of code takes more. Never less: some engines report only what they had not
+   * read before.
+   */
+  private weighs = new Map<string, number>()
   private closing = false
   /** The rows that wait for her to resume Faro (hold). */
   private held = new Set<string>()
@@ -2500,10 +2520,19 @@ export class Runtime {
     const decodedPictures = new Map<string, Picture | null>()
     // The current observation goes to the next model step only. No media file, history row or socket carries it.
     let liveWindow: ChatMessage | undefined
+    const weight = () => this.weighs.get(`${agent.provider}/${agent.model}`) ?? 1
+    const fixed = () => fixedTokens(system, toolSpecs) * weight()
     const readHistory = async (interlude: boolean) => {
       keepTold()
-      const history = await app.conversations.providerHistory(conversation, vision, Infinity, agent.provider, interlude ? 'interlude' : 'work', decodedPictures, inViewRoom(contextBudget(app, info)))
+      const history = await app.conversations.providerHistory(conversation, vision, Infinity, agent.provider, interlude ? 'interlude' : 'work', decodedPictures, inViewRoom(contextBudget(app, info, fixed())))
       return liveWindow && !interlude ? [...history, liveWindow] : history
+    }
+    /** Folds the older part of the conversation into its summary, or all of it before a message. True when it did. */
+    const fold = async (before?: number): Promise<boolean> => {
+      const until = conversation.summaryUntil
+      await untilAborted(app.reflection.compact(conversationId, agent, privately || !!ctx.incognito, before).catch((e) => log.warn('compaction failed:', e.message)), signal)
+      conversation = app.conversations.get(conversationId)
+      return conversation.summaryUntil > until
     }
     const releaseProtection = () => releaseProtectedScope(ctx)
     signal.addEventListener('abort', releaseProtection, { once: true })
@@ -2676,10 +2705,7 @@ export class Runtime {
           const window = app.conversations.messages(conversationId, { afterSeq: conversation.summaryUntil, includeHidden: true })
           let begins = window.findIndex((m) => m.seq >= turnOf)
           while (begins > 0 && window[begins - 1]!.source === 'watch') begins--
-          if (begins > 0 && storedTokens(window.slice(0, begins)) > TASK_CARRY_TOKENS) {
-            await untilAborted(app.reflection.compact(conversationId, agent, privately || !!ctx.incognito, window[begins]!.seq).catch((e) => log.warn('compaction failed:', e.message)), signal)
-            conversation = app.conversations.get(conversationId)
-          }
+          if (begins > 0 && storedTokens(window.slice(0, begins)) > TASK_CARRY_TOKENS) await fold(window[begins]!.seq)
         }
         // A final answer may only use a snapshot that includes all completed helper results.
         helpers?.willRead()
@@ -2691,16 +2717,19 @@ export class Runtime {
         // review is near its budget. Keep the original transcript and all receipts.
         const closePass = !!opts.pass && passInput > PASS_MAX_INPUT_TOKENS && step === maxSteps - 1
         if (opts.pass && passInput > PASS_MAX_INPUT_TOKENS / 2) history = withSmallToolResults(history, 16_000)
-        const budget = contextBudget(app, info)
-        let tokens = historyTokens(history)
+        const budget = contextBudget(app, info, fixed())
+        let tokens = historyTokens(history) * weight()
         // A provider can fill its window before our estimate reaches the configured budget.
         if (windowFull) this.oversized.set(conversationId, tokens)
         if (tokens > budget || windowFull) {
           windowFull = false
-          await untilAborted(app.reflection.compact(conversationId, agent, privately || !!ctx.incognito).catch((e) => log.warn('compaction failed:', e.message)), signal)
-          conversation = app.conversations.get(conversationId)
-          history = await readHistory(answerNow)
-          tokens = historyTokens(history)
+          const fits = () => !info?.context || fixed() + tokens < info.context
+          // Once is enough but for a chat that comes from a model that could read much more.
+          for (let folds = 0; folds < (fits() ? 1 : FOLDS_TO_FIT) && await fold(); folds++) {
+            history = await readHistory(answerNow)
+            tokens = historyTokens(history) * weight()
+          }
+          if (!fits()) this.oversized.set(conversationId, tokens)
         } else if (tokens > budget * 0.7) app.reflection.compactSoon(conversationId, agent, privately || !!ctx.incognito)
 
         // A conversation whose model once refused a request for being too long goes on with its big results cut,
@@ -2729,8 +2758,10 @@ export class Runtime {
         // A request refused as too long without naming the context, being tried again with its big results cut: how
         // long its history was, to go on cut only if that try answers.
         let cutOnTrial: number | undefined
-        // Already ran an emergency compaction after a 400 context-too-long on this step.
-        let compactedOn400 = false
+        // How many times the conversation was folded for this step because its model refused it as too long.
+        let folds = 0
+        // What this request weighs as counted here, to compare with what its model says it read.
+        let counted = 0
         // This request was already tried once without the pictures its provider refused (A030).
         let picturesOut = false
         let staleFrames = 0
@@ -2757,6 +2788,7 @@ export class Runtime {
             // The monitor never enters the reusable history, summaries, receipts or local media store.
             // A mac_ui picture is authoritative for its own coordinate space and takes precedence.
             const messages = answerNow ? conversationOnly(history, interludeStatus()) : hinted ?? history
+            counted = answerNow || closePass ? 0 : fixedTokens(system, availableSpecs) + historyTokens(messages)
             const monitorContext = companion && !answerNow && !picturesOut && staleFrames < 2 && !liveWindow &&
               tools.some(t => t.name === 'mac_ui') ? () => {
                 companionGuard?.()
@@ -2883,14 +2915,10 @@ export class Runtime {
               attempt = 0
               continue
             }
-            // Already cut (or no large tool results to trim) yet provider still rejected with context-too-long: compact once.
-            if (contextTooLong(e) && !compactedOn400) {
-              compactedOn400 = true
-              log.warn(`${label} still refused ${conversationId} as too long after trimming: compacting history once`)
-              const beforeUntil = conversation.summaryUntil
-              await untilAborted(app.reflection.compact(conversationId, agent, privately || !!ctx.incognito).catch((err) => log.warn('compaction on 400 failed:', err.message)), signal)
-              conversation = app.conversations.get(conversationId)
-              if (conversation.summaryUntil > beforeUntil) {
+            // Already cut (or with nothing big to cut) and still too long: its older part is folded until it fits.
+            if (contextTooLong(e) && folds++ < FOLDS_TO_FIT) {
+              log.warn(`${label} still refused ${conversationId} as too long: folding its older part`)
+              if (await fold()) {
                 history = await readHistory(answerNow)
                 if (this.oversized.has(conversationId)) history = withSmallToolResults(history)
                 messageId = id('msg')
@@ -2991,6 +3019,7 @@ export class Runtime {
 
         windowFull = result.finishReason === 'model_context_window_exceeded'
         const { usage } = result
+        if (counted && usage.input > 0) this.weighs.set(`${agent.provider}/${agent.model}`, Math.min(4, Math.max(1, usage.input / counted)))
         let { message } = result
         if (closePass && message.toolCalls?.length) throw new PassCeiling(step + 1)
         if ((ending || answerNow) && message.toolCalls?.length) {
