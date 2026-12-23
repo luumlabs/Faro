@@ -1,11 +1,13 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { createServer, type ServerResponse } from 'node:http'
 import { once } from 'node:events'
 import { cpSync, mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import { App } from '../src/app.ts'
 import { McpCallBlocked } from '../src/services/mcp.ts'
 import { PROVIDERS } from '../src/providers/catalog.ts'
@@ -502,6 +504,39 @@ test('un conector que falló al conectar se reintenta solo, también cuando se l
   await (app.mcp as any).connections.get(id).client.close()
   await delay(150)
   assert.equal(app.mcp.servers()[0]!.connected, false)
+})
+
+test('switching a connector off ends all of it, also the server behind a script that does not pass the end on', { skip: process.platform !== 'darwin' && 'its box is the one of a Mac' }, async t => {
+  const { app } = await fixture(t)
+  // Like many real ones, it goes on when its stdin ends; its one tool says which process it is.
+  const server = `setInterval(() => 0, 1000)
+    let rest = ""
+    process.stdin.on("data", (d) => {
+      const lines = (rest + d).split("\\n")
+      rest = lines.pop()
+      for (const m of lines.map((l) => JSON.parse(l))) if (m.id !== undefined) console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result:
+        m.method === "initialize" ? { protocolVersion: m.params.protocolVersion, serverInfo: { name: "fixture", version: "1" }, capabilities: { tools: {} } }
+        : m.method === "tools/list" ? { tools: [{ name: "probe", inputSchema: { type: "object" } }] }
+        : { content: [{ type: "text", text: String(process.pid) }] } }))
+    })`
+  const { id, state } = (await app.mcp.add({ name: 'Behind a script', transport: 'stdio', command: '/bin/sh', args: ['-c', `"${process.execPath}" -e '${server}'; true`] }))!
+  assert.equal(state, 'ready')
+  const pid = Number((await app.mcp.call(app.mcp.tools()[0]!, {})).text)
+  const running = () => { try { return process.kill(pid, 0) } catch { return false } }
+  t.after(() => { if (running()) process.kill(pid, 'SIGKILL') })
+  assert.ok(pid > 0 && running())
+  await app.mcp.setEnabled(id, false)
+  assert.equal(running(), false)
+})
+
+test('a connector whose program finds no more files to open says so, and nothing else fails with it', async () => {
+  const start = `import { openSync } from 'node:fs'
+    import { ConnectorProgram } from '${new URL('../src/services/connector-program.ts', import.meta.url)}'
+    const program = new ConnectorProgram({ command: '/bin/cat', args: [], env: {} })
+    try { for (;;) openSync('/dev/null') } catch {}
+    await program.start().catch((e) => console.log(e.code))`
+  const { stdout } = await promisify(execFile)('/bin/sh', ['-c', 'ulimit -n 256 && exec "$0" --input-type=module -e "$1"', process.execPath, start])
+  assert.equal(stdout, 'EMFILE\n')
 })
 
 test('P1.3 · the connector card tells ready from connected-without-tools, sign-in needed, error and switched off', async t => {

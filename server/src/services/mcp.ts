@@ -3,8 +3,7 @@ import { isMetadataHost } from './metadata-host.ts'
 import { defaultDataDir } from '../host-paths.ts'
 import { bankConnector, moneyConnector } from './mcp-money.ts'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioClientTransport, getDefaultEnvironment, type StdioServerParameters } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { CONFIGURE } from '../../mcp/proton/src/configuration.ts'
+import { getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { auth, UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
@@ -23,6 +22,7 @@ import { say } from '../i18n/index.ts'
 import { noteConnector } from './health.ts'
 import { frozenResolution } from './pins.ts'
 import { keylessLaunch, PRELOAD_DIR, splitEnvironment, STAYS_IN_ENVIRONMENT } from './connector-keys.ts'
+import { ConnectorProgram } from './connector-program.ts'
 import { portableSchema } from '../tools/portable-schema.ts'
 import { spawn as spawnProcess } from 'node:child_process'
 import researched from './connectors.json' with { type: 'json' }
@@ -392,25 +392,6 @@ function toConfig(r: any): McpServerConfig {
   }
 }
 
-/**
- * A process that gets its configuration as the first line on its stdin, before MCP starts (the bundled Proton
- * connector: server/mcp/proton/src/configuration.ts). Its secrets never go in its environment, which any process of
- * the same user can read (sysctl KERN_PROCARGS2), the connector and terminal boxes included.
- */
-export class ConfiguredStdio extends StdioClientTransport {
-  private configuration: Record<string, string>
-
-  constructor(params: StdioServerParameters, configuration: Record<string, string>) {
-    super(params)
-    this.configuration = configuration
-  }
-
-  override async start() {
-    await super.start()
-    await this.send({ jsonrpc: '2.0', method: CONFIGURE, params: this.configuration })
-  }
-}
-
 function callbackPort(catalogId?: string | null) {
   const entry = process.platform === 'linux' && researched.find(e => e.id === catalogId)
   return entry && 'callbackPort' in entry ? entry.callbackPort : undefined
@@ -728,7 +709,7 @@ export class McpHub {
         const keys = bundledProton || Object.keys(secret.env ?? {}).length > 0
         const resolved = this.runtimes ? await this.runtimes.command(cfg.command!, cfg.args, { keys }) : { command: cfg.command!, args: cfg.args }
         // The bundled process receives configuration from the Proton setup, never caller-supplied environment variables,
-        // and on its stdin (ConfiguredStdio), never in its environment.
+        // and on its stdin (connector-program.ts), never in its environment.
         let configuration = bundledProton ? await this.protonEnvironment!() : undefined
         if (!current()) return
         let launch = resolved
@@ -766,8 +747,7 @@ export class McpHub {
         }
         if (!current()) return
         const spawn = this.stdioSpawn(cfg, launch, { ...environment, ...added }, bundledProton)
-        const params: StdioServerParameters = { command: spawn.command, args: spawn.args, env: spawn.env, cwd: spawn.cwd, stderr: port ? 'pipe' : 'ignore' }
-        const transport = configuration ? new ConfiguredStdio(params, configuration) : new StdioClientTransport(params)
+        const transport = new ConnectorProgram({ ...spawn, stderr: !!port }, configuration)
         if (port && transport.stderr) {
           watchCallbackStatus(transport.stderr, port, () => {
             if (!current()) return

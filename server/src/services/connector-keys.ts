@@ -6,7 +6,7 @@ import { parseJson } from '../util.ts'
  * The keys she types for a connector of the gallery (a token, an API key, an OAuth client secret) never go in the
  * environment its process is started with: any process of the same user can read that (sysctl KERN_PROCARGS2), the
  * boxes included, and no Seatbelt rule closes it. They travel as the first line on the connector's stdin
- * (ConfiguredStdio in mcp.ts) and a preload sets them inside the process, before the connector's code loads:
+ * (connector-program.ts) and a preload sets them inside the process, before the connector's code loads:
  *
  *   - npx connectors: Faro installs the pinned package into the connector's own box folder (npm, with no keys) and
  *     runs its bin with Node directly, `node --require connector-preload/keys.cjs <bin>`. Never through npx: npx and

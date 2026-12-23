@@ -1168,7 +1168,7 @@ export class ProtonSetup {
 
   /**
    * Configuration for the bundled connector, from the Keychain and the products the person chose. It goes on the
-   * connector's stdin, never in its environment (ConfiguredStdio in mcp.ts).
+   * connector's stdin, never in its environment (connector-program.ts).
    */
   async connectorEnv(): Promise<Record<string, string>> {
     const s = this.settings()
