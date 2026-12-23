@@ -224,7 +224,7 @@ test('one ordinary search starts both channels before either resolves and stores
     if (started.length === 2) allStarted.resolve()
     await allStarted.promise
     const items = req.channel === 'web'
-      ? [listing(alias), listing(glacier), listing('https://survey.example/second'), listing('https://survey.example/third'), listing(discarded)]
+      ? [listing(alias), { ...listing(glacier), published: '2026-03-10T08:00:00.000Z' }, listing('https://survey.example/second'), listing('https://survey.example/third'), listing(discarded)]
       : [listing(withheld, 'Baking brioche', 'How to weigh flour.'), listing(thread, 'Alto Glacier', 'An unverified pointer: https://unsafe.example/unconfirmed')]
     return { channel:req.channel, action:req.action, status:'ok', items }
   })
@@ -235,7 +235,7 @@ test('one ordinary search starts both channels before either resolves and stores
   const urls = [glacier, 'https://survey.example/second', 'https://survey.example/third', thread]
   assert.deepEqual(receipt!.meta?.searchUrls, urls)
   assert.deepEqual(publicMessage(receipt!).researchSources?.map(s => s.url), urls)
-  assert.match(receipt!.content, /Resultado del índice/)
+  assert.match(receipt!.content, /Resultado del índice · 2026-03-10\n/)
   assert(!receipt!.content.includes(withheld) && !receipt!.content.includes(discarded))
   assert.match(receipt!.content, /Reddit: 1 hilo\./)
 })

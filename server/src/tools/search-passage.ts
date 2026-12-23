@@ -1,7 +1,9 @@
 const stop = new Set('the and what with from does can how for que por para con como una las los del documentacion documentation'.split(' '))
 // Keep offsets in the original page. These equivalents affect passage scoring only.
 const equivalents: Record<string, string> = { busqueda: 'search', binario: 'binary', binaria: 'binary', cambio: 'change', historial: 'history', ventana: 'window', ventanas: 'windows' }
-const words = (s: string) => (s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map(word => equivalents[word] ?? word)
+/** The words of a text without accents, capitals or signs. */
+export const plainWords = (s: string): string[] => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+const words = (s: string) => plainWords(s).map(word => equivalents[word] ?? word)
 
 const queryTerms = (query: string) => [...new Set(words(query.slice(0, 900)))].filter(w => w.length >= 3 && !stop.has(w)).slice(0, 14)
 
@@ -9,6 +11,20 @@ const queryTerms = (query: string) => [...new Set(words(query.slice(0, 900)))].f
 export function matchedPassageTerms(query: string, text: string): Set<string> {
   const have = new Set(words(text))
   return new Set(queryTerms(query).filter(word => have.has(word)))
+}
+
+/** How much of a question a text covers, from 0 to 1, by the phrasing it answers best. A text is read once for all of them. */
+export function questionCoverage(phrasings: readonly string[]) {
+  const asked = phrasings.map(phrasing => ({ phrasing, terms: queryTerms(phrasing) })).filter(q => q.terms.length)
+  return (text: string): { share: number; phrasing: string } => {
+    const have = new Set(asked.length ? words(text) : [])
+    let best = { share: 0, phrasing: phrasings[0] ?? '' }
+    for (const { phrasing, terms } of asked) {
+      const share = terms.filter(word => have.has(word)).length / terms.length
+      if (share > best.share) best = { share, phrasing }
+    }
+    return best
+  }
 }
 
 /** Keep the printed excerpt contiguous. Score short stretches of prose and center the reading around the best one. */

@@ -8,7 +8,7 @@ import type { ToolSpec } from '../providers/types.ts'
 import { runAgentReach, searchCoolingDown } from './agent-reach.ts'
 import { matchesSiteQuery } from './search-domains.ts'
 import { backupSearch, redditBackup } from './search-backup.ts'
-import { isRedditUrl, mergeSearchListings } from './search-listings.ts'
+import { isRedditUrl, rankCandidates, threadPlaces, type Candidate } from './search-rank.ts'
 import { ordinarySearchChat, webSearchScope } from './search-profile.ts'
 import { saveResearchCheckpoint } from '../services/research-checkpoints.ts'
 import { sha256, truncate } from '../util.ts'
@@ -78,7 +78,10 @@ export function availableSearchTools(tools: ToolSpec[]): ToolSpec[] {
   })
 }
 
-type IndexResult = Reading & { detail?: string; searchUnavailable?: boolean }
+type IndexResult = Omit<Reading, 'items'> & { items: (Reading['items'][number] & { also?: string[] })[]; detail?: string; searchUnavailable?: boolean }
+const listings = (rows: Candidate[], count = rows.length) => rows.slice(0, count).map(row => ({ ...row, kind: 'listing' as const }))
+/** The day an index or a page gives, when it is a date. */
+const dayOf = (published?: string) => /^\d{4}-\d\d-\d\d/.exec(published ?? '')?.[0]
 
 // A delayed or restored approval may only use the destinations originally
 // described. Store a digest rather than a private instance address.
@@ -101,8 +104,9 @@ function resultOf(result: IndexResult, hosted = true): ToolResult {
   }
   const kind = { listing: 'Resultado del índice', page: 'Página', description: 'Descripción del vídeo', subtitle: 'Subtítulos' }
   const content = hosted
-    ? result.items.map(item => ['# ' + item.title, item.url, kind[item.kind] + (item.author ? ' · ' + item.author : ''), item.text].filter(Boolean).join('\n')).join('\n\n')
-    : result.items.map(item => '- ' + item.title + ' — ' + item.url + '\n  ' + item.text).join('\n')
+    ? result.items.map(item => ['# ' + item.title, item.url,
+      [kind[item.kind], item.author, dayOf(item.published), item.also?.length && 'también en ' + item.also.join(', ')].filter(Boolean).join(' · '), item.text].filter(Boolean).join('\n')).join('\n\n')
+    : result.items.map(item => '- ' + item.title + ' — ' + item.url + '\n  ' + [dayOf(item.published), item.text].filter(Boolean).join(' · ')).join('\n')
   return { content, tainted: true, searchUrls: result.items.map(item => item.url),
     researchSources: result.items.map(item => ({ url: item.url, title: item.title })),
     ...(hosted ? { reachResult: true } : {}), progressObserved: result.action === 'search' ? 'search-sources' : 'read-page' }
@@ -194,7 +198,7 @@ async function searchIndexes(args: ReturnType<typeof searchArgs>, ctx: ToolConte
   const rows = { web: PAGE_ROWS, reddit: THREAD_ROWS, youtube: limit }
   if (!paired) {
     const result = await search(source, rows[source])
-    const items = result.items.filter(item => !args.excludeReddit || !isRedditUrl(item.url)).slice(0, limit)
+    const items = source === 'youtube' ? result.items : listings(rankCandidates([result.items], [query])[source === 'reddit' ? 'threads' : 'pages'], limit)
     const found = resultOf({ ...result, items, status: result.status === 'ok' && !items.length ? 'empty' : result.status }, hosted)
     if (source !== 'web') return report(found)
     return report(withReddit(found, say('web.redditNotAsked', { why: say(args.excludeReddit ? 'web.redditWebOnly' : 'web.redditOtherSite') })))
@@ -213,16 +217,19 @@ async function searchIndexes(args: ReturnType<typeof searchArgs>, ctx: ToolConte
   }
   ctx.signal?.throwIfAborted()
   const limited = web.searchUnavailable || reddit.searchUnavailable
-  const merged = mergeSearchListings(web.items, reddit.items, limit)
+  // An index may ignore site:. What is not Reddit in its answer about Reddit is not about anything asked.
+  const ranked = rankCandidates([reddit.items.filter(item => isRedditUrl(item.url)), web.items], [query])
+  const threads = ranked.threads.slice(0, threadPlaces(limit))
+  const items = [...listings(ranked.pages, limit), ...listings(threads)]
   const failed = (result: IndexResult) => result.status !== 'ok' && result.status !== 'empty'
-  const redditNote = merged.threads ? say('web.redditThreads', { n: merged.threads })
+  const redditNote = threads.length ? say('web.redditThreads', { n: threads.length })
     : failed(reddit) ? say('web.redditSilent', { why: index === 'searxng' && reddit.detail || reasonOf(reddit.status) }) : say('web.redditNone')
   const webNote = web.status === 'ok' ? '' : 'Web — ' + resultOf(web, hosted).content
-  if (!merged.items.length) {
+  if (!items.length) {
     return withReddit({ content: webNote || say('web.reachEmpty'), tainted: true, researchSources: [],
       ...(limited ? { searchUnavailable: true } : {}), ...(failed(web) || failed(reddit) ? { outcome: 'unverified' as const } : {}) }, redditNote)
   }
-  const combined = resultOf({ ...web, status: 'ok', items: merged.items }, hosted)
+  const combined = resultOf({ ...web, status: 'ok', items }, hosted)
   return report(withReddit({ ...combined, content: [combined.content, webNote].filter(Boolean).join('\n\n'),
     ...(limited ? { searchUnavailable: true } : {}) }, redditNote))
 }
