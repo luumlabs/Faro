@@ -5,7 +5,7 @@ import type { Principal } from '../api/auth.ts'
 import type { Approval } from '../gate/approvals.ts'
 import { bus, type FaroEvent } from '../bus.ts'
 import { isHers, lockScreenText, nextRun, type Notification, type Task } from './basics.ts'
-import { alarmDelivered, calendarAlarms } from './calendar-alarms.ts'
+import { alarmBody, alarmDelivered, calendarAlarms } from './calendar-alarms.ts'
 import { signInEpoch } from './mcp.ts'
 import { handoffThread } from './handoff.ts'
 import { tailnetEnds } from './health.ts'
@@ -443,7 +443,7 @@ export function upcomingNotices(app: App, from = new Date(), days = 7, limit = 4
     for (const a of calendarAlarms(app, from.getTime(), until.getTime())) {
       if (alarmDelivered(app, a)) continue
       const iso = new Date(a.at + 60_000).toISOString()
-      out.push({ key: a.key, kind: 'reminder', at: iso, title: a.tainted ? say('notices.reminderTitle') : a.title, body: a.body, target: { kind: 'today' } })
+      out.push({ key: a.key, kind: 'reminder', at: iso, title: a.tainted ? say('notices.reminderTitle') : a.title, body: alarmBody(a, a.at), target: { kind: 'today' } })
     }
   } catch (e: any) {
     log.warn('calendar alarms not listed:', e?.message ?? e)

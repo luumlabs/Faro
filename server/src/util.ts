@@ -136,16 +136,17 @@ export function localHour(at: Date | number = new Date()): string {
   return new Date(at).toLocaleTimeString(language().locale, { hour: '2-digit', minute: '2-digit' })
 }
 
-/** A moment as a person says it: «hoy a las 21:00», «ayer a la 1:10», «el jueves a las 9:00», «el 2 de diciembre a las 9:00». */
-export function momentWords(at: Date | number, from: Date | number = new Date()): string {
+/** «a las 21:00», «a la 1:10». */
+export const hourWords = (at: Date | number): string => say('basics.aLas', { n: parseInt(localHour(at), 10), hora: localHour(at) })
+
+/** A moment as a person says it: «hoy a las 21:00», «ayer a la 1:10», «el jueves a las 9:00», «el 2 de diciembre a las 9:00»; of a whole day, only the day. */
+export function momentWords(at: Date | number, from: Date | number = new Date(), wholeDay = false): string {
   const d = new Date(at)
   const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
   const days = Math.round((midnight(d) - midnight(new Date(from))) / 86_400_000)
-  const hora = say('basics.aLas', { n: parseInt(localHour(d), 10), hora: localHour(d) })
-  if (days === 0) return say('basics.hoy', { hora })
-  if (Math.abs(days) === 1) return say(days > 0 ? 'basics.manana' : 'basics.ayer', { hora })
+  const hora = wholeDay ? '' : hourWords(d)
   const dia = d.toLocaleDateString(language().locale, Math.abs(days) < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'long' })
-  return say('basics.elDia', { dia, hora })
+  return (days === 0 ? say('basics.hoy', { hora }) : Math.abs(days) === 1 ? say(days > 0 ? 'basics.manana' : 'basics.ayer', { hora }) : say('basics.elDia', { dia, hora })).trim()
 }
 
 /** A length of time in a few words («45 s», «12 min», «2 h 32 min»). */

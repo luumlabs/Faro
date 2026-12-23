@@ -269,7 +269,7 @@ test('C086: upgrading an unchanged calendar record keeps its previously delivere
   const start = new Date(Date.now() + 3600000)
   internalCalendar(app).create({ ...allDay('2030-01-01', 'UTC'), allDay: false, start: start.toISOString(), end: new Date(+start + 3600000).toISOString(), reminderMinutes: 30 }, randomUUID())
   const [alarm] = calendarAlarms(app, +start - 3600000, +start)
-  app.notifications.send({ agentId: null, title: alarm!.title, body: alarm!.body, idempotencyKey: alarm!.legacyKey })
+  app.notifications.send({ agentId: null, title: alarm!.title, body: 'Dentista', idempotencyKey: alarm!.legacyKey })
   assert.equal(fireCalendarAlarms(app, alarm!.at + 1000), 0)
 })
 
