@@ -50,7 +50,7 @@ import { t } from './i18n/index.ts'
  *     to the app with ditto and the app verified (code signature, same signer, bundle id, newer version).
  *   - Then a detached helper (/bin/sh) is started and Faro quits through main.ts's clean quit. The helper waits for
  *     it, swaps the app (the old one stays beside it as a backup), opens the new one and waits for it to confirm
- *     (confirmStarted, once its window loads). If it quits, asks to go back, or never confirms (hung, or stuck in
+ *     (confirmStarted, once its window shows what the base holds). If it quits, asks to go back, or never confirms (hung, or stuck in
  *     «Faro no pudo arrancar»), it is closed, the backup goes back and the old one reopens.
  *   - Once confirmed, the previous version stays beside it for KEEP_PREVIOUS_MS: Ajustes can go back to it.
  *   - Where releases come from: a new home a signed manifest announced (movedTo, remembered in source.json), then
@@ -504,7 +504,7 @@ function settle() {
   if (failed?.version === j.to.version) log(`the ${j.to.version} did not stay (${failed.reason}); back on ${here.version}`)
 }
 
-/** main.ts, once the server is up and the window has loaded: this version works. The previous one is kept a while. */
+/** main.ts, each time the window shows what the base holds: this version works. The previous one is kept a while. */
 export function confirmStarted() {
   const j = confirmPending
   if (!j) return

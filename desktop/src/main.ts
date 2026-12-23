@@ -926,6 +926,15 @@ function onUpdateState(s: UpdateState) {
   }
 }
 
+/**
+ * This version works: its window shows what the base holds. A window can load and stay blank, or never reach its base,
+ * so neither its page having loaded nor the server being up is enough. Until this is said, the update helper may put
+ * the version before back.
+ */
+function sayItWorks() {
+  if (shellState.agents.length) updater?.confirmStarted()
+}
+
 function registerIpc() {
   // The window and the quick panel show Faro's own page and get the admin token; nothing else does.
   ipcMain.on('faro:bootstrap', (e) => {
@@ -1134,6 +1143,7 @@ function registerIpc() {
         .slice(0, 50)
         .map((a: any) => ({ id: a.id.slice(0, 100), name: String(a.name ?? '').slice(0, 80) || 'Agente' }))
     if (typeof s.inChat === 'boolean') shellState.inChat = s.inChat
+    sayItWorks()
     if (Number.isSafeInteger(s.attention) && s.attention >= 0 && s.attention !== attention) refreshAttentionSoon()
     buildMenu()
   })
@@ -1484,13 +1494,9 @@ if (primary) {
       serverLog(`arranque: ${took.join(' · ')}`)
     })
     startPolling()
-    // Updates: checks start a little later; a version that just replaced the previous one confirms it works once
-    // its window has loaded (else the update helper puts the previous version back).
+    // Updates: checks start a little later.
     updater?.startUpdater(onUpdateState)
-    if (updater && win && !win.isDestroyed()) {
-      if (win.webContents.isLoading()) win.webContents.once('did-finish-load', updater.confirmStarted)
-      else updater.confirmStarted()
-    }
+    sayItWorks()
     // Ready before the first ⌥Space, so it opens at once.
     createQuick()
     registerQuickShortcut()
