@@ -64,10 +64,10 @@ export interface WorkClock {
   worked: number
   /** The work read that its stretch is as long as the rhythm's: when it last did, and how many times; gone once it stops. */
   saidBreak?: Said
-  /** The pause whose hour is on, and when the work last read so. */
-  saidPause?: Said & { at: string }
-  /** Today's pauses that were taken, or whose hour went by, by their hour. */
-  taken?: string[]
+  /** The pause whose hour is on, by when it began (ms), and when the work last read so. */
+  saidPause?: Said & { at: number }
+  /** The pauses that were taken while their hour is still on, by when it began (ms). */
+  taken?: number[]
   /** The end of the day the work read was near (ms). */
   closing?: number
   /** The end of the day that came (ms), and when the work last read so. */
@@ -155,6 +155,13 @@ function hourOn(at: number, time: string): number {
   return d.getTime()
 }
 
+/** The last time that hour came: today, or yesterday when it has not come yet. */
+function lastTime(now: number, time: string): number {
+  const d = new Date(hourOn(now, time))
+  if (d.getTime() > now) d.setDate(d.getDate() - 1)
+  return d.getTime()
+}
+
 /**
  * When the day of a piece of work ends: the first time that hour comes after it began (and after the rhythm was set:
  * an hour already gone when it was set is tomorrow's). So work she starts after the day's end, by her own word, has
@@ -216,16 +223,10 @@ export function rhythmFacts(kept: Kept, now = Date.now(), began?: number): strin
  */
 export function rhythmStep(kept: Kept, now: number, began: number, at: { opens?: boolean; waited?: boolean; continuing?: boolean } = {}): { kept: Kept; says?: string; over: boolean } {
   const { rhythm } = kept
-  const clock: WorkClock = { ...kept.clock, taken: [...(kept.clock.taken ?? [])] }
+  const clock: WorkClock = { ...kept.clock }
   if (clock.day !== localDay(now)) {
     clock.day = localDay(now)
     clock.worked = 0
-    clock.taken = []
-    clock.saidPause = undefined
-  }
-  const take = (hour: string) => {
-    if (!clock.taken!.includes(hour)) clock.taken!.push(hour)
-    if (clock.saidPause?.at === hour) clock.saidPause = undefined
   }
   const before = clock.lastWorked
   const gap = Math.max(0, now - before)
@@ -247,26 +248,28 @@ export function rhythmStep(kept: Kept, now: number, began: number, at: { opens?:
 
   // A pause's hour. It was taken if the work stopped through at least half of it, and it is let go when its hour is
   // gone, or when work that is asked for now begins inside it without having read of it: that work does not open
-  // with a pause. Otherwise its hour is on, and the work reads so.
+  // with a pause. Otherwise its hour is on, and the work reads so. One that began before midnight is on after it.
   let pauseOn = false
+  const taken: number[] = []
   for (const p of rhythm.pauses ?? []) {
-    if (clock.taken!.includes(p.at)) continue
-    const start = hourOn(now, p.at)
+    const start = lastTime(now, p.at)
     const until = start + p.minutes * MINUTE
-    if (now < start) continue
+    if (now >= until) continue
+    const said = clock.saidPause?.at === start ? clock.saidPause : undefined
     const stopped = rested ? Math.min(now, until) - Math.max(before, start) : 0
-    if (now >= until || stopped >= (p.minutes * MINUTE) / 2 || (fresh && clock.saidPause?.at !== p.at)) {
-      take(p.at)
+    if (kept.clock.taken?.includes(start) || stopped >= (p.minutes * MINUTE) / 2 || (fresh && !said)) {
+      taken.push(start)
       continue
     }
     pauseOn = true
     if (over || near || lines.length) continue
-    const said = clock.saidPause?.at === p.at ? clock.saidPause : undefined
     if (again(said, now)) {
-      clock.saidPause = { at: p.at, ...oncemore(said, now) }
+      clock.saidPause = { at: start, ...oncemore(said, now) }
       lines.push(`Tu ritmo aquí marca una pausa de ${p.minutes} min a las ${p.at}.`)
     }
   }
+  clock.taken = taken.length ? taken : undefined
+  if (!pauseOn) clock.saidPause = undefined
 
   if (over) {
     // The day's end: said when it comes, and again after a while to work that goes on past it.
@@ -291,7 +294,7 @@ export function rhythmStep(kept: Kept, now: number, began: number, at: { opens?:
   }
 
   return {
-    kept: { rhythm, clock: { ...clock, taken: clock.taken?.length ? clock.taken : undefined } },
+    kept: { rhythm, clock },
     says: lines.length ? `(Faro: son las ${localHour(now)}. ${lines.join(' ')})` : undefined,
     over,
   }

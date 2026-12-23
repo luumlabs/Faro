@@ -209,27 +209,41 @@ test('a pause at its hour: said when the work reaches it and again after a while
   ])
   // It finishes what it had in hand and stops for forty minutes: that was the pause, and nothing is owed.
   const back = rhythmStep(a.state, at(13, 52), start, { waited: true })
-  assert.deepEqual([back.says, back.kept.clock.taken, back.kept.clock.saidPause], [undefined, ['13:00'], undefined])
+  assert.deepEqual([back.says, back.kept.clock.taken, back.kept.clock.saidPause], [undefined, [at(13)], undefined])
   assert.deepEqual(work(back.kept, at(13, 52, 30), at(15), start).said, [])
   // A stop of twenty minutes is not it: its hour is still on, and the work reads so again.
   const brief = rhythmStep(a.state, at(13, 32), start, { waited: true })
   assert.deepEqual([brief.kept.clock.taken, fact(brief.says ?? '')], [undefined, 'Tu ritmo aquí marca una pausa de 60 min a las 13:00.'])
   // Not taken at all, it is let go when its hour is gone.
   const gone = work(a.state, at(13, 12, 30), at(14, 30), start)
-  assert.deepEqual([gone.said.map((x) => hhmm(x.at)), gone.state.clock.taken], [['13:30'], ['13:00']])
+  assert.deepEqual([gone.said.map((x) => hhmm(x.at)), gone.state.clock.saidPause], [['13:30'], undefined])
   // Once a day: the next day it has its hour again.
   const tomorrow = at(13) + 24 * 3_600_000
   const next = work({ ...gone.state, clock: { ...gone.state.clock, lastWorked: tomorrow - MIN } }, tomorrow, tomorrow + MIN, tomorrow - 60 * MIN)
   assert.deepEqual(next.said.map((x) => fact(x.text)), ['Tu ritmo aquí marca una pausa de 60 min a las 13:00.'])
   // Work her person asks for inside its hour, in a conversation that had not read of it, does not open with it.
   const asked = rhythmStep(kept(lunch, start, { lastWorked: at(12, 40) }), at(13, 20), at(13, 20), { opens: true })
-  assert.deepEqual([asked.says, asked.kept.clock.taken], [undefined, ['13:00']])
+  assert.deepEqual([asked.says, asked.kept.clock.taken], [undefined, [at(13)]])
   // Work under way that goes on inside it (after a restart, past the step ceiling) reads it.
   const goesOn = rhythmStep(kept(lunch, start, { lastWorked: at(13, 1) }), at(13, 4), start, { opens: true, continuing: true })
   assert.equal(fact(goesOn.says!), 'Tu ritmo aquí marca una pausa de 60 min a las 13:00.')
   // A conversation that was at rest through it (it began to stop before its hour) took it.
   const through = rhythmStep(kept(lunch, start, { lastWorked: at(12, 50) }), at(13, 45), start, { waited: true })
-  assert.deepEqual([through.says, through.kept.clock.taken], [undefined, ['13:00']])
+  assert.deepEqual([through.says, through.kept.clock.taken], [undefined, [at(13)]])
+})
+
+test('a pause that began before midnight is still on after it, and is the next night’s again', () => {
+  const start = at(23, 30)
+  const night = { pauses: [{ at: '23:50', minutes: 60 }] }
+  const a = work(kept(night, start), start, at(24, 15))
+  assert.deepEqual(a.said.map((x) => hhmm(x.at)), ['23:50', '00:00'])
+  // It stops for forty minutes, on both sides of midnight or after it: that was the pause.
+  for (const [from, back] of [[at(23, 52), at(24, 32)], [at(24, 5), at(24, 45)]] as const) {
+    const stopped = rhythmStep(work(kept(night, start), start, from).state, back, start, { waited: true })
+    assert.deepEqual([stopped.says, stopped.kept.clock.taken], [undefined, [at(23, 50)]])
+    const rest = work(stopped.kept, back + 30_000, at(47, 55), start)
+    assert.deepEqual(rest.said.map((x) => hhmm(x.at)), ['23:50'])
+  }
 })
 
 test('one thing at a time: while a pause\'s hour is on, how long it has worked is not said too', () => {
