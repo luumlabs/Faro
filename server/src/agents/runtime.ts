@@ -40,6 +40,7 @@ import type { Memory } from '../memory/memory.ts'
 import { isMoney, type Action } from '../gate/policy.ts'
 import type { Approval, AskInput } from '../gate/approvals.ts'
 import { notInAPass, passRefusal } from '../gate/background.ts'
+import { meansOf } from '../services/means.ts'
 import { noNewsResult, PASS_CEILING, passStats, runMark, type UnattendedKind } from '../services/pass.ts'
 import { PassHand } from '../services/pass-tools.ts'
 import { askToLook } from '../services/setting-asks.ts'
@@ -116,6 +117,8 @@ export function mayPass(e: unknown): boolean {
 }
 /** What she is waiting for beside her window is not held back by what comes to mind later than this. */
 const RECALL_BESIDE_MS = 150
+/** What comes to mind for a look of its own at one of her things: nobody waits for it, and it has only that to think of. */
+const A_LOOK_RECALLS = { limit: 12, budgetTokens: 900 }
 /** Nothing said in a chat for longer than this: the turn is told since when. */
 const QUIET_MS = 6 * 3_600_000
 /** Default quiet window (0ms for single idle messages so turns start immediately; configured or multi-queued bursts wait). */
@@ -237,12 +240,6 @@ const ASK_TIMEOUT_MS = 6 * 3_600_000
 const MONEY_RUN_WINDOW_MS = 10 * 60_000
 /** An approval whose page changed before it could run covers the same step, redone by the agent, for this long. */
 const CARRY_MS = 10 * 60_000
-/**
- * A background pass (the vigía, a check) has a dozen steps and an input-token ceiling regardless of its
- * reasoning level (without them, real passes took 24 steps and ~800 k tokens each).
- */
-const PASS_MAX_STEPS = 12
-const PASS_MAX_INPUT_TOKENS = 200_000
 const TOOL_TIMEOUT_MS = 5 * 60_000
 /** A turn found cut this many starts in a row, each time soon after it went on, does not go on by itself once more. */
 const FALLS_IN_A_ROW = 3
@@ -427,6 +424,8 @@ interface RunOptions {
    * it is never told from where the turn runs.
    */
   alone?: UnattendedKind
+  /** Nobody waits for it: on an engine of hers, her chat goes first (providers/local-turns.ts). */
+  patient?: boolean
   /** The words her memory is asked with, when its order is not what it is about (a pass). */
   recall?: string
   /** A long task's continuation after the step ceiling (MAX_ROUNDS). */
@@ -932,6 +931,11 @@ export class Runtime {
    */
   isPaused(): boolean {
     return this.app.db.setting<boolean>('paused', false) === true
+  }
+
+  /** The tools an agent has here, for the services the tools themselves are made of (services/pass-tools.ts). */
+  toolsOf(agentId: string): Tool[] {
+    return toolsFor(this.app, this.app.agents.get(agentId))
   }
 
   /** Faro is quitting (stopAll): what it cut is judged at the next start. */
@@ -1862,7 +1866,7 @@ export class Runtime {
   private unattended(conversationId: string, item: QueueItem): ((status: 'acted' | 'failed' | 'stopped' | 'abandoned') => void) | undefined {
     const kind = item.kind === 'person' ? undefined : item.opts.alone
     // A pass writes its own row (services/pass.ts backgroundRun).
-    if (!kind || kind === 'vigia' || kind === 'check') return undefined
+    if (!kind || item.opts.pass) return undefined
     const db = this.app.db
     try {
       const runId = id('bgr')
@@ -2039,7 +2043,7 @@ export class Runtime {
         const window = app.conversations.recalledInWindow(conversation)
         const outside: Memory[] = []
         const [facts, past] = await Promise.all([
-          app.memory.recall(recallQuery, agent.id, { exclude: [...frozen.ids, ...window], snapshotText: frozen.text, sensitive: cleanChat, remote, bank: ceiling, held: outside, signal }),
+          app.memory.recall(recallQuery, agent.id, { ...(opts.alone === 'look' ? A_LOOK_RECALLS : {}), exclude: [...frozen.ids, ...window], snapshotText: frozen.text, sensitive: cleanChat, remote, bank: ceiling, held: outside, signal }),
           remembers ? recollect(app, { agentId: agent.id, conversationId, text: recallQuery, clean: cleanChat, tainted: conversation.tainted || !!opts.tainted, bank: ceiling, remote, signal }) : undefined,
         ])
         memories = facts
@@ -2228,7 +2232,9 @@ export class Runtime {
     // The ceilings can be lowered in settings (tests, a cautious setup), never raised past the built-in ones.
     const receipts = segmentReceipts()
     const segment = Math.max(2, Math.min(SEGMENT, app.db.setting<number>('turn.segment', SEGMENT)))
-    let maxSteps = opts.pass ? PASS_MAX_STEPS : Math.max(4, Math.min(MAX_STEPS, app.db.setting<number>('turn.maxSteps', MAX_STEPS)))
+    // A pass of its own takes what her model allows (services/means.ts), whatever its reasoning level.
+    const means = opts.pass ? meansOf(agent) : undefined
+    let maxSteps = means?.steps ?? Math.max(4, Math.min(MAX_STEPS, app.db.setting<number>('turn.maxSteps', MAX_STEPS)))
     let passInput = 0
     // At the ceiling a task goes on by itself in this conversation, in a turn of its own, up to MAX_ROUNDS turns' worth
     // of steps. A round that ended early to give way (a pause, below) took fewer: they are counted as they were.
@@ -2508,12 +2514,15 @@ export class Runtime {
             meta: { turnOf, segmentReceipts: summary },
           })
         }
+        // Its room is wanted for what cannot wait as long as a look may take (one she was promised, news): this one
+        // closes with what it has, and comes back.
+        if (opts.alone === 'look' && step > 0 && this.active.get(conversationId)?.queue.length) maxSteps = Math.min(maxSteps, step + 2)
         // Wrapping up only when nothing goes on after this turn: a long task simply continues in the next one.
         if (!again && step === maxSteps - 2 && !goesOn)
           app.conversations.add(conversationId, {
             role: 'user',
             content: opts.alone === 'look'
-              ? '(Te quedan dos pasos en esta pasada: cierra ahora con tu apunte, con lo que ya sabes: APUNTE, LISTO, VOLVER, MIRAR. Lo que ella deba saber ya, antes, con notify_user o ask_person.)'
+              ? '(Te quedan dos pasos en esta pasada: cierra ahora con tu apunte, con lo que ya sabes: APUNTE, LISTO, VOLVER, MIRAR. Lo que ella deba saber ya, antes, con notify_user o ask_person. Si te queda algo por mirar, VOLVER hoy mismo.)'
               : opts.pass
               ? '(Te quedan dos pasos en esta pasada: termina ahora. Lo que ella deba saber, notify_user o ask_person; si hace falta seguir mirando, apúntate un plan_check. Si no hay nada, responde NADA.)'
               : '(Te quedan dos pasos en este turno: termina ahora con un resumen breve de lo que hiciste y lo que falta. Si queda trabajo, dilo: tu persona te dirá «sigue» y continuarás aquí mismo.)',
@@ -2598,8 +2607,8 @@ export class Runtime {
         let history = await readHistory(answerNow)
         // Avoid paying repeatedly for oversized observations when a background
         // review is near its budget. Keep the original transcript and all receipts.
-        const closePass = !!opts.pass && passInput > PASS_MAX_INPUT_TOKENS && step === maxSteps - 1
-        if (opts.pass && passInput > PASS_MAX_INPUT_TOKENS / 2) history = withSmallToolResults(history, 16_000)
+        const closePass = !!means && passInput > means.reads && step === maxSteps - 1
+        if (means && passInput > means.reads / 2) history = withSmallToolResults(history, 16_000)
         const budget = contextBudget(app, info, fixed())
         let tokens = historyTokens(history) * weight()
         // A provider can fill its window before our estimate reaches the configured budget.
@@ -2708,6 +2717,7 @@ export class Runtime {
                 background: !!opts.background,
                 // Faro's own work, under its own day's cap (services/budget.ts).
                 alone: !!opts.alone,
+                patient: opts.patient,
                 signal: generationSignal,
                 idleMs: app.db.setting<number>('model.idleMs', 0) || undefined,
                 onRetry: (e) => {
@@ -2961,7 +2971,7 @@ export class Runtime {
         cut = false
         // A pass past its token ceiling wraps up within two more steps.
         passInput += usage?.input ?? 0
-        if (opts.pass && passInput > PASS_MAX_INPUT_TOKENS && maxSteps > step + 3) maxSteps = step + 3
+        if (means && passInput > means.reads && maxSteps > step + 3) maxSteps = step + 3
 
         if (!message.toolCalls?.length) {
           // A call it wrote as text that could not be read: nothing ran, and the turn would end there. Asked for again.

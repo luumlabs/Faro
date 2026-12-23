@@ -223,7 +223,6 @@ export const SIDE_TABLES = `
     empty INTEGER NOT NULL DEFAULT 0,
     failures INTEGER NOT NULL DEFAULT 0,
     seen_seq INTEGER NOT NULL DEFAULT 0,
-    cost_usd REAL NOT NULL DEFAULT 0,
     bank INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -1273,6 +1272,15 @@ export const MIGRATIONS: string[] = [
    ALTER TABLE tasks DROP COLUMN question;
    DROP TABLE proactive_decisions;
    DELETE FROM settings WHERE key IN ('proactivity.rules', 'proposals.lastDay');`,
+
+  // What nobody reads any more: what each planned look had cost (the ledger has it), and settings that had no control
+  // left. How many notices a day may ring was a word before it was a number.
+  `ALTER TABLE checks DROP COLUMN cost_usd;
+   ALTER TABLE checks DROP COLUMN priced;
+   INSERT INTO settings (key, value)
+     SELECT 'attention.maxAlertsPerDay', CASE value WHEN '"pocos"' THEN '4' ELSE '30' END FROM settings WHERE key = 'notifications.level' AND value IN ('"pocos"', '"muchos"')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE settings.value = 'null';
+   DELETE FROM settings WHERE key IN ('notifications.level', 'ui.showReasoning', 'ui.showToolData');`,
 ]
 
 /**

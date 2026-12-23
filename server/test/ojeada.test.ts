@@ -24,16 +24,16 @@ const { UserError } = await import('../src/util.ts')
 interface Call { system: string; told: string[]; size: number }
 type Said = string | { calls: { name: string; args: unknown }[] }
 /** The model of these tests: the full passes it began, the glances, and what it answers to each. What it does on its round (services/round.ts) is apart. */
-const model = { passes: [] as Call[], glances: [] as Call[], round: [] as Call[], pass: async (): Promise<Said> => 'NADA', glance: (_said: string): unknown => ({}) }
+const model = { passes: [] as Call[], glances: [] as Call[], round: [] as Call[], pass: async (): Promise<Said> => 'NADA', glance: (_said: string): unknown => ({}), look: async (_told: string[]): Promise<Said> => 'NADA' }
 for (const [id, auth] of [['fake-ojeada-pago', 'api-key'], ['fake-ojeada-gratis', 'none']] as const)
   PROVIDERS.push({
     id, label: 'Modelo de prueba', auth, defaultBaseUrl: 'https://modelo.invalid/v1', description: '', cacheStrategy: '',
     async *chat(req: any): AsyncGenerator<any> {
       const told = req.messages.filter((m: any) => m.role === 'user').map((m: any) => m.content as string)
       const call = { system: req.system, told, size: JSON.stringify([req.system, req.messages, req.tools]).length }
-      const ownRound = req.json ? !/esto es una ojeada/.test(req.system) : told.at(-1)!.startsWith('[Ronda')
+      const ownRound = req.json ? !/esto es una ojeada/.test(req.system) : told.some((m: string) => m.startsWith('[Ronda'))
       if (req.messages.at(-1)?.role !== 'tool') (ownRound ? model.round : req.json ? model.glances : model.passes).push(call)
-      const said: Said = ownRound ? (req.json ? '{}' : 'NADA') : req.json ? ((v) => (typeof v === 'string' ? v : JSON.stringify(v)))(model.glance(told.at(-1)!)) : await model.pass()
+      const said: Said = ownRound ? (req.json ? '{}' : await model.look(told)) : req.json ? ((v) => (typeof v === 'string' ? v : JSON.stringify(v)))(model.glance(told.at(-1)!)) : await model.pass()
       const calls = typeof said === 'string' ? undefined : said.calls
       yield { type: 'done', finishReason: calls ? 'tool_calls' : 'stop', usage: { input: 100, output: 10, cachedInput: 0 },
         message: { role: 'assistant', content: typeof said === 'string' ? said : '', toolCalls: calls?.map((c, i) => ({ id: `call_${Date.now()}_${req.messages.length}_${i}`, name: c.name, arguments: JSON.stringify(c.args) })) } }
@@ -59,7 +59,7 @@ async function setup(t: any, provider = 'fake-ojeada-pago') {
   app.db.setSetting('vigia.lastRunAt', new Date().toISOString())
   app.db.setSetting('consent.mail', true)
   looked(app.db, 'mail', { ok: true })
-  Object.assign(model, { passes: [], glances: [], round: [], pass: async () => 'NADA', glance: () => ({ ahora: [], luego: [], mirar: false }) })
+  Object.assign(model, { passes: [], glances: [], round: [], pass: async () => 'NADA', glance: () => ({ ahora: [], luego: [], mirar: false }), look: async () => 'NADA' })
   const inbox = { open: true, mails: [] as { id: number; date: string; from: string; subject: string }[] }
   const jxa = runner.jxa
   runner.jxa = async (_app: string, script: string, args: any) => {
@@ -117,10 +117,55 @@ test('at a review the model may want a full pass though nothing is new', async (
   assert.deepEqual([model.passes.length, model.glances.length], [2, 2])
 })
 
-test('with a model that costs nothing, every review is a full pass', async (t) => {
+test('with a model of hers there is a review every hour, and each is a full pass', async (t) => {
   const { go } = await setup(t, 'fake-ojeada-gratis')
   await go(15 * HOUR, 5 * MINUTE)
-  assert.deepEqual([model.passes.length, model.glances.length], [4, 0])
+  assert.deepEqual([model.passes.length, model.glances.length], [14, 0])
+})
+
+/** From now on each look of its own takes three minutes a step, and goes on until it is told that its steps are ending. */
+function longLooks(app: InstanceType<typeof App>, agent: { id: string }, reviewIn: number) {
+  inHand(app, agent, 'Reforma del baño', 'faltan dos presupuestos')
+  const look = { steps: 0, closed: [] as string[] }
+  model.look = async (told) => {
+    const last = told.at(-1)!
+    if (last.startsWith('(Te quedan')) {
+      look.closed.push(last)
+      return 'APUNTE: Un presupuesto, 4.200 €.\nVOLVER: no'
+    }
+    for (const until = Date.now() + 3 * MINUTE; Date.now() < until;) await new Promise((r) => setImmediate(r))
+    return { calls: [{ name: 'memory_search', args: { query: `baño ${++look.steps}` } }] }
+  }
+  app.db.setSetting('vigia.lastRunAt', new Date(Date.now() - HOUR + reviewIn).toISOString())
+  app.db.setSetting('round.horizonAt', new Date().toISOString())
+  return { look, note: () => app.folders.notes(app.folders.all(agent.id, 'matter')[0]!.id).at(-1)?.text ?? '' }
+}
+
+test('one of its own looks may take a while: news that cannot wait has it close with what it has, and passes; a review waits for it', async (t) => {
+  const { app, agent, go, mail, handed } = await setup(t, 'fake-ojeada-gratis')
+  model.glance = (said) => ({ ahora: pick(said, /contrato/), luego: [], mirar: false })
+  const { look, note } = longLooks(app, agent, 20 * MINUTE)
+  await go(35 * MINUTE)
+  assert.ok(look.steps >= 3)
+  assert.deepEqual([model.passes.length, look.closed.length], [0, 0], 'its review was due, and it goes on')
+  mail('¿Firmas hoy el contrato?')
+  await go(12 * MINUTE)
+  assert.deepEqual([look.closed.length, handed()], [1, ['«¿Firmas hoy el contrato?»']])
+  assert.match(note(), /4\.200 €/)
+})
+
+test('a look planned for now has a long one close, however near the next review is', async (t) => {
+  const { app, agent, go } = await setup(t, 'fake-ojeada-gratis')
+  const { look, note } = longLooks(app, agent, 44 * MINUTE)
+  await go(14 * MINUTE)
+  assert.ok(look.steps >= 1)
+  const { check } = planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 15, reason: 'Le dije que lo miraría', what: 'Si Antonio contestó sobre la caldera' })
+  app.db.run('UPDATE checks SET due_at = ? WHERE id = ?', new Date(Date.now() + MINUTE).toISOString(), check.id)
+  await go(14 * MINUTE)
+  assert.equal(look.closed.length, 1)
+  assert.match(note(), /4\.200 €/)
+  assert.equal(app.db.get('SELECT status FROM checks WHERE id = ?', check.id)!.status, 'done')
+  assert.match(model.passes[0]!.told[0]!, /Si Antonio contestó sobre la caldera/)
 })
 
 test('new mail is judged within minutes: what cannot wait is looked at then, what can at the next review, and the rest does not start a pass', async (t) => {
@@ -217,6 +262,7 @@ test('a glance is given what it takes to judge what is new', async (t) => {
 
 test('the full pass and the morning brief have in front what the two have in hand', async (t) => {
   const { app, agent, go } = await setup(t, 'fake-ojeada-gratis')
+  app.db.setSetting('vigia.everyHours', 3)
   inHand(app, agent, 'Mudanza', 'Falta elegir el camión')
   await go(3 * HOUR + 5 * MINUTE, 5 * MINUTE)
   assert.match(model.passes[0]!.told.at(-1)!, /tenéis entre manos[^]*«Mudanza»: «Falta elegir el camión»/)
@@ -300,6 +346,7 @@ test('while she keeps Faro to observing, only its reviews look; with what it may
 
 test('a date written while the clock was ahead does not stop the reviews until that day comes', async (t) => {
   const { app, go } = await setup(t, 'fake-ojeada-gratis')
+  app.db.setSetting('vigia.everyHours', 3)
   for (const key of ['vigia.lastRunAt', 'vigia.lastAttemptAt', 'vigia.retryAt', 'vigia.firstDueAt']) {
     model.passes.length = 0
     app.db.run("DELETE FROM settings WHERE key LIKE 'vigia.%At'")

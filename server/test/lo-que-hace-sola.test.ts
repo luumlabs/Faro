@@ -58,11 +58,11 @@ test('what already waits is taken up as soon as there is room; with its work off
   const f = await faro(t)
   inHand(f, 'Pintar el salón')
   inHand(f, 'Resultados del médico', { category: 'salud' })
-  f.app.db.setSetting('round.lastAt', new Date(Date.now() - 60_000).toISOString())
+  f.app.db.setSetting('round.lastAt', new Date(Date.now() - 10_000).toISOString())
   const { next, things } = ownView(f.app)!
   assert.deepEqual([next!.title, things], ['Pintar el salón', 1], 'what is delicate is not looked after without her')
-  // A model that costs nothing takes the next one three minutes after the last.
-  assert.equal(Math.round((Date.parse(next!.at) - Date.now()) / 60_000), 2)
+  // With a model of hers, a minute after the last one at the soonest.
+  assert.equal(Math.round((Date.parse(next!.at) - Date.now()) / 60_000), 1)
   f.app.db.setSetting('proactivity', 'observe')
   assert.deepEqual([ownView(f.app)!.on, ownView(f.app)!.next, notebook(f.app, f.app.matters.all(f.agent.id)[0]!.id).on], [false, undefined, false])
 })
@@ -119,7 +119,7 @@ test('«míralo ya» goes first, when what it is on ends; never into what is del
   const looks: string[] = []
   model.reply = async (r) => {
     if (!/\[Ronda/.test(sent(r))) return 'NADA'
-    looks.push(/Hotel de Lisboa/.test(sent(r)) ? 'hotel' : 'salón')
+    looks.push(/^«Hotel de Lisboa»/m.test(sent(r)) ? 'hotel' : 'salón')
     if (looks.length === 1) await held
     return 'APUNTE: Visto.'
   }

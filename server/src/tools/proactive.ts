@@ -9,7 +9,7 @@ import { ownActivity } from '../services/own-activity.ts'
 import { checkRoutine, recordProposal, ROUTINE_CHOICES } from '../services/automations.ts'
 import { deliverCheckAlert, isBackgroundConversation, passIn } from '../services/pass.ts'
 import { cancelCheck, everyWords, ownAgenda, planCheck, wakesBy } from '../services/vigia.ts'
-import { ownPace, repeatCost } from '../services/own-pace.ts'
+import { heldBack } from '../services/means.ts'
 import { lastPresence, validTime } from '../services/rhythm.ts'
 import { id, sha256 } from '../util.ts'
 import { rememberForOrder } from './request-scope.ts'
@@ -262,7 +262,7 @@ export const planCheckTool = defineTool<{
   onBase: [['(la Mac dormía)', '(la base dormía)']],
   description:
     'Revisa una vez o repitiéndola (cada_minutos). Cita condicional: fuente.solo_cambios. ' +
-    'Sin campos enseña las que tienes y lo que cuestan. Un recordatorio que ella pidió es task_schedule.',
+    'Sin campos enseña las que tienes. Un recordatorio que ella pidió es task_schedule.',
   parameters: obj({
     cuando: str('ISO con zona'),
     margen: num('Vigila el último hueco de estos minutos antes de cuando (5–720)'),
@@ -301,7 +301,7 @@ export const planCheckTool = defineTool<{
       // What it says carries what the chat it was planned in carried of her bank data (services/bank-context.ts).
       return { content: `Quitada: ya no miraré «${clip(r.what, 80)}».${r.repeat ? ' Ya no se repite.' : ''}`, bank: Number(r.bank) || 0 }
     }
-    // Nothing asked of it: what it has planned, and what its own work costs (services/own-pace.ts).
+    // Nothing asked of it: what it has planned.
     if ([a.cuando, a.en_minutos, a.cada_minutos, a.motivo, a.que_mirar, a.margen].every((v) => v === undefined || v === null || v === '')) return { content: ownAgenda(ctx.app, ctx.agent.id, ctx.conversationId) }
     if (ctx.incognito || incognito(ctx)) throw new ToolError('Esta conversación es de incógnito: tu persona pidió que no se guarde nada de ella. No te apuntes revisiones.')
     if (a.margen !== undefined && ctx.cap && !ctx.cap.includes('apps')) throw new ToolError('Sin acceso a la agenda en esta tarea.')
@@ -361,9 +361,9 @@ export const planCheckTool = defineTool<{
     // How a person would say it: the hour is hers to ask for (it stays in the agent's notes at every turn).
     const said = check.private ? ' No hace falta que se lo digas.' : ' Díselo como lo diría una persona («mañana te vuelvo a avisar»); la hora, solo si te la pregunta.'
     const removed = removedAt ? ` Ella quitó en Ajustes una mirada así el ${new Date(removedAt).toLocaleDateString(language().locale, { weekday: 'long', day: 'numeric' })}: si no te la ha vuelto a pedir, quítala (plan_check cancelar).` : ''
-    // One that repeats costs every time: what its own work costs, at the moment it decides how often.
-    const pace = check.repeat ? [...ownPace(ctx.app, ctx.agent.id), repeatCost(ctx.app, ctx.agent.id, check.repeat.everyMinutes) ?? ''].filter(Boolean) : []
-    return { content: `${moved ? 'Movida' : 'Apuntada'} (${check.id}): miraré «${clip(check.what, 80)}» el ${at}${nudged ? ' (lo más pronto que se puede: dentro de 15 minutos)' : ''}${again}.${follows}${check.doneWhen ? ` Terminado cuando: ${check.doneWhen}.` : ''}${said}${removed}${pace.length ? `\n${pace.join(' ')}` : ''}` }
+    // Whether it will begin at all, and whether it would leave room for the rest, at the moment it decides how often.
+    const held = heldBack(ctx.app, ctx.agent.id, check.repeat?.everyMinutes)
+    return { content: `${moved ? 'Movida' : 'Apuntada'} (${check.id}): miraré «${clip(check.what, 80)}» el ${at}${nudged ? ' (lo más pronto que se puede: dentro de 15 minutos)' : ''}${again}.${follows}${check.doneWhen ? ` Terminado cuando: ${check.doneWhen}.` : ''}${said}${removed}${held ? `\n${held}` : ''}` }
   },
 })
 

@@ -9,7 +9,8 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../../src/app.ts')
 const { PROVIDERS } = await import('../../src/providers/catalog.ts')
 
-export type Reply = string | { text?: string; calls?: { name: string; args?: unknown }[] }
+/** `input`: the tokens its request is counted as. */
+export type Reply = string | { text?: string; calls?: { name: string; args?: unknown }[]; input?: number }
 export const model = {
   calls: [] as ChatRequest[],
   reply: (_req: ChatRequest): Reply | Promise<Reply> => 'Vale.',
@@ -22,7 +23,7 @@ PROVIDERS.push({
     const out = await model.reply(req)
     const r = typeof out === 'string' ? { text: out } : out
     const toolCalls = 'calls' in r && r.calls ? r.calls.map((c) => ({ id: `call_${++made}`, name: c.name, arguments: JSON.stringify(c.args ?? {}) })) : undefined
-    yield { type: 'done', finishReason: toolCalls ? 'tool_calls' : 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: r.text ?? '', ...(toolCalls ? { toolCalls } : {}) } }
+    yield { type: 'done', finishReason: toolCalls ? 'tool_calls' : 'stop', usage: { input: ('input' in r && r.input) || 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: r.text ?? '', ...(toolCalls ? { toolCalls } : {}) } }
   },
   models: async () => [{ id: 'm', tools: true, vision: false }],
 } as any)

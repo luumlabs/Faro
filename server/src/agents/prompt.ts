@@ -122,7 +122,9 @@ const BROWSING_MAC = `- On the Mac, mac_ui first; screenshot and x/y only if the
 
 /** Fixed text (cache-friendly), only for agents with web research tools: discovery and reading for the active search tools. */
 const RESEARCH_GUIDE = `# Web research
-One general web_search covers web and Reddit. Request youtube or reddit alone for a focused search. Use web_fetch to check the passages you need. Answer the question from what you found. For a specific quote, comment or timestamp, verify that exact passage or say what you could verify. Faro shows the sources below your answer, so omit a separate source list. When someone asks for a link, use the returned URL for that exact item.`
+One general web_search covers web and Reddit. Request youtube or reddit alone for a focused search. Use web_fetch to check the passages you need. Answer the question from what you found. For a specific quote, comment or timestamp, verify that exact passage or say what you could verify.`
+/** Only where somebody reads the answer: what a look leaves carries its links inside. */
+const SOURCES_BELOW = 'Faro shows the sources below your answer, so omit a separate source list. When someone asks for a link, use the returned URL for that exact item.'
 
 /**
  * Fixed text (cache-friendly), for agents that can notify: when to speak up. The limits themselves (levels, quiet
@@ -134,7 +136,7 @@ const PROACTIVE_GUIDE = `# When to write to her without her writing to you
 - Messages of one or two sentences that make sense on their own, the important part first.
 - Prepare drafts, options or checklists from connected sources.`
 const QUIET_GUIDE = '- Save topic quiet times via preference_save, global hours and pauses via faro_configure, only on her instruction.'
-const PLANS_GUIDE = '- Looking again later is yours to plan: plan_check, once or repeating, never to insist; it shows what your looks cost. Remove the ones no longer needed.'
+const PLANS_GUIDE = '- Looking again later is yours to plan: plan_check, once or repeating, never to insist. Remove the ones no longer needed.'
 
 /**
  * `memory` and `skills` are the conversation's frozen memory section and skills index (memory/snapshot.ts); without
@@ -167,7 +169,7 @@ export function systemPrompt(app: App, agent: Agent, tools: Tool[], memory: stri
     else missing.push(name)
   }
   if (has('conversation_title')) parts.push('Use conversation_title to name the subject of this chat. Preserve its focus, her titles and Faro. Session suggestions are handled separately.')
-  if (groups.has('web')) parts.push(RESEARCH_GUIDE)
+  if (groups.has('web')) parts.push(look ? RESEARCH_GUIDE : `${RESEARCH_GUIDE} ${SOURCES_BELOW}`)
   // The line on mac_ui only where there is mac_ui: a Faro Server base's own desktop comes in the same group, with its own tools.
   if (beside) parts.push(EFFECT_GUIDE, SCREEN_GUIDE, ...(groups.has('browser') ? [BROWSING_WEB(inMacAppSandbox())] : []))
   else if (groups.has('browser') || groups.has('mac')) {

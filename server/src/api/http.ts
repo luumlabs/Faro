@@ -276,7 +276,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // The settings themselves come from the registry (settings/registry.ts); the rest is what the language resolves to.
   const settings = () => ({
     ...readSettings(app),
-    defaults: settingDefaults(),
+    defaults: settingDefaults(app),
     ...(inMacAppSandbox() ? { macAppSandbox: true } : {}),
     /** Ajustes › Tú › Idioma: `language` is what she chose ('auto' follows the Mac); these, what it resolves to. */
     lang: language().lang,

@@ -1,7 +1,7 @@
 import type { App } from '../app.ts'
 import type { Agent } from '../agents/agents.ts'
 import { readingOrder, type Conversation, type Message } from '../agents/conversations.ts'
-import type { ReasoningLevel, Usage } from '../providers/types.ts'
+import type { Usage } from '../providers/types.ts'
 import { localNow, log, now, truncate } from '../util.ts'
 import { containedIn, detectStoredSecret, isTrivial, quotedFrom, terms, type Memory, type RememberInput } from './memory.ts'
 import { withoutAuthenticationAnswers, authenticationSafeMessages, authenticationSafeWindow } from './authentication.ts'
@@ -12,7 +12,6 @@ import { teaches } from '../skills/signals.ts'
 
 export { quotedFrom }
 
-type SideOptions = { timeoutMs?: number; sessionReview?: true; signal?: AbortSignal }
 import { memoryText } from './view.ts'
 import { memoryClaimKey, organizedProfile } from './organization.ts'
 import { language, languageLine, say } from '../i18n/index.ts'
@@ -21,6 +20,7 @@ import { filesLine } from '../services/attachments.ts'
 import { refsLine, storedRefs } from '../services/refs.ts'
 import { compactionTranscript, recoveryNote } from './results.ts'
 import { herWord } from '../../../shared/her-words.ts'
+import { ownModel } from '../services/means.ts'
 import { isOnDevice } from '../services/side-providers.ts'
 import { bankCarried, notebookMarks, saveNotebook } from '../services/bank-context.ts'
 import { formatTaskProgressIndex } from '../../../shared/task-progress.ts'
@@ -460,7 +460,7 @@ export class Reflection {
    * waited the rest of the day: Faro stopped learning. (Every call is in the spending ledger all the same:
    * providers/service.ts.)
    */
-  private async complete(agent: Agent | undefined, system: string, user: string, json: boolean, opts: SideOptions & { capped?: boolean; reasoning?: ReasoningLevel; privately?: boolean } = {}): Promise<string> {
+  private async complete(agent: Agent | undefined, system: string, user: string, json: boolean, opts: { capped?: boolean; privately?: boolean } = {}): Promise<string> {
     return (await this.completeWith(agent, system, user, json, opts)).text
   }
 
@@ -474,7 +474,7 @@ export class Reflection {
     system: string,
     user: string,
     json: boolean,
-    opts: SideOptions & { capped?: boolean; reasoning?: ReasoningLevel; privately?: boolean; alone?: boolean; afterHer?: boolean } = {},
+    opts: { capped?: boolean; privately?: boolean; alone?: boolean; afterHer?: boolean } = {},
   ): Promise<{ text: string; usage?: Usage; costUsd: number | null }> {
     if (opts.capped && this.app.memory.budgetLeft() <= 0) throw new OverBudget('Presupuesto diario de memoria agotado')
     const m = this.model(agent, opts.privately)
@@ -482,21 +482,20 @@ export class Reflection {
     const cfg = await this.app.providers.config(m.provider)
     let text = ''
     let usage: Usage | undefined
-    const timeout = AbortSignal.timeout(opts.timeoutMs ?? 180_000)
-    const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
-    signal.throwIfAborted()
     for await (const ev of provider.chat(
       {
         model: m.model,
         system,
         messages: [{ role: 'user', content: withoutAuthenticationAnswers(user) }],
         tools: [],
-        reasoning: opts.reasoning ?? 'off',
-        cacheKey: opts.sessionReview ? 'faro-sessions' : 'memory',
-        ...(opts.sessionReview && m.provider === 'local' ? { auxiliaryRead: true as const } : {}),
+        reasoning: 'off',
+        cacheKey: 'memory',
+        // A summary is what her chat needs to go on; the rest, nobody waits for.
+        patient: opts.capped || opts.alone,
         userId: this.app.installId,
         json,
-        signal,
+        // A model of hers may be slow, and costs nothing: only one that has hung is given up.
+        withinMs: ownModel(m) ? 15 * 60_000 : 180_000,
         ...(opts.alone && agent ? { alone: true, agentId: agent.id, ...(opts.afterHer ? {} : { background: true }) } : {}),
       },
       cfg,
@@ -516,10 +515,10 @@ export class Reflection {
    * A short answer from the same utility model, with the same privacy and in the same daily budget (a chat's title,
    * agents/titles.ts). Undefined when everything was erased, or the chat deleted, while it answered.
    */
-  async side(agent: Agent, system: string, user: string, conversationId: string, opts: SideOptions = {}): Promise<string | undefined> {
+  async side(agent: Agent, system: string, user: string, conversationId: string): Promise<string | undefined> {
     const generation = this.revision()
     // Bank access authorizes the agent's chosen provider, never a separate utility model.
-    const text = await this.complete(agent, system, user, false, { ...opts, capped: true, privately: !!bankCarried(this.app.db, conversationId) })
+    const text = await this.complete(agent, system, user, false, { capped: true, privately: !!bankCarried(this.app.db, conversationId) })
     return this.stillValid(generation, conversationId) ? text : undefined
   }
 

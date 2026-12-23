@@ -3,16 +3,16 @@ import type { App } from '../app.ts'
 import type { Principal } from '../api/auth.ts'
 import { bus } from '../bus.ts'
 import { DEFAULT_AUTONOMY } from '../gate/policy.ts'
-import { ALERT_LEVELS } from '../services/basics.ts'
+import { ALERTS_A_DAY } from '../services/basics.ts'
 import { isLocalModel, localStt } from '../services/local-stt.ts'
 import { LOCAL_EMBEDDINGS_SETTING, localEmbeddings, modelSize, type LocalEmbeddingsStatus } from '../services/local-embeddings.ts'
 import { GROQ_TTS, STT_ENGINES, STT_LANGUAGES, TTS_ENGINES, type SttEngine, type SttLanguage, type TtsEngine } from '../services/media.ts'
 import { REASONING_LEVELS } from '../../../shared/model-policy.ts'
 import type { Reasoning } from '../agents/agents.ts'
 import { availabilityMode, displayAwakeEnabled } from '../services/availability.ts'
-import { validTime, type QuietHours } from '../services/rhythm.ts'
+import { usualReviewHours, validTime, vigiaConfig, type QuietHours } from '../services/rhythm.ts'
 import { lookable, mayLook, noteLooks } from '../services/connector-looks.ts'
-import { isLang, LANGS, language, say, setLanguage } from '../i18n/index.ts'
+import { isLang, LANGS, language, listed, say, setLanguage } from '../i18n/index.ts'
 import { UserError, now, parseJson } from '../util.ts'
 import { forgetRelief } from '../agents/relief.ts'
 import { ALONE_DAILY_USD } from '../services/budget.ts'
@@ -77,6 +77,8 @@ export interface SettingEntry<T = any> {
   /** The values an enum takes. */
   options?: readonly string[]
   default: T
+  /** What it is until somebody chooses, where that depends on something else (her model): then `default` is only its fallback. */
+  usual?: (app: App) => T
   /** One line for the model. */
   description: string
   /** The same line on a Faro Server base (App.host), when `description` names the Mac: there it names the base. */
@@ -140,7 +142,6 @@ const never = () => undefined
 /** Dollars as she reads them in a question: «5 $», «2,50 $». */
 const dollars = (n: number) =>
   new Intl.NumberFormat(language().locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n)
-const listed = (names: string[]) => new Intl.ListFormat(language().lang, { style: 'long', type: 'conjunction' }).format(names)
 
 /** The names said in one setting, separated by commas. */
 const namesIn = (said: string) => said.split(',').map((n) => n.trim()).filter(Boolean)
@@ -225,11 +226,12 @@ export const SETTINGS: readonly SettingEntry[] = [
     keys: ['vigia.everyHours', 'vigia.enabled'],
     type: 'number',
     default: 3,
+    usual: (app) => usualReviewHours(app.db),
     description: 'Correo, agenda y pendientes cada 1–12 h. 0 apaga. Más a menudo, con su sí.',
     who: 'chat',
     whoFor: (next, old) => next && next < (old || 3) ? 'confirm' : 'chat',
     asks: (next, old) => (old ? say('settings.preguntaRepaso', { n: next, antes: old }) : say('settings.preguntaRepasoApagado', { n: next })),
-    read: app => app.db.setting<boolean>('vigia.enabled', true) ? app.db.setting<number>('vigia.everyHours', 3) : 0,
+    read: (app) => { const { enabled, everyHours } = vigiaConfig(app.db); return enabled ? everyHours : 0 },
     normalize: v => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 12 ? v : INVALID,
     write: (app, v) => {
       app.db.setSetting('vigia.enabled', v > 0)
@@ -240,8 +242,8 @@ export const SETTINGS: readonly SettingEntry[] = [
     name: 'attentionMaxPerDay',
     keys: ['attention.maxAlertsPerDay'],
     type: 'number',
-    default: ALERT_LEVELS.normal,
-    description: `Avisos por iniciativa propia al día. De serie, ${ALERT_LEVELS.normal}; con 0, ninguno.`,
+    default: ALERTS_A_DAY,
+    description: `Avisos por iniciativa propia al día. De serie, ${ALERTS_A_DAY}; con 0, ninguno.`,
     who: 'chat',
     read: (app) => app.notifications.budget(),
     normalize: atLeast(0, true),
@@ -697,7 +699,7 @@ export function readSettings(app: App): Record<string, unknown> {
 }
 
 /** What each one is until somebody chooses: Ajustes tells what was changed by asking for it where it differs. */
-export const settingDefaults = (): Record<string, unknown> => Object.fromEntries(SETTINGS.map((e) => [e.name, e.default]))
+export const settingDefaults = (app: App): Record<string, unknown> => Object.fromEntries(SETTINGS.map((e) => [e.name, e.usual?.(app) ?? e.default]))
 
 export interface SettingView {
   name: string
@@ -718,7 +720,7 @@ export function describeSettings(app: App): SettingView[] {
   return SETTINGS.filter((e) => !(e.macApp && (app.host === 'server' || inMacAppSandbox()))).map((e) => ({
     name: e.name,
     value: e.read(app),
-    default: e.default,
+    default: e.usual?.(app) ?? e.default,
     type: e.type,
     ...(e.options ? { options: e.options } : {}),
     description: (app.host === 'server' && e.baseDescription) || e.description,

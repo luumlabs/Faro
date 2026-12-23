@@ -75,6 +75,9 @@ export function setLanguage(choice: unknown): Resolved {
 /** The language and locale in use now. */
 export const language = (): Resolved => current
 
+/** «a, b y c», in the language she reads (the language alone, so the same words on every Mac). */
+export const listed = (parts: string[], lang: Lang = current.lang): string => new Intl.ListFormat(lang, { style: 'long', type: 'conjunction' }).format(parts)
+
 /** A message she reads, in her language (Spanish when a key has no translation). */
 export function say(key: Key, params?: Params): string {
   return sayIn(current.lang, key, params)

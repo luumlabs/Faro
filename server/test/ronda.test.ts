@@ -3,10 +3,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { boot, model, sent, type Reply } from './support/faro.ts'
+import { until } from './support/wait.ts'
 import type { ChatRequest } from '../src/providers/types.ts'
 import type { Matter, MatterNews } from '../src/memory/matters.ts'
 
-const { gap, lookNow, noteWhetherReady, roundTick, waiting } = await import('../src/services/round.ts')
+const { gap, lookNow, nextLook, noteWhetherReady, roundTick, waiting } = await import('../src/services/round.ts')
+const { heldBack, savesBattery } = await import('../src/services/means.ts')
+const { reportAvailability } = await import('../src/services/availability.ts')
 const { backgroundConversation } = await import('../src/services/pass.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { bus } = await import('../src/bus.ts')
@@ -27,8 +30,6 @@ const quiet = (f: Faro, fromMs: number, toMs: number) => f.app.db.setSetting('rh
 async function faro(t: Parameters<typeof boot>[0]) {
   const f = await boot(t)
   quiet(f, 6 * HOUR, 14 * HOUR)
-  // It has looked at the horizon today: these tests are about the rest.
-  f.app.db.setSetting('round.horizonAt', new Date().toISOString())
   return f
 }
 
@@ -43,8 +44,12 @@ function inHand(f: Faro, title: string, over: Partial<MatterNews> & { hours?: nu
   return f.app.matters.get(kept.id)
 }
 const looks = () => model.calls.filter((r) => /\[Ronda/.test(sent(r)))
-/** What the round does now, or that much later. */
-const go = async (f: Faro, laterMs = 0) => roundTick(f.app, new Date(Date.now() + laterMs))
+/** What the round does now, or that much later. It has just looked at the horizon: these tests are about the rest. */
+const go = async (f: Faro, laterMs = 0) => {
+  const at = new Date(Date.now() + laterMs)
+  f.app.db.setSetting('round.horizonAt', at.toISOString())
+  return roundTick(f.app, at)
+}
 const names = (f: Faro, at = new Date()) => waiting(f.app, f.agent.id, at).map((s) => s.matter?.title ?? s.folder?.title ?? s.kind)
 /** Its next look at this, from then on: her tomorrow is prepared before it at night. Returns when it was. */
 async function next(f: Faro, folderId: () => string, laterMs: number): Promise<number> {
@@ -92,8 +97,26 @@ test('with nothing to answer to, it takes up what the two have in hand, keeps wh
   model.reply = after([], 'NADA')
   assert.equal((await go(f, 3 * HOUR + MIN))!.status, 'quiet')
   const second = sent(looks().at(-1))
-  assert.match(second, /Tus apuntes de esto:\n- .*\(dejaste algo listo\): El Memmo tiene sitio/)
+  assert.match(second, /Tus apuntes de esto:\n- [^\n]*: El Memmo tiene sitio[^\n]*\n  Listo:\nMemmo Alfama: 182 €, con desayuno\.\nPestana Palace/, 'with what it left ready, to go on from there')
   assert.match(second, /Ahora querías mirar: si el Pestana baja de precio/)
+})
+
+test('a look has in mind all that her memory says of it, and what else the two have in hand', async (t) => {
+  const f = await faro(t)
+  const m = inHand(f, 'Viaje a Lisboa', { state: 'Falta el hotel', dueAt: localDay(20 * DAY) })
+  const flight = inHand(f, 'Cambiar el vuelo de vuelta', { state: 'Espera a su jefa', dueAt: localDay(3 * DAY) })
+  inHand(f, 'Resultados del análisis', { category: 'salud' })
+  const said = ['prefiere hoteles pequeños', 'va con su hermana Nuria', 'no quiere alquilar coche', 'llega el jueves por la noche', 'quiere cenar pescado junto al río', 'le interesa el museo del azulejo', 'paga con la tarjeta azul', 'necesita estar cerca del metro']
+  for (const what of said) f.app.memory.remember({ kind: 'preference', content: `En el viaje a Lisboa ${what}`, agentId: f.agent.id, importance: 2, confidence: 1 } as any)
+  model.reply = () => 'NADA'
+  lookNow(f.app, f.app.folders.begin(m))
+  await until(() => looks().length > 0)
+  const order = sent(looks()[0])
+  assert.match(order, new RegExp(`tiene las suyas; .* sigue: «Cambiar el vuelo de vuelta» \\(${flight.id}, para el [^)]+\\)\\.`), 'by name, and never what is delicate')
+  assert.ok(said.filter((what) => order.includes(what)).length >= 7, order)
+  // In a chat with her, only what comes to mind first.
+  const talk = await f.say(f.chat('Otra cosa', ['Hola', 'Hola']), 'Cuéntame del viaje a Lisboa')
+  assert.ok(said.filter((what) => talk.includes(what)).length <= 5, talk)
 })
 
 test('what cannot wait rings, and opens what was found; the note knows it was told', async (t) => {
@@ -150,6 +173,105 @@ test('which one is next: what has a date near, what is on Faro, what moved; not 
   assert.deepEqual(names(f), ['Renovar el pasaporte'])
 })
 
+test('with more in hand than there is room for, everything has its turn: what has waited longest goes before what weighs more', async (t) => {
+  const f = await faro(t)
+  inHand(f, 'Pintar el salón', { turn: 'person', hours: 40 })
+  inHand(f, 'Comparar seguros', { turn: 'faro', hours: 3 })
+  const watched = f.app.folders.watch(f.agent.id, { title: 'Exposición de Sorolla', why: 'te apetecía verla', ref: 'calendar', every: 2880, nextAt: new Date(Date.now() - 47 * HOUR).toISOString() })
+  assert.ok(watched)
+  assert.deepEqual(names(f), ['Pintar el salón', 'Exposición de Sorolla', 'Comparar seguros'])
+  // A date near goes first, whatever waits.
+  inHand(f, 'Renovar el pasaporte', { turn: 'person', dueAt: localDay(DAY) })
+  f.app.db.run('UPDATE matters SET created_at = ? WHERE title = ?', new Date(Date.now() - 20 * DAY).toISOString(), 'Comparar seguros')
+  assert.deepEqual(names(f), ['Renovar el pasaporte', 'Comparar seguros', 'Pintar el salón', 'Exposición de Sorolla'])
+})
+
+/** The hour it says for the next look, as the model writes it. */
+const back = (inMs: number) => `VOLVER: ${localDay(inMs)} ${hhmm(new Date(Date.now() + inMs))}`
+/** Pays by use, with a price and money to spare: what a look says of the next one is what counts. */
+async function paidByUse(f: Faro) {
+  await f.app.providers.configure('fake-pago', { apiKey: 'clave-inventada', enabled: true })
+  f.app.providers.budget.price = () => ({ input: 2, output: 10 }) as any
+  return f.app.agents.update(f.agent.id, { provider: 'fake-pago', model: 'm' })
+}
+const theirs = (f: Faro, laterMs: number) => names(f, new Date(Date.now() + laterMs)).filter((n) => n !== 'day')
+
+test('near its date it is looked at several times, however far the last look left the next one', async (t) => {
+  const f = await faro(t)
+  await paidByUse(f)
+  const due = new Date(Date.now() + 30 * HOUR)
+  inHand(f, 'Vuelo a Tenerife', { dueAt: `${localDay(30 * HOUR)}T${hhmm(due)}` })
+  inHand(f, 'Curso de cerámica', { dueAt: localDay(20 * DAY) })
+  model.reply = after([], `APUNTE: Sigue a su hora.\n${back(10 * DAY)}`)
+  await go(f)
+  await go(f, 15 * MIN)
+  assert.deepEqual([theirs(f, 5 * HOUR), theirs(f, 6 * HOUR + 30 * MIN)], [[], ['Vuelo a Tenerife']])
+  // With a model of hers, twice as often.
+  f.app.agents.update(f.agent.id, { provider: 'fake-faro' })
+  assert.deepEqual([theirs(f, 2 * HOUR), theirs(f, 3 * HOUR + 30 * MIN)], [[], ['Vuelo a Tenerife']])
+  // It is told how far it can go, and nothing of what looking costs.
+  assert.match(sent(looks()[0]), /Tienes 12 pasos\./)
+  assert.doesNotMatch(sent(looks()[0]), /cuesta|gasta|tope|por uso|\$/)
+})
+
+test('what falls as her day begins is looked at while she sleeps, in the second half of her night; what falls later, at its hour', async (t) => {
+  const f = await faro(t)
+  await paidByUse(f)
+  quiet(f, 2 * HOUR, 10 * HOUR)
+  inHand(f, 'Citas del DNI')
+  model.reply = after([], `APUNTE: Todavía no hay.\n${back(11 * HOUR)}`)
+  await go(f)
+  assert.deepEqual([theirs(f, 5 * HOUR + 50 * MIN), theirs(f, 6 * HOUR + 10 * MIN)], [[], ['Citas del DNI']])
+  // What she reads of it is the hour it will really be.
+  assert.ok(Math.abs(Date.parse(nextLook(f.app)!.at) - (Date.now() + 6 * HOUR)) < 2 * MIN)
+  // Looked at in the night and told to come back at that hour again: at that hour.
+  await next(f, () => f.app.folders.all(f.agent.id, 'matter')[0]!.id, 6 * HOUR + 10 * MIN)
+  assert.deepEqual([theirs(f, 10 * HOUR + 50 * MIN), theirs(f, 11 * HOUR + 5 * MIN)], [[], ['Citas del DNI']])
+
+  const g = await faro(t)
+  await paidByUse(g)
+  quiet(g, 2 * HOUR, 10 * HOUR)
+  inHand(g, 'Citas del DNI')
+  model.reply = after([], `APUNTE: Todavía no hay.\n${back(13 * HOUR)}`)
+  await go(g)
+  assert.deepEqual([theirs(g, 12 * HOUR + 50 * MIN), theirs(g, 13 * HOUR + 5 * MIN)], [[], ['Citas del DNI']])
+})
+
+test('with a model of hers, what is in hand does not wait for days, unless there is nothing to see', async (t) => {
+  const f = await faro(t)
+  quiet(f, 20 * HOUR, 23 * HOUR)
+  inHand(f, 'Cambiar de compañía de luz')
+  model.reply = after([], `APUNTE: La tarifa más barata es otra desde hoy.\n${back(6 * DAY)}`)
+  await go(f)
+  assert.deepEqual([theirs(f, 5 * HOUR), theirs(f, 6 * HOUR + 5 * MIN)], [[], ['Cambiar de compañía de luz']])
+  assert.match(sent(looks()[0]), /Tienes 40 pasos\./)
+  model.reply = after([], `APUNTE: nada nuevo\n${back(6 * DAY)}`)
+  const id = f.app.folders.all(f.agent.id, 'matter')[0]!.id
+  const at = await next(f, () => id, 6 * HOUR + 5 * MIN)
+  const wait = (Date.parse(f.app.folders.find(id)!.nextAt!) - Date.now() - at) / HOUR
+  assert.ok(Math.abs(wait - 12) < 0.2, String(wait))
+})
+
+test('what it watches by itself waits for the day it said, whatever her model', async (t) => {
+  const f = await faro(t)
+  const w = f.app.folders.watch(f.agent.id, { title: 'Entradas del festival', why: 'fuiste el año pasado', ref: 'r1', nextAt: new Date().toISOString() })
+  model.reply = after([], `APUNTE: Salen a la venta dentro de nueve días, a las diez.\n${back(9 * DAY)}\nMIRAR: si ya están`)
+  await go(f)
+  const wait = Date.parse(f.app.folders.get(w.id).nextAt!) - Date.now()
+  assert.ok(Math.abs(wait - 9 * DAY) < 2 * MIN, String(wait / DAY))
+})
+
+test('how often is too often counts what its looks have been costing, those of its round too', async (t) => {
+  const f = await faro(t)
+  await paidByUse(f)
+  inHand(f, 'Paquete perdido')
+  model.reply = after([], `APUNTE: Sigue en aduanas.\n${back(DAY)}`)
+  await go(f)
+  f.app.db.run('UPDATE background_runs SET cost_usd = 0.03')
+  assert.equal(heldBack(f.app, f.agent.id, 180), '')
+  assert.match(heldBack(f.app, f.agent.id, 60), /no quedaría sitio en el día/)
+})
+
 test('she asks it to look now: it does not wait its turn nor its hour', async (t) => {
   const f = await faro(t)
   inHand(f, 'Renovar el pasaporte', { dueAt: localDay(DAY) })
@@ -175,7 +297,7 @@ test('what gives nothing is looked at less and less; what cannot be looked at is
     waits.push(Math.round((due() - at) / HOUR))
     at = due() + MIN
   }
-  assert.deepEqual(waits, [12, 24, 48, 96])
+  assert.deepEqual(waits, [12, 24, 48, 48])
   // Something new of it brings it back at once.
   const fresh = new Date(Date.now() + at).toISOString()
   f.app.db.run('UPDATE matters SET news_at = ? WHERE id = ?', fresh, m.id)
@@ -191,16 +313,18 @@ test('what gives nothing is looked at less and less; what cannot be looked at is
   assert.deepEqual(failures, [30, 60, 120])
 })
 
-test('something it watches by itself and gives nothing is left', async (t) => {
+test('something it watches by itself and gives nothing for three weeks is left, however often it was looked at', async (t) => {
   const f = await faro(t)
   const w = f.app.folders.watch(f.agent.id, { title: 'Vuelos a Lisboa en febrero', why: 'Quieres ir en carnaval', ref: 'r1', every: 1440, nextAt: new Date().toISOString() })
   model.reply = after([], 'NADA')
   let at = 0
-  for (let i = 0; i < 5; i++) {
-    await next(f, () => w.id, at)
+  let last = 0
+  while (f.app.folders.get(w.id).status === 'on') {
+    last = await next(f, () => w.id, at)
     at = Date.parse(f.app.folders.get(w.id).nextAt ?? '') - Date.now() + MIN
   }
-  assert.equal(f.app.folders.get(w.id).status, 'rest')
+  assert.ok(last >= 21 * DAY && last < 27 * DAY, String(last / DAY))
+  assert.equal(f.app.folders.get(w.id).looks, 7)
   assert.match(sent(looks()[0]), /Vigilas «Vuelos a Lisboa en febrero»\. Por qué, dicho a ella: «Quieres ir en carnaval»/)
   assert.ok(!names(f, new Date(Date.now() + 40 * DAY)).includes('Vuelos a Lisboa en febrero'))
   f.app.folders.set(w.id, 'on')
@@ -219,10 +343,17 @@ test('not with her proactivity off or on observing, nor paused, nor with the vig
   assert.ok(await go(f))
 })
 
-test('how often, by what her model costs her: all the time when it is free, within the part of the day’s money that has come round when it is paid', async (t) => {
+test('how often: one of hers rests as long as it worked, within the part of the day’s money that has come round when it is paid by use', async (t) => {
   const f = await faro(t)
   const ten = new Date(2026, 11, 28, 10, 0)
-  assert.equal(gap(f.app, f.agent, ten), 3 * MIN)
+  assert.equal(gap(f.app, f.agent, ten), MIN)
+  // From the start of one look to the start of the next: what it took, and as long again; never more than twenty minutes.
+  const lasted = (from: Date, minutes: number) => f.app.db.insert('background_runs', { id: `bgr_${minutes}`, kind: 'look', agent_id: f.agent.id, started_at: from.toISOString(), ended_at: new Date(from.getTime() + minutes * MIN).toISOString(), status: 'quiet' })
+  lasted(new Date(2026, 11, 28, 8, 0), 5)
+  assert.equal(gap(f.app, f.agent, ten), 10 * MIN)
+  lasted(new Date(2026, 11, 28, 8, 30), 45)
+  assert.equal(gap(f.app, f.agent, ten), 65 * MIN)
+  f.app.db.run('DELETE FROM background_runs')
   await f.app.providers.configure('fake-pago', { apiKey: 'clave-inventada', enabled: true })
   const paid = f.app.agents.update(f.agent.id, { provider: 'fake-pago', model: 'm' })
   const { budget } = f.app.providers
@@ -241,11 +372,49 @@ test('how often, by what her model costs her: all the time when it is free, with
   assert.equal(gap(f.app, paid, new Date(2026, 11, 28, 23, 0)), undefined, 'the rest is for what comes in and what was planned')
   // Too soon after the last one.
   inHand(f, 'Paquete perdido')
-  f.app.db.setSetting('round.lastAt', new Date(Date.now() - 2 * MIN).toISOString())
+  f.app.db.setSetting('round.lastAt', new Date(Date.now() - 30_000).toISOString())
   f.app.agents.update(f.agent.id, { provider: 'fake-faro', model: 'm' })
   model.reply = after([], 'NADA')
   assert.equal(await go(f), undefined)
-  assert.ok(await go(f, 2 * MIN))
+  assert.ok(await go(f, MIN))
+})
+
+test('a look goes as far as her model allows: with one of hers forty steps, whatever it reads; with one that is counted twelve, and fewer when it reads a lot', async (t) => {
+  const f = await faro(t)
+  let step = 0
+  const endless = (input: number) => () => ({ calls: [{ name: 'memory_search', args: { query: `paquete ${++step}` } }], input })
+  const steps = async (title: string, input: number) => {
+    inHand(f, title)
+    step = 0
+    model.reply = endless(input)
+    assert.equal((await lookNow(f.app, f.app.folders.begin(f.app.matters.all(f.agent.id).find((m) => m.title === title)!)))!.status, 'incomplete')
+    return step
+  }
+  assert.equal(await steps('Paquete perdido', 60_000), 40)
+  await paidByUse(f)
+  assert.equal(await steps('Seguro del coche', 1000), 12)
+  // Past two hundred thousand tokens read, two more steps to close.
+  assert.equal(await steps('Goteras del baño', 60_000), 6)
+})
+
+test('a laptop on its battery that is also what the model runs on: only what presses', async (t) => {
+  const f = await faro(t)
+  await f.app.providers.configure('fake-faro', { baseUrl: 'http://127.0.0.1:9/v1', enabled: true })
+  inHand(f, 'Paquete perdido')
+  model.reply = after([], 'NADA')
+  const power = (onBattery: boolean, n: number) => reportAvailability(f.app, f, n, { mode: 'working', holding: false, suspended: false, error: false, onBattery })
+  assert.ok(power(true, 1))
+  assert.equal(savesBattery(f.app, f.agent), true)
+  assert.equal(await go(f), undefined)
+  inHand(f, 'Renovar el pasaporte', { dueAt: localDay(DAY) })
+  assert.ok(await go(f))
+  assert.match(sent(looks()[0]), /Renovar el pasaporte/)
+  power(false, 2)
+  assert.ok(await go(f, 5 * MIN), 'plugged in, the rest')
+  // Her model is on another machine of hers: this one's battery says nothing about it.
+  await f.app.providers.configure('fake-faro', { baseUrl: 'http://estudio.casa.invalid:1234/v1', enabled: true })
+  power(true, 3)
+  assert.equal(savesBattery(f.app, f.agent), false)
 })
 
 test('what she asks about it and Faro did not have is in front of it the next time; what it had, too', async (t) => {

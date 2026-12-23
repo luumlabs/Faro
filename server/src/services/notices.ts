@@ -16,7 +16,7 @@ import { MISSES, sources, toldBack, toldBlind, type Source } from './sources.ts'
 import { providerById } from '../providers/catalog.ts'
 import { Briefs, localDate } from './today.ts'
 import { log, momentWords, now } from '../util.ts'
-import { language, say } from '../i18n/index.ts'
+import { language, listed, say } from '../i18n/index.ts'
 import { detectSecret } from '../memory/memory.ts'
 import { sensitiveCategory } from '../memory/sensitive.ts'
 import { herCodeIn } from '../tools/her-codes.ts'
@@ -340,8 +340,6 @@ function forHer(app: App, s: Pick<Source, 'id' | 'okAt'>): { name: string; who?:
   const agent = kind === 'model' ? app.agents.list().find((a) => a.id === ref) : undefined
   return agent && { name: agent.role === 'main' ? say('notices.loQueVigilo') : say('notices.loQueVigila', { name: agent.name }), who: providerById(agent.provider)?.label }
 }
-
-const listed = (parts: string[]) => new Intl.ListFormat(language().lang, { style: 'long', type: 'conjunction' }).format(parts)
 
 /** What a device that comes back catches up on, and the number on its icon. */
 export function noticeSummary(app: App): { unseen: Notification[]; approvals: Approval[]; badge: number } {

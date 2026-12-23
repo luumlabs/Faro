@@ -1,4 +1,6 @@
 import type { ToolGroup } from '../agents/agents.ts'
+import type { App } from '../app.ts'
+import { listed } from '../i18n/index.ts'
 import { AtHand } from '../tools/at-hand.ts'
 import type { Tool } from '../tools/types.ts'
 import type { UnattendedKind } from './pass.ts'
@@ -42,4 +44,19 @@ export class PassHand extends AtHand {
     // Of the connectors, what reads where she lets it look, or where she has yet to be asked (services/connector-looks.ts).
     return all.filter((t) => !NOT_ALONE.has(t.group) && !NOT_ALONE_EITHER.has(t.name) && (t.group !== 'mcp' || !!t.connector?.looks))
   }
+}
+
+/** Where a pass looks first: what is hers, by what it has of it here, and only then the rest of the world. */
+export function hersFirst(app: App, agentId: string): string {
+  const tools = app.runtime.toolsOf(agentId)
+  const has = (name: string) => tools.some((t) => t.name === name)
+  const connectors = [...new Set(tools.flatMap((t) => (t.connector?.looks === 'yes' ? [t.connector.name] : [])))]
+  const hers = [
+    'lo que ya sabes (memory_search)',
+    has('mail_search') && 'su correo (mail_search, mail_read)',
+    has('calendar_events') && 'su agenda (calendar_events)',
+    connectors.length && `sus conectores (${listed(connectors, 'es')})`,
+  ].filter((s): s is string => !!s)
+  const page = has('browser_open') ? '; y el navegador, para lo que solo se ve en su sitio: plazas, el precio de un día, una cuenta suya' : ''
+  return `Empieza por lo suyo: ${listed(hers, 'es')}. Después, la web${page}.`
 }

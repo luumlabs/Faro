@@ -31,6 +31,7 @@ test('its last words are read by their labels, however they come; without them, 
   assert.equal(+said.again!, +new Date(2026, 11, 30, 18, 30))
   const bold = readFound('**APUNTE:** Sigue igual.\n**LISTO:** no\n**VOLVER:** no\n**MIRAR:** —', at)
   assert.deepEqual([bold.note, bold.ready, bold.again, bold.what], ['Sigue igual.', '', null, ''])
+  assert.equal(readFound('**APUNTE:** Hay dos.\n**LISTO: a medias.** Falta el **envío**.', at).ready, 'a medias. Falta el **envío**.')
   assert.equal(+readFound('APUNTE: x\nVOLVER: en 3 horas', at).again!, +new Date(2026, 11, 28, 13, 0))
   assert.equal(+readFound('APUNTE: x\nVOLVER: 2026-12-30', at).again!, +new Date(2026, 11, 30, 9, 0))
   assert.equal(readFound('APUNTE: x\nVOLVER: cuando toque', at).again, undefined)
@@ -49,6 +50,9 @@ test('a note keeps no password and no address the agent made up after reading so
   const folder = f.app.folders.begin(m)
   assert.equal(f.app.folders.file(folder.id, { text: `La clave de la reserva es ${KEY}` }), undefined)
   assert.equal(f.app.folders.file(folder.id, { text: 'Hay sitio.', ready: `Entra con ${KEY}` })!.ready, '')
+  const sought = f.app.folders.file(folder.id, { text: 'Sigue igual.', sources: [{ title: 'Hotel Memmo', url: 'https://memmo.example' }, { title: `qué abre ${KEY}`, sought: true }, { title: 'hotel Lisboa centro', sought: true }] })!
+  assert.deepEqual(sought.sources.map((s) => s.title), ['Hotel Memmo', 'hotel Lisboa centro'], 'nor what it looked for with one')
+  assert.equal(f.app.folders.looked(folder.id, { at: new Date(), nextWhat: `si entra con ${KEY}` }).nextWhat, '')
   const bg = f.app.conversations.create(f.agent.id, 'task', 'Vigía')
   f.app.conversations.add(bg.id, { role: 'user', source: 'watch', content: 'La oferta está en https://hoteles.example/lisboa', hidden: true })
   const note = f.app.folders.file(folder.id, {

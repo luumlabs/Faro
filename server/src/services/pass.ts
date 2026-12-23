@@ -179,6 +179,9 @@ function againAt(words: string, at: Date): Date | null | undefined {
   return new Date(at.getTime() + Number(span[1]) * unit)
 }
 
+/** What follows a label, without the loose marks of one set in bold with the words after it («**LISTO: a medias.** …»). */
+const saidAfter = (line: string, words: string) => (/^[\s>#_-]*\*\*/.test(line) && (words.match(/\*\*/g)?.length ?? 0) % 2 ? words.replace('**', '') : words)
+
 /** Reads a pass's last words. Without its labels, all of it is the note. */
 export function readFound(text: string, at = new Date()): Found {
   const out: Found = { note: '', ready: '', what: '' }
@@ -197,7 +200,7 @@ export function readFound(text: string, at = new Date()): Found {
     if (is === 'again' && again !== undefined) {
       out.again = again
       now = undefined
-    } else if (is && is !== 'again' && !parts[is].length) parts[(now = is)].push(m![2]!)
+    } else if (is && is !== 'again' && !parts[is].length) parts[(now = is)].push(saidAfter(line, m![2]!))
     else if (now) parts[now].push(line)
     // What comes before the first label is a note too, when it has none of its own.
     else if (line.trim() && out.again === undefined && !parts.note.length) parts[(now = 'note')].push(line)
@@ -492,7 +495,7 @@ export function backgroundRun(app: PassApp, input: PassInput): Promise<Backgroun
       kind: 'scheduled',
       checkIds: input.checkIds,
       input: { text: input.text, source: 'heartbeat', hidden: true, ...(input.written ? { meta: { written: input.written } } : {}) },
-      opts: { depth: 0, background: true, pass: true, tainted: input.tainted || !!input.news?.lines.length, alone: kind, recall: input.recall },
+      opts: { depth: 0, background: true, pass: true, tainted: input.tainted || !!input.news?.lines.length, alone: kind, patient: !input.promised && !input.news, recall: input.recall },
       started: () => {
         cleanPage(app, conversationId)
         underWay.set(db, (underWay.get(db) ?? new Map()).set(conversationId, { input, since: now() }))
@@ -593,7 +596,6 @@ export const PASS_RULE = `${ONLY_LOOKS} Organiza y programa tú el seguimiento i
 /** And how it ends: her, by a notice; itself, by a note. */
 export const FINAL_RULE =
   'Lo que ella deba saber, díselo con notify_user o ask_person: tu respuesta final no le llega. Es tu apunte: una a tres frases con lo que has visto y lo que queda pendiente, con sus datos, y lo tendrás delante la próxima vez. Si no hay nada que contar ni hacer, responde solo: NADA'
-export const CHEAP_FIRST = 'Mira de lo más barato a lo más caro: su correo (mail_search, mail_read) y su agenda (calendar_events) o sus conectores primero; el navegador solo si no hay otra forma de verlo.'
 
 /**
  * What this agent already knows she decided or was told today: never asked or told again. `quotes`: what it quotes

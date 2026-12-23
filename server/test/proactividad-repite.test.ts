@@ -6,14 +6,14 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 /*
- * Looks that repeat, and what Faro's own work costs.
+ * Looks that repeat.
  *
  * The agent plans its own looks (plan_check): once, or again and again with cada_minutos. One that repeats gets its
  * next look from the one central place (vigia.ts repeatChecks, at every beat), once, however the look before it ended;
- * she removes it in Ajustes and it does not come back; the agent takes it back the same way. What its own work costs
- * is given to it as facts (own-pace.ts), never as a rule: the kind of model, what it spent by itself against her daily
- * cap, what a look has been costing. How it tells her is a person's way of saying it; the hour stays in its notes.
- * Everything here is invented: people, shops, hours, prices.
+ * she removes it in Ajustes and it does not come back; the agent takes it back the same way. Nothing of what its work
+ * costs is told to it: only that its looks would not begin, or that one so often would leave no room for the others
+ * (services/means.ts). How it tells her is a person's way of saying it; the hour stays in its notes. Everything here is
+ * invented: people, shops, hours, prices.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -24,10 +24,9 @@ const V = await import('../src/services/vigia.ts')
 const R = await import('../src/services/rhythm.ts')
 const A = await import('../src/services/attention.ts')
 const Auto = await import('../src/services/automations.ts')
-const Pace = await import('../src/services/own-pace.ts')
-const { localDay, localMonth } = await import('../src/services/budget.ts')
+const Means = await import('../src/services/means.ts')
+const { localDay } = await import('../src/services/budget.ts')
 const { sha256 } = await import('../src/util.ts')
-const { passiveUsage } = await import('../src/services/model-usage-state.ts')
 const { internalCalendar } = await import('../src/services/internal-calendar.ts')
 const { coreTools, TOLD_AS } = await import('../src/tools/core.ts')
 const { planCheckTool } = await import('../src/tools/proactive.ts')
@@ -42,7 +41,7 @@ import type { SettingOrigin } from '../src/settings/registry.ts'
 // ── A scripted model that costs nothing per use (a model on her Mac) ──────────────────────────────────────────
 
 type Reply = { text?: string; calls?: { name: string; args: unknown }[]; fail?: boolean }
-const script = { plan: (_said: string): Reply => ({ text: 'NADA' }), after: 'NADA', afterFails: false, said: [] as string[], cost: undefined as number | undefined }
+const script = { plan: (_said: string): Reply => ({ text: 'NADA' }), after: 'NADA', afterFails: false, said: [] as string[] }
 let calls = 0
 PROVIDERS.push({
   id: 'fake-repite',
@@ -61,7 +60,7 @@ PROVIDERS.push({
     yield {
       type: 'done',
       finishReason: r.calls?.length ? 'tool_calls' : 'stop',
-      usage: { input: 100, output: 10, cachedInput: 0, ...(script.cost === undefined ? {} : { costUsd: script.cost }) },
+      usage: { input: 100, output: 10, cachedInput: 0 },
       message: { role: 'assistant', content: r.text ?? '', toolCalls: r.calls?.map((c, i) => ({ id: `c${n}_${i}`, name: c.name, arguments: JSON.stringify(c.args) })) },
     }
   },
@@ -75,7 +74,6 @@ function setup() {
   script.after = 'NADA'
   script.afterFails = false
   script.said = []
-  script.cost = undefined
   const dir = mkdtempSync(join(tmpdir(), 'faro-repite-'))
   const app = new App({ dataDir: dir })
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-repite', model: 'm', reasoning: 'off' } as any)
@@ -175,7 +173,7 @@ test('the next hour of a look that repeats: a daily one keeps its hour, hours mi
 
 // ── Planning one ──────────────────────────────────────────────────────────────────────────────────────────────
 
-test('plan_check with cada_minutos: the look is planned with its repetition, said as a person would say it, with what it costs at the moment of deciding how often', async () => {
+test('plan_check with cada_minutos: the look is planned with its repetition, said as a person would say it', async () => {
   const { app, ctx, cleanup } = setup()
   const plan = tool('plan_check')
   const when = tomorrowAt(15)
@@ -183,10 +181,10 @@ test('plan_check with cada_minutos: the look is planned with its repetition, sai
   assert.match(r.content, /^Apuntada \(chk_[\w-]+\): miraré «Si llegó el paquete de la librería Cervantes» el [^.]+15:00, y después cada día\./)
   // How to tell her: no hour unless she asks for it (it stays in the agent's notes).
   assert.match(r.content, /Díselo como lo diría una persona \(«mañana te vuelvo a avisar»\); la hora, solo si te la pregunta\./)
-  // What its own work costs, as a fact: this model costs nothing per use.
-  assert.match(r.content, /\nTu modelo \(Modelo de casa\) no cuesta por uso: mirar más a menudo no le gasta nada\.$/)
+  // A model of hers: nothing to say of what it costs.
+  assert.doesNotMatch(r.content, /cuesta|gasta|\$/)
   const [c] = V.listChecks(app)
-  assert.deepEqual([c!.repeat, c!.private, c!.looks, c!.costUsd, c!.priced], [{ everyMinutes: 1440 }, false, 0, 0, 0])
+  assert.deepEqual([c!.repeat, c!.private, c!.looks], [{ everyMinutes: 1440 }, false, 0])
   assert.deepEqual(V.parseRepeat(row(app, c!.id).repeat), { every: 1440, anchor: when.toISOString() })
 
   // With no hour, the first look is one interval away. Not said to her unless the agent means to.
@@ -592,13 +590,10 @@ test('a look the agent planned itself for the same thing carries the repetition 
   // From its pass it plans a look in two hours at the same thing (as a look that does not repeat is told to).
   script.plan = (said) => (said.startsWith('[Revisión') ? { calls: [{ name: 'plan_check', args: { en_minutos: 120, motivo: 'El repartidor dijo que vuelve hoy', que_mirar: 'si llegó el paquete de la librería cervantes' } }] } : { text: 'NADA' })
   script.after = 'NADA'
-  script.cost = 0.05
   await look(app, past(c.dueAt))
-  script.cost = undefined
   const own = pending(app)
   assert.equal(own.length, 1)
-  assert.deepEqual([own[0]!.repeat, own[0]!.looks, own[0]!.priced], [null, 1, 1], 'its own look, with what the chain has seen')
-  assert.ok(own[0]!.cost_usd > 0 && own[0]!.cost_usd === row(app, c.id).cost_usd, 'and what it has cost')
+  assert.deepEqual([own[0]!.repeat, own[0]!.looks], [null, 1], 'its own look, with what the chain has seen')
   // The beat: no third row; the one it planned carries the repetition, with the same first hour.
   assert.equal(V.repeatChecks(app, past(c.dueAt, 2)), 0)
   assert.equal(rows(app).length, 2)
@@ -726,32 +721,12 @@ test('its agenda full, or a row that is not what it should be: nothing is planne
 
 // ── What it reads of itself ───────────────────────────────────────────────────────────────────────────────────
 
-/** A day's spend of Faro's own, written as the ledger writes it. */
-function spent(app: AppType, agentId: string, provider: string, day: Date, usd: number | null, tokens: [number, number] = [1000, 100], alone = true) {
-  app.db.insert('model_spend', {
-    id: `spd_${Math.random().toString(36).slice(2)}`,
-    created_at: day.toISOString(),
-    day: localDay(day),
-    month: localMonth(day),
-    agent_id: agentId,
-    provider,
-    model: 'm',
-    purpose: 'chat',
-    alone: alone ? 1 : 0,
-    state: 'settled',
-    reserved_usd: 0,
-    cost_usd: usd,
-    unknown: usd === null ? 1 : 0,
-    input: tokens[0],
-    output: tokens[1],
-    settled_at: day.toISOString(),
-  } as any)
-}
+/** A pass, as the ledger writes it. */
 function passed(app: AppType, agentId: string, kind: string, when: Date, usd: number | null, status = 'quiet') {
   app.db.insert('background_runs', { id: `bgr_${Math.random().toString(36).slice(2)}`, kind, agent_id: agentId, started_at: when.toISOString(), ended_at: when.toISOString(), status, cost_usd: usd } as any)
 }
 
-test('what its own work costs, as facts: a model that costs nothing per use, one paid by use against her daily cap, and her plan', () => {
+test('what it is told as it plans: nothing with a model of hers; with one that is counted, that a look so often leaves no room for the others, or that none would begin', () => {
   const { app, agent, cleanup } = setup()
   const noon = new Date()
   noon.setHours(12, 0, 0, 0)
@@ -761,121 +736,57 @@ test('what its own work costs, as facts: a model that costs nothing per use, one
     d.setHours(h, 0, 0, 0)
     return d
   }
-  // A model on her Mac: looking more often costs her nothing. Nothing to count, nothing counted.
-  assert.deepEqual(Pace.ownPace(app, agent.id, noon), ['Tu modelo (Modelo de casa) no cuesta por uso: mirar más a menudo no le gasta nada.'])
-  passed(app, agent.id, 'vigia', back(0, 9), 0)
-  passed(app, agent.id, 'check', back(0, 10), 0)
-  assert.deepEqual(Pace.ownPace(app, agent.id, noon), ['Tu modelo (Modelo de casa) no cuesta por uso: mirar más a menudo no le gasta nada.', 'Por su cuenta, hoy Faro lleva 2 pasadas.'])
+  passed(app, agent.id, 'check', back(0), 5)
+  assert.equal(Means.heldBack(app, agent.id, 15, noon), '')
 
-  // Paid by use: what it spent by itself today against her cap, yesterday, the week; and what a look has been costing.
+  // Paid by use: a third of her daily cap ($2) is what one that repeats may take, at what a look has been costing.
   const paid = app.agents.create({ template: 'research', provider: 'deepseek', model: 'deepseek-flash' } as any)
-  assert.deepEqual(Pace.ownPace(app, paid.id, noon), ['Tu modelo (DeepSeek) se paga por uso.', 'Por su cuenta, hoy Faro lleva $0 de $2.00 (su tope diario para eso: al llegar, lo que hagas por tu cuenta espera a mañana), en 2 pasadas. Ayer, $0; de media esta semana, $0 al día.'])
-  spent(app, paid.id, 'deepseek', back(0), 0.31)
-  spent(app, paid.id, 'deepseek', back(0, 11), 0.12)
-  spent(app, paid.id, 'deepseek', back(0, 11), 5, [1000, 100], false) // her own chat: not its own work
-  spent(app, paid.id, 'deepseek', back(1), 1.8)
-  spent(app, paid.id, 'deepseek', back(3), 0.3)
-  spent(app, paid.id, 'deepseek', back(8), 9) // older than the week
-  passed(app, paid.id, 'check', back(0, 10), 0.04)
-  passed(app, paid.id, 'check', back(2), 0.08, 'acted')
-  passed(app, paid.id, 'check', back(1), 0.9, 'failed') // a pass that failed is not what a look costs
+  assert.equal(Means.heldBack(app, paid.id, 15, noon), '', 'nothing known yet, nothing said')
+  passed(app, paid.id, 'check', back(0), 0.04)
+  passed(app, paid.id, 'look', back(2), 0.08, 'acted')
+  passed(app, paid.id, 'check', back(4), 0.06, 'incomplete') // one its ceiling cut ran its whole length
+  passed(app, paid.id, 'check', back(1), 0.9, 'failed') // one that failed is not what a look costs
   passed(app, paid.id, 'check', back(9), 5) // nor one older than the week
   passed(app, paid.id, 'check', back(1), null) // nor one with no cost of its own
-  passed(app, paid.id, 'check', back(4), 0.06, 'incomplete') // one its ceiling cut ran its whole length: it is what a look costs
-  passed(app, paid.id, 'vigia', back(1), 0.006)
-  assert.deepEqual(Pace.ownPace(app, paid.id, noon), [
-    'Tu modelo (DeepSeek) se paga por uso.',
-    'Por su cuenta, hoy Faro lleva $0.43 de $2.00 (su tope diario para eso: al llegar, lo que hagas por tu cuenta espera a mañana), en 3 pasadas. Ayer, $1.80; de media esta semana, $0.30 al día.',
-    'Esta semana te viene costando: una mirada tuya, ≈ $0.06; una pasada del vigía, ≈ $0.006.',
-  ])
-  const cost = Pace.passCost(app, paid.id, 'check', noon)!
-  assert.equal(cost.n, 3)
-  assert.ok(Math.abs(cost.usd - 0.06) < 1e-9, String(cost.usd))
-  assert.equal(Pace.passCost(app, agent.id, 'check', new Date(noon.getTime() - 30 * 86_400_000)), undefined)
-  // What repeating a look adds up to, at that price.
-  assert.equal(Pace.repeatCost(app, paid.id, 1440, noon), 'A lo que te vienen costando, ≈ $0.06 cada vez.')
-  assert.equal(Pace.repeatCost(app, paid.id, 180, noon), 'A lo que te vienen costando, ≈ $0.48 al día.')
-  assert.equal(Pace.repeatCost(app, agent.id, 180, noon), undefined, 'nothing known, nothing said')
-  // She took the cap away, or set another.
+  assert.equal(Means.heldBack(app, paid.id, 180, noon), '')
+  assert.match(Means.heldBack(app, paid.id, 60, noon), /^Tan a menudo no quedaría sitio en el día para lo demás que miras por tu cuenta: espáciala\.$/)
+  assert.equal(Means.heldBack(app, paid.id, 0, noon), '', 'once is once')
   app.db.setSetting('proactivity.dailyUsd', 0)
-  assert.match(Pace.ownPace(app, paid.id, noon)[1]!, /^Por su cuenta, hoy Faro lleva \$0\.43 \(ella no puso tope diario\), en 3 pasadas\./)
-  app.db.setSetting('proactivity.dailyUsd', 0.5)
-  assert.match(Pace.ownPace(app, paid.id, noon)[1]!, /^Por su cuenta, hoy Faro lleva \$0\.43 de \$0\.50 \(/)
-  app.db.setSetting('proactivity.dailyUsd', 2)
-  // Calls of its own whose price Faro does not know are not in that figure, nor held by her cap: said, not hidden.
-  spent(app, paid.id, 'deepseek', back(0, 11), null)
-  assert.match(Pace.ownPace(app, paid.id, noon)[1]!, /al día\. Además, hoy una llamada sin precio conocido: no cuenta en esa cifra ni en el tope\.$/)
-  spent(app, paid.id, 'deepseek', back(0, 11), null)
-  spent(app, paid.id, 'deepseek', back(0, 11), null, [1000, 100], false) // her own chat
-  spent(app, paid.id, 'deepseek', back(1), null) // yesterday's
-  assert.match(Pace.ownPace(app, paid.id, noon)[1]!, /al día\. Además, hoy 2 llamadas sin precio conocido: no cuentan en esa cifra ni en el tope\.$/)
-  app.db.run("DELETE FROM model_spend WHERE unknown = 1")
+  assert.equal(Means.heldBack(app, paid.id, 60, noon), '', 'she took the cap away')
 
-  // Her plan: no price per use, a limit Faro does not know, what went through it, and whether the plan said «enough».
+  // Her plan, kept for her chats until she says otherwise.
   const oauth = PROVIDERS.find((p) => p.auth === 'oauth')!
   const plan = app.agents.create({ template: 'research', provider: oauth.id, model: 'm' } as any)
-  assert.deepEqual(Pace.ownPace(app, plan.id, noon).slice(0, 1), [`Tu modelo va por su plan de ${oauth.label}, y por tu cuenta no puedes usarlo: ella lo permite en Ajustes › Modelo de IA. Hasta entonces tus miradas no arrancan.`])
+  assert.equal(Means.heldBack(app, plan.id, 0, noon), `Tu modelo va por su plan de ${oauth.label}, y por tu cuenta no puedes usarlo: ella lo permite en Ajustes › Modelo de IA. Hasta entonces tus miradas no arrancan.`)
   app.db.setSetting('chatgpt.allowBackground', true)
-  spent(app, plan.id, oauth.id, back(0), 0, [40_000, 5_000])
-  spent(app, plan.id, oauth.id, back(0, 11), 0, [100_000, 2_300], false)
-  spent(app, plan.id, oauth.id, back(1), 0, [1_300_000, 180_000])
-  spent(app, plan.id, oauth.id, back(1), 0, [700_000, 20_000], false)
-  const lines = Pace.ownPace(app, plan.id, noon)
-  assert.equal(lines[0], `Tu modelo va por su plan de ${oauth.label}: no cuesta por uso, pero el plan tiene su límite y Faro no sabe cuál es. Si te hace falta para medirte, pregúntaselo una vez y guárdalo.`)
-  assert.equal(lines[1], 'Por ese plan hoy van 147 mil tokens (45 mil en lo que Faro hace por su cuenta); ayer, 2,2 millones de tokens (1,5 millones por su cuenta).')
-  // Her cap is on all that Faro spends by itself: what another agent's paid model spent is said here too.
-  assert.match(lines[2]!, /^Por su cuenta, hoy Faro lleva \$0\.43 de \$2\.00 /)
-  assert.equal(lines.length, 3)
-  passiveUsage.set(oauth.id, { exhausted: { at: Date.now(), resetAt: new Date(noon.getTime() + 3 * 3_600_000).toISOString() } } as any)
-  assert.match(Pace.ownPace(app, plan.id, noon)[1]!, / El plan avisó de que llegó a su límite, hasta [^.]+15:00\.$/)
-  // A limit whose hour has passed is no longer one.
-  assert.doesNotMatch(Pace.ownPace(app, plan.id, new Date(noon.getTime() + 4 * 3_600_000))[1]!, /llegó a su límite/)
-  passiveUsage.delete(oauth.id)
-
-  assert.deepEqual([0, 0.0002, 0.0005, 0.004, 0.0126, 0.5, 12].map(Pace.usdWords), ['$0', 'menos de $0.001', '$0.001', '$0.004', '$0.01', '$0.50', '$12.00'])
-  assert.deepEqual([0, 850, 999, 1000, 45_400, 999_400, 999_600, 1_480_000].map((n) => Pace.tokenWords(n)), ['0', '850', '999', '1 mil', '45 mil', '999 mil', '1,0 millones', '1,5 millones'])
-  assert.deepEqual([850, 45_400, 2_200_000].map((n) => Pace.tokenWords(n, true)), ['850 tokens', '45 mil tokens', '2,2 millones de tokens'])
-  // With nothing spent anywhere, a plan reads no dollars at all.
-  const alone = setup()
-  alone.app.db.setSetting('chatgpt.allowBackground', true)
-  const only = alone.app.agents.create({ template: 'research', provider: oauth.id, model: 'm' } as any)
-  assert.deepEqual(Pace.ownPace(alone.app, only.id, noon).map((l) => l.slice(0, 22)), ['Tu modelo va por su pl', 'Por ese plan hoy van 0'])
-  // One pass is one.
-  const one = alone.app.agents.create({ template: 'research', provider: 'deepseek', model: 'deepseek-flash' } as any)
-  passed(alone.app, one.id, 'check', back(0, 10), 0.01)
-  assert.match(Pace.ownPace(alone.app, one.id, noon)[1]!, /, en 1 pasada\. Ayer, /)
-  alone.cleanup()
-  // An agent that is gone has nothing to read.
-  assert.deepEqual(Pace.ownPace(app, 'agt_nadie', noon), [])
-  // A paid model with nothing but calls of unknown price reads no «$0» alone: the calls are named.
-  const blind = setup()
-  const unpriced = blind.app.agents.create({ template: 'research', provider: 'deepseek', model: 'deepseek-flash' } as any)
-  spent(blind.app, unpriced.id, 'deepseek', back(0), null)
-  assert.match(Pace.ownPace(blind.app, unpriced.id, noon)[1]!, /^Por su cuenta, hoy Faro lleva \$0 de \$2\.00 .* Además, hoy una llamada sin precio conocido: no cuenta en esa cifra ni en el tope\.$/)
-  blind.cleanup()
+  assert.equal(Means.heldBack(app, plan.id, 15, noon), '')
+  assert.equal(Means.heldBack(app, 'agt_nadie', 15, noon), '')
   cleanup()
 })
 
-test('«yesterday» is the day before on the calendar, whatever the hour and through a change of season', () => {
-  // Every day of the year, just after midnight and just before it: a day of 23 or 25 hours is still one day back.
-  for (let i = 1; i <= 365; i++) {
-    for (const [h, m] of [[0, 30], [23, 30], [12, 0]] as const) {
-      const now = at(2026, 1, i, h, m)
-      assert.equal(localDay(Pace.dayBack(now, 1)), localDay(at(2026, 1, i - 1, 12)), now.toString())
-      assert.equal(localDay(Pace.dayBack(now, 7)), localDay(at(2026, 1, i - 7, 12)), now.toString())
-    }
-  }
-  assert.equal(localDay(Pace.dayBack(at(2026, 3, 1, 9), 0)), localDay(at(2026, 3, 1, 9)))
+test('a model of hers goes round every hour with all it has; one that is counted, or given away so many times a day, a little at a time', () => {
+  const { app, agent, cleanup } = setup()
+  assert.equal(R.vigiaConfig(app.db).everyHours, 1)
+  const [hers, given, paid] = [Means.meansOf(agent), Means.meansOf({ provider: 'openrouter', model: 'casa/modelo:free' }), Means.meansOf({ provider: 'deepseek', model: 'deepseek-flash' })]
+  assert.deepEqual([hers.steps, hers.reads, hers.whole], [40, Infinity, true])
+  assert.equal(given, paid)
+  assert.deepEqual([paid.steps, paid.reads, paid.whole], [12, 200_000, false])
+  app.agents.update(agent.id, { provider: 'deepseek', model: 'deepseek-flash' })
+  assert.equal(R.vigiaConfig(app.db).everyHours, 3)
+  // What she said is what counts, whatever the model.
+  app.db.setSetting('vigia.everyHours', 6)
+  assert.equal(R.vigiaConfig(app.db).everyHours, 6)
+  cleanup()
 })
 
-test('its agenda when it asks (plan_check with no fields): every look, how often, how many times it looked and told her, what each costs, and what its own work costs', async () => {
+test('its agenda when it asks (plan_check with no fields): every look, how often, how many times it looked and told her', async () => {
   const { app, agent, chat, ctx, cleanup } = setup()
   const plan = tool('plan_check')
-  assert.equal((await plan.run({}, ctx())).content, ['No tienes ninguna mirada apuntada.', 'Tu modelo (Modelo de casa) no cuesta por uso: mirar más a menudo no le gasta nada.', 'Lo que ella te pidió programar está en task_list.'].join('\n'))
+  assert.equal((await plan.run({}, ctx())).content, ['No tienes ninguna mirada apuntada.', 'Lo que ella te pidió programar está en task_list.'].join('\n'))
   assert.deepEqual(await planCheckTool.describe({}, ctx()), { tool: 'plan_check', category: 'tasks', tier: 0, title: 'Repasar sus revisiones apuntadas', details: { Motivo: '' } })
 
   const a = daily(app, agent.id, chat.id)
-  app.db.update('checks', a.id, { looks: 6, notified: 2, asked: 1, cost_usd: 0.3, priced: 5 })
+  app.db.update('checks', a.id, { looks: 6, notified: 2, asked: 1 })
   const b = V.planCheck(app, { agentId: agent.id, conversationId: chat.id, inMinutes: 90, reason: 'Dijo que llamaría', what: 'Si llamó la gestoría Ficticia' }).check
   const c = V.planCheck(app, { agentId: agent.id, conversationId: chat.id, inMinutes: 200, everyMinutes: 180, reason: 'r', what: 'Si contestó el taller Ruedas Lentas' }).check
   app.db.update('checks', c.id, { status: 'running', looks: 1 })
@@ -884,12 +795,12 @@ test('its agenda when it asks (plan_check with no fields): every look, how often
   app.db.update('checks', d.id, { bank: 2 })
   const agenda = (await plan.run({}, ctx())).content.split('\n')
   assert.equal(agenda[0], 'Tus miradas apuntadas (4):')
-  assert.match(agenda[1]!, new RegExp(`^- \\(${a.id}\\) [^·]+ · cada día · 6 miradas, 3 con algo que decirle · ≈ \\$0\\.06 cada una: Si llegó el paquete de la librería Cervantes$`))
+  assert.match(agenda[1]!, new RegExp(`^- \\(${a.id}\\) [^·]+ · cada día · 6 miradas, 3 con algo que decirle: Si llegó el paquete de la librería Cervantes$`))
   assert.match(agenda[2]!, new RegExp(`^- \\(${b.id}\\) [^·]+: Si llamó la gestoría Ficticia$`))
   assert.match(agenda[3]!, new RegExp(`^- \\(${c.id}\\) mirando ahora · cada 3 h · 1 mirada, 0 con algo que decirle: Si contestó el taller Ruedas Lentas$`))
   assert.match(agenda[4]!, new RegExp(`^- \\(${d.id}\\) [^·]+: \\(`))
   assert.doesNotMatch(agenda[4]!, /saldo|0000/)
-  assert.deepEqual(agenda.slice(5), ['Tu modelo (Modelo de casa) no cuesta por uso: mirar más a menudo no le gasta nada.', 'Lo que ella te pidió programar está en task_list.'])
+  assert.deepEqual(agenda.slice(5), ['Lo que ella te pidió programar está en task_list.'])
   // It is only another agent's that it never sees.
   const helper = app.agents.create({ template: 'research', provider: 'fake-repite', model: 'm' } as any)
   assert.match(V.ownAgenda(app, helper.id, chat.id), /^No tienes ninguna mirada apuntada\./)
@@ -900,79 +811,37 @@ test('its agenda when it asks (plan_check with no fields): every look, how often
   cleanup()
 })
 
-test('what a look cost is kept along its chain, and only what was really known', async () => {
-  const { app, agent, chat, ctx, cleanup } = setup()
-  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`)
+test('its looks are counted along its chain; one that failed, or stopped half way, is not one of them', async () => {
+  const { app, agent, chat, cleanup } = setup()
   const c = daily(app, agent.id, chat.id)
-  // A look whose calls say nothing of their cost: it counts as a look, and no price is put on it.
   await look(app, past(c.dueAt))
-  assert.deepEqual([row(app, c.id).looks, row(app, c.id).cost_usd, row(app, c.id).priced], [1, 0, 0])
   assert.equal(V.repeatChecks(app, past(c.dueAt, 2)), 1)
-  assert.doesNotMatch(V.ownAgenda(app, agent.id, chat.id), /cada una/)
-  // The next ones say what they cost: it adds up along the chain.
-  script.cost = 0.02
-  let next = pending(app)[0]!
-  await look(app, past(next.due_at))
-  assert.deepEqual([row(app, next.id).looks, row(app, next.id).priced], [2, 1])
-  near(row(app, next.id).cost_usd, 0.02)
-  assert.equal(V.repeatChecks(app, past(next.due_at, 2)), 1)
-  script.cost = 0.04
-  next = pending(app)[0]!
+  const next = pending(app)[0]!
   await look(app, past(next.due_at))
   assert.equal(V.repeatChecks(app, past(next.due_at, 2)), 1)
   const last = pending(app)[0]!
-  assert.deepEqual([last.looks, last.priced], [3, 2])
-  near(last.cost_usd, 0.06)
-  // Its agenda says what each has been costing; Ajustes gets the numbers; and the week's price of a look of its own
-  // is read from the passes themselves.
-  assert.match(V.ownAgenda(app, agent.id, chat.id), /· cada día · 3 miradas, 0 con algo que decirle · ≈ \$0\.03 cada una:/)
-  const view = V.listChecks(app)[0]!
-  assert.deepEqual([view.priced, view.looks], [2, 3])
-  near(view.costUsd, 0.06)
-  const week = Pace.passCost(app, agent.id, 'check')!
-  assert.equal(week.n, 2)
-  near(week.usd, 0.03)
-  const pace = Pace.ownPace(app, agent.id)
-  assert.match(pace[1]!, /^Por su cuenta, hoy Faro lleva \$0\.06 de \$2\.00 \([^)]+\), en 3 pasadas\./)
-  assert.equal(pace[2], 'Esta semana te viene costando: una mirada tuya, ≈ $0.03.')
-  // Planning another one that repeats, the tool says what that adds up to at this price: eight looks a day.
-  const more = await tool('plan_check').run({ en_minutos: 500, cada_minutos: 180, motivo: 'r', que_mirar: 'El marcador del torneo de petanca de Villaficticia' }, ctx())
-  assert.match(more.content, / A lo que te vienen costando, ≈ \$0\.24 al día\.$/)
-  for (const r of pending(app)) if (r.id !== last.id) V.deleteCheck(app, r.id)
-  // A cost that is no cost (a provider's mistake) puts no price on the look.
-  script.cost = -1
-  await look(app, past(last.due_at))
-  assert.deepEqual([row(app, last.id).status, row(app, last.id).looks, row(app, last.id).priced], ['done', 4, 2])
-  near(row(app, last.id).cost_usd, 0.06)
-  assert.equal(V.repeatChecks(app, past(last.due_at, 2)), 1)
-  const after = pending(app)[0]!
-  // A look that failed adds no look and no price.
+  assert.equal(last.looks, 2)
+  assert.match(V.ownAgenda(app, agent.id, chat.id), /· cada día · 2 miradas, 0 con algo que decirle: /)
   script.plan = () => ({ fail: true })
-  await look(app, past(after.due_at))
-  assert.deepEqual([row(app, after.id).status, row(app, after.id).looks, row(app, after.id).priced], ['pending', 4, 2])
-  near(row(app, after.id).cost_usd, 0.06)
-  // One that failed half way had already cost something: that is added to what the look has cost, with no look counted.
-  script.cost = 0.02
+  await look(app, past(last.due_at))
+  assert.deepEqual([row(app, last.id).status, row(app, last.id).looks], ['pending', 2])
   script.plan = (said) => (said.startsWith('[Revisión') ? { calls: [{ name: 'plan_check', args: {} }] } : { text: 'NADA' })
   script.afterFails = true
-  app.db.update('checks', after.id, { retry_at: null })
-  await look(app, past(after.due_at, 2))
+  app.db.update('checks', last.id, { retry_at: null })
+  await look(app, past(last.due_at, 2))
   script.afterFails = false
-  assert.deepEqual([row(app, after.id).status, row(app, after.id).looks, row(app, after.id).priced], ['pending', 4, 2])
-  assert.ok(row(app, after.id).cost_usd > 0.06 + 0.02 - 1e-9, String(row(app, after.id).cost_usd))
+  assert.deepEqual([row(app, last.id).status, row(app, last.id).looks], ['pending', 2])
   cleanup()
 })
 
-test('the vigía reads what its own work costs and how often each look comes back; a chat turn reads its agenda in short', () => {
+test('the vigía reads how often each look comes back, and nothing of what they cost; a chat turn reads its agenda in short', () => {
   const { app, agent, chat, cleanup } = setup()
   const now = new Date()
   const a = daily(app, agent.id, chat.id)
   for (let i = 0; i < 6; i++) V.planCheck(app, { agentId: agent.id, conversationId: chat.id, inMinutes: 60 + i * 10, reason: 'r', what: `Cosa ${i}` })
   const prompt = V.vigiaPrompt(app, agent.id, now)
   assert.match(prompt, /Revisiones que ya te apuntaste:\n- [^\n]+ · cada día: Si llegó el paquete de la librería Cervantes\n- [^\n·]+: Cosa 0\n/)
-  assert.match(prompt, /\n\nLo que haces por tu cuenta, en números: Tu modelo \(Modelo de casa\) no cuesta por uso: mirar más a menudo no le gasta nada\. Cuánto mirar con eso es tuyo: plan_check sin campos te enseña tu agenda\.\n\n/)
-  // An app with no providers at hand (a tool that only reads) gets the prompt without the numbers, never an error.
-  assert.doesNotMatch(V.vigiaPrompt({ db: app.db, agents: app.agents, tasks: app.tasks }, agent.id, now), /en números/)
+  assert.doesNotMatch(prompt, /cuesta|gasta|tope|\$/)
 
   const notes = V.turnNotes(app, chat.id, agent.id, now)
   assert.equal(notes[0], 'Revisiones que tienes apuntadas (quita con plan_check cancelar las que ya no hagan falta):')
@@ -1165,7 +1034,7 @@ test('the tool and the guide: one more field, a description no longer than befor
   assert.ok(spec.length <= 1554, `${spec.length} characters`)
   assert.ok(planCheckTool.description.split(/[.:;] /).length <= 5, 'two or three sentences')
   assert.match(planCheckTool.description, /una vez o repitiéndola \(cada_minutos\)/)
-  assert.match(planCheckTool.description, /Sin campos enseña las que tienes y lo que cuestan/)
+  assert.match(planCheckTool.description, /Sin campos enseña las que tienes\./)
   assert.match(planCheckTool.description, /Un recordatorio que ella pidió es task_schedule/)
   const fields = (planCheckTool.parameters as any).properties
   assert.deepEqual(Object.keys(fields), ['cuando', 'margen', 'en_minutos', 'cada_minutos', 'motivo', 'que_mirar', 'privado', 'solo_a_esa_hora', 'fuente', 'revision', 'termina_cuando', 'cancelar'])
@@ -1177,7 +1046,7 @@ test('the tool and the guide: one more field, a description no longer than befor
 
   const prompt = systemPrompt(app, agent, tools)
   const line = prompt.split('\n').find((l) => l.includes('plan_check') && l.includes('no longer needed'))!
-  assert.equal(line, '- Looking again later is yours to plan: plan_check, once or repeating, never to insist; it shows what your looks cost. Remove the ones no longer needed.')
+  assert.equal(line, '- Looking again later is yours to plan: plan_check, once or repeating, never to insist. Remove the ones no longer needed.')
   // The line it replaced was 156 characters long, and forbade fixed hours.
   assert.ok(line.length <= 156, `${line.length} characters`)
   assert.doesNotMatch(prompt, /not at fixed hours/)

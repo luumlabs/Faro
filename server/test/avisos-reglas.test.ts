@@ -24,7 +24,7 @@ const { askPerson } = await import('../src/tools/proactive.ts')
 const { fireCalendarAlarms } = await import('../src/services/calendar-alarms.ts')
 const { internalCalendar } = await import('../src/services/internal-calendar.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
-const { ALERT_LEVELS, lockScreenText } = await import('../src/services/basics.ts')
+const { ALERTS_A_DAY, lockScreenText } = await import('../src/services/basics.ts')
 
 import type { TestContext } from 'node:test'
 import type { App as AppType } from '../src/app.ts'
@@ -197,8 +197,8 @@ test('with Faro’s own initiative off (a day’s count of 0) her tainted tasks 
   app.db.setSetting('attention.maxAlertsPerDay', 0)
   const vuelo = routine('Vuelo de Ana')
   const outcomes: boolean[] = []
-  for (let i = 1; i <= ALERT_LEVELS.normal + 1; i++) outcomes.push((await notify(vuelo, { title: `Cambio ${i} en el vuelo de Ana`, asunto: `vuelo-${i}`, por_que_ahora: 'Me pediste vigilarlo' })).content.startsWith('Aviso enviado'))
-  assert.deepEqual(outcomes, [...Array<boolean>(ALERT_LEVELS.normal).fill(true), false])
+  for (let i = 1; i <= ALERTS_A_DAY + 1; i++) outcomes.push((await notify(vuelo, { title: `Cambio ${i} en el vuelo de Ana`, asunto: `vuelo-${i}`, por_que_ahora: 'Me pediste vigilarlo' })).content.startsWith('Aviso enviado'))
+  assert.deepEqual(outcomes, [...Array<boolean>(ALERTS_A_DAY).fill(true), false])
   assert.equal(app.notifications.rangToday().count, 0)
 })
 

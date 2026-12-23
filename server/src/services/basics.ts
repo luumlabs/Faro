@@ -154,19 +154,14 @@ export interface Notification {
 }
 
 /**
- * How many a day may ring on Faro's own initiative: `normal`, unless a number was asked for. A proactive ring is cheap
- * to ignore and expensive to miss, so it leaves room for a whole working day. Nothing chooses a level any more; one
- * that was left chosen still counts.
+ * How many a day may ring on Faro's own initiative when she has not said. A proactive ring is cheap to ignore and
+ * expensive to miss, so it leaves room for a whole working day.
  */
-export const ALERT_LEVELS = { pocos: 4, normal: 12, muchos: 30 } as const
-export type AlertLevel = keyof typeof ALERT_LEVELS
+export const ALERTS_A_DAY = 12
 
-/** How many a day may ring on Faro's own initiative (a number asked for wins over a level). */
+/** How many a day may ring on Faro's own initiative. */
 export function alertBudget(db: Db): number {
-  const explicit = db.setting<number | null>('attention.maxAlertsPerDay', null)
-  if (typeof explicit === 'number') return explicit
-  const level = db.setting<string>('notifications.level', 'normal')
-  return ALERT_LEVELS[level in ALERT_LEVELS ? (level as AlertLevel) : 'normal']
+  return db.setting<number | null>('attention.maxAlertsPerDay', null) ?? ALERTS_A_DAY
 }
 
 /**

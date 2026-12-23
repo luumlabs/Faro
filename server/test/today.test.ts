@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Db } from '../src/db.ts'
+import { DatabaseSync } from 'node:sqlite'
+import { Db, MIGRATIONS } from '../src/db.ts'
 import { Notifications, Tasks, type ActivityItem } from '../src/services/basics.ts'
 import { Agenda, Briefs, doneForYou, localDate, parseEvents, parseReminders, shortTopic, type AgendaRead } from '../src/services/today.ts'
 import type { App } from '../src/app.ts'
@@ -60,17 +61,38 @@ test('a superseded or legacy brief cannot turn a later notification into a morni
   assert.equal(briefs.today()!.noticed, false)
 })
 
-test('notifications: 12 alerts a day by default, levels, and an exact number over them', () => {
+test('notifications: 12 alerts a day, or the number she said', () => {
   const { db, app, cleanup } = fresh()
   const n = app.notifications
-  assert.equal(n.budget(), 12)
-  db.setSetting('notifications.level', 'muchos')
-  assert.equal(n.budget(), 30)
-  db.setSetting('notifications.level', 'raro')
   assert.equal(n.budget(), 12)
   db.setSetting('attention.maxAlertsPerDay', 7)
   assert.equal(n.budget(), 7)
   cleanup()
+})
+
+test('how many a day was a word before it was a number: the word is kept as its number, never over one she gave; what nothing reads goes', (t) => {
+  const settings = (before: Record<string, unknown>) => {
+    const dir = mkdtempSync(join(tmpdir(), 'faro-antes-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const version = MIGRATIONS.findIndex((m) => m.includes("'notifications.level'"))
+    const raw = new DatabaseSync(join(dir, 'faro.db'))
+    raw.exec('PRAGMA foreign_keys = ON; CREATE TABLE schema_version (version INTEGER NOT NULL)')
+    for (const m of MIGRATIONS.slice(0, version)) raw.exec(m)
+    raw.prepare('INSERT INTO schema_version (version) VALUES (?)').run(version)
+    for (const [key, value] of Object.entries(before)) raw.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(key, JSON.stringify(value))
+    raw.close()
+    const db = new Db(dir)
+    const now = Object.fromEntries(db.all<{ key: string; value: string }>('SELECT key, value FROM settings').map((r) => [r.key, JSON.parse(r.value)]))
+    const budget = new Notifications(db).budget()
+    db.close()
+    return { now, budget }
+  }
+  const few = settings({ 'notifications.level': 'pocos', 'ui.showReasoning': true, 'ui.showToolData': false, 'person.name': 'Ana' })
+  assert.equal(few.budget, 4)
+  assert.deepEqual(Object.keys(few.now).filter((k) => /^(notifications|ui|person)\./.test(k)), ['person.name'])
+  assert.equal(settings({ 'notifications.level': 'muchos', 'attention.maxAlertsPerDay': null }).budget, 30)
+  assert.equal(settings({ 'notifications.level': 'muchos', 'attention.maxAlertsPerDay': 6 }).budget, 6)
+  assert.equal(settings({ 'notifications.level': 'normal' }).budget, 12)
 })
 
 test('done for you: human sentences, no plumbing, reflections of a day merged', () => {

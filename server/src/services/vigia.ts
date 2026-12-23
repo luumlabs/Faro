@@ -8,8 +8,7 @@ import { lockScreenText, nextRun, type DigestItem, type Notification, type Task 
 import { createAsk, expireAsks, listAsks, noteReply, openAsksNote, ownWhy, pendingDigest, redeliverHeld, sendDigest, type WakeCapture } from './attention.ts'
 import { askedLately, habitIn, habitNote, noteAsked, pauseUnwatchedRoutines, proposableFor, recordProposal, ROUTINE_PROMPT, routineFacts, type RoutineCandidate } from './automations.ts'
 import { outcomeWords, type TaskOutcome } from './task-outcome.ts'
-import { usageMode } from './model-usage.ts'
-import { ownPace, usdWords } from './own-pace.ts'
+import { heldBack, meansOf, savesBattery } from './means.ts'
 import { reviewSchedule, dayOf, isQuiet, isUp, isWake, lastAt, lastPresence, lastWakeDay, markWoke, netDue, nextAt, proactivityMode, recordPresence, rhythm, SYSTEM_DEVICE, vigiaConfig, wakeDay } from './rhythm.ts'
 import { lookAtMail, mailFound, mailNote, mailRead, readsMail } from './mail-pulse.ts'
 import { GLANCE_RULE, glanceText, judge, lookForNews, newsDue, newsNotes, newsRead, overdue, postpone, readGlance, unjudged, waiting, type News } from './glance.ts'
@@ -28,7 +27,8 @@ import { noteBackgroundPass } from './health.ts'
 import { DID, reactions } from './reactions.ts'
 import { tellBlind } from './notices.ts'
 import { source } from './sources.ts'
-import { backgroundConversation, backgroundRun, CHEAP_FIRST, FINAL_RULE, handOver, knownToday, ledgerRun, noNewsResult, noteModel, PASS_RULE, passIn, quotedWords, withNotes, withoutModel, type BackgroundResult, type Quote } from './pass.ts'
+import { backgroundConversation, backgroundRun, FINAL_RULE, handOver, knownToday, ledgerRun, noNewsResult, noteModel, ownWorkNow, PASS_RULE, passIn, quotedWords, withNotes, withoutModel, type BackgroundResult, type Quote } from './pass.ts'
+import { hersFirst } from './pass-tools.ts'
 import { noteWhetherReady, roundTick } from './round.ts'
 import { BANK_NOT_HERE, bankCarried } from './bank-context.ts'
 
@@ -39,7 +39,7 @@ import { BANK_NOT_HERE, bankCarried } from './bank-context.ts'
  *    20 pending each). When one is due, the agent gets what to look at and the reason, and decides whether to plan
  *    the next one. The person sees them in Ajustes («Lo que tengo pensado mirar») and may remove them; they are
  *    never notices.
- *  - The vigía: while she is awake, a review of the main agent's sources every ~3 h, and between two of them code
+ *  - The vigía: while she is awake, a review of the main agent's sources every hour or three, and between two of them code
  *    that sees what is new within minutes. The pass itself, with all its tools, is taken only when there is something
  *    for it (services/glance.ts). Never in her quiet hours (a check the agent planned may still run then).
  *  - The round (services/round.ts): the rest of the time, day and night, it takes up what the two have in hand one
@@ -51,10 +51,10 @@ import { BANK_NOT_HERE, bankCarried } from './bank-context.ts'
  *    notice becomes that one.
  *  - A background pass only looks: it reads, tells or asks; deleting,
  *    sending, paying, organizing her things or creating anything in her apps is refused in code (gate/background.ts)
- *    unless a rule of hers allows it, and becomes a question she answers in her chat. Passes are short and cheap:
- *    low reasoning, a dozen steps, a token ceiling (agents/runtime.ts), cheap sources first, and checks due around
- *    a vigía pass are folded into it. Each pass leaves one row without content in background_runs (Ajustes:
- *    «Miré 5 veces hoy, te escribí 1»).
+ *    unless a rule of hers allows it, and becomes a question she answers in her chat. Checks due around a vigía pass
+ *    are folded into it. How many steps a pass takes and how often there is one, what her model allows
+ *    (services/means.ts). Each leaves one row without content in background_runs (Ajustes: «Miré 5 veces hoy, te
+ *    escribí 1»).
  *  - Everything respects «Pausar Faro» and the proactivity mode (off: none of this; observe and auto: look, tell,
  *    ask — what to do about it is hers to decide, in her chat).
  */
@@ -143,9 +143,6 @@ export interface Check {
   improductive: boolean
   /** It comes back by itself every so many minutes, until the agent or she removes it. */
   repeat: { everyMinutes: number } | null
-  /** What its looks cost along its chain (US$, the tries that did not finish too), and how many looks had a cost of their own. */
-  costUsd: number
-  priced: number
 }
 
 interface CheckRow {
@@ -173,8 +170,6 @@ interface CheckRow {
   /** Her bank data it carries: what the conversation it was planned in carried, and what its look read. */
   bank?: number
   repeat?: string | null
-  cost_usd?: number
-  priced?: number
   /** The habit of hers it took on, as automations.ts keeps it (habitIn): each key word hashed, never her words. */
   habit?: string | null
 }
@@ -305,8 +300,6 @@ function toCheck(r: CheckRow, names: Map<string, string>, at = new Date()): Chec
     asked: Number(r.asked ?? 0),
     improductive: Number(r.notified ?? 0) + Number(r.asked ?? 0) === 0 && Number(r.looks ?? 0) >= UNPRODUCTIVE_RUNS,
     repeat: ((rep) => (rep ? { everyMinutes: rep.every } : null))(parseRepeat(r.repeat)),
-    costUsd: Number(r.cost_usd ?? 0) || 0,
-    priced: Number(r.priced ?? 0) || 0,
   }
 }
 
@@ -679,8 +672,6 @@ export function repeatChecks(app: Pick<App, 'db' | 'agents'>, at = new Date()): 
           looks: Number(r.looks ?? 0),
           notified: Number(r.notified ?? 0),
           asked: Number(r.asked ?? 0),
-          cost_usd: Number(r.cost_usd ?? 0) || 0,
-          priced: Number(r.priced ?? 0) || 0,
         })
         made++
       }
@@ -702,7 +693,7 @@ const when = (iso: string) => new Date(iso).toLocaleString(language().locale, { 
  * The vigía's hidden input: what is pending and already said, so it does not repeat itself, and the rules of a pass.
  * `quotes`: what it quotes of what agents wrote is added there (quotedWords).
  */
-export function vigiaPrompt(app: Pick<App, 'db' | 'agents' | 'tasks'> & Partial<Pick<App, 'providers' | 'mcp'>>, agentId: string, at = new Date(), folded: CheckRow[] = [], quotes: Quote[] = [], news?: News, notes: FolderNote[] = []): string {
+export function vigiaPrompt(app: App, agentId: string, at = new Date(), folded: CheckRow[] = [], quotes: Quote[] = [], news?: News, notes: FolderNote[] = []): string {
   const mail = news?.mail ?? null
   const { lastPass } = reviewSchedule(app.db, at)
   const asks = listAsks(app.db, 'open').filter((a) => a.agentId === agentId).slice(0, 5)
@@ -722,7 +713,7 @@ export function vigiaPrompt(app: Pick<App, 'db' | 'agents' | 'tasks'> & Partial<
     ...(app.agents.get(agentId).tools.includes('mail') ? [mailNote(app.db, at, mail)] : []),
     ...(news ? newsNotes(news) : []),
     ...[unseenNote(app)].filter(Boolean),
-    `Mira también su agenda de hoy y mañana, y lo pendiente. ${CHEAP_FIRST}`,
+    `Mira también su agenda de hoy y mañana, y lo pendiente. ${hersFirst(app, agentId)}`,
   ]
   for (const c of folded) quotes.push({ text: `${c.what}\n${c.reason}`, check: c.id })
   for (const c of [...byMail, ...checks]) quotes.push({ text: c.what, check: c.id })
@@ -738,9 +729,6 @@ export function vigiaPrompt(app: Pick<App, 'db' | 'agents' | 'tasks'> & Partial<
   const improductive = checks.filter((c) => c.improductive)
   if (improductive.length) lines.push(`Estas revisiones llevan al menos ${UNPRODUCTIVE_RUNS} intentos sin decirle ni preguntarle nada: si ya no sirven, quítalas con plan_check cancelar (Faro no las borra solo):\n${improductive.map((c) => `- (${c.id}) ${c.what.slice(0, 120)}`).join('\n')}`)
   if (checks.length) lines.push(`Revisiones que ya te apuntaste:\n${checks.map((c) => `- ${when(c.dueAt)}${c.repeat ? ` · ${everyWords(c.repeat.everyMinutes)}` : ''}: ${c.what}${c.source ? ` [${c.source.kind}/${c.source.id}]` : ''}`).join('\n')}`)
-  // What its own work costs, so it paces itself: more looks when there is room, fewer when there is not.
-  const pace = app.providers ? ownPace(app as Pick<App, 'db' | 'agents' | 'providers'>, agentId, at) : []
-  if (pace.length) lines.push(`Lo que haces por tu cuenta, en números: ${pace.join(' ')} Cuánto mirar con eso es tuyo: plan_check sin campos te enseña tu agenda.`)
   if (held.length) lines.push(`Ya esperan para su próximo resumen (no los repitas):\n${held.slice(0, 6).map((n) => `- ${n.title}`).join('\n')}`)
   lines.push('Antes de enviar nada, piensa qué puede revisar, usar, decidir o desbloquear ella con eso. Si nada, no envíes nada. Si algo merece otra mirada más tarde, apúntatelo con plan_check y su motivo (no para insistirle: lo que ya le preguntaste espera su respuesta).')
   lines.push(FINAL_RULE)
@@ -751,7 +739,7 @@ export function vigiaPrompt(app: Pick<App, 'db' | 'agents' | 'tasks'> & Partial<
 const whenOf = (start: string) => (start.length > 10 ? `el ${when(start)}` : `el día ${start}`)
 
 /** A check's hidden input. `quotes`: what it quotes of what agents wrote is added there (quotedWords). */
-function checkPrompt(app: Pick<App, 'db' | 'agents'>, r: CheckRow, at: Date, quotes: Quote[] = [], previous?: CheckSource | null, margin?: string): string {
+function checkPrompt(app: App, r: CheckRow, at: Date, quotes: Quote[] = [], previous?: CheckSource | null, margin?: string): string {
   quotes.push({ text: [r.what, r.reason, r.done_when ?? ''].filter(Boolean).join('\n'), check: r.id })
   const late = at.getTime() - Date.parse(r.due_at) > LATE_CHECK_MS
   const asks = listAsks(app.db, 'open').filter((a) => a.agentId === r.agent_id).slice(0, 5)
@@ -796,7 +784,7 @@ function checkPrompt(app: Pick<App, 'db' | 'agents'>, r: CheckRow, at: Date, quo
     ...(margin ? [`Margen verificado en la agenda local, excluido el descanso: ${margin}. Solo si sigue pendiente, avisa una vez de la última hora de inicio o del déficit de tiempo seguido. No asumas que sigue sin hacer, no reserves nada ni repitas el aviso.`] : source ? [`Sigue esta fuente: ${source.kind}/${source.id}${source.revision !== undefined ? ` (revisión ${source.revision})` : ''}.${source.kind === 'calendar' ? ' Faro te despierta cuando cambia; si el cambio se perdió con Faro cerrado, esto es la recuperación.' : ''}${source.moved ? ` La cita se movió: era ${whenOf(source.moved.from)} y ahora es ${whenOf(source.moved.to)}.` : ''}`] : []),
     ...(r.private ? [] : ['Le dijiste que lo mirarías.']),
     ...(r.done_when ? [`Terminado cuando: ${r.done_when}. Si ya se cumple, no hay nada que avisar: ${again ? `quítala (plan_check cancelar: ${r.id}) y no volverá` : 'cierra esta revisión y no te apuntes otra'}.`] : []),
-    `Míralo ahora. ${CHEAP_FIRST} Si cambió algo que tu persona pueda revisar, usar, decidir o desbloquear, díselo con notify_user (con su nivel) o pregúntale con ask_person. ${again ? `Se repite ${everyWords(again.every)}: la siguiente queda apuntada sola. Si ya no hace falta, quítala (plan_check cancelar: ${r.id}).` : source?.changesOnly && !r.private ? 'La vigilancia sigue activa hasta que le llegue un aviso o pregunta o se cancele la cita.' : planned ? `Miras antes de tiempo porque cambió lo que sigue. La revisión del ${when(planned.due_at)} (${planned.id}) sigue apuntada: con plan_check la mueves o la quitas si ya no hace falta.` : 'Si hace falta volver a mirar, apúntate la siguiente con plan_check y su motivo.'}`,
+    `Míralo ahora. ${hersFirst(app, r.agent_id)} Si cambió algo que tu persona pueda revisar, usar, decidir o desbloquear, díselo con notify_user (con su nivel) o pregúntale con ask_person. ${again ? `Se repite ${everyWords(again.every)}: la siguiente queda apuntada sola. Si ya no hace falta, quítala (plan_check cancelar: ${r.id}).` : source?.changesOnly && !r.private ? 'La vigilancia sigue activa hasta que le llegue un aviso o pregunta o se cancele la cita.' : planned ? `Miras antes de tiempo porque cambió lo que sigue. La revisión del ${when(planned.due_at)} (${planned.id}) sigue apuntada: con plan_check la mueves o la quitas si ya no hace falta.` : 'Si hace falta volver a mirar, apúntate la siguiente con plan_check y su motivo.'}`,
     ...(asks.length ? [`Preguntas suyas aún abiertas (no las repitas):\n${asks.map((a) => `- «${a.question}»`).join('\n')}`] : []),
     ...knownToday(app, r.agent_id, at, quotes),
     FINAL_RULE,
@@ -831,9 +819,9 @@ export function turnNotes(app: Pick<App, 'db'> & Partial<Pick<App, 'tasks'>>, co
 
 /**
  * The agent's own agenda, when it asks (plan_check with no fields): every look it has planned, how often each comes
- * back, how many times it has looked and how many of those told her something, what each has been costing, and what
- * its own work costs in all (services/own-pace.ts). One that repeats and waits to come back is there too, at its next
- * hour (looksAhead). A look that carries more of her bank data than this chat is named, not told, as in turnNotes.
+ * back, how many times it has looked and how many of those told her something. One that repeats and waits to come back
+ * is there too, at its next hour (looksAhead). A look that carries more of her bank data than this chat is named, not
+ * told, as in turnNotes.
  */
 export function ownAgenda(app: Pick<App, 'db' | 'agents' | 'providers'>, agentId: string, conversationId: string, at = new Date()): string {
   const here = bankCarried(app.db, conversationId)
@@ -843,16 +831,14 @@ export function ownAgenda(app: Pick<App, 'db' | 'agents' | 'providers'>, agentId
     const conditional = parseCheckSource(c.source)?.changesOnly
     const looks = Number(c.looks ?? 0)
     const told = Number(c.notified ?? 0) + Number(c.asked ?? 0)
-    const priced = Number(c.priced ?? 0)
     const facts = [
       c.status === 'running' ? 'mirando ahora' : conditional ? (rep ? 'cada vez que cambie la cita' : 'al próximo cambio de la cita') : when(c.due_at),
       rep && !conditional ? everyWords(rep.every) : '',
       looks ? `${looks} ${looks === 1 ? 'mirada' : 'miradas'}, ${told} con algo que decirle` : '',
-      priced ? `≈ ${usdWords((Number(c.cost_usd ?? 0) || 0) / priced)} cada una` : '',
     ].filter(Boolean)
     return `- (${c.id}) ${facts.join(' · ')}: ${(Number(c.bank) || 0) > here ? `(${BANK_NOT_HERE})` : c.what.slice(0, 120)}`
   }
-  return [rows.length ? `Tus miradas apuntadas (${rows.length}):\n${rows.map(line).join('\n')}` : 'No tienes ninguna mirada apuntada.', ...ownPace(app, agentId, at), 'Lo que ella te pidió programar está en task_list.'].join('\n')
+  return [rows.length ? `Tus miradas apuntadas (${rows.length}):\n${rows.map(line).join('\n')}` : 'No tienes ninguna mirada apuntada.', heldBack(app, agentId, 0, at), 'Lo que ella te pidió programar está en task_list.'].filter(Boolean).join('\n')
 }
 
 /** Of what its agent did by itself since she last wrote in a chat, the latest it is told there. */
@@ -964,7 +950,7 @@ function startCheck(app: App, r: CheckRow, at: Date, changedSource?: string, mar
   const hands = app.matters.about(r.agent_id, [r.what, r.reason])
   const folder = hands.length === 1 && !hands[0]!.category ? app.folders.begin(hands[0]!) : undefined
   const wantsFirstAlert = !!changedSource && !r.private && !r.repeat
-  const finish = (res: Pick<BackgroundResult, 'status' | 'text' | 'notified' | 'asked' | 'costUsd'>) => {
+  const finish = (res: Pick<BackgroundResult, 'status' | 'text' | 'notified' | 'asked'>) => {
     if (!changedSource) return finishCheck(app, r, res)
     // Consume the observed revision together with the outcome. A pause, restart or retriable failure leaves it due.
     app.db.tx(() => {
@@ -1047,24 +1033,19 @@ function carryChain(app: Pick<App, 'db'>, id: string): void {
     .all<CheckRow>("SELECT * FROM checks WHERE agent_id = ? AND status = 'pending' AND id <> ? AND created_at >= ?", done.agent_id, id, done.last_attempt_at)
     .find((r) => sameLook(r, done))
   if (!next) return
-  app.db.run('UPDATE checks SET looks = ?, notified = ?, asked = ?, cost_usd = ?, priced = ? WHERE id = ?', Number(done.looks ?? 0), Number(done.notified ?? 0), Number(done.asked ?? 0), Number(done.cost_usd ?? 0) || 0, Number(done.priced ?? 0) || 0, next.id)
+  app.db.run('UPDATE checks SET looks = ?, notified = ?, asked = ? WHERE id = ?', Number(done.looks ?? 0), Number(done.notified ?? 0), Number(done.asked ?? 0), next.id)
 }
 
 /** What came of a pass: paused before its turn keeps it pending; `notified`/`asked` feed the improductive detector. */
-function finishCheck(app: Pick<App, 'db'>, r: Pick<CheckRow, 'id'>, res: Pick<BackgroundResult, 'status' | 'text' | 'notified' | 'asked' | 'costUsd'>): void {
+function finishCheck(app: Pick<App, 'db'>, r: Pick<CheckRow, 'id'>, res: Pick<BackgroundResult, 'status' | 'text' | 'notified' | 'asked'>): void {
   // A pass its step ceiling cut before it said or planned anything did not finish its look: tried again, like a failed one.
   if (res.status === 'failed' || res.status === 'incomplete') {
-    // What it had cost before it stopped is what this look cost too: added to its chain, with no look counted.
-    if (typeof res.costUsd === 'number' && res.costUsd > 0) app.db.run('UPDATE checks SET cost_usd = cost_usd + ? WHERE id = ?', res.costUsd, r.id)
     failedCheck(app, r.id, res.text)
     return
   }
   const status = res.status === 'skipped' ? 'pending' : 'done'
-  // What the look cost, when its calls said (a pass that did not start has none; a cost that is no cost never gets
-  // here: budget.settle): the agent reads it to pace itself (ownPace).
-  const cost = typeof res.costUsd === 'number' ? res.costUsd : undefined
   app.db.run(
-    'UPDATE checks SET status = ?, result = ?, ran_at = ?, attempts = CASE WHEN ? = \'pending\' THEN MAX(0, attempts - 1) ELSE attempts END, looks = looks + ?, notified = notified + ?, asked = asked + ?, cost_usd = cost_usd + ?, priced = priced + ? WHERE id = ?',
+    'UPDATE checks SET status = ?, result = ?, ran_at = ?, attempts = CASE WHEN ? = \'pending\' THEN MAX(0, attempts - 1) ELSE attempts END, looks = looks + ?, notified = notified + ?, asked = asked + ? WHERE id = ?',
     status,
     res.text.slice(0, 300),
     status === 'pending' ? null : now(),
@@ -1072,8 +1053,6 @@ function finishCheck(app: Pick<App, 'db'>, r: Pick<CheckRow, 'id'>, res: Pick<Ba
     status === 'done' ? 1 : 0,
     Math.max(0, Number(res.notified ?? 0)),
     Math.max(0, Number(res.asked ?? 0)),
-    cost ?? 0,
-    cost === undefined ? 0 : 1,
     r.id,
   )
   if (status === 'done') {
@@ -1125,8 +1104,9 @@ export function runDueChecks(app: App, at = new Date()): number {
   const promisedHeld = held && app.providers.budget.promisedHeld()
   const main = app.agents.main()?.id
   const next = vigiaNext(app, at)
-  // The vigía looks within FOLD_MS (an overdue one already started this beat, folding what was due).
-  const soon = !held && next !== null && next > at.getTime() && next - at.getTime() <= FOLD_MS
+  // The vigía looks within FOLD_MS (an overdue one already started this beat, folding what was due). While a look of
+  // Faro's own goes on no review begins: what is due asks for its turn, and the look closes to give it (runtime.ts).
+  const soon = !held && ownWorkNow(app)?.kind !== 'look' && next !== null && next > at.getTime() && next - at.getTime() <= FOLD_MS
   let started = 0
   for (const { row, next } of changed.filter(({ row }) => !held || !row.private).slice(0, 5)) if (startCheck(app, row, at, next)) started++
   for (const r of rows) {
@@ -1282,8 +1262,8 @@ const toFold = (app: App, agentId: string, at: Date) =>
  * Every everyHours while she is awake (or a little before, with a check that is due), a review; never in her quiet
  * hours, never two at once. Between reviews, code looks for what is new and a glance says whether it can wait
  * (services/glance.ts). A review is a full pass when something waits for one, when there has been none in FULL_MS or
- * when the model costs nothing; otherwise its glance also says whether to take one. Returns the look it started, which
- * ends as its pass does, or quiet when the glance was enough.
+ * when her model allows it each time (services/means.ts); otherwise its glance also says whether to take one. Returns the
+ * look it started, which ends as its pass does, or quiet when the glance was enough.
  */
 export async function maybeVigia(app: App, at = new Date()): Promise<{ run: Promise<BackgroundResult> } | null> {
   const ready = () => !wakeBriefInFlight.has(app) && !app.runtime.isPaused() && proactivityMode(app.db) !== 'off' && vigiaConfig(app.db).enabled
@@ -1298,9 +1278,11 @@ export async function maybeVigia(app: App, at = new Date()): Promise<{ run: Prom
   if (!main) return null
   expireChecks(app, at)
   if (at.getTime() < retryAt) return null
-  const review = at.getTime() >= due || (due - at.getTime() <= FOLD_MS && toFold(app, main.id, at).some((c) => c.due_at <= at.toISOString()))
+  // One of its own looks may go on for a while: a review waits for it to end, and news that cannot wait has it close.
+  const looking = ownWorkNow(app)?.kind === 'look'
+  const review = !looking && (at.getTime() >= due || (due - at.getTime() <= FOLD_MS && toFold(app, main.id, at).some((c) => c.due_at <= at.toISOString())))
   if (!review && !(lastPass && proactivityMode(app.db) === 'auto' && newsDue(app, at))) return null
-  if (app.runtime.isRunning(backgroundConversation(app, main.id))) return null
+  if (!looking && app.runtime.isRunning(backgroundConversation(app, main.id))) return null
   // What Faro spent by itself today reached its cap: nothing until tomorrow (services/budget.ts). Asked where a look
   // would really begin, so she is told only then.
   const held = () => app.providers.budget.aloneHeld(main.id)
@@ -1322,7 +1304,7 @@ export async function maybeVigia(app: App, at = new Date()): Promise<{ run: Prom
     if (review) lookAtConnectors(app, at)
     // A direct check or a settings change may have happened while her mail was read or the provider configured.
     if (!ready()) return null
-    const full = overdue(news) || (review && (waiting(news).length > 0 || toFold(app, main.id, at).length > 0 || at.getTime() - lastPass >= FULL_MS || usageMode(main.provider, main.model) === 'free'))
+    const full = overdue(news) || (review && (waiting(news).length > 0 || toFold(app, main.id, at).length > 0 || at.getTime() - lastPass >= FULL_MS || (meansOf(main).whole && !savesBattery(app, main))))
     const look = full
       ? vigiaPass(app, main.id, at, news)
       : glance(app, main, at, news, review ? lastPass : undefined).then((worth): BackgroundResult | Promise<BackgroundResult> => (worth && ready() ? vigiaPass(app, main.id, at, news) : { status: 'quiet', text: '' }))
@@ -1365,7 +1347,6 @@ function glanceFacts(app: App, agentId: string, at: Date, lastPass?: number): st
     facts.push([
       `Toca revisión. Tu última mirada a fondo fue hace ${spanWords(at.getTime() - lastPass)}${empty ? `; ${empty === 1 ? 'no encontró nada' : `las ${empty} últimas no encontraron nada`}` : ''}. Solo una así ve sus notas, sus mensajes y las webs${connectors.length ? `, y sus conectores: ${connectors.join(', ')}` : ''}.`,
       ...(blind.length ? [`Ahora mismo no se puede mirar ${blind.join(' ni ')}.`] : []),
-      ...ownPace(app, agentId, at),
       '¿La haces ahora aunque lo nuevo no la pida? «mirar»: true si hay algo tuyo que mover, un plazo que se acerca o algo que lleva demasiado sin verse.',
     ].join(' '))
   }
@@ -1507,7 +1488,7 @@ function nightNotes(found: FoundSince[]): string[] {
   const day = found.filter((n) => n.kind === 'day')
   const rest = found.filter((n) => n.kind !== 'day').slice(0, 8)
   return [
-    day.length ? `Lo que preparaste anoche para hoy (tuyo; ella no lo ha visto):\n${day.map((n) => noteLine(n.note, true)).join('\n')}` : '',
+    day.length ? `Lo que preparaste anoche para hoy (tuyo; ella no lo ha visto):\n${day.map((n) => noteLine(n.note, 'whole')).join('\n')}` : '',
     rest.length ? `Lo que averiguaste esta noche por tu cuenta (ella aún no lo sabe: cuéntale lo que le sirva hoy; lo que dejaste listo se abre con memory_open y su referencia):\n${rest.map((n) => `- ${quote(n.title)} [${n.ref}]: ${n.note.text}${n.note.ready ? ' (dejaste algo listo)' : ''}`).join('\n')}` : '',
   ]
 }

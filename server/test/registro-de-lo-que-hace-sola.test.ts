@@ -117,8 +117,8 @@ test('a turn of hers leaves none; a pass leaves its own row and no second one', 
   assert.equal(app.conversations.messages(chat.id).at(-1)!.content, 'Hecho.')
   assert.deepEqual(ledger(app), [])
   script = () => ({ text: 'NADA' })
-  await P.backgroundRun(app, { agentId: faro.id, text: '[Vigía · pasada de fondo] prueba' })
-  assert.deepEqual(ledger(app).map((r) => [r.kind, r.status]), [['vigia', 'quiet']])
+  for (const kind of ['vigia', 'check', 'look'] as const) await P.backgroundRun(app, { agentId: faro.id, kind, text: '[Vigía · pasada de fondo] prueba' })
+  assert.deepEqual(ledger(app).map((r) => [r.kind, r.status]), [['vigia', 'quiet'], ['check', 'quiet'], ['look', 'quiet']])
 })
 
 test('one that fails and one she stops are written as that, with what they had cost', async (t) => {

@@ -535,7 +535,7 @@ const wait = defineTool<{ minutos: number; motivo?: string }>({
   name: 'wait',
   group: 'tasks',
   description:
-    `Deja pasar el tiempo que digas sin hacer nada más: una pausa, lo que algo tarda de verdad, volver a mirar dentro de un rato. Mientras dura no se llama al modelo ni se gasta nada. Termina antes si tu persona escribe, y al acabar dice qué hora es. Dura como mucho ${WAIT_MAX_MINUTES} minutos: lo que toca más tarde u otro día va con task_schedule.`,
+    `Deja pasar el tiempo que digas sin hacer nada más: una pausa, lo que algo tarda de verdad, volver a mirar dentro de un rato. Mientras dura no se llama al modelo. Termina antes si tu persona escribe, y al acabar dice qué hora es. Dura como mucho ${WAIT_MAX_MINUTES} minutos: lo que toca más tarde u otro día va con task_schedule.`,
   parameters: obj(
     {
       minutos: num(`Cuántos minutos, hasta ${WAIT_MAX_MINUTES} (con decimales: 0.5 son 30 segundos)`),

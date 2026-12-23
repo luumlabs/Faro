@@ -7,7 +7,7 @@ import { until } from './support/wait.ts'
 import type { ChatRequest } from '../src/providers/types.ts'
 
 const { backgroundRun, ONLY_LOOKS } = await import('../src/services/pass.ts')
-const { PassHand } = await import('../src/services/pass-tools.ts')
+const { hersFirst, PassHand } = await import('../src/services/pass-tools.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 
 type Faro = Awaited<ReturnType<typeof boot>>
@@ -75,6 +75,17 @@ test('it asks for the others and has them, with what guides them, at its next st
   assert.ok(!names((await look(f, []))[0]!).includes('skills_list'))
 })
 
+test('it is told to begin with what is hers, by what there is of it here', async (t) => {
+  const { f } = await connected(t)
+  const first = () => hersFirst(f.app, f.agent.id)
+  assert.match(first(), /^Empieza por lo suyo: lo que ya sabes \(memory_search\), su correo \(mail_search, mail_read\) y su agenda \(calendar_events\)\. Después, la web; y el navegador/)
+  noteLooks(f.app.db, { mcp_notion: true, mcp_linear: false })
+  assert.match(first(), /su agenda \(calendar_events\) y sus conectores \(Notion\)\./)
+  // What she has switched off is not named either.
+  f.app.db.setSetting('capabilities.disabled', ['mail', 'browser'])
+  assert.match(first(), /^Empieza por lo suyo: lo que ya sabes \(memory_search\), su agenda \(calendar_events\) y sus conectores \(Notion\)\. Después, la web\.$/)
+})
+
 test('it reads the skills there are and writes none', async (t) => {
   const f = await boot(t)
   assert.doesNotMatch((await look(f, []))[0]!.system, /# Tus habilidades/, 'nothing to say while there are none')
@@ -104,7 +115,7 @@ test('a look brings what they have in hand up to date; that it is over is hers t
 const { connectTo } = await import('./support/connector.ts')
 const { answerAsk, listAsks } = await import('../src/services/attention.ts')
 const { readSettings, applySetting } = await import('../src/settings/registry.ts')
-const { mayLook } = await import('../src/services/connector-looks.ts')
+const { mayLook, noteLooks } = await import('../src/services/connector-looks.ts')
 
 const text = { type: 'string' }
 const NOTION = [

@@ -47,15 +47,15 @@ export interface Folder {
   failures: number
   /** The last of its notes she has read. */
   seen: number
-  costUsd: number
   bank: number
   createdAt: string
 }
 
-/** Where something was read: a page, or a mail (no address). */
+/** Where something was read: a page, or a mail (no address). `sought`: what it asked the web, so that the next look does not begin by asking the same. */
 export interface NoteSource {
   title: string
   url?: string
+  sought?: true
 }
 
 export interface FolderNote {
@@ -139,7 +139,6 @@ const toFolder = (r: any): Folder => ({
   empty: Number(r.empty),
   failures: Number(r.failures),
   seen: Number(r.seen_seq),
-  costUsd: Number(r.cost_usd),
   bank: Number(r.bank),
   createdAt: r.created_at,
 })
@@ -197,14 +196,14 @@ export class Folders {
     return r ? toFolder(r) : this.make({ agent_id: agentId, kind })
   }
 
-  /** Something Faro will keep an eye on by itself. */
-  watch(agentId: string, w: { title: string; why: string; ref: string; every: number; nextAt: string; bank?: number }): Folder {
+  /** Something Faro will keep an eye on by itself. `every`: minutes between looks; none for what one look is enough for. */
+  watch(agentId: string, w: { title: string; why: string; ref: string; every?: number; nextAt: string; bank?: number }): Folder {
     const f = this.make({ agent_id: agentId, kind: 'watch', title: flat(w.title, 120), why: flat(w.why, 200), ref: w.ref, every: w.every, next_at: w.nextAt, bank: w.bank ?? 0 })
     this.changed()
     return f
   }
 
-  private make(values: Record<string, string | number>): Folder {
+  private make(values: Record<string, string | number | undefined>): Folder {
     const folderId = id('fol')
     const at = now()
     this.app.db.insert('folders', { id: folderId, created_at: at, updated_at: at, ...values })
@@ -256,10 +255,11 @@ export class Folders {
     if (ready && detectStoredSecret(ready)) ready = ''
     const at = n.at ?? new Date()
     const bank = Math.max(n.bank ?? 0, 0)
+    const sources = (n.sources ?? []).filter((s) => !detectStoredSecret(s.title))
     this.app.db.tx(() => {
       this.app.db.insert('folder_notes', {
         folder_id: folderId, text, ready, told: n.told, bank,
-        sources: JSON.stringify((n.sources ?? []).slice(0, SOURCES)),
+        sources: JSON.stringify([false, true].flatMap((sought) => sources.filter((s) => !!s.sought === sought).slice(0, SOURCES))),
         tainted: Number(!!n.tainted || !!n.from?.tainted),
         created_at: at.toISOString(),
       })
@@ -293,17 +293,17 @@ export class Folders {
     if (folder.kind === 'day' || folder.kind === 'inbox') db.run('DELETE FROM folder_notes WHERE folder_id = ? AND created_at < ?', folder.id, new Date(at.getTime() - DAYS_KEPT * DAY).toISOString())
   }
 
-  /** A look ended: what it cost, whether it found anything, and when it is worth another. One that could not look only says when to try again. */
-  looked(folderId: string, o: { at: Date; nextAt?: Date | null; nextWhat?: string; found?: boolean; failed?: boolean; costUsd?: number | null; bank?: number }): Folder {
+  /** A look ended: whether it found anything, and when it is worth another. One that could not look only says when to try again. */
+  looked(folderId: string, o: { at: Date; nextAt?: Date | null; nextWhat?: string; found?: boolean; failed?: boolean; bank?: number }): Folder {
     const f = this.get(folderId)
+    const next = flat(o.nextWhat ?? '', 300)
     this.app.db.update('folders', folderId, {
       last_at: o.failed ? f.lastAt : o.at.toISOString(),
       next_at: o.nextAt ? o.nextAt.toISOString() : null,
-      next_what: o.failed ? f.nextWhat : flat(o.nextWhat ?? '', 240),
+      next_what: o.failed ? f.nextWhat : detectStoredSecret(next) ? '' : next,
       looks: f.looks + (o.failed ? 0 : 1),
       empty: o.failed ? f.empty : o.found ? 0 : f.empty + 1,
       failures: o.failed ? f.failures + 1 : 0,
-      cost_usd: f.costUsd + (o.costUsd ?? 0),
       bank: Math.max(f.bank, o.bank ?? 0),
       updated_at: now(),
     })
@@ -344,12 +344,22 @@ export class Folders {
 
 // ── How it is told ──
 
-/** One note as Faro reads it: when, what, whether she knows, what was left ready. `open`: with what was left ready, whole. */
-export function noteLine(n: FolderNote, open = false): string {
+/**
+ * A note as Faro reads it: what it says, and whether there is more. `back`, for who comes back to it: also where it was
+ * read and what was looked for; `whole`: and what was left ready.
+ */
+export function noteLine(n: FolderNote, open: '' | 'back' | 'whole' = ''): string {
   if (n.kind === 'asked') return `- ${agoWords(n.createdAt)} te preguntó: ${quote(n.text)}${n.had ? '' : ' (no lo tenías)'}`
-  const read = n.sources.map((s) => (s.url ? `${s.title} — ${s.url}` : s.title)).join('; ')
-  const more = [n.told ? 'ya se lo contaste' : '', n.ready && !open ? 'dejaste algo listo' : ''].filter(Boolean).join('; ')
-  return [`- ${agoWords(n.createdAt)}${more ? ` (${more})` : ''}: ${n.text}`, ...(open && n.ready ? [`  Listo:\n${n.ready}`] : []), ...(open && read ? [`  Leído en: ${read}`] : [])].join('\n')
+  const read = n.sources.filter((s) => !s.sought).map((s) => (s.url ? `${s.title} — ${s.url}` : s.title)).join('; ')
+  const sought = n.sources.filter((s) => s.sought).map((s) => quote(s.title)).join(', ')
+  const whole = open === 'whole' && !!n.ready
+  const more = [n.told ? 'ya se lo contaste' : '', n.ready && !whole ? 'dejaste algo listo' : ''].filter(Boolean).join('; ')
+  return [
+    `- ${agoWords(n.createdAt)}${more ? ` (${more})` : ''}: ${n.text}`,
+    ...(whole ? [`  Listo:\n${n.ready}`] : []),
+    ...(open && read ? [`  Leído en: ${read}`] : []),
+    ...(open && sought ? [`  Buscaste: ${sought}`] : []),
+  ].join('\n')
 }
 
 /** What a list of the app shows of a folder: the last thing found, in a few words, and whether she has read it. */
@@ -372,7 +382,7 @@ export const noteView = (n: FolderNote) => ({
   text: n.text,
   at: n.createdAt,
   ...(n.ready ? { ready: n.ready } : {}),
-  ...(n.sources.length ? { sources: n.sources } : {}),
+  ...(n.sources.some((s) => !s.sought) ? { sources: n.sources.filter((s) => !s.sought) } : {}),
   ...(n.told ? { told: true } : {}),
   ...(n.had !== null ? { had: n.had } : {}),
 })

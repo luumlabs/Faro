@@ -59,6 +59,7 @@ function setup(t: any, at = NOON) {
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-fuentes', model: 'm', reasoning: 'off', tools: ['shell', 'tasks', 'notify', 'mail'] } as any)
   app.db.setSetting('rhythm.quiet', { start: '23:00', end: '08:00' })
   app.db.setSetting('vigia.enabled', false)
+  app.db.setSetting('vigia.everyHours', 3)
   model.answer = () => 'NADA'
   model.told.length = 0
   const original = looker.look

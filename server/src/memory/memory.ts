@@ -1743,11 +1743,11 @@ export class MemoryService {
    * true now, what the prompt already carries, and what was recalled earlier in the window. Score:
    *   R = max(clamp((cos − 0.50)/0.30), lexical coverage)
    *   S = R · (0.5 + 0.2·I + 0.2·C + 0.1·A) · T
-   * A memory enters if R ≥ 0.35 and S ≥ 0.30; MMR (λ = 0.7) picks at most 5 within ~350 tokens.
+   * A memory enters if R ≥ 0.35 and S ≥ 0.30; MMR (λ = 0.7) picks at most 5 within ~350 tokens, unless more is asked.
    */
   async recall(text: string, agentId: string, options: number | RecallOptions = {}): Promise<Memory[]> {
     const opts: RecallOptions = typeof options === 'number' ? { limit: options } : options
-    const limit = Math.min(opts.limit ?? 5, 5)
+    const limit = opts.limit ?? 5
     if (isTrivial(text) || opts.signal?.aborted) return []
     const exclude = new Set(opts.exclude ?? [])
     // Text that stays on the Mac (an incognito chat, an agent on a local model, a conversation that read her bank data)

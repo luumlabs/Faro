@@ -6,7 +6,7 @@ import { isVaultSecretText } from '../../../shared/vault-chat.ts'
 import { privateAsWritten } from '../../../shared/as-written.ts'
 import { credentialSolicitation, hasCredentialSubject, secretShapedReply, type AskPrivacyContext } from '../../../shared/ask-privacy.ts'
 import { bus } from '../bus.ts'
-import { ALERT_LEVELS, alertBudget, BUDGET_HELD, lockScreenText, rangSince, retiredReason, type DigestItem, type HeldRetry, type Notification, type NoticeAsk } from './basics.ts'
+import { alertBudget, ALERTS_A_DAY, BUDGET_HELD, lockScreenText, rangSince, retiredReason, type DigestItem, type HeldRetry, type Notification, type NoticeAsk } from './basics.ts'
 import { answerRoutine, closeProposal, routineChoice, type RoutineSpec } from './automations.ts'
 import { dayOf, DEFAULT_QUIET, isQuiet, lastPresence, lastWakeDay, nextAt, rhythm, toMinutes, wakeDay, type QuietHours } from './rhythm.ts'
 import { containedIn, detectSecret, normalize, terms } from '../memory/memory.ts'
@@ -198,7 +198,7 @@ function rangFromOutside(db: Db, r: Pick<AskRow, 'thread' | 'created_at'>, at: D
 /** How many a day each of her tasks may ring when its run read outside content: what she chose, and the normal count when she turned Faro's own off. */
 export function taskDayCap(db: Db): number {
   const budget = alertBudget(db)
-  return budget > 0 ? budget : ALERT_LEVELS.normal
+  return budget > 0 ? budget : ALERTS_A_DAY
 }
 
 /**

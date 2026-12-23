@@ -86,7 +86,7 @@ export async function open(app: App, o: OpenOptions): Promise<Opened> {
 /** What Faro has found out by itself of something, whole. */
 function notesOf(app: App, folder: Folder | undefined): Opened | undefined {
   const notes = folder ? app.folders.notes(folder.id) : []
-  return notes.length ? { content: `Lo que has averiguado por tu cuenta:\n${notes.map((n) => noteLine(n, true)).join('\n')}`, tainted: notes.some((n) => n.tainted), bank: Math.max(...notes.map((n) => n.bank)) } : undefined
+  return notes.length ? { content: `Lo que has averiguado por tu cuenta:\n${notes.map((n) => noteLine(n, 'whole')).join('\n')}`, tainted: notes.some((n) => n.tainted), bank: Math.max(...notes.map((n) => n.bank)) } : undefined
 }
 
 /** The conversation, if this one may read it: the same agent's, with her or a routine's; its own, always. */

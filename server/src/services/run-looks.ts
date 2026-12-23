@@ -62,7 +62,7 @@ export function looksIn(app: Pick<App, 'db'> & Partial<Pick<App, 'mcp'>>, conver
 const PAGE_NOW = /^Ahora en: (.+) — (https?:\/\/\S+)$/m
 const SUBJECT = /^Asunto: (.+)$/m
 
-/** The pages and the mails a run read, in order. What a search only listed was not read. */
+/** The pages and the mails a run read, in order, and then what it looked for on the web. What a search only listed was not read. */
 export function readIn(app: Pick<App, 'db'>, conversationId: string, after: number): NoteSource[] {
   const read = new Map<string, NoteSource>()
   const add = (title: string, url?: string) => void (read.has(url ?? title) || read.set(url ?? title, { title: title.trim().slice(0, 160), ...(url ? { url } : {}) }))
@@ -73,7 +73,10 @@ export function readIn(app: Pick<App, 'db'>, conversationId: string, after: numb
     if (r.tool_name === 'browser_open') for (const [, title, url] of [PAGE_NOW.exec(r.said) ?? []]) if (url) add(title!, url)
     if (r.tool_name === 'mail_read') for (const [, subject] of [SUBJECT.exec(r.said) ?? []]) if (subject) add(subject)
   }
-  return [...read.values()]
+  const calls = app.db.all<{ tool_calls: string }>('SELECT tool_calls FROM messages WHERE conversation_id = ? AND seq > ? AND tool_calls IS NOT NULL ORDER BY seq', conversationId, after)
+    .flatMap((r) => parseJson<{ name: string; arguments: string }[]>(r.tool_calls, []))
+  const sought = new Set(calls.filter((c) => c.name === 'web_search').map((c) => parseJson<{ query?: unknown }>(c.arguments, {}).query).filter((q) => typeof q === 'string').map((q) => q.trim().slice(0, 160)))
+  return [...read.values(), ...[...sought].filter(Boolean).map((title) => ({ title, sought: true as const }))]
 }
 
 /** What it could and could not see of the connectors and the sites it looked at: one answer that saw is enough. */

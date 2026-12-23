@@ -1,5 +1,6 @@
 import type { Db } from '../db.ts'
 import { ALONE_DAILY_USD } from './budget.ts'
+import { meansOf } from './means.ts'
 
 /*
  * The person's rhythm, learned locally from her presence: every time she uses Faro (the app comes to the front, a
@@ -303,9 +304,15 @@ export interface VigiaConfig {
   everyHours: number
 }
 
+/** How often it goes through everything when she has not said: what her model allows (services/means.ts). */
+export function usualReviewHours(db: Db): number {
+  return meansOf(db.get<{ provider: string; model: string }>("SELECT provider, model FROM agents WHERE role = 'main' AND archived = 0 ORDER BY created_at LIMIT 1") ?? { provider: '', model: '' }).reviewHours
+}
+
 export function vigiaConfig(db: Db): VigiaConfig {
-  const hours = db.setting<number>('vigia.everyHours', 3)
-  return { enabled: db.setting<boolean>('vigia.enabled', true) !== false, everyHours: Number.isFinite(hours) ? Math.min(12, Math.max(1, hours)) : 3 }
+  const hers = db.setting<number | null>('vigia.everyHours', null)
+  const hours = typeof hers === 'number' && Number.isFinite(hers) ? hers : usualReviewHours(db)
+  return { enabled: db.setting<boolean>('vigia.enabled', true) !== false, everyHours: Math.min(12, Math.max(1, hours)) }
 }
 
 /**

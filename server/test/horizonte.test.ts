@@ -15,7 +15,7 @@ const asked = () => model.calls.filter((r) => /levantas la vista/.test(r.system 
 /** What it was told, and the number of the line that says this. */
 const line = (words: RegExp) => Number(/^(\d+)\. /.exec(sent(asked().at(-1)).split('\n').find((l) => words.test(l)) ?? '')?.[1])
 /** The model chooses these, each from the line that says something. */
-const choose = (list: { que: string; por_que?: string; from: RegExp; cada_dias?: number }[], dejar: RegExp[] = []) => {
+const choose = (list: { que: string; por_que?: string; from: RegExp; cada_dias?: number; desde?: string }[], dejar: RegExp[] = []) => {
   model.reply = () => JSON.stringify({ vigilar: list.map(({ from, ...w }) => ({ por_que: 'Le hace ilusión', ...w, viene_de: line(from) })), dejar: dejar.map(line) })
 }
 const watched = (f: Faro) => f.app.folders.all(f.agent.id, 'watch').filter((w) => w.status === 'on').map((w) => w.title).sort()
@@ -40,7 +40,28 @@ test('once a day it thinks what else of her life is worth watching: each from so
   assert.deepEqual(watched(f), ['Norma de etiquetado de alimentos'])
 })
 
-test('nothing delicate, nothing from nowhere, nothing that is already looked after; three a day and six in all', async (t) => {
+test('what only has to be known in time is looked at once, on its day; what the look says of the next one is what counts', async (t) => {
+  const f = await boot(t)
+  remember(f, 'Quiere hacer el curso de vela de la primavera')
+  remember(f, 'Quiere ver a su prima cuando venga de Chile')
+  const day = new Date(Date.now() + 12 * DAY)
+  const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+  choose([
+    { que: 'Apertura de inscripciones del curso de vela', from: /vela/, cada_dias: 0, desde: iso },
+    { que: 'Huelgas en los vuelos desde Chile', from: /Chile/, cada_dias: 0, desde: 'cuando venga' },
+  ])
+  await lookAtHorizon(f.app, f.agent, new Date())
+  const [sailing, strikes] = [named(f, 'Apertura de inscripciones del curso de vela'), named(f, 'Huelgas en los vuelos desde Chile')]
+  assert.deepEqual([sailing.every, sailing.nextAt], [null, new Date(`${iso}T09:00:00`).toISOString()])
+  assert.ok(strikes.every === null && Date.parse(strikes.nextAt!) <= Date.now(), 'a day that cannot be read is today')
+  // It looked once, and there is nothing to come back to.
+  model.reply = (r) => (/\[Ronda/.test(sent(r)) ? 'APUNTE: No hay huelgas convocadas.\nVOLVER: no' : 'NADA')
+  await roundTick(f.app, new Date())
+  assert.equal(f.app.folders.get(strikes.id).status, 'rest')
+  assert.deepEqual(watched(f), ['Apertura de inscripciones del curso de vela'])
+})
+
+test('nothing delicate, nothing from nowhere, nothing that is already looked after; three at a time', async (t) => {
   const f = await boot(t)
   const secret = remember(f, 'Está en tratamiento por ansiedad', { kind: 'health' })
   for (const what of ['Quiere correr el maratón de Valencia', 'Quiere un sofá verde', 'Quiere aprender portugués', 'Quiere plantar un limonero', 'Quiere ver una aurora boreal']) remember(f, what)
@@ -76,18 +97,26 @@ test('it is told what she asked and it had not looked at', async (t) => {
   f.app.folders.asked(w.id, '¿Y los trenes desde Madrid?', false, f.chat('Hoy', []))
   model.reply = () => '{"vigilar":[],"dejar":[]}'
   await lookAtHorizon(f.app, f.agent, new Date())
-  assert.match(sent(asked()[0]), /Lo que te preguntó y no tenías mirado:\n- «¿Y los trenes desde Madrid\?»/)
+  assert.match(sent(asked()[0]), /Lo que te preguntó y no tenías mirado: [^\n]+:\n- «¿Y los trenes desde Madrid\?»/)
   assert.match(sent(asked()[0]), /Lo que ya vigilas por tu cuenta:\n\d+\. Vuelos a Lisboa \(sin mirar todavía\)/)
 })
 
-test('when: as her night begins, or a day later at any hour; from the round, when nothing presses; an answer that cannot be read changes nothing', async (t) => {
+test('when: twice a day with a model of hers; with one that is counted, as her night begins, or a day later at any hour; from the round, when nothing presses; an answer that cannot be read changes nothing', async (t) => {
   const f = await boot(t)
   const now = new Date()
   const later = (h: number) => new Date(now.getTime() + h * HOUR)
-  assert.equal(horizonDue(f.app, now, false), true, 'the first time')
+  assert.equal(horizonDue(f.app, f.agent, now), true, 'the first time')
   remember(f, 'Quiere ir a Lisboa en carnaval')
   model.reply = () => 'Creo que podrías mirar vuelos.'
   assert.equal((await roundTick(f.app, now))!.status, 'failed')
   assert.deepEqual(watched(f), [])
-  assert.deepEqual([horizonDue(f.app, later(15), true), horizonDue(f.app, later(17), true), horizonDue(f.app, later(17), false), horizonDue(f.app, later(31), false)], [false, true, false, true])
+  assert.deepEqual([9, 11].map((h) => horizonDue(f.app, f.agent, later(h))), [false, true])
+  // It is always her night, or always her day.
+  const counted = { ...f.agent, provider: 'openai', model: 'm' }
+  const due = (h: number, night: boolean) => {
+    const [a, b] = [later(h - 1), later(h + 1)].map((d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)
+    f.app.db.setSetting('rhythm.quiet', night ? { start: a, end: b } : { start: b, end: a })
+    return horizonDue(f.app, counted, later(h))
+  }
+  assert.deepEqual([due(15, true), due(17, true), due(17, false), due(31, false)], [false, true, false, true])
 })

@@ -763,13 +763,13 @@ for (const reasoning of ['high', 'off'] as const) {
   })
 }
 
-test('an automatic pass reasons low, stops within a dozen steps, and folds in checks due around the vigía', async () => {
+test('an automatic pass reasons low, stops within forty steps, and folds in checks due around the vigía', async () => {
   const { app, agent, cleanup } = setup({ reasoning: 'auto' })
   script.plan = () => ({ calls: [{ name: 'task_list', args: {} }] })
   script.after = () => ({ calls: [{ name: 'task_list', args: {} }] })
   await P.backgroundRun(app, { agentId: agent.id, text: '[Vigía · pasada de fondo] prueba', kind: 'vigia' })
   assert.ok(script.reasoning.length > 0 && script.reasoning.every((r) => r === 'low'), `reasoning: ${script.reasoning.join(',')}`)
-  assert.ok(script.reasoning.length <= 12, `${script.reasoning.length} steps`)
+  assert.equal(script.reasoning.length, 40)
   assert.equal(app.db.get('SELECT steps FROM background_runs ORDER BY started_at DESC LIMIT 1')!.steps, script.reasoning.length)
   // A check due now with the vigía due in ten minutes: one pass looks at both.
   quietNow(app, false)
@@ -777,7 +777,7 @@ test('an automatic pass reasons low, stops within a dozen steps, and folds in ch
   script.said = []
   // She is awake now (quietNow(false) keeps now outside her quiet hours): the wake day is now's.
   app.db.setSetting('rhythm.lastWakeDay', R.wakeDay(R.rhythm(app.db).quiet, new Date()))
-  app.db.setSetting('vigia.lastRunAt', new Date(Date.now() - 3 * 3_600_000 + 10 * 60_000).toISOString())
+  app.db.setSetting('vigia.lastRunAt', new Date(Date.now() - 50 * 60_000).toISOString())
   const check = V.planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 30, reason: 'Dijo que contestaría hoy', what: 'Si Antonio contestó sobre la caldera' })
   app.db.run('UPDATE checks SET due_at = ? WHERE id = ?', ago(1), check.check.id)
   const started = await V.maybeVigia(app)

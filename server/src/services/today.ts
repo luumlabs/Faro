@@ -13,7 +13,7 @@ import { answersWaiting } from './notices.ts'
 import { ownView } from './own-work.ts'
 import { containedIn, terms } from '../memory/memory.ts'
 import { id, now, parseJson, sha256, UserError } from '../util.ts'
-import { language, say } from '../i18n/index.ts'
+import { language, listed, say } from '../i18n/index.ts'
 import { herWord } from '../../../shared/her-words.ts'
 
 /*
@@ -490,9 +490,6 @@ export function doneForYou(items: ActivityItem[], limit = 3): DoneItem[] {
 const DAY_LINES = 40
 /** Sites named in the line of the day's sign-ins; the rest are counted. */
 const SITES_NAMED = 3
-
-/** «a, b y c», in the language she reads (the language alone, so the same words on every Mac). */
-const listed = (parts: string[]) => new Intl.ListFormat(language().lang, { style: 'long', type: 'conjunction' }).format(parts)
 
 /** The day's sign-ins with her account as one line: the site when it was one, else how many and the first few. */
 function signInsText(sites: string[]): string {

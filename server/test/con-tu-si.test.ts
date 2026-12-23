@@ -135,6 +135,7 @@ test('every change that is hers to confirm has its question, short and in both l
   f.app.db.setSetting('power.keepAwake', 'always')
   f.app.db.setSetting('mac.whileLocked', 'stop')
   f.app.db.setSetting('web.privateSearchOnly', true)
+  f.app.db.setSetting('vigia.everyHours', 3)
   const next: Record<string, unknown[]> = {
     reviewHours: [1, 2], aloneDailyUsd: [5, 2.5, 0], memoryModel: ['fake-faro/otro'], privateSearchOnly: [false], macWhileLocked: ['background'], keepDisplayAwake: [true], useCodes: [true],
   }
