@@ -46,23 +46,24 @@ final class PillButton: NSView {
     }
 }
 
-/// Faro's palette on screen: its light on paper (`ui/src/styles/tokens.css`).
+/// What Faro's hand is drawn with, the same here and over the chat's live picture (`.live-hand` in ui/src/styles/live.css).
 enum Ink {
-    /// The lamp: Faro's own light, what marks an action of the agent (the same colour its pointer has in the chat).
-    static let lamp = NSColor(srgbRed: 0xc2 / 255, green: 0x76 / 255, blue: 0x2e / 255, alpha: 1)
-    /// Paper, for the pointer's outline so it reads over any background.
-    static let paper = NSColor(srgbRed: 0xfb / 255, green: 0xf8 / 255, blue: 0xf1 / 255, alpha: 1)
+    /// Its light: what marks an action of the agent.
+    static let light = NSColor(srgbRed: 0xf0 / 255, green: 0xa6 / 255, blue: 0x3c / 255, alpha: 1)
+    static let line = NSColor(srgbRed: 0x1d / 255, green: 0x1b / 255, blue: 0x19 / 255, alpha: 1)
+    static let paper = NSColor(srgbRed: 0xff / 255, green: 0xfd / 255, blue: 0xf8 / 255, alpha: 1)
 }
 
-/// The agent's cursor: a pointer in Faro's light, with a ring that opens where it acts.
+/// The agent's hand: an arrow drawn in ink and filled with Faro's light, with a little of that light round its tip,
+/// which opens where it presses.
 ///
-/// The shape is the arrow everyone reads as a pointer (the one the chat draws over the live picture, `Hand` in
-/// ui/src/chat/Live.tsx), filled with the lamp's colour, with a paper outline and a soft shadow so it stays legible
-/// on any app. A click opens a ring that spreads and fades.
+/// It is the arrow everyone reads as a pointer, and never the person's own, which is black on the same screen: the ink
+/// is its outline, so it reads on a white page, and the light is what is seen of it on a dark one.
 final class AgentCursorView: NSView {
+    private let pool = CAGradientLayer()
     private let nib = CAShapeLayer()
-    private let halo = CAShapeLayer()
-    private let seal = CAShapeLayer()
+    private let ring = CAShapeLayer()
+    private let thread = CAShapeLayer()
     private var glide: CursorGlide?
     private var link: CADisplayLink?
     private var began: CFTimeInterval = 0
@@ -72,24 +73,30 @@ final class AgentCursorView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = false
-        // A pale edge keeps the warm ring visible over both dark and amber surfaces.
-        halo.strokeColor = Ink.paper.cgColor
-        halo.lineWidth = 4
-        seal.strokeColor = Ink.lamp.cgColor
-        seal.lineWidth = 2
-        for ring in [halo, seal] {
-            ring.fillColor = .clear
-            ring.opacity = 0
-            layer?.addSublayer(ring)
+        pool.type = .radial
+        pool.colors = [0.58, 0.26, 0].map { (a: CGFloat) -> CGColor in Ink.light.withAlphaComponent(a).cgColor }
+        pool.locations = [0, 0.52, 1]
+        pool.startPoint = CGPoint(x: 0.5, y: 0.5)
+        pool.endPoint = CGPoint(x: 1, y: 1)
+        layer?.addSublayer(pool)
+        // A thread of paper inside the ring: it reads on an amber page too.
+        ring.strokeColor = Ink.light.cgColor
+        ring.lineWidth = 2
+        thread.strokeColor = Ink.paper.withAlphaComponent(0.7).cgColor
+        thread.lineWidth = 1
+        for part in [ring, thread] {
+            part.fillColor = .clear
+            part.opacity = 0
+            layer?.addSublayer(part)
         }
-        nib.fillColor = Ink.lamp.cgColor
-        nib.strokeColor = Ink.paper.cgColor
-        nib.lineWidth = 1.8
+        nib.fillColor = Ink.light.cgColor
+        nib.strokeColor = Ink.line.cgColor
+        nib.lineWidth = 1.7
         nib.lineJoin = .round
         nib.shadowColor = NSColor.black.cgColor
-        nib.shadowOpacity = 0.5
+        nib.shadowOpacity = 0.3
         nib.shadowOffset = CGSize(width: 0, height: -1)
-        nib.shadowRadius = 2
+        nib.shadowRadius = 1.7
         layer?.addSublayer(nib)
     }
 
@@ -97,7 +104,7 @@ final class AgentCursorView: NSView {
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        for shape in [nib, halo, seal] { shape.contentsScale = window?.backingScaleFactor ?? 1 }
+        for part in [pool, nib, ring, thread] { part.contentsScale = window?.backingScaleFactor ?? 1 }
     }
 
     /// The side of the square panel the pointer lives in, and where its tip is inside it (from the top-left corner):
@@ -125,10 +132,11 @@ final class AgentCursorView: NSView {
         CATransaction.setDisableActions(true)
         nib.frame = bounds
         nib.path = nibPath
-        // The ring is its own small square centred on the tip, so it grows from the point of the action.
-        for ring in [halo, seal] {
-            ring.frame = CGRect(x: Self.tip - 12, y: Self.box - Self.tip - 12, width: 24, height: 24)
-            ring.path = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: 24, height: 24), transform: nil)
+        // Each round thing is its own small square centred on the tip: the ring grows from the point of the action.
+        let round: [(CALayer, CGFloat)] = [(pool, 19.5), (ring, 17), (thread, 15.5)]
+        for (part, radius) in round {
+            part.frame = CGRect(x: Self.tip - radius, y: Self.box - Self.tip - radius, width: radius * 2, height: radius * 2)
+            (part as? CAShapeLayer)?.path = CGPath(ellipseIn: part.bounds, transform: nil)
         }
         CATransaction.commit()
     }
@@ -173,17 +181,16 @@ final class AgentCursorView: NSView {
         link = nil
         glide = nil
         stampOnArrival = false
-        halo.removeAllAnimations()
-        seal.removeAllAnimations()
+        for part in [ring, thread] { part.removeAllAnimations() }
     }
 
     /// The ring always opens at the final tip, never over another control on the way there.
     private func stamp() {
         let grow = CABasicAnimation(keyPath: "transform.scale")
-        grow.fromValue = 0.4
-        grow.toValue = 1.6
+        grow.fromValue = 0.3
+        grow.toValue = 1.35
         let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0.94
+        fade.fromValue = 0.95
         fade.toValue = 0
         let pulse = CAAnimationGroup()
         pulse.animations = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? [fade] : [grow, fade]
@@ -191,7 +198,7 @@ final class AgentCursorView: NSView {
         grow.duration = pulse.duration
         fade.duration = pulse.duration
         pulse.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        for ring in [halo, seal] { ring.add(pulse, forKey: "stamp") }
+        for part in [ring, thread] { part.add(pulse, forKey: "stamp") }
     }
 }
 

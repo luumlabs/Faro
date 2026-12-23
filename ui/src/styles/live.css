@@ -145,10 +145,11 @@
   background: var(--paper-raised);
   box-shadow: 0 1px 0 var(--line);
 }
-/* Faro's hand over the picture, never part of the page: an arrow in ink with its tip on the point, and under it a little
-   of the lamp's light, which opens where it presses. Its layer is as large as the picture and it is moved whole, so that
-   the hand goes from one place to the next without the page being laid out again. The page is a page by day and by night:
-   the ink and the light over it do not change with the theme. */
+/* Faro's hand over the picture, never part of the page: an arrow drawn in ink and filled with its light, its tip on the
+   point, and round it a little of that light, which opens where it presses. It is the hand it has on her Mac (Overlay.swift),
+   and no page's own pointer. Its layer is as large as the picture and it is moved whole, so that the hand goes from one
+   place to the next without the page being laid out again. The page is a page by day and by night: the ink and the light
+   over it do not change with the theme. */
 .live-hand {
   --hand-light: #f0a63c;
   position: absolute;
@@ -165,8 +166,8 @@
   left: -2px;
   top: -1.5px;
   overflow: visible;
-  fill: #1d1b19;
-  stroke: #fffdf8;
+  fill: var(--hand-light);
+  stroke: #1d1b19;
   stroke-width: 1.5;
   stroke-linejoin: round;
   filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.28));

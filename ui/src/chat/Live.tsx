@@ -131,9 +131,9 @@ function usePreview(sessionKey: string, received: number | undefined, on: boolea
 }
 
 /**
- * Where Faro's own pointer is, drawn over the picture (never part of the page): an arrow in ink with its tip on the
- * point, and round it a little of the lamp's light, which opens where it presses. As large however close the picture is
- * seen (`k`).
+ * Where Faro's own pointer is, drawn over the picture (never part of the page): an arrow in ink filled with its light,
+ * its tip on the point, and round it a little more of that light, which opens where it presses. As large however close
+ * the picture is seen (`k`).
  */
 function Hand({ at, k }: { at: LiveCursor | undefined; k: number }) {
   // The last press it made: its light opens once, also when the next picture already shows the hand lifted.
