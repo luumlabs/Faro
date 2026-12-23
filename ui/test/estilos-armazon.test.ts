@@ -23,6 +23,11 @@ test('no stylesheet but shell.css styles the shell\'s bare classes', () => {
   }
 })
 
+test('the shell has no colour that is not one of the palette\'s', () => {
+  const css = readFileSync(new URL('shell.css', dir), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  assert.deepEqual(css.match(/#[0-9a-f]{3,8}\b/gi) ?? [], [])
+})
+
 test('the Mac window is dragged by the two sides of the top bar, never by the bar itself', () => {
   // A drag region swallows the clicks of everything it covers. On the whole bar, its veils (::before, ::after)
   // carried it too and covered the places and the gear again after their own «no-drag»: nothing up there could
