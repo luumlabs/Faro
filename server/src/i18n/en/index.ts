@@ -42,6 +42,7 @@ import prices from './prices.ts'
 import privacy from './privacy.ts'
 import proactive from './proactive.ts'
 import proactivity from './proactivity.ts'
+import promises from './promises.ts'
 import profiles from './profiles.ts'
 import protonSetup from './protonSetup.ts'
 import provenance from './provenance.ts'
@@ -112,6 +113,7 @@ export default {
   proactive,
   proactivity,
   profiles,
+  promises,
   protonSetup,
   provenance,
   push,

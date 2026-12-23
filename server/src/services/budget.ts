@@ -56,6 +56,8 @@ export class BudgetError extends UserError {
 
 /** What Faro may spend a day on what it does by itself, unless she says otherwise (proactivity.dailyUsd; 0: no cap). */
 export const ALONE_DAILY_USD = 2
+/** On top of it, only for the looks she was promised: a fourth of the cap. */
+const PROMISED_SHARE = 0.25
 
 const pad = (n: number) => String(n).padStart(2, '0')
 export function localDay(d = new Date()): string {
@@ -192,12 +194,31 @@ export class Budget {
    * run that began finishes, nothing new starts, and she hears it once that day.
    */
   aloneHeld(agentId?: string): boolean {
-    const cap = this.aloneCap()
-    if (!cap) return false
-    const spent = this.aloneSpent()
-    if (spent < cap - 1e-9) return false
-    this.notifyOnce(`alone:${localDay()}`, agentId, say('budget.topeSola', { tope: usd(cap), lleva: usd(spent) }))
+    const reached = this.capReached()
+    if (reached === null) return false
+    this.notifyOnce(`alone:${localDay()}`, agentId, say('budget.topeSola', { tope: usd(this.aloneCap()), lleva: usd(reached) }))
     return true
+  }
+
+  /**
+   * The same for a look she was promised (plan_check privado: false): once the cap is reached it goes on, with a part
+   * of its own that starts there. What is said of one that cannot be done: services/promises.ts.
+   */
+  promisedHeld(): boolean {
+    const reached = this.capReached()
+    return reached !== null && this.aloneSpent() >= reached + this.aloneCap() * PROMISED_SHARE - 1e-9
+  }
+
+  /** What Faro had spent by itself when it was first seen at today's cap (its last pass may go well over it); null under it. */
+  private capReached(): number | null {
+    const cap = this.aloneCap()
+    const spent = this.aloneSpent()
+    if (!cap || spent < cap - 1e-9) return null
+    const day = localDay()
+    const seen = this.db.setting<{ day: string; cap: number; usd: number } | null>('rhythm.capReached', null)
+    if (seen?.day === day && seen.cap === cap) return seen.usd
+    this.db.setSetting('rhythm.capReached', { day, cap, usd: spent })
+    return spent
   }
 
   /**

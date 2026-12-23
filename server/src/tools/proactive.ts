@@ -7,7 +7,7 @@ import { isHers } from '../services/basics.ts'
 import { assertSafeAsk, createAsk, NIGHT_REASONS, resolveAsk, weightOf, type Origin } from '../services/attention.ts'
 import { ownActivity } from '../services/own-activity.ts'
 import { checkRoutine, recordProposal, ROUTINE_CHOICES } from '../services/automations.ts'
-import { cancelCheck, deliverCheckAlert, everyWords, isBackgroundConversation, ownAgenda, planCheck } from '../services/vigia.ts'
+import { cancelCheck, deliverCheckAlert, everyWords, isBackgroundConversation, isHerLook, ownAgenda, planCheck } from '../services/vigia.ts'
 import { ownPace, repeatCost } from '../services/own-pace.ts'
 import { lastPresence, validTime } from '../services/rhythm.ts'
 import { id, sha256 } from '../util.ts'
@@ -48,10 +48,12 @@ export function herRoutine(ctx: Pick<ToolContext, 'app' | 'conversationId'> & Pa
 /**
  * Whether what this turn says to her is something she asked for, decided from where the turn runs (never from the
  * model's words): a turn of hers in her chat (her message, her answer to a card), or the run of a reminder, routine or
- * «avísame si…» of hers. Faro's own initiative is not: a pass, a check, or a follow-up it set itself.
+ * «avísame si…» of hers. Faro's own initiative is not: a pass, a look it planned (unless she asked for that one in her
+ * own words, requestedWatchFrequency), or a follow-up it set itself.
  */
 export function herTurn(ctx: Pick<ToolContext, 'app' | 'conversationId' | 'depth'> & Partial<Pick<ToolContext, 'background' | 'pass' | 'alone'>>): boolean {
-  if (ctx.pass || ctx.depth > 0) return false
+  if (ctx.depth > 0) return false
+  if (ctx.pass) return isHerLook(ctx.app.db, ctx.conversationId)
   if (ctx.background || ctx.alone || ctx.app.runtime?.routineIn?.(ctx.conversationId)) return herRoutine(ctx)
   return originOf(ctx) === 'chat'
 }
@@ -319,6 +321,7 @@ export const planCheckTool = defineTool<{
       source: requested && source ? { ...source, continua: requested.continuous } : source,
       revision: a.revision,
       doneWhen: a.termina_cuando,
+      asked: !!requested,
     })
     if (check.source?.changesOnly) {
       const source = check.source

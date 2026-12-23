@@ -12,6 +12,7 @@ import { proactivityMode } from './proactivity.ts'
 import { calendarHint, reviewSchedule, dayOf, isQuiet, isUp, isWake, lastAt, lastPresence, lastWakeDay, markWoke, netDue, nextAt, recordPresence, rhythm, SYSTEM_DEVICE, vigiaConfig, wakeDay } from './rhythm.ts'
 import { lookAtMail, mailFound, mailNote, mailRead, pollMail, readsMail, type NewMail } from './mail-pulse.ts'
 import { looksIn, noteLooks, lookAtConnectors, unseenNote } from './run-looks.ts'
+import { tellPromises } from './promises.ts'
 import { watchMacActivity } from './activity-signal.ts'
 import { PASS_REFUSAL } from '../gate/background.ts'
 import { Briefs } from './today.ts'
@@ -98,6 +99,8 @@ export interface CheckSource {
   continuous?: boolean
   condition?: CalendarWatchCondition
   fingerprint?: string
+  /** She asked for it in her own words (tools/proactive.ts): what it finds is hers, like a reminder. */
+  asked?: true
 }
 
 /** A look that repeats: every how many minutes, counted from its first hour (a daily one keeps its hour). */
@@ -224,7 +227,7 @@ const upsertNumber = (v: unknown) => (typeof v === 'number' && Number.isFinite(v
 export function parseCheckSource(raw: unknown): CheckSource | null {
   if (typeof raw !== 'string' || !raw) return null
   try {
-    const v = JSON.parse(raw) as { kind?: unknown; id?: unknown; minutes?: unknown; revision?: unknown; changesOnly?: unknown; continuous?: unknown; condition?: unknown; fingerprint?: unknown }
+    const v = JSON.parse(raw) as { [K in keyof CheckSource]?: unknown }
     if (!v || typeof v !== 'object') return null
     if (v.kind === 'margin') return marginSource(v.id, v.minutes)
     if (!CHECK_SOURCE_KINDS.includes(v.kind as CheckSourceKind)) return null
@@ -236,6 +239,7 @@ export function parseCheckSource(raw: unknown): CheckSource | null {
       if (typeof v.continuous === 'boolean') source.continuous = v.continuous
       const condition = calendarWatchCondition(v.condition)
       if (condition && typeof v.fingerprint === 'string') { source.condition = condition; source.fingerprint = v.fingerprint }
+      if (v.asked === true) source.asked = true
     }
     return source
   } catch {
@@ -348,13 +352,14 @@ export function listChecks(app: Pick<App, 'db' | 'agents'>, opts: { all?: boolea
 }
 
 /**
- * The same look waiting to come back on a row that ended (looksAhead): taking the look away takes that with it, or
- * the beat would plan it again. Returns the repetition it held, if it held one.
+ * Taking a look away takes with it the rows of it that ended: the repetition one may hold (looksAhead), or the beat
+ * would plan it again, and those that could not be done, which nobody waits for any more (services/promises.ts). What
+ * it found stays. Returns the repetition it held, if it held one.
  */
-function dropHeldRepeat(db: Db, r: CheckRow): string | null {
-  const held = db.all<CheckRow>("SELECT * FROM checks WHERE agent_id = ? AND id <> ? AND repeat IS NOT NULL AND status IN ('done', 'failed', 'skipped')", r.agent_id, r.id).filter((h) => sameLook(h, r))
-  for (const h of held) db.run('UPDATE checks SET repeat = NULL WHERE id = ?', h.id)
-  return held[0]?.repeat ?? null
+function dropEnded(db: Db, r: CheckRow): string | null {
+  const ended = db.all<CheckRow>("SELECT * FROM checks WHERE agent_id = ? AND id <> ? AND status IN ('done', 'failed', 'skipped')", r.agent_id, r.id).filter((h) => sameLook(h, r))
+  for (const h of ended) db.run(h.status === 'done' ? 'UPDATE checks SET repeat = NULL WHERE id = ?' : 'DELETE FROM checks WHERE id = ?', h.id)
+  return ended.find((h) => h.repeat)?.repeat ?? null
 }
 
 /**
@@ -364,7 +369,7 @@ function dropHeldRepeat(db: Db, r: CheckRow): string | null {
 export function deleteCheck(app: Pick<App, 'db'> & Partial<Pick<App, 'runtime'>>, checkId: string, by: { her?: boolean } = {}) {
   const r = app.db.get<CheckRow>('SELECT * FROM checks WHERE id = ?', checkId)
   if (!r) throw new UserError('No encontré esa revisión', 404)
-  const held = dropHeldRepeat(app.db, r)
+  const held = dropEnded(app.db, r)
   // One that repeated, removed by her: her «no» to it is remembered, and said to the agent if it plans it again.
   if (by.her && (r.repeat || held)) noteRemoved(app.db, r.what)
   app.db.run('DELETE FROM checks WHERE id = ?', checkId)
@@ -384,7 +389,7 @@ export function cancelCheck(app: Pick<App, 'db'>, agentId: string, checkId: unkn
     if (!r.repeat) throw new UserError('Esa revisión ya no está pendiente')
     app.db.run('UPDATE checks SET repeat = NULL WHERE id = ?', r.id)
   } else app.db.run('DELETE FROM checks WHERE id = ?', r.id)
-  const held = dropHeldRepeat(app.db, r)
+  const held = dropEnded(app.db, r)
   bus.publish({ type: 'check.updated', agentId })
   return r.repeat || !held ? r : { ...r, repeat: held }
 }
@@ -493,7 +498,7 @@ export function checkSourceInput(raw: unknown, revision?: unknown): CheckSource 
 
 export function planCheck(
   app: Pick<App, 'db' | 'agents'> & Partial<Pick<App, 'tasks'>>,
-  input: { agentId: string; conversationId: string | null; when?: unknown; marginMinutes?: unknown; inMinutes?: unknown; everyMinutes?: unknown; reason: unknown; what: unknown; private?: unknown; strict?: unknown; tainted?: boolean; at?: Date; source?: unknown; revision?: unknown; doneWhen?: unknown },
+  input: { agentId: string; conversationId: string | null; when?: unknown; marginMinutes?: unknown; inMinutes?: unknown; everyMinutes?: unknown; reason: unknown; what: unknown; private?: unknown; strict?: unknown; tainted?: boolean; at?: Date; source?: unknown; revision?: unknown; doneWhen?: unknown; asked?: boolean },
 ): { check: Check; moved: boolean; nudged: boolean; removedAt?: string } {
   const at = input.at ?? new Date()
   if (proactivityMode(app.db) === 'off') throw new UserError('La proactividad está apagada: tu persona no quiere que vuelvas a mirar nada por tu cuenta.')
@@ -521,6 +526,7 @@ export function planCheck(
     const appointment = app.db.get<{ revision: number; payload: string; series: string | null }>(`SELECT revision, payload, series FROM (${calendarWatchRecords}) WHERE id = ? AND json_extract(payload, '$.source') IS NULL AND json_extract(payload, '$.deleted') = 0`, source.id)
     if (!appointment) throw new UserError('solo_cambios necesita una cita vigente del calendario propio de Faro. Vuelve a calendar_events y copia events[].id; key identifica una aparición.')
     source.revision = appointment.revision
+    if (input.asked) source.asked = true
     if (source.condition) source.fingerprint = calendarWatchFingerprint(appointment.payload, source.condition, appointment.series)
   }
   // What would end it is words for the look to come (checkOrder), with a source or without one.
@@ -567,7 +573,7 @@ export function planCheck(
     if (source?.changesOnly && same.source) {
       const original = parseJson<CheckSource>(same.source, source)
       continuous ??= original.continuous
-      saved = JSON.stringify({ ...original, continuous })
+      saved = JSON.stringify({ ...original, continuous, ...(source.asked ? { asked: true } : {}) })
     }
     app.db.update('checks', same.id, {
       due_at: dueAt,
@@ -963,6 +969,11 @@ function noteModel(app: Pick<App, 'db' | 'agents'>, agentId: string, error?: unk
  */
 // The callback belongs to the pass currently executing, not another check queued in the same conversation.
 const activeAlerts = new WeakMap<Db, Map<string, string>>()
+/** The background conversations whose run under way is a look she asked for in her own words. */
+const herLooks = new WeakMap<Db, Set<string>>()
+
+/** What this background conversation says now is something she asked to be told. */
+export const isHerLook = (db: Db, conversationId: string): boolean => !!herLooks.get(db)?.has(conversationId)
 
 /** Atomically attach proof of a *new* durable delivery to this one-shot alert, including news merged into an existing question. */
 export function deliverCheckAlert<T>(db: Db, conversationId: string, kind: 'notice' | 'ask', deliver: () => T, delivered: (result: T) => boolean): T {
@@ -977,7 +988,7 @@ export function deliverCheckAlert<T>(db: Db, conversationId: string, kind: 'noti
   })
 }
 
-export function backgroundRun(app: Pick<App, 'db' | 'agents' | 'conversations' | 'runtime' | 'activity'>, input: { agentId: string; text: string; tainted?: boolean; kind?: PassKind; checkIds?: string[]; changeAlertId?: string; written?: Written; mail?: NewMail | null; promised?: boolean }): Promise<BackgroundResult> {
+export function backgroundRun(app: Pick<App, 'db' | 'agents' | 'conversations' | 'runtime' | 'activity'>, input: { agentId: string; text: string; tainted?: boolean; kind?: PassKind; checkIds?: string[]; changeAlertId?: string; written?: Written; mail?: NewMail | null; promised?: boolean; hers?: boolean }): Promise<BackgroundResult> {
   const conversationId = backgroundConversation(app, input.agentId)
   // Where this pass begins. Several passes of one agent wait in the same conversation (up to five checks a beat):
   // each one's window opens when its own turn starts (`started` below), not when it was queued, or a quiet pass
@@ -999,6 +1010,7 @@ export function backgroundRun(app: Pick<App, 'db' | 'agents' | 'conversations' |
   let handed = false
   const record = (status: BackgroundResult['status'], stats?: Omit<ReturnType<typeof passStats>, 'told'>) => {
     if (input.changeAlertId && activeAlerts.get(app.db)?.get(conversationId) === input.changeAlertId) activeAlerts.get(app.db)!.delete(conversationId)
+    if (input.hers) herLooks.get(app.db)?.delete(conversationId)
     noteBackgroundPass(app.db, status)
     try {
       app.db.update('background_runs', runId, { status, ended_at: now(), ...(stats ?? {}) })
@@ -1017,6 +1029,7 @@ export function backgroundRun(app: Pick<App, 'db' | 'agents' | 'conversations' |
           active.set(conversationId, input.changeAlertId)
           activeAlerts.set(app.db, active)
         }
+        if (input.hers) herLooks.set(app.db, (herLooks.get(app.db) ?? new Set()).add(conversationId))
         ;({ mark, startedAt, activityAfter, bankBefore, notesBefore, memoriesBefore } = begin())
         handed = handMail(app, conversationId, input.mail)
       },
@@ -1306,7 +1319,7 @@ export function ownWork(app: Pick<App, 'db'> & Partial<Pick<App, 'runningSince' 
     else if (t.last_run_at && t.last_run_at > since && !((!t.last_outcome || t.last_outcome === 'completed') && noNewsResult(t.last_result ?? '')))
       done.push({ at: t.last_run_at, ...told(`- ${when(t.last_run_at)}: ${title} → ${outcomeWords[t.last_outcome ?? 'completed']} (task_list id=${t.id})`, hidden, t) })
   }
-  const checks = app.db.all<CheckRow>("SELECT * FROM checks WHERE agent_id = ? AND conversation_id = ? AND (status = 'running' OR (status IN ('done', 'failed') AND ran_at > ? AND result != '')) ORDER BY COALESCE(ran_at, last_attempt_at) DESC LIMIT 200", agentId, conversationId, since)
+  const checks = app.db.all<CheckRow>("SELECT * FROM checks WHERE agent_id = ? AND conversation_id = ? AND (status = 'running' OR ((status IN ('done', 'failed') OR status = 'skipped' AND private = 0) AND ran_at > ? AND result != '')) ORDER BY COALESCE(ran_at, last_attempt_at) DESC LIMIT 200", agentId, conversationId, since)
   for (const c of checks) {
     const hidden = away(c.bank)
     if (c.status === 'running') {
@@ -1316,7 +1329,8 @@ export function ownWork(app: Pick<App, 'db'> & Partial<Pick<App, 'runningSince' 
     // Exact «NADA» / «Sin novedades» is a check that looked and found nothing to tell: not worth a line in every chat (nor tainting them).
     // Never match broader prefixes like «Nada en correo, pero el vuelo cambió».
     const found = c.result!.replace(/^en la pasada del vigía:\s*/i, '').trim()
-    if (found && !noNewsResult(found)) done.push({ at: c.ran_at!, ...told(hidden ? `- ${when(c.ran_at!)}: miraste ${c.id} (${BANK_NOT_HERE})` : `- ${when(c.ran_at!)}: miraste «${clip(c.what, 100)}» → ${clip(c.result, 200)}`, hidden, c) })
+    const did = c.status === 'done' ? 'miraste' : 'no llegaste a mirar'
+    if (found && !noNewsResult(found)) done.push({ at: c.ran_at!, ...told(hidden ? `- ${when(c.ran_at!)}: ${did} ${c.id} (${BANK_NOT_HERE})` : `- ${when(c.ran_at!)}: ${did} «${clip(c.what, 100)}» → ${clip(c.result, 200)}`, hidden, c) })
   }
   const latest = done.sort((x, y) => y.at.localeCompare(x.at)).slice(0, OWN_WORK_TOLD)
   const more = done.length - latest.length
@@ -1337,10 +1351,13 @@ function vigiaNext(app: App, at: Date): number | null {
   return due === null ? null : Math.max(due, retryAt)
 }
 
+/** Why a look was skipped when she had her initiative off: what she chose, nothing to tell her. */
+export const SWITCHED_OFF = 'la proactividad está apagada'
+
 /** Both direct checks and checks folded into the vigía have exactly the same expiry boundary. */
 function expireChecks(app: Pick<App, 'db'>, at: Date): void {
   const ts = at.toISOString()
-  const off = proactivityMode(app.db) === 'off' ? app.db.run(`UPDATE checks SET status = 'skipped', result = 'la proactividad está apagada', ran_at = ? WHERE status = 'pending' AND ${timedCheck} AND due_at <= ?`, ts, ts).changes : 0
+  const off = proactivityMode(app.db) === 'off' ? app.db.run(`UPDATE checks SET status = 'skipped', result = ?, ran_at = ? WHERE status = 'pending' AND ${timedCheck} AND due_at <= ?`, SWITCHED_OFF, ts, ts).changes : 0
   const stale = app.db.run(
     `UPDATE checks SET status = 'skipped', result = 'pasó su momento', ran_at = ? WHERE status = 'pending' AND ${timedCheck} AND ${notMargin} AND (due_at < ? OR (strict = 1 AND due_at < ?))`,
     ts,
@@ -1399,7 +1416,7 @@ function startCheck(app: App, r: CheckRow, at: Date, changedSource?: string, mar
     .config(agent.provider)
     // She removed it while the provider was being configured: no pass starts for a check that is gone.
     .then((): BackgroundResult | Promise<BackgroundResult> =>
-      app.db.get('SELECT 1 FROM checks WHERE id = ?', r.id) ? backgroundRun(app, { agentId: r.agent_id, text: prompt, tainted: !!r.tainted, kind: 'check', checkIds: [r.id], ...(wantsFirstAlert ? { changeAlertId: r.id } : {}), written, promised: !r.private }) : { status: 'skipped', text: '' },
+      app.db.get('SELECT 1 FROM checks WHERE id = ?', r.id) ? backgroundRun(app, { agentId: r.agent_id, text: prompt, tainted: !!r.tainted, kind: 'check', checkIds: [r.id], ...(wantsFirstAlert ? { changeAlertId: r.id } : {}), written, promised: !r.private, hers: !r.private && !!parseCheckSource(r.source)?.asked }) : { status: 'skipped', text: '' },
     )
     .then(
       finish,
@@ -1429,12 +1446,13 @@ function dueAgain(app: Pick<App, 'db'>, id: string, when: Date): void {
 
 /**
  * What a failed pass leaves of a check: back to pending with a time to try again (what is stale still expires by its
- * own rule), and only «failed» once its tries are used. Returns the status it got.
+ * own rule), and only «failed» once its tries are used. One she was promised and that does not repeat goes on, each
+ * time further apart, until its moment passes. Returns the status it got.
  */
 function failedCheck(app: Pick<App, 'db'>, id: string, text: string, prefix = ''): CheckStatus {
-  const attempts = Number(app.db.get<{ attempts: number }>('SELECT attempts FROM checks WHERE id = ?', id)?.attempts ?? 0)
+  const { attempts = 0, goesOn = 0 } = app.db.get<{ attempts: number; goesOn: number }>(`SELECT attempts, private = 0 AND repeat IS NULL AND ${timedCheck} AS goesOn FROM checks WHERE id = ?`, id) ?? {}
   const result = `${prefix}${text}`.slice(0, 300)
-  if (attempts >= CHECK_TRIES) {
+  if (attempts >= CHECK_TRIES && !goesOn) {
     app.db.run("UPDATE checks SET status = 'failed', result = ?, ran_at = ?, retry_at = NULL WHERE id = ?", result, now(), id)
     return 'failed'
   }
@@ -1525,23 +1543,26 @@ export function runDueChecks(app: App, at = new Date()): number {
       }
     }
   }
-  const rows = app.db.all<CheckRow>(`SELECT * FROM checks WHERE status = 'pending' AND ${timedCheck} AND due_at <= ? AND (retry_at IS NULL OR retry_at <= ?) ORDER BY due_at LIMIT 5`, ts, ts)
+  const rows = app.db.all<CheckRow>(`SELECT * FROM checks WHERE status = 'pending' AND ${timedCheck} AND due_at <= ? AND (retry_at IS NULL OR retry_at <= ?) ORDER BY due_at`, ts, ts)
   if (!rows.length && !changed.length) return 0
-  // Some were due, and what Faro spent by itself today reached its cap: they wait, pending, no attempt counted.
-  if (app.providers.budget.aloneHeld()) return 0
+  // What Faro spent by itself today reached its cap: what it set for itself waits, pending, no attempt counted. What
+  // she was promised has a part of its own; the change of an appointment she asked to hear about never waits.
+  const held = app.providers.budget.aloneHeld()
+  const promisedHeld = held && app.providers.budget.promisedHeld()
   const main = app.agents.main()?.id
   const next = vigiaNext(app, at)
   // The vigía looks within FOLD_MS (an overdue one already started this beat, folding what was due).
-  const soon = next !== null && next > at.getTime() && next - at.getTime() <= FOLD_MS
+  const soon = !held && next !== null && next > at.getTime() && next - at.getTime() <= FOLD_MS
   let started = 0
-  for (const { row, next } of changed.slice(0, 5)) if (startCheck(app, row, at, next)) started++
+  for (const { row, next } of changed.filter(({ row }) => !held || !row.private).slice(0, 5)) if (startCheck(app, row, at, next)) started++
   for (const r of rows) {
     if (started >= 5) break
+    if (r.private ? held : promisedHeld) continue
     // The vigía is about to look: it takes this one too.
     if (soon && r.agent_id === main && !margins?.has(r.id)) continue
     if (startCheck(app, r, at, undefined, margins?.get(r.id))) started++
   }
-  bus.publish({ type: 'check.updated' })
+  if (started || !held) bus.publish({ type: 'check.updated' })
   return started
 }
 
@@ -1571,13 +1592,14 @@ function changedAppointmentSource(db: Db, row: CheckRow, source: CheckSource, re
 export function runChecksForSource(app: App, kind: CheckSourceKind, id: string, revision: unknown, at = new Date()): number {
   const observed = upsertNumber(revision)
   if (observed === undefined) return 0
-  if (app.runtime.isPaused() || proactivityMode(app.db) === 'off' || app.providers.budget.aloneHeld()) return 0
+  if (app.runtime.isPaused() || proactivityMode(app.db) === 'off') return 0
   const rows = app.db.all<CheckRow>("SELECT * FROM checks WHERE status = 'pending' AND source IS NOT NULL")
   let started = 0
   for (const r of rows) {
     if (started >= 5) break
     const source = parseCheckSource(r.source)
     if (!source || !sameSource(source, kind, id)) continue
+    if (r.private && app.providers.budget.aloneHeld()) continue
     if (source.changesOnly) {
       // A bus notification is only a hint. Use the committed local revision, including a deletion tombstone.
       if (r.retry_at && r.retry_at > at.toISOString()) continue
@@ -1644,8 +1666,8 @@ export function watchCheckSources(app: App): () => void {
 
 /**
  * The doctor (docs/proactividad-v3.md §3): a check running past CHECK_LEASE_MS with no pass waiting in its agent's
- * background conversation never started or never finished. It goes back to pending once; the second time it fails.
- * Returns how many it settled.
+ * background conversation never started or never finished. It goes back to pending once; the second time it fails
+ * (one she was promised and that does not repeat goes on, like after a failed pass). Returns how many it settled.
  */
 export function sweepCheckLeases(app: Pick<App, 'db' | 'runtime'>, at = new Date()): number {
   const cutoff = new Date(at.getTime() - CHECK_LEASE_MS).toISOString()
@@ -1657,7 +1679,7 @@ export function sweepCheckLeases(app: Pick<App, 'db' | 'runtime'>, at = new Date
     // Its pass is still queued or running in the agent's background conversation: wait, do not steal it.
     const conversationId = conversations[r.agent_id]
     if (conversationId && app.runtime.isRunning(conversationId)) continue
-    if (r.attempts < 2) {
+    if (r.attempts < 2 || (!r.private && !r.repeat)) {
       app.db.update('checks', r.id, { status: 'pending', result: 'no llegó a empezar; se reintenta', last_attempt_at: null })
       dueAgain(app, r.id, at)
     } else {
@@ -2247,7 +2269,8 @@ const ticking = new WeakSet<App>()
 
 /**
  * Every beat of the app's heartbeat: expiry, the net for waking up, what was held and may ring now, what Faro cannot
- * look at, the vigía (with the checks folded into it) and the other due checks. Paused, nothing moves: not even a question expires.
+ * look at, the vigía (with the checks folded into it), the other due checks and those she was promised that could not
+ * be done. Paused, nothing moves: not even a question expires.
  */
 export async function proactiveTick(app: App, at = new Date()): Promise<void> {
   if (ticking.has(app)) return
@@ -2263,6 +2286,7 @@ export async function proactiveTick(app: App, at = new Date()): Promise<void> {
     await maybeVigia(app, at)
     sweepCheckLeases(app, at)
     runDueChecks(app, at)
+    if (!waking.has(app)) tellPromises(app, at)
   } finally {
     ticking.delete(app)
   }

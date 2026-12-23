@@ -138,8 +138,8 @@ export function firstSentence(text: string, max = 120): string {
  */
 const fitForNotice = (sentence: string) => !detectSecret(sentence) && !herCodeIn(sentence) && !sensitiveCategory(sentence)
 
-/** Whether a notice may show a task's title: nothing secret or delicate or of her bank, no address or phone number, nothing she had forgotten. */
-function visibleTaskTitle(app: App, { title, createdAt, bank }: Task): boolean {
+/** Whether a notice may show the title of a task, or of a look: nothing secret or delicate or of her bank, no address or phone number, nothing she had forgotten. */
+export function visibleTaskTitle(app: App, { title, createdAt, bank }: Pick<Task, 'title' | 'createdAt' | 'bank'>): boolean {
   if (bank || !tellable(title) || !fitForNotice(title) || /[^\s@]+@[^\s@]+\.[^\s@]+|\+?\d[\d ().-]{6,}\d/.test(title)) return false
   return !app.memory.tombstoned(title, { saidAt: createdAt })
 }
