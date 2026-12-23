@@ -223,7 +223,8 @@ purchase when scheduling it. [How your limits work](security-model.md)
 - **Deep search.** Try “Which robot vacuum copes best with dog hair?” Faro looks for it in several ways at
   once, opens the best pages and reads the Reddit threads, with the votes and the date of each comment. If
   Reddit does not answer, it says so and listens to other forums that talk about it. Only what it read counts
-  as a source. If Exa reaches its limit or does not answer, it goes on searching with Mwmbl.
+  as a source, and the words it quotes from there open at their place when you tap them. If Exa reaches
+  its limit or does not answer, it goes on searching with Mwmbl.
   [Search destinations and privacy settings](privacy.md).
 - **Handing over control.** When you take the browser or the Mac, or Faro hands it to you (a CAPTCHA, a code), a hold
   you forget does not stay for ever. A strip with *Return control* shows while you hold it, and after 10 minutes without

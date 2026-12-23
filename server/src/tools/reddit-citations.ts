@@ -91,11 +91,12 @@ export function commentCitations(m: Receipt) {
   if (m.hidden || m.role !== 'tool' || !/^(?:web_(?:search|fetch|reddit)|parallel_work)$/.test(m.toolName ?? '') || !Array.isArray(m.meta?.searchUrls)) return []
   const candidates = m.meta.searchUrls.filter((u): u is string => !!redditCommentIdentity(u))
   if (!candidates.length) return []
-  const visible = writtenAddresses(m.content)
-  const urls = new Set<string>(candidates.filter(u => visible.has(u)))
+  // The report of the helpers does not repeat the address of all that they read.
+  const visible = m.toolName === 'parallel_work' ? undefined : writtenAddresses(m.content)
+  const urls = new Set<string>(candidates.filter(u => visible?.has(u) ?? true))
   if (!urls.size) return []
   const stored = m.meta.redditComments
-  const rows = Array.isArray(stored) ? stored.slice(0, 80).flatMap(r => {
+  const rows = Array.isArray(stored) ? stored.slice(0, 400).flatMap(r => {
     if (!r || typeof r !== 'object' || !urls.has(r.url)) return []
     const row = passage(r.url, r.body, r.author, r.published, r.votes, r.via)
     return row ? [row] : []

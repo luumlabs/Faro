@@ -150,7 +150,7 @@ async function searchWeb(args: ReturnType<typeof searchArgs>, ctx: ToolContext, 
   reads.asked = query
   const sources = [...found.pages, ...found.threads, ...found.forums]
   const comments = found.threads.flatMap(one => citedComments(one.page, one.comments))
-  keepForReader(ctx, sources.map(one => one.page))
+  handOver(ctx, reads, sources.flatMap(one => one.page ?? []))
   return {
     content: researchText(found), tainted: true, redditNote: found.redditNote, ...(comments.length ? { redditComments: comments } : {}),
     searchUrls: [...sources, ...comments].map(one => one.url), researchSources: sources.map(({ url, title, page }) => ({ url, title, ...(page ? {} : { listing: true as const }) })),
@@ -162,10 +162,13 @@ async function searchWeb(args: ReturnType<typeof searchArgs>, ctx: ToolContext, 
 /** The comments that a result shows, to be kept with it. */
 const citedComments = (page: PageReading | undefined, shown: readonly ThreadComment[] = []) => shown.map(one => ({ ...one, via: page!.thread!.via }))
 
-/** A page that was read opens at once from the answer, unless its chat leaves no trace. */
-function keepForReader(ctx: ToolContext, pages: readonly (PageReading | undefined)[]) {
-  if (scopeOf(ctx) === 'private') return
-  for (const page of pages) if (page?.article && !page.partial) ctx.app.previews.keepRead(page.url, page.article, page.arrived)
+/** What was read can be quoted, and opens at once from the answer unless its chat leaves no trace. */
+function handOver(ctx: ToolContext, reads: ResearchReads, pages: readonly PageReading[]) {
+  const kept = scopeOf(ctx) !== 'private'
+  for (const page of pages) {
+    reads.give(page)
+    if (kept && page.article && !page.partial) ctx.app.previews.keepRead(page.url, page.article, page.arrived)
+  }
 }
 
 const webSearch = defineTool<SearchArgs>({
@@ -363,7 +366,7 @@ const webFetch = defineTool<WebFetchArgs>({
     }))
     ctx.signal.throwIfAborted()
     const found = pages.filter(page => !page.gap)
-    keepForReader(ctx, found)
+    handOver(ctx, reads, found)
     const room = pages.length === 1 ? PAGE_ROOM : roomEach(pages.map(page => page.text.length), BATCH_ROOM)
     const words = a.find?.trim() || (pages.length > 1 ? reads.asked : undefined)
     const moved = pages.length === 1 && found[0] && found[0].url !== targets[0] ? { pageRedirect: { from: targets[0]!, to: found[0].url } } : {}

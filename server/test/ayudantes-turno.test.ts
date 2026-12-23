@@ -1063,6 +1063,21 @@ test('after a crash the receipt says that its helpers stopped, and the turn that
   assert.deepEqual(publicMessage(next).helpers?.map(h => h.phase), ['done'])
 })
 
+test('whoever reviews the work of a helper is told what it quotes and is not in what it read', async t => {
+  const url = 'https://example.org/telescopio'
+  let steps = 0
+  const { app, chat } = await scenario(t, async function* (req) {
+    if (req.auxiliaryRead) yield done(`La ficha dice «the station recorded steady operating conditions» [1], y añade que «es el mejor telescopio de toda la historia» [1].\n\nTitúlalo «Una noche con el Vega en el balcón».`)
+    else if (req.tools.length && !steps++) yield call('start', { action: 'start', jobs: [{ title: 'Ficha', brief: 'Redacta la ficha.', url, deliverable: true }] })
+    else yield done('Listo.')
+  })
+  publicWeb(t, () => ({ body: articleHtml('Telescopio', Array(4).fill('The station recorded steady operating conditions during the whole night. '.repeat(4)).join('</p><p>')) }))
+  await app.runtime.turn(chat.id, { ...input, text: 'Prepara la ficha de ' + url }, { depth: 0 })
+  const receipt = app.conversations.messages(chat.id).find(m => m.toolCallId === 'start')!
+  assert.equal(publicMessage(receipt).helpers?.[0]?.phase, 'done')
+  assert.match(receipt.content, /\nVa entre comillas y no está así en lo leído: «es el mejor telescopio de toda la historia»\.\n/)
+})
+
 test('a finished work keeps the comment it cites, and that comment opens as it was read', async t => {
   const thread = 'https://www.reddit.com/r/telescopes/comments/abc123/vega/'
   const comment = thread + 'def456/', invented = thread + 'zzz999/'

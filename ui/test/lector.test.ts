@@ -91,6 +91,9 @@ test('a passage she selected is found again in the body, whatever its spaces and
   if (!blocks.readable) return
   assert.deepEqual(findQuote(blocks.blocks, 'apagó en   1981 Y NADIE'), { block: 0, from: 15, to: 36 })
   assert.deepEqual(findQuote(blocks.blocks, '«…la torre…»'), { block: 1, from: 0, to: 8 })
+  assert.deepEqual(findQuote(blocks.blocks, '«se apagó en 1981 … y algo que no está»'), { block: 0, from: 12, to: 28 }, 'with something left out, its first stretch')
+  assert.equal(findQuote(blocks.blocks, '«la torre … y algo que no está»'), undefined, 'which has to say something')
+  assert.deepEqual(findQuote([{ t: 'p', runs: [{ s: 'It doesn’t need a tripod — at least for me.' }] }], 'doesn\'t need a tripod - at least'), { block: 0, from: 3, to: 35 }, 'whatever its signs')
   assert.equal(findQuote(blocks.blocks, 'no está en el artículo'), undefined)
   assert.equal(findQuote(blocks.blocks, '   '), undefined)
 })

@@ -51,10 +51,10 @@ import '../styles/articulos.css'
 export interface ReaderRequest {
   message: string
   ref: number
-  /** A source under an answer, by its address: no card, no quote of Faro's, nothing to point to in it. */
+  /** A source under an answer, by its address: no card. */
   source?: string
   card: Pick<LinkCard, 'url' | 'site' | 'title'> & Partial<Pick<LinkCard, 'image' | 'published' | 'modified' | 'datesVerified' | 'minutes' | 'readMinutes' | 'readable' | 'note' | 'quote' | 'highlights' | 'lang' | 'dir'>>
-  /** A passage she pointed to: lit instead of the card's quote. */
+  /** A passage she pointed to, or that Faro's answer quotes: lit instead of the card's quote. */
   find?: string
   /** Where the focus goes back when it closes (the card's title). */
   from?: HTMLElement | null

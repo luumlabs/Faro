@@ -69,6 +69,7 @@ import { openJar, withPageNow } from '../tools/browser.ts'
 import { readOutsideThisTurn } from '../tools/self.ts'
 import { language, languageSection, say } from '../i18n/index.ts'
 import { ResearchReads } from '../tools/research-reads.ts'
+import { quotesRead } from '../tools/quotations.ts'
 import { stopLostHelpers, TurnHelpers } from './turn-helpers.ts'
 import { tellable } from '../memory/tellable.ts'
 import { authenticationAnswerIn } from '../memory/authentication.ts'
@@ -2969,13 +2970,14 @@ export class Runtime {
         // A call's secret arguments run but are not kept (tools/secret-args.ts): what is stored, sent to the apps and
         // replayed to the model holds their mask.
         const kept = withoutSecretArgs(message, tools)
+        const quotes = quotesRead(kept.content, ctx.researchReads)
         const assistant = app.conversations.add(conversationId, {
           id: messageId,
           role: 'assistant',
           content: kept.content,
           reasoning: kept.reasoning ?? '',
           toolCalls: kept.toolCalls,
-          meta: { ...kept.meta, turnOf },
+          meta: { ...kept.meta, turnOf, ...(quotes.length ? { quotes } : {}) },
           usage,
           source: 'agent',
           provider: agent.provider,

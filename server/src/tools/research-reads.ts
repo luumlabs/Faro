@@ -1,3 +1,5 @@
+import type { PageReading } from './page-reader.ts'
+
 interface Reading {
   controller: AbortController
   readers: number
@@ -20,12 +22,15 @@ const FRESH_MS = 15 * 60_000
 export class ResearchReads {
   /** The last thing searched for in the turn: what a long page is being read for, unless its reader says. */
   asked?: string
+  /** The pages and threads whose words were given to whoever asked, for what is quoted from them. */
+  given = new Set<PageReading>()
   private entries = new Map<string, Reading>()
 
   /** The same readings, for a helper that looks for something else. */
   fork(): ResearchReads {
     const own = new ResearchReads()
     own.entries = this.entries
+    own.given = this.given
     return own
   }
 
@@ -67,6 +72,11 @@ export class ResearchReads {
         current.controller.abort()
       }
     }
+  }
+
+  give(page: PageReading) {
+    this.given.delete(page)
+    if (this.given.add(page).size > KEPT) for (const oldest of this.given) { this.given.delete(oldest); break }
   }
 
   /** After a pause, a page may say something else. */

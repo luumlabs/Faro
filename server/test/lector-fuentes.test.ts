@@ -398,6 +398,12 @@ test('a thread opens with the comments that its step kept, each with its votes a
     ['h', 'u/orilla_azul · 180 votos · 2 feb 2026'], ['p', 'La compuerta marca 31 mm.'], ['p', 'La medí ayer.'], ['h', 'u/orilla_roja · 1 voto'], ['p', 'El cierre mide 8 mm.']])
   assert.equal((await open(thread, 'peek')).description, kept[0]!.body)
   assert.deepEqual([(await open(blue)).byline, (await open(blue)).via], ['u/orilla_azul · 180 votos', 'reddit'])
+  // The report of a helper names the thread, and not each of the comments it read.
+  const report = app.conversations.add(room.id, { role: 'tool', source: 'tool', toolName: 'parallel_work', toolCallId: 'team', content: 'La compuerta marca 31 mm.\n[1] ' + thread,
+    meta: { ...m.meta, reachResult: undefined, helpers: [{ id: 1, title: 'Medir', phase: 'done', sources: 1, revision: 0 }] } })
+  const opened = async (url: string) => await get('/api/reader/source/' + report.id + q(url))
+  assert.deepEqual([(await opened(blue)).json.byline, (await opened(thread)).json.blocks.length], ['u/orilla_azul · 180 votos', 5])
+  assert.equal((await opened(thread + 'otro3/')).status, 404)
   app.conversations.add(room.id, { role: 'tool', source: 'tool', toolName: 'web_search', content: 'Sin resultados.', meta: { redditWithdrawals: ['abc123/azul1'] } })
   assert.doesNotMatch(JSON.stringify(await open(thread)), /31 mm/)
   assert.deepEqual(calls, [])

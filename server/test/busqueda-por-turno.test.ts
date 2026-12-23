@@ -23,7 +23,7 @@ process.env.FARO_SECRETS = 'file'
 process.env.FARO_DISABLE_CLI_SEARCH = '1'
 const { App } = await import('../src/app.ts')
 
-function chatWorld(t: TestContext, respond?: (req: ChatRequest, n: number) => ToolCall[] | undefined) {
+function chatWorld(t: TestContext, respond?: (req: ChatRequest, n: number) => ToolCall[] | undefined, answer = 'Listo.') {
   const dir = mkdtempSync(join(tmpdir(), 'faro-indexes-'))
   const app = new App({ dataDir: dir })
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'local', model: 'fixture' })
@@ -33,7 +33,7 @@ function chatWorld(t: TestContext, respond?: (req: ChatRequest, n: number) => To
   t.mock.method(local, 'models', async () => [{ id: 'fixture', tools: true }])
   t.mock.method(local, 'chat', async function* (req: ChatRequest) {
     const calls = req.tools.length ? respond?.(req, sent.push(req)) : undefined
-    yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: calls ? '' : 'Listo.', toolCalls: calls } }
+    yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: calls ? '' : answer, toolCalls: calls } }
   })
   const turn = (text: string, source = 'mac') => app.runtime.turn(chat.id, { source, text }, { depth: 0 })
   const replies = () => app.conversations.messages(chat.id).filter(m => m.role === 'tool' && m.toolName === 'web_search')
@@ -274,6 +274,25 @@ test('who joins a search that another one made reads its pages for the same ques
   await ask(later)
   assert.equal(index.mock.callCount(), 3)
   assert.deepEqual([chat, helper, later].map(reads => reads.asked), Array(3).fill('Alto Glacier'))
+})
+
+test('an answer is kept with what it quotes and was read, each with the place where it is', async t => {
+  const post = 'https://www.reddit.com/r/telescopes/comments/ice123/vega/'
+  const w = chatWorld(t, (_, n) => n === 1 ? [query({})] : undefined, [
+    'La guía avisa: «The upper path stays closed until the first week of June».',
+    'En Reddit, u/orilla cuenta que «we turned back at the second bridge because of the ice».',
+    'u/nadie añade que «es el mejor glaciar que he visto en toda mi vida».'].join('\n\n'))
+  publicIndex(t, ({ channel }) => channel === 'web' ? [listing(glacier)] : channel === 'reddit' ? [listing(post)] : [])
+  publicWeb(t, call => call.host === 'www.reddit.com'
+    ? threadReply('ice123', [{ id: 'c1', text: 'We turned back at the second bridge, because of the ice.' }], { title: 'Alto Glacier' })
+    : { body: articleHtml('Alto Glacier', Array(4).fill('The upper path stays closed until the first week of June. '.repeat(4)).join('</p><p>')) })
+  await w.turn('¿Qué se sabe sobre Alto Glacier?')
+  const said = publicMessage(w.app.conversations.messages(w.chat.id).at(-1)!)
+  assert.deepEqual(said.quotes, [
+    { text: 'The upper path stays closed until the first week of June', url: glacier },
+    { text: 'we turned back at the second bridge because of the ice', url: post + 'c1/' },
+  ])
+  assert.ok(publicMessage(w.replies()[0]!).sourceComments!.some(one => one.url === post + 'c1/'))
 })
 
 test('a rule about a site holds for the pages that a search opens by itself', async t => {

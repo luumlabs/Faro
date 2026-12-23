@@ -202,16 +202,19 @@ function sourceOf(app: App, messageId: string, written: string) {
   const m = app.conversations.message(messageId)
   const url = written.length <= 2000 ? webAddress(written) : undefined
   if (!m || m.hidden || m.role !== 'tool' || !url) throw gone()
+  const identity = redditCommentIdentity(url), post = extractRedditPostId(url)
+  const comments = post ? commentCitations(m) : []
+  const citation = identity && comments.find(c => c.url === url)
   let verifiedTitle: string | undefined
   if (m.toolName === 'parallel_work') {
     // The private report also contains search hits and unverified prose.
     // Accept only a page the group actually returned to this conversation.
     const receipt = publicMessage(m)
     const page = receipt.researchSources?.find(source => cleanedIn(source.url, url))
-    if (!receipt.helpers?.length || !page) throw gone()
-    verifiedTitle = page.title?.trim()
+    if (!receipt.helpers?.length || !page && !citation) throw gone()
+    verifiedTitle = page?.title?.trim()
   } else if (!SOURCE_STEPS.test(m.toolName ?? '')) throw gone()
-  if (!cleanedIn(m.content, url)) throw gone()
+  if (!citation && !cleanedIn(m.content, url)) throw gone()
   let incognito: boolean
   try {
     incognito = !!app.conversations.get(m.conversationId).incognito
@@ -225,11 +228,8 @@ function sourceOf(app: App, messageId: string, written: string) {
     if (new URL(url).hostname === 'www.youtube.com') return { m, url, keep: !incognito, videoTitle: video.title.slice(0, 200) }
   }
   const section = localSwiftCitations(m).some(s => s.url === url) ? localSwiftReaderPage(url) : undefined
-  const identity = redditCommentIdentity(url), post = extractRedditPostId(url)
-  const comments = post ? commentCitations(m) : []
   const withdrawn = (at: typeof identity) => !!at && redditWithdrawn(app.db, m.conversationId, at)
   if (identity && comments.length) {
-    const citation = comments.find(c => c.url === url)
     if (!citation) throw gone()
     const unavailable = withdrawn(identity) ? 'withdrawn' as const : !citation.passage ? 'missing' as const : undefined
     return { m, url, keep: !incognito, comment: { ...citation, unavailable, community: identity.community } }

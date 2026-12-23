@@ -7,6 +7,7 @@ import { ToolError, type Tool, type ToolContext, type ToolResult } from '../tool
 import type { Assignment, TeamCommand } from '../tools/parallel-work.ts'
 import type { CitedComment } from '../tools/reddit-citations.ts'
 import { publicUrl } from '../tools/public-rows.ts'
+import { quotationsIn } from '../tools/quotations.ts'
 import { roomEach, searchPassage } from '../tools/search-passage.ts'
 import { FETCH_CONCURRENCY, webTools } from '../tools/web.ts'
 import { threadPlaces } from '../tools/search-rank.ts'
@@ -334,13 +335,12 @@ export class TurnHelpers {
       this.close(false)
       return
     }
-    const jobs = [...this.jobs.values()], report = this.report()
-    // A comment that the report names opens as it was read.
-    const redditComments = [...new Map(jobs.flatMap(j => j.comments).filter(one => report.includes(one.url)).map(one => [one.url, one])).values()]
+    const jobs = [...this.jobs.values()]
+    const redditComments = [...new Map(jobs.flatMap(j => j.comments).map(one => [one.url, one])).values()]
     const searchUrls = [...new Set([...jobs.flatMap(j => [...j.links, ...j.pages]), ...redditComments].map(l => l.url))]
     const researchSources = [...new Map(jobs.flatMap(j => j.pages).map(l => [l.url, l])).values()]
     ctx.app.conversations.updateMessage(this.owner, {
-      toolContent: report,
+      toolContent: this.report(),
       meta: { ...saved.meta, helpers: this.views(), searchUrls, researchSources, redditComments },
     })
   }
@@ -557,10 +557,12 @@ export class TurnHelpers {
       const clipped = cut || text.length > budget
       const prefix = clipped ? text.slice(0, budget - 1).replace(/https?:\/\/[^\s<>"'\x60)\]]*$/i, '').replace(/[\uD800-\uDBFF]$/, '') : text
       job.result = clipped ? prefix + '…' : text
-      if (deliverable) {
-        if (omitted) job.notice = 'Se omitieron enlaces sin verificar.'
-        if (clipped) job.notice = [job.notice, 'Entrega incompleta por extensión.'].filter(Boolean).join(' ')
-      }
+      const unread = quotationsIn(text, ctx.researchReads?.given ?? []).filter(one => one.cited && !one.url).map(one => `«${one.text.slice(0, 120)}»`)
+      job.notice = [
+        omitted ? 'Se omitieron enlaces sin verificar.' : '',
+        deliverable && clipped ? 'Entrega incompleta por extensión.' : '',
+        unread.length ? `Va entre comillas y no está así en lo leído: ${unread.slice(0, 5).join(', ')}.` : '',
+      ].filter(Boolean).join(' ') || undefined
       const missing = clipped || omitted || (urls ? job.pages.length < urls.length : !!source && !job.pages.length)
       this.phase(job, missing ? 'partial' : 'done')
       return

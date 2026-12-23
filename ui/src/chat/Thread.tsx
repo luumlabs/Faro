@@ -1,5 +1,5 @@
 import { redditCommentIdentity } from '../../../shared/reddit-comment.ts'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { pendingNow } from '../api/asks.ts'
 import { useLink } from '../api/link.ts'
 import { api, dropLocal, useStore, type Draft, type Message } from '../api/store.ts'
@@ -8,7 +8,7 @@ import { keyedApproval } from '../components/approval-model.ts'
 import type { ToolName } from '../components/chat/steps.ts'
 import type { LoginPrefill } from '../components/chat/vault-create.ts'
 import { docRefs } from '../components/chat/attach.ts'
-import { answerKey, foldSourceLinks, readStretch, sourcesOf, threadRows, type Row, type Source } from '../components/chat/thread.ts'
+import { answerKey, foldSourceLinks, linkQuotes, quotedSource, readStretch, sourcesOf, threadRows, type Row, type Source } from '../components/chat/thread.ts'
 import { stretchLabel, type ChatMessage, type Stretch } from '../components/chat/turn.ts'
 import { visualAsks } from '../components/chat/visual/read.ts'
 import { clock } from '../fmt.ts'
@@ -28,7 +28,7 @@ import { canShare, copyText, plainAnswer, shareText } from '../components/take.t
 import { ChatIcon } from '../ui/ChatIcon.tsx'
 import { useReader } from './Reader.tsx'
 import { Visual } from './Visual.tsx'
-import { Sources } from './Sources.tsx'
+import { readable, Sources } from './Sources.tsx'
 import { Helpers } from './Helpers.tsx'
 import { WorkLine } from './WorkLine.tsx'
 
@@ -204,6 +204,16 @@ const StretchBlock = memo(function StretchBlock({ stretch, conversationId, live,
   const answer = view.reading.answer
   const said = !!answer.trim()
   const helpers = view.saved.find(m => m.helpers?.length)
+  const reader = useReader()
+  const text = useMemo(() => sources && !live ? linkQuotes(foldSourceLinks(answer, sources), stretch.messages.flatMap(m => m.quotes ?? [])) : answer, [answer, sources, live, stretch])
+  // Words that Faro quotes open at their place in what it read. With a modifier, the page itself, as any other link.
+  const openQuote = useCallback((e: MouseEvent) => {
+    const link = (e.target as Element).closest('a')
+    const source = link && quotedSource(link.getAttribute('href') ?? '', sources ?? [])
+    if (!reader || !source || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+    e.preventDefault()
+    reader.open({ ...readable(source), find: link.textContent ?? '', from: link })
+  }, [reader, sources])
   return (
     <>
       {label && <p className="mark">{label}</p>}
@@ -217,7 +227,7 @@ const StretchBlock = memo(function StretchBlock({ stretch, conversationId, live,
       ))}
       <Pictures images={view.pictures} />
       {/* The answer names its first stored reply; while it is still being written it names none (it is not kept yet). */}
-      {said && <Prose text={sources && !live ? foldSourceLinks(answer, sources) : answer} writing={view.writing} className="said his" messageId={view.writing ? undefined : view.reading.answerIds[0]} />}
+      {said && <Prose text={text} writing={view.writing} className="said his" messageId={view.writing ? undefined : view.reading.answerIds[0]} onClick={openQuote} />}
       {said && !live && sources && sources.length > 0 && <Sources sources={sources} />}
       {said && !live && <Listen text={answer} id={view.reading.answerIds[0] ?? stretch.messages[0]?.id ?? ''} conversationId={conversationId} />}
     </>

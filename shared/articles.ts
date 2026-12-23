@@ -54,6 +54,14 @@ export interface ResearchSource {
   listing?: true
 }
 
+/** Words that an answer gives between quotation marks and that are, as they stand, in something it read. */
+export interface Quotation {
+  /** As the answer writes them. */
+  text: string
+  /** Where they are: a page, or the comment of a thread. */
+  url: string
+}
+
 /** A section that the base matched to a public manual and a stored search result. */
 export interface SourceSection {
   url: string

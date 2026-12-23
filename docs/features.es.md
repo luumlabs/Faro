@@ -231,7 +231,8 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
 - **Búsqueda a fondo.** Prueba «¿Qué robot aspirador va mejor con pelo de perro?». Faro lo busca de varias
   maneras a la vez, abre las mejores páginas y lee los hilos de Reddit, con los votos y la fecha de cada
   comentario. Si Reddit no contesta, te lo dice y escucha otros foros donde se habla de ello. Solo da por
-  fuente lo que leyó. Si Exa llega a su límite o no contesta, sigue buscando con Mwmbl.
+  fuente lo que leyó, y las palabras que cita de ahí se abren en su sitio al tocarlas. Si Exa llega a su
+  límite o no contesta, sigue buscando con Mwmbl.
   [Destinos y opciones de privacidad](privacy.es.md).
 - **Pasar el control.** Cuando coges el navegador o la Mac, o Faro te los pasa (un CAPTCHA, un código), un control que
   olvidas no se queda para siempre. Una franja con *Devolver control* se ve mientras lo tienes, y a los 10 minutos sin

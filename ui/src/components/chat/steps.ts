@@ -1183,7 +1183,7 @@ export function turnSources(messages: Message[]): Source[] {
   /** What a search named and nobody opened. */
   const listed: Source[] = []
   const comments: Source[] = []
-  const said = messages.filter(m => m.role === 'assistant').map(m => m.content).join('\n')
+  const said = messages.flatMap(m => m.role === 'assistant' ? [m.content, ...(m.quotes ?? []).map(q => q.url)] : []).join('\n')
   for (const m of messages) {
     if (m.role !== 'tool' || !m.toolCallId) continue
     const name = m.toolName ?? calls.get(m.toolCallId)?.name ?? ''

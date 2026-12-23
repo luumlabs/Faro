@@ -20,7 +20,7 @@ import { forModel, rasterKind } from '../services/model-images.ts'
 import type { Picture } from '../services/picture-fit.ts'
 import { MEDIA_TYPES } from '../services/shared-media.ts'
 import { refsBlock, refsTaint, storedRefs } from '../services/refs.ts'
-import type { ResearchSource, SourceSection, StoredRef } from '../../../shared/articles.ts'
+import type { Quotation, ResearchSource, SourceSection, StoredRef } from '../../../shared/articles.ts'
 import { HELPER_PAGE_BUDGET, PAGE_BATCH_LIMIT, helperViews, type HelperView } from '../../../shared/helpers.ts'
 import { normalizeTaskProgress, parseTaskProgress, progressWithoutWords, readProgressNotes, withoutClosedProgress, type ProgressNote, type TaskProgress } from '../../../shared/task-progress.ts'
 import { herWord } from '../../../shared/her-words.ts'
@@ -200,6 +200,7 @@ export function publicMessage(m: Message) {
     }
     out.researchSources = sources
   }
+  if (m.role === 'assistant' && Array.isArray(meta?.quotes)) out.quotes = meta.quotes
   if (m.role === 'assistant' && m.toolCalls?.some(call => call.name === 'parallel_work')) {
     out.toolCalls = m.toolCalls.map(call => call.name === 'parallel_work' ? { ...call, arguments: '{}' } : call)
   }
@@ -237,7 +238,7 @@ export function publicMessage(m: Message) {
   if (comments.length) out.sourceComments = comments.map(({ url, passage }) => ({ url, ...(passage?.author ? { author: passage.author } : {}) }))
   const sections = localSwiftCitations(m)
   if (sections.length) out.sourceSections = sections
-  return out as Omit<Message, 'meta' | 'context'> & { visual?: unknown; watchConfirmation?: true; progressNotes?: ProgressNote[]; helpers?: HelperView[]; researchSources?: ResearchSource[]; sourceSections?: SourceSection[]; sourceComments?: RedditCommentCitation[]; queued?: boolean; delivery?: 'queue'; steering?: 'available' | 'requested' | 'incorporated' | 'too_late'; readAfter?: number; requestId?: string; refs?: StoredRef[]; codePlace?: string; outcome?: ToolOutcome; effect?: ToolEffect; next?: ToolNext }
+  return out as Omit<Message, 'meta' | 'context'> & { visual?: unknown; watchConfirmation?: true; progressNotes?: ProgressNote[]; helpers?: HelperView[]; researchSources?: ResearchSource[]; sourceSections?: SourceSection[]; sourceComments?: RedditCommentCitation[]; quotes?: Quotation[]; queued?: boolean; delivery?: 'queue'; steering?: 'available' | 'requested' | 'incorporated' | 'too_late'; readAfter?: number; requestId?: string; refs?: StoredRef[]; codePlace?: string; outcome?: ToolOutcome; effect?: ToolEffect; next?: ToolNext }
 }
 
 /** The most picture bytes a request carries (base64 adds a third) when the provider is not known: under the 20 MB the strictest one takes inline. */
