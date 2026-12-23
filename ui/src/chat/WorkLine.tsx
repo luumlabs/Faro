@@ -5,8 +5,9 @@ import { useStore } from '../api/store.ts'
 import { takenSurface, turnLive } from '../components/chat/live.ts'
 import type { StretchView } from '../components/chat/thread.ts'
 import { heardDone, noteLine } from '../components/chat/turn.ts'
-import { burstLine, entryState, lineEvents, liveLine, OWED, progressView, rowLine, rowNote, rowWhy, stepRows, stepTook, thinkingWords, TROUBLED, UNSURE, workEntries, workGlance, workSummary, type LineNow, type ProgressView, type StepRow, type WorkEntry } from '../components/chat/work.ts'
+import { burstLine, entryState, lineEvents, liveLine, OWED, progressView, rowLine, rowNote, rowWhy, stepRows, stepTook, TROUBLED, UNSURE, workEntries, workGlance, workSummary, type LineNow, type ProgressView, type StepRow, type WorkEntry } from '../components/chat/work.ts'
 import { pendingHandoff, type StepState, type ToolName } from '../components/chat/steps.ts'
+import { stillNow } from '../components/explore/motion.ts'
 import { stepKind } from '../components/chat/step-kind.ts'
 import { elapsed } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
@@ -181,21 +182,6 @@ function noteWords(note: Pick<ProgressNote, 'kind' | 'operation'>, context: 'cur
   return t(noteKinds[note.kind])
 }
 
-function milestoneWords(note: ProgressNote): string {
-  if (note.kind === 'still-working') {
-    const op = note.operation && operations[note.operation]
-    return op ? t('chat.avanceSigo', { action: t(op[1]) }) : t('chat.avanceEspera')
-  }
-  if (note.kind === 'unverified') return t('chat.avanceSinConfirmar')
-  if (note.kind === 'verified') return t('chat.avanceVerificado')
-  if (note.kind !== 'observed' || !note.operation) return ''
-  return t(({
-    'search-sources': 'chat.avanceFuentes', 'read-page': 'chat.avancePagina', 'open-page': 'chat.avanceAbierta',
-    'find-on-page': 'chat.avanceTexto', 'inspect-screen': 'chat.avancePantalla', 'capture-screen': 'chat.avanceCaptura',
-    'use-control': 'chat.avanceControl', 'open-app': 'chat.avanceApp',
-  } as const)[note.operation])
-}
-
 const provisionalNote = (note: Pick<ProgressNote, 'kind'>) => note.kind === 'started' || note.kind === 'still-working'
 
 function visibleNotes(notes: ProgressNote[]): ProgressNote[] {
@@ -233,6 +219,38 @@ function ProgressNotes({ notes, hasSteps }: { notes: ProgressNote[]; hasSteps: b
   )
 }
 
+/** How long the sentence takes to fold away (chat.css `work-said-folds`). */
+const SAID_LEAVES_MS = 520
+
+/**
+ * What Faro says on the way («Miro los ferris del viernes»): one sentence over the line, there as soon as it is said. The
+ * next one takes its place, and the place keeps the height of the tallest, so what stands under it does not go up and
+ * down with the words. Once there is nothing more to tell it folds away.
+ */
+function Said({ text }: { text: string }) {
+  const [last, setLast] = useState(text)
+  if (text && text !== last) setLast(text)
+  const [tall, setTall] = useState(0)
+  const words = useRef<HTMLParagraphElement>(null)
+  useLayoutEffect(() => {
+    const height = words.current?.offsetHeight ?? 0
+    if (height > tall) setTall(height)
+  }, [last, tall])
+  useEffect(() => {
+    if (text || !last) return
+    const gone = setTimeout(() => { setLast(''); setTall(0) }, stillNow() ? 0 : SAID_LEAVES_MS)
+    return () => clearTimeout(gone)
+  }, [text, last])
+  if (!last) return null
+  return (
+    <div className={`work-said${text ? '' : ' away'}`} aria-hidden="true">
+      <div>
+        <p key={last} ref={words} className="work-comment selectable" style={tall ? { minHeight: tall } : undefined}>{last}</p>
+      </div>
+    </div>
+  )
+}
+
 export const WorkLine = memo(function WorkLine({
   conversationId,
   view,
@@ -241,7 +259,6 @@ export const WorkLine = memo(function WorkLine({
   isLast = false,
   waiting = false,
   retries = 0,
-  lastAt,
   names,
 }: {
   conversationId: string
@@ -256,8 +273,6 @@ export const WorkLine = memo(function WorkLine({
   waiting?: boolean
   /** How many times in a row the model was asked again. */
   retries?: number
-  /** When the last thing happened in the reply in flight (ms). */
-  lastAt?: number
   names: Map<string, ToolName>
 }) {
   const id = useId()
@@ -310,15 +325,19 @@ export const WorkLine = memo(function WorkLine({
     wasLive.current = false
     setHeard(heardDone(stopped ? t('chat.lineStopped') : t('chat.faroRespondio'), answer))
   }, [live])
-  // How long nothing has happened in the reply: what it says between steps follows it.
-  const quiet = now - Math.max(lastAt ?? 0, since ?? 0)
-  const long = working && quiet > 20_000 && (lastAt ?? since) !== undefined
+  // How long it has been thinking: since its last step ended, by this screen's own clock (the base's may be another), or
+  // since the run began. What it says between steps follows it.
+  const settled = rows.reduce((n, r) => n + (r.state === 'running' || r.state === 'waiting' ? 0 : 1), 0)
+  const [ended, setEnded] = useState({ n: settled, at: settled ? Date.now() : 0 })
+  if (ended.n !== settled) setEnded({ n: settled, at: Date.now() })
+  const from = Math.max(ended.at, since ?? 0)
+  const thinkingMs = from ? Math.max(0, now - from) : 0
   const wanted = useMemo<LineNow>(() => {
-    if (working) return liveLine(events, { retries, waiting, long, progress })
+    if (working) return liveLine(rows, { retries, waiting, thinkingMs, progress })
     if (view.stopped) return { key: 'stopped', text: `${t('chat.lineStopped')}${summary.count ? ` · ${t('chat.nPasos', { n: summary.count })}` : ''}`, state: 'stopped' }
     if (!summary.text && pv?.hasDetails && pv.lastVerified) return { key: 'verified', text: pv.lastVerified, state: 'done' }
     return { key: 'sum', text: summary.text, state: 'done' }
-  }, [working, events, retries, waiting, long, progress, view.stopped, summary, pv])
+  }, [working, rows, retries, waiting, thinkingMs, progress, view.stopped, summary, pv])
   const line = useSteady(wanted, working ? 700 : 0)
 
   // The picture going away (its browser closed, it left the Mac) is not kept a place for either: the page comes
@@ -344,11 +363,7 @@ export const WorkLine = memo(function WorkLine({
   const canOpen = events.length > 0 || !!pv?.hasDetails || hasNotes
   const shown = open && canOpen
   const held = line.state === 'waiting'
-  const stepNow = !!current
-  // Between steps it says what it is doing in its head, unless there is more to say: her yes it waits for, the model
-  // asked again, or the step its own progress says it is on.
-  const told = !working || held || retrying || stepNow || line.state === 'running'
-  const words = told ? line.text : thinkingWords(quiet, rows.length > 0)
+  const words = line.text
   // «6 pasos no salieron» already counts them: no «6 pasos» after it.
   const trailCount = !working && summary.count >= 2 && !view.stopped && !summary.counted ? t('chat.nPasos', { n: summary.count }) : ''
   const state = held ? 'held' : retrying ? 'retry' : working ? 'working' : stopped || pv?.status === 'stopped' ? 'stopped'
@@ -364,7 +379,7 @@ export const WorkLine = memo(function WorkLine({
     held: t('chat.actividadEspera'), retry: t('chat.actividadReintentando'), working: t('chat.actividadEnCurso'),
     stopped: t('chat.actividadDetenida'), paused: t('chat.actividadPausada'), issue: t('chat.actividadIncidencia'), done: t('chat.actividadLista'),
   }[state]
-  const update = latest ? `${t(groupWords(latest.group, server))} · ${noteWords(latest, 'current')}` : told && !held ? line.note : undefined
+  const update = latest ? `${t(groupWords(latest.group, server))} · ${noteWords(latest, 'current')}` : !held ? line.note : undefined
   // Only public, saved assistant words accompanying a step. Draft text can still turn into the final
   // answer. Never derive a sentence from tool arguments, the model's reasoning or raw results.
   const narration = useMemo(() => {
@@ -376,20 +391,11 @@ export const WorkLine = memo(function WorkLine({
     const text = plain.length <= 175 && !/[*_\x60#>\[\]]/.test(plain) ? plain : noteLine(note.text, 175)
     return { text, at: Date.parse(message.createdAt) }
   }, [view.saved, notesKey, view.inFlight?.id])
-  const milestone = notes.findLast(n => n.kind !== 'started' && n.kind !== 'waiting'
-    && Date.parse(n.at) >= (since ?? 0))
   const tell = working && canReportWait && !waiting && !held && !handoff && !taken && !retrying && !shown
-  const elapsedMs = now - (since ?? now)
-  const sentence = tell && narration && (!since || narration.at >= since - 1000)
-    && (!milestone || Date.parse(milestone.at) < narration.at + 20_000) ? narration.text : ''
-  const completed = useMemo(() => rows.filter(r => r.state === 'done').length, [rows])
-  const fallback = !tell || elapsedMs < 5000 ? ''
-    : milestone ? milestoneWords(milestone)
-    : completed >= 2 && elapsedMs >= 10_000 ? t('chat.avancePasos', { n: completed }) : ''
-  const candidate = sentence || fallback
-  const report = useSteady({ key: candidate, text: candidate }, candidate ? 4200 : 0)
-  const visible = tell && candidate && report.text !== words ? report.text : ''
-  const spoken = working ? [words, stateWord, visible && sentence ? visible : update].filter(Boolean).join('. ') : heard && [stateWord, heard].join('. ')
+  const sentence = tell && narration && (!since || narration.at >= since - 1000) ? narration.text : ''
+  const report = useSteady({ key: sentence, text: sentence }, sentence ? 4200 : 0).text
+  const visible = report !== words ? report : ''
+  const spoken = working ? [words, stateWord, visible || update].filter(Boolean).join('. ') : heard && [stateWord, heard].join('. ')
   useEffect(() => {
     if (spoken) announce?.(spoken)
   }, [announce, spoken])
@@ -399,11 +405,9 @@ export const WorkLine = memo(function WorkLine({
     else if (live) follow?.release()
     setOpen(!open)
   }
-  const mark = current ?? (held ? next : undefined)
-  // The drawing of what it does: the same drawing goes on from one step to the next of the same kind (its film is
-  // not started again at each step), and one that a fast model would change several times a second stays its moment,
-  // like the words (the Faro of thinking does not flash between two steps).
-  const art = useSteady({ key: mark ? actionKind({ name: mark.step.name, icon: mark.view.icon }) : working ? 'think' : '', text: '' }, working ? 700 : 0).key as ActionKind | ''
+  // The drawing goes with the words, and changes when they do: the same one goes on from one step to the next of its kind
+  // (its film is not started again at each step).
+  const art: ActionKind | '' = line.row ? actionKind({ name: line.row.step.name, icon: line.row.view.icon }) : working ? 'think' : ''
   if (!working && !line.text && !surface && !canOpen) return null
   // With what it showed in sight there is nothing to tell: no line over it. The one that was at work folds away.
   const plain = !working && !stopped && !surface && summary.inSight && view.visuals.length > 0 && !view.reading.notes.length && !pv?.hasDetails
@@ -444,7 +448,7 @@ export const WorkLine = memo(function WorkLine({
   )
   return (
     <div className="work" data-activity-state={state} data-live={surface ? '' : undefined} data-over={plain ? '' : undefined}>
-      {visible && <p className="work-comment selectable" aria-hidden="true">{visible}</p>}
+      <Said text={visible} />
       {(working || !!line.text || canOpen) && (canOpen ? (
         <button type="button" className="work-line" data-work-toggle="" onClick={toggle} aria-expanded={shown} aria-controls={id} inert={plain}>
           {lineBody}

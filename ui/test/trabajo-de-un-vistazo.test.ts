@@ -138,10 +138,10 @@ test('between steps, the line says what it is doing in its head, by how long not
   assert.equal(thinkingWords(500, false), t('chat.leyendoTuMensaje'))
   assert.equal(thinkingWords(3_000, false), t('chat.pensando'))
   assert.equal(thinkingWords(10_000, false), t('chat.pensandoConCalma'))
-  assert.equal(thinkingWords(3_000, true), t('chat.preparandoRespuesta'), 'once it has done something, it is putting the answer together')
+  assert.equal(thinkingWords(8_000, true), t('chat.pensandoQueSigue'), 'once it has done something, it thinks what comes next')
   assert.equal(thinkingWords(25_000, false), t('chat.lineStillThinking'))
   assert.equal(thinkingWords(25_000, true), t('chat.lineStillThinking'))
-  for (const key of ['chat.leyendoTuMensaje', 'chat.pensandoConCalma', 'chat.preparandoRespuesta'] as const) assert.notEqual(t(key), key, 'said in words, in both languages (i18n:check)')
+  for (const key of ['chat.leyendoTuMensaje', 'chat.pensandoConCalma', 'chat.pensandoQueSigue'] as const) assert.notEqual(t(key), key, 'said in words, in both languages (i18n:check)')
 })
 
 test('how long a step took is said only when it is worth saying', () => {
@@ -174,7 +174,7 @@ test('activity carries meaning in words and shape with a real focusable disclosu
   assert.doesNotMatch(rules.replace(moving, ''), /animation: work-(?:wave|say)/, 'nothing of it runs outside that media query')
   // The wave is ink only: each letter from soft to full and back, lifted by one pixel. No colour, no gradient.
   const wave = /@keyframes work-wave \{([\s\S]*?)\n\}/.exec(rules)?.[1] ?? ''
-  assert.match(wave, /opacity: \.5;/)
+  assert.match(wave, /opacity: \.6;/)
   assert.match(wave, /opacity: 1; transform: translateY\(-1px\);/)
   assert.doesNotMatch(wave, /color|background|filter/)
   assert.match(rules, /:root:not\(\[data-still\], \[data-away\]\) \.work > \.work-open:not\(\[hidden\]\) \{\s*animation: work-disclose/)

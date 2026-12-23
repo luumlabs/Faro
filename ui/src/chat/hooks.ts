@@ -98,7 +98,8 @@ export function useMedia(id: string | undefined, side?: PictureSide): { url?: st
 
 /**
  * A line that changes no faster than it can be read: each new one (a new `key`) stays at least `ms`; when they come
- * faster, what shows waits its time and then jumps to the newest. The same line with new words changes at once.
+ * faster, what shows waits its time and then jumps to the newest. The same line with new words changes at once, and so
+ * does an empty one: there is nothing there to finish reading.
  */
 export function useSteady<T extends { key: string; text: string; note?: string; state?: string }>(value: T, ms: number): T {
   const [shown, setShown] = useState(value)
@@ -110,7 +111,7 @@ export function useSteady<T extends { key: string; text: string; note?: string; 
   useEffect(() => {
     if (equal) return
     if (same || ms <= 0) return setShown(latest.current)
-    const wait = ms - (Date.now() - since.current)
+    const wait = shown.text ? ms - (Date.now() - since.current) : 0
     if (wait <= 0) {
       since.current = Date.now()
       return setShown(latest.current)
