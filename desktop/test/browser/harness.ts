@@ -749,6 +749,26 @@ async function main() {
       // What the frames say is in the reading's text, under each frame's name.
       expect(/\(marco pay\.faro\.test\)\n[^]*Total a pagar en la pasarela: 42,00 €/.test(s) && /\(marco shop\.faro\.test\)\n[^]*Texto del marco interior/.test(s), `el texto de los marcos no está en la lectura:\n${s.slice(0, 900)}`)
     })
+    await scenario('muchos marcos: se lee el de la tarjeta, y uno que no responde se nombra sin parar la lectura', async () => {
+      await open(`${H}/muchos-marcos`)
+      let s = ''
+      await until(async () => /textbox "Titular/.test((s = await snap())) && /Anuncio de lámparas/.test(s), `falta un marco:\n${s.slice(0, 900)}`, 40)
+      const advert = () => front().webContents.mainFrame.framesInSubtree.find((f) => f.url.includes('/anuncio'))!
+      // Its process is busy, as an advert's can be: nothing asked of it is answered meanwhile.
+      await advert().executeJavaScript('void setTimeout(() => { const t = Date.now(); while (Date.now() - t < 7000); }, 50)')
+      await sleep(150)
+      const timed = async (what: () => Promise<string>) => {
+        const start = Date.now()
+        return { said: await what(), ms: Date.now() - start }
+      }
+      const first = await timed(() => snap())
+      expect(/marco entrar\.otro-sitio\.test: no respondió/.test(first.said) && /textbox "Titular/.test(first.said), first.said.slice(0, 900))
+      expect(first.ms < 5000, `la lectura tardó ${first.ms} ms`)
+      const second = await timed(() => tool('browser_find', { texto: 'Pagar en marco' }))
+      expect(/f\d+:e\d+\] button "Pagar en marco"/.test(second.said) && second.ms < 1500, `${second.ms} ms: ${second.said}`)
+      await until(async () => /Anuncio de lámparas/.test(await snap()), 'el marco no volvió a leerse', 100)
+      return `${first.ms} ms con un marco sin responder; ${second.ms} ms la siguiente`
+    })
     await scenario('nueva pestaña y enlace sin opener abren en la misma ventana, una sola vez; window.open abre una ventana emergente', async () => {
       // No opener relationship (a tab of its own in a browser): the conversation's one window goes there, and the
       // address is asked for once — the window Chromium made for it never loads anything.
@@ -1569,7 +1589,7 @@ async function main() {
       ref(reading, /button "Continuar"/)
       expect(!reading.includes('never-repeat'), 'se mostró el valor de un campo de contraseña')
       await wc.executeJavaScript(`document.querySelector('label').textContent = 'Origen'; window.reads = 0`)
-      const found = await wc.executeJavaScript(pageScript(findText, { text: 'destacado', prefix: '', base: 0, max: 5, scroll: false, block: 200 }))
+      const found = await wc.executeJavaScript(pageScript(findText, { text: 'destacado', prefix: '', base: 0, max: 5, block: 200 }))
       expect(found.total === 1 && found.lines[0].includes('final destacado'), 'no apareció el párrafo después de los fragmentos')
       expect((await wc.executeJavaScript('window.reads')) === 1, 'se leyó varias veces el mismo párrafo sin coincidencias')
       ref(await snap(), /textbox "Origen"/)

@@ -192,6 +192,18 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
       )
     case '/frame-inner':
       return html(page('Interior', `<button onclick="this.textContent='Hecho dentro ' + (event.isTrusted ? 'real' : 'script')">Dentro</button><p>Texto del marco interior</p>`))
+    case '/muchos-marcos':
+      // A checkout as big shops have it: dozens of frames with nothing in them and an advert, before the card's.
+      return html(
+        page(
+          'Pago con anuncios',
+          `<h1>Pago</h1>${'<iframe src="/vacio" width="1" height="1"></iframe>'.repeat(30)}
+          <iframe title="anuncio" src="http://entrar.otro-sitio.test:${ports.http}/anuncio" width="300" height="60"></iframe>
+          <iframe title="pasarela" src="${pay}/card" width="400" height="160"></iframe>`,
+        ),
+      )
+    case '/anuncio':
+      return html(page('Anuncio', `<p>Anuncio de lámparas</p>`))
     case '/card':
       return html(page('Tarjeta', `<label>Titular <input id="holder"></label><label>Número de tarjeta <input id="cc" autocomplete="cc-number"></label><button onclick="this.textContent='Pagado en marco ' + (event.isTrusted ? 'real' : 'script')">Pagar en marco</button><p>Total a pagar en la pasarela: 42,00 €</p>`))
     case '/pago':

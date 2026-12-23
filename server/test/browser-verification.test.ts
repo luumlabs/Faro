@@ -634,7 +634,7 @@ test('the wait does not start when there is nothing to wait for, and Stop and th
   assert.ok(Date.now() - from < SOON)
   // browser_open is where it runs: before the page is called blocked.
   const open = readFileSync(new URL('../src/tools/browser.ts', import.meta.url), 'utf8')
-  assert.match(open, /const read = await readPage\(ctx, \{ full: true \}\)\s*const snap = read && \(await awaitAutomaticChallenge\(ctx, read, \(\) => readPage\(ctx, \{ full: true \}\)\)\)\s*if \(!snap\)[^\n]*\n\s*const verification = verificationNote\(ctx, snap\)/)
+  assert.match(open, /const read = await readPage\(ctx, \{ full: true, failed \}\)\s*const snap = read && \(await awaitAutomaticChallenge\(ctx, read, \(\) => readPage\(ctx, \{ full: true, failed \}\)\)\)\s*if \(!snap\)[^\n]*\n\s*const verification = verificationNote\(ctx, snap\)/)
 })
 
 test('a verification she passed returns the window by itself: said as it happened, and read before going on', async t => {

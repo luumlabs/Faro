@@ -17,6 +17,8 @@ export default {
   personControls: 'Tu persona tiene el control. Vuelve a leer la página cuando te lo devuelva.',
   verificationPage: 'Es una página de verificación humana: Faro no la lee ni actúa en ella. Usa browser_verification para pasársela a tu persona.',
   verificationFrame: '(marco de verificación humana de {host}: Faro no lo lee ni lo toca)',
+  frameSilent: '(marco {host}: no respondió, no sé qué tiene)',
+  framesLeft: '({n} marcos más de la página, sin leer)',
   popupOpened: 'Se abrió una ventana emergente y es lo que tienes delante ahora. Léela con browser_snapshot antes de actuar: lo que sabías es de la página que la abrió, y sus referencias no valen aquí.',
   popupClosed: 'La ventana emergente se cerró y vuelves a tener delante la página que la abrió, que puede haber cambiado. Léela con browser_snapshot antes de actuar.',
   pageClosed: 'No hay una página abierta: la página cerró su propia ventana. Estabas en {url}. La abro otra vez ahí en cuanto la leas (browser_snapshot); lo que no estaba guardado en el sitio se perdió.',

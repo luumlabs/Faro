@@ -207,9 +207,11 @@ const browserOpen = defineTool<{ url: string }>({
     const loading = (r as { loading?: boolean })?.loading ? ' (todavía carga algo, pero ya se puede leer)' : ''
     // The first reading comes with it: one step instead of open → read. A page that opened on an automatic challenge
     // («Just a moment…», nothing to press) is given the moment it takes to pass by itself before it is called blocked.
-    const read = await readPage(ctx, { full: true })
-    const snap = read && (await awaitAutomaticChallenge(ctx, read, () => readPage(ctx, { full: true })))
-    if (!snap) return { content: `${page(r)}${loading}`, tainted: true }
+    let why = ''
+    const failed = (reason: string) => (why = reason)
+    const read = await readPage(ctx, { full: true, failed })
+    const snap = read && (await awaitAutomaticChallenge(ctx, read, () => readPage(ctx, { full: true, failed })))
+    if (!snap) return { content: `${page(r)}${loading}\n\nLa página se abrió, pero no pude leerla${why}. Vuelve a leerla.`, tainted: true }
     const verification = verificationNote(ctx, snap)
     const observed = !verification.outcome && !snap.loading && !loadFailed(snap) && !vaultHost(snap.url)
     return { content: `${verification.note}${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId).replace(/^[^\n]*/, (first) => `${first}${loading}`)}`, outcome: verification.outcome, effect: 'none', next: verification.next, tainted: true, ...(observed ? { progressObserved: 'open-page' as const } : {}), ...(verification.endTurn ? { endTurn: true } : {}) }
@@ -715,11 +717,13 @@ export async function withPageNow(ctx: ToolContext, said: string): Promise<strin
 
 /**
  * The page now, as the desktop reads it after an action (a diff on the same page, all of it on a new one). A reading
- * that fails is an unknown result; one turned away because she took the window ends the step saying so, at once.
+ * that fails is an unknown result (`failed`: why); one turned away because the person took the window ends the step
+ * saying so, at once.
  */
-async function readPage(ctx: ToolContext, opts: { full?: boolean } = {}): Promise<Snapshot | undefined> {
+async function readPage(ctx: ToolContext, opts: { full?: boolean; failed?: (why: string) => void } = {}): Promise<Snapshot | undefined> {
   const snap = await ctx.app.bridge.call<Snapshot>('snapshot', { sessionKey: ctx.conversationId, ...(opts.full ? { full: true } : {}), ...(ctx.browserNoReopen ? { noReopen: true } : {}) }, { signal: ctx.signal }).catch((e) => {
     if (e instanceof ControlRefusal) throw e
+    opts.failed?.(` (${String(e?.message ?? e).replace(/\.$/, '')})`)
     return undefined
   })
   if (!snap?.url) return undefined
@@ -806,15 +810,17 @@ const copyNote = (r: Pick<Stepped, 'copyUndone' | 'clipboardChanged'> | undefine
  */
 async function afterAction(ctx: ToolContext, r: Stepped, what: string, { prefix = '', suffix: after = '', viewObserved = false } = {}): Promise<ToolResult> {
   const suffix = after + copyNote(r)
-  const observed: Snapshot | undefined = r?.challenge ? r : await readPage(ctx)
+  let why = ''
+  const failed = (reason: string) => (why = reason)
+  const observed: Snapshot | undefined = r?.challenge ? r : await readPage(ctx, { failed })
   // A redirect after a click can be the same passive check as the first navigation.
   // Wait on the existing page only. Never repeat the submitted action to get past it.
-  const snap = observed && await awaitAutomaticChallenge(ctx, observed, () => readPage({ ...ctx, browserNoReopen: true }, { full: true }))
+  const snap = observed && await awaitAutomaticChallenge(ctx, observed, () => readPage({ ...ctx, browserNoReopen: true }, { full: true, failed }))
   const stale = r?.documentChanged || (viewObserved && (!snap || !sameObservedView(r, snap)))
   if (stale) prefix = ''
   // `effect` says what was reached, never success (docs/proactividad-v3.md §2): unknown = it may have been sent and
   // could not be checked, so the next step is to observe the state before repeating a write.
-  if (!snap) return { content: `${prefix}${r?.url ? page(r) : ''}${suffix}\n\nNo pude leer el resultado. El input puede haberse enviado: comprueba el estado antes de repetir una escritura o probar otra vía.`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
+  if (!snap) return { content: `${prefix}${r?.url ? page(r) : ''}${suffix}\n\nNo pude leer el resultado${why}. El input puede haberse enviado: comprueba el estado antes de repetir una escritura o probar otra vía.`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
   const verification = verificationNote(ctx, snap)
   if (verification.note) return { content: `${prefix}${verification.note}${snapshotText(snap, false, ctx.conversationId)}${suffix}`, outcome: verification.outcome, effect: verification.outcome === 'blocked' ? 'none' : 'unknown', next: verification.next, tainted: true, ...(verification.endTurn ? { endTurn: true } : {}) }
   if (stale) return { content: `${say('browserTools.observationPageChanged')}\n\n${snapshotText(snap, false, ctx.conversationId)}`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
@@ -1795,9 +1801,10 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
         if (ctx.step && !changesOutside({ tier: 1, category: 'browser', effect: declaredEffect({ steps: [s] }) })) ctx.step.reached = reached
       }
     }
-    const snap = scrollChallenge ?? await readPage(ctx)
+    let why = ''
+    const snap = scrollChallenge ?? await readPage(ctx, { failed: (reason) => (why = reason) })
     const sent = `Inputs enviados: ${done.join(', ')}.${copied}`
-    if (!snap) return { content: `${sent}\nNo pude leer el resultado. Comprueba el estado antes de repetir una escritura o cambiar de vía.`, outcome: 'unverified', tainted: true }
+    if (!snap) return { content: `${sent}\nNo pude leer el resultado${why}. Comprueba el estado antes de repetir una escritura o cambiar de vía.`, outcome: 'unverified', tainted: true }
     const verification = verificationNote(ctx, snap)
     const allScrollsMeasured = measuredScrolls.length > 0 && measuredScrolls.length === a.steps.length
     if (!verification.note && (scrollPageChanged || (allScrollsMeasured && measuredScrolls.some(r => !sameObservedView(r, snap))))) {

@@ -319,6 +319,14 @@ test('measured scrolling and a positive text observation stay verified when the 
   }
 })
 
+test('a page that cannot be read after a step says why', async () => {
+  const step = { action: 'scroll', direction: 'down' }
+  const answers = { scroll: { url: PAGE, title: 'Carrito', moved: true }, snapshot: () => { throw new Error('La página se cerró.') } }
+  for (const [name, args] of [['browser_scroll', step], ['browser_actions', { steps: [step] }]] as const) {
+    assert.match((await run(name, args, fake(answers).ctx)).content, /No pude leer el resultado \(La página se cerró\)\./, name)
+  }
+})
+
 test('a measured scroll in a batch only verifies the batch when all its steps are measured scrolls on the same page', async () => {
   const page = { url: 'https://manual.example/guide', title: 'Manual' }
   const scroll = { action: 'scroll', direction: 'down' }

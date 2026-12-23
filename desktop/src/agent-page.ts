@@ -998,6 +998,8 @@ export interface OutlineResult {
   /** The highest ref number used, so refs never repeat on the next page. */
   n: number
   scroll: { y: number; height: number; view: number }
+  /** What the page said in a dialog since the last reading (agent-browser.ts DIALOGS). */
+  dialogs: [string, string][]
 }
 
 /*
@@ -1009,6 +1011,9 @@ export interface OutlineResult {
  */
 export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: number; peek?: boolean }): OutlineResult {
   const w = window as any
+  const dialogs: [string, string][] = o.peek ? [] : (w.__faroDialogs ?? []).splice(0)
+  // A frame with no room of its own (a pixel, one kept hidden) shows nothing, whatever is written in it.
+  if (o.prefix && (innerWidth < 2 || innerHeight < 2)) return { url: location.href, title: '', doc: '', text: '', textWindow: false, lines: [], n: 0, scroll: { y: 0, height: 0, view: 0 }, dialogs }
   // Visible elements, labels standing in for their hidden inputs, then what only a pointer cursor marks.
   const candidates = L.deepAll(L.ACT + ',' + L.STRUCT + ',label', 6000)
   const found = candidates.filter((el) => (el.tagName === 'LABEL' && !el.matches(L.ACT) ? !!L.standIn(el) : L.isVisible(el)))
@@ -1102,7 +1107,7 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
     if (typed.length > 1) text = text.split(typed).join('(lo escribió tu persona)')
   }
   const de = document.scrollingElement || document.documentElement
-  return { url: location.href, title: document.title, doc: w.__faroDoc, text, textWindow, lines, n: w.__faroRefN, scroll: { y: Math.round(de.scrollTop), height: Math.round(de.scrollHeight), view: vh } }
+  return { url: location.href, title: document.title, doc: w.__faroDoc, text, textWindow, lines, n: w.__faroRefN, scroll: { y: Math.round(de.scrollTop), height: Math.round(de.scrollHeight), view: vh }, dialogs }
 }
 
 /**
@@ -1857,7 +1862,7 @@ export const FIND_BLOCK = 300
  * blocks come whole (up to FIND_BLOCK characters) with a ref of their own, so the agent can act on what it found
  * without reading the page again. The first match is scrolled into view.
  */
-export function findText(L: Lib, a: { text: string; prefix: string; base: number; max: number; scroll: boolean; block: number }) {
+export function findText(L: Lib, a: { text: string; prefix: string; base: number; max: number; block: number }) {
   const w = window as any
   const want = L.norm(a.text).toLowerCase()
   if (!want) return { lines: [], n: 0, total: 0 }
@@ -1908,7 +1913,6 @@ export function findText(L: Lib, a: { text: string; prefix: string; base: number
     found.push({ el: own, line: 'texto: «' + near + '»' })
   })
   const refs = L.giveRefs(L.tellApart(found.map((x) => x.el), labels), { prefix: a.prefix, base: a.base, whole: false })
-  if (a.scroll) found[0]?.el.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior })
   return { lines: found.map((x, i) => '[' + refs[i] + '] ' + x.line), n: w.__faroRefN as number, total }
 }
 

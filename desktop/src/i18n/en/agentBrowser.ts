@@ -17,6 +17,8 @@ export default {
   personControls: 'Your person has control. Read the page again when they hand it back.',
   verificationPage: 'This is a human-verification page: Faro does not read it or act on it. Use browser_verification to hand it to your person.',
   verificationFrame: '(human-verification frame from {host}: Faro does not read or touch it)',
+  frameSilent: '(frame {host}: no answer, I do not know what is in it)',
+  framesLeft: '({n} more frames in the page, not read)',
   popupOpened: 'A pop-up window (ventana emergente) opened and is what you have in front of you now. Read it with browser_snapshot before acting: what you knew belongs to the page that opened it, and its references are not valid here.',
   popupClosed: 'The pop-up window (ventana emergente) closed and the page that opened it is in front of you again; it may have changed. Read it with browser_snapshot before acting.',
   pageClosed: 'No page is open: the page closed its own window. You were at {url}. I’ll open it there again as soon as you read it (browser_snapshot); anything the site had not saved is lost.',

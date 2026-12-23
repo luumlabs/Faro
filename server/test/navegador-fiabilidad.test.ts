@@ -97,6 +97,10 @@ test('a page that still loads something opens anyway, and says so (with its firs
   assert.match(r.content, /\[e1\] link "Más información"/, 'no browser_snapshot needed after opening')
   assert.equal(r.progressObserved, 'open-page')
   assert.equal((await tool('browser_snapshot').run({}, ctx)).progressObserved, 'read-page')
+  // Opened, and not read: it says so, and why.
+  const { call } = ctx.app.bridge
+  ctx.app.bridge.call = async (op: string, ...rest: unknown[]) => { if (op === 'snapshot') throw new Error('La página se cerró.'); return call(op, ...rest) }
+  assert.match((await tool('browser_open').run({ url: 'https://93.184.216.34/' }, ctx)).content, /no pude leerla \(La página se cerró\)/)
 })
 
 // Three cases: «está cargando» on Chromium's own error page, browser_wait {segundos: N} back within a second,

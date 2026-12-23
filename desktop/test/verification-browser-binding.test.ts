@@ -156,24 +156,22 @@ test('read-only viewport and text receipts keep their document across settling w
   }
 })
 
-test('a snapshot identifies its visible document and discards a reading interrupted by a same-URL reload', async () => {
-  for (const during of ['stable', 'outline', 'dialogs']) {
+test('a snapshot identifies its visible document: one interrupted by a same-URL reload reads the new one, once', async () => {
+  for (const reloads of [0, 1, 2]) {
     const { browser, session } = await fresh()
-    const doc = browser.where(session.win.webContents)
     const bump = () => { session.documentVersion = (session.documentVersion ?? 0) + 1 }
-    Object.assign(context, { looksEmpty: () => false, fitOutline: () => ({shown:[]}), OUTLINE_BUDGET: 100, DIALOGS_SAID: 'dialogs' })
+    Object.assign(context, { looksEmpty: () => false, fitOutline: () => ({shown:[]}), OUTLINE_BUDGET: 100 })
     browser.settle = async () => {}
     browser.untouchable = () => false
-    browser.frames = () => [{executeJavaScript:async () => { if (during === 'dialogs') bump(); return [] }}]
     let count = 0
     browser.readOutline = async () => {
-      count++
-      if (during === 'outline') bump()
-      return {main:{...doc,text:'Synthetic manual',doc:1,scroll:{height:100,view:100,y:0}},lines:[]}
+      if (count++ < reloads) bump()
+      return {main:{...browser.where(session.win.webContents),text:'Synthetic manual',doc:1,scroll:{height:100,view:100,y:0}},lines:[]}
     }
     const read = browser.dispatch('snapshot',{sessionKey:'fixture',full:true})
-    if (during === 'stable') assert.equal((await read).documentId, doc.documentId)
+    // A page that keeps loading itself again is said, not followed.
+    if (reloads < 2) assert.equal((await read).documentId, browser.where(session.win.webContents).documentId)
     else await assert.rejects(read,/documentChanged/)
-    assert.equal(count,1)
+    assert.equal(count, Math.min(reloads + 1, 2))
   }
 })
