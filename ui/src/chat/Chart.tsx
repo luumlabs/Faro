@@ -3,6 +3,7 @@ import { calendarHits, diagramHits, dotHits, flowHits, gridHits, lyingHits, quad
 import { layoutCalendar } from '../components/chat/visual/calendar.ts'
 import { layoutDiagram } from '../components/chat/visual/diagram.ts'
 import { temporalCategories } from '../components/chat/visual/format.ts'
+import { textWidth } from '../components/chat/visual/geometry.ts'
 import { flowModel, layoutFlow } from '../components/chat/visual/flow.ts'
 import { axisRoom, layoutDots, layoutGrid, layoutLying, layoutParts, layoutUpright, layoutWeb } from '../components/chat/visual/layout.ts'
 import { drawn, falls, finite, funnel, histogram, list, lying, progress, upright, type Upright } from '../components/chat/visual/plot.ts'
@@ -131,14 +132,25 @@ interface Look {
   fresh: boolean
   window?: { from: number; to: number }
   left?: number
-  /** Seen large: the height of the window left for the chart, in its own pixels (a gauge's dial and a web take it). */
+  /** The height it is given, in its own pixels, where its place has one (a wide sheet, the window it is seen large in). */
   room?: number
 }
+
+/** What a legend takes under a drawing, in its own px: a line for the names that fit in one, and the next. */
+const legendRoom = (items: LegendItem[], W: number) => (items.length ? 10 + 22 * Math.ceil(items.reduce((w, it) => w + textWidth(`${it.label} ${it.value ?? ''}`, 13) + 46, 0) / Math.max(W, 1)) : 0)
+
+/** From this width a ring has its legend beside it; under it, it is a list, a line for each part. */
+const RING_BESIDE = 400
+
+/** What the ruler of a zoomed chart takes under it. */
+const RULER_ROOM = 34
 
 function plan(c: Chart, locale: string, W: number, label: string, { focus, seed, fresh, window, left, room }: Look): Plan {
   const none: Plan = { picture: null, ficha: 'float', legend: [], solos: false }
   if (c.type === 'kpi') return { ...none, picture: <Kpis c={c} locale={locale} seed={seed} /> }
   if (W < 120) return none
+  /** What is left of its room for the drawing itself, with its legend and its ruler under it. */
+  const under = (what: number) => (room === undefined ? undefined : Math.max(1, room - what))
   switch (c.type) {
     case 'bar':
     case 'line':
@@ -154,8 +166,7 @@ function plan(c: Chart, locale: string, W: number, label: string, { focus, seed,
       const m = upright(c, locale)
       const zoom = m.labels.length > ZOOM_FROM
       const win = zoom ? window : undefined
-      // Seen large, as tall as the window allows under its title, with room kept for a legend under it.
-      const tall = room === undefined ? undefined : room - LEGEND_ROOM
+      const tall = under(legendRoom(legend, W) + (zoom ? RULER_ROOM : 0))
       const L = layoutUpright(m, W, locale, { window: win, left: win && left, tall })
       return {
         ...none,
@@ -173,7 +184,7 @@ function plan(c: Chart, locale: string, W: number, label: string, { focus, seed,
     case 'scatter3d':
     case 'bar3d':
     case 'line3d':
-      return { ...none, picture: <SpatialPlot chart={c} width={W} label={label} locale={locale} /> }
+      return { ...none, picture: <SpatialPlot chart={c} width={W} label={label} locale={locale} tall={under(100)} /> }
     case 'range':
     case 'dumbbell':
       return { ...none, picture: <PairedPlot chart={c} locale={locale} width={W} /> }
@@ -182,7 +193,7 @@ function plan(c: Chart, locale: string, W: number, label: string, { focus, seed,
       const m = c.type === 'histogram' ? histogram(c, locale) : falls(c)
       const zoom = c.type === 'histogram' && m.labels.length > ZOOM_FROM
       const win = zoom ? window : undefined
-      const tall = room === undefined ? undefined : room - LEGEND_ROOM
+      const tall = under(zoom ? RULER_ROOM : 0)
       const L = layoutUpright(m, W, locale, { window: win, left: win && left, tall })
       return { ...none, picture: <UprightPlot m={m} W={W} locale={locale} label={label} seed={seed} fresh={fresh && !win} window={win} left={win && left} tall={tall} />, frame: uprightHits(m, L, W), zoom: zoom ? { m, left: L.f.l, width: W - L.f.l - L.f.r } : undefined }
     }
@@ -190,7 +201,7 @@ function plan(c: Chart, locale: string, W: number, label: string, { focus, seed,
       const m = flowModel(c)
       const words = flowWords(c, m, locale)
       const wide = (i: number) => wordsWidth(words[i]!)
-      const L = layoutFlow(m, W, wide)
+      const L = layoutFlow(m, W, wide, room)
       return { ...none, picture: <FlowPlot L={L} words={words} label={label} seed={seed} fresh={fresh} />, frame: flowHits(L, wide), over: (s) => <FlowLight L={L} words={words} seen={s} />, plot: 'flow', maxPicked: 1 }
     }
     case 'funnel':
@@ -202,9 +213,11 @@ function plan(c: Chart, locale: string, W: number, label: string, { focus, seed,
       return { ...none, picture: <DialPlot c={c} W={W} locale={locale} label={label} seed={seed} fresh={fresh} room={room} /> }
     case 'pie':
     case 'donut': {
-      const L = layoutParts(c, W)
-      const picture = <PartsSvg c={c} W={W} locale={locale} label={label} seed={seed} fresh={fresh} />
       const legend = partsLegend(c, locale)
+      // Its legend stands beside the ring, or under it where there is no room at its side.
+      const side = room === undefined ? undefined : W >= RING_BESIDE ? Math.min(room, W * 0.45) : under(14 + legend.length * 25)
+      const L = layoutParts(c, W, side)
+      const picture = <PartsSvg c={c} W={W} locale={locale} label={label} seed={seed} fresh={fresh} room={side} />
       return L.split ? { ...none, picture, frame: splitHits(L, W), ficha: 'none', legend, parts: 'split' } : { ...none, picture, frame: ringHits(L, ringInner(c, L.R)), ficha: 'center', legend, parts: 'ring' }
     }
     case 'scatter':
@@ -213,18 +226,21 @@ function plan(c: Chart, locale: string, W: number, label: string, { focus, seed,
       // The series the picture has, in the tones tones.ts gives them: what the legend names is what is drawn.
       const styles = seriesStyles(c)
       if (c.type === 'radar') {
-        const L = layoutWeb(c, W, room)
-        const legend = L.series.length > 1 ? L.series.map((x, i) => ({ label: String(x?.name ?? ''), tone: styles[i]!.tone, shape: styles[i]!.shape })) : []
-        return { ...none, picture: <WebPlot c={c} W={W} label={label} seed={seed} fresh={fresh} room={room} />, legend, frame: webHits(L), over: (s) => <WebSpoke L={L} seen={s} />, plot: 'web' }
+        const names = list(c.series).filter((x) => x && Array.isArray(x.values))
+        const legend = names.length > 1 ? names.map((x, i) => ({ label: String(x?.name ?? ''), tone: styles[i]!.tone, shape: styles[i]!.shape })) : []
+        const tall = under(legendRoom(legend, W))
+        const L = layoutWeb(c, W, tall)
+        return { ...none, picture: <WebPlot c={c} W={W} label={label} seed={seed} fresh={fresh} room={tall} />, legend, frame: webHits(L), over: (s) => <WebSpoke L={L} seen={s} />, plot: 'web' }
       }
       const names = (c.series as { name?: string }[] | undefined) ?? []
       const legend = names.length > 1 ? names.map((x, i) => ({ label: String(x?.name ?? ''), tone: styles[i]!.tone, shape: styles[i]!.shape })) : []
-      const L = layoutDots(c, W, locale)
-      return { ...none, picture: <DotsPlot c={c} W={W} locale={locale} label={label} seed={seed} />, legend, frame: dotHits(L, W), over: (s) => <DotsAxes L={L} W={W} c={c} locale={locale} seen={s} /> }
+      const tall = under(legendRoom(legend, W))
+      const L = layoutDots(c, W, locale, tall)
+      return { ...none, picture: <DotsPlot c={c} W={W} locale={locale} label={label} seed={seed} tall={tall} />, legend, frame: dotHits(L, W), over: (s) => <DotsAxes L={L} W={W} c={c} locale={locale} seen={s} /> }
     }
     case 'heatmap': {
-      const L = layoutGrid(c, W)
-      return { ...none, picture: <GridPlot c={c} W={W} locale={locale} label={label} seed={seed} />, frame: gridHits(L, W), over: (s) => <GridEdges L={L} W={W} seen={s} />, plot: 'grid' }
+      const L = layoutGrid(c, W, room)
+      return { ...none, picture: <GridPlot c={c} W={W} locale={locale} label={label} seed={seed} tall={room} />, frame: gridHits(L, W), over: (s) => <GridEdges L={L} W={W} seen={s} />, plot: 'grid' }
     }
     case 'tree': {
       const L = layoutTree(c, W)
@@ -235,7 +251,7 @@ function plan(c: Chart, locale: string, W: number, label: string, { focus, seed,
       return { ...none, picture: <CalendarPlot L={L} label={label} fresh={fresh} />, frame: calendarHits(L), ficha: 'none', over: (s) => <CalendarLight L={L} seen={s} />, plot: 'sheet', maxPicked: 1 }
     }
     case 'quadrant': {
-      const L = layoutQuadrant(c, W)
+      const L = layoutQuadrant(c, W, room)
       return { ...none, picture: <QuadrantPlot L={L} label={label} seed={seed} fresh={fresh} />, frame: quadrantHits(L), over: (s) => <QuadrantLight L={L} seen={s} seed={seed} />, plot: 'nodes' }
     }
     case 'diagram': {
@@ -245,6 +261,28 @@ function plan(c: Chart, locale: string, W: number, label: string, { focus, seed,
     default:
       return none
   }
+}
+
+/** The drawings that take whatever height they are given; the others are as tall as what they say. */
+const TAKES = new Set<Chart['type']>(['bar', 'line', 'area', 'combo', 'histogram', 'waterfall', 'scatter', 'bubble', 'heatmap', 'radar', 'quadrant', 'flow', 'gauge', 'pie', 'donut', 'scatter3d', 'bar3d', 'line3d'])
+
+/**
+ * How a chart is drawn in a place that has a height of its own (a wide sheet): with its letter as large as lets the
+ * whole of it in, its legend too. `scale` is the sheet's letter.
+ */
+function toFit(c: Chart, locale: string, width: number, height: number, scale: number): { k: number; room?: number } {
+  const takes = TAKES.has(c.type) && !(c.type === 'bar' && c.horizontal)
+  const letters = takes ? [1.15, 1, 0.88, 0.76] : [1.25, 1.15, 1.08, 1, 0.92, 0.84, 0.76, 0.7]
+  for (const letter of letters) {
+    const k = letter * scale
+    const [W, H] = [Math.floor(width / k), Math.floor(height / k)]
+    const room = takes ? H : undefined
+    const { frame, legend, parts, zoom } = plan(c, locale, W, '', { seed: 0, fresh: false, room })
+    const list = legend.length * 25
+    const tall = !frame ? 0 : parts !== 'ring' ? frame.size.H + legendRoom(legend, W) + (zoom ? RULER_ROOM : 0) : W >= RING_BESIDE ? Math.max(frame.size.H, list) : frame.size.H + 14 + list
+    if (tall <= H || letter === letters.at(-1)) return { k, room }
+  }
+  return { k: scale }
 }
 
 /** The points of every series at the category the light is on (a line of several): r 3.5 with a paper edge. */
@@ -271,18 +309,21 @@ export interface AxesMode {
 }
 
 export function Plot({ chart: c, locale, width, mode, scopedByParent = false }: { chart: Chart; locale: string; width?: number; mode?: AxesMode; scopedByParent?: boolean }) {
-  const [ref, measured] = useWidth()
   const env = usePlotEnv()
-  // Seen large, the chart's letter and ink grow with it (diseno-visuales.md §1.7): it is laid out narrower and drawn
-  // larger, so a large chart is not a small one with more room. On a phone the same, in the conversation and on a
-  // slide alike, by as much as it takes for its smallest letter (the art's 11 px) to be 13: nothing she reads there is
-  // smaller, and a piece is one size wherever it sits. The Mac keeps the art's 11 px.
+  const [ref, measured, height] = useWidth(env.fill)
+  // Seen large, the chart's letter and ink grow with it: it is laid out narrower and drawn larger, so a large chart is
+  // not a small one with more room. On a phone the same, in the conversation and on a slide alike, by as much as it
+  // takes for its smallest letter (the art's 11 px) to be 13: nothing she reads there is smaller, and a piece is one
+  // size wherever it sits. The Mac keeps the art's 11 px. On a sheet with a room for it, as large as fits in it.
   const phone = usePhone(env.where !== 'large')
-  const k = env.where === 'large' ? largeScale(width ?? measured) : Math.max(phone ? ON_PHONE : 1, env.scale)
-  const W = Math.floor((width ?? measured) / k)
-  // Seen large, a gauge or a web takes the window's height (in the chart's own pixels, which are 1/k of the screen's).
   const view = useRoom(env.where === 'large')
-  const room = view === undefined ? undefined : Math.round(view / k)
+  const across = width ?? measured
+  const { k, room } = useMemo(() => {
+    if (env.where !== 'large') return env.fill && across && height ? toFit(c, locale, across, height, env.scale) : { k: Math.max(phone ? ON_PHONE : 1, env.scale), room: undefined }
+    const large = largeScale(across)
+    return { k: large, room: view === undefined ? undefined : Math.round(view / large) }
+  }, [c, locale, across, height, env, phone, view])
+  const W = Math.floor(across / k)
   // The series in front: chosen from the legend, or shown for a moment by a cursor over its name.
   const [solo, setSolo] = useState<number>()
   const [peek, setPeek] = useState<number>()
@@ -347,7 +388,7 @@ export function Plot({ chart: c, locale, width, mode, scopedByParent = false }: 
   )
   const body =
     p.parts === 'ring' ? (
-      <div className="plot-ring">
+      <div className="plot-ring" data-under={(room !== undefined && W < RING_BESIDE) || undefined}>
         {picture}
         {legend}
       </div>
@@ -362,13 +403,13 @@ export function Plot({ chart: c, locale, width, mode, scopedByParent = false }: 
     )
   // The legend and the ruler are the chart's own: touching them does not let go of what she picked (explore/Explore.tsx).
   return (
-    <div ref={ref} className="plot-box" data-scale={k > 1 ? '' : undefined} data-ex-scope={scopedByParent ? undefined : ''}>
+    <div ref={ref} className="plot-box" data-scale={k !== 1 ? '' : undefined} data-ex-scope={scopedByParent ? undefined : ''}>
       {p.categoryRows && env.where !== 'deck' && (
         <button type="button" className="pl-category-mode" aria-pressed={axes} onClick={() => setAxes(!axes)}>{t('visual.verEjes')}</button>
       )}
       {p.categoryRows && env.where !== 'deck' && !axes && c.type === 'bar' ? (
         <CategoryBars chart={c} locale={locale} seed={seed} label={label} />
-      ) : k > 1 ? (
+      ) : k !== 1 ? (
         <Scaled k={k} width={W}>
           {body}
         </Scaled>
@@ -378,9 +419,6 @@ export function Plot({ chart: c, locale, width, mode, scopedByParent = false }: 
     </div>
   )
 }
-
-/** What a large chart keeps under it for its legend and the ruler, in its own px. */
-const LEGEND_ROOM = 40
 
 /** How much larger a chart is drawn on a phone: its 11 px letter at 13. */
 const ON_PHONE = 13 / 11

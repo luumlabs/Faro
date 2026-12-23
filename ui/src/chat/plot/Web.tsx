@@ -10,7 +10,7 @@ import { tone } from './tone.ts'
  * sea first: tones.ts), thin enough for the washes to keep their own hues where they overlap, inside an outline in its
  * own water edge (its tone with a little ink: never the near-ink of an area's, or three series are three browns), and its
  * name written at its outermost vertex, so the colours are not the only key. `seed`: the chart's own tremor; `fresh`:
- * it has just arrived; `room`: seen large, the window's height it may take.
+ * it has just arrived; `room`: the height it is given, where its place has one.
  */
 export function WebPlot({ c, W, label, seed = 0, fresh, room }: { c: RadarChart; W: number; label: string; seed?: number; fresh?: boolean; room?: number }) {
   const { W: Wd, H, axes, series, tones, cx, cy, R, at, reach, labels, words } = layoutWeb(c, W, room)

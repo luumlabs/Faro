@@ -31,10 +31,13 @@ import { useLink } from '../api/link.ts'
 import { AwayActions } from '../ui/Away.tsx'
 import { ThinkChip, ThinkSheetHost } from './ThinkWith.tsx'
 
-/** A message still on its way under this key (its bubble says «Enviando…»: store.ts). */
-function onItsWay(requestId: unknown): boolean {
+/** The browser itself keeps the field as tall as its words (chat.css). */
+const GROWS = typeof CSS !== 'undefined' && !!CSS.supports?.('field-sizing', 'content')
+
+/** Whether the thread already has the words kept under this key: on their way, or saying they did not go and offering to try again (store.ts). */
+function inTheThread(requestId: unknown): boolean {
   if (typeof requestId !== 'string') return false
-  return Object.values(getState().messages ?? {}).some((list) => list?.some((m) => m.pending && m.requestId === requestId))
+  return Object.values(getState().messages ?? {}).some((list) => list?.some((m) => m.requestId === requestId))
 }
 
 /*
@@ -79,6 +82,9 @@ export interface PickedDoc {
   size: number
 }
 
+/** One in the field: there with its name from the moment she picks it, and without its bytes until they are read. */
+type Paper = Omit<PickedDoc, 'data'> & { key: string; data?: string }
+
 export interface Outgoing {
   text: string
   /** `ahead`: the picture left for the Mac before her words (api/ahead.ts); the message names it if it got there. */
@@ -98,8 +104,6 @@ export interface ComposerHandle {
   /** Words to start from, before whatever she had written: nothing of hers is lost. The caret goes to the end. */
   quote: (text: string) => void
   focus: () => void
-  submitIfUnchanged: (expected: string) => boolean
-  restoreIfEmpty: (value: string) => void
   /** Nothing of hers in the field (no words, nothing attached or pointed to): words that did not go can come back. */
   free: () => boolean
   /** What she points to, as chips in the field (added to those already there), and the caret after her words. */
@@ -122,9 +126,8 @@ const refusalVars = (why: Refusal) => (why === 'count' ? { n: IMAGE_LIMIT } : wh
 
 const releaseAttachmentPress = (event: { currentTarget: HTMLInputElement }) => event.currentTarget.removeAttribute('data-pressed')
 
-const readDoc = async (file: File, kind: DocKind): Promise<PickedDoc> => ({ name: file.name, kind, data: await fileBase64(file), size: file.size })
-/** Every picture she picks has its own name on this screen. */
-let pictureN = 0
+/** Every picture and document she picks has its own name on this screen. */
+let pickedN = 0
 
 const noRide = () => () => {}
 /** How a picture that left ahead is doing, as it changes. */
@@ -172,6 +175,8 @@ export const Composer = forwardRef<
     incognito: boolean
     agentName: string
     running: boolean
+    /** She stopped the turn it is at: the button stays pressed until that turn is over. */
+    stopping: boolean
     /** A question in this conversation takes only its buttons: nothing can be written until it is answered. */
     locked: boolean
     /** The chat is still on screen, even when its base needs to reconnect. */
@@ -186,7 +191,7 @@ export const Composer = forwardRef<
     /** Over the field: the tray of what she picked or selected (chat/Tray.tsx). */
     tray?: ReactNode
   }
->(function Composer({ conversationId, viewKey = conversationId, olderDraft, incognito, agentName, running, locked, selected = true, reconnecting = false, saveCodes, onSend, onStop, onVoiceStart, tray }, ref) {
+>(function Composer({ conversationId, viewKey = conversationId, olderDraft, incognito, agentName, running, stopping, locked, selected = true, reconnecting = false, saveCodes, onSend, onStop, onVoiceStart, tray }, ref) {
   const viewActive = useContext(ViewActiveContext)
   const [text, setText] = useState('')
   const [images, setImages] = useState<Picked[]>([])
@@ -225,11 +230,14 @@ export const Composer = forwardRef<
   // ahead is what it shows: once a message has taken it, a tap or an effect still holding this drawing finds nothing.
   const takes = useRef(0)
   const fieldTake = takes.current
-  // «Enviar» pressed while a picture was still being made lighter: her words leave the moment it is ready, and the
-  // button stays pressed meanwhile so she knows it took her tap. Not if a picture could not be read: her words do not
-  // leave without what she meant to send with them.
+  // «Enviar» pressed while something she attached was still being read: her words leave the moment it is ready, and the
+  // button stays pressed meanwhile so she knows it took her tap. Not if it could not be read, or she takes it out: her
+  // words do not leave without what she meant to send with them.
   const [sendsWhenRead, setSendsWhenRead] = useState(false)
-  const [docs, setDocs] = useState<PickedDoc[]>([])
+  const [docs, setDocs] = useState<Paper[]>([])
+  const papers = useRef(docs)
+  papers.current = docs
+  const reading = arriving.length > 0 || docs.some((d) => d.data === undefined)
   const [pointed, setPointed] = useState<Pointed[]>([])
   const [voice, setVoice] = useState<VoicePhase>('idle')
   const [editDuringUpload, setEditDuringUpload] = useState(false)
@@ -407,9 +415,9 @@ export const Composer = forwardRef<
     mobileSelection.current = undefined
     touchStart.current = undefined
     const entry = conversationId ? readDraftEntry(viewKey, incognito, conversationId) : undefined
-    // Words held for the link wait in the draft too (views/Faro.tsx), in case the app is closed meanwhile; while their
-    // bubble is still on its way they are not offered again: sent twice, Faro would get them twice.
-    const draft = entry && !onItsWay(entry.unsent) ? entry : undefined
+    // Words held for the link, or that did not go, wait in the draft too (views/Faro.tsx), in case the app is closed
+    // meanwhile; while their bubble is there they are not offered again: sent twice, Faro would get them twice.
+    const draft = entry && !inTheThread(entry.unsent) ? entry : undefined
     const restored = draft?.t ?? ''
     selectionToRestore.current = viewKey && draft?.selection && !locked ? { view: viewKey, range: draft.selection } : undefined
     spoken.current = []
@@ -498,12 +506,17 @@ export const Composer = forwardRef<
     dropVoiceRetry()
   }, [note, retryNote, dropVoiceRetry])
 
-  // The field is as tall as its words, up to its limit (then it scrolls).
+  // The field is as tall as its words, up to its limit (then it scrolls), also when the window gets narrower or wider.
   useLayoutEffect(() => {
     const el = field.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${el.scrollHeight}px`
+    if (!el || GROWS) return
+    const measure = () => {
+      el.style.height = 'auto'
+      el.style.height = `${el.scrollHeight}px`
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
   }, [text])
 
   useLayoutEffect(() => {
@@ -559,7 +572,7 @@ export const Composer = forwardRef<
     else writeDraft(viewKey, incognito, value, conversationId)
   }
 
-  const add = async (list: FileList | File[] | null | undefined) => {
+  const add = (list: FileList | File[] | null | undefined) => {
     const offered = [...(list ?? [])]
     if (!offered.length || !conversationId || locked) return
     const epoch = fieldEpoch.current
@@ -569,11 +582,10 @@ export const Composer = forwardRef<
       bytes: images.reduce((n, i) => n + i.bytes, 0) + arriving.reduce((n, a) => n + a.bytes, 0) + docs.reduce((n, d) => n + d.size, 0),
     })
     setNote(picked.refused ? t(REFUSED[picked.refused], refusalVars(picked.refused)) : '')
-    if (!picked.images.length && !picked.docs.length) return
     // Each picture has its place in the field from this moment, with the light going round it. It is made lighter
     // here (chat/light-picture.ts), one after another, and lands as soon as it is ready; a late one never lands in
     // another chat.
-    const places = picked.images.map(({ file }) => ({ key: `p${++pictureN}`, bytes: file.size }))
+    const places = picked.images.map(({ file }) => ({ key: `p${++pickedN}`, bytes: file.size }))
     if (places.length) setArriving((now) => [...now, ...places])
     picked.images.forEach(({ file, mime }, i) => {
       const { key } = places[i]!
@@ -592,14 +604,24 @@ export const Composer = forwardRef<
         },
       )
     })
-    if (!picked.docs.length) return
-    try {
-      const papers = await Promise.all(picked.docs.map(({ file, kind }) => readDoc(file, kind)))
-      if (epoch !== fieldEpoch.current) return
-      setDocs((prev) => [...prev, ...papers].slice(0, FILE_LIMIT))
-    } catch {
-      if (epoch === fieldEpoch.current) setNote(t('chat.noPudeLeerElArchivo'))
+    // So does each document, with its name: from iCloud it may take a while. One that cannot be read leaves by itself.
+    for (const { file, kind } of picked.docs) {
+      const key = `d${++pickedN}`
+      setDocs((now) => [...now, { key, name: file.name, kind, size: file.size }].slice(0, FILE_LIMIT))
+      fileBase64(file).then(
+        (data) => setDocs((now) => now.map((d) => (d.key === key ? { ...d, data } : d))),
+        () => {
+          // Taken out meanwhile, or left behind with its chat: nothing to say of it.
+          if (!papers.current.some((d) => d.key === key)) return
+          leaveOut(key)
+          setNote(t('chat.noPudeLeerElArchivo'))
+        },
+      )
     }
+  }
+  const leaveOut = (key: string) => {
+    setDocs((now) => now.filter((d) => d.key !== key))
+    setSendsWhenRead(false)
   }
   // She took it out: it stops crossing, and nothing of it waits on the Mac (the effect on what the field holds).
   const takeOut = (key: string) => setImages((now) => now.filter((img) => img.key !== key))
@@ -684,9 +706,8 @@ export const Composer = forwardRef<
     // A secret or a code leaves only on a link that is up (never held): checked on the words as they are now.
     if (unlinked && (isVaultSecretText(value) || !!lookup || (!!waiting && !!codeInChat(value)))) return
     if (lookup && !codeReply(waiting, lookup.id, value)) return
-    // A picture still being made lighter goes with her words: they leave the moment it is ready (below), never
-    // without it.
-    if (arriving.length) {
+    // What is still being read goes with her words: they leave the moment it is ready (below), never without it.
+    if (reading) {
       setSendsWhenRead(true)
       return
     }
@@ -696,7 +717,7 @@ export const Composer = forwardRef<
     // still crossing (api/store.ts). They are the message's from here on, not the field's.
     const gone = shots.map((shot) => aheads.current.get(shot.key))
     for (const shot of shots) aheads.current.delete(shot.key)
-    const papers = docs
+    const files = docs
     const refs = pointed
     const dictation = spoken.current
     draftText.current = ''
@@ -714,7 +735,7 @@ export const Composer = forwardRef<
     let ok = false
     try {
       // A code goes to the wait the line above the field named, and to no other that took its place meanwhile.
-      ok = await onSend({ text: value, images: shots.map(({ mime, data, preview }, i) => ({ mime, data, preview, ...(gone[i] ? { ahead: gone[i] } : {}) })), files: papers, ...(refs.length ? { refs } : {}), ...(codeTo && waiting ? { codeWait: waiting.id } : {}), ...(lookup ? { codeLookupWait: lookup.id } : {}) }, dictation.length > 0 && !secret && !codeTo)
+      ok = await onSend({ text: value, images: shots.map(({ mime, data, preview }, i) => ({ mime, data, preview, ...(gone[i] ? { ahead: gone[i] } : {}) })), files: files.map(({ name, kind, data = '', size }) => ({ name, kind, data, size })), ...(refs.length ? { refs } : {}), ...(codeTo && waiting ? { codeWait: waiting.id } : {}), ...(lookup ? { codeLookupWait: lookup.id } : {}) }, dictation.length > 0 && !secret && !codeTo)
     } catch {
       ok = false
     }
@@ -736,7 +757,7 @@ export const Composer = forwardRef<
         })
         setRides((n) => n + 1)
         setImages((now) => (now.length ? now : shots))
-        setDocs((now) => (now.length ? now : papers))
+        setDocs((now) => (now.length ? now : files))
         setPointed((now) => (now.length ? now : refs))
         return
       }
@@ -747,7 +768,7 @@ export const Composer = forwardRef<
     for (const ride of gone) ride?.drop()
   }
 
-  // The tap that was kept is served once every picture is ready and there is somewhere to send: while the field has no
+  // The tap that was kept is served once everything is ready and there is somewhere to send: while the field has no
   // conversation under it yet (it is still being read) it goes on waiting, the button still pressed.
   const sendNow = useRef(send)
   sendNow.current = send
@@ -764,10 +785,10 @@ export const Composer = forwardRef<
     void sendNow.current()
   }, [voice, text, selected, viewActive, disabled, waiting, images, docs, pointed, arriving])
   useEffect(() => {
-    if (arriving.length || !sendsWhenRead || !conversationId) return
+    if (reading || !sendsWhenRead || !conversationId) return
     setSendsWhenRead(false)
     void sendNow.current()
-  }, [arriving.length, sendsWhenRead, conversationId])
+  }, [reading, sendsWhenRead, conversationId])
 
   useImperativeHandle(
     ref,
@@ -806,15 +827,6 @@ export const Composer = forwardRef<
           el.focus()
           el.setSelectionRange(el.value.length, el.value.length)
         })
-      },
-      submitIfUnchanged: (expected) => {
-        if (disabled || voice !== 'idle' || draftText.current.trim() !== expected || images.length || arriving.length || docs.length || pointed.length || codeTo || secret) return false
-        void send()
-        return true
-      },
-      restoreIfEmpty: (value) => {
-        if (draftText.current || voice !== 'idle' || images.length || arriving.length || docs.length || pointed.length || locked) return
-        change(value)
       },
       free: () => voice === 'idle' && !recorder.current && !voiceUpload.current && !draftText.current && !images.length && !arriving.length && !docs.length && !pointed.length,
       say: setNote,
@@ -1316,7 +1328,7 @@ export const Composer = forwardRef<
             if (!e.dataTransfer.files.length) return
             e.preventDefault()
             e.stopPropagation()
-            void add(e.dataTransfer.files)
+            add(e.dataTransfer.files)
           }}
         >
           {(images.length > 0 || arriving.length > 0 || docs.length > 0 || pointed.length > 0) && (
@@ -1331,10 +1343,10 @@ export const Composer = forwardRef<
                   <PictureWay round={21} />
                 </li>
               ))}
-              {docs.map((doc, i) => (
-                <li key={`d${i}`} className="attached-doc">
+              {docs.map((doc) => (
+                <li key={doc.key} className="attached-doc" aria-busy={doc.data === undefined || undefined}>
                   <DocChip doc={doc} />
-                  <button type="button" aria-label={t('chat.quitarArchivo', { name: doc.name })} onClick={() => setDocs(docs.filter((_, k) => k !== i))}>
+                  <button type="button" aria-label={t('chat.quitarArchivo', { name: doc.name })} onClick={() => leaveOut(doc.key)}>
                     <ChatIcon name="close" size={11} />
                   </button>
                 </li>
@@ -1382,7 +1394,7 @@ export const Composer = forwardRef<
                     ? Array.from(input.files ?? []) : []
                   input.value = ''
                   afterFilePicker(input)
-                  void add(selected)
+                  add(selected)
                 }}
               />
             </label>
@@ -1444,7 +1456,7 @@ export const Composer = forwardRef<
                 const pasted = [...e.clipboardData.files]
                 if (!pasted.length) return
                 e.preventDefault()
-                void add(pasted)
+                add(pasted)
               }}
             />
             <DictationStatus partial={voicePreview} phase={coversDraft ? voice : 'idle'} meter={dictationMeter.meter} clock={dictationMeter.clock} className="voice" />
@@ -1452,7 +1464,7 @@ export const Composer = forwardRef<
           <div className="composer-go">
             {face.think && <ThinkChip key="think" compact={mobileLayout} />}
             {face.stop && (
-              <button type="button" className="round halt" aria-label={t('chat.detener')} title={t('chat.detener')} onClick={onStop} disabled={reconnecting}>
+              <button type="button" className="round halt" aria-label={t('chat.detener')} title={t('chat.detener')} aria-busy={stopping || undefined} onClick={onStop} disabled={reconnecting}>
                 <ChatIcon name="stop" size={18} />
               </button>
             )}

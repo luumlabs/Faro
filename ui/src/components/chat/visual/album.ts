@@ -19,6 +19,10 @@ export function labelOf(label: string | undefined): string | undefined {
 /** The shape its place takes: a panorama or a long page is cut to one that can be looked at in the column. */
 export const placeOf = (ratio: number | undefined): number => Math.max(0.45, Math.min(3, ratio ?? 1.5))
 
+/** What is written under each of a few pictures takes of a row, at the conversation's letter: a line of it, or two. */
+export const wordsUnder = (images: readonly { label?: string; caption?: string; detail?: string }[]): number =>
+  10 + 19 * (images.some((image) => image.detail || `${image.label ?? ''} ${image.caption ?? ''}`.length > 28) ? 2 : 1)
+
 export interface Layout {
   /** The width it takes, in pixels: all there is, or less when it would be too tall. */
   width: number
@@ -27,6 +31,8 @@ export interface Layout {
   rows?: number[][]
   /** The large one's share of the width that the pictures take. */
   lead?: number
+  /** What the pictures cover, in square pixels. */
+  area: number
 }
 
 /** Every way of parting `n` things, in order, into rows. */
@@ -39,22 +45,29 @@ function partings(n: number): number[][][] {
 
 /**
  * The layout of a few pictures (two to four read well; more go on a shelf) in `width` pixels, `gap` apart and no taller
- * than `tallest`. `worded`: each has its words under it, so they only stand in rows.
+ * than `tallest`. `worded`: each has its words under it, so they only stand in rows. `under`: they are in a room of that
+ * height and no more (a sheet), where their words take this much under each row; how large they come out is then what
+ * counts, not how much of the column they fill.
  */
-export function albumLayout(shapes: readonly number[], { width, gap, tallest, worded = false }: { width: number; gap: number; tallest: number; worded?: boolean }): Layout {
+export function albumLayout(shapes: readonly number[], { width, gap, tallest, worded = false, under }: { width: number; gap: number; tallest: number; worded?: boolean; under?: number }): Layout {
   // In a narrow column they may take most of a screen; across a wide one, a band is enough.
   const share = Math.max(0.45, Math.min(0.85, 0.85 - ((width - 480) / 160) * 0.4))
   const ideal = Math.min(tallest, width * share)
   let best: { cost: number; layout: Layout } | undefined
-  const weigh = (layout: Layout, areas: number[]) => {
+  /** What is not picture in so many rows: the gaps between them and the words under each. */
+  const between = (rows: number) => gap * (rows - 1) + (under ?? 0) * rows
+  const weigh = (layout: Omit<Layout, 'area'>, areas: number[]) => {
+    const kept = layout.rows ? between(layout.rows.length) : 0
+    const fit = Math.min(1, Math.max(0.1, (tallest - kept) / (layout.height - kept)))
+    const area = areas.reduce((a, b) => a + b, 0) * fit * fit
     // Not too tall nor too thin, no picture lost beside the others, and the column not left half empty.
-    const mean = areas.reduce((a, b) => a + b, 0) / areas.length
-    const cost = Math.abs(Math.log(layout.height / ideal)) + 0.35 * Math.log(mean / Math.min(...areas)) + 0.5 * Math.log(Math.max(1, layout.height / tallest))
-    if (!best || cost < best.cost - 1e-9) best = { cost, layout }
+    const uneven = 0.35 * Math.log(area / (areas.length * Math.min(...areas) * fit * fit))
+    const cost = uneven + (under === undefined ? Math.abs(Math.log(layout.height / ideal)) + 0.5 * Math.log(Math.max(1, layout.height / tallest)) : -Math.log(area))
+    if (!best || cost < best.cost - 1e-9) best = { cost, layout: { ...layout, width: Math.floor(layout.width * fit), height: Math.round((layout.height - kept) * fit + kept), area } }
   }
   for (const rows of partings(shapes.length)) {
     const heights = rows.map((row) => (width - gap * (row.length - 1)) / row.reduce((sum, i) => sum + shapes[i]!, 0))
-    weigh({ width, height: heights.reduce((a, b) => a + b, 0) + gap * (rows.length - 1), rows }, rows.flatMap((row, r) => row.map((i) => shapes[i]! * heights[r]! ** 2)))
+    weigh({ width, height: heights.reduce((a, b) => a + b, 0) + between(rows.length), rows }, rows.flatMap((row, r) => row.map((i) => shapes[i]! * heights[r]! ** 2)))
   }
   if (shapes.length > 2 && !worded) {
     const [first, ...others] = shapes as [number, ...number[]]
@@ -65,7 +78,5 @@ export function albumLayout(shapes: readonly number[], { width, gap, tallest, wo
     const beside = (height - gaps) / tall
     if (beside > 0) weigh({ width, height, lead: (first * height) / (first * height + beside) }, [first * height ** 2, ...others.map((s) => beside ** 2 / s)])
   }
-  const { layout } = best!
-  const fit = Math.min(1, tallest / layout.height)
-  return { ...layout, width: Math.floor(layout.width * fit), height: Math.round(layout.height * fit) }
+  return best!.layout
 }

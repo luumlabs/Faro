@@ -8,6 +8,7 @@ import { Base, loadApp, net, until, wait } from './support/fake-base.ts'
  *  - a change that overtakes a reload of the conversation is not lost (hers taken in, one taken back);
  *  - a run that ended during the gap is not left «trabajando», even when the snapshot cannot be read at first;
  *  - every run's clock counts from when that run began, also one that began during the gap.
+ * And of what was said meanwhile, however much, nothing is missing between two messages without a word.
  * Invented data only.
  */
 
@@ -134,4 +135,70 @@ test('every run\'s clock counts from when that run began, also one that began du
   store.detachClient()
   assert.equal(starts.cnv_r, Date.parse(second), 'the run that began during the gap, not the one before it')
   assert.equal(starts.cnv_n, Date.parse(other), 'a run with no earlier one on screen has its clock too')
+})
+
+// ── However long she was away ──
+
+/** `count` rows of a long piece of work, as the Mac keeps them. */
+const work = (b: Base, id: string, count: number) => {
+  for (let i = 0; i < count; i++) b.add(id, { role: i % 10 ? 'tool' : 'assistant', content: `Paso ${b.seq + 1}` })
+}
+const seqs = (id: string): number[] => (S().messages[id] ?? []).filter((m: any) => !m.id.startsWith('local:')).map((m: any) => m.seq)
+/** What the Mac holds from the first row of this screen on is what this screen shows. */
+const whole = (b: Base, id: string) => assert.deepEqual(seqs(id), b.conv(id).filter((m) => m.seq >= seqs(id)[0]!).map((m) => m.seq))
+
+test('more was said while she was away than a page holds: the latest are shown, with nothing missing among them, and what came before is read from there', async (t) => {
+  const b = new Base()
+  work(b, 'cnv_w', 300)
+  await connect(b)
+  const hide = showingConversation('agt_faro', 'cnv_w')
+  t.after(() => { hide(); store.detachClient() })
+  await store.loadMessages('cnv_w')
+  // A page exactly: it begins right after what was held, and all of it stays.
+  await gap(b, () => work(b, 'cnv_w', 300))
+  await until(() => seqs('cnv_w').at(-1) === 600, 5000, 'read again')
+  assert.equal(seqs('cnv_w').length, 600)
+  whole(b, 'cnv_w')
+  await gap(b, () => work(b, 'cnv_w', 301))
+  await until(() => seqs('cnv_w').at(-1) === 901, 5000, 'read again')
+  assert.equal(seqs('cnv_w').length, 300)
+  whole(b, 'cnv_w')
+  await store.loadEarlier('cnv_w')
+  assert.deepEqual([seqs('cnv_w')[0], seqs('cnv_w').length], [302, 600], 'the ones right before the first on screen')
+  whole(b, 'cnv_w')
+})
+
+test('one that is not on screen and hears something new before it is read again has no hole either', async (t) => {
+  const b = new Base()
+  work(b, 'cnv_h', 300)
+  await connect(b)
+  t.after(() => store.detachClient())
+  await store.loadMessages('cnv_h')
+  await gap(b, () => work(b, 'cnv_h', 700))
+  // Two returns before she opens it, and a message heard live in between: none of it says the middle was read.
+  work(b, 'cnv_h', 1)
+  await until(() => seqs('cnv_h').at(-1) === 1001, 3000, 'heard')
+  await gap(b, () => work(b, 'cnv_h', 2))
+  await store.loadMessages('cnv_h')
+  assert.equal(seqs('cnv_h').at(-1), 1003)
+  whole(b, 'cnv_h')
+})
+
+test('a conversation that stayed open all day goes back from its first row, also after a return', async (t) => {
+  const b = new Base()
+  work(b, 'cnv_d', 900)
+  await connect(b)
+  const hide = showingConversation('agt_faro', 'cnv_d')
+  t.after(() => { hide(); store.detachClient() })
+  await store.loadMessages('cnv_d')
+  work(b, 'cnv_d', 500)
+  await until(() => seqs('cnv_d').length === 800, 5000, 'heard')
+  const read = b.gets.length
+  await gap(b, () => {})
+  await until(() => b.gets.slice(read).includes('/api/conversations/cnv_d/messages'), 5000, 'read again')
+  await wait(50)
+  assert.deepEqual([seqs('cnv_d')[0], seqs('cnv_d').length], [601, 800])
+  await store.loadEarlier('cnv_d')
+  assert.deepEqual([seqs('cnv_d')[0], seqs('cnv_d').length], [301, 1100], 'a page more, at the first asking')
+  whole(b, 'cnv_d')
 })

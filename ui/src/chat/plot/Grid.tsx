@@ -38,8 +38,8 @@ const TOP = 0.6
  * weigh on a long conversation. Past what paints() allows the cells stay precise, in the same washes. `seed`: the
  * chart's own tremor.
  */
-export function GridPlot({ c, W, locale = 'es', label, seed = 0 }: { c: HeatmapChart; W: number; locale?: string; label: string; seed?: number }) {
-  const L = layoutGrid(c, W)
+export function GridPlot({ c, W, locale = 'es', label, seed = 0, tall }: { c: HeatmapChart; W: number; locale?: string; label: string; seed?: number; tall?: number }) {
+  const L = layoutGrid(c, W, tall)
   const { H, xs, ys, cell, lo, hi, names, cw, ch, stride } = L
   const cells = ys.flatMap((_, i) =>
     xs.map((__, j) => {

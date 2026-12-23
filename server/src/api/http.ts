@@ -718,6 +718,10 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   on('GET', '/api/conversations/:id', ({ params }) => ({ ...app.conversations.get(params.id!), running: app.runtime.isRunning(params.id!) }))
   // Her name for a session, from the Mac or a paired phone: every screen hears it, and Faro never renames it again.
   on('PATCH', '/api/conversations/:id', ({ params, body }) => app.titles.rename(params.id!, body?.title))
+  on('POST', '/api/conversations/:id/seen', ({ params }) => {
+    app.conversations.seen(params.id!)
+    return { ok: true }
+  })
   on('DELETE', '/api/conversations/:id', ({ params }) => {
     if (isCompanion(params.id)) {
       endConversation(app, params.id!)

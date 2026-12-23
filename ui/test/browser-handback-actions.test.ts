@@ -61,13 +61,9 @@ test('the card binds the hold when it is drawn, and drops her pending input befo
   assert.ok(giveBack.indexOf('stage.current?.cancel()') > 0 && giveBack.indexOf('stage.current?.cancel()') < giveBack.indexOf('returnBrowser(api().post, conversationId, controlId)'))
 })
 
-test('«Te toca» can be answered in her own words: the message goes first, then the control', () => {
-  // «Listo, sigue» alone told Faro nothing («no me llega el código», «ya entré, pero pide otra cosa»). The line under
-  // the button sends her words and gives the control back; sent after the control, Faro could act before reading them.
+test('«Te toca» can be answered in her own words, only while Faro waits on her (how they go: decir-desde-una-tarjeta.test.ts)', () => {
   const card = readFileSync(new URL('../src/chat/Handoff.tsx', import.meta.url), 'utf8')
-  const say = card.slice(card.indexOf('function Say('), card.indexOf('/** The Mac she took from the live picture'))
-  assert.match(say, /if \(!\(await sendMessage\(conversationId, \{ text: words, images: \[\] \}\)\)\) return\n\s*setText\(''\)\n\s*await giveBack\(\)/)
-  // Only while Faro waits on her: a window she took herself has the composer, which already starts a turn.
+  // A window she took herself has the composer, which already starts a turn.
   assert.match(card, /\{turn && <Say conversationId=\{conversationId\} busy=\{busy\} giveBack=\{giveBack\} \/>\}/)
   assert.match(card, /<Say conversationId=\{conversationId\} busy=\{busy \|\| view\.busy\} giveBack=\{giveBack\} \/>/)
 })

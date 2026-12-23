@@ -79,8 +79,8 @@ const quiet = { saved: [], messages: [], plain: [], pictures: [], apart: [], sto
 
 test('every visual of the conversation knows the message it came in, and Visual takes no new property for it', () => {
   const visuals = [
-    { id: 'msg_a', createdAt: '2026-11-16T09:00:00.000Z', visual: { v: 1, kind: 'board', locale: 'es', charts: [] } },
-    { id: 'msg_b', createdAt: '2026-11-16T09:00:05.000Z', visual: { v: 1, kind: 'deck', locale: 'es', deck: { title: 'x', slides: [] } } },
+    { id: 'msg_a', conversationId: 'c1', createdAt: '2026-11-16T09:00:00.000Z', visual: { v: 1, kind: 'board', locale: 'es', charts: [] } },
+    { id: 'msg_b', conversationId: 'c1', createdAt: '2026-11-16T09:00:05.000Z', visual: { v: 1, kind: 'deck', locale: 'es', deck: { title: 'x', slides: [] } } },
   ]
   const { tree, Visual } = stretchBlock({ ...quiet, reading: { answer: '', answerIds: [], notes: [] }, visuals })
   const drawn = tree.filter((x) => x.el.type === Visual)
@@ -90,7 +90,7 @@ test('every visual of the conversation knows the message it came in, and Visual 
     assert.equal(el.props.visual, visuals[i]!.visual)
     assert.ok(parent && parent.type === VisualContext.Provider, 'the message is said around it, by the context')
     // (Copied out of the module's realm: an object made there has that realm's prototype.)
-    assert.deepEqual({ ...parent.props.value }, { id: visuals[i]!.id, createdAt: visuals[i]!.createdAt })
+    assert.deepEqual({ ...parent.props.value }, { id: visuals[i]!.id, createdAt: visuals[i]!.createdAt, conversationId: 'c1' })
   })
 })
 

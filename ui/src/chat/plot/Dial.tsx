@@ -8,27 +8,26 @@ import { t } from '../../i18n/index.ts'
 import { Edge, painted, shapeSeed, WashShape } from './Paint.tsx'
 
 /*
- * A gauge, as a dial of 240° (diseno-visuales.md §1.6): its zones washed outside the arc (good in sea, warning in
+ * A gauge, as a dial of 240°: its zones washed outside the arc (good in sea, warning in
  * light, bad in rose), the hairline of the whole dial, the value laid on it as one stroke of a brush (soft where it
  * touches down, cut exactly where the value is, with its edge of ink), the goal as a tick of ink in a notch of paper that
  * crosses the stroke, the track and the zones, with its words at its outer end, and the figure in serif in the middle
  * with its own words under it. One figure: it is read, not explored. Small on purpose: on a phone it takes the room of
- * its figure, not of a screen; seen large it takes the window's. The geometry is components/chat/visual/dial.ts.
+ * its figure, not of a screen; where its place has a height of its own, it takes it. The geometry is
+ * components/chat/visual/dial.ts.
  */
 
 const TONE = { good: SEA, warning: LIGHT, bad: ROSE } as const
 
 /**
  * The dial's outer radius for the room it has: the goal's words stand beside it, so it leaves them 64 px a side. On a
- * phone it is 84 at most (small on purpose); on a wide column it grows with the room, a fifth of it. Seen large, `room`
- * is the height of the window left under its title (in the chart's own pixels), and the dial takes it: its radius is
- * half of that (the whole piece, with its figure and its ends, comes to about three quarters of it), as wide as its
- * words allow.
+ * phone it is 84 at most (small on purpose); on a wide column it grows with it, a fifth of it. `room`: the height it is
+ * given, in the chart's own pixels, where its place has one; the whole piece, with the line over it and its two ends
+ * under it, takes it.
  */
 export const radius = (W: number, room?: number) => {
   const wide = W / 2 - 64
-  const natural = Math.round(Math.max(48, Math.min(wide, Math.max(84, W * 0.2))))
-  return room === undefined ? natural : Math.round(Math.max(natural, Math.min(wide, room / 2)))
+  return Math.max(48, room === undefined ? Math.round(Math.min(wide, Math.max(84, W * 0.2))) : Math.floor(Math.min(wide, (room - 45) / 1.5)))
 }
 
 export function DialPlot({ c, W, locale, label, seed = 0, fresh, room }: { c: GaugeChart; W: number; locale: string; label: string; seed?: number; fresh?: boolean; room?: number }) {
@@ -41,7 +40,7 @@ export function DialPlot({ c, W, locale, label, seed = 0, fresh, room }: { c: Ga
   const s = dial(c, cx, cy, R)
   const fmt = (v: number) => formatValue(v, c, locale, { compact: true })
   const r1 = (v: number) => Math.round(v * 10) / 10
-  // The figure grows with a dial that grows (26 px on a phone, up to 44 seen large).
+  // The figure grows with a dial that grows (26 px on a phone, up to 44).
   const figure = Math.round(Math.min(44, Math.max(26, R * 0.26)))
   // The goal's tick and its notch of paper grow, a little, with a dial that does (1 on a phone, 2.1 at R 370).
   const bold = Math.max(1, Math.sqrt(R / 84))

@@ -1,54 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { runInNewContext } from 'node:vm'
-import { transformSync } from 'esbuild'
 import { createElement } from 'react'
-import { chapterWord, COVER_SCENES, coverScene, deckOwnsKey, largeScale, mountedSlides, presenterKey, quoteSize, rulerAt, shiftOf, skyClass, slideNotes, slideSeed, slideTitle, trendArea, trendLine, type KeyHop } from '../src/components/chat/visual/deck.ts'
-import * as deckMath from '../src/components/chat/visual/deck.ts'
-import { t } from '../src/i18n/index.ts'
+import { ACROSS, chapterWord, deckOwnsKey, figureSize, FITS, formOf, mountedSlides, pointSize, presenterKey, quoteSize, rulerAt, runsAcross, shiftOf, slideNotes, slideSeed, slideTitle, titleSize, trendArea, trendLine, type KeyHop } from '../src/components/chat/visual/deck.ts'
+import type { Slide } from '../src/components/chat/visual/types.ts'
 import { html, load } from './support/render.ts'
 import { cpuNow } from '../../server/test/support/wait.ts'
 
 /*
- * The slides: only the slide on screen and its neighbours are mounted, so forty open at once; the wash lags behind
- * the ink; every cover has its own watercolour; the keys are the deck's from anywhere in it but a field or something
- * that scrolls by itself (a drawn arrow of its bar included); the speaker notes are seen only large; and each design
- * has its art (what each hands to its parts here; what the parts draw, in ui/test/laminas-arte.test.ts).
+ * A deck's rules (components/chat/visual/deck.ts) and the deck as it is drawn (chat/Deck.tsx): how each slide is composed
+ * and how large its words are, only the slide on screen and its neighbours mounted, so forty open at once; the coast lags
+ * behind the ink; the keys are the deck's from anywhere in it but a field or something that scrolls by itself (a drawn
+ * arrow of its bar included); and the speaker notes are seen only large. What each design draws: laminas-arte.test.ts.
  */
-
-type El = { type: unknown; props: Record<string, any> }
-function all(node: unknown, out: El[] = []): El[] {
-  if (Array.isArray(node)) for (const n of node) all(n, out)
-  else if (node && typeof node === 'object' && 'type' in node) {
-    out.push(node as El)
-    all((node as El).props?.children, out)
-  }
-  return out
-}
-const textOf = (node: unknown): string => (typeof node === 'string' || typeof node === 'number' ? String(node) : Array.isArray(node) ? node.map(textOf).join('') : node && typeof node === 'object' && 'props' in node ? textOf((node as El).props.children) : '')
-
-/** A TSX module as it is, with React's drawing replaced: an element is { type, props }; `open` turns every false state true. */
-function vmLoad(file: string, deps: Record<string, unknown>, o: { open?: boolean; globals?: Record<string, unknown> } = {}) {
-  const react = {
-    Children: { toArray: (x: unknown) => [x].flat().filter((c) => c !== null && c !== undefined && c !== false) },
-    memo: (f: unknown) => f,
-    useMemo: (f: () => unknown) => f(),
-    useState: (v: unknown) => [typeof v === 'function' ? (v as () => unknown)() : o.open && v === false ? true : v, () => {}],
-    useRef: (current: unknown) => ({ current }),
-    useContext: () => undefined,
-    useEffect: () => {},
-    useLayoutEffect: () => {},
-    useImperativeHandle: () => {},
-    useId: () => 'id',
-  }
-  const jsx = (type: unknown, props: Record<string, any>) => ({ type, props })
-  const module = { exports: {} as Record<string, any> }
-  const code = transformSync(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), { loader: 'tsx', format: 'cjs', jsx: 'automatic' }).code
-  const require = (name: string) => (name === 'react' ? react : name === 'react/jsx-runtime' ? { jsx, jsxs: jsx, Fragment: 'Fragment' } : (deps[name] ?? {}))
-  runInNewContext(code, { module, exports: module.exports, require, ...o.globals })
-  return module.exports
-}
 
 // ── The arithmetic: components/chat/visual/deck.ts ──────────────────────────────────────────────────────────────────
 
@@ -72,18 +35,52 @@ test('while she slides, a slide is as far from the middle as it is: one to each 
   assert.equal(shiftOf(10, 0, 3), 0, 'a strip with no width yet')
 })
 
-test('every cover has its own watercolour, always the same one, from its title', () => {
-  const a = coverScene('Ventas de otoño')
-  assert.deepEqual(coverScene('Ventas de otoño'), a)
-  assert.deepEqual(coverScene('  ventas de OTOÑO '), a, 'the same title, however it is written')
-  const titles = ['El faro que vuelve', 'Ventas de otoño', 'Plan de viaje', 'Presupuesto 2027', 'La torre', 'Notas del puerto', 'Fareros', 'Mareas']
-  const seen = titles.map(coverScene)
-  for (const c of seen) {
-    assert.ok(COVER_SCENES.includes(c.scene))
-    assert.ok(Number.isInteger(c.seed) && c.seed >= 0 && c.seed < 997)
-  }
-  assert.ok(new Set(seen.map((c) => c.scene)).size >= 3, 'not one scene for all')
-  assert.ok(new Set(seen.map((c) => c.seed)).size === titles.length, 'each its own seed')
+test('a slide is composed by what it holds: a picture takes half of the sheet or all of it, a list stands beside its title, a table under it', () => {
+  const form = (slide: object) => formOf(slide as Slide)
+  assert.equal(form({ layout: 'title', title: 'Un año' }), 'alone')
+  assert.equal(form({ layout: 'title', title: 'Un año', image: 'img_a' }), 'whole')
+  for (const layout of ['section', 'quote', 'callout', 'closing']) assert.equal(form({ layout, title: 'x' }), 'alone', layout)
+  assert.deepEqual([form({ layout: 'bullets', title: 'x', bullets: ['a'] }), form({ layout: 'bullets', title: 'x', bullets: ['a'], image: 'img_a' })], ['page', 'half'])
+  // A picture alone is the sheet; with points to read it leaves them half; shown whole, it stands beside its words.
+  assert.deepEqual([form({ layout: 'image', image: 'img_a' }), form({ layout: 'image', image: 'img_a', bullets: ['a'] }), form({ layout: 'image', image: 'img_a', fit: 'contain', bullets: ['a'] })], ['whole', 'half', 'beside'])
+  assert.deepEqual([form({ layout: 'split', title: 'x', image: 'img_a' }), form({ layout: 'split', title: 'x', chart: { type: 'bar' } })], ['half', 'beside'])
+  for (const layout of ['agenda', 'timeline', 'choice']) assert.deepEqual([form({ layout, title: 'x' }), form({ layout }), form({ layout, title: '  ' })], ['beside', 'page', 'page'], `${layout}: with no title there is nothing to stand beside`)
+  // What is as tall as it is wide wants the whole height; a plan that runs across, the whole width.
+  assert.deepEqual(['gauge', 'radar', 'quadrant', 'bar', 'line'].map((type) => form({ layout: 'chart', title: 'x', chart: { type } })), ['beside', 'beside', 'beside', 'page', 'page'])
+  const plan = (n: number, style?: string) => form({ layout: 'steps', title: 'x', style, items: Array.from({ length: n }, () => ({ title: 'y' })) })
+  assert.deepEqual([plan(4, 'track'), plan(ACROSS + 1, 'track'), plan(4, 'numbered')], ['page', 'beside', 'beside'])
+  assert.deepEqual([runsAcross({ style: 'track', items: [1] }), runsAcross({ style: 'track' }), runsAcross({ style: 'track', items: [1, 2] })], [false, false, true])
+  for (const layout of ['metric', 'table', 'comparison', 'cards', 'columns', 'versus', 'links']) assert.equal(form({ layout, title: 'x' }), 'page', layout)
+  assert.equal(form({ layout: 'noon' }), 'page', 'a design nobody knows is a page')
+})
+
+test('a gallery stands beside its title when its pictures come out larger there than in the band under it', () => {
+  const gallery = (...shapes: [number, number][]) => formOf({ layout: 'gallery', title: 'Las casas', images: shapes.map((px, i) => ({ image: `img_${i}`, px })) } as unknown as Slide)
+  assert.equal(gallery([1600, 900], [1600, 900], [1600, 900]), 'page', 'three wide ones in a row')
+  assert.equal(gallery([900, 1600]), 'beside', 'a tall one by itself')
+  assert.equal(formOf({ layout: 'gallery', title: 'x', images: [] } as unknown as Slide), 'page')
+})
+
+test('words are written by how many there are: a long title smaller, a few short points large, a page of them at the sheet\'s letter', () => {
+  assert.deepEqual(['x'.repeat(36), 'x'.repeat(37), 'x'.repeat(65), 'x'.repeat(111), `  ${'x'.repeat(36)}  `].map(titleSize), [undefined, 'm', 'l', 'xl', undefined])
+  assert.equal(pointSize(['Una', 'Dos', 'Tres']), 'l')
+  assert.equal(pointSize(['Una', 'x'.repeat(71)]), 'm')
+  assert.equal(pointSize(['a', 'b', 'c', 'd', 'e']), 'm')
+  assert.equal(pointSize(['a', 'b', 'c', 'd', 'e', 'f']), undefined)
+  assert.equal(pointSize(['x'.repeat(200), 'x'.repeat(200)]), undefined)
+})
+
+test('figures are as large as the longest of them lets a line of them be; four that would come out small stand two and two', () => {
+  assert.deepEqual(figureSize(['771']), { across: 1, size: 6.4 })
+  assert.deepEqual(figureSize(['5', '8', '9']), { across: 3, size: 3.8 })
+  const long = figureSize(['1.234.567,89 €', '12', '3'])
+  assert.ok(long.across === 3 && long.size < 3.8, 'the longest decides for all of them')
+  assert.equal(figureSize(['771', '8,9', '63 %', '117,30 €']).across, 2)
+  assert.deepEqual(figureSize(['1', '2', '3', '4']), { across: 4, size: 3 })
+  assert.equal(figureSize(['1', '2', '3', '4', '5']).across, 3)
+  // Beside something else there is less room for them, and they never weigh more than it.
+  assert.deepEqual(figureSize(['21', '9,3', '7'], { width: 16, most: 2.4 }), { across: 2, size: 2.4 })
+  assert.deepEqual([...FITS], [...FITS].sort((a, b) => b - a), 'the largest is tried first')
 })
 
 test('what a slide says aloud, and its notes: text only, cut at 600, nothing when there is none', () => {
@@ -131,11 +128,6 @@ test('a chapter\'s number is a numeral up to three characters and a word of its 
   assert.equal(chapterWord('éééé'), true, 'by characters, not by bytes')
 })
 
-test('the scenes that lay the sea under the light are the ones a sheet keeps apart (dawn and dusk); the others have nothing to keep apart', () => {
-  assert.deepEqual(COVER_SCENES.map((scene) => skyClass(scene, 'slide-cover-wash')), COVER_SCENES.map((scene) => (scene === 'dawn' || scene === 'dusk' ? 'slide-cover-wash slide-apart' : 'slide-cover-wash')))
-  assert.equal(skyClass('night', 'x'), 'x', 'a scene a sheet never uses is left alone')
-})
-
 test('the deck\'s keys: from anywhere in it, a drawn arrow of its bar included; never a field\'s, never what scrolls by itself', () => {
   const plain: KeyHop = { field: false, scrollsX: false, scrollsY: false }
   const wide: KeyHop = { field: false, scrollsX: true, scrollsY: false }
@@ -157,8 +149,7 @@ test('the deck\'s keys: from anywhere in it, a drawn arrow of its bar included; 
   assert.deepEqual(['f', 'F', 'n', 'N', 'x'].map(presenterKey), ['screen', 'screen', 'notes', 'notes', undefined])
 })
 
-test('seen large, a chart grows with the slide; a pointer on the ruler stands for a slide', () => {
-  assert.deepEqual([largeScale(360), largeScale(720), largeScale(1080), largeScale(2400), largeScale(Number.NaN)], [1, 1, 1.5, 1.6, 1])
+test('a pointer on the ruler stands for a slide', () => {
   assert.deepEqual([rulerAt(0, 200, 24), rulerAt(200, 200, 24), rulerAt(100, 200, 24), rulerAt(-10, 200, 24), rulerAt(500, 200, 24), rulerAt(50, 0, 24), rulerAt(5, 200, 1)], [0, 23, 12, 0, 23, 0, 0])
 })
 
@@ -188,68 +179,4 @@ test('forty slides open at once: three sheets at most are drawn, the rest are em
   const few = html(createElement(Deck as never, { label: 'Pocas' }, slides(4)))
   assert.deepEqual([...few.matchAll(/aria-label="(Ir a la diapositiva \d)"/g)].map((m) => m[1]), ['Ir a la diapositiva 1', 'Ir a la diapositiva 2', 'Ir a la diapositiva 3', 'Ir a la diapositiva 4'])
   assert.equal((few.match(/aria-current="step"/g) ?? []).length, 1)
-})
-
-// ── The art of each design: chat/Slides.tsx ─────────────────────────────────────────────────────────────────────────
-
-/** Slides.tsx as it is, with the parts it hands things to as plain names: what it asks of each is read off its tree. */
-function slidesLoad() {
-  const parts = Object.fromEntries(['Agenda', 'Bullets', 'Cards', 'Column', 'Figures', 'Kicker', 'Line', 'VersusPanel'].map((n) => [n, n]))
-  return vmLoad('chat/Slides.tsx', {
-    '../ui/Safe.tsx': { Safe: 'Safe' },
-    '../art/Wash.tsx': { Wash: 'Wash' },
-    '../art/ControlArt.tsx': { ControlArt: 'ControlArt' },
-    './SlideArt.tsx': { Horizon: 'Horizon', SlideMark: 'SlideMark' },
-    './SlideParts.tsx': parts,
-    './Outline.tsx': { Track: 'Track' },
-    '../components/chat/visual/deck.ts': deckMath,
-    '../components/chat/visual/read.ts': { isImageId: (v: unknown) => typeof v === 'string' && v.startsWith('img_'), choiceState: () => undefined },
-    '../i18n/index.ts': { t },
-  })
-}
-
-test('each design has its art: a cover\'s own watercolour, a chapter\'s sky, a closing\'s horizon, the figures and the agenda\'s place', () => {
-  const { SlideBlock } = slidesLoad()
-  const draw = (slide: unknown) => all(SlideBlock({ slide, locale: 'es', piece: () => null }))
-  const cover = draw({ layout: 'title', title: 'El faro que vuelve' }).find((e) => e.type === 'Wash')!
-  assert.deepEqual([cover.props.scene, cover.props.seed, cover.props.className], [coverScene('El faro que vuelve').scene, coverScene('El faro que vuelve').seed, skyClass(coverScene('El faro que vuelve').scene, 'slide-cover-wash')])
-  assert.notDeepEqual(draw({ layout: 'title', title: 'Presupuesto 2027' }).find((e) => e.type === 'Wash')!.props, cover.props, 'another deck, another watercolour')
-  assert.ok(!draw({ layout: 'title', title: 'Con foto', image: 'img_abc' }).some((e) => e.type === 'Wash'), 'a cover with its picture has the picture')
-  // A chapter's number: a numeral for «1» and a word (set above the title) for «Parte II».
-  const numberOf = (number: string) => draw({ layout: 'section', title: 'El plan', number }).find((e) => e.type === 'p' && String(e.props.className).startsWith('slide-number'))!
-  assert.deepEqual([numberOf('1').props.className, numberOf('Parte II').props.className], ['slide-number', 'slide-number word'])
-  assert.equal(textOf(numberOf('Parte II')), 'Parte II', 'whole')
-  // A chapter has its own sky, from its own title, softly behind; a closing, the wash from below and the horizon over it.
-  const chapter = draw({ layout: 'section', title: 'El plan', number: '1' }).find((e) => e.type === 'Wash')!
-  assert.deepEqual([chapter.props.scene, chapter.props.seed, chapter.props.className], [coverScene('El plan').scene, coverScene('El plan').seed, skyClass(coverScene('El plan').scene, 'slide-chapter-wash')])
-  const end = draw({ layout: 'closing', title: 'Gracias', bullets: [] })
-  const closing = end.find((e) => e.type === 'Wash')!
-  assert.deepEqual([closing.props.scene, closing.props.className], ['still', 'slide-low'])
-  assert.equal(end.find((e) => e.type === 'Horizon')!.props.seed, coverScene('Gracias').seed, 'its horizon is its own, and always the same')
-  // The figures and the agenda are handed what they draw; the trend\'s own drawing is proved where it is drawn.
-  const metrics = [{ label: 'Gasto', value: 980, trend: [3, 5, 4, 8] }, { label: 'Ahorro', value: 120 }]
-  const figures = draw({ layout: 'metric', metrics }).find((e) => e.type === 'Figures')!
-  assert.deepEqual([figures.props.metrics, figures.props.locale, figures.props.compact], [metrics, 'es', undefined])
-  const agenda = draw({ layout: 'agenda', items: ['Antes', 'Ahora', 'Después'], current: 1 }).find((e) => e.type === 'Agenda')!
-  assert.deepEqual([agenda.props.items, agenda.props.current], [['Antes', 'Ahora', 'Después'], 1])
-  // A plan is the board's: numbered as it says, a checklist, or a track that runs across when it fits.
-  const plan = (style?: string) => draw({ layout: 'steps', title: 'Plan', style, items: [{ title: 'Uno', status: 'done' }, { title: 'Dos' }] }).find((e) => e.type === 'Track')!.props
-  assert.deepEqual([plan().chart.style, plan('numbered').chart.style, plan('checklist').chart.style, plan('track').chart.style], ['numbered', 'numbered', 'checklist', 'checklist'])
-  assert.deepEqual([plan('track').across, plan('checklist').across], [true, false])
-  assert.deepEqual(plan().chart.items.map((it: { title: string }) => it.title), ['Uno', 'Dos'])
-  // The notes are never on the slide itself.
-  assert.ok(!draw({ layout: 'bullets', title: 'x', bullets: ['a'], notes: 'Nota secreta' }).some((e) => textOf(e).includes('Nota secreta')))
-})
-
-test('a quote is between its own drawn marks, the words in between, and set smaller when it is long', () => {
-  const { SlideBlock } = slidesLoad()
-  const quote = (text: string) => all(SlideBlock({ slide: { layout: 'quote', quote: text, author: 'Dicho de la isla', role: 'Refrán' }, locale: 'es', piece: () => null })).find((e) => e.type === 'blockquote')!
-  const short = quote('Quien no ha subido al Teide no ha visto Canarias.')
-  const inside = [short.props.children].flat()
-  assert.deepEqual([inside[0].props.name, inside[1], inside[2].props.name], ['quoteOpen', 'Quien no ha subido al Teide no ha visto Canarias.', 'quoteClose'], 'the open mark, her words, the close mark')
-  assert.equal(short.props['data-size'], undefined)
-  assert.equal(quote('Una frase mucho más larga. '.repeat(6)).props['data-size'], 'l')
-  assert.equal(quote('Un párrafo entero. '.repeat(20)).props['data-size'], 'xl')
-  const by = all(SlideBlock({ slide: { layout: 'quote', quote: 'x', author: 'Ana', role: 'Faro' }, locale: 'es', piece: () => null })).filter((e) => e.type === 'span')
-  assert.deepEqual(by.map((e) => e.props.children), ['Ana', 'Faro'], 'who said it, and what she is')
 })

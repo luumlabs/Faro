@@ -4,61 +4,59 @@ import { choiceOnly, isVaultOption, protectsConversation, vaultReviewRequired } 
 import { ownWords } from '../api/failed.ts'
 import { useLink } from '../api/link.ts'
 import { haptic } from '../api/platform.ts'
-import { sendMessage, useStore, type Message } from '../api/store.ts'
+import { useStore, type Message } from '../api/store.ts'
 import { ControlArt } from '../art/ControlArt.tsx'
-import { Wash } from '../art/Wash.tsx'
+import { SheetCoast } from '../art/SheetCoast.tsx'
+import { litTone } from '../art/slide-art.ts'
 import { placeOf } from '../components/chat/visual/album.ts'
-import { chapterWord, coverScene, quoteSize, skyClass, type CoverScene } from '../components/chat/visual/deck.ts'
+import { chapterWord, formOf, quoteSize, runsAcross, slideSeed, titleSize } from '../components/chat/visual/deck.ts'
+import { drawn } from '../components/chat/visual/plot.ts'
 import { choiceState, galleryImages, galleryMode, isImageId, linkCards } from '../components/chat/visual/read.ts'
-import type { Chart, Slide, StepsChart, Tone } from '../components/chat/visual/types.ts'
+import type { Chart, Slide, StepsChart } from '../components/chat/visual/types.ts'
 import { t } from '../i18n/index.ts'
 import { Safe } from '../ui/Safe.tsx'
 import { useVisualMessage } from './context.ts'
 import { Gallery } from './Album.tsx'
-import { LinkCards } from './Links.tsx'
+import { SheetLinks } from './Links.tsx'
 import { Track } from './Outline.tsx'
 import { Picture } from './Picture.tsx'
-import { Horizon, SlideMark } from './SlideArt.tsx'
-import { Agenda, Bullets, Cards, Column, Figures, Kicker, Line, VersusPanel } from './SlideParts.tsx'
+import { PlotContext } from './plot/context.ts'
+import { useSay } from './say.ts'
+import { useSheet } from './sheet.ts'
+import { SlideMark } from './SlideArt.tsx'
+import { Agenda, Bullets, Cards, Column, Figures, Kicker, Line, Take, VersusPanel } from './SlideParts.tsx'
 import { PictureViewer } from './Viewer.tsx'
 
 /*
- * The slides of a deck (show_slides), each on its sheet: a cover, a section, points, two columns, a picture, a quote,
- * figures, a chart or a table, an agenda, a split editorial panel, cards, steps, versus, a callout, a gallery, links,
+ * The slides of a deck (show_slides), each on its sheet: a cover, a chapter, points, two columns, a picture, a quote,
+ * figures, a chart or a table, an agenda, a split editorial panel, cards, steps, versus, a statement, a gallery, links,
  * a question she can answer in place (with options or her own words), and a closing. The deck that holds them and lets
- * her pass from one to the next is chat/Deck.tsx; their look, styles/deck.css; the parts they are made of,
- * chat/SlideParts.tsx; and the hand that draws their marks, art/slide-art.ts.
+ * her pass from one to the next is chat/Deck.tsx; how each is composed, components/chat/visual/deck.ts `formOf`; their
+ * look, styles/deck.css; the parts they are made of, chat/SlideParts.tsx; and what they are drawn with, art/.
  *
- * A slide is a sheet of the notebook, not a template: paper, a wash that belongs to what it says, the title in serif,
- * hairlines and brushes where a box would be, and marks drawn by hand where a badge or an icon would be.
+ * Every sheet of a deck is the same size and has its title in the same place, so passing from one to the next moves
+ * nothing but what they say. A chart, a picture or a table takes the room the words leave; what does not fit is written
+ * a little smaller before the sheet grows (chat/sheet.ts). Faro's own coast is the art of the deck: at dusk on its
+ * cover, at night on its chapters, and the morning after on its closing (art/SheetCoast.tsx).
  *
  * Everything on a slide comes from outside this app's own code: it is plain text (React text nodes, never HTML), its
  * only pictures are the conversation's own by their id, and a slide that breaks on a shape nobody expected is an
  * empty sheet, not a broken deck. Its speaker notes are never drawn here: only the deck seen large shows them.
  */
 
-/** Watercolour wash scene for a callout's semantic tone. */
-function calloutScene(tone: Tone | undefined): CoverScene {
-  if (tone === 'accent' || tone === 'warning') return 'dawn'
-  if (tone === 'bad') return 'dusk'
-  if (tone === 'good') return 'tide'
-  return 'still'
-}
-
 /**
- * A slide's picture: one of the conversation's, seen large with a tap. With `natural` the print takes the picture's own
- * shape (`--shape`, once it is loaded), so that a picture shown whole sits in its paper margin and nothing else: no flat
- * band above and below it.
+ * A slide's picture: one of the conversation's, seen large with a tap. It fills the place it is given, to its edges;
+ * `whole`: it is shown entire instead, with its own shape (`--shape`, once it is loaded).
  */
-function Photo({ image, caption, natural = false }: { image: unknown; caption?: string; natural?: boolean }) {
+function Photo({ image, caption, whole = false }: { image: unknown; caption?: string; whole?: boolean }) {
   const [open, setOpen] = useState(false)
   const [shape, setShape] = useState<number>()
   const place = useRef<HTMLDivElement>(null)
   if (!isImageId(image)) return null
   const picture = { id: image, caption }
   return (
-    <div ref={place} className="slide-photo" style={natural && shape ? ({ '--shape': String(placeOf(shape)) } as CSSProperties) : undefined}>
-      <Picture image={picture} onOpen={() => setOpen(true)} onShape={natural ? setShape : undefined} />
+    <div ref={place} className={whole ? 'slide-print' : 'slide-photo'} style={whole && shape ? ({ '--shape': String(placeOf(shape)) } as CSSProperties) : undefined}>
+      <Picture image={picture} onOpen={() => setOpen(true)} onShape={whole ? setShape : undefined} />
       {open && <PictureViewer images={[picture]} tile={() => place.current?.querySelector('.pic')} onClose={() => setOpen(false)} />}
     </div>
   )
@@ -71,6 +69,7 @@ interface ChoiceOption {
   recommended?: boolean
 }
 
+/** Words that were private are remembered as an answer with nothing in it: never what they said. */
 type LocalReply = { kind: 'option' | 'text'; value: string }
 
 /**
@@ -136,23 +135,15 @@ export function sharesAnswers(slides: readonly Slide[], i: number): boolean {
 }
 
 /**
- * A question as an editorial slide: watercolour paper wash, crisp ink option cards (carrying both label and detail,
- * with a soft brush highlight on the recommended option), and a discreet line right below so she can also answer in
- * her own words — either answering the linked `ask_person` question or replying straight into the conversation.
+ * A question as a slide: the question on one side and, on the other, its options one under another (each with its detail,
+ * and a brush of light under the one that is recommended) and a line where she can answer in her own words instead,
+ * whether it answers the linked `ask_person` question or goes straight into the conversation.
  */
 function ChoiceBlock({ slide, twin }: { slide: Extract<Slide, { layout: 'choice' }>; twin: boolean }) {
   const message = useVisualMessage()
   const ask = useStore((s) => (slide.ask && Array.isArray(s?.asks) ? s.asks.find((a) => a.id === slide.ask) : undefined))
   const owed = !!ask && pendingNow(ask)
-  const directConversationId = (message as { conversationId?: string } | undefined)?.conversationId
-  const conversationId = useStore((s) => {
-    if (directConversationId) return directConversationId
-    if (!message?.id || !s?.messages || typeof s.messages !== 'object') return undefined
-    for (const [cid, list] of Object.entries(s.messages)) {
-      if (Array.isArray(list) && list.some((m) => m.id === message.id)) return cid
-    }
-    return undefined
-  })
+  const conversationId = message?.conversationId
   const conversationLocked = useStore((s) => !!conversationId && Array.isArray(s?.asks) && s.asks.some((a) => protectsConversation(a, conversationId)))
   const saved = choiceState(slide)
   const slideOpts: ChoiceOption[] = Array.isArray(slide.options) ? slide.options.filter((o) => !!o && typeof o.label === 'string') : []
@@ -170,6 +161,7 @@ function ChoiceBlock({ slide, twin }: { slide: Extract<Slide, { layout: 'choice'
   const [error, setError] = useState('')
   const [asWritten, setAsWritten] = useState(false)
   const inFlight = useRef(false)
+  const say = useSay()
   // An answer travels to the Mac (her question's card, or a message that is not held as the composer's is): it goes
   // only on a link that is confirmed (api/link.ts). Until then she can read the slide and write; its answers wait.
   const live = useLink() === 'live'
@@ -206,7 +198,6 @@ function ChoiceBlock({ slide, twin }: { slide: Extract<Slide, { layout: 'choice'
   const options = [...source.filter((o) => o.recommended), ...source.filter((o) => !o.recommended)].slice(0, 4)
   const question = (slide.ask && ask?.question) || slide.title
   const why = slide.ask && ask ? ask.why : slide.subtitle
-  const cover = coverScene(question || 'choice')
 
   // Fail-closed before the canonical ask hydrates: honour vault option hints on the slide and keep free text closed
   // until the hydrated ask confirms neither `vaultReviewRequired` nor `choiceOnly`.
@@ -234,7 +225,9 @@ function ChoiceBlock({ slide, twin }: { slide: Extract<Slide, { layout: 'choice'
             ? t('visual.respondiste', { text: freeAnswer })
             : chosenLabel
               ? t('chat.elegisteLabel', { label: chosenLabel })
-              : ''
+              : localReply
+                ? t('visual.respondida')
+                : ''
 
   const directInteractive = !slide.ask && !!conversationId && !conversationLocked && !localReply && !spoken
   const canAnswer = !review && !localReply && (slide.ask ? openAsk : directInteractive)
@@ -260,8 +253,7 @@ function ChoiceBlock({ slide, twin }: { slide: Extract<Slide, { layout: 'choice'
         await answerAsk(slide.ask, { option: o.id! })
         recordReply({ kind: 'option', value: o.label })
       } else if (conversationId) {
-        const ok = await sendMessage(conversationId, { text: o.label, images: [] })
-        if (ok === false) throw new Error(t('chat.noPudeResponder'))
+        await say(conversationId, o.label, true)
         recordReply({ kind: 'option', value: o.label })
       }
       void haptic('success')
@@ -290,9 +282,8 @@ function ChoiceBlock({ slide, twin }: { slide: Extract<Slide, { layout: 'choice'
         await answerAsk(slide.ask, plain ? { text: clean, plain: true } : { text: clean })
         recordReply({ kind: 'text', value: clean })
       } else if (conversationId) {
-        const ok = await sendMessage(conversationId, { text: clean, images: [] })
-        if (ok === false) throw new Error(t('chat.noPudeResponder'))
-        recordReply({ kind: 'text', value: clean })
+        const went = await say(conversationId, clean)
+        if (went !== 'held') recordReply({ kind: 'text', value: went === 'sent' ? clean : '' })
       }
       setFreeText('')
       void haptic('success')
@@ -310,13 +301,10 @@ function ChoiceBlock({ slide, twin }: { slide: Extract<Slide, { layout: 'choice'
   const hasChosen = options.some(isChosen)
 
   return (
-    <>
-      <Wash scene="dawn" seed={cover.seed} className={skyClass('dawn', 'slide-choice-wash')} />
-      {/* A question of hers shown here is its own card: while it waits for her, «Te toca» (chat/Needs.tsx) finds it by this mark. */}
-      <div className={`vis-choice slide-choice${busy ? ' busy' : ''}`} data-needs={owed ? `ask:${slide.ask}` : undefined} tabIndex={owed ? -1 : undefined}>
-        <Kicker>{t('visual.tuEleccion')}</Kicker>
-        <h3 className="slide-title">{question}</h3>
-        {why && <p className="slide-sub">{why}</p>}
+    // A question of hers shown here is its own card: while it waits for her, «Te toca» (chat/Needs.tsx) finds it by this mark.
+    <div className={`slide-body vis-choice slide-choice${busy ? ' busy' : ''}`} data-needs={owed ? `ask:${slide.ask}` : undefined} tabIndex={owed ? -1 : undefined}>
+      <Head kicker={<Kicker lit={canAnswer}>{t('visual.tuEleccion')}</Kicker>} title={question} sub={why} />
+      <div className="slide-rest">
         {review ? (
           <p className="vis-sub">{t('choiceCard.vaultOpenFullReview')}</p>
         ) : (
@@ -408,281 +396,241 @@ function ChoiceBlock({ slide, twin }: { slide: Extract<Slide, { layout: 'choice'
           </p>
         )}
       </div>
-    </>
+    </div>
   )
 }
 
-/**
- * One slide, on its sheet. A cover carries a wash of watercolour, or its picture; a slide with a picture sets it
- * beside its words on a wide sheet and over them on a narrow one (deck.css). The letter is sized in `em`, so the
- * same slide reads larger when the deck is seen large.
- *
- * A slide that carries a chart, a table, a timeline or a comparison draws it as a piece of a board does: `piece` is
- * the board's own drawing of it (chat/Visual.tsx), handed in so that the two files do not import each other.
- */
-export function SlideBlock({ slide, locale, piece, twin = false }: { slide: Slide; locale: string; piece: (chart: Chart) => ReactNode; twin?: boolean }) {
-  const s = slide as Slide & Record<string, unknown>
-  const title = typeof s.title === 'string' ? s.title : ''
-  const sub = typeof s.subtitle === 'string' ? s.subtitle : ''
-  const head = (
-    <>
-      {title && <h3 className="slide-title">{title}</h3>}
+/** The words that name a slide: what is over its title, its title and what is under it. */
+function Head({ kicker, title, sub }: { kicker?: ReactNode; title?: string; sub?: string }) {
+  if (!kicker && !title && !sub) return null
+  return (
+    <header className="slide-head">
+      {kicker}
+      {title && (
+        <h3 className="slide-title" data-size={titleSize(title)}>
+          {title}
+        </h3>
+      )}
       {sub && <p className="slide-sub">{sub}</p>}
-    </>
+    </header>
   )
-  const pictured = slide.layout !== 'image' && slide.layout !== 'split' && 'image' in slide && isImageId(slide.image)
-  let body: ReactNode = null
+}
+
+/** What a sheet holds, by its places (styles/deck.css puts each of them where the slide's form has it). */
+interface Places {
+  /** Behind the words: Faro's coast. */
+  sky?: ReactNode
+  /** A picture to the edges of the sheet, or of half of it. */
+  photo?: ReactNode
+  kicker?: ReactNode
+  /** Under the title, when what the slide is about stands at its side: the words that go with it. */
+  aside?: ReactNode
+  /** What the slide is about. */
+  rest?: ReactNode
+  /** It takes the room the words leave, and draws itself to fit it: a chart, a picture, a gallery. */
+  fills?: boolean
+  /** What it comes to. */
+  take?: ReactNode
+  /** The last line: whose it is, where it comes from, a caption. */
+  by?: ReactNode
+}
+
+const objects = <T,>(items: unknown, has: (x: T) => boolean): T[] => (Array.isArray(items) ? (items as T[]).filter((x) => !!x && typeof x === 'object' && has(x)) : [])
+
+/** What is drawn but reads as a list: figures, and pairs of values one under another. They take what they need, as words do. */
+const LISTED = new Set<Chart['type']>(['kpi', 'range', 'dumbbell'])
+
+/** Whether a chart is drawn to the room it is given. */
+function fillsRoom(chart: Chart): boolean {
+  try {
+    return drawn(chart) && !LISTED.has(chart.type)
+  } catch {
+    return false
+  }
+}
+
+type Shown = Exclude<Slide, { layout: 'choice' }>
+
+const words = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+
+/** What a sheet is called: its own title or, without one, that of the only chart it holds. */
+const titleOf = (slide: Shown): string => words(slide.title) || ('chart' in slide && slide.layout !== 'split' && slide.chart ? words(slide.chart.title) : '')
+
+/** What goes where on a slide. `piece`: a board's own drawing of a chart. */
+function placesOf(slide: Shown, locale: string, piece: (chart: Chart) => ReactNode): Places {
+  const title = titleOf(slide)
+  /** A chart does not say again what the sheet is already called. */
+  const drawing = (chart: Chart) => piece(words(chart.title) === title ? { ...chart, title: undefined } : chart)
   switch (slide.layout) {
-    case 'choice':
-      body = <ChoiceBlock slide={slide} twin={twin} />
-      break
-    case 'title': {
-      // Its own watercolour, from its title: every deck has one, and always the same. By night the cover gives light.
-      const cover = coverScene(title)
-      body = (
-        <>
-          {!pictured && <Wash scene={cover.scene} seed={cover.seed} size="large" glow className={skyClass(cover.scene, 'slide-cover-wash')} />}
-          <div className="slide-words">
-            {slide.kicker && <Kicker>{slide.kicker}</Kicker>}
-            {head}
-            {slide.byline && <p className="slide-by">{slide.byline}</p>}
-          </div>
-          <Photo image={slide.image} />
-        </>
-      )
-      break
-    }
-    case 'section': {
-      // A chapter page: its number, its title with the brush of light under it, and a wash of its own behind, softly.
-      const chapter = coverScene(title)
-      body = (
-        <>
-          <Wash scene={chapter.scene} seed={chapter.seed} size="large" glow className={skyClass(chapter.scene, 'slide-chapter-wash')} />
-          {slide.number && <p className={chapterWord(slide.number) ? 'slide-number word' : 'slide-number'}>{slide.number}</p>}
-          {head}
-        </>
-      )
-      break
-    }
+    case 'title':
+      return {
+        sky: !isImageId(slide.image) && <SheetCoast hour="dusk" seed={slideSeed(title)} />,
+        photo: <Photo image={slide.image} />,
+        kicker: slide.kicker && <Kicker>{slide.kicker}</Kicker>,
+        by: slide.byline,
+      }
+    case 'section':
+      return {
+        sky: <SheetCoast hour="night" seed={slideSeed(title)} />,
+        kicker: slide.number && <p className={chapterWord(slide.number) ? 'slide-number word' : 'slide-number'}>{slide.number}</p>,
+      }
+    case 'closing':
+      return { sky: <SheetCoast hour="dawn" seed={slideSeed(title)} />, rest: <Bullets bullets={slide.bullets} />, by: slide.contact }
     case 'bullets':
-    case 'closing': {
-      const end = coverScene(title)
-      body = (
-        <>
-          <div className="slide-words">
-            {head}
-            <Bullets bullets={slide.bullets} />
-            {slide.layout === 'closing' && slide.contact && <p className="slide-by slide-contact">{slide.contact}</p>}
-          </div>
-          {slide.layout === 'bullets' && <Photo image={slide.image} />}
-          {/* The closing: a still wash rising from below and the horizon over it, the cover's quiet end. */}
-          {slide.layout === 'closing' && (
-            <>
-              <Wash scene="still" seed={end.seed} className="slide-low" />
-              <Horizon seed={end.seed} />
-            </>
-          )}
-        </>
-      )
-      break
-    }
+      return { photo: <Photo image={slide.image} />, rest: <Bullets bullets={slide.bullets} sized /> }
     case 'columns':
-      body = (
-        <>
-          {head}
-          <div className="vis-columns">
+      return {
+        rest: (
+          <div className="slide-columns">
             <Column column={slide.left} />
             <Column column={slide.right} />
           </div>
-        </>
-      )
-      break
+        ),
+      }
     case 'image':
-      body = (
-        <>
-          {head}
-          <Photo image={slide.image} caption={slide.caption} natural={slide.fit === 'contain'} />
-          {slide.caption && <p className="slide-by">{slide.caption}</p>}
-          <Bullets bullets={slide.bullets} />
-        </>
-      )
-      break
+      return slide.fit === 'contain'
+        ? { rest: <Photo image={slide.image} caption={slide.caption} whole />, fills: true, aside: <Bullets bullets={slide.bullets} />, by: slide.caption }
+        : { photo: <Photo image={slide.image} caption={slide.caption} />, rest: <Bullets bullets={slide.bullets} sized />, by: slide.caption }
     case 'quote':
-      body = (
-        <>
-          {head}
-          {/* Her quotation marks are drawn, not typed: two pairs of brush strokes in light under the ink. */}
+      return {
+        rest: (
+          // Her quotation marks are drawn, not typed.
           <blockquote className="slide-quote" data-size={quoteSize(slide.quote)}>
             <ControlArt name="quoteOpen" className="slide-qmark slide-qopen" />
             {slide.quote}
             <ControlArt name="quoteClose" className="slide-qmark slide-qclose" />
           </blockquote>
-          {(slide.author || slide.role) && (
-            <p className="slide-by slide-author">
-              {slide.author && <span>{slide.author}</span>}
-              {slide.role && <span className="slide-role">{slide.role}</span>}
-            </p>
-          )}
-        </>
-      )
-      break
+        ),
+        by: (slide.author || slide.role) && (
+          <>
+            {slide.author && <span className="slide-author">{slide.author}</span>}
+            {slide.role && <span className="slide-role">{slide.role}</span>}
+          </>
+        ),
+      }
     case 'metric':
-      body = (
-        <>
-          {head}
-          <Figures metrics={slide.metrics} locale={locale} />
-          {slide.caption && <p className="slide-by">{slide.caption}</p>}
-        </>
-      )
-      break
+      return { rest: <Figures metrics={slide.metrics} locale={locale} />, by: slide.caption }
     case 'chart':
     case 'table':
     case 'timeline':
     case 'comparison':
-      body = (
-        <>
-          {head}
-          {slide.chart && typeof slide.chart === 'object' && piece(slide.chart)}
-          {slide.takeaway && <p className="vis-take">{slide.takeaway}</p>}
-        </>
-      )
-      break
+      return { rest: slide.chart && typeof slide.chart === 'object' && drawing(slide.chart), fills: fillsRoom(slide.chart), take: slide.takeaway }
     case 'agenda':
-      body = (
-        <>
-          {head}
-          <Agenda items={slide.items} current={slide.current} />
-        </>
-      )
-      break
+      return { rest: <Agenda items={slide.items} current={slide.current} /> }
     case 'split': {
-      const media = 'chart' in slide && slide.chart && typeof slide.chart === 'object' ? piece(slide.chart) : 'image' in slide ? <Photo image={slide.image} caption={slide.caption} /> : null
-      body = (
-        <div className="slide-split" data-side={slide.side ?? 'right'}>
-          <div className="slide-split-copy">
-            {head}
-            {slide.text && (
-              <p className="slide-split-text">
-                <Line text={slide.text} />
-              </p>
-            )}
-            <Figures metrics={slide.metrics} locale={locale} compact />
-            <Bullets bullets={slide.bullets} />
-            {slide.takeaway && <p className="vis-take">{slide.takeaway}</p>}
-          </div>
-          <div className="slide-split-media">
-            {media}
-            {slide.caption && <p className="slide-by">{slide.caption}</p>}
-          </div>
-        </div>
-      )
-      break
-    }
-    case 'cards': {
-      const items = Array.isArray(slide.items) ? slide.items.filter((c) => !!c && typeof c === 'object' && typeof c.title === 'string') : []
-      body = (
+      const chart = 'chart' in slide && slide.chart && typeof slide.chart === 'object' ? slide.chart : undefined
+      const beside = (
         <>
-          {head}
-          <Cards items={items} locale={locale} />
-          {slide.takeaway && <p className="vis-take">{slide.takeaway}</p>}
-        </>
-      )
-      break
-    }
-    case 'steps': {
-      const items = Array.isArray(slide.items) ? slide.items.filter((it) => !!it && typeof it === 'object' && typeof it.title === 'string') : []
-      // A slide's plan is the plan a board draws (chat/Outline.tsx), in the slide's letter: numbered, or a list of what
-      // is done and what is not. A «track» is that list running across the sheet when all of its stops fit in a line
-      // of the box it stands in (styles/deck.css measures it), and down it otherwise.
-      const plan: StepsChart = { type: 'steps', style: slide.style === 'checklist' || slide.style === 'track' ? 'checklist' : 'numbered', items }
-      body = (
-        <>
-          {head}
-          <div className="slide-steps-box">
-            <Track chart={plan} locale={locale} across={slide.style === 'track'} />
-          </div>
-          {slide.takeaway && <p className="vis-take">{slide.takeaway}</p>}
-        </>
-      )
-      break
-    }
-    case 'versus':
-      body = (
-        <>
-          {head}
-          <div className="slide-versus">
-            <VersusPanel side={slide.left} index={0} />
-            <div className="slide-versus-mid" aria-hidden="true">
-              <span>{t('visual.vs')}</span>
-            </div>
-            <VersusPanel side={slide.right} index={1} />
-          </div>
-          {slide.verdict && (
-            <p className="vis-take slide-versus-verdict">
-              <Line text={slide.verdict} />
+          {slide.text && (
+            <p className="slide-text">
+              <Line text={slide.text} />
             </p>
           )}
+          <Figures metrics={slide.metrics} locale={locale} beside={BESIDE} />
+          <Bullets bullets={slide.bullets} />
         </>
       )
-      break
-    case 'callout': {
-      const tone = slide.tone ?? 'neutral'
-      body = (
-        <>
-          <Wash scene={calloutScene(slide.tone)} seed={coverScene(title || slide.body || 'callout').seed} className={skyClass(calloutScene(slide.tone), 'slide-callout-wash')} />
-          <div className="slide-callout-frame" data-tone={tone}>
-            {slide.kicker && <Kicker tone={slide.tone} washed>{slide.kicker}</Kicker>}
-            {head}
+      const said = { take: slide.takeaway, by: slide.caption }
+      return chart ? { rest: drawing(chart), fills: fillsRoom(chart), aside: beside, ...said } : { photo: 'image' in slide && <Photo image={slide.image} caption={slide.caption} />, rest: beside, ...said }
+    }
+    case 'cards':
+      return { rest: <Cards items={objects(slide.items, (c) => typeof c.title === 'string')} locale={locale} />, take: slide.takeaway }
+    case 'steps': {
+      // A slide's plan is the plan a board draws (chat/Outline.tsx), in the slide's letter: numbered, or a list of what
+      // is done and what is not. A «track» is that list running across the sheet, when its stops fit in one line of it.
+      const plan: StepsChart = { type: 'steps', style: slide.style === 'checklist' || slide.style === 'track' ? 'checklist' : 'numbered', items: objects(slide.items, (it) => typeof it.title === 'string') }
+      return { rest: <Track chart={plan} locale={locale} across={runsAcross(slide)} />, take: slide.takeaway }
+    }
+    case 'versus':
+      return {
+        rest: (
+          <div className="slide-versus">
+            <VersusPanel side={slide.left} index={0} />
+            <span className="slide-versus-mid" aria-hidden="true">
+              {t('visual.vs')}
+            </span>
+            <VersusPanel side={slide.right} index={1} />
+          </div>
+        ),
+        take: slide.verdict && <Line text={slide.verdict} />,
+      }
+    case 'callout':
+      return {
+        kicker: slide.kicker && <Kicker lit={litTone(slide.tone)}>{slide.kicker}</Kicker>,
+        rest: (
+          <>
             {slide.body && (
-              <p className="slide-callout-body">
+              <p className="slide-body-text">
                 <Line text={slide.body} />
               </p>
             )}
-            <Figures metrics={slide.metrics} locale={locale} compact />
+            <Figures metrics={slide.metrics} locale={locale} beside={UNDER} />
             <Bullets bullets={slide.bullets} />
-            {slide.source && <p className="slide-by slide-source">{slide.source}</p>}
-          </div>
-        </>
-      )
-      break
-    }
+          </>
+        ),
+        by: slide.source,
+      }
     case 'gallery': {
-      const imgs = galleryImages(slide.images)
-      const mode = galleryMode(slide.mode)
-      body = (
-        <>
-          {head}
-          {imgs.length > 0 && <Gallery images={imgs} mode={mode} over={slide.over === true} label={title || t('chat.galeria')} sheet />}
-          {slide.caption && <p className="slide-by">{slide.caption}</p>}
-          {slide.takeaway && <p className="vis-take">{slide.takeaway}</p>}
-        </>
-      )
-      break
+      const images = galleryImages(slide.images)
+      return { rest: images.length > 0 && <Gallery images={images} mode={galleryMode(slide.mode)} over={slide.over === true} label={title || t('chat.galeria')} sheet />, fills: true, take: slide.takeaway, by: slide.caption }
     }
     case 'links': {
       const cards = linkCards(slide.items)
-      body = (
-        <>
-          {head}
-          {cards.length > 0 && <LinkCards items={cards} label={title || t('chat.enlaces')} />}
-          {slide.caption && <p className="slide-by">{slide.caption}</p>}
-          {slide.takeaway && <p className="vis-take">{slide.takeaway}</p>}
-        </>
-      )
-      break
+      return { rest: cards.length > 0 && <SheetLinks items={cards} label={title || t('chat.enlaces')} />, take: slide.takeaway, by: slide.caption }
     }
     default:
-      body = head
+      return {}
   }
+}
+
+/** What the figures of a slide have, in letters of the sheet: in the column beside a chart, or under a statement. */
+const BESIDE = { width: 13, most: 2.4 }
+const UNDER = { width: 26, most: 2.8 }
+
+/**
+ * One slide, on its sheet. A slide that carries a chart, a table, a timeline or a comparison draws it as a piece of a
+ * board does: `piece` is the board's own drawing of it (chat/Visual.tsx), handed in so that the two files do not import
+ * each other.
+ */
+export function SlideBlock({ slide, locale, piece, twin = false }: { slide: Slide; locale: string; piece: (chart: Chart) => ReactNode; twin?: boolean }) {
+  const [sheet, env] = useSheet()
+  const form = formOf(slide)
   return (
     <article
-      className={`slide${pictured ? ' pictured' : ''}`}
+      ref={sheet}
+      className="slide"
       data-layout={slide.layout}
-      data-fit={slide.layout === 'image' ? slide.fit : undefined}
+      data-form={form}
+      data-side={slide.layout === 'split' ? (slide.side ?? 'right') : undefined}
       data-tone={slide.layout === 'callout' ? (slide.tone ?? 'neutral') : undefined}
+      data-night={form === 'whole' || slide.layout === 'section' ? '' : undefined}
     >
       {/* A slide that breaks on a shape nobody expected is an empty sheet: the ones around it go on. */}
-      <Safe>{body}</Safe>
+      <Safe>
+        <PlotContext value={env}>{slide.layout === 'choice' ? <ChoiceBlock slide={slide} twin={twin} /> : <Laid slide={slide} locale={locale} piece={piece} />}</PlotContext>
+      </Safe>
     </article>
+  )
+}
+
+/** The words and the drawings of a slide, each in its place. */
+function Laid({ slide, locale, piece }: { slide: Shown; locale: string; piece: (chart: Chart) => ReactNode }) {
+  const at = placesOf(slide, locale, piece)
+  return (
+    <>
+      {at.sky && <div className="slide-sky">{at.sky}</div>}
+      {at.photo}
+      <div className="slide-body">
+        <Head kicker={at.kicker} title={titleOf(slide)} sub={words(slide.subtitle)} />
+        {at.rest && (
+          <div className="slide-rest" data-fills={at.fills ? '' : undefined}>
+            {at.rest}
+          </div>
+        )}
+        {at.aside && <div className="slide-aside">{at.aside}</div>}
+        {at.take && <Take>{at.take}</Take>}
+        {at.by && <p className="slide-by">{at.by}</p>}
+      </div>
+    </>
   )
 }

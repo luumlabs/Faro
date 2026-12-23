@@ -25,12 +25,13 @@ export function keyPending(request: ProtonKeyRequest | undefined, conversationId
 
 /**
  * The request the conversation shows after an answer or an event: another conversation's is not this one's, an older
- * word about the same form never undoes a newer one, and one that closed does not open again.
+ * word about the same form never undoes a newer one, one that closed does not open again, and neither does the one
+ * before it (an answer read just before the next was asked for).
  */
 export function mergeKeyRequest(current: ProtonKeyRequest | undefined, incoming: unknown, conversationId: string): ProtonKeyRequest | undefined {
   const next = readProtonKeyRequest(incoming)
   if (!next || next.conversationId !== conversationId) return current
-  if (current && current.id === next.id && (Date.parse(current.updatedAt) > Date.parse(next.updatedAt) || (current.status !== 'pending' && next.status === 'pending'))) return current
+  if (current && (current.id === next.id ? Date.parse(current.updatedAt) > Date.parse(next.updatedAt) || (current.status !== 'pending' && next.status === 'pending') : Date.parse(current.createdAt) > Date.parse(next.createdAt))) return current
   return next
 }
 
@@ -43,7 +44,7 @@ export function keyOutcome(answer: unknown, expected: ProtonKeyRequest): KeyOutc
 }
 
 /** The same, for a request that failed. From the iPhone a save carries her Face ID: cancelled, nothing was sent. */
-export function keyFailure(status: number | undefined, errorName?: string): KeyOutcome {
+export function keyFailure(status: number | undefined, errorName?: string): Exclude<KeyOutcome, 'saved'> {
   if (errorName === 'FaceIdError') return 'unproven'
   return status === 422 || status === 400 ? 'missing' : status === 409 || status === 404 || status === 403 ? 'gone' : 'failed'
 }

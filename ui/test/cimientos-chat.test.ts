@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { transformSync } from 'esbuild'
 import * as geometry from '../src/components/chat/visual/geometry.ts'
@@ -239,31 +239,18 @@ test('the web is drawn on its spokes: each series reaches as far as its layout s
 
 // ── What a chart knows of where it is: chat/plot/context.ts, chat/Deck.tsx, chat/plot/Large.tsx ──────────────────────
 
-const deckDeps = (Large: unknown, PlotContext: unknown = { name: 'PlotContext' }) => ({
+const deckDeps = (Large: unknown) => ({
   '../components/chat/carousel.ts': { DOTS_MAX: 10, pageAt: () => 0, pageForKey: () => undefined },
   '../components/chat/visual/deck.ts': deckMath,
   '../components/explore/motion.ts': { fresh: () => false, stillNow: () => true },
   '../i18n/index.ts': { t: (k: string) => k },
   './context.ts': { VisualContext: { name: 'VisualContext' } },
-  './plot/context.ts': { PlotContext, IN_DECK },
   './plot/Large.tsx': { Large, openFromButton: (open: () => void) => open },
 })
 
 test('a chart knows the place it is drawn in: the conversation by default, a deck on a slide, large over the window', () => {
   assert.deepEqual([IN_CHAT.where, IN_DECK.where, IN_LARGE.where], ['chat', 'deck', 'large'])
   for (const env of [IN_CHAT, IN_DECK, IN_LARGE]) assert.deepEqual([env.fresh, env.scale], [false, 1], 'nothing draws itself in, or larger, yet')
-  const PlotContext = { name: 'PlotContext' }
-  const { exports } = load('chat/Deck.tsx', deckDeps(function Large() {}, PlotContext))
-  const deck = exports.Deck({ label: 'Plan', children: ['uno', 'dos'] }) as El
-  const strip = deck.props.children[0] as El
-  const pages = all((strip.type as (p: unknown) => unknown)(strip.props)).filter((e) => e.props.className === 'deck-page')
-  assert.equal(pages.length, 2)
-  for (const [i, page] of pages.entries()) {
-    const inner = page.props.children as El
-    assert.equal(inner.type, PlotContext, 'every slide is drawn inside the deck\'s place')
-    assert.equal(inner.props.value, IN_DECK)
-    assert.equal(inner.props.children, ['uno', 'dos'][i])
-  }
 })
 
 test('a deck seen large is the large view holding the same strip: focus on the deck, its own layout, closed by its cross', () => {
@@ -328,31 +315,6 @@ test('the large view: behind it out of reach, the focus on what it holds, Esc on
 
 // ── The slides, apart from the board: chat/Slides.tsx and chat/Visual.tsx ──────────────────────────────────────────
 
-test('a slide that carries a chart draws it as a piece of the board; the slides that carry none never ask for one', () => {
-  const { exports } = load('chat/Slides.tsx', {
-    '../ui/Safe.tsx': { Safe: 'Safe' },
-    '../art/Wash.tsx': { Wash: 'Wash' },
-    '../components/chat/visual/deck.ts': deckMath,
-    '../components/chat/visual/read.ts': { isImageId: () => false, bulletLines: () => [], boldParts: (t: string) => [{ text: t }], choiceState: () => undefined },
-    '../i18n/index.ts': { t: (k: string) => k },
-  })
-  const asked: unknown[] = []
-  const piece = (chart: unknown) => (asked.push(chart), { type: 'Piece', props: { chart } })
-  for (const layout of ['chart', 'table', 'timeline', 'comparison'] as const) {
-    const chart = { type: 'bar', labels: ['a'], series: [{ name: 'x', values: [1] }] }
-    const sheet = exports.SlideBlock({ slide: { layout, title: 'Gasto', chart, takeaway: 'Baja.' }, locale: 'es', piece }) as El
-    assert.deepEqual([sheet.type, sheet.props.className, sheet.props['data-layout']], ['article', 'slide', layout])
-    const els = all(sheet)
-    assert.equal(els.filter((e) => e.type === 'Piece' && e.props.chart === chart).length, 1, layout)
-    assert.ok(els.some((e) => e.props.className === 'vis-take' && e.props.children === 'Baja.'))
-  }
-  assert.equal(asked.length, 4)
-  exports.SlideBlock({ slide: { layout: 'chart', title: 'Rota', chart: 'no es una gráfica' }, locale: 'es', piece })
-  exports.SlideBlock({ slide: { layout: 'title', title: 'Portada' }, locale: 'es', piece })
-  exports.SlideBlock({ slide: { layout: 'quote', quote: 'Algo' }, locale: 'es', piece })
-  assert.equal(asked.length, 4)
-})
-
 test('a deck\'s slides get the board\'s own piece, in the visual\'s language', () => {
   const { exports } = load('chat/Visual.tsx', {
     '../components/chat/visual/read.ts': { readVisual: (v: unknown) => v, typeset: (v: unknown) => v },
@@ -394,30 +356,48 @@ test('the width is measured before the first paint, in whole pixels, again whene
     }
   }
   const { exports, effects, sets } = load('explore/useWidth.ts', {}, { globals: { ResizeObserver } })
-  const [ref, width] = exports.useWidth()
-  assert.equal(width, 0, 'nothing is drawn before it is measured')
+  const [ref, width, height] = exports.useWidth()
+  assert.deepEqual([width, height], [0, 0], 'nothing is drawn before it is measured')
   let w = 343.8
-  const box = { getBoundingClientRect: () => ({ width: w }) }
+  const box = { getBoundingClientRect: () => ({ width: w, height: 210.6 }) }
   ref.current = box
   const cleanup = effects[0]!() as () => void
-  assert.deepEqual(sets, [343])
+  assert.deepEqual(sets, [343, 0], 'as tall as what is drawn in it: its height says nothing')
   assert.deepEqual(observed, [box])
   w = 720.2
   resized!()
   w = -3
   resized!()
-  assert.deepEqual(sets, [343, 720, 0])
+  assert.deepEqual(sets, [343, 0, 720, 0, 0, 0])
   cleanup()
   assert.equal(disconnected, 1)
+  // Where its place gives it a height of its own, that is measured as well.
+  const tall = load('explore/useWidth.ts', {}, { globals: { ResizeObserver } })
+  const [ref3] = tall.exports.useWidth(true)
+  w = 540
+  ref3.current = box
+  tall.effects[0]!()
+  assert.deepEqual(tall.sets, [540, 210])
   // Without ResizeObserver (an old WebKit), it is measured once.
   const old = load('explore/useWidth.ts', {}, { globals: {} })
   const [ref2] = old.exports.useWidth()
   ref2.current = box
   assert.equal(old.effects[0]!(), undefined)
-  assert.deepEqual(old.sets, [0])
+  assert.deepEqual(old.sets, [540, 0])
 })
 
 // ── The three sheets of the visuals, in the order they were written ─────────────────────────────────────────────────
+
+test('a property registered with a type means one thing in the whole app, so only one sheet uses its name', () => {
+  const styles = new URL('../src/styles/', import.meta.url)
+  const sheets = readdirSync(styles).filter((f) => f.endsWith('.css')).map((f) => ({ f, css: readFileSync(new URL(f, styles), 'utf8') }))
+  const registered = sheets.flatMap(({ f, css }) => [...css.matchAll(/@property\s+(--[\w-]+)/g)].map((m) => ({ f, name: m[1]! })))
+  assert.ok(registered.length > 0)
+  for (const { f, name } of registered) {
+    const uses = sheets.filter(({ css }) => new RegExp(`${name}(?![\\w-])`).test(css)).map((s) => s.f)
+    assert.deepEqual(uses, [f], `${name}: elsewhere it would stop meaning what that sheet gives it`)
+  }
+})
 
 /** The stylesheets in the order the app first imports them, as its modules are evaluated (depth first, in order). */
 function sheetsInOrder(entry: string): string[] {

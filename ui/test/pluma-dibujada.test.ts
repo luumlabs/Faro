@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { exchange, openChat } from './support/chat-page.ts'
+import { FakeEvent } from './support/dom.ts'
 
 const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')
 const css = read('styles/chat.css').replace(/\/\*[\s\S]*?\*\//g, '')
@@ -38,4 +40,19 @@ test('the composer is a pill for a single line and keeps full-size controls as t
   assert.match(css, /\.composer \.round-gap \{\s*min-width: 44px;\s*min-height: 44px;/)
   assert.match(block(css, '.composer textarea'), /padding: 10px 8px 11px;/)
   assert.match(css, /\.composer \.round,\n\.composer \.round-gap \{\n\s*width: 40px;\n\s*height: 40px;/)
+})
+
+test('the field is as tall as its words, also when the window changes under a draft', async (t) => {
+  assert.match(block(css, '.composer textarea'), /field-sizing: content;/)
+  assert.equal(css.match(/field-sizing/g)?.length, 1, 'on every device, by one rule')
+  // Where the browser does not do it by itself (none does here), it is measured.
+  const chat = await openChat(t, [{ id: 'cnv_faro', title: 'Faro', main: true, said: exchange('a', 2) }])
+  const field = chat.$('textarea')
+  let tall = 64
+  Object.defineProperty(field, 'scrollHeight', { configurable: true, get: () => tall })
+  await chat.draft('Un borrador que ocupa tres líneas')
+  assert.equal(field.style.height, '64px')
+  tall = 41
+  window.dispatchEvent(new FakeEvent('resize') as unknown as Event)
+  assert.equal(field.style.height, '41px', 'wider, it needs two')
 })

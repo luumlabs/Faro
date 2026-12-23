@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { hasLearned, left, readLearned, rested, TALK_QUOTES, talkWords, touched } from '../src/components/learned.ts'
+import { exchange, openChat } from './support/chat-page.ts'
 
 /*
  * Asked for: when the Bitácora says Faro learned something about you, resting the pointer on it or touching it
@@ -63,7 +64,7 @@ test('the words go to the chat in front at once, or wait for the chat to come to
   assert.match(store, /return c && Date\.now\(\) - c\.at < 30_000 \? c\.text : undefined/)
 })
 
-test('the Bitácora’s «Aprendí…» and the note «Aprendí algo de ti» open it; an open bubble holds the notes', () => {
+test('the Bitácora’s «Aprendí…» and the note «Aprendí algo de ti» open it', () => {
   const page = read('views/Bitacora.tsx')
   assert.match(page, /\{d\.parts\?\.length \? \(\n\s+<Learned ids=\{d\.parts\}>/)
   const store = read('api/store.ts')
@@ -71,14 +72,58 @@ test('the Bitácora’s «Aprendí…» and the note «Aprendí algo de ti» ope
   assert.match(store, /toast\(tx\('store\.aprendiAlgoDeTi'\), [^\n]*, 'memory', typeof e\.item\.id === 'string' && \(e\.item\.detail\?\.learned > 0 \|\| e\.item\.detail\?\.profile === true\) \? \[e\.item\.id\] : undefined\)/)
   const notices = read('ui/Notices.tsx')
   assert.match(notices, /n\.learned\?\.length \? \(\n\s+<Learned key=\{n\.id\} ids=\{n\.learned\} className="notice-learned" onOpen=\{setReading\}>/)
-  assert.match(notices, /useEffect\(\(\) => \{\n    holdToasts\(reading\)\n    return \(\) => holdToasts\(false\)\n  \}, \[reading\]\)/)
-  assert.match(notices, /if \(!toasts\.length \|\| reading\) return/)
   for (const lang of ['es', 'en']) assert.match(read(`i18n/${lang}/ui.ts`), /\n  hablarDeEsto: '[^']+',\n  loQueAprendi: '[^']+',/, lang)
   assert.match(read('i18n/en/ui.ts'), /hablarDeEsto: 'Talk about it'/)
   // In «He hecho» the bubble's own lines are not that list's rows, and it floats over what comes after.
   const css = read('styles/bitacora.css')
   assert.match(css, /\.learned-list li,\n\.done \.learned-list li \{\n  display: block;/)
   assert.match(css, /\.bt-body > :has\(\.learned-bubble\) \{\n  position: relative;\n  z-index: 5;/)
+})
+
+test('each note goes at its own time, whatever comes after it; while the bubble of one is open, none goes', async (t) => {
+  // Before the page is taken away, which waits for the real time.
+  t.after(() => t.mock.timers.reset())
+  const chat = await openChat(t, [{ id: 'cnv_faro', title: 'Faro', main: true, said: exchange('a', 2) }])
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const pass = async (ms: number) => {
+    t.mock.timers.tick(ms)
+    // The page takes a few turns to draw what came of it.
+    for (let turn = 0; turn < 4; turn++) await new Promise((next) => setImmediate(next))
+  }
+  const note = (kind: string, title: string) => {
+    void chat.hears({ type: 'activity', item: { id: `act_${title}`, kind, title, detail: kind === 'memory' ? { learned: 1 } : undefined } })
+    return pass(0)
+  }
+  const notes = () => chat.$$('.notice').map((n) => `${chat.words(n).split(' ').at(-1)}${n.classList.contains('is-leaving') ? ', leaving' : ''}`)
+
+  await note('plugin', 'Mareas')
+  await pass(3000)
+  await note('plugin', 'Trenes')
+  await pass(1500)
+  assert.deepEqual(notes(), ['Mareas, leaving', 'Trenes'], 'the first has had its four seconds and a half')
+  await pass(320)
+  assert.deepEqual(notes(), ['Trenes'])
+  await pass(2680)
+  assert.deepEqual(notes(), ['Trenes, leaving'])
+  await pass(320)
+  assert.deepEqual(notes(), [])
+
+  await note('memory', 'Café')
+  await note('plugin', 'Mareas')
+  await pass(4000)
+  const touch = () => {
+    void chat.press(chat.$('.learned-line'))
+    return pass(0)
+  }
+  await touch()
+  await pass(60_000)
+  assert.deepEqual(notes(), ['Café', 'Mareas'], 'she is reading what was learned')
+  await touch()
+  await pass(1499)
+  assert.deepEqual(notes(), ['Café', 'Mareas'], 'closed, they give her a moment')
+  await pass(1)
+  await pass(320)
+  assert.deepEqual(notes(), [])
 })
 
 test('Esc closes the bubble and is spent there: a card holding the keys does not also take it as «No» (A112)', async () => {

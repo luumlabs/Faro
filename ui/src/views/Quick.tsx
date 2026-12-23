@@ -15,6 +15,7 @@ import { Lighthouse } from '../art/Lighthouse.tsx'
 import { useFollowEnd } from '../chat/follow.ts'
 import { useConnectorNames, useNow, useSteady } from '../chat/hooks.ts'
 import { Prose } from '../chat/Prose.tsx'
+import { useSeen } from '../chat/seen.ts'
 import { pendingHandoff } from '../components/chat/steps.ts'
 import { withDictation, type ChatMessage, type VoicePhase } from '../components/chat/turn.ts'
 import type { LineNow } from '../components/chat/work.ts'
@@ -145,6 +146,8 @@ export function Quick() {
   const cid = turn?.conversationId
   const sentAt = turn?.at ?? 0
   const running = useStore((s) => (cid ? cid in s.running : false))
+  // What it answers here, she reads here.
+  useSeen(cid, conn === 'online')
   const working = useStore(s => !!turn && s.conn === 'online' && turn.conversationId in s.running &&
     quickOwnsRun(s.messages[turn.conversationId] ?? [], turn.requestId))
   const keepVisible = sending || working

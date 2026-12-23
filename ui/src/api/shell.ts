@@ -10,6 +10,7 @@ import { startPresence } from './presence.ts'
 import { startRepaintOnReturn } from './repaint.ts'
 import { startStatusTap } from './status-tap.ts'
 import { refreshSettings, requestConversation, useStore } from './store.ts'
+import { followTextSize } from './text-size.ts'
 import { applyTheme } from './theme.ts'
 import { H24 } from '../fmt.ts'
 
@@ -33,20 +34,15 @@ export function startShell() {
     else if (device === 'Android') void import('@capacitor/app').then(({ App }) => startBack(App)).catch(() => undefined)
     // WebKit shows pressed states on touch only when a touch listener exists; the same touch wakes the haptics.
     document.addEventListener('touchstart', warmHaptics, { passive: true })
+    // Android's web view follows the system's text size by itself.
+    if (device !== 'Android') followTextSize()
     // Subtle, native Taptic feedback across controls on iPhone when the handler did not already fire its own haptic.
     document.addEventListener('click', (e) => {
       const target = e.target as Element | null
       const el = target?.closest?.('button:not(:disabled), [role="switch"], input[type="checkbox"], summary')
       if (!el) return
-      if (
-        el.matches(
-          '.work-line, .sheet-item, .aj-entry, .aj-go, .aj-word, .aj-model, [role="switch"], input[type="checkbox"], summary',
-        )
-      ) {
-        hapticIfQuiet('selection')
-      } else if (el.matches('.bt-more, .answer-act, .idea, .to-end, .btn, .aj-do, .corner, .who, .sheet-ren, .sheet-del')) {
-        hapticIfQuiet('soft')
-      }
+      if (el.matches('.work-line, .sheet-item, .aj-entry, .aj-go, .aj-word, .aj-model, [role="switch"], input[type="checkbox"], summary')) hapticIfQuiet('selection')
+      else if (el.matches('.bt-more, .answer-act, .idea, .to-end, .btn, .aj-do, .corner, .who, .sheet-ren, .sheet-del')) hapticIfQuiet('soft')
     })
     // The status bar follows the paper: dark text by day, light at night.
     void import('@capacitor/status-bar')

@@ -1,19 +1,18 @@
-import { useId, type CSSProperties } from 'react'
-import { areaPaths, toneWash, type WashName } from '../art/slide-art.ts'
-import { Wash } from '../art/Wash.tsx'
+import { useId, type CSSProperties, type ReactNode } from 'react'
+import { areaPaths, litTone } from '../art/slide-art.ts'
 import { deltaText, deltaTone, kpiValue } from '../components/chat/visual/data.ts'
-import { slideSeed, trendArea } from '../components/chat/visual/deck.ts'
+import { figureSize, pointSize, slideSeed, trendArea } from '../components/chat/visual/deck.ts'
 import { boldParts, bulletLines } from '../components/chat/visual/read.ts'
-import type { SlideCard, SlideColumn, SlideMetric, Tone, VersusSide } from '../components/chat/visual/types.ts'
+import type { SlideCard, SlideColumn, SlideMetric, VersusSide } from '../components/chat/visual/types.ts'
 import { t } from '../i18n/index.ts'
 import { Blot, SlideMark } from './SlideArt.tsx'
 
 /*
  * The parts a slide is made of (chat/Slides.tsx lays them out; styles/deck.css dresses them; art/slide-art.ts is the
- * hand that draws their marks): a line with its bold words, points, a word set apart on its wash, the figures with
- * their small painted trend, the agenda as a thread, the two sides of a comparison, and the cards of a menu. A plan's
- * steps are the board's own (chat/Outline.tsx). None of them is a box: a hairline, a brush of wash, a blot under a
- * word, or air, tells one thing from another.
+ * hand that draws their marks): a line with its bold words, points, a word set apart, the figures with their small
+ * painted trend, the agenda as a thread, the two sides of a comparison, and the cards of a menu. A plan's steps are the
+ * board's own (chat/Outline.tsx). None of them is a box: a hairline, a brush of light under a word, or air, tells one
+ * thing from another.
  */
 
 /** A line of a slide: plain text, with its **bold** runs set in bold. */
@@ -25,11 +24,12 @@ export function Line({ text }: { text: string }) {
   )
 }
 
-export function Bullets({ bullets }: { bullets: unknown }) {
+/** Points. `sized`: they are what the slide is about, so the fewer they are the larger they are written. */
+export function Bullets({ bullets, sized = false }: { bullets: unknown; sized?: boolean }) {
   const lines = bulletLines(bullets)
   if (!lines.length) return null
   return (
-    <ul className="vis-bullets">
+    <ul className="vis-bullets" data-size={sized ? pointSize(bullets) : undefined}>
       {lines.map((l, i) => (
         // `--i`: its place, for the points that arrive one by one on a slide seen large (deck.css).
         <li key={i} className={l.depth ? 'sub' : undefined} style={{ '--i': i } as CSSProperties}>
@@ -40,27 +40,21 @@ export function Bullets({ bullets }: { bullets: unknown }) {
   )
 }
 
-/**
- * A word set apart (a badge, a kicker, a step's state): in serif italics, on the wash its tone asks for. Never a pill, a
- * chip or a capital: the word stays in ink and the wash is only what is under it.
- */
-export function Tag({ children, wash, className }: { children: string; wash?: WashName; className?: string }) {
+/** A word set apart (a badge, a kicker): in serif italics, never a pill, a chip or a capital. `lit`: it asks for a look, on the lamp's light. */
+export function Tag({ children, lit = false }: { children: string; lit?: boolean }) {
   return (
-    <span className={className ? `slide-tag ${className}` : 'slide-tag'}>
-      <Blot wash={wash} seed={slideSeed(children)} />
+    <span className="slide-tag">
+      {lit && <Blot seed={slideSeed(children)} />}
       <span className="slide-tag-word">{children}</span>
     </span>
   )
 }
 
-/**
- * The line above a title (a cover's, a callout's): a word in serif italics. A callout's is `washed`: on the wash of its
- * tone, or on sand when it has none, so that what asks for a look is seen to.
- */
-export function Kicker({ children, tone, washed = false }: { children: string; tone?: Tone; washed?: boolean }) {
+/** The word above a title. */
+export function Kicker({ children, lit = false }: { children: string; lit?: boolean }) {
   return (
     <p className="slide-kicker">
-      <Tag wash={washed ? (toneWash(tone) ?? 'sand') : undefined}>{children}</Tag>
+      <Tag lit={lit}>{children}</Tag>
     </p>
   )
 }
@@ -70,9 +64,9 @@ const TREND = { w: 96, h: 30 } as const
 
 /**
  * The small line of a figure, painted: the water under it with its rim and the pigment that settled low in it, the line
- * in ink and the dot where it ends. The water thins out at its two ends (a brush: the same stops as `--brush`, drawn
- * inside the drawing because a CSS mask on an SVG element is not reliable in WebKit), so it has no hard edge where the
- * line begins. Nothing without two numbers.
+ * in ink and the lamp's light where it stands now. The water thins out at its two ends (a brush: the same stops as
+ * `--brush`, drawn inside the drawing because a CSS mask on an SVG element is not reliable in WebKit), so it has no hard
+ * edge where the line begins. Nothing without two numbers.
  */
 function Trend({ metric, line, locale }: { metric: SlideMetric; line: NonNullable<ReturnType<typeof trendArea>>; locale: string }) {
   const fade = useId().replace(/[^a-zA-Z0-9]/g, '')
@@ -102,22 +96,27 @@ function Trend({ metric, line, locale }: { metric: SlideMetric; line: NonNullabl
         <path className="t-area" d={line.area} />
       )}
       <path className="t-line" d={line.d} />
-      <circle className="t-end" cx={line.end.x} cy={line.end.y} r="2.1" />
+      <circle className="t-end" cx={line.end.x} cy={line.end.y} r="2.4" />
     </svg>
   )
 }
 
 /**
- * Figures: each a large serif number with its label under it and, when it has them, its change and its painted trend
- * after the label. No boxes: on a wide sheet they stand side by side with air between them, on a narrow one one under
- * the other with a hairline. Every figure of a line has the same rows (deck.css): a change that one has and another
- * does not is room under the label, never a label pushed down.
+ * Figures: each a large serif number with its label under it and, when it has them, its change and its painted trend.
+ * No boxes: on a wide sheet they stand side by side with air between them, as large as the longest of them allows
+ * (`figureSize`); on a narrow one, one under the other with a hairline. Every figure of a line has the same rows
+ * (deck.css): a change that one has and another does not is room under the label, never a label pushed down.
+ * `beside`: they go with something else (a chart, a statement), in the width it leaves them.
  */
-export function Figures({ metrics, locale, compact = false }: { metrics: unknown; locale: string; compact?: boolean }) {
+export function Figures({ metrics, locale, beside }: { metrics: unknown; locale: string; beside?: { width: number; most: number } }) {
   const list = Array.isArray(metrics) ? (metrics as SlideMetric[]).filter((m) => !!m && typeof m === 'object' && (typeof m.value === 'number' || typeof m.value === 'string')) : []
   if (!list.length) return null
+  const values = list.map((m) => kpiValue(m, locale))
+  const { size, across } = figureSize(values, beside)
+  // One by itself, or four two and two, have room at their side: their small line is drawn there, and larger.
+  const lines = !beside && across < 3 && list.length !== 2 ? 'beside' : undefined
   return (
-    <dl className={compact ? 'slide-figures compact' : 'slide-figures'} data-n={Math.min(list.length, 4)}>
+    <dl className={beside ? 'slide-figures compact' : 'slide-figures'} data-n={list.length} data-lines={lines} style={{ '--figure': `${size}em`, '--across': across } as CSSProperties}>
       {list.map((m, i) => {
         // `data-trend`: it has its small line, which on a narrow sheet stands at the side and takes room from the words.
         const line = trendArea(m.trend, TREND.w, TREND.h)
@@ -125,7 +124,7 @@ export function Figures({ metrics, locale, compact = false }: { metrics: unknown
           <div key={i} className="slide-figure" data-trend={line ? '' : undefined} style={{ '--i': i } as CSSProperties}>
             <dt>{typeof m.label === 'string' ? m.label : ''}</dt>
             <dd className="slide-figure-v">
-              <span className="slide-figure-value">{kpiValue(m, locale)}</span>
+              <span className="slide-figure-value">{values[i]}</span>
             </dd>
             {m.delta !== undefined && (
               <dd className="slide-figure-change">
@@ -145,7 +144,7 @@ export function Agenda({ items, current }: { items: unknown; current?: number })
   const list = Array.isArray(items) ? items : []
   const at = typeof current === 'number' ? current : -1
   return (
-    <ol className="slide-agenda">
+    <ol className="slide-agenda" data-many={list.length > 6 ? '' : undefined}>
       {list.map((it, i) => (
         // Where she is: a lit dot and a brush of light under it, not a colour.
         <li key={i} aria-current={at === i ? 'step' : undefined} data-where={at < 0 ? 'plain' : i < at ? 'past' : i === at ? 'here' : 'next'} style={{ '--i': i } as CSSProperties}>
@@ -157,12 +156,11 @@ export function Agenda({ items, current }: { items: unknown; current?: number })
   )
 }
 
-/** One side of a comparison: its badge, its name, its figure and its points. The one that is recommended sits on a wash of light. */
+/** One side of a comparison: its badge, its name, its figure and its points. The one that is recommended has the brush of light under its name. */
 export function VersusPanel({ side, index }: { side: VersusSide | undefined; index: number }) {
   if (!side) return null
   return (
     <section className={side.highlight ? 'slide-versus-side highlight' : 'slide-versus-side'} style={{ '--i': index } as CSSProperties}>
-      {side.highlight && <Wash scene="still" seed={slideSeed(side.heading)} className="slide-versus-wash" />}
       {side.badge && (
         <p className="slide-versus-badge">
           <Tag>{side.badge}</Tag>
@@ -185,17 +183,17 @@ export function Cards({ items, locale }: { items: SlideCard[]; locale: string })
   return (
     <ul className="slide-cards" data-n={items.length}>
       {items.map((c, i) => {
-        // A tone is a wash under its badge, or, without one, a brush of it under the name.
-        const wash = toneWash(c.tone as Tone | undefined)
+        // What asks for a look has the light under its badge or, without one, a brush of it under its name.
+        const lit = litTone(c.tone)
         return (
           <li key={i} className="slide-card" data-tone={c.tone ?? 'neutral'} style={{ '--i': i } as CSSProperties}>
             {c.badge && (
               <p className="slide-card-badge">
-                <Tag wash={wash}>{c.badge}</Tag>
+                <Tag lit={lit}>{c.badge}</Tag>
               </p>
             )}
             <div className="slide-card-head">
-              <h4 className="slide-card-title" data-wash={c.badge ? undefined : wash}>
+              <h4 className="slide-card-title" data-lit={(lit && !c.badge) || undefined}>
                 {c.title}
               </h4>
               {(typeof c.value === 'number' || typeof c.value === 'string') && <span className="slide-card-val">{kpiValue({ value: c.value }, locale)}</span>}
@@ -214,11 +212,11 @@ export function Cards({ items, locale }: { items: SlideCard[]; locale: string })
   )
 }
 
-/** One column of a two-column slide: its heading with a brush under it, its text and its points. */
+/** One column of a two-column slide: its heading, its text and its points. */
 export function Column({ column }: { column: SlideColumn | undefined }) {
   if (!column) return null
   return (
-    <div>
+    <div className="slide-column">
       {column.heading && <p className="slide-heading">{column.heading}</p>}
       {column.text && (
         <p>
@@ -229,3 +227,6 @@ export function Column({ column }: { column: SlideColumn | undefined }) {
     </div>
   )
 }
+
+/** What a slide comes to, in Faro's serif at the foot of the sheet. */
+export const Take = ({ children }: { children: ReactNode }) => <p className="slide-take">{children}</p>

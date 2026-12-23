@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { albumLayout, placeOf, ratioOf } from '../src/components/chat/visual/album.ts'
+import { albumLayout, placeOf, ratioOf, wordsUnder } from '../src/components/chat/visual/album.ts'
 
 /*
  * How a few pictures stand together (components/chat/visual/album.ts): side by side while they can be seen, the first
@@ -55,6 +55,22 @@ test('whatever their shapes, it fits: never wider than the column nor taller tha
         if (worded) assert.ok(rows)
         if (rows) assert.deepEqual(rows.flat(), set.map((_, i) => i))
       }
+})
+
+test('in a room of its own height, words and all, the way that shows them largest wins and never passes it', () => {
+  const band = { width: 552, gap: 14, tallest: 224 }
+  const column = { width: 309, gap: 14, tallest: 287 }
+  // Two lying pictures: side by side in a band, one over the other in a column as tall as it is wide.
+  assert.equal(albumLayout([1.5, 1.5], { ...band, worded: true, under: 29 }).rows!.length, 1)
+  assert.equal(albumLayout([1.5, 1.5], { ...column, worded: true, under: 29 }).rows!.length, 2)
+  for (const room of [band, column])
+    for (const under of [0, 29, 48])
+      for (const set of [[1.5], [0.7, 1.5], [1.5, 1.5, 1.5], [0.46, 0.46, 0.46], [1.5, 0.7, 1, 2.4]]) {
+        const { width, height, area } = albumLayout(set, { ...room, worded: under > 0, under })
+        assert.ok(width <= room.width && height <= room.tallest, `${set} with ${under}: ${width} × ${height}`)
+        assert.ok(area > 0 && area <= (width + 1) * height)
+      }
+  assert.deepEqual([wordsUnder([{ label: 'Paso 1' }]), wordsUnder([{ caption: 'La entrada, con la luz de la tarde' }]), wordsUnder([{ detail: 'Más' }])], [29, 48, 48])
 })
 
 test('a picture keeps its shape, and one that is all length is cut to what can be looked at', () => {

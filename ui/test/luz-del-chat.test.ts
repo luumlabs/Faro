@@ -343,7 +343,7 @@ test('a drawn chart in a board: its drawn controls beside the title (no loose wo
     './plot/Controls.tsx': { Controls: 'Controls' },
     './plot/Large.tsx': { Large: 'Large' },
     './context.ts': { useVisualMessage: () => undefined },
-    './plot/context.ts': { IN_CHAT: {}, PlotContext: 'PlotContext' },
+    './plot/context.ts': { IN_CHAT: {}, PlotContext: 'PlotContext', usePlotEnv: () => ({ where: 'chat' }) },
     '../components/explore/motion.ts': { fresh: () => false, stillNow: () => true },
   })
   const block = (chart: Chart) => {

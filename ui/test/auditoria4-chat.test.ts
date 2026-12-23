@@ -218,16 +218,17 @@ test('letting go of a base lets go of what she said to it and was set aside for 
   const client = () => ({ close: noop, onStatus: noop, on: noop, connect: noop })
   store.attachClient(client())
   const field = takes.takesBase()
-  takes.parkTake('trunk:faro', { audio: 'AAAA', seconds: 3 }, Date.now() + 60_000)
+  const setAside = () => takes.parkTake('trunk:faro', { audio: 'AAAA', seconds: 3 }, Date.now() + 60_000)
+  setAside()
   // A new try at the same base (api/boot.ts retry) attaches again without letting go: what waits stays.
   store.attachClient(client())
-  assert.equal(takes.takeParked('trunk:faro'), true)
+  assert.equal(takes.unparkTake('trunk:faro')?.take.audio, 'AAAA')
   // She pairs with another base, or the Mac refuses this device: nothing said to the one before waits for the next.
+  setAside()
   store.detachClient()
-  assert.equal(takes.takeParked('trunk:faro'), false)
+  assert.equal(takes.unparkTake('trunk:faro'), null)
   // The chat of the base before is taken down a moment later: its field cannot set anything aside any more.
   takes.parkTake('trunk:faro', { audio: 'BBBB', seconds: 3 }, Date.now() + 60_000, Date.now(), field)
-  assert.equal(takes.takeParked('trunk:faro'), false)
   store.attachClient(client())
   assert.equal(takes.unparkTake('trunk:faro'), null, 'the other base\'s chat of the same name takes nothing back')
   store.detachClient()

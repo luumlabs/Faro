@@ -92,7 +92,7 @@ test('the phone handoff opens and requests control with one explicit action; a w
   try {
     let tree = f.draw()
     assert.equal(f.requests.length, 0)
-    const use = button(tree, 'chat.usarMacDesdeAqui') ?? button(tree, 'chat.verTuMac')
+    const use = button(tree, 'chat.usarMacDesdeAqui')
     assert.ok(use, 'a handoff offers one explicit action to open and take control')
     use.props.onClick()
     tree = f.draw()
@@ -149,7 +149,7 @@ test('closing or leaving the handoff before status arrives cancels the requested
     const f = fixture()
     try {
       const initial = f.draw()
-      ;(button(initial, 'chat.usarMacDesdeAqui') ?? button(initial, 'chat.verTuMac')).props.onClick()
+      button(initial, 'chat.usarMacDesdeAqui').props.onClick()
       const tree = f.draw()
       if (how === 'close') { button(tree, 'chat.cerrarLaVista').props.onClick(); f.draw() }
       else if (how === 'unmount') f.unmount()
@@ -165,7 +165,7 @@ test('finishing while the handoff view opens cannot take control again after giv
   const f = fixture()
   try {
     const initial = f.draw()
-    ;(button(initial, 'chat.usarMacDesdeAqui') ?? button(initial, 'chat.verTuMac')).props.onClick()
+    button(initial, 'chat.usarMacDesdeAqui').props.onClick()
     const tree = f.draw()
     button(tree, 'chat.listoSigue').props.onClick()
     assert.equal(f.requests.length, 2)

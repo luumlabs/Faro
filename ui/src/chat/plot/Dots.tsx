@@ -13,8 +13,8 @@ import { tone } from './tone.ts'
  * glow on the point with its hairs to both axes (explore/Light.tsx, `free`); DotsAxes writes its two numbers on the
  * axes. `seed`: the chart's own tremor.
  */
-export function DotsPlot({ c, W, locale, label, seed = 0 }: { c: ScatterChart; W: number; locale: string; label: string; seed?: number }) {
-  const { H, f, series, x, y, fx, fy, r, tones, words } = layoutDots(c, W, locale)
+export function DotsPlot({ c, W, locale, label, seed = 0, tall }: { c: ScatterChart; W: number; locale: string; label: string; seed?: number; tall?: number }) {
+  const { H, f, series, x, y, fx, fy, r, tones, words } = layoutDots(c, W, locale, tall)
   const bubble = c.type === 'bubble'
   const r1 = (v: number) => Math.round(v * 10) / 10
   // The points, with where they are on the paper; the bubbles biggest first, so a small one is never under a large one.

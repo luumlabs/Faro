@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { frames } from './support/window.ts'
 import { build, type Plugin } from 'esbuild'
-import { destinationOf, placeOfDestination, readTap, readTarget, targetOf, type BookSpot, type Destination, type Known, type Tap } from '../src/api/notices/rules.ts'
+import { destinationOf, readTap, readTarget, targetOf, type BookSpot, type Destination, type Known, type Tap } from '../src/api/notices/rules.ts'
 
 /*
  * A tap leads to its place (her words: «me llega una notificación y yo quiero entrar, pero no me salta a ese chat»,
@@ -250,7 +250,7 @@ test('a notice leads to its conversation, one from a pass to the agent’s chat,
   assert.deepEqual(destinationOf({ noticeId: 'ntf_3', target: today }, k), book())
   assert.deepEqual(destinationOf({ noticeId: 'ntf_4', target: { kind: 'settings', level: 'conexiones' } }, k), { kind: 'settings', level: 'conexiones' })
   assert.deepEqual(destinationOf({ noticeId: 'ntf_5', target: { kind: 'settings' } }, k), { kind: 'settings' })
-  assert.deepEqual([destinationOf({ target: today }, k), destinationOf({ target: { kind: 'conversation', agentId: 'ana' } }, k), destinationOf({ target: { kind: 'settings' } }, k)].map(placeOfDestination), ['bitacora', 'faro', 'ajustes'])
+  assert.deepEqual(destinationOf({ target: { kind: 'conversation', agentId: 'ana' } }, k), { kind: 'conversation', agentId: 'ana' })
 })
 
 test('what a notification carries is read as data: an unknown place, level or id is no way in', () => {

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Icon } from './Icon.tsx'
 import { decideApproval } from '../api/approvals.ts'
+import { ownWords } from '../api/failed.ts'
 import { useLink } from '../api/link.ts'
 import { refreshState, type Approval } from '../api/store.ts'
 import { t } from '../i18n/index.ts'
@@ -14,9 +15,15 @@ import { Safe } from './Safe.tsx'
 function Request({ approval, keys }: { approval: Approval; keys: boolean }) {
   // That «No» travels to the Mac like the card's own: only on a link that is confirmed (api/link.ts).
   const live = useLink() === 'live'
+  const [problem, setProblem] = useState('')
   const deny = () => {
     if (!live) return
-    void decideApproval(approval, 'deny').then(() => refreshState(), () => undefined)
+    setProblem('')
+    // Whether it arrived or not, the Mac says what still waits for her.
+    void decideApproval(approval, 'deny')
+      .catch((e: unknown) => setProblem(ownWords(e, 'chat.noPudeResponder')))
+      .then(() => refreshState())
+      .catch(() => undefined)
   }
   return (
     <Safe
@@ -27,6 +34,7 @@ function Request({ approval, keys }: { approval: Approval; keys: boolean }) {
           <button type="button" className="btn" disabled={!live} onClick={deny}>
             {t('approvalCard.ahoraNo')}
           </button>
+          {problem && <p className="ask-error" role="alert">{problem}</p>}
         </article>
       }
     >

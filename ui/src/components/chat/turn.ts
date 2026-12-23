@@ -4,10 +4,10 @@ import { herWord, isMaskedCode } from '../../../../shared/her-words.ts'
 import { spoken } from '../../../../shared/dictation.ts'
 
 /*
- * One turn of the chat, as rules with no screen in them (docs/auditoria-ui/plan.md, D3): what her messages are and
- * where they sit, which words are the answer and which are notes on the way, where a turn goes on after a
- * permission, when the clock starts, what the composer offers and how dictation lands in the field. Pure: the
- * chat (views/Chat.tsx), the line (WorkLine) and the composer read these, and ui/test/turno.test.ts proves them.
+ * One turn of the chat, as rules with no screen in them: what her messages are and where they sit, which words are
+ * the answer and which are notes on the way, where a turn goes on after a permission, what the composer offers and
+ * how dictation lands in the field. Pure: the chat (views/Faro.tsx, chat/Thread.tsx), the line (WorkLine) and the
+ * composer read these, and ui/test/turno.test.ts proves them.
  */
 
 /** A message as the chat holds it: the server's, or hers before the server has it (`local:…`). */
@@ -223,31 +223,6 @@ export function stretchLabel(mark: ChatMessage | undefined, time: string): strin
   return undefined
 }
 
-// ── Her messages ─────────────────────────────────────────────────────────────────────────────────────────────
-
-/** The bubble of hers this stored message stands for: the oldest one waiting with the same words. */
-export function matchLocal(list: ChatMessage[], stored: Pick<Message, 'role' | 'content' | 'images'>): ChatMessage | undefined {
-  if (stored.role !== 'user') return undefined
-  const words = stored.content.trim()
-  return list.find((m) => m.id.startsWith('local:') && !m.failed && m.content.trim() === words && (m.images?.length ?? 0) === (stored.images?.length ?? 0))
-}
-
-/**
- * The grey words under one of her bubbles (S8): «No se envió» if it did not reach the Mac; written while the agent
- * worked, «Lo verá en el siguiente paso» for two seconds, then «En cola» only while it still waits.
- */
-export function bubbleNote(m: ChatMessage, opts: { running: boolean; midTurn?: boolean; sentAt?: number; now: number }): 'failed' | 'next' | 'queued' | undefined {
-  if (m.failed) return 'failed'
-  if (!opts.running) return undefined
-  const during = !!opts.midTurn || !!m.queued || typeof m.readAfter === 'number'
-  if (!during) return undefined
-  const at = opts.sentAt ?? Date.parse(m.createdAt)
-  if (opts.now - at < 2000) return 'next'
-  return m.queued ? 'queued' : undefined
-}
-
-// ── The clock ────────────────────────────────────────────────────────────────────────────────────────────────
-
 // ── The composer ─────────────────────────────────────────────────────────────────────────────────────────────
 
 export type VoicePhase = 'idle' | 'opening' | 'recording' | 'transcribing'
@@ -269,7 +244,7 @@ export interface ComposerFace {
 }
 
 /**
- * What the composer offers (plan W1 §4, D2): at rest, the microphone or «Enviar»; while the agent works (or waits
+ * What the composer offers: at rest, the microphone or «Enviar»; while the agent works (or waits
  * for her permission), «Detener» beside them; while she dictates, the voice bar, with «Detener» still there if the
  * agent works. The microphone never disappears.
  */

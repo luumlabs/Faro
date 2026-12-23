@@ -34,6 +34,9 @@ export type Bands = ReturnType<typeof bands>
  */
 export const plotHeight = (W: number, share: number, min: number, max: number) => Math.round(Math.min(W > 720 ? max * 1.7 : max, Math.max(min, W * share)))
 
+/** The height of a drawing whose place has one (`tall`, in its own px): that, between what it can be read at and what suits its width. */
+export const given = (tall: number, min: number, max: number) => Math.round(Math.max(min, Math.min(tall, max)))
+
 // ── Categories across, values up: bars, lines, areas, both; a histogram; a waterfall ──────────────────────
 
 export interface UprightLayout {
@@ -225,9 +228,24 @@ const axisLeft = (ticks: readonly number[], fmt: (v: number) => string) => Math.
  * value axis fits what is in view (and, for a line, the point just past each edge, which it reaches towards). The
  * plot itself stays where the whole chart has it, so nothing moves under the cursor or the finger as she zooms and
  * drags the ruler: as tall, as high (the milestones keep the lines the whole chart gives them) and starting at least
- * as far in. `left`: the room the values axis keeps while she moves along at this zoom (`axisRoom`).
+ * as far in. `left`: the room the values axis keeps while she moves along at this zoom (`axisRoom`). `tall`: the height
+ * it is given, in its own px, where its place has one; it takes it, never taller than it looks well for its width.
  */
-export function layoutUpright(m: Upright, W: number, locale: string, o: { window?: { from: number; to: number }; left?: number; tall?: number } = {}): UprightLayout {
+export function layoutUpright(m: Upright, W: number, locale: string, o: UprightLook = {}): UprightLayout {
+  if (!o.tall) return uprightIn(m, W, locale, o, plotHeight(W, 0.46, 168, 260))
+  const H = given(o.tall, 140, W * 0.72)
+  const L = uprightIn(m, W, locale, o, H)
+  // Names in two rows, milestones and a goal's words take lines of their own: the plot gives them that room.
+  return L.H > H ? uprightIn(m, W, locale, o, Math.max(140, 2 * H - L.H)) : L
+}
+
+interface UprightLook {
+  window?: { from: number; to: number }
+  left?: number
+  tall?: number
+}
+
+function uprightIn(m: Upright, W: number, locale: string, o: UprightLook, H: number): UprightLayout {
   const n = m.labels.length
   const { from, to } = inView(n, o.window)
   const whole = from === 0 && to === Math.max(0, n - 1)
@@ -240,9 +258,6 @@ export function layoutUpright(m: Upright, W: number, locale: string, o: { window
     ...m.layers.flatMap((l) => [...l.from.filter((_, i) => near(i)), ...l.to.filter((_, i) => near(i))]),
     ...(m.target ? [m.target.value] : []),
   ]
-  // Seen large (`tall`: the height the window leaves it, in its own px), as tall as that allows, never taller than wide.
-  let H = plotHeight(W, 0.46, 168, 260)
-  if (o.tall) H = Math.max(H, Math.round(Math.min(o.tall, W * 0.72)))
   const probe = linear(all, [0, 1], { zero: m.zero, integer: m.integer })
   const fmt = axisFormat(probe.ticks, m.format, locale)
   // Over the plot: the values axis' name, then a line for the target's words when they have one, the values over the
@@ -255,7 +270,7 @@ export function layoutUpright(m: Upright, W: number, locale: string, o: { window
   // Category `i` (of all of them) in the bands of what is in view.
   const band: Bands = { ...inner, start: (i) => inner.start(i - from), center: (i) => inner.center(i - from) }
   const x = (i: number) => band.center(i)
-  const stride = labelStride(Math.min(84, Math.max(0, ...(whole ? m.labels : m.labels.slice(from, to + 1)).map((l) => textWidth(l, FS)))), band.step, 6)
+  const stride = labelStride(Math.min(84, Math.max(0, ...(whole ? m.labels : m.labels.slice(from, to + 1)).map((l) => textWidth(l, FS) * WIDER))), band.step, 6)
   // The names under the axis decide how much room the bottom keeps: a second row, when they are alternated.
   const under = axisNames(m, { band, x, from, to, stride, W })
   if (under.rows === 2) {
@@ -439,11 +454,12 @@ export interface PartsLayout {
   arcs: { from: number; to: number }[]
 }
 
-export function layoutParts(c: PieChart, W: number): PartsLayout {
+/** `room`: the side the ring may take, where its place has a height of its own. */
+export function layoutParts(c: PieChart, W: number, room?: number): PartsLayout {
   const slices = list(c.slices).filter((x) => x && finite(x.value) && x.value > 0)
   const parts = shares(slices.map((x) => x.value))
   const total = slices.reduce((n, x) => addReadings(n, x.value), 0)
-  const D = Math.round(Math.min(168, Math.max(96, W * 0.4)))
+  const D = room === undefined ? Math.round(Math.min(168, Math.max(96, W * 0.4))) : given(room, 96, W)
   const R = D / 2 - 1
   const gap = slices.length > 1 ? 0.012 : 0
   const arcs = parts.map((part) => ({ from: part.from * Math.PI * 2 + gap, to: Math.max(part.from * Math.PI * 2 + gap, part.to * Math.PI * 2 - gap) }))
@@ -476,10 +492,10 @@ export const DOT = 4.5
 /** Each series' points that can be drawn: both numbers finite. A dot's place (s, i) is in these lists. */
 export const dotSeries = (c: ScatterChart): Point[][] => list(c.series).map((x) => list(x?.points).filter((q) => q && finite(q.x) && finite(q.y)))
 
-export function layoutDots(c: ScatterChart, W: number, locale: string): DotsLayout {
+export function layoutDots(c: ScatterChart, W: number, locale: string, tall?: number): DotsLayout {
   const series = dotSeries(c)
   const pts = series.flat()
-  const H = plotHeight(W, 0.56, 180, 280)
+  const H = tall ? given(tall, 150, W * 0.8) : plotHeight(W, 0.56, 180, 280)
   const py = linear(pts.map((q) => q.y), [0, 1])
   const fy = axisFormat(py.ticks, c, locale)
   const f = { l: Math.ceil(Math.max(...py.ticks.map((v) => textWidth(fy(v), FS)))) + 10, r: 10, t: c.yLabel ? FS + 10 : 10, b: 22 + (c.xLabel ? FS + 6 : 0) }
@@ -521,7 +537,7 @@ export interface GridLayout {
   stride: number
 }
 
-export function layoutGrid(c: HeatmapChart, W: number): GridLayout {
+export function layoutGrid(c: HeatmapChart, W: number, tall?: number): GridLayout {
   const xs = list(c.x).map(String)
   const ys = list(c.y).map(String)
   const cell = (i: number, j: number) => (finite(c.values?.[i]?.[j]) ? (c.values[i]![j] as number) : null)
@@ -533,7 +549,7 @@ export function layoutGrid(c: HeatmapChart, W: number): GridLayout {
   const hi = max < 0 && -max <= span ? 0 : max
   const names = Math.ceil(Math.min(W * 0.3, Math.max(0, ...ys.map((l) => textWidth(l, FS))))) + 8
   const cw = (W - names) / Math.max(1, xs.length)
-  const ch = Math.max(14, Math.min(26, cw * 0.7))
+  const ch = tall ? Math.max(14, Math.min((tall - 20) / Math.max(1, ys.length), Math.max(26, Math.min(56, cw * 0.8)))) : Math.max(14, Math.min(26, cw * 0.7))
   const stride = labelStride(Math.min(64, Math.max(0, ...xs.map((l) => textWidth(l, FS)))), cw, 6)
   const H = Math.ceil(ys.length * ch + 20)
   return { H, xs, ys, cell, lo, hi, names, cw, ch, gap: Math.max(2, Math.min(4, cw * 0.07)), stride }
@@ -564,9 +580,8 @@ export interface WebLayout {
 }
 
 /**
- * `room`: seen large, the height of the window left for the chart. The web then takes it (its radius is what the room
- * leaves, less the 52 px its names take over and under it and the 40 its legend takes, halved), as wide as its names
- * allow; in a column it stays as small as it was.
+ * `room`: the height it is given, where its place has one. The web then takes it (its radius is half of what is left
+ * when its names, over and under it, have their 52 px), as wide as its names allow; in a column it stays small.
  */
 export function layoutWeb(c: RadarChart, W: number, room?: number): WebLayout {
   const axes = list(c.axes).map(String)
@@ -574,7 +589,7 @@ export function layoutWeb(c: RadarChart, W: number, room?: number): WebLayout {
   const series = list(c.series).filter((x) => x && Array.isArray(x.values))
   const top = finite(c.max) && c.max > 0 ? c.max : Math.max(1e-9, ...series.flatMap((x) => x.values.filter(finite)))
   const small = Math.round(Math.min(440, W))
-  const R = Math.max(40, Math.min(110, small / 2 - 66), room === undefined ? 0 : Math.min(W / 2 - 66, (room - 92) / 2))
+  const R = Math.max(40, room === undefined ? Math.min(110, small / 2 - 66) : Math.min(W / 2 - 66, (room - 52) / 2))
   const Wd = room === undefined ? small : Math.round(Math.min(W, Math.max(small, 2 * (R + 66))))
   const H = Math.round(R * 2 + 52)
   const [cx, cy] = [Wd / 2, H / 2]

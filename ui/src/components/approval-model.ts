@@ -140,7 +140,7 @@ const OUTSIDE: [RegExp, OutsideKey][] = [
   [/^(apple_)?calendar_events$/, 'tuCalendario'],
   [/^mac_/, 'unaAppDeTuMac'],
   [/^(shell_run|shortcuts_run)$/, 'unProgramaDeTuMac'],
-  [/^(memory_(search|open|about)|conversation_recall|branch_(open|search))$/, 'unaConversacionAnterior'],
+  [/^(memory_(search|open|about)|conversation_recall)$/, 'unaConversacionAnterior'],
   [/^(agent_|board_)/, 'otroAgente'],
   [/^attachment_/, 'unArchivoAdjunto'],
 ]

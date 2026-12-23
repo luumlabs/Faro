@@ -1,6 +1,6 @@
-import { memo, useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { openMoment } from '../api/moment.ts'
-import { splitProse } from '../components/chat/prose.ts'
+import { patchNodes, splitProse } from '../components/chat/prose.ts'
 import { firstColumnNamesRows } from '../components/chat/table-heading.ts'
 import { closeMarkdown } from '../components/chat/steps.ts'
 import { markdownHtml, momentRef } from '../components/markdown.ts'
@@ -11,16 +11,32 @@ import { t } from '../i18n/index.ts'
  * only place in the conversation where outside words become HTML (ui/test/markdown-policy.test.ts keeps it so).
  *
  * An answer is drawn in parts (components/chat/prose.ts): while it is being written only the last part is rendered
- * again, and when the reply in flight becomes a stored message with the same words nothing is rebuilt.
+ * again, and of that one only what changed is written on the page; when the reply in flight becomes a stored message
+ * with the same words nothing is rebuilt.
  */
+
+/** Only a table that can be slid sideways is a stop for the keyboard. */
+const measure = (sized: ResizeObserverEntry[]) => {
+  for (const { target } of sized) {
+    const port = target.closest<HTMLElement>('.prose-table-scroll')
+    if (port) port.tabIndex = port.scrollWidth > port.clientWidth + 1 ? 0 : -1
+  }
+}
 
 const Part = memo(function Part({ text }: { text: string }) {
   const html = useMemo(() => markdownHtml(text), [text])
+  // React writes the words it began with; the ones it grows into go in here.
+  const [first] = useState(html)
+  const written = useRef(html)
   const part = useRef<HTMLDivElement>(null)
+  const sizes = useRef<ResizeObserver>(null)
+  useEffect(() => () => sizes.current?.disconnect(), [])
   useLayoutEffect(() => {
-    if (!html.includes('<table')) return
-    const observers: ResizeObserver[] = []
-    for (const table of part.current?.querySelectorAll('table') ?? []) {
+    const el = part.current!
+    const next = written.current === html ? el : document.createElement('div')
+    if (next !== el) next.innerHTML = html
+    written.current = html
+    for (const table of next.querySelectorAll('table')) {
       if (table.parentElement?.classList.contains('prose-table-scroll')) continue
       const headings = Array.from(table.tHead?.rows[0]?.cells ?? [])
       const rows = Array.from(table.tBodies).flatMap((body) => Array.from(body.rows))
@@ -69,21 +85,15 @@ const Part = memo(function Part({ text }: { text: string }) {
       table.before(port)
       port.append(table)
     }
-    for (const port of part.current?.querySelectorAll<HTMLElement>('.prose-table-scroll') ?? []) {
-      const table = port.querySelector('table')
-      if (!table) continue
-      const focusScrollable = () => { port.tabIndex = port.scrollWidth > port.clientWidth + 1 ? 0 : -1 }
-      focusScrollable()
-      if (typeof ResizeObserver !== 'undefined') {
-        const observer = new ResizeObserver(focusScrollable)
-        observer.observe(port)
-        observer.observe(table)
-        observers.push(observer)
-      }
+    if (next !== el) patchNodes(el, next)
+    for (const port of el.querySelectorAll<HTMLElement>('.prose-table-scroll:not([tabindex])')) {
+      port.tabIndex = -1
+      sizes.current ??= new ResizeObserver(measure)
+      sizes.current.observe(port)
+      sizes.current.observe(port.firstElementChild!)
     }
-    return () => observers.forEach((observer) => observer.disconnect())
   }, [html])
-  return <div ref={part} className="prose-part" dangerouslySetInnerHTML={{ __html: html }} />
+  return <div ref={part} className="prose-part" dangerouslySetInnerHTML={{ __html: first }} />
 })
 
 /** A link of Faro's to something that was said leads there, inside Faro; every other one goes out as a link does. */

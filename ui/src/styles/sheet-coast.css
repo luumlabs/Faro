@@ -1,0 +1,57 @@
+/*
+ * Faro's coast behind the words of a presentation (art/SheetCoast.tsx). The style sheet says where the lantern stands on
+ * the sheet (`--lantern-x`, `--lantern-y`), how large the plate is (`--u`: one of its units, in the sheet's letter) and
+ * what each thing is printed in. Every piece is a mask over one flat colour: nothing here is filtered.
+ */
+.coast {
+  position: absolute;
+  left: var(--lantern-x);
+  top: var(--lantern-y);
+  width: 0;
+  height: 0;
+  color: var(--ink);
+}
+.coast-print {
+  --s: calc(var(--u) * var(--k, 1));
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  width: calc(var(--w) * var(--s));
+  height: calc(var(--h) * var(--s));
+  background: currentcolor;
+  mask-position: calc(var(--sx) * -1 * var(--s)) calc(var(--sy) * -1 * var(--s));
+  mask-repeat: no-repeat;
+}
+.coast-print[data-sheet='firm'] {
+  mask-image: url('../art/costa-firme.webp');
+  mask-size: calc(1000 * var(--s)) auto;
+}
+.coast-print[data-sheet='bits'] {
+  mask-image: url('../art/costa-piezas.webp');
+  mask-size: calc(698 * var(--s)) auto;
+}
+.coast-print[data-sheet='light'] {
+  mask-image: url('../art/costa-luz.webp');
+  mask-size: calc(1232 * var(--s)) auto;
+}
+/* Close to, or on a sheet that fills the screen, the same pieces from a plate three times as large. */
+.deck-large .coast-print[data-sheet='firm'],
+.coast[data-hour='night'] .coast-print[data-sheet='firm'] {
+  mask-image: url('../art/costa-firme-fina.webp');
+}
+.deck-large .coast-print[data-sheet='bits'],
+.coast[data-hour='night'] .coast-print[data-sheet='bits'] {
+  mask-image: url('../art/costa-piezas-fina.webp');
+}
+/* The light, in the one warm colour of the house: it tints the paper by day and gives light by night. */
+.coast-beam,
+.coast-flare {
+  background: var(--coast-light);
+  mix-blend-mode: var(--light-blend);
+}
+.coast-glass {
+  background: var(--mark-beam);
+}
+.coast-wave {
+  opacity: var(--coast-water, 0.8);
+}
