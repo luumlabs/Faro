@@ -1055,6 +1055,8 @@ export interface OutlineLine {
   line: string
   /** The record it is in, where others read the same (pageLib recordNames): told beside the line, whose words are only the element's. */
   of?: string
+  /** Several lines told in one (`inBrief`): each of them whole. */
+  parts?: OutlineLine[]
   /** Distance in pixels from the visible part of the page (0: on screen). */
   dist: number
   /** Where it is when off screen. */
@@ -1192,6 +1194,39 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
   return { url: location.href, title: document.title, doc: w.__faroDoc, text, textWindow, lines, left, n: w.__faroRefN, scroll: { y: Math.round(de.scrollTop), height: Math.round(de.scrollHeight), view: innerHeight }, dialogs }
 }
 
+/** A link or a button of a reading: its reference, what it is (role, name, address) and its state. */
+const PRESSABLE = /^\[(\S+)\] ((?:link|button) ("[^"]*"|\(sin nombre[^)]*\))(?: → \S+)?)( \(.*\))?$/
+
+/** What the links and buttons among these lines are, whatever their reference and state: to know them on the next page. */
+export const pressables = (lines: OutlineLine[]): string[] => lines.flatMap((l) => PRESSABLE.exec(l.line)?.[2] ?? [])
+
+/**
+ * The lines, with the links and buttons that the page before had too (`before`: a site's menu, its footer) by their name
+ * alone, the ones in a row told in one line. They are pressed by reference like any other: what they are is what they were.
+ */
+export function inBrief(lines: OutlineLine[], before: Set<string>): OutlineLine[] {
+  const out: OutlineLine[] = []
+  let row: { line: OutlineLine; brief: string }[] = []
+  const close = () => {
+    const parts = row.map((x) => x.line)
+    if (row.length < 3) out.push(...parts)
+    else {
+      const nearest = parts.reduce((a, b) => (b.dist < a.dist ? b : a))
+      out.push({ ...nearest, ref: parts[0]!.ref, line: row.map((x) => x.brief).join(' · '), parts })
+    }
+    row = []
+  }
+  for (const line of lines) {
+    const [, ref, what = '', name, state = ''] = (!line.of && PRESSABLE.exec(line.line)) || []
+    const known = before.has(what)
+    if (!known || row[0]?.line.depth !== line.depth) close()
+    if (known) row.push({ line, brief: `[${ref}] ${name}${state}` })
+    else out.push(line)
+  }
+  close()
+  return out
+}
+
 /**
  * The lines that fit `budget` characters: the ones on screen first, then the nearest above and below; shown in page
  * order, with how many were left out on each side.
@@ -1217,8 +1252,8 @@ export function fitOutline(lines: OutlineLine[], budget: number): { shown: Outli
   const shown: OutlineLine[] = []
   lines.forEach((l, i) => {
     if (keep.has(i)) shown.push(l)
-    else if (l.dir === 'up') up++
-    else down++
+    else if (l.dir === 'up') up += l.parts?.length ?? 1
+    else down += l.parts?.length ?? 1
   })
   return { shown, up, down }
 }

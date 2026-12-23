@@ -19,7 +19,7 @@ import { sweepPassPackages } from './pass-package'
 import { readPlainFile, writeFileReplacing } from './safe-write'
 import { FrameBook, FrameGate, flatBitmap, leavesDocument, pictureFits, CAPTURE_PATIENCE, FLAT_SAMPLE_WIDTH } from './live-frame'
 import { Bucket, clampViewport, EDIT_RECTS, focusProbe, keyEvents, looseKeys, pointerEvents, takesText, toPoint, sanitizeInput } from './remote-input'
-import { chooseOption, clickProbe, clickSeen, clickWatch, coverControls, FIND_BLOCK, findText, fitOutline, giveTyped, jsClick, keyChar, keysGoTo, looksEmpty, outline, pageAnswers, pageScript, parseKeyCombo, pointProbe, quietProbe, readingChanges, scrollPage, scrollStill, setValue, tapPoint, textShown, typedCheck, typePrep, viewState, wheelTrack, writeSecret, type OutlineLine, type OutlineResult, type ReadingSeen, multiline } from './agent-page'
+import { chooseOption, clickProbe, clickSeen, clickWatch, coverControls, FIND_BLOCK, findText, fitOutline, giveTyped, inBrief, jsClick, keyChar, keysGoTo, looksEmpty, outline, pageAnswers, pageScript, parseKeyCombo, pointProbe, pressables, quietProbe, readingChanges, scrollPage, scrollStill, setValue, tapPoint, textShown, typedCheck, typePrep, viewState, wheelTrack, writeSecret, type OutlineLine, type OutlineResult, type ReadingSeen, multiline } from './agent-page'
 import { t as tx } from './i18n/index.ts'
 import { CertificateAsks, certificateHost, certificateName, type CertificateAsk } from './client-certificate'
 import { paintBrowserCursor } from './browser-cursor'
@@ -532,6 +532,8 @@ interface Session extends PageState {
   lastUsed: number
   /** What the agent was last given of this page (the lines shown, by ref, its text, where it was scrolled to), for diffs. */
   outline?: ReadingSeen
+  /** The links and buttons told of the page last read (`doc`), and of the one read before it on the same site. */
+  links?: { doc: string; host: string; told: Set<string>; before: Set<string> }
   /** Kept through the action reading so a delayed same-document route cannot pass as a changed menu. */
   keyRoute?: { documentId: string; url: string; before?: KeyRouteView; unconfirmed: boolean }
   /**
@@ -3134,12 +3136,17 @@ export class AgentBrowser {
         }
         if (documentChanged()) throw new Error(tx('agentBrowser.documentChanged'))
         const { main, lines } = read
-        const fit = fitOutline(lines, OUTLINE_BUDGET)
+        const host = hostOf(main.url)
+        if (s.links?.doc !== main.doc) s.links = { doc: main.doc, host, told: new Set(), before: s.links?.host === host ? s.links.told : new Set() }
+        const fit = fitOutline(p.whole || vaultHost(main.url) ? lines : inBrief(lines, s.links.before), OUTLINE_BUDGET)
+        const shown = fit.shown.flatMap((l) => l.parts ?? l)
         const omitted = { up: fit.up + main.left.up, down: fit.down + main.left.down }
         const partial = !!(omitted.up || omitted.down)
         const out: any = { url: main.url, documentId, title: main.title, text: main.text, elements: fit.shown.map((l) => '  '.repeat(l.depth) + l.line).join('\n'), ...this.popupSaid(s) }
         const records = fit.shown.filter((l) => l.of).map((l) => [l.ref, l.of])
         if (records.length) out.records = Object.fromEntries(records)
+        const brief = fit.shown.reduce((n, l) => n + (l.parts?.length ?? 0), 0)
+        if (brief) out.brief = brief
         if (main.textWindow) out.textWindow = true
         if (partial) out.omitted = omitted
         if (main.scroll.height > main.scroll.view * 1.2) out.scroll = main.scroll
@@ -3156,7 +3163,7 @@ export class AgentBrowser {
         // that did not fit whole is compared too while the page stays scrolled where it was: the lines shown are then
         // the same part of it, and neither they nor an identical text are sent again (agent-page.ts readingChanges).
         const prev = s.outline
-        const now = { doc: String(main.doc), shown: fit.shown, all: lines, partial, scrollY: main.scroll.y, text: main.text, textWindow: main.textWindow }
+        const now = { doc: String(main.doc), shown, all: lines, partial, scrollY: main.scroll.y, text: main.text, textWindow: main.textWindow }
         const d = p.full ? undefined : readingChanges(prev, now)
         if (d?.unchanged) out.unchanged = true
         // A password manager is always read whole: the lines that changed come without the captions that say which
@@ -3169,7 +3176,8 @@ export class AgentBrowser {
         if (s.verificationPage) return this.outside(s)
         if (documentChanged()) throw new Error(tx('agentBrowser.documentChanged'))
         if (checkedRoute && keyRoute?.documentId === documentId && (main.url !== checkedRoute || wc.getURL() !== checkedRoute)) return awaitingRoute()
-        s.outline = { doc: now.doc, lines: new Map(fit.shown.map((l) => [l.ref, l.line])), partial: now.partial, scrollY: now.scrollY, text: now.text, textWindow: now.textWindow }
+        s.outline = { doc: now.doc, lines: new Map(shown.map((l) => [l.ref, l.line])), partial: now.partial, scrollY: now.scrollY, text: now.text, textWindow: now.textWindow }
+        for (const what of pressables(shown)) s.links.told.add(what)
         s.dialogs = []
         s.reopened = undefined
         this.handed?.told(String(p.sessionKey))

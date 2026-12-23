@@ -1153,7 +1153,7 @@ async function main() {
     })
     await scenario('emergentes: el agente no actúa a ciegas cuando cambia lo que tiene delante, y la ventana emergente lleva el mismo blindaje que la principal', async () => {
       await openPage(`${H}/signin?mode=post`)
-      const s = await call('snapshot', { full: true })
+      const s = await call('snapshot', { full: true, whole: true })
       const enter = ref(s.elements, /button "Entrar con Proveedor"/)
       await call('click', { ref: enter })
       expect(popupOpen(), 'no se abrió la ventana emergente')
@@ -1196,7 +1196,7 @@ async function main() {
       await until(() => !popupOpen() && popup.isDestroyed(), 'una ventana emergente enviada a este Mac siguió abierta')
       expect(committed.length === 0, `la ventana emergente navegó a ${committed.join(', ')}`)
       expect(!site.hits.some((h) => /^127\.0\.0\.1:\d+ \/secret/.test(h)), 'la ventana emergente llegó a pedir una dirección de este Mac')
-      let after = await call('snapshot', { full: true })
+      let after = await call('snapshot', { full: true, whole: true })
       expect(after.popupRefused === true && /^http:\/\/shop\.faro\.test/.test(after.url), JSON.stringify({ url: after.url, refused: after.popupRefused }))
       // A secret for the shop is never written into the provider's pop-up, and the provider's only into its own page.
       await call('click', { ref: ref(after.elements, /button "Entrar con Proveedor"/) })
@@ -1210,7 +1210,7 @@ async function main() {
       expect(/No hago capturas/.test(await call('screenshot').then(() => 'capturó', (e) => String(e.message))), 'hubo captura de la ventana emergente con un dato del Cofre')
       // A pop-up cannot stack pop-ups: what it opens loads inside it.
       for (const control of [/link "Ayuda"/, /button "Más ayuda"/]) {
-        const now = await call('snapshot', { full: true })
+        const now = await call('snapshot', { full: true, whole: true })
         await call('click', { ref: ref(now.elements, control) })
         const help = await call('snapshot', { full: true })
         expect(/\/provider-help/.test(help.url) && help.popup?.opener === 'shop.faro.test' && BrowserWindow.getAllWindows().length === 2, `${control}: ${help.url}, ${BrowserWindow.getAllWindows().length} ventanas`)
@@ -1781,6 +1781,30 @@ async function main() {
       await open(`https://pass.proton.me:${site.https}/repetidos`)
       const vault = await snap()
       expect(/button "Borrar"$/m.test(vault) && !/ · Factura/.test(vault), `en un gestor de contraseñas se dicen palabras sueltas de la página:\n${vault}`)
+    })
+    await scenario('la página siguiente del mismo sitio: su menú y su pie, solo por su nombre; lo suyo, entero; todo se pulsa igual y full: true lo da entero', async () => {
+      const elements = (reading: string) => reading.slice(reading.indexOf('## Elementos'))
+      await open(`${H}/tienda?p=1`)
+      const first = await snap()
+      expect(/link "Cocina" → \/cocina\?ref=menu/.test(first) && !/ya estaban en la página anterior/.test(first), `la primera página no se dio entera:\n${first}`)
+      const next = await tool('browser_click', { ref: ref(first, /link "Taza azul"/), efecto: 'navegar', para_que: 'ver el producto' })
+      const row = elements(next).split('\n').find((l) => l.includes('"Cocina"')) ?? ''
+      expect(/^\s*\[e\d+\] "Novedades" · \[e\d+\] "Cocina" · .*\[e\d+\] "Ofertas" \(cerrado\)$/.test(row) && !/→/.test(row), `el menú se repitió:\n${elements(next)}`)
+      // What this page has of its own, or has changed, is told whole; and a heading of the footer keeps its place.
+      expect(/link "Carrito \(1\)" → \/carrito/.test(next) && /button "Comprar"/.test(next) && /heading 2 "Ayuda"\n\[e\d+\] "Envíos"/.test(next), elements(next))
+      const told = Number(/^.*?(\d+) enlaces y botones que ya estaban en la página anterior/m.exec(next)?.[1])
+      expect(told === 14, `dijo ${told}:\n${next}`)
+      const same = await snap({})
+      expect(/Sin cambios desde la última lectura/.test(same), `la misma página ya no se reconoce:\n${same}`)
+      const whole = await snap({ full: true })
+      expect(/link "Cocina" → \/cocina\?ref=menu/.test(whole) && !/ya estaban en la página anterior/.test(whole), `full: true no la dio entera:\n${whole}`)
+      const sizes = [elements(next).length, elements(whole).length]
+      expect(sizes[0]! * 1.7 < sizes[1]!, `no pesa menos: ${sizes}`)
+      const gone = await tool('browser_click', { ref: /\[(e\d+)\] "Cocina"/.exec(row)![1], efecto: 'navegar', para_que: 'ir a Cocina' })
+      expect(/\/cocina\?ref=menu/.test(gone.split('\n')[0]!), gone.slice(0, 300))
+      await open(`https://pay.faro.test:${site.https}/tienda?p=1`)
+      expect(!/ya estaban en la página anterior/.test(await snap({})), 'el menú de un sitio se dio por leído en otro')
+      return `elementos: ${sizes[0]} caracteres en vez de ${sizes[1]}`
     })
     await scenario('referencias de registros: una lista da el nodo de uno a otro, y se pulsa el que se leyó, esté donde esté, o ninguno', async () => {
       await open(`${H}/`)

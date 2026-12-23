@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 import assert from 'node:assert/strict'
-import { clickProbe, clickSeen, clickWatch, findText, fitOutline, framePoint, holdsValue, keyChar, looksEmpty, outline, outlineDiff, pageLib, pageScript, parseKeyCombo, pictureMoved, pointProbe, readingChanges, saysText, scrollPage, scrollStill, setValue, tapPoint, textChanges, typePrep, viewState, wheelTrack, withoutValues, writeSecret, type OutlineLine, type Pictured, type ReadingSeen } from '../src/agent-page.ts'
+import { clickProbe, clickSeen, clickWatch, findText, fitOutline, framePoint, holdsValue, inBrief, keyChar, looksEmpty, outline, outlineDiff, pageLib, pageScript, parseKeyCombo, pictureMoved, pointProbe, pressables, readingChanges, saysText, scrollPage, scrollStill, setValue, tapPoint, textChanges, typePrep, viewState, wheelTrack, withoutValues, writeSecret, type OutlineLine, type Pictured, type ReadingSeen } from '../src/agent-page.ts'
 
 /*
  * What the agents' browser runs in a page (src/agent-page.ts), the parts that need no Chromium. The page scripts
@@ -182,6 +182,25 @@ test('a long page: what is on screen first, then the nearest; page order kept; w
   // Nearest first: the line just below the view is in before one far below.
   assert.ok(refs.includes('e71') && !refs.includes('e270'))
   assert.ok(fit.shown.reduce((s, l) => s + l.line.length + 1, 0) <= 3000)
+})
+
+test('what the page before had too is told by its name, three or more in a row; what is new, changed, a field or in a record is told whole', () => {
+  const lines = (...said: string[]) => said.map((l, i): OutlineLine => ({ ref: `e${i + 1}`, depth: l.startsWith(' ') ? 1 : 0, line: `[e${i + 1}] ${l.trim()}`, dist: i * 10, dir: i ? 'down' : '' }))
+  const menu = [' link "Inicio" → /', ' link "Ofertas" → /ofertas (actual)', ' button "Más" (cerrado)', ' button (sin nombre; pista: carrito)']
+  const before = new Set(pressables(lines('navigation', ...menu, 'textbox "Buscar" value="taza"', 'link "Ayuda" → /ayuda', 'link "Prensa" → /prensa', 'button "Borrar"')))
+  const now = lines('navigation', ' link "Inicio" → / (actual)', ' link "Ofertas" → /ofertas', ' button "Más" (cerrado)', ' button (sin nombre; pista: carrito)', 'textbox "Buscar" value="taza"', 'link "Ayuda" → /ayuda', 'link "Prensa" → /prensa', 'link "Prensa" → /otra', 'button "Borrar"')
+  const brief = inBrief(now, before)
+  assert.deepEqual(brief.map((l) => l.line), [
+    '[e1] navigation',
+    '[e2] "Inicio" (actual) · [e3] "Ofertas" · [e4] "Más" (cerrado) · [e5] (sin nombre; pista: carrito)',
+    ...now.slice(5).map((l) => l.line),
+  ])
+  assert.deepEqual(brief.flatMap((l) => l.parts ?? l), now, 'and they are the same lines')
+  // Left out of a reading, each of them counts.
+  assert.deepEqual([fitOutline(brief, 40).down, fitOutline(now, 40).down], [now.length - 1, now.length - 1])
+  // One in a record of its own keeps saying which.
+  assert.equal(inBrief(now.map((l) => ({ ...l, of: 'Factura de enero' })), before).length, now.length)
+  assert.deepEqual(inBrief(now, new Set()), now)
 })
 
 test('outline diff by ref: new, changed, gone', () => {

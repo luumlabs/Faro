@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { transformSync } from 'esbuild'
 import * as liveFrame from '../src/live-frame.ts'
-import { FIND_BLOCK, readingChanges } from '../src/agent-page.ts'
+import { FIND_BLOCK, inBrief, pressables, readingChanges } from '../src/agent-page.ts'
 import { challengeMark, knownChallengeMark, verificationProviderHost, verificationProviderHosts } from '../../shared/verification-providers.ts'
 import { vaultHost } from '../../shared/vault-hosts.ts'
 
@@ -123,7 +123,7 @@ const context: any = {
   DIALOGS: 'SCRIPT:dialogs', STAYS: 'SCRIPT:stays', EDIT_RECTS: 'SCRIPT:edit-rects',
   focusProbe: () => 'SCRIPT:focus', pageScript: (fn: any) => `SCRIPT:${fn}`, outline: 'outline', quietProbe: 'quiet', connectionProbe: 'connection', clickProbe: 'click', textShown: 'text-shown', findText: 'find',
   paintBrowserCursor: function paintBrowserCursor() {}, acquireBrowserDebugger: () => () => undefined,
-  fitOutline: (lines: any[]) => ({ shown: lines, up: 0, down: 0 }), looksEmpty: () => false, readingChanges, FIND_BLOCK,
+  fitOutline: (lines: any[]) => ({ shown: lines, up: 0, down: 0 }), looksEmpty: () => false, inBrief, pressables, readingChanges, FIND_BLOCK,
 }
 runInNewContext(`${notes}\nglobalThis.challengeResponses = challengeResponses; globalThis.takeChallengeResponse = takeChallengeResponse`, context)
 runInNewContext(js, context)

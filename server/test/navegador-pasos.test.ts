@@ -263,6 +263,15 @@ test('controls that read the same are told with the record each is in, whose wor
   assert.match(changed.content, /\+ \[e2\] button "Responder" · Ana: me salió un captcha\n- \[e9\] button "Responder"\n\+ texto/)
 })
 
+test('links and buttons told by their name alone are said to be, and full: true asks for them whole', async () => {
+  const { ctx, calls } = fake({ snapshot: { url: PAGE, title: 'Taza', text: 'Taza azul', elements: '[e1] "Inicio" · [e2] "Cocina" · [e3] "Mesa"', brief: 3 } })
+  const next = await run('browser_snapshot', {}, ctx)
+  assert.match(next.content, /\n3 enlaces y botones que ya estaban en la página anterior van solo con su nombre; full: true los da enteros\.\n\n## Texto/)
+  await run('browser_snapshot', { full: true }, ctx)
+  await run('browser_snapshot', { full_text: true }, ctx)
+  assert.deepEqual(calls.filter((c) => c.op === 'snapshot').map((c) => [c.params.full, c.params.whole]), [[false, false], [true, true], [true, false]])
+})
+
 test('a dialog the page showed, or a window opened again, is said with the reading', async () => {
   const { ctx } = fake({ snapshot: { url: PAGE, title: 'Carrito', unchanged: true, dialogs: [{ kind: 'confirm', text: '¿Vaciar el carrito?' }, { kind: 'alert', text: 'Fecha inválida' }, { kind: 'prompt', text: '¿Tu nombre?' }] } })
   const r = await run('browser_click', { ref: 'e4', efecto: 'borrar', para_que: 'Vaciar el carrito' }, ctx)

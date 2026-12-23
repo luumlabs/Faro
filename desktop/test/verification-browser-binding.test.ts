@@ -160,7 +160,7 @@ test('a snapshot identifies its visible document: one interrupted by a same-URL 
   for (const reloads of [0, 1, 2]) {
     const { browser, session } = await fresh()
     const bump = () => { session.documentVersion = (session.documentVersion ?? 0) + 1 }
-    Object.assign(context, { looksEmpty: () => false, fitOutline: () => ({shown:[]}), OUTLINE_BUDGET: 100 })
+    Object.assign(context, { looksEmpty: () => false, fitOutline: () => ({shown:[]}), inBrief: (lines: unknown[]) => lines, pressables: () => [], OUTLINE_BUDGET: 100 })
     browser.settle = async () => {}
     browser.untouchable = () => false
     let count = 0

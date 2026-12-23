@@ -177,6 +177,20 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
            </script>`,
         ),
       )
+    case '/tienda':
+    case '/cocina': {
+      // A shop whose menu and footer are the same on every page.
+      const links = (names: string[], from: string) => names.map((name) => `<a href="/${name.toLowerCase().replace(/[^a-z]+/g, '-')}?ref=${from}">${name}</a>`).join(' ')
+      const product = u.searchParams.get('p') !== '1'
+      return html(
+        page(
+          'Tienda',
+          `<nav>${links(['Novedades', 'Cocina', 'Mesa', 'Jardín', 'Textil', 'Regalos'], 'menu')} <button aria-expanded="false">Ofertas</button></nav> <a href="/carrito">Carrito${product ? ' (1)' : ''}</a>
+           <main><h1>${product ? 'Taza azul' : 'Tazas'}</h1>${product ? '<p>12,50 €</p><button>Comprar</button>' : '<a href="/tienda?p=2">Taza azul</a>'}</main>
+           <h2>Ayuda</h2>${links(['Envíos', 'Devoluciones', 'Contacto', 'Garantía'], 'pie')}<h2>Empresa</h2>${links(['Quiénes somos', 'Empleo', 'Prensa'], 'pie')}`,
+        ),
+      )
+    }
     case '/repetidos':
       return html(
         page(

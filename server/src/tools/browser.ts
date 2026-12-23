@@ -235,6 +235,8 @@ export interface Snapshot {
   textWhole?: boolean
   /** The text is the part around the view (the page is longer). */
   textWindow?: boolean
+  /** How many links and buttons are told by their name alone: the page before it on the same site had them too (its menu, its footer). */
+  brief?: number
   /** Elements left out because they did not fit, above and below the view. */
   omitted?: { up: number; down: number }
   /** Where the view is on a page taller than the window. */
@@ -696,6 +698,7 @@ export function snapshotText(raw: Snapshot, fullText = false, conversationId?: s
   if (changes && !r.textWhole) return told(changes)
   if (r.loading) notes.push('La página aún no muestra nada (está cargando). Espera un momento y vuelve a leerla; si sigue vacía, haz browser_screenshot.')
   if (r.textWindow) notes.push('El texto es el de la zona visible; full_text: true da todo el de la página.')
+  if (r.brief && !r.textWhole) notes.push(`${r.brief} enlaces y botones que ya estaban en la página anterior van solo con su nombre; full: true los da enteros.`)
   const text = `## Texto\n${truncate(r.text ?? '', fullText ? 20_000 : 6000)}`
   if (r.textWhole) return told(text, changes || '## Elementos\nLos mismos que en la última lectura.')
   const om = r.omitted
@@ -879,7 +882,7 @@ const browserSnapshot = defineTool<{ full_text?: boolean; full?: boolean; screen
   parameters: obj({ full_text: bool('Todo el texto de la página (por defecto se resume)'), full: bool('La lectura completa aunque haya pocos cambios'), screenshot: bool('Adjuntar una captura (si el diseño importa)') }),
   describe: () => ({ tool: 'browser_snapshot', category: 'browser', tier: 0, title: say('browserTools.leerLaPagina'), details: {} }),
   async run(a, ctx) {
-    const s = await snapshot(ctx, { fullText: !!a.full_text, full: !!a.full || !!a.full_text, screenshot: !!a.screenshot }, ctx.signal)
+    const s = await snapshot(ctx, { fullText: !!a.full_text, full: !!a.full || !!a.full_text, whole: !!a.full, screenshot: !!a.screenshot }, ctx.signal)
     s.captioned = await captioned(ctx, s.url, s.elements)
     // The desktop takes no picture of a password manager; were one to come, it stops here. By where the picture says
     // it was taken, too: the page may have moved between the reading and the picture.
