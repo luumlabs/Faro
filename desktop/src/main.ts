@@ -35,7 +35,6 @@ import { appBundleOf, leftWhereItLanded } from './update-core'
 import { RENDERER_LOG_MAX, RotatingLog } from './server-files'
 import { appendFileNoFollow, readPlainFile, writeFileReplacing } from './safe-write'
 import { MacNotices } from './notifications'
-import { forgetActualInAgents, forgetActualView } from './forget-actual'
 import { currentLocale, isLang, pickLang, setLanguage, t as tx } from './i18n/index.ts'
 import { clientCertificateHandler } from './client-certificate'
 import { appLeft, FilesWatch, isSelfCheck, MANIFEST_NAME, recordPlace, verifyManifest, verifyManifestSync, type IntegrityResult } from './integrity'
@@ -1427,8 +1426,6 @@ if (primary) {
     registerIpc()
     buildMenu()
     forgetOldTailnetLogin()
-    // Finances' Actual Budget window kept her budget in a partition of its own: emptied and removed, once (forget-actual.ts).
-    void forgetActualView({ dataDir: paths.data(), fromPartition: (partition) => session.fromPartition(partition), log: serverLog })
     // The window's disk cache: older versions kept her pictures there for a year (the server now says no-store), past
     // a deleted chat and «Borrar todo». Emptied at every start; the window's own files do not come from it.
     void session.defaultSession.clearCache().catch(() => undefined)
@@ -1498,10 +1495,6 @@ if (primary) {
       void server.call('PUT', '/api/system/network', s).catch(() => undefined)
     })
     tailnet.start()
-    // Before the agents' browser opens any page, and before their cookies are written back: whatever Faro's own Actual
-    // Budget left in their profiles goes, once (forget-actual.ts). It waits 30 s at most, without holding the main
-    // process meanwhile; what is left, the next start does.
-    await forgetActualInAgents({ dataDir: paths.data(), fromPartition: (partition) => session.fromPartition(partition), log: serverLog })
     // Before the agents' browser opens any page: their saved cookies are written back encrypted, once.
     await encryptAgentCookies()
     // Both connect only over a connection that proved it reaches Faro's own server (server-proof.ts).

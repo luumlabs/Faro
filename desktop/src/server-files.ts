@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { closeSync, fstatSync, renameSync, rmSync, writeSync } from 'node:fs'
 import { NEWER_DATA_EXIT } from '../../shared/newer-data.ts'
-import { openAppendNoFollow, readPlainFile, writeFileReplacing } from './safe-write.ts'
+import { openAppendNoFollow } from './safe-write.ts'
 
 /*
  * The server's files in the data folder, the parts that need no Electron (server.ts and main.ts use them; the
@@ -76,23 +76,6 @@ export class RotatingLog {
     } catch {}
     this.ensureOpen()
   }
-}
-
-/**
- * Lines an older Faro wrote with personal content in them (facts reflection chose not to keep, «dropped «…»»):
- * rewritten once, before the log is opened, to say only that something was dropped. Returns how many changed.
- */
-export function scrubOldLines(path: string): number {
-  // A link in its place is not read (what it points to would be rewritten into the log) nor written through.
-  const text = readPlainFile(path)
-  if (text === undefined) return 0
-  let changed = 0
-  const next = text.replace(/^(\[faro\] reflection \S+: dropped) «.*$/gm, (_line, head: string) => {
-    changed++
-    return `${head} (borrado: contenía texto personal)`
-  })
-  if (changed) writeFileReplacing(path, next, 0o600)
-  return changed
 }
 
 /** What server.pid records: the pid, and the entry it was started with (an older Faro wrote the pid alone). */
