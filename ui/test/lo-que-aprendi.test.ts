@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { hasLearned, left, readLearned, rested, TALK_QUOTES, talkWords, touched } from '../src/components/learned.ts'
+import { hasLearned, left, profileParts, readLearned, rested, TALK_QUOTES, talkWords, touched } from '../src/components/learned.ts'
 import { exchange, openChat } from './support/chat-page.ts'
 
 /*
@@ -36,6 +36,18 @@ test('what the Mac answers is read with care', () => {
   assert.deepEqual(readLearned({ items: 'no', more: -4, profile: ' Sobre ti ' }), { items: [], more: 0, profile: 'Sobre ti' })
   assert.equal(hasLearned(readLearned(null)), false)
   assert.equal(hasLearned(readLearned({ profile: 'Sobre ti' })), true)
+})
+
+test('the profile is read in its parts, without the marks it is kept with', () => {
+  assert.deepEqual(profileParts('## Preferencias\n- Prefieres ventanilla.\n- No tomas café después de las cinco.\n\n## Lugares\n- Vives en Lima.'), [
+    { title: 'Preferencias', known: ['Prefieres ventanilla.', 'No tomas café después de las cinco.'] },
+    { title: 'Lugares', known: ['Vives en Lima.'] },
+  ])
+  // What somebody wrote by hand, before any heading.
+  assert.deepEqual(profileParts('Trabajas de noche.\n# Salud\nCaminas a diario.'), [
+    { title: '', known: ['Trabajas de noche.'] },
+    { title: 'Salud', known: ['Caminas a diario.'] },
+  ])
 })
 
 test('«Hablar sobre esto» starts the field with what it is about, for her to finish', () => {

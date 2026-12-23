@@ -22,6 +22,17 @@ export function readLearned(raw: unknown): LearnedSaid {
   return { items, more, ...(profile ? { profile } : {}) }
 }
 
+/** Their profile in its parts, as it is read: each heading with what is known under it, without the marks it is kept with. */
+export function profileParts(profile: string): { title: string; known: string[] }[] {
+  const parts: { title: string; known: string[] }[] = []
+  for (const line of profile.split('\n').map((l) => l.trim()).filter(Boolean)) {
+    const title = /^#+\s+(.+)$/.exec(line)?.[1]
+    if (title || !parts.length) parts.push({ title: title ?? '', known: [] })
+    if (!title) parts.at(-1)!.known.push(line.replace(/^[-*]\s+/, ''))
+  }
+  return parts
+}
+
 /** Whether there is anything to show (and so to talk about). */
 export const hasLearned = (said: LearnedSaid) => said.items.length > 0 || !!said.profile
 
