@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import type { PanelEvent } from '../../shared/companion-panel.ts'
+import type { LineNow } from '../src/components/chat/work.ts'
 import { asksHer, CLOSED, glassOf, READ_MS, staysFor, THINKS_MS, told, type Glass, type Panel } from '../src/components/companion.ts'
 import type { QuickTurn } from '../src/components/quick.ts'
 import en from '../src/i18n/en/companion.ts'
@@ -10,7 +11,8 @@ import es from '../src/i18n/es/companion.ts'
 const after = (...events: PanelEvent[]): Panel => events.reduce(told, CLOSED)
 const turn = (t: Partial<QuickTurn> = {}): QuickTurn => ({ question: '', queued: false, answers: [], writing: false, working: false, more: false, ...t })
 const thinking = turn({ working: true, line: { key: 't', text: 'Pensando', state: 'thinking' } })
-const step = turn({ working: true, line: { key: 's0', text: 'Abriendo el calendario', state: 'running' } })
+const doing = (state: LineNow['state']) => turn({ working: true, line: { key: 's0', text: 'Abriendo el calendario', state, row: {} as LineNow['row'] } })
+const step = doing('running')
 const answer = (text: string, writing = false) => turn({ answers: [text], writing })
 const see = (p: Panel, a: Partial<Parameters<typeof glassOf>[1]> = {}): Glass | undefined => glassOf(p, { mic: 'on', paused: false, since: 60_000, silent: false, ...a })
 const open: PanelEvent = { open: true }
@@ -25,6 +27,8 @@ test('her words are on the glass as she says them, and then until Faro does some
   assert.deepEqual(see(p, { since: READ_MS + 1, turn: thinking }), { kind: 'hers', text: 'Abre la agenda', said: true }, 'thinking alone says less than they do')
   assert.deepEqual(see(p, { since: THINKS_MS, turn: thinking }), { kind: 'work', line: thinking.line })
   assert.deepEqual(see(p, { since: READ_MS, turn: step }), { kind: 'work', line: step.line })
+  const next = doing('thinking')
+  assert.deepEqual(see(p, { since: READ_MS, turn: next }), { kind: 'work', line: next.line }, 'and it does not go back to them while it thinks of its next step')
   assert.deepEqual(see(p, { since: READ_MS, turn: answer('Es a las 10.') }), { kind: 'answer', text: 'Es a las 10.', writing: false })
 })
 

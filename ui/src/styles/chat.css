@@ -587,12 +587,45 @@
 /* Actividad del turno. Una sola frase dice lo que Faro hace: su dibujo pequeño lleva el gesto, las palabras llevan
    la información y, mientras trabaja, una ola de luz las recorre letra a letra (solo tinta: de suave a plena). */
 .work-comment {
+  /* Una frase más corta que la anterior se queda junto a la línea: el sitio que sobra va por encima. */
+  display: grid;
+  align-content: end;
   margin: 4px 0 0;
   font: var(--t-body);
   line-height: 1.45;
   color: var(--ink);
   overflow-wrap: anywhere;
   text-wrap: pretty;
+}
+/* Lo que Faro va diciendo de camino, encima de la línea: su sitio se abre y se recoge, no aparece de golpe empujando
+   lo de abajo (el margen es el hueco de `.work`, que llega y se va con ella). */
+.work-said {
+  display: grid;
+  grid-template-rows: 1fr;
+  min-width: 0;
+  animation: work-said-opens var(--fluid) var(--ease-out) both;
+}
+.work-said > div {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.work-said.away {
+  animation: work-said-folds var(--calm) var(--ease) both;
+}
+@keyframes work-said-opens {
+  from {
+    grid-template-rows: 0fr;
+    margin-bottom: -4px;
+    opacity: 0;
+  }
+}
+@keyframes work-said-folds {
+  to {
+    grid-template-rows: 0fr;
+    margin-bottom: -4px;
+    opacity: 0;
+  }
 }
 
 .work {
@@ -836,6 +869,9 @@ button.work-line:focus-visible,
   :root:not([data-still]) .work-title.in {
     animation: work-say-in 280ms cubic-bezier(.2, .8, .2, 1) 110ms both;
   }
+  :root:not([data-still]) .work-said:not(.away) .work-comment {
+    animation: work-say-in 280ms cubic-bezier(.2, .8, .2, 1) both;
+  }
   :root:not([data-still]) .work-title.out {
     animation: work-say-out 170ms ease-in both;
   }
@@ -846,7 +882,7 @@ button.work-line:focus-visible,
 }
 
 @keyframes work-wave {
-  0%, 44%, 100% { opacity: .5; transform: none; }
+  0%, 44%, 100% { opacity: .6; transform: none; }
   20% { opacity: 1; transform: translateY(-1px); }
 }
 

@@ -3,6 +3,7 @@ import type { Message, State } from '../../api/store.ts'
 import { browserHandoff } from '../../api/browser-control.ts'
 import { lang, t as tx } from '../../i18n/index.ts'
 import { legacyBrowserOutcome, toolOutcome } from '../../../../shared/tool-outcome.ts'
+import { underWay } from './doing.ts'
 import { scanFences } from './prose.ts'
 import { isProduct } from '../../../../shared/articles.ts'
 import { chartTypeAlias, namesThings } from '../../../../shared/visual-types.ts'
@@ -752,6 +753,7 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
   const quoted = (v: unknown, max = 60) => (q(v, max) ? tx('chat.quoteClip', { clip: q(v, max)! }) : undefined)
   // The app it acted on: the one it named, or the one the Mac reported ("App: Notas (com.apple.Notes)").
   const app = a.app ? String(a.app) : (r?.match(/^App: (.+?) \(/m)?.[1] ?? tx('chat.laAppAlFrente'))
+  const aim = aimOf(a, done)
   switch (s.name) {
     case 'web_search': {
       const links = s.result?.researchSources ?? searchSources(r)
@@ -819,18 +821,16 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
         browser_click: [tx('chat.pulsandoEnLaPagina'), tx('chat.pulsoEnLaPagina')],
         browser_wait: a.texto || a.text ? [tx('chat.esperandoAQueAparezcaClip', { clip: clip(a.texto ?? a.text, 40) }), tx('chat.esperoAClip', { clip: clip(a.texto ?? a.text, 40) })] : [tx('chat.esperandoALaPagina'), tx('chat.esperoALaPagina')],
         browser_find: a.texto || a.text ? [tx('chat.buscandoClipEnLaPagina', { clip: clip(a.texto ?? a.text, 40) }), tx('chat.buscoClipEnLaPagina', { clip: clip(a.texto ?? a.text, 40) })] : [tx('chat.buscandoEnLaPagina'), tx('chat.buscoEnLaPagina')],
-        browser_type: [tx('chat.escribiendoEnLaPagina'), tx('chat.escribioEnLaPagina')],
+        browser_type: a.text ? [tx('chat.escribiendoTexto'), tx('chat.escribioTexto')] : [tx('chat.escribiendoEnLaPagina'), tx('chat.escribioEnLaPagina')],
         browser_key: [a.key ? tx('chat.pulsandoString', { String: String(a.key) }) : tx('chat.pulsandoUnaTecla'), a.key ? tx('chat.pulsoString', { String: String(a.key) }) : tx('chat.pulsoUnaTecla')],
         browser_screenshot: [tx('chat.capturandoLaPagina'), tx('chat.capturoLaPagina')],
       }
       const words = action[s.name]
       // Opening, reading and fetching name the site themselves; the other browser steps name it at the right.
       const names = s.name === 'web_fetch' || s.name === 'browser_open' || s.name === 'browser_snapshot'
-      const title = words ? vt(...words) : host ? vt(tx('chat.leyendoSite', { site: site(host) }), tx('chat.leyoSite', { site: site(host) })) : vt(tx('chat.leyendoUnaPagina2'), tx('chat.leyoUnaPagina'))
-      // A click, a key or a submit carries the agent's own «para qué» (the gate judged it on that): shown as said.
-      const purpose = typeof a.para_que === 'string' && a.para_que.trim() ? clip(a.para_que.trim(), 90) : undefined
+      const title = aim ?? (words ? vt(...words) : host ? vt(tx('chat.leyendoSite', { site: site(host) }), tx('chat.leyoSite', { site: site(host) })) : vt(tx('chat.leyendoUnaPagina2'), tx('chat.leyoUnaPagina')))
       // Waiting for and finding text already say it in the verb; a click on a point of the page has no words of its own.
-      const detail = purpose ?? (s.name === 'browser_type' ? quoted(a.text, 40) : s.name === 'browser_wait' || s.name === 'browser_find' ? undefined : names && page.title ? clip(page.title, 90) : undefined)
+      const detail = aim ? undefined : purposeOf(a) ?? (s.name === 'browser_type' ? quoted(a.text, 40) : s.name === 'browser_wait' || s.name === 'browser_find' ? undefined : names && page.title ? clip(page.title, 90) : undefined)
       return { icon: 'globe', host, title, detail, note: page.failed ? tx('chat.noSePudoAbrir') : undefined, meta: !names && host ? site(host) : undefined, href }
     }
     case 'browser_handoff':
@@ -838,7 +838,8 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
       return { icon: 'handoff', title: vt(tx('chat.esperandoteEnElNavegador'), tx('chat.tePasoElNavegador')), detail: quoted(a.reason, 44) }
     case 'browser_select': {
       const host = hostOf(pageIn(r)?.url)
-      return { icon: 'globe', host, title: vt(tx('chat.eligiendoUnaOpcion'), tx('chat.eligioUnaOpcion')), detail: quoted(a.option, 40), meta: host ? site(host) : undefined }
+      const title = a.option ? vt(tx('chat.eligiendoAlgo'), tx('chat.eligioAlgo')) : vt(tx('chat.eligiendoUnaOpcion'), tx('chat.eligioUnaOpcion'))
+      return { icon: 'globe', host, title, detail: quoted(a.option, 40), meta: host ? site(host) : undefined }
     }
     case 'browser_upload': {
       const files = (Array.isArray(a.files) ? a.files : []).map((f: unknown) => String(f ?? '').split('/').pop() ?? '').filter(Boolean)
@@ -849,7 +850,11 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
     case 'browser_actions': {
       const list = Array.isArray(a.steps) ? a.steps : []
       const host = hostOf(pageIn(r)?.url)
-      return { icon: 'globe', host, title: list.length > 1 ? vt(tx('chat.haciendoPasosEnLaPagina', { pasos: pasos(list.length) }), tx('chat.hizoPasosEnLaPagina', { pasos: pasos(list.length) })) : vt(tx('chat.usandoLaPagina'), tx('chat.usoLaPagina')), detail: stepWords(list, BROWSER_STEP), meta: host ? site(host) : undefined }
+      const fields = list.length > 1 && list.every((step) => step?.action === 'type' || step?.action === 'select')
+      const title = aim ?? (fields ? vt(tx('chat.rellenandoNCampos', { n: list.length }), tx('chat.rellenoNCampos', { n: list.length }))
+        : list.length > 1 ? vt(tx('chat.haciendoPasosEnLaPagina', { pasos: pasos(list.length) }), tx('chat.hizoPasosEnLaPagina', { pasos: pasos(list.length) }))
+        : vt(tx('chat.usandoLaPagina'), tx('chat.usoLaPagina')))
+      return { icon: 'globe', host, title, detail: (aim || fields) && !done ? undefined : stepWords(list, BROWSER_STEP), meta: host ? site(host) : undefined }
     }
     case 'browser_show':
       return a.visible === false ? { icon: 'globe', title: vt(tx('chat.escondiendoElNavegador'), tx('chat.escondioElNavegador')) } : { icon: 'globe', title: vt(tx('chat.mostrandoteElNavegador'), tx('chat.teMostroElNavegador')) }
@@ -959,20 +964,21 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
       return { icon: 'laptop', title: vt(tx('chat.senalandoDondeEsta'), tx('chat.senaloDondeEsta')) }
     case 'mac_press':
     case 'mac_click':
-      return { icon: 'laptop', title: vt(tx('chat.pulsandoEnApp', { app }), tx('chat.pulsoEnApp', { app })), detail: purposeOf(a) }
+      return { icon: 'laptop', title: aim ?? vt(tx('chat.pulsandoEnApp', { app }), tx('chat.pulsoEnApp', { app })), detail: aim ? undefined : purposeOf(a) }
     case 'mac_set_text':
-      return { icon: 'laptop', title: vt(tx('chat.escribiendoEnApp', { app }), tx('chat.escribioEnApp', { app })) }
+      return { icon: 'laptop', title: aim ?? vt(tx('chat.escribiendoEnApp', { app }), tx('chat.escribioEnApp', { app })) }
     case 'mac_menu':
-      return { icon: 'laptop', title: vt(tx('chat.usandoUnMenuDeApp', { app }), tx('chat.usoUnMenuDeApp', { app })), detail: purposeOf(a) ?? quoted(a.path, 40) }
+      return { icon: 'laptop', title: aim ?? vt(tx('chat.usandoUnMenuDeApp', { app }), tx('chat.usoUnMenuDeApp', { app })), detail: aim ? undefined : purposeOf(a) ?? quoted(a.path, 40) }
     case 'mac_keyboard':
-      return { icon: 'laptop', title: a.combo ? vt(tx('chat.pulsandoQEnApp', { q: q(a.combo, 20), app }), tx('chat.pulsoQEnApp', { q: q(a.combo, 20), app })) : vt(tx('chat.tecleandoEnApp', { app }), tx('chat.tecleoEnApp', { app })), detail: purposeOf(a) }
+      return { icon: 'laptop', title: aim ?? (a.combo ? vt(tx('chat.pulsandoQEnApp', { q: q(a.combo, 20), app }), tx('chat.pulsoQEnApp', { q: q(a.combo, 20), app })) : vt(tx('chat.tecleandoEnApp', { app }), tx('chat.tecleoEnApp', { app }))), detail: aim ? undefined : purposeOf(a) }
     case 'mac_screenshot':
       return { icon: 'laptop', title: a.app ? vt(tx('chat.capturandoApp', { app }), tx('chat.capturoApp', { app })) : vt(tx('chat.capturandoLaPantalla'), tx('chat.capturoLaPantalla')) }
     case 'mac_scroll':
       return { icon: 'laptop', title: vt(tx('chat.desplazandosePorApp', { app }), tx('chat.seDesplazoPorApp', { app })) }
     case 'mac_actions': {
       const list = Array.isArray(a.steps) ? a.steps : []
-      return { icon: 'laptop', title: list.length > 1 ? vt(tx('chat.haciendoPasosEnApp', { pasos: pasos(list.length), app }), tx('chat.hizoPasosEnApp', { pasos: pasos(list.length), app })) : vt(tx('chat.usandoApp2', { app }), tx('chat.usoApp', { app })), detail: purposeOf(a) ?? stepWords(list, MAC_STEP) }
+      const title = aim ?? (list.length > 1 ? vt(tx('chat.haciendoPasosEnApp', { pasos: pasos(list.length), app }), tx('chat.hizoPasosEnApp', { pasos: pasos(list.length), app })) : vt(tx('chat.usandoApp2', { app }), tx('chat.usoApp', { app })))
+      return { icon: 'laptop', title, detail: aim ? (done ? stepWords(list, MAC_STEP) : undefined) : purposeOf(a) ?? stepWords(list, MAC_STEP) }
     }
     case 'mac_handoff':
       return { icon: 'handoff', title: vt(tx('chat.esperandoteEnTuMac'), tx('chat.tePasoElControlDeTuMac')), detail: quoted(a.reason, 44) }
@@ -1054,6 +1060,7 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
     return s.name.startsWith('mcp__') ? { icon, title: vt(tx('chat.usandoUnaConexion2'), tx('chat.usoUnaConexion')), detail: toolLabel(s.name) } : { icon, title: vt(tx('chat.usandoUnaHabilidad2'), tx('chat.usoUnaHabilidad')), detail: toolLabel(s.name) }
   }
   const [kind, w] = words(s.name)
+  if (aim) return { icon: w.icon, title: aim }
   // A tool without its own words says its name as it is («Board read»), the same while it runs and after.
   if (kind.startsWith('tool:')) return { icon: w.icon, title: w.did }
   return { icon: w.icon, title: vt(w.doing.replace(/…$/, ''), w.did) }
@@ -1249,6 +1256,17 @@ export function turnSources(messages: Message[]): Source[] {
 }
 
 /** The agent's declared «para qué» on an action (tools/effects.ts on the server), when it gave one. */
-function purposeOf(a: Record<string, unknown>): string | undefined {
-  return typeof a.para_que === 'string' && a.para_que.trim() ? clip(a.para_que.trim(), 90) : undefined
+function purposeOf(a: Record<string, unknown> | null | undefined): string | undefined {
+  return typeof a?.para_que === 'string' && a.para_que.trim() ? clip(a.para_que.trim(), 90) : undefined
+}
+
+/**
+ * A step said by what it is for: under way, «Guardando la reserva»; in the list of what was done, that sentence as the
+ * agent said it, beside its own mark. No past is made of it: «pagué el pedido» would claim more than that the step was
+ * taken. Several steps in one go are for what the last of them that says it is for.
+ */
+function aimOf(a: Record<string, unknown>, done: boolean): string | undefined {
+  const why = purposeOf(a) ?? (Array.isArray(a.steps) ? a.steps.map(purposeOf).findLast(Boolean) : undefined)
+  const under = why && underWay(why)
+  return under && (done ? capitalize(why) : under)
 }

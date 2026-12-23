@@ -89,7 +89,7 @@ export function glassOf(p: Panel, a: {
   if (p.refused) return { kind: 'say', say: 'refused', text: p.refused }
   if (p.away) return { kind: 'say', say: p.back === undefined ? 'away' : 'kept' }
   const answer = turn?.answers.at(-1) ?? ''
-  const under = !!need || !!turn?.failed || (turn?.working ? !!turn.line && turn.line.state !== 'thinking' : !!answer)
+  const under = !!need || !!turn?.failed || (turn?.working ? !!turn.line?.row : !!answer)
   if (p.said && a.since < (under ? READ_MS : THINKS_MS)) return { kind: 'hers', text: p.said.text, said: true }
   if (p.note) return { kind: 'say', say: p.note.say, text: p.note.why }
   if (a.paused) return { kind: 'say', say: 'paused' }

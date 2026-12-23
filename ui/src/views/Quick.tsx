@@ -61,7 +61,7 @@ interface Turn {
 }
 
 const bridge = () => window.faroDesktop
-const NO_LINE: LineNow = { key: '', text: '', state: 'note' }
+const NO_LINE: LineNow = { key: '', text: '', state: 'thinking' }
 
 const SAYS: Record<Exclude<Say, 'voiceFailed'> | 'paused', Key> = {
   code: 'chat.codigoPrivado',

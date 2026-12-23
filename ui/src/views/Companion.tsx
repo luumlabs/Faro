@@ -386,7 +386,7 @@ export function Companion() {
       <Sheet empty={!glass && !fielded}>
         {last.current && (glass || !fielded) && <div className="os-shown" aria-live={last.current.kind === 'hers' || turn?.writing ? 'off' : 'polite'}>
           <Shown key={last.current.kind === 'say' ? last.current.say : last.current.kind} glass={last.current} chat={p.chat}
-            step={turn?.step} approval={approval} ask={ask} hand={hand} more={!!turn?.more} />
+            approval={approval} ask={ask} hand={hand} more={!!turn?.more} />
         </div>}
         <form className="os-form" data-open={fielded || undefined} data-fit={fielded ? 'whole' : undefined} onSubmit={e => { e.preventDefault(); send() }}>
           <textarea ref={field} rows={1} autoFocus maxLength={8000} spellCheck={false} aria-label={t('companion.field')}
@@ -487,8 +487,8 @@ function Sheet({ empty, children }: { empty: boolean; children: ReactNode }) {
   </section>
 }
 
-function Shown({ glass, chat, step, approval, ask, hand, more }: {
-  glass: Glass; chat: string; step?: { name: string; icon: string }; approval?: Approval; ask?: Ask
+function Shown({ glass, chat, approval, ask, hand, more }: {
+  glass: Glass; chat: string; approval?: Approval; ask?: Ask
   hand?: { mac: boolean; reason: string }; more: boolean
 }) {
   // A click meant for something else does not answer what has just come up under it.
@@ -505,7 +505,7 @@ function Shown({ glass, chat, step, approval, ask, hand, more }: {
   const see = <Word main onClick={inFaro}>{t('companion.open')}</Word>
   switch (glass.kind) {
     case 'hers': return <Hers text={glass.text} said={glass.said} />
-    case 'work': return <Work line={glass.line} step={step} />
+    case 'work': return <Work line={glass.line} />
     case 'answer': return <Answer text={glass.text} writing={glass.writing}>{more && <Word onClick={inFaro}>{t('companion.open')}</Word>}</Answer>
     case 'eyes': return <Says text={t('companion.seeAsk', { to: glass.to })}>
       <Word main onClick={() => void command('look', true)}>{t('companion.yes')}</Word>
@@ -578,12 +578,13 @@ function Hers({ text, said }: { text: string; said?: boolean }) {
   </div>
 }
 
-function Work({ line, step }: { line: LineNow; step?: { name: string; icon: string } }) {
-  const { text, state, art } = useSteady({ ...line, art: line.state === 'thinking' ? 'think' : actionKind(step) }, 700)
+function Work({ line }: { line: LineNow }) {
+  const { text, row } = useSteady(line, 700)
+  const art = actionKind(row && { name: row.step.name, icon: row.view.icon })
   return <div className="os-work">
     {/* For a thought there is a lighthouse drawn already: the one above. */}
     {art !== 'think' && <ActionArt key={art} kind={art} />}
-    <span data-fit="start"><WorkPhrase text={text} wave={state !== 'note'} /></span>
+    <span data-fit="start"><WorkPhrase text={text} wave /></span>
   </div>
 }
 

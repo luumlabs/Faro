@@ -227,7 +227,7 @@ const StretchBlock = memo(function StretchBlock({ stretch, conversationId, live,
   return (
     <>
       {label && <p className="mark">{label}</p>}
-      <WorkLine conversationId={conversationId} view={view} live={live} moved={moved} isLast={isLast} waiting={waiting} retries={draft?.retries} lastAt={draft?.at} names={names} />
+      <WorkLine conversationId={conversationId} view={view} live={live} moved={moved} isLast={isLast} waiting={waiting} retries={draft?.retries} names={names} />
       {helpers && <HelperActivity receipt={helpers} live={live || moved} />}
       {view.plain.map((m) => (
         <Prose key={m.id} text={m.content} className="said his" />
