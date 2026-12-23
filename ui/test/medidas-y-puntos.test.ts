@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { dab } from '../src/components/chat/visual/dab.ts'
 import { chartTable, deltaTone, deltaWords, kpiValue } from '../src/components/chat/visual/data.ts'
 import { placeWords, type Spot, type Words } from '../src/components/chat/visual/dot-words.ts'
-import { axisFormat } from '../src/components/chat/visual/format.ts'
+import { axisFormat, categoryLabels } from '../src/components/chat/visual/format.ts'
 import { textWidth } from '../src/components/chat/visual/geometry.ts'
 import { DOT, layoutDots, layoutGrid } from '../src/components/chat/visual/layout.ts'
 import type { Box } from '../src/components/chat/visual/labels.ts'
@@ -325,6 +325,15 @@ test('axis positions stay distinguishable for fractional, scientific and compact
   const large = [10000, 10001, 10002]
   assert.deepEqual(large.map(axisFormat(large, { format: 'compact' }, 'en-GB')), ['10,000', '10,001', '10,002'])
   assert.deepEqual([10000, 20000].map(axisFormat([10000, 20000], { format: 'compact' }, 'en-GB')), ['10k', '20k'])
+})
+
+test('dates along an axis carry the year when they would read the same without it', () => {
+  assert.deepEqual(categoryLabels(['2024-12-24', '2025-12-24', '2026-12-24'], 'es'), ['24 dic 2024', '24 dic 2025', '24 dic 2026'])
+  assert.deepEqual(categoryLabels(['2026-03-01', '2025-01-15'], 'es'), ['1 mar 2026', '15 ene 2025'], 'in whatever order they come')
+  // A few days over New Year's Eve do without it; months of two years do not.
+  assert.deepEqual(categoryLabels(['2025-12-30', '2026-01-02'], 'es'), ['30 dic', '2 ene'])
+  assert.deepEqual(categoryLabels(['2025-12', '2026-01'], 'es'), ['dic 2025', 'ene 2026'])
+  assert.deepEqual(categoryLabels(['2026-11', '2026-12'], 'es'), ['nov', 'dic'])
 })
 
 test('odd data draws all the same: no exception, never NaN, undefined or infinity, at any width from 120 to 1000', async () => {

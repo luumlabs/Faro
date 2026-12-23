@@ -173,9 +173,15 @@ export function formatDateLabel(s: string, locale: string, style: 'short' | 'lon
   return clean(df(locale, { day: 'numeric', month: style === 'long' ? 'long' : 'short', year: withYear ? 'numeric' : undefined, weekday: style === 'long' ? 'long' : undefined }).format(p.date))
 }
 
-/** Category labels that are all ISO dates read as dates (with the year only when it changes). */
+/**
+ * Category labels that are all ISO dates read as dates, with the year only when they cannot do without it: months of
+ * more than one, days that go as far as the same day of the next.
+ */
 export function categoryLabels(labels: string[], locale: string): string[] {
   if (!labels.length || !labels.every((l) => ISO.test(l))) return labels
-  const years = new Set(labels.map((l) => l.slice(0, 4)))
-  return labels.map((l) => formatDateLabel(l, locale, 'short', years.size > 1 && /^\d{4}-\d{2}$/.test(l)))
+  const inOrder = [...labels].sort()
+  const [first, last] = [inOrder[0]!, inOrder.at(-1)!]
+  const months = first.slice(0, 4) !== last.slice(0, 4)
+  const days = last >= `${Number(first.slice(0, 4)) + 1}${first.slice(4)}`
+  return labels.map((l) => formatDateLabel(l, locale, 'short', l.length > 7 ? days : months))
 }
