@@ -383,6 +383,7 @@ function createWindow() {
     saveBounds(true)
     if (!quitting) {
       e.preventDefault()
+      closed = true
       win?.hide()
       if (process.platform === 'darwin') app.dock?.hide()
     }
@@ -419,8 +420,12 @@ function isFaroPage(e: IpcEvent) {
   return trustedSender(e.sender, e.senderFrame, [live(win), live(quick), companion?.contents])
 }
 
+/** The window is closed, with Faro in the menu bar, or there has been none yet. */
+let closed = true
+
 function revealWindow() {
   if (!filesIntact) return
+  closed = false
   if (process.platform === 'darwin') void app.dock?.show().then(refreshTray)
   if (!win || win.isDestroyed()) createWindow()
   else {
@@ -430,9 +435,11 @@ function revealWindow() {
   }
 }
 
-/** Opens the window; when something needs the person, it opens on Hoy. */
+/** Opens the window. One that was closed opens on what needs the person; one that is open stays on what is being read. */
 function showWindow() {
+  const opening = closed
   revealWindow()
+  if (!opening) return
   void refreshAttention().then((n) => {
     if (n > 0) sendCommand('go', 'today')
   })
