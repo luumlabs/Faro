@@ -105,17 +105,16 @@ test('person notification and task acknowledgement commit together', (t) => {
   assert.ok(app.agentTasks.get(task.id).deliveredAt)
 })
 
-test('a result arriving while Faro is paused has one durable inbox item', (t) => {
-  const { app, submit, requester } = setup(t)
+test('a result arriving while Faro is paused waits once in the chat that asked for it', (t) => {
+  const { app, submit, conversation } = setup(t)
   const task = submit()
   app.dispatch.finish(task.id, 'completed', { result: 'ALFA WHILE PAUSED' })
   assert.ok(app.agentTasks.get(task.id).deliveredAt)
   app.dispatch.recover()
   app.dispatch.recover()
-  const inbox = app.agentTasks.takeInbox(requester.id)
-  assert.equal(inbox.length, 1)
-  assert.match(inbox[0]!.body, /ALFA WHILE PAUSED/)
-  assert.equal(app.agentTasks.takeInbox(requester.id).length, 0)
+  const waits = app.db.all<{ input: string }>('SELECT input FROM run_queue WHERE conversation_id = ?', conversation.id)
+  assert.equal(waits.length, 1)
+  assert.match(waits[0]!.input, /ALFA WHILE PAUSED/)
 })
 
 test('a rejected queue write leaves delivery pending and retries safely', (t) => {
@@ -212,8 +211,8 @@ test('P1.4 · an unknown effect is never retried on its own', (t) => {
   assert.equal(app.dispatch.isRunning(uncertain.id), false)
 })
 
-test('pausing after durable acceptance but before a result starts preserves one mailbox item', async (t) => {
-  const { app, submit, requester, conversation } = setup(t)
+test('pausing after durable acceptance but before a result starts leaves it waiting once in its chat', async (t) => {
+  const { app, submit, conversation } = setup(t)
   const task = submit()
   app.db.setSetting('paused', false)
   app.dispatch.finish(task.id, 'completed', { result: 'ALFA DURING PAUSE' })
@@ -222,8 +221,7 @@ test('pausing after durable acceptance but before a result starts preserves one 
   await new Promise<void>((resolve) => setImmediate(resolve))
   assert.equal(app.runtime.isRunning(conversation.id), false)
   app.dispatch.recover()
-  const inbox = app.agentTasks.takeInbox(requester.id)
-  assert.equal(inbox.length, 1)
-  assert.match(inbox[0]!.body, /ALFA DURING PAUSE/)
-  assert.equal(app.agentTasks.takeInbox(requester.id).length, 0)
+  const waits = app.db.all<{ input: string }>('SELECT input FROM run_queue WHERE conversation_id = ?', conversation.id)
+  assert.equal(waits.length, 1)
+  assert.match(waits[0]!.input, /ALFA DURING PAUSE/)
 })

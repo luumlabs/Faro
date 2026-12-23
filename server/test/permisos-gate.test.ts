@@ -521,7 +521,7 @@ test('B3: approved steps run in the order asked, and a message sent after approv
   e.cleanup()
 })
 
-test('B4: a yes while Faro is paused runs nothing and tells the agent; no visible «Sigue con la tarea»', async () => {
+test('B4: a yes while Faro is paused runs nothing until she resumes it, and then once; no visible «Sigue con la tarea»', async () => {
   const e = conversationEnv()
   const runs: string[] = []
   const t = fakeTool('mail_send', runs)
@@ -532,10 +532,12 @@ test('B4: a yes while Faro is paused runs nothing and tells the agent; no visibl
   assert.deepEqual(runs, [])
   assert.equal(e.turns.length, 0)
   assert.ok(!visible(e).some((m) => /Sigue con la tarea/.test(m)))
-  assert.ok(hidden(e).some((m) => /aprobó «mail_send ana», pero no se hizo: Faro estaba en pausa/.test(m)))
-  // Asked again after the pause: a new card (the first one is no longer open).
   e.db.setSetting('paused', false)
-  assert.match((await e.exec(t, { x: 'ana' })).content, /Le pedí permiso/)
+  e.runtime.resumeHeld()
+  e.runtime.resumeHeld()
+  await sleep(30)
+  assert.deepEqual(runs, ['mail_send:ana'])
+  assert.match(e.turns.at(-1)!.text, /aprobó «mail_send ana» y ya lo hice/)
   e.cleanup()
 })
 

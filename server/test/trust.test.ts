@@ -10,7 +10,7 @@ import { Approvals, approvalMessage, verifyDeviceSignature } from '../src/gate/a
 import { eraseData, eraseMessage, erasePhraseOk, exportData } from '../src/gate/privacy.ts'
 import { ConversationService } from '../src/agents/conversations.ts'
 import { listed } from '../src/agents/sheet.ts'
-import { PAUSED_REPLY, Runtime } from '../src/agents/runtime.ts'
+import { Runtime } from '../src/agents/runtime.ts'
 
 function fresh() {
   const dir = mkdtempSync(join(tmpdir(), 'faro-trust-'))
@@ -170,7 +170,7 @@ test('erase deletes memory, conversations, images, tasks and rules; keeps agents
   cleanup()
 })
 
-test('pause: a message gets the pause note without any model call, and scheduled tasks wait', async () => {
+test('pause: a message waits, its chat says so without any model call, and scheduled tasks wait', async () => {
   const { db, dir, cleanup } = fresh()
   agent(db)
   const conversations = new ConversationService(db, dir)
@@ -179,9 +179,10 @@ test('pause: a message gets the pause note without any model call, and scheduled
   const c = conversations.create('agt_1')
   db.setSetting('paused', true)
   assert.equal(runtime.isPaused(), true)
-  assert.deepEqual(runtime.send(c.id, { text: '¿Qué tiempo hace?', source: 'mac' }), { runId: '', queued: false })
+  const sent = runtime.send(c.id, { text: '¿Qué tiempo hace?', source: 'mac' })
   const msgs = conversations.messages(c.id)
-  assert.deepEqual(msgs.map((m) => [m.role, m.content]), [['user', '¿Qué tiempo hace?'], ['assistant', PAUSED_REPLY]])
+  assert.deepEqual(sent, { runId: '', queued: true, messageId: msgs[0]!.id })
+  assert.deepEqual(msgs.map((m) => [m.role, m.content]), [['user', '¿Qué tiempo hace?'], ['assistant', 'Estoy en pausa. Sigo con esto en cuanto me reanudes.']])
   assert.equal(runtime.running().length, 0)
   await runtime.runTask({ id: 'tsk_1', agentId: 'agt_1', title: 'Resumen', instructions: 'x', schedule: { type: 'daily', time: '08:00' } } as any)
   assert.equal(listed(db, 'agt_1').length, 1)

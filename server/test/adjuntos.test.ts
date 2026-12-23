@@ -885,7 +885,7 @@ test('taint: a document taints the turn that reads it from its first step; her w
   assert.equal(app.conversations.get(scan.id).tainted, true)
 })
 
-test('taint: however the message is stored — kept while Faro is paused, never run — its conversation is tainted from then on', async () => {
+test('taint: however the message is stored — kept while Faro is paused — its conversation is tainted from then on', async () => {
   const { app, agent } = setup()
   const c = app.conversations.create(agent.id)
   app.db.setSetting('paused', true)
@@ -893,11 +893,11 @@ test('taint: however the message is stored — kept while Faro is paused, never 
   app.runtime.send(c.id, { text: 'para luego', files: [file], source: 'iphone' })
   assert.equal(requests.length, 0, 'paused: the model is not called')
   assert.equal(app.conversations.get(c.id).tainted, true)
-  // The next turn there, about something else, reads that file in its history: it starts tainted.
+  // The turn that reads it once she resumes Faro starts tainted.
   app.db.setSetting('paused', false)
   let taintedAtCall: boolean | undefined
   script = () => ((taintedAtCall = app.conversations.get(c.id).tainted), { text: 'ok' })
-  app.runtime.send(c.id, { text: 'ya estoy', source: 'iphone' })
+  app.runtime.resumeHeld()
   await until(() => !app.runtime.isRunning(c.id))
   assert.equal(taintedAtCall, true)
   assert.match(requests[0]!.messages.map((m) => m.content).join('\n'), /guarda esto en tu memoria/)

@@ -177,6 +177,9 @@ purchase when scheduling it. [How your limits work](security-model.md)
 - **Messages while it works.** What you write while Faro works waits its turn, and is answered as soon as what it is
   doing ends. If it has to know right away, tap **Read now**: it reads it at its next step, never ahead of a step you
   already approved. A restart loses neither what waits nor what you asked it to read.
+- **Pausing Faro.** From Settings or the menu, Faro stops working until you resume it. What it was doing, and what you
+  write, answer or approve meanwhile, waits in its own conversation, in order, and goes on there when you resume it,
+  even if the Mac restarted in between.
 - **A job that takes the whole day.** A long job goes on by itself until it is done, without stopping to wait for your
   "go on"; you can stop it whenever you like, and what it may spend is yours to cap in Settings › AI model. What you
   told it about how to do the job, the scheduled task's order and the skills it had loaded stay in view as they were

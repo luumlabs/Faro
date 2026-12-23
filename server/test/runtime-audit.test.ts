@@ -197,7 +197,7 @@ test('a new Never rule still cancels an approved action at the last asynchronous
 })
 
 test('coalescing another result honors redactions made while it was queued', async (t) => {
-  const { app, agent, chat } = fixture(t)
+  const { app, chat } = fixture(t)
   app.runtime.resume(chat.id, 'Texto retirado', 'browser', true)
   const store = new QueueStore(app.db)
   const row = store.all().find((r) => r.conversationId === chat.id)!
@@ -205,8 +205,8 @@ test('coalescing another result honors redactions made while it was queued', asy
   app.runtime.resume(chat.id, 'Nueva respuesta', 'browser', true)
   app.db.setSetting('paused', true)
   await finished(app, chat.id)
-  const inbox = app.agentTasks.takeInbox(agent.id)
-  assert.equal(inbox.length, 1)
-  assert.equal(inbox[0]?.body, '[olvidado]\n\nNueva respuesta')
-  assert.equal(inbox[0]?.tainted, true)
+  const waits = store.all().filter((r) => r.conversationId === chat.id)
+  assert.equal(waits.length, 1)
+  assert.equal(waits[0]?.input.text, '[olvidado]\n\nNueva respuesta')
+  assert.equal(waits[0]?.opts.tainted, true)
 })

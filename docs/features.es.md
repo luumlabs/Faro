@@ -186,6 +186,9 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
 - **Mensajes mientras trabaja.** Lo que escribes mientras Faro trabaja espera su turno, y se contesta en cuanto termina
   lo que está haciendo. Si tiene que saberlo ya, toca **Leer ahora**: lo lee en su siguiente paso, nunca por delante de
   un paso que ya aprobaste. Ni lo que espera ni lo que pediste que leyera se pierde con un reinicio.
+- **Pausar Faro.** Desde Ajustes o desde el menú, Faro deja de trabajar hasta que lo reanudes. Lo que estaba haciendo, y
+  lo que escribas, contestes o apruebes mientras tanto, espera en su conversación, en orden, y sigue ahí cuando lo
+  reanudas, aunque la Mac se haya reiniciado.
 - **Un trabajo de todo el día.** Un encargo largo sigue por su cuenta hasta terminar, sin pararse a esperar tu «sigue»;
   puedes detenerlo cuando quieras, y lo que puede gastar lo limitas en Ajustes › Modelo de IA. Lo que le dijiste sobre
   cómo hacerlo, la orden de la tarea programada y las habilidades que había cargado siguen a la vista tal como se

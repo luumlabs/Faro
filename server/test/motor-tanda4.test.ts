@@ -97,8 +97,8 @@ test('rutinas (A121): lo que se apaga mientras corre no se vuelve a encender al 
   await cleanup()
 })
 
-test('pausa (A183): los resultados agrupados en un turno en cola van todos al buzón si Faro se pausa antes de que corra', async () => {
-  const { app, faro, chat, cleanup } = setup()
+test('pausa (A183): los resultados agrupados en un turno en cola se leen todos en su chat al reanudar, aunque Faro se pausara antes de que corriera', async () => {
+  const { app, chat, cleanup } = setup()
   const h = gate()
   script = async () => ({ text: 'Vale', hold: h.p })
   app.runtime.send(chat.id, { text: 'Algo largo', source: 'mac' })
@@ -110,11 +110,14 @@ test('pausa (A183): los resultados agrupados en un turno en cola van todos al bu
   for (const c of app.runtime.running()) app.runtime.stop(c)
   h.open()
   await until(() => app.runtime.running().length === 0)
-  const bodies = app.db.all<{ body: string; tainted: number }>('SELECT body, tainted FROM agent_messages WHERE to_agent_id = ?', faro.id)
-  const said = bodies.map((m) => m.body).join('\n')
-  assert.match(said, /RESPUESTA-A/)
-  assert.match(said, /RESPUESTA-B: no, cancélalo/, 'lo segundo que ella contestó no se pierde')
-  assert.ok(bodies.some((m) => m.tainted), 'ni que ese turno llevaba algo suyo')
+  requests.length = 0
+  app.db.setSetting('paused', false)
+  assert.equal(app.runtime.resumeHeld(), 2, 'lo que hacía y lo que ella contestó')
+  await until(() => app.runtime.running().length === 0)
+  const read = requests.at(-1)!.messages.map((m) => m.content).join('\n')
+  assert.match(read, /RESPUESTA-A/)
+  assert.match(read, /RESPUESTA-B: no, cancélalo/, 'lo segundo que ella contestó no se pierde')
+  assert.ok(app.conversations.get(chat.id).tainted, 'ni que ese turno llevaba algo suyo')
   await cleanup()
 })
 

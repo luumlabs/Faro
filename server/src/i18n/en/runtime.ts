@@ -23,6 +23,7 @@ export default {
   titleSeInterrumpio: '“{title}” was interrupted',
   seInterrumpioTitlePuedeQue2: '“{title}” was interrupted: it may have gone through',
   porEncargoDe: '{name}, on behalf of {chain}',
+  enPausa: 'I’m paused.{halfDone} I’ll carry on with this as soon as you resume me.',
   sigoTrasLaPausa: 'Faro is back on: I’m carrying on with “{title}” where I left off.',
   providerNoBalance: "Your {label} account has no credit. Add credit or choose another model in Settings › AI model.",
   providerBadKey: "{label} did not accept the key. Connect it again in Settings › AI model.",

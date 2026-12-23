@@ -23,6 +23,7 @@ export default {
   titleSeInterrumpio: '«{title}» se interrumpió',
   seInterrumpioTitlePuedeQue2: 'Se interrumpió «{title}»: puede que llegara a hacerse',
   porEncargoDe: '{name}, por encargo de {chain}',
+  enPausa: 'Estoy en pausa.{halfDone} Sigo con esto en cuanto me reanudes.',
   sigoTrasLaPausa: 'Volviste a activar Faro: sigo con «{title}» donde lo dejé.',
   providerNoBalance: "Tu cuenta de {label} no tiene saldo. Añade crédito o elige otro modelo en Ajustes › Modelo de IA.",
   providerBadKey: "{label} no aceptó la clave. Vuelve a conectarlo en Ajustes › Modelo de IA.",

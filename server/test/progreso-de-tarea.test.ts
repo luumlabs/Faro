@@ -661,7 +661,7 @@ test('3: she decides while a later turn runs and then stops everything: the step
   }
 })
 
-/** Faro is paused when she decides: nothing runs (the step is told it did not), and nothing is left waiting for a turn that never comes. */
+/** Faro is paused when she decides: nothing runs until she resumes it, and then the turn that takes her decision in goes on with the task. */
 async function decidedWhilePaused(how: 'approve' | 'deny' | 'expire') {
   const { app, agent } = setup()
   app.db.setSetting('autonomy', 'ask')
@@ -679,9 +679,7 @@ async function decidedWhilePaused(how: 'approve' | 'deny' | 'expire') {
     await until(() => !app.runtime.running().length)
     const whilePaused = app.conversations.get(c.id).taskProgress!
     app.db.setSetting('paused', false)
-    // She writes something else once Faro is back, text only.
-    script = () => ({ text: 'Claro.' })
-    app.runtime.send(c.id, { text: 'Otra cosa distinta', source: 'mac' })
+    app.runtime.resumeHeld()
     await until(() => idle(app, c.id) && requests.length >= 3)
     return { whilePaused, later: app.conversations.get(c.id).taskProgress! }
   } finally {
@@ -690,19 +688,19 @@ async function decidedWhilePaused(how: 'approve' | 'deny' | 'expire') {
   }
 }
 
-test('3: she decides while Faro is paused: the task is not left open for a turn that never comes', async () => {
+test('3: she decides while Faro is paused: the task stays open for the turn that takes it in once she resumes Faro, and ends there', async () => {
   for (const how of ['approve', 'deny', 'expire'] as const) {
     const r = await decidedWhilePaused(how)
     assert.ok(!asksHer(r.whilePaused), how)
-    // «paused» means she is to say «sigue» (an interrupted task): not that something she decided is waiting to run.
-    assert.equal(r.whilePaused.status, 'done', `${how}: while paused`)
-    assert.equal(r.later.status, 'done', `${how}: after a later turn`)
+    assert.equal(r.whilePaused.status, 'paused', `${how}: while paused`)
+    assert.ok(!r.whilePaused.done.some((x) => /Guardar en tu memoria/.test(x)), `${how}: nothing ran yet`)
+    assert.equal(r.later.status, 'done', `${how}: once resumed`)
     assert.equal(r.later.goal, 'Recuerda que mi perra se llama Lupe', how)
-    assert.ok(!r.later.done.some((x) => /Guardar en tu memoria/.test(x)), `${how}: nothing ran`)
+    assert.equal(r.later.done.some((x) => /Guardar en tu memoria/.test(x)), how === 'approve', `${how}: only what she approved ran`)
   }
 })
 
-test('3: she decides while the first turn still works and Faro is paused before it ends: the task ends done, not waiting for a turn that never comes', async () => {
+test('3: she decides while the first turn still works and Faro is paused before it ends: the task stays open until what she approved has run', async () => {
   const { app, agent } = setup()
   app.db.setSetting('autonomy', 'ask')
   const c = app.conversations.create(agent.id)
@@ -724,8 +722,15 @@ test('3: she decides while the first turn still works and Faro is paused before 
     await until(() => idle(app, c.id))
     const p = app.conversations.get(c.id).taskProgress!
     assert.ok(!asksHer(p))
-    assert.equal(p.status, 'done')
+    assert.equal(p.status, 'paused')
     assert.ok(!p.done.some((x) => /Guardar en tu memoria/.test(x)), 'nothing ran while Faro was paused')
+    script = () => ({ text: 'Hecho' })
+    app.db.setSetting('paused', false)
+    app.runtime.resumeHeld()
+    await until(() => idle(app, c.id))
+    const after = app.conversations.get(c.id).taskProgress!
+    assert.equal(after.status, 'done')
+    assert.ok(after.done.some((x) => /Guardar en tu memoria/.test(x)))
   } finally {
     app.db.setSetting('paused', false)
     slow.open()
@@ -991,15 +996,20 @@ test('3: a run that goes on with a stopped task and writes nothing of its own en
   const c = app.conversations.create(agent.id)
   app.conversations.update(c.id, { tainted: true })
   const finished: { status?: string }[] = []
-  const off = bus.subscribe((e: any) => e.type === 'run.finished' && e.conversationId === c.id && finished.push(e.taskProgress ?? {}))
+  let pausing = false
+  const off = bus.subscribe((e: any) => {
+    if (e.conversationId !== c.id) return
+    if (e.type === 'run.finished') finished.push(e.taskProgress ?? {})
+    if (e.type === 'run.started' && pausing) app.db.setSetting('paused', true)
+  })
   try {
     script = (req) => (lastUserOf(req).startsWith('Recuerda') && req.messages.at(-1)!.role === 'user' ? { calls: [{ name: 'memory_remember', args: { content: 'Su perra se llama Lupe' } }] } : { text: 'Hecho' })
     app.runtime.send(c.id, { text: 'Recuerda que mi perra se llama Lupe', source: 'mac' })
     await until(() => app.approvals.pendingCount() === 1 && idle(app, c.id))
-    // The task was stopped (not done) with the ask still listed; Faro is paused when she decides: the run it starts runs nothing.
+    // The task was stopped (not done) with the ask still listed; Faro is paused just as her decision starts a run: it runs nothing.
     app.conversations.setTaskProgress(c.id, { ...app.conversations.get(c.id).taskProgress!, status: 'stopped' })
-    app.db.setSetting('paused', true)
     finished.length = 0
+    pausing = true
     app.approvals.decide(app.approvals.list('pending')[0]!.id, 'approve', { by: 'desktop', strong: false })
     await until(() => finished.length === 1)
     assert.equal(finished[0]!.status, 'stopped')

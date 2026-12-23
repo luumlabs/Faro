@@ -1203,10 +1203,10 @@ export async function killShellGroups() {
   await Promise.all(groups.map(async ([pid, g]) => signalForeground(pid, g.baseline, 'SIGKILL', await g.foreground)))
 }
 
-/** The abort reasons that are not her Stop (Faro quitting or updating, her screen locking): they cut, they do not end the group. */
+/** The abort reasons that are not her Stop (Faro quitting, updating or paused, her screen locking): they cut, they do not end the group. */
 const cutsOnly = (reason: unknown): boolean => {
   const by = (reason as { by?: unknown } | null | undefined)?.by
-  return by === 'closing' || by === 'lock'
+  return by === 'closing' || by === 'pause' || by === 'lock'
 }
 
 /**
