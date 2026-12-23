@@ -51,26 +51,36 @@ export const canShare = () => typeof navigator !== 'undefined' && typeof navigat
 export const shareText = (text: string) => navigator.share({ text }).catch(() => undefined)
 
 /**
- * An answer as the pieces it is read in: the first sentence alone (with the next one when it is as short as «Listo.»), so
- * the voice starts as soon as that is made, and the rest in longer pieces. Cut only where a sentence ends and a space
- * follows: «2.418 $» or «p. ej.» never break a word in two.
+ * What a voice reads of an answer, sentence by sentence. `writing`: the answer is not finished, and neither is its last
+ * sentence, nor the code it is in the middle of.
  */
-export function speechChunks(text: string, first = 25, rest = 700): string[] {
+export function spokenSentences(text: string, writing = false): string[] {
+  const open = writing && text.split('```').length % 2 === 0 ? text.lastIndexOf('```') : -1
   // What the voice would not read anyway (server/src/services/media.ts speak), out before cutting: a piece made only
   // of an address or of code would be refused as empty. And as much as one reading used to take.
-  const said = text
+  const said = (open < 0 ? text : text.slice(0, open))
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1')
     .replace(/https?:\/\/\S+/g, '')
     .replace(/[*_`#>|]/g, '')
     .slice(0, 3500)
-  const sentences = said
+  return said
     // A sentence ends where a stop is followed by a space, but not after an abbreviation (Dra., Sr., a. m., p. ej.).
     .split(/(?<=(?<![\s(](?:Sra?|Srta|Dra?|Lic|Ing|Prof|Av|Uds?|Vd|etc|vs|aprox|pág|tel|núm|Mrs?|Ms|St|Jr|ej|[\p{L}]))[.!?…][»”")\]]*)\s+|\n+/u)
+    .slice(0, writing && open < 0 ? -1 : undefined)
     // A list's marks are for the eye: «- uno» is read «uno»; a line that ended without a stop gets one (a pause).
     .map((x) => x.trim().replace(/^(?:[-*•]|\d{1,2}[.)])\s+/, ''))
     .filter((x) => /[\p{L}\p{N}]/u.test(x))
     .map((x) => (/[.!?…:;,»”")\]]$/.test(x) ? x : `${x}.`))
+}
+
+/**
+ * An answer as the pieces it is read in: the first sentence alone (with the next one when it is as short as «Listo.»), so
+ * the voice starts as soon as that is made, and the rest in longer pieces. Cut only where a sentence ends and a space
+ * follows: «2.418 $» or «p. ej.» never break a word in two.
+ */
+export function speechChunks(text: string, first = 25, rest = 700): string[] {
+  const sentences = spokenSentences(text)
   const out: string[] = []
   let piece = ''
   for (const sentence of sentences) {
