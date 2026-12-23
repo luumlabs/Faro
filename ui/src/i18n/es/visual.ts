@@ -126,6 +126,7 @@ export default {
   oDiselo: 'O díselo con tus palabras…',
   enviarRespuesta: 'Enviar',
   respondiste: 'Respondiste: «{text}»',
+  respondida: 'Respondida',
   vs: 'vs',
   layoutTitle: 'Portada',
   layoutSection: 'Sección',

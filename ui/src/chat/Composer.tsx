@@ -30,10 +30,10 @@ import { useLink } from '../api/link.ts'
 import { AwayActions } from '../ui/Away.tsx'
 import { ThinkChip, ThinkSheetHost } from './ThinkWith.tsx'
 
-/** A message still on its way under this key (its bubble says «Enviando…»: store.ts). */
-function onItsWay(requestId: unknown): boolean {
+/** Whether the thread already has the words kept under this key: on their way, or saying they did not go and offering to try again (store.ts). */
+function inTheThread(requestId: unknown): boolean {
   if (typeof requestId !== 'string') return false
-  return Object.values(getState().messages ?? {}).some((list) => list?.some((m) => m.pending && m.requestId === requestId))
+  return Object.values(getState().messages ?? {}).some((list) => list?.some((m) => m.requestId === requestId))
 }
 
 /*
@@ -406,9 +406,9 @@ export const Composer = forwardRef<
     mobileSelection.current = undefined
     touchStart.current = undefined
     const entry = conversationId ? readDraftEntry(viewKey, incognito, conversationId) : undefined
-    // Words held for the link wait in the draft too (views/Faro.tsx), in case the app is closed meanwhile; while their
-    // bubble is still on its way they are not offered again: sent twice, Faro would get them twice.
-    const draft = entry && !onItsWay(entry.unsent) ? entry : undefined
+    // Words held for the link, or that did not go, wait in the draft too (views/Faro.tsx), in case the app is closed
+    // meanwhile; while their bubble is there they are not offered again: sent twice, Faro would get them twice.
+    const draft = entry && !inTheThread(entry.unsent) ? entry : undefined
     const restored = draft?.t ?? ''
     selectionToRestore.current = viewKey && draft?.selection && !locked ? { view: viewKey, range: draft.selection } : undefined
     spoken.current = []

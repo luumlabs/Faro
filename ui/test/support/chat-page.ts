@@ -18,7 +18,11 @@ export const AGENT = { id: 'agt_faro', name: 'Faro', role: 'main', glyph: 'light
 /** How much of the thread is seen at once. */
 export const VIEW = 700
 
-export interface Said { id: string; seq: number; role: 'user' | 'assistant'; content: string; createdAt: string }
+export interface Said {
+  id: string; seq: number; role: 'user' | 'assistant' | 'tool'; content: string; createdAt: string
+  /** Something Faro showed her (a deck, a board): what a tool's own row carries. */
+  toolName?: string; visual?: unknown
+}
 export interface Talk { id: string; title: string; main?: boolean; incognito?: boolean; kind?: 'chat' | 'task'; updatedAt?: string; said: Said[] }
 
 /** A long exchange, one of hers and one of Faro's by turns, `hours` apart, in the base's own numbers: up to now, or from `from` on. */
@@ -349,6 +353,18 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
       await settle(40)
     },
     field: () => valueOf($('textarea')),
+    /** She writes in a field of a card of the thread and sends it. */
+    tell: async (field: FakeElement, text: string) => {
+      typeInto(field, text)
+      await settle()
+      field.closest('form')!.dispatchEvent(new FakeEvent('submit', { bubbles: true, cancelable: true }))
+      await settle(40)
+    },
+    /** Something happens there, and this screen hears it. */
+    hears: async (event: object) => {
+      hear(event)
+      await settle(20)
+    },
     /** Android's back button (mobile/): whether the chat had somewhere to go back to. */
     back: async () => {
       const e = new FakeEvent('faro:back', { cancelable: true })

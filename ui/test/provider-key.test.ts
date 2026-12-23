@@ -167,7 +167,7 @@ test('a provider’s key she writes in the field is told before it is sent: no d
   for (const none of ['hola', 'gsk_corta', 'un-texto-largo-con-guiones-que-no-es-ninguna-llave']) assert.equal(sharedKey.providerKeyIn(none), undefined, none)
   // It leaves by the private path, before the Cofre's branch, and asks for no proof: the Mac saves nothing from it.
   const view = src('views/Faro.tsx')
-  assert.ok(view.indexOf('if (providerKeyIn(payload.text)) {') > 0 && view.indexOf('if (providerKeyIn(payload.text)) {') < view.indexOf('if (isVaultSecretText(payload.text)) {'))
+  assert.ok(view.indexOf('if (providerKeyIn(payload.text)) {') > 0 && view.indexOf('if (providerKeyIn(payload.text)) {') < view.indexOf('if (secret) {'))
   assert.match(src('api/store.ts'), /!isOneTimeCodeText\(payload\.text\) && \(!providerKeyIn\(payload\.text\) \|\| isVaultSecretText\(textBesideKeys\(payload\.text\)\)\)\)/)
   // A password beside the key is a credential to sign for; the key alone, or with only its naming words, is not.
   assert.equal(sharedKey.textBesideKeys(`llave de groq: ${KEY}`).trim(), '')

@@ -25,6 +25,7 @@ import { HeldControlBar } from '../chat/Handoff.tsx'
 import { GuestDesktopButton } from '../chat/GuestDesktop.tsx'
 import { clearPicks } from '../chat/picks.ts'
 import { readingAt, useStandAt } from '../chat/place.ts'
+import { AsideContext, type Aside } from '../chat/say.ts'
 import { atEndOf, leaving, without, writingIn, type Place, type Trail } from '../chat/trail.ts'
 import { ReaderHost } from '../chat/Reader.tsx'
 import { readSheetAhead, sessionStatus, Sessions, type Conversation } from '../chat/Sessions.tsx'
@@ -545,20 +546,101 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     return (await saveSetting({ useCodes: true }))?.useCodes === true
   }, [id])
 
-  const post = useCallback(
-    async (payload: Outgoing, spoken: boolean) => {
-      if (!id) return false
-      spokenTo.delete(id)
-      stopSpeaking()
-      // What she says is said now, at its end.
-      leaveMoment(id)
-      setTrail((way) => writingIn(way, id))
-      // What she says next ends the offer under a whole login the Cofre took: that message is no longer her last one.
-      if (loginNow.current?.saved) setLogin(null)
+  const saying = useCallback(() => {
+    if (!id) return
+    spokenTo.delete(id)
+    stopSpeaking()
+    // What she says is said now, at its end.
+    leaveMoment(id)
+    setTrail((way) => writingIn(way, id))
+    // What she says next ends the offer under a whole login the Cofre took: that message is no longer her last one.
+    if (loginNow.current?.saved) setLogin(null)
+  }, [id, spokenTo])
+
+  /**
+   * What is private in her words goes where only it goes, whatever field of the conversation she wrote them in (the
+   * one below, or a card's: chat/say.ts): never into a bubble, a draft or a copy to try again. Nothing, for ordinary
+   * words.
+   */
+  const aside = useCallback(
+    async (payload: Outgoing, spoken: boolean): Promise<Aside | undefined> => {
+      if (!id) return undefined
       // A page or an app waits for a verification code and this can be nothing but one: it goes straight there, never
       // to Faro's words, and the thread shows her bubble masked. To the wait the composer named when she sent it (one
       // that took its place meanwhile refuses it, in the Mac's words). Under «Te toca» the control goes back with it,
       // as «Listo, sigue» would (if that fails, the card is still there to press).
+      const wait = payload.codeWait ?? getState().codes[id]?.id
+      const code = wait && !payload.images.length && !payload.files?.length ? codeInChat(payload.text) : undefined
+      const secret = isVaultSecretText(payload.text)
+      if (code || secret) saying()
+      if (wait && code) {
+        try {
+          const went = await sendCode(id, code, wait)
+          void haptic('success')
+          if (went.kind === 'handoff') await (went.surface === 'mac' ? returnMac(api(), id) : returnBrowser(api().post, id, getState().control[id]?.controlId)).catch(() => undefined)
+          return 'code'
+        } catch (e) {
+          composer.current?.say(failedWords(e, 'chat.codigoNoLlego'))
+          return 'held'
+        } finally {
+          follow.toEnd()
+        }
+      }
+      // A one-time code belongs in the page that asked for it: it is not sent, kept, or shown. When that page is in
+      // her hands right now, the sentence says where it is.
+      if (isOneTimeCodeText(payload.text)) {
+        composer.current?.say(t(heldWhy(getState().control, id) ? 'chat.codigoEnTeToca' : 'chat.codigoPrivado'))
+        return 'held'
+      }
+      // A model provider's key is not the Cofre's: the Mac keeps her words with the key masked and opens that
+      // provider's private form in the thread. No bubble with it, no draft, no retry copy.
+      if (providerKeyIn(payload.text)) {
+        const went = await sendMessage(id, { text: payload.text, images: [] }).catch(() => false)
+        if (!went) composer.current?.say(t('chat.noSeEnvio'))
+        follow.toEnd()
+        return went ? 'private' : 'held'
+      }
+      // A password or a key goes to the Cofre, never into the conversation: no bubble, no draft, no retry copy. A
+      // whole login goes by the store's private path (the server answers with its receipts); anything less, or one
+      // the server would not take, gets a private form in the thread, so she is never left without a way.
+      if (secret) {
+        // The same key for the private form: if the first try did reach the Mac and only its answer was lost, the
+        // form's save is that same login, not a second one.
+        const requestId = crypto.randomUUID()
+        // If these words are no password after all, «Enviar tal cual» sends them as she wrote them; never what is
+        // private by its shape alone (a key's token), which the Mac would not take that way either.
+        const held = privateAsWritten(payload.text) ? undefined : { payload, spoken }
+        const form = (sent = false) => {
+          setLogin({ key: Date.now(), prefill: loginPrefill(payload.text), ...(sent ? { requestId } : {}), ...(held ? { held: { ...held, ...(sent ? { requestId } : {}) } } : {}) })
+          follow.toEnd()
+        }
+        if (!loginComplete(payload.text)) {
+          form()
+          return 'held'
+        }
+        try {
+          await sendMessage(id, { text: payload.text, images: [], requestId })
+          // A whole login the Cofre took: its receipts say so, and a line under them can still send it as she wrote it.
+          if (held) setLogin({ key: Date.now(), prefill: {}, saved: true, held: { ...held, requestId } })
+          return 'private'
+        } catch (e) {
+          // A fixed sentence chosen by the server's status, never its text: that could repeat what she typed.
+          composer.current?.say(t(NOT_SAVED[saveProblem((e as { status?: number } | null)?.status, (e as { name?: string } | null)?.name)]))
+          form(true)
+          return 'held'
+        }
+      }
+      return undefined
+    },
+    [id, follow, saying],
+  )
+  const asideFromCard = useCallback((text: string) => aside({ text, images: [], files: [] }, false), [aside])
+
+  const post = useCallback(
+    async (payload: Outgoing, spoken: boolean) => {
+      if (!id) return false
+      if (await aside(payload, spoken)) return true
+      saying()
       if (payload.codeLookupWait) {
         const s = getState()
         const offered = s.codes[id]
@@ -580,61 +662,6 @@ export function Faro({ selected = true }: { selected?: boolean }) {
           composer.current?.say(failedWords(e, 'chat.codigoSolicitudCambio'))
           return false
         }
-      }
-      const wait = payload.codeWait ?? getState().codes[id]?.id
-      const code = wait && !payload.images.length && !payload.files?.length ? codeInChat(payload.text) : undefined
-      if (wait && code) {
-        try {
-          const went = await sendCode(id, code, wait)
-          void haptic('success')
-          if (went.kind === 'handoff') await (went.surface === 'mac' ? returnMac(api(), id) : returnBrowser(api().post, id, getState().control[id]?.controlId)).catch(() => undefined)
-        } catch (e) {
-          composer.current?.say(failedWords(e, 'chat.codigoNoLlego'))
-        }
-        follow.toEnd()
-        return true
-      }
-      // A one-time code belongs in the page that asked for it: it is not sent, kept, or shown. When that page is in
-      // her hands right now, the sentence says where it is.
-      if (isOneTimeCodeText(payload.text)) {
-        composer.current?.say(t(heldWhy(getState().control, id) ? 'chat.codigoEnTeToca' : 'chat.codigoPrivado'))
-        return true
-      }
-      // A model provider's key is not the Cofre's: the Mac keeps her words with the key masked and opens that
-      // provider's private form in the thread. No bubble with it, no draft, no retry copy.
-      if (providerKeyIn(payload.text)) {
-        await sendMessage(id, { text: payload.text, images: [] }).catch(() => composer.current?.say(t('chat.noSeEnvio')))
-        follow.toEnd()
-        return true
-      }
-      // A password or a key goes to the Cofre, never into the conversation: no bubble, no draft, no retry copy. A
-      // whole login goes by the store's private path (the server answers with its receipts); anything less, or one
-      // the server would not take, gets a private form in the thread, so she is never left without a way.
-      if (isVaultSecretText(payload.text)) {
-        // The same key for the private form: if the first try did reach the Mac and only its answer was lost, the
-        // form's save is that same login, not a second one.
-        const requestId = crypto.randomUUID()
-        // If these words are no password after all, «Enviar tal cual» sends them as she wrote them; never what is
-        // private by its shape alone (a key's token), which the Mac would not take that way either.
-        const held = privateAsWritten(payload.text) ? undefined : { payload, spoken }
-        const form = (sent = false) => {
-          setLogin({ key: Date.now(), prefill: loginPrefill(payload.text), ...(sent ? { requestId } : {}), ...(held ? { held: { ...held, ...(sent ? { requestId } : {}) } } : {}) })
-          follow.toEnd()
-        }
-        if (!loginComplete(payload.text)) {
-          form()
-          return true
-        }
-        try {
-          await sendMessage(id, { text: payload.text, images: [], requestId })
-          // A whole login the Cofre took: its receipts say so, and a line under them can still send it as she wrote it.
-          if (held) setLogin({ key: Date.now(), prefill: {}, saved: true, held: { ...held, requestId } })
-        } catch (e) {
-          // A fixed sentence chosen by the server's status, never its text: that could repeat what she typed.
-          composer.current?.say(t(NOT_SAVED[saveProblem((e as { status?: number } | null)?.status, (e as { name?: string } | null)?.name)]))
-          form(true)
-        }
-        return true
       }
       follow.toEnd()
       void haptic('light')
@@ -693,7 +720,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       }
       return true
     },
-    [id, conversation?.incognito, follow, heldHow, selected, spokenTo],
+    [id, conversation?.incognito, follow, heldHow, selected, spokenTo, aside, saying],
   )
 
   /**
@@ -926,7 +953,9 @@ export function Faro({ selected = true }: { selected?: boolean }) {
                   <div ref={content} className="thread-in">
                     {before && live && <Edge scroller={scroller} from={firstId} onNear={readEarlier} />}
                     <ActivityAnnouncements key={id} visible={active}>
-                      <Thread conversationId={id} agentId={conversation?.agentId || agent?.id || ''} login={loginView} onLoginClose={() => setLogin(null)} onLoginAsWritten={() => void asWritten()} onRetry={retry} onRetryBubble={retryBubble} />
+                      <AsideContext.Provider value={asideFromCard}>
+                        <Thread conversationId={id} agentId={conversation?.agentId || agent?.id || ''} login={loginView} onLoginClose={() => setLogin(null)} onLoginAsWritten={() => void asWritten()} onRetry={retry} onRetryBubble={retryBubble} />
+                      </AsideContext.Provider>
                     </ActivityAnnouncements>
                     {past && !past.end && live && <Edge scroller={scroller} from={past.rows.at(-1)?.id} onNear={readLater} />}
                   </div>

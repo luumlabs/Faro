@@ -1292,6 +1292,12 @@ export async function sendMessage(conversationId: string, payload: { text: strin
       void loadMessages(conversationId).catch(() => undefined)
       return false
     }
+    // It was the code a page or an app waited for (this screen did not know yet): the Mac put it there, and what the
+    // conversation keeps is its mask, which is no copy of this bubble's.
+    if (r?.code === true) {
+      dropLocal(conversationId, localId!)
+      return true
+    }
     // The Mac names the stored message: from now on only that one can take this bubble's place (never an older
     // message with the same words), also when its `message.created` was missed and a reload brings it.
     const storedId = typeof r?.messageId === 'string' ? (r.messageId as string) : undefined

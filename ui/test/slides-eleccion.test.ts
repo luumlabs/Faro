@@ -75,10 +75,11 @@ const STANDS = {
     export const sendMessage = async (cid, payload) => {
       const r = R()
       r.sent.push([cid, { text: payload.text }])
-      const m = { id: 'local:' + ++r.count, role: 'user', content: payload.text, pending: true, ...(r.failSend ? { failed: true } : {}) }
+      const m = { id: 'local:' + ++r.count, role: 'user', content: payload.text, requestId: payload.requestId, pending: true, ...(r.failSend ? { failed: true } : {}) }
       r.set({ messages: { ...r.state.messages, [cid]: [...(r.state.messages[cid] ?? []), m] } })
       return !r.failSend
     }
+    export const dropLocal = (cid, id) => R().set({ messages: { ...R().state.messages, [cid]: R().state.messages[cid].filter((m) => m.id !== id) } })
     // What the pictures and the reader of a deck ask of the store; no slide here uses them.
     export const getState = () => R().state
     export const setState = () => {}
@@ -99,6 +100,7 @@ const STANDS = {
       r.answered.push([id, choice])
       if (r.failAnswer) throw new Error('El Mac no contestó')
     }
+    export const loadAsks = async () => {}
   `,
 }
 
