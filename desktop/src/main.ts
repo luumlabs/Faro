@@ -633,7 +633,7 @@ function setPausedState(p: boolean) {
   buildMenu()
 }
 
-/** Pause or resume every agent. Throws when the server cannot (an older server answers 404). */
+/** Pause or resume every agent. Throws when the server cannot. */
 async function setPaused(next: boolean) {
   await server.call('POST', '/api/pause', { paused: next })
   setPausedState(next)
@@ -646,7 +646,7 @@ async function togglePause() {
     await setPaused(next)
     sendCommand('paused', next)
   } catch (e: any) {
-    new Notification({ title: next ? tx('main.noPudePausarFaro') : tx('main.noPudeReanudarFaro'), body: /no encontrado|404/i.test(e?.message ?? '') ? tx('main.estaVersionDeFaroTodaviaNo') : (e?.message ?? '') }).show()
+    new Notification({ title: next ? tx('main.noPudePausarFaro') : tx('main.noPudeReanudarFaro'), body: e?.message ?? '' }).show()
   }
 }
 

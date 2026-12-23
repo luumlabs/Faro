@@ -63,7 +63,6 @@ export default {
   salirDeFaroLosAgentesSe: 'Salir de Faro (los agentes se detienen)',
   noPudePausarFaro: 'No pude pausar Faro',
   noPudeReanudarFaro: 'No pude reanudar Faro',
-  estaVersionDeFaroTodaviaNo: 'Esta versión de Faro todavía no sabe pausarse.',
   tuContrasenaDelMac: 'tu contraseña del Mac',
   preguntarAFaro2: 'Preguntar a Faro',
   redPrivadaLista: 'Red privada lista',

@@ -24,6 +24,7 @@ import {
 } from './notifications-core'
 import { t as tx } from './i18n/index.ts'
 import { readPlainFile, writeFileReplacing } from './safe-write.ts'
+import { ServerRefusal } from './server-answer.ts'
 
 /*
  * Faro's notices on the Mac, decided here in the main process so they arrive whatever the window is doing: open,
@@ -463,13 +464,15 @@ export class MacNotices {
         }
         return
       } catch (e) {
-        if (/422/i.test((e as Error).message)) {
-          this.d.reveal()
-          return this.d.command('notification', tap)
-        }
-        if (/ya no está abierta|no encontrada|409|404/i.test((e as Error).message)) {
+        const refused = e instanceof ServerRefusal && e.status < 500 ? e.status : undefined
+        if (refused === 404 || refused === 409) {
           this.post(`askr:${tap.askId}`, { title: tx('notices.esaPreguntaYaNoEstaAbierta'), body: tx('notices.abrelaEnFaroParaVerEnQue') }, { target: tap.target })
           return
+        }
+        // Not taken as it is (a password or a code goes in its own card): sent again, it would get the same answer.
+        if (refused) {
+          this.d.reveal()
+          return this.d.command('notification', tap)
         }
         await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
       }

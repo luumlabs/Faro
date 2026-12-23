@@ -34,6 +34,8 @@ const { attachSockets } = await import('../../server/src/api/ws.ts')
 const { pushService } = await import('../../server/src/services/push.ts')
 const { createAsk } = await import('../../server/src/services/attention.ts')
 const { MacNotices } = await import('../src/notifications.ts')
+const { readAnswer } = await import('../src/server-answer.ts')
+const { setLanguage } = await import('../../server/src/i18n/index.ts')
 const { eraseAll } = await import('../../server/src/gate/privacy.ts')
 
 const ADMIN = 'a'.repeat(32)
@@ -82,16 +84,21 @@ async function setup() {
   const sockets = attachSockets(server, { ...app, runtime: { running: () => [] }, bridge: { connected: false, watch() {}, attach() {} } } as any, auth)
   const port = await new Promise<number>((r) => server.listen(0, '127.0.0.1', () => r((server.address() as any).port)))
   const activityReports: { active: boolean }[] = []
+  /** What the server answered to each reply sent to a question. */
+  const answers: number[] = []
+  /** What happens elsewhere just as that reply leaves. */
+  const onAnswer = { before: () => {} }
   let failActivity = false
   const call = async (method: string, path: string, body?: unknown) => {
     if (path === '/api/push/mac') {
       activityReports.push(body as { active: boolean })
       if (failActivity) { failActivity = false; throw new Error('Synthetic unavailable local connection') }
     }
+    const answering = path.endsWith('/answer')
+    if (answering) onAnswer.before()
     const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: body !== undefined ? JSON.stringify(body) : undefined })
-    const data: any = await r.json().catch(() => null)
-    if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`)
-    return data
+    if (answering) answers.push(r.status)
+    return readAnswer(r.status, await r.text())
   }
   const commands: { name: string; arg?: unknown }[] = []
   const win = { focused: false }
@@ -129,7 +136,7 @@ async function setup() {
     rmSync(dir, { recursive: true, force: true })
   }
   open.push(cleanup)
-  return { app, agent, dir, call, make, win, commands, powerMonitor, activityReports, failNextActivity: () => { failActivity = true }, setIdle: (s: number | Error) => (idle = s), cleanup }
+  return { app, agent, dir, call, make, win, commands, powerMonitor, activityReports, answers, onAnswer, failNextActivity: () => { failActivity = true }, setIdle: (s: number | Error) => (idle = s), cleanup }
 }
 
 /** Waits until the Mac's socket to the server is open and the server has taken its first report: «she is at the Mac» (instead of a fixed settle time). */
@@ -224,6 +231,43 @@ test('a question: «Más tarde» from the notification, without opening Faro; th
   await waitFor(() => FakeNotification.removed.includes(q.id))
   assert.equal(commands.length, 0, 'Faro stayed where it was')
   mac.stop()
+})
+
+test('a reply the server does not take is told apart from one that did not arrive, in any language', async () => {
+  for (const lang of ['es', 'en']) {
+    FakeNotification.shown = []
+    const { app, agent, make, commands, answers, onAnswer } = await setup()
+    setLanguage(lang)
+    try {
+      const mac = make()
+      mac.start()
+      await connectedTo(app)
+      const conv = app.conversations.current(agent.id)
+      const asked = async (question: string) => {
+        const { ask } = createAsk(app, { agentId: agent.id, originConversationId: conv.id, conversationId: conv.id, question, options: [{ etiqueta: 'A las ocho', entonces: 'a las ocho' }, { etiqueta: 'A las nueve', entonces: 'a las nueve' }], nivel: 'ahora', porQueAhora: 'cena', tainted: false, origin: 'chat', foreground: false })
+        await waitFor(() => FakeNotification.shown.some((n) => n.options.title === question))
+        return { ask, notice: FakeNotification.shown.find((n) => n.options.title === question)! }
+      }
+      // What looks like a password goes in its own card, which opens: the text is not sent again.
+      const dinner = await asked('¿A qué hora ceno?')
+      dinner.notice.emit('reply', { reply: 'Mi contraseña es Marea-Alta-4827!' })
+      await waitFor(() => commands.length > 0)
+      assert.deepEqual([answers, commands.map((c) => c.name)], [[422], ['notification']], lang)
+
+      // Withdrawn on another device while it was on its way: one request, and it says so.
+      answers.length = 0
+      const call = await asked('¿A qué hora llamo?')
+      onAnswer.before = () => void app.db.run("UPDATE asks SET status = 'withdrawn' WHERE id = ?", call.ask.id)
+      const before = FakeNotification.shown.length
+      call.notice.emit('action', { actionIndex: 0 })
+      await waitFor(() => FakeNotification.shown.length > before)
+      assert.deepEqual(answers, [409], lang)
+      assert.equal(FakeNotification.shown.at(-1)!.options.title, 'Esa pregunta ya no está abierta')
+      mac.stop()
+    } finally {
+      setLanguage('es')
+    }
+  }
 })
 
 test('after a restart: what rang meanwhile shows once; with the window in front the page shows it instead', async () => {

@@ -9,6 +9,7 @@ import { dialLocal } from './bridge-socket'
 import { findNode, loginPath, paths } from './paths'
 import { CHAT_SPEECH_PATH } from '../../shared/chat-dictation.ts'
 import { serverArgs, serverEnv } from './launch-guard'
+import { readAnswer } from './server-answer'
 import { provenSocket, requestOn } from './server-proof'
 import { newerDataFailure, pidFileText, readPidFile, RotatingLog, scrubOldLines } from './server-files'
 import { readPlainFile, writeFileReplacing } from './safe-write'
@@ -371,7 +372,7 @@ export class ServerProcess {
     return dialLocal(this.port, path, socket)
   }
 
-  /** Server call as the desktop, optionally carrying the strong token (after Touch ID or the login password). */
+  /** Server call as the desktop, optionally carrying the strong token (after Touch ID or the login password). What the server refuses is thrown as a ServerRefusal. */
   async call(method: string, path: string, body?: unknown, strong = false) {
     const socket = await this.proven()
     const res = await requestOn(socket, {
@@ -389,15 +390,6 @@ export class ServerProcess {
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
-    let data: any = null
-    try {
-      data = JSON.parse(res.text)
-    } catch {}
-    if (res.status < 200 || res.status >= 300) {
-      const error = new Error(data?.error ?? 'HTTP ' + res.status)
-      if (res.status === 409 && data?.code === 'companion_destination_changed') error.name = data.code
-      throw error
-    }
-    return data
+    return readAnswer(res.status, res.text)
   }
 }

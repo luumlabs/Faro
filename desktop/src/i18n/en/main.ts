@@ -63,7 +63,6 @@ export default {
   salirDeFaroLosAgentesSe: 'Quit Faro (agents stop)',
   noPudePausarFaro: 'I couldn’t pause Faro',
   noPudeReanudarFaro: 'I couldn’t resume Faro',
-  estaVersionDeFaroTodaviaNo: 'This version of Faro can’t pause yet.',
   tuContrasenaDelMac: 'your Mac password',
   preguntarAFaro2: 'Ask Faro',
   redPrivadaLista: 'Private network ready',
