@@ -220,7 +220,9 @@ test('discovery follows cursors, validates inputs and outputs, and rejects a rep
   await assert.rejects(app.mcp.call(app.mcp.tools()[0]!, { item: 123 }), /argumentos/i)
   assert.deepEqual(calls, [])
   source.result = () => ({ content: [], structuredContent: { id: 5 } })
-  await assert.rejects(app.mcp.call(app.mcp.tools()[0]!, args), /no confirmó/i)
+  assert.equal((await app.mcp.call(app.mcp.tools()[0]!, args)).offContract, true)
+  source.result = () => ({ content: [], structuredContent: { id: 'n1' } })
+  assert.equal((await app.mcp.call(app.mcp.tools()[0]!, args)).offContract, false)
   source.catalog = cursor => ({ tools: [advertised(cursor ? 'other' : 'first')], nextCursor: 'next' })
   await app.mcp.connect(connected.id)
   assert.equal(app.mcp.tools().length, 0)
@@ -400,13 +402,29 @@ test('what a restart cut goes on with its connectors, and an action she had not 
 
 const receipt = { content: [{ type: 'text', text: 'fixture receipt' }] }
 
+test('an answer that does not follow what the tool says it returns is not taken as confirmed, but it is read, and so is the reason of a refusal', async t => {
+  const { app, agent, source, connect } = await fixture(t)
+  source.catalog = () => ({ tools: [{ ...advertised('probe'), outputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } }] })
+  await connect('Loose fixture')
+  app.db.setSetting('autonomy', 'auto')
+  const tool = toolsFor(app, agent).find(x => x.name === 'mcp__loose_fixture__probe')!
+  const conversationId = app.conversations.create(agent.id).id
+  const run = async () => tool.run(args, { app, agent, conversationId, signal: new AbortController().signal, action: await tool.describe(args, {} as any), grant: { current: () => true } } as any)
+  source.result = () => ({ content: [{ type: 'text', text: 'Created: n1' }] })
+  const loose = await run()
+  assert.match(loose.content, /^Created: n1\n.*no confirmó/)
+  assert.equal(loose.outcome, 'unverified')
+  source.result = () => (event, res, rpc) => { event({ id: rpc.id, error: { code: -32602, message: 'The item needs a date' } }); res.end() }
+  assert.match((await run()).content, /^Error del servidor MCP: The item needs a date\n/)
+})
+
 test('una llamada a un conector espera minutos, no los 60 s por defecto del SDK, y se renueva con cada aviso de progreso', async t => {
   const { app, source, connect } = await fixture(t)
   await connect('Slow fixture')
   const conn = (app.mcp as any).connections.get(app.mcp.servers()[0]!.id)
   const waits: number[] = []
-  const real = conn.client.callTool.bind(conn.client)
-  conn.client.callTool = (params: unknown, schema: unknown, options: any) => { waits.push(options.timeout); return real(params, schema, { ...options, timeout: 250 }) }
+  const real = conn.client.request.bind(conn.client)
+  conn.client.request = (request: unknown, schema: unknown, options: any) => { waits.push(options.timeout); return real(request, schema, { ...options, timeout: 250 }) }
   source.result = () => async (event, res, rpc) => {
     for (let progress = 1; progress <= 5; progress++) {
       await delay(100)

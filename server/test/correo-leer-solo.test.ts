@@ -252,7 +252,7 @@ async function world(mode: Mode, opts: { mailUsed?: boolean } = {}) {
     assert.ok(hub.connections instanceof Map, 'McpHub.connections moved: this test registers a fake connection in it')
     const client = {
       listTools: async () => ({ tools: listed }),
-      callTool: async (c: { name: string }) => (reached.push(`mcp:${c.name}`), { content: [{ type: 'text', text: 'De: Ana\nAsunto: Cena el jueves\n\n¿Te va bien el jueves?' }] }),
+      request: async (r: { params: { name: string } }) => (reached.push(`mcp:${r.params.name}`), { content: [{ type: 'text', text: 'De: Ana\nAsunto: Cena el jueves\n\n¿Te va bien el jueves?' }] }),
       close: async () => undefined,
     }
     const conn = { client, refreshing: false, changed: false, bundledProton, remote: row.transport !== 'stdio', drop: () => undefined }

@@ -248,15 +248,14 @@ function mcpTools(app: App, agent: Agent): Tool[] {
         }
         try {
           const r = await app.mcp.call(t, args, ctx.signal, authorize)
-          if (r.isError) {
-            // The server answered with an error: whether its side effect happened is unknown, never success
-            // (docs/proactividad-v3.md §2). A read that failed did nothing.
-            if (action?.tier) return { content: `${outsideText(r.text)}\n${say('mcp.callUnverified')}`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true, ...bank }
-            return { content: outsideText(r.text), outcome: 'blocked', effect: 'none', tainted: true, ...bank }
-          }
           if (mail) for (const m of mailsIn(r.text)) noteHerCodes(ctx.conversationId, m.text, { mail: m.from })
+          const came = { images: r.images, tainted: true, ...bank }
+          // The server answered with an error, or not what the tool says it returns: whether its side effect happened
+          // is unknown, never success (docs/proactividad-v3.md §2). A read that failed did nothing.
+          if (action?.tier && (r.isError || r.offContract)) return { content: `${outsideText(r.text)}\n${say('mcp.callUnverified')}`, outcome: 'unverified', effect: 'unknown', next: 'observe', ...came }
+          if (r.isError) return { content: outsideText(r.text), outcome: 'blocked', effect: 'none', ...came }
           // A read has no effect of its own; a write's reply is not proof of its effect either (absence = unspecified).
-          return { content: outsideText(r.text) || '(sin contenido)', ...(action?.tier === 0 ? { effect: 'none' as const } : {}), images: r.images, tainted: true, ...bank }
+          return { content: outsideText(r.text) || '(sin contenido)', ...(action?.tier === 0 ? { effect: 'none' as const } : {}), ...came }
         } catch (error) {
           // Blocked before dispatch: nothing was sent. The call has to be fixed or re-authorized.
           if (error instanceof McpCallBlocked) return { content: error.message, outcome: 'blocked', effect: 'none', next: 'fix_request', tainted: true }

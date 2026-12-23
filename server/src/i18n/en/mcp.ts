@@ -19,7 +19,6 @@ export default {
   toolPermissionChanged: 'You no longer have permission to use this connector action.',
   soloElAgentePrincipal: 'This connector carries your person’s accounts and transactions: only their main agent may use it.',
   invalidArguments: 'The arguments do not match what this connector action accepts.',
-  invalidResult: 'The connector response did not match its contract.',
   turnedAway: 'The connector did not take the call, not even with its connection renewed. The action did not run.',
   callUnverified: 'The connector did not confirm the result. Check the service before repeating the action.',
 }

@@ -66,7 +66,7 @@ for (const action of ['disable', 'remove', 'disconnect', 'closeAll'] as const) {
     t.mock.method(Client.prototype, 'connect', async () => {})
     t.mock.method(Client.prototype, 'listTools', async () => { entered.resolve(); await release.promise; return toolList() })
     t.mock.method(Client.prototype, 'close', async function(this: Client) { closes.add(this) })
-    t.mock.method(Client.prototype, 'callTool', async () => { calls++; return { content: [] } })
+    t.mock.method(Client.prototype, 'request', async () => { calls++; return { content: [] } })
     const hub = new McpHub(db, secrets, { dataDir: dir } as any)
     const id = mcpRow(db)
     const pending = hub.connect(id)
@@ -153,7 +153,7 @@ test('MCP execution rechecks a server that was revoked after tools were listed',
   t.mock.method(Client.prototype, 'connect', async () => {})
   t.mock.method(Client.prototype, 'listTools', async () => toolList())
   t.mock.method(Client.prototype, 'close', async () => {})
-  t.mock.method(Client.prototype, 'callTool', async () => { calls++; return { content: [] } })
+  t.mock.method(Client.prototype, 'request', async () => { calls++; return { content: [] } })
   const hub = new McpHub(db, secrets), id = mcpRow(db)
   await hub.connect(id)
   const name = hub.tools()[0]!.qualified

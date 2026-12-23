@@ -8,7 +8,7 @@ import { CONFIGURE } from '../../mcp/proton/src/configuration.ts'
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { auth, UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
-import { ErrorCode, McpError, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
+import { CallToolResultSchema, ErrorCode, McpError, ToolListChangedNotificationSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 import type { Db } from '../db.ts'
 import type { SecretStore } from '../secrets.ts'
@@ -120,7 +120,7 @@ const PROTON_EXTERNAL = new Set(['proton_mail_send', 'proton_mail_trash', 'proto
 /**
  * How long a tool call may go without a word. The SDK gives up at 60 s and reports a result nobody saw, while a
  * connector's work (a Proton Drive upload, a long export) goes on and gets done twice. Her Stop already cancels
- * through the signal.
+ * through the signal. Over the network Node's own fetch gives up sooner: after five minutes without a byte.
  */
 const callTimeout = (tool: McpTool) => (tool.bundledProton ? 16 : 10) * 60_000
 /** How long one may take in all while it goes on saying that it advances. */
@@ -130,26 +130,12 @@ export class McpCallUnverified extends Error {}
 export class McpCallBlocked extends Error {}
 
 /**
- * The SDK compiles the output schema of every tool of a `tools/list` page itself, to cache validators, and the first
- * one Ajv cannot build fails the whole listing: all the tools of the server go with it. Faro keeps its own checks
- * (discoverCatalog), so here a schema that cannot be built is read in the providers' dialect, or accepts everything.
+ * The SDK compiles the output schema of every tool of a `tools/list` page itself, and the first one it cannot build
+ * fails the whole listing: all the tools of the server go with it. Faro keeps its own checks (discoverCatalog), so
+ * here any schema will do.
  */
-const lenientValidator: Pick<AjvJsonSchemaValidator, 'getValidator'> = (() => {
-  const base = new AjvJsonSchemaValidator()
-  return {
-    getValidator: ((schema: Parameters<AjvJsonSchemaValidator['getValidator']>[0]) => {
-      try {
-        return base.getValidator(schema)
-      } catch {}
-      try {
-        return base.getValidator(portableSchema(schema))
-      } catch {
-        return (input: unknown) => ({ valid: true as const, data: input, errorMessage: undefined })
-      }
-    }) as AjvJsonSchemaValidator['getValidator'],
-  }
-})()
-const newClient = () => new Client({ name: 'faro', version: pkg.version }, { jsonSchemaValidator: lenientValidator })
+const anySchema: Pick<AjvJsonSchemaValidator, 'getValidator'> = { getValidator: () => (input) => ({ valid: true, data: input as never, errorMessage: undefined }) }
+const newClient = () => new Client({ name: 'faro', version: pkg.version }, { jsonSchemaValidator: anySchema })
 
 const dispatch = new AsyncLocalStorage<{ signal?: AbortSignal; check: () => void; sent: boolean; streamEnded: () => void }>()
 
@@ -1142,7 +1128,7 @@ export class McpHub {
     return this.connections.get(serverId)
   }
 
-  async call(expected: McpTool | string, args: Record<string, unknown>, signal?: AbortSignal, authorize?: () => void, mended = new Set<'access' | 'session'>()): Promise<{ text: string; images: { mime: string; data: string }[]; isError: boolean }> {
+  async call(expected: McpTool | string, args: Record<string, unknown>, signal?: AbortSignal, authorize?: () => void, mended = new Set<'access' | 'session'>()): Promise<{ text: string; images: { mime: string; data: string }[]; isError: boolean; offContract?: boolean }> {
     const tool = typeof expected === 'string' ? this.tools().find(t => t.qualified === expected) : expected
     const conn = tool && await this.reach(tool.serverId, signal)
     const offered = () => !!tool && !!conn && this.live(tool.serverId, conn) && !!this.lists.get(tool.serverId)?.some(t => t.binding === tool.binding)
@@ -1166,9 +1152,10 @@ export class McpHub {
       if (!resumable) losing = setTimeout(() => lost.abort(new McpError(ErrorCode.ConnectionClosed, 'Connection closed')), 1_000)
     }
     const request = { signal, check, sent: !conn.remote, streamEnded }
-    let result: Awaited<ReturnType<Client['callTool']>>
+    let result: CallToolResult
     try {
-      result = await dispatch.run(request, () => conn.client.callTool({ name: tool.name, arguments: args }, undefined, {
+      // Asked for as it is: the SDK's callTool throws away an answer that does not follow the tool's output schema.
+      result = await dispatch.run(request, () => conn.client.request({ method: 'tools/call', params: { name: tool.name, arguments: args } }, CallToolResultSchema, {
         signal: AbortSignal.any([lost.signal, ...(signal ? [signal] : [])]),
         timeout: callTimeout(tool),
         maxTotalTimeout: CALL_MAX_MS,
@@ -1176,12 +1163,11 @@ export class McpHub {
         resetTimeoutOnProgress: true,
         onprogress: () => undefined,
         onresumptiontoken: () => { resumable = true },
-      }))
-      // The response belongs to the operation already sent; a new catalog cannot undo its receipt.
-      if (!result.isError && tool.validateOutput &&
-          (!result.structuredContent || !tool.validateOutput(result.structuredContent).valid)) {
-        throw new Error(say('mcp.invalidResult'))
-      }
+      })).catch((error) => {
+        // What the connector turns down in its own words (wrong arguments, say) is an answer too.
+        if (!answered(error) || signal?.aborted) throw error
+        return { content: [{ type: 'text' as const, text: error.message.replace(/^MCP error -?\d+: /, '') }], isError: true }
+      })
     } catch (error) {
       if (!request.sent) {
         if (error instanceof McpCallBlocked) throw error
@@ -1207,16 +1193,18 @@ export class McpHub {
     }
     const texts: string[] = []
     const images: { mime: string; data: string }[] = []
-    for (const c of Array.isArray(result.content) ? result.content : []) {
+    for (const c of result.content) {
       if (c.type === 'text') texts.push(c.text)
       else if (c.type === 'image') images.push({ mime: c.mimeType, data: c.data })
       else if (c.type === 'resource_link') texts.push(`[enlace: ${c.name ?? ''} — ${c.uri}]`)
       else if (c.type === 'audio') texts.push(`[audio: ${c.mimeType}, ${base64Size(c.data)} bytes]`)
-      else if (c.type === 'resource') texts.push(c.resource?.text ?? `[recurso: ${c.resource?.uri} — ${c.resource?.mimeType ?? 'binario'}, ${base64Size(c.resource?.blob)} bytes]`)
+      else if (c.type === 'resource') texts.push('text' in c.resource ? c.resource.text : `[recurso: ${c.resource.uri} — ${c.resource.mimeType ?? 'binario'}, ${base64Size(c.resource.blob)} bytes]`)
     }
     if (result.structuredContent && !texts.length) texts.push(JSON.stringify(result.structuredContent))
     const text = texts.join('\n')
-    return { text: result.isError ? `Error del servidor MCP: ${conn.remote ? text : sandboxWriteError(text)}` : text, images, isError: result.isError === true }
+    // The response belongs to the operation already sent; a new catalog cannot undo its receipt.
+    const offContract = !result.isError && !!tool.validateOutput && !(result.structuredContent && tool.validateOutput(result.structuredContent).valid)
+    return { text: result.isError ? `Error del servidor MCP: ${conn.remote ? text : sandboxWriteError(text)}` : text, images, isError: result.isError === true, offContract }
   }
 
   /** Puts right what made a service turn a call away: a new access token, or a new session. False when it cannot. */
@@ -1306,7 +1294,7 @@ function sessionOver(error: unknown): boolean {
 }
 
 /** An error the connector itself answered with, not the SDK's own for a connection that closed or a wait that ended. */
-function answered(error: unknown): boolean {
+function answered(error: unknown): error is McpError {
   return error instanceof McpError && !/: (Connection closed|Request timed out|Maximum total timeout exceeded)$/.test(error.message)
 }
 
