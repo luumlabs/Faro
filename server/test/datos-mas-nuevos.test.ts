@@ -59,6 +59,17 @@ test('the server process of an older build exits with the newer-data code and le
   assert.deepEqual(backupsOf(dir), [])
 })
 
+test('a database from before the first public release is left as it was, with word of what opens it', () => {
+  const dir = tmp()
+  const db = new Db(dir)
+  db.run('UPDATE schema_version SET version = 40')
+  db.close()
+  const before = sha(join(dir, 'faro.db'))
+  assert.throws(() => new Db(dir), /ábrelos una vez con Faro 0\.3\.2/)
+  assert.equal(sha(join(dir, 'faro.db')), before)
+  assert.deepEqual(backupsOf(dir), [])
+})
+
 test('a database at the schema this build knows opens as always', () => {
   const dir = tmp()
   new Db(dir).close()

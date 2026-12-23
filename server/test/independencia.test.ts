@@ -20,7 +20,6 @@ after(() => servers.forEach((s) => { s.close(); s.closeAllConnections() }))
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
-const { Db, MIGRATIONS } = await import('../src/db.ts')
 const { Auth } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
 const { browserTools } = await import('../src/tools/browser.ts')
@@ -180,44 +179,6 @@ test('deleting an agent takes its grants; what only it used goes too only when t
   assert.deepEqual(app.vault.get(shared.id).agents, [faro.id])
   close()
   cleanup()
-})
-
-test('upgrade: existing items stay usable by the main agent and by every agent that already used them, and the Cofre says so once', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'faro-indep-mig-'))
-  const db = new Db(dir)
-  const ts = new Date().toISOString()
-  const agent = (id: string, role = 'specialist', archived = 0) => db.insert('agents', { id, name: id, role, glyph: 'g', color: '#000', provider: 'p', model: 'm', archived, created_at: ts, updated_at: ts })
-  agent('agt_faro', 'main')
-  agent('agt_compras')
-  agent('agt_inv')
-  agent('agt_viajes')
-  agent('agt_ida', 'specialist', 1)
-  const item = (id: string, kind: string, label: string, domain?: string) => db.insert('vault_items', { id, kind, label, domains: JSON.stringify(domain ? [domain] : []), username: kind === 'login' ? 'lupe' : null, created_at: ts, updated_at: ts })
-  item('vlt_tienda', 'login', 'Tienda', 'tienda.example')
-  item('vlt_aero', 'login', 'Aerolínea', 'vuela.example')
-  item('vlt_otra', 'login', 'Tienda', 'otra.example')
-  item('vlt_visa', 'card', 'Visa ···· 4242')
-  // Compras signed in to the shop (activity), Viajes was approved for the airline, Investigador paid with the Visa,
-  // and an agent that is gone used the other shop.
-  db.insert('activity', { id: 'act_1', agent_id: 'agt_compras', kind: 'credentials', title: 'Usó la cuenta Tienda en www.tienda.example', created_at: ts })
-  db.insert('activity', { id: 'act_2', agent_id: 'agt_ida', kind: 'credentials', title: 'Usó la cuenta Tienda en otra.example', created_at: ts })
-  db.insert('approvals', { id: 'apr_1', agent_id: 'agt_viajes', tool: 'browser_fill_login', category: 'credentials', tier: 3, title: 'x', details: JSON.stringify({ Sitio: 'vuela.example', Cuenta: 'Aerolínea' }), action_hash: 'h', status: 'approved', expires_at: ts, created_at: ts })
-  db.insert('approvals', { id: 'apr_2', agent_id: 'agt_inv', tool: 'browser_fill_login', category: 'credentials', tier: 3, title: 'x', details: JSON.stringify({ Sitio: 'vuela.example', Cuenta: 'Aerolínea' }), action_hash: 'h', status: 'denied', expires_at: ts, created_at: ts })
-  db.insert('approvals', { id: 'apr_3', agent_id: 'agt_inv', tool: 'browser_fill_login', category: 'credentials', tier: 3, title: 'x', details: 'no es json', action_hash: 'h', status: 'approved', expires_at: ts, created_at: ts })
-  db.insert('ledger', { id: 'pay_1', agent_id: 'agt_inv', merchant: 'x', amount_cents: 100, currency: 'EUR', vault_item: 'vlt_visa', created_at: ts })
-  // Replay the upgrade on this old data.
-  const step = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE vault_grants'))
-  assert.ok(step > 0)
-  db.raw.exec("DROP TABLE vault_grants; DELETE FROM settings WHERE key = 'vault.grantsNotice'")
-  db.raw.exec(MIGRATIONS[step]!)
-  const who = (itemId: string) => db.all<{ agent_id: string }>('SELECT agent_id FROM vault_grants WHERE item_id = ? ORDER BY agent_id', itemId).map((r) => r.agent_id)
-  assert.deepEqual(who('vlt_tienda'), ['agt_compras', 'agt_faro'])
-  assert.deepEqual(who('vlt_aero'), ['agt_faro', 'agt_viajes'], 'approved yes, denied no')
-  assert.deepEqual(who('vlt_otra'), ['agt_faro'], 'same label, other site; a deleted agent gets nothing')
-  assert.deepEqual(who('vlt_visa'), ['agt_faro', 'agt_inv'])
-  assert.deepEqual(db.setting('vault.grantsNotice', null as any)?.items, 4)
-  db.close()
-  rmSync(dir, { recursive: true, force: true })
 })
 
 // ── Su propio navegador ──

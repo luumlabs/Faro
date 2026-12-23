@@ -216,7 +216,7 @@ export const SIDE_TABLES = `
   END;
 `
 
-// For the migration that made research_checkpoints: a change of privacy also took what a search was reading in that room.
+// For research_checkpoints, which a migration takes out: a change of privacy also took what a search was reading there.
 const researchPrivacyTriggers = [
   ['conversation', 'UPDATE OF incognito, bank ON conversations'],
   ['scheduled', 'UPDATE OF incognito, bank, origin_conversation_id, conversation_id ON tasks'],
@@ -231,11 +231,18 @@ const researchPrivacyTriggers = [
       WHERE EXISTS (SELECT 1 FROM private_research_rooms p WHERE p.room = m.conversation_id));
   END;`).join('\n')
 
+/** The version of the first public release (0.2.0). No faro.db is at a number before it, so the schema begins there. */
+const FIRST = 53
+
+/**
+ * MIGRATIONS[n] takes faro.db from version n to n + 1, once: a published one never changes, and a new one goes at the
+ * end. Exported for the tests that make a base as an older Faro left it.
+ */
 export const MIGRATIONS: string[] = [
+  ...Array<string>(FIRST - 1).fill(''),
   `
   CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-
   CREATE TABLE providers (
     id TEXT PRIMARY KEY,
     enabled INTEGER NOT NULL DEFAULT 1,
@@ -244,7 +251,21 @@ export const MIGRATIONS: string[] = [
     extra TEXT NOT NULL DEFAULT '{}',
     updated_at TEXT NOT NULL
   );
+  CREATE TABLE mcp_servers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    transport TEXT NOT NULL,
+    command TEXT,
+    args TEXT NOT NULL DEFAULT '[]',
+    env_keys TEXT NOT NULL DEFAULT '[]',
+    url TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    catalog_id TEXT
+  );
 
+  -- sensitive_ok: the sensitive topics the person lets this agent know. notes_bank: which lines of its notebook came of
+  -- her bank data, by a hash of the line.
   CREATE TABLE agents (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -261,9 +282,24 @@ export const MIGRATIONS: string[] = [
     sort INTEGER NOT NULL DEFAULT 0,
     archived INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    skills TEXT NOT NULL DEFAULT '[]',
+    memory_access TEXT NOT NULL DEFAULT 'shared',
+    daily_budget_usd REAL,
+    sensitive_ok TEXT NOT NULL DEFAULT '[]',
+    notes_bank TEXT NOT NULL DEFAULT '{}'
   );
 
+  -- bank, here and in tasks, memories, checks and skills: what it carries of her bank data (services/bank-context.ts: 0
+  -- nothing, 1 balances, 2 movements).
+  -- title_by: who named a chat (agents/titles.ts): 'words' (her first words, cut: a name that stands until Faro gives a
+  -- short one), 'faro' or 'person' (she renamed it: Faro never does again); NULL for the rest. titled_seq, title_before:
+  -- where its last automatic title was given and the one before it, so a title follows the chat without going back and
+  -- forth.
+  -- skill_*: where the review of what was learned here counts from, how far it has read, whether one is owed, and up to
+  -- where the chat is not to be remembered. tainted_from_seq: where untrusted content began.
+  -- task_progress (shared/task-progress.ts), work_rhythm (agents/work-rhythm.ts): what a long job keeps when its history
+  -- is compacted and when Faro restarts.
   CREATE TABLE conversations (
     id TEXT PRIMARY KEY,
     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
@@ -273,10 +309,31 @@ export const MIGRATIONS: string[] = [
     summary_until INTEGER NOT NULL DEFAULT 0,
     reflected_until INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    tainted INTEGER NOT NULL DEFAULT 0,
+    memory_snapshot TEXT NOT NULL DEFAULT '',
+    snapshot_at TEXT,
+    incognito INTEGER NOT NULL DEFAULT 0,
+    reflect_failures INTEGER NOT NULL DEFAULT 0,
+    reflect_retry_at TEXT,
+    thread_id TEXT,
+    handoff_from TEXT,
+    skill_nudge_seq INTEGER NOT NULL DEFAULT 0,
+    skill_reviewed_until INTEGER NOT NULL DEFAULT 0,
+    skill_review_due INTEGER NOT NULL DEFAULT 0,
+    skill_blocked_seq INTEGER NOT NULL DEFAULT 0,
+    tainted_from_seq INTEGER,
+    title_by TEXT,
+    titled_seq INTEGER,
+    title_before TEXT NOT NULL DEFAULT '',
+    bank INTEGER NOT NULL DEFAULT 0,
+    task_progress TEXT,
+    work_rhythm TEXT
   );
   CREATE INDEX conversations_agent ON conversations(agent_id, updated_at);
 
+  -- files: the documents attached to a message (services/attachments.ts), [{ id, name, mime, size, kind, read, chars }],
+  -- like images; the files themselves are in media/, each with the text read out of it.
   CREATE TABLE messages (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
@@ -295,10 +352,20 @@ export const MIGRATIONS: string[] = [
     hidden INTEGER NOT NULL DEFAULT 0,
     provider TEXT,
     model TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    recalled TEXT,
+    files TEXT
   );
   CREATE INDEX messages_conversation ON messages(conversation_id, seq);
+  -- Deleting or forgetting a chat looks for what others took from it only in the messages that can hold that.
+  CREATE INDEX messages_with_context ON messages(seq) WHERE context != '';
+  CREATE INDEX messages_recalled_chat ON messages(seq) WHERE tool_name = 'conversation_recall';
+  -- A message sent again after a reconnection is found instead of added twice.
+  CREATE INDEX messages_user_request ON messages(json_extract(meta, '$.requestId'))
+    WHERE role='user' AND meta IS NOT NULL AND json_valid(meta) AND json_extract(meta, '$.requestId') IS NOT NULL;
 
+  -- audience: the agents a memory is kept for (NULL: all of them). learned_by: the agent that learned it.
+  -- sensitive_category: the topic of a sensitive one.
   CREATE TABLE memories (
     id TEXT PRIMARY KEY,
     agent_id TEXT,
@@ -311,12 +378,37 @@ export const MIGRATIONS: string[] = [
     last_used_at TEXT,
     archived INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    embedding BLOB,
+    embedding_model TEXT,
+    subject_id TEXT,
+    origin TEXT NOT NULL DEFAULT 'inferred',
+    confidence REAL NOT NULL DEFAULT 0.5,
+    evidence_count INTEGER NOT NULL DEFAULT 1,
+    useful_count INTEGER NOT NULL DEFAULT 0,
+    valid_from TEXT,
+    valid_to TEXT,
+    volatility TEXT NOT NULL DEFAULT 'stable',
+    last_confirmed_at TEXT,
+    superseded_by TEXT,
+    sensitivity TEXT NOT NULL DEFAULT 'normal',
+    source_message_id TEXT,
+    evidence TEXT,
+    visibility TEXT,
+    share_with TEXT NOT NULL DEFAULT '[]',
+    audience TEXT,
+    learned_by TEXT,
+    sensitive_category TEXT,
+    bank INTEGER NOT NULL DEFAULT 0
   );
+  CREATE INDEX memories_live ON memories(archived, superseded_by, valid_to);
+  CREATE INDEX memories_owner ON memories(agent_id, visibility);
   CREATE VIRTUAL TABLE memories_fts USING fts5(
     content, kind, content='memories', content_rowid='rowid',
     tokenize='unicode61 remove_diacritics 2'
   );
+  -- What is forgotten is overwritten in the index too.
+  INSERT INTO memories_fts(memories_fts, rank) VALUES ('secure-delete', 1);
   CREATE TRIGGER memories_ai AFTER INSERT ON memories BEGIN
     INSERT INTO memories_fts(rowid, content, kind) VALUES (new.rowid, new.content, new.kind);
   END;
@@ -327,14 +419,32 @@ export const MIGRATIONS: string[] = [
     INSERT INTO memories_fts(memories_fts, rowid, content, kind) VALUES ('delete', old.rowid, old.content, old.kind);
     INSERT INTO memories_fts(rowid, content, kind) VALUES (new.rowid, new.content, new.kind);
   END;
-
+  -- What was forgotten does not come back in other words: its hash, those of its key words (terms) and those of its
+  -- delicate cues (cues), never the words themselves.
+  CREATE TABLE memory_tombstones (hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, terms TEXT, cues TEXT);
+  CREATE TABLE memory_spend (day TEXT PRIMARY KEY, usd REAL NOT NULL DEFAULT 0, calls INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE profile (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     content TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,
     updated_at TEXT NOT NULL
   );
+  CREATE TABLE entities (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    aliases TEXT NOT NULL DEFAULT '[]',
+    relation TEXT,
+    card TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
 
+  -- conversation_id: the room a task runs in; origin_conversation_id: the chat it was asked in. cap: what it may use.
+  -- mandate: why one that Faro proposed exists. watch: what one that runs when something changes has seen (services/
+  -- agenda.ts). reminder: only one that says so has a stand-in on her devices, never guessed from its words. own: Faro
+  -- set it by itself, so its notices never pass as her alarms (services/basics.ts isHers).
+  -- result_branch_id and result_message_id are unread: SQLite does not drop a column that refers to another table.
   CREATE TABLE tasks (
     id TEXT PRIMARY KEY,
     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
@@ -348,8 +458,44 @@ export const MIGRATIONS: string[] = [
     conversation_id TEXT,
     created_by TEXT NOT NULL DEFAULT 'user',
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    tainted INTEGER NOT NULL DEFAULT 0,
+    question TEXT,
+    cap TEXT,
+    mandate TEXT,
+    incognito INTEGER NOT NULL DEFAULT 0,
+    watch TEXT,
+    reminder INTEGER NOT NULL DEFAULT 0,
+    own INTEGER NOT NULL DEFAULT 0,
+    bank INTEGER NOT NULL DEFAULT 0,
+    origin_conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+    notify_on_completion INTEGER NOT NULL DEFAULT 0,
+    result_branch_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+    result_message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
+    last_outcome TEXT,
+    retry_count INTEGER NOT NULL DEFAULT 0
   );
+  CREATE INDEX tasks_due ON tasks(enabled, next_run_at);
+  CREATE INDEX tasks_conversation_agent ON tasks(conversation_id, agent_id);
+
+  -- What waits in a conversation's queue survives a quit or a crash (agents/runtime.ts): her messages, results coming
+  -- back and approved steps, with what a turn had begun doing when it was cut (acting: the step running outside Faro
+  -- right now; acted: some step did).
+  CREATE TABLE run_queue (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    input TEXT NOT NULL DEFAULT '{}',
+    opts TEXT NOT NULL DEFAULT '{}',
+    routine_id TEXT,
+    approvals TEXT,
+    state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','running')),
+    acting TEXT,
+    acted INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX run_queue_order ON run_queue(created_at);
 
   CREATE TABLE rules (
     id TEXT PRIMARY KEY,
@@ -363,7 +509,8 @@ export const MIGRATIONS: string[] = [
     expires_at TEXT,
     created_at TEXT NOT NULL
   );
-
+  -- step: what is needed to run an approved step again. step_state: how far it got (asked · queued · running · done ·
+  -- dropped).
   CREATE TABLE approvals (
     id TEXT PRIMARY KEY,
     agent_id TEXT NOT NULL,
@@ -380,10 +527,13 @@ export const MIGRATIONS: string[] = [
     decided_by TEXT,
     decided_at TEXT,
     expires_at TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    task_id TEXT,
+    step TEXT,
+    step_state TEXT
   );
   CREATE INDEX approvals_status ON approvals(status, created_at);
-
+  -- incognito: a payment made from an incognito chat, which «según tus registros» never tells (services/own-activity.ts).
   CREATE TABLE ledger (
     id TEXT PRIMARY KEY,
     agent_id TEXT NOT NULL,
@@ -397,271 +547,13 @@ export const MIGRATIONS: string[] = [
     status TEXT NOT NULL DEFAULT 'authorized',
     vault_item TEXT,
     expires_at TEXT,
-    created_at TEXT NOT NULL
-  );
-
-  CREATE TABLE vault_items (
-    id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    label TEXT NOT NULL,
-    domains TEXT NOT NULL DEFAULT '[]',
-    username TEXT,
-    brand TEXT,
-    last4 TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-
-  CREATE TABLE devices (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    platform TEXT NOT NULL,
-    public_key TEXT,
-    token_hash TEXT NOT NULL UNIQUE,
-    secure_enclave INTEGER NOT NULL DEFAULT 0,
-    revoked INTEGER NOT NULL DEFAULT 0,
-    last_seen_at TEXT,
-    created_at TEXT NOT NULL
-  );
-
-  CREATE TABLE pairings (
-    secret_hash TEXT PRIMARY KEY,
-    expires_at TEXT NOT NULL,
-    used INTEGER NOT NULL DEFAULT 0
-  );
-
-  CREATE TABLE notifications (
-    id TEXT PRIMARY KEY,
-    agent_id TEXT,
-    title TEXT NOT NULL,
-    body TEXT NOT NULL,
-    urgency TEXT NOT NULL DEFAULT 'normal',
     conversation_id TEXT,
-    read INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
+    incognito INTEGER NOT NULL DEFAULT 0
   );
-
-  CREATE TABLE activity (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    id TEXT NOT NULL UNIQUE,
-    agent_id TEXT,
-    kind TEXT NOT NULL,
-    title TEXT NOT NULL,
-    detail TEXT NOT NULL DEFAULT '{}',
-    created_at TEXT NOT NULL
-  );
-
-  CREATE TABLE mcp_servers (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE,
-    transport TEXT NOT NULL,
-    command TEXT,
-    args TEXT NOT NULL DEFAULT '[]',
-    env_keys TEXT NOT NULL DEFAULT '[]',
-    url TEXT,
-    enabled INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL
-  );
-  `,
-  `
-  ALTER TABLE memories ADD COLUMN embedding BLOB;
-  ALTER TABLE memories ADD COLUMN embedding_model TEXT;
-  `,
-  `
-  ALTER TABLE mcp_servers ADD COLUMN catalog_id TEXT;
-  `,
-  `
-  ALTER TABLE conversations ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE tasks ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE ledger ADD COLUMN conversation_id TEXT;
-  CREATE TABLE nonces (nonce TEXT PRIMARY KEY, expires_at TEXT NOT NULL);
-  `,
-  // Memory v2: provenance, temporal validity, people/place cards, episodes, real forgetting, frozen snapshots.
-  `
-  CREATE TABLE entities (
-    id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    name TEXT NOT NULL,
-    aliases TEXT NOT NULL DEFAULT '[]',
-    relation TEXT,
-    card TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-  ALTER TABLE memories ADD COLUMN subject_id TEXT;
-  ALTER TABLE memories ADD COLUMN origin TEXT NOT NULL DEFAULT 'inferred';
-  ALTER TABLE memories ADD COLUMN confidence REAL NOT NULL DEFAULT 0.5;
-  ALTER TABLE memories ADD COLUMN evidence_count INTEGER NOT NULL DEFAULT 1;
-  ALTER TABLE memories ADD COLUMN useful_count INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE memories ADD COLUMN valid_from TEXT;
-  ALTER TABLE memories ADD COLUMN valid_to TEXT;
-  ALTER TABLE memories ADD COLUMN volatility TEXT NOT NULL DEFAULT 'stable';
-  ALTER TABLE memories ADD COLUMN last_confirmed_at TEXT;
-  ALTER TABLE memories ADD COLUMN superseded_by TEXT;
-  ALTER TABLE memories ADD COLUMN sensitivity TEXT NOT NULL DEFAULT 'normal';
-  ALTER TABLE memories ADD COLUMN source_message_id TEXT;
-  ALTER TABLE memories ADD COLUMN evidence TEXT;
-  UPDATE memories SET last_confirmed_at = updated_at, valid_from = created_at,
-    origin = CASE WHEN source = 'user' THEN 'user_ui' WHEN source LIKE 'reflection:%' THEN 'inferred' ELSE 'stated' END,
-    confidence = CASE WHEN source = 'user' THEN 1.0 WHEN source LIKE 'reflection:%' THEN 0.5 ELSE 0.8 END,
-    sensitivity = CASE WHEN kind = 'health' THEN 'sensitive' ELSE 'normal' END,
-    volatility = CASE WHEN content LIKE '%GB%' OR content LIKE '%espacio libre%' OR content LIKE '%precio%' THEN 'volatile' ELSE 'stable' END;
-  CREATE INDEX memories_live ON memories(archived, superseded_by, valid_to);
-
-  CREATE TABLE episodes (
-    id TEXT PRIMARY KEY,
-    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    agent_id TEXT NOT NULL,
-    title TEXT NOT NULL,
-    summary TEXT NOT NULL,
-    open_loops TEXT NOT NULL DEFAULT '[]',
-    from_seq INTEGER NOT NULL,
-    to_seq INTEGER NOT NULL,
-    started_at TEXT NOT NULL,
-    ended_at TEXT NOT NULL,
-    embedding BLOB,
-    embedding_model TEXT,
-    created_at TEXT NOT NULL
-  );
-  CREATE INDEX episodes_conversation ON episodes(conversation_id, to_seq);
-  CREATE VIRTUAL TABLE episodes_fts USING fts5(
-    title, summary, content='episodes', content_rowid='rowid',
-    tokenize='unicode61 remove_diacritics 2'
-  );
-  CREATE TRIGGER episodes_ai AFTER INSERT ON episodes BEGIN
-    INSERT INTO episodes_fts(rowid, title, summary) VALUES (new.rowid, new.title, new.summary);
-  END;
-  CREATE TRIGGER episodes_ad AFTER DELETE ON episodes BEGIN
-    INSERT INTO episodes_fts(episodes_fts, rowid, title, summary) VALUES ('delete', old.rowid, old.title, old.summary);
-  END;
-  CREATE TRIGGER episodes_au AFTER UPDATE OF title, summary ON episodes BEGIN
-    INSERT INTO episodes_fts(episodes_fts, rowid, title, summary) VALUES ('delete', old.rowid, old.title, old.summary);
-    INSERT INTO episodes_fts(rowid, title, summary) VALUES (new.rowid, new.title, new.summary);
-  END;
-
-  CREATE TABLE memory_tombstones (hash TEXT PRIMARY KEY, created_at TEXT NOT NULL);
-  CREATE TABLE memory_spend (day TEXT PRIMARY KEY, usd REAL NOT NULL DEFAULT 0, calls INTEGER NOT NULL DEFAULT 0);
-
-  ALTER TABLE conversations ADD COLUMN memory_snapshot TEXT NOT NULL DEFAULT '';
-  ALTER TABLE conversations ADD COLUMN snapshot_at TEXT;
-  ALTER TABLE conversations ADD COLUMN incognito INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE conversations ADD COLUMN reflect_failures INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE conversations ADD COLUMN reflect_retry_at TEXT;
-  ALTER TABLE messages ADD COLUMN recalled TEXT;
-  `,
-  // Hoy: the structured morning brief, proposals asked as questions, and which notices spend the alert budget.
-  `
-  CREATE TABLE briefs (
-    id TEXT PRIMARY KEY,
-    agent_id TEXT,
-    date TEXT NOT NULL,
-    headline TEXT NOT NULL,
-    data TEXT NOT NULL DEFAULT '{}',
-    created_at TEXT NOT NULL
-  );
-  CREATE INDEX briefs_date ON briefs(date, created_at);
-  ALTER TABLE tasks ADD COLUMN question TEXT;
-  ALTER TABLE notifications ADD COLUMN kind TEXT NOT NULL DEFAULT 'notice';
-  `,
-  // Notices on every device: whether one alerted, what a lock screen may show, and when any device showed it.
-  `
-  ALTER TABLE notifications ADD COLUMN alert INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE notifications ADD COLUMN preview TEXT;
-  ALTER TABLE notifications ADD COLUMN seen_at TEXT;
-  CREATE INDEX notifications_unseen ON notifications(read, seen_at, created_at);
-  `,
-  // Forgetting survives rewording: the hashed key words of what was forgotten (never the words themselves).
-  `ALTER TABLE memory_tombstones ADD COLUMN terms TEXT`,
-  // Agents (docs/jueces/13), M0: who owns each memory, two-key sharing between agents, the broker's append-only
-  // audit, per-agent skills, memory access and budget, and the capability a task scheduled for another agent keeps.
-  `
-  ALTER TABLE memories ADD COLUMN visibility TEXT;
-  ALTER TABLE memories ADD COLUMN share_with TEXT NOT NULL DEFAULT '[]';
-  UPDATE memories SET visibility = 'private' WHERE agent_id IS NOT NULL;
-  CREATE INDEX memories_owner ON memories(agent_id, visibility);
-  CREATE INDEX episodes_agent ON episodes(agent_id, ended_at);
-  CREATE TABLE agent_grants (
-    id TEXT PRIMARY KEY, owner_agent_id TEXT NOT NULL, peer_agent_id TEXT NOT NULL,
-    scope TEXT NOT NULL CHECK (scope IN ('ask','task','memory','board','*')),
-    mode TEXT NOT NULL CHECK (mode IN ('none','read','write','readwrite')),
-    tags TEXT NOT NULL DEFAULT '[]', include_unlabelled INTEGER NOT NULL DEFAULT 0,
-    pair_id TEXT, expires_at TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
-  CREATE INDEX agent_grants_lookup ON agent_grants(owner_agent_id, peer_agent_id, scope);
-  CREATE TABLE agent_audit (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL,
-    from_agent_id TEXT, to_agent_id TEXT, task_id TEXT, chain TEXT NOT NULL DEFAULT '[]',
-    allowed INTEGER NOT NULL, reason TEXT, revealed INTEGER NOT NULL DEFAULT 0,
-    withheld INTEGER NOT NULL DEFAULT 0, sha256 TEXT, preview TEXT, created_at TEXT NOT NULL);
-  CREATE TRIGGER agent_audit_append_only BEFORE UPDATE ON agent_audit
-    BEGIN SELECT RAISE(ABORT, 'agent_audit solo admite inserciones'); END;
-  ALTER TABLE agents ADD COLUMN skills TEXT NOT NULL DEFAULT '[]';
-  ALTER TABLE agents ADD COLUMN memory_access TEXT NOT NULL DEFAULT 'shared';
-  ALTER TABLE agents ADD COLUMN daily_budget_usd REAL;
-  ALTER TABLE tasks ADD COLUMN cap TEXT;
-  `,
-  // Agents, M1–M4: durable threads and tasks with A2A states, a typed mailbox, artifacts, boards, and the task
-  // behind an approval, a thread's conversation and a handoff.
-  `
-  CREATE TABLE agent_threads (
-    id TEXT PRIMARY KEY, requester_agent_id TEXT NOT NULL, worker_agent_id TEXT NOT NULL,
-    conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
-    paused INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-  CREATE TABLE agent_tasks (
-    id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES agent_threads(id) ON DELETE CASCADE,
-    parent_id TEXT REFERENCES agent_tasks(id) ON DELETE CASCADE, root_id TEXT NOT NULL,
-    requester_agent_id TEXT NOT NULL, worker_agent_id TEXT NOT NULL,
-    origin_conversation_id TEXT, origin_run_id TEXT, board_id TEXT,
-    title TEXT NOT NULL, instructions TEXT NOT NULL, response_schema TEXT,
-    state TEXT NOT NULL DEFAULT 'submitted' CHECK (state IN ('submitted','working',
-      'input-required','completed','failed','canceled','rejected')),
-    outcome TEXT, mode TEXT NOT NULL DEFAULT 'await' CHECK (mode IN ('await','notify')),
-    on_done TEXT NOT NULL DEFAULT 'resume' CHECK (on_done IN ('resume','inbox','person')),
-    priority INTEGER NOT NULL DEFAULT 1, depth INTEGER NOT NULL DEFAULT 1,
-    chain TEXT NOT NULL DEFAULT '[]', cap TEXT NOT NULL DEFAULT '[]',
-    tainted INTEGER NOT NULL DEFAULT 0, effect_started INTEGER NOT NULL DEFAULT 0,
-    budget_usd REAL NOT NULL, usage TEXT NOT NULL DEFAULT '{}',
-    attempts INTEGER NOT NULL DEFAULT 0, dedupe_key TEXT NOT NULL, deadline_at TEXT,
-    result TEXT, result_data TEXT, error TEXT, delivered_at TEXT,
-    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT);
-  CREATE INDEX agent_tasks_queue ON agent_tasks(state, priority DESC, created_at);
-  CREATE INDEX agent_tasks_root ON agent_tasks(root_id);
-  CREATE UNIQUE INDEX agent_tasks_open ON agent_tasks(dedupe_key)
-    WHERE state IN ('submitted','working','input-required');
-  CREATE TABLE agent_messages (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
-    task_id TEXT REFERENCES agent_tasks(id) ON DELETE CASCADE,
-    from_agent_id TEXT, to_agent_id TEXT,
-    type TEXT NOT NULL CHECK (type IN ('request','reply','inform','progress',
-      'input-request','input-reply','handoff','cancel','error')),
-    body TEXT NOT NULL DEFAULT '', data TEXT, artifacts TEXT NOT NULL DEFAULT '[]',
-    tainted INTEGER NOT NULL DEFAULT 0, delivered_at TEXT, created_at TEXT NOT NULL);
-  CREATE INDEX agent_messages_inbox ON agent_messages(to_agent_id, delivered_at);
-  CREATE INDEX agent_messages_task ON agent_messages(task_id, seq);
-  CREATE TABLE agent_artifacts (
-    id TEXT PRIMARY KEY, task_id TEXT REFERENCES agent_tasks(id) ON DELETE CASCADE,
-    agent_id TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL DEFAULT 'text/markdown',
-    content TEXT, file TEXT, tainted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
-  CREATE TABLE boards (
-    id TEXT PRIMARY KEY, title TEXT NOT NULL, goal TEXT NOT NULL DEFAULT '',
-    owner_agent_id TEXT, created_at TEXT NOT NULL, closed_at TEXT);
-  CREATE TABLE board_members (
-    board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
-    agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-    role TEXT NOT NULL CHECK (role IN ('owner','writer','reader')),
-    read_seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (board_id, agent_id));
-  CREATE TABLE board_posts (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
-    board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE, agent_id TEXT,
-    kind TEXT NOT NULL CHECK (kind IN ('note','claim','result','question','decision')),
-    body TEXT NOT NULL CHECK (length(body) <= 500), claim_key TEXT,
-    tainted INTEGER NOT NULL DEFAULT 0, expires_at TEXT NOT NULL, created_at TEXT NOT NULL);
-  CREATE UNIQUE INDEX board_claims ON board_posts(board_id, claim_key) WHERE kind = 'claim';
-  ALTER TABLE approvals ADD COLUMN task_id TEXT;
-  ALTER TABLE conversations ADD COLUMN thread_id TEXT;
-  ALTER TABLE conversations ADD COLUMN handoff_from TEXT;
-  `,
-  // Every model call's cost: reserved before it is sent, settled after (services/budget.ts). Survives restarts.
-  `
+  -- Every model call's cost: reserved before it is sent, settled after (services/budget.ts). alone: made for something
+  -- Faro started by itself, which its daily cap counts. cache_read_reported: NULL where a stored zero of cached tokens may
+  -- mean that nobody said.
   CREATE TABLE model_spend (
     id TEXT PRIMARY KEY,
     created_at TEXT NOT NULL,
@@ -680,15 +572,127 @@ export const MIGRATIONS: string[] = [
     cached INTEGER NOT NULL DEFAULT 0,
     cache_write INTEGER NOT NULL DEFAULT 0,
     output INTEGER NOT NULL DEFAULT 0,
-    settled_at TEXT
+    settled_at TEXT,
+    alone INTEGER NOT NULL DEFAULT 0,
+    cache_read_reported INTEGER CHECK(cache_read_reported IN (0,1))
   );
   CREATE INDEX model_spend_day ON model_spend(day, agent_id);
   CREATE INDEX model_spend_month ON model_spend(month, agent_id);
-  `,
-  // Proactivity (docs/jueces/16, after DeepSeek's dsh-superagent): why each proactive task exists (its mandate),
-  // and every judgment about one, with its reason. A decision goes with the conversation it quotes.
-  `
-  ALTER TABLE tasks ADD COLUMN mandate TEXT;
+
+  -- The Cofre (services/vault.ts): what each account or card is, which agent may use it and when it was used. What it
+  -- keeps secret is not here.
+  CREATE TABLE vault_items (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    label TEXT NOT NULL,
+    domains TEXT NOT NULL DEFAULT '[]',
+    username TEXT,
+    brand TEXT,
+    last4 TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    expires_at TEXT
+  );
+  CREATE INDEX vault_items_expiry ON vault_items(expires_at);
+  CREATE TABLE vault_grants (
+    item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
+    agent_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (item_id, agent_id)
+  );
+  CREATE INDEX vault_grants_agent ON vault_grants(agent_id);
+  CREATE TABLE vault_use (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL,
+    agent_id TEXT,
+    reason TEXT,
+    result TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX vault_use_item ON vault_use(item_id, created_at);
+
+  -- Paired devices (api/auth.ts): the tailnet node each one reaches the Mac from, how it paired, and why it stopped being
+  -- trusted. A pairing code keeps its mode: a 'tailscale' one is redeemed only through faro-tsnet.
+  CREATE TABLE devices (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    public_key TEXT,
+    token_hash TEXT NOT NULL UNIQUE,
+    secure_enclave INTEGER NOT NULL DEFAULT 0,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    last_seen_at TEXT,
+    created_at TEXT NOT NULL,
+    tailnet_node TEXT,
+    tailnet_user TEXT,
+    paired_via TEXT,
+    revoked_at TEXT,
+    revoked_reason TEXT,
+    replaces TEXT
+  );
+  CREATE TABLE pairings (
+    secret_hash TEXT PRIMARY KEY,
+    expires_at TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    mode TEXT
+  );
+  CREATE TABLE nonces (nonce TEXT PRIMARY KEY, expires_at TEXT NOT NULL);
+
+  -- alert: whether it rang. preview: what a lock screen may show. seen_at: when any device showed it. nivel and why: how
+  -- it was judged. thread: its subject (one live notice for each, replaced_by). digest_id: the digest that took it in.
+  CREATE TABLE notifications (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    urgency TEXT NOT NULL DEFAULT 'normal',
+    conversation_id TEXT,
+    read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'notice',
+    alert INTEGER NOT NULL DEFAULT 0,
+    preview TEXT,
+    seen_at TEXT,
+    nivel TEXT,
+    why TEXT,
+    thread TEXT,
+    replaced_by TEXT,
+    digest_id TEXT,
+    data TEXT
+  );
+  CREATE INDEX notifications_unseen ON notifications(read, seen_at, created_at);
+  CREATE INDEX notifications_thread ON notifications(thread, created_at);
+  CREATE INDEX notifications_created ON notifications(created_at);
+  CREATE INDEX notifications_conversation ON notifications(conversation_id);
+  CREATE TABLE activity (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    agent_id TEXT,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX activity_conversation ON activity(json_extract(detail, '$.conversationId')) WHERE json_valid(detail);
+  CREATE TABLE briefs (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT,
+    date TEXT NOT NULL,
+    headline TEXT NOT NULL,
+    data TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX briefs_date ON briefs(date, created_at);
+
+  -- When she was there: her rhythm is learned from it.
+  CREATE TABLE presence (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    device TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT 'active'
+  );
+  CREATE INDEX presence_at ON presence(at);
+  -- Every judgment about something Faro would do by itself, with its reason. It goes with the conversation it quotes.
   CREATE TABLE proactive_decisions (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
@@ -707,25 +711,10 @@ export const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL
   );
   CREATE INDEX proactive_decisions_at ON proactive_decisions(created_at);
-  `,
-  // Proactivity v2 (docs/proactividad-v2.md): the person's presence (her rhythm is learned from it), questions with
-  // options, the checks an agent plans for itself, automation proposals she answered, and notices with a triage
-  // level, a subject (one live notice per subject) and the digest that bundled them.
-  `
-  ALTER TABLE notifications ADD COLUMN nivel TEXT;
-  ALTER TABLE notifications ADD COLUMN why TEXT;
-  ALTER TABLE notifications ADD COLUMN thread TEXT;
-  ALTER TABLE notifications ADD COLUMN replaced_by TEXT;
-  ALTER TABLE notifications ADD COLUMN digest_id TEXT;
-  ALTER TABLE notifications ADD COLUMN data TEXT;
-  CREATE INDEX notifications_thread ON notifications(thread, created_at);
-  CREATE TABLE presence (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    at TEXT NOT NULL,
-    device TEXT NOT NULL,
-    reason TEXT NOT NULL DEFAULT 'active'
-  );
-  CREATE INDEX presence_at ON presence(at);
+  -- Questions with options. A held one remembers what judges it when it rings later (services/attention.ts
+  -- redeliverHeld): where it came from, why it wanted to ring, whether she asked for it (hers) and the conversation whose
+  -- news it came with (news_by). seen_at, replied_at: only one that a device showed, or in whose chat she wrote, is
+  -- «ignored» when it has no answer. outcome: what came of her answer.
   CREATE TABLE asks (
     id TEXT PRIMARY KEY,
     agent_id TEXT NOT NULL,
@@ -745,10 +734,24 @@ export const MIGRATIONS: string[] = [
     tainted INTEGER NOT NULL DEFAULT 0,
     expires_at TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    origin TEXT,
+    why_now TEXT,
+    night TEXT,
+    seen_at TEXT,
+    replied_at TEXT,
+    outcome TEXT,
+    agent_suggestion TEXT,
+    hers INTEGER NOT NULL DEFAULT 0,
+    news_by TEXT
   );
   CREATE INDEX asks_status ON asks(status, created_at);
   CREATE INDEX asks_thread ON asks(thread, created_at);
+  -- What an agent plans to look at by itself (services/vigia.ts). strict: bound to its hour. source: what it depends on,
+  -- with the revision it already saw. done_when: what would end it. attempts, last_attempt_at, retry_at: its retries and
+  -- its lease. A look is a pass that ended: looks, notified, asked, cost_usd and priced count those of its whole chain
+  -- (carryChain), how many told or asked her something, what they cost and how many had a cost of their own. repeat: every
+  -- how many minutes and from which first hour, as JSON. habit: the key words of the habit of hers it took on, hashed.
   CREATE TABLE checks (
     id TEXT PRIMARY KEY,
     agent_id TEXT NOT NULL,
@@ -761,7 +764,21 @@ export const MIGRATIONS: string[] = [
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','running','done','skipped','failed')),
     result TEXT,
     ran_at TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    strict INTEGER NOT NULL DEFAULT 0,
+    source TEXT,
+    done_when TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_attempt_at TEXT,
+    notified INTEGER NOT NULL DEFAULT 0,
+    asked INTEGER NOT NULL DEFAULT 0,
+    retry_at TEXT,
+    looks INTEGER NOT NULL DEFAULT 0,
+    bank INTEGER NOT NULL DEFAULT 0,
+    repeat TEXT,
+    cost_usd REAL NOT NULL DEFAULT 0,
+    priced INTEGER NOT NULL DEFAULT 0,
+    habit TEXT
   );
   CREATE INDEX checks_due ON checks(status, due_at);
   CREATE TABLE automation_proposals (
@@ -774,97 +791,29 @@ export const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL,
     answered_at TEXT
   );
-  `,
-  // Each agent's own passwords and cards (services/vault.ts): who may use each item of the Cofre. What was saved
-  // before stays usable by the main agent and by every agent that already used it — signed in with it (activity),
-  // was approved to (approvals) or paid with it (ledger) — so no agent loses an account it relied on, and the Cofre
-  // says once that this changed (vault.grantsNotice).
-  `
-  CREATE TABLE vault_grants (
-    item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
-    agent_id TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    PRIMARY KEY (item_id, agent_id)
-  );
-  CREATE INDEX vault_grants_agent ON vault_grants(agent_id);
-  INSERT OR IGNORE INTO vault_grants (item_id, agent_id, created_at)
-    SELECT v.id, a.id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM vault_items v JOIN agents a ON a.role = 'main' AND a.archived = 0;
-  INSERT OR IGNORE INTO vault_grants (item_id, agent_id, created_at)
-    SELECT DISTINCT v.id, l.agent_id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM ledger l
-    JOIN vault_items v ON v.id = l.vault_item JOIN agents a ON a.id = l.agent_id AND a.archived = 0;
-  INSERT OR IGNORE INTO vault_grants (item_id, agent_id, created_at)
-    SELECT DISTINCT v.id, x.agent_id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM activity x
-    JOIN vault_items v ON v.kind = 'login' AND x.kind = 'credentials' AND substr(x.title, 1, length('Usó la cuenta ' || v.label || ' en ')) = 'Usó la cuenta ' || v.label || ' en '
-    JOIN agents a ON a.id = x.agent_id AND a.archived = 0
-    WHERE EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(v.domains) THEN v.domains ELSE '[]' END) d
-      WHERE substr(x.title, length('Usó la cuenta ' || v.label || ' en ') + 1) = d.value
-         OR substr(x.title, length('Usó la cuenta ' || v.label || ' en ') + 1) LIKE '%.' || d.value);
-  INSERT OR IGNORE INTO vault_grants (item_id, agent_id, created_at)
-    SELECT DISTINCT v.id, p.agent_id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM approvals p
-    JOIN vault_items v ON v.kind = 'login' AND p.tool = 'browser_fill_login' AND p.status = 'approved'
-      AND (CASE WHEN json_valid(p.details) THEN json_extract(p.details, '$.Cuenta') END) = v.label
-    JOIN agents a ON a.id = p.agent_id AND a.archived = 0
-    WHERE EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(v.domains) THEN v.domains ELSE '[]' END) d
-      WHERE (CASE WHEN json_valid(p.details) THEN json_extract(p.details, '$.Sitio') END) = d.value
-         OR (CASE WHEN json_valid(p.details) THEN json_extract(p.details, '$.Sitio') END) LIKE '%.' || d.value);
-  INSERT OR REPLACE INTO settings (key, value)
-    SELECT 'vault.grantsNotice', json_object('at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'items', COUNT(*)) FROM vault_items HAVING COUNT(*) > 0;
-  `,
-  // Who knows each memory (memory/scope.ts): the agents one of hers is kept for (NULL = all of them), the agent that
-  // learned it, the topic of a sensitive one, and the sensitive topics the person lets each agent know. Existing
-  // memories are classified once at startup (migrateMemoryScopes); nothing is deleted.
-  `
-  ALTER TABLE memories ADD COLUMN audience TEXT;
-  ALTER TABLE memories ADD COLUMN learned_by TEXT;
-  ALTER TABLE memories ADD COLUMN sensitive_category TEXT;
-  ALTER TABLE agents ADD COLUMN sensitive_ok TEXT NOT NULL DEFAULT '[]';
-  `,
-  // What waits in a conversation's queue survives a quit or a crash (agents/runtime.ts): her messages, results coming
-  // back and approved steps, with what a turn had begun doing when it was cut (`acting`: the step running outside
-  // Faro right now; `acted`: some step did). An approved step keeps what is needed to run it again (`step`) and how
-  // far it got (`step_state`: asked · queued · running · done · dropped). Forgetting overwrites the search indexes too.
-  `
-  CREATE TABLE run_queue (
+  -- One row for each background pass, without its content: what it cost and what it did.
+  CREATE TABLE background_runs (
     id TEXT PRIMARY KEY,
-    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     kind TEXT NOT NULL,
-    input TEXT NOT NULL DEFAULT '{}',
-    opts TEXT NOT NULL DEFAULT '{}',
-    routine_id TEXT,
-    approvals TEXT,
-    state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','running')),
-    acting TEXT,
-    acted INTEGER NOT NULL DEFAULT 0,
-    started_at TEXT,
-    created_at TEXT NOT NULL
+    agent_id TEXT,
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    status TEXT NOT NULL,
+    steps INTEGER NOT NULL DEFAULT 0,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_usd REAL,
+    notified INTEGER NOT NULL DEFAULT 0,
+    asked INTEGER NOT NULL DEFAULT 0,
+    planned INTEGER NOT NULL DEFAULT 0,
+    refused INTEGER NOT NULL DEFAULT 0
   );
-  CREATE INDEX run_queue_order ON run_queue(created_at);
-  ALTER TABLE approvals ADD COLUMN step TEXT;
-  ALTER TABLE approvals ADD COLUMN step_state TEXT;
-  INSERT INTO memories_fts(memories_fts, rank) VALUES ('secure-delete', 1);
-  INSERT INTO episodes_fts(episodes_fts, rank) VALUES ('secure-delete', 1);
-  INSERT INTO memories_fts(memories_fts) VALUES ('rebuild');
-  INSERT INTO episodes_fts(episodes_fts) VALUES ('rebuild');
-  `,
-  // Paired devices (api/auth.ts): the tailnet node each one reaches the Mac from, how it paired, and why it stopped
-  // being trusted; pairing codes keep their mode ('tailscale' codes are redeemed only through faro-tsnet). Phones
-  // paired before keep their token and stay paired: how they connect (and their node) is learnt on first use.
-  `
-  ALTER TABLE devices ADD COLUMN tailnet_node TEXT;
-  ALTER TABLE devices ADD COLUMN tailnet_user TEXT;
-  ALTER TABLE devices ADD COLUMN paired_via TEXT;
-  ALTER TABLE devices ADD COLUMN revoked_at TEXT;
-  ALTER TABLE devices ADD COLUMN revoked_reason TEXT;
-  ALTER TABLE devices ADD COLUMN replaces TEXT;
-  ALTER TABLE pairings ADD COLUMN mode TEXT;
-  `,
-  // Habilidades (docs/hermes/04-diseno.md), after Hermes Agent's skills: each agent's own procedures (a SKILL.md
-  // each), their supporting files, every change with its content before and after (Hermes' ledger), what the person
-  // deleted (never learned again), and per conversation where the automatic review counts from, read up to, whether
-  // a review is owed, where untrusted content began and where content carried from an incognito chat ends. Rows one
-  // agent writes for another (tasks, routines, messages, board posts) remember whether they came from incognito.
-  // Existing conversations start counting now: old history never triggers a review.
-  `
+  CREATE INDEX background_runs_started ON background_runs(started_at);
+
+  -- Habilidades: each agent's own procedures (a SKILL.md each), their supporting files, every change with its content
+  -- before and after, and what the person deleted, which is never learned again. taught: she taught it, so the curator
+  -- never archives it. base_size: its size when it was last consolidated, so one that only grows gets slimmed.
+  -- last_use_run: loading it and its files in one turn is one use.
   CREATE TABLE skills (
     id TEXT PRIMARY KEY,
     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
@@ -890,7 +839,12 @@ export const MIGRATIONS: string[] = [
     archived_by TEXT CHECK (archived_by IN ('curator','person','turn','system')),
     archived_at TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    taught INTEGER NOT NULL DEFAULT 0,
+    declared_topic TEXT,
+    base_size INTEGER NOT NULL DEFAULT 0,
+    last_use_run TEXT,
+    bank INTEGER NOT NULL DEFAULT 0
   );
   CREATE UNIQUE INDEX skills_live_name ON skills(agent_id, name) WHERE state != 'archived';
   CREATE INDEX skills_agent_state ON skills(agent_id, state);
@@ -923,146 +877,76 @@ export const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL,
     PRIMARY KEY (agent_id, name_hash)
   );
-  ALTER TABLE conversations ADD COLUMN skill_nudge_seq INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE conversations ADD COLUMN skill_reviewed_until INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE conversations ADD COLUMN skill_review_due INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE conversations ADD COLUMN skill_blocked_seq INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE conversations ADD COLUMN tainted_from_seq INTEGER;
-  ALTER TABLE agent_tasks ADD COLUMN incognito INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE tasks ADD COLUMN incognito INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE agent_messages ADD COLUMN incognito INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE board_posts ADD COLUMN incognito INTEGER NOT NULL DEFAULT 0;
-  UPDATE conversations SET
-    skill_nudge_seq = COALESCE((SELECT MAX(seq) FROM messages m WHERE m.conversation_id = conversations.id), 0),
-    skill_reviewed_until = COALESCE((SELECT MAX(seq) FROM messages m WHERE m.conversation_id = conversations.id), 0);
-  UPDATE conversations SET tainted_from_seq = 0 WHERE tainted = 1;
-  `,
-  // Proactivity in depth (docs/profundidad/02-proactividad.md): a question remembers where it came from and why it
-  // wanted to ring (so a held one rings later, or reaches the next digest), whether a device showed it or she wrote in
-  // its chat (only then is an unanswered one «ignored»), and what came of her answer; a check may be bound to its
-  // hour; every background pass leaves one row without content (what it cost and what it did) for Ajustes.
-  `
-  ALTER TABLE asks ADD COLUMN origin TEXT;
-  ALTER TABLE asks ADD COLUMN why_now TEXT;
-  ALTER TABLE asks ADD COLUMN night TEXT;
-  ALTER TABLE asks ADD COLUMN seen_at TEXT;
-  ALTER TABLE asks ADD COLUMN replied_at TEXT;
-  ALTER TABLE asks ADD COLUMN outcome TEXT;
-  ALTER TABLE checks ADD COLUMN strict INTEGER NOT NULL DEFAULT 0;
-  CREATE TABLE background_runs (
+
+  -- From here on, what the migrations below take out: the topics of the tree of conversations, the summaries of each one,
+  -- the agents Faro proposed, the progress of an unfinished search and the books of the team of agents. With them go
+  -- asks.agent_suggestion, approvals.task_id, and conversations.thread_id and handoff_from.
+  CREATE TABLE branch_meta (
+    conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+    role TEXT NOT NULL DEFAULT 'branch' CHECK(role IN ('trunk', 'branch')),
+    topic_summary TEXT NOT NULL DEFAULT '',
+    entities_json TEXT NOT NULL DEFAULT '[]',
+    turn_count INTEGER NOT NULL DEFAULT 0,
+    embedding BLOB,
+    embedding_model TEXT,
+    last_routed_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE episodes (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    agent_id TEXT,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    agent_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    open_loops TEXT NOT NULL DEFAULT '[]',
+    from_seq INTEGER NOT NULL,
+    to_seq INTEGER NOT NULL,
     started_at TEXT NOT NULL,
-    ended_at TEXT,
-    status TEXT NOT NULL,
-    steps INTEGER NOT NULL DEFAULT 0,
-    input_tokens INTEGER NOT NULL DEFAULT 0,
-    output_tokens INTEGER NOT NULL DEFAULT 0,
-    cost_usd REAL,
-    notified INTEGER NOT NULL DEFAULT 0,
-    asked INTEGER NOT NULL DEFAULT 0,
-    planned INTEGER NOT NULL DEFAULT 0,
-    refused INTEGER NOT NULL DEFAULT 0
+    ended_at TEXT NOT NULL,
+    embedding BLOB,
+    embedding_model TEXT,
+    created_at TEXT NOT NULL,
+    sensitivity TEXT NOT NULL DEFAULT 'normal',
+    sensitive_category TEXT,
+    memory_ids TEXT NOT NULL DEFAULT '[]',
+    skill_summary_source INTEGER CHECK(skill_summary_source IN (0, 1)),
+    skill_summary_evidence TEXT CHECK(skill_summary_evidence IS NULL OR (json_valid(skill_summary_evidence) AND json_type(skill_summary_evidence) = 'array'))
   );
-  CREATE INDEX background_runs_started ON background_runs(started_at);
-  `,
-  // Memory scopes in depth (docs/profundidad/03-memoria-independencia.md): an episode follows the rule of the memories
-  // behind it — its delicate topic, and which memories came from its stretch — so it reaches only the agents that may
-  // know them and leaves when they are forgotten. A tombstone keeps the hashed delicate cues of what was forgotten, so
-  // a reflection already running cannot write it back in other words. Existing episodes are labelled once at startup.
-  `
-  ALTER TABLE episodes ADD COLUMN sensitivity TEXT NOT NULL DEFAULT 'normal';
-  ALTER TABLE episodes ADD COLUMN sensitive_category TEXT;
-  ALTER TABLE episodes ADD COLUMN memory_ids TEXT NOT NULL DEFAULT '[]';
-  ALTER TABLE memory_tombstones ADD COLUMN cues TEXT;
-  `,
-  // Habilidades in depth (docs/profundidad/01-habilidades.md): what she taught (a review run because she asked, or a
-  // correction of hers) is never archived by the curator (H6); the topic a writer declared for a skill (H2); its
-  // size at the last consolidation, so one that only grows gets slimmed (H14); the run that last counted a use, so
-  // loading it and its files in one turn is one use (H8). Existing skills start from their current size.
-  `
-  ALTER TABLE skills ADD COLUMN taught INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE skills ADD COLUMN declared_topic TEXT;
-  ALTER TABLE skills ADD COLUMN base_size INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE skills ADD COLUMN last_use_run TEXT;
-  UPDATE skills SET base_size = length(content) + COALESCE((SELECT SUM(length(f.content)) FROM skill_files f WHERE f.skill_id = skills.id), 0);
-  `,
-  // Custodia (docs/arquitectura/01-roadmap.md F1): a login can expire on its own, and the Cofre counts when each one
-  // was last used so a stale permission shows. Both are bookkeeping: the password stays where it was (secrets).
-  `
-  ALTER TABLE vault_items ADD COLUMN expires_at TEXT;
-  CREATE INDEX vault_items_expiry ON vault_items(expires_at);
-  CREATE TABLE vault_use (
-    id TEXT PRIMARY KEY,
-    item_id TEXT NOT NULL,
-    agent_id TEXT,
-    reason TEXT,
-    result TEXT,
-    created_at TEXT NOT NULL
+  CREATE INDEX episodes_conversation ON episodes(conversation_id, to_seq);
+  CREATE INDEX episodes_agent ON episodes(agent_id, ended_at);
+  CREATE VIRTUAL TABLE episodes_fts USING fts5(
+    title, summary, content='episodes', content_rowid='rowid',
+    tokenize='unicode61 remove_diacritics 2'
   );
-  CREATE INDEX vault_use_item ON vault_use(item_id, created_at);
-  `,
-  // Following with a source, and the doctor of checks (docs/proactividad-v3.md §1, §3): what a check depends on and
-  // the revision it already saw (a calendar event, a connector), what would end it in the agent's words, how many
-  // times it ran and when it started, and how many of those runs told or asked the person something (the improductive
-  // detector). background_runs needs no column: its status is free text and 'abandoned' is just a value.
-  `
-  ALTER TABLE checks ADD COLUMN source TEXT;
-  ALTER TABLE checks ADD COLUMN done_when TEXT;
-  ALTER TABLE checks ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE checks ADD COLUMN last_attempt_at TEXT;
-  ALTER TABLE checks ADD COLUMN notified INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE checks ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
-  `,
-  // Documents attached to a message in the chat (services/attachments.ts): [{ id, name, mime, size, kind, read,
-  // chars }], like `images`. The files themselves are in media/ (fil_…), with the text read out of each (.txt).
-  `
-  ALTER TABLE messages ADD COLUMN files TEXT;
-  `,
-  // What a task that runs when something changes has seen so far (services/agenda.ts): hashes of the lines its
-  // look showed, its failures in a row and how many times it woke the agent today.
-  `
-  ALTER TABLE tasks ADD COLUMN watch TEXT;
-  `,
-  // Work one agent hands another remembers whether what asked for it was her or something Faro did by itself (a
-  // routine, a look): its turns are written in the ledger of unattended work only then (agents/runtime.ts).
-  `
-  ALTER TABLE agent_tasks ADD COLUMN unattended INTEGER NOT NULL DEFAULT 0;
-  `,
-  // A model call made for something Faro started by itself (agents/runtime.ts opts.alone): its daily cap counts these.
-  `
-  ALTER TABLE model_spend ADD COLUMN alone INTEGER NOT NULL DEFAULT 0;
-  `,
-  // A check whose pass failed waits for another try (services/vigia.ts): not before this moment.
-  `
-  ALTER TABLE checks ADD COLUMN retry_at TEXT;
-  `,
-  // Deleting or forgetting a chat looks for what other chats took from it (a recalled transcript, the continuity
-  // lines in a message's context): only the messages that can hold that, not every row of a large history.
-  `
-  CREATE INDEX IF NOT EXISTS messages_with_context ON messages(seq) WHERE context != '';
-  CREATE INDEX IF NOT EXISTS messages_recalled_chat ON messages(seq) WHERE tool_name = 'conversation_recall';
-  `,
-  // A check planned again from its own pass carries the looks of the rows before it (services/vigia.ts carryChain),
-  // apart from its own attempts, which count its retries and its lease. A look is a pass that ended.
-  `
-  ALTER TABLE checks ADD COLUMN looks INTEGER NOT NULL DEFAULT 0;
-  `,
-  // Hoy and the hourly pass read these tables whole on every call: the newest notices, one chat's notices and
-  // activity (the delete of an incognito chat), and the tasks due. Nothing is deleted; the reads are bounded.
-  `
-  CREATE INDEX IF NOT EXISTS notifications_created ON notifications(created_at);
-  CREATE INDEX IF NOT EXISTS notifications_conversation ON notifications(conversation_id);
-  CREATE INDEX IF NOT EXISTS tasks_due ON tasks(enabled, next_run_at);
-  CREATE INDEX IF NOT EXISTS activity_conversation ON activity(json_extract(detail, '$.conversationId')) WHERE json_valid(detail);
-  `,
-  // A local stand-in is only for an unconditional reminder, never guessed from a task's words.
-  `ALTER TABLE tasks ADD COLUMN reminder INTEGER NOT NULL DEFAULT 0;`,
-  // The agents Faro proposes for a theme she keeps coming back to (services/agent-suggestions.ts), once per theme:
-  // what it noticed and the agent its card shows, how she answered, and the hashes that keep «never again» after a
-  // forget scrubs the words. Its question is an ask that points to it.
-  `
+  INSERT INTO episodes_fts(episodes_fts, rank) VALUES ('secure-delete', 1);
+  CREATE TRIGGER episodes_ai AFTER INSERT ON episodes BEGIN
+    INSERT INTO episodes_fts(rowid, title, summary) VALUES (new.rowid, new.title, new.summary);
+  END;
+  CREATE TRIGGER episodes_ad AFTER DELETE ON episodes BEGIN
+    INSERT INTO episodes_fts(episodes_fts, rowid, title, summary) VALUES ('delete', old.rowid, old.title, old.summary);
+  END;
+  CREATE TRIGGER episodes_au AFTER UPDATE OF title, summary ON episodes BEGIN
+    INSERT INTO episodes_fts(episodes_fts, rowid, title, summary) VALUES ('delete', old.rowid, old.title, old.summary);
+    INSERT INTO episodes_fts(rowid, title, summary) VALUES (new.rowid, new.title, new.summary);
+  END;
+  CREATE TRIGGER episode_skill_evidence_changed AFTER UPDATE OF title, summary, conversation_id, agent_id, from_seq, to_seq ON episodes
+    WHEN OLD.title IS NOT NEW.title OR OLD.summary IS NOT NEW.summary OR OLD.conversation_id IS NOT NEW.conversation_id
+      OR OLD.agent_id IS NOT NEW.agent_id OR OLD.from_seq IS NOT NEW.from_seq OR OLD.to_seq IS NOT NEW.to_seq
+    BEGIN UPDATE episodes SET skill_summary_evidence = NULL, skill_summary_source = NULL WHERE id = NEW.id; END;
+  CREATE TRIGGER episode_skill_source_erased AFTER DELETE ON messages BEGIN
+    UPDATE episodes SET skill_summary_source = 0, skill_summary_evidence = '[]'
+      WHERE conversation_id = OLD.conversation_id AND OLD.seq BETWEEN from_seq AND to_seq;
+  END;
+  CREATE TRIGGER episode_skill_source_changed AFTER UPDATE OF content, role, source, hidden, conversation_id, images, files, tool_calls, meta ON messages
+    WHEN OLD.content IS NOT NEW.content OR OLD.role IS NOT NEW.role OR OLD.source IS NOT NEW.source
+      OR OLD.hidden IS NOT NEW.hidden OR OLD.conversation_id IS NOT NEW.conversation_id OR OLD.images IS NOT NEW.images
+      OR OLD.files IS NOT NEW.files OR OLD.tool_calls IS NOT NEW.tool_calls OR (OLD.meta IS NOT NEW.meta AND
+        (CASE WHEN json_valid(OLD.meta) THEN COALESCE(json_extract(OLD.meta, '$.taintedOrder'), 0) ELSE OLD.meta IS NOT NULL END)
+        IS NOT (CASE WHEN json_valid(NEW.meta) THEN COALESCE(json_extract(NEW.meta, '$.taintedOrder'), 0) ELSE NEW.meta IS NOT NULL END)) BEGIN
+    UPDATE episodes SET skill_summary_source = 0, skill_summary_evidence = '[]'
+      WHERE conversation_id = OLD.conversation_id AND OLD.seq BETWEEN from_seq AND to_seq;
+  END;
   CREATE TABLE agent_suggestions (
     id TEXT PRIMARY KEY,
     signature TEXT NOT NULL,
@@ -1081,111 +965,78 @@ export const MIGRATIONS: string[] = [
     answered_at TEXT
   );
   CREATE INDEX agent_suggestions_status ON agent_suggestions(status, created_at);
-  ALTER TABLE asks ADD COLUMN agent_suggestion TEXT;
-  `,
-  // Who named a chat (agents/titles.ts): 'words' (her first words, cut, or «Bienvenida»: a name that stands until Faro
-  // gives a short one), 'faro' (a short title Faro gave it) or 'person' (she renamed it: Faro never does again); NULL
-  // for the rest (older chats, tasks). Where its last automatic title was given, and the one before it, so a title
-  // follows the chat without going back and forth.
-  `
-  ALTER TABLE conversations ADD COLUMN title_by TEXT;
-  ALTER TABLE conversations ADD COLUMN titled_seq INTEGER;
-  ALTER TABLE conversations ADD COLUMN title_before TEXT NOT NULL DEFAULT '';
-  `,
-  // A task Faro set by itself, outside a turn of hers (services/basics.ts isHers): its notices never pass as her alarms.
-  // Older tasks did not say where they were set: they stay as they were, hers unless they carry a mandate.
-  `ALTER TABLE tasks ADD COLUMN own INTEGER NOT NULL DEFAULT 0;`,
-  // A held question remembers whether she asked for it (services/attention.ts redeliverHeld): when it rings later it
-  // keeps her bounds (taintedHersSince, urgency, not counted as Faro's own initiative).
-  `ALTER TABLE asks ADD COLUMN hers INTEGER NOT NULL DEFAULT 0;`,
-  // Her bank data follows what read it, not the agent (services/bank-context.ts): what a conversation, a task, a
-  // message, a post, an artifact, a memory, a routine or a check carries of it (0 nothing, 1 balances, 2 movements).
-  // The old label per agent (setting banking.exposure) is turned into these once at startup.
-  `
-  ALTER TABLE conversations ADD COLUMN bank INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE agent_tasks ADD COLUMN bank INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE agent_messages ADD COLUMN bank INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE board_posts ADD COLUMN bank INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE agent_artifacts ADD COLUMN bank INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE memories ADD COLUMN bank INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE tasks ADD COLUMN bank INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE checks ADD COLUMN bank INTEGER NOT NULL DEFAULT 0;
-  `,
-  // Persistent compact task progress per conversation (shared/task-progress.ts, agents/runtime.ts): survives
-  // compaction and restarts so long multi-step turns keep done/pending/lastVerified/currentStep without prompt bloat.
-  `ALTER TABLE conversations ADD COLUMN task_progress TEXT;`,
-  // Her bank data by where it was written (services/bank-context.ts): a skill as the conversations it was written from,
-  // each line of an agent's notebook as the one it was noted in (by a hash of the line: its words stay in the notebook
-  // only), and a payment made from an incognito chat, which «según tus registros» never tells (services/own-activity.ts).
-  // A payment already kept whose chat is gone may have been one: it is not told either.
-  `
-  ALTER TABLE skills ADD COLUMN bank INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE agents ADD COLUMN notes_bank TEXT NOT NULL DEFAULT '{}';
-  ALTER TABLE ledger ADD COLUMN incognito INTEGER NOT NULL DEFAULT 0;
-  UPDATE ledger SET incognito = 1 WHERE conversation_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id = ledger.conversation_id AND c.incognito = 0);
-  `,
-  // A question whose wish to ring came with news of a conversation of hers (services/attention.ts deliverNotice): that
-  // conversation, whose day's count judges the question when it rings later (redeliverHeld), and is spent by it.
-  `ALTER TABLE asks ADD COLUMN news_by TEXT;`,
-  // Find a routed send after a reconnect or restart before deciding its topic again.
-  `CREATE INDEX IF NOT EXISTS messages_user_request ON messages(json_extract(meta, '$.requestId'))
-   WHERE role='user' AND meta IS NOT NULL AND json_valid(meta) AND json_extract(meta, '$.requestId') IS NOT NULL;`,
-  // Keep old transcripts and the origin of the request. Future runs get a dedicated room.
-  `
-  ALTER TABLE tasks ADD COLUMN origin_conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL;
-  ALTER TABLE tasks ADD COLUMN notify_on_completion INTEGER NOT NULL DEFAULT 0;
-  UPDATE tasks SET origin_conversation_id = conversation_id, notify_on_completion = 1,
-    bank = MAX(bank, (SELECT bank FROM conversations WHERE id = tasks.conversation_id)),
-    tainted = MAX(tainted, (SELECT tainted FROM conversations WHERE id = tasks.conversation_id)),
-    incognito = MAX(incognito, (SELECT incognito FROM conversations WHERE id = tasks.conversation_id))
-    WHERE EXISTS (SELECT 1 FROM conversations WHERE id = tasks.conversation_id AND kind = 'chat' AND agent_id = tasks.agent_id);
-  -- A first run of the old version did not bind the room until completion.
-  -- Recover its durable owner before allocating anything, including a watch awaiting retry.
-  UPDATE tasks SET conversation_id = COALESCE(
-    (SELECT c.id FROM run_queue q JOIN conversations c ON c.id = q.conversation_id
-     WHERE q.routine_id = tasks.id AND q.kind = 'scheduled' AND c.kind = 'task' AND c.agent_id = tasks.agent_id
-     ORDER BY q.created_at DESC LIMIT 1),
-    (SELECT c.id FROM conversations c WHERE c.id = json_extract(CASE WHEN json_valid(tasks.watch) THEN tasks.watch END, '$.goOn.conversationId')
-     AND c.kind = 'task' AND c.agent_id = tasks.agent_id))
-    WHERE conversation_id IS NULL;
-  -- Older versions could create an ordinary room for an incognito run. Protect its historical messages.
-  UPDATE conversations SET incognito = 1 WHERE kind = 'task' AND incognito = 0 AND EXISTS (
-    SELECT 1 FROM tasks t WHERE t.conversation_id = conversations.id AND t.agent_id = conversations.agent_id AND t.incognito = 1);
-  CREATE TEMP TABLE routine_rooms AS
-    SELECT id AS task_id, 'cnv_' || lower(hex(randomblob(12))) AS room FROM tasks
-    WHERE enabled = 1 AND (origin_conversation_id IS NOT NULL OR NOT EXISTS (
-      SELECT 1 FROM conversations c WHERE c.id = tasks.conversation_id AND c.kind = 'task' AND c.agent_id = tasks.agent_id AND c.incognito = tasks.incognito));
-  INSERT INTO conversations (id, agent_id, kind, title, incognito, tainted, bank, created_at, updated_at)
-    SELECT r.room, t.agent_id, 'task', t.title, t.incognito, t.tainted, t.bank, t.created_at, t.updated_at
-    FROM routine_rooms r JOIN tasks t ON t.id = r.task_id;
-  UPDATE tasks SET conversation_id = (SELECT room FROM routine_rooms WHERE task_id = tasks.id)
-    WHERE id IN (SELECT task_id FROM routine_rooms);
-  DROP TABLE routine_rooms;
-  CREATE INDEX IF NOT EXISTS tasks_conversation_agent ON tasks(conversation_id, agent_id);
-  CREATE INDEX IF NOT EXISTS messages_pending_task_input ON messages(conversation_id, seq)
-    WHERE source = 'task-followup' AND json_valid(meta) AND json_extract(meta, '$.queued') = 1;
-  `,
-  // An explicit one-off assignment keeps its real output in its own room. A topic indexes that output by id.
-  `ALTER TABLE tasks ADD COLUMN assignment_state TEXT;
-   ALTER TABLE tasks ADD COLUMN result_branch_id TEXT REFERENCES conversations(id) ON DELETE SET NULL;
-   ALTER TABLE tasks ADD COLUMN result_message_id TEXT REFERENCES messages(id) ON DELETE SET NULL;
-   CREATE INDEX tasks_result_branch ON tasks(result_branch_id, result_message_id) WHERE result_branch_id IS NOT NULL;`,
-  // A device retry cannot recreate an assignment whose original instruction she deliberately erased.
-  `CREATE TABLE task_assignment_receipts (
-     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE, key_digest TEXT NOT NULL,
-     message_id TEXT REFERENCES messages(id) ON DELETE SET NULL, PRIMARY KEY(agent_id, key_digest)
-   ) WITHOUT ROWID;`,
-  // An unresolved choice contains no draft, titles, instructions or authority to run a task.
-  `CREATE TABLE task_followup_choices (
+  CREATE TABLE agent_grants (
+    id TEXT PRIMARY KEY, owner_agent_id TEXT NOT NULL, peer_agent_id TEXT NOT NULL,
+    scope TEXT NOT NULL CHECK (scope IN ('ask','task','memory','board','*')),
+    mode TEXT NOT NULL CHECK (mode IN ('none','read','write','readwrite')),
+    tags TEXT NOT NULL DEFAULT '[]', include_unlabelled INTEGER NOT NULL DEFAULT 0,
+    pair_id TEXT, expires_at TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE INDEX agent_grants_lookup ON agent_grants(owner_agent_id, peer_agent_id, scope);
+  CREATE TABLE agent_audit (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL,
+    from_agent_id TEXT, to_agent_id TEXT, task_id TEXT, chain TEXT NOT NULL DEFAULT '[]',
+    allowed INTEGER NOT NULL, reason TEXT, revealed INTEGER NOT NULL DEFAULT 0,
+    withheld INTEGER NOT NULL DEFAULT 0, sha256 TEXT, preview TEXT, created_at TEXT NOT NULL);
+  CREATE TRIGGER agent_audit_append_only BEFORE UPDATE ON agent_audit
+    BEGIN SELECT RAISE(ABORT, 'agent_audit solo admite inserciones'); END;
+  CREATE TABLE agent_threads (
+    id TEXT PRIMARY KEY, requester_agent_id TEXT NOT NULL, worker_agent_id TEXT NOT NULL,
+    conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+    paused INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE agent_tasks (
+    id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES agent_threads(id) ON DELETE CASCADE,
+    parent_id TEXT REFERENCES agent_tasks(id) ON DELETE CASCADE, root_id TEXT NOT NULL,
+    requester_agent_id TEXT NOT NULL, worker_agent_id TEXT NOT NULL,
+    origin_conversation_id TEXT, origin_run_id TEXT, board_id TEXT,
+    title TEXT NOT NULL, instructions TEXT NOT NULL, response_schema TEXT,
+    state TEXT NOT NULL DEFAULT 'submitted' CHECK (state IN ('submitted','working',
+      'input-required','completed','failed','canceled','rejected')),
+    outcome TEXT, mode TEXT NOT NULL DEFAULT 'await' CHECK (mode IN ('await','notify')),
+    on_done TEXT NOT NULL DEFAULT 'resume' CHECK (on_done IN ('resume','inbox','person')),
+    priority INTEGER NOT NULL DEFAULT 1, depth INTEGER NOT NULL DEFAULT 1,
+    chain TEXT NOT NULL DEFAULT '[]', cap TEXT NOT NULL DEFAULT '[]',
+    tainted INTEGER NOT NULL DEFAULT 0, effect_started INTEGER NOT NULL DEFAULT 0,
+    budget_usd REAL NOT NULL, usage TEXT NOT NULL DEFAULT '{}',
+    attempts INTEGER NOT NULL DEFAULT 0, dedupe_key TEXT NOT NULL, deadline_at TEXT,
+    result TEXT, result_data TEXT, error TEXT, delivered_at TEXT,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, incognito INTEGER NOT NULL DEFAULT 0,
+    unattended INTEGER NOT NULL DEFAULT 0, bank INTEGER NOT NULL DEFAULT 0);
+  CREATE INDEX agent_tasks_queue ON agent_tasks(state, priority DESC, created_at);
+  CREATE INDEX agent_tasks_root ON agent_tasks(root_id);
+  CREATE UNIQUE INDEX agent_tasks_open ON agent_tasks(dedupe_key)
+    WHERE state IN ('submitted','working','input-required');
+  CREATE TABLE agent_messages (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+    task_id TEXT REFERENCES agent_tasks(id) ON DELETE CASCADE,
+    from_agent_id TEXT, to_agent_id TEXT,
+    type TEXT NOT NULL CHECK (type IN ('request','reply','inform','progress',
+      'input-request','input-reply','handoff','cancel','error')),
+    body TEXT NOT NULL DEFAULT '', data TEXT, artifacts TEXT NOT NULL DEFAULT '[]',
+    tainted INTEGER NOT NULL DEFAULT 0, delivered_at TEXT, created_at TEXT NOT NULL,
+    incognito INTEGER NOT NULL DEFAULT 0, bank INTEGER NOT NULL DEFAULT 0);
+  CREATE INDEX agent_messages_inbox ON agent_messages(to_agent_id, delivered_at);
+  CREATE INDEX agent_messages_task ON agent_messages(task_id, seq);
+  CREATE TABLE agent_artifacts (
+    id TEXT PRIMARY KEY, task_id TEXT REFERENCES agent_tasks(id) ON DELETE CASCADE,
+    agent_id TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL DEFAULT 'text/markdown',
+    content TEXT, file TEXT, tainted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, bank INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE boards (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, goal TEXT NOT NULL DEFAULT '',
+    owner_agent_id TEXT, created_at TEXT NOT NULL, closed_at TEXT);
+  CREATE TABLE board_members (
+    board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-    request_digest TEXT NOT NULL, text_digest TEXT NOT NULL,
-    origin_id TEXT REFERENCES conversations(id) ON DELETE SET NULL, origin_tainted INTEGER NOT NULL,
-    offered_ids TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(agent_id, request_digest)
-  ) WITHOUT ROWID;
-  CREATE INDEX task_choices_age ON task_followup_choices(created_at);`,
-  // NULL identifies older records: positive cached tokens are known, a stored zero had two meanings.
-  `ALTER TABLE model_spend ADD COLUMN cache_read_reported INTEGER CHECK(cache_read_reported IN (0,1));`,
-  `CREATE TABLE research_checkpoints (
+    role TEXT NOT NULL CHECK (role IN ('owner','writer','reader')),
+    read_seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (board_id, agent_id));
+  CREATE TABLE board_posts (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+    board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE, agent_id TEXT,
+    kind TEXT NOT NULL CHECK (kind IN ('note','claim','result','question','decision')),
+    body TEXT NOT NULL CHECK (length(body) <= 500), claim_key TEXT,
+    tainted INTEGER NOT NULL DEFAULT 0, expires_at TEXT NOT NULL, created_at TEXT NOT NULL,
+    incognito INTEGER NOT NULL DEFAULT 0, bank INTEGER NOT NULL DEFAULT 0);
+  CREATE UNIQUE INDEX board_claims ON board_posts(board_id, claim_key) WHERE kind = 'claim';
+  CREATE TABLE research_checkpoints (
     message_seq INTEGER NOT NULL REFERENCES messages(seq) ON DELETE CASCADE,
     call_id TEXT NOT NULL, saved_at INTEGER NOT NULL,
     snapshot TEXT NOT NULL CHECK(json_valid(snapshot) AND length(CAST(snapshot AS BLOB)) <= 196608),
@@ -1219,85 +1070,8 @@ export const MIGRATIONS: string[] = [
         ORDER BY m.seq DESC LIMIT 1);
     END;
   CREATE TRIGGER research_forgotten_insert AFTER INSERT ON memory_tombstones BEGIN DELETE FROM research_checkpoints; END;
-  CREATE TRIGGER research_forgotten_update AFTER UPDATE ON memory_tombstones BEGIN DELETE FROM research_checkpoints; END;`,
-  // A look Faro repeats by itself (services/vigia.ts repeatChecks): every how many minutes and from which first hour,
-  // as JSON. And what its looks cost along its chain, with how many of them had a cost of their own (a look the vigía
-  // took in has none): what the agent reads to pace itself. And the habit of hers a look took on (automations.ts
-  // habitIn): its key words hashed, never her words.
-  `
-  ALTER TABLE checks ADD COLUMN repeat TEXT;
-  ALTER TABLE checks ADD COLUMN cost_usd REAL NOT NULL DEFAULT 0;
-  ALTER TABLE checks ADD COLUMN priced INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE checks ADD COLUMN habit TEXT;
+  CREATE TRIGGER research_forgotten_update AFTER UPDATE ON memory_tombstones BEGIN DELETE FROM research_checkpoints; END;
   `,
-  // The file search tool's new name (find_files): a rule kept for it still applies.
-  `
-  UPDATE rules SET tool = 'find_files' WHERE tool = 'mac_find_files';
-  `,
-  // NULL is unread. A finished local review records skill IDs only, tied to the lifespan of the episode.
-  `ALTER TABLE episodes ADD COLUMN skill_summary_source INTEGER CHECK(skill_summary_source IN (0, 1));
-   ALTER TABLE episodes ADD COLUMN skill_summary_evidence TEXT CHECK(skill_summary_evidence IS NULL OR (json_valid(skill_summary_evidence) AND json_type(skill_summary_evidence) = 'array'));
-   CREATE TRIGGER episode_skill_evidence_changed AFTER UPDATE OF title, summary, conversation_id, agent_id, from_seq, to_seq ON episodes
-   WHEN OLD.title IS NOT NEW.title OR OLD.summary IS NOT NEW.summary OR OLD.conversation_id IS NOT NEW.conversation_id
-     OR OLD.agent_id IS NOT NEW.agent_id OR OLD.from_seq IS NOT NEW.from_seq OR OLD.to_seq IS NOT NEW.to_seq
-   BEGIN UPDATE episodes SET skill_summary_evidence = NULL, skill_summary_source = NULL WHERE id = NEW.id; END;
-   CREATE TRIGGER episode_skill_source_erased AFTER DELETE ON messages BEGIN
-     UPDATE episodes SET skill_summary_source = 0, skill_summary_evidence = '[]'
-       WHERE conversation_id = OLD.conversation_id AND OLD.seq BETWEEN from_seq AND to_seq;
-   END;
-   CREATE TRIGGER episode_skill_source_changed AFTER UPDATE OF content, role, source, hidden, conversation_id, images, files, tool_calls, meta ON messages
-     WHEN OLD.content IS NOT NEW.content OR OLD.role IS NOT NEW.role OR OLD.source IS NOT NEW.source
-       OR OLD.hidden IS NOT NEW.hidden OR OLD.conversation_id IS NOT NEW.conversation_id OR OLD.images IS NOT NEW.images
-       OR OLD.files IS NOT NEW.files OR OLD.tool_calls IS NOT NEW.tool_calls OR (OLD.meta IS NOT NEW.meta AND
-         (CASE WHEN json_valid(OLD.meta) THEN COALESCE(json_extract(OLD.meta, '$.taintedOrder'), 0) ELSE OLD.meta IS NOT NULL END)
-         IS NOT (CASE WHEN json_valid(NEW.meta) THEN COALESCE(json_extract(NEW.meta, '$.taintedOrder'), 0) ELSE NEW.meta IS NOT NULL END)) BEGIN
-     UPDATE episodes SET skill_summary_source = 0, skill_summary_evidence = '[]'
-       WHERE conversation_id = OLD.conversation_id AND OLD.seq BETWEEN from_seq AND to_seq;
-   END;`,
-  // What only the tree of conversations kept, retired in Dec 2026: the state of the jobs it took from her words, the
-  // corrections it routed to a routine, the choices and receipts of those jobs, the links between topics, the setting
-  // of the topic that was open, and each topic's parent, status and open loops. tasks.result_branch_id and
-  // result_message_id stay, unread: SQLite does not drop a column that refers to another table. branch_meta is made
-  // after the migrations (SIDE_TABLES): made here as it was first, a new base and an old one lose the same columns.
-  `
-  DROP INDEX IF EXISTS tasks_result_branch;
-  ALTER TABLE tasks DROP COLUMN assignment_state;
-  DROP INDEX IF EXISTS messages_pending_task_input;
-  DROP TABLE IF EXISTS task_followup_choices;
-  DROP TABLE IF EXISTS task_assignment_receipts;
-  DROP TABLE IF EXISTS branch_bridges;
-  DELETE FROM settings WHERE key LIKE 'tree.%';
-  CREATE TABLE IF NOT EXISTS branch_meta (
-    conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
-    role TEXT NOT NULL DEFAULT 'branch' CHECK(role IN ('trunk', 'branch')),
-    parent_id TEXT,
-    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'dormant', 'archived')),
-    topic_summary TEXT NOT NULL DEFAULT '',
-    entities_json TEXT NOT NULL DEFAULT '[]',
-    open_loops_json TEXT NOT NULL DEFAULT '[]',
-    turn_count INTEGER NOT NULL DEFAULT 0,
-    embedding BLOB,
-    embedding_model TEXT,
-    last_routed_at TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-  DROP TRIGGER IF EXISTS branch_removed;
-  DROP INDEX IF EXISTS branch_meta_status;
-  ALTER TABLE branch_meta DROP COLUMN parent_id;
-  ALTER TABLE branch_meta DROP COLUMN status;
-  ALTER TABLE branch_meta DROP COLUMN open_loops_json;
-  `,
-  // The work rhythm a conversation keeps, with its clock (agents/work-rhythm.ts): breaks, pauses at their hour and
-  // the end of the day of a job that takes the day. On disk, so a restart loses neither the rhythm nor the count.
-  `ALTER TABLE conversations ADD COLUMN work_rhythm TEXT;`,
-  `ALTER TABLE tasks ADD COLUMN last_outcome TEXT;
-   ALTER TABLE tasks ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0;
-   UPDATE tasks SET last_outcome = CASE
-     WHEN last_result LIKE 'Falló: Detenido por tu persona%' THEN 'stopped'
-     WHEN last_result LIKE 'Falló:%' THEN 'failed'
-     WHEN last_result LIKE 'Se interrumpió:%' THEN 'uncertain'
-     ELSE 'completed' END WHERE last_run_at IS NOT NULL;`,
   // Text retained by Faro on Screen belongs to the agent. Each live room and its
   // original messages are disposable, so neither identifier is a foreign key.
   `CREATE TABLE companion_history (
@@ -1556,6 +1330,8 @@ export class Db {
     let version = row ? Number(row.version) : 0
     // Written by a newer Faro: nothing is touched, not even a copy or a migration (checked before anything changes).
     if (version > MIGRATIONS.length) throw new NewerDatabase(version, MIGRATIONS.length)
+    // From before the first public release: the steps it needs are not here, so it is left as it is too.
+    if (version > 0 && version < FIRST) throw new Error(`los datos de Faro son de antes de su primera versión pública (esquema ${version}): ábrelos una vez con Faro 0.3.2 y después con esta`)
     if (!row) this.raw.prepare('INSERT INTO schema_version (version) VALUES (0)').run()
     // Migrations change the only copy: one is taken first (an existing database only).
     if (version > 0 && version < MIGRATIONS.length) {
