@@ -4,7 +4,7 @@ import { haptic, platform } from '../api/platform.ts'
 import { api, bump, useStore } from '../api/store.ts'
 import { setThemePref, THEME_OPTIONS, useThemePref } from '../api/theme.ts'
 import { healthHeading, reconcileHealthOverrides, splitHealthNotices, type HealthPart } from '../api/today.ts'
-import { exportEverything, eraseEverything, shareExport, type ExportFile, readAhead, removeRule, saveSetting, setAutonomy, setPaused, useAct, useLoad } from '../ajustes/acts.ts'
+import { exportEverything, eraseEverything, shareExport, type ExportFile, readAhead, removeRule, saveSetting, setAutonomy, setPaused, useLoad } from '../ajustes/acts.ts'
 import { Cofre } from '../ajustes/Cofre.tsx'
 import { Concedido, useGranted, type Granted } from '../ajustes/Concedido.tsx'
 import { PrivacyNotice } from '../ajustes/PrivacyNotice.tsx'
@@ -14,8 +14,9 @@ import { MacAcceso, useMacAfar } from '../ajustes/Mac.tsx'
 import { Conexiones, useConexionesLine } from '../ajustes/Conexiones.tsx'
 import { Devices, PairCode, ThisConnection } from '../ajustes/Iphone.tsx'
 import { clip, erasePhraseTyped, isLive, macEntryWords, modelLine, ruleSentence, updateInterrupts, updateWords, type Rule, type VaultItem } from '../ajustes/logic.ts'
+import { useAct } from '../ajustes/doing.ts'
 import { Modelo } from '../ajustes/Modelo.tsx'
-import { Entry, Fail, Faint, Line, Remove, Section, Switch, TextLine, Word, Words } from '../ajustes/parts.tsx'
+import { Entry, Fail, Faint, Line, Remove, Says, Section, Switch, TextLine, Word, Words } from '../ajustes/parts.tsx'
 import { useMacUpdate } from '../api/updates.ts'
 import { SettingArt } from '../art/SettingArt.tsx'
 import { holdInertOutside } from '../components/inert.ts'
@@ -70,33 +71,28 @@ function useWide(): boolean {
 function Tu() {
   const settings = useStore((s) => s.settings ?? {})
   const theme = useThemePref()
-  const { busy, failed, run } = useAct()
   const language = settings.language === 'es' || settings.language === 'en' ? (settings.language as 'es' | 'en') : 'auto'
   return (
-    <>
-      <Section label={t('ajustes.tu')} bare>
-        <TextLine label={t('ajustes.nombre')} value={String(settings.userName ?? '')} maxLength={60} placeholder={t('ajustes.comoTeLlamo')} onSave={(v) => void run(() => saveSetting({ userName: v }))} />
-        <TextLine label={t('ajustes.ciudad')} value={String(settings.userCity ?? '')} maxLength={80} placeholder={t('ajustes.dondeVives')} onSave={(v) => void run(() => saveSetting({ userCity: v }))} />
-        <Line label={t('ajustes.idioma')}>
-          <Words
-            label={t('ajustes.idioma')}
-            value={language}
-            disabled={busy}
-            options={[
-              { value: 'auto', label: t('ajustes.automatico') },
-              { value: 'es', label: LANG_NAME.es },
-              { value: 'en', label: LANG_NAME.en },
-            ]}
-            // Si el idioma que resulta no es el de la pantalla, la página se recarga en él (i18n/index.ts).
-            onChange={(v) => void run(async () => followServerLanguage(await saveSetting({ language: v })))}
-          />
-        </Line>
-        <Line label={t('ajustes.apariencia')}>
-          <Words label={t('ajustes.apariencia')} value={theme} options={THEME_OPTIONS} onChange={setThemePref} />
-        </Line>
-        <Fail>{failed}</Fail>
-      </Section>
-    </>
+    <Section label={t('ajustes.tu')} bare>
+      <TextLine label={t('ajustes.nombre')} value={String(settings.userName ?? '')} maxLength={60} placeholder={t('ajustes.comoTeLlamo')} onSave={(userName) => saveSetting({ userName })} />
+      <TextLine label={t('ajustes.ciudad')} value={String(settings.userCity ?? '')} maxLength={80} placeholder={t('ajustes.dondeVives')} onSave={(userCity) => saveSetting({ userCity })} />
+      <Line label={t('ajustes.idioma')}>
+        <Words
+          label={t('ajustes.idioma')}
+          value={language}
+          options={[
+            { value: 'auto', label: t('ajustes.automatico') },
+            { value: 'es', label: LANG_NAME.es },
+            { value: 'en', label: LANG_NAME.en },
+          ]}
+          // Si el idioma que resulta no es el de la pantalla, la página se recarga en él (i18n/index.ts).
+          onChange={async (v) => followServerLanguage(await saveSetting({ language: v }))}
+        />
+      </Line>
+      <Line label={t('ajustes.apariencia')}>
+        <Words label={t('ajustes.apariencia')} value={theme} options={THEME_OPTIONS} onChange={setThemePref} />
+      </Line>
+    </Section>
   )
 }
 
@@ -104,41 +100,41 @@ function Tu() {
 
 function Trabajo({ dictation, older }: { dictation: Dictation; older: Dictation }) {
   const settings = useStore((s) => s.settings ?? {})
-  const { busy, failed, run } = useAct()
   return (
     <>
       {(settings.autonomy === 'auto' || settings.autonomy === 'ask') && (
         <Section label={t('ajustes.modoTrabajo')}>
           <div className="aj-mode">
-            <Words<'auto' | 'ask'>
-              label={t('ajustes.modoTrabajo')}
-              value={settings.autonomy}
-              disabled={busy}
-              options={[
-                { value: 'auto', label: t('ajustes.autonomo') },
-                { value: 'ask', label: t('ajustes.cuidadoso') },
-              ]}
-              onChange={mode => void run(() => setAutonomy(mode))}
-            />
+            <Says>
+              <Words<'auto' | 'ask'>
+                label={t('ajustes.modoTrabajo')}
+                value={settings.autonomy}
+                confirmed
+                options={[
+                  { value: 'auto', label: t('ajustes.autonomo') },
+                  { value: 'ask', label: t('ajustes.cuidadoso') },
+                ]}
+                onChange={(mode) => setAutonomy(mode)}
+              />
+            </Says>
             <p className="aj-lead" aria-live="polite">{settings.autonomy === 'auto' ? t('ajustes.autonomoDetalle') : t('ajustes.cuidadosoDetalle')}</p>
           </div>
         </Section>
       )}
-      <Fail>{failed}</Fail>
       <Section label={t('ajustes.seguimiento')}>
         <p className="aj-lead">{t('ajustes.aprendoEnChat')}</p>
-        <Line label={t('ajustes.pausarFaro')} detail={settings.paused ? t('ajustes.enPausaAhora') : undefined}>
-          <Switch label={t('ajustes.pausarFaro')} on={!!settings.paused} disabled={busy} onChange={(on) => void run(() => setPaused(on))} />
+        <Line label={t('ajustes.pausarFaro')} detail={t('ajustes.pausarFaroQue')}>
+          <Switch label={t('ajustes.pausarFaro')} on={!!settings.paused} onChange={setPaused} />
         </Line>
         {typeof settings.privateSearchOnly === 'boolean' && (
           <Line label={t('ajustes.privateSearchOnly')} detail={t('ajustes.privateSearchOnlyDetail')}>
-            <Switch label={t('ajustes.privateSearchOnly')} on={settings.privateSearchOnly} disabled={busy} onChange={(on) => void run(() => saveSetting({ privateSearchOnly: on }))} />
+            <Switch label={t('ajustes.privateSearchOnly')} on={settings.privateSearchOnly} onChange={(on) => saveSetting({ privateSearchOnly: on })} />
           </Line>
         )}
       </Section>
       <Section label={t('ajustes.voz')}>
         <Line label={t('ajustes.contestarHablando')} detail={t('ajustes.contestarHablandoQue')}>
-          <Switch label={t('ajustes.contestarHablando')} on={settings.voiceAutoSpeak === true} disabled={busy} onChange={(on) => void run(() => saveSetting({ voiceAutoSpeak: on }))} />
+          <Switch label={t('ajustes.contestarHablando')} on={settings.voiceAutoSpeak === true} onChange={(on) => saveSetting({ voiceAutoSpeak: on })} />
         </Line>
         <Dictado dictation={dictation} model="parakeet" />
         <Dictado dictation={older} model="sensevoice" />
@@ -146,13 +142,12 @@ function Trabajo({ dictation, older }: { dictation: Dictation; older: Dictation 
           <Words
             label={t('ajustes.idiomaDictado')}
             value={settings.dictationLanguage === 'es' || settings.dictationLanguage === 'en' ? settings.dictationLanguage : 'auto'}
-            disabled={busy}
             options={[
               { value: 'auto', label: t('ajustes.automatico') },
               { value: 'es', label: LANG_NAME.es },
               { value: 'en', label: LANG_NAME.en },
             ]}
-            onChange={(v) => void run(() => saveSetting({ dictationLanguage: v }))}
+            onChange={(v) => saveSetting({ dictationLanguage: v })}
           />
         </Line>
       </Section>
@@ -184,8 +179,6 @@ function ComoLoQuieres({ wishes }: { wishes: Wishes }) {
   const { prefs, rules, granted, live } = wishes
   const agents = useStore((s) => s.agents)
   const host = useStore((s) => s.host)
-  const { busy, failed, run } = useAct()
-  const trouble = failed || wishes.failed
   // What it did by itself today and what it cost, read again when what it does by itself changes.
   const rhythm = useLoad<ReviewStatus>('/api/rhythm', ['task.updated', 'check.updated', 'notification', 'settings.updated'])
   const review = reviewLine(rhythm.data)
@@ -195,19 +188,19 @@ function ComoLoQuieres({ wishes }: { wishes: Wishes }) {
       {wishes.count > 0 && <p className="aj-lead">{t('ajustes.reglasQueSon')}</p>}
       {review && <Line label={review.line} detail={review.detail} />}
       {today ? <Line label={today.line} detail={today.detail} /> : null}
-      {!wishes.count && !trouble ? <Faint>{t('ajustes.reglasNada')}</Faint> : null}
+      {!wishes.count && !wishes.failed ? <Faint>{t('ajustes.reglasNada')}</Faint> : null}
       {(prefs.data ?? []).map((p) => (
         <Line key={p.id} label={<span className="selectable">{p.text}</span>} detail={preferenceKind(p) || undefined}>
-          <Remove busy={busy} onRemove={() => void run(() => api().del(`/api/preferences/${p.id}`)).then(prefs.reload)} />
+          <Remove onRemove={() => api().del(`/api/preferences/${p.id}`).finally(prefs.reload)} />
         </Line>
       ))}
       {live.map((r) => (
         <Line key={r.id} label={ruleSentence(r, agents, undefined, host)}>
-          <Remove busy={busy} onRemove={() => void run(() => removeRule(r)).then(rules.reload)} />
+          <Remove onRemove={() => removeRule(r).finally(rules.reload)} />
         </Line>
       ))}
       <Concedido granted={granted} />
-      <Fail>{trouble}</Fail>
+      <Fail>{wishes.failed}</Fail>
     </Section>
   )
 }
@@ -230,7 +223,6 @@ function MacState() {
   const [login, setLogin] = useState<boolean | null>(null)
   const update = useMacUpdate(true)
   const goals = useStore((s) => JSON.stringify(Object.keys(s.running).map((c) => s.taskProgress[c]?.goal ?? '')))
-  const { busy, failed, run } = useAct()
 
   // El acceso a la Mac (lo que falta y lo que lo arregla) y la pantalla bloqueada están en ajustes/Mac.tsx.
   useEffect(() => {
@@ -252,28 +244,23 @@ function MacState() {
     <>
       {login !== null && bridge?.setLoginItem ? (
         <Line label={t('ajustes.abrirAlEncender')}>
-          <Switch label={t('ajustes.abrirAlEncender')} on={login} disabled={busy} onChange={(on) => void run(async () => setLogin(!!(await bridge.setLoginItem(on))))} />
+          <Switch label={t('ajustes.abrirAlEncender')} on={login} onChange={async (on) => setLogin(!!(await bridge.setLoginItem(on)))} />
         </Line>
       ) : null}
       {update && u.line ? (
         <Line label={<span aria-live="polite">{u.line}</span>} detail={detail || undefined}>
           {u.action === 'install' ? (
-            <Word disabled={busy} onClick={() => void run(() => updates!.install())}>
-              {t('ajustes.actualizar')}
-            </Word>
+            <Word onClick={() => updates!.install()}>{t('ajustes.actualizar')}</Word>
           ) : u.action === 'check' ? (
-            <Word disabled={busy} onClick={() => void run(() => updates!.check())}>
-              {update.status === 'error' ? t('ajustes.reintentar') : t('ajustes.buscar')}
-            </Word>
+            <Word onClick={() => updates!.check()}>{update.status === 'error' ? t('ajustes.reintentar') : t('ajustes.buscar')}</Word>
           ) : null}
         </Line>
       ) : null}
       {canRollback ? (
         <Line label={t('ajustes.versionAnterior', { version: update!.previous!.version })}>
-          <Remove label={t('ajustes.volverAnterior')} yes={t('ajustes.siVolver')} busy={busy} onRemove={() => void run(() => updates!.rollback!())} />
+          <Remove label={t('ajustes.volverAnterior')} yes={t('ajustes.siVolver')} onRemove={() => updates!.rollback!()} />
         </Line>
       ) : null}
-      <Fail>{failed}</Fail>
     </>
   )
 }
@@ -283,11 +270,9 @@ function EstaMac({ afar }: { afar: string }) {
   return (
     <Section label={t(platform === 'desktop' ? 'ajustes.estaMac' : 'ajustes.tuMac')} bare>
       {platform === 'desktop' ? (
-        <>
-          <MacAcceso>
-            <MacState />
-          </MacAcceso>
-        </>
+        <MacAcceso>
+          <MacState />
+        </MacAcceso>
       ) : (
         <Faint>{afar || t('ajustes.todoFunciona')}</Faint>
       )}
@@ -300,7 +285,6 @@ function EstaMac({ afar }: { afar: string }) {
 function Datos() {
   const [erasing, setErasing] = useState(false)
   const [typed, setTyped] = useState('')
-  const exporting = useAct()
   // On the iPhone the copy waits here for her tap on «Compartir» (the share sheet opens only right after a tap).
   const [copy, setCopy] = useState<ExportFile>()
   const erase = useAct()
@@ -310,17 +294,12 @@ function Datos() {
       <PrivacyNotice />
       <Line label={t('ajustes.exportarQue')}>
         {copy ? (
-          <Word disabled={exporting.busy} onClick={() => void exporting.run(() => shareExport(copy))}>
-            {t('ajustes.compartirCopia')}
-          </Word>
+          <Word onClick={() => shareExport(copy)}>{t('ajustes.compartirCopia')}</Word>
         ) : (
-          <Word disabled={exporting.busy} onClick={() => void exporting.run(async () => setCopy(await exportEverything()))}>
-            {t('ajustes.exportar')}
-          </Word>
+          <Word onClick={async () => setCopy(await exportEverything())}>{t('ajustes.exportar')}</Word>
         )}
       </Line>
-      {copy && !exporting.failed && <Faint>{t('ajustes.copiaLista')}</Faint>}
-      <Fail>{exporting.failed}</Fail>
+      {copy && <Faint>{t('ajustes.copiaLista')}</Faint>}
       {erasing ? (
         <form
           className="aj-erase rise"

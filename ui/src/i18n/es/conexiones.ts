@@ -3,7 +3,6 @@ export default {
   titulo: 'Conexiones',
   lead: 'A qué estoy conectado y qué me dejas usar.',
   unMomento: 'Un momento…',
-  reintentar: 'Reintentar',
 
   // La línea de fuera, en Ajustes
   ver: 'Ver las conexiones',

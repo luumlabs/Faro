@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { setPaused, useAct } from '../ajustes/acts.ts'
+import { setPaused } from '../ajustes/acts.ts'
+import { useAct } from '../ajustes/doing.ts'
 import { useLink } from '../api/link.ts'
 import { allowNotices, dismissNotice, dismissNotices, holdLine, openTap, useNoticeLine, useNoticeOffer } from '../api/notifications.ts'
 import { TOLD_WHOLE, toldShown, type ToldLine } from '../api/notices/rules.ts'

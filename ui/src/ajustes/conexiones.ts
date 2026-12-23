@@ -96,7 +96,7 @@ export const ACTION: Record<ServiceAction, Key> = {
   pause: 'conexiones.pausar',
   resume: 'conexiones.reanudar',
   signin: 'conexiones.volverAEntrar',
-  retry: 'conexiones.reintentar',
+  retry: 'ajustes.reintentar',
 }
 
 /** Una línea de la lista: su nombre, su estado en una palabra y, si no responde, lo que dice (texto de fuera). */

@@ -46,7 +46,6 @@ export default {
   hoyCostoDe: '{escribi}. Costó {cuanto} de {tope} al día.',
 
   noPudeLeer: 'No pude leer todo lo que me has concedido.',
-  reintentar: 'Reintentar',
 
   // La Mac (Ajustes › Estado)
   faltaApps: 'No puedo leer tus apps ni pulsar en ellas.',

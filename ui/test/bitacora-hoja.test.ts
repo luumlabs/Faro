@@ -424,7 +424,8 @@ function notices() {
   const tick = (p: any) => ({ type: 'ControlArt', props: p })
   const mod = load('ui/Notices.tsx', {
     react: { useEffect: () => {}, useState: (v: unknown) => [v, () => {}] },
-    '../ajustes/acts.ts': { setPaused: async () => {}, useAct: () => ({ run: async () => {} }) },
+    '../ajustes/acts.ts': { setPaused: async () => {} },
+    '../ajustes/doing.ts': { useAct: () => ({ run: async () => {} }) },
     '../api/notifications.ts': { openTap: () => {} },
     '../api/notices/rules.ts': rules,
     '../api/store.ts': { holdToasts: () => {}, useStore: () => false },

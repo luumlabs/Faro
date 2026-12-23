@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { platform } from '../api/platform.ts'
 import { api, useStore } from '../api/store.ts'
 import { t } from '../i18n/index.ts'
-import { saveSetting, useAct } from './acts.ts'
+import { saveSetting } from './acts.ts'
 import { dictationAbout, dictationLabel, dictationLine, dictationPatch, type DictationModel, type LocalDictation } from './dictado.ts'
 import { Fail, Faint, Line, Remove, Switch, Word } from './parts.tsx'
 
@@ -47,30 +47,27 @@ export function useLocalDictation(model: DictationModel): Dictation {
 /** The sentence goes under the line, at full width: what is at the line's side changes, and nothing below it moves. */
 export function Dictado({ dictation, model }: { dictation: Dictation; model: DictationModel }) {
   const settings = useStore((s) => s.settings as Record<string, unknown> | undefined)
-  const { busy, failed, run } = useAct()
   const host = useStore((s) => s.host)
   const line = dictationLine(dictation.status, settings, model, host)
   if (!line) return null
   const label = dictationLabel(platform === 'desktop', model, host)
-  const ask = (request: () => Promise<LocalDictation>) => void run(async () => dictation.set(await request()))
+  const ask = async (request: Promise<LocalDictation>) => dictation.set(await request)
   return (
     <>
       <Line label={label}>
         {line.state === 'absent' ? (
-          <Word disabled={busy} onClick={() => ask(() => api().post<LocalDictation>('/api/voice/local/install', { model }))}>
+          <Word onClick={() => ask(api().post<LocalDictation>('/api/voice/local/install', { model }))}>
             {t('concedido.instalar')}{model === 'parakeet' && ' · 670 MB'}
           </Word>
         ) : line.state === 'installing' ? (
           <>
             <span className="aj-state">{line.progress}</span>
-            <Word disabled={busy} onClick={() => ask(() => api().post<LocalDictation>('/api/voice/local/cancel', { model }))}>
-              {t('ajustes.cancelar')}
-            </Word>
+            <Word onClick={() => ask(api().post<LocalDictation>('/api/voice/local/cancel', { model }))}>{t('ajustes.cancelar')}</Word>
           </>
         ) : line.state === 'installed' ? (
           <>
-            <Switch label={label} on={line.on} disabled={busy} onChange={(on) => void run(() => saveSetting(dictationPatch(on, model, host)))} />
-            <Remove busy={busy} onRemove={() => ask(() => api().del<LocalDictation>(`/api/voice/local?model=${model}`))} />
+            <Switch label={label} on={line.on} onChange={(on) => saveSetting(dictationPatch(on, model, host))} />
+            <Remove onRemove={() => ask(api().del<LocalDictation>(`/api/voice/local?model=${model}`))} />
           </>
         ) : null}
       </Line>
@@ -78,7 +75,7 @@ export function Dictado({ dictation, model }: { dictation: Dictation; model: Dic
         <summary>{t(model === 'parakeet' ? 'ajustes.masParakeet' : 'ajustes.masSenseVoice')}</summary>
         <Faint>{dictationAbout(model, host)}</Faint>
       </details>
-      <Fail>{failed || dictation.status?.error}</Fail>
+      <Fail>{dictation.status?.error}</Fail>
     </>
   )
 }

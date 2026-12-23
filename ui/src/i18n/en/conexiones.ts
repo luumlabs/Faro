@@ -3,7 +3,6 @@ export default {
   titulo: 'Connections',
   lead: 'What I am connected to and what you let me use.',
   unMomento: 'One moment…',
-  reintentar: 'Try again',
 
   // The line outside, in Settings
   ver: 'See connections',

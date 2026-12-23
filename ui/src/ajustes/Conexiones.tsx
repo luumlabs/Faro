@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { openExternal, platform } from '../api/platform.ts'
 import { api, useStore } from '../api/store.ts'
 import { Named } from '../art/Marks.tsx'
 import { siteLabel } from '../components/site.ts'
 import { connectionMark, pluginMark } from '../art/marks.ts'
 import { t, type Key } from '../i18n/index.ts'
-import { useAct, useLoad } from './acts.ts'
+import { useLoad } from './acts.ts'
 import {
   ACTION,
   byAddress,
@@ -37,7 +37,8 @@ import {
   type ServiceAction,
   type SignIn,
 } from './conexiones.ts'
-import { Fail, Faint, Line, Remove, Section, Switch, Word } from './parts.tsx'
+import { useAct } from './doing.ts'
+import { Fail, Faint, Line, Remove, Retry, Section, Switch, Word } from './parts.tsx'
 import '../styles/conexiones.css'
 
 /*
@@ -58,31 +59,6 @@ const SERVICE_EVENTS = ['mcp.updated', 'mcp.auth']
 
 /** Conectar, entrar y quitar solo se pueden hacer en la Mac (el servidor se lo niega al iPhone). */
 const onMac = platform !== 'mobile'
-
-/** Una lista del servidor, y una forma de cambiarla que no suelta hasta haberla vuelto a leer. */
-function useList<T>(path: string, events?: string[]) {
-  const load = useLoad<T>(path, events)
-  const [fresh, setFresh] = useState<{ value: T }>()
-  // Lo leído después de un cambio vale hasta que llega una lectura más nueva.
-  useEffect(() => setFresh(undefined), [load.data])
-  const change = useCallback(
-    async (work: () => Promise<unknown>) => {
-      await work()
-      setFresh({ value: await api().get<T>(path) })
-    },
-    [path],
-  )
-  return { data: fresh ? fresh.value : load.data, failed: load.failed, reload: load.reload, change }
-}
-
-/** Lo que no se pudo leer, dicho en voz baja, con cómo volver a intentarlo. */
-function Unread({ failed, onRetry }: { failed: string; onRetry: () => void }) {
-  return (
-    <Line label={<span className="aj-quiet">{failed}</span>}>
-      <Word onClick={onRetry}>{t('conexiones.reintentar')}</Word>
-    </Line>
-  )
-}
 
 // ── Los formularios privados ──
 
@@ -267,7 +243,7 @@ function Catalog({ onStarted, onClose }: { onStarted: (s: Service | undefined) =
           )}
         </>
       ) : failed ? (
-        <Unread failed={failed} onRetry={reload} />
+        <Retry onRetry={reload}>{failed}</Retry>
       ) : (
         <Faint>{t('conexiones.unMomento')}</Faint>
       )}
@@ -303,8 +279,7 @@ function ByAddress({ onStarted, onClose }: { onStarted: (s: Service | undefined)
 }
 
 function Services() {
-  const { data, failed, reload, change } = useList<Service[]>('/api/mcp', SERVICE_EVENTS)
-  const act = useAct()
+  const { data, failed, reload } = useLoad<Service[]>('/api/mcp', SERVICE_EVENTS)
   const [adding, setAdding] = useState<'catalog' | 'address' | null>(null)
   /** A dónde llevaría entrar, dicho antes de abrir nada; y a dónde se le abrió el navegador, y por cuál servicio. */
   const [going, setGoing] = useState<(SignIn & { id: string }) | null>(null)
@@ -347,14 +322,14 @@ function Services() {
   const added = (s: Service | undefined) => {
     setAdding(null)
     void started(s)
-    reload()
+    void reload()
   }
-  const run = (work: () => Promise<unknown>) => void act.run(() => change(work))
   const does = (s: Service, action: ServiceAction) => {
-    if (action === 'pause' || action === 'resume') return run(() => api().patch(`/api/mcp/${encodeURIComponent(s.id)}`, { enabled: action === 'resume' }))
+    const path = `/api/mcp/${encodeURIComponent(s.id)}`
+    if (action === 'pause' || action === 'resume') return api().patch(path, { enabled: action === 'resume' }).finally(reload)
     // «Volver a entrar» y «Reintentar» son lo mismo para el servidor: conecta otra vez y, si hace falta entrar, da
     // una página nueva (la de antes caduca).
-    run(async () => started(await api().post<Service>(`/api/mcp/${encodeURIComponent(s.id)}/connect`)))
+    return api().post<Service>(`${path}/connect`).then(started).finally(reload)
   }
 
   return (
@@ -380,25 +355,17 @@ function Services() {
           <Line key={s.id} label={<Named mark={connectionMark({ catalogId: s.catalogId, url: s.url, name: s.name })}>{line.name}</Named>} detail={detail}>
             {action || onMac ? (
               <>
-                {toGo ? (
-                  <Word disabled={act.busy} onClick={go}>
-                    {t('conexiones.ir')}
-                  </Word>
-                ) : action ? (
-                  <Word disabled={act.busy} onClick={() => does(s, action)}>
-                    {t(ACTION[action])}
-                  </Word>
-                ) : null}
+                {toGo ? <Word onClick={go}>{t('conexiones.ir')}</Word> : action ? <Word onClick={() => does(s, action)}>{t(ACTION[action])}</Word> : null}
                 {/* Solo deja de verse cuando el servidor lo ha quitado y la lista se ha vuelto a leer. */}
-                {onMac ? <Remove busy={act.busy} onRemove={() => run(() => api().del(`/api/mcp/${encodeURIComponent(s.id)}`))} /> : null}
+                {onMac ? <Remove onRemove={() => api().del(`/api/mcp/${encodeURIComponent(s.id)}`).finally(reload)} /> : null}
               </>
             ) : undefined}
           </Line>
         )
       })}
       {data && !data.length ? <Faint>{t('conexiones.sinApps')}</Faint> : null}
-      {failed ? <Unread failed={failed} onRetry={reload} /> : !data ? <Faint>{t('conexiones.unMomento')}</Faint> : null}
-      <Fail>{act.failed || (unsafe ? t('conexiones.paginaInsegura') : '')}</Fail>
+      {failed ? <Retry onRetry={reload}>{failed}</Retry> : !data ? <Faint>{t('conexiones.unMomento')}</Faint> : null}
+      <Fail>{unsafe ? t('conexiones.paginaInsegura') : ''}</Fail>
       {!onMac ? (
         <Faint>{t(server ? 'conexiones.noSeHaceDesdeUnMovil' : 'conexiones.desdeLaMac')}</Faint>
       ) : (
@@ -435,14 +402,13 @@ function Services() {
 // ── 2. Lo que he instalado ──
 
 function Installed() {
-  const { data, failed, reload, change } = useList<Plugin[]>('/api/plugins', ['plugins.updated'])
+  const { data, failed, reload } = useLoad<Plugin[]>('/api/plugins', ['plugins.updated'])
   // Los que trae Faro y quitó: volver a ponerlos es de la Mac, como quitarlos.
-  const gone = useList<RecoverablePlugin[]>(RECOVERABLE_PLUGINS, ['plugins.updated'])
-  const act = useAct()
-  const run = (work: () => Promise<unknown>) => void act.run(() => change(work).then(gone.reload))
+  const gone = useLoad<RecoverablePlugin[]>(RECOVERABLE_PLUGINS, ['plugins.updated'])
+  const change = (work: Promise<unknown>) => work.finally(() => Promise.all([reload(), gone.reload()]))
   const back = onMac ? (gone.data ?? []) : []
   // Sin nada instalado no hay nada que decir: el grupo aparece cuando Faro se instala algo.
-  if (!data?.length && !back.length && !failed && !act.failed) return null
+  if (!data?.length && !back.length && !failed) return null
   return (
     <Section label={t('conexiones.instalado')}>
       {data?.map((p) => {
@@ -450,10 +416,8 @@ function Installed() {
         const path = `/api/plugins/${encodeURIComponent(p.slug)}`
         return (
           <Line key={p.slug} label={<Named mark={pluginMark(p.name, p.slug)}>{words.name}</Named>} detail={words.what || undefined}>
-            <Word disabled={act.busy} onClick={() => run(() => api().patch(path, { enabled: !p.enabled }))}>
-              {t(p.enabled ? 'conexiones.pausar' : 'conexiones.reanudar')}
-            </Word>
-            {onMac ? <Remove busy={act.busy} onRemove={() => run(() => api().del(path))} /> : null}
+            <Word onClick={() => change(api().patch(path, { enabled: !p.enabled }))}>{t(p.enabled ? 'conexiones.pausar' : 'conexiones.reanudar')}</Word>
+            {onMac ? <Remove onRemove={() => change(api().del(path))} /> : null}
           </Line>
         )
       })}
@@ -461,14 +425,11 @@ function Installed() {
         const words = recoverableWords(p)
         return (
           <Line key={`recuperable-${p.slug}`} label={<Named mark={pluginMark(p.name, p.slug)}>{words.name}</Named>} detail={words.what}>
-            <Word disabled={act.busy} onClick={() => run(() => api().post(restorePath(p.slug)))}>
-              {t('conexiones.recuperar')}
-            </Word>
+            <Word onClick={() => change(api().post(restorePath(p.slug)))}>{t('conexiones.recuperar')}</Word>
           </Line>
         )
       })}
-      {failed ? <Unread failed={failed} onRetry={reload} /> : null}
-      <Fail>{act.failed}</Fail>
+      {failed ? <Retry onRetry={reload}>{failed}</Retry> : null}
     </Section>
   )
 }
@@ -476,44 +437,36 @@ function Installed() {
 // ── 3. Tu calendario de la Mac ──
 
 function MacCalendar() {
-  const { data, failed, reload, change } = useList<{ apple?: AppleCalendar }>(CALENDAR_STATE)
-  const act = useAct()
+  const { data, failed, reload } = useLoad<{ apple?: AppleCalendar }>(CALENDAR_STATE)
   const [asking, setAsking] = useState(false)
   // Un servidor que no cuenta nada del calendario de la Mac es uno que no tiene ninguno que mirar.
   const apple = data ? (data.apple ?? { enabled: false, permission: 'unavailable' }) : undefined
   const words = apple ? calendarWords(apple, onMac) : undefined
   const say = asking ? t('conexiones.calEsperando') : words?.line
   /** Encenderlo es lo que hace que macOS pregunte; la respuesta puede tardar lo que ella tarde en contestar. */
-  const connect = () => {
+  const connect = async () => {
     setAsking(true)
-    void act
-      .run(() =>
-        change(async () => {
-          const now = await api().post<AppleCalendar>('/api/calendar/connect')
-          // Su «sí» vale también para cuando no está delante (el resumen de la mañana), una vez que macOS lo permite.
-          if (calendarOn(now)) await api().post('/api/today/calendar')
-        }),
-      )
-      .then(() => setAsking(false))
+    try {
+      const now = await api().post<AppleCalendar>('/api/calendar/connect')
+      // Su «sí» vale también para cuando no está delante (el resumen de la mañana), una vez que macOS lo permite.
+      if (calendarOn(now)) await api().post('/api/today/calendar')
+    } finally {
+      await reload()
+      setAsking(false)
+    }
   }
-  const disconnect = () => void act.run(() => change(() => api().post('/api/calendar/disconnect')))
   return (
     <Section label={t('conexiones.calendarioMac')}>
       {words ? (
         <Line label={t('conexiones.calLinea')} detail={say ? <span aria-live="polite">{say}</span> : undefined}>
-          {words.retry ? (
-            <Word disabled={act.busy} onClick={connect}>
-              {t('conexiones.reintentar')}
-            </Word>
-          ) : null}
-          <Switch label={t('conexiones.calLinea')} on={words.on} disabled={act.busy || !words.can} onChange={(on) => (on ? connect() : disconnect())} />
+          {words.retry ? <Word onClick={connect}>{t('ajustes.reintentar')}</Word> : null}
+          <Switch label={t('conexiones.calLinea')} on={words.on} disabled={!words.can} onChange={(on) => (on ? connect() : api().post('/api/calendar/disconnect').finally(reload))} />
         </Line>
       ) : failed ? (
-        <Unread failed={failed} onRetry={reload} />
+        <Retry onRetry={reload}>{failed}</Retry>
       ) : (
         <Faint>{t('conexiones.unMomento')}</Faint>
       )}
-      <Fail>{act.failed}</Fail>
     </Section>
   )
 }
@@ -521,8 +474,7 @@ function MacCalendar() {
 // ── 4. Qué puedo usar ──
 
 function Capabilities() {
-  const { data, failed, reload, change } = useList<Capability[]>('/api/capabilities')
-  const act = useAct()
+  const { data, failed, reload } = useLoad<Capability[]>('/api/capabilities')
   const host = useStore((s) => s.host)
   return (
     <Section label={t('conexiones.quePuedoUsar')}>
@@ -532,17 +484,16 @@ function Capabilities() {
           return (
             <Line key={c.group} label={name}>
               {/* Apagar se puede desde cualquier sitio; volver a encender amplía lo que puedo hacer y el servidor solo se lo acepta a la Mac. */}
-              <Switch label={name} on={!!c.enabled} disabled={act.busy || (!onMac && !c.enabled)} onChange={(on) => void act.run(() => change(() => api().patch('/api/capabilities', { group: c.group, enabled: on })))} />
+              <Switch label={name} on={!!c.enabled} disabled={!onMac && !c.enabled} onChange={(on) => api().patch('/api/capabilities', { group: c.group, enabled: on }).finally(reload)} />
             </Line>
           )
         })
       ) : failed ? (
-        <Unread failed={failed} onRetry={reload} />
+        <Retry onRetry={reload}>{failed}</Retry>
       ) : (
         <Faint>{t('conexiones.unMomento')}</Faint>
       )}
       {!onMac && data?.some((c) => !c.enabled) ? <Faint>{t(host === 'server' ? 'conexiones.noSeVuelveAEncenderDesdeUnMovil' : 'conexiones.encenderEnLaMac')}</Faint> : null}
-      <Fail>{act.failed}</Fail>
     </Section>
   )
 }

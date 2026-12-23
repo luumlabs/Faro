@@ -40,11 +40,11 @@ export function startShell() {
       if (!el) return
       if (
         el.matches(
-          '.work-line, .bt-jump, .seg button, .words button, .sheet-item, .set-go, .set-back, [role="switch"], input[type="checkbox"], summary',
+          '.work-line, .sheet-item, .aj-entry, .aj-go, .aj-word, .aj-model, [role="switch"], input[type="checkbox"], summary',
         )
       ) {
         hapticIfQuiet('selection')
-      } else if (el.matches('.bt-ask-go, .bt-more, .answer-act, .idea, .to-end, .btn, .corner, .who, .sheet-ren, .sheet-del')) {
+      } else if (el.matches('.bt-more, .answer-act, .idea, .to-end, .btn, .aj-do, .corner, .who, .sheet-ren, .sheet-del')) {
         hapticIfQuiet('soft')
       }
     })

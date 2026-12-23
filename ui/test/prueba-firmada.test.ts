@@ -136,7 +136,7 @@ test('the screens that can widen something go through the one function that sign
   assert.doesNotMatch(live, /signed/)
   const actsNow = read('../src/ajustes/acts.ts')
   assert.match(actsNow, /api\(\)\.post<\{ paused: boolean \}>\('\/api\/pause', \{ paused \}\)/)
-  assert.match(actsNow, /api\(\)\.patch<Record<string, unknown>>\('\/api\/settings', patch\)/)
+  assert.match(actsNow, /client\.patch<Record<string, unknown>>\('\/api\/settings', patch\)/)
   assert.match(actsNow, /api\(\)\.patch<Agent>\(`\/api\/agents\/\$\{main\.id\}`, \{ provider, model \}\)/)
   assert.match(read('../src/views/Ajustes.tsx'), /api\(\)\.del\(`\/api\/preferences\/\$\{p\.id\}`\)/)
   // The secret fields stay out of React state.

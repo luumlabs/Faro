@@ -51,12 +51,22 @@ export async function setPaused(paused: boolean) {
   setState((s) => ({ settings: { ...s.settings, paused: !!r.paused } }))
 }
 
-/** Un ajuste corriente. El servidor se salta en silencio lo que no vale: lo que cuenta es lo que devuelve. */
-export async function saveSetting(patch: Record<string, unknown>) {
-  const { clientEpoch } = getState()
-  const settings = await api().patch<Record<string, unknown>>('/api/settings', patch)
-  if (getState().clientEpoch === clientEpoch) setState({ settings })
-  return settings
+let lastSaved: Promise<unknown> = Promise.resolve()
+/**
+ * An ordinary setting. The server skips in silence what is not valid: what counts is what it answers. They travel one
+ * after another, in the order they were chosen: each answer carries every setting, and one that came late would undo on
+ * the screen what was chosen after it.
+ */
+export function saveSetting(patch: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const client = api()
+  const send = async () => {
+    const settings = await client.patch<Record<string, unknown>>('/api/settings', patch)
+    if (api() === client) setState({ settings })
+    return settings
+  }
+  const mine = lastSaved.then(send, send)
+  lastSaved = mine
+  return mine
 }
 
 /** The mode lives on the base. Only the signed response can change the selector. */
@@ -313,19 +323,19 @@ export function readAhead(path: string) {
 /**
  * Una lista del servidor que se mantiene al día: se lee al abrir, al volver la conexión y cuando llega uno de los
  * avisos que la cambian (la mayoría no trae datos: significa «vuelve a leer»). Abierta otra vez, empieza por lo que
- * leyó la última vez (`keepsLast`).
+ * leyó la última vez (`keepsLast`). `reload` ends when it has been read again: whoever changed the list waits for it.
  */
-export function useLoad<T>(path: string | null, events: string[] = []): { data: T | undefined; failed: string; reload: () => void } {
+export function useLoad<T>(path: string | null, events: string[] = []): { data: T | undefined; failed: string; reload: () => Promise<void> } {
   const epoch = useStore((s) => s.connectionEpoch)
   const [data, setData] = useState<T | undefined>(() => readLast<T>(path))
   const [failed, setFailed] = useState('')
-  const [turn, setTurn] = useState(0)
+  const again = useRef(async () => {})
   const key = events.join(' ')
   useEffect(() => {
     if (!path) return
     let alive = true
     let generation = 0
-    const load = () => {
+    const load = (again.current = () => {
       const request = ++generation
       const client = api()
       return client
@@ -336,47 +346,16 @@ export function useLoad<T>(path: string | null, events: string[] = []): { data: 
           setData(d)
           setFailed('')
         })
-        .catch((e) => alive && request === generation && setFailed(sentence(e)))
-    }
+        .catch((e) => void (alive && request === generation && setFailed(sentence(e))))
+    })
     void load()
     const off = key ? api().on((e: { type?: string }) => e?.type && key.split(' ').includes(e.type) && void load()) : undefined
     return () => {
       alive = false
       off?.()
     }
-  }, [path, key, epoch, turn])
-  return { data, failed, reload: useCallback(() => setTurn((n) => n + 1), []) }
-}
-
-/** Hacer una cosa cada vez: mientras tanto `busy`; si falla, su frase en `failed` (se borra al volver a intentar). */
-export function useAct() {
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState('')
-  const running = useRef(false)
-  const alive = useRef(true)
-  useEffect(() => {
-    alive.current = true
-    return () => {
-      alive.current = false
-    }
-  }, [])
-  const run = useCallback(async (fn: () => Promise<unknown>): Promise<boolean> => {
-    if (running.current) return false
-    running.current = true
-    setBusy(true)
-    setFailed('')
-    try {
-      await fn()
-      return true
-    } catch (e) {
-      if (alive.current) setFailed(sentence(e))
-      return false
-    } finally {
-      running.current = false
-      if (alive.current) setBusy(false)
-    }
-  }, [])
-  return { busy, failed, run, clear: useCallback(() => setFailed(''), []) }
+  }, [path, key, epoch])
+  return { data, failed, reload: useCallback(() => again.current(), []) }
 }
 
 /**

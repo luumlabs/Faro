@@ -32,8 +32,9 @@ test('Exportar prepares the copy and «Compartir» opens the sheet inside its ow
   assert.match(acts, /export function shareExport\(copy: ExportFile\): Promise<void> \{\n[^\n]*\n\s+return navigator\.share\(\{ files: \[copy\.file\] \}\)/)
   assert.match(acts, /throw name === 'NotAllowedError' \? new Error\(t\('ajustes\.compartirNoSalio'\)\) : e/)
   const view = read('src/views/Ajustes.tsx')
-  assert.match(view, /exporting\.run\(\(\) => shareExport\(copy\)\)/)
-  assert.match(view, /exporting\.run\(async \(\) => setCopy\(await exportEverything\(\)\)\)/)
+  // (A word of Settings does its thing inside the tap: ajustes-al-dedo.test.ts.)
+  assert.match(view, /<Word onClick=\{\(\) => shareExport\(copy\)\}>/)
+  assert.match(view, /<Word onClick=\{async \(\) => setCopy\(await exportEverything\(\)\)\}>/)
 })
 
 test('a document refused by the share sheet after a slow download is shared by the next tap, from the kept bytes', () => {

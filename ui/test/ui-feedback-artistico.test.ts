@@ -579,8 +579,9 @@ test('splitHealthNotices handles dismiss & restore overrides, burst-dismiss reco
         paneLine: () => ({ line: 'Falta accesibilidad.', detail: '', act: 'grant' }),
       },
       '../i18n/index.ts': { t: (k: string) => k },
-      './acts.ts': { saveSetting: async () => {}, useAct: () => ({ busy: false, failed: '', run: async () => {} }), useLoad: () => ({ data: null, reload: () => {} }) },
-      './parts.tsx': { Fail: () => null, Faint: () => null, Line: () => null, Remove: () => null, Switch: () => null, Word: () => null, Words: () => null },
+      './acts.ts': { saveSetting: async () => {}, useLoad: () => ({ data: null, reload: () => {} }) },
+      './doing.ts': { useAct: () => ({ busy: false, failed: '', run: async () => {} }) },
+      './parts.tsx': { Faint: () => null, Line: () => null, Remove: () => null, Switch: () => null, Word: () => null },
     },
     { window: { faroDesktop: { openPrivacyPane: async () => {} } } },
   )
@@ -589,7 +590,7 @@ test('splitHealthNotices handles dismiss & restore overrides, burst-dismiss reco
     {
       '../api/link.ts': { useLink: () => 'live' },
       '../api/platform.ts': { platform: 'desktop' },
-      '../ajustes/acts.ts': { useAct: () => ({ busy: false, failed: '', run: async () => {} }) },
+      '../ajustes/doing.ts': { useAct: () => ({ busy: false, failed: '', run: async () => {} }) },
       '../ajustes/Mac.tsx': { MacGuide: RealMacGuide },
       '../components/health.ts': { healthAct },
       '../i18n/index.ts': { t: (k: string) => k },

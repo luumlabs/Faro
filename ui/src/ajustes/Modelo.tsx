@@ -5,10 +5,10 @@ import { Mark, Named } from '../art/Marks.tsx'
 import { modelMark, providerMark } from '../art/marks.ts'
 import { api, getState, useStore, type Provider } from '../api/store.ts'
 import { t } from '../i18n/index.ts'
-import { connectKey, disconnectProvider, selectLocalModel, setEffort, signed, startGoogleSignIn, startSignIn, thinkWith, untilConnected, useAct, useLoad } from './acts.ts'
+import { connectKey, disconnectProvider, selectLocalModel, setEffort, signed, startGoogleSignIn, startSignIn, thinkWith, untilConnected, useLoad } from './acts.ts'
+import { useAct, useChoice } from './doing.ts'
 import type { HostModelCatalog } from '../../../shared/host-models.ts'
 import { capRaised } from '../../../shared/widening.ts'
-import { Retry, SureWords, useSure } from './extra.tsx'
 import {
   capText,
   chatgptWords,
@@ -32,7 +32,7 @@ import {
   type ChatgptStatus,
   type ModelInfo,
 } from './logic.ts'
-import { Fail, Faint, Line, Remove, Section, Switch, TextLine, Word, Words } from './parts.tsx'
+import { Fail, Faint, Line, Remove, Retry, Says, Section, SureWords, Switch, TextLine, useSure, Word, Words } from './parts.tsx'
 import { Icon } from '../ui/Icon.tsx'
 import { Significado } from './Significado.tsx'
 
@@ -96,34 +96,29 @@ export function SignIn({ provider, label, otherAccount, onConnected, onKey }: { 
   const disclosure = useId()
   const kind = signInKind(provider)
   const [waiting, setWaiting] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState('')
+  const { busy, failed, run } = useAct()
   const wait = useRef<AbortController | null>(null)
   useEffect(() => () => wait.current?.abort(), [])
   if (!kind) return null
 
-  const begin = async (fresh = false) => {
-    wait.current?.abort()
-    const mine = (wait.current = new AbortController())
-    setBusy(true)
-    setFailed('')
-    try {
-      await startSignIn(kind, fresh)
-    } catch (e) {
+  const begin = (fresh = false) =>
+    run(async () => {
+      wait.current?.abort()
+      const mine = (wait.current = new AbortController())
+      try {
+        await startSignIn(kind, fresh)
+      } catch (e) {
+        setWaiting(false)
+        throw e
+      }
       if (mine.signal.aborted) return
-      setFailed(sentence(e))
-      setBusy(false)
-      setWaiting(false)
-      return
-    }
-    if (mine.signal.aborted) return
-    setBusy(false)
-    setWaiting(true)
-    if (await untilConnected(provider.id, mine.signal)) {
-      setWaiting(false)
-      onConnected?.()
-    }
-  }
+      setWaiting(true)
+      void untilConnected(provider.id, mine.signal).then((connected) => {
+        if (!connected) return
+        setWaiting(false)
+        onConnected?.()
+      })
+    })
 
   return (
     <div className="aj-signin">
@@ -134,9 +129,7 @@ export function SignIn({ provider, label, otherAccount, onConnected, onKey }: { 
             {t('ajustes.terminaFuera')}
           </p>
           <div className="aj-form-do">
-            <Word disabled={busy} onClick={() => void begin()}>
-              {t('ajustes.abrirOtraVez')}
-            </Word>
+            <Word onClick={() => begin()}>{t('ajustes.abrirOtraVez')}</Word>
             <Word
               onClick={() => {
                 wait.current?.abort()
@@ -251,7 +244,7 @@ function Models({ provider, label, list, current, onChoose }: {
   provider: string; label: string; list: ModelInfo[]; current: string | undefined; onChoose?: (model: string) => Promise<void>
 }) {
   const [filter, setFilter] = useState('')
-  const { busy, failed, run } = useAct()
+  const { value: chosen, failed, choose } = useChoice(current, (model) => (onChoose ? onChoose(model!) : thinkWith(provider, model!)))
   const shown = modelChoices(provider, list, current, filter)
   const house = providerMark(provider, label)
   return (
@@ -260,8 +253,7 @@ function Models({ provider, label, list, current, onChoose }: {
       {provider !== 'local' && !current && <p className="provider-use">{t('ajustes.alElegirIA', { label })}</p>}
       <div className="aj-model-list" role="radiogroup" aria-label={t('ajustes.modelos')}>
         {shown.map((m) => (
-          <button key={m.id} type="button" role="radio" aria-checked={m.id === current} className="aj-model" disabled={busy}
-            onClick={() => m.id !== current && void run(() => onChoose ? onChoose(m.id) : thinkWith(provider, m.id))}>
+          <button key={m.id} type="button" role="radio" aria-checked={m.id === chosen} className="aj-model" onClick={() => m.id !== chosen && void choose(m.id)}>
             <Mark mark={modelMark(provider, m.id) ?? house} className="aj-model-mark" />
             {/* El nombre y, si es de la Mac, lo que distingue esta versión en letra pequeña. El id entero, al pasar el puntero. */}
             <span className="aj-model-what" title={m.label && m.label !== m.id ? m.id : undefined}>
@@ -324,16 +316,12 @@ function ProviderModels({ provider, current, shared }: { provider: Provider; cur
  */
 function Effort({ provider, model, info }: { provider: string; model: string; info?: ModelInfo }) {
   const wanted = useStore((s) => s.agents.find((a) => a.role === 'main')?.reasoning)
-  const { busy, failed, run } = useAct()
   const { options, chosen } = effortChoices(provider, model, wanted, info)
   if (!options.length) return null
   return (
-    <>
-      <Line label={t('ajustes.esfuerzo')} detail={t(provider === 'local' ? 'ajustes.esfuerzoLocal' : 'ajustes.esfuerzoQue')}>
-        <Words label={t('ajustes.esfuerzo')} value={chosen} options={options} disabled={busy} onChange={(v) => void run(() => setEffort(v))} />
-      </Line>
-      <Fail>{failed}</Fail>
-    </>
+    <Line label={t('ajustes.esfuerzo')} detail={t(provider === 'local' ? 'ajustes.esfuerzoLocal' : 'ajustes.esfuerzoQue')}>
+      <Words label={t('ajustes.esfuerzo')} value={chosen} options={options} onChange={setEffort} />
+    </Line>
   )
 }
 
@@ -345,22 +333,24 @@ function Effort({ provider, model, info }: { provider: string; model: string; in
 function Leave({ provider, mainProvider, onGone, children }: { provider: Provider; mainProvider: string | undefined; onGone: () => void; children?: ReactNode }) {
   const providers = useStore((s) => s.providers)
   const sure = useSure()
-  const { busy, failed, run } = useAct()
   return (
-    <>
+    <Says>
       <div className="aj-acts">
         {sure.asking ? <span className="aj-acts-say">{disconnectWords(provider, mainProvider, providers)}</span> : <span>{children}</span>}
-        <SureWords sure={sure} label={t('ajustes.desconectarlo')} yes={t('ajustes.siDesconectar')} busy={busy} onYes={() => void run(() => disconnectProvider(provider.id)).then((ok) => ok && onGone())} />
+        <SureWords
+          sure={sure}
+          label={t('ajustes.desconectarlo')}
+          yes={t('ajustes.siDesconectar')}
+          onYes={() => disconnectProvider(provider.id).then(onGone)}
+        />
       </div>
-      <Fail>{failed}</Fail>
-    </>
+    </Says>
   )
 }
 
 /** El plan de ChatGPT: se entra con su cuenta. Conectado, además de sus modelos, si las tareas programadas pueden usarlo. */
 function Chatgpt({ provider, main, shared, onGone }: { provider: Provider; main: { provider: string; model: string } | undefined; shared?: ModelsOf; onGone: () => void }) {
   const status = useLoad<ChatgptStatus>('/api/providers/chatgpt/status', ['providers.updated'])
-  const background = useAct()
   const host = useStore((s) => s.host)
   if (!status.data) return status.failed ? <Retry onRetry={status.reload}>{status.failed}</Retry> : <Faint>{t('ajustes.leyendo')}</Faint>
   const s = status.data
@@ -375,10 +365,9 @@ function Chatgpt({ provider, main, shared, onGone }: { provider: Provider; main:
       ) : null}
       {on ? (
         <Line label={t('ajustes.chatgptTareas')}>
-          <Switch label={t('ajustes.chatgptTareas')} on={!!s.allowBackground} disabled={background.busy} onChange={(v) => void background.run(() => api().patch('/api/providers/chatgpt', { allowBackground: v })).then(status.reload)} />
+          <Switch label={t('ajustes.chatgptTareas')} on={!!s.allowBackground} onChange={(on) => api().patch('/api/providers/chatgpt', { allowBackground: on }).finally(status.reload)} />
         </Line>
       ) : null}
-      <Fail>{background.failed}</Fail>
       {s.signedIn ? <Leave provider={provider} mainProvider={main?.provider} onGone={onGone} /> : null}
     </>
   )
@@ -398,7 +387,7 @@ function ClaudeSubscription() {
       ) : platform === 'linux' && window.faroLinux?.claudeLogin ? (
         <a className="link" href="faro-action:claude-login">{t('ajustes.claudeLogin')}</a>
       ) : desktopLogin && !fallback ? (
-        <Word onClick={() => void desktopLogin().then(ok => setFallback(!ok)).catch(() => setFallback(true))}>{t('ajustes.claudeLogin')}</Word>
+        <Word onClick={() => desktopLogin().then(ok => setFallback(!ok)).catch(() => setFallback(true))}>{t('ajustes.claudeLogin')}</Word>
       ) : <p className="aj-say">{t('ajustes.claudeTerminal')} <code>faro-server claude login</code></p>}
       <Word onClick={() => openExternal('https://code.claude.com/docs/en/setup')}>{t('ajustes.claudeInstall')}</Word>
     </div>
@@ -469,41 +458,28 @@ function CloudProvider({ provider: p, main, shared, open, onToggle, onGone }: { 
  */
 function Gasto() {
   const budget = useLoad<BudgetStatus>('/api/budget')
-  const { busy, failed, run } = useAct()
-  const [wrong, setWrong] = useState(false)
-  /** Tras guardar, la línea vuelve a enseñar lo que dice el servidor, no lo que ella tecleó. */
-  const [shown, setShown] = useState(0)
   if (!budget.data) return <Section label={t('ajustes.gasto')}>{budget.failed ? <Retry onRetry={budget.reload}>{budget.failed}</Retry> : <Faint>{t('ajustes.leyendo')}</Faint>}</Section>
   const b = budget.data
   const words = spendWords(b)
   const others = otherCaps(b)
-  const save = (typed: string) => {
+  const save = async (typed: string) => {
     const cap = parseCap(typed)
-    setWrong(!cap.ok)
     // Lo que no es una cantidad no se envía: ni un NaN (que quitaría el tope) ni un número adivinado.
-    if (!cap.ok) return
-    if (cap.usd === b.monthlyUsd) return setShown((n) => n + 1)
+    if (!cap.ok) throw new Error(t('ajustes.topeNoValido'))
+    if (cap.usd === b.monthlyUsd) return
     // Bajarlo no pide nada; subirlo o quitarlo, desde el iPhone, Face ID.
-    void run(() => signed('PUT', '/api/budget', { monthlyUsd: cap.usd }, capRaised(b.monthlyUsd, cap.usd))).then((ok) => {
-      budget.reload()
-      if (ok) setShown((n) => n + 1)
-    })
+    await signed('PUT', '/api/budget', { monthlyUsd: cap.usd }, capRaised(b.monthlyUsd, cap.usd)).finally(budget.reload)
   }
   return (
     <Section label={t('ajustes.gasto')}>
       <Line label={words.line} detail={words.detail || undefined} />
-      {/* Al volver al campo, la frase de «eso no es una cantidad» se retira: lo que se ve es lo guardado o lo que teclea. */}
-      <div onFocus={() => setWrong(false)}>
-        <TextLine key={shown} label={t('ajustes.topeAlMes')} value={capText(b.monthlyUsd)} placeholder={t('ajustes.sinTope')} maxLength={16} onSave={save} />
-      </div>
-      {wrong ? <Fail>{t('ajustes.topeNoValido')}</Fail> : null}
+      <TextLine label={t('ajustes.topeAlMes')} value={capText(b.monthlyUsd)} placeholder={t('ajustes.sinTope')} maxLength={16} onSave={save} />
       {others.map((c) => (
         <Line key={c.key} label={<span className="aj-quiet">{c.words}</span>}>
-          <Remove busy={busy} onRemove={() => void run(() => signed('PUT', '/api/budget', c.clear)).then(budget.reload)} />
+          <Remove onRemove={() => signed('PUT', '/api/budget', c.clear).finally(budget.reload)} />
         </Line>
       ))}
       {b.monthlyUsd !== null || others.length ? <Faint>{t('ajustes.topeSinPrecio')}</Faint> : null}
-      <Fail>{failed}</Fail>
     </Section>
   )
 }

@@ -137,7 +137,7 @@ test('one sentence says what it is: the model, its size, that her words stay on 
 test('it sits under «Contestar en voz alta», and is read with the first page so no line moves when «Cómo trabajo» opens', () => {
   const ajustes = read('views/Ajustes.tsx')
   // Right after the voice switch, before how much Faro may interrupt.
-  assert.match(ajustes, /<Section label=\{t\('ajustes\.voz'\)\}>[\s\S]*?saveSetting\(\{ voiceAutoSpeak: on \}\)\)\} \/>\n        <\/Line>\n        <Dictado dictation=\{dictation\} model="parakeet" \/>\n        <Dictado dictation=\{older\} model="sensevoice" \/>\n        <Line label=\{t\('ajustes\.idiomaDictado'\)\}[\s\S]*?<\/Line>\n      <\/Section>/)
+  assert.match(ajustes, /<Section label=\{t\('ajustes\.voz'\)\}>[\s\S]*?saveSetting\(\{ voiceAutoSpeak: on \}\)\} \/>\n        <\/Line>\n        <Dictado dictation=\{dictation\} model="parakeet" \/>\n        <Dictado dictation=\{older\} model="sensevoice" \/>\n        <Line label=\{t\('ajustes\.idiomaDictado'\)\}[\s\S]*?<\/Line>\n      <\/Section>/)
   // Read once, by the sheet itself, and handed to the page: the page asks for nothing when it opens.
   const sheet = ajustes.slice(ajustes.indexOf('export function Ajustes('))
   assert.match(sheet, /const dictation = useLocalDictation\('parakeet'\)\n  const older = useLocalDictation\('sensevoice'\)/)
@@ -153,16 +153,16 @@ test('the line as written: the pieces Ajustes already has, the four routes, and 
   assert.match(dictado, /e\?\.type === 'voice\.local' && e\.status && \(e\.model \?\? 'sensevoice'\) === model\) set\(e\.status\)/)
   assert.doesNotMatch(dictado, /setInterval|useLoad/)
   // Each word does its one thing.
-  assert.match(dictado, /line\.state === 'absent' \? \(\s*<Word disabled=\{busy\} onClick=\{\(\) => ask\(\(\) => api\(\)\.post<LocalDictation>\('\/api\/voice\/local\/install', \{ model \}\)\)\}>\s*\{t\('concedido\.instalar'\)\}/)
-  assert.match(dictado, /<span className="aj-state">\{line\.progress\}<\/span>\s*<Word disabled=\{busy\} onClick=\{\(\) => ask\(\(\) => api\(\)\.post<LocalDictation>\('\/api\/voice\/local\/cancel', \{ model \}\)\)\}>\s*\{t\('ajustes\.cancelar'\)\}/)
-  assert.match(dictado, /<Switch label=\{label\} on=\{line\.on\} disabled=\{busy\} onChange=\{\(on\) => void run\(\(\) => saveSetting\(dictationPatch\(on, model, host\)\)\)\} \/>\s*<Remove busy=\{busy\} onRemove=\{\(\) => ask\(\(\) => api\(\)\.del<LocalDictation>\(`\/api\/voice\/local\?model=\$\{model\}`\)\)\} \/>/)
+  assert.match(dictado, /line\.state === 'absent' \? \(\s*<Word onClick=\{\(\) => ask\(api\(\)\.post<LocalDictation>\('\/api\/voice\/local\/install', \{ model \}\)\)\}>\s*\{t\('concedido\.instalar'\)\}/)
+  assert.match(dictado, /<span className="aj-state">\{line\.progress\}<\/span>\s*<Word onClick=\{\(\) => ask\(api\(\)\.post<LocalDictation>\('\/api\/voice\/local\/cancel', \{ model \}\)\)\}>\{t\('ajustes\.cancelar'\)\}/)
+  assert.match(dictado, /<Switch label=\{label\} on=\{line\.on\} onChange=\{\(on\) => saveSetting\(dictationPatch\(on, model, host\)\)\} \/>\s*<Remove onRemove=\{\(\) => ask\(api\(\)\.del<LocalDictation>\(`\/api\/voice\/local\?model=\$\{model\}`\)\)\} \/>/)
   // Nothing is drawn where there is nothing to show; «esta Mac» only on the Mac.
   assert.match(dictado, /if \(!line\) return null/)
   assert.match(dictado, /dictationLabel\(platform === 'desktop', model, host\)/)
   // …and on a Faro Server base, its own words (the store's host).
   assert.match(dictado, /const host = useStore\(\(s\) => s\.host\)\n  const line = dictationLine\(dictation\.status, settings, model, host\)/)
   // The sentence is not at the side of the control (where its wrapping would change with it): it goes under the line.
-  assert.match(dictado, /<\/Line>\n      <details className="aj-explain">[\s\S]*?<summary>.*masParakeet.*masSenseVoice.*<\/summary>\s*<Faint>\{dictationAbout\(model, host\)\}<\/Faint>\s*<\/details>\s*<Fail>\{failed \|\| dictation\.status\?\.error\}<\/Fail>/)
+  assert.match(dictado, /<\/Line>\n      <details className="aj-explain">[\s\S]*?<summary>.*masParakeet.*masSenseVoice.*<\/summary>\s*<Faint>\{dictationAbout\(model, host\)\}<\/Faint>\s*<\/details>\s*<Fail>\{dictation\.status\?\.error\}<\/Fail>/)
   assert.doesNotMatch(dictado, /detail=/)
   // No piece of its own: only the ones Ajustes already has.
   assert.match(dictado, /import \{ Fail, Faint, Line, Remove, Switch, Word \} from '\.\/parts\.tsx'/)

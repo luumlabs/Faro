@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
 import { api } from '../api/store.ts'
 import { t } from '../i18n/index.ts'
-import { useAct, useLoad } from './acts.ts'
+import { useLoad } from './acts.ts'
 import { grantedRows, removal, type Check, type Routine, type Row } from './concedido.ts'
-import { Fail, Line, Remove, Word } from './parts.tsx'
+import { Line, Remove, Retry } from './parts.tsx'
 
 /*
  * Lo que ella concedió y sigue en pie, como más líneas de «Cómo lo quieres»: lo que Faro hace con horario y lo que se
@@ -17,7 +17,7 @@ export interface Granted {
   failed: boolean
   /** Nada que enseñar (ni un fallo que decir): con el resto de la sección vacío, la sección no aparece. */
   empty: boolean
-  reload: () => void
+  reload: () => Promise<unknown>
 }
 
 /** Lee lo concedido. Se llama desde la sección, que necesita saber si hay algo antes de dibujarse. */
@@ -26,21 +26,17 @@ export function useGranted(): Granted {
   const checks = useLoad<Check[]>('/api/checks', ['check.updated'])
   const rows = useMemo(() => grantedRows({ routines: routines.data, checks: checks.data }), [routines.data, checks.data])
   const failed = !!(routines.failed || checks.failed)
-  const reload = () => {
-    routines.reload()
-    checks.reload()
-  }
+  const reload = () => Promise.all([routines.reload(), checks.reload()])
   return { rows, failed, empty: !rows.length && !failed, reload }
 }
 
 export function Concedido({ granted }: { granted: Granted }) {
-  const { busy, failed, run } = useAct()
   const watches = granted.rows.filter((row) => row.watch)
   // Se relee después: la línea se va cuando el servidor ya no la devuelve.
-  const remove = (row: Row) => void run(() => api().del(removal(row))).then(granted.reload)
+  const remove = (row: Row) => api().del(removal(row)).finally(granted.reload)
   const line = (row: Row, label?: string) => (
     <Line key={`${row.kind}:${row.id}`} label={<span className="selectable">{row.line}</span>} detail={row.detail}>
-      <Remove label={label} busy={busy} onRemove={() => remove(row)} />
+      <Remove label={label} onRemove={() => remove(row)} />
     </Line>
   )
   return (
@@ -52,12 +48,7 @@ export function Concedido({ granted }: { granted: Granted }) {
         </section>
       )}
       {granted.rows.filter((row) => !row.watch).map((row) => line(row))}
-      {granted.failed ? (
-        <Line label={<span className="aj-state">{t('concedido.noPudeLeer')}</span>}>
-          <Word onClick={granted.reload}>{t('concedido.reintentar')}</Word>
-        </Line>
-      ) : null}
-      <Fail>{failed}</Fail>
+      {granted.failed ? <Retry onRetry={granted.reload}>{t('concedido.noPudeLeer')}</Retry> : null}
     </>
   )
 }

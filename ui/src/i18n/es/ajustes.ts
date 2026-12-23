@@ -81,7 +81,7 @@ export default {
   datosQue: 'Exportar una copia o borrarlo todo',
   enPausa: 'En pausa',
   pausarFaro: 'Pausar Faro',
-  enPausaAhora: 'No hago nada hasta que me reanudes.',
+  pausarFaroQue: 'No hago nada hasta que me reanudes.',
   contestarHablando: 'Contestar en voz alta',
   contestarHablandoQue: 'Para tus mensajes de voz.',
   idiomaDictado: 'Idioma al dictar',

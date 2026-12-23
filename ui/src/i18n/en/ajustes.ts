@@ -81,7 +81,7 @@ export default {
   datosQue: 'Export a copy or erase everything',
   enPausa: 'Paused',
   pausarFaro: 'Pause Faro',
-  enPausaAhora: 'I do nothing until you resume me.',
+  pausarFaroQue: 'I do nothing until you resume me.',
   contestarHablando: 'Answer out loud',
   contestarHablandoQue: 'For voice messages.',
   idiomaDictado: 'Dictation language',

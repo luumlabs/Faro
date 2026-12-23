@@ -3,10 +3,10 @@ import { platform } from '../api/platform.ts'
 import { api, useStore } from '../api/store.ts'
 import { t } from '../i18n/index.ts'
 import { CredentialMethod } from '../ui/CredentialMethod.tsx'
-import { readSessions, saveSetting, signed, useAct, useLoad } from './acts.ts'
-import { Retry, SureWords, useSure } from './extra.tsx'
+import { readSessions, saveSetting, signed, useLoad } from './acts.ts'
+import { useAct } from './doing.ts'
 import { browserProfilesToClear, expiryNote, lastUseWords, openSessions, parseExpiry, sentence, vaultBadges, vaultFilter, vaultWords, whereWords, whoWords, type BrowserProfile, type LedgerEntry, type VaultItem, type VaultKindFilter, type VaultUse } from './logic.ts'
-import { Fail, Faint, Line, Remove, Section, Switch } from './parts.tsx'
+import { Fail, Faint, Line, Remove, Retry, Says, Section, SureWords, Switch, useSure, Word } from './parts.tsx'
 
 /*
  * Contraseñas y tarjetas: lo que hay guardado (su nombre, dónde sirve, los cuatro últimos números; nunca el secreto),
@@ -213,10 +213,9 @@ function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: 
  * Una cosa guardada, un toque más adentro: dónde sirve, cuándo la usé por última vez y para qué, «Editar» (en
  * cuentas) y «Quitar». Solo nombres, sitios y el rastro de usos: el secreto no se pide nunca para enseñarlo.
  */
-function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem; ledger: LedgerEntry[] | undefined; ledgerFailed: boolean; onChanged: () => void }) {
+function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem; ledger: LedgerEntry[] | undefined; ledgerFailed: boolean; onChanged: () => Promise<void> }) {
   const agents = useStore((s) => s.agents)
   const uses = useLoad<VaultUse[]>(`/api/vault/uses?item=${encodeURIComponent(item.id)}&limit=20`)
-  const remove = useAct()
   const [editing, setEditing] = useState(false)
   // Lo que la pantalla no debe callar: si está guardada para otro agente o para nadie, o si caducó.
   const notes = [whoWords(item, agents), expiryNote(item)].filter(Boolean)
@@ -228,7 +227,7 @@ function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem
         item={item}
         onSaved={() => {
           setEditing(false)
-          onChanged()
+          void onChanged()
         }}
         onCancel={() => setEditing(false)}
       />
@@ -243,18 +242,13 @@ function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem
         </p>
       ))}
       {!uses.data && uses.failed ? <Retry onRetry={uses.reload}>{uses.failed}</Retry> : waiting ? <Faint>{t('ajustes.leyendo')}</Faint> : <p className="aj-say">{lastUseWords(item, uses.data ?? [], ledger ?? [])}</p>}
-      <div className="aj-acts">
-        {item.kind === 'login' ? (
-          <button type="button" className="aj-do" onClick={() => setEditing(true)}>
-            {t('ajustes.editarCuenta')}
-          </button>
-        ) : (
-          <span />
-        )}
-        {/* Solo deja de verse cuando el servidor la ha quitado. */}
-        <Remove busy={remove.busy} onRemove={() => void remove.run(() => signed('DELETE', `/api/vault/${encodeURIComponent(item.id)}`, undefined)).then((ok) => ok && onChanged())} />
-      </div>
-      <Fail>{remove.failed}</Fail>
+      <Says>
+        <div className="aj-acts">
+          {item.kind === 'login' ? <Word onClick={() => setEditing(true)}>{t('ajustes.editarCuenta')}</Word> : <span />}
+          {/* Solo deja de verse cuando el servidor la ha quitado. */}
+          <Remove onRemove={() => signed('DELETE', `/api/vault/${encodeURIComponent(item.id)}`, undefined).finally(onChanged)} />
+        </div>
+      </Says>
     </>
   )
 }
@@ -271,20 +265,21 @@ function Sessions() {
   const ids = agents.map((a) => a.id).join(' ')
   const [profiles, setProfiles] = useState<{ agentId: string; profile: BrowserProfile }[]>()
   const [failed, setFailed] = useState('')
-  const [turn, setTurn] = useState(0)
-  const act = useAct()
+  const again = useRef(async () => {})
   const all = useSure()
   useEffect(() => {
     if (!ids) return
     let alive = true
-    readSessions(ids.split(' '))
-      .then((p) => alive && (setProfiles(p), setFailed('')))
-      .catch((e) => alive && setFailed(sentence(e)))
+    const read = (again.current = () =>
+      readSessions(ids.split(' '))
+        .then((p) => void (alive && (setProfiles(p), setFailed(''))))
+        .catch((e) => void (alive && setFailed(sentence(e)))))
+    void read()
     return () => {
       alive = false
     }
-  }, [ids, epoch, live, turn])
-  const reload = () => setTurn((n) => n + 1)
+  }, [ids, epoch, live])
+  const reload = () => again.current()
   const sessions = profiles ? openSessions(profiles, agents) : undefined
   return (
     <Section label={t('ajustes.sesiones')}>
@@ -302,28 +297,28 @@ function Sessions() {
           <Faint>{t('ajustes.sesionesCobertura')}</Faint>
           {sessions.list.map((s) => (
             <Line key={s.key} label={s.label} detail={s.who ? t('ajustes.sesionDe', { name: s.who }) : undefined}>
-              <Remove label={t('ajustes.cerrarSesion')} yes={t('ajustes.siCerrar')} busy={act.busy} onRemove={() => void act.run(() => api().post(`/api/agents/${s.agentId}/browser/sign-out`, { site: s.site })).then(reload)} />
+              <Remove
+                label={t('ajustes.cerrarSesion')}
+                yes={t('ajustes.siCerrar')}
+                onRemove={() => api().post(`/api/agents/${s.agentId}/browser/sign-out`, { site: s.site }).finally(reload)}
+              />
             </Line>
           ))}
-          <div className="aj-acts">
-            {all.asking ? <span className="aj-acts-say">{t('ajustes.cerrarTodasQue')}</span> : <span />}
-            <SureWords
-              sure={all}
-              label={t('ajustes.cerrarTodas')}
-              yes={t('ajustes.siCerrarTodas')}
-              busy={act.busy}
-              onYes={() =>
-                void act
-                  .run(async () => {
-                    for (const agentId of browserProfilesToClear(profiles ?? [])) await api().del(`/api/agents/${agentId}/browser`)
-                  })
-                  .then(reload)
-              }
-            />
-          </div>
+          <Says>
+            <div className="aj-acts">
+              {all.asking ? <span className="aj-acts-say">{t('ajustes.cerrarTodasQue')}</span> : <span />}
+              <SureWords
+                sure={all}
+                label={t('ajustes.cerrarTodas')}
+                yes={t('ajustes.siCerrarTodas')}
+                onYes={async () => {
+                  for (const agentId of browserProfilesToClear(profiles ?? [])) await api().del(`/api/agents/${agentId}/browser`).finally(reload)
+                }}
+              />
+            </div>
+          </Says>
         </>
       )}
-      <Fail>{act.failed}</Fail>
     </Section>
   )
 }
@@ -331,15 +326,13 @@ function Sessions() {
 /** ¿Puede Faro usar los códigos de verificación que le lleguen? Su interruptor (services/codes.ts del servidor). */
 function Codigos() {
   const settings = useStore((s) => s.settings ?? {})
-  const { busy, failed, run } = useAct()
   if (settings.macAppSandbox) return null
   const auto = settings.autonomy === 'auto'
   return (
     <Section label={t('ajustes.codigosDeVerificacion')}>
       <Line label={t('ajustes.usarCodigos')} detail={auto ? `${t('ajustes.usarCodigosQue')} ${t('ajustes.usarCodigosEnAuto')}` : t('ajustes.usarCodigosQue')}>
-        {auto ? <span className="aj-state">{t('ajustes.codigosActivos')}</span> : <Switch label={t('ajustes.usarCodigos')} on={settings.useCodes === true} disabled={busy} onChange={(on) => void run(() => saveSetting({ useCodes: on }))} />}
+        {auto ? <span className="aj-state">{t('ajustes.codigosActivos')}</span> : <Switch label={t('ajustes.usarCodigos')} on={settings.useCodes === true} onChange={(on) => saveSetting({ useCodes: on })} />}
       </Line>
-      <Fail>{failed}</Fail>
     </Section>
   )
 }
@@ -356,7 +349,7 @@ export function Cofre() {
   const [kind, setKind] = useState<VaultKindFilter>('all')
   const done = () => {
     setAdding(null)
-    reload()
+    void reload()
   }
   const showFilter = (data?.length ?? 0) >= 2
   const kindsPresent = data ? new Set(data.map((i) => (i.kind === 'card' ? 'card' : i.authMethod === 'email_code' ? 'email_code' : 'password'))) : new Set<string>()
