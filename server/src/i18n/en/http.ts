@@ -47,6 +47,7 @@ export default {
   senaladoNoEsta: 'Something you pointed to is no longer in this conversation.',
   demasiadoSenalado: 'You can point to up to {n} things in one message.',
   comentarioDeReddit: 'Reddit comment',
+  votos: { one: '{n} vote', other: '{n} votes' },
   articuloYaNoEsta: 'That article is no longer in the conversation.',
   noPudeElArticulo: 'I couldn’t fetch the article right now.',
   esperaAQueTermine: 'Wait for it to finish',

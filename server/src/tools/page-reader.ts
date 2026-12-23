@@ -6,6 +6,7 @@ import { appleGuideHeaders } from './official-docs.ts'
 import { pageGate, type PageGate } from './page-gate.ts'
 import { publicUrl } from './public-rows.ts'
 import { checkSearchPause, rememberSearchPause } from './search-budget.ts'
+import type { Thread } from './reddit-thread.ts'
 import { publisherOf } from './search-rank.ts'
 
 /*
@@ -36,6 +37,8 @@ export interface PageReading {
   partial?: true
   /** The article as Faro's reader shows it. */
   article?: { facts: ArticleFacts; doc: ArticleDoc }
+  /** What people said, when it is a thread of Reddit. */
+  thread?: Thread
 }
 
 export interface ReadOptions {

@@ -1,6 +1,7 @@
 export default {
   searchInput: 'Indica un tema de búsqueda público.',
-  redditThreads: { one: 'Reddit: {n} hilo.', other: 'Reddit: {n} hilos.' },
+  redditRead: 'Reddit: hilos encontrados {n}, leídos {read}, con {comments} comentarios.',
+  redditUnread: 'Reddit: hilos encontrados {n}, ninguno leído. {why}',
   redditNone: 'Reddit: ningún hilo sobre esto.',
   redditSilent: 'Reddit no respondió. {why}',
   redditNotAsked: 'Reddit no se consultó. {why}',

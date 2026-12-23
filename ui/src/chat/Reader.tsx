@@ -563,7 +563,7 @@ function Reading({ req, form, at, place, foot, onClose, suspended }: { req: Read
           <h1 className="rd-title" id={titleId} tabIndex={-1}>
             {unavailable ? t('articulos.comentarioReddit') : card.title}
           </h1>
-          {view?.archive && <p className="rd-byline">{t('articulos.archivoReddit')}</p>}
+          {view?.via && <p className="rd-byline">{t(view.via === 'reddit' ? 'articulos.viaReddit' : 'articulos.viaArchivo')}</p>}
           {byline && <p className="rd-byline">{t('articulos.por', { name: byline })}</p>}
           {(note || (highlights && highlights.length > 0) || (!!lit && !req.find && !!req.card.quote)) && (
             <aside className="rd-context" aria-label={t('articulos.loQueDiceFaro')}>

@@ -10,7 +10,7 @@ import { ResearchReads } from '../src/tools/research-reads.ts'
 import type { Tool, ToolContext } from '../src/tools/types.ts'
 import { webTools } from '../src/tools/web.ts'
 import { pdf } from './support/pdf.ts'
-import { articleHtml, publicWeb, type Reply } from './support/public-web.ts'
+import { articleHtml, publicWeb, threadReply, type Reply } from './support/public-web.ts'
 
 const manual = 'https://handbook.example'
 const article = (label: string): Reply => ({ body: articleHtml(label) })
@@ -154,6 +154,32 @@ test('a page is asked of its own site, and another reader stands in only when th
   assert.equal((await r.open({ url: site + 'other' })).outcome, 'unverified')
   pages.later = article('Opening hours')
   assert.match((await r.open({ url: site + 'later' })).content, /Opening hours documents/)
+})
+
+test('a pasted thread is read with what people said of what is being looked for, and each comment is kept with its votes', async t => {
+  const thread = 'https://www.reddit.com/r/telescopes/comments/abc123/vega/'
+  const long = 'Llevo dos inviernos con él y lo saco casi todas las noches. '.repeat(30)
+  let refuses = false
+  const web = publicWeb(t, ({ host }) => host !== 'www.reddit.com' ? undefined : refuses ? { status: 403, body: '<html>Blocked</html>' } : threadReply('abc123', [
+    { id: 'c1', by: 'azul', text: 'La batería dura nueve noches.', votes: 180 }, { id: 'c2', by: 'roja', text: long, votes: 3 },
+    ...Array.from({ length: 30 }, (_, i) => ({ id: 'd' + i, text: `Comentario ${i}: ` + long, votes: 2 }))]))
+  const r = reader(t)
+  const read = await r.open({ url: thread, find: 'batería' })
+  assert.match(read.content, /^# Vega en el balcón\n.*\/vega\/\nHilo de r\/telescopes, 32 comentarios\n\n¿Alguien[\s\S]*- u\/azul · 180 votos · 2026-02-02 · https:\S+\/c1\/\n  La batería dura nueve noches\./)
+  assert.ok(read.content.length < 15_000, String(read.content.length))
+  assert.deepEqual(read.redditComments![0], { url: thread + 'c1/', body: 'La batería dura nueve noches.', author: 'azul', published: '2026-02-02T00:00:00.000Z', votes: 180, via: 'reddit' })
+  assert.deepEqual(read.searchUrls, [thread, ...read.redditComments!.map(one => one.url)])
+  assert.deepEqual(read.researchSources, [{ url: thread, title: 'Vega en el balcón' }])
+  assert.deepEqual((await fetchTool.describe({ url: thread }, r.ctx)).details, { Sitio: 'Reddit / Arctic Shift' })
+  // With DuckDuckGo only, nobody but Reddit learns which thread it is.
+  r.app.db.setSetting('web.privateSearchOnly', true)
+  r.ctx.researchReads!.clear()
+  refuses = true
+  assert.deepEqual((await fetchTool.describe({ url: thread }, r.ctx)).details, {})
+  const closed = await r.open({ url: thread })
+  assert.match(closed.content, /^Reddit pide entrar con una cuenta/)
+  assert.equal(closed.outcome, 'unverified')
+  assert.deepEqual([...new Set(web.asked.map(call => call.host))], ['www.reddit.com'])
 })
 
 test('a page moved by its publisher is cited where it is now', async t => {

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { publicIndex, silentIndex } from './support/public-index.ts'
-import { articleHtml, publicWeb } from './support/public-web.ts'
+import { articleHtml, publicWeb, threadReply } from './support/public-web.ts'
 import { waitFor } from './support/wait.ts'
 import { PROVIDERS } from '../src/providers/catalog.ts'
 import type { ChatRequest, ToolCall } from '../src/providers/types.ts'
@@ -53,7 +53,7 @@ for (const channel of ['web', 'youtube', 'reddit'] as const) {
     const search = {id:'find', name:'web_search', arguments:JSON.stringify({source:channel, query:'W3C accessibility'})}
     const read = {id:'open', name:'web_fetch', arguments:JSON.stringify({url})}
     const w = chatWorld(t, (_, n) => n === 1 ? [search] : n === 2 ? [read] : undefined)
-    const web = publicWeb(t, () => ({ body: articleHtml('Accessibility') }))
+    const web = publicWeb(t, call => call.host === 'www.reddit.com' ? threadReply('abc123', [{ id: 'c1', text: 'The guide is clear enough.' }], { title: 'Accessibility' }) : { body: articleHtml('Accessibility') })
     const found = publicIndex(t, () => [{ url, title: 'Accessibility', text: 'Verified information.' }])
     const run = t.mock.method(reach, 'run', async (request: Parameters<typeof reach.run>[0]) => ({
       channel, action:request.action, status:'ok', items:[{url, title:'Accessibility', text:'Verified information.',
@@ -63,11 +63,11 @@ for (const channel of ['web', 'youtube', 'reddit'] as const) {
     const tools = w.app.conversations.messages(w.chat.id).filter(m => m.role === 'tool')
     assert.deepEqual(found.mock.calls.map(c => c.arguments[0].channel), { web: ['web', 'reddit'], reddit: ['reddit'], youtube: [] }[channel])
     assert.deepEqual(run.mock.calls.map(c => [c.arguments[0]?.channel, c.arguments[0]?.action]),
-      { web: [], reddit: [['reddit', 'read']], youtube: [['youtube', 'search'], ['youtube', 'subtitle']] }[channel])
-    // The search opened the page. Asking for it whole costs nothing more.
-    assert.deepEqual(web.urls(), channel === 'web' ? [url] : [])
+      { web: [], reddit: [], youtube: [['youtube', 'search'], ['youtube', 'subtitle']] }[channel])
+    // The search opened it. Asking for it whole costs nothing more.
+    assert.deepEqual(web.urls(), { web: [url], reddit: ['https://www.reddit.com/comments/abc123/.json?limit=100&sort=top&raw_json=1'], youtube: [] }[channel])
     assert.equal(!!run.mock.calls.at(-1)?.arguments[0]?.lang, channel === 'youtube')
-    assert.deepEqual(publicMessage(tools[0]!).researchSources, [{ url, title: 'Accessibility', ...(channel === 'web' ? {} : { listing: true }) }])
+    assert.deepEqual(publicMessage(tools[0]!).researchSources, [{ url, title: 'Accessibility', ...(channel === 'youtube' ? { listing: true } : {}) }])
     assert.equal(tools.length, 2)
     assert.deepEqual(publicMessage(tools[1]!).researchSources, [{url,title:'Accessibility'}])
     assert.equal(w.app.conversations.messages(w.chat.id).at(-1)?.content, 'Listo.')
@@ -249,7 +249,7 @@ test('one ordinary search starts both channels before either resolves and stores
   assert.deepEqual(publicMessage(receipt!).researchSources, urls.map(url => ({ url, title: 'Alto Glacier', listing: true })))
   assert.match(receipt!.content, /\nSin leer: el sitio no respondió\. Texto del índice · survey\.example · 2026-03-10\n/)
   assert(!receipt!.content.includes(withheld) && !receipt!.content.includes(discarded))
-  assert.match(receipt!.content, /Reddit: 1 hilo\./)
+  assert.match(receipt!.content, /Reddit: hilos encontrados 1, ninguno leído\. \S/)
 })
 
 test('other ways of asking leave together, and one that may not leave does not stop the others', async t => {
@@ -310,7 +310,7 @@ test('every search asks Reddit or says why it did not, whoever is asking', async
     const r = await run(agent, over, {})
     assert.deepEqual(asked, ['web', 'reddit'], agent.provider + ', ' + name)
     assert.deepEqual(r.searchUrls, [glacier, thread], agent.provider + ', ' + name)
-    assert.equal(r.redditNote, 'Reddit: 1 hilo.')
+    assert.match(r.redditNote!, /^Reddit: hilos encontrados 1, ninguno leído\. \S/)
   }
   for (const args of [{ limit: 1 }, { limit: 10 }, { query: 'Alto Glacier -site:shop.example' }, { products: true }]) {
     const r = await run(w.agent, live, args)

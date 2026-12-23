@@ -1,4 +1,4 @@
-import { redditCommentIdentity } from '../../../../shared/reddit-comment.ts'
+import { extractRedditPostId, redditCommentIdentity } from '../../../../shared/reddit-comment.ts'
 import type { Message, State } from '../../api/store.ts'
 import { browserHandoff } from '../../api/browser-control.ts'
 import { lang, t as tx } from '../../i18n/index.ts'
@@ -1183,9 +1183,19 @@ export function turnSources(messages: Message[]): Source[] {
   /** What a search named and nobody opened. */
   const listed: Source[] = []
   const comments: Source[] = []
+  const said = messages.filter(m => m.role === 'assistant').map(m => m.content).join('\n')
   for (const m of messages) {
     if (m.role !== 'tool' || !m.toolCallId) continue
     const name = m.toolName ?? calls.get(m.toolCallId)?.name ?? ''
+    for (const c of m.sourceComments ?? []) {
+      const ref = redditCommentIdentity(c.url)
+      // A thread that was read brings several comments and is a source itself: only those that the answer names join it.
+      if (!ref || m.researchSources?.some(s => extractRedditPostId(s.url) === ref.post) && !said.includes(c.url)) continue
+      const title = c.author ? 'u/' + c.author : tx('articulos.comentarioReddit')
+      const section = c.author && !m.sourceComments?.some(other => other.url !== c.url && other.author === c.author)
+        ? title : title + ' · ' + ref.comment
+      comments.push({ url: c.url, title, section, from: m.id })
+    }
     if ((name === 'web_fetch' || name === 'parallel_work') && m.researchSources !== undefined) {
       hasResearchReceipt = true
       for (const source of m.researchSources) {
@@ -1208,14 +1218,6 @@ export function turnSources(messages: Message[]): Source[] {
         if (hostOf(source.url)) videos.push({ ...source, research: true, from: m.id })
       }
     } else if (name === 'web_search' || name === 'web_reddit') {
-      for (const c of m.sourceComments ?? []) {
-        const ref = redditCommentIdentity(c.url)
-        if (!ref) continue
-        const title = c.author ? 'u/' + c.author : tx('articulos.comentarioReddit')
-        const section = c.author && !m.sourceComments?.some(other => other.url !== c.url && other.author === c.author)
-          ? title : title + ' · ' + ref.comment
-        comments.push({ url: c.url, title, section, from: m.id })
-      }
       // Current Reddit results can contain several threads. A structured empty result is authoritative too.
       if (name === 'web_reddit' && m.researchSources !== undefined) {
         hasResearchReceipt = true

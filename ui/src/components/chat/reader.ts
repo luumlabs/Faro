@@ -110,7 +110,7 @@ export function readerView(raw: unknown): ReaderAnswer | undefined {
   })
   const site = line(raw.site) ?? new URL(url).hostname
   const view: ReaderView = { v: 1, readable: true, url, site, title: line(raw.title, 600) ?? site, blocks, toc: [] }
-  if (raw.archive === 'arctic-shift') view.archive = 'arctic-shift'
+  if (raw.via === 'reddit' || raw.via === 'arctic-shift') view.via = raw.via
   const byline = line(raw.byline, CAP.byline)
   if (byline) view.byline = byline
   Object.assign(view, articleDates(raw))

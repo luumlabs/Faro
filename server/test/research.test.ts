@@ -4,7 +4,7 @@ import { research, researchText, type Question, type Scope } from '../src/tools/
 import { ResearchReads } from '../src/tools/research-reads.ts'
 import { checkSearchPause } from '../src/tools/search-budget.ts'
 import { askOnline, type Found } from '../src/tools/search-index.ts'
-import { articleHtml, exaAsk, exaReply, publicWeb, type Asked, type Reply } from './support/public-web.ts'
+import { articleHtml, exaAsk, exaReply, publicWeb, threadReply, type Asked, type Reply } from './support/public-web.ts'
 
 const question = 'batería del telescopio Vega'
 const thread = (n: number) => `https://www.reddit.com/r/telescopes/comments/abc${100 + n}/vega/`
@@ -14,14 +14,17 @@ const page = (n: number) => `https://observatorio${n}s${scenes}.example/vega`
 const said = (n: number) => `Tras ${n + 2} noches de uso, la batería del telescopio Vega número ${n} dura ${n + 5} horas y se carga en una tarde. `
 const rows = (count: number, url: (n: number) => string, from = 0) => Array.from({ length: count }, (_, i) => i + from).map(n => ({ url: url(n), title: `Telescopio Vega visto por ${n}`, text: 'Vega.' }))
 
-/** The funnel over a public web of the test: `site` answers for every page, `index` for every question. */
-function scene(t: TestContext, { site, index }: { site: (n: number, call: Asked) => Reply | undefined; index?: (ask: NonNullable<ReturnType<typeof exaAsk>>) => Reply }) {
+const talk = (post: string) => threadReply(post, [{ id: 'c1', by: 'azul', text: `En el hilo ${post} la batería del Vega me dura nueve noches.`, votes: 180, answers: [{ id: 'c2', by: 'roja', text: 'La mía dura cuatro noches con frío.', votes: 41 }] }], { title: 'Vega según ' + post })
+
+/** The funnel over a public web of the test: `site` answers for every page, `reddit` for every thread and `index` for every question. */
+function scene(t: TestContext, { site, index, reddit = talk }: { site: (n: number, call: Asked) => Reply | undefined; index?: (ask: NonNullable<ReturnType<typeof exaAsk>>) => Reply; reddit?: (post: string) => Reply }) {
   scenes++
   // A pause that another test earned is over.
-  for (const origin of ['https://mcp.exa.ai', 'https://r.jina.ai', 'https://api.mwmbl.org']) checkSearchPause(origin, Number.MAX_SAFE_INTEGER)
+  for (const origin of ['https://mcp.exa.ai', 'https://r.jina.ai', 'https://api.mwmbl.org', 'https://www.reddit.com', 'https://arctic-shift.photon-reddit.com']) checkSearchPause(origin, Number.MAX_SAFE_INTEGER)
   const web = publicWeb(t, call => {
     const ask = exaAsk(call)
     if (ask) return index?.(ask) ?? exaReply(ask.channel === 'web' ? rows(ask.rows, page) : rows(ask.rows, thread))
+    if (call.host === 'www.reddit.com') return reddit(/comments\/(\w+)/.exec(call.url)![1]!)
     const n = /^observatorio(\d+)s/.exec(call.host)?.[1]
     return n ? site(Number(n), call) : undefined
   })
@@ -42,8 +45,8 @@ test('one search opens the best pages it found and gives what they say, not what
   assert.equal(found.threads.length, 3)
   assert.ok(found.pages.every(one => one.page && /horas/.test(one.passage) && one.title.startsWith('Informe')))
   const text = researchText(found)
-  assert.match(text, /^Web: páginas encontradas 25, leídas 8, aquí 5\.\nReddit: 15 hilos\.\n\n# Informe \d\nhttps:\/\/observatorio\ds1\.example\/vega\nLeída · observatorio\ds1\.example\n/)
-  assert.match(text, /\nSin leer\. Texto del índice · reddit\.com\nVega\.$/)
+  assert.match(text, /^Web: páginas encontradas 25, leídas 8, aquí 5\.\nReddit: hilos encontrados 15, leídos 3, con 6 comentarios\.\n\n# Informe \d\nhttps:\/\/observatorio\ds1\.example\/vega\nLeída · observatorio\ds1\.example\n/)
+  assert.match(text, /# Vega según abc100\nhttps:\/\/www\.reddit\.com\/r\/telescopes\/comments\/abc100\/vega\/\nHilo de r\/telescopes, 2 comentarios · reddit\.com · 2026-02-01\n¿Alguien lo usa a diario\?\n\n- u\/azul · 180 votos · 2026-02-02 · https:\S+\/c1\/\n  En el hilo abc100 /)
   assert.ok(text.length < 6000, String(text.length))
 })
 
@@ -71,6 +74,25 @@ test('a slow, a silent and a broken page do not hold the answer, and none of the
   assert.equal(found.pages.find(one => one.url === page(2))!.page!.partial, true)
   assert.match(researchText(found), /# Telescopio Vega visto por 0\nhttps:\/\/observatorio0s\d\.example\/vega\nSin leer: no llegó a tiempo\. Texto del índice/)
   assert.match(researchText(found), /Leída, no llegó entera · observatorio2/)
+})
+
+test('a thread that cannot be read leaves its place to the next one, and when none can the search says why', async t => {
+  let closed = false
+  const s = scene(t, {
+    index: ask => exaReply(ask.channel === 'web' ? rows(3, page) : rows(8, thread)), site: n => ({ body: articleHtml(`Informe ${n}`, said(n).repeat(4)) }),
+    reddit: post => closed ? { status: 403, body: '<html>Blocked</html>' } : post === 'abc100' ? { status: 404, type: 'application/json', body: '{"message":"Not Found","error":404}' } : post === 'abc101' ? threadReply(post, []) : talk(post),
+  })
+  const found = await s.run()
+  assert.deepEqual(found.threads.map(one => one.url), [102, 103, 104].map(n => thread(n - 100)))
+  assert.deepEqual(found.threads[0]!.comments!.map(one => [one.author, one.votes]), [['azul', 180], ['roja', 41]])
+  assert.equal(found.redditNote, 'Reddit: hilos encontrados 8, leídos 3, con 6 comentarios.')
+  closed = true
+  s.reads.clear()
+  const none = await s.run()
+  assert.equal(none.redditNote, 'Reddit: hilos encontrados 8, ninguno leído. Reddit pide entrar con una cuenta para leer sus hilos.')
+  assert.equal(none.threads.length, 3)
+  assert.ok(none.threads.every(one => !one.page))
+  assert.match(researchText(none), /\nSin leer\. Texto del índice · reddit\.com\nVega\.$/)
 })
 
 test('a site that would not be read goes behind the others for a while, unless the search leaves no trace', async t => {

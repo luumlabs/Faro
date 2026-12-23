@@ -85,3 +85,16 @@ export function exaAsk(call: Asked) {
 /** An article of a page, long enough to be read as one. */
 export const articleHtml = (title: string, body = `${title} documents the operating conditions and observed materials. `.repeat(5)) =>
   `<html><head><title>${title}</title></head><body><article><h1>${title}</h1><p>${body}</p></article></body></html>`
+
+export interface Said { id: string; by?: string; text: string; votes?: number; on?: string; answers?: Said[] }
+
+/** What Reddit keeps of a comment, with its answers inside. */
+export const commentRow = (post: string, { id, by = 'orilla', text, votes = 1, on = '2026-02-02', answers = [] }: Said): object => ({ kind: 't1', data: {
+  id, author: by, body: text, score: votes, created_utc: Date.parse(on) / 1000, permalink: `/r/telescopes/comments/${post}/vega/${id}/`,
+  replies: answers.length ? { kind: 'Listing', data: { children: answers.map(one => commentRow(post, one)) } } : '' } })
+
+/** A thread as Reddit gives it to a program: its post and its tree of comments. */
+export const threadReply = (post: string, comments: Said[], { title = 'Vega en el balcón', text = '¿Alguien lo usa a diario?' } = {}): Reply => ({ type: 'application/json', body: JSON.stringify([
+  { kind: 'Listing', data: { children: [{ kind: 't3', data: { id: post, title, selftext: text, subreddit: 'telescopes', created_utc: Date.parse('2026-02-01') / 1000, url: `https://www.reddit.com/r/telescopes/comments/${post}/vega/` } }] } },
+  { kind: 'Listing', data: { children: comments.map(one => commentRow(post, one)) } },
+]) })

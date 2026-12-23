@@ -90,9 +90,10 @@ export interface OutsideArticle {
 
 /** An article she can read in Faro (GET /api/reader/:messageId/:ref): what the card is, and its body. */
 export interface ReaderView extends ArticleDates {
-  archive?: 'arctic-shift'
   v: 1
   readable: true
+  /** Of a comment or a thread of Reddit: who gave its words. */
+  via?: 'reddit' | 'arctic-shift'
   url: string
   site: string
   title: string

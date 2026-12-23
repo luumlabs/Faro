@@ -14,6 +14,7 @@ import { saveResearchCheckpoint } from '../services/research-checkpoints.ts'
 import { sha256, truncate } from '../util.ts'
 import { canFill, readPage, readThroughJina, type PageReading } from './page-reader.ts'
 import { dayOf } from './public-rows.ts'
+import { readThread, threadKey, threadPassage, type ThreadComment } from './reddit-thread.ts'
 import { checkOutboundUrl, checkSearchQuery, rememberOpened, urlOrigin } from './provenance.ts'
 import { ResearchReads } from './research-reads.ts'
 import { roomEach, searchPassage } from './search-passage.ts'
@@ -155,14 +156,18 @@ async function searchWeb(args: ReturnType<typeof searchArgs>, ctx: ToolContext, 
     allow: url => ctx.app.policy.evaluate(ctx.agent.id, { tool: 'web_fetch', category: 'web', tier: 0, title: say('web.leerUrl', { url }), details: {}, domain: new URL(url).hostname }, true, [], ctx.task?.chain ?? []).effect === 'allow',
   })
   const sources = [...found.pages, ...found.threads]
+  const comments = found.threads.flatMap(one => citedComments(one.page, one.comments))
   keepForReader(ctx, found.pages.map(one => one.page))
   return {
-    content: researchText(found), tainted: true, redditNote: found.redditNote,
-    searchUrls: sources.map(one => one.url), researchSources: sources.map(({ url, title, page }) => ({ url, title, ...(page ? {} : { listing: true as const }) })),
+    content: researchText(found), tainted: true, redditNote: found.redditNote, ...(comments.length ? { redditComments: comments } : {}),
+    searchUrls: [...sources, ...comments].map(one => one.url), researchSources: sources.map(({ url, title, page }) => ({ url, title, ...(page ? {} : { listing: true as const }) })),
     ...(hosted ? { reachResult: true } : {}), ...(found.turnedAway ? { searchUnavailable: true } : {}),
     ...(sources.length ? { progressObserved: 'search-sources' } : found.incomplete ? { outcome: 'unverified' } : {}),
   }
 }
+
+/** The comments that a result shows, to be kept with it. */
+const citedComments = (page: PageReading | undefined, shown: readonly ThreadComment[] = []) => shown.map(one => ({ ...one, via: page!.thread!.via }))
 
 /** A page that was read opens at once from the answer, unless its chat leaves no trace. */
 function keepForReader(ctx: ToolContext, pages: readonly (PageReading | undefined)[]) {
@@ -277,21 +282,19 @@ function publicReading(url: string, ctx: ToolContext, mode: WebFetchArgs['mode']
       ? address.pathname === '/watch' ? address.searchParams.get('v') : /^\/(?:shorts|embed|live)\/([\w-]+)\/?$/.exec(address.pathname)?.[1]
       : undefined
   if (youtube && /^[\w-]{11}$/.test(youtube)) return 'youtube'
-  if (ctx.researchIndexedUrl !== url && !indexedInChat(ctx, url)) return
-  if (/^(?:www\.|old\.|new\.)?reddit\.com$/.test(host) && /\/comments\//.test(address.pathname)) return 'reddit'
-  return 'web'
+  // A thread is asked for by its public number, wherever its link came from.
+  if (threadKey(url)) return 'reddit'
+  return ctx.researchIndexedUrl === url || indexedInChat(ctx, url) ? 'web' : undefined
 }
 
 const readersOf = (url: string, channel: Channel | undefined) =>
-  channel === 'youtube' ? 'YouTube' : channel === 'reddit' ? 'Reddit / Jina' : new URL(url).hostname + (channel ? ' / Jina' : '')
+  channel === 'youtube' ? 'YouTube' : channel === 'reddit' ? 'Reddit / Arctic Shift' : new URL(url).hostname + (channel ? ' / Jina' : '')
 
-/** A video or a thread, through the reader that knows how. */
-async function readChannel(url: string, channel: 'youtube' | 'reddit', ctx: ToolContext, signal: AbortSignal): Promise<PageReading> {
+/** The words of a video: its subtitles or, without them, its description. */
+async function readVideo(url: string, ctx: ToolContext, signal: AbortSignal): Promise<PageReading> {
   const options = { dataDir: ctx.app.options.dataDir, signal }
-  let result = channel === 'youtube'
-    ? await reach.run({ channel, action: 'subtitle', url, lang: language().lang }, options)
-    : await reach.run({ channel, action: 'read', url }, options)
-  if (channel === 'youtube' && result.status === 'empty') result = await reach.run({ channel, action: 'read', url }, options)
+  let result = await reach.run({ channel: 'youtube', action: 'subtitle', url, lang: language().lang }, options)
+  if (result.status === 'empty') result = await reach.run({ channel: 'youtube', action: 'read', url }, options)
   const item = result.status === 'ok' ? result.items[0] : undefined
   if (!item) return { url, title: new URL(url).hostname, text: '', at: Date.now(), gap: result.status === 'blocked' ? 'refused' : result.status === 'timeout' ? 'late' : result.status === 'empty' ? 'empty' : 'failed', note: reasonOf(result.status) }
   const about = [item.kind === 'subtitle' ? 'Subtítulos' : item.kind === 'description' ? 'Descripción del vídeo' : '', item.author, dayOf(item.published)].filter(Boolean).join(' · ')
@@ -299,11 +302,12 @@ async function readChannel(url: string, channel: 'youtube' | 'reddit', ctx: Tool
 }
 
 /** What the model reads of a page: whole when it fits, and otherwise the part about what is being looked for. */
-function pageText(page: PageReading, words: string | undefined, room: number): string {
+function pageText(page: PageReading, words: string | undefined, room: number): { text: string; comments: ThreadComment[] } {
   const minutes = Math.floor((Date.now() - page.at) / 60_000)
   const head = [`# ${page.title}`, page.arrived ?? page.url, page.about, minutes && `Copia de hace ${minutes} min. Con mode full se pide de nuevo.`].filter(Boolean).join('\n')
-  const text = page.text.length <= room ? page.text : words ? searchPassage(page.text, words, room) : truncate(page.text, room)
-  return [page.note, (text || !page.gap) && head + '\n\n' + text, page.partial && 'La página no llegó entera.'].filter(Boolean).join('\n\n')
+  const { text, comments } = page.thread ? threadPassage(page.thread, words ? [words] : [], { room, each: 1200 })
+    : { text: page.text.length <= room ? page.text : words ? searchPassage(page.text, words, room) : truncate(page.text, room), comments: [] }
+  return { text: [page.note, (text || !page.gap) && head + '\n\n' + text, page.partial && 'La página no llegó entera.'].filter(Boolean).join('\n\n'), comments }
 }
 
 const webFetch = defineTool<WebFetchArgs>({
@@ -344,7 +348,8 @@ const webFetch = defineTool<WebFetchArgs>({
         const channel = hosted ? publicReading(url, ctx, a.mode) : undefined
         if (!channel || channel === 'web') rememberOpened(ctx, url, !ctx.tainted || urlOrigin(ctx, url) === 'person')
         return await reads.share(pageKey(url, full), ctx.signal, async signal => {
-          if (channel === 'youtube' || channel === 'reddit') return readChannel(url, channel, ctx, signal)
+          if (channel === 'youtube') return readVideo(url, ctx, signal)
+          if (threadKey(url)) return readThread(url, { signal, alone: channel !== 'reddit' })
           const page = await readPage(url, { signal, full, allow: target => !ctx.app.storeWeb || !directLinkOnly(target) })
           return channel && canFill(page) ? await readThroughJina(url, { signal }) ?? page : page
         }, worthKeeping, full)
@@ -369,8 +374,10 @@ const webFetch = defineTool<WebFetchArgs>({
     const room = pages.length === 1 ? PAGE_ROOM : roomEach(pages.map(page => page.text.length), BATCH_ROOM)
     const words = a.find?.trim() || (pages.length > 1 ? reads.asked : undefined)
     const moved = pages.length === 1 && found[0] && found[0].url !== targets[0] ? { pageRedirect: { from: targets[0]!, to: found[0].url } } : {}
-    return { content: pages.map(page => pageText(page, words, room)).join('\n\n---\n\n'), tainted: true, ...moved,
-      searchUrls: found.map(page => page.url), researchSources: found.map(({ url, title }) => ({ url, title })),
+    const shown = pages.map(page => ({ page, ...pageText(page, words, room) }))
+    const comments = shown.flatMap(one => citedComments(one.page, one.comments))
+    return { content: shown.map(one => one.text).join('\n\n---\n\n'), tainted: true, ...moved, ...(comments.length ? { redditComments: comments } : {}),
+      searchUrls: [...found, ...comments].map(one => one.url), researchSources: found.map(({ url, title }) => ({ url, title })),
       ...(found.some(page => new URL(page.url).hostname === 'www.youtube.com') ? { reachResult: true } : {}),
       ...(found.length === pages.length ? { progressObserved: 'read-page' } : { outcome: 'unverified' }) }
   },

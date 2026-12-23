@@ -8,10 +8,10 @@ import { sameArticleAddress, siteName } from '../services/link-preview.ts'
 import { ARTICLE, locate, plainOf, type ArticleDoc, type ArticleFacts } from '../services/article.ts'
 import { linkByRef, webAddress, type LinkCard } from '../tools/visual-schema.ts'
 import { VISUAL_MAX_PIXELS } from '../tools/visual-media.ts'
-import { say } from '../i18n/index.ts'
+import { language, say } from '../i18n/index.ts'
 import { sha256, UserError } from '../util.ts'
-import { redditCommentIdentity } from '../../../shared/reddit-comment.ts'
-import { commentCitations } from '../tools/reddit-citations.ts'
+import { extractRedditPostId, redditCommentIdentity } from '../../../shared/reddit-comment.ts'
+import { commentCitations, type CitedComment } from '../tools/reddit-citations.ts'
 import { redditWithdrawn } from '../services/reddit-withdrawals.ts'
 import { localSwiftCitations, localSwiftReaderPage } from '../tools/swift-local.ts'
 
@@ -36,7 +36,8 @@ import { localSwiftCitations, localSwiftReaderPage } from '../tools/swift-local.
  *    and whether it reads here. Never a picture, and nothing kept in the conversation's media.
  * The address is one that step's own words hold: as it is, or the same page with less (the app shows her an address
  * without its tracking, its tokens and usually its fragment: steps.ts cleanUrl). Verified local manual sections
- * keep their exact fragment and open from the edition on the base. All addresses must come from that step.
+ * keep their exact fragment and open from the edition on the base. All addresses must come from that step. A thread of
+ * Reddit and its comments open with the words that the step kept of them, and nobody is asked again.
  */
 
 export const READER = {
@@ -224,16 +225,32 @@ function sourceOf(app: App, messageId: string, written: string) {
     if (new URL(url).hostname === 'www.youtube.com') return { m, url, keep: !incognito, videoTitle: video.title.slice(0, 200) }
   }
   const section = localSwiftCitations(m).some(s => s.url === url) ? localSwiftReaderPage(url) : undefined
-  const identity = redditCommentIdentity(url)
-  if (identity && (m.toolName === 'web_search' || m.toolName === 'web_reddit')) {
-    const citation = commentCitations(m).find(c => c.url === url)
+  const identity = redditCommentIdentity(url), post = extractRedditPostId(url)
+  const comments = post ? commentCitations(m) : []
+  const withdrawn = (at: typeof identity) => !!at && redditWithdrawn(app.db, m.conversationId, at)
+  if (identity && comments.length) {
+    const citation = comments.find(c => c.url === url)
     if (!citation) throw gone()
-    const unavailable = redditWithdrawn(app.db, m.conversationId, identity)
-      ? 'withdrawn' as const : !citation.passage ? 'missing' as const : undefined
+    const unavailable = withdrawn(identity) ? 'withdrawn' as const : !citation.passage ? 'missing' as const : undefined
     return { m, url, keep: !incognito, comment: { ...citation, unavailable, community: identity.community } }
+  }
+  const said = comments.flatMap(({ passage }) => {
+    const at = passage && redditCommentIdentity(passage.url)
+    return at?.post === post && !withdrawn(at) ? [passage!] : []
+  })
+  if (said.length) {
+    const sources: unknown[] = Array.isArray(m.meta?.researchSources) ? m.meta.researchSources : []
+    const title = sources.flatMap((source: any) => source?.url === url && typeof source.title === 'string' ? [source.title.slice(0, 300)] : [])[0]
+    return { m, url, keep: !incognito, thread: { title: title ?? 'Reddit', said } }
   }
   return { m, url, keep: !incognito, section, verifiedTitle }
 }
+
+/** The words of a comment, as the paragraphs they were written in. */
+const paragraphs = (body: string): ReaderBlock[] =>
+  body.split(/\n\s*\n/).map(s => ({ t: 'p', runs: Array.from(s.matchAll(/[\s\S]{1,1800}/gu), part => ({ s: part[0] })) }))
+const writtenBy = ({ author, votes }: CitedComment) =>
+  [author && 'u/' + author, votes !== undefined && say('http.votos', { n: votes })].filter(Boolean).join(' · ')
 
 /**
  * Where a source's pictures are noted on its step's message (meta.reader, beside a visual's cards): a number of its
@@ -243,14 +260,21 @@ export const sourceKey = (url: string) => 100 + (Number.parseInt(sha256(`fuente:
 
 /** A source under an answer, for her reader: the page as plain blocks, with no quote to light. */
 export async function readSource(app: App, messageId: string, written: string, signal?: AbortSignal): Promise<ReaderAnswer> {
-  const { m, url, keep, section, comment, videoTitle } = sourceOf(app, messageId, written)
+  const { m, url, keep, section, comment, thread, videoTitle } = sourceOf(app, messageId, written)
   if (videoTitle) return { v: 1, readable: false, url }
+  if (thread) return {
+    v: 1, readable: true, url, site: siteOf(url), title: thread.title, via: thread.said[0]!.via, toc: [],
+    blocks: thread.said.flatMap((one): ReaderBlock[] => {
+      const day = one.published && new Date(one.published).toLocaleDateString(language().locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+      return [{ t: 'h', level: 3, runs: [{ s: [writtenBy(one), day].filter(Boolean).join(' · ') || say('http.comentarioDeReddit') }] }, ...paragraphs(one.body)]
+    }),
+  }
   if (comment) {
     if (comment.unavailable || !comment.passage) return { v: 1, readable: false, url, commentUnavailable: comment.unavailable ?? 'missing' }
-    const { published, author, body } = comment.passage
+    const { published, body, via } = comment.passage
+    const byline = writtenBy(comment.passage)
     return { v: 1, readable: true, url, site: siteOf(url), title: say('http.comentarioDeReddit') + (comment.community ? ' · r/' + comment.community : ''),
-      archive: 'arctic-shift', ...(author ? { byline: 'u/' + author } : {}), datesVerified: true, ...(published ? { published } : {}),
-      blocks: body.split(/\n\s*\n/).map(s => ({ t: 'p', runs: Array.from(s.matchAll(/[\s\S]{1,1800}/gu), part => ({ s: part[0] })) })), toc: [] }
+      via, ...(byline ? { byline } : {}), datesVerified: true, ...(published ? { published } : {}), blocks: paragraphs(body), toc: [] }
   }
   if (section) return {
     v: 1, readable: true, url, site: siteOf(url), title: section.title, byline: section.edition, lang: 'en',
@@ -268,8 +292,9 @@ export async function readSource(app: App, messageId: string, written: string, s
 
 /** What the slip over a source says: its words, its site and date, and whether it reads here; never a picture. */
 export async function peekSource(app: App, messageId: string, written: string, signal?: AbortSignal): Promise<SourcePeek> {
-  const { url, keep, section, comment, videoTitle, verifiedTitle } = sourceOf(app, messageId, written)
+  const { url, keep, section, comment, thread, videoTitle, verifiedTitle } = sourceOf(app, messageId, written)
   if (videoTitle) return { v: 1, readable: false, url, site: siteOf(url), title: videoTitle }
+  if (thread) return { v: 1, readable: true, url, site: siteOf(url), title: thread.title, description: thread.said[0]!.body.slice(0, 400) }
   if (comment) {
     const base = { v: 1 as const, url, site: siteOf(url), title: say('http.comentarioDeReddit') }
     if (comment.unavailable || !comment.passage) return { ...base, readable: false, commentUnavailable: comment.unavailable ?? 'missing' }

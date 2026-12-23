@@ -2,6 +2,7 @@ import { say } from '../i18n/index.ts'
 import { openWeb } from './netguard.ts'
 import { canFill, readPage, readThroughJina, type Gap, type PageReading } from './page-reader.ts'
 import { dayOf, publicUrl } from './public-rows.ts'
+import { readThread, threadKey, threadPassage, type ThreadComment } from './reddit-thread.ts'
 import type { ResearchReads } from './research-reads.ts'
 import { answered, type Ask, type Found } from './search-index.ts'
 import { plainWords, questionCoverage, searchPassage } from './search-passage.ts'
@@ -42,6 +43,8 @@ export interface Source extends Candidate {
   /** What was read. Without it, the passage is what the index says of it. */
   page?: PageReading
   why?: string
+  /** Of a thread, what people said of it that the passage shows. */
+  comments?: ThreadComment[]
 }
 
 export interface Research {
@@ -57,6 +60,8 @@ export interface Research {
 }
 
 const PASSAGE = 700
+/** What a thread takes: its question and three or four comments. */
+const THREAD = 1700, COMMENT = 350
 const WALL_MS = 60 * 60_000
 /** Publishers that would not be read, and until when others go before them. */
 const walls = new Map<string, number>()
@@ -91,8 +96,10 @@ function silence(found: readonly Found[]): string | undefined {
     last.status === 'timeout' ? 'web.reachTimeout' : 'web.reachUnavailable')
 }
 
-function redditLine(asked: readonly Found[], threads: number, source: Question['source']) {
-  if (threads) return say('web.redditThreads', { n: threads })
+function redditLine(asked: readonly Found[], threads: number, talks: readonly (PageReading | undefined)[], source: Question['source']) {
+  const read = talks.flatMap(page => page && !page.gap ? [page.thread!.comments.length] : [])
+  if (read.length) return say('web.redditRead', { n: threads, read: read.length, comments: read.reduce((sum, n) => sum + n) })
+  if (threads) return say('web.redditUnread', { n: threads, why: talks.find(page => page?.note)?.note ?? '' }).trim()
   if (!asked.length) return say('web.redditNotAsked', { why: say(source === 'web_only' ? 'web.redditWebOnly' : 'web.redditOtherSite') })
   if (!asked.some(one => one.status)) return say('web.redditNotAsked', { why: say('web.redditStopped') })
   const why = silence(asked)
@@ -100,8 +107,11 @@ function redditLine(asked: readonly Found[], threads: number, source: Question['
 }
 
 /** The key of a page among the readings of a turn, and whether one is good for whoever wants it next. */
-export const pageKey = (url: string, full = false) => JSON.stringify([url, full])
+export const pageKey = (url: string, full = false) => JSON.stringify([threadKey(url) ?? url, full])
 export const worthKeeping = (page: PageReading) => !page.gap && !page.partial
+
+/** A page without a title of its own has the name of its site. The index had a better one. */
+const titleOf = (page: PageReading, { title }: Candidate) => page.title === URL.parse(page.url)?.hostname ? title : page.title
 
 /** Why a page is not to be opened: a video's has no text of its own, and web_fetch brings its subtitles. */
 const shutBy = (url: string, allow: Scope['allow']) =>
@@ -128,6 +138,23 @@ async function openPages(candidates: readonly Candidate[], shut: readonly unknow
     clearTimeout(timer)
   }
   return read.map((page, i) => drawn.get(i) ?? page)
+}
+
+/** Reads threads at once until enough of them say something: one that refuses or is empty leaves its place to the next. */
+async function openThreads(threads: readonly Candidate[], enough: number, o: Scope): Promise<(PageReading | undefined)[]> {
+  const read: (PageReading | undefined)[] = []
+  const open = threads.slice(0, 2 * enough)
+  let next = 0
+  await together(open.slice(0, enough), { atOnce: enough, enoughMs: 4500, stopMs: 6000, signal: o.signal }, async (_, turn) => {
+    while (next < open.length && !turn.enough.aborted) {
+      const index = next++, { url } = open[index]!
+      if (shutBy(url, o.allow)) continue
+      const page = read[index] = await o.reads.share(pageKey(url), turn.signal,
+        signal => readThread(url, { signal, alone: o.alone, fetch: openWeb.fetch }), worthKeeping)
+      if (!page.gap) return
+    }
+  })
+  return read
 }
 
 /** Its long sentences, without what it quotes. */
@@ -174,7 +201,11 @@ export async function research(question: Question, o: Scope): Promise<Research> 
   const ranked = rankCandidates(lists, phrasings, o.alone ? {} : { walled })
   const candidates = ranked.pages.slice(0, Math.min(40, Math.max(8 + 6 * also.length, places + 3)))
   const shut = candidates.map(({ url }) => shutBy(url, o.allow))
-  const readings = await openPages(candidates, shut, places, o)
+  const talking = source === 'web_only' ? 0 : source === 'reddit' ? places : threadPlaces(places)
+  const [readings, talks] = await Promise.all([
+    openPages(candidates, shut, places, o),
+    openThreads(ranked.threads, talking && Math.min(10, Math.max(talking, 3 + 2 * also.length)), o),
+  ])
   o.check()
 
   const coverage = questionCoverage(phrasings)
@@ -190,16 +221,22 @@ export async function research(question: Question, o: Scope): Promise<Research> 
     // One page at a time: the rest of the base goes on meanwhile.
     await new Promise(resolve => setImmediate(resolve))
     const passage = searchPassage(page.text, coverage(page.text.slice(0, 60_000)).phrasing, PASSAGE)
-    const title = page.title === URL.parse(page.url)?.hostname ? candidate.title : page.title
-    read.push({ ...candidate, url: page.url, title, published: page.published ?? candidate.published, page, passage,
+    read.push({ ...candidate, url: page.url, title: titleOf(page, candidate), published: page.published ?? candidate.published, page, passage,
       score: candidate.score * (0.5 + coverage(passage).share) })
   }
   const pages = choose(read, places)
   // Of those that came first, the ones that stayed closed are named too: they exist and nobody has read them.
   const first = new Set(candidates.slice(0, places).map(candidate => candidate.url))
   pages.push(...closed.slice(0, Math.max(places - pages.length, Math.min(2, closed.filter(one => first.has(one.url)).length))))
-  const threads = source === 'web_only' ? [] : ranked.threads.slice(0, source === 'reddit' ? places : threadPlaces(places))
-    .map((thread): Source => ({ ...thread, passage: searchPassage(thread.text, query, PASSAGE), why: '' }))
+  const threads = ranked.threads.flatMap((candidate, i): Source[] => {
+    const page = talks[i]
+    if (!page || page.gap) return []
+    const { text, comments } = threadPassage(page.thread!, phrasings, { room: THREAD, most: source === 'reddit' ? 4 : 3, each: COMMENT })
+    return [{ ...candidate, title: titleOf(page, candidate), published: page.published ?? candidate.published, page, passage: text, comments,
+      score: candidate.score * (0.5 + coverage(text).share) }]
+  }).sort((a, b) => b.score - a.score).slice(0, talking)
+  threads.push(...ranked.threads.filter((_, i) => !talks[i] || talks[i].gap && talks[i].gap !== 'missing').slice(0, talking - threads.length)
+    .map((thread): Source => ({ ...thread, passage: searchPassage(thread.text, query, PASSAGE), why: '' })))
 
   const web = found.filter(one => one.channel === 'web'), reddit = found.filter(one => one.channel === 'reddit')
   const quiet = silence(web)
@@ -213,7 +250,7 @@ export async function research(question: Question, o: Scope): Promise<Research> 
       quiet ? 'Web: ' + quiet : '',
       replies && replies < found.length ? `Búsquedas contestadas: ${replies} de ${found.length}.` : '',
     ].filter(Boolean),
-    redditNote: redditLine(reddit, threads.length && ranked.threads.length, source),
+    redditNote: redditLine(reddit, talking && ranked.threads.length, talks, source),
     incomplete: found.some(one => !answered(one)),
     turnedAway: !!o.alone && found.some(one => one.status === 'rate-limited'),
   }

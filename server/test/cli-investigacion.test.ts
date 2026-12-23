@@ -53,7 +53,7 @@ test('the command searches and reads with what the chat uses, and flushes its ou
   assert.deepEqual([found.ok, found.channel, found.action, found.status], [true, 'web', 'search', 'ok'])
   assert.deepEqual(found.items.map((item: { url: string }) => item.url),
     ['https://fixture.example/sunrise', 'https://fixture.example/amanecer', 'https://www.reddit.com/r/ceramics/comments/abc123/glaze/'])
-  assert.match(found.text, /Reddit: 1 hilo\./)
+  assert.match(found.text, /Reddit: hilos encontrados 1, ninguno leído\./)
   assert.deepEqual(json(['reddit', 'search', 'glaze']).items.map((item: { title: string }) => item.title), ['Glaze'])
   assert.deepEqual(json(['web', 'read', 'https://example.org/paper']).items, [{ url: 'https://example.org/paper', title: 'Fixture', text: 'The whole page', kind: 'page' }])
   for (const [argv, expected] of [

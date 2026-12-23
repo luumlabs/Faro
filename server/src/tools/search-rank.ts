@@ -60,6 +60,9 @@ function headline(title: string): string {
   return words.length >= 5 ? words.join(' ') : ''
 }
 
+/** What the address of a comment adds to the one of its thread. */
+const ONE_COMMENT = /(\/comments\/\w+\/[^/?#]+\/)\w+\/?(?:[?#].*)?$/
+
 const LIST_OF_BEST = /\b(?:\d{1,2}|diez|ten) (?:mejores|best|top)\b|\b(?:mejores|best|top) \d{1,2}\b|\b(?:coupons?|cupon(?:es)?|affiliates?|afiliad[oa]s?)\b/
 const NOW = /^(?:hoy|ayer|ahora|actual(?:es|mente)?|ultim[oa]s?|recientes?|precios?|noticias|today|now|latest|current|recent|prices?|news)$/
 /** The question is about how things are now: it says so, or names this year or the last one. */
@@ -77,9 +80,10 @@ const better = (a: string, b: string) => a.startsWith('https:') === b.startsWith
 export function rankCandidates(lists: readonly (readonly Listing[])[], phrasings: readonly string[],
   { now = Date.now(), walled = () => false }: { now?: number; walled?: (publisher: string) => boolean } = {}) {
   const found = new Map<string, Listing>()
-  const orders = lists.map(list => list.flatMap(item => {
-    const key = candidateKey(item.url)
+  const orders = lists.map(list => list.flatMap(row => {
+    const key = candidateKey(row.url)
     if (!key) return []
+    const item = key.startsWith('reddit/') ? { ...row, url: row.url.replace(ONE_COMMENT, '$1') } : row
     const known = found.get(key)
     found.set(key, !known ? { ...item } : {
       ...known, url: better(known.url, item.url) ? item.url : known.url,

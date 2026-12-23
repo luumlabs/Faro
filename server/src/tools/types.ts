@@ -173,14 +173,15 @@ export interface ToolResult {
    * with the step (meta.page): what services/own-activity.ts reads as Faro's own visits.
    */
   page?: string
+  /** The comments of Reddit that it shows, to open each one as it was read. */
+  redditComments?: import('./reddit-citations.ts').CitedComment[]
+  /** What a general search got from Reddit, or why it got nothing: a helper keeps it with its work. */
+  redditNote?: string
+  redditWithdrawals?: string[]
   /**
    * Verified result URLs returned by a successful `web_search` (citations or search-engine links only; never errors,
    * denials or LLM prose). Stored in `meta.searchUrls` so provenance only trusts real search-engine results.
    */
-  redditComments?: import('./reddit-citations.ts').ArchivedComment[]
-  /** What a general search got from Reddit, or why it got nothing: a helper keeps it with its work. */
-  redditNote?: string
-  redditWithdrawals?: string[]
   searchUrls?: string[]
   helpers?: import('../../../shared/helpers.ts').HelperView[]
 }

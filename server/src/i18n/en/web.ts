@@ -1,6 +1,7 @@
 export default {
   searchInput: 'Enter a public search topic.',
-  redditThreads: { one: 'Reddit: {n} thread.', other: 'Reddit: {n} threads.' },
+  redditRead: 'Reddit: threads found {n}, read {read}, with {comments} comments.',
+  redditUnread: 'Reddit: threads found {n}, none read. {why}',
   redditNone: 'Reddit: no thread about this.',
   redditSilent: 'Reddit did not answer. {why}',
   redditNotAsked: 'Reddit was not asked. {why}',

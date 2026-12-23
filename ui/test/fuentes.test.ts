@@ -118,6 +118,16 @@ test('a Reddit thread keeps a distinct button for each archived comment, includi
   assert.ok(shown.every(s => s.from === receipt.id))
 })
 
+test('a thread that was read is one source, and of its comments only those that the answer names join it', () => {
+  const call = said([{ name: 'web_search' }])
+  const thread = 'https://www.reddit.com/r/canales/comments/abc123/medicion/'
+  const comments = ['ca1', 'ca2', 'ca3'].map((id, i) => ({ url: `${thread}${id}/`, author: 'orilla' + i }))
+  const receipt = { ...result(call, 0, ''), researchSources: [{ url: thread, title: 'Medición' }], sourceComments: comments }
+  assert.deepEqual(sourcesOf([call, receipt]).map(s => s.url), [thread])
+  const answer = { ...said([]), content: `Una persona la midió ayer ([u/orilla1](${comments[1]!.url})).` }
+  assert.deepEqual(sourcesOf([call, receipt, answer]).map(s => s.url).sort(), [thread, comments[1]!.url].sort())
+})
+
 test('a structured research receipt shows each verified page, including two from one publisher, without catalog entries', () => {
   const call = said([{ name: 'web_search' }, { name: 'web_search' }])
   const old = result(call, 0, '- From the index — https://index.example/lead')
