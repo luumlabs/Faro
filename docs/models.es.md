@@ -7,10 +7,10 @@ ya están en marcha en la Mac, Faro te lo ofrece). Para conectar otro proveedor,
 Si ya tienes varios modelos conectados, toca el botón del modelo junto al micrófono para elegir uno y ajustar
 cuánto razona, si admite esa opción.
 
-Con un modelo local, el nivel que elijas también se aplica a respuestas breves, tareas programadas,
-subagentes y consultas de memoria que usen ese modelo. En *Automático*, Faro puede reducir el esfuerzo en
-pasos cortos. Si cambias a un modelo con otros niveles, el selector muestra el nivel compatible que Faro
-solicita. El modelo decide cuánto razona y si lo comunica.
+El nivel que elijas también se aplica a respuestas breves, tareas programadas y ayudantes. En *Automático*,
+Faro puede reducir el esfuerzo en pasos cortos. Lo pequeño que hace por dentro, como poner título a un chat o
+resumirlo, no razona. Si cambias a un modelo con otros niveles, el selector muestra el nivel compatible que
+Faro solicita. El modelo decide cuánto razona y si lo comunica.
 
 Faro usa el programa oficial del proveedor para iniciar sesión. Si configuras un tope diario o mensual,
 Faro reserva el coste máximo conocido de cada llamada antes de iniciarla para tener en cuenta las que siguen en curso.

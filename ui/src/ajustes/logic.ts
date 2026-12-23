@@ -140,17 +140,15 @@ const EFFORT_WORD: Record<ModelEffort, Key> = {
 /**
  * Los niveles de esfuerzo que ese modelo admite de verdad (cada proveedor tiene los suyos: shared/model-policy.ts),
  * con «Automático» delante diciendo cuál elige Faro por su cuenta. Vacío cuando el modelo no deja elegir: entonces
- * no se enseña nada. Un modelo local muestra el nivel compatible que efectivamente recibirá.
+ * no se enseña nada. `chosen` es el que recibe de verdad: si el que ella eligió con otro modelo no lo tiene este, el
+ * más cercano que sí tiene.
  */
 export function effortChoices(provider: string, model: string, wanted: string | undefined, info?: ModelInfo): { options: { value: 'auto' | ModelEffort; label: string }[]; chosen: 'auto' | ModelEffort } {
   const levels = supportedEfforts(provider, model, info)
   if (levels.length < 2) return { options: [], chosen: 'auto' }
   const auto = resolveEffort(provider, model, 'auto', info)
   const options = [{ value: 'auto' as const, label: t('ajustes.esfuerzoAuto', { level: t(EFFORT_WORD[auto]).toLowerCase() }) }, ...levels.map((value) => ({ value, label: t(EFFORT_WORD[value]) }))]
-  if (provider === 'local' && REASONING_LEVELS.includes(wanted as ModelEffort)) {
-    return { options, chosen: resolveEffort(provider, model, wanted as ModelEffort, info) }
-  }
-  return { options, chosen: levels.includes(wanted as ModelEffort) ? (wanted as ModelEffort) : 'auto' }
+  return { options, chosen: REASONING_LEVELS.includes(wanted as ModelEffort) ? resolveEffort(provider, model, wanted as ModelEffort, info) : 'auto' }
 }
 
 /** El modelo para estrenar un proveedor: el preferido si está en su lista, si no el primero que sabe usar herramientas. */

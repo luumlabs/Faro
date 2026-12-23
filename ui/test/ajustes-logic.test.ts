@@ -242,9 +242,11 @@ test('how hard it thinks: the levels are the model\'s own, with «Automático» 
   assert.equal(words('deepseek', 'deepseek-flash').labels[0], 'Automático (mucho)')
   // What the provider itself reports wins over the table (Venice and OpenRouter say theirs live).
   assert.deepEqual(words('venice', 'cualquiera', 'high', { id: 'cualquiera', reasoningLevels: ['low', 'high'], reasoningDefault: 'low' }), { labels: ['Automático (poco)', 'Poco', 'Mucho'], values: ['auto', 'low', 'high'], chosen: 'high' })
-  // What she chose is shown only if this model has it; otherwise automatic.
+  // What she chose; and where this model has no such level, the one it is really sent.
   assert.equal(words('deepseek', 'deepseek-flash', 'max').chosen, 'max')
-  assert.equal(words('deepseek', 'deepseek-flash', 'medium').chosen, 'auto')
+  assert.equal(words('deepseek', 'deepseek-flash', 'medium').chosen, 'low')
+  assert.equal(words('openai', 'gpt-5.4', 'max').chosen, 'xhigh')
+  assert.equal(words('openai', 'gpt-5.4', 'inventado').chosen, 'auto')
   // A model that leaves nothing to choose shows nothing.
   assert.deepEqual(words('deepseek', 'deepseek-reasoner').values, [])
   assert.deepEqual(words('local', 'llama').values, [])

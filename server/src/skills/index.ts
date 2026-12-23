@@ -647,7 +647,7 @@ export class SkillService {
         system: curatorSystem(agent.name),
         tools: specs(tools, app.host),
         messages: [{ role: 'user', content: `${CURATOR_PROMPT}\n\n${languageLine()}\n\n${curatorListText(lists.candidates, lists.others, lists.pairs)}` }],
-        reasoning: 'low',
+        reasoning: app.runtime.reasoningFor(agent, info, true),
         maxIterations: CURATOR_ITERATIONS,
         maxInputTokens: maxInputTokens(info),
         cacheKey: `skills:${agent.id}`,

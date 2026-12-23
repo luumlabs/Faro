@@ -172,7 +172,7 @@ test('explicit effort reaches local chat requests through aliases and catalog ca
   assert.ok(bodies.every(b => !('localReasoning' in b)))
 })
 
-test('the saved level follows the same local model through helper defaults, short JSON budgets and updates', async t => {
+test('the saved level follows the same local model through helpers, short JSON budgets and updates, and a title or a summary never reasons', async t => {
   const s = await stub([
     { id: 'qwen4-local', owned_by: 'splash' },
     { id: 'writer', root: 'qwen4-local', owned_by: 'splash' },
@@ -189,7 +189,7 @@ test('the saved level follows the same local model through helper defaults, shor
   const cfg = await app.providers.config('local')
   const issue = async (fields: Partial<ChatRequest>) => {
     const req: ChatRequest = { model: 'writer', system: '', messages: [{ role: 'user', content: 'test' }], tools: [],
-      reasoning: 'off', cacheKey: 'memory', userId: 'test', ...fields }
+      reasoning: 'low', cacheKey: 'memory', userId: 'test', ...fields }
     for await (const _ of provider.chat(req, cfg)) { /* drain */ }
     const body = JSON.parse(s.asked.at(-1)!)
     return [body.reasoning_effort, body.priority, body.max_tokens]
@@ -198,14 +198,15 @@ test('the saved level follows the same local model through helper defaults, shor
   assert.deepEqual(await issue(helper), ['xhigh', 'normal', 8192])
   assert.deepEqual(await issue({ cacheKey: 'faro-sessions', auxiliaryRead: true, maxTokens: 128 }), ['xhigh', 'normal', 8192])
   assert.deepEqual(await issue({ background: true, alone: true, maxTokens: 1200 }), ['xhigh', 'background', 8192])
-  assert.deepEqual(await issue({ ...helper, model: 'qwen4-separate' }), ['off', 'normal', 640])
-  assert.deepEqual(await issue({ ...helper, agentId: 'missing' }), ['off', 'normal', 640])
+  assert.deepEqual(await issue({ ...helper, model: 'qwen4-separate', reasoning: 'off' }), ['off', 'normal', 640])
+  assert.deepEqual(await issue({ ...helper, agentId: 'missing', reasoning: 'off' }), ['off', 'normal', 640])
+  assert.deepEqual(await issue({ reasoning: 'off', maxTokens: 128 }), ['off', undefined, 128])
   assert.deepEqual(await issue({ ...helper, maxTokens: 10_000 }), ['xhigh', 'normal', 10_000])
   app.agents.update(main.id, { reasoning: 'high' })
-  assert.deepEqual(await issue({ ...helper, reasoning: 'low' }), ['high', 'normal', 8192])
+  assert.deepEqual(await issue(helper), ['high', 'normal', 8192])
   app.agents.update(main.id, { reasoning: 'off' })
   assert.deepEqual(await issue({ ...helper, reasoning: 'high' }), ['off', 'normal', 640])
   app.agents.update(main.id, { reasoning: 'auto' })
-  assert.deepEqual(await issue(helper), ['off', 'normal', 640])
+  assert.deepEqual(await issue({ ...helper, reasoning: 'off' }), ['off', 'normal', 640])
   assert.deepEqual(await issue({ ...helper, reasoning: 'low' }), ['low', 'normal', 8192])
 })

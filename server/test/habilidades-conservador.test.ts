@@ -270,6 +270,7 @@ test('phase 2: merging needs absorbed_into, an umbrella that holds the content, 
 
 test('phase 2: the copy reads both, merges them into the umbrella and archives the sister; its reads do not count as use', async () => {
   const { app, faro, cleanup } = setup()
+  app.agents.update(faro.id, { reasoning: 'max' })
   skill(app, faro, 'correo-resumen', { body: 'Resume el correo en tres viñetas.', description: 'Cuando pida resumen del correo.' })
   skill(app, faro, 'correo-urgente', { body: 'Marca primero lo urgente del correo.', description: 'Cuando pida lo urgente del correo.' })
   skill(app, faro, 'fijada', { pinned: true })
@@ -285,7 +286,7 @@ test('phase 2: the copy reads both, merges them into the umbrella and archives t
   const report = await app.skills.curate({ now: NOW, force: true })
   const first = fake.requests.find(isCurator)!
   assert.equal(first.cacheKey, `skills:${faro.id}`)
-  assert.equal(first.reasoning, 'low')
+  assert.equal(first.reasoning, 'max', 'the level she chose, also in what Faro does by itself')
   assert.match(first.system, /Eres el conservador de las habilidades de Faro/)
   const prompt = first.messages[0]!.content
   assert.match(prompt, /^Esta pasada sirve para CONSTRUIR PARAGUAS/)

@@ -476,8 +476,8 @@ export class ProviderService {
   }
 
   /** A local model is shared by chat, side requests and background work. Apply its current
-   * selection after queueing, even to a helper whose default is off. Memory and session
-   * reviews have their own accounting keys, so never change their budget owner here. */
+   * selection after queueing, except to what asks for no reasoning: a title, a summary. Memory and
+   * session reviews have their own accounting keys, so never change their budget owner here. */
   private localRequest(req: ChatRequest, info: ModelInfo | undefined, agentId: string | undefined): ChatRequest {
     const levels = supportedEfforts('local', req.model, info)
     type Choice = { model: string; reasoning: ModelEffort | 'auto' }
@@ -487,7 +487,7 @@ export class ProviderService {
         ? this.db.get<Choice>("SELECT model, reasoning FROM agents WHERE role = 'main' AND provider = 'local' AND archived = 0")
         : undefined
     const same = owner && (owner.model === req.model || owner.model === info?.id || info?.aliases?.includes(owner.model))
-    const selected = same && owner.reasoning !== 'auto' ? owner.reasoning : undefined
+    const selected = same && owner.reasoning !== 'auto' && req.reasoning !== 'off' ? owner.reasoning : undefined
     // It takes no level, or its list cannot be read now to know: then the one chosen from it is sent as it is.
     if (!levels.length) return { ...req, reasoning: (!info && selected) || 'off', localReasoning: !info && !!selected }
     const reasoning = resolveEffort('local', req.model, selected ?? req.reasoning, info, req.background)
