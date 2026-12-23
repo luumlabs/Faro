@@ -453,7 +453,7 @@ function showWindow() {
   if (!opening) return
   // The first one opens while the server is still on its way.
   void server.whenUp().then(refreshAttention).then((n) => {
-    if (n > 0) sendCommand('go', 'today')
+    if (n > 0) sendCommand('go', 'bitacora')
   })
 }
 
@@ -575,8 +575,8 @@ function refreshTray() {
   tray.setToolTip(paused ? tx('main.faroEnPausa') : attention > 0 ? tx('main.faroNeedsyou', { needsYou: needsYou(attention) }) : notices > 0 ? tx('main.faroUnseentext', { unseenText: unseenText(notices) }) : 'Faro')
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      ...(attention > 0 ? [{ label: needsYou(attention), click: () => toMain('go', 'today') }, { type: 'separator' } as const] : []),
-      ...(attention === 0 && notices > 0 ? [{ label: unseenText(notices), click: () => toMain('go', 'today') }, { type: 'separator' } as const] : []),
+      ...(attention > 0 ? [{ label: needsYou(attention), click: () => toMain('go', 'bitacora') }, { type: 'separator' } as const] : []),
+      ...(attention === 0 && notices > 0 ? [{ label: unseenText(notices), click: () => toMain('go', 'bitacora') }, { type: 'separator' } as const] : []),
       ...(paused ? [{ label: tx('main.faroEstaEnPausa'), enabled: false }] : []),
       ...(updateOffer ? [{ label: tx('main.actualizarFaroALaUpdateoffer', { updateOffer }), click: () => openUpdates(false) }, { type: 'separator' } as const] : []),
       { label: tx('main.abrirFaro'), click: () => showWindow() },
@@ -917,9 +917,9 @@ function ownerAuth(reason: string): Promise<void> {
 
 // ── Updates ──────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Ajustes › Estado (where updates show), optionally checking right away (Faro › Buscar actualizaciones…). */
+/** Ajustes › Esta Mac (where updates show), optionally checking right away (Faro › Buscar actualizaciones…). */
 function openUpdates(check: boolean) {
-  toMain('go', 'settings:actualizaciones')
+  toMain('go', 'settings:mac')
   if (check) void updater?.checkForUpdates(true)
 }
 
@@ -1108,11 +1108,6 @@ function registerIpc() {
     } finally {
       if (quickMicrophonePrompt === panel) quickMicrophonePrompt = undefined
     }
-  })
-  ipcMain.handle('faro:confirm', async (e, o: { title?: unknown; message?: unknown; action?: unknown }) => {
-    if (!isAppWindow(e) || !win) return false
-    const r = await dialog.showMessageBox(win, { type: 'warning', message: String(o?.title ?? ''), detail: o?.message ? String(o.message) : undefined, buttons: [String(o?.action ?? tx('main.aceptar')), tx('main.cancelar')], defaultId: 1, cancelId: 1 })
-    return r.response === 0
   })
   ipcMain.on('faro:setTheme', (e, pref: unknown) => {
     if (!isAppWindow(e) || (pref !== 'system' && pref !== 'light' && pref !== 'dark')) return

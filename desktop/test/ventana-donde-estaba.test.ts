@@ -35,13 +35,13 @@ test('a window closed with something waiting opens on it; one that is open stays
     await new Promise((r) => setImmediate(r))
     return [...sent]
   }
-  assert.deepEqual(await click(), ['go today'], 'the first window')
+  assert.deepEqual(await click(), ['go bitacora'], 'the first window')
   assert.deepEqual(await click(), [], 'already open: it comes to the front, and nothing else')
   window.isMinimized = () => true
   Object.assign(window, { restore() {} })
   assert.deepEqual(await click(), [], 'the same from the Dock, where it was put away for a moment')
   context.close({ preventDefault() {} })
-  assert.deepEqual(await click(), ['go today'], 'closed since')
+  assert.deepEqual(await click(), ['go bitacora'], 'closed since')
 })
 
 test('the first time its window is closed Faro says where it goes on, and never again', (t) => {

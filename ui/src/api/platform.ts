@@ -66,7 +66,6 @@ export interface DesktopBridge {
   /** Whether what it waits for is the server going through its data, which can take minutes. */
   atItsData?(): Promise<boolean>
   decideStrong(approvalId: string, decision: string, rule?: unknown): Promise<any>
-  addRuleStrong(rule: unknown): Promise<any>
   /** Removes rules after one Touch ID (removing «Preguntar» or «Nunca» lets agents do more). */
   deleteRulesStrong?(ids: string[]): Promise<any>
   setAutonomyStrong?(mode: 'auto' | 'ask'): Promise<any>
@@ -77,8 +76,6 @@ export interface DesktopBridge {
    * as the `notificationAction` command, `{ ...tap, action: index }` or `{ ...tap, reply: text }`.
    */
   notify(title: string, body: string, opts?: { id?: string; tap?: unknown; force?: boolean; actions?: string[]; reply?: string }): void
-  /** Removes delivered notifications from Notification Center (seen or decided on another device). */
-  notifyClear?(ids: string[]): void
   /**
    * Whether macOS lets Faro notify: macOS's own answer when the app can ask it (`source: 'macos'`, never a prompt),
    * else what the last notification showed. `silent`: allowed, but shown nowhere visible.
@@ -86,10 +83,6 @@ export interface DesktopBridge {
   notifyStatus?(): Promise<{ supported: boolean; state: 'granted' | 'denied' | 'prompt' | 'unknown'; silent?: boolean; source?: 'macos' | 'last-notice' | 'none'; style?: string; error?: string }>
   /** What the page shows (the main process shows the server's notices itself, but not about what she is reading). */
   noticeContext?(ctx: { visible: boolean; focused: boolean; view: { kind: string; id?: string }; chats: string[] }): void
-  /** Opens System Settings › Notifications on Faro's page. */
-  notifySettings?(): Promise<void>
-  /** A test notice through the server to every device; the Mac's shows even with the window in front. */
-  notifyTest?(): Promise<unknown>
   /** The count on the menu-bar icon and the Dock: pending approvals plus notices nobody has seen. */
   setBadge?(count: number): void
   claudeLogin?(): Promise<boolean>
@@ -122,7 +115,6 @@ export interface DesktopBridge {
   /** «Reparar»: takes Faro's own old row out of that list, adds Faro again and opens it. `fix`: what to do by hand. */
   repairPrivacyPane?(which: 'accessibility' | 'screen'): Promise<{ reset: boolean; fix?: string }>
   setLoginItem(open: boolean): Promise<boolean>
-  confirm?(o: { title: string; message?: string; action: string }): Promise<boolean>
   getLoginItem(): Promise<boolean>
   /** Apariencia: the window and the quick panel follow it (nativeTheme.themeSource). */
   setTheme?(pref: 'system' | 'light' | 'dark'): void
@@ -138,8 +130,6 @@ export interface DesktopBridge {
   onCommand?(cb: (c: ShellCommand) => void): () => void
   /** For the menu bar: whether what the base holds is on screen, whether a chat is open, and the approvals that wait. */
   setShellState?(state: { loaded: boolean; inChat: boolean; attention: number }): void
-  /** A native context menu; resolves to the chosen item's id, or null. */
-  contextMenu?(items: ContextMenuItem[]): Promise<string | null>
   /** Pauses or resumes every agent; resolves to the new state. */
   setPaused?(paused: boolean): Promise<boolean>
   openCompanion?(): void
@@ -159,11 +149,9 @@ export interface DesktopBridge {
 }
 
 export interface ShellCommand {
-  command: 'go' | 'open' | 'newConversation' | 'newAgent' | 'toggleSidebar' | 'search' | 'stop' | 'history' | 'paused' | (string & {})
+  command: 'go' | 'open' | 'newConversation' | 'newIncognito' | 'notification' | 'stop' | 'history' | 'paused' | (string & {})
   arg?: unknown
 }
-
-export type ContextMenuItem = { id: string; label: string; enabled?: boolean } | { type: 'separator' }
 
 declare global {
   interface Window {

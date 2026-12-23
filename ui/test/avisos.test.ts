@@ -18,7 +18,6 @@ import {
   numericId,
   offers,
   onScreen,
-  placeOf,
   plain,
   readNotice,
   readTap,
@@ -79,7 +78,6 @@ test('a new device paired is said wherever she is: no place shows it by itself',
   const paired = notice({ agentId: null, conversationId: null, kind: 'connector', thread: 'device:dev_1', title: 'Nuevo dispositivo: iPhone', body: 'Si no fuiste tú, revócalo en Ajustes.' })
   for (const screen of [at('bitacora'), at('faro', chat1), elsewhere, at('bitacora', null, true)]) assert.equal(saysNotice(paired, moment({ screen })), 'line')
   assert.deepEqual(targetOf(paired), { kind: 'settings', level: 'iphone' })
-  assert.equal(placeOf(targetOf(paired)), 'ajustes')
 })
 
 test('nothing is added when what it points to is already on screen; it only counts as seen', () => {
@@ -303,13 +301,12 @@ test("a notice's words in the window are plain: one line, no marks that format o
 // ── Where a tap leads ────────────────────────────────────────────────────────────────────────────────────────
 
 test('every target is one of the two places, or Ajustes', () => {
-  assert.equal(placeOf(targetOf(notice())), 'faro')
   assert.deepEqual(targetOf(notice()), { kind: 'conversation', agentId: 'faro', conversationId: 'cnv_1' })
   assert.deepEqual(targetOf(notice({ conversationId: null })), { kind: 'conversation', agentId: 'faro' })
   assert.deepEqual(targetOf(notice({ thread: 'browser:cnv_1' })), { kind: 'conversation', agentId: 'faro', conversationId: 'cnv_1', live: true })
-  for (const kind of ['brief', 'digest']) assert.equal(placeOf(targetOf(notice({ kind }))), 'bitacora')
-  assert.equal(placeOf(targetOf(notice({ kind: 'connector' }))), 'ajustes')
-  assert.equal(placeOf(targetOf(notice({ agentId: null, conversationId: null }))), 'bitacora')
+  for (const kind of ['brief', 'digest']) assert.equal(targetOf(notice({ kind })).kind, 'today')
+  assert.equal(targetOf(notice({ kind: 'connector' })).kind, 'settings')
+  assert.equal(targetOf(notice({ agentId: null, conversationId: null })).kind, 'today')
 })
 
 test('a target from outside (a notification, the Mac, the schedule) is read, never trusted', () => {

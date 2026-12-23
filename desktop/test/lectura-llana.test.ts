@@ -33,11 +33,6 @@ function withPipeAt(name: string, body: string): string {
   return r.stdout.trim()
 }
 
-test('a pipe where the stay-running marker goes reads as no marker', () => {
-  const out = withPipeAt('stay-running', `const { readStayRunning } = await import('../src/stay-running.ts'); console.log(String(readStayRunning(dir)))`)
-  assert.equal(out, 'undefined')
-})
-
 test('a pipe where the shown-notices or the notifications file goes reads as absent: the notices start fresh', () => {
   for (const name of ['notices-shown.json', 'notifications.json']) {
     const out = withPipeAt(

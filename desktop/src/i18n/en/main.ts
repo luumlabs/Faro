@@ -108,8 +108,6 @@ export default {
   conMerchant: 'with {merchant}',
   enApp: 'in {app}',
   hastaMoneyCadaVez: 'up to {money} each time',
-  aceptar: 'OK',
-  cancelar: 'Cancel',
   secretosApartadosTitulo: 'Faro couldn’t open your secrets',
   secretosApartadosCuerpo: 'Your keys and the Vault were set aside because they couldn’t be decrypted. If the Keychain key comes back, Faro recovers them by itself when it opens; if not, you will need to enter them again.',
   secretosTemporalmente: 'I could not read Faro’s secrets temporarily ({code})',

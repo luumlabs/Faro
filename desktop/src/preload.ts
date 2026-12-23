@@ -64,7 +64,6 @@ contextBridge.exposeInMainWorld('faroDesktop', {
     repairPrivacyPane: (which: 'accessibility' | 'screen') => ipcRenderer.invoke('faro:repairPrivacyPane', which),
   }),
   onTailnet: (cb: (s: unknown) => void) => listen('faro:tailnet', cb),
-  confirm: (o: { title: string; message?: string; action: string }) => ipcRenderer.invoke('faro:confirm', o),
   ...(boot.managedByStore ? {} : {
     getLoginItem: () => ipcRenderer.invoke('faro:getLoginItem'),
     setLoginItem: (open: boolean) => ipcRenderer.invoke('faro:setLoginItem', open),

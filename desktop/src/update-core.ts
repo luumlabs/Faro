@@ -290,7 +290,6 @@ export interface FeedOptions {
   apiBase?: string
   /** https://github.com */
   webBase?: string
-  signal?: AbortSignal
   /** Longest one request may take (REQUEST_MS by default; short in the tests). */
   timeoutMs?: number
 }
@@ -354,8 +353,8 @@ const isRateLimited = (res: Response) => res.status === 429 || (res.status === 4
 /** How long one request to GitHub (the answer and its whole body) may take before it is given up as offline. */
 export const REQUEST_MS = 30_000
 
-/** A request in flight: its signal (the caller's and the deadline), and the deadline alone to tell which one fired. */
-const inFlight = new WeakMap<Response, { signal: AbortSignal; deadline: AbortSignal; caller?: AbortSignal }>()
+/** The deadline of each answer whose body is still to be read: it covers the request and the whole of its body. */
+const deadlines = new WeakMap<Response, AbortSignal>()
 
 /** Settles with `p`, or rejects as soon as `signal` aborts: a read or a wait that never answers cannot outlive it. */
 function until<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -369,14 +368,12 @@ function until<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
 
 async function get(o: FeedOptions, url: string, accept: string): Promise<Response> {
   const deadline = AbortSignal.timeout(o.timeoutMs ?? REQUEST_MS)
-  const signal = o.signal ? AbortSignal.any([o.signal, deadline]) : deadline
   try {
-    const res = await until(o.fetch(url, { headers: { 'User-Agent': o.userAgent, Accept: accept, 'X-GitHub-Api-Version': '2022-11-28' }, signal, redirect: 'follow' }), signal)
-    inFlight.set(res, { signal, deadline, caller: o.signal })
+    const res = await until(o.fetch(url, { headers: { 'User-Agent': o.userAgent, Accept: accept, 'X-GitHub-Api-Version': '2022-11-28' }, signal: deadline, redirect: 'follow' }), deadline)
+    deadlines.set(res, deadline)
     return res
   } catch (e) {
-    if (deadline.aborted && !o.signal?.aborted) throw new UpdateError('offline', 'Sin respuesta de GitHub: la petición tardó demasiado')
-    if ((e as Error)?.name === 'AbortError') throw e
+    if (deadline.aborted) throw new UpdateError('offline', 'Sin respuesta de GitHub: la petición tardó demasiado')
     throw new UpdateError('offline', `Sin conexión con GitHub: ${(e as Error)?.message ?? e}`)
   }
 }
@@ -387,17 +384,16 @@ export async function readCapped(res: Response, max: number): Promise<Buffer> {
   if (Number.isFinite(declared) && declared > max) throw new UpdateError('manifest', 'Respuesta demasiado grande')
   if (!res.body) return Buffer.alloc(0)
   const reader = res.body.getReader()
-  const live = inFlight.get(res)
+  const deadline = deadlines.get(res)
   const parts: Buffer[] = []
   let total = 0
   for (;;) {
     let chunk: ReadableStreamReadResult<Uint8Array>
     try {
-      chunk = await (live ? until(reader.read(), live.signal) : reader.read())
+      chunk = await (deadline ? until(reader.read(), deadline) : reader.read())
     } catch (e) {
       void reader.cancel().catch(() => undefined)
-      if (live?.deadline.aborted && !live.caller?.aborted) throw new UpdateError('offline', 'Sin respuesta de GitHub: la respuesta tardó demasiado')
-      if (live?.caller?.aborted) throw e
+      if (deadline?.aborted) throw new UpdateError('offline', 'Sin respuesta de GitHub: la respuesta tardó demasiado')
       throw new UpdateError('offline', `Se cortó la respuesta de GitHub: ${(e as Error)?.message ?? e}`)
     }
     const { done, value } = chunk

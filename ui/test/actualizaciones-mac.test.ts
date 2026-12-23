@@ -168,10 +168,9 @@ test('la portada de Ajustes, el menú de macOS y el toque del aviso llevan direc
   assert.deepEqual(readTarget({ kind: 'settings', section: 'connections' }), { kind: 'settings' })
   assert.deepEqual(readTap({ target: { kind: 'settings', level: 'mac' } }), { target: { kind: 'settings', level: 'mac' } })
 
-  // El menú «Buscar actualizaciones…» y el icono de la barra («settings:actualizaciones») abren «Esta Mac».
-  const shell = read('../src/api/shell.ts')
-  assert.match(shell, /target === 'settings:actualizaciones' \|\| target === 'settings:mac'\)\s*return 'mac'/)
-  assert.match(shell, /if \(to === 'settings'\) openSettings\(settingsLevelOf\(raw\)\)/)
+  // El menú «Buscar actualizaciones…» y el icono de la barra abren «Esta Mac».
+  assert.match(read('../../desktop/src/main.ts'), /function openUpdates\(check: boolean\) \{\n  toMain\('go', 'settings:mac'\)/)
+  assert.match(read('../src/api/shell.ts'), /arg === 'settings:mac'\) openSettings\('mac'\)/)
 
   // App.tsx admite el nivel 'mac' y permite saltar a él aunque Ajustes ya estuviera abierto.
   const app = read('../src/App.tsx')

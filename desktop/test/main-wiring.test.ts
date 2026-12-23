@@ -40,7 +40,7 @@ test('every IPC door of main.ts asks who is calling in its first lines', () => {
 })
 
 test('the doors that change Faro or the Mac take only the main window, the page doors may also take the panel', () => {
-  const mainWindowOnly = ['faro:decideStrong', 'faro:setAutonomyStrong', 'faro:deleteRulesStrong', 'faro:tailnetLogin', 'faro:tailnetLogout', 'faro:macAccess', 'faro:protectedSetup', 'faro:openPrivacyPane', 'faro:repairPrivacyPane', 'faro:confirm', 'faro:updates:check', 'faro:updates:install', 'faro:updates:rollback', 'faro:setLoginItem', 'faro:getLoginItem']
+  const mainWindowOnly = ['faro:decideStrong', 'faro:setAutonomyStrong', 'faro:deleteRulesStrong', 'faro:tailnetLogin', 'faro:tailnetLogout', 'faro:macAccess', 'faro:protectedSetup', 'faro:openPrivacyPane', 'faro:repairPrivacyPane', 'faro:updates:check', 'faro:updates:install', 'faro:updates:rollback', 'faro:setLoginItem', 'faro:getLoginItem']
   const byChannel = new Map(doors().map((d) => [d.channel, d.code.slice(0, 3).join('\n')]))
   for (const channel of mainWindowOnly) {
     const first = byChannel.get(channel)

@@ -142,7 +142,7 @@ test('one blend for the light, which tints by day and lights by night', () => {
 // ── Every word the two designs say, in both languages ────────────────────────────────────────────────────────────
 
 const WORDS: Record<string, string[]> = {
-  explorar: ['grafica', 'comoRecorrer', 'comoAcercar', 'elegido', 'nadaElegido', 'tramo', 'acercar', 'verTodo', 'dejarDeMirar'],
+  explorar: ['grafica', 'comoRecorrer', 'comoAcercar', 'nadaElegido', 'tramo', 'acercar', 'verTodo', 'dejarDeMirar'],
   visual: ['suma', 'cambio', 'media', 'total', 'acumulado', 'sinDato', 'hito', 'delTotal', 'deOrigen', 'soloSerie', 'todasLasSeries', 'categorias', 'puntos', 'resumenMaxMin', 'resumenDeA', 'resumenPartes', 'resumenFlujo', 'resumenIndicador', 'ordenarPor', 'copiarTabla', 'tablaCopiada', 'vDe', 'vA', 'vDelOrigen', 'vHito', 'notas', 'pantallaCompleta', 'irADiapositiva', 'diapositivaActual', 'laminas'],
   articulos: ['articulos', 'min', 'por', 'seAbreFuera', 'elegir', 'quitarDeLoElegido', 'leer', 'elegidos', 'elegidosVivo', 'hastaN', 'loElegido', 'loSeleccionado', 'preguntar', 'preguntarSobreEsto', 'preguntarSobreEste', 'comparar', 'resumir', 'dejarDeElegir', 'comparaEstos', 'resumeEste', 'resumeEstos', 'lector', 'cerrarLector', 'abrirEnLaWeb', 'abrirEnNavegador', 'copiarEnlace', 'letra', 'letraMayor', 'letraMenor', 'letraAl', 'enEstaPagina', 'quedan', 'citaDeFaro', 'loQueDiceFaro', 'trayendo', 'noPudeTraerlo', 'senalado', 'quitarSenalado', 'deLaRespuesta', 'listaFuentes', 'abrirFuentes', 'abrirLectorFuente', 'verEnTienda', 'miEleccion', 'desde', 'antes', 'precioEnLaTienda', 'estrellas', 'estrellasSolas', 'opiniones', 'diceLaTienda', 'diceSuPagina'],
 }

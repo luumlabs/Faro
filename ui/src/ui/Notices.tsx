@@ -88,19 +88,7 @@ const sameDay = (at: string) => new Date(at).toDateString() === new Date().toDat
  * `all`: the list is unfolded (the page holds it, because only what is drawn counts as seen: api/notifications.ts
  * useTold); `onAll` folds and unfolds it.
  */
-export function Told({
-  lines,
-  all = false,
-  onAll,
-  onDismiss = dismissNotice,
-  onDismissAll = dismissNotices,
-}: {
-  lines: (ToldLine & { id: string; at: string })[]
-  all?: boolean
-  onAll?: (all: boolean) => void
-  onDismiss?: (id: string) => void
-  onDismissAll?: (ids: string[]) => void
-}) {
+export function Told({ lines, all, onAll }: { lines: (ToldLine & { id: string; at: string })[]; all: boolean; onAll: (all: boolean) => void }) {
   if (!lines.length) return null
   const shown = toldShown(lines, all)
   return (
@@ -111,7 +99,7 @@ export function Told({
         </h2>
         {/* With several, one touch says she has seen them all. */}
         {lines.length > 2 && (
-          <button type="button" className="told-dismiss told-all" onClick={() => onDismissAll(lines.map((l) => l.id))}>
+          <button type="button" className="told-dismiss told-all" onClick={() => dismissNotices(lines.map((l) => l.id))}>
             <ControlArt name="picked" className="told-tick" />
             <span>{t('avisos.todoVisto')}</span>
           </button>
@@ -151,7 +139,7 @@ export function Told({
                 )
               })()}
               {/* A small drawn tick at the end of the line: the words are the line's, and «Todo visto» above says what it does. */}
-              <button type="button" className="told-dismiss" aria-label={`${t('avisos.marcarVisto')}: ${l.title}`} title={t('avisos.marcarVisto')} onClick={() => onDismiss(l.id)}>
+              <button type="button" className="told-dismiss" aria-label={`${t('avisos.marcarVisto')}: ${l.title}`} title={t('avisos.marcarVisto')} onClick={() => dismissNotice(l.id)}>
                 <ControlArt name="picked" className="told-tick" />
               </button>
             </div>
@@ -159,7 +147,7 @@ export function Told({
         ))}
       </ul>
       {lines.length > shown.length || (all && lines.length > TOLD_WHOLE) ? (
-        <button type="button" className="link bt-more" aria-expanded={all} onClick={() => onAll?.(!all)}>
+        <button type="button" className="link bt-more" aria-expanded={all} onClick={() => onAll(!all)}>
           {all ? t('ui.mostrarMenos') : t('ui.verTodo', { n: lines.length })}
         </button>
       ) : null}

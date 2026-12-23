@@ -425,7 +425,7 @@ function notices() {
     react: { useEffect: () => {}, useState: (v: unknown) => [v, () => {}] },
     '../ajustes/acts.ts': { setPaused: async () => {} },
     '../ajustes/doing.ts': { useAct: () => ({ run: async () => {} }) },
-    '../api/notifications.ts': { openTap: () => {} },
+    '../api/notifications.ts': { openTap: () => {}, dismissNotice: (id: string) => dismissed.push(id), dismissNotices: (ids: string[]) => sweeps.push(ids) },
     '../api/notices/rules.ts': rules,
     '../api/store.ts': { holdToasts: () => {}, useStore: () => false },
     '../art/ControlArt.tsx': { ControlArt: tick },
@@ -436,7 +436,7 @@ function notices() {
   })
   const line = (i: number, urgent = false) => ({ id: `ntf_${i}`, at: '', title: `Aviso ${i}`, body: '', urgent, tap: {} })
   // The page holds whether the list is unfolded (only what is drawn counts as seen): here, this variable.
-  const draw = (lines: unknown[]) => mod.Told({ lines, all: open, onAll: (next: boolean) => void (open = next), onDismiss: (id: string) => dismissed.push(id), onDismissAll: (ids: string[]) => sweeps.push(ids) })
+  const draw = (lines: unknown[]) => mod.Told({ lines, all: open, onAll: (next: boolean) => void (open = next) })
   return { mod, line, draw, dismissed, sweeps, tick }
 }
 

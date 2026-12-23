@@ -76,23 +76,6 @@ export function startShell() {
   for (const type of ['dragover', 'drop'] as const) window.addEventListener(type, (e) => e.preventDefault())
 }
 
-/** Where a destination of the Mac's menu (or a tapped notice) lands: one of the two places, or Ajustes. */
-function placeOf(target: string): Place | 'settings' {
-  if (target === 'faro') return 'faro'
-  if (target === 'settings' || target.startsWith('settings:')) return 'settings'
-  return 'bitacora'
-}
-
-/** Which page of Ajustes a `settings:…` menu command opens (`settings:actualizaciones` → «Esta Mac»). */
-export function settingsLevelOf(target: string): Level | undefined {
-  if (target === 'settings:actualizaciones' || target === 'settings:mac') return 'mac'
-  if (target === 'settings:modelo') return 'modelo'
-  if (target === 'settings:conexiones') return 'conexiones'
-  if (target === 'settings:iphone') return 'iphone'
-  if (target === 'settings:cofre') return 'cofre'
-  return undefined
-}
-
 /**
  * While the app is on screen: presence, the server's language, the Mac's menu commands and what the Mac's menus
  * need to know of the page. What the window shows, for the Mac's notices, and the number on the icon are told by
@@ -115,13 +98,12 @@ export function useShell(place: Place, go: (p: Place) => void, openSettings: (le
     return desktop.onCommand((c) => {
       const arg = c.arg as any
       switch (c.command) {
-        case 'go': {
-          const raw = String(arg ?? '')
-          const to = placeOf(raw)
-          if (to === 'settings') openSettings(settingsLevelOf(raw))
-          else go(to)
+        case 'go':
+          // One of the two places, Ajustes, or its page of this Mac (the updates and the permissions).
+          if (arg === 'settings') openSettings()
+          else if (arg === 'settings:mac') openSettings('mac')
+          else go(arg === 'faro' ? 'faro' : 'bitacora')
           break
-        }
         case 'open':
           if (arg?.agentId) requestConversation(arg.agentId, arg.conversationId ?? '', undefined, arg.moment)
           go('faro')

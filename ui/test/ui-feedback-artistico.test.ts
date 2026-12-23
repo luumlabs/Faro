@@ -776,7 +776,7 @@ test('Told renders Faro’s why reason and allows dismissing a notice without op
   })
   const tree = Told({
     lines: [{ ...line, id: 'ntf_1', at: '2026-11-22T10:00:00.000Z' }],
-    onDismiss: (id: string) => dismissed.push(id),
+    all: false,
   })
   assert.match(textOf(byClass(tree, 'told-why')[0]), /Me pediste avisarte si bajaba de 500 €/)
   byClass(tree, 'told-dismiss')[0].props.onClick()

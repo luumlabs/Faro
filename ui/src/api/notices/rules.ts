@@ -89,11 +89,6 @@ export const readNotices = (raw: unknown): Notice[] => (Array.isArray(raw) ? raw
 
 export { readTap, readTarget, targetOf, type Tap, type Target }
 
-/** The two places, and the sheet of Ajustes: where each target is. */
-export function placeOf(target: Target): Place | 'ajustes' {
-  return target.kind === 'conversation' ? 'faro' : target.kind === 'settings' ? 'ajustes' : 'bitacora'
-}
-
 export function tapOf(n: Notice): Tap {
   return { noticeId: n.id, ...(n.ask ? { askId: n.ask.id } : {}), target: targetOf(n) }
 }
