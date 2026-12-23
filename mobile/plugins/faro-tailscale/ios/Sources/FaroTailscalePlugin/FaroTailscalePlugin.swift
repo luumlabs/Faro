@@ -30,7 +30,7 @@ public class FaroTailscalePlugin: CAPPlugin, CAPBridgedPlugin {
         let relay = EventRelay()
         self.relay = relay
         // The app's one node (TailnetController.shared): a background refresh may already have started it.
-        self.controller = TailnetController.shared
+        self.controller = MainActor.assumeIsolated { TailnetController.shared }
         TailnetEvents.shared.set { event in relay.deliver(event) }
         super.init()
         relay.plugin = self

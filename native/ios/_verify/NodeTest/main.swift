@@ -27,9 +27,9 @@ private func wokeKind() -> Int32
         let stage = NodeBarrier.shared
         let first = StartOptions(hostname: "first", verbose: false)
         let second = StartOptions(hostname: "second", verbose: false)
-        let controller = TailnetController(emit: { _ in })
+        let controller = TailnetController(foregroundGate: ForegroundGate(initialForeground: true), emit: { _ in })
 
-        let slow = TailnetController(startTimeout: .milliseconds(600), emit: { _ in })
+        let slow = TailnetController(startTimeout: .milliseconds(600), foregroundGate: ForegroundGate(initialForeground: true), emit: { _ in })
         await stage.hold("up-first")
         let earliest = Task { try await slow.start(first) }
         await stage.waitForArrival("up-first")

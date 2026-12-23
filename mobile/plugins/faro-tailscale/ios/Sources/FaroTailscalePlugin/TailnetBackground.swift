@@ -12,7 +12,7 @@ public enum FaroTailnet {
     /// returns the loopback forwarder to host:port. Every connection to 127.0.0.1:`port` must send `secret` as the
     /// `_ft` query parameter of its first request line.
     public static func endpoint(hostname: String, host: String, port: UInt16, timeout: TimeInterval) async throws -> (port: UInt16, secret: String) {
-        let controller = TailnetController.shared
+        let controller = await TailnetController.shared
         let options = StartOptions(hostname: hostname, authKey: nil, controlURL: nil, verbose: false)
         let snap = try await firstOf(seconds: timeout) {
             try await controller.start(options)
@@ -53,10 +53,5 @@ public enum FaroTailnet {
                 if first() { cont.resume(throwing: error) }
             }
         }
-    }
-
-    /// Whether the node is running now (the forwarders move to fresh ports after a suspension; see connect()).
-    public static func running() async -> Bool {
-        await TailnetController.shared.current.state == .running
     }
 }

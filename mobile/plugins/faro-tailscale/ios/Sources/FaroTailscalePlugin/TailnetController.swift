@@ -279,8 +279,9 @@ private final class KeepLocalProbe: NSObject, URLSessionTaskDelegate {
 
 actor TailnetController {
     /// The app's one node: the web view's plugin and the app's own native code (FaroTailnet) share it, so a background
-    /// launch never starts a second node on the same state.
-    static let shared = TailnetController(emit: { TailnetEvents.shared.deliver($0) })
+    /// launch never starts a second node on the same state. Made on the main thread, which knows whether the app is in
+    /// front: made anywhere else it would have to ask that thread, which may be waiting for it to be made.
+    @MainActor static let shared = TailnetController(foregroundGate: ForegroundGate(initialForeground: ForegroundGate.appInFront), emit: { TailnetEvents.shared.deliver($0) })
 
     private let emit: @Sendable (ControllerEvent) -> Void
     private let log = Logger(subsystem: "faro.tailscale", category: "controller")
@@ -344,7 +345,7 @@ actor TailnetController {
     static let suspendGap: Duration = .milliseconds(2500)
     static let suspendWallGap: CFAbsoluteTime = 2.5
 
-    init(startTimeout: Duration = .seconds(60), signInPatience: Duration = .seconds(8), foregroundGate: ForegroundGate = ForegroundGate(), emit: @escaping @Sendable (ControllerEvent) -> Void) {
+    init(startTimeout: Duration = .seconds(60), signInPatience: Duration = .seconds(8), foregroundGate: ForegroundGate, emit: @escaping @Sendable (ControllerEvent) -> Void) {
         self.startTimeout = startTimeout
         self.signIn = SignInWatch(patience: signInPatience)
         self.foregroundGate = foregroundGate
