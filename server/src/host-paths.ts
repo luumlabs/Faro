@@ -36,6 +36,11 @@ export function defaultDataDir(platform = process.platform, env = process.env, h
   return target
 }
 
+/** The data of a Faro started by hand to work on it: the development app's own, beside the installed one's and never the same. */
+export function developmentDataDir(platform = process.platform, env = process.env, home = homedir()): string {
+  return join(dirname(defaultDataDir(platform, env, home)), 'Faro Dev')
+}
+
 // Resolve existing parents as well, since the final directory may be created on first start.
 function canonicalLocation(path: string): string {
   if (existsSync(path)) return realpathSync(path)

@@ -300,7 +300,12 @@ export class ServerProcess {
         this.startupDeadline(10 * 60_000)
       }
       if (m?.type === 'starting' && m.phase === 'services') this.startupDeadline()
-      if (m?.type === 'startup:error' && m.code === 'EADDRINUSE') startupError = new Error(t('server.puertoOcupado', { port: this.port }))
+      // What another try would only find again is said at once, with the way out.
+      if (m?.type === 'startup:error') {
+        if (m.code === 'EADDRINUSE') startupError = new Error(t('server.puertoOcupado', { port: this.port }))
+        if (m.code === 'EBUSY') startupError = new Error(t('server.anteriorSigueAbierto'))
+        if (m.code === 'ENOSPC') startupError = new Error(t('server.sinSitioEnElDisco'))
+      }
       if (m?.type === 'ready' && !this.up) {
         clearTimeout(this.startupTimer)
         this.readyAt = Date.now()

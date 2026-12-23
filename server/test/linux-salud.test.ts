@@ -33,7 +33,7 @@ test('a busy Linux port logs one localized line and exits with the status system
       process: { platform, env: { FARO_SERVER_ONLY: '1', FARO_DATA_DIR: '/fixture', FARO_PORT: port },
         umask() {}, on() {}, once() {}, exit: (status: number) => exits.push(status) },
       checkLocalSandbox: async () => { await Promise.resolve(); sandboxChecked = true; return true },
-      App: class { constructor() { assert.equal(sandboxChecked, platform === 'linux') } db = {} }, HeadlessBase: class {}, Auth: class {}, token: () => 'fixture', assertWorkRootApart() {},
+      App: class { constructor() { assert.equal(sandboxChecked, platform === 'linux') } db = {} }, HeadlessBase: class {}, Auth: class {}, token: () => 'fixture', assertWorkRootApart() {}, serverDataDir: () => '/fixture',
       createServer: () => listener, log: { error: (message: unknown) => errors.push(message) },
       say: (key: Key, params: Params) => sayIn(lang, key, params),
     })
@@ -65,7 +65,7 @@ test("an agents' work folder inside another base's stops the start before anythi
   const refused = new Error('FARO_WORK_DIR (/home/ana/Faro/Trabajo/servidor) is inside /home/ana/Faro/Trabajo')
   await assert.rejects(runInNewContext(source, {
     process: { platform: 'linux', env: { FARO_SERVER_ONLY: '1', FARO_DATA_DIR: '/fixture' }, umask() {}, on() {}, once() {}, exit() {} },
-    assertWorkRootApart() { throw refused },
+    assertWorkRootApart() { throw refused }, serverDataDir: () => '/fixture',
     App: class { constructor() { opened.push('App') } }, HeadlessBase: class { constructor() { opened.push('HeadlessBase') } },
     Auth: class {}, token: () => 'fixture', createServer: () => { opened.push('server') }, log: { error() {}, info() {} },
   }), (e: unknown) => e === refused)

@@ -3,6 +3,7 @@ export default {
   anteriorSigueAbierto: 'The previous Faro server is still running. No other server was started with the same data.',
   noRespondioATiempo: 'The Faro server did not respond in time.',
   puertoOcupado: 'Another program or another session on this Mac is using port {port}. Close that other copy of Faro or the program using the port, then try again.',
+  sinSitioEnElDisco: 'Faro couldn’t write to your Mac’s disk, almost always because it is full. Free up some space and try again. Your data is still there.',
   noEncontreNodeJs: 'I couldn’t find Node.js',
   elServidorDeFaroNoPudo: 'Faro’s server couldn’t start',
   losSecretosDeFaroNoEstan: 'Faro’s secrets aren’t available',
