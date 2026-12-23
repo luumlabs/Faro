@@ -6,7 +6,6 @@ import { transformSync } from 'esbuild'
 import * as policy from '../src/api/ask-policy.ts'
 import * as vaultChat from '../../shared/vault-chat.ts'
 import * as vaultReview from '../../shared/vault-edit-review.ts'
-import * as glyphs from '../../shared/agent-glyphs.ts'
 import * as words from '../src/words.ts'
 import { readVaultEditReview, vaultApplies } from '../../shared/vault-edit-review.ts'
 import es from '../src/i18n/es/index.ts'
@@ -90,7 +89,6 @@ function asksModule(server: { ask: any; answered?: any; posted: { path: string; 
     './drafts': { blockedConversations: () => [], setBlockedConversations: () => {} },
     '../../../shared/vault-chat.ts': vaultChat,
     '../../../shared/vault-edit-review.ts': vaultReview,
-    '../../../shared/agent-glyphs.ts': glyphs,
     '../words': words,
   }
   runInNewContext(code, { module, exports: module.exports, require: (name: string) => deps[name] ?? {}, URLSearchParams, Date, JSON, console })

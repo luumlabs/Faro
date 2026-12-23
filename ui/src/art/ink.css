@@ -88,8 +88,8 @@
   }
 }
 
-/* A lighthouse prints in place, including its navigation and model-picker stamps. */
-:root:not([data-still]) :is(.mk[data-mark='lighthouse'] > svg, .setting-art:has(.beacon)) {
+/* A lighthouse prints in place. */
+:root:not([data-still]) .setting-art:has(.beacon) {
   animation: none;
 }
 .place[aria-current='page'] .place-beacon { transform: none; }

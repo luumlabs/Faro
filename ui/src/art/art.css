@@ -304,7 +304,7 @@
  */
 .beacon-beams {
   --beam-strength: 0.5;
-  opacity: calc(var(--beam-strength) * var(--beam-intensity, 1));
+  opacity: var(--beam-strength);
 }
 .beacon-halo {
   opacity: 0.5;
