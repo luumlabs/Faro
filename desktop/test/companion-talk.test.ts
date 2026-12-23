@@ -192,7 +192,11 @@ test('a yes or a no answers what she has in front of her, and is a request like 
   assert.equal(sight().on, false, 'written too')
   assert.deepEqual(f.said(), ['Vale.', '¿Para qué quieres verla?'])
 
-  talk.asks = { approval: 'apr_1', yes: 'Sí, envíalo' }
+  talk.asks = { approval: 'apr_1', words: ['Enviar el correo a Marta', 'Sí, envíalo'] }
+  // She reads it before she answers: it is asked still, and there is nothing in that for Faro.
+  await say('Espera.')
+  await came(() => events.at(-1) && 'hearing' in events.at(-1)! && !(events.at(-1) as { hearing: boolean }).hearing)
+  assert.equal(f.said().length, 2)
   await talk.say('Sí, mándalo')
   await talk.say('Pero cambia el saludo')
   talk.asks = undefined

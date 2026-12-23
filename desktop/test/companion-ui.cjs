@@ -270,7 +270,7 @@ async function run() {
   emit({ type: 'approval.created', approval: next })
   await until('its answers can be pressed', () => js('!!document.querySelector(".os-word[data-main]:enabled")'))
   await until('and said', () => last('asks')?.approval === 'ap1')
-  assert.equal(last('asks').yes, 'Yes, send it')
+  assert.deepEqual(last('asks').words, ['Send an email to Marta', 'Yes, send it'])
   tell({ hearing: true })
   tell({ hearing: false })
   await says('Send an email to Marta')

@@ -241,25 +241,35 @@ test('words say whether a sentence is finished, whether anything was said, and w
   for (const text of ['Abre el correo de Marta', 'Enséñame dónde', 'si', 'ábrelo']) assert.equal(standing(text), undefined, text)
   for (const text of ['Mm.', 'eeeh', 'Uh…', '…', '']) assert.ok(nothingSaid(text), text)
   for (const text of ['Ajá.', 'Vale, Faro.', 'Sí, sí', 'uh-huh', 'Perfecto.', 'sigue']) assert.ok(onlyNod(text), text)
-  for (const text of ['Para.', '¡Para, para!', 'Faro, para.', 'stop it', 'Déjalo.']) assert.ok(asksToStop(text), text)
-  for (const text of ['No, la otra', 'Para abrir el correo', 'stop the music in the other window', 'Sí, pero la otra']) {
+  for (const text of ['Para.', '¡Para, para!', 'Faro, para.', 'Para, por favor', '¡No, no, para ya!', 'Vale, para.', 'Espera, para', 'stop it', 'OK, stop', 'Déjalo.', 'Nada, déjalo']) assert.ok(asksToStop(text), text)
+  for (const text of ['No, la otra', 'Para abrir el correo', 'Para ahora', 'Para nada', 'No pares', 'Don’t stop', 'stop the music in the other window', 'Cancela la cita', 'Sí, pero la otra']) {
     assert.ok(!onlyNod(text) && !asksToStop(text) && !nothingSaid(text), text)
   }
+  assert.ok(asksToStop('Para, por favor', true) && !asksToStop('No, déjalo', true), 'with nothing under way')
 })
 
-test('a yes or a no is all of what she says, in her words or in those of the button', () => {
-  const yes = (button: string, ...said: string[]) => { for (const text of said) assert.equal(yesOrNo(text, button), true, text) }
-  const no = (button: string, ...said: string[]) => { for (const text of said) assert.equal(yesOrNo(text, button), false, text) }
-  const neither = (button: string, ...said: string[]) => { for (const text of said) assert.equal(yesOrNo(text, button), undefined, text) }
-  yes('', 'Sí.', 'Claro que sí', 'Vale, sí, adelante', 'Venga, dale', 'Sí, por favor', 'Hazlo ya', 'Oye, Faro, sí', 'Yes, please.', 'Sure, go ahead')
-  no('', 'No, gracias.', 'Ahora no', 'Mejor no', 'Claro que no', 'No lo hagas', 'Not now', 'Don’t', 'No, don\'t do it')
-  neither('', 'Gracias', '¿Sí?', 'Vale, no', 'Envíalo', 'Sí, y abre el correo', 'No lo entiendo', 'Por favor', '')
-  yes('Sí, envíalo', 'Sí, envíalo.', 'Envíalo', 'Vale, mándaselo ya', 'Sí, sí, mándalo')
-  no('Sí, envíalo', 'No lo envíes', 'No, no se lo mandes')
-  neither('Sí, envíalo', 'Sí, mándalo a Luis', 'Sí, pero cambia el saludo', 'Guárdalo', '¿Envíalo?')
-  yes('Sí, páralo', 'Páralo')
-  neither('Sí, páralo', 'Para')
-  yes('Sí, entra', 'Sí, entra')
-  yes('Yes, send it', 'Send it, please')
-  no('Yes, send it', 'No, don’t send it')
+test('a yes or a no is all of what she says, in her words or in those of what she is asked', () => {
+  const answers = (asked: string[], expected: ReturnType<typeof yesOrNo>, ...said: string[]) => { for (const text of said) assert.equal(yesOrNo(text, asked), expected, text) }
+  answers([], true, 'Sí.', 'Claro que sí', 'Vale, sí, adelante', 'Venga, dale', 'Sí, por favor', 'Hazlo ya', 'Ahora sí', 'Oye, Faro, sí', 'Perfecto, gracias', 'Está bien', 'Yes, please.', 'Sure, go ahead', 'Sounds good')
+  answers([], false, 'No, gracias.', 'Ahora no', 'Mejor no', 'Claro que no', 'Para nada', 'No lo hagas', 'Déjalo', 'Nada, déjalo', 'Not now', 'Don’t', 'No, don\'t do it', 'Never mind')
+  answers([], undefined, 'Gracias', '¿Sí?', 'Vale, no', 'No, está bien', 'Envíalo', 'Sí, y abre el correo', 'No lo entiendo', 'Para', 'Por favor', '')
+
+  const mail = ['Enviar el correo a Marta', 'Sí, envíalo'], close = ['Cerrar la ventana en Safari', 'Sí, hazlo'], english = ['Send the email to Marta', 'Yes, send it']
+  answers(mail, true, 'Sí, envíalo.', 'Envíalo', 'Vale, mándaselo ya', 'Perfecto, mándalo')
+  answers(mail, false, 'No lo envíes', 'No, no se lo mandes')
+  answers(mail, undefined, 'Sí, mándalo a Luis', 'Sí, pero cambia el saludo', 'Guárdalo', '¿Envíalo?')
+  answers(close, true, 'Ciérrala', 'Sí, ciérrala')
+  answers(close, false, 'No la cierres')
+  answers(english, true, 'Send it, please', 'OK, send it')
+  answers(english, false, 'No, don’t send it')
+  answers(['Pagar 12 €', 'Sí, págalo'], false, 'No lo pagues')
+  answers(['Mover tres archivos', 'Sí, hazlo'], true, 'Muévelos')
+  // The same words would be to do it and to leave it.
+  answers(['Cancelar la cita', 'Sí, hazlo'], undefined, 'Cancélalo')
+  answers(['Cancelar la cita', 'Sí, hazlo'], true, 'Sí, cancélala')
+  answers(['…', ''], undefined, 'Luis', '')
+
+  answers(mail, 'wait', 'Espera.', 'Un momento, por favor', 'Vale, un segundo', 'No, espera', 'A ver…', 'Hold on')
+  answers(mail, true, 'A ver… sí')
+  answers(mail, false, 'Espera, no')
 })

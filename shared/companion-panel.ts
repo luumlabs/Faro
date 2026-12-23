@@ -33,8 +33,8 @@ export type PanelEvent = TalkEvent
   /** The shortcut she chose belongs to another app. */
   | { occupied: true }
 
-/** `yes`: what the button for it says, which is also what she may say. */
-export type Asked = 'eyes' | { approval: string; yes: string }
+/** `words`: how the glass asks it and what its button says, which she may say back. */
+export type Asked = 'eyes' | { approval: string; words: string[] }
 
 /** What the page asks for: what it sends, and what comes back. */
 export interface PanelCommands {

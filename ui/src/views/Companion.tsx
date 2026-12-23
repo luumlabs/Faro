@@ -346,7 +346,7 @@ export function Companion() {
   if (!p.hearing && front !== asking) setFront(asking)
   const legible = useLater(KEYS_ARM_MS, front)
   useEffect(() => {
-    if (!p.hearing) void command('asks', !legible ? undefined : card ? { approval: card.id, yes: yesWords(card) } : front === 'eyes' ? front : undefined)
+    if (!p.hearing) void command('asks', !legible ? undefined : card ? { approval: card.id, words: [card.title, yesWords(card)] } : front === 'eyes' ? front : undefined)
   }, [p.hearing, legible, front])
 
   // ── Its voice ──

@@ -343,7 +343,7 @@ export class CompanionWindow {
       case 'mute': return talk.mute()
       case 'typing': return talk.busy(data === true)
       case 'telling': return void (talk.telling = data === true)
-      case 'asks': return void (talk.asks = data === 'eyes' ? data : typeof data?.approval === 'string' ? { approval: data.approval, yes: String(data.yes) } : undefined)
+      case 'asks': return void (talk.asks = data === 'eyes' ? data : typeof data?.approval === 'string' ? { approval: data.approval, words: data.words.map(String) } : undefined)
       case 'say':
         if (typeof data !== 'string' || !data.trim() || data.length > 8000) throw new Error('companion_invalid_words')
         // Faro may need her app's keyboard for it.

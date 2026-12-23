@@ -180,7 +180,8 @@ export function sayPanel(app: App, body: Record<string, unknown>) {
   if (decided) return decided
   const running = app.runtime.isRunning(panel.chat)
   if (!text || (running && onlyNod(text))) return { ...state(app, panel), sent: false }
-  if (asksToStop(text)) return { ...stopPanel(app, body), sent: false }
+  const idle = !running && !panel.guide && !app.db.get("SELECT 1 FROM approvals WHERE conversation_id = ? AND status = 'pending'", panel.chat)
+  if (asksToStop(text, idle)) return { ...stopPanel(app, body), sent: false }
   // What a page or an app of this chat waits for goes to its field, as from the chat itself: the model never reads it.
   const code = panel.born ? chatCode(panel.chat, text) : undefined
   if (code) {

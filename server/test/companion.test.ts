@@ -316,12 +316,22 @@ test('«para» stops without a model, an «ajá» while it works changes nothing
   await until(() => f.requests.length === 1)
   assert.equal((await f.panel.say('Ajá')).sent, false)
   assert.equal(f.requests[0]!.signal!.aborted, false)
-  assert.equal((await f.panel.say('Para, Faro.')).stopped, true)
+  assert.equal((await f.panel.say('Para, por favor.')).stopped, true)
   await f.panel.done()
   assert.equal(f.requests[0]!.signal!.aborted, true)
   assert.equal(f.requests.length, 1)
-  // With nothing under way «vale» answers something: it is read.
-  assert.equal((await f.panel.say('Vale')).sent, true)
+  // With nothing under way there is nothing to stop, and «vale» or «cancela» answer something: they are read.
+  assert.equal((await f.panel.say('Para')).sent, false)
+  for (const [i, words] of ['Vale', 'Cancela'].entries()) {
+    assert.equal((await f.panel.say(words)).sent, true)
+    await f.panel.done()
+    assert.equal(f.requests.length, i + 2)
+  }
+  // While it works, «cancela» is to stop.
+  f.script.push(pending)
+  await f.panel.say('Resúmela otra vez')
+  await until(() => f.requests.length === 4)
+  assert.equal((await f.panel.say('No, cancela')).stopped, true)
   await f.panel.done()
 })
 

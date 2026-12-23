@@ -162,15 +162,16 @@ export class CompanionTalk {
 
   /** Her words, whole. They reach a Faro at work as a correction, or answer what it asks her. */
   say(text: string, bySpeaking = false): Promise<unknown> {
-    const { asks } = this, yes = asks && yesOrNo(text, asks === 'eyes' ? '' : asks.yes)
-    this.asks = undefined
-    if (asks === 'eyes' && yes !== undefined) {
+    const { asks } = this, yes = asks && yesOrNo(text, asks === 'eyes' ? [] : asks.words)
+    const waits = yes === 'wait' && bySpeaking, sees = asks === 'eyes' && typeof yes === 'boolean'
+    if (!waits) this.asks = undefined
+    if (waits || sees) {
       this.quiet()
-      this.eyes.look(yes)
+      if (sees) this.eyes.look(yes)
       this.host.emit({ hearing: false })
       return this.tail
     }
-    const answers = asks !== 'eyes' && yes !== undefined ? { approval: asks!.approval, yes } : undefined
+    const answers = asks !== 'eyes' && typeof yes === 'boolean' ? { approval: asks!.approval, yes } : undefined
     const id = randomUUID(), n = next(), stops = this.stops
     clearInterval(this.speaking)
     this.told = -Infinity
