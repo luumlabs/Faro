@@ -6,6 +6,7 @@ import { EFFECTS, type Effect } from '../tools/effects.ts'
 import { isPress, menuTitle } from '../tools/mac-names.ts'
 import { ToolError, type Tool, type ToolContext } from '../tools/types.ts'
 import { language, say } from '../i18n/index.ts'
+import { sha256 } from '../util.ts'
 
 /*
  * What the server checks about a step on a page or in an app, on top of what the agent declares (docs/profundidad/
@@ -705,6 +706,19 @@ export function repeatKey(conversationId: string, action: Action, address = ''):
   const d = action.details ?? {}
   const what = d.Elemento ?? d.Paso ?? d.Pasos ?? action.title
   return JSON.stringify([conversationId, action.tool.startsWith('mac_') ? 'mac' : 'web', normalizeDomain(action.domain) ?? action.app ?? '', what, d.Campo ?? '', d.Texto ?? '', address])
+}
+
+/**
+ * What a step left done outside Faro, as one mark that is the same from whichever conversation it is done: who was
+ * written to, the very call of a connector, or what was done and where. None for a step that only serves the work
+ * around it (a click, a command, a file).
+ */
+export function doneMark(action: Action): string | undefined {
+  const what = action.recipient ? action.recipient.toLowerCase()
+    : action.category === 'mcp' ? action.mcpReplay
+    : ['apps', 'messages', 'payments'].includes(action.category) || ['enviar', 'borrar', 'pagar'].includes(action.effect ?? '') ? [normalizeDomain(action.domain) ?? action.app ?? '', fold(action.title)]
+    : undefined
+  return what && sha256(JSON.stringify([action.tool, what])).slice(0, 16)
 }
 
 /** A control a click or an arrow key changes: a box, a radio, a switch, an option of a list, a slider. */

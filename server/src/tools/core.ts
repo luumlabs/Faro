@@ -15,6 +15,7 @@ import type { Agent } from '../agents/agents.ts'
 import { language, say } from '../i18n/index.ts'
 import { currentHumanInstruction } from '../services/payment-trust.ts'
 import { activeOrder } from './request-scope.ts'
+import { alikeTask } from '../agents/at-work.ts'
 import { localHour, sleep, spanWords } from '../util.ts'
 import { EVERY_MINUTES, MAX_PAUSES, readRhythm, REST_MINUTES, rhythmFacts, rhythmFrom, setRhythm, writeRhythm, type WorkRhythm } from '../agents/work-rhythm.ts'
 import { clipTitle, fromIncognito, memoryTools } from './memory.ts'
@@ -243,7 +244,8 @@ const taskSchedule = defineTool<{ title: string; instructions: string; when?: st
     if ('content' in task) return task
     ctx.app.activity.add(ctx.agent.id, 'task', say('core.programoTitle', { title: task.title }), { taskId: task.id })
     const looks = seen ? ` Ahora mismo el comando muestra ${seen.length} ${seen.length === 1 ? 'línea' : 'líneas'}: eso ya está visto, y te despierto cuando salga otra.` : ''
-    return { content: `Listo: "${task.title}" (${describeSchedule(schedule)}), id ${task.id}.${looks} ${TOLD_AS} Lo que quedó: «${readBack(schedule, task.title, reminder, notify, here)}»` }
+    const alike = alikeTask(ctx.app, { conversationId: ctx.conversationId, agentId: ctx.agent.id, tainted: ctx.tainted }, task)
+    return { content: `Listo: "${task.title}" (${describeSchedule(schedule)}), id ${task.id}.${looks}${alike ? ` ${alike}` : ''} ${TOLD_AS} Lo que quedó: «${readBack(schedule, task.title, reminder, notify, here)}»` }
   },
 })
 

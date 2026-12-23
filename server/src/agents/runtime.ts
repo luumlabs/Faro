@@ -10,7 +10,7 @@ import { herWord } from '../../../shared/her-words.ts'
 import type { Agent } from './agents.ts'
 import { answerFile, publicMessage, type Conversation, type Message, type StoredImage } from './conversations.ts'
 import { inViewRoom } from './in-view.ts'
-import { clockLine, workingBeside, type Working } from './at-work.ts'
+import { clockLine, doneElsewhere, workingBeside, type Working } from './at-work.ts'
 import { readRhythm, rhythmFacts, rhythmStep, writeRhythm } from './work-rhythm.ts'
 import type { StoredFile } from '../services/attachments.ts'
 import { refsTaint, storedRefs } from '../services/refs.ts'
@@ -62,7 +62,7 @@ import { answered as providerAnswered, backToHers, owedLine, reliefFor, standIn,
 import { isOnThisComputer, staysOnMac } from '../services/side-providers.ts'
 import { carriesSecret, withoutSecretArgs } from '../tools/secret-args.ts'
 import { codeLeaves } from '../tools/whole-mac.ts'
-import { batchTitle, changesOutside, declaredEffect, editsForm, guardScreenStep, pageState, purposeOf, repeatKey, REPEAT_WINDOW_MS, samePage, SAYS_REPEAT, stepScope, substance, usesRefs, type PageState } from './step-guards.ts'
+import { batchTitle, changesOutside, declaredEffect, doneMark, editsForm, guardScreenStep, pageState, purposeOf, repeatKey, REPEAT_WINDOW_MS, samePage, SAYS_REPEAT, stepScope, substance, usesRefs, type PageState } from './step-guards.ts'
 import { fewWords } from './few-words.ts'
 import { parseToolArgs } from '../tools/args.ts'
 import { companionMacTools, forgetCompanionSession, forgetCompanionView, macContextLine, tidyMac } from '../tools/computer.ts'
@@ -3749,7 +3749,7 @@ export class Runtime {
     stepProgress?.onStart(action.title, activity)
     const toolBegan = performance.now()
     try {
-      const result = await Promise.race([
+      let result = await Promise.race([
         // Activity rows written by the tool know their conversation (an incognito one keeps them out of the Bitácora).
         activityScope.run({ conversationId: ctx.conversationId }, () => tool.run(args, { ...ctx, signal: child.signal, grant, action })),
         new Promise<never>((_, reject) => {
@@ -3762,7 +3762,12 @@ export class Runtime {
       const ok = !result.outcome && !/^Error\b/.test(result.content)
       // Whether it went is unknown (an app that hung on the send): the row says so, and Hoy never tells it as done.
       // Refused before anything was sent (effect «none»): there is nothing to tell as done.
-      if (outside && !(result.outcome === 'blocked' && result.effect === 'none')) app.activity.add(ctx.agent.id, 'action', action.title, { tool: tool.name, approval: grant?.approvalId, rule: grant?.ruleId, conversationId: ctx.conversationId, ...(result.outcome === 'unverified' ? { uncertain: true } : {}) })
+      if (outside && !(result.outcome === 'blocked' && result.effect === 'none')) {
+        const mark = doneMark(action)
+        const before = mark && safelyRead(() => doneElsewhere(app, { conversationId: ctx.conversationId, agentId: ctx.agent.id, tainted: ctx.tainted }, mark))
+        app.activity.add(ctx.agent.id, 'action', action.title, { tool: tool.name, approval: grant?.approvalId, rule: grant?.ruleId, conversationId: ctx.conversationId, ...(mark ? { mark } : {}), ...(result.outcome === 'unverified' ? { uncertain: true } : {}) })
+        if (before) result = { ...result, content: `${result.content}\n\n${before}` }
+      }
       if (!ok && !result.outcome) {
         if (grant?.approvalId || track.personal) track.failed()
       } else this.failing.delete(track.retryKey)
@@ -3812,7 +3817,7 @@ export class Runtime {
         : uncertain && (tool.group === 'browser' || tool.group === 'mcp') ? repeatKey(ctx.conversationId, action) : undefined
       if (key) this.sent.set(key, { at: Date.now(), title: action.title, uncertain: true, ...(timedOut ? { onceOnly: true } : {}) })
       // Told in the Bitácora as an 'unverified' result is (above): maybe done, never as done.
-      if (outside && timedOut) safely(() => app.activity.add(ctx.agent.id, 'action', action.title, { tool: tool.name, approval: grant?.approvalId, rule: grant?.ruleId, conversationId: ctx.conversationId, uncertain: true }))
+      if (outside && timedOut) safely(() => app.activity.add(ctx.agent.id, 'action', action.title, { tool: tool.name, approval: grant?.approvalId, rule: grant?.ruleId, conversationId: ctx.conversationId, mark: doneMark(action), uncertain: true }))
       const refused = `Error: ${e?.message ?? e}${uncertain ? '\nNo sé si el cambio llegó a hacerse. Comprueba el estado antes de repetirlo o usar otra vía.' : ''}`
       // A reference that went away half-way through comes with the page as it is now (tools/browser.ts).
       const shown = tool.group === 'browser' ? await withPageNow(ctx, refused).catch(() => refused) : refused

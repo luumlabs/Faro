@@ -425,7 +425,7 @@ function removedAtFor(db: Db, what: string, at: Date): string | undefined {
 }
 
 /** Same thing: most key words of one (at least two) are in the other. */
-const sameThing = (a: string, b: string) => {
+export const sameThing = (a: string, b: string) => {
   const x = terms(a)
   const y = terms(b)
   return x.length >= 2 && y.length >= 2 && Math.max(containedIn(x, y), containedIn(y, x)) >= 0.5
