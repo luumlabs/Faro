@@ -323,7 +323,7 @@ function forHer(app: App, s: Pick<Source, 'id' | 'okAt'>): { name: string; who?:
   if (kind === 'watch') {
     const task = app.tasks.find(ref)
     if (!task || !isHers(task)) return undefined
-    return { name: !task.incognito && visibleTaskTitle(app, task) ? `«${task.title}»` : say('notices.unaVigilancia'), tainted: task.tainted }
+    return { name: !task.incognito && visibleTaskTitle(app, task) ? say('runtime.entreComillas', { title: task.title }) : say('notices.unaVigilancia'), tainted: task.tainted }
   }
   if (!s.okAt) return undefined
   if (kind === 'mail') return { name: say('notices.tuCorreo'), who: 'Mail' }

@@ -117,7 +117,7 @@ test('one that keeps failing is told once, goes on trying, and says so when its 
   assert.ok(model.runs - runs <= 3, 'each time further apart')
   assert.equal(status(check.id), 'skipped')
   assert.deepEqual(notices().map((n) => [n.title, n.live]), [['Todavía no he podido mirar lo que te dije', false], ['No pude mirar lo que te dije', true]])
-  assert.equal(notices()[1]!.body, '«Si ya salió el pedido», anteayer a las 12:30.'.replace('anteayer', 'el miércoles'))
+  assert.equal(notices()[1]!.body, '«Si ya salió el pedido», el miércoles a las 12:30.')
   // And the chat where it was promised knows it.
   assert.match(ownWork(app, chat.id, agent.id).lines.join('\n'), /no llegaste a mirar «Si ya salió el pedido» → pasó su momento/)
 })

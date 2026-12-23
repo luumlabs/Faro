@@ -581,5 +581,5 @@ test('it is said in her language', async (t) => {
   await go(HOUR)
   app.db.setSetting('capabilities.disabled', ['shell'])
   await go(20 * MINUTE)
-  assert.deepEqual(notices().map(({ title, body }) => [title, body]), [['I can’t check «Flight to Lisbon»', 'The terminal is turned off in Settings. I’ll tell you when I can again.']])
+  assert.deepEqual(notices().map(({ title, body }) => [title, body]), [['I can’t check “Flight to Lisbon”', 'The terminal is turned off in Settings. I’ll tell you when I can again.']])
 })
