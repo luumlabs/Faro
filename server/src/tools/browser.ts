@@ -709,9 +709,10 @@ export function snapshotText(raw: Snapshot, fullText = false, conversationId?: s
 /**
  * How the desktop ends a refusal that sends the agent to read the page again (desktop/src/agent-browser.ts): a
  * reference that names nothing now, an element the page does not let be pressed yet, a frame or a file field that
- * went away. Not the ones with no page to read (closed, or in her hands).
+ * went away. Some are said in the app's language (desktop/src/i18n). Not the ones with no page to read (closed, or in
+ * the person's hands).
  */
-const READ_AGAIN = / Léela otra vez con browser_snapshot(?: y usa las referencias nuevas)?\.|; vuelve a leer la página/
+const READ_AGAIN = / (?:Léela otra vez con|Read the page again with) browser_snapshot(?: y usa las referencias nuevas)?\.|; vuelve a leer la página/
 const NO_PAGE = /No hay una página abierta|tiene el control de este navegador/
 
 /**

@@ -67,6 +67,12 @@ test('a reference that is gone comes with the page as it is now: one step, not t
   for (const went of ['Error: El marco de e7 ya no existe; vuelve a leer la página', 'Error: El campo de archivo desapareció; vuelve a leer la página', 'Error: No encuentro e3; vuelve a leer la página']) {
     assert.match(await withPageNow(ctx, went), /^Error: [^\n;]+\.\n\nEsta es la página ahora, con sus referencias nuevas:\n\nAhora en: Carrito/, went)
   }
+  // And the ones the desktop says in the app's language, in both.
+  for (const lang of ['es', 'en']) for (const key of ['typingAway', 'typeDisabled']) {
+    const words = readFileSync(new URL(`../../desktop/src/i18n/${lang}/agentBrowser.ts`, import.meta.url), 'utf8')
+    const said = words.split(`  ${key}: '`)[1]!.split("',\n")[0]!
+    assert.match(await withPageNow(ctx, `Error: ${said}`), /^Error: (?:(?!browser_snapshot)[^\n])+\.\n\nEsta es la página ahora, con sus referencias nuevas:\n\nAhora en: Carrito/, said)
+  }
   // Any other refusal is as it was (also the ones with no page to read); so is this one when the page cannot be read.
   for (const other of [
     'Error: La página cambió desde que se aprobó; vuelve a leerla',
