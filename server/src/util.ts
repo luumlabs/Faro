@@ -161,9 +161,9 @@ function capped(a: unknown): unknown {
 }
 
 export const log = {
-  info: (...args: unknown[]) => console.log('[faro]', ...args.map(capped)),
-  warn: (...args: unknown[]) => console.warn('[faro]', ...args.map(capped)),
-  error: (...args: unknown[]) => console.error('[faro]', ...args.map(capped)),
+  info: (...args: unknown[]) => console.log('[faro]', now(), ...args.map(capped)),
+  warn: (...args: unknown[]) => console.warn('[faro]', now(), ...args.map(capped)),
+  error: (...args: unknown[]) => console.error('[faro]', now(), ...args.map(capped)),
 }
 
 /** Environment for child processes: never pass Faro's own secrets (tokens) down. */

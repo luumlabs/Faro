@@ -21,7 +21,7 @@ Android's app has a plugin of the same name and contract (`FaroTailscalePlugin.j
 | `ForegroundGate.swift` | What holds everything back while the node is being told it woke |
 | `LoopbackForwarder.swift` | `NWListener` on 127.0.0.1 + bidirectional piping (Foundation/Network only) |
 | `TailnetBackground.swift` | The way to the base for the app's own native code, with no WebView |
-| `TailnetJournal.swift` | Local state transitions, elapsed milliseconds and numeric results in `Library/Caches/Faro/tailnet-timing.log`. The file resets at 512 KiB. Initialization removes the two legacy raw logs from this cache. |
+| `TailnetJournal.swift` | Local state transitions, elapsed milliseconds and numeric results, a dated line for each, in `Library/Caches/Faro/tailnet-timing.log`. The file resets at 512 KiB. Initialization removes the two legacy raw logs from this cache. |
 | `ui/src/api/platform.ts` | The page's side: the interface and `registerPlugin('FaroTailscale')` |
 | `ios/Frameworks/TailscaleKit.xcframework` | A link to `native/ios/Frameworks`: iOS device arm64 + iOS Simulator arm64, built by `native/ios/build-tailscalekit.sh` |
 

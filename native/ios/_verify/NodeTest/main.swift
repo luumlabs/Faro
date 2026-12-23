@@ -303,8 +303,16 @@ private func wokeKind() -> Int32
         journal.mark("done")
         let log = try Data(contentsOf: current)
         precondition(log.count <= 512 * 1024 && log.suffix(5) == Data("done\n".utf8))
+        try FileManager.default.removeItem(at: current)
+        TailnetJournal(directory: dir).mark("front away 5 ms")
+        let lines = try String(contentsOf: current, encoding: .utf8).split(separator: "\n").map { $0.components(separatedBy: " faro: ") }
+        precondition(lines.map(\.last) == ["launch", "front away 5 ms"])
+        for line in lines {
+            let at = try Date(line[0], strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+            precondition(abs(at.timeIntervalSinceNow) < 5, "A line of the journal does not say when it was")
+        }
         precondition(FaroLogSink(verbose: true).logFileHandle == -1 && FaroLogSink(verbose: false).logFileHandle == -1)
-        print("PASS journal: bounded timings, retired raw caches, no writes through links")
+        print("PASS journal: dated and bounded timings, retired raw caches, no writes through links")
     }
 
     private static func exerciseLongWake(first: StartOptions, second: StartOptions) async throws {

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { resumedLine, unsentLine } from '../src/api/ws.ts'
+import { log } from '../src/util.ts'
 
 /*
  * An app back from a suspension tells the Mac how long coming back took (ui/src/api/client.ts «resumed»): the log is
@@ -61,4 +62,13 @@ test('what a device says of a message that did not go is not trusted either: bou
   assert.equal(unsentLine(phone, { ms: 'Llama al fontanero', tries: Number.NaN, why: 'l\n[faro] turn failed' }), 'unsent dev_abc: after 0 ms, 0 tries, why ?')
   assert.equal(unsentLine(phone, { ms: 1e15, tries: 1e9, why: 'x' }), 'unsent dev_abc: after 3600000 ms, 99 tries, why ?')
   assert.equal(unsentLine(phone, null), 'unsent dev_abc: after 0 ms, 0 tries, why ?')
+})
+
+test('each line of the log says when, like those of the phone’s own journal: a slow return is found by its hour', (t) => {
+  const lines: string[] = []
+  for (const how of ['log', 'warn', 'error'] as const) t.mock.method(console, how, (...said: unknown[]) => void lines.push(said.join(' ')))
+  log.info('resumed dev_abc')
+  log.warn('unsent dev_abc')
+  log.error('turn failed')
+  assert.deepEqual(lines.map((l) => l.replace(/^\[faro\] \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z /, '')), ['resumed dev_abc', 'unsent dev_abc', 'turn failed'])
 })
