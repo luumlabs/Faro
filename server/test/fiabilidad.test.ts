@@ -1276,6 +1276,46 @@ test('disk full: «Siempre» writes the rule and the decision together, or neith
   app.db.close()
 })
 
+// ── The heartbeat and who listens ───────────────────────────────────────────────────────────────────────────────
+
+test('a beat: what one step cannot do never keeps a start, nor what is due, from going on', async () => {
+  const { app, agent } = setup()
+  const soon = { type: 'once' as const, at: new Date(Date.now() + 60_000).toISOString() }
+  const due = app.tasks.create({ agentId: agent.id, title: 'Regar el limonero', instructions: 'Riega el limonero', schedule: soon, createdBy: 'user' })
+  app.db.run('UPDATE tasks SET next_run_at = ? WHERE id = ?', past(1000), due.id)
+  const unanswered = app.tasks.create({ agentId: agent.id, title: 'Podar el rosal', instructions: 'x', schedule: soon, createdBy: 'suggested', enabled: false })
+  app.db.run('UPDATE tasks SET next_run_at = ? WHERE id = ?', past(3 * 86_400_000), unanswered.id)
+  const refuse = () => {
+    throw diskFull()
+  }
+  app.approvals.expireDue = refuse
+  app.approvals.retryWrites = refuse
+  app.runtime.pruneExpired = refuse
+  app.runtime.settle = refuse
+  app.challenge.expireDue = refuse
+  app.tasks.delete = refuse
+  await app.start()
+  await until(() => requests.some((r) => lastUser(r).includes('Regar el limonero')))
+  await app.stop()
+})
+
+test('the bus: a listener that fails leaves the others hearing, and whoever told goes on', () => {
+  const heard: string[] = []
+  const off = [
+    bus.subscribe(() => heard.push('before')),
+    bus.subscribe(() => {
+      throw new Error('its socket is closed')
+    }),
+    bus.subscribe(() => heard.push('after')),
+  ]
+  try {
+    bus.publish({ type: 'activity' })
+    assert.deepEqual(heard, ['before', 'after'])
+  } finally {
+    for (const stop of off) stop()
+  }
+})
+
 // ── Sleep ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 test('sleep: a jump of the wall clock is a sleep, and only time awake counts as «sin progreso»', () => {

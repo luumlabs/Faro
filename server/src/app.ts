@@ -833,11 +833,9 @@ export class App {
     if (!this.db.raw.isOpen) return
     try {
       const tsNow = now()
-      const d30 = new Date(Date.now() - 30 * 86_400_000).toISOString()
       const d90 = new Date(Date.now() - 90 * 86_400_000).toISOString()
       const d180 = new Date(Date.now() - 180 * 86_400_000).toISOString()
       this.db.run('DELETE FROM nonces WHERE expires_at < ?', tsNow)
-      try { this.db.run('DELETE FROM notice_deliveries WHERE sent_at < ?', d30) } catch {}
       try { this.db.run("DELETE FROM background_runs WHERE started_at < ? AND status != 'running'", d90) } catch {}
       try { this.db.run('DELETE FROM activity WHERE created_at < ?', d180) } catch {}
       this.db.raw.exec('PRAGMA optimize')
@@ -860,32 +858,35 @@ export class App {
     }
   }
 
+  /**
+   * Each step is on its own: one that fails (a full disk, a row that cannot be read) is tried again at the next beat
+   * and keeps neither the rest, what is due last of all, nor a start from going on.
+   */
   private tick() {
+    const step = (what: string, work: () => unknown) => void (async () => work())().catch((e: any) => log.warn(`${what}:`, e?.message ?? e))
     // A sleep just ended (timers stopped, the wall clock did not): approvals expire by their stored time below.
-    const slept = sleepClock.check()
-    if (slept) this.wokeUp(slept)
+    step('waking up', () => {
+      const slept = sleepClock.check()
+      if (slept) this.wokeUp(slept)
+    })
     // A Mac that changed time zone: quiet hours and daily routines follow it (services/zone.ts).
-    try {
-      followZone(this.db, this.tasks)
-    } catch (e: any) {
-      log.warn('time zone:', e?.message ?? e)
-    }
-    this.approvals.expireDue()
-    this.runtime.pruneExpired()
-    this.challenge.expireDue()
+    step('time zone', () => followZone(this.db, this.tasks))
+    step('approvals', () => this.approvals.expireDue())
+    step('expired turns', () => this.runtime.pruneExpired())
+    step('verifications', () => this.challenge.expireDue())
     // What a full disk refused earlier (approval outcomes, routines' next runs) is written now if it can be.
-    this.approvals.retryWrites()
-    this.runtime.settle()
+    step('approvals not written', () => this.approvals.retryWrites())
+    step('routines not written', () => this.runtime.settle())
     // An incognito chat nobody used for hours has ended.
-    endIncognito(this, { idleMs: INCOGNITO_IDLE_MS })
-    void sweepStaleHandoffs(this).catch((e) => log.warn('handoff sweep failed:', e?.message ?? e))
-    void passExpiryNotice(this).catch(() => undefined)
+    step('incognito', () => endIncognito(this, { idleMs: INCOGNITO_IDLE_MS }))
+    step('handoffs', () => sweepStaleHandoffs(this))
+    step('Proton Pass', () => passExpiryNotice(this))
     // Unanswered proposals whose moment passed leave Hoy.
-    expireProposals(this)
+    step('proposals', () => expireProposals(this))
     // Waking up, due checks, the vigía and questions that expired (services/vigia.ts).
-    void proactiveTick(this).catch((e) => log.warn('proactive tick failed:', e?.message ?? e))
+    step('proactive', () => proactiveTick(this))
     // Everything written down as a task: what is due runs, and what waits for a change looks (services/agenda.ts).
-    agendaTick(this)
+    step('agenda', () => agendaTick(this))
   }
 
   /**
