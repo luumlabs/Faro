@@ -7,6 +7,7 @@ import { getJson } from './http.ts'
 import { engineCards } from './local-engines.ts'
 import { ollamaChat } from './ollama.ts'
 import type { ChatMessage, ChatRequest, ModelInfo, Provider, ProviderConfig, ReasoningLevel } from './types.ts'
+import { localModelName } from '../../../shared/model-name.ts'
 import { cacheMode, isQwen4, isQwen4Itself, QWEN4_NAME, supportedEfforts } from '../../../shared/model-policy.ts'
 import { oneRowPerModel } from '../../../shared/host-models.ts'
 import { localModelHost } from '../host-paths.ts'
@@ -344,8 +345,8 @@ async function localModels(cfg: ProviderConfig): Promise<ModelInfo[]> {
     card.vision ??= siblings.find(m => m.vision !== undefined)?.vision
     card.tools ??= siblings.find(m => m.tools !== undefined)?.tools
     const qwen = [...siblings.map(m => m.id), row.root ?? ''].filter(isQwen4)
+    if (!card.label || card.label === card.id) card.label = qwen.length && qwen.every(isQwen4Itself) ? QWEN4_NAME : localModelName(card.id).name
     if (qwen.length) {
-      if ((!card.label || card.label === card.id) && qwen.every(isQwen4Itself)) card.label = QWEN4_NAME
       card.context ??= 200_000
       card.vision ??= true
       card.tools ??= true

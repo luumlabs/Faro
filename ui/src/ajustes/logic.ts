@@ -1,8 +1,9 @@
 import { visible } from '../components/approval-words.ts'
-import { ago, currency, dayMonth, list, money, num, pct } from '../fmt.ts'
+import { ago, capital, currency, dayMonth, list, money, num, pct } from '../fmt.ts'
 import { ownWords } from '../api/failed.ts'
 import { t, type Key } from '../i18n/index.ts'
-import { OPENROUTER_FREE, PREFERRED, QWEN4_NAME, REASONING_LEVELS, isQwen4Itself, resolveEffort, supportedEfforts, type ModelEffort } from '../../../shared/model-policy.ts'
+import { localModelName } from '../../../shared/model-name.ts'
+import { OPENROUTER_FREE, PREFERRED, REASONING_LEVELS, resolveEffort, supportedEfforts, type ModelEffort } from '../../../shared/model-policy.ts'
 
 /*
  * Lo que Ajustes dice, antes de dibujarlo: cada cosa del servidor (una regla, el estado de la red privada, una
@@ -186,56 +187,14 @@ export function firstModel(provider: string, models: ModelInfo[]): string | unde
 
 // ── Los modelos de la Mac, por su nombre ──
 
-/** Un archivo de pesos: de su ruta solo cuenta el nombre. */
-const WEIGHTS = /\.(gguf|ggml|bin|safetensors)$/i
-/** En qué forma viene un modelo, no cuál es: su empaquetado, o la precisión con que se guardó. */
-const PACKING = /^(?:gguf|ggml|mlx|onnx|fp\d+|bf16|f(?:16|32))$/i
-/** Cuánto se comprimió para caber en una Mac: «Q4_K_M», «UD-Q4_K_M», «4bit»… */
-const SQUEEZED = /^(?:(?:ud-)?i?q\d+(?:_[a-z0-9]+)*|\d+bits?|int\d+|dwq|awq|gptq|exl2)$/i
-/** Un trozo del id: una compresión entera (con sus guiones bajos y su «UD-») o lo que haya entre dos guiones. */
-const PIECE = /(?:ud-)?i?q\d+(?:_[a-z0-9]+)*(?![^-\s])|[^-\s]+/gi
-/** La compresión pegada al nombre con un punto o un guion bajo: «Modelo_7B.Q4_K_M». */
-const GLUED = /^(.+?)[._]((?:ud-)?i?q\d+(?:_[a-z0-9]+)*)$/i
-/** «3b», «270m»: un tamaño, que se escribe con su letra en mayúscula. */
-const SIZE = /^(\d+(?:\.\d+)?)([bmk])$/i
-
 /**
- * Lo que dice el id de un modelo local, en las dos líneas de su renglón: su nombre, que se pueda leer, y en letra
- * pequeña lo que distingue una versión de otra (quién la publicó, cuánto se comprimió, en qué forma viene). Cada
- * programa de la Mac los nombra a su manera («editor/Modelo-7B-GGUF:Q4_K_M», «modelo:7b», la ruta de un archivo):
- * aquí solo se ordena lo que el id ya dice, sin suponer nada del modelo.
+ * Lo que dice el id de un modelo local, en las dos líneas de su renglón: su nombre (shared/model-name.ts), y en letra
+ * pequeña lo que distingue una versión de otra (quién la publicó, cuánto se comprimió, en qué forma viene).
  */
 export function localModelWords(id: string): { name: string; detail: string } {
-  const raw = id.trim()
-  const slash = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'))
-  const cut = Math.max(raw.lastIndexOf(':'), raw.lastIndexOf('@'))
-  // Una etiqueta va detrás de la ruta: los dos puntos de «C:\» o de «https://» no lo son.
-  const tagged = cut > Math.max(slash, 0)
-  const parts = (tagged ? raw.slice(0, cut) : raw).split(/[/\\]+/).filter(Boolean)
-  const last = parts.at(-1) ?? ''
-  const file = WEIGHTS.exec(last)
-  // «editor/modelo» o «editor/modelo/archivo.gguf»; una ruta del disco no tiene editor.
-  const from = /^(?:[/\\~.]|[a-z]:[/\\])/i.test(raw) ? '' : ((file ? parts.at(-3) : parts.at(-2)) ?? '')
-  // «library» es el estante común de un registro, no alguien que publica.
-  const owner = /^library$/i.test(from) ? '' : from
-  const words: string[] = []
-  const squeezed: string[] = []
-  const packing: string[] = file && /^gg/i.test(file[1]!) ? [file[1]!.toUpperCase()] : []
-  const sort = (piece: string): void => {
-    const glued = SQUEEZED.test(piece) ? null : GLUED.exec(piece)
-    if (glued) return void (sort(glued[1]!), squeezed.push(glued[2]!))
-    if (SQUEEZED.test(piece)) squeezed.push(piece)
-    else if (PACKING.test(piece)) packing.push(piece)
-    else if (!/^latest$/i.test(piece)) words.push(...piece.split('_').filter(Boolean).map((w) => w.replace(SIZE, (_, n: string, unit: string) => n + unit.toUpperCase())))
-  }
-  for (const piece of (file ? last.slice(0, file.index) : last).match(PIECE) ?? []) sort(piece)
-  for (const piece of (tagged ? raw.slice(cut + 1) : '').match(PIECE) ?? []) sort(piece)
-  if (!words.length) return { name: raw, detail: '' }
-  const once = (list: string[]) => list.filter((w, i) => list.findIndex((o) => o.toLowerCase() === w.toLowerCase()) === i)
-  const capital = (s: string) => s.replace(/^\p{Ll}/u, (c) => c.toLocaleUpperCase())
-  const detail = [owner ? t('ajustes.localDe', { owner }) : '', squeezed.length ? t('ajustes.localComprimido', { how: once(squeezed).join(' ') }) : '', ...once(packing)].filter(Boolean).join(' · ')
-  // El que Faro conoce lleva el nombre que Faro le da; su letra pequeña, la que diga su id.
-  return { name: isQwen4Itself(raw) ? QWEN4_NAME : capital(words.join(' ')), detail: capital(detail) }
+  const { name, owner, squeezed, packing } = localModelName(id)
+  const detail = [owner ? t('ajustes.localDe', { owner }) : '', squeezed.length ? t('ajustes.localComprimido', { how: squeezed.join(' ') }) : '', ...packing].filter(Boolean).join(' · ')
+  return { name, detail: capital(detail) }
 }
 
 /** El nombre de un modelo local, solo. */

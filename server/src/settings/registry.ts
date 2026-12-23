@@ -305,7 +305,7 @@ export const SETTINGS: readonly SettingEntry[] = [
     fromPhone: (next) => (next === null ? 'free' : 'mac'),
     asks: (next, _old, app) => {
       const { provider, model } = next as { provider: string; model: string }
-      return say('settings.preguntaMemoria', { model, provider: app.providers.list().find((p) => p.id === provider)?.label ?? provider })
+      return say('settings.preguntaMemoria', { model: app.providers.known(provider, model)?.label ?? model, provider: app.providers.list().find((p) => p.id === provider)?.label ?? provider })
     },
     verify: (app, v) => (typeof v === 'string' ? hasModel(app, v) : Promise.resolve(undefined)),
     read: (app) => app.db.setting('memory.model', null),

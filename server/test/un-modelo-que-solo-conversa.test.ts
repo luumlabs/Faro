@@ -62,7 +62,7 @@ test('by itself it looks at nothing, and she is told why until she chooses one t
   const f = await faro(t)
   const { app } = f
   const { check } = planCheck(app, { agentId: f.agent.id, conversationId: f.matter.conversationId!, when: new Date(Date.now() + 20 * MIN).toISOString(), reason: 'ver el precio del hotel', what: 'El precio del hotel', private: false } as any) as any
-  assert.equal((await f.failing())!.detail, 'Con Charla 4B puedo conversar, pero no usar mis herramientas: no busco, no miro tu correo ni tu agenda, no hago tu resumen y no estoy pendiente de nada por mi cuenta.')
+  assert.equal((await f.failing())!.detail, 'Charla 4B no usa herramientas: no busco, no miro tu correo ni tu agenda, no hago tu resumen y no estoy pendiente de nada por mi cuenta.')
   assert.equal(await roundTick(app), undefined)
   assert.equal(await maybeVigia(app, new Date(Date.now() + 30 * 60 * MIN)), null)
   assert.equal(ownView(app)!.on, false)

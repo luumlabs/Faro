@@ -226,7 +226,7 @@ test('llama.cpp: how much it reads is what it was started with, and its template
     'GET /props': () => ({ json: { default_generation_settings: { n_ctx: 24_576 }, total_slots: 1, modalities: { vision: true }, chat_template: '{% if enable_thinking %}<think>{% endif %}' } }),
   })
   const [model] = await f.models()
-  assert.deepEqual([model!.id, model!.label, model!.localEngine, model!.context, model!.vision, model!.reasoningLevels], ['casa.gguf', 'casa.gguf', 'llamacpp', 24_576, true, ['off', 'high']])
+  assert.deepEqual([model!.id, model!.label, model!.localEngine, model!.context, model!.vision, model!.reasoningLevels], ['casa.gguf', 'Casa', 'llamacpp', 24_576, true, ['off', 'high']])
   await f.chat({ model: 'casa.gguf', reasoning: 'off' })
   await f.chat({ model: 'casa.gguf', reasoning: 'high' })
   assert.deepEqual(f.sent('POST /v1/chat/completions').map((b) => [b.chat_template_kwargs, b.reasoning_effort]), [[{ enable_thinking: false }, undefined], [{ enable_thinking: true }, undefined]])

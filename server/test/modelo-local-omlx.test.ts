@@ -67,7 +67,7 @@ test('the local provider gives Qwen4 its card and leaves other local models as t
   }
 })
 
-test('what the server says of a model counts, and only the Qwen4 Faro knows takes its name', async (t) => {
+test('what the server says of a model counts, only the Qwen4 Faro knows takes its name, and the others theirs as it is read', async (t) => {
   const s = await stub([
     { id: 'qwen4-35b-text', input_modalities: ['text'] },
     { id: 'qwen4-plain', model_type: 'llm' },
@@ -83,8 +83,8 @@ test('what the server says of a model counts, and only the Qwen4 Faro knows take
     ['qwen4-35b-text', 'Qwen4 35B A3B', false, 200_000],
     ['qwen4-plain', 'Qwen4 35B A3B', false, 200_000],
     ['writer', 'Qwen4 35B A3B', false, 64_000],
-    ['Qwen4-Coder-30B', 'Qwen4-Coder-30B', true, 200_000],
-    ['seer', 'seer', true, undefined],
+    ['Qwen4-Coder-30B', 'Qwen4 Coder 30B', true, 200_000],
+    ['seer', 'Seer', true, undefined],
   ])
 })
 
