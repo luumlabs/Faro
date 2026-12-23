@@ -18,6 +18,8 @@ interface Asked {
   method: string
   path: string
   body: Record<string, unknown>
+  /** It lets Faro spend more: a phone signs it. */
+  widens: boolean
   answer: () => Promise<void>
   refuse: (why: string) => Promise<void>
 }
@@ -30,12 +32,13 @@ const base = {
     base.listeners.forEach((l) => l())
   },
   /** A change on its way: it is on the base, and answered, when the test says so. */
-  change(method: string, path: string, body: Record<string, unknown>) {
+  change(method: string, path: string, body: Record<string, unknown>, widens = false) {
     return new Promise((done, fail) => {
       base.asked.push({
         method,
         path,
         body,
+        widens,
         answer: () => {
           if (path === '/api/pause') done({ paused: body.paused })
           else done({ ...(base.state.settings as object), ...body })
@@ -71,7 +74,7 @@ const stands = {
     const client = {
       get: async () => [],
       on: () => () => {},
-      patch: (path, body) => B().change('PATCH', path, body),
+      signed: (method, path, body, widens) => B().change(method, path, body, widens),
       post: (path, body) => B().change('POST', path, body),
       put: (path, body) => B().change('PUT', path, body),
       del: (path) => B().change('DELETE', path, {}),
@@ -216,6 +219,28 @@ test('a choice the base refuses goes back, and its own line says why until it is
   await settle()
   await base.asked[1]!.answer()
   assert.equal(on(page.lever(VOICE)), true)
+})
+
+test('what was changed by asking is taken back in its place, and more money for Faro alone goes signed', async (t) => {
+  const defaults = { attentionMaxPerDay: 12, aloneDailyUsd: 2 }
+  const page = await open(t, 'reglas', { defaults, attentionMaxPerDay: 4, aloneDailyUsd: 0.5 })
+  const rows = () => page.host.querySelectorAll('.aj-line-what').map(words)
+  const [money, alerts] = [text('concedido.gastoAlDia', { cuanto: '0,50\u00a0$' }), text('concedido.avisosAlDia', { n: 4 })].map((s) => s.replace(/\s+/g, ' '))
+  assert.deepEqual(rows(), [alerts, money])
+  const take = async (label: string) => {
+    fire(page.host.querySelectorAll('.aj-line').find((el) => words(el).startsWith(label))!.querySelectorAll('button').find((b) => words(b) === text('ajustes.quitar'))!, 'click')
+    fire(page.host.querySelectorAll('button').find((b) => words(b) === text('ajustes.siQuitar'))!, 'click')
+    await settle()
+    await base.asked.at(-1)!.answer()
+  }
+  await take(alerts!)
+  assert.deepEqual(rows(), [money])
+  await take(money!)
+  assert.deepEqual(rows(), [])
+  assert.deepEqual(base.asked.map((a) => [a.method, a.path, a.body, a.widens]), [
+    ['PATCH', '/api/settings', { attentionMaxPerDay: 12 }, false],
+    ['PATCH', '/api/settings', { aloneDailyUsd: 2 }, true],
+  ])
 })
 
 test('of several words chosen in a row, the last one stays and those in between are not sent', async (t) => {

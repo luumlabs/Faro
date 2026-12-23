@@ -33,6 +33,22 @@ export default {
   yDespues: 'Y después, {cada}.',
   enCuantoPueda: 'en cuanto pueda',
 
+  // Lo que se cambió hablando
+  soloSiMeLoPides: 'Solo trabajo cuando me lo pides.',
+  tePropongo: 'Antes de hacer algo por mi cuenta te lo propongo.',
+  noReviso: 'No reviso tu correo ni tu agenda por mi cuenta.',
+  revisoCada: 'Reviso tu correo y tu agenda {cada}.',
+  sinAvisos: 'No te aviso por mi cuenta: lo dejo en la Bitácora.',
+  avisosAlDia: { one: 'Te aviso por mi cuenta una vez al día como mucho.', other: 'Te aviso por mi cuenta {n} veces al día como mucho.' },
+  descanso: 'De {desde} a {hasta} no te aviso por mi cuenta.',
+  gastoAlDia: 'Lo que hago por mi cuenta cuesta {cuanto} al día como mucho.',
+  gastoSinTope: 'Lo que hago por mi cuenta no tiene tope de gasto.',
+  vozDe: 'Te hablo con la voz de {motor}.',
+  vozElegida: 'Te hablo con «{voz}», una voz de {motor}.',
+  laMac: 'la Mac',
+  tuServidor: 'tu servidor',
+  otroModeloAlRecordar: 'Para recordar uso otro modelo.',
+
   // De qué clase es una preferencia, cuando importa
   prefEnsenar: 'Te lo enseño antes de hacerlo.',
   prefSinPreguntar: 'No te pregunto.',

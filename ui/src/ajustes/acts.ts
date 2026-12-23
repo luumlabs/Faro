@@ -55,12 +55,12 @@ let lastSaved: Promise<unknown> = Promise.resolve()
 /**
  * An ordinary setting. The server skips in silence what is not valid: what counts is what it answers. They travel one
  * after another, in the order they were chosen: each answer carries every setting, and one that came late would undo on
- * the screen what was chosen after it.
+ * the screen what was chosen after it. `widens`: it lets Faro spend more, and from a phone that is signed.
  */
-export function saveSetting(patch: Record<string, unknown>): Promise<Record<string, unknown>> {
+export function saveSetting(patch: Record<string, unknown>, widens = false): Promise<Record<string, unknown>> {
   const client = api()
   const send = async () => {
-    const settings = await client.patch<Record<string, unknown>>('/api/settings', patch)
+    const settings = await client.signed<Record<string, unknown>>('PATCH', '/api/settings', patch, widens)
     if (api() === client) setState({ settings })
     return settings
   }

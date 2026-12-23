@@ -122,7 +122,7 @@ const CAPABILITIES: { group: string; name: string; description: string; glyph: s
 import { UserError, log, now, token } from '../util.ts'
 import { listVaultCreates, saveVaultCreate, cancelVaultCreate } from '../services/vault-create.ts'
 import { language, LANGS, say, type Key } from '../i18n/index.ts'
-import { applySetting, patchSettings, readSettings } from '../settings/registry.ts'
+import { applySetting, patchSettings, readSettings, settingDefaults } from '../settings/registry.ts'
 import { health, healthView, noteTailnet } from '../services/health.ts'
 import { forgetRelief } from '../agents/relief.ts'
 
@@ -273,6 +273,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // The settings themselves come from the registry (settings/registry.ts); the rest is what the language resolves to.
   const settings = () => ({
     ...readSettings(app),
+    defaults: settingDefaults(),
     ...(inMacAppSandbox() ? { macAppSandbox: true } : {}),
     /** Ajustes › Tú › Idioma: `language` is what she chose ('auto' follows the Mac); these, what it resolves to. */
     lang: language().lang,

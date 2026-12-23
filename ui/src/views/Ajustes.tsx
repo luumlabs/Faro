@@ -10,7 +10,7 @@ import { Cofre } from '../ajustes/Cofre.tsx'
 import { Concedido, useGranted, type Granted } from '../ajustes/Concedido.tsx'
 import { PrivacyNotice } from '../ajustes/PrivacyNotice.tsx'
 import { Dictado, useLocalDictation, type Dictation } from '../ajustes/Dictado.tsx'
-import { aloneTodayLine, preferenceKind, readAloneToday, reviewLine, type ReviewStatus } from '../ajustes/concedido.ts'
+import { aloneTodayLine, askedRows, preferenceKind, readAloneToday, reviewLine, type ReviewStatus } from '../ajustes/concedido.ts'
 import { choosesLanguage, dictationLine } from '../ajustes/dictado.ts'
 import { MacAcceso, useLoginItem, useMacAfar } from '../ajustes/Mac.tsx'
 import { Conexiones, useConexionesLine } from '../ajustes/Conexiones.tsx'
@@ -171,17 +171,20 @@ interface Preference {
 
 /** What she asked of Faro for good: read once for the first page's line and for its own page. */
 function useWishes() {
+  const settings = useStore((s) => s.settings)
+  const providers = useStore((s) => s.providers)
+  const asked = askedRows(settings, providers)
   const prefs = useLoad<Preference[]>('/api/preferences')
   const rules = useLoad<Rule[]>('/api/rules', ['rule.updated'])
   // Lo demás que concedió y puede quitar: lo que hago con horario y lo que tengo apuntado para volver a mirar.
   const granted = useGranted()
   const live = (rules.data ?? []).filter((r) => isLive(r))
-  return { prefs, rules, granted, live, count: (prefs.data?.length ?? 0) + live.length + granted.rows.length, failed: prefs.failed || rules.failed }
+  return { asked, prefs, rules, granted, live, count: asked.length + (prefs.data?.length ?? 0) + live.length + granted.rows.length, failed: prefs.failed || rules.failed }
 }
 type Wishes = ReturnType<typeof useWishes> & { granted: Granted }
 
 function ComoLoQuieres({ wishes }: { wishes: Wishes }) {
-  const { prefs, rules, granted, live } = wishes
+  const { asked, prefs, rules, granted, live } = wishes
   const agents = useStore((s) => s.agents)
   const host = useStore((s) => s.host)
   // What it did by itself today and what it cost, read again when what it does by itself changes.
@@ -194,6 +197,11 @@ function ComoLoQuieres({ wishes }: { wishes: Wishes }) {
       {review && <Line label={review.line} detail={review.detail} />}
       {today ? <Line label={today.line} detail={today.detail} /> : null}
       {!wishes.count && !wishes.failed ? <Faint>{t('ajustes.reglasNada')}</Faint> : null}
+      {asked.map((row) => (
+        <Line key={row.name} label={row.line} detail={row.detail}>
+          <Remove onRemove={() => saveSetting(row.back, row.widens)} />
+        </Line>
+      ))}
       {(prefs.data ?? []).map((p) => (
         <Line key={p.id} label={<span className="selectable">{p.text}</span>} detail={preferenceKind(p) || undefined}>
           <Remove onRemove={() => api().del(`/api/preferences/${p.id}`).finally(prefs.reload)} />

@@ -136,7 +136,9 @@ test('the screens that can widen something go through the one function that sign
   assert.doesNotMatch(live, /signed/)
   const actsNow = read('../src/ajustes/acts.ts')
   assert.match(actsNow, /api\(\)\.post<\{ paused: boolean \}>\('\/api\/pause', \{ paused \}\)/)
-  assert.match(actsNow, /client\.patch<Record<string, unknown>>\('\/api\/settings', patch\)/)
+  // A setting too, unless whoever calls says that this one lets Faro spend more.
+  assert.match(actsNow, /export function saveSetting\(patch: Record<string, unknown>, widens = false\)/)
+  assert.match(actsNow, /client\.signed<Record<string, unknown>>\('PATCH', '\/api\/settings', patch, widens\)/)
   assert.match(actsNow, /api\(\)\.patch<Agent>\(`\/api\/agents\/\$\{main\.id\}`, \{ provider, model \}\)/)
   assert.match(read('../src/views/Ajustes.tsx'), /api\(\)\.del\(`\/api\/preferences\/\$\{p\.id\}`\)/)
   // The secret fields stay out of React state.

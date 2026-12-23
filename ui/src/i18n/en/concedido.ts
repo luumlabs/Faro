@@ -33,6 +33,22 @@ export default {
   yDespues: 'And then {cada}.',
   enCuantoPueda: 'as soon as I can',
 
+  // What was changed by asking
+  soloSiMeLoPides: 'I only work when you ask me to.',
+  tePropongo: 'Before I do something on my own, I suggest it to you.',
+  noReviso: 'I don’t check your mail or your calendar on my own.',
+  revisoCada: 'I check your mail and your calendar {cada}.',
+  sinAvisos: 'I don’t notify you on my own: I leave it in the Logbook.',
+  avisosAlDia: { one: 'I notify you on my own once a day at most.', other: 'I notify you on my own {n} times a day at most.' },
+  descanso: 'From {desde} to {hasta} I don’t notify you on my own.',
+  gastoAlDia: 'What I do on my own costs {cuanto} a day at most.',
+  gastoSinTope: 'What I do on my own has no spending limit.',
+  vozDe: 'I speak to you with the voice of {motor}.',
+  vozElegida: 'I speak to you with “{voz}”, a voice of {motor}.',
+  laMac: 'the Mac',
+  tuServidor: 'your server',
+  otroModeloAlRecordar: 'To remember, I use another model.',
+
   // What kind a preference is, when it matters
   prefEnsenar: 'I show it to you before doing it.',
   prefSinPreguntar: 'I don’t ask you.',

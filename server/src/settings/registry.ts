@@ -639,6 +639,9 @@ export function readSettings(app: App): Record<string, unknown> {
   return Object.fromEntries(entries.map((e) => [e.name, e.read(app)]))
 }
 
+/** What each one is until somebody chooses: Ajustes tells what was changed by asking for it where it differs. */
+export const settingDefaults = (): Record<string, unknown> => Object.fromEntries(SETTINGS.map((e) => [e.name, e.default]))
+
 export interface SettingView {
   name: string
   value: unknown

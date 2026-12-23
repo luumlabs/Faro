@@ -438,7 +438,9 @@ test('over HTTP: the same answer as before, and the health board behind the same
     fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
   try {
     const got = (await (await call('GET', '/api/settings')).json()) as Record<string, unknown>
-    assert.deepEqual(got, { ...legacySettings(app), searchCommands: { searxng: false }, lang: language().lang, locale: language().locale, languages: ['es', 'en'] })
+    const { defaults, ...values } = got
+    assert.deepEqual(defaults, Object.fromEntries(SETTINGS.map((e) => [e.name, e.default])), 'with what each one is until somebody chooses')
+    assert.deepEqual(values, { ...legacySettings(app), searchCommands: { searxng: false }, lang: language().lang, locale: language().locale, languages: ['es', 'en'] })
     const patched = (await (await call('PATCH', '/api/settings', { userCity: 'Lima', attentionMaxPerDay: 30, autonomy: 'ask', voiceAutoSpeak: 'x' })).json()) as Record<string, unknown>
     assert.equal(patched.userCity, 'Lima')
     assert.equal(patched.attentionMaxPerDay, 30)

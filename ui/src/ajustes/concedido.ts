@@ -1,6 +1,8 @@
+import { aloneCapRaised } from '../../../shared/widening.ts'
 import { visible } from '../components/approval-words.ts'
-import { clock, dayMonth, H24, list, money, weekday } from '../fmt.ts'
+import { clock, clockText, dayMonth, H24, list, money, weekday } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
+import { modelLine, type ProviderLike } from './logic.ts'
 
 /*
  * Lo que ella concedió y sigue en pie, cada cosa como una frase de Faro con su «Quitar»: lo que Faro hace con horario y
@@ -84,7 +86,7 @@ export function scheduleWords(s: Schedule | null | undefined, now = new Date()):
     const cada = everyWords(m)
     // Una vigilancia no corre por el reloj: mira cada tanto y solo despierta a Faro cuando sale algo nuevo.
     if (s.type === 'interval') return cada
-    const cadence = { cada: cada.charAt(0).toLowerCase() + cada.slice(1) }
+    const cadence = { cada: lower(cada) }
     return s.once ? t('concedido.hastaPrimerAviso', cadence) : t('concedido.cuandoCambie', cadence)
   }
   if (s?.type !== 'daily') return ''
@@ -145,7 +147,7 @@ function checkRow(c: Check, now: Date): Row {
     ...(c.source || c.repeat ? { watch: true } : {}),
     id: c.id,
     line: t('concedido.miro', { cuando, que }),
-    detail: cada ? t('concedido.yDespues', { cada: cada.charAt(0).toLowerCase() + cada.slice(1) }) : '',
+    detail: cada ? t('concedido.yDespues', { cada: lower(cada) }) : '',
   }
 }
 
@@ -154,6 +156,51 @@ export const grantedRows = (input: { routines?: Routine[]; checks?: Check[] }, n
   ...(input.routines ?? []).filter((r) => r.enabled).map((r) => routineRow(r, now)),
   ...(input.checks ?? []).map((c) => checkRow(c, now)),
 ]
+
+// ── What was changed by asking ──
+
+/** A setting with no switch in Ajustes, changed by asking Faro for it: the sentence, and what it goes back to. */
+export interface AskedRow {
+  name: string
+  line: string
+  detail: string
+  back: Record<string, unknown>
+  /** Going back lets Faro spend more: the phone signs it. */
+  widens: boolean
+}
+
+const lower = (words: string) => words.charAt(0).toLowerCase() + words.slice(1)
+
+/** Each of them in words, by its name in the base's registry (server/src/settings/registry.ts). */
+const ASKED: Record<string, (value: any, settings: Record<string, any>, providers: ProviderLike[]) => string | [line: string, detail: string]> = {
+  proactivity: (mode) => t(mode === 'off' ? 'concedido.soloSiMeLoPides' : 'concedido.tePropongo'),
+  reviewHours: (hours) => (hours ? t('concedido.revisoCada', { cada: lower(everyWords(hours * 60)) }) : t('concedido.noReviso')),
+  attentionMaxPerDay: (n) => (n ? t('concedido.avisosAlDia', { n }) : t('concedido.sinAvisos')),
+  quietHours: (hours) => {
+    const [desde, hasta] = String(hours).split('-').map(clockText)
+    return t('concedido.descanso', { desde: desde!, hasta: hasta! })
+  },
+  aloneDailyUsd: (usd) => (usd ? t('concedido.gastoAlDia', { cuanto: money(usd) }) : t('concedido.gastoSinTope')),
+  // The voice and the model are one engine's: with the engine they come and go.
+  voiceEngine: (engine, settings, providers) => {
+    const motor = engine === 'mac' ? t('concedido.laMac') : engine === 'local' ? t('concedido.tuServidor') : (providers.find((p) => p.id === engine)?.label ?? engine)
+    const voz = brief(settings.voiceName, 60)
+    return [voz ? t('concedido.vozElegida', { voz, motor }) : t('concedido.vozDe', { motor }), brief(settings.voiceModel, 100)]
+  },
+  memoryModel: (chosen, _, providers) => [t('concedido.otroModeloAlRecordar'), brief(modelLine(chosen, providers), 100)],
+}
+
+/** What is not as it comes because it was asked for in a chat: each as a sentence, with how to leave it as it comes. */
+export function askedRows(settings: Record<string, any> | undefined, providers: ProviderLike[]): AskedRow[] {
+  const defaults = settings?.defaults as Record<string, unknown> | undefined
+  if (!defaults) return []
+  return Object.entries(ASKED)
+    .filter(([name]) => name in defaults && settings![name] !== undefined && JSON.stringify(settings![name]) !== JSON.stringify(defaults[name]))
+    .map(([name, words]) => {
+      const [line, detail = ''] = [words(settings![name], settings!, providers)].flat() as [string, string?]
+      return { name, line, detail, back: { [name]: defaults[name] }, widens: name === 'aloneDailyUsd' && aloneCapRaised(settings![name], defaults[name]) }
+    })
+}
 
 // ── De qué clase es una preferencia ──
 
