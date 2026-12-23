@@ -547,13 +547,13 @@ function notifications(o: { handoffs?: { conversationId: string }[] } = {}) {
 test('seeing several notices at once is one call to the Mac and one repaint', () => {
   const { mod, posts, bumps } = notifications()
   mod.dismissNotices(['ntf_a', '', 'ntf_b', 'ntf_c'])
-  assert.deepEqual(plain(posts), [{ path: '/api/notifications/seen', body: { ids: ['ntf_a', 'ntf_b', 'ntf_c'], read: true } }])
+  assert.deepEqual(plain(posts), [{ path: '/api/notifications/seen', body: { ids: ['ntf_a', 'ntf_b', 'ntf_c'], read: true, away: true } }])
   assert.deepEqual(bumps, ['notifications'])
   // One alone goes the same way, and nothing at all asks nothing.
   mod.dismissNotice('ntf_d')
   mod.dismissNotices([])
   assert.equal(posts.length, 2)
-  assert.deepEqual(plain(posts[1].body), { ids: ['ntf_d'], read: true })
+  assert.deepEqual(plain(posts[1].body), { ids: ['ntf_d'], read: true, away: true })
 })
 
 const notice = (i: number, patch: Record<string, unknown> = {}) => ({ id: `ntf_${i}`, title: `Aviso ${i}`, body: 'x', kind: 'notice', createdAt: `2026-11-23T10:${String(59 - i).padStart(2, '0')}:00.000Z`, ...patch })

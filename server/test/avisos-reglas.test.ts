@@ -167,7 +167,7 @@ test('her chat, when it had read outside content, is not held by the hour', asyn
   assert.match(first.content, /^Aviso enviado/)
   assert.match(second.content, /^Aviso enviado/)
   assert.equal(rang(app).length, 2)
-  assert.equal(app.notifications.sentToday(), 0, 'what she asked for is not Faro’s own count')
+  assert.equal(app.notifications.rangToday().count, 0, 'what she asked for is not Faro’s own count')
 })
 
 test('each of her tasks that read outside content has the day’s count of its own: two watches do not hold each other, and what held one is told as a fact', async (t) => {
@@ -199,7 +199,7 @@ test('with Faro’s own initiative off (a day’s count of 0) her tainted tasks 
   const outcomes: boolean[] = []
   for (let i = 1; i <= ALERT_LEVELS.normal + 1; i++) outcomes.push((await notify(vuelo, { title: `Cambio ${i} en el vuelo de Ana`, asunto: `vuelo-${i}`, por_que_ahora: 'Me pediste vigilarlo' })).content.startsWith('Aviso enviado'))
   assert.deepEqual(outcomes, [...Array<boolean>(ALERT_LEVELS.normal).fill(true), false])
-  assert.equal(app.notifications.sentToday(), 0)
+  assert.equal(app.notifications.rangToday().count, 0)
 })
 
 test('what the day’s count of a task of hers held rings again once its own count has room; the count of another task is not its own', async (t) => {
@@ -230,7 +230,7 @@ test('what the day’s count of a task of hers held rings again once its own cou
     assert.equal(n.urgency, 'normal')
     assert.equal(JSON.parse(app.db.get<{ data: string }>('SELECT data FROM notifications WHERE id = ?', id)!.data).hers, true)
   }
-  assert.equal(app.notifications.sentToday(), 0)
+  assert.equal(app.notifications.rangToday().count, 0)
 })
 
 // ── No code of an older build is a reason she reads ───────────────────────────────────────────────────────────

@@ -50,6 +50,7 @@ import { baseGroups, toolsFor } from '../tools/registry.ts'
 import { rhythmView } from '../services/rhythm.ts'
 import { deleteCheck, listChecks, notePresence } from '../services/vigia.ts'
 import { noticeSummary, reportNoticePermission } from '../services/notices.ts'
+import { reacted } from '../services/reactions.ts'
 import { detectLocal, firstLook, savePerson } from '../services/onboarding.ts'
 import { hostModelCatalog, selectHostModel } from '../services/host-models.ts'
 import { TOOL_GROUPS } from '../agents/agents.ts'
@@ -1155,8 +1156,8 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
 
   // ── Tasks ──
   // (What a watch has seen is its own bookkeeping: her apps get whether it can look, not that.)
-  on('GET', '/api/tasks', () => app.tasks.list().map(taskView))
-  on('GET', '/api/tasks/:id', ({ params }) => taskView(app.tasks.get(params.id!)))
+  on('GET', '/api/tasks', () => app.tasks.list().map((t) => taskView(app.db, t)))
+  on('GET', '/api/tasks/:id', ({ params }) => taskView(app.db, app.tasks.get(params.id!)))
   // Removing a routine really stops it: a run of it in flight is stopped too and one waiting its turn never starts
   // (the row goes first, so the stopped run writes no next run and reports no failure).
   on('DELETE', '/api/tasks/:id', ({ params }) => {
@@ -1246,11 +1247,11 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // or seen (the new phone itself could, before she looks): it leaves her Mac only when the Mac says so.
   const SYSTEM_NOTICE = "kind = 'connector' AND agent_id IS NULL"
   const markable = (ids: string[], who: Principal) => (who.kind === 'desktop' ? ids : ids.filter((n) => !app.db.get(`SELECT 1 FROM notifications WHERE id = ? AND ${SYSTEM_NOTICE}`, n)))
-  // Shown in the app on one device (or opened there): the others drop it and do not show it again.
+  // Shown in the app on one device (`read`: opened there; `away`: put away unopened): the others drop it and do not show it again.
   on('POST', '/api/notifications/seen', ({ body, who }) => {
     const ids = markable(noticeIds(body.ids), who)
     app.notifications.markSeen(ids)
-    if (body.read === true && ids.length) app.notifications.markRead(ids)
+    if (body.read === true) reacted(app, ids, body.away === true ? 'put_away' : 'opened')
     return { ok: true }
   })
   on('GET', '/api/notifications/summary', ({ who }) => noticeSummary(app, who.kind === 'desktop'))

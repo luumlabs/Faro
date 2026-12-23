@@ -1,4 +1,5 @@
-import { recordOccurrenceChange } from './calendar-watch.ts'
+import { followMoved, recordOccurrenceChange } from './calendar-watch.ts'
+import { forgetSource, looked, source, wentThrough, type Look } from './sources.ts'
 import { randomUUID } from 'node:crypto'
 import type { App } from '../app.ts'
 import { bus } from '../bus.ts'
@@ -6,7 +7,7 @@ import { UserError, sha256 } from '../util.ts'
 import { say } from '../i18n/index.ts'
 import { calendarDraft, calendarIdentity, calendarRange, nativeCalendar, type NativeCalendar } from './calendar.ts'
 import { FARO_CALENDAR_ID, type CalendarChanges, type CalendarDraft, type CalendarEvent, type CalendarMutation, type CalendarRecord, type CalendarSnapshot } from '../../../shared/calendar.ts'
-import { calendarDraftBounds, calendarRangeReach, calendarRecordSpan, localCalendarSnapshot, normalizeCalendarTimeZone, recordEvents } from '../../../shared/calendar-model.ts'
+import { calendarDraftBounds, calendarRangeReach, calendarRecordSpan, localCalendarSnapshot, NO_SPAN, normalizeCalendarTimeZone, recordEvents } from '../../../shared/calendar-model.ts'
 
 const services = new WeakMap<App, InternalCalendar>()
 export function internalCalendar(app: App) {
@@ -14,6 +15,40 @@ export function internalCalendar(app: App) {
   if (!service) { service = new InternalCalendar(app); services.set(app, service) }
   return service
 }
+
+/** Whether this agent may read her calendar by itself: only the main one, with its group on and no rule of hers against it. */
+export function readsCalendar(app: App, agentId: string): boolean {
+  const agent = app.agents.main()
+  return agent?.id === agentId && agent.tools.includes('apps') &&
+    !app.db.setting<string[]>('capabilities.disabled', []).includes('apps') &&
+    app.policy.evaluate(agentId, { tool: 'calendar_events', category: 'apps', tier: 0, title: say('calendar.readFaro'), details: {} }, false).effect === 'allow'
+}
+
+/** An appointment that changed is news when it is this close, and this many at most. */
+const NEWS_MS = 7 * 86_400_000
+const NEWS_LISTED = 40
+
+/**
+ * What changed in Apple's calendar for the days ahead since a full pass last went through it, and how far that is. What
+ * is written in Faro's own is no news: Faro was there. Null when it is not connected, or not Faro's to read.
+ */
+export function lookAtCalendar(app: App, at: Date): { upTo: string; rows: CalendarRecord[] } | null {
+  const main = app.agents.main()
+  const kept = source(app.db, 'calendar')
+  if (!kept || !main || !readsCalendar(app, main.id)) return null
+  const upTo = String(app.db.get<{ n: number }>('SELECT COALESCE(MAX(revision), 0) AS n FROM faro_calendar_records')!.n)
+  // What was there before anybody looked is no news.
+  if (!kept.upTo) wentThrough(app.db, 'calendar', upTo)
+  const until = at.getTime() + NEWS_MS
+  const rows = app.db
+    .all<{ payload: string }>("SELECT payload FROM faro_calendar_records WHERE revision > ? AND id LIKE 'apple:%' AND (end_ms > ? AND start_ms < ? OR start_ms = ?)", Number(kept.upTo ?? upTo), at.getTime(), until, NO_SPAN.start)
+    .map((r) => JSON.parse(r.payload) as CalendarRecord)
+    .map((record) => ({ record, ...calendarDraftBounds(record.draft) }))
+    .filter(({ record, start, end }) => !record.modified && end > at.getTime() && start < until)
+    .sort((a, b) => a.start - b.start)
+  return { upTo, rows: rows.slice(0, NEWS_LISTED).map(({ record }) => record) }
+}
+
 const uuid = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(s)
 const failure = (code: 'invalid_event' | 'not_found' | 'conflict' | 'read_only') => new UserError(say(`calendar.${code}`), code === 'not_found' ? 404 : code === 'conflict' ? 409 : 400)
 
@@ -179,7 +214,12 @@ export class InternalCalendar {
     }
     return this.apple()
   }
-  disconnect() { this.setMeta('appleControl', randomUUID()); this.app.db.setSetting('calendar.apple.enabled', false); return this.apple() }
+  disconnect() {
+    this.setMeta('appleControl', randomUUID())
+    this.app.db.setSetting('calendar.apple.enabled', false)
+    forgetSource(this.app.db, 'calendar')
+    return this.apple()
+  }
   async warmApple(force = false) {
     if (!this.apple().enabled || !this.app.realMac) return
     const identity = this.sourceIdentity()
@@ -205,15 +245,22 @@ export class InternalCalendar {
     // Native reads are serialized across overlapping ranges. A late, older response cannot overwrite a newer snapshot.
     const pending = this.importQueue.then(async () => {
       if (!this.apple().enabled || this.sourceIdentity() !== identity) return
+      // The stretch that holds today says whether her calendar can be read.
+      const note = (look: Look) => { if (Date.parse(from) <= Date.now() && Date.now() < Date.parse(to)) looked(this.app.db, 'calendar', look) }
       try {
         const source = await this.native.snapshot(from, to, true)
         // An import that was in flight when the person disconnected or erased data cannot put it back.
         if (!this.apple().enabled || this.sourceIdentity() !== identity) return
         this.setMeta('applePermission', source.permission)
         const low = Date.parse(from), high = Date.parse(to)
-        if (source.permission !== 'granted') { this.coverage = []; return }
+        if (source.permission !== 'granted') {
+          this.coverage = []
+          return note({ ok: false, why: say('sources.calendarDenied'), sure: true })
+        }
         if (source.truncated) this.coverage = this.coverage.filter(r => r.to <= low || r.from >= high)
         const seen = new Set<string>()
+        // The records this read adds, by the event of Apple's they are of: where one that moved went.
+        const born = new Map<string, CalendarRecord[]>()
         let changed = false
         this.app.db.tx(() => {
           for (const e of source.events) {
@@ -226,8 +273,9 @@ export class InternalCalendar {
             // The same Apple version read differently is read again: an all-day copy the helper once gave with its
             // last day as the end (one-day events lost, trips a day short) is put right on the next read.
             if (!old?.deleted && old?.source?.version === e.version && old.draft.start === draft.start && old.draft.end === draft.end && old.draft.allDay === draft.allDay) continue
-            this.save({ id, draft, version: '', revision: 0, deleted: false, exclusions: [], modified: false,
+            const saved = this.save({ id, draft, version: '', revision: 0, deleted: false, exclusions: [], modified: false,
               source: { kind: 'apple', calendar: source.calendars.find((c) => c.id === e.calendarId)?.title ?? 'Apple', key: sourceKey, version: e.version } })
+            if (!old || old.deleted) born.set(e.id, [...(born.get(e.id) ?? []), saved])
             changed = true
           }
           // Only a complete successful read proves an imported occurrence disappeared. User edits stay local.
@@ -236,6 +284,9 @@ export class InternalCalendar {
           if (!source.truncated) for (const old of this.recordsIn(Date.parse(from) - 2 * 86400000, Date.parse(to) + 2 * 86400000)) if (old.source && !old.modified && !old.deleted && !seen.has(old.id)) {
             const bounds = calendarDraftBounds(old.draft)
             if (bounds.start >= Date.parse(from) && bounds.end <= Date.parse(to)) {
+              const away = (r: CalendarRecord) => Math.abs(calendarDraftBounds(r.draft).start - bounds.start)
+              const moved = born.get(old.source.key.slice(0, old.source.key.lastIndexOf('@')))?.sort((a, b) => away(a) - away(b))[0]
+              if (moved) followMoved(this.app.db, old, moved)
               this.save({ ...old, deleted: true, draft: { ...old.draft, title: '', location: '', notes: '' } })
               changed = true
             }
@@ -248,11 +299,13 @@ export class InternalCalendar {
           this.coverage = this.coverage.filter(r => r.identity === identity && (r.from < low || r.to > high)).slice(-49)
           this.coverage.push({ from: low, to: high, at: Date.now(), identity })
         }
+        note({ ok: true })
         if (changed) bus.publish({ type: 'calendar.changed' } as any)
       } catch {
         if (this.apple().enabled && this.sourceIdentity() === identity) {
           this.coverage = []
           this.setMeta('appleFailed', true)
+          note({ ok: false, why: say('sources.calendarSilent') })
         }
       }
     }).finally(() => { this.imports.set(key, { at: Date.now() }); if (this.imports.size > 50) this.imports.delete(this.imports.keys().next().value!) })

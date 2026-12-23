@@ -401,7 +401,7 @@ test('what it lists may grow well past what it showed when it was set up; past w
   woke.at(-1)!.news.taken!()
   inbox.lines = Array.from({ length: WATCH_SEEN + 1 }, (_, i) => `x_${i}`)
   for (let i = 0; i < 3; i++) assert.equal(await lookOnce(app, task()), 'failed')
-  assert.equal(trouble()!.detail, `No consigo mirar lo que vigila: imprime ${WATCH_SEEN + 1} líneas y una vigilancia compara ${WATCH_SEEN} como mucho: hay que acotar su comando`)
+  assert.equal(trouble()!.detail, `No consigo mirar lo que vigila: da ${WATCH_SEEN + 1} resultados y solo puedo comparar ${WATCH_SEEN}: hay que acotarla`)
   assert.equal(woke.length, 2)
 })
 
@@ -429,7 +429,7 @@ test('it wakes the agent a limited number of times a day, and a look that change
   }
   assert.equal(await lookOnce(app, task()), 'noisy')
   assert.equal(woke.length, before + WATCH_STREAK - 1)
-  assert.deepEqual([trouble()!.label, trouble()!.detail], ['Vigilancia «Correo de Marco»', 'No consigo mirar lo que vigila: lo que mira cambia solo en cada mirada'])
+  assert.deepEqual([trouble()!.label, trouble()!.detail], ['Vigilancia «Correo de Marco»', 'No consigo mirar lo que vigila: cambia cada vez que lo miro y no distingo lo nuevo'])
   // Quiet again: its trouble is over, and real news wakes it as before.
   inbox.answer = undefined
   await lookOnce(app, task())
@@ -503,7 +503,7 @@ test('one beat for everything written down: what is due by the clock runs, what 
   assert.match(beat, /const late = this\.tasks\.due\(\)\.filter\(\(t\) => t\.schedule\.type !== 'watch' && /)
   // Her apps get whether it can look, never what it has seen or what it still owes a run: in the list and in Hoy.
   app.tasks.looked(watch.id, { ...task().watch!, pending: ['abc'], tries: 2 }, new Date(Date.now() + 600_000))
-  const shown = taskView(app.tasks.get(watch.id))
+  const shown = taskView(app.db, app.tasks.get(watch.id))
   assert.deepEqual(shown.watch, { failures: 0, error: undefined })
   const hoy = await todayView(app)
   assert.deepEqual(hoy.upcoming.find((x: any) => x.id === watch.id)!.watch, { failures: 0, error: undefined })
@@ -669,7 +669,7 @@ test('only a completed run with a delivery retires a one-shot watch, including a
   const once = { ...ask, watch_once: true }
   await tool.run(once, ctx(m))
   assert.match((await tool.describe(once, ctx(m))).details.Cuándo as string, /primer aviso/)
-  assert.match(taskView(task()).scheduleText, /primer aviso/)
+  assert.match(taskView(app.db, task()).scheduleText, /primer aviso/)
   assert.equal(await lookOnce(app, task()), 'nothing')
   const notify = coreTools.find(t => t.name === 'notify_user')! as Tool<any>
   const notice = { title: 'Informe de laboratorio', body: 'La muestra está lista.', nivel: 'resumen' }

@@ -48,8 +48,13 @@ test('una pasada fallida deja la comprobación en espera de otro intento y solo 
   await app.stop().catch(() => undefined)
 })
 
-/* B029: a check that follows a source is started early by its change; a pass that then fails, is paused or is cut by a restart is due again soon, not at its far-off planned time. */
-async function sourceCheck() {
+/*
+ * B029: a check that follows a source is looked at early by its change; a pass that then fails, is paused or is cut by a
+ * restart is due again soon, not at its far-off planned time. One that comes back starts itself; of one that does not,
+ * one more look starts, and the planned one waits for its hour.
+ */
+const KINDS = [['one-off', {}], ['repeating', { everyMinutes: 1440 }]] as const
+async function sourceCheck(more: Record<string, unknown>) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-reintento-fuente-'))
   const app = new App({ dataDir: dir, realMac: false })
   const main = app.agents.create({ template: 'main', role: 'main', provider: 'deepseek', model: 'm' } as any)
@@ -65,15 +70,15 @@ async function sourceCheck() {
     queued.push(item)
     return { runId: '', queued: true }
   }
-  const planned = V.planCheck(app, { agentId: main.id, conversationId: null, inMinutes: 3 * 24 * 60, reason: 'Por si cambia la cita', what: 'Si la cita cambió de hora', source: { tipo: 'calendar', id: 'faro:evt1' }, revision: 1, at })
-  const row = () => app.db.get<{ status: string; due_at: string; retry_at: string | null; attempts: number }>('SELECT status, due_at, retry_at, attempts FROM checks WHERE id = ?', planned.check.id)!
+  const planned = V.planCheck(app, { agentId: main.id, conversationId: null, inMinutes: 3 * 24 * 60, reason: 'Por si cambia la cita', what: 'Si la cita cambió de hora', source: { tipo: 'calendar', id: 'faro:evt1' }, revision: 1, at, ...more })
+  /** The look its change starts, once it has. */
+  const row = () => app.db.get<{ status: string; due_at: string; retry_at: string | null; attempts: number }>('SELECT status, due_at, retry_at, attempts FROM checks ORDER BY rowid DESC LIMIT 1')!
   const settle = () => new Promise((r) => setTimeout(r, 20))
-  return { app, dir, queued, row, settle, t0, at, id: planned.check.id }
+  return { app, queued, row, settle, t0, at, planned: planned.check.dueAt }
 }
 
-test('B029: a source check whose early pass fails is due again at its retry time, and runs then', async () => {
-  const { app, queued, row, settle, t0, at } = await sourceCheck()
-  const planned = row().due_at
+for (const [kind, more] of KINDS) test(`B029: a ${kind} source check whose early pass fails is due again at its retry time, and runs then`, async () => {
+  const { app, queued, row, settle, t0, at, planned } = await sourceCheck(more)
   assert.equal(V.runChecksForSource(app, 'calendar', 'faro:evt1', 2, at), 1)
   await settle()
   queued.at(-1).fail(new Error('fetch failed'))
@@ -86,11 +91,10 @@ test('B029: a source check whose early pass fails is due again at its retry time
   await app.stop().catch(() => undefined)
 })
 
-test('B029: a source check whose pass a pause kept from starting, or a restart cut, is due again at once', async t => {
+for (const [kind, more] of KINDS) test(`B029: a ${kind} source check whose pass a pause kept from starting, or a restart cut, is due again at once`, async t => {
   // The skip callback and the scheduler must read the same clock, including on a busy runner.
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 12, 12) })
-  const { app, queued, row, settle, t0, at } = await sourceCheck()
-  const planned = row().due_at
+  const { app, queued, row, settle, t0, at, planned } = await sourceCheck(more)
   assert.equal(V.runChecksForSource(app, 'calendar', 'faro:evt1', 2, at), 1)
   await settle()
   // Paused before its turn: it ends as skipped.
@@ -103,7 +107,7 @@ test('B029: a source check whose pass a pause kept from starting, or a restart c
   assert.equal(V.runDueChecks(app), 1)
   await settle()
   // A restart cuts the running pass.
-  app.db.run('UPDATE checks SET due_at = ? WHERE id = ?', planned, app.db.get<{ id: string }>('SELECT id FROM checks')!.id)
+  app.db.run("UPDATE checks SET due_at = ? WHERE status = 'running'", planned)
   assert.equal(row().status, 'running')
   t.mock.timers.setTime(t0 + 2000)
   V.initProactive(app)

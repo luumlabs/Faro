@@ -5,6 +5,7 @@ import type { Db } from '../db.ts'
 import { createConversation } from '../agents/conversations.ts'
 import type { RoutineResume } from '../agents/runtime.ts'
 import { bus } from '../bus.ts'
+import { source } from './sources.ts'
 import { id, now, parseJson, sha256, UserError } from '../util.ts'
 import { language, say } from '../i18n/index.ts'
 
@@ -76,14 +77,12 @@ export class ActivityLog {
 export type Urgency = 'low' | 'normal' | 'high'
 
 /**
- * notice: an agent's notify_user (spends the day's budget) · brief: the morning brief's own notice · reply: an
+ * notice: an agent's notify_user, or Faro's own · brief: the morning brief's own notice · reply: an
  * answer the person was waiting for · connector: a connection needs them to sign in · test: Ajustes' test ·
- * ask: a question with options (ask_person; spends the budget) · digest: «Mientras dormías», what waited for her.
+ * ask: a question with options (ask_person) · digest: «Mientras dormías», what waited for her.
  */
 export type NoticeKind = 'notice' | 'brief' | 'reply' | 'connector' | 'test' | 'ask' | 'digest'
 const NOTICE_KINDS: readonly NoticeKind[] = ['notice', 'brief', 'reply', 'connector', 'test', 'ask', 'digest']
-/** Kinds that alert without spending the budget: the person asked for them, or must act for Faro to go on. */
-const FREE_KINDS = new Set<NoticeKind>(['brief', 'reply', 'connector', 'test', 'digest'])
 
 /** Triage level a notice was delivered at (docs/proactividad-v2.md §3): it rang, or it waits for the next digest. */
 export type NoticeLevel = 'ahora' | 'resumen'
@@ -165,6 +164,20 @@ export function alertBudget(db: Db): number {
   if (typeof explicit === 'number') return explicit
   const level = db.setting<string>('notifications.level', 'normal')
   return ALERT_LEVELS[level in ALERT_LEVELS ? (level as AlertLevel) : 'normal']
+}
+
+/**
+ * What rang since then on an agent's own initiative: how many, and when the last one did. Not what was held (it did not
+ * ring), not a handoff or a system notice («Te toca…», a connection: no triage level), and not what she asked for
+ * (her reminders, routines, «avísame si…» and calendar alarms: marked with $.hers from where the turn ran, never from
+ * free-text why).
+ */
+export function rangSince(db: Db, since: Date): { count: number; last: string | null } {
+  const r = db.get(
+    "SELECT COUNT(*) AS n, MAX(created_at) AS last FROM notifications WHERE alert = 1 AND nivel IS NOT NULL AND kind IN ('notice', 'ask') AND (data IS NULL OR COALESCE(json_extract(data, '$.hers'), 0) = 0) AND created_at >= ?",
+    since.toISOString(),
+  )
+  return { count: Number(r?.n ?? 0), last: typeof r?.last === 'string' ? r.last : null }
 }
 
 /** The fixed reasons an older build told the model to write for a notice: codes, not words she reads. */
@@ -263,32 +276,18 @@ export class Notifications {
   }
 
   /**
-   * Alerts per day before notifications go quietly to the inbox. High urgency always alerts; approvals, the
-   * morning brief, an answer the person waited for and a connection to sign in to never spend the budget.
+   * How many a day may ring on Faro's own initiative before the rest go quietly to the inbox.
    * An explicit number (advanced setting) wins over the level.
    */
   budget(): number {
     return alertBudget(this.db)
   }
 
-  /**
-   * What rang today on an agent's own initiative: how many, and when the last one did. Not what was held (it did not
-   * ring), not a handoff or a system notice («Te toca…», a connection: no triage level), and not what she asked for
-   * (her reminders, routines and «avísame si…»: marked with $.hers from where the turn ran, never from free-text why).
-   */
+  /** What rang today on an agent's own initiative (rangSince). */
   rangToday(at = new Date()): { count: number; last: string | null } {
     const start = new Date(at)
     start.setHours(0, 0, 0, 0)
-    const r = this.db.get(
-      "SELECT COUNT(*) AS n, MAX(created_at) AS last FROM notifications WHERE alert = 1 AND nivel IS NOT NULL AND kind IN ('notice', 'ask') AND (data IS NULL OR COALESCE(json_extract(data, '$.hers'), 0) = 0) AND created_at >= ?",
-      start.toISOString(),
-    )
-    return { count: Number(r?.n ?? 0), last: typeof r?.last === 'string' ? r.last : null }
-  }
-
-  /** How many rang today on an agent's own initiative (rangToday): what the day's count is compared with. */
-  sentToday(at = new Date()): number {
-    return this.rangToday(at).count
+    return rangSince(this.db, start)
   }
 
   send(input: {
@@ -305,8 +304,6 @@ export class Notifications {
     held?: string | null
     ask?: NoticeAsk
     items?: DigestItem[]
-    /** Rings whatever the day's count: what she asked for, or what an agent chose without reading outside content. */
-    free?: boolean
     /** She asked for it (her reminder, routine or «avísame si…»): it is not counted as Faro's own initiative. */
     hers?: boolean
     /** Deterministic system alarm (e.g. calendar reminderMinutes, never written by a model): never counted by taintedHersSince. */
@@ -332,7 +329,8 @@ export class Notifications {
     // A model may send anything as urgency: what is not low or high is a normal notice.
     const urgency: Urgency = input.urgency === 'low' || input.urgency === 'high' ? input.urgency : 'normal'
     const kind: NoticeKind = input.kind && NOTICE_KINDS.includes(input.kind) ? input.kind : 'notice'
-    const alert = urgency === 'high' || (urgency === 'normal' && (FREE_KINDS.has(kind) || !!input.free || this.sentToday() < this.budget()))
+    // Whether something of an agent rings was decided before (services/attention.ts triage).
+    const alert = urgency !== 'low'
     const n: Notification = {
       id: notificationId,
       agentId: input.agentId,
@@ -352,7 +350,7 @@ export class Notifications {
       why: input.why && alert && !retiredReason(input.why) ? input.why : null,
       thread: input.thread ?? null,
       replacedBy: null,
-      held: input.held ?? (input.nivel === 'ahora' && !alert ? BUDGET_HELD : null),
+      held: input.held ?? null,
       ...(input.redelivered ? { redelivered: true } : {}),
       ...(input.ask ? { ask: input.ask } : {}),
       ...(input.items ? { items: input.items } : {}),
@@ -559,9 +557,6 @@ export interface WatchState {
   once?: { key: string; notice?: 'current' | 'previous'; completed?: true }
   /** Hashes of the lines its look has already shown (the newest last, capped). Undefined before its first look. */
   seen?: string[]
-  /** How many looks in a row failed, and what the last one said. */
-  failures?: number
-  error?: string
   /** How many times it woke the agent on `day` (her local date). */
   day?: string
   fired?: number
@@ -676,8 +671,9 @@ export function nextRun(schedule: Schedule, from = new Date()): Date | null {
  * A task as her apps get it: with its schedule in words, and of a watch only whether it can look. What it has seen,
  * and what it still owes a run, is its own bookkeeping.
  */
-export function taskView(t: Task) {
-  return { ...t, watch: t.watch ? { failures: t.watch.failures ?? 0, error: t.watch.error } : null, scheduleText: describeSchedule(t.schedule) }
+export function taskView(db: Db, t: Task) {
+  const blind = t.watch ? source(db, `watch:${t.id}`)?.blind : undefined
+  return { ...t, watch: t.watch ? { failures: blind?.looks ?? 0, error: blind?.why } : null, scheduleText: describeSchedule(t.schedule) }
 }
 
 export function describeSchedule(s: Schedule): string {

@@ -547,6 +547,17 @@ export class Reflection {
     }
   }
 
+  /**
+   * A JSON answer that nobody waits for: a glance of the vigía (services/vigia.ts). The agent's own model gives it, the
+   * one that reads the same in a pass, out of what Faro spends by itself and not of her memory's budget. Undefined when
+   * everything was erased while it answered; what fails is thrown.
+   */
+  async alone(agent: Agent, system: string, user: string): Promise<{ text: string; usage?: Usage; costUsd: number | null } | undefined> {
+    const generation = this.revision()
+    const r = await this.completeWith(agent, system, user, true, { alone: true, privately: true })
+    return this.stillValid(generation) ? r : undefined
+  }
+
   /** «Borrar todo»: nothing scheduled runs, and what is in flight writes nothing (see `generation`). */
   erased() {
     this.generation++

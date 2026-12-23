@@ -3,6 +3,7 @@ import type { Db } from '../db.ts'
 import { bus } from '../bus.ts'
 import { nextRun, type Tasks } from './basics.ts'
 import { log } from '../util.ts'
+import { nextLook, parseRepeat } from './vigia.ts'
 
 /*
  * Following the system's time zone. Node reads the zone once, at startup: a Mac that travels (or whose zone the person
@@ -10,7 +11,7 @@ import { log } from '../util.ts'
  * until the server restarted, and each daily routine would keep the instant it had computed in it. This looks at the
  * zone the system names (macOS and Linux: the /etc/localtime link; a container: its TZ, or the host's zone file it was
  * given, which Intl names), and on a change tells Node (assigning process.env.TZ makes it re-detect) and moves every
- * daily routine to its hour in the new zone.
+ * daily routine, and every look that comes back by days, to its hour in the new zone.
  */
 
 /** `read`'s answer when it is a zone Intl knows, else null. */
@@ -75,5 +76,15 @@ export function followZone(db: Db, tasks: Tasks, read?: () => string): string | 
     moved++
   }
   if (moved) bus.publish({ type: 'task.updated' })
+  // The first hour of a look that repeats was written down as an instant: the one its clock showed there.
+  const there = new Intl.DateTimeFormat('sv-SE', { timeZone: from, dateStyle: 'short', timeStyle: 'medium' })
+  for (const look of db.all<{ id: string; repeat: string; status: string; due_at: string }>('SELECT id, repeat, status, due_at FROM checks WHERE repeat IS NOT NULL')) {
+    const repeat = parseRepeat(look.repeat)
+    if (!repeat || repeat.every % 1440) continue
+    const here = { every: repeat.every, anchor: new Date(there.format(new Date(repeat.anchor)).replace(' ', 'T')).toISOString() }
+    const waits = look.status === 'pending' && look.due_at > at.toISOString()
+    db.update('checks', look.id, { repeat: JSON.stringify(here), ...(waits ? { due_at: nextLook(here, at).toISOString() } : {}) })
+  }
+  bus.publish({ type: 'check.updated' })
   return zone
 }

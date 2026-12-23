@@ -45,3 +45,32 @@ test('una cita de Faro con aviso suena una vez a su hora, y el iPhone la tiene p
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('an alarm says its day when it is another one, that it began when it is late, and nothing once it is over', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2027, 1, 8, 12, 0) })
+  const dir = mkdtempSync(join(tmpdir(), 'faro-alarma-'))
+  const app = new App({ dataDir: dir, realMac: false })
+  t.after(() => { app.db.close(); rmSync(dir, { recursive: true, force: true }) })
+  app.db.setSetting('rhythm.quiet', { start: '23:00', end: '08:00' })
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const event = (title: string, start: Date, minutes: number, lasts = 60) =>
+    internalCalendar(app).create({ ...draft(start, minutes), title, timeZone: zone, end: new Date(+start + lasts * 60_000).toISOString() }, randomUUID())
+  const wednesday = (hour: number, minute = 0) => new Date(2027, 1, 10, hour, minute)
+  event('Dentista', wednesday(10), 1440)
+  event('Notario', wednesday(18), 2 * 1440)
+  event('Médico', wednesday(12), 15)
+  event('Llamada corta', wednesday(16), 10, 15)
+  internalCalendar(app).create({ ...draft(wednesday(0), 1440), title: 'Cumpleaños de Irene', timeZone: zone, allDay: true, start: '2027-02-10', end: '2027-02-11' }, randomUUID())
+  const at = (moment: Date) => { t.mock.timers.setTime(+moment); return fireCalendarAlarms(app, +moment) }
+  const said = () => Object.fromEntries(app.notifications.list().map((n) => [n.title, n.body]))
+  // The phone schedules the same words.
+  assert.deepEqual(Object.fromEntries(upcomingNotices(app).map((u) => [u.title, u.body])), {
+    Notario: 'Empieza el miércoles a las 18:00.', Dentista: 'Empieza mañana a las 10:00.', 'Cumpleaños de Irene': 'Es mañana, todo el día.', Médico: 'Empieza a las 12:00.', 'Llamada corta': 'Empieza a las 16:00.',
+  })
+  at(new Date(2027, 1, 9, 10, 1))
+  assert.deepEqual(said(), { Notario: 'Empieza mañana a las 18:00.', Dentista: 'Empieza mañana a las 10:00.', 'Cumpleaños de Irene': 'Es mañana, todo el día.' })
+  // The Mac slept through the hour of the next ones: one began twenty minutes ago, the other is over.
+  assert.equal(at(wednesday(12, 20)), 1)
+  assert.equal(said().Médico, 'Empezó a las 12:00.')
+  assert.equal(at(wednesday(16, 16)), 0)
+})
