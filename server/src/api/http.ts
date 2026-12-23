@@ -496,6 +496,19 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // «Acceso a tu Mac» (tools/computer.ts): where Accessibility and Screen Recording stand, read fresh, for every
   // device (the iPhone says it is done on the Mac).
   on('GET', '/api/mac/access', () => macAccessStatus())
+  // The Mac app's own update (desktop/src/updater.ts): how it stands, as the app tells it, so any of the person's devices
+  // sees it and may ask for it. Only the app brings it, checks who signed it and installs it.
+  let macUpdate: unknown = null
+  on('GET', '/api/mac/update', () => macUpdate)
+  on('PUT', '/api/mac/update', ({ body }) => {
+    macUpdate = body
+    bus.publish({ type: 'mac.update' })
+    return { ok: true }
+  }, { desktopOnly: true })
+  on('POST', '/api/mac/update', () => {
+    bus.publish({ type: 'mac.update.asked' })
+    return { ok: true }
+  })
   // The full diagnostic (other vendors' authorization plugins, what blocks it, versions, the session) is for the Mac
   // app, which walks her through the setup. A paired phone only says whether it works: that is all it gets.
   on('GET', '/api/mac/protected-access', async ({ who }) => {

@@ -18,6 +18,7 @@ import {
   tailnetWords,
   baseLoginUrl,
   updateInterrupts,
+  updateFromAfar,
   updateWords,
   vaultWords,
   type Rule,
@@ -202,6 +203,13 @@ test('updates in one line, and the one thing that can be done now', () => {
   const halfway = { status: 'error' as const, current, available: { version: '0.2.0' }, error: { code: 'cut', message: 'La descarga se cortó.', version: '0.2.0' } }
   assert.deepEqual(updateWords(halfway), { line: 'La descarga se cortó.', action: 'again' }, 'on with the download, not another search')
   assert.deepEqual(updateWords({ ...halfway, blocked: 'unsigned' }), { line: 'La descarga se cortó.', action: 'check' })
+
+  // From another device: what can be asked for there, or is under way. The rest is told on the Mac.
+  const available = { status: 'available' as const, current, available: { version: '0.2.0' } }
+  const seen = [available, { ...available, failedBefore: { version: '0.2.0', reason: 'start' } }, { status: 'downloading' as const, current }, { status: 'restarting' as const, current }, halfway]
+  for (const s of seen) assert.equal(updateFromAfar(s), s, JSON.stringify(s))
+  const quiet = [null, { status: 'current' as const, current }, { ...available, blocked: 'dev' }, { ...available, failedBefore: { version: '0.2.0', reason: 'rollback' } }, { status: 'error' as const, current, error: { message: 'Sin conexión.' } }]
+  for (const s of quiet) assert.equal(updateFromAfar(s), null, JSON.stringify(s))
   assert.deepEqual(updateWords({ status: 'error', current, blocked: 'noKey', error: { code: 'noKey', message: 'No recibe actualizaciones.' } }), { line: 'No recibe actualizaciones.' }, 'trying again would say the same')
   assert.deepEqual(updateWords(null), { line: '' })
 })

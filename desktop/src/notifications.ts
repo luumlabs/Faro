@@ -78,6 +78,8 @@ export interface MacNoticesDeps {
   settingsChanged?(): void
   /** Refresh the shell's badge from the base when pending items change. */
   attentionChanged?(): void
+  /** «Actualizar» on another of the person's devices. */
+  updateAsked?(): void
 }
 
 const ACTIVITY_EVERY_MS = 30_000
@@ -239,6 +241,9 @@ export class MacNotices {
       case 'activity':
         // Pausing and resuming, from any screen, are told as one more thing that was done.
         if (e.item?.kind === 'pause') this.d.settingsChanged?.()
+        return
+      case 'mac.update.asked':
+        this.d.updateAsked?.()
         return
       case 'ready':
         this.d.attentionChanged?.()

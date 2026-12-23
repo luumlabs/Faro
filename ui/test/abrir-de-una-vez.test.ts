@@ -136,7 +136,7 @@ test('the first opening of Ajustes comes out whole too: what adds rows to its li
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
   assert.match(app, /import\('\.\/views\/Ajustes\.tsx'\)\.then\(\(m\) => \(m\.readAjustesAhead\(\), m\.Ajustes\)\)/)
   const sheet = readFileSync(new URL('../src/views/Ajustes.tsx', import.meta.url), 'utf8')
-  assert.match(sheet, /readAhead\('\/api\/health\/parts'\)\s*\n\s*if \(platform !== 'desktop'\) readAhead\('\/api\/mac\/access'\)/)
+  assert.match(sheet, /readAhead\('\/api\/health\/parts'\)\s*\n\s*if \(platform !== 'desktop'\) for \(const path of \['\/api\/mac\/access', '\/api\/mac\/update'\]\) readAhead\(path\)/)
   assert.match(sheet, /useLoad<\{ failing\?: HealthPart\[\] \}>\('\/api\/health\/parts', MENDS\)/)
   assert.match(readFileSync(new URL('../src/ajustes/Mac.tsx', import.meta.url), 'utf8'), /useLoad<RemoteMacAccess>\(platform === 'desktop' \? null : '\/api\/mac\/access'/)
 })

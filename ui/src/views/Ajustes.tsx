@@ -14,7 +14,7 @@ import { aloneTodayLine, preferenceKind, readAloneToday, reviewLine, type Review
 import { MacAcceso, useLoginItem, useMacAfar } from '../ajustes/Mac.tsx'
 import { Conexiones, useConexionesLine } from '../ajustes/Conexiones.tsx'
 import { Devices, PairCode, ThisConnection } from '../ajustes/Iphone.tsx'
-import { clip, erasePhraseTyped, isLive, macEntryWords, modelLine, ruleSentence, sentence, updateInterrupts, updateWords, wayBack, type Rule, type VaultItem } from '../ajustes/logic.ts'
+import { clip, erasePhraseTyped, isLive, macEntryWords, modelLine, ruleSentence, sentence, updateFromAfar, updateInterrupts, updateWords, wayBack, type Rule, type UpdateState, type VaultItem } from '../ajustes/logic.ts'
 import { useAct } from '../ajustes/doing.ts'
 import { Modelo } from '../ajustes/Modelo.tsx'
 import { Entry, Fail, Faint, Line, Remove, Says, Section, Switch, TextLine, Word, Words } from '../ajustes/parts.tsx'
@@ -218,15 +218,28 @@ function cofreLine(items: VaultItem[] | undefined): string {
 
 // ── 7. Esta Mac ──
 
+/** Cómo va la versión nueva de Faro en la Mac y lo único que se puede hacer ahora con ella. */
+function UpdateLine({ update, install, check }: { update: UpdateState; install: () => Promise<unknown>; check?: () => Promise<unknown> }) {
+  const goals = useStore((s) => JSON.stringify(Object.keys(s.running).map((c) => s.taskProgress[c]?.goal ?? '')))
+  const u = updateWords(update)
+  if (!u.line) return null
+  const notes = update.status === 'available' && update.available?.notes ? clip(update.available.notes, 180) : ''
+  const detail = [u.detail, updateInterrupts(update, JSON.parse(goals)), notes].filter(Boolean).join(' ')
+  return (
+    <Line label={<span aria-live="polite">{u.line}</span>} detail={detail || undefined}>
+      {u.action === 'install' || u.action === 'again' ? (
+        <Word onClick={install}>{t(u.action === 'again' ? 'ajustes.probarOtraVez' : 'ajustes.actualizar')}</Word>
+      ) : u.action === 'check' && check ? (
+        <Word onClick={check}>{update.status === 'error' ? t('ajustes.reintentar') : t('ajustes.buscar')}</Word>
+      ) : null}
+    </Line>
+  )
+}
+
 function MacState() {
   const updates = window.faroDesktop?.updates
   const login = useLoginItem()
   const update = useMacUpdate(true)
-  const goals = useStore((s) => JSON.stringify(Object.keys(s.running).map((c) => s.taskProgress[c]?.goal ?? '')))
-
-  const u = updateWords(update)
-  const notes = update?.status === 'available' && update.available?.notes ? clip(update.available.notes, 180) : ''
-  const detail = [u.detail, updateInterrupts(update, JSON.parse(goals)), notes].filter(Boolean).join(' ')
   const back = updates?.rollback ? wayBack(update) : undefined
   return (
     <>
@@ -235,15 +248,7 @@ function MacState() {
           <Switch label={t('ajustes.abrirAlEncender')} on={login.on} onChange={login.set} />
         </Line>
       ) : null}
-      {update && u.line ? (
-        <Line label={<span aria-live="polite">{u.line}</span>} detail={detail || undefined}>
-          {u.action === 'install' || u.action === 'again' ? (
-            <Word onClick={() => updates!.install()}>{t(u.action === 'again' ? 'ajustes.probarOtraVez' : 'ajustes.actualizar')}</Word>
-          ) : u.action === 'check' ? (
-            <Word onClick={() => updates!.check()}>{update.status === 'error' ? t('ajustes.reintentar') : t('ajustes.buscar')}</Word>
-          ) : null}
-        </Line>
-      ) : null}
+      {update ? <UpdateLine update={update} install={() => updates!.install()} check={() => updates!.check()} /> : null}
       {back ? (
         <Line label={t('ajustes.versionAnterior', { version: back })}>
           <Remove label={t('ajustes.volverAnterior')} yes={t('ajustes.siVolver')} onRemove={() => updates!.rollback!()} />
@@ -254,7 +259,7 @@ function MacState() {
 }
 
 /** This Mac's page: what Faro may do on it, opening at login, updates. Away from the Mac, how the Mac stands. */
-function EstaMac({ afar }: { afar: string }) {
+function EstaMac({ afar, update }: { afar: string; update: UpdateState | null }) {
   return (
     <Section label={t(platform === 'desktop' ? 'ajustes.estaMac' : 'ajustes.tuMac')} bare>
       {platform === 'desktop' ? (
@@ -262,7 +267,10 @@ function EstaMac({ afar }: { afar: string }) {
           <MacState />
         </MacAcceso>
       ) : (
-        <Faint>{afar || t('ajustes.todoFunciona')}</Faint>
+        <>
+          {update ? <UpdateLine update={update} install={() => api().post('/api/mac/update')} /> : null}
+          {afar || !update ? <Faint>{afar || t('ajustes.todoFunciona')}</Faint> : null}
+        </>
       )}
     </Section>
   )
@@ -341,7 +349,7 @@ const MENDS = ['providers.updated', 'mcp.updated', 'network.updated', 'settings.
  */
 export function readAjustesAhead() {
   readAhead('/api/health/parts')
-  if (platform !== 'desktop') readAhead('/api/mac/access')
+  if (platform !== 'desktop') for (const path of ['/api/mac/access', '/api/mac/update']) readAhead(path)
 }
 
 /** `start`: the level it opens on, when something outside sent her to one place of it («Con qué pienso», «Conexiones», «Esta Mac»). */
@@ -406,6 +414,7 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
   // Fuera de la Mac: cómo está la Mac, en una línea (lo que el tablero de estado ya dice del acceso no se repite).
   const afar = useMacAfar(failing.some((p) => p.id === 'mac'))
   const macUpdate = useMacUpdate()
+  const afarUpdate = updateFromAfar(useLoad<UpdateState | null>(platform === 'desktop' ? null : '/api/mac/update', ['mac.update']).data)
   const wishes = useWishes()
   // Read here, with the first page: by the time «Cómo trabajo» is drawn its line is whole, and no line moves.
   const dictation = useLocalDictation('parakeet')
@@ -558,8 +567,8 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
           current={current === 'iphone'}
           onClick={() => go('iphone')}
         />
-        {!settings.macAppSandbox && (platform === 'desktop' || afar) ? (
-          <Entry art={<SettingArt name="mac" />} title={titles.mac} state={platform === 'desktop' ? macEntryWords(macFails, macUpdate) : afar} current={current === 'mac'} onClick={() => go('mac')} />
+        {!settings.macAppSandbox && (platform === 'desktop' || afar || afarUpdate) ? (
+          <Entry art={<SettingArt name="mac" />} title={titles.mac} state={platform === 'desktop' ? macEntryWords(macFails, macUpdate) : afar || updateWords(afarUpdate).line} current={current === 'mac'} onClick={() => go('mac')} />
         ) : null}
       </div>
       <div className="aj-entry-group">
@@ -608,7 +617,7 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
     ) : page === 'cofre' ? (
       <Cofre />
     ) : page === 'mac' ? (
-      <EstaMac afar={afar} />
+      <EstaMac afar={afar} update={afarUpdate} />
     ) : (
       <Datos />
     )

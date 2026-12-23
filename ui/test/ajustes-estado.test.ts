@@ -19,6 +19,9 @@ const base = {
   failing: [] as (typeof PUSH)[],
   read: 0,
   aside: (_: { id: string; aside?: boolean }): { ok: boolean } => ({ ok: true }),
+  /** How the app on the Mac says its own update stands, and how many times it was asked for. */
+  update: null as unknown,
+  asked: 0,
   listeners: new Set<(e: { type: string }) => void>(),
   /** The base announces that something changed. */
   async say(type: string) {
@@ -39,13 +42,13 @@ const stands = {
   `,
   'api/store.ts': `
     const B = globalThis.__base
-    const state = { clientEpoch: 1, connectionEpoch: 1, host: 'app', agents: [], providers: [], versions: {}, settings: { language: 'es', userName: 'Vera' } }
+    const state = { clientEpoch: 1, connectionEpoch: 1, host: 'app', agents: [], providers: [], versions: {}, running: {}, taskProgress: {}, settings: { language: 'es', userName: 'Vera' } }
     export const getState = () => state, setState = () => {}, onStateChange = () => () => {}, refreshProviders = async () => {}, bump = () => {}
     export const useStore = (pick) => pick(state)
     const client = {
-      get: async (path) => (path === '/api/health/parts' ? (B.read++, { failing: B.failing }) : []),
+      get: async (path) => (path === '/api/health/parts' ? (B.read++, { failing: B.failing }) : path === '/api/mac/update' ? B.update : []),
       on: (l) => (B.listeners.add(l), () => B.listeners.delete(l)),
-      post: async (path, body) => (path === '/api/health/aside' ? B.aside(body) : {}),
+      post: async (path, body) => (path === '/api/health/aside' ? B.aside(body) : path === '/api/mac/update' ? void B.asked++ : {}),
     }
     export const api = () => client
   `,
@@ -146,4 +149,23 @@ test('a trouble that could not be put aside comes back and says why', async (t) 
   await page.press(page.button(text('ajustes.quitar')))
   assert.doesNotMatch(page.page(), /Apple los rechaza|no contestó/)
   assert.match(page.page(), new RegExp(text('ajustes.avisosOcultos', { n: 1 })))
+})
+
+test('a new version of Faro for the Mac is seen from another device, asked for there, and followed until it is in place', async (t) => {
+  const current = { version: '0.3.2', build: 1 }
+  base.update = { status: 'available', current, available: { version: '0.3.3', build: 2 } }
+  t.after(() => (base.update = null))
+  const page = await open(t, [])
+  assert.match(words(page.entry(text('ajustes.tuMac')) ?? null), /0\.3\.3/)
+  await page.press(page.entry(text('ajustes.tuMac'))!)
+  await page.press(page.button(text('ajustes.actualizar')))
+  assert.equal(base.asked, 1)
+  base.update = { status: 'downloading', current, available: { version: '0.3.3', build: 2 }, progress: { received: 40, total: 100 } }
+  await base.say('mac.update')
+  assert.match(page.page(), /40/)
+  assert.equal(page.button(text('ajustes.actualizar')), undefined)
+  base.update = { status: 'idle', current: { version: '0.3.3', build: 2 } }
+  await base.say('mac.update')
+  assert.match(page.page(), new RegExp(text('ajustes.todoFunciona')))
+  assert.equal(page.entry(text('ajustes.tuMac')), undefined, 'nothing more to say of the Mac')
 })

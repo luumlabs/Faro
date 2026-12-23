@@ -18,6 +18,22 @@ const cut = (from: string, to: string) => {
   return main.slice(start, main.indexOf(to, start) + to.length)
 }
 
+test('how an update goes reaches the person\'s other devices, a download without flooding them', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
+  const told: string[] = []
+  const context: any = { Date, server: { call: async (method: string, path: string, s: any) => void told.push(`${method} ${path} ${s.status} ${s.progress?.received ?? ''}`.trim()) } }
+  runInNewContext(transformSync(`${cut('let updateToldAt', '\n}')}\nglobalThis.tell = tellUpdate`, { loader: 'ts' }).code, context)
+  context.tell({ status: 'available' })
+  context.tell({ status: 'available', blocked: 'unsigned' })
+  for (let received = 0; received < 40; received++) {
+    t.mock.timers.tick(200)
+    context.tell({ status: 'downloading', progress: { received } })
+  }
+  context.tell({ status: 'verifying' })
+  const line = (words: string) => `PUT /api/mac/update ${words}`
+  assert.deepEqual(told, ['available', 'available', 'downloading 9', 'downloading 19', 'downloading 29', 'downloading 39', 'verifying'].map(line))
+})
+
 test('the menus follow the pause, the language and the open chat, each time one of them changes', async (t) => {
   t.after(() => setLanguage('es'))
   setLanguage('es', 'es-ES')

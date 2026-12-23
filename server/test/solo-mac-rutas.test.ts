@@ -64,6 +64,7 @@ const MAC_ONLY = [
   'POST /api/connectors/proton/pass/link',
   'POST /api/connectors/proton/test',
   'DELETE /api/connectors/proton',
+  'PUT /api/mac/update',
   'PUT /api/push/mac',
   'POST /api/push/mac/retired',
   'PUT /api/push/apns',

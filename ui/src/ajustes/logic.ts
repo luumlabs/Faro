@@ -753,10 +753,21 @@ function byHand(blocked: string): string {
   return t(blocked === 'readOnly' ? 'ajustes.instalarEnCarpetaAjena' : 'ajustes.instalarCompilando')
 }
 
+/** Ya se está poniendo la versión nueva. */
+const underWay = (s: UpdateState) => s.status === 'downloading' || s.status === 'verifying' || s.status === 'restarting'
+
 /** La versión a la que se puede volver ahora: la anterior, mientras se guarda, si aún sabría leer los datos. */
 export function wayBack(s: UpdateState | null | undefined): string | undefined {
-  if (!s?.previous || s.previous.dataMoved || s.status === 'downloading' || s.status === 'verifying' || s.status === 'restarting') return undefined
+  if (!s?.previous || s.previous.dataMoved || underWay(s)) return undefined
   return s.previous.version
+}
+
+/** La actualización de la Mac vista desde otro aparato: la que se puede pedir desde ahí o ya está en marcha. Lo demás se cuenta en la Mac. */
+export function updateFromAfar(s: UpdateState | null | undefined): UpdateState | null {
+  if (!s) return null
+  const { action } = updateWords(s)
+  const asks = (action === 'install' || action === 'again') && s.failedBefore?.reason !== 'rollback'
+  return asks || underWay(s) ? s : null
 }
 
 /** Las actualizaciones en una línea, lo que haya que saber debajo, y lo único que se puede hacer ahora (buscar, instalar o nada). */
@@ -790,9 +801,9 @@ export function updateWords(s: UpdateState | null | undefined): { line: string; 
 
 /** Lo que instalar ahora interrumpe (`goals`: a qué va cada trabajo en marcha), y que sigue solo al volver. */
 export function updateInterrupts(s: UpdateState | null | undefined, goals: string[]): string {
+  if (!s) return ''
   const { action } = updateWords(s)
-  const closes = action === 'install' || action === 'again' || s?.status === 'downloading' || s?.status === 'verifying' || s?.status === 'restarting'
-  if (!closes || !goals.length) return ''
+  if (!(action === 'install' || action === 'again' || underWay(s)) || !goals.length) return ''
   const goal = goals.length === 1 ? clip(goals[0]!, 60) : ''
   return goal ? t('ajustes.alActualizarSigueCon', { goal }) : t('ajustes.alActualizarSigue')
 }

@@ -688,6 +688,7 @@ const notices = new MacNotices({
   log: (m) => serverLog(m),
   settingsChanged: () => void followSettings(),
   attentionChanged: refreshAttentionSoon,
+  updateAsked: () => void updater?.updateNow(),
 })
 
 // ── Her language (Ajustes › Tú › Idioma): the menu, the menu-bar icon, dialogs and notices say it too ──
@@ -927,11 +928,23 @@ function onUpdateState(s: UpdateState) {
   // «restarting»: Faro quits in a moment for the update helper to swap the app (an update or going back). Not her quit.
   if (s.status === 'restarting') quitIntent.expected()
   if (win && !win.isDestroyed()) win.webContents.send('faro:updates', s)
+  tellUpdate(s)
   const offer = s.status === 'available' && !s.failedBefore && !s.blocked ? s.available?.version : undefined
   if (offer !== updateOffer) {
     updateOffer = offer
     refreshTray()
   }
+}
+
+let updateToldAt = 0
+/**
+ * How the update stands, for the person's other devices: they read it from the server and may ask for it (`updateAsked`).
+ * Of a download, no more than every two seconds.
+ */
+function tellUpdate(s: UpdateState) {
+  if (s.status === 'downloading' && Date.now() - updateToldAt < 2_000) return
+  updateToldAt = Date.now()
+  void server.call('PUT', '/api/mac/update', s).catch(() => undefined)
 }
 
 /**
@@ -1482,11 +1495,12 @@ if (primary) {
       if (!ok && files.gone) appMoved()
       return ok
     })
-    // A server that died hears the network again when it is back. Its new tokens, each page asks for (`faro:connection`).
-    // Registered before the first start ends: a restart while the rest of starting goes on must not be missed.
+    // A server that died hears again how the network and the update stand, and each page asks for its new tokens
+    // (`faro:connection`). Registered before the first start ends: a restart while the rest of starting goes on must not be missed.
     server.onRestart(() => {
       stopMedia()
       void server.call('PUT', '/api/system/network', tailnet.status).catch(() => undefined)
+      if (updater) tellUpdate(updater.updateState())
     })
     server.onFalling(() => notices.show(tx('main.meCaigo'), tx('main.meCaigoQueHacer'), { id: 'server-falling' }))
     server.onFailure((error) => { if (!quitting) void startupFailed(error) })

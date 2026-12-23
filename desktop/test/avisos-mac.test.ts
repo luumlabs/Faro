@@ -98,6 +98,12 @@ async function setup() {
     if (answering) answers.push(r.status)
     return readAnswer(r.status, await r.text())
   }
+  /** The same server, asked by a paired iPhone. */
+  const asDevice = async (method: string, path: string, body?: unknown) => {
+    const { token } = auth.completePairing({ ...auth.startPairing(), name: 'iPhone', platform: 'ios' }, 'test')
+    const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body !== undefined ? JSON.stringify(body) : undefined })
+    return { status: r.status, body: await r.json() }
+  }
   const commands: { name: string; arg?: unknown }[] = []
   const win = { focused: false }
   let idle: number | Error = 0
@@ -107,7 +113,7 @@ async function setup() {
   } })
   const made: InstanceType<typeof MacNotices>[] = []
   let line: WebSocket | undefined
-  const make = (attentionChanged?: () => void, settingsChanged?: () => void) => {
+  const make = (attentionChanged?: () => void, settingsChanged?: () => void, updateAsked?: () => void) => {
     const m = new MacNotices({
       electron: { Notification: FakeNotification as any, powerMonitor },
       dial: async (path) => (line = new WebSocket(`ws://127.0.0.1:${port}${path}`)),
@@ -118,6 +124,7 @@ async function setup() {
       pageReady: () => win.focused,
       attentionChanged,
       settingsChanged,
+      updateAsked,
       reveal: () => undefined,
       command: (name, arg) => void commands.push({ name, arg }),
       proof: () => 'Touch ID',
@@ -136,7 +143,7 @@ async function setup() {
     rmSync(dir, { recursive: true, force: true })
   }
   open.push(cleanup)
-  return { app, agent, dir, call, make, win, commands, powerMonitor, activityReports, answers, onAnswer, dropLine: () => line?.terminate(), failNextActivity: () => { failActivity = true }, setIdle: (s: number | Error) => (idle = s), cleanup }
+  return { app, agent, dir, call, asDevice, make, win, commands, powerMonitor, activityReports, answers, onAnswer, dropLine: () => line?.terminate(), failNextActivity: () => { failActivity = true }, setIdle: (s: number | Error) => (idle = s), cleanup }
 }
 
 /** Waits until the Mac's socket to the server is open and the server has taken its first report: «she is at the Mac» (instead of a fixed settle time). */
@@ -203,6 +210,25 @@ test('Faro paused or resumed on another screen: the Mac hears it as it happens',
       await call('POST', '/api/pause', { paused: now })
       await waitFor(() => paused.at(-1) === now)
     }
+  } finally {
+    mac.stop()
+  }
+})
+
+test('«Actualizar» on another device: the app on the Mac hears it, and only the app says how its update stands', async () => {
+  const { app, make, asDevice, call } = await setup()
+  let asked = 0
+  const mac = make(undefined, undefined, () => asked++)
+  try {
+    mac.start()
+    await connectedTo(app)
+    const state = { status: 'available', available: { version: '0.3.3', build: 2 } }
+    await call('PUT', '/api/mac/update', state)
+    assert.deepEqual(await asDevice('GET', '/api/mac/update'), { status: 200, body: state })
+    assert.equal((await asDevice('PUT', '/api/mac/update', { status: 'idle' })).status, 403)
+    assert.deepEqual(await call('GET', '/api/mac/update'), state)
+    assert.equal((await asDevice('POST', '/api/mac/update')).status, 200)
+    await waitFor(() => asked === 1)
   } finally {
     mac.stop()
   }
