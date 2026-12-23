@@ -32,13 +32,38 @@ export async function staysFalse(cond: () => boolean | Promise<boolean>, ms = 15
   }
 }
 
+const used = () => {
+  const { user, system } = process.threadCpuUsage()
+  return (user + system) / 1000
+}
+
+/** What the work below takes on the Mac these limits were written on, in milliseconds. */
+const REFERENCE = 15
+let slower = 0
+
+/** How many times slower this machine is, from one small piece of work: a hosted runner takes two or three times as long. */
+function pace(): number {
+  if (slower) return slower
+  const text = 'Guarda mi clave: Gato-2026, y el correo ana@example.test. '.repeat(1500)
+  let seen = 0
+  const read = () => {
+    for (const m of text.matchAll(/(?:clave|correo)\s*:?\s*([^\s,]+)/giu)) seen += m[1]!.length
+    for (const line of text.split('. ')) seen += line.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().length
+  }
+  for (let i = 0; i < 10; i++) read()
+  const from = used()
+  for (let i = 0; i < 40; i++) read()
+  return (slower = Math.max(1, (used() - from) / REFERENCE, seen ? 0 : 1))
+}
+
 /**
- * The processor time this thread has used so far, in milliseconds. A test that bounds how long some work takes («this
- * stays linear», «a chart paints in 12 ms») measures with this, not with a wall clock: the suite runs its files in
- * parallel, and on a busy machine a wall clock also counts the time spent waiting for a core, so a bound that held
- * alone failed there. The work done is the same either way, and a collector on another thread is not counted.
+ * The processor time this thread has used so far, in milliseconds of the Mac the limits were written on. A test that
+ * bounds how long some work takes («this stays linear», «a chart paints in 12 ms») measures with this, not with a wall
+ * clock: the suite runs its files in parallel, and on a busy machine a wall clock also counts the time spent waiting
+ * for a core, so a bound that held alone failed there; and on a slower machine the same work takes longer (`pace`).
  */
 export function cpuNow(): number {
-  const used = process.threadCpuUsage()
-  return (used.user + used.system) / 1000
+  // Found out first: that work is not the test's.
+  const times = pace()
+  return used() / times
 }
