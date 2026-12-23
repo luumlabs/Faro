@@ -343,6 +343,7 @@ test('every search asks Reddit or says why it did not, whoever is asking', async
     asked.push(channel)
     return channel === 'web' ? [listing(glacier)] : channel === 'people' ? [listing(talk)] : threads
   })
+  t.mock.method(w.app.previews, 'page', async (final: string) => ({ final, ok: false }))
   const previous = { restsUntil: duck.restsUntil, gapMs: duck.gapMs }
   t.after(() => { Object.assign(duck, previous) })
   duck.restsUntil = duck.gapMs = 0
