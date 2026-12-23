@@ -669,6 +669,34 @@ async function main() {
       expect(/anverso: delante\.jpg\s+.*reverso: detras\.jpg/s.test(await text()), `cada cara no quedó en su campo: ${(await text()).slice(-160)}`)
       expect(/Subido: detras\.jpg/.test(said[0]!) && /reverso: detras\.jpg/.test(said[0]!), `no dice cómo quedó la página: ${said[0]}`)
     })
+    await scenario('escribir en lo que envuelve a un campo (una lista con su cuadro, una etiqueta, un componente): el texto va al campo, y donde no hay uno claro no se toca nada', async () => {
+      await open(`${H}/envueltos`)
+      const s = await snap()
+      const wc = front().webContents
+      const state = () => wc.executeJavaScript('({ fields: [...document.querySelectorAll("input,textarea")].map((x) => x.value), calle: document.querySelector("x-calle").shadowRoot.querySelector("input")?.value, firma: document.querySelector("[aria-label=Firma] [contenteditable]")?.innerText, lienzo: window.lienzo, pressed: window.pressed ?? 0, pieces: document.querySelectorAll("form *").length })')
+      const before = await state()
+      const type = (what: RegExp, text: string) => tool('browser_type', { ref: ref(s, what), text })
+      for (const [what, text] of [[/combobox "Ciudad"/, 'Sevilla'], [/textbox "Nota"/, 'Llamar antes'], [/textbox "Calle"/, 'Calle Mayor 5'], [/textbox "Firma"/, 'Ana Ruiz']] as const) {
+        const r = await type(what, text)
+        expect(!r.startsWith('Error'), `${what}: ${r}`)
+      }
+      const after = await state()
+      expect(after.fields[0] === 'Sevilla' && after.fields[1] === 'Llamar antes' && after.calle === 'Calle Mayor 5' && after.firma === 'Ana Ruiz', `el texto no llegó a los campos: ${JSON.stringify(after)}`)
+      // Two fields inside, a button, a list: which one is meant cannot be told, or a space would press it.
+      for (const what of [/combobox "Fechas"/, /button "Buscar una casa"/, /combobox "Orden"/]) {
+        const r = await type(what, 'dos o tres')
+        expect(/^Error: No escribí en e\d+: no es un campo de texto/.test(r), `${what}: ${r}`)
+      }
+      // A password's field is a password's whatever is drawn around it.
+      const secret = await type(/textbox "Acceso"/, 'mimosa-azul')
+      expect(/^Error: .*contraseña/s.test(secret), `escribió en el campo de una contraseña: ${secret}`)
+      const last = await state()
+      expect(JSON.stringify([last.fields, last.pressed]) === JSON.stringify([after.fields, before.pressed]), `algo cambió: ${JSON.stringify(last)}`)
+      // An editor that draws what it is typed: the keys reach it, and it is not told as written nor written over.
+      const drawn = await type(/textbox "Lienzo"/, 'hola')
+      expect((await state()).lienzo === 'hola' && /Escribí el texto, pero el campo no lo muestra/.test(drawn), `lienzo: ${JSON.stringify((await state()).lienzo)} · ${drawn}`)
+      expect(last.pieces === before.pieces, 'la página perdió piezas al escribir')
+    })
     await scenario('desplazar la página y un panel interior (apps cuyo documento no se desplaza)', async () => {
       await open(`${H}/panel`)
       const moved = await call('scroll', { direction: 'down', pages: 2 })

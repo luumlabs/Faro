@@ -25,6 +25,7 @@ export default {
   clickCoveredLoading: 'No pulsé {ref}: sigue cubierto por un indicador de carga o superposición transitoria ({cover}). Espera a que termine de cargar y léela otra vez con browser_snapshot.',
   clickCoveredVerification: 'No pulsé {ref}: está cubierto por un elemento de verificación humana o reto anti-bot ({cover}). Faro nunca salta ni resuelve CAPTCHAs; usa browser_verification o browser_handoff para que lo complete tu persona.',
   typeDisabled: 'No escribí en {ref}{what}: el campo está deshabilitado (`disabled`) y el navegador no deja escribir en él todavía. Léela otra vez con browser_snapshot.',
+  typeNoField: 'No escribí en {ref}: no es un campo de texto, o hay varios dentro. Usa la referencia del campo; si se abre al pulsar algo, púlsalo antes; en una lista, usa browser_select.',
   typeCovered: 'No escribí en {ref}: el campo está cubierto por {cover}. Cierra o pulsa antes lo que lo tapa y vuelve a leer la página con browser_snapshot.',
   typeCoveredLoading: 'No escribí en {ref}: el campo sigue cubierto por un indicador de carga o superposición transitoria ({cover}). Espera a que desaparezca y léela otra vez con browser_snapshot.',
   typeCoveredVerification: 'No escribí en {ref}: el campo está cubierto por un reto de verificación humana o anti-bot ({cover}). Faro no salta ni resuelve CAPTCHAs; usa browser_verification o browser_handoff.',

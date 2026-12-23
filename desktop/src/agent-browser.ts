@@ -2969,6 +2969,8 @@ export class AgentBrowser {
               const buttonValue = tag === 'input' && ['submit', 'button'].includes(type) ? el.value : ''
               // A rich text field she typed in by hand (live view) and has not given is named by its own label, never by what she wrote.
               const mine = (el as HTMLElement).isContentEditable && !!el.closest(L.HERS)
+              // What is typed on it goes to this one, so this is the one that may be a secret's.
+              const written = L.fieldOf(el) ?? el
               const label = L.norm(el.getAttribute('aria-label') || (field || mine ? el.getAttribute('placeholder') || el.getAttribute('name') || '' : (el as HTMLElement).innerText || buttonValue || el.getAttribute('title') || '')).slice(0, 90)
               const control = (el as unknown as HTMLLabelElement).control as HTMLInputElement | null
               return {
@@ -2979,12 +2981,12 @@ export class AgentBrowser {
                 label,
                 submit: type === 'submit' || (tag === 'button' && (!type || type === 'submit') && !!form),
                 formAction: form ? form.action : undefined,
-                sensitive: L.isSecret(el) || L.isPasswordField(el),
+                sensitive: L.isSecret(written),
                 passwordField: L.isPasswordField(el),
                 autocomplete: (el.getAttribute('autocomplete') || '').trim().toLowerCase(),
                 // The field a one-time code goes into: among the secret ones, and an ordinary one-line input the page
                 // calls a code's (the server lets a code sent to her into these and no other: tools/browser.ts).
-                code: L.isCode(el) || L.codeNamed(el),
+                code: L.isCode(written) || L.codeNamed(written),
                 file: !!L.fileInput(el),
                 // A click on it chooses something: a box, a radio or an option, itself, behind its label or inside it
                 // (what the server tells from a button between two identical sends: step-guards.ts editsForm).
@@ -3218,7 +3220,7 @@ export class AgentBrowser {
         const wc = s.win.webContents
         const t = this.target(wc, p.ref)
         const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
-        const probeType = () => this.exec<{ x: number; y: number; hit: boolean; cover: string; coverKind?: 'verification' | 'loading' | 'overlay'; disabled?: boolean; marked?: 'disabled' | 'readonly'; label?: string; value?: string } | null>(t.frame, pageScript(clickProbe, { ref: t.ref }))
+        const probeType = () => this.exec<{ x: number; y: number; hit: boolean; cover: string; coverKind?: 'verification' | 'loading' | 'overlay'; disabled?: boolean; marked?: 'disabled' | 'readonly'; label?: string; value?: string } | null>(t.frame, pageScript(clickProbe, { ref: t.ref, typing: true }))
         const safeLabel = (label?: string) => (label && !vaultHost(wc.getURL()) ? ` (${label.slice(0, 60)})` : '')
         let pointer = await probeType()
         for (let i = 0; pointer?.disabled && i < 6; i++) {
@@ -3244,6 +3246,7 @@ export class AgentBrowser {
         this.assertDocument(wc, p.expectedDocumentId)
         const prep = await this.exec<string>(t.frame, pageScript(typePrep, { ref: t.ref, append, main: t.frame === wc.mainFrame }))
         if (prep === 'missing') throw this.gone(s, t.ref)
+        if (prep === 'nofield') throw new Error(tx('agentBrowser.typeNoField', { ref: t.ref }))
         if (prep === 'secret') throw new Error('Ese campo es secreto: usa el cofre, o pide a tu persona que tome el control con browser_handoff')
         if (prep === 'disabled') throw new Error(tx('agentBrowser.typeDisabled', { ref: t.ref, what: safeLabel(pointer?.label) }))
         // Typed though the page marks the field read-only or disabled (readonly, aria-readonly, aria-disabled): the
@@ -3260,8 +3263,9 @@ export class AgentBrowser {
         const applyControlled = async () => {
           if (this.typeStopped(String(p.sessionKey), startedAt)) throw new Error(tx('agentBrowser.typingStopped', { i: 0, n: Array.from(text).length }))
           this.assertDocument(wc, p.expectedDocumentId)
-          const result = await this.write<string>(s, t.frame, pageScript(setValue, { ref: t.ref, text, append }), (r) => r !== 'missing')
+          const result = await this.write<string>(s, t.frame, pageScript(setValue, { ref: t.ref, text, append }), (r) => r !== 'missing' && r !== 'nofield')
           if (result === 'missing') throw this.gone(s, t.ref)
+          return result !== 'nofield'
         }
         let typed = false
         let keysSent = false
@@ -3278,7 +3282,8 @@ export class AgentBrowser {
           // Safe single controlled retry ONLY when keystrokes left the field completely empty or untouched
           // (React/Vue controlled inputs or contenteditable that ignore raw events). Never duplicates partial input.
           if (!typed && check.detailed && (check.empty || check.unchanged)) {
-            await applyControlled()
+            // An editor that draws what it is typed has no field to read it back from: only the page shows it.
+            if (!(await applyControlled())) return unconfirmed(holds)
             await pause(50)
             check = await readCheck()
             typed = check.ok
@@ -3291,7 +3296,7 @@ export class AgentBrowser {
         // Keys went in and the field changed to something unexpected: written again it could go twice.
         if (!typed && keysSent) return unconfirmed(holds)
         if (!typed) {
-          await applyControlled()
+          if (!(await applyControlled())) throw new Error(tx('agentBrowser.typeNoField', { ref: t.ref }))
           if (text) {
             await pause(50)
             let check = await readCheck()

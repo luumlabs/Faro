@@ -91,6 +91,24 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
       const side = (id: string, name: string) => `<button type="button" onclick="${id}.click()">Subir ${name}</button><input type="file" id="${id}" hidden onchange="s_${id}.textContent = '${name}: ' + this.files[0].name"><p id="s_${id}">${name}: falta</p>`
       return html(page('Documento', `<h1>Tu documento</h1><form>${side('front', 'anverso')}${side('back', 'reverso')}</form>`))
     }
+    case '/envueltos':
+      // Fields drawn inside something else that is what the reading names, as component libraries make them.
+      return html(
+        page(
+          'Envueltos',
+          `<h1>Reserva</h1><form onsubmit="return false">
+          <div role="combobox" aria-label="Ciudad" aria-expanded="false"><input name="ciudad"></div>
+          <div role="textbox" aria-label="Nota"><textarea name="nota"></textarea></div>
+          <div role="textbox" aria-label="Firma"><p contenteditable style="min-height:1em;width:200px">&nbsp;</p></div>
+          <div role="combobox" aria-label="Fechas"><input name="desde"><input name="hasta"></div>
+          <div role="textbox" aria-label="Acceso"><input type="password"></div>
+          <x-calle role="textbox" aria-label="Calle"></x-calle>
+          <button type="button" onclick="window.pressed = (window.pressed ?? 0) + 1">Buscar una casa</button>
+          <select aria-label="Orden"><option>Precio</option><option>Distancia</option></select>
+          <div role="textbox" aria-label="Lienzo" tabindex="0" style="height:40px;background:#eee" onkeypress="window.lienzo = (window.lienzo ?? '') + event.key"></div>
+          </form><script>customElements.define('x-calle', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<input>' } })</script>`,
+        ),
+      )
     case '/landing':
       return html(page('Llegada', `<h1>Llegaste</h1><p>Desde ${u.searchParams.get('from') ?? 'directo'}</p>`))
     case '/hints':

@@ -25,6 +25,7 @@ export default {
   clickCoveredLoading: 'I did not press {ref}: it is still covered by a transient loading overlay or spinner ({cover}). Wait until loading finishes and read the page again with browser_snapshot.',
   clickCoveredVerification: 'I did not press {ref}: it is covered by a human-verification or anti-bot element ({cover}). Faro never bypasses or solves CAPTCHAs; use browser_verification or browser_handoff so your person can complete it.',
   typeDisabled: 'I did not type into {ref}{what}: the field is disabled (`disabled`) and the browser does not let anyone type into it yet. Read the page again with browser_snapshot.',
+  typeNoField: 'I did not type into {ref}: it is not a text field, or there are several inside it. Use the reference of the field; if pressing something opens it, press that first; in a list, use browser_select.',
   typeCovered: 'I did not type into {ref}: the field is covered by {cover}. Close or dismiss what covers it first and read the page again with browser_snapshot.',
   typeCoveredLoading: 'I did not type into {ref}: the field is still covered by a transient loading overlay or spinner ({cover}). Wait for it to clear and read the page again with browser_snapshot.',
   typeCoveredVerification: 'I did not type into {ref}: the field is covered by a human-verification or anti-bot challenge ({cover}). Faro never bypasses or solves CAPTCHAs; use browser_verification or browser_handoff.',

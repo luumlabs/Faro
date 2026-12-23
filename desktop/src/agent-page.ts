@@ -349,10 +349,10 @@ export function pageLib() {
    */
   const reaches = (el: Element, hit: Element | null) =>
     !!hit && (hit === el || composedContains(el, hit) || flatContains(el, hit) || composedContains(hit, el) || (hit.closest?.('label') as HTMLLabelElement | null)?.control === el)
-  /** Every element matching `selector`, in page order, inside open shadow roots too. */
-  const deepAll = (selector: string, limit = 5000): Element[] => {
+  /** Every element matching `selector` in the page, or inside `from`, in page order, inside open shadow roots too. */
+  const deepAll = (selector: string, limit = 5000, from?: Element): Element[] => {
     const out: Element[] = []
-    const visit = (root: Document | ShadowRoot) => {
+    const visit = (root: Document | ShadowRoot | Element) => {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT)
       for (let n = walker.nextNode() as Element | null; n && out.length < limit; n = walker.nextNode() as Element | null) {
         if (n.matches(selector)) out.push(n)
@@ -360,7 +360,8 @@ export function pageLib() {
         if (shadow) visit(shadow)
       }
     }
-    visit(document)
+    visit(from ?? document)
+    if (from?.shadowRoot) visit(from.shadowRoot)
     return out
   }
   /** What a click at (x, y) really lands on, inside shadow roots too. */
@@ -905,7 +906,26 @@ export function pageLib() {
     return inside.length === 1 ? inside[0] : undefined
   }
 
-  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, giveRefs, findRef, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput }
+  /** What is written in: an editable block, a text area, an input that is not a button, a box or a file. */
+  const writable = (el: any): boolean => !!el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(button|submit|reset|image|checkbox|radio|file|hidden)$/.test(el.type))
+  /** What a field holds, as it shows it. */
+  const held = (el: any): string => String(writable(el) && 'value' in el ? (el.value ?? '') : el.innerText || el.textContent || '')
+  /** What a key presses instead of writing in it: a space pushes a button and ticks a box, a letter picks from a list. */
+  const PRESSED = /^(button|link|checkbox|radio|switch|tab|option|slider|file|menuitem\w*)$/
+  /**
+   * The field that text typed on an element goes to: itself, or what it is drawn around (a combobox, a label): its
+   * label's, the one inside it with the focus, or the only one that shows. An element with none is its own (an editor
+   * that draws what it is typed), unless it is pressed; with several, only a reading can tell which.
+   */
+  const fieldOf = (el: any): HTMLElement | undefined => {
+    if (writable(el)) return el
+    const inside = [...(el.control ? [el.control] : []), ...deepAll('input,textarea,[contenteditable]', 50, el)].filter((x, i, all) => all.indexOf(x) === i && writable(x) && !x.parentElement?.isContentEditable && isVisible(x))
+    const focused = inside.find((x) => (x.getRootNode() as Document | ShadowRoot).activeElement === x)
+    if (focused || inside.length === 1) return focused ?? inside[0]
+    return inside.length || el.tagName === 'SELECT' || el.tagName === 'SUMMARY' || PRESSED.test(roleOf(el)) ? undefined : el
+  }
+
+  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, giveRefs, findRef, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput, writable, fieldOf, held }
 }
 
 export type Lib = ReturnType<typeof pageLib>
@@ -1513,11 +1533,13 @@ export function connectionProbe(L: Lib, a: { ref?: string; x?: number; y?: numbe
  * Where to click a ref: scrolled into view, a point of it that a click really reaches, or what covers it. The center
  * first; when something is over the center (a badge, a sticky bar's edge, a toast), other points of the part of it
  * on screen. `hit` false with `cover`: something else is on top of all of it (a dialog, a cookie banner). `hit` false
- * without `cover`: it has no place a pointer can reach (no box, or out of what the page shows).
+ * without `cover`: it has no place a pointer can reach (no box, or out of what the page shows). `typing`: the same of
+ * the field that text typed on the ref goes to, and what that holds (never a secret's).
  */
-export function clickProbe(L: Lib, a: { ref: string }) {
-  const el = L.findRef(a.ref) as HTMLElement | null
-  if (!el) return null
+export function clickProbe(L: Lib, a: { ref: string; typing?: boolean }) {
+  const at = L.findRef(a.ref) as HTMLElement | null
+  if (!at) return null
+  const el = (a.typing && L.fieldOf(at)) || at
   el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' as ScrollBehavior })
   const r = el.getBoundingClientRect()
   const center = { x: r.left + r.width / 2, y: r.top + r.height / 2 }
@@ -1534,8 +1556,7 @@ export function clickProbe(L: Lib, a: { ref: string }) {
   // page only says of it (`marked`): that is pressed or typed into all the same, and the result tells the agent so.
   const disabled = !!(el as HTMLButtonElement).disabled || (typeof el.matches === 'function' && (() => { try { return el.matches(':disabled') } catch { return false } })())
   const marked = el.getAttribute('aria-disabled') === 'true' ? 'disabled' : (el as HTMLInputElement).readOnly || el.getAttribute('aria-readonly') === 'true' ? 'readonly' : undefined
-  const editable = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable
-  const value = editable && !L.isSecret(el) ? ('value' in el ? String((el as HTMLInputElement).value ?? '') : String(el.innerText || el.textContent || '')) : undefined
+  const value = a.typing && L.writable(el) && !L.isSecret(el) ? L.held(el) : undefined
   const base = { disabled, ...(marked ? { marked } : {}), label: L.describeShort(el), ...(value !== undefined ? { value } : {}) }
   let over: Element | null = null
   for (const p of points) {
@@ -1570,19 +1591,22 @@ export function jsClick(L: Lib, a: { ref: string; how: 'click' | 'dblclick' | 'c
   return true
 }
 
+/** A field where Enter makes a new line (a textarea, or an editable block): her line breaks are typed as Enter there. */
+export function multiline(L: Lib, a: { ref: string }) {
+  const at = L.findRef(a.ref)
+  const el = at && L.fieldOf(at)
+  return !!el && (el.tagName === 'TEXTAREA' || el.isContentEditable)
+}
+
 /**
  * Focuses a field for typing (selecting what it holds unless appending). «focused» only when typed keys would really
  * reach it: in a frame, only if that frame has the page's focus (else trusted typing would land in another frame).
  */
-/** A field where Enter makes a new line (a textarea, or an editable block): her line breaks are typed as Enter there. */
-export function multiline(L: Lib, a: { ref: string }) {
-  const el = L.findRef(a.ref) as HTMLElement | null
-  return !!el && (el.tagName === 'TEXTAREA' || el.isContentEditable)
-}
-
 export function typePrep(L: Lib, a: { ref: string; append: boolean; main: boolean }) {
-  const el = L.findRef(a.ref) as HTMLInputElement | null
-  if (!el) return 'missing'
+  const at = L.findRef(a.ref)
+  if (!at) return 'missing'
+  const el = L.fieldOf(at) as HTMLInputElement | undefined
+  if (!el) return 'nofield'
   if (el.hasAttribute('data-faro-secret') || L.isPasswordField(el)) return 'secret'
   // Only what the browser itself keeps from the keys; a field the page marks read-only or disabled is typed into.
   if (!!el.disabled || (typeof el.matches === 'function' && (() => { try { return el.matches(':disabled') } catch { return false } })())) return 'disabled'
@@ -1625,9 +1649,11 @@ export function typePrep(L: Lib, a: { ref: string; append: boolean; main: boolea
  * field, nor from one she typed in by hand, which a reading never shows either (outline).
  */
 export function typedCheck(L: Lib, a: { ref: string; text: string; before?: string; append?: boolean }) {
-  const el = L.findRef(a.ref, 'written') as HTMLInputElement | null
-  if (!el) return { ok: false, empty: true, unchanged: false }
-  const v = 'value' in el ? String((el as HTMLInputElement).value ?? '') : String((el as HTMLElement).innerText || (el as HTMLElement).textContent || '')
+  const at = L.findRef(a.ref, 'written')
+  if (!at) return { ok: false, empty: true, unchanged: false }
+  const el = L.fieldOf(at) as HTMLInputElement | undefined
+  if (!el) return { ok: false, empty: false, unchanged: false }
+  const v = L.held(el)
   const inputType = el.tagName === 'INPUT' ? (el.getAttribute('type') || el.type || '').toLowerCase() : undefined
   const clean = (x: unknown) =>
     String(x ?? '')
@@ -1652,10 +1678,12 @@ export function typedCheck(L: Lib, a: { ref: string; text: string; before?: stri
 
 /** Sets the field's value the way React/Vue/contenteditable frameworks notice. */
 export function setValue(L: Lib, a: { ref: string; text: string; append: boolean }) {
-  const el = L.findRef(a.ref, 'written') as any
-  if (!el) return 'missing'
+  const at = L.findRef(a.ref, 'written')
+  if (!at) return 'missing'
+  const el = L.fieldOf(at) as any
+  if (!el || !L.writable(el)) return 'nofield'
   el.focus?.()
-  const prev = 'value' in el ? String(el.value ?? '') : String((el as HTMLElement).innerText || el.textContent || '')
+  const prev = L.held(el)
   const next = a.append ? prev + a.text : a.text
   if ('value' in el) {
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
@@ -1668,7 +1696,7 @@ export function setValue(L: Lib, a: { ref: string; text: string; append: boolean
     el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, composed: true, data: a.text, inputType }))
     el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: a.text, inputType }))
     el.dispatchEvent(new Event('change', { bubbles: true }))
-  } else if (el.isContentEditable) {
+  } else {
     const sel = getSelection()
     if (sel) {
       const r = document.createRange()
@@ -1686,9 +1714,6 @@ export function setValue(L: Lib, a: { ref: string; text: string; append: boolean
       ;(el as HTMLElement).textContent = next
       ;(el as HTMLElement).dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: a.text, inputType: 'insertText' }))
     }
-  } else {
-    ;(el as HTMLElement).textContent = next
-    ;(el as HTMLElement).dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: a.text, inputType: 'insertText' }))
   }
   return 'ok'
 }
