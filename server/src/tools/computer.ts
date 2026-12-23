@@ -1438,7 +1438,7 @@ async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unk
   ctx.signal?.addEventListener('abort', onAbort, { once: true })
   try {
     if (nativeViewState(ctx.app).held) {
-      await expireStaleMacHandoffs(ctx.app).catch(() => undefined)
+      await expireStaleMacHandoffs(ctx.app, { by: ctx.conversationId }).catch(() => undefined)
     }
     await handoffsBack(e)
     const active = nativeViewState(ctx.app)
@@ -1474,7 +1474,7 @@ async function reading<T>(ctx: ToolContext, cmd: string, args: Record<string, un
   withApp(args)
   const privateRead = !['handoff', 'handoff_end', 'permissions', 'hello', 'status', 'ping'].includes(cmd)
   if (privateRead && nativeViewState(ctx.app).held) {
-    await expireStaleMacHandoffs(ctx.app).catch(() => undefined)
+    await expireStaleMacHandoffs(ctx.app, { by: ctx.conversationId }).catch(() => undefined)
     if (nativeViewState(ctx.app).held) {
       throw new ToolError('Tu persona tiene el control de la Mac. Espera a que lo devuelva antes de leer.')
     }
@@ -3093,7 +3093,7 @@ const macHandoff = defineTool<{ reason: string; motivo?: string }>({
     return { tool: 'mac_handoff', category: 'notify', tier: 0, title: sayx('computer.pasarteElControlDeLaMac', { reason: a.reason }), details: {} }
   },
   async run(a, ctx) {
-    await expireStaleMacHandoffs(ctx.app).catch(() => undefined)
+    await expireStaleMacHandoffs(ctx.app, { by: ctx.conversationId }).catch(() => undefined)
     const heldByOther = nativeViewState(ctx.app).held
     if (heldByOther && heldByOther !== ctx.conversationId) {
       throw new ToolError('Tu persona tiene el control de la Mac en otra conversación. Espera a que lo devuelva o expire antes de pasar el control desde aquí.')
@@ -3766,11 +3766,12 @@ export async function returnMacHandoff(
  * `HANDOFF_IDLE_EXPIRE_MS` only when the helper says she has been away for `HANDOFF_USER_AWAY_SECONDS`. Her own keyboard
  * and mouse at the Mac never touch the hold (only the live view does), so its age alone says nothing about her, and an
  * idle time the helper cannot give (not running, too slow) counts as her being there. Re-verifies the hold snapshot
- * after the async idle check so a hold touched or replaced meanwhile is kept.
+ * after the async idle check so a hold touched or replaced meanwhile is kept. What waited for it is said
+ * (services/handoff.ts), unless it hears so itself: the mac_handoff still waiting, a step of that conversation (`by`).
  */
 export async function expireStaleMacHandoffs(
   app: App,
-  opts?: { now?: number; staleMs?: number; idleExpireMs?: number },
+  opts?: { now?: number; staleMs?: number; idleExpireMs?: number; by?: string },
 ): Promise<{ expired: boolean; staleMarked: boolean }> {
   const state = nativeViewState(app)
   const ctrl = state.control
@@ -3808,6 +3809,9 @@ export async function expireStaleMacHandoffs(
         expired: true,
         expectedLastActivityAt: snapshot.lastActivityAt,
       })
+      if (expired && latest.resumable && !latest.waiting && latest.conversationId !== opts?.by) {
+        state.unused?.(latest, idleMs, userIdle * 1000 < now - latest.since)
+      }
       return { expired, staleMarked: false }
     }
   }

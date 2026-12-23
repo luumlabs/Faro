@@ -242,8 +242,9 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   actividad dice que llevas un rato con él. Un control del navegador que nadie tocó en 30 minutos se devuelve solo: si
   Faro te lo había pasado, te avisa, lo deja dicho en el chat para retomarlo con un «sigue» y continúa con lo que no
   dependa de esa página. El de la Mac se devuelve a los 15 minutos sin actividad y cuando llevas un minuto sin tocar el
-  teclado ni el ratón (nunca mientras puedas estar usándola). Ninguno dice que el encargo está hecho. Un control retenido
-  en un chat no paraliza los demás.
+  teclado ni el ratón (nunca mientras puedas estar usándola), y Faro te lo dice igual; si mientras tanto estuviste en
+  ella, mira si el paso quedó hecho y sigue desde ahí. Ninguno dice que el encargo está hecho. Un control retenido en un
+  chat no paraliza los demás.
 
 ## Voz, imágenes, plugins y conexiones
 

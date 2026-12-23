@@ -5,14 +5,15 @@ import { say } from '../i18n/index.ts'
 import { challengeOutcomeText } from '../../../shared/challenge-session.ts'
 import { retryOpen, verificationRetryNote } from './browser-verification.ts'
 import { closeCodeWait, givenFor } from './codes.ts'
-import { clearThreadNotices, listActiveHandoffs, publishHandoffsUpdated } from './native-view-state.ts'
+import { clearThreadNotices, listActiveHandoffs, nativeViewState, publishHandoffsUpdated } from './native-view-state.ts'
 import { answerThread } from './notices.ts'
 import { expireStaleMacHandoffs } from '../tools/computer.ts'
 
 export { listActiveHandoffs }
 
 /*
- * What follows a browser handoff once it ends (services/bridge.ts keeps who holds each window):
+ * What follows a browser handoff once it ends (services/bridge.ts keeps who holds each window), and one of the Mac that
+ * nobody gave back (tools/computer.ts keeps that one, and what follows its other endings):
  *  - its notice leaves her devices (the phone's Notification Center too), whatever ended it;
  *  - «Listo, sigue» with no browser_handoff call waiting any more (the wait ran out, Faro restarted, the run had
  *    stopped) still lets the agent go on: a turn of its own, as if she had said «sigue». Only for a window the agent
@@ -22,7 +23,8 @@ export { listActiveHandoffs }
  *  - a verification she passed while she still held the window returns it by itself (`verified`: the challenge lease
  *    was watched from the outside, services/challenge-session.ts), and the agent goes on exactly as after her press;
  *  - one the agent waits for that nobody used, or that closed, is said (leftWaiting): it is never taken for done, and it
- *    does not vanish from the person's devices as if it had been.
+ *    does not vanish from the person's devices as if it had been. The Mac's, the same: the person may be using it with
+ *    their own hands, so it is Faro's again only once they are away.
  */
 
 /** The notices of a handoff carry this thread: the phone opens the live view from them (api/notifications.ts). */
@@ -35,6 +37,11 @@ export const VERIFIED_NOTE = '[Tu persona pasó la verificación humana y Faro r
 /** Nobody came to the page it handed over: what the turn that goes on without it is told. */
 export const UNUSED_NOTE = '[Tu persona no ha usado la página que le pasaste y la tienes tú otra vez: ese paso no consta como hecho. Ya tiene un aviso, y cuando escriba «sigue» se retoma. Sigue ahora con lo que no dependa de esa página; si no queda nada, termina con una frase.]'
 
+/** The same of the Mac, when nobody has touched it since. */
+export const UNTOUCHED_MAC_NOTE = '[Tu persona no ha tocado la Mac desde que se la pasaste y la tienes tú otra vez: ese paso no consta como hecho. Ya tiene un aviso, y cuando escriba «sigue» se retoma. Sigue ahora con lo que no dependa de ese paso; si no queda nada, termina con una frase.]'
+/** They were at the Mac after it was handed over, and left without a word: the step may be done. */
+export const LEFT_MAC_NOTE = '[Tu persona estuvo en la Mac después de que se la pasaras y se fue sin decir si terminó. La tienes tú otra vez: mira con mac_ui si ese paso quedó hecho. Si lo está, sigue; si no, díselo en una frase.]'
+
 /** A code she gave under «Te toca» waits for its field (services/codes.ts): what the turn that goes on is told. */
 export const CODE_GIVEN_NOTE = '[Tu persona te dio el código (no lo ves): ponlo con browser_code en el campo del código.]'
 
@@ -43,17 +50,20 @@ export function clearHandoffNotices(app: Partial<Pick<App, 'db' | 'notifications
   clearThreadNotices(app, handoffThread(conversationId), keep)
 }
 
+/** What Faro waited for: a window of the browser, or the Mac. Without `unusedMs`, a window that closed. */
+type Left = { site?: string; mac?: boolean; unusedMs?: number }
+
 /**
- * Faro waited for a window that the person holds no more and that nobody gave back: it closed, or it went `unusedMs`
- * unused. Said on their devices and in the conversation, where «sigue» takes it up again. Its notice goes with their
- * next message there, like an answer's.
+ * Faro waited for what the person holds no more and nobody gave back: it closed, or it went `unusedMs` unused. Said on
+ * their devices and in the conversation, where «sigue» takes it up again. Its notice goes with their next message
+ * there, like an answer's.
  */
-function leftWaiting(app: App, conversationId: string, site?: string, unusedMs?: number) {
+function leftWaiting(app: App, conversationId: string, { site, mac, unusedMs }: Left = {}) {
   const conversation = app.conversations.find(conversationId)
   if (!conversation) return
   const { agentId, incognito, tainted } = conversation
-  const title = unusedMs === undefined ? say('bridge.seCerroElNavegador') : site && !incognito ? say('bridge.teEspereEn', { sitio: site }) : say('bridge.teEspere')
-  const body = unusedMs === undefined ? say('bridge.teEsperabaParaSeguir') : say('bridge.recupereLaPagina', { min: Math.round(unusedMs / 60_000) })
+  const title = unusedMs === undefined ? say('bridge.seCerroElNavegador') : mac ? say('bridge.teEspereEnLaMac') : site && !incognito ? say('bridge.teEspereEn', { sitio: site }) : say('bridge.teEspere')
+  const body = unusedMs === undefined ? say('bridge.teEsperabaParaSeguir') : say(mac ? 'bridge.recupereLaMac' : 'bridge.recupereLaPagina', { min: Math.round(unusedMs / 60_000) })
   app.notifications.send({ agentId, title, body, urgency: 'normal', conversationId, thread: answerThread(conversationId), tainted })
   app.conversations.add(conversationId, { role: 'assistant', content: `${title}. ${body}`, source: 'interrupted' })
 }
@@ -77,9 +87,27 @@ export async function sweepStaleHandoffs(
 }
 
 export function wireHandoffs(app: App) {
-  // The person's last message when an unused window woke the agent, by conversation: woken again once they come back,
-  // or a page handed over again and again would ring every half hour with nobody there.
+  // The person's last message when something left unused woke the agent, by conversation: woken again once they come
+  // back, or a page handed over again and again would ring every half hour with nobody there.
   const woken = new Map<string, string | undefined>()
+  /**
+   * What the agent waited for is its own again with nobody having said it was done: said, and it goes on without it
+   * (`note`). `seen`: they were there, so the step may be done; the agent looks, and what it finds is what is said.
+   */
+  const unused = (key: string, reason: ControlState['reason'], left: Left, note: string, seen = false) => {
+    if (!app.conversations.find(key)) return
+    const last = app.conversations.lastDirectHumanId(key)
+    // One the person took may be as they want it: that one is only said, like one that closed.
+    const wakes = left.unusedMs !== undefined && reason === 'handoff' && !(woken.has(key) && woken.get(key) === last) && !app.runtime.isRunning(key)
+    if (!wakes || !seen) leftWaiting(app, key, left)
+    if (!wakes) return
+    if (woken.size > 200) woken.clear()
+    woken.set(key, last)
+    app.runtime.resume(key, note, left.mac ? 'mac' : 'browser', false)
+  }
+  const mac = nativeViewState(app)
+  mac.unused = (hold, unusedMs, seen) => unused(hold.conversationId, hold.reason, { mac: true, unusedMs }, seen ? LEFT_MAC_NOTE : UNTOUCHED_MAC_NOTE, seen)
+  mac.returned = (key) => void woken.delete(key)
   app.bridge.awaiting = () => app.db.all<{ id: string }>("SELECT DISTINCT conversation_id AS id FROM approvals WHERE status = 'pending' AND conversation_id IS NOT NULL").map((r) => r.id)
   app.bridge.onControlChange?.(() => {
     publishHandoffsUpdated(app)
@@ -107,15 +135,7 @@ export function wireHandoffs(app: App) {
     if (how !== 'done' && how !== 'verified') {
       // The hold ended without «Listo, sigue» and without a passed verification: its lease closes unverified.
       void challenge?.cancel(state.sessionKey, how === 'released' ? 'stopped' : 'control_changed').catch(() => undefined)
-      const waits = state.resumable && !waited && (how === 'gone' || state.unusedMs !== undefined)
-      if (!waits) return
-      const last = app.conversations.lastDirectHumanId(state.sessionKey)
-      leftWaiting(app, state.sessionKey, state.site, state.unusedMs)
-      // One the person took may be as they want it: that one is only said.
-      if (state.unusedMs === undefined || state.reason !== 'handoff' || (woken.has(state.sessionKey) && woken.get(state.sessionKey) === last)) return
-      if (woken.size > 200) woken.clear()
-      woken.set(state.sessionKey, last)
-      if (!app.runtime.isRunning(state.sessionKey)) app.runtime.resume(state.sessionKey, UNUSED_NOTE, 'browser', false)
+      if (state.resumable && !waited && (how === 'gone' || state.unusedMs !== undefined)) unused(state.sessionKey, state.reason, { site: state.site, unusedMs: state.unusedMs }, UNUSED_NOTE)
       return
     }
     woken.delete(state.sessionKey)
