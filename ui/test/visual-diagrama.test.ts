@@ -16,9 +16,9 @@ import { cpuNow } from '../../server/test/support/wait.ts'
  *     does not join, every label inside the sheet and on no ink but its own arrow's;
  *   - a group's field follows its members: a node that is in no group is never under one, and its name is never struck
  *     through by an arrow;
- *   - what is drawn: each node a shape in the hand of a pen over the wash of its tone (a wash means a tone she gave and
- *     nothing else), each arrow a line of ink with a hand's head, its words on a patch of paper, each group a field of
- *     wash with its name in a corner (no frame, no box), and no letter under 11 px.
+ *   - what is drawn: each node a shape in the hand of a pen over a breath of wash, or over what it wears for the tone it was
+ *     given; each arrow a line of ink with a hand's head, its words on a patch of paper; each group a field of wash with
+ *     its name in a corner (no frame, no box); and no letter under 11 px.
  */
 
 /** Her quiet hours, as the lead saw them drawn at 592 px: the dashed arrow skips the nodes in between. */
@@ -470,19 +470,33 @@ const tags = (svg: string, cls: string) => [...svg.matchAll(/<[a-z]+ class="([^"
 const count = (svg: string, cls: string) => tags(svg, cls).length
 const dOf = (tag: string) => /\sd="([^"]*)"/.exec(tag)?.[1] ?? ''
 
-test('a wash means a tone she gave and nothing else: an untoned node is the faint sea (in a group or out of it), the tones she gave are loaded, and a field is the ground', () => {
+test('only what was given a tone is told apart: a node of no tone wears nothing of its own, in a group or out of it', async () => {
+  const { DiagramPlot } = await load<{ DiagramPlot: (p: unknown) => unknown }>('src/chat/plot/Diagram.tsx')
   for (const W of [320, 400, 592]) {
     const L = layoutDiagram(GROUPS, W)
-    const by = Object.fromEntries(L.nodes.map((nd) => [nd.id, nd]))
-    // Every group is a field of sand (the ground): no colour a node can have, so no group is mistaken for a tone.
-    assert.deepEqual(L.groups.map((g) => [g.name, g.tone]), [['En casa', 4], ['En el banco', 4]], 'sand, for both')
-    // The ones with no tone: the sea, whatever their group; not told.
-    for (const id of ['r', 'c', 'a', 'n', 'p']) assert.deepEqual([by[id]!.tone, by[id]!.told], [1, false], `${W}px: ${id}`)
-    // The tones she gave mean what they have always meant, and are told from the rest.
-    assert.deepEqual([by['f']!.tone, by['x']!.tone, by['e']!.tone], [1, 3, 2])
-    assert.ok(['f', 'x', 'e'].every((id) => by[id]!.told))
+    assert.deepEqual(L.nodes.map((nd) => [nd.id, nd.told]), [['p', undefined], ['r', undefined], ['c', undefined], ['a', undefined], ['f', 'good'], ['n', undefined], ['x', 'bad'], ['e', 'warning']])
+    const svg = html(createElement(DiagramPlot as never, { L, label: 'x', seed: 2 }))
+    assert.deepEqual(tags(svg, 'pd-node').map((tag) => /data-told="(\w+)"/.exec(tag)?.[1]), L.nodes.map((nd) => nd.told), `${W}px: and each says it on itself`)
+    // Every group is the same field, so none is mistaken for a tone.
+    assert.deepEqual(L.groups.map((g) => g.name), ['En casa', 'En el banco'])
+    assert.equal(new Set(tags(svg, 'pd-field').map((tag) => tag.replace(/ d="[^"]*"/, ''))).size, 1)
     holds(L, `groups at ${W}`)
   }
+})
+
+test('the patch under an arrow\'s words lies under the nodes, and its words over them: paper never bites a node', async () => {
+  const { DiagramPlot } = await load<{ DiagramPlot: (p: unknown) => unknown }>('src/chat/plot/Diagram.tsx')
+  let seen = 0
+  for (const W of [320, 360, 592]) {
+    const L = layoutDiagram(GROUPS, W)
+    const svg = html(createElement(DiagramPlot as never, { L, label: 'x', seed: 2 }))
+    const [node, words] = [svg.indexOf('class="pd-node"'), svg.indexOf('class="pd-edge-name"')]
+    assert.ok(node > 0 && words > svg.lastIndexOf('class="pd-node"'), `${W}px: the words are written over everything`)
+    if (!L.edges.some((e) => e.patched && e.labelFit)) continue
+    seen++
+    assert.ok(svg.indexOf('class="pd-patch pd-patch-soft"') < node, `${W}px`)
+  }
+  assert.ok(seen, 'some arrow of this diagram has its words on it')
 })
 
 test('a field follows its members: «Rechazar y avisar», in no group, stands beside the field of «En el banco», not half under it', () => {
@@ -561,7 +575,7 @@ test('each node is a shape in a pen\'s outline over its wash; each arrow a line 
     const svg = html(createElement(DiagramPlot as never, { L, label: 'Un diagrama', seed: 9 }))
     assert.match(svg, /role="img" aria-label="Un diagrama"/)
     assert.equal(count(svg, 'pd-outline'), L.nodes.length, `${W}px: a pen's outline round each node`)
-    assert.equal(count(svg, 'pd-wash'), L.nodes.length, `${W}px: the wash of each`)
+    assert.equal(count(svg, 'sc-wash'), L.nodes.length + L.nodes.filter((nd) => nd.told === 'warning').length, `${W}px: the wash of each, and the pen's hatch of a warning`)
     assert.equal(count(svg, 'pd-edge'), L.edges.length, `${W}px: a line of ink for each arrow`)
     assert.equal(count(svg, 'pd-head'), L.edges.length, `${W}px: a head for each`)
     assert.equal(count(svg, 'pd-dashed'), L.edges.filter((e) => e.dashed).length, `${W}px: the dashed ones`)
@@ -578,13 +592,9 @@ test('each node is a shape in a pen\'s outline over its wash; each arrow a line 
     }
     for (const forbidden of ['<rect', '<circle', '<ellipse', '<filter', '<image', 'foreignObject', 'rx=', 'pd-group-box']) assert.ok(!svg.includes(forbidden), `${W}px: no ${forbidden}`)
     assert.doesNotMatch(svg, /#[0-9a-f]{3,8}\b|rgb\(|hsl\(/i, `${W}px: no colour of its own`)
-    // A tone she gave is a loaded wash.
-    assert.equal(count(svg, 'pd-told'), L.nodes.filter((nd) => nd.told).length)
     // Every line of every word is written.
     for (const nd of L.nodes) for (const line of [...nd.lines, ...(nd.subFit ? [nd.subFit] : [])]) assert.ok(svg.includes(`>${line}</text>`), `${W}px: «${line}»`)
     for (const e of L.edges) for (const line of e.labelLines ?? []) assert.ok(svg.includes(`>${line}</text>`), `${W}px: «${line}»`)
-    // One line of pen round each node: the wash is a little off, with no second stroke of its own.
-    assert.equal((svg.match(/class="pp-body"[^>]*stroke/g) ?? []).length, 0)
   }
 })
 
@@ -607,7 +617,7 @@ test('the same hand draws the picture and its light: what is thickened is a line
   for (const nd of L.nodes) {
     const lit = html(createElement(DiagramLight as never, { L, seen: { lit: { spot: { k: 'node', i: nd.i }, by: 'mouse' }, picked: [] }, seed: 4 }))
     const arrows = [...L.outs[nd.i]!, ...L.ins[nd.i]!].filter((ei) => L.edges[ei]!.labelFit)
-    assert.equal(count(lit, 'pd-note'), arrows.length, `«${nd.label}»: the words of its arrows are over their ink`)
+    assert.equal(count(lit, 'pd-edge-name'), arrows.reduce((n, ei) => n + L.edges[ei]!.labelLines!.length, 0), `«${nd.label}»: the words of its arrows are over their ink`)
     for (const ei of arrows) for (const line of L.edges[ei]!.labelLines!) assert.ok(lit.includes(`>${line}</text>`))
   }
 })
@@ -802,7 +812,7 @@ test('the words of a decision are on the outer side of their own line, never bet
   }
 })
 
-test('a lit node has a halo of light outside its outline, with its words on clean wash; a picked one, a brush of ink under its words inside it', async () => {
+test('a lit node has a halo of light outside its outline, over none of its words; a picked one, a brush of ink under its words inside it', async () => {
   const { DiagramLight } = await load<{ DiagramLight: (p: unknown) => unknown }>('src/chat/plot/Diagram.tsx')
   for (const W of [320, 400, 592]) {
     const L = layoutDiagram(GROUPS, W)

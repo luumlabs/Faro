@@ -1,5 +1,6 @@
 import { chevronPath, cubicPath, fit, textWidth, twoLines, wrapTwo } from './geometry.ts'
-import type { DiagramChart, DiagramShape, Tone } from './types.ts'
+import { toldOf, type Told } from './tones.ts'
+import type { DiagramChart, DiagramShape } from './types.ts'
 
 /*
  * A directed architecture, process or workflow diagram laid out automatically (chat/plot/Diagram.tsx):
@@ -19,9 +20,8 @@ export interface PlacedDiagramNode {
   subtitle?: string
   group?: string
   /** Its wash: 1 sea, 2 light, 3 rose, 4 sand. */
-  tone: number
-  /** She gave it a tone: its wash is loaded, to be told from the rest at a glance. */
-  told: boolean
+  /** What it wears for the tone it was given. */
+  told?: Told
   shape: DiagramShape
   layer: number
   order: number
@@ -67,8 +67,6 @@ export interface PlacedDiagramEdge {
 
 export interface PlacedDiagramGroup {
   name: string
-  /** The wash its field has: sand, the colour of the ground (a field is paper with a little pigment, never a tone: that is for nodes). */
-  tone: number
   /** What its field covers: one sheet round each member and, where there are several, the bridges between them; a plain box when no other node is in the way. */
   parts: { x: number; y: number; w: number; h: number; member: boolean }[]
   /** Its name cut to the field, and where it is written (a corner no arrow or label runs through): the baseline and its anchor. */
@@ -97,17 +95,6 @@ export interface DiagramLayout {
 }
 
 const r1 = (v: number) => Math.round(v * 10) / 10
-
-/** The wash a tone she gave means (good sea, warning and accent light, bad rose); 0 when she gave none. */
-function diagramTone(tone: Tone | undefined): number {
-  if (tone === 'good') return 1
-  if (tone === 'warning' || tone === 'accent') return 2
-  if (tone === 'bad') return 3
-  return 0
-}
-
-/** The wash of the field of a group: sand, the ground. A wash means a tone she gave and nothing else, so no group is told by a colour that a node can have. */
-const GROUND = 4
 
 /** Assigns topological layers cleanly even when edges contain feedback cycles. */
 function assignLayers(count: number, edges: readonly { from: number; to: number }[]): { layer: number[]; back: boolean[] } {
@@ -511,9 +498,7 @@ function build(c: DiagramChart, W: number, extra: Room): { layout: DiagramLayout
       label: n.label,
       subtitle: n.subtitle,
       group: n.group,
-      // Untoned: the faint sea, whatever its group (a wash means a tone she gave and nothing else).
-      tone: diagramTone(n.tone) || 1,
-      told: diagramTone(n.tone) !== 0,
+      told: toldOf(n.tone),
       shape: n.shape ?? 'box',
       layer: layerIx,
       order,
@@ -686,7 +671,7 @@ function build(c: DiagramChart, W: number, extra: Room): { layout: DiagramLayout
     const [hx0, hy0, hx1, hy1] = [Math.min(...parts.map((r) => r.x)), Math.min(...parts.map((r) => r.y)), Math.max(...parts.map((r) => r.x + r.w)), Math.max(...parts.map((r) => r.y + r.h))]
     const widest = Math.max(...parts.filter((r) => r.member).map((r) => r.w))
     // Its name is placed once the arrows are (below): the top left until something runs through it.
-    return { name, tone: GROUND, parts, nameFit: fit(name, EDGE + 0.5, widest - 28), lx: r1(box.x + 14), ly: r1(box.y + 18), anchor: 'start' as const, patched: false, x: r1(hx0), y: r1(hy0), w: r1(hx1 - hx0), h: r1(hy1 - hy0) }
+    return { name, parts, nameFit: fit(name, EDGE + 0.5, widest - 28), lx: r1(box.x + 14), ly: r1(box.y + 18), anchor: 'start' as const, patched: false, x: r1(hx0), y: r1(hy0), w: r1(hx1 - hx0), h: r1(hy1 - hy0) }
   })
 
   // ── Routes: directed edges with Bezier curves and drawn arrowheads ──
@@ -1128,7 +1113,8 @@ function build(c: DiagramChart, W: number, extra: Room): { layout: DiagramLayout
           const box = wordsBox(c.lx, c.ly, c.anchor, v.lines)
           if (box.x0 < 1 || box.x1 > W - 1 || box.y0 < 1 || box.y1 > heightNow + 24) continue
           if (nodeBoxes.some((nb) => overlaps(box, nb, 1)) || said.some((o) => overlaps(box, o, 1)) || inked(box, k)) continue
-          let cost = v.penalty + c.side + Math.abs(t - want) * 16 + ambiguous
+          // A hair from a node, the words read as something of its own, and their patch would touch its outline.
+          let cost = v.penalty + c.side + Math.abs(t - want) * 16 + ambiguous + (nodeBoxes.some((nb) => overlaps(box, nb, 6)) ? 3 : 0)
           if (siblings.length) {
             const [bx, by] = [(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2]
             cost -= Math.min(26, Math.min(...siblings.map(([x, y]) => Math.hypot(x - bx, y - by)))) * 0.45

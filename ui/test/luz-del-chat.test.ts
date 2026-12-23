@@ -20,8 +20,7 @@ import es from '../src/i18n/es/index.ts'
 import { html, load } from './support/render.ts'
 
 /*
- * V1 · La luz en el chat (docs/visual/critica.md §11.3, diseno-visuales.md §1–§2.8): where the light falls in each
- * chart of the chat, what the ficha and the live region say for a category, two picked and a stretch, the sentence a
+ * The light in the chat: where it falls in each chart, what the ficha and the live region say for a category, two picked and a stretch, the sentence a
  * screen reader hears for the whole chart, and the numbers that sort and copy. Invented figures only.
  */
 
@@ -44,8 +43,8 @@ test('one category: its name as the kicker, its value in the visual\'s language,
   assert.equal(plain(readout(spend, lit(cat(4)), 'es')!.value), es.visual.sinDato, 'a gap is said as such, never 0')
   const s = readout(two, lit(cat(1)), 'es')!
   assert.equal(s.value, '', 'with rows, the rows are the figures')
-  // The tones are the ones the picture is painted in (tones.ts): sea, then light; the Total in the faint ink.
-  assert.deepEqual(s.rows.map((x) => [x.name, plain(x.value), !!x.strong, x.tone]), [['Casa', '520 €', false, 1], ['Comida', '340 €', false, 2], [es.visual.total, '860 €', true, 5]])
+  // Each row's sample is the one the picture is drawn in (tones.ts); the Total has none: nothing is drawn for it.
+  assert.deepEqual(s.rows.map((x) => [x.name, plain(x.value), !!x.strong, x.tone]), [['Casa', '520 €', false, 1], ['Comida', '340 €', false, 2], [es.visual.total, '860 €', true, undefined]])
   assert.equal(plain(s.spoken), 'jul. Casa: 520 €. Comida: 340 €. Total: 860 €.')
   // With the keys on one series (↓), that row is strong and that series is what is said.
   const k = readout(two, lit(cat(1, 1), 'key'), 'es')!
@@ -291,7 +290,7 @@ test('years identify rows while formatted amounts remain data and a missing obse
   assert.equal(firstColumnNamesRows('Importe', ['125,50 EUR', 'No aplica']), false)
 })
 
-test('a table\'s total row stays at the bottom; a legend of several series is made of buttons with their painted drop', async () => {
+test('a table\'s total row stays at the bottom; a legend of several series is made of buttons with the drop of their ink', async () => {
   const { Numbers } = await load<{ Numbers: Comp }>('src/chat/plot/Numbers.tsx')
   const chart: C<'table'> = { type: 'table', total: true, columns: [{ label: 'Producto' }, { label: 'Precio', format: 'currency' }], rows: [['Mesa', 89.5], ['Lámpara', 129], ['Total', 218.5]] }
   const out = html(createElement(Numbers as never, { chart, table: { columns: ['Producto', 'Precio'], rows: [['Mesa', '89,50 €'], ['Lámpara', '129,00 €'], ['Total', '218,50 €']], raw: chart.rows }, locale: 'es', open: true }))
@@ -300,7 +299,7 @@ test('a table\'s total row stays at the bottom; a legend of several series is ma
   const { Legend } = await load<{ Legend: Comp }>('src/chat/plot/Legend.tsx')
   const legend = html(createElement(Legend as never, { items: [{ label: 'Casa', tone: 0 }, { label: '<b>Comida</b>', tone: 1 }], solo: 1, onSolo: () => {} }))
   assert.match(legend, /<ul class="plot-legend" data-solo="">/)
-  assert.match(legend, /<li data-off=""><button type="button" class="pl-key" aria-pressed="false" title="Solo Casa"><svg class="pl-drop s0" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M[^"]+"><\/path><\/svg><span class="pl-name">Casa<\/span><\/button><\/li>/)
+  assert.match(legend, /<li data-off=""><button type="button" class="pl-key" aria-pressed="false" data-off="" title="Solo Casa"><svg class="pl-drop s0" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M[^"]+"><\/path><\/svg><span class="pl-name">Casa<\/span><\/button><\/li>/)
   assert.ok(legend.includes(`aria-pressed="true" title="${es.visual.todasLasSeries}"`))
   assert.ok(legend.includes('&lt;b&gt;Comida&lt;/b&gt;'), 'a series\' name is text, never markup')
   // The parts of a whole: no buttons, the part the light is on marked.
@@ -375,31 +374,29 @@ test('a drawn chart in a board: its drawn controls beside the title (no loose wo
   assert.ok(!table.some((e) => e.type === 'Controls'))
 })
 
-test('dense category bars keep every series label and figure with its category, with the original axes available', async () => {
+test('categories that do not fit across go down, a row for each with its whole name and the figure of every bar, a missing one said as such', async () => {
   const { Plot } = await load<{ Plot: Comp }>('src/chat/Chart.tsx')
   const labels = Array.from({ length: 12 }, (_, i) => `Distrito operativo ${i + 1}`)
   const chart: C<'bar'> = { type: 'bar', labels, unit: 'km', decimals: 3, series: [
     { name: 'Mañana', values: labels.map((_, i) => i ? 1.125 : -2.625) },
     { name: 'Tarde', values: labels.map((_, i) => i ? 0 : null) },
   ] }
-  const render = (axes: boolean) => html(createElement(Plot as never, { chart, locale: 'es', width: 280, mode: { axes, setAxes: () => {} } }))
-  const rows = render(false)
-  assert.equal((rows.match(/class="pl-category-name"/g) ?? []).length, 12)
-  assert.equal((rows.match(/class="pl-category-reading"/g) ?? []).length, 24)
-  assert.match(rows, /-2,625\s*km/)
-  assert.match(rows, /sin dato/)
-  assert.match(render(true), /class="ex-surface"/)
-  const mixed = { ...chart, series: [{ name: 'Turno', values: labels.map((_, i) => i ? 12 : 0.001) }] }
-  const marks = html(createElement(Plot as never, { chart: mixed, locale: 'es', width: 280 }))
-  assert.equal((marks.match(/class="pp-pool"/g) ?? []).length, labels.length - 1)
+  const draw = (c: Chart, width = 280) => plain(html(createElement(Plot as never, { chart: c, locale: 'es', width })))
+  const rows = draw(chart)
+  assert.deepEqual([...rows.matchAll(/<text class="name"><tspan[^>]*>([^<]+)</g)].map((m) => m[1]), labels, 'every name, whole')
+  const said = [...rows.matchAll(/class="value( back)?">([^<]+)</g)].map((m) => [m[2], !!m[1]])
+  assert.deepEqual([said.length, said[0], said[1], said[2]], [24, ['-2,625 km', false], [es.visual.sinDato, true], ['1,125 km', false]], 'every bar says its value, and what is missing keeps its place')
+  assert.match(rows, /class="ex-surface"/, 'and it is explored like any other')
+  // Across when it fits, when its categories are moments, and when only an upright chart has what it has.
+  assert.doesNotMatch(draw({ ...chart, labels: ['A', 'B', 'C', 'D'], series: [{ name: 'x', values: [1, 2, 3, 4] }] }), /class="name"/)
+  assert.doesNotMatch(draw({ ...chart, labels: ['ene. 2025', 'feb. 2025', 'mar. 2025', 'abr. 2025', 'may. 2025', 'jun. 2025'], series: [{ name: 'x', values: [1.5, 2, 3, 4, 5, 6] }] }), /class="name"/)
+  assert.doesNotMatch(draw({ ...chart, target: { value: 2 } }), /class="name"/)
   assert.equal(temporalCategories(['ene.', 'feb.', 'mar.', 'abr.'], 'es'), true)
   assert.equal(temporalCategories(['Q1 2024', 'Q2 2024', 'Q3 2024', 'Q4 2024'], 'en'), true)
   assert.equal(temporalCategories(['Mercado de mayo', 'Mercado de junio'], 'es'), false)
-  const many = Array.from({ length: 24 }, (_, i) => `Distrito ${i + 1}`)
-  const dense = { ...chart, labels: many, series: Array.from({ length: 4 }, (_, j) => ({ name: `Turno ${j + 1}`, values: many.map((_, i) => 80 + j * many.length + i) })) }
-  const compact = html(createElement(Plot as never, { chart: dense, locale: 'es', width: 280 }))
-  assert.equal((compact.match(/class="pp-edge"/g) ?? []).length, 96)
-  assert.doesNotMatch(compact, /class="pp-pool"/)
+  // A row of a stack with nothing in it says so too, and is not a zero.
+  const stack = draw({ ...chart, horizontal: true, stacked: true, labels: ['A', 'B'], series: [{ name: 'x', values: [1, null] }, { name: 'y', values: [2, null] }] })
+  assert.deepEqual([...stack.matchAll(/class="value(?: back)?">([^<]+)</g)].map((m) => m[1]), ['3,000 km', es.visual.sinDato])
 })
 
 test('a chart drawn at its width is one tab stop inside the light, the sentence on its picture, the ficha in the ring\'s middle', async () => {
@@ -411,26 +408,28 @@ test('a chart drawn at its width is one tab stop inside the light, the sentence 
   assert.match(html(createElement(Plot as never, { chart: one, locale: 'es', width: 640 })), /role="slider" aria-label="Temperatura"/, 'one series along time is a slider')
   const multi = html(createElement(Plot as never, { chart: temp, locale: 'es', width: 640 }))
   assert.match(multi, /role="group"/)
-  assert.match(multi, /<button type="button" class="pl-key" aria-pressed="false" title="Solo Máxima">/)
+  assert.match(multi, /<button type="button" class="pl-end" style="left:\d+px;top:\d+px" aria-pressed="false" title="Solo Máxima">Máxima<\/button>/, 'a few lines are named where they end, and there touched')
+  assert.doesNotMatch(multi, /plot-legend/, 'never in both places')
   const ring = html(createElement(Plot as never, { chart: { type: 'donut', title: 'Partes', slices: [{ label: 'a', value: 3 }, { label: 'b', value: 1 }] }, locale: 'es', width: 640 }))
   assert.match(ring, /<div class="plot-ring"><div class="pl-stage"/)
-  // Dots, grids and webs came with the zoom (V5): they are explored too (ui/test/flujo-y-acercar.test.ts).
   const dots = html(createElement(Plot as never, { chart: { type: 'scatter', series: [{ name: 'a', points: [{ x: 1, y: 2 }] }] }, locale: 'es', width: 640 }))
   assert.match(dots, /class="ex"/)
   assert.doesNotMatch(bars + multi + ring + dots, SAFE)
 })
 
-test('the labeled chart controls have distinct 44 point boxes on touch screens', async () => {
+test('what a chart lets her do is two small drawings that say what they do, each its own 44 points for a finger', async () => {
   const css = readFileSync(new URL('../src/styles/plot-light.css', import.meta.url), 'utf8')
-  assert.match(css, /@media \(pointer: coarse\) \{\s*\.pl-ctl \{\s*min-width: 44px;\s*min-height: 44px;/)
-  assert.match(css, /\.pl-controls \{[^}]*flex-wrap: wrap;[^}]*gap: 4px;/)
+  const size = Number(/\.pl-ctl \{[^}]*width: (\d+)px;\n  height: \1px;/.exec(css)![1])
+  const [, gap, out] = /@media \(hover: none\), \(pointer: coarse\) \{\s*\.pl-controls \{\s*gap: (\d+)px;\s*\}\s*\.pl-ctl::before \{[^}]*inset: -(\d+)px;/.exec(css)!.map(Number)
+  assert.ok(size + 2 * out! >= 44, 'each is touched in 44 points')
+  assert.ok(gap! >= 2 * out!, 'and none of them over the next')
   const { Controls } = await load<{ Controls: Comp }>('src/chat/plot/Controls.tsx')
   const shown = (open: boolean) => html(createElement(Controls as never, { numbers: { open, plotId: 'plot', id: 'data', onChange() {} }, onLarge() {} }))
-  const controls = shown(false)
-  assert.match(controls, /aria-pressed="true" aria-controls="plot">Gráfico<\/button>/)
-  assert.match(controls, /aria-pressed="false" aria-controls="data">Datos<\/button>/)
-  assert.match(shown(true), /aria-pressed="true" aria-controls="data">Datos<\/button>/)
-  assert.match(controls, /<span>Ampliar<\/span>/)
+  const [chart, numbers] = [shown(false), shown(true)]
+  assert.match(chart, new RegExp(`aria-pressed="false" aria-controls="data" aria-label="${es.visual.verDatos}" title="${es.visual.verDatos}"`))
+  assert.match(numbers, new RegExp(`aria-pressed="true" aria-controls="plot" aria-label="${es.visual.verDatos}" title="${es.visual.verGrafica}"`), 'pressed, the same button; what it does now is in its title')
+  assert.match(chart, new RegExp(`aria-haspopup="dialog" aria-label="${es.visual.ampliarGrafica}"`))
+  assert.doesNotMatch(chart, />[^<]+</, 'no loose word')
 })
 
 test('over a finger the ficha stays put while the finger wobbles: at the chart\'s top while it can, above it only when it must', async () => {

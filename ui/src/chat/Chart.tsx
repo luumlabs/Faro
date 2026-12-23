@@ -5,7 +5,7 @@ import { layoutDiagram } from '../components/chat/visual/diagram.ts'
 import { temporalCategories } from '../components/chat/visual/format.ts'
 import { textWidth } from '../components/chat/visual/geometry.ts'
 import { flowModel, layoutFlow } from '../components/chat/visual/flow.ts'
-import { axisRoom, layoutDots, layoutGrid, layoutLying, layoutParts, layoutUpright, layoutWeb } from '../components/chat/visual/layout.ts'
+import { axisRoom, layoutDots, layoutGrid, layoutLying, layoutParts, layoutUpright, layoutWeb, type UprightLayout } from '../components/chat/visual/layout.ts'
 import { drawn, falls, finite, funnel, histogram, list, lying, progress, upright, type Upright } from '../components/chat/visual/plot.ts'
 import { layoutQuadrant } from '../components/chat/visual/quadrant.ts'
 import { readout } from '../components/chat/visual/readout.ts'
@@ -19,7 +19,6 @@ import { useWidth } from '../explore/useWidth.ts'
 import { t } from '../i18n/index.ts'
 import '../styles/plot.css'
 import { CalendarLight, CalendarPlot } from './plot/Calendar.tsx'
-import { CategoryBars } from './plot/CategoryBars.tsx'
 import { usePlotEnv } from './plot/context.ts'
 import { DiagramLight, DiagramPlot } from './plot/Diagram.tsx'
 import { DialPlot } from './plot/Dial.tsx'
@@ -29,7 +28,7 @@ import { SpatialPlot } from './plot/Spatial.tsx'
 import { PairedPlot } from './plot/Paired.tsx'
 import { GridEdges, GridPlot } from './plot/Grid.tsx'
 import { Kpis } from './plot/Kpis.tsx'
-import { Legend, type LegendItem } from './plot/Legend.tsx'
+import { EndNames, Legend, type LegendItem } from './plot/Legend.tsx'
 import { LyingPlot } from './plot/Lying.tsx'
 import { seedFor } from './plot/Paint.tsx'
 import { partsLegend, PartsSvg, ringInner } from './plot/Parts.tsx'
@@ -42,22 +41,22 @@ import { UprightPlot } from './plot/Upright.tsx'
 import { WebPlot, WebSpoke } from './plot/Web.tsx'
 
 /*
- * A chart, drawn: ink on paper. A shape of data (a bar, a part, a bubble, a polygon, an area) is a wash, the first
- * of them sea, then light, rose and sand, and last the ink diluted, each painted with the hand in the path and with
- * its exact edge of ink at the value (chat/plot/Paint.tsx); a line is ink, and a plain dot (components/chat/visual/
- * tones.ts decides every series' tone, for the picture, the legend and the ficha alike); a gauge is a dial, its value
- * one stroke of a brush (chat/plot/Dial.tsx). Axes are hairlines, numbers are tabular. Every mark is plain SVG made from
- * the numbers the server validated (what each chart may say: components/chat/visual/plot.ts; where everything goes
- * for the width it has: layout.ts; scales and paths: geometry.ts): no library, no filter, no HTML from outside, and
+ * A chart, drawn: ink on paper, and one light. A shape of data (a bar, a part, a band) is a body of ink in one scale,
+ * with the hand in its edge and the exact edge of its value on it (chat/plot/Paint.tsx); a line is ink; what a chart
+ * highlights, and where a line on its own has got to, is the only warm thing in it (components/chat/visual/tones.ts
+ * decides every series' tone, for the picture, the legend and the ficha alike). Bars say their own values when they
+ * all fit, and then there is no axis; what does not fit across goes down, a row for each name. Every mark is plain SVG
+ * made from the numbers the server validated (what each chart may say: components/chat/visual/plot.ts; where everything
+ * goes for the width it has: layout.ts; scales and paths: geometry.ts): no library, no filter, no HTML from outside, and
  * every word in it is a text node. Each kind of drawing is its own file in chat/plot/, and their look is
  * styles/plot.css and styles/plot-paint.css. What has just arrived draws itself in, once.
  *
- * And it can be explored (diseno-visuales.md §1, critica.md §5): the drawing goes inside the kit's `<Explore>`
- * (explore/Explore.tsx), which lights what the cursor, the finger or the keys are on with the lighthouse's beam,
- * retires the rest under a veil of paper, and lays the ficha beside it. Where the light can fall is
- * components/chat/visual/chart-hits.ts and what the ficha says, readout.ts. The drawing underneath is made once for
- * its width and the series in front, never again while she explores: only the light, the ficha and the dots of a
- * line's series change. With several series the legend can be touched: one series alone, the rest retired.
+ * And it can be explored: the drawing goes inside the kit's `<Explore>` (explore/Explore.tsx), which lights what the
+ * cursor, the finger or the keys are on with the lighthouse's beam, retires the rest under a veil of paper, and lays the
+ * ficha beside it. Where the light can fall is components/chat/visual/chart-hits.ts and what the ficha says, readout.ts.
+ * The drawing underneath is made once for its width and the series in front, never again while she explores: only the
+ * light, the ficha and the dots of a line's series change. With several series their names can be touched, in the legend
+ * or at the ends of the lines: one series alone, the rest retired.
  *
  * Every drawn chart is explored: bars, lines, areas, combos, histograms, waterfalls, horizontal bars, funnels,
  * progress, the parts of a whole, flows (chat/plot/Flow.tsx, with a light of its own on the water), dots (their two
@@ -75,9 +74,10 @@ interface Plan {
   frame?: ChartFrame
   ficha: 'float' | 'center' | 'none'
   legend: LegendItem[]
-  /** The legend's names are series she can leave alone. */
+  /** The names of a few lines, where each ends: then there is no legend. */
+  ends?: UprightLayout['ends']
+  /** Its names, there or in the legend, are series she can leave alone. */
   solos: boolean
-  categoryRows?: boolean
   /** A ring (legend beside it) or one bar split in its parts (legend under it). */
   parts?: 'ring' | 'split'
   /** Each series' point at category `i` on a line of several: the light shows them all. */
@@ -92,7 +92,7 @@ interface Plan {
   zoom?: { m: Upright; left: number; width: number }
 }
 
-/** A series of more than this many categories can be zoomed (diseno-visuales.md §1.6). */
+/** A series of more than this many categories can be zoomed. */
 export const ZOOM_FROM = 24
 
 /** The categories of a chart that can be zoomed (more than ZOOM_FROM of them across), as plan() draws them. */
@@ -106,14 +106,11 @@ function seriesOf(c: Extract<Chart, { type: 'bar' | 'line' | 'area' | 'combo' }>
   const styles = seriesStyles(c)
   return list(c.series)
     .filter((x) => x && Array.isArray(x.values))
-    .map((x, j) => {
-      const style = styles[j]!
-      return { label: String(x.name ?? ''), ...style, line: c.type === 'area' || !style.shape }
-    })
+    .map((x, j) => ({ label: String(x.name ?? ''), ...styles[j]! }))
 }
 
 /** On a line with several series, each one's point at a category, to stand where the light is. */
-function lineDots(m: Upright, L: ReturnType<typeof layoutUpright>): Plan['dots'] {
+function lineDots(m: Upright, L: UprightLayout): Plan['dots'] {
   const lines = [...m.lines.map((l) => ({ tone: l.tone, at: (i: number) => l.values[i] })), ...m.layers.map((l) => ({ tone: l.tone, at: (i: number) => l.to[i] }))]
   if (lines.length < 2) return undefined
   return (i) => lines.flatMap((l) => {
@@ -136,7 +133,7 @@ interface Look {
   room?: number
 }
 
-/** What a legend takes under a drawing, in its own px: a line for the names that fit in one, and the next. */
+/** What a legend takes over a drawing, in its own px: a line for the names that fit in one, and the next. */
 const legendRoom = (items: LegendItem[], W: number) => (items.length ? 10 + 22 * Math.ceil(items.reduce((w, it) => w + textWidth(`${it.label} ${it.value ?? ''}`, 13) + 46, 0) / Math.max(W, 1)) : 0)
 
 /** From this width a ring has its legend beside it; under it, it is a list, a line for each part. */
@@ -145,9 +142,22 @@ const RING_BESIDE = 400
 /** What the ruler of a zoomed chart takes under it. */
 const RULER_ROOM = 34
 
+/** Under this width for each of its names, the categories of a chart of bars that cannot say their values go down in rows. */
+const NARROW = 80
+
+/**
+ * Whether the bars of a chart read better lying down, a row for each: a few categories whose names or whose values do
+ * not all fit across. Not where they are moments (time runs across), nor with what only an upright chart has.
+ */
+function readsDown(c: Extract<Chart, { type: 'bar' }>, m: Upright, L: UprightLayout, W: number, locale: string): boolean {
+  const n = m.labels.length
+  if (c.stacked || c.target || c.marks?.length || (m.names?.length ?? 0) > 4 || n < 4 || n > ZOOM_FROM || temporalCategories(c.labels, locale)) return false
+  return L.names.length < n || L.names.some((name) => name.text.endsWith('…')) || (L.ticks.length > 0 && W / n < NARROW)
+}
+
 function plan(c: Chart, locale: string, W: number, label: string, { focus, seed, fresh, window, left, room }: Look): Plan {
   const none: Plan = { picture: null, ficha: 'float', legend: [], solos: false }
-  if (c.type === 'kpi') return { ...none, picture: <Kpis c={c} locale={locale} seed={seed} /> }
+  if (c.type === 'kpi') return { ...none, picture: <Kpis c={c} locale={locale} /> }
   if (W < 120) return none
   /** What is left of its room for the drawing itself, with its legend and its ruler under it. */
   const under = (what: number) => (room === undefined ? undefined : Math.max(1, room - what))
@@ -159,23 +169,31 @@ function plan(c: Chart, locale: string, W: number, label: string, { focus, seed,
       const names = seriesOf(c)
       const legend = names.length > 1 ? names : []
       const shown = focus !== undefined && focus < names.length ? focus : undefined
-      if (c.type === 'bar' && c.horizontal) {
-        const m = lying(c, locale)
+      const down = (): Plan => {
+        const m = lying(c as Extract<Chart, { type: 'bar' }>, locale)
         return { ...none, picture: <LyingPlot m={m} W={W} label={label} focus={shown} seed={seed} fresh={fresh} />, frame: lyingHits(layoutLying(m, W), W), legend, solos: legend.length > 0 }
       }
+      if (c.type === 'bar' && c.horizontal) return down()
       const m = upright(c, locale)
       const zoom = m.labels.length > ZOOM_FROM
       const win = zoom ? window : undefined
-      const tall = under(legendRoom(legend, W) + (zoom ? RULER_ROOM : 0))
-      const L = layoutUpright(m, W, locale, { window: win, left: win && left, tall })
+      const look = (tall: number | undefined) => ({ window: win, left: win && left, tall })
+      // A few lines are named where they end when there is room for it: then no legend takes any of the drawing's.
+      const free = under(zoom ? RULER_ROOM : 0)
+      const named = legend.length > 0 && layoutUpright(m, W, locale, look(free)).ends.length > 0
+      const tall = named ? free : under(legendRoom(legend, W) + (zoom ? RULER_ROOM : 0))
+      const L = layoutUpright(m, W, locale, look(tall))
+      if (c.type === 'bar' && readsDown(c, m, L, W, locale)) {
+        const rows = down()
+        // On a sheet, only if all its rows fit in the height it has.
+        if (tall === undefined || rows.frame!.size.H <= tall) return rows
+      }
       return {
         ...none,
-        categoryRows: c.type === 'bar' && !c.stacked && !c.target && !c.marks?.length && names.length <= 4 && names.length > 0 &&
-          m.labels.length >= 4 && m.labels.length <= ZOOM_FROM &&
-          (L.names.length < m.labels.length || (!L.say && W / m.labels.length < 80)) && !temporalCategories(c.labels, locale),
-        picture: <UprightPlot m={m} W={W} locale={locale} label={label} focus={shown} names={names.map((x) => x.label)} seed={seed} fresh={fresh && !win} window={win} left={win && left} tall={tall} />,
+        picture: <UprightPlot m={m} W={W} locale={locale} label={label} focus={shown} seed={seed} fresh={fresh && !win} {...look(tall)} />,
         frame: uprightHits(m, L, W, names.length, shown),
-        legend,
+        legend: named ? [] : legend,
+        ends: named ? L.ends : undefined,
         solos: legend.length > 0,
         dots: shown === undefined && !m.rects.length ? lineDots(m, L) : undefined,
         zoom: zoom ? { m, left: L.f.l, width: W - L.f.l - L.f.r } : undefined,
@@ -184,7 +202,7 @@ function plan(c: Chart, locale: string, W: number, label: string, { focus, seed,
     case 'scatter3d':
     case 'bar3d':
     case 'line3d':
-      return { ...none, picture: <SpatialPlot chart={c} width={W} label={label} locale={locale} tall={under(100)} /> }
+      return { ...none, picture: <SpatialPlot chart={c} width={W} label={label} locale={locale} fresh={fresh} tall={under(100)} /> }
     case 'range':
     case 'dumbbell':
       return { ...none, picture: <PairedPlot chart={c} locale={locale} width={W} /> }
@@ -227,20 +245,20 @@ function plan(c: Chart, locale: string, W: number, label: string, { focus, seed,
       const styles = seriesStyles(c)
       if (c.type === 'radar') {
         const names = list(c.series).filter((x) => x && Array.isArray(x.values))
-        const legend = names.length > 1 ? names.map((x, i) => ({ label: String(x?.name ?? ''), tone: styles[i]!.tone, shape: styles[i]!.shape })) : []
+        const legend: LegendItem[] = names.length > 1 ? names.map((x, i) => ({ label: String(x?.name ?? ''), ...styles[i]! })) : []
         const tall = under(legendRoom(legend, W))
-        const L = layoutWeb(c, W, tall)
-        return { ...none, picture: <WebPlot c={c} W={W} label={label} seed={seed} fresh={fresh} room={tall} />, legend, frame: webHits(L), over: (s) => <WebSpoke L={L} seen={s} />, plot: 'web' }
+        const shown = focus !== undefined && focus < names.length ? focus : undefined
+        return { ...none, picture: <WebPlot c={c} W={W} label={label} focus={shown} fresh={fresh} room={tall} />, legend, solos: legend.length > 0, frame: webHits(layoutWeb(c, W, tall)), over: (s) => <WebSpoke L={layoutWeb(c, W, tall)} seen={s} />, plot: 'web' }
       }
       const names = (c.series as { name?: string }[] | undefined) ?? []
-      const legend = names.length > 1 ? names.map((x, i) => ({ label: String(x?.name ?? ''), tone: styles[i]!.tone, shape: styles[i]!.shape })) : []
+      const legend: LegendItem[] = names.length > 1 ? names.map((x, i) => ({ label: String(x?.name ?? ''), ...styles[i]! })) : []
       const tall = under(legendRoom(legend, W))
       const L = layoutDots(c, W, locale, tall)
       return { ...none, picture: <DotsPlot c={c} W={W} locale={locale} label={label} seed={seed} tall={tall} />, legend, frame: dotHits(L, W), over: (s) => <DotsAxes L={L} W={W} c={c} locale={locale} seen={s} /> }
     }
     case 'heatmap': {
       const L = layoutGrid(c, W, room)
-      return { ...none, picture: <GridPlot c={c} W={W} locale={locale} label={label} seed={seed} tall={room} />, frame: gridHits(L, W), over: (s) => <GridEdges L={L} W={W} seen={s} />, plot: 'grid' }
+      return { ...none, picture: <GridPlot c={c} W={W} locale={locale} label={label} tall={room} />, frame: gridHits(L, W), over: (s) => <GridEdges L={L} W={W} seen={s} />, plot: 'grid' }
     }
     case 'tree': {
       const L = layoutTree(c, W)
@@ -303,12 +321,7 @@ function SeriesDots({ at, size, by }: { at: { x: number; y: number; tone: number
  * The chart as a picture, explorable. `drawn(chart)` says beforehand whether there is one. `width`: drawn at this
  * width instead of the one measured (a test in node, where nothing is laid out).
  */
-export interface AxesMode {
-  axes: boolean
-  setAxes: (axes: boolean) => void
-}
-
-export function Plot({ chart: c, locale, width, mode, scopedByParent = false }: { chart: Chart; locale: string; width?: number; mode?: AxesMode; scopedByParent?: boolean }) {
+export function Plot({ chart: c, locale, width, scopedByParent = false }: { chart: Chart; locale: string; width?: number; scopedByParent?: boolean }) {
   const env = usePlotEnv()
   const [ref, measured, height] = useWidth(env.fill)
   // Seen large, the chart's letter and ink grow with it: it is laid out narrower and drawn larger, so a large chart is
@@ -331,9 +344,6 @@ export function Plot({ chart: c, locale, width, mode, scopedByParent = false }: 
   // What has just arrived draws itself in once: zoomed, it is a chart she is looking at, and the whole of it comes
   // back already drawn.
   const [looked, setLooked] = useState(false)
-  const [localAxes, setLocalAxes] = useState(false)
-  const axes = mode?.axes ?? localAxes
-  const setAxes = mode?.setAxes ?? setLocalAxes
   const fresh = env.fresh && !looked
   const focus = peek ?? solo
   const label = useMemo(() => summary(c, locale), [c, locale])
@@ -357,35 +367,31 @@ export function Plot({ chart: c, locale, width, mode, scopedByParent = false }: 
   const frame = p.frame
   const lit = seen.lit?.spot
   const part = lit?.k === 'part' ? lit.i : seen.picked.at(-1)?.k === 'part' ? (seen.picked.at(-1) as { i: number }).i : undefined
+  // Leaving one series alone, from its name: in the legend, or where its line ends.
+  const alone = p.solos
+    ? {
+        solo,
+        onSolo: (i: number | undefined) => {
+          setSolo(i)
+          setPeek(undefined)
+        },
+        onPeek: setPeek,
+      }
+    : {}
   const picture = frame ? (
     <div ref={stage} className="pl-stage" data-plot={p.plot} style={{ width: frame.size.W }}>
       <Explore hits={frame.hits} size={frame.size} plot={frame.plot} read={read} kind={frame.kind} where={env.where} ficha={p.ficha} zoom={!!p.zoom} maxPicked={p.maxPicked} label={c.title || t('chat.grafica')} onChange={onChange}>
         {p.picture}
       </Explore>
       {p.dots && lit?.k === 'cat' && lit.s === undefined && !seen.range && <SeriesDots at={p.dots(lit.i)} size={frame.size} by={seen.lit!.by} />}
+      {p.ends && <EndNames ends={p.ends} {...alone} />}
       {p.over?.(seen)}
       {p.zoom && seen.window && <Ruler m={p.zoom.m} window={seen.window} labels={p.zoom.m.labels} left={p.zoom.left} width={p.zoom.width} surface={() => stage.current?.querySelector<HTMLElement>('.ex-surface') ?? null} />}
     </div>
   ) : (
     p.picture
   )
-  const legend = p.parts ? (
-    <Legend items={p.legend} lit={part} />
-  ) : (
-    <Legend
-      items={p.legend}
-      solo={p.solos ? solo : undefined}
-      onSolo={
-        p.solos
-          ? (i) => {
-              setSolo(i)
-              setPeek(undefined)
-            }
-          : undefined
-      }
-      onPeek={p.solos ? setPeek : undefined}
-    />
-  )
+  const legend = p.parts ? <Legend items={p.legend} lit={part} /> : <Legend items={p.legend} {...alone} />
   const body =
     p.parts === 'ring' ? (
       <div className="plot-ring" data-under={(room !== undefined && W < RING_BESIDE) || undefined}>
@@ -394,22 +400,19 @@ export function Plot({ chart: c, locale, width, mode, scopedByParent = false }: 
       </div>
     ) : (
       <>
+        {/* The names before what they name; the parts of one bar, under it, each with what it weighs. */}
+        {!p.parts && legend}
         {picture}
         {c.type === 'progress' && c.items.some((item) => finite(item.expected)) && (
           <span className="pl-expected-key">{t('visual.referencia')}</span>
         )}
-        {legend}
+        {p.parts && legend}
       </>
     )
   // The legend and the ruler are the chart's own: touching them does not let go of what she picked (explore/Explore.tsx).
   return (
     <div ref={ref} className="plot-box" data-scale={k !== 1 ? '' : undefined} data-ex-scope={scopedByParent ? undefined : ''}>
-      {p.categoryRows && env.where !== 'deck' && (
-        <button type="button" className="pl-category-mode" aria-pressed={axes} onClick={() => setAxes(!axes)}>{t('visual.verEjes')}</button>
-      )}
-      {p.categoryRows && env.where !== 'deck' && !axes && c.type === 'bar' ? (
-        <CategoryBars chart={c} locale={locale} seed={seed} label={label} />
-      ) : k !== 1 ? (
+      {k !== 1 ? (
         <Scaled k={k} width={W}>
           {body}
         </Scaled>

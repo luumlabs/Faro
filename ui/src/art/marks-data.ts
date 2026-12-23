@@ -447,18 +447,10 @@ export interface Shake {
   /** La distancia entre los puntos, por la de los dibujos (2,6 en una recta y 1,5 en una curva). */
   step?: number
   /** Encogida hacia su centro y caída antes de temblar: el pigmento que se posó dentro de una aguada. */
-  settle?: { k: number; dx: number; dy: number; toward?: Toward }
+  settle?: { k: number; dx: number; dy: number }
   /** Decimales que se guardan: 2 en un dibujo de 24, 1 a escala de píxel. */
   digits?: number
 }
-
-/**
- * Hacia dónde se posa el pigmento de una forma, para que quede dentro de ella: a su centro (`middle`: una barra, una
- * mancha, lo que no tiene hueco); al medio de un anillo, alrededor de su centro (`ring`: una porción, que encoge a lo
- * ancho y a lo largo sin caer en el hueco; la de una tarta, sin hueco, va a su centro como cualquier otra); o hacia
- * su base (`base`: un área bajo una línea, que baja sin acortarse).
- */
-export type Toward = { to: 'middle' } | { to: 'ring'; cx: number; cy: number } | { to: 'base'; y: number }
 
 /**
  * La mano de `draw()`, para una forma suelta: el mismo ruido suave aplicado a los puntos de un trazado (solo
@@ -489,85 +481,12 @@ export function prepareShake(d: string, seed: number, step = 1) {
   }
 }
 
-const TURN = Math.PI * 2
-
-/** Los puntos de una forma, ya posados: encogidos a `k` hacia donde dice `toward` y caídos (dx, dy). */
-function settled(runs: Run[], { k, dx, dy, toward = { to: 'middle' } }: NonNullable<Shake['settle']>): Run[] {
-  const each = (f: (p: Point, run: number, i: number) => { x: number; y: number }) => runs.map((run, r) => ({ closed: run.closed, points: run.points.map((p, i) => ({ ...p, ...f(p, r, i) })) }))
-  if (toward.to === 'base') {
-    // Hacia la base y sin moverse a lo largo: la cresta baja a k de su altura y los extremos siguen donde estaban. Esa
-    // bajada es su caída: nada se le añade hacia abajo, para que no pase por debajo de la base.
-    const { y } = toward
-    return each((p) => ({ x: p.x + dx, y: y + (p.y - y) * k }))
-  }
-  const ring = toward.to === 'ring' ? polar(runs, toward.cx, toward.cy) : undefined
-  // Sin hueco (una porción de tarta, un disco) no hay nada en que caer: al centro, como cualquier forma.
-  if (toward.to === 'ring' && ring && ring.r0 > 0.5 && !(ring.whole && runs.length === 1)) {
-    // En polares alrededor del centro del anillo: el radio, hacia el medio entre el borde de dentro y el de fuera;
-    // el ángulo, hacia el medio de la porción (un anillo entero no se acorta).
-    const { cx, cy } = toward
-    const { r0, r1, a0, a1, whole, at } = ring
-    const rm = (r0 + r1) / 2
-    const am = (a0 + a1) / 2
-    return each((_p, run, i) => {
-      const q = at[run]![i]!
-      const r = rm + (q.r - rm) * k
-      const a = q.a === undefined ? am : whole ? q.a : am + (q.a - am) * k
-      return { x: cx + r * Math.cos(a) + dx, y: cy + r * Math.sin(a) + dy }
-    })
-  }
-  let xSum = 0
-  let ySum = 0
-  let count = 0
-  for (const run of runs) {
-    for (const point of run.points) {
-      xSum += point.x
-      ySum += point.y
-    }
-    count += run.points.length
-  }
-  const cx = xSum / Math.max(1, count)
-  const cy = ySum / Math.max(1, count)
-  return each((p) => ({ x: cx + (p.x - cx) * k + dx, y: cy + (p.y - cy) * k + dy }))
-}
-
-/**
- * Los puntos de una forma en polares alrededor de (cx, cy), y lo que abarcan: los radios de dentro y de fuera, los
- * ángulos y si da la vuelta entera. Los ángulos siguen el trazado sin saltar de −π a π, así una porción que pasa por
- * las nueve sigue siendo una.
- */
-function polar(runs: Run[], cx: number, cy: number) {
-  let prev: number | undefined
-  const at = runs.map((run) =>
-    run.points.map((p) => {
-      const r = Math.hypot(p.x - cx, p.y - cy)
-      if (r < 1e-6) return { r: 0, a: undefined }
-      let a = Math.atan2(p.y - cy, p.x - cx)
-      if (prev !== undefined) a = prev + (a - prev - TURN * Math.round((a - prev) / TURN))
-      prev = a
-      return { r, a }
-    }),
-  )
-  let r0 = Infinity
-  let r1 = 0
-  let a0 = Infinity
-  let a1 = -Infinity
-  let whole = false
-  for (const run of at) {
-    let lo = Infinity
-    let hi = -Infinity
-    for (const q of run) {
-      r0 = Math.min(r0, q.r)
-      r1 = Math.max(r1, q.r)
-      if (q.a === undefined) continue
-      lo = Math.min(lo, q.a)
-      hi = Math.max(hi, q.a)
-    }
-    if (hi - lo >= TURN - 0.05) whole = true
-    a0 = Math.min(a0, lo)
-    a1 = Math.max(a1, hi)
-  }
-  return { at, r0, r1, a0, a1, whole }
+/** Los puntos de una forma, ya posados: encogidos a `k` hacia su centro y caídos (dx, dy). */
+function settled(runs: Run[], { k, dx, dy }: NonNullable<Shake['settle']>): Run[] {
+  const all = runs.flatMap((run) => run.points)
+  const cx = all.reduce((sum, p) => sum + p.x, 0) / Math.max(1, all.length)
+  const cy = all.reduce((sum, p) => sum + p.y, 0) / Math.max(1, all.length)
+  return runs.map((run) => ({ closed: run.closed, points: run.points.map((p) => ({ ...p, x: cx + (p.x - cx) * k + dx, y: cy + (p.y - cy) * k + dy })) }))
 }
 
 /** De un nombre, un número: el temblor de cada dibujo es suyo y no cambia. */

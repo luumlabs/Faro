@@ -162,18 +162,24 @@
 }
 .ex-rows {
   display: grid;
-  gap: 1px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 1px 7px;
   margin-top: 2px;
+}
+/* A row per series, with the mark it is drawn with (art/Sample.tsx); rows that are not of a series have none. */
+.ex-rows[data-plain] {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 .ex-row {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 6px;
   font: var(--t-small);
   color: var(--ink-soft);
 }
 .ex-row .ex-name {
+  grid-column: -3 / -2;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -185,47 +191,14 @@
 .ex-row.ex-strong {
   font-weight: 600;
 }
-.ex-sw {
-  width: 10px;
-  height: 10px;
-  fill: var(--c);
-  stroke: color-mix(in srgb, var(--c) 62%, var(--ink));
-  stroke-width: 1.2;
+/* On a row's middle, not on the baseline of a legend's words; and nothing bigger than the letter beside it. */
+.ex-row .pl-drop {
+  width: 15px;
+  height: 15px;
+  transform: none;
 }
-/* La trama de pluma de un color que vuelve a salir (el séptimo en adelante), dentro de la gota. */
-.ex-sw-pen {
-  fill: none;
-  stroke: var(--ink);
-  stroke-opacity: 0.55;
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-.ex-tone-0 {
-  --c: var(--ink);
-}
-.ex-tone-1 {
-  --c: var(--wash-sea);
-}
-.ex-tone-2 {
-  --c: var(--wash-light);
-}
-.ex-tone-3 {
-  --c: var(--wash-rose);
-}
-.ex-tone-4 {
-  --c: var(--wash-sand);
-}
-.ex-tone-5 {
-  --c: var(--ink-faint);
-}
-/* A series that is a wash and falls on the ink (a fifth bar): the ink diluted, as its wash and its legend's drop. */
-.ex-sw.ex-shape.ex-tone-0 {
-  fill-opacity: var(--ink-drop, 0.3);
-  stroke: color-mix(in srgb, var(--ink) 55%, var(--paper));
-}
-.ex-sw.ex-shape.ex-tone-5 {
-  fill-opacity: var(--faint-drop, 0.4);
-  stroke: color-mix(in srgb, var(--ink-faint) 75%, var(--paper));
+.ex-row .pl-stroke.line {
+  width: 22px;
 }
 /* En el centro de un anillo: su cifra pasa a ser la de la porción. */
 .ex-ficha-center {

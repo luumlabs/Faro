@@ -2,12 +2,12 @@ import { addReadings } from './geometry.ts'
 import { t } from '../../../i18n/index.ts'
 import type { Spot } from '../../explore/hits.ts'
 import type { Exploring, Readout } from '../../explore/state.ts'
-import { calTone, layoutCalendar } from './calendar.ts'
+import { layoutCalendar } from './calendar.ts'
 import { flowModel } from './flow.ts'
 import { categoryLabels, formatDateLabel, formatShare, formatValue } from './format.ts'
 import { dotSeries } from './layout.ts'
 import { finite, histogram, list } from './plot.ts'
-import { comboBar, FALL, ONE, seriesStyles, seriesTones } from './tones.ts'
+import { comboBar, FALL, ONE, seriesStyles } from './tones.ts'
 import { flattenTree } from './tree.ts'
 import type { CalendarChart, Chart, DiagramChart, FlowChart, HeatmapChart, QuadrantChart, ScatterChart, TreeChart, ValueFormat } from './types.ts'
 
@@ -33,8 +33,8 @@ interface Column {
   series: number
   /** The tone it is drawn in: tones.ts decides it, for the plot, the legend and this. */
   tone: number
-  /** It is drawn as a shape (a wash): in ink, its drop is the ink diluted, as the legend's. */
-  shape?: boolean
+  /** What it is drawn as, when it is not a shape: its row's sample is the legend's. */
+  as?: 'line' | 'dot'
   values: (number | null)[]
   /** Bars add up along a stretch; a line changes from its first value to its last. */
   along: 'sum' | 'change'
@@ -78,8 +78,7 @@ function reading(c: Chart, locale: string, solo: number | undefined): Reading | 
         .map((x, j) => ({
           name: String(x.name ?? ''),
           series: j,
-          tone: styles[j]!.tone,
-          shape: styles[j]!.shape,
+          ...styles[j]!,
           values: Array.from({ length: n }, (_, i) => (finite(x.values[i]) ? (x.values[i] as number) : null)),
           along: c.type === 'bar' || (c.type === 'combo' && comboBar(x, j)) ? 'sum' : 'change',
         }))
@@ -146,7 +145,7 @@ function reading(c: Chart, locale: string, solo: number | undefined): Reading | 
       const styles = seriesStyles(c)
       const columns: Column[] = list(c.series)
         .filter((x) => x && Array.isArray(x.values))
-        .map((x, j) => ({ name: String(x.name ?? ''), series: j, tone: styles[j]!.tone, shape: styles[j]!.shape, values: axes.map((_, i) => (finite(x.values[i]) ? (x.values[i] as number) : null)), along: 'sum' }))
+        .map((x, j) => ({ name: String(x.name ?? ''), series: j, ...styles[j]!, values: axes.map((_, i) => (finite(x.values[i]) ? (x.values[i] as number) : null)), along: 'sum' }))
       return { labels: axes, columns: solo !== undefined && columns[solo] ? [columns[solo]!] : columns, stacked: false, fmt: fmtOf(c, locale) }
     }
     case 'pie':
@@ -167,6 +166,9 @@ function reading(c: Chart, locale: string, solo: number | undefined): Reading | 
       return undefined
   }
 }
+
+/** What stands before a series' name in its row: the mark it is drawn with, as in the legend. */
+const sampleOf = (col: Column): { tone: number; as?: 'line' | 'dot' } => (col.as ? { tone: col.tone, as: col.as } : { tone: col.tone })
 
 /** Which category or part a spot is. */
 const indexOf = (s: Spot): number => (s.k === 'cell' ? s.r : s.i)
@@ -193,11 +195,11 @@ function one(r: Reading, i: number, s: number | undefined): Readout | undefined 
   }
   const rows: Readout['rows'] = r.columns.map((col) => {
     const v = col.values[i] ?? null
-    return { tone: col.tone, name: col.name, value: v === null ? missing : r.fmt(v), strong: s === col.series || undefined, shape: col.shape || undefined }
+    return { ...sampleOf(col), name: col.name, value: v === null ? missing : r.fmt(v), strong: s === col.series || undefined }
   })
   if (r.stacked) {
     const there = r.columns.map((col) => col.values[i]).filter(finite)
-    rows.push({ tone: 5, name: t('visual.total'), value: there.length ? r.fmt(there.reduce(addReadings, 0)) : missing, strong: true })
+    rows.push({ name: t('visual.total'), value: there.length ? r.fmt(there.reduce(addReadings, 0)) : missing, strong: true })
   }
   // With the keys on one series (↑ ↓), that one is what is said.
   const lone = s !== undefined ? rows.find((_, k) => r.columns[k]?.series === s) : undefined
@@ -226,11 +228,11 @@ function two(r: Reading, a: number, b: number, locale: string): Readout | undefi
   }
   const rows: Readout['rows'] = r.columns.map((col) => {
     const d = diff(col)
-    return { tone: col.tone, name: col.name, value: d ? r.fmt(d.d, true) : missing, shape: col.shape || undefined }
+    return { ...sampleOf(col), name: col.name, value: d ? r.fmt(d.d, true) : missing }
   })
   if (r.stacked) {
     const sum = (k: number) => r.columns.map((col) => col.values[k]).filter(finite).reduce(addReadings, 0)
-    rows.push({ tone: 5, name: t('visual.total'), value: r.fmt(addReadings(sum(j), -sum(i)), true), strong: true })
+    rows.push({ name: t('visual.total'), value: r.fmt(addReadings(sum(j), -sum(i)), true), strong: true })
   }
   return { kicker, value: '', rows, spoken: sentence(lead, ...rows.map((x) => `${x.name}: ${x.value}`)) }
 }
@@ -263,7 +265,7 @@ function stretch(r: Reading, a: number, b: number, locale: string): Readout | un
   }
   const rows: Readout['rows'] = r.columns.map((col) => {
     const got = along(col, i, j)
-    return { tone: col.tone, name: col.name, value: got.total === undefined ? missing : r.fmt(got.total, col.along === 'change'), shape: col.shape || undefined }
+    return { ...sampleOf(col), name: col.name, value: got.total === undefined ? missing : r.fmt(got.total, col.along === 'change') }
   })
   const sums = r.columns.every((col) => col.along === 'sum')
   const changes = r.columns.every((col) => col.along === 'change')
@@ -317,7 +319,6 @@ function flowRead(c: FlowChart, s: Exploring, locale: string): Readout | undefin
   if (!spot || (spot.k !== 'link' && spot.k !== 'node')) return undefined
   const m = flowModel(c)
   const fmt = fmtOf(c, locale)
-  const tone = (from: number) => 1 + (m.col[from]! % 4)
   if (spot.k === 'link') {
     const l = m.links[spot.i]
     if (!l) return undefined
@@ -334,12 +335,12 @@ function flowRead(c: FlowChart, s: Exploring, locale: string): Readout | undefin
   const goes = m.away[i]! > 0
   const ends = m.links
     .filter((l) => (goes ? l.from === i : l.to === i))
-    .map((l) => ({ other: goes ? l.to : l.from, value: l.value, tone: tone(l.from) }))
+    .map((l) => ({ other: goes ? l.to : l.from, value: l.value }))
     .sort((x, y) => y.value - x.value)
   const shown = ends.length > FLOW_ROWS + 1 ? ends.slice(0, FLOW_ROWS) : ends
   const rest = ends.slice(shown.length)
-  const rows: Readout['rows'] = shown.map((e) => ({ tone: e.tone, name: `${goes ? '→' : '←'} ${m.names[e.other]!}`, value: fmt(e.value) }))
-  if (rest.length) rows.push({ tone: 5, name: t('visual.yMas', { n: rest.length }), value: fmt(rest.reduce((x, e) => addReadings(x, e.value), 0)) })
+  const rows: Readout['rows'] = shown.map((e) => ({ name: `${goes ? '→' : '←'} ${m.names[e.other]!}`, value: fmt(e.value) }))
+  if (rest.length) rows.push({ name: t('visual.yMas', { n: rest.length }), value: fmt(rest.reduce((x, e) => addReadings(x, e.value), 0)) })
   const said = shown.map((e) => `${goes ? t('explorar.tramo', { from: name, to: m.names[e.other]! }) : t('explorar.tramo', { from: m.names[e.other]!, to: name })}: ${fmt(e.value)}`)
   return { kicker: name, value, rows, spoken: sentence(`${name}: ${value}`, ...said, rest.length ? `${t('visual.yMas', { n: rest.length })}: ${fmt(rest.reduce((x, e) => addReadings(x, e.value), 0))}` : undefined) }
 }
@@ -347,8 +348,6 @@ function flowRead(c: FlowChart, s: Exploring, locale: string): Readout | undefin
 /** A point: its label (or its series), x and y (and its size); two picked, how far apart they are. */
 function dotRead(c: ScatterChart, s: Exploring, locale: string): Readout | undefined {
   const series = dotSeries(c)
-  const tones = seriesTones(c)
-  const toneOf = (k: number) => tones[k] ?? 0
   const names = list(c.series).map((x) => String(x?.name ?? ''))
   const fx = (v: number, signed = false) => formatValue(v, c.xFormat ?? {}, locale, signed ? { signed: true } : {})
   const fy = fmtOf(c, locale)
@@ -361,8 +360,8 @@ function dotRead(c: ScatterChart, s: Exploring, locale: string): Readout | undef
   if (picks.length === 2 && (!lit || litIsPicked)) {
     const [a, b] = picks[0]!.q.x <= picks[1]!.q.x ? [picks[0]!, picks[1]!] : [picks[1]!, picks[0]!]
     const rows: Readout['rows'] = [
-      { tone: toneOf(a.s), name: xn, value: fx(addReadings(b.q.x, -a.q.x), true) },
-      { tone: toneOf(b.s), name: yn, value: fy(addReadings(b.q.y, -a.q.y), true) },
+      { name: xn, value: fx(addReadings(b.q.x, -a.q.x), true) },
+      { name: yn, value: fy(addReadings(b.q.y, -a.q.y), true) },
     ]
     const lead = t('explorar.tramo', { from: kick(a), to: kick(b) })
     return { kicker: `${kick(a)} → ${kick(b)}`, value: '', rows, spoken: sentence(lead, ...rows.map((r) => `${r.name}: ${r.value}`)) }
@@ -370,9 +369,9 @@ function dotRead(c: ScatterChart, s: Exploring, locale: string): Readout | undef
   const p = lit ?? picks.at(-1)
   if (!p) return undefined
   const rows: Readout['rows'] = [
-    { tone: toneOf(p.s), name: xn, value: fx(p.q.x) },
-    { tone: toneOf(p.s), name: yn, value: fy(p.q.y) },
-    ...(c.type === 'bubble' && finite(p.q.size) ? [{ tone: toneOf(p.s), name: t('chat.vTamano'), value: formatValue(p.q.size, undefined, locale) }] : []),
+    { name: xn, value: fx(p.q.x) },
+    { name: yn, value: fy(p.q.y) },
+    ...(c.type === 'bubble' && finite(p.q.size) ? [{ name: t('chat.vTamano'), value: formatValue(p.q.size, undefined, locale) }] : []),
   ]
   const note = p.q.label && names.length > 1 ? names[p.s] : undefined
   return { kicker: kick(p), value: '', rows, note, spoken: sentence(kick(p), note, ...rows.map((r) => `${r.name}: ${r.value}`)) }
@@ -418,11 +417,10 @@ function treeRead(c: TreeChart, s: Exploring): Readout | undefined {
   const shown = nd.children.slice(0, 5)
   const rest = nd.children.length - shown.length
   const rows: Readout['rows'] = shown.map((ci) => ({
-    tone: 1,
     name: `→ ${nodes[ci]!.label}`,
     value: nodes[ci]!.subtitle ?? '',
   }))
-  if (rest > 0) rows.push({ tone: 5, name: t('visual.yMas', { n: rest }), value: '' })
+  if (rest > 0) rows.push({ name: t('visual.yMas', { n: rest }), value: '' })
   const value = nd.subtitle ?? (nd.children.length ? t('visual.ramas', { n: nd.children.length }) : '')
   return { kicker, value, rows, spoken: sentence(kicker, value, ...shown.map((ci) => nodes[ci]!.label)) }
 }
@@ -440,11 +438,10 @@ function calendarRead(c: CalendarChart, s: Exploring, locale: string): Readout |
     const shown = cell.events.slice(0, 5)
     const rest = cell.events.length - shown.length
     const rows: Readout['rows'] = shown.map((ev) => ({
-      tone: calTone(ev.tone),
       name: `${ev.title}${ev.place ? ` · ${ev.place}` : ''}`,
       value: ev.timeLabel,
     }))
-    if (rest > 0) rows.push({ tone: 5, name: t('visual.yMas', { n: rest }), value: '' })
+    if (rest > 0) rows.push({ name: t('visual.yMas', { n: rest }), value: '' })
     return { kicker, value: t('visual.eventos', { n: cell.events.length }), rows, spoken: sentence(kicker, ...shown.map((e) => `${e.timeLabel} ${e.title}`)) }
   }
   const ev = L.kind === 'week' && spot.k === 'cat' ? L.blocks[spot.i]?.event : L.kind === 'agenda' && spot.k === 'cat' ? L.rows[spot.i]?.event : undefined
@@ -475,8 +472,8 @@ function quadrantRead(c: QuadrantChart, s: Exploring, locale: string): Readout |
     const dx = addReadings(b.x, -a.x)
     const dy = addReadings(b.y, -a.y)
     const rows: Readout['rows'] = [
-      { tone: 0, name: xn, value: Number.isFinite(dx) ? fmt(dx, true) : `${fmt(a.x)} → ${fmt(b.x)}` },
-      { tone: 1, name: yn, value: Number.isFinite(dy) ? fmt(dy, true) : `${fmt(a.y)} → ${fmt(b.y)}` },
+      { name: xn, value: Number.isFinite(dx) ? fmt(dx, true) : `${fmt(a.x)} → ${fmt(b.x)}` },
+      { name: yn, value: Number.isFinite(dy) ? fmt(dy, true) : `${fmt(a.y)} → ${fmt(b.y)}` },
     ]
     return { kicker: `${a.label} → ${b.label}`, value: '', rows, spoken: sentence(`${a.label} → ${b.label}`, ...rows.map((r) => `${r.name}: ${r.value}`)) }
   }
@@ -485,8 +482,8 @@ function quadrantRead(c: QuadrantChart, s: Exploring, locale: string): Readout |
   const p = pts[sp.i]!
   const quad = quadOf(p.x, p.y)
   const rows: Readout['rows'] = [
-    { tone: 0, name: xn, value: fmt(p.x) },
-    { tone: 1, name: yn, value: fmt(p.y) },
+    { name: xn, value: fmt(p.x) },
+    { name: yn, value: fmt(p.y) },
   ]
   return { kicker: p.label, value: quad, rows, note: p.detail, spoken: sentence(p.label, quad || undefined, ...rows.map((r) => `${r.name}: ${r.value}`), p.detail) }
 }
@@ -513,8 +510,8 @@ function diagramRead(c: DiagramChart, s: Exploring): Readout | undefined {
   const rels = [...outs, ...ins]
   const shown = rels.slice(0, 5)
   const rest = rels.length - shown.length
-  const rows: Readout['rows'] = shown.map((r) => ({ tone: r.dir === '→' ? 1 : 4, name: `${r.dir} ${r.name}`, value: r.label }))
-  if (rest > 0) rows.push({ tone: 5, name: t('visual.yMas', { n: rest }), value: '' })
+  const rows: Readout['rows'] = shown.map((r) => ({ name: `${r.dir} ${r.name}`, value: r.label }))
+  if (rest > 0) rows.push({ name: t('visual.yMas', { n: rest }), value: '' })
   const kicker = nd.group ? `${nd.group} · ${nd.label}` : nd.label
   return { kicker, value: nd.subtitle ?? '', rows, spoken: sentence(kicker, nd.subtitle, ...shown.map((r) => `${r.dir} ${r.name}${r.label ? `: ${r.label}` : ''}`)) }
 }

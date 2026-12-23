@@ -56,6 +56,8 @@
   --mark-glow-light: var(--mark-wash-light);
   --mark-glow-sand: var(--mark-wash-sand);
   --mark-glow-rose: var(--mark-wash-rose);
+  /* What is written on the light (--mark-glow-light): dark by day and by night. */
+  --on-light: #181818;
 
   --lamp: #666666;
   --lamp-ink: #444444;

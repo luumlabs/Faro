@@ -1,9 +1,8 @@
-import { axisFormat, formatValue } from './format.ts'
-import { addReadings, bands, endpointPosition, fit, labelStride, linear, shares, textWidth, type Linear, type Pt } from './geometry.ts'
+import { axisFormat, figures, formatValue } from './format.ts'
+import { addReadings, bands, endpointPosition, fit, labelStride, linear, shares, textWidth, wrapTwo, type Linear, type Pt } from './geometry.ts'
 import { placeWords, type Words } from './dot-words.ts'
-import { placeWebNames, type WebWord } from './web-words.ts'
-import { targetSpot, type Box } from './labels.ts'
-import { finite, list, type Lying, type Upright } from './plot.ts'
+import { apart, NAMED, runUnder, targetSpot, valueAt, type Box } from './labels.ts'
+import { finite, list, SAID, type Lying, type Rect, type Say, type Upright } from './plot.ts'
 import { seriesTones } from './tones.ts'
 import type { HeatmapChart, PieChart, Point, RadarChart, ScatterChart, Slice } from './types.ts'
 
@@ -55,8 +54,17 @@ export interface UprightLayout {
   names: AxisName[]
   /** Where an area that is filled down to zero stops: zero, or the edge of the scale nearest to it. */
   base: number
-  /** Each bar says its value over it: only when it was asked for and every value fits in its band. */
-  say: boolean
+  /** The values axis: the ticks it writes. None when the bars say it all themselves (`says`). */
+  ticks: number[]
+  /**
+   * The figures written on the drawing, placed: over the bars, when every one of them fits, and then nothing else says
+   * the values; over the one bar that is highlighted, when they do not; or over the end of a line that is on its own.
+   */
+  says: Told[]
+  /** What stands at the top left: the values axis' name and, when the figures leave it out, their unit. */
+  heading?: string
+  /** Each line's name where it ends, when they all have their place there; then the chart has no legend. */
+  ends: LineName[]
   /** The categories in view, from ≤ to: all of them, or the window she zoomed to. */
   from: number
   to: number
@@ -69,6 +77,25 @@ export interface UprightLayout {
    * choice of that line, so it never grows or shrinks under her finger.
    */
   target?: { words: string; x: number; y: number; anchor: 'start' | 'end'; key: boolean }
+}
+
+/** A figure on the drawing: its words, and the middle and the baseline they stand at. */
+export interface Told {
+  text: string
+  x: number
+  y: number
+  anchor: 'middle' | 'end'
+  /** The category it speaks of. */
+  i: number
+  dim?: boolean
+}
+
+/** The name of a line after its end: from `x`, with its baseline at `at`. */
+export interface LineName {
+  series: number
+  name: string
+  x: number
+  at: number
 }
 
 /** A milestone's words over the plot: where they stand, which line, and as much of them as fits. */
@@ -153,7 +180,8 @@ function hung(at: number, w: number, W: number): { x: number; anchor: AxisName['
 /**
  * Where the names under an upright chart go. Normally one every `stride` categories, centred on theirs; one that would
  * leave the chart is written up to its edge, or left out if it would then touch the one before. A histogram writes the
- * edges of its bins, each at the boundary it names. A waterfall never leaves a step out: each name is cut to its band
+ * edges of its bins, each at the boundary it names. The names left out are counted from the category the chart
+ * highlights, when there is one: its own is always written. A waterfall never leaves a step out: each name is cut to its band
  * (with an ellipsis), or, when that would leave too little of it, alternated on two rows with twice the room each; only a
  * waterfall of so many steps that not even that keeps four letters falls back to every other name. The words are counted
  * a tenth wider than they measure, as the system draws them.
@@ -200,8 +228,9 @@ export function axisNames(m: Upright, o: { band: Bands; x: (i: number) => number
     }
   }
   let reached = -Infinity
+  const phase = m.lit !== undefined && m.lit >= from && m.lit <= to ? (m.lit - from) % stride : 0
   for (const q of shown) {
-    if ((q.i - from) % stride !== 0) continue
+    if ((q.i - from) % stride !== phase) continue
     const text = fit(q.text, FS, band.step * stride - 4)
     const w = wide(text)
     const name = hung(x(q.i), w, W)
@@ -220,11 +249,21 @@ export function inView(n: number, w: { from: number; to: number } | undefined): 
   return { from, to }
 }
 
+/** A bar on its own stays this wide at most, and one of a group: a few categories are not a wall. */
+const BAR = { alone: 72, grouped: 44 } as const
+
+/** Where a bar stands across: the bars of a group side by side, 2 px apart (1 when they are thin). */
+export function barAt(band: Bands, r: Pick<Rect, 'i' | 'slot' | 'slots'>): { x0: number; w: number } {
+  const slot = band.width / r.slots
+  const gap = r.slots > 1 ? (slot > 8 ? 2 : 1) : 0
+  return { x0: band.start(r.i) + slot * r.slot + gap / 2, w: Math.max(1, slot - gap) }
+}
+
 /** The room on the left for a values axis: its widest figure and a little air. */
 const axisLeft = (ticks: readonly number[], fmt: (v: number) => string) => Math.ceil(Math.max(...ticks.map((v) => textWidth(fmt(v), FS)))) + 10
 
 /**
- * `window`: the categories she zoomed to (diseno-visuales.md §1.6, «Acercar»). The bands then take only those; the
+ * `window`: the categories she zoomed to. The bands then take only those; the
  * value axis fits what is in view (and, for a line, the point just past each edge, which it reaches towards). The
  * plot itself stays where the whole chart has it, so nothing moves under the cursor or the finger as she zooms and
  * drags the ruler: as tall, as high (the milestones keep the lines the whole chart gives them) and starting at least
@@ -243,9 +282,34 @@ interface UprightLook {
   window?: { from: number; to: number }
   left?: number
   tall?: number
+  /** Its lines are not named at their ends: one would stand too far from its own. */
+  unnamed?: boolean
 }
 
-function uprightIn(m: Upright, W: number, locale: string, o: UprightLook, H: number): UprightLayout {
+/** A figure's box, as wide as its letters really are. */
+const boxOf = (t: Told): Box => {
+  const w = textWidth(t.text, FS) * WIDER
+  const x0 = t.anchor === 'end' ? t.x - w : t.x - w / 2
+  return { x0, x1: x0 + w, y0: t.y - 9, y1: t.y + 3 }
+}
+
+const touch = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
+
+/** How the bars' own figures are written so that every one fits over its bar: with its unit, or the unit said once. */
+function saidIn(m: Upright, band: Bands, locale: string): { write: (s: Say) => string; unit?: string } | undefined {
+  if (!m.says.length || m.says.length > SAID) return undefined
+  const f = figures(m.says.map((s) => s.value), m.format, locale)
+  // The steps of a waterfall stand at their own heights: two of their figures are hardly ever side by side.
+  const room = (s: Say) => (s.slots > 1 ? band.width / s.slots : band.step) - (m.every ? 1 : 4)
+  const fits = (write: (s: Say) => string) => m.says.every((s) => textWidth(write(s), FS) * WIDER <= room(s))
+  const full = (s: Say) => f.full(s.value, s.signed)
+  if (fits(full)) return { write: full }
+  const bare = (s: Say) => f.bare(s.value, s.signed)
+  return f.unit && fits(bare) ? { write: bare, unit: f.unit } : undefined
+}
+
+function uprightIn(m: Upright, W: number, locale: string, o: UprightLook, tall: number): UprightLayout {
+  let H = tall
   const n = m.labels.length
   const { from, to } = inView(n, o.window)
   const whole = from === 0 && to === Math.max(0, n - 1)
@@ -258,17 +322,44 @@ function uprightIn(m: Upright, W: number, locale: string, o: UprightLook, H: num
     ...m.layers.flatMap((l) => [...l.from.filter((_, i) => near(i)), ...l.to.filter((_, i) => near(i))]),
     ...(m.target ? [m.target.value] : []),
   ]
+  const slots = Math.max(1, ...m.rects.map((r) => r.slots))
+  const bandsIn = (l: number, r: number): Bands => {
+    const inner = bands(to - from + 1, l, W - l - r, m.pad)
+    // Bins touch: they are the axis itself. Any other bar has a width it does not pass, centred on its category.
+    const width = m.rects.length && !m.edges ? Math.min(inner.width, (slots > 1 ? BAR.grouped : BAR.alone) * slots) : inner.width
+    // Category `i` (of all of them) in the bands of what is in view.
+    const center = (i: number) => inner.center(i - from)
+    return { step: inner.step, width, center, start: (i) => center(i) - width / 2 }
+  }
+  // The bars say their own values when they all fit: then the values axis has nothing to add, and its room is the plot's.
+  // Zoomed, the chart keeps the axis the whole of it has.
+  const told = whole ? saidIn(m, bandsIn(0, 0), locale) : undefined
+  const bare = !!told && m.whole
   const probe = linear(all, [0, 1], { zero: m.zero, integer: m.integer })
   const fmt = axisFormat(probe.ticks, m.format, locale)
+  // A total over a stack is written between bars that keep their axis: a little less room, so it is measured again.
+  const f = bare ? { l: 0, r: 0, t: 0, b: 0 } : { l: Math.max(o.left ?? 0, full?.f.l ?? 0, axisLeft(probe.ticks, fmt)), r: m.edges?.length ? 18 : 4, t: 0, b: 0 }
+  // A few lines are named after their ends. Zoomed, the chart keeps what the whole of it does.
+  const named = o.unnamed || (full && !full.ends.length) ? undefined : endNames(m, { W, l: f.l, from, to })
+  if (named) f.r = Math.max(full?.f.r ?? 0, named.margin)
+  const band = bandsIn(f.l, f.r)
+  const said = bare ? told : told && saidIn(m, band, locale)
+  const heading = [m.yLabel, said?.unit].filter(Boolean).join(' · ') || undefined
+  // One bar in the light among others: it says its value even when there is no room for all of them.
+  const lit = m.rects.some((r) => r.dim) ? m.says.filter((s) => !s.dim) : []
+  const alone = lit.length === 1 && !said ? lit[0] : undefined
+  // A line on its own says where it has got to.
+  const line = m.lines.length === 1 && !m.rects.length && !m.layers.length ? m.lines[0]! : undefined
   // Over the plot: the values axis' name, then a line for the target's words when they have one, the values over the
   // bars and the milestones' lines, nearest the plot.
-  const head = m.yLabel ? FS + 8 : 8
-  const top = head + (m.say ? FS + 2 : 0)
-  // A histogram writes the edge of its last bin under the plot's right edge: it keeps the room for it to stand centred there.
-  const f = { l: Math.max(o.left ?? 0, full?.f.l ?? 0, axisLeft(probe.ticks, fmt)), r: m.edges?.length ? 18 : 4, t: top, b: 22 + (m.xLabel ? FS + 6 : 0) }
-  const inner = bands(to - from + 1, f.l, W - f.l - f.r, m.pad)
-  // Category `i` (of all of them) in the bands of what is in view.
-  const band: Bands = { ...inner, start: (i) => inner.start(i - from), center: (i) => inner.center(i - from) }
+  const head = heading ? FS + 8 : 8
+  const over = said ? m.says.some((s) => !s.under) : !!alone && !alone.under
+  f.t = head + (over || line ? FS + 2 : 0)
+  f.b = 22 + (m.xLabel ? FS + 6 : 0)
+  // A value under a bar that reaches the foot of the plot needs a line there, over the names of the categories.
+  const lowest = Math.min(0, ...all)
+  const low = (s: Say) => !!s.under && (s.at - lowest) * (H - f.t - f.b) < (Math.max(0, ...all) - lowest) * (FS + 8)
+  const foot = (said ? m.says.some(low) : !!alone && low(alone)) ? FS + 6 : 0
   const x = (i: number) => band.center(i)
   const stride = labelStride(Math.min(84, Math.max(0, ...(whole ? m.labels : m.labels.slice(from, to + 1)).map((l) => textWidth(l, FS) * WIDER))), band.step, 6)
   // The names under the axis decide how much room the bottom keeps: a second row, when they are alternated.
@@ -286,8 +377,46 @@ function uprightIn(m: Upright, W: number, locale: string, o: UprightLook, H: num
     f.t += room
     H += room
   }
-  const say = m.say && m.rects.every((r) => textWidth(formatValue(r.to, m.format, locale, { compact: true }), FS) <= band.step - 2)
-  let y = linear(all, [H - f.b, f.t], { zero: m.zero, integer: m.integer })
+  // With no axis to end on a round number, the tallest bar takes the whole height.
+  const span = bare ? { zero: m.zero, min: Math.min(0, ...all), max: Math.max(0, ...all) } : { zero: m.zero, integer: m.integer }
+  const scale = () => linear(all, [H - f.b - foot, f.t], span)
+  let y = scale()
+  // What is written, once the scale is known.
+  const placed = (): Told[] => {
+    const goal = m.target && y(m.target.value)
+    const at = (s: Say, text: string): Told => {
+      const { x0, w } = barAt(band, s)
+      const off = (gap: number) => (s.under ? y(s.at) + FS + gap - 2 : y(s.at) - gap)
+      const struck = (ty: number) => goal !== undefined && ty - 10 < goal && ty + 3 > goal
+      let ty = off(5)
+      // Where the target's line would strike it out, it keeps closer to its bar; with no room there either, it stands on
+      // the line (or hangs from it).
+      if (struck(ty)) ty = off(3)
+      if (struck(ty)) ty = s.under ? goal! + FS + 2 : goal! - 4
+      return { text, x: x0 + w / 2, y: ty, anchor: 'middle', i: s.i, dim: s.dim }
+    }
+    if (said) return m.says.map((s) => at(s, said.write(s)))
+    if (alone) {
+      if (!seen(alone.i)) return []
+      // Only where it does not fall on a bar beside it.
+      const it = at(alone, figures([alone.value], m.format, locale).full(alone.value, alone.signed))
+      const w = textWidth(it.text, FS) * WIDER
+      it.x = Math.max(f.l + w / 2, Math.min(W - w / 2, it.x))
+      return barBoxes(m, band, y, seen).some((b, k) => m.rects[k]!.i !== alone.i && touch(boxOf(it), b)) ? [] : [it]
+    }
+    const i = line ? line.values.findLastIndex((v, k) => finite(v) && seen(k)) : -1
+    if (!line || i < 1) return []
+    const text = formatValue(line.values[i]!, m.format, locale, { compact: true })
+    // How its line runs under it, back from its end as far as its letters reach.
+    const back = x(i) - 6 - textWidth(text, FS) * WIDER
+    const run: Pt[] = []
+    for (let k = i; k >= 0 && seen(k) && finite(line.values[k]); k--) {
+      run.unshift([x(k), y(line.values[k]!)])
+      if (x(k) < back) break
+    }
+    return [{ text, x: x(i) + 6, y: valueAt({ y: y(line.values[i]!), under: runUnder(run, back, x(i)) }, { top: f.t - 2, bottom: H - f.b - 4 }), anchor: 'end', i }]
+  }
+  let says = placed()
   let target: UprightLayout['target']
   if (m.target) {
     const words = fit(`${m.target.label ? `${m.target.label} ` : ''}${formatValue(m.target.value, m.format, locale, { compact: true })}`, FS, W - f.l - f.r)
@@ -300,40 +429,67 @@ function uprightIn(m: Upright, W: number, locale: string, o: UprightLook, H: num
       const at = markY(f.t, marks, k)
       return [{ x0, x1: x0 + w, y0: at - 9, y1: at + 3 }]
     })
-    if (m.yLabel) written.push({ x0: 0, x1: textWidth(fit(m.yLabel, FS, W), FS) * 1.25, y0: 0, y1: FS + 3 })
+    if (heading) written.push({ x0: 0, x1: textWidth(fit(heading, FS, W), FS) * 1.25, y0: 0, y1: FS + 3 })
     // Zoomed, the chart keeps the whole one's height: a line of their own only when it gives them one, and otherwise
     // a place all along theirs.
-    const spot = full?.target?.key ? undefined : targetSpot({ y: y(m.target.value), width, left: f.l, right: W - f.r, size: FS, top: 0, bottom: H - f.b, fixed: !!full }, [...uprightTaken(m, { band, x, y, say, seen, near, locale }), ...written])
+    const spot = full?.target?.key ? undefined : targetSpot({ y: y(m.target.value), width, left: f.l, right: W - f.r, size: FS, top: 0, bottom: H - f.b, fixed: !!full }, [...uprightTaken(m, { band, x, y, says, seen, near }), ...written])
     if (spot) target = { words, ...spot, key: false }
     else {
-      // Nowhere along the line: a line of their own over the plot, the top one, which keeps its height (as the
-      // milestones do).
-      const room = FS + 8
-      f.t += room
-      H += room
-      y = linear(all, [H - f.b, f.t], { zero: m.zero, integer: m.integer })
-      target = { words, x: W - f.r, y: head + FS, anchor: 'end', key: true }
+      // Nowhere along the line: over the plot, beside the values axis' name when both fit there, or on a line of
+      // their own, for which the plot keeps its height (as it does for the milestones').
+      const beside = !!heading && textWidth(heading, FS) * 1.25 + width + 48 < W - f.r
+      if (!beside) {
+        const room = FS + 8
+        f.t += room
+        H += room
+        y = scale()
+        says = placed()
+      }
+      target = { words, x: W - f.r, y: beside ? FS : head + FS, anchor: 'end', key: true }
     }
   }
   const base = y(Math.min(Math.max(0, y.domain[0]), y.domain[1]))
-  return { H, f, y, fmt, band, x, stride, names: under.names, base, say, from, to, marks, target }
+  let ends: LineName[] = []
+  if (named) {
+    const want = m.lines.map((l) => y(l.values[l.values.findLastIndex((v, i) => finite(v) && seen(i))] ?? 0) + 4)
+    const at = apart(want, { top: f.t + 4, bottom: H - f.b + 4, gap: NAMED.gap })
+    if (!full && at.some((v, k) => Math.abs(v - want[k]!) > NAMED.drift)) return uprightIn(m, W, locale, { ...o, unnamed: true }, tall)
+    ends = m.lines.map((l, k) => ({ series: l.series, name: named.names[k]!, x: x(named.last) + NAMED.air, at: at[k]! }))
+  }
+  return { H, f, y, fmt, band, x, stride, names: under.names, base, ticks: bare ? [] : y.ticks, says, heading, ends, from, to, marks, target }
 }
 
-/** What stands in an upright chart, in plot pixels: its bars, the values written over them and its lines, step by step. */
-function uprightTaken(m: Upright, o: { band: Bands; x: (i: number) => number; y: Linear; say: boolean; seen: (i: number) => boolean; near: (i: number) => boolean; locale: string }): Box[] {
+/**
+ * The names a few lines take after their ends, and the margin the plot leaves for them at its right: `last`, the category
+ * where they all end. None when they are too many, a name is missing or long for the chart, or they do not end together.
+ */
+function endNames(m: Upright, room: { W: number; l: number; from: number; to: number }): { names: string[]; last: number; margin: number } | undefined {
+  if (!m.names || m.rects.length || m.layers.length || m.lines.length < NAMED.min || m.lines.length > NAMED.max) return undefined
+  const { W, l, from, to } = room
+  const ends = m.lines.map((x) => x.values.findLastIndex((v, i) => finite(v) && i >= from && i <= to))
+  const last = Math.max(...ends)
+  if (last < 0 || (to === m.labels.length - 1 && from === 0 && ends.some((i) => i !== last))) return undefined
+  const names = m.lines.map((x) => (m.names![x.series] ?? '').trim())
+  const wide = Math.max(...names.map((name) => textWidth(name, FS) * WIDER))
+  if (names.some((name) => !name) || wide > W * NAMED.share) return undefined
+  // What is left of the plot past the last category (half its band, and any with nothing in it) is already theirs.
+  const past = (to - last + 0.5) / (to - from + 1)
+  return { names, last, margin: Math.max(4, Math.ceil((wide + NAMED.air + 2 - past * (W - l)) / (1 - past))) }
+}
+
+/** The bars of an upright chart, in plot pixels, in the order of `m.rects` (an empty box for what is out of view). */
+function barBoxes(m: Upright, band: Bands, y: Linear, seen: (i: number) => boolean): Box[] {
+  return m.rects.map((r) => {
+    if (!seen(r.i)) return { x0: 0, x1: 0, y0: 0, y1: 0 }
+    const { x0, w } = barAt(band, r)
+    return { x0, x1: x0 + w, y0: Math.min(y(r.from), y(r.to)), y1: Math.max(y(r.from), y(r.to)) }
+  })
+}
+
+/** What stands in an upright chart, in plot pixels: its bars, the figures written on it and its lines, step by step. */
+function uprightTaken(m: Upright, o: { band: Bands; x: (i: number) => number; y: Linear; says: readonly Told[]; seen: (i: number) => boolean; near: (i: number) => boolean }): Box[] {
   const { band, x, y } = o
-  const out: Box[] = []
-  for (const r of m.rects) {
-    if (!o.seen(r.i)) continue
-    const x0 = band.start(r.i) + (band.width / r.slots) * r.slot
-    const w = Math.max(1, band.width / r.slots - (r.slots > 1 ? 1 : 0))
-    out.push({ x0, x1: x0 + w, y0: Math.min(y(r.from), y(r.to)), y1: Math.max(y(r.from), y(r.to)) })
-    if (o.say) {
-      const tw = textWidth(formatValue(r.to, m.format, o.locale, { compact: true }), FS)
-      const at = r.to >= 0 ? y(r.to) - 5 : y(r.to) + FS + 3
-      out.push({ x0: x(r.i) - tw / 2, x1: x(r.i) + tw / 2, y0: at - 8, y1: at + 3 })
-    }
-  }
+  const out: Box[] = [...barBoxes(m, band, y, o.seen).filter((b) => b.x1 > b.x0), ...o.says.map(boxOf)]
   for (const values of [...m.lines.map((l) => l.values), ...m.layers.map((l) => l.to as (number | null)[])]) {
     values.forEach((v, k) => {
       if (!finite(v) || !o.near(k)) return
@@ -394,46 +550,62 @@ export function axisRoom(m: Upright, W: number, locale: string, span: number): n
   return room
 }
 
-// ── Names down, values across: horizontal bars, a funnel, progress, a gauge ───────────────────────────────
+// ── Names down, values across: horizontal bars, a funnel, progress ────────────────────────────────────────
+
+/** The letter of a row's name, the height of each of its lines, and the paper between two rows. */
+export const ROW = { size: 12, line: 14, gap: 11 } as const
 
 export interface LyingLayout {
   H: number
+  /** Each name on a line of its own over its bars: long names where there is little width. */
   namesAbove: boolean
-  /** Available width of a row label. */
-  names: number
   /** Where the bars start and the room kept at their right for the words each one says. */
   l: number
   r: number
+  /** The words stand right after the end of their bar; else in a column of their own at the right. */
+  after: boolean
   /** How thick a bar is, for the bars its row has. */
   thick: (bars: number) => number
   /** Values to pixels, left to right. */
   x: (v: number) => number
   /** The pixel of zero (or of the edge of the domain nearest to it). */
   zero: number
-  /** Each row, where it starts and how tall its bars are. */
-  rows: { row: Lying['rows'][number]; at: number; h: number }[]
+  /** Each row: where its bars start and how tall they are together, its name in one or two lines, and the first one's baseline. */
+  rows: { row: Lying['rows'][number]; at: number; h: number; lines: string[]; name: number }[]
 }
 
 export function layoutLying(m: Lying, W: number): LyingLayout {
-  const nameWidth = Math.max(0, ...m.rows.map((r) => textWidth(r.label, 12)))
-  const namesAbove = W <= 410 && nameWidth > W * 0.36
-  const names = namesAbove ? W : Math.ceil(Math.min(W * 0.36, nameWidth))
-  const texts = Math.ceil(Math.max(0, ...m.rows.flatMap((r) => r.bars.map((b) => textWidth(b.text, FS)))))
-  const l = names && !namesAbove ? names + 10 : 0
+  // The system's font writes a name wider than geometry.ts counts.
+  const real = 1.12
+  const wide = (s: string) => textWidth(s, ROW.size) * real
+  // The names take two fifths of the drawing at most; a longer one goes in two lines; and where that would still cut
+  // one, or there is little width, each has a line of its own over its bars.
+  const most = W * 0.42
+  const longest = Math.max(0, ...m.rows.map((r) => wide(r.label)))
+  const halves = m.rows.map((r) => (longest > most ? wrapTwo(r.label, ROW.size, most / real) : [r.label]))
+  const namesAbove = longest > most && (W <= 410 || halves.some((lines) => lines.some((line) => line.endsWith('…'))))
+  const l = longest && !namesAbove ? Math.ceil(Math.max(...halves.flat().map(wide))) + 10 : 0
+  const texts = Math.ceil(Math.max(0, ...m.rows.flatMap((r) => r.bars.map((b) => textWidth(b.text, FS) * WIDER))))
   const r = texts + 8
-  const thick = (bars: number) => (bars > 1 ? 9 : 12)
+  // A goal's tick would cross words that follow the bar; a bar below zero ends on the side of the names.
+  const after = !m.track && m.domain[0] >= 0 && !m.rows.some((row) => row.bars.some((b) => b.mark !== undefined))
+  const thick = (bars: number) => (bars > 1 ? 10 : 14)
   const x = (v: number) => l + (m.domain[0] === m.domain[1] ? 0 : endpointPosition(v, ...m.domain)) * Math.max(10, W - l - r)
   const zero = x(Math.min(Math.max(0, m.domain[0]), m.domain[1]))
   let top = 2
-  const rows = m.rows.map((row) => {
-    const h = Math.max(1, row.bars.length) * (thick(row.bars.length) + 3) + 3
-    if (namesAbove) top += FS + 8
-    const at = top
-    top += h + 9 + (row.note ? FS + 2 : 0)
-    return { row, at, h }
+  const rows = m.rows.map((row, i) => {
+    const n = Math.max(1, row.bars.length)
+    const h = n * (thick(n) + 3) - 3
+    const lines = namesAbove ? [fit(row.label, ROW.size, W / real)] : halves[i]!
+    const above = namesAbove ? ROW.line + 4 : 0
+    const tall = namesAbove ? h : Math.max(h, lines.length * ROW.line)
+    const at = top + above + (tall - h) / 2
+    const name = namesAbove ? top + 10 : top + tall / 2 + 4 - ((lines.length - 1) * ROW.line) / 2
+    top += above + tall + (row.note ? FS + 4 : 0) + ROW.gap
+    return { row, at, h, lines, name }
   })
-  const H = Math.max(18, top - 6)
-  return { H, names, namesAbove, l, r, thick, x, zero, rows }
+  const H = Math.max(18, top - ROW.gap + 4)
+  return { H, namesAbove, l, r, after, thick, x, zero, rows }
 }
 
 // ── Parts of a whole: a ring when they are few, one bar when they are many ───────────────────────────────
@@ -575,8 +747,6 @@ export interface WebLayout {
   reach: (v: number | null | undefined) => number
   /** The name of each spoke, written just past the outer ring: where, and which side it hangs from. */
   labels: { i: number; text: string; x: number; y: number; anchor: 'start' | 'middle' | 'end' }[]
-  /** The name of each series, at its own outermost vertex (web-words.ts): the colours are not the only key. */
-  words: WebWord[]
 }
 
 /**
@@ -601,11 +771,5 @@ export function layoutWeb(c: RadarChart, W: number, room?: number): WebLayout {
     const anchor = Math.abs(x - cx) < 6 ? 'middle' : x > cx ? 'start' : 'end'
     return { i, text: fit(name, FS, anchor === 'middle' ? Wd * 0.6 : anchor === 'start' ? Wd - x : x), x, y: y + (y < cy - R * 0.9 ? -2 : y > cy + R * 0.9 ? 10 : 3.5), anchor } as const
   })
-  const taken = labels.map((l) => {
-    const w = textWidth(l.text, FS) * 1.2
-    const x0 = l.anchor === 'start' ? l.x : l.anchor === 'end' ? l.x - w : l.x - w / 2
-    return { x0, x1: x0 + w, y0: l.y - 8, y1: l.y + 3 }
-  })
-  const words = placeWebNames({ W: Wd, H, cx, cy, at, series: series.map((x) => ({ name: String(x.name ?? ''), reach: axes.map((_, i) => (finite(x.values[i]) ? reach(x.values[i]) : 0)) })), taken })
-  return { W: Wd, H, axes, series, tones: seriesTones(c), cx, cy, R, at, reach, labels: [...labels], words }
+  return { W: Wd, H, axes, series, tones: seriesTones(c), cx, cy, R, at, reach, labels: [...labels] }
 }

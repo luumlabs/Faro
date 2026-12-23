@@ -192,6 +192,22 @@ test('diagram: validates typed shapes, groups, labeled/dashed edges, cycles, and
   })
   assert.ok(errors(dangling.issues).some((i) => /missing/.test(i.message)))
 
+  // The groups written apart, each with an id: a node's group is the name she reads, never the id.
+  const apart = readBoard({
+    charts: [
+      {
+        type: 'diagram',
+        groups: [{ id: 'casa', label: 'En casa' }, { id: 'sin-nombre' }, 'suelto'],
+        nodes: [{ id: 'a', label: 'Mac', group: 'casa' }, { id: 'b', label: 'Router', group: 'Red' }, { id: 'c', label: 'iPad' }],
+        edges: [{ from: 'a', to: 'b' }],
+      },
+    ],
+  })
+  assert.deepEqual(errors(apart.issues), [])
+  const grouped = apart.value!.charts[0]!
+  assert.ok(grouped.type === 'diagram')
+  assert.deepEqual(grouped.nodes.map((n) => n.group), ['En casa', 'Red', undefined])
+
   // Aliases normalize to diagram.
   for (const alias of ['diagram', 'diagrama', 'flowchart', 'flujograma', 'architecture', 'workflow', 'grafo']) {
     const a = readBoard({

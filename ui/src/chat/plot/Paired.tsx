@@ -11,10 +11,17 @@ export function PairedPlot({ chart, locale, width }: { chart: RangeChart | Dumbb
   const x = (v: number) => 6 + (width - 12) * endpointPosition(v, low, high)
   const change = chart.type === 'dumbbell'
   return (
-    <div className="pl-pairs" data-kind={chart.type}>
-      <div className="pl-pair-key">
-        {labels.map((label, i) => <span key={i}><i aria-hidden="true" />{label}</span>)}
-      </div>
+    <div className="pl-pairs">
+      {change && (
+        <div className="pl-pair-key">
+          {labels.map((label, i) => (
+            <span key={i}>
+              <i aria-hidden="true" />
+              {label}
+            </span>
+          ))}
+        </div>
+      )}
       <ul>
         {rows.map(({ label, first, last }, i) => (
           <li key={i}>

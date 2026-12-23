@@ -567,7 +567,7 @@ test('every design of a slide is drawn with its own parts', async (t) => {
   assert.equal(part(split, '.slide')?.getAttribute('data-side'), 'left')
   assert.equal(part(split, '.slide-aside .slide-text strong')?.textContent, 'marzo', 'its bold')
   assert.equal(part(split, '.slide-rest .piece')?.textContent, 'Barras', 'the chart is the board\'s drawing of it')
-  assert.ok(part(split, '.slide-trend'), 'the figure\'s line of ink')
+  assert.ok(part(split, '.pl-trend .pl-trend-line'), 'the figure\'s line of ink')
   const plain = await draw({ layout: 'split', title: 'Fachada', text: 'Luz de mañana' } as Slide)
   assert.equal(part(plain, '.slide')?.getAttribute('data-side'), 'right', 'on the right unless it says otherwise')
 

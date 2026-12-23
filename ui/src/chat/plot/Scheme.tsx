@@ -1,21 +1,45 @@
-import { pooled } from '../../components/chat/visual/scheme.ts'
-import { tone } from './tone.ts'
+import { HAND, type Hand } from '../../art/paint-data.ts'
+import type { Told } from '../../components/chat/visual/tones.ts'
+import { HATCH, painted } from './Paint.tsx'
 
 /*
- * What the three schemes (Tree, Diagram, Quadrant) paint alike. The wash of a node: the water and the pigment that settled
- * in it (components/chat/visual/scheme.ts `pooled`), so the inside is uneven and no edge is a pale band round a flat fill;
- * plain washes (the class `fill`) where there are too many to paint within budget.
+ * What the schemes (Tree, Diagram, Quadrant) paint alike: the wash behind a name. It is one body of ink thinned to a
+ * breath, a little off the pen's outline, as a brush leaves it, and deeper toward its lower right, where the pigment
+ * settles. What was given a tone wears it instead (components/chat/visual/tones.ts `Told`; styles/plot-paint.css).
  */
 
-/** One node's wash, in tone `n`: painted by the hand of a node when `paint`, precise otherwise. `className` goes on what is drawn. */
-export function PoolShape({ d, seed, n, paint, className }: { d: string; seed: number; n: number; paint: boolean; className?: string }) {
-  const cls = `${tone(n)}${className ? ` ${className}` : ''}`
-  if (!paint || !d) return <path d={d} className={`fill ${cls}`} />
-  const p = pooled(d, seed)
+/** The hand of a node's wash: a steady one, over a wave as long as a short node. */
+const NODE: Hand = { ...HAND, amount: 1 }
+
+const washId = (uid: string, told: Told | undefined) => `${uid}w${told ?? ''}`
+
+/** The gradients a scheme needs, one for each tone in it (and for none), and the pen's hatch of a warning. `uid`: the drawing's own. */
+export function Washes({ uid, of }: { uid: string; of: readonly (Told | undefined)[] }) {
   return (
-    <g className={`pp-wash ${cls}`}>
-      <path className="pp-body" d={p.body} />
-      <path className="pp-pool" d={p.pool} />
-    </g>
+    <>
+      {[...new Set(of)].map((told) => (
+        <linearGradient key={told ?? ''} id={washId(uid, told)} className={`sc-grade${told ? ` ${told}` : ''}`} x1="0" y1="0" x2="0.85" y2="1">
+          <stop className="sc-pale" offset="0" />
+          <stop className="sc-deep" offset="1" />
+        </linearGradient>
+      ))}
+      {of.includes('warning') && (
+        <pattern id={`${uid}wh`} width="12" height="12" patternUnits="userSpaceOnUse">
+          <path className="sc-hatch" d={HATCH} />
+        </pattern>
+      )}
+    </>
+  )
+}
+
+/** One wash: the shape `d` with its edge by hand when `paint`, in what it was told. */
+export function Wash({ d, seed, told, uid, paint, className }: { d: string; seed: number; told?: Told; uid: string; paint: boolean; className?: string }) {
+  if (!d) return null
+  const shape = paint ? painted(d, seed, NODE) : d
+  return (
+    <>
+      <path className={className ? `sc-wash ${className}` : 'sc-wash'} d={shape} style={{ fill: `url(#${washId(uid, told)})` }} />
+      {told === 'warning' && <path className="sc-wash" d={shape} style={{ fill: `url(#${uid}wh)` }} />}
+    </>
   )
 }

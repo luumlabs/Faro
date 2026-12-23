@@ -1,28 +1,41 @@
 /*
- * Each line's name written where the line ends (diseno-visuales.md §1.2): so the colour is never the only way to tell
- * them apart. Only with 2 to 5 lines and at least 560 px of width; 11 px in soft ink with a paper edge, just before
- * the line's last point and at least 13 px from the next name, never outside the plot. Never on its own line, whose
- * paper edge would cut it: above the line where it comes up to its end, under it where it comes down. Pure.
+ * What is written on a chart of lines: the name of each of a few lines after the point where it ends, so its tone is never
+ * the only way to tell them apart; the value a line on its own has got to; and the words of a target. Pure.
+ *
+ * The names stand in a margin of their own at the right of the plot, where no line runs: each level with its end or, where
+ * two ends are close, moved the least it takes for both to be read and touched. A chart names its lines there or in a
+ * legend, never in both.
  */
 
 /**
- * Names at the end of the lines only for this many lines, and from this width. `lift`: the baseline over the line
- * (the letters' tails clear it); `drop`: the baseline under it (the capitals clear it).
+ * For this many lines, when the widest name takes no more than `share` of the chart. `air`: from a line's last point to its
+ * name; `gap`: between two baselines, about the height of the button each name is; `drift`: how far one may be moved from
+ * its line's end and still be read as its own.
  */
-export const NAMED = { min: 2, max: 5, width: 560, gap: 13, lift: 7, drop: 12 } as const
+export const NAMED = { min: 2, max: 5, share: 0.24, air: 9, gap: 16, drift: 13 } as const
 
-export const namesAtEnd = (lines: number, W: number) => lines >= NAMED.min && lines <= NAMED.max && W >= NAMED.width
-
-export interface End {
-  /** Where the line ends, in plot pixels. */
-  x: number
-  y: number
-  name: string
-  tone: number
-  /** How high and how low its own line runs under where its name is written (`runUnder`). */
-  under?: { top: number; bottom: number }
-  /** The same for each of the other lines there: a name is never written over any of them either. */
-  others?: { top: number; bottom: number }[]
+/**
+ * The baselines of some names, in the order they are given: each where it wants to stand unless two would be nearer than
+ * `gap`; then those stand together, as a run centred on where they all want to be. Kept between `top` and `bottom`.
+ */
+export function apart(want: readonly number[], o: { top: number; bottom: number; gap: number }): number[] {
+  const order = want.map((_, k) => k).sort((a, b) => want[a]! - want[b]! || a - b)
+  const runs: { sum: number; n: number }[] = []
+  const first = (r: { sum: number; n: number }) => {
+    const tall = o.gap * (r.n - 1)
+    return Math.max(o.top, Math.min(o.bottom - tall, r.sum / r.n - tall / 2))
+  }
+  for (const k of order) {
+    runs.push({ sum: want[k]!, n: 1 })
+    while (runs.length > 1 && first(runs.at(-1)!) - first(runs.at(-2)!) < o.gap * runs.at(-2)!.n) {
+      const last = runs.pop()!
+      runs[runs.length - 1] = { sum: runs.at(-1)!.sum + last.sum, n: runs.at(-1)!.n + last.n }
+    }
+  }
+  const at = new Array<number>(want.length)
+  let i = 0
+  for (const r of runs) for (let j = 0; j < r.n; j++) at[order[i++]!] = first(r) + j * o.gap
+  return at
 }
 
 /**
@@ -44,37 +57,20 @@ export function runUnder(pts: readonly (readonly [number, number])[], x0: number
 /** The letters of a name around its baseline (11 px: 8 over it, 3 under it). */
 const LETTERS = { up: 8, down: 3 }
 
-/**
- * Where a name would go on its own: over its line, or under it when that is nearer (and fits), so it never sits on it;
- * and of the two, one where no other line runs, if there is one (in a stack, the lower name goes inside its own wash).
- */
-function wanted(e: End, top: number, bottom: number): number {
-  const over = (e.under?.top ?? e.y) - NAMED.lift
-  if (!e.under) return over
-  const below = e.under.bottom + NAMED.drop
-  const first = over >= top && (below > bottom || e.y - over <= below - e.y) ? over : below <= bottom ? below : over
-  const clear = (at: number) => !(e.others ?? []).some((o) => at - LETTERS.up < o.bottom + 2 && at + LETTERS.down > o.top - 2)
-  if (clear(first)) return first
-  const second = first === over ? below : over
-  return second >= top && second <= bottom && clear(second) ? second : first
-}
+/** Over a line, its letters' tails clear it by this much; under it, its capitals do. */
+const OVER = 7
+const UNDER = 12
 
 /**
- * Where each name goes: its baseline a little over its line's end (or under it, `wanted`), moved the least it takes
- * for every two to be `gap` apart, and kept between `top` and `bottom`. In the order the lines were given.
+ * The baseline of the value a line ends at (`y`), written back from its end: over the line, or under it when that is
+ * nearer and fits, so it never sits on it. `under`: how high and how low the line runs there (`runUnder`).
  */
-export function endLabels(ends: readonly End[], o: { top: number; bottom: number; gap?: number }): (End & { at: number })[] {
-  const gap = o.gap ?? NAMED.gap
-  const placed = ends.map((e, k) => ({ k, want: Math.min(o.bottom, Math.max(o.top, wanted(e, o.top, o.bottom))) })).sort((a, b) => a.want - b.want || a.k - b.k)
-  // Down from the top, each at least `gap` under the one above…
-  const at = placed.map((x) => x.want)
-  for (let i = 1; i < at.length; i++) at[i] = Math.max(at[i]!, at[i - 1]! + gap)
-  // …and, if the last went past the bottom, all of them up again as far as it takes.
-  const over = (at.at(-1) ?? o.bottom) - o.bottom
-  if (over > 0) for (let i = at.length - 1; i >= 0; i--) at[i] = i === at.length - 1 ? at[i]! - over : Math.min(at[i]!, at[i + 1]! - gap)
-  const out = new Array<End & { at: number }>(ends.length)
-  placed.forEach((x, i) => (out[x.k] = { ...ends[x.k]!, at: Math.max(o.top, at[i]!) }))
-  return out
+export function valueAt(e: { y: number; under?: { top: number; bottom: number } }, o: { top: number; bottom: number }): number {
+  const over = (e.under?.top ?? e.y) - OVER
+  const below = (e.under?.bottom ?? -Infinity) + UNDER
+  const nearer = over >= o.top && (!e.under || below > o.bottom || e.y - over <= below - e.y)
+  const at = nearer || !e.under || below > o.bottom ? over : below
+  return Math.min(o.bottom, Math.max(o.top, at))
 }
 
 // ── The words of a target line ──────────────────────────────────────────────────────────────────────────────────────
