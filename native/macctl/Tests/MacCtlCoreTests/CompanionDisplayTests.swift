@@ -58,6 +58,71 @@ final class CompanionDisplayTests: XCTestCase {
         XCTAssertNil(CompanionDisplay.fit(width: 1080, height: 0))
     }
 
+    func testTheWindowInFrontGoesAtItsRealSizeOrWhatIsAroundThePointer() throws {
+        let display = CGRect(x: -1728, y: 0, width: 1728, height: 1117)
+        func close(_ window: CGRect?, _ pointer: CGPoint? = nil, scale: CGFloat = 2) -> CompanionDisplay.Close? {
+            CompanionDisplay.close(window: window, pointer: pointer, display: display, width: Int(display.width * scale), height: Int(display.height * scale))
+        }
+        let small = CGRect(x: -1528, y: 100, width: 700, height: 420)
+        XCTAssertEqual(close(small)?.box, CGRect(x: 400, y: 200, width: 1400, height: 840))
+        XCTAssertEqual(close(small)?.of, .window)
+        // Part of it off the display is not in the frame.
+        XCTAssertEqual(close(small.offsetBy(dx: -400, dy: 0))?.box, CGRect(x: 0, y: 200, width: 1000, height: 840))
+        let large = CGRect(x: -1728, y: 38, width: 1728, height: 1079)
+        let around = try XCTUnwrap(close(large, CGPoint(x: -1000, y: 500)))
+        XCTAssertEqual(around.of, .pointer)
+        XCTAssertEqual(around.box, CGRect(x: 736, y: 550, width: 1440, height: 900))
+        // At a corner it stays inside the window; elsewhere than on it there is nothing around the pointer to show.
+        XCTAssertEqual(close(large, CGPoint(x: -1720, y: 45))?.box, CGRect(x: 0, y: 76, width: 1440, height: 900))
+        XCTAssertNil(close(large, CGPoint(x: 40, y: 45))?.box)
+        XCTAssertEqual(close(large)?.window, CGRect(x: 0, y: 76, width: 3456, height: 2158))
+        // A display whose whole is already sharp has nothing closer.
+        XCTAssertNil(CompanionDisplay.close(window: CGRect(x: 0, y: 0, width: 600, height: 400), pointer: nil, display: CGRect(x: 0, y: 0, width: 1280, height: 800), width: 1280, height: 800)?.box)
+        XCTAssertNil(close(nil))
+        XCTAssertNil(close(display.offsetBy(dx: 3000, dy: 0)))
+        for (w, h, expectedW, expectedH) in [(3456, 2234, 3456, 2234), (6016, 3384, 3456, 1944), (2160, 3840, 1944, 3456), (1280, 800, 1280, 800)] {
+            let size = try XCTUnwrap(CompanionDisplay.grain(width: w, height: h))
+            XCTAssertEqual([size.width, size.height], [expectedW, expectedH])
+        }
+    }
+
+    func testAPrivatePageLeavesItsBrowserOutOnlyWhileItIsThere() {
+        var out = CompanionBrowsersOut()
+        var pages: [Int32: String] = [70: "https://example.com"]
+        let shows = { (pid: Int32, _: String) in pages[pid].map { !CompanionDisplay.privatePage($0) } ?? false }
+        XCTAssertFalse(out.returns(at: 0, shows: shows), "nothing is out")
+        pages[70] = "https://bitwarden.com"
+        out.set([70: "com.apple.Safari"])
+        XCTAssertFalse(out.returns(at: 1, shows: shows))
+        // The same app, in the same place, goes to another page.
+        pages[70] = "https://example.com/other"
+        XCTAssertFalse(out.returns(at: 1.4, shows: shows), "not looked at on every frame")
+        XCTAssertTrue(out.returns(at: 2, shows: shows))
+        out.set([:])
+        XCTAssertFalse(out.returns(at: 9, shows: shows))
+    }
+
+    func testWhatIsHiddenIsSaidWithoutSayingWhat() throws {
+        let deny = DenyList.standard(env: nil)
+        for bundle in ["com.1password.app", "com.apple.Passwords", "com.apple.systempreferences"] {
+            XCTAssertTrue(CompanionDisplay.secret(bundle, deny: deny, accessibility: true))
+        }
+        XCTAssertTrue(CompanionDisplay.secret("com.apple.Safari", deny: deny, accessibility: false))
+        // Not Faro itself, nor the system's own surfaces: nothing of hers is missing there.
+        for bundle in ["com.faro.desktop", "com.apple.dock", "com.apple.controlcenter", "com.apple.TextEdit", "com.apple.Safari"] {
+            XCTAssertFalse(CompanionDisplay.secret(bundle, deny: deny, accessibility: true))
+        }
+        let request = try XCTUnwrap(CompanionDisplay(args + ["ocr"], parentPID: 42))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 1024, height: 576, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let packet = try XCTUnwrap(request.packet(try XCTUnwrap(context.makeImage())) { _ in ["Hola"] })
+        XCTAssertNil(try parse(packet)["hidden"])
+        let hiding = try parse(CompanionDisplay.hiding(packet))
+        XCTAssertEqual(hiding["hidden"] as? Bool, true)
+        XCTAssertEqual(hiding["text"] as? String, "Hola")
+        XCTAssertEqual(String(decoding: try CompanionDisplay.hiding(nil), as: UTF8.self), "{\"hidden\":true}\n")
+    }
+
     func testLossOfDisplayLockSwitchAndSleepAlwaysEndTheSession() throws {
         let request = try XCTUnwrap(CompanionDisplay(args, parentPID: 42))
         let selected = CGRect(x: -1440, y: 150, width: 1440, height: 900)
@@ -217,9 +282,27 @@ final class CompanionDisplayTests: XCTestCase {
         XCTAssertEqual(try encoder.tick(surfaces, at: 0.5), first)
         surfaces.replace(try fixture())
         XCTAssertNotEqual(try encoder.tick(surfaces, at: 1), first)
-        surfaces.replace(try fixture(width: 1345))
+        surfaces.replace(try fixture(width: 3457))
         XCTAssertThrowsError(try encoder.tick(surfaces, at: 1.5))
         XCTAssertNil(try encoder.tick(surfaces, at: 2))
+    }
+
+    func testTheWholeIsReducedAndItsCloseUpKeepsEveryPixel() throws {
+        var encoder = CompanionDisplayEncoder(try XCTUnwrap(CompanionDisplay(args, parentPID: 42)))
+        let surfaces = LatestDisplayFrame<CVPixelBuffer>()
+        surfaces.replace(try fixture("SCREEN SAMPLE", width: 3456, height: 2234))
+        let line = try XCTUnwrap(encoder.tick(surfaces, at: 0, close: { width, height in
+            CompanionDisplay.close(window: CGRect(x: 20, y: 1000, width: 500, height: 100), pointer: nil, display: CGRect(x: 0, y: 0, width: 1728, height: 1117), width: width, height: height)
+        }))
+        let packet = try XCTUnwrap(JSONSerialization.jsonObject(with: line) as? [String: Any])
+        XCTAssertEqual([packet["width"] as? Int, packet["height"] as? Int], [1344, 869])
+        let detail = try XCTUnwrap(packet["detail"] as? [String: Any])
+        XCTAssertEqual([detail["width"] as? Int, detail["height"] as? Int], [1000, 200])
+        XCTAssertEqual(detail["of"] as? String, "window")
+        for (jpeg, width) in [(packet["jpeg"], 1344), (detail["jpeg"], 1000)] {
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(jpeg as? String))) as CFData, nil))
+            XCTAssertEqual(CGImageSourceCreateImageAtIndex(source, 0, nil)?.width, width)
+        }
     }
 
     func testRealVisionOCRRecognizesSyntheticSurfaceAndClearsOnBlank() throws {

@@ -77,6 +77,11 @@ private final class DisplaySink: NSObject, SCStreamOutput, SCStreamDelegate, @un
     private var encoder: CompanionDisplayEncoder
     private var prepared = Set<pid_t>()
     private var browsers = [pid_t: String]()
+    /// Everything whose windows are in the picture, and the browsers that are not while they show something private.
+    private var shown = [pid_t: String]()
+    private var out = CompanionBrowsersOut()
+    private var identities = [pid_t: String]()
+    private var last: Data?
     private var pageFence = CompanionPageFence<BrowserPage>()
 
     init(_ request: CompanionDisplay) {
@@ -99,9 +104,9 @@ private final class DisplaySink: NSObject, SCStreamOutput, SCStreamDelegate, @un
     private func checkSession() { Self.checkSession(request, bounds: bounds) }
 
     /// A fixed exclusion list would expose apps launched between samples, even if they had
-    /// already exited by the time the encoder inspected the screen. Include only known owners.
+    /// already exited by the time the encoder inspected the screen. Include only known owners. Nil while there is none.
     @MainActor
-    private func selection() async throws -> (SCContentFilter, SCDisplay, [pid_t: String]) {
+    private func selection() async throws -> (SCContentFilter, SCDisplay, [pid_t: String])? {
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         checkSession()
         guard let display = content.displays.first(where: { $0.displayID == request.display }) else { _exit(EX_UNAVAILABLE) }
@@ -124,6 +129,7 @@ private final class DisplaySink: NSObject, SCStreamOutput, SCStreamDelegate, @un
                     }
                 }
                 self.browsers.merge(verified) { _, new in new }
+                self.out.set(browserApps.filter { verified[$0.key] == nil })
                 if initial != self.pageFence.pages {
                     self.encoder.invalidate()
                     _ = self.latest.take()
@@ -134,7 +140,7 @@ private final class DisplaySink: NSObject, SCStreamOutput, SCStreamDelegate, @un
         }
         let allowed = candidates.filter { !WebPage.isBrowser($0.value) || safe.contains($0.key) }
         let visible = content.applications.filter { allowed[$0.processID] == $0.bundleIdentifier }
-        guard !visible.isEmpty else { _exit(EX_UNAVAILABLE) }
+        if visible.isEmpty { return nil }
         let filter = SCContentFilter(display: display, including: visible, exceptingWindows: [])
         return (filter, display, allowed)
     }
@@ -152,7 +158,8 @@ private final class DisplaySink: NSObject, SCStreamOutput, SCStreamDelegate, @un
                 while refreshRequested {
                     try await Task.sleep(for: .milliseconds(180))
                     refreshRequested = false
-                    let (filter, _, owners) = try await selection()
+                    // With nothing left to show, this stream ends; the next one waits for something (start).
+                    guard let (filter, _, owners) = try await selection() else { _exit(EX_UNAVAILABLE) }
                     if owners != admitted {
                         try await stream.updateContentFilter(filter)
                         admitted = owners
@@ -160,6 +167,7 @@ private final class DisplaySink: NSObject, SCStreamOutput, SCStreamDelegate, @un
                         let verified = owners.filter { WebPage.isBrowser($0.value) }
                         let changedAt = mach_absolute_time()
                         encode.async {
+                            self.shown = owners
                             self.browsers = verified
                             self.prepared.formIntersection(verified.keys)
                             self.encoder.invalidate()
@@ -194,15 +202,25 @@ private final class DisplaySink: NSObject, SCStreamOutput, SCStreamDelegate, @un
                 }
             }
         }
-        let (filter, display, owners) = try await selection()
+        var first = try await selection()
+        while first == nil {
+            // Only private windows so far: that much can be said.
+            encode.sync { if hides() { write(try? CompanionDisplay.hiding(nil)) } }
+            try await Task.sleep(for: .seconds(1))
+            first = try await selection()
+        }
+        guard let (filter, display, owners) = first else { _exit(EX_UNAVAILABLE) }
         admitted = owners
-        guard let size = CompanionDisplay.fit(width: display.width, height: display.height) else { _exit(EX_UNAVAILABLE) }
+        encode.async { self.shown = owners }
+        let mode = CGDisplayCopyDisplayMode(request.display)
+        guard let size = CompanionDisplay.grain(width: mode?.pixelWidth ?? display.width, height: mode?.pixelHeight ?? display.height) else { _exit(EX_UNAVAILABLE) }
         let config = SCStreamConfiguration()
         config.width = size.width
         config.height = size.height
         config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(request.fps))
         config.pixelFormat = kCVPixelFormatType_32BGRA
-        config.queueDepth = 4
+        // One on its way, one waiting and one being encoded: each is as large as the display.
+        config.queueDepth = 3
         config.scalesToFit = true
         config.backgroundColor = background
         if #available(macOS 14.2, *) { config.includeChildWindows = false }
@@ -339,6 +357,9 @@ private final class DisplaySink: NSObject, SCStreamOutput, SCStreamDelegate, @un
         checkSession()
         // Dispatch timers coalesce ticks during expensive OCR or backpressure. Never catch up in a burst.
         let now = ProcessInfo.processInfo.systemUptime
+        if out.returns(at: now, shows: { pid, bundle in (try? checkBrowsers([pid: bundle]))?.isEmpty == false }) {
+            Task { @MainActor in self.scheduleRefresh() }
+        }
         let delay = encoder.delay(at: now)
         if delay > 0 {
             timer.schedule(deadline: .now() + delay, repeating: .seconds(1))
@@ -353,7 +374,7 @@ private final class DisplaySink: NSObject, SCStreamOutput, SCStreamDelegate, @un
                     throw ReadingError.changed
                 }
                 guard self.pageFence.accepts(Set(current), captured: captured, now: mach_absolute_time()) else { throw ReadingError.changed }
-            }) else {
+            }, close: close) else {
                 Task { @MainActor in await self.requestFreshSample() }
                 return
             }
@@ -369,7 +390,37 @@ private final class DisplaySink: NSObject, SCStreamOutput, SCStreamDelegate, @un
         } catch { _exit(EX_UNAVAILABLE) }
         do { try PrivateInput.requirePublicDisplay() } catch { _exit(EX_UNAVAILABLE) }
         checkSession()
-        do { try FileHandle.standardOutput.write(contentsOf: packet) } catch { _exit(EX_UNAVAILABLE) }
+        write(hides() ? try? CompanionDisplay.hiding(packet) : packet)
+    }
+
+    /// A picture that is still how it was is not sent again: only that it is.
+    private func write(_ packet: Data?) {
+        guard let packet else { _exit(EX_UNAVAILABLE) }
+        do { try FileHandle.standardOutput.write(contentsOf: packet == last ? CompanionDisplay.same : packet) } catch { _exit(EX_UNAVAILABLE) }
+        last = packet
         alarm(10)
+    }
+
+    // MARK: Her windows on this display
+
+    private func windows() -> [CGWindowInfo] {
+        Windows.onScreen().filter { $0.layer == 0 && $0.alpha > 0 && $0.bounds.width >= 120 && $0.bounds.height >= 80 && $0.bounds.intersects(bounds) }
+    }
+
+    /// Whether one of them is left out of the picture for what it shows.
+    private func hides() -> Bool {
+        windows().contains { w in
+            if shown[w.pid] != nil { return false }
+            if out.browsers[w.pid] != nil { return true }
+            let bundle = identities[w.pid] ?? NSRunningApplication(processIdentifier: w.pid)?.bundleIdentifier ?? ""
+            identities[w.pid] = bundle
+            return CompanionDisplay.secret(bundle, deny: Safety.deny, accessibility: Perm.accessibility)
+        }
+    }
+
+    /// The one in front, when it is in the picture, and where her pointer is.
+    private func close(_ width: Int, _ height: Int) -> CompanionDisplay.Close? {
+        guard let front = windows().first, shown[front.pid] != nil else { return nil }
+        return CompanionDisplay.close(window: front.bounds, pointer: CGEvent(source: nil)?.location, display: bounds, width: width, height: height)
     }
 }
