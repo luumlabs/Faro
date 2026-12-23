@@ -141,6 +141,16 @@ test('her yes that did not get there is said in the app\'s words, never the brow
   }
 })
 
+test('the limit of a rule for a shop starts from what this costs, written as the card writes it', async (t) => {
+  const chat = await openChat(t, [{ id: 'cnv_faro', title: 'Faro', main: true, said: exchange('a', 2) }])
+  const approval = { id: 'apr_1', agentId: AGENT.id, conversationId: 'cnv_faro', tool: 'payment_authorize', category: 'payments', tier: 3, title: 'Pagar en Libros del Puerto', details: { Tarjeta: 'Visa ·· 4242', Concepto: 'Un atlas' }, action: { amountCents: 3490, currency: 'EUR', domain: 'libros.example' }, always: { offered: true }, actionHash: 'c'.repeat(64), tainted: false, status: 'pending', expiresAt: new Date(Date.now() + 3_600_000).toISOString(), createdAt: new Date().toISOString() }
+  await chat.hears({ type: 'approval.created', approval })
+  await chat.press(chat.$$('.permit button').find((b) => chat.words(b) === 'No me preguntes más')!)
+  const amount = chat.words(chat.$('.permit-amount'))
+  assert.match(amount, /^34,90/)
+  assert.equal(chat.$('.permit-cap input').getAttribute('placeholder')?.replace(/\s+/g, ' '), amount)
+})
+
 test('a question: no live buttons once closed; a Cofre review shows every change and is decided only with its token', () => {
   assert.match(ask, /if \(ask\.status !== 'open'\) return null/)
   assert.match(ask, /if \(review && !ask\.vaultEdit\) return <p className="ask-note">/)

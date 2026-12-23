@@ -311,7 +311,7 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
                     setAlways(false)
                   }
                 }}
-                placeholder={(money.amountCents / 100).toFixed(2)}
+                placeholder={amount}
               />
             </label>
           )}
