@@ -7,6 +7,7 @@ import { health } from './health.ts'
  * through it and since when it cannot see.
  *
  *   mail           her inbox in Mail                       services/mail-pulse.ts
+ *   calendar       her calendar in Apple's                 services/internal-calendar.ts
  *   model:<agent>  the model an agent's own looks run on   services/vigia.ts
  *   watch:<task>   what one of her watches looks at        services/agenda.ts
  *
@@ -59,6 +60,7 @@ export function source(db: Db, id: string): Source | undefined {
 /** What each kind is on the health board. The model has its own part there (`background`). */
 const BOARD: Record<string, { label: Key; detail: Key; fix: Key }> = {
   mail: { label: 'health.partMail', detail: 'health.sourceFails', fix: 'health.mailFix' },
+  calendar: { label: 'health.partCalendar', detail: 'health.sourceFails', fix: 'health.calendarFix' },
   watch: { label: 'health.partWatch', detail: 'health.watchFails', fix: 'health.watchFix' },
 }
 

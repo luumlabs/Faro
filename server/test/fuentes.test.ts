@@ -16,6 +16,7 @@ const { agendaTick, looker } = await import('../src/services/agenda.ts')
 const { notePresence, proactiveTick } = await import('../src/services/vigia.ts')
 const { looked, source, sources } = await import('../src/services/sources.ts')
 const { health } = await import('../src/services/health.ts')
+const { internalCalendar } = await import('../src/services/internal-calendar.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { ProviderError } = await import('../src/providers/types.ts')
@@ -383,6 +384,42 @@ test('where her mail was never read, Faro does not look at it by itself', async 
   assert.equal(inbox.opened, 0)
   assert.equal(source(app.db, 'mail'), undefined)
   assert.match(order(), /Correo: lo que falta por mirar empieza el 2027-02-10 12:00 \(mail_search con days: 1/)
+})
+
+test('her calendar that cannot be read is told once, by its cause, and once when it can again', async (t) => {
+  const { app, go, notices } = setup(t)
+  const calendar = internalCalendar(app)
+  const answer = { permission: 'granted', fails: false }
+  ;(calendar as any).native = { snapshot: async () => {
+    if (answer.fails) throw new Error('XPC interrupted')
+    return { permission: answer.permission, calendars: [], events: [], defaultCalendarId: null, timeZone: 'America/New_York', updatedAt: new Date().toISOString() }
+  } }
+  const look = async (ms: number) => { for (let gone = 0; gone < ms; gone += 10 * MINUTE) { await calendar.warmApple(true); await go(10 * MINUTE, 10 * MINUTE) } }
+  // Never connected: nothing to miss.
+  answer.permission = 'denied'
+  await look(HOUR)
+  assert.equal(source(app.db, 'calendar'), undefined)
+  app.db.setSetting('calendar.apple.enabled', true)
+  await look(HOUR)
+  assert.deepEqual(notices(), [], 'what never could be read is not missed')
+  answer.permission = 'granted'
+  await look(HOUR)
+  answer.fails = true
+  await look(2 * HOUR)
+  assert.deepEqual(notices(), [])
+  await look(2 * HOUR)
+  assert.deepEqual(notices().map(({ title, body }) => [title, body]), [['No puedo mirar tu calendario', 'Calendario no responde desde hoy a las 15:00. Te digo cuando pueda otra vez.']])
+  answer.fails = false
+  await look(HOUR)
+  assert.equal(notices().at(-1)?.title, 'Ya puedo mirar otra vez tu calendario')
+  await go(24 * HOUR, 20 * MINUTE)
+  answer.permission = 'denied'
+  await look(10 * MINUTE)
+  assert.match(notices().at(-1)!.body, /^Hay que volver a dar permiso a Faro para ver tus calendarios/)
+  calendar.disconnect()
+  await go(HOUR)
+  assert.equal(source(app.db, 'calendar'), undefined, 'disconnected by her: not a trouble, nor news when it is over')
+  assert.equal(notices().length, 3)
 })
 
 test('a code in a subject keeps its protection when Faro reads the inbox by itself', async (t) => {

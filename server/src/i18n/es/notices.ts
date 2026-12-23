@@ -17,6 +17,7 @@ export default {
   noPuedoMirar: 'No puedo mirar {que}',
   unaVigilancia: 'una de tus vigilancias',
   tuCorreo: 'tu correo',
+  tuCalendario: 'tu calendario',
   loQueVigilo: 'lo que vigilo por mi cuenta',
   loQueVigila: 'lo que vigila {name} por su cuenta',
   noResponde: 'no responde desde {cuando}',

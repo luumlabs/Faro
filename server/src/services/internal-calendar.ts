@@ -1,4 +1,5 @@
 import { recordOccurrenceChange } from './calendar-watch.ts'
+import { forgetSource, looked, type Look } from './sources.ts'
 import { randomUUID } from 'node:crypto'
 import type { App } from '../app.ts'
 import { bus } from '../bus.ts'
@@ -179,7 +180,12 @@ export class InternalCalendar {
     }
     return this.apple()
   }
-  disconnect() { this.setMeta('appleControl', randomUUID()); this.app.db.setSetting('calendar.apple.enabled', false); return this.apple() }
+  disconnect() {
+    this.setMeta('appleControl', randomUUID())
+    this.app.db.setSetting('calendar.apple.enabled', false)
+    forgetSource(this.app.db, 'calendar')
+    return this.apple()
+  }
   async warmApple(force = false) {
     if (!this.apple().enabled || !this.app.realMac) return
     const identity = this.sourceIdentity()
@@ -205,13 +211,18 @@ export class InternalCalendar {
     // Native reads are serialized across overlapping ranges. A late, older response cannot overwrite a newer snapshot.
     const pending = this.importQueue.then(async () => {
       if (!this.apple().enabled || this.sourceIdentity() !== identity) return
+      // The stretch that holds today says whether her calendar can be read.
+      const note = (look: Look) => { if (Date.parse(from) <= Date.now() && Date.now() < Date.parse(to)) looked(this.app.db, 'calendar', look) }
       try {
         const source = await this.native.snapshot(from, to, true)
         // An import that was in flight when the person disconnected or erased data cannot put it back.
         if (!this.apple().enabled || this.sourceIdentity() !== identity) return
         this.setMeta('applePermission', source.permission)
         const low = Date.parse(from), high = Date.parse(to)
-        if (source.permission !== 'granted') { this.coverage = []; return }
+        if (source.permission !== 'granted') {
+          this.coverage = []
+          return note({ ok: false, why: say('sources.calendarDenied'), sure: true })
+        }
         if (source.truncated) this.coverage = this.coverage.filter(r => r.to <= low || r.from >= high)
         const seen = new Set<string>()
         let changed = false
@@ -248,11 +259,13 @@ export class InternalCalendar {
           this.coverage = this.coverage.filter(r => r.identity === identity && (r.from < low || r.to > high)).slice(-49)
           this.coverage.push({ from: low, to: high, at: Date.now(), identity })
         }
+        note({ ok: true })
         if (changed) bus.publish({ type: 'calendar.changed' } as any)
       } catch {
         if (this.apple().enabled && this.sourceIdentity() === identity) {
           this.coverage = []
           this.setMeta('appleFailed', true)
+          note({ ok: false, why: say('sources.calendarSilent') })
         }
       }
     }).finally(() => { this.imports.set(key, { at: Date.now() }); if (this.imports.size > 50) this.imports.delete(this.imports.keys().next().value!) })
