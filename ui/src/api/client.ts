@@ -26,6 +26,9 @@ export const RESUME_PING_MS = 850
 export const NATIVE_PATH_TRUST_MS = 5000
 export { GET_MS, EXPORT_MS, readLimit }
 
+/** A base on this same machine, as the Mac's own window has. */
+const HERE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/
+
 /** What a picture is asked for by: its id, and how large a copy of it. */
 const sized = (image: string, side?: PictureSide) => (side ? `${image}?side=${side}` : image)
 const monoNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
@@ -535,7 +538,13 @@ export class FaroClient {
     }, NATIVE_PATH_TRUST_MS)
   }
 
+  /** The base is this same machine: with the Wi-Fi off it is still there, and so are the models it runs itself. */
+  private here() {
+    return !this.conn.endpoint && HERE.test(this.conn.baseUrl)
+  }
+
   private offlinePath() {
+    if (this.here()) return false
     return this.nativePathOnline === undefined
       ? typeof navigator !== 'undefined' && navigator.onLine === false
       : !this.nativePathOnline
@@ -557,7 +566,7 @@ export class FaroClient {
 
   /** The device lost its network: drop any half-open socket now so the connecting screen shows at once. */
   noteOffline() {
-    if (this.closed) return
+    if (this.closed || this.here()) return
     this.clearProbe(false)
     clearTimeout(this.reconnectTimer)
     clearTimeout(this.watchdog)

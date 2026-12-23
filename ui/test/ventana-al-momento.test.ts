@@ -49,6 +49,7 @@ function draw(t: { after: (fn: () => void) => void }, element: ReactElement) {
   })
   return { host, render }
 }
+const HERE = 'http://127.0.0.1:1'
 const base = (token: string) => {
   const b = new Base('mac')
   b.token = token
@@ -69,7 +70,7 @@ test('the window draws the lighthouse and waits; when its server is up, the draw
   assert.equal(host.querySelector('.app'), null)
   assert.deepEqual(mac.gets, [], 'nothing is asked of a server that is not there')
 
-  up({ baseUrl: 'http://mac.test', token: 'primera' })
+  up({ baseUrl: HERE, token: 'primera' })
   await until(() => !!host.querySelector('.app'), 5000, 'the app')
   const drawing = host.querySelector('.waiting')!
   assert.ok(drawing.hasAttribute('data-leaving') && drawing.hasAttribute('inert'), 'it lets go of the app under it at once')
@@ -78,7 +79,7 @@ test('the window draws the lighthouse and waits; when its server is up, the draw
 
 test('a server that stopped and is back with another token leaves the window as it was, with what was being written', async (t) => {
   const mac = base('primera')
-  connection = async () => ({ baseUrl: 'http://mac.test', token: mac.token! })
+  connection = async () => ({ baseUrl: HERE, token: mac.token! })
   const { host } = draw(t, createElement(App))
   await until(online, 5000, 'the first start')
   const place = (name: string) => host.querySelectorAll('button.place').find((b) => b.textContent.includes(name))!
@@ -93,7 +94,7 @@ test('a server that stopped and is back with another token leaves the window as 
   let back!: () => void
   const asked = new Promise<void>((resolve) => (connection = () => new Promise((answer) => {
     resolve()
-    back = () => answer({ baseUrl: 'http://mac.test', token: 'segunda' })
+    back = () => answer({ baseUrl: HERE, token: 'segunda' })
   })))
   mac.token = 'segunda'
   mac.drop()
@@ -108,9 +109,28 @@ test('a server that stopped and is back with another token leaves the window as 
   assert.equal(host.querySelector('.waiting'), null)
 })
 
+test('with the Wi-Fi off the window reaches its server all the same: they are the same Mac', async (t) => {
+  const onLine = (value: boolean) => void Object.assign(page.window.navigator, { onLine: value })
+  t.after(() => onLine(true))
+  const mac = base('primera')
+  connection = async () => ({ baseUrl: HERE, token: 'primera' })
+  onLine(false)
+  draw(t, createElement(App))
+  await until(online, 5000, 'a start without network')
+  onLine(true)
+  page.window.dispatchEvent(new FakeEvent('online'))
+  await until(online, 5000, 'the network back')
+  const connections = mac.connections
+  onLine(false)
+  page.window.dispatchEvent(new FakeEvent('offline'))
+  await wait(60)
+  assert.ok(online())
+  assert.equal(mac.connections, connections, 'its live events never stopped')
+})
+
 test('the ⌥Space panel takes the new token too, with the words in its field', async (t) => {
   const mac = base('primera')
-  connection = async () => ({ baseUrl: 'http://mac.test', token: mac.token! })
+  connection = async () => ({ baseUrl: HERE, token: mac.token! })
   page.document.hasFocus = () => false
   t.after(() => void (page.document.hasFocus = () => true))
   const { host } = draw(t, createElement(Quick))
@@ -128,7 +148,7 @@ test('the ⌥Space panel takes the new token too, with the words in its field', 
 test('a token refused twice is not asked for again: the window says it cannot get there, with a way to try', async (t) => {
   const mac = base('segunda')
   let given = 0
-  connection = async () => (given++, { baseUrl: 'http://mac.test', token: 'primera' })
+  connection = async () => (given++, { baseUrl: HERE, token: 'primera' })
   const { host } = draw(t, createElement(App))
   await until(() => /No llego a tu base/.test(host.querySelector('.waiting-line')?.textContent ?? ''), 5000, 'said')
   await wait(100)
