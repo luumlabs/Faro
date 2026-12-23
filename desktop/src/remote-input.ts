@@ -208,7 +208,6 @@ export const takesText = (mark: boolean) => `(() => {
   if (takes && ${mark}) { el.setAttribute('data-faro-person', '1'); el.removeAttribute('data-faro-given'); }
   return !!takes;
 })()`
-export const TAKES_TEXT = takesText(false)
 
 /** What she types with no field in focus, as a keyboard would send it: one key at a time (a space scrolls, «/» finds). */
 export const LOOSE_TEXT_MAX = 64

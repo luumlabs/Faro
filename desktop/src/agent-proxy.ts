@@ -69,11 +69,6 @@ export async function checkedAddresses(host: string, opts: ProxyOptions): Promis
   return [...new Set(usable)]
 }
 
-/** The first address a connection to `host` may use. */
-export async function checkedAddress(host: string, opts: ProxyOptions): Promise<string> {
-  return (await checkedAddresses(host, opts))[0]!
-}
-
 /**
  * A lookup that answers only with the addresses already checked: Node's own connection logic (Happy Eyeballs across
  * IPv6 and IPv4) then tries them in turn, and never asks DNS again.

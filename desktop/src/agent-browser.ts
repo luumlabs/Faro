@@ -19,7 +19,7 @@ import { sweepPassPackages } from './pass-package'
 import { readPlainFile, writeFileReplacing } from './safe-write'
 import { FrameBook, FrameGate, flatBitmap, leavesDocument, pictureFits, CAPTURE_PATIENCE, FLAT_SAMPLE_WIDTH } from './live-frame'
 import { Bucket, clampViewport, EDIT_RECTS, focusProbe, keyEvents, looseKeys, pointerEvents, takesText, toPoint, sanitizeInput } from './remote-input'
-import { chooseOption, clickProbe, clickSeen, clickWatch, FIND_BLOCK, findText, fitOutline, giveTyped, jsClick, keyChar, keysGoTo, looksEmpty, outline, outlineDiff, pageScript, parseKeyCombo, pointProbe, quietProbe, readingChanges, scrollPage, scrollStill, setValue, tapPoint, textShown, typedCheck, typePrep, viewState, wheelTrack, writeSecret, type OutlineLine, type OutlineResult, type ReadingSeen, multiline } from './agent-page'
+import { chooseOption, clickProbe, clickSeen, clickWatch, FIND_BLOCK, findText, fitOutline, giveTyped, jsClick, keyChar, keysGoTo, looksEmpty, outline, pageScript, parseKeyCombo, pointProbe, quietProbe, readingChanges, scrollPage, scrollStill, setValue, tapPoint, textShown, typedCheck, typePrep, viewState, wheelTrack, writeSecret, type OutlineLine, type OutlineResult, type ReadingSeen, multiline } from './agent-page'
 import { t as tx } from './i18n/index.ts'
 import { CertificateAsks, certificateHost, certificateName, type CertificateAsk } from './client-certificate'
 import { paintBrowserCursor } from './browser-cursor'
@@ -38,8 +38,6 @@ import { sealedCopy } from './upload-copy'
 import { insideAddress, usableAnswers } from '../../shared/inside-address'
 import { connectionProbe, framePoint, holdsValue, pictureMoved, saysText, withoutValues, type KeyRouteView, type Pictured, type ViewState } from './agent-page'
 import { endLeftoverWebSessions, PassExtension, passAvailable, PASS_ID, PASS_VERSION, type PictureFile } from './pass-extension'
-
-export { outlineDiff, parseKeyCombo }
 
 /*
  * The agents browse the public internet only. Every request of their session (pages, redirects, frames,
@@ -208,8 +206,6 @@ const ALLOW_LOCAL = !app.isPackaged && process.env.FARO_ALLOW_LOCAL_BROWSING ===
  *  - only http(s) pages load, in a pop-up too; a new tab or a window without opener replaces the page that asked;
  *  - idle windows are closed.
  */
-
-export { partitionFor }
 
 /**
  * Windows Chromium made for a new tab or a `noopener` link and Faro destroyed at once (the conversation's own window

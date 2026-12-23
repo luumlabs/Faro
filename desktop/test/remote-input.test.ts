@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
-import { Bucket, clampViewport, focusProbe, keyEvents, LOOSE_TEXT_MAX, looseKeys, pointerEvents, sanitizeInput, TAKES_TEXT, takesText, toPoint } from '../src/remote-input.ts'
+import { Bucket, clampViewport, focusProbe, keyEvents, LOOSE_TEXT_MAX, looseKeys, pointerEvents, sanitizeInput, takesText, toPoint } from '../src/remote-input.ts'
 
 /*
  * Her taps and keys from a live view (src/remote-input.ts): only known shapes pass, coordinates (fractions of the
@@ -108,9 +108,7 @@ test('what she types with no field in focus goes as keys, one at a time: never a
   assert.equal(looseKeys('x'.repeat(500)).length, LOOSE_TEXT_MAX * 3)
   assert.deepEqual(looseKeys('\n'), [])
   // The page is asked whether its focus takes text (through shadow roots; not a checkbox, not a read-only field).
-  assert.match(TAKES_TEXT, /shadowRoot\.activeElement/)
-  assert.match(TAKES_TEXT, /isContentEditable/)
-  assert.match(TAKES_TEXT, /readOnly/)
+  for (const said of [/shadowRoot\.activeElement/, /isContentEditable/, /readOnly/]) assert.match(takesText(false), said)
   // Her text is inserted only after that answer: inserting with nothing to write into crashed the page's renderer.
   const src = readFileSync(new URL('../src/agent-browser.ts', import.meta.url), 'utf8')
   assert.doesNotMatch(src, /void wc\.insertText\(/)
@@ -134,7 +132,7 @@ test('her text marks the field it reaches as hers, not the one the focus is on a
   doc.activeElement = letter
   assert.deepEqual(letter.marks, {})
   // Asking only whether it takes text marks nothing; a read-only field takes none and is not marked.
-  assert.equal(run(TAKES_TEXT, { activeElement: letter }), true)
+  assert.equal(run(takesText(false), { activeElement: letter }), true)
   assert.deepEqual(letter.marks, {})
   const locked = field({ readOnly: true })
   assert.equal(run(takesText(true), { activeElement: locked }), false)

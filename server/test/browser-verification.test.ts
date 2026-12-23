@@ -8,7 +8,7 @@ import { Policy } from '../src/gate/policy.ts'
 import { Approvals } from '../src/gate/approvals.ts'
 import { ConversationService } from '../src/agents/conversations.ts'
 import { Runtime } from '../src/agents/runtime.ts'
-import { awaitAutomaticChallenge, retireVerificationClicks, verificationAction, verificationBlocked, verificationControl, verificationRejection, grantVerification, requireVerification, VERIFICATION_CLOSED, stopVerification } from '../src/services/browser-verification.ts'
+import { awaitAutomaticChallenge, retireVerificationClicks, verificationAction, verificationBlocked, verificationControl, verificationRejection, requireVerification, VERIFICATION_CLOSED, stopVerification } from '../src/services/browser-verification.ts'
 import { browserTools } from '../src/tools/browser.ts'
 import type { Tool } from '../src/tools/types.ts'
 import { cloudflareTerminal } from './fixtures/cloudflare-terminal.ts'
@@ -253,7 +253,6 @@ test('verification directly hands control to the person with no permission card 
   assert.equal(e.notices.length, 1)
   assert.equal(result.endTurn, true)
   assert.match(result.content, /sigue bloqueada/)
-  await assert.rejects(grantVerification(e.ctx), /restricción de Faro/)
   await assert.rejects(requireVerification(e.ctx, challenge, true), /CAPTCHA/)
 })
 
@@ -261,17 +260,15 @@ test('a legacy approval cannot authorize the new one-shot path or generic CAPTCH
   const e = fixture(t), a = await e.oldAsk()
   e.approvals.decide(a.approval.id, 'approve', { by: 'desktop', strong: false }); await a.decided
   const authorized = { ...e.ctx, grant: { approvalId: a.approval.id, ruleId: null } }
-  for (const run of [() => grantVerification(authorized), () => requireVerification(authorized, challenge, true)]) {
-    await assert.rejects(run(), (error: any) => {
-      assert.match(error.message, /Este paso ordinario no ha enviado un clic automático/)
-      assert.match(error.message, /no ha enviado un clic automático/)
-      assert.match(error.message, /permisos anteriores/)
-      assert.match(error.message, /no un rechazo técnico del sitio/)
-      assert.match(error.message, /puede seguir rechazando la verificación manual/)
-      assert.doesNotMatch(error.message, /sólo ella puede completar|permiso denegado/)
-      return true
-    })
-  }
+  await assert.rejects(requireVerification(authorized, challenge, true), (error: any) => {
+    assert.match(error.message, /Este paso ordinario no ha enviado un clic automático/)
+    assert.match(error.message, /no ha enviado un clic automático/)
+    assert.match(error.message, /permisos anteriores/)
+    assert.match(error.message, /no un rechazo técnico del sitio/)
+    assert.match(error.message, /puede seguir rechazando la verificación manual/)
+    assert.doesNotMatch(error.message, /sólo ella puede completar|permiso denegado/)
+    return true
+  })
   const reading = await e.run('browser_snapshot', { full: true })
   assert.match(reading.content, /no ha intentado un clic automático/)
   assert.match(reading.content, /[Ee]l sitio puede seguir rechazando/)
@@ -342,7 +339,6 @@ test('closing an attempt is neutral and invalidates only matching pending verifi
   assert.equal(e.approvals.get(matching.approval.id).decidedBy, VERIFICATION_CLOSED)
   for (const a of [differentInstruction, differentDocument, otherTool, otherAgent]) assert.equal(e.approvals.get(a.approval.id).status, 'pending')
   assert.throws(() => e.approvals.decide(matching.approval.id, 'approve', { by: 'desktop', strong: false }))
-  await assert.rejects(grantVerification({ ...e.ctx, grant: { approvalId: matching.approval.id } }), /CAPTCHA/)
 })
 
 test('an approved version-26 continuation is inert and cannot carry or reactivate the old lease', async t => {
@@ -353,7 +349,6 @@ test('an approved version-26 continuation is inert and cannot carry or reactivat
   assert.match(result.text, /permiso de verificación anterior/)
   assert.equal(result.carried, undefined)
   assert.equal(e.calls.filter(x => x.op === 'takeover').length, 0)
-  await assert.rejects(grantVerification({ ...e.ctx, grant: { approvalId: a.approval.id } }), /CAPTCHA/)
 })
 
 test('changing document between description and execution never hands the new page over', async t => {

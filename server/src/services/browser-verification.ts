@@ -160,9 +160,6 @@ export async function verificationAction(ctx: ToolContext): Promise<Action> {
     title: say('browserTools.verificationTitle', { domain }), details: { Sitio: domain } }
 }
 
-/** Version-26 approvals never re-enable automated CAPTCHA input. */
-export async function grantVerification(_ctx: ToolContext): Promise<never> { throw new ToolError(VERIFICATION_HUMAN) }
-
 function sameAttemptSite(prior: Attempt, url: string): boolean {
   try { return prior.domain === new URL(url).hostname } catch { return false }
 }
