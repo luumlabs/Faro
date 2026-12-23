@@ -801,7 +801,20 @@ interface Stepped extends ViewReceipt {
   focus?: string
   /** What the page marks on the element it acted on all the same: aria-disabled, or a read-only field. */
   marked?: 'disabled' | 'readonly'
+  /** What became of the text the step was to bring (`expect`), and how long it was waited for, in ms. */
+  expected?: { text: string; came: 'shown' | 'before' | 'answered' | 'no'; waited: number }
 }
+
+const EXPECT = { expect: str('Texto que debe salir después, p. ej. «Pedido confirmado»: lo espera y dice si salió') }
+const elapsed = (ms: number) => `${Math.max(1, Math.round(ms / 1000))} s`
+/** What became of the text a step was to bring. One that was there before it proves nothing. */
+const expectedNote = ({ text, came, waited }: NonNullable<Stepped['expected']>) =>
+  ({
+    shown: `Apareció «${text}» (${elapsed(waited)}).`,
+    before: `«${text}» ya estaba en la página antes de este paso.`,
+    answered: `«${text}» no apareció: la página respondió otra cosa (${elapsed(waited)}).`,
+    no: `«${text}» no apareció en ${elapsed(waited)}.`,
+  })[came]
 
 /** What the page marks on the element the step acted on all the same: the step was done, the page may not take it. */
 const markedNote = (r: Pick<Stepped, 'marked'> | undefined, step: 'click' | 'type') => {
@@ -826,6 +839,8 @@ const copyNote = (r: Pick<Stepped, 'copyUndone' | 'clipboardChanged'> | undefine
  */
 async function afterAction(ctx: ToolContext, r: Stepped, what: string, { prefix = '', suffix: after = '', viewObserved = false } = {}): Promise<ToolResult> {
   const suffix = after + copyNote(r)
+  if (r?.expected) prefix += `${expectedNote(r.expected)}\n\n`
+  viewObserved ||= r?.expected?.came === 'shown'
   let why = ''
   const failed = (reason: string) => (why = reason)
   const observed: Snapshot | undefined = r?.challenge ? r : await readPage(ctx, { failed })
@@ -1238,7 +1253,7 @@ async function paying<T>(ctx: ToolContext, domain: string | undefined, press: ()
   }
 }
 
-const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: Effect; para_que: string; double?: boolean; button?: 'left' | 'right' }>({
+const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: Effect; para_que: string; expect?: string; double?: boolean; button?: 'left' | 'right' }>({
   name: 'browser_click',
   group: 'browser',
   description:
@@ -1249,6 +1264,7 @@ const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: 
       x: num('Sin ref: píxeles desde la izquierda de la última captura'),
       y: num('Sin ref: píxeles desde arriba'),
       ...effectParams(),
+      ...EXPECT,
       double: bool('Doble clic'),
       button: str('Botón', { enum: ['left', 'right'] }),
     },
@@ -1268,7 +1284,7 @@ const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: 
       const verificationDocumentId = await requireVerification(ctx, described, true)
       ctx.app.collaboration?.requireConnectionControl(ctx, described)
       clickedOn(ctx, url)
-      const r = await paying(ctx, here, () => act<{ url: string; title: string; under?: string }>(ctx, 'clickAt', { ...at, count, button, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }))
+      const r = await paying(ctx, here, () => act<{ url: string; title: string; under?: string }>(ctx, 'clickAt', { ...at, count, button, expect: a.expect, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }))
       return afterAction(ctx, r, 'tras el clic', { suffix: underNote(ctx, r) })
     }
     const before = await describeRef(ctx, a.ref)
@@ -1278,7 +1294,7 @@ const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: 
     const verificationDocumentId = await requireVerification(ctx, before, true)
     ctx.app.collaboration?.requireConnectionControl(ctx, before)
     clickedOn(ctx, before.url)
-    const r = await paying(ctx, domain, () => act<{ url: string; title: string; trusted?: boolean; marked?: 'disabled' | 'readonly' }>(ctx, 'click', { ref: checkRef(a.ref), count, button, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }))
+    const r = await paying(ctx, domain, () => act<{ url: string; title: string; trusted?: boolean; marked?: 'disabled' | 'readonly' }>(ctx, 'click', { ref: checkRef(a.ref), count, button, expect: a.expect, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }))
     return afterAction(ctx, r, 'tras el clic', { suffix: scriptedNote(r) + markedNote(r, 'click') })
   },
 })
@@ -1289,7 +1305,7 @@ const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: 
  * Whose it is is looked at again here (secretSource): a step approved a while ago, a code that expired meanwhile.
  * `channel`: it was a code read in her Mensajes or her mail.
  */
-async function typeSecret(ctx: ToolContext, d: Described, ref: unknown, text: string, submit: boolean, effect: unknown): Promise<{ at: { url: string; title: string }; channel: boolean }> {
+async function typeSecret(ctx: ToolContext, d: Described, ref: unknown, text: string, submit: boolean, effect: unknown, expect?: string): Promise<{ at: { url: string; title: string }; channel: boolean }> {
   const channel = secretSource(ctx, d, text) === 'channel'
   const url = await secureUrl(ctx)
   const domain = domainOf(url)
@@ -1301,7 +1317,7 @@ async function typeSecret(ctx: ToolContext, d: Described, ref: unknown, text: st
   // Written and not sent: what sends it next is looked at as this step was (assertCodeSend).
   if (channel && !submit) noteCodeWritten(ctx.conversationId, domain)
   const at = submit
-    ? await act<{ url: string; title: string }>(ctx, 'key', { key: 'Enter' })
+    ? await act<{ url: string; title: string }>(ctx, 'key', { key: 'Enter', expect })
     : await ctx.app.bridge.call<{ url: string; title: string }>('location', { sessionKey: ctx.conversationId })
   return { at, channel }
 }
@@ -1310,7 +1326,7 @@ async function typeSecret(ctx: ToolContext, d: Described, ref: unknown, text: st
  * Types into a field that is not a secret's, and keeps what was typed as part of the run on that page: checked
  * again here, with what the run is by now (a step approved a while ago, a batch's earlier steps already typed).
  */
-async function typeText(ctx: ToolContext, d: Described, p: { ref: string; text: string; submit: boolean; append: boolean; expectedDocumentId?: string; expectedDomain?: string }): Promise<Stepped> {
+async function typeText(ctx: ToolContext, d: Described, p: { ref: string; text: string; submit: boolean; append: boolean; expect?: string; expectedDocumentId?: string; expectedDomain?: string }): Promise<Stepped> {
   const place = typingPlace(d.url)
   assertNotMasked(ctx, asTyped(p.text), 'browser', typedSoFar(ctx.conversationId, place, typedAt(p.append)))
   // Typed a key at a time (desktop agent-browser typeKeys): a long text takes its time, and a stop stops it there.
@@ -1334,7 +1350,7 @@ async function typeText(ctx: ToolContext, d: Described, p: { ref: string; text: 
  * A key goes to the page, with the characters it types kept as part of the run there (typeText). Tab only moves the
  * focus: whatever is being typed, its cursor is no longer known (keyText), with no question to the page for it.
  */
-async function pressKey(ctx: ToolContext, p: { key: string; repeat?: number; expectedDocumentId?: string; expectedDomain?: string }): Promise<Stepped> {
+async function pressKey(ctx: ToolContext, p: { key: string; repeat?: number; expect?: string; expectedDocumentId?: string; expectedDomain?: string }): Promise<Stepped> {
   const typed = keyText(p.key, p.repeat)
   if (typed === CURSOR.lost) cursorLost(ctx.conversationId)
   const place = typed && typed !== CURSOR.lost ? typingPlace(await currentUrl(ctx).catch(() => undefined)) : undefined
@@ -1344,39 +1360,39 @@ async function pressKey(ctx: ToolContext, p: { key: string; repeat?: number; exp
   return r
 }
 
-const browserType = defineTool<{ ref: string; text: string; submit?: boolean; append?: boolean; efecto?: Effect; para_que?: string }>({
+const browserType = defineTool<{ ref: string; text: string; submit?: boolean; append?: boolean; efecto?: Effect; para_que?: string; expect?: string }>({
   name: 'browser_type',
   group: 'browser',
   description:
     'Escribe en un campo [eN] (reemplaza su contenido, salvo append). Con submit di qué hace Enter ahí (efecto) y para qué. Usuario y contraseña: browser_fill_login; tarjetas: browser_fill_card. Nunca pidas contraseñas ni códigos por chat.',
-  parameters: obj({ ref: str('Referencia del campo'), text: str('Texto a escribir'), submit: bool('Pulsar Enter después'), append: bool('Añadir al final en vez de reemplazar'), ...effectParams() }, ['ref', 'text']),
+  parameters: obj({ ref: str('Referencia del campo'), text: str('Texto a escribir'), submit: bool('Pulsar Enter después'), append: bool('Añadir al final en vez de reemplazar'), ...effectParams(), ...EXPECT }, ['ref', 'text']),
   describe: (a, ctx) => typeAction(ctx, a.ref, a.text, !!a.submit, a.efecto, a.para_que, 'browser_type', typedAt(a.append)),
   async run(a, ctx) {
     const d = await describeRef(ctx, a.ref)
     const verificationDocumentId = await requireVerification(ctx, d, true)
     if (d.sensitive || channelText(ctx, a.text)) {
-      const wrote = await typeSecret(ctx, d, a.ref, a.text, !!a.submit, a.efecto)
+      const wrote = await typeSecret(ctx, d, a.ref, a.text, !!a.submit, a.efecto, a.expect)
       return afterAction(ctx, wrote.at, a.submit ? 'al pulsar Enter' : 'al escribir', { prefix: `${wrote.channel ? 'Escribí el código en su campo' : 'Escribí en el campo la contraseña que te dio tu persona'} (no se lee de vuelta).\n` })
     }
     // Enter that pays (declared «pagar») spends the authorization like the pay button would.
-    const write = () => typeText(ctx, d, { ref: checkRef(a.ref), text: a.text, submit: !!a.submit, append: !!a.append, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain })
+    const write = () => typeText(ctx, d, { ref: checkRef(a.ref), text: a.text, submit: !!a.submit, append: !!a.append, expect: a.expect, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain })
     const r = await (a.submit ? paying(ctx, domainOf(d.url), write) : write())
     return afterAction(ctx, r, a.submit ? 'al pulsar Enter' : 'al escribir', { suffix: markedNote(r, 'type') })
   },
 })
 
-const browserKey = defineTool<{ key: string; repeat?: number; efecto?: Effect; para_que?: string }>({
+const browserKey = defineTool<{ key: string; repeat?: number; efecto?: Effect; para_que?: string; expect?: string }>({
   name: 'browser_key',
   group: 'browser',
   description:
     'Pulsa una tecla o combinación en la página: Tab, Escape, PageDown, Enter, "Control+A", "Meta+Enter"… Con Enter, Espacio o un atajo di efecto y para_que; para moverte no hace falta.',
-  parameters: obj({ key: str('Tecla o combinación'), repeat: num('Veces (por defecto 1)'), ...effectParams() }, ['key']),
+  parameters: obj({ key: str('Tecla o combinación'), repeat: num('Veces (por defecto 1)'), ...effectParams(), ...EXPECT }, ['key']),
   describe: (a, ctx) => keyAction(ctx, a.key, a.efecto, a.para_que, 'browser_key', keyText(a.key, a.repeat)),
   async run(a, ctx) {
     if (ctx.action?.category === 'payments' && a.repeat !== undefined && a.repeat !== 1) throw new ToolError('Un pago se envía una sola vez, sin repetir teclas.')
     if (ctx.action?.category === 'payments' && domainOf(await secureUrl(ctx)) !== ctx.action.domain) throw new ToolError('La página cambió antes de enviar la tecla de pago.')
     const verificationDocumentId = await keyVerification(ctx, a.key, true)
-    const r = await paying(ctx, ctx.action?.domain, () => pressKey(ctx, { key: a.key, repeat: a.repeat, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }))
+    const r = await paying(ctx, ctx.action?.domain, () => pressKey(ctx, { key: a.key, repeat: a.repeat, expect: a.expect, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }))
     return afterAction(ctx, r, `tras pulsar ${String(a.key).slice(0, 30)}`)
   },
 })

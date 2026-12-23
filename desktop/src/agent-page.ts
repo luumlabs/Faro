@@ -1122,7 +1122,9 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
     if (expanded) st.push(expanded === 'true' ? 'abierto' : 'cerrado')
     if (el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current')) st.push('actual')
     if (h2.required || el.getAttribute('aria-required') === 'true') st.push('obligatorio')
-    if (el.getAttribute('aria-invalid') === 'true') st.push('con error')
+    // What the browser itself finds wrong in a field it says in a bubble that nobody sees here (never of a secret's: it can tell its length).
+    const wrong = !secret && el.matches?.(':user-invalid') ? L.norm(h2.validationMessage).slice(0, 90) : ''
+    if (wrong || el.getAttribute('aria-invalid') === 'true') st.push('con error' + (wrong ? ': ' + wrong : ''))
     if (h2.disabled || el.getAttribute('aria-disabled') === 'true') st.push('desactivado')
     if ((el.getRootNode() as Document | ShadowRoot).activeElement === el) st.push('con foco')
     if (st.length) line += ' (' + st.join(', ') + ')'
@@ -1937,6 +1939,26 @@ export function scrollPage(L: Lib, a: { ref?: string; horizontal: boolean; amoun
 export function textShown(L: Lib, a: { text: string }) {
   const want = L.norm(a.text).toLowerCase()
   return !!want && L.norm(L.pageText()).toLowerCase().includes(want)
+}
+
+/**
+ * Whether the page has answered a step with something new of its own: an alert, a dialog (one with nothing to press in
+ * it only says to wait), a field marked as wrong, a message of the browser's. `before`: what there is already is kept,
+ * to be told from it; in another document, whatever shows is new.
+ */
+export function pageAnswers(L: Lib, a: { before: boolean }): boolean {
+  const w = window as any
+  const now = new Map<unknown, string>()
+  if (w.__faroDialogs?.length) now.set(w, String(w.__faroDialogs.length))
+  for (const el of L.deepAll('[role=alert],[role=dialog],[role=alertdialog],dialog[open],[aria-invalid=true],:user-invalid')) {
+    if (!L.isVisible(el)) continue
+    const alert = el.getAttribute('role') === 'alert'
+    const says = alert ? L.norm((el as HTMLElement).innerText) : 'open'
+    if (says && (alert || L.writable(el) || L.deepAll(L.ACT, 1, el).length)) now.set(el, says)
+  }
+  const was: typeof now | undefined = w.__faroAnswers
+  if (a.before) w.__faroAnswers = now
+  return [...now].some(([x, says]) => was?.get(x) !== says)
 }
 
 /** A text block found by browser_find is given whole up to this many characters; a longer one, this much of it around the match. */

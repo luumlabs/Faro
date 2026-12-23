@@ -1948,6 +1948,35 @@ async function main() {
       expect(/No encuentro «zzz-no-existe»/.test(none), none)
       return found.split('\n').slice(2, 4).join(' | ')
     })
+    await scenario('lo que se espera de un paso: se aguarda hasta que sale, hasta que la página responde otra cosa o hasta que no viene nada, y se dice cuál', async () => {
+      await open(`${H}/esperado`)
+      const s = await snap()
+      const press = (name: RegExp, expected: string) => tool('browser_click', { ref: ref(s, name), efecto: 'enviar', para_que: 'pedir', expect: expected })
+      const paid = await press(/button "Pagar"/, 'pedido confirmado')
+      expect(/^Apareció «pedido confirmado» \(\d s\)/.test(paid) && /Pedido confirmado/.test(paid.slice(40)), `lo esperado no llegó con el paso: ${paid.slice(0, 300)}`)
+      const again = await press(/button "Sin efecto"/, 'Pedido confirmado')
+      expect(/^«Pedido confirmado» ya estaba en la página antes de este paso/.test(again), `un texto de antes pasó por nuevo: ${again.slice(0, 200)}`)
+      const refused = await press(/button "Pagar con la otra"/, 'Gracias por tu compra')
+      expect(/no apareció: la página respondió otra cosa/.test(refused) && /Tu tarjeta fue rechazada/.test(refused), `el rechazo no se dijo: ${refused.slice(0, 300)}`)
+      const started = Date.now()
+      const nothing = await press(/button "Sin efecto"/, 'Gracias por tu compra')
+      const took = Date.now() - started
+      expect(/^«Gracias por tu compra» no apareció en \d s/.test(nothing) && took < 6000, `sin nada que esperar: ${took} ms, ${nothing.slice(0, 200)}`)
+      // What the browser itself refuses to send says why in a bubble that a hidden window never shows.
+      const empty = await press(/button "Enviar"/, 'Por fin')
+      expect(/respondió otra cosa/.test(empty) && /textbox "Correo".*con error: \S+/.test(empty), `el campo vacío no se dijo: ${empty.slice(0, 400)}`)
+      // Suggestions come with the typing, and the next page with its Enter.
+      const typed = await tool('browser_type', { ref: ref(s, /textbox "Ciudad/), text: 'Madr', expect: 'Barajas' })
+      expect(/^Apareció «Barajas»/.test(typed) && /button "Madrid Barajas"/.test(typed), `las sugerencias no llegaron: ${typed.slice(0, 300)}`)
+      await tool('browser_type', { ref: ref(s, /textbox "Correo/), text: 'nadie@example.test' })
+      const sent = await tool('browser_key', { key: 'Enter', efecto: 'enviar', para_que: 'enviar', expect: 'Ciudad' })
+      expect(/ya estaba/.test(sent), sent.slice(0, 200))
+      await open(`${H}/esperado`)
+      const s2 = await snap()
+      const next = await tool('browser_type', { ref: ref(s2, /textbox "Correo/), text: 'nadie@example.test', submit: true, efecto: 'enviar', para_que: 'enviar', expect: 'Por fin' })
+      expect(/^Apareció «Por fin»/.test(next) && /button "Seguir"/.test(next), `la página siguiente no llegó: ${next.slice(0, 300)}`)
+      return `nada que esperar: ${took} ms`
+    })
     await scenario('diálogos de la página: aviso, confirmación, dato y «¿salir?» no bloquean la ventana oculta', async () => {
       await open(`${H}/dialogs`)
       const s = await snap()

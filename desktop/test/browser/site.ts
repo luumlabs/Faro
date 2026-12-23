@@ -160,6 +160,23 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
            </script>`,
         ),
       )
+    case '/esperado':
+      // Each button brings something else: a confirmation after a while (and a box that says to wait), a refusal, nothing.
+      return html(
+        page(
+          'Esperado',
+          `<p>Total: 30 €</p>
+           <button onclick="out.innerHTML = '<div role=dialog aria-modal=true>Procesando tu pago</div>'; fetch('/api/items').then(() => setTimeout(() => { out.innerHTML = '<h2>Pedido confirmado</h2>' }, 900))">Pagar</button>
+           <button onclick="setTimeout(() => { out.innerHTML = '<p role=alert>Tu tarjeta fue rechazada</p>' }, 300)">Pagar con la otra</button>
+           <button>Sin efecto</button>
+           <form action="/slow"><label>Correo <input name="correo" type="email" required></label><button>Enviar</button></form>
+           <label>Ciudad <input id="city"></label><ul id="options"></ul><div id="out"></div>
+           <script>
+             let t
+             city.oninput = () => { clearTimeout(t); t = setTimeout(() => fetch('/api/items').then(() => { options.innerHTML = '<li><button>Madrid Barajas</button></li>' }), 300) }
+           </script>`,
+        ),
+      )
     case '/listas':
       return html(
         page(

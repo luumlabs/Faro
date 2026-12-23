@@ -19,7 +19,7 @@ import { sweepPassPackages } from './pass-package'
 import { readPlainFile, writeFileReplacing } from './safe-write'
 import { FrameBook, FrameGate, flatBitmap, leavesDocument, pictureFits, CAPTURE_PATIENCE, FLAT_SAMPLE_WIDTH } from './live-frame'
 import { Bucket, clampViewport, EDIT_RECTS, focusProbe, keyEvents, looseKeys, pointerEvents, takesText, toPoint, sanitizeInput } from './remote-input'
-import { chooseOption, clickProbe, clickSeen, clickWatch, FIND_BLOCK, findText, fitOutline, giveTyped, jsClick, keyChar, keysGoTo, looksEmpty, outline, pageScript, parseKeyCombo, pointProbe, quietProbe, readingChanges, scrollPage, scrollStill, setValue, tapPoint, textShown, typedCheck, typePrep, viewState, wheelTrack, writeSecret, type OutlineLine, type OutlineResult, type ReadingSeen, multiline } from './agent-page'
+import { chooseOption, clickProbe, clickSeen, clickWatch, FIND_BLOCK, findText, fitOutline, giveTyped, jsClick, keyChar, keysGoTo, looksEmpty, outline, pageAnswers, pageScript, parseKeyCombo, pointProbe, quietProbe, readingChanges, scrollPage, scrollStill, setValue, tapPoint, textShown, typedCheck, typePrep, viewState, wheelTrack, writeSecret, type OutlineLine, type OutlineResult, type ReadingSeen, multiline } from './agent-page'
 import { t as tx } from './i18n/index.ts'
 import { CertificateAsks, certificateHost, certificateName, type CertificateAsk } from './client-certificate'
 import { paintBrowserCursor } from './browser-cursor'
@@ -129,6 +129,11 @@ function netBusy(wcId: number): boolean {
     else if (r.wc === wcId && !ENDLESS.has(r.kind) && now - r.at < 4000) return true
   }
   return false
+}
+/** For how long nothing has come to a window over the network: no time at all while something it asked for after `since` is on its way. */
+function netQuiet(wcId: number, since: number): number {
+  for (const r of inflight.values()) if (r.wc === wcId && r.at >= since && !ENDLESS.has(r.kind)) return 0
+  return Date.now() - (lastNet.get(wcId) ?? 0)
 }
 function netDone(details: { id: number; webContentsId?: number }) {
   inflight.delete(details.id)
@@ -1755,6 +1760,49 @@ export class AgentBrowser {
   }
 
   /**
+   * What the agent expects a step to bring («Pedido confirmado»), looked at before the step and waited for after it:
+   * until it shows, the page answers with something else, or nothing more is coming. Something else is given a moment,
+   * as the text may come with it. A text that was there before says nothing of the step, so it is not waited for.
+   */
+  private async expecting(s: Session, text: string): Promise<() => Promise<object>> {
+    const wc = s.win.webContents
+    const since = Date.now()
+    const answers = async (before: boolean) => (await Promise.all(this.everywhere<boolean>(s, pageScript(pageAnswers, { before }), 500))).includes(true)
+    const [there] = await Promise.all([this.shows(s, text), answers(true)])
+    return async () => {
+      const start = Date.now()
+      const passed = () => Date.now() - start
+      let came: 'shown' | 'before' | 'answered' | 'no' = there ? 'before' : 'no'
+      let other = 0
+      while (came === 'no' && passed() < 15_000 && s.control === 'agent' && !s.win.isDestroyed() && !s.verificationPage) {
+        const now = s.win.webContents
+        // A password manager is never asked whether it says a text.
+        if (vaultHost(now.getURL())) return this.here(s)
+        if (await this.shows(s, text)) came = 'shown'
+        else if (other) {
+          if (Date.now() - other >= 1000) came = 'answered'
+        } else if (now !== wc || (await answers(false))) other = Date.now()
+        else {
+          const page = await this.liveDeadline(this.exec<{ still: number }>(now.mainFrame, pageScript(quietProbe, null)), 500).catch(() => undefined)
+          if (page && Math.min(passed(), page.still, netQuiet(now.id, since)) >= 3000) break
+        }
+        if (came === 'no') await sleep(150)
+      }
+      if (came === 'shown') await this.settleFront(s, 1500)
+      return { ...this.here(s), expected: { text, came, waited: passed() } }
+    }
+  }
+
+  /** Whether `text` shows now on the page, its frames included. One that is only inside what the Cofre wrote does not: it would say what a secret is made of. */
+  private shows(s: Session, text: string): Promise<boolean> {
+    const kept = this.pages(s).flatMap((page) => page.cofre)
+    const look = kept.length ? pageScript((L) => L.pageText(), null) : pageScript(textShown, { text })
+    const says = (r: unknown) => r === true || (typeof r === 'string' && saysText(withoutValues(r, kept, ' '), text))
+    // The first frame that says it is enough; one that is slow to answer is asked again in the next look.
+    return Promise.any(this.everywhere<boolean | string>(s, look, 500).map((r) => r.then((x) => says(x) || Promise.reject(x)))).catch(() => false)
+  }
+
+  /**
    * After a key: the scroll it started is waited out (agent-page.ts scrollStill), in the page and in the frame the key
    * went to, up to `cap` ms. The DOM of a page being scrolled does not change, so `settle` alone returns while the
    * page is on its way: on a slow machine the reading after End was of a point short of the end.
@@ -2856,6 +2904,12 @@ export class AgentBrowser {
       s.popupRefused = undefined
       // A window that closes after something was done in it did not close itself as it loaded (closedByPage).
       s.reopenedAt = undefined
+      const { expect, ...step } = p
+      if (expect && !vaultHost(s.win.webContents.getURL())) {
+        const comes = await this.expecting(s, String(expect).slice(0, 200))
+        const done = await this.dispatch(op, step)
+        return done.unconfirmed ? done : { ...done, ...(await comes()) }
+      }
     }
     // Another window came in front since the agent last read (a pop-up opened, or closed): its hands wait until it
     // has read what is there now. While she holds the window the step says that instead (live()).
@@ -3281,16 +3335,9 @@ export class AgentBrowser {
         }
         let met = false
         let measured = this.where(wc)
-        // A text that is only inside what the Cofre wrote never «shows»: the wait must not say what a secret is made of.
-        const kept = this.cofre(String(p.sessionKey))
-        const look = kept.length ? pageScript((L) => L.pageText(), null) : pageScript(textShown, { text })
-        const says = (r: unknown) => r === true || (typeof r === 'string' && saysText(withoutValues(r, kept, ' '), text))
         while (!wc.isDestroyed()) {
           measured = this.where(wc)
-          // A frame that is slow to answer is asked again in the next look; the first one that says it is enough.
-          const asked = this.everywhere<boolean | string>(s, look, 500)
-          const shown = await Promise.any(asked.map((r) => r.then((x) => says(x) || Promise.reject(x)))).catch(() => false)
-          if (shown !== gone) {
+          if ((await this.shows(s, text)) !== gone) {
             met = true
             break
           }

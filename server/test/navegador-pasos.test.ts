@@ -278,6 +278,35 @@ test('browser_wait and browser_find: what they waited for or found, then the pag
   assert.equal((await tool('browser_wait').describe({}, f.ctx)).tier, 0)
 })
 
+test('what a step is expected to bring goes with it, and the answer opens with what became of it', async () => {
+  const text = 'Pedido confirmado'
+  const at = { url: PAGE, title: 'Gracias', documentId: 'd:1' }
+  const steps: [string, any, string][] = [
+    ['browser_click', { ref: 'e4', efecto: 'enviar', para_que: 'pedir' }, 'click'],
+    ['browser_click', { x: 10, y: 20, efecto: 'enviar', para_que: 'pedir' }, 'clickAt'],
+    ['browser_type', { ref: 'e4', text: 'Madr' }, 'type'],
+    ['browser_key', { key: 'Enter', efecto: 'enviar', para_que: 'pedir' }, 'key'],
+  ]
+  for (const [came, said] of [
+    ['shown', /^Apareció «Pedido confirmado» \(2 s\)\.\n\nAhora en: /],
+    ['before', /^«Pedido confirmado» ya estaba en la página antes de este paso\.\n\n/],
+    ['answered', /^«Pedido confirmado» no apareció: la página respondió otra cosa \(2 s\)\.\n\n/],
+    ['no', /^«Pedido confirmado» no apareció en 2 s\.\n\n/],
+  ] as const) for (const [name, a, op] of steps) {
+    const stepped = { ...at, expected: { text, came, waited: 1800 } }
+    const { ctx, calls } = fake({ click: stepped, clickAt: stepped, type: stepped, key: stepped, describeAt: { tag: 'button', url: PAGE }, focused: { url: PAGE }, snapshot: { ...at, unchanged: true } })
+    const r: any = await run(name, { ...a, expect: text }, ctx)
+    assert.equal(calls.find((c) => c.op === op)?.params.expect, text, `${name} ${came}`)
+    assert.match(r.content, said, `${name} ${came}`)
+    // Seen to come, it is proof of the step whatever the outline says; anything else proves nothing.
+    assert.equal(r.effect, came === 'shown' ? 'observed' : 'unknown', `${name} ${came}`)
+  }
+  // Nothing expected, nothing said.
+  const { ctx, calls } = fake({ snapshot: { ...at, unchanged: true } })
+  assert.match((await run('browser_click', steps[0]![1], ctx)).content as string, /^Ahora en: /)
+  assert.equal(calls.find((c) => c.op === 'click')?.params.expect, undefined)
+})
+
 test('a batch of steps stops at Stop: the steps left are never sent, even to a bridge that does not look at the signal', async () => {
   const stop = new AbortController()
   const { ctx, calls } = fake({ click: () => (stop.abort(), { url: PAGE, title: 'Carrito' }), snapshot: { url: PAGE, title: 'Carrito', unchanged: true } })
