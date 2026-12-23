@@ -19,7 +19,6 @@ export default {
   sinPendientesBreveBitacora: 'Al día',
   sinPendientesBitacora: 'Nada pendiente por ahora.',
   pendientesSinConfirmarBitacora: 'Pendientes sin confirmar.',
-  revisionesBitacora: 'Próximas revisiones',
   tareasActivasBitacora: { one: '{n:num} tarea activa', other: '{n:num} tareas activas' },
   actividadSinConexionBitacora: 'No se puede confirmar la actividad.',
   agendaBitacora: 'Agenda de hoy',

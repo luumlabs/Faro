@@ -13,6 +13,7 @@ import { AgentService } from './agents/agents.ts'
 import { ConversationService, publicMessage } from './agents/conversations.ts'
 import { CHECK_FIRST, Runtime, type RoutineResume } from './agents/runtime.ts'
 import { Readings } from './agents/readings.ts'
+import { Folders } from './memory/folders.ts'
 import { Matters } from './memory/matters.ts'
 import { MemoryService } from './memory/memory.ts'
 import { resolveEmbedder, type Embedder } from './memory/embeddings.ts'
@@ -40,7 +41,6 @@ import { localEmbeddings, stopLocalEmbeddings } from './services/local-embedding
 import { Plugins } from './services/plugins.ts'
 import { LinkPreviews } from './services/link-preview.ts'
 import { MORNING_BRIEF } from './services/today.ts'
-import { expireProposals } from './services/proactivity.ts'
 import { briefMode, initProactive, isWakeBrief, proactiveTick, watchCheckSources, watchPresence } from './services/vigia.ts'
 import { rhythm } from './services/rhythm.ts'
 import { watchNotices } from './services/notices.ts'
@@ -136,6 +136,7 @@ export class App {
   readonly conversations: ConversationService
   readonly memory: MemoryService
   readonly matters: Matters
+  readonly folders: Folders
   readonly policy: Policy
   /** Her standing instructions: how she wants things done (gate/preferences.ts). */
   readonly preferences: Preferences
@@ -199,6 +200,7 @@ export class App {
     this.conversations = new ConversationService(this.db, options.dataDir)
     this.memory = new MemoryService(this.db, () => this.memoryEmbedder())
     this.matters = new Matters(this)
+    this.folders = new Folders(this)
     this.policy = new Policy(this.db, this.host)
     this.preferences = new Preferences(this.db)
     this.approvals = new Approvals(this.db, this.policy)
@@ -772,8 +774,6 @@ export class App {
     step('incognito', () => endIncognito(this, { idleMs: INCOGNITO_IDLE_MS }))
     step('handoffs', () => sweepStaleHandoffs(this))
     step('Proton Pass', () => passExpiryNotice(this))
-    // Unanswered proposals whose moment passed leave Hoy.
-    step('proposals', () => expireProposals(this))
     // Waking up, due checks, the vigía and questions that expired (services/vigia.ts).
     step('proactive', () => proactiveTick(this))
     // Everything written down as a task: what is due runs, and what waits for a change looks (services/agenda.ts).

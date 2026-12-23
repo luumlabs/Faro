@@ -14,12 +14,11 @@ import type { Hand } from '../src/api/today.ts'
 const calls: { path: string; body: any }[] = []
 let answer: () => Promise<unknown> = async () => ({})
 let link = 'live'
-const opened: any[] = []
-;(globalThis as any).__hands = { post: (path: string, body: any) => (calls.push({ path, body }), answer()), link: () => link, open: (x: any) => opened.push(x) }
+const opened: string[] = []
+;(globalThis as any).__hands = { post: (path: string, body: any) => (calls.push({ path, body }), answer()), link: () => link }
 const { Hands } = await load<{ Hands: any }>('src/ui/Hands.tsx', {
   'api/store.ts': 'export const api = () => ({ post: globalThis.__hands.post })',
   'api/link.ts': 'export const useLink = () => globalThis.__hands.link()',
-  'api/notifications.ts': 'export const openTarget = globalThis.__hands.open',
 })
 const dom = installDom()
 const { createRoot } = await import('react-dom/client')
@@ -35,7 +34,7 @@ async function mount(t: TestContext, list: Hand[]) {
   const host = dom.document.body.appendChild(dom.document.createElement('div'))
   const root = createRoot(host as unknown as Element)
   const draw = async (now: Hand[]) => {
-    flushSync(() => root.render(createElement(Hands, { list: now, now: NOW })))
+    flushSync(() => root.render(createElement(Hands, { list: now, now: NOW, onOpen: (about: string) => opened.push(about) })))
     await settle()
   }
   await draw(list)
@@ -73,10 +72,10 @@ test('one that could not be saved goes back as it was, and says so', async (t) =
   assert.equal(host.querySelectorAll('[role="alert"]')[0]!.textContent, 'Ese asunto ya no está')
 })
 
-test('the line leads to the very moment it was talked about; without a confirmed link the ring waits', async (t) => {
+test('the line opens what is known of it; without a confirmed link the ring waits', async (t) => {
   const { host, press, draw } = await mount(t, [hand('a', { at: 'r41' })])
   await press('.bt-hand-line')
-  assert.deepEqual(opened, [{ kind: 'conversation', agentId: 'agt_1', conversationId: 'cnv_a', moment: 'r41' }])
+  assert.deepEqual(opened, ['a'])
   link = 'settling'
   await draw([hand('a')])
   assert.ok((host.querySelectorAll('.bt-hand-tick') as any)[0].disabled || (host.querySelectorAll('.bt-hand-tick') as any)[0].getAttribute('disabled') !== null)

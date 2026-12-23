@@ -63,9 +63,16 @@ export const NIGHT_REASONS = ['contraseña_cambiada', 'verificacion_quitada', 'd
 export type NightReason = (typeof NIGHT_REASONS)[number]
 /** The held reasons. */
 export const QUIET_HELD = 'horas tranquilas'
-export const HOUR_HELD = 'ya hubo un aviso en la última hora'
+export const HOUR_HELD = 'ya han sonado varios en la última hora'
+export const SUBJECT_HELD = 'acaba de sonar algo de este mismo asunto'
+/** What was held for one of these rings by itself as soon as it may (redeliverHeld). */
+export const RINGS_LATER: readonly (string | null)[] = [QUIET_HELD, HOUR_HELD, SUBJECT_HELD, BUDGET_HELD]
 const TOPIC_HELD = 'ella pidió silencio sobre ese tema a estas horas'
 const HOUR_MS = 3_600_000
+/** How many may ring in an hour from turns that read outside content: enough for a day when everything comes at once, not for a flood. */
+export const HOUR_MOST = 3
+/** And this long between two on the same subject: a flight that is cancelled and rebooked is told, a chatty mail thread is not. */
+export const SUBJECT_MINUTES = 20
 /** A question she ignored (shown, unanswered, expired) is not asked again for this long; one she answered, for ANSWERED_DAYS. */
 const IGNORED_DAYS = 14
 const ANSWERED_DAYS = 7
@@ -147,12 +154,12 @@ export function threadKey(asunto: unknown, title: string, text = ''): string {
 // threadKey normalizes punctuation away, so a model-provided subject cannot select this prefix.
 function attentionThread(db: Db, room: string | null, subject: unknown, title: string, text: string) {
   const key = threadKey(subject, title, text)
-  const task = room && db.get(`SELECT t.origin_conversation_id, t.mandate, d.task_id AS detached FROM tasks t
+  const task = room && db.get(`SELECT t.origin_conversation_id, d.task_id AS detached FROM tasks t
     LEFT JOIN detached_task_origins d ON d.task_id = t.id
     JOIN conversations c ON c.id = t.conversation_id AND c.agent_id = t.agent_id
     WHERE c.id = ? AND c.kind = 'task'`, room)
   if (!task) return key
-  return `${task.origin_conversation_id || task.detached || task.mandate ? 'routine' : 'monitor'}:${room}:${key}`
+  return `${task.origin_conversation_id || task.detached ? 'routine' : 'monitor'}:${room}:${key}`
 }
 
 /**
@@ -237,6 +244,8 @@ export interface TriageInput {
   conversationId?: string | null
   /** ask_person's urgente_de_noche: why a security question cannot wait for her waking up. */
   night?: unknown
+  /** Its subject's key: what rang on it a moment ago is not followed by more of the same. */
+  thread?: string | null
 }
 
 /**
@@ -259,8 +268,8 @@ export function triage(db: Db, input: TriageInput): Triage {
     return { nivel: 'resumen', why: null, held: TOPIC_HELD, asked: null }
   }
   if (quiet && !input.hers && !nightEmergency) return wait(QUIET_HELD)
-  // Outside content cannot flood her phone by what it makes a notice say. Faro's own initiative from such a turn rings at
-  // most once an hour, and within the day's count she chose. What she asked for is not held by the hour (the
+  // Outside content cannot flood her phone by what it makes a notice say. Faro's own initiative from such a turn rings a
+  // few times an hour, with a pause between two on the same subject, and within the day's count she chose. What she asked for is not held by the hour (the
   // mail that woke a watch of hers is what she asked to hear about): each of her tasks has the day's count of its own,
   // her chat too, and with Faro's own initiative off (a count of 0) the normal count, so her watches and reminders still
   // ring. A night emergency that checked out (ask_person urgente_de_noche) passes both, each one: no count bounds those.
@@ -269,8 +278,11 @@ export function triage(db: Db, input: TriageInput): Triage {
     start.setHours(0, 0, 0, 0)
     if (input.hers) {
       if (taintedHersSince(db, start, input.conversationId) >= taskDayCap(db)) return wait(BUDGET_HELD)
-    } else if (rangSince(db, new Date(at.getTime() - HOUR_MS)).count) return wait(HOUR_HELD)
-    else if (rangSince(db, start).count >= alertBudget(db)) return wait(BUDGET_HELD)
+    } else {
+      if (input.thread && rangSince(db, new Date(at.getTime() - SUBJECT_MINUTES * 60_000), input.thread).count) return wait(SUBJECT_HELD)
+      if (rangSince(db, new Date(at.getTime() - HOUR_MS)).count >= HOUR_MOST) return wait(HOUR_HELD)
+      if (rangSince(db, start).count >= alertBudget(db)) return wait(BUDGET_HELD)
+    }
   }
   return { nivel: 'ahora', why, held: null, asked: null }
 }
@@ -354,12 +366,14 @@ export function deliverNotice(
     fact?: string
     /** The iPhone's scheduled stand-in for the reminder this run is (services/notices.ts reminderStandIn). */
     standIn?: string
+    /** What it is of, when a look of Faro's round found it (memory/folders.ts). */
+    folder?: string
   },
 ): Delivered {
   const at = input.at ?? new Date()
   const deterministic = input.deterministic ?? input.agentId === null
-  const t = triage(app.db, { subject: [input.asunto, input.title, input.body].join(' '), nivel: input.nivel, porQueAhora: input.porQueAhora, urgency: input.urgency, origin: input.origin, at, hers: input.hers, tainted: input.tainted, deterministic, conversationId: input.conversationId })
   const thread = attentionThread(app.db, input.conversationId, input.asunto, input.title, input.body)
+  const t = triage(app.db, { subject: [input.asunto, input.title, input.body].join(' '), nivel: input.nivel, porQueAhora: input.porQueAhora, urgency: input.urgency, origin: input.origin, at, hers: input.hers, tainted: input.tainted, deterministic, conversationId: input.conversationId, thread })
   if (t.nivel === 'silencio') {
     // «Lo que vi y no te conté»: only the Bitácora.
     app.activity.add(input.agentId, 'quiet', say('attention.viLockscreentextYNoTeLoConte', { lockScreenText: lockScreenText(input.title, 80) }), { body: input.body.slice(0, 500), conversationId: input.conversationId, thread })
@@ -422,6 +436,7 @@ export function deliverNotice(
     deterministic,
     retry: why !== null ? { why, origin: input.origin, hers: input.hers || undefined, tainted: input.tainted || undefined, until: untilOf(input.until, at) } : undefined,
     ...(input.standIn ? { standIn: input.standIn } : {}),
+    ...(input.folder ? { folder: input.folder } : {}),
   })
   const replaced = supersede(app, thread, n.id, n.alert, n.createdAt)
   return { nivel: n.nivel ?? t.nivel, held: n.held, notification: n, replaced, ...(before ? { repeatedOf: before.createdAt } : {}) }
@@ -994,7 +1009,7 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
   let notification: Notification | undefined
   if (input.foreground) delivered = 'chat'
   else {
-    const t = triage(app.db, { subject: [input.asunto, question, why].join(' '), nivel, porQueAhora: input.porQueAhora, origin: input.origin, at, night: nightEmergency ? night : undefined, hers: nightHeld ? false : input.hers, tainted: input.tainted, conversationId: input.originConversationId })
+    const t = triage(app.db, { subject: [input.asunto, question, why].join(' '), nivel, porQueAhora: input.porQueAhora, origin: input.origin, at, night: nightEmergency ? night : undefined, hers: nightHeld ? false : input.hers, tainted: input.tainted, conversationId: input.originConversationId, thread })
     held = t.held
     wanted = t.nivel === 'ahora' ? (t.why ?? '') : t.asked
     if (t.nivel === 'ahora') {
@@ -1442,7 +1457,7 @@ export function redeliverHeld(app: AttentionApp & Pick<App, 'agents'>, at = new 
     }
     // A question whose wish came with news is judged by the day of the conversation that sent it (its source): one held
     // because that task had spent its day rings once the task has room again, and on no other conversation's count.
-    const t = triage(app.db, { subject: [item.row.title, item.row.body, item.row.question, item.row.why, item.row.thread].join(' '), nivel: 'ahora', porQueAhora: item.why, origin: item.origin, hers: item.hers, tainted: item.tainted, conversationId: item.source, at })
+    const t = triage(app.db, { subject: [item.row.title, item.row.body, item.row.question, item.row.why, item.row.thread].join(' '), nivel: 'ahora', porQueAhora: item.why, origin: item.origin, hers: item.hers, tainted: item.tainted, conversationId: item.source, at, thread: item.row.thread })
     if (t.nivel !== 'ahora') {
       if (t.held === BUDGET_HELD) budgetHeld.push(item)
       continue
@@ -1454,7 +1469,7 @@ export function redeliverHeld(app: AttentionApp & Pick<App, 'agents'>, at = new 
       const r = item.row
       // What the held row recorded of its writer: a notice from a run that read outside content keeps that when it
       // rings, or its preview would name the sites and addresses its first copy hid (basics.ts send).
-      const kept = parseJson<{ tainted?: boolean; from?: string; standIn?: string }>(r.data, {})
+      const kept = parseJson<{ tainted?: boolean; from?: string; standIn?: string; folder?: string }>(r.data, {})
       const n = app.notifications.send({
         agentId: r.agent_id,
         title: r.title,
@@ -1469,6 +1484,7 @@ export function redeliverHeld(app: AttentionApp & Pick<App, 'agents'>, at = new 
         ...(kept.tainted ? { tainted: true } : {}),
         ...(kept.from ? { from: kept.from } : {}),
         ...(kept.standIn ? { standIn: kept.standIn } : {}),
+        ...(kept.folder ? { folder: kept.folder } : {}),
       })
       supersede(app, r.thread, n.id, true, n.createdAt)
       stopRetry(app.db, r.id, 'sonó')

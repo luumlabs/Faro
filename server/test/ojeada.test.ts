@@ -23,16 +23,17 @@ const { UserError } = await import('../src/util.ts')
 
 interface Call { system: string; told: string[]; size: number }
 type Said = string | { calls: { name: string; args: unknown }[] }
-/** The model of these tests: the full passes it began, the glances, and what it answers to each. */
-const model = { passes: [] as Call[], glances: [] as Call[], pass: async (): Promise<Said> => 'NADA', glance: (_said: string): unknown => ({}) }
+/** The model of these tests: the full passes it began, the glances, and what it answers to each. What it does on its round (services/round.ts) is apart. */
+const model = { passes: [] as Call[], glances: [] as Call[], round: [] as Call[], pass: async (): Promise<Said> => 'NADA', glance: (_said: string): unknown => ({}) }
 for (const [id, auth] of [['fake-ojeada-pago', 'api-key'], ['fake-ojeada-gratis', 'none']] as const)
   PROVIDERS.push({
     id, label: 'Modelo de prueba', auth, defaultBaseUrl: 'https://modelo.invalid/v1', description: '', cacheStrategy: '',
     async *chat(req: any): AsyncGenerator<any> {
       const told = req.messages.filter((m: any) => m.role === 'user').map((m: any) => m.content as string)
       const call = { system: req.system, told, size: JSON.stringify([req.system, req.messages, req.tools]).length }
-      if (req.messages.at(-1)?.role !== 'tool') (req.json ? model.glances : model.passes).push(call)
-      const said: Said = req.json ? ((v) => (typeof v === 'string' ? v : JSON.stringify(v)))(model.glance(told.at(-1)!)) : await model.pass()
+      const ownRound = req.json ? !/esto es una ojeada/.test(req.system) : told.at(-1)!.startsWith('[Ronda')
+      if (req.messages.at(-1)?.role !== 'tool') (ownRound ? model.round : req.json ? model.glances : model.passes).push(call)
+      const said: Said = ownRound ? (req.json ? '{}' : 'NADA') : req.json ? ((v) => (typeof v === 'string' ? v : JSON.stringify(v)))(model.glance(told.at(-1)!)) : await model.pass()
       const calls = typeof said === 'string' ? undefined : said.calls
       yield { type: 'done', finishReason: calls ? 'tool_calls' : 'stop', usage: { input: 100, output: 10, cachedInput: 0 },
         message: { role: 'assistant', content: typeof said === 'string' ? said : '', toolCalls: calls?.map((c, i) => ({ id: `call_${Date.now()}_${req.messages.length}_${i}`, name: c.name, arguments: JSON.stringify(c.args) })) } }
@@ -58,7 +59,7 @@ async function setup(t: any, provider = 'fake-ojeada-pago') {
   app.db.setSetting('vigia.lastRunAt', new Date().toISOString())
   app.db.setSetting('consent.mail', true)
   looked(app.db, 'mail', { ok: true })
-  Object.assign(model, { passes: [], glances: [], pass: async () => 'NADA', glance: () => ({ ahora: [], luego: [], mirar: false }) })
+  Object.assign(model, { passes: [], glances: [], round: [], pass: async () => 'NADA', glance: () => ({ ahora: [], luego: [], mirar: false }) })
   const inbox = { open: true, mails: [] as { id: number; date: string; from: string; subject: string }[] }
   const jxa = runner.jxa
   runner.jxa = async (_app: string, script: string, args: any) => {

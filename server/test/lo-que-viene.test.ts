@@ -29,7 +29,7 @@ function fresh(t: any, realMac = false) {
 const at = (now: Date, days: number, hour = 10) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hour)
 const now = new Date(2026, 10, 11, 9, 30)
 
-test('coming: appointments, one-off things Faro set itself and weekly ones, by day; never today, routines or housekeeping', async (t) => {
+test('coming: appointments, one-off things Faro set itself and weekly ones, by day; never today nor routines', async (t) => {
   const { app, tasks } = fresh(t)
   const create = calendarTools.find((x) => x.name === 'calendar_create_event')!
   const ctx = { app, agent: { id: 'agt_main', tools: ['apps'] }, depth: 0, background: false, conversationId: 'chat' } as any
@@ -42,8 +42,6 @@ test('coming: appointments, one-off things Faro set itself and weekly ones, by d
   const requested = tasks.create({ agentId: 'agt_main', title: 'Recordarte renovar el pasaporte', instructions: 'x', schedule: { type: 'once', at: at(now, 1, 9).toISOString() } })
   tasks.create({ agentId: 'agt_main', title: 'Resumen de la mañana', instructions: 'x', schedule: { type: 'daily', time: '08:00' } })
   tasks.create({ agentId: 'agt_main', title: 'Vigilar el precio', instructions: 'x', schedule: { type: 'interval', minutes: 60 } })
-  tasks.create({ agentId: 'agt_main', title: 'Limpiar la caché del disco', instructions: 'x', schedule: { type: 'once', at: at(now, 2, 9).toISOString() } })
-
   tasks.create({ agentId: 'agt_main', title: 'Ensayo privado', instructions: 'x', incognito: true, schedule: { type: 'once', at: at(now, 1, 11).toISOString() } })
   const view = await comingView(app, { now })
   assert.deepEqual(view.days[0]?.items[0]?.target, { kind: 'conversation', agentId: requested.agentId, conversationId: requested.conversationId })

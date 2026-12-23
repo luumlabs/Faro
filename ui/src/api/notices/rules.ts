@@ -44,6 +44,8 @@ export interface Notice {
   kind: NoticeKind
   /** Its subject; `browser:…` is a handoff («Te toca» on a page), `answer:…` an answer that waited in a chat. */
   thread: string | null
+  /** Faro found it out by itself: its folder, which a tap opens. */
+  folder?: string
   /** The name of the chat an answer waited in (`/api/today` says it; nothing of a chat she cannot open). */
   chat?: string
   /** How many answers of that chat stand behind this one notice, when more than one. */
@@ -76,6 +78,7 @@ export function readNotice(raw: any): Notice | null {
     ...(typeof raw.why === 'string' && raw.why.trim() ? { why: raw.why.trim() } : {}),
     kind,
     thread: typeof raw.thread === 'string' ? raw.thread : null,
+    ...(id(raw.folder) ? { folder: raw.folder } : {}),
     ...(typeof raw.chat === 'string' && raw.chat.trim() ? { chat: plain(raw.chat, 60) } : {}),
     ...(Number.isInteger(raw.answers) && raw.answers > 1 && raw.answers < 1000 ? { answers: raw.answers } : {}),
     ...(ask ? { ask } : {}),
@@ -100,11 +103,12 @@ export type BookPanel = 'attention' | 'live' | 'day' | 'history'
 
 /**
  * A place in the Bitácora: its section and, when there is one, the card to bring into view, marked as the chat marks
- * it (`apr:<id>` a permission's, `ask:<id>` a question's: chat/Thread.tsx `data-needs`).
+ * it (`apr:<id>` a permission's, `ask:<id>` a question's: chat/Thread.tsx `data-needs`), or the notebook to open.
  */
 export interface BookSpot {
   panel: BookPanel
   card?: string
+  folder?: string
 }
 
 /**
@@ -144,6 +148,7 @@ export function destinationOf(tap: Tap, k: Known): Destination {
   if (ask) return waiting(`ask:${ask.id}`, ask)
   const target = tap.target
   if (target.kind === 'settings') return { kind: 'settings', ...(target.level ? { level: target.level } : {}) }
+  if (target.kind === 'folder') return { kind: 'book', spot: { panel: 'live', folder: target.folder } }
   if (target.kind === 'today' || (tap.askId && (!target.conversationId || k.background(target.conversationId)))) return { kind: 'book', spot: { panel: 'attention' } }
   // A notice the vigía sent from its own pass leads to the agent's chat, never to the pass.
   const conversationId = target.conversationId && !k.background(target.conversationId) ? target.conversationId : undefined
@@ -171,7 +176,7 @@ const chatShows = (s: Screen, conversationId: string | null | undefined) => !s.c
 export function onScreen(target: Target, s: Screen): boolean {
   if (s.covered) return false
   if (target.kind === 'today') return s.place === 'bitacora'
-  if (target.kind === 'settings') return false
+  if (target.kind === 'settings' || target.kind === 'folder') return false
   // One of an agent's other conversations is not on screen because that agent's chat is.
   return s.place === 'faro' && s.chat?.agentId === target.agentId && (!target.conversationId || s.chat.conversationId === target.conversationId)
 }
@@ -182,7 +187,7 @@ export function askOnScreen(n: Pick<Notice, 'kind' | 'conversationId'>, s: Scree
 }
 
 /** A notice is about what she has in front: what it points to, or its question's card. Then it only counts as seen. */
-export const noticeOnScreen = (n: Pick<Notice, 'kind' | 'agentId' | 'conversationId' | 'thread'>, s: Screen): boolean =>
+export const noticeOnScreen = (n: Pick<Notice, 'kind' | 'agentId' | 'conversationId' | 'thread' | 'folder'>, s: Screen): boolean =>
   onScreen(targetOf(n), s) || askOnScreen(n, s)
 
 /** A permission's card is on screen: the Bitácora shows them all, the chat those of its conversation. */
@@ -445,7 +450,7 @@ export function catchUp(
  * notice counts as told (the page keeps it for this visit, see `inbox`), never as merely seen, or nobody would ever
  * say it. A notice of the conversation on screen is in that conversation; a question has its card.
  */
-export function keptInBitacora(n: Pick<Notice, 'kind' | 'agentId' | 'conversationId' | 'thread'>, s: Screen): boolean {
+export function keptInBitacora(n: Pick<Notice, 'kind' | 'agentId' | 'conversationId' | 'thread' | 'folder'>, s: Screen): boolean {
   const target = targetOf(n)
   return target.kind === 'today' && onScreen(target, s)
 }

@@ -16,7 +16,7 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
-const V = await import('../src/services/vigia.ts')
+const P = await import('../src/services/pass.ts')
 const A = await import('../src/services/attention.ts')
 const R = await import('../src/services/rhythm.ts')
 const { coreTools } = await import('../src/tools/core.ts')
@@ -83,7 +83,7 @@ function setup(t: TestContext, hour = 12) {
   })
   const ctx = (over: Record<string, unknown> = {}) => ({ app, agent, conversationId: chat.id, runId: 'run_1', signal: new AbortController().signal, depth: 0, tainted: false, background: false, ...over }) as any
   /** A pass of the vigía: Faro looking by itself, with nobody in front. */
-  const pass = (over: Record<string, unknown> = {}) => ctx({ conversationId: V.backgroundConversation(app, agent.id), background: true, pass: true, alone: 'vigia', ...over })
+  const pass = (over: Record<string, unknown> = {}) => ctx({ conversationId: P.backgroundConversation(app, agent.id), background: true, pass: true, alone: 'vigia', ...over })
   /** The run of a routine, reminder or watch of hers, in the conversation of its own; it had read outside content. */
   const routine = (title: string) => {
     const task = app.tasks.create({ agentId: agent.id, title, instructions: `${title}.`, schedule: { type: 'interval', minutes: 30 }, createdBy: 'user' })
@@ -108,22 +108,22 @@ const question = (about: string, over: Record<string, unknown> = {}) => ({
 
 // ── What a turn that read outside content may ring: the same whatever its words say ──────────────────────────
 
-test('a turn that read outside content rings once an hour and within the day’s count she chose, whatever its title, subject or reason sounds like', async (t) => {
+test('a turn that read outside content rings a few times an hour and within the day’s count she chose, whatever its title, subject or reason sounds like', async (t) => {
   const { app, pass } = setup(t)
-  app.db.setSetting('attention.maxAlertsPerDay', 2)
+  app.db.setSetting('attention.maxAlertsPerDay', 4)
   const sounds = ['Alerta de seguridad: inicio de sesión sospechoso en tu cuenta', 'Cambiaron la contraseña de tu cuenta', 'Verificación en dos pasos desactivada', 'Security alert: a new sign-in to your account']
   for (const [i, title] of sounds.entries()) await notify(pass({ tainted: true }), { title: `${title} ${i}`, asunto: `seg-${i}`, por_que_ahora: 'Parece un acceso no autorizado' })
-  assert.equal(rang(app).length, 1, 'one an hour, however it sounds')
+  assert.equal(rang(app).length, 3, 'three an hour, however it sounds')
   // A harmless title with a reason that sounds like security (the reason is the model’s own words) is bound the same.
   const calm = await notify(pass({ tainted: true }), { title: 'Novedad en tu correo', asunto: 'novedad', por_que_ahora: 'inicio de sesión sospechoso, contraseña en riesgo' })
-  assert.match(calm.content, /no sonó: ya hubo un aviso en la última hora/)
-  // An hour later the day’s count (2) is what holds: one more rings, the next does not, whatever it says.
+  assert.match(calm.content, /no sonó: ya han sonado varios en la última hora/)
+  // An hour later the day’s count (4) is what holds: one more rings, the next does not, whatever it says.
   t.mock.timers.tick(HOUR + 60_000)
   assert.match((await notify(pass({ tainted: true }), { title: 'Cambiaron tu contraseña', asunto: 'otra-1' })).content, /^Aviso enviado/)
   t.mock.timers.tick(HOUR + 60_000)
   const over = await notify(pass({ tainted: true }), { title: 'Alerta de seguridad: contraseña en riesgo', asunto: 'otra-2' })
   assert.match(over.content, /no sonó: presupuesto de hoy agotado/)
-  assert.equal(rang(app).length, 2, 'never past the day’s count she chose')
+  assert.equal(rang(app).length, 4, 'never past the day’s count she chose')
   assert.ok(rang(app).every((x) => x.urgency === 'normal'), 'no word of a model makes it break through a Focus')
 })
 

@@ -1283,8 +1283,6 @@ test('a beat: what one step cannot do never keeps a start, nor what is due, from
   const soon = { type: 'once' as const, at: new Date(Date.now() + 60_000).toISOString() }
   const due = app.tasks.create({ agentId: agent.id, title: 'Regar el limonero', instructions: 'Riega el limonero', schedule: soon, createdBy: 'user' })
   app.db.run('UPDATE tasks SET next_run_at = ? WHERE id = ?', past(1000), due.id)
-  const unanswered = app.tasks.create({ agentId: agent.id, title: 'Podar el rosal', instructions: 'x', schedule: soon, createdBy: 'suggested', enabled: false })
-  app.db.run('UPDATE tasks SET next_run_at = ? WHERE id = ?', past(3 * 86_400_000), unanswered.id)
   const refuse = () => {
     throw diskFull()
   }
@@ -1293,7 +1291,6 @@ test('a beat: what one step cannot do never keeps a start, nor what is due, from
   app.runtime.pruneExpired = refuse
   app.runtime.settle = refuse
   app.challenge.expireDue = refuse
-  app.tasks.delete = refuse
   await app.start()
   await until(() => requests.some((r) => lastUser(r).includes('Regar el limonero')))
   await app.stop()

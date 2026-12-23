@@ -293,7 +293,7 @@ export const ADDRESS = /https?:\/\/[^\s"'<>[\]{}`]+|(?<![\p{L}\p{N}_.@/-])(?:[\p
 /** An address as ADDRESS finds it, without the sentence's punctuation after it. */
 export const addressOf = (found: string) => found.replace(/[.,;:!?»”’*)]+$/, '')
 
-/** What Faro marked in one of its own inputs as an agent's words (services/vigia.ts `quotedWords`). */
+/** What Faro marked in one of its own inputs as an agent's words (services/pass.ts `quotedWords`). */
 function writtenIn(m: any): { agent: string[]; outside: string[] } | undefined {
   const written = m.role === 'user' && m.source === 'heartbeat' ? m.meta?.written : undefined
   if (!written || typeof written !== 'object') return undefined
@@ -303,7 +303,7 @@ function writtenIn(m: any): { agent: string[]; outside: string[] } | undefined {
 
 /**
  * What a background pass or the morning brief is given to look at (a check an agent wrote down, a question it asked
- * her, a notice it sent: services/vigia.ts `quotedWords`) carries an agent's words, not something read: its own
+ * her, a notice it sent: services/pass.ts `quotedWords`) carries an agent's words, not something read: its own
  * address in it opens there exactly as it did in the chat that wrote it, never more. The addresses that came from
  * outside there come first, as read; then the agent's words, as the agent's. The rest of the order stays as it was.
  */

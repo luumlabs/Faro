@@ -16,7 +16,7 @@ const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { pairToolCalls, INTERRUPTED_UNKNOWN } = await import('../src/agents/conversations.ts')
 const { compactionCut } = await import('../src/memory/reflect.ts')
-const { backgroundRun } = await import('../src/services/vigia.ts')
+const { backgroundRun } = await import('../src/services/pass.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 const { bus } = await import('../src/bus.ts')
 
@@ -620,11 +620,9 @@ test('bajos: two background passes queued together each count only what their ow
   assert.equal(a.notified, 1)
   assert.equal(b.status, 'quiet', 'the notice was the first pass\'s, not this one\'s')
   assert.equal(b.notified, 0)
-  // The quiet pass erased its own messages only.
+  // Neither leaves its page behind.
   const conversationId = Object.values(e.app.db.setting<Record<string, string>>('vigia.conversations', {}))[0]!
-  const kept = e.app.conversations.messages(conversationId, { includeHidden: true }).map((m) => m.content)
-  assert.ok(kept.some((c) => /Mira si llegó el paquete/.test(c)))
-  assert.ok(!kept.some((c) => /Mira si cambió el vuelo|NADA/.test(c)))
+  assert.equal(e.app.conversations.messages(conversationId, { includeHidden: true }).length, 0)
   e.app.db.close()
 })
 

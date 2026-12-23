@@ -48,7 +48,7 @@ export const EXPORTED_TABLES: Record<string, string> = {
   faro_calendar_records: 'calendar',
   standing_instructions: 'standingInstructions',
   settings_history: 'settingsHistory',
-  proactive_decisions: 'proactivity', messages: 'conversations', matters: 'matters', conversations: 'conversations',
+  messages: 'conversations', matters: 'matters', folders: 'folders', folder_notes: 'folders', conversations: 'conversations',
   memory_categories: 'memoryCategories', memories: 'memories', entities: 'people', profile: 'profile',
   skill_files: 'skills', skill_events: 'skills', skills: 'skills',
   briefs: 'briefs', tasks: 'tasks', rules: 'rules', approvals: 'approvals', notifications: 'notifications', activity: 'activity', ledger: 'ledger',
@@ -173,6 +173,25 @@ export function exportHead(db: Db) {
       createdAt: m.created_at,
       newsAt: m.news_at,
     })),
+    // What Faro looks after by itself, and what it found out of each thing (memory/folders.ts).
+    folders: db.all('SELECT f.*, m.title AS matter FROM folders f LEFT JOIN matters m ON m.id = f.matter_id ORDER BY f.created_at').map((f) => ({
+      kind: f.kind,
+      title: f.matter ?? f.title,
+      why: f.why,
+      status: f.status,
+      lastAt: f.last_at,
+      nextAt: f.next_at,
+      nextWhat: f.next_what,
+      createdAt: f.created_at,
+      notes: db.all('SELECT kind, text, ready, sources, had, created_at FROM folder_notes WHERE folder_id = ? ORDER BY seq', f.id).map((n) => ({
+        kind: n.kind,
+        text: n.text,
+        ready: n.ready,
+        sources: parseJson(n.sources, []),
+        ...(n.kind === 'asked' ? { had: !!n.had } : {}),
+        createdAt: n.created_at,
+      })),
+    })),
     briefs: db.all('SELECT date, headline, data, created_at FROM briefs ORDER BY created_at').map((b) => ({ date: b.date, headline: b.headline, ...parseJson<Record<string, unknown>>(b.data, {}), createdAt: b.created_at })),
     rules: db.all('SELECT id, agent_id, category, tool, conditions, effect, note, uses, expires_at, created_at FROM rules ORDER BY created_at').map((r) => ({
       id: r.id,
@@ -226,24 +245,6 @@ export function exportHead(db: Db) {
     vault: {
       items: db.all('SELECT id, kind, label, domains, username, brand, last4, created_at, updated_at FROM vault_items ORDER BY created_at').map((i) => ({ id: i.id, kind: i.kind, label: i.label, domains: parseJson<string[]>(i.domains, []), username: i.username, brand: i.brand, last4: i.last4, createdAt: i.created_at, updatedAt: i.updated_at })),
       use: db.all('SELECT id, item_id, agent_id, reason, result, created_at FROM vault_use ORDER BY created_at').map((u) => ({ id: u.id, itemId: u.item_id, agentId: u.agent_id, reason: u.reason, result: u.result, createdAt: u.created_at })),
-    },
-    // Proactivity: the rules she keeps and every judgment about a follow-up (they quote her words).
-    proactivity: {
-      rules: parseJson(db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'proactivity.rules'")?.value, null),
-      decisions: db.all(`SELECT agent_id, conversation_id, task_id, outcome, reason, mode, rules, title, question, evidence, due_at, created_at FROM proactive_decisions WHERE ${OUTSIDE_INCOGNITO} ORDER BY seq`).map((d) => ({
-        agentId: d.agent_id,
-        conversationId: d.conversation_id,
-        taskId: d.task_id,
-        outcome: d.outcome,
-        reason: d.reason,
-        mode: d.mode,
-        rules: parseJson(d.rules, []),
-        title: d.title,
-        question: d.question,
-        evidence: d.evidence,
-        dueAt: d.due_at,
-        createdAt: d.created_at,
-      })),
     },
   }
 }
@@ -299,9 +300,9 @@ export const ERASED_TABLES = [
   'standing_instructions',
   // What her settings were before each change (her name, her city, how she set Faro up).
   'settings_history',
-  // Conversations and what waited in their queues; memory (what is in hand, people cards, forgotten-fact hashes, profile) and
+  // Conversations and what waited in their queues; memory (what is in hand and Faro's notes on it, people cards, forgotten-fact hashes, profile) and
   // each agent's skills (their files, their ledger, the hashes of what she deleted).
-  'run_queue', 'proactive_decisions', 'vault_create_requests', 'said_vectors', 'matters', 'messages', 'conversations', 'memory_categories', 'memory_scope_changes', 'memory_evidence', 'memories', 'entities', 'memory_tombstones', 'profile',
+  'run_queue', 'vault_create_requests', 'said_vectors', 'folder_notes', 'folders', 'matters', 'messages', 'conversations', 'memory_categories', 'memory_scope_changes', 'memory_evidence', 'memories', 'entities', 'memory_tombstones', 'profile',
   'skill_files', 'skill_events', 'skill_tombstones', 'skills',
   // What was done and asked: briefs, routines, rules, approvals, notices, the Bitácora, payments, one-time nonces.
   'briefs', 'detached_task_origins', 'tasks', 'rules', 'approvals', 'notice_deliveries', 'notifications', 'activity', 'ledger', 'nonces', 'payment_trust_turns', 'payment_attempts',
@@ -335,11 +336,11 @@ export const KEPT_TABLES: Record<string, string> = {
 
 /**
  * Settings that say something about her: her name and city, the first run, the brief, the titles of profile
- * sections she wrote («Mi divorcio»), proactivity rules she wrote, the sites she opened with agents (browser.herHosts, browser.handoffSites, browser.handoffNewSites), the time zone her Mac was last in (system.zone), her rhythm (rhythm.*), the vigía's notes and
+ * sections she wrote («Mi divorcio»), the sites she opened with agents (browser.herHosts, browser.handoffSites, browser.handoffNewSites), the time zone her Mac was last in (system.zone), her rhythm (rhythm.*), the vigía's notes and
  * when Faro last tidied her memory. The defaults come back.
  */
 export const ERASED_SETTINGS = [
-  'user.name', 'user.city', 'onboarding', 'morningBrief.taskId', 'memory.profileLocked', 'proactivity.rules', 'proposals.lastDay',
+  'user.name', 'user.city', 'onboarding', 'morningBrief.taskId', 'memory.profileLocked',
   'vigia.firstDueAt', 'vigia.lastRunAt', 'vigia.lastAttemptAt', 'vigia.retryAt', 'vigia.conversations', 'digest.lastAt', 'memory.consolidatedAt', 'backup.recovered',
   'automations.routineAskedFor', 'checks.removedByHer',
   'skills.curator.lastRunAt', 'skills.curator.lastRun', 'skills.curator.consolidated', 'skills.curator.pending', 'skills.diagnostics',
@@ -354,7 +355,7 @@ export const ERASED_SETTINGS = [
 
 /** Families of settings erased by their beginning: one key per rhythm signal, receipt, conversation or ask. */
 export const ERASED_SETTING_PREFIXES = [
-  'rhythm.', 'vault.chat.receipt:', 'vault.edit.', 'vault.file.receipt:', 'ask.decision.receipt:', 'memory.continuity.', 'skills.retry:', 'skills.cooldown:', 'skills.curator.archiveObservations:', 'skills.personRevision:',
+  'rhythm.', 'round.', 'vault.chat.receipt:', 'vault.edit.', 'vault.file.receipt:', 'ask.decision.receipt:', 'memory.continuity.', 'skills.retry:', 'skills.cooldown:', 'skills.curator.archiveObservations:', 'skills.personRevision:',
   'resume.receipt:', 'browser.verificationAttempt:', 'payment.trust.plan:',
   // Which message of a chat a turn that saw a key keeps screenshots out from (agents/conversations.ts keepNoCaptures).
   'keys.captureSince:',

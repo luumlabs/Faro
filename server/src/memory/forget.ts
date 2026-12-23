@@ -244,14 +244,8 @@ export const SCRUBBED: Column[] = [
   { table: 'checks', key: 'id', column: 'reason', mode: 'lines', replacement: FORGOTTEN, place: 'checks' },
   { table: 'checks', key: 'id', column: 'result', mode: 'lines', where: 'result IS NOT NULL', replacement: FORGOTTEN, place: 'checks' },
   { table: 'checks', key: 'id', column: 'done_when', mode: 'lines', where: 'done_when IS NOT NULL', replacement: FORGOTTEN, place: 'checks' },
-  { table: 'proactive_decisions', key: 'seq', column: 'evidence', mode: 'lines', replacement: null, place: 'proposals' },
-  { table: 'proactive_decisions', key: 'seq', column: 'title', mode: 'title', replacement: 'Seguimiento', place: 'proposals' },
-  { table: 'proactive_decisions', key: 'seq', column: 'question', mode: 'lines', replacement: FORGOTTEN, place: 'proposals' },
-  { table: 'proactive_decisions', key: 'seq', column: 'reason', mode: 'lines', replacement: FORGOTTEN, place: 'proposals' },
   { table: 'automation_proposals', key: 'id', column: 'title', mode: 'title', replacement: 'Propuesta', place: 'proposals' },
-  // A routine she asked for stays hers (the report counts it); what an agent or a reflection set up is cleaned.
-  { table: 'tasks', key: 'id', column: 'mandate', mode: 'lines', where: 'mandate IS NOT NULL', replacement: null, place: 'routines' },
-  { table: 'tasks', key: 'id', column: 'question', mode: 'lines', where: 'question IS NOT NULL', replacement: FORGOTTEN, place: 'routines' },
+  // A routine she asked for stays hers (the report counts it); what an agent set up is cleaned.
   { table: 'tasks', key: 'id', column: 'last_result', mode: 'lines', where: 'last_result IS NOT NULL', replacement: FORGOTTEN, place: 'routines' },
   { table: 'tasks', key: 'id', column: 'instructions', mode: 'lines', where: "created_by != 'user'", replacement: FORGOTTEN, place: 'routines' },
   { table: 'tasks', key: 'id', column: 'title', mode: 'title', where: "created_by != 'user'", replacement: 'Tarea', place: 'routines' },
@@ -339,11 +333,11 @@ export function scrubMemory(db: Db, target: { id: string; content: string; sensi
     report.removed[place] = (report.removed[place] ?? 0) + n
     report.places += n
   }
-  // What was set up about it does not run afterwards with its words cut out: a follow-up an agent or a reflection
-  // scheduled is switched off, a planned check skipped, an open question withdrawn. Routines she created stay hers.
+  // What was set up about it does not run afterwards with its words cut out: a routine an agent scheduled is switched
+  // off, a planned check skipped, an open question withdrawn. Routines she created stay hers.
   const said = (...texts: (string | null | undefined)[]) => texts.some((t) => !!t && maybe(t) && t.split('\n').some(says))
-  for (const t of db.all<{ id: string; title: string; instructions: string; mandate: string | null }>("SELECT id, title, instructions, mandate FROM tasks WHERE created_by != 'user' AND enabled = 1"))
-    if (said(t.title, t.instructions, t.mandate)) (db.run('UPDATE tasks SET enabled = 0, next_run_at = NULL WHERE id = ?', t.id), count('routines'))
+  for (const t of db.all<{ id: string; title: string; instructions: string }>("SELECT id, title, instructions FROM tasks WHERE created_by != 'user' AND enabled = 1"))
+    if (said(t.title, t.instructions)) (db.run('UPDATE tasks SET enabled = 0, next_run_at = NULL WHERE id = ?', t.id), count('routines'))
   // A look that repeats does not come back either, whatever state it is in (services/vigia.ts repeatChecks).
   for (const c of db.all<{ id: string; what: string; reason: string; done_when: string | null }>("SELECT id, what, reason, done_when FROM checks WHERE status = 'pending' OR repeat IS NOT NULL"))
     if (said(c.what, c.reason, c.done_when)) (db.run("UPDATE checks SET status = CASE WHEN status = 'pending' THEN 'skipped' ELSE status END, repeat = NULL WHERE id = ?", c.id), count('checks'))
@@ -398,6 +392,8 @@ export function scrubMemory(db: Db, target: { id: string; content: string; sensi
   if (titles.changed) count('titles', titles.changed)
   const matters = scrubMatters(db, says, hooks.topic)
   if (matters) count('matters', matters)
+  const folders = scrubFolders(db, target.id, says)
+  if (folders) count('folders', folders)
   // The profile, every section (forgetting is hers to ask, even of what she wrote there).
   const profile = db.get<{ content: string }>('SELECT content FROM profile WHERE id = 1')
   if (profile && maybe(profile.content)) {
@@ -567,6 +563,19 @@ function scrubMatters(db: Db, says: Says, topic?: { conversations: string[]; rew
   return n
 }
 
+/** What Faro wrote for itself as it looked after her things (memory/folders.ts), and what it kept an eye on because of what goes. */
+function scrubFolders(db: Db, memoryId: string, says: Says): number {
+  const lines = (t: string) => !!t && t.split('\n').some(says)
+  let n = Number(db.run("DELETE FROM folders WHERE kind = 'watch' AND ref = ?", memoryId).changes)
+  for (const f of db.all<{ id: string; title: string; why: string; next_what: string }>('SELECT id, title, why, next_what FROM folders')) {
+    if (lines(f.title) || lines(f.why)) n += Number(db.run('DELETE FROM folders WHERE id = ?', f.id).changes)
+    else if (lines(f.next_what)) db.run("UPDATE folders SET next_what = '' WHERE id = ?", f.id)
+  }
+  for (const r of db.all<{ seq: number; text: string; ready: string; sources: string }>('SELECT seq, text, ready, sources FROM folder_notes'))
+    if (lines(r.text) || lines(r.ready) || lines(r.sources)) n += Number(db.run('DELETE FROM folder_notes WHERE seq = ?', r.seq).changes)
+  return n
+}
+
 /** «Conversación del 3 de noviembre»: a title that says nothing of what was forgotten. */
 export function neutralTitle(iso: string): string {
   const d = new Date(iso)
@@ -618,6 +627,7 @@ export function forgetSummary(r: ForgetReport, opts: { topic?: boolean } = {}): 
     activity: 'filas de la Bitácora',
     cards: 'fichas de personas',
     matters: 'asuntos entre manos',
+    folders: 'apuntes de lo que miras por tu cuenta',
     profile: 'tu perfil',
     skills: 'habilidades',
   }

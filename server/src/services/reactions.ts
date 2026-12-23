@@ -10,6 +10,9 @@ import { parseJson } from '../util.ts'
 /** She had it, on a lock screen or in front of her, and in all this time did nothing with it. */
 const LEFT_MS = 24 * 3_600_000
 
+/** As the agent is told it. */
+export const DID = { opened: 'lo abrió', answered: 'respondió', put_away: 'lo apartó sin abrirlo', ignored: 'lo dejó sin tocar' }
+
 export interface Reaction {
   /** The notice (ntf_…) or the question (ask_…). One that a newer one on its subject replaced is not here: that one is. */
   id: string

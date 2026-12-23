@@ -4,11 +4,12 @@ import { herWord } from '../../../shared/her-words.ts'
 import { language } from '../i18n/index.ts'
 import { authenticationSafeWindow } from './authentication.ts'
 import { bankCarried } from '../services/bank-context.ts'
+import { noteLine, type Folder } from './folders.ts'
 import { howItStands } from './matters.ts'
 import { Reader, recollect, type Room } from './recollect.ts'
 import { resultState } from './results.ts'
 import { exchangeAt } from './said.ts'
-import { recollectionBlock } from './told.ts'
+import { quote, recollectionBlock } from './told.ts'
 import { agoWords } from './when.ts'
 
 /*
@@ -70,9 +71,22 @@ export async function open(app: App, o: OpenOptions): Promise<Opened> {
     const m = app.matters.find(ref)
     if (!m || !app.matters.may(m, { agentId: o.agentId, clean: o.clean, bank: 2 })) return GONE
     const said = talk(app, o, m.conversationId, m.seq)
-    return said === GONE ? GONE : { content: `[${m.id}] ${howItStands(m, true)}\n${said.content}`, tainted: said.tainted || m.tainted, bank: Math.max(said.bank ?? 0, m.bank) }
+    const own = notesOf(app, app.folders.of(m.id))
+    return said === GONE ? GONE : { content: [`[${m.id}] ${howItStands(m, true)}`, own?.content, said.content].filter(Boolean).join('\n'), tainted: said.tainted || m.tainted || own?.tainted, bank: Math.max(said.bank ?? 0, m.bank, own?.bank ?? 0) }
   }
-  return { content: 'Esa referencia no es de aquí. Valen las que trae memory_search, tu contexto o un resumen: r123, cnv_…, msg_…, ask_…, act_…, mat_… o mem_….' }
+  if (/^fol_/.test(ref)) {
+    const f = app.folders.find(ref)
+    if (!f || f.agentId !== o.agentId || f.kind !== 'watch' || o.ownOnly) return GONE
+    const own = notesOf(app, f)
+    return { content: [`[${f.id}] Lo vigilas por tu cuenta desde ${agoWords(f.createdAt)}: ${quote(f.title)}. Por qué, dicho a ella: ${quote(f.why)}.`, own?.content ?? 'Todavía no has encontrado nada.'].join('\n'), tainted: own?.tainted, bank: own?.bank }
+  }
+  return { content: 'Esa referencia no es de aquí. Valen las que trae memory_search, tu contexto o un resumen: r123, cnv_…, msg_…, ask_…, act_…, mat_…, fol_… o mem_….' }
+}
+
+/** What Faro has found out by itself of something, whole. */
+function notesOf(app: App, folder: Folder | undefined): Opened | undefined {
+  const notes = folder ? app.folders.notes(folder.id) : []
+  return notes.length ? { content: `Lo que has averiguado por tu cuenta:\n${notes.map((n) => noteLine(n, true)).join('\n')}`, tainted: notes.some((n) => n.tainted), bank: Math.max(...notes.map((n) => n.bank)) } : undefined
 }
 
 /** The conversation, if this one may read it: the same agent's, with her or a routine's; its own, always. */

@@ -10,7 +10,6 @@ import { GROQ_TTS, STT_ENGINES, STT_LANGUAGES, TTS_ENGINES, type SttEngine, type
 import { REASONING_LEVELS } from '../../../shared/model-policy.ts'
 import type { Reasoning } from '../agents/agents.ts'
 import { availabilityMode, displayAwakeEnabled } from '../services/availability.ts'
-import { reconcileProactive } from '../services/proactivity.ts'
 import { validTime, type QuietHours } from '../services/rhythm.ts'
 import { isLang, LANGS, language, say, setLanguage } from '../i18n/index.ts'
 import { UserError, now, parseJson } from '../util.ts'
@@ -183,15 +182,11 @@ export const SETTINGS: readonly SettingEntry[] = [
     type: 'enum',
     options: ['off', 'observe', 'auto'],
     default: 'auto',
-    description: 'Seguimiento interno. Usa off para detenerlo, auto para reanudarlo a petición suya y observe si quiere revisar las propuestas.',
+    description: 'Lo que haces por tu cuenta. auto: miras sus cosas a cualquier hora, le dejas hecho lo que le hará falta y la avisas de lo que lo merece; observe: antes se lo propones; off: solo lo que te pida.',
     who: 'chat',
     read: (app) => app.db.setting('proactivity', 'auto'),
     normalize: oneOf(['off', 'observe', 'auto']),
-    write: (app, v) => {
-      app.db.setSetting('proactivity', v)
-      // Follow-ups scheduled under the old mode are checked against the new one at once (services/proactivity.ts).
-      reconcileProactive(app)
-    },
+    write: (app, v) => app.db.setSetting('proactivity', v),
   }),
   entry<number>({
     name: 'reviewHours',

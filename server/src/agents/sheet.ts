@@ -21,7 +21,7 @@ const HERS = `(c.kind = 'chat' OR (c.kind = 'task' AND (
   EXISTS (SELECT 1 FROM messages h WHERE h.conversation_id = c.id AND h.role = 'user' AND h.source IN ('mac', 'iphone'))
   OR (c.incognito = 0 AND EXISTS (SELECT 1 FROM tasks t WHERE t.conversation_id = c.id AND t.agent_id = c.agent_id
     AND (t.origin_conversation_id IS NOT NULL OR EXISTS (SELECT 1 FROM detached_task_origins d WHERE d.task_id = t.id))
-    AND t.incognito = 0 AND t.own = 0 AND t.mandate IS NULL AND t.created_by IN ('user', 'agent')))
+    AND t.incognito = 0 AND t.own = 0 AND t.created_by IN ('user', 'agent')))
 )))`
 
 // An old answer can end in a call written out as text. Strip it before clipping or matching, without moving ordinary

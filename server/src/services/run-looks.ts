@@ -1,4 +1,5 @@
 import type { App } from '../app.ts'
+import type { NoteSource } from '../memory/folders.ts'
 import { fmtDate } from '../tools/apple.ts'
 import { parseJson, spanWords } from '../util.ts'
 import { FAILED } from './attention.ts'
@@ -56,6 +57,23 @@ export function looksIn(app: Pick<App, 'db'> & Partial<Pick<App, 'mcp'>>, conver
     const asked = [...new Set(hosts.get(r.tool_call_id ?? '') ?? [])]
     return asked.length ? asked.map((host) => look(`site:${host}`, ok && (!read.length || read.includes(host)))) : [look(undefined)]
   })
+}
+
+const PAGE_NOW = /^Ahora en: (.+) — (https?:\/\/\S+)$/m
+const SUBJECT = /^Asunto: (.+)$/m
+
+/** The pages and the mails a run read, in order. What a search only listed was not read. */
+export function readIn(app: Pick<App, 'db'>, conversationId: string, after: number): NoteSource[] {
+  const read = new Map<string, NoteSource>()
+  const add = (title: string, url?: string) => void (read.has(url ?? title) || read.set(url ?? title, { title: title.trim().slice(0, 160), ...(url ? { url } : {}) }))
+  for (const r of app.db.all<{ tool_name: string; said: string; found: string | null }>(
+    `SELECT tool_name, substr(content, 1, 1200) AS said, json_extract(meta, '$.researchSources') AS found FROM messages WHERE conversation_id = ? AND seq > ? AND role = 'tool' ORDER BY seq`, conversationId, after)) {
+    if (FAILED.test(r.said)) continue
+    for (const s of parseJson<{ url: string; title: string; listing?: true }[]>(r.found ?? '', [])) if (!s.listing) add(s.title || hostOf(s.url), s.url)
+    if (r.tool_name === 'browser_open') for (const [, title, url] of [PAGE_NOW.exec(r.said) ?? []]) if (url) add(title!, url)
+    if (r.tool_name === 'mail_read') for (const [, subject] of [SUBJECT.exec(r.said) ?? []]) if (subject) add(subject)
+  }
+  return [...read.values()]
 }
 
 /** What it could and could not see of the connectors and the sites it looked at: one answer that saw is enough. */

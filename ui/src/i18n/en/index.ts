@@ -13,6 +13,7 @@ import choiceCard from './choiceCard.ts'
 import companion from './companion.ts'
 import concedido from './concedido.ts'
 import conexiones from './conexiones.ts'
+import cuaderno from './cuaderno.ts'
 import explorar from './explorar.ts'
 import fmt from './fmt.ts'
 import platform from './platform.ts'
@@ -35,6 +36,7 @@ export default {
   companion,
   concedido,
   conexiones,
+  cuaderno,
   explorar,
   fmt,
   platform,

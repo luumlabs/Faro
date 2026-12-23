@@ -16,7 +16,6 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { checkFile, listBackups } = await import('../src/services/backups.ts')
 const { endIncognito } = await import('../src/gate/privacy.ts')
-const { expireProposals } = await import('../src/services/proactivity.ts')
 const { Auth } = await import('../src/api/auth.ts')
 
 const dirs: string[] = []
@@ -78,6 +77,26 @@ test('a deleted conversation leaves the copies of every day, with what the other
   assert.equal(f.holding("SELECT 1 FROM messages WHERE id = ? AND context LIKE '%Falta pan%'", told.id), 2, 'what was told of others stays')
 })
 
+test('a copy from before Faro kept what is in hand and its own notes lets a conversation go too', async (t) => {
+  const f = fixture(t)
+  const { conversations } = f.app
+  const gone = conversations.create(f.main.id, 'chat', 'El regalo de Nora')
+  conversations.add(gone.id, { role: 'user', source: 'mac', content: 'A Nora le regalo un telescopio' })
+  await f.copy(2)
+  await f.copy(1)
+  // One from before its notes, one from before both.
+  const [later, first] = listBackups(f.dir)
+  for (const [copy, tables] of [[later!, ['folder_notes', 'folders']], [first!, ['folder_notes', 'folders', 'matters']]] as const) {
+    const old = new DatabaseSync(copy.file)
+    for (const table of tables) old.exec(`DROP TABLE ${table}`)
+    old.close()
+  }
+  assert.equal(f.holding('SELECT 1 FROM conversations WHERE id = ?', gone.id), 2, 'control: both copies hold it')
+  await f.kept(() => conversations.delete(gone.id))
+  assert.equal(f.holding("SELECT 1 FROM messages WHERE content LIKE '%telescopio%'"), 0)
+  assert.equal(f.holding('SELECT 1 FROM conversations WHERE id = ?', gone.id), 0)
+})
+
 test('a Cofre item, a connector, a rule, a standing instruction and what is in hand leave the copies of every day', async (t) => {
   const f = fixture(t)
   const { app } = f
@@ -128,12 +147,13 @@ test('a routine that is deleted and a phone that is revoked do not come back wit
 test('what Faro tidies by itself, and an incognito chat that ends, leave the copies of other days there', async (t) => {
   const f = fixture(t)
   const { app } = f
-  const old = new Date(Date.now() - 30 * 86_400_000).toISOString()
-  const task = app.tasks.create({ agentId: f.main.id, title: 'Preguntar por el viaje', instructions: 'x', schedule: { type: 'once', at: new Date(Date.now() + 3_600_000).toISOString() } })
+  const day = app.folders.standing(f.main.id, 'day')
+  const note = (n: number) => app.folders.file(day.id, { text: `Mañana hay tren a las ${n}` })
+  for (let n = 0; n < 30; n++) note(n)
   for (const days of [3, 2, 1, 0]) await f.copy(days)
   await f.kept(() => {
-    app.db.update('tasks', task.id, { created_by: 'suggested', enabled: 0, next_run_at: old })
-    assert.equal(expireProposals(app), 1)
+    note(30)
+    assert.equal(app.folders.notes(day.id, 99).length, 30, 'the oldest note gave way')
     app.conversations.create(f.main.id, 'chat', '', true)
     assert.equal(endIncognito(app, { all: true }), 1)
   })

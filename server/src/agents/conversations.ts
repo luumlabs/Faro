@@ -667,6 +667,15 @@ export class ConversationService {
     this.discardMedia([...ids])
   }
 
+  /**
+   * A clean page: all it holds goes, and with it what it had taken in (content from outside, her bank data). For the
+   * conversation Faro's own passes run in (services/pass.ts): the next one does not read what the last one did.
+   */
+  clear(conversationId: string) {
+    this.deleteSince(conversationId, 0)
+    this.db.run("UPDATE conversations SET summary = '', summary_until = 0, reflected_until = 0, tainted = 0, tainted_from_seq = NULL, bank = 0, memory_snapshot = '', skill_blocked_seq = 0 WHERE id = ?", conversationId)
+  }
+
   /** Ids in media/ a conversation's messages (those after `afterSeq`, if given) show or point at (pictures, attached files, screenshots, a visual's pictures and files). */
   private mediaOf(conversationId: string, afterSeq = -1): Set<string> {
     const ids = new Set<string>()

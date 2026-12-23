@@ -18,6 +18,7 @@ const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const R = await import('../src/services/rhythm.ts')
 const A = await import('../src/services/attention.ts')
 const V = await import('../src/services/vigia.ts')
+const P = await import('../src/services/pass.ts')
 const { coreTools } = await import('../src/tools/core.ts')
 
 import type { App as AppType } from '../src/app.ts'
@@ -140,7 +141,7 @@ test('run 2: a security question asked without por_que_ahora leads the digest ov
 test('run 1: a security notice from the night (notify_user, nivel resumen) leads her waking digest as the agent told it: no question, wording or buttons written by code; the brief sees it', async () => {
   const { app, agent, chat, ctx, cleanup } = setup()
   app.setMorningBrief(true)
-  const bg = V.backgroundConversation(app, agent.id)
+  const bg = P.backgroundConversation(app, agent.id)
   quietNow(app, true)
   const hotel = A.createAsk(app, { ...askBase(agent.id, chat.id), ...HOTEL })
   const told = await tool('notify_user').run(
@@ -171,7 +172,7 @@ test('run 1: a security notice from the night (notify_user, nivel resumen) leads
 
 test('at night the agent asks with its own question and options (ask_person, nivel resumen, the same subject): it replaces its notice, and her waking digest carries exactly those buttons', async () => {
   const { app, agent, ctx, cleanup } = setup()
-  const bg = V.backgroundConversation(app, agent.id)
+  const bg = P.backgroundConversation(app, agent.id)
   quietNow(app, true)
   await tool('notify_user').run({ title: 'Intento de acceso a tu cuenta Microsoft (bloqueado)', body: 'A las 3:07 alguien intentó entrar desde Hanói y Microsoft lo bloqueó.', nivel: 'resumen', asunto: 'alerta-microsoft' }, ctx({ conversationId: bg, background: true }))
   const notice = app.db.get<{ id: string }>("SELECT id FROM notifications WHERE thread = 'alerta-microsoft'")!
@@ -209,7 +210,7 @@ test('a money notice that waited stays a notice: no «¿lo reconoces?» nor opti
 
 test('real run (solo-1): a hotel notice that mentions the blocked sign-in in passing stays the notice it is, about the hotel; code writes no question for the sentence', () => {
   const { app, agent, cleanup } = setup()
-  const bg = V.backgroundConversation(app, agent.id)
+  const bg = P.backgroundConversation(app, agent.id)
   const hotel = A.deliverNotice(app, {
     agentId: agent.id,
     conversationId: bg,
@@ -352,7 +353,7 @@ test('at night: one urgent reason never carries another subject into a ring; a q
 test('ask_person tells the agent why a night question did not wake her', async () => {
   const { app, agent, ctx, cleanup } = setup()
   quietNow(app, true)
-  const bg = V.backgroundConversation(app, agent.id)
+  const bg = P.backgroundConversation(app, agent.id)
   const out = await tool('ask_person').run(
     {
       pregunta: 'Compra de 389 € en AliExpress con tu tarjeta: ¿la reconoces?',

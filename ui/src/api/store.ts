@@ -11,6 +11,7 @@ import { clearAllDrafts, forgetConversationDrafts, releaseUnsent } from './draft
 import { forgetMobileChat } from './mobile-chat.ts'
 import { applyControl, controlFrom, type ControlEntry } from './browser-control'
 import { applyCodeWait, codesFrom, type CodeWait } from './codes.ts'
+import { readOwn, type OwnWork } from './own.ts'
 import { parseHandoffs } from './handoffs.ts'
 import { OVERLAID, overlayLive, readProgress, settleRunning, updateAgents } from './state-overlay.ts'
 import { rafCoalesce } from './motion'
@@ -242,6 +243,8 @@ export interface State {
   stopped: Record<string, number | undefined>
   /** Persistent structured progress per conversation (`/api/state`, `task.progress`, `run.started`, `run.finished`, `ready`). */
   taskProgress: Record<string, TaskProgress>
+  /** What Faro is on by itself, out of her conversations (`/api/state`, `own.work`), with the step it is at. */
+  own: OwnWork | null
   /**
    * Her messages sent from this screen (by id, local or stored): when, and whether the agent was at work then.
    * And when the agent took in one that waited (`read`).
@@ -307,6 +310,7 @@ const initial: State = {
   runStarts: {},
   stopped: {},
   taskProgress: {},
+  own: null,
   sent: {},
   messages: {},
   reach: {},
@@ -617,6 +621,7 @@ export async function refreshState() {
   const over = overlayLive({
     agents: s.agents ?? [], approvals, running,
     control: controlFrom(s.browser?.control), macHeld: macHeldBase, codes: codesBase, handoffs, taskProgress,
+    own: readOwn(s.own),
   }, journal, plain, isBackground)
   snapshotApplied = read
   publishState({
@@ -628,6 +633,7 @@ export async function refreshState() {
     running: over.running,
     runStarts: startsOf(over.running, s.runStarts, state.runStarts),
     taskProgress: readProgressMap(over.taskProgress ?? taskProgress),
+    own: over.own ?? null,
     browser: { connected: !!s.browser?.connected },
     control: over.control,
     macHeld: over.macHeld !== undefined ? over.macHeld : macHeldBase,
@@ -1644,6 +1650,12 @@ function onEvent(e: any) {
       break
     case 'matters.updated':
       bump('matters')
+      break
+    case 'folders.updated':
+      bump('folders')
+      break
+    case 'own.work':
+      setState({ own: readOwn(e.work) })
       break
     case 'memory.updated':
     case 'task.updated':

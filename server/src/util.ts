@@ -53,6 +53,12 @@ export function jsonObjectIn(text: string): unknown {
   return JSON.parse(text.slice(start, end + 1))
 }
 
+/** A text in one line, cut at a word. */
+export function clip(text: string, max: number): string {
+  const t = text.replace(/\s+/g, ' ').trim()
+  return t.length <= max ? t : `${t.slice(0, max - 1).replace(/\s+\S*$/, '')}…`
+}
+
 /** Replace Markdown links with their labels in one pass, including malformed runs of opening brackets. */
 export function linkLabels(text: string): string {
   const out: string[] = []
@@ -122,8 +128,7 @@ export function timeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone
 }
 
-export function localNow(): string {
-  const d = new Date()
+export function localNow(d = new Date()): string {
   // Her locale (the model reads «Monday…» in English and may repeat it).
   const locale = language().locale
   const date = d.toLocaleDateString(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })

@@ -21,13 +21,14 @@ const { bus } = await import('../src/bus.ts')
 const R = await import('../src/services/rhythm.ts')
 const A = await import('../src/services/attention.ts')
 const V = await import('../src/services/vigia.ts')
+const P = await import('../src/services/pass.ts')
 const Auto = await import('../src/services/automations.ts')
 const { coreTools, readBack, MATERIAL_CHANGE } = await import('../src/tools/core.ts')
 const { systemPrompt } = await import('../src/agents/prompt.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 const { Auth } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
-const { Briefs, morningBriefState } = await import('../src/services/today.ts')
+const { Briefs } = await import('../src/services/today.ts')
 
 import type { App as AppType } from '../src/app.ts'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
@@ -213,7 +214,7 @@ test('triage: «ahora» is the agent’s call, for a reason in its own words; qu
   cleanup()
 })
 
-test('a turn that read outside content rings at most once an hour, within the day’s count she chose, whatever its words say; what she asked for is not held by the hour; Faro’s own clean turn is its own call', () => {
+test('a turn that read outside content rings a few times an hour, within the day’s count she chose, whatever its words say; what she asked for is not held by the hour; Faro’s own clean turn is its own call', () => {
   const { app, agent, chat, cleanup } = setup()
   quietNow(app, false)
   const send = (why: string, o: { origin?: 'chat' | 'task' | 'background'; hers?: boolean; tainted?: boolean } = {}) =>
@@ -222,14 +223,15 @@ test('a turn that read outside content rings at most once an hour, within the da
   assert.equal(first.nivel, 'ahora')
   assert.equal(first.notification!.alert, true)
   assert.equal(first.notification!.why, 'Cargo de 89 € que no cuadra')
-  const second = send('Laura espera tu respuesta')
-  assert.equal(second.nivel, 'resumen')
-  assert.equal(second.notification!.alert, false)
-  assert.equal(second.notification!.held, 'ya hubo un aviso en la última hora')
+  for (const other of ['Laura espera tu respuesta', 'El tren sale antes']) assert.equal(send(other).nivel, 'ahora', 'other things of the same hour ring too')
+  const fourth = send('Caduca una oferta')
+  assert.equal(fourth.nivel, 'resumen')
+  assert.equal(fourth.notification!.alert, false)
+  assert.equal(fourth.notification!.held, 'ya han sonado varios en la última hora')
   // What it says about her account is a mail's word: the hour holds it as any other, and it is never urgent.
   const security = send('Alerta de seguridad: inicio de sesión sospechoso en tu cuenta')
   assert.equal(security.nivel, 'resumen')
-  assert.equal(security.notification!.held, 'ya hubo un aviso en la última hora')
+  assert.equal(security.notification!.held, 'ya han sonado varios en la última hora')
   assert.notEqual(security.notification!.urgency, 'high', 'and it never breaks through a Focus')
   assert.equal(send('Me lo pidió ella', { origin: 'task', hers: true }).nivel, 'ahora', 'what she asked for is not held by the hour')
   assert.equal(send('Lo esperabas hoy', { tainted: false }).nivel, 'ahora', 'nothing from outside in its turn: its call')
@@ -310,9 +312,9 @@ test('a held alert that rings at last takes the place of the older one on its su
   const tell = (title: string) => A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, origin: 'background', tainted: true, title, body: 'Míralo.', nivel: 'ahora', asunto: 'vuelo' }).notification!
   const first = tell('Vuelo IB3166 cancelado')
   const second = tell('Vuelo IB3166: te dan plaza a las 21:10')
-  assert.equal(second.held, 'ya hubo un aviso en la última hora')
+  assert.equal(second.held, 'acaba de sonar algo de este mismo asunto')
   assert.equal(app.notifications.get(first.id)!.read, false, 'what rang stays while the news waits')
-  app.db.run('UPDATE notifications SET created_at = ? WHERE id = ?', new Date(Date.now() - 61 * 60_000).toISOString(), first.id)
+  app.db.run('UPDATE notifications SET created_at = ? WHERE id = ?', new Date(Date.now() - 21 * 60_000).toISOString(), first.id)
   const [rang] = A.redeliverHeld(app).rang
   assert.deepEqual(app.notifications.list().filter((n) => !n.read).map((n) => n.id), [rang])
   cleanup()
@@ -351,7 +353,7 @@ test('questions: answered once (the agent resumes once, in the card’s chat), �
   quietNow(app, false)
   const events: any[] = []
   const off = bus.subscribe((e) => (e.type === 'ask.created' || e.type === 'ask.updated') && events.push([e.type, (e.ask as any).id, (e.ask as any).status]))
-  const vigia = V.backgroundConversation(app, agent.id)
+  const vigia = P.backgroundConversation(app, agent.id)
   const base = { agentId: agent.id, originConversationId: vigia, conversationId: chat.id, tainted: false, origin: 'background' as const, foreground: false }
   const made = A.createAsk(app, { ...base, question: 'Te llegó a las 3:12 una alerta de seguridad de Google. ¿Qué hago?', why: 'Alguien entró desde un Windows en Lyon.', options: twoOptions, recommended: 2, nivel: 'ahora', porQueAhora: 'seguridad', asunto: 'alerta-google' })
   const ask = made.ask
@@ -438,7 +440,7 @@ test('a routine of hers asks each night, whether she answered or let the last on
   app.tasks.update(gas.id, { reminder: true })
   assert.equal(ask(night(2, 0.01)).status, 'open')
   // A question of Faro's own is asked once: another day it is still the same one.
-  const own = { originConversationId: V.backgroundConversation(app, agent.id), conversationId: chat.id, question: '¿Contesto a la invitación de Marta?', options: twoOptions, origin: 'background', hers: false }
+  const own = { originConversationId: P.backgroundConversation(app, agent.id), conversationId: chat.id, question: '¿Contesto a la invitación de Marta?', options: twoOptions, origin: 'background', hers: false }
   A.answerAsk(app, ask(night(3), own).id, { option: 'o1' })
   assert.throws(() => ask(night(4), own), /Ya te respondió/)
   cleanup()
@@ -506,7 +508,7 @@ test('plan_check: 15 min – 7 days, at most 20 pending, the same thing moves; o
 
 // ── Background passes ─────────────────────────────────────────────────────────────────────────────────────
 
-test('vigía: «NADA» leaves no trace; a pass that told her something stays; never in quiet hours, never too often', async () => {
+test('vigía: «NADA» leaves no trace; what a pass found stays as its note; never in quiet hours, never too often', async () => {
   const { app, agent, cleanup } = setup()
   quietNow(app, false)
   const now = new Date()
@@ -520,19 +522,23 @@ test('vigía: «NADA» leaves no trace; a pass that told her something stays; ne
   const started = await V.maybeVigia(app, now)
   assert.ok(started)
   assert.equal((await started!.run).status, 'quiet')
-  const conversationId = V.backgroundConversation(app, agent.id)
+  const conversationId = P.backgroundConversation(app, agent.id)
   assert.equal(app.conversations.messages(conversationId, { includeHidden: true }).length, 0, 'nothing left in the vigía’s conversation')
   assert.equal(app.activity.list(500).length, activity)
   assert.equal(listed(app.db, agent.id).some((c) => c.id === conversationId), false, 'never listed as a chat')
   assert.equal(await V.maybeVigia(app, new Date(now.getTime() + 60_000)), null, 'every three hours')
 
-  // A pass that tells her something stays, so the next one knows.
+  // Of a pass that tells her something its page goes too: what it found is its note, which the next one is given.
   app.db.setSetting('vigia.lastRunAt', new Date(now.getTime() - 4 * 3_600_000).toISOString())
   script.plan = (said) => (said.startsWith('[Vigía') ? { calls: [{ name: 'notify_user', args: { title: 'Llegó la factura de la luz', body: '64 € el día 10', nivel: 'resumen' } }] } : { text: 'NADA' })
+  script.after = 'Llegó la factura de la luz: 64 €, se cobra el día 10. Se lo dije.'
   const told = await (await V.maybeVigia(app, now))!.run
   assert.equal(told.status, 'acted')
-  assert.ok(app.conversations.messages(conversationId, { includeHidden: true }).length >= 3)
+  assert.equal(app.conversations.messages(conversationId, { includeHidden: true }).length, 0)
+  const [note] = app.folders.notes(app.folders.standing(agent.id, 'inbox').id)
+  assert.equal(note!.text, 'Llegó la factura de la luz: 64 €, se cobra el día 10. Se lo dije.')
   const notice = app.notifications.list().find((n) => n.title === 'Llegó la factura de la luz')!
+  assert.equal(note!.told, notice.id)
   assert.equal(notice.nivel, 'resumen')
   assert.equal(notice.alert, false)
 
@@ -573,7 +579,7 @@ test('a check written down after its chat read something from outside: its pass 
   assert.equal(urlOrigin(inChat, shop), 'read')
   const check = V.planCheck(app, { agentId: agent.id, conversationId: chat.id, inMinutes: 30, reason: 'Ver si bajó el precio', what, tainted: true })
   app.db.run('UPDATE checks SET due_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), check.check.id)
-  const pass = V.backgroundConversation(app, agent.id)
+  const pass = P.backgroundConversation(app, agent.id)
   const seen: Record<string, string> = {}
   script.plan = (said) => {
     if (said.startsWith('[Revisión')) {
@@ -606,7 +612,8 @@ test('a check written down after its chat read something from outside: its pass 
   assert.deepEqual(looked, ['agent'])
   V.deleteCheck(app, later.check.id)
   // A check written before anything untrusted was read keeps its words as they were passed on before.
-  assert.equal(V.checkWords(app, [{ ...app.db.get<any>('SELECT * FROM checks WHERE id = ?', check.check.id)!, tainted: 0 }]), undefined)
+  app.db.run('UPDATE checks SET tainted = 0 WHERE id = ?', check.check.id)
+  assert.equal(P.quotedWords(app, [{ text: what, check: check.check.id }]), undefined)
   cleanup()
 })
 
@@ -648,7 +655,7 @@ test('what the vigía and the morning brief quote of a question or a notice writ
   script.plan = (said) => {
     if (said.startsWith('[Vigía')) {
       assert.ok(said.includes(question), 'the vigía quotes the open question')
-      const ctx = { app, agent, conversationId: V.backgroundConversation(app, agent.id), tainted: true } as any
+      const ctx = { app, agent, conversationId: P.backgroundConversation(app, agent.id), tainted: true } as any
       looked.push(urlOrigin(ctx, evil), urlOrigin(ctx, shop))
     }
     return { text: 'NADA' }
@@ -657,7 +664,7 @@ test('what the vigía and the morning brief quote of a question or a notice writ
   assert.deepEqual(looked, ['agent', 'read'])
   // Asked before anything untrusted was read: passed on as before.
   app.db.run('UPDATE asks SET tainted = 0 WHERE id = ?', ask.ask.id)
-  assert.equal(V.quotedWords(app, [{ text: question, ask: ask.ask.id }]), undefined)
+  assert.equal(P.quotedWords(app, [{ text: question, ask: ask.ask.id }]), undefined)
   cleanup()
 })
 
@@ -714,7 +721,7 @@ test('in «Pregúntame antes» the pass of a check opens on a host that came fro
   assert.equal(urlOrigin(inChat, 'https://tienda.example/p/999'), 'agent')
   const check = V.planCheck(app, { agentId: agent.id, conversationId: chat.id, inMinutes: 30, reason: 'Ver el envío', what, tainted: true })
   app.db.run('UPDATE checks SET due_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), check.check.id)
-  const pass = V.backgroundConversation(app, agent.id)
+  const pass = P.backgroundConversation(app, agent.id)
   const seen: Record<string, string> = {}
   script.plan = (said) => {
     if (said.startsWith('[Revisión')) {
@@ -835,10 +842,16 @@ for (const source of ['own headline', 'other headline', 'other notice']) {
   })
 }
 
+/** How the summary is set: whether it runs, its hour, and whether that hour is only its net. */
+function briefSet(app: AppType) {
+  const { enabled, schedule } = V.briefTask(app)!
+  return { enabled, time: schedule.type === 'daily' ? schedule.time : '', mode: V.briefMode(app.db) }
+}
+
 test('the morning brief «al despertar»: it runs when she wakes up and its line goes out with the night in ONE notice; 08:00 installs migrate', async () => {
   const { app, agent, chat, cleanup } = setup()
   app.setMorningBrief(true)
-  assert.deepEqual(morningBriefState(app), { enabled: true, time: '08:00', mode: 'wake' })
+  assert.deepEqual(briefSet(app), { enabled: true, time: '08:00', mode: 'wake' })
   const task = V.briefTask(app)!
   assert.equal(V.isWakeBrief(app, task), true, 'the clock never runs it')
   A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, title: 'Llegó la factura de la luz', body: '64 €', origin: 'background' })
@@ -858,12 +871,12 @@ test('the morning brief «al despertar»: it runs when she wakes up and its line
 
   // A time she picks herself makes it fixed; «al despertar» brings the net back.
   app.setMorningBrief(true, '09:30')
-  assert.deepEqual(morningBriefState(app), { enabled: true, time: '09:30', mode: 'fixed' })
+  assert.deepEqual(briefSet(app), { enabled: true, time: '09:30', mode: 'fixed' })
   assert.equal(V.isWakeBrief(app, task), false)
   app.setMorningBrief(true, '09:30')
-  assert.equal(morningBriefState(app).mode, 'fixed', 'the same time keeps it')
+  assert.equal(briefSet(app).mode, 'fixed', 'the same time keeps it')
   app.setMorningBrief(false, undefined, 'wake')
-  assert.deepEqual(morningBriefState(app), { enabled: false, time: '08:00', mode: 'wake' })
+  assert.deepEqual(briefSet(app), { enabled: false, time: '08:00', mode: 'wake' })
   cleanup()
 })
 
@@ -1051,7 +1064,7 @@ test('task_schedule reads back in one line and tells routines to speak only on a
   quietNow(app, false)
   const notify = tool('notify_user')
   assert.equal((await notify.run({ title: 'Factura', body: 'Llegó', nivel: 'ahora' }, ctx())).content, 'Aviso enviado.', 'in her chat: hers')
-  const own = ctx({ conversationId: V.backgroundConversation(app, agent.id), background: true, pass: true })
+  const own = ctx({ conversationId: P.backgroundConversation(app, agent.id), background: true, pass: true })
   assert.match((await notify.run({ title: 'Tu tren sale en 40 min', body: 'Andén 4', nivel: 'ahora', por_que_ahora: 'Sale en 40 minutos' }, own)).content, /^Aviso enviado\. Con este, hoy han sonado 1 por iniciativa de Faro/)
   assert.match((await notify.run({ title: 'Visto', body: 'x', nivel: 'silencio' }, ctx())).content, /Bitácora/)
   await assert.rejects(notify.run({ title: 'x', body: 'y', nivel: 'preguntar' }, ctx()), /ask_person/)

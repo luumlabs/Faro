@@ -588,15 +588,16 @@ export function siteName(urlOrHost: string): string {
 }
 export const site = (host: string) => siteName(host)
 
-/** A step as the Mac names it («Leer https://www.x.example/a?b=1») said with the site a person calls it by. */
+/** A step as the Mac names it («Leer https://www.x.example/a?b=1») said as under way, with the site a person calls it by. */
 export function plainStep(step: string): string {
-  return step.replace(/\bhttps?:\/\/[^\s«»"'<>]+/gi, (url) => {
+  const plain = step.replace(/\bhttps?:\/\/[^\s«»"'<>]+/gi, (url) => {
     // What follows the address is the sentence's: its punctuation, and a closing bracket the address did not open.
     let end = url.length
     const opens = (to: number) => url.slice(0, to).split('(').length - url.slice(0, to).split(')').length
     while (end > 0 && ('.,;:!?]'.includes(url[end - 1]!) || (url[end - 1] === ')' && opens(end) < 0))) end--
     return siteName(url.slice(0, end)) + url.slice(end)
   })
+  return underWay(plain) ?? plain
 }
 
 /** The page a browser step ended on, wherever its result says it («Elegido «x». Ahora en: Título — https://…»). */

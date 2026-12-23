@@ -111,7 +111,6 @@ test('requested tasks have searchable rooms; private and background rooms stay o
   const before = app.conversations.create(agent.id, 'task', done.title)
   db.run('UPDATE tasks SET conversation_id = ? WHERE id = ?', before.id, done.id)
   app.conversations.add(before.id, { role: 'assistant', content: 'Resultado consultable', source: 'agent' })
-  tasks.create({ ...input, enabled: true, createdBy: 'suggested' })
   tasks.create({ ...input, incognito: true })
   tasks.create({ ...input, originConversationId: null, createdBy: 'agent' })
   const hiddenRoom = app.conversations.create(agent.id, 'task', 'Encargo sintético del vigía')

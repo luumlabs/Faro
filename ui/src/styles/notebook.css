@@ -1,0 +1,280 @@
+/*
+ * What Faro has found out by itself of one thing (ui/Notebook.tsx), on the leaf everything opens on (leaf.css): how it
+ * stands, when Faro goes back to it, and its notes by the day, each hung by its hour on a thread of ink, as in the
+ * Bitácora. The newest is said aloud; the ones she has not read carry a point of the lighthouse's light.
+ */
+.nb {
+  --nb-hour: 2.75rem;
+  --nb-thread: 1.375rem;
+  gap: 0;
+}
+:root[data-clock='12'] .nb {
+  --nb-hour: 4.25rem;
+}
+.nb-stands {
+  margin: 7px 0 0;
+  font: var(--t-body);
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+.nb-stands b {
+  font-weight: 560;
+  color: var(--ink);
+}
+.nb-stands [data-late] {
+  font-weight: 500;
+  color: var(--lamp-ink);
+}
+.nb-quiet {
+  margin: 20px 0 0;
+  font: var(--t-body);
+  color: var(--ink-soft);
+}
+
+/* When it goes back to it, and beside it what changes that. */
+.nb-next {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-top: 16px;
+  padding: 10px 14px 11px;
+  font: var(--t-small);
+  background: var(--paper-sunk);
+  border-radius: var(--r-s);
+}
+.nb-next .work-dot {
+  margin: 0;
+  translate: 0 -1px;
+}
+.nb-next[data-live] .work-dot {
+  background: var(--mark-beam);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--mark-beam) 60%, transparent);
+  animation: breathe 2.6s steps(8, end) infinite;
+}
+.nb-next p {
+  margin: 0;
+  text-wrap: pretty;
+}
+.nb-next small {
+  display: block;
+  font: inherit;
+  color: var(--ink-soft);
+}
+.nb-acts {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.nb-acts button {
+  min-height: 28px;
+  font-weight: 550;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.2em;
+}
+.nb-acts button:hover {
+  text-decoration-color: currentColor;
+}
+.nb-planned {
+  margin: 10px 0 0;
+  padding: 0 14px;
+  font: var(--t-small);
+  color: var(--ink-soft);
+  list-style: none;
+}
+.nb-planned li + li {
+  margin-top: 4px;
+}
+
+.nb-day {
+  margin-top: 22px;
+}
+.nb-day h4 {
+  margin: 0 0 2px;
+  font: 600 0.9375rem/1.3 var(--serif);
+}
+.nb-day ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nb-note {
+  --above: 9px;
+  position: relative;
+  z-index: 0;
+  display: grid;
+  grid-template-columns: var(--nb-hour) minmax(0, 1fr);
+  column-gap: var(--nb-thread);
+  align-items: baseline;
+  padding: var(--above) 0;
+  font: var(--t-body);
+}
+.nb-note[data-last] {
+  font: var(--t-lead);
+}
+.nb-note time {
+  grid-area: 1 / 1;
+  font: var(--t-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+  text-align: end;
+  white-space: nowrap;
+}
+/* Each point stands on its line's baseline, at the height of its hour whatever the size of the words beside it. */
+.nb-note::before {
+  content: '';
+  grid-area: 1 / 1;
+  position: relative;
+  top: -1.7px;
+  left: calc(var(--nb-hour) + var(--nb-thread) / 2 - 3px);
+  width: 6px;
+  height: 6px;
+  background: var(--paper-raised);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--ink-faint);
+  pointer-events: none;
+}
+.nb-note[data-asked]::before {
+  width: 4px;
+  height: 4px;
+  margin-inline-start: 1px;
+  background: var(--ink-faint);
+  box-shadow: none;
+}
+.nb-note[data-fresh]::before {
+  background: var(--mark-beam);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mark-beam) 16%, transparent);
+}
+.nb-note:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: calc(var(--above) + 0.5lh);
+  bottom: calc(var(--above) * -1 - 0.5lh);
+  left: calc(var(--nb-hour) + var(--nb-thread) / 2 - 0.5px);
+  width: 1px;
+  background: var(--line-strong);
+}
+.nb-said {
+  min-width: 0;
+}
+.nb-said > p {
+  margin: 0;
+  text-wrap: pretty;
+}
+.nb-note[data-asked] p {
+  font: var(--t-small);
+  color: var(--ink-soft);
+}
+
+/* What it left done, on a slip of its own to be taken away. */
+.nb-ready {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 13px 15px 7px;
+  font: var(--t-body);
+  background: var(--paper-sunk);
+  border-radius: var(--r-s);
+}
+.nb-ready .prose {
+  font: inherit;
+}
+.nb-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 2px 0 8px;
+  font: 500 0.8125rem/1.2 var(--sans);
+  color: var(--ink-soft);
+}
+.nb-copy:hover {
+  color: var(--ink);
+}
+.nb-before > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  font: 500 0.8125rem/1.3 var(--sans);
+  color: var(--ink-soft);
+  list-style: none;
+}
+.nb-before > summary::-webkit-details-marker {
+  display: none;
+}
+.nb-before > summary:hover {
+  color: var(--ink);
+}
+.nb-before .chev {
+  transition: transform var(--quick) var(--ease);
+}
+.nb-before[open] .chev {
+  transform: rotate(90deg);
+}
+.nb-before .nb-ready {
+  margin-top: 2px;
+}
+
+/* That she was told, and where it read it. */
+.nb-said > .nb-where {
+  --source-size: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  margin-top: 5px;
+  font: var(--t-small);
+  color: var(--ink-soft);
+}
+.nb-where button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 28px;
+}
+.nb-where button > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-where button:hover > span:last-child {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.2em;
+}
+
+.nb :is(button, summary):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.nb button:disabled {
+  opacity: 0.45;
+}
+
+@media (pointer: coarse) {
+  .nb-acts button,
+  .nb-copy,
+  .nb-before > summary,
+  .nb-where button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 40rem) {
+  .nb {
+    --nb-thread: 1.125rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nb-next .work-dot {
+    animation: none;
+  }
+}

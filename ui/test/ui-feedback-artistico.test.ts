@@ -6,6 +6,7 @@ import { transformSync } from 'esbuild'
 import * as handoffs from '../src/api/handoffs.ts'
 import { defaultReturnMode, parseHandoffs, readHandoff, returnActiveHandoff } from '../src/api/handoffs.ts'
 import { cutOff } from '../src/api/link.ts'
+import * as own from '../src/api/own.ts'
 import * as overlay from '../src/api/state-overlay.ts'
 import { overlayLive } from '../src/api/state-overlay.ts'
 import { noticeLine, readNotice } from '../src/api/notices/rules.ts'
@@ -141,6 +142,7 @@ test('the store takes the holds and the progress, settles running progress on pa
       './asks': { resetAskSession: noop, onAskEvent: noop, isBackground: (id: string) => id === 'cnv_bg' },
       './browser-control': { applyControl: (c: any) => c, controlFrom: () => ({}) },
       './codes.ts': { applyCodeWait: (c: any) => c, codesFrom: () => ({}) },
+      './own.ts': own,
       './state-overlay.ts': overlay,
       './handoffs.ts': handoffs,
       './platform': { haptic: noop },
@@ -680,6 +682,9 @@ test('Bitácora editorial view protects incognito progress, filters stale runs, 
     '../fmt.ts': { clock: () => '12:00', dayMonth: () => '22 nov', weekday: () => 'domingo' },
     '../i18n/index.ts': { t: (k: string, v?: Record<string, unknown>) => (v ? `${k}:${JSON.stringify(v)}` : k) },
     '../ui/Icon.tsx': { Icon: (p: any) => ({ type: 'Icon', props: p }) },
+    '../components/own.ts': { ownLine: () => undefined },
+    '../ui/Hands.tsx': { Own: () => null, Hands: () => null, Watched: () => null },
+    '../ui/Notebook.tsx': { NotebookLeaf: () => null },
     '../ui/Learned.tsx': { Learned: (p: any) => ({ type: 'Learned', props: p }) },
     '../ui/AskCard.tsx': { AskCard: () => null },
     '../ui/Notices.tsx': { Standing: () => null, Told: () => null },
@@ -792,7 +797,7 @@ test('the confirmation art and the Bitácora keep their still and away rules', (
   assert.match(art, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.answer-art\.is-confirm \.answer-tick/)
 
   const bt = read('styles/bitacora.css')
-  assert.match(bt, /:root\[data-away\] \.working \.work-dot/)
+  assert.match(bt, /:root\[data-away\] \.bt-run-line \.work-dot/)
   assert.match(bt, /\.done\.bt-timeline::before/)
   assert.match(bt, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.bt-history-toggle \.chev/)
   assert.match(bt, /\.day \.past time \{[^}]*color: var\(--ink-soft\);/)

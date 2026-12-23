@@ -19,7 +19,6 @@ const { Auth } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
 const { bus } = await import('../src/bus.ts')
 const { UserError } = await import('../src/util.ts')
-const { reconcileProactive } = await import('../src/services/proactivity.ts')
 const { availabilityMode, displayAwakeEnabled } = await import('../src/services/availability.ts')
 const { isLang, language, setLanguage } = await import('../src/i18n/index.ts')
 const { healthProbes } = await import('../src/services/health.ts')
@@ -88,10 +87,7 @@ function legacySettings(app: AppType) {
 }
 
 function legacyPatch(app: AppType, body: any) {
-  if (body.proactivity && ['off', 'observe', 'auto'].includes(body.proactivity)) {
-    app.db.setSetting('proactivity', body.proactivity)
-    reconcileProactive(app)
-  }
+  if (body.proactivity && ['off', 'observe', 'auto'].includes(body.proactivity)) app.db.setSetting('proactivity', body.proactivity)
   if (Number.isFinite(body.attentionMaxPerDay)) app.db.setSetting('attention.maxAlertsPerDay', Math.max(0, Math.round(body.attentionMaxPerDay)))
   if (body.memoryModel === null || (body.memoryModel && typeof body.memoryModel === 'object' && !Array.isArray(body.memoryModel) && typeof body.memoryModel.provider === 'string' && body.memoryModel.provider.trim() && typeof body.memoryModel.model === 'string' && body.memoryModel.model.trim())) {
     app.db.setSetting('memory.model', body.memoryModel === null ? null : { provider: body.memoryModel.provider.trim(), model: body.memoryModel.model.trim() })

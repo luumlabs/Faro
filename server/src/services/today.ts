@@ -1,4 +1,5 @@
 import { saysRoot, subjectRoots, wordsOf } from '../memory/roots.ts'
+import { folderView } from '../memory/folders.ts'
 import { matterView } from '../memory/matters.ts'
 import { tellable } from '../memory/tellable.ts'
 import { visibleMargin } from './margin-watch.ts'
@@ -6,13 +7,12 @@ import { execFile } from 'node:child_process'
 import type { App } from '../app.ts'
 import type { Db } from '../db.ts'
 import { internalCalendar } from './internal-calendar.ts'
-import { bankCarried } from './bank-context.ts'
 import { taskView, type ActivityItem, type Task } from './basics.ts'
-import { enabledRules, isStaleProposal, newMandate, pendingFollowups, recordDecision, similarPending } from './proactivity.ts'
 import { listAsks, todayDigest } from './attention.ts'
 import { answersWaiting } from './notices.ts'
-import { containedIn, quotedFrom, terms } from '../memory/memory.ts'
-import { id, now, parseJson, UserError } from '../util.ts'
+import { ownView } from './own-work.ts'
+import { containedIn, terms } from '../memory/memory.ts'
+import { id, now, parseJson, sha256, UserError } from '../util.ts'
 import { language, say } from '../i18n/index.ts'
 import { herWord } from '../../../shared/her-words.ts'
 
@@ -23,7 +23,6 @@ import { herWord } from '../../../shared/her-words.ts'
  */
 
 const pad = (n: number) => String(n).padStart(2, '0')
-const hhmm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
 const clip = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -39,35 +38,29 @@ function startOfDay(d = new Date()): Date {
   return s
 }
 
-/** What the morning-brief routine is told to do (also the bundled skill, for new installs). */
+/** What the morning-brief routine is told to do. */
 export const MORNING_BRIEF = `Prepara el resumen de la mañana de tu persona. Esto reemplaza cualquier formato anterior del resumen.
 1. Reúne lo que tengas a mano, sin inventar: su agenda de hoy (calendar_events), sus recordatorios, el clima de su ciudad y el correo importante si puedes leerlo. Si no tienes cómo ver algo, sáltalo.
 2. Llama a brief_publish con:
    - headline: una frase cálida en segunda persona con lo más importante del día (máx. 120 caracteres).
-   - agenda: sus citas y pendientes de hoy, en orden, con la hora en HH:MM.
    - needs_you: solo lo que necesita su atención y no se decide con opciones (máx. 3). Lo que tenga que decidir (una alerta de seguridad, un cargo, alguien que espera respuesta), pregúntaselo con ask_person, nivel resumen, con sus opciones: Faro pone sus botones en el aviso del resumen. Nunca repitas aquí una pregunta que ya tiene abierta.
-   - proposals: hasta 2 cosas concretas que puedes hacer por ella hoy: una pregunta en segunda persona (máx. 90 caracteres) y la acción que harás si dice que sí. Nada de mantenimiento de Faro ni de la Mac, ni lo que ya le preguntaste.
    - weather: el tiempo de hoy en una línea, si lo sabes.
 3. Después, un solo notify_user de una línea, p. ej. «Tu día: 3 citas, lluvia a las 17 h, 1 cosa te necesita» (si lo haces al despertar, Faro se lo envía junto con lo que esperó la noche).
 4. Tu último mensaje se lo escribes a ella: es el resumen que lee al abrirlo desde su Bitácora, y ahí mismo te contesta. Su día, lo que la necesita, el tiempo y lo que le propones, en pocas líneas.
 Si no hay nada importante, dilo así en el titular y no inventes relleno.`
 
-// ── Briefs ────────────────────────────────────────────────────────────────────────────────────────────────
+/** What it was told until 0.3.2. One she never changed takes the words of now at the next start (services/vigia.ts). */
+const EARLIER_BRIEF = 'd56d7c9d88d9c3ba'
+export const isEarlierBrief = (instructions: string) => sha256(instructions).startsWith(EARLIER_BRIEF)
 
-export interface BriefProposal {
-  question: string
-  action: string
-  state: 'open' | 'yes' | 'no'
-}
+// ── Briefs ────────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface Brief {
   id: string
   agentId: string | null
   date: string
   headline: string
-  agenda: { time: string; title: string; where?: string }[]
   needsYou: { text: string; done: boolean }[]
-  proposals: BriefProposal[]
   weather?: string
   conversationId: string | null
   tainted: boolean
@@ -78,18 +71,6 @@ export interface Brief {
   createdAt: string
 }
 
-/** "9:05", "09.05", "9h05" or an ISO date → "09:05"; anything else (e.g. "Todo el día") is kept, short. */
-export function agendaTime(v: unknown): string {
-  const s = clip(v, 40)
-  const hm = s.match(/^(\d{1,2})[:.h](\d{2})\b/)
-  if (hm && Number(hm[1]) < 24) return `${pad(Number(hm[1]))}:${hm[2]}`
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) {
-    const d = new Date(s)
-    if (!Number.isNaN(d.getTime())) return hhmm(d)
-  }
-  return s.slice(0, 20)
-}
-
 function toBrief(r: any): Brief {
   const data = parseJson<any>(r.data, {})
   return {
@@ -97,9 +78,7 @@ function toBrief(r: any): Brief {
     agentId: r.agent_id,
     date: r.date,
     headline: r.headline,
-    agenda: data.agenda ?? [],
     needsYou: data.needsYou ?? [],
-    proposals: data.proposals ?? [],
     weather: data.weather,
     conversationId: data.conversationId ?? null,
     tainted: !!data.tainted,
@@ -116,11 +95,11 @@ export class Briefs {
     this.db = db
   }
 
-  publish(input: { agentId: string | null; conversationId?: string | null; runId?: string; tainted?: boolean; headline: unknown; agenda?: unknown; needs_you?: unknown; proposals?: unknown; weather?: unknown }): Brief {
+  publish(input: { agentId: string | null; conversationId?: string | null; runId?: string; tainted?: boolean; headline: unknown; needs_you?: unknown; weather?: unknown }): Brief {
     const headline = clip(input.headline, 160)
     if (!headline) throw new UserError(say('today.elResumenNecesitaUnTitular'))
     const list = (v: unknown): any[] => (Array.isArray(v) ? v : [])
-    // What she already has as a card with buttons is not repeated as a line or a proposal.
+    // What she already has as a card with buttons is not repeated as a line.
     const open = listAsks(this.db, 'open').map((a) => terms(`${a.question} ${a.why}`))
     const asked = (text: string) => {
       const t = terms(text)
@@ -131,18 +110,10 @@ export class Briefs {
       agentId: input.agentId,
       date: localDate(),
       headline,
-      agenda: list(input.agenda)
-        .map((x) => ({ time: agendaTime(x?.time), title: clip(x?.title, 140), where: clip(x?.where, 100) || undefined }))
-        .filter((x) => x.title)
-        .slice(0, 12),
       needsYou: list(input.needs_you)
         .map((x) => ({ text: clip(typeof x === 'string' ? x : x?.text, 200), done: false }))
         .filter((x) => x.text && !asked(x.text))
         .slice(0, 3),
-      proposals: list(input.proposals)
-        .map((x) => ({ question: clip(x?.question, 120), action: clip(x?.action, 1000), state: 'open' as const }))
-        .filter((x) => x.question && x.action && !asked(x.question))
-        .slice(0, 2),
       weather: clip(input.weather, 120) || undefined,
       conversationId: input.conversationId ?? null,
       runId: input.runId,
@@ -155,7 +126,7 @@ export class Briefs {
   }
 
   private data(b: Brief) {
-    return JSON.stringify({ agenda: b.agenda, needsYou: b.needsYou, proposals: b.proposals, weather: b.weather, conversationId: b.conversationId, tainted: b.tainted, runId: b.runId, noticed: b.noticed })
+    return JSON.stringify({ needsYou: b.needsYou, weather: b.weather, conversationId: b.conversationId, tainted: b.tainted, runId: b.runId, noticed: b.noticed })
   }
 
   private save(b: Brief) {
@@ -363,163 +334,6 @@ export const agenda = new Agenda()
 export const COMING_DAYS = 7
 /** The reminders of those days: read only when she opens «lo que viene», and kept a few minutes like today's. */
 export const coming = new Agenda(() => readMacAgenda(COMING_DAYS))
-
-// ── Proposals ─────────────────────────────────────────────────────────────────────────────────────────────
-
-/** Proposals that only serve Faro or the machine (cleanup, updates, "ofrecer…") never reach the person. */
-export function isMaintenance(text: string): boolean {
-  return [
-    /^\s*ofrecer\b/i,
-    /\b(limpi\w*|liber\w*|vaci\w*|optimiz\w*)\b.{0,40}\b(disco|espacio|almacenamiento|cach[eé]|memoria ram|papelera)\b/i,
-    /\b(disco|almacenamiento)\b.{0,30}\b(lleno|limpi\w*|liber\w*)\b/i,
-    /\bactualiz\w*\b.{0,40}\b(faro|macos|sistema|software|apps?|aplicaciones|plugins?|modelos?|dependencias)\b/i,
-    /\b(plugins?|mantenimiento|diagn[oó]stico|copia de seguridad de faro)\b/i,
-  ].some((re) => re.test(text))
-}
-
-/** Why a follow-up from reflection is not worth proposing, or undefined when it is. */
-export function followupProblem(f: any, at = Date.now()): string | undefined {
-  if (!f || typeof f !== 'object') return 'vacía'
-  for (const k of ['title', 'question', 'evidence', 'benefit', 'when']) if (typeof f[k] !== 'string' || !f[k].trim()) return `sin ${k}`
-  if (f.instructions != null && typeof f.instructions !== 'string') return 'instrucciones inválidas'
-  const question = f.question.trim()
-  if (question.length > 90) return 'pregunta demasiado larga'
-  if (!question.endsWith('?')) return 'no es una pregunta'
-  const when = Date.parse(f.when)
-  if (Number.isNaN(when) || when < at) return 'fecha inválida'
-  if (isMaintenance(`${f.title}\n${question}\n${f.instructions ?? ''}`)) return 'mantenimiento'
-  return undefined
-}
-
-/**
- * What reflection is told about follow-ups; Hoy owns what a proposal must carry. The rules and the pending
- * follow-ups change, so they travel in the user message (services/proactivity.ts) and this text stays cached.
- */
-export const FOLLOWUP_RULES = `- followups: como mucho UNA propuesta, y solo si encaja en una de las «Reglas de proactividad» del mensaje y de verdad le ayuda. Cada una lleva:
-  · rule: el id de la regla que encaja. Prioriza anticipar trabajo útil y cerrar pendientes por encima de preguntar cómo le fue. Las instrucciones solo pueden leer y preparar dentro de Faro. Nunca envíes, borres ni modifiques nada externo.
-  · question: lo que verá tu persona, una pregunta en segunda persona de máx. 90 caracteres ("¿Te pregunto el jueves cómo te fue en la entrevista?").
-  · evidence: una cita LITERAL y breve de lo que escribió PERSONA que la justifica, copiada tal cual. Sin cita no hay propuesta.
-  · benefit: qué gana ella.
-  · title (corto), instructions (qué harás, con todo el contexto) y when (ISO 8601 con zona horaria).
-  No repitas un seguimiento pendiente. Nunca propongas mantenimiento de Faro ni de la Mac (limpiar disco, actualizar apps, revisar plugins), nada que solo le sirva a Faro ni algo que ya rechazó. Si no hay nada claro, followups = [].
-- followup_updates: solo para los «Seguimientos pendientes» del mensaje, cuando PERSONA dijo algo que los deja sin sentido (op "drop": se canceló, ya pasó, ya lo resolvió) o les cambia la fecha (op "reschedule", con when nuevo y, si hace falta, question nueva). Cada uno lleva id y evidence (cita LITERAL de PERSONA). Si no, [].`
-export const FOLLOWUP_SHAPE = `"followups":[{"rule":"seguimiento","title":"…","question":"¿…?","evidence":"…","benefit":"…","instructions":"…","when":"2026-11-03T09:00:00-05:00"}],"followup_updates":[]`
-
-const DECLINED_PREFIX = 'No le propongas «'
-
-/**
- * Proposals the person turned down, for the reflection prompt. `bank`: what the reflected conversation carries of her
- * bank data; one turned down where more was read stays out (services/bank-context.ts).
- */
-export function declinedProposals(app: App, bank = 0): string {
-  try {
-    const lines = app.memory
-      .list({ kind: 'instruction' })
-      .filter((m) => m.content.startsWith(DECLINED_PREFIX) && m.bank <= bank)
-      .slice(0, 15)
-      .map((m) => `- ${m.content}`)
-    return lines.length ? `## Propuestas que ya rechazó\n${lines.join('\n')}` : ''
-  } catch {
-    return ''
-  }
-}
-
-/** The key words of what she already turned down: instructions with DECLINED_PREFIX that her memory still holds. */
-function declinedTerms(app: App): string[][] {
-  try {
-    return app.memory
-      .list({ kind: 'instruction' })
-      .filter((m) => m.content.startsWith(DECLINED_PREFIX))
-      .map((m) => terms(m.content.slice(DECLINED_PREFIX.length).split('»')[0] ?? ''))
-      .filter((t) => t.length >= 2)
-  } catch {
-    return []
-  }
-}
-
-/**
- * Turns reflection follow-ups into tasks: only ones worth asking, at most one new per day. Returns how many.
- * Checked in code, whatever the model says: an enabled rule must cover it, its evidence must be the person's
- * literal words (`personTexts`), and it must not repeat a pending follow-up or something she turned down.
- * Each judgment is recorded; the task carries its mandate (services/proactivity.ts).
- */
-export function proposeFollowups(
-  app: App,
-  input: { agentId: string; followups: unknown; tainted: boolean; mode: 'observe' | 'auto'; personTexts: string[]; conversationId?: string | null; fromSeq?: number; toSeq?: number },
-): number {
-  const today = localDate()
-  const rules = new Set(enabledRules(app.db).map((r) => r.id))
-  const pending = pendingFollowups(app, input.agentId).filter(t => !isStaleProposal(t))
-  const turnedDown = declinedTerms(app)
-  const source = { agentId: input.agentId, conversationId: input.conversationId ?? null, mode: input.mode }
-  let created = 0
-  for (const f of (Array.isArray(input.followups) ? input.followups : []).slice(0, 3)) {
-    const seen = { title: clip(f?.title, 140), question: clip(f?.question, 120), evidence: clip(f?.evidence, 300), rules: typeof f?.rule === 'string' ? [f.rule] : [], dueAt: typeof f?.when === 'string' ? f.when : null }
-    const ignore = (reason: string) => recordDecision(app.db, { ...source, ...seen, outcome: 'ignored', reason })
-    const problem = followupProblem(f)
-    if (problem) {
-      ignore(problem)
-      continue
-    }
-    if (!rules.has(f.rule)) {
-      ignore('ninguna regla activa lo cubre')
-      continue
-    }
-    if (!quotedFrom(f.evidence, input.personTexts)) {
-      ignore('sin cita literal de tu persona')
-      continue
-    }
-    // The same stretch read again (a retry) proposes nothing new: accepting a trigger twice makes one ticket.
-    if (input.conversationId && input.toSeq !== undefined && pending.some((t) => t.mandate?.conversationId === input.conversationId && t.mandate?.toSeq === input.toSeq)) {
-      ignore('ya propuso algo de este tramo')
-      continue
-    }
-    if (similarPending({ title: f.title, question: f.question }, pending)) {
-      ignore('ya hay un seguimiento parecido pendiente')
-      continue
-    }
-    const words = terms(`${f.title} ${f.question}`)
-    if (turnedDown.some((t) => containedIn(t, words) >= 0.75)) {
-      ignore('ya dijo que no a algo así')
-      continue
-    }
-    if (created) {
-      ignore('solo una propuesta a la vez')
-      continue
-    }
-    // What it would have proposed is still recorded: the observe half of DeepSeek's design.
-    if (app.db.setting<string>('proposals.lastDay', '') === today) {
-      ignore('ya hubo una propuesta hoy')
-      continue
-    }
-    // Only a literal quote of hers can justify it. Inferred tasks run under the read-only pass gate.
-    const auto = input.mode === 'auto'
-    const task = app.tasks.create({
-      agentId: input.agentId,
-      title: clip(f.title, 140),
-      instructions: `${f.instructions?.trim() || f.title}\n\nPor qué: ${clip(f.evidence, 400)}\nPara qué: ${clip(f.benefit, 400)}`,
-      question: f.question.trim(),
-      schedule: { type: 'once', at: new Date(f.when).toISOString() },
-      createdBy: auto ? 'agent' : 'suggested',
-      originConversationId: input.conversationId,
-      bank: bankCarried(app.db, input.conversationId),
-      notifyOnCompletion: false,
-      tainted: input.tainted,
-      mandate: newMandate(app.db, { mode: auto ? 'auto' : 'observe', rules: [f.rule], evidence: f.evidence, conversationId: input.conversationId, fromSeq: input.fromSeq, toSeq: input.toSeq }),
-    })
-    app.db.setSetting('proposals.lastDay', today)
-    recordDecision(app.db, {
-      ...source,
-      ...seen,
-      taskId: task.id,
-      outcome: auto ? 'scheduled' : 'proposed',
-      reason: auto ? 'modo automático' : 'te lo pregunto antes',
-    })
-    created = 1
-  }
-  return created
-}
-
 
 // ── "Hecho por ti" ────────────────────────────────────────────────────────────────────────────────────────
 
@@ -839,18 +653,10 @@ function lastAsked(app: App, conversationId: string): string {
 
 const sortKey = (i: AgendaItem) => (i.overdue ? -2 : i.at ? Date.parse(i.at) : -1)
 
-/** The morning-brief routine. «wake»: when she wakes up, `time` being only its net. */
-export function morningBriefState(app: App): { enabled: boolean; time: string; mode: 'wake' | 'fixed' } {
-  const taskId = app.db.setting<string | null>('morningBrief.taskId', null)
-  const t = taskId ? app.tasks.find(taskId) : undefined
-  const mode = app.db.setting<string>('morningBrief.mode', 'wake') === 'fixed' ? 'fixed' : 'wake'
-  return t ? { enabled: t.enabled, time: t.schedule.type === 'daily' ? t.schedule.time : '08:00', mode } : { enabled: false, time: '08:00', mode }
-}
-
 /**
  * What comes after today, day by day, for the Bitácora's «Lo que viene»: her appointments, her reminders, and what
  * Faro has set itself to do for her on a given day. Routines that run every day or every few minutes are not a plan
- * for a day and stay out; so does Faro's own housekeeping. Days with nothing are not listed.
+ * for a day and stay out. Days with nothing are not listed.
  */
 export async function comingView(app: App, opts: { now?: Date; reminders?: Agenda } = {}): Promise<{ days: { date: string; items: AgendaItem[] }[]; pending: boolean }> {
   const from = startOfDay(opts.now)
@@ -863,7 +669,7 @@ export async function comingView(app: App, opts: { now?: Date; reminders?: Agend
   const within = (at: string | null) => !!at && Date.parse(at) >= from.getTime() && Date.parse(at) < to.getTime()
   const set = app.tasks
     .list()
-    .filter((t) => !t.incognito && t.enabled && within(t.nextRunAt) && (t.schedule.type === 'once' || (t.schedule.type === 'daily' && !!t.schedule.days?.length && t.schedule.days.length < 7)) && !isMaintenance(`${t.title}\n${t.question ?? ''}`))
+    .filter((t) => !t.incognito && t.enabled && within(t.nextRunAt) && (t.schedule.type === 'once' || (t.schedule.type === 'daily' && !!t.schedule.days?.length && t.schedule.days.length < 7)))
     .map(scheduledItem)
   const items = [...internalAgenda(app, from, to), ...(live.value?.items ?? []).filter((r) => within(r.at)), ...set].sort((a, b) => sortKey(a) - sortKey(b))
   const days = new Map<string, AgendaItem[]>()
@@ -881,7 +687,7 @@ const passes = (app: App) => new Set(Object.values(app.db.setting<Record<string,
  * Where a line of the Bitácora leads: the conversation it came from, while it is still there (and is one she can read:
  * not a pass of the vigía, not an incognito chat).
  */
-function opensIn(app: App, conversationId: string | null | undefined, background: ReadonlySet<string>): { conversationId: string; agentId: string } | undefined {
+export function opensIn(app: App, conversationId: string | null | undefined, background: ReadonlySet<string> = passes(app)): { conversationId: string; agentId: string } | undefined {
   if (!conversationId || background.has(conversationId)) return undefined
   try {
     const c = app.conversations.get(conversationId)
@@ -891,15 +697,17 @@ function opensIn(app: App, conversationId: string | null | undefined, background
   }
 }
 
-/** What she and Faro have in hand, the most pressing first; what nobody has spoken of for long, at the end. */
+/** What she and Faro have in hand, the most pressing first, with what Faro has found out by itself; what nobody has spoken of for long, at the end. */
 export function inHand(app: App) {
   const background = passes(app)
-  return app.matters.open(undefined, { all: true })
-    .map((m) => ({ ...matterView(m), ...opensIn(app, m.conversationId, background) }))
+  const open = app.matters.open(undefined, { all: true }).map((m) => ({ m, folder: app.folders.of(m.id) }))
+  const latest = app.folders.latest(open.flatMap(({ folder }) => folder?.id ?? []))
+  return open
+    .map(({ m, folder }) => ({ ...matterView(m), ...opensIn(app, m.conversationId, background), ...(folder ? { folder: folderView(folder, latest.get(folder.id)) } : {}) }))
     .sort((x, y) => Number(x.resting) - Number(y.resting))
 }
 
-/** A task that is a moment in her day (a reminder, a daily one): not a watch or an interval that looks every few minutes. Faro's own housekeeping is never proposed or scheduled (followupProblem), so her reminders are not judged by their words. */
+/** A task that is a moment in her day (a reminder, a daily one): not a watch or an interval that looks every few minutes. */
 function isAppointment(t: { schedule: { type: string } }) {
   return t.schedule.type !== 'watch' && t.schedule.type !== 'interval'
 }
@@ -921,13 +729,6 @@ export async function todayView(app: App, opts: { refresh?: boolean } = {}) {
     .filter((t) => !t.incognito && t.enabled && t.nextRunAt && Date.parse(t.nextRunAt) >= start.getTime() && Date.parse(t.nextRunAt) < end.getTime() && isAppointment(t))
     .map(scheduledItem)
   const items = [...fromCalendar, ...(live.value?.items ?? []), ...faroTasks].sort((a, b) => sortKey(a) - sortKey(b))
-
-  // A proposal whose moment passed is not asked any more (the heartbeat removes it; services/proactivity.ts).
-  const suggested = tasks.filter((t) => t.createdBy === 'suggested' && !t.enabled && !isStaleProposal(t) && !isMaintenance(`${t.title}\n${t.question ?? ''}`))
-  const proposals = [
-    ...(brief?.proposals ?? []).flatMap((p, index) => (p.state === 'open' ? [{ id: `${brief!.id}:${index}`, briefId: brief!.id, index, question: p.question }] : [])),
-    ...suggested.map((t) => ({ id: t.id, taskId: t.id, question: t.question ?? t.title, at: t.question ? undefined : t.nextRunAt })),
-  ].slice(0, 2)
 
   const activity = app.activity.list(80)
   const pending = app.approvals.list('pending')
@@ -954,7 +755,6 @@ export async function todayView(app: App, opts: { refresh?: boolean } = {}) {
     // Whether Faro reads her Calendar and Reminders at all (she said yes, and the capability is on): without it an
     // empty day is not «free», it is unread.
     calendarPermission: !calendarOn || !consent ? 'off' : live.value?.permission === 'needed' ? 'needed' : 'granted',
-    proposals,
     // The inbox: unread notices she has not seen, or saw today (the brief's and the digest's own are not lines of
     // it). An answer that waited in a chat names it (`chat`, never a chat she cannot open) and says how many of
     // that chat's answers since she last opened one stand behind it (`answers`).
@@ -988,9 +788,8 @@ export async function todayView(app: App, opts: { refresh?: boolean } = {}) {
         }
       }),
     matters: inHand(app),
+    own: ownView(app),
     upcoming: tasks.filter((t) => t.enabled && t.nextRunAt).sort((a, b) => (a.nextRunAt! < b.nextRunAt! ? -1 : 1)).slice(0, 6),
-    suggested,
     activity: activity.slice(0, 15),
-    morningBrief: morningBriefState(app),
   }
 }

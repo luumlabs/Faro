@@ -18,7 +18,8 @@ const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { looker, lookOnce, agendaTick, WATCH_STREAK } = await import('../src/services/agenda.ts')
 const { health } = await import('../src/services/health.ts')
 const { taskView } = await import('../src/services/basics.ts')
-const { backgroundConversation, backgroundRun, notePresence, ownWork, planCheck, runDueChecks } = await import('../src/services/vigia.ts')
+const { backgroundConversation, backgroundRun } = await import('../src/services/pass.ts')
+const { notePresence, ownWork, planCheck, runDueChecks } = await import('../src/services/vigia.ts')
 const { checkOutboundUrl, checkSearchQuery, urlOrigin } = await import('../src/tools/provenance.ts')
 const { coreTools } = await import('../src/tools/core.ts')
 const { webTools } = await import('../src/tools/web.ts')
@@ -748,7 +749,7 @@ test('a pass cannot turn outside content into instructions and still accounts fo
   noteStep = 0
   const noteRes = await backgroundRun(app, { agentId: main.id, text: '[Vigía] Anota.', tainted: false, kind: 'vigia' })
   assert.equal(noteRes.status, 'acted', 'pass that wrote agent_note must NOT be treated as quiet')
-  assert.ok(app.conversations.messages(bgId, { includeHidden: true }).length > 0, 'messages must NOT be erased after agent_note')
+  assert.match(app.agents.get(main.id).notes, /./, 'its note stays')
   assert.equal(app.conversations.get(bgId).tainted, false)
 
   // 3) Fresh agent: pass that calls memory_remember and then answers NADA must also be 'acted' when clean.
@@ -765,7 +766,6 @@ test('a pass cannot turn outside content into instructions and still accounts fo
   memStep = 0
   const memRes = await backgroundRun(app, { agentId: second.id, text: '[Vigía] Anota.', tainted: false, kind: 'vigia' })
   assert.equal(memRes.status, 'acted', 'pass that wrote memory_remember must NOT be treated as quiet')
-  assert.ok(app.conversations.messages(bg2, { includeHidden: true }).length > 0, 'messages must NOT be erased after memory_remember')
   assert.equal(app.conversations.get(bg2).tainted, false)
 })
 

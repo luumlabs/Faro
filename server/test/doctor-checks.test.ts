@@ -16,6 +16,7 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const V = await import('../src/services/vigia.ts')
+const P = await import('../src/services/pass.ts')
 /** One check as the apps read it, from the list they read (the latest done ones included). */
 const checkOf = (app: Parameters<typeof V.listChecks>[0], id: string) => V.listChecks(app, { all: true }).find((c) => c.id === id)!
 const R = await import('../src/services/rhythm.ts')
@@ -111,7 +112,7 @@ test('a running check past its 15 min lease is freed once and fails the second t
   assert.ok(failed.ranAt)
 
   // Its pass is still queued or running in the agent's background conversation: the doctor waits.
-  V.backgroundConversation(app, agent.id)
+  P.backgroundConversation(app, agent.id)
   stale(2)
   ;(app.runtime as any).isRunning = () => true
   assert.equal(V.sweepCheckLeases(app), 0)

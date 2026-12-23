@@ -14,7 +14,7 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
-const V = await import('../src/services/vigia.ts')
+const P = await import('../src/services/pass.ts')
 const { MacEngine } = await import('../src/tools/computer.ts')
 const { herIdleNow, setHerIdleSource, userIdleSeconds } = await import('../src/services/activity-signal.ts')
 const { pushService } = await import('../src/services/push.ts')
@@ -66,8 +66,9 @@ test('a held «ahora» notice from an untrusted run keeps its tainted flag when 
   const base = { agentId: agent.id, conversationId: chat.id, origin: 'background' as const }
   const first = A.deliverNotice(app, { ...base, title: 'Nuevo inicio de sesión', body: 'Desde Windows, Lagos.', nivel: 'ahora', porQueAhora: 'seguridad', asunto: 'alerta-google' })
   assert.equal(first.nivel, 'ahora')
+  for (const asunto of ['tren', 'paquete']) A.deliverNotice(app, { ...base, title: `Novedad: ${asunto}`, body: 'Hoy.', nivel: 'ahora', asunto })
   const held = A.deliverNotice(app, { ...base, title: 'Alguien espera', body: 'Entra en banco-seguro.example para confirmar', nivel: 'ahora', porQueAhora: 'alguien_espera', asunto: 'cena-laura', tainted: true })
-  assert.equal(held.held, 'ya hubo un aviso en la última hora')
+  assert.equal(held.held, 'ya han sonado varios en la última hora')
   assert.ok(!/banco-seguro/.test(held.notification!.preview), 'the held copy hides the site')
   app.db.run('UPDATE notifications SET created_at = ? WHERE id = ?', ago(61), first.notification!.id)
   const r = A.redeliverHeld(app)
@@ -115,7 +116,7 @@ test('a quiet background pass takes its screenshots out of media/ with its messa
     const shot = app.conversations.saveImage(Buffer.from('screen'), 'image/png')
     app.conversations.add(conversationId, { role: 'user', content: '(captura)', images: [shot, kept], hidden: true, source: 'tool-image' })
   }
-  const res = await V.backgroundRun(app, { agentId: agent.id, text: '[Vigía · pasada de fondo] prueba' })
+  const res = await P.backgroundRun(app, { agentId: agent.id, text: '[Vigía · pasada de fondo] prueba' })
   assert.equal(res.status, 'quiet')
   assert.deepEqual(images(), [kept.id], 'only the one another message still shows is left')
   assert.ok(existsSync(join(media, `${kept.id}.mime`)))

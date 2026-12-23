@@ -2309,6 +2309,18 @@ html.kb-landed .composer-wrap {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* What Faro has found out about it since, and she has not read. */
+.chat-hands small[data-fresh]::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline: 3px 7px;
+  vertical-align: 1px;
+  background: var(--mark-beam);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mark-beam) 16%, transparent);
+}
 
 /* The same anchored popover on a phone, a tablet and the desktop. Keep the active chat in view. */
 .sheet-layer {

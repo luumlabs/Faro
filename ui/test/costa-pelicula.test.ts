@@ -197,7 +197,7 @@ test('the film paints on a canvas, on whole device pixels, and rests when nobody
   // Nothing of the light is computed as a gradient any more: it is all painted.
   assert.doesNotMatch(film, /create(Linear|Radial)Gradient/)
   // Lit until the base is out of reach (on the phone: the link `away`, api/link.ts); turning faster only on a confirmed link.
-  assert.match(read('views/Bitacora.tsx'), /<CoastFilm lit=\{!cut\} working=\{link === 'live' && !cut && runs\.length > 0\} \/>/)
+  assert.match(read('views/Bitacora.tsx'), /<CoastFilm lit=\{!cut\} working=\{link === 'live' && !cut && \(runs\.length > 0 \|\| !!own\)\} \/>/)
   const css = read('styles/bitacora.css')
   assert.match(css, /\.bt-coast \{[^}]*--coast-light: #b0541f;[^}]*color: var\(--ink\);/)
   assert.match(css, /:root\[data-theme='dark'\] \.bt-coast \{ --coast-light: #ffb45c; \}/)

@@ -5,7 +5,7 @@ import { ERASE } from '../services/erase.ts'
 import { id, now, parseJson, UserError } from '../util.ts'
 import { withoutAuthenticationAnswers } from './authentication.ts'
 import { containedIn, detectStoredSecret, quotedFrom, terms } from './memory.ts'
-import { normalize, saysRoot, subjectRoots, wordsOf } from './roots.ts'
+import { normalize, saysMost, saysRoot, subjectRoots, wordsOf } from './roots.ts'
 import { isCategory, sensitiveCategory, sensitiveCues, type SensitiveTopic } from './sensitive.ts'
 import { quote } from './told.ts'
 
@@ -78,7 +78,7 @@ export function resting(m: Pick<Matter, 'newsAt' | 'dueAt'>, at = Date.now()): b
 
 // ── What the model is asked, and what of its answer stands ──
 
-export const MATTER_RULES = `- matters: lo que PERSONA y el agente tienen entre manos y sigue después de esta charla: algo por decidir, una gestión, un encargo a medias, algo que depende de otro. Solo los que empiezan o cambian en este tramo; [] si ninguno. Cada uno:
+export const MATTER_RULES = `- matters: lo que PERSONA y el agente tienen entre manos y sigue después de esta charla: algo por decidir, una gestión, un encargo a medias, algo que depende de otro o que le va a pasar en una fecha (una entrevista, un viaje, un examen). Solo los que empiezan o cambian en este tramo; [] si ninguno. Cada uno:
   · id: el de «Asuntos entre manos» si es uno de esos; null si es nuevo.
   · title: qué es, en 2–7 palabras («Hotel de Lisboa»).
   · state: en qué quedó y qué falta, en una frase con sus datos («Duda entre el Memmo y el Pestana; falta elegir»).
@@ -354,13 +354,15 @@ export class Matters {
     return this.all(agentId).filter((m) => m.status === 'open' || m.newsAt >= since)
   }
 
+  /** What is in hand that these words are about. */
+  about(agentId: string, texts: readonly string[]): Matter[] {
+    const words = wordsOf(texts.join('\n'))
+    return this.open(agentId, { all: true }).filter((m) => saysMost(subjectRoots(m.title), words))
+  }
+
   /** Whether her words are about something in hand: what is shown of it should not wait for more to be said. */
   touched(agentId: string, texts: readonly string[]): boolean {
-    const words = wordsOf(texts.join('\n'))
-    return this.open(agentId, { all: true }).some((m) => {
-      const roots = subjectRoots(m.title)
-      return roots.length > 0 && roots.filter((r) => saysRoot(r, words)).length * 2 >= roots.length
-    })
+    return this.about(agentId, texts).length > 0
   }
 
   /** Keeps what stands of a stretch (planMatters). Returns how many matters it changed. */

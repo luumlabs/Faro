@@ -10,6 +10,7 @@ import { applyCodeWait, type CodeWait } from './codes.ts'
 import type { Agent } from './store.ts'
 import type { ActiveHandoff } from '../../../shared/handoffs.ts'
 import { readNotesMessageId, readProgressNotes, type TaskProgress, type TaskProgressStatus } from '../../../shared/task-progress.ts'
+import { readOwn, type OwnWork } from './own.ts'
 
 const PROGRESS_STATUS = new Set<TaskProgressStatus>(['running', 'paused', 'stopped', 'done', 'failed'])
 
@@ -64,6 +65,7 @@ export const OVERLAID = new Set([
   'run.started',
   'run.finished',
   'task.progress',
+  'own.work',
   'browser.control',
   'browser.status',
   'computer.control',
@@ -88,10 +90,11 @@ export interface Overlaid<A extends { id: string }> {
   codes?: Record<string, CodeWait>
   handoffs?: ActiveHandoff[]
   taskProgress?: Record<string, TaskProgress>
+  own?: OwnWork | null
 }
 
 export function overlayLive<A extends { id: string }>(base: Overlaid<A>, events: readonly any[], plain: (a: any) => A, isBackground: (conversationId: string) => boolean): Overlaid<A> {
-  let { agents, approvals, running, control, macHeld, codes, handoffs, taskProgress } = base
+  let { agents, approvals, running, control, macHeld, codes, handoffs, taskProgress, own } = base
   for (const e of events) {
     switch (e?.type) {
       case 'agent.updated':
@@ -140,6 +143,9 @@ export function overlayLive<A extends { id: string }>(base: Overlaid<A>, events:
           }
         }
         break
+      case 'own.work':
+        if (own !== undefined) own = readOwn(e.work)
+        break
       case 'task.progress':
         if (taskProgress && typeof e.conversationId === 'string' && !isBackground(e.conversationId)) {
           const parsed = readProgress(e.taskProgress)
@@ -178,5 +184,6 @@ export function overlayLive<A extends { id: string }>(base: Overlaid<A>, events:
     ...(codes !== undefined ? { codes } : {}),
     ...(handoffs !== undefined ? { handoffs } : {}),
     ...(taskProgress !== undefined ? { taskProgress } : {}),
+    ...(own !== undefined ? { own } : {}),
   }
 }

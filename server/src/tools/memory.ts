@@ -323,7 +323,7 @@ function daySpan(since?: string, until?: string) {
 const memoryOpen = defineTool<{ ref: string; find?: string; from?: number }>({
   name: 'memory_open',
   group: 'memory',
-  description: 'Lee entero algo de antes por su referencia: un momento de una charla (r123), una conversación (cnv_…), un mensaje o el resultado de una herramienta (msg_…), una decisión (ask_…), algo que hiciste (act_…), un asunto y dónde se habló (mat_…) o un recuerdo y de dónde salió (mem_…).',
+  description: 'Lee entero algo de antes por su referencia: un momento de una charla (r123), una conversación (cnv_…), un mensaje o el resultado de una herramienta (msg_…), una decisión (ask_…), algo que hiciste (act_…), un asunto, dónde se habló y lo que has averiguado de él por tu cuenta (mat_…), algo que vigilas (fol_…) o un recuerdo y de dónde salió (mem_…).',
   parameters: obj({
     ref: str('La referencia, como te la dieron'),
     find: str('En una conversación: solo lo que diga esto, también dentro de los resultados de herramientas'),

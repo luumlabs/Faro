@@ -286,6 +286,16 @@ export function markWoke(db: Db, at: Date) {
   db.setSetting('rhythm.lastWakeAt', at.toISOString())
 }
 
+// ── Her proactivity ──
+
+/** Whether Faro does things by itself: never; it looks and asks; or it plans, looks and tells. */
+export type ProactivityMode = 'off' | 'observe' | 'auto'
+
+export function proactivityMode(db: Pick<Db, 'setting'>): ProactivityMode {
+  const mode = db.setting<string>('proactivity', 'auto')
+  return mode === 'off' || mode === 'auto' ? mode : 'observe'
+}
+
 // ── The vigía's settings (they live with the rhythm in Ajustes) ──────────────────────────────────────────
 
 export interface VigiaConfig {
@@ -329,7 +339,7 @@ export function passesToday(db: Db, at = new Date()) {
   const start = new Date(at)
   start.setHours(0, 0, 0, 0)
   const r = db.get<{ runs: number; notified: number; asked: number; cost: number | null; refused: number }>(
-    "SELECT SUM(CASE WHEN status != 'abandoned' AND kind NOT IN ('more', 'task', 'glance') THEN 1 ELSE 0 END) AS runs, COALESCE(SUM(notified), 0) AS notified, COALESCE(SUM(asked), 0) AS asked, SUM(cost_usd) AS cost, COALESCE(SUM(refused), 0) AS refused FROM background_runs WHERE started_at >= ? AND status != 'skipped'",
+    "SELECT SUM(CASE WHEN status != 'abandoned' AND kind NOT IN ('more', 'task', 'glance', 'horizon') THEN 1 ELSE 0 END) AS runs, COALESCE(SUM(notified), 0) AS notified, COALESCE(SUM(asked), 0) AS asked, SUM(cost_usd) AS cost, COALESCE(SUM(refused), 0) AS refused FROM background_runs WHERE started_at >= ? AND status != 'skipped'",
     start.toISOString(),
   )
   const cap = Number(db.setting<number>('proactivity.dailyUsd', ALONE_DAILY_USD))

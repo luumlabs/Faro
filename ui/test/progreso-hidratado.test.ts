@@ -8,6 +8,7 @@ import * as merging from '../src/api/messages-merge.ts'
 import * as heldSends from '../src/api/held.ts'
 import * as sendLimits from '../src/api/send-limit.ts'
 import * as takes from '../src/components/take.ts'
+import * as own from '../src/api/own.ts'
 import * as overlay from '../src/api/state-overlay.ts'
 import type { TaskProgress } from '../../shared/task-progress.ts'
 
@@ -34,6 +35,7 @@ function openStore(get = async () => ({}), batch = false) {
     './asks': { resetAskSession: noop, onAskEvent: noop, isBackground: (id: string) => id === 'cnv_bg' },
     './browser-control': { applyControl: (c: any) => c, controlFrom: () => ({}) },
     './codes.ts': { applyCodeWait: (c: any) => c, codesFrom: () => ({}) },
+    './own.ts': own,
     './state-overlay.ts': overlay,
     './handoffs.ts': handoffs,
     './platform': { haptic: noop },

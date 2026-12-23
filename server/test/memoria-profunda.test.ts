@@ -267,9 +267,8 @@ test('after forgetting, the text is nowhere but her own chats — every text col
     ts,
     ts,
   )
-  app.db.run("INSERT INTO proactive_decisions (id, agent_id, outcome, title, question, evidence, created_at) VALUES ('pd_1', ?, 'proposed', 'Recordar la metformina', '¿Te aviso de la metformina?', 'tomo metformina cada mañana', ?)", faro.id, ts)
   app.db.run(
-    "INSERT INTO tasks (id, agent_id, title, instructions, schedule, enabled, created_by, created_at, updated_at) VALUES ('tsk_follow', ?, 'Recordarle la metformina', 'Recuérdale tomar la metformina con el desayuno', '{\"type\":\"daily\",\"time\":\"08:00\"}', 1, 'suggested', ?, ?)",
+    "INSERT INTO tasks (id, agent_id, title, instructions, schedule, enabled, created_by, created_at, updated_at) VALUES ('tsk_follow', ?, 'Recordarle la metformina', 'Recuérdale tomar la metformina con el desayuno', '{\"type\":\"daily\",\"time\":\"08:00\"}', 1, 'agent', ?, ?)",
     faro.id,
     ts,
     ts,

@@ -210,10 +210,10 @@ test('the compact activity row gives its secondary copy less weight without shri
 })
 
 test('a step the Mac names by its address is said by its site, wherever it is shown', () => {
-  assert.equal(plainStep('Leer https://www.elfarodelnorte.example/cabo-silleiro?utm_source=x'), 'Leer elfarodelnorte.example')
-  assert.equal(plainStep('Abrir (https://m.example.org/a).'), 'Abrir (example.org).')
-  assert.equal(plainStep('Leer https://es.wikipedia.org/wiki/Faro_(arquitectura)'), 'Leer es.wikipedia.org', 'its own bracket goes with it')
-  assert.equal(plainStep('Leer (https://es.wikipedia.org/wiki/Faro_(arquitectura)).'), 'Leer (es.wikipedia.org).')
-  assert.equal(plainStep('Comparar https://a.example/x y https://www.b.example'), 'Comparar a.example y b.example')
+  assert.equal(plainStep('Leer https://www.elfarodelnorte.example/cabo-silleiro?utm_source=x'), 'Leyendo elfarodelnorte.example')
+  assert.equal(plainStep('Abrir (https://m.example.org/a).'), 'Abriendo (example.org)')
+  assert.equal(plainStep('Leer https://es.wikipedia.org/wiki/Faro_(arquitectura)'), 'Leyendo es.wikipedia.org', 'its own bracket goes with it')
+  assert.equal(plainStep('Leer (https://es.wikipedia.org/wiki/Faro_(arquitectura)).'), 'Leyendo (es.wikipedia.org)')
+  assert.equal(plainStep('Comparar https://a.example/x y https://www.b.example'), 'Comparando a.example y b.example')
   assert.equal(plainStep('Revisando horarios de vuelta'), 'Revisando horarios de vuelta')
 })

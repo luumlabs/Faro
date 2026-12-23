@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Db } from '../src/db.ts'
 import { Notifications, Tasks, type ActivityItem } from '../src/services/basics.ts'
-import { Agenda, agendaTime, Briefs, doneForYou, followupProblem, isMaintenance, localDate, parseEvents, parseReminders, proposeFollowups, shortTopic, type AgendaRead } from '../src/services/today.ts'
+import { Agenda, Briefs, doneForYou, localDate, parseEvents, parseReminders, shortTopic, type AgendaRead } from '../src/services/today.ts'
 import type { App } from '../src/app.ts'
 import { sayIn, setLanguage } from '../src/i18n/index.ts'
 
@@ -26,8 +26,6 @@ function fresh() {
   return { db, app, tasks, cleanup: () => (db.close(), rmSync(dir, { recursive: true, force: true })) }
 }
 
-const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString()
-
 test('brief: normalized, latest of today wins', () => {
   const { db, cleanup } = fresh()
   const briefs = new Briefs(db)
@@ -38,14 +36,10 @@ test('brief: normalized, latest of today wins', () => {
     conversationId: 'cnv_1',
     runId: 'run_morning',
     headline: 'Tres citas y lluvia desde las 17 h',
-    agenda: [{ time: '9:30', title: 'Dentista', where: 'Calle Mayor' }, { time: 'Todo el día', title: 'Cumple de Ana' }, { title: '' }],
     needs_you: ['¿Confirmas la comida con Luis?', '', 'a', 'b', 'c'],
-    proposals: [{ question: '¿Te recuerdo salir 20 min antes?', action: 'Crear recordatorio' }, { question: 'sin acción' }, { question: '¿Otra?', action: 'x' }, { question: '¿Tercera?', action: 'y' }],
   })
   assert.equal(briefs.today()!.id, b.id)
-  assert.deepEqual(b.agenda.map((a) => a.time), ['09:30', 'Todo el día'])
   assert.equal(b.needsYou.length, 3)
-  assert.equal(b.proposals.length, 2)
   // Only the first notice of the run that published it is the brief's own.
   assert.equal(briefs.claimNotice('cnv_other', 'run_morning'), false)
   assert.equal(briefs.claimNotice('cnv_1', 'run_followup'), false)
@@ -66,13 +60,6 @@ test('a superseded or legacy brief cannot turn a later notification into a morni
   assert.equal(briefs.today()!.noticed, false)
 })
 
-test('agenda times: one format', () => {
-  assert.equal(agendaTime('9:05'), '09:05')
-  assert.equal(agendaTime('17h30'), '17:30')
-  assert.equal(agendaTime(new Date(2026, 10, 2, 8, 15).toISOString()), '08:15')
-  assert.equal(agendaTime('Por la tarde'), 'Por la tarde')
-})
-
 test('notifications: 12 alerts a day by default, levels, and an exact number over them', () => {
   const { db, app, cleanup } = fresh()
   const n = app.notifications
@@ -83,32 +70,6 @@ test('notifications: 12 alerts a day by default, levels, and an exact number ove
   assert.equal(n.budget(), 12)
   db.setSetting('attention.maxAlertsPerDay', 7)
   assert.equal(n.budget(), 7)
-  cleanup()
-})
-
-test('proposals: need a question, evidence and benefit; no maintenance; one a day', () => {
-  const good = { rule: 'seguimiento', title: 'Preguntar por la entrevista', question: '¿Te pregunto el jueves cómo te fue en la entrevista?', evidence: 'el jueves tengo una entrevista', benefit: 'Que no se le olvide contarlo', instructions: 'Pregúntale', when: inHours(24) }
-  const personTexts = ['Oye, el jueves tengo una entrevista en Lima']
-  assert.equal(followupProblem(good), undefined)
-  assert.equal(followupProblem({ ...good, evidence: '' }), 'sin evidence')
-  assert.equal(followupProblem({ ...good, question: `¿${'muy '.repeat(30)}larga?` }), 'pregunta demasiado larga')
-  assert.equal(followupProblem({ ...good, question: 'Preguntarle cómo le fue' }), 'no es una pregunta')
-  assert.equal(followupProblem({ ...good, when: inHours(-1) }), 'fecha inválida')
-  assert.equal(followupProblem({ ...good, title: 'Ofrecer limpieza de disco en la Mac' }), 'mantenimiento')
-  for (const t of ['¿Libero espacio en tu disco mañana?', 'Actualizar las apps de la Mac', '¿Reviso tus plugins?', 'Ofrecer ayuda']) assert.ok(isMaintenance(t), t)
-  for (const t of ['¿Te recuerdo la cita con el dentista?', '¿Actualizo tu lista de la compra?', '¿Te pregunto cómo fue la visita al faro?']) assert.ok(!isMaintenance(t), t)
-
-  const { app, tasks, cleanup } = fresh()
-  const bad = { ...good, title: 'Ofrecer limpieza de disco' }
-  assert.equal(proposeFollowups(app, { agentId: 'agt_main', followups: [bad, good, { ...good, title: 'Otra' }], tainted: false, mode: 'observe', personTexts }), 1)
-  const [task] = tasks.list()
-  assert.equal(task!.title, 'Preguntar por la entrevista')
-  assert.equal(task!.question, good.question)
-  assert.equal(task!.createdBy, 'suggested')
-  assert.equal(task!.enabled, false)
-  assert.match(task!.instructions, /Por qué: el jueves tengo una entrevista/)
-  assert.equal(proposeFollowups(app, { agentId: 'agt_main', followups: [good], tainted: false, mode: 'observe', personTexts }), 0)
-  assert.equal(tasks.list().length, 1)
   cleanup()
 })
 

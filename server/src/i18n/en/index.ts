@@ -34,13 +34,13 @@ import notices from './notices.ts'
 import onboarding from './onboarding.ts'
 import googleOauth from './googleOauth.ts'
 import openrouterOauth from './openrouterOauth.ts'
+import ownWork from './ownWork.ts'
 import perms from './perms.ts'
 import plugins from './plugins.ts'
 import policy from './policy.ts'
 import prices from './prices.ts'
 import privacy from './privacy.ts'
 import proactive from './proactive.ts'
-import proactivity from './proactivity.ts'
 import promises from './promises.ts'
 import profiles from './profiles.ts'
 import protonSetup from './protonSetup.ts'
@@ -103,13 +103,13 @@ export default {
   onboarding,
   googleOauth,
   openrouterOauth,
+  ownWork,
   perms,
   plugins,
   policy,
   prices,
   privacy,
   proactive,
-  proactivity,
   profiles,
   promises,
   protonSetup,

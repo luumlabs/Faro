@@ -28,6 +28,10 @@ export interface FaroEvent {
     | 'memory.updated'
     /** What she and Faro have in hand changed (memory/matters.ts). */
     | 'matters.updated'
+    /** What Faro finds out by itself about them changed (memory/folders.ts). */
+    | 'folders.updated'
+    /** What Faro is on by itself, as it begins it and (`work: null`) as it ends (services/pass.ts OwnWork). */
+    | 'own.work'
     | 'task.updated'
     | 'rule.updated'
     | 'notification'

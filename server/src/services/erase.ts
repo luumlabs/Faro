@@ -25,6 +25,7 @@ export const ERASE = {
     unsayMatter(db, id)
     return db.run('DELETE FROM matters WHERE id = ?', id)
   },
+  folders: (db: Base, id: string) => db.run('DELETE FROM folders WHERE id = ?', id),
   tasks: (db: Base, id: string) => db.run('DELETE FROM tasks WHERE id = ?', id),
   standing_instructions: (db: Base, id: string) => db.run('DELETE FROM standing_instructions WHERE id = ?', id),
   rules(db: Base, id: string) {

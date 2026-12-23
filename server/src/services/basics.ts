@@ -148,6 +148,8 @@ export interface Notification {
   items?: DigestItem[]
   /** The reminder the iPhone keeps scheduled for itself that this notice is the real one of (services/notices.ts). */
   standIn?: string
+  /** What it is of, when a look of Faro's round found it: a tap opens what was found (memory/folders.ts). */
+  folder?: string
   createdAt: string
 }
 
@@ -171,12 +173,12 @@ export function alertBudget(db: Db): number {
  * What rang since then on an agent's own initiative: how many, and when the last one did. Not what was held (it did not
  * ring), not a handoff or a system notice («Te toca…», a connection: no triage level), and not what she asked for
  * (her reminders, routines, «avísame si…» and calendar alarms: marked with $.hers from where the turn ran, never from
- * free-text why).
+ * free-text why). With `thread`, only on that subject.
  */
-export function rangSince(db: Db, since: Date): { count: number; last: string | null } {
+export function rangSince(db: Db, since: Date, thread?: string): { count: number; last: string | null } {
   const r = db.get(
-    "SELECT COUNT(*) AS n, MAX(created_at) AS last FROM notifications WHERE alert = 1 AND nivel IS NOT NULL AND kind IN ('notice', 'ask') AND (data IS NULL OR COALESCE(json_extract(data, '$.hers'), 0) = 0) AND created_at >= ?",
-    since.toISOString(),
+    `SELECT COUNT(*) AS n, MAX(created_at) AS last FROM notifications WHERE alert = 1 AND nivel IS NOT NULL AND kind IN ('notice', 'ask') AND (data IS NULL OR COALESCE(json_extract(data, '$.hers'), 0) = 0) AND created_at >= ?${thread === undefined ? '' : ' AND thread = ?'}`,
+    ...(thread === undefined ? [since.toISOString()] : [since.toISOString(), thread]),
   )
   return { count: Number(r?.n ?? 0), last: typeof r?.last === 'string' ? r.last : null }
 }
@@ -238,7 +240,7 @@ const keyedId = (idempotencyKey: string) => `ntf_${sha256(idempotencyKey)}`
 
 function toNotification(r: any): Notification {
   const kind = NOTICE_KINDS.includes(r.kind) ? (r.kind as NoticeKind) : 'notice'
-  const data = parseJson<{ ask?: NoticeAsk; items?: DigestItem[]; held?: string; redelivered?: boolean; standIn?: string }>(r.data, {})
+  const data = parseJson<{ ask?: NoticeAsk; items?: DigestItem[]; held?: string; redelivered?: boolean; standIn?: string; folder?: string }>(r.data, {})
   return {
     id: r.id,
     agentId: r.agent_id,
@@ -260,6 +262,7 @@ function toNotification(r: any): Notification {
     ...(data.ask ? { ask: data.ask } : {}),
     ...(data.items ? { items: data.items } : {}),
     ...(typeof data.standIn === 'string' ? { standIn: data.standIn } : {}),
+    ...(typeof data.folder === 'string' ? { folder: data.folder } : {}),
     createdAt: r.created_at,
   }
 }
@@ -312,6 +315,7 @@ export class Notifications {
     idempotencyKey?: string
     /** The iPhone's scheduled stand-in this notice is the real one of (services/notices.ts reminderStandIn). */
     standIn?: string
+    folder?: string
     /** The conversation whose agent wrote its words, when it is not `conversationId` (a question asked from a pass). */
     from?: string | null
     /** The conversation whose news made a question ring (services/attention.ts ringAsk): the day's count it is counted in. */
@@ -351,16 +355,17 @@ export class Notifications {
       ...(input.ask ? { ask: input.ask } : {}),
       ...(input.items ? { items: input.items } : {}),
       ...(input.standIn ? { standIn: input.standIn } : {}),
+      ...(input.folder ? { folder: input.folder } : {}),
       createdAt: now(),
     }
     // What a held «ahora» needs to ring later: only when it did not ring.
     const retry = input.retry && !alert && n.held ? input.retry : undefined
     // Written by a run that had read something from outside: where, so that a pass quoting its words judges their
-    // addresses in that conversation (services/vigia.ts quotedWords); and whose news made it ring, whose day it spends.
+    // addresses in that conversation (services/pass.ts quotedWords); and whose news made it ring, whose day it spends.
     const written = input.tainted ? { tainted: true, ...(input.from && input.from !== n.conversationId ? { from: input.from } : {}), ...(input.by ? { by: input.by } : {}), ...(input.byClean ? { byClean: true } : {}) } : undefined
     const hers = input.hers ? { hers: true } : undefined
     const deterministic = input.deterministic ? { deterministic: true } : undefined
-    const data = n.ask || n.items || n.held || retry || n.redelivered || n.standIn || written || hers || deterministic ? JSON.stringify({ ask: n.ask, items: n.items, held: n.held ?? undefined, retry, redelivered: n.redelivered || undefined, standIn: n.standIn, ...written, ...hers, ...deterministic }) : null
+    const data = n.ask || n.items || n.held || retry || n.redelivered || n.standIn || n.folder || written || hers || deterministic ? JSON.stringify({ ask: n.ask, items: n.items, held: n.held ?? undefined, retry, redelivered: n.redelivered || undefined, standIn: n.standIn, folder: n.folder, ...written, ...hers, ...deterministic }) : null
     this.db.insert('notifications', {
       id: n.id,
       agent_id: n.agentId,
@@ -584,7 +589,7 @@ export interface Task {
   notifyOnCompletion: boolean
   /** Explicit unconditional reminder; absent on legacy tasks. Does not change their execution. */
   reminder?: boolean
-  createdBy: 'user' | 'agent' | 'suggested'
+  createdBy: 'user' | 'agent'
   /** Created while untrusted content was in context: runs with the same caution. */
   tainted: boolean
   /** Scheduled from an incognito chat: its runs keep nothing (no skills learned from them). */
@@ -594,12 +599,8 @@ export interface Task {
    * by what its runs read. Its runs carry it from their first step.
    */
   bank: number
-  /** For a proposal: how Faro asks the person, in second person ("¿Te pregunto el jueves cómo te fue?"). */
-  question: string | null
   /** Scheduled by one agent for another: the tool groups it may use (scheduler's ∩ worker's). Null = its own. */
   cap: string[] | null
-  /** Proactive work nobody asked for: why it exists (services/proactivity.ts). Null for everything else. */
-  mandate: ProactiveMandate | null
   /**
    * Faro set it by itself, outside a turn of hers (from a routine's run, a pass, work handed on): its notices are
    * Faro's own initiative, never her alarms (isHers). Older tasks did not say: they count as set where she asked.
@@ -611,31 +612,12 @@ export interface Task {
 }
 
 /**
- * Why a proactive task exists, fixed when reflection proposed it (after DeepSeek's dsh-superagent Mandate): the mode
- * and rules it was judged under, the person's literal words and where they were said.
- */
-export interface ProactiveMandate {
-  /** 'auto' scheduled it on its own; 'observe' asked the person first. */
-  mode: 'observe' | 'auto'
-  /** The proactivity rules it matched (ids). */
-  rules: string[]
-  /** The person's literal words that justify it. */
-  evidence: string
-  conversationId: string | null
-  fromSeq: number | null
-  toSeq: number | null
-  /** Version of the mode and rules it was judged under. */
-  policy: string
-  at: string
-}
-
-/**
  * A task she asked for: set in a turn of hers (her chat, her answer to a card; also when that chat had read outside
- * content, which makes it the agent's), or a proposal she accepted. Its reminders are her alarms: they ring at night
- * and run whatever Faro spent by itself. Not one Faro set itself (`own`), nor proactive work with a mandate.
+ * content, which makes it the agent's), or one she said yes to. Its reminders are her alarms: they ring at night and
+ * run whatever Faro spent by itself. Not one Faro set itself (`own`).
  */
-export function isHers(t: { createdBy: Task['createdBy']; mandate: unknown; own: boolean } | undefined): boolean {
-  return !!t && (t.createdBy === 'user' || (t.createdBy === 'agent' && !t.mandate && !t.own))
+export function isHers(t: Pick<Task, 'createdBy' | 'own'> | undefined): boolean {
+  return !!t && (t.createdBy === 'user' || !t.own)
 }
 
 /** Next run strictly after `from`. Days use ISO numbering: 1 = Monday … 7 = Sunday. */
@@ -703,9 +685,7 @@ function toTask(r: any): Task {
     tainted: !!r.tainted,
     incognito: !!r.incognito,
     bank: Number(r.bank ?? 0) || 0,
-    question: r.question ?? null,
     cap: r.cap ? parseJson<string[] | null>(r.cap, null) : null,
-    mandate: r.mandate ? parseJson<ProactiveMandate | null>(r.mandate, null) : null,
     own: !!r.own,
     watch: r.watch ? parseJson<WatchState | null>(r.watch, null) : null,
     createdAt: r.created_at,
@@ -754,7 +734,7 @@ export class Tasks {
     return toTask(r)
   }
 
-  create(input: { agentId: string; title: string; instructions: string; schedule: Schedule; reminder?: boolean; watch?: WatchState; createdBy?: Task['createdBy']; enabled?: boolean; tainted?: boolean; incognito?: boolean; bank?: number; question?: string; cap?: string[] | null; mandate?: ProactiveMandate | null; own?: boolean; conversationId?: string | null; originConversationId?: string | null; notifyOnCompletion?: boolean }): Task {
+  create(input: { agentId: string; title: string; instructions: string; schedule: Schedule; reminder?: boolean; watch?: WatchState; createdBy?: Task['createdBy']; enabled?: boolean; tainted?: boolean; incognito?: boolean; bank?: number; cap?: string[] | null; own?: boolean; conversationId?: string | null; originConversationId?: string | null; notifyOnCompletion?: boolean }): Task {
     const next = nextRun(input.schedule)
     if (!next) throw new UserError(say('basics.noEntendiCuandoEjecutarLa'))
     const ts = now()
@@ -773,15 +753,13 @@ export class Tasks {
         instructions: input.instructions,
         schedule: JSON.stringify(input.schedule),
         next_run_at: next.toISOString(),
-        enabled: (input.enabled ?? createdBy !== 'suggested') ? 1 : 0,
+        enabled: input.enabled === false ? 0 : 1,
         created_by: createdBy,
         reminder: input.reminder === true ? 1 : 0,
         tainted: input.tainted || origin?.tainted || destination?.tainted ? 1 : 0,
         incognito: input.incognito || origin?.incognito || destination?.incognito ? 1 : 0,
         bank: Math.min(2, Math.max(0, Math.trunc(Number(input.bank) || 0), Number(origin?.bank ?? 0), Number(destination?.bank ?? 0))),
-        question: input.question?.slice(0, 120),
         cap: input.cap ? JSON.stringify(input.cap) : null,
-        mandate: input.mandate ? JSON.stringify(input.mandate) : undefined,
         own: input.own ? 1 : 0,
         watch: input.schedule.type === 'watch' && input.schedule.once ? JSON.stringify({ ...input.watch, once: { key: id('watch') } }) : input.watch ? JSON.stringify(input.watch) : undefined,
         conversation_id: destination?.id ?? null,
@@ -790,7 +768,7 @@ export class Tasks {
         created_at: ts,
         updated_at: ts,
       })
-      if (createdBy !== 'suggested' || input.enabled) this.executionConversation(taskId)
+      this.executionConversation(taskId)
     })
     bus.publish({ type: 'task.updated' })
     return this.get(taskId)
@@ -850,7 +828,6 @@ export class Tasks {
         watch: watch === undefined ? undefined : watch === null ? null : JSON.stringify(watch),
         next_run_at: next === undefined ? undefined : (next?.toISOString() ?? null),
         enabled: patch.enabled === undefined ? undefined : patch.enabled ? 1 : 0,
-        created_by: patch.enabled && task.createdBy === 'suggested' ? 'user' : undefined,
         updated_at: now(),
       })
       if (patch.enabled) this.executionConversation(taskId)

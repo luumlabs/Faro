@@ -3,8 +3,6 @@ import type { Agent } from '../agents/agents.ts'
 import { readingOrder, type Conversation, type Message } from '../agents/conversations.ts'
 import type { ReasoningLevel, Usage } from '../providers/types.ts'
 import { localNow, log, now, truncate } from '../util.ts'
-import { declinedProposals, FOLLOWUP_RULES, FOLLOWUP_SHAPE, proposeFollowups } from '../services/today.ts'
-import { applyFollowupUpdates, mentionsPending, proactivityMode, proactivitySection, proactivityVersion, reflectionFollowups } from '../services/proactivity.ts'
 import { containedIn, detectStoredSecret, isTrivial, quotedFrom, terms, type Memory, type RememberInput } from './memory.ts'
 import { withoutAuthenticationAnswers, authenticationSafeMessages, authenticationSafeWindow } from './authentication.ts'
 import { MATTER_RULES, MATTER_SHAPE, mattersSection, planMatters } from './matters.ts'
@@ -30,10 +28,7 @@ import { formatTaskProgressIndex } from '../../../shared/task-progress.ts'
 /*
  * "Dreaming". When a conversation goes quiet, a background pass reads what is new and turns it into memory:
  * facts that carry the person's own words as evidence, what the two have in hand and how it stands
- * (memory/matters.ts), lessons for the agent's notebook, and proactive follow-ups. Proactivity follows DeepSeek's dsh-superagent
- * design (services/proactivity.ts): a follow-up needs a rule the person keeps and her literal words; in observe mode
- * it is a question for her (DeepSeek's observe only records), in auto it is scheduled and checked again before it
- * runs. Pending follow-ups are shown to the next reflections, which drop or move them when she says the plan changed.
+ * (memory/matters.ts), which Faro then looks into by itself (services/round.ts), and lessons for the agent's notebook.
  *
  * Safety: only the person's own words become facts about them. Agents are labelled by name (a delegating
  * agent is never "PERSONA"); a conversation that read untrusted content can only add facts quoted from the
@@ -115,10 +110,9 @@ Además:
 ${MATTER_RULES}
 - used_memories: ids de recuerdos existentes que de verdad sirvieron en este tramo.
 - agent_notes: lecciones de estilo que valen para todo el trabajo del agente con esta persona (tono, extensión, formato general), solo si ella lo pidió o corrigió de forma general. Lo que es de un tipo de tarea concreto (sus pasos, cómo quiere ese resultado) no va aquí: el agente lo guarda en sus habilidades. [] si no.
-${FOLLOWUP_RULES}
 
 Responde SOLO con un objeto JSON con esta forma exacta:
-{"facts":[{"op":"add","target":null,"content":"…","kind":"fact|preference|person|place|goal|routine|instruction|event|health|work","importance":3,"evidence":"…","valid_to":null,"volatility":"stable","subject":null,"sensitive":false,"sensitive_category":null,"scope":"todos"}],${MATTER_SHAPE},"used_memories":[],"agent_notes":[],${FOLLOWUP_SHAPE}}`
+{"facts":[{"op":"add","target":null,"content":"…","kind":"fact|preference|person|place|goal|routine|instruction|event|health|work","importance":3,"evidence":"…","valid_to":null,"volatility":"stable","subject":null,"sensitive":false,"sensitive_category":null,"scope":"todos"}],${MATTER_SHAPE},"used_memories":[],"agent_notes":[]}`
 
 /** Models sometimes wrap JSON in prose or code fences; take the outermost object. */
 export function parseJsonLoose(text: string): any {
@@ -721,24 +715,14 @@ export class Reflection {
     // Acknowledgements need no model call. A meaningful short sentence can teach just as much as a long one,
     // in English or any other language; its length and a Spanish keyword list cannot decide that it is disposable.
     if (!said.trim()) return advance(lastSeq)
-    if (isTrivial(said) && !teaches([said])) {
-      if (proactivityMode(app.db) === 'off') return advance(lastSeq)
-      const pending = reflectionFollowups(app.db, app.tasks.list(agent.id), {
-        agentId: agent.id, conversationId, bank: bankCarried(app.db, conversationId), said,
-      })
-      if (!mentionsPending(said, pending)) return advance(lastSeq)
-    }
+    if (isTrivial(said) && !teaches([said])) return advance(lastSeq)
 
     let learned = 0
-    let suggested = 0
-    let updated = 0
     // Delicate things learned in this pass: the Bitácora row carries their ids (never their words), so Memoria can
     // offer «Aprendí algo delicado · Deshacer» where she already looks, without a notice.
     const sensitiveLearned = new Set<string>()
     /** The memories this pass added or changed: what the Bitácora shows when she asks what was learned. */
     const learnedIds: string[] = []
-    const mode = proactivityMode(app.db)
-    const policy = proactivityVersion(app.db)
     // Whether its title may follow the talk now (agents/titles.ts): this pass reads the chat anyway, so it says so.
     const titleLine = app.titles?.askLine(conversationId) ?? ''
     let moved = false
@@ -756,14 +740,8 @@ export class Reflection {
       const chatBank = bankCarried(app.db, conversationId)
       const here = <T extends { bank?: number | null }>(x: T) => (Number(x.bank) || 0) <= chatBank
       const related = await this.related(personTexts, agent.id, (m) => here(m) && app.memory.mayKnowSensitive(agent, m, !conversation.tainted), !chatBank)
-      // Proactive follow-ups are listed on their own, with ids the model may drop or move.
       const routineBank = (t: { bank: number; conversationId: string | null }) => ({ bank: Math.max(t.bank, bankCarried(app.db, t.conversationId)) })
-      const allTasks = app.tasks.list()
-      const tasks = allTasks.filter((t) => t.enabled && !t.incognito && !t.mandate && here(routineBank(t)))
-      const active = mode !== 'off' && policy === proactivityVersion(app.db)
-      const pending = !active ? [] : reflectionFollowups(app.db, allTasks, {
-        agentId: agent.id, conversationId, bank: chatBank, said: personTexts.join(' '),
-      })
+      const tasks = app.tasks.list().filter((t) => t.enabled && !t.incognito && here(routineBank(t)))
       const hands = this.hands(agent.id, conversation, chunk, tasks.map((t) => t.title))
       const user = [
         `Fecha actual: ${localNow()}`,
@@ -772,8 +750,6 @@ export class Reflection {
         `## Recuerdos existentes relacionados\n${related.map((m) => `[${m.id}] (${m.kind}, ${m.importance}) ${m.content}`).join('\n') || '(ninguno)'}`,
         tasks.length ? `## Tareas ya programadas (no son recuerdos)\n${tasks.slice(0, 20).map((t) => `- ${t.title}`).join('\n')}` : '',
         hands.section,
-        declinedProposals(app, chatBank),
-        proactivitySection(app.db, active ? mode : 'off', pending),
         `## Conversación nueva${conversation.tainted ? ' (leyó contenido no confiable: web, correo o MCP)' : ''}\n${chunk.text}`,
         titleLine,
         'Devuelve el JSON.',
@@ -812,11 +788,6 @@ export class Reflection {
       // the conversation owes a skill review, if none read this far yet.
       if (plan.facts.some((f) => f.op === 'add' && f.hint === 'agente' && ['preference', 'instruction'].includes(f.input.kind ?? ''))) app.skills.lessonFound(conversationId, chunk.toSeq)
       const notInHand = hands.keep(out?.matters, plan.retracted)
-      // The person may have paused or changed proactivity while the model was answering.
-      if (active && policy === proactivityVersion(app.db)) {
-        updated += applyFollowupUpdates(app, { agentId: agent.id, updates: out.followup_updates, personTexts, pending, conversationId })
-        suggested += proposeFollowups(app, { agentId: agent.id, followups: out.followups, tainted: conversation.tainted, mode, personTexts, conversationId, fromSeq: chunk.fromSeq, toSeq: chunk.toSeq })
-      }
       app.db.run('UPDATE conversations SET reflect_failures = 0, reflect_retry_at = NULL WHERE id = ?', conversationId)
       noteReflection(app.db, true)
       advance(chunk.toSeq)
@@ -826,19 +797,12 @@ export class Reflection {
     }
     // Only a yes: the new title is made from her words and Faro's own replies (agents/titles.ts), never from this pass.
     if (moved) await app.titles.moved(conversationId).catch((e) => log.warn('chat title:', e?.message ?? e))
-    if (learned || suggested || updated) {
+    if (learned) {
       app.activity.add(
         agent.id,
         'memory',
-        say('reflect.nameReflexiono', {
-          name: agent.name,
-          what: [
-            ...(learned ? [say('reflect.recuerdos', { n: learned })] : []),
-            ...(suggested ? [say(mode === 'auto' ? 'reflect.seguimientosProgramados' : 'reflect.seguimientosSugeridos', { n: suggested })] : []),
-            ...(updated ? [say('reflect.seguimientosAlDia', { n: updated })] : []),
-          ].join(', '),
-        }),
-        { conversationId, learned, suggested, updated, profile: false, ...(learnedIds.length ? { ids: [...new Set(learnedIds)].slice(0, 40) } : {}), ...(sensitiveLearned.size ? { sensitive: [...sensitiveLearned] } : {}) },
+        say('reflect.nameReflexiono', { name: agent.name, what: say('reflect.recuerdos', { n: learned }) }),
+        { conversationId, learned, profile: false, ...(learnedIds.length ? { ids: [...new Set(learnedIds)].slice(0, 40) } : {}), ...(sensitiveLearned.size ? { sensitive: [...sensitiveLearned] } : {}) },
       )
     }
     if (chunks.length > MAX_CHUNKS_PER_PASS) this.schedule(conversationId, 60_000)

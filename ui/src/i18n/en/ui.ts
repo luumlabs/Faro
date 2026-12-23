@@ -19,7 +19,6 @@ export default {
   sinPendientesBreveBitacora: 'All caught up',
   sinPendientesBitacora: 'Nothing needs your attention right now.',
   pendientesSinConfirmarBitacora: 'Pending items haven’t been checked.',
-  revisionesBitacora: 'Upcoming checks',
   tareasActivasBitacora: { one: '{n:num} active task', other: '{n:num} active tasks' },
   actividadSinConexionBitacora: 'Current activity couldn’t be checked.',
   agendaBitacora: 'Today’s agenda',

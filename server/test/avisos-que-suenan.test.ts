@@ -23,6 +23,7 @@ const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const A = await import('../src/services/attention.ts')
 const R = await import('../src/services/rhythm.ts')
 const V = await import('../src/services/vigia.ts')
+const P = await import('../src/services/pass.ts')
 const { agendaTick } = await import('../src/services/agenda.ts')
 const { fireCalendarAlarms } = await import('../src/services/calendar-alarms.ts')
 const { internalCalendar } = await import('../src/services/internal-calendar.ts')
@@ -77,7 +78,7 @@ function setup() {
   const chat = app.conversations.create(agent.id)
   const ctx = (over: Record<string, unknown> = {}) => ({ app, agent, conversationId: chat.id, runId: 'run_1', signal: new AbortController().signal, depth: 0, tainted: false, background: false, ...over }) as any
   // A pass of the vigía: Faro looking by itself, with nobody in front.
-  const pass = (over: Record<string, unknown> = {}) => ctx({ conversationId: V.backgroundConversation(app, agent.id), background: true, pass: true, alone: 'vigia', ...over })
+  const pass = (over: Record<string, unknown> = {}) => ctx({ conversationId: P.backgroundConversation(app, agent.id), background: true, pass: true, alone: 'vigia', ...over })
   return { app, agent, chat, ctx, pass, cleanup: () => (mock.timers.reset(), app.db.close(), rmSync(dir, { recursive: true, force: true })) }
 }
 
@@ -214,28 +215,29 @@ test('Faro’s own initiative does not pass as hers: a follow-up it scheduled fr
   cleanup()
 })
 
-test('a turn that read outside content cannot ring by itself where it could not before: after another this hour or past her day it waits and is told why, whatever its words say (security too); at night a trip it read about does not wake her', async () => {
+test('a turn that read outside content cannot ring by itself where it could not before: after several this hour or past her day it waits and is told why, whatever its words say (security too); at night a trip it read about does not wake her', async () => {
   const { app, pass, cleanup } = setup()
   quietNow(app, false)
-  app.db.setSetting('attention.maxAlertsPerDay', 2)
+  app.db.setSetting('attention.maxAlertsPerDay', 4)
+  for (const asunto of ['tren', 'paquete']) await tool('notify_user').run({ title: `Novedad: ${asunto}`, body: 'Hoy.', nivel: 'ahora', asunto }, pass())
   const first = await tool('notify_user').run({ title: 'Ya tienes la reserva del dentista', body: 'Martes a las 10:00.', nivel: 'ahora', por_que_ahora: 'Lo esperabas', asunto: 'dentista' }, pass())
   assert.match(first.content, /^Aviso enviado/)
   // An email says it is urgent: the hour holds it, and the agent is told what happened.
   const steered = await tool('notify_user').run({ title: 'Oferta que caduca hoy', body: 'Responde antes de las 18:00.', nivel: 'ahora', por_que_ahora: 'El correo dice que es urgente', asunto: 'oferta' }, pass({ tainted: true }))
-  assert.match(steered.content, /no sonó: ya hubo un aviso en la última hora/)
+  assert.match(steered.content, /no sonó: ya han sonado varios en la última hora/)
   assert.match(steered.content, /leyó contenido de fuera/)
-  assert.match(steered.content, /Hoy han sonado 1 por iniciativa de Faro \(el último a las \d\d:\d\d\)/)
+  assert.match(steered.content, /Hoy han sonado 3 por iniciativa de Faro \(el último a las \d\d:\d\d\)/)
   assert.equal(latest(app).alert, false)
   // What a mail says about her account is the mail's word, not Faro's judgement: the hour holds it as it holds the rest.
   const security = await tool('notify_user').run({ title: 'Cambiaron la contraseña de tu cuenta de Google', body: 'Hace 5 minutos, desde un Windows en Lagos.', nivel: 'ahora', por_que_ahora: 'Si no fuiste tú, alguien tiene tu cuenta', asunto: 'google-cuenta' }, pass({ tainted: true }))
-  assert.match(security.content, /no sonó: ya hubo un aviso en la última hora/)
+  assert.match(security.content, /no sonó: ya han sonado varios en la última hora/)
   assert.equal(latest(app).alert, false)
   // An hour later, within what she chose for the day: it rings, as a normal notice (no word makes it break through a Focus).
   anHourLater(61)
   const again = await tool('notify_user').run({ title: 'Alerta de seguridad: inicio de sesión sospechoso', body: 'Desde un Windows en Lagos.', nivel: 'ahora', por_que_ahora: 'Parece un acceso no autorizado', asunto: 'google-cuenta-2' }, pass({ tainted: true }))
   assert.match(again.content, /^Aviso enviado/)
   assert.equal(latest(app).urgency, 'normal')
-  // An hour later, past what she chose for the day (2): it waits again.
+  // An hour later, past what she chose for the day (4): it waits again.
   anHourLater(61)
   const late = await tool('notify_user').run({ title: 'Otra oferta', body: 'Hasta mañana.', nivel: 'ahora', por_que_ahora: 'El correo insiste', asunto: 'oferta-2' }, pass({ tainted: true }))
   assert.match(late.content, /no sonó: presupuesto de hoy agotado/)
@@ -247,7 +249,7 @@ test('a turn that read outside content cannot ring by itself where it could not 
   cleanup()
 })
 
-test('what she asked to be told spends none of Faro’s hour: after her reminder and her calendar’s alarm, what Faro found in her mail still rings; its next one waits', async () => {
+test('what she asked to be told spends none of Faro’s hour: after her reminder and her calendar’s alarm, what Faro found in her mail still rings; more on the same subject waits', async () => {
   const { app, agent, ctx, pass, cleanup } = setup()
   quietNow(app, false)
   const notify = (title: string, asunto: string, where: unknown) => tool('notify_user').run({ title, body: 'Míralo cuando puedas.', nivel: 'ahora', por_que_ahora: 'Es hoy', asunto }, where)
@@ -255,7 +257,8 @@ test('what she asked to be told spends none of Faro’s hour: after her reminder
   assert.match((await notify('Tu pastilla', 'pastilla', ctx({ conversationId: pill.conversationId, background: true, alone: 'routine' }))).content, /^Aviso enviado\./)
   assert.equal(A.deliverNotice(app, { agentId: null, conversationId: null, title: 'Dentista', body: 'Empieza a las 10:30.', nivel: 'ahora', origin: 'chat', hers: true, deterministic: true }).nivel, 'ahora')
   assert.match((await notify('Cancelaron tu vuelo de las 18:00', 'vuelo', pass({ tainted: true }))).content, /^Aviso enviado\. Con este, hoy han sonado 1 por iniciativa de Faro;/)
-  assert.match((await notify('La aerolínea propone otro vuelo', 'otro-vuelo', pass({ tainted: true }))).content, /no sonó: ya hubo un aviso en la última hora/)
+  assert.match((await notify('La aerolínea propone otro vuelo', 'vuelo', pass({ tainted: true }))).content, /no sonó: acaba de sonar algo de este mismo asunto/)
+  assert.match((await notify('Tu paquete llega hoy', 'paquete', pass({ tainted: true }))).content, /^Aviso enviado/)
   cleanup()
 })
 
@@ -264,7 +267,7 @@ test('night fraud question with urgente_de_noche wakes her with high urgency and
   quietNow(app, true)
   // Daily budget already spent, and another alert already rang within the last hour.
   app.db.setSetting('attention.maxAlertsPerDay', 0)
-  app.notifications.send({ agentId: null, title: 'Aviso previo', body: 'b', urgency: 'high', nivel: 'ahora', kind: 'notice' })
+  for (let i = 0; i < 3; i++) app.notifications.send({ agentId: null, title: `Aviso previo ${i}`, body: 'b', urgency: 'high', nivel: 'ahora', kind: 'notice' })
   const asked = await tool('ask_person').run(
     {
       pregunta: 'Compra de 389 € en AliExpress con tu tarjeta 4417 a las 02:41: ¿la reconoces?',
@@ -303,7 +306,7 @@ test('night fraud question with urgente_de_noche wakes her with high urgency and
     },
     pass({ tainted: true }),
   )
-  assert.match(daytimeAbuse.content, /no avisé ya: ya hubo un aviso en la última hora/)
+  assert.match(daytimeAbuse.content, /no avisé ya: ya han sonado varios en la última hora/)
   cleanup()
 })
 

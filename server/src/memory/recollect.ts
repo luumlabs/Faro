@@ -124,6 +124,7 @@ export async function recollect(app: App, o: RecollectOptions): Promise<Recollec
     ...decisionsAbout(app, o, { roots, weights, span, reader, foldedUntil: scope.foldedUntil }),
     ...actionsAbout(app, o, { roots, weights, span, reader }),
     ...mattersAbout(app, o, { roots, weights, span, reader, foldedUntil: scope.foldedUntil }),
+    ...watchedAbout(app, o, { roots, weights, span }),
   ]
   // Nothing said about it, but when it was («¿qué vimos ayer?»), or a thread to pick up («sigamos con lo del otro chat»).
   if (!found.length) {
@@ -374,10 +375,25 @@ function mattersAbout(app: App, o: RecollectOptions, q: { roots: string[]; weigh
   })
 }
 
+/** Something Faro keeps an eye on by itself (memory/folders.ts). */
+function watchedAbout(app: App, o: RecollectOptions, q: { roots: string[]; weights: Weights; span?: Span }): Candidate[] {
+  if (!q.roots.length || o.only) return []
+  const watched = app.folders.all(o.agentId, 'watch').filter((f) => f.status !== 'no')
+  const found = app.folders.latest(watched.map((f) => f.id))
+  return watched.flatMap((f) => {
+    const last = found.get(f.id)
+    const r = q.weights.of([{ text: f.title }, { text: f.why, weight: 0.7 }, { text: last?.text ?? '', weight: 0.8 }])
+    if (r < (o.search ? FOUND : RELATED)) return []
+    const at = last?.createdAt ?? f.createdAt
+    const mark = [`${quote(f.title)}.`, app.folders.beside(f, { outside: !!o.tainted, bank: o.bank })].filter(Boolean).join(' ')
+    return [{ score: r * freshness(at) * inSpan(at, q.span), at, conversationId: '', tell: () => ({ ref: f.id, mark, bank: last?.bank ?? 0, text: `algo que vigilas por tu cuenta, desde ${agoWords(f.createdAt)} [${f.id}]: ${mark}` }) }]
+  })
+}
+
 function tellMatter(app: App, o: Pick<RecollectOptions, 'agentId' | 'bank' | 'clean' | 'tainted'>, reader: Reader, m: Matter): Told | undefined {
   const room = reader.room(m.conversationId)
   if (!room || m.seq <= room.floor || !app.matters.may(m, o)) return undefined
-  const mark = howItStands(m, !!o.tainted)
+  const mark = [howItStands(m, !!o.tainted), app.folders.beside(app.folders.of(m.id), { outside: !!o.tainted, bank: o.bank })].filter(Boolean).join(' ')
   return { ref: m.id, conversationId: m.conversationId, mark, bank: m.bank, text: `${agoWords(m.newsAt)}, ${reader.where(room, m.newsAt)} [${m.id}]: ${mark}` }
 }
 

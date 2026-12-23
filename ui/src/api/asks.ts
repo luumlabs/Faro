@@ -31,7 +31,6 @@ export const ENDPOINTS = {
   rhythm: '/api/rhythm',
   checks: '/api/checks',
   check: (id: string) => `/api/checks/${encodeURIComponent(id)}`,
-  morningBrief: '/api/morning-brief',
   tasks: '/api/tasks',
   task: (id: string) => `/api/tasks/${encodeURIComponent(id)}`,
 } as const

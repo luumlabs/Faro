@@ -127,7 +127,9 @@ function bitacora(today: unknown, store: Record<string, unknown>, nowMs = Date.p
     '../i18n/index.ts': { t: (k: string, v?: Record<string, unknown>) => (v ? `${k}(${Object.values(v).join('|')})` : k) },
     '../ui/Icon.tsx': { Icon: stub('Icon') },
     '../components/hands.ts': { dueWords: () => undefined, TURN_WORDS: { person: 'ui.teTocaATi' } },
-    '../ui/Hands.tsx': { Hands: stub('Hands') },
+    '../components/own.ts': { ownLine: () => undefined },
+    '../ui/Hands.tsx': { Hands: stub('Hands'), Own: stub('Own'), Watched: stub('Watched') },
+    '../ui/Notebook.tsx': { NotebookLeaf: stub('NotebookLeaf') },
     '../ui/Learned.tsx': { Learned: stub('Learned') },
     '../ui/AskCard.tsx': { AskCard: stub('AskCard') },
     '../ui/Away.tsx': { AwayActions: stub('AwayActions') },
@@ -161,7 +163,9 @@ function bitacoraWith(today: unknown, lines: unknown[], nowMs = Date.parse('2026
     '../i18n/index.ts': { t: (k: string) => k },
     '../ui/Icon.tsx': { Icon: stub('Icon') },
     '../components/hands.ts': { dueWords: () => undefined, TURN_WORDS: { person: 'ui.teTocaATi' } },
-    '../ui/Hands.tsx': { Hands: stub('Hands') },
+    '../components/own.ts': { ownLine: () => undefined },
+    '../ui/Hands.tsx': { Hands: stub('Hands'), Own: stub('Own'), Watched: stub('Watched') },
+    '../ui/Notebook.tsx': { NotebookLeaf: stub('NotebookLeaf') },
     '../ui/Learned.tsx': { Learned: stub('Learned') },
     '../ui/AskCard.tsx': { AskCard: stub('AskCard') },
     '../ui/Notices.tsx': { Standing: () => null, Told: stub('Told') },
@@ -322,13 +326,14 @@ test('a watch waiting between checks opens its own result from the Logbook witho
   ] }
   const view = bitacora(today, {})
   const section = byClass(view.tree, 'bt-live')[0]
-  assert.match(textOf(section), /ui.nadaEntreManos.*Check flights.*Every 10 min/)
-  assert.doesNotMatch(textOf(section), /PRIVATE_FIXTURE/)
+  const watched = (page: typeof view): any[] => all(byClass(page.tree, 'bt-live')[0], (n) => !!n.props?.asked).flatMap((n) => n.props.asked)
+  assert.deepEqual(plain(watched(view).map((w) => [w.id, w.title, w.when])), [['one', 'Check flights', 'Every 10 min']])
+  assert.doesNotMatch(textOf(section), /ui.nadaEntreManos/, 'there is something')
   assert.deepEqual(view.opened, [])
-  byClass(section, 'bt-check')[0].props.onClick()
+  watched(view)[0].open()
   assert.deepEqual(view.opened, ['room'])
-  assert.equal(byClass(bitacora(today, { running: { room: 'a' } }).tree, 'bt-check').length, 0)
-  assert.equal(byClass(bitacora(today, { settings: { paused: true } }).tree, 'bt-check').length, 0)
+  assert.equal(watched(bitacora(today, { running: { room: 'a' } })).length, 0)
+  assert.equal(watched(bitacora(today, { settings: { paused: true } })).length, 0)
 })
 
 test('an empty day distinguishes attention, live tasks and calendar permission', () => {

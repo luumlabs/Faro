@@ -12,7 +12,6 @@ const { App } = await import('../src/app.ts')
 const V = await import('../src/services/vigia.ts')
 const R = await import('../src/services/rhythm.ts')
 const A = await import('../src/services/attention.ts')
-const P = await import('../src/services/proactivity.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { coreTools } = await import('../src/tools/core.ts')
 const { passRefusal } = await import('../src/gate/background.ts')
@@ -181,37 +180,6 @@ test('vigía and direct checks skip the same strict and general expirations', as
   assert.equal(V.runDueChecks(app, at), 0)
   queued[0]!.done!('NADA')
   await pass.run
-})
-
-test('a mandate follows its rule instruction, not the ID; accepted tasks remain the person’s', (t) => {
-  const { app, agent, at } = setup(t)
-  app.db.setSetting('proactivity', 'auto')
-  const make = (createdBy: 'agent' | 'user') => app.tasks.create({ agentId: agent.id, title: 'Preguntar entrevista', instructions: 'Pregúntame cómo fue', schedule: { type: 'once', at: new Date(at.getTime() + 3_600_000).toISOString() }, createdBy, mandate: P.newMandate(app.db, { mode: 'auto', rules: ['seguimiento'], evidence: 'Tengo entrevista mañana' }) })
-  const automatic = make('agent')
-  const accepted = make('user')
-  const original = P.proactivityRules(app.db)
-  app.db.setSetting('proactivity.rules', P.validateRules(original.map((r) => ({ ...r, name: 'Nuevo nombre', instruction: r.id === 'plazo' ? 'Otra regla ajena' : r.instruction })).reverse()))
-  assert.equal(P.reconcileProactive(app), 0)
-  assert.equal(app.tasks.get(automatic.id).enabled, true, 'unrelated rule/labels/order cannot revoke this mandate')
-  app.db.setSetting('proactivity.rules', P.validateRules(original.map((r) => r.id === 'seguimiento' ? { ...r, instruction: 'Solo viajes, no entrevistas' } : r)))
-  assert.equal(P.reconcileProactive(app), 1)
-  assert.throws(() => app.tasks.get(automatic.id), /no encontrada/)
-  assert.equal(app.tasks.get(accepted.id).enabled, true)
-  assert.equal(app.db.get('SELECT outcome FROM proactive_decisions ORDER BY seq DESC LIMIT 1')!.outcome, 'revoked')
-})
-
-test('legacy mandates detect instruction edits and still demote on mode-only changes', (t) => {
-  const { app, agent, at } = setup(t)
-  app.db.setSetting('proactivity', 'auto')
-  const mandate = { ...P.newMandate(app.db, { mode: 'auto', rules: ['seguimiento'], evidence: 'Entrevista' }), policy: P.proactivityVersion(app.db) }
-  const task = app.tasks.create({ agentId: agent.id, title: 'Entrevista', instructions: 'Preguntar', schedule: { type: 'once', at: new Date(at.getTime() + 3_600_000).toISOString() }, createdBy: 'agent', mandate })
-  app.db.setSetting('proactivity', 'observe')
-  assert.deepEqual(P.revalidate(app.db, task), { keep: false, action: 'demote', reason: 'ya no está en automático: primero te lo pregunto' })
-  app.db.setSetting('proactivity', 'auto')
-  app.db.setSetting('proactivity.rules', P.proactivityRules(app.db).map((r) => r.id === 'seguimiento' ? { ...r, instruction: 'Solo viajes' } : r))
-  const verdict = P.revalidate(app.db, task)
-  assert.equal(verdict.keep, false)
-  if (!verdict.keep) assert.equal(verdict.action, 'revoke')
 })
 
 test('independent human reminders coexist; retries with a renamed title keep their original receipt', async (t) => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useReturn } from './front.ts'
 import { afterQuiet, TODAY_QUIET_MS, type Burst } from './quiet.ts'
+import type { Folder, OwnDay } from './own.ts'
 import { api, bump, useStore } from './store.ts'
 import type { Routine } from '../ajustes/concedido.ts'
 
@@ -44,6 +45,8 @@ export interface Hand {
   resting: boolean
   agentId?: string
   conversationId?: string
+  /** What Faro has found out about it by itself, once it has looked. */
+  folder?: Folder
 }
 export interface Today {
   /** `conversationId`: where it was written (the headline opens it: there she reads it whole and answers). */
@@ -57,6 +60,8 @@ export interface Today {
   running: { conversationId: string; agentId?: string; title?: string; incognito?: boolean }[]
   /** What is open between the two, the most pressing first (an older base does not send it). */
   matters?: Hand[]
+  /** What Faro does by itself: how much it looks after, what comes next, what it watches (an older base does not send it). */
+  own?: OwnDay
   /** A preview of upcoming work, already ordered by the base. The UI never
    * needs instructions, the watch command or the text of a result here. */
   upcoming?: (Routine & { conversationId: string | null; originConversationId?: string | null; incognito?: boolean; bank?: number; own?: boolean })[]
@@ -165,7 +170,7 @@ export function useToday() {
   const online = useStore((s) => s.conn === 'online')
   // After a gap the state and the chat on screen are read first (store.ts `syncing`): the day once they are in.
   const quiet = useStore((s) => s.conn === 'online' && !s.syncing)
-  const stamp = useStore((s) => `${s.versions.activity ?? 0}:${s.versions.notifications ?? 0}:${s.versions.health ?? 0}:${s.versions.calendar ?? 0}:${s.versions.conversation ?? 0}:${s.versions.check ?? 0}:${s.versions.matters ?? 0}:${s.approvals.length}:${Object.keys(s.running).length}`)
+  const stamp = useStore((s) => `${s.versions.activity ?? 0}:${s.versions.notifications ?? 0}:${s.versions.health ?? 0}:${s.versions.calendar ?? 0}:${s.versions.conversation ?? 0}:${s.versions.check ?? 0}:${s.versions.matters ?? 0}:${s.versions.folders ?? 0}:${s.approvals.length}:${Object.keys(s.running).length}`)
   const epoch = useStore((s) => s.connectionEpoch)
   const [today, setToday] = useState<Today | null>(null)
   const [failing, setFailing] = useState<HealthPart[]>([])

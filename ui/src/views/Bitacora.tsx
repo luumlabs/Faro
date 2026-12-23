@@ -9,6 +9,7 @@ import { takeBook, useStore, type ActiveHandoff, type TaskProgress } from '../ap
 import { healthHeading, useComing, useToday, type AgendaItem, type DoneItem, type Today } from '../api/today.ts'
 import { plainStep } from '../components/chat/steps.ts'
 import { dueWords, TURN_WORDS } from '../components/hands.ts'
+import { ownLine } from '../components/own.ts'
 import { scheduleWords } from '../ajustes/concedido.ts'
 import { dayDate, dayLines, isTomorrow } from '../components/coming.ts'
 import { CoastFilm } from '../art/CoastFilm.tsx'
@@ -18,8 +19,9 @@ import { keyedApproval } from '../components/approval-model.ts'
 import { clock, dayMonth, inARow, weekday } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
 import { Icon } from '../ui/Icon.tsx'
-import { Hands } from '../ui/Hands.tsx'
+import { Hands, Own, Watched } from '../ui/Hands.tsx'
 import { Learned } from '../ui/Learned.tsx'
+import { NotebookLeaf } from '../ui/Notebook.tsx'
 import { AskCard } from '../ui/AskCard.tsx'
 import { AwayActions } from '../ui/Away.tsx'
 import { Standing, Told } from '../ui/Notices.tsx'
@@ -245,6 +247,7 @@ export function Bitacora() {
   const paused = useStore((s) => !!s.settings?.paused)
   const liveReady = useStore((s) => !!s.ready)
   const taskProgress = useStore((s) => s.taskProgress ?? {})
+  const own = useStore((s) => s.own)
   const handoffs = useStore((s) => (s.handoffs ?? []) as ActiveHandoff[])
   const server = useStore((s) => s.host === 'server')
   const { today, failing, failed, online, retry, putAside, readAt } = useToday()
@@ -263,8 +266,12 @@ export function Bitacora() {
   const [historyPage, setHistoryPage] = useState(0)
   const phone = useBookPhone()
   const panel = phone ? selected : null
+  const active = useContext(ViewActiveContext)
+  /** The thing whose notebook is open. */
+  const [about, setAbout] = useState<string | null>(null)
   // Where a tap asked to go (a notice, a permission's or a question's notification, «Te toca»: api/store.ts
-  // requestBook): on the phone, the section it is in, never its index of sections; and the card it is about, in view.
+  // requestBook): on the phone, the section it is in, never its index of sections; and the card it is about, in view,
+  // or the notebook it is about, open.
   const [spot, setSpot] = useState<{ card?: string } | null>(null)
   useEffect(() => {
     const take = () => {
@@ -272,6 +279,7 @@ export function Bitacora() {
       if (!asked) return
       if (phone) setSelected(asked.panel)
       setSpot({ card: asked.card })
+      setAbout(asked.folder ?? null)
     }
     take()
     window.addEventListener('faro:open-book', take)
@@ -327,17 +335,20 @@ export function Bitacora() {
   const reads = today?.calendarPermission !== 'off'
   const loading = online && !today && !failed
   const current = !cut && !!today && !failed
-  // The agenda already lists reminders and appointments. A watch between
-  // checks has its own destination without pretending it is working now.
-  const checks = current ? (today.upcoming ?? []).filter(task =>
+  // What she asked it to watch, between two looks (the agenda already lists reminders and appointments).
+  const checks = current && !paused ? (today.upcoming ?? []).filter(task =>
     task.enabled && !task.incognito && !task.bank && !task.own && task.conversationId && task.agentId &&
     task.conversationId !== task.originConversationId &&
     (task.schedule.type === 'watch' || task.schedule.type === 'interval') &&
     !(task.conversationId in storeRunning) && !runs.some(run => run.conversationId === task.conversationId)
   ) : []
   const hands = today?.matters ?? []
+  const watched = today?.own?.watched ?? []
   const pressing = current ? hands.filter((h) => !h.resting) : []
   const next = pressing[0]
+  // What Faro does by itself: what it is on, or how much it looks after; and the first thing it has found that she has not read.
+  const line = cut ? undefined : ownLine(own, current && today.own ? { ...today.own, things: today.own.things + checks.length } : undefined, now)
+  const found = current ? [...pressing.map((h) => ({ title: h.title, note: h.folder?.note })), ...watched].find((x) => x.note?.fresh) : undefined
   const margin = current && online && today.margin && Date.parse(today.margin.deadline) > +now ? today.margin : undefined
   const fits = !!margin?.latestStart && Date.parse(margin.latestStart) >= +now
   const marginLine = margin && (fits ? t('ui.inicioLimite', { n: margin.minutes, time: clock(margin.latestStart!) }) : t('ui.sinHueco', { n: margin.minutes }))
@@ -355,17 +366,21 @@ export function Bitacora() {
   const last = current ? today.done[0] : undefined
   const dayState = !current ? undefined : today.agendaPending ? t('ui.mirandoDia') : !reads ? t('ui.sinCalendario')
     : agenda.length ? t('ui.agendaYaPasadaBitacora') : t('ui.diaLibre')
-  const overview: Record<BookPanel, { value?: string; detail?: string; time?: string }> = {
+  const overview: Record<BookPanel, { value?: string; detail?: string; time?: string; fresh?: boolean }> = {
     attention: { value: attention[0] ?? (current ? t('ui.sinPendientesBreveBitacora') : undefined), detail: attention.slice(1).join(' · ') },
     live: {
       value: run ? run.title || t('ui.tareasActivasBitacora', { n: runs.length })
+        : line?.live ? line.says
         : !cut && paused ? t('ajustes.enPausa')
-        : next ? next.title
-        : !cut && (liveReady || current) ? t('ui.nadaEntreManosBreve') : undefined,
+        : (found ?? next)?.title ?? line?.says ?? checks[0]?.title
+        ?? (!cut && (liveReady || current) ? t('ui.nadaEntreManosBreve') : undefined),
       detail: run ? (runs.length > 1 && run.title ? t('ui.tareasActivasBitacora', { n: runs.length }) : run.step)
+        : line?.live ? line.then
         : paused ? undefined
+        : found ? found.note!.text
         : next ? [t(TURN_WORDS[next.turn]), dueWords(next.dueAt, now)?.text, pressing.length > 1 && t('ui.yNMas', { n: pressing.length - 1 })].filter(Boolean).join(' · ')
-        : checks.length ? t('ui.revisionesBitacora') : undefined,
+        : line ? line.then : checks[0] && scheduleWords(checks[0].schedule, now),
+      fresh: !run && !line?.live && !paused && !!found,
     },
     day: { value: margin?.title || event?.title || dayState, detail: marginLine, time: !margin && event ? when(event, now).time : undefined },
     history: { value: last?.text || (current ? t('ui.sinHistorialBreveBitacora') : undefined), time: last ? clock(last.at) : undefined },
@@ -387,7 +402,7 @@ export function Bitacora() {
     if (panel) back()
     else openChat()
     return true
-  }, useContext(ViewActiveContext))
+  }, active)
   const detailFocus = panel ? focusBookPanel : undefined
   const changeAgenda = () => { setDayPage(0); setAgendaExpanded(!agendaExpanded) }
   const agendaToggle = agenda.length > preview.shown.length && (
@@ -408,7 +423,7 @@ export function Bitacora() {
         </header>
       ) : <header className="column bt-mast">
         {/* The lantern is lit until the base is out of reach, and turns faster while Faro works on a confirmed link. */}
-        <CoastFilm lit={!cut} working={link === 'live' && !cut && runs.length > 0} />
+        <CoastFilm lit={!cut} working={link === 'live' && !cut && (runs.length > 0 || !!own)} />
         <div className="bt-mast-copy">
           <p className="bt-date">{weekday(now)}, {dayMonth(now)}</p>
           <h1>{t('ui.bitacora')}</h1>
@@ -431,7 +446,7 @@ export function Bitacora() {
         {phone && !panel && (
           <nav className="bt-index" aria-label={t('ui.seccionesBitacora')}>
             {BOOK_PANELS.map(([id, label, stamp]) => {
-              const { value, detail, time } = overview[id]
+              const { value, detail, time, fresh } = overview[id]
               return (
                 <button key={id} type="button" id={`bt-open-${id}`} className={`bt-index-row bt-overview-${id}`}
                   aria-label={[t(label), time, value || t('ui.estadoSinConfirmarBitacora'), detail].filter(Boolean).join('. ')}
@@ -441,7 +456,7 @@ export function Bitacora() {
                     <span>{t(label)}</span>
                     {time && <span className="bt-overview-time">{time}</span>}
                   </span>
-                  <strong className="bt-overview-value">{value || '—'}</strong>
+                  <strong className="bt-overview-value" data-fresh={fresh || undefined}>{value || '—'}</strong>
                   {detail && <small className="bt-overview-detail">{inARow(detail)}</small>}
                 </button>
               )
@@ -487,7 +502,7 @@ export function Bitacora() {
             <h2 id="bt-live" className="bt-label" tabIndex={panel ? -1 : undefined} ref={detailFocus}>{t('ui.entreManos')}</h2>
             <Standing part="pause" />
             {cut ? <p className="bt-quiet">{t('ui.actividadSinConexionBitacora')}</p>
-              : runs.length > 0 ? (
+              : runs.length > 0 && (
                 <ul className="bt-running">
                   {runs.map((r) => {
                     const words = (
@@ -503,34 +518,25 @@ export function Bitacora() {
                     return (
                       <li key={r.conversationId}>
                         {r.agentId ? (
-                          <button type="button" className="working bt-run-line"
+                          <button type="button" className="bt-run-line"
                             onClick={() => openTarget({ kind: 'conversation', agentId: r.agentId!, conversationId: r.conversationId })}>
                             {words}
                           </button>
-                        ) : <div className="working bt-run-line">{words}</div>}
+                        ) : <div className="bt-run-line">{words}</div>}
                       </li>
                     )
                   })}
                 </ul>
-              ) : !hands.length && (liveReady || today) && <p className="bt-quiet">{t('ui.nadaEntreManos')}</p>}
-            {hands.length > 0 && <Hands list={hands} now={now} />}
-            {!!checks.length && !paused && <>
-              <h3 className="bt-check-heading">{t('ui.revisionesBitacora')}</h3>
-              <ul className="bt-running">
-                {checks.map(task => (
-                  <li key={task.id}>
-                    <button type="button" className="working bt-run-line bt-check"
-                      onClick={() => openTarget({ kind: 'conversation', agentId: task.agentId, conversationId: task.conversationId! })}>
-                      <Icon name="clock" size={14} />
-                      <span className="bt-run-copy">
-                        <span className="bt-run-title">{task.title}</span>
-                        <span className="bt-run-step">{scheduleWords(task.schedule, now)}</span>
-                      </span>
-                      <Icon name="chevron" size={12} className="chev" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              )}
+            {line && <Own line={line} onOpen={setAbout} />}
+            {!cut && !runs.length && !line && !hands.length && !watched.length && !checks.length && (liveReady || today) && <p className="bt-quiet">{t('ui.nadaEntreManos')}</p>}
+            {hands.length > 0 && <Hands list={hands} now={now} onOpen={setAbout} />}
+            {(watched.length > 0 || checks.length > 0) && <>
+              <h3 className="bt-check-heading">{t(hands.length > 0 ? 'cuaderno.tambienVigilo' : 'cuaderno.vigilo')}</h3>
+              <Watched list={watched} now={now} onOpen={setAbout} asked={checks.map((c) => ({
+                id: c.id, title: c.title, when: scheduleWords(c.schedule, now),
+                open: () => openTarget({ kind: 'conversation', agentId: c.agentId, conversationId: c.conversationId! }),
+              }))} />
             </>}
           </section>}
         </div>}
@@ -615,6 +621,10 @@ export function Bitacora() {
           {!phone && <Standing part="offer" />}
         </div>}
       </div>
+      {about && (
+        <NotebookLeaf key={about} about={about} now={now} on={today?.own?.on} onClose={() => setAbout(null)}
+          hand={hands.find((h) => h.id === about || h.folder?.id === about)} watched={watched.find((f) => f.id === about)} />
+      )}
     </div>
   )
 }

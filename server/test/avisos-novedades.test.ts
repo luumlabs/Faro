@@ -16,7 +16,7 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
-const V = await import('../src/services/vigia.ts')
+const P = await import('../src/services/pass.ts')
 const A = await import('../src/services/attention.ts')
 const R = await import('../src/services/rhythm.ts')
 const { coreTools } = await import('../src/tools/core.ts')
@@ -65,7 +65,7 @@ function setup(t: TestContext, hour = 12) {
   })
   const ctx = (over: Record<string, unknown> = {}) => ({ app, agent, conversationId: chat.id, runId: 'run_1', signal: new AbortController().signal, depth: 0, tainted: false, background: false, ...over }) as any
   /** A pass of the vigía: Faro looking by itself. */
-  const pass = (over: Record<string, unknown> = {}) => ctx({ conversationId: V.backgroundConversation(app, agent.id), background: true, pass: true, alone: 'vigia', ...over })
+  const pass = (over: Record<string, unknown> = {}) => ctx({ conversationId: P.backgroundConversation(app, agent.id), background: true, pass: true, alone: 'vigia', ...over })
   /** The run of a routine or watch of hers, in the conversation of its own; by default it read outside content. */
   const routine = (title: string, tainted = true) => {
     const task = app.tasks.create({ agentId: agent.id, title, instructions: `${title}.`, schedule: { type: 'interval', minutes: 30 }, createdBy: 'user' })

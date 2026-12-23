@@ -201,6 +201,53 @@ export const SIDE_TABLES = `
   );
   CREATE INDEX IF NOT EXISTS matters_agent ON matters(agent_id, status, news_at);
   CREATE INDEX IF NOT EXISTS matters_room ON matters(conversation_id);
+  -- What Faro finds out by itself (memory/folders.ts): a folder for each matter in hand, and for tomorrow, what comes in
+  -- and what it keeps an eye on (kind). why, ref: what of hers a watched thing comes from. status: 'rest', she said to
+  -- leave it; 'no', that she does not want it, kept so it is not proposed again. next_at, next_what: when it looks again
+  -- and at what. empty, failures: how many looks in a row found nothing, or could not look. seen_seq: the last note she
+  -- has read.
+  CREATE TABLE IF NOT EXISTS folders (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('matter', 'day', 'inbox', 'watch')),
+    matter_id TEXT UNIQUE REFERENCES matters(id) ON DELETE CASCADE,
+    title TEXT NOT NULL DEFAULT '',
+    why TEXT NOT NULL DEFAULT '',
+    ref TEXT,
+    status TEXT NOT NULL DEFAULT 'on' CHECK(status IN ('on', 'rest', 'no')),
+    next_at TEXT,
+    next_what TEXT NOT NULL DEFAULT '',
+    every INTEGER,
+    last_at TEXT,
+    looks INTEGER NOT NULL DEFAULT 0,
+    empty INTEGER NOT NULL DEFAULT 0,
+    failures INTEGER NOT NULL DEFAULT 0,
+    seen_seq INTEGER NOT NULL DEFAULT 0,
+    cost_usd REAL NOT NULL DEFAULT 0,
+    bank INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    CHECK((kind = 'matter') = (matter_id IS NOT NULL))
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS folders_standing ON folders(agent_id, kind) WHERE kind IN ('day', 'inbox');
+  -- Each thing found, and each thing she asked about it (kind 'asked', with whether Faro had it). ready: what is prepared
+  -- for her, whole. sources: the pages and mails it was read in. told: the notice or the question it was told with.
+  -- conversation_id: the chat she asked it in.
+  CREATE TABLE IF NOT EXISTS folder_notes (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL DEFAULT 'note' CHECK(kind IN ('note', 'asked')),
+    text TEXT NOT NULL,
+    ready TEXT NOT NULL DEFAULT '',
+    sources TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(sources)),
+    told TEXT,
+    had INTEGER,
+    conversation_id TEXT,
+    tainted INTEGER NOT NULL DEFAULT 0,
+    bank INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS folder_notes_folder ON folder_notes(folder_id, seq);
   CREATE TRIGGER IF NOT EXISTS said_ai AFTER INSERT ON messages WHEN ${saidRow('new')} BEGIN
     INSERT INTO said_fts(rowid, content) VALUES (new.seq, new.content);
   END;
@@ -1210,6 +1257,22 @@ export const MIGRATIONS: string[] = [
   // it does not become one: it goes with them.
   `DROP TABLE companion_history;
    DELETE FROM conversations WHERE id GLOB 'cmp_*';`,
+
+  // What Faro proposed after a chat is now what it looks into by itself (services/round.ts). What was still to come is a
+  // look it planned; what nobody had answered goes; what was done stays, as something Faro set itself.
+  `INSERT INTO checks (id, agent_id, conversation_id, due_at, reason, what, private, tainted, status, created_at, bank)
+     SELECT 'chk_' || substr(t.id, 5), t.agent_id,
+       COALESCE(t.origin_conversation_id, (SELECT c.id FROM conversations c WHERE json_valid(t.mandate) AND c.id = json_extract(t.mandate, '$.conversationId'))),
+       t.next_run_at, COALESCE(CASE WHEN json_valid(t.mandate) THEN json_extract(t.mandate, '$.evidence') END, t.title), t.instructions, 1, t.tainted, 'pending', t.created_at, t.bank
+     FROM tasks t WHERE t.mandate IS NOT NULL AND t.created_by = 'agent' AND t.enabled = 1 AND t.next_run_at IS NOT NULL AND t.incognito = 0;
+   DELETE FROM conversations WHERE kind = 'task' AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = conversations.id)
+     AND id IN (SELECT conversation_id FROM tasks WHERE created_by = 'suggested' OR (mandate IS NOT NULL AND created_by = 'agent' AND enabled = 1));
+   DELETE FROM tasks WHERE created_by = 'suggested' OR (mandate IS NOT NULL AND created_by = 'agent' AND enabled = 1);
+   UPDATE tasks SET own = 1 WHERE mandate IS NOT NULL;
+   ALTER TABLE tasks DROP COLUMN mandate;
+   ALTER TABLE tasks DROP COLUMN question;
+   DROP TABLE proactive_decisions;
+   DELETE FROM settings WHERE key IN ('proactivity.rules', 'proposals.lastDay');`,
 ]
 
 /**

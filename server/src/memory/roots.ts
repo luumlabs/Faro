@@ -107,6 +107,9 @@ export function wordsOf(text: string): string[] {
 /** Whether a text says a root: one of its words begins with it, or is a shorter form of it («profe» for «profesor»). */
 export const saysRoot = (r: string, words: readonly string[]): boolean => words.some((w) => w.startsWith(r) || (w.length >= 5 && r.startsWith(w)))
 
+/** Whether a text says at least this part of what another is about. */
+export const saysMost = (roots: readonly string[], words: readonly string[], part = 1 / 2): boolean => roots.length > 0 && roots.filter((r) => saysRoot(r, words)).length >= roots.length * part
+
 /*
  * Two short texts compared with each other (a memory with a question, with another memory, with what she asked to
  * forget) need more than a prefix: «¿dónde vivo?» asks about «vive en Lima», and «trabajo en…» says «trabaja en…». The

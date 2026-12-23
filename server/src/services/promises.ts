@@ -2,7 +2,7 @@ import type { App } from '../app.ts'
 import { say } from '../i18n/index.ts'
 import { momentWords, sha256 } from '../util.ts'
 import { visibleTaskTitle } from './notices.ts'
-import { proactivityMode } from './proactivity.ts'
+import { proactivityMode } from './rhythm.ts'
 import { isUp } from './rhythm.ts'
 import { CHECK_TRIES, SWITCHED_OFF } from './vigia.ts'
 

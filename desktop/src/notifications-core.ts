@@ -21,6 +21,7 @@ export interface Notice {
   alert: boolean
   kind?: string
   thread?: string | null
+  folder?: string
   ask?: { id: string; replyPolicy?: 'text_or_choice' | 'choice_only'; options: { id: string; label: string }[] }
   createdAt?: string
 }

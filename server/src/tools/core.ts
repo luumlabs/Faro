@@ -4,13 +4,14 @@ import { outcomeWords } from '../services/task-outcome.ts'
 import { BUDGET_HELD, describeSchedule, WATCH_MINUTES, type Schedule, type Task } from '../services/basics.ts'
 import { freshLines, linesOf, looker, watchRefused, WATCH_LINES } from '../services/agenda.ts'
 import { Briefs } from '../services/today.ts'
-import { captureNotice, deliverNotice, HOUR_HELD, NIVELES, QUIET_HELD, ringFacts, taskDayCap, weightOf } from '../services/attention.ts'
+import { captureNotice, deliverNotice, HOUR_HELD, HOUR_MOST, NIVELES, QUIET_HELD, ringFacts, SUBJECT_HELD, SUBJECT_MINUTES, taskDayCap, weightOf } from '../services/attention.ts'
 import { ownActivity } from '../services/own-activity.ts'
 import { isQuiet, rhythm } from '../services/rhythm.ts'
 import { MATERIAL_CHANGE, scheduleReceipt } from '../services/routine-receipt.ts'
 import { reminderStandIn, willNotify } from '../services/notices.ts'
 import { source } from '../services/sources.ts'
-import { deliverCheckAlert, followUpClash } from '../services/vigia.ts'
+import { deliverCheckAlert, passIn } from '../services/pass.ts'
+import { followUpClash } from '../services/vigia.ts'
 import { askPerson, askResolve, herTurn, originOf, planCheckTool } from './proactive.ts'
 import { language, say } from '../i18n/index.ts'
 import { currentHumanInstruction } from '../services/payment-trust.ts'
@@ -263,7 +264,7 @@ const taskList = defineTool<{ id?: string; hechas?: boolean }>({
       content: tasks
         .map((t) => {
           const open = told.has(t.id)
-          return `[${t.id}] ${t.enabled ? '●' : '○'} ${open ? t.title : `(${BANK_NOT_YOURS})`} — ${describeSchedule(t.schedule)} — ${agents.get(t.agentId) ?? '?'}${t.createdBy === 'suggested' ? ' (sugerida, inactiva)' : ''} — ${taskState(ctx.app, t, open)}`
+          return `[${t.id}] ${t.enabled ? '●' : '○'} ${open ? t.title : `(${BANK_NOT_YOURS})`} — ${describeSchedule(t.schedule)} — ${agents.get(t.agentId) ?? '?'} — ${taskState(ctx.app, t, open)}`
         })
         .join('\n'),
       bank: Math.max(0, ...told.values()),
@@ -353,9 +354,7 @@ const taskCancel = defineTool<{ id: string; detener?: boolean }>({
 
 type BriefArgs = {
   headline: string
-  agenda?: { time: string; title: string; where?: string }[]
   needs_you?: string[]
-  proposals?: { question: string; action: string }[]
   weather?: string
 }
 
@@ -363,21 +362,11 @@ const briefPublish = defineTool<BriefArgs>({
   name: 'brief_publish',
   group: 'tasks',
   description:
-    'Actualiza la tarjeta «Resumen de la mañana» de la Bitácora con la agenda y las prioridades de hoy. Sustituye el resumen diario anterior.',
+    'Actualiza la tarjeta «Resumen de la mañana» de la Bitácora con lo más importante de hoy. Sustituye el resumen diario anterior.',
   parameters: obj(
     {
       headline: str('Lo más importante del día en una frase, máx. 120 caracteres'),
-      agenda: {
-        type: 'array',
-        description: 'Citas y pendientes de hoy, en orden',
-        items: obj({ time: str('HH:MM (24 h), o "Todo el día"'), title: str('Qué'), where: str('Dónde') }, ['time', 'title']),
-      },
       needs_you: { type: 'array', items: { type: 'string' }, description: 'Hasta 3 cosas que necesitan una respuesta o decisión suya' },
-      proposals: {
-        type: 'array',
-        description: 'Hasta 2 cosas útiles que puedes hacer por ella hoy',
-        items: obj({ question: str('Máx. 90 caracteres ("¿Te recuerdo salir 20 min antes del dentista?")'), action: str('Qué harás si dice que sí, con todo el contexto') }, ['question', 'action']),
-      },
       weather: str('El tiempo de hoy en una línea'),
     },
     ['headline'],
@@ -465,6 +454,7 @@ const notifyUser = defineTool<{ title: string; body: string; nivel?: string; por
       hers,
       until: a.vigente_hasta,
       standIn: standInOf(ctx),
+      folder: ctx.alone === 'look' || ctx.alone === 'check' ? passIn(ctx.app.db, ctx.conversationId)?.folderId : undefined,
     }), (result) => !result.repeatedOf && !!(result.notification || result.mergedInto))
     // Only an actual delivery by this activation can retire its watch. Both writes share a transaction,
     // so a retry after a crash sees its own receipt and cannot send a second notice.
@@ -515,8 +505,8 @@ const notifyUser = defineTool<{ title: string; body: string; nivel?: string; por
         ? ' De noche solo suena lo que ella pidió.'
         : hers && r.held === BUDGET_HELD
           ? ` Este turno leyó contenido de fuera: de cada tarea suya suenan como mucho los que ella eligió al día (${taskDayCap(ctx.app.db)}). Irá en su próximo resumen.`
-          : r.held === HOUR_HELD || r.held === BUDGET_HELD
-            ? ` Este turno leyó contenido de fuera: así suena uno por hora como mucho, y no más de los que ella eligió al día.${hers ? '' : ` ${ringFacts(prior, perDay, false)}`} Sonará solo en cuanto se pueda: no lo repitas.`
+          : r.held === HOUR_HELD || r.held === SUBJECT_HELD || r.held === BUDGET_HELD
+            ? ` Este turno leyó contenido de fuera: así suenan como mucho ${HOUR_MOST} por hora, con ${SUBJECT_MINUTES} minutos entre dos del mismo asunto, y no más de los que ella eligió al día.${hers ? '' : ` ${ringFacts(prior, perDay, false)}`} Sonará solo en cuanto se pueda: no lo repitas.`
             : ''
     return told(`Guardado en su bandeja sin sonar; irá en su próximo resumen${r.held ? ` (no sonó: ${r.held})` : ''}.${why}${night}${replaced}`)
   },

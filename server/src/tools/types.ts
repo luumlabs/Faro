@@ -76,7 +76,7 @@ export interface ToolContext {
    * This turn is part of something Faro started by itself (a routine, a look, what followed one of those), not of a
    * message or a decision of hers: what started it (agents/runtime.ts unattended).
    */
-  alone?: import('../services/vigia.ts').UnattendedKind
+  alone?: import('../services/pass.ts').UnattendedKind
   /** A proactive background pass (the vigía, a check): it only looks (gate/background.ts). */
   pass?: boolean
   /** Tool groups this run may use (a routine's tasks.cap); undefined = the agent's own. */

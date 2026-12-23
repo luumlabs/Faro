@@ -173,8 +173,8 @@ test('«Borrar todo» no arranca un turno nuevo ni avisa por lo que cortó', asy
   await cleanup()
 })
 
-test('una pasada de fondo cortada por su techo de pasos no cuenta como «NADA»: conserva su transcripción y no cierra revisiones', async () => {
-  const { backgroundRun } = await import('../src/services/vigia.ts')
+test('una pasada de fondo cortada por su techo de pasos no cuenta como «NADA» ni cierra revisiones, y tampoco deja su página', async () => {
+  const { backgroundRun } = await import('../src/services/pass.ts')
   const { app, faro, cleanup } = setup()
   script = () => ({ calls: [{ name: 'memory_search', args: { query: 'x' } }] })
   const res = await backgroundRun(app, { agentId: faro.id, text: '[Vigía · pasada de fondo] mira', kind: 'vigia' })
@@ -185,7 +185,7 @@ test('una pasada de fondo cortada por su techo de pasos no cuenta como «NADA»:
   const { health } = await import('../src/services/health.ts')
   assert.equal(health(app.db).state('background'), 'ok')
   const conv = app.db.get<{ id: string }>("SELECT id FROM conversations WHERE agent_id = ? AND kind != 'chat'", faro.id)
-  assert.ok(app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?', conv!.id)!.n > 0, 'its messages are kept')
+  assert.equal(app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?', conv!.id)!.n, 0, 'its page is clean')
   // A pass that does answer «NADA» is still quiet.
   script = () => ({ text: 'NADA' })
   assert.equal((await backgroundRun(app, { agentId: faro.id, text: '[Vigía · pasada de fondo] mira', kind: 'vigia' })).status, 'quiet')
@@ -194,6 +194,7 @@ test('una pasada de fondo cortada por su techo de pasos no cuenta como «NADA»:
 
 test('a pass its step ceiling cut after it told her and planned a check, as its closing warning asks, ends acted: a check of its own is done with what it told, and the vigía reads its window again later (R4-PASS)', async () => {
   const V = await import('../src/services/vigia.ts')
+  const P = await import('../src/services/pass.ts')
   const R = await import('../src/services/rhythm.ts')
   const { app, faro, mk, cleanup } = setup()
   // memory_search until the closing warning, then notify_user, then plan_check: its last two steps both call tools.
@@ -205,14 +206,14 @@ test('a pass its step ceiling cut after it told her and planned a check, as its 
   const notices = () => app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM notifications')!.n
 
   // A pass on its own.
-  const res = await V.backgroundRun(app, { agentId: faro.id, text: '[Vigía · pasada de fondo] mira', kind: 'vigia' })
+  const res = await P.backgroundRun(app, { agentId: faro.id, text: '[Vigía · pasada de fondo] mira', kind: 'vigia' })
   assert.equal(res.status, 'acted')
   assert.equal(res.notified, 1)
   const row = app.db.get<{ status: string; notified: number }>('SELECT status, notified FROM background_runs ORDER BY started_at DESC LIMIT 1')!
   assert.equal(row.status, 'acted')
   assert.equal(row.notified, 1)
   const conv = app.db.get<{ id: string }>("SELECT id FROM conversations WHERE agent_id = ? AND kind != 'chat'", faro.id)!
-  assert.ok(app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?', conv.id)!.n > 0, 'its transcript is kept')
+  assert.equal(app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?', conv.id)!.n, 0, 'its page is clean')
 
   // A planned check (another agent, so its conversation starts empty): done, with the notice it gave, not retried.
   const worker = mk('research')
@@ -247,7 +248,7 @@ test('a pass its step ceiling cut after it told her and planned a check, as its 
   // Only planning the next look, the warning's other way out, is also what it was asked to do.
   app.db.run('DELETE FROM messages WHERE conversation_id = ?', conv.id)
   script = (req) => ({ calls: [!warned(req) ? { name: 'memory_search', args: { query: 'correo' } } : { name: 'plan_check', args: { en_minutos: 90, motivo: 'Por si llega', que_mirar: 'Si llegó el paquete' } }] })
-  const planned = await V.backgroundRun(app, { agentId: faro.id, text: '[Vigía · pasada de fondo] mira', kind: 'vigia' })
+  const planned = await P.backgroundRun(app, { agentId: faro.id, text: '[Vigía · pasada de fondo] mira', kind: 'vigia' })
   assert.equal(planned.status, 'acted')
   assert.equal(planned.notified, 0)
   await cleanup()

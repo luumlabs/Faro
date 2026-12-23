@@ -4,10 +4,11 @@ import { storedRefs } from '../services/refs.ts'
 import { calendarCivilFormatter } from '../services/calendar.ts'
 import { internalCalendar } from '../services/internal-calendar.ts'
 import { isHers } from '../services/basics.ts'
-import { assertSafeAsk, createAsk, NIGHT_REASONS, resolveAsk, weightOf, type Origin } from '../services/attention.ts'
+import { assertSafeAsk, createAsk, NIGHT_REASONS, resolveAsk, RINGS_LATER, weightOf, type Origin } from '../services/attention.ts'
 import { ownActivity } from '../services/own-activity.ts'
 import { checkRoutine, recordProposal, ROUTINE_CHOICES } from '../services/automations.ts'
-import { cancelCheck, deliverCheckAlert, everyWords, isBackgroundConversation, isHerLook, ownAgenda, planCheck, wakesBy } from '../services/vigia.ts'
+import { deliverCheckAlert, isBackgroundConversation, passIn } from '../services/pass.ts'
+import { cancelCheck, everyWords, ownAgenda, planCheck, wakesBy } from '../services/vigia.ts'
 import { ownPace, repeatCost } from '../services/own-pace.ts'
 import { lastPresence, validTime } from '../services/rhythm.ts'
 import { id, sha256 } from '../util.ts'
@@ -28,8 +29,7 @@ const clip = (text: unknown, max = 90) => {
 
 /**
  * The routine a task conversation runs, when it is hers (she set it, accepted it, or asked an agent to schedule it in
- * her chat): its reminders are her alarms. One Faro scheduled on its own initiative (a proactive mandate, a suggestion,
- * one set from a routine's run or a pass) is not.
+ * her chat): its reminders are her alarms. One Faro set itself, from a routine's run or a pass, is not.
  */
 export function herRoutine(ctx: Pick<ToolContext, 'app' | 'conversationId'> & Partial<Pick<ToolContext, 'alone'>>): boolean {
   const db = ctx.app.db
@@ -40,9 +40,8 @@ export function herRoutine(ctx: Pick<ToolContext, 'app' | 'conversationId'> & Pa
   // unattended work (a resumed one alone:'more', vigía pass, check).
   if (ctx.alone && ctx.alone !== 'routine') return false
   if (originOf(ctx) !== 'task') return false
-  type Row = { created_by: 'user' | 'agent' | 'suggested'; mandate: string | null; own: number }
-  const task = db.get<Row>('SELECT created_by, mandate, own FROM tasks WHERE conversation_id = ? ORDER BY updated_at DESC LIMIT 1', ctx.conversationId)
-  return !!task && isHers({ createdBy: task.created_by, mandate: task.mandate, own: !!task.own })
+  const task = db.get<{ created_by: 'user' | 'agent'; own: number }>('SELECT created_by, own FROM tasks WHERE conversation_id = ? ORDER BY updated_at DESC LIMIT 1', ctx.conversationId)
+  return !!task && isHers({ createdBy: task.created_by, own: !!task.own })
 }
 
 /**
@@ -53,7 +52,7 @@ export function herRoutine(ctx: Pick<ToolContext, 'app' | 'conversationId'> & Pa
  */
 export function herTurn(ctx: Pick<ToolContext, 'app' | 'conversationId' | 'depth'> & Partial<Pick<ToolContext, 'background' | 'pass' | 'alone'>>): boolean {
   if (ctx.depth > 0) return false
-  if (ctx.pass) return isHerLook(ctx.app.db, ctx.conversationId)
+  if (ctx.pass) return !!passIn(ctx.app.db, ctx.conversationId)?.hers
   if (ctx.background || ctx.alone || ctx.app.runtime?.routineIn?.(ctx.conversationId)) return herRoutine(ctx)
   return originOf(ctx) === 'chat'
 }
@@ -187,7 +186,7 @@ export const askPerson = defineTool<AskArgs>({
     if (made.delivered === 'ahora') return told(`Pregunta enviada ya a sus dispositivos (${made.ask.id}) con ${labels} y «Más tarde». Termina tu turno; su respuesta te llegará en un turno nuevo.`)
     // Held at night although it asked to wake her: the question did not bear it out (attention.ts nightJustified).
     if (made.nightHeld) return told(`Pregunta guardada para su despertar (${made.ask.id}), con sus botones en el aviso del resumen; no la desperté: ${made.nightHeld}. No la repitas. Su respuesta te llegará en un turno nuevo.`)
-    const later = made.held === 'horas tranquilas' || made.held === 'ya hubo un aviso en la última hora' || made.held === 'presupuesto de hoy agotado' ? ' Sonará sola en cuanto se pueda; no la repitas.' : ''
+    const later = made.held && RINGS_LATER.includes(made.held) ? ' Sonará sola en cuanto se pueda; no la repitas.' : ''
     return told(`Pregunta guardada para su próximo resumen (${made.ask.id})${made.held ? `; no avisé ya: ${made.held}` : ''}.${later} Su respuesta te llegará en un turno nuevo.`)
   },
 })

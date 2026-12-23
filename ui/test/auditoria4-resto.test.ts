@@ -94,6 +94,7 @@ test('the real Bitacora component derives labels from its minute clock', () => {
     '../api/notifications.ts': { useTold: () => [] },
     '../components/approval-model.ts': { keyedApproval: () => [] },
     '../components/coming.ts': coming,
+    '../components/own.ts': { ownLine: () => undefined },
     '../fmt.ts': { clock: () => '', dayMonth: (date: Date) => { dates.push(date.getDate()); return '' }, weekday: () => '' },
     '../i18n/index.ts': { t: (k: string) => k },
   }).Bitacora

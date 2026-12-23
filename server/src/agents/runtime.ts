@@ -40,7 +40,8 @@ import type { Memory } from '../memory/memory.ts'
 import { isMoney, type Action } from '../gate/policy.ts'
 import type { Approval, AskInput } from '../gate/approvals.ts'
 import { passRefusal } from '../gate/background.ts'
-import { noNewsResult, ownWork, PASS_CEILING, passStats, reminderClash, runMark, turnNotes, type UnattendedKind } from '../services/vigia.ts'
+import { noNewsResult, PASS_CEILING, passStats, runMark, type UnattendedKind } from '../services/pass.ts'
+import { ownWork, reminderClash, turnNotes } from '../services/vigia.ts'
 import { followUpDone, leftHalfway, waitsOnHer } from '../services/notices.ts'
 import { owedNews } from '../services/agenda.ts'
 import { bus } from '../bus.ts'
@@ -423,6 +424,8 @@ interface RunOptions {
    * it is never told from where the turn runs.
    */
   alone?: UnattendedKind
+  /** The words her memory is asked with, when its order is not what it is about (a pass). */
+  recall?: string
   /** A long task's continuation after the step ceiling (MAX_ROUNDS). */
   round?: number
   /** The steps this work took in its earlier rounds, when they were not all whole (one ended to give way at a pause). */
@@ -480,6 +483,8 @@ export interface QueueItem {
   checkIds?: string[]
   /** Its turn is about to begin (after everything queued before it ended): a pass counts what it did from here. */
   started?: () => void
+  /** It begins a step, by the title she would read of it: a pass keeps no progress of its own, and says what it is at. */
+  step?: (title: string) => void
   /**
    * Its turn reached the step ceiling and goes on in a turn of its own, which took `done`, `fail` and `skip` with it:
    * whoever waits for this work (a routine's last result) hears once, when it really ends.
@@ -565,8 +570,8 @@ const describesScreen = (tool: Tool) => tool.name !== 'payment_trust' && tool.na
 const onMac = (tool: Pick<Tool, 'name'>) => tool.name.startsWith('mac_')
 
 function routineRef(task: Task) {
-  const { id, instructions, schedule, cap, agentId, createdBy, own, tainted, mandate } = task
-  return { id, revision: sha256(stableJson({ instructions, schedule, cap, agentId, createdBy, own, tainted, mandate })) }
+  const { id, instructions, schedule, cap, agentId, createdBy, own, tainted } = task
+  return { id, revision: sha256(stableJson({ instructions, schedule, cap, agentId, createdBy, own, tainted })) }
 }
 
 /** Opening an app and observing it have the same scope as observing a web page. The
@@ -1840,7 +1845,7 @@ export class Runtime {
   /**
    * The ledger of what Faro does without her (background_runs): one row for every turn that is part of something
    * Faro started by itself. What it was, how long, how many steps, what it cost and whether it told or asked her
-   * anything; never what it said. Until then only passes were written down (services/vigia.ts backgroundRun, which
+   * anything; never what it said. Until then only passes were written down (services/pass.ts backgroundRun, which
    * still writes its own), and what else Faro spent by itself was in no count at all.
    *
    * Whoever starts such work says what it is (`opts.alone`: a routine, the morning summary, work handed to another
@@ -1853,7 +1858,7 @@ export class Runtime {
    */
   private unattended(conversationId: string, item: QueueItem): ((status: 'acted' | 'failed' | 'stopped' | 'abandoned') => void) | undefined {
     const kind = item.kind === 'person' ? undefined : item.opts.alone
-    // A pass of the vigía or of a planned check writes its own row (services/vigia.ts backgroundRun).
+    // A pass writes its own row (services/pass.ts backgroundRun).
     if (!kind || kind === 'vigia' || kind === 'check') return undefined
     const db = this.app.db
     try {
@@ -1865,7 +1870,7 @@ export class Runtime {
       return (status) => {
         if (closed) return
         try {
-          const { told: _told, ...stats } = passStats(db, conversationId, mark)
+          const { told: _told, kept: _kept, ...stats } = passStats(db, conversationId, mark)
           db.update('background_runs', runId, { status, ended_at: new Date().toISOString(), ...stats })
           closed = true
         } catch (e: any) {
@@ -1954,7 +1959,7 @@ export class Runtime {
     // conversation before that, is tainted from its first step too, before her memory is recalled.
     if (openedList.some((m) => !!m.files?.length || refsTaint(storedRefs(m.meta)))) opts.tainted = true
     const fromSeq = Math.max(...openedList.map((m) => Math.max(m.seq, typeof m.meta?.readAfter === 'number' ? m.meta.readAfter : 0)))
-    const recallQuery = inputs.map((i) => i.text.trim()).filter(Boolean).join('\n')
+    const recallQuery = opts.recall ?? inputs.map((i) => i.text.trim()).filter(Boolean).join('\n')
     // She asks to forget something delicate she told: done here, in code, before her memory or the model are read
     // (memory/memory.ts forgetAsked); the agent is told what was done and what not to do.
     let forgot: ReturnType<typeof app.memory.forgetAsked>
@@ -2502,7 +2507,9 @@ export class Runtime {
         if (!again && step === maxSteps - 2 && !goesOn)
           app.conversations.add(conversationId, {
             role: 'user',
-            content: opts.pass
+            content: opts.alone === 'look'
+              ? '(Te quedan dos pasos en esta pasada: cierra ahora con tu apunte, con lo que ya sabes: APUNTE, LISTO, VOLVER, MIRAR. Lo que ella deba saber ya, antes, con notify_user o ask_person.)'
+              : opts.pass
               ? '(Te quedan dos pasos en esta pasada: termina ahora. Lo que ella deba saber, notify_user o ask_person; si hace falta seguir mirando, apúntate un plan_check. Si no hay nada, responde NADA.)'
               : '(Te quedan dos pasos en este turno: termina ahora con un resumen breve de lo que hiciste y lo que falta. Si queda trabajo, dilo: tu persona te dirá «sigue» y continuarás aquí mismo.)',
             source: 'continue',
@@ -3001,7 +3008,7 @@ export class Runtime {
                 syncProgress()
               },
             }
-          : undefined
+          : currentItem?.step && { onStart: (title) => currentItem.step!(clip(title, 120)), onEnd: () => {} }
         // A model can ask for several independent charts at once. Give every call in that batch its result,
         // then count one rejected attempt only if it showed nothing. An unrelated tool does not spend a retry.
         let visualRejected = false
@@ -3303,7 +3310,7 @@ export class Runtime {
   private routineAssignment(taskId: string, ctx: ToolContext, tool: Tool, args: any, action: Action): string | undefined {
     if (!ctx.background || !ctx.alone || ctx.pass || ctx.depth !== 0 || action.tier !== 2) return
     const task = this.app.tasks.find(taskId)
-    if (!task?.enabled || task.mandate || task.agentId !== ctx.agent.id || task.conversationId !== ctx.conversationId ||
+    if (!task?.enabled || task.agentId !== ctx.agent.id || task.conversationId !== ctx.conversationId ||
         (task.cap && !task.cap.includes(tool.group)) || (ctx.cap && !ctx.cap.includes(tool.group))) return
     const ref = routineRef(task)
     if (ctx.routineRef && (ctx.routineRef.id !== ref.id || ctx.routineRef.revision !== ref.revision)) return
@@ -4456,9 +4463,8 @@ export class Runtime {
             if (!once) safely(() => (unheard ? news?.failed?.() : news?.taken?.()))
             if (checkFirst) safely(() => this.checkedFirst(task.id))
             // The promised notice opens this task's conversation, wherever she is talking.
-            // Work nobody asked for (a mandate) speaks by the rules of its own (services/proactivity.ts).
             const quietReview = complete && !task.reminder && noNewsResult(result)
-            if (complete && !once && task.notifyOnCompletion && !task.mandate && !task.incognito && !quietReview) safely(() => followUpDone(app, conversation.id, task.agentId, began, task.id))
+            if (complete && !once && task.notifyOnCompletion && !task.incognito && !quietReview) safely(() => followUpDone(app, conversation.id, task.agentId, began, task.id))
             // Repeated empty checks do not bury the last useful update in the task timeline.
             if (quietReview && linked && task.schedule.type !== 'once') safely(() => app.conversations.hideRun(conversation.id, from))
           } finally {
@@ -4515,8 +4521,6 @@ export class Runtime {
           }
         },
       }
-      // Reassert this after restoring an interrupted run, including saved rounds from older builds.
-      if (task.mandate && task.createdBy === 'agent') item.opts = { ...item.opts, pass: true, background: true }
       this.enqueue(conversation.id, item)
     })
   }
@@ -5078,7 +5082,7 @@ export class Runtime {
   }
 }
 
-/** A background pass that reached its step ceiling while still working (not an answer: services/vigia.ts backgroundRun). */
+/** A background pass that reached its step ceiling while still working (not an answer: services/pass.ts backgroundRun). */
 class PassCeiling extends Error {
   readonly code = PASS_CEILING
   constructor(steps: number) {

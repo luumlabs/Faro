@@ -484,7 +484,7 @@ export class Policy {
        FROM tasks t JOIN conversations r ON r.id = t.conversation_id AND r.agent_id = t.agent_id
        JOIN messages m ON m.conversation_id = t.origin_conversation_id
        WHERE t.conversation_id = ? AND t.agent_id = ? AND t.origin_conversation_id = ?
-         AND r.kind = 'task' AND r.incognito = 0 AND t.incognito = 0 AND t.own = 0 AND t.mandate IS NULL
+         AND r.kind = 'task' AND r.incognito = 0 AND t.incognito = 0 AND t.own = 0
          AND t.created_by = 'user' AND m.id = ? AND m.role = 'user' AND m.hidden = 0 AND m.source IN ('mac', 'iphone')`,
       room, agentId, order.conversationId, order.requestId)
     if (!row || (routineId !== undefined && row.id !== routineId)) return false

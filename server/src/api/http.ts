@@ -41,6 +41,8 @@ import { guestDesktopRoutes } from './guest-desktop.ts'
 import { CATEGORIES } from '../gate/policy.ts'
 import { matterView } from '../memory/matters.ts'
 import { taskView } from '../services/basics.ts'
+import { lookFromNotebook, notebook, tellNotebook } from '../services/own-work.ts'
+import { ownWorkNow } from '../services/pass.ts'
 import { comingView, inHand, learnedIn, todayView } from '../services/today.ts'
 import { answerAsk, assertSafeAskChatReply, getAsk, laterAsk, listAsks } from '../services/attention.ts'
 import { withChoiceState } from '../tools/visuals.ts'
@@ -251,6 +253,8 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     // Which agent each running conversation belongs to, so a reconnecting app shows who is working, and since when.
     runningAgents: app.runtime.runningAgents(),
     runStarts: app.runtime.runStarts(),
+    // What Faro is on by itself, which is no conversation of hers (services/pass.ts).
+    own: ownWorkNow(app) ?? null,
     unread: app.notifications.unread(),
     // Who runs this base: the Mac app, or Faro Server on its own, with no browser and no Mac to drive (App.host).
     host: app.host,
@@ -319,6 +323,12 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // One of the things in hand, from where she sees them: done, open again, somebody else's move, another date.
   on('POST', '/api/matters/:id', ({ params, body }) =>
     matterView(app.matters.set(params.id!, { ...(body.status !== undefined ? { status: body.status } : {}), ...(body.turn !== undefined ? { turn: body.turn } : {}), ...(body.dueAt !== undefined ? { dueAt: body.dueAt } : {}) })))
+
+  // What Faro found out by itself of one thing (services/own-work.ts), by the name of the thing in hand or of its folder;
+  // how far she has read, and whether it goes on with it; and a look at it now.
+  on('GET', '/api/folders/:ref', ({ params }) => notebook(app, params.ref!))
+  on('POST', '/api/folders/:ref', ({ params, body }) => tellNotebook(app, params.ref!, body ?? {}))
+  on('POST', '/api/folders/:ref/look', ({ params }) => lookFromNotebook(app, params.ref!))
 
   // The person agreed to show their agenda in Hoy (this read is what makes macOS ask once).
   on('POST', '/api/today/calendar', ({ who }) => {

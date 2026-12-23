@@ -1578,7 +1578,7 @@ function workUpload(ctx: ToolContext, paths: string[], page: Described): string 
   const task = ref && ctx.app.runtime.routineIn(ctx.conversationId) === ref.id ? ctx.app.tasks.find(ref.id) : undefined
   // The runtime checks revision, capability and owner again before and after sealing.
   if (!order && (!task?.enabled || task.agentId !== ctx.agent.id || task.conversationId !== ctx.conversationId ||
-      task.mandate || task.own || !isHers(task))) return
+      task.own || !isHers(task))) return
   const since = Date.parse(order?.createdAt ?? task!.createdAt)
   if (!Number.isFinite(since)) return
   const results = order?.meta?.selectedFiles

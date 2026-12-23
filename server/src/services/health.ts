@@ -33,7 +33,7 @@ import { log, now } from '../util.ts'
  *       push                 Apple's answer to the last push       refreshHealth, here
  *       tailnet              the private network                   noteTailnet (the Mac app reports it)
  *       tailnet-key          its last day there, once it is near   noteTailnet
- *       background           the vigía and the other passes        services/vigia.ts (backgroundRun)
+ *       background           the vigía and the other passes        services/pass.ts (backgroundRun)
  *       mail, calendar, watch:<task>  what Faro looks at by itself  services/sources.ts (looked)
  *       reflection           memory's reflection                   memory/reflect.ts
  *       embeddings           search by meaning: paused, or none    providers/embed-pause.ts (noteEmbeddings…)
@@ -342,7 +342,7 @@ const connectorFailures = new WeakMap<Db, Map<string, WeakRef<object>>>()
 // ── Background passes and reflection ──
 
 /**
- * How a background pass ended (services/vigia.ts backgroundRun). A skipped pass, or one cut by her pause, says nothing;
+ * How a background pass ended (services/pass.ts backgroundRun). A skipped pass, or one cut by her pause, says nothing;
  * one its step ceiling cut (incomplete) ran as it should.
  */
 export function noteBackgroundPass(db: Db, status: 'quiet' | 'acted' | 'failed' | 'skipped' | 'incomplete') {

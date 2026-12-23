@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import type { App } from '../app.ts'
 import { isHers, newsTaken, nextRun, WATCH_MINUTES, WATCH_SEEN, type Task, type TaskNews, type WatchState } from './basics.ts'
 import { fireCalendarAlarms } from './calendar-alarms.ts'
-import { enforceMandate } from './proactivity.ts'
 import { readsMail } from './mail-pulse.ts'
 import { forgetSource, looked as noteLook, sources, type Source } from './sources.ts'
 import { isWakeBrief } from './vigia.ts'
@@ -24,9 +23,8 @@ import { log } from '../util.ts'
  *     a page, a folder) and compares what it prints, line by line, with what it printed before. Nothing new: no
  *     model is called. Something new: the task runs, as any other, with those lines.
  *
- * One run of a task at a time, never while its last run is not written down, never a task whose mandate no longer
- * holds; paused, nothing. Every run goes through the same queue and leaves its row in the same ledger
- * (agents/runtime.ts unattended).
+ * One run of a task at a time, never while its last run is not written down; paused, nothing. Every run goes through
+ * the same queue and leaves its row in the same ledger (agents/runtime.ts unattended).
  *
  * What a look finds:
  *   - What was there when it was set up is not news. Many new things between two looks wake it once, with all.
@@ -149,8 +147,6 @@ export function agendaTick(app: App) {
     // One run of it at a time; and none while its last run is not written down yet (a full disk): running it again
     // could repeat what it did.
     if (looking.has(task.id) || app.runningSince(task.id) !== undefined || app.runtime.routineBlocked(task.id)) continue
-    // A follow-up Faro scheduled on its own runs only while its mandate holds (mode and rules unchanged).
-    if (!enforceMandate(app, task)) continue
     // The brief «al despertar» runs when she wakes up (or at its net, from proactiveTick), never on this clock.
     if (isWakeBrief(app, task)) continue
     if (task.schedule.type !== 'watch') {
@@ -200,7 +196,6 @@ export async function lookOnce(app: App, task: Task): Promise<'refused' | 'faile
   if (!now?.enabled || now.schedule.type !== 'watch' || now.schedule.command !== task.schedule.command || now.watch?.once?.key !== task.watch?.once?.key) return 'nothing'
   if (now.nextRunAt !== task.nextRunAt || now.instructions !== task.instructions ||
       now.schedule.minutes !== task.schedule.minutes || now.agentId !== task.agentId) return 'nothing'
-  if (!enforceMandate(app, now)) return 'nothing'
   // Paused or already running while the command executed: do not burn daily fires/streak or push next_run_at away.
   if (app.runtime.isPaused() || app.runningSince(task.id) !== undefined || app.runtime.routineBlocked(task.id)) return 'waits'
   const next = nextRun(now.schedule) ?? new Date(Date.now() + 600_000)

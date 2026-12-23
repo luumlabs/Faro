@@ -44,14 +44,17 @@ export const MEMORY_READERS: readonly string[] = ['memory_search', 'memory_open'
 const PAGES = new Set(['memory_open', 'conversation_recall', 'branch_open'])
 const GONE = '(Venía de una conversación que ya no está.)'
 
-const REF = /\[(r\d+|(?:ask|act|msg|mat|cnv)_[a-z0-9]+)\]/g
+const REF = /\[(r\d+|(?:ask|act|msg|mat|fol|cnv)_[a-z0-9]+)\]/g
 /** Where each kind of reference keeps the conversations it comes from. */
 const ROOMS: Record<string, [table: string, rooms: string]> = {
   msg: ['messages', 'conversation_id'],
   ask: ['asks', "COALESCE(conversation_id, '') || ' ' || COALESCE(origin_conversation_id, '')"],
   act: ['activity', 'detail'],
   mat: ['matters', 'rooms'],
+  fol: ['folders', "COALESCE((SELECT conversation_id FROM messages WHERE 'r' || seq = folders.ref), '')"],
 }
+/** A copy made by an older Faro has not every table (services/backup-scrub.ts). */
+const has = (db: Base, table: string) => !!db.get("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", table)
 
 /**
  * Takes out of every other conversation what it was told of this one, which is being erased. Called while its rows are
@@ -68,12 +71,19 @@ export function unsay(db: Base, conversationId: string): string[] {
     if (ref.startsWith('cnv_')) return ref === conversationId
     if (ref.startsWith('r')) return db.get<{ id: string }>('SELECT conversation_id AS id FROM messages WHERE seq = ?', Number(ref.slice(1)))?.id === conversationId
     const [table, rooms] = ROOMS[ref.slice(0, 3)]!
-    return !!db.get<{ rooms: string }>(`SELECT ${rooms} AS rooms FROM ${table} WHERE id = ?`, ref)?.rooms.includes(conversationId)
+    return has(db, table) && !!db.get<{ rooms: string }>(`SELECT ${rooms} AS rooms FROM ${table} WHERE id = ?`, ref)?.rooms.includes(conversationId)
   }
   // The references of a line are outside what it quotes. Its own id is what the lines of an older Faro have.
   const steps = sweep(db, (line) => line.includes(conversationId) || [...line.replace(/«[^»]*»/g, '').matchAll(REF)].some((m) => from(m[1]!)), conversationId)
   // What the two have in hand may be told in words of any of the conversations it was talked about in.
-  db.run('DELETE FROM matters WHERE EXISTS (SELECT 1 FROM json_each(rooms) WHERE value = ?)', conversationId)
+  if (has(db, 'matters')) db.run('DELETE FROM matters WHERE EXISTS (SELECT 1 FROM json_each(rooms) WHERE value = ?)', conversationId)
+  if (has(db, 'folders')) {
+    // What Faro keeps an eye on because of something said there, what she asked there, and what it wrote since of her
+    // days and of what came in, which may tell anything it knew.
+    db.run("DELETE FROM folders WHERE kind = 'watch' AND ref IN (SELECT 'r' || seq FROM messages WHERE conversation_id = ?)", conversationId)
+    db.run(`DELETE FROM folder_notes WHERE conversation_id = ? OR (folder_id IN (SELECT id FROM folders WHERE kind IN ('day', 'inbox'))
+      AND created_at >= (SELECT MIN(created_at) FROM messages WHERE conversation_id = ?))`, conversationId, conversationId)
+  }
   return steps
 }
 

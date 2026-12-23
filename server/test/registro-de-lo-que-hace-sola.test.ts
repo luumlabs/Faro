@@ -27,6 +27,7 @@ const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const R = await import('../src/services/rhythm.ts')
 const V = await import('../src/services/vigia.ts')
+const P = await import('../src/services/pass.ts')
 
 import type { App as AppT } from '../src/app.ts'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
@@ -116,7 +117,7 @@ test('a turn of hers leaves none; a pass leaves its own row and no second one', 
   assert.equal(app.conversations.messages(chat.id).at(-1)!.content, 'Hecho.')
   assert.deepEqual(ledger(app), [])
   script = () => ({ text: 'NADA' })
-  await V.backgroundRun(app, { agentId: faro.id, text: '[Vigía · pasada de fondo] prueba' })
+  await P.backgroundRun(app, { agentId: faro.id, text: '[Vigía · pasada de fondo] prueba' })
   assert.deepEqual(ledger(app).map((r) => [r.kind, r.status]), [['vigia', 'quiet']])
 })
 
@@ -200,11 +201,11 @@ test('where a turn runs says nothing: a result coming back to Faro’s own work 
 test('what it told her counts even when it left no notice of its own (the summary’s line, kept for her digest)', async (t) => {
   const { app, faro } = setup(t)
   const c = app.conversations.create(faro.id, 'task', 'Resumen')
-  const mark = V.runMark(app.db, c.id)
+  const mark = P.runMark(app.db, c.id)
   app.conversations.add(c.id, { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'notify_user', arguments: '{}' }], usage: { input: 10, output: 1, cachedInput: 0, costUsd: 0.5 } } as any)
   app.conversations.add(c.id, { role: 'tool', content: 'Hecho: lo verá en su resumen.', toolCallId: 'c1', toolName: 'notify_user' })
   app.conversations.add(c.id, { role: 'assistant', content: 'Detenido', source: 'stop' })
-  const stats = V.passStats(app.db, c.id, mark)
+  const stats = P.passStats(app.db, c.id, mark)
   assert.deepEqual([stats.steps, stats.notified, stats.asked, stats.cost_usd], [1, 1, 0, 0.5], 'a line Faro writes itself is not a step')
 })
 

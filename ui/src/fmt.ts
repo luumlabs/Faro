@@ -206,7 +206,7 @@ export function elapsed(ms: number): string {
 }
 
 /** The first letter in capitals, the way her language does it («hoy» → «Hoy»). */
-function capital(s: string): string {
+export function capital(s: string): string {
   return s ? s.charAt(0).toLocaleUpperCase(LOCALE) + s.slice(1) : s
 }
 

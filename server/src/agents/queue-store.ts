@@ -59,7 +59,7 @@ export interface QueueOpts {
   /** An earlier round acted outside Faro (this row's `acted` only counts its own): cut, a routine goes on, never from scratch. */
   actedBefore?: boolean
   /** Part of something Faro started by itself: what (runtime.ts RunOptions.alone). Kept across a restart. */
-  alone?: import('../services/vigia.ts').UnattendedKind
+  alone?: import('../services/pass.ts').UnattendedKind
   /** When its latest step ended (ISO): how long ago the work stopped is told from here, not from when it began. */
   activeAt?: string
   /** What cut it in good order: Faro quitting, or «Pausar Faro». Nothing of it went wrong. */
