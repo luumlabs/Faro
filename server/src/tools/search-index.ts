@@ -82,7 +82,7 @@ const peopleAsk = (query: string) => sayIn(SPANISH.test(query) ? 'es' : 'en', 'w
 
 /** It takes three questions a second from who has no account. */
 async function exaTurn(signal: AbortSignal) {
-  const now = performance.now(), at = Math.max(now, (exa.turns.at(-3) ?? 0) + exa.gapMs)
+  const now = performance.now(), at = Math.max(now, (exa.turns.at(-3) ?? -Infinity) + exa.gapMs)
   exa.turns = [...exa.turns.slice(-2), at]
   if (at > now) await sleep(at - now, signal)
 }

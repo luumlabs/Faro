@@ -12,10 +12,11 @@ const rested = () => checkSearchPause('https://mcp.exa.ai', Number.MAX_SAFE_INTE
 const ask = (query: string, channel: Ask['channel'] = 'web'): Ask => ({ channel, query })
 const free = { check() {} }
 
-/** The timers of the process in the hands of the test. */
+/** The timers of a process that has just begun, in the hands of the test. */
 function clock(t: TestContext) {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.UTC(2030, 0, 1) })
-  t.mock.method(performance, 'now', () => Date.now())
+  const began = Date.UTC(2030, 0, 1)
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: began })
+  t.mock.method(performance, 'now', () => Date.now() - began)
   t.mock.method(AbortSignal, 'timeout', (ms: number) => {
     const late = new AbortController()
     setTimeout(() => late.abort(new DOMException('late', 'TimeoutError')), ms)
@@ -76,10 +77,13 @@ test('the first index is asked three times a second, and a refusal that lasts a 
     return refused++ ? { status: 429, headers: { 'retry-after': '1' } } : { type: 'application/json', body: JSON.stringify({ result: { isError: true, content: [{ type: 'text', text: "You've hit the free rate limit." }] } }) }
   })
   exa.gapMs = 1100
+  const began = Date.now()
   const all = askOnline(Array.from({ length: 8 }, (_, i) => ask('q' + i)), free)
   await pass(9000)
   assert.deepEqual((await all).map(one => one.items[0]?.url), Array.from({ length: 8 }, (_, i) => 'https://one.example/q' + i))
   assert.equal(at.length, 10)
+  // The first ones have nobody to wait for.
+  assert.deepEqual(at.slice(0, 3).map(when => when - began), [0, 0, 0])
   for (const [i, when] of at.entries()) if (i > 2) assert.ok(when - at[i - 3]! >= 1100, at.join(' '))
   assert.equal(exaRests(), false)
 })
