@@ -185,7 +185,7 @@ test('internal calendar.save publishes calendar.changed and the watcher runs the
   off()
 })
 
-test('cancelling the check stops any later revision; a revoked source skips it with a reason and runs nothing', async t => {
+test('P0.1 · cancelling the check stops any later revision; a revoked source skips it with a reason and runs nothing', async t => {
   const { app, agent } = setup(t)
   const { event, revision } = appointment(app)
 

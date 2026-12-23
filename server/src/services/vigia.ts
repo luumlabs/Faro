@@ -1544,8 +1544,8 @@ export function runChecksForSource(app: App, kind: CheckSourceKind, id: string, 
 }
 
 /**
- * The source is gone or its permission was revoked: its pending checks are skipped with a reason and no pass runs.
- * Nothing is deleted: Ajustes shows why they did not run.
+ * The source is gone or its permission was revoked: its pending checks are skipped with a reason and no pass runs
+ * (docs/proactividad-v3.md §1). Nothing is deleted: Ajustes shows why they did not run.
  */
 export function skipChecksForSource(app: Pick<App, 'db'>, kind: CheckSourceKind, id: string, reason: string): number {
   const rows = app.db.all<CheckRow>("SELECT * FROM checks WHERE status = 'pending' AND source IS NOT NULL")

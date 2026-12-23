@@ -74,7 +74,7 @@ test('budget: notify_user spends it; brief, answers, connections and the test ne
   const daily = n.budget()
   for (let i = 0; i < daily; i++) assert.equal(send(), true)
   assert.equal(send(), false)
-  // A handoff («Te toca…», no level) and a held one never spend it.
+  // A handoff («Te toca…», no level) and a held one never spend it (docs/profundidad/02-proactividad.md A1, M9).
   assert.equal(n.sentToday(), daily)
   n.send({ agentId: null, title: 'Te toca en accounts.google.com', body: 'b', urgency: 'high' })
   assert.equal(n.sentToday(), daily)

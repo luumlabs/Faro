@@ -80,10 +80,10 @@ export type Urgency = 'low' | 'normal' | 'high'
  * answer the person was waiting for · connector: a connection needs them to sign in · test: Ajustes' test ·
  * ask: a question with options (ask_person; spends the budget) · digest: «Mientras dormías», what waited for her.
  */
-export type NoticeKind = 'notice' | 'brief' | 'reply' | 'connector' | 'ask' | 'digest'
-const NOTICE_KINDS: readonly NoticeKind[] = ['notice', 'brief', 'reply', 'connector', 'ask', 'digest']
+export type NoticeKind = 'notice' | 'brief' | 'reply' | 'connector' | 'test' | 'ask' | 'digest'
+const NOTICE_KINDS: readonly NoticeKind[] = ['notice', 'brief', 'reply', 'connector', 'test', 'ask', 'digest']
 /** Kinds that alert without spending the budget: the person asked for them, or must act for Faro to go on. */
-const FREE_KINDS = new Set<NoticeKind>(['brief', 'reply', 'connector', 'digest'])
+const FREE_KINDS = new Set<NoticeKind>(['brief', 'reply', 'connector', 'test', 'digest'])
 
 /** Triage level a notice was delivered at: it rang, or it waits for the next digest. */
 export type NoticeLevel = 'ahora' | 'resumen'
