@@ -812,6 +812,13 @@ test('only Electron main can mint a Gemini grant, without exposing the provider 
   const stopped = keyReads
   await f.http(live, { token }, ADMIN, 'POST', 409)
   assert.equal(keyReads, stopped)
+  // What it used is counted also when the panel tells it on its way out, its display already closed.
+  await f.http(live + '/used', { promptTokenCount: 900 }, f.phone, 'POST', 403)
+  await f.http(live + '/used', { promptTokenCount: 900 }, ADMIN, 'POST', 403, '')
+  await f.http(live + '/used', { promptTokenCount: 900, cachedContentTokenCount: 100, responseTokenCount: 40, thoughtsTokenCount: 5, totalTokenCount: 945, responseTokensDetails: [{ modality: 'AUDIO', tokenCount: 40 }] })
+  await f.http(live + '/used', { promptTokenCount: '900', responseTokenCount: -3 })
+  assert.deepEqual(f.app.db.all('SELECT provider, agent_id, purpose, input, cached, output FROM model_spend WHERE model = ?', 'gemini-live-1').map(row => ({ ...row })),
+    [{ provider: 'google', agent_id: f.agent.id, purpose: 'voice', input: 900, cached: 100, output: 45 }])
   assert.equal(sent.length, 4)
   assert.equal(sent.at(-1)!.options.signal?.aborted, true)
   assert.ok(!JSON.stringify(f.app.db.all('SELECT * FROM messages')).includes(issued))

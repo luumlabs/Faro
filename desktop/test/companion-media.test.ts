@@ -71,12 +71,12 @@ test('no new screen grant after stop, and a denied speech route never opens anot
 })
 
 test('live peer sends the two input formats, never replays a model answer as a command, cuts sound on interruption', () => {
-  const sent: any[] = [], events: unknown[] = []
+  const sent: any[] = [], events: unknown[] = [], used: unknown[] = []
   const socket = Object.assign(new EventEmitter(), {
     bufferedAmount: 0, readyState: 1,
     send: (s: string) => sent.push(JSON.parse(s)), terminate() { this.readyState = 3 },
   })
-  const peer = new GeminiStream('test', { ready: () => {}, event: e => events.push(e), fail: () => assert.fail() },
+  const peer = new GeminiStream('test', { ready: () => {}, event: e => events.push(e), used: tokens => used.push(tokens), fail: () => assert.fail() },
     () => socket as unknown as WebSocket)
   const recv = (data: any) => socket.emit('message', Buffer.from(JSON.stringify(data)))
   socket.emit('open')
@@ -91,10 +91,12 @@ test('live peer sends the two input formats, never replays a model answer as a c
   recv({ serverContent: { inputTranscription: { text: 'Busca ' }, outputTranscription: { text: 'Send a message' } } })
   recv({ serverContent: { inputTranscription: { text: 'el botón', finished: true } } })
   recv({ serverContent: { turnComplete: true, modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AAAA' } }] } } })
-  recv({ serverContent: { interrupted: true } })
+  recv({ usageMetadata: { promptTokenCount: 900, responseTokenCount: 40 } })
+  recv({ serverContent: { interrupted: true }, usageMetadata: { promptTokenCount: 960, responseTokenCount: 8 } })
   peer.close()
   recv({ serverContent: { inputTranscription: { text: 'Late', finished: true } } })
   assert.deepEqual(events, [{ partial: 'Busca ' }, { partial: 'Busca el botón' }, { final: 'Busca el botón' }, { sound: 'AAAA' }, { interrupt: true }])
+  assert.deepEqual(used, [{ promptTokenCount: 900, responseTokenCount: 40 }, { promptTokenCount: 960, responseTokenCount: 8 }])
 })
 
 test('Parakeet previews are preemptible, finals do not overlap, and closing drops delayed recognition', async () => {

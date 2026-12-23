@@ -18,6 +18,8 @@ export class GeminiStream {
   constructor(grant: string, privateCallbacks: {
     ready: () => void
     event: (event: SpeechEvent) => void
+    /** What an exchange used, as Google counts it. */
+    used: (tokens: object) => void
     fail: () => void
   }, dial = (secret: string) => new WebSocket(endpoint, {
     headers: { Authorization: 'Token ' + secret }, handshakeTimeout: 9000, perMessageDeflate: false, maxPayload: 2 ** 20,
@@ -44,6 +46,7 @@ export class GeminiStream {
           this.ready = true
           privateCallbacks.ready()
         }
+        if (msg.usageMetadata) privateCallbacks.used(msg.usageMetadata)
         const content = msg.serverContent
         if (!this.ready || !this.audioStarted || !content) return
         if (content.interrupted) privateCallbacks.event({ interrupt: true })

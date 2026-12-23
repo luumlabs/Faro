@@ -31,6 +31,18 @@ test('lo que cuesta una imagen o una voz queda en el registro de gasto y cuenta 
   assert.equal(budget.status().today.calls, 1)
 })
 
+test('a call known only by its tokens is counted at its model\'s price, and as one whose cost is unknown when nobody knows it', (t) => {
+  const { db, budget } = fresh(t)
+  const talk = () => budget.record({ provider: 'google', model: 'voice-of-tests', purpose: 'voice', usage: { input: 1_000_000, cachedInput: 0, output: 100_000 } })
+  budget.record({ provider: 'google', model: 'voice-of-tests', purpose: 'voice', usage: { input: 0, cachedInput: 0, output: 0 } })
+  talk()
+  assert.deepEqual({ ...db.get('SELECT state, input, output, cost_usd, unknown, price_source FROM model_spend')! }, { state: 'settled', input: 1_000_000, output: 100_000, cost_usd: null, unknown: 1, price_source: null })
+  assert.equal(budget.status().today.unknownCalls, 1)
+  db.setSetting('prices.overrides', { 'google/voice-of-tests': { input: 3, output: 12 } })
+  talk()
+  assert.equal(budget.status().today.spentUsd.toFixed(2), '4.20')
+})
+
 test('un gasto de la propia Faro (alone) cuenta para su tope diario de lo que hace sola', (t) => {
   const { budget } = fresh(t)
   budget.record({ provider: 'openai', model: 'gpt-image-1', purpose: 'image', costUsd: 0.5, alone: true })

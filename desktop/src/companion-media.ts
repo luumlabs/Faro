@@ -169,7 +169,8 @@ export class CompanionMedia {
         if (!d.active) return fail()
         const { grant } = await this.call('POST', this.root + '/live', { token: d.setup.token })
         if (this.display !== d || this.mic !== m) return
-        m.remote = new GeminiStream(grant, { ready, event, fail })
+        const used = (tokens: object) => void this.call('POST', this.root + '/live/used', tokens).catch(() => {})
+        m.remote = new GeminiStream(grant, { ready, event, used, fail })
       } else {
         const path = this.root + '/speech'
         const start = await this.call('POST', path, { key, start: true })

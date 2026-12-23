@@ -293,13 +293,16 @@ export class Budget {
 
   /**
    * A paid call that does not go through a model adapter (an image, a voice, a Venice search, embeddings) is written
-   * down at what it cost, so the caps and «Uso» count it. It is never refused here: this only records.
+   * down at what it cost, or by the tokens it used, so the caps and «Uso» count it. It is never refused here: this
+   * only records.
    */
-  record(input: { provider: string; model: string; agentId?: string; purpose: string; costUsd: number; alone?: boolean; source?: string }) {
+  record(input: { provider: string; model: string; agentId?: string; purpose: string; costUsd?: number; usage?: Usage; alone?: boolean; source?: string }) {
     try {
-      if (!Number.isFinite(input.costUsd) || input.costUsd <= 0) return
+      const { usage, costUsd = 0 } = input
+      if (usage ? usage.input + usage.output === 0 : !Number.isFinite(costUsd) || costUsd <= 0) return
+      const ticket = { id: id('spd'), estimateUsd: 0 }
       this.db.insert('model_spend', {
-        id: id('spd'),
+        id: ticket.id,
         created_at: now(),
         day: localDay(),
         month: localMonth(),
@@ -310,10 +313,11 @@ export class Budget {
         alone: input.alone ? 1 : 0,
         state: 'settled',
         reserved_usd: 0,
-        cost_usd: input.costUsd,
-        price_source: input.source ?? 'estimate',
+        cost_usd: costUsd,
+        price_source: usage ? null : (input.source ?? 'estimate'),
         settled_at: now(),
       })
+      if (usage) this.settle(ticket, usage, this.price(input.provider, input.model))
     } catch (e: any) {
       log.warn('spend not recorded:', e?.message)
     }
