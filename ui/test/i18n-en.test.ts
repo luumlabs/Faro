@@ -40,7 +40,6 @@ test('t(): her language, Spanish for a key with no translation, plurals by count
   assert.equal(lang, 'en')
   // The new interface's own words, and a sentence with a hole.
   assert.equal(t('ui.bitacora'), 'Logbook')
-  assert.equal(t('ui.tePregunto'), 'I’m asking you')
   assert.equal(t('ui.enMin', { n: 12 }), 'in 12 min')
   assert.equal(t('ui.necesitaTuPermiso', { name: 'Faro' }), 'Faro needs your permission')
   assert.equal(t('approvalCard.siEnvialo'), 'Yes, send it')

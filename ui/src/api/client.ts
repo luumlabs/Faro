@@ -348,7 +348,7 @@ export class FaroClient {
   }
 
   get = <T = any>(path: string, signal?: AbortSignal) => this.request<T>('GET', path, undefined, {}, 'json', signal)
-  post = <T = any>(path: string, body: unknown = {}) => this.request<T>('POST', path, body)
+  post = <T = any>(path: string, body: unknown = {}, signal?: AbortSignal) => this.request<T>('POST', path, body, {}, 'json', signal)
   put = <T = any>(path: string, body: unknown) => this.request<T>('PUT', path, body)
   patch = <T = any>(path: string, body: unknown) => this.request<T>('PATCH', path, body)
   del = <T = any>(path: string) => this.request<T>('DELETE', path)

@@ -30,7 +30,11 @@ export function neverArrived(e: unknown): boolean {
 /** Whether the request ran out of the time it was given (it may well have arrived). */
 export const timedOut = (e: unknown): boolean => (e as { name?: unknown } | null)?.name === 'TimeoutError'
 
+/** What Electron writes before the words of an error that comes from the Mac app's own process. */
+const FROM_THE_APP = /^Error invoking remote method '[^']+': (Error: )?/
+
 /** The error's own words when they are written for her, else the screen's sentence `fallback`. */
 export function ownWords(e: unknown, fallback: Key): string {
-  return e instanceof Error && e.message && !fromBrowser(e) ? e.message : t(fallback)
+  const words = e instanceof Error && !fromBrowser(e) ? e.message.replace(FROM_THE_APP, '').trim() : ''
+  return words || t(fallback)
 }

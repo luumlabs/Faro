@@ -126,6 +126,7 @@ export default {
   oDiselo: 'Or tell me in your own words…',
   enviarRespuesta: 'Send',
   respondiste: 'You replied: “{text}”',
+  respondida: 'Answered',
   vs: 'vs',
   layoutTitle: 'Cover',
   layoutSection: 'Section',

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createElement, type ComponentType } from 'react'
 import { helperViews, type HelperView } from '../../shared/helpers.ts'
@@ -24,6 +25,11 @@ test('only bounded helper status reaches the row, including on a historic interr
   const expanded = html(createElement(Helpers, { items: extended, live: true }))
   assert.equal(expanded.match(/aria-haspopup="dialog"/g)?.length, 6)
   assert.match(expanded, /Tema 6/)
+})
+
+test('several work at once and none of them moves: the line over them does', () => {
+  const css = readFileSync(new URL('../src/chat/helpers.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(css, /animation|@keyframes/)
 })
 
 test('the sources below the answer include only the pages read by helpers', async () => {

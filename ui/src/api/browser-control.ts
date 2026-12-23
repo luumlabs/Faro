@@ -83,11 +83,6 @@ export function heldWhy(control: Record<string, ControlEntry>, conversationId: s
 
 // ── The live view ──
 
-/** A tap, not a pan nor a long press: what takes the page on the phone when she does not hold it yet. */
-export function isTap(moved: number, ms: number): boolean {
-  return moved <= 8 && ms < 500
-}
-
 /**
  * Where a pointer at (clientX, clientY) lands on the page, as fractions of its viewport (0–1), for an image of
  * `natural` size drawn into `box` with object-fit: contain, top-centered. Outside the drawn picture: undefined.

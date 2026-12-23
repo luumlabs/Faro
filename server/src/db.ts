@@ -1465,6 +1465,9 @@ export const MIGRATIONS: string[] = [
    DROP TRIGGER research_forgotten_update;
    DROP VIEW private_research_rooms;
    DROP TABLE research_checkpoints;`,
+  // How far she has seen each conversation, on whichever of her devices. What was there until now is not news.
+  `ALTER TABLE conversations ADD COLUMN seen_seq INTEGER NOT NULL DEFAULT 0;
+   UPDATE conversations SET seen_seq = (SELECT COALESCE(MAX(seq), 0) FROM messages);`,
 ]
 
 /**

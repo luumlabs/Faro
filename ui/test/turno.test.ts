@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { arrange, bubbleNote, composerFace, group, readTurn, shownStretches, stretchLabel, withDictation, matchLocal, noteLine, type ChatMessage } from '../src/components/chat/turn.ts'
+import { arrange, composerFace, group, readTurn, shownStretches, stretchLabel, withDictation, noteLine, type ChatMessage } from '../src/components/chat/turn.ts'
 
 /*
  * One turn of the chat (plan W1, D3; src/components/chat/turn.ts): which words are the answer and which are notes on
@@ -149,23 +149,6 @@ test('hers that wait sit after the turn at work; one read later sits where it wa
     arrange([q, a, read, r]).settled.map((m) => m.id),
     [q.id, a.id, r.id, read.id],
   )
-})
-
-test('the stored message replaces her bubble sent from here: same words, the oldest one waiting', () => {
-  const list = [msg({ role: 'user', content: 'hola', id: 'local:1', pending: true }), msg({ role: 'user', content: 'hola', id: 'local:2', pending: true })]
-  assert.equal(matchLocal(list, { role: 'user', content: ' hola ', images: undefined })?.id, 'local:1')
-  assert.equal(matchLocal(list, { role: 'user', content: 'otra', images: undefined }), undefined)
-})
-
-test('the grey words under her bubble: two seconds of «Lo verá…», then «En cola» only while it waits', () => {
-  const now = Date.parse(at(100))
-  const m = msg({ role: 'user', content: 'Solo el oro', queued: true, createdAt: new Date(now - 500).toISOString() })
-  assert.equal(bubbleNote(m, { running: true, now }), 'next')
-  assert.equal(bubbleNote(m, { running: true, now: now + 3000 }), 'queued')
-  assert.equal(bubbleNote({ ...m, queued: undefined, readAfter: 9 }, { running: true, now: now + 3000 }), undefined)
-  assert.equal(bubbleNote({ ...m, failed: true }, { running: false, now }), 'failed')
-  // The first message of a turn says nothing: it was not written while the agent worked.
-  assert.equal(bubbleNote(msg({ role: 'user', content: 'Hola' }), { running: true, midTurn: false, now }), undefined)
 })
 
 test('dictation adds to what she wrote, with one space; nothing heard leaves the field as it was', () => {

@@ -17,13 +17,17 @@ const asks = {
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   getComputedStyle: () => ({ getPropertyValue: () => '', overflowX: 'visible', overflowY: 'visible' }),
   ...frames,
-  setTimeout: globalThis.setTimeout.bind(globalThis),
-  clearTimeout: globalThis.clearTimeout.bind(globalThis),
+}
+
+/** The window's own: node's as they are when they are asked for, so a test may hold the time (its mock timers). */
+const timers = {
+  setTimeout: (...asked: Parameters<typeof setTimeout>) => globalThis.setTimeout(...asked),
+  clearTimeout: (id?: ReturnType<typeof setTimeout>) => globalThis.clearTimeout(id),
 }
 
 /** The window of the fake page (and the global scope, where the interface also asks) answers those. */
 export function withWindowAsks(page: { window: FakeWindow }): void {
   Object.assign(globalThis, asks)
-  Object.assign(page.window, asks)
+  Object.assign(page.window, asks, timers)
   Object.assign(globalThis, { MutationObserver: class { observe() {} disconnect() {} } })
 }

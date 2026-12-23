@@ -1,6 +1,6 @@
 import { visible } from '../components/approval-words.ts'
 import { ago, currency, dayMonth, list, money, num, pct } from '../fmt.ts'
-import { fromBrowser } from '../api/failed.ts'
+import { ownWords } from '../api/failed.ts'
 import { t, type Key } from '../i18n/index.ts'
 import { OPENROUTER_FREE, PREFERRED, QWEN4_NAME, REASONING_LEVELS, isQwen4Itself, resolveEffort, supportedEfforts, type ModelEffort } from '../../../shared/model-policy.ts'
 
@@ -9,11 +9,8 @@ import { OPENROUTER_FREE, PREFERRED, QWEN4_NAME, REASONING_LEVELS, isQwen4Itself
  * actualización, lo que hay en el Cofre) como una frase. Sin React y sin DOM (ui/test/ajustes-logic.test.ts).
  */
 
-/** Un fallo, como frase: la del servidor tal cual; de la app de la Mac, sin el prefijo que le pone Electron. */
-export function sentence(e: unknown): string {
-  const text = e instanceof Error ? (fromBrowser(e) ? '' : e.message) : typeof e === 'string' ? e : ''
-  return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '').trim() || t('ajustes.noSePudo')
-}
+/** Un fallo, como frase: la del servidor tal cual, o la de Ajustes. */
+export const sentence = (e: unknown): string => ownWords(typeof e === 'string' ? new Error(e) : e, 'ajustes.noSePudo')
 
 // ── «No me preguntes más»: las reglas ──
 

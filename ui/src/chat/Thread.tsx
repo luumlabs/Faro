@@ -57,6 +57,7 @@ type There = '' | undefined
 
 const HerBubble = memo(function HerBubble({ m, waits, there, found, conversationId, onRetry }: { m: ChatMessage; waits?: boolean; there?: There; found?: Lit; conversationId: string; onRetry: RetryBubble }) {
   const [busy, setBusy] = useState(false)
+  const [stays, setStays] = useState(false)
   // Taking a stored message out of Faro's queue acts on the Mac: only on a link that is confirmed (api/link.ts). One
   // that never left this screen goes at once; «Reintentar» waits for the link as a new message does (but for words
   // sent as she wrote them, which read as a password: those are tried again only once it is confirmed).
@@ -77,10 +78,11 @@ const HerBubble = memo(function HerBubble({ m, waits, there, found, conversation
   const remove = async () => {
     if (m.id.startsWith('local:')) return dropLocal(conversationId, m.id)
     setBusy(true)
+    setStays(false)
     // Taken out of the queue, it leaves the thread by itself (`message.updated`, hidden).
     await api()
       .del(`/api/conversations/${conversationId}/queue/${m.id}`)
-      .catch(() => undefined)
+      .catch(() => setStays(true))
     setBusy(false)
   }
   return (
@@ -116,6 +118,7 @@ const HerBubble = memo(function HerBubble({ m, waits, there, found, conversation
           {m.steering !== 'incorporated' && <button type="button" className="link queue-action" aria-label={queuedActionLabel(t('chat.quitar'), m)} disabled={busy || (stored && !live)} onClick={() => void remove()}>
             {t('chat.quitar')}
           </button>}
+          {stays && <span role="alert">{t('chat.noPudeQuitarlo')}</span>}
         </p>
       )}
     </div>

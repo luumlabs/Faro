@@ -19,7 +19,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { marked } from 'marked'
-import { INLINE_TAGS, PROSE_TAGS, inlineMarkdownHtml, keepsAttr, markdownHtml, momentRef, safeHref } from '../src/components/markdown.ts'
+import { PROSE_TAGS, keepsAttr, markdownHtml, momentRef, safeHref } from '../src/components/markdown.ts'
 import { cpuNow } from '../../server/test/support/wait.ts'
 
 const src = fileURLToPath(new URL('../src', import.meta.url))
@@ -39,25 +39,23 @@ test('one door: only components/markdown.ts sanitizes, and every innerHTML sink 
   // The one sink of the new interface: what Faro says, through markdown.ts. A new one must be argued here (and, if
   // it draws the app's own markup rather than outside words, say so next to its name).
   assert.deepEqual(sinks.sort(), ['chat/Prose.tsx'])
-  for (const f of sinks) assert.match(readFileSync(join(src, f), 'utf8'), /(markdownHtml|inlineMarkdownHtml)\(/, f)
-  // And that sink takes its HTML from nowhere else: every `__html` in it is the sanitizer's own output.
+  for (const f of sinks) assert.match(readFileSync(join(src, f), 'utf8'), /markdownHtml\(/, f)
+  // And that sink takes its HTML from nowhere else: whatever is written in it is the sanitizer's own output, the words
+  // an answer began with and those it grows into.
   const prose = readFileSync(join(src, 'chat/Prose.tsx'), 'utf8')
-  assert.deepEqual([...prose.matchAll(/__html:\s*([^}\s]+)/g)].map((m) => m[1]), ['html'])
+  assert.deepEqual([...prose.matchAll(/(?:__html:|\.innerHTML\s*=)\s*([^}\s]+)/g)].map((m) => m[1]).sort(), ['first', 'html'])
   assert.match(prose, /const html = useMemo\(\(\) => markdownHtml\(text\), \[text\]\)/)
+  assert.match(prose, /const \[first\] = useState\(html\)/)
 })
 
 test('the tag allow-list is Markdown\'s own: nothing that takes input, loads, frames, scripts or styles', () => {
   const never = ['script', 'style', 'link', 'meta', 'base', 'iframe', 'frame', 'object', 'embed', 'img', 'picture', 'video', 'audio', 'source', 'svg', 'math', 'form', 'input', 'button', 'select', 'option', 'textarea', 'label', 'details', 'summary', 'dialog', 'template', 'slot', 'div', 'span', 'section', 'canvas']
-  for (const t of never) {
-    assert.ok(!(PROSE_TAGS as readonly string[]).includes(t), `<${t}> in answers`)
-    assert.ok(!(INLINE_TAGS as readonly string[]).includes(t), `<${t}> inline`)
-  }
+  for (const t of never) assert.ok(!(PROSE_TAGS as readonly string[]).includes(t), `<${t}> in answers`)
   // Everything `marked` writes for GFM is in it, so real answers lose nothing.
   const sample = '# h\n\n## h2\n\n> q\n\n- a\n- [ ] todo\n- [x] done\n\n3. three\n\n```ts\ncode\n```\n\n`c` **b** *i* ~~d~~ [l](https://example.com "t")\n\n| a | b |\n|:-:|--:|\n| 1 | 2 |\n\n---\nline\nbreak'
   const tags = new Set([...marked.parse(sample, { async: false }).matchAll(/<([a-z0-9]+)/g)].map((m) => m[1]!))
   for (const t of tags) assert.ok((PROSE_TAGS as readonly string[]).includes(t), `marked writes <${t}>`)
   assert.ok(tags.has('table') && tags.has('pre') && tags.has('del') && !tags.has('input'), 'a task box is a character, not a form control')
-  assert.ok(INLINE_TAGS.every((t) => (PROSE_TAGS as readonly string[]).includes(t)))
 })
 
 test('no class, id, style, data-*, aria-* or handler survives on any tag', () => {
@@ -113,16 +111,14 @@ test('text marked cannot parse (thousands of nesting markers on one line) is sho
     const out = markdownHtml(text)
     assert.ok(out.length >= text.length, 'all of it is there')
     assert.ok(!/<[a-z]/i.test(out), 'as text')
-    assert.equal(typeof inlineMarkdownHtml(text), 'string')
   }
 })
 
 test('with no DOM to sanitize in, raw HTML comes out as text, never as HTML', () => {
   const evil = 'Hola <div class="ap-card"><a class="btn primary" href="https://evil.example">Sí</a></div><img src=x onerror=alert(1)>'
-  for (const out of [markdownHtml(evil), inlineMarkdownHtml(evil)]) {
-    assert.ok(!/<[a-z]/i.test(out), out)
-    assert.match(out, /&#60;div class=&#34;ap-card&#34;&#62;/)
-  }
+  const out = markdownHtml(evil)
+  assert.ok(!/<[a-z]/i.test(out), out)
+  assert.match(out, /&#60;div class=&#34;ap-card&#34;&#62;/)
 })
 
 /**
@@ -132,13 +128,10 @@ test('with no DOM to sanitize in, raw HTML comes out as text, never as HTML', ()
 const SLOW_MS = 3000
 
 test('a degenerate run of emphasis marks renders in a fraction of a second (A079)', async () => {
-  const { markdownHtml, inlineMarkdownHtml } = await import('../src/components/markdown.ts')
   for (const text of ['Claro. ' + '_'.repeat(40_000), '__'.repeat(20_000) + 'a', 'x ' + 'a_'.repeat(20_000), '*'.repeat(40_000)]) {
-    for (const render of [markdownHtml, inlineMarkdownHtml]) {
-      const t0 = cpuNow()
-      render(text)
-      assert.ok(cpuNow() - t0 < SLOW_MS, `${text.slice(0, 12)}… took ${Math.round(cpuNow() - t0)} ms`)
-    }
+    const t0 = cpuNow()
+    markdownHtml(text)
+    assert.ok(cpuNow() - t0 < SLOW_MS, `${text.slice(0, 12)}… took ${Math.round(cpuNow() - t0)} ms`)
   }
   // Ordinary text passes untouched; past the limit every mark is escaped except inside a fenced block.
   const { calm } = await import('../src/components/markdown.ts')
@@ -148,7 +141,7 @@ test('a degenerate run of emphasis marks renders in a fraction of a second (A079
 })
 
 test('a long run of spaces, newlines or brackets does not freeze the window either (A212)', async () => {
-  const { markdownHtml, inlineMarkdownHtml, calm } = await import('../src/components/markdown.ts')
+  const { calm } = await import('../src/components/markdown.ts')
   const { closeMarkdown } = await import('../src/components/chat/steps.ts')
   const { noteLine } = await import('../src/components/chat/turn.ts')
   const spaces = ' '.repeat(40_000)
@@ -157,7 +150,6 @@ test('a long run of spaces, newlines or brackets does not freeze the window eith
     const t0 = cpuNow()
     closeMarkdown(text)
     markdownHtml(text)
-    inlineMarkdownHtml(text)
     noteLine(text)
     assert.ok(cpuNow() - t0 < SLOW_MS, `${text.slice(0, 12)}… took ${Math.round(cpuNow() - t0)} ms`)
   }

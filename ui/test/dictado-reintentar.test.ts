@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { dictate, forgetParkedTakes, joinTakes, KeptTake, MAX_TAKE_SECONDS, parkTake, takeParked, takesBase, unparkTake, type Take } from '../src/components/take.ts'
+import { dictate, forgetParkedTakes, joinTakes, KeptTake, MAX_TAKE_SECONDS, parkTake, takesBase, unparkTake, type Take } from '../src/components/take.ts'
 import { VoiceWav } from '../src/api/voice-pcm.ts'
 
 /*
@@ -219,14 +219,11 @@ test('two takes said one after the other while the link was down become one, in 
 test('a take that waits for the link is set aside while its field is away, by its chat, and never past its time', async () => {
   const first = take('AAAA', 12)
   parkTake('trunk:faro', first, 10_000, 1_000)
-  assert.equal(takeParked('trunk:faro'), true)
-  assert.equal(takeParked('c2'), false)
   assert.equal(unparkTake('c2', 2_000), null, 'another chat has none')
   const back = unparkTake('trunk:faro', 2_000)
   assert.deepEqual(back, { take: first, until: 10_000 })
   assert.notEqual(back!.take, first, 'its own copy of what it holds')
-  assert.equal(takeParked('trunk:faro'), false, 'taken back, it is no longer set aside')
-  assert.equal(unparkTake('trunk:faro', 2_000), null)
+  assert.equal(unparkTake('trunk:faro', 2_000), null, 'taken back, it is no longer set aside')
   // One per chat: a later one takes the earlier one's place.
   parkTake('c1', take('BBBB', 3), 10_000, 1_000)
   parkTake('c1', take('CCCC', 4), 12_000, 1_000)
@@ -234,15 +231,13 @@ test('a take that waits for the link is set aside while its field is away, by it
   // Its time passed while it was away: it is let go, not handed back.
   parkTake('c1', take('DDDD', 5), 10_000, 1_000)
   assert.equal(unparkTake('c1', 10_000), null)
-  assert.equal(takeParked('c1'), false)
   // Already past its time when it is set aside: it is not kept at all.
   parkTake('c1', take('EEEE', 5), 900, 1_000)
-  assert.equal(takeParked('c1'), false)
+  assert.equal(unparkTake('c1', 0), null)
   // And with nobody to take it back, its own clock lets it go.
   parkTake('c3', take('FFFF', 5), Date.now() + 30)
-  assert.equal(takeParked('c3'), true)
   await new Promise((resolve) => setTimeout(resolve, 80))
-  assert.equal(takeParked('c3'), false)
+  assert.equal(unparkTake('c3', 0), null)
   // What waits says how long it runs, for the take that will follow it.
   const keeper = new KeptTake()
   assert.equal(keeper.seconds, 0)
@@ -256,16 +251,13 @@ test('what was set aside is for the base it was said to: leaving that base lets 
   parkTake('c1', take('BBBB', 5), Date.now() + 60_000)
   // She pairs with another base (or the Mac refuses this device): api/store.ts detachClient.
   forgetParkedTakes()
-  assert.equal(takeParked('trunk:faro'), false)
-  assert.equal(takeParked('c1'), false)
   assert.equal(unparkTake('trunk:faro'), null, 'the other base\'s chat of the same name gets nothing')
+  assert.equal(unparkTake('c1'), null)
   assert.notEqual(takesBase(), before)
   // The field of the base before is taken down a moment later, with a take in hand: it is not set aside.
   parkTake('trunk:faro', take('CCCC', 5), Date.now() + 60_000, Date.now(), before)
-  assert.equal(takeParked('trunk:faro'), false)
+  assert.equal(unparkTake('trunk:faro'), null)
   // A field drawn for the new base can.
   parkTake('trunk:faro', take('DDDD', 5), Date.now() + 60_000, Date.now(), takesBase())
-  assert.equal(takeParked('trunk:faro'), true)
-  forgetParkedTakes()
-  assert.equal(takeParked('trunk:faro'), false)
+  assert.equal(unparkTake('trunk:faro')?.take.audio, 'DDDD')
 })

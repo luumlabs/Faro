@@ -255,7 +255,7 @@ export function layoutUpright(m: Upright, W: number, locale: string, o: { window
   // Category `i` (of all of them) in the bands of what is in view.
   const band: Bands = { ...inner, start: (i) => inner.start(i - from), center: (i) => inner.center(i - from) }
   const x = (i: number) => band.center(i)
-  const stride = labelStride(Math.min(84, Math.max(0, ...(whole ? m.labels : m.labels.slice(from, to + 1)).map((l) => textWidth(l, FS)))), band.step, 6)
+  const stride = labelStride(Math.min(84, Math.max(0, ...(whole ? m.labels : m.labels.slice(from, to + 1)).map((l) => textWidth(l, FS) * WIDER))), band.step, 6)
   // The names under the axis decide how much room the bottom keeps: a second row, when they are alternated.
   const under = axisNames(m, { band, x, from, to, stride, W })
   if (under.rows === 2) {

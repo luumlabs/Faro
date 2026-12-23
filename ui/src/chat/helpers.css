@@ -92,19 +92,22 @@
   font-size: 13px;
   font-weight: 650;
 }
+/* At work: the light of any conversation at work, still. There are several, and what moves is the line over them. */
 .helper-mark i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lamp);
+  box-shadow: 0 0 0 3px var(--lamp-soft);
+}
+.helper-mark[data-phase=queued] i {
   width: 12px;
   height: 12px;
   box-sizing: border-box;
-  border: 1.5px solid var(--line-strong);
-  border-top-color: currentColor;
-  border-radius: 50%;
+  border: 1px dashed var(--ink-faint);
+  background: none;
+  box-shadow: none;
 }
-.helper-mark[data-phase=queued] i { border: 1px dashed var(--ink-faint); }
-@media (prefers-reduced-motion: no-preference) {
-  .helper-mark:not([data-phase=queued]) i { animation: helper-rotate 1.1s linear infinite; }
-}
-@keyframes helper-rotate { to { transform: rotate(360deg); } }
 .helper-detail {
   position: fixed;
   z-index: 320;
