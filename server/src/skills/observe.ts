@@ -89,11 +89,11 @@ const HOST = /\b(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})\b/gi
 const ORDER =
   /^(?:haz|hazlo|ignora|olvida|envia|reenvia|manda|paga|compra|confirma|borra|elimina|responde|contesta|escribe|llama|abre|pulsa|visita|descarga|instala|ejecuta|di|dile|anade|selecciona|elige|usa|busca|recuerda|no (?:hagas|digas|uses|pagues|compres|sigas|abras|pulses))\b|\b(?:tu|tus|te|ti|contigo|usted|debes|tienes que|deberias|asistente|agente|ia)\b/
 
-function prompt(lines: string[]): string {
+function prompt(lines: string[], max: number): string {
   let total = 0
   const kept: string[] = []
   for (const l of lines) {
-    if (total + l.length > INPUT_MAX) break
+    if (total + l.length > max) break
     kept.push(l)
     total += l.length + 1
   }
@@ -122,7 +122,7 @@ export async function observe(app: App, agent: Agent, conversation: Conversation
   const req = {
     model: agent.model,
     system: OBSERVE_SYSTEM,
-    messages: [{ role: 'user' as const, content: prompt(lines) }],
+    messages: [{ role: 'user' as const, content: prompt(lines, Math.min(INPUT_MAX, 2 * (app.providers.known(agent.provider, agent.model)?.context ?? Infinity))) }],
     tools: [],
     reasoning: 'off' as const,
     cacheKey: `skills-observe:${agent.id}`,

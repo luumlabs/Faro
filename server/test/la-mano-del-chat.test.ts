@@ -5,6 +5,8 @@ import { boot, model, turns } from './support/faro.ts'
 
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { roomForTools } = await import('../src/agents/chat-hand.ts')
+const { historyTokens, withinRoom } = await import('../src/agents/window.ts')
+const { transcriptRoom } = await import('../src/memory/reflect.ts')
 
 /*
  * What a chat carries of her tools (agents/chat-hand.ts): all of them with a model that reads plenty; with one that
@@ -102,4 +104,84 @@ test('no single answer of a tool fills a small window', async (t) => {
   const told = turns()[0]!.messages.find((m) => m.role === 'tool')!
   assert.ok(told.content.length < 34_000 && /Cortado aquí/.test(told.content))
   assert.equal(f.app.conversations.messages(f.chat, { includeHidden: true }).find((m) => m.role === 'tool')!.content.length, 72_000, 'what is stored stays whole')
+})
+
+/** A chat with work in it that a review would learn from, and what the review was asked with. */
+async function reviewed(f: Awaited<ReturnType<typeof faro>>, lines: string[]) {
+  const id = f.app.conversations.create(f.agent.id).id
+  lines.forEach((content, i) => f.app.conversations.add(id, i % 2 ? { role: 'assistant', source: 'agent', content } : { role: 'user', source: 'mac', content }))
+  const before = model.calls.length
+  const report = await f.app.skills.review(id)
+  return { report, asked: model.calls.slice(before), until: f.app.db.get<{ u: number }>('SELECT skill_reviewed_until AS u FROM conversations WHERE id = ?', id)!.u, id }
+}
+
+test('what it learns from a chat is read with the tools that needs, by a model that has no room for the rest', async (t) => {
+  const f = await faro(t, { context: 16_384 })
+  model.reply = () => 'Nada que guardar.'
+  const long = (n: number) => Array.from({ length: n }, (_, i) => `${i % 2 ? 'Hecho' : 'Ponlo siempre en euros y con tabla'} ${i}. ${'Un poco de lo que hablamos ese día. '.repeat(14)}`)
+  const { report, asked, until, id } = await reviewed(f, long(100))
+  assert.equal(asked.length, 1)
+  assert.deepEqual(names(asked[0]).sort(), ['memory_remember', 'skill_manage', 'skill_view', 'skills_list'])
+  const read = (asked[0]!.system.length + JSON.stringify(asked[0]!.tools).length + asked[0]!.messages.reduce((n, m) => n + String(m.content).length, 0)) / 4
+  assert.ok(read < 16_384 * 0.85, `${Math.round(read)} tokens`)
+  assert.match(asked[0]!.system, /^Eres Faro[^\n]*biblioteca de habilidades/)
+  // What did not fit waits for the next one, which goes on from there.
+  assert.deepEqual([report.completed, report.reason], [false, 'more_history'])
+  const first = f.app.conversations.messages(id, { includeHidden: true })
+  assert.ok(until > first[0]!.seq && until < first.at(-1)!.seq)
+  for (let more = 0; !(await f.app.skills.review(id)).completed; more++) assert.ok(more < 9)
+})
+
+test('and with one that reads plenty it is asked as its last turn was, whole', async (t) => {
+  const f = await faro(t, { context: 200_000 })
+  model.reply = () => 'Nada que guardar.'
+  const { report, asked } = await reviewed(f, ['Pon los precios en euros', 'Hecho.', 'Siempre en euros', 'De acuerdo.'])
+  assert.ok(names(asked[0]).length > 80)
+  assert.match(asked[0]!.system, /^You are a Faro agent/)
+  assert.equal(report.completed, true)
+})
+
+test('a long chat goes on with a model that reads little: its summary and what is learnt of it are asked in pieces it can read', async (t) => {
+  const f = await faro(t, { context: 16_384 })
+  const { app } = f
+  const add = (m: Parameters<typeof app.conversations.add>[1]) => app.conversations.add(f.chat, m)
+  // What it had read and said with a model of the cloud.
+  for (let i = 0; i < 20; i++) {
+    add({ role: 'user', source: 'mac', content: `Mira la ficha ${i}: ${'me interesa lo que ponga de la garantía. '.repeat(20)}` })
+    add({ role: 'assistant', source: 'agent', content: '', toolCalls: [{ id: `c${i}`, name: 'web_fetch', arguments: '{}' }] })
+    add({ role: 'tool', content: `Ficha ${i}. ${'dato '.repeat(20_000)}`, toolCallId: `c${i}`, toolName: 'web_fetch' })
+    add({ role: 'assistant', source: 'agent', content: `La ficha ${i} da dos años.` })
+  }
+  model.reply = (r) => (/^Resumes el tramo/.test(r.system) ? 'Qué se hace: comparar garantías.' : r.json ? '{}' : 'Dos años en todas.')
+  await f.say(f.chat, '¿En qué quedamos?')
+  assert.equal(app.conversations.messages(f.chat).at(-1)!.content, 'Dos años en todas.')
+  await app.reflection.reflect(f.chat)
+  const kinds = { summary: 0, learns: 0, answers: 0 }
+  for (const r of model.calls) {
+    const read = (r.system.length + JSON.stringify(r.tools).length + r.messages.reduce((n, m) => n + String(m.content).length, 0)) / 4
+    kinds[/^Resumes el tramo/.test(r.system) ? 'summary' : r.cacheKey?.startsWith('agent:') ? 'answers' : 'learns']++
+    assert.ok(read < 16_384 * 0.85, `${Math.round(read)} tokens in ${r.system.slice(0, 40)}`)
+  }
+  assert.ok(kinds.summary >= 1 && kinds.learns >= 2 && kinds.answers === 1, JSON.stringify(kinds))
+})
+
+test('what still does not fit is cut from what its tools brought, the newest last, and each says how much it was', () => {
+  const brought = (id: string) => ({ role: 'tool' as const, content: id + 'x'.repeat(39_999), toolCallId: id, toolName: 'web_fetch' })
+  const history = [{ role: 'user' as const, content: 'Compara las dos' }, brought('a'), brought('b')]
+  assert.equal(withinRoom(history, 30_000), history)
+  const once = withinRoom(history, 12_500)
+  assert.ok(historyTokens(once) <= 12_500)
+  assert.deepEqual([once[0], once[2]], [history[0], history[2]])
+  const twice = withinRoom(once, 2_500)
+  assert.ok(historyTokens(twice) <= 2_500)
+  for (const m of twice.slice(1)) assert.match(m.content, /\[Cortado aquí: este resultado tenía 40000 caracteres/)
+  // With nothing of the kind to cut, it stays as it is.
+  assert.equal(withinRoom([history[0]!], 1)[0], history[0])
+})
+
+test('a summary reads what its model has room for', () => {
+  assert.equal(transcriptRoom(undefined), 120_000)
+  assert.equal(transcriptRoom(200_000), 240_000)
+  assert.equal(transcriptRoom(65_536), 120_000)
+  for (const window of [8_192, 16_384, 32_768]) assert.ok(transcriptRoom(window) / 3.3 < window * 0.7, String(window))
 })

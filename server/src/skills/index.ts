@@ -2,7 +2,9 @@ import { authenticationSafeWindow } from '../memory/authentication.ts'
 import type { App } from '../app.ts'
 import type { Agent } from '../agents/agents.ts'
 import type { ChatMessage } from '../providers/types.ts'
+import { ChatHand } from '../agents/chat-hand.ts'
 import { systemPrompt } from '../agents/prompt.ts'
+import { contextBudget, fixedTokens, forWindow, storedTokens } from '../agents/window.ts'
 import { cacheTtlMs, memorySection, readSnapshot, skillsSection } from '../memory/snapshot.ts'
 import { bankCarried } from '../services/bank-context.ts'
 import { lastPresence } from '../services/rhythm.ts'
@@ -12,10 +14,10 @@ import { bus } from '../bus.ts'
 import { localDay } from '../services/budget.ts'
 import { id, log, sleep } from '../util.ts'
 import { compactAgentSkills, curatorLists, needsConsolidation, phaseOne } from './curator.ts'
-import { maxInputTokens, runSkillLoop, type LoopResult } from './loop.ts'
+import { loopTime, maxInputTokens, REVIEW_CALLS, runSkillLoop, type LoopResult } from './loop.ts'
 import type { EvidenceSource } from './manage.ts'
 import { observe, type Observation } from './observe.ts'
-import { CURATOR_PROMPT, curatorLists as curatorListText, curatorSystem, ONLY_SKILL_TOOLS, REVIEW_PROMPT, REVIEW_TOOLS, TAINTED_PREAMBLE, TAUGHT_LINE } from './prompts.ts'
+import { CURATOR_PROMPT, curatorLists as curatorListText, curatorSystem, ONLY_SKILL_TOOLS, REVIEW_PROMPT, REVIEW_TOOLS, reviewSystem, TAINTED_PREAMBLE, TAUGHT_LINE } from './prompts.ts'
 import {
   bounded,
   callsSince,
@@ -354,11 +356,11 @@ export class SkillService {
       } catch {
         return { ...report, reason: 'agent' }
       }
-      // The very list the conversation's turns are sent (agents/runtime.ts): the review reuses their cached prefix.
-      const tools = toolsFor(app, agent)
-      if (!tools.some((t) => t.name === 'skill_manage')) return { ...report, reason: 'no skills' }
+      const all = toolsFor(app, agent)
+      if (!all.some((t) => t.name === 'skill_manage')) return { ...report, reason: 'no skills' }
       const info = await app.providers.modelInfo(agent.provider, agent.model)
       if (controller.signal.aborted) return { ...report, reason: 'aborted' }
+      if (info?.tools === false) return { ...report, reason: 'no tools' }
       const vision = info?.vision ?? false
       // After the last await: everything the request is built from is read now.
       if (app.runtime.isRunning(conversationId)) return { ...report, reason: 'running' }
@@ -378,7 +380,28 @@ export class SkillService {
       if (historicalBlock) return { ...report, reason: historicalBlock }
       const unread = authenticationSafeWindow(app.db, conversationId, app.conversations.messages(conversationId, { afterSeq: cursor, includeHidden: true }))
       if (!unread.length) return { ...report, reason: 'waiting' }
+      // The very list the conversation's turns are sent (agents/runtime.ts): the review reuses their cached prefix. With a
+      // model that reads little there is no such list (agents/chat-hand.ts), and it has only the ones it may call.
+      const hand = new ChatHand(app, conversation, () => ({ provider: agent.provider, info }))
+      const given = hand.tools(all, vision)
+      const tools = hand.how ? all.filter((t) => REVIEW_CALLS.has(t.name)) : given
+      const toolSpecs = chatSpecs(specs(tools, app.host), {
+        storeWeb: app.storeWeb,
+        attachments: app.conversations.hasAttachments(conversationId), incognito: conversation.incognito,
+        parallelWork: conversation.kind === 'chat' && agent.role === 'main' && !bankCarried(app.db, conversationId),
+        privateSearch: app.db.setting('web.privateSearchOnly', false),
+      })
+      const standing = () => {
+        const bank = bankCarried(app.db, conversationId)
+        const snap = readSnapshot(app, conversationId)
+        const memory = snap?.text ?? memorySection(app, agent, { bank }).text
+        const skills = snap?.skills ?? skillsSection(app, agent, tools, bank)
+        return hand.how ? reviewSystem(agent.name, memory, skills) : systemPrompt(app, agent, tools, memory, skills, { bank })
+      }
+      // As much of the conversation as the model can read at once beside all that; what is left waits for the next one.
+      const room = contextBudget(app, info, fixedTokens(standing() + REVIEW_PROMPT, toolSpecs)) / app.runtime.weighs(agent)
       let end = Math.min(120, unread.length)
+      while (end > 1 && storedTokens(forWindow(unread.slice(0, end), info)) > room) end = Math.ceil(end / 2)
       // Keep a tool call with all its results. Otherwise history() drops the orphaned result in the next chunk.
       while (unread[end]?.role === 'tool') end++
       const window = unread.slice(0, end)
@@ -406,33 +429,27 @@ export class SkillService {
         conversation = app.conversations.get(conversationId)
       }
       // The same request as the conversation's last turn, plus one message: the provider reuses its cache.
-      const snap = readSnapshot(app, conversationId)
-      const chatBank = bankCarried(app.db, conversationId)
-      const system = systemPrompt(app, agent, tools, snap?.text ?? memorySection(app, agent, { bank: chatBank }).text, snap?.skills ?? skillsSection(app, agent, tools, chatBank), { bank: chatBank })
+      const system = standing()
       const reasoning = app.runtime.lastReasoning(conversationId) ?? app.runtime.reasoningFor(agent, info, false)
       // memory_remember is allowed in a review (loop.ts): the allow-list says so when the agent has it.
       const allowed = tools.some((t) => t.name === 'memory_remember') ? REVIEW_TOOLS : ONLY_SKILL_TOOLS
       const ask = REVIEW_PROMPT + reviewCursor(app, conversationId, cursor) + (taught ? TAUGHT_LINE : '') + `\n\n${languageLine()}` + allowed
       const messages: ChatMessage[] = guarded
         ? [{ role: 'user', content: `${TAINTED_PREAMBLE}\n\n${redactedTranscript(app, reviewConversation, agent, marks.taintedFromSeq, observations, until)}\n\n${ask}` }]
-        : [...await app.conversations.providerHistory(reviewConversation, vision, until, agent.provider, 'learning'), { role: 'user', content: ask }]
+        : [...forWindow(await app.conversations.providerHistory(reviewConversation, vision, until, agent.provider, 'learning'), info), { role: 'user', content: ask }]
       const kind = conversation.kind
       const evidence = evidenceOf(app, conversationId, window, guarded, observations)
       const result = await runSkillLoop(app, {
         agent,
         system,
-        tools: chatSpecs(specs(tools, app.host), {
-          storeWeb: app.storeWeb,
-          attachments: app.conversations.hasAttachments(conversationId), incognito: conversation.incognito,
-          parallelWork: kind === 'chat' && agent.role === 'main' && !chatBank,
-          privateSearch: app.db.setting('web.privateSearchOnly', false),
-        }),
+        tools: toolSpecs,
         messages,
         reasoning,
         maxIterations: REVIEW_ITERATIONS,
-        maxInputTokens: maxInputTokens(info),
+        maxInputTokens: maxInputTokens(agent, info),
+        context: info?.context,
         cacheKey: `agent:${agent.id}`,
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(REVIEW_TIMEOUT_MS)]),
+        signal: AbortSignal.any([controller.signal, loopTime(agent, REVIEW_TIMEOUT_MS)]),
         write: {
           actor: 'review',
           agent,
@@ -631,6 +648,7 @@ export class SkillService {
     try {
       const tools = toolsFor(app, agent).filter((t) => SKILL_TOOLS.includes(t))
       const info = await app.providers.modelInfo(agent.provider, agent.model)
+      if (info?.tools === false) return { iterations: 0, created: [], patched: [], archived: [], refused: 0, codes: [], remembered: 0, completed: false, merged: [] }
       const lists = await curatorLists(app, agent)
       const before = new Set(app.skills.store.list(agent.id).map((s) => s.id))
       const result = await runSkillLoop(app, {
@@ -640,9 +658,10 @@ export class SkillService {
         messages: [{ role: 'user', content: `${CURATOR_PROMPT}\n\n${languageLine()}\n\n${curatorListText(lists.candidates, lists.others, lists.pairs)}` }],
         reasoning: app.runtime.reasoningFor(agent, info, true),
         maxIterations: CURATOR_ITERATIONS,
-        maxInputTokens: maxInputTokens(info),
+        maxInputTokens: maxInputTokens(agent, info),
+        context: info?.context,
         cacheKey: `skills:${agent.id}`,
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(CURATOR_TIMEOUT_MS)]),
+        signal: AbortSignal.any([controller.signal, loopTime(agent, CURATOR_TIMEOUT_MS)]),
         write: {
           actor: 'curator',
           agent,

@@ -47,8 +47,8 @@ import { askToLook } from '../services/setting-asks.ts'
 import { atHand, howAtHand, type AtHand } from '../tools/at-hand.ts'
 import { ChatHand } from './chat-hand.ts'
 import {
-  contextBudget, contextTooLong, fixedTokens, FITS_SHARE, FOLDS_TO_FIT, forWindow, historyTokens, namesPicture, refusedAsTooBig, refusedPictures, storedTokens,
-  withoutPictures, withSmallToolResults,
+  contextBudget, contextTooLong, fixedTokens, FITS_SHARE, FOLDS_TO_FIT, forWindow, historyTokens, namesPicture, REFUSED_SHARE, refusedAsTooBig, refusedPictures, storedTokens,
+  withinRoom, withoutPictures, withSmallToolResults,
 } from './window.ts'
 import { ownWork, reminderClash, turnNotes } from '../services/vigia.ts'
 import { followUpDone, leftHalfway, waitsOnHer } from '../services/notices.ts'
@@ -2289,6 +2289,11 @@ export class Runtime {
       const fits = forWindow(seen, info)
       return liveWindow && !interlude ? [...fits, liveWindow] : fits
     }
+    /** The same with its big results cut, for a model with no room for them. `refused`: what it weighed when it was too long. */
+    const trimmed = (history: ChatMessage[], refused = this.oversized.get(conversationId) ?? Infinity) => {
+      const smaller = withSmallToolResults(history)
+      return info?.context ? withinRoom(smaller, Math.min(info.context * FITS_SHARE - fixed(), refused * REFUSED_SHARE) / weight()) : smaller
+    }
     /** Folds the older part of the conversation into its summary, or all of it before a message. True when it did. */
     const fold = async (before?: number): Promise<boolean> => {
       const until = conversation.summaryUntil
@@ -2499,7 +2504,7 @@ export class Runtime {
         // one refused: then its results go whole again.
         const refused = this.oversized.get(conversationId)
         if (refused !== undefined && tokens < Math.min(budget, refused)) this.oversized.delete(conversationId)
-        if (this.oversized.has(conversationId)) history = withSmallToolResults(history)
+        if (this.oversized.has(conversationId)) history = trimmed(history)
         // Only the opening request of her own interactive turn may carry a visual suggestion.
         let suggestVisual = !answerNow && step === 0 && tracksProgress && opts.depth === 0 && !opts.round && !opts.tainted && !opts.instructionRevoked
           && !ending && !this.oversized.has(conversationId)
@@ -2653,7 +2658,7 @@ export class Runtime {
             // was, so one picture never leaves the chat unable to answer. What is stored keeps it, and the next request
             // carries it again. A refusal of the request's size that names no picture is tried with its big tool
             // results cut first (below): its pictures go only if that one is refused too.
-            const cuttable = !this.oversized.has(conversationId) && cutOnTrial === undefined && (contextTooLong(e) || refusedAsTooBig(e)) && withSmallToolResults(history) !== history
+            const cuttable = !this.oversized.has(conversationId) && cutOnTrial === undefined && (contextTooLong(e) || refusedAsTooBig(e)) && trimmed(history, tokens) !== history
             const pictures = picturesOut || (cuttable && !namesPicture(e)) ? undefined : refusedPictures(e, history)
             if (pictures) {
               log.warn(`${label} refused ${pictures.size} picture(s) of ${conversationId}: trying once without them`)
@@ -2670,7 +2675,7 @@ export class Runtime {
               log.warn(`${label} refused the request of ${conversationId} as too long: going on with the big tool results cut`)
               if (contextTooLong(e)) this.oversized.set(conversationId, tokens)
               else cutOnTrial = tokens
-              history = withSmallToolResults(history)
+              history = trimmed(history, tokens)
               messageId = id('msg')
               attempt = 0
               continue
@@ -2680,7 +2685,7 @@ export class Runtime {
               log.warn(`${label} still refused ${conversationId} as too long: folding its older part`)
               if (await fold()) {
                 history = await readHistory(answerNow)
-                if (this.oversized.has(conversationId)) history = withSmallToolResults(history)
+                if (this.oversized.has(conversationId)) history = trimmed(history)
                 messageId = id('msg')
                 attempt = 0
                 continue
@@ -2719,7 +2724,7 @@ export class Runtime {
                 // What the new model reads: the same history, built for it (her images as it can see them, within
                 // what its provider takes in one request), and cut as before when the chat goes on cut.
                 history = await readHistory(answerNow)
-                if (this.oversized.has(conversationId)) history = withSmallToolResults(history)
+                if (this.oversized.has(conversationId)) history = trimmed(history)
                 // Whole again for the new model: an answer of its own does not say the cut was needed. Its pictures too:
                 // the new provider may take what the other refused.
                 cutOnTrial = undefined

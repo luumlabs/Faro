@@ -11,6 +11,8 @@ import type { Message } from './conversations.ts'
 const WINDOW_SHARE = 0.7
 /** A request that fills more than this of it is folded again: what is counted here is short of what some models read, and it has to answer. */
 export const FITS_SHARE = 0.85
+/** How much goes again of what a model refused for being too long: it counts more tokens than are counted here. */
+export const REFUSED_SHARE = 0.8
 /** What it carries of its conversation in the smallest window: less than this is losing the thread. */
 const LEAST_CARRIED = 4_000
 /** In a window smaller than this no single tool result takes more than a quarter of it. */
@@ -90,21 +92,46 @@ export function refusedAsTooBig(e: any): boolean {
 
 /** Past this many characters a tool result is cut when the model's context could not hold the chat. */
 export const OVERSIZED_RESULT_CHARS = 40_000
+/** The longest the note that says it was cut can be: a result over by no more than this stays whole. */
+const CUT_NOTE = 220
 
 /**
  * The same history with every oversized tool result cut to its start and a note, so a result bigger than the model's
  * context (a long document from a connector) no longer makes every request of the chat fail. Only the request is
  * shorter: what is stored stays whole, and the model can call the tool again with narrower arguments.
  */
-export function withSmallToolResults(history: ChatMessage[], max = OVERSIZED_RESULT_CHARS): ChatMessage[] {
-  if (!history.some((m) => m.role === 'tool' && m.content.length > max)) return history
-  return history.map((m) => (m.role === 'tool' && m.content.length > max
-    ? { ...m, content: `${m.content.slice(0, max)}\n[Cortado aquí: este resultado tenía ${m.content.length} caracteres y no cabía en lo que el modelo puede leer. Si necesitas el resto, vuelve a pedirlo en trozos más pequeños.]` }
-    : m))
+export function withSmallToolResults<M extends Pick<ChatMessage, 'role' | 'content'>>(history: M[], max = OVERSIZED_RESULT_CHARS): M[] {
+  if (!history.some((m) => m.role === 'tool' && m.content.length > max + CUT_NOTE)) return history
+  return history.map((m) => {
+    if (m.role !== 'tool' || m.content.length <= max + CUT_NOTE) return m
+    // Cut once more: what it had is what it had at first.
+    const had = Number(m.content.slice(-CUT_NOTE).match(/\n\[Cortado aquí: este resultado tenía (\d+) caracteres/)?.[1] ?? m.content.length)
+    return { ...m, content: `${m.content.slice(0, max)}\n[Cortado aquí: este resultado tenía ${had} caracteres y no cabía en lo que el modelo puede leer. Si necesitas el resto, vuelve a pedirlo en trozos más pequeños.]` }
+  })
+}
+
+/** What the tools brought, in characters, each time a little less, until the whole fits. */
+const CUTS = [8_000, 4_000, 2_000, 1_000]
+
+/**
+ * A history its model has no room for once nothing more of it can be folded: what its tools brought is cut until all
+ * of it fits in `room` tokens. The newest is what it has just asked for: that one goes last.
+ */
+export function withinRoom(history: ChatMessage[], room: number): ChatMessage[] {
+  const newest = history.findLastIndex((m) => m.role === 'tool')
+  for (const upTo of [newest, history.length]) {
+    for (const max of CUTS) {
+      if (historyTokens(history) <= room) return history
+      const older = history.slice(0, upTo)
+      const cut = withSmallToolResults(older, max)
+      if (cut !== older) history = [...cut, ...history.slice(upTo)]
+    }
+  }
+  return history
 }
 
 /** A conversation as a model of this window reads it: with a small one, no single result fills it. */
-export const forWindow = (history: ChatMessage[], info: Pick<ModelInfo, 'context'> | undefined): ChatMessage[] =>
+export const forWindow = <M extends Pick<ChatMessage, 'role' | 'content'>>(history: M[], info: Pick<ModelInfo, 'context'> | undefined): M[] =>
   info?.context && info.context < SMALL_WINDOW ? withSmallToolResults(history, info.context) : history
 
 /** What the model reads where a picture was that its provider refused, in the one request tried again without it. */

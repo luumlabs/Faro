@@ -172,6 +172,13 @@ description: Cuando <disparador>. <qué hace>.
 
 «Nada que guardar.» es la respuesta correcta cuando la habilidad que cargaste funcionó tal cual y tu persona no corrigió ni pidió nada nuevo, o cuando la tarea fue de una sola vez. Si saltó una señal (una corrección, un «acuérdate», un procedimiento nuevo que funcionó, un error resuelto), actúa.`
 
+/**
+ * What a review goes by with a model that reads little: who it is, what it knows of her and its library. What its
+ * conversations go by, nearly all of it about tools it does not use here, would take the room of the one it reads.
+ */
+export const reviewSystem = (agentName: string, memory: string, skills: string): string =>
+  [`Eres ${agentName}, el asistente personal de tu persona. Ahora nadie te lee: repasas una conversación vuestra y pones al día tu biblioteca de habilidades con las herramientas.`, memory, skills].filter(Boolean).join('\n\n')
+
 /** The allow-list suffix (background_review.py L1214-1219): always the last paragraph of the review's message. */
 export const ONLY_SKILL_TOOLS = '\n\nSolo puedes usar skills_list, skill_view y skill_manage. Cualquier otra herramienta se rechaza: no lo intentes.'
 /**

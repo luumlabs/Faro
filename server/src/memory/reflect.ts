@@ -67,6 +67,9 @@ Distingue petición, intento, efecto observado y resultado confirmado; no invent
  */
 const TRANSCRIPT_CHARS = 120_000
 const TRANSCRIPT_CHARS_MAX = 240_000
+/** What it reads by a model of this window, in tokens: in a small one, what leaves room for its instructions, the summary before and the one it writes. */
+export const transcriptRoom = (window: number | undefined): number =>
+  window ? Math.floor(Math.min(TRANSCRIPT_CHARS_MAX, Math.max(window * 1.2, Math.min(TRANSCRIPT_CHARS, window * 2.2)))) : TRANSCRIPT_CHARS
 /** How long a conversation goes on without its summary after neither model could write it. */
 const COMPACT_AGAIN_MS = 5 * 60_000
 
@@ -445,6 +448,12 @@ export class Reflection {
     return this.app.providers.defaultChoice() ?? { provider: 'deepseek', model: 'deepseek-flash' }
   }
 
+  /** The longest piece of a chat its model reads at once, in characters: a small one needs the room for all that goes with it. */
+  private piece(agent: Agent, conversationId: string): number {
+    const m = this.model(agent, !!bankCarried(this.app.db, conversationId))
+    return Math.floor(Math.min(CHUNK_CHARS, (this.app.providers.known(m.provider, m.model)?.context ?? Infinity) / 2))
+  }
+
   private async cost(m: { provider: string; model: string }, usage: Usage): Promise<number> {
     if (typeof usage.costUsd === 'number') return usage.costUsd
     const p = (await this.app.providers.modelInfo(m.provider, m.model))?.pricing ?? { input: 1, cachedInput: 0.1, output: 4 }
@@ -661,7 +670,7 @@ export class Reflection {
     if (conversation && agent && !conversation.incognito) {
       const floor = app.db.get<{ n: number }>('SELECT skill_blocked_seq AS n FROM conversations WHERE id = ?', id)?.n ?? 0
       const said = app.conversations.messages(id, { limit: 120 }).filter((m) => m.role !== 'tool' && m.seq > floor && m.seq <= conversation.reflectedUntil && !['error', 'stop', 'relief'].includes(m.source))
-      const chunk = chunkTranscript(authenticationSafeWindow(app.db, id, said), agent).at(-1)
+      const chunk = chunkTranscript(authenticationSafeWindow(app.db, id, said), agent, this.piece(agent, id)).at(-1)
       if (chunk?.messages.some(herWord)) {
         const hands = this.hands(agent.id, conversation, chunk, app.tasks.list().filter((t) => t.enabled && !t.incognito).map((t) => t.title))
         try {
@@ -727,7 +736,7 @@ export class Reflection {
     // Whether its title may follow the talk now (agents/titles.ts): this pass reads the chat anyway, so it says so.
     const titleLine = app.titles?.askLine(conversationId) ?? ''
     let moved = false
-    const chunks = chunkTranscript(unread, agent)
+    const chunks = chunkTranscript(unread, agent, this.piece(agent, conversationId))
     for (const chunk of chunks.slice(0, MAX_CHUNKS_PER_PASS)) {
       const personTexts = chunk.messages.filter(herWord).map((m) => m.content)
       if (!personTexts.join('').trim()) {
@@ -1101,7 +1110,6 @@ export class Reflection {
     const truncation = app.conversations.truncationOf(conversationId)
     const conversation = app.conversations.get(conversationId)
     const messages = authenticationSafeWindow(app.db, conversationId, app.conversations.messages(conversationId, { afterSeq: conversation.summaryUntil, includeHidden: true }))
-    if (before === undefined && messages.length < 16) return
     const cut = compactionCut(messages, before)
     if (cut === undefined) return
     const old = messages.slice(0, cut)
@@ -1117,7 +1125,7 @@ export class Reflection {
     const quiet = privately || conversation.incognito || !!bankCarried(app.db, conversationId) || firstSeq <= blocked
     const reader = this.model(agent, quiet)
     const window = (await app.providers.modelInfo(reader.provider, reader.model))?.context
-    const limit = window ? Math.min(TRANSCRIPT_CHARS_MAX, Math.max(TRANSCRIPT_CHARS, Math.floor(window * 1.2))) : TRANSCRIPT_CHARS
+    const limit = transcriptRoom(window)
     const transcript = compactionTranscript(orderedOld, compactedSpeaker, limit, (m) => {
       const refs = m.role === 'user' ? storedRefs(m.meta) : []
       // What she attached or pointed to stays named on a line of its own: never inside the line that holds her words.

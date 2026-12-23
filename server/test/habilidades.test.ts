@@ -70,6 +70,7 @@ async function* answer(req: ChatRequest): AsyncGenerator<StreamEvent> {
   }
 }
 PROVIDERS.push({ id: 'fake-hab', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '', chat: answer, models: async () => [{ id: 'm', tools: true, vision: false, reasoningLevels: ['off', 'low', 'high', 'max'], pricing: { input: 1, cachedInput: 0.1, output: 4 } }] })
+PROVIDERS.push({ id: 'fake-hab-pago', label: 'Fake de pago', auth: 'api-key', defaultBaseUrl: 'https://fake.invalid', description: '', cacheStrategy: '', chat: answer, models: async () => [{ id: 'm', tools: true, vision: false, pricing: { input: 0.1, cachedInput: 0.01, output: 0.4 } }] } as any)
 PROVIDERS.push({ id: 'fake-hab-oauth', label: 'Fake plan', auth: 'oauth', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '', chat: answer, models: async () => [{ id: 'm', tools: true, vision: false, reasoningLevels: ['off', 'low', 'high', 'max'] }] })
 
 // ── Harness ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1118,10 +1119,13 @@ test('review: only skill tools work inside; exhausted reviews remain unfinished 
   assert.equal(app.db.get('SELECT skill_review_due FROM conversations WHERE id = ?', pending.id)?.skill_review_due, 1)
   assert.equal((await app.skills.review(pending.id)).reason, 'backoff')
   fake.review = () => ({ calls: [{ name: 'skills_list', args: {} }], usage: { input: 130_000 } })
+  await app.providers.configure('fake-hab-pago', { apiKey: 'una-clave-cualquiera', enabled: true })
+  app.agents.update(faro.id, { provider: 'fake-hab-pago' })
   const big = await app.skills.review(seeded(app, faro.id, 3).id)
-  assert.equal(big.iterations, 1)
-  assert.equal(big.completed, false)
-  assert.equal(big.reason, 'tokens')
+  assert.deepEqual([big.reason, big.iterations, big.completed], ['tokens', 1, false])
+  // What it reads is counted only where it is paid for.
+  app.agents.update(faro.id, { provider: 'fake-hab' })
+  assert.equal((await app.skills.review(seeded(app, faro.id, 3).id)).reason, 'iterations')
   await cleanup()
 })
 

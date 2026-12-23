@@ -1,6 +1,7 @@
 import { authenticationSafeMessages, withoutAuthenticationAnswers } from '../memory/authentication.ts'
 import type { App } from '../app.ts'
 import type { Agent } from '../agents/agents.ts'
+import { FITS_SHARE, fixedTokens, historyTokens } from '../agents/window.ts'
 import type { ChatMessage, ModelInfo, ReasoningLevel, ToolCall, ToolSpec, Usage } from '../providers/types.ts'
 import { maxCost } from '../providers/prices.ts'
 import { cosine } from '../memory/embeddings.ts'
@@ -9,6 +10,7 @@ import { gist } from '../memory/roots.ts'
 import { decideScope, sensitiveCategory } from '../memory/sensitive.ts'
 import { bankCarried } from '../services/bank-context.ts'
 import { BudgetError } from '../services/budget.ts'
+import { ownModel } from '../services/means.ts'
 import { log } from '../util.ts'
 import { credentialIn, lineTopic } from './guard.ts'
 import { applyOperations, type WriteContext } from './manage.ts'
@@ -41,12 +43,21 @@ export interface LoopResult {
   failure?: 'aborted' | 'invalid' | 'provider' | 'budget' | 'iterations' | 'tokens'
 }
 
-/** What a review may read in all its steps: three quarters of the model's window, and never more than a long chat holds. */
-export function maxInputTokens(info: Pick<ModelInfo, 'context'> | undefined): number {
-  return Math.min(200_000, Math.floor((info?.context ?? 160_000) * 0.75))
+/**
+ * What a review may read in all its steps: three quarters of the model's window, and never more than a long chat holds.
+ * With a model of hers, as much as its steps take: nobody pays for it.
+ */
+export function maxInputTokens(agent: Agent, info: Pick<ModelInfo, 'context'> | undefined): number {
+  return ownModel(agent) ? Infinity : Math.min(200_000, Math.floor((info?.context ?? 160_000) * 0.75))
 }
 
+/** How long all its steps may take. A model of hers may need minutes for each, and nobody waits for it: only one that has hung is given up. */
+export const loopTime = (agent: Agent, ms: number): AbortSignal => AbortSignal.timeout(ownModel(agent) ? 2 * 60 * 60_000 : ms)
+const STEP_MS = 15 * 60_000
+
 const SKILL_NAMES = new Set(['skills_list', 'skill_view', 'skill_manage'])
+/** All a review may call. */
+export const REVIEW_CALLS = new Set([...SKILL_NAMES, 'memory_remember'])
 /** At most this many data kept in memory per review. */
 const REMEMBER_MAX = 3
 
@@ -60,6 +71,8 @@ export async function runSkillLoop(
     reasoning: ReasoningLevel
     maxIterations: number
     maxInputTokens: number
+    /** What its model can read at once, when it is known. */
+    context?: number
     cacheKey: string
     signal: AbortSignal
     write: Omit<WriteContext, 'app'> & { valid: () => boolean }
@@ -73,6 +86,7 @@ export async function runSkillLoop(
     return r
   }
   let used = 0
+  const fixed = fixedTokens(o.system, o.tools)
   // Whether this agent keeps memories at all (the review may then keep a datum a procedure needs).
   const canRemember = o.tools.some((t) => t.name === 'memory_remember')
   const conversationActive = () => write.actor === 'review' && !!write.conversationId && app.runtime.isRunning(write.conversationId)
@@ -80,9 +94,11 @@ export async function runSkillLoop(
     if (signal.aborted || conversationActive()) return end('aborted')
     if (!write.valid()) return end('invalid')
     if (used >= o.maxInputTokens) return end('tokens')
+    // Some engines take out what does not fit without a word (the beginning, or the middle): it would judge half a chat.
+    if (o.context && (fixed + historyTokens(o.messages)) * app.runtime.weighs(agent) > o.context * FITS_SHARE) return end('tokens')
     const isCurator = write.actor === 'curator'
     if (isCurator && app.providers.backgroundUseBlocked(agent.provider)) return end('provider')
-    const req = { model: agent.model, system: withoutAuthenticationAnswers(o.system), messages: authenticationSafeMessages(o.messages), tools: o.tools, reasoning: o.reasoning, cacheKey: o.cacheKey, userId: app.installId, host: app.host, agentId: agent.id, purpose: 'skills' as const, ...(isCurator ? { background: true } : {}), signal }
+    const req = { model: agent.model, system: withoutAuthenticationAnswers(o.system), messages: authenticationSafeMessages(o.messages), tools: o.tools, reasoning: o.reasoning, cacheKey: o.cacheKey, userId: app.installId, host: app.host, agentId: agent.id, purpose: 'skills' as const, ...(isCurator ? { background: true } : {}), ...(ownModel(agent) ? { withinMs: STEP_MS } : {}), signal }
     // Her caps, with half of each left for her own work, and never a notice (services/budget.ts roomFor).
     const price = await app.providers.price(agent.provider, agent.model)
     if (!app.providers.budget.roomFor({ agentId: agent.id, price, estimateUsd: price ? maxCost(agent.provider, req, price) : 0 })) return end('budget')
