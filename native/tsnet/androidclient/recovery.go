@@ -2,6 +2,7 @@ package androidclient
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"time"
 )
@@ -20,7 +21,8 @@ func (f *forward) probeContext(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	transport := &http.Transport{DialContext: f.transport.DialContext, DisableKeepAlives: true}
+	dial := func(ctx context.Context, _, _ string) (net.Conn, error) { return f.dial(ctx) }
+	transport := &http.Transport{DialContext: dial, DisableKeepAlives: true}
 	defer transport.CloseIdleConnections()
 	resp, err := transport.RoundTrip(req)
 	if err != nil {

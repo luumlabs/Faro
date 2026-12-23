@@ -11,8 +11,10 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"tailscale.com/client/local"
@@ -277,6 +279,7 @@ func TestPendingUpstreamDialCannotVetoRecovery(t *testing.T) {
 			addr := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 41001}
 			ln := &fixtureListener{memnet.Listen(addr.String()), addr}
 			waiting := make(chan struct{})
+			wait := sync.OnceFunc(func() { close(waiting) })
 			release := make(chan struct{})
 			var dials atomic.Int32
 			dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -291,7 +294,7 @@ func TestPendingUpstreamDialCannotVetoRecovery(t *testing.T) {
 					}()
 					return client, nil
 				}
-				close(waiting)
+				wait()
 				select {
 				case <-release:
 				case <-ctx.Done():
@@ -348,7 +351,11 @@ func TestOnlyBaseFramesKeepAnUpgradedConnectionBusyAfterSleep(t *testing.T) {
 	ln := &fixtureListener{memnet.Listen(addr.String()), addr}
 	upstream, peer := net.Pipe()
 	defer peer.Close()
+	var dials atomic.Int32
 	f, err := openForward("fixture.test:80", func(context.Context, string, string) (net.Conn, error) {
+		if dials.Add(1) > 1 {
+			return nil, net.ErrClosed
+		}
 		return upstream, nil
 	}, func(string, string) (net.Listener, error) { return ln, nil })
 	if err != nil {
@@ -453,4 +460,47 @@ func TestThePagesPermissionIsGivenHere(t *testing.T) {
 	if strings.Join(asked, ", ") != "PATCH /api/state?a=1, OPTIONS /api/state?a=1" {
 		t.Fatal("the request itself, and any other page's question, are for the base:", asked)
 	}
+}
+
+func TestTheFirstConnectionBringsAFewMoreAlong(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var ends []net.Conn // the base's end of each connection dialed
+		var mu sync.Mutex
+		f := &forward{ahead: &spares{}, dial: func(context.Context) (net.Conn, error) {
+			time.Sleep(80 * time.Millisecond)
+			c, peer := net.Pipe()
+			mu.Lock()
+			defer mu.Unlock()
+			ends = append(ends, peer)
+			return c, nil
+		}}
+		get := func(wait time.Duration) {
+			t.Helper()
+			began := time.Now()
+			if _, err := f.connect(t.Context()); err != nil || time.Since(began) != wait {
+				t.Fatalf("waited %v for a connection, not %v (%v)", time.Since(began), wait, err)
+			}
+		}
+		get(80 * time.Millisecond)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if len(ends) != 1+spareConns {
+			t.Fatal("dialed", len(ends))
+		}
+		get(0)
+		get(0)
+		time.Sleep(spareTime)
+		get(80 * time.Millisecond) // nobody asked for the other two in time
+		synctest.Wait()
+		closed := 0
+		for _, peer := range ends {
+			_ = peer.SetReadDeadline(time.Now().Add(time.Second))
+			if _, err := peer.Read(make([]byte, 1)); err == io.EOF {
+				closed++
+			}
+		}
+		if closed != 2 || len(ends) != 2+spareConns {
+			t.Fatal("closed", closed, "dialed", len(ends))
+		}
+	})
 }

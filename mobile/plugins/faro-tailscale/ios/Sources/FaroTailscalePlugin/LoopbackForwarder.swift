@@ -25,10 +25,14 @@
 //    own), `maxConnections` in all; a pending one has `authTimeout` to identify
 //    itself, and an idle one is closed after `idleTimeout`.
 //
-// The WebView asks for permission (OPTIONS) before the first request to each
-// address, and after a return every address is new. That one question is not
-// piped: the app's own page is told yes here (TunnelGate.permission), and the
-// base judges the request that follows.
+// It spares trips to the base:
+//
+//  * The WebView asks for permission (OPTIONS) before the first request to each
+//    address, and after a return every address is new. That one question is not
+//    piped: the app's own page is told yes here (TunnelGate.permission), and
+//    the base judges the request that follows.
+//  * The first connection of a port that gets through brings a few more along
+//    (`dialAhead`), and what the page asks for next takes them.
 //
 // And it keeps quiet while the node wakes (`hold`). Back from a suspension the
 // node's sockets may be gone and its paths are not looked for again yet, but
@@ -104,6 +108,10 @@ struct ForwarderLimits: Sendable {
     var holdLimit: TimeInterval = 4
     /// Heartbeat period.
     var heartbeat: TimeInterval = 1
+    /// Connections dialed ahead of the page's requests, and the seconds they are kept with nobody asking for them
+    /// (faro-tsnet closes one that says nothing after 30).
+    var spares = 4
+    var spareTime: TimeInterval = 10
 
     static let standard = ForwarderLimits()
 }
@@ -228,6 +236,9 @@ final class LoopbackForwarder: @unchecked Sendable {
         let secret: String
         var port: UInt16 = 0
         var completion: ((Result<UInt16, Error>) -> Void)?
+        /// Connections to the base nobody has asked for yet, and when they were dialed (once for each listener).
+        var spares: [Int32] = []
+        var wentAhead: ContinuousClock.Instant?
 
         init(listener: NWListener, secret: String) {
             self.listener = listener
@@ -332,6 +343,7 @@ final class LoopbackForwarder: @unchecked Sendable {
         queue.async {
             self.stale = true
             for c in self.connections.values { c.closeIfQuiet(for: self.limits.busyGrace) }
+            if let slot = self.current { self.dropSpares(of: slot) }
         }
     }
 
@@ -356,8 +368,8 @@ final class LoopbackForwarder: @unchecked Sendable {
     var parkedCount: Int { queue.sync { parked.count } }
 
     deinit {
-        // Nothing else can reach this state any more: an end still parked is let go with its forwarder.
-        for p in parked { Darwin.close(p.fd) }
+        // Nothing else can reach this state any more: an end still parked or spare is let go with its forwarder.
+        for fd in parked.map(\.fd) + (current?.spares ?? []) { Darwin.close(fd) }
     }
 
     /// Stops listening and closes every forwarded connection.
@@ -367,7 +379,10 @@ final class LoopbackForwarder: @unchecked Sendable {
             stopped = true
             heartbeat?.cancel()
             heartbeat = nil
-            for slot in [current, starting].compactMap({ $0 }) + retiring { slot.listener.cancel() }
+            for slot in [current, starting].compactMap({ $0 }) + retiring {
+                slot.listener.cancel()
+                dropSpares(of: slot)
+            }
             current = nil
             starting = nil
             retiring.removeAll()
@@ -405,6 +420,47 @@ final class LoopbackForwarder: @unchecked Sendable {
             stale = true
         }
         lastBeat = now
+        if let slot = current, let since = slot.wentAhead, now - since >= .milliseconds(Int(limits.spareTime * 1000)) { dropSpares(of: slot) }
+    }
+
+    // MARK: - Connections dialed ahead (on queue)
+
+    /// The page asks for several things at once as soon as its socket is ready, and each would wait one more trip for
+    /// its own connection. The first one that gets through says the way is good: a few more are dialed beside it.
+    private func dialAhead(for slot: Slot) {
+        guard !stopped, slot === current, slot.wentAhead == nil else { return }
+        let began = ContinuousClock.now
+        slot.wentAhead = began
+        for _ in 0..<limits.spares {
+            _ = DialThreads.run { [self] in
+                guard !hold(), let fd = try? dial(remoteHost, remotePort) else { return }
+                queue.async { [self] in
+                    let wanted = !stopped && !stale && slot === current && .now - began < .milliseconds(Int(limits.spareTime * 1000))
+                    if wanted { slot.spares.append(fd) } else { letGo(fd) }
+                }
+            }
+        }
+    }
+
+    /// One of them, still open at the other end.
+    private func takeSpare(of slot: Slot) -> Int32? {
+        while let fd = slot.spares.popLast() {
+            var byte: UInt8 = 0
+            if recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT) < 0, errno == EAGAIN { return fd }
+            letGo(fd)
+        }
+        return nil
+    }
+
+    private func dropSpares(of slot: Slot) {
+        let left = slot.spares
+        slot.spares = []
+        for fd in left { letGo(fd) }
+    }
+
+    /// Lets a tunnel end go: at once, or when it may.
+    private func letGo(_ fd: Int32) {
+        if holdEnds() { park(fd) } else { Darwin.close(fd) }
     }
 
     // MARK: - Tunnel ends held while the node wakes (on queue)
@@ -455,6 +511,7 @@ final class LoopbackForwarder: @unchecked Sendable {
     }
 
     private func retire(_ slot: Slot) {
+        dropSpares(of: slot)
         retiring.append(slot)
         queue.asyncAfter(deadline: .now() + limits.retireGrace) { [weak self] in
             slot.listener.cancel()
@@ -545,6 +602,7 @@ final class LoopbackForwarder: @unchecked Sendable {
             } else if slot === current {
                 // Lost (e.g. reclaimed by iOS): a fresh port now, never this one again.
                 current = nil
+                dropSpares(of: slot)
                 log.error("listener on 127.0.0.1:\(slot.port, privacy: .private) failed: \(String(describing: err), privacy: .private)")
                 if !stopped && starting == nil { rotate() }
             }
@@ -582,7 +640,13 @@ final class LoopbackForwarder: @unchecked Sendable {
             port: remotePort,
             secret: slot.secret,
             limits: limits,
-            dial: dial,
+            dial: { [weak self, dial] host, port in
+                guard let self else { return try dial(host, port) }
+                if let spare = queue.sync(execute: { self.takeSpare(of: slot) }) { return spare }
+                let fd = try dial(host, port)
+                queue.async { self.dialAhead(for: slot) }
+                return fd
+            },
             hold: hold,
             holdEnds: holdEnds,
             onPark: { [weak self] fd in
