@@ -362,6 +362,13 @@ async function run() {
   await says('Sorted by section.')
   assert.equal(f.replies.length, replies, 'what ended meanwhile is read, and not said to the room')
   console.log('PASS: it says that it goes on, leaves nothing behind, and shows how it ended')
+
+  // ── Another language ──
+  tell({ open: false })
+  await until('it is out of sight', () => js('document.documentElement.hasAttribute("data-away")'))
+  await js("void dispatchEvent(new StorageEvent('storage', { key: 'faro.lang', newValue: 'es' }))")
+  await until('it waits in the one she chose in another window', () => js('document.documentElement.lang === "es" && !!document.querySelector(".os")'))
+  console.log('PASS: another language does not wait for the opening after the next')
   pane.destroy()
 }
 

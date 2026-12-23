@@ -19,7 +19,7 @@ export type Key = KeyOf<typeof es>
 type Catalog = Record<string, Record<string, Msg> | undefined>
 const CATALOGS: Record<Lang, Catalog> = { es: es as Catalog, en: en as Catalog }
 
-const LANG_KEY = 'faro.lang'
+export const LANG_KEY = 'faro.lang'
 const LOCALE_KEY = 'faro.locale'
 
 const hasWindow = typeof window !== 'undefined' && typeof document !== 'undefined'

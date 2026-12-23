@@ -26,7 +26,7 @@ import { CLOSED, glassOf, READ_MS, staysFor, THINKS_MS, told, type Glass, type M
 import { asksInTurn, guardOf, quickTurn } from '../components/quick.ts'
 import { ScreenMic } from '../components/screen-mic.ts'
 import { ScreenVoice } from '../components/screen-voice.ts'
-import { followServerLanguage, t, type Key } from '../i18n/index.ts'
+import { followServerLanguage, LANG_KEY, t, type Key } from '../i18n/index.ts'
 import '../styles/companion.css'
 
 const host = window.faroDesktop!
@@ -306,6 +306,8 @@ export function Companion() {
     document.addEventListener('selectionchange', () => setChoosing(some()), until)
     window.addEventListener('pointerup', () => { if (!some()) settle() }, until)
     window.addEventListener('blur', settle, until)
+    // Changed in another window while this one was out of sight: the next time she calls it, it already speaks it.
+    window.addEventListener('storage', e => { if (e.key === LANG_KEY && 'away' in page.dataset) followServerLanguage({ lang: e.newValue }) }, until)
     window.addEventListener('drop', stay, until)
     window.addEventListener('dragover', stay, until)
     return () => {
