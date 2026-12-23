@@ -52,6 +52,16 @@ class PublicationTests(unittest.TestCase):
         self.assertIn("possible embedded credential", report)
         self.assertIn("Commits with local author or committer metadata: 3", report)
 
+    def test_keys_that_github_refuses_a_push_for(self):
+        for key in ("sk_live_" + "x" * 24, "rk_live_" + "x" * 24, "glpat-" + "x" * 20, "hf_" + "x" * 34, "xoxb-" + "1" * 24):
+            self.file.write_text(key)
+            self.git("add", "file")
+            self.assertIn("possible embedded credential", self.scan(success=False), key[:6])
+        # Written in pieces, as the tests do, it is no key.
+        self.file.write_text("${'sk_live'}_51H${'x'.repeat(22)}")
+        self.git("add", "file")
+        self.scan()
+
     def test_reused_blob_under_different_name(self):
         self.git("mv", "file", ".env.production")
         self.git("commit", "-qm", "move")

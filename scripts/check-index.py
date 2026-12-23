@@ -13,7 +13,8 @@ PRIVATE = re.compile(rb"-----BEGIN (?:OPENSSH |EC |RSA |DSA |ENCRYPTED )?PRIVATE
 TOKEN = re.compile(
     rb"(?<![A-Za-z0-9_])(?:github_pat_[A-Za-z0-9_]{80,}|gh[pousr]_[a-zA-Z0-9]{36,}"
     rb"|sk-[A-Za-z0-9_-]{48,}|sk-[a-zA-Z0-9]{32,}|gsk_[a-zA-Z0-9]{40,}"
-    rb"|AIza[a-zA-Z0-9_-]{35}|tskey-(?:auth|api|client|oauth)-[a-zA-Z0-9_-]{32,})(?![A-Za-z0-9_])"
+    rb"|AIza[a-zA-Z0-9_-]{35}|tskey-(?:auth|api|client|oauth)-[a-zA-Z0-9_-]{32,}"
+    rb"|[sr]k_live_[a-zA-Z0-9]{20,}|glpat-[a-zA-Z0-9_-]{20,}|hf_[a-zA-Z0-9]{34,}|xox[abprs]-[a-zA-Z0-9-]{20,})(?![A-Za-z0-9_])"
 )
 LOCAL = {".env", ".npmrc", ".netrc", "signing.local.xcconfig", "id_ed25519", "id_rsa", "credentials.json", "secrets.dev.json"}
 FORBIDDEN = {".p8", ".p12", ".pfx", ".mobileprovision", ".provisionprofile", ".certsigningrequest", ".cer", ".keychain", ".keychain-db", ".sqlite", ".sqlite3", ".db"}
