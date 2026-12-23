@@ -23,7 +23,8 @@ import { Worker } from 'node:worker_threads'
  *   faro.db went bad, is thrown away and the older copies stay (and she is told). What a quit or a crash left half
  *   made (a `.tmp` copy, a half-finished recovery) is swept at the next start.
  * - At startup, a file that fails `PRAGMA quick_check` (or is not a database at all) is moved aside and the newest
- *   copy that passes is put in its place; the person is told what was restored and from when (app.ts).
+ *   copy that passes is put in its place; the person is told what was restored and from when (app.ts). Damage only in
+ *   its indexes, plain or full-text, is put right in the file itself, at startup or when a copy finds it.
  */
 
 export const BACKUP_DIR = 'backups'
@@ -130,17 +131,62 @@ export function listBackups(dataDir: string, now = Date.now()): BackupFile[] {
   return out.sort((a, b) => Number(a.future) - Number(b.future) || b.at.getTime() - a.at.getTime() || b.name.localeCompare(a.name))
 }
 
-/** Throws when the open database fails quick_check (after one REINDEX, which repairs a damaged index). */
-export function assertHealthy(raw: DatabaseSync) {
-  const check = () => {
+/** Whether quick_check finds the open database whole. A damaged page can also make the check itself throw. */
+function whole(raw: DatabaseSync): boolean {
+  try {
     const rows = raw.prepare('PRAGMA quick_check').all() as { quick_check?: string }[]
     return rows.length === 1 && rows[0]?.quick_check === 'ok'
+  } catch (e) {
+    if (isCorruption(e)) return false
+    throw e
   }
-  if (check()) return
+}
+
+/** The tables FTS5 keeps for a full-text index, after its name. */
+const FULL_TEXT_PARTS = ['_data', '_idx', '_content', '_docsize', '_config']
+
+/**
+ * Makes again, from the tables, what faro.db has only to find things sooner: its indexes and the full-text ones. The
+ * old ones leave the schema unread (dropping one walks all its pages, the damaged one too) and VACUUM takes the pages
+ * they filled. If the tables are damaged as well, the indexes stay as they were.
+ */
+function remakeIndexes(raw: DatabaseSync) {
+  const made = raw.prepare("SELECT name, sql FROM sqlite_schema WHERE (type = 'index' AND sql IS NOT NULL) OR sql LIKE 'CREATE VIRTUAL TABLE%USING fts5(%'").all() as { name: string; sql: string }[]
+  raw.enableDefensive(false)
   try {
-    raw.exec('REINDEX')
-  } catch {}
-  if (check()) return
+    raw.exec('PRAGMA writable_schema = ON; BEGIN IMMEDIATE')
+    const leave = raw.prepare('DELETE FROM sqlite_schema WHERE name = ?')
+    for (const { name } of made) for (const part of ['', ...FULL_TEXT_PARTS]) leave.run(name + part)
+    raw.exec('PRAGMA writable_schema = RESET')
+    for (const { sql } of made) raw.exec(sql)
+    for (const { name, sql } of made) {
+      // What is deleted leaves a full-text index for good, as in db.ts.
+      if (/^CREATE VIRTUAL/.test(sql)) raw.exec(`INSERT INTO ${name}(${name}) VALUES ('rebuild'); INSERT INTO ${name}(${name}, rank) VALUES ('secure-delete', 1);`)
+    }
+    raw.exec('COMMIT')
+  } catch (e) {
+    if (raw.isTransaction) raw.exec('ROLLBACK')
+    throw e
+  } finally {
+    raw.exec('PRAGMA writable_schema = RESET')
+    raw.enableDefensive(true)
+  }
+  raw.exec('VACUUM')
+}
+
+/** Throws when the open database is damaged beyond its indexes, which are put right here. */
+export function assertHealthy(raw: DatabaseSync) {
+  if (whole(raw)) return
+  // A REINDEX puts back the rows an index lost; one with a page that cannot be read has to be made from nothing.
+  for (const repair of [() => raw.exec('REINDEX'), () => remakeIndexes(raw)]) {
+    try {
+      repair()
+    } catch (e) {
+      // No room to do it, or another process has the file: it is not given up as damaged for that.
+      if (isTransientWrite(e) || sqliteCode(e) === 5) throw e
+    }
+    if (whole(raw)) return log.warn('faro.db tenía un índice dañado: rehecho desde sus tablas')
+  }
   throw Object.assign(new Error('faro.db no pasó la comprobación de integridad'), { errcode: 11 })
 }
 
@@ -501,15 +547,27 @@ export class Backups {
         const need = this.spaceNeeded()
         const free = this.freeSpace(dir)
         if (free !== undefined && free < need) throw new LowSpace(`falta espacio en el disco: hacen falta unos ${Math.ceil(need / 1e6)} MB libres y hay ${Math.floor(free / 1e6)} MB`)
-        await sqliteBackup(this.db.raw, tmp)
-        if (generation !== this.generation) throw new Error('se borró todo mientras se copiaba')
-        if (this.aborted) throw new Error('Faro se cerró mientras se copiaba')
-        // Scrubbed and checked off the server's thread. A copy that is not good never takes a place: the older ones stay.
-        await scrubOffThread(tmp, (worker) => {
-          if (this.current) this.current.worker = worker
-        })
-        if (generation !== this.generation) throw new Error('se borró todo mientras se copiaba')
-        if (this.aborted) throw new Error('Faro se cerró mientras se copiaba')
+        const copy = async () => {
+          await sqliteBackup(this.db.raw, tmp)
+          if (generation !== this.generation) throw new Error('se borró todo mientras se copiaba')
+          if (this.aborted) throw new Error('Faro se cerró mientras se copiaba')
+          // Scrubbed and checked off the server's thread. A copy that is not good never takes a place: the older ones stay.
+          await scrubOffThread(tmp, (worker) => {
+            if (this.current) this.current.worker = worker
+          })
+          if (generation !== this.generation) throw new Error('se borró todo mientras se copiaba')
+          if (this.aborted) throw new Error('Faro se cerró mientras se copiaba')
+        }
+        try {
+          await copy()
+        } catch (e) {
+          // Only an index damaged: it is made again and so is the copy. Tried once until a copy is good.
+          if (!(e instanceof DamagedCopy || isCorruption(e)) || this.damagedSaid || !this.db.raw.isOpen) throw e
+          assertHealthy(this.db.raw)
+          this.db.shrinkWal()
+          for (const suffix of ['', ...SIDECARS]) rmSync(tmp + suffix, { force: true })
+          await copy()
+        }
         // Flushed before the older copies can go: the new one is on the disk, not in its cache.
         syncPath(tmp)
         renameSync(tmp, join(dir, name))

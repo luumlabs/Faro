@@ -16,7 +16,7 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { Db } = await import('../src/db.ts')
-const { Backups, listBackups, snapshotSync, sweepLeftovers } = await import('../src/services/backups.ts')
+const { Backups, assertHealthy, isTransientWrite, listBackups, snapshotSync, sweepLeftovers } = await import('../src/services/backups.ts')
 
 const dirs: string[] = []
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
@@ -28,18 +28,25 @@ const tmp = () => {
 const backupsOf = (dir: string) => (existsSync(join(dir, 'backups')) ? readdirSync(join(dir, 'backups')) : [])
 const copies = (dir: string) => listBackups(dir).map((b) => b.name)
 
-/** A table with enough rows to fill leaf pages of its own, written to the file (checkpointed): its root page. */
+/** A table with enough rows to fill leaf pages of its own and an index, like Faro's, written to the file (checkpointed): its root page. */
 function addFiller(db: InstanceType<typeof Db>, rows = 3000): number {
   db.raw.exec(`CREATE TABLE filler (id INTEGER PRIMARY KEY, x BLOB);
     INSERT INTO filler (x) WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < ${rows}) SELECT randomblob(150) FROM c;
+    CREATE INDEX filler_x ON filler(x);
     PRAGMA wal_checkpoint(TRUNCATE);`)
   return Number((db.raw.prepare("SELECT rootpage FROM sqlite_master WHERE name = 'filler'").get() as any).rootpage)
 }
 
+/** Garbage over one page of the closed (or checkpointed) file, as a failing disk leaves it. */
+function spoil(dir: string, page: number, pageSize: number) {
+  const fd = openSync(join(dir, 'faro.db'), 'r+')
+  writeSync(fd, Buffer.alloc(pageSize, 0xff), 0, pageSize, (page - 1) * pageSize)
+  closeSync(fd)
+}
+
 /** Overwrites the last leaf page of the filler table with garbage: quick_check fails, the other tables stay readable. */
 function damageLeaf(dir: string, root: number) {
-  const file = join(dir, 'faro.db')
-  const bytes = readFileSync(file)
+  const bytes = readFileSync(join(dir, 'faro.db'))
   const encodedSize = bytes.readUInt16BE(16)
   const pageSize = encodedSize === 1 ? 65536 : encodedSize
   // The next physical leaf may belong to sqlite_schema. Follow the rightmost child
@@ -49,9 +56,45 @@ function damageLeaf(dir: string, root: number) {
   const leaf = bytes.readUInt32BE(offset + 8)
   assert.ok(leaf > 1 && leaf * pageSize <= bytes.length)
   assert.equal(bytes[(leaf - 1) * pageSize], 0x0d, 'the rightmost child is a table leaf')
-  const fd = openSync(file, 'r+')
-  writeSync(fd, Buffer.alloc(pageSize, 0xff), 0, pageSize, (leaf - 1) * pageSize)
-  closeSync(fd)
+  spoil(dir, leaf, pageSize)
+}
+
+/** What a search and an index are made from: messages and memories enough for pages of their own. */
+function addWords(db: InstanceType<typeof Db>) {
+  const at = new Date().toISOString()
+  db.tx(() => {
+    db.insert('agents', { id: 'agt', name: 'Luz', role: 'main', provider: 'ollama', model: 'm', glyph: 'faro', color: '#D97757', persona: '', tagline: '', tools: '[]', created_at: at, updated_at: at })
+    db.insert('conversations', { id: 'cnv', agent_id: 'agt', kind: 'chat', created_at: at, updated_at: at })
+    for (let i = 0; i < 900; i++) db.insert('messages', { id: `msg${i}`, conversation_id: 'cnv', role: 'user', source: 'mac', content: `el puente ${i} y la casa ${i * 7} junto al río ${i * 13}`, created_at: at })
+    for (let i = 0; i < 900; i++) db.insert('memories', { id: `mem${i}`, kind: 'fact', content: `le gusta el té ${i} con pan ${i * 11}`, created_at: at, updated_at: at })
+  })
+}
+
+/** A page of `name` (an index, or a table of a full-text one) that is not its root goes bad. */
+function damageInside(db: InstanceType<typeof Db>, dir: string, name: string, closed: boolean) {
+  db.raw.exec('PRAGMA wal_checkpoint(TRUNCATE); CREATE VIRTUAL TABLE temp.pages USING dbstat(main)')
+  const page = db.get<{ pageno: number }>("SELECT pageno FROM temp.pages WHERE name = ? AND pagetype = 'leaf' AND pageno != (SELECT rootpage FROM sqlite_schema WHERE name = ?) LIMIT 1", name, name)!.pageno
+  const pageSize = Number(db.get<{ page_size: number }>('PRAGMA page_size')!.page_size)
+  db.raw.exec('DROP TABLE temp.pages')
+  if (closed) db.close()
+  spoil(dir, page, pageSize)
+  if (!closed) db.raw.exec('PRAGMA shrink_memory')
+}
+
+/** Every word is still there, what is written now is found too, and what is deleted leaves the search for good. */
+function searchesWhole(db: InstanceType<typeof Db>) {
+  const n = (sql: string) => Number(db.get<{ n: number }>(sql)!.n)
+  assert.equal(n('SELECT COUNT(*) AS n FROM messages'), 900)
+  assert.equal(n('SELECT COUNT(*) AS n FROM memories'), 900)
+  assert.equal(n("SELECT COUNT(*) AS n FROM said_fts WHERE said_fts MATCH 'puente'"), 900)
+  assert.equal(n("SELECT COUNT(*) AS n FROM memories_fts WHERE memories_fts MATCH 'pan'"), 900)
+  assert.equal(n("SELECT COUNT(*) AS n FROM messages INDEXED BY messages_conversation WHERE conversation_id = 'cnv'"), 900)
+  db.insert('messages', { id: 'nuevo', conversation_id: 'cnv', role: 'user', source: 'mac', content: 'un faro nuevo', created_at: new Date().toISOString() })
+  assert.equal(n("SELECT COUNT(*) AS n FROM said_fts WHERE said_fts MATCH 'nuevo'"), 1)
+  db.run("DELETE FROM messages WHERE id = 'nuevo'")
+  assert.equal(n("SELECT COUNT(*) AS n FROM said_fts WHERE said_fts MATCH 'nuevo'"), 0)
+  for (const index of ['said_fts', 'memories_fts']) assert.equal(n(`SELECT v AS n FROM ${index}_config WHERE k = 'secure-delete'`), 1)
+  assert.deepEqual(db.all('PRAGMA quick_check').map((r) => r.quick_check), ['ok'])
 }
 
 // ── B008 / B054: a copy that is not good never replaces the good ones ───────────────────────────────────────────
@@ -106,6 +149,58 @@ test('with four good copies, a copy made of a damaged page prunes none of them',
       db.close()
     } catch {}
   }
+})
+
+// ── What can be made again from the tables costs none of her data ────────────────────────────────────────────────
+
+const MADE_FROM_TABLES = ['said_fts_data', 'memories_fts_data', 'messages_conversation']
+
+test('a damaged page of a search or of an index is made again at the start, with everything written since the last copy', async () => {
+  for (const name of MADE_FROM_TABLES) {
+    const dir = tmp()
+    const first = new Db(dir)
+    await new Backups(first, dir).backup('antigua')
+    addWords(first)
+    damageInside(first, dir, name, true)
+    const db = new Db(dir)
+    assert.equal(db.recovered, undefined, `${name}: repaired, not replaced by the copy`)
+    searchesWhole(db)
+    db.close()
+  }
+})
+
+test('a copy that finds a damaged page of a search or of an index has it made again, and is made', async () => {
+  for (const name of MADE_FROM_TABLES) {
+    const dir = tmp()
+    const db = new Db(dir)
+    addWords(db)
+    const backups = new Backups(db, dir)
+    let told = 0
+    backups.onDamaged = () => told++
+    damageInside(db, dir, name, false)
+    assert.ok(await backups.backup('diaria'), `${name}: the copy was made`)
+    assert.equal(told, 0, 'there is nothing to tell')
+    searchesWhole(db)
+    await backups.stop()
+    db.close()
+  }
+})
+
+test('with no room to make an index again, the start fails as a full disk does: the file is kept, not given up as damaged', () => {
+  const dir = tmp()
+  const db = new Db(dir)
+  addWords(db)
+  damageInside(db, dir, 'said_fts_data', true)
+  const raw = new DatabaseSync(join(dir, 'faro.db'))
+  const room = (raw.prepare('PRAGMA max_page_count').get() as { max_page_count: number }).max_page_count
+  raw.exec(`PRAGMA max_page_count = ${(raw.prepare('PRAGMA page_count').get() as { page_count: number }).page_count}`)
+  assert.throws(() => assertHealthy(raw), (e) => isTransientWrite(e))
+  raw.exec(`PRAGMA max_page_count = ${room}`)
+  assertHealthy(raw)
+  raw.close()
+  const again = new Db(dir)
+  searchesWhole(again)
+  again.close()
 })
 
 // ── B009 / B023 / B111: what a quit leaves half made ────────────────────────────────────────────────────────────
