@@ -398,9 +398,7 @@ export class ServerProcess {
     } catch {}
     if (res.status < 200 || res.status >= 300) {
       // With a status it is the base that said no. Without one, it did not answer.
-      const error = Object.assign(new Error(data?.error ?? 'HTTP ' + res.status), { status: res.status })
-      if (typeof data?.code === 'string' && data.code.startsWith('companion_')) error.name = data.code
-      throw error
+      throw Object.assign(new Error(data?.error ?? 'HTTP ' + res.status), { status: res.status, code: data?.code })
     }
     return data
   }

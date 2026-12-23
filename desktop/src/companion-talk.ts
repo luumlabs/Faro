@@ -33,8 +33,8 @@ let last = 0
 const next = () => (last = Math.max(last + 1, Date.now()))
 
 /** The base said no, and why. Without a status it did not answer. */
-const answered = (error: unknown): error is Error & { status: number } => error instanceof Error && 'status' in error && (error.status as number) < 500
-const ended = (error: unknown) => error instanceof Error && error.name === 'companion_ended'
+const answered = (error: unknown): error is Error & { status: number; code?: string } => error instanceof Error && 'status' in error && (error.status as number) < 500
+const ended = (error: unknown) => answered(error) && error.code === 'companion_ended'
 
 /**
  * One opening of the panel: what she says, from her voice or her keyboard to the base, in order and never twice. She
@@ -100,7 +100,7 @@ export class CompanionTalk {
           continue
         }
         if (answered(error)) {
-          this.host.emit({ refused: error.message, ...(text && error.name !== 'companion_secret' && { text }) })
+          this.host.emit({ refused: error.message, ...(text && error.code !== 'companion_secret' && { text }) })
           return
         }
         if (passed > PATIENCE_MS) {

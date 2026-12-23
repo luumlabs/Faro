@@ -7,7 +7,7 @@ import type { Sight } from '../src/companion-eyes.ts'
 import { loud, noise } from './support/made-voice.ts'
 
 const KEY = '4dadb350-3826-458c-8aff-42c03827c80d'
-const no = (message: string, status = 409, name = 'Error') => Object.assign(new Error(message), { status, name })
+const no = (message: string, status = 409, code?: string) => Object.assign(new Error(message), { status, code })
 const gone = () => new Error('connect ECONNREFUSED')
 
 /** A base as the panel knows it: one panel at a time, and it can be away, start again or refuse. */

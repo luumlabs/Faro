@@ -209,7 +209,7 @@ export class CompanionEyes {
     } catch (error) {
       if (this.run !== run) return
       // Another model or connection: it is asked for again, and she is, if it is another provider.
-      if ((error as Error).name === 'companion_destination_changed') void this.begin()
+      if ((error as { code?: string }).code === 'companion_destination_changed') void this.begin()
       // One that got lost costs nothing: the next goes whole.
     } finally { run.sending = false }
   }

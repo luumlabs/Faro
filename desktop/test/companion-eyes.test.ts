@@ -4,7 +4,7 @@ import { setImmediate as tick } from 'node:timers/promises'
 import { CompanionEyes, type Sight } from '../src/companion-eyes.ts'
 
 const settle = async () => { for (let i = 0; i < 6; i++) await tick() }
-const changed = () => Object.assign(new Error('changed'), { name: 'companion_destination_changed' })
+const changed = () => Object.assign(new Error('changed'), { code: 'companion_destination_changed' })
 
 function eyes(t: TestContext, sight: Sight = { on: true, to: 'cloud' }) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
