@@ -41,11 +41,10 @@ export function wholeList<C extends { id: string; kind?: string; main?: boolean;
 
 /**
  * The other conversations that need a look while she is in one (chat/Elsewhere.tsx): those waiting for her first,
- * then those at work, in the list's order. `held`: the ones whose hold of hers the strip above already shows
- * (chat/Handoff.tsx HeldControlBar): said there, they are not said twice.
+ * then those at work, in the list's order.
  */
-export function elsewhere<C extends { id: string; main?: boolean; kind?: string }>(rows: readonly C[] | null | undefined, current: string | undefined, pulse: (id: string) => Pulse, held: ReadonlySet<string> = new Set()): { c: C; pulse: Exclude<Pulse, 'idle'> }[] {
-  return listOrder((rows ?? []).filter((c) => c.id !== current && !held.has(c.id)), pulse)
+export function elsewhere<C extends { id: string; main?: boolean; kind?: string }>(rows: readonly C[] | null | undefined, current: string | undefined, pulse: (id: string) => Pulse): { c: C; pulse: Exclude<Pulse, 'idle'> }[] {
+  return listOrder((rows ?? []).filter((c) => c.id !== current), pulse)
     .map((c) => ({ c, pulse: pulse(c.id) }))
     // A scheduled run is visible in Tasks and the Logbook. Only an actual
     // decision warrants taking space above an unrelated conversation.

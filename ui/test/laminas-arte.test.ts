@@ -26,6 +26,7 @@ const STANDS = {
   'api/store.ts': `
     export const useStore = (pick) => pick({ asks: [], messages: {} })
     export const sendMessage = async () => true
+    export const dropLocal = () => {}
     export const getState = () => ({ asks: [], messages: {} })
     export const setState = () => {}
     export const api = () => ({ get: async () => null, post: async () => ({}), on: () => () => {}, holdMedia: () => (globalThis.__pictures ? Promise.resolve('blob:picture') : new Promise(() => {})), releaseMedia: () => {} })
@@ -36,6 +37,7 @@ const STANDS = {
     export class LooksSecret extends Error {}
     export const pendingNow = () => false
     export const answerAsk = async () => undefined
+    export const loadAsks = async () => {}
   `,
 }
 

@@ -33,6 +33,7 @@ const STANDS = {
     export const api = () => ({ holdMedia: () => new Promise(() => {}), releaseMedia: () => {}, get: async () => null, post: async () => ({}), on: () => () => {} })
     export const store = { get: () => S, set: () => {}, subscribe: () => () => {} }
     export const sendMessage = async () => true
+    export const dropLocal = () => {}
     export const bump = () => {}
     export const toast = () => {}
   `,
@@ -40,6 +41,7 @@ const STANDS = {
     export class LooksSecret extends Error {}
     export const answerAsk = async () => undefined
     export const pendingNow = () => false
+    export const loadAsks = async () => {}
     export const ask = async () => undefined
   `,
 }

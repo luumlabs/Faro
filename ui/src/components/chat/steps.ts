@@ -514,11 +514,6 @@ export function searchSources(result: string | undefined): Source[] {
   return out.filter((s) => hostOf(s.url))
 }
 
-/** The raw output for «Mostrar datos de herramientas»: still without ids or secrets in links. */
-export function scrub(text: string): string {
-  return text.replace(/\b(mem|tsk|cnv|agt|epi|act|brf|run|apv|apr|ntf|rul|itm|med|plg|mcp)_[a-z0-9]{8,}\b/g, '…').replace(/https?:\/\/[^\s)\]>"']+/g, (u) => cleanUrl(u))
-}
-
 export interface Step {
   id: string
   name: string
@@ -1108,16 +1103,6 @@ export function pendingHandoff(s: State, conversationId: string): Handoff | unde
     } else if (m.role === 'user' && !m.hidden) break
   }
   return undefined
-}
-
-/**
- * One step in words, as the chat says it (C4): what it does while it runs («Leyendo kitco.com») and, done, what the
- * agent did, in its own voice («Leí kitco.com»). The profile's «Lo que aprendió» says steps with this same function.
- */
-export function sayStep(step: { name: string; args?: Record<string, any> | string; result?: string }, opts: { done?: boolean; names?: Map<string, ToolName> } = {}): string {
-  const args = typeof step.args === 'string' ? parseArgs(step.args) : (step.args ?? {})
-  const result = step.result === undefined ? undefined : ({ content: step.result } as Message)
-  return stepLine(describeStep({ id: 'say', name: step.name, args, result, pending: !opts.done }, opts.names ?? connectorNames, !!opts.done))
 }
 
 /**

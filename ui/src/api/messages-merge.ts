@@ -189,9 +189,19 @@ export function readAgain(lists: Readonly<Record<string, readonly Mergeable[]>>,
   return [...new Set([...visible, ...other])]
 }
 
-/** After a (re)load: a full page means there may be more before it; one that went back keeps what it knew. */
+/**
+ * Whether something may be missing between what this screen held, whole up to `whole` (none: nothing was missed), and
+ * the latest page. One that is not full, or that reaches back to it, leaves nothing out. `seq` counts over every
+ * conversation: two rows that follow each other here can be far apart in it.
+ */
+export const apart = (page: readonly { seq: number }[], whole: number | undefined): boolean => whole !== undefined && page.length >= PAGE && page[0]!.seq > whole + 1
+
+/**
+ * After a (re)load. A full page means there may be more before it: before the page itself the first time (`reach`
+ * undefined), before what was already held when it was read again, which is still whole from where it began.
+ */
 export function reachAfterLoad(reach: Reach | undefined, loaded: number, first?: number): Reach {
-  if (reach?.from) return reach
+  if (reach && (reach.from || loaded >= PAGE)) return reach
   return loaded >= PAGE && first !== undefined ? { more: true, cursor: first } : { more: loaded >= PAGE }
 }
 

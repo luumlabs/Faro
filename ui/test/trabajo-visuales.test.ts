@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Message } from '../src/api/store.ts'
 import { burstLine, stepRows, workSummary } from '../src/components/chat/work.ts'
-import { describeStep, sayStep, words } from '../src/components/chat/steps.ts'
+import { describeStep, words } from '../src/components/chat/steps.ts'
 import { outsideKey } from '../src/components/approval-model.ts'
 import { tIn } from '../src/i18n/index.ts'
 
@@ -68,13 +68,13 @@ test('in English the same numbers are said', () => {
 
 // ── Tools with words of their own ───────────────────────────────────────────────────────────────────────
 
-/** The first line of what each tool Faro offers is said as in the chat: never its name. */
-const sayIt = (name: string) => sayStep({ name, args: {}, result: 'hecho' }, { done: true })
+/** A step of a tool as the chat says it: once done, or while it is at it. */
+const sayIt = (name: string, done = true) => describeStep({ id: 'x', name, args: {}, pending: !done, ...(done ? { result: { content: 'hecho' } as Message } : {}) }, new Map()).title
 
 test('ask_person is a question put to her, said so while it waits and when it is over', () => {
   assert.equal(words('ask_person')[0], 'question')
   assert.equal(sayIt('ask_person'), 'Te pregunté algo')
-  assert.equal(sayStep({ name: 'ask_person', args: {}, result: undefined }, { done: false }), 'Preguntándote algo')
+  assert.equal(sayIt('ask_person', false), 'Preguntándote algo')
   assert.equal(workSummary(turn([call('k1', 'ask_person', { question: '¿Cuándo?' })], 'Preguntado')).text, 'Te pregunté algo')
   assert.equal(workSummary(turn([call('k1', 'ask_person', { question: 'a' }), call('k2', 'ask_person', { question: 'b' })], 'Preguntado')).text, 'Te pregunté 2 cosas')
   assert.equal(tIn('en', 'chat.preguntoAlgo'), 'Asked you something')

@@ -18,11 +18,10 @@ test('one list: «Faro» first, then what waits for her, then what works, then t
   assert.deepEqual(listOrder(null, pulses({})), [])
 })
 
-test('the line at the top names the others that need a look, never the one on screen nor a hold the strip of holds says', () => {
+test('the line at the top names the others that need a look, never the one on screen', () => {
   const list = rows('faro', 'tiktok', 'data', 'vuelos', 'huerto')
   const pulse = pulses({ tiktok: 'running', data: 'turn', vuelos: 'running', faro: 'running' })
   assert.deepEqual(elsewhere(list, 'tiktok', pulse).map((x) => [x.c.id, x.pulse]), [['data', 'turn'], ['faro', 'running'], ['vuelos', 'running']])
-  assert.deepEqual(elsewhere(list, 'tiktok', pulse, new Set(['data'])).map((x) => x.c.id), ['faro', 'vuelos'])
   assert.deepEqual(elsewhere(list, 'huerto', pulses({})), [])
   assert.deepEqual(elsewhere(null, 'huerto', pulse), [])
 })

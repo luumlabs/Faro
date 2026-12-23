@@ -50,7 +50,6 @@ export default {
   responder: 'Responder',
   otraCosa: 'Otra cosa',
   masTarde: 'Más tarde',
-  tePregunto: 'Te pregunto',
   hoy: 'Hoy',
   manana: 'Mañana',
   loHaceFaro: 'Lo hace Faro',

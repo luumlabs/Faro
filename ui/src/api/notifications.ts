@@ -461,7 +461,6 @@ function onAskUpdated(raw: unknown) {
   void phone.askLeft(a.id, a.status !== 'open')
 }
 
-/** Every event from the server passes through here (api/store.ts). */
 /** El panel de ⌥Espacio oye los mismos eventos que la ventana: solo la ventana avisa (si no, un aviso llegado con el
  * panel delante se marcaría como visto sin que nadie lo dibujara). */
 const isPanel = typeof location !== 'undefined' && (location.hash === '#quick' || location.hash === '#companion')
@@ -475,6 +474,7 @@ function listenForAsks() {
   if (platform === 'mobile') onAsksLoaded(() => void phone.registerAskTypes())
 }
 
+/** Every event from the server passes through here (api/store.ts). */
 export function handleNoticeEvent(e: any) {
   if (isPanel) return
   if (!e || typeof e.type !== 'string') return

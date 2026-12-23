@@ -4,7 +4,7 @@ import { choiceOnly, isVaultOption, protectsConversation, vaultReviewRequired } 
 import { ownWords } from '../api/failed.ts'
 import { useLink } from '../api/link.ts'
 import { haptic } from '../api/platform.ts'
-import { sendMessage, useStore, type Message } from '../api/store.ts'
+import { useStore, type Message } from '../api/store.ts'
 import { ControlArt } from '../art/ControlArt.tsx'
 import { Wash } from '../art/Wash.tsx'
 import { placeOf } from '../components/chat/visual/album.ts'
@@ -18,6 +18,7 @@ import { Gallery } from './Album.tsx'
 import { LinkCards } from './Links.tsx'
 import { Track } from './Outline.tsx'
 import { Picture } from './Picture.tsx'
+import { useSay } from './say.ts'
 import { Horizon, SlideMark } from './SlideArt.tsx'
 import { Agenda, Bullets, Cards, Column, Figures, Kicker, Line, VersusPanel } from './SlideParts.tsx'
 import { PictureViewer } from './Viewer.tsx'
@@ -71,6 +72,7 @@ interface ChoiceOption {
   recommended?: boolean
 }
 
+/** Words that were private are remembered as an answer with nothing in it: never what they said. */
 type LocalReply = { kind: 'option' | 'text'; value: string }
 
 /**
@@ -170,6 +172,7 @@ function ChoiceBlock({ slide, twin }: { slide: Extract<Slide, { layout: 'choice'
   const [error, setError] = useState('')
   const [asWritten, setAsWritten] = useState(false)
   const inFlight = useRef(false)
+  const say = useSay()
   // An answer travels to the Mac (her question's card, or a message that is not held as the composer's is): it goes
   // only on a link that is confirmed (api/link.ts). Until then she can read the slide and write; its answers wait.
   const live = useLink() === 'live'
@@ -234,7 +237,9 @@ function ChoiceBlock({ slide, twin }: { slide: Extract<Slide, { layout: 'choice'
             ? t('visual.respondiste', { text: freeAnswer })
             : chosenLabel
               ? t('chat.elegisteLabel', { label: chosenLabel })
-              : ''
+              : localReply
+                ? t('visual.respondida')
+                : ''
 
   const directInteractive = !slide.ask && !!conversationId && !conversationLocked && !localReply && !spoken
   const canAnswer = !review && !localReply && (slide.ask ? openAsk : directInteractive)
@@ -260,8 +265,7 @@ function ChoiceBlock({ slide, twin }: { slide: Extract<Slide, { layout: 'choice'
         await answerAsk(slide.ask, { option: o.id! })
         recordReply({ kind: 'option', value: o.label })
       } else if (conversationId) {
-        const ok = await sendMessage(conversationId, { text: o.label, images: [] })
-        if (ok === false) throw new Error(t('chat.noPudeResponder'))
+        await say(conversationId, o.label, true)
         recordReply({ kind: 'option', value: o.label })
       }
       void haptic('success')
@@ -290,9 +294,8 @@ function ChoiceBlock({ slide, twin }: { slide: Extract<Slide, { layout: 'choice'
         await answerAsk(slide.ask, plain ? { text: clean, plain: true } : { text: clean })
         recordReply({ kind: 'text', value: clean })
       } else if (conversationId) {
-        const ok = await sendMessage(conversationId, { text: clean, images: [] })
-        if (ok === false) throw new Error(t('chat.noPudeResponder'))
-        recordReply({ kind: 'text', value: clean })
+        const went = await say(conversationId, clean)
+        if (went !== 'held') recordReply({ kind: 'text', value: went === 'sent' ? clean : '' })
       }
       setFreeText('')
       void haptic('success')
