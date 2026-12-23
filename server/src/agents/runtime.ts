@@ -46,12 +46,6 @@ import { owedNews } from '../services/agenda.ts'
 import { bus } from '../bus.ts'
 import { id, localHour, log, parseJson, sha256, sleep, stableJson, truncate, untilAborted, UserError } from '../util.ts'
 import { INTERRUPTED_UNKNOWN } from './conversations.ts'
-import { clearResearchCheckpoint, readResearchCheckpoint } from '../services/research-checkpoints.ts'
-import { revisionComparison } from '../tools/news-revisions.ts'
-import { explicitNewsDay } from '../tools/news-editions.ts'
-import { researchQueryScopes } from '../tools/search-domains.ts'
-import { commentsFromHits } from '../tools/reddit-citations.ts'
-import { partialResearchContent, partialResearchUrls, snapshotForNewsEditions, snapshotForSoftwareRelease } from '../tools/research-snapshot.ts'
 import { forModel } from '../services/model-images.ts'
 import type { Picture } from '../services/picture-fit.ts'
 import { QueueStore, STALE_PERSON_MS, type QueueOpts, type QueueRow, type StepRow } from './queue-store.ts'
@@ -69,7 +63,8 @@ import { INTERNAL_CALENDAR_TOOLS } from '../tools/calendar.ts'
 import { readOutsideThisTurn } from '../tools/self.ts'
 import { language, languageSection, say } from '../i18n/index.ts'
 import { ResearchReads } from '../tools/research-reads.ts'
-import { endedWithFaro, TurnHelpers } from './turn-helpers.ts'
+import { quotesRead } from '../tools/quotations.ts'
+import { stopLostHelpers, TurnHelpers } from './turn-helpers.ts'
 import { tellable } from '../memory/tellable.ts'
 import { authenticationAnswerIn } from '../memory/authentication.ts'
 import { bankCarried, carryBank, heldBackLine, type HeldBack } from '../services/bank-context.ts'
@@ -363,8 +358,6 @@ export function putQuestion(app: App, conversationId: string, question: ToolQues
 /** A title or activity line cut to fit; truncate() adds a «[N caracteres más]» note meant for models, not people. */
 const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max).trimEnd()}…`)
 
-type ResearchCall = { messageSeq: number; callId: string }
-
 export interface Input {
   text: string
   images?: StoredImage[]
@@ -388,8 +381,6 @@ export interface Input {
   steerTarget?: string
   /** This continuation resumes the turn that was already executing when Faro stopped. Server-authored only. */
   resumingInterrupted?: true
-  /** Bound by the host to the active search in this queue item. Contains no search arguments. */
-  pendingResearch?: ResearchCall
   /**
    * Kept with the stored message: what Faro knows of its words (the agent's words it quotes: services/vigia.ts
    * `quotedWords`; an order an agent wrote after reading outside content: `taintedOrder`), read by tools/provenance.ts.
@@ -444,7 +435,6 @@ interface RunOptions {
   falls?: number
   /** This human request exhausted its available search index. Page and thread reads remain possible. */
   searchPaused?: boolean
-  pausedSearchTools?: string[]
   /** An approved step ended on a question of Faro's own (ToolQuestion): the turn after it only puts it to her. */
   question?: ToolQuestion
 }
@@ -2254,6 +2244,7 @@ export class Runtime {
       cap: opts.cap,
       // Work written in an incognito chat keeps nothing either (docs/hermes/04-diseno.md §9.7).
       incognito: conversation.incognito || !!opts.incognito,
+      researchReads: new ResearchReads(),
     }
     const sections = openedList.length === 1 && directHuman(opened) && conversation.kind === 'chat' && opts.depth === 0 &&
       !opts.background && !opts.round && !opts.pass && !opts.alone && !opts.tainted && !opts.instructionRevoked && !bankCarried(app.db, conversationId)
@@ -2331,7 +2322,6 @@ export class Runtime {
     let ending = opts.endTurn === true
     let rejectedVisualSteps = 0
     let searchPaused = !!opts.searchPaused
-    const pausedSearchTools = new Set(opts.pausedSearchTools)
     const directSearch = !companion && openedList.length === 1 && conversation.kind === 'chat' && !opts.depth && !opts.round &&
       !opts.background && !opts.pass && !opts.alone && !input.resumingInterrupted && !opts.instructionRevoked
       ? searchCommand(opened) : undefined
@@ -2346,9 +2336,6 @@ export class Runtime {
     let noted = false
     const stopped = () => {
       // The calls it cut get their true outcome (closeCut), and she reads whether something was left half done.
-      if (!noted && input.resumingInterrupted && input.pendingResearch) {
-        this.keepResearchResult(conversationId, input.pendingResearch, undefined, ctx.incognito ? 'revoked' : 'tracked')
-      }
       if (!noted) this.sayCut(conversationId, signal, fromSeq)
       noted = true
       return signal.reason ?? new Error('Detenido')
@@ -2423,7 +2410,6 @@ export class Runtime {
       if (briefOnly && (provider.id !== 'local' || !isOnThisComputer(cfg.baseUrl) ||
           [request, ...messages.map(m => m.content)].some(s => detectStoredSecret(s) || authenticationAnswerIn(s)))) return
       const origins = messages.map(m => ({ id: m.id, content: m.content }))
-      ctx.researchReads ??= new ResearchReads()
       ctx.parallelWork = async command => {
         helpers ??= new TurnHelpers({
           ctx, humanId, origins, request, correction, briefOnly, interrupted: newerInputWaits,
@@ -2537,10 +2523,7 @@ export class Runtime {
             replyingDuringWork = !!active?.liveResearch || !!helpers?.started
             rejectedVisualSteps = 0
             // A short question does not reset the search provider's backoff.
-            if (!replyingDuringWork) {
-              searchPaused = false
-              pausedSearchTools.clear()
-            }
+            if (!replyingDuringWork) searchPaused = false
           }
           if (taken?.corrected) {
             // The newly read correction owns subsequent work. The previous instruction
@@ -2639,22 +2622,17 @@ export class Runtime {
             system = systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank: bankCarried(app.db, conversationId) })
           }
         }
-        // Older checkpoints describe the original provider. Only reuse evidence already saved for this chat.
-        if (step === 0 && input.resumingInterrupted && input.pendingResearch) {
-          if (this.keepResearchResult(conversationId, input.pendingResearch, undefined,
-            ctx.incognito ? 'revoked' : 'tracked')?.tainted) markTainted()
-        }
         // Dispatch the exact terms from a personal chat command through its normal tool permissions.
         // The model never receives a capability to choose the terms or the destination.
         if (step === 0 && directSearch && !searchPaused && !ending && ctx.humanMessageId === opened.id) {
           searchPaused = true
           const call = { id: id('call'), name: 'web_search', arguments: JSON.stringify({ query: directSearch.query, commandSource: directSearch.source }) }
-          const assistant = app.conversations.add(conversationId, { role: 'assistant', source: 'search-command', content: '', toolCalls: [call], meta: { searchCommandOf: opened.id } })
+          const assistant = app.conversations.add(conversationId, { role: 'assistant', source: 'search-command', content: '', toolCalls: [call] })
           const result = await this.execute(call, tools, {
-            ...ctx, commandMessageId: opened.id, ...(directSearch.source === 'searxng' ? { commandInstanceUrl: searxngBaseUrl(app) } : {}),
+            ...ctx, researchCall: { messageSeq: assistant.seq, callId: call.id }, commandMessageId: opened.id, ...(directSearch.source === 'searxng' ? { commandInstanceUrl: searxngBaseUrl(app) } : {}),
           }, undefined, newerInputWaits)
-          const saved = this.keepResearchResult(conversationId, { messageSeq: assistant.seq, callId: call.id }, result, 'untracked')
-          if (saved?.tainted) markTainted()
+          app.conversations.add(conversationId, { role: 'tool', ...toolResultMessage(result), toolCallId: call.id, toolName: call.name, source: 'tool' })
+          if (result.tainted) markTainted()
           if (result.endTurn) ending = true
         }
         // It begins from a short memory of the room's earlier runs: what they left in view beyond that is folded
@@ -2709,8 +2687,8 @@ export class Runtime {
           attachments: attachmentsHere, incognito: !!ctx.incognito, privateSearch: app.db.setting('web.privateSearchOnly', false),
           parallelWork: !!ctx.parallelWork,
         })
-        const availableSpecs = searchPaused || pausedSearchTools.size || visualsPaused ? profileSpecs.filter(tool =>
-          !pausedSearchTools.has(tool.name) && !(searchPaused && tool.name === 'web_search') && !(visualsPaused && visualToolNames.has(tool.name))) : profileSpecs
+        const availableSpecs = searchPaused || visualsPaused ? profileSpecs.filter(tool =>
+          !(searchPaused && tool.name === 'web_search') && !(visualsPaused && visualToolNames.has(tool.name))) : profileSpecs
         let messageId = id('msg')
         let result: { message: ChatMessage; usage: Usage; finishReason: string; unread?: number } | undefined
         let partial = ''
@@ -3023,13 +3001,14 @@ export class Runtime {
         // A call's secret arguments run but are not kept (tools/secret-args.ts): what is stored, sent to the apps and
         // replayed to the model holds their mask.
         const kept = withoutSecretArgs(message, tools)
+        const quotes = quotesRead(kept.content, ctx.researchReads)
         const assistant = app.conversations.add(conversationId, {
           id: messageId,
           role: 'assistant',
           content: kept.content,
           reasoning: kept.reasoning ?? '',
           toolCalls: kept.toolCalls,
-          meta: { ...kept.meta, turnOf },
+          meta: { ...kept.meta, turnOf, ...(quotes.length ? { quotes } : {}) },
           usage,
           source: 'agent',
           provider: agent.provider,
@@ -3103,17 +3082,14 @@ export class Runtime {
         let awaitingWindow = false
         // C9 live steering: a message of hers that is waiting is read at the next step; a call with a side effect
         // does not start before that (execute checks it once it knows what the call does), a read finishes.
-        const run = async (call: ToolCall) => {
+        const run = async (call: ToolCall): Promise<ToolResult> => {
           const callCtx: ToolContext = call.name === 'web_search'
             ? { ...ctx, researchCall: { messageSeq: assistant.seq, callId: call.id } } : ctx
-          if (callCtx.researchCall && !ctx.incognito && active?.currentItem?.rowId) {
-            this.store.bindResearch(active.currentItem.rowId, assistant.seq, call.id)
-          }
           if (helpers?.searchUnavailable) searchPaused = true
-          const suppressSearch = pausedSearchTools.has(call.name) || searchPaused && call.name === 'web_search'
+          const suppressSearch = searchPaused && call.name === 'web_search'
           if (suppressSearch) suppressedSearches++
           // The model has not seen a mac_ui result yet if it guessed the following calls in the same response.
-          const observed: ToolResult = awaitingWindow
+          return awaitingWindow
             ? { content: 'Lee el resultado de mac_ui antes de seguir. No ejecuté este paso.', outcome: 'blocked', effect: 'none' }
             : TRUNCATED.has(result.finishReason) && (!call.arguments.trim() || 'error' in parseToolArgs(call.arguments))
             ? { content: 'Tu respuesta se quedó sin espacio a mitad de esta llamada. Hazlo en partes más cortas.', outcome: 'blocked', effect: 'none' }
@@ -3122,7 +3098,6 @@ export class Runtime {
             : visualsPaused && visualToolNames.has(call.name)
             ? { content: VISUAL_TEXT_REPLY, outcome: 'blocked', effect: 'none', next: 'report' }
             : await this.execute(call, tools, callCtx, stepProgress(call), newerInputWaits)
-          return { observed, research: callCtx.researchCall }
         }
         const ran = new Map<ToolCall, ReturnType<typeof run>>()
         for (const [at, call] of message.toolCalls.entries()) {
@@ -3131,32 +3106,27 @@ export class Runtime {
             // The turn goes on, or is cut, with none of them still running.
             await Promise.allSettled(ran.values())
           }
-          const { observed, research } = await ran.get(call)!
+          const r = await ran.get(call)!
           const visual = visualToolNames.has(call.name)
           // A subsequent action needs a model turn to see either the explicit
           // read or the verified observation returned with its preceding action.
           if (companion && call.name.startsWith('mac_') && !['mac_point', 'mac_open_app'].includes(call.name)) awaitingWindow = true
-          if (observed.searchUnavailable) searchPaused = true
-          if (observed.providerPaused) pausedSearchTools.add(call.name)
-          if (ctx.watchOnce && (observed.outcome || observed.effect === 'unknown' || stepDidNotRun(observed))) markWatchPartial()
-          if (visual && observed.next === 'fix_request') visualRejected = true
-          if (observed.visual) visualShown = true
-          const r = research ? this.keepResearchResult(conversationId, research, observed, research.checkpointOpened ? 'tracked' : 'untracked') : observed
-          if (!r) continue
+          if (r.searchUnavailable) searchPaused = true
+          if (ctx.watchOnce && (r.outcome || r.effect === 'unknown' || stepDidNotRun(r))) markWatchPartial()
+          if (visual && r.next === 'fix_request') visualRejected = true
+          if (r.visual) visualShown = true
           receipts.record(call.name, r, comparable.has(call) && !bankCarried(app.db, conversationId))
-          if (!research) {
-            const shown = (r.attachments ?? []).map((a) => app.conversations.saveImage(Buffer.from(a.data, 'base64'), a.mime))
-            // A shown image's id lets the agent reuse it (a slide deck's image slide); a chart or deck rides in meta.visual.
-            const receipt = toolResultMessage(r)
-            const content = shown.length ? `${receipt.content} (${shown.length === 1 ? 'id de la imagen' : 'ids de las imágenes'}: ${shown.map((s) => s.id).join(', ')})` : receipt.content
-            const saved = app.conversations.add(conversationId, { role: 'tool', content, toolCallId: call.id, toolName: call.name, source: 'tool', images: shown.length ? shown : undefined, meta: receipt.meta })
-            if (answerFile(saved)) attachmentsHere = true
-            if (call.name === 'parallel_work' && r.helpers?.length && helpers) {
-              ctx.researchHumanId = orderId
-              helpers.bind(saved.id)
-              if (active) active.helpers = helpers
-              openResearchChat()
-            }
+          const shown = (r.attachments ?? []).map((a) => app.conversations.saveImage(Buffer.from(a.data, 'base64'), a.mime))
+          // A shown image's id lets the agent reuse it (a slide deck's image slide); a chart or deck rides in meta.visual.
+          const receipt = toolResultMessage(r)
+          const content = shown.length ? `${receipt.content} (${shown.length === 1 ? 'id de la imagen' : 'ids de las imágenes'}: ${shown.map((s) => s.id).join(', ')})` : receipt.content
+          const saved = app.conversations.add(conversationId, { role: 'tool', content, toolCallId: call.id, toolName: call.name, source: 'tool', images: shown.length ? shown : undefined, meta: receipt.meta })
+          if (answerFile(saved)) attachmentsHere = true
+          if (call.name === 'parallel_work' && r.helpers?.length && helpers) {
+            ctx.researchHumanId = orderId
+            helpers.bind(saved.id)
+            if (active) active.helpers = helpers
+            openResearchChat()
           }
           if (r.tainted) markTainted()
           if (r.incognito) markIncognito()
@@ -3342,7 +3312,7 @@ export class Runtime {
               meta: { turnOf },
             },
             // What the rounds before acted goes on with it: its own row starts with nothing done (queue-store.ts).
-            opts: { depth: opts.depth, watchOnce: opts.watchOnce, watchPartial: current?.opts.watchPartial, humanMessageId: ctx.humanMessageId, workMessageId: ctx.workMessageId, paymentIntentId: ctx.paymentIntentId, routineRef: ctx.routineRef, ...(opts.instructionRevoked ? { instructionRevoked: true } : {}), background: opts.background, tainted: ctx.tainted || undefined, cap: opts.cap, incognito: opts.incognito || undefined, round: round + 1, steps, began: new Date(workBegan).toISOString(), ...(searchPaused ? { searchPaused: true } : {}), ...(pausedSearchTools.size ? { pausedSearchTools: [...pausedSearchTools] } : {}), ...(opts.alone ? { alone: 'more' as const } : {}), ...(opts.actedBefore || current?.acted ? { actedBefore: true } : {}) },
+            opts: { depth: opts.depth, watchOnce: opts.watchOnce, watchPartial: current?.opts.watchPartial, humanMessageId: ctx.humanMessageId, workMessageId: ctx.workMessageId, paymentIntentId: ctx.paymentIntentId, routineRef: ctx.routineRef, ...(opts.instructionRevoked ? { instructionRevoked: true } : {}), background: opts.background, tainted: ctx.tainted || undefined, cap: opts.cap, incognito: opts.incognito || undefined, round: round + 1, steps, began: new Date(workBegan).toISOString(), ...(searchPaused ? { searchPaused: true } : {}), ...(opts.alone ? { alone: 'more' as const } : {}), ...(opts.actedBefore || current?.acted ? { actedBefore: true } : {}) },
             ...(current?.continued ? { done: current.done, fail: current.fail, skip: current.skip } : {}),
           })
         } else if (opts.pass) {
@@ -4081,20 +4051,10 @@ export class Runtime {
     const current = ctx.companionGuard ? () => app.policy.evaluate(ctx.agent.id, action, ctx.tainted).effect !== 'deny' : undefined
     const r = await this.runGranted(tool, args, ctx, action, { approvalId: step.approvalId, ruleId: null, current }, step.track)
     // Update the original tool step so the reader can open its pages after approval or a restart.
-    if (tool.name === 'web_search') {
-      const direct = r.researchReceipt?.messageId
-      const call = ctx.researchCall
-      let receipt: { id: string } | undefined
-      if (direct && direct === ctx.commandMessageId) {
-        receipt = app.db.get<{id:string}>(`SELECT t.id FROM messages a JOIN messages t
-          ON t.conversation_id=a.conversation_id AND t.tool_call_id=json_extract(a.tool_calls,'$[0].id')
-          WHERE a.conversation_id=? AND a.source='search-command' AND json_extract(a.meta,'$.searchCommandOf')=?
-          AND t.role='tool' AND t.tool_name='web_search' AND t.seq>a.seq ORDER BY t.seq LIMIT 1`, conversationId, direct)
-      } else if (call) {
-        receipt = app.db.get<{id:string}>(`SELECT id FROM messages WHERE conversation_id=? AND seq>? AND
-          role='tool' AND tool_name='web_search' AND tool_call_id=? ORDER BY seq LIMIT 1`,
-          conversationId, call.messageSeq, call.callId)
-      }
+    if (tool.name === 'web_search' && ctx.researchCall) {
+      const receipt = app.db.get<{ id: string }>(`SELECT id FROM messages WHERE conversation_id=? AND seq>? AND
+        role='tool' AND tool_name='web_search' AND tool_call_id=? ORDER BY seq LIMIT 1`,
+        conversationId, ctx.researchCall.messageSeq, ctx.researchCall.callId)
       if (receipt) {
         const evidence = toolResultMessage(r)
         app.conversations.updateMessage(receipt.id, { toolContent: evidence.content, meta: evidence.meta })
@@ -4680,49 +4640,6 @@ export class Runtime {
     return this.unsettled.has(taskId)
   }
 
-  private pendingResearchCall(conversationId: string, saved: ResearchCall): ToolCall | undefined {
-    return this.app.conversations.unanswered(conversationId, saved.messageSeq - 1)
-      .find(entry => entry.messageSeq === saved.messageSeq && entry.call.id === saved.callId && entry.call.name === 'web_search')?.call
-  }
-
-  private partialResearch(saved: NonNullable<ReturnType<typeof readResearchCheckpoint>>, call: ToolCall): ToolResult {
-    const parsed = parseToolArgs(call.arguments)
-    const args = 'args' in parsed ? parsed.args : undefined
-    const query = args?.focus === 'news' && typeof args.query === 'string' && (!Array.isArray(args.queries) || !args.queries.length)
-      ? args.query : undefined
-    const comparison = query && (!args?.recency || args.recency === 'any')
-      ? revisionComparison(query) : undefined
-    const topics = typeof args?.query === 'string' ? researchQueryScopes(args.query,
-      Array.isArray(args.queries) ? args.queries : [], Array.isArray(args.domains) ? args.domains : [],
-      Array.isArray(args.exclude_domains) ? args.exclude_domains : [], Infinity)
-      .localScopes.slice(0, saved.questionCount).map(scope => scope.topic) : []
-    const partial = snapshotForSoftwareRelease(snapshotForNewsEditions(saved, query && !comparison ? explicitNewsDay(query) : undefined, comparison?.editions.map(e => e.month)), topics)
-    const content = partialResearchContent(partial)
-    const searchUrls = partialResearchUrls(partial)
-    return { content, searchUrls, tainted: true, redditComments: commentsFromHits(partial.hits.map(row => row.hit), searchUrls, content),
-      redditWithdrawals: Array.isArray(partial.withdrawnReddit) ? partial.withdrawnReddit : undefined }
-  }
-
-  /** A forget, deletion or tool receipt may arrive while the network read is suspended. Commit only to its live owner. */
-  private keepResearchResult(conversationId: string, owner: ResearchCall, observed?: ToolResult, mode: 'tracked' | 'untracked' | 'revoked' = 'tracked'): ToolResult | undefined {
-    return this.app.db.tx(() => {
-      const call = this.pendingResearchCall(conversationId, owner)
-      if (!call) {
-        clearResearchCheckpoint(this.app.db, conversationId, owner.messageSeq, owner.callId)
-        return
-      }
-      let result = observed
-      if (mode !== 'untracked') {
-        const saved = mode === 'tracked' && readResearchCheckpoint(this.app.db, conversationId, owner.messageSeq, owner.callId)
-        result = saved ? observed ?? this.partialResearch(saved, call) : { content: 'La lectura interrumpida ya no está disponible en este chat.' }
-      }
-      if (!result) return
-      if (result.tainted && !this.app.conversations.get(conversationId).tainted) this.app.conversations.update(conversationId, { tainted: true })
-      this.app.conversations.add(conversationId, { role: 'tool', ...toolResultMessage(result), toolCallId: call.id, toolName: call.name, source: 'tool' })
-      return result
-    })
-  }
-
   /** One step of the work in a conversation that has a rhythm: its clock moves, and what it says now. */
   private rhythmClock(conversationId: string, began: number, at: { opens: boolean; waited: boolean; continuing: boolean }): { says?: string; over: boolean } | undefined {
     const kept = readRhythm(this.app.db, conversationId)
@@ -4754,7 +4671,7 @@ export class Runtime {
    * run on her Mac, Faro was closing, or (at the next start) it had stopped without warning. Returns the visible line
    * for her.
    */
-  private closeCut(conversationId: string, why: 'stop' | 'pause' | 'lock' | 'quit' | 'restart', acting?: { title: string; tier: number }, sinceSeq?: number, acted = false, skipProgress = false, deferResearch?: ResearchCall): { role: 'assistant'; content: string; source: string } {
+  private closeCut(conversationId: string, why: 'stop' | 'pause' | 'lock' | 'quit' | 'restart', acting?: { title: string; tier: number }, sinceSeq?: number, acted = false, skipProgress = false): { role: 'assistant'; content: string; source: string } {
     const cut = acting ?? this.cut.get(conversationId)
     this.cut.delete(conversationId)
     const how = why === 'stop' ? 'lo detuvo tu persona' : why === 'pause' ? 'Faro se puso en pausa' : why === 'lock' ? 'se bloqueó la pantalla de la Mac' : why === 'quit' ? 'Faro se cerró' : 'Faro se cerró de golpe'
@@ -4762,20 +4679,15 @@ export class Runtime {
     try {
       unanswered = this.app.conversations.unanswered(conversationId, sinceSeq)
     } catch {}
-    for (const { call, first, messageSeq } of unanswered) {
-      if (call.name === 'web_search') {
-        if (deferResearch?.messageSeq === messageSeq && deferResearch.callId === call.id) continue
-        const saved = readResearchCheckpoint(this.app.db, conversationId, messageSeq, call.id)
-        if (saved) {
-          this.keepResearchResult(conversationId, { messageSeq, callId: call.id })
-          continue
-        }
-      }
+    for (const { call, first } of unanswered) {
       const content = !first
         ? `No se hizo: ${how} antes de empezarlo.`
         : call.name === 'wait'
           ? // A pause changes nothing anywhere: what its cut leaves to know is that it did not last, and the hour.
             `La espera se cortó antes de terminar (${how}). Son las ${localHour()}.`
+        : call.name === 'web_search'
+          ? // Nor does a search: in a turn that had acted, the last line below would leave it in doubt.
+            `La búsqueda se cortó antes de terminar (${how}). Repítela si hace falta.`
         : cut && cut.tier >= 1
           ? `Se interrumpió mientras se hacía «${cut.title}» (${how}): no se sabe si llegó a hacerse. Compruébalo antes de repetirlo.`
           : cut
@@ -4856,9 +4768,7 @@ export class Runtime {
     // on from it must not wait for them, nor does its chat go on saying that it does.
     for (const conversationId of new Set(rows.filter((r) => r.state === 'running').map((r) => r.conversationId))) {
       for (const { id } of app.db.all<{ id: string }>("SELECT id FROM messages WHERE conversation_id = ? AND source = 'relief' AND hidden = 0 AND json_valid(meta) AND json_extract(meta, '$.modelWaits')", conversationId)) app.conversations.updateMessage(id, { hidden: true })
-      const receipt = app.db.get<{ id: string }>("SELECT id FROM messages WHERE conversation_id = ? AND tool_name = 'parallel_work' ORDER BY seq DESC LIMIT 1", conversationId)
-      const ended = receipt && endedWithFaro(app.conversations.message(receipt.id)!)
-      if (ended) app.conversations.updateMessage(receipt.id, ended)
+      stopLostHelpers(app, conversationId)
     }
     // Started paused, everything waits as it is until she resumes Faro.
     if (this.isPaused()) for (const r of rows) this.held.add(r.id)
@@ -4947,19 +4857,14 @@ export class Runtime {
     // its result is in the conversation. `acting` is the one that had not: whether it went through is not known.
     const whole = !r.acting
     const goesOn = r.kind !== 'scheduled' && (resumed || (whole && falls < FALLS_IN_A_ROW && Date.now() - lastAt < STALE_PERSON_MS))
-    const owner = r.input.pendingResearch
-    const interruptedResearch = goesOn && owner && this.pendingResearchCall(r.conversationId, owner)
-    const saved = interruptedResearch && !r.opts.incognito && !r.opts.instructionRevoked
-      ? readResearchCheckpoint(app.db, r.conversationId, owner.messageSeq, owner.callId) : undefined
-    const pendingResearch = saved && !saved.resumed ? owner : undefined
-    const line = this.closeCut(r.conversationId, 'restart', r.acting ? { title: r.acting, tier: 1 } : undefined, undefined, r.acted, !tracksUserProgress({ kind: 'chat' }, r.kind, r.opts), pendingResearch)
+    const line = this.closeCut(r.conversationId, 'restart', r.acting ? { title: r.acting, tier: 1 } : undefined, undefined, r.acted, !tracksUserProgress({ kind: 'chat' }, r.kind, r.opts))
     // Nothing of its own outside Faro can be half done (H12): it had only read, looked or filled without sending, or
     // what it did change was done, each step with its result. So it simply goes on where it was, instead of waiting for
     // her «sigue»: a job that takes the day is not left standing by a restart. A routine that had changed nothing in its
     // first round runs again when due instead.
     // What it or a round before the step ceiling had already done, it is told: never that nothing changed outside Faro.
     const before = r.acted ? ' En este turno ya habías cambiado cosas fuera de Faro, y cada paso que terminó tiene su resultado arriba:' : r.opts.actedBefore ? ' Antes de este turno ya habías cambiado cosas fuera de Faro:' : ' No habías cambiado nada fuera de Faro:'
-    const input: Input = { text: `(Faro ${resumed ? 'estuvo en pausa' : 'se reinició'} mientras trabajabas en esto.${before} sigue donde lo dejaste, sin repetir lo que ya está hecho. Son las ${localHour()}.)`, source: 'continue', hidden: true, resumingInterrupted: true, ...(pendingResearch ? { pendingResearch } : {}) }
+    const input: Input = { text: `(Faro ${resumed ? 'estuvo en pausa' : 'se reinició'} mientras trabajabas en esto.${before} sigue donde lo dejaste, sin repetir lo que ya está hecho. Son las ${localHour()}.)`, source: 'continue', hidden: true, resumingInterrupted: true }
     // What this round did goes on with it as done before: its row starts again with nothing done (queue-store.ts).
     if (r.acted) opts.actedBefore = true
     if (r.kind === 'scheduled') {
@@ -5371,14 +5276,14 @@ function tracksUserProgress(
 }
 
 function pagesRead(tool: string, result: ToolResult): number {
-  if ((tool !== 'web_fetch' && tool !== 'browser_open') || result.question ||
+  if ((tool !== 'web_search' && tool !== 'web_fetch' && tool !== 'browser_open') || result.question ||
       result.outcome === 'blocked' || result.effect === 'unknown') return 0
   // A batch can start with an error and still return other pages. Count
   // only the URLs actually read, never requested URLs or search hits.
-  if (tool === 'web_fetch' && result.researchSources) {
-    return new Set(result.researchSources.map(source => source.url)).size
+  if (tool !== 'browser_open' && result.researchSources) {
+    return new Set(result.researchSources.filter(source => !source.listing).map(source => source.url)).size
   }
-  return result.outcome || stepDidNotRun(result) ? 0 : 1
+  return tool === 'web_search' || result.outcome || stepDidNotRun(result) ? 0 : 1
 }
 
 function stepDidNotRun(res: Pick<ToolResult, 'content' | 'outcome'>): boolean {

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { foldSourceLinks, sourcesOf } from '../src/components/chat/thread.ts'
+import { marked } from 'marked'
+import { foldSourceLinks, linkQuotes, quotedSource, sourcesOf } from '../src/components/chat/thread.ts'
 import type { Message } from '../src/api/store.ts'
 
 /*
@@ -118,6 +119,16 @@ test('a Reddit thread keeps a distinct button for each archived comment, includi
   assert.ok(shown.every(s => s.from === receipt.id))
 })
 
+test('a thread that was read is one source, and of its comments only those that the answer names join it', () => {
+  const call = said([{ name: 'web_search' }])
+  const thread = 'https://www.reddit.com/r/canales/comments/abc123/medicion/'
+  const comments = ['ca1', 'ca2', 'ca3'].map((id, i) => ({ url: `${thread}${id}/`, author: 'orilla' + i }))
+  const receipt = { ...result(call, 0, ''), researchSources: [{ url: thread, title: 'Medición' }], sourceComments: comments }
+  assert.deepEqual(sourcesOf([call, receipt]).map(s => s.url), [thread])
+  const answer = { ...said([]), content: `Una persona la midió ayer ([u/orilla1](${comments[1]!.url})).` }
+  assert.deepEqual(sourcesOf([call, receipt, answer]).map(s => s.url).sort(), [thread, comments[1]!.url].sort())
+})
+
 test('a structured research receipt shows each verified page, including two from one publisher, without catalog entries', () => {
   const call = said([{ name: 'web_search' }, { name: 'web_search' }])
   const old = result(call, 0, '- From the index — https://index.example/lead')
@@ -133,6 +144,18 @@ test('a structured research receipt shows each verified page, including two from
     { ...pages[0], site: 'example.org', research: true, from: verified.id },
     { url: pages[1]!.url, site: 'example.org', research: true, from: verified.id },
   ])
+})
+
+test('three searches and two readings leave the pages that were read, not everything the searches named', () => {
+  const call = said([{ name: 'web_search' }, { name: 'web_search' }, { name: 'web_search' }, { name: 'web_fetch' }])
+  const row = (n: number, listing?: true) => ({ url: `https://site${n}.example/report`, title: 'Report ' + n, ...(listing ? { listing } : {}) })
+  const search = (i: number, rows: ReturnType<typeof row>[]) => ({ ...result(call, i, 'Reddit: ningún hilo sobre esto.'), researchSources: rows })
+  const named = [search(0, [row(1, true), row(2, true)]), search(1, [row(3), row(4, true)]), search(2, [row(5, true), row(6, true), row(7, true)])]
+  const read = { ...result(call, 3, '# Report 5\nhttps://site5.example/report\n\nText'), researchSources: [row(5)] }
+  assert.deepEqual(sourcesOf([call, ...named, read]).map(s => s.site), ['site5.example', 'site3.example'])
+  // Nobody opened anything: what the search named first is better than nothing, and it does not say it was read.
+  const only = sourcesOf([call, named[0]!, search(1, []), named[2]!])
+  assert.deepEqual(only.map(s => [s.site, s.research]), [1, 2, 5, 6].map(n => [`site${n}.example`, undefined]))
 })
 
 test('an empty research receipt keeps documented manual readings and a separate fetched page', () => {
@@ -175,4 +198,38 @@ test('only a redundant source footer made entirely of verified links is folded i
     const answer = '32 minutos.\n\n' + tail
     assert.equal(foldSourceLinks(answer, sources), answer)
   }
+})
+
+test('what an answer quotes from something read is a link to its place there, and only that', () => {
+  const url = 'https://sitio.example/guia(2)?q=a&b=2'
+  const quote = (text: string) => ({ text, url })
+  const links = (text: string, quotes = [quote('la batería dura nueve noches seguidas')]) =>
+    [...(marked.parse(linkQuotes(text, quotes), { async: false })).matchAll(/<a href="([^"]*)">(.*?)<\/a>/g)].map(([, href, words]) => [href!.replaceAll('&amp;', '&'), words])
+  const there = url + '#:~:text=la%20bater%C3%ADa%20dura,nueve%20noches%20seguidas'
+  assert.deepEqual(links('Dice «la batería dura nueve noches seguidas» y «no la cambio por nada del mundo».'), [[there, 'la batería dura nueve noches seguidas']])
+  assert.deepEqual(links('> la batería dura nueve noches seguidas'), [[there, 'la batería dura nueve noches seguidas']])
+  assert.deepEqual(links('«la **batería** dura [sic] nueve noches seguidas»', [quote('la **batería** dura [sic] nueve noches seguidas')]).map(([, words]) => words), ['la <strong>batería</strong> dura [sic] nueve noches seguidas'])
+  // Code stays as it is, and a link neither holds another one nor is inside it.
+  const code = '```\nla batería dura nueve noches seguidas\n```\n\n`la batería dura nueve noches seguidas`'
+  assert.equal(linkQuotes(code, [quote('la batería dura nueve noches seguidas')]), code)
+  const linked = 'Según [«la batería dura nueve noches seguidas», dicen](https://otro.example/).'
+  assert.equal(linkQuotes(linked, [quote('la batería dura nueve noches seguidas')]), linked)
+  const shop = 'Dice «lo compré en tienda.example y llegó en dos días».'
+  assert.equal(linkQuotes(shop, [quote('lo compré en tienda.example y llegó en dos días')]), shop)
+  assert.equal(linkQuotes('Dice «la batería dura nueve noches seguidas».', []), 'Dice «la batería dura nueve noches seguidas».')
+  const both = links('Uno: «la batería dura nueve noches seguidas». Otro: «la montura tiembla con cualquier viento fuerte».', [quote('la batería dura nueve noches seguidas'), quote('la montura tiembla con cualquier viento fuerte')])
+  assert.deepEqual(both.map(([, words]) => words), ['la batería dura nueve noches seguidas', 'la montura tiembla con cualquier viento fuerte'])
+  // The link leads back to the source that the reader opens.
+  const sources = [{ url: 'https://otro.example/', site: 'otro.example', from: 'm1' }, { url, site: 'sitio.example', from: 'm2' }]
+  assert.equal(quotedSource(both[0]![0]!, sources)?.from, 'm2')
+  assert.equal(quotedSource(url, sources), undefined, 'any other link to the same page opens outside')
+})
+
+test('a comment that the answer quotes is one of its sources, though the answer does not name it', () => {
+  const thread = 'https://www.reddit.com/r/telescopes/comments/abc123/vega/'
+  const call = said([{ name: 'web_search' }])
+  const receipt: Message = { ...result(call, 0, ''), researchSources: [{ url: thread, title: 'Vega' }], sourceComments: ['c1', 'c2'].map((id, i) => ({ url: thread + id + '/', author: ['azul', 'roja'][i]! })) }
+  const answer: Message = { ...said([]), content: 'Uno dice «lo devolví porque la montura temblaba».', quotes: [{ text: 'lo devolví porque la montura temblaba', url: thread + 'c2/' }] }
+  assert.deepEqual(sourcesOf([call, receipt, answer]).map(s => [s.url, s.title, s.from]), [[thread + 'c2/', 'u/roja', receipt.id], [thread, 'Vega', receipt.id]])
+  assert.deepEqual(sourcesOf([call, receipt, { ...answer, quotes: undefined }]).map(s => s.url), [thread])
 })

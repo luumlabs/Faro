@@ -7,7 +7,10 @@ import { holdInertOutside, topModal } from '../components/inert.ts'
 import { t } from '../i18n/index.ts'
 import { ChatIcon } from '../ui/ChatIcon.tsx'
 import { anchoredPopover } from './anchored-popover.ts'
-import { useReader } from './Reader.tsx'
+import { useReader, type ReaderRequest } from './Reader.tsx'
+
+/** A source as Faro's reader opens it. */
+export const readable = (s: Source): ReaderRequest => ({ message: s.from!, ref: -1, source: s.url, card: { url: s.url, site: s.site, title: s.title || s.site } })
 
 function placement(button: HTMLElement) {
   const view = window.visualViewport
@@ -70,7 +73,7 @@ function SourcePanel({ sources, anchor, id, close }: {
         {reader && s.from && <button type="button" className="source-read" title={t('articulos.abrirLectorFuente')}
           aria-label={t('articulos.abrirLectorFuente') + ' · ' + (s.title || s.site)} onClick={() => {
             flushSync(close)
-            reader.open({ message: s.from!, ref: -1, source: s.url, card: { url: s.url, site: s.site, title: s.title || s.site }, from: anchor })
+            reader.open({ ...readable(s), from: anchor })
           }}><ChatIcon name="doc" /></button>}
       </li>)}</ul>
     </div></div>, document.body)

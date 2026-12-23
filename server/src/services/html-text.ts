@@ -1,16 +1,20 @@
-import { newsAccessGate } from '../tools/news-attribution.ts'
-import { extractArticle, type ArticleDoc, type ArticleFacts, type Block } from './article.ts'
+import { pageGate } from '../tools/page-gate.ts'
+import { extractArticle, tagEnd, type ArticleDoc, type ArticleFacts, type Block } from './article.ts'
+import { decodeEntities, lowerAscii } from './page-words.ts'
 import type { Run } from '../../../shared/articles.ts'
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" }
-
-function codePoint(ref: string): string | undefined {
-  const n = /^x[0-9a-f]+$/i.test(ref) ? parseInt(ref.slice(1), 16) : /^\d+$/.test(ref) ? Number(ref) : NaN
-  return Number.isInteger(n) && n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : undefined
+/** A page's bytes as text, in the encoding it declares (its header, or a `charset` in its first lines); UTF-8 otherwise. */
+export function decodePage(bytes: Buffer, contentType: string): string {
+  const declared = /charset\s*=\s*["']?([\w-]+)/i.exec(contentType)?.[1] ?? /charset\s*=\s*["']?([\w-]+)/i.exec(bytes.toString('latin1', 0, 2048))?.[1]
+  if (declared && !/^utf-?8$/i.test(declared)) {
+    try {
+      return new TextDecoder(declared).decode(bytes)
+    } catch {
+      // An encoding nobody knows: read as UTF-8.
+    }
+  }
+  return new TextDecoder().decode(bytes)
 }
-
-/** `&amp;`, `&#233;`, `&#xe9;` as the characters they stand for; an unknown one stays as written. */
-export const decodeEntities = (s: string) => s.replace(/&(#?\w+);/g, (m, e: string) => ENTITIES[e] ?? (e.startsWith('#') ? codePoint(e.slice(1)) ?? m : m))
 
 /*
  * Reading a page is one walk over its HTML. The page is whatever a site chose to send (up to 3 MB), and a pattern
@@ -18,9 +22,6 @@ export const decodeEntities = (s: string) => s.replace(/&(#?\w+);/g, (m, e: stri
  * held the whole server for 15 s (no timer interrupts a regex). So nothing here retries from each opening: every
  * step moves forward through the text once, and a closing that does not exist is looked for once, not per opening.
  */
-
-/** ASCII letters lowered, every index where it was (toLowerCase() can change the length of a string). */
-export const lowerAscii = (s: string) => s.replace(/[A-Z]+/g, (m) => m.toLowerCase())
 
 /** Drops each `<name … </name>` block (the nearest closing), for the names given; an opening never closed stays. */
 function dropBlocks(html: string, names: string[]): string {
@@ -45,6 +46,33 @@ function dropBlocks(html: string, names: string[]): string {
   return out.join('')
 }
 
+/** The longest `<name … </name>` of a page, or nothing. */
+function longestBlock(html: string, name: string): string {
+  const lower = lowerAscii(html), close = `</${name}>`, last = lower.lastIndexOf(close)
+  let longest = ''
+  for (let lt = lower.indexOf('<' + name); lt !== -1 && lt < last;) {
+    const end = lower.indexOf(close, lt)
+    if (end - lt > longest.length) longest = html.slice(lt, end)
+    lt = lower.indexOf('<' + name, end)
+  }
+  return longest
+}
+
+/** What is left out by its name (a menu, a foot, what goes beside the text), when it is only its role that says so. */
+const BESIDE = /^(div|section|ul|ol)\s(?:.*\s)?role\s*=\s*["']?(?:navigation|contentinfo|complementary)\b/s
+
+/** Where the element that opens at `lt` closes, past the ones of its name inside it; -1 when it does not. */
+function elementEnd(lower: string, lt: number, name: string): number {
+  const tags = new RegExp(`<(/?)${name}(?=[\\s>])`, 'g')
+  tags.lastIndex = lt
+  let depth = 0
+  for (const tag of lower.matchAll(tags)) {
+    depth += tag[1] ? -1 : 1
+    if (!depth) return lower.indexOf('>', tag.index) + 1 || -1
+  }
+  return -1
+}
+
 function dropComments(html: string): string {
   const last = html.lastIndexOf('-->')
   const out: string[] = []
@@ -62,7 +90,8 @@ function dropComments(html: string): string {
 /**
  * Walks the tags of `html` once: the text between them is kept, and `tag` says what stands for each one (and, for a
  * tag that takes more than itself, where to go on from). A tag is «<» followed by a letter, «/», «!» or «?», up to
- * the next «>»; a «<» in running text («3 < 5») is text. After the last «>» nothing is a tag.
+ * the next «>» outside its quotes, or the next one at all when it leaves them open; a «<» in running text («3 < 5»)
+ * is text. After the last «>» nothing is a tag.
  */
 function walkTags(html: string, tag: (lt: number, gt: number, offset: number) => { text: string; next?: number }): string {
   const out: string[] = []
@@ -78,35 +107,46 @@ function walkTags(html: string, tag: (lt: number, gt: number, offset: number) =>
       continue
     }
     offset += lt - at
-    const r = tag(lt, gt, offset)
+    const quoted = tagEnd(html, lt), end = quoted === -1 ? gt : quoted
+    const r = tag(lt, end, offset)
     out.push(html.slice(at, lt), r.text)
     offset += r.text.length
-    from = at = r.next ?? gt + 1
+    from = at = r.next ?? end + 1
   }
   out.push(html.slice(at))
   return out.join('')
 }
 
-/** Readable text from HTML: drops scripts/styles/nav chrome, keeps headings, list items and link targets. */
-export function htmlToText(html: string, base?: string, onLink?: (label: string, url: string) => void, navigation: 'skip'|'include'|'primary' = 'skip', markLinks = false): { title: string; text: string } {
+/**
+ * Readable text from HTML: drops scripts/styles/nav chrome, keeps headings, list items and link targets. `primary`:
+ * only the main content, when the page marks one.
+ */
+export function htmlToText(html: string, base?: string, primary = false): { title: string; text: string } {
   const lowerAll = lowerAscii(html)
   const titleAt = lowerAll.indexOf('<title')
   const titleOpen = titleAt === -1 ? -1 : lowerAll.indexOf('>', titleAt + 6)
   const titleClose = titleOpen === -1 ? -1 : lowerAll.indexOf('</title>', titleOpen + 1)
-  const title = (titleClose === -1 ? '' : html.slice(titleOpen + 1, titleClose)).replace(/\s+/g, ' ').trim()
+  const title = decodeEntities(titleClose === -1 ? '' : html.slice(titleOpen + 1, titleClose)).replace(/\s+/g, ' ').trim()
   const bodyAt = lowerAll.indexOf('<body')
   const bodyEnd = lowerAll.lastIndexOf('</body>')
   let body = bodyAt !== -1 && bodyEnd >= bodyAt + 5 ? html.slice(bodyAt, bodyEnd + 7) : html
-  body = dropBlocks(dropComments(dropBlocks(body, ['script', 'style', 'noscript', 'svg', 'template', 'iframe', 'head'])), navigation === 'include' ? ['footer'] : ['nav', 'footer', 'aside'])
+  body = dropBlocks(dropComments(dropBlocks(body, ['script', 'style', 'noscript', 'svg', 'template', 'iframe', 'head'])), ['nav', 'footer', 'aside'])
   const lower = lowerAscii(body)
   const lastLinkEnd = lower.lastIndexOf('</a>')
   // A short page may have a whole site directory before its actual text.
   // Record offsets during the existing walk, after removing scripts and
   // comments. Do not guess on malformed or multiple main landmarks.
-  let start = -1, endMain = -1, ambiguous = false
+  let start = -1, endMain = -1, ambiguous = false, closed = true
   body = walkTags(body, (lt, gt, offset) => {
     const tag = lower.slice(lt + 1, gt)
-    if (navigation === 'primary') {
+    const beside = closed && BESIDE.exec(tag)
+    if (beside) {
+      const next = elementEnd(lower, lt, beside[1]!)
+      if (next !== -1) return { text: '\n', next }
+      // Looked for to the end of the page once, not once for each.
+      closed = false
+    }
+    if (primary) {
       if (/^main(?:\s|$)/.test(tag)) {
         if (start >= 0 || /\shidden(?:\s|=|$)|\saria-hidden\s*=\s*["']?true\b/.test(tag)) ambiguous = true
         start = offset
@@ -130,20 +170,19 @@ export function htmlToText(html: string, base?: string, onLink?: (label: string,
         try {
           url = new URL(href, base).toString()
         } catch {}
-        if (label && onLink && url.startsWith('http')) onLink(decodeEntities(label), url)
-        return { text: !label ? ' ' : url.startsWith('http') ? (markLinks ? `[${label}](${url})` : `${label} (${url})`) : label, next: end + 4 }
+        return { text: !label ? ' ' : url.startsWith('http') ? `${label} (${url})` : label, next: end + 4 }
       }
     }
     if (/^h[1-6]/.test(tag)) return { text: `\n\n${'#'.repeat(Number(tag[1]))} ` }
     if (/^\/h[1-6]$/.test(tag)) return { text: '\n' }
-    if (tag.startsWith('li')) return { text: '\n- ' }
+    if (/^li(?:\s|$)/.test(tag)) return { text: '\n- ' }
     if (/^(br|\/p|\/div|\/tr|\/section|\/article|\/li)/.test(tag)) return { text: '\n' }
     return { text: ' ' }
   })
   const text = cleanBody(body)
-  if (!ambiguous && start >= 0 && endMain > start && !newsAccessGate(title, text)) {
-    const primary = cleanBody(body.slice(start, endMain))
-    if (primary) return { title, text: primary }
+  if (!ambiguous && start >= 0 && endMain > start && !pageGate(title, text)) {
+    const main = cleanBody(body.slice(start, endMain))
+    if (main) return { title, text: main }
   }
   return { title, text }
 }
@@ -151,20 +190,22 @@ export function htmlToText(html: string, base?: string, onLink?: (label: string,
 function cleanBody(body: string): string {
   return decodeEntities(body)
     .split('\n')
-    .map((l) => l.replace(/[ \t\f\v]+/g, ' ').trim())
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    // A bullet alone is a picture, or what follows it begins a line of its own.
+    .map((l) => (l === '-' ? '' : l))
     .filter((l, i, arr) => l || (arr[i - 1] ?? '') !== '')
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }
 
-function renderRuns(runs: readonly Run[], markLinks: boolean): string {
+function renderRuns(runs: readonly Run[]): string {
   return runs
     .map((r) => {
       let t = r.s
       if (r.b) t = `**${t}**`
       if (r.i) t = `*${t}*`
-      if (r.href) return markLinks ? `[${t}](${r.href})` : `${t} (${r.href})`
+      if (r.href) return `${t} (${r.href})`
       return t
     })
     .join('')
@@ -172,16 +213,16 @@ function renderRuns(runs: readonly Run[], markLinks: boolean): string {
     .trim()
 }
 
-function renderBlock(b: Block, markLinks: boolean): string {
+function renderBlock(b: Block): string {
   switch (b.t) {
     case 'h':
-      return `${'#'.repeat(b.level)} ${renderRuns(b.runs, markLinks)}`
+      return `${'#'.repeat(b.level)} ${renderRuns(b.runs)}`
     case 'p':
-      return renderRuns(b.runs, markLinks)
+      return renderRuns(b.runs)
     case 'quote':
-      return `> ${renderRuns(b.runs, markLinks)}`
+      return `> ${renderRuns(b.runs)}`
     case 'li':
-      return `${'  '.repeat(b.depth)}${b.ordered ? '1.' : '-'} ${renderRuns(b.runs, markLinks)}`
+      return `${'  '.repeat(b.depth)}${b.ordered ? '1.' : '-'} ${renderRuns(b.runs)}`
     case 'pre':
       return `\`\`\`\n${b.s}\n\`\`\``
     case 'figure':
@@ -191,50 +232,45 @@ function renderBlock(b: Block, markLinks: boolean): string {
   }
 }
 
-export interface ExtractedPage {
+interface ExtractedPage {
   title: string
   text: string
-  article: boolean
   restricted?: true
-  edition?: { published?: string; lang?: string }
   facts?: ArticleFacts
+  /** Its body as blocks, when it reads as an article. */
+  doc?: ArticleDoc
 }
 
 /**
  * Clean Markdown extraction for research: tries Faro's linear-time `extractArticle` first so articles lose menus,
  * sidebars and cookie boilerplate while preserving author, date, headings, quotes, lists and code blocks; falls back
- * to `htmlToText` for non-article pages (directories, catalogs, dashboards, short pages).
+ * to `htmlToText` for the others (forums, directories, catalogs, dashboards, short pages).
  */
-export function extractPageMarkdown(html: string, base: string, mode: 'article' | 'full' | 'news' = 'article', includeEdition = false, markLinks = false): ExtractedPage {
-  let edition: ExtractedPage['edition']
+export function extractPageMarkdown(html: string, base: string, mode: 'article' | 'full' = 'article'): ExtractedPage {
   let restricted: true | undefined
-  let fallbackFacts: ArticleFacts | undefined
   // Full text keeps its original extraction, but still reports an explicit publisher access restriction.
   if (html.length <= 2_000_000 && (mode !== 'full' || /isAccessibleForFree/i.test(html))) {
     try {
-      const result = extractArticle(html, base, Date.now(), mode === 'news')
+      const result = extractArticle(html, base)
       const { facts, doc } = result
-      if (mode === 'news') fallbackFacts = facts
       restricted = result.restricted
-      if (includeEdition) edition = { published: result.publicationDate, lang: facts.lang }
-      // Short news dispatches still carry an author, block quotations and photo captions.
-      const shortNews = mode === 'news' && doc?.blocks.some(block => block.t === 'p' || block.t === 'quote')
-      if (mode !== 'full' && doc && (shortNews || (facts.readable && doc.blocks.length >= 2))) {
+      if (mode !== 'full' && doc && facts.readable && doc.blocks.length >= 2) {
         const meta: string[] = []
         if (facts.byline) meta.push(`Autor: ${facts.byline}`)
         if (facts.published) meta.push(`Publicación: ${facts.published.slice(0, 10)}`)
         if (facts.modified) meta.push(`Actualización: ${facts.modified.slice(0, 10)}`)
         if (facts.minutes) meta.push(`${facts.minutes} min de lectura`)
-        const body = doc.blocks.map(block => renderBlock(block, markLinks)).filter(Boolean).join('\n\n')
+        const body = doc.blocks.map(renderBlock).filter(Boolean).join('\n\n')
         const header = meta.length ? `${meta.join(' · ')}\n\n` : ''
-        if (body.length >= 240 || shortNews) {
-          return { title: doc.title, text: `${header}${body}`.trim(), article: facts.readable, facts, ...(restricted ? { restricted } : {}), ...(edition ? { edition } : {}) }
+        if (body.length >= 240) {
+          return { title: doc.title, text: `${header}${body}`.trim(), facts, doc, ...(restricted ? { restricted } : {}) }
         }
       }
     } catch {}
   }
-  const plain = htmlToText(html, base, undefined, mode === 'article' ? 'primary' : 'skip', markLinks)
-  return { title: plain.title, text: plain.text, article: false, ...(fallbackFacts ? { facts: fallbackFacts } : {}), ...(restricted ? { restricted } : {}), ...(edition ? { edition } : {}) }
+  const page = htmlToText(html, base, mode === 'article')
+  // The programs of a page do not run here: one that draws itself with them leaves in here what it holds, or a notice.
+  const still = longestBlock(html, 'noscript')
+  const said = still.length > page.text.length ? htmlToText(still, base, mode === 'article').text : ''
+  return { ...page, ...(said.length > page.text.length ? { text: said } : {}), ...(restricted ? { restricted } : {}) }
 }
-
-export type { ArticleDoc, ArticleFacts }

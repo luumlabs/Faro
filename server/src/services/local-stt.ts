@@ -300,6 +300,7 @@ export class LocalStt {
    * The files are still the ones that were installed. Whatever can write in her home (an app, a command) could put
    * others of the same size in their place, and what a swapped model «hears» is sent to Faro as her message: so
    * each is hashed again whenever it changed on disk (its inode's change time cannot be set back), before any take.
+   * A read that fails says nothing about them, and it is thrown.
    */
   private async intact(signal?: AbortSignal): Promise<boolean> {
     for (const f of this.files) {
@@ -432,7 +433,11 @@ export class LocalStt {
   private async run(wav: Buffer, signal?: AbortSignal): Promise<{ text: string; lang: string }> {
     await this.warming
     if (!this.ready()) { this.releaseStandby(); throw new UserError(say('media.dictadoLocalSinInstalar'), 412) }
-    if (!(await this.intact().catch(() => false))) {
+    const intact = await this.intact().catch((e: any) => {
+      log.warn('local dictation: the model could not be read:', String(e?.code ?? e?.message))
+      throw new UserError(say('media.dictadoLocalFallo'), 502)
+    })
+    if (!intact) {
       // Not the model any more: it goes, and she is told to install it again.
       this.releaseStandby()
       this.checked.clear()

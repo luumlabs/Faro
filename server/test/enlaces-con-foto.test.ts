@@ -17,7 +17,9 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 const { readBoard } = await import('../src/tools/visual-schema.ts')
-const { LinkPreviews, cleanImage, rasterKind, readPage, plainLine, siteName, decodePage, IMAGE_MAX_BYTES } = await import('../src/services/link-preview.ts')
+const { LinkPreviews, cleanImage, rasterKind, readPage, plainLine, siteName, IMAGE_MAX_BYTES } = await import('../src/services/link-preview.ts')
+const { decodePage } = await import('../src/services/html-text.ts')
+const { extractArticle } = await import('../src/services/article.ts')
 const { herHosts, knownSite } = await import('../src/tools/provenance.ts')
 
 import type { Fetcher } from '../src/services/link-preview.ts'
@@ -385,6 +387,57 @@ test('a preview: the first of a page’s pictures that really is one; kept on di
     now += 8 * 86_400_000
     await previews.page(ARTICLE)
     assert.equal(calls.length, 6, 'after a week it is read again')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a link that leads elsewhere is asked once for all its cards; where it leads is asked again in a while', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'faro-previews-'))
+  try {
+    let now = 1_000_000
+    const short = 'https://corto.example/x'
+    const { fetch, calls } = web({ ...articlePages(), [short]: { final: ARTICLE, body: articlePages()[ARTICLE]!.body } })
+    const previews = new LinkPreviews(dir, { fetch, now: () => now })
+    assert.equal((await previews.page(short)).final, ARTICLE)
+    const asked = calls.length
+    const again = await previews.page(short)
+    assert.deepEqual([again.final, again.title, !!again.image], [ARTICLE, 'Faro (edificio)', true])
+    assert.equal(calls.length, asked)
+    now += 11 * 60_000
+    await previews.page(short)
+    assert.equal(calls[asked], short)
+    previews.erase()
+    const erased = calls.length
+    await previews.page(short)
+    assert.equal(calls[erased], short)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a page that a search read opens without asking its site again, and a card of it still goes for its picture', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'faro-previews-'))
+  try {
+    const pages = articlePages()
+    const { fetch, calls } = web(pages)
+    const previews = new LinkPreviews(dir, { fetch })
+    const lead = 'La torre guía a los barcos desde hace un siglo. '
+    const body = '<html><head><title>Faro (edificio)</title></head><body><article><h1>Faro (edificio)</h1>' + `<p>${lead.repeat(6)}</p>`.repeat(4) + '</article></body></html>'
+    const { facts, doc } = extractArticle(body, ARTICLE, Date.now())
+    previews.keepRead(ARTICLE, { facts, doc: doc! })
+    // Its address moved to another page: that one is not lent to it.
+    previews.keepRead('https://es.example.org/otra', { facts, doc: doc! }, ARTICLE)
+    assert.equal((await previews.article(ARTICLE))?.doc?.blocks.length, 4)
+    assert.ok((await previews.page(ARTICLE, { words: true })).description?.startsWith(lead.trim()))
+    assert.deepEqual(calls, [])
+    assert.ok((await previews.page(ARTICLE)).image)
+    const asked = calls.length
+    previews.keepRead(ARTICLE, { facts, doc: doc! })
+    assert.ok((await previews.page(ARTICLE)).image, 'the preview with its picture stays')
+    assert.equal(calls.length, asked)
+    await previews.page('https://es.example.org/otra')
+    assert.equal(calls.at(-1), 'https://es.example.org/otra')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

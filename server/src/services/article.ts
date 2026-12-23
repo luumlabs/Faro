@@ -288,10 +288,10 @@ function attributes(tag: string): Record<string, string> {
   return out
 }
 
-/** Whether a class or an id says «not the article». */
-function noisy(a: Record<string, string>, news: boolean): boolean {
+/** Whether a class or an id says «not the article»; `signed`: who signs it and when are its own too. */
+function noisy(a: Record<string, string>, signed = false): boolean {
   const words = `${a.class ?? ''} ${a.id ?? ''}`.toLowerCase().split(/[\s_-]+/)
-  return words.some((w) => NOISE.has(w) && !(news && (w === 'byline' || w === 'dateline'))) && !words.some((w) => KEEP.has(w))
+  return words.some((w) => NOISE.has(w) && !(signed && (w === 'byline' || w === 'dateline'))) && !words.some((w) => KEEP.has(w))
 }
 
 const hidden = (a: Record<string, string>) => 'hidden' in a || a['aria-hidden'] === 'true' || /(display\s*:\s*none|visibility\s*:\s*hidden)/i.test(a.style ?? '')
@@ -340,7 +340,7 @@ interface Walked {
 }
 
 /** The quotation-aware end of the tag opened at `lt` (its «>» outside an attribute's quotes) within `limit`; -1 when it does not end there. */
-function tagEnd(html: string, lt: number, limit: number): number {
+export function tagEnd(html: string, lt: number, limit = 65_536): number {
   const end = Math.min(html.length, lt + limit)
   let i = lt + 1
   while (i < end) {
@@ -365,9 +365,7 @@ function tagEnd(html: string, lt: number, limit: number): number {
   return -1
 }
 
-const TAG_LIMIT = 65_536
-
-function walk(html: string, pageBase: string, news: boolean): Walked {
+function walk(html: string, pageBase: string): Walked {
   let base = pageBase
   const lower = lowerAscii(html)
   const n = html.length
@@ -471,7 +469,6 @@ function walk(html: string, pageBase: string, news: boolean): Walked {
     // Everything above and including `to` leaves the stack.
     while (stack.length > to) {
       const el = stack.pop()!
-      if (news && el.name === 'q') text('”')
       if (!INLINE.has(el.name)) flush()
       if (el.bold) bold--
       if (el.italic) italic--
@@ -543,7 +540,7 @@ function walk(html: string, pageBase: string, news: boolean): Walked {
       continue
     }
     if (++tags > ARTICLE.tags) break
-    let gt = tagEnd(html, lt, TAG_LIMIT)
+    let gt = tagEnd(html, lt)
     if (gt === -1) {
       if (rawGt !== -1 && rawGt <= lt) rawGt = html.indexOf('>', lt + 1)
       gt = rawGt
@@ -679,7 +676,7 @@ function walk(html: string, pageBase: string, news: boolean): Walked {
       foreignDates++
     }
     const role = (a.role ?? '').toLowerCase()
-    if (drop < 0 && name !== 'body' && name !== 'html' && name !== 'main' && name !== 'article' && (DROP.has(name) || DROP_ROLES.has(role) || hidden(a) || noisy(a, news))) drop = stack.length
+    if (drop < 0 && name !== 'body' && name !== 'html' && name !== 'main' && name !== 'article' && (DROP.has(name) || DROP_ROLES.has(role) || hidden(a) || noisy(a))) drop = stack.length
     if (drop < 0 && (CONTAINERS.has(name) || role === 'main' || /articlebody/i.test(a.itemprop ?? ''))) {
       el.box = boxes.length
       boxes.push({ name: role === 'main' ? 'main' : name, start: blocks.length, end: blocks.length, parent: boxNow(), itemBody: /articlebody/i.test(a.itemprop ?? ''), main: name === 'main' || role === 'main', score: 0 })
@@ -710,7 +707,6 @@ function walk(html: string, pageBase: string, news: boolean): Walked {
     }
     else if (name === 'figcaption' && figure) figure.inCaption++
     else if (name === 'picture') picture = undefined
-    if (news && name === 'q') text('“')
     stack.push(el)
   }
   if (tags <= ARTICLE.tags) text(html.slice(at))
@@ -881,8 +877,8 @@ function densest(w: Walked): Box | undefined {
  * What a page is and, when it has one, its body. `now` bounds the dates a page may claim. Never throws on what a
  * page sends; the caller runs it in a thread of its own with a time and memory ceiling.
  */
-export function extractArticle(html: string, base: string, now = Date.now(), news = false): { facts: ArticleFacts; doc?: ArticleDoc; restricted?: true; publicationDate?: string } {
-  const w = walk(html.length > ARTICLE.htmlChars ? html.slice(0, ARTICLE.htmlChars) : html, base, news)
+export function extractArticle(html: string, base: string, now = Date.now()): { facts: ArticleFacts; doc?: ArticleDoc; restricted?: true } {
+  const w = walk(html.length > ARTICLE.htmlChars ? html.slice(0, ARTICLE.htmlChars) : html, base)
   const nodes = structuredNodes(w.ld)
   const ld = described(nodes, base, [w.h1, w.metas.get('og:title'), w.title])
   const meta = (...keys: string[]) => keys.map((k) => w.metas.get(k)).find((v) => v && v.trim())
@@ -925,7 +921,9 @@ export function extractArticle(html: string, base: string, now = Date.now(), new
     }
   }
   const paywalled = ld?.free === false
-  const readable = !!chosen && selected !== 'listing' && !product && !(paywalled && weight.chars < 1500)
+  // A page that says it is a conversation: its first message, however long, is not the whole of it.
+  const talk = ld?.type !== 'article' && /DiscussionForumPosting|QAPage/.test(html)
+  const readable = !!chosen && selected !== 'listing' && !product && !talk && !(paywalled && weight.chars < 1500)
   // Not readable: the page's words all the same (a quote is still looked for in them), never shown as an article.
   const kept = chosen ?? w.blocks
 
@@ -971,7 +969,7 @@ export function extractArticle(html: string, base: string, now = Date.now(), new
   if (lang) facts.lang = lang
   if (dir) facts.dir = dir
   if (readable) facts.minutes = Math.min(120, Math.max(1, Math.ceil(words / ARTICLE.wordsPerMinute)))
-  return { facts, ...(publicationDate ? { publicationDate } : {}), ...(blocks.length ? { doc: { v: 1 as const, title, blocks, words } } : {}), ...(paywalled ? { restricted: true as const } : {}) }
+  return { facts, ...(blocks.length ? { doc: { v: 1 as const, title, blocks, words } } : {}), ...(paywalled ? { restricted: true as const } : {}) }
 }
 
 /** What a thread or a file says are the facts of a page, checked again as they are read; undefined when they are not. */

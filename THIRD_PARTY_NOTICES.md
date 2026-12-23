@@ -23,7 +23,7 @@ the full texts of its native parts (Capacitor for iOS and the plugins whose Swif
 iOS code with its NOTICE, and TailscaleKit: libtailscale, the Go modules inside it and the Go runtime, with their
 PATENTS grants).
 
-Agent Reach 1.6.1 (MIT) powers the base's Web, YouTube and Reddit reader. Its official wheel, the
+Agent Reach 1.6.1 (MIT) powers the base's reader of YouTube videos. Its official wheel, the
 relocatable CPython and each Python dependency are identified by download URL and SHA-256 in
 `server/agent-reach/distribution-lock.json` inside the product. The Python runtime carries its own
 `lib/python3.13/LICENSE.txt`, the standalone distribution's notices in

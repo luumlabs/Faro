@@ -7,7 +7,10 @@ import { join } from 'node:path'
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
-const { webTools, extractPageMarkdown } = await import('../src/tools/web.ts')
+const { webTools } = await import('../src/tools/web.ts')
+const { ResearchReads } = await import('../src/tools/research-reads.ts')
+const { extractPageMarkdown } = await import('../src/services/html-text.ts')
+const { extractArticle } = await import('../src/services/article.ts')
 const dirs: string[] = []
 after(() => {
   dirs.forEach((d) => rmSync(d, { recursive: true, force: true }))
@@ -55,7 +58,7 @@ test('extractPageMarkdown: strips chrome and preserves metadata, headings, code 
     <footer>Copyright 2026</footer>
   </body></html>`
   const extracted = extractPageMarkdown(articleHtml, 'https://blog.example/guia', 'article')
-  assert.equal(extracted.article, true)
+  assert.equal(extracted.facts?.readable, true)
   assert.match(extracted.text, /Autor: Ana Pérez/)
   assert.match(extracted.text, /Publicación: 2026-11-20/)
   assert.match(extracted.text, /## Fusión de resultados/)
@@ -69,15 +72,40 @@ test('a short page keeps its main content ahead of large site menus without losi
     '<script>const x="<main>texto de prueba</main>"</script><!--<main>oculto</main>-->' +
     navigation + '<MAIN id="primary"><h1>Viaje de junio</h1><p>Salida a las 13:40.</p>' +
     '<a href="./itinerario">Ver ruta</a></MAIN><div>Enlaces del sitio</div></body>'
-  const page = extractPageMarkdown(html, 'https://example.org/tours/hoy', 'article', false, true)
-  assert.equal(page.article, false)
+  const page = extractPageMarkdown(html, 'https://example.org/tours/hoy')
+  assert.equal(page.doc, undefined)
   assert.equal(page.title, 'Archivo de viajes')
   assert.match(page.text.slice(0, 200), /Salida a las 13:40/)
-  assert.match(page.text, /\[Ver ruta\]\(https:\/\/example.org\/tours\/itinerario\)/)
+  assert.match(page.text, /Ver ruta \(https:\/\/example.org\/tours\/itinerario\)/)
   assert.doesNotMatch(page.text, /Buscar en el sitio|Enlaces del sitio|oculto|texto de prueba/)
   const full = extractPageMarkdown(html, 'https://example.org/tours/hoy', 'full')
   assert.match(full.text, /Buscar en el sitio/)
   assert.match(full.text, /Salida a las 13:40/)
+})
+
+test('a page drawn by its own programs is read by what it says to whoever does not run them', () => {
+  const base = 'https://foro.example/t/montura/7'
+  const page = extractPageMarkdown(`<html><head><title>¿Aguanta la montura?</title><noscript><link rel="stylesheet" href="/x.css"></noscript></head><body>
+    <div id="app">Cargando…</div><noscript>Activa JavaScript.</noscript>
+    <noscript data-path="/t/montura/7"><div role="main"><div><a href="/u/azul">azul</a> <time>3 de mayo</time></div><p>Dos inviernos y sigue igual.</p><span>4 me gusta</span></div></noscript>
+    <script>draw()</script></body></html>`, base)
+  assert.equal(page.title, '¿Aguanta la montura?')
+  assert.equal(page.text, 'azul (https://foro.example/u/azul) 3 de mayo\nDos inviernos y sigue igual.\n4 me gusta')
+  // One that has its own words only leaves a notice there.
+  assert.equal(extractPageMarkdown('<p>Abre todos los días de nueve a dos.</p><noscript>Activa JavaScript.</noscript>', base).text, 'Abre todos los días de nueve a dos.')
+})
+
+test('a page that says it is a conversation is read with every message, not only its first one', () => {
+  const said = (words: string) => `<article><h3>${words}</h3>` + `<p>${`${words} con bastante detalle, para quien dude entre una montura y otra. `.repeat(5)}</p>`.repeat(3) + '</article>'
+  const thread = (type: string) => `<html><head><title>¿Qué montura?</title><script type="application/ld+json">{"@type":"${type}","headline":"¿Qué montura?"}</script></head>
+    <body><main>${said('Pregunta de azul')}<div class="reply"><b>roja</b><span>La mía vibra con el viento.</span></div></main></body></html>`
+  const page = extractPageMarkdown(thread('DiscussionForumPosting'), 'https://foro.example/t/7')
+  assert.match(page.text, /Pregunta de azul[\s\S]*roja ?La mía vibra con el viento\./)
+  // Nor does the reader of the app show it as an article: a tap goes to the thread itself.
+  assert.equal(extractArticle(thread('DiscussionForumPosting'), 'https://foro.example/t/7').facts.readable, false)
+  // What readers say under an article is not the article, whatever their comments are marked as.
+  const article = extractPageMarkdown(thread('BlogPosting').replace('class="reply"', 'class="reply" itemtype="https://schema.org/DiscussionForumPosting"'), 'https://blog.example/monturas')
+  assert.equal(article.facts?.readable, true)
 })
 
 test('ambiguous or empty landmarks keep the fallback and a publisher notice is never lost', () => {
@@ -104,17 +132,16 @@ test('a long web read validates every slot, preserves order and limits simultane
     assert.equal(action.domain, undefined)
     let active = 0, peak = 0
     const visited: string[] = []
-    scope.researchReads = {
+    scope.researchReads = Object.assign(new ResearchReads(), {
       async share(key: string) {
         const url: string = JSON.parse(key)[0]
         visited.push(url)
         peak = Math.max(peak, ++active)
         await new Promise(resolve => setTimeout(resolve, url === urls[0] ? 20 : 1))
         active--
-        const content = url === urls[0] ? 'a'.repeat(1999) + '🌅' : 'Ficha ' + url
-        return { content, researchSources: [{ url, title: 'Ficha' }] }
+        return { url, title: 'Ficha', text: url === urls[0] ? '🌅'.repeat(9000) + 'a' : 'Ficha ' + url, at: Date.now() }
       },
-    }
+    })
     const report = await reader.run(request, scope)
     assert.deepEqual(visited, urls)
     assert.deepEqual(report.searchUrls, urls)
@@ -129,9 +156,9 @@ test('a long web read validates every slot, preserves order and limits simultane
     const stop = new AbortController()
     scope.signal = stop.signal
     let started = 0
-    scope.researchReads.share = async () => {
+    scope.researchReads.share = async (key: string) => {
       if (++started === peak) stop.abort(new Error('reading cancelled'))
-      return { content: 'Ficha' }
+      return { url: JSON.parse(key)[0], title: '', text: 'Ficha', at: Date.now() }
     }
     await assert.rejects(reader.run(request, scope), /reading cancelled/)
     assert.equal(started, peak, 'cancellation stops the waiting reads')

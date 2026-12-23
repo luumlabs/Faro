@@ -215,9 +215,12 @@ purchase when scheduling it. [How your limits work](security-model.md)
 - **Sign-in codes on Mac.** With access to Mail or Messages, Faro can fill a matching sign-in code.
   When you see a one-time lookup offer, choose *Yes, find it* or reply *yes* with that card in view.
   This applies to the current request only. Faro leaves payment codes to you.
-- **Backup search.** If Exa reaches its limit in a live chat, Faro can continue searching the web with
-  Mwmbl and Reddit with DuckDuckGo. If only one index responds, its links remain available. YouTube
-  searches continue through Agent Reach. [Search destinations and privacy settings](privacy.md).
+- **Deep search.** Try “Which robot vacuum copes best with dog hair?” Faro looks for it in several ways at
+  once, opens the best pages and reads the Reddit threads, with the votes and the date of each comment. If
+  Reddit does not answer, it says so and listens to other forums that talk about it. Only what it read counts
+  as a source, and the words it quotes from there open at their place when you tap them. If Exa reaches
+  its limit or does not answer, it goes on searching with Mwmbl.
+  [Search destinations and privacy settings](privacy.md).
 - **Handing over control.** When you take the browser or the Mac, or Faro hands it to you (a CAPTCHA, a code), a hold
   you forget does not stay for ever. A strip with *Return control* shows while you hold it, and after 10 minutes without
   activity it says you have held it for a while. A browser hold nobody touched for 30 minutes is given back by itself;

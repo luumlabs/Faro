@@ -91,7 +91,7 @@ systemctl --user enable --now faro-server.service
 faro-server status
 ```
 
-En Debian 13 arm64, la caja de seguridad de Faro necesita que AppArmor comunique la etiqueta de seguridad del cliente mediante `SO_PEERSEC` en un socket Unix de flujo. El kernel de nube de la distribución, `6.12.121+deb13-cloud-arm64`, devolvió `ENOPROTOOPT` incluso con la cuenta en el grupo y los cuatro perfiles de Faro en modo de cumplimiento. La base sigue funcionando. Los plugins, los conectores stdio locales y el lector Agent Reach quedan inactivos. Comprueba la base con `faro-server health` y el proveedor con `sudo journalctl -b -u 'faro-sandbox@*'`. Si el proveedor no puede comprobar la etiqueta, registra `unrecognized sandbox namespace client`.
+En Debian 13 arm64, la caja de seguridad de Faro necesita que AppArmor comunique la etiqueta de seguridad del cliente mediante `SO_PEERSEC` en un socket Unix de flujo. El kernel de nube de la distribución, `6.12.121+deb13-cloud-arm64`, devolvió `ENOPROTOOPT` incluso con la cuenta en el grupo y los cuatro perfiles de Faro en modo de cumplimiento. La base sigue funcionando. Los plugins, los conectores stdio locales y el lector de vídeos de YouTube quedan inactivos. Comprueba la base con `faro-server health` y el proveedor con `sudo journalctl -b -u 'faro-sandbox@*'`. Si el proveedor no puede comprobar la etiqueta, registra `unrecognized sandbox namespace client`.
 
 En una VM arm64, arrancar el kernel oficial `7.3.4+deb13-cloud-arm64` de `trixie-backports` permitió completar la prueba interna de la caja con el mismo paquete de Faro y los cuatro perfiles en modo de cumplimiento. Un conector local alcanzó el servicio de prueba permitido y una cuenta ajena al grupo siguió sin acceso. En ese kernel, `sudo cat /sys/kernel/security/apparmor/features/network_v9/af_unix` devolvió `yes`. Si administras el equipo, elige el paquete de kernel de Debian Backports correspondiente al hardware y planifica un reinicio. La VM usó `linux-image-cloud-arm64`. [Instrucciones de Debian Backports](https://backports.debian.org/Instructions/) · [Kernel de nube para Debian arm64](https://packages.debian.org/trixie-backports/linux-image-cloud-arm64)
 
@@ -195,7 +195,7 @@ Las instalaciones nuevas guardan sus datos en `$XDG_DATA_HOME/faro` (por defecto
 
 ### Iniciar la base con Docker Compose
 
-La imagen estándar de Docker incluye el runtime de Agent Reach. Para que Faro lo ejecute se necesita la caja de seguridad local del paquete Debian, en un anfitrión compatible o una máquina virtual. Los plugins y los conectores stdio locales también usan esa caja.
+En la imagen estándar de Docker funcionan las búsquedas en la web y en Reddit. Los vídeos de YouTube, los plugins y los conectores stdio locales necesitan la caja de seguridad local del paquete Debian, en un anfitrión compatible o una máquina virtual.
 
 Desde la raíz del repositorio, construye e inicia la imagen con Docker Compose en tu motor de contenedores Linux. Dos volúmenes con nombre guardan por separado los datos del servicio y la clave de las credenciales.
 

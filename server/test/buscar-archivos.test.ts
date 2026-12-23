@@ -34,12 +34,12 @@ const { RealSearchRefused, ToolError } = await import('../src/tools/types.ts')
 const { assertWorkRootApart } = await import('../src/tools/seatbelt.ts')
 
 const cleanup: (() => void)[] = []
-const run = spotlight.run
+const index = { ...spotlight }
 const defaults = { ...fileSearch }
 const searchPhotos = photosLibrary.search
 afterEach(() => {
   while (cleanup.length) cleanup.pop()!()
-  spotlight.run = run
+  Object.assign(spotlight, index)
   Object.assign(fileSearch, defaults)
   photosLibrary.search = searchPhotos
 })
@@ -137,6 +137,18 @@ test('find_files lists permitted files newest first and marks their names as out
     throw new Error('mds is not running')
   }
   await assert.rejects(() => find.run({ query: 'x' }, ctx), /Spotlight no respondió/)
+  // Cut at its time limit, what it had is not all there is, and nothing found is not an answer.
+  spotlight.maxMs = 5
+  let had: string[] = [], questions = 0
+  spotlight.run = async (_home, _query, _signal, late) => {
+    questions++
+    await new Promise(done => late.addEventListener('abort', done, { once: true }))
+    return had
+  }
+  assert.match((await find.run({ query: 'acta playa' }, ctx)).content, /^No encontré archivos así.*\n\(Spotlight no terminó a tiempo: puede haber archivos que no salen aquí\.\)$/)
+  assert.equal(questions, 1, 'it is not asked again for each word')
+  had = [paths[0]!]
+  assert.match((await find.run({ query: 'playa' }, ctx)).content, /^~\/Movies\/playa\.mov · [^\n]+\n\(Spotlight no terminó a tiempo/)
   // A home folder that is not there is said in the tool's own words, not as a system error.
   fileSearch.home = () => join(homeDir, 'no-esta')
   await assert.rejects(() => find.run({ query: 'x' }, ctx), (e: unknown) => e instanceof ToolError && e.message === `No encuentro su carpeta personal (${join(homeDir, 'no-esta')}): no hay dónde buscar.`)
@@ -1080,7 +1092,8 @@ test('a test run never searches this computer: its home folder, Spotlight and Ph
   })
   const refused = (what: RegExp) => (e: unknown) => e instanceof RealSearchRefused && what.test(e.message) && /FARO_DISABLE_HOME_SEARCH=1/.test(e.message)
   assert.throws(() => defaults.home(), refused(/home folder/))
-  await assert.rejects(run('/', 'kMDItemFSName == "*"', new AbortController().signal), refused(/Spotlight/))
+  const { signal } = new AbortController()
+  await assert.rejects(index.run('/', 'kMDItemFSName == "*"', signal, signal), refused(/Spotlight/))
   await assert.rejects(searchPhotos('playa', { kind: 'photo' }), refused(/Photos/))
   // Through the tool, on both paths: never «no respondió», a note or an empty list.
   const { ctx, dir, tool } = setup('app', 'darwin')
@@ -1092,7 +1105,7 @@ test('a test run never searches this computer: its home folder, Spotlight and Ph
   }
   fileSearch.platform = 'darwin'
   fileSearch.home = () => dir
-  spotlight.run = run
+  Object.assign(spotlight, index)
   await assert.rejects(find.run({ query: 'informe' }, ctx), refused(/Spotlight/))
   spotlight.run = async () => []
   photosLibrary.search = searchPhotos

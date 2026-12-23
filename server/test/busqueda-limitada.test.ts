@@ -49,16 +49,20 @@ function world(t: { mock: any }, answer: (n: number) => Response) {
     return answer(seen.calls)
   })
   const tool = webTools.find((x) => x.name === 'web_search')!
-  const search = async (query: string) => (await tool.run({ query } as any, { app, agent: main, conversationId: c.id, signal: new AbortController().signal } as any)).content
+  // One request each: a general search sends a second one, for Reddit (busqueda-por-turno.test.ts).
+  const search = async (query: string) => {
+    const r = await tool.run({ query, source: 'web_only' } as any, { app, agent: main, conversationId: c.id, signal: new AbortController().signal } as any)
+    return r.content.replace(/Reddit no se consultó\. .*\n?/, '').trim()
+  }
   return { app, search, seen }
 }
 
 test('the page that asks for proof is not «no results»: the agent is told, and nothing more is sent for a minute', async (t) => {
   const { app, search, seen } = world(t, (n) => (n === 1 ? new Response(FOUND) : new Response(PROVE, { status: 202 })))
   try {
-    assert.equal(await search('how long after an interview to hear back'), '- How long to wait — https://example.org/a\n  Two weeks is usual.')
+    assert.match(await search('how long after an interview to hear back'), /\n# How long to wait\nhttps:\/\/example\.org\/a\nSin leer: .* · example\.org\nTwo weeks is usual\.$/)
     const limited = await search('average hiring timeline')
-    assert.match(limited, /^El buscador no está contestando ahora: limita las búsquedas seguidas de un programa \(no es que no haya resultados\)\./)
+    assert.match(limited, /^Web: El buscador no está contestando ahora: limita las búsquedas seguidas de un programa \(no es que no haya resultados\)\./)
     assert.match(limited, /No repitas la búsqueda con otras palabras\./)
     assert.doesNotMatch(limited, /Sin resultados/)
     // It rests: the next ones are answered at once, without going out.
@@ -74,9 +78,9 @@ test('the page that asks for proof is not «no results»: the agent is told, and
 test('after the rest it asks again; a search that finds nothing still says «Sin resultados.»', async (t) => {
   const { app, search, seen } = world(t, (n) => (n === 1 ? new Response(PROVE, { status: 202 }) : n === 2 ? new Response(FOUND) : new Response('<html><body><div class="no-results">No results.</div></body></html>')))
   try {
-    assert.match(await search('uno'), /^El buscador no está contestando ahora/)
+    assert.match(await search('uno'), /^Web: El buscador no está contestando ahora/)
     duck.restsUntil = Date.now() - 1
-    assert.match(await search('dos'), /^- How long to wait/)
+    assert.match(await search('dos'), /# How long to wait/)
     assert.equal(await search('tres'), 'Sin resultados.')
     assert.equal(seen.calls, 3)
     assert.equal(duck.restsUntil < Date.now(), true)
@@ -114,7 +118,7 @@ test('six searches asked at once go out one at a time, and stop at the first pag
     const all = await Promise.all(['a', 'b', 'c', 'd', 'e', 'f'].map((q) => search(q)))
     assert.equal(seen.most, 1, 'never two at once')
     assert.equal(seen.calls, 3, 'two answered, one refused, and the other three never went out')
-    assert.deepEqual(all.map((r) => (r.startsWith('- How long') ? 'found' : r.startsWith('El buscador no está contestando') ? 'limited' : r)), ['found', 'found', 'limited', 'limited', 'limited', 'limited'])
+    assert.deepEqual(all.map((r) => (r.includes('# How long') ? 'found' : r.startsWith('Web: El buscador no está contestando') ? 'limited' : r)), ['found', 'found', 'limited', 'limited', 'limited', 'limited'])
   } finally {
     await app.stop().catch(() => undefined)
   }

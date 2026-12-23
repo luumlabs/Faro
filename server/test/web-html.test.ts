@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { htmlToText } from '../src/tools/web.ts'
+import { extractPageMarkdown, htmlToText } from '../src/services/html-text.ts'
 
 /*
  * Audit of 10 Nov 2026, M2: a page is whatever a site sends. 400 KB of «<nav » that never closes held the server for
@@ -47,6 +47,25 @@ test('htmlToText: an ordinary page reads as before (title, headings, lists, link
   assert.deepEqual(htmlToText(''), { title: '', text: '' })
 })
 
+test('htmlToText: a tag ends outside its quotes, and one that leaves them open ends all the same', () => {
+  const html = `<link media="(width >= 40rem)" rel="stylesheet"><p class="[&>svg]:size-4" title='a > b'>Abre a las nueve.</p>
+    <a title="1 > 0" href="/ver">Ver</a><p lang="es"">Los lunes no.</p><p title=">Cierra a las dos.</p>`
+  assert.equal(htmlToText(html, 'https://sitio.example/').text, 'Abre a las nueve.\n\nVer (https://sitio.example/ver) Los lunes no.\nCierra a las dos.')
+})
+
+test('htmlToText: the menus, the foot and what goes beside the text are left out too when only their role says so', () => {
+  const html = `<div role="navigation"><div><a href="/foro">Foro</a></div> Inicio</div><div role="main"><div>Cinco años con la misma montura.</div></div>
+    <section class="more" role='complementary'><div>Temas parecidos</div><section>Otra montura</section></section><div>Un año más.</div><div role="contentinfo">Condiciones</div>`
+  assert.equal(htmlToText(html).text, 'Cinco años con la misma montura.\n\nUn año más.')
+  // One that never closes takes nothing with it.
+  assert.equal(htmlToText('<div role="navigation">Inicio<p>Abre a las nueve.</p>').text, 'Inicio Abre a las nueve.')
+})
+
+test('htmlToText: a bullet with nothing on its line is not a line', () => {
+  assert.equal(htmlToText('<ul><li><img src="x"></li><li></li><li><h3>Horario</h3><p>De nueve a dos</p></li><li>Entrada libre</li></ul>').text,
+    '### Horario\nDe nueve a dos\n\n- Entrada libre')
+})
+
 const MB3 = 3_000_000
 const fill = (unit: string, size = MB3) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size)
 /** Generous for a loaded machine: each of these took minutes (or never ended) before. */
@@ -73,6 +92,14 @@ test('htmlToText: 3 MB of openings that never close, of every kind, finish at on
     'br without >': fill('<br '),
     'entities without ;': fill('&amp'),
     'one long entity': `&${fill('a', MB3 - 1)}`,
+    'values never closed': fill('<a b="'),
+    'values closed by the next tag': fill(`<a b='>`),
+    'a value with every >': `<a b="${fill('>', MB3 - 10)}"`,
+    'asides never closed': fill('<div role="complementary">'),
+    'asides one inside another': fill('<div role=navigation>', MB3 / 2) + fill('</div>', MB3 / 2),
+    noscript: fill('<noscript '),
+    'noscript tags': fill('<noscript>'),
+    'empty noscript': fill('<noscript></noscript>'),
     'href= inside one tag': `<a ${fill('href="', MB3 - 10)}>x</a>`,
     'nested openings then one close': `${fill('<nav><footer><aside>', MB3 - 6)}</nav>`,
     'body of openings': `<body>${fill('<nav ', MB3 - 20)}</body>`,
@@ -81,7 +108,7 @@ test('htmlToText: 3 MB of openings that never close, of every kind, finish at on
   }
   for (const [name, html] of Object.entries(pages)) {
     const start = performance.now()
-    const { text } = htmlToText(html, 'https://sitio.example/')
+    const { text } = extractPageMarkdown(html, 'https://sitio.example/')
     const ms = performance.now() - start
     assert.ok(ms < FAST_MS, `${name}: ${Math.round(ms)} ms`)
     assert.equal(typeof text, 'string')

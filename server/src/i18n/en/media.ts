@@ -17,6 +17,7 @@ export default {
   noPudeGenerarLaVoz: 'I couldn’t generate the voice: {errorMessage}',
   elMotorDeVozNoDevolvioAudio: 'The voice engine didn’t return audio that can be played.',
   noPudeCrearLaImagen: 'I couldn’t create the image: {errorMessage}',
+  servicioNoResponde: 'the service isn’t answering right now.',
   dictadoLocalNoAqui: 'Local dictation is unavailable on this base.',
   dictadoLocalSinInstalar: 'Install local dictation in Settings › How I work.',
   dictadoLocalDescarga: 'I couldn’t download the dictation model. Check the connection and try again.',

@@ -26,17 +26,17 @@
     con tu clave en OpenRouter (`/key` y, si hace falta, `/credits`) o DeepSeek (`/user/balance`).
     La consulta no incluye mensajes ni recuerdos. La base guarda la respuesta unos 90 segundos, salvo que
     el cliente solicite actualizarla. Abrir el chat de Faro no provoca esa consulta.
-  - En un chat ordinario, Faro puede buscar en la web pública, Reddit o YouTube mediante Agent Reach en tu base. Las búsquedas web y de Reddit envían los términos a Exa. Las búsquedas de vídeos los envían a YouTube. Esto también se aplica cuando le pides a un modelo local que busque en un chat ordinario.
-    Si Exa limita las solicitudes en un chat en curso, la base puede enviar los términos públicos de la búsqueda web
-    a Mwmbl y los de Reddit a DuckDuckGo. Esto incluye el trabajo que delegas desde ese chat. El respaldo no se usa
-    en conversaciones efímeras, con *Usar solo DuckDuckGo* ni en tareas desatendidas.
-    Para usar una instancia propia como respaldo de Reddit en lugar de DuckDuckGo, configura
+  - En un chat ordinario, Faro puede buscar en la web pública, en Reddit y otros foros, o en YouTube. Los términos van a Exa, que encuentra las páginas y los foros, y a DuckDuckGo, que encuentra los hilos de Reddit. También van las otras formas de preguntar lo mismo que añade el modelo. Las búsquedas de vídeos los envían a YouTube. Esto también se aplica cuando le pides a un modelo local que busque en un chat ordinario.
+    Si Exa llega a su límite o no contesta, la base puede enviar esos términos a Mwmbl y, cuando buscas un producto,
+    a DuckDuckGo. Es igual en un chat, en el trabajo que delegas y en el programado.
+    Para buscar los hilos de Reddit en una instancia propia en lugar de DuckDuckGo, configura
     `FARO_REDDIT_BACKUP=searxng` y `SEARXNG_URL` en la base y habilita las respuestas JSON en esa instancia.
-    Guardar una dirección para el comando `/searxng` por sí solo no activa el respaldo.
-    Para leer una página o un hilo de Reddit que encontró así, la base comprueba la URL con el sitio que la publica y puede enviársela a Jina Reader. Los enlaces que pegas y que esa búsqueda no encontró se abren directamente en el sitio de origen. YouTube recibe el identificador del vídeo cuando Faro consulta su descripción o sus subtítulos públicos.
-    Estos lectores usan un espacio temporal de la base y funcionan sin tus sesiones del navegador ni tus cuentas. La descripción procede de quien publica el vídeo. Los subtítulos, cuando están disponibles, permiten comprobar lo que se dijo.
-    Para mostrar el icono propio de una fuente bajo una respuesta, la base se lo pide al sitio que la publica cuando la fuente aparece en pantalla. Los iconos de seis sitios habituales vienen con Faro y no necesitan petición. Faro no pide iconos en incógnito ni con *Usar sólo DuckDuckGo*.
-    En incógnito, los términos de búsqueda sólo llegan a DuckDuckGo. Puedes elegir *Usar sólo DuckDuckGo* en Ajustes para aplicar lo mismo a los chats ordinarios. Al abrir un resultado, el sitio recibe la petición de la página. Si configuras SearXNG, `/searxng términos` envía esa búsqueda a tu instancia.
+    Guardar una dirección para el comando `/searxng` por sí solo no cambia dónde se buscan.
+    Una búsqueda abre por su cuenta las mejores páginas que encuentra y se las pide directamente al sitio que las publica. Si una página necesita un navegador para mostrarse, o no contesta, la base puede enviar su dirección a Jina Reader. Si el sitio la niega, Faro no la pide por otro lado. Los enlaces que pegas y que esa búsqueda no encontró se abren sólo en el sitio de origen. La base conserva una semana los artículos leídos para abrirlos desde la respuesta, salvo en incógnito.
+    Un hilo de Reddit se le pide a Reddit por su número público, sin tus palabras. Si Reddit no lo da, o tarda, la base puede pedir ese mismo número a Arctic Shift, un archivo público de Reddit. Al abrir un comentario, Faro dice de cuál de los dos salió. YouTube recibe el identificador del vídeo cuando Faro consulta su descripción o sus subtítulos públicos.
+    Estos lectores funcionan sin tus sesiones del navegador ni tus cuentas. La descripción procede de quien publica el vídeo. Los subtítulos, cuando están disponibles, permiten comprobar lo que se dijo.
+    Para mostrar el icono propio de una fuente bajo una respuesta, la base se lo pide al sitio que la publica cuando la fuente aparece en pantalla. Los iconos de seis sitios habituales vienen con Faro y no necesitan petición. Faro no pide iconos en incógnito ni con *Usar solo DuckDuckGo*.
+    En incógnito, los términos de búsqueda sólo llegan a DuckDuckGo. Puedes elegir *Usar solo DuckDuckGo* en Ajustes para aplicar lo mismo a los chats ordinarios. Los sitios de las páginas y los hilos que Faro abre reciben la petición de la página, no tus términos, y nadie más la recibe: ni Exa, ni Mwmbl, ni Jina Reader, ni Arctic Shift. Si configuras SearXNG, `/searxng términos` envía esa búsqueda a tu instancia.
   - tus recuerdos (para indexarlos) y las búsquedas en la memoria, por Venice u OpenAI **solo cuando ese es el
     proveedor del propio modelo de Faro** (nunca por otro proveedor que no elegiste para Faro, nunca en los chats de
     incógnito y nunca cuando usas un modelo en tu Mac o activas *Buscar por significado en esta Mac*);

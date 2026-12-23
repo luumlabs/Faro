@@ -24,8 +24,11 @@ export function checkSearchPause(origin: string, now = Date.now()): void {
   searchPauses.delete(origin)
 }
 
+export function pauseSearch(origin: string, until: number, status: number): void {
+  if (until > (searchPauses.get(origin)?.until ?? 0)) searchPauses.set(origin, { until, status })
+}
+
 export function rememberSearchPause(origin: string, res: Response): void {
   if (res.status !== 429 && !(res.status === 503 && res.headers.has('retry-after'))) return
-  const until = searchRetryAt(res.headers.get('retry-after'))
-  if (until > (searchPauses.get(origin)?.until ?? 0)) searchPauses.set(origin, { until, status: res.status })
+  pauseSearch(origin, searchRetryAt(res.headers.get('retry-after')), res.status)
 }

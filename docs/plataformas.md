@@ -89,7 +89,7 @@ systemctl --user enable --now faro-server.service
 faro-server status
 ```
 
-On Debian 13 arm64, Faro’s sandbox requires AppArmor to report the connecting client’s security label through `SO_PEERSEC` on a Unix stream socket. With the stock cloud kernel `6.12.121+deb13-cloud-arm64`, the kernel returned `ENOPROTOOPT` even with the account enrolled and all four Faro profiles in enforce mode. The base still runs. Plugins, local stdio connectors and the Agent Reach reader stay unavailable. Check the base with `faro-server health` and the provider with `sudo journalctl -b -u 'faro-sandbox@*'`. The provider logs `unrecognized sandbox namespace client` if it cannot verify the label.
+On Debian 13 arm64, Faro’s sandbox requires AppArmor to report the connecting client’s security label through `SO_PEERSEC` on a Unix stream socket. With the stock cloud kernel `6.12.121+deb13-cloud-arm64`, the kernel returned `ENOPROTOOPT` even with the account enrolled and all four Faro profiles in enforce mode. The base still runs. Plugins, local stdio connectors and the reader of YouTube videos stay unavailable. Check the base with `faro-server health` and the provider with `sudo journalctl -b -u 'faro-sandbox@*'`. The provider logs `unrecognized sandbox namespace client` if it cannot verify the label.
 
 In an arm64 test VM, booting Debian’s `7.3.4+deb13-cloud-arm64` kernel from `trixie-backports` restored the production sandbox probe with the same Faro package and four enforcing profiles. A local connector could reach its permitted test service, and an account outside the sandbox group was still denied. On that kernel, `sudo cat /sys/kernel/security/apparmor/features/network_v9/af_unix` reported `yes`. If you administer the host, choose the Debian backports kernel package for its hardware and plan a reboot. The VM used `linux-image-cloud-arm64`. [Debian Backports instructions](https://backports.debian.org/Instructions/) · [Debian arm64 cloud kernel](https://packages.debian.org/trixie-backports/linux-image-cloud-arm64)
 
@@ -193,7 +193,7 @@ New installations keep their data in `$XDG_DATA_HOME/faro` (default `~/.local/sh
 
 ### Start the base with Docker Compose
 
-The standard Docker image includes the Agent Reach runtime. Running it from Faro requires the local sandbox available with the Debian package on a compatible host or VM. Plugins and local stdio connectors also use that sandbox.
+Web and Reddit searches work in the standard Docker image. Reading YouTube videos, plugins and local stdio connectors require the local sandbox available with the Debian package on a compatible host or VM.
 
 From the repository root, build and start the image with Docker Compose on your Linux container engine. Two named volumes keep the service data and the credential key apart.
 

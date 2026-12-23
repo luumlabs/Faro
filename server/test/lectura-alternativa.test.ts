@@ -1,53 +1,33 @@
 import assert from 'node:assert/strict'
-import dns from 'node:dns/promises'
-import https from 'node:https'
-import { EventEmitter } from 'node:events'
-import { syncBuiltinESMExports } from 'node:module'
-import { Readable } from 'node:stream'
-import { test, type TestContext } from 'node:test'
-import type { Tool } from '../src/tools/types.ts'
-import { webTools } from '../src/tools/web.ts'
-import { App } from '../src/app.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { App } from '../src/app.ts'
+import { nativeBin } from '../src/services/media.ts'
+import { coreTools } from '../src/tools/core.ts'
+import { ResearchReads } from '../src/tools/research-reads.ts'
+import type { Tool, ToolContext } from '../src/tools/types.ts'
+import { webTools } from '../src/tools/web.ts'
+import { pdf } from './support/pdf.ts'
+import { articleHtml, publicWeb, threadReply, type Reply } from './support/public-web.ts'
 
-type Reply = { status?: number; body?: string; to?: string; type?: string; delay?: number; stalls?: boolean }
 const manual = 'https://handbook.example'
-const article = (label: string) => ({ body: '<html><body><article><h1>' + label + '</h1><p>' +
-  (label + ' documents the operating conditions and observed materials. ').repeat(5) + '</p></article></body></html>' })
+const article = (label: string): Reply => ({ body: articleHtml(label) })
+const fetchTool = webTools.find(tool => tool.name === 'web_fetch') as Tool<{ url?: string; urls?: string[]; find?: string; mode?: 'article' | 'full' }>
 
-function providers(t: TestContext, fixture: Record<string, Reply>) {
-  const reads: string[] = []
-  const lookups: string[] = []
-  let active = 0
-  let peak = 0
-  const dnsMock = t.mock.method(dns, 'lookup', async (hostname: string) => {
-    lookups.push(hostname)
-    return [{ address: '203.0.113.1', family: 4 }]
-  })
-  const httpMock = t.mock.method(https, 'request', (url: URL, _opts: unknown, done: (response: Readable) => void) => {
-    const target = url.href
-    reads.push(target)
-    peak = Math.max(peak, ++active)
-    const reply = fixture[target] ?? { status: 404 }
-    const end = () => {
-      const deliver = () => {
-        active--
-        done(Object.assign(Readable.from([Buffer.from(reply.body ?? '')]), {
-          statusCode: reply.status ?? (reply.to ? 302 : 200),
-          headers: { 'content-type': reply.type ?? 'text/html', ...(reply.to && { location: reply.to }) },
-        }))
-      }
-      if (reply.stalls) return
-      if (reply.delay) setTimeout(deliver, reply.delay)
-      else queueMicrotask(deliver)
-    }
-    return Object.assign(new EventEmitter(), { end })
-  })
-  syncBuiltinESMExports()
-  t.after(() => { httpMock.mock.restore(); dnsMock.mock.restore(); syncBuiltinESMExports() })
-  return { reads, lookups, peak: () => peak }
+/** A chat whose last search gave `found`, and the page tool as the runtime calls it there. */
+function reader(t: TestContext, found: string[] = []) {
+  const dir = mkdtempSync(join(tmpdir(), 'faro-reading-'))
+  const app = new App({ dataDir: dir })
+  t.after(async () => { await app.stop(); rmSync(dir, { recursive: true, force: true }) })
+  const agent = app.agents.create({ template: 'main', role: 'main', provider: 'deepseek', model: 'fixture' })
+  const chat = app.conversations.create(agent.id)
+  app.conversations.add(chat.id, { role: 'tool', toolName: 'web_search', content: found.join('\n'), meta: { searchUrls: found, reachResult: true } })
+  const ctx: ToolContext = { app, agent, conversationId: chat.id, runId: 'test-reading', depth: 0, tainted: false, signal: new AbortController().signal, researchReads: new ResearchReads() }
+  const open = async (args: { url?: string; urls?: string[]; find?: string; mode?: 'article' | 'full' }) =>
+    fetchTool.run(args, { ...ctx, action: await fetchTool.describe(args, ctx) })
+  return { app, ctx, open }
 }
 
 test('web_fetch reports a reading only after all requested pages returned text', async t => {
@@ -64,7 +44,7 @@ test('web_fetch reports a reading only after all requested pages returned text',
   const json = manual + '/materials.json'
   const invalidJson = manual + '/invalid.json'
   const xml = manual + '/materials.xml'
-  providers(t, {
+  const pages: Record<string, Reply> = {
     [good]: article('Workshop pigments'),
     [alias]: { to: good },
     [privateAlias]: { to: good + '?key=private' },
@@ -80,7 +60,8 @@ test('web_fetch reports a reading only after all requested pages returned text',
     [json]: { type: 'Application/JSON; charset=UTF-8', body: '{"material":"clay"}' },
     [invalidJson]: { type: 'application/json', body: '<html>Maintenance</html>' },
     [xml]: { type: 'application/rss+xml', body: '<rss><channel><title>Workshop notes</title></channel></rss>' },
-  })
+  }
+  publicWeb(t, ({ url }) => pages[url])
   const dir = mkdtempSync(join(tmpdir(), 'faro-reading-'))
   const app = new App({ dataDir: dir })
   t.after(async () => { await app.stop(); rmSync(dir, { recursive: true, force: true }) })
@@ -88,7 +69,7 @@ test('web_fetch reports a reading only after all requested pages returned text',
   const agent = app.agents.list()[0] ?? app.agents.create({ template: 'main', role: 'main', provider: 'local', model: 'fixture' })
   const chat = app.conversations.create(agent.id)
   const ctx = { app, agent, conversationId: chat.id, runId: 'test-reading', depth: 0, tainted: false, signal: new AbortController().signal }
-  const read = webTools.find(tool => tool.name === 'web_fetch') as Tool<{ url?: string; urls?: string[]; mode?: 'article' | 'full' }>
+  const read = fetchTool
   const moved = await read.run({ url: alias }, ctx)
   assert.deepEqual(moved.researchSources?.map(s => s.url), [good])
   assert.deepEqual(moved.searchUrls, [good])
@@ -139,4 +120,142 @@ test('web_fetch reports a reading only after all requested pages returned text',
   assert.match(all.content, /Clay and chalk/)
   assert.equal(all.outcome, undefined)
   assert.equal(all.progressObserved, 'read-page')
+})
+
+test('a page is asked of its own site, and another reader stands in only when that site did not refuse', async t => {
+  const site = 'https://shop.example/'
+  const found = ['open', 'scripts', 'silent', 'down', 'forbidden', 'login', 'legal', 'gone', 'check'].map(name => site + name)
+  const app = '<html><head><title>Shop</title></head><body><div id="root"></div><script>' + 'x'.repeat(9000) + '</script></body></html>'
+  const pages: Record<string, Reply> = {
+    open: article('Workshop pigments'), scripts: { body: app }, silent: { body: '<html><body><noscript>You need to enable JavaScript</noscript></body></html>' },
+    down: { status: 503 }, forbidden: { status: 403 }, login: { status: 401 }, legal: { status: 451 }, gone: { status: 404 },
+    check: { body: '<html><head><title>Just a moment...</title></head><body><p>Verify you are human by completing the action below.</p></body></html>' },
+  }
+  let limited = false
+  const web = publicWeb(t, ({ host, url }) => host !== 'r.jina.ai' ? pages[url.slice(site.length)]
+    : limited ? { status: 429, headers: { 'retry-after': '120' } }
+      : { type: 'text/plain', body: 'Title: Prices of the shop\n\nURL Source: x\n\nMarkdown Content:\nA jar of blue pigment costs 14 euros.' })
+  const r = reader(t, found)
+  for (const url of found) {
+    const { content, outcome, researchSources } = await r.open({ url })
+    const stood = ['scripts', 'silent', 'down'].some(name => url.endsWith(name))
+    assert.equal(outcome, stood || url.endsWith('open') ? undefined : 'unverified', url)
+    assert.equal(researchSources?.length, stood || url.endsWith('open') ? 1 : 0, url)
+    assert.equal(/Leída con Jina\n\nA jar of blue pigment costs 14 euros/.test(content), stood, content)
+  }
+  assert.deepEqual(web.urls().filter(url => url.startsWith('https://r.jina.ai/')), ['scripts', 'silent', 'down'].map(name => 'https://r.jina.ai/' + site + name))
+  // An address nobody found in the public index is the person's own business.
+  await r.open({ url: 'https://shop.example/private-list' })
+  assert(!web.urls().some(url => url.startsWith('https://r.jina.ai/') && url.includes('private')))
+  // Its limit leaves the sites themselves as they were.
+  limited = true
+  pages.other = { body: app }
+  r.app.conversations.add(r.ctx.conversationId, { role: 'tool', toolName: 'web_search', content: '', meta: { searchUrls: [site + 'other', site + 'later'], reachResult: true } })
+  assert.equal((await r.open({ url: site + 'other' })).outcome, 'unverified')
+  pages.later = article('Opening hours')
+  assert.match((await r.open({ url: site + 'later' })).content, /Opening hours documents/)
+})
+
+test('a pasted thread is read with what people said of what is being looked for, and each comment is kept with its votes', async t => {
+  const thread = 'https://www.reddit.com/r/telescopes/comments/abc123/vega/', shared = 'https://www.reddit.com/r/telescopes/s/AbCdEf1234'
+  const long = 'Llevo dos inviernos con él y lo saco casi todas las noches. '.repeat(30)
+  let refuses = false
+  const web = publicWeb(t, ({ host, url }) => host !== 'www.reddit.com' ? undefined : url === shared ? { to: thread + '?share_id=invented' } : refuses ? { status: 403, body: '<html>Blocked</html>' } : threadReply('abc123', [
+    { id: 'c1', by: 'azul', text: 'La batería dura nueve noches.', votes: 180 }, { id: 'c2', by: 'roja', text: long, votes: 3 },
+    ...Array.from({ length: 30 }, (_, i) => ({ id: 'd' + i, text: `Comentario ${i}: ` + long, votes: 2 }))]))
+  const r = reader(t)
+  const read = await r.open({ url: thread, find: 'batería' })
+  assert.match(read.content, /^# Vega en el balcón\n.*\/vega\/\nHilo de r\/telescopes, 32 comentarios\n\n¿Alguien[\s\S]*- u\/azul · 180 votos · 2026-02-02 · https:\S+\/c1\/\n  La batería dura nueve noches\./)
+  assert.ok(read.content.length < 15_000, String(read.content.length))
+  assert.deepEqual(read.redditComments![0], { url: thread + 'c1/', body: 'La batería dura nueve noches.', author: 'azul', published: '2026-02-02T00:00:00.000Z', votes: 180, via: 'reddit' })
+  assert.deepEqual(read.searchUrls, [thread, ...read.redditComments!.map(one => one.url)])
+  assert.deepEqual(read.researchSources, [{ url: thread, title: 'Vega en el balcón' }])
+  assert.deepEqual((await fetchTool.describe({ url: thread }, r.ctx)).details, { Sitio: 'Reddit / Arctic Shift' })
+  // As the app of Reddit shares it, it is that same thread.
+  const { pageRedirect, ...same } = await r.open({ url: shared, find: 'batería' })
+  assert.deepEqual(same, read)
+  assert.deepEqual(pageRedirect, { from: shared, to: thread })
+  // With DuckDuckGo only, nobody but Reddit learns which thread it is.
+  r.app.db.setSetting('web.privateSearchOnly', true)
+  r.ctx.researchReads!.clear()
+  refuses = true
+  assert.deepEqual((await fetchTool.describe({ url: thread }, r.ctx)).details, {})
+  const closed = await r.open({ url: thread })
+  assert.match(closed.content, /^Reddit pide entrar con una cuenta/)
+  assert.equal(closed.outcome, 'unverified')
+  assert.deepEqual([...new Set(web.asked.map(call => call.host))], ['www.reddit.com'])
+})
+
+test('a page moved by its publisher is cited where it is now', async t => {
+  const pages: Record<string, Reply> = {
+    'https://museum.example/hours': { to: 'https://www.museum.example/hours' }, 'https://www.museum.example/hours': article('Opening hours'),
+    'https://museum.example/shop': { to: 'https://shop.example/museum' }, 'https://shop.example/museum': article('Shop'),
+  }
+  publicWeb(t, ({ url }) => pages[url])
+  const r = reader(t)
+  const moved = await r.open({ url: 'https://museum.example/hours' })
+  assert.deepEqual(moved.pageRedirect, { from: 'https://museum.example/hours', to: 'https://www.museum.example/hours' })
+  assert.deepEqual(moved.researchSources, [{ url: 'https://www.museum.example/hours', title: 'Opening hours' }])
+  const elsewhere = await r.open({ url: 'https://museum.example/shop' })
+  assert.equal(elsewhere.pageRedirect, undefined)
+  assert.deepEqual(elsewhere.searchUrls, ['https://museum.example/shop'])
+  assert.match(elsewhere.content, /https:\/\/shop\.example\/museum/, 'the text says where it ended')
+})
+
+test('accents survive whatever encoding the page declares, and however it writes them', async t => {
+  const words = 'La pensión se calcula con los años cotizados. '.repeat(8)
+  const page = (meta: string) => `<html><head>${meta}<title>Pensión</title></head><body><article><h1>Pensión</h1><p>${words}</p></article></body></html>`
+  const pages: Record<string, Reply> = {
+    header: { type: 'text/html; charset=ISO-8859-1', body: Buffer.from(page(''), 'latin1') },
+    meta: { body: Buffer.from(page('<meta http-equiv="Content-Type" content="text/html; charset=windows-1252">'), 'latin1') },
+    entities: { body: page('').replaceAll('ó', '&oacute;').replaceAll('ñ', '&ntilde;') },
+    utf8: { body: page('') },
+  }
+  publicWeb(t, ({ url }) => pages[url.split('/').at(-1)!])
+  const r = reader(t)
+  for (const name of Object.keys(pages)) {
+    assert.match((await r.open({ url: 'https://pensiones.example/' + name })).content, /# Pensión[\s\S]*La pensión se calcula con los años cotizados/, name)
+  }
+})
+
+test('a long page gives the part that is being looked for, from what the turn already read', async t => {
+  const menu = Array.from({ length: 900 }, (_, i) => `<li><a href="/c/${i}">Categoría número ${i} de la tienda</a></li>`).join('')
+  const page = (answer: string) => `<html><head><title>Tienda</title></head><body><ul>${menu}</ul><p>${answer}</p><ul>${menu}</ul></body></html>`
+  const web = publicWeb(t, ({ url }) => ({ body: page(url.endsWith('/0') ? 'El modelo K7 tiene una batería de 5.200 mAh y dura tres horas.' : 'Otra ficha sin ese dato.') }))
+  const r = reader(t)
+  const urls = Array.from({ length: 10 }, (_, i) => 'https://tienda.example/' + i)
+  const first = await r.open({ url: urls[0] })
+  assert.doesNotMatch(first.content, /5\.200 mAh/, 'a page alone is read from its start')
+  assert.match(first.content, /caracteres más\]/)
+  assert.match((await r.open({ url: urls[0], find: 'batería del modelo K7' })).content, /5\.200 mAh/)
+  assert.equal(web.asked.length, 1, 'the rest of a page costs no second request')
+  // Without saying it, several pages are read for the last thing the turn searched.
+  r.ctx.researchReads!.asked = 'duración batería modelo K7'
+  const several = await r.open({ urls })
+  assert.match(several.content, /5\.200 mAh/)
+  assert(several.content.length < 23_000)
+  assert.equal(web.asked.length, 10)
+  await r.open({ url: urls[0], mode: 'full' })
+  assert.equal(web.asked.length, 11, 'full asks its site again')
+  await coreTools.find(tool => tool.name === 'wait')!.run({ minutos: 0.001 }, r.ctx)
+  await r.open({ url: urls[1] })
+  assert.equal(web.asked.length, 12, 'and so does whoever looks again after a pause')
+})
+
+test('a document and a page that does not say what it is are read by their first bytes', async t => {
+  const rates = pdf(['Tarifa del museo: 9 euros'])
+  const pages: Record<string, Reply> = {
+    'tarifas.pdf': { type: 'application/pdf', body: rates }, 'descarga': { type: 'application/octet-stream', body: rates }, 'sin-tipo': { type: null, body: rates },
+    'pagina': { type: null, body: '<!DOCTYPE html>' + String(article('Horario').body) }, 'nota': { type: null, body: 'El museo abre a las 10.' },
+    'programa': { type: 'application/octet-stream', body: '\u007fELF\u0000\u0001' },
+  }
+  publicWeb(t, ({ url }) => pages[url.split('/').at(-1)!])
+  const r = reader(t)
+  const read = async (name: string) => (await r.open({ url: 'https://museo.example/' + name })).content
+  // Its reader is a program of the Mac app: a base without it says that the document gave no text.
+  const text = nativeBin('faro-pdftext', 'pdftext') && process.platform === 'darwin' ? /Tarifa del museo: 9 euros/ : /PDF no devolvió texto/
+  for (const name of ['tarifas.pdf', 'descarga', 'sin-tipo']) assert.match(await read(name), text, name)
+  assert.match(await read('pagina'), /Horario documents/)
+  assert.match(await read('nota'), /abre a las 10/)
+  assert.match(await read('programa'), /formato sin texto legible/)
 })

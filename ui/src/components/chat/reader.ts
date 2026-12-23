@@ -110,7 +110,7 @@ export function readerView(raw: unknown): ReaderAnswer | undefined {
   })
   const site = line(raw.site) ?? new URL(url).hostname
   const view: ReaderView = { v: 1, readable: true, url, site, title: line(raw.title, 600) ?? site, blocks, toc: [] }
-  if (raw.archive === 'arctic-shift') view.archive = 'arctic-shift'
+  if (raw.via === 'reddit' || raw.via === 'arctic-shift') view.via = raw.via
   const byline = line(raw.byline, CAP.byline)
   if (byline) view.byline = byline
   Object.assign(view, articleDates(raw))
@@ -178,16 +178,19 @@ const wordsOf = (quote: string) =>
     .filter(Boolean)
 
 /**
- * Where a passage she selected is in the body (a chip of hers opens the reader on it): the first block that holds
- * its words in order, whatever the spaces and capitals between them. Offsets over that block's plain text.
+ * Where a passage is in the body (one she selected, or that an answer of Faro's quotes): the first block that holds its
+ * words in order, whatever the spaces, signs and capitals between them. Offsets over that block's plain text. Of one
+ * with something left out («…»), its first stretch.
  */
 export function findQuote(blocks: readonly ReaderBlock[], quote: string): { block: number; from: number; to: number } | undefined {
-  const words = wordsOf(quote).slice(0, 120)
-  if (!words.length) return undefined
-  const pattern = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'), 'iu')
-  for (let i = 0; i < blocks.length; i++) {
-    const m = pattern.exec(plainOf(blocks[i]!))
-    if (m) return { block: i, from: m.index, to: m.index + m[0].length }
+  for (const piece of [quote, ...quote.split(/…|\.{3}/)]) {
+    const words = piece.match(/[\p{L}\p{M}\p{N}]+/gu)?.slice(0, 120)
+    if (!words || (piece !== quote && words.length < 3)) continue
+    const pattern = new RegExp(words.join('[^\\p{L}\\p{N}]+'), 'iu')
+    for (let i = 0; i < blocks.length; i++) {
+      const m = pattern.exec(plainOf(blocks[i]!))
+      if (m) return { block: i, from: m.index, to: m.index + m[0].length }
+    }
   }
   return undefined
 }

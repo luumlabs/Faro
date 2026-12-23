@@ -28,7 +28,7 @@ import { livePopup, type LivePopup } from '../../../shared/live-popup'
 import { KEEPS_PICTURE, STREAM_STATES, type BrowserStream } from './live-preview'
 import type { ActiveHandoff } from '../../../shared/handoffs.ts'
 import type { ProgressNote, TaskProgress } from '../../../shared/task-progress.ts'
-import type { ResearchSource, SourceSection, StoredRef } from '../../../shared/articles.ts'
+import type { Quotation, ResearchSource, SourceSection, StoredRef } from '../../../shared/articles.ts'
 import type { Pointed } from '../components/chat/refs.ts'
 
 export type { ActiveHandoff, TaskProgress }
@@ -75,6 +75,8 @@ export interface Message {
   sourceComments?: import('../../../shared/reddit-comment.ts').RedditCommentCitation[]
   sourceSections?: SourceSection[]
   researchSources?: ResearchSource[]
+  /** What an answer quotes word for word from something its turn read. */
+  quotes?: Quotation[]
   /** Optional server-observed result; old messages/clients may omit it. */
   outcome?: import('../../../shared/tool-outcome.ts').ToolOutcome
   id: string

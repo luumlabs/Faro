@@ -116,7 +116,7 @@ test('Splash accepts three concurrent reads and several same-chat questions befo
 })
 
 for (const setting of ['xhigh', 'off', 'auto'] as const) {
-  test(`local helper search and a plan without evidence respect ${setting}`, async t => {
+  test(`a local helper left without evidence respects ${setting}`, async t => {
     const { app, agent, chat } = visualApp()
     app.agents.update(agent.id, { model, tools: ['tasks', 'web'], reasoning: setting })
     await app.providers.configure('local', { baseUrl: endpoint, enabled: true })
@@ -127,17 +127,16 @@ for (const setting of ['xhigh', 'off', 'auto'] as const) {
     t.mock.method(local, 'chat', async function* (req: ChatRequest) {
       if (req.auxiliaryRead) {
         requests.push(req)
-        yield completion(JSON.parse(req.messages[0]!.content).material ? 'Pendiente de comprobación.' : 'Valencia tren horarios')
+        yield completion('Pendiente de comprobación.')
       } else if (req.tools.length && !started) {
         started = true
-        yield completion('', { action: 'start', jobs: [{ ...start.jobs[0], source: 'youtube' }] })
+        yield completion('', { action: 'start', jobs: [{ ...start.jobs[0], source: 'youtube', query: 'Valencia tren horarios' }] })
       } else yield completion('Listo.')
     })
     await app.runtime.turn(chat.id, { text: 'Investiga los trenes a Valencia.', source: 'mac' }, { depth: 0 })
-    assert.deepEqual(requests.map(r => r.reasoning), setting === 'auto' ? ['off', 'low'] : [setting, setting])
+    assert.deepEqual(requests.map(r => r.reasoning), [setting === 'auto' ? 'low' : setting])
     assert(requests.every(r => r.agentId === agent.id && r.splashPriority === 'normal'))
-    if (setting === 'xhigh') assert(requests.every(r => (r.maxTokens ?? 0) >= 8192))
-    else assert.equal(requests[0]?.maxTokens, 128)
+    assert.equal(requests[0]?.maxTokens, setting === 'off' ? 900 : 8192)
   })
 }
 

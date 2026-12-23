@@ -311,10 +311,10 @@ Los pull requests son bienvenidos. Lee antes [`CONTRIBUTING.md`](../CONTRIBUTING
 
 ## Agent Reach en la base
 
-La app para Mac, el servidor independiente de macOS, la imagen Docker y el paquete Debian incluyen Agent Reach 1.6.1 en `server/agent-reach`. Los clientes móviles usan la base emparejada. Para preparar el mismo entorno en un checkout de desarrollo, ejecuta desde la raíz del repositorio:
+La app para Mac, el servidor independiente de macOS, la imagen Docker y el paquete Debian incluyen Agent Reach 1.6.1 en `server/agent-reach`, que encuentra los vídeos de YouTube y lee sus subtítulos. Los clientes móviles usan la base emparejada. Para preparar el mismo entorno en un checkout de desarrollo, ejecuta desde la raíz del repositorio:
 
 ```sh
 python3 server/scripts/provision-agent-reach.py server/agent-reach
 ```
 
-La compilación descarga CPython y las ruedas de Python fijadas para la arquitectura, comprueba cada SHA-256 y realiza la instalación sin red en un directorio que se puede mover. El ejecutable es `server/agent-reach/bin/agent-reach`. Le acompañan su intérprete, certificados de confianza, manifiesto de distribuciones y licencias. Las búsquedas ordinarias nunca instalan software. La variable `FARO_DISABLE_CLI_SEARCH=1` desactiva la investigación mediante CLI en la base. [Versión oficial](https://github.com/Panniantong/Agent-Reach/releases/tag/v1.6.1)
+La compilación descarga CPython y las ruedas de Python fijadas para la arquitectura, comprueba cada SHA-256 y realiza la instalación sin red en un directorio que se puede mover. El ejecutable es `server/agent-reach/bin/agent-reach`. Le acompañan su intérprete, certificados de confianza, manifiesto de distribuciones y licencias. Las búsquedas ordinarias nunca instalan software. La variable `FARO_DISABLE_CLI_SEARCH=1` apaga la búsqueda en la web de la base. [Versión oficial](https://github.com/Panniantong/Agent-Reach/releases/tag/v1.6.1)

@@ -96,10 +96,10 @@ function toMoment(e: MouseEvent) {
 }
 
 /** `messageId`: the answer's own message, as `data-message`, so words she selects in it can say where they came from. */
-export const Prose = memo(function Prose({ text, writing = false, className = '', messageId }: { text: string; writing?: boolean; className?: string; messageId?: string }) {
+export const Prose = memo(function Prose({ text, writing = false, className = '', messageId, onClick }: { text: string; writing?: boolean; className?: string; messageId?: string; onClick?: (e: MouseEvent) => void }) {
   const parts = useMemo(() => splitProse(text), [text])
   return (
-    <div className={`prose selectable${className ? ` ${className}` : ''}`} data-message={messageId} onClick={toMoment}>
+    <div className={`prose selectable${className ? ` ${className}` : ''}`} data-message={messageId} onClick={(e) => (toMoment(e), onClick?.(e))}>
       {parts.map((part, i) => (
         // A reply cut mid-word never shows raw markers («**Los…»): what it left open is closed while it is written.
         <Part key={i} text={writing && i === parts.length - 1 ? closeMarkdown(part) : part} />

@@ -46,10 +46,20 @@ export function linkRole(c: LinkFacts): LinkRole {
   return 'link'
 }
 
-/** A page whose text was actually used in a search result. */
+/** A page that a step of the research read, or only found. */
 export interface ResearchSource {
   url: string
   title: string
+  /** Nobody opened it: what is known of it is what the index said. */
+  listing?: true
+}
+
+/** Words that an answer gives between quotation marks and that are, as they stand, in something it read. */
+export interface Quotation {
+  /** As the answer writes them. */
+  text: string
+  /** Where they are: a page, or the comment of a thread. */
+  url: string
 }
 
 /** A section that the base matched to a public manual and a stored search result. */
@@ -88,9 +98,10 @@ export interface OutsideArticle {
 
 /** An article she can read in Faro (GET /api/reader/:messageId/:ref): what the card is, and its body. */
 export interface ReaderView extends ArticleDates {
-  archive?: 'arctic-shift'
   v: 1
   readable: true
+  /** Of a comment or a thread of Reddit: who gave its words. */
+  via?: 'reddit' | 'arctic-shift'
   url: string
   site: string
   title: string

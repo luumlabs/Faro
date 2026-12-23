@@ -30,8 +30,8 @@ export interface ToolContext {
   /** Present only on a search command dispatched directly by the host for this human message. */
   commandMessageId?: string
   commandInstanceUrl?: string
-  /** Host-owned assistant message and tool call. Only the chat runtime can resume its pending research. */
-  researchCall?: { messageSeq: number; callId: string; restoring?: true; checkpointOpened?: true }
+  /** The message and the call of this search of a chat: if it waits for her yes, its result goes in that same step. */
+  researchCall?: { messageSeq: number; callId: string }
   signal: AbortSignal
   /** 0 for a turn of the agent's own; more for a run inside another one. */
   depth: number
@@ -41,8 +41,6 @@ export interface ToolContext {
   workMessageId?: string
   /** Which live chat owns public research. Never conveys authority for actions or payments. */
   researchHumanId?: string
-  /** Exact hosted search result for one helper fetch. Never sourced from model arguments. */
-  researchIndexedUrl?: string
   /** Shared only by this supervisor and its temporary readers, after policy checks. */
   researchReads?: import('./research-reads.ts').ResearchReads
   /** Stable original instruction/task occurrence, including continuations; prevents a second uncertain charge. */
@@ -113,10 +111,6 @@ export interface ToolResult {
    * and the work goes on after it (agents/runtime.ts).
    */
   gaveWay?: true
-  /** This particular provider cannot serve another search in the current turn. */
-  providerPaused?: true
-  /* Identifies the original waiting tool message when a slash command is approved later. */
-  researchReceipt?: { messageId: string }
   /** Transient web_fetch receipt for a single direct read. Never taken from page text. */
   pageRedirect?: { from: string; to: string }
   reachResult?: true
@@ -170,12 +164,14 @@ export interface ToolResult {
    * with the step (meta.page): what services/own-activity.ts reads as Faro's own visits.
    */
   page?: string
+  /** The comments of Reddit that it shows, to open each one as it was read. */
+  redditComments?: import('./reddit-citations.ts').CitedComment[]
+  /** What a general search got from Reddit, or why it got nothing: a helper keeps it with its work. */
+  redditNote?: string
   /**
    * Verified result URLs returned by a successful `web_search` (citations or search-engine links only; never errors,
    * denials or LLM prose). Stored in `meta.searchUrls` so provenance only trusts real search-engine results.
    */
-  redditComments?: import('./reddit-citations.ts').ArchivedComment[]
-  redditWithdrawals?: string[]
   searchUrls?: string[]
   helpers?: import('../../../shared/helpers.ts').HelperView[]
 }
@@ -191,7 +187,6 @@ export function toolResultMessage(result: ToolResult): { content: string; meta?:
   const meta = {
     ...(result.reachResult ? { reachResult: true } : {}),
     ...(result.researchSources ? { researchSources: result.researchSources } : {}),
-    ...(result.researchReceipt ? { researchReceipt: result.researchReceipt } : {}),
     ...(result.skillRead ? { skillRead: result.skillRead } : {}),
     ...(result.visual ? { visual: result.visual } : {}),
     ...(result.captures?.length ? { captures: result.captures } : {}),
@@ -200,7 +195,6 @@ export function toolResultMessage(result: ToolResult): { content: string; meta?:
     ...(next ? { next } : {}),
     ...(typeof result.page === 'string' && result.page ? { page: result.page } : {}),
     ...(result.redditComments ? { redditComments: result.redditComments } : {}),
-    ...(result.redditWithdrawals?.length ? { redditWithdrawals: result.redditWithdrawals } : {}),
     ...(result.helpers?.length ? { helpers: result.helpers } : {}),
     ...(Array.isArray(result.searchUrls) && result.searchUrls.length ? { searchUrls: result.searchUrls } : {}),
   }

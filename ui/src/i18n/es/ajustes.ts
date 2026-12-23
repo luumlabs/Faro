@@ -22,7 +22,7 @@ export default {
   privacidadModelos: 'Qué recibe el modelo',
   privacidadModelosTexto: 'Los modelos locales procesan las consultas en la base. Al usar IA externa, el servicio elegido puede recibir mensajes, adjuntos y contexto de tus conversaciones, memoria y herramientas. Esto incluye el trabajo en segundo plano. El dictado, la lectura en voz alta y la generación de imágenes pueden compartir audio, texto o descripciones con los servicios que configures. Puedes desconectar un proveedor en Ajustes.',
   privacidadRed: 'Búsquedas y conexiones',
-  privacidadRedTexto: 'Las búsquedas envían términos a servicios como Exa, YouTube y, según la configuración y la disponibilidad, Mwmbl o DuckDuckGo. Esto también puede ocurrir con un modelo local. Cada conexión recibe los datos necesarios para el encargo y aplica sus propias condiciones de conservación.',
+  privacidadRedTexto: 'Las búsquedas envían términos a servicios como Exa, DuckDuckGo, YouTube y, si hace falta, Mwmbl. Esto también puede ocurrir con un modelo local. Cada conexión recibe los datos necesarios para el encargo y aplica sus propias condiciones de conservación.',
   privacidadAvisos: 'Acceso y avisos',
   privacidadAvisosTexto: 'La cámara permite leer el código de conexión y el micrófono permite dictar. Tailscale coordina el enlace privado. Si activas los avisos de Apple, la base envía a Apple el identificador de notificaciones del dispositivo y un aviso con contenido cifrado.',
   privacidadControl: 'Cómo cambiar de idea',

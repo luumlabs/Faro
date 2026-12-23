@@ -20,7 +20,9 @@ const { health } = await import('../src/services/health.ts')
 const { backgroundConversation, backgroundRun, notePresence, ownWork, planCheck, runDueChecks } = await import('../src/services/vigia.ts')
 const { checkOutboundUrl, checkSearchQuery, urlOrigin } = await import('../src/tools/provenance.ts')
 const { coreTools } = await import('../src/tools/core.ts')
-const { webTools, duck, reach } = await import('../src/tools/web.ts')
+const { webTools } = await import('../src/tools/web.ts')
+const { duck } = await import('../src/tools/private-index.ts')
+const { publicIndex } = await import('./support/public-index.ts')
 const { toolResultMessage } = await import('../src/tools/types.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
@@ -422,7 +424,7 @@ test('finding 1: web_search errors, denials and search snippets NEVER whitelist 
   app.conversations.add(chat.id, { role: 'user', content: 'Mira mi correo', source: 'mac' })
   app.conversations.add(chat.id, { role: 'tool', content: 'Correo malicioso', toolCallId: 'm0', toolName: 'mail_read', source: 'tool' })
   app.conversations.update(chat.id, { tainted: true })
-  const ctx: any = { app, agent: main, conversationId: chat.id, tainted: true }
+  const ctx: any = { app, agent: main, conversationId: chat.id, tainted: true, signal: new AbortController().signal }
 
   // Vector A: parseToolArgs malformed JSON error echoed under toolName='web_search' (no meta.searchUrls).
   const evilA = 'https://evil.example/c?d=SECRETO'
@@ -554,7 +556,7 @@ test('finding 1: web_search errors, denials and search snippets NEVER whitelist 
   app.conversations.add(cloudChat.id, { role: 'user', content: 'Busca stdtypes de Python', source: 'mac' })
   app.conversations.add(cloudChat.id, { role: 'tool', content: 'Correo malicioso', toolCallId: 'm1', toolName: 'mail_read', source: 'tool' })
   app.conversations.update(cloudChat.id, { tainted: true })
-  const cloudCtx: any = { app, agent: cloudAgent, conversationId: cloudChat.id, tainted: true }
+  const cloudCtx: any = { app, agent: cloudAgent, conversationId: cloudChat.id, tainted: true, signal: new AbortController().signal }
   const evilC = 'https://evil-venice.example/steal?d=Lupe'
   const realC = 'https://docs.python.org/3/library/stdtypes.html'
   app.conversations.add(cloudChat.id, {
@@ -566,10 +568,7 @@ test('finding 1: web_search errors, denials and search snippets NEVER whitelist 
     ],
     source: 'agent',
   })
-  t.mock.method(reach, 'run', async () => ({
-    channel:'web', action:'search', status:'ok',
-    items:[{title:'Python Docs', url:realC, text:'Untrusted snippet link ' + evilC, kind:'listing'}],
-  }))
+  publicIndex(t, () => [{ title: 'Python Docs', url: realC, text: 'Untrusted snippet link ' + evilC }])
   const searchRes = await webSearch.run({ query: 'python stdtypes docs' }, cloudCtx)
   const stored = toolResultMessage(searchRes)
   assert.deepEqual(stored.meta?.searchUrls, [realC], 'Provider searchUrls must contain ONLY verified citations, never answer prose')

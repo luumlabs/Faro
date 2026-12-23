@@ -1,8 +1,8 @@
 import type { Db } from '../db.ts'
 import { extractRedditPostId, redditCommentIdentity } from '../../../shared/reddit-comment.ts'
 
-/** Only explicit archive withdrawals in this conversation invalidate one of its citations.
- * A missing result, an outage and another conversation convey no such evidence. */
+/** Chats of before keep what the archive said was withdrawn. Only that, in this conversation, invalidates one of its
+ * citations: a missing result, an outage and another conversation convey no such evidence. */
 export function redditWithdrawn(db: Db, room: string, identity: NonNullable<ReturnType<typeof redditCommentIdentity>>): boolean {
   const key = identity.post + '/' + identity.comment
   if (db.get(`SELECT 1 FROM messages m

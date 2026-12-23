@@ -29,7 +29,7 @@ export function searchCommand(message: Message): SearchCommand | undefined {
 export function currentSearchCommand(ctx: ToolContext, source: unknown, query: unknown): boolean {
   const { conversations } = ctx.app
   if (!ctx.commandMessageId || ctx.commandMessageId !== ctx.humanMessageId || ctx.depth !== 0 || ctx.background || ctx.alone ||
-      ctx.pass || ctx.incognito || ctx.signal.aborted || ctx.researchCall?.restoring ||
+      ctx.pass || ctx.incognito || ctx.signal.aborted ||
       conversations.lastDirectHumanId(ctx.conversationId) !== ctx.commandMessageId) return false
   const chat = conversations.get(ctx.conversationId)
   const message = conversations.message(ctx.commandMessageId)

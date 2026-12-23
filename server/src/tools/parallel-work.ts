@@ -23,9 +23,9 @@ const assignment = obj({
   deliverable: bool('True for a finished work product in the requested format. Omit for short research notes.'),
   urls: { type: 'array', items: { type: 'string' }, maxItems: PAGE_BATCH_LIMIT,
     description: 'Exact public HTTPS pages from this request, the latest correction or sources already read. Compare them against the brief.' },
-  query: str('Public search terms. With source alone, the analyst formulates a query. Omit source, query and urls for analysis without search.'),
-  source: str('Where to search. web_only (default), web (also Reddit), reddit or youtube.', { enum: [...helperChannels] }),
-  limit: num('How many search results to read for this question.', { minimum: 1, maximum: PAGE_BATCH_LIMIT }),
+  query: str('Public search terms. Needed to search. Omit query, source and urls for analysis without search.'),
+  source: str('Where to search. web (default, with Reddit), web_only, reddit or youtube.', { enum: [...helperChannels] }),
+  limit: num('How many pages to read for this question.', { minimum: 1, maximum: PAGE_BATCH_LIMIT }),
 }, ['title', 'brief'])
 
 export const parallelWork = defineTool<TeamCommand>({

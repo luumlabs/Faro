@@ -358,7 +358,8 @@ test('an archived Reddit citation opens its own saved passage offline and a late
   assert.equal(first.byline, 'u/orilla_azul')
   assert.equal(first.published, passages[0]!.published)
   assert.equal(first.blocks[0].runs[0].s, passages[0]!.body)
-  assert.equal(first.archive, 'arctic-shift')
+  // What was kept before each comment said who gave it came from the archive.
+  assert.equal(first.via, 'arctic-shift')
   assert.equal((await open(initial.id, red, 'peek')).json.description, passages[1]!.body)
   assert.equal((await open(initial.id, missing)).json.commentUnavailable, 'missing')
   assert.equal((await open(initial.id, prefix + 'otro3/')).status, 404)
@@ -379,6 +380,37 @@ test('an archived Reddit citation opens its own saved passage offline and a late
     meta: { redditWithdrawals: ['abc123'] } })
   assert.equal((await open(initial.id, blue)).json.commentUnavailable, 'withdrawn')
   assert.deepEqual(calls, [])
+})
+
+test('a thread opens with the comments that its step kept, each with its votes and its day, and nobody is asked for it again', async () => {
+  const { app, agent, calls } = scene()
+  const room = app.conversations.create(agent.id)
+  const thread = 'https://www.reddit.com/r/canales/comments/abc123/medicion/', blue = thread + 'azul1/', red = thread + 'rojo2/'
+  const kept = [{ url: blue, author: 'orilla_azul', body: 'La compuerta marca 31 mm.\n\nLa medí ayer.', votes: 180, published: '2026-02-02T00:00:00.000Z', via: 'reddit' },
+    { url: red, author: 'orilla_roja', body: 'El cierre mide 8 mm.', votes: 1, via: 'reddit' }]
+  const m = app.conversations.add(room.id, { role: 'tool', source: 'tool', toolName: 'web_search', toolCallId: 'search', content: [thread, blue, red].join('\n'),
+    meta: { reachResult: true, searchUrls: [thread, blue, red], redditComments: kept, researchSources: [{ url: thread, title: 'Medir una compuerta' }] } })
+  const get = await api(app)
+  const open = async (url: string, route = 'source') => (await get('/api/reader/' + route + '/' + m.id + q(url))).json
+  const page = await open(thread)
+  assert.deepEqual([page.title, page.via, page.readable], ['Medir una compuerta', 'reddit', true])
+  assert.deepEqual(page.blocks.map((block: { t: string; runs: { s: string }[] }) => [block.t, block.runs[0]!.s]), [
+    ['h', 'u/orilla_azul · 180 votos · 2 feb 2026'], ['p', 'La compuerta marca 31 mm.'], ['p', 'La medí ayer.'], ['h', 'u/orilla_roja · 1 voto'], ['p', 'El cierre mide 8 mm.']])
+  assert.equal((await open(thread, 'peek')).description, kept[0]!.body)
+  assert.deepEqual([(await open(blue)).byline, (await open(blue)).via], ['u/orilla_azul · 180 votos', 'reddit'])
+  // The report of a helper names the thread, and not each of the comments it read.
+  const report = app.conversations.add(room.id, { role: 'tool', source: 'tool', toolName: 'parallel_work', toolCallId: 'team', content: 'La compuerta marca 31 mm.\n[1] ' + thread,
+    meta: { ...m.meta, reachResult: undefined, helpers: [{ id: 1, title: 'Medir', phase: 'done', sources: 1, revision: 0 }] } })
+  const opened = async (url: string) => await get('/api/reader/source/' + report.id + q(url))
+  assert.deepEqual([(await opened(blue)).json.byline, (await opened(thread)).json.blocks.length], ['u/orilla_azul · 180 votos', 5])
+  assert.equal((await opened(thread + 'otro3/')).status, 404)
+  app.conversations.add(room.id, { role: 'tool', source: 'tool', toolName: 'web_search', content: 'Sin resultados.', meta: { redditWithdrawals: ['abc123/azul1'] } })
+  assert.doesNotMatch(JSON.stringify(await open(thread)), /31 mm/)
+  assert.deepEqual(calls, [])
+  // An index that gave the address of a comment and none of its words has nothing kept to show in its place.
+  const { publicMessage } = await import('../src/agents/conversations.ts')
+  const bare = app.conversations.add(room.id, { role: 'tool', source: 'tool', toolName: 'web_search', toolCallId: 'other', content: red, meta: { reachResult: true, searchUrls: [red] } })
+  assert.equal(publicMessage(bare).sourceComments, undefined)
 })
 
 test('the legacy Reddit thread keeps each nested comment, the date precision it received, and only verified URL rows', async () => {

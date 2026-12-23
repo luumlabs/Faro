@@ -3,7 +3,11 @@ import type { Message } from '../../api/store.ts'
 import { answeredMark, arrange, group, NOTE_TOOLS, readTurn, shownStretches, type ChatMessage, type Reading, type Stretch } from './turn.ts'
 import type { FileCard, FilesChart, GalleryChart, GalleryImage, GalleryMode } from './visual/types.ts'
 import { fileCards, galleryImages, readVisual, visualImages } from './visual/read.ts'
+import { linkText } from '../markdown.ts'
+import { scanFences } from './prose.ts'
+import { textFragment } from './reader.ts'
 import { cleanUrl, turnSources } from './steps.ts'
+import type { Quotation } from '../../../../shared/articles.ts'
 import { vaultHost } from '../../../../shared/vault-hosts.ts'
 
 /*
@@ -296,6 +300,27 @@ export function foldSourceLinks(text: string, sources: readonly Source[]): strin
     return ''
   })
   return links && /^(?:[\s.,·*•-]|\b(?:and|y)\b)*$/i.test(rest) ? text.slice(0, match.index).trimEnd() : text
+}
+
+/** What an answer quotes word for word from something Faro read, as a link to its place there. */
+export function linkQuotes(text: string, quotes: readonly Quotation[]): string {
+  if (!quotes.length) return text
+  const plain = scanFences(text).masked.replace(/`[^`\n]*`/g, code => ' '.repeat(code.length))
+  let out = text, last = text.length
+  for (const { at, words, url } of quotes.map(({ text: words, url }) => ({ at: plain.indexOf(words), words, url })).sort((a, b) => b.at - a.at)) {
+    const end = at + words.length
+    // A link neither holds another one nor is inside it, and words that name another site would not read as they are.
+    if (at < 0 || end > last || words.includes('](') || linkText(words, url) !== words || /^[^[\n]*\]\(/.test(plain.slice(end))) continue
+    out = `${out.slice(0, at)}[${words.replace(/[[\]]/g, '\\$&')}](<${textFragment(cleanUrl(url), words.replace(/\*+/g, ''))}>)${out.slice(end)}`
+    last = at
+  }
+  return out
+}
+
+/** The source that one of those links goes to. */
+export function quotedSource(href: string, sources: readonly Source[]): Source | undefined {
+  const [page, words] = href.split('#:~:text=')
+  return words ? sources.find(s => s.from && s.url.split('#')[0] === page) : undefined
 }
 
 interface PhotoGroup {

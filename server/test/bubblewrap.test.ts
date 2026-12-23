@@ -303,12 +303,12 @@ test('an unavailable Linux sandbox removes only its tools and explains a stale c
     const view = await healthView(app, lang)
     assert.equal(view.failing.length, 1)
     assert.equal(view.failing[0]!.id, 'sandbox')
-    assert.match(view.failing[0]!.detail, /Agent Reach/)
+    assert.match(view.failing[0]!.detail, /YouTube/)
     assert.match(view.failing[0]!.detail, lang === 'en' ? /unavailable/ : /no está disponible/)
     assert.match(view.failing[0]!.fix, /Debian.*bubblewrap.*apparmor_parser.*Docker/)
     diagnostic = 'ENOENT'
     const detail = (await healthView(app, lang)).failing[0]!.detail
-    assert.match(detail, lang === 'en' ? /plugin tools, local stdio connectors.*Agent Reach.*ENOENT/ : /herramientas de plugins, conectores locales stdio.*Agent Reach.*ENOENT/)
+    assert.match(detail, lang === 'en' ? /plugin tools, local stdio connectors.*YouTube.*ENOENT/ : /herramientas de plugins, conectores locales stdio.*YouTube.*ENOENT/)
     diagnostic = 'FARO_SANDBOX_GROUP'
     const membership = (await healthView(app, lang)).failing[0]!
     assert.match(membership.detail, /faro-sandbox/)
@@ -335,11 +335,11 @@ test('a working Linux base reports the presence of its packaged Agent Reach runt
   const runtime = t.mock.method(healthProbes, 'agentReach', () => '/fixture/agent-reach/bin/agent-reach')
   assert.equal((await healthView(app, 'es')).failing.length, 0)
   runtime.mock.mockImplementation(() => undefined)
-  assert.match((await healthView(app, 'en')).failing[0]!.detail, /Agent Reach.*missing/)
+  assert.match((await healthView(app, 'en')).failing[0]!.detail, /YouTube.*missing/)
   runtime.mock.mockImplementation(() => '/fixture/agent-reach/bin/agent-reach')
   assert.equal((await healthView(app, 'en')).failing.length, 0)
   process.env.FARO_DISABLE_CLI_SEARCH = '1'
-  assert.match((await healthView(app, 'en')).failing[0]!.detail, /disabled Agent Reach/)
+  assert.match((await healthView(app, 'en')).failing[0]!.detail, /Web search is turned off/)
 })
 
 test('a live Linux connector writes its work, cannot see Faro data and reaches only the permitted local service', async t => {

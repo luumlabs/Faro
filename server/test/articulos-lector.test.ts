@@ -503,7 +503,6 @@ test('a publication, an edit and an event in the prose have separate meanings', 
   const onlyEdit = page(ld({ dateModified: '2025-06-04' }))
   assert.equal(onlyEdit.facts.modified, '2025-06-04')
   assert.equal(onlyEdit.facts.published, undefined)
-  assert.equal(onlyEdit.publicationDate, undefined)
   const marked = page('', '<time datetime="2024-03-01">Concert date</time><time itemprop="datePublished" datetime="2024-04-02"></time><time itemprop="dateModified" datetime="2025-06-04"></time>')
   assert.equal(marked.facts.published, '2024-04-02')
   assert.equal(marked.facts.modified, '2025-06-04')
@@ -528,9 +527,7 @@ test('editorial dates belong to the article opened by the reader', () => {
     '<aside>' + date + '</aside>',
     '<article>' + date + '</article>',
   ]) {
-    const read = scan([other, current], embedded)
-    assert.equal(read.facts.published, undefined)
-    assert.equal(read.publicationDate, undefined)
+    assert.equal(scan([other, current], embedded).facts.published, undefined)
   }
   const ownDate = '2024-09-20'
   assert.equal(scan([other, { ...current, datePublished: ownDate }]).facts.published, ownDate)

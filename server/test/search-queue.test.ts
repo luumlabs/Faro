@@ -15,7 +15,7 @@ for (const site of ['Mwmbl', 'DuckDuckGo']) {
       await done.promise
       return site === 'Mwmbl' ? Response.json({ results: [] }) : new Response('No results')
     })
-    const ask = (q: string, s?: AbortSignal) => site === 'Mwmbl' ? backupSearch('web', q, 2, () => {}, s) : duckSearch(q, s)
+    const ask = (q: string, s?: AbortSignal) => site === 'Mwmbl' ? backupSearch({ channel: 'web', query: q }, { check() {}, signal: s }) : duckSearch(q, s)
     const first = ask('one')
     await entered.promise
     const controller = new AbortController()

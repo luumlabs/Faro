@@ -12,6 +12,7 @@ import { OPEN_NO_LINKS } from '../util.ts'
 import { agentFile, pagePicture } from './browser.ts'
 import { windowPicture } from './computer.ts'
 import { checkOutboundUrl, rememberShown, siteOf } from './provenance.ts'
+import { isRedditUrl } from './search-rank.ts'
 import { agentWorkDir, closedList, faroClosed, protectedPaths, realPath, within, workRoots } from './seatbelt.ts'
 import { LINK_REF_MAX, LOCAL_IMAGE_PREFIX, linkCardsOf, readBoard, SCREEN, SCREEN_BROWSER, SCREEN_MAC, webAddress, type Chart, type FactsChart, type FileCard, type FilesChart, type GalleryChart, type LinkCard, type LinksChart, type Slide, type VisualPayload } from './visual-schema.ts'
 import { fileExt, safeFileName, sharedDocumentMime, SHARED_MAX_BYTES, SHARED_MEDIA_MAX_BYTES } from '../services/attachments.ts'
@@ -520,7 +521,7 @@ export async function productResults(ctx: ToolContext, result: ToolResult): Prom
   const verified = new Set(result.searchUrls)
   const items = new Map<string, { url: string; title?: string }>()
   for (const { url, title } of result.researchSources ?? []) {
-    if (!verified.delete(url)) continue
+    if (!verified.delete(url) || isRedditUrl(url)) continue
     const href = webAddress(url)
     if (!href) continue
     const u = new URL(href)

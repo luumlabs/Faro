@@ -1,4 +1,4 @@
-import { redditCommentIdentity } from '../../../../shared/reddit-comment.ts'
+import { extractRedditPostId, redditCommentIdentity } from '../../../../shared/reddit-comment.ts'
 import type { Message, State } from '../../api/store.ts'
 import { browserHandoff } from '../../api/browser-control.ts'
 import { lang, t as tx } from '../../i18n/index.ts'
@@ -1175,10 +1175,22 @@ export function turnSources(messages: Message[]): Source[] {
   const videos: Source[] = []
   const read: Source[] = []
   const found: Source[] = []
+  /** What a search named and nobody opened. */
+  const listed: Source[] = []
   const comments: Source[] = []
+  const said = messages.flatMap(m => m.role === 'assistant' ? [m.content, ...(m.quotes ?? []).map(q => q.url)] : []).join('\n')
   for (const m of messages) {
     if (m.role !== 'tool' || !m.toolCallId) continue
     const name = m.toolName ?? calls.get(m.toolCallId)?.name ?? ''
+    for (const c of m.sourceComments ?? []) {
+      const ref = redditCommentIdentity(c.url)
+      // A thread that was read brings several comments and is a source itself: only those that the answer names join it.
+      if (!ref || m.researchSources?.some(s => extractRedditPostId(s.url) === ref.post) && !said.includes(c.url)) continue
+      const title = c.author ? 'u/' + c.author : tx('articulos.comentarioReddit')
+      const section = c.author && !m.sourceComments?.some(other => other.url !== c.url && other.author === c.author)
+        ? title : title + ' · ' + ref.comment
+      comments.push({ url: c.url, title, section, from: m.id })
+    }
     if ((name === 'web_fetch' || name === 'parallel_work') && m.researchSources !== undefined) {
       hasResearchReceipt = true
       for (const source of m.researchSources) {
@@ -1201,14 +1213,6 @@ export function turnSources(messages: Message[]): Source[] {
         if (hostOf(source.url)) videos.push({ ...source, research: true, from: m.id })
       }
     } else if (name === 'web_search' || name === 'web_reddit') {
-      for (const c of m.sourceComments ?? []) {
-        const ref = redditCommentIdentity(c.url)
-        if (!ref) continue
-        const title = c.author ? 'u/' + c.author : tx('articulos.comentarioReddit')
-        const section = c.author && !m.sourceComments?.some(other => other.url !== c.url && other.author === c.author)
-          ? title : title + ' · ' + ref.comment
-        comments.push({ url: c.url, title, section, from: m.id })
-      }
       // Current Reddit results can contain several threads. A structured empty result is authoritative too.
       if (name === 'web_reddit' && m.researchSources !== undefined) {
         hasResearchReceipt = true
@@ -1228,10 +1232,10 @@ export function turnSources(messages: Message[]): Source[] {
         if (passages.length) verifiedPages.push(...local)
         if (name === 'web_search' && m.researchSources !== undefined) {
           hasResearchReceipt = true
-          for (const source of m.researchSources) {
-            if (!passages.some(s => s.url === source.url) && hostOf(source.url)) {
-              verifiedPages.push({ ...source, research: true, from: m.id })
-            }
+          for (const { url, title, listing } of m.researchSources) {
+            if (passages.some(s => s.url === url) || !hostOf(url)) continue
+            if (listing) listed.push({ url, title, from: m.id })
+            else verifiedPages.push({ url, title, research: true, from: m.id })
           }
           continue
         }
@@ -1243,7 +1247,8 @@ export function turnSources(messages: Message[]): Source[] {
     }
   }
   const seen = new Set<string>()
-  const ordinary = hasResearchReceipt ? [...fetchedPages, ...verifiedPages, ...read] : read.length ? read : found.slice(0, found.some(s => s.section) ? 5 : 4)
+  const opened = [...fetchedPages, ...verifiedPages, ...read]
+  const ordinary = hasResearchReceipt ? (opened.length || comments.length ? opened : listed.slice(0, 4)) : read.length ? read : found.slice(0, found.some(s => s.section) ? 5 : 4)
   const others = ordinary.filter(s => !comments.some(c => c.url === s.url))
   return [...comments.slice(0, 1), ...others.slice(0, 1), ...videos.slice(0, 1), ...comments.slice(1), ...others.slice(1), ...videos.slice(1)].filter((s) => {
     const key = s.section ? s.url : cleanUrl(s.url).replace(/\/$/, '')

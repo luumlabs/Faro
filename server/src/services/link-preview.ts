@@ -6,10 +6,10 @@ import { crc32 } from 'node:zlib'
 import { language } from '../i18n/index.ts'
 import { articleHeaders, safeFetch } from '../tools/netguard.ts'
 import { appleGuideHeaders } from '../tools/official-docs.ts'
-import { decodeEntities, lowerAscii } from '../tools/web.ts'
 import { rasterKind } from './model-images.ts'
-import { factsOf, type ArticleDoc, type ArticleFacts } from './article.ts'
-import { NOT_WORDS } from './page-words.ts'
+import { factsOf, plainOf, type ArticleDoc, type ArticleFacts } from './article.ts'
+import { decodePage } from './html-text.ts'
+import { decodeEntities, lowerAscii, NOT_WORDS } from './page-words.ts'
 import { readArticleOffThread, type ArticleRead } from './article-reader.ts'
 
 /*
@@ -539,19 +539,6 @@ export function readPage(html: string, base: string): PageWords {
   }
 }
 
-/** A page's bytes as text, in the encoding it declares (its header, or a `charset` in its first lines); UTF-8 otherwise. */
-export function decodePage(bytes: Buffer, contentType: string): string {
-  const declared = /charset\s*=\s*["']?([\w-]+)/i.exec(contentType)?.[1] ?? /charset\s*=\s*["']?([\w-]+)/i.exec(ascii(bytes, 0, Math.min(bytes.length, 2048)))?.[1]
-  if (declared && !/^utf-?8$/i.test(declared)) {
-    try {
-      return new TextDecoder(declared).decode(bytes)
-    } catch {
-      // An encoding nobody knows: read as UTF-8.
-    }
-  }
-  return new TextDecoder().decode(bytes)
-}
-
 // ── Fetching and keeping ──────────────────────────────────────────────────────────────────────────────────
 
 export interface Preview {
@@ -570,6 +557,8 @@ export interface Preview {
   unread?: true
   /** An older cached date can be shown without assigning it to publication. Recheck on access. */
   legacyArticleDates?: true
+  /** A search read it: its words are here, and nobody has looked for its picture. */
+  bare?: true
 }
 
 /** Reads a page's article off the server's thread (services/article-reader.ts), or says why not. */
@@ -582,6 +571,7 @@ const FETCH_MS = 12_000
 const KEEP_MS = 7 * 86_400_000
 const KEEP_FAILED_MS = 3_600_000
 const KEEP_ENTRIES = 300
+const LED_MS = 600_000
 /** What the kept previews may weigh on disk, their pictures together. */
 const KEEP_BYTES = 150_000_000
 const SWEEP_EVERY_MS = 6 * 3_600_000
@@ -603,6 +593,7 @@ interface Kept {
   /** Its body is in the `.doc` next to it. */
   doc?: boolean
   unread?: boolean
+  bare?: boolean
 }
 
 /** What a kept preview leaves on disk: its words, its picture and its article's body. */
@@ -610,6 +601,8 @@ const SUFFIXES = ['.json', '.img', '.doc']
 
 export class LinkPreviews {
   private flying = new Map<string, Promise<Preview>>()
+  /** Where an address led a while ago, for the next of its cards: what it gave is kept at the address where it is. */
+  private led = new Map<string, { to: string; at: number }>()
   private swept = 0
   private keptSince = 0
   /** Counts erasures: a fetch that began before one is not kept when it ends. */
@@ -628,8 +621,11 @@ export class LinkPreviews {
     this.readArticle = o.read ?? ((html, base, signal) => readArticleOffThread(html, base, { signal }))
   }
 
-  /** A page's preview. `keep: false` (an incognito chat) reads what is kept and leaves nothing new behind. */
-  page(url: string, o: { signal?: AbortSignal; keep?: boolean } = {}): Promise<Preview> {
+  /**
+   * A page's preview. `keep: false` (an incognito chat) reads what is kept and leaves nothing new behind. `words` is
+   * for whoever does not show its picture.
+   */
+  page(url: string, o: { signal?: AbortSignal; keep?: boolean; words?: boolean } = {}): Promise<Preview> {
     return this.once('page', url, o, (signal) => this.fetchPage(url, signal))
   }
 
@@ -645,6 +641,14 @@ export class LinkPreviews {
     return page.ok && page.facts ? { finalUrl: page.final, facts: page.facts, ...(page.doc ? { doc: page.doc } : {}) } : undefined
   }
 
+  /** Keeps a page that a search or a reading already opened, so that opening it from the answer asks nothing of its site. */
+  keepRead(url: string, { facts, doc }: { facts: ArticleFacts; doc: ArticleDoc }, final = url) {
+    const key = `page ${url}`
+    if (!sameArticleAddress(url, final) || this.kept(key)) return
+    const lead = doc.blocks.find((block) => block.t === 'p')
+    this.keep(key, { final, ok: true, title: doc.title, ...(lead ? { description: plainLine(plainOf(lead), DESCRIPTION_MAX) } : {}), facts, doc, bare: true })
+  }
+
   /** A picture by its address, checked and rebuilt like a card's. */
   async picture(url: string, o: { signal?: AbortSignal; keep?: boolean } = {}): Promise<Raster | undefined> {
     const read = await this.once('picture', url, o, async (signal) => {
@@ -654,10 +658,11 @@ export class LinkPreviews {
     return read.image
   }
 
-  private async once(kind: 'page' | 'picture', url: string, o: { signal?: AbortSignal; keep?: boolean; fresh?: boolean }, read: (signal: AbortSignal) => Promise<Preview>): Promise<Preview> {
+  private async once(kind: 'page' | 'picture', url: string, o: { signal?: AbortSignal; keep?: boolean; fresh?: boolean; words?: boolean }, read: (signal: AbortSignal) => Promise<Preview>): Promise<Preview> {
     const key = `${kind} ${url}`
-    const kept = this.kept(key)
-    if (kept && !o.fresh && !kept.legacyArticleDates) return kept
+    const led = kind === 'page' ? this.led.get(url) : undefined
+    const kept = this.kept(key) ?? (led && this.now() - led.at < LED_MS ? this.kept(`page ${led.to}`) : undefined)
+    if (kept && !o.fresh && !kept.legacyArticleDates && (!kept.bare || o.words)) return kept
     let flight = this.flying.get(key)
     if (!flight) {
       const era = this.era
@@ -666,11 +671,12 @@ export class LinkPreviews {
         .catch((): Preview => ({ final: url, ok: false }))
         .then((preview) => {
           // An unavailable publisher must not erase the only readable copy of an older article.
-          if (kept?.legacyArticleDates && (!preview.ok || !preview.facts)) return kept
+          if ((kept?.legacyArticleDates || kept?.bare) && (!preview.ok || !preview.facts)) return kept
           if (o.keep !== false && !flightSignal.aborted && era === this.era) {
             // A redirect can disappear on the next opening. Keep the destination at its own address.
             const canonical = kind === 'page' && preview.ok && !sameArticleAddress(url, preview.final)
             this.keep(canonical ? 'page ' + preview.final : key, preview)
+            if (canonical) this.led.set(url, { to: preview.final, at: this.now() })
           }
           return preview
         })
@@ -747,7 +753,7 @@ export class LinkPreviews {
       if (key.startsWith('page ') && !sameArticleAddress(key.slice(5), k.final)) return undefined
       // What is kept is checked again as it is read: a file changed on disk is never served as a picture.
       const image = k.image ? cleanImage(readFileSync(this.file(key, '.img'))) : undefined
-      const preview: Preview = { final: k.final, ok: k.ok, title: k.title, description: k.description, image }
+      const preview: Preview = { final: k.final, ok: k.ok, title: k.title, description: k.description, image, ...(k.bare ? { bare: true } : {}) }
       const facts = factsOf(k.facts)
       if (facts) preview.facts = facts
       if (k.v === 3 && (facts?.kind === 'article' || facts?.published)) preview.legacyArticleDates = true
@@ -766,7 +772,7 @@ export class LinkPreviews {
   private keep(key: string, p: Preview) {
     try {
       mkdirSync(this.dir, { recursive: true, mode: 0o700 })
-      const k: Kept = { v: 4, at: this.now(), ok: p.ok, final: p.final, title: p.title, description: p.description, image: !!p.image, ...(p.facts ? { facts: p.facts } : {}), ...(p.doc ? { doc: true } : {}), ...(p.unread ? { unread: true } : {}) }
+      const k: Kept = { v: 4, at: this.now(), ok: p.ok, final: p.final, title: p.title, description: p.description, image: !!p.image, ...(p.facts ? { facts: p.facts } : {}), ...(p.doc ? { doc: true } : {}), ...(p.unread ? { unread: true } : {}), ...(p.bare ? { bare: true } : {}) }
       if (p.image) writeFileSync(this.file(key, '.img'), p.image.data, { mode: 0o600 })
       if (p.doc) writeFileSync(this.file(key, '.doc'), JSON.stringify(p.doc), { mode: 0o600 })
       else rmSync(this.file(key, '.doc'), { force: true })
@@ -781,6 +787,7 @@ export class LinkPreviews {
   erase() {
     this.era++
     this.flying.clear()
+    this.led.clear()
     this.swept = 0
     this.keptSince = 0
     try {
@@ -792,6 +799,7 @@ export class LinkPreviews {
   sweep() {
     this.swept = this.now()
     this.keptSince = 0
+    for (const [url, { at }] of this.led) if (this.now() - at > LED_MS) this.led.delete(url)
     const size = (name: string) => {
       try {
         return statSync(join(this.dir, name)).size

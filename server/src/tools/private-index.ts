@@ -1,7 +1,7 @@
 /** A private search or an explicitly named SearXNG instance has exactly one destination. */
 import type { App } from '../app.ts'
 import { readTextBounded } from '../providers/http.ts'
-import { decodeEntities } from '../services/html-text.ts'
+import { decodeEntities } from '../services/page-words.ts'
 import { isMetadataHost } from '../services/metadata-host.ts'
 import { parseJson, untilAborted } from '../util.ts'
 import { articleHeaders, fetchOnce, guardedLookup } from './netguard.ts'
@@ -30,10 +30,7 @@ function resultUrl(raw: unknown): string | undefined {
 }
 
 function cleanSnippet(raw: unknown, maxLen = 280): string {
-  const s = decodeEntities(String(raw ?? ''))
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+  const s = decodeEntities(String(raw ?? '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()
   return s.length > maxLen ? `${s.slice(0, maxLen - 1).trimEnd()}…` : s
 }
 
@@ -101,7 +98,7 @@ export async function searxngSearch(
   }).slice(0, 10)
 }
 
-async function duckAsk(query: string, signal?: AbortSignal): Promise<{ hits: IndexHit[]; content: string; urls: string[] } | undefined> {
+async function duckAsk(query: string, signal?: AbortSignal): Promise<IndexHit[] | undefined> {
   const origin = 'https://html.duckduckgo.com'
   checkSearchPause(origin)
   const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
@@ -119,46 +116,33 @@ async function duckAsk(query: string, signal?: AbortSignal): Promise<{ hits: Ind
   const html = await readTextBounded(res, 1_500_000, signal)
   if (/<form[^>]+(?:challenge-form|anomaly\.js)|anomaly-modal__title/i.test(html)) return undefined
   const hits: IndexHit[] = []
-  const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g
-  let m: RegExpExecArray | null
-  while ((m = re.exec(html)) && hits.length < 10) {
-    let url = m[1]!
-    const uddg = url.match(/uddg=([^&]+)/)?.[1]
-    if (uddg) {
-      try {
-        url = decodeURIComponent(uddg)
-      } catch {}
-    }
-    const strip = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').trim()
-    const target = resultUrl(url)
-    if (!target) continue
-    hits.push({ title: strip(m[2]!), url: target, snippet: strip(m[3]!), source: 'duckduckgo' })
+  // Each result goes from its link to the next one's: a summary found further on belongs to another page.
+  for (const piece of html.split(/(?=<a\b[^>]*\bclass="result__a")/)) {
+    const link = /^<a\b(?=[^>]*\bclass="result__a")[^>]*\bhref="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(piece)
+    const address = decodeEntities(link?.[1] ?? '')
+    const target = resultUrl(URL.parse(address, origin)?.searchParams.get('uddg') ?? address)
+    // Its advertisements go through an address of its own.
+    if (!link || !target || /(?:^|\.)duckduckgo\.com$/.test(new URL(target).hostname)) continue
+    const summary = /\bclass="result__snippet"[^>]*>([\s\S]*?)<\/a>/.exec(piece)?.[1] ?? ''
+    hits.push({ title: cleanSnippet(link[2], 180), url: target, snippet: cleanSnippet(summary, 600), source: 'duckduckgo' })
+    if (hits.length === 25) break
   }
-  if (hits.length) {
-    return {
-      hits,
-      content: hits.map((h) => `- ${h.title} — ${h.url}\n  ${h.snippet}`).join('\n'),
-      urls: [...new Set(hits.map(h => h.url))],
-    }
-  }
-  if (!/no.results|no more results|sin resultados/i.test(html)) throw new SyntaxError('El buscador devolvió un formato desconocido.')
-  return { hits: [], content: 'Sin resultados.', urls: [] }
+  if (!hits.length && !/no.results|no more results|sin resultados/i.test(html)) throw new SyntaxError('El buscador devolvió un formato desconocido.')
+  return hits
 }
 
-export function duckSearch(query: string, signal?: AbortSignal, beforeRequest?: () => void): Promise<{ hits: IndexHit[]; content: string; urls: string[]; limited?: boolean }> {
+export function duckSearch(query: string, signal?: AbortSignal, beforeRequest?: () => void): Promise<{ hits: IndexHit[]; limited?: true }> {
   if (signal?.aborted) return Promise.reject(signal.reason)
   let went = false
   const asked = duck.turn.then(async () => {
     signal?.throwIfAborted()
-    if (Date.now() < duck.restsUntil) return { hits: [], content: DUCK_RESTS, urls: [], limited: true }
+    if (Date.now() < duck.restsUntil) return { hits: [], limited: true as const }
     beforeRequest?.()
     went = true
-    const found = await duckAsk(query, signal)
-    if (found === undefined) {
-      duck.restsUntil = Math.max(duck.restsUntil, Date.now() + duck.restMs)
-      return { hits: [], content: DUCK_RESTS, urls: [], limited: true }
-    }
-    return found
+    const hits = await duckAsk(query, signal)
+    if (hits) return { hits }
+    duck.restsUntil = Math.max(duck.restsUntil, Date.now() + duck.restMs)
+    return { hits: [], limited: true as const }
   })
   duck.turn = asked.catch(() => undefined).then(() => (went && duck.gapMs ? new Promise((r) => setTimeout(r, duck.gapMs)) : undefined))
   return signal ? untilAborted(asked, signal) : asked

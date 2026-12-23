@@ -7,6 +7,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import type { LocalStt } from '../src/services/local-stt.ts'
 import { Media } from '../src/services/media.ts'
 import { say } from '../src/i18n/index.ts'
+import { UserError } from '../src/util.ts'
 
 function fixture(t: any, status: unknown, output: unknown, engine = 'mac', parakeet?: (audio: Buffer) => Promise<{ text: string; lang: string }>, cloud = true) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-voice-contract-'))
@@ -231,4 +232,15 @@ test('on-device playback refuses redirects and cancellation reaches an in-flight
   await assert.rejects(reading, { name: 'AbortError' })
   await assert.rejects(media.speak('Next', { onDevice: true, signal: controller.signal }), { name: 'AbortError' })
   assert.equal(network.mock.callCount(), 1)
+})
+
+test('a voice or image service that cannot be reached is told in words, not as an error of the network library', async t => {
+  t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('fetch failed') })
+  const media = (engine: string) => new Media({ setting: () => ({ engine, tts: { engine } }) } as any, { config: async () => ({ baseUrl: 'https://service.example', apiKey: 'fixture-key' }) } as any)
+  const told = (failed: 'media.noPudeGenerarLaVoz' | 'media.noPudeCrearLaImagen') => (e: any) =>
+    e instanceof UserError && e.status === 502 && e.message === say(failed, { errorMessage: say('media.servicioNoResponde') })
+  for (const engine of ['venice', 'openai']) {
+    await assert.rejects(media(engine).generateImage('un faro'), told('media.noPudeCrearLaImagen'), engine)
+    await assert.rejects(media(engine).speak('Hola'), told('media.noPudeGenerarLaVoz'), engine)
+  }
 })

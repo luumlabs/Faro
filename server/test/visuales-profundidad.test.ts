@@ -56,6 +56,18 @@ test('V2: one table column is one writer: «1.250» next to «1.250,40» is one 
   // Without a decimal comma anywhere, the other numbers' size decides.
   const t2 = chartOf({ type: 'table', columns: ['Cargo', { label: 'Importe', format: 'currency' }], rows: [['a', 1084], ['b', '1.250'], ['c', 980]] })
   assert.deepEqual(t2.type === 'table' && t2.rows.map((r) => r[1]), [1084, 1250, 980])
+  // Its own column's, not those of the one next to it.
+  const t3 = chartOf({ type: 'table', columns: ['Cargo', { label: 'Precio', format: 'number' }, { label: 'Peso', format: 'number' }], rows: [['a', 1084, 1.1], ['b', '1,250', '1,250'], ['c', 980, 1.4]] })
+  assert.deepEqual(t3.type === 'table' && t3.rows.map((r) => r.slice(1)), [[1084, 1.1], [1250, 1.25], [980, 1.4]])
+})
+
+test('V2: the longest table is read at once, however its amounts are written', () => {
+  const rows = Array.from({ length: 500 }, (_, i) => Array.from({ length: 12 }, (_, j) => `1.${100 + ((i + j) % 900)},50 €`))
+  const at = performance.now()
+  const t = chartOf({ type: 'table', columns: rows[0]!.map((_, j) => ({ label: `c${j}`, format: 'currency', currency: 'EUR' })), rows })
+  const ms = Math.round(performance.now() - at)
+  assert.deepEqual(t.type === 'table' && t.rows[499]!.slice(0, 2), [1599.5, 1600.5])
+  assert.ok(ms < 1000, `${ms} ms: nothing else is served meanwhile`)
 })
 
 test('V2: a statement pasted as text (her model writes «-1.084,20» and «01/10/2026» as strings) sorts and adds up', () => {

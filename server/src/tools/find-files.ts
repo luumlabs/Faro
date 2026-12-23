@@ -103,12 +103,12 @@ export function spotlightQuery(query: string, kind: FileKind, days?: number, any
   return parts.join(' && ')
 }
 
-/** Runs mdfind over `home` and gives the paths it prints (NUL-separated), at most READ_MAX of them. */
-function mdfind(home: string, query: string, signal: AbortSignal): Promise<string[]> {
+/** Runs mdfind over `home` and gives the paths it prints (NUL-separated), at most READ_MAX of them, or those it had when `late` came. */
+function mdfind(home: string, query: string, signal: AbortSignal, late: AbortSignal): Promise<string[]> {
   return new Promise((resolve, reject) => {
     refuseRealSearch('Spotlight (spotlight.run)')
     const child = spawn('/usr/bin/mdfind', ['-0', '-onlyin', home, query], { env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'ignore'], signal })
-    const timer = setTimeout(() => child.kill(), 20_000)
+    late.addEventListener('abort', () => child.kill(), { once: true })
     let text = ''
     let paths: string[] = []
     child.stdout.setEncoding('utf8')
@@ -122,12 +122,8 @@ function mdfind(home: string, query: string, signal: AbortSignal): Promise<strin
         child.kill()
       }
     })
-    child.on('error', (e) => {
-      clearTimeout(timer)
-      reject(e)
-    })
+    child.on('error', reject)
     child.on('close', (code) => {
-      clearTimeout(timer)
       if (code && !paths.length && !child.killed) reject(new Error(`mdfind ${code}`))
       else resolve(paths)
     })
@@ -141,7 +137,7 @@ function homeFolder(): string {
 }
 
 /** Tests substitute the index and filesystem roots so searches only see invented files. */
-export const spotlight = { run: mdfind }
+export const spotlight = { run: mdfind, maxMs: 20_000 }
 export const fileSearch = { home: homeFolder, platform: process.platform, maxEntries: READ_MAX, maxMs: 5_000, mounts: '/proc/self/mountinfo' }
 
 const DOCUMENT_EXTENSIONS = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'doc', 'xls', 'pages', 'numbers', 'key', 'odt', 'rtf', 'csv', 'txt'])
@@ -231,15 +227,20 @@ async function inSpotlight(ctx: ToolContext, query: string, kind: FileKind, days
   const own = await realpath(agentWorkDir(ctx.agent.id)).catch(() => undefined)
   // Every base's agents' work is closed but this agent's own folder, which lies inside one of those roots.
   const closed = [...await protectedPathsAsync(ctx.app.options.dataDir, home, workRoots(home), true)]
+  let unfinished = false
   const ask = async (anyWord: boolean) => {
     const q = spotlightQuery(query, kind, days, anyWord)
-    return q ? spotlight.run(home, q, ctx.signal) : []
+    if (!q) return []
+    const late = AbortSignal.timeout(spotlight.maxMs)
+    const paths = await spotlight.run(home, q, ctx.signal, late)
+    unfinished = late.aborted
+    return paths
   }
   let paths: string[]
   try {
     paths = await ask(false)
     // Nothing has every word: any of them, the newest first all the same.
-    if (!paths.length && searchWords(query).words.length > 1) paths = await ask(true)
+    if (!paths.length && !unfinished && searchWords(query).words.length > 1) paths = await ask(true)
   } catch (e) {
     if (ctx.signal.aborted || e instanceof RealSearchRefused) throw e
     throw new ToolError('Spotlight no respondió. Prueba otra vez en un momento.')
@@ -257,7 +258,8 @@ async function inSpotlight(ctx: ToolContext, query: string, kind: FileKind, days
     const st = await stat(path).catch(() => undefined)
     if (st?.isFile()) keepNewest(matches, path, st)
   }
-  const note = paths.length >= READ_MAX ? `(Hay muchos más: estos son los más nuevos de los ${READ_MAX} primeros. Afina con palabras o con days.)` : undefined
+  const note = unfinished ? '(Spotlight no terminó a tiempo: puede haber archivos que no salen aquí.)'
+    : matches.length && paths.length >= READ_MAX ? `(Hay muchos más: estos son los más nuevos de los ${READ_MAX} primeros. Afina con palabras o con days.)` : undefined
   return { found: fileLines(matches, home), note }
 }
 
@@ -593,7 +595,7 @@ export async function findFiles(ctx: ToolContext, a: { query?: string; kind?: st
   if (selected === 'ambiguous') notes.push('Hay varios resultados. Para adjuntar uno, afina la búsqueda hasta identificar el archivo del encargo.')
   if (!mac) notes.push('(Busqué solo en los nombres de los archivos, en su carpeta personal y en la de trabajo.)')
   else if (ctx.app.host === 'server') notes.push('(Busqué solo en su carpeta personal con Spotlight: esta base es Faro Server, y la fototeca de Fotos solo se busca desde su app de Mac.)')
-  if (files.note && (!mac || lines.length)) notes.push(files.note)
+  if (files.note) notes.push(files.note)
   if (library?.note) notes.push(library.note)
   return { lines, notes }
 }

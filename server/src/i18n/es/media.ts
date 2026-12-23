@@ -17,6 +17,7 @@ export default {
   noPudeGenerarLaVoz: 'No pude generar la voz: {errorMessage}',
   elMotorDeVozNoDevolvioAudio: 'El motor de voz no devolvió un audio que se pueda reproducir.',
   noPudeCrearLaImagen: 'No pude crear la imagen: {errorMessage}',
+  servicioNoResponde: 'el servicio no responde ahora.',
   // Dictation on this Mac with SenseVoice (services/local-stt.ts).
   dictadoLocalNoAqui: 'El dictado local no está disponible en esta base.',
   dictadoLocalSinInstalar: 'Instala el dictado local en Ajustes › Cómo trabajo.',
