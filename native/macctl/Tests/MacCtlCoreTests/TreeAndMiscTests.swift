@@ -108,6 +108,34 @@ final class TreeTests: XCTestCase {
         }
         XCTAssertTrue(TreePruner.limit([], max: 0).roots.isEmpty)
     }
+
+    func testWhatIsInViewIsKeptBeforeWhatIsScrolledAway() {
+        func away(_ n: TreeNode) -> TreeNode { var n = n; n.away = true; return n }
+        let tree = TreeNode(ref: "w", role: "AXWindow", children: [
+            away(button("a", "arriba")), away(button("b", "abajo")),
+            TreeNode(ref: "c", role: "AXGroup", children: [TreeNode(ref: "d", role: "AXGroup", children: [button("e", "a la vista")])]),
+        ])
+        let (kept, dropped) = TreePruner.limit([tree], max: 5)
+        XCTAssertEqual(StateText.lines(kept[0]).map(\.id), ["w", "a", "c", "d", "e"])
+        XCTAssertEqual([dropped, kept[0].more], [1, 1])
+    }
+
+    func testTheOutlineFitsInItsRoomAndSaysWhatItLeftOut() {
+        let rows = (0..<200).map { TreeNode(ref: "\($0)", role: "AXRow", title: "Factura número \($0)") }
+        let tree = TreeNode(ref: "w", role: "AXWindow", children: [TreeNode(ref: "t", role: "AXTable", title: "Facturas", children: rows), button("e", "Enviar")])
+        let (kept, dropped) = TreePruner.limit([tree], max: 450, room: 1000)
+        let text = StateText.lines(kept[0]).map(\.rendered).joined(separator: "\n")
+        XCTAssertLessThan(text.utf16.count, 1000)
+        XCTAssertGreaterThan(text.utf16.count, 900)
+        XCTAssertTrue(text.hasSuffix("[e] Button \"Enviar\" (Press)"), "and it is not the end that is cut")
+        XCTAssertEqual(kept[0].children[0].more, dropped)
+    }
+
+    func testAListIsSearchedFromWhatIsInView() {
+        XCTAssertEqual(outward(from: 3...4, of: 8), [5, 2, 6, 1, 7, 0])
+        XCTAssertEqual(outward(from: 0...1, of: 4), [2, 3])
+        XCTAssertEqual(outward(from: 0...3, of: 4), [])
+    }
 }
 
 final class JSONTests: XCTestCase {

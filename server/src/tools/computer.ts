@@ -1697,8 +1697,9 @@ function noteChannelCodes(ctx: ToolContext, st: any) {
 
 // ── What the model reads ──
 
-/** What is said of a window is at most this long. */
+/** What is said of a window is at most this long, and its outline this much of it: the helper leaves out what is not in view first. */
 const READING_LIMIT = 16_000
+const OUTLINE_ROOM = 14_000
 const OUTLINE = 'Interfaz:\n'
 
 /** What is said of a window before its outline and after it. */
@@ -1710,7 +1711,7 @@ function aroundOutline(st: any): { head: string[]; foot: string[] } {
     head.push(`Ventanas: ${truncate(st.windows.map((w: any) => `${w.index}: «${w.title ?? ''}»${w.current ? ' (esta)' : ''}`).join(' | '), 1500)} — lee otra con window: N`)
   if (st.menubar) head.push(`Menús: ${truncate(String(st.menubar), 1500)}`)
   if (st.focused) head.push(`Foco: ${st.focused}`)
-  if (st.truncated) foot.push('(Recortado: lo que falte, búscalo con find.)')
+  if (st.truncated || st.away) foot.push('(Recortado: lo que falte, búscalo con find.)')
   if (st.vault) foot.push(`(Es un gestor de contraseñas de tu persona, ${st.vault}: lo que puede ser un secreto va oculto y no se captura. Se usa leyendo en texto.)`)
   if (st.noPicture) foot.push(`Sin captura: ${NO_PICTURE[st.noPicture as NoPicture]}`)
   if (st.warning) foot.push(`Aviso: ${/no window open/i.test(String(st.warning)) ? 'la app no tiene ninguna ventana abierta (minimizada, en otro Escritorio o aún abriéndose): espera un momento y vuelve a mirar, o tráela al frente con mac_open_app (al_frente: true).' : st.warning}`)
@@ -1733,7 +1734,7 @@ export function stateText(st: any, opts: { acted?: boolean } = {}): string {
 /**
  * A window as this conversation hears it: what changed since it last heard of it, or all of it (`whole`). `outline`:
  * the rows it is told, as they are told. What it hears is kept (mac-readings.ts), so nothing is left out of the text
- * without saying so: the helper sends the rows that fit, and what is hidden in them may make them longer.
+ * without saying so: the helper sends the rows that fit, and what is said around them, or hidden in them, may be long.
  */
 function told(ctx: ToolContext, st: any, opts: { asked?: string; whole?: boolean; acted?: boolean } = {}): { text: string; outline: string } {
   if (typeof st?.text !== 'string' || st.locked) return { text: stateText(st, opts), outline: '' }
@@ -2387,6 +2388,7 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
         ...(then ? { then } : {}),
         foreground: !!opts.foreground,
         state: wantState,
+        room: OUTLINE_ROOM,
         ...(batchShot ? { screenshot: true, out: path } : {}),
       },
       Math.min(300_000, 45_000 + chars * 40 + waits),
@@ -2538,6 +2540,7 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
   let match: ReturnType<typeof findOnScreen> | undefined
   let completeTree: string | undefined
   let st: any
+  let search = false
   for (let attempt = 0; ; attempt++) {
     ctx.signal?.throwIfAborted()
     if (anchor && ctx.waitsBehind?.() === 'her') throw frontChanged()
@@ -2545,7 +2548,7 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
       ...(frontOnly ? { frontOnly, ...(anchor && { frontPid: anchor.pid }) } : {
         ...(anchor ? { app: String(anchor.pid) } : a.app ? { app: a.app } : {}), ...(a.window !== undefined ? { window: a.window } : {}),
       }),
-      ...(query && { max: 900, ...(query.wait && { budget: 2 }) }), ...(path ? { screenshot: true, out: path } : {}),
+      ...(query ? { max: 900, ...(query.wait && { budget: 2 }), ...(search && { search }) } : { room: OUTLINE_ROOM }), ...(path ? { screenshot: true, out: path } : {}),
     }, 40_000))
     if (!query || !st) break
     ctx.signal.throwIfAborted()
@@ -2559,6 +2562,11 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
     // stays inside this turn solely to confirm that an action changed the view.
     completeTree = frontOnly && !st.truncated ? masked : undefined
     match = findOnScreen(masked, query.terms)
+    // The rows of a long list that are out of view cost the app a moment each: only for what is not in view.
+    if (!match.found && st.away && !search && !query.wait && !frontOnly) {
+      search = true
+      continue
+    }
     if (match.found || !query.wait || attempt >= 10 || !Number.isInteger(now.pid) || !(now.pid > 0) ||
         !Number.isInteger(now.id) || !(now.id > 0) || Date.now() >= deadline) break
     anchor = now
@@ -2583,7 +2591,8 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
   // An app's interface shows what others wrote (mail, messages, web pages): untrusted content.
   const observed = st && !st.locked && !st.vault && !st.warning && !!st.text
   if (match) {
-    st = { ...st, text: match.text }
+    if (st.away) match.summary += ` Sin mirar: ${st.away} filas fuera de la vista.`
+    st = { ...st, text: match.text, away: undefined }
     hearRows(ctx.conversationId, st, a.app, match.text)
   }
   const { text: readingText, outline: delivered } = match ? { text: stateText(st), outline: match.text } : told(ctx, st, { asked: a.app, whole: a.full || frontOnly })

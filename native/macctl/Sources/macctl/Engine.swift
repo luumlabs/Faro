@@ -267,8 +267,9 @@ enum Engine {
 
     /// `still`: the window reads as it did the last time it was read.
     static func state(_ c: Ctx, _ a: Req, afterAction: Bool = false) async throws -> (json: JSON, still: Bool) {
-        let depth = min(40, max(1, a.int("depth") ?? 16))
         let maxNodes = min(3000, max(20, a.int("max") ?? 450))
+        // How many characters of outline whoever asked can take; a search is given all that was read.
+        let room = a.int("room") ?? .max, search = a.bool("search") == true
         let front = a.bool("frontOnly") == true
         // Only a standalone checkFront probe may omit the tree. A post-action
         // observation must always read the controls again before it can be reused.
@@ -289,11 +290,12 @@ enum Engine {
         }
         let initialTitle = front ? target.flatMap { AXH.string(AXH.get($0.el, kAXTitleAttribute)) } : nil
         let deadline = Date().addingTimeInterval(min(10, max(1, a.double("budget") ?? 6)))
-        var limits = CrawlLimits(maxDepth: depth, maxVisits: max(maxNodes * 3, 300), deadline: deadline, outputLimit: maxNodes)
+        var limits = CrawlLimits(maxDepth: 16, maxVisits: max(maxNodes * 3, 300), deadline: deadline, outputLimit: search ? nil : maxNodes,
+                                 search: search ? Date().addingTimeInterval(2) : nil)
         let reg = c.reg
         let idFor: (AXUIElement) -> String = { String(reg.id($0)) }
         var roots: [TreeNode] = []
-        var truncated = false
+        var truncated = false, away = 0
         var warnings: [String] = []
 
         func crawl(_ el: AXUIElement) throws {
@@ -301,6 +303,7 @@ enum Engine {
             let r = try Crawler.crawl(el, limits: limits, appName: c.name, idFor: idFor)
             limits.maxVisits -= r.visited
             truncated = truncated || r.truncated
+            away += r.away
             if let w = r.warning { warnings.append(w) }
             roots.append(TreePruner.prune(r.root))
         }
@@ -309,7 +312,7 @@ enum Engine {
             // Open context menus and pop-ups hang off the application element.
             for k in AXH.children(c.appEl) where AXH.string(AXH.get(k, kAXRoleAttribute)) == "AXMenu" { try crawl(k) }
         }
-        let (limited, dropped) = TreePruner.limit(roots, max: maxNodes)
+        let (limited, dropped) = TreePruner.limit(roots, max: search ? .max : maxNodes, room: room)
         truncated = truncated || dropped > 0
         let lines = limited.flatMap { StateText.lines($0) }
 
@@ -393,6 +396,7 @@ enum Engine {
         o.set("marks", marks.json)
         o.set("nodeCount", .int(lines.count))
         if truncated { o.set("truncated", true) }
+        if away > 0 { o.set("away", .int(away)) }
         if target == nil { o.set("warning", "the app has no window open (it may be in another Space, minimized, or still launching)") }
         if !warnings.isEmpty { o.set("warning", .string(warnings.joined(separator: "; "))) }
         if followup { o.set("panelFollowup", true) }

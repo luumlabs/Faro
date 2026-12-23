@@ -8,7 +8,7 @@ public struct ControlLook: Sendable {
     /// Nothing before the last of them was left unread.
     public private(set) var whole = true
 
-    static let enough = 4
+    public static let enough = 4
     /// Known by what they are: a title of theirs is what is open in them now.
     static let places: Set<String> = ["AXApplication", "AXWindow", "AXSheet", "AXDrawer", "AXWebArea"]
     /// Known by their name alone: what is in them is a text somebody writes, or many things.
@@ -17,17 +17,18 @@ public struct ControlLook: Sendable {
         "AXMenu", "AXMenuBar", "AXPopUpButton",
     ])
 
-    /// `open` reads an element and gives what is in it; `visits`: how many it may read inside.
-    public init<E>(_ root: E, visits: Int = .max, open: (E) -> (node: TreeNode, inside: [E])) {
+    /// `open` reads an element and gives what is in it; `visits`: how many it may read inside, for `enough` texts.
+    public init<E>(_ root: E, visits: Int = .max, enough: Int = Self.enough, open: (E) -> (node: TreeNode, inside: [E])) {
         let (node, inside) = open(root)
         role = node.role
+        if !node.said.isEmpty { said = Array(node.said.prefix(enough)); return }
         if let role, Self.places.contains(role) { return }
         if let name = Self.name(node) { said = [name]; return }
         if let role, Self.holders.contains(role) { return }
         var said: [String] = [], whole = true, left = visits
         func read(_ inside: [E], more: Int) {
             for element in inside {
-                guard whole, said.count < Self.enough else { return }
+                guard whole, said.count < enough else { return }
                 guard left > 0 else { whole = false; return }
                 left -= 1
                 let (node, inside) = open(element)
@@ -35,7 +36,7 @@ public struct ControlLook: Sendable {
                 if let text = Self.name(node) ?? (Press.textRoles.contains(node.role ?? "") ? TextUtil.nonEmpty(node.value) : nil) { said.append(text) }
                 read(inside, more: node.more)
             }
-            if more > 0, said.count < Self.enough { whole = false }
+            if more > 0, said.count < enough { whole = false }
         }
         read(inside, more: node.more)
         (self.said, self.whole) = (said, whole)

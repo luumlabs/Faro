@@ -43,6 +43,18 @@ final class ControlMarkTests: XCTestCase {
         XCTAssertNil(ControlMark(ControlLook(button(nil)), in: "4"))
     }
 
+    func testARowToldInOneLineIsTheSameOnceItIsInView() throws {
+        let away = { (texts: String...) in
+            var n = TreeNode(ref: "31", role: "AXRow")
+            n.said = texts
+            return n
+        }
+        let marta = away("Marta Ruiz", "¿Vienes mañana?", "10:31", "2 sin leer", "Fijada")
+        XCTAssertEqual(StateText.line(marta), "[31] Row \"Marta Ruiz · ¿Vienes mañana? · 10:31 · 2 sin leer · Fijada\"")
+        XCTAssertTrue(try holds(marta, row("Marta Ruiz", "¿Vienes mañana?", "10:31", "2 sin leer", "Fijada")))
+        XCTAssertFalse(try holds(marta, row("Pedro Gómez", "¿Vienes mañana?", "10:31", "2 sin leer")))
+    }
+
     func testOnlyWhatWasReadIsCompared() throws {
         // The reading was cut inside the row: what came after the cut was not read, and does not count.
         XCTAssertTrue(try holds(row("Marta Ruiz", more: 2), row("Marta Ruiz", "¿Vienes mañana?")))

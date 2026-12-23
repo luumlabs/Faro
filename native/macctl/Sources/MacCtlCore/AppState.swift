@@ -37,7 +37,7 @@ public enum StateText {
         let title = TextUtil.nonEmpty(n.title)
         let label = TextUtil.nonEmpty(n.label)
         let value = TextUtil.nonEmpty(n.value)
-        let name = title ?? label ?? (n.role == "AXStaticText" ? value : nil)
+        let name = title ?? label ?? (n.role == "AXStaticText" ? value : n.said.isEmpty ? nil : TextUtil.truncate(n.said.joined(separator: " · "), 400))
         if let name { s += " " + TreeText.quote(name) }
         if let title, let label, title != label { s += " desc=" + TreeText.quote(label) }
         if let value, value != name { s += " value=" + TreeText.quote(value) }

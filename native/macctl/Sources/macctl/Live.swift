@@ -277,16 +277,8 @@ enum Live {
         guard let start = AXH.hit(app, at: point) else { return false }
         let isWindow = AXH.string(AXH.get(start, kAXRoleAttribute)) == "AXWindow"
         guard let window = isWindow ? start : AXH.element(AXH.get(start, kAXWindowAttribute)), AXH.frame(window) == frame.bounds,
-              let area = Act.ancestor(start, role: "AXScrollArea"), let shown = AXH.frame(area) else { return false }
-        let content = AXH.children(area).compactMap(AXH.frame).max { ($0.width * $0.height) < ($1.width * $1.height) }
-        var moved = false
-        for (delta, bar, visible, total) in [(dy, kAXVerticalScrollBarAttribute, shown.height, content?.height ?? 0), (dx, kAXHorizontalScrollBarAttribute, shown.width, content?.width ?? 0)] where delta != 0 {
-            guard let el = AXH.element(AXH.get(area, bar)), AXH.isSettable(el, kAXValueAttribute),
-                  let current = (AXH.get(el, kAXValueAttribute) as? NSNumber)?.doubleValue, total > visible + 1 else { continue }
-            let next = max(0, min(1, current + Double(delta) / Double(total - visible)))
-            if next == current || AXH.set(el, kAXValueAttribute, NSNumber(value: next)) == .success { moved = true }
-        }
-        return moved
+              let area = Act.ancestor(start, role: "AXScrollArea") else { return false }
+        return Act.move(area, dx: Double(dx), dy: Double(dy))
     }
 
     /// Her tap. The control itself through accessibility (`press`); what accessibility cannot press (web content,

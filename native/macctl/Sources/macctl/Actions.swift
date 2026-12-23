@@ -298,10 +298,7 @@ enum Act {
                 r.pressed = control
                 return r
             }
-            if available.contains("AXScrollToVisible") { AXH.perform(el, "AXScrollToVisible") }
-            guard let p = Engine.center(el) else {
-                throw MacCtlError(ErrorCode.actionFailed, "element has no on-screen frame to click; try a secondary action from its list")
-            }
+            let p = try shown(el, actions: available)
             var r = try await clickPoint(p, c, button: button, count: count, mods: mods, fg: fg || pointer && !menus && Engine.routeAllowed(.foreground, explicit: false), on: el)
             r.element = summary
             r.pressed = control
@@ -332,6 +329,40 @@ enum Act {
         var r = try await clickPoint(p, c, button: button, count: count, mods: mods, fg: fg, on: hit, in: pictured)
         r.pressed = control
         return r
+    }
+
+    /// Where the pointer clicks an element: the middle of what is in view of it, once some is. On one scrolled away it
+    /// would press what is drawn in its place.
+    private static func shown(_ el: AXUIElement, actions: [String]) throws -> CGPoint {
+        guard Engine.center(el) != nil else {
+            throw MacCtlError(ErrorCode.actionFailed, "element has no on-screen frame to click; try a secondary action from its list")
+        }
+        var areas: [AXUIElement] = []
+        var around = AXH.element(AXH.get(el, kAXParentAttribute))
+        for _ in 0..<40 {
+            guard let node = around, let role = AXH.string(AXH.get(node, kAXRoleAttribute)), role != "AXWindow", !AXH.surfaces.contains(role) else { break }
+            if role == "AXScrollArea" { areas.append(node) }
+            around = AXH.element(AXH.get(node, kAXParentAttribute))
+        }
+        func inView() -> CGPoint? {
+            let part = areas.compactMap(AXH.frame).reduce(AXH.frame(el) ?? .null) { $0.intersection($1) }
+            return part.isEmpty ? nil : CGPoint(x: part.midX, y: part.midY)
+        }
+        if let p = inView() { return p }
+        if actions.contains("AXScrollToVisible") {
+            AXH.perform(el, "AXScrollToVisible")
+        } else {
+            for area in areas {
+                guard let item = AXH.frame(el), let view = AXH.frame(area) else { continue }
+                _ = move(area, dx: item.maxX > view.minX && item.minX < view.maxX ? 0 : item.midX - view.midX,
+                         dy: item.maxY > view.minY && item.minY < view.maxY ? 0 : item.midY - view.midY)
+            }
+        }
+        Apps.wait(timeout: 0.5, interval: 0.03) { inView() != nil }
+        guard let p = inView() else {
+            throw MacCtlError(ErrorCode.actionFailed, "the element is scrolled out of view and did not come into it; scroll to it first")
+        }
+        return p
     }
 
     /// A press through accessibility is the one that may do nothing and say it did.
@@ -1178,6 +1209,21 @@ enum Act {
         try Cua.checkCancellation()
         Input.preservingPointer { Input.toProcess(c.pid, window: target?.id, wheel) }
         return StepResult(action: "scroll", route: .pid)
+    }
+
+    /// Moves what shows in a scroll area by so many points, through its bars: no event, and in any window. False when
+    /// it has none to move.
+    static func move(_ area: AXUIElement, dx: Double, dy: Double) -> Bool {
+        guard let shown = AXH.frame(area) else { return false }
+        let content = AXH.children(area).compactMap(AXH.frame).max { ($0.width * $0.height) < ($1.width * $1.height) }
+        var moved = false
+        for (delta, bar, visible, total) in [(dy, kAXVerticalScrollBarAttribute, shown.height, content?.height ?? 0), (dx, kAXHorizontalScrollBarAttribute, shown.width, content?.width ?? 0)] where delta != 0 {
+            guard let el = AXH.element(AXH.get(area, bar)), AXH.isSettable(el, kAXValueAttribute),
+                  let current = (AXH.get(el, kAXValueAttribute) as? NSNumber)?.doubleValue, total > visible + 1 else { continue }
+            let next = max(0, min(1, current + delta / Double(total - visible)))
+            if next == current || AXH.set(el, kAXValueAttribute, NSNumber(value: next)) == .success { moved = true }
+        }
+        return moved
     }
 
     static func ancestor(_ el: AXUIElement, role: String, maxUp: Int = 8) -> AXUIElement? {
