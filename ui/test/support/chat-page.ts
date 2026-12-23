@@ -11,12 +11,14 @@ import { withWindowAsks } from './window.ts'
  * The chat as the app runs it (support/chat-view.ts: the real view over the real store), in a page, over a base the
  * test holds: conversations with what was said in them, given a page at a time as the server gives them
  * (server/src/api/http.ts). The thread has heights here (support/dom.ts lays nothing out), so where she is in it can be
- * measured: a row is as tall as its words are long, one under another, seen through a window VIEW pixels high.
+ * measured: a row is as tall as its words are long, one under another, seen through a window VIEW pixels high, less what
+ * stands over it (the way back, another conversation at work), LINE pixels each.
  */
 
 export const AGENT = { id: 'agt_faro', name: 'Faro', role: 'main', glyph: 'lighthouse', color: '', tagline: '', persona: '', provider: 'local', model: 'synthetic', reasoning: 'auto', tools: [], notes: '' }
 /** How much of the thread is seen at once. */
 export const VIEW = 700
+export const LINE = 44
 
 export interface Said {
   id: string; seq: number; role: 'user' | 'assistant' | 'tool'; content: string; createdAt: string
@@ -95,6 +97,11 @@ function laid(thread: FakeElement) {
   tops.set(thread, now)
   return now
 }
+/** Where the thread begins, under what stands over it. */
+const begins = (thread: FakeElement) => {
+  const over = thread.parentElement?.previousSibling
+  return over instanceof FakeElement && over.matches('.chat-top') ? LINE * over.children.length : 0
+}
 const own = new WeakMap<FakeElement, number>()
 function asInABrowser(el: FakeElement) {
   /** Never past its end, also when what is in it gets shorter. */
@@ -111,22 +118,26 @@ function asInABrowser(el: FakeElement) {
       },
     },
     offsetHeight: { configurable: true, get: () => (el.matches('.thread-in') ? laid(el.closest('.thread')!).all : 0) },
-    clientHeight: { configurable: true, get: () => (el.matches('.thread') ? VIEW : 0) },
-    scrollHeight: { configurable: true, get: () => (el.matches('.thread') ? Math.max(VIEW, laid(el).all + (parseFloat(el.querySelector('.thread-tail')?.style.height ?? '0') || 0)) : 0) },
+    clientHeight: { configurable: true, get: () => (el.matches('.thread') ? VIEW - begins(el) : 0) },
+    scrollHeight: { configurable: true, get: () => (el.matches('.thread') ? Math.max(VIEW - begins(el), laid(el).all + (parseFloat(el.querySelector('.thread-tail')?.style.height ?? '0') || 0)) : 0) },
   })
   return el
 }
 ;(FakeElement.prototype as any).scrollTo = function (this: FakeElement, o: { top: number }) { this.scrollTop = o.top }
 ;(FakeElement.prototype as any).scrollIntoView = () => {}
+/** What moved by itself, and from where. */
+const glides: string[] = []
+;(FakeElement.prototype as any).animate = (frames: { translate: string[] }) => void glides.push(frames.translate[0]!)
 // The birds over the chat are not drawn: nothing here has a sky.
 ;(FakeElement.prototype as any).getClientRects = () => []
 FakeElement.prototype.getBoundingClientRect = function (this: FakeElement) {
   const box = (top: number, height: number) => ({ left: 0, top, width: 600, height, x: 0, y: top, right: 600, bottom: top + height })
   const thread = this.closest('.thread')
   if (!thread) return box(this.box.top, this.box.height)
-  if (thread === this) return box(0, VIEW)
+  const top = begins(thread)
+  if (thread === this) return box(top, VIEW - top)
   const row = this.closest('.row')
-  return row ? box(laid(thread).at.get(row)! - thread.scrollTop, heightOf(row)) : box(-thread.scrollTop, 0)
+  return row ? box(top + laid(thread).at.get(row)! - thread.scrollTop, heightOf(row)) : box(top - thread.scrollTop, 0)
 }
 
 /** What is watched for coming near (chat/Edge.tsx): the test says when she does. */
@@ -267,6 +278,7 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
     connect() {}, close() {}, send() {}, watch() {}, watchComputer() {}, wake() {}, holdMedia: async () => '', releaseMedia() {}, mediaBlob: () => undefined,
   }
   stored.clear()
+  glides.length = 0
   view.detachClient()
   view.setState({ agents: [AGENT], ready: true })
   view.attachClient(client)
@@ -314,8 +326,10 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
     /** The last thing in it. */
     last: () => words($$('.thread .row').at(-1)),
     says: (what: string) => words(thread()).includes(what),
-    /** Where a message is on screen: how far under the top of the thread, none when it is not drawn. */
-    at: (id: string) => row(id)?.getBoundingClientRect().top,
+    /** Where a message is: how far under the top of the thread, none when it is not drawn. And how high on the screen. */
+    at: (id: string) => { const top = row(id)?.getBoundingClientRect().top; return top === undefined ? undefined : top - thread().getBoundingClientRect().top },
+    high: (id: string) => row(id)!.getBoundingClientRect().top,
+    glides,
     lit: () => $$('[data-moment]').map((r) => `${r.getAttribute('data-moment')} ${r.getAttribute('data-row')}`),
     marked: () => ((globalThis as any).CSS.highlights.get('faro-found')?.ranges ?? []).map((r: { text: string }) => r.text),
     atEnd: () => { const el = thread() as any; return el.scrollHeight - el.scrollTop - el.clientHeight },

@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { atEndOf, leaving, without, writingIn, type Place, type Trail } from '../src/chat/trail.ts'
-import { exchange, openChat, VIEW, type Talk } from './support/chat-page.ts'
+import { AGENT, exchange, LINE, openChat, VIEW, type Talk } from './support/chat-page.ts'
 import { settle } from './support/dom.ts'
+import { until } from '../../server/test/support/wait.ts'
 
 /*
  * Going from one conversation to another, to the very moment something was said, and back to where she was
@@ -29,7 +30,7 @@ test('a search leads to the very message, however long ago it was: her words mar
   assert.deepEqual(c.marked(), ['Kinosaki'])
   assert.equal(c.at('v_300'), 80, 'under its date, near the top')
   const day = c.$$('.thread-day').map((d) => d.getBoundingClientRect().top)
-  assert.ok(day.includes(40), 'when it was said, right over it')
+  assert.ok(day.includes(c.high('v_300') - 40), 'when it was said, right over it')
   assert.equal(c.rows().length, 120, 'the stretch around it, not the months in between')
   // Back: to the end of «Faro», where she was.
   await c.press(c.$('.way button'))
@@ -213,6 +214,35 @@ test('what did not come as she reads back is asked for again by itself, and noth
   await c.near('first')
   assert.deepEqual([asked(), c.rows()[0], c.at('v_300'), c.$$('.thread-edge.reading').length], [2, 'v_121', 80, 0])
   assert.equal(c.says('Load failed'), false)
+})
+
+test('another conversation that starts to work, or ends, says so over the thread and moves nothing she is reading', async (t) => {
+  const c = await openChat(t, [faro(80), viaje(), cena])
+  /** What is in sight, and how high. */
+  const seen = () => c.rows().map((id) => [id, c.high(id)] as const).filter(([, top]) => top > 2 * LINE && top < VIEW)
+  const around = async (id: string, look: () => void) => {
+    for (const [type, lines] of [['run.started', 1], ['run.finished', 0]] as const) {
+      await c.hears({ type, conversationId: id, agentId: AGENT.id })
+      await until(() => c.$$('.elsewhere').length === lines)
+      await settle(10)
+      look()
+    }
+  }
+  const stays = async (where: string) => {
+    const was = seen()
+    assert.ok(was.length > 2)
+    await around('cnv_cena', () => assert.deepEqual(seen(), was, where))
+  }
+  await stays('at the end')
+  await c.scroll(-900)
+  await stays('reading further up')
+  await c.go('cnv_viaje', 'v_300')
+  await stays('at the moment she went to')
+  assert.deepEqual(c.glides, [], 'nothing had to move')
+  // One too short to scroll cannot make up for it: it goes to its new place gliding, and back.
+  await c.go('cnv_cena')
+  await around('cnv_viaje', () => undefined)
+  assert.deepEqual(c.glides, [`0 ${-LINE}px`, `0 ${LINE}px`])
 })
 
 test('a name it gets on another screen is the one at the top, and on the way back to it', async (t) => {
