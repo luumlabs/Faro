@@ -192,11 +192,11 @@ export function publicMessage(m: Message) {
     const sources: ResearchSource[] = []
     // All jobs publish to a single tool message. The ordinary search limit
     // would drop verified pages from the last jobs in a larger group.
-    const maxSources = m.toolName === 'parallel_work' ? HELPER_PAGE_BUDGET : m.toolName === 'web_fetch' ? PAGE_BATCH_LIMIT : 10
+    const maxSources = m.toolName === 'parallel_work' ? HELPER_PAGE_BUDGET : m.toolName === 'web_fetch' ? PAGE_BATCH_LIMIT : 20
     for (const item of meta.researchSources) {
       if (!item || typeof item.url !== 'string' || typeof item.title !== 'string' || !allowed.has(item.url)) continue
       if (sources.length >= maxSources) break
-      sources.push({ url: item.url, title: item.title.slice(0, 200) })
+      sources.push({ url: item.url, title: item.title.slice(0, 200), ...(item.listing === true ? { listing: true } : {}) })
     }
     out.researchSources = sources
   }

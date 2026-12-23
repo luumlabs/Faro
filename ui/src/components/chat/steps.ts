@@ -1180,6 +1180,8 @@ export function turnSources(messages: Message[]): Source[] {
   const videos: Source[] = []
   const read: Source[] = []
   const found: Source[] = []
+  /** What a search named and nobody opened. */
+  const listed: Source[] = []
   const comments: Source[] = []
   for (const m of messages) {
     if (m.role !== 'tool' || !m.toolCallId) continue
@@ -1233,10 +1235,10 @@ export function turnSources(messages: Message[]): Source[] {
         if (passages.length) verifiedPages.push(...local)
         if (name === 'web_search' && m.researchSources !== undefined) {
           hasResearchReceipt = true
-          for (const source of m.researchSources) {
-            if (!passages.some(s => s.url === source.url) && hostOf(source.url)) {
-              verifiedPages.push({ ...source, research: true, from: m.id })
-            }
+          for (const { url, title, listing } of m.researchSources) {
+            if (passages.some(s => s.url === url) || !hostOf(url)) continue
+            if (listing) listed.push({ url, title, from: m.id })
+            else verifiedPages.push({ url, title, research: true, from: m.id })
           }
           continue
         }
@@ -1248,7 +1250,8 @@ export function turnSources(messages: Message[]): Source[] {
     }
   }
   const seen = new Set<string>()
-  const ordinary = hasResearchReceipt ? [...fetchedPages, ...verifiedPages, ...read] : read.length ? read : found.slice(0, found.some(s => s.section) ? 5 : 4)
+  const opened = [...fetchedPages, ...verifiedPages, ...read]
+  const ordinary = hasResearchReceipt ? (opened.length || comments.length ? opened : listed.slice(0, 4)) : read.length ? read : found.slice(0, found.some(s => s.section) ? 5 : 4)
   const others = ordinary.filter(s => !comments.some(c => c.url === s.url))
   return [...comments.slice(0, 1), ...others.slice(0, 1), ...videos.slice(0, 1), ...comments.slice(1), ...others.slice(1), ...videos.slice(1)].filter((s) => {
     const key = s.section ? s.url : cleanUrl(s.url).replace(/\/$/, '')

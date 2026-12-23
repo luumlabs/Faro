@@ -135,6 +135,18 @@ test('a structured research receipt shows each verified page, including two from
   ])
 })
 
+test('three searches and two readings leave the pages that were read, not everything the searches named', () => {
+  const call = said([{ name: 'web_search' }, { name: 'web_search' }, { name: 'web_search' }, { name: 'web_fetch' }])
+  const row = (n: number, listing?: true) => ({ url: `https://site${n}.example/report`, title: 'Report ' + n, ...(listing ? { listing } : {}) })
+  const search = (i: number, rows: ReturnType<typeof row>[]) => ({ ...result(call, i, 'Reddit: ningún hilo sobre esto.'), researchSources: rows })
+  const named = [search(0, [row(1, true), row(2, true)]), search(1, [row(3), row(4, true)]), search(2, [row(5, true), row(6, true), row(7, true)])]
+  const read = { ...result(call, 3, '# Report 5\nhttps://site5.example/report\n\nText'), researchSources: [row(5)] }
+  assert.deepEqual(sourcesOf([call, ...named, read]).map(s => s.site), ['site5.example', 'site3.example'])
+  // Nobody opened anything: what the search named first is better than nothing, and it does not say it was read.
+  const only = sourcesOf([call, named[0]!, search(1, []), named[2]!])
+  assert.deepEqual(only.map(s => [s.site, s.research]), [1, 2, 5, 6].map(n => [`site${n}.example`, undefined]))
+})
+
 test('an empty research receipt keeps documented manual readings and a separate fetched page', () => {
   const call = said([{ name: 'web_search' }, { name: 'web_fetch' }])
   const base = 'https://docs.swift.org/6.4/documentation/the-swift-programming-language/concurrency'

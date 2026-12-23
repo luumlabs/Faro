@@ -46,10 +46,12 @@ export function linkRole(c: LinkFacts): LinkRole {
   return 'link'
 }
 
-/** A page whose text was actually used in a search result. */
+/** A page that a step of the research read, or only found. */
 export interface ResearchSource {
   url: string
   title: string
+  /** Nobody opened it: what is known of it is what the index said. */
+  listing?: true
 }
 
 /** A section that the base matched to a public manual and a stored search result. */
