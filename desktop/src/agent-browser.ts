@@ -528,6 +528,8 @@ interface Session extends PageState {
   reopened?: { url: string; byPage: boolean }
   /** The highest ref number this window has used: the next page's refs continue from it, never repeat. */
   refN: number
+  /** How many inputs of the agent's its pages were sent: a step that failed with none more did nothing there. */
+  acted: number
   documentVersion?: number
   documentSession?: string
   /** Committed main-frame navigations in front, a pop-up coming or going included (control changes do not count, unlike `documentVersion`). */
@@ -741,11 +743,15 @@ export class AgentBrowser {
       if (msg.type === 'input') return this.input(String(msg.sessionKey), msg.events, msg)
       if (msg.type === 'viewport') return this.viewport(String(msg.sessionKey), clampViewport(msg.width, msg.height), msg)
       if (!msg.id) return
+      const s = this.sessions.get(String(msg.params?.sessionKey))
+      const acted = s?.acted
       try {
         const result = await this.handle(String(msg.op), msg.params ?? {})
         ws.send(JSON.stringify({ id: msg.id, result }))
       } catch (e: any) {
-        ws.send(JSON.stringify({ id: msg.id, error: e?.message ?? String(e) }))
+        // `untouched`: it gave up before anything of it reached the page (its element covered, gone, switched off), so
+        // the server does not take it for a step that may have done its work.
+        ws.send(JSON.stringify({ id: msg.id, error: e?.message ?? String(e), ...(s?.acted === acted ? { untouched: true } : {}) }))
       }
     })
     ws.on('close', () => {
@@ -975,6 +981,7 @@ export class AgentBrowser {
       // Her stop, or her taking the page: not one character more.
       if (this.typeStopped(key, startedAt) || this.sessions.get(key) !== s || s.control !== 'agent') throw new Error(tx('agentBrowser.typingStopped', { i, n: chars.length }))
       if (i % 8 === 0) this.assertDocument(wc, expectedDocumentId)
+      this.sent(s)
       const ch = chars[i]!
       if (ch === '\n') {
         // A line break is never Enter (a chat would send what is written so far): it goes in as text, where the field
@@ -1041,7 +1048,7 @@ export class AgentBrowser {
       paintWhenInitiallyHidden: true,
       webPreferences: { session: harden(partition), ...AgentBrowser.PAGE },
     })
-    s = { ...AgentBrowser.blank(win), partition, control: 'agent', watched: false, lastUsed: Date.now(), refN: 0, drive: false, editAt: 0, gate: new FrameGate(), frames: new FrameBook(), drag: { on: false }, input: new Bucket() }
+    s = { ...AgentBrowser.blank(win), partition, control: 'agent', watched: false, lastUsed: Date.now(), refN: 0, acted: 0, drive: false, editAt: 0, gate: new FrameGate(), frames: new FrameBook(), drag: { on: false }, input: new Bucket() }
     const created = s
     created.collaboration = this.collaborationLeases.get(key)
     this.wire(key, created, win)
@@ -2377,6 +2384,19 @@ export class AgentBrowser {
     return (await frame.executeJavaScript(code)) as T
   }
 
+  /** An input of the agent's goes to a page of this window (Session.acted): from here on, a step that fails may have done its work. */
+  private sent(s: Session, n = 1) {
+    s.acted += n
+  }
+
+  /** A script that presses or writes in a page: an input too, unless its answer says that it did nothing (`did`). */
+  private async write<T>(s: Session, frame: WebFrameMain, code: string, did: (r: T) => boolean): Promise<T> {
+    this.sent(s)
+    const r = await this.exec<T>(frame, code)
+    if (!did(r)) this.sent(s, -1)
+    return r
+  }
+
   /**
    * The outline of the page and its frames (`fN:` refs), numbering refs after the ones this window already used. A
    * `peek` numbers and names nothing.
@@ -3035,6 +3055,7 @@ export class AgentBrowser {
         let trusted = false
         if (top) {
           // A real click (trusted input), so pages that ignore script clicks still react.
+          this.sent(s)
           await this.press(wc, top, { button, count, modifiers, routed: this.apart(t.frame) })
           trusted = !framed || (await this.pressSeen(t.frame, watch))
         }
@@ -3044,7 +3065,7 @@ export class AgentBrowser {
           const how = count > 1 ? 'dblclick' : button === 'right' ? 'contextmenu' : 'click'
           assertExpectedDomain(wc.getURL(), p.expectedDomain)
           this.assertDocument(wc, p.expectedDocumentId)
-          const ok = await this.exec<boolean>(t.frame, pageScript(jsClick, { ref: t.ref, how }))
+          const ok = await this.write<boolean>(s, t.frame, pageScript(jsClick, { ref: t.ref, how }), Boolean)
           if (!ok) throw this.gone(s, t.ref)
         }
         await this.settleFront(s)
@@ -3089,6 +3110,7 @@ export class AgentBrowser {
         const pressed = await at()
         assertExpectedDomain(wc.getURL(), p.expectedDomain)
         this.assertDocument(wc, p.expectedDocumentId)
+        this.sent(s)
         await this.press(wc, pressed, { button, count, routed: !!pressed.d?.framed && this.frames(wc).some((f) => this.apart(f)) })
         await this.settleFront(s)
         return { ...this.here(s), under: String(pressed.d?.under ?? '') }
@@ -3235,7 +3257,7 @@ export class AgentBrowser {
         const applyControlled = async () => {
           if (this.typeStopped(String(p.sessionKey), startedAt)) throw new Error(tx('agentBrowser.typingStopped', { i: 0, n: Array.from(text).length }))
           this.assertDocument(wc, p.expectedDocumentId)
-          const result = await this.exec<string>(t.frame, pageScript(setValue, { ref: t.ref, text, append }))
+          const result = await this.write<string>(s, t.frame, pageScript(setValue, { ref: t.ref, text, append }), (r) => r !== 'missing')
           if (result === 'missing') throw this.gone(s, t.ref)
         }
         let typed = false
@@ -3286,6 +3308,7 @@ export class AgentBrowser {
           if (this.typeStopped(String(p.sessionKey), startedAt)) throw new Error(tx('agentBrowser.typingStopped', { i: Array.from(text).length, n: Array.from(text).length }))
           this.assertDocument(wc, p.expectedDocumentId)
           assertExpectedDomain(wc.getURL(), p.expectedDomain)
+          this.sent(s)
           wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
           wc.sendInputEvent({ type: 'char', keyCode: '\r' })
           wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
@@ -3301,7 +3324,8 @@ export class AgentBrowser {
         if (pointer) await this.pointCursor(s, t.frame, Number(pointer.x), Number(pointer.y), false)
         assertExpectedDomain(wc.getURL(), p.expectedDomain)
         this.assertDocument(wc, p.expectedDocumentId)
-        const r = await this.exec<any>(
+        const r = await this.write<any>(
+          s,
           t.frame,
           pageScript(
             (L, a: { ref: string; option: string }) => {
@@ -3320,6 +3344,7 @@ export class AgentBrowser {
             },
             { ref: t.ref, option: String(p.option ?? '') },
           ),
+          (r) => !r?.e,
         )
         if (r?.e === 'missing') throw this.gone(s, t.ref)
         if (r?.e === 'notselect') throw new Error('No es una lista desplegable nativa: ábrela con un clic y elige la opción con otro clic')
@@ -3370,6 +3395,7 @@ export class AgentBrowser {
             if (!r?.result?.objectId) throw new Error('El campo de archivo desapareció; vuelve a leer la página')
             this.assertDocument(wc, p.expectedDocumentId)
             assertExpectedDomain(wc.getURL(), p.expectedDomain)
+            this.sent(s)
             await dbg.sendCommand('DOM.setFileInputFiles', { objectId: r.result.objectId, files })
           }
         } finally {
@@ -3406,11 +3432,13 @@ export class AgentBrowser {
         // Before the write: a picture being taken right now must not go out with her card in it.
         const card = p.kind === 'card' && !s.cardOnPage
         if (card) s.cardOnPage = true
-        const result = await this.exec<string>(
+        const result = await this.write<string>(
+          s,
           t.frame,
           `(() => { const host = location.hostname.replace(/^www\\./, '').toLowerCase(); const ok = ${rule.exact} ? ${JSON.stringify(rule.allowed)}.includes(host) : ${JSON.stringify(rule.allowed)}.some((d) => host === d || host.endsWith('.' + d));
             if (!ok || (${!ALLOW_LOCAL} && location.protocol !== 'https:')) return 'origin';
             return ${pageScript(writeSecret, { ref: t.ref, value: String(p.value ?? '') })} })()`,
+          (r) => r === 'ok',
         )
         // The write can put another window in front before it returns (a field whose `oninput` opens a pop-up, or
         // closes one): what is known of the secret belongs to the window that got it, found again here, and not to
@@ -3459,6 +3487,7 @@ export class AgentBrowser {
         const from = command ? new Map([wc.mainFrame, focusedFrame].map((frame) => [frame, frame.url])) : undefined
         const document = from ? this.where(wc) : undefined
         s.keyRoute = undefined
+        this.sent(s)
         for (let i = 0; i < times; i++) {
           wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers })
           if (!modifiers.some((m) => m !== 'shift')) {

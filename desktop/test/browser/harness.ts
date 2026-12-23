@@ -7,7 +7,7 @@ import { NEW_TABS_A_MINUTE, POPUPS_A_MINUTE } from '../../src/agent-popup'
 import { clickProbe, findText, pageScript, pointProbe } from '../../src/agent-page'
 import { focusProbe } from '../../src/remote-input'
 import { CertificateAsks } from '../../src/client-certificate'
-import { BrowserBridge } from '../../../server/src/services/bridge'
+import { BrowserBridge, Untouched } from '../../../server/src/services/bridge'
 import { browserTools } from '../../../server/src/tools/browser'
 import { urlOrigin } from '../../../server/src/tools/provenance'
 import { fillMedia } from '../../../server/src/tools/visual-media'
@@ -1788,6 +1788,27 @@ async function main() {
       const r = await tool('browser_click', { ref: ref(s, /button "Suscribirme"/), efecto: 'enviar', para_que: 'suscribirse' })
       expect(!r.startsWith('Error'), r)
       expect(/Suscrito lupe@ejemplo\.test \(real\)/.test(await text()), await text())
+    })
+    await scenario('un paso que falla dice si llegó a tocar la página: tapado, apagado, ido, otra página o sin esa opción, no; escrito y borrado por ella, sí', async () => {
+      const { documentId } = await open(`${H}/`)
+      const run = (js: string) => front().webContents.executeJavaScript(`${js}; void 0`)
+      await run(`document.body.innerHTML = '<button>Enviar</button><button disabled>Apagado</button><button>Ido</button><select aria-label="Talla"><option>S</option></select><p style="margin-top:40vh"><input aria-label="Terco" oninput="this.value = &quot;&quot;"></p><div style="position:fixed;inset:0 60% 80% 0;background:#fff">Usamos cookies</div>'`)
+      const s = await snap()
+      await run(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Ido').remove()`)
+      const steps: [what: string, op: string, params: Record<string, unknown>, touched: boolean][] = [
+        ['tapado', 'click', { ref: ref(s, /"Enviar"/) }, false],
+        ['apagado', 'click', { ref: ref(s, /"Apagado"/) }, false],
+        ['ido', 'click', { ref: ref(s, /"Ido"/) }, false],
+        ['otra página', 'key', { key: 'Enter', expectedDocumentId: `${documentId}x` }, false],
+        ['sin esa opción', 'select', { ref: ref(s, /"Talla"/), option: 'XL' }, false],
+        ['escrito y borrado', 'type', { ref: ref(s, /"Terco"/), text: 'hola' }, true],
+      ]
+      const wrong: string[] = []
+      for (const [what, op, params, touched] of steps) {
+        const failed = await call(op, params).then(() => undefined, (e) => e)
+        if (!failed || failed instanceof Untouched === touched) wrong.push(`${what}: ${failed?.message ?? 'no falló'}`)
+      }
+      expect(!wrong.length, wrong.join(' · '))
     })
     await scenario('un aviso de cookies tapa el botón: se dice qué lo tapa', async () => {
       await open(`${H}/covered`)

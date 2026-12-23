@@ -131,8 +131,10 @@ export interface CallOptions {
   unseen?: boolean
 }
 
+/** An operation that ended before anything of it reached the page: nothing was pressed, written or sent. */
+export class Untouched extends Error {}
 /** An agent's operation turned away here because of her hands on the window, in the sentence the agent reads. */
-export class ControlRefusal extends Error {}
+export class ControlRefusal extends Untouched {}
 
 /** An agent's operations on the page: the ones that wait while she holds a window she took (the desktop's op names). */
 const AGENT_OPS = new Set(['open', 'reload', 'snapshot', 'describe', 'focused', 'text', 'click', 'describeAt', 'clickAt', 'wait', 'find', 'hover', 'type', 'select', 'upload', 'fill', 'key', 'scroll', 'back', 'screenshot'])
@@ -673,7 +675,7 @@ export class BrowserBridge {
       if (!p) return
       clearTimeout(p.timer)
       this.pending.delete(msg.id)
-      if (msg.error) p.reject(new Error(msg.error))
+      if (msg.error) p.reject(msg.untouched ? new Untouched(msg.error) : new Error(msg.error))
       else p.resolve(msg.result)
     })
     socket.on('close', () => {
@@ -712,7 +714,7 @@ export class BrowserBridge {
       params = { ...plain, ...(collaboration ? { collaboration } : {}) }
     } catch (error) { return Promise.reject(error) }
     if (!this.connected) {
-      return Promise.reject(new Error('El navegador interno no está disponible: abre la app Faro en tu Mac.'))
+      return Promise.reject(new Untouched('El navegador interno no está disponible: abre la app Faro en tu Mac.'))
     }
     // The agent's own page operations (never the handoff's quiet readings, which run while she holds the window).
     const key = params.sessionKey
@@ -734,7 +736,7 @@ export class BrowserBridge {
   }
 
   private send<T>(op: string, params: Record<string, unknown>, timeoutMs: number): Promise<T> {
-    if (!this.connected) return Promise.reject(new Error('El navegador interno se desconectó'))
+    if (!this.connected) return Promise.reject(new Untouched('El navegador interno se desconectó'))
     const requestId = id('brq')
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {

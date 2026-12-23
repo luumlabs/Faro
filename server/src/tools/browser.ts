@@ -25,9 +25,9 @@ import { checkOutboundUrl, codeHost, knownSite, nameFitsEnding, personGave, reme
 import { autoMode, channelCode, checkHandoff, CODE_REFUSED, givenSecret, HANDOFF_MOTIVO, HIDDEN, secretMayBeTyped, showsMoney } from './whole-mac.ts'
 import { assertNotMasked, asTyped, CURSOR, cursorLost, noteTyped, rememberMasked, startsOver, typedByAgent, typedSoFar } from './masked-secrets.ts'
 import { codeIsFrom, codeJustWritten, codeSent, herCodeIn, isMoneyCode, noteCodeWritten, noteHerCodes, webChannel } from './her-codes.ts'
-import { guardBatchStep } from '../agents/step-guards.ts'
+import { changesOutside, declaredEffect, guardBatchStep } from '../agents/step-guards.ts'
 import { clearHandoffNotices, handoffThread } from '../services/handoff.ts'
-import { ControlRefusal } from '../services/bridge.ts'
+import { ControlRefusal, Untouched } from '../services/bridge.ts'
 import { language, say } from '../i18n/index.ts'
 import { awaitAutomaticChallenge, requireVerification, verificationAction, clearVerification, verificationNote, verificationBlocked, beginVerification, finishVerification, observeVerification, requireVerificationHandoff, retryRejectedVerification, verificationRejection, verificationRejectionNote, VerificationRejected } from '../services/browser-verification.ts'
 import { knownChallengeMark } from '../../../shared/verification-providers.ts'
@@ -1164,11 +1164,29 @@ async function keyVerification(ctx: ToolContext, key: string, consume = false) {
 }
 
 /**
- * Single use: a pay step that relied on an authorization (a click, Enter in a field, a key) spends it, so a second
- * «pagar» needs a new one (asked, or within her limits). Counted in her budgets from now on.
+ * What presses, writes or sends in the page goes through here. From then on its work may be done, whatever comes back
+ * (a timeout, a window that closed), unless the desktop gave up before touching the page (ToolContext.step).
  */
-async function spendAuthorization(ctx: ToolContext, domain: string | undefined) {
-  if (ctx.action?.category !== 'payments' || ctx.action.tier >= 2) return
+async function act<T = Stepped>(ctx: ToolContext, op: 'click' | 'clickAt' | 'type' | 'key' | 'select' | 'upload' | 'fill', params: Record<string, unknown>, timeoutMs?: number): Promise<T> {
+  ctx.signal?.throwIfAborted()
+  const step = (ctx.step ??= {})
+  const before = step.reached
+  step.reached = true
+  try {
+    return await ctx.app.bridge.call<T>(op, { sessionKey: ctx.conversationId, ...params }, { signal: ctx.signal, timeoutMs })
+  } catch (e) {
+    if (e instanceof Untouched) step.reached = before
+    throw e
+  }
+}
+
+/**
+ * Single use: a pay step that relied on an authorization (a click, Enter in a field, a key) spends it, so a second
+ * «pagar» needs a new one (asked, or within her limits). Counted in her budgets from now on. Where nothing was pressed
+ * after all, it is still good.
+ */
+async function paying<T>(ctx: ToolContext, domain: string | undefined, press: () => Promise<T>): Promise<T> {
+  if (ctx.action?.category !== 'payments' || ctx.action.tier >= 2) return press()
   const initial = ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, domain, ctx)
   if (!initial || initial.id !== ctx.action.paymentAuthorization) throw new ToolError('El permiso de ese pago ya no está vigente. No se envió el pago.')
   await assertTotalShown(ctx, initial, domain)
@@ -1176,9 +1194,19 @@ async function spendAuthorization(ctx: ToolContext, domain: string | undefined) 
   if (ctx.signal.aborted || !auth || auth.id !== initial.id) throw new ToolError('El permiso del pago cambió. No se envió el pago.')
   // Consume BEFORE dispatch: a timeout/disconnect may mean the charge succeeded. Never replay that lease.
   ctx.app.vault.mark(auth.id, 'submitted')
-  // What was paid and where rides with the row, so «He hecho» says it in whatever language she reads (services/today.ts).
-  const paid = { ledgerId: auth.id, status: 'submitted', amountCents: auth.amountCents, currency: auth.currency, merchant: auth.merchant, domain: auth.domain, conversationId: ctx.conversationId }
-  ctx.app.activity.add(ctx.agent.id, 'payment', say('browserTools.pagoTofixedCurrencyEn', { toFixed: (auth.amountCents / 100).toFixed(2), currency: auth.currency, merchant: auth.merchant }), paid)
+  const untouched = () => ctx.step?.reached === false
+  try {
+    return await press()
+  } catch (e: any) {
+    throw untouched() && !ctx.signal.aborted ? new ToolError(`${e?.message ?? e} No se pagó nada: la autorización de este pago sigue valiendo.`) : e
+  } finally {
+    if (untouched()) ctx.app.vault.mark(auth.id, auth.status)
+    else {
+      // What was paid and where rides with the row, so «He hecho» says it in whatever language she reads (services/today.ts).
+      const paid = { ledgerId: auth.id, status: 'submitted', amountCents: auth.amountCents, currency: auth.currency, merchant: auth.merchant, domain: auth.domain, conversationId: ctx.conversationId }
+      ctx.app.activity.add(ctx.agent.id, 'payment', say('browserTools.pagoTofixedCurrencyEn', { toFixed: (auth.amountCents / 100).toFixed(2), currency: auth.currency, merchant: auth.merchant }), paid)
+    }
+  }
 }
 
 const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: Effect; para_que: string; double?: boolean; button?: 'left' | 'right' }>({
@@ -1210,20 +1238,18 @@ const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: 
       const described = await ctx.app.bridge.call<Described>('describeAt', { sessionKey: ctx.conversationId, ...at }, { signal: ctx.signal })
       const verificationDocumentId = await requireVerification(ctx, described, true)
       ctx.app.collaboration?.requireConnectionControl(ctx, described)
-      await spendAuthorization(ctx, here)
       clickedOn(ctx, url)
-      const r = await ctx.app.bridge.call<{ url: string; title: string; under?: string }>('clickAt', { sessionKey: ctx.conversationId, ...at, count, button, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }, { signal: ctx.signal })
+      const r = await paying(ctx, here, () => act<{ url: string; title: string; under?: string }>(ctx, 'clickAt', { ...at, count, button, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }))
       return afterAction(ctx, r, 'tras el clic', { suffix: underNote(ctx, r) })
     }
     const before = await describeRef(ctx, a.ref)
     const domain = domainOf(before.url)
     if (ctx.action?.domain && domain !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a leerla')
-    if (before.file) return { content: `Ese botón abre el selector de archivos del sistema, que no puedo usar. Usa browser_upload con ${a.ref} y la ruta de los archivos.` }
+    if (before.file) throw new ToolError(`Ese botón abre el selector de archivos del sistema, que no puedo usar. Usa browser_upload con ${a.ref} y la ruta de los archivos.`)
     const verificationDocumentId = await requireVerification(ctx, before, true)
     ctx.app.collaboration?.requireConnectionControl(ctx, before)
-    await spendAuthorization(ctx, domain)
     clickedOn(ctx, before.url)
-    const r = await ctx.app.bridge.call<{ url: string; title: string; trusted?: boolean; marked?: 'disabled' | 'readonly' }>('click', { sessionKey: ctx.conversationId, ref: checkRef(a.ref), count, button, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }, { signal: ctx.signal })
+    const r = await paying(ctx, domain, () => act<{ url: string; title: string; trusted?: boolean; marked?: 'disabled' | 'readonly' }>(ctx, 'click', { ref: checkRef(a.ref), count, button, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }))
     return afterAction(ctx, r, 'tras el clic', { suffix: scriptedNote(r) + markedNote(r, 'click') })
   },
 })
@@ -1242,11 +1268,11 @@ async function typeSecret(ctx: ToolContext, d: Described, ref: unknown, text: st
   if (ctx.action?.domain && domain !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; no escribo la contraseña aquí')
   // The site the code is written on (the desktop checks it is still this one) is the one judged, whatever page the field was read on.
   if (channel) await assertCodePlace(ctx, url, text, effect)
-  await ctx.app.bridge.call('fill', { sessionKey: ctx.conversationId, ref: checkRef(ref), value: text, expectedDomain: domain, kind: 'login' }, { signal: ctx.signal })
+  await act(ctx, 'fill', { ref: checkRef(ref), value: text, expectedDomain: domain, kind: 'login' })
   // Written and not sent: what sends it next is looked at as this step was (assertCodeSend).
   if (channel && !submit) noteCodeWritten(ctx.conversationId, domain)
   const at = submit
-    ? await ctx.app.bridge.call<{ url: string; title: string }>('key', { sessionKey: ctx.conversationId, key: 'Enter' }, { signal: ctx.signal })
+    ? await act<{ url: string; title: string }>(ctx, 'key', { key: 'Enter' })
     : await ctx.app.bridge.call<{ url: string; title: string }>('location', { sessionKey: ctx.conversationId })
   return { at, channel }
 }
@@ -1263,7 +1289,7 @@ async function typeText(ctx: ToolContext, d: Described, p: { ref: string; text: 
   // Stopped already (a step's last round trip ended just as she pressed Stop): an abort listener added now never fires.
   ctx.signal?.throwIfAborted()
   ctx.signal?.addEventListener('abort', stop, { once: true })
-  const r = await ctx.app.bridge.call<Stepped>('type', { sessionKey: ctx.conversationId, ...p }, { signal: ctx.signal, timeoutMs: 45_000 + Array.from(p.text).length * 40 }).finally(() => ctx.signal?.removeEventListener('abort', stop))
+  const r = await act(ctx, 'type', p, 45_000 + Array.from(p.text).length * 40).finally(() => ctx.signal?.removeEventListener('abort', stop))
   noteTyped(ctx.conversationId, place, typedAt(p.append) + asTyped(p.text))
   // Typed, and the field does not show it as expected (a chat may have taken part of it, a field may have read an
   // amount or a date its own way): not written again, so it never goes twice; the steps after it wait for a new
@@ -1284,7 +1310,7 @@ async function pressKey(ctx: ToolContext, p: { key: string; repeat?: number; exp
   if (typed === CURSOR.lost) cursorLost(ctx.conversationId)
   const place = typed && typed !== CURSOR.lost ? typingPlace(await currentUrl(ctx).catch(() => undefined)) : undefined
   if (place !== undefined) assertNotMasked(ctx, typed, 'browser', typedSoFar(ctx.conversationId, place))
-  const r = await ctx.app.bridge.call<Stepped>('key', { sessionKey: ctx.conversationId, ...p }, { signal: ctx.signal })
+  const r = await act(ctx, 'key', p)
   if (place !== undefined) noteTyped(ctx.conversationId, place, typed)
   return r
 }
@@ -1304,8 +1330,8 @@ const browserType = defineTool<{ ref: string; text: string; submit?: boolean; ap
       return afterAction(ctx, wrote.at, a.submit ? 'al pulsar Enter' : 'al escribir', { prefix: `${wrote.channel ? 'Escribí el código en su campo' : 'Escribí en el campo la contraseña que te dio tu persona'} (no se lee de vuelta).\n` })
     }
     // Enter that pays (declared «pagar») spends the authorization like the pay button would.
-    if (a.submit) await spendAuthorization(ctx, domainOf(d.url))
-    const r = await typeText(ctx, d, { ref: checkRef(a.ref), text: a.text, submit: !!a.submit, append: !!a.append, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain })
+    const write = () => typeText(ctx, d, { ref: checkRef(a.ref), text: a.text, submit: !!a.submit, append: !!a.append, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain })
+    const r = await (a.submit ? paying(ctx, domainOf(d.url), write) : write())
     return afterAction(ctx, r, a.submit ? 'al pulsar Enter' : 'al escribir', { suffix: markedNote(r, 'type') })
   },
 })
@@ -1321,8 +1347,7 @@ const browserKey = defineTool<{ key: string; repeat?: number; efecto?: Effect; p
     if (ctx.action?.category === 'payments' && a.repeat !== undefined && a.repeat !== 1) throw new ToolError('Un pago se envía una sola vez, sin repetir teclas.')
     if (ctx.action?.category === 'payments' && domainOf(await secureUrl(ctx)) !== ctx.action.domain) throw new ToolError('La página cambió antes de enviar la tecla de pago.')
     const verificationDocumentId = await keyVerification(ctx, a.key, true)
-    await spendAuthorization(ctx, ctx.action?.domain)
-    const r = await pressKey(ctx, { key: a.key, repeat: a.repeat, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain })
+    const r = await paying(ctx, ctx.action?.domain, () => pressKey(ctx, { key: a.key, repeat: a.repeat, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }))
     return afterAction(ctx, r, `tras pulsar ${String(a.key).slice(0, 30)}`)
   },
 })
@@ -1356,7 +1381,7 @@ const browserSelect = defineTool<{ ref: string; option: string }>({
   async run(a, ctx) {
     const d = await describeRef(ctx, a.ref)
     const expectedDocumentId = await requireVerification(ctx, d, true)
-    const r = await ctx.app.bridge.call<any>('select', { sessionKey: ctx.conversationId, ref: checkRef(a.ref), option: a.option, expectedDocumentId, expectedDomain: ctx.action?.domain }, { signal: ctx.signal })
+    const r = await act<any>(ctx, 'select', { ref: checkRef(a.ref), option: a.option, expectedDocumentId, expectedDomain: ctx.action?.domain })
     return afterAction(ctx, r, 'al elegirlo', { prefix: `Elegido «${hideVaultSecrets(r.url, String(r.selected ?? ''), ctx.conversationId)}». ` })
   },
 })
@@ -1573,9 +1598,11 @@ const browserUpload = defineTool<{ ref: string; files: string[]; efecto?: Effect
     let r: any
     try {
       if (ctx.action?.domain && domainOf(await currentUrl(ctx)) !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a leerla')
-      if (!d.file) await spendAuthorization(ctx, domainOf(d.url))
-      checkWork()
-      r = await ctx.app.bridge.call('upload', { sessionKey: ctx.conversationId, ref: checkRef(a.ref), files: sealed.paths, allowClick: !d.file && ctx.action?.browserUploadClick === true, expectedDocumentId, expectedDomain: ctx.action?.domain ?? domainOf(d.url) }, { signal: ctx.signal })
+      const send = () => {
+        checkWork()
+        return act<any>(ctx, 'upload', { ref: checkRef(a.ref), files: sealed.paths, allowClick: !d.file && ctx.action?.browserUploadClick === true, expectedDocumentId, expectedDomain: ctx.action?.domain ?? domainOf(d.url) })
+      }
+      r = await (d.file ? send() : paying(ctx, domainOf(d.url), send))
     } catch (e) {
       sealed.drop()
       throw e
@@ -1707,6 +1734,7 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
       // Stop ends the batch: the body of a tool goes on after its run was cut, and the steps left must not be sent.
       ctx.signal?.throwIfAborted()
       let note = ''
+      const reached = ctx.step?.reached
       try {
         const target = ['click', 'type', 'select'].includes(s.action)
           ? (s.action === 'click' && atPoint(s) ? await ctx.app.bridge.call<Described>('describeAt', { sessionKey: key, ...checkPoint(s.x, s.y) }, { signal: ctx.signal }) : await describeRef(ctx, s.ref)) : undefined
@@ -1721,7 +1749,7 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
           const here = domainOf(url)
           if (ctx.action?.domain && here !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a mirarla')
           clickedOn(ctx, url)
-          const r = await ctx.app.bridge.call<{ url: string; under?: string; copyUndone?: boolean }>('clickAt', { sessionKey: key, ...at, count: 1, button: 'left', ...expected }, { signal: ctx.signal })
+          const r = await act<{ url: string; under?: string; copyUndone?: boolean }>(ctx, 'clickAt', { ...at, count: 1, button: 'left', ...expected })
           copied ||= copyNote(r)
           const under = underWords(ctx, r, 60)
           note = ` en ${at.x}, ${at.y}${under ? ` (había: ${under})` : ''}`
@@ -1729,7 +1757,7 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
           const d = await describeRef(ctx, s.ref)
           if (ctx.action?.domain && domainOf(d.url) !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a leerla')
           clickedOn(ctx, d.url)
-          const r = await ctx.app.bridge.call<{ trusted?: boolean; copyUndone?: boolean; marked?: 'disabled' | 'readonly' }>('click', { sessionKey: key, ref: checkRef(s.ref), ...expected }, { signal: ctx.signal })
+          const r = await act<{ trusted?: boolean; copyUndone?: boolean; marked?: 'disabled' | 'readonly' }>(ctx, 'click', { ref: checkRef(s.ref), ...expected })
           copied ||= copyNote(r)
           if (r?.trusted === false) note = ' (por script: puede que la página lo ignore)'
           if (r?.marked === 'disabled') note += ' (la página lo marca como desactivado: se pulsó igualmente)'
@@ -1742,7 +1770,7 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
             if (r?.marked) note = ` (la página marca el campo como ${r.marked === 'disabled' ? 'desactivado' : 'de solo lectura'}: se escribió igualmente)`
           }
         } else if (s.action === 'key') copied ||= copyNote(await pressKey(ctx, { key: String(s.key ?? ''), ...expected }))
-        else if (s.action === 'select') await ctx.app.bridge.call('select', { sessionKey: key, ref: checkRef(s.ref), option: String(s.option ?? ''), ...expected }, { signal: ctx.signal })
+        else if (s.action === 'select') await act(ctx, 'select', { ref: checkRef(s.ref), option: String(s.option ?? ''), ...expected })
         else if (s.action === 'scroll') {
           const result = await ctx.app.bridge.call<Stepped & { moved?: boolean }>('scroll', { sessionKey: key, direction: s.direction ?? 'down', ref: s.ref ? checkRef(s.ref) : undefined, pages: s.pages }, { signal: ctx.signal })
           if (result?.moved === true) measuredScrolls.push(result)
@@ -1755,6 +1783,9 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
       } catch (e: any) {
         if (e instanceof VerificationRejected) throw new VerificationRejected(`${e.message}${done.length ? `\nInputs anteriores: ${done.join(', ')}` : ''}`)
         throw new ToolError(`Paso ${i + 1} (${s.action}): ${e?.message ?? e}${done.length ? ` — antes se hicieron: ${done.join(', ')}` : ''}`)
+      } finally {
+        // Filling in a form sends nothing: when its «Enviar» could not be pressed, it was not sent.
+        if (ctx.step && !changesOutside({ tier: 1, category: 'browser', effect: declaredEffect({ steps: [s] }) })) ctx.step.reached = reached
       }
     }
     const snap = scrollChallenge ?? await readPage(ctx)
@@ -2253,12 +2284,12 @@ const fillLogin = defineTool<{ username_ref?: string; password_ref?: string; acc
     if (!item) throw new ToolError(`No tienes credenciales guardadas para ${domain} que puedas usar.${missingNote(ctx, domain, parent)} Usa browser_handoff para que tu persona entre ella misma.`)
     if (passRef && item.authMethod === 'email_code') throw new ToolError(say('vault.passwordlessNoSecret'))
     // The user name is no secret (the agent is told it): the desktop keeps it out of what it guards on the page.
-    if (userRef) await ctx.app.bridge.call('fill', { sessionKey: ctx.conversationId, ref: userRef, value: item.username ?? '', expectedDomain: domain, kind: 'login', secret: false }, { signal: ctx.signal })
+    if (userRef) await act(ctx, 'fill', { ref: userRef, value: item.username ?? '', expectedDomain: domain, kind: 'login', secret: false })
     if (passRef) {
       const secret = await ctx.app.vault.secret<{ password: string }>(item.id, ctx.action?.title, ctx.agent.id, { incognito: fromIncognito(ctx) })
       // Recheck scope after a potentially slow Pass read; a revocation/navigation cannot redirect the secret.
       if (domainOf(await secureUrl(ctx)) !== domain || !loginsHere(ctx, domain).items.some((i) => i.id === item.id)) throw new ToolError('La página o el permiso de esta cuenta cambió antes de rellenar.')
-      await ctx.app.bridge.call('fill', { sessionKey: ctx.conversationId, ref: passRef, value: secret.password, expectedDomain: domain, kind: 'login' }, { signal: ctx.signal })
+      await act(ctx, 'fill', { ref: passRef, value: secret.password, expectedDomain: domain, kind: 'login' })
     }
     ctx.app.activity.add(ctx.agent.id, 'credentials', say('browserTools.usoLaCuentaLabelEnDomain', { label: item.label, domain }))
     return {
@@ -2413,7 +2444,7 @@ const fillCard = defineTool<{ authorization: string; number_ref: string; exp_ref
     for (const [ref, k, secret] of refs) if (ref && value(k)) {
       if (ctx.signal.aborted || ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, domain, ctx)?.id !== entry.id) throw new ToolError('El permiso del pago cambió al rellenar la tarjeta.')
       // The number and its code are what the desktop guards on the page afterwards; a name or a month is not told from the page's own words.
-      await ctx.app.bridge.call('fill', { sessionKey: ctx.conversationId, ref: checkRef(ref), value: value(k), expectedDomain: domain, kind: 'card', secret }, { signal: ctx.signal })
+      await act(ctx, 'fill', { ref: checkRef(ref), value: value(k), expectedDomain: domain, kind: 'card', secret })
     }
     return { content: 'Tarjeta rellenada (no se te muestra). Revisa con browser_snapshot que el total coincida con lo autorizado y pulsa el botón de pago.' }
   },
@@ -2505,7 +2536,7 @@ async function putCode(ctx: ToolContext, ref: unknown, code: string, domain: str
   const url = await secureUrl(ctx)
   if (new URL(url).origin !== origin) throw new ToolError('La página cambió; no pongo el código aquí. Vuelve a leerla.')
   beforeWrite?.()
-  await ctx.app.bridge.call('fill', { sessionKey: ctx.conversationId, ref: checkRef(ref), value: code, expectedDomain: domain, ...(expectedDocumentId ? { expectedDocumentId } : {}), kind: 'login' }, { signal: ctx.signal })
+  await act(ctx, 'fill', { ref: checkRef(ref), value: code, expectedDomain: domain, ...(expectedDocumentId ? { expectedDocumentId } : {}), kind: 'login' })
   // Hers from now on: what the page says of it never reaches the model, and the agent never types it anywhere.
   noteCodeUsed(ctx.conversationId, code)
   rememberMasked(ctx.conversationId, code)
@@ -2602,13 +2633,15 @@ async function putGivenCode(ctx: ToolContext, site: string | undefined, snap: Sn
 /**
  * Every browser_* tool, without the codes Faro put in this conversation lately however a page says them back (grouped,
  * spaced out, in small letters: services/codes.ts withoutCodesPut; the desktop takes out only what it filled as it is),
- * and with the site its browser reported in the step (ToolResult.page).
+ * with the site its browser reported in the step (ToolResult.page), and with word of whether it got to touch the page
+ * (ToolContext.step).
  */
 function located<A>(tool: Tool<A>): Tool<A> {
   return {
     ...tool,
     async run(args, ctx) {
       const step: { origin?: string } = {}
+      ;(ctx.step ??= {}).reached = false
       const r = await stepSite.run(step, () => tool.run(args, ctx))
       if (typeof r?.content !== 'string') return r
       return { ...r, content: withoutCodesPut(ctx.conversationId, r.content, HIDDEN), ...(step.origin ? { page: step.origin } : {}) }

@@ -117,8 +117,7 @@ test('keys: moving around needs no word; Enter and shortcuts do what the agent d
 
 test('a button that opens the file picker is not clicked: browser_upload is the way', async () => {
   const { ctx, calls } = fake()
-  const r = await tool('browser_click').run({ ref: 'e6' }, ctx)
-  assert.match(r.content, /browser_upload/)
+  await assert.rejects(async () => tool('browser_click').run({ ref: 'e6' }, ctx), /browser_upload/)
   assert.ok(!calls.some((c) => c.op === 'click'))
 })
 
