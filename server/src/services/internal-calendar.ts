@@ -1,5 +1,5 @@
 import { followMoved, recordOccurrenceChange } from './calendar-watch.ts'
-import { forgetSource, looked, type Look } from './sources.ts'
+import { forgetSource, looked, source, wentThrough, type Look } from './sources.ts'
 import { randomUUID } from 'node:crypto'
 import type { App } from '../app.ts'
 import { bus } from '../bus.ts'
@@ -7,7 +7,7 @@ import { UserError, sha256 } from '../util.ts'
 import { say } from '../i18n/index.ts'
 import { calendarDraft, calendarIdentity, calendarRange, nativeCalendar, type NativeCalendar } from './calendar.ts'
 import { FARO_CALENDAR_ID, type CalendarChanges, type CalendarDraft, type CalendarEvent, type CalendarMutation, type CalendarRecord, type CalendarSnapshot } from '../../../shared/calendar.ts'
-import { calendarDraftBounds, calendarRangeReach, calendarRecordSpan, localCalendarSnapshot, normalizeCalendarTimeZone, recordEvents } from '../../../shared/calendar-model.ts'
+import { calendarDraftBounds, calendarRangeReach, calendarRecordSpan, localCalendarSnapshot, NO_SPAN, normalizeCalendarTimeZone, recordEvents } from '../../../shared/calendar-model.ts'
 
 const services = new WeakMap<App, InternalCalendar>()
 export function internalCalendar(app: App) {
@@ -15,6 +15,40 @@ export function internalCalendar(app: App) {
   if (!service) { service = new InternalCalendar(app); services.set(app, service) }
   return service
 }
+
+/** Whether this agent may read her calendar by itself: only the main one, with its group on and no rule of hers against it. */
+export function readsCalendar(app: App, agentId: string): boolean {
+  const agent = app.agents.main()
+  return agent?.id === agentId && agent.tools.includes('apps') &&
+    !app.db.setting<string[]>('capabilities.disabled', []).includes('apps') &&
+    app.policy.evaluate(agentId, { tool: 'calendar_events', category: 'apps', tier: 0, title: say('calendar.readFaro'), details: {} }, false).effect === 'allow'
+}
+
+/** An appointment that changed is news when it is this close, and this many at most. */
+const NEWS_MS = 7 * 86_400_000
+const NEWS_LISTED = 40
+
+/**
+ * What changed in Apple's calendar for the days ahead since a full pass last went through it, and how far that is. What
+ * is written in Faro's own is no news: Faro was there. Null when it is not connected, or not Faro's to read.
+ */
+export function lookAtCalendar(app: App, at: Date): { upTo: string; rows: CalendarRecord[] } | null {
+  const main = app.agents.main()
+  const kept = source(app.db, 'calendar')
+  if (!kept || !main || !readsCalendar(app, main.id)) return null
+  const upTo = String(app.db.get<{ n: number }>('SELECT COALESCE(MAX(revision), 0) AS n FROM faro_calendar_records')!.n)
+  // What was there before anybody looked is no news.
+  if (!kept.upTo) wentThrough(app.db, 'calendar', upTo)
+  const until = at.getTime() + NEWS_MS
+  const rows = app.db
+    .all<{ payload: string }>("SELECT payload FROM faro_calendar_records WHERE revision > ? AND id LIKE 'apple:%' AND (end_ms > ? AND start_ms < ? OR start_ms = ?)", Number(kept.upTo ?? upTo), at.getTime(), until, NO_SPAN.start)
+    .map((r) => JSON.parse(r.payload) as CalendarRecord)
+    .map((record) => ({ record, ...calendarDraftBounds(record.draft) }))
+    .filter(({ record, start, end }) => !record.modified && end > at.getTime() && start < until)
+    .sort((a, b) => a.start - b.start)
+  return { upTo, rows: rows.slice(0, NEWS_LISTED).map(({ record }) => record) }
+}
+
 const uuid = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(s)
 const failure = (code: 'invalid_event' | 'not_found' | 'conflict' | 'read_only') => new UserError(say(`calendar.${code}`), code === 'not_found' ? 404 : code === 'conflict' ? 409 : 400)
 

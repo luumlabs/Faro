@@ -23,8 +23,9 @@ export interface Source {
   /** Its last look that could see. */
   okAt?: string
   /**
-   * How far Faro has gone through it: what came later is still new, however long ago that was. Only a pass that saw it
-   * and ended well moves it. `seen`: what was there then, for a source that hands over late what came before.
+   * How far Faro has gone through it (a moment; in her calendar, a revision): what came later is still new, however long
+   * ago that was. Only a pass that saw it and ended well moves it. `seen`: what was there then, for a source that hands
+   * over late what came before.
    */
   upTo?: string
   seen?: string[]

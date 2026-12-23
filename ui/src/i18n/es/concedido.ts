@@ -3,7 +3,6 @@ export default {
   siguienteRevision: 'Próxima revisión prevista {cuando}',
   ultimaRevision: 'Última revisión {cuando}',
   reintento: 'No pude completar la revisión. Reintento previsto {cuando}',
-  cambioAgenda: 'Adelantada por una novedad',
   vigilancias: 'Vigilancias',
   detener: 'Detener',
   falloVigilancia: { one: 'Falló la última consulta', other: 'Han fallado {n} consultas seguidas' },

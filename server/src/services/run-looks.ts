@@ -1,6 +1,6 @@
 import type { App } from '../app.ts'
 import { fmtDate } from '../tools/apple.ts'
-import { parseJson } from '../util.ts'
+import { parseJson, spanWords } from '../util.ts'
 import { FAILED } from './attention.ts'
 import { looked, sources, type Source } from './sources.ts'
 import { PASS_REFUSAL } from '../gate/background.ts'
@@ -72,6 +72,15 @@ export function lookAtConnectors(app: Pick<App, 'db' | 'mcp'>, at = new Date()):
     const server = servers.get(id)
     if (server && (server.state === 'error' || server.state === 'needs_sign_in')) looked(app.db, id, { ok: false, why: server.error ?? '' }, at)
   }
+}
+
+/** Her connectors that answer now, and when a run of Faro's last saw each. */
+export function connectorLooks(app: Pick<App, 'db' | 'mcp'>, at: Date): string[] {
+  const seen = new Map(sources(app.db).map((s) => [s.id, s.okAt]))
+  return app.mcp.servers().filter((s) => s.state === 'ready').map((s) => {
+    const okAt = seen.get(`connector:${s.id}`)
+    return `${s.name} (${okAt ? `hace ${spanWords(at.getTime() - Date.parse(okAt))}` : 'nunca'})`
+  })
 }
 
 /** The connectors and the sites that could not be seen the last time: what came there since is still to be looked at. */

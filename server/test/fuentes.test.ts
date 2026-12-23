@@ -28,16 +28,17 @@ const { AppleDenied, AppleTimeout, runner, SCRIPTS } = await import('../src/tool
 const { isHerCode } = await import('../src/tools/her-codes.ts')
 
 type Said = { text?: string; calls?: { name: string; args: unknown }[] }
-/** The model of these tests: what each run was told, and what it answers to it, or how it fails. */
+/** The model of these tests: what each run was told, and what it answers to it, or how it fails. To a glance at what is new (services/glance.ts), that none of it can wait. */
 const model = { told: [] as string[][], answer: (_said: string): string | Said => 'NADA' }
+const allNow = (said: string) => JSON.stringify({ ahora: [...said.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1])) })
 let calls = 0
 PROVIDERS.push({
   id: 'fake-fuentes', label: 'Modelo de prueba', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
   async *chat(req: any): AsyncGenerator<any> {
     const users = req.messages.filter((m: any) => m.role === 'user').map((m: any) => m.content as string)
     const after = req.messages.at(-1)?.role === 'tool'
-    if (!after) model.told.push(users)
-    const r = after ? 'NADA' : model.answer(users.at(-1) ?? '')
+    if (!after && !req.json) model.told.push(users)
+    const r = after ? 'NADA' : req.json ? allNow(users.at(-1)!) : model.answer(users.at(-1) ?? '')
     const said: Said = typeof r === 'string' ? { text: r } : r
     yield { type: 'done', finishReason: said.calls ? 'tool_calls' : 'stop', usage: { input: 100, output: 10, cachedInput: 0 },
       message: { role: 'assistant', content: said.text ?? '', toolCalls: said.calls?.map((c) => ({ id: `call_${++calls}`, name: c.name, arguments: JSON.stringify(c.args) })) } }
