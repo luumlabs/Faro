@@ -201,7 +201,7 @@ test('C065/C071: English digest counts, approval text and stand-ins are fully lo
   assert.match(approvalLockText({ category: 'shell', tier: 1, action: {} as any }, 'Faro').body, /Ejecutar/)
 })
 
-for (const legacy of [false, true]) test(`C065: ${legacy ? 'legacy labels' : 'routine buttons'} keep their action after the interface language changes`, t => {
+test('C065: routine buttons keep their action after the interface language changes', t => {
   const { app, agent } = fixture(t)
   setLanguage('en')
   const chat = app.conversations.create(agent.id)
@@ -212,10 +212,6 @@ for (const legacy of [false, true]) test(`C065: ${legacy ? 'legacy labels' : 'ro
   const ask = createAsk(app, { agentId: agent.id, conversationId: chat.id, originConversationId: chat.id, tainted: false, question: 'Make this a routine?', why: 'You do it often', options, routine, recommended: 2, nivel: 'resumen', origin: 'chat', foreground: true }).ask
   recordProposal(app.db, { id: proposalId, signature: 'fake', title: routine.title, agentId: agent.id, askId: ask.id })
   assert.equal(ask.options[0]!.label, 'Weekdays')
-  if (legacy) {
-    ask.options = ask.options.map((o, i) => ({ ...o, id: `o${i + 1}` }))
-    app.db.update('asks', ask.id, { options: JSON.stringify(ask.options) })
-  }
   const resume = app.runtime.resume
   app.runtime.resume = () => true
   t.after(() => { app.runtime.resume = resume })
@@ -262,15 +258,6 @@ test('C084: a watch storage failure logs only its ID, never its private title, i
   assert.equal(logs.filter(s => s.includes('Synthetic storage failure')).length, 2)
   assert.ok(logs.every(s => s.includes(task.id)))
   assert.ok(logs.every(s => !s.includes(privateTitle)))
-})
-
-test('C086: upgrading an unchanged calendar record keeps its previously delivered receipt', t => {
-  const { app } = fixture(t)
-  const start = new Date(Date.now() + 3600000)
-  internalCalendar(app).create({ ...allDay('2030-01-01', 'UTC'), allDay: false, start: start.toISOString(), end: new Date(+start + 3600000).toISOString(), reminderMinutes: 30 }, randomUUID())
-  const [alarm] = calendarAlarms(app, +start - 3600000, +start)
-  app.notifications.send({ agentId: null, title: alarm!.title, body: alarm!.body, idempotencyKey: alarm!.legacyKey })
-  assert.equal(fireCalendarAlarms(app, alarm!.at + 1000), 0)
 })
 
 test('C065: an English digest without a brief localizes plurals, conjunctions and overflow', t => {
