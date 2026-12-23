@@ -1,6 +1,19 @@
 /** Start new OpenRouter connections on the free router. Missing catalog or credit data never opts into billing. */
 export const OPENROUTER_FREE = 'openrouter/free'
 
+/** The model each provider starts with: what a new agent is given, and what the lists recommend. */
+export const PREFERRED: Record<string, string> = {
+  deepseek: 'deepseek-flash',
+  venice: 'qwen-3-8-flash',
+  groq: 'openai/gpt-oss-120b',
+  anthropic: 'claude-sonnet-5-6',
+  openai: 'gpt-6.2-sol',
+  xai: 'grok-4.7',
+  openrouter: OPENROUTER_FREE,
+  commandcode: 'deepseek/deepseek-v4.1-flash',
+  google: 'gemini-3.8-flash',
+}
+
 /** One policy for pickers and requests. Unknown models retain their provider defaults. */
 export const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 export type ModelEffort = typeof REASONING_LEVELS[number]

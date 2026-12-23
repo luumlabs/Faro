@@ -9,6 +9,8 @@ import { PROVIDERS } from '../src/providers/catalog.ts'
 import { openAICompatModels } from '../src/providers/openai-compat.ts'
 import type { ReasoningLevel } from '../src/providers/types.ts'
 import { sleep } from '../src/util.ts'
+import { PREFERRED } from '../../shared/model-policy.ts'
+import prices from '../src/providers/prices.json' with { type: 'json' }
 
 const id = 'catalog-fixture'
 const base = 'https://catalog.invalid/v1'
@@ -203,6 +205,22 @@ test('a short answer has room for the thinking that comes before it, whoever the
   assert.equal(await limit('xai', 'grok-4', 'off'), 8192)
   listed = [{ id: 'gpt-4.1' }]
   assert.equal(await limit('openai', 'gpt-4.1', 'off'), 640)
+})
+
+test('OpenAI\'s list offers what can hold a conversation, and each provider starts on the newest of its line that has a price', async t => {
+  const openai = PROVIDERS.find(p => p.id === 'openai')!
+  const chat = ['gpt-6.2-sol', 'gpt-5-mini', 'o4-mini', 'chatgpt-latest']
+  const rest = ['gpt-image-1', 'gpt-4o-mini-tts', 'gpt-realtime', 'gpt-audio', 'gpt-4o-transcribe', 'gpt-3.5-turbo-instruct', 'whisper-1']
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: [...chat, ...rest].map(id => ({ id })) }))
+  assert.deepEqual((await openai.models({ apiKey: 'fixture', baseUrl: base, extra: {} })).map(m => m.id), chat)
+
+  const line = (name: string) => name.replace(/\d+([.-]\d+)?/, '#')
+  const version = (name: string) => Number(/\d+([.-]\d+)?/.exec(name)?.[0].replace('-', '.'))
+  for (const [provider, { models = {} }] of Object.entries(prices.providers as Record<string, { models?: object }>)) {
+    const first = PREFERRED[provider]
+    const newer = Object.keys(models).filter(name => first && line(name) === line(first) && version(name) > version(first))
+    assert.deepEqual(newer, [], provider)
+  }
 })
 
 test('a provider read overlapping a stored credential change never pairs different settings', async t => {

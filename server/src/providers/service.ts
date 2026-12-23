@@ -9,7 +9,6 @@ import { log, now, parseJson, untilAborted, UserError } from '../util.ts'
 import { PROVIDERS, providerById } from './catalog.ts'
 import { ChatGPTAuth, friendly } from './chatgpt-oauth.ts'
 import { GoogleAuth } from './google-oauth.ts'
-import { PREFERRED_GEMINI } from './gemini.ts'
 import { clearCommandCodeCache } from './commandcode.ts'
 import { cutCost, maxCost, type Price } from './prices.ts'
 import { readingSpelledCalls } from './spelled-calls.ts'
@@ -19,7 +18,7 @@ import { noteProviderCall } from '../services/health.ts'
 import { clearModelUsageCache, noteProviderSuccess, noteProviderUsageError } from '../services/model-usage-state.ts'
 import { ProviderError, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type StreamEvent, type Usage } from './types.ts'
 import { say } from '../i18n/index.ts'
-import { OPENROUTER_FREE, supportedEfforts, resolveEffort, type ModelEffort } from '../../../shared/model-policy.ts'
+import { PREFERRED, supportedEfforts, resolveEffort, type ModelEffort } from '../../../shared/model-policy.ts'
 
 export interface ProviderStatus {
   id: string
@@ -426,8 +425,7 @@ export class ProviderService {
 
   /** The first configured provider, used for new agents and background jobs. */
   defaultChoice(): { provider: string; model: string } | undefined {
-    const preferred: Record<string, string> = { deepseek: 'deepseek-flash', venice: 'qwen-3-8-flash', anthropic: 'claude-sonnet-5', openai: 'gpt-5', groq: 'openai/gpt-oss-120b', xai: 'grok-4', openrouter: OPENROUTER_FREE, commandcode: 'deepseek/deepseek-v4.1-flash', google: PREFERRED_GEMINI }
-    for (const s of this.list()) if (s.enabled && s.configured && preferred[s.id]) return { provider: s.id, model: preferred[s.id]! }
+    for (const s of this.list()) if (s.enabled && s.configured && PREFERRED[s.id]) return { provider: s.id, model: PREFERRED[s.id]! }
     return undefined
   }
 

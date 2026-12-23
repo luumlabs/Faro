@@ -2,7 +2,7 @@ import { visible } from '../components/approval-words.ts'
 import { ago, currency, dayMonth, list, money, num, pct } from '../fmt.ts'
 import { fromBrowser } from '../api/failed.ts'
 import { t, type Key } from '../i18n/index.ts'
-import { OPENROUTER_FREE, QWEN4_NAME, REASONING_LEVELS, isQwen4Itself, resolveEffort, supportedEfforts, type ModelEffort } from '../../../shared/model-policy.ts'
+import { OPENROUTER_FREE, PREFERRED, QWEN4_NAME, REASONING_LEVELS, isQwen4Itself, resolveEffort, supportedEfforts, type ModelEffort } from '../../../shared/model-policy.ts'
 
 /*
  * Lo que Ajustes dice, antes de dibujarlo: cada cosa del servidor (una regla, el estado de la red privada, una
@@ -109,18 +109,7 @@ export const erasePhraseTyped = (typed: string) => typed.trim().toLocaleLowerCas
 
 // ── Con qué piensa ──
 
-/** El modelo con el que empieza cada proveedor (los mismos que el servidor da a un agente nuevo). */
-export const PREFERRED: Record<string, string> = {
-  deepseek: 'deepseek-flash',
-  venice: 'qwen-3-8-flash',
-  groq: 'openai/gpt-oss-120b',
-  anthropic: 'claude-sonnet-5',
-  openai: 'gpt-5',
-  xai: 'grok-4',
-  openrouter: OPENROUTER_FREE,
-  commandcode: 'deepseek/deepseek-v4.1-flash',
-  google: 'gemini-3.8-flash',
-}
+export { PREFERRED }
 /** El que se ofrece primero a quien no tiene ninguno. */
 export const RECOMMENDED = 'deepseek'
 

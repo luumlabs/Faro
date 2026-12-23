@@ -268,8 +268,6 @@ async function* chat(req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<Stre
 // Text models that hold a conversation with tools; the rest of the family (images, voice, live, embeddings) is not for this.
 const NOT_CHAT = /image|tts|live|audio|embedding|transcribe|robotics|computer-use|omni|veo|imagen|aqa|gemma/
 
-export const PREFERRED_GEMINI = 'gemini-3.8-flash'
-
 async function models(cfg: ProviderConfig): Promise<ModelInfo[]> {
   const out: ModelInfo[] = []
   let pageToken = ''

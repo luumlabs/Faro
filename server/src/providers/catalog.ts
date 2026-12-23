@@ -254,7 +254,8 @@ const openaiCompat = defineOpenAICompat(
     },
     maxTokensField: 'max_completion_tokens',
   },
-  async (cfg) => (await openAICompatModels(cfg)).filter((m) => /^(gpt|o\d|chatgpt)/.test(m.id))
+  // The rest of its families (pictures, sound, plain completions) is not for a conversation.
+  async (cfg) => (await openAICompatModels(cfg)).filter((m) => /^(gpt|o\d|chatgpt)/.test(m.id) && !/image|tts|audio|realtime|transcribe|instruct/.test(m.id))
     .map((m) => ({ ...m, reasoning: supportedEfforts('openai', m.id).length > 0 })),
 )
 
