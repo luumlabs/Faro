@@ -736,8 +736,7 @@ enum Engine {
 
 @MainActor
 enum Snap {
-    /// Captures the window (even when covered by others) through ScreenCaptureKit. Image pixel (px, py) is screen
-    /// point (origin.x + px / scale, origin.y + py / scale).
+    /// The picture of one window of an app, covered by others or not (Screenshot.window).
     static func window(_ c: Engine.Ctx, _ win: AXUIElement?, out: String?, maxWidth: Int, only: CGWindowInfo? = nil,
                        title: String? = nil) async throws -> JSON {
         try Perm.requireScreenRecording()
@@ -753,18 +752,15 @@ enum Snap {
             throw MacCtlError(ErrorCode.noWindow, "\(c.name) has no capturable window (minimized or in another Space?)")
         }
         let path = out ?? (NSTemporaryDirectory() as NSString).appendingPathComponent("macctl-\(UUID().uuidString).png")
-        var o = JSONObject(try await Screenshot.captureWindow(id: info.id, rect: info.bounds, out: path, maxWidth: maxWidth) { owner, bounds in
+        return try await Screenshot.window(info, out: path, maxWidth: maxWidth) {
             guard only != nil else { return }
             try Guard.requireInteractiveSession()
             let current = try Engine.requireFront(c, window: win)
-            guard VisibleWindow.sameFrame(bounds, info.bounds),
-                  win.flatMap({ AXH.string(AXH.get($0, kAXTitleAttribute)) }) == title,
+            guard win.flatMap({ AXH.string(AXH.get($0, kAXTitleAttribute)) }) == title,
                   VisibleWindow.unchanged(pid: c.pid, id: info.id, frame: info.bounds,
-                                          owner: owner, window: current?.id, bounds: current?.bounds) else {
+                                          owner: current?.pid, window: current?.id, bounds: current?.bounds) else {
                 throw MacCtlError(ErrorCode.captureRaced, "the active window changed during the capture")
             }
-        })
-        o.set("windowId", .int(Int(info.id)))
-        return o.json
+        }
     }
 }

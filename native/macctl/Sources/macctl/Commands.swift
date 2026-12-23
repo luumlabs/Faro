@@ -64,7 +64,7 @@ enum Commands {
         try Perm.requireScreenRecording()
         let app = try a.string("app").map { try Apps.resolve($0) }
         // Denied apps (password managers, Keychain, Faro itself) are never captured; on a full-display
-        // capture their windows are left out (see Screenshot.capture).
+        // capture their windows are left out (see Screenshot.screen).
         if let app { try Safety.check(app, action: "capture") }
         // A browser's window can be showing a password manager's page, and only the server can tell, by its address
         // (shared/vault-hosts.ts). So the addresses of the pages in the picture go back with it; and where they
@@ -84,7 +84,16 @@ enum Commands {
             }
             for window in windows where AXH.bool(AXH.get(window, kAXMinimizedAttribute)) != true { pages += Pages.top(of: window) }
         }
-        var shot = JSONObject(try await Screenshot.capture(out: out, app: app, maxWidth: maxWidth, displayIndex: try a.int("display"), hiding: unread))
+        var shot: JSONObject
+        if let app {
+            guard let front = Windows.frontWindow(pid: app.processIdentifier) else {
+                throw MacCtlError(ErrorCode.noWindow, "\(Apps.name(app)) has no visible window on screen (it may be minimized, hidden, or on another Space)")
+            }
+            shot = JSONObject(try await Screenshot.window(front, out: out, maxWidth: maxWidth))
+            shot.set("app", Apps.info(app))
+        } else {
+            shot = JSONObject(try await Screenshot.screen(out: out, maxWidth: maxWidth, displayIndex: try a.int("display"), hiding: unread))
+        }
         let places = Pages.places(pages)
         if !places.isEmpty { shot.set("pages", .array(places.map { .string($0) })) }
         return shot.json

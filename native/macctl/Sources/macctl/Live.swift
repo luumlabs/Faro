@@ -1,8 +1,6 @@
 import AppKit
 import ApplicationServices
 import ImageIO
-import ScreenCaptureKit
-import UniformTypeIdentifiers
 import MacCtlCore
 
 /// The person's live view. Frames stay in memory and input is bound to the exact captured process and window.
@@ -70,11 +68,10 @@ enum Live {
         if lane != nil && startedLocked { throw MacCtlError(ErrorCode.captureRaced, "The Mac locked; picture it again") }
         try Perm.requireScreenRecording()
         let query = try a.requireString("app")
-        let running = Apps.running()
+        let running = a.int("pid").map { [NSRunningApplication(processIdentifier: pid_t(clamping: $0))].compactMap { $0 } } ?? Apps.running()
         // Apps.resolve also discovers AX focus. Build the matcher records without that interactive query.
         let records = running.map { AppRecord(name: Apps.name($0), bundleId: $0.bundleIdentifier, pid: $0.processIdentifier, regular: $0.activationPolicy == .regular) }
-        let candidates = a.int("pid").map { expected in records.filter { Int($0.pid) == expected } } ?? records
-        guard let match = AppMatcher.match(query, in: candidates, allowPrefix: false), let app = running.first(where: { $0.processIdentifier == match.pid }) else {
+        guard let match = AppMatcher.match(query, in: records, allowPrefix: false), let app = running.first(where: { $0.processIdentifier == match.pid }) else {
             throw MacCtlError(ErrorCode.noWindow, "The app changed or closed; read its window again")
         }
         // A protected Settings pane cannot be classified without AX; leave it unavailable under lock.
@@ -83,7 +80,6 @@ enum Live {
         let pid = app.processIdentifier
         let launched = app.launchDate
         let name = Apps.name(app)
-        if let expected = a.int("pid"), expected != Int(pid) { throw MacCtlError(ErrorCode.noWindow, "The app restarted; read its window again") }
         let hint = a.raw["frame"] as? [String: Any]
         let wanted: CGRect? = {
             if let hint, let x = hint["x"] as? Double, let y = hint["y"] as? Double,
@@ -110,7 +106,7 @@ enum Live {
             image = try await lockedImage(window)
             captureSource = "cua"
         } else {
-            do { image = try await screenImage(window); captureSource = "sck" }
+            do { image = try await Screenshot.image(of: window, maxWidth: 1280, pixelScale: 1); captureSource = "sck" }
             catch {
                 guard Guard.refresh() else { throw error }
                 if lane != nil { throw MacCtlError(ErrorCode.captureRaced, "The Mac locked during capture") }
@@ -145,19 +141,6 @@ enum Live {
             throw MacCtlError(ErrorCode.captureFailed, "Invalid live window image")
         }
         return image
-    }
-
-    private static func screenImage(_ window: CGWindowInfo) async throws -> CGImage {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let scWindow = content.windows.first(where: { $0.windowID == window.id && $0.owningApplication?.processID == window.pid }) else {
-            throw MacCtlError(ErrorCode.noWindow, "The captured window closed")
-        }
-        let filter = SCContentFilter(desktopIndependentWindow: scWindow)
-        let size = CaptureSize.fit(width: Double(window.bounds.width), height: Double(window.bounds.height), pixelScale: 1, maxWidth: 1280)
-        let config = SCStreamConfiguration()
-        config.width = size.width; config.height = size.height
-        config.showsCursor = false; config.ignoreShadowsSingleWindow = true
-        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
     static func take(_ a: Req) throws -> JSON {

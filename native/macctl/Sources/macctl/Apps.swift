@@ -35,8 +35,12 @@ enum Perm {
         }
     }
 
+    /// macOS gives a process the same answer for as long as it lives, and takes a third of a picture's time to: a yes is
+    /// asked for once. Were it taken back meanwhile, the picture itself is refused (Screenshot.mapError).
+    private static var mayPicture = false
     static func requireScreenRecording() throws {
-        guard CGPreflightScreenCaptureAccess() else { throw MacCtlError(ErrorCode.noScreenRecording, screenHint) }
+        mayPicture = mayPicture || CGPreflightScreenCaptureAccess()
+        guard mayPicture else { throw MacCtlError(ErrorCode.noScreenRecording, screenHint) }
     }
 
     /// Asks macOS to put the app on its privacy lists (it shows there switched off, for her to switch on).
