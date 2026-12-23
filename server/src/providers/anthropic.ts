@@ -175,12 +175,16 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
   let stop = 'end_turn'
   // Complete only with message_stop (or a stop reason): a stream that just stops is cut.
   let ended = false
-  for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs })) {
+  for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs, ended: () => ended })) {
     let ev: any
     try {
       ev = JSON.parse(sse.data)
     } catch {
       continue
+    }
+    if (ev.type === 'message_stop') {
+      ended = true
+      break
     }
     switch (ev.type) {
       case 'message_start':
@@ -214,9 +218,6 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
         if (b?.type === 'tool_use') b._done = true
         break
       }
-      case 'message_stop':
-        ended = true
-        break
       case 'message_delta':
         if (ev.delta?.stop_reason) {
           stop = ev.delta.stop_reason

@@ -293,6 +293,7 @@ async function* chat(req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<Stre
       case 'error':
         throw midStream(chatgptError(typeof ev.status === 'number' ? ev.status : undefined, ev.error ? ev : { error: ev }, cfg.extra.faroApiKey === true))
     }
+    if (ended) break
   }
   // Only response.completed (or incomplete, handled apart) means the answer finished.
   if (!ended) {

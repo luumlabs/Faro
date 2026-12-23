@@ -167,7 +167,7 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
   // A reply is complete only with its end marker ([DONE]) or a finish reason: a stream that just stops is cut.
   let ended = false
 
-  for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs })) {
+  for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs, ended: () => ended })) {
     if (sse.data === '[DONE]') {
       ended = true
       break

@@ -6,17 +6,21 @@ export interface SSEMessage {
   data: string
 }
 
-/** A started stream that sends no bytes for this long is hung (stream_idle). */
 /** The longest single line of a stream (one event's data): far above any real one, images in tool results included. */
 const MAX_SSE_LINE = 32 * 1024 * 1024
+/** A started stream that sends no bytes for this long is hung (stream_idle). */
 export const STREAM_IDLE_MS = 90_000
 /** A stream that sends only keep-alive comments for this long is hung too (a provider queues a request a few minutes at most). */
 export const STREAM_STALL_MS = 5 * 60_000
+/** How long a reply that has ended waits for what some send after its end (the usage). */
+const LAST_WORDS_MS = 2_000
 
 export interface SSEOptions {
   signal?: AbortSignal
   idleMs?: number
   stallMs?: number
+  /** Whether the reply has ended with what was read: from then on nothing that happens to the connection undoes it. */
+  ended?: () => boolean
 }
 
 const TIMEOUT = Symbol('timeout')
@@ -38,10 +42,12 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, opts: SSEOption
   let finished = false
   try {
     while (true) {
-      const wait = Math.min(idleMs, stallMs - (Date.now() - lastEvent))
+      const over = opts.ended?.()
+      const wait = over ? LAST_WORDS_MS - (Date.now() - lastEvent) : Math.min(idleMs, stallMs - (Date.now() - lastEvent))
       let timer: NodeJS.Timeout | undefined
       const next = wait <= 0 ? TIMEOUT : await Promise.race([reader.read(), new Promise<typeof TIMEOUT>((resolve) => (timer = setTimeout(() => resolve(TIMEOUT), wait)))]).finally(() => clearTimeout(timer))
       if (next === TIMEOUT) {
+        if (over) return
         const quiet = Math.round((Date.now() - lastEvent) / 1000)
         throw new ProviderError(`El modelo dejó de enviar la respuesta (${quiet} s sin datos)`, undefined, true, 'stream_idle')
       }
@@ -56,8 +62,9 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, opts: SSEOption
         if (line.endsWith('\r')) line = line.slice(0, -1)
         if (line === '') {
           if (data.length) {
-            lastEvent = Date.now()
             yield { event, data: data.join('\n') }
+            // From here, not from its arrival: how long the caller took with it is no silence of the provider's.
+            lastEvent = Date.now()
           }
           data = []
           event = undefined
@@ -75,10 +82,11 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, opts: SSEOption
     finished = true
   } catch (e: any) {
     if (e instanceof ProviderError || opts.signal?.aborted) throw e
+    if (opts.ended?.()) return
     // The connection dropped mid-reply («terminated», a reset, a socket closed): what arrived is not the reply.
     throw new ProviderError(`Se cortó la conexión a mitad de la respuesta (${String(e?.cause?.code ?? e?.message ?? e).slice(0, 80)})`, undefined, true, 'stream_cut')
   } finally {
-    // Left early (the caller saw [DONE], or failed): the connection is released, never left reading.
+    // Left early (the caller saw the end, or failed): the connection is released, never left reading.
     if (!finished) void reader.cancel().catch(() => undefined)
   }
   if (data.length) yield { event, data: data.join('\n') }

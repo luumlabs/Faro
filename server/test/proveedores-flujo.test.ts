@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createServer, type Server } from 'node:http'
+import { createServer, type Server, type ServerResponse } from 'node:http'
 
 /*
  * What a provider says inside a stream it already answered 200 to: an overload is the same transient trouble as an
@@ -17,15 +17,15 @@ import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 
 const req = (): ChatRequest => ({ model: 'm', system: '', messages: [{ role: 'user', content: 'hola' }], tools: [], reasoning: 'off', cacheKey: 'k', userId: 'u' })
 
-/** A server that answers every request with these server-sent events (`event` set → an `event:` line too). */
-async function sseServer(t: any, events: { event?: string; data: unknown }[]): Promise<string> {
+/** A server that answers every request with these server-sent events (`event` set → an `event:` line too), and then hangs up. */
+async function sseServer(t: any, events: { event?: string; data: unknown }[], then = (res: ServerResponse): unknown => res.end()): Promise<string> {
   const server: Server = createServer((_req, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     for (const e of events) res.write(`${e.event ? `event: ${e.event}\n` : ''}data: ${typeof e.data === 'string' ? e.data : JSON.stringify(e.data)}\n\n`)
-    res.end()
+    then(res)
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
-  t.after(() => server.close())
+  t.after(() => { server.close(); server.closeAllConnections() })
   return `http://127.0.0.1:${(server.address() as any).port}`
 }
 
@@ -142,6 +142,36 @@ test('a call that ran out of room reaches the turn as far as it got, with the re
     return chatgpt.chat(req(), { apiKey: 'K', baseUrl: 'https://api.openai.com/v1', extra: {} })
   }, [{ type: 'response.incomplete', response: { incomplete_details: { reason: 'max_output_tokens' }, output: [{ type: 'function_call', call_id: 'c1', name: 'note', arguments: args }], usage: {} } }])
   assert.deepEqual([responses.finishReason, responses.calls], ['length', [args]])
+})
+
+test('a reply that has ended is whole, whether its connection stays open or breaks, with what is counted after the end', async (t) => {
+  const real = globalThis.fetch
+  t.after(() => { globalThis.fetch = real })
+  const counted = { choices: [], usage: { prompt_tokens: 15, completion_tokens: 9 } }
+  const replies = {
+    anthropic: [
+      { type: 'message_start', message: { usage: { input_tokens: 15 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hola' } },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 9 } },
+    ],
+    compat: [{ choices: [{ delta: { content: 'Hola' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }],
+    chatgpt: [{ type: 'response.output_text.delta', delta: 'Hola' }, { type: 'response.completed', response: { output: [], usage: { input_tokens: 15, output_tokens: 9 } } }],
+    gemini: [{ candidates: [{ content: { parts: [{ text: 'Hola' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 15, candidatesTokenCount: 9 } }],
+  }
+  const asked = { ...req(), idleMs: 5_000 }
+  for (const connection of ['open', 'broken']) for (const [adapter, events] of Object.entries(replies)) {
+    const baseUrl = await sseServer(t, events.map((data) => ({ data })), (res) => setTimeout(() => {
+      if (adapter === 'compat') res.write(`data: ${JSON.stringify(counted)}\n\n`)
+      if (connection === 'broken') setTimeout(() => res.destroy(), 20)
+    }, 50))
+    const cfg = { apiKey: 'K', baseUrl, extra: {} }
+    globalThis.fetch = adapter === 'chatgpt' ? ((_url: string, init: RequestInit) => real(baseUrl, init)) as typeof fetch : real
+    const began = Date.now()
+    const { message, usage } = done(await collect(adapter === 'anthropic' ? anthropic.chat(asked, cfg) : adapter === 'compat' ? openAICompatChat(asked, cfg, {}) : adapter === 'gemini' ? gemini.chat(asked, cfg) : chatgpt.chat(asked, { ...cfg, baseUrl: 'https://api.openai.com/v1' })))
+    assert.deepEqual([message.content, usage.input, usage.output], ['Hola', 15, 9], `${adapter}, ${connection}`)
+    assert.ok(Date.now() - began < 4_000, `${adapter}, ${connection}`)
+  }
 })
 
 test('B033: Anthropic stop_reason refusal with nothing said is a reply that says so, not a blank one; real words are kept', async (t) => {

@@ -201,7 +201,7 @@ async function* chat(req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<Stre
   let text = ''
   let reasoning = ''
   let finish = ''
-  for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs })) {
+  for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs, ended: () => !!finish })) {
     let ev: any
     try {
       ev = JSON.parse(sse.data)
