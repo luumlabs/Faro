@@ -950,6 +950,12 @@ export function pageLib() {
   const writable = (el: any): boolean => !!el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(button|submit|reset|image|checkbox|radio|file|hidden)$/.test(el.type))
   /** What a field holds, as it shows it. */
   const held = (el: any): string => String(writable(el) && 'value' in el ? (el.value ?? '') : el.innerText || el.textContent || '')
+  /**
+   * How a field with a picker of the browser's own takes its value: whole and in this shape. A key only moves through
+   * the parts it draws, in the order of the Mac's language.
+   */
+  const SHAPE: Record<string, string> = { date: 'AAAA-MM-DD', time: 'HH:MM', month: 'AAAA-MM', week: 'AAAA-Wnn', 'datetime-local': 'AAAA-MM-DDTHH:MM', color: '#rrggbb' }
+  const shapeOf = (el: any): string | undefined => (el.tagName !== 'INPUT' ? undefined : el.type === 'range' ? `${el.min || 0}–${el.max || 100}` : SHAPE[el.type])
   /** What a key presses instead of writing in it: a space pushes a button and ticks a box, a letter picks from a list. */
   const PRESSED = /^(button|link|checkbox|radio|switch|tab|option|slider|file|menuitem\w*)$/
   /**
@@ -965,7 +971,7 @@ export function pageLib() {
     return inside.length || el.tagName === 'SELECT' || el.tagName === 'SUMMARY' || PRESSED.test(roleOf(el)) ? undefined : el
   }
 
-  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, giveRefs, findRef, pageText, eachText, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput, writable, fieldOf, held }
+  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, giveRefs, findRef, pageText, eachText, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput, writable, fieldOf, held, shapeOf }
 }
 
 export type Lib = ReturnType<typeof pageLib>
@@ -1075,6 +1081,8 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
         line += of ? ` (sensible: código de un solo uso, casilla ${box} de ${of})` : ' (sensible: código de un solo uso)'
       } else if (secret) line += ' (sensible: solo tu persona o el cofre)'
       else if (h.value) line += ' value=' + q(String(h.value).slice(0, 60))
+      const shape = L.shapeOf(h)
+      if (shape) line += ' (' + shape + ')'
     } else if (mine) line += ' (lo escribió tu persona)'
     else if ((el as HTMLElement).isContentEditable && (el as HTMLElement).innerText && !name) line += ' value=' + q((el as HTMLElement).innerText.slice(0, 60))
     if (tag === 'SELECT') {
@@ -1652,6 +1660,7 @@ export function multiline(L: Lib, a: { ref: string }) {
 /**
  * Focuses a field for typing (selecting what it holds unless appending). «focused» only when typed keys would really
  * reach it: in a frame, only if that frame has the page's focus (else trusted typing would land in another frame).
+ * `shape`: no keys for this one, its value goes whole.
  */
 export function typePrep(L: Lib, a: { ref: string; append: boolean; main: boolean }) {
   const at = L.findRef(a.ref)
@@ -1688,6 +1697,8 @@ export function typePrep(L: Lib, a: { ref: string; append: boolean; main: boolea
       el.setSelectionRange(end, end)
     } catch {}
   }
+  const shape = L.shapeOf(el)
+  if (shape) return { shape }
   const root = el.getRootNode() as Document | ShadowRoot
   const active = root.activeElement
   const focused = active === el || (!!active && el.contains(active))
@@ -1729,7 +1740,10 @@ export function typedCheck(L: Lib, a: { ref: string; text: string; before?: stri
   return { ok, empty, unchanged, ...(ok || unsaid ? {} : { holds: holds.slice(0, 60), ...(holds.length > 60 ? { kept: holds.length, of: clean(expected).length } : {}) }) }
 }
 
-/** Sets the field's value the way React/Vue/contenteditable frameworks notice. */
+/**
+ * Sets the field's value the way React/Vue/contenteditable frameworks notice. «shape»: this field would be left empty
+ * by that text (L.shapeOf), and keeps what it had.
+ */
 export function setValue(L: Lib, a: { ref: string; text: string; append: boolean }) {
   const at = L.findRef(a.ref, 'written')
   if (!at) return 'missing'
@@ -1738,6 +1752,7 @@ export function setValue(L: Lib, a: { ref: string; text: string; append: boolean
   el.focus?.()
   const prev = L.held(el)
   const next = a.append ? prev + a.text : a.text
+  if (next && L.shapeOf(el) && !Object.assign(el.cloneNode(), { value: next }).value) return 'shape'
   if ('value' in el) {
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
     const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set

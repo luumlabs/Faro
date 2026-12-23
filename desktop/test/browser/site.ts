@@ -121,6 +121,19 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
           </form><script>customElements.define('x-calle', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<input>' } })</script>`,
         ),
       )
+    case '/fechas':
+      // Fields that the browser draws with a picker of its own.
+      return html(
+        page(
+          'Reserva',
+          `<h1>Reserva</h1><form onsubmit="return false">
+           <label>Entrada <input type="date" name="entrada"></label><label>Salida <input type="date" name="salida" value="2026-12-27"></label>
+           <label>Hora <input type="time" name="hora"></label><label>Mes <input type="month" name="mes"></label><label>Semana <input type="week" name="semana"></label>
+           <label>Cita <input type="datetime-local" name="cita"></label><label>Color <input type="color" name="color"></label>
+           <label>Precio <input type="range" name="precio" min="20" max="400" step="10"></label></form>
+           <script>window.changes = []; addEventListener('change', (e) => changes.push(e.target.name + '=' + e.target.value))</script>`,
+        ),
+      )
     case '/descargas':
       return html(
         page(

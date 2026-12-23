@@ -725,6 +725,27 @@ async function main() {
       expect(/anverso: delante\.jpg\s+.*reverso: detras\.jpg/s.test(await text()), `cada cara no quedó en su campo: ${(await text()).slice(-160)}`)
       expect(/Subido: detras\.jpg/.test(said[0]!) && /reverso: detras\.jpg/.test(said[0]!), `no dice cómo quedó la página: ${said[0]}`)
     })
+    await scenario('fechas, horas, colores y deslizadores del propio navegador: la lectura dice su forma, el valor entra entero, y con otra forma el campo se queda como estaba', async () => {
+      await openPage(`${S}/fechas`)
+      const fields = [
+        ['Entrada', 'AAAA-MM-DD', '2026-12-24', 'entrada'], ['Hora', 'HH:MM', '09:30', 'hora'], ['Mes', 'AAAA-MM', '2026-12', 'mes'], ['Semana', 'AAAA-Wnn', '2026-W52', 'semana'],
+        ['Cita', 'AAAA-MM-DDTHH:MM', '2026-12-24T09:30', 'cita'], ['Color', '#rrggbb', '#ff8800', 'color'], ['Precio', '20–400', '250', 'precio'],
+      ] as const
+      const page = front().webContents
+      const value = (name: string) => page.executeJavaScript(`document.querySelector('[name=${name}]').value`)
+      const type = async (name: string, text: string) => tool('browser_type', { ref: ref(await snap(), new RegExp(`"${name}"`)), text, efecto: 'escribir', para_que: 'Rellenar la reserva' })
+      for (const [name, shape, text, key] of fields) {
+        const line = (await snap()).split('\n').find((l) => l.includes(`"${name}"`)) ?? ''
+        expect(line.includes(`(${shape})`), `${name}: ${line}`)
+        const said = await type(name, text)
+        expect((await value(key)) === text && !/no muestra|quedó/.test(said), `${name}: ${await value(key)} · ${said}`)
+      }
+      expect((await page.executeJavaScript('changes.length')) === fields.length, 'la página no se enteró de alguno')
+      const wrong = await type('Salida', '28/12/2026')
+      expect(/No escribí en e\d+, que sigue como estaba: ese campo solo toma un valor con la forma AAAA-MM-DD\./.test(wrong) && (await value('salida')) === '2026-12-27', `${wrong} · ${await value('salida')}`)
+      const beyond = await type('Precio', '900')
+      expect(/400/.test(beyond) && (await value('precio')) === '400', beyond)
+    })
     await scenario('escribir en lo que envuelve a un campo (una lista con su cuadro, una etiqueta, un componente): el texto va al campo, y donde no hay uno claro no se toca nada', async () => {
       await open(`${H}/envueltos`)
       const s = await snap()

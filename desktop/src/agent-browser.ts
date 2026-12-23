@@ -3385,7 +3385,7 @@ export class AgentBrowser {
         const before = pointer?.value
         assertExpectedDomain(wc.getURL(), p.expectedDomain)
         this.assertDocument(wc, p.expectedDocumentId)
-        const prep = await this.exec<string>(t.frame, pageScript(typePrep, { ref: t.ref, append, main: t.frame === wc.mainFrame }))
+        const prep = await this.exec<string | { shape: string }>(t.frame, pageScript(typePrep, { ref: t.ref, append, main: t.frame === wc.mainFrame }))
         if (prep === 'missing') throw this.gone(s, t.ref)
         if (prep === 'nofield') throw new Error(tx('agentBrowser.typeNoField', { ref: t.ref }))
         if (prep === 'secret') throw new Error('Ese campo es secreto: usa el cofre, o pide a tu persona que tome el control con browser_handoff')
@@ -3404,8 +3404,9 @@ export class AgentBrowser {
         const applyControlled = async () => {
           if (this.typeStopped(String(p.sessionKey), startedAt)) throw new Error(tx('agentBrowser.typingStopped', { i: 0, n: Array.from(text).length }))
           this.assertDocument(wc, p.expectedDocumentId)
-          const result = await this.write<string>(s, t.frame, pageScript(setValue, { ref: t.ref, text, append }), (r) => r !== 'missing' && r !== 'nofield')
+          const result = await this.write<string>(s, t.frame, pageScript(setValue, { ref: t.ref, text, append }), (r) => r === 'ok')
           if (result === 'missing') throw this.gone(s, t.ref)
+          if (result === 'shape') throw new Error(tx('agentBrowser.typeShape', { ref: t.ref, shape: (prep as { shape: string }).shape }))
           return result !== 'nofield'
         }
         let typed = false

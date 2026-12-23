@@ -39,6 +39,7 @@ export default {
   typeCovered: 'No escribí en {ref}: el campo está cubierto por {cover}. Cierra o pulsa antes lo que lo tapa y vuelve a leer la página con browser_snapshot.',
   typeCoveredLoading: 'No escribí en {ref}: el campo sigue cubierto por un indicador de carga o superposición transitoria ({cover}). Espera a que desaparezca y léela otra vez con browser_snapshot.',
   typeCoveredVerification: 'No escribí en {ref}: el campo está cubierto por un reto de verificación humana o anti-bot ({cover}). Faro no salta ni resuelve CAPTCHAs; usa browser_verification o browser_handoff.',
+  typeShape: 'No escribí en {ref}, que sigue como estaba: ese campo solo toma un valor con la forma {shape}.',
   typeRejected: 'No se pudo escribir en {ref}: el campo quedó vacío o rechazó el texto tras el reintento controlado. Comprueba si requiere otro formato, está bloqueado o elige la opción antes; léela otra vez con browser_snapshot.',
   secretFieldKey: 'Esa tecla o atajo no está permitido con el foco en un campo de contraseña o secreto (solo se permiten teclas de navegación o envío como Enter, Tab, Shift+Tab o Escape). Usa el Cofre o browser_handoff.',
   shotMissing: 'x e y son píxeles de una captura de esta página: primero mírala con browser_screenshot.',

@@ -39,6 +39,7 @@ export default {
   typeCovered: 'I did not type into {ref}: the field is covered by {cover}. Close or dismiss what covers it first and read the page again with browser_snapshot.',
   typeCoveredLoading: 'I did not type into {ref}: the field is still covered by a transient loading overlay or spinner ({cover}). Wait for it to clear and read the page again with browser_snapshot.',
   typeCoveredVerification: 'I did not type into {ref}: the field is covered by a human-verification or anti-bot challenge ({cover}). Faro never bypasses or solves CAPTCHAs; use browser_verification or browser_handoff.',
+  typeShape: 'I did not type in {ref}, which stays as it was: that field only takes a value shaped {shape}.',
   typeRejected: 'Could not type into {ref}: the field remained empty or rejected the text after the controlled retry. Check whether it needs another format or prerequisite; read the page again with browser_snapshot.',
   secretFieldKey: 'That key or shortcut is not allowed while focus is inside a password or secret field (only non-character navigation/submit keys such as Enter, Tab, Shift+Tab or Escape are allowed). Use the Vault or browser_handoff.',
   shotMissing: 'x and y are pixels of a screenshot of this page: look at it first with browser_screenshot.',
