@@ -10,6 +10,7 @@ import { cameSince, newestStored, pictureOf } from '../api/held.ts'
 import { useLink } from '../api/link.ts'
 import { chatDevice, forgetMobileChat, readMobileChat, rememberMobileChat } from '../api/mobile-chat.ts'
 import { goToMoment, leaveMoment, left, meetTheLatest, readBeyond, readingIn } from '../api/moment.ts'
+import { isStopping, stopTurn } from '../api/stop.ts'
 import { api, consumeComposerFocus, dropLocal, getState, loadEarlier, loadMessages, lookForCodeOnce, readBehind, rememberUnsent, sendCode, sendMessage, setTaskProgress, takeComposerText, takeRequest, unsentPayload, useStore, type Agent, type SendHow, type State } from '../api/store.ts'
 import { speak, stopSpeaking } from '../api/voice.ts'
 import { PlaceArt } from '../art/PlaceArt.tsx'
@@ -776,14 +777,13 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   )
 
   /** «Detener»: this conversation's turn, and nothing else. */
+  const stopping = useStore((s) => isStopping(s, id))
   const stop = useCallback(() => {
-    if (!id) return
+    if (!id || isStopping(getState(), id)) return
     void haptic('medium')
     spokenTo.delete(id)
     stopSpeaking()
-    void api()
-      .post(`/api/conversations/${id}/stop`)
-      .catch(() => undefined)
+    stopTurn(id).catch((e) => shownId.current === id && composer.current?.say(failedWords(e, 'chat.noPudeDetenerlo')))
   }, [id, spokenTo])
 
   /** «Reintentar» under a turn that broke. */
@@ -891,7 +891,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       {/* An article she opens from a card is read here (chat/Reader.tsx): beside the chat on a wide window, over it on a narrow one. */}
       <TrayContext.Provider value={tray}>
         <ReaderHost scope={chatEl} reset={id} foot={<Tray inReader />}>
-          <div ref={chatEl} className="chat">
+          <div ref={chatEl} className="chat" data-stopping={stopping || undefined}>
             <SkyBirds variant="chat" />
             {/* The current conversation goes up in the app's one bar while Faro is the place in front
                 (ui/TopSlots.tsx): the thread starts right under it. The model has its one place, by the field she
@@ -977,7 +977,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
               )}
             </div>
 
-            <Composer ref={composer} viewKey={id} olderDraft={conversation?.main && agent ? `trunk:${agent.id}` : undefined} conversationId={loaded ? id : undefined} incognito={!!conversation?.incognito} agentName={agentName} running={running} locked={locked} selected={selected} reconnecting={!live} saveCodes={saveCodes} onSend={post} onStop={stop} onVoiceStart={() => spokenTo.clear()} tray={<>
+            <Composer ref={composer} viewKey={id} olderDraft={conversation?.main && agent ? `trunk:${agent.id}` : undefined} conversationId={loaded ? id : undefined} incognito={!!conversation?.incognito} agentName={agentName} running={running} stopping={stopping} locked={locked} selected={selected} reconnecting={!live} saveCodes={saveCodes} onSend={post} onStop={stop} onVoiceStart={() => spokenTo.clear()} tray={<>
               <Needs scroller={scroller} namedAbove={namedAbove} />
               <Tray />
             </>} />

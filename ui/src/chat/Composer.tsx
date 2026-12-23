@@ -173,6 +173,8 @@ export const Composer = forwardRef<
     incognito: boolean
     agentName: string
     running: boolean
+    /** She stopped the turn it is at: the button stays pressed until that turn is over. */
+    stopping: boolean
     /** A question in this conversation takes only its buttons: nothing can be written until it is answered. */
     locked: boolean
     /** The chat is still on screen, even when its base needs to reconnect. */
@@ -187,7 +189,7 @@ export const Composer = forwardRef<
     /** Over the field: the tray of what she picked or selected (chat/Tray.tsx). */
     tray?: ReactNode
   }
->(function Composer({ conversationId, viewKey = conversationId, olderDraft, incognito, agentName, running, locked, selected = true, reconnecting = false, saveCodes, onSend, onStop, onVoiceStart, tray }, ref) {
+>(function Composer({ conversationId, viewKey = conversationId, olderDraft, incognito, agentName, running, stopping, locked, selected = true, reconnecting = false, saveCodes, onSend, onStop, onVoiceStart, tray }, ref) {
   const viewActive = useContext(ViewActiveContext)
   const [text, setText] = useState('')
   const [images, setImages] = useState<Picked[]>([])
@@ -1464,7 +1466,7 @@ export const Composer = forwardRef<
           <div className="composer-go">
             {face.think && <ThinkChip key="think" compact={mobileLayout} />}
             {face.stop && (
-              <button type="button" className="round halt" aria-label={t('chat.detener')} title={t('chat.detener')} onClick={onStop} disabled={reconnecting}>
+              <button type="button" className="round halt" aria-label={t('chat.detener')} title={t('chat.detener')} aria-busy={stopping || undefined} onClick={onStop} disabled={reconnecting}>
                 <ChatIcon name="stop" size={18} />
               </button>
             )}

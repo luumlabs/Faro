@@ -131,6 +131,7 @@ export default {
   parar: 'Parar',
   noPudeLeerlo: 'No pude leerlo en voz alta',
   noPudeReintentar: 'No pude volver a intentarlo.',
+  noPudeDetenerlo: 'No pude detenerlo y sigue en marcha. Prueba otra vez.',
   mensajeDe: 'Mensaje de {name}',
   tareaProgramada: 'Tarea programada «{title}»',
   verImagen: 'Ver la imagen',

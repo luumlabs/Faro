@@ -236,6 +236,8 @@ export interface State {
   running: Record<string, string>
   /** When each run began (ms; the server's `startedAt`): every clock on screen counts from here (CH-A5). */
   runStarts: Record<string, number>
+  /** The turn she stopped of each conversation, by when it began (api/stop.ts). */
+  stopped: Record<string, number | undefined>
   /** Persistent structured progress per conversation (C3: `/api/state`, `task.progress`, `run.started`, `run.finished`, `ready`). */
   taskProgress: Record<string, TaskProgress>
   /**
@@ -303,6 +305,7 @@ const initial: State = {
   asks: [],
   running: {},
   runStarts: {},
+  stopped: {},
   taskProgress: {},
   sent: {},
   messages: {},

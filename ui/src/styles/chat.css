@@ -804,6 +804,10 @@ button.work-line:focus-visible,
   :root[data-away] .work-wave .work-word > span {
     animation-play-state: paused;
   }
+  /* Detenido: la frase deja de moverse en cuanto lo pide, sin esperar a que la Mac conteste. */
+  .chat[data-stopping] .work-wave .work-word > span {
+    animation: none;
+  }
 
   /* Las palabras cambian subiendo: las de antes salen por arriba y, cuando casi se han ido, las nuevas llegan desde
      abajo (no se leen dos frases a la vez, una sobre otra). */
@@ -2024,8 +2028,9 @@ button.work-line:focus-visible,
   color: var(--ink-faint);
   background: var(--paper-sunk);
 }
-/* Pulsado mientras una foto aún se aligera: se queda hundido hasta que sale (chat/Composer.tsx sendsWhenRead). */
-.round.send[aria-busy='true'] {
+/* Pulsado mientras una foto aún se aligera: se queda hundido hasta que sale (chat/Composer.tsx sendsWhenRead). Y
+   «Detener», hasta que ese turno acaba. */
+.round:is(.send, .halt)[aria-busy='true'] {
   opacity: 0.55;
   transform: scale(0.94);
 }

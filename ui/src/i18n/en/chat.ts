@@ -123,6 +123,7 @@ export default {
   parar: 'Stop',
   noPudeLeerlo: 'I couldn’t read it aloud',
   noPudeReintentar: 'I couldn’t try again.',
+  noPudeDetenerlo: 'I couldn’t stop it, and it’s still going. Try again.',
   mensajeDe: 'Message from {name}',
   tareaProgramada: 'Scheduled task “{title}”',
   verImagen: 'View the image',
