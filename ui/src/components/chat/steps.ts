@@ -958,6 +958,10 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
       return { icon: 'laptop', title: vt(tx('chat.abriendoApp', { app }), tx('chat.abrioApp', { app })) }
     case 'mac_ui':
       return { icon: 'laptop', title: vt(tx('chat.mirandoApp', { app }), tx('chat.miroApp', { app })) }
+    case 'more_tools':
+      return { icon: 'wrench', title: vt(tx('chat.preparandoLoQueNecesito'), tx('chat.preparoLoQueNecesitaba')) }
+    case 'mac_point':
+      return { icon: 'laptop', title: vt(tx('chat.senalandoDondeEsta'), tx('chat.senaloDondeEsta')) }
     case 'mac_press':
     case 'mac_click':
       return { icon: 'laptop', title: vt(tx('chat.pulsandoEnApp', { app }), tx('chat.pulsoEnApp', { app })), detail: purposeOf(a) }

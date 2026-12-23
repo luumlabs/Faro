@@ -34,4 +34,9 @@ test('the real steps land on a painting through their own icon', () => {
   assert.equal(kind('browser_type'), 'write')
   assert.equal(kind('browser_click'), 'mac')
   assert.equal(kind('mac_set_text'), 'write')
+  assert.equal(kind('mac_ui'), 'read')
+  assert.equal(kind('mac_screenshot'), 'read')
+  assert.equal(kind('more_tools'), 'look')
+  // Pointing is done with the lighthouse's own light.
+  assert.equal(kind('mac_point'), 'think')
 })

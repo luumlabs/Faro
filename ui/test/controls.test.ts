@@ -24,6 +24,8 @@ const ASKED: ControlName[] = [
   'thing', 'star', 'starFull',
   // pictures (chat/Viewer.tsx, chat/Album.tsx): to keep one, to hand it on, and the line dragged between a before and an after
   'keep', 'share', 'slide',
+  // the panel over her screen (views/Companion.tsx)
+  'mic', 'micOff', 'eye', 'eyeShut', 'pencil', 'stop', 'send',
 ]
 
 test('every control the three designs ask for is drawn, and there is one close and one see-all', () => {

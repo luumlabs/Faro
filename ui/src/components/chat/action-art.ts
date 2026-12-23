@@ -33,13 +33,18 @@ export function actionKind(step?: { name: string; icon: string }): ActionKind {
   switch (step.name) {
     case 'web_fetch':
     case 'browser_snapshot':
+    case 'mac_ui':
+    case 'mac_screenshot':
     case 'notes_read': return 'read'
-    case 'browser_find': return 'look'
+    case 'browser_find':
+    case 'more_tools': return 'look'
     case 'browser_type':
     case 'mac_set_text': return 'write'
     case 'browser_click':
     case 'browser_key':
     case 'browser_select': return 'mac'
+    // Its light is on it: the lighthouse is what there is to draw.
+    case 'mac_point': return 'think'
   }
   return BY_ICON[step.icon] ?? 'think'
 }

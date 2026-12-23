@@ -55,6 +55,16 @@ const QUOTE_OPEN: readonly Spec[] = [
 ]
 const SORT_UP: readonly Spec[] = [f('ink', 'M12 7.4Q12.7 7.6 17 15.2Q16.6 16 12 16Q7.4 16 7 15.2Q11.3 7.6 12 7.4Z', 0.82)]
 
+const MIC: readonly Spec[] = [
+  w('sand', R(8.9, 3.8, 6.2, 10.4, 3), 0.75),
+  ink(R(8.6, 3.4, 6.8, 11, 3.3)),
+  soft('M10.8 6.8L13.3 6.8M10.8 9.2L13.3 9.2', 0.5),
+  ink('M5.5 11.2Q5.9 17.3 12 17.4Q18.1 17.3 18.5 11.2'),
+  ink('M12 17.5L12.1 20.5'),
+  ink('M8.6 20.8Q12 20.2 15.4 20.7'),
+]
+const LID = 'M2.8 11.8Q7.2 6.3 12 6.2Q16.8 6.3 21.2 11.8'
+
 const spec = (s: readonly Spec[], at: (d: string) => string): readonly Spec[] => s.map(([kind, tone, d, o, width]) => [kind, tone, at(d), o, width] as const)
 
 export const CONTROLS = {
@@ -184,6 +194,39 @@ export const CONTROLS = {
   /** A star of what people say of a thing: its line alone, and full of ink. */
   star: [ink(star(12, 12.9, 9, 4), 0.42)],
   starFull: [f('ink', star(12, 12.9, 9, 4), 0.88)],
+  /** Faro hears; and closed, with a stroke of the brush across it. */
+  mic: MIC,
+  micOff: [...MIC, f('paper', brush(4.6, 5.4, 18.4, 21, 1.7, 0.2), 0.95), f('ink', brush(5.2, 4.2, 19.2, 20.2, 0.75, 0.3), 0.86)],
+  /** Faro sees, with a light in it; and with its lid down. */
+  eye: [
+    w('sea', `${LID}Q16.8 17.5 12 17.6Q7.2 17.5 2.8 11.8Z`, 0.4),
+    w('light', O(12, 11.9, 3.1), 0.9),
+    ink(LID),
+    ink('M2.8 11.8Q7.2 17.5 12 17.6Q16.8 17.5 21.2 11.8'),
+    ink(ring(12, 11.9, 3.2)),
+    f('ink', O(12.1, 11.9, 1.25), 0.86),
+  ],
+  eyeShut: [
+    ink('M2.8 10.4Q7.2 16 12 16.1Q16.8 16 21.2 10.4'),
+    ink('M5.9 13.8L4.2 16.3M9.6 15.9L8.8 18.8M14.4 15.9L15.2 18.8M18.1 13.8L19.8 16.3'),
+  ],
+  /** Write: a pencil that has just left its line. */
+  pencil: [
+    w('sand', rot(R(10, 2.8, 4.2, 11.6, 0.5), 38), 0.8),
+    ink(rot('M10 3.4Q12.1 2.4 14.2 3.4L14.2 14.2L12.1 18.4L10 14.2Z', 38)),
+    ink(rot('M10 5.6L14.2 5.6', 38), 0.7),
+    ink(rot('M10 14.2Q12.1 13.4 14.2 14.2', 38), 0.7),
+    soft('M4.6 20.6Q8.4 19.6 11.6 20.5Q14 21.1 16.4 20.4', 0.7),
+  ],
+  /** Stop: a stone. */
+  stop: [w('sand', R(5.6, 5.6, 12.8, 12.8, 3), 0.5), f('ink', R(7.4, 7.2, 9.4, 9.6, 1.9), 0.86)],
+  /** Send: a stroke that goes up to a point. */
+  send: [
+    w('light', 'M8 5Q12 3.4 16 5L15.8 17.4Q12 20 8.2 17.4Z', 0.4),
+    f('ink', brush(12.1, 20, 12, 4.6, 0.8, 0.25), 0.86),
+    k('M6.9 10.2Q9.6 7.8 12 4.6', 1.15, 0.86),
+    k('M17.2 10Q14.5 7.8 12 4.6', 1.15, 0.86),
+  ],
   /** A sheet's handle: one short brush stroke, quiet. */
   handle: [f('ink', brush(5, 12, 19, 12, 0.7, 0.2), 0.45)],
 } as const satisfies Record<string, readonly Spec[]>
