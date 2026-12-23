@@ -1,10 +1,9 @@
 /*
- * El iPhone, más recogido. La misma página que en la Mac, con menos aire: en una pantalla estrecha y alta cada
- * renglón de más es un gesto de más, y lo que en la Mac respira aquí obliga a deslizar. Solo cambia la medida: letra
- * un punto menor, cabeceras y huecos más cortos, renglones de lista de 42 px. Nada se quita y nada baja de 44 px al
- * tocar (styles/*.css, @media (pointer: coarse)).
+ * The phone, closer together: the same page as on the Mac with less air, because on a narrow, tall screen what
+ * breathes there has to be scrolled here. Only the measures change (type a point smaller, shorter headings and gaps);
+ * nothing is taken away, and nothing goes under the 44 px a finger needs (styles/*.css, @media (pointer: coarse)).
  *
- * Va la última (main.tsx) y con «:root» delante para ganar a la hoja de cada pantalla sin depender del orden.
+ * It is the last sheet (main.tsx), with «:root» in front, to win over each screen's own.
  */
 @media (max-width: 720px) {
   :root:root {
@@ -32,9 +31,10 @@
   :root .aj-column {
     gap: 14px;
   }
-  /* The side padding matches the line's own negative margin (ajustes.css), so its words start where the labels do. */
+  /* The side padding matches the line's own negative margin (ajustes.css), so its words start where the labels do.
+     Above and below, what puts a single line in the middle of those 44 px. */
   :root .aj-line {
-    padding: 8px 8px 9px;
+    padding: 11px 8px;
     min-height: 44px;
   }
 

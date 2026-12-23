@@ -91,14 +91,19 @@
   gap: 18px;
 }
 .aj-section, .aj-entry-group { min-width: 0; }
-/* Group related controls on a quiet surface. Nested sections share the same one. */
+/*
+ * Group related controls on a quiet surface. Nested sections share the same one. A line brings its own air, so the card
+ * adds little where one is at its edge; what has none is given it.
+ */
 .aj-column > .aj-section,
 .aj-column .aj-entry-group {
   background: var(--paper-raised);
   border-radius: var(--r-m);
-  padding: 14px 16px 6px;
+  padding: 14px 16px 4px;
 }
-.aj-column > .aj-section:has(> .health) { padding-bottom: 14px; }
+.aj-column > .aj-section:has(> .aj-line:first-child) { padding-top: 4px; }
+.aj-section > :is(.aj-mode, .aj-form-do, .cx-add, .health, .aj-hidden-wrap):last-child { padding-bottom: 12px; }
+.aj-section > .aj-section { margin-top: 14px; }
 .aj-label {
   margin-bottom: 4px;
   font: 600 .8125rem/1.4 var(--sans);
@@ -112,31 +117,45 @@
   text-wrap: pretty;
   margin-bottom: 10px;
 }
+/* On the page itself, between its title and the first card. */
+.aj-column > .aj-lead { margin-bottom: 0; }
+.aj-column > .link {
+  justify-self: start;
+  margin: 0 16px;
+}
+/* A row, and an entry of the first page: what lights up under the pointer goes a little past the words on both sides,
+   and the rule that parts it from the one above ends with them. */
+.aj-line,
+.aj-column .aj-entry {
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  border-radius: var(--r-xs);
+  background: linear-gradient(var(--line), var(--line)) 8px 0 / calc(100% - 16px) 1px no-repeat;
+}
+.aj-section > .aj-line:first-child,
+.aj-label + .aj-line,
+.aj-label + .aj-provider > .aj-line,
+.aj-column .aj-label + .aj-entry {
+  background-image: none;
+}
 .aj-line {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 18px;
-  width: calc(100% + 16px);
-  padding: 11px 8px 12px;
-  margin: 0 -8px;
+  padding: 12px 8px;
   font: var(--t-body);
   text-align: left;
-  border-top: 1px solid var(--line);
   transition:
-    background var(--quick) var(--spring),
+    background-color var(--quick) var(--ease),
     transform var(--tap) var(--spring);
 }
-button.aj-line:hover {
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
+button.aj-line:hover,
+.aj-column .aj-entry:hover {
+  background-color: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 button.aj-line:active {
   transform: scale(0.99);
-}
-.aj-section > .aj-line:first-child,
-.aj-label + .aj-line,
-.aj-label + .aj-provider > .aj-line {
-  border-top: 0;
 }
 .aj-line-what {
   display: grid;
@@ -202,14 +221,18 @@ button.aj-line:active {
 }
 .aj-mode { display: grid; gap: 10px; }
 .aj-mode .aj-word { flex: 1 1 7rem; min-height: 42px; }
-.aj-mode .aj-lead { margin: 0; }
+.aj-mode-what { display: grid; }
+.aj-mode-what > .aj-lead { grid-area: 1 / 1; margin: 0; }
+.aj-mode-what > [data-unsaid] { visibility: hidden; }
+.aj-mode > .aj-fail { padding: 0; }
 .aj-word:hover,
 .aj-word:active { color: var(--ink); }
+/* What is chosen sits under the same lens as in the navigation. */
 .aj-word[aria-checked='true'],
 .aj-word[aria-pressed='true'] {
   color: var(--ink);
-  background: var(--paper-raised);
-  box-shadow: 0 1px 3px rgb(0 0 0 / .09);
+  background: var(--control-lens);
+  box-shadow: var(--control-lens-shadow);
 }
 .aj-line:has(.aj-words) { align-items: center; flex-wrap: wrap; gap: 8px; }
 .aj-line-do:has(.aj-words) { max-width: 100%; }
@@ -220,6 +243,8 @@ button.aj-line:active {
   .aj-line:has(.aj-words) .aj-line-what { flex-basis: 100%; }
   .aj-line-do:has(.aj-words), .aj-line-do .aj-words { width: 100%; }
   .aj-words .aj-word { flex: 1 1 auto; min-height: 40px; }
+  /* More than fit in one line: the first, the longest, takes one to itself, and the others share the next. */
+  .aj-words:has(> :nth-child(4)) > :first-child { flex-basis: 100%; }
 }
 .aj-words .aj-word::before { display: none; }
 @media (pointer: coarse) {
@@ -270,9 +295,13 @@ button.aj-line:active {
   box-shadow: none;
 }
 
+/* In the middle of the column where the mark of a line hangs (marks.css), beside its first line: every name starts at the
+   same place. */
 .aj-model-mark {
   --mk-size: 1.15rem;
-  margin-right: 0.15rem;
+  align-self: flex-start;
+  height: 1lh;
+  margin-inline: 0.2375rem;
 }
 
 .aj-switch {
@@ -280,10 +309,12 @@ button.aj-line:active {
   flex: none;
   width: 38px;
   height: 22px;
-  border-radius: 999px;
-  /* Apagado: un contorno de tinta que se ve (no un gris casi del color del papel) y el botón, en la misma tinta. */
-  box-shadow: inset 0 0 0 1.25px var(--ink-faint);
+  /* Beside a word it hangs a little under its base line, and the row is no taller for it. */
+  margin-top: -6px;
   transform: translateY(4px);
+  border-radius: 999px;
+  /* Off: an outline of ink that can be seen (not a grey almost like the paper), and the knob in the same ink. */
+  box-shadow: inset 0 0 0 1.25px var(--ink-faint);
   transition:
     background var(--fluid) var(--ease),
     box-shadow var(--fluid) var(--ease);
@@ -359,17 +390,15 @@ button.aj-line:active {
   text-wrap: pretty;
 }
 .aj-line + .aj-faint { padding-top: 0; }
-.aj-explain { margin: -6px 0 6px; }
+.aj-explain { margin: -10px 0 2px; }
 .aj-explain summary {
-  font: var(--t-small);
-  color: var(--ink-soft);
-  cursor: pointer;
   padding-block: 7px;
+  list-style: none;
+  cursor: pointer;
 }
-.aj-explain[open] summary { color: var(--ink); }
+.aj-explain summary::-webkit-details-marker { display: none; }
 .aj-explain .aj-faint { max-width: 58ch; }
 .aj-center {
-  margin-top: 10px;
   text-align: center;
   font: var(--t-body);
   color: var(--ink-soft);
@@ -396,6 +425,8 @@ button.aj-line:active {
   flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
+  /* Its line is drawn just under the word, and the row is as tall as the others. */
+  margin: -2px 0 -4px;
   padding: 1px 0 3px;
   text-align: right;
   background: none;
@@ -556,10 +587,17 @@ button.aj-line:active {
 .aj-form-do .link {
   margin-top: 0;
 }
+.aj-label + .aj-form-do {
+  margin-top: 10px;
+}
 
 /* Con qué piensa. */
 .aj-inside {
   padding: 0 0 16px;
+}
+.aj-inside > .aj-form:last-child,
+.cx-setup > .aj-form:last-child {
+  padding-bottom: 0;
 }
 .aj-models {
   display: grid;
@@ -602,7 +640,7 @@ button.aj-line:active {
   position: relative;
   isolation: isolate;
   display: grid;
-  padding: 16px 18px 4px;
+  padding: 14px 16px 4px;
   border-radius: var(--r-m);
   background: var(--paper-raised);
   box-shadow: var(--instrument-rim), var(--lift-1);
@@ -704,7 +742,12 @@ button.aj-line:active {
   padding-bottom: 6px;
 }
 .aj-local > .aj-models {
-  padding: 0 0 8px;
+  padding: 0 0 4px;
+}
+@media (pointer: coarse) {
+  .aj-local > .aj-models {
+    padding-bottom: 0;
+  }
 }
 /* Pocos modelos caben enteros: sin tope de alto ni renglón que se desvanece. */
 .aj-local .aj-model-list:not(:has(> :nth-child(9))) {
@@ -724,7 +767,7 @@ button.aj-line:active {
 .aj-qr-wrap {
   display: grid;
   place-items: center;
-  padding: 22px 0 4px;
+  padding-top: 8px;
 }
 .aj-qr {
   width: min(15rem, 68vw);
@@ -753,7 +796,7 @@ button.aj-line:active {
 .aj-erase {
   display: grid;
   gap: 12px;
-  padding: 14px 0 4px;
+  padding: 14px 0 12px;
   border-top: 1px solid var(--line);
   font: var(--t-body);
   color: var(--ink-soft);
@@ -895,26 +938,17 @@ button.aj-line:active {
   gap: 14px;
   grid-template-columns: minmax(0, 1fr);
 }
-.aj-entry-group .aj-label + .aj-entry { border-top: 0; }
 .aj-entry-group .aj-label { color: var(--ink-faint); }
 .aj-entry {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  width: 100%;
   min-height: 52px;
-  padding: 10px 0;
+  padding: 10px 8px;
   text-align: left;
   font: var(--t-body);
-  border-top: 1px solid var(--line);
-  transition: background var(--quick) var(--ease);
-}
-.aj-entry:hover {
-  background: color-mix(in srgb, var(--lamp-soft) 40%, transparent);
-}
-.aj-entry:first-child {
-  border-top: 0;
+  transition: background-color var(--quick) var(--ease);
 }
 .aj-entry-art {
   display: grid;
@@ -935,9 +969,6 @@ button.aj-line:active {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.aj-entry:hover .aj-chevron {
-  opacity: 1;
 }
 /*
  * Where there is room, the list stays in view on the left and each thing opens beside it (views/Ajustes.tsx): a wider
@@ -976,14 +1007,17 @@ button.aj-line:active {
 .aj-rail .aj-entry {
   grid-template-columns: 32px minmax(0, 1fr);
   gap: 11px;
+  width: 100%;
   min-height: 44px;
   padding: 6px 10px;
-  border-top: 0;
   border-radius: var(--r-s);
   transition:
     background var(--quick) var(--ease),
     box-shadow var(--quick) var(--ease),
     transform var(--tap) var(--spring);
+}
+.aj-rail .aj-entry:hover {
+  background: color-mix(in srgb, var(--lamp-soft) 40%, transparent);
 }
 .aj-rail .aj-entry:active {
   transform: scale(0.985);
@@ -1011,10 +1045,12 @@ button.aj-line:active {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 12px;
+  gap: 16px;
   font: var(--t-small);
   color: var(--ink-soft);
 }
+.aj-section .health-acts { margin-bottom: 0; }
+.aj-section .health-aside:only-child { min-height: 0; }
 /* Avisos descartados en Ajustes: una línea mínima y discreta que se abre solo si se quiere volver a verlos. */
 .aj-hidden-wrap {
   margin-top: 10px;
@@ -1022,6 +1058,8 @@ button.aj-line:active {
 .aj-section > .aj-hidden-wrap:first-child {
   margin-top: 0;
 }
+/* A few words that open more under themselves. */
+.aj-explain summary,
 .aj-hidden-toggle {
   display: inline-flex;
   align-items: center;
@@ -1030,12 +1068,15 @@ button.aj-line:active {
   color: var(--ink-faint);
   transition: color var(--quick) var(--ease);
 }
+.aj-explain summary:hover,
 .aj-hidden-toggle:hover {
   color: var(--ink-soft);
 }
+.aj-explain .chev,
 .aj-hidden-toggle .chev {
   transition: transform var(--calm) var(--ease);
 }
+.aj-explain[open] .chev,
 .aj-hidden-wrap.open .aj-hidden-toggle .chev {
   transform: rotate(90deg);
 }
@@ -1050,17 +1091,16 @@ button.aj-line:active {
 /* Cofre: buscador rápido, etiquetas editoriales discretas (contraste WCAG AA >= 4.5:1) y permisos por agente. */
 .aj-cofre-tools {
   display: grid;
-  gap: 8px;
-  padding: 2px 0 8px;
+  gap: 12px;
+  padding: 2px 0 12px;
 }
 .aj-cofre-kinds {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 4px 14px;
+  justify-self: start;
 }
-.aj-cofre-kinds .aj-word {
-  font: var(--t-small);
+@media (max-width: 480px) {
+  .aj-cofre-kinds {
+    justify-self: stretch;
+  }
 }
 .aj-tags {
   display: flex;
@@ -1103,11 +1143,4 @@ button.aj-line:active {
   .aj-chevron {
     transition: none;
   }
-}
-
-.aj-watch-heading {
-  margin: 18px 0 4px;
-  color: var(--ink-soft);
-  font-size: 14px;
-  font-weight: 600;
 }

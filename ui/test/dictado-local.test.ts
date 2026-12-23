@@ -62,8 +62,8 @@ test('the percentage: in her language, never the hundred before it is whole, nev
 })
 
 test('on the Mac it is «esta Mac»; on the iPhone or iPad, «tu Mac»; an explicit opt-out survives automatic selection', () => {
-  assert.equal(dictationLabel(true, 'parakeet'), 'Dictado en esta Mac · Parakeet')
-  assert.equal(dictationLabel(false, 'parakeet'), 'Dictado en tu Mac · Parakeet')
+  assert.equal(dictationLabel(true, 'parakeet'), 'Dictado en esta Mac')
+  assert.equal(dictationLabel(false, 'parakeet'), 'Dictado en tu Mac')
   assert.deepEqual(dictationPatch(true, 'parakeet'), { dictationEngine: 'parakeet' })
   assert.deepEqual(dictationPatch(false, 'parakeet'), { dictationEngine: 'mac' })
   assert.deepEqual(dictationPatch(false, 'parakeet', 'server'), { dictationEngine: 'auto' })
@@ -73,14 +73,14 @@ test('on the Mac it is «esta Mac»; on the iPhone or iPad, «tu Mac»; an expli
 })
 
 test('on a Faro Server base it is «tu base», her words are transcribed there, and no line waits while it is being read', () => {
-  assert.equal(dictationLabel(true, 'parakeet', 'server'), 'Dictado en tu base · Parakeet')
-  assert.equal(dictationLabel(false, 'parakeet', 'server'), 'Dictado en tu base · Parakeet')
+  assert.equal(dictationLabel(true, 'parakeet', 'server'), 'Dictado en tu base')
+  assert.equal(dictationLabel(false, 'parakeet', 'server'), 'Dictado en tu base')
   assert.equal(dictationLabel(false, 'sensevoice', 'server'), 'Dictado en tu base · SenseVoice')
   assert.equal(dictationAbout('parakeet', 'server'), 'Parakeet (670 MB) muestra el texto mientras dictas. Tu base procesa el audio sin enviarlo a un servicio externo. Reconoce español, inglés y otros idiomas automáticamente.')
   assert.equal(dictationAbout('sensevoice', 'server'), dictationAbout('sensevoice'))
   // The Mac app's words, as they were.
-  assert.equal(dictationLabel(true, 'parakeet', 'app'), 'Dictado en esta Mac · Parakeet')
-  assert.equal(dictationLabel(false, 'parakeet', 'app'), 'Dictado en tu Mac · Parakeet')
+  assert.equal(dictationLabel(true, 'parakeet', 'app'), 'Dictado en esta Mac')
+  assert.equal(dictationLabel(false, 'parakeet', 'app'), 'Dictado en tu Mac')
   assert.equal(dictationAbout('parakeet', 'app'), dictationAbout('parakeet'))
   assert.equal(dictationAbout('parakeet'), 'Parakeet (670 MB) transcribe en tiempo real en el chat de la Mac y en Faro en pantalla. El audio del dictado no sale de la Mac. Reconoce español, inglés y otros idiomas automáticamente.')
   // Most bases cannot run it (Debian, Docker): nothing is kept for it while the answer comes, on the Mac app a line is.
@@ -176,7 +176,7 @@ test('the line as written: the pieces Ajustes already has, the four routes, and 
   // …and on a Faro Server base, its own words (the store's host).
   assert.match(dictado, /const host = useStore\(\(s\) => s\.host\)\n  const line = dictationLine\(dictation\.status, settings, model, host\)/)
   // The sentence is not at the side of the control (where its wrapping would change with it): it goes under the line.
-  assert.match(dictado, /<\/Line>\n      <details className="aj-explain">[\s\S]*?<summary>.*masParakeet.*masSenseVoice.*<\/summary>\s*<Faint>\{dictationAbout\(model, host\)\}<\/Faint>\s*<\/details>\s*<Fail>\{dictation\.status\?\.error\}<\/Fail>/)
+  assert.match(dictado, /<\/Line>\n      <details className="aj-explain">[\s\S]*?<summary>[^<]*masParakeet[^<]*masSenseVoice[^<]*<Icon name="chevron" [^<]*<\/summary>\s*<Faint>\{dictationAbout\(model, host\)\}<\/Faint>\s*<\/details>\s*<Fail>\{dictation\.status\?\.error\}<\/Fail>/)
   assert.doesNotMatch(dictado, /detail=/)
   // No piece of its own: only the ones Ajustes already has.
   assert.match(dictado, /import \{ Fail, Faint, Line, Remove, Switch, Word \} from '\.\/parts\.tsx'/)

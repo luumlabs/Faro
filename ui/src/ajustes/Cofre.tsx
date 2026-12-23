@@ -285,7 +285,7 @@ export function Cofre() {
               spellCheck={false}
             />
             {kindsPresent.size >= 2 && (
-              <div className="aj-cofre-kinds" role="group" aria-label={t('ajustes.buscarCofre')}>
+              <div className="aj-words aj-cofre-kinds" role="group" aria-label={t('ajustes.buscarCofre')}>
                 {kindChoices
                   .filter((c) => c.id === 'all' || kindsPresent.has(c.id))
                   .map((c) => (

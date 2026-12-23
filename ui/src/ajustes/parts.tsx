@@ -242,7 +242,7 @@ export function TextLine({ label, value, placeholder, maxLength, onSave }: { lab
     <>
       <label className="aj-line aj-text">
         <span className="aj-line-what">
-          {label}
+          <span>{label}</span>
           {saved > 0 && (
             <span key={saved} className="aj-saved" role="status" aria-label={t('ajustes.guardado')}>
               <AnswerArt act="saved" size={16} />

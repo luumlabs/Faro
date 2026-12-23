@@ -120,7 +120,11 @@ function Trabajo({ dictation, older }: { dictation: Dictation; older: Dictation 
                 onChange={(mode) => setAutonomy(mode)}
               />
             </Says>
-            <p className="aj-lead" aria-live="polite">{settings.autonomy === 'auto' ? t('ajustes.autonomoDetalle') : t('ajustes.cuidadosoDetalle')}</p>
+            {/* The sentence of the other mode keeps its room, so that nothing under it moves when one is changed for the other. */}
+            <div className="aj-mode-what" aria-live="polite">
+              <p className="aj-lead" data-unsaid={settings.autonomy !== 'auto' || undefined}>{t('ajustes.autonomoDetalle')}</p>
+              <p className="aj-lead" data-unsaid={settings.autonomy !== 'ask' || undefined}>{t('ajustes.cuidadosoDetalle')}</p>
+            </div>
           </div>
         </Section>
       )}
@@ -300,7 +304,6 @@ function Datos() {
   const phrase = t('ajustes.fraseBorrar')
   return (
     <Section label={t('ajustes.tusDatos')} bare>
-      <PrivacyNotice />
       <Line label={t('ajustes.exportarQue')}>
         {copy ? (
           <Word onClick={() => shareExport(copy)}>{t('ajustes.compartirCopia')}</Word>
@@ -632,7 +635,10 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
     ) : page === 'mac' ? (
       <EstaMac afar={afar} update={afarUpdate} />
     ) : (
-      <Datos />
+      <>
+        <Datos />
+        <PrivacyNotice />
+      </>
     )
 
   return (

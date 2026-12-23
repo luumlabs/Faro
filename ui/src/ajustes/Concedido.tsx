@@ -41,13 +41,13 @@ export function Concedido({ granted }: { granted: Granted }) {
   )
   return (
     <>
+      {granted.rows.filter((row) => !row.watch).map((row) => line(row))}
       {watches.length > 0 && (
-        <section aria-label={t('concedido.vigilancias')}>
-          <h3 className="aj-watch-heading">{t('concedido.vigilancias')}</h3>
+        <section className="aj-section" aria-label={t('concedido.vigilancias')}>
+          <h3 className="aj-label">{t('concedido.vigilancias')}</h3>
           {watches.map((row) => line(row, t('concedido.detener')))}
         </section>
       )}
-      {granted.rows.filter((row) => !row.watch).map((row) => line(row))}
       {granted.failed ? <Retry onRetry={granted.reload}>{t('concedido.noPudeLeer')}</Retry> : null}
     </>
   )

@@ -566,7 +566,9 @@ export function Modelo() {
         {others.length ? (
           <div className={`aj-more${showOthers ? ' open' : ''}`}>
             <button type="button" className="aj-line aj-go" aria-expanded={showOthers} onClick={() => setMore(!showOthers)}>
-              <span className="aj-line-what">{t(connected.length ? 'ajustes.conectarOtro' : 'ajustes.conectarServicio')}</span>
+              <span className="aj-line-what">
+                <span>{t(connected.length ? 'ajustes.conectarOtro' : 'ajustes.conectarServicio')}</span>
+              </span>
               <Icon name="chevron" size={16} className="aj-chevron" />
             </button>
             {showOthers ? <div className="aj-more-list rise">{others.map(row)}</div> : null}

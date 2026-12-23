@@ -279,9 +279,9 @@ export function ThisConnection() {
           <Word onClick={() => location.reload()}>{t('bienvenida.seguir')}</Word>
         </Line>
       ) : (
-        <Line label={<span className="aj-quiet">{t('ajustes.desconectarQue')}</span>}>
+        <Line label={t('ajustes.desconectar')} detail={t('ajustes.desconectarQue')}>
           <Remove
-            label={t('ajustes.desconectar')}
+            label={t('ajustes.desconectarlo')}
             yes={t('ajustes.siDesconectar')}
             onRemove={async () => {
               // Asked of the Mac briefly, never waited on: one that is gone, off or renamed in the tailnet never

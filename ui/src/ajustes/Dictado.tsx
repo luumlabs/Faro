@@ -5,6 +5,7 @@ import { t } from '../i18n/index.ts'
 import { saveSetting } from './acts.ts'
 import { dictationAbout, dictationLabel, dictationLine, dictationPatch, type DictationModel, type LocalDictation } from './dictado.ts'
 import { Fail, Faint, Line, Remove, Switch, Word } from './parts.tsx'
+import { Icon } from '../ui/Icon.tsx'
 
 /*
  * «Dictado en esta Mac» in Ajustes › Cómo trabajo: one line with the one thing there is to do now (install the
@@ -72,7 +73,10 @@ export function Dictado({ dictation, model }: { dictation: Dictation; model: Dic
         ) : null}
       </Line>
       <details className="aj-explain">
-        <summary>{t(model === 'parakeet' ? 'ajustes.masParakeet' : 'ajustes.masSenseVoice')}</summary>
+        <summary>
+          {t(model === 'parakeet' ? 'ajustes.masParakeet' : 'ajustes.masSenseVoice')}
+          <Icon name="chevron" size={12} className="chev" />
+        </summary>
         <Faint>{dictationAbout(model, host)}</Faint>
       </details>
       <Fail>{dictation.status?.error}</Fail>

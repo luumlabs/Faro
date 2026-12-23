@@ -76,22 +76,22 @@ test('the protection for the locked screen: the one step that is next', () => {
   assert.equal(protectionStep(setup({ installed: false }), null, true)?.act, 'install')
   assert.equal(protectionStep(setup({ installed: false }), null, true)?.remove, undefined)
   // Installed: always shown, because what she installed she can remove.
-  assert.deepEqual(protectionStep(setup(), { available: true }, false), { line: 'La protección para la pantalla bloqueada está instalada.', remove: true })
+  assert.deepEqual(protectionStep(setup(), { available: true }, false), { line: 'Está instalada y funciona.', remove: true })
   assert.equal(protectionStep(setup(), { available: false, guardianAccessibility: false }, true)?.act, 'permissions')
   assert.equal(protectionStep(setup(), { available: false, guardianInputMonitoring: false }, true)?.act, 'permissions')
   assert.equal(protectionStep(setup(), { available: false, guardianAccessibility: true, guardianInputMonitoring: true }, true)?.act, 'test')
   assert.equal(protectionStep(setup(), { available: false }, true)?.remove, true)
   // The server did not answer: it is not called ready.
-  assert.deepEqual(protectionStep(setup(), null, true), { line: 'La protección está instalada, pero ahora no sé si funciona.', remove: true })
+  assert.deepEqual(protectionStep(setup(), null, true), { line: 'Está instalada, pero ahora no sé si funciona.', remove: true })
   // A test under way: confirm it or leave it.
   for (const test of ['awaitingUnlock', 'verified'] as const) assert.deepEqual({ ...protectionStep(setup({ test }), null, true), line: '' }, { line: '', act: 'finish', cancel: true })
   assert.deepEqual(['install', 'permissions', 'test', 'finish'].map((a) => protectionActWord(a as 'install')), ['Instalar', 'Dar acceso', 'Probar', 'Confirmar'])
 })
 
 test('installed but its service does not answer: said as it is, with what fixes it, and no test offered that cannot pass', () => {
-  // 16 Nov: the broker was installed root-only and nobody could verify it; Ajustes offered «Probar», which failed.
+  // «Probar» is not offered: with nobody there to answer it, the test could only fail.
   const step = protectionStep(setup(), { available: false, brokerReachable: false, guardianAccessibility: null, guardianInputMonitoring: null }, true)
-  assert.deepEqual(step, { line: 'La protección para la pantalla bloqueada no responde, y mientras siga así no puedo usar tus apps, ni con la Mac desbloqueada. Quítala y vuelve a instalarla.', remove: true })
+  assert.deepEqual(step, { line: 'No responde, y mientras siga así no puedo usar tus apps, ni con la Mac desbloqueada. Quítala y vuelve a instalarla.', remove: true })
   // Even with the switch off: what she installed with her password is shown, and while it fails it is said.
   assert.equal(protectionStep(setup(), { available: false, brokerReachable: false }, false)?.remove, true)
   // An older helper does not say whether it answers: nothing is claimed.

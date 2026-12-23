@@ -184,9 +184,7 @@ function Catalog({ onStarted, onClose }: { onStarted: (s: Service | undefined) =
       )}
       <Fail>{act.failed}</Fail>
       <div className="aj-form-do">
-        <button type="button" className="btn quiet" onClick={onClose}>
-          {t('conexiones.cancelar')}
-        </button>
+        <Word onClick={onClose}>{t('conexiones.cancelar')}</Word>
       </div>
     </div>
   )

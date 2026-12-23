@@ -57,10 +57,11 @@ export function dictationProgress({ received, total }: { received: number; total
 
 /**
  * On the Mac it is «esta Mac»; on the iPhone or iPad, «tu Mac»: they dictate with it too, and the Mac transcribes. On a
- * Faro Server base (`host`, a Mac's terminal), «tu base».
+ * Faro Server base (`host`, a Mac's terminal), «tu base». Only the older model, which has a line of its own where it is
+ * still installed, is called by its name here; the other's is under its line.
  */
 export const dictationLabel = (onMac: boolean, model: DictationModel, host: 'app' | 'server' = 'app') =>
-  `${t(host === 'server' ? 'ajustes.dictadoEnTuBase' : onMac ? 'ajustes.dictadoEnEstaMac' : 'ajustes.dictadoEnTuMac')}${model === 'sensevoice' ? ' · SenseVoice' : ' · Parakeet'}`
+  `${t(host === 'server' ? 'ajustes.dictadoEnTuBase' : onMac ? 'ajustes.dictadoEnEstaMac' : 'ajustes.dictadoEnTuMac')}${model === 'sensevoice' ? ' · SenseVoice' : ''}`
 
 /** What the model is and what it understands, under its line. */
 export const dictationAbout = (model: DictationModel, host: 'app' | 'server' = 'app') =>

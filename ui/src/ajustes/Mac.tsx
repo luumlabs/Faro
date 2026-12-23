@@ -211,7 +211,7 @@ export function MacAcceso({ children }: { children?: ReactNode }) {
       ) : null}
       {children}
       {step ? (
-        <Line label={<span aria-live="polite">{step.line}</span>}>
+        <Line label={t('concedido.proteccion')} detail={<span aria-live="polite">{step.line}</span>}>
           {step.act ? <Word onClick={() => perform(step.act!)}>{protectionActWord(step.act)}</Word> : null}
           {step.cancel ? <Word onClick={() => perform('cancel')}>{t('ajustes.cancelar')}</Word> : null}
           {step.remove ? <Remove onRemove={() => perform('remove')} /> : null}

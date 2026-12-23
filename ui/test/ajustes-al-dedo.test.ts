@@ -27,6 +27,8 @@ const base = {
   state: {} as Record<string, unknown>,
   listeners: new Set<() => void>(),
   asked: [] as Asked[],
+  /** What the base says when it is read, by path; of anything else, an empty list. */
+  reads: {} as Record<string, unknown>,
   set(patch: Record<string, unknown>) {
     base.state = { ...base.state, ...patch }
     base.listeners.forEach((l) => l())
@@ -72,7 +74,7 @@ const stands = {
     export const useStore = (pick) => pick(useSyncExternalStore(listen, getState))
     export const onStateChange = (l) => listen(l), refreshProviders = async () => {}, bump = () => {}
     const client = {
-      get: async () => [],
+      get: async (path) => B().reads[path] ?? [],
       on: () => () => {},
       signed: (method, path, body, widens) => B().change(method, path, body, widens),
       post: (path, body) => B().change('POST', path, body),
@@ -98,8 +100,9 @@ const { flushSync } = await import('react-dom')
 const words = (el: FakeElement) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()
 const fire = (el: FakeElement, type: string, init = {}) => flushSync(() => el.dispatchEvent(new FakeEvent(type, { bubbles: true, cancelable: true, ...init })))
 
-async function open(t: TestContext, page: string, settings: Record<string, unknown>) {
+async function open(t: TestContext, page: string, settings: Record<string, unknown>, reads: Record<string, unknown> = {}) {
   base.asked.length = 0
+  base.reads = reads
   base.listeners.clear()
   base.state = { clientEpoch: 1, connectionEpoch: 1, host: 'app', agents: [], providers: [], running: {}, taskProgress: {}, versions: {}, browser: { connected: false }, settings }
   const host = dom.document.body.appendChild(dom.document.createElement('div'))
@@ -131,6 +134,7 @@ async function open(t: TestContext, page: string, settings: Record<string, unkno
 const on = (el: FakeElement) => el.getAttribute('aria-checked') === 'true'
 const bodies = () => base.asked.map((a) => a.body)
 
+const SHEET = readFileSync(new URL('../src/styles/ajustes.css', import.meta.url), 'utf8')
 const NAME = text('ajustes.nombre')
 const CITY = text('ajustes.ciudad')
 const LANGUAGE = text('ajustes.idioma')
@@ -268,6 +272,46 @@ test('the work mode moves only when the base has it, and the word that was tappe
   assert.deepEqual([on(option(text('ajustes.autonomo'))), page.still()], [true, []])
   await settle()
   assert.equal(base.asked.length, 1)
+})
+
+test('the sentence of the mode that is not chosen keeps its room: nothing under it moves from one mode to the other', async (t) => {
+  const page = await open(t, 'trabajo', { autonomy: 'auto', paused: false })
+  const said = () => page.host.querySelector('.aj-mode-what')!.querySelectorAll('p').map((p) => [words(p), p.hasAttribute('data-unsaid')])
+  assert.deepEqual(said(), [[text('ajustes.autonomoDetalle'), false], [text('ajustes.cuidadosoDetalle'), true]])
+  flushSync(() => base.set({ settings: { autonomy: 'ask', paused: false } }))
+  assert.deepEqual(said(), [[text('ajustes.autonomoDetalle'), true], [text('ajustes.cuidadosoDetalle'), false]])
+  assert.match(SHEET, /\.aj-mode-what > \[data-unsaid\] \{ visibility: hidden; \}/)
+})
+
+test('every row says its name in the same piece, the one that gives it its weight', async (t) => {
+  assert.match(SHEET, /\.aj-line-what > span:first-child, [^{]*\{ font-weight: 500;/)
+  const reads = { '/api/providers/local/catalog': { servers: [] }, '/api/budget': { dailyUsd: null, monthlyUsd: 20, thisMonth: { spentUsd: 3, heldUsd: 0, unknownCalls: 0, remainingUsd: 17 }, agents: [] } }
+  const named: string[] = []
+  for (const page of ['tu', 'trabajo', 'modelo', 'mac', 'datos']) {
+    const { host } = await open(t, page, { autonomy: 'auto', paused: false, privateSearchOnly: false, voiceAutoSpeak: false, userName: 'Marta', userCity: 'Madrid', language: 'es' }, reads)
+    for (const what of host.querySelectorAll('.aj-line-what')) {
+      const first = what.firstChild as FakeElement
+      assert.equal(first.tagName, 'SPAN', `${page}: ${words(what)}`)
+      named.push(words(first))
+    }
+  }
+  for (const label of [NAME, CITY, PAUSE, text('ajustes.topeAlMes'), text('ajustes.exportarQue')]) assert.ok(named.includes(label), `${label}: ${named.join(' | ')}`)
+})
+
+test('what Faro keeps watch on comes after what it does on a schedule, under a name of its own', async (t) => {
+  const routine = (id: string, title: string, schedule: object) => ({ id, title, prompt: title, enabled: true, schedule, nextRunAt: '2099-01-05T09:00:00.000Z' })
+  const page = await open(t, 'reglas', {}, {
+    '/api/tasks': [
+      routine('una', 'Avisar si abre la inscripción', { type: 'watch', command: 'mira', minutes: 15, once: true }),
+      routine('otra', 'Resumen de la semana', { type: 'cron', expr: '0 9 * * 1' }),
+    ],
+  })
+  const [one, watched] = page.host.querySelectorAll('.aj-line').map(words)
+  assert.match(one!, /Resumen de la semana/)
+  assert.match(watched!, /Avisar si abre la inscripción/)
+  const watches = page.host.querySelectorAll('.aj-section').find((s) => s.getAttribute('aria-label') === text('concedido.vigilancias'))!
+  assert.equal(words(watches.querySelector('.aj-label')!), text('concedido.vigilancias'))
+  assert.deepEqual(watches.querySelectorAll('.aj-line').map(words), [watched])
 })
 
 test('what a word does begins inside the tap (a share sheet opens only there); it waits alone, and its line says why not', async (t) => {
