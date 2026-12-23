@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import type { Message } from '../src/api/store.ts'
 import { burstLine, stepRows, workSummary } from '../src/components/chat/work.ts'
 import { describeStep, words } from '../src/components/chat/steps.ts'
+import { stepKind } from '../src/components/chat/step-kind.ts'
 import { outsideKey } from '../src/components/approval-model.ts'
 import { tIn } from '../src/i18n/index.ts'
 
@@ -78,6 +79,17 @@ test('ask_person is a question put to her, said so while it waits and when it is
   assert.equal(workSummary(turn([call('k1', 'ask_person', { question: '¿Cuándo?' })], 'Preguntado')).text, 'Te pregunté algo')
   assert.equal(workSummary(turn([call('k1', 'ask_person', { question: 'a' }), call('k2', 'ask_person', { question: 'b' })], 'Preguntado')).text, 'Te pregunté 2 cosas')
   assert.equal(tIn('en', 'chat.preguntoAlgo'), 'Asked you something')
+})
+
+test('a setting of hers that was only put to her is told as the question it was; one that changed, as changed', () => {
+  const step = call('k1', 'faro_configure', { name: 'aloneDailyUsd', value: '5' })
+  const put = turn([step], 'Eso lo decide ella: ya tiene en pantalla la pregunta «¿Subo a 5 $ al día…?».').map((m) => (m.role === 'tool' ? { ...m, effect: 'none', next: 'user_action' } : m)) as Message[]
+  assert.equal(workSummary(put).text, 'Te pregunté algo')
+  const [row] = stepRows({ conversationId: 'c', messages: put })
+  assert.equal(row!.view.title, 'Te pregunté algo')
+  assert.equal(burstLine([row!]), 'Te pregunté algo')
+  assert.equal(stepKind({ name: row!.step.name, icon: row!.view.icon }), 'ask')
+  assert.equal(workSummary(turn([step], 'Hecho: «aloneDailyUsd» pasó de 2 a 5.')).text, 'Cambié un ajuste de Faro')
 })
 
 test('each new set of words is written in Spanish and in English, and the English is not the Spanish', () => {

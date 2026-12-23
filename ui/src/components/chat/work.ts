@@ -2,7 +2,7 @@ import type { Message } from '../../api/store.ts'
 import { readPending, type PendingKind, type TaskProgress } from '../../../../shared/task-progress.ts'
 import { list } from '../../fmt.ts'
 import { t as tx } from '../../i18n/index.ts'
-import { capitalize, clip, describeStep, HANDOFFS, hostOf, lower, mine, parseArgs, picturesOf, plainStep, READS, shownOf, siteName, stateNote, stepLine, stepState, toolLabel, words, type Step, type StepState, type StepView, type ToolName, type Words } from './steps.ts'
+import { capitalize, clip, describeStep, HANDOFFS, hostOf, lower, mine, parseArgs, picturesOf, plainStep, READS, shownOf, siteName, stateNote, stepLine, stepState, toolLabel, words, worn, type Step, type StepState, type StepView, type ToolName, type Words } from './steps.ts'
 import { stepKind, TAPS, type StepKind } from './step-kind.ts'
 import { noteLine } from './turn.ts'
 
@@ -80,7 +80,7 @@ export function stepRows({
     const off = state === 'failed' || state === 'blocked' || state === 'unverified'
     const stays = live && i === steps.length - 1 && (state === 'done' || state === 'unverified')
     const underWay = off || stays ? stepLine(describeStep({ ...s, result: undefined, pending: true }, names, false)) : undefined
-    return { step: s, state, view: describeStep(s, names, state === 'done'), kind: words(s.name, s.args, s.result?.visual)[0], start: s.start, end: s.end, ...(off ? { tried: underWay } : {}), ...(stays ? { doing: underWay } : {}) }
+    return { step: s, state, view: describeStep(s, names, state === 'done'), kind: words(worn(s.name, s.result), s.args, s.result?.visual)[0], start: s.start, end: s.end, ...(off ? { tried: underWay } : {}), ...(stays ? { doing: underWay } : {}) }
   })
 }
 
@@ -312,7 +312,7 @@ export function workSummary(messages: Message[], { live = false, liveTools = [] 
   const count = (state: StepState) => all.filter((c, i) => states.get(c.id) === state && !((state === 'failed' || state === 'unverified') && gotRound(c.name, i))).length
   const calls = all.filter((c) => states.get(c.id) === 'done' || states.get(c.id) === 'running')
   const kinds = new Map<string, { w: Words; n: number }>()
-  for (const [name, args, visual] of [...calls.map((c) => [c.name, c.arguments, outcome.get(c.id)?.visual] as const), ...liveTools.map((name) => [name, undefined, undefined] as const)]) {
+  for (const [name, args, visual] of [...calls.map((c) => [worn(c.name, outcome.get(c.id)), c.arguments, outcome.get(c.id)?.visual] as const), ...liveTools.map((name) => [name, undefined, undefined] as const)]) {
     const [k, w] = words(name, args, visual)
     // What was shown is counted, not calls: a gallery of four is four pictures, a board of three charts three charts
     // (as its result carries them, whatever the list was called).

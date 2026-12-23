@@ -81,6 +81,7 @@ export interface Message {
   quotes?: Quotation[]
   /** Optional server-observed result; old messages/clients may omit it. */
   outcome?: import('../../../shared/tool-outcome.ts').ToolOutcome
+  next?: import('../../../shared/tool-outcome.ts').ToolNext
   id: string
   seq: number
   conversationId: string

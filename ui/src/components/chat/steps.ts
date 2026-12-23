@@ -357,6 +357,9 @@ export function picturesOf(s: { args: unknown; result?: { visual?: unknown } }):
  */
 const RETIRED = { names: /^(finance|actual)_/, kind: 'other' } as const
 
+/** The tool whose words a step wears: a setting only put to her, for her to answer, changed nothing. It was a question. */
+export const worn = (name: string, result?: Pick<Message, 'next'>): string => (name === 'faro_configure' && result?.next === 'user_action' ? 'ask_person' : name)
+
 /** A tool's kind of work and its words. A visual tool's kind is what it showed (`shownOf`): `visual` is what its result carries. */
 export function words(name: string, args?: unknown, visual?: unknown): [kind: string, words: Words] {
   const kind = shownOf(name, args, visual)?.kind ?? listed(TOOL_KIND, name) ?? (name.startsWith('browser_') ? 'browser' : name.startsWith('mac_') ? 'mac' : RETIRED.names.test(name) ? RETIRED.kind : undefined)
@@ -1058,7 +1061,7 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
     if (known) return { icon, title: vt(tx('chat.usandoApp2', { app: known.app }), tx('chat.usoApp', { app: known.app })), detail: capitalize(known.action) }
     return s.name.startsWith('mcp__') ? { icon, title: vt(tx('chat.usandoUnaConexion2'), tx('chat.usoUnaConexion')), detail: toolLabel(s.name) } : { icon, title: vt(tx('chat.usandoUnaHabilidad2'), tx('chat.usoUnaHabilidad')), detail: toolLabel(s.name) }
   }
-  const [kind, w] = words(s.name)
+  const [kind, w] = words(worn(s.name, s.result))
   if (aim) return { icon: w.icon, title: aim }
   // A tool without its own words says its name as it is («Board read»), the same while it runs and after.
   if (kind.startsWith('tool:')) return { icon: w.icon, title: w.did }
