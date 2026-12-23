@@ -23,6 +23,7 @@ const { friendlyProviderError, retryNote } = await import('../src/agents/runtime
 const { buyLabel, looksLikePurchase, pricesOn, changesOutside, declaredEffect, batchTitle, substance, steadyAddress, editsForm } = await import('../src/agents/step-guards.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 const { bus } = await import('../src/bus.ts')
+const { setLanguage } = await import('../src/i18n/index.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 import type { App as AppT } from '../src/app.ts'
@@ -414,7 +415,7 @@ test('H4: the agent loop asks again for a reply cut mid-stream, says so in Spani
   e.app.runtime.send(e.c.id, { text: 'Ordena Gmail', source: 'mac' })
   await until(() => !e.app.runtime.running().length && requests.length >= 2)
   off()
-  assert.match(notes.join(' '), /Se cortó la conexión con Fake; lo intento otra vez \(2\/3\)/)
+  assert.match(notes.join(' '), /Se cortó la conexión con Fake; lo intento otra vez en 2 s \(2\/3\)/)
   const msgs = e.app.conversations.messages(e.c.id)
   assert.equal(msgs.at(-1)!.content, 'Bandeja ordenada')
   assert.ok(!msgs.some((m) => m.source === 'error'))
@@ -434,7 +435,7 @@ test('B032: an overload the provider reports inside the stream is asked for agai
   e.app.runtime.send(e.c.id, { text: 'Ordena Gmail', source: 'mac' })
   await until(() => !e.app.runtime.running().length && requests.length >= 2)
   off()
-  assert.match(notes.join(' '), /Fake está saturado; lo intento otra vez \(2\/3\)/)
+  assert.match(notes.join(' '), /Fake está saturado; lo intento otra vez en 2 s \(2\/3\)/)
   assert.equal(e.app.conversations.messages(e.c.id).at(-1)!.content, 'Bandeja ordenada')
   assert.match(friendlyProviderError(new ProviderError('Overloaded', undefined, true, 'stream_busy'), 'Anthropic', 'm'), /Anthropic está saturado ahora mismo.*Dime «sigue»/)
   e.app.db.close()
@@ -481,6 +482,29 @@ test('H5: a long task reaches the ceiling and goes on in the same conversation, 
   assert.equal(requests.length, 18)
   assert.match(e.app.conversations.messages(e.c.id).at(-1)!.content, /^Paré aquí: es una tarea larga \(18 pasos\)\. Dime «sigue»/)
   e.app.db.close()
+})
+
+test('H5: the lines Faro writes in the chat by itself are in her language', async () => {
+  const e = setup()
+  e.app.db.setSetting('turn.maxSteps', 4)
+  e.app.db.setSetting('turn.maxRounds', 2)
+  setLanguage('en')
+  try {
+    script = () => ({ calls: [{ name: 'task_list', args: {} }] })
+    e.app.runtime.send(e.c.id, { text: 'Sort my mail', source: 'mac' })
+    await until(() => !e.app.runtime.running().length)
+    assert.deepEqual(e.app.conversations.messages(e.c.id).filter((m) => m.role === 'assistant' && m.content).map((m) => m.content), ['Still on it: 4 steps so far.', 'I stopped here: it is a long task (8 steps). Say “continue” and I’ll pick up where I left off.'])
+    script = () => ({ hold: new Promise(() => {}) })
+    e.app.runtime.send(e.c.id, { text: 'Go on', source: 'mac' })
+    await until(() => requests.length === 9)
+    e.app.runtime.stop(e.c.id)
+    await until(() => !e.app.runtime.running().length)
+    assert.equal(e.visible().at(-1), 'Stopped')
+    assert.equal(retryNote('DeepSeek', { code: 'stream_idle', waitMs: 4000, attempt: 2, attempts: 3 }), 'DeepSeek stopped responding; trying again in 4 s (3/3)…')
+  } finally {
+    setLanguage('auto')
+    e.app.db.close()
+  }
 })
 
 test('H5: a step that ends the turn has its closing words also when it was the last one of a round', async () => {
@@ -691,7 +715,7 @@ test('H7: «Detener» withdraws a step she approved that waits behind an earlier
   assert.equal((e.app.runtime as any).waitsFor(second!.id), undefined)
   assert.ok(e.visible().some((m) => /^Retiré lo que esperaba tu respuesta: .*«Después: guardar la carpeta»/.test(m)), e.visible().join(' | '))
   const notes = e.app.conversations.messages(e.c.id, { includeHidden: true }).filter((m) => m.hidden).map((m) => m.content).join('\n')
-  assert.match(notes, /aprobó «Después: guardar la carpeta», pero no se hizo: detuviste la tarea/)
+  assert.match(notes, /aprobó «Después: guardar la carpeta», pero no se hizo: detuvo la tarea/)
   e.app.db.close()
 })
 

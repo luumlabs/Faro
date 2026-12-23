@@ -6,7 +6,7 @@
 //   node scripts/i18n-scan.mjs --update-baseline   → writes today's counts (only ever to lower them)
 // It finds them the way scripts/i18n-extract.mjs does (which can also move them into the catalogs):
 //   - UI and Mac: JSX text, visible attributes, strings and templates that read as words;
-//   - server: only what she reads (UserError, notices, Bitácora titles, approval titles); what the model reads stays.
+//   - server: only what she reads (UserError, notices, lines Faro writes in a chat, Bitácora titles, approval titles); what the model reads stays.
 // Texts that are not words for her (SVG paths, selectors, ids, brand names) are in scripts/i18n-allow.txt.
 // It also counts calls that format dates or numbers with their own locale outside fmt.ts and i18n/ (they must use hers).
 import { execFileSync } from 'node:child_process'

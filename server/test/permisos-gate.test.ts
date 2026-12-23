@@ -640,7 +640,7 @@ test('B8: «Detener» withdraws the conversation’s pending asks and drops appr
   release()
   await sleep(40)
   assert.deepEqual(runs, [])
-  assert.ok(hidden(e).some((m) => /aprobó «mail_send carla», pero no se hizo: detuviste la tarea/.test(m)))
+  assert.ok(hidden(e).some((m) => /aprobó «mail_send carla», pero no se hizo: detuvo la tarea/.test(m)))
   // Paused: the same stop keeps what is pending (she may still answer).
   await e.exec(t, { x: 'dani' })
   e.db.setSetting('paused', true)

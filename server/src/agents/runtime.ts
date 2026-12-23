@@ -578,12 +578,15 @@ function observesApp(tool: Tool, action: Action): boolean {
     action.tier === 2 && (tool.name === 'mac_open_app' || !changesOutside(action))
 }
 
-/** The retry line she sees while the provider is retried before it answers: in Spanish, never its raw English. */
-export function retryNote(label: string, e: { status?: number; waitMs: number; attempt: number; attempts?: number }): string {
-  const secs = Math.max(1, Math.round(e.waitMs / 1000))
-  const what = e.status === 429 ? `${label} está saturado` : e.status && e.status >= 500 ? `${label} tuvo un problema` : `No hay conexión con ${label}`
-  return `${what}; lo intento otra vez en ${secs} s${e.attempts ? ` (${e.attempt + 1}/${e.attempts})` : ''}…`
+/** The line she sees while a provider is asked again, before it answers or once its answer broke: never its raw words. */
+export function retryNote(label: string, e: { status?: number; code?: string; waitMs: number; attempt: number; attempts?: number }): string {
+  const why = e.code === 'stream_idle' ? 'reintentoCallado' : e.code === 'stream_busy' || e.status === 429 ? 'reintentoSaturado'
+    : streamBroke(e) ? 'reintentoCorte' : e.status && e.status >= 500 ? 'reintentoProblema' : 'reintentoSinConexion'
+  return say('runtime.reintento', { why: say(`runtime.${why}`, { label }), secs: Math.max(1, Math.round(e.waitMs / 1000)), times: e.attempts ? ` (${e.attempt + 1}/${e.attempts})` : '' })
 }
+
+/** Titles as a list she reads. */
+const quoted = (titles: string[]) => titles.map((title) => say('runtime.entreComillas', { title })).join(', ')
 
 /** What the person approved, field by field: two descriptions with the same fingerprint are the same step. */
 function fingerprint(a: Action): string {
@@ -818,9 +821,8 @@ export class Runtime {
       by.set(a.conversationId, [...(by.get(a.conversationId) ?? []), a.title])
     }
     for (const [conversationId, titles] of by) {
-      const list = titles.map((t) => `«${t}»`).join(', ')
-      this.note(conversationId, `[Faro se reinició antes de que tu persona respondiera, así que no se hizo: ${list}. Ya no está pendiente; si sigue haciendo falta, pídelo de nuevo.]`)
-      safely(() => this.app.conversations.add(conversationId, { role: 'assistant', content: `${titles.length === 1 ? 'La petición' : 'Las peticiones'} de ${list} se ${titles.length === 1 ? 'canceló' : 'cancelaron'} porque Faro se reinició. Dime si la${titles.length === 1 ? '' : 's'} repito.`, source: 'interrupted' }))
+      this.note(conversationId, `[Faro se reinició antes de que tu persona respondiera, así que no se hizo: ${titles.map((t) => `«${t}»`).join(', ')}. Ya no está pendiente; si sigue haciendo falta, pídelo de nuevo.]`)
+      safely(() => this.app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.peticionCancelada', { n: titles.length, list: quoted(titles) }), source: 'interrupted' }))
     }
   }
 
@@ -1528,7 +1530,7 @@ export class Runtime {
         const rest = waiting.filter((s) => !approved.includes(s))
         if (rest.length) this.asked.set(conversationId, rest)
         else this.asked.delete(conversationId)
-        this.letGo(conversationId, approved, 'detuviste la tarea')
+        this.letGo(conversationId, approved, 'stop')
       }
       if (hers) this.app.approvals?.expireForConversation?.(conversationId, 'stop')
       if (a) {
@@ -1538,7 +1540,7 @@ export class Runtime {
         const err = Object.assign(new Error(by === 'lock' ? 'Se bloqueó la pantalla' : STOPPED_BY_HER), { by })
         for (const q of a.queue.filter(ends)) {
           if (companion && q.kind === 'person' && q.input.messageId) safely(() => this.app.conversations.withdraw(q.input.messageId!))
-          if (q.kind === 'approved') this.letGo(conversationId, q.approved ?? [], 'detuviste la tarea')
+          if (q.kind === 'approved') this.letGo(conversationId, q.approved ?? [], 'stop')
           // A routine's continuation carries its callbacks: it settles once, as a run she stopped (by the turn aborted
           // below when that turn is the round it continues, which shares them).
           else if (!(a.current && a.currentItem?.continued && a.currentItem.fail === q.fail)) safely(() => q.fail?.(err, by === 'her', !!q.opts.actedBefore))
@@ -1552,7 +1554,7 @@ export class Runtime {
         const err = Object.assign(new Error(by === 'lock' ? 'Se bloqueó la pantalla' : STOPPED_BY_HER), { by })
         if (hers) {
           for (const q of a.queue.splice(0)) {
-            if (q.approved) this.letGo(conversationId, q.approved, 'detuviste la tarea')
+            if (q.approved) this.letGo(conversationId, q.approved, 'stop')
             if (q.kind === 'person') {
               for (const inp of q.input.coalesced?.length ? q.input.coalesced : [q.input]) safely(() => this.keep(conversationId, inp))
             }
@@ -1561,14 +1563,13 @@ export class Runtime {
           }
           a.stopped = true
           a.burstWake?.()
-          const also = withdrawn.length ? ` También retiré: ${withdrawn.map((t) => `«${t}»`).join(', ')}.` : ''
-          safely(() => this.app.conversations.add(conversationId, { role: 'assistant', content: also ? `Detenido.${also}` : 'Detenido', source: 'stop' }))
+          safely(() => this.app.conversations.add(conversationId, stoppedNote('', withdrawn)))
           return true
         }
         a.burstWake?.()
       }
       if (withdrawn.length && a?.current) this.withdrawn.set(conversationId, withdrawn)
-      else if (withdrawn.length) safely(() => this.app.conversations.add(conversationId, { role: 'assistant', content: `Retiré lo que esperaba tu respuesta: ${withdrawn.map((t) => `«${t}»`).join(', ')}.`, source: 'stop' }))
+      else if (withdrawn.length) safely(() => this.app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.retire', { list: quoted(withdrawn) }), source: 'stop' }))
     }
     if (!a?.current) return false
     a.current.abort(Object.assign(new Error(paused ? 'Faro está en pausa' : by === 'lock' ? 'Se bloqueó la pantalla' : STOPPED_BY_HER), { by: paused ? 'pause' : by }))
@@ -1595,13 +1596,13 @@ export class Runtime {
         if (item.kind === 'person' || item.kind === 'resume') {
           for (const inp of item.input.coalesced?.length ? item.input.coalesced : [item.input]) safely(() => this.keep(conversationId, inp))
         }
-        if (item.approved) this.letGo(conversationId, item.approved, 'el agente salió del equipo')
+        if (item.approved) this.letGo(conversationId, item.approved, 'retired')
         if (item.kind === 'scheduled' || item.kind === 'task') safely(() => item.skip?.())
         this.store.remove(item.rowId)
       }
       this.carried.delete(conversationId)
       this.stop(conversationId)
-      if (queued.length) safely(() => this.app.conversations.add(conversationId, { role: 'assistant', content: 'El agente salió del equipo; su trabajo pendiente se canceló.', source: 'stop' }))
+      if (queued.length) safely(() => this.app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.agenteSalio'), source: 'stop' }))
     }
     // Persisted queues may not be in memory yet (startup); approved steps must not be recovered either.
     for (const row of this.store.all()) if (conversations.has(row.conversationId) && (row.state === 'queued' || this.held.has(row.id))) {
@@ -2956,8 +2957,9 @@ export class Runtime {
               log.warn(`model reply broke in ${conversationId} (${e.code}), asking again (${attempt + 1}/${MODEL_ATTEMPTS}):`, companion ? privateModelFailure(e).message : e.message)
               // A new draft: what streamed before the cut is dropped on her screen too.
               messageId = id('msg')
-              bus.publish({ type: 'message.delta', conversationId, messageId, agentId: agent.id, kind: 'retry', attempt: attempt + 1, delta: e.code === 'stream_idle' ? `${label} dejó de responder; lo intento otra vez (${attempt + 1}/${MODEL_ATTEMPTS})…` : e.code === 'stream_busy' ? `${label} está saturado; lo intento otra vez (${attempt + 1}/${MODEL_ATTEMPTS})…` : `Se cortó la conexión con ${label}; lo intento otra vez (${attempt + 1}/${MODEL_ATTEMPTS})…` })
-              await sleep(attempt === 1 ? 1500 : 4000, generationSignal).catch(() => undefined)
+              const waitMs = attempt === 1 ? 1500 : 4000
+              bus.publish({ type: 'message.delta', conversationId, messageId, agentId: agent.id, kind: 'retry', attempt: attempt + 1, delta: retryNote(label, { code: e.code, waitMs, attempt, attempts: MODEL_ATTEMPTS }) })
+              await sleep(waitMs, generationSignal).catch(() => undefined)
               continue
             }
             // Out of balance, over the plan's limit or still saturated: another model she has connected goes on
@@ -3129,7 +3131,7 @@ export class Runtime {
               continue
             }
             markWatchPartial()
-            app.conversations.add(conversationId, { role: 'assistant', content: 'La respuesta quedó cortada por su longitud. Dime «sigue» y continúo.', source: 'error' })
+            app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.respuestaCortada'), source: 'error' })
           }
           answered = true
           break
@@ -3379,7 +3381,7 @@ export class Runtime {
           // gives way at a pause: what took its place says so itself.
           if (!givingWay) {
             for (const old of app.db.all<{ id: string }>("SELECT id FROM messages WHERE conversation_id = ? AND source = 'note' AND hidden = 0 AND meta IS NOT NULL AND json_valid(meta) AND json_extract(meta, '$.goesOn') = ?", conversationId, workBegan)) app.conversations.updateMessage(old.id, { hidden: true })
-            app.conversations.add(conversationId, { role: 'assistant', content: `Sigo con ello: llevo ${steps} pasos.`, source: 'note', meta: { goesOn: workBegan } })
+            app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.sigoConEllo', { steps }), source: 'note', meta: { goesOn: workBegan } })
           }
           // Whoever waits for this work (a routine: its last result and its next run) waits for the turn that ends it,
           // not for this one: the callbacks go on with it, and a routine stays a routine (cut by a quit, it is judged
@@ -3419,7 +3421,7 @@ export class Runtime {
           }
           markWatchPartial()
           // Also what a routine records as its result: it stopped at the ceiling, it did not finish with nothing to say.
-          finalText = `Paré aquí: es una tarea larga (${steps} pasos). Dime «sigue» y continúo donde lo dejé.`
+          finalText = say('runtime.pareAqui', { steps })
           app.conversations.add(conversationId, { role: 'assistant', content: finalText, source: 'note' })
         }
       }
@@ -4017,13 +4019,13 @@ export class Runtime {
   }
 
   /** Approved steps that will not run: each leaves the open asks and the agent hears why. */
-  private letGo(conversationId: string, steps: ApprovedStep[], why: string) {
+  private letGo(conversationId: string, steps: ApprovedStep[], by: 'stop' | 'retired') {
     for (const step of steps) {
       this.open.delete(step)
       this.setStep(step.approvalId, 'dropped')
-      this.note(conversationId, `[Tu persona aprobó «${step.title}», pero no se hizo: ${why}. Ya no está pendiente; si sigue haciendo falta, pídelo de nuevo.]`)
+      this.note(conversationId, `[Tu persona aprobó «${step.title}», pero no se hizo: ${by === 'stop' ? 'detuvo la tarea' : 'el agente salió del equipo'}. Ya no está pendiente; si sigue haciendo falta, pídelo de nuevo.]`)
       try {
-        this.app.activity.add(step.ctx.agent.id, 'blocked', say('runtime.noSeHizoTitleWhy', { title: step.title, why }), { approval: step.approvalId, conversationId })
+        this.app.activity.add(step.ctx.agent.id, 'blocked', say('runtime.noSeHizoTitleWhy', { title: step.title, why: say(by === 'stop' ? 'runtime.porqueLaDetuviste' : 'runtime.porqueSalioElAgente') }), { approval: step.approvalId, conversationId })
       } catch {}
     }
   }
@@ -4057,7 +4059,7 @@ export class Runtime {
         // told, and asked again if it still makes sense (H7).
         if (isMoney(step.action) && step.decided?.at && Date.now() - step.decided.at > MONEY_RUN_WINDOW_MS) {
           said.push(`[Tu persona aprobó «${step.title}», pero no pudo hacerse hasta pasados ${Math.round(MONEY_RUN_WINDOW_MS / 60_000)} minutos, así que no lo hice: con dinero, un sí de hace rato no vale. Si sigue haciendo falta, pídeselo de nuevo.]`)
-          safely(() => this.app.conversations.add(conversationId, { role: 'assistant', content: `No hice «${step.title}»: lo aprobaste hace más de ${Math.round(MONEY_RUN_WINDOW_MS / 60_000)} minutos y no pudo hacerse a tiempo. Si sigue haciendo falta, te lo vuelvo a pedir.`, source: 'interrupted' }))
+          safely(() => this.app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.dineroTarde', { title: step.title, mins: Math.round(MONEY_RUN_WINDOW_MS / 60_000) }), source: 'interrupted' }))
           continue
         }
         // Any approved step whose underlying approval expired (or is no longer approved in DB) never executes late (fail-closed on NaN).
@@ -4076,7 +4078,7 @@ export class Runtime {
           dbExpiresAt <= nowMs
         if (approvalExpired) {
           said.push(`[Tu persona aprobó «${step.title}», pero la aprobación caducó antes de poder ejecutarse, así que no lo hice. Si sigue haciendo falta, pídeselo de nuevo.]`)
-          safely(() => this.app.conversations.add(conversationId, { role: 'assistant', content: `No hice «${step.title}»: la aprobación caducó antes de poder ejecutarse. Si sigue haciendo falta, te lo vuelvo a pedir.`, source: 'interrupted' }))
+          safely(() => this.app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.aprobacionCaducada', { title: step.title }), source: 'interrupted' }))
           continue
         }
         this.setStep(step.approvalId, 'running')
@@ -4331,13 +4333,13 @@ export class Runtime {
       const mins = Math.round(MONEY_RUN_WINDOW_MS / 60_000)
       if (moneyTooOld) {
         this.note(step.conversationId, `[Tu persona aprobó «${step.title}», pero no pudo hacerse hasta pasados ${mins} minutos, así que no lo hice: con dinero, un sí de hace rato no vale. Si sigue haciendo falta, pídeselo de nuevo.]`)
-        safely(() => this.app.conversations.add(step.conversationId, { role: 'assistant', content: `No hice «${step.title}»: lo aprobaste hace más de ${mins} minutos y no pudo hacerse a tiempo. Si sigue haciendo falta, te lo vuelvo a pedir.`, source: 'interrupted' }))
+        safely(() => this.app.conversations.add(step.conversationId, { role: 'assistant', content: say('runtime.dineroTarde', { title: step.title, mins }), source: 'interrupted' }))
       } else {
         this.note(step.conversationId, `[Tu persona aprobó «${step.title}», pero la aprobación caducó antes de poder ejecutarse, así que no lo hice. Si sigue haciendo falta, pídeselo de nuevo.]`)
-        safely(() => this.app.conversations.add(step.conversationId, { role: 'assistant', content: `No hice «${step.title}»: la aprobación caducó antes de poder ejecutarse. Si sigue haciendo falta, te lo vuelvo a pedir.`, source: 'interrupted' }))
+        safely(() => this.app.conversations.add(step.conversationId, { role: 'assistant', content: say('runtime.aprobacionCaducada', { title: step.title }), source: 'interrupted' }))
       }
       safely(() => this.settleApproval(step.conversationId, step.title, false))
-      safely(() => this.app.activity.add(step.ctx.agent.id, 'blocked', say('runtime.noSeHizoTitleWhy', { title: step.title, why: moneyTooOld ? `pasaron más de ${mins} minutos` : 'la aprobación caducó' }), { approval: step.approvalId, conversationId: step.conversationId }))
+      safely(() => this.app.activity.add(step.ctx.agent.id, 'blocked', say('runtime.noSeHizoTitleWhy', { title: step.title, why: moneyTooOld ? say('runtime.porqueTarde', { mins }) : say('runtime.porqueCaduco') }), { approval: step.approvalId, conversationId: step.conversationId }))
     }
     for (const step of [...this.open]) {
       if (conversationId && step.conversationId !== conversationId) continue
@@ -4579,7 +4581,7 @@ export class Runtime {
       if (!occurrenceCurrent()) return
       if (!app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', task.agentId) || !app.db.get('SELECT 1 FROM tasks WHERE id = ?', task.id)) return
       if (this.holdForResume(conversation.id, task.id, cut, locked)) return
-      const what = locked ? say('runtime.pantallaBloqueadaRutina', { title: task.title }) : `Pausaste Faro mientras hacía «${task.title}» y ya había empezado a actuar: no la repito para no hacer nada dos veces. Revisa qué llegó a hacer.`
+      const what = locked ? say('runtime.pantallaBloqueadaRutina', { title: task.title }) : say('runtime.pausasteRutina', { title: task.title })
       this.routineUncertain(task, conversation.id, what, () => (unheard ? news?.failed?.() : news?.taken?.()))
     }
     // A watch whose run was cut by a pause or screen lock before acting stays due right away on resume instead of waiting schedule.minutes.
@@ -4830,7 +4832,7 @@ export class Runtime {
     const line = this.closeCut(conversationId, waits ?? (this.closing ? 'quit' : lockedOut(signal) ? 'lock' : 'stop'), undefined, sinceSeq)
     if (waits === 'quit' || (waits === 'pause' && (item!.fail || !this.isPaused()))) return
     if (line.content === pausedNote().content && this.pausedLine(conversationId)) return
-    if (reply?.spoke && line.content === 'Detenido') return
+    if (reply?.spoke && line.content === stoppedNote().content) return
     this.app.conversations.add(conversationId, { ...(reply && !reply.spoke ? { id: reply.id } : {}), ...line })
   }
 
@@ -4891,14 +4893,12 @@ export class Runtime {
         })
       }
     }
-    const halfDone = cut && cut.tier >= 1 ? ` «${cut.title}» quedó a medias: puede que llegara a hacerse.` : ''
-    const withdrawn = why === 'stop' ? (this.withdrawn.get(conversationId) ?? []) : []
+    const halfDone = cut && cut.tier >= 1 ? leftHalfDone(cut.title) : ''
+    const withdrawn = this.withdrawn.get(conversationId)
     this.withdrawn.delete(conversationId)
-    const also = withdrawn.length ? ` También retiré: ${withdrawn.map((t) => `«${t}»`).join(', ')}.` : ''
-    if (why === 'stop') return { role: 'assistant', content: halfDone || also ? `Detenido.${halfDone}${also}` : 'Detenido', source: 'stop' }
+    if (why === 'stop') return stoppedNote(halfDone, withdrawn)
     if (why === 'pause') return pausedNote(halfDone)
-    if (why === 'lock') return { role: 'assistant', content: `Se interrumpió: se bloqueó la pantalla de la Mac mientras trabajaba en esto.${halfDone} Dime «sigue» y continúo.`, source: 'interrupted' }
-    return { role: 'assistant', content: `Se interrumpió: Faro se cerró mientras trabajaba en esto.${halfDone} Dime «sigue» y continúo.`, source: 'interrupted' }
+    return { role: 'assistant', content: say(why === 'lock' ? 'runtime.cortePorBloqueo' : 'runtime.cortePorCierre', { halfDone }), source: 'interrupted' }
   }
 
   /**
@@ -4939,7 +4939,7 @@ export class Runtime {
             this.keep(row.conversationId, { ...inp, ...(kept ? { messageId: kept.id } : {}) })
           }
         }
-        app.conversations.add(row.conversationId, { role: 'assistant', content: 'El agente salió del equipo; este trabajo pendiente no se reanudó.', source: 'stop' })
+        app.conversations.add(row.conversationId, { role: 'assistant', content: say('runtime.agenteSalio'), source: 'stop' })
         app.db.run('DELETE FROM run_queue WHERE id = ?', row.id)
       })
     }
@@ -5088,7 +5088,7 @@ export class Runtime {
         return true
       }
       for (const inp of r.input.coalesced?.length ? r.input.coalesced : [r.input]) this.keep(r.conversationId, inp)
-      app.conversations.add(r.conversationId, { role: 'assistant', content: falls ? say('runtime.tumbaFaro') : 'Faro se cerró antes de que pudiera leer esto y ya ha pasado bastante tiempo, así que no lo hice. Si sigue haciendo falta, dímelo de nuevo.', source: 'interrupted' })
+      app.conversations.add(r.conversationId, { role: 'assistant', content: say(falls ? 'runtime.tumbaFaro' : 'runtime.mensajeViejo'), source: 'interrupted' })
       return false
     }
     if (r.kind === 'resume') {
@@ -5202,8 +5202,7 @@ export class Runtime {
     if (!r.acted && !r.opts.actedBefore) return
     const routine = r.routineId ? app.tasks.find(r.routineId) : undefined
     if (routine?.watch?.once?.key !== r.opts.watchOnce) return
-    const title = routine?.title ?? 'una tarea en segundo plano'
-    const what = `Faro se cerró mientras hacía «${title}» y ya había empezado a actuar${r.acting ? ` («${r.acting}» quedó a medias)` : ''}: no la repito para no hacer nada dos veces. Revisa qué llegó a hacer.`
+    const what = say('runtime.cierreRutina', { title: routine?.title ?? say('runtime.tareaDeFondo'), halfDone: r.acting ? leftHalfDone(r.acting) : '' })
     // What its look had found is seen: it is not done twice either (services/agenda.ts).
     const room = routine ? app.tasks.executionConversation(routine.id) : r.conversationId
     this.routineUncertain(routine, room, what, () => this.newsSeen(routine))
@@ -5222,7 +5221,7 @@ export class Runtime {
    */
   private routineUncertain(routine: Task | undefined, conversationId: string, what: string, seen: () => void) {
     const app = this.app
-    const title = routine?.title ?? 'una tarea en segundo plano'
+    const title = routine?.title ?? say('runtime.tareaDeFondo')
     app.conversations.add(conversationId, { role: 'assistant', content: what, source: 'interrupted' })
     safely(() => app.activity.add(routine?.agentId ?? null, 'uncertain', say('runtime.seInterrumpioTitlePuedeQue', { title }), { taskId: routine?.id, conversationId }))
     if (!routine) return
@@ -5245,10 +5244,7 @@ export class Runtime {
         if (s.status === 'pending') app.approvals.expire(s.approvalId, 'superseded')
         this.store.stepState(s.approvalId, 'dropped')
         if (task?.agentId === s.agentId && task.conversationId && app.conversations.get(task.conversationId).kind === 'task') {
-          const uncertain = s.stepState === 'running'
-          const content = uncertain ? 'La tarea cambió mientras se ejecutaba un paso. Revisa el resultado antes de repetirlo.'
-            : 'La tarea cambió. Descarté el paso pendiente de la sesión anterior.'
-          app.conversations.add(task.conversationId, { role: 'assistant', content, source: 'interrupted' })
+          app.conversations.add(task.conversationId, { role: 'assistant', content: say(s.stepState === 'running' ? 'runtime.tareaCambioActuando' : 'runtime.tareaCambio'), source: 'interrupted' })
         }
         return
       }
@@ -5256,7 +5252,7 @@ export class Runtime {
     if (s.stepState === 'running') {
       this.store.stepState(s.approvalId, 'done')
       this.note(conversationId, `[Tu persona aprobó «${s.title}» y se estaba haciendo cuando Faro se cerró: no se sabe si llegó a hacerse. Compruébalo antes de repetirlo.]`)
-      app.conversations.add(conversationId, { role: 'assistant', content: `Se interrumpió «${s.title}» al cerrarse Faro: puede que llegara a hacerse.${goesOn ? '' : ' Dime «sigue» y continúo.'}`, source: 'interrupted' })
+      app.conversations.add(conversationId, { role: 'assistant', content: say(goesOn ? 'runtime.pasoCortado' : 'runtime.pasoCortadoEspera', { title: s.title }), source: 'interrupted' })
       safely(() => app.activity.add(s.agentId, 'uncertain', say('runtime.seInterrumpioTitlePuedeQue2', { title: s.title }), { approval: s.approvalId, conversationId }))
       return
     }
@@ -5272,7 +5268,7 @@ export class Runtime {
         app.approvals.expire(s.approvalId, 'restart')
         this.store.stepState(s.approvalId, 'dropped')
         this.note(conversationId, `[Faro se reinició y «${s.title}» ya no se puede hacer (el agente o la herramienta ya no están). No está pendiente.]`)
-        app.conversations.add(conversationId, { role: 'assistant', content: `La petición de «${s.title}» se canceló porque Faro se reinició. Dime si la repito.`, source: 'interrupted' })
+        app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.peticionCancelada', { n: 1, list: quoted([s.title]) }), source: 'interrupted' })
         return
       }
       if (!app.approvals.mayAsk(step.action)) {
@@ -5293,7 +5289,7 @@ export class Runtime {
     if (!step) {
       this.store.stepState(s.approvalId, 'dropped')
       this.note(conversationId, `[Tu persona aprobó «${s.title}», pero Faro se cerró antes de hacerlo y ya no se hace solo. Si sigue haciendo falta, pídelo de nuevo.]`)
-      app.conversations.add(conversationId, { role: 'assistant', content: `Aprobaste «${s.title}», pero Faro se cerró antes de hacerlo. No lo hice; si sigue haciendo falta, pídemelo de nuevo.`, source: 'interrupted' })
+      app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.aprobadoSinHacer', { title: s.title }), source: 'interrupted' })
       return
     }
     this.open.add(step)
@@ -5445,11 +5441,20 @@ function lastIndex<T>(list: T[], pass: (item: T) => boolean): number {
   return -1
 }
 
+/** After a sentence of hers to read: what was cut half-way. */
+const leftHalfDone = (title: string) => ` ${say('runtime.quedoAMedias', { title })}`
+
+/** What she reads where she stopped something. `halfDone`: what that cut half-way; `withdrawn`: the asks that went with it. */
+const stoppedNote = (halfDone = '', withdrawn: string[] = []) => {
+  const more = `${halfDone}${withdrawn.length ? ` ${say('runtime.retireTambien', { list: quoted(withdrawn) })}` : ''}`
+  return { role: 'assistant' as const, content: `${say('runtime.detenido')}${more && `.${more}`}`, source: 'stop' }
+}
+
 /** What she reads where something waits for her to resume Faro. `halfDone`: what the pause cut half-way. */
 const pausedNote = (halfDone = '') => ({ role: 'assistant' as const, content: say('runtime.enPausa', { halfDone }), source: 'paused' })
 
 /** What she reads where a turn a restart cut goes on by itself (Runtime.recover). */
-const restartedNote = () => ({ role: 'assistant' as const, content: 'Faro se reinició mientras trabajaba en esto; sigo donde lo dejé.', source: 'note' })
+const restartedNote = () => ({ role: 'assistant' as const, content: say('runtime.sigoTrasElReinicio'), source: 'note' })
 
 function timeoutRepeatKey(conversationId: string, tool: string, args: unknown): string {
   return JSON.stringify([conversationId, 'timeout', tool, stableJson(args)])

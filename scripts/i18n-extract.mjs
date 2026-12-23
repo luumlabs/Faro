@@ -5,7 +5,7 @@
 // The English file has one line per key: `ns.key<TAB>English`; `-` as the English leaves that text where it is
 // (not visible: an id, a CSS value). Keys come from the Spanish text, so a dry run and an apply agree.
 // UI and Mac: JSX text (sentences with {expr} and inline <b>… become one message), visible attributes, and string
-// literals that read as words. Server: only what she reads (UserError, notices, Bitácora titles, approval titles).
+// literals that read as words. Server: only what she reads (UserError, notices, lines Faro writes in a chat, Bitácora titles, approval titles).
 // Plurals, sentences built from pieces and grammar in code are left for a person (see 06-idiomas.md §6 M3–M5).
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join, relative, dirname, basename } from 'node:path'
@@ -381,6 +381,7 @@ function process1(file, en, out) {
         const name = S(n.callee.object).split('.').pop() + '.' + (n.callee.property.name ?? '')
         if (/^(notifications\.send|notifications\.add|app\.notify|notices\.send)$/.test(name)) for (const p of n.arguments[0]?.properties ?? []) if (/^(title|body)$/.test(p.key?.name)) addLiteral(p.value)
         if (name === 'activity.add' && n.arguments[2]) addLiteral(n.arguments[2])
+        if (name === 'conversations.add' && n.arguments[1]?.properties?.some((p) => p.key?.name === 'role' && p.value.value === 'assistant')) for (const p of n.arguments[1].properties) if (p.key?.name === 'content') addLiteral(p.value)
       }
       if (n.type === 'Property' && n.key?.name === 'title' && /tool:\s*'|describe/.test(src.slice(Math.max(0, n.start - 240), n.start))) addLiteral(n.value)
     } else {
