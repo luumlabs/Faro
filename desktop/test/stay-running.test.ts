@@ -214,6 +214,23 @@ async function supervisor(data: string, body?: string, app = join(root, 'no-such
   return { state, log: read(join(data, 'logs', 'supervisor.log')), out: r.stdout }
 }
 
+test('a Faro still opening its data is not stopped; one that answered and hangs, or takes over ten minutes, is opened again', async () => {
+  const check = async (name: string, lastOk: number, etime: string) => {
+    const data = join(root, name)
+    markStayRunning(data)
+    mkdirSync(join(data, 'supervisor'), { recursive: true })
+    writeFileSync(join(data, 'supervisor', 'state'), `STATUS=failing\nFAILURES=4\nLAST_OK=${lastOk}\n`)
+    return supervisor(data, `/bin/ps() { printf '%s\n' '${etime}'; }; app_pids() { printf '%s\n' "$$"; }; launch_app() { log 'launch: opened again'; }; check`)
+  }
+  const now = Math.floor(Date.now() / 1000)
+  const opening = await check('sup-opening', now - 3600, '08:20')
+  assert.equal(opening.state.STATUS, 'starting')
+  assert.doesNotMatch(opening.log, /launch:/)
+  assert.match((await check('sup-hung', now - 100, '08:20')).log, /launch: opened again/)
+  assert.match((await check('sup-too-long', 0, '10:01')).log, /launch: opened again/)
+  assert.match((await check('sup-days', now - 90_000, '01-02:00:05')).log, /launch: opened again/)
+})
+
 test('the supervisor does not open a Faro that refused its files', async () => {
   const data = join(root, 'sup-refused')
   markStayRunning(data)
