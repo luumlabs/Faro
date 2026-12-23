@@ -123,6 +123,20 @@ export async function inboxChanged(since: string): Promise<boolean | null> {
   return typeof r?.changed === 'boolean' ? r.changed : null
 }
 
+/**
+ * For a script that asks an app for a list a column at a time: the app goes over the list again for each, and what
+ * arrives, changes or goes meanwhile moves the rows. They are of the same things only if the list is the same after
+ * them as before; null when it never keeps still.
+ */
+const STEADY = `function steady(ids, columns) {
+  for (var n = 0; n < 3; n++) {
+    var before = ids(), c = before.length ? columns() : {};
+    if (String(ids()) === String(before)) { c.ids = before; return c; }
+  }
+  return null;
+}
+`
+
 export const SCRIPTS = {
   mailPulse: `function run(argv) {
   var a = JSON.parse(argv[0]), Mail = Application('Mail');
@@ -130,7 +144,7 @@ export const SCRIPTS = {
   var recent = Mail.inbox.messages.whose({ dateReceived: { _greaterThan: new Date(a.since) } });
   return JSON.stringify({ changed: recent.id().length > 0 });
 }`,
-  mailSearch: `function run(argv) {
+  mailSearch: `${STEADY}function run(argv) {
   var a = JSON.parse(argv[0]);
   var Mail = Application('Mail');
   var boxes = [];
@@ -153,18 +167,21 @@ export const SCRIPTS = {
   if (a.from) conds.push({ sender: { _contains: a.from } });
   if (a.query) conds.push({ _or: [{ subject: { _contains: a.query } }, { sender: { _contains: a.query } }] });
   var filter = conds.length === 1 ? conds[0] : { _and: conds };
+  function read(msgs) {
+    return steady(function () { return msgs.id(); }, function () {
+      var c = { dates: msgs.dateReceived(), subjects: msgs.subject(), senders: msgs.sender(), reads: msgs.readStatus(), boxes: [], accounts: [] };
+      try { c.boxes = msgs.mailbox.name() || []; } catch (e) {}
+      try { c.accounts = msgs.mailbox.account.name() || []; } catch (e) {}
+      return c;
+    });
+  }
   var rows = [];
-  var total = 0;
+  var total = 0, moving = 0;
   for (var b = 0; b < boxes.length; b++) {
-    var msgs = boxes[b].messages.whose(filter);
-    var ids = msgs.id();
-    total += ids.length;
-    if (!ids.length) continue;
-    var dates = msgs.dateReceived(), subjects = msgs.subject(), senders = msgs.sender(), reads = msgs.readStatus();
-    var boxNames = null, acctNames = null;
-    try { boxNames = msgs.mailbox.name(); } catch (e) {}
-    try { acctNames = msgs.mailbox.account.name(); } catch (e) {}
-    for (var r = 0; r < ids.length; r++) rows.push({ id: ids[r], date: dates[r], subject: subjects[r], from: senders[r], read: reads[r], mailbox: boxNames ? boxNames[r] : null, account: acctNames ? acctNames[r] : null, b: b, i: r });
+    var c = read(boxes[b].messages.whose(filter));
+    if (!c) { moving++; continue; }
+    total += c.ids.length;
+    for (var r = 0; r < c.ids.length; r++) rows.push({ id: c.ids[r], date: c.dates[r], subject: c.subjects[r], from: c.senders[r], read: c.reads[r], mailbox: c.boxes[r] || null, account: c.accounts[r] || null, b: b });
   }
   rows.sort(function (x, y) { return y.date - x.date; });
   rows = rows.slice(0, a.limit);
@@ -172,12 +189,12 @@ export const SCRIPTS = {
     var row = rows[t];
     if (!row.mailbox || !row.account) {
       try {
-        var mb = boxes[row.b].messages.whose(filter)[row.i].mailbox();
+        var mb = boxes[row.b].messages.whose({ id: row.id })()[0].mailbox();
         if (!row.mailbox) row.mailbox = mb.name();
         try { if (!row.account) row.account = mb.account().name(); } catch (e) {}
       } catch (e) {}
     }
-    delete row.b; delete row.i;
+    delete row.b;
   }
   // Nothing at all: which accounts Mail has and how much reached its inbox this month, so «no mail» is not said of
   // a mailbox her mail never reaches.
@@ -186,7 +203,7 @@ export const SCRIPTS = {
     try { accounts = Mail.accounts.name(); } catch (e) {}
     try { month = Mail.inbox.messages.whose({ dateReceived: { _greaterThan: new Date(Date.now() - 30 * 86400000) } }).id().length; } catch (e) {}
   }
-  return JSON.stringify({ total: total, rows: rows, accounts: accounts, month: month });
+  return JSON.stringify({ total: total, rows: rows, accounts: accounts, month: month, moving: moving });
 }`,
 
   mailGet: `function run(argv) {
@@ -248,44 +265,45 @@ export const SCRIPTS = {
   return JSON.stringify({ drafted: true });
 }`,
 
-  contactsIndex: `function run(argv) {
+  contactsIndex: `${STEADY}function run(argv) {
   var C = Application('Contacts');
   var p = C.people;
   function safe(f, d) { try { var v = f(); return v === undefined || v === null ? d : v; } catch (e) { return d; } }
   function zip(l, v) { return (v || []).map(function (x, i) { return { label: l && l[i] ? l[i] : '', value: x }; }); }
-  var bd = safe(function () { return p.birthDate(); }, []);
   var me = null;
   try { var card = C.myCard(); me = { name: card.name(), related: zip(card.relatedNames.label(), card.relatedNames.value()) }; } catch (e) {}
-  return JSON.stringify({
-    ids: p.id(),
-    names: p.name(),
-    nicknames: safe(function () { return p.nickname(); }, []),
-    orgs: safe(function () { return p.organization(); }, []),
-    phoneValues: safe(function () { return p.phones.value(); }, []),
-    phoneLabels: safe(function () { return p.phones.label(); }, []),
-    emailValues: safe(function () { return p.emails.value(); }, []),
-    emailLabels: safe(function () { return p.emails.label(); }, []),
-    birthdays: bd.map(function (d) { return d ? [d.getFullYear(), d.getMonth() + 1, d.getDate()] : null; }),
-    me: me
+  var c = steady(function () { return p.id(); }, function () {
+    return {
+      names: p.name(),
+      nicknames: safe(function () { return p.nickname(); }, []),
+      orgs: safe(function () { return p.organization(); }, []),
+      phoneValues: safe(function () { return p.phones.value(); }, []),
+      phoneLabels: safe(function () { return p.phones.label(); }, []),
+      emailValues: safe(function () { return p.emails.value(); }, []),
+      emailLabels: safe(function () { return p.emails.label(); }, []),
+      birthdays: safe(function () { return p.birthDate(); }, []).map(function (d) { return d ? [d.getFullYear(), d.getMonth() + 1, d.getDate()] : null; })
+    };
   });
+  if (!c) return JSON.stringify({ error: 'moving' });
+  c.me = me;
+  return JSON.stringify(c);
 }`,
 
-  notesSearch: `function run(argv) {
+  notesSearch: `${STEADY}function run(argv) {
   var a = JSON.parse(argv[0]);
   var N = Application('Notes');
   var ms = N.notes.whose({ _or: [{ name: { _contains: a.query } }, { plaintext: { _contains: a.query } }] });
-  var ids = ms.id();
-  if (!ids.length) return JSON.stringify({ total: 0, rows: [] });
-  var names = ms.name(), mods = ms.modificationDate();
-  var order = ids.map(function (_, i) { return i; }).sort(function (x, y) { return mods[y] - mods[x]; }).slice(0, a.limit);
+  var c = steady(function () { return ms.id(); }, function () { return { names: ms.name(), mods: ms.modificationDate() }; });
+  if (!c) return JSON.stringify({ error: 'moving' });
+  var order = c.ids.map(function (_, i) { return i; }).sort(function (x, y) { return c.mods[y] - c.mods[x]; }).slice(0, a.limit);
   var rows = order.map(function (i) {
-    var n = N.notes.byId(ids[i]);
+    var n = N.notes.byId(c.ids[i]);
     var folder = null, text = '';
     try { folder = n.container().name(); } catch (e) {}
     try { text = String(n.plaintext() || '').slice(0, 20000); } catch (e) {}
-    return { id: ids[i], title: names[i], modified: mods[i], folder: folder, text: text };
+    return { id: c.ids[i], title: c.names[i], modified: c.mods[i], folder: folder, text: text };
   });
-  return JSON.stringify({ total: ids.length, rows: rows });
+  return JSON.stringify({ total: c.ids.length, rows: rows });
 }`,
 
   notesGet: `function run(argv) {
@@ -335,6 +353,12 @@ export const SCRIPTS = {
   end tell
   return "ok"
 end run`,
+}
+
+/** What a script read, unless its list never kept still (STEADY). */
+function settled(app: AppleApp, r: any): any {
+  if (r?.error === 'moving') throw new ToolError(`${APP_ES[app]} está cambiando ahora mismo: inténtalo otra vez en un momento.`)
+  return r
 }
 
 // ── Small pure helpers (exported for tests) ──
@@ -516,7 +540,7 @@ let contactsCache: { at: number; index: ContactsIndex } | undefined
 
 async function contactsIndex(signal?: AbortSignal): Promise<ContactsIndex> {
   if (contactsCache && Date.now() - contactsCache.at < 120_000) return contactsCache.index
-  const raw = await runner.jxa('Contacts', SCRIPTS.contactsIndex, {}, { timeoutMs: 45_000, signal })
+  const raw = settled('Contacts', await runner.jxa('Contacts', SCRIPTS.contactsIndex, {}, { timeoutMs: 45_000, signal }))
   contactsCache = { at: Date.now(), index: contactsFromRaw(raw) }
   return contactsCache.index
 }
@@ -679,7 +703,8 @@ const mailSearch = defineTool<{ query?: string; from?: string; mailbox?: string;
     // sender or subject, nor another mailbox.
     const look = !args.query && !args.from && (!mailbox || special === 'inbox')
     const empty = look ? { accounts: Array.isArray(r?.accounts) ? r.accounts.map(String) : null, month: typeof r?.month === 'number' ? r.month : null, unread: args.unread } : undefined
-    return { content: formatMailRows(rows, Number(r?.total ?? rows.length), days, empty), tainted: true }
+    const moving = r?.moving ? 'Mail estaba recibiendo correo mientras lo leía y no todo entra aquí: repite la búsqueda en un momento.' : ''
+    return { content: [rows.length || !moving ? formatMailRows(rows, Number(r?.total ?? rows.length), days, empty) : '', moving].filter(Boolean).join('\n'), tainted: true }
   },
 })
 
@@ -939,7 +964,7 @@ const notesSearch = defineTool<{ query: string; limit?: number }>({
     const query = String(a.query ?? '').trim()
     if (!query) throw new ToolError('Indica qué buscar.')
     const limit = clamp(a.limit, 1, 20, 10)
-    const r = await runner.jxa('Notes', SCRIPTS.notesSearch, { query, limit: limit + 5 }, { timeoutMs: 60_000, signal: ctx.signal })
+    const r = settled('Notes', await runner.jxa('Notes', SCRIPTS.notesSearch, { query, limit: limit + 5 }, { timeoutMs: 60_000, signal: ctx.signal }))
     const rows: any[] = (r?.rows ?? []).filter((n: any) => !DELETED_FOLDER.test(String(n.folder ?? ''))).slice(0, limit)
     if (!rows.length) return { content: `No hay notas con «${query}».`, tainted: true }
     const lines = rows.map((n) => `[id ${n.id}] «${n.title || '(sin título)'}»${n.folder ? ` · ${n.folder}` : ''} · ${fmtDate(n.modified)}\n   ${snippet(n.text ?? '', query)}`)
