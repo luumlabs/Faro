@@ -820,7 +820,8 @@ export class ConversationService {
       json_extract(meta,'$.delivery') = 'queue' AND json_extract(meta,'$.queued') = 1
       AND json_extract(meta,'$.steering') IN ('available','too_late')
       AND COALESCE(json_extract(meta,'$.instructionRevoked'),0) = 0, 0)` : ''
-    const r = this.db.get(`SELECT id, meta FROM messages WHERE conversation_id = ? AND role = 'user' AND hidden = 0 AND source IN (${HUMAN_SOURCES.map(() => '?').join(', ')}) ${waiting} ORDER BY seq DESC LIMIT 1`, conversationId, ...HUMAN_SOURCES)
+    // A yes or a no to a permission, said in words, is no new order: the work goes on with the one it had.
+    const r = this.db.get(`SELECT id, meta FROM messages WHERE conversation_id = ? AND role = 'user' AND hidden = 0 AND source IN (${HUMAN_SOURCES.map(() => '?').join(', ')}) AND json_extract(meta, '$.verificationReply') IS NULL ${waiting} ORDER BY seq DESC LIMIT 1`, conversationId, ...HUMAN_SOURCES)
     if (!r) return undefined
     const meta = parseJson<Record<string, unknown> | undefined>(r.meta, undefined)
     // A correction never restores the original instruction. Only a turn holding the

@@ -611,6 +611,20 @@ test('a yes or a no answers the request the panel shows her, and no other; what 
   assert.equal(status(fourth), 'denied')
 })
 
+test('a no said out loud stops that step, and not the rest of what she asked for', async (t) => {
+  const f = await panelFixture(t)
+  await f.panel.open()
+  const does = (element: number, efecto: string) => reply(call('mac_click', { element, efecto, para_que: 'Seguir' }))
+  f.script.push(does(12, 'pagar'), reply('¿Lo compro?'), does(13, 'enviar'), reply('Enviado.'))
+  await f.panel.say('Cómpralo y envía la lista')
+  await until(() => f.app.approvals.list('pending').length === 1)
+  await f.panel.done()
+  await f.panel.answer('No', f.app.approvals.list('pending')[0]!.id, false)
+  await until(() => f.requests.length === 4)
+  await f.panel.done()
+  assert.deepEqual(f.mac.done.map((s) => s.element), [13], read(f.requests[3]!))
+})
+
 test('in «Automático» it answers beside her without long thought; a level she chose is hers, and any other chat thinks as always', async (t) => {
   const f = await panelFixture(t)
   t.mock.method(f.app.providers, 'models', async () => [{ id: 'fake', tools: true, vision: false, reasoningLevels: ['off', 'low', 'high'], reasoningDefault: 'high' }])
