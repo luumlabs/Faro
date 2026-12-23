@@ -413,3 +413,44 @@ func TestOnlyBaseFramesKeepAnUpgradedConnectionBusyAfterSleep(t *testing.T) {
 		t.Fatal("the base's reply did not refresh activity", err)
 	}
 }
+
+func TestThePagesPermissionIsGivenHere(t *testing.T) {
+	var asked []string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Method+" "+r.URL.String())
+	}))
+	defer up.Close()
+	f, err := openForward(strings.TrimPrefix(up.URL, "http://"), (&net.Dialer{}).DialContext, net.Listen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.close()
+	send := func(method, origin, secret string) *http.Response {
+		t.Helper()
+		r, _ := http.NewRequest(method, "http://"+f.listener.Addr().String()+"/api/state?a=1&_ft="+secret, nil)
+		r.Header.Set("Origin", origin)
+		if method == http.MethodOptions {
+			r.Header.Set("Access-Control-Request-Method", "PATCH")
+			r.Header.Set("Access-Control-Request-Headers", "authorization,x-new")
+		}
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp
+	}
+	yes := send(http.MethodOptions, page, f.secret)
+	h := yes.Header
+	if yes.StatusCode != http.StatusNoContent || h.Get("Access-Control-Allow-Origin") != page || h.Get("Access-Control-Allow-Methods") != "PATCH" || h.Get("Access-Control-Allow-Headers") != "authorization,x-new" {
+		t.Fatal("the app's page was not told it may send its request", yes.Status, h)
+	}
+	if no := send(http.MethodOptions, page, "wrong"); no.StatusCode != http.StatusForbidden || len(asked) != 0 {
+		t.Fatal("answered somebody without the secret, or asked the base", no.Status, asked)
+	}
+	send(http.MethodPatch, page, f.secret)
+	send(http.MethodOptions, "null", f.secret)
+	if strings.Join(asked, ", ") != "PATCH /api/state?a=1, OPTIONS /api/state?a=1" {
+		t.Fatal("the request itself, and any other page's question, are for the base:", asked)
+	}
+}

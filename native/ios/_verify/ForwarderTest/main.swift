@@ -7,7 +7,8 @@
 // concurrent connections, dial failure, loopback-only binding, cleanup;
 // and the defenses: no dial without the listener's secret in the first
 // request line, the auth deadline, the pending cap, idle timeout, and moving
-// to a fresh port and secret after a (simulated) suspension.
+// to a fresh port and secret after a (simulated) suspension; and the answer to
+// the page's permission questions.
 //
 // Built and run by ../verify.sh.
 
@@ -724,7 +725,40 @@ do {
     close(live)
 }
 
-// 8. stop() refuses new connections
+// 8. whether the page may send a request (OPTIONS): the app's own is answered here, whatever it asks
+do {
+    let tunnel = Tunnel()
+    let fwd = LoopbackForwarder(remoteHost: "faro-mac", remotePort: 80, dial: { _, _ in try tunnel.dial() })
+    let ep = try await fwd.endpoint()
+    func question(_ origin: String, secret: String, rest: String = "Access-Control-Request-Method: PATCH\r\nAccess-Control-Request-Headers: authorization, x-new\r\n") -> Data {
+        Data("OPTIONS /api/state?a=1&_ft=\(secret) HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: \(origin)\r\n\(rest)\r\n".utf8)
+    }
+    let mine = question("capacitor://localhost", secret: ep.secret), unknown = question("capacitor://localhost", secret: String(repeating: "0", count: 64))
+    let yes = Data("HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: capacitor://localhost\r\nAccess-Control-Allow-Methods: PATCH\r\nAccess-Control-Allow-Headers: authorization, x-new\r\nAccess-Control-Max-Age: 600\r\n\r\n".utf8)
+    let s = connectLoopback(ep.port)
+    say(s, mine.prefix(90)) // in two pieces
+    usleep(50_000)
+    say(s, mine.dropFirst(90))
+    check(answer(s) == yes && tunnel.dials == 0, "the app's page asks whether it may send a request: yes, with nothing dialed through the tunnel")
+    say(s, head(ep.secret))
+    check(answer(s) == head(ep.secret) && tunnel.dials == 1, "…and the request itself follows on the same connection")
+    let sent = tunnel.bytes
+    say(s, mine)
+    check(answer(s) == yes && tunnel.bytes == sent, "…where the next question is answered here too")
+    say(s, head(ep.secret, path: "/api/asks"))
+    check(answer(s) == head(ep.secret, path: "/api/asks") && tunnel.dials == 1, "…and the next request goes to the base")
+    say(s, mine + head(ep.secret))
+    check(answer(s) == mine + head(ep.secret), "one with something behind it is for the base, in its order")
+    close(s)
+    check(await background { closedByForwarder(port: ep.port, bytes: unknown) } && tunnel.dials == 1, "without the secret nobody is answered")
+    var passed = 0
+    for other in [question("null", secret: ep.secret), question("http://evil.example", secret: ep.secret), question("capacitor://localhost", secret: ep.secret, rest: "")]
+    where await background({ echoRoundTrip(port: ep.port, payload: other) }) { passed += 1 }
+    check(passed == 3 && tunnel.dials == 4, "any other page, or an OPTIONS that asks for nothing, is for the base to answer")
+    fwd.stop()
+}
+
+// 9. stop() refuses new connections
 echoFwd.stop()
 check(waitUntil(3) { !canConnect(port) }, "stopped forwarder refuses connections")
 do {

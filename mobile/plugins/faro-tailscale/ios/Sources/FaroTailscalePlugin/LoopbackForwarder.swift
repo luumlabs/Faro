@@ -6,7 +6,7 @@
 // with TailscaleKit's tailscale_dial).
 //
 // Every app on the phone can reach 127.0.0.1, so the forwarder trusts nobody
-// by default (docs/jueces/20-auditoria-seguridad.md):
+// by default:
 //
 //  * Each listener has its own random secret. A connection is dialed through
 //    the tailnet only once its first HTTP request line carries it as `_ft` in
@@ -24,6 +24,11 @@
 //    line (the oldest is dropped first, so another app cannot crowd out Faro's
 //    own), `maxConnections` in all; a pending one has `authTimeout` to identify
 //    itself, and an idle one is closed after `idleTimeout`.
+//
+// The WebView asks for permission (OPTIONS) before the first request to each
+// address, and after a return every address is new. That one question is not
+// piped: the app's own page is told yes here (TunnelGate.permission), and the
+// base judges the request that follows.
 //
 // And it keeps quiet while the node wakes (`hold`). Back from a suspension the
 // node's sockets may be gone and its paths are not looked for again yet, but
@@ -108,7 +113,8 @@ enum TunnelGate {
     static let maxHead = 8 * 1024
     static let parameter = "_ft"
 
-    enum Verdict: Equatable { case allow, deny, needMore }
+    /// `answer`: it only asked for permission, and this is what to say.
+    enum Verdict: Equatable { case allow, deny, needMore, answer(Data) }
 
     static func verdict(_ head: Data, secret: String) -> Verdict {
         guard let nl = head.firstIndex(of: 0x0A) else {
@@ -118,8 +124,33 @@ enum TunnelGate {
         if lineBytes.last == 0x0D { lineBytes = lineBytes.dropLast() }
         let line = String(decoding: lineBytes, as: UTF8.self)
         let parts = line.split(separator: " ", omittingEmptySubsequences: false)
-        guard parts.count == 3, parts[2].hasPrefix("HTTP/"), let value = secretParameter(in: parts[1]) else { return .deny }
-        return constantTimeEqual(value, secret) ? .allow : .deny
+        guard parts.count == 3, parts[2].hasPrefix("HTTP/"), let value = secretParameter(in: parts[1]),
+              constantTimeEqual(value, secret) else { return .deny }
+        return head.starts(with: question) ? permission(head) : .allow
+    }
+
+    static let question = Data("OPTIONS ".utf8)
+    /// The origin of the app's own page.
+    private static let page = "capacitor://localhost"
+
+    /// The WebView asks whether the page may send a request: yes to whatever the app's own page asks, since the base
+    /// judges the request itself, which comes right behind. Asked by any other page, the base says.
+    private static func permission(_ head: Data) -> Verdict {
+        guard let end = head.range(of: Data("\r\n\r\n".utf8)) else { return head.count >= maxHead ? .allow : .needMore }
+        guard end.upperBound == head.endIndex else { return .allow }
+        var asked: [String: String] = [:]
+        for line in String(decoding: head[..<end.lowerBound], as: UTF8.self).split(separator: "\r\n").dropFirst() {
+            let field = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            if field.count == 2 { asked[field[0].lowercased()] = field[1] }
+        }
+        guard asked["origin"] == page, let method = asked["access-control-request-method"] else { return .allow }
+        return .answer(Data([
+            "HTTP/1.1 204 No Content",
+            "Access-Control-Allow-Origin: \(page)",
+            "Access-Control-Allow-Methods: \(method)",
+            "Access-Control-Allow-Headers: \(asked["access-control-request-headers"] ?? "")",
+            "Access-Control-Max-Age: 600", "", "",
+        ].joined(separator: "\r\n").utf8))
     }
 
     /// The `_ft` value of a request target ("/path?a=1&_ft=…"), if any.
@@ -719,10 +750,13 @@ final class PipedConnection: @unchecked Sendable {
             if let data, !data.isEmpty { head.append(data) }
             switch TunnelGate.verdict(head, secret: secret) {
             case .allow:
-                authorized = true
-                onAuthorized(id)
+                identified()
                 if isComplete { localEOF = true }
                 startDial()
+            case .answer(let words):
+                identified()
+                head = Data()
+                conn.send(content: words, completion: .contentProcessed { [self] _ in receiveHead() })
             case .deny:
                 log.debug("conn \(self.id): refused (no tunnel secret)")
                 close()
@@ -734,6 +768,13 @@ final class PipedConnection: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    private func identified() {
+        guard !authorized else { return }
+        authorized = true
+        onAuthorized(id)
+        startIdleTimer()
     }
 
     private func startDial() {
@@ -780,7 +821,6 @@ final class PipedConnection: @unchecked Sendable {
             liveSources += 1
             readSource = rs
             rs.activate()
-            startIdleTimer()
             // What arrived while identifying the connection goes first.
             pending = head
             pendingOffset = 0
@@ -790,6 +830,7 @@ final class PipedConnection: @unchecked Sendable {
     }
 
     private func startIdleTimer() {
+        lastActivity = .now
         let t = DispatchSource.makeTimerSource(queue: queue)
         let period = DispatchTimeInterval.milliseconds(Int(max(0.05, min(60, limits.idleTimeout / 4)) * 1000))
         t.schedule(deadline: .now() + period, repeating: period, leeway: .milliseconds(500))
@@ -813,6 +854,10 @@ final class PipedConnection: @unchecked Sendable {
             if let error {
                 log.debug("conn \(self.id): local receive: \(String(describing: error), privacy: .private)")
                 close()
+                return
+            }
+            if let data, data.starts(with: TunnelGate.question), case .answer(let words) = TunnelGate.verdict(data, secret: secret) {
+                conn.send(content: words, completion: .contentProcessed { [self] _ in receiveLocal() })
                 return
             }
             // The node wakes and this connection is from before (nothing moved on it lately): what the page says on

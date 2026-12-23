@@ -19,6 +19,9 @@ import (
 
 type dialer func(context.Context, string, string) (net.Conn, error)
 
+// The origin of the app's own page (mobile/scripts/android-origin.mjs).
+const page = "https://faro-mobile.invalid"
+
 type forward struct {
 	listen      func(string, string) (net.Listener, error)
 	listener    net.Listener
@@ -71,6 +74,16 @@ func openForward(address string, dial dialer, listen func(string, string) (net.L
 			// Wake can leave a transfer running. New requests wait for connect to revalidate its peer.
 			if f.stale.Load() {
 				http.Error(w, "Base unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			// The WebView asks for permission before the first request to each address, and after a return every
+			// address is new. The app's own page is told yes here: the base judges the request that follows.
+			if asked := r.Header.Get("Access-Control-Request-Method"); r.Method == http.MethodOptions && asked != "" && r.Header.Get("Origin") == page {
+				w.Header().Set("Access-Control-Allow-Origin", page)
+				w.Header().Set("Access-Control-Allow-Methods", asked)
+				w.Header().Set("Access-Control-Allow-Headers", r.Header.Get("Access-Control-Request-Headers"))
+				w.Header().Set("Access-Control-Max-Age", "600")
+				w.WriteHeader(http.StatusNoContent)
 				return
 			}
 			// Reading WebView headers proves nothing about the path to the base, even on a keep-alive.
