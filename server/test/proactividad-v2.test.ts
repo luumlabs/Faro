@@ -419,6 +419,31 @@ test('questions: answered once (the agent resumes once, in the card’s chat), �
   cleanup()
 })
 
+test('a routine of hers asks each night, whether she answered or let the last one pass; the same day it does not insist, and Faro’s own question is still asked once', () => {
+  const { app, agent, chat, stubResume, cleanup } = setup()
+  stubResume()
+  quietNow(app, false)
+  const gas = app.tasks.create({ agentId: agent.id, title: 'El gas', instructions: 'Pregúntale si cerró el gas.', schedule: { type: 'daily', time: '22:00' }, createdBy: 'user' })
+  const night = (n: number, hours = 0) => new Date(Date.now() + n * 24 * 3_600_000 + hours * 3_600_000)
+  const ask = (at: Date, over: Record<string, unknown> = {}) =>
+    A.createAsk(app, { agentId: agent.id, originConversationId: gas.conversationId, conversationId: gas.conversationId, question: '¿Cerraste el gas?', options: [{ etiqueta: 'Sí' }, { etiqueta: 'Todavía no' }], nivel: 'ahora', tainted: false, origin: 'task', hers: true, foreground: false, at, ...over }).ask
+  A.answerAsk(app, ask(night(0)).id, { option: 'o1' })
+  assert.throws(() => ask(night(0, 0.01)), /Ya te respondió «Sí»/, 'the same day it is the same question')
+  const second = ask(night(1))
+  app.notifications.markSeen(app.notifications.unseen().map((n) => n.id))
+  A.expireAsks(app, night(1, 13))
+  assert.equal(A.getAsk(app.db, second.id).status, 'expired')
+  A.answerAsk(app, ask(night(2)).id, { option: 'o1' })
+  // Her reminder asks as often as she said, also twice in a day.
+  app.tasks.update(gas.id, { reminder: true })
+  assert.equal(ask(night(2, 0.01)).status, 'open')
+  // A question of Faro's own is asked once: another day it is still the same one.
+  const own = { originConversationId: V.backgroundConversation(app, agent.id), conversationId: chat.id, question: '¿Contesto a la invitación de Marta?', options: twoOptions, origin: 'background', hers: false }
+  A.answerAsk(app, ask(night(3), own).id, { option: 'o1' })
+  assert.throws(() => ask(night(4), own), /Ya te respondió/)
+  cleanup()
+})
+
 // ── Checks ────────────────────────────────────────────────────────────────────────────────────────────────
 
 test('plan_check: 15 min – 7 days, at most 20 pending, the same thing moves; off refuses; pause and off hold due checks', async () => {

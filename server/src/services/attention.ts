@@ -41,10 +41,12 @@ import { questionOrder } from '../tools/request-scope.ts'
  *    what the budget held goes into a free catch-up digest («Lo que te esperaba») when she is back or by a net; what
  *    the quiet hours held goes into the digest at her waking up. A notice with a deadline that passed stops trying.
  *  - One live item per subject (thread): a newer notice replaces the unread older notices, but one that waits in
- *    silence leaves an alert nobody has seen where it is; a question is the live item of its subject, so news on it go into the question's card (and may make it ring) instead of withdrawing it.
+ *    silence leaves an alert nobody has seen where it is; a question is the live item of its subject, so news on it
+ *    go into the question's card (and may make it ring) instead of withdrawing it.
  *  - Questions (asks) have 2–4 options plus «Más tarde». One she answered lately is never asked again; one she let
- *    expire only if a device showed it to her (or she wrote in its chat). One she never saw does not expire before
- *    the digest after her next waking up carried it, and neither does an unanswered one about money or security.
+ *    expire only if a device showed it to her (or she wrote in its chat); what a routine of hers asks, it asks each time
+ *    it is due. One she never saw does not expire before the digest after her next waking up carried it, and neither
+ *    does an unanswered one about money or security.
  *    Answering resumes the agent once, in a hidden turn, in the chat where the card is; what came of it (done, or
  *    what failed) is kept on the card, and a failure is told to her even if she answered from a lock screen.
  *  - The digest bundles what waited (resumen notices, open questions, paused routines) into one free notice that
@@ -66,6 +68,8 @@ const HOUR_MS = 3_600_000
 /** A question she ignored (shown, unanswered, expired) is not asked again for this long; one she answered, for ANSWERED_DAYS. */
 const IGNORED_DAYS = 14
 const ANSWERED_DAYS = 7
+/** What a routine of hers asks, it may ask again when it is next due: this long after, or whenever it is for her own reminder. */
+const ROUTINE_AGAIN_MS = 12 * HOUR_MS
 /** After her next waking up, an unseen (or money/security) question still lives this long: the digest carried it. */
 const AFTER_WAKE_MS = 2 * HOUR_MS
 /** A held «ahora» keeps trying to ring for this long; then it simply waits in the inbox for the next digest. */
@@ -954,8 +958,12 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
   // One she never saw was not ignored: it may be asked again.
   const thread = attentionThread(app.db, input.conversationId, input.asunto, question, why)
   const since = new Date(at.getTime() - IGNORED_DAYS * 86_400_000).toISOString()
+  // «Cada noche pregúntame si cerré el gas»: what she answered (or let pass) was for that night.
+  const room = input.hers && input.origin === 'task' ? input.originConversationId : null
+  const dueAgain = room && at.getTime() - (app.db.get('SELECT 1 FROM tasks WHERE conversation_id = ? AND reminder = 1', room) ? 0 : ROUTINE_AGAIN_MS)
   for (const r of app.db.all<AskRow>("SELECT * FROM asks WHERE created_at >= ? AND status IN ('expired', 'answered') ORDER BY created_at DESC", since)) {
     if (!sameSubject(r, { thread, question })) continue
+    if (dueAgain && r.origin_conversation_id === room && Date.parse(r.created_at) <= dueAgain) continue
     if (r.status === 'expired') {
       // She wrote in that chat while it was open: not ignored (read what she wrote there before asking again).
       if (r.seen_at && !r.replied_at) throw new UserError(`Ya se lo preguntaste el ${shortDay(r.created_at)}, lo vio y no respondió: no lo repitas. Decide tú lo prudente, o déjalo para el resumen con notify_user.`)
