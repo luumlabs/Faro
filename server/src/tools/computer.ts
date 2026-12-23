@@ -2,7 +2,8 @@ import { isCompanion, type CompanionOptions } from '../agents/companion.ts'
 import { inMacAppSandbox } from '../host-paths.ts'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, realpathSync, rmSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
@@ -1766,12 +1767,12 @@ function shotNote(info: any, guide = false): string {
 }
 
 /** Reads a screenshot the helper wrote, and forgets the file. */
-function takeImage(info: any): { mime: string; data: string } | undefined {
+async function takeImage(info: any): Promise<{ mime: string; data: string } | undefined> {
   if (!info?.path || !existsSync(info.path)) return undefined
   try {
-    return { mime: 'image/png', data: readFileSync(info.path).toString('base64') }
+    return { mime: 'image/png', data: (await readFile(info.path)).toString('base64') }
   } finally {
-    rmSync(info.path, { force: true })
+    dropImage(info)
   }
 }
 
@@ -2448,7 +2449,7 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
   const lockedObservation = r?.observationError?.code === 'screen_locked' || state?.locked === true
   if (state?.screenshot && !lockedObservation && !r?.observationError) {
     rememberShot(ctx, app, { ...state.screenshot, bundleId: state.app?.bundleId, name: state.app?.name })
-    const img = takeImage(state.screenshot)
+    const img = await takeImage(state.screenshot)
     if (img) images.push(img)
   } else dropImage(state?.screenshot)
   const left = Number(r?.remainingSteps) > 0 ? ` Quedan ${r.remainingSteps} pasos SIN ejecutar.` : ''
@@ -2585,7 +2586,7 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
   const images: { mime: string; data: string }[] = []
   if (st?.screenshot && !st.locked) {
     rememberShot(ctx, a.app, { ...st.screenshot, bundleId: st.app?.bundleId, name: st.app?.name })
-    const img = takeImage(st.screenshot)
+    const img = await takeImage(st.screenshot)
     if (img) images.push(img)
   } else dropImage(st?.screenshot)
   // An app's interface shows what others wrote (mail, messages, web pages): untrusted content.
@@ -2641,7 +2642,7 @@ async function windowShot(ctx: ToolContext, app: string, windowId?: number): Pro
     }))
   }
   rememberShot(ctx, app, { ...st.screenshot, bundleId: st.app?.bundleId, name: st.app?.name })
-  return { st, image: takeImage(st.screenshot) }
+  return { st, image: await takeImage(st.screenshot) }
 }
 
 /**
@@ -2663,18 +2664,18 @@ export async function windowPicture(ctx: ToolContext): Promise<{ mime: string; d
 }
 
 /**
- * What one read for codes may take on a picture of the whole screen: past it the picture goes without (a banner's words
- * are not worth a slow capture). The helper's own limit for the call is only for a read that never comes back.
+ * What reading for codes may take on a picture of the whole screen: past it the picture goes without (a banner's words
+ * are not worth a slow capture). The helper's own limit for each call is only for a read that never comes back.
  */
 const SCREEN_CODES_MS = 2500
 const SCREEN_CODES_HELPER_MS = 10_000
 const TOO_SLOW = Symbol('too slow')
 
-/** A read given up on after SCREEN_CODES_MS: it goes on in the helper and nobody waits for it. */
-function capped<T>(read: Promise<T>): Promise<T | typeof TOO_SLOW> {
+/** A read given up on after `ms`: it goes on in the helper and nobody waits for it. */
+function capped<T>(read: Promise<T>, ms: number): Promise<T | typeof TOO_SLOW> {
   read.catch(() => {})
   let timer: NodeJS.Timeout
-  const late = new Promise<typeof TOO_SLOW>((resolve) => (timer = setTimeout(() => resolve(TOO_SLOW), SCREEN_CODES_MS)))
+  const late = new Promise<typeof TOO_SLOW>((resolve) => (timer = setTimeout(() => resolve(TOO_SLOW), ms)))
   return Promise.race([read, late]).finally(() => clearTimeout(timer))
 }
 
@@ -2682,23 +2683,25 @@ function capped<T>(read: Promise<T>): Promise<T | typeof TOO_SLOW> {
  * An app's words, read for her codes and nothing else (capped): the helper stops its own crawl at the same budget, as
  * it runs one request at a time and the model's next step on the Mac would wait behind it.
  */
-const codesRead = (ctx: ToolContext, app: string) =>
-  capped(reading<any>(ctx, 'state', { app, passive: true, budget: SCREEN_CODES_MS / 1000 }, SCREEN_CODES_HELPER_MS))
+const codesRead = (ctx: ToolContext, app: string, ms = SCREEN_CODES_MS) =>
+  capped(reading<any>(ctx, 'state', { app, passive: true, budget: ms / 1000 }, SCREEN_CODES_HELPER_MS), ms)
 
 /**
  * A picture of the whole screen shows what her channels show on it: a banner of Centro de notificaciones, a window of
  * Mensajes, WhatsApp or Telegram. Their words are read for codes as a picture of one of those windows does, and kept
  * for this conversation (her-codes.ts). Only those apps are read, and a message app only if a window of it is on
- * screen; a read that takes more than SCREEN_CODES_MS ends the reading, and none stops the picture.
+ * screen; all of it takes SCREEN_CODES_MS at most, and none of it stops the picture.
  */
 async function noteScreenCodes(ctx: ToolContext): Promise<void> {
+  const until = Date.now() + SCREEN_CODES_MS
+  const left = () => Math.max(0, until - Date.now())
   try {
     const bundles = [NOTIFICATION_CENTER]
-    const onScreen = await capped(reading<any>(ctx, 'windows', { passive: true }, SCREEN_CODES_HELPER_MS)).catch(() => undefined)
+    const onScreen = await capped(reading<any>(ctx, 'windows', { passive: true }, SCREEN_CODES_HELPER_MS), left()).catch(() => undefined)
     if (onScreen === TOO_SLOW) return
     for (const w of Array.isArray(onScreen?.windows) ? onScreen.windows : []) if (MESSAGE_APPS.has(w?.bundleId) && !bundles.includes(w.bundleId)) bundles.push(w.bundleId)
     for (const app of bundles) {
-      const st = await codesRead(ctx, app).catch(() => undefined)
+      const st = await codesRead(ctx, app, left()).catch(() => undefined)
       if (st === TOO_SLOW) return
       noteChannelCodes(ctx, st)
     }
@@ -2727,7 +2730,7 @@ const macScreenshot = defineTool<{ app?: string }>({
     }
     await noteScreenCodes(ctx)
     rememberShot(ctx, undefined, info, true)
-    const img = takeImage(info)
+    const img = await takeImage(info)
     return { content: `Captura de la pantalla ${info.width}×${info.height}.`, images: img ? [img] : undefined, tainted: true, ...(img ? { progressObserved: 'capture-screen' as const } : {}) }
   },
 })
