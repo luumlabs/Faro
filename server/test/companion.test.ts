@@ -335,6 +335,24 @@ test('«para» stops without a model, an «ajá» while it works changes nothing
   await f.panel.done()
 })
 
+test('what still waits for her once its turn is over is something to stop', async (t) => {
+  const f = await panelFixture(t)
+  await f.panel.open()
+  f.script.push(reply(call('mac_click', { element: 12, efecto: 'pagar', para_que: 'Comprar dos entradas' })), reply('¿Las compro?'))
+  await f.panel.say('Compra dos entradas')
+  await until(() => f.app.approvals.list('pending').length === 1)
+  await f.panel.done()
+  assert.equal((await f.panel.say('Déjalo')).stopped, true)
+  assert.equal(f.app.approvals.list('pending').length, 0)
+
+  f.script.push(reply(call('mac_point', { element: 13, sigue: true })), reply('Pulsa Exportar.'))
+  await f.panel.say('¿Cómo lo exporto?')
+  await f.panel.done()
+  assert.equal((await f.panel.stop()).stopped, true, 'the light it had put for her')
+  assert.equal((await f.panel.stop()).stopped, false)
+  assert.equal(f.requests.length, 4)
+})
+
 test('Esc twice that the Mac’s helper hears first is one stop with the panel’s, and leaves the panel there', async (t) => {
   const f = await panelFixture(t)
   await f.panel.open()

@@ -180,8 +180,7 @@ export function sayPanel(app: App, body: Record<string, unknown>) {
   if (decided) return decided
   const running = app.runtime.isRunning(panel.chat)
   if (!text || (running && onlyNod(text))) return { ...state(app, panel), sent: false }
-  const idle = !running && !panel.guide && !app.db.get("SELECT 1 FROM approvals WHERE conversation_id = ? AND status = 'pending'", panel.chat)
-  if (asksToStop(text, idle)) return { ...stopPanel(app, body), sent: false }
+  if (asksToStop(text, !running && !awaits(app, panel))) return { ...stopPanel(app, body), sent: false }
   // What a page or an app of this chat waits for goes to its field, as from the chat itself: the model never reads it.
   const code = panel.born ? chatCode(panel.chat, text) : undefined
   if (code) {
@@ -218,13 +217,17 @@ function decideAsked(app: App, panel: Panel, answers: unknown, text: string, req
   return { ...state(app, panel), sent: true, messageId: message.id }
 }
 
+/** With its turn over, it still waits for something of hers: leave for a step, or her press where the light is. */
+const awaits = (app: App, panel: Panel) => !!panel.guide || !!app.db.get("SELECT 1 FROM approvals WHERE conversation_id = ? AND status = 'pending'", panel.chat)
+
 /** Esc twice, the button, or «para»: everything it was doing here ends. */
 export function stopPanel(app: App, body: Record<string, unknown> = {}) {
   const panel = panelOf(app)
   if (newer(panel, body.n)) panel.stopped = panel.heard
   panel.speaking = 0
+  const waited = awaits(app, panel)
   dim(app, panel)
-  const stopped = (panel.born && app.runtime.stop(panel.chat, 'her')) || performance.now() - panel.esc < SAME_ESC_MS
+  const stopped = (panel.born && app.runtime.stop(panel.chat, 'her')) || waited || performance.now() - panel.esc < SAME_ESC_MS
   wake(panel)
   return { ...state(app, panel), stopped }
 }
