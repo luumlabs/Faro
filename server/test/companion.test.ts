@@ -234,6 +234,17 @@ test('«para» stops without a model, an «ajá» while it works changes nothing
   await f.panel.done()
 })
 
+test('words said before she stopped, and that come after it, are part of what she stopped', async (t) => {
+  const f = await panelFixture(t)
+  await f.panel.open()
+  const said = (n: number, text: string) => f.http('companion/say', { n, text, requestId: 'r' + n })
+  await f.http('companion/stop', { n: 20 })
+  assert.equal((await said(19, 'Borra la carpeta')).sent, false)
+  assert.equal((await said(21, 'Ordénala por fecha')).sent, true)
+  await f.panel.done()
+  assert.equal(f.requests.length, 1)
+})
+
 test('words that got through are not said twice when the answer to them was lost', async (t) => {
   const f = await panelFixture(t)
   await f.panel.open()
@@ -249,6 +260,7 @@ test('passwords and codes said to the panel go nowhere', async (t) => {
   const f = await panelFixture(t)
   await f.panel.open()
   await f.panel.say('mi contraseña de netflix.com es secreta123', 'a', 400)
+  assert.equal((await f.panel.say('págalo con la 4242 4242 4242 4242', 'b', 400)).code, 'companion_secret')
   assert.equal(f.app.conversations.find(f.panel.id), undefined)
   assert.equal(f.requests.length, 0)
 })
@@ -466,6 +478,13 @@ test('its eyes: the picture of now goes beside the request, close up too, and is
   await f.frame({ token: again.token, ...picture })
   await f.panel.leave()
   await f.frame({ token: again.token, ...picture }, 409)
+})
+
+test('the panel knows when her screen goes nowhere: the model is on this Mac', async (t) => {
+  const f = await withEyes(t)
+  assert.equal((await f.eyes()).here, undefined)
+  await f.app.providers.configure(f.provider, { baseUrl: 'http://127.0.0.1:9' })
+  assert.equal((await f.eyes()).here, true)
 })
 
 test('for a model that cannot see, the words this Mac read: bounded, never the ones of a secret, and none once there are none', async (t) => {

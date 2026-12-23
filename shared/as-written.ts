@@ -22,3 +22,18 @@ export function privateAsWritten(text: string): boolean {
   const s = String(text ?? '')
   return isOneTimeCodeText(s) || accessTokenIn(s) || !!providerKeyIn(s) || accessKeyShapeIn(s)
 }
+
+/** Thirteen to nineteen digits, in groups or not, that add up as a card number does (Luhn). */
+export function looksLikeCard(text: string): boolean {
+  for (const m of text.matchAll(/(?<!\d[ -]?)\d(?:[ -]?\d){12,18}(?![ -]?\d)/g)) {
+    const digits = m[0].replace(/\D/g, '')
+    if (/^(\d)\1+$/.test(digits)) continue
+    let sum = 0
+    for (let i = digits.length - 1, double = false; i >= 0; i--, double = !double) {
+      const d = digits.charCodeAt(i) - 48
+      sum += double ? (d * 2 > 9 ? d * 2 - 9 : d * 2) : d
+    }
+    if (sum % 10 === 0) return true
+  }
+  return false
+}

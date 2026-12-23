@@ -627,7 +627,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   on('POST', '/api/companion/open', ({ body }) => openPanel(app, body), panel)
   on('POST', '/api/companion/listen', ({ body }) => listenPanel(app, body), panel)
   on('POST', '/api/companion/say', ({ body }) => sayPanel(app, body), panel)
-  on('POST', '/api/companion/stop', () => stopPanel(app), panel)
+  on('POST', '/api/companion/stop', ({ body }) => stopPanel(app, body), panel)
   on('POST', '/api/companion/leave', () => {
     leavePanel(app)
     return { ok: true }

@@ -12,7 +12,7 @@ import { MacToolError, macContextLine, nativeComputerEngine, panelTools, readPan
 import { toolsFor } from '../tools/registry.ts'
 import { defineTool, obj, specs, ToolError, type Tool, type ToolContext, type ToolResult } from '../tools/types.ts'
 import { id, log, sleep, UserError } from '../util.ts'
-import { privateAsWritten } from '../../../shared/as-written.ts'
+import { looksLikeCard, privateAsWritten } from '../../../shared/as-written.ts'
 import { asksToStop, onlyNod } from '../../../shared/companion-words.ts'
 import { supportedEfforts } from '../../../shared/model-policy.ts'
 import { isVaultSecretText } from '../../../shared/vault-chat.ts'
@@ -35,6 +35,8 @@ interface Panel {
   at: { window?: number; x?: number; y?: number }
   /** The newest of what the panel said, by its number: what arrives late says nothing any more. */
   heard: number
+  /** The number of her last stop: words said before it and still on their way are part of what she stopped. */
+  stopped: number
   speaking: number
   hands?: { window: number; at: number }
   look?: Look
@@ -106,7 +108,7 @@ export function openPanel(app: App, body: Record<string, unknown> = {}) {
   const going = !!row && row.agentId === agent.id && (app.runtime.isRunning(row.id) || Date.now() - Date.parse(app.conversations.lastActivity(row.id) ?? '') < SAME_CHAT_MS)
   const lamp = body.lamp as { x?: unknown; y?: unknown } | undefined
   const at = Number.isInteger(body.window) && Number.isFinite(lamp?.x) && Number.isFinite(lamp?.y) ? { window: body.window as number, x: lamp!.x as number, y: lamp!.y as number } : {}
-  const panel: Panel = { chat: going ? row.id : id('cnv'), born: going, groups: new Set(), at, heard: 0, speaking: 0, adrift: 0, wakes: new Set(), gone: new AbortController() }
+  const panel: Panel = { chat: going ? row.id : id('cnv'), born: going, groups: new Set(), at, heard: 0, stopped: 0, speaking: 0, adrift: 0, wakes: new Set(), gone: new AbortController() }
   panels.set(app, panel)
   watch(app, panel)
   panel.look = look(app, panel)
@@ -161,19 +163,20 @@ export function sayPanel(app: App, body: Record<string, unknown>) {
   // The answer to this one got lost on the way: it is in already.
   const kept = requestId && panel.born ? app.runtime.accepted(panel.chat, requestId) : undefined
   if (kept) return { ...state(app, panel), sent: true, messageId: kept.messageId }
+  if (typeof body.n === 'number' && body.n < panel.stopped) return { ...state(app, panel), sent: false }
   newer(panel, body.n)
   panel.speaking = 0
   wake(panel)
   const running = app.runtime.isRunning(panel.chat)
   if (!text || (running && onlyNod(text))) return { ...state(app, panel), sent: false }
-  if (asksToStop(text)) return { ...stopPanel(app), sent: false }
+  if (asksToStop(text)) return { ...stopPanel(app, body), sent: false }
   // What a page or an app of this chat waits for goes to its field, as from the chat itself: the model never reads it.
   const code = panel.born ? chatCode(panel.chat, text) : undefined
   if (code) {
     herCode(app, panel.chat, code)
     return { ...state(app, panel), sent: true }
   }
-  if (privateAsWritten(text) || isVaultSecretText(text)) throw new UserError(say('computer.companionSecret'))
+  if (privateAsWritten(text) || isVaultSecretText(text) || looksLikeCard(text)) throw new UserError(say('computer.companionSecret'), 400, 'companion_secret')
   const agent = mainAgent(app)
   if (!panel.born) {
     createConversation(app.db, agent.id, 'chat', '', false, { bank: 0, tainted: false, id: panel.chat })
@@ -188,8 +191,9 @@ export function sayPanel(app: App, body: Record<string, unknown>) {
 }
 
 /** Esc twice, the button, or «para»: everything it was doing here ends. */
-export function stopPanel(app: App) {
+export function stopPanel(app: App, body: Record<string, unknown> = {}) {
   const panel = panelOf(app)
+  if (newer(panel, body.n)) panel.stopped = panel.heard
   panel.speaking = 0
   dim(app, panel)
   const stopped = panel.born && app.runtime.stop(panel.chat, 'her')

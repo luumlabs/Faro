@@ -9,6 +9,7 @@ import { privateAsWritten } from '../../../shared/as-written.ts'
 import { availabilityStatus } from './availability.ts'
 import { nativeViewState } from './native-view-state.ts'
 import { rasterKind, rasterSize } from './raster-format.ts'
+import { isOnDevice } from './side-providers.ts'
 import { stopCompanionSpeech } from './companion-speech.ts'
 
 /**
@@ -80,7 +81,7 @@ function recipient(app: App) {
 }
 const same = (e: Eyes, to: ReturnType<typeof recipient>) => e.provider === to.provider && e.model === to.model && e.setup === to.setup
 
-/** She opened its eyes: where the picture will go, for the panel to ask her about it, and what to send. */
+/** She opened its eyes: where the picture will go (`here`: nowhere, the model is on this Mac), for the panel to ask her about it, and what to send. */
 export async function openEyes(app: App) {
   const to = recipient(app)
   stopEyes(app)
@@ -96,7 +97,7 @@ export async function openEyes(app: App) {
     throw error
   }
   const label = app.providers.list().find((p) => p.id === e.provider)?.label ?? e.provider
-  return { token: e.token, provider: e.provider, label, model: e.model, vision: e.vision }
+  return { token: e.token, provider: e.provider, label, model: e.model, vision: e.vision, ...(isOnDevice(app, e.provider) && { here: true }) }
 }
 
 /** A change of model or connection closes them at once, also one that is changed back. */
