@@ -134,7 +134,8 @@ test('one unavailable private index stops keyword retries, permits a known page 
   assert.deepEqual(seen, ['html.duckduckgo.com'])
   assert(duck.restsUntil >= before + 75_000)
   assert.equal(read.mock.callCount(), 1)
-  assert.equal(w.replies().filter(r => r.meta?.outcome === 'unverified').length, 1)
+  // The two of one reply had gone out together: a single request, and both are told that the index rests.
+  assert.deepEqual(w.replies().map(r => r.meta?.outcome), ['unverified', 'unverified', 'blocked'])
   assert(!w.sent[1]!.tools.some(t => t.name === 'web_search'))
   assert(w.sent[1]!.tools.some(t => t.name === 'web_fetch'))
   await w.turn('Nueva pregunta.')

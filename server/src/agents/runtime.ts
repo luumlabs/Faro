@@ -297,6 +297,23 @@ const CLOSING = /^(listo|hecho|ya está|perfecto)[.!]?$/i
  */
 const DROPS_TOOLS_TO_CLOSE = new Set(['local'])
 const WATCH_LOOKUPS = new Set(['calendar_events', 'task_list', 'memory_search', 'memory_open'])
+
+/**
+ * Reads outside that go out together: the model wrote their words and addresses before seeing any result of that reply,
+ * so none needs what another brings, and each is checked by what had been read until then, as the list of addresses of
+ * one web_fetch is. Not its memory, which tells less once something from outside was read, nor the browser or the Mac,
+ * with one screen each.
+ */
+const OUTSIDE_READS = new Set(['web_search', 'web_fetch'])
+/** As many as the searches under way that a chat keeps (services/research-checkpoints.ts): one more loses the first. */
+const READS_AT_ONCE = 4
+
+/** The calls of a reply that run with the one at `at`: a read outside takes along those that follow it. */
+function runWith(calls: ToolCall[], at: number): ToolCall[] {
+  let end = at + 1
+  while (OUTSIDE_READS.has(calls[at]!.name) && end < at + READS_AT_ONCE && calls[end] && OUTSIDE_READS.has(calls[end]!.name)) end++
+  return calls.slice(at, end)
+}
 const VISUAL_RETRY_LIMIT = 2
 const VISUAL_TEXT_REPLY = 'Para esta respuesta, las herramientas visuales están en pausa. Entrega en texto el contenido que falta usando los datos disponibles. Si pidió una presentación, organiza el texto por diapositiva. Puedes seguir usando las demás herramientas para el resto del encargo.'
 
@@ -3051,13 +3068,15 @@ export class Runtime {
 
         liveWindow = undefined
         const images: { tool: string; image: ImagePart }[] = []
-        let comparable = false
+        const comparable = new Set<ToolCall>()
         let watchConfirmation: string | undefined
         let lookupFailed = false
-        const stepProgress: StepProgress | undefined = progress
+        let underWay: string[] = []
+        const stepProgress = (call: ToolCall): StepProgress | undefined => progress
           ? {
               onStart: (title, activity) => {
                 milestones.advance(activity)
+                underWay.push(title)
                 progress.status = 'running'
                 progress.currentStep = clip(title, 120)
                 progress.updatedAt = new Date().toISOString()
@@ -3066,8 +3085,10 @@ export class Runtime {
               },
               onEnd: (title, res, activity, waiting) => {
                 milestones.advance()
-                comparable = !!activity && !ctx.incognito
+                if (activity && !ctx.incognito) comparable.add(call)
                 recordEnd(progress, title, res)
+                underWay = underWay.filter((t) => t !== title)
+                if (underWay.length) progress.currentStep = clip(underWay.at(-1)!, 120)
                 const kind = waiting ? 'waiting' : progressNoteOutcome(res, activity?.operation)
                 if (activity && kind && !ctx.incognito && !signal.aborted && addProgressNote(progress, activity, kind)) notesWritten = true
                 syncProgress()
@@ -3080,16 +3101,14 @@ export class Runtime {
         let visualShown = false
         let suppressedSearches = 0
         let awaitingWindow = false
-        for (const call of message.toolCalls) {
-          // C9 live steering: a message of hers that is waiting is read at the next step; a call with a side effect
-          // does not start before that (execute checks it once it knows what the call does), a read finishes.
+        // C9 live steering: a message of hers that is waiting is read at the next step; a call with a side effect
+        // does not start before that (execute checks it once it knows what the call does), a read finishes.
+        const run = async (call: ToolCall) => {
           const callCtx: ToolContext = call.name === 'web_search'
             ? { ...ctx, researchCall: { messageSeq: assistant.seq, callId: call.id } } : ctx
           if (callCtx.researchCall && !ctx.incognito && active?.currentItem?.rowId) {
             this.store.bindResearch(active.currentItem.rowId, assistant.seq, call.id)
           }
-          comparable = false
-          const visual = visualToolNames.has(call.name)
           if (helpers?.searchUnavailable) searchPaused = true
           const suppressSearch = pausedSearchTools.has(call.name) || searchPaused && call.name === 'web_search'
           if (suppressSearch) suppressedSearches++
@@ -3100,9 +3119,20 @@ export class Runtime {
             ? { content: 'Tu respuesta se quedó sin espacio a mitad de esta llamada. Hazlo en partes más cortas.', outcome: 'blocked', effect: 'none' }
             : suppressSearch
             ? { content: 'Ya terminó la búsqueda disponible para esta petición. Puedes leer con web_fetch un enlace compartido por la persona o ya verificado en este chat.', outcome: 'blocked', effect: 'none', next: 'report' }
-            : visualsPaused && visual
+            : visualsPaused && visualToolNames.has(call.name)
             ? { content: VISUAL_TEXT_REPLY, outcome: 'blocked', effect: 'none', next: 'report' }
-            : await this.execute(call, tools, callCtx, stepProgress, newerInputWaits)
+            : await this.execute(call, tools, callCtx, stepProgress(call), newerInputWaits)
+          return { observed, research: callCtx.researchCall }
+        }
+        const ran = new Map<ToolCall, ReturnType<typeof run>>()
+        for (const [at, call] of message.toolCalls.entries()) {
+          if (!ran.has(call)) {
+            for (const c of runWith(message.toolCalls, at)) ran.set(c, run(c))
+            // The turn goes on, or is cut, with none of them still running.
+            await Promise.allSettled(ran.values())
+          }
+          const { observed, research } = await ran.get(call)!
+          const visual = visualToolNames.has(call.name)
           // A subsequent action needs a model turn to see either the explicit
           // read or the verified observation returned with its preceding action.
           if (companion && call.name.startsWith('mac_') && !['mac_point', 'mac_open_app'].includes(call.name)) awaitingWindow = true
@@ -3111,10 +3141,9 @@ export class Runtime {
           if (ctx.watchOnce && (observed.outcome || observed.effect === 'unknown' || stepDidNotRun(observed))) markWatchPartial()
           if (visual && observed.next === 'fix_request') visualRejected = true
           if (observed.visual) visualShown = true
-          const research = callCtx.researchCall
           const r = research ? this.keepResearchResult(conversationId, research, observed, research.checkpointOpened ? 'tracked' : 'untracked') : observed
           if (!r) continue
-          receipts.record(call.name, r, comparable && !bankCarried(app.db, conversationId))
+          receipts.record(call.name, r, comparable.has(call) && !bankCarried(app.db, conversationId))
           if (!research) {
             const shown = (r.attachments ?? []).map((a) => app.conversations.saveImage(Buffer.from(a.data, 'base64'), a.mime))
             // A shown image's id lets the agent reuse it (a slide deck's image slide); a chart or deck rides in meta.visual.
