@@ -656,6 +656,19 @@ async function main() {
       expect(/no se abrió ningún selector/.test(none), none)
       return r
     })
+    await scenario('subir con dos campos de archivo en el mismo formulario: cada botón llena el suyo, y se dice cómo quedó la página', async () => {
+      await open(`${H}/documento`)
+      const s = await snap()
+      mkdirSync(join(dir, 'uploads'), { recursive: true })
+      const said: string[] = []
+      for (const [button, file] of [[/button "Subir reverso"/, 'detras.jpg'], [/button "Subir anverso"/, 'delante.jpg']] as const) {
+        const f = join(dir, 'uploads', file)
+        writeFileSync(f, 'jpg')
+        said.push(await tool('browser_upload', { ref: ref(s, button), files: [f], efecto: 'escribir', para_que: 'Poner esa cara del documento' }))
+      }
+      expect(/anverso: delante\.jpg\s+.*reverso: detras\.jpg/s.test(await text()), `cada cara no quedó en su campo: ${(await text()).slice(-160)}`)
+      expect(/Subido: detras\.jpg/.test(said[0]!) && /reverso: detras\.jpg/.test(said[0]!), `no dice cómo quedó la página: ${said[0]}`)
+    })
     await scenario('desplazar la página y un panel interior (apps cuyo documento no se desplaza)', async () => {
       await open(`${H}/panel`)
       const moved = await call('scroll', { direction: 'down', pages: 2 })

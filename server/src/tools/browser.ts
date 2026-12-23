@@ -1607,7 +1607,7 @@ const browserUpload = defineTool<{ ref: string; files: string[]; efecto?: Effect
       sealed.drop()
       throw e
     }
-    return { content: `Subido${paths.length > 1 ? 's' : ''}: ${paths.map((p) => basename(p)).join(', ')}. ${page(r)}`, tainted: true }
+    return afterAction(ctx, r, 'tras subirlo', { prefix: `Subido${paths.length > 1 ? 's' : ''}: ${paths.map((p) => basename(p)).join(', ')}.\n\n` })
   },
 })
 

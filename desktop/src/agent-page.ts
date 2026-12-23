@@ -888,7 +888,15 @@ export function pageLib() {
     return 'overlay'
   }
 
-  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, giveRefs, findRef, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf }
+  /** The file input an element stands for: itself, its label's, or the only one inside it. With several, only the page knows which. */
+  const fileInput = (el: any): HTMLInputElement | undefined => {
+    const own = [el, el?.control].find((x) => x?.tagName === 'INPUT' && x.type === 'file')
+    if (own) return own
+    const inside = [el, el?.shadowRoot].flatMap((x) => [...(x?.querySelectorAll?.('input[type=file]') ?? [])])
+    return inside.length === 1 ? inside[0] : undefined
+  }
+
+  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, giveRefs, findRef, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput }
 }
 
 export type Lib = ReturnType<typeof pageLib>

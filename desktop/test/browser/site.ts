@@ -86,6 +86,11 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
           </main>`,
         ),
       )
+    case '/documento': {
+      // Two uploads in one form, each button with its own hidden input, as the forms that ask for an ID are made.
+      const side = (id: string, name: string) => `<button type="button" onclick="${id}.click()">Subir ${name}</button><input type="file" id="${id}" hidden onchange="s_${id}.textContent = '${name}: ' + this.files[0].name"><p id="s_${id}">${name}: falta</p>`
+      return html(page('Documento', `<h1>Tu documento</h1><form>${side('front', 'anverso')}${side('back', 'reverso')}</form>`))
+    }
     case '/landing':
       return html(page('Llegada', `<h1>Llegaste</h1><p>Desde ${u.searchParams.get('from') ?? 'directo'}</p>`))
     case '/hints':

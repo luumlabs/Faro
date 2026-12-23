@@ -2982,7 +2982,7 @@ export class AgentBrowser {
                 // The field a one-time code goes into: among the secret ones, and an ordinary one-line input the page
                 // calls a code's (the server lets a code sent to her into these and no other: tools/browser.ts).
                 code: L.isCode(el) || L.codeNamed(el),
-                file: type === 'file' || !!(control && control.type === 'file') || !!el.querySelector?.('input[type=file]'),
+                file: !!L.fileInput(el),
                 // A click on it chooses something: a box, a radio or an option, itself, behind its label or inside it
                 // (what the server tells from a button between two identical sends: step-guards.ts editsForm).
                 choice: [el, control, el.querySelector?.('input[type=checkbox],input[type=radio]')].some((x) => !!x && ((x.tagName === 'INPUT' && ['checkbox', 'radio', 'range'].includes((x.getAttribute('type') || '').toLowerCase())) || x.tagName === 'OPTION' || x.hasAttribute('aria-checked') || x.hasAttribute('aria-pressed'))),
@@ -3354,8 +3354,8 @@ export class AgentBrowser {
       }
       case 'upload': {
         // Files go into the page's file input through DevTools (DOM.setFileInputFiles): no native picker opens.
-        // Where the element has no input of its own (a «Subir» button that makes one when pressed), it is pressed
-        // with the picker held back, and the files go to the input the page opened it for.
+        // Where the element has no input of its own (a «Subir» button that makes one when pressed, or several in the
+        // same form), it is pressed with the picker held back, and the files go to the input the page opened it for.
         const s = this.live(String(p.sessionKey))
         const wc = s.win.webContents
         const t = this.target(wc, p.ref)
@@ -3367,14 +3367,12 @@ export class AgentBrowser {
           if (!sealedCopy(f)) throw new Error(`No encuentro el archivo ${f}`)
           if (statSync(f).size > UPLOAD_MAX_BYTES) throw new Error(`${f} pesa más de ${UPLOAD_MAX_WORDS}`)
         }
-        // The input itself (behind a «Subir» button or label, or inside a web component), found in the page.
+        // The input itself (behind a «Subir» button or label, or inside a web component), or the only one around it.
         const pick = pageScript(
           (L, a: { ref: string; many: boolean }) => {
-            const el = L.findRef(a.ref) as any
+            const el = L.findRef(a.ref)
             if (!el) return 'missing'
-            const isFile = (x: any) => x && x.tagName === 'INPUT' && x.type === 'file'
-            const near = (x: any) => x?.querySelector?.('input[type=file]') || x?.shadowRoot?.querySelector?.('input[type=file]')
-            const input = isFile(el) ? el : isFile(el.control) ? el.control : near(el) || near(el.closest('form,section,div'))
+            const input = L.fileInput(el) ?? L.fileInput(el.closest('form,section,div'))
             if (!input) return 'none'
             if (!input.multiple && a.many) return 'single'
             return input
