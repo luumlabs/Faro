@@ -196,7 +196,7 @@ test('the Bitácora goes back from a section to its index, and from there to the
 })
 
 test('pairing goes back a step, and from its first screen the app leaves', () => {
-  const { draw, back } = drawn('views/Pair.tsx', 'Pair', { '../api/platform.ts': { platform: 'mobile', haptic: async () => {} }, '../i18n/index.ts': { t: (key: string) => key, device: 'Android' } })
+  const { draw, back } = drawn('views/Pair.tsx', 'Pair', { '../api/platform.ts': { platform: 'mobile', haptic: async () => {} }, '../i18n/index.ts': { t: (key: string) => key, device: 'Android' }, './glide.ts': { useGlide: () => {} } })
   const button = (words: string) => nodes(draw()).find((n) => n.type === 'button' && n.props.children === words)
   draw()
   assert.equal(back(), false)

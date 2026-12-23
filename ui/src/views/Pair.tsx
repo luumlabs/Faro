@@ -6,25 +6,20 @@ import { PrivacyNotice } from '../ajustes/PrivacyNotice.tsx'
 import { Lighthouse } from '../art/Lighthouse.tsx'
 import { Wash } from '../art/Wash.tsx'
 import { device, t, type Key } from '../i18n/index.ts'
-import { decodePairingCode, looksLikeFaroCode, PairingCodeError, type CodeProblem, type PairingCode } from '../pairing/code.ts'
+import { decodePairingCode, looksLikeFaroCode, PairingCodeError, type PairingCode } from '../pairing/code.ts'
 import { PairError, pairWithMac, type PairFailure, type Stage } from '../pairing/flow.ts'
+import { useGlide } from './glide.ts'
 import '../styles/welcome.css'
 
 /*
- * El iPhone sin unir: una sola pantalla. El faro, qué hay que hacer y dónde está el código, y dos maneras de darlo:
- * la cámara o pegarlo. Después, cada etapa en una frase tranquila bajo el faro; cada fallo, una frase y «Reintentar».
+ * A phone that is not joined yet: a single screen. The lighthouse, what to do and where the code is, and two ways to
+ * give it: the camera or pasting it. Then each stage is a quiet sentence under the lighthouse, and can be left; each
+ * failure is a sentence with what can be done next.
  */
 
 type Step = 'start' | 'scan' | 'paste' | 'working' | 'failed'
 
-const PROBLEM: Record<CodeProblem, Key> = {
-  unreadable: 'bienvenida.codigoMalo',
-  secret: 'bienvenida.codigoSinClave',
-  host: 'bienvenida.codigoSinMac',
-  address: 'bienvenida.codigoSinMac',
-  insecure: 'bienvenida.codigoInseguro',
-}
-const FAILURE: Record<Exclude<PairFailure, 'cancelled' | 'refused'>, Key> = {
+const FAILURE: Record<Exclude<PairFailure, 'cancelled' | 'code' | 'refused'>, Key> = {
   timeout: 'bienvenida.falloTiempo',
   network: 'bienvenida.falloRed',
   simulator: 'bienvenida.codigoSimulador',
@@ -44,15 +39,15 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
   const [step, setStep] = useState<Step>('start')
   const [stage, setStage] = useState<Stage>('network')
   const [authURL, setAuthURL] = useState<string>()
-  const [failure, setFailure] = useState('')
+  /** What went wrong, and the code that can still be tried again: one that is spent, or not for this phone, cannot. */
+  const [failure, setFailure] = useState<{ said: string; again?: PairingCode }>()
   const [note, setNote] = useState('')
   const [typed, setTyped] = useState('')
   const [ask, setAsk] = useState<{ host: string; answer: (ok: boolean) => void } | null>(null)
   const setup = useRef<HTMLDialogElement>(null)
   const video = useRef<HTMLVideoElement>(null)
-  /** El intento en curso: dejarlo lo marca a él, no al siguiente. */
-  const attempt = useRef<{ cancelled: boolean } | null>(null)
-  const last = useRef<PairingCode | null>(null)
+  /** The attempt under way: leaving it stops that one, not the next. */
+  const attempt = useRef<AbortController | null>(null)
   const deviceName = useRef<string>(device)
 
   // El nombre del propio aparato («iPad de Ana») es mejor que uno genérico.
@@ -66,17 +61,15 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
   }, [])
 
   const pair = async (code: PairingCode) => {
-    last.current = code
-    const mine = { cancelled: false }
+    const mine = new AbortController()
     attempt.current = mine
-    setFailure('')
     setAuthURL(undefined)
     setStage(code.mode === 'tailscale' ? 'network' : 'key')
     setStep('working')
     try {
       await pairWithMac(code, {
         deviceName: deviceName.current,
-        cancelled: () => mine.cancelled,
+        signal: mine.signal,
         stage: (s, info) => {
           if (attempt.current !== mine) return
           setStage(s)
@@ -96,11 +89,17 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
       void haptic('success')
       onPaired()
     } catch (e) {
-      // Un intento que ella dejó ya no decide qué se ve.
+      // An attempt that was left no longer decides what is seen.
       if (attempt.current !== mine) return
-      if (e instanceof PairError && e.kind === 'cancelled') return setStep('start')
+      const kind = e instanceof PairError ? e.kind : 'save'
+      if (kind === 'cancelled') return setStep('start')
       void haptic('error')
-      setFailure(e instanceof PairError ? (e.kind === 'refused' ? e.said || t('bienvenida.fallo') : t(FAILURE[e.kind as keyof typeof FAILURE])) : t('bienvenida.fallo'))
+      const spent = kind === 'code' || kind === 'simulator'
+      if (spent) setTyped('')
+      setFailure({
+        said: kind === 'code' || kind === 'refused' ? (e as PairError).said || t('bienvenida.fallo') : t(FAILURE[kind]),
+        again: spent ? undefined : code,
+      })
       setStep('failed')
     }
   }
@@ -111,7 +110,7 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
       void pair(decodePairingCode(raw))
       return true
     } catch (e) {
-      setNote(t(e instanceof PairingCodeError ? PROBLEM[e.problem] : 'bienvenida.codigoMalo'))
+      setNote(t(e instanceof PairingCodeError && e.problem === 'insecure' ? 'bienvenida.codigoInseguro' : 'bienvenida.codigoMalo'))
       void haptic('warning')
       return false
     }
@@ -193,7 +192,7 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
     }
   }
   const leave = () => {
-    if (attempt.current) attempt.current.cancelled = true
+    attempt.current?.abort()
     attempt.current = null
     setAsk(null)
     setStep('start')
@@ -202,19 +201,19 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
     setNote('')
     setStep(next)
   }
-  const leavable = stage === 'network' || stage === 'login' || stage === 'approve'
   // Android's back does what the last button of each step does.
   useBack(() => {
-    if (step === 'start' || (step === 'working' && !ask && !leavable)) return false
+    if (step === 'start') return false
     if (ask) ask.answer(false)
     else if (step === 'working') leave()
     else go('start')
     return true
   })
 
+  const column = useGlide()
   return (
     <div className={`wl wl-pair${step === 'paste' ? ' typing' : ''}`}>
-      <div className="wl-column">
+      <div className="wl-column" ref={column}>
         <Wash scene="still" seed={9} />
         {step === 'scan' || step === 'paste' ? null : (
           <div className="wl-lamp">
@@ -236,15 +235,16 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
               </div>
               <Writing />
               <button type="button" className="link" aria-haspopup="dialog" onClick={() => setup.current?.showModal()}>
-                {t('bienvenida.prepararBase')}
+                {t('bienvenida.comoCodigo')}
               </button>
-              <dialog ref={setup} className="wl-setup" aria-labelledby="pair-setup-title">
-                <h2 id="pair-setup-title" className="wl-title small">{t('bienvenida.prepararBase')}</h2>
+              <dialog ref={setup} className="over wl-setup" aria-labelledby="pair-setup-title">
+                <h2 id="pair-setup-title" className="wl-title small">{t('bienvenida.comoCodigo')}</h2>
                 <ol className="wl-base-steps">
-                  <li>{t('bienvenida.instalarBase')}</li>
-                  <li>{t('bienvenida.activarRed')}</li>
-                  <li>{t('bienvenida.obtenerCodigo')}</li>
+                  <li>{t('bienvenida.instalaFaro')}</li>
+                  <li>{t('bienvenida.enciendeRed')}</li>
+                  <li>{t('bienvenida.pideCodigo')}</li>
                 </ol>
+                <p>{t('bienvenida.enLinux')}</p>
                 <button type="button" className="btn primary wl-go" onClick={() => setup.current?.close()}>
                   {t('bienvenida.tengoCodigo')}
                 </button>
@@ -270,7 +270,7 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
               }}
             >
               <h1 className="wl-title small">{t('bienvenida.pegaAqui')}</h1>
-              <textarea className="wl-code" value={typed} onChange={(e) => (setTyped(e.target.value), setNote(''))} placeholder="faro://pair?d=…" aria-label={t('bienvenida.codigoDeTuMac')} aria-invalid={!!note} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} rows={3} />
+              <textarea className="wl-code" value={typed} onChange={(e) => (setTyped(e.target.value), setNote(''))} placeholder="faro://pair?d=…" aria-label={t('bienvenida.elCodigo')} aria-invalid={!!note} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} rows={3} />
               {note ? (
                 <p className="wl-fail" role="alert">
                   {note}
@@ -307,28 +307,30 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
                 <p className="wl-say" aria-live="polite">
                   {t(STAGE[stage])}
                 </p>
-                {stage === 'login' && authURL ? (
-                  <button type="button" className="btn primary wl-go" onClick={() => openExternal(authURL)}>
-                    {t('bienvenida.iniciarSesion')}
-                  </button>
-                ) : null}
-                {leavable ? (
+                <div className="wl-buttons">
+                  {stage === 'login' && authURL ? (
+                    <button type="button" className="btn primary wl-go" onClick={() => openExternal(authURL)}>
+                      {t('bienvenida.iniciarSesion')}
+                    </button>
+                  ) : null}
                   <button type="button" className="btn quiet" onClick={leave}>
                     {t('bienvenida.cancelar')}
                   </button>
-                ) : null}
+                </div>
               </>
             )
           ) : (
             <>
               <p className="wl-say" role="alert">
-                {failure}
+                {failure?.said}
               </p>
               <div className="wl-buttons">
-                <button type="button" className="btn primary wl-go" onClick={() => (last.current ? void pair(last.current) : go('start'))}>
-                  {t('bienvenida.reintentar')}
-                </button>
-                <button type="button" className="btn quiet" onClick={() => go('start')}>
+                {failure?.again && (
+                  <button type="button" className="btn primary wl-go" onClick={() => void pair(failure.again!)}>
+                    {t('bienvenida.reintentar')}
+                  </button>
+                )}
+                <button type="button" className={failure?.again ? 'btn quiet' : 'btn primary wl-go'} onClick={() => go('start')}>
                   {t('bienvenida.otroCodigo')}
                 </button>
               </div>

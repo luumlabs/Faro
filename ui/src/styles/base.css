@@ -156,6 +156,30 @@ a {
 :root[data-repaint] :focus {
   visibility: visible !important;
 }
+/* A dialog of the browser's own over the page: on the same sheet and veil as Settings, and it comes in as that does. */
+.over {
+  margin: auto;
+  width: min(33rem, calc(100% - 2rem));
+  max-height: min(42rem, calc(100dvh - var(--safe-top) - var(--safe-bottom) - 2rem));
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  color: var(--ink);
+  background: var(--paper-raised);
+  border: 0;
+  border-radius: var(--r-l);
+  box-shadow: var(--instrument-rim), var(--lift-3);
+  text-align: start;
+}
+.over[open] {
+  animation: rise var(--quick) var(--ease-out) both;
+}
+.over::backdrop {
+  background: var(--veil);
+  animation: appear var(--quick) var(--ease) both;
+}
 /* Quien pide menos movimiento al sistema recibe lo mismo: nada entra por pasos, nada late, nada gira. */
 @media (prefers-reduced-motion: reduce) {
   *,
