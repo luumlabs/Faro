@@ -1507,10 +1507,10 @@ export interface PendingNotice extends Notification {
   weight: Weight | null
 }
 
-/** What waits for her: resumen notices not yet bundled and still unread, and the open questions (money and security first, both). */
+/** What waits for her: resumen notices not yet bundled nor seen in Faro, and the open questions (money and security first, both). */
 export function pendingDigest(db: Db, at = new Date()): { notices: PendingNotice[]; asks: Ask[] } {
   const since = new Date(at.getTime() - 72 * HOUR_MS).toISOString()
-  const rows = db.all<any>("SELECT * FROM notifications WHERE kind = 'notice' AND nivel = 'resumen' AND digest_id IS NULL AND read = 0 AND replaced_by IS NULL AND created_at >= ? ORDER BY created_at", since)
+  const rows = db.all<any>("SELECT * FROM notifications WHERE kind = 'notice' AND nivel = 'resumen' AND digest_id IS NULL AND read = 0 AND seen_at IS NULL AND replaced_by IS NULL AND created_at >= ? ORDER BY created_at", since)
   const notices = rows
     .map((r) => {
       const weight = noticeWeight(r)

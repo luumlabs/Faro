@@ -17,7 +17,7 @@ import { watchMacActivity } from './activity-signal.ts'
 import { PASS_REFUSAL } from '../gate/background.ts'
 import { Briefs } from './today.ts'
 import { containedIn, hashedTerms, hashedWords, normalize, terms } from '../memory/memory.ts'
-import { id, localNow, log, now, parseJson, sha256, UserError } from '../util.ts'
+import { id, localHour, localNow, log, now, parseJson, sha256, UserError } from '../util.ts'
 import { language, languageLine, say } from '../i18n/index.ts'
 import { noteBackgroundPass } from './health.ts'
 import { tellBlind } from './notices.ts'
@@ -1125,7 +1125,7 @@ const when = (iso: string) => new Date(iso).toLocaleString(language().locale, { 
  * What this agent already knows she decided or was told today: never asked or told again. `quotes`: what it quotes
  * of what agents wrote is added there (quotedWords).
  */
-function knownToday(app: Pick<App, 'db'>, agentId: string, at: Date, quotes: Quote[] = []): string[] {
+function knownToday(app: Pick<App, 'db' | 'agents'>, agentId: string, at: Date, quotes: Quote[] = []): string[] {
   const lines: string[] = []
   const since = new Date(at.getTime() - 24 * 3_600_000).toISOString()
   const answered = listAsks(app.db, 'answered').filter((a) => a.agentId === agentId && a.answer && a.answer.at >= since).slice(0, 5)
@@ -1133,18 +1133,23 @@ function knownToday(app: Pick<App, 'db'>, agentId: string, at: Date, quotes: Quo
   if (answered.length) lines.push(`Ya te respondió (actúa según eso, no lo vuelvas a preguntar):\n${answered.map((a) => `- «${a.question}» → «${a.answer!.label}»`).join('\n')}`)
   const start = new Date(at)
   start.setHours(0, 0, 0, 0)
-  // Each line, with the notice or question it is of (what today's digests carried, and what rang).
+  // Each line, with the notice or question it is of (what today's digests carried, and what she had by itself).
   const of = new Map<string, Quote>()
   for (const item of digestedToday(app.db, at)) if (item.kind !== 'routine') of.set(item.title, item.kind === 'ask' ? { text: item.title, ask: item.id } : { text: item.title, notice: item.id })
-  // What rang today from this agent: its notices and questions, and what it told her of a follow-up (a reply).
-  const rang = app.db
-    .all<{ id: string; title: string; body: string; kind: string }>("SELECT id, title, body, kind FROM notifications WHERE kind IN ('notice', 'ask', 'reply') AND alert = 1 AND agent_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 8", agentId, start.toISOString())
+  // What rang today from this agent, or she read in Faro without it ringing: its notices and questions, and what it
+  // told her of a follow-up (a reply). And the alarms of her appointments, which nobody wrote, when it reads her calendar.
+  const alarms = app.agents.get(agentId).tools.includes('apps') ? 1 : 0
+  const had = app.db
+    .all<{ id: string; title: string; body: string; kind: string }>(
+      `SELECT id, title, body, kind FROM notifications WHERE kind IN ('notice', 'ask', 'reply') AND (alert = 1 OR seen_at IS NOT NULL)
+       AND (agent_id = ? OR ? AND agent_id IS NULL AND json_extract(data, '$.deterministic') = 1) AND created_at >= ? ORDER BY created_at DESC LIMIT 8`,
+      agentId, alarms, start.toISOString())
     .map((r) => {
       const text = r.kind === 'reply' ? `${r.title}: ${lockScreenText(r.body, 120)}` : r.title
       of.set(text, { text, notice: r.id })
       return text
     })
-  const told = [...new Set([...toldToday(app.db, at), ...rang])].slice(0, 10)
+  const told = [...new Set([...toldToday(app.db, at), ...had])].slice(0, 10)
   for (const t of told) if (of.has(t)) quotes.push(of.get(t)!)
   if (told.length) lines.push(`Hoy ya le contaste (su resumen o tus avisos); no lo repitas salvo que haya cambiado algo:\n${told.map((t) => `- ${t}`).join('\n')}`)
   return lines
@@ -1200,7 +1205,7 @@ export function vigiaPrompt(app: Pick<App, 'db' | 'agents' | 'tasks'> & Partial<
 const whenOf = (start: string) => (start.length > 10 ? `el ${when(start)}` : `el día ${start}`)
 
 /** A check's hidden input. `quotes`: what it quotes of what agents wrote is added there (quotedWords). */
-function checkPrompt(app: Pick<App, 'db'>, r: CheckRow, at: Date, quotes: Quote[] = [], previous?: CheckSource | null, margin?: string): string {
+function checkPrompt(app: Pick<App, 'db' | 'agents'>, r: CheckRow, at: Date, quotes: Quote[] = [], previous?: CheckSource | null, margin?: string): string {
   quotes.push({ text: [r.what, r.reason, r.done_when ?? ''].filter(Boolean).join('\n'), check: r.id })
   const late = at.getTime() - Date.parse(r.due_at) > LATE_CHECK_MS
   const asks = listAsks(app.db, 'open').filter((a) => a.agentId === r.agent_id).slice(0, 5)
@@ -1662,25 +1667,6 @@ export function runChecksForSource(app: App, kind: CheckSourceKind, id: string, 
 }
 
 /**
- * The source is gone or its permission was revoked: its pending checks are skipped with a reason and no pass runs
- * (docs/proactividad-v3.md §1). Nothing is deleted: Ajustes shows why they did not run.
- */
-export function skipChecksForSource(app: Pick<App, 'db'>, kind: CheckSourceKind, id: string, reason: string): number {
-  const rows = app.db.all<CheckRow>("SELECT * FROM checks WHERE status = 'pending' AND source IS NOT NULL")
-  let skipped = 0
-  const ts = now()
-  for (const r of rows) {
-    const source = parseCheckSource(r.source)
-    if (!source || !sameSource(source, kind, id)) continue
-    // What it followed is gone: it does not come back either.
-    app.db.update('checks', r.id, { status: 'skipped', result: clip(reason, 300), ran_at: ts, repeat: null })
-    skipped++
-  }
-  if (skipped) bus.publish({ type: 'check.updated' })
-  return skipped
-}
-
-/**
  * Watches the bus for a source Faro follows (services/internal-calendar.ts publishes `calendar.changed`) and starts the
  * checks that follow it. The work is deferred a microtask so it never reads or writes inside the publisher's
  * transaction.
@@ -1946,7 +1932,7 @@ async function runWakeBrief(app: App, task: Task, at: Date): Promise<{ title: st
           // The night's mail, read or not: a check that ran at night has opened it (it no longer shows as unread).
           hasMail ? `Antes de escribir, mira su correo. ${mailNote(app.db, at, mail, NIGHT_MS)} Lo de seguridad o dinero que no esté ya arriba, pregúntaselo.` : '',
           'Lo que ella tenga que decidir y no esté ya preguntado (una alerta de seguridad, un cargo, alguien que espera respuesta), pregúntaselo con ask_person, nivel resumen, con sus opciones: Faro pone en el aviso del resumen los botones de la pregunta principal. needs_you es solo para lo que no se decide con opciones.',
-          'Hazla ahora: acaba de despertarse. Tu notify_user le llegará junto con lo de la noche, en un solo aviso: Faro pone primero lo de seguridad o dinero y después tu línea. Tu línea habla de su día y no contradice lo de arriba: si arriba hay algo, no digas «sin correos importantes» ni «correo limpio»; si arriba consta que algo llegó, no digas que sigue pendiente.',
+          `Hazla ahora: hoy su día con Faro empieza a las ${localHour(at)}. Tu notify_user le llegará junto con lo de la noche, en un solo aviso: Faro pone primero lo de seguridad o dinero y después tu línea. Tu línea habla de su día y no contradice lo de arriba: si arriba hay algo, no digas «sin correos importantes» ni «correo limpio»; si arriba consta que algo llegó, no digas que sigue pendiente.`,
         ]
           .filter(Boolean)
           .join('\n\n'),
@@ -2009,7 +1995,7 @@ async function runWakeBrief(app: App, task: Task, at: Date): Promise<{ title: st
   // Only this job's publication can stand in for its missing line.
   if (!wakeCapture.briefId) return null
   const brief = new Briefs(app.db).today()
-  return brief?.id === wakeCapture.briefId ? { title: 'Buenos días', body: brief.headline, ...(brief.tainted ? { tainted: true } : {}) } : null
+  return brief?.id === wakeCapture.briefId ? { title: say('vigia.tuDia'), body: brief.headline, ...(brief.tainted ? { tainted: true } : {}) } : null
 }
 
 /** A wake whose digest is not sent yet: `before` is the wake day it replaced, `routines` what it already paused. */
@@ -2356,15 +2342,3 @@ export function initProactive(app: App, at = new Date()) {
   }
   syncBriefTime(app, at)
 }
-
-/**
- * Her rhythm, questions, checks and proposals, on their own. «Borrar todo» no longer calls this: gate/privacy.ts's
- * ERASED_TABLES and ERASED_SETTINGS list them with everything else, so erase has one complete list.
- */
-export function eraseProactive(db: Db) {
-  db.tx(() => {
-    for (const table of ['presence', 'asks', 'checks', 'automation_proposals', 'background_runs']) db.run(`DELETE FROM ${table}`)
-    db.run("DELETE FROM settings WHERE key LIKE 'rhythm.%' OR key IN ('vigia.firstDueAt', 'vigia.lastRunAt', 'vigia.lastAttemptAt', 'vigia.retryAt', 'vigia.conversations', 'digest.lastAt')")
-  })
-}
-

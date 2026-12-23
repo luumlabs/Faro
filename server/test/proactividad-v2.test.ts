@@ -771,6 +771,42 @@ test('waking up: the first heartbeat sends one free digest with what waited; not
   quiet.cleanup()
 })
 
+test('what she had already is not told again: a notice read in Faro is in no digest, and a pass knows of it and of the alarm of an appointment', () => {
+  const { app, agent, chat, cleanup } = setup()
+  const noon = todayAtNoon()
+  const read = A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, origin: 'background', title: 'Llegó la factura de la luz', body: '64 €', nivel: 'resumen' })
+  const waits = A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, origin: 'background', title: 'Cambió el horario del gimnasio', body: 'Abre a las 7.', nivel: 'resumen' })
+  app.notifications.markSeen([read.notification!.id])
+  assert.deepEqual(A.pendingDigest(app.db).notices.map((n) => n.id), [waits.notification!.id])
+  A.deliverNotice(app, { agentId: null, conversationId: null, origin: 'chat', hers: true, deterministic: true, title: 'Dentista', body: 'A las 17:30.', nivel: 'ahora' })
+  app.notifications.send({ agentId: null, title: 'No puedo mirar tu correo', body: 'Mail no responde.' })
+  app.db.run('UPDATE notifications SET created_at = ?', noon.toISOString())
+  const told = () => V.vigiaPrompt(app, agent.id, noon).split('\n\n').find((p) => p.startsWith('Hoy ya le contaste')) ?? ''
+  assert.match(told(), /Llegó la factura de la luz/)
+  assert.match(told(), /Dentista/)
+  assert.doesNotMatch(told(), /gimnasio|No puedo mirar/, 'one waits still; the other is about Faro')
+  app.agents.update(agent.id, { tools: agent.tools.filter((t) => t !== 'apps') })
+  assert.doesNotMatch(told(), /Dentista/, 'one that does not read her calendar is not told of it')
+  cleanup()
+})
+
+test('a day that begins late: the brief is told the hour it is, and its line is not a morning’s', async () => {
+  const { app, cleanup } = setup()
+  app.setMorningBrief(true, undefined, 'wake')
+  let said = ''
+  script.plan = (text) => {
+    if (!text.startsWith('[Tarea programada «Resumen de la mañana»]')) return { text: 'NADA' }
+    said = text
+    return { calls: [{ name: 'brief_publish', args: { headline: 'Te queda una cita hoy' } }] }
+  }
+  app.db.setSetting('rhythm.lastWakeDay', R.dayOf(new Date()))
+  const digest = await V.notePresence(app, { device: 'iphone' }, tomorrowAt(18, 30)).delivery
+  assert.match(said, /empieza a las 18:30/)
+  assert.doesNotMatch(said, /acaba de despertarse/)
+  assert.deepEqual([digest!.title, digest!.body], ['Tu día', 'Te queda una cita hoy'])
+  cleanup()
+})
+
 for (const source of ['own headline', 'other headline', 'other notice']) {
   test('the wake digest only uses its own queued run – ' + source, async t => {
     const { app, agent, ctx, cleanup } = setup()
@@ -1101,9 +1137,6 @@ test('API: presence, rhythm, checks, asks and the brief’s mode over HTTP; «Bo
   assert.ok(Array.isArray(today.json.asks))
   assert.ok('digest' in today.json)
 
-  V.eraseProactive(app.db)
-  for (const table of ['presence', 'asks', 'checks', 'automation_proposals']) assert.equal(app.db.get(`SELECT COUNT(*) AS n FROM ${table}`)!.n, 0, table)
-  assert.equal(app.db.setting('rhythm.quiet', null), null)
   server.close()
   cleanup()
 })
