@@ -8,7 +8,7 @@ import { until } from './support/wait.ts'
 /*
  * She asks, in a chat that already read a page, to pin (or let go of) one of the agent's skills: the real turn, the real
  * tool. Fixing and letting go carry no content, so they are not left for the review at the end (which never pins): the
- * model is told it was done, and it was (audit «runtime», second round). Content from a page still waits for the review.
+ * model is told it was done, and it was. Content from a page still waits for the review.
  */
 
 process.env.FARO_SECRETS = 'file'

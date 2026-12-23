@@ -10,8 +10,8 @@ import { lockfileDifferences } from '../../scripts/lockfile-check.mjs'
 import { dirHash, goPackages, goSum, goTarget, moduleDifferences } from '../../scripts/gomod-check.mjs'
 
 /*
- * A version to publish is built from node_modules that are what package-lock.json names (audit 2, A051): one installed
- * for another branch, or left behind by an older install, is refused before anything is built or signed.
+ * A version to publish is built from node_modules that are what package-lock.json names: one installed for another
+ * branch, or left behind by an older install, is refused before anything is built or signed.
  */
 
 function tree(lock: Record<string, unknown>, installed: Record<string, { name: string; version: string }>) {
@@ -94,7 +94,7 @@ test('the lockfile requires the Linux binary for the active libc and CPU only', 
   }
 })
 
-test('a missing optional native package for this host fails the lockfile check (C058)', () => {
+test('a missing optional native package for this host fails the lockfile check', () => {
   const root = tree({
     'node_modules/here': { version: '1', optional: true, os: [process.platform], cpu: [process.arch] },
     'node_modules/elsewhere': { version: '1', optional: true, os: [`!${process.platform}`] },

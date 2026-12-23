@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 /*
- * Third audit B062: a hundred steps of one run bumped the activity version a hundred times and Hoy read /api/today and
+ * A hundred steps of one run bumped the activity version a hundred times and Hoy read /api/today and
  * /api/health/parts after each. A burst now ends in one read; the first read and her own retry are not delayed.
  */
 

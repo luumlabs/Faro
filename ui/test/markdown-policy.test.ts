@@ -1,6 +1,5 @@
 /*
- * Words from outside as HTML (audit of 10 Nov 2026, M5; carried from ui/test/markdown-policy.test.ts with the new
- * interface's file names). The invariants, for any interface that renders an answer:
+ * Words from outside as HTML. The invariants, for any interface that renders an answer:
  *
  *  1. One door: outside text becomes HTML in exactly one module, through one sanitizer.
  *  2. An allow-list of Markdown's own tags: no form control, image, frame, SVG, style or script can come out.
@@ -127,7 +126,7 @@ test('with no DOM to sanitize in, raw HTML comes out as text, never as HTML', ()
  */
 const SLOW_MS = 3000
 
-test('a degenerate run of emphasis marks renders in a fraction of a second (A079)', async () => {
+test('a degenerate run of emphasis marks renders in a fraction of a second', async () => {
   for (const text of ['Claro. ' + '_'.repeat(40_000), '__'.repeat(20_000) + 'a', 'x ' + 'a_'.repeat(20_000), '*'.repeat(40_000)]) {
     const t0 = cpuNow()
     markdownHtml(text)
@@ -140,7 +139,7 @@ test('a degenerate run of emphasis marks renders in a fraction of a second (A079
   assert.equal(calm(long), '```\nsnake_case \n```\n' + '\\_'.repeat(2100))
 })
 
-test('a long run of spaces, newlines or brackets does not freeze the window either (A212)', async () => {
+test('a long run of spaces, newlines or brackets does not freeze the window either', async () => {
   const { calm } = await import('../src/components/markdown.ts')
   const { closeMarkdown } = await import('../src/components/chat/steps.ts')
   const { noteLine } = await import('../src/components/chat/turn.ts')

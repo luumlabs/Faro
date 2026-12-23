@@ -39,7 +39,7 @@ const { pairWithMac, PairError } = await import('../src/pairing/flow.ts')
 const fetchBefore = globalThis.fetch
 after(() => { globalThis.fetch = fetchBefore; hooks.deregister(); delete (globalThis as any).__tailnetLanguage })
 
-test('C063: pairing and API refusals use the phone language for every sidecar code', async () => {
+test('pairing and API refusals use the phone language for every sidecar code', async () => {
   const codes = ['tailnet_other_user', 'tailnet_tagged', 'tailnet_not_connected', 'tailnet_this_mac', 'tailnet_unknown_peer', 'tailnet_unreachable']
   for (const language of ['en', 'es'] as const) {
     state.lang = language
@@ -58,7 +58,7 @@ test('C063: pairing and API refusals use the phone language for every sidecar co
   assert.equal(state.discarded, 12)
 })
 
-test('C063: old servers and unrelated authentication codes retain their own message', () => {
+test('old servers and unrelated authentication codes retain their own message', () => {
   for (const code of [undefined, 'expired', 'revoked', 'unknown', 'future_code', '__proto__']) {
     assert.equal(tailnetErrorKey(code), undefined)
     assert.equal(new ApiError('server message', 401, code).message, 'server message')

@@ -567,7 +567,7 @@ test('P1.3 · the connector card tells ready from connected-without-tools, sign-
   assert.equal(app.mcp.servers()[0]!.state, 'disabled')
 })
 
-test('B012 · a tool whose schema Ajv cannot build costs that tool at most, never the connector or its retries', async t => {
+test('a tool whose schema Ajv cannot build costs that tool at most, never the connector or its retries', async t => {
   const { app, source, connect } = await fixture(t)
   app.mcp.retryMs = [30]
   source.catalog = () => ({ tools: [
@@ -590,7 +590,7 @@ test('B012 · a tool whose schema Ajv cannot build costs that tool at most, neve
   assert.equal(app.mcp.servers()[0]!.state, 'ready')
 })
 
-test('B013 · the schemas offered to the model are the ones the providers accept, and the call is still checked', async t => {
+test('the schemas offered to the model are the ones the providers accept, and the call is still checked', async t => {
   const { app, agent, source, connect } = await fixture(t)
   source.catalog = () => ({ tools: [{
     name: 'probe',
@@ -625,7 +625,7 @@ function rotating(source: { refresh: (token: string) => { status: number; body: 
 
 const storedTokens = async (app: any, serverId: string) => JSON.parse((await app.secrets.get(`mcp-oauth:${serverId}`)) ?? '{}').tokens as { access_token?: string; refresh_token?: string } | undefined
 
-test('B043 · two calls that find the access token expired together renew it once, and the connector keeps its sign-in', async t => {
+test('two calls that find the access token expired together renew it once, and the connector keeps its sign-in', async t => {
   const { app, source, connect, tokenRequests } = await fixture(t)
   await connect('Rotating fixture', undefined, true)
   const serverId = app.mcp.servers()[0]!.id
@@ -640,7 +640,7 @@ test('B043 · two calls that find the access token expired together renew it onc
   assert.equal((await storedTokens(app, serverId))?.refresh_token, 'r2')
 })
 
-test('B043 · a call that finds the token expired while the renewal is still being saved joins it instead of renewing again', async t => {
+test('a call that finds the token expired while the renewal is still being saved joins it instead of renewing again', async t => {
   const { app, source, connect, tokenRequests } = await fixture(t)
   await connect('Rotating fixture', undefined, true)
   const serverId = app.mcp.servers()[0]!.id
@@ -664,7 +664,7 @@ test('B043 · a call that finds the token expired while the renewal is still bei
   assert.equal((await storedTokens(app, serverId))?.refresh_token, 'r2')
 })
 
-test('B043 · a call and the transport\'s own 401 on another request share one refresh too', async t => {
+test('a call and the transport\'s own 401 on another request share one refresh too', async t => {
   const { app, source, connect, tokenRequests } = await fixture(t)
   await connect('Rotating fixture', undefined, true)
   const serverId = app.mcp.servers()[0]!.id
@@ -679,7 +679,7 @@ test('B043 · a call and the transport\'s own 401 on another request share one r
   assert.equal(app.mcp.servers()[0]!.state, 'ready')
 })
 
-test('B043 · a refresh token the service refuses after another request renewed the access does not erase the new tokens', async t => {
+test('a refresh token the service refuses after another request renewed the access does not erase the new tokens', async t => {
   const { app, source, connect } = await fixture(t)
   await connect('Rotating fixture', undefined, true)
   const serverId = app.mcp.servers()[0]!.id
@@ -696,7 +696,7 @@ test('B043 · a refresh token the service refuses after another request renewed 
   assert.equal((await storedTokens(app, serverId))?.refresh_token, 'r2', 'what was stored is still there')
 })
 
-test('B043 · a refresh token the service refuses and that is still the stored one does end the sign-in', async t => {
+test('a refresh token the service refuses and that is still the stored one does end the sign-in', async t => {
   const { app, source, connect } = await fixture(t)
   await connect('Revoked fixture', undefined, true)
   const serverId = app.mcp.servers()[0]!.id
@@ -706,7 +706,7 @@ test('B043 · a refresh token the service refuses and that is still the stored o
   assert.equal(await storedTokens(app, serverId), undefined)
 })
 
-test('B043 · what a connector saves at the same time is all kept', async t => {
+test('what a connector saves at the same time is all kept', async t => {
   const { app, connect } = await fixture(t)
   await connect('Store fixture', undefined, true)
   const serverId = app.mcp.servers()[0]!.id
@@ -717,7 +717,7 @@ test('B043 · what a connector saves at the same time is all kept', async t => {
 })
 
 
-for (const replacedFirst of [false, true]) test(`C042: a successful call survives catalog refresh (replacement finished: ${replacedFirst})`, async t => {
+for (const replacedFirst of [false, true]) test(`a successful call survives catalog refresh (replacement finished: ${replacedFirst})`, async t => {
   const { app, source, connect, notify, calls } = await fixture(t)
   await connect('Changing fixture')
   const tool = app.mcp.tools()[0]!
@@ -742,7 +742,7 @@ for (const replacedFirst of [false, true]) test(`C042: a successful call survive
   assert.equal(calls.length, 1)
 })
 
-test('C090: link, audio and blob-only MCP results remain visible with location, MIME and byte counts', async t => {
+test('link, audio and blob-only MCP results remain visible with location, MIME and byte counts', async t => {
   const { app, source, connect } = await fixture(t)
   source.result = () => ({ content: [
     { type: 'resource_link', name: 'Informe', uri: 'https://fixture.invalid/report.pdf', mimeType: 'application/pdf' },
@@ -759,7 +759,7 @@ test('C090: link, audio and blob-only MCP results remain visible with location, 
   assert.equal(result.isError, false)
 })
 
-test('C040: private URL components stay in secrets across connection, restart and backup, never in public configuration', async t => {
+test('private URL components stay in secrets across connection, restart and backup, never in public configuration', async t => {
   const { app, source, connect } = await fixture(t)
   source.endpoint = '/mcp/FAKE-PATH-SECRET?api_key=FAKE-QUERY-SECRET'
   const added = (await connect('Private endpoint'))!
@@ -781,7 +781,7 @@ test('C040: private URL components stay in secrets across connection, restart an
 })
 
 
-test('C040: migrating a disabled legacy endpoint replaces old backups that contained its private path', async t => {
+test('migrating a disabled legacy endpoint replaces old backups that contained its private path', async t => {
   const { app } = await fixture(t)
   const id = 'mcp_legacy_private'
   app.db.insert('mcp_servers', { id, name: 'Legacy', transport: 'http', command: null, args: '[]', env_keys: '[]', url: 'https://fixture.invalid/FAKE-LEGACY-PRIVATE', enabled: 0, created_at: new Date().toISOString() })

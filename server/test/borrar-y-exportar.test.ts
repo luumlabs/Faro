@@ -6,10 +6,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 /*
- * «Borrar todo» and «Exportar» (third audit, front borrar-y-exportar): the erase reaches the plugins' data; every
- * setting a service writes is erased or kept on purpose; the export carries what the erase deletes (or says why not)
- * and is written in pieces; a failure inside the erase does not leave Faro refusing to start work. Every database and
- * folder lives in a temp directory.
+ * «Borrar todo» and «Exportar»: the erase reaches the plugins' data; every setting a service writes is erased or kept
+ * on purpose; the export carries what the erase deletes (or says why not) and is written in pieces; a failure inside
+ * the erase does not leave Faro refusing to start work. Every database and folder lives in a temp directory.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -66,7 +65,7 @@ function setup() {
 
 const count = (app: InstanceType<typeof App>, table: string, where = '1') => Number(app.db.get(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`)!.n)
 
-// ── B026, B124: the plugins' data, the settings ───────────────────────────────────────────────────────────────────
+// ── The plugins' data, the settings ───────────────────────────────────────────────────────────────────
 
 test('erase: the plugins\' data/ folders are emptied; the plugin and the folders stay', async () => {
   const { app, dir } = setup()
@@ -143,7 +142,7 @@ test('erase: every setting in the erased lists is gone after it, and the kept on
   app.db.close()
 })
 
-// ── B046: the export carries what the erase deletes ─────────────────────────────────────────────────────────────────
+// ── The export carries what the erase deletes ─────────────────────────────────────────────────────────────────
 
 test('export: every table «Borrar todo» empties (and the Cofre\'s labels) is exported or has a stated reason', () => {
   const { app } = setup()
@@ -191,7 +190,7 @@ async function exported(app: InstanceType<typeof App>) {
   return text
 }
 
-// ── B065: the export is written in pieces ───────────────────────────────────────────────────────────────────────────
+// ── The export is written in pieces ───────────────────────────────────────────────────────────────────────────
 
 function history(app: InstanceType<typeof App>, agentId: string, conversations: number, messages: number, size: number) {
   const body = 'x'.repeat(size)
@@ -259,7 +258,7 @@ test('export: GET /api/export sends the pieces as they come (no length up front)
   app.db.close()
 })
 
-test('export: the waits for the client to catch up leave no listener behind on the response (C110/C113)', async () => {
+test('export: the waits for the client to catch up leave no listener behind on the response', async () => {
   const { app, agent } = setup()
   // Twelve pages of 200 messages, each far over the socket's high-water mark: one backpressure wait per page.
   history(app, agent.id, 1, 2_400, 5_000)
@@ -308,7 +307,7 @@ test('export: a failure before the first piece is a plain error answer; one half
   app.db.close()
 })
 
-// ── B103: a failure inside the erase does not leave work refused ─────────────────────────────────────────────────
+// ── A failure inside the erase does not leave work refused ─────────────────────────────────────────────────
 
 test('erase: a failure while settling a conversation does not leave Faro refusing routines and delegated work until a restart', async () => {
   const { app, agent, dir } = setup()

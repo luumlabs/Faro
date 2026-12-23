@@ -126,7 +126,7 @@ test('each note goes at its own time, whatever comes after it; while the bubble 
   assert.deepEqual(notes(), [])
 })
 
-test('Esc closes the bubble and is spent there: a card holding the keys does not also take it as «No» (A112)', async () => {
+test('Esc closes the bubble and is spent there: a card holding the keys does not also take it as «No»', async () => {
   const code = read('ui/Learned.tsx')
   assert.match(code, /if \(e\.key !== 'Escape'\) return\n\s+e\.preventDefault\(\)\n\s+setBubble\('closed'\)/)
   // Capture phase, so it runs before the card's own listener whatever the order they were added in.
@@ -136,7 +136,7 @@ test('Esc closes the bubble and is spent there: a card holding the keys does not
   assert.equal(keyAnswer({ key: 'Escape', defaultPrevented: true }, 10_000), null)
 })
 
-test('a conversation that is gone from under the screen sends it to the agent\'s current one (A080)', () => {
+test('a conversation that is gone from under the screen sends it to the agent\'s current one', () => {
   const code = read('views/Faro.tsx')
   assert.match(code, /status === 404 && agentId\) \{\n\s+remembered = null\n\s+if \(platform === 'mobile'\) forgetMobileChat\(id\)\n\s+void open\(agentId\)/)
   // It is also checked again when the connection returns (a Mac restart ends the incognito chats), once the return's
@@ -145,7 +145,7 @@ test('a conversation that is gone from under the screen sends it to the agent\'s
   assert.match(code, /if \(!id \|\| !version \|\| !quiet\) return/)
 })
 
-test('what she forgets is never shown again from a copy kept for later (A211)', () => {
+test('what she forgets is never shown again from a copy kept for later', () => {
   const code = read('ui/Learned.tsx')
   // The copy goes when the bubble closes (and the words it showed with it), and a memory change reads it again.
   assert.match(code, /return \(\) => \{\n      alive = false\n(?:.*\n)*?      read\.delete\(key\)\n      setSaid\(null\)\n    \}\n  \}, \[open, key, memory\]\)/)

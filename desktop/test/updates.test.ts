@@ -177,7 +177,7 @@ describe('manifest signature', () => {
     assert.equal(verifyManifest(bytes, sig, [k.publicKey, other.publicKey]).version, '0.2.0')
   })
 
-  test('a rotation: a .sig with one line per key is accepted by a copy that knows either key, and by none that knows neither (audit 2 A116)', () => {
+  test('a rotation: a .sig with one line per key is accepted by a copy that knows either key, and by none that knows neither', () => {
     const oldKey = keyPair(), newKey = keyPair(), stranger = keyPair()
     const bytes = signed(manifest(), oldKey.privateKey).bytes
     const lines = [oldKey, newKey].map((p) => sign(null, manifestMessage(bytes), p.privateKey).toString('base64'))
@@ -238,7 +238,7 @@ describe('checkOffer', () => {
     assert.equal(codeSync(() => checkOffer(manifest({ arch: ['x86_64', 'arm64e', 'arm64e.x1', 'arm64'] }), here)), 'returned')
   })
 
-  test('a release signed by another team is refused before any download: a copy built from source can never install it (audit 3 B082)', () => {
+  test('a release signed by another team is refused before any download: a copy built from source can never install it', () => {
     const mine = { ...here, team: 'ABCDE12345' }
     assert.equal(codeSync(() => checkOffer(manifest({ team: 'ZZZZZ99999' }), mine)), 'signer')
     assert.equal(codeSync(() => checkOffer(manifest({ team: 'ABCDE12345' }), mine)), 'returned')
@@ -311,7 +311,7 @@ describe('download', () => {
     assert.equal(await code(downloadVerified({ ...base, url: 'http://example.test/z.zip', fetch: fetchOf(ZIP_BYTES) })), 'manifest')
   })
 
-  test('a write that fails midway (disk full) ends as «disk» and removes the partial file, never hangs (audit 3 B017)', { timeout: 30_000 }, async () => {
+  test('a write that fails midway (disk full) ends as «disk» and removes the partial file, never hangs', { timeout: 30_000 }, async () => {
     // `ulimit -f` makes the write fail with EFBIG exactly as a full disk would (a failed write destroys the stream and
     // 'drain' never comes): before, the download loop waited for 'drain' for ever and the updater stayed «downloading».
     const script = join(dir, 'efbig.mjs')
@@ -331,7 +331,7 @@ try { await downloadVerified({ url: 'https://x.test/z.zip', dest: process.argv[2
     assert.equal(existsSync(dest), false)
   })
 
-  test('a connection that goes silent mid-download is given up as offline, and the partial file goes (audit 3 B050)', { timeout: 10_000 }, async () => {
+  test('a connection that goes silent mid-download is given up as offline, and the partial file goes', { timeout: 10_000 }, async () => {
     const dest = join(dir, 'silent.zip')
     // One chunk, then nothing and no end: the stream does not even react to the abort (the download must not depend on that).
     const stalls: Fetch = async () => new Response(new ReadableStream({ start: (c) => c.enqueue(ZIP_BYTES.subarray(0, 10)) }))
@@ -454,7 +454,7 @@ describe('GitHub feed', () => {
     assert.ok(e.retryAt > Date.now())
   })
 
-  test('a GitHub that accepts the connection and goes silent is given up as offline, at the answer or in its body (audit 3 B050)', { timeout: 10_000 }, async () => {
+  test('a GitHub that accepts the connection and goes silent is given up as offline, at the answer or in its body', { timeout: 10_000 }, async () => {
     // Neither fetch reacts to the abort: the check must end by its own deadline, so the schedule can go on.
     const silent: Fetch = () => new Promise<Response>(() => undefined)
     assert.equal(await code(fetchLatestManifest({ repo, keys: [k.publicKey], userAgent: 't', fetch: silent, timeoutMs: 80 })), 'offline')
@@ -628,7 +628,7 @@ describe('stageUpdate', () => {
 
 // ── Paths ────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('the release zip is downloaded where no box can write, the terminal’s in «Automático» included (audit 2 A143)', async (t) => {
+test('the release zip is downloaded where no box can write, the terminal’s in «Automático» included', async (t) => {
   // In the shared temporary folder a boxed process could swap the zip between its hash and the unzip.
   const { SANDBOX_EXEC, sandboxProfile } = await import('../../server/src/tools/seatbelt.ts')
   if (!existsSync(SANDBOX_EXEC)) return t.skip('no sandbox-exec on this Mac')
@@ -650,7 +650,7 @@ test('the release zip is downloaded where no box can write, the terminal’s in 
   assert.equal(write(join(old, 'Faro-1.0.0-mac.zip')).status, 0)
 })
 
-test('the update state is kept where no box can write: no request to go back, no «it started», no failure note (audit 2 A082)', async (t) => {
+test('the update state is kept where no box can write: no request to go back, no «it started», no failure note', async (t) => {
   // The helper runs outside every box: a request file makes it go back, a marker makes it stop watching (no rollback
   // then), and a failure note for the next version keeps it from being announced.
   const { SANDBOX_EXEC, sandboxProfile } = await import('../../server/src/tools/seatbelt.ts')
@@ -803,7 +803,7 @@ describe('the update state of a version that kept it in updates/', () => {
   })
 })
 
-describe('a helper pid file is believed only for a process that is the helper (audit 3 B107)', () => {
+describe('a helper pid file is believed only for a process that is the helper', () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-upd-pid-'))
   const pidOf = (name: string, pid: number | undefined) => {
     const f = join(dir, name)
@@ -840,7 +840,7 @@ describe('a helper pid file is believed only for a process that is the helper (a
   })
 })
 
-describe('the backup of an update whose journal is dropped because Faro.app was replaced by hand (audit 3 B121)', () => {
+describe('the backup of an update whose journal is dropped because Faro.app was replaced by hand', () => {
   const journal = (root: string) => {
     const backup = join(root, '.Faro-previous.app')
     const stageDir = join(root, '.Faro-update')
@@ -1155,7 +1155,7 @@ describe('where releases come from (U1, U2)', () => {
   }
   const fetchOf = (routes: Record<string, () => Response>, seen: string[] = []): Fetch => async (url) => (seen.push(url), routes[url]?.() ?? respond('Not Found', 404))
 
-  test('updates/source.json is believed only with the signed manifest that announced the move (audit 2 A077)', async () => {
+  test('updates/source.json is believed only with the signed manifest that announced the move', async () => {
     const announcing = manifest({ movedTo: 'luumlabs/new-home' } as Partial<Manifest>)
     const r = await fetchFromSources(['luumlabs/faro'], { keys: [k.publicKey], userAgent: 't', fetch: fetchOf(feed('luumlabs/faro', announcing)) })
     assert.ok(r.signed, 'the feed hands over what it verified')
@@ -1207,7 +1207,7 @@ test('who may sign a new version: an Apple certificate of the same team for this
   assert.equal(codeSync(() => teamRequirement('com.faro.desktop', 'X" or true')), 'signer')
 })
 
-test('FARO_UPDATE_REPO replaces the release sources in development only (audit 2026-11-10)', () => {
+test('FARO_UPDATE_REPO replaces the release sources in development only', () => {
   const built = ['luum/faro-releases', 'not a repo', undefined, 'luum/faro']
   // The packaged app: whatever its environment says, the announced move first, then what the build carries.
   assert.deepEqual(updateSources({ packaged: true, override: 'someone/empty', moved: 'luum/new-home', built }), { repos: ['luum/new-home', 'luum/faro-releases', 'luum/faro'], overridden: false })

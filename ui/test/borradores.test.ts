@@ -193,7 +193,7 @@ test('«Borrar todo» leaves no draft: not on the disk, not in memory, not the p
   }
 })
 
-test('the words of a message that did not go wait in the draft until it is sent or taken away (A210)', () => {
+test('the words of a message that did not go wait in the draft until it is sent or taken away', () => {
   const { s, d } = setup()
   d.keepUnsent('c1', false, 'a long message')
   assert.equal(s.map.size, 1, 'written at once, not after the debounce')

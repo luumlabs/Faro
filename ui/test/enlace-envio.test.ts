@@ -7,8 +7,7 @@ import { STALL_MS } from '../src/api/link.ts'
 import { SEND_PATIENCE_MS } from '../src/api/send-patience.ts'
 
 /*
- * The iPhone back from the background, with the real store and client (support/fake-base.ts), after the audit of the
- * return (reconexion.md §4, §5):
+ * The iPhone back from the background, with the real store and client (support/fake-base.ts):
  *  - what ends the return is read first (the state, the chat on screen), her questions right after the state, and
  *    everything else once the return is done;
  *  - a message she sent meanwhile was held (store.ts heldToSend): it goes once, after those reads, with what she saw

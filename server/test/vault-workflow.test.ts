@@ -363,7 +363,7 @@ test('a separate unrelated cancellation in the same message does not cancel a fr
 })
 
 
-test('C010: vault import and metadata edits accept fenced JSON without weakening the schema', async t => {
+test('vault import and metadata edits accept fenced JSON without weakening the schema', async t => {
   const e=fixture(t), path=join(e.dir,'access.txt')
   writeFileSync(path,'site: shop.example\nusername: fixture@example.test\npassword: FAKE-private-42')
   const human=e.say(`Importa los accesos de ${path} para shop.example`)

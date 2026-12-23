@@ -11,8 +11,7 @@ import { html, load } from './support/render.ts'
  * stamps nor loose words (her rule): the word is the button's name.
  */
 
-/** The new controls the three designs ask for, under the critique's one name each (rotate and «ask about this»
- * on a chart wait: §12). */
+/** The controls the charts, the slides and the articles ask for, each under one name. */
 const ASKED: ControlName[] = [
   // charts and slides
   'numbers', 'large', 'close', 'prev', 'next', 'all', 'notes', 'screen', 'sortUp', 'sortDown', 'closer',

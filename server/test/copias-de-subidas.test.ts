@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { until } from './support/wait.ts'
 
 /*
- * Audit 3 (B091): the copies browser_upload makes go after UPLOAD_COPY_KEEP_MS in a Faro that stays running, not only at
- * the next upload or the next start.
+ * The copies browser_upload makes go after UPLOAD_COPY_KEEP_MS in a Faro that stays running, not only at the next
+ * upload or the next start.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -17,7 +17,7 @@ const { sealUploads, uploadRoot } = await import('../src/tools/browser.ts')
 const { agentWorkDir } = await import('../src/tools/seatbelt.ts')
 const { UPLOAD_COPY_KEEP_MS } = await import('../src/tools/upload-copies.ts')
 
-test('B091: a Faro that stays running drops the upload copies once they are old, without a new upload or a restart', async () => {
+test('a Faro that stays running drops the upload copies once they are old, without a new upload or a restart', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-subidas-'))
   const app = new App({ dataDir: dir })
   try {
@@ -45,7 +45,7 @@ test('B091: a Faro that stays running drops the upload copies once they are old,
   }
 })
 
-test('B091: a copy past its time stays while the send she has not approved yet (or approved, waiting its turn) may still read it', async () => {
+test('a copy past its time stays while the send she has not approved yet (or approved, waiting its turn) may still read it', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-subidas-'))
   const app = new App({ dataDir: dir })
   try {

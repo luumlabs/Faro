@@ -8,9 +8,9 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 /*
- * A database written by a newer Faro is never opened by an older one (third audit, B057): an update that is undone, by
- * hand with «Volver» or by the update helper after a start that failed, hands the old build a schema it does not know.
- * It leaves the data as it was and says so; the desktop does not try again (desktop/test/server-files.test.ts).
+ * A database written by a newer Faro is never opened by an older one: an update that is undone, by hand with «Volver»
+ * or by the update helper after a start that failed, hands the old build a schema it does not know. It leaves the
+ * data as it was and says so; the desktop does not try again (desktop/test/server-files.test.ts).
  */
 
 process.env.FARO_SECRETS = 'file'

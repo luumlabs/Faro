@@ -184,9 +184,9 @@ test('nothing on this Mac goes through, at any port, by address or by name', asy
 })
 
 /*
- * A browser that resets the connection while the proxy is still checking the address (audit 2026-11-10): Node hands
- * over CONNECT and Upgrade sockets with no error listener, so the reset was an uncaught exception in Faro's main
- * process («A JavaScript error occurred in the main process»). It is heard now, and nothing is connected for nobody.
+ * A browser that resets the connection while the proxy is still checking the address: Node hands over CONNECT and
+ * Upgrade sockets with no error listener, so the reset was an uncaught exception in Faro's main process («A
+ * JavaScript error occurred in the main process»). It is heard now, and nothing is connected for nobody.
  */
 test('a connection reset while the address is being checked is not an uncaught exception, and reaches nowhere', async () => {
   await ready

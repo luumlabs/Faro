@@ -375,7 +375,7 @@ function process1(file, en, out) {
       // `const TXT = { … }`: the tables of this round hold what she reads, on the server too
       if ((n.type === 'Literal' || n.type === 'TemplateLiteral') && hints.has(n)) return void addLiteral(n)
       // UserError('…'), notifications.send({ title, body }), activity.add(…, …, '…'), describe → { title }
-      // --no-errors: a file whose errors the model reads (tool results), not her; those stay in Spanish (06 §6 M7)
+      // --no-errors: a file whose errors the model reads (tool results), not her; those stay in Spanish
       if (n.type === 'NewExpression' && n.callee.name === 'UserError' && n.arguments[0] && !NO_ERRORS) addLiteral(n.arguments[0])
       if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression') {
         const name = S(n.callee.object).split('.').pop() + '.' + (n.callee.property.name ?? '')

@@ -66,7 +66,7 @@ test('log: personal lines an older version left are rewritten once, the rest kep
   assert.equal(scrubOldLines(join(dir, 'no-existe.log')), 0)
 })
 
-test('a server that exited because her data belongs to a newer Faro is a failure of its own, not a crash to retry (B057)', () => {
+test('a server that exited because her data belongs to a newer Faro is a failure of its own, not a crash to retry', () => {
   const e = newerDataFailure(NEWER_DATA_EXIT, 'your data is from a newer Faro')
   assert.ok(e instanceof Error)
   assert.equal(e.message, 'your data is from a newer Faro')

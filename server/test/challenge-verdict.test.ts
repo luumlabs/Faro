@@ -5,10 +5,10 @@ import { challengeLease, challengeVerdict as validateVerdict, challengeOutcomeTe
 import { cloudflareTerminal } from './fixtures/cloudflare-terminal.ts'
 
 /*
- * The verdict is the feature's honesty boundary (audit 2026-11-08 §B.3(4)): `clear` only with evidence, `blocked` only
- * with a terminal rejection, and `unknown` everywhere else — including when the geometry moved under her finger or the
- * probe could not read enough. These are the same readings the desktop probe returns (title/text/elements/frameUrls/
- * cookies), never a fabricated success.
+ * The verdict is the feature's honesty boundary: `clear` only with evidence, `blocked` only with a terminal
+ * rejection, and `unknown` everywhere else — including when the geometry moved under her finger or the probe could
+ * not read enough. These are the same readings the desktop probe returns (title/text/elements/frameUrls/ cookies),
+ * never a fabricated success.
  */
 
 const ORIGIN = 'https://jobs.example.test'

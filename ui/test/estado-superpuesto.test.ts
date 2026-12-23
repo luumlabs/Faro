@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs'
 import { OVERLAID, overlayLive } from '../src/api/state-overlay.ts'
 
 /*
- * /api/state is built before the events that follow it, and reaches the phone after some of them (A171): what the
- * socket delivered while it was on its way is laid over it, in order.
+ * /api/state is built before the events that follow it, and reaches the phone after some of them: what the socket
+ * delivered while it was on its way is laid over it, in order.
  */
 const plain = (a: any) => a
 const quiet = (c: string) => c.startsWith('vigia:')
@@ -54,7 +54,7 @@ test('the store keeps those events while a snapshot is in flight and lays them o
   for (const t of ['approval.created', 'approval.decided', 'run.started', 'run.finished', 'browser.control']) assert.ok(OVERLAID.has(t), t)
 })
 
-test('a card that changed while it waits (a forget: its step still carries what she forgot) is shown as it is now, and a decided one does not come back (A122)', () => {
+test('a card that changed while it waits (a forget: its step still carries what she forgot) is shown as it is now, and a decided one does not come back', () => {
   const out = overlayLive(
     { approvals: [{ id: 'apr1', title: 'Escribir a Ana', always: { offered: true } } as any], running: {}, control: {} },
     [

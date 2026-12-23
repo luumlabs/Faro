@@ -73,9 +73,9 @@ export function memorySection(app: App, agent: Agent, opts: { bank?: number } = 
 }
 
 /**
- * «# Tus habilidades» (§7.1): only for an agent with skill_manage. Without skills, the guidance alone; with them,
- * the index (name + when, by category), cut to INDEX_MAX by dropping the descriptions of the least used, never a name.
- * `bank`: what the conversation carries of her bank data; a skill written where more was read shows its name only.
+ * «# Tus habilidades»: only for an agent with skill_manage. Without skills, the guidance alone; with them, the index
+ * (name + when, by category), cut to INDEX_MAX by dropping the descriptions of the least used, never a name. `bank`:
+ * what the conversation carries of her bank data; a skill written where more was read shows its name only.
  */
 export function skillsSection(app: App, agent: Agent, tools: Tool[], bank = 0): string {
   if (!tools.some((t) => t.name === 'skill_manage')) return ''

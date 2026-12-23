@@ -126,7 +126,7 @@ test('the storage fixture tracks normal and private windows and releases both tr
   browser.stop();
 });
 
-test('C136: quitting while the browser bridge is dialing handles the late connecting socket error', async () => {
+test('quitting while the browser bridge is dialing handles the late connecting socket error', async () => {
   let deliver!: (socket: unknown) => void
   let dialed!: () => void
   const started = new Promise<void>((resolve) => { dialed = resolve })

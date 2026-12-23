@@ -528,7 +528,7 @@ test('7b · the Proton products are hers from her paired phone too: adding one n
   cleanup()
 })
 
-test('7c · her ChatGPT plan for background work is a plain switch from her paired phone: no Face ID, no Mac (C064 not applied)', async () => {
+test('7c · her ChatGPT plan for background work is a plain switch from her paired phone: no Face ID, no Mac', async () => {
   const { app, phone, cleanup } = await setup()
   const p = await phone()
   ok(await p.as('PATCH', '/api/providers/chatgpt', { allowBackground: true }))
@@ -990,7 +990,7 @@ test('«Borrar todo»: the typed phrase, then Touch ID on the Mac or a one-use F
   }
 })
 
-test('C002: pasting a provider key from the phone keeps its proof exemption with long labels and spacing', async () => {
+test('pasting a provider key from the phone keeps its proof exemption with long labels and spacing', async () => {
   const { app, phone, main, cleanup } = await setup()
   const p = await phone(), key = `gsk_${'K'.repeat(40)}`
   try {

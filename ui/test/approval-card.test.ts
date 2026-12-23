@@ -1,6 +1,6 @@
 /*
- * The permission card's invariants (audit of 10 Nov 2026: A4, A5, M4 and the keys). Written against the rules, not
- * the markup, so they hold for any interface that shows an approval:
+ * The permission card's invariants. Written against the rules, not the markup, so they hold for any interface that
+ * shows an approval:
  *
  *  1. What is approved is what is shown: no detail is dropped because the title already «says» it.
  *  2. Recipients, subject, the message's words, a command, its folder and its network are on the card itself.

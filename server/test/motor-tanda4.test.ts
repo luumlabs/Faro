@@ -73,7 +73,7 @@ function setup() {
 }
 
 
-test('rutinas (A121): lo que se apaga mientras corre no se vuelve a encender al terminar su pasada', async () => {
+test('rutinas: lo que se apaga mientras corre no se vuelve a encender al terminar su pasada', async () => {
   const { app, faro, chat, cleanup } = setup()
   const make = (title: string, schedule: any) => app.tasks.create({ agentId: faro.id, title, instructions: 'Algo', schedule, conversationId: chat.id })
   const forgotten = make('Una', { type: 'interval', minutes: 60 })
@@ -97,7 +97,7 @@ test('rutinas (A121): lo que se apaga mientras corre no se vuelve a encender al 
   await cleanup()
 })
 
-test('pausa (A183): los resultados agrupados en un turno en cola se leen todos en su chat al reanudar, aunque Faro se pausara antes de que corriera', async () => {
+test('pausa: los resultados agrupados en un turno en cola se leen todos en su chat al reanudar, aunque Faro se pausara antes de que corriera', async () => {
   const { app, chat, cleanup } = setup()
   const h = gate()
   script = async () => ({ text: 'Vale', hold: h.p })
@@ -121,7 +121,7 @@ test('pausa (A183): los resultados agrupados en un turno en cola se leen todos e
   await cleanup()
 })
 
-test('Hoy (A184): una llamada de conector rechazada antes de enviarse no se cuenta como hecha', async () => {
+test('Hoy: una llamada de conector rechazada antes de enviarse no se cuenta como hecha', async () => {
   const { app, faro, chat, cleanup } = setup()
   app.db.setSetting('autonomy', 'auto')
   app.policy.addRule({ agentId: null, category: '*', tool: '*', conditions: {}, effect: 'allow', note: '' })
@@ -144,7 +144,7 @@ test('Hoy (A184): una llamada de conector rechazada antes de enviarse no se cuen
   await cleanup()
 })
 
-test('Borrar todo (A162): las tarjetas de enlace guardadas se borran, y una descarga a medias no las deja otra vez', async () => {
+test('Borrar todo: las tarjetas de enlace guardadas se borran, y una descarga a medias no las deja otra vez', async () => {
   const { app, cleanup } = setup()
   const { eraseData } = await import('../src/gate/privacy.ts')
   const { LinkPreviews } = await import('../src/services/link-preview.ts')
@@ -168,7 +168,7 @@ test('Borrar todo (A162): las tarjetas de enlace guardadas se borran, y una desc
 })
 const readdirSyncSafe = (d: string) => readdirSync(d)
 
-test('Borrar o olvidar (A163): el texto no queda en faro.db ni en el registro WAL', async () => {
+test('Borrar o olvidar: el texto no queda en faro.db ni en el registro WAL', async () => {
   const { app, faro, cleanup } = setup()
   const marker = 'MARCA-TIROIDES-' + 'x'.repeat(40)
   const m = app.memory.remember({ content: `Toma levotiroxina ${marker}`, source: 'user' })
@@ -186,7 +186,7 @@ test('Borrar o olvidar (A163): el texto no queda en faro.db ni en el registro WA
   await cleanup()
 })
 
-test('copias (A164): sin sitio para copiar no empieza (ni llena el disco), lo dice una vez y copia cuando vuelve a haber', async () => {
+test('copias: sin sitio para copiar no empieza (ni llena el disco), lo dice una vez y copia cuando vuelve a haber', async () => {
   const { app, cleanup } = setup()
   const dir = join(app.options.dataDir, 'backups')
   let free: number | undefined = 1_000

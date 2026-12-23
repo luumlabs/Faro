@@ -287,7 +287,7 @@ describe('SecretVault', () => {
     },
   })
 
-  test('a store set aside is told to her, and a later start whose key is back recovers it (B047)', async () => {
+  test('a store set aside is told to her, and a later start whose key is back recovers it', async () => {
     const d = dir()
     const file = join(d, 's.enc')
     const key = { key: 'old' }
@@ -315,7 +315,7 @@ describe('SecretVault', () => {
     rmSync(d, { recursive: true, force: true })
   })
 
-  test('deletions survive unavailable aside copies, legacy failures and later restarts (C083)', async () => {
+  test('deletions survive unavailable aside copies, legacy failures and later restarts', async () => {
     const d = dir(), file = join(d, 's.enc'), good = cipher()
     try {
       const first = new SecretVault({ file, cipher: good })
@@ -343,7 +343,7 @@ describe('SecretVault', () => {
     } finally { rmSync(d, { recursive: true, force: true }) }
   })
 
-  test('a deletion also survives returning to an earlier encryption key (C083)', async () => {
+  test('a deletion also survives returning to an earlier encryption key', async () => {
     const d = dir(), file = join(d, 's.enc'), key = { key: 'old' }
     try {
       await new SecretVault({ file, cipher: keyed(key) }).set('vault:gone', 'old password')
@@ -436,7 +436,7 @@ describe('SecretVault', () => {
     } finally { rmSync(d, { recursive: true, force: true }) }
   })
 
-  test('legacy development plaintext moves once and only after an encrypted write verifies (C033)', async () => {
+  test('legacy development plaintext moves once and only after an encrypted write verifies', async () => {
     const d = dir(), file = join(d, 's.enc'), plain = join(d, 'secrets.dev.json'), good = cipher()
     try {
       await new SecretVault({ file, cipher: good }).set('provider:current', 'encrypted current')

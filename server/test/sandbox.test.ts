@@ -114,7 +114,7 @@ test('the folder with the release signing key is closed like the other protected
   }
 })
 
-test('a third-party connector cannot read her tools\' token files nor the copies of what was uploaded to a page; the agents\' terminal keeps them (audit 3, B002 and B014)', live, async () => {
+test('a third-party connector cannot read her tools\' token files nor the copies of what was uploaded to a page; the agents\' terminal keeps them', live, async () => {
   const { dataDir, home, work, cleanup } = scene()
   const files: Record<string, string> = {
     '.npmrc': 'token-de-npm',
@@ -353,7 +353,7 @@ test('plugins: a plugin with network cannot reach this Mac (Faro, its browser br
   }
 })
 
-test('C052: the home terminal reads Faro’s supervisor but cannot replace its code, config or state', live, async () => {
+test('the home terminal reads Faro’s supervisor but cannot replace its code, config or state', live, async () => {
   const { dataDir, home, work, cleanup } = scene()
   const supervisor = join(dataDir, 'supervisor')
   const launchAgents = join(home, 'Library/LaunchAgents')

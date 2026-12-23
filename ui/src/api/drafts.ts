@@ -1,7 +1,7 @@
 /*
- * «Donde lo dejaste»: what she was writing waits for her (plan §4, mac → motion). Each conversation keeps its
- * half-written words on this device (`faro.draft.<conversationId>`), so going to Hoy and back, ⌘[, a reload or
- * a relaunch never loses them. The Composer reads (and fits) on mount, writes on change and clears after a send.
+ * «Donde lo dejaste»: what she was writing waits for her. Each conversation keeps its half-written words on this
+ * device (`faro.draft.<conversationId>`), so going to Hoy and back, ⌘[, a reload or a relaunch never loses them. The
+ * Composer reads (and fits) on mount, writes on change and clears after a send.
  *
  * Rules: at most 50 drafts (the oldest go first), none older than 30 days, and never anything from an incognito
  * chat. On Android, each edit initiates a durable IndexedDB write. Elsewhere writes are debounced (300 ms),

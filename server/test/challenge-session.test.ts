@@ -9,10 +9,10 @@ import { ChallengeSessions } from '../src/services/challenge-session.ts'
 import { challengeOutcomeText, verdictUnlocksAgent } from '../../shared/challenge-session.ts'
 
 /*
- * ChallengeSession / lease v2 (audit 2026-11-08 §B.3(2),(5)): issued here, tied to document+step, sliding TTL that does
- * not time out while she works, one authenticated device, redeemed exactly once, and only a `clear` verdict unlocks
- * the suspended step. The desktop is represented by a bridge double that records the freeze/release and scripts the
- * probe readings; nothing here needs Electron or the network.
+ * ChallengeSession / lease v2: issued here, tied to document+step, sliding TTL that does not time out while she
+ * works, one authenticated device, redeemed exactly once, and only a `clear` verdict unlocks the suspended step. The
+ * desktop is represented by a bridge double that records the freeze/release and scripts the probe readings; nothing
+ * here needs Electron or the network.
  */
 
 const sha = (v: string) => createHash('sha256').update(v).digest('hex')

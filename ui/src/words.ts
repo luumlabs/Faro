@@ -83,7 +83,7 @@ export function scrubTitle(title: string | null | undefined, at?: Date | string 
   return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
-// ── «Mientras tanto»: the day's done things as one sentence (§3.3) ──
+// ── «Mientras tanto»: the day's done things as one sentence ──
 
 /** Per kind: singular and plural noun phrases (the bold, linked part). `n` is how many. */
 const done = (kind: string) => ({

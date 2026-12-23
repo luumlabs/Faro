@@ -43,7 +43,7 @@ test('an answer cannot write a link\'s tooltip', () => {
   assert.equal(keepsAttr('a', 'href', 'javascript:alert(1)'), false)
 })
 
-test('a lookalike dot or an invisible character inside the words does not hide the address (A078, A145)', () => {
+test('a lookalike dot or an invisible character inside the words does not hide the address', () => {
   for (const dot of ['․', '。', '．', '｡']) {
     assert.equal(linkText(`mibanco${dot}com/login`, 'https://evil.example/login'), 'evil.example', `U+${dot.codePointAt(0)!.toString(16)}`)
     assert.equal(linkText(`Entra en mibanco${dot}com aquí`, 'https://evil.example/'), `Entra en mibanco${dot}com aquí (evil.example)`)

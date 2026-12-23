@@ -195,7 +195,7 @@ test('a prepared account is called by its site, never by the name the model gave
   assert.match(card, /prepared=\{sites\}/)
 })
 
-test('a login saved from the chat is not «no guardada» because the reload after it failed, and the form re-sends under the same key (A170)', () => {
+test('a login saved from the chat is not «no guardada» because the reload after it failed, and the form re-sends under the same key', () => {
   const store = readFileSync(new URL('../src/api/store.ts', import.meta.url), 'utf8')
   const vault = store.slice(store.indexOf('if (!plain && isVaultSecretText(payload.text)) {'), store.indexOf('const s = state'))
   assert.match(vault, /await sendingClient\(c\)\.signed\('POST'/)

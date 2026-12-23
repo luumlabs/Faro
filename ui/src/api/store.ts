@@ -1368,9 +1368,9 @@ function applyDeltas(previous: State['drafts'], list: readonly any[]): State['dr
 }
 
 /**
- * Streamed pieces waiting for the next frame (plan §6.4 D): one store commit per frame, not one per token, so every
- * `useStore` selector in the app runs at most 60 times a second while Faro writes. Any other event first lands what
- * is waiting, so the order is kept (the last words before `message.created`, `run.finished`).
+ * Streamed pieces waiting for the next frame: one store commit per frame, not one per token, so every `useStore`
+ * selector in the app runs at most 60 times a second while Faro writes. Any other event first lands what is waiting,
+ * so the order is kept (the last words before `message.created`, `run.finished`).
  */
 const deltas: any[] = []
 const commitDeltas = rafCoalesce(() => {

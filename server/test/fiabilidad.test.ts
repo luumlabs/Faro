@@ -868,7 +868,7 @@ test('morning brief: a quit while it runs (an update relaunch) sends nothing yet
   app.db.close()
 })
 
-test('morning brief: pausing Faro while it runs is not a failure: the brief is not marked as run and the wake runs again after the pause (B007)', async () => {
+test('morning brief: pausing Faro while it runs is not a failure: the brief is not marked as run and the wake runs again after the pause', async () => {
   const { app } = setup()
   app.setMorningBrief(true)
   awake(app)
@@ -899,7 +899,7 @@ test('morning brief: pausing Faro while it runs is not a failure: the brief is n
   app.db.close()
 })
 
-test('morning brief: a brief written by a run that read outside content goes out in the digest with a tainted preview, naming no site (B077)', async () => {
+test('morning brief: a brief written by a run that read outside content goes out in the digest with a tainted preview, naming no site', async () => {
   const { app } = setup()
   app.setMorningBrief(true)
   awake(app)
@@ -1372,7 +1372,7 @@ test('recovery: a damaged faro.db is set aside and the newest good copy restored
   app.db.close()
 })
 
-test('recovery: the media sweep after a restored copy keeps the newer files in the damaged folder instead of deleting them (A065)', async () => {
+test('recovery: the media sweep after a restored copy keeps the newer files in the damaged folder instead of deleting them', async () => {
   const dir = tmp()
   const first = setup(dir)
   await first.app.backups.backup()
@@ -1539,7 +1539,7 @@ test('backups: forgetting a memory replaces the copies that still hold it', asyn
   app.db.close()
 })
 
-test('db: checkpoints flush the disk for real (A135)', () => {
+test('db: checkpoints flush the disk for real', () => {
   const { app } = setup()
   assert.equal(Number((app.db.get('PRAGMA checkpoint_fullfsync') as any).checkpoint_fullfsync), 1)
   app.db.close()
@@ -1551,7 +1551,7 @@ const damage = (dir: string) => {
 }
 const hours = (n: number) => new Date(Date.now() - n * 3_600_000)
 
-test('recovery: routines that came due after the copy are not run again from it; one-offs run, told to check first, and are named (A134)', async () => {
+test('recovery: routines that came due after the copy are not run again from it; one-offs run, told to check first, and are named', async () => {
   const dir = tmp()
   const first = setup(dir)
   const mk = (title: string, schedule: any, nextHoursAgo: number) => {
@@ -1579,7 +1579,7 @@ test('recovery: routines that came due after the copy are not run again from it;
   app.db.close()
 })
 
-test('recovery: a recovery cut before the copy took its place finishes at the next start instead of opening a blank database (A100)', async () => {
+test('recovery: a recovery cut before the copy took its place finishes at the next start instead of opening a blank database', async () => {
   const dir = tmp()
   const first = setup(dir)
   first.app.memory.remember({ content: 'Su hermana Ana vive en Lima', source: 'user' })
@@ -1594,7 +1594,7 @@ test('recovery: a recovery cut before the copy took its place finishes at the ne
   app.db.close()
 })
 
-test('recovery: when the copy cannot be put in place the damaged file stays where it was and the next start tries again (A100)', async () => {
+test('recovery: when the copy cannot be put in place the damaged file stays where it was and the next start tries again', async () => {
   const dir = tmp()
   const first = setup(dir)
   first.app.memory.remember({ content: 'Su hermana Ana vive en Lima', source: 'user' })
@@ -1612,7 +1612,7 @@ test('recovery: when the copy cannot be put in place the damaged file stays wher
   app.db.close()
 })
 
-test('backups: a forget whose refresh was lost with a quit is paid at the next start (A064)', async () => {
+test('backups: a forget whose refresh was lost with a quit is paid at the next start', async () => {
   const dir = tmp()
   const first = setup(dir)
   const m = first.app.memory.remember({ content: 'Tiene una deuda con Rodrigo', source: 'user' })
@@ -1633,7 +1633,7 @@ test('backups: a forget whose refresh was lost with a quit is paid at the next s
   app.db.close()
 })
 
-test('backups: deleting a rule is owed to the copies too, so a restore does not bring it back (A099)', () => {
+test('backups: deleting a rule is owed to the copies too, so a restore does not bring it back', () => {
   const { app } = setup()
   const rule = app.policy.addRule({ agentId: null, category: 'shell', tool: '*', conditions: {}, effect: 'allow', note: '' })
   assert.equal(app.backups.owes(), false)
@@ -1678,7 +1678,7 @@ test('backups: a refresh owed for something she deleted survives a quit inside t
   await again.app.stop()
 })
 
-test('a damaged faro.db set aside is erased once a newer good copy exists, and she is told with a notice; without one it stays, however old (A181)', async () => {
+test('a damaged faro.db set aside is erased once a newer good copy exists, and she is told with a notice; without one it stays, however old', async () => {
   const dir = tmp()
   const { app } = setup(dir)
   const day = 24 * 3_600_000
@@ -1717,7 +1717,7 @@ test('a damaged faro.db set aside is erased once a newer good copy exists, and s
   await app.stop()
 })
 
-test('the copy Faro makes on its own timer after starting erases a damaged file set aside that it made unnecessary (A181)', async () => {
+test('the copy Faro makes on its own timer after starting erases a damaged file set aside that it made unnecessary', async () => {
   const dir = tmp()
   const { app } = setup(dir)
   const names = () => readdirSync(join(dir, 'backups')).filter((f) => f.startsWith('dañada-'))

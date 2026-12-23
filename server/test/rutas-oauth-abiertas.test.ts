@@ -8,7 +8,7 @@ import { join } from 'node:path'
 /*
  * The four sign-in callbacks are open routes (no token: a provider's page sends the browser there, and so can any web
  * page): what they answer is a small page that never lets what the caller wrote become markup, they save nothing for
- * a state they did not start, and the Gemini sign-in is kept only when that account can really list models (B101).
+ * a state they did not start, and the Gemini sign-in is kept only when that account can really list models.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -55,7 +55,7 @@ const CALLBACKS = [
   { name: 'chatgpt', path: '/auth/callback', bad: `?state=${encodeURIComponent(ATTACK)}&code=x&error_description=${encodeURIComponent(ATTACK)}` },
 ]
 
-test('B101: every open callback answers a page with no token, escapes what the caller wrote and saves nothing for a state it did not start', async () => {
+test('every open callback answers a page with no token, escapes what the caller wrote and saves nothing for a state it did not start', async () => {
   const { app, get, cleanup } = await setup()
   const before = JSON.stringify([app.db.setting('google.account', null), app.db.setting('openrouter.model', null)])
   for (const c of CALLBACKS) {
@@ -73,7 +73,7 @@ test('B101: every open callback answers a page with no token, escapes what the c
   cleanup()
 })
 
-test('B101: the Gemini sign-in is not kept when the account lists no model or the API is off in its project', async (t) => {
+test('the Gemini sign-in is not kept when the account lists no model or the API is off in its project', async (t) => {
   const { app, get, port, cleanup } = await setup()
   const attempts: [string, () => Promise<unknown[]>, RegExp][] = [
     ['no models', async () => [], /M30 30 L70 70/],

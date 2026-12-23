@@ -51,7 +51,7 @@ const changed = (mode: string) => ({
   ...(mode === 'same' ? { text: 'Sin cambios', unchanged: true } : mode === 'loading' ? { text: '', loading: true } : { text: 'Pago confirmado' }),
 })
 
-test('P0.2 · the receipt keeps outcome and adds effect/next; unknown values are dropped, never defaulted', () => {
+test('the receipt keeps outcome and adds effect/next; unknown values are dropped, never defaulted', () => {
   const receipt = toolResultMessage({ content: 'Original', outcome: 'unverified', effect: 'unknown', next: 'observe' })
   assert.equal(receipt.meta?.outcome, 'unverified')
   assert.equal(receipt.meta?.effect, 'unknown')
@@ -69,14 +69,14 @@ test('P0.2 · the receipt keeps outcome and adds effect/next; unknown values are
   assert.equal('context' in out, false)
 })
 
-test('P0.2 · legacy receipts still classify the same (no regression)', () => {
+test('legacy receipts still classify the same (no regression)', () => {
   assert.equal(legacyBrowserOutcome('browser_click', 'Cloudflare rechazó la verificación (código 600010). La página sigue bloqueada.'), 'blocked')
   assert.equal(legacyBrowserOutcome('browser_click', 'Tu persona te devolvió el control del navegador, pero no pude leer cómo quedó.'), 'unverified')
   assert.equal(legacyBrowserOutcome('browser_snapshot', 'Cloudflare rechazó la verificación (código 600010). La página sigue bloqueada.'), 'blocked', 'old receipts of any browser tool keep their words: no regression')
   assert.equal(legacyBrowserOutcome('browser_click', 'Hecho: el pago salió bien.'), undefined)
 })
 
-test('P0.2 · an action whose page did not change is unverified + unknown + observe; one that changed is observed', async t => {
+test('an action whose page did not change is unverified + unknown + observe; one that changed is observed', async t => {
   const { app, ctx } = setup(t)
   let mode = 'lost'
   ;(app as any).bridge.call = async (op: string) => {
@@ -109,7 +109,7 @@ test('P0.2 · an action whose page did not change is unverified + unknown + obse
   assert.match(String(toolResultMessage(ok).meta?.effect ?? ''), /observed/)
 })
 
-test('P0.2 · a pure read has no effect; a verification rejection is blocked and none: hers to retry once, then report', async t => {
+test('a pure read has no effect; a verification rejection is blocked and none: hers to retry once, then report', async t => {
   const { app, ctx } = setup(t)
   let page: any = { ...changed('changed'), documentId: 'doc-1' }
   ;(app as any).bridge.call = async (op: string) => (op === 'snapshot' ? page : {})
@@ -135,7 +135,7 @@ test('P0.2 · a pure read has no effect; a verification rejection is blocked and
   assert.equal(blocked.endTurn, true)
 })
 
-test('P0.2 · an MCP call with a lost reply is unknown + observe (never replayed); a blocked one is none + fix_request', async t => {
+test('an MCP call with a lost reply is unknown + observe (never replayed); a blocked one is none + fix_request', async t => {
   const { app } = setup(t)
   const agent = app.agents.main()!
   const { toolsFor } = await import('../src/tools/registry.ts')

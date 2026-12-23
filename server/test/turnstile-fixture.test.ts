@@ -6,9 +6,9 @@ import { serveTurnstileFixture } from './fixtures/turnstile/serve.ts'
 import { TURNSTILE_MODES, TURNSTILE_TEST_KEYS } from './fixtures/turnstile/keys.ts'
 
 /*
- * The verification fixture (audit 2026-11-08 §B.5): Cloudflare's OFFICIAL Turnstile test keys — `1x…AA` always passes,
- * `2x…AB` always fails, `3x…FF` forces an interactive challenge — and deterministic local stand-ins for the automated
- * tests. Test keys only work on localhost/127.0.0.1, which is all this fixture is ever served on.
+ * The verification fixture: Cloudflare's OFFICIAL Turnstile test keys — `1x…AA` always passes, `2x…AB` always fails,
+ * `3x…FF` forces an interactive challenge — and deterministic local stand-ins for the automated tests. Test keys only
+ * work on localhost/127.0.0.1, which is all this fixture is ever served on.
  *
  * The live half (real challenges.cloudflare.com) is opt-in: FARO_TURNSTILE_LIVE=1, and the manual iPhone procedure is
  * in README.md. It is skipped here, never faked, when the network is not available.

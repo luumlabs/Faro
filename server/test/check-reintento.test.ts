@@ -48,7 +48,7 @@ test('una pasada fallida deja la comprobación en espera de otro intento y solo 
   await app.stop().catch(() => undefined)
 })
 
-/* B029: a check that follows a source is started early by its change; a pass that then fails, is paused or is cut by a restart is due again soon, not at its far-off planned time. */
+/* A check that follows a source is started early by its change; a pass that then fails, is paused or is cut by a restart is due again soon, not at its far-off planned time. */
 async function sourceCheck() {
   const dir = mkdtempSync(join(tmpdir(), 'faro-reintento-fuente-'))
   const app = new App({ dataDir: dir, realMac: false })
@@ -71,7 +71,7 @@ async function sourceCheck() {
   return { app, dir, queued, row, settle, t0, at, id: planned.check.id }
 }
 
-test('B029: a source check whose early pass fails is due again at its retry time, and runs then', async () => {
+test('a source check whose early pass fails is due again at its retry time, and runs then', async () => {
   const { app, queued, row, settle, t0, at } = await sourceCheck()
   const planned = row().due_at
   assert.equal(V.runChecksForSource(app, 'calendar', 'faro:evt1', 2, at), 1)
@@ -86,7 +86,7 @@ test('B029: a source check whose early pass fails is due again at its retry time
   await app.stop().catch(() => undefined)
 })
 
-test('B029: a source check whose pass a pause kept from starting, or a restart cut, is due again at once', async t => {
+test('a source check whose pass a pause kept from starting, or a restart cut, is due again at once', async t => {
   // The skip callback and the scheduler must read the same clock, including on a busy runner.
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 12, 12) })
   const { app, queued, row, settle, t0, at } = await sourceCheck()

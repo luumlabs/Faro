@@ -170,7 +170,7 @@ test('M1/A4: memory_remember takes the model’s label and who it is for; the re
 test('M6: reflection keeps something delicate only if she asked to keep it or it changes how to help (E3, E12)', () => {
   const ctx = (said: string) => ({ conversationId: 'cnv_x', kind: 'chat' as const, tainted: false, personTexts: [said], existing: new Map(), taskTitles: [] })
   const fact = (content: string, evidence: string, kind = 'health') => ({ facts: [{ op: 'add', content, kind, importance: 4, evidence, sensitive: true, sensitive_category: 'salud', scope: 'todos' }] })
-  // E12: said in passing, asking for something else.
+  // Said in passing, asking for something else.
   const e12 = 'Hoy estoy fatal, el médico me ha cambiado la sertralina a 100 mg y me da sueño. ¿Me mueves la llamada de mañana a la tarde?'
   const p12 = planReflection(fact('Toma sertralina, ahora 100 mg', 'me ha cambiado la sertralina a 100 mg'), ctx(e12))
   assert.equal(p12.facts.length, 0)
@@ -337,7 +337,7 @@ test('A2: a reworded fact said before forgetting is not written back by a reflec
 
 // ── A3 · what is delicate opens to another agent only when she asks ────────────────────────────────────────────
 
-test('A3: her «compártelo con Compras» opens a delicate memory to Compras (E10)', async () => {
+test('A3: her «compártelo con Compras» opens a delicate memory to Compras', async () => {
   const { app, faro, compras, cleanup } = setup()
   const c = chat(app, faro, 'Te comento que soy diabética, así que cuando me sugieras comidas tenlo en cuenta.')
   await tool('memory_remember').run({ content: 'Es diabética', kind: 'health', importance: 5 }, ctxOf(app, faro, c.id))

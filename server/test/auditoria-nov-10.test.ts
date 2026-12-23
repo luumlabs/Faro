@@ -6,9 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * The audit of 10 November (docs/auditoria-2026-11-10.md), runtime and memory: one test per finding, each the
- * reproduction that showed it, on a real App with a scripted model and a fake browser. Nothing here touches the
- * person's data, a real site or a real model.
+ * Runtime and memory: each test is the reproduction of something that went wrong once, on a real App with a scripted
+ * model and a fake browser. Nothing here touches the person's data, a real site or a real model.
  */
 
 process.env.FARO_SECRETS = 'file'

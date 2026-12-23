@@ -45,7 +45,7 @@ function setup(t: any, dataDir?: string, existing = false) {
 
 const count = (app: any) => Number(app.db.get('SELECT COUNT(*) AS n FROM notifications')!.n)
 
-test('P0.4 · the same hecho twice, even with different words, leaves one notice', async t => {
+test('the same hecho twice, even with different words, leaves one notice', async t => {
   const { app, ctx } = setup(t)
   const made = await notify().run({ title: 'La cita del dentista cambió', body: 'Ahora es a las 11:00.', asunto: 'dentista', hecho: 'cita:evt_123:cambio-hora' }, ctx())
   assert.match(made.content, /Guardado|Aviso enviado|enviada/)
@@ -55,7 +55,7 @@ test('P0.4 · the same hecho twice, even with different words, leaves one notice
   assert.equal(count(app), 1, 'retries and reformulations of the same fact keep one durable identity')
 })
 
-test('B089 · a repeated hecho is answered as already sent, not as «Aviso enviado»', async t => {
+test('a repeated hecho is answered as already sent, not as «Aviso enviado»', async t => {
   const { app, ctx } = setup(t)
   const first = await notify().run({ title: 'Tómate la pastilla', body: 'Son las 9.', hecho: 'recordatorio-pastilla', urgency: 'high' }, ctx())
   assert.match(first.content, /Guardado|Aviso enviado/)
@@ -67,7 +67,7 @@ test('B089 · a repeated hecho is answered as already sent, not as «Aviso envia
   assert.match(next.content, /ya se avis[oó] el 2026-01-01.*otro id/s)
 })
 
-test('P0.4 · a different hecho with the same title does reach her; without hecho nothing changes; another agent’s same word is another fact', async t => {
+test('a different hecho with the same title does reach her; without hecho nothing changes; another agent’s same word is another fact', async t => {
   const { app, agent, ctx } = setup(t)
   // The same title, two real revisions: a legitimate change must arrive.
   await notify().run({ title: 'Tu vuelo cambió', body: 'Sale a las 8:40.', hecho: 'vuelo:abc:revision-1' }, ctx())
@@ -86,7 +86,7 @@ test('P0.4 · a different hecho with the same title does reach her; without hech
   assert.ok(agent)
 })
 
-test('P0.4 · the durable identity survives a restart: the same hecho after reopening faro.db is still one notice', async t => {
+test('the durable identity survives a restart: the same hecho after reopening faro.db is still one notice', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-hecho-restart-'))
   try {
     const first = setup(t, dir)
@@ -106,7 +106,7 @@ test('P0.4 · the durable identity survives a restart: the same hecho after reop
   }
 })
 
-test('P0.4 · hecho is validated: an id, not a phrase, at most 120 characters', async t => {
+test('hecho is validated: an id, not a phrase, at most 120 characters', async t => {
   const { ctx } = setup(t)
   await assert.rejects(() => notify().run({ title: 'x', body: 'y', hecho: 'una frase con espacios' }, ctx()), /hecho/)
   await assert.rejects(() => notify().run({ title: 'x', body: 'y', hecho: 'a'.repeat(121) }, ctx()), /hecho/)

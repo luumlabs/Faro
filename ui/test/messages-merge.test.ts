@@ -1,6 +1,6 @@
 /*
- * Reloading a conversation (audit of 10 Nov 2026, M8). The invariants, for any interface that keeps a message list
- * fed by both a live socket and a reload:
+ * Reloading a conversation. The invariants, for any interface that keeps a message list fed by both a live socket and
+ * a reload:
  *
  *  1. Her words that did not go («No se envió») are never taken by a reload — not even when the conversation
  *     already holds the same words — except by their own stored copy (the same requestId: they did reach the Mac).

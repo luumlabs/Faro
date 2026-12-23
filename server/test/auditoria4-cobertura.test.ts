@@ -17,7 +17,7 @@ const managers = ['pass.proton.me', '1password.com', '1password.eu', '1password.
   'enpass.io', 'icloud.com', 'icloud.com.cn', 'vault.zoho.com', 'vault.zoho.eu', 'vault.zoho.in', 'vault.zoho.com.au',
   'vault.zoho.jp', 'vault.zohocloud.ca', 'cloud.passbolt.com', 'passwords.avira.com']
 
-test('C055: every web-vault vendor and region is hidden; host lookalikes and malformed URLs are not vaults', () => {
+test('every web-vault vendor and region is hidden; host lookalikes and malformed URLs are not vaults', () => {
   for (const host of managers) {
     assert.equal(vaultHost(`https://${host}/vault/entry`), true, host)
     assert.equal(vaultHost(`https://account.${host.toUpperCase()}/vault`), true, `subdomain ${host}`)
@@ -31,7 +31,7 @@ test('C055: every web-vault vendor and region is hidden; host lookalikes and mal
 const allow = { effect: 'allow' as const, reason: 'test' }
 const action = (extra: Partial<Action> = {}): Action => ({ tool: 'mac_click', category: 'mac', tier: 2, title: 'test', details: {}, ...extra })
 
-test('C074: the background Mac/browser matrix checks declared effects and their existing tier bounds', () => {
+test('the background Mac/browser matrix checks declared effects and their existing tier bounds', () => {
   for (const category of ['mac', 'mac_sensitive'] as const) {
     for (const tier of [1, 2, 3] as const) for (const efecto of ['navegar', 'buscar', 'entrar', 'escribir', 'enviar', 'borrar', 'organizar', 'pagar']) {
       const result = passRefusal({ name: 'mac_click', group: 'mac' }, { efecto }, action({ category, tier }), allow)
@@ -43,7 +43,7 @@ test('C074: the background Mac/browser matrix checks declared effects and their 
   }
 })
 
-test('C074: cancelling a follow-up requires the same agent, agent creation and a one-off schedule', () => {
+test('cancelling a follow-up requires the same agent, agent creation and a one-off schedule', () => {
   let row: any = { agent_id: 'a', created_by: 'agent', schedule: '{"type":"once"}' }
   const ctx = { agent: { id: 'a' }, app: { db: { get: () => row } } } as any
   const call = (id: unknown = 'task') => passRefusal({ name: 'task_cancel', group: 'tasks' }, { id }, action({ tool: 'task_cancel', category: 'tasks', tier: 1 }), allow, ctx)
@@ -56,7 +56,7 @@ test('C074: cancelling a follow-up requires the same agent, agent creation and a
   assert.notEqual(call(7), null)
 })
 
-test('C074: a saved login needs both its vault item and domain', () => {
+test('a saved login needs both its vault item and domain', () => {
   for (const vaultItem of [undefined, 'vault:item']) for (const domain of [undefined, 'example.com']) {
     const result = passRefusal({ name: 'browser_fill_login', group: 'browser' }, {}, action({ tool: 'browser_fill_login', category: 'credentials', tier: 3, vaultItem, domain }), allow)
     assert.equal(result === null, !!vaultItem && !!domain)
@@ -72,7 +72,7 @@ function world() {
 const send: Action = { tool: 'browser_click', category: 'browser_submit', tier: 2, title: 'send', details: {}, domain: 'mail.example.com' }
 const strong = { by: 'desktop', strong: true }
 
-test('C075: ask beats an allow with identical reach in either insertion order', () => {
+test('ask beats an allow with identical reach in either insertion order', () => {
   for (const order of [['ask', 'allow'], ['allow', 'ask']] as const) {
     const w = world()
     try {
@@ -85,7 +85,7 @@ test('C075: ask beats an allow with identical reach in either insertion order', 
   }
 })
 
-test('C075: payment trust accepts exact hosts and rejects localhost, merchant and app clauses', () => {
+test('payment trust accepts exact hosts and rejects localhost, merchant and app clauses', () => {
   const w = world()
   try {
     const trust = { version: 1 as const, source: 'settings' as const, instruction: 'Trust this store for my payments.' }
@@ -95,7 +95,7 @@ test('C075: payment trust accepts exact hosts and rejects localhost, merchant an
   } finally { w.close() }
 })
 
-test('C075: Always is unavailable when her rule asks, and agentWide false creates an all-agent rule', async () => {
+test('Always is unavailable when her rule asks, and agentWide false creates an all-agent rule', async () => {
   const w = world()
   try {
     w.policy.addRule({ agentId: 'a', category: 'browser_submit', tool: 'browser_click', conditions: { domain: send.domain }, effect: 'ask', note: '' })
@@ -113,7 +113,7 @@ test('C075: Always is unavailable when her rule asks, and agentWide false create
   } finally { other.close() }
 })
 
-test('C075: a late system settlement never overwrites a decision, and expired ask/deny rules do not widen on deletion', async () => {
+test('a late system settlement never overwrites a decision, and expired ask/deny rules do not widen on deletion', async () => {
   const w = world()
   try {
     for (const decision of ['approve', 'deny'] as const) {
@@ -131,7 +131,7 @@ test('C075: a late system settlement never overwrites a decision, and expired as
   } finally { w.close() }
 })
 
-test('C075: the rule-delete signature covers the identities even when both sets have the same size', () => {
+test('the rule-delete signature covers the identities even when both sets have the same size', () => {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
   const spki = publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
   const message = ruleDeleteMessage('nonce', ['a', 'b'])

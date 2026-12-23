@@ -14,8 +14,8 @@ import { npxPackage, PRELOAD_DIR, splitEnvironment, STAYS_IN_ENVIRONMENT, uvxToo
 import researched from '../src/services/connectors.json' with { type: 'json' }
 import { psShowsEnvironments, startedWith } from './support/ps.ts'
 
-// Audit 2, A001: the keys she types for a gallery connector are not in the environment its process is started with
-// (any process of the same user reads that with sysctl KERN_PROCARGS2), and the connector gets the same values.
+// The keys she types for a gallery connector are not in the environment its process is started with (any process of
+// the same user reads that with sysctl KERN_PROCARGS2), and the connector gets the same values.
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')

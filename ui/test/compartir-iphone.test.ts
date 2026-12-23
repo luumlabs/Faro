@@ -8,9 +8,9 @@ import esChat from '../src/i18n/es/chat.ts'
 import enChat from '../src/i18n/en/chat.ts'
 
 /*
- * Sharing on the iPhone (audit of 13 Nov 2026): the share sheet opens only within ~5 s of a tap, and Face ID plus a
- * download take longer. The copy of her data is prepared first and shared by a second tap; a document that was
- * downloaded and refused keeps its bytes for the next tap; the export's download is not cut at 20 s.
+ * Sharing on the iPhone: the share sheet opens only within ~5 s of a tap, and Face ID plus a download take longer.
+ * The copy of her data is prepared first and shared by a second tap; a document that was downloaded and refused keeps
+ * its bytes for the next tap; the export's download is not cut at 20 s.
  */
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')

@@ -299,7 +299,7 @@ test('something Faro installed: its name and what it is, as outside text', () =>
   assert.ok(long.what.startsWith('Hace cosas␣.'))
 })
 
-test('a bundled plugin she removed is offered back with its name and what it is, and restored through its own route (A203)', () => {
+test('a bundled plugin she removed is offered back with its name and what it is, and restored through its own route', () => {
   assert.equal(RECOVERABLE_PLUGINS, '/api/plugins/recoverable')
   assert.equal(restorePath('el clima'), '/api/plugins/el%20clima/restore')
   assert.deepEqual(recoverableWords({ slug: 'clima', name: 'Clima', description: 'Dice el tiempo de tu ciudad.' }), { name: 'Clima', what: 'Dice el tiempo de tu ciudad.' })

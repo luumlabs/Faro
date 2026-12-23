@@ -430,7 +430,7 @@ test('nothing outside the data folder is read: no link is followed, and a Partit
   }
 })
 
-test('a pipe where a store or the cookies go is no store: nothing waits on it (audit 3, B060)', () => {
+test('a pipe where a store or the cookies go is no store: nothing waits on it', () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-forget-actual-'))
   try {
     mkdirSync(join(dir, 'Local Storage', 'leveldb'), { recursive: true })

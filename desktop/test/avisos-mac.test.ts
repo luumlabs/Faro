@@ -404,7 +404,7 @@ test('an unavailable local channel cannot renew a stale active claim; the existi
   mac.stop()
 })
 
-test('C047: quiet hours reach the actual Electron notification for replies and approvals; explicit reminders still sound', async () => {
+test('quiet hours reach the actual Electron notification for replies and approvals; explicit reminders still sound', async () => {
   // Earlier fixtures subscribe to the shared bus until suite teardown: close them before measuring this Mac.
   for (const close of open.splice(0)) close()
   FakeNotification.shown = []

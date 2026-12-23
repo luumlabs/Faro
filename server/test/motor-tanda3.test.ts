@@ -70,7 +70,7 @@ const track = () => ({ retryKey: 'k', personal: false, failed() {} })
 const ctxFor = (app: any, agent: any, conversationId: string, signal = new AbortController().signal) => ({ app, agent, conversationId, runId: 'run_x', signal, depth: 0, tainted: false })
 const pendingIn = (app: any, conversationId: string) => app.approvals.list('pending').filter((a: any) => a.conversationId === conversationId)
 
-test('a connector step outside Faro that the runtime\'s own timer cuts is told as maybe done, never as a plain failure, and the same call is checked before it runs again (B005)', async () => {
+test('a connector step outside Faro that the runtime\'s own timer cuts is told as maybe done, never as a plain failure, and the same call is checked before it runs again', async () => {
   const { app, faro, chat, cleanup } = setup()
   app.db.setSetting('tools.timeoutMs', 40)
   let runs = 0
@@ -97,7 +97,7 @@ test('a connector step outside Faro that the runtime\'s own timer cuts is told a
   await cleanup()
 })
 
-test('a timed-out Mac step is reported as uncertain, warns once and then permits an identical retry (B005 decision)', async () => {
+test('a timed-out Mac step is reported as uncertain, warns once and then permits an identical retry', async () => {
   const { app, faro, chat, cleanup } = setup()
   app.db.setSetting('tools.timeoutMs', 40)
   let runs = 0
@@ -127,7 +127,7 @@ test('a timed-out Mac step is reported as uncertain, warns once and then permits
   await cleanup()
 })
 
-test('a group she switches off in Ajustes while a turn runs is off from its next step on (B027)', async () => {
+test('a group she switches off in Ajustes while a turn runs is off from its next step on', async () => {
   const { app, chat, cleanup } = setup()
   let first = true
   script = () => {
@@ -146,7 +146,7 @@ test('a group she switches off in Ajustes while a turn runs is off from its next
   await cleanup()
 })
 
-test('what a running turn can still use follows her switches and the agent\'s groups as they are now (B027)', async () => {
+test('what a running turn can still use follows her switches and the agent\'s groups as they are now', async () => {
   const { switchedOffNote } = await import('../src/tools/registry.ts')
   const { app, mk, cleanup } = setup()
   const worker = mk('research')
@@ -165,7 +165,7 @@ test('what a running turn can still use follows her switches and the agent\'s gr
   await cleanup()
 })
 
-test('a step she approved does not run once she has switched its group off since (B027)', async () => {
+test('a step she approved does not run once she has switched its group off since', async () => {
   const { app, faro, chat, cleanup } = setup()
   let ran = 0
   const action = { tool: 'shell_fake', category: 'shell', tier: 2, title: 'Borrar la carpeta', details: {} }
@@ -183,7 +183,7 @@ test('a step she approved does not run once she has switched its group off since
   await cleanup()
 })
 
-test('«Detener» pressed while an ask looks up where the browser is leaves no card behind: a yes later has nothing to run (B048, B053)', async () => {
+test('«Detener» pressed while an ask looks up where the browser is leaves no card behind: a yes later has nothing to run', async () => {
   const { app, faro, chat, cleanup } = setup()
   const turn = new AbortController()
   // She presses Stop while the browser bridge is still answering where its window is (runtime.stop(), then the abort).
@@ -201,7 +201,7 @@ test('«Detener» pressed while an ask looks up where the browser is leaves no c
   await cleanup()
 })
 
-test('her screen locking under a run on her Mac cuts the run but leaves what she was asked and approved hers to decide (B075)', async () => {
+test('her screen locking under a run on her Mac cuts the run but leaves what she was asked and approved hers to decide', async () => {
   const { app, faro, chat, cleanup } = setup()
   const action = { tool: 'mail_send', category: 'mail', tier: 2, title: 'Enviar el correo a Ana', details: {} }
   app.db.setSetting('autonomy', 'ask')
@@ -221,7 +221,7 @@ test('her screen locking under a run on her Mac cuts the run but leaves what she
   await cleanup()
 })
 
-test('a turn cut by her screen locking says so in her chat, never «Detenido» (B075)', async () => {
+test('a turn cut by her screen locking says so in her chat, never «Detenido»', async () => {
   const { app, chat, cleanup } = setup()
   const h = gate()
   script = () => ({ text: 'Hecho', hold: h.p })
@@ -236,7 +236,7 @@ test('a turn cut by her screen locking says so in her chat, never «Detenido» (
   await cleanup()
 })
 
-test('screenshots that showed a key leave the history at the next start when Faro stopped before their turn ended (B109)', async () => {
+test('screenshots that showed a key leave the history at the next start when Faro stopped before their turn ended', async () => {
   const first = setup()
   const her = first.app.conversations.add(first.chat.id, { role: 'user', content: 'conéctate a Groq', source: 'mac' })
   const image = first.app.conversations.saveImage(Buffer.from('png'), 'image/png')

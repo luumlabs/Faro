@@ -9,11 +9,11 @@ import { hasCredentialSubject, secretShapedReply } from '../../shared/ask-privac
 process.env.FARO_SECRETS = 'file'
 
 /*
- * Fixed corpora for what she writes beside a password, a key or a token (shared/vault-chat.ts), kept from the audit of
- * 23 Nov: what an earlier version held stays held, every label with any verb or sign before a value with a key's look
- * is held, and her ordinary sentences reach Faro. Where the two pull against each other the decisions of 23 Nov decide:
- * a key's look in a message that names a credential is held unless the sentence makes it a thing (D4); «la clave» is
- * the crux only bare (D3). Every account, password and person here is invented.
+ * Fixed corpora for what she writes beside a password, a key or a token (shared/vault-chat.ts): what an earlier
+ * version held stays held, every label with any verb or sign before a value with a key's look is held, and her
+ * ordinary sentences reach Faro. Where the two pull against each other, a key's look in a message that names a
+ * credential is held unless the sentence makes it a thing, and «la clave» is the crux only bare. Every account,
+ * password and person here is invented.
  */
 
 const released = (texts: string[]) => texts.filter((t) => !isVaultSecretText(t))

@@ -10,10 +10,10 @@ import esWelcome from '../src/i18n/es/bienvenida.ts'
 import enWelcome from '../src/i18n/en/bienvenida.ts'
 
 /*
- * The link to her base as the iPhone shows it (api/link.ts), after the audit of the return (reconexion.md §4, §5): a
- * return that ends inside the quiet grace changes nothing on screen and says nothing; past it the lantern dims and a
- * screen reader hears it once; out of reach (her phone offline, at once, or the stall limit gone by) one line says so,
- * with a way out. The web and the Mac app are always live. Invented data only.
+ * The link to her base as the iPhone shows it (api/link.ts): a return that ends inside the quiet grace changes
+ * nothing on screen and says nothing; past it the lantern dims and a screen reader hears it once; out of reach (her
+ * phone offline, at once, or the stall limit gone by) one line says so, with a way out. The web and the Mac app are
+ * always live. Invented data only.
  */
 
 /** The iPhone back from the background: the socket is coming back. */

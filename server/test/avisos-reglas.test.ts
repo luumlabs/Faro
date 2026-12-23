@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * What rings and what she reads about it (audit of 22–23 Nov, area «avisos»). Data invented. Whether a notice may
- * break through a Focus, or be held, is never read from the words a model wrote; what she asked for is not held by the
- * hour, only by that day's count of its own task; a turn that read outside content keeps its bound by day whatever
- * its words say; no code of an older build reaches her as a reason. Every test runs on a clock it moves itself (at
- * midday, or at night where the night is the point), so «an hour later» never depends on the hour the test runs.
+ * What rings and what she reads about it. Data invented. Whether a notice may break through a Focus, or be held, is
+ * never read from the words a model wrote; what she asked for is not held by the hour, only by that day's count of
+ * its own task; a turn that read outside content keeps its bound by day whatever its words say; no code of an older
+ * build reaches her as a reason. Every test runs on a clock it moves itself (at midday, or at night where the night
+ * is the point), so «an hour later» never depends on the hour the test runs.
  */
 
 process.env.FARO_SECRETS = 'file'

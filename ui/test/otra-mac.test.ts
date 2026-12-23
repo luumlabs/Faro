@@ -5,7 +5,7 @@ import es from '../src/i18n/es/index.ts'
 import en from '../src/i18n/en/index.ts'
 
 /*
- * The iPhone is never left without a way out of a Mac it cannot reach (audit of 13 Nov 2026):
+ * The iPhone is never left without a way out of a Mac it cannot reach:
  *   - its private network needs her (the key expired, the device was removed or awaits approval, Faro was installed
  *     again and its pairing came back from the Keychain): the screen says what to do, offers Tailscale's sign-in, and
  *     another Mac — retrying alone only ever landed on «No llego a tu Mac» again;

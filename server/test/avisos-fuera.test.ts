@@ -511,9 +511,9 @@ test('with push: the stand-in of a reminder whose real notice was pushed, or wen
 })
 
 /**
- * A phone with push on, a clock the test moves, and the fake APNs that took what it was sent (A114). Its app confirms
- * what it shows (it said so once, with nothing to confirm yet, as an app does when it first comes back), unless
- * `confirms` is false: an app from before confirmations.
+ * A phone with push on, a clock the test moves, and the fake APNs that took what it was sent. Its app confirms what
+ * it shows (it said so once, with nothing to confirm yet, as an app does when it first comes back), unless `confirms`
+ * is false: an app from before confirmations.
  */
 async function pushed({ confirms = true } = {}) {
   const apns = await fakeApns()
@@ -531,7 +531,7 @@ async function pushed({ confirms = true } = {}) {
 }
 const ELEVEN_MIN = 11 * 60_000
 
-test('A114: a push Apple took is provisional; one the phone never confirmed is offered again once, after a while', async () => {
+test('a push Apple took is provisional; one the phone never confirmed is offered again once, after a while', async () => {
   const { app, agent, apns, fetch, delivered, advance, cleanup } = await pushed()
   const n = notice(app, agent.id)
   await waitFor(() => apns.seen.length === 1)
@@ -547,7 +547,7 @@ test('A114: a push Apple took is provisional; one the phone never confirmed is o
   cleanup()
 })
 
-test('A114: a push the phone confirmed showing is never offered again, however old', async () => {
+test('a push the phone confirmed showing is never offered again, however old', async () => {
   const { app, agent, apns, p, fetch, delivered, advance, cleanup } = await pushed()
   const shownOne = notice(app, agent.id, { title: 'Uno' })
   const lostOne = notice(app, agent.id, { title: 'Dos' })
@@ -562,7 +562,7 @@ test('A114: a push the phone confirmed showing is never offered again, however o
   cleanup()
 })
 
-test('A114: the background refresh confirms in its own request, before it is offered anything', async () => {
+test('the background refresh confirms in its own request, before it is offered anything', async () => {
   const { app, agent, apns, fetch, advance, cleanup } = await pushed()
   const n = notice(app, agent.id)
   await waitFor(() => apns.seen.length === 1)
@@ -573,7 +573,7 @@ test('A114: the background refresh confirms in its own request, before it is off
   cleanup()
 })
 
-test('A114: a confirmation only touches this phone\'s own pushes; a seen notice is not offered again either', async () => {
+test('a confirmation only touches this phone\'s own pushes; a seen notice is not offered again either', async () => {
   const { app, agent, apns, p, call, fetch, advance, cleanup } = await pushed()
   const n = notice(app, agent.id)
   await waitFor(() => apns.seen.length === 1)
@@ -592,7 +592,7 @@ test('A114: a confirmation only touches this phone\'s own pushes; a seen notice 
   cleanup()
 })
 
-test('A114: a Careful decision pending past the delay without confirmation is offered again as well', async () => {
+test('a Careful decision pending past the delay without confirmation is offered again as well', async () => {
   const { app, agent, apns, fetch, advance, cleanup } = await pushed()
   const { approval } = app.approvals.ask({ agentId: agent.id, conversationId: null, tainted: false, timeoutMs: 3_600_000, action: { tool: 'x', category: 'shell', tier: 2, title: 'ls', details: {} } } as any)
   await waitFor(() => apns.seen.length === 1)
@@ -602,7 +602,7 @@ test('A114: a Careful decision pending past the delay without confirmation is of
   cleanup()
 })
 
-test('A114: an iPhone app from before confirmations keeps what it had: Apple\'s 200 counts as shown, and nothing is offered again', async () => {
+test('an iPhone app from before confirmations keeps what it had: Apple\'s 200 counts as shown, and nothing is offered again', async () => {
   const { app, agent, apns, p, fetch, delivered, advance, cleanup } = await pushed({ confirms: false })
   const n = notice(app, agent.id)
   await waitFor(() => apns.seen.length === 1)
@@ -666,7 +666,7 @@ async function waitFor(ok: () => boolean, ms = 3000) {
   }
 }
 
-test('a phone idle for DEVICE_IDLE_DAYS, that left without this Mac hearing, gets no more APNs alerts (A216)', async () => {
+test('a phone idle for DEVICE_IDLE_DAYS, that left without this Mac hearing, gets no more APNs alerts', async () => {
   const apns = await fakeApns()
   const { app, agent, call, phone, cleanup } = await setup({ apnsOrigin: apns.origin })
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
@@ -693,7 +693,7 @@ function shapeOf(v: unknown): unknown {
   return v === null ? 'null' : typeof v
 }
 
-test('the answer of a background refresh has the shape the iPhone decodes: the fixture its Swift tests read (A217)', async () => {
+test('the answer of a background refresh has the shape the iPhone decodes: the fixture its Swift tests read', async () => {
   const { app, agent, phone, push, cleanup } = await setup()
   try {
     const p = await phone()
@@ -725,7 +725,7 @@ test('the answer of a background refresh has the shape the iPhone decodes: the f
   } finally { cleanup() }
 })
 
-test('B105: the reminders\' stand-ins a phone was handed are forgotten with the phone when it is revoked', async () => {
+test('the reminders\' stand-ins a phone was handed are forgotten with the phone when it is revoked', async () => {
   const { app, agent, auth, call, phone, cleanup } = await setup()
   awake(app)
   const p = await phone()
@@ -762,7 +762,7 @@ test('X1: Faro closing while a push waits for Apple ends that work first: nothin
   }
 })
 
-test('C125/C071: APNs itself is silent for passive notifications even if the extension cannot decrypt', async t => {
+test('APNs itself is silent for passive notifications even if the extension cannot decrypt', async t => {
   const apns = await fakeApns()
   const { call, phone, push, cleanup } = await setup({ apnsOrigin: apns.origin })
   t.after(cleanup)
@@ -783,7 +783,7 @@ test('C125/C071: APNs itself is silent for passive notifications even if the ext
   await push.settled()
 })
 
-for (const atMac of [false, true]) test(`C126: a real brief at ${atMac ? 'the Mac' : 'APNs'} clears only today's scheduled summary`, async t => {
+for (const atMac of [false, true]) test(`a real brief at ${atMac ? 'the Mac' : 'APNs'} clears only today's scheduled summary`, async t => {
   // The app and push share one morning. A wake-mode brief and quiet hours based on the wall clock could hand
   // tomorrow's stand-in here, so this test would ask today's brief to clear a different day's summary.
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2030, 0, 15, 6).getTime() })
@@ -834,7 +834,7 @@ for (const atMac of [false, true]) test(`C126: a real brief at ${atMac ? 'the Ma
   await push.settled()
 })
 
-test('C024: English explicit reminders reach native schedules, conditional checks produce neither local nor APNs alerts', async t => {
+test('English explicit reminders reach native schedules, conditional checks produce neither local nor APNs alerts', async t => {
   const apns = await fakeApns()
   const { app, agent, call, phone, push, cleanup } = await setup({ apnsOrigin: apns.origin })
   t.after(cleanup)
@@ -852,7 +852,7 @@ test('C024: English explicit reminders reach native schedules, conditional check
   await push.settled(); assert.equal(apns.seen.length, 0)
 })
 
-test('C086: a calendar stand-in handed by the previous build is replaced at the same instant', async t => {
+test('a calendar stand-in handed by the previous build is replaced at the same instant', async t => {
   let clock = Date.now()
   const { app, agent, phone, push, cleanup } = await setup({ clock: () => clock })
   t.after(cleanup); awake(app)

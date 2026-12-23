@@ -428,7 +428,7 @@ test('H4: the agent loop asks again for a reply cut mid-stream, says so in Spani
   e.app.db.close()
 })
 
-test('B032: an overload the provider reports inside the stream is asked for again, like a cut, and the task goes on', async () => {
+test('an overload the provider reports inside the stream is asked for again, like a cut, and the task goes on', async () => {
   const e = setup()
   const notes: string[] = []
   const off = bus.subscribe((ev: any) => ev.type === 'message.delta' && ev.kind === 'retry' && notes.push(ev.delta))
@@ -575,7 +575,7 @@ test('H5: «Detener» ends a routine whose continuation waited behind a result: 
   e.app.db.close()
 })
 
-test('H5: «Detener» that lands while the round that queued the continuation still runs settles the routine once (A004)', async () => {
+test('H5: «Detener» that lands while the round that queued the continuation still runs settles the routine once', async () => {
   const e = setup()
   e.app.db.setSetting('turn.maxSteps', 4)
   script = () => ({ calls: [{ name: 'task_list', args: {} }] })

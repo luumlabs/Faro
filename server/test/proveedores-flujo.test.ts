@@ -4,7 +4,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http'
 
 /*
  * What a provider says inside a stream it already answered 200 to: an overload is the same transient trouble as an
- * HTTP 503 (B032), and a refusal is a reply, never a blank one (B033). A local server stands in for each API.
+ * HTTP 503, and a refusal is a reply, never a blank one. A local server stands in for each API.
  */
 
 const { anthropic } = await import('../src/providers/anthropic.ts')
@@ -67,7 +67,7 @@ const REPLIES: Record<Adapter, object[]> = {
 }
 const said = (events: StreamEvent[]) => [done(events).message.content, done(events).usage.input, done(events).usage.output]
 
-test('B032: an overload inside the stream carries a code the agent loop asks again for (Anthropic, Gemini, OpenAI-style)', async (t) => {
+test('an overload inside the stream carries a code the agent loop asks again for (Anthropic, Gemini, OpenAI-style)', async (t) => {
   const a = await sseServer(t, [{ data: { type: 'message_start', message: { usage: {} } } }, { data: { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } } }])
   await assert.rejects(collect(anthropic.chat(req(), { apiKey: 'K', baseUrl: a, extra: {} })), (e: any) => e.code === 'stream_busy' && e.retryable && streamBroke(e))
   const api = await sseServer(t, [{ data: { type: 'error', error: { type: 'api_error', message: 'Internal server error' } } }])
@@ -214,7 +214,7 @@ test('each call is itself, however an OpenAI-style server numbers or cuts them',
   }
 })
 
-test('B033: Anthropic stop_reason refusal with nothing said is a reply that says so, not a blank one; real words are kept', async (t) => {
+test('Anthropic stop_reason refusal with nothing said is a reply that says so, not a blank one; real words are kept', async (t) => {
   const blank = await sseServer(t, [
     { data: { type: 'message_start', message: { usage: { input_tokens: 10 } } } },
     { data: { type: 'message_delta', delta: { stop_reason: 'refusal' }, usage: { output_tokens: 0 } } },
@@ -235,7 +235,7 @@ test('B033: Anthropic stop_reason refusal with nothing said is a reply that says
   assert.equal(done(await collect(anthropic.chat(req(), { apiKey: 'K', baseUrl: said, extra: {} }))).message.content, 'No puedo ayudar con eso.')
 })
 
-test('B033: chat-completions delta.refusal is the reply, and a content_filter finish with nothing says so', async (t) => {
+test('chat-completions delta.refusal is the reply, and a content_filter finish with nothing says so', async (t) => {
   const refusal = await sseServer(t, [{ data: { choices: [{ delta: { refusal: 'Lo siento, no puedo.' } }] } }, { data: { choices: [{ delta: {}, finish_reason: 'stop' }] } }, { data: '[DONE]' }])
   assert.equal(done(await collect(openAICompatChat(req(), { baseUrl: refusal, extra: {} }, {}))).message.content, 'Lo siento, no puedo.')
   const filtered = await sseServer(t, [{ data: { choices: [{ delta: {}, finish_reason: 'content_filter' }] } }, { data: '[DONE]' }])
@@ -244,7 +244,7 @@ test('B033: chat-completions delta.refusal is the reply, and a content_filter fi
   assert.ok(events.some((e) => e.type === 'text'), 'streamed too, so the chat shows it')
 })
 
-test('B033: a Responses refusal (its delta, its part, or a content_filter cut) is the reply', async (t) => {
+test('a Responses refusal (its delta, its part, or a content_filter cut) is the reply', async (t) => {
   const real = globalThis.fetch
   const answer = (events: unknown[]) => {
     globalThis.fetch = (async () => new Response(events.map((e) => `event: ${(e as any).type}\ndata: ${JSON.stringify(e)}\n\n`).join(''), { status: 200, headers: { 'content-type': 'text/event-stream' } })) as typeof fetch
@@ -264,7 +264,7 @@ test('B033: a Responses refusal (its delta, its part, or a content_filter cut) i
   assert.equal(done(await collect(chatgpt.chat(req(), cfg))).message.content, refusedReply())
 })
 
-test('C145: empty provider refusals stream the selected language and retain it in provider history', async t => {
+test('empty provider refusals stream the selected language and retain it in provider history', async t => {
   const { setLanguage } = await import('../src/i18n/index.ts')
   const real = globalThis.fetch
   t.after(() => { globalThis.fetch = real; setLanguage('es') })

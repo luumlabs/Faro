@@ -75,7 +75,7 @@ function fixture(t: TestContext, proof: Record<string, unknown> = {}) {
   }
 }
 
-test('C045: quick post-ready crashes grow backoff and become a visible failure; a stable minute resets it', async (t) => {
+test('quick post-ready crashes grow backoff and become a visible failure; a stable minute resets it', async (t) => {
   const f = fixture(t); await f.ready()
   f.children[0]!.end(); await f.advance(499); assert.equal(f.children.length, 1)
   await f.advance(1); assert.equal(f.children.length, 2)
@@ -89,7 +89,7 @@ test('C045: quick post-ready crashes grow backoff and become a visible failure; 
   await stable.advance(500); assert.equal(stable.children.length, 3); assert.equal(stable.failures.length, 0)
 })
 
-test('C046: a failed pid write leaves the child supervised and receives tokens; rejected restart checks are visible', async (t) => {
+test('a failed pid write leaves the child supervised and receives tokens; rejected restart checks are visible', async (t) => {
   const f = fixture(t); mkdirSync(join(f.root, 'server.pid'))
   await f.ready()
   assert.equal(f.children[0]!.listenerCount('exit'), 1)
@@ -100,13 +100,13 @@ test('C046: a failed pid write leaves the child supervised and receives tokens; 
   assert.equal(f.children.length, 1)
 })
 
-test('C046: a spawn preparation exception rejects startup instead of becoming an unhandled timer failure', async (t) => {
+test('a spawn preparation exception rejects startup instead of becoming an unhandled timer failure', async (t) => {
   const f = fixture(t); writeFileSync(join(f.root, 'logs'), 'fixture blocked directory')
   await assert.rejects(f.server.start(), /EEXIST/)
   assert.equal(f.children.length, 0)
 })
 
-test('C050: a busy database phase survives 45 seconds; a silent startup still expires', async (t) => {
+test('a busy database phase survives 45 seconds; a silent startup still expires', async (t) => {
   const f = fixture(t); const pending = f.server.start(); await turn()
   f.children[0]!.emit('message', { type: 'starting', phase: 'database' })
   await f.advance(60_000); assert.equal(f.failures.length, 0)
@@ -125,13 +125,13 @@ test('each part of a start is told as the server says it, with whether it brough
   assert.deepEqual(told, [['database', false], ['services', true]])
 })
 
-test('C140: a port conflict is explained without retrying a server that cannot bind', async (t) => {
+test('a port conflict is explained without retrying a server that cannot bind', async (t) => {
   const f = fixture(t); const rejected = assert.rejects(f.server.start(), /puertoOcupado.*47820/); await turn()
   f.children[0]!.emit('message', { type: 'startup:error', code: 'EADDRINUSE' }); f.children[0]!.end()
   await rejected; await f.advance(60_000); assert.equal(f.children.length, 1)
 })
 
-test('C017: stop retains the pid until exit and cancels a scheduled restart', async (t) => {
+test('stop retains the pid until exit and cancels a scheduled restart', async (t) => {
   const f = fixture(t); await f.ready()
   const stopped = f.server.stop(); let done = false; void stopped.then(() => { done = true }); await turn()
   assert.equal(done, false); assert.equal(existsSync(join(f.root, 'server.pid')), true)
@@ -153,7 +153,7 @@ async function realChild(t: TestContext, handler: string) {
   return { child, entry }
 }
 
-test('C017: a real slow child gets time to close; a real wedged child is reaped with SIGKILL', async (t) => {
+test('a real slow child gets time to close; a real wedged child is reaped with SIGKILL', async (t) => {
   const slow = await realChild(t, 'setTimeout(() => process.exit(0), 100)')
   await stopServerChild(slow.child, 2000, 1000)
   assert.equal(slow.child.exitCode, 0)
@@ -184,7 +184,7 @@ test('the quit watchdog ends a blocked loop and does not delay a normal exit', {
   assert.equal(stuck.signal, 'SIGKILL', stuck.stderr)
 })
 
-test('C017: the real quit handlers hold Electron’s instance lock until the server exits', async () => {
+test('the real quit handlers hold Electron’s instance lock until the server exits', async () => {
   const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
   const handlers = source.slice(source.indexOf('  let serverStopped = false'), source.indexOf("  app.on('window-all-closed'"))
   const events = new EventEmitter()
@@ -216,7 +216,7 @@ test('C017: the real quit handlers hold Electron’s instance lock until the ser
   assert.ok(signals[0]! >= 10_000, 'the parent deadline leaves room for graceful stop and escalation')
 })
 
-test('C017: the real server shutdown has a hard deadline and a second signal forces exit', async () => {
+test('the real server shutdown has a hard deadline and a second signal forces exit', async () => {
   const source = readFileSync(new URL('../../server/src/main.ts', import.meta.url), 'utf8')
   const shutdown = source.slice(source.indexOf('let stopping = false'), source.indexOf("process.on('unhandledRejection'"))
   const events = new EventEmitter(), exits: number[] = []
@@ -231,7 +231,7 @@ test('C017: the real server shutdown has a hard deadline and a second signal for
   events.emit('SIGINT'); await turn(); assert.deepEqual(exits, [1, 1]); assert.equal(closed, 1)
 })
 
-test('C050/C140: main flushes the database phase before construction and sends a typed port conflict before exit', async () => {
+test('main flushes the database phase before construction and sends a typed port conflict before exit', async () => {
   const source = readFileSync(new URL('../../server/src/main.ts', import.meta.url), 'utf8').replace(/^import .*\n/gm, '')
   const phases: string[] = [], exits: number[] = [], said: unknown[] = []
   const events = new EventEmitter()

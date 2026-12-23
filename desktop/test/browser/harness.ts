@@ -1647,7 +1647,7 @@ async function main() {
         const focused = await call('focused')
         expect(focused.frameUrl === 'about:srcdoc' && focused.frameUrls.includes(fixtureUrl), 'el foco perdió la URL nativa del ancestro')
         // The provider's frame, and the srcdoc inside it, are named from the outside and never read: nothing of
-        // theirs has a reference, and nothing of Faro's was put in them (docs/navegador-verificacion.md §1.1).
+        // theirs has a reference, and nothing of Faro's was put in them.
         const s = await snap()
         expect(/marco de verificación humana de www\.google\.com/.test(s), `la lectura no nombra el marco de verificación:\n${s.slice(0, 500)}`)
         expect(!/button "1"|textbox "Answer"|combobox "Choice"/.test(s), `la lectura entró en el marco de verificación:\n${s.slice(0, 500)}`)
@@ -3112,7 +3112,7 @@ async function main() {
       expect(await checked.executeJavaScript('localStorage.length') === 0, 'el worker promovió almacenamiento privado a heredado')
       expect((await checked.executeJavaScript('navigator.serviceWorker.getRegistrations()')).length === 0, 'quedó registrado el worker privado')
     })
-    await scenario('juez C018: transición con popup y cookies tardías no promueve visitas privadas', async () => {
+    await scenario('transición con popup y cookies tardías no promueve visitas privadas', async () => {
       const agent = 'judge-c018-transition', key = 'judge-c018-transition', partition = `persist:agent-${agent}`
       const ses = session.fromPartition(partition)
       ses.setCertificateVerifyProc((_req, cb) => cb(0))
@@ -3164,7 +3164,7 @@ async function main() {
         await bridge.call('forget', { agentId: agent, legacy: false })
       }
     })
-    await scenario('juez C018: después del timeout conserva la cookie HTTP-only heredada de otro origen', async () => {
+    await scenario('después del timeout conserva la cookie HTTP-only heredada de otro origen', async () => {
       const agent = 'judge-c018-timeout', key = 'judge-c018-timeout', partition = `persist:agent-${agent}`
       const ses = session.fromPartition(partition)
       ses.setCertificateVerifyProc((_req, cb) => cb(0))
@@ -3295,7 +3295,7 @@ async function main() {
         expect(await cross.executeJavaScript('localStorage.length') === 0, 'fixture particionado debe carecer de localStorage')
         await seed.loadURL(`https://worker.faro.test:${site.https}/storage-empty`)
         await seed.webContents.executeJavaScript(`navigator.serviceWorker.register('/storage-sw.js').then(()=>navigator.serviceWorker.ready).then(()=>new Promise(r=>{if(navigator.serviceWorker.controller)r();else navigator.serviceWorker.addEventListener('controllerchange',()=>r(),{once:true})}))`)
-        // Unknown old origin for the C012 selective logout limitation.
+        // An old origin nobody knows of: what a selective logout cannot reach.
         await seed.loadURL(`https://id.faro.test:${site.https}/storage-empty`)
         await seed.webContents.executeJavaScript("localStorage.setItem('unknown-old', 'synthetic-legacy')")
       } finally { seed.destroy() }

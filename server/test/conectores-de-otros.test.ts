@@ -5,14 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Audit 3 (B002, B014): the box a community connector gets (the profile Faro builds when it starts one).
+ * The box a community connector gets (the profile Faro builds when it starts one).
  */
 
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 
-test('B002 and B014: a community connector Faro starts gets the third-party box, Faro\'s own bundled connector does not', { skip: process.platform !== 'darwin' || !existsSync('/usr/bin/sandbox-exec') ? 'sandbox-exec no está disponible aquí' : false }, () => {
+test('a community connector Faro starts gets the third-party box, Faro\'s own bundled connector does not', { skip: process.platform !== 'darwin' || !existsSync('/usr/bin/sandbox-exec') ? 'sandbox-exec no está disponible aquí' : false }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-conector-'))
   const app = new App({ dataDir: dir })
   try {

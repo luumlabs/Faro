@@ -971,7 +971,7 @@ function keptShot(f: ReturnType<typeof fresh>, conversationId: string) {
 }
 const stored = (f: ReturnType<typeof fresh>, conversationId: string) => f.app.conversations.messages(conversationId, { includeHidden: true }).filter((m) => m.source === 'tool-image').flatMap((m) => m.images ?? [])
 
-test('a screenshot taken while the page showed the key is not kept in the history (A206)', async (t) => {
+test('a screenshot taken while the page showed the key is not kept in the history', async (t) => {
   groq(t)
   const f = fresh()
   const c = f.chat()
@@ -997,7 +997,7 @@ test('a screenshot taken while the page showed the key is not kept in the histor
   assert.equal(media(elsewhere), true)
 })
 
-test('a screenshot a step takes together with the call that offers the key is not kept either (A206)', async (t) => {
+test('a screenshot a step takes together with the call that offers the key is not kept either', async (t) => {
   groq(t)
   const f = fresh({ agent: { provider: 'fake-config', model: 'm' } })
   const { app } = f
@@ -1039,7 +1039,7 @@ function shotTool() {
 }
 const picturesSent = () => requests.map((r) => r.messages.reduce((n, m) => n + (m.images?.length ?? 0), 0))
 
-test('the screenshots of a turn that saw the key stay in front of the model until the turn ends, the later ones too (A206)', async (t) => {
+test('the screenshots of a turn that saw the key stay in front of the model until the turn ends, the later ones too', async (t) => {
   groq(t)
   const f = fresh({ agent: { provider: 'fake-config', model: 'm' } })
   const { app } = f
@@ -1069,7 +1069,7 @@ test('the screenshots of a turn that saw the key stay in front of the model unti
   }
 })
 
-test('a turn stopped after the key was seen leaves no mark behind: the next turn keeps its screenshots (A206)', async (t) => {
+test('a turn stopped after the key was seen leaves no mark behind: the next turn keeps its screenshots', async (t) => {
   groq(t)
   const f = fresh({ agent: { provider: 'fake-config', model: 'm' } })
   const { app } = f

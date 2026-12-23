@@ -67,7 +67,7 @@ test('a data folder that cannot be written is not fatal: Faro still starts', () 
   assert.equal(isStayRunning(join(blocked, 'data')), false)
 })
 
-test('a quit from the Dock (a plain before-quit) is hers: the marker goes, as with «Salir de Faro» (audit 2026-11-10)', () => {
+test('a quit from the Dock (a plain before-quit) is hers: the marker goes, as with «Salir de Faro»', () => {
   const data = join(root, 'dock')
   markStayRunning(data)
   const intent = new QuitIntent(() => data)
@@ -114,7 +114,7 @@ test('macOS says it is ending the session only after the quit began: the marker 
   assert.equal(isStayRunning(data), false)
 })
 
-test('«Faro no pudo arrancar»: the button is known by its place, in any language (audit 2026-11-10)', () => {
+test('«Faro no pudo arrancar»: the button is known by its place, in any language', () => {
   // [Reintentar | Try again, Salir | Quit]
   assert.equal(startupChoice(0, false), 'retry')
   assert.equal(startupChoice(1, false), 'quit')
@@ -406,7 +406,7 @@ test('the supervisor waits while an update helper works, its pid file in runtime
   }
 })
 
-test('a stale helper.pid whose number another process now holds does not keep the supervisor from reopening Faro (audit 3 B107)', async (t) => {
+test('a stale helper.pid whose number another process now holds does not keep the supervisor from reopening Faro', async (t) => {
   // A helper killed with SIGKILL, or a power cut, leaves its pid file; after a reboot that pid belongs to something else.
   const stranger = spawn('/bin/sleep', ['30'], { stdio: 'ignore' })
   t.after(() => stranger.kill())

@@ -669,7 +669,7 @@ test('A8 · a card the model writes that does not hold spends that wish for the 
   cleanup()
 })
 
-test('A096 · a chat turn that ends proposes the routine off the bus’s synchronous turn, not inside it', async () => {
+test('a chat turn that ends proposes the routine off the bus’s synchronous turn, not inside it', async () => {
   const { app, agent, chat, cleanup } = setup()
   app.db.setSetting('proactivity', 'observe')
   const say = (text: string, daysAgo: number, min = 0) => {

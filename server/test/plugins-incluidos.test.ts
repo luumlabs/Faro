@@ -74,7 +74,7 @@ test('plugins incluidos: una actualización cortada entre sus dos renombrados no
   rmSync(t.dir, { recursive: true, force: true })
 })
 
-test('plugins incluidos: uno que ella borró se ofrece y «Recuperar» lo reinstala por la vía segura, con su estado y sin lo viejo (A203)', () => {
+test('plugins incluidos: uno que ella borró se ofrece y «Recuperar» lo reinstala por la vía segura, con su estado y sin lo viejo', () => {
   const t = setup()
   t.write('v1')
   const p = t.open()

@@ -298,7 +298,7 @@ test('retrying a paused reminder reports its pause without promising delivery or
   assert.equal(app.tasks.get(original.id).enabled, false)
 })
 
-test('A185 · a morning brief that fails at her waking up says so: «No pude hacer…» reaches her, once', async (t) => {
+test('a morning brief that fails at her waking up says so: «No pude hacer…» reaches her, once', async (t) => {
   const { app, at, queued } = setup(t)
   app.setMorningBrief(true)
   app.db.setSetting('rhythm.lastWakeDay', '')
@@ -312,7 +312,7 @@ test('A185 · a morning brief that fails at her waking up says so: «No pude hac
   assert.equal(told[0]!.alert, true)
 })
 
-test('A222 · a check bound to its hour is not folded into a vigía pass that starts earlier; one already due is', async (t) => {
+test('a check bound to its hour is not folded into a vigía pass that starts earlier; one already due is', async (t) => {
   const { app, agent, at, queued } = setup(t)
   const early = V.planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 25, reason: 'Sintético', what: 'Si el tren de las 19:05 va con retraso', strict: true, at })
   const loose = V.planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 25, reason: 'Sintético', what: 'Revisar el envío de prueba', at })

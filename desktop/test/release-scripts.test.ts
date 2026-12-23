@@ -202,7 +202,7 @@ test('release-tool key --ensure does not create a key when the build already car
   }
 })
 
-test('release-mac.sh refuses oversized trimmed notes before any build, for files and inline text (C104)', () => {
+test('release-mac.sh refuses oversized trimmed notes before any build, for files and inline text', () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-notes-size-'))
   try {
     const run = (args: string[]) => spawnSync('/bin/zsh', [RELEASE_MAC, 'not-a-version', ...args], { cwd: dir, encoding: 'utf8', env: cleanEnv() })
@@ -220,7 +220,7 @@ test('release-mac.sh refuses oversized trimmed notes before any build, for files
   }
 })
 
-test('staple-ticket.sh retries an unavailable ticket, stops after eight waits, and does not retry other failures (C104)', () => {
+test('staple-ticket.sh retries an unavailable ticket, stops after eight waits, and does not retry other failures', () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-stapler-'))
   try {
     const count = join(dir, 'count')
@@ -285,7 +285,7 @@ test('local checks inspect both Git and current edits, while CI checks the stage
   for (const script of [local, ci]) assert.match(script, /python3 scripts\/test-check-index\.py/)
 })
 
-test('check-all.sh runs the untranslated-text check and the agents\' browser, and the Go tests in the pinned toolchain\'s own environment (B106, B108)', () => {
+test('check-all.sh runs the untranslated-text check and the agents\' browser, and the Go tests in the pinned toolchain\'s own environment', () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-check-all-'))
   try {
     mkdirSync(join(dir, 'scripts'))
@@ -320,7 +320,7 @@ test('check-all.sh runs the untranslated-text check and the agents\' browser, an
   }
 })
 
-test('every npm script check-all.sh runs for the three apps is a step of the CI workflow too (B071)', (t) => {
+test('every npm script check-all.sh runs for the three apps is a step of the CI workflow too', (t) => {
   const workflow = join(ROOT, '.github', 'workflows', 'ci.yml')
   if (!existsSync(workflow)) return t.skip('no CI workflow here')
   // The commands of the steps themselves: a mention in a comment does not run anything.
@@ -333,8 +333,8 @@ test('every npm script check-all.sh runs for the three apps is a step of the CI 
 })
 
 /*
- * What the release gate starts and links (B018, B100, B102): the built app is launched once before it is published, and
- * the Node inside it is the line Faro is built with and links nothing but macOS.
+ * What the release gate starts and links: the built app is launched once before it is published, and the Node inside
+ * it is the line Faro is built with and links nothing but macOS.
  */
 const CHECK_RUNS = join(ROOT, 'desktop', 'scripts', 'check-app-runs.sh')
 const CHECK_DYLIBS = join(ROOT, 'desktop', 'scripts', 'check-dylibs.sh')
@@ -346,7 +346,7 @@ function standIn(path: string, body: string) {
   chmodSync(path, 0o755)
 }
 
-test('check-app-runs.sh starts the app\'s own check, its Node and macctl, and fails when any of them dies or says no (C058)', () => {
+test('check-app-runs.sh starts the app\'s own check, its Node and macctl, and fails when any of them dies or says no', () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-app-runs-'))
   try {
     const app = join(dir, 'Faro.app', 'Contents')
@@ -521,7 +521,7 @@ test('check-node-runtime.sh refuses a Node of another major than .nvmrc, and say
   }
 })
 
-test('check-node-runtime.sh accepts a universal Node and copies only its arm64 slice (C073, C146)', (t) => {
+test('check-node-runtime.sh accepts a universal Node and copies only its arm64 slice', (t) => {
   const cc = spawnSync('/usr/bin/which', ['cc'], { encoding: 'utf8' }).stdout.trim()
   if (!cc) return t.skip('no C compiler')
   const dir = mkdtempSync(join(tmpdir(), 'faro-node-universal-'))
@@ -545,7 +545,7 @@ test('check-node-runtime.sh accepts a universal Node and copies only its arm64 s
   }
 })
 
-test('the release and the build call the launch and library checks (B018, B100, B102)', () => {
+test('the release and the build call the launch and library checks', () => {
   const assemble = readFileSync(join(ROOT, 'desktop', 'scripts', 'assemble-mac.sh'), 'utf8')
   const release = readFileSync(join(ROOT, 'desktop', 'scripts', 'release-mac.sh'), 'utf8')
   const launch = assemble.indexOf('\nbash "$ROOT/desktop/scripts/check-app-runs.sh" "$APP" || exit 1')
@@ -570,14 +570,14 @@ test('the release and the build call the launch and library checks (B018, B100, 
   ] as const) assert.ok(text.includes(needle), `${name} calls ${needle}`)
 })
 
-test('Cua notices are collected from pinned checksummed archives and regenerate without the network (C057)', () => {
+test('Cua notices are collected from pinned checksummed archives and regenerate without the network', () => {
   const r = spawnSync('python3', [join(ROOT, 'native/cua/test_licenses.py')], { encoding: 'utf8' })
   assert.equal(r.status, 0, r.stdout + r.stderr)
 })
 
 /*
  * «Is this tree the public commit?» is one script (scripts/public-tree-check.sh) that the Mac release and the iPhone
- * production build both run (B086), so the two never disagree about what the public copy is.
+ * production build both run, so the two never disagree about what the public copy is.
  */
 const TREE_CHECK = join(ROOT, 'scripts', 'public-tree-check.sh')
 

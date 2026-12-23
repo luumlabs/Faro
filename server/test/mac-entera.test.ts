@@ -815,8 +815,8 @@ test('3 passwords on the Mac: what a reading hid is not typed over several calls
   }
 })
 
-// The audit of 23 Nov: on the Mac a sign that is no character still parted the pieces (it was read as a key of the
-// cursor's), and a field written whole was read as added to what had been typed before, so Home went to the wrong start.
+// On the Mac a sign that is no character is not a key of the cursor's, so it does not part the pieces; and a field
+// written whole is not added to what had been typed before, so Home goes to its own start.
 test('3 passwords on the Mac: a sign no text has does not part the pieces of what a reading hid, and a field written whole starts where it starts', async () => {
   const e = engineFor()
   const SHOWN = 'FAKE@pw.me-1!'

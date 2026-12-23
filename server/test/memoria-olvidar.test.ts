@@ -174,7 +174,7 @@ test('a forget during a running turn: the turn’s own reasoning blocks are kept
   await cleanup()
 })
 
-test('a turn that ends after a forget owes the copies of faro.db a fresh one when its cleanup changed something (A064)', async () => {
+test('a turn that ends after a forget owes the copies of faro.db a fresh one when its cleanup changed something', async () => {
   const { app, faro, cleanup } = setup()
   const chat = app.conversations.create(faro.id)
   const m = app.memory.remember({ content: 'Toma levotiroxina cada mañana en ayunas', kind: 'health', importance: 4, origin: 'stated', learnedBy: faro.id })
@@ -294,7 +294,7 @@ test('«olvida lo de la cena» and a forget about nothing delicate are left to t
   await cleanup()
 })
 
-test('forgetting reads only the rows that could say it: the first look never rules out a line that sayer accepts, and common words alone do not pass it (A024)', () => {
+test('forgetting reads only the rows that could say it: the first look never rules out a line that sayer accepts, and common words alone do not pass it', () => {
   const cases: [string, boolean][] = [
     ['Toma levotiroxina por el tiroides cada mañana', true],
     ['Su hermana Ana vive en Lima, en el barrio de Alamedas', false],
@@ -351,9 +351,9 @@ test('a forget also reaches a pending check whose only trace is «termina cuando
   await cleanup()
 })
 
-// ── Fourth audit · C009 ──────────────────────────────────────────────────────────────────────────────────
+// ── A fact that was corrected ──────────────────────────────────────────────────────────────────────────────────
 
-test('forgetting a fact corrected twice removes every older version, not only the last one (C009)', () => {
+test('forgetting a fact corrected twice removes every older version, not only the last one', () => {
   const { app, cleanup } = setup()
   const a = app.memory.remember({ content: 'Tiene diabetes tipo uno', kind: 'health', importance: 4, origin: 'stated' })
   const b = app.memory.supersede(a.id, { content: 'Tiene diabetes tipo dos' })
@@ -365,7 +365,7 @@ test('forgetting a fact corrected twice removes every older version, not only th
   return cleanup()
 })
 
-test('the request «olvida lo de mi diabetes» reaches the oldest version of a chain of three (C009)', async () => {
+test('the request «olvida lo de mi diabetes» reaches the oldest version of a chain of three', async () => {
   const { app, faro, cleanup } = setup()
   const chat = app.conversations.create(faro.id)
   const a = app.memory.remember({ content: 'Tiene diabetes tipo uno', kind: 'health', importance: 4, origin: 'stated' })
@@ -376,7 +376,7 @@ test('the request «olvida lo de mi diabetes» reaches the oldest version of a c
   return cleanup()
 })
 
-test('removed standing instructions leave no text; forgetting also cleans them, while chat deletion keeps active intent (C127)', async () => {
+test('removed standing instructions leave no text; forgetting also cleans them, while chat deletion keeps active intent', async () => {
   const { app, faro, cleanup } = setup()
   try {
     const c = app.conversations.create(faro.id)

@@ -72,7 +72,7 @@ const until = async (cond: () => boolean, ms = 5000) => {
   assert.ok(cond(), 'timed out waiting')
 }
 
-test('P0.3 · a pass cut by a restart is closed as abandoned; Ajustes does not count it as running, but its cost is summed', t => {
+test('a pass cut by a restart is closed as abandoned; Ajustes does not count it as running, but its cost is summed', t => {
   const { app, agent } = setup(t)
   const started = new Date().toISOString()
   app.db.insert('background_runs', { id: 'bgr_cut', kind: 'vigia', agent_id: agent.id, started_at: started, status: 'running', cost_usd: 0.5 })
@@ -89,7 +89,7 @@ test('P0.3 · a pass cut by a restart is closed as abandoned; Ajustes does not c
   assert.equal(app.db.get("SELECT status FROM background_runs WHERE id = 'bgr_cut'")!.status, 'abandoned')
 })
 
-test('P0.3 · a running check past its 15 min lease is freed once and fails the second time; a live pass is not stolen', t => {
+test('a running check past its 15 min lease is freed once and fails the second time; a live pass is not stolen', t => {
   const { app, agent } = setup(t)
   const made = V.planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 60, reason: 'Por si contesta', what: 'Si contestó el casero' })
   const stale = (attempts: number) =>
@@ -118,7 +118,7 @@ test('P0.3 · a running check past its 15 min lease is freed once and fails the 
   assert.equal(checkOf(app, made.check.id).status, 'running')
 })
 
-test('P0.3 · attempts and last_attempt_at are written when the pass starts', async t => {
+test('attempts and last_attempt_at are written when the pass starts', async t => {
   const { app, agent } = setup(t)
   const made = V.planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 60, reason: 'Por si contesta', what: 'Si contestó el casero' })
   app.db.run('UPDATE checks SET due_at = ? WHERE id = ?', ago(1), made.check.id)
@@ -129,7 +129,7 @@ test('P0.3 · attempts and last_attempt_at are written when the pass starts', as
   assert.ok(done.lastAttemptAt)
 })
 
-test('P0.3 · a check run 5 times without telling or asking her anything shows as improductive, is suggested for cancel and is never deleted', async t => {
+test('a check run 5 times without telling or asking her anything shows as improductive, is suggested for cancel and is never deleted', async t => {
   const { app, agent } = setup(t)
   const made = V.planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 60, reason: 'Mirar si hay algo interesante', what: 'Si hay algo interesante en su correo' })
   app.db.run("UPDATE checks SET status = 'pending', looks = 5, notified = 0, asked = 0 WHERE id = ?", made.check.id)
@@ -146,7 +146,7 @@ test('P0.3 · a check run 5 times without telling or asking her anything shows a
   assert.doesNotMatch(V.vigiaPrompt(app, agent.id), /intentos sin decirle ni preguntarle nada/)
 })
 
-test('P0.3 · a pass that told her something counts as productive for the check it was following', async t => {
+test('a pass that told her something counts as productive for the check it was following', async t => {
   const { app, agent } = setup(t)
   const made = V.planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 60, reason: 'Por si contesta', what: 'Si contestó el casero' })
   app.db.run('UPDATE checks SET due_at = ? WHERE id = ?', ago(1), made.check.id)
@@ -160,7 +160,7 @@ test('P0.3 · a pass that told her something counts as productive for the check 
   assert.equal(app.db.get('SELECT notified FROM background_runs ORDER BY started_at DESC LIMIT 1')!.notified, 1)
 })
 
-test('A160 · a check that plans its next look from its own pass keeps counting: five empty looks in a row are improductive, and one that told her resets it', async t => {
+test('a check that plans its next look from its own pass keeps counting: five empty looks in a row are improductive, and one that told her resets it', async t => {
   const { app, agent } = setup(t)
   const what = 'Si hay algo interesante en su correo'
   V.planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 60, reason: 'Mirar si hay algo', what })
@@ -216,7 +216,7 @@ test('a try that failed and was retried is not a look: the chain counts only the
   assert.equal(checkOf(app, pending()[0]!.id).looks, 1, 'one look, not three')
 })
 
-test('A160 · a check planned again from its own pass keeps its retries: after two looks a passing failure waits for another try, and its lease frees it once', async t => {
+test('a check planned again from its own pass keeps its retries: after two looks a passing failure waits for another try, and its lease frees it once', async t => {
   const { app, agent } = setup(t)
   const what = 'Si llegó la respuesta del banco'
   V.planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 60, reason: 'Esperando al banco', what })

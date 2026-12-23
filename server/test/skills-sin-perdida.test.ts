@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { cpuNow } from './support/wait.ts'
 
 /*
- * The weekly skill tidy-up must never lose a step she taught (audit «runtime» 1, 8 and 9):
+ * The weekly skill tidy-up must never lose a step she taught:
  *  - compaction drops a bullet only when it repeats a sibling of the same list under the same parent: the same
  *    sub-step under two parents, or in two lists introduced by a label, is two different steps;
  *  - the weekly pass does not rewrite or archive anything unless she turned it on, and what it compacts stays

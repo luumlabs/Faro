@@ -61,7 +61,7 @@ test('al cambiar la zona del Mac, el servidor la sigue y las rutinas diarias se 
   assert.equal(hourIn(tasks.get(daily.id).nextRunAt!, 'America/New_York'), 8, 'su hora de las 08:00 es la de allí')
 })
 
-test('B110: un servidor que arranca en otra zona que la de su última vez lleva las rutinas diarias a su hora de la zona nueva', (t) => {
+test('un servidor que arranca en otra zona que la de su última vez lleva las rutinas diarias a su hora de la zona nueva', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-zona-reinicio-'))
   const db = new Db(dir)
   const saved = process.env.TZ

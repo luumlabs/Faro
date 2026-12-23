@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * A full disk and a damaged page (fourth audit, front «copias-y-base»): a refused write never freezes the server's
- * thread (C089), and what the copies do when the running faro.db is damaged stays small (C144) and keeps the payments
- * read back from a damaged file (C112). Every database lives in a temp folder; nothing here touches the person's data.
+ * A full disk and a damaged page: a refused write never freezes the server's thread, and what the copies do when the
+ * running faro.db is damaged stays small and keeps the payments read back from a damaged file. Every database lives
+ * in a temp folder; nothing here touches the person's data.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -23,7 +23,7 @@ const tmp = () => {
   return d
 }
 
-// ── C089: a write the disk refuses does not sleep on the server's thread ─────────────────────────────────────────
+// ── A write the disk refuses does not sleep on the server's thread ─────────────────────────────────────────
 
 test('a write refused by a full disk never blocks the thread: it is retried once right away and then fails to its caller', () => {
   const db = new Db(tmp())
@@ -47,7 +47,7 @@ test('a write refused by a full disk never blocks the thread: it is retried once
   db.close()
 })
 
-// ── C112: a recovery cut between its two renames still reads the payments back ───────────────────────────────────
+// ── A recovery cut between its two renames still reads the payments back ───────────────────────────────────
 
 test('faro.db missing after a recovery was cut: the payments made after the copy are read back from the damaged file already set aside', async () => {
   const { App } = await import('../src/app.ts')

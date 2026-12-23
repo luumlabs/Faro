@@ -1397,7 +1397,7 @@ export class Runtime {
       kind: 'resume',
       input: { text, source, hidden: true, ...(scope?.meta ? { meta: scope.meta } : {}) },
       // A result produced from something written in an incognito chat keeps nothing where it lands either: its turn
-      // runs as incognito and marks the conversation (skill_blocked_seq), so no skill learns it (§9.7).
+      // runs as incognito and marks the conversation (skill_blocked_seq), so no skill learns it.
       opts: { depth: scope?.depth ?? 0, background, ...(scope?.cap ? { cap: scope.cap } : {}), tainted, ...link, ...(source === 'ask' && scope?.workMessageId ? { workMessageId: scope.workMessageId } : {}), ...(incognito ? { incognito: true } : {}), ...(scope?.alone ? { alone: 'more' as const } : {}) },
     }
     this.enqueue(conversationId, item)

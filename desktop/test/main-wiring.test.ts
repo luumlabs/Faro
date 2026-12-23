@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs'
 /*
  * main.ts needs Electron and no test loads it, so what stands between the page and the main process is checked in its
  * text: every IPC door asks who is calling before it acts, the windows keep their sandbox, and a window never leaves
- * Faro's own page. trustedSender itself is tested (bootstrap.test.ts); this is that it is used (audit 3, B095).
- * Removing a sender check, setting `sandbox: false` or widening a permission handler turns this red.
+ * Faro's own page. trustedSender itself is tested (bootstrap.test.ts); this is that it is used. Removing a sender
+ * check, setting `sandbox: false` or widening a permission handler turns this red.
  */
 
 const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
@@ -81,12 +81,12 @@ test('the windows may use the microphone and nothing else; the Tailscale sign-in
   assert.doesNotMatch(main, /loginWin/)
 })
 
-test('a refusal records the executable Faro opened with, not whatever is at the path then (B024)', () => {
+test('a refusal records the executable Faro opened with, not whatever is at the path then', () => {
   assert.match(main, /const launchedExec = \(app\.isPackaged \? inodeOf\(process\.execPath\) : undefined\) \?\? null/)
   assert.match(main, /markRefused\(paths\.data\(\), r\.mismatches\.length, process\.pid, launchedExec\)/)
 })
 
-test('pages open before the first start finished are loaded again, and a restart loads them again too (B038)', () => {
+test('pages open before the first start finished are loaded again, and a restart loads them again too', () => {
   const reloads = [...main.matchAll(/reloadPages\(\[win, quick\], afterFilesChecked\)/g)]
   assert.equal(reloads.length, 2, 'once when the first start is ready, once on every restart')
   const onRestart = main.indexOf('server.onRestart(')
