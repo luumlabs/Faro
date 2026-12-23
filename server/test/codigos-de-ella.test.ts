@@ -680,13 +680,11 @@ test('Mac: the words of her channels read for a picture of the whole screen are 
   const e = engine({ FAKE_VISIBLE: 'Mensajes' })
   const w = world('auto')
   try {
-    await mac('mac_ui').run({ app: 'Mensajes' }, w.ctx)
-    await mac('mac_ui').run({ app: 'Mensajes' }, w.ctx)
-    assert.notEqual(e.last('state').full, true, 'its own second look is against its first')
     await mac('mac_screenshot').run({}, w.ctx)
     assert.equal(e.last('state').app, 'com.apple.MobileSMS', 'the picture read Mensajes for codes')
-    await mac('mac_ui').run({ app: 'Mensajes' }, w.ctx)
-    assert.equal(e.last('state').full, true, 'not a diff against words the model never saw')
+    const read = async () => String((await mac('mac_ui').run({ app: 'Mensajes' }, w.ctx)).content)
+    assert.match(await read(), /Tu código de verificación/, 'not «no changes» against words the model never saw')
+    assert.match(await read(), /Sin cambios desde la última lectura/, 'its own second look is against its first')
   } finally {
     e.stop()
     w.cleanup()
@@ -737,18 +735,13 @@ test('Mac: a slow read for codes on a picture of the whole screen stops in the h
   }
 })
 
-test('Mac: the changes since the last reading are only ever against this conversation\'s own: a first reading, or one after another conversation read the app, is whole', async () => {
+test('Mac: the changes since the last reading are only ever against this conversation\'s own, whoever else read the app meanwhile', async () => {
   const e = engine()
   const a = world('auto')
   const b = world('auto')
-  const fulls = () => e.calls.filter((c) => c.cmd === 'state' && c.args.app === 'Lector').map((c) => c.args.full)
+  const heard = async (w: typeof a) => (/Sin cambios desde/.test(String((await mac('mac_ui').run({ app: 'Lector' }, w.ctx)).content)) ? 'same' : 'whole')
   try {
-    await mac('mac_ui').run({ app: 'Lector' }, a.ctx)
-    await mac('mac_ui').run({ app: 'Lector' }, a.ctx)
-    await mac('mac_ui').run({ app: 'Lector' }, b.ctx)
-    await mac('mac_ui').run({ app: 'Lector' }, a.ctx)
-    await mac('mac_ui').run({ app: 'Lector' }, a.ctx)
-    assert.deepEqual(fulls(), [true, false, true, true, false])
+    assert.deepEqual([await heard(a), await heard(a), await heard(b), await heard(a), await heard(b)], ['whole', 'same', 'whole', 'same', 'same'])
   } finally {
     e.stop()
     a.cleanup()

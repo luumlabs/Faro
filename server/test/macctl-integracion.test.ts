@@ -136,7 +136,7 @@ describe('macctl helper, privacy code against a real app', { skip: ENABLED ? fal
     // Pin even the read to this process. A focus change must never inspect another application during this test.
     execFileSync('open', [join(dir, APP_NAME + '.app')])
     const state = await waitFor(async () => {
-      const r = await helper.state({ frontOnly: true, frontPid: appPid, full: true })
+      const r = await helper.state({ frontOnly: true, frontPid: appPid })
       return r.ok && r.result?.windowId ? r.result : undefined
     }, { ms: 5000, step: 150, what: 'the fixture to be the focused window' })
     assert.equal(state.app.pid, appPid)
@@ -149,10 +149,10 @@ describe('macctl helper, privacy code against a real app', { skip: ENABLED ? fal
       steps: [{ action: 'set_value', element, value: 'Faro preview' }],
     })
     assert.equal((await act(state.windowId + 1)).ok, false)
-    assert.doesNotMatch((await helper.state({ full: true })).result.text, /Faro preview/)
+    assert.doesNotMatch((await helper.state()).result.text, /Faro preview/)
     const done = await act(state.windowId)
     assert.ok(done.ok, done.error ?? "Expected a write to the focused fixture")
-    assert.match((await helper.state({ full: true })).result.text, /Faro preview/)
+    assert.match((await helper.state()).result.text, /Faro preview/)
     await helper.act({ action: 'set_value', element, value: '' })
   })
 

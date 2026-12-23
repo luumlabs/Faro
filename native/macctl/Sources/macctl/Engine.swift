@@ -13,8 +13,8 @@ import MacCtlCore
  *   foreground  the app comes forward for a moment and the previous one returns; only when the step asks for it or
  *               the person has not touched the Mac for a while, and never while the screen is locked.
  *
- * Element numbers are stable for the life of the engine (the same button keeps its number across reads), so state
- * after an action comes back as a diff: what appeared, changed or went away.
+ * Element numbers are stable for the life of the engine (the same button keeps its number across reads), and each
+ * comes with a mark of what the element said (ControlMark): the step that uses the number brings the mark back.
  */
 
 /// An AXUIElement usable as a dictionary key (CFEqual/CFHash identify the same remote element).
@@ -39,8 +39,8 @@ final class Registry {
     private var ids: [ElementKey: Int] = [:]
     private var els: [Int: AXUIElement] = [:]
     private var next = 1
-    /// The last rendering sent for a window, for diffs.
-    var last: (window: String, lines: [StateLine])?
+    /// The last window read and how it was, whoever asked: whether a step changed anything in it.
+    var seen: (window: String, lines: [StateLine])?
     /// Cached menu shortcuts (key equivalents → menu item).
     var shortcuts: (at: Date, items: [(char: String, mods: Int, el: AXUIElement)])?
 
@@ -51,7 +51,7 @@ final class Registry {
             // Numbers keep growing, so an old number never points at a new element.
             ids.removeAll()
             els.removeAll()
-            last = nil
+            seen = nil
         }
         let i = next
         next += 1
@@ -241,13 +241,14 @@ enum Engine {
                 throw MacCtlError(ErrorCode.noWindow, "the foreground app changed")
             }
             try Perm.requireAccessibility()
-            return try await state(context(for: active, action: "read"), a)
+            return try await state(context(for: active, action: "read"), a).json
         }
         let c = try await context(a.string("app"), action: "read")
-        return try await state(c, a)
+        return try await state(c, a).json
     }
 
-    static func state(_ c: Ctx, _ a: Req, afterAction: Bool = false) async throws -> JSON {
+    /// `still`: the window reads as it did the last time it was read.
+    static func state(_ c: Ctx, _ a: Req, afterAction: Bool = false) async throws -> (json: JSON, still: Bool) {
         let depth = min(40, max(1, a.int("depth") ?? 16))
         let maxNodes = min(3000, max(20, a.int("max") ?? 450))
         let front = a.bool("frontOnly") == true
@@ -292,8 +293,7 @@ enum Engine {
         }
         let (limited, dropped) = TreePruner.limit(roots, max: maxNodes)
         truncated = truncated || dropped > 0
-        var lines: [StateLine] = []
-        for r in limited { lines += StateText.lines(r) }
+        let lines = limited.flatMap { StateText.lines($0) }
 
         var o = JSONObject()
         o.set("app", Apps.info(c.app))
@@ -355,28 +355,24 @@ enum Engine {
             }))
         }
         if identityOnly {
-            // No tree, menu, pixels or model-facing diff. The title, bounds, focused
+            // No tree, menu or pixels. The title, bounds, focused
             // control and browser origins above all came from this request.
             try Guard.requireInteractiveSession()
-            reg.last = nil
-            return o.json
+            reg.seen = nil
+            return (o.json, false)
         }
 
-        let windowKey = target.map { String(reg.id($0.el)) } ?? "none"
-        func full() -> JSON { .string(lines.map(\.rendered).joined(separator: "\n")) }
-        if a.bool("full") != true, let last = reg.last, last.window == windowKey {
-            let d = StateDiff.compute(old: last.lines, new: lines)
-            if d.isEmpty {
-                o.set("unchanged", true)
-            } else if d.worthIt(fullCount: lines.count) {
-                o.set("diff", .string(d.render()))
-                if followup { o.set("text", full()) }
-            } else {
-                o.set("text", full())
-            }
-        } else {
-            o.set("text", full())
+        let window = target.map { String(reg.id($0.el)) } ?? "none"
+        o.set("text", .string(lines.map(\.rendered).joined(separator: "\n")))
+        // What each of them says, taken from all that was read inside it and not from what fits in the outline.
+        var marks = JSONObject()
+        let shown = Set(lines.map(\.id))
+        func mark(_ n: TreeNode) {
+            if shown.contains(n.ref), let m = ControlMark(ControlLook(n), in: window) { marks.set(n.ref, .string(m.written)) }
+            n.children.forEach(mark)
         }
+        roots.forEach(mark)
+        o.set("marks", marks.json)
         o.set("nodeCount", .int(lines.count))
         if truncated { o.set("truncated", true) }
         if target == nil { o.set("warning", "the app has no window open (it may be in another Space, minimized, or still launching)") }
@@ -388,8 +384,9 @@ enum Engine {
             catch let error as MacCtlError where error.code == ErrorCode.privateCapture || !front && error.code == ErrorCode.noWindow { o.set("captureRefused", .string(error.code)) }
         }
         try Guard.requireInteractiveSession()
-        if front { reg.last = nil } else { reg.last = (windowKey, lines) }
-        return o.json
+        let still = !front && reg.seen.map { $0 == (window, lines) } == true
+        reg.seen = front ? nil : (window, lines)
+        return (o.json, still)
     }
 
     /// What an element is (for the server's approval gate, which judges the element, not the model's words).
@@ -397,6 +394,7 @@ enum Engine {
     static func describe(_ a: Req) async throws -> JSON {
         try Guard.requireInteractiveSession()
         let c = try await context(a.string("app"), action: "read", launch: false)
+        try hold(c, a)
         var el = try element(c, a)
         if el == nil, let p = a.point() { el = hit(c, at: p, in: try pictured(c, a)) }
         var o = JSONObject()
@@ -538,19 +536,45 @@ enum Engine {
     // MARK: Elements
 
     static func element(_ c: Ctx, _ step: Req) throws -> AXUIElement? {
-        if let id = step.int("element") {
-            guard let el = c.reg.element(id) else {
-                throw MacCtlError(ErrorCode.refNotFound, "element \(id) is unknown for \(c.name); read the app state again")
-            }
-            var role: CFTypeRef?
-            let err = AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &role)
-            if err == .invalidUIElement {
-                throw MacCtlError(ErrorCode.refNotFound, "element \(id) is gone (the UI changed); read the app state again")
-            }
-            try AXH.checkResponsive(err, app: c.name)
-            return el
+        guard let id = step.int("element") else { return nil }
+        guard let el = c.reg.element(id) else {
+            throw MacCtlError(ErrorCode.refNotFound, "element \(id) is unknown for \(c.name); read the app state again")
         }
-        return nil
+        let err = AXH.copy(el, kAXRoleAttribute).1
+        if err == .invalidUIElement {
+            throw MacCtlError(ErrorCode.refNotFound, "element \(id) is gone (the UI changed); read the app state again", info: twins(c, step))
+        }
+        try AXH.checkResponsive(err, app: c.name)
+        return el
+    }
+
+    /// An element is acted on only while it says what it did when it was read (`mark`, with the step).
+    static func hold(_ c: Ctx, _ step: Req) throws {
+        guard let mark = step.string("mark").flatMap(ControlMark.init), let el = try element(c, step) else { return }
+        let now = ControlLook(el, visits: 60) { el in
+            let f = AXH.fetch(el, ref: "", withActions: false)
+            return (f.node, f.children)
+        }
+        guard !mark.holds(now) else { return }
+        var info = JSONObject()
+        info.set("now", .string(now.line))
+        if WebPage.isBrowser(c.app.bundleIdentifier) { info.set("pages", .array(Pages.places(Pages.around(el) ?? []).map { .string($0) })) }
+        throw MacCtlError(ErrorCode.refChanged, "element \(step.int("element") ?? 0) is not what was read any more; nothing was done", info: info.json)
+    }
+
+    /// The controls that say, in the same window, what one that is gone said: one alone is named (`twin`), of several,
+    /// how many. They are in a state of the app nobody has read, so they are told and never used.
+    private static func twins(_ c: Ctx, _ step: Req) -> JSON? {
+        guard let mark = step.string("mark").flatMap(ControlMark.init), let window = Int(mark.window).flatMap(c.reg.element) else { return nil }
+        let limits = CrawlLimits(maxDepth: 16, maxVisits: 1500, deadline: Date().addingTimeInterval(1))
+        guard let root = try? Crawler.crawl(window, limits: limits, appName: c.name, idFor: { String(c.reg.id($0)) }).root else { return nil }
+        var alike: [String] = []
+        func look(_ n: TreeNode) {
+            if ControlMark(ControlLook(n), in: mark.window) == mark { alike.append(n.ref) }
+            n.children.forEach(look)
+        }
+        look(TreePruner.prune(root))
+        return alike.isEmpty ? nil : alike.count == 1 ? ["twin": .string(alike[0])] : ["twins": .int(alike.count)]
     }
 
     static func center(_ el: AXUIElement) -> CGPoint? {

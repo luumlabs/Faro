@@ -47,6 +47,8 @@ const ELEMENTS = {
   // A protected code field as some apps say it: by its role, with no subrole.
   30: { role: 'AXSecureTextField', title: 'Código de verificación', secure: true },
 }
+// The window of any other app, with what its field holds.
+const plainText = (value) => ['[900] Window "Sin título"', `  [5] TextField "Nombre"${value ? ` value="${value}"` : ''}`, '  [1] Button "Guardar" (Press)', '  [3] Button "Enviar" (Press)'].join('\n')
 // The Mensajes window as accessibility reads it: no history file, no Full Disk Access.
 const MESSAGES_TEXT = [
   '[1] Window "Mensajes"',
@@ -280,7 +282,7 @@ function handle(line) {
     case 'state': {
       // An app still launching: the first read finds it busy, the next one answers.
       if (/lenta/i.test(args.app ?? '') && slowReads++ === 0) return fail('app_not_responding', 'Lenta did not answer accessibility requests within 1.5s')
-      const result = { app: appOf(args.app), window: 'Sin título', text: '[1] Window "Sin título"\n  [5] TextField "Nombre"', nodeCount: 2, ...(launches(args.app) ? launchedAs(args.app) : {}) }
+      const result = { app: appOf(args.app), window: 'Sin título', text: plainText(), nodeCount: 4, ...(launches(args.app) ? launchedAs(args.app) : {}) }
       if (PAGES[args.app]) Object.assign(result, { pages: PAGES[args.app], window: 'Proton Pass', text: VAULT_TEXT, focused: '[1208] TextField "Password" value="FAKE@pw.me-1!"' })
       // «Lector» shows the same words and is no channel of hers.
       if (result.app.bundleId === 'com.apple.MobileSMS' || /^lector$/i.test(args.app ?? '')) Object.assign(result, { window: 'Mensajes', text: MESSAGES_TEXT })
@@ -344,7 +346,7 @@ function handle(line) {
         return fail('cancelled', 'the person stopped the agent (Esc)', { step: 0, done: [] })
       }
       const said = shown && shown.app === args.app ? ` value="${shown.text}"` : PAGES[args.app] ? ' "Password" value="FAKE@pw.me-1!"' : ''
-      const state = { app: appOf(args.app), diff: `~ [5] TextField "Nombre" value="${shown && shown.app === args.app ? shown.text : 'Hola'}"`, nodeCount: 2, ...(PAGES[args.app] ? { pages: PAGES[args.app] } : {}) }
+      const state = { app: appOf(args.app), text: plainText(shown && shown.app === args.app ? shown.text : 'Hola'), nodeCount: 4, ...(PAGES[args.app] ? { pages: PAGES[args.app] } : {}) }
       if (args.screenshot && args.state !== false) {
         writeFileSync(args.out, PNG)
         state.screenshot = { path: args.out, width: 840, height: 600, scale: 2, origin: { x: 100, y: 200 } }

@@ -90,7 +90,7 @@ enum Act {
         Overlay.record(point, pid: c.pid, window: point.flatMap { Engine.window(c, at: $0, showing: el)?.id }, conversation: cursorConversation)
     }
 
-    /// Runs steps in order on one app, then returns its state (as a diff when that is smaller).
+    /// Runs steps in order on one app, then returns its state.
     static func run(_ a: Req) async throws -> JSON {
         // Taken before anything that can take a while (launching the app can take seconds): a «Tomar el control» that
         // arrives during it stops this act too.
@@ -190,7 +190,7 @@ enum Act {
             Apps.pause(settle)
             var st = a.raw
             st["app"] = String(c.pid)
-            var state: JSON
+            var state: (json: JSON, still: Bool)
             do {
                 state = try await Engine.state(c, Req(st), afterAction: true)
             } catch {
@@ -200,9 +200,9 @@ enum Act {
                 return o.json
             }
             // A press that shows nothing yet usually shows it a moment later (a sheet animating, a list loading, a
-            // message going out). Reporting "unchanged" now is how an agent ends up pressing twice: look once more.
+            // message going out). Reporting no change now is how an agent ends up pressing twice: look once more.
             let pressed = steps.contains { StepKind.presses(action: $0.string("action") ?? "", text: $0.string("text"), key: $0.string("key")) }
-            if pressed, state["unchanged"]?.boolValue == true, settle < 1, !Flags.shared.abortRequested {
+            if pressed, state.still, settle < 1, !Flags.shared.abortRequested {
                 Apps.pause(0.75)
                 do {
                     state = try await Engine.state(c, Req(st), afterAction: true)
@@ -212,7 +212,7 @@ enum Act {
                     return o.json
                 }
             }
-            o.set("state", state)
+            o.set("state", state.json)
         }
         return o.json
     }
@@ -224,6 +224,7 @@ enum Act {
         if s.string("pageOrigin") != nil, !["set_value", "setvalue"].contains(action) {
             throw MacCtlError(ErrorCode.invalidArgument, "pageOrigin goes with set_value only")
         }
+        try Engine.hold(c, s)
         switch action {
         case "click": return try await click(s, c, fg)
         case "secondary", "perform_secondary_action", "press": return try secondary(s, c)

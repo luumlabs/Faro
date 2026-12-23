@@ -11,9 +11,9 @@ import { computerTools, EngineError, setMacEngine } from '../src/tools/computer.
 import type { Tool } from '../src/tools/types.ts'
 
 /*
- * mac_click on an [N] that is gone because the app changed: a control with the same name may be there now, in a state
- * of the app the agent never read, where it acts on something else (another row selected). It is named, never
- * pressed. Invented data.
+ * A step on an [N] whose control is not what the agent read any more: gone, with a same-named one in a state of the app
+ * it never read (another row selected), or still there and saying something else (the row of a list that moved). It is
+ * told what there is now, and nothing is pressed. Invented data.
  */
 
 const mac = (name: string) => computerTools.find((t) => t.name === name) as Tool<any>
@@ -55,189 +55,123 @@ after(() => setMacEngine(undefined))
 const APP = { name: 'Correo Web', bundleId: 'com.example.correo' }
 const WIN = { window: 'Bandeja de entrada', windowId: 700 }
 
+const LIST = '[10] Row "Factura de marzo" (seleccionada)\n[11] Row "Contrato firmado"\n[12] Button "Eliminar" (Press)'
+const MARKS = { 10: '9/AXRow/1/a', 11: '9/AXRow/1/b', 12: '9/AXButton/1/c' }
+
+/** The app as the agent read it, until a step finds it changed: then the helper refuses it, with `refusal`. */
+function changingApp(now: string, refusal: () => EngineError, app: Record<string, unknown> = APP) {
+  let changed = false
+  const steps: Record<string, any>[] = []
+  const looks: Record<string, any>[] = []
+  fakeEngine((cmd, args) => {
+    if (cmd === 'state') return { app, ...WIN, text: changed ? now : LIST, marks: changed ? {} : MARKS }
+    if (cmd === 'describe') {
+      looks.push(args)
+      return { app, ...WIN, id: String(args.element), role: 'AXButton', title: 'Eliminar', line: `[${args.element}] Button "Eliminar"` }
+    }
+    if (cmd === 'act') {
+      changed = true
+      steps.push(args.steps[0])
+      if (args.steps[0].mark) throw refusal()
+      return { ok: true, steps: [{ action: 'click', route: 'ax', element: `[${args.steps[0].element}] Button "Eliminar"` }], state: { app, ...WIN, text: now, marks: {} } }
+    }
+    return {}
+  })
+  return { steps, looks }
+}
+
+/** What the agent hears of a click it had approved. */
+async function click(ctx: any, args: Record<string, unknown>) {
+  const asked = { ...args, efecto: 'borrar', para_que: 'Eliminar la factura de marzo' }
+  const action = await mac('mac_click').describe(asked, ctx)
+  return mac('mac_click').run(asked, { ...ctx, action }).then((r: any) => `pulsó: ${r.content}`, (e: Error) => e.message)
+}
+
 test('mac_click: the [N] it read is gone (another row is selected now) and the «Eliminar» drawn in its place is named, not pressed', async () => {
   const w = makeWorld()
-  let changed = false
-  const pressed: number[] = []
-  fakeEngine((cmd, args) => {
-    if (cmd === 'state') {
-      // What the agent read: «Factura de marzo» selected and its [12] «Eliminar». What there is afterwards, unread:
-      // another row selected and the button drawn again as [88].
-      return {
-        app: APP, ...WIN,
-        text: changed
-          ? '[80] Row "Contrato firmado" (seleccionada)\n[81] Row "Factura de marzo"\n[88] Button "Eliminar" (Press)'
-          : '[10] Row "Factura de marzo" (seleccionada)\n[11] Row "Contrato firmado"\n[12] Button "Eliminar" (Press)',
-      }
-    }
-    if (cmd === 'describe') {
-      if (args.element === 12 && !changed) return { app: APP, ...WIN, id: '12', role: 'AXButton', title: 'Eliminar', line: '[12] Button "Eliminar"' }
-      if (args.element === 88) return { app: APP, ...WIN, id: '88', role: 'AXButton', title: 'Eliminar', line: '[88] Button "Eliminar"' }
-      return { app: APP, ...WIN }
-    }
-    if (cmd === 'act') {
-      const el = args.steps[0].element
-      if (el === 12) {
-        changed = true
-        throw new EngineError('element 12 is gone (the UI changed); read the app state again', 'ref_not_found', 0)
-      }
-      pressed.push(el)
-      return { ok: true, steps: [{ action: 'click', route: 'ax', element: `[${el}] Button "Eliminar"` }], state: { app: APP, ...WIN, text: '' } }
-    }
-    return {}
-  })
+  const { steps, looks } = changingApp(
+    '[80] Row "Contrato firmado" (seleccionada)\n[81] Row "Factura de marzo"\n[88] Button "Eliminar" (Press)',
+    () => new EngineError('element 12 is gone (the UI changed); read the app state again', 'ref_not_found', 0, undefined, { twin: '88' }))
   try {
-    await mac('mac_ui').run({ app: 'Correo Web', full: true }, w.ctx)
-    const args = { app: 'Correo Web', element: 12, efecto: 'borrar', para_que: 'Eliminar la factura de marzo' }
-    const action = await mac('mac_click').describe(args, w.ctx)
-    const said = await mac('mac_click').run(args, { ...w.ctx, action }).then(() => 'pulsó', (e: Error) => e.message)
-    assert.deepEqual(pressed, [], 'nothing is pressed in a state of the app the agent never read')
-    // What it is told: the [12] it approved is gone, nothing was pressed, and the same-named control is [88] now.
+    await mac('mac_ui').run({ app: 'Correo Web' }, w.ctx)
+    const said = await click(w.ctx, { app: 'Correo Web', element: 12 })
+    assert.equal(looks.find((l) => l.element === 12)!.mark, MARKS[12], 'what is approved is what was read')
+    assert.deepEqual(steps.map((s) => [s.element, s.mark]), [[12, MARKS[12]]], 'nothing is pressed in a state of the app the agent never read')
     assert.match(said, /ya no está \(la interfaz cambió\)/)
-    assert.match(said, /No pulsé nada/)
+    assert.match(said, /No hice nada/)
     assert.match(said, /\[88\]/)
-  } finally {
-    w.cleanup()
-  }
-})
-
-/** A helper that keeps, as the real one does, its last reading of the app to say what changed since (Engine.state). */
-function baselineEngine(slowHint = false) {
-  let changed = false
-  let baseline: string | undefined
-  const reads: Record<string, any>[] = []
-  fakeEngine((cmd, args) => {
-    if (cmd === 'state') {
-      reads.push(args)
-      // The read that builds the hint, when the app takes long to read: it never answers.
-      if (slowHint && changed) return new Promise(() => {})
-      const now = changed
-        ? '[80] Row "Contrato firmado" (seleccionada)\n[81] Row "Factura de marzo"\n[88] Button "Eliminar" (Press)'
-        : '[10] Row "Factura de marzo" (seleccionada)\n[11] Row "Contrato firmado"\n[12] Button "Eliminar" (Press)'
-      const text = args.full || baseline === undefined ? now : now === baseline ? '(sin cambios)' : now
-      baseline = now
-      return { app: APP, ...WIN, text }
-    }
-    if (cmd === 'describe') {
-      if (args.element === 12 && !changed) return { app: APP, ...WIN, id: '12', role: 'AXButton', title: 'Eliminar', line: '[12] Button "Eliminar"' }
-      return { app: APP, ...WIN }
-    }
-    if (cmd === 'act') {
-      changed = true
-      throw new EngineError('element 12 is gone (the UI changed); read the app state again', 'ref_not_found', 0)
-    }
-    return {}
-  })
-  return reads
-}
-
-test('mac_click: the read behind its hint takes no baseline, so the agent\'s next mac_ui shows what changed; and it is bounded', async () => {
-  const w = makeWorld()
-  const reads = baselineEngine()
-  try {
-    await mac('mac_ui').run({ app: 'Correo Web', full: true }, w.ctx)
-    const args = { app: 'Correo Web', element: 12, efecto: 'borrar', para_que: 'Eliminar la factura de marzo' }
-    const action = await mac('mac_click').describe(args, w.ctx)
-    assert.match(await mac('mac_click').run(args, { ...w.ctx, action }).then(() => 'pulsó', (e: Error) => e.message), /\[88\]/)
-    // The read the refusal asks for, as the agent asks it (no `full`): the rows as they are now, not «no changes».
+    // The read the refusal asks for: the rows as they are now, not «no changes».
     const next = String((await mac('mac_ui').run({ app: 'Correo Web' }, w.ctx)).content)
     assert.match(next, /\[80\] Row "Contrato firmado" \(seleccionada\)/)
-    assert.doesNotMatch(next, /sin cambios/)
-    // The hint's read asks the helper to stop its crawl soon.
-    const hint = reads[1]!
-    assert.ok(hint.full === true && typeof hint.budget === 'number' && hint.budget <= 1.5, JSON.stringify(hint))
   } finally {
     w.cleanup()
   }
-  // An app the helper cannot read in time: the refusal comes without the hint, and does not wait for it.
-  const slow = makeWorld()
-  baselineEngine(true)
-  try {
-    await mac('mac_ui').run({ app: 'Correo Web', full: true }, slow.ctx)
-    const args = { app: 'Correo Web', element: 12, efecto: 'borrar', para_que: 'Eliminar la factura de marzo' }
-    const action = await mac('mac_click').describe(args, slow.ctx)
-    let timer: NodeJS.Timeout | undefined
-    const late = new Promise<string>((resolve) => (timer = setTimeout(() => resolve('still waiting'), 15_000)))
-    const said = await Promise.race([mac('mac_click').run(args, { ...slow.ctx, action }).then(() => 'pulsó', (e: Error) => e.message), late]).finally(() => clearTimeout(timer))
-    assert.match(said, /ya no está/)
-    assert.doesNotMatch(said, /\[88\]/)
-  } finally {
-    slow.cleanup()
+})
+
+test('a step on a row that says something else by now is not taken: what it says is told, and the same step again goes', async () => {
+  for (const name of ['Correo Web', 'com.example.correo', undefined]) {
+    const w = makeWorld()
+    const { steps } = changingApp(LIST.replace('Factura de marzo', 'Contrato firmado'), () => new EngineError('element 10 is not what was read any more', 'ref_changed', 0, undefined, { now: 'Contrato firmado' }))
+    try {
+      await mac('mac_ui').run({ app: 'Correo Web' }, w.ctx)
+      const said = await click(w.ctx, { ...(name ? { app: name } : {}), element: 10 })
+      assert.match(said, /\[10\] ya no es lo que leíste: ahora ahí está «Contrato firmado»\. No hice nada/, String(name))
+      assert.match(await click(w.ctx, { ...(name ? { app: name } : {}), element: 10 }), /^pulsó/)
+      assert.deepEqual(steps.map((s) => s.mark), [MARKS[10], undefined], 'on what it was told, it decides')
+    } finally {
+      w.cleanup()
+    }
   }
 })
 
-/** A helper that answers one request at a time, in the order they came, as the real one does; the read behind the hint takes `hintMs`. */
-function inOrderEngine(hintMs: number) {
-  let changed = false
-  let baseline: string | undefined
-  const said: string[] = []
-  let queue: Promise<unknown> = Promise.resolve()
-  const handle = async (cmd: string, args: Record<string, any>) => {
-    if (cmd === 'state') {
-      // The read behind the hint (the only one with a budget): an app slow to answer accessibility.
-      if (args.budget !== undefined) await new Promise((r) => setTimeout(r, hintMs))
-      const now = changed
-        ? '[80] Row "Contrato firmado" (seleccionada)\n[81] Row "Factura de marzo"\n[88] Button "Eliminar" (Press)'
-        : '[10] Row "Factura de marzo" (seleccionada)\n[11] Row "Contrato firmado"\n[12] Button "Eliminar" (Press)'
-      const text = args.full || baseline === undefined ? now : now === baseline ? '(sin cambios)' : now
-      baseline = now
-      said.push(`${args.app ?? '(sin app)'} full=${!!args.full}`)
-      return { app: APP, ...WIN, text }
-    }
-    if (cmd === 'describe') return args.element === 12 && !changed ? { app: APP, ...WIN, id: '12', role: 'AXButton', title: 'Eliminar', line: '[12] Button "Eliminar"' } : { app: APP, ...WIN }
-    if (cmd === 'act') {
-      changed = true
-      throw new EngineError('element 12 is gone (the UI changed); read the app state again', 'ref_not_found', 0)
-    }
-    return {}
-  }
-  const eng: any = Object.assign(new EventEmitter(), {
-    generation: 1, numbering: 1, startedAt: Date.now() - 10_000, info: { version: '1.0' }, lockPolicy: 'background',
-    refreshProtectedInstallation() { return true }, follow() {}, async configure() {}, cancel() {}, stop() {}, restartIfIdle() { return false },
-    call(cmd: string, args: Record<string, any>) {
-      const r = queue.then(() => handle(cmd, structuredClone(args)))
-      queue = r.catch(() => undefined)
-      return r
-    },
-  })
-  setMacEngine(eng)
-  return said
-}
-
-/**
- * The agent reads the app, its click on [12] is refused (the row changed), and it reads the app again as the refusal
- * tells it, before the hint's read is answered: that read is queued after it, and still asks for the whole interface,
- * which shows what changed. `clickApp` and `nextApp`: how mac_click and the next mac_ui name the app (or not at all).
- */
-async function readAgain(hintMs: number, clickApp: string | undefined, nextApp: string) {
+test('what a step was judged on is what was read: a control that changed before that is not judged as another', async () => {
   const w = makeWorld()
-  const said = inOrderEngine(hintMs)
+  fakeEngine((cmd) => {
+    if (cmd === 'state') return { app: APP, ...WIN, text: LIST, marks: MARKS }
+    if (cmd === 'describe') throw new EngineError('element 10 is not what was read any more', 'ref_changed', undefined, undefined, { now: 'Contrato firmado' })
+    return {}
+  })
   try {
-    await mac('mac_ui').run({ app: 'Correo Web', full: true }, w.ctx)
-    const args = { ...(clickApp ? { app: clickApp } : {}), element: 12, efecto: 'borrar', para_que: 'Eliminar la factura de marzo' }
-    const action = await mac('mac_click').describe(args, w.ctx)
-    assert.match(await mac('mac_click').run(args, { ...w.ctx, action }).then(() => 'pulsó', (e: Error) => e.message), /ya no está/)
-    const next = String((await mac('mac_ui').run({ app: nextApp }, w.ctx)).content)
-    const how = `${hintMs} ms, click ${clickApp ?? '(sin app)'}, then ${nextApp}: ${said.join(' | ')}`
-    assert.match(next, /\[80\] Row "Contrato firmado" \(seleccionada\)/, how)
-    assert.doesNotMatch(next, /sin cambios/, how)
+    await mac('mac_ui').run({ app: 'Correo Web' }, w.ctx)
+    await assert.rejects(async () => mac('mac_click').describe({ app: 'Correo Web', element: 10, efecto: 'abrir', para_que: 'Abrir la factura' }, w.ctx), /ahora ahí está «Contrato firmado»/)
   } finally {
     w.cleanup()
   }
-}
-
-test('mac_click: a hint read slower than the refusal waits for, on a helper that answers one request at a time, still leaves the agent\'s next mac_ui whole', async () => {
-  for (const hintMs of [1_500, 3_000]) await readAgain(hintMs, 'Correo Web', 'Correo Web')
 })
 
-test('mac_click: the same when the click and the next mac_ui name the app by its name and by its bundle id, or the click names none', async () => {
-  for (const [clickApp, nextApp] of [
-    ['Correo Web', 'com.example.correo'],
-    ['com.example.correo', 'Correo Web'],
-    [undefined, 'Correo Web'],
-    [undefined, 'com.example.correo'],
-  ] as const)
-    await readAgain(1_500, clickApp, nextApp)
+test('what a changed row of her messages says comes only in a reading, where the codes in it are kept', async () => {
+  const w = makeWorld()
+  const messages = { name: 'Mensajes', bundleId: 'com.apple.MobileSMS' }
+  changingApp(LIST, () => new EngineError('element 10 is not what was read any more', 'ref_changed', 0, undefined, { now: 'Banco · Tu código es 481 516', app: messages }), messages)
+  try {
+    await mac('mac_ui').run({ app: 'Mensajes' }, w.ctx)
+    const said = await click(w.ctx, { app: 'Mensajes', element: 10 })
+    assert.match(said, /\[10\] ya no es lo que leíste\. No hice nada/)
+    assert.doesNotMatch(said, /481/)
+  } finally {
+    w.cleanup()
+  }
+})
+
+test('of an element used twice in a batch, only the first time is held to what was read; a place to scroll, never', async () => {
+  const w = makeWorld()
+  const steps: any[][] = []
+  fakeEngine((cmd, args) => {
+    if (cmd === 'state') return { app: APP, ...WIN, text: LIST, marks: MARKS }
+    if (cmd === 'describe') return { app: APP, ...WIN, id: String(args.element), role: 'AXRow' }
+    if (cmd === 'act') { steps.push(args.steps); return { ok: true, steps: args.steps.map((s: any) => ({ action: s.action, route: 'ax' })), state: { app: APP, ...WIN, text: LIST, marks: MARKS } } }
+    return {}
+  })
+  try {
+    await mac('mac_ui').run({ app: 'Correo Web' }, w.ctx)
+    const args = { app: 'Correo Web', steps: [{ action: 'click', element: 11 }, { action: 'click', element: 12 }, { action: 'click', element: 11 }, { action: 'scroll', element: 10 }], efecto: 'organizar', para_que: 'Mover' }
+    const action = await mac('mac_actions').describe(args, w.ctx)
+    await mac('mac_actions').run(args, { ...w.ctx, action })
+    assert.deepEqual(steps.flat().map((s) => s.mark), [MARKS[11], MARKS[12], undefined, undefined])
+    assert.ok(steps.flat().every((s) => !('again' in s)))
+  } finally {
+    w.cleanup()
+  }
 })
 
 test('mac_scroll sends the requested direction and page count to the selected application', async () => {

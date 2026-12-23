@@ -1113,7 +1113,7 @@ test('an incomplete or changed post-action observation cannot supply the next ta
   const f = await fixture(t)
   const verified = { panelFollowup: true, pages: ['example.invalid'], nodeCount: 1, text: '[12] Button "Crear" desc="Documento [35]" value="changed"' }
   for (const problem of [{ truncated: true }, { warning: 'busy' }, { windowId: 8 }, { window: 'Otro' },
-    { pages: ['other.invalid'] }, { locked: true }, { nodeCount: 2 }, { unchanged: true }, { uncertain: true }]) {
+    { pages: ['other.invalid'] }, { locked: true }, { nodeCount: 2 }, { text: '[12] Button "Crear" desc="Documento [35]"' }, { uncertain: true }]) {
     f.screen.after = { ...verified, ...problem }
     f.screen.uncertain = 'uncertain' in problem
     const count = f.helper.filter(c => c.cmd === 'act').length

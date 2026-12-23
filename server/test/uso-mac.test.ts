@@ -201,13 +201,14 @@ test('automatic mode: sensitive Mac steps and payments need consent', () => {
 
 test('acting: steps carry the run as session and the agent name; the new state comes back', async () => {
   const { ctx, engine, done } = setup()
+  await tool('mac_ui').run({ app: 'TextEdit' }, ctx)
   const r = await tool('mac_keyboard').run({ app: 'TextEdit', text: 'Hola', combo: 'Return' }, ctx)
   const sent = engine.last('act')
   assert.equal(sent.session, ctx.runId)
   assert.equal(sent.conversationId, ctx.conversationId, 'actions retain exact conversation ownership for the live cursor')
   assert.equal(sent.agent, 'Manos')
   assert.deepEqual(sent.steps.map((s: any) => s.action), ['type', 'key'])
-  assert.match(r.content, /Cambios desde la última lectura/)
+  assert.match(r.content, /Cambios desde la última lectura.*\n~ \[5\] TextField "Nombre" value="Hola"$/)
   assert.equal(r.tainted, true)
   done()
 })

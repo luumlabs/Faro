@@ -193,7 +193,7 @@ enum Apps {
     static func resolve(_ query: String?, allowPrefix: Bool = true) throws -> NSRunningApplication {
         if let q = query?.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty {
             guard let a = find(q, allowPrefix: allowPrefix) else {
-                throw MacCtlError(ErrorCode.appNotFound, "no running app matches '\(q)' (see `macctl apps`; launch it with `macctl open --app`)")
+                throw MacCtlError(ErrorCode.appNotFound, "no running app matches '\(q)' (see `macctl apps`)")
             }
             return a
         }
