@@ -1,5 +1,5 @@
 import { pageGate } from '../tools/page-gate.ts'
-import { decodeEntities, extractArticle, type ArticleDoc, type ArticleFacts, type Block } from './article.ts'
+import { decodeEntities, extractArticle, tagEnd, type ArticleDoc, type ArticleFacts, type Block } from './article.ts'
 import type { Run } from '../../../shared/articles.ts'
 
 export { decodeEntities }
@@ -50,6 +50,18 @@ function dropBlocks(html: string, names: string[]): string {
   return out.join('')
 }
 
+/** The longest `<name … </name>` of a page, or nothing. */
+function longestBlock(html: string, name: string): string {
+  const lower = lowerAscii(html), close = `</${name}>`, last = lower.lastIndexOf(close)
+  let longest = ''
+  for (let lt = lower.indexOf('<' + name); lt !== -1 && lt < last;) {
+    const end = lower.indexOf(close, lt)
+    if (end - lt > longest.length) longest = html.slice(lt, end)
+    lt = lower.indexOf('<' + name, end)
+  }
+  return longest
+}
+
 function dropComments(html: string): string {
   const last = html.lastIndexOf('-->')
   const out: string[] = []
@@ -67,7 +79,8 @@ function dropComments(html: string): string {
 /**
  * Walks the tags of `html` once: the text between them is kept, and `tag` says what stands for each one (and, for a
  * tag that takes more than itself, where to go on from). A tag is «<» followed by a letter, «/», «!» or «?», up to
- * the next «>»; a «<» in running text («3 < 5») is text. After the last «>» nothing is a tag.
+ * the next «>» outside its quotes, or the next one at all when it leaves them open; a «<» in running text («3 < 5»)
+ * is text. After the last «>» nothing is a tag.
  */
 function walkTags(html: string, tag: (lt: number, gt: number, offset: number) => { text: string; next?: number }): string {
   const out: string[] = []
@@ -83,10 +96,11 @@ function walkTags(html: string, tag: (lt: number, gt: number, offset: number) =>
       continue
     }
     offset += lt - at
-    const r = tag(lt, gt, offset)
+    const quoted = tagEnd(html, lt), end = quoted === -1 ? gt : quoted
+    const r = tag(lt, end, offset)
     out.push(html.slice(at, lt), r.text)
     offset += r.text.length
-    from = at = r.next ?? gt + 1
+    from = at = r.next ?? end + 1
   }
   out.push(html.slice(at))
   return out.join('')
@@ -143,7 +157,7 @@ export function htmlToText(html: string, base?: string, primary = false): { titl
     }
     if (/^h[1-6]/.test(tag)) return { text: `\n\n${'#'.repeat(Number(tag[1]))} ` }
     if (/^\/h[1-6]$/.test(tag)) return { text: '\n' }
-    if (tag.startsWith('li')) return { text: '\n- ' }
+    if (/^li(?:\s|$)/.test(tag)) return { text: '\n- ' }
     if (/^(br|\/p|\/div|\/tr|\/section|\/article|\/li)/.test(tag)) return { text: '\n' }
     return { text: ' ' }
   })
@@ -159,6 +173,8 @@ function cleanBody(body: string): string {
   return decodeEntities(body)
     .split('\n')
     .map((l) => l.replace(/\s+/g, ' ').trim())
+    // A bullet alone is a picture, or what follows it begins a line of its own.
+    .map((l) => (l === '-' ? '' : l))
     .filter((l, i, arr) => l || (arr[i - 1] ?? '') !== '')
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
@@ -210,7 +226,7 @@ interface ExtractedPage {
 /**
  * Clean Markdown extraction for research: tries Faro's linear-time `extractArticle` first so articles lose menus,
  * sidebars and cookie boilerplate while preserving author, date, headings, quotes, lists and code blocks; falls back
- * to `htmlToText` for non-article pages (directories, catalogs, dashboards, short pages).
+ * to `htmlToText` for the others (forums, directories, catalogs, dashboards, short pages).
  */
 export function extractPageMarkdown(html: string, base: string, mode: 'article' | 'full' = 'article'): ExtractedPage {
   let restricted: true | undefined
@@ -234,5 +250,9 @@ export function extractPageMarkdown(html: string, base: string, mode: 'article' 
       }
     } catch {}
   }
-  return { ...htmlToText(html, base, mode === 'article'), ...(restricted ? { restricted } : {}) }
+  const page = htmlToText(html, base, mode === 'article')
+  // The programs of a page do not run here: one that draws itself with them leaves in here what it holds, or a notice.
+  const still = longestBlock(html, 'noscript')
+  const said = still.length > page.text.length ? htmlToText(still, base, mode === 'article').text : ''
+  return { ...page, ...(said.length > page.text.length ? { text: said } : {}), ...(restricted ? { restricted } : {}) }
 }

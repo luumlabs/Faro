@@ -409,7 +409,7 @@ interface Walked {
 }
 
 /** The quotation-aware end of the tag opened at `lt` (its «>» outside an attribute's quotes) within `limit`; -1 when it does not end there. */
-function tagEnd(html: string, lt: number, limit: number): number {
+export function tagEnd(html: string, lt: number, limit = 65_536): number {
   const end = Math.min(html.length, lt + limit)
   let i = lt + 1
   while (i < end) {
@@ -433,8 +433,6 @@ function tagEnd(html: string, lt: number, limit: number): number {
   }
   return -1
 }
-
-const TAG_LIMIT = 65_536
 
 function walk(html: string, pageBase: string): Walked {
   let base = pageBase
@@ -611,7 +609,7 @@ function walk(html: string, pageBase: string): Walked {
       continue
     }
     if (++tags > ARTICLE.tags) break
-    let gt = tagEnd(html, lt, TAG_LIMIT)
+    let gt = tagEnd(html, lt)
     if (gt === -1) {
       if (rawGt !== -1 && rawGt <= lt) rawGt = html.indexOf('>', lt + 1)
       gt = rawGt
@@ -1119,7 +1117,9 @@ export function extractArticle(html: string, base: string, now = Date.now()): { 
     }
   }
   const paywalled = ld?.free === false
-  const readable = !!chosen && selected !== 'listing' && !product && !(paywalled && weight.chars < 1500)
+  // A page that says it is a conversation: its first message, however long, is not the whole of it.
+  const talk = ld?.type !== 'article' && /DiscussionForumPosting|QAPage/.test(html)
+  const readable = !!chosen && selected !== 'listing' && !product && !talk && !(paywalled && weight.chars < 1500)
   // Not readable: the page's words all the same (a quote is still looked for in them), never shown as an article.
   const kept = chosen ?? w.blocks
 
