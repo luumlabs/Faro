@@ -174,6 +174,28 @@ test('of an element used twice in a batch, only the first time is held to what w
   }
 })
 
+test('a click on a point goes with the mark of what was judged there: what another step put in its place is told, not pressed', async () => {
+  const w = makeWorld()
+  const steps: any[][] = []
+  const shot = { origin: { x: 100, y: 50 }, scale: 1, scaleY: 1, width: 400, height: 300, windowId: 700, frame: { x: 100, y: 50, w: 400, h: 300 } }
+  fakeEngine((cmd, args) => {
+    if (cmd === 'state') return { app: APP, ...WIN, text: LIST, marks: MARKS, screenshot: shot }
+    if (cmd === 'describe') return args.x === undefined ? { app: APP } : { app: APP, ...WIN, role: 'AXButton', title: args.x < 200 ? 'Siguiente' : 'Atrás', mark: args.x < 200 ? '/AXButton/1/s' : '/AXButton/1/t' }
+    if (cmd === 'act') {
+      steps.push(args.steps)
+      throw new EngineError('what is at that point is not what was read any more', 'ref_changed', 1, undefined, { now: 'Suscribirme' })
+    }
+    return {}
+  })
+  try {
+    await mac('mac_ui').run({ app: 'Correo Web', screenshot: true }, w.ctx)
+    const args = { app: 'Correo Web', steps: [{ action: 'click', x: 10, y: 10 }, { action: 'click', x: 200, y: 10, mark: 'suya' }], efecto: 'navegar', para_que: 'Pasar la página' }
+    const action = await mac('mac_actions').describe(args, w.ctx)
+    await assert.rejects(async () => mac('mac_actions').run(args, { ...w.ctx, action }), /En ese punto ya no está lo que había: ahora ahí está «Suscribirme»\. Ese paso no se hizo/)
+    assert.deepEqual(steps.flat().map((s) => s.mark), ['/AXButton/1/s', '/AXButton/1/t'], 'never one the agent wrote')
+  } finally { w.cleanup() }
+})
+
 test('mac_scroll sends the requested direction and page count to the selected application', async () => {
   const w = makeWorld()
   const seen: Record<string, any>[] = []

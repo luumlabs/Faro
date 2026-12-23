@@ -961,7 +961,7 @@ export function explain(e: unknown, db?: SettingsDb, auto = false): Error {
       return say(`Ese elemento ya no está (la interfaz cambió): ese paso no se hizo. Vuelve a leer la app con mac_ui y usa los números nuevos.${
         e.info?.twin ? ` En la misma ventana hay ahora uno igual (mismo tipo y nombre), el [${e.info.twin}], en un estado que no has leído.` : e.info?.twins ? ` En la misma ventana hay ahora ${e.info.twins} iguales.` : ''}`)
     case 'ref_changed':
-      return say(`[${e.info?.element}] ya no es lo que leíste${e.info?.now ? `: ahora ahí está «${e.info.now}»` : ''}. Ese paso no se hizo. Si es lo que buscas, repite el paso; si no, vuelve a leer la app con mac_ui.`)
+      return say(`${Number.isInteger(e.info?.element) ? `[${e.info!.element}] ya no es lo que leíste` : 'En ese punto ya no está lo que había'}${e.info?.now ? `: ahora ahí está «${e.info.now}»` : ''}. Ese paso no se hizo. Si es lo que buscas, repite el paso; si no, vuelve a leer la app con mac_ui.`)
     case 'app_not_found':
       return say(`No encuentro esa app: ${e.message}`)
     case 'invalid_argument':
@@ -1366,8 +1366,7 @@ async function callIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Reco
       } catch (err) {
         if (err instanceof EngineError && err.code === 'ref_changed' && err.info) {
           const element = Number(cmd === 'act' ? (args.steps as Step[])[err.step ?? 0]?.element : args.element)
-          toldChanged(ctx.conversationId, app, element)
-          err.info.element = element
+          if (Number.isInteger(element)) toldChanged(ctx.conversationId, app, err.info.element = element)
           // The words of a password manager's page, or of her messages, only in a reading: it hides them, or keeps the codes in them.
           if (onVault(err.info.pages) || herChannel(err.info)) delete err.info.now
         }
@@ -1786,6 +1785,8 @@ export interface Step {
   y?: number
   /** Set by Faro, never by the model: the window x/y were read from, as it was (toScreen). */
   pictured?: Pictured
+  /** Set by Faro, never by the model: what the control said when it was read, or judged at x/y (withMarks, judge). */
+  mark?: string
   /** Set by Faro: an earlier step of the batch used this element already (withMarks). */
   again?: boolean
   from_x?: number
@@ -1837,6 +1838,7 @@ export function prepareStep(ctx: ToolContext, app: string | undefined, raw: Step
   delete s.secret
   delete s.pageOrigin
   delete s.pictured
+  delete s.mark
   delete s.again
   if (!STEP_ACTIONS.includes(s.action)) throw new ToolError(`Paso desconocido «${raw.action}». Usa: ${STEP_ACTIONS.join(', ')}.`)
   if (s.action === 'secondary') nameAction(s)
@@ -1878,6 +1880,8 @@ interface Described {
   placeholder?: string
   secure?: boolean
   line?: string
+  /** Of what is at a point: the mark its press carries (native/macctl ControlMark). */
+  mark?: string
   /** The element's actions as the helper reads them out: «Press» for AXPress, an app's own action by its name. */
   actions?: string[]
   /** The app is one of her real browsers (the helper's list: native/macctl MacCtlCore/WebPage.swift). */
@@ -2194,6 +2198,7 @@ export async function judge(ctx: ToolContext, tool: string, appIn: string | unde
         ...(d?.subrole ? { subrole: d.subrole } : {}),
         ...(d?.webContent ? { webContent: true } : {}),
         ...(offered ? { actions: offered } : {}),
+        ...(d?.mark ? { mark: d.mark } : {}),
         action: s.action,
         stepIndex,
       })
@@ -2325,8 +2330,10 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
   // Without `app`, the app the step was judged on (and approved for), not whatever is in front now.
   const target = app || ctx.action?.app
   const prepared: Step[] = []
-  for (const s of steps) {
+  for (const [i, s] of steps.entries()) {
     const p = prepareStep(ctx, app, s)
+    const judged = ctx.action?.macTargets?.find((t) => t.stepIndex === i)
+    if (judged?.mark) p.mark = judged.mark
     if (typesText(p) && (opts.secret || (auto && personGave(ctx, p.text ?? p.value)) || (await codeStep(ctx, target, p)))) p.secret = true
     if (opts.pageOrigin && (p.secret || opts.code)) p.pageOrigin = opts.pageOrigin
     p.again = p.element !== undefined && prepared.some((before) => before.element === p.element)

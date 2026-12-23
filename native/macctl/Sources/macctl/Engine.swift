@@ -395,8 +395,7 @@ enum Engine {
         try Guard.requireInteractiveSession()
         let c = try await context(a.string("app"), action: "read", launch: false)
         try hold(c, a)
-        var el = try element(c, a)
-        if el == nil, let p = a.point() { el = hit(c, at: p, in: try pictured(c, a)) }
+        let el = try target(c, a)
         var o = JSONObject()
         o.set("app", Apps.info(c.app))
         if let f = focused(c) {
@@ -438,6 +437,8 @@ enum Engine {
         }
         o.set("actions", .array(n.actions.map { .string(StateText.compactRole($0)) }))
         o.set("line", .string(StateText.line(n)))
+        // A point has no number whose reading could be held to: what is there now goes back with the step that presses it.
+        if a.int("element") == nil { o.setIfPresent("mark", ControlMark(look(el), in: "")?.written) }
         return o.json
     }
 
@@ -548,18 +549,30 @@ enum Engine {
         return el
     }
 
-    /// An element is acted on only while it says what it did when it was read (`mark`, with the step).
-    static func hold(_ c: Ctx, _ step: Req) throws {
-        guard let mark = step.string("mark").flatMap(ControlMark.init), let el = try element(c, step) else { return }
-        let now = ControlLook(el, visits: 60) { el in
+    /// What a step is on: its element, or what the window it was read from has at its point.
+    private static func target(_ c: Ctx, _ step: Req) throws -> AXUIElement? {
+        if let el = try element(c, step) { return el }
+        return try step.point().flatMap { hit(c, at: $0, in: try pictured(c, step)) }
+    }
+
+    private static func look(_ el: AXUIElement) -> ControlLook {
+        ControlLook(el, visits: 60) { el in
             let f = AXH.fetch(el, ref: "", withActions: false)
             return (f.node, f.children)
         }
-        guard !mark.holds(now) else { return }
+    }
+
+    /// A control is acted on only while it says what it did when it was read, or judged at its point (`mark`, with the step).
+    static func hold(_ c: Ctx, _ step: Req) throws {
+        guard let mark = step.string("mark").flatMap(ControlMark.init) else { return }
+        let el = try target(c, step), now = el.map(look)
+        if let now, mark.holds(now) { return }
         var info = JSONObject()
-        info.set("now", .string(now.line))
-        if WebPage.isBrowser(c.app.bundleIdentifier) { info.set("pages", .array(Pages.places(Pages.around(el) ?? []).map { .string($0) })) }
-        throw MacCtlError(ErrorCode.refChanged, "element \(step.int("element") ?? 0) is not what was read any more; nothing was done", info: info.json)
+        if let el, let now {
+            info.set("now", .string(now.line))
+            if WebPage.isBrowser(c.app.bundleIdentifier) { info.set("pages", .array(Pages.places(Pages.around(el) ?? []).map { .string($0) })) }
+        }
+        throw MacCtlError(ErrorCode.refChanged, "\(step.int("element").map { "element \($0)" } ?? "what is at that point") is not what was read any more; nothing was done", info: info.json)
     }
 
     /// The controls that say, in the same window, what one that is gone said: one alone is named (`twin`), of several,
