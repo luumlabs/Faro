@@ -384,6 +384,21 @@ test('the next look is told since when a connector or a site could not be seen',
   assert.equal(unseenNote(app), '')
 })
 
+test('a connector its looks read is told when it stays down, unless it already asks for her sign-in', async (t) => {
+  const { app, go, notices } = setup(t)
+  const server = { id: 'srv1', name: 'Correo del trabajo', enabled: true, state: 'ready', error: null as string | null }
+  t.mock.method(app.mcp, 'servers', () => [server] as any)
+  app.db.setSetting('vigia.enabled', true)
+  looked(app.db, 'connector:srv1', { ok: true })
+  Object.assign(server, { state: 'needs_sign_in', error: 'Falta iniciar sesión' })
+  await go(11 * HOUR, 10 * MINUTE)
+  assert.deepEqual(notices(), [])
+  await go(11 * HOUR, 10 * MINUTE)
+  Object.assign(server, { state: 'error', error: 'ECONNREFUSED' })
+  await go(HOUR, 10 * MINUTE)
+  assert.deepEqual(notices().map(({ title, body }) => [title, body.replace(/a las? [\d:]+/, 'a las X')]), [['No puedo mirar Correo del trabajo', 'No responde desde ayer a las X. Te digo cuando pueda otra vez.']])
+})
+
 test('what she switched off is not looked at', async (t) => {
   const { app, go, inbox, mail } = withMail(t)
   for (const [key, value] of [['capabilities.disabled', ['mail']], ['proactivity', 'observe']] as const) {

@@ -316,7 +316,8 @@ export function tellBlind(app: App, at = new Date()): void {
 
 /**
  * A source as her notices name it, and who it is that does not answer where that name does not say it. Nothing for one
- * she does not count on: a watch Faro set for itself (it is in the health board), or what never could be looked at.
+ * she does not count on: a watch Faro set for itself (it is in the health board), a site one of its runs opened, or
+ * what never could be looked at.
  */
 function forHer(app: App, s: Pick<Source, 'id' | 'okAt'>): { name: string; who?: string; tainted?: boolean } | undefined {
   const [kind, ref = ''] = s.id.split(':')
@@ -328,6 +329,11 @@ function forHer(app: App, s: Pick<Source, 'id' | 'okAt'>): { name: string; who?:
   if (!s.okAt) return undefined
   if (kind === 'mail') return { name: say('notices.tuCorreo'), who: 'Mail' }
   if (kind === 'calendar') return { name: say('notices.tuCalendario'), who: say('sources.calendarApp') }
+  if (kind === 'connector') {
+    const server = app.mcp.servers().find((x) => x.id === ref)
+    // One that waits for her sign-in has its own notice (connectorNeedsSignIn).
+    return server && server.state !== 'needs_sign_in' ? { name: server.name } : undefined
+  }
   const agent = kind === 'model' ? app.agents.list().find((a) => a.id === ref) : undefined
   return agent && { name: agent.role === 'main' ? say('notices.loQueVigilo') : say('notices.loQueVigila', { name: agent.name }), who: providerById(agent.provider)?.label }
 }
