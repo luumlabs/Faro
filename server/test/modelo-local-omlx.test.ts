@@ -196,7 +196,8 @@ test('the saved level follows the same local model through helpers, short JSON b
   }
   const helper = { cacheKey: 'faro-reading', agentId: main.id, auxiliaryRead: true, json: true, maxTokens: 640 } as const
   assert.deepEqual(await issue(helper), ['xhigh', 'normal', 8192])
-  assert.deepEqual(await issue({ cacheKey: 'faro-sessions', auxiliaryRead: true, maxTokens: 128 }), ['xhigh', 'normal', 8192])
+  assert.deepEqual(await issue({ auxiliaryRead: true, maxTokens: 128 }), ['xhigh', 'normal', 8192])
+  assert.deepEqual(await issue({ patient: true, maxTokens: 128 }), ['xhigh', 'background', 8192])
   assert.deepEqual(await issue({ background: true, alone: true, maxTokens: 1200 }), ['xhigh', 'background', 8192])
   assert.deepEqual(await issue({ ...helper, model: 'qwen4-separate', reasoning: 'off' }), ['off', 'normal', 640])
   assert.deepEqual(await issue({ ...helper, agentId: 'missing', reasoning: 'off' }), ['off', 'normal', 640])

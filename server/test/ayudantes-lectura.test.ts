@@ -4,7 +4,6 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { PROVIDERS } from '../src/providers/catalog.ts'
 import type { ChatMessage, ChatRequest, StreamEvent } from '../src/providers/types.ts'
 import { readingSections } from '../src/tools/read-sections.ts'
-import { LocalReadQueue } from '../src/providers/local-read-queue.ts'
 import { cleanupVisualApps, visualApp } from './support/visual-app.ts'
 
 afterEach(cleanupVisualApps)
@@ -60,26 +59,6 @@ test('the chat reads only its supplied sections through the effective model, in 
   }
   const charged = app.db.get<{n:number}>("SELECT count(*) AS n FROM model_spend WHERE state='settled' AND provider=? AND agent_id=? AND output=3", 'deepseek', agent.id)
   assert((charged?.n ?? 0) >= helpers.length + parents.length)
-})
-
-test('local readers await a busy model and yield to pending normal requests', async () => {
-  const queue = new LocalReadQueue(), events: string[] = []
-  const first = await queue.acquire(false)
-  const a = queue.acquire(true).then(release => { events.push('reader one'); return release })
-  const controller = new AbortController()
-  const canceled = queue.acquire(true, controller.signal)
-  const b = queue.acquire(true).then(release => { events.push('reader two'); return release })
-  controller.abort()
-  await assert.rejects(canceled, { name: 'AbortError' })
-  const other = await queue.acquire(false); other()
-  assert.equal(events.length, 0)
-  first()
-  const releaseA = await a
-  const foreground = queue.acquire(false).then(release => { events.push('foreground'); return release })
-  releaseA()
-  const releaseForeground = await foreground; releaseForeground()
-  const releaseB = await b; releaseB()
-  assert.deepEqual(events, ['reader one','foreground','reader two'])
 })
 
 test('stop in an incognito chat cancels the running local reader and its queued peers', async t => {

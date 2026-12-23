@@ -101,9 +101,9 @@ export function resolveEffort(provider: string, model: string, wanted: ModelEffo
     // What these two serve is known only by their list. While it cannot be read, the level chosen from it stands.
     return !info && (provider === 'openrouter' || provider === 'venice') && wanted !== 'auto' ? wanted : 'off'
   }
-  // Only Auto trades reasoning for latency in the background. Explicit Off is a choice too.
+  // Only Auto thinks less in the background, and only where thinking is paid for. Explicit Off is a choice too.
   const defaultLevel = info?.reasoningDefault && levels.includes(info.reasoningDefault) ? info.reasoningDefault : levels.includes('medium') ? 'medium' : levels.includes('high') ? 'high' : levels[0]!
-  if (wanted === 'auto') return background && levels.includes('low') ? 'low' : defaultLevel
+  if (wanted === 'auto') return background && provider !== 'local' && levels.includes('low') ? 'low' : defaultLevel
   if (levels.includes(wanted)) return wanted
   if (provider === 'local' && wanted !== 'off') {
     // A level saved for another model should still request thinking when supported.

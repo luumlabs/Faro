@@ -1,6 +1,6 @@
 import { recordTurn, finishReason } from '../services/turn-signals.ts'
 import { ReadingPressure } from './reading-pressure.ts'
-import { LocalReadQueue } from './local-read-queue.ts'
+import { LocalTurns, standingOf } from './local-turns.ts'
 import { isOnThisComputer } from '../services/side-providers.ts'
 import type { Db } from '../db.ts'
 import type { SecretStore } from '../secrets.ts'
@@ -52,7 +52,8 @@ const connectionChanged = () => new UserError(say('service.connectionChanged'), 
 
 /** Provider configuration lives in SQLite; API keys live only in the Keychain. */
 export class ProviderService {
-  private readonly localReads = new LocalReadQueue()
+  /** One per engine: her memory's model may run on another machine than her chat's. */
+  private readonly localTurns = new Map<string, LocalTurns>()
   private readonly readingPressure = new ReadingPressure()
 
   /** Consult only a catalog we already fetched. Local endpoints without
@@ -457,17 +458,19 @@ export class ProviderService {
     const info = await (req.signal ? untilAborted(about, req.signal) : about)
     const sameEndpoint = p.id !== 'local' || this.status(p).baseUrl === cfg.baseUrl
     const splash = p.id === 'local' && sameEndpoint && info?.localEngine === 'splash'
-    const release = local && !splash ? await this.localReads.acquire(!!req.auxiliaryRead, req.signal) : undefined
-    try {
-      req.signal?.throwIfAborted()
-      // Readers serve an active conversation. Putting them below routine traffic
-      // can starve them for minutes, even when another generation slot is free.
-      const splashPriority = !splash ? undefined : req.interactive ? 'foreground'
-        : req.auxiliaryRead ? 'normal' : req.background || req.alone ? 'background' : undefined
-      yield* this.metered(p, { ...req, splashPriority }, cfg, sameEndpoint ? info : undefined)
-    } finally {
-      release?.()
+    const standing = standingOf(req)
+    // Readers serve an active conversation. Putting them below routine traffic
+    // can starve them for minutes, even when another generation slot is free.
+    const splashPriority = !splash ? undefined : req.interactive ? 'foreground'
+      : standing === 'reading' ? 'normal' : standing === 'hers' ? undefined : 'background'
+    const send = (signal?: AbortSignal) => {
+      const limit = req.withinMs ? AbortSignal.timeout(req.withinMs) : undefined
+      return this.metered(p, { ...req, signal: signal && limit ? AbortSignal.any([signal, limit]) : signal ?? limit, splashPriority }, cfg, sameEndpoint ? info : undefined)
     }
+    if (!local || splash) return yield* send(req.signal)
+    const engine = cfg.baseUrl ?? ''
+    if (!this.localTurns.has(engine)) this.localTurns.set(engine, new LocalTurns())
+    yield* this.localTurns.get(engine)!.run(standing, req.signal, send)
   }
 
   /** Eligibility only: producers can pause before claiming an attempt. No credential is read. */
@@ -476,14 +479,14 @@ export class ProviderService {
   }
 
   /** A local model is shared by chat, side requests and background work. Apply its current
-   * selection after queueing, except to what asks for no reasoning: a title, a summary. Memory and
-   * session reviews have their own accounting keys, so never change their budget owner here. */
+   * selection after queueing, except to what asks for no reasoning: a title, a summary. Memory has
+   * its own accounting key, so its budget owner never changes here. */
   private localRequest(req: ChatRequest, info: ModelInfo | undefined, agentId: string | undefined): ChatRequest {
     const levels = supportedEfforts('local', req.model, info)
     type Choice = { model: string; reasoning: ModelEffort | 'auto' }
     const owner = agentId
       ? this.db.get<Choice>("SELECT model, reasoning FROM agents WHERE id = ? AND provider = 'local' AND archived = 0", agentId)
-      : req.cacheKey === 'memory' || req.cacheKey === 'faro-sessions'
+      : req.cacheKey === 'memory'
         ? this.db.get<Choice>("SELECT model, reasoning FROM agents WHERE role = 'main' AND provider = 'local' AND archived = 0")
         : undefined
     const same = owner && (owner.model === req.model || owner.model === info?.id || info?.aliases?.includes(owner.model))

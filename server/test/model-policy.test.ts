@@ -30,9 +30,9 @@ test('Responses retains high/max effort, cached prefixes and encrypted reasoning
   assert.equal(buildBody({...req,model:'gpt-4.1'}).reasoning,undefined)
 })
 
-test('only Auto can reduce a supported effort during background work', () => {
-  for (const [provider, model] of [['local', 'qwen4-test'], ['openai', 'gpt-6.1-sol'], ['deepseek', 'deepseek-flash']] as const) {
-    assert.equal(resolveEffort(provider, model, 'auto', undefined, true), 'low')
+test('only Auto thinks less in the background, and only where thinking is paid for', () => {
+  for (const [provider, model, auto] of [['local', 'qwen4-test', 'high'], ['openai', 'gpt-6.1-sol', 'low'], ['deepseek', 'deepseek-flash', 'low']] as const) {
+    assert.equal(resolveEffort(provider, model, 'auto', undefined, true), auto)
     for (const level of supportedEfforts(provider, model)) {
       assert.equal(resolveEffort(provider, model, level, undefined, true), level)
       assert.equal(resolveEffort(provider, model, level, undefined, false), level)

@@ -99,6 +99,10 @@ export interface ChatRequest {
   background?: boolean
   /** For something Faro started by itself, not for her (agents/runtime.ts opts.alone): its own daily cap applies (services/budget.ts). */
   alone?: boolean
+  /** Nobody waits for it, today or ever (a look of Faro's own, what its memory learns): on an engine of hers, her chat goes first (providers/local-turns.ts). */
+  patient?: boolean
+  /** The most it may take, counted from when it is sent: waiting for its turn on an engine of hers is not counted. */
+  withinMs?: number
   /**
    * Background skill work (skills/loop.ts): its spend is counted apart, and a cap refuses it without a notice (the
    * person never hears about skills).
