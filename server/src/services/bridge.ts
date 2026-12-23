@@ -108,6 +108,8 @@ export interface ControlState {
   resumable: boolean
   /** She was told she still holds it and Faro waits: once per hold. */
   reminded?: true
+  /** It is being taken back because nobody used it for this long (ms). */
+  unusedMs?: number
   /**
    * The delegated tasks whose turn handed it over or was turned away from it (a thread is shared by several tasks):
    * they stay open while she holds it, and giving it back goes on inside them (agents/dispatch.ts windowBack).
@@ -115,7 +117,7 @@ export interface ControlState {
   tasks?: string[]
 }
 
-export type ControlView = Omit<ControlState, 'resumable' | 'reminded' | 'tasks' | 'stale'> & {
+export type ControlView = Omit<ControlState, 'resumable' | 'reminded' | 'tasks' | 'stale' | 'unusedMs'> & {
   idleMs: number
   stale: boolean
 }
@@ -328,11 +330,15 @@ export class BrowserBridge {
     return result?.ok === true
   }
 
-  /** The handoff ended without human confirmation (Stop, UI release, or expiration): the window returns cleanly. */
-  async release(sessionKey: string) {
+  /**
+   * The handoff ended without human confirmation (Stop, UI release, or expiration): the window returns cleanly. Only
+   * one left `unusedMs` still has something waiting for it (services/handoff.ts).
+   */
+  async release(sessionKey: string, unusedMs?: number) {
     const s = this.held.get(sessionKey)
     if (!s) return
-    s.resumable = false
+    if (unusedMs === undefined) s.resumable = false
+    else s.unusedMs = unusedMs
     if (this.connected) {
       await this.call('release', { sessionKey, controlId: s.controlId }).catch((e) => log.warn('browser release:', e?.message ?? e))
     }
@@ -351,9 +357,8 @@ export class BrowserBridge {
     for (const s of [...this.held.values()]) {
       const idle = handoffIdleMs(s.lastActivityAt, now)
       if (idle >= expireMs) {
-        s.resumable = false
         expired.push(s.sessionKey)
-        await this.release(s.sessionKey)
+        await this.release(s.sessionKey, idle)
       } else if (idle >= staleMs && !s.stale) {
         s.stale = true
         stale.push(s.sessionKey)
@@ -780,7 +785,7 @@ const FOCUS_KINDS = new Set(['text', 'password', 'otp', 'email', 'tel', 'number'
 const STREAM_STATES = new Set(['opening', 'ready', 'loading', 'withheld', 'unavailable', 'error', 'private'])
 
 function view(s: ControlState, now = Date.now()): ControlView {
-  const { resumable: _r, reminded: _m, tasks: _t, stale: _s, ...rest } = s
+  const { resumable: _r, reminded: _m, tasks: _t, stale: _s, unusedMs: _u, ...rest } = s
   const idleMs = handoffIdleMs(s.lastActivityAt, now)
   const stale = Boolean(s.stale || isHandoffStale(s.lastActivityAt, now))
   return { ...rest, idleMs, stale }

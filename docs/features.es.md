@@ -233,9 +233,11 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   de YouTube siguen con Agent Reach. [Destinos y opciones de privacidad](privacy.es.md).
 - **Pasar el control.** Cuando coges el navegador o la Mac, o Faro te los pasa (un CAPTCHA, un código), un control que
   olvidas no se queda para siempre. Una franja con *Devolver control* se ve mientras lo tienes, y a los 10 minutos sin
-  actividad dice que llevas un rato con él. Un control del navegador que nadie tocó en 30 minutos se devuelve solo; el
-  de la Mac, a los 15 minutos sin actividad y cuando llevas un minuto sin tocar el teclado ni el ratón (nunca mientras
-  puedas estar usándola). Ninguno dice que el encargo está hecho. Un control retenido en un chat no paraliza los demás.
+  actividad dice que llevas un rato con él. Un control del navegador que nadie tocó en 30 minutos se devuelve solo: si
+  Faro te lo había pasado, te avisa, lo deja dicho en el chat para retomarlo con un «sigue» y continúa con lo que no
+  dependa de esa página. El de la Mac se devuelve a los 15 minutos sin actividad y cuando llevas un minuto sin tocar el
+  teclado ni el ratón (nunca mientras puedas estar usándola). Ninguno dice que el encargo está hecho. Un control retenido
+  en un chat no paraliza los demás.
 
 ## Voz, imágenes, plugins y conexiones
 
