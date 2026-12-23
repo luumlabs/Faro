@@ -12,8 +12,9 @@ public enum LiveFrameImage {
         public let mime: String
     }
 
-    /// JPEG quality of a live frame (0...1).
-    public static let jpegQuality = 0.65
+    /// JPEG quality of a live frame (0...1): with the pixels it has, words read better in many at this than in fewer at
+    /// a higher one, for the same weight.
+    public static let jpegQuality = 0.5
 
     /// The picture as a JPEG, or as a PNG where a JPEG cannot be made. JPEG has no transparency: a window's rounded
     /// corners and soft edges are drawn over white first, so they do not turn out black. Nil when neither encodes.

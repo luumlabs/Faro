@@ -41,7 +41,7 @@ function load() {
   const dependencies: Record<string, unknown> = {
     '../../../shared/task-progress.ts': taskProgress,
     '../api/store.ts': { useStore: (f: any) => f({ approvals: [], runStarts: { c: SINCE }, taskProgress: { c: progress }, control: {}, macHeld: null, conn: online ? 'online' : 'offline', settings: { paused }, syncing, host }) },
-    '../api/live-preview.ts': { turnSurface: () => undefined },
+    '../api/live-preview.ts': { turnSurface: () => undefined, windowShown: () => false },
     '../components/chat/live.ts': { takenSurface: () => undefined, turnLive: () => undefined },
     '../components/chat/turn.ts': { heardDone: () => '', noteLine: (s: string) => s },
     '../components/chat/work.ts': work,

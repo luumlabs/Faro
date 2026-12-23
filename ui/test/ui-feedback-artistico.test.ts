@@ -285,7 +285,7 @@ test('work.ts and WorkLine render live TaskProgress, retry count, and expandable
   const { WorkLine } = load('chat/WorkLine.tsx', {
     react,
     '../api/store.ts': { useStore: (f: any) => f(state) },
-    '../api/live-preview.ts': { turnSurface: () => undefined },
+    '../api/live-preview.ts': { turnSurface: () => undefined, windowShown: () => false },
     '../components/chat/live.ts': { takenSurface: () => undefined, turnLive: () => undefined },
     '../components/chat/turn.ts': { heardDone: () => '', noteLine: (s: string) => s },
     '../components/chat/work.ts': {

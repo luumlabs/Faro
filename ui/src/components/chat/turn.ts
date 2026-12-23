@@ -312,6 +312,8 @@ export const HER_INPUT_MS = 300
 
 /** The most the page keeps a place for at the end while Faro works: a few lines (words that folded into a note). */
 export const HOLD_MAX = 120
+/** What takes or leaves this much of the page in one frame did it in one go; less, and it is opening or folding by itself. */
+export const AT_ONCE = 16
 /** How long the page is let settle after something big folded: longer than the fold and the tail closing take. */
 export const LOOSE_MS = 1200
 
@@ -321,7 +323,8 @@ export const LOOSE_MS = 1200
  *  - At work, a few lines that folded keep their place (`tail` holds it, no movement): the next words fill it.
  *  - Anything else that folded is not kept a place for: what she folded herself or a picture that went away
  *    (`loose`), more than a few lines (a card answered, a list of steps), or anything once the work is over. The
- *    tail takes the difference for this frame, so nothing jumps, and then closes (`close`): the page comes down.
+ *    tail takes the difference for this frame, so nothing jumps, and then closes (`close`): the page comes down. What
+ *    folds little by little is already coming down: the tail takes nothing of it, and closes if it was not.
  *  - Nothing folded: `tail` undefined, the tail is left as it is (it may be closing).
  */
 export function keepsPlace({ floor, natural, working, loose }: { floor: number; natural: number; working: boolean; loose: boolean }): { floor: number; tail?: number; close: boolean } {
@@ -330,6 +333,6 @@ export function keepsPlace({ floor, natural, working, loose }: { floor: number; 
     const kept = Math.max(floor, natural)
     return { floor: kept, tail: kept - natural, close: false }
   }
-  if (folded > 0) return { floor: natural, tail: folded, close: true }
-  return { floor: natural, close: false }
+  if (folded >= AT_ONCE) return { floor: natural, tail: folded, close: true }
+  return { floor: natural, close: folded > 0 }
 }

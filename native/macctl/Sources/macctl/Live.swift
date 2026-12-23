@@ -106,7 +106,7 @@ enum Live {
             image = try await lockedImage(window)
             captureSource = "cua"
         } else {
-            do { image = try await Screenshot.image(of: window, maxWidth: 1280, pixelScale: 1); captureSource = "sck" }
+            do { image = try await Screenshot.image(of: window, maxWidth: 1600, live: true); captureSource = "sck" }
             catch {
                 guard Guard.refresh() else { throw error }
                 if lane != nil { throw MacCtlError(ErrorCode.captureRaced, "The Mac locked during capture") }
@@ -130,7 +130,7 @@ enum Live {
         if frames.count >= 32 { frames.removeValue(forKey: frames.min(by: { $0.value.at < $1.value.at })!.key) }
         // A picture begun before the Mac was taken, given back or locked can be shown; her input cannot name it.
         if locked { forgetFrames() } else if lane == nil || lane == framesEpoch { frames[frame.id] = frame }
-        return ["frameId": .string(frame.id), "data": .string(encoded.data.base64EncodedString()), "mime": .string(encoded.mime), "width": .int(image.width), "height": .int(image.height), "app": .string(name), "title": .string(window.title ?? name), "pid": .int(Int(pid)), "windowId": .int(Int(window.id)), "holder": .string(Session.personHasControl ? "person" : "agent"), "locked": .bool(locked), "captureSource": .string(captureSource), "cursor": locked ? .null : Overlay.liveCursor(pid: pid, window: window.id, bounds: window.bounds, conversation: conversation)]
+        return ["frameId": .string(frame.id), "data": .string(encoded.data.base64EncodedString()), "mime": .string(encoded.mime), "width": .int(image.width), "height": .int(image.height), "points": .int(Int(window.bounds.width)), "app": .string(name), "title": .string(window.title ?? name), "pid": .int(Int(pid)), "windowId": .int(Int(window.id)), "holder": .string(Session.personHasControl ? "person" : "agent"), "locked": .bool(locked), "captureSource": .string(captureSource), "cursor": locked ? .null : Overlay.liveCursor(pid: pid, window: window.id, bounds: window.bounds, conversation: conversation)]
     }
 
     private static func lockedImage(_ window: CGWindowInfo) async throws -> CGImage {

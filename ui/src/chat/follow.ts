@@ -1,6 +1,6 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { platform } from '../api/platform.ts'
-import { followsEnd, HER_INPUT_MS, keepsPlace, LOOSE_MS } from '../components/chat/turn.ts'
+import { AT_ONCE, followsEnd, HER_INPUT_MS, keepsPlace, LOOSE_MS } from '../components/chat/turn.ts'
 import { rowsInSight } from './place.ts'
 
 /*
@@ -10,6 +10,8 @@ import { rowsInSight } from './place.ts'
  *  - Following. While she has not scrolled up, the end stays in view: whenever the content or the room for it
  *    changes size (a ResizeObserver sees it before the frame is painted), the scroll goes to the end. Never on a
  *    timer, so words arriving sixty times a second move the page at most once per frame.
+ *  - What comes in at the end (a line, a picture, what she says) glides up into its place: the scroll is at the end in
+ *    the same frame, and the rows come to it from where they were seen.
  *  - Only her input lets go: a wheel, a finger, PageUp/↑/Home, the scroll bar. Content growing or shrinking under
  *    the end is not her.
  *  - The floor. While Faro works and she is at the end, a few lines that fold (words that turned out to be a note
@@ -47,6 +49,8 @@ const REST_MS = 120
 const NEAR_END = 80
 /** How long what cannot stay in its place takes to go to the new one (tokens.css `--fluid`). */
 const GLIDE_MS = 280
+/** And what comes in at the end, a line after another, to push up what was there. */
+const COMES_MS = 360
 /** The phone and the tablet: a page there glides on after the finger leaves it. */
 const touch = platform === 'mobile'
 
@@ -85,12 +89,21 @@ export function useFollowEnd({
   const far = useRef(past)
   far.current = past
   const pinned = useRef<(() => number | undefined) | null>(null)
+  /** The last row there was as the end was last in view: where it stood in it, and how much there was to see. */
+  const last = useRef<{ row: HTMLElement; at: number; natural: number } | undefined>(undefined)
   /** Where on screen the thread begins, as last seen in this conversation. */
   const began = useRef<number | undefined>(undefined)
   /** Her finger is on the page, and when it last moved: WebKit loses the glide, or the place, of a page moved meanwhile. */
   const finger = useRef(false)
   const moved = useRef(0)
   const [atEnd, setAtEnd] = useState(true)
+  /** The rows on their way to where they stand. */
+  const gliding = useRef<Animation | undefined>(undefined)
+  /** How much there is to scroll: gliding, the rows reach further down than they are, and that is not the page. */
+  const depth = useCallback((el: HTMLElement) => {
+    const end = tail.current
+    return end && gliding.current?.playState === 'running' ? end.offsetTop + end.offsetHeight : el.scrollHeight
+  }, [tail])
   const moving = useCallback(() => touch && (finger.current || performance.now() - moved.current < REST_MS), [])
 
   const closing = useRef(0)
@@ -103,7 +116,8 @@ export function useFollowEnd({
       if (end) end.style.height = '0px'
       return
     }
-    const natural = rows.offsetHeight
+    const measured = rows.getBoundingClientRect().height
+    const natural = Math.ceil(measured)
     const setTail = (height: number, slowly: boolean) => {
       if (!end) return
       end.style.transition = slowly ? '' : 'none'
@@ -118,7 +132,7 @@ export function useFollowEnd({
     const glide = () => {
       const left = pushed && pushed - (lastTop.current - from)
       if (Math.abs(left) < 1 || still()) return
-      rows.animate({ translate: [`0 ${-left}px`, '0 0'] }, { duration: GLIDE_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', composite: 'add' })
+      gliding.current = rows.animate({ translate: [`0 ${-left}px`, '0 0'] }, { duration: GLIDE_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', composite: 'add' })
     }
     if (pushed && !stick.current) {
       const off = pinned.current
@@ -135,33 +149,43 @@ export function useFollowEnd({
       // She is reading above: nothing to hold, and where the end is does not matter to her.
       cancelAnimationFrame(closing.current)
       floor.current = natural
+      last.current = undefined
       setTail(0, false)
-      setAtEnd(!far.current && el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END)
+      setAtEnd(!far.current && depth(el) - el.scrollTop - el.clientHeight < NEAR_END)
       return glide()
     }
     const now = performance.now()
     const next = keepsPlace({ floor: floor.current, natural, working: holding.current, loose: now < loose.current })
     floor.current = next.floor
-    if (next.tail !== undefined) {
-      // The tail takes what folded in this frame, so nothing above jumps down…
-      cancelAnimationFrame(closing.current)
-      setTail(next.tail, false)
-      if (next.close) {
-        // …and then closes slowly (the stylesheet's transition), left alone until it has.
-        loose.current = Math.max(loose.current, now + LOOSE_MS)
-        closing.current = requestAnimationFrame(() => setTail(0, true))
-      }
+    // The tail takes what folded in one go, so nothing above jumps down…
+    if (next.tail !== undefined || next.close) cancelAnimationFrame(closing.current)
+    if (next.tail !== undefined) setTail(next.tail, false)
+    if (next.close) {
+      // …and then closes slowly (the stylesheet's transition), left alone until it has.
+      loose.current = Math.max(loose.current, now + LOOSE_MS)
+      closing.current = requestAnimationFrame(() => setTail(0, true))
     }
-    el.scrollTop = el.scrollHeight
+    // A page scrolls by whole pixels, and the rows measure whatever they measure: so that what stands at its end does not
+    // tremble while something over it folds, they end on a whole one.
+    rows.style.marginTop = depth(el) > el.clientHeight ? `${natural - measured}px` : ''
+    el.scrollTop = depth(el) - el.clientHeight
     lastTop.current = el.scrollTop
     glide()
-  }, [scroller, content, tail, moving])
+    const was = last.current
+    const row = ([...rows.children] as HTMLElement[]).findLast((r) => r.classList.contains('row'))
+    last.current = row && { row, at: row.offsetTop - lastTop.current, natural }
+    if (!was?.row.isConnected || still()) return
+    // Rows that come in above leave the last one where it was; and only what came in moves it, not the keyboard.
+    const up = Math.min(was.at - (was.row.offsetTop - lastTop.current), natural - was.natural, el.clientHeight / 2)
+    if (up >= AT_ONCE) gliding.current = rows.animate({ translate: [`0 ${up}px`, '0 0'] }, { duration: COMES_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', composite: 'add' })
+  }, [scroller, content, tail, moving, depth])
   useEffect(() => () => cancelAnimationFrame(closing.current), [])
 
   // Another conversation: at its end, with no floor left from the one before.
   useLayoutEffect(() => {
     stick.current = true
     pinned.current = null
+    last.current = undefined
     began.current = undefined
     floor.current = 0
     setAtEnd(true)
@@ -197,13 +221,13 @@ export function useFollowEnd({
     // The thread scrolls only vertically; snap back if a selection drag on WebKit/Chromium nudges horizontal scroll.
     if (el.scrollLeft !== 0) el.scrollLeft = 0
     const top = el.scrollTop
-    const gap = el.scrollHeight - top - el.clientHeight
+    const gap = depth(el) - top - el.clientHeight
     moved.current = performance.now()
     const next = followsEnd({ stuck: stick.current, gap, top, lastTop: lastTop.current, hers: performance.now() - input.current < HER_INPUT_MS })
     lastTop.current = top
     stick.current = next && !pinned.current && !far.current
     setAtEnd(!far.current && (next || gap < NEAR_END))
-  }, [scroller])
+  }, [scroller, depth])
 
   const herInput = useCallback(() => {
     input.current = performance.now()
@@ -223,11 +247,11 @@ export function useFollowEnd({
         pinned.current = null
         setAtEnd(true)
         if (smooth && !still()) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-        else el.scrollTop = el.scrollHeight
+        else el.scrollTop = depth(el) - el.clientHeight
       },
       endInView: () => {
         const el = scroller.current
-        return !!el && !far.current && el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END
+        return !!el && !far.current && depth(el) - el.scrollTop - el.clientHeight < NEAR_END
       },
       release: () => {
         loose.current = performance.now() + LOOSE_MS
@@ -252,7 +276,7 @@ export function useFollowEnd({
         }
       },
     }),
-    [scroller, settle, moving],
+    [scroller, settle, moving, depth],
   )
   return { atEnd, follow, onScroll, herInput }
 }

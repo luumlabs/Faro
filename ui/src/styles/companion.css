@@ -23,8 +23,6 @@
   align-items: center;
 }
 .onscreen header { gap: 2px; min-height: 36px; flex: none; -webkit-app-region: drag; }
-/* The shared .working row in Logbook has a bottom margin. A spinning beacon must stay centered. */
-.onscreen header > .lighthouse { margin: 0; }
 .onscreen .os-space { flex: 1; }
 .onscreen button, .onscreen select {
   -webkit-app-region: no-drag;

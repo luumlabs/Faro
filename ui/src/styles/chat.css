@@ -631,8 +631,9 @@
 .work {
   /* El alto del primer renglón de la frase: el dibujo y la flecha se centran en él, no en el bloque entero. */
   --work-row: calc(1.0625rem * 1.3);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  /* A column, not a grid: what folds in it takes its gap away with it (a margin of -4px), and a grid would keep it. */
+  display: flex;
+  flex-direction: column;
   gap: 4px;
   min-width: 0;
 }
@@ -659,14 +660,20 @@
   color: var(--ink);
   font: var(--t-small);
   text-align: start;
-  transition: background var(--quick) var(--ease);
+  transition:
+    background var(--quick) var(--ease),
+    min-height var(--calm) var(--ease);
 }
 
-/* Con su navegador o la Mac en vivo debajo, el renglón guarda el sitio de dos renglones de palabras, diga lo que diga
-   (uno o dos): la imagen de debajo no se mueve cuando las palabras cambian. */
-.work[data-live] > .work-line,
-.work[data-live] > .work-static {
-  min-height: calc(44px + var(--work-row));
+/* On the phone the words take now one row, now two. With Faro's window open under them the room of two is kept, and they
+   stand at its foot: the window never moves as they change, and what they say is always right over it. */
+@media (max-width: 720px) {
+  .work:has(> .live-fold:not(.shut):not(.away)) > :is(.work-line, .work-static) {
+    display: grid;
+    grid-template-columns: auto minmax(0, auto) auto;
+    align-content: end;
+    min-height: calc(44px + var(--work-row));
+  }
 }
 
 /* Lo único que hizo fue enseñar algo, y ya está a la vista: la frase se recoge, y con ella su hueco en el turno. */

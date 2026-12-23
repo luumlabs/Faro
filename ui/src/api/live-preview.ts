@@ -16,6 +16,18 @@ export function turnSurface(rows: readonly { step: { name: string }; state: stri
   return last.step.name.startsWith('browser_') ? 'browser' : last.step.name.startsWith('mac_') ? 'computer' : undefined
 }
 
+/** The pictures in it are what Faro took of its own window (shared/visual-payload.ts `shot`). */
+const shows = (visual: unknown) => !!(visual as { charts?: { images?: { shot?: boolean }[] }[] } | undefined)?.charts?.some((c) => c?.images?.some((image) => image?.shot))
+
+/**
+ * Faro has shown how it left it: a picture of its own window, and nothing more done in one since. That picture takes the
+ * live window's place (chat/Window.tsx): the same thing is never seen twice.
+ */
+export function windowShown(rows: readonly { step: { name: string; result?: { visual?: unknown } } }[]): boolean {
+  const last = rows.findLast(({ step }) => shows(step.result?.visual) || (/^(browser|mac)_/.test(step.name) && !NO_WINDOW.has(step.name)))
+  return !!last && shows(last.step.result?.visual)
+}
+
 /**
  * `loading`: the page has not drawn yet (or one picture could not be made): the last good picture stays.
  * `withheld`: no picture is sent and a line says why: Faro is driving a page it filled her card into (`card_data`),

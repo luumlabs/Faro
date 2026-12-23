@@ -261,7 +261,7 @@ const AgentTurn = memo(
     // One she can come back to (chat/place.ts): Faro's words, which the base knows by their own name.
     const said = stretches.flatMap((s) => s.messages).find((m) => m.role === 'assistant' && !m.hidden)?.id
     return (
-      <div className={`row his${live ? ' live' : ''}`} data-there={there} data-moment={found} data-row={said} onClick={event => {
+      <div className="row his" data-live={live ? '' : undefined} data-there={there} data-moment={found} data-row={said} onClick={event => {
         if (!reader || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
         const anchor = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('.prose a[href]') : null
         if (!anchor || !redditCommentIdentity(anchor.href)) return

@@ -91,22 +91,24 @@ test('the picture leaves as soon as Faro stops using the page, not when the turn
   assert.equal(at(0, undefined, { live: false }), undefined)
 })
 
-test('the line folds the picture in its own box, cut only while it folds, and tells the thread nothing: the page keeps its place by itself', () => {
+test('the window opens and folds in its own box, cut only meanwhile, and tells the thread nothing: the page keeps its place by itself', () => {
   const line = src('chat/WorkLine.tsx')
-  assert.match(line, /useLiveShown\(turnLive\(\{ live, surface: live \? turnSurface\(rows, !working\) : undefined, handoff, taken \}\), live \|\| moved, handoff\)/)
+  // What takes its place takes it at once: «Te toca», or Faro's picture of how it left it.
+  assert.match(line, /useLiveShown\(turnLive\(\{ live, surface: live \? turnSurface\(rows, !working\) : undefined, handoff, taken \}\), live \|\| moved, handoff \|\| windowShown\(rows\)\)/)
   // A stretch the run went on below (a mark) keeps its picture its moment, and gives it up to «Te toca» as the live one does.
   assert.match(line, /const handoff = useStore\(\(s\) => \(live \|\| moved\) && !!pendingHandoff\(s, conversationId\)\)/)
-  assert.match(line, /<div className=\{`live-fold\$\{surface\.foldSince !== undefined \? ' away' : ''\}`\}>\s*<LiveView conversationId=\{conversationId\} surface=\{surface\.surface\} \/>/)
+  assert.match(line, /<LiveView conversationId=\{conversationId\} surface=\{surface\.surface\} away=\{surface\.foldSince !== undefined\} \/>/)
   const css = src('styles/live.css')
   const fold = css.slice(css.indexOf('.live-fold {'), css.indexOf('/* Dentro del turno la imagen ya está'))
-  assert.match(fold, /\.live-fold \{[^}]*grid-template-rows: 1fr;[^}]*transition:\s*grid-template-rows var\(--calm\) var\(--ease\),\s*opacity var\(--calm\) var\(--ease\);/)
-  assert.match(fold, /\.live-fold\.away \{[^}]*grid-template-rows: 0fr;[^}]*opacity: 0;[^}]*pointer-events: none;/)
-  // Whole, nothing clips it (its header sticks to the top of the thread); folding, it is cut to its shrinking box.
-  assert.doesNotMatch(fold.slice(0, fold.indexOf('.live-fold.away')), /overflow/)
-  assert.match(fold, /\.live-fold\.away > \.live-turn \{[^}]*min-height: 0;[^}]*overflow: hidden;/)
-  // The fold outlasts its transition (tokens.css --calm), so the picture is never taken away half folded.
+  assert.match(fold, /\.live-fold \{[^}]*grid-template-rows: 1fr;[^}]*transition:\s*grid-template-rows var\(--calm\) var\(--ease\),\s*margin var\(--calm\) var\(--ease\),\s*opacity var\(--calm\) var\(--ease\);/)
+  assert.match(fold, /\.live-fold:is\(\.shut, \.away\) \{[^}]*grid-template-rows: 0fr;[^}]*opacity: 0;[^}]*pointer-events: none;/)
+  // Whole, nothing clips it (its bar sticks to the top of the thread); opening or folding, it is cut to its moving box.
+  assert.equal(fold.match(/overflow/g)?.length, 1)
+  assert.match(fold, /\.live-fold:is\(\.away, \[data-opens\]\) > \.live-turn \{[^}]*min-height: 0;[^}]*overflow: hidden;/)
+  // Both outlast their transition (tokens.css --calm): the window is never taken away half folded, nor cut half open.
   const calm = Number(/--calm: (\d+)ms/.exec(src('styles/tokens.css'))![1])
-  assert.ok(calm > 0 && calm < LIVE_FOLD_MS)
+  const opens = Number(/const OPENS_MS = (\d+)/.exec(src('chat/Live.tsx'))![1])
+  assert.ok(calm > 0 && calm < LIVE_FOLD_MS && calm < opens)
 })
 
 test('the line draws it outside the opened steps: she does not open anything to see it', () => {
@@ -259,7 +261,7 @@ test('the phone: the page she drives takes the room the thread has, and keeps it
   // The room reaches the stylesheet as --live-room, only while she drives it on the phone; the stage is what is
   // left of it, with no height of its own in pixels, and a line of status never changes that height.
   const live = src('chat/Live.tsx')
-  assert.match(live, /className=\{`live\$\{phone && held \? ' fill' : ''\}\$\{rest \? ' rest' : ''\}`\}/)
+  assert.match(live, /className=\{`live\$\{turn \? ' win' : ''\}\$\{phone && held \? ' fill' : ''\}\$\{rest \? ' rest' : ''\}`\}/)
   // Under the turn, the box takes that room while the page she drives is the surface in sight.
   assert.match(live, /const fill = mobileLayout && held && stages\.shown === 'browser'\n\s+const room = useLiveRoom\(box, fill\)/)
   assert.match(live, /'--live-room': `\$\{room\}px`/)
@@ -362,16 +364,16 @@ test('the box is one for the turn: both surfaces live in it, the one out of sigh
   const view = live.slice(live.indexOf('export const LiveView = memo('))
   // One section, the turn's, drawn by LiveView alone: the surfaces are drawn in it at fixed places.
   assert.equal((live.match(/<section /g) ?? []).length, 1)
-  assert.match(view, /<section ref=\{box\} className=\{`live-turn\$\{fill \? ' fill' : ''\}\$\{mine\.kept \? ' kept' : ''\}`\}/)
+  assert.match(view, /<section ref=\{box\} className=\{`live-turn\$\{fill \? ' fill' : ''\}`\} style=\{room\} inert=\{!open\}/)
   assert.match(view, /\{present\('browser'\) && <BrowserLive \{\.\.\.body\('browser'\)\} \/>\}\s*\{present\('computer'\) && <MacLive \{\.\.\.body\('computer'\)\} \/>\}/)
-  // Watched once for both: on screen is the box's, not each surface's.
-  assert.match(view, /const seen = useOnScreen\(box\)/)
+  // Watched once for both: on screen is the box's, not each surface's; and the box's fold is, also while it is shut.
+  assert.match(view, /const seen = useOnScreen\(fold\)/)
   assert.match(live, /<BrowserStage [^>]*onScreen=\{seen\} rest=\{!shown\}/)
   assert.match(live, /useMacSession\(conversationId, seen, true\)/)
   // Out of sight: not a finger, a key or a screen reader reaches it, and it has nothing under it.
   assert.equal((live.match(/inert=\{rest\} aria-hidden=\{rest \|\| undefined\}/g) ?? []).length, 2)
-  assert.match(live, /\{shown && \(held \|\| !refused\) && \(\s*<LiveActs/)
-  assert.match(live, /\{shown && <LiveActs /)
+  assert.match(live, /shown && \(held \|\| !refused\) && \(\s*<LiveActs/)
+  assert.match(live, /shown && <LiveActs /)
   assert.match(live, /const enabled = held && preview\.ready && !busy && seen && !rest/)
   // Shown only drawn: decoded before it comes into sight.
   assert.match(view, /img\.decode\(\)\.then\(done, done\)/)
@@ -383,24 +385,15 @@ test('the box is one for the turn: both surfaces live in it, the one out of sigh
   const css = src('styles/live.css')
   assert.match(css, /\.live-turn \{\s*position: relative;/)
   assert.match(css, /\.live-turn > \.live\.rest \{[^}]*position: absolute;[^}]*visibility: hidden;[^}]*pointer-events: none;/)
-  // Opened again at once (a mark, a new turn, Faro back in its browser): the same window does not appear again.
-  assert.match(css, /\.live-turn\.kept \{\s*animation: none;\s*\}/)
-  // The browser's first picture comes into a box with a page's shape, not into one line that it would push open.
-  assert.match(css, /\.live-turn \.live-stage\[data-opening\]:not\(\.phone\) \{\s*aspect-ratio: 1280 \/ 900;\s*max-height: 76svh;/)
-  // …only while a page is coming: one her hands could not open, or no connection, is still one calm line.
-  assert.match(live, /const opening = !frame && \(preview\.state === 'opening' \|\| preview\.state === 'loading' \|\| preview\.state === 'delayed'\)/)
-  assert.match(live, /data-opening=\{opening \? '' : undefined\}/)
-  // While it waits, «Actualizar» sits over the foot of that box, as over a picture: the box does not grow and shrink
-  // as the line comes and goes (the bench: 508 → 536 → 508 px before the first picture).
-  assert.match(live, /className=\{`live-note\$\{frame \|\| opening \? ' over' : ''\}`\}/)
+  // Opened again at once (a mark, a new turn, Faro back in its browser): the same window does not open again.
+  assert.match(view, /const \[open, setOpen\] = useState\(mine\.kept\)/)
   // A resting surface stays out of the box's height even with its line over it (both rules weigh the same, and the
   // later one would win).
   assert.match(css, /\.live:not\(\.rest\):has\(> \.live-note\.over\) \{\s*position: relative;/)
   assert.doesNotMatch(css, /^\.live:has\(> \.live-note\.over\)/m)
-  // Faro's pointer keeps up with a fast model.
-  const hand = css.slice(css.indexOf('.live-hand {'), css.indexOf('.live-hand.down::before'))
-  assert.doesNotMatch(hand, /var\(--calm\)/)
-  assert.equal((hand.match(/var\(--quick\)/g) ?? []).length, 4)
+  // Faro's hand keeps up with a fast model, and goes from place to place without the page being laid out again.
+  const hand = /\.live-hand \{([^}]*)\}/.exec(css)![1]!
+  assert.match(hand, /transition: transform var\(--fluid\) var\(--ease\);/)
 })
 
 test('the line\'s drawing goes on from one step to the next of the same kind, and does not flash between two steps', () => {

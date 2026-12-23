@@ -197,6 +197,17 @@
   aspect-ratio: var(--shape);
   border-radius: var(--r-m);
 }
+/* One Faro took of its own window is that window (live.css `.win-still`), as large as it was live. */
+.al-one[data-window] {
+  --tallest: min(76svh, 34rem);
+}
+.al-one > figure > .win-still {
+  width: var(--wide);
+}
+.al-one[data-window] .pic {
+  width: 100%;
+  border-radius: 0;
+}
 /* De pie, con palabras y sitio al lado: van a su pie, como en una revista. */
 @container (min-width: 30rem) {
   .al-one[data-tall][data-says] > figure {
@@ -205,7 +216,7 @@
     column-gap: 20px;
     align-items: end;
   }
-  .al-one[data-tall][data-says] .pic {
+  .al-one[data-tall][data-says] :is(.pic, .win-still) {
     grid-row: 1 / span 2;
     width: 100%;
   }
@@ -294,6 +305,10 @@
   max-height: min(60vh, 27rem);
   background: var(--paper-sunk);
   border-radius: var(--r-m);
+}
+.al-steps > .win-still .turner {
+  max-height: min(76svh, 34rem);
+  border-radius: 0;
 }
 .al-steps .turner .pic {
   height: 100%;

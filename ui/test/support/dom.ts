@@ -352,17 +352,20 @@ export class FakeElement extends FakeNode {
   }
   /**
    * `:focus-visible` is what the test says the last focus came by (the keys, or not); otherwise simple selectors,
-   * one inside another (`.ex-tools button`), and lists of them.
+   * one inside another (`.ex-tools button`) or right inside it (`:scope > .live`), and lists of them.
    */
-  matches(selector: string): boolean {
+  matches(selector: string, scope?: FakeElement): boolean {
     if (selector === ':focus-visible') return this.ownerDocument.byKeys && this.ownerDocument.activeElement === this
     return selector.split(',').some((one) => {
       const chain = one.trim().split(/\s+/)
-      if (!simple(this, chain.pop()!)) return false
+      if (!simple(this, chain.pop()!, scope)) return false
+      const is = (n: FakeNode | null, part: string) => n instanceof FakeElement && simple(n, part, scope)
       let from: FakeNode | null = this.parentNode
-      for (const part of chain.reverse()) {
-        while (from && !(from instanceof FakeElement && simple(from, part))) from = from.parentNode
-        if (!from) return false
+      while (chain.length) {
+        const parent = chain.at(-1) === '>' && !!chain.pop()
+        const part = chain.pop()!
+        while (!parent && from && !is(from, part)) from = from.parentNode
+        if (!from || !is(from, part)) return false
         from = from.parentNode
       }
       return true
@@ -377,7 +380,7 @@ export class FakeElement extends FakeNode {
     const walk = (n: FakeNode) => {
       for (const c of n.childNodes) {
         if (c instanceof FakeElement) {
-          if (c.matches(selector)) out.push(c)
+          if (c.matches(selector, this)) out.push(c)
           walk(c)
         }
       }
@@ -406,11 +409,13 @@ export class FakeElement extends FakeNode {
   }
 }
 
-/** One simple selector: `tag`, `.class`, `[attr]`, `[attr="value"]`, or several together (`button.ex-btn[title]`). */
-function simple(el: FakeElement, selector: string): boolean {
-  const parts = selector.match(/^[a-zA-Z][\w-]*|\.[\w-]+|\[[^\]]+\]/g)
+/** One simple selector: `tag`, `.class`, `[attr]`, `[attr="value"]`, `:scope`, `:not(…)`, or several together (`button.ex-btn[title]`). */
+function simple(el: FakeElement, selector: string, scope?: FakeElement): boolean {
+  const parts = selector.match(/^[a-zA-Z][\w-]*|\.[\w-]+|\[[^\]]+\]|:scope|:not\([^()]+\)/g)
   if (!parts || parts.join('') !== selector) return false
   return parts.every((p) => {
+    if (p === ':scope') return el === scope
+    if (p.startsWith(':not(')) return !simple(el, p.slice(5, -1), scope)
     if (p.startsWith('.')) return el.className.split(/\s+/).includes(p.slice(1))
     if (p.startsWith('[')) {
       const [, name, value] = p.match(/^\[([^=\]]+)(?:="?([^"\]]*)"?)?\]$/) ?? []

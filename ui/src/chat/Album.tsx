@@ -9,6 +9,7 @@ import { usePlotEnv } from './plot/context.ts'
 import { Shelf } from './Shelf.tsx'
 import { Minis, Turner } from './Turner.tsx'
 import { PictureViewer } from './Viewer.tsx'
+import { FaroWindow } from './Window.tsx'
 
 /*
  * Pictures in the conversation, together. Each is seen whole, with its own shape, on the paper and without a frame, and
@@ -16,7 +17,8 @@ import { PictureViewer } from './Viewer.tsx'
  *   · One, as wide as the column lets it and never larger than it is; one that stands upright has its words beside it.
  *   · Two to four, in rows that fill the column (components/chat/visual/album.ts).
  *   · Five or more, on a shelf that slides (chat/Shelf.tsx).
- *   · How something was done (`proof`): how it was left, large, with the steps before it one touch away.
+ *   · How something was done (`proof`): how it was left, large, with the steps before it one touch away. What Faro took of
+ *     its browser or of an app is that window still, with whose it is on top (chat/Window.tsx).
  *   · A before and an after (`compare`): one over the other, with a line to drag, when they are the same view; side by
  *     side when they are not.
  * A touch opens the one touched over the conversation, and from there the others (chat/Viewer.tsx).
@@ -63,6 +65,10 @@ function Words({ image, n }: { image: PictureRef; n?: number }) {
   )
 }
 const worded = (image: PictureRef) => !!(image.label || image.caption || image.detail)
+/** Faro took it of its own window, and it is known whose page or which app was there. */
+const ofWindow = (image: PictureRef) => !!image.shot && !!image.site
+/** The same picture, with what its window was last showing until it comes. */
+const after = (image: PictureRef, last?: string): PictureRef => (last ? { ...image, preview: last } : image)
 
 interface AlbumWays {
   images: PictureRef[]
@@ -84,9 +90,17 @@ export function Album({ images, label, numbered = false, sheet = false, foot }: 
   const [shapes, learn] = useShapes(images)
   if (!images.length) return null
   const says = !!foot || numbered || images.some(worded)
+  const picture = (i: number, row?: string, last?: string) => <Picture image={after(images[i]!, last)} row={row} onOpen={() => setOpen(i)} onShape={learn(images[i]!)} />
+  const framed = images.length === 1 && !sheet && ofWindow(images[0]!)
   const figure = (i: number, row?: string) => (
     <figure>
-      <Picture image={images[i]!} row={row} onOpen={() => setOpen(i)} onShape={learn(images[i]!)} />
+      {framed ? (
+        <FaroWindow site={images[i]!.site!} shape={shapes[i]!}>
+          {(last) => picture(i, row, last)}
+        </FaroWindow>
+      ) : (
+        picture(i, row)
+      )}
       {(numbered || worded(images[i]!)) && (
         <figcaption>
           <Words image={images[i]!} n={numbered ? i + 1 : undefined} />
@@ -100,7 +114,7 @@ export function Album({ images, label, numbered = false, sheet = false, foot }: 
   let laid: ReactNode
   if (one)
     laid = (
-      <div className="al-one" data-tall={shapes[0]! < 0.85 ? '' : undefined} data-says={says || undefined} style={shaped(0, images[0]!.px && ({ '--own': `${images[0]!.px[0]}px` } as CSSProperties))}>
+      <div className="al-one" data-window={framed || undefined} data-tall={shapes[0]! < 0.85 ? '' : undefined} data-says={says || undefined} style={shaped(0, images[0]!.px && ({ '--own': `${images[0]!.px[0]}px` } as CSSProperties))}>
         {figure(0)}
       </div>
     )
@@ -173,11 +187,20 @@ function Steps({ images, label }: { images: PictureRef[]; label: string }) {
   const [shapes, learn] = useShapes(images)
   // One place for all of them, so that turning them moves nothing: as wide as the widest of them asks for.
   const shape = Math.max(1.2, Math.min(1.9, Math.max(...shapes)))
+  const turner = (last?: string) => (
+    <Turner n={images.length} at={at} onTurn={setAt}>
+      {(i) => <Picture image={after(images[i]!, i === images.length - 1 ? last : undefined)} row=".turner" onOpen={() => setOpen(true)} onShape={learn(images[i]!)} />}
+    </Turner>
+  )
   return (
     <div ref={box} className="album al-steps" role="group" aria-label={label} data-few={images.length <= FEW && images.some(worded) ? images.length : undefined} style={{ '--shape': shape.toFixed(3) } as CSSProperties}>
-      <Turner n={images.length} at={at} onTurn={setAt}>
-        {(i) => <Picture image={images[i]!} row=".turner" onOpen={() => setOpen(true)} onShape={learn(images[i]!)} />}
-      </Turner>
+      {images.every(ofWindow) ? (
+        <FaroWindow site={images[at]!.site!} shape={shapes.at(-1)!}>
+          {turner}
+        </FaroWindow>
+      ) : (
+        turner()
+      )}
       <Minis n={images.length} at={at} onTurn={setAt}>
         {(i) => <Small image={images[i]!} />}
       </Minis>

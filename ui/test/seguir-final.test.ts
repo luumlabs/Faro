@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { followsEnd, HOLD_MAX, keepsPlace, LOOSE_MS } from '../src/components/chat/turn.ts'
+import { AT_ONCE, followsEnd, HOLD_MAX, keepsPlace, LOOSE_MS } from '../src/components/chat/turn.ts'
 
 /*
  * The chat follows its last words (src/components/chat/turn.ts, followsEnd; views/Chat.tsx's scroll). It used to let go
@@ -81,12 +81,13 @@ test('the steps she folds and a picture that goes away come down at once, at wor
   assert.deepEqual(keepsPlace({ floor: 1400, natural: 1000, working: true, loose: true }), { floor: 1000, tail: 400, close: true })
   // Even a short list of hers is not left as a blank.
   assert.deepEqual(keepsPlace({ floor: 1060, natural: 1000, working: true, loose: true }), { floor: 1000, tail: 60, close: true })
-  // A picture folding frame by frame: each frame's difference is let go of, none adds up.
+  // A picture folding frame by frame: each frame's difference is let go of, none adds up; and what it folds little by
+  // little is not taken from the page to be given back to it (what was under it trembled).
   let floor = 1300
   for (const natural of [1290, 1270, 1240, 1200, 1150, 1100, 1050, 1000]) {
     const next = keepsPlace({ floor, natural, working: true, loose: true })
     assert.equal(next.close, true)
-    assert.equal(next.tail, floor - natural)
+    assert.equal(next.tail, floor - natural < AT_ONCE ? undefined : floor - natural)
     floor = next.floor
   }
   assert.equal(floor, 1000)
@@ -98,6 +99,8 @@ test('more than a few lines is never held, whoever folded it; and nothing is onc
   assert.equal(keepsPlace({ floor: 1200, natural: 1200 - HOLD_MAX, working: true, loose: false }).close, false)
   // The work is over: what was held closes.
   assert.deepEqual(keepsPlace({ floor: 1000, natural: 948, working: false, loose: false }), { floor: 948, tail: 52, close: true })
+  // However little it is.
+  assert.deepEqual(keepsPlace({ floor: 1000, natural: 990, working: false, loose: false }), { floor: 990, close: true })
   // Nothing folded: the tail is left as it is (it may be closing).
   assert.deepEqual(keepsPlace({ floor: 948, natural: 960, working: false, loose: false }), { floor: 960, close: false })
   assert.deepEqual(keepsPlace({ floor: 948, natural: 960, working: true, loose: true }), { floor: 960, close: false })

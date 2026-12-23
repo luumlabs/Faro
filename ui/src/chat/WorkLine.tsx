@@ -1,6 +1,6 @@
 import { memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { progressSource, type ProgressNote } from '../../../shared/task-progress.ts'
-import { turnSurface } from '../api/live-preview.ts'
+import { turnSurface, windowShown } from '../api/live-preview.ts'
 import { useStore } from '../api/store.ts'
 import { takenSurface, turnLive } from '../components/chat/live.ts'
 import type { StretchView } from '../components/chat/thread.ts'
@@ -306,7 +306,7 @@ export const WorkLine = memo(function WorkLine({
   // under the line while it is, and folds away once it is not (components/chat/live.ts says when and how).
   const handoff = useStore((s) => (live || moved) && !!pendingHandoff(s, conversationId))
   const taken = useStore((s) => (live ? takenSurface(s, conversationId) : undefined))
-  const surface = useLiveShown(turnLive({ live, surface: live ? turnSurface(rows, !working) : undefined, handoff, taken }), live || moved, handoff)
+  const surface = useLiveShown(turnLive({ live, surface: live ? turnSurface(rows, !working) : undefined, handoff, taken }), live || moved, handoff || windowShown(rows))
   const now = useNow(working)
   // For a screen reader: while the run is under way the region says the step; when it ends it says so, with the first
   // words of the answer. The region stays in the page between the two, so that what it says is heard.
@@ -447,7 +447,7 @@ export const WorkLine = memo(function WorkLine({
       : pv.lastVerified || pv.pending.length > 0 || (!hasSteps && (pv.goal || pv.done.length > 0))
   )
   return (
-    <div className="work" data-activity-state={state} data-live={surface ? '' : undefined} data-over={plain ? '' : undefined}>
+    <div className="work" data-activity-state={state} data-over={plain ? '' : undefined}>
       <Said text={visible} />
       {(working || !!line.text || canOpen) && (canOpen ? (
         <button type="button" className="work-line" data-work-toggle="" onClick={toggle} aria-expanded={shown} aria-controls={id} inert={plain}>
@@ -458,9 +458,7 @@ export const WorkLine = memo(function WorkLine({
         <span className="sr" role="status">{spoken}</span>
       )}
       {surface && (
-        <div className={`live-fold${surface.foldSince !== undefined ? ' away' : ''}`}>
-          <LiveView conversationId={conversationId} surface={surface.surface} />
-        </div>
+        <LiveView conversationId={conversationId} surface={surface.surface} away={surface.foldSince !== undefined} />
       )}
       {canOpen && (
         <div id={id} className="work-open" hidden={!shown}>
