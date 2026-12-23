@@ -92,8 +92,11 @@ function walkTags(html: string, tag: (lt: number, gt: number, offset: number) =>
   return out.join('')
 }
 
-/** Readable text from HTML: drops scripts/styles/nav chrome, keeps headings, list items and link targets. */
-export function htmlToText(html: string, base?: string, onLink?: (label: string, url: string) => void, navigation: 'skip'|'include'|'primary' = 'skip', markLinks = false): { title: string; text: string } {
+/**
+ * Readable text from HTML: drops scripts/styles/nav chrome, keeps headings, list items and link targets. `primary`:
+ * only the main content, when the page marks one.
+ */
+export function htmlToText(html: string, base?: string, primary = false): { title: string; text: string } {
   const lowerAll = lowerAscii(html)
   const titleAt = lowerAll.indexOf('<title')
   const titleOpen = titleAt === -1 ? -1 : lowerAll.indexOf('>', titleAt + 6)
@@ -102,7 +105,7 @@ export function htmlToText(html: string, base?: string, onLink?: (label: string,
   const bodyAt = lowerAll.indexOf('<body')
   const bodyEnd = lowerAll.lastIndexOf('</body>')
   let body = bodyAt !== -1 && bodyEnd >= bodyAt + 5 ? html.slice(bodyAt, bodyEnd + 7) : html
-  body = dropBlocks(dropComments(dropBlocks(body, ['script', 'style', 'noscript', 'svg', 'template', 'iframe', 'head'])), navigation === 'include' ? ['footer'] : ['nav', 'footer', 'aside'])
+  body = dropBlocks(dropComments(dropBlocks(body, ['script', 'style', 'noscript', 'svg', 'template', 'iframe', 'head'])), ['nav', 'footer', 'aside'])
   const lower = lowerAscii(body)
   const lastLinkEnd = lower.lastIndexOf('</a>')
   // A short page may have a whole site directory before its actual text.
@@ -111,7 +114,7 @@ export function htmlToText(html: string, base?: string, onLink?: (label: string,
   let start = -1, endMain = -1, ambiguous = false
   body = walkTags(body, (lt, gt, offset) => {
     const tag = lower.slice(lt + 1, gt)
-    if (navigation === 'primary') {
+    if (primary) {
       if (/^main(?:\s|$)/.test(tag)) {
         if (start >= 0 || /\shidden(?:\s|=|$)|\saria-hidden\s*=\s*["']?true\b/.test(tag)) ambiguous = true
         start = offset
@@ -135,8 +138,7 @@ export function htmlToText(html: string, base?: string, onLink?: (label: string,
         try {
           url = new URL(href, base).toString()
         } catch {}
-        if (label && onLink && url.startsWith('http')) onLink(decodeEntities(label), url)
-        return { text: !label ? ' ' : url.startsWith('http') ? (markLinks ? `[${label}](${url})` : `${label} (${url})`) : label, next: end + 4 }
+        return { text: !label ? ' ' : url.startsWith('http') ? `${label} (${url})` : label, next: end + 4 }
       }
     }
     if (/^h[1-6]/.test(tag)) return { text: `\n\n${'#'.repeat(Number(tag[1]))} ` }
@@ -147,8 +149,8 @@ export function htmlToText(html: string, base?: string, onLink?: (label: string,
   })
   const text = cleanBody(body)
   if (!ambiguous && start >= 0 && endMain > start && !pageGate(title, text)) {
-    const primary = cleanBody(body.slice(start, endMain))
-    if (primary) return { title, text: primary }
+    const main = cleanBody(body.slice(start, endMain))
+    if (main) return { title, text: main }
   }
   return { title, text }
 }
@@ -163,13 +165,13 @@ function cleanBody(body: string): string {
     .trim()
 }
 
-function renderRuns(runs: readonly Run[], markLinks: boolean): string {
+function renderRuns(runs: readonly Run[]): string {
   return runs
     .map((r) => {
       let t = r.s
       if (r.b) t = `**${t}**`
       if (r.i) t = `*${t}*`
-      if (r.href) return markLinks ? `[${t}](${r.href})` : `${t} (${r.href})`
+      if (r.href) return `${t} (${r.href})`
       return t
     })
     .join('')
@@ -177,16 +179,16 @@ function renderRuns(runs: readonly Run[], markLinks: boolean): string {
     .trim()
 }
 
-function renderBlock(b: Block, markLinks: boolean): string {
+function renderBlock(b: Block): string {
   switch (b.t) {
     case 'h':
-      return `${'#'.repeat(b.level)} ${renderRuns(b.runs, markLinks)}`
+      return `${'#'.repeat(b.level)} ${renderRuns(b.runs)}`
     case 'p':
-      return renderRuns(b.runs, markLinks)
+      return renderRuns(b.runs)
     case 'quote':
-      return `> ${renderRuns(b.runs, markLinks)}`
+      return `> ${renderRuns(b.runs)}`
     case 'li':
-      return `${'  '.repeat(b.depth)}${b.ordered ? '1.' : '-'} ${renderRuns(b.runs, markLinks)}`
+      return `${'  '.repeat(b.depth)}${b.ordered ? '1.' : '-'} ${renderRuns(b.runs)}`
     case 'pre':
       return `\`\`\`\n${b.s}\n\`\`\``
     case 'figure':
@@ -196,12 +198,10 @@ function renderBlock(b: Block, markLinks: boolean): string {
   }
 }
 
-export interface ExtractedPage {
+interface ExtractedPage {
   title: string
   text: string
-  article: boolean
   restricted?: true
-  edition?: { published?: string; lang?: string }
   facts?: ArticleFacts
   /** Its body as blocks, when it reads as an article. */
   doc?: ArticleDoc
@@ -212,36 +212,27 @@ export interface ExtractedPage {
  * sidebars and cookie boilerplate while preserving author, date, headings, quotes, lists and code blocks; falls back
  * to `htmlToText` for non-article pages (directories, catalogs, dashboards, short pages).
  */
-export function extractPageMarkdown(html: string, base: string, mode: 'article' | 'full' | 'news' = 'article', includeEdition = false, markLinks = false): ExtractedPage {
-  let edition: ExtractedPage['edition']
+export function extractPageMarkdown(html: string, base: string, mode: 'article' | 'full' = 'article'): ExtractedPage {
   let restricted: true | undefined
-  let fallbackFacts: ArticleFacts | undefined
   // Full text keeps its original extraction, but still reports an explicit publisher access restriction.
   if (html.length <= 2_000_000 && (mode !== 'full' || /isAccessibleForFree/i.test(html))) {
     try {
-      const result = extractArticle(html, base, Date.now(), mode === 'news')
+      const result = extractArticle(html, base)
       const { facts, doc } = result
-      if (mode === 'news') fallbackFacts = facts
       restricted = result.restricted
-      if (includeEdition) edition = { published: result.publicationDate, lang: facts.lang }
-      // Short news dispatches still carry an author, block quotations and photo captions.
-      const shortNews = mode === 'news' && doc?.blocks.some(block => block.t === 'p' || block.t === 'quote')
-      if (mode !== 'full' && doc && (shortNews || (facts.readable && doc.blocks.length >= 2))) {
+      if (mode !== 'full' && doc && facts.readable && doc.blocks.length >= 2) {
         const meta: string[] = []
         if (facts.byline) meta.push(`Autor: ${facts.byline}`)
         if (facts.published) meta.push(`Publicación: ${facts.published.slice(0, 10)}`)
         if (facts.modified) meta.push(`Actualización: ${facts.modified.slice(0, 10)}`)
         if (facts.minutes) meta.push(`${facts.minutes} min de lectura`)
-        const body = doc.blocks.map(block => renderBlock(block, markLinks)).filter(Boolean).join('\n\n')
+        const body = doc.blocks.map(renderBlock).filter(Boolean).join('\n\n')
         const header = meta.length ? `${meta.join(' · ')}\n\n` : ''
-        if (body.length >= 240 || shortNews) {
-          return { title: doc.title, text: `${header}${body}`.trim(), article: facts.readable, facts, doc, ...(restricted ? { restricted } : {}), ...(edition ? { edition } : {}) }
+        if (body.length >= 240) {
+          return { title: doc.title, text: `${header}${body}`.trim(), facts, doc, ...(restricted ? { restricted } : {}) }
         }
       }
     } catch {}
   }
-  const plain = htmlToText(html, base, undefined, mode === 'article' ? 'primary' : 'skip', markLinks)
-  return { title: plain.title, text: plain.text, article: false, ...(fallbackFacts ? { facts: fallbackFacts } : {}), ...(restricted ? { restricted } : {}), ...(edition ? { edition } : {}) }
+  return { ...htmlToText(html, base, mode === 'article'), ...(restricted ? { restricted } : {}) }
 }
-
-export type { ArticleDoc, ArticleFacts }

@@ -57,7 +57,7 @@ test('extractPageMarkdown: strips chrome and preserves metadata, headings, code 
     <footer>Copyright 2026</footer>
   </body></html>`
   const extracted = extractPageMarkdown(articleHtml, 'https://blog.example/guia', 'article')
-  assert.equal(extracted.article, true)
+  assert.equal(extracted.facts?.readable, true)
   assert.match(extracted.text, /Autor: Ana Pérez/)
   assert.match(extracted.text, /Publicación: 2026-11-20/)
   assert.match(extracted.text, /## Fusión de resultados/)
@@ -71,11 +71,11 @@ test('a short page keeps its main content ahead of large site menus without losi
     '<script>const x="<main>texto de prueba</main>"</script><!--<main>oculto</main>-->' +
     navigation + '<MAIN id="primary"><h1>Viaje de junio</h1><p>Salida a las 13:40.</p>' +
     '<a href="./itinerario">Ver ruta</a></MAIN><div>Enlaces del sitio</div></body>'
-  const page = extractPageMarkdown(html, 'https://example.org/tours/hoy', 'article', false, true)
-  assert.equal(page.article, false)
+  const page = extractPageMarkdown(html, 'https://example.org/tours/hoy')
+  assert.equal(page.doc, undefined)
   assert.equal(page.title, 'Archivo de viajes')
   assert.match(page.text.slice(0, 200), /Salida a las 13:40/)
-  assert.match(page.text, /\[Ver ruta\]\(https:\/\/example.org\/tours\/itinerario\)/)
+  assert.match(page.text, /Ver ruta \(https:\/\/example.org\/tours\/itinerario\)/)
   assert.doesNotMatch(page.text, /Buscar en el sitio|Enlaces del sitio|oculto|texto de prueba/)
   const full = extractPageMarkdown(html, 'https://example.org/tours/hoy', 'full')
   assert.match(full.text, /Buscar en el sitio/)
