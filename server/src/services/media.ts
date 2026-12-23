@@ -236,6 +236,12 @@ function speechLocale(lang: string) {
   return locale.startsWith(lang + '-') ? locale : lang === 'en' ? 'en-US' : lang + '-' + (lang === 'es' ? 'ES' : lang.toUpperCase())
 }
 
+/** A service that reads aloud or draws and gives no answer: told as the rest of what goes wrong there. */
+const unanswered = (failed: 'media.noPudeGenerarLaVoz' | 'media.noPudeCrearLaImagen', signal?: AbortSignal) => (): never => {
+  signal?.throwIfAborted()
+  throw new UserError(say(failed, { errorMessage: say('media.servicioNoResponde') }), 502)
+}
+
 export class Media {
   private db: Db
   private providers: ProviderService
@@ -582,12 +588,13 @@ export class Media {
         body: JSON.stringify({ model: (s.engine === engine && s.model) || d.model, voice: (s.engine === engine && s.voice) || d.voice, input, response_format: format }),
         redirect: opts.onDevice ? 'error' : 'follow',
         signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(90_000)]) : AbortSignal.timeout(90_000),
-      })
+      }).catch(unanswered('media.noPudeGenerarLaVoz', opts.signal))
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
         throw new UserError(say('media.noPudeGenerarLaVoz', { errorMessage: errorMessage(body, `HTTP ${res.status}`) }), 502)
       }
-      const out = { data: Buffer.from(await res.arrayBuffer()), mime: res.headers.get('content-type') ?? 'audio/mpeg' }
+      const audio = await res.arrayBuffer().catch(unanswered('media.noPudeGenerarLaVoz', opts.signal))
+      const out = { data: Buffer.from(audio), mime: res.headers.get('content-type') ?? 'audio/mpeg' }
       const ttsModel = (s.engine === engine && s.model) || d.model
       this.spent({ provider: engine, model: ttsModel, purpose: 'voice', costUsd: speechCostUsd(engine, ttsModel, input.length) })
       return out
@@ -612,7 +619,7 @@ export class Media {
         headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
         body: JSON.stringify({ model, prompt: prompt.slice(0, 1400), width: dims[0], height: dims[1], format: 'webp', safe_mode: true, hide_watermark: true }),
         signal: AbortSignal.timeout(180_000),
-      })
+      }).catch(unanswered('media.noPudeCrearLaImagen'))
       const body: any = await res.json().catch(() => ({}))
       if (!res.ok || !body.images?.[0]) throw new UserError(say('media.noPudeCrearLaImagen', { errorMessage: errorMessage(body, `HTTP ${res.status}`) }), 502)
       this.spent({ provider: 'venice', model, purpose: 'image', costUsd: imageCostUsd('venice', dims[0]!, dims[1]!), ...by })
@@ -624,7 +631,7 @@ export class Media {
       headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
       body: JSON.stringify({ model, prompt, size: `${dims[0]}x${dims[1]}`, n: 1, ...(engine === 'local' ? { response_format: 'b64_json' } : {}) }),
       signal: AbortSignal.timeout(180_000),
-    })
+    }).catch(unanswered('media.noPudeCrearLaImagen'))
     const body: any = await res.json().catch(() => ({}))
     const b64 = body.data?.[0]?.b64_json
     if (!res.ok || !b64) throw new UserError(say('media.noPudeCrearLaImagen', { errorMessage: errorMessage(body, `HTTP ${res.status}`) }), 502)
