@@ -32,6 +32,6 @@ export default {
   micLost: 'Perdí el micrófono. Lo sigo intentando.',
   goodbye: 'Sigo con ello. Te aviso al terminar.',
   handoff: 'Te toca a ti. Cuando acabes, sigo yo.',
-  aloud: '{what} ¿Lo hago?',
+  aloud: '{what}. ¿Lo hago?',
   open: 'Ver en Faro',
 }

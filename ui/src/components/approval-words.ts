@@ -121,15 +121,21 @@ const ASKS: Record<string, { asks: Key; when: (r: CardRows) => boolean }> = {
 
 /**
  * What a permission asks, as Faro would say it: «¿Puedo enviar este correo?» over the letter, «¿Puedo crear el evento
- * “Cena”?» for the rest, made of its title. A title that is not a deed she can be asked for in her language (a name, a
- * verb it cannot place) stays as it came: nothing is made up about what she is about to allow.
+ * “Cena”?» for the rest, made of its title.
  */
 export function asking(a: { tool: string; title: string }, rows: CardRows, money: boolean): string {
   if (money) return t('approvalCard.puedoPagar')
   const known = Object.hasOwn(ASKS, a.tool) ? ASKS[a.tool] : undefined
-  if (known?.when(rows)) return t(known.asks)
-  const it = deed(a.title)
-  return it?.lang === lang ? t('approvalCard.puedo', { hazlo: it.words }) : a.title
+  return known?.when(rows) ? t(known.asks) : mayI(a.title)
+}
+
+/**
+ * A title as a question that says it all. One that is not a deed she can be asked for in her language (a name, a verb it
+ * cannot place) stays as it came: nothing is made up about what she is about to allow.
+ */
+export function mayI(title: string): string {
+  const it = deed(title)
+  return it?.lang === lang ? t('approvalCard.puedo', { hazlo: it.words }) : title
 }
 
 /**

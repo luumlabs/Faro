@@ -32,6 +32,6 @@ export default {
   micLost: 'I lost the microphone. I’ll keep trying.',
   goodbye: 'I’ll carry on. I’ll tell you when it’s done.',
   handoff: 'Your turn. When you’re done, I’ll go on.',
-  aloud: '{what} Shall I?',
+  aloud: '{what}. Shall I?',
   open: 'See it in Faro',
 }

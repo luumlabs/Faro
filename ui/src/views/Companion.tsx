@@ -1,5 +1,6 @@
 import { Children, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import type { PanelEvent, Spot } from '../../../shared/companion-panel.ts'
+import { asksHer } from '../../../shared/companion-words.ts'
 import { decideApproval, needsCard, needsStrong, yesWords } from '../api/approvals.ts'
 import { vaultReviewRequired } from '../api/ask-policy.ts'
 import { answerAsk, pendingNow, type Ask } from '../api/asks.ts'
@@ -15,7 +16,7 @@ import { useConnectorNames, useSteady } from '../chat/hooks.ts'
 import { Prose } from '../chat/Prose.tsx'
 import { WorkPhrase } from '../chat/WorkPhrase.tsx'
 import { cardRows, KEYS_ARM_MS, outsideSource } from '../components/approval-model.ts'
-import { fieldLabel, humanValue, visible } from '../components/approval-words.ts'
+import { asking, fieldLabel, humanValue, mayI, visible } from '../components/approval-words.ts'
 import { letter } from '../components/permission-model.ts'
 import { actionKind } from '../components/chat/action-art.ts'
 import { returnMac } from '../components/chat/live.ts'
@@ -26,6 +27,7 @@ import { askedSince, CLOSED, glassOf, READ_MS, readsFor, staysFor, THINKS_MS, to
 import { guardOf, quickTurn } from '../components/quick.ts'
 import { ScreenMic } from '../components/screen-mic.ts'
 import { ScreenVoice } from '../components/screen-voice.ts'
+import { bound, inARow } from '../fmt.ts'
 import { followServerLanguage, LANG_KEY, t, type Key } from '../i18n/index.ts'
 import '../styles/companion.css'
 
@@ -357,7 +359,7 @@ export function Companion() {
   // One that comes back is said again.
   const part = !latest || !turn ? '' : request ? `leave ${request.id} ${answered}` : ask ? `ask ${ask.id}` : hand ? `hand ${latest.id}`
     : turn.failed ? `failed ${latest.id}` : `${latest.id} ${Math.max(1, turn.answers.length)}`
-  const out = request ? (byWord(request) ? t('companion.aloud', { what: sentence(request.title) }) : request.title)
+  const out = request ? askedAloud(request.title)
     : ask ? ask.question : hand ? hand.reason || t('companion.handoff') : turn?.failed ?? turn?.answers.at(-1) ?? ''
   const unfinished = !!turn?.writing && !need
   useEffect(() => {
@@ -434,7 +436,11 @@ export function Companion() {
   )
 }
 
-const sentence = (text: string) => /[.!?…]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`
+/** What it asks leave for, out loud: whole, for she may not be looking. */
+const askedAloud = (title: string) => {
+  const asked = mayI(title)
+  return asksHer(asked) ? asked : t('companion.aloud', { what: title })
+}
 /** A yes said out loud is enough for it, and so is a click. The rest is given in Faro's window, with her finger. */
 const byWord = (a: Approval) => !needsStrong(a, 'approve') && !needsCard(a)
 
@@ -542,18 +548,18 @@ function Shown({ glass, chat, approval, ask, hand, more }: {
     </Says>
     case 'permission': {
       if (!approval) return null
-      const { lead, run: runs, body, technical } = cardRows(approval.details), rows = [...lead, ...runs]
-      const outside = outsideSource(approval.tainted, messages)
-      return <Says text={visible(approval.title)} detail={rows.length || body || outside ? <>
-        {rows.map(([key, value]) => <p key={key}><span>{fieldLabel(key)}</span> {visible(humanValue(key, value))}</p>)}
+      // What needs her finger is read, and answered, in Faro's window.
+      if (!byWord(approval)) return <Says text={visible(mayI(approval.title))}>{see}</Says>
+      const rows = cardRows(approval.details), { body } = rows, about = [...rows.lead, ...rows.run]
+      const outside = outsideSource(approval.tainted, messages), at = rows.at.map(([, value]) => visible(value.trim())).join(' · ')
+      return <Says text={visible(asking(approval, rows, false))} at={at} detail={about.length || body || outside ? <>
+        {about.map(([key, value]) => <p key={key}><span>{fieldLabel(key)}</span> {visible(humanValue(key, value))}</p>)}
         {body && <p>{visible(letter(body[1]))}</p>}
         {outside && <p><span>{t('approvalCard.estaConversacionIncluyeTexto', { outside: t(`approvalCard.${outside}`) })}</span></p>}
       </> : undefined}>
-        {byWord(approval) ? <>
-          <Word main disabled={!armed || busy} onClick={run(() => decideApproval(approval, 'approve'))}>{yesWords(approval)}</Word>
-          <Word disabled={!armed || busy} onClick={run(() => decideApproval(approval, 'deny'))}>{t('companion.no')}</Word>
-          {technical.length > 0 && <Word onClick={inFaro}>{t('companion.open')}</Word>}
-        </> : see}
+        <Word main disabled={!armed || busy} onClick={run(() => decideApproval(approval, 'approve'))}>{yesWords(approval)}</Word>
+        <Word disabled={!armed || busy} onClick={run(() => decideApproval(approval, 'deny'))}>{t('companion.no')}</Word>
+        {rows.technical.length > 0 && <Word onClick={inFaro}>{t('companion.open')}</Word>}
       </Says>
     }
     case 'question':
@@ -585,10 +591,11 @@ function Word({ main, disabled, onClick, children }: { main?: boolean; disabled?
   return <button type="button" className="os-word" data-main={main || undefined} disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={onClick}>{children}</button>
 }
 
-/** A sentence of Faro's, with what it is about and what she can answer. */
-function Says({ text, detail, children }: { text: string; detail?: ReactNode; children?: ReactNode }) {
+/** A sentence of Faro's, with where it is (`at`), what it is about and what she can answer. */
+function Says({ text, at, detail, children }: { text: string; at?: string; detail?: ReactNode; children?: ReactNode }) {
   return <div className="os-says">
-    <p className="os-say" data-fit={detail ? 'whole' : 'centred'} dir="auto">{text}</p>
+    <p className="os-say" data-fit={detail ? 'whole' : 'centred'} dir="auto">{bound(text)}</p>
+    {at && <p className="os-at" data-fit="centred" dir="auto">{inARow(at)}</p>}
     {detail && <div className="os-detail selectable" dir="auto">{detail}</div>}
     {Children.toArray(children).length > 0 && <div className="os-words" data-fit="centred">{children}</div>}
   </div>

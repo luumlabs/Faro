@@ -41,9 +41,9 @@ export const nothingSaid = (text: string) => words(text).every(word => FILLER.te
 const HEARD = 'aja|mhm|mm_hm|uh_huh|eso|entiendo|right|nice|i_see|got_it'.split('|')
 const FINE = ('si|sip|que_si|claro|por_supuesto|vale|ok|okay|okey|de_acuerdo|bien|muy_bien|esta_bien|me_parece_bien|perfecto|genial|exacto|correcto|eso_es|' +
   'yes|yeah|yep|yup|sure|of_course|all_right|alright|perfect|great|good|sounds_good|looks_good|exactly|correct').split('|')
-const YES = [...FINE, ...'dale|venga|adelante|sigue|continua|procede|hazlo|confirmo|confirmado|go_ahead|go_on|go_for_it|do_it|please_do|confirm|confirmed'.split('|')]
-const NO = ('no|nope|nah|nada|que_no|claro_que_no|todavia_no|aun_no|no_lo_hagas|no_hace_falta|no_es_necesario|no_quiero|ni_hablar|para_nada|' +
-  "not_yet|not_now|not_really|no_need|no_way|i'd_rather_not|don't|don't_do_it|do_not_do_it").split('|')
+const YES = [...FINE, ...'puedes|claro_que_puedes|dale|venga|adelante|sigue|continua|procede|hazlo|confirmo|confirmado|you_may|you_can|go_ahead|go_on|go_for_it|do_it|please_do|confirm|confirmed'.split('|')]
+const NO = ('no|nope|nah|nada|que_no|claro_que_no|prefiero_que_no|todavia_no|aun_no|no_puedes|no_lo_hagas|no_hace_falta|no_es_necesario|no_quiero|ni_hablar|para_nada|' +
+  "not_yet|not_now|not_really|no_need|no_way|i'd_rather_not|better_not|you_can't|you_may_not|don't|don't_do_it|do_not_do_it").split('|')
 const DROP = 'deja|dejalo|dejalo_estar|dejalo_asi|olvidalo|cancela|cancelalo|never_mind|forget_it|leave_it|cancel|cancel_it|cancel_that'.split('|')
 const HALT = 'para|parate|para_todo|detente|quieto|alto|basta|no_sigas|no_hagas_nada|stop|stop_now|stop_it|stop_that|stop_everything'.split('|')
 const WAIT = 'espera|esperate|un_momento|un_segundo|a_ver|vamos_a_ver|dejame_ver|dejame_leerlo|dejame_pensar|wait|one_moment|a_moment|one_second|a_second|hold_on|let_me_see|let_me_read_it|let_me_think'.split('|')
@@ -74,7 +74,7 @@ function echo(asked: string): { yes: string[]; no: string[] } {
   for (const r of !root ? [] : /^(?:envi|mand)$/.test(root) ? ['envi', 'mand'] : [root]) {
     // «Cerrar», «ciérrala»; «mover», «muévelo»; «pedir», «pídelo».
     const stem = r.replace(/[eo](?=[^aeiou]*$)/, vowel => vowel === 'e' ? '(?:e|ie|i)' : '(?:o|ue)')
-    yes.push(`${stem}${/[ei]r$/.test(verb) ? 'e' : 'a'}(?:se)?l[aeo]s?`)
+    yes.push(`${stem}${/[ei]r$/.test(verb) ? 'e' : 'a'}(?:se)?l[aeo]s?`, `${r}[aei]r(?:se)?l[aeo]s?`)
     no.push(`no_(?:se_)?(?:l[aeo]s?_)?${stem.replace(/c$/, 'qu').replace(/z$/, 'c')}(?:u?es|as)`)
   }
   return { yes, no }

@@ -189,6 +189,13 @@
 .os-hint {
   color: var(--ink-soft);
 }
+.os-at {
+  margin: 3px 0 0;
+  font: var(--t-small);
+  text-align: center;
+  color: var(--ink-faint);
+  overflow-wrap: anywhere;
+}
 
 /* What is still growing widens the glass by a few calm steps, and not at each word. */
 .os-hers:not([data-said]),

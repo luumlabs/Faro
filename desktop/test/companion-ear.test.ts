@@ -252,17 +252,17 @@ test('words say whether a sentence is finished, whether anything was said, and w
 
 test('a yes or a no is all of what she says, in her words or in those of what she is asked', () => {
   const answers = (asked: string[], expected: ReturnType<typeof yesOrNo>, ...said: string[]) => { for (const text of said) assert.equal(yesOrNo(text, asked), expected, text) }
-  answers([], true, 'Sí.', 'Claro que sí', 'Vale, sí, adelante', 'Venga, dale', 'Sí, por favor', 'Hazlo ya', 'Ahora sí', 'Oye, Faro, sí', 'Perfecto, gracias', 'Está bien', 'Yes, please.', 'Sure, go ahead', 'Sounds good')
-  answers([], false, 'No, gracias.', 'Ahora no', 'Mejor no', 'Claro que no', 'Para nada', 'No lo hagas', 'Déjalo', 'Nada, déjalo', 'Not now', 'Don’t', 'No, don\'t do it', 'Never mind')
+  answers([], true, 'Sí.', 'Claro que sí', 'Vale, sí, adelante', 'Venga, dale', 'Sí, por favor', 'Hazlo ya', 'Ahora sí', 'Oye, Faro, sí', 'Perfecto, gracias', 'Está bien', 'Puedes', 'Claro que puedes', 'Yes, please.', 'Sure, go ahead', 'Yes, you may', 'Sounds good')
+  answers([], false, 'No, gracias.', 'Ahora no', 'Mejor no', 'Claro que no', 'Para nada', 'No lo hagas', 'Déjalo', 'Nada, déjalo', 'No, no puedes', 'Prefiero que no', 'Not now', 'Don’t', 'No, don\'t do it', 'Never mind')
   answers([], undefined, 'Gracias', '¿Sí?', 'Vale, no', 'No, está bien', 'Envíalo', 'Sí, y abre el correo', 'No entiendo', 'Para', 'Por favor', '')
 
   const mail = ['Enviar el correo a Marta', 'Sí, envíalo'], close = ['Cerrar la ventana en Safari', 'Sí, hazlo'], english = ['Send the email to Marta', 'Yes, send it']
-  answers(mail, true, 'Sí, envíalo.', 'Envíalo', 'Vale, mándaselo ya', 'Perfecto, mándalo')
+  answers(mail, true, 'Sí, envíalo.', 'Envíalo', 'Vale, mándaselo ya', 'Perfecto, mándalo', 'Sí, puedes enviarlo')
   answers(mail, false, 'No lo envíes', 'No, no se lo mandes')
   answers(mail, undefined, 'Sí, mándalo a Luis', 'Sí, pero cambia el saludo', 'Guárdalo', '¿Envíalo?')
   answers(close, true, 'Ciérrala', 'Sí, ciérrala')
   answers(close, false, 'No la cierres')
-  answers(english, true, 'Send it, please', 'OK, send it')
+  answers(english, true, 'Send it, please', 'OK, send it', 'You can send it')
   answers(english, false, 'No, don’t send it')
   answers(['Pagar 12 €', 'Sí, págalo'], false, 'No lo pagues')
   answers(['Mover tres archivos', 'Sí, hazlo'], true, 'Muévelos')
