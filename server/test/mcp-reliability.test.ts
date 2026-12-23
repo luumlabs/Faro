@@ -526,7 +526,8 @@ test('switching a connector off ends all of it, also the server behind a script 
   t.after(() => { if (running()) process.kill(pid, 'SIGKILL') })
   assert.ok(pid > 0 && running())
   await app.mcp.setEnabled(id, false)
-  assert.equal(running(), false)
+  // It has ended; the system may take a moment more to strike it off, and until then its number still answers.
+  await until(() => !running())
 })
 
 test('a connector whose program finds no more files to open says so, and nothing else fails with it', async () => {
