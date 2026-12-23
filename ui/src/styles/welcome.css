@@ -275,7 +275,7 @@
   object-fit: cover;
 }
 .wl-code {
-  width: min(100%, 21rem);
+  width: min(100%, 20rem);
   min-height: 5.5rem;
   padding: 10px 12px;
   font: 0.8125rem/1.5 var(--mono);
