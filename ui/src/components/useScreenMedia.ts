@@ -24,6 +24,7 @@ type StreamEvent = {
   video?: 'ready' | 'failed' | 'denied'
   partial?: string
   final?: string
+  lost?: boolean
   sound?: string
   interrupt?: boolean
 }
@@ -249,6 +250,11 @@ export function useScreenMedia(options: Options) {
         mic.offset = 0
       } else if (msg.sound) {
         try { play(mic, msg.sound) } catch { fail() }
+      } else if (msg.lost) {
+        // Part of it could not be read. The microphone goes on: she only has to say it again.
+        mic.correcting = undefined
+        setPartial('')
+        latest.current.onError(t('quick.sayAgain'))
       } else if (msg.partial !== undefined || msg.final !== undefined) {
         const text = spoken(msg.final ?? msg.partial ?? '').replace(/\s+/g, ' ').trim()
         if (text && (codeInChat(text) || privateDictation(text) || draftMayHoldSecret(text.replace(/[.!?…]+$/, ''))))
@@ -264,7 +270,8 @@ export function useScreenMedia(options: Options) {
           setPartial(text.slice(-160))
         } else {
           setPartial('')
-          if (!text) return
+          // A cough, or the room. What it held goes on.
+          if (!text) { mic.correcting = undefined; return }
           // A second final can beat both the stop acknowledgement and the previous send.
           // Keep the fence until dispatch and preserve order without accumulating stale commands.
           if (mic.pending >= 4) return fail()

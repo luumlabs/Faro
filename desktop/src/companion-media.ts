@@ -1,4 +1,4 @@
-import { LocalPartials } from '../../shared/companion-partials.ts'
+import { Ear, type Heard } from '../../shared/companion-ear.ts'
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
@@ -49,8 +49,8 @@ type Display = {
   key: string; setup: MediaSetup; display: number; helper?: Helper; sending?: boolean; clock?: NodeJS.Timeout
   active: boolean; remote: boolean; last: number; digest?: string
 }
-type Mic = { key: string; helper?: Helper; remote?: GeminiStream; local?: LocalPartials; timer?: NodeJS.Timeout; running: boolean; guide: boolean }
-type Msg = { key: string } & (SpeechEvent | { video: 'ready' | 'failed' | 'denied' } | { voice: 'ready' | 'failed' | 'fallback' | 'idle' })
+type Mic = { key: string; helper?: Helper; remote?: GeminiStream; local?: Ear; timer?: NodeJS.Timeout; running: boolean; guide: boolean }
+type Msg = { key: string } & (SpeechEvent | Heard | { video: 'ready' | 'failed' | 'denied' } | { voice: 'ready' | 'failed' | 'fallback' | 'idle' })
 
 const valid = (key: unknown): key is string => typeof key === 'string' && /^[a-z0-9-]{8,64}$/i.test(key)
 
@@ -145,7 +145,7 @@ export class CompanionMedia {
       clearTimeout(m.timer)
       m.timer = setTimeout(idle, 8 * 60_000)
     }
-    const event = (info: SpeechEvent) => {
+    const event = (info: SpeechEvent | Heard) => {
       if (this.mic !== m || !m.running || ('sound' in info && !m.guide)) return
       // PCM packets keep coming even during silence. Only recognized speech renews the mic.
       if (('partial' in info && info.partial.trim()) || ('final' in info && info.final.trim())) renew()
@@ -179,7 +179,8 @@ export class CompanionMedia {
           return
         }
         if (start?.ready) {
-          m.local = new LocalPartials(data => this.call('POST', path, { key, ...data }), event, fail)
+          m.local = new Ear({ decode: ({ pcm, final }) => this.call('POST', path, { key, pcm: pcm.toString('base64'), final }), emit: event, fail })
+          m.local.ready()
           return ready()
         }
         if (start?.ready !== false) return fail()

@@ -19,6 +19,7 @@ export default {
   startMic: 'Abriendo el micrófono…',
   noInput: 'No detecté ningún micrófono. Puedes escribir aquí.',
   microFailed: 'Se interrumpió el audio. Vuelve a activar el micrófono.',
+  sayAgain: 'Me perdí una parte. Dímelo otra vez.',
   liveMic: 'Escuchando en la Mac',
   cloudMic: 'Voz y vídeo en Gemini Live',
   cloud: 'Gemini Live',

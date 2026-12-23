@@ -19,6 +19,7 @@ export default {
   startMic: 'Starting microphone…',
   noInput: 'No microphone found. You can type here.',
   microFailed: 'Audio stopped. Try turning the mic on again.',
+  sayAgain: 'I missed part of that. Say it again.',
   liveMic: 'Listening on this Mac',
   cloudMic: 'Voice and video on Gemini Live',
   cloud: 'Gemini Live',

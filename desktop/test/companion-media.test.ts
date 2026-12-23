@@ -5,7 +5,6 @@ import { setImmediate as tick } from 'node:timers/promises'
 import type WebSocket from 'ws'
 import { GeminiStream } from '../src/companion-gemini.ts'
 import { CompanionMedia } from '../src/companion-media.ts'
-import { LocalPartials } from '../../shared/companion-partials.ts'
 
 const key = '4dadb350-3826-458c-8aff-42c03827c80d'
 
@@ -97,27 +96,6 @@ test('live peer sends the two input formats, never replays a model answer as a c
   recv({ serverContent: { inputTranscription: { text: 'Late', finished: true } } })
   assert.deepEqual(events, [{ partial: 'Busca ' }, { partial: 'Busca el botón' }, { final: 'Busca el botón' }, { sound: 'AAAA' }, { interrupt: true }])
   assert.deepEqual(used, [{ promptTokenCount: 900, responseTokenCount: 40 }, { promptTokenCount: 960, responseTokenCount: 8 }])
-})
-
-test('Parakeet previews are preemptible, finals do not overlap, and closing drops delayed recognition', async () => {
-  const events: unknown[] = [], calls: boolean[] = []
-  let resolve!: (value: { text: string }) => void
-  const worker = new LocalPartials(async ({ final }) => {
-    calls.push(final)
-    return new Promise(r => { resolve = r })
-  }, e => events.push(e), () => assert.fail())
-  for (let i = 0; i < 25; i++) worker.push(Buffer.alloc(1280, 64))
-  for (let i = 0; i < 14; i++) worker.push(Buffer.alloc(1280))
-  resolve({ text: 'stale' })
-  await tick()
-  assert.deepEqual(calls, [false, true])
-  resolve({ text: 'Revisa el gráfico.' })
-  await tick()
-  for (let i = 0; i < 25; i++) worker.push(Buffer.alloc(1280, 64))
-  worker.close()
-  resolve({ text: 'late' })
-  await tick()
-  assert.deepEqual(events, [{ final: 'Revisa el gráfico.' }])
 })
 
 test('display choice is bound to consent, stale heartbeats resend the image and permission errors end capture', async () => {

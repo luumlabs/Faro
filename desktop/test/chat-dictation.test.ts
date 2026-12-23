@@ -33,7 +33,7 @@ test('chat previews in under half a second and waits for key-up to commit multip
   tail.fill(0)
   assert.equal(await bridge.command({ key, op: 'finish' }), 'Hello there. And bye.')
   assert.equal(stops, 1)
-  assert.deepEqual(packets, [Buffer.concat([talk(10), Buffer.alloc(13 * 1280)]), Buffer.concat([talk(5), talk().subarray(0, 34)])])
+  assert.deepEqual(packets, [Buffer.concat([talk(10), Buffer.alloc(13 * 1280)]), Buffer.concat([Buffer.alloc(5 * 1280), talk(5), talk().subarray(0, 34)])])
   assert.equal(await bridge.command({ key, op: 'finish' }), null)
   assert.equal(await send(bridge, talk(1)), false)
 })

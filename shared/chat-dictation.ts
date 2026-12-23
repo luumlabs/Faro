@@ -1,5 +1,5 @@
 import { spoken } from './dictation.ts'
-import { LocalPartials } from './companion-partials.ts'
+import { Ear } from './companion-ear.ts'
 
 export const CHAT_SPEECH_PATH = '/api/voice/local/live'
 const KEY = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
@@ -7,7 +7,7 @@ type Call = (data: { key: string } & ({ start: true } | { stop: true } | { pcm: 
 type Preview = (event: { key: string; partial: string }) => void
 type Take = {
   key: string
-  stream?: LocalPartials
+  stream?: Ear
   text: string
   finishing: boolean
   timer?: NodeJS.Timeout
@@ -67,18 +67,22 @@ export class ChatDictation {
       // The recorder caps a take at eight minutes. An orphaned renderer must
       // not retain audio, worker or previews beyond the take and final drain.
       take.timer = setTimeout(fail, 9 * 60_000).unref()
-      take.stream = new LocalPartials(async request => {
-        const result = await this.call({ key, ...request })
-        const text = (result as { text?: string } | null)?.text
-        if (typeof text !== 'string') throw new Error('invalid_transcript')
-        return { text }
-      }, event => {
-        if (this.current !== take || !('partial' in event || 'final' in event)) return
-        const piece = spoken('final' in event ? event.final : event.partial)
-        const partial = [take.text, piece].filter(Boolean).join(' ')
-        if ('final' in event) take.text = partial
-        if (!take.finishing) this.preview({ key, partial })
-      }, fail, 'chat')
+      take.stream = new Ear({
+        decode: async ({ pcm, final }) => await this.call({ key, pcm: pcm.toString('base64'), final }) as { text?: string },
+        emit: event => {
+          if (this.current !== take) return
+          // The whole recording is still there to be transcribed.
+          if ('lost' in event) return fail()
+          if (!('partial' in event || 'final' in event)) return
+          const piece = spoken('final' in event ? event.final : event.partial)
+          const partial = [take.text, piece].filter(Boolean).join(' ')
+          if ('final' in event) take.text = partial
+          if (!take.finishing) this.preview({ key, partial })
+        },
+        fail,
+        dictation: true,
+      })
+      take.stream.ready()
       return true
     } catch {
       fail()
