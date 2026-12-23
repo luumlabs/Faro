@@ -172,6 +172,7 @@ updateCore	La {version} no es más nueva que la {version2}
 updateCore	La {version} no es para este procesador ({join})
 updateCore	Las actualizaciones automáticas aún no están activadas en esta copia (no hay versiones publicadas que pueda leer)
 updateCore	Lo que trae el zip no es una app
+updateCore	Lo que ya había de la descarga no es del zip publicado
 updateCore	Manifiesto no válido: {what}
 updateCore	No queda espacio en el disco para descomprimir la versión nueva
 updateCore	No queda espacio en el disco para la descarga
@@ -182,6 +183,7 @@ updateCore	Respuesta demasiado grande
 updateCore	Sin conexión con GitHub: {v}
 updateCore	nada
 updateCore	no es de Faro para Mac
+updateCore	no es el archivo que dejó el corte
 updateCore	no es un objeto
 updateCore	signer
 updateCore	sin equipo

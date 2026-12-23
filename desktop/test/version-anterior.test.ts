@@ -63,6 +63,22 @@ test('its time over, the version before goes and nothing is said of it any more'
   assert.ok(await gone(files.journal))
 })
 
+test('its time over with Faro open: the version before goes too, without waiting for a launch', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const { updater, beside } = await installedFaro(t, here, next, updated(new Date(Date.now() - 70 * HOUR).toISOString()))
+  updater.startUpdater(() => {})
+  const looked = async () => { for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r)) }
+  t.mock.timers.tick(45_000)
+  await looked()
+  assert.equal(updater.updateState().previous?.version, '0.1.0')
+  assert.ok(existsSync(beside.backup))
+  t.mock.timers.tick(6 * HOUR)
+  await looked()
+  assert.equal(updater.updateState().previous, undefined, 'Settings offers it no more')
+  t.mock.timers.reset()
+  assert.ok(await gone(beside.backup))
+})
+
 test('data moved at a start that no update brought (a copy put there by hand) changes nothing', async (t) => {
   const { updater, files } = await installedFaro(t, here, next)
   updater.dataMoved()

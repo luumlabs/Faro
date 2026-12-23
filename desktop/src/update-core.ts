@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, verify as edVerify, type KeyObject } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { accessSync, constants, createReadStream, createWriteStream, lstatSync, mkdirSync, openSync, readdirSync, rmSync, type WriteStream } from 'node:fs'
+import { accessSync, closeSync, constants, createReadStream, createWriteStream, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, rmSync, type Stats, type WriteStream } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
 /*
@@ -29,6 +29,7 @@ export const MAX_ZIP_BYTES = 2 * 1024 * 1024 * 1024
 export type UpdateErrorCode =
   | 'private' // the releases repo answered 404/401: private, gone, or not set up yet (shown as «not activated»)
   | 'offline'
+  | 'cut' // the connection went with part of the zip here: the next try goes on after it
   | 'rateLimited'
   | 'http'
   | 'noKey' // this build carries no release public key
@@ -512,30 +513,26 @@ export interface DownloadOptions {
   fetch: Fetch
   userAgent: string
   onProgress?: (received: number, total: number) => void
-  signal?: AbortSignal
-  /** Longest wait for the answer and then for each next chunk before the download is given up (DOWNLOAD_IDLE_MS by default). */
+  /** Longest wait for the answer and then for each next chunk before the connection counts as cut (DOWNLOAD_IDLE_MS by default). */
   idleMs?: number
+  /** Wait before asking for the rest of a download that was cut (CUT_PAUSE_MS by default). */
+  pauseMs?: number
 }
 
-/** A download that gets nothing for this long is given up as offline (the retry schedule then takes over). */
+/** A connection that gives nothing for this long counts as cut. */
 export const DOWNLOAD_IDLE_MS = 60_000
+/** What a network that went gets to come back (the Mac changing from one to another, say) before the rest is asked for. */
+const CUT_PAUSE_MS = 3_000
 
-/** An abort signal that fires by itself when `touch()` is not called again within `idleMs` (and with the caller's own). */
-function idleGuard(caller: AbortSignal | undefined, idleMs: number) {
+/** An abort signal that fires by itself when `touch()` is not called again within `idleMs`. */
+function idleGuard(idleMs: number) {
   const ctl = new AbortController()
   let timer: NodeJS.Timeout | undefined
-  let stalled = false
   return {
-    signal: caller ? AbortSignal.any([caller, ctl.signal]) : ctl.signal,
-    get stalled() {
-      return stalled
-    },
+    signal: ctl.signal,
     touch() {
       clearTimeout(timer)
-      timer = setTimeout(() => {
-        stalled = true
-        ctl.abort()
-      }, idleMs)
+      timer = setTimeout(() => ctl.abort(), idleMs)
       timer.unref?.()
     },
     stop() {
@@ -560,42 +557,81 @@ function drained(out: WriteStream, signal: AbortSignal): Promise<void> {
   })
 }
 
+/** The bytes of a plain file that is only here: none for a link, another name of a file elsewhere, a folder, or nothing. */
+const bytesOf = (st: Stats | undefined) => (st?.isFile() && st.nlink === 1 ? st.size : 0)
+const bytesAt = (file: string) => bytesOf(lstatSync(file, { throwIfNoEntry: false }))
+
+/** Opens `dest` to write after the `have` bytes a cut left there, or anew when there are none. */
+function openZip(dest: string, have: number): number {
+  const { O_WRONLY, O_CREAT, O_EXCL, O_APPEND, O_NOFOLLOW, O_NONBLOCK } = constants
+  if (!have) {
+    // This process writes outside every box: whatever was put at this name while the request was on its way (a link to
+    // faro.db, say) goes, and the file is made anew, never opened through a link.
+    rmSync(dest, { force: true })
+    return openSync(dest, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+  }
+  const fd = openSync(dest, O_WRONLY | O_APPEND | O_NOFOLLOW | O_NONBLOCK)
+  if (bytesOf(fstatSync(fd)) === have) return fd
+  closeSync(fd)
+  throw new Error('no es el archivo que dejó el corte')
+}
+
 /**
- * Streams the zip to `dest`, never past the signed size, then checks size and SHA-256 (of what is on disk, read
- * back). On any mismatch the file is deleted and UpdateError('corrupt') thrown. A connection that goes silent
- * (nothing for o.idleMs) ends as 'offline', and a write that fails (disk full) as 'disk', never a hang.
+ * Brings the zip to `dest`, never past the signed size, then checks size and SHA-256 (of what is on disk, read back).
+ * What came before the connection was cut (or went silent: nothing for o.idleMs) stays in `dest`, and the download
+ * goes on after it: by itself while each try brings something more, and else at the next call, after
+ * UpdateError('cut'). Anything that does not match ('corrupt') or cannot be written ('disk') is deleted.
  */
 export async function downloadVerified(o: DownloadOptions): Promise<void> {
-  const guard = idleGuard(o.signal, o.idleMs ?? DOWNLOAD_IDLE_MS)
+  if (!/^https:\/\//.test(o.url) && !/^http:\/\/127\.0\.0\.1[:/]/.test(o.url)) throw new UpdateError('manifest', 'Enlace de descarga no seguro')
   try {
-    await download(o, guard)
-  } finally {
-    guard.stop()
+    for (let had = bytesAt(o.dest); ; had = bytesAt(o.dest)) {
+      const guard = idleGuard(o.idleMs ?? DOWNLOAD_IDLE_MS)
+      try {
+        await download(o, had, guard)
+        break
+      } catch (e) {
+        if (!isUpdateError(e) || e.code !== 'offline') throw e
+        const has = bytesAt(o.dest)
+        if (has <= had) throw has ? new UpdateError('cut', e.message) : e
+      } finally {
+        guard.stop()
+      }
+      await new Promise((r) => setTimeout(r, o.pauseMs ?? CUT_PAUSE_MS))
+    }
+    if ((await fileSha256(o.dest)) !== o.sha256) throw new UpdateError('corrupt', 'La descarga no coincide con la versión firmada (SHA-256 distinto)')
+  } catch (e) {
+    // GitHub busy, like a cut, says nothing against what is already here.
+    if (!isUpdateError(e) || (e.code !== 'cut' && e.code !== 'http')) rmSync(o.dest, { force: true })
+    throw e
   }
 }
 
-async function download(o: DownloadOptions, guard: ReturnType<typeof idleGuard>): Promise<void> {
-  if (!/^https:\/\//.test(o.url) && !/^http:\/\/127\.0\.0\.1[:/]/.test(o.url)) throw new UpdateError('manifest', 'Enlace de descarga no seguro')
+/** One request for what `dest` lacks after its `have` bytes, written there as it comes. */
+async function download(o: DownloadOptions, have: number, guard: ReturnType<typeof idleGuard>): Promise<void> {
+  if (have === o.size) return
+  if (have) o.onProgress?.(have, o.size)
   const silent = () => new UpdateError('offline', 'La descarga se paró: no llegó nada durante un buen rato')
   let res: Response
   try {
     guard.touch()
-    res = await until(o.fetch(o.url, { headers: { 'User-Agent': o.userAgent, Accept: 'application/octet-stream' }, signal: guard.signal, redirect: 'follow' }), guard.signal)
+    res = await until(o.fetch(o.url, { headers: { 'User-Agent': o.userAgent, Accept: 'application/octet-stream', ...(have ? { Range: `bytes=${have}-` } : {}) }, signal: guard.signal, redirect: 'follow' }), guard.signal)
   } catch (e) {
-    if (guard.stalled) throw silent()
-    if ((e as Error)?.name === 'AbortError') throw e
+    if (guard.signal.aborted) throw silent()
     throw new UpdateError('offline', `No se pudo descargar: ${(e as Error)?.message ?? e}`)
   }
   if (res.status === 404 || res.status === 401) throw new UpdateError('private', 'No se pudo descargar: el repositorio de versiones es privado')
+  // The rest that was asked for; a server that gives no parts sends the whole zip again (200).
+  const rest = res.status === 206
+  if (res.status === 416 || (rest && res.headers.get('content-range') !== `bytes ${have}-${o.size - 1}/${o.size}`)) {
+    void res.body?.cancel().catch(() => undefined)
+    throw new UpdateError('corrupt', 'Lo que ya había de la descarga no es del zip publicado')
+  }
   if (!res.ok || !res.body) throw new UpdateError('http', `GitHub respondió ${res.status} al descargar`)
   mkdirSync(dirname(o.dest), { recursive: true })
-  // The main process writes here outside every box, and boxed code may write in the temporary folder too: whatever
-  // was put at this name while the request was on its way (a link to faro.db, say) goes, and the file is made anew,
-  // never opened through a link.
   let fd: number
   try {
-    rmSync(o.dest, { force: true })
-    fd = openSync(o.dest, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
+    fd = openZip(o.dest, rest ? have : 0)
   } catch (e) {
     void res.body.cancel().catch(() => undefined)
     if (isNoSpace(e)) throw new UpdateError('disk', 'No queda espacio en el disco para la descarga')
@@ -613,7 +649,7 @@ async function download(o: DownloadOptions, guard: ReturnType<typeof idleGuard>)
   })
   closed.catch(() => undefined)
   const reader = res.body.getReader()
-  let received = 0
+  let received = rest ? have : 0
   let failure: unknown
   try {
     for (;;) {
@@ -631,27 +667,18 @@ async function download(o: DownloadOptions, guard: ReturnType<typeof idleGuard>)
       o.onProgress?.(received, o.size)
     }
   } catch (e) {
-    failure = guard.stalled && !isUpdateError(e) ? silent() : e
+    failure = guard.signal.aborted && !isUpdateError(e) ? silent() : e
     void reader.cancel().catch(() => undefined)
   }
   guard.stop()
   out.end()
   await closed.catch((e) => (failure ??= writeError ?? e))
   if (failure) {
-    rmSync(o.dest, { force: true })
-    if ((failure as Error)?.name === 'AbortError' || isUpdateError(failure)) throw failure
+    if (isUpdateError(failure)) throw failure
     if (isNoSpace(failure)) throw new UpdateError('disk', 'No queda espacio en el disco para la descarga')
     throw new UpdateError('offline', `La descarga se cortó: ${(failure as Error)?.message ?? failure}`)
   }
-  if (received !== o.size) {
-    rmSync(o.dest, { force: true })
-    throw new UpdateError('corrupt', `La descarga quedó incompleta (${received} de ${o.size} bytes)`)
-  }
-  const sum = await fileSha256(o.dest)
-  if (sum !== o.sha256) {
-    rmSync(o.dest, { force: true })
-    throw new UpdateError('corrupt', 'La descarga no coincide con la versión firmada (SHA-256 distinto)')
-  }
+  if (received !== o.size) throw new UpdateError('corrupt', `La descarga quedó incompleta (${received} de ${o.size} bytes)`)
 }
 
 const isNoSpace = (e: unknown) => /ENOSPC|no space left/i.test(String((e as Error)?.message ?? e) + String((e as NodeJS.ErrnoException)?.code ?? ''))
@@ -1008,13 +1035,13 @@ stop_app() {
  * noted and it opens again when the new one:
  *   - quits or crashes before confirming («start»);
  *   - asks for it (its server did not start and she chose «Volver a la …» in the dialog: «rollback»);
- *   - is still running without confirming when the time is up (stuck in a dialog, or hung): it is closed first
- *     («hung»).
+ *   - is still running without confirming after 15 min (stuck in a dialog, or hung; bringing the data to its format
+ *     may take several on its own): it is closed first («hung»).
  * Once it confirms, the backup stays beside it for a few days so she can go back from Ajustes (updater.ts drops
  * it later). If anything in the swap fails, the old app is put back first.
  */
 export function installHelperScript(o: HelperOptions): string {
-  const t = { quit: 240, settle: 30, start: 1200, gone: 10, firstLook: 60, stop: 20, ...o.ticks }
+  const t = { quit: 240, settle: 30, start: 1800, gone: 10, firstLook: 60, stop: 20, ...o.ticks }
   const launcher = o.launcher ?? '/usr/bin/open'
   const exec = join(o.target, 'Contents', 'MacOS', o.executable ?? basename(o.target, '.app'))
   return `#!/bin/sh

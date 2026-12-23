@@ -1,6 +1,7 @@
 export default {
   errorPrivate: 'Automatic updates are not available for this copy yet.',
   errorOffline: 'Couldn’t reach GitHub. Check your connection and try again.',
+  errorCut: 'The download was cut off. Check your connection: when you try again, it goes on where it was.',
   errorRateLimited: 'GitHub asked Faro to wait before checking again.',
   errorHttp: 'GitHub could not complete the update request. Try again later.',
   errorNoKey: 'This copy was built by hand and gets no updates.',

@@ -1,6 +1,7 @@
 export default {
   errorPrivate: 'Las actualizaciones automáticas todavía no están disponibles en esta copia.',
   errorOffline: 'No se pudo conectar con GitHub. Revisa la conexión e inténtalo de nuevo.',
+  errorCut: 'La descarga se cortó. Revisa la conexión: al probar otra vez, sigue donde iba.',
   errorRateLimited: 'GitHub pidió esperar antes de comprobar otra vez.',
   errorHttp: 'GitHub no pudo completar la petición. Inténtalo más tarde.',
   errorNoKey: 'Esta copia se compiló a mano y no recibe actualizaciones.',

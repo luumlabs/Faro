@@ -199,6 +199,9 @@ test('updates in one line, and the one thing that can be done now', () => {
   assert.match(updateWords({ status: 'downloading', current, progress: { received: 50, total: 200 } }).line, /25/)
   assert.equal(updateWords({ status: 'downloading', current }).line, 'Descargando la versión nueva…')
   assert.deepEqual(updateWords({ status: 'error', current, error: { message: 'Sin conexión.' } }), { line: 'Sin conexión.', action: 'check' })
+  const halfway = { status: 'error' as const, current, available: { version: '0.2.0' }, error: { code: 'cut', message: 'La descarga se cortó.', version: '0.2.0' } }
+  assert.deepEqual(updateWords(halfway), { line: 'La descarga se cortó.', action: 'again' }, 'on with the download, not another search')
+  assert.deepEqual(updateWords({ ...halfway, blocked: 'unsigned' }), { line: 'La descarga se cortó.', action: 'check' })
   assert.deepEqual(updateWords({ status: 'error', current, blocked: 'noKey', error: { code: 'noKey', message: 'No recibe actualizaciones.' } }), { line: 'No recibe actualizaciones.' }, 'trying again would say the same')
   assert.deepEqual(updateWords(null), { line: '' })
 })

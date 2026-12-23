@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { build } from 'esbuild'
-import { MANIFEST_NAME, manifestMessage, SIGNATURE_NAME, siblings, type InstallJournal, type Release } from '../../src/update-core.ts'
+import { MANIFEST_NAME, manifestMessage, SIGNATURE_NAME, siblings, updateDownloadDir, type InstallJournal, type Release } from '../../src/update-core.ts'
 import { updateFiles, updateStateDir } from '../../src/update-state.ts'
 
 /*
@@ -25,6 +25,10 @@ export interface Copy {
   journal(from: Release, to: Release): InstallJournal
   /** Whether GitHub answers. */
   online: boolean
+  /** What GitHub answers to who asks for the zip (`range`: only a part of it); nothing published there by default. */
+  download(zip: Buffer, range?: string): Response
+  /** Where the zip is brought to. */
+  downloads: string
 }
 
 /** A Faro `here`, installed, that GitHub offers `offers`; `before` writes what an earlier run left. */
@@ -55,14 +59,16 @@ export async function installedFaro(t: { after(fn: () => void): void }, here: Re
 
   const beside = siblings(app)
   const copy = {
-    files: updateFiles(updateStateDir(data)), app, beside, online: true,
+    files: updateFiles(updateStateDir(data)), app, beside, online: true, downloads: updateDownloadDir(data),
+    download: () => new Response('none', { status: 404 }),
     journal: (was: Release, to: Release): InstallJournal => ({ from: was, to, target: app, backup: beside.backup, stageDir: beside.stageDir, at: new Date().toISOString() }),
   } as Copy
   mkdirSync(copy.files.dir, { recursive: true })
   const electron = {
     app: { isPackaged: true, getVersion: () => here.version, getAppPath: () => resources, getPath: () => data, once() {}, quit() {} },
-    net: { fetch: async (url: string) => {
+    net: { fetch: async (url: string, init?: { headers?: Record<string, string> }) => {
       if (!copy.online) throw new Error('net::ERR_INTERNET_DISCONNECTED')
+      if (url === `${from}/${name}`) return copy.download(zip, init?.headers?.Range)
       return new Response(answers[url] ?? 'none', { status: answers[url] ? 200 : 404 })
     } },
     powerMonitor: { on() {} },
@@ -73,8 +79,14 @@ export async function installedFaro(t: { after(fn: () => void): void }, here: Re
   })
   before(copy)
   const real = createRequire(import.meta.url)
+  const { execFile, ...system } = real('node:child_process') as typeof import('node:child_process')
+  // codesign says a developer signed this Faro; everything else the system does is real.
+  const signer = 'Identifier=com.faro.desktop\nTeamIdentifier=ABCDE12345\ndesignated => identifier "com.faro.desktop"\n'
+  const signing = (cmd: string, args: string[], o: object, done: (e: Error | null, out: string, err: string) => void) =>
+    cmd === '/usr/bin/codesign' && args.at(-1) === app ? done(null, '', signer) : execFile(cmd, args, o, done as never)
+  const given: Record<string, unknown> = { electron, 'node:child_process': { ...system, execFile: signing } }
   const module = { exports: {} as Updater }
-  new Function('module', 'exports', 'require', '__dirname', bundle.outputFiles[0]!.text)(module, module.exports, (id: string) => (id === 'electron' ? electron : real(id)), resources)
+  new Function('module', 'exports', 'require', '__dirname', bundle.outputFiles[0]!.text)(module, module.exports, (id: string) => given[id] ?? real(id), resources)
   copy.updater = module.exports
   return copy
 }

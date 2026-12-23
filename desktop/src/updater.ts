@@ -45,8 +45,9 @@ import {
  *     latest-mac.json, whose Ed25519 signature is checked with the key this build carries before anything in it is
  *     believed. Automatic checks are quiet: the page announces a new version once (api/updates.ts), errors only
  *     show in Ajustes › Estado.
- *   - «Actualizar ahora»: the zip is downloaded (progress to the page), its size and SHA-256 checked, unzipped next
- *     to the app with ditto and the app verified (code signature, same signer, bundle id, newer version).
+ *   - «Actualizar ahora»: the zip is downloaded (progress to the page; what a cut leaves of it, the next try goes on
+ *     with), its size and SHA-256 checked, unzipped next to the app with ditto and the app verified (code signature,
+ *     same signer, bundle id, newer version).
  *   - Then a detached helper (/bin/sh) is started and Faro quits through main.ts's clean quit. The helper waits for
  *     it, swaps the app (the old one stays beside it as a backup), opens the new one and waits for it to confirm
  *     (confirmStarted, once its window shows what the base holds). If it quits, asks to go back, or never confirms (hung, or stuck in
@@ -315,6 +316,9 @@ function schedule(ms: number) {
 async function tick() {
   await checkForUpdates(false)
   schedule(retryAt ? Math.min(EVERY_MS, Math.max(60_000, retryAt - Date.now() + 5_000)) : EVERY_MS)
+  // Faro may stay open for weeks: the version before goes when its time ends, not at some later launch.
+  const j = readJournal()
+  if (j?.confirmedAt) keepPrevious(j)
 }
 
 // ── Installing ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -346,14 +350,15 @@ export const updateNow = singleInstall(async (): Promise<UpdateState> => {
   const target = appBundleOf(process.execPath)!
   const here = current()
   const dir = downloadDir()
-  const zip = join(dir, m.name)
+  const zip = join(dir, `${m.sha256}.zip`)
   const { stageDir, backup, failed } = siblings(target)
   let lastEmit = 0
   set({ status: 'downloading', progress: { received: 0, total: m.size }, error: undefined })
   log(`install: downloading ${m.version} (${m.build}) from ${m.url}`)
   try {
-    rmSync(dir, { recursive: true, force: true })
     mkdirSync(dir, { recursive: true, mode: 0o700 })
+    // Only what a cut left of this same zip is of any use.
+    for (const f of readdirSync(dir)) if (f !== basename(zip)) rmSync(join(dir, f), { recursive: true, force: true })
     await downloadVerified({
       url: m.url,
       dest: zip,
@@ -370,14 +375,13 @@ export const updateNow = singleInstall(async (): Promise<UpdateState> => {
     })
     set({ status: 'verifying', progress: undefined })
     const staged = await stageUpdate({ zip, stageDir, manifest: m, current: { app: target, bundleId: BUNDLE_ID, ...here }, systemVersion: systemVersion() })
-    rmSync(dir, { recursive: true, force: true })
+      .finally(() => rmSync(dir, { recursive: true, force: true }))
     startHelper({ target, staged, stageDir, backup, failedApp: failed, from: here, to: { version: m.version, build: m.build } })
     log(`install: ${m.version} verified; quitting to install`)
     set({ status: 'restarting' })
     // A moment for the page to say so, then main.ts's clean quit (the helper waits for it).
     setTimeout(() => app.quit(), 1500)
   } catch (e) {
-    rmSync(dir, { recursive: true, force: true })
     const error = asError(e, m.version)
     log(`install failed: ${error.code} ${String((e as Error)?.message ?? e).slice(0, 1000)}`)
     if (error.code === 'unsigned') set({ blocked: 'unsigned' })

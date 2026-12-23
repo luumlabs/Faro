@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import {
@@ -331,12 +331,111 @@ try { await downloadVerified({ url: 'https://x.test/z.zip', dest: process.argv[2
     assert.equal(existsSync(dest), false)
   })
 
-  test('a connection that goes silent mid-download is given up as offline, and the partial file goes', { timeout: 10_000 }, async () => {
+  /** A server with the zip whose connection breaks after `gives` bytes of each answer; `asked`: the part each request wanted. */
+  function cuts(gives: number, parts = true) {
+    const asked: (string | undefined)[] = []
+    const fetch: Fetch = async (_url, init) => {
+      const range = init?.headers?.Range
+      asked.push(range)
+      const from = parts ? Number(/^bytes=(\d+)-$/.exec(range ?? '')?.[1] ?? 0) : 0
+      const to = Math.min(from + gives, ZIP_BYTES.length)
+      let sent = false
+      const body = new ReadableStream({
+        pull(c) {
+          if (!sent) c.enqueue(new Uint8Array(ZIP_BYTES.subarray(from, to)))
+          else if (to < ZIP_BYTES.length) c.error(new TypeError('terminated'))
+          else c.close()
+          sent = true
+        },
+      }, { highWaterMark: 0 })
+      return new Response(body, from ? { status: 206, headers: { 'content-range': `bytes ${from}-${ZIP_BYTES.length - 1}/${ZIP_BYTES.length}` } } : { status: 200 })
+    }
+    return { fetch, asked }
+  }
+  const noNetwork: Fetch = async () => Promise.reject(new TypeError('fetch failed'))
+  const zip = { url: 'https://example.test/z.zip', size: ZIP_BYTES.length, sha256: sha(ZIP_BYTES), userAgent: 't', pauseMs: 1 }
+
+  test('a download that is cut goes on by itself from where it was, for as long as something more comes', async () => {
+    const dest = join(dir, 'goes-on.zip')
+    const third = Math.ceil(ZIP_BYTES.length / 3)
+    const { fetch, asked } = cuts(third)
+    const seen: number[] = []
+    await downloadVerified({ ...zip, dest, fetch, onProgress: (r) => seen.push(r) })
+    assert.deepEqual(readFileSync(dest), ZIP_BYTES)
+    assert.deepEqual(asked, [undefined, `bytes=${third}-`, `bytes=${third * 2}-`], 'only what was missing is asked for')
+    assert.deepEqual(seen, seen.toSorted((a, b) => a - b), 'what the page shows never goes back')
+  })
+
+  test('with the network gone what came is kept, and the next try goes on after it', async () => {
+    const dest = join(dir, 'kept.zip')
+    const first = cuts(20)
+    const lost: Fetch = (url, init) => (first.asked.length ? noNetwork : first.fetch)(url, init)
+    assert.equal(await code(downloadVerified({ ...zip, dest, fetch: lost })), 'cut')
+    assert.equal(statSync(dest).size, 20)
+    assert.equal(await code(downloadVerified({ ...zip, dest, fetch: noNetwork })), 'cut', 'still no network')
+    assert.equal(await code(downloadVerified({ ...zip, dest, fetch: async () => respond('Busy', 503) })), 'http')
+    assert.equal(statSync(dest).size, 20)
+    const back = cuts(ZIP_BYTES.length)
+    await downloadVerified({ ...zip, dest, fetch: back.fetch })
+    assert.deepEqual(back.asked, ['bytes=20-'])
+    assert.deepEqual(readFileSync(dest), ZIP_BYTES)
+    // Whole already (Faro was closed before it was checked): nothing to ask for.
+    await downloadVerified({ ...zip, dest, fetch: async () => assert.fail('asked again') })
+  })
+
+  test('a server that gives no parts sends the whole zip again', async () => {
+    const dest = join(dir, 'whole.zip')
+    writeFileSync(dest, ZIP_BYTES.subarray(0, 20))
+    const { fetch, asked } = cuts(ZIP_BYTES.length, false)
+    await downloadVerified({ ...zip, dest, fetch })
+    assert.deepEqual(asked, ['bytes=20-'])
+    assert.deepEqual(readFileSync(dest), ZIP_BYTES)
+  })
+
+  test('what is here and is not of this zip is never left to fail for ever', async () => {
+    const dest = join(dir, 'other.zip')
+    const { fetch, asked } = cuts(ZIP_BYTES.length)
+    const other = (range: string) => async () => respond(ZIP_BYTES.subarray(20), 206, { 'content-range': range })
+    const refusals: [string, Buffer, Fetch][] = [
+      ['other bytes', Buffer.alloc(20, 1), fetch],
+      ['more than the zip', Buffer.alloc(ZIP_BYTES.length + 1), async () => respond('', 416)],
+      ['a part that begins elsewhere', ZIP_BYTES.subarray(0, 20), other(`bytes 0-${ZIP_BYTES.length - 21}/${ZIP_BYTES.length}`)],
+      ['a part of another zip', ZIP_BYTES.subarray(0, 20), other(`bytes 20-${ZIP_BYTES.length + 4}/${ZIP_BYTES.length + 5}`)],
+    ]
+    for (const [what, left, answers] of refusals) {
+      writeFileSync(dest, left)
+      assert.equal(await code(downloadVerified({ ...zip, dest, fetch: answers })), 'corrupt', what)
+      assert.equal(existsSync(dest), false, what)
+    }
+    asked.length = 0
+    await downloadVerified({ ...zip, dest, fetch })
+    assert.deepEqual(asked, [undefined], 'and the next try begins again')
+  })
+
+  test('only a file of its own is gone on with: never a link, nor another name of a file elsewhere', async () => {
+    const theirs = join(dir, 'theirs.db')
+    writeFileSync(theirs, 'their database')
+    for (const plant of [symlinkSync, linkSync]) {
+      const dest = join(dir, `${plant.name}.zip`)
+      plant(theirs, dest)
+      const { fetch, asked } = cuts(ZIP_BYTES.length)
+      await downloadVerified({ ...zip, dest, fetch })
+      assert.deepEqual(asked, [undefined], plant.name)
+      assert.deepEqual(readFileSync(dest), ZIP_BYTES)
+      // Put there while the rest was on its way.
+      writeFileSync(dest, ZIP_BYTES.subarray(0, 14))
+      const swapped: Fetch = async (url, init) => (rmSync(dest), plant(theirs, dest), fetch(url, init))
+      assert.equal(await code(downloadVerified({ ...zip, dest, fetch: swapped })), 'disk', plant.name)
+      assert.equal(readFileSync(theirs, 'utf8'), 'their database', plant.name)
+    }
+  })
+
+  test('a connection that goes silent mid-download counts as cut', { timeout: 10_000 }, async () => {
     const dest = join(dir, 'silent.zip')
     // One chunk, then nothing and no end: the stream does not even react to the abort (the download must not depend on that).
     const stalls: Fetch = async () => new Response(new ReadableStream({ start: (c) => c.enqueue(ZIP_BYTES.subarray(0, 10)) }))
-    assert.equal(await code(downloadVerified({ url: 'https://example.test/z.zip', dest, size: ZIP_BYTES.length, sha256: sha(ZIP_BYTES), fetch: stalls, userAgent: 't', idleMs: 80 })), 'offline')
-    assert.equal(existsSync(dest), false)
+    assert.equal(await code(downloadVerified({ ...zip, dest, fetch: stalls, idleMs: 80 })), 'cut')
+    assert.equal(statSync(dest).size, 10)
   })
 
   test('a request that never answers is given up as offline; a slow but steady download is not', { timeout: 10_000 }, async () => {

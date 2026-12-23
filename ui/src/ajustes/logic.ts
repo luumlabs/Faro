@@ -777,8 +777,12 @@ export function updateWords(s: UpdateState | null | undefined): { line: string; 
       return { line: t('ajustes.comprobandoVersion') }
     case 'restarting':
       return { line: t('ajustes.reiniciando') }
-    case 'error':
-      return { line: s.error?.message || t('ajustes.noSePudo'), ...(s.error?.code === 'noKey' ? {} : { action: 'check' }) }
+    case 'error': {
+      const line = s.error?.message || t('ajustes.noSePudo')
+      // Lo que falló fue instalar la que se ofrece: se prueba otra vez con ella, sin volver a buscarla.
+      if (s.available && s.error?.version && !s.blocked) return { line, action: 'again' }
+      return { line, ...(s.error?.code === 'noKey' ? {} : { action: 'check' }) }
+    }
     default:
       return { line: t('ajustes.versionAlDia', { version }), action: 'check', ...(s.previous?.dataMoved ? { detail: t('ajustes.sinVueltaAtras', { version: s.previous.version }) } : {}) }
   }
