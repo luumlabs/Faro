@@ -4,6 +4,7 @@ import { Seen } from '../agents/companion.ts'
 import { createConversation } from '../agents/conversations.ts'
 import { systemPrompt } from '../agents/prompt.ts'
 import { bus } from '../bus.ts'
+import { isMoney } from '../gate/policy.ts'
 import { say } from '../i18n/index.ts'
 import { freezeMemory, memorySection, skillsSection } from '../memory/snapshot.ts'
 import type { ChatMessage, ModelInfo, ReasoningLevel } from '../providers/types.ts'
@@ -13,7 +14,7 @@ import { toolsFor } from '../tools/registry.ts'
 import { defineTool, obj, specs, ToolError, type Tool, type ToolContext, type ToolResult } from '../tools/types.ts'
 import { id, log, sleep, UserError } from '../util.ts'
 import { looksLikeCard, privateAsWritten } from '../../../shared/as-written.ts'
-import { asksToStop, onlyNod } from '../../../shared/companion-words.ts'
+import { asksToStop, onlyNod, yesOrNo } from '../../../shared/companion-words.ts'
 import { supportedEfforts } from '../../../shared/model-policy.ts'
 import { isVaultSecretText } from '../../../shared/vault-chat.ts'
 import { chatCode, herCode } from './codes.ts'
@@ -167,6 +168,8 @@ export function sayPanel(app: App, body: Record<string, unknown>) {
   newer(panel, body.n)
   panel.speaking = 0
   wake(panel)
+  const answered = answersAsk(app, panel, text, requestId)
+  if (answered) return answered
   const running = app.runtime.isRunning(panel.chat)
   if (!text || (running && onlyNod(text))) return { ...state(app, panel), sent: false }
   if (asksToStop(text)) return { ...stopPanel(app, body), sent: false }
@@ -188,6 +191,24 @@ export function sayPanel(app: App, body: Record<string, unknown>) {
   if (sent.queued && sent.messageId) app.runtime.steer(panel.chat, sent.messageId)
   warmed.set(app, performance.now())
   return { ...state(app, panel), sent: true, messageId: sent.messageId }
+}
+
+/**
+ * A yes or a no by itself, right after the one thing Faro asks leave for in this chat, is the answer to it. Money and
+ * what needs her finger are not a word: the panel takes her to where that is given.
+ */
+function answersAsk(app: App, panel: Panel, text: string, requestId?: string) {
+  const yes = yesOrNo(text)
+  if (yes === undefined || !panel.born) return undefined
+  const [asked, another] = app.db.all<{ id: string }>("SELECT id FROM approvals WHERE conversation_id = ? AND status = 'pending'", panel.chat)
+  if (!asked || another) return undefined
+  const approval = app.approvals.get(asked.id)
+  const last = app.db.get<{ created_at: string }>("SELECT created_at FROM messages WHERE conversation_id = ? AND role = 'user' AND hidden = 0 AND source IN ('mac', 'iphone') ORDER BY seq DESC LIMIT 1", panel.chat)
+  if (last && last.created_at > approval.createdAt) return undefined
+  if (yes && (approval.tier >= 3 || isMoney(approval.action))) return { ...state(app, panel), sent: false, review: approval.id }
+  app.approvals.decide(approval.id, yes ? 'approve' : 'deny', { by: 'desktop', strong: false })
+  const message = app.conversations.add(panel.chat, { role: 'user', source: 'mac', content: text, meta: { verificationReply: approval.id, ...(requestId ? { requestId } : {}) } })
+  return { ...state(app, panel), sent: true, messageId: message.id }
 }
 
 /** Esc twice, the button, or «para»: everything it was doing here ends. */

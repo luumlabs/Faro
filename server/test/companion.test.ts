@@ -406,6 +406,51 @@ test('what asks first anywhere asks first here, on any of her screens, and a «N
   assert.equal(f.mac.did('act').length, 1)
 })
 
+test('a yes or a no said right after what it asks leave for answers it; what needs her finger is only shown', async (t) => {
+  const f = await panelFixture(t)
+  f.app.db.setSetting('autonomy', 'ask')
+  f.app.policy.addRule({ agentId: null, category: 'mac', tool: '*', conditions: {}, effect: 'ask', note: 'Confirmar' })
+  await f.panel.open()
+  const asks = async (words: string) => {
+    f.script.push(reply(click(12)))
+    await f.panel.say(words)
+    await until(() => f.app.approvals.list('pending').length === 1)
+    await f.panel.done()
+    return f.app.approvals.list('pending')[0]!
+  }
+  /** What she decides goes on in a turn of its own. */
+  const goesOn = async (decide: () => unknown) => {
+    const before = f.requests.length
+    await decide()
+    await until(() => f.requests.length > before)
+    await f.panel.done()
+  }
+  const first = await asks('Crea uno')
+  await goesOn(async () => assert.equal((await f.panel.say('Sí, claro.')).sent, true))
+  assert.equal(f.mac.did('act').length, 1)
+  assert.equal(f.app.approvals.get(first.id).status, 'approved')
+  assert.match(f.panel.kept(), /Sí, claro\./, 'the chat keeps what she answered')
+
+  const second = await asks('Crea otro')
+  await goesOn(() => f.panel.say('No, gracias'))
+  assert.equal(f.app.approvals.get(second.id).status, 'denied')
+  assert.equal(f.mac.did('act').length, 1)
+
+  // Other words in between: her yes is to those.
+  const third = await asks('Crea el último')
+  await f.panel.say('¿Cómo se va a llamar?')
+  await f.panel.done()
+  await f.panel.say('Vale')
+  await f.panel.done()
+  assert.equal(f.app.approvals.get(third.id).status, 'pending')
+
+  await goesOn(() => f.app.approvals.decide(third.id, 'deny', { by: 'desktop', strong: false }))
+  const fourth = await asks('Crea uno más')
+  f.app.db.run('UPDATE approvals SET tier = 3 WHERE id = ?', fourth.id)
+  assert.equal((await f.panel.say('Sí')).review, fourth.id)
+  assert.equal(f.app.approvals.get(fourth.id).status, 'pending')
+})
+
 test('in «Automático» it answers beside her without long thought; a level she chose is hers, and any other chat thinks as always', async (t) => {
   const f = await panelFixture(t)
   t.mock.method(f.app.providers, 'models', async () => [{ id: 'fake', tools: true, vision: false, reasoningLevels: ['off', 'low', 'high'], reasoningDefault: 'high' }])
