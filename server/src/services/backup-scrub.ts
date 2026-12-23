@@ -29,9 +29,9 @@ export function checkFile(path: string): boolean {
 }
 
 /**
- * What a copy must not keep: incognito chats (and what they asked or announced), and the work they handed to other
- * agents (its tasks, with their messages and artifacts, the threads it ran in, notes and board posts). Single-file
- * journal. `compact`: false for a damaged file set aside (VACUUM is not run on it).
+ * What a copy must not keep: incognito chats (and what they asked or announced), and in the copy made just before the
+ * books of the old team go (db.ts), the work those chats handed to it. Single-file journal. `compact`: false for a
+ * damaged file set aside (VACUUM is not run on it).
  */
 export function scrub(path: string, compact = true) {
   const db = new DatabaseSync(path)

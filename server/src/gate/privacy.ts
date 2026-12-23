@@ -49,8 +49,6 @@ export const EXPORTED_TABLES: Record<string, string> = {
   faro_calendar_records: 'calendar',
   standing_instructions: 'standingInstructions',
   settings_history: 'settingsHistory',
-  collaboration_grants: 'collaborationGrants', collaboration_requests: 'collaborations',
-  agent_messages: 'agentMessages', agent_artifacts: 'agentArtifacts', agent_tasks: 'agentTasks', board_posts: 'boards', board_members: 'boards', boards: 'boards', agent_audit: 'agentAudit', agent_grants: 'agentGrants',
   proactive_decisions: 'proactivity', messages: 'conversations', matters: 'matters', conversations: 'conversations',
   memory_categories: 'memoryCategories', memories: 'memories', entities: 'people', profile: 'profile',
   skill_files: 'skills', skill_events: 'skills', skills: 'skills',
@@ -66,7 +64,6 @@ export const NOT_EXPORTED: Record<string, string> = {
   faro_calendar_mutations: 'sync bookkeeping of the calendar; the events are in calendar',
   faro_calendar_meta: 'sync bookkeeping of the calendar',
   calendar_event_receipts: 'receipts that stop an event from being created twice',
-  agent_threads: 'which conversation a delegated task ran in; the tasks and their messages are in agentTasks',
   run_queue: 'what is waiting its turn to run: it is in the conversation once it runs',
   vault_create_requests: 'pending proposals to save something in the Cofre; what she accepted is in vault',
   memory_scope_changes: 'ids and times of when a memory\'s audience changed',
@@ -119,13 +116,13 @@ function* messagePages(db: Db, conversationId: string): Generator<ReturnType<typ
 const exportedConversations = (db: Db) => db.all('SELECT id, agent_id, title, kind, summary, created_at, updated_at FROM conversations WHERE incognito = 0 ORDER BY created_at')
 const conversationView = (c: Record<string, any>) => ({ id: c.id, agentId: c.agent_id, title: c.title, kind: c.kind, summary: c.summary, createdAt: c.created_at, updatedAt: c.updated_at })
 
-/** Everything in the export except the conversations, which are the part that grows without limit. */
 /**
  * Rows of an incognito chat that is still open (what it asked her, announced, planned or summed up): they go with it
  * when it ends (endIncognito), and are no more exported than its messages are.
  */
 const OUTSIDE_INCOGNITO = '(conversation_id IS NULL OR conversation_id NOT IN (SELECT id FROM conversations WHERE incognito = 1))'
 
+/** Everything in the export except the conversations, which are the part that grows without limit. */
 export function exportHead(db: Db) {
   const profile = db.get('SELECT content, version, updated_at FROM profile WHERE id = 1')
   return {
@@ -134,8 +131,6 @@ export function exportHead(db: Db) {
     exportedAt: now(),
     profile: profile ? { content: profile.content, version: profile.version, updatedAt: profile.updated_at } : null,
     memoryCategories: db.all('SELECT memory_id AS memoryId, category, updated_at AS updatedAt FROM memory_categories ORDER BY memory_id'),
-    collaborations: db.all('SELECT id, requester_id, recipient_id, conversation_id, approval_id, task_id, state, payload, created_at, updated_at FROM collaboration_requests ORDER BY created_at').map(row => ({ ...row, payload: parseJson(row.payload, {}) })),
-    collaborationGrants: db.all('SELECT id, request_id, requester_id, recipient_id, approval_id, payload, revoked_at, created_at FROM collaboration_grants ORDER BY created_at').map(row => ({ ...row, payload: parseJson(row.payload, {}) })),
     agents: db.all('SELECT id, name, tagline, persona, notes, provider, model, created_at FROM agents WHERE archived = 0 ORDER BY sort, created_at').map((a) => ({
       id: a.id,
       name: a.name,
@@ -192,63 +187,6 @@ export function exportHead(db: Db) {
       uses: r.uses,
       expiresAt: r.expires_at,
       createdAt: r.created_at,
-    })),
-    // Between agents: grants, delegated tasks with their messages and artifacts, boards, and the broker's audit.
-    agentGrants: db.all('SELECT id, owner_agent_id, peer_agent_id, scope, mode, tags, include_unlabelled, expires_at, created_by, created_at FROM agent_grants ORDER BY created_at').map((g) => ({
-      id: g.id,
-      ownerAgentId: g.owner_agent_id,
-      peerAgentId: g.peer_agent_id,
-      scope: g.scope,
-      mode: g.mode,
-      tags: parseJson<string[]>(g.tags, []),
-      includeUnlabelled: !!g.include_unlabelled,
-      expiresAt: g.expires_at,
-      createdBy: g.created_by,
-      createdAt: g.created_at,
-    })),
-    // Work from an incognito chat is not kept either (it goes when that chat ends).
-    agentTasks: db.all('SELECT id, parent_id, root_id, requester_agent_id, worker_agent_id, title, instructions, state, outcome, result, error, usage, created_at, finished_at FROM agent_tasks WHERE incognito = 0 ORDER BY created_at').map((t) => ({
-      id: t.id,
-      parentId: t.parent_id,
-      rootId: t.root_id,
-      requesterAgentId: t.requester_agent_id,
-      workerAgentId: t.worker_agent_id,
-      title: t.title,
-      instructions: t.instructions,
-      state: t.state,
-      outcome: t.outcome,
-      result: t.result,
-      error: t.error,
-      usage: parseJson(t.usage, {}),
-      createdAt: t.created_at,
-      finishedAt: t.finished_at,
-      messages: db.all('SELECT from_agent_id, to_agent_id, type, body, created_at FROM agent_messages WHERE task_id = ? ORDER BY seq', t.id).map((m) => ({ from: m.from_agent_id, to: m.to_agent_id, type: m.type, body: m.body, createdAt: m.created_at })),
-    })),
-    agentMessages: db.all('SELECT from_agent_id, to_agent_id, type, body, created_at FROM agent_messages WHERE task_id IS NULL AND incognito = 0 ORDER BY seq').map((m) => ({ from: m.from_agent_id, to: m.to_agent_id, type: m.type, body: m.body, createdAt: m.created_at })),
-    agentArtifacts: db.all('SELECT id, task_id, agent_id, name, mime, content, created_at FROM agent_artifacts WHERE task_id IS NULL OR task_id NOT IN (SELECT id FROM agent_tasks WHERE incognito = 1) ORDER BY created_at').map((a) => ({ id: a.id, taskId: a.task_id, agentId: a.agent_id, name: a.name, mime: a.mime, content: a.content, createdAt: a.created_at })),
-    boards: db.all('SELECT id, title, goal, owner_agent_id, created_at, closed_at FROM boards ORDER BY created_at').map((b) => ({
-      id: b.id,
-      title: b.title,
-      goal: b.goal,
-      ownerAgentId: b.owner_agent_id,
-      createdAt: b.created_at,
-      closedAt: b.closed_at,
-      members: db.all('SELECT agent_id, role FROM board_members WHERE board_id = ? ORDER BY agent_id', b.id).map((m) => ({ agentId: m.agent_id, role: m.role })),
-      posts: db.all('SELECT agent_id, kind, body, claim_key, created_at FROM board_posts WHERE board_id = ? AND incognito = 0 ORDER BY seq', b.id).map((p) => ({ agentId: p.agent_id, kind: p.kind, body: p.body, claimKey: p.claim_key, createdAt: p.created_at })),
-    })),
-    agentAudit: db.all('SELECT seq, event, from_agent_id, to_agent_id, task_id, allowed, reason, revealed, withheld, sha256, preview, created_at FROM agent_audit ORDER BY seq').map((e) => ({
-      seq: e.seq,
-      event: e.event,
-      from: e.from_agent_id,
-      to: e.to_agent_id,
-      taskId: e.task_id,
-      allowed: !!e.allowed,
-      reason: e.reason,
-      revealed: e.revealed,
-      withheld: e.withheld,
-      sha256: e.sha256,
-      preview: e.preview,
-      createdAt: e.created_at,
     })),
     tasks: db.all('SELECT id, agent_id, title, instructions, schedule, enabled, next_run_at, last_run_at, last_result, created_by, reminder, created_at FROM tasks WHERE incognito=0 AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id=tasks.conversation_id AND c.incognito=1) ORDER BY created_at').map((t) => ({
       id: t.id,
@@ -364,8 +302,6 @@ export const ERASED_TABLES = [
   'standing_instructions',
   // What her settings were before each change (her name, her city, how she set Faro up).
   'settings_history',
-  // Between agents: what they passed each other, their boards, the grants and the audit (which quotes memories).
-  'collaboration_grants', 'collaboration_requests', 'agent_messages', 'agent_artifacts', 'agent_tasks', 'agent_threads', 'board_posts', 'board_members', 'boards', 'agent_audit', 'agent_grants',
   // Conversations and what waited in their queues; memory (what is in hand, people cards, forgotten-fact hashes, profile) and
   // each agent's skills (their files, their ledger, the hashes of what she deleted).
   'run_queue', 'proactive_decisions', 'vault_create_requests', 'said_vectors', 'matters', 'messages', 'conversations', 'memory_categories', 'memory_scope_changes', 'memory_evidence', 'memories', 'entities', 'memory_tombstones', 'profile',
@@ -625,25 +561,14 @@ export const INCOGNITO_IDLE_MS = 12 * 3_600_000
 /**
  * An incognito chat is not kept: it is deleted when it ends — she starts another conversation with that agent
  * (`agentId`), Faro starts again (`all`), or it sat unused for INCOGNITO_IDLE_MS (`idleMs`) — with its images and
- * screenshots, what it asked her and what it announced, and the work it handed to other agents (forgetWorkFrom).
- * Work it handed on that is still going runs to its end, as incognito, and goes once nothing of it is open.
- * Returns how many ended.
+ * screenshots, what it asked her and what it announced. Returns how many ended.
  */
 export function endIncognito(app: App, which: { agentId?: string; idleMs?: number; all?: boolean }): number {
   let ended = 0
-  // Chats first: the threads their work ran in go with them.
-  for (const r of app.db.all<{ id: string; agent_id: string; kind: string; created_at: string; updated_at: string }>("SELECT id, agent_id, kind, created_at, updated_at FROM conversations WHERE incognito = 1 ORDER BY kind = 'delegation'")) {
-    // A thread work from an incognito chat ran in ends with that chat; on its own only when Faro starts again, or once
-    // it sat unused. Never while work in it is still open; as soon as nothing is, once the chat it came from is gone.
-    const work = r.kind === 'delegation'
-    if (which.agentId && (work || isCompanion(r.id) || r.agent_id !== which.agentId)) continue
-    if (!app.db.get('SELECT 1 FROM conversations WHERE id = ?', r.id)) continue
-    if (work) {
-      if (openWorkIn(app, r.id)) continue
-      if (which.idleMs !== undefined && (app.runtime.isRunning(r.id) || (askedFromLiveChat(app, r.id) && Date.now() - Date.parse(r.updated_at) < which.idleMs))) continue
-    } else if (which.idleMs !== undefined && (Date.now() - Date.parse(r.updated_at) < which.idleMs || app.runtime.isRunning(r.id))) continue
+  for (const r of app.db.all<{ id: string; agent_id: string; updated_at: string }>('SELECT id, agent_id, updated_at FROM conversations WHERE incognito = 1')) {
+    if (which.agentId && (isCompanion(r.id) || r.agent_id !== which.agentId)) continue
+    if (which.idleMs !== undefined && (Date.now() - Date.parse(r.updated_at) < which.idleMs || app.runtime.isRunning(r.id))) continue
     try {
-      forgetWorkFrom(app, r)
       endConversation(app, r.id)
       ended++
     } catch (e: any) {
@@ -658,31 +583,6 @@ export function endIncognito(app: App, which: { agentId?: string; idleMs?: numbe
   // What its pages left in the agents' browser (cache, cookies and storage of the sites it visited) goes with it.
   if (ended) void app.profiles?.forgetIncognito()
   return ended
-}
-
-const OPEN_TASK = "('submitted','working','input-required')"
-
-/**
- * Work in this thread's conversation, or below it in another thread, is still open. A task goes with its parent
- * (agent_tasks.parent_id cascades): a finished one is not removed while something it asked for still runs.
- */
-function openWorkIn(app: App, room: string): boolean {
-  return !!app.db.get(
-    `WITH RECURSIVE tree(id) AS (
-       SELECT k.id FROM agent_tasks k JOIN agent_threads t ON t.id = k.thread_id WHERE t.conversation_id = ?
-       UNION SELECT c.id FROM agent_tasks c JOIN tree ON c.parent_id = tree.id)
-     SELECT 1 FROM agent_tasks WHERE id IN (SELECT id FROM tree) AND state IN ${OPEN_TASK} LIMIT 1`,
-    room,
-  )
-}
-
-/** Some work in this thread's conversation was asked from a chat that is still there. */
-function askedFromLiveChat(app: App, room: string): boolean {
-  return !!app.db.get(
-    `SELECT 1 FROM agent_tasks k JOIN agent_threads t ON t.id = k.thread_id LEFT JOIN agent_tasks root ON root.id = k.root_id
-     JOIN conversations o ON o.id = COALESCE(root.origin_conversation_id, k.origin_conversation_id) WHERE t.conversation_id = ? LIMIT 1`,
-    room,
-  )
 }
 
 /** Deletes one incognito conversation with what it asked her, announced and left in the Bitácora. */
@@ -701,44 +601,6 @@ export function endConversation(app: App, conversationId: string) {
   // The copies of what it uploaded to a page.
   dropUploadCopies(app.options.dataDir, { conversationId })
   if (notices.length) bus.publish({ type: 'notification.read', ids: notices })
-}
-
-/**
- * What an incognito conversation handed to other agents, and what they handed on: the tasks born in it that ended
- * (their messages and artifacts go with them), the incognito threads they ran in, and the notes and board posts
- * written from incognito by those agents while it lasted. A task still open runs on in its thread, which goes once
- * nothing in it is open (endIncognito).
- */
-function forgetWorkFrom(app: App, c: { id: string; agent_id: string; created_at: string }) {
-  const tasks = app.db.all<{ id: string; parent_id: string | null; thread_id: string; worker_agent_id: string; state: string }>(
-    'SELECT id, parent_id, thread_id, worker_agent_id, state FROM agent_tasks WHERE incognito = 1 AND (root_id IN (SELECT id FROM agent_tasks WHERE origin_conversation_id = ?) OR thread_id IN (SELECT id FROM agent_threads WHERE conversation_id = ?))',
-    c.id,
-    c.id,
-  )
-  // What is open, and what is above it (removing a task removes what it asked for: agent_tasks.parent_id cascades).
-  const byId = new Map(tasks.map((t) => [t.id, t]))
-  const running = new Set<(typeof tasks)[number]>()
-  for (const t of tasks) {
-    if (!['submitted', 'working', 'input-required'].includes(t.state)) continue
-    for (let up: (typeof tasks)[number] | undefined = t; up && !running.has(up); up = up.parent_id ? byId.get(up.parent_id) : undefined) running.add(up)
-  }
-  const busy = new Set([...running].map((t) => t.thread_id))
-  const working = new Set([...running].map((t) => t.worker_agent_id))
-  const ended = tasks.filter((t) => !running.has(t))
-  const threads = [...new Set(ended.map((t) => t.thread_id))].filter((t) => !busy.has(t))
-  const rooms = threads
-    .map((t) => app.db.get<{ id: string }>("SELECT c.id FROM agent_threads t JOIN conversations c ON c.id = t.conversation_id AND c.incognito = 1 AND c.kind = 'delegation' WHERE t.id = ?", t)?.id)
-    .filter((id): id is string => !!id && id !== c.id)
-  const agents = new Set([c.agent_id, ...ended.map((t) => t.worker_agent_id).filter((a) => !working.has(a))])
-  app.db.tx(() => {
-    for (const t of ended) app.db.run('DELETE FROM agent_tasks WHERE id = ?', t.id)
-    for (const a of agents) {
-      app.db.run('DELETE FROM agent_messages WHERE incognito = 1 AND task_id IS NULL AND from_agent_id = ? AND created_at >= ?', a, c.created_at)
-      app.db.run('DELETE FROM board_posts WHERE incognito = 1 AND agent_id = ? AND created_at >= ?', a, c.created_at)
-    }
-  })
-  for (const room of rooms) if (app.db.get('SELECT 1 FROM conversations WHERE id = ?', room)) endConversation(app, room)
-  for (const t of threads) app.db.run('DELETE FROM agent_threads WHERE id = ? AND (conversation_id IS NULL OR conversation_id = ?) AND NOT EXISTS (SELECT 1 FROM agent_tasks WHERE thread_id = ?)', t, c.id, t)
 }
 
 /**

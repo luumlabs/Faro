@@ -474,7 +474,7 @@ test('the database upgrade only renames the rules of file search; the carry give
   const db = new DatabaseSync(':memory:')
   try {
     for (const migration of MIGRATIONS.slice(0, mine)) db.exec(migration)
-    // An install that has run before has the side tables, the consultations between agents among them.
+    // An install that has run before has the side tables.
     db.exec(SIDE_TABLES)
     db.exec(`
       INSERT INTO agents (id, name, role, glyph, color, provider, model, tools, created_at, updated_at) VALUES
@@ -485,23 +485,17 @@ test('the database upgrade only renames the rules of file search; the carry give
       INSERT INTO tasks (id, agent_id, title, instructions, schedule, cap, created_at, updated_at)
         VALUES ('allowed','owner','','','{}','["mac"]','',''), ('narrow','owner','','','{}','["web"]','',''),
                ('uncapped','owner','','','{}',NULL,'',''), ('broken','owner','','','{}','[mac','','');
-      INSERT INTO agent_threads (id,requester_agent_id,worker_agent_id,created_at,updated_at) VALUES ('t','owner','other','','');
-      INSERT INTO agent_tasks (id,thread_id,root_id,requester_agent_id,worker_agent_id,title,instructions,cap,budget_usd,dedupe_key,created_at,updated_at)
-        VALUES ('d','t','d','owner','other','','','["mac"]',1,'d','',''), ('broken','t','broken','owner','other','','','["mac",',1,'broken','','');
       INSERT INTO run_queue (id, conversation_id, kind, opts, created_at)
         VALUES ('queued','c','turn','{"depth":1,"cap":["mac","web"]}',''), ('uncapped','c','turn','{"depth":1}',''),
                ('word','c','turn','{"cap":"mac"}',''), ('list','c','turn','["mac"]',''), ('broken','c','turn','{"cap":["mac"]','');
       INSERT INTO approvals (id, agent_id, tool, category, tier, title, action_hash, expires_at, created_at, step)
         VALUES ('card','owner','find_files','mac',0,'','h','','','{"tool":"find_files","cap":["mac"]}'), ('plain','owner','web_search','web',0,'','h','','',NULL),
                ('none','owner','x','mac',0,'','h','','','{"cap":null}'), ('broken','owner','x','mac',0,'','h','','','{"cap":');
-      INSERT INTO collaboration_requests (id, requester_id, recipient_id, conversation_id, state, payload, created_at, updated_at)
-        VALUES ('asked','owner','other','c','queued','{"version":1,"cap":["mac","notify"]}','',''), ('uncapped','owner','other','c','queued','{"version":1}','',''),
-               ('twice','owner','other','c','queued','{"cap":["mac","files"]}','','');
       INSERT INTO settings VALUES ('capabilities.disabled','["mac","web"]');
       INSERT INTO rules (id,tool,category,effect,created_at) VALUES ('r','mac_find_files','mac','deny','');
     `)
     const values = (table: string, column: string) => Object.fromEntries((db.prepare(`SELECT id, ${column} AS value FROM ${table}`).all() as { id: string; value: unknown }[]).map((r) => [r.id, r.value]))
-    const lists = () => [values('agents', 'tools'), values('tasks', 'cap'), values('agent_tasks', 'cap'), values('run_queue', 'opts'), values('approvals', 'step'), values('collaboration_requests', 'payload')]
+    const lists = () => [values('agents', 'tools'), values('tasks', 'cap'), values('run_queue', 'opts'), values('approvals', 'step')]
     const before = lists()
     // Its own migration: the later ones expect the side tables as a base of their time had them, not today's.
     db.exec(MIGRATIONS[mine]!)
@@ -514,11 +508,9 @@ test('the database upgrade only renames the rules of file search; the carry give
     db.exec(FILES_FROM_MAC)
     assert.deepEqual(values('agents', 'tools'), { owner: '["mac","files"]', other: '["visuals"]', twice: '["files","mac"]', broken: '["mac"', word: '"mac"', object: '{"mac": true}' })
     assert.deepEqual(values('tasks', 'cap'), { allowed: '["mac","files"]', narrow: '["web"]', uncapped: null, broken: '[mac' })
-    assert.deepEqual(values('agent_tasks', 'cap'), { d: '["mac","files"]', broken: '["mac",' })
-    // A queued run, a step kept on its card and a consultation resume with the search they could do before.
+    // A queued run and a step kept on its card resume with the search they could do before.
     assert.deepEqual(values('run_queue', 'opts'), { queued: '{"depth":1,"cap":["mac","web","files"]}', uncapped: '{"depth":1}', word: '{"cap":"mac"}', list: '["mac"]', broken: '{"cap":["mac"]' })
     assert.deepEqual(values('approvals', 'step'), { card: '{"tool":"find_files","cap":["mac","files"]}', plain: null, none: '{"cap":null}', broken: '{"cap":' })
-    assert.deepEqual(values('collaboration_requests', 'payload'), { asked: '{"version":1,"cap":["mac","notify","files"]}', uncapped: '{"version":1}', twice: '{"cap":["mac","files"]}' })
   } finally {
     db.close()
   }
@@ -545,24 +537,19 @@ test('the Mac app carries what the Mac granted, and a Mac switched off, to file 
     app.db.raw.exec(`
       INSERT INTO agents (id, name, role, glyph, color, provider, model, tools, created_at, updated_at) VALUES ('ayudante','B','specialist','hand','blue','local','m','["mac","web"]','','');
       INSERT INTO tasks (id, agent_id, title, instructions, schedule, cap, created_at, updated_at) VALUES ('rutina','${agent.id}','','','{}','["mac"]','','');
-      INSERT INTO agent_threads (id,requester_agent_id,worker_agent_id,created_at,updated_at) VALUES ('t','${agent.id}','ayudante','','');
-      INSERT INTO agent_tasks (id,thread_id,root_id,requester_agent_id,worker_agent_id,title,instructions,cap,budget_usd,dedupe_key,created_at,updated_at)
-        VALUES ('encargo','t','encargo','${agent.id}','ayudante','','','["mac"]',1,'encargo','','');
       INSERT INTO run_queue (id, conversation_id, kind, opts, created_at) VALUES ('turno','${ctx.conversationId}','turn','{"cap":["mac"]}','');
       INSERT INTO approvals (id, agent_id, tool, category, tier, title, action_hash, expires_at, created_at, step)
         VALUES ('tarjeta','${agent.id}','find_files','mac',0,'','h','','','{"cap":["mac"]}');
-      INSERT INTO collaboration_requests (id, requester_id, recipient_id, conversation_id, state, payload, created_at, updated_at)
-        VALUES ('consulta','${agent.id}','ayudante','${ctx.conversationId}','queued','{"cap":["mac"]}','','');
     `)
-    const lists = () => ['agents.tools', 'tasks.cap', 'agent_tasks.cap', 'run_queue.opts', 'approvals.step', 'collaboration_requests.payload'].map((column) => {
+    const lists = () => ['agents.tools', 'tasks.cap', 'run_queue.opts', 'approvals.step'].map((column) => {
       const [table, value] = column.split('.')
-      return app.db.get<{ value: string }>(`SELECT ${value} AS value FROM ${table} WHERE id IN ('ayudante', 'rutina', 'encargo', 'turno', 'tarjeta', 'consulta')`)!.value
+      return app.db.get<{ value: string }>(`SELECT ${value} AS value FROM ${table} WHERE id IN ('ayudante', 'rutina', 'turno', 'tarjeta')`)!.value
     })
     app.seed()
     // On Faro Server another agent with «mac» and every narrower grant stay as they were.
     assert.deepEqual(lists(), host === 'app'
-      ? ['["mac","web","files"]', '["mac","files"]', '["mac","files"]', '{"cap":["mac","files"]}', '{"cap":["mac","files"]}', '{"cap":["mac","files"]}']
-      : ['["mac","web"]', '["mac"]', '["mac"]', '{"cap":["mac"]}', '{"cap":["mac"]}', '{"cap":["mac"]}'], host)
+      ? ['["mac","web","files"]', '["mac","files"]', '{"cap":["mac","files"]}', '{"cap":["mac","files"]}']
+      : ['["mac","web"]', '["mac"]', '{"cap":["mac"]}', '{"cap":["mac"]}'], host)
     assert.deepEqual(app.db.setting('capabilities.disabled', []), host === 'app' ? ['mac', 'web', 'files'] : ['mac', 'web'], host)
     // There its main agent gets the search, as a new group reaches it, Mac or not; in the app the search goes where the
     // Mac went, and this one had none.

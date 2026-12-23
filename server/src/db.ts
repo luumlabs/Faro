@@ -33,31 +33,6 @@ export const SIDE_TABLES = `
     WHEN OLD.origin_conversation_id IS NOT NULL AND NEW.origin_conversation_id IS NULL BEGIN
     INSERT OR IGNORE INTO detached_task_origins(task_id) VALUES (NEW.id);
   END;
-  CREATE TABLE IF NOT EXISTS collaboration_requests (
-    id TEXT PRIMARY KEY,
-    requester_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-    recipient_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    approval_id TEXT REFERENCES approvals(id) ON DELETE SET NULL,
-    task_id TEXT UNIQUE,
-    state TEXT NOT NULL,
-    payload TEXT NOT NULL CHECK(json_valid(payload)),
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS collaboration_origin ON collaboration_requests(conversation_id, created_at);
-  CREATE TABLE IF NOT EXISTS collaboration_grants (
-    id TEXT PRIMARY KEY,
-    request_id TEXT NOT NULL REFERENCES collaboration_requests(id) ON DELETE CASCADE,
-    requester_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-    recipient_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-    approval_id TEXT NOT NULL REFERENCES approvals(id) ON DELETE CASCADE,
-    scope_key TEXT NOT NULL,
-    payload TEXT NOT NULL CHECK(json_valid(payload)),
-    revoked_at TEXT,
-    created_at TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS collaboration_grant_scope ON collaboration_grants(requester_id, recipient_id, scope_key);
   -- The «enséñamelo antes» lock is gone (gate/preferences.ts): its table leaves the installs that had it.
   DROP TABLE IF EXISTS holds;
   CREATE TABLE IF NOT EXISTS standing_instructions (
@@ -291,19 +266,16 @@ function addsFiles(column: string, path = '$'): string {
 
 /**
  * File search used to share Mac control's grant in the Mac app. Every list of tool groups there that has "mac" gets
- * "files" too, so nothing that could search loses it: an agent's groups, the narrower grants of a routine and of work
- * handed on, and those carried by a queued run, a step kept on its card and a consultation
- * (services/finance-farewell.ts lists them). Run once at start by the Mac app only (App.seed): on Faro Server «mac»
+ * "files" too, so nothing that could search loses it: an agent's groups, the narrower grants of a routine, and those
+ * carried by a queued run and by a step kept on its card. Run once at start by the Mac app only (App.seed): on Faro Server «mac»
  * is its own desktop, which never held the search, and none of these is carried there (only its main agent gets the
  * search, as a new group).
  */
 export const FILES_FROM_MAC = `
   UPDATE agents SET tools = json_insert(tools, '$[#]', 'files') WHERE ${addsFiles('agents.tools')};
   UPDATE tasks SET cap = json_insert(cap, '$[#]', 'files') WHERE ${addsFiles('tasks.cap')};
-  UPDATE agent_tasks SET cap = json_insert(cap, '$[#]', 'files') WHERE ${addsFiles('agent_tasks.cap')};
   UPDATE run_queue SET opts = json_insert(opts, '$.cap[#]', 'files') WHERE ${addsFiles('run_queue.opts', '$.cap')};
-  UPDATE approvals SET step = json_insert(step, '$.cap[#]', 'files') WHERE ${addsFiles('approvals.step', '$.cap')};
-  UPDATE collaboration_requests SET payload = json_insert(payload, '$.cap[#]', 'files') WHERE ${addsFiles('collaboration_requests.payload', '$.cap')};`
+  UPDATE approvals SET step = json_insert(step, '$.cap[#]', 'files') WHERE ${addsFiles('approvals.step', '$.cap')};`
 
 export const MIGRATIONS: string[] = [
   `
@@ -1468,6 +1440,24 @@ export const MIGRATIONS: string[] = [
   // How far she has seen each conversation, on whichever of her devices. What was there until now is not news.
   `ALTER TABLE conversations ADD COLUMN seen_seq INTEGER NOT NULL DEFAULT 0;
    UPDATE conversations SET seen_seq = (SELECT COALESCE(MAX(seq), 0) FROM messages);`,
+  // The books of the team of agents, retired in Dec 2026: who asked whom, with what permission and how it went. The
+  // words stay in the conversations they were said in. The first two were made after the migrations: a new base never
+  // had them.
+  `DROP TABLE IF EXISTS collaboration_grants;
+   DROP TABLE IF EXISTS collaboration_requests;
+   DROP TABLE agent_messages;
+   DROP TABLE agent_artifacts;
+   DROP TABLE agent_tasks;
+   DROP TABLE agent_threads;
+   DROP TABLE board_posts;
+   DROP TABLE board_members;
+   DROP TABLE boards;
+   DROP TABLE agent_audit;
+   DROP TABLE agent_grants;
+   ALTER TABLE approvals DROP COLUMN task_id;
+   ALTER TABLE conversations DROP COLUMN thread_id;
+   ALTER TABLE conversations DROP COLUMN handoff_from;
+   DELETE FROM settings WHERE key = 'agents.rootBudgetUsd';`,
 ]
 
 /**

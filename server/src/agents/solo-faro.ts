@@ -37,13 +37,9 @@ export function migrateSoloFaro(app: App) {
       WHERE status = 'open' AND EXISTS
         (SELECT 1 FROM json_each(CASE WHEN json_valid(asks.options) THEN asks.options ELSE '[]' END) AS option
          WHERE CASE WHEN option.type = 'object' THEN json_extract(option.value, '$.id') END = 'agent-create')`, ts).changes)
-    // Interrupted team jobs and approvals cannot resume after their worker has been archived.
-    db.run(`UPDATE agent_tasks SET state = 'canceled', updated_at = ?, finished_at = ?
-      WHERE state IN ('submitted', 'working', 'input-required') AND (worker_agent_id != ? OR requester_agent_id != ?)`, ts, ts, main.id, main.id)
+    // What an archived agent was waiting for a yes to do can no longer be done.
     db.run(`UPDATE approvals SET status = 'expired', decided_by = 'migration', decided_at = ?
       WHERE status = 'pending' AND (category = 'agents' OR agent_id IN (SELECT id FROM agents WHERE archived = 1))`, ts)
-    db.run("UPDATE collaboration_requests SET state = 'cancelled', updated_at = ? WHERE state IN ('pending_permission', 'pending_connection', 'queued', 'running')", ts)
-    db.run('UPDATE collaboration_grants SET revoked_at = ? WHERE revoked_at IS NULL', ts)
     if (result.archivedAgents || result.withdrawnSuggestions) log.info(`solo-faro migrated: archived=${result.archivedAgents}, conversations=${result.movedConversations}, tasks=${result.movedTasks}, suggestions=${result.withdrawnSuggestions}`)
     return result
   })

@@ -71,7 +71,7 @@ test('a first launch interrupted during migrations or side-table creation leaves
   for (const failure of [
     'CREATE TABLE unfinished(id); SELECT * FROM missing_table',
     // Numbered migrations succeed. Creation of the first side index then fails.
-    'DROP TABLE IF EXISTS collaboration_requests; CREATE TABLE collaboration_requests(id TEXT)',
+    'DROP TABLE IF EXISTS matters; CREATE TABLE matters(id TEXT)',
   ]) {
     const dir = tmp()
     MIGRATIONS.push(failure)

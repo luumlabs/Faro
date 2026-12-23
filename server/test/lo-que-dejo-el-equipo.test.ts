@@ -1,69 +1,123 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { boot } from './support/faro.ts'
 
-const { endIncognito, eraseData, exportData } = await import('../src/gate/privacy.ts')
+process.env.FARO_SECRETS = 'file'
+const { App } = await import('../src/app.ts')
+const { Db, MIGRATIONS } = await import('../src/db.ts')
+const { endIncognito, exportData } = await import('../src/gate/privacy.ts')
 const { listBackups } = await import('../src/services/backups.ts')
 
 /*
- * What agents passed each other before Faro worked alone is still in its tables: it is hers, so it is exported,
- * forgotten and erased like the rest, and what came from an incognito chat is in no copy and goes when that chat ends.
+ * Faro had a team of agents until Dec 2026, with books of who asked whom, under what permission and how it went. The
+ * update takes the books out. What was said stays in its conversations, and the copy made just before keeps
+ * everything but what came from an incognito chat.
  */
 
 const at = '2026-10-04T10:00:00.000Z'
+const BOOKS = ['agent_artifacts', 'agent_audit', 'agent_grants', 'agent_messages', 'agent_tasks', 'agent_threads', 'board_members', 'board_posts', 'boards', 'collaboration_grants', 'collaboration_requests']
+/** The two that were made beside the migrations, as they were. */
+const BESIDE = `
+  CREATE TABLE collaboration_requests (
+    id TEXT PRIMARY KEY, requester_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE, recipient_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, approval_id TEXT REFERENCES approvals(id) ON DELETE SET NULL,
+    task_id TEXT UNIQUE, state TEXT NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE INDEX collaboration_origin ON collaboration_requests(conversation_id, created_at);
+  CREATE TABLE collaboration_grants (
+    id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES collaboration_requests(id) ON DELETE CASCADE,
+    requester_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE, recipient_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+    approval_id TEXT NOT NULL REFERENCES approvals(id) ON DELETE CASCADE, scope_key TEXT NOT NULL,
+    payload TEXT NOT NULL CHECK(json_valid(payload)), revoked_at TEXT, created_at TEXT NOT NULL);
+  CREATE INDEX collaboration_grant_scope ON collaboration_grants(requester_id, recipient_id, scope_key);`
 
-/** A task of the old team as its rows were left: who asked, the room it ran in, what was said and what came of it. */
-function oldTask(app: Awaited<ReturnType<typeof boot>>['app'], agentId: string, o: { id: string; words: string; from?: string; incognito?: boolean }) {
-  const incognito = o.incognito ? 1 : 0
-  const room = app.conversations.create(agentId, 'delegation', 'Encargo', !!o.incognito).id
-  app.conversations.add(room, { role: 'user', source: 'agent:agt_antiguo', content: o.words })
-  app.db.insert('agent_threads', { id: `thr_${o.id}`, requester_agent_id: agentId, worker_agent_id: 'agt_antiguo', conversation_id: room, created_at: at, updated_at: at })
-  app.db.insert('agent_tasks', { id: o.id, thread_id: `thr_${o.id}`, root_id: o.id, requester_agent_id: agentId, worker_agent_id: 'agt_antiguo', origin_conversation_id: o.from ?? null, title: 'Un encargo', instructions: o.words, state: 'completed', budget_usd: 1, dedupe_key: o.id, result: o.words, incognito, created_at: at, updated_at: at, finished_at: at })
-  app.db.insert('agent_messages', { id: `msg_${o.id}`, task_id: o.id, from_agent_id: 'agt_antiguo', to_agent_id: agentId, type: 'inform', body: o.words, incognito, created_at: at })
-  app.db.insert('agent_audit', { event: 'message.send', from_agent_id: 'agt_antiguo', to_agent_id: agentId, task_id: o.id, allowed: 1, preview: o.words, created_at: at })
-  return room
+/** faro.db as the last build with those books left it. */
+function teamBase(dir: string) {
+  const version = MIGRATIONS.findIndex((m) => m.includes('DROP TABLE agent_tasks'))
+  assert.ok(version > 0)
+  const raw = new DatabaseSync(join(dir, 'faro.db'))
+  raw.exec('PRAGMA foreign_keys = ON; CREATE TABLE schema_version (version INTEGER NOT NULL)')
+  for (const migration of MIGRATIONS.slice(0, version)) raw.exec(migration)
+  raw.exec(BESIDE)
+  const put = (table: string, row: Record<string, string | number | null>) =>
+    raw.prepare(`INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`).run(...Object.values(row))
+  put('schema_version', { version })
+  for (const [id, name, role] of [['faro', 'Faro', 'main'], ['luz', 'Luz', 'specialist']] as const) put('agents', { id, name, role, glyph: 'x', color: 'blue', provider: 'fake', model: 'fake', archived: role === 'main' ? 0 : 1, created_at: at, updated_at: at })
+  const talk = (id: string, agent: string, kind: string, words: string[], more: Record<string, string | number> = {}) => {
+    put('conversations', { id, agent_id: agent, title: id, kind, created_at: at, updated_at: at, ...more })
+    words.forEach((content, i) => put('messages', { id: `${id}_${i}`, conversation_id: id, role: i % 2 ? 'assistant' : 'user', source: i % 2 ? 'agent' : 'agent:faro', content, created_at: at }))
+  }
+  talk('chat', 'faro', 'chat', ['¿A qué hora abre el museo?', 'A las diez.'], { is_main: 1, seen_seq: 2, handoff_from: 'otro' })
+  talk('room', 'luz', 'delegation', ['Busca los horarios del museo', 'Abre de diez a seis'], { thread_id: 'thr_room' })
+  talk('hidden', 'faro', 'chat', ['Un regalo', 'Vale'], { incognito: 1 })
+  talk('hidden room', 'luz', 'delegation', ['Busca un regalo que nadie debe saber', 'Una cometa'], { incognito: 1, thread_id: 'thr_hidden room' })
+  for (const [room, origin, incognito] of [['room', 'chat', 0], ['hidden room', 'hidden', 1]] as const) {
+    put('agent_threads', { id: `thr_${room}`, requester_agent_id: 'faro', worker_agent_id: 'luz', conversation_id: room, created_at: at, updated_at: at })
+    put('agent_tasks', { id: `task ${room}`, thread_id: `thr_${room}`, root_id: `task ${room}`, requester_agent_id: 'faro', worker_agent_id: 'luz', origin_conversation_id: origin, title: 'Encargo', instructions: `Busca (${room})`, state: 'working', budget_usd: 1, dedupe_key: room, incognito, created_at: at, updated_at: at })
+    put('agent_messages', { id: `msg ${room}`, task_id: `task ${room}`, from_agent_id: 'faro', to_agent_id: 'luz', type: 'request', body: 'Busca', incognito, created_at: at })
+    put('agent_artifacts', { id: `art ${room}`, task_id: `task ${room}`, agent_id: 'luz', name: 'Resultado', content: 'Texto', created_at: at })
+  }
+  put('boards', { id: 'board', title: 'Viaje a la costa', created_at: at })
+  put('board_members', { board_id: 'board', agent_id: 'luz', role: 'writer' })
+  put('board_posts', { id: 'post', board_id: 'board', agent_id: 'luz', kind: 'note', body: 'Hay tren', expires_at: at, created_at: at })
+  put('agent_grants', { id: 'grant', owner_agent_id: 'faro', peer_agent_id: 'luz', scope: 'ask', mode: 'read', created_by: 'user', created_at: at })
+  put('agent_audit', { event: 'message.send', allowed: 1, preview: 'Busca', created_at: at })
+  put('approvals', { id: 'yes', agent_id: 'luz', conversation_id: 'room', tool: 'web_fetch', category: 'web', tier: 1, title: 'Abrir el museo', action_hash: 'x', status: 'approved', task_id: 'task room', expires_at: at, created_at: at })
+  put('collaboration_requests', { id: 'ask', requester_id: 'faro', recipient_id: 'luz', conversation_id: 'chat', approval_id: 'yes', state: 'running', payload: '{}', created_at: at, updated_at: at })
+  put('collaboration_grants', { id: 'may', request_id: 'ask', requester_id: 'faro', recipient_id: 'luz', approval_id: 'yes', scope_key: 'k', payload: '{}', created_at: at })
+  put('settings', { key: 'agents.rootBudgetUsd', value: '2' })
+  raw.close()
+  return version
 }
 
-const rows = (app: Awaited<ReturnType<typeof boot>>['app'], table: string) => Number(app.db.get(`SELECT COUNT(*) AS n FROM ${table}`)!.n)
+const folder = (t: { after: (f: () => void) => void }) => {
+  const dir = mkdtempSync(join(tmpdir(), 'faro-equipo-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
 
-test('what the old team left is exported, forgotten with the fact it repeats, and erased', async (t) => {
-  const { app, agent, dir } = await boot(t)
-  const fact = 'Su perro se llama Toby y es un galgo'
-  const memory = app.memory.remember({ content: fact, kind: 'fact' })
-  oldTask(app, agent.id, { id: 'atk_1', words: `${fact}: busco pienso` })
-  app.db.insert('boards', { id: 'brd_1', title: 'Viaje a la costa', goal: '', owner_agent_id: agent.id, created_at: at })
-
-  const out = exportData(app.db) as any
-  assert.equal(out.agentTasks[0].title, 'Un encargo')
-  assert.equal(out.agentTasks[0].messages.length, 1)
-  assert.equal(out.agentAudit.length, 1)
-  assert.equal(out.boards[0].title, 'Viaje a la costa')
-
-  app.memory.forget(memory.id)
-  for (const [table, column] of [['agent_tasks', 'instructions'], ['agent_tasks', 'result'], ['agent_messages', 'body']] as const) assert.doesNotMatch(String(app.db.get(`SELECT ${column} AS v FROM ${table}`)!.v), /Toby/, `${table}.${column}`)
-  assert.equal(rows(app, 'agent_audit'), 0)
-
-  eraseData(app.db, dir)
-  for (const table of ['agent_tasks', 'agent_threads', 'agent_messages', 'boards']) assert.equal(rows(app, table), 0, table)
+test('the books of the old team leave the base; every conversation stays as it was', (t) => {
+  const dir = folder(t), fresh = folder(t)
+  teamBase(dir)
+  const db = new Db(dir), made = new Db(fresh)
+  t.after(() => { db.close(); made.close() })
+  const shape = (of: InstanceType<typeof Db>) => of.all<{ name: string }>("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").map(({ name }) => [name, of.all<{ name: string }>(`SELECT name FROM pragma_table_info('${name}')`).map((c) => c.name)])
+  assert.deepEqual(shape(db), shape(made), 'the same base as a new one')
+  assert.equal(db.get("SELECT name FROM sqlite_schema WHERE sql LIKE '%agent_t%' OR sql LIKE '%board_%' OR sql LIKE '%collaboration_%' OR sql LIKE '%thread_id%'"), undefined)
+  assert.deepEqual(db.all('PRAGMA foreign_key_check'), [])
+  assert.equal(db.get<{ integrity_check: string }>('PRAGMA integrity_check')!.integrity_check, 'ok')
+  assert.deepEqual({ ...db.get<object>("SELECT kind, is_main, seen_seq, title FROM conversations WHERE id = 'chat'")! }, { kind: 'chat', is_main: 1, seen_seq: 2, title: 'chat' })
+  assert.deepEqual(db.all("SELECT content FROM messages WHERE conversation_id = 'room' ORDER BY seq").map((m: any) => m.content), ['Busca los horarios del museo', 'Abre de diez a seis'])
+  assert.equal(db.get<{ title: string }>("SELECT title FROM approvals WHERE id = 'yes'")!.title, 'Abrir el museo')
+  assert.equal(db.setting('agents.rootBudgetUsd', null), null)
 })
 
-test('what the old team did for an incognito chat is not exported nor copied, and goes with the chat; the rest stays', async (t) => {
-  const { app, agent, dir } = await boot(t)
-  const hidden = app.conversations.create(agent.id, 'chat', '', true).id
-  const privateRoom = oldTask(app, agent.id, { id: 'atk_privado', words: 'Un regalo que nadie debe saber', from: hidden, incognito: true })
-  const keptRoom = oldTask(app, agent.id, { id: 'atk_guardado', words: 'Horarios del museo' })
-  const exported = exportData(app.db) as any
-  assert.deepEqual(exported.agentTasks.map((k: any) => k.instructions), ['Horarios del museo'])
-  await app.backups.backup('prueba')
-  const copy = new DatabaseSync(listBackups(dir)[0]!.file, { readOnly: true })
-  assert.deepEqual(copy.prepare('SELECT id FROM agent_tasks').all().map((r) => r.id), ['atk_guardado'])
-  assert.deepEqual(copy.prepare('SELECT id FROM agent_messages').all().map((r) => r.id), ['msg_atk_guardado'])
-  copy.close()
+test('the copy made before that update has the books, without what came from an incognito chat', (t) => {
+  const dir = folder(t)
+  const version = teamBase(dir)
+  new Db(dir).close()
+  const [made] = listBackups(dir)
+  assert.match(made!.file, new RegExp(`antes-v${version + 1}`))
+  const copy = new DatabaseSync(made!.file, { readOnly: true })
+  t.after(() => copy.close())
+  const ids = (table: string) => copy.prepare(`SELECT * FROM ${table}`).all().map((r) => r.id ?? r.board_id ?? r.event)
+  assert.deepEqual(Object.fromEntries(BOOKS.map((table) => [table, ids(table)])), {
+    agent_artifacts: ['art room'], agent_audit: ['message.send'], agent_grants: ['grant'], agent_messages: ['msg room'], agent_tasks: ['task room'], agent_threads: ['thr_room'],
+    board_members: ['board'], board_posts: ['post'], boards: ['board'], collaboration_grants: ['may'], collaboration_requests: ['ask'],
+  })
+  assert.deepEqual(ids('conversations').sort(), ['chat', 'room'])
+})
 
+test('Faro runs on it: the rooms of the old team are hers to export, and the incognito one goes like any other', async (t) => {
+  const dir = folder(t)
+  teamBase(dir)
+  const app = new App({ dataDir: dir })
+  t.after(() => app.stop())
   endIncognito(app, { all: true })
-  assert.deepEqual(app.db.all('SELECT id FROM agent_tasks').map((r: any) => r.id), ['atk_guardado'])
-  assert.deepEqual(app.db.all('SELECT id FROM agent_messages').map((r: any) => r.id), ['msg_atk_guardado'])
-  assert.deepEqual(app.db.all("SELECT id FROM conversations WHERE kind = 'delegation'").map((r: any) => r.id), [keptRoom])
-  assert.equal(app.db.get('SELECT 1 FROM conversations WHERE id IN (?, ?)', hidden, privateRoom), undefined)
+  assert.equal(app.db.get('SELECT 1 FROM conversations WHERE incognito = 1'), undefined)
+  const out = exportData(app.db)
+  assert.deepEqual(out.conversations.map((c) => c.id).sort(), ['chat', 'room'])
+  assert.deepEqual(out.conversations.find((c) => c.id === 'room')!.messages.map((m) => m.content), ['Busca los horarios del museo', 'Abre de diez a seis'])
 })

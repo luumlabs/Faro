@@ -27,7 +27,7 @@ function fixture(t: any) {
   let page: any = { url: 'https://jobs.example.test/view', documentId: 'page:1', ...interstitial }
   let returned: any, reloaded: any, outside: ((n: number) => any) | undefined, looks = 0, how = 'returned', held = false, password = false, closed = false
   const calls: { op: string; args?: any }[] = [], notices: any[] = []
-  const app: any = { db, policy, approvals, conversations, vault: { activeAuthorization: () => undefined, list: () => [] }, activity: { add() {} }, agents: { list: () => [{ id: 'agt_test', name: 'Test' }] }, agentTasks: { markEffect() {}, message() {} }, reflection: { schedule() {} }, notifications: { send: (x: any) => notices.push(x), markRead() {} }, bridge: {
+  const app: any = { db, policy, approvals, conversations, vault: { activeAuthorization: () => undefined, list: () => [] }, activity: { add() {} }, agents: { list: () => [{ id: 'agt_test', name: 'Test' }] }, reflection: { schedule() {} }, notifications: { send: (x: any) => notices.push(x), markRead() {} }, bridge: {
     control: () => held ? { reason: 'handoff', controlId: 'verification-control' } : undefined,
     handoff() {},
     call: async (op: string, args?: any) => {

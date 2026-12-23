@@ -253,7 +253,6 @@ test('«Olvida lo del tiroides… en ningún sitio» with no memory: Faro does i
   assert.match(refused[1]!, /agent_message no está disponible/)
   assert.match(refused[2]!, /No: tu persona acaba de pedir que esto se olvide/)
   assert.equal(app.db.get("SELECT COUNT(*) AS n FROM checks WHERE status = 'pending'")!.n, 0)
-  assert.equal(app.db.get('SELECT COUNT(*) AS n FROM agent_messages')!.n, 0)
   // The chat title Faro wrote is neutral; what was in hand about it went, reworded or not, and only that.
   assert.match(app.conversations.get(told.id).title, /^Conversación del /)
   assert.deepEqual(app.matters.open(faro.id).map((m) => m.title), ['Persianas del salón'])
@@ -325,29 +324,19 @@ test('forgetting reads only the rows that could say it: the first look never rul
   assert.equal(anchors('Su tiroides va mejor'), true)
 })
 
-test('a forget also reaches a pending check whose only trace is «termina cuando», a board and what one agent asked another', async () => {
-  const { app, faro, compras, cleanup } = setup()
+test('a forget also reaches a pending check whose only trace is «termina cuando»', async () => {
+  const { app, faro, cleanup } = setup()
   const { planCheck } = await import('../src/services/vigia.ts')
   const memory = app.memory.remember({ content: 'Se hizo una analítica de tiroides el lunes en la clínica Arboleda', kind: 'health', importance: 4, origin: 'stated', learnedBy: faro.id })
   const chat = app.conversations.create(faro.id)
   // The subject is only in done_when: what and reason say nothing of it.
   const { check } = planCheck(app, { agentId: faro.id, conversationId: chat.id, inMinutes: 600, what: 'Mirar el correo del laboratorio', reason: 'Le dijeron que tardaría unos días', doneWhen: 'Cuando llegue el resultado de la analítica de tiroides de la clínica Arboleda' })
-  const ts = new Date().toISOString()
-  app.db.insert('boards', { id: 'brd_t', title: 'Analítica de tiroides en la clínica Arboleda', goal: 'Seguir la analítica de tiroides de la clínica Arboleda', owner_agent_id: faro.id, created_at: ts })
-  const permission = { version: 1, purpose: 'Analítica de tiroides de la clínica Arboleda', fingerprint: 'f1' }
-  app.db.insert('collaboration_requests', { id: 'col_t', requester_id: faro.id, recipient_id: compras.id, conversation_id: chat.id, state: 'cancelled', payload: JSON.stringify({ version: 1, permission, question: '¿Sabes cuándo llega la analítica de tiroides de la clínica Arboleda?', result: 'La analítica de tiroides de la clínica Arboleda llega el jueves', reason: null, evidence: [] }), created_at: ts, updated_at: ts })
 
   app.memory.forget(memory.id)
 
   const row = app.db.get<{ status: string; done_when: string }>('SELECT status, done_when FROM checks WHERE id = ?', check.id)!
   assert.equal(row.status, 'skipped', 'the check does not run with it')
   assert.doesNotMatch(row.done_when, /tiroides|Arboleda/)
-  const board = app.db.get<{ title: string; goal: string }>("SELECT title, goal FROM boards WHERE id = 'brd_t'")!
-  assert.equal(board.title, 'Tablero')
-  assert.doesNotMatch(board.goal, /tiroides|Arboleda/)
-  const payload = JSON.parse(app.db.get<{ payload: string }>("SELECT payload FROM collaboration_requests WHERE id = 'col_t'")!.payload)
-  assert.doesNotMatch(`${payload.question}\n${payload.result}`, /tiroides|Arboleda/)
-  assert.deepEqual(payload.permission, permission, 'the permission she approved is left whole (its digest is checked)')
   await cleanup()
 })
 

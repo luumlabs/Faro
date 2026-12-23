@@ -1468,9 +1468,9 @@ export class MemoryService {
 
   /**
    * Forgetting for real (docs/profundidad/03 A2): the row and its history go, and every place that repeats it is
-   * cleaned — per-turn contexts, tool results and tool-call arguments, what agents passed each other (messages,
-   * delegated tasks, results, boards, the broker's audit), what is in hand, summaries, frozen prompts, notebooks, skills,
-   * notices, questions, checks, proposals, approvals, the Bitácora, people cards, briefs and the profile (one list:
+   * cleaned — per-turn contexts, tool results and tool-call arguments, what agents passed each other when there was a
+   * team, what is in hand, summaries, frozen prompts, notebooks, skills, notices, questions, checks, proposals,
+   * approvals, the Bitácora, people cards, briefs and the profile (one list:
    * memory/forget.ts). A delicate one also takes the lines that reword it. A tombstone (hashed words and delicate
    * cues) keeps a reflection already running from writing it back. Returns what was removed and what stays (her own
    * messages, which only she deletes): the agent and Memoria tell her exactly that, never more.

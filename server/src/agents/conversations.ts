@@ -44,10 +44,6 @@ export interface Conversation {
   tainted: boolean
   /** Nothing from this conversation is learned. */
   incognito: boolean
-  /** A thread between two agents (kind 'delegation'): its agent_threads id. */
-  threadId: string | null
-  /** Opened by agent_handoff from this conversation (the app offers to go back). */
-  handoffFrom: string | null
   /** Compact persistent progress of a multi-step task in this conversation. */
   taskProgress?: TaskProgress
   createdAt: string
@@ -143,8 +139,6 @@ export function toConversation(r: any): Conversation {
     reflectedUntil: r.reflected_until,
     tainted: !!r.tainted,
     incognito: !!r.incognito,
-    threadId: r.thread_id ?? null,
-    handoffFrom: r.handoff_from ?? null,
     ...(taskProgress ? { taskProgress } : {}),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -637,12 +631,7 @@ export class ConversationService {
     const agentId = this.db.get<{ agent_id: string }>('SELECT agent_id FROM conversations WHERE id = ?', conversationId)?.agent_id
     const attached: Pick<StoredFile, 'id' | 'name'>[] = this.db.all<{ files: string }>('SELECT files FROM messages WHERE conversation_id = ? AND files IS NOT NULL', conversationId).flatMap((r) => parseJson<StoredFile[]>(r.files, []))
     for (const r of this.db.all(`SELECT id, tool_name FROM messages WHERE ${LONG_ANSWER}`, conversationId)) attached.push({ id: r.id, name: answerName(r.tool_name) })
-    const steps = this.db.tx(() => {
-      // A private handoff can originate in a kept chat whose current turn saw incognito content. Its message
-      // belongs to the private destination too, whether it expires or she deletes that destination herself.
-      this.db.run("DELETE FROM agent_messages WHERE incognito = 1 AND type = 'handoff' AND json_valid(data) AND json_extract(data, '$.handoffConversationId') = ?", conversationId)
-      return ERASE.conversations(this.db, conversationId)
-    })
+    const steps = this.db.tx(() => ERASE.conversations(this.db, conversationId))
     // What the other conversations still show, read once (not one scan of the table per picture).
     const used = images.size || attached.length ? this.mediaReferenced() : new Set<string>()
     for (const mediaId of images) if (!used.has(mediaId)) this.removeMedia(mediaId)
