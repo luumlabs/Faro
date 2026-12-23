@@ -386,7 +386,7 @@ const DIALOGS = `(() => { if (window.__faroDialogs) return; const said = (window
  * the real one: closing itself is how it ends.
  */
 const STAYS = `(() => { if (window.__faroStays) return; window.__faroStays = true; window.close = function close() {} })()`
-/** Ops that need the page: a window closed for being idle comes back on its last page first (M6). */
+/** Ops that need the page: a window closed for being idle comes back on its last page first. */
 const NEEDS_PAGE = new Set(['snapshot', 'describe', 'focused', 'click', 'describeAt', 'clickAt', 'hover', 'type', 'select', 'key', 'scroll', 'back', 'screenshot', 'text', 'location', 'wait', 'find'])
 const MAX_WINDOWS = 6
 

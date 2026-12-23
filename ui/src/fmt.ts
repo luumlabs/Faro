@@ -210,7 +210,7 @@ function capital(s: string): string {
 
 /**
  * «Hoy · 20:30» · «Lunes 2 nov · 20:30» («Today · 8:30 PM») for a time separator: the day relative to today, then
- * the hour. It stands alone on its line, so it starts with a capital (M16).
+ * the hour. It stands alone on its line, so it starts with a capital.
  */
 export function stamp(d: DateLike): string {
   const at = toDate(d)

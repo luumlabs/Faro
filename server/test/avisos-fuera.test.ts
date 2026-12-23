@@ -739,7 +739,7 @@ test('the reminders\' stand-ins a phone was handed are forgotten with the phone 
   cleanup()
 })
 
-test('X1: Faro closing while a push waits for Apple ends that work first: nothing touches the closed database', async () => {
+test('Faro closing while a push waits for Apple ends that work first: nothing touches the closed database', async () => {
   const { app, agent, apns, cleanup } = await pushed()
   const failures: unknown[] = []
   const onFailure = (e: unknown) => failures.push(e)

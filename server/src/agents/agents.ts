@@ -176,7 +176,7 @@ function budgetOrNull(input: unknown): number | null {
 
 /** A template's line as Faro wrote it in Spanish → its key: an agent that still has it reads it in her language. */
 const DEFAULT_TAGLINES = new Map(TEMPLATES.map((t) => [sayIn('es', `agents.tpl_${t.key}_tagline` as Key), `agents.tpl_${t.key}_tagline` as Key]))
-/** Her own words stay; Faro's untouched default line follows the language (06-idiomas M8). */
+/** Her own words stay; Faro's untouched default line follows the language. */
 const taglineFor = (tagline: string) => {
   const key = DEFAULT_TAGLINES.get(tagline)
   return key ? say(key) : tagline

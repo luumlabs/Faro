@@ -2,10 +2,10 @@
  * The Mac's images as object URLs (they need the auth header, so they are fetched and handed to <img> as blobs).
  * Pure but for the two URL calls, which the tests replace (ui/test/media-cache.test.ts).
  *
- * The rule (audit of 10 Nov 2026): every object URL made is revoked. An image is fetched once and shared by everyone
- * showing it; each of them holds it and lets go when it leaves the screen; a little after the last one lets go
- * (`graceMs`: a turn that is drawn again takes it back without a second download) its blob is released. Closing the
- * connection releases everything.
+ * The rule: every object URL made is revoked. An image is fetched once and shared by everyone showing it; each of
+ * them holds it and lets go when it leaves the screen; a little after the last one lets go (`graceMs`: a turn that is
+ * drawn again takes it back without a second download) its blob is released. Closing the connection releases
+ * everything.
  *
  * The bytes behind an address are kept with it while it lives (`blob`): keeping or sharing a picture takes them from
  * here. Reading the address back with fetch is refused by the page's own rules (index.html, connect-src has no

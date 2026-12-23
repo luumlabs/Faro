@@ -395,7 +395,7 @@ test('loop: a tool call cut by the output limit does not run, and the model read
   cleanup()
 })
 
-// ── P1 · Time, forgetting, privacy, cards, consolidation ─────────────────────────────────────────────────
+// ── Time, forgetting, privacy, cards, consolidation ──────────────────────────────────────────────────────
 
 test('time: "me mudé a Austin" leaves one live memory and one replaced, with history', () => {
   const { db, cleanup } = fresh()

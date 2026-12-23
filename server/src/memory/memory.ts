@@ -404,7 +404,7 @@ export function detectSecret(text: string): string | undefined {
   }
   for (const m of text.toUpperCase().matchAll(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b/g)) if (ibanValid(m[0].replace(/ /g, ''))) return 'un IBAN'
   if (/\b\d{3}-\d{2}-\d{4}\b/.test(text)) return 'un número de seguro social'
-  // A token standing as a word of its own: never the «sk-» of «risk-assessment» or «task-oriented» (D7).
+  // A token standing as a word of its own: never the «sk-» of «risk-assessment» or «task-oriented».
   if (accessTokenIn(text) || providerKeyIn(text, KEY_SHAPE)) return 'una clave de acceso'
   if (labelledSecret(text)) return 'una contraseña o código'
   // «La clave del wifi es gato123», «el pin de la tarjeta es 1234»: what follows has a digit (not «la clave del
@@ -1104,7 +1104,7 @@ export class MemoryService {
       const twin = this.sameSensitive(content, category, input)
       if (twin) return this.toldAgain(twin, content, input, { importance, origin })
     }
-    // Who she is has one value at a time: a new name, city or partner replaces the old one (M8).
+    // Who she is has one value at a time: a new name, city or partner replaces the old one.
     const identity = !input.agentId && !sensitive && !input.subject ? this.identityTwin(content) : undefined
     if (identity && (identity.origin === 'user_ui' || identity.pinned) && origin !== 'user_ui')
       throw new UserError(`Tu persona escribió otra cosa en Memoria: «${identity.content}». Si cambió, que lo corrija allí, o usa memory_update.`)
@@ -1175,7 +1175,7 @@ export class MemoryService {
   /**
    * She told it again: one memory, with more evidence, its wording kept unless the new one says more. Told this time
    * to an agent that may not know it yet, in a chat with her: that agent may know it from now on, and «Quién lo sabe»
-   * says so (A4).
+   * says so.
    */
   private toldAgain(twin: Memory, content: string, input: RememberInput, o: { importance: number; origin: Origin }): Memory {
     const mt = terms(twin.content)
@@ -1417,10 +1417,10 @@ export class MemoryService {
   }
 
   /**
-   * Forgetting for real (docs/profundidad/03 A2): the row and its history go, and every place that repeats it is
-   * cleaned — per-turn contexts, tool results and tool-call arguments, what agents passed each other when there was a
-   * team, what is in hand, summaries, frozen prompts, notebooks, skills, notices, questions, checks, proposals,
-   * approvals, the Bitácora, people cards, briefs and the profile (one list:
+   * Forgetting for real: the row and its history go, and every place that repeats it is cleaned — per-turn contexts,
+   * tool results and tool-call arguments, what agents passed each other when there was a team, what is in hand,
+   * summaries, frozen prompts, notebooks, skills, notices, questions, checks, proposals, approvals, the Bitácora,
+   * people cards, briefs and the profile (one list:
    * memory/forget.ts). A delicate one also takes the lines that reword it. A tombstone (hashed words and delicate
    * cues) keeps a reflection already running from writing it back. Returns what was removed and what stays (her own
    * messages, which only she deletes): the agent and Memoria tell her exactly that, never more.
@@ -1847,7 +1847,7 @@ export class MemoryService {
   /**
    * An agent's own rules for its work with her («nada de más de 50 € sin preguntarme», «los pedidos, los sábados»):
    * its own instructions, preferences and routines, never delicate, at most 8. They go in its frozen prompt, so they
-   * hold in every chat and every task it is given, not only when a recall happens to find them (M4). `bank`: what the
+   * hold in every chat and every task it is given, not only when a recall happens to find them. `bank`: what the
    * conversation carries of her bank data; a rule that carries more, or more than she lets this agent receive, waits
    * for one that does (services/bank-context.ts).
    */

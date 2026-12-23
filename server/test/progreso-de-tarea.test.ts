@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { until } from './support/wait.ts'
 
 /*
- * The progress of a task (C3) and live steering (C9), as the audit «runtime» asked them to behave:
+ * The progress of a task, and what she writes while Faro works:
  *  - the index of a FINISHED task is never put into a later turn, and what the model reads of an OPEN one is a fact;
  *  - what she decides on an approval settles the progress, and the follow-up turn goes on with the same task: the
  *    internal «[Tu persona aprobó …]» line is never its goal; in whatever order she decides several asks, while

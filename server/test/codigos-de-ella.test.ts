@@ -31,20 +31,20 @@ import { say, sayIn } from '../src/i18n/index.ts'
  * Never a code a web page showed, never into a password field, never where money is confirmed; «Pregúntame antes» is
  * as it was.
  *
- * A code is tied to who sent it (2026-11-11, the security review of that work): it is typed only where the place is
- * the one that sent it (a mail's sender, a site or an app an SMS names) and, on the web, a host that is hers by the
- * strict rule; anywhere else it is neither typed (a field of any kind, a key at a time, a batch) nor passed on through
- * another tool. A page asking for «the code you just got» is how another site's sign-in is finished elsewhere.
+ * A code is tied to who sent it: it is typed only where the place is the one that sent it (a mail's sender, a site or
+ * an app an SMS names) and, on the web, a host that is hers by the strict rule; anywhere else it is neither typed (a
+ * field of any kind, a key at a time, a batch) nor passed on through another tool. A page asking for «the code you
+ * just got» is how another site's sign-in is finished elsewhere.
  *
- * The second review (2026-11-11): the code of a message about money is kept as nobody's (typed nowhere, passed on
- * through nothing); a code goes only into a field that is called a code's, never the box a message is written in; a
- * site that is only called as the sender is must be hers from before this conversation; every reading of her
- * channels keeps its codes (a search, a picture, WhatsApp, Telegram); a code is not typed a piece at a time; and it is
- * typed for fifteen minutes and kept from leaving for a day.
+ * The code of a message about money is kept as nobody's (typed nowhere, passed on through nothing); a code goes only
+ * into a field that is called a code's, never the box a message is written in; a site that is only called as the
+ * sender is must be hers from before this conversation; every reading of her channels keeps its codes (a search, a
+ * picture, WhatsApp, Telegram); a code is not typed a piece at a time; and it is typed for fifteen minutes and kept
+ * from leaving for a day.
  *
- * The third review (2026-11-11): a step of the Mac is judged by the text the helper writes (it carried two, and was
- * judged by the other); a number where a text goes is that text; nothing is copied out of her Mensajes or her mail;
- * and a mail whose code confirms money says so in another line than the code's.
+ * A step of the Mac is judged by the text the helper writes; a number where a text goes is that text; nothing is
+ * copied out of her Mensajes or her mail; and a mail whose code confirms money says so in another line than the
+ * code's.
  *
  * Everything here runs on doubles: a chat.db made for the test, a fake helper, a fake desktop. Her Mensajes and her
  * mail are never opened.
@@ -210,12 +210,12 @@ test('codes in her messages: the one that confirms a payment or a transfer is ke
     'Your code is 771204. Amount: $54.90',
     'BBVA: código 771204 para tu operación con tarjeta',
     'Confirma el pago con Bizum. Tu código:\n\n771204',
-    // The four the first review got through: none of them said «pago» or an amount.
+    // None of these four says «pago» or an amount.
     'BANCO: 771204 es tu clave para firmar',
     'Use code 771204 to confirm adding a new payee',
     'Zelle: use code 771204 to send',
     'Tu código para enviar dinero es 771204',
-    // The second review: the currency before the figure, and money said in other words.
+    // The currency before the figure, and money said in other words.
     'Banco Ejemplo: Tu clave dinámica es 771204 para tu operación por USD 250.00',
     'Tu código 771204 autoriza un envío de PEN 1,200.00 a Juan P.',
     'Billetera Ejemplo: usa el código 771204 para aprobar tu yapeo de 350 a Marta',
@@ -812,7 +812,7 @@ test('Mac: a field the app calls a code takes her code, whole (a protected one, 
 
 const NOT_A_CODE_FIELD = (handoff: string) => new RegExp(`Ese campo no es de código: el que le llegó a tu persona no se escribe ahí\\. Si hace falta ahí, lo pone ella: ${handoff} \\(motivo codigo\\)\\.$`)
 
-test('Mac (the second review): in the app that sent it, her code goes into no field that is not called a code\'s — the box a message is written in least of all', async () => {
+test('on the Mac, in the app that sent it, her code goes into no field that is not called a code\'s — the box a message is written in least of all', async () => {
   const e = engine()
   const w = world('auto')
   try {
@@ -887,7 +887,7 @@ test('Mac: in her browser the code goes only to a page of a site that is hers, r
   const w = world('auto', ['Entra en github.com con Chrome y pon tú el código'])
   try {
     w.received('GitHub: 482913 is your verification code')
-    // Named by the SMS and written by her in this conversation: not enough for a name (the second review).
+    // Named by the SMS and written by her in this conversation: not enough for a name.
     await assert.rejects(async () => mac('mac_set_text').describe({ app: 'Chrome', element: 23, text: CODE }, w.ctx), /No escribo ese código en github\.com/)
     w.cofre('github.com')
     assert.equal((await mac('mac_set_text').describe({ app: 'Chrome', element: 23, text: CODE }, w.ctx)).tier, 2)
@@ -900,7 +900,7 @@ test('Mac: in her browser the code goes only to a page of a site that is hers, r
   }
 })
 
-// ── A code is tied to who sent it (the security review of 2026-11-11) ──
+// ── A code is tied to who sent it ──
 
 test('who sent it: a mail’s code is its sender’s site’s to ask for; an SMS’s, a site or an app the message names, whole', () => {
   let n = 0
@@ -1318,9 +1318,9 @@ test('browser: a site is hers for a code by its exact host (a login of her Cofre
   assert.equal(await typed('https://coinbase.help/verify', 'Coinbase', ['Entra en Coinbase y pon tú el código']), false)
   assert.equal(await typed('https://para.app/verify', 'Para', ['pon tú el código para entrar']), false)
   assert.equal(await typed('https://una.click/verify', 'Una', ['es una prueba, pon tú el código']), false)
-  // The second review: «PayPal» is how paypal.com is called, and paypal.support too. The real SMS of PayPal and a link
-  // she was sent and passed on («me llegó esto, entra»): an address written in this conversation is not enough for a
-  // name, nor is having opened it here before reading anything.
+  // «PayPal» is how paypal.com is called, and paypal.support too. The real SMS of PayPal and a link she was sent and
+  // passed on («me llegó esto, entra»): an address written in this conversation is not enough for a name, nor is
+  // having opened it here before reading anything.
   const pasted = ['Me llegó esto, entra y mira qué quieren: https://paypal.support/verificar']
   assert.equal(await typed('https://paypal.support/verificar', 'PayPal', pasted), false)
   assert.equal(await typed('https://paypal.support/verificar', 'PayPal', pasted, (w) => open(w, w.ctx.conversationId, 'https://paypal.support/verificar')), false)
@@ -1404,7 +1404,7 @@ test('browser: a code is not typed where the page shows money, whatever its SMS 
       'Confirm adding a new payee. Enter the code we texted you',
       'Firma la operación con tu clave',
       'Número de cuenta de destino · Código',
-      // The second review: the currency before the figure, money in other words.
+      // The currency before the figure, money in other words.
       'Merchant: ACME Store. Amount: USD 25.00. Enter the verification code sent to your phone.',
       'Comercio: ACME. Monto: PEN 120.00. Escribe la clave que te llegó por SMS.',
       'Autoriza el envío de 500 a Marta',

@@ -311,9 +311,9 @@ export function createDrafts(opts: {
   }
 
   /**
-   * Her words from a message that did not go (A210): the bubble and its payload live only on this screen, and a
-   * relaunch would lose them, so they wait in the field's draft. Written at once (the page may be about to go),
-   * only when the field has nothing of hers, never for a secret, an incognito or a private conversation.
+   * Her words from a message that did not go: the bubble and its payload live only on this screen, and a relaunch
+   * would lose them, so they wait in the field's draft. Written at once (the page may be about to go), only when the
+   * field has nothing of hers, never for a secret, an incognito or a private conversation.
    */
   function keepUnsent(id: string | null | undefined, incognito: boolean, text: string, owner = id, requestId?: string) {
     if (!id || !owner || incognito || isDraftBlocked(owner) || isDraftBlocked(id) || isVaultSecretText(text) || !text.trim() || readDraft(id)) return

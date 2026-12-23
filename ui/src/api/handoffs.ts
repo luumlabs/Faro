@@ -1,7 +1,7 @@
 import type { ActiveHandoff, HandoffReturnMode, HandoffSurface } from '../../../shared/handoffs.ts'
 
 /*
- * Active Browser & Mac handoffs (C2): unified client helpers for reading `/api/handoffs` / `/api/state` / WS
+ * Active Browser & Mac handoffs: unified client helpers for reading `/api/handoffs` / `/api/state` / WS
  * `handoffs.updated` and returning or releasing control with strict `controlId` fencing.
  */
 
@@ -59,8 +59,8 @@ export interface HandoffReturnResult {
 }
 
 /**
- * Returns or releases an active Browser or Mac hold using the unified C2 endpoint.
- * Always sends the `controlId` captured from the rendered `ActiveHandoff` so server-side fencing rejects races (409).
+ * Returns or releases an active Browser or Mac hold using the endpoint both share. Always sends the `controlId`
+ * captured from the rendered `ActiveHandoff` so server-side fencing rejects races (409).
  */
 export function returnActiveHandoff(
   post: <T = unknown>(path: string, body?: unknown) => Promise<T>,

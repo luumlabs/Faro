@@ -7,9 +7,9 @@ import { join } from 'node:path'
 /*
  * The chat while the agent works: her words are on screen at once and stored before anything slow; what she writes
  * mid-turn is read at the next step, once; a message that waits keeps its stored copy; a step can close the turn
- * (endTurn, C3); «Rehacer» leaves no second copy of her words; the answer is what was said after the last real step
- * (the same rule the chat shows); the Mac line rides in <contexto> only when it is needed (C8). Every database lives
- * in a temp folder; nothing here touches the person's data.
+ * (endTurn); «Rehacer» leaves no second copy of her words; the answer is what was said after the last real step (the
+ * same rule the chat shows); the Mac line rides in <contexto> only when it is needed. Every database lives in a temp
+ * folder; nothing here touches the person's data.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -248,7 +248,7 @@ test('«Quitar»: the agent never reads what she withdrew, at the next step of t
   }
 })
 
-test('endTurn (C3): the next call may not call tools (same list, so the cached prefix holds), calls that still come are let go, and the turn ends', async () => {
+test('endTurn: the next call may not call tools (same list, so the cached prefix holds), calls that still come are let go, and the turn ends', async () => {
   const { app, agent } = setup()
   const c = app.conversations.create(agent.id)
   const restore = patchTool('task_list', async () => ({ content: 'Le pasé el control. Termina con una frase.', endTurn: true }))
@@ -459,7 +459,7 @@ test('the turn hands back that same answer (voice, notices, task results)', asyn
   app.db.close()
 })
 
-test('C8: the Mac line rides in <contexto> only while Accessibility is known to be missing', async () => {
+test('the Mac line rides in <contexto> only while Accessibility is known to be missing', async () => {
   const { app, agent } = setup()
   const c = app.conversations.create(agent.id)
   try {

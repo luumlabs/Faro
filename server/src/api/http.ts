@@ -260,7 +260,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     browser: { connected: app.bridge.connected, control: app.bridge.controls() },
     // …and the conversation she holds the Mac in, if any (services/native-live.ts).
     computer: { held: nativeViewState(app).held ?? null, control: nativeControlView(app), ...(guestSocket() ? { guestDesktop: true } : {}) },
-    // Unified list of active Browser & Mac holds for UI C6 «Devolver control» banners.
+    // Unified list of active Browser & Mac holds, for the «Devolver control» banners.
     handoffs: listActiveHandoffs(app),
     // Pages and apps waiting for a verification code (services/codes.ts): where, never a code.
     codes: codeWaits(),

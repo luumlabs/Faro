@@ -13,14 +13,14 @@ import { sha256 } from '../util.ts'
  * (runtime.ts) applies these to every step before the gate judges it, and again when an approved step is described
  * before it runs, so both descriptions agree:
  *
- * - H1 · a purchase is a purchase: a «Comprar ya», «Realizar pedido», «Pagar 34,90 €», «Suscribirme» or 1‑Clic button on
+ * - A purchase is a purchase: a «Comprar ya», «Realizar pedido», «Pagar 34,90 €», «Suscribirme» or 1‑Clic button on
  *   a page that shows a price or a saved card is money, whatever effect the model declared. Without an authorization
  *   it asks (tier 3); with one, it is that authorization's last step, on a page showing its total.
  * - A declared «pagar» on a checkbox or a field (accepting the terms) is not the pay click: it never spends the
  *   single-use authorization that the real «Pagar» button needs.
- * - H12 · what a step really changes: reading, looking, searching, filling without sending and signing in change
+ * - What a step really changes: reading, looking, searching, filling without sending and signing in change
  *   nothing outside Faro, so a cut there is not «puede que llegara a hacerse».
- * - H11 · sending, deleting or paying twice: the same element at the same address again within minutes (or anywhere,
+ * - Sending, deleting or paying twice: the same element at the same address again within minutes (or anywhere,
  *   after an attempt whose result is unknown) is stopped once, with what to check first; not when the agent changed
  *   a control of the form meanwhile (another answer chosen, something typed) on a page that reads differently: the
  *   next question of a test. A button or a link pressed in between, or a scroll, is not that.
@@ -63,7 +63,7 @@ export function changesOutside(action: Pick<Action, 'tier' | 'category' | 'effec
   return true
 }
 
-// ── H1 · purchases the model did not call payments ──
+// ── Purchases the model did not call payments ──
 
 const fold = (s: string) =>
   s
@@ -381,8 +381,8 @@ function holdsValue(el: Element): boolean {
 
 /**
  * A plain non-payment form field or terms checkbox (NEVER <button>/<a>/submit, and carrying NO payment/buy/commitment
- * wording): declaring «pagar» on it fills the form instead of spending a payment authorization (H1 S5).
- * An explicit «pagar» on any payment-named control or button is NEVER silently downgraded.
+ * wording): declaring «pagar» on it fills the form instead of spending a payment authorization. An explicit «pagar»
+ * on any payment-named control or button is NEVER silently downgraded.
  */
 function isPlainFormControl(el: Element): boolean {
   if (!holdsValue(el)) return false
@@ -523,7 +523,7 @@ function pointOf(a: any): { x: number; y: number } | undefined {
 
 /**
  * The step as the server sees it, after what the agent declared: a purchase the model called something else asks as
- * money (H1); a «pagar» on a checkbox or a field is filling, not paying. Throws (refused, never asked) when a purchase
+ * money; a «pagar» on a checkbox or a field is filling, not paying. Throws (refused, never asked) when a purchase
  * hides in a batch of steps, or when the authorized total is not on the page.
  */
 export async function guardScreenStep(ctx: ToolContext, tool: Pick<Tool, 'name' | 'group'>, args: any, action: Action): Promise<Action> {
@@ -640,7 +640,7 @@ async function guardClick(ctx: ToolContext, element: () => Promise<Element | und
 /**
  * What a purchase asked without an authorization charges, on her card and in her ledger: «Total» (the page's total, or
  * its only price) and «Importes en la página». Both belong to what she approves (substance): a yes for 29,99 € never
- * covers the same button once the page says 129,99 € (H2).
+ * covers the same button once the page says 129,99 €.
  */
 function withAmounts(action: Action, prices: string[], total: string | undefined): Action {
   const title = total && !action.title.includes(total) ? `${action.title} · ${total}` : action.title
@@ -671,7 +671,7 @@ function asPurchase(action: Action, label: string, prices: string[], where: stri
   )
 }
 
-// ── H13 · the title of a batch of steps ──
+// ── The title of a batch of steps ──
 
 /** «3 pasos en mail.google.com» says nothing: a batch is titled by the purpose of its most consequential step. */
 export function batchTitle(args: any, fallback: string): string {
@@ -688,7 +688,7 @@ export function batchTitle(args: any, fallback: string): string {
   return `${best.text.length > 120 ? `${best.text.slice(0, 120).trimEnd()}…` : best.text}${more}`
 }
 
-// ── H11 · the same send, delete or payment twice ──
+// ── The same send, delete or payment twice ──
 
 /** Within this long, pressing the same send, delete or pay element again is stopped once. */
 export const REPEAT_WINDOW_MS = 10 * 60_000
@@ -736,8 +736,8 @@ const CHOOSING_KEY = /^(?:arrow)?(?:up|down|left|right)$|^(?:home|end|pageup|pag
 /**
  * Whether a step on a page changes a control of its form: typing into it (or a key that types, with a field in
  * focus), choosing a box, a radio or an option, a file. What tells the next question of a test (another answer
- * chosen) from the same send again with only a «Mostrar detalles» pressed, or the page scrolled, in between (H11).
- * Asked before the step runs: the element it names may be gone after it.
+ * chosen) from the same send again with only a «Mostrar detalles» pressed, or the page scrolled, in between. Asked
+ * before the step runs: the element it names may be gone after it.
  */
 export async function editsForm(ctx: ToolContext, tool: Pick<Tool, 'name'>, args: any): Promise<boolean> {
   const step = async (kind: string | undefined, s: any): Promise<boolean> => {
@@ -800,7 +800,7 @@ export function purposeOf(args: any): string {
   return ''
 }
 
-// ── H7 · what an approved step waits for ──
+// ── What an approved step waits for ──
 
 /** Approved steps on the same site or app keep the order they were asked in; anything else runs once approved. */
 export function stepScope(action: Action, tool: Pick<Tool, 'group'>): string {
@@ -810,7 +810,7 @@ export function stepScope(action: Action, tool: Pick<Tool, 'group'>): string {
   return `group:${tool.group}`
 }
 
-// ── H2 · an approval that outlives a page change ──
+// ── An approval that outlives a page change ──
 
 /** A step that points at elements of the page as it was read ([eN] refs): another reading of the page has others. */
 export function usesRefs(args: unknown): boolean {

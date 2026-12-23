@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { until } from './support/wait.ts'
 
 /*
- * In «Automático», a pay control the model calls something else still asks her as money (H1), also when the page or the
+ * In «Automático», a pay control the model calls something else still asks her as money, also when the page or the
  * app reports it as a choice: a <div role="button" aria-pressed> «Pagar» in Faro's browser, a toggle «Pagar» that her
  * browser exposes as an AXCheckBox, a «Comprar» radio in an app that does not say it shows a web page, a «Check out
  * 34,90 €» checkbox. However long its name is, and in whichever of its names the buy words are (a Mac control's title,

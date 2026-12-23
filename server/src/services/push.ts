@@ -19,7 +19,7 @@ import { language, say } from '../i18n/index.ts'
 import { targetOf, type Tap } from '../../../shared/notice-target.ts'
 
 /*
- * Notices outside the app, one source of truth for every device (docs: the lead's «avisos fuera de la app»).
+ * Notices outside the app, one source of truth for every device.
  *
  * attention.ts decides WHAT rings and WHEN (levels, quiet hours, the digest at waking): only notifications with
  * `alert` reach a lock screen, and nothing here re-decides that. This file decides WHERE, and that each device gets

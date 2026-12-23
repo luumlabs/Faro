@@ -103,7 +103,7 @@ test('the step reads as a connection, with nothing of its arguments in the line'
   }
 })
 
-// ── A key Faro fetched itself: her button, and nothing else (the security review of 2026-11-11) ──
+// ── A key Faro fetched itself: her button, and nothing else ──
 
 test('the card of a key Faro fetched is the server’s, read strictly: four characters, a site, whether it replaces one', () => {
   const offer = { fin: 'z37Q', from: 'console.groq.com', replaces: false }

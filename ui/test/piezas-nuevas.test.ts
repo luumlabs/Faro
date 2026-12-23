@@ -18,10 +18,10 @@ import { workSummary } from '../src/components/chat/work.ts'
 import { html, load } from './support/render.ts'
 
 /*
- * The three pieces she asked for (23 Nov 2026), by what they draw: a ficha (chat/Facts.tsx), the weather
- * (chat/Weather.tsx) and a journey (chat/Route.tsx), with their small drawings by hand (art/skies.ts, art/ways.ts,
- * art/blot.ts). What is washed and what is ink, what each says to her eyes and to a screen reader, and that nothing
- * from outside is ever more than a text node. Invented data only.
+ * Three pieces, by what they draw: a ficha (chat/Facts.tsx), the weather (chat/Weather.tsx) and a journey
+ * (chat/Route.tsx), with their small drawings by hand (art/skies.ts, art/ways.ts, art/blot.ts). What is washed and
+ * what is ink, what each says to her eyes and to a screen reader, and that nothing from outside is ever more than a
+ * text node. Invented data only.
  */
 
 const STANDS = {

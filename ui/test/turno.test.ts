@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { arrange, composerFace, group, readTurn, shownStretches, stretchLabel, withDictation, noteLine, type ChatMessage } from '../src/components/chat/turn.ts'
 
 /*
- * One turn of the chat (plan W1, D3; src/components/chat/turn.ts): which words are the answer and which are notes on
- * the way (the same three cases as the server's answerOf), where a turn goes on (a `continue` never cuts it), where
- * her messages sit, when the clock starts, how dictation lands in the field and what the composer offers.
+ * One turn of the chat (src/components/chat/turn.ts): which words are the answer and which are notes on the way (the
+ * same three cases as the server's answerOf), where a turn goes on (a `continue` never cuts it), where her messages
+ * sit, when the clock starts, how dictation lands in the field and what the composer offers.
  */
 
 let seq = 0

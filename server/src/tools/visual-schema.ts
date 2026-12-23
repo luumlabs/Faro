@@ -2149,7 +2149,7 @@ function readDiagram(c: Checker, o: Obj, path: string): DiagramChart {
   return out
 }
 
-// ── A ficha, the weather and a journey: three kinds of information drawn instead of told (23 Nov 2026) ──
+// ── A ficha, the weather and a journey: three kinds of information drawn instead of told ──
 
 /** Whether an error was said since `before` (an issue's index). */
 const erred = (c: Checker, before: number) => c.issues.slice(before).some((i) => i.severity === 'error')

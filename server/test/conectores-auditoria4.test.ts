@@ -36,7 +36,7 @@ function install(dir: string) {
   writeFileSync(join(pkg,'main.cjs'),SERVER)
 }
 
-test('C038: long plugin names receive distinct callable aliases, including a suffix-shaped third name', async t => {
+test('long plugin names receive distinct callable aliases, including a suffix-shaped third name', async t => {
   const dir=mkdtempSync(join(tmpdir(),'faro-a4-plugin-')),app=new App({dataDir:dir,realMac:false})
   t.after(async()=>{await app.stop();rmSync(dir,{recursive:true,force:true})})
   const plugin=await app.plugins.write({name:'resumen-de-gastos-del-mes-de-enero',description:'fixture',createdBy:'user',tools:[
@@ -52,7 +52,7 @@ test('C038: long plugin names receive distinct callable aliases, including a suf
   for(let i=0;i<tools.length;i++) assert.equal((await tools[i]!.run({}, {app,signal:new AbortController().signal} as any)).content,`fixture ${['first','second','third'][i]}`)
 })
 
-test('Y1: Spotify keeps its exact commit and pinned pydantic in both parsed launch and frozen resolution', () => {
+test('Spotify keeps its exact commit and pinned pydantic in both parsed launch and frozen resolution', () => {
   const entry=(researched as any[]).find(x=>x.id==='spotify')
   assert.deepEqual(uvxTool(entry.args)?.with,['pydantic==2.10.6'])
   assert.match(uvxTool(entry.args)!.install,/@a854b00b5cd917cb155ee1fa68c77d9cab360998$/)
@@ -61,7 +61,7 @@ test('Y1: Spotify keeps its exact commit and pinned pydantic in both parsed laun
   assert.equal(uvxTool(['--with','pydantic>=2','spotify-mcp']),null)
 })
 
-test('Y1/C059: Python dependency pins reach the installer and a cancelled install cannot publish its record', async t => {
+test('Python dependency pins reach the installer and a cancelled install cannot publish its record', async t => {
   const f=fixture(t),box=join(f.dir,'box');mkdirSync(box)
   const controller=new AbortController(),seen:any[]=[]
   const cfg={catalogId:'spotify',command:'uvx',args:['--python','3.12','--with','pydantic==2.10.6','--from','git+https://fixture.invalid/repo@abc1234','spotify-mcp']}
@@ -70,7 +70,7 @@ test('Y1/C059: Python dependency pins reach the installer and a cancelled instal
   assert.equal(existsSync(join(box,'faro-uv','.faro-installed')),false)
 })
 
-test('C059: overlapping reconnects serialize installation, cancel the obsolete one and keep only the newest client', async t => {
+test('overlapping reconnects serialize installation, cancel the obsolete one and keep only the newest client', async t => {
   const f=fixture(t)
   let active=0,maxActive=0,attempts=0,aborted=0
   ;(f.hub as any).runBoxed=async (_cfg:any,_command:string,args:string[],_env:any,signal:AbortSignal)=>{
@@ -93,7 +93,7 @@ test('C059: overlapping reconnects serialize installation, cancel the obsolete o
   assert.deepEqual(JSON.parse(f.map.get(`mcp:${id}`)!).args,['-y','fixture@1.0.0'])
 })
 
-test('C059: removal waits for a cancelled install and removes its box after the last possible write', async t=>{
+test('removal waits for a cancelled install and removes its box after the last possible write', async t=>{
   const f=fixture(t);let running=false,finished=false
   ;(f.hub as any).runBoxed=async(_cfg:any,_command:string,args:string[],_env:any,signal:AbortSignal)=>{
     running=true
@@ -111,7 +111,7 @@ test('C059: removal waits for a cancelled install and removes its box after the 
   assert.equal(f.map.has(`mcp:${id}`),false)
 })
 
-test('C059: cancelling an actual boxed installer stops its child writer too', async t=>{
+test('cancelling an actual boxed installer stops its child writer too', async t=>{
   const f=fixture(t),controller=new AbortController(),cfg={id:'mcp_fixture',name:'Fixture',command:'node',transport:'stdio',args:[],url:null,catalogId:null,envKeys:[],enabled:true,createdAt:new Date().toISOString()}
   const box=join(f.dir,'sandbox','mcp',cfg.id),heartbeat=join(box,'heartbeat')
   const childCode=`const fs=require('node:fs');setInterval(()=>fs.appendFileSync(${JSON.stringify(heartbeat)},'x'),10)`
@@ -126,7 +126,7 @@ test('C059: cancelling an actual boxed installer stops its child writer too', as
   assert.equal(readFileSync(heartbeat,'utf8'),after)
 })
 
-test('C040: the arguments of a connector are kept with its keys, never in the base; it is still known as one that pays, and removing it takes all of it', async t=>{
+test('the arguments of a connector are kept with its keys, never in the base; it is still known as one that pays, and removing it takes all of it', async t=>{
   const f=fixture(t),args=['-y','@stripe/fixture@1.0.0','--token','FAKE-ARG-SECRET']
   const removed:string[]=[];f.hub.afterDelete=gone=>{removed.push(gone)}
   const {id}=(await f.hub.add({name:'Fixture',transport:'stdio',command:'npx',args,env:{TOKEN:'FAKE-ENV'}}))!
@@ -138,7 +138,7 @@ test('C040: the arguments of a connector are kept with its keys, never in the ba
   assert.deepEqual(removed,[id]);assert.equal(f.map.has(`mcp:${id}`),false)
 })
 
-test('C109: Clima credits the data and reports HTTP or incomplete responses clearly',async t=>{
+test('Clima credits the data and reports HTTP or incomplete responses clearly',async t=>{
   const geo={results:[{name:'Fixture',country:'Test',latitude:1,longitude:2}]}
   const forecast={current:{temperature_2m:10,weather_code:0,wind_speed_10m:5},daily:{time:['2026-11-15'],temperature_2m_min:[8],temperature_2m_max:[12],weather_code:[0],precipitation_probability_max:[0]}}
   let mode='ok',requests=0

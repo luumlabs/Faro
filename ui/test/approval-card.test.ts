@@ -162,8 +162,8 @@ test('walking the server\'s tools: after any of them, a tainted approval carries
     assert.equal(typeof (es as Record<string, unknown>)[key], 'string', t.name)
     assert.equal(typeof (en as Record<string, unknown>)[key], 'string', t.name)
   }
-  // The families that read the outside world are named, whichever of their tools did it (M4: `browser_actions`,
-  // `browser_find`, `mac_click`… used to fall through to «no warning»).
+  // The families that read the outside world are named, whichever of their tools did it (`browser_actions`,
+  // `browser_find`, `mac_click`…): none falls through to «no warning».
   for (const t of tools.filter((t) => t.taints)) {
     if (/^(browser_|web_)/.test(t.name)) assert.equal(outsideKey(t.name), 'unaWeb', t.name)
     if (/^mac_/.test(t.name)) assert.equal(outsideKey(t.name), 'unaAppDeTuMac', t.name)

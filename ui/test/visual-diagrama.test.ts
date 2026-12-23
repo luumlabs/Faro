@@ -116,7 +116,7 @@ function holds(L: DiagramLayout, what: string) {
   }
 }
 
-// ── The lead's case ──────────────────────────────────────────────────────────────────────────────────────
+// ── One diagram, whole ───────────────────────────────────────────────────────────────────────────────────────────
 
 test('at 592 px the diamond holds «¿Horas tranquilas?» whole, in two lines, and no label of the row is cut', () => {
   const L = layoutDiagram(QUIET, 592)

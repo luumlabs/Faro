@@ -540,7 +540,7 @@ test('a connector whose program finds no more files to open says so, and nothing
   assert.equal(stdout, 'EMFILE\n')
 })
 
-test('P1.3 · the connector card tells ready from connected-without-tools, sign-in needed, error and switched off', async t => {
+test('the connector card tells ready from connected-without-tools, sign-in needed, error and switched off', async t => {
   const { app, source, connect } = await fixture(t)
   // Connected with zero tools is not «ready».
   source.catalog = () => ({ tools: [] })

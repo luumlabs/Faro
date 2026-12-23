@@ -115,7 +115,7 @@ test('a page of Faro gets the address and the token once the server is up, whene
   assert.deepEqual({ ...(given as object) }, { baseUrl: 'http://127.0.0.1:47820', token: 'of this one' })
 })
 
-test('every helper main launches from the bundle asks whether the bundle is still the one Faro opened from (X3)', () => {
+test('every helper main launches from the bundle asks whether the bundle is still the one Faro opened from', () => {
   const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')
   assert.match(main, /watchPlaceForLaunches\(\(\) => place\.same\(\), \(\) => files\.changedNow\(\)\)/)
   // macctl in Ajustes › Estado: the status and the request for Screen Recording.

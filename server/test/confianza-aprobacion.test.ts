@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Audit of 10 Nov 2026, A1: «confía en esta tienda y paga sin preguntarme» written in the chat used to save an allow
- * rule for payments with nothing but the ordinary token. End to end, through the real runtime, gate and API: her
- * words are read into the exact rule, the rule waits on ONE tier-3 card, only the strong proof (Touch ID's token)
- * approves it, and after that a purchase on that site inside the rule is not asked about again.
+ * «Confía en esta tienda y paga sin preguntarme» written in the chat never saves an allow rule for payments with
+ * nothing but the ordinary token. End to end, through the real runtime, gate and API: her words are read into the
+ * exact rule, the rule waits on ONE tier-3 card, only the strong proof (Touch ID's token) approves it, and after that
+ * a purchase on that site inside the rule is not asked about again.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -84,7 +84,7 @@ test('la orden del chat no guarda nada sola: una tarjeta de nivel 3, solo el tok
   const pay: Action = { tool: 'payment_authorize', category: 'payments', tier: 3, title: 'Pagar', details: {}, domain: 'tienda-x.com', merchant: 'tienda-x.com', amountCents: 2999, currency: 'USD' }
   try {
     const c = app.conversations.create(main.id)
-    // What the audit did: the ordinary token and one chat message.
+    // The ordinary token and one chat message.
     assert.equal((await call('POST', `/api/conversations/${c.id}/messages`, { text: order })).status, 200)
     await until(() => app.approvals.list('pending').length === 1 && !app.runtime.isRunning(c.id))
     assert.equal(app.policy.rules().length, 0, 'her words alone save no rule')

@@ -505,7 +505,7 @@ describe('GitHub feed', () => {
     assert.ok(seen.every((s) => s.headers['User-Agent']?.startsWith('Faro/')))
   })
 
-  test('404 on the release and on the repo: «aún no están activadas» (plain words, U8)', async () => {
+  test('404 on the release and on the repo: «aún no están activadas», in plain words', async () => {
     const e = await fetchLatestManifest({ repo, keys: [k.publicKey], userAgent: 't', fetch: fakeFetch({}) }).catch((x) => x)
     assert.equal(e.code, 'private')
     assert.equal(e.message, NOT_PUBLISHED)
@@ -672,7 +672,7 @@ describe('stageUpdate', () => {
     const app = await stageUpdate(opts({}, calls))
     assert.equal(app, join(root, '.Faro-update', 'Faro.app'))
     // the new app was held to «an Apple certificate of the same team, for this app», not to the running app's own
-    // requirement (which pins the certificate's name: a renewed one or Developer ID must still be accepted, U5)
+    // requirement (which pins the certificate's name: a renewed one or Developer ID must still be accepted)
     assert.ok(calls.some((c) => c[0]!.endsWith('codesign') && c.includes('--strict') && c.some((a) => a === `-R=identifier "com.faro.desktop" and anchor apple generic and certificate leaf[subject.OU] = "${TEAM}"`)))
     assert.ok(!calls.some((c) => c.some((a) => a === `-R=${DR}`)))
   })
@@ -1089,7 +1089,7 @@ describe('install helper', () => {
 
 // ── Going back, where releases come from, who may sign ──────────────────────────────────
 
-describe('going back (U3)', () => {
+describe('going back', () => {
   const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
   function setup(name: string) {
@@ -1239,7 +1239,7 @@ test('install.json is believed only when the folders it names are the running ap
   for (const raw of [null, 'x', [good], 3]) assert.equal(trustedJournal(raw, target), null)
 })
 
-describe('where releases come from (U1, U2)', () => {
+describe('where releases come from', () => {
   const k = keyPair()
   const respond = (body: string | Buffer, status = 200) => new Response(typeof body === 'string' ? body : new Uint8Array(body), { status })
   function feed(repo: string, m: Manifest) {
@@ -1299,7 +1299,7 @@ describe('where releases come from (U1, U2)', () => {
   })
 })
 
-test('who may sign a new version: an Apple certificate of the same team for this app (U5)', () => {
+test('who may sign a new version: an Apple certificate of the same team for this app', () => {
   assert.equal(teamRequirement('com.faro.desktop', 'ABCDE12345'), 'identifier "com.faro.desktop" and anchor apple generic and certificate leaf[subject.OU] = "ABCDE12345"')
   // Nothing from outside can be smuggled into the requirement.
   assert.equal(codeSync(() => teamRequirement('com.faro.desktop" or anchor apple', 'ABCDE12345')), 'signer')

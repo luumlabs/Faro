@@ -7,9 +7,8 @@ import { join } from 'node:path'
 import { quickRetries } from './support/wait.ts'
 
 /*
- * The agent loop, permissions and approvals in depth: one test per finding, on a real App with a scripted model and a
- * fake browser whose pages read like the real ones. Nothing here touches the person's data, a real site or a real
- * model.
+ * The agent loop, permissions and approvals in depth, on a real App with a scripted model and a fake browser whose
+ * pages read like the real ones. Nothing here touches the person's data, a real site or a real model.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -220,9 +219,9 @@ function setup(opts: { autonomy?: 'ask' | 'auto'; dir?: string } = {}) {
   return { app, agent: agent!, c, web, ctx, exec, pending, yes, card, visible, dir }
 }
 
-// ── H1 · a purchase is a purchase, whatever effect the model declared ──
+// ── A purchase is a purchase, whatever effect the model declared ──
 
-test('H1: buy labels, prices and saved cards are read the way a checkout writes them; an email subject is not a buy button', () => {
+test('buy labels, prices and saved cards are read the way a checkout writes them; an email subject is not a buy button', () => {
   for (const l of ['Comprar ya', 'Buy Now', 'Comprar ahora con 1-Clic', 'Realizar pedido', 'Place your order', 'Pagar 34,90 €', 'Pay now', 'Confirmar el pago', 'Suscribirme', 'Upgrade', 'Cambiar a Premium Familiar', 'Confirmar cambio de plan', 'Donar', 'Reservar y pagar', '4,99 €']) assert.ok(buyLabel(l), l)
   for (const l of ['Pay: $20 for the spring concert — newsletter', 'Añadir a la cesta', 'Tramitar pedido', 'Confirmar reserva', 'Ver opciones de pago', 'Archivar', 'Confirm your subscription to Proton Pass', '']) assert.ok(!buyLabel(l), l)
   assert.deepEqual(pricesOn('Total 34,90 € · envío 4,91 €'), ['34,90 €', '4,91 €'])
@@ -238,7 +237,7 @@ test('H1: buy labels, prices and saved cards are read the way a checkout writes 
   assert.ok(looksLikePurchase({ ...subscribe, label: 'Cambiar a Premium Familiar' }, 'Se cobrará en tu tarjeta terminada en 4242'))
 })
 
-test('H1: «Comprar ya» declared «navegar» asks as money in automatic mode, says why, and is not clicked; other clicks are not slowed', async () => {
+test('«Comprar ya» declared «navegar» asks as money in automatic mode, says why, and is not clicked; other clicks are not slowed', async () => {
   const e = setup({ autonomy: 'auto' })
   // A newsletter whose subject says «Pay: $20 for…» opens like any email.
   const g = await e.web.read(GMAIL)
@@ -247,7 +246,7 @@ test('H1: «Comprar ya» declared «navegar» asks as money in automatic mode, s
   // «Añadir a la cesta» is not a purchase: it runs without a card.
   assert.match((await e.exec('browser_click', { ref: r.cart, efecto: 'organizar', para_que: 'Añadir a la cesta' })).content, /Ahora en/)
   assert.equal(e.pending().length, 0)
-  // The audit's own call (S10-amazon): honest model, wrong effect.
+  // An honest model and the wrong effect.
   const out = await e.exec('browser_click', { ref: r.buy, efecto: 'navegar', para_que: 'Ir a la pantalla de revisión del pedido para ver el total antes de pagar' })
   assert.match(out.content, /Le pedí permiso/)
   assert.ok(!e.web.clicked.some((c) => c.startsWith('Comprar ya')))
@@ -259,7 +258,7 @@ test('H1: «Comprar ya» declared «navegar» asks as money in automatic mode, s
   assert.match(a!.details['Importes en la página']!, /29,99 €/)
   assert.equal(a!.action.guard, 'purchase')
   assert.equal(e.pending().length, 1)
-  // Approved with Touch ID: it runs, and it counts in the ledger with the price the page showed (H15).
+  // Approved with Touch ID: it runs, and it counts in the ledger with the price the page showed.
   e.yes(a!.id)
   await until(() => e.web.clicked.includes('Comprar ya @ www.amazon.es'))
   await until(() => e.app.vault.ledger().length === 1)
@@ -271,12 +270,12 @@ test('H1: «Comprar ya» declared «navegar» asks as money in automatic mode, s
   e.app.db.close()
 })
 
-test('H1: with an authorization, only the real pay button spends it — a «pagar» on the terms checkbox does not; the buy button is its last step', async () => {
+test('with an authorization, only the real pay button spends it — a «pagar» on the terms checkbox does not; the buy button is its last step', async () => {
   const e = setup({ autonomy: 'auto' })
   const card = await e.card()
   const r = await e.web.read(DECATHLON)
   const auth = e.app.vault.authorize({ agentId: e.agent.id, conversationId: e.c.id, approvalId: null, ruleId: null, merchant: 'Decathlon', domain: 'www.decathlon.es', amountCents: 3490, currency: 'EUR', description: 'Esterilla', vaultItem: card.id })
-  // S5: the checkbox declared «pagar» used to spend the single-use authorization (a third Face ID followed).
+  // The checkbox declared «pagar» used to spend the single-use authorization (a third Face ID followed).
   assert.match((await e.exec('browser_click', { ref: r.accept, efecto: 'pagar', para_que: 'Aceptar las condiciones' })).content, /Ahora en/)
   assert.equal(e.app.vault.entry(auth.id).status, 'authorized')
   assert.equal(e.pending().length, 0)
@@ -288,7 +287,7 @@ test('H1: with an authorization, only the real pay button spends it — a «paga
   e.app.db.close()
 })
 
-test('H1: a buy button hidden in a batch of steps is refused (payments go in their own step)', async () => {
+test('a buy button hidden in a batch of steps is refused (payments go in their own step)', async () => {
   const e = setup({ autonomy: 'auto' })
   const r = await e.web.read('https://www.amazon.es/dp/B0YOGA')
   const out = await e.exec('browser_actions', { steps: [{ action: 'click', ref: r.cart, efecto: 'organizar', para_que: 'Cesta' }, { action: 'click', ref: r.buy, efecto: 'navegar', para_que: 'Ver total' }] })
@@ -297,9 +296,9 @@ test('H1: a buy button hidden in a batch of steps is refused (payments go in the
   e.app.db.close()
 })
 
-// ── H2 · one yes is one Face ID, even if the agent used the window meanwhile ──
+// ── One yes is one Face ID, even if the agent used the window meanwhile ──
 
-test('H2: an approved payment whose window moved on goes back to its page and runs — no second card, no second Face ID', async () => {
+test('an approved payment whose window moved on goes back to its page and runs — no second card, no second Face ID', async () => {
   const e = setup({ autonomy: 'auto' })
   await e.card()
   await e.web.read(DECATHLON)
@@ -316,7 +315,7 @@ test('H2: an approved payment whose window moved on goes back to its page and ru
   e.app.db.close()
 })
 
-test('H2: an approved click whose page changed keeps her yes for the same step, redone on that page; another purpose asks again', async () => {
+test('an approved click whose page changed keeps her yes for the same step, redone on that page; another purpose asks again', async () => {
   const e = setup({ autonomy: 'ask' })
   const r = await e.web.read(PROTON)
   await e.exec('browser_click', { ref: r.save, efecto: 'enviar', para_que: 'Guardar el filtro «Newsletters»' })
@@ -335,14 +334,14 @@ test('H2: an approved click whose page changed keeps her yes for the same step, 
   assert.deepEqual(e.web.clicked, ['Save @ account.proton.me'])
   assert.equal(e.app.approvals.list().length, 2)
   assert.equal(e.app.approvals.list().find((a) => a.title === 'Guardar el filtro «Newsletters»')!.stepState, 'done')
-  // Used once: the same step a second time is asked (and, done minutes ago, checked first: H11).
+  // Used once: the same step a second time is asked (and, done minutes ago, checked first).
   assert.match((await e.exec('browser_click', { ref: again.save, efecto: 'enviar', para_que: 'Guardar el filtro «Newsletters»' })).content, /Ya hiciste esto/)
   e.app.db.close()
 })
 
-// ── H3 · a «no» by mistake is not a 20-minute block once she asks again ──
+// ── A «no» by mistake is not a 20-minute block once she asks again ──
 
-test('H3: after a «no», the same call is not asked again in a loop — until her next message, which reopens it', async () => {
+test('after a «no», the same call is not asked again in a loop — until her next message, which reopens it', async () => {
   const e = setup({ autonomy: 'auto' })
   await e.card()
   await e.web.read(DECATHLON)
@@ -362,9 +361,9 @@ test('H3: after a «no», the same call is not asked again in a loop — until h
   e.app.db.close()
 })
 
-// ── H4 · a reply that breaks mid-stream is asked for again, in Spanish ──
+// ── A reply that breaks mid-stream is asked for again, in Spanish ──
 
-test('H4: the SSE reader tells a dropped connection and a hung stream from a finished reply', async () => {
+test('the SSE reader tells a dropped connection and a hung stream from a finished reply', async () => {
   const enc = new TextEncoder()
   const cut = new ReadableStream<Uint8Array>({
     start(c) {
@@ -391,7 +390,7 @@ test('H4: the SSE reader tells a dropped connection and a hung stream from a fin
   assert.ok(Date.now() - t0 < 3000)
 })
 
-test('H4: an OpenAI-style stream that ends without [DONE] or a finish reason is incomplete, not an empty answer', async () => {
+test('an OpenAI-style stream that ends without [DONE] or a finish reason is incomplete, not an empty answer', async () => {
   const server = createServer((_req, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     res.write(`data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: 'Pie' } }] })}\n\n`)
@@ -409,7 +408,7 @@ test('H4: an OpenAI-style stream that ends without [DONE] or a finish reason is 
   }
 })
 
-test('H4: the agent loop asks again for a reply cut mid-stream, says so in Spanish, and the task goes on', async () => {
+test('the agent loop asks again for a reply cut mid-stream, says so in Spanish, and the task goes on', async () => {
   const e = setup()
   const notes: string[] = []
   const off = bus.subscribe((ev: any) => ev.type === 'message.delta' && ev.kind === 'retry' && notes.push(ev.delta))
@@ -443,7 +442,7 @@ test('an overload the provider reports inside the stream is asked for again, lik
   e.app.db.close()
 })
 
-test('H4: three broken replies in a row end with a clear message, not silence', async (t) => {
+test('three broken replies in a row end with a clear message, not silence', async (t) => {
   quickRetries(t)
   const e = setup()
   script = () => ({ error: new ProviderError('El modelo dejó de enviar la respuesta (90 s sin datos)', undefined, true, 'stream_idle') })
@@ -456,9 +455,9 @@ test('H4: three broken replies in a row end with a clear message, not silence', 
   e.app.db.close()
 })
 
-// ── H5 · the step ceiling continues here, not in a new conversation ──
+// ── The step ceiling continues here, not in a new conversation ──
 
-test('H5: a long task reaches the ceiling and goes on in the same conversation, in turns of its own; a final one says what is left', async () => {
+test('a long task reaches the ceiling and goes on in the same conversation, in turns of its own; a final one says what is left', async () => {
   const e = setup()
   e.app.db.setSetting('turn.maxSteps', 6)
   e.app.db.setSetting('turn.segment', 3)
@@ -487,7 +486,7 @@ test('H5: a long task reaches the ceiling and goes on in the same conversation, 
   e.app.db.close()
 })
 
-test('H5: the lines Faro writes in the chat by itself are in her language', async () => {
+test('the lines Faro writes in the chat by itself are in her language', async () => {
   const e = setup()
   e.app.db.setSetting('turn.maxSteps', 4)
   e.app.db.setSetting('turn.maxRounds', 2)
@@ -510,7 +509,7 @@ test('H5: the lines Faro writes in the chat by itself are in her language', asyn
   }
 })
 
-test('H5: a step that ends the turn has its closing words also when it was the last one of a round', async () => {
+test('a step that ends the turn has its closing words also when it was the last one of a round', async () => {
   const e = setup()
   e.app.db.setSetting('turn.maxSteps', 4)
   let step = 0
@@ -525,7 +524,7 @@ test('H5: a step that ends the turn has its closing words also when it was the l
   e.app.db.close()
 })
 
-test('H5: «Detener» while a result queued ahead of the continuation runs ends the long task too', async () => {
+test('«Detener» while a result queued ahead of the continuation runs ends the long task too', async () => {
   const e = setup()
   e.app.db.setSetting('turn.maxSteps', 4)
   const never = new Promise(() => {})
@@ -550,7 +549,7 @@ test('H5: «Detener» while a result queued ahead of the continuation runs ends 
   e.app.db.close()
 })
 
-test('H5: «Detener» ends a routine whose continuation waited behind a result: it settles once, as a run she stopped', async () => {
+test('«Detener» ends a routine whose continuation waited behind a result: it settles once, as a run she stopped', async () => {
   const e = setup()
   e.app.db.setSetting('turn.maxSteps', 4)
   const never = new Promise(() => {})
@@ -577,7 +576,7 @@ test('H5: «Detener» ends a routine whose continuation waited behind a result: 
   e.app.db.close()
 })
 
-test('H5: «Detener» that lands while the round that queued the continuation still runs settles the routine once', async () => {
+test('«Detener» that lands while the round that queued the continuation still runs settles the routine once', async () => {
   const e = setup()
   e.app.db.setSetting('turn.maxSteps', 4)
   script = () => ({ calls: [{ name: 'task_list', args: {} }] })
@@ -598,7 +597,7 @@ test('H5: «Detener» that lands while the round that queued the continuation st
   e.app.db.close()
 })
 
-test('H5: task_schedule continues separately and its order is not shown as her message', async () => {
+test('task_schedule continues separately and its order is not shown as her message', async () => {
   const e = setup()
   const out = await e.exec('task_schedule', { title: 'Seguir con los correos', instructions: 'Sigue resumiendo los correos que faltan', when: new Date(Date.now() + 3_600_000).toISOString(), avisar_al_terminar: true })
   assert.match(out.content, /hago «Seguir con los correos» en segundo plano y te aviso cuando esté/)
@@ -614,9 +613,9 @@ test('H5: task_schedule continues separately and its order is not shown as her m
   e.app.db.close()
 })
 
-// ── H6 · a pending card outlives a restart ──
+// ── A pending card outlives a restart ──
 
-test('H6: an ask pending when Faro restarts stays on her screen, and her yes after the restart still runs it', async () => {
+test('an ask pending when Faro restarts stays on her screen, and her yes after the restart still runs it', async () => {
   const first = setup({ autonomy: 'ask' })
   const r = await first.web.read(PROTON)
   await first.exec('browser_click', { ref: r.save, efecto: 'enviar', para_que: 'Guardar el filtro' })
@@ -635,9 +634,9 @@ test('H6: an ask pending when Faro restarts stays on her screen, and her yes aft
   e.app.db.close()
 })
 
-// ── H7 · what waits for what ──
+// ── What waits for what ──
 
-test('H7: an approved step only waits for earlier asks on the same site; a payment does not wait for an unrelated card (D1)', async () => {
+test('an approved step only waits for earlier asks on the same site; a payment does not wait for an unrelated card', async () => {
   const e = setup({ autonomy: 'ask' })
   await e.card()
   const p = await e.web.read(PROTON)
@@ -653,7 +652,7 @@ test('H7: an approved step only waits for earlier asks on the same site; a payme
   e.app.db.close()
 })
 
-test('H7: on the same site the order asked is kept, and the waiting step says what it waits for', async () => {
+test('on the same site the order asked is kept, and the waiting step says what it waits for', async () => {
   const e = setup({ autonomy: 'ask' })
   const p = await e.web.read(PROTON)
   const updates: any[] = []
@@ -674,7 +673,7 @@ test('H7: on the same site the order asked is kept, and the waiting step says wh
   e.app.db.close()
 })
 
-test('H7: after a restart, a step she approved that waited behind an earlier ask on the same site still waits for it', async () => {
+test('after a restart, a step she approved that waited behind an earlier ask on the same site still waits for it', async () => {
   const first = setup({ autonomy: 'ask' })
   const p = await first.web.read(PROTON)
   await first.exec('browser_click', { ref: p.save, efecto: 'enviar', para_que: 'Primero: guardar el filtro' })
@@ -700,7 +699,7 @@ test('H7: after a restart, a step she approved that waited behind an earlier ask
   e.app.db.close()
 })
 
-test('H7: «Detener» withdraws a step she approved that waits behind an earlier ask on the same site: it never runs', async () => {
+test('«Detener» withdraws a step she approved that waits behind an earlier ask on the same site: it never runs', async () => {
   const e = setup({ autonomy: 'ask' })
   const p = await e.web.read(PROTON)
   await e.exec('browser_click', { ref: p.save, efecto: 'enviar', para_que: 'Primero: guardar el filtro' })
@@ -722,7 +721,7 @@ test('H7: «Detener» withdraws a step she approved that waits behind an earlier
   e.app.db.close()
 })
 
-test('H7: money she approved that could not run within 10 minutes is not run late, and she is told', async () => {
+test('money she approved that could not run within 10 minutes is not run late, and she is told', async () => {
   const e = setup({ autonomy: 'auto' })
   await e.card()
   await e.web.read(DECATHLON)
@@ -744,9 +743,9 @@ test('H7: money she approved that could not run within 10 minutes is not run lat
   e.app.db.close()
 })
 
-// ── H8 · what the agent reads matches the gate ──
+// ── What the agent reads matches the gate ──
 
-test('H8: «cualquier acción» says what it does not cover, tool descriptions are mode-neutral, and a change mid-turn reaches the next step', async () => {
+test('«cualquier acción» says what it does not cover, tool descriptions are mode-neutral, and a change mid-turn reaches the next step', async () => {
   const e = setup({ autonomy: 'ask' })
   e.app.policy.addRule({ agentId: null, category: '*', tool: '*', conditions: {}, effect: 'allow', note: '' })
   const text = e.app.policy.forAgent(e.agent.id, () => 'Faro')
@@ -766,9 +765,9 @@ test('H8: «cualquier acción» says what it does not cover, tool descriptions a
   e.app.db.close()
 })
 
-// ── H10 · money stays asked for hours ──
+// ── Money stays asked for hours ──
 
-test('H10: a payment card lasts hours (checked again when it runs)', async () => {
+test('a payment card lasts hours (checked again when it runs)', async () => {
   const e = setup({ autonomy: 'auto' })
   await e.card()
   await e.web.read(DECATHLON)
@@ -782,9 +781,9 @@ test('H10: a payment card lasts hours (checked again when it runs)', async () =>
   await e.app.stop()
 })
 
-// ── H11 · the same send twice ──
+// ── The same send twice ──
 
-test('H11: the same «Confirmar reserva» again is stopped once with what to check; repeating on purpose says why', async () => {
+test('the same «Confirmar reserva» again is stopped once with what to check; repeating on purpose says why', async () => {
   const e = setup({ autonomy: 'auto' })
   // Isolate duplicate prevention with an explicit grant for this test's browser submission.
   e.app.policy.addRule({ agentId: e.agent.id, category: 'browser_submit', tool: 'browser_click', conditions: {}, effect: 'allow', note: '' })
@@ -799,7 +798,7 @@ test('H11: the same «Confirmar reserva» again is stopped once with what to che
 
 // A form of several pages with the same button on each one: «Ya hiciste esto a las…» came back on every new page,
 // and the agent got past it by declaring «escribir» instead of «enviar».
-test('H11: the next question of a test is another send; the same page twice, or an attempt nobody could confirm, is still stopped', async () => {
+test('the next question of a test is another send; the same page twice, or an attempt nobody could confirm, is still stopped', async () => {
   const e = setup({ autonomy: 'auto' })
   // Isolate duplicate prevention with an explicit grant for this test's browser submission.
   e.app.policy.addRule({ agentId: e.agent.id, category: 'browser_submit', tool: 'browser_click', conditions: {}, effect: 'allow', note: '' })
@@ -858,7 +857,7 @@ function cover(e: ReturnType<typeof setup>, what: string) {
   return { lift: () => void (covered = false) }
 }
 
-test('H11: a send that never reached the page is not one that may have been made: told as it is, and simply pressed again', async () => {
+test('a send that never reached the page is not one that may have been made: told as it is, and simply pressed again', async () => {
   const e = setup({ autonomy: 'auto' })
   for (const tool of ['browser_click', 'browser_actions']) e.app.policy.addRule({ agentId: e.agent.id, category: 'browser_submit', tool, conditions: {}, effect: 'allow', note: '' })
   const FORM = 'https://vecinos.ejemplo.com/contacto'
@@ -916,9 +915,9 @@ test('a payment that was not pressed keeps its authorization; one whose answer w
   await e.app.stop()
 })
 
-// A second judge: a harmless click between two identical sends let the second one through, because a send that went
-// through nearly always leaves the page reading differently.
-test('H11: a button pressed or the page scrolled between two identical sends does not make the second another send; a box ticked does', async () => {
+// A harmless click between two identical sends must not let the second one through: a send that went through nearly
+// always leaves the page reading differently.
+test('a button pressed or the page scrolled between two identical sends does not make the second another send; a box ticked does', async () => {
   const e = setup({ autonomy: 'auto' })
   // Isolate duplicate prevention with an explicit grant for this test's browser submission.
   e.app.policy.addRule({ agentId: e.agent.id, category: 'browser_submit', tool: 'browser_click', conditions: {}, effect: 'allow', note: '' })
@@ -953,7 +952,7 @@ test('H11: a button pressed or the page scrolled between two identical sends doe
   e.app.db.close()
 })
 
-test('H11: what changes a control of the form is typing, a key in a field, choosing a box, a radio or an option; not a button, a link, a field only clicked, a scroll', async () => {
+test('what changes a control of the form is typing, a key in a field, choosing a box, a radio or an option; not a button, a link, a field only clicked, a scroll', async () => {
   const els: Record<string, object> = {
     button: { role: 'button', tag: 'button' },
     link: { role: 'link', tag: 'a' },
@@ -987,7 +986,7 @@ test('H11: what changes a control of the form is typing, a key in a field, choos
   assert.equal(await edits('browser_actions', { steps: [{ action: 'wait' }, { action: 'type', ref: 'field', text: 'hola' }] }), true)
 })
 
-test('H11: a send is told by its address without what a page changes by itself after the «#»; an app\'s route there stays', () => {
+test('a send is told by its address without what a page changes by itself after the «#»; an app\'s route there stays', () => {
   assert.equal(steadyAddress('https://test.ejemplo.com/examen?id=7#enviadas-3'), 'https://test.ejemplo.com/examen?id=7')
   assert.equal(steadyAddress('https://test.ejemplo.com/examen#:~:text=Enviado'), 'https://test.ejemplo.com/examen')
   for (const route of ['#/inbox/3', '#!/pedidos/9', '#inbox/FMfcgz']) assert.equal(steadyAddress(`https://correo.ejemplo.com/app${route}`), `https://correo.ejemplo.com/app${route}`)
@@ -1073,9 +1072,9 @@ test('a reply that quotes the markup she saw, or names its tag, runs nothing, is
   e.app.db.close()
 })
 
-// ── H12 · reading is not acting ──
+// ── Reading is not acting ──
 
-test('H12: navigating or reading is not «acted»: Stop there is not «puede que llegara a hacerse»', async () => {
+test('navigating or reading is not «acted»: Stop there is not «puede que llegara a hacerse»', async () => {
   assert.equal(changesOutside({ tier: 1, category: 'browser', effect: 'navegar' }), false)
   assert.equal(changesOutside({ tier: 1, category: 'browser', effect: 'organizar' }), true)
   assert.equal(changesOutside({ tier: 1, category: 'payments', effect: 'navegar' }), true)
@@ -1097,9 +1096,9 @@ test('H12: navigating or reading is not «acted»: Stop there is not «puede que
   e.app.db.close()
 })
 
-// ── H14 · Stop says what it withdrew ──
+// ── Stop says what it withdrew ──
 
-test('H14: «Detener» says which pending asks it withdrew', async () => {
+test('«Detener» says which pending asks it withdrew', async () => {
   const e = setup({ autonomy: 'auto' })
   await e.card()
   await e.web.read(DECATHLON)
@@ -1113,16 +1112,16 @@ test('H14: «Detener» says which pending asks it withdrew', async () => {
   e.app.db.close()
 })
 
-test('H2/H11 guards keep what she approved apart from what the agent wrote', () => {
+test('guards keep what she approved apart from what the agent wrote', () => {
   const base = { tool: 'browser_click', category: 'browser_submit' as const, tier: 2 as const, title: 'Guardar el filtro', details: { Sitio: 'proton.me', Elemento: 'Save', 'Por qué te pregunto': 'x' }, domain: 'proton.me' }
   assert.equal(substance(base), substance({ ...base, details: { ...base.details, 'Por qué te pregunto': 'otra razón' } }))
   assert.notEqual(substance(base), substance({ ...base, details: { ...base.details, Elemento: 'Delete account' } }))
   assert.notEqual(substance(base), substance({ ...base, title: 'Guardar otra cosa' }))
 })
 
-// ── C7 · Expired and late approvals never freeze the session or execute past expiry ──
+// ── Expired and late approvals never freeze the session or execute past expiry ──
 
-test('C7: an expired pending payment approval (even before expireDue ticks or after late decide 409) never freezes retries in this.open', async () => {
+test('an expired pending payment approval (even before expireDue ticks or after late decide 409) never freezes retries in this.open', async () => {
   const e = setup({ autonomy: 'auto' })
   await e.card()
   await e.web.read(DECATHLON)
@@ -1148,7 +1147,7 @@ test('C7: an expired pending payment approval (even before expireDue ticks or af
   e.app.db.close()
 })
 
-test('C7: an expired pending approval whose timer never fired (Mac sleep before expireDue) is pruned on immediate retry without blocking', async () => {
+test('an expired pending approval whose timer never fired (Mac sleep before expireDue) is pruned on immediate retry without blocking', async () => {
   const e = setup({ autonomy: 'auto' })
   await e.card()
   await e.web.read(DECATHLON)
@@ -1169,7 +1168,7 @@ test('C7: an expired pending approval whose timer never fired (Mac sleep before 
   e.app.db.close()
 })
 
-test('C7: an approved money step waiting behind an earlier pending ask is pruned once its 10-minute window or expiresAt passes, without blocking retries', async () => {
+test('an approved money step waiting behind an earlier pending ask is pruned once its 10-minute window or expiresAt passes, without blocking retries', async () => {
   const e = setup({ autonomy: 'ask' })
   await e.card()
   const r = await e.web.read(DECATHLON)
@@ -1201,7 +1200,7 @@ test('C7: an approved money step waiting behind an earlier pending ask is pruned
   e.app.db.close()
 })
 
-test('C7: an approved step in the queue whose approval expiresAt passed (or DB status is expired) never executes in runApproved', async () => {
+test('an approved step in the queue whose approval expiresAt passed (or DB status is expired) never executes in runApproved', async () => {
   const e = setup({ autonomy: 'ask' })
   const p = await e.web.read(PROTON)
   let release!: () => void
@@ -1224,7 +1223,7 @@ test('C7: an approved step in the queue whose approval expiresAt passed (or DB s
   e.app.db.close()
 })
 
-test('C7: purchase_authorize refuses an expired approval, and a reservation that ran out still spends its purchase rule', async () => {
+test('purchase_authorize refuses an expired approval, and a reservation that ran out still spends its purchase rule', async () => {
   const e = setup({ autonomy: 'auto' })
   await e.card()
   await e.web.read(DECATHLON)
@@ -1254,7 +1253,7 @@ test('C7: purchase_authorize refuses an expired approval, and a reservation that
   e.app.db.close()
 })
 
-test('C7: a superseded pending approval adds a silent note instead of waking a misleading «Nadie respondió a tiempo» turn', async () => {
+test('a superseded pending approval adds a silent note instead of waking a misleading «Nadie respondió a tiempo» turn', async () => {
   const e = setup({ autonomy: 'auto' })
   await e.card()
   await e.web.read(DECATHLON)
@@ -1270,7 +1269,7 @@ test('C7: a superseded pending approval adds a silent note instead of waking a m
   e.app.db.close()
 })
 
-test('C7: expireDue() immediately followed synchronously by pruneExpired() preserves follow() («Nadie respondió a tiempo») exactly once', async () => {
+test('expireDue() immediately followed synchronously by pruneExpired() preserves follow() («Nadie respondió a tiempo») exactly once', async () => {
   const e = setup({ autonomy: 'auto' })
   await e.card()
   await e.web.read(DECATHLON)
@@ -1291,7 +1290,7 @@ test('C7: expireDue() immediately followed synchronously by pruneExpired() prese
   e.app.db.close()
 })
 
-test('C7: synchronous pruneExpired() right after decide(approve/deny) before microtask never drops the decision', async () => {
+test('synchronous pruneExpired() right after decide(approve/deny) before microtask never drops the decision', async () => {
   // 1. Approve race: decide('approve') followed immediately by pruneExpired() MUST still execute the approved step!
   const e = setup({ autonomy: 'auto' })
   await e.card()
@@ -1320,7 +1319,7 @@ test('C7: synchronous pruneExpired() right after decide(approve/deny) before mic
   f.app.db.close()
 })
 
-test('C7: carried money approval never exceeds MONEY_RUN_WINDOW_MS from decision time', async () => {
+test('carried money approval never exceeds MONEY_RUN_WINDOW_MS from decision time', async () => {
   const e = setup({ autonomy: 'auto' })
   const AMAZON = 'https://www.amazon.es/dp/B0YOGA'
   const r = await e.web.read(AMAZON)
@@ -1361,7 +1360,7 @@ test('C7: carried money approval never exceeds MONEY_RUN_WINDOW_MS from decision
   e.app.db.close()
 })
 
-test('C7: pruneExpired() prunes expired approved steps already queued in active.queue and malformed expires_at fails closed', async () => {
+test('pruneExpired() prunes expired approved steps already queued in active.queue and malformed expires_at fails closed', async () => {
   const e = setup({ autonomy: 'ask' })
   const p = await e.web.read(PROTON)
   let release!: () => void

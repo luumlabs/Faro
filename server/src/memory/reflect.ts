@@ -363,8 +363,8 @@ export function planReflection(out: any, ctx: ReflectionContext): ReflectionPlan
       drop(f, 'ya es una tarea programada')
       continue
     }
-    // One rule for delicate things (M6): kept only if she asked to keep it or it changes how to help her. A change to
-    // one already kept («ahora tomo insulina») updates it.
+    // One rule for delicate things: kept only if she asked to keep it or it changes how to help her. A change to one
+    // already kept («ahora tomo insulina») updates it.
     if (delicate && !(op === 'supersede' && target?.sensitive) && !mayKeepSensitive(ctx.personTexts, content)) {
       drop(f, 'delicado y no pidió guardarlo')
       continue
@@ -733,7 +733,7 @@ export class Reflection {
     let suggested = 0
     let updated = 0
     // Delicate things learned in this pass: the Bitácora row carries their ids (never their words), so Memoria can
-    // offer «Aprendí algo delicado · Deshacer» where she already looks, without a notice (M6).
+    // offer «Aprendí algo delicado · Deshacer» where she already looks, without a notice.
     const sensitiveLearned = new Set<string>()
     /** The memories this pass added or changed: what the Bitácora shows when she asks what was learned. */
     const learnedIds: string[] = []
@@ -1076,7 +1076,7 @@ export class Reflection {
     // never what an agent keeps for itself nor what she kept for some agents.
     const facts = app.memory.list({ limit: 400, owner: null, forModel: true }).filter((m) => !m.bank && !m.audience && m.confidence >= 0.7 && !m.sensitive && (!m.validTo || m.volatility !== 'volatile'))
     // `memory.profileDirty`: something left what every agent reads (kept for some, made sensitive, forgotten, a name
-    // replaced) — it does not show up as a changed fact, yet the profile must be rebuilt without it (A5).
+    // replaced) — it does not show up as a changed fact, yet the profile must be rebuilt without it.
     const dirty = db.setting<boolean>('memory.profileDirty', false)
     const changedSince = dirty || facts.some((m) => m.updatedAt > profile.updatedAt) || report.merged.length > 0 || report.archived.length > 0
     if (changedSince) {

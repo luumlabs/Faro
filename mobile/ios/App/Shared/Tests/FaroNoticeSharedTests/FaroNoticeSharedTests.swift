@@ -121,7 +121,7 @@ final class FaroNoticeSharedTests: XCTestCase {
         XCTAssertNotNil(FaroLockChoice.choice(action: "opt:o1", userInfo: info(policy: "choice_only"), userText: nil))
     }
 
-    // MARK: What the phone really showed (A114)
+    // MARK: What the phone really showed
 
     func testTheLedgerKeepsEachNoticeOnceAndOnlyRecentOnes() throws {
         let t0 = Date(timeIntervalSince1970: 1_800_000_000)
@@ -240,7 +240,7 @@ final class FaroNoticeSharedTests: XCTestCase {
         XCTAssertFalse(FaroKeyboard.isDocked(CGRect(x: 0, y: 1200, width: 1024, height: 300), window: window), "below this window")
     }
 
-    /// B119: a lock-screen answer to a question that is closed or gone is not «could not send».
+    /// A lock-screen answer to a question that is closed or gone is not «could not send».
     func testARefusalThatMeansTheQuestionIsClosed() {
         for s in [404, 409, 410] { XCTAssertTrue(FaroLockChoice.isQuestionGone(status: s), "\(s)") }
         for s in [400, 401, 408, 422, 429, 500, 502, 0] { XCTAssertFalse(FaroLockChoice.isQuestionGone(status: s), "\(s)") }

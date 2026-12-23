@@ -9,8 +9,8 @@ const { detectSecret } = await import('../src/memory/memory.ts')
 
 /*
  * What she writes beside a password, read on sentences nobody tuned the rules to: a fixed sample of the sentences
- * support/frases-de-claves.ts puts together, whose answers come from the decisions of 23 Nov (D2–D6), and the cases the
- * review of the first fix (verificar-secretos) found. Every person, service and password is invented.
+ * support/frases-de-claves.ts puts together, each with the answer it must get, and cases that were once read wrong.
+ * Every person, service and password is invented.
  */
 
 const released = (texts: string[]) => texts.filter((t) => !isVaultSecretText(t))
@@ -21,14 +21,15 @@ test('sentences put together from frames, values, asides and devices are read as
   // No value reaches the conversation, however it is framed, whatever it looks like, however far from its label.
   assert.deepEqual(sentences.filter((s) => s.held && !isVaultSecretText(s.text)).map((s) => s.text), [])
   // Her questions, complaints, descriptions, changes said with when or for whom, the crux and orders with nothing to keep
-  // reach Faro; one built with a device, a name or a reason around its label is held by the last gate (D7: one tap).
+  // reach Faro; one built with a device, a name or a reason around its label is held by the last gate (one tap).
   assert.deepEqual(sentences.filter((s) => !s.held && isVaultSecretText(s.text) !== !!s.gate).map((s) => s.text), [])
   assert.ok(sentences.filter((s) => s.held).length > 500 && sentences.filter((s) => !s.held).length > 500)
 })
 
 test('after a Spanish change\'s «a», a phrase with its determiner says whom or when, and after «to» a verb with its object what for; quoted, or after «es», it is the value', () => {
   assert.deepEqual(held(['le cambié la contraseña a la cuenta de Netflix', 'Cámbiale la contraseña al router', 'cambié la contraseña a las nueve']), [])
-  // D7: a word around the label may be a value (a device, a name, a noun of hers): the last gate holds it, one tap of «Enviar tal cual».
+  // A word around the label may be a value (a device, a name, a noun of hers): the last gate holds it, one tap of
+  // «Enviar tal cual».
   assert.deepEqual(released(['cambié la contraseña a la casa azul', 'le cambié el PIN a mi madre']), [])
   assert.deepEqual(released(['cambié la contraseña a «la casa azul»', 'cambié la contraseña a "la casa azul"', 'mi contraseña es la casa azul',
     'cambié la contraseña a casa azul', 'I changed my password to the quick brown fox']), [])
@@ -47,14 +48,15 @@ test('the review\'s cases: keep orders with their value, key looks far from thei
   ]), [])
   assert.deepEqual(released(['Password: Alfred', 'mi contraseña es Ahmed', 'Contraseña: Fred', 'the password is Wicked', 'mi contraseña es Ángela']), [])
   assert.deepEqual(held(['mi contraseña es larguísima']), [])
-  // D7: a word around the label may be a value (a device, a name, a noun of hers): the last gate holds it, one tap of «Enviar tal cual».
+  // A word around the label may be a value (a device, a name, a noun of hers): the last gate holds it, one tap of
+  // «Enviar tal cual».
   assert.deepEqual(released([
     'No me acuerdo de la contraseña de Netflix en el iPhone15', 'mi contraseña de Gmail no funciona desde el iPhone15', 'la contraseña no va desde Windows11',
     'my password does not work on my Pixel8a', 'La clave del wifi no funciona con el MacBookAir2020',
   ]), [])
 })
 
-test('D2: a frame gives its label a value, a word or a phrase; what describes it is hers', () => {
+test('a frame gives its label a value, a word or a phrase; what describes it is hers', () => {
   assert.deepEqual(released([
     'mi contraseña es la casa azul', 'my password is the quick brown fox', 'contraseña: perro', 'cambié la contraseña a perro', 'I changed my password to sunshine',
     'set the password to sunshine', 'entra con la contraseña perro', 'usa la contraseña perro', 'pon la contraseña perro', 'escribe la contraseña perro',
@@ -64,7 +66,8 @@ test('D2: a frame gives its label a value, a word or a phrase; what describes it
     'mi contraseña es larguísima', 'mi contraseña es muy larga', 'mi contraseña es segura', 'mi contraseña es la misma', 'mi contraseña es la de siempre',
     'contraseña: pendiente', 'token: expired', 'The password is a mix of letters and numbers',
   ]), [])
-  // D7: a word around the label may be a value (a device, a name, a noun of hers): the last gate holds it, one tap of «Enviar tal cual».
+  // A word around the label may be a value (a device, a name, a noun of hers): the last gate holds it, one tap of
+  // «Enviar tal cual».
   assert.deepEqual(released(['Mi contraseña es un desastre', 'mi contraseña es el nombre de mi perro']), [])
 })
 
@@ -78,7 +81,8 @@ test('what later compositions found: «that is», «quedó en», «set … as»,
     'the alarm passcode is way too long', 'the router password is pretty weak', 'keep the password for the shared drive in the vault', 'mi contraseña es tres veces más larga',
     'MY EMAIL PASSWORD keeps getting rejected', 'creo que alguien cambió MY EMAIL PASSWORD Thanks!',
   ]), [])
-  // D7: a word around the label may be a value (a device, a name, a noun of hers): the last gate holds it, one tap of «Enviar tal cual».
+  // A word around the label may be a value (a device, a name, a noun of hers): the last gate holds it, one tap of
+  // «Enviar tal cual».
   assert.deepEqual(released(['Password: ask Leo', 'def check_password(password):', 'La web dice que la contraseña es "demasiado corta"',
     '¿MI CONTRASEÑA DEL CORREO distingue mayúsculas? Gracias!']), [])
   assert.deepEqual(released(['MI CONTRASEÑA DEL CORREO es membrillo', '¿La clave del wifi? membrillo', 'My email password? sunshine.']), [])
@@ -90,7 +94,8 @@ test('a verb that uses it right after the label gives its value, unless the labe
     'Remember the Wi-Fi password? It is blueberry.', 'Remember my Lumbre password? It is the red fox jumps.', 'Note to self:\nmy phone PIN\nTortellini',
     "my password's sunshine", "My password's Sunshine7", "the Wi-Fi password's blueberry now",
   ]), [])
-  // D7: a word around the label may be a value (a device, a name, a noun of hers): the last gate holds it, one tap of «Enviar tal cual».
+  // A word around the label may be a value (a device, a name, a noun of hers): the last gate holds it, one tap of
+  // «Enviar tal cual».
   assert.deepEqual(released(['Con la API key prueba los modelos nuevos', 'With the Wi-Fi password try the admin page', 'Con la contraseña entra en la web',
     'Did you change my password yesterday? It is urgent.']), [])
   assert.deepEqual(held([
@@ -105,7 +110,7 @@ test('a label before its hash, its salt or its lifetime names that other thing; 
   assert.deepEqual(released(['contraseña_wifi perro', 'clave-wifi: perro', 'mi contraseña-wifi es perro', 'DB_PASSWORD=perro', 'contraseña-perro']), [])
 })
 
-test('D3 and D5: a bare «la clave» is the crux before a plain word; with whose, a number or a key\'s look it is held; an order with nothing to keep is hers', () => {
+test('a bare «la clave» is the crux before a plain word; with whose, a number or a key\'s look it is held; an order with nothing to keep is hers', () => {
   assert.deepEqual(held(['la clave es madrugar', 'Para mí la clave es la constancia', 'la clave: escuchar', 'guárdalo en el Cofre', 'sí, y guárdala en el Cofre',
     'Añade Cuadernia al Cofre', 'guárdalo en el Cofre, Faro']), [])
   assert.deepEqual(released(['mi clave es madrugar', 'la clave del wifi es perro', 'clave del wifi: perro', 'la clave es 4821', 'la clave es Gato2024', 'la clave la cambié a girasol']), [])
@@ -117,7 +122,7 @@ test('on a card about a password, a reply that carries a key\'s look or gives a 
   assert.deepEqual(['sí, cámbiala, y por cierto la nueva que quiero es Gato2024', 'pon perro', 'gato.azul', 'Mar.Abierto-Azul', 'Gato_Azul', 'Mar-Abierto-Azul',
     'cámbiala a girasol', 'es tortuga'].filter((t) => !refused(t)), [])
   assert.deepEqual(['la del banco', 'netflix.example', 'sí, cámbiala mañana', 'no, déjala'].filter(refused), [])
-  // D7: on a card about a password a reply with a word that may be a value goes to the private field (a device, a name).
+  // On a card about a password a reply with a word that may be a value goes to the private field (a device, a name).
   assert.deepEqual(['sí desde Windows11', 'Mejor la cambio yo desde el iPhone15', 'sí, en la TV LG OLED55C3', 'Fue Pablo'].filter((t) => !refused(t)), [])
 })
 

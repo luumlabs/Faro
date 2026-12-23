@@ -7,10 +7,10 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 /*
- * Reliability (docs/jueces/20): work cut by Stop, a quit or a crash is told truthfully and never replayed as if it
- * had not happened; what waits in a queue survives a restart; a full disk never wedges a routine or an approval;
- * faro.db has rotating copies, a startup check and a way back; what the Mac slept is told apart from time awake.
- * Every database lives in a temp folder; nothing here touches the person's data.
+ * Reliability: work cut by Stop, a quit or a crash is told truthfully and never replayed as if it had not happened;
+ * what waits in a queue survives a restart; a full disk never wedges a routine or an approval; faro.db has rotating
+ * copies, a startup check and a way back; what the Mac slept is told apart from time awake. Every database lives in a
+ * temp folder; nothing here touches the person's data.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -347,7 +347,7 @@ test('queue: a message queued behind a long turn survives a crash and runs at th
   await until(() => app.conversations.messages(c.id).some((m) => m.role === 'assistant' && m.content === 'respuesta'))
   const msgs = app.conversations.messages(c.id)
   assert.ok(msgs.some((m) => m.role === 'user' && m.content === 'segundo'), 'her queued message was kept and answered')
-  // The cut turn had changed nothing outside Faro (it was thinking): it goes on by itself, and says so (H12).
+  // The cut turn had changed nothing outside Faro (it was thinking): it goes on by itself, and says so.
   assert.ok(msgs.some((m) => m.source === 'note' && /sigo donde lo dejé/.test(m.content)), 'the turn that was cut says so')
   assert.equal(msgs.filter((m) => m.role === 'user' && m.content === 'primero').length, 1, 'never re-run from scratch')
   await until(() => !app.runtime.running().length)

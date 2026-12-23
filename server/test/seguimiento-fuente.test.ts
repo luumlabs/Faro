@@ -185,7 +185,7 @@ test('internal calendar.save publishes calendar.changed and the watcher runs the
   off()
 })
 
-test('P0.1 · cancelling the check stops any later revision', async t => {
+test('cancelling the check stops any later revision', async t => {
   const { app, agent } = setup(t)
   const { event, revision } = appointment(app)
 

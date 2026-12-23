@@ -6,10 +6,10 @@ import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 
 /*
- * Three pieces she asked for (23 Nov 2026), so Faro can draw what it would otherwise tell in a paragraph: a ficha
- * (`facts`: a subject and what is known of it), the weather of some days (`weather`) and a journey in stops (`route`).
- * What the server reads of them, as with any piece: what the model writes in its own ways is read into one shape,
- * what cannot be drawn comes back as a short list of what to fix, and too much is cut and said. Invented data only.
+ * Three pieces, so Faro can draw what it would otherwise tell in a paragraph: a ficha (`facts`: a subject and what is
+ * known of it), the weather of some days (`weather`) and a journey in stops (`route`). What the server reads of them,
+ * as with any piece: what the model writes in its own ways is read into one shape, what cannot be drawn comes back as
+ * a short list of what to fix, and too much is cut and said. Invented data only.
  */
 
 process.env.FARO_SECRETS = 'file'

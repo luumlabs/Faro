@@ -1,5 +1,5 @@
 /**
- * Compact persistent progress for a multi-step conversation or long task (C3).
+ * Compact persistent progress for a multi-step conversation or long task.
  *
  * Shared between backend (`server/src/agents/runtime.ts`, `conversations.ts`, `memory/reflect.ts`)
  * and frontend (`ui/src/chat/WorkLine.tsx`, `Thread.tsx`) so resumed turns, compacted history,

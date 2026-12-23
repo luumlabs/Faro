@@ -182,7 +182,7 @@ test('an npx connector of the gallery is run with Node from its installed packag
   }
 })
 
-test('X4 · an npx connector added by hand (no gallery entry) gets its keys the same way: off its environment', { skip: process.platform !== 'darwin' }, async (t) => {
+test('an npx connector added by hand (no gallery entry) gets its keys the same way: off its environment', { skip: process.platform !== 'darwin' }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-keys-hand-'))
   const { registry, installs } = await trelloRegistry(dir, NODE_SERVER)
   const data = join(dir, 'data')
@@ -214,7 +214,7 @@ test('X4 · an npx connector added by hand (no gallery entry) gets its keys the 
   }
 })
 
-test('X4 · a connector added by hand that is not an npx or uvx package keeps its keys in its environment, as it always did', { skip: process.platform !== 'darwin' }, async () => {
+test('a connector added by hand that is not an npx or uvx package keeps its keys in its environment, as it always did', { skip: process.platform !== 'darwin' }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-keys-hand-node-'))
   const data = join(dir, 'data')
   mkdirSync(data)

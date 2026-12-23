@@ -115,7 +115,7 @@ export function isOneTimeCodeText(text: string): boolean {
  * 4. An order to keep something in the Cofre holds what it names when that is a value («guarda perro en el cofre»); one
  *    that names none («guárdalo en el Cofre») reaches Faro, which opens the form.
  *
- * The gate (D7) comes last and never lets go of what the rules hold. A text that names a credential is held unless,
+ * The gate comes last and never lets go of what the rules hold. A text that names a credential is held unless,
  * in the sentence of each label that takes any value and in the sentence after it, every word is plainly no value: a
  * word of a sentence (a determiner, a pronoun, a preposition, a link, an auxiliary, a negation, a closed adverb), a
  * question word, a courtesy, Faro or her Cofre, a field of a login, what says whose or which one it is («de», «del»,
@@ -1212,7 +1212,7 @@ function timeNumber(t: Tok[], k: number): boolean {
 }
 
 /**
- * Whether each token is plainly no value (the gate, D7): a label, signs, a word of a sentence, a courtesy, Faro or her
+ * Whether each token is plainly no value (the gate): a label, signs, a word of a sentence, a courtesy, Faro or her
  * Cofre, a field of a login, which one it is (KIND), what a password is made of, a place in a row, a time, a word that
  * describes it or what was done to it, a verb that acts on one, an address or a page, a mask, a number that is a time
  * or a count; the word after «de», «del», «para», «of», «for» (two after a determiner in English, «for the guest wifi»,
@@ -1265,7 +1265,7 @@ function quietTokens(t: Tok[], shown?: (word: string) => boolean): boolean[] {
 }
 
 /**
- * The gate (D7): the sentence of a label that takes any value, or the sentence after it, holds a word that may be its
+ * The gate: the sentence of a label that takes any value, or the sentence after it, holds a word that may be its
  * value. Each sentence is read once, however many labels it holds.
  */
 function gateHolds(t: Tok[], labels: number[]): boolean {
@@ -1310,10 +1310,10 @@ function labelledValue(s: string, keep: boolean, gate = true): boolean {
 
 /**
  * Her reply to a card about a password (ask-privacy.ts) gives no value only when it is plainly value-less by the gate's
- * own reading (D7): every word of it is a word of a sentence, a courtesy, a time, a verb that acts on a credential, a
- * word that describes one, what says whose or which one it is, or a word the card itself shows (`shown`), which she may
- * write back («la del banco», «sí, cámbiala mañana», «Netflix»). Any other word may be the value: her reply goes to the
- * private field, and one tap sends it as written.
+ * own reading: every word of it is a word of a sentence, a courtesy, a time, a verb that acts on a credential, a word
+ * that describes one, what says whose or which one it is, or a word the card itself shows (`shown`), which she may
+ * write back («la del banco», «sí, cámbiala mañana», «Netflix»). Any other word may be the value: her reply goes to
+ * the private field, and one tap sends it as written.
  */
 export function replyGivesValue(text: string, shown: (word: string) => boolean): boolean {
   const t = tokenize(String(text ?? ''))
@@ -1488,8 +1488,8 @@ const hostOf = (site: string) => site.replace(/^https?:\/\//iu, '').replace(/\/.
 const ONE_LINE = /^(?:([^\s:|{}"[\]]{1,40}(?:\s[^\s:|{}"[\]]{1,40}){0,2})\s*[:|–—-]\s*|.{0,80}?\b(?:entra|entrar|entrad|accede|acceder|inicia|iniciar|(?:log|sign) ?(?:in|into|on)|login)\b.{0,60}?\b(?:con|with|using|usando)\s+)?([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,})\s*(?:[/|,;]|\s(?:y|and|-|–)\s|\s)\s*([^\s"'{}[\]]{4,1000}?)[.!]?$/iu
 
 /**
- * A login written without labels (D7): an address and a value on two lines; a site, a user and a value on three (the
- * user an address, or the site a domain); or an address and a value on one line, alone, after the site and a sign, or in
+ * A login written without labels: an address and a value on two lines; a site, a user and a value on three (the user
+ * an address, or the site a domain); or an address and a value on one line, alone, after the site and a sign, or in
  * an order to sign in with them. The value is one run of characters that is neither a page nor an address, and on one
  * line no word of a sentence («escribe a ana@example.test mañana» is no login).
  */

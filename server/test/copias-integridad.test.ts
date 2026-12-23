@@ -6,10 +6,10 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 /*
- * The copies of faro.db and what a restore brings back (third audit, front «copias»): a copy is checked before it takes
- * a place, what a quit left half made is swept, copies dated in the future do not rule the rotation, a damaged page
- * costs only what was written in it, and a database written by a newer Faro is never opened by an older one. Every
- * database lives in a temp folder; nothing here touches the person's data.
+ * The copies of faro.db and what a restore brings back: a copy is checked before it takes a place, what a quit left
+ * half made is swept, copies dated in the future do not rule the rotation, a damaged page costs only what was written
+ * in it, and a database written by a newer Faro is never opened by an older one. Every database lives in a temp
+ * folder; nothing here touches the person's data.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -98,7 +98,7 @@ function searchesWhole(db: InstanceType<typeof Db>) {
   assert.deepEqual(db.all('PRAGMA quick_check').map((r) => r.quick_check), ['ok'])
 }
 
-// ── B008 / B054: a copy that is not good never replaces the good ones ───────────────────────────────────────────
+// ── A copy that is not good never replaces the good ones ───────────────────────────────────────────
 
 test('what is deleted while faro.db has a damaged page leaves the good copies all the same', async () => {
   const dir = tmp()
@@ -246,7 +246,7 @@ test('with no room to make an index again, the start fails as a full disk does: 
   again.close()
 })
 
-// ── B009 / B023 / B111: what a quit leaves half made ────────────────────────────────────────────────────────────
+// ── What a quit leaves half made ────────────────────────────────────────────────────────────
 
 test('a start sweeps what a quit left: the .tmp of a cut copy, orphan sidecars and a cut recovery, and keeps every real copy', () => {
   const dir = tmp()
@@ -357,7 +357,7 @@ test('a copy before migrations that does not pass the check is thrown away, not 
   raw.close()
 })
 
-// ── B090: dates in the future ───────────────────────────────────────────────────────────────────────────────────
+// ── Dates in the future ───────────────────────────────────────────────────────────────────────────────────
 
 test('copies dated in the future (a clock that was ahead) do not stall the daily copy nor get a new copy pruned', async () => {
   const dir = tmp()
@@ -582,7 +582,7 @@ test('a restore from a damaged file that cannot be read says that a payment may 
   }
 })
 
-test('C144: corrupt copies back off across both schedulers, preserve debt, and a successful explicit copy resets the backoff', async () => {
+test('corrupt copies back off across both schedulers, preserve debt, and a successful explicit copy resets the backoff', async () => {
   const { mock } = await import('node:test')
   const dir = tmp(), db = new Db(dir), backups = new Backups(db, dir)
   let attempts = 0
@@ -623,7 +623,7 @@ test('C144: corrupt copies back off across both schedulers, preserve debt, and a
   } finally { mock.timers.reset(); await backups.stop(); db.close() }
 })
 
-test('C049: a check done and a question answered since the copy stay so; only when they cannot be read are they as in the copy, and she is told', async () => {
+test('a check done and a question answered since the copy stay so; only when they cannot be read are they as in the copy, and she is told', async () => {
   for (const unread of [false, true]) {
     const dir = tmp(), first = new App({ dataDir: dir, realMac: false })
     const created = '2026-01-01T08:00:00.000Z', due = '2026-01-01T17:00:00.000Z'
@@ -649,7 +649,7 @@ test('C049: a check done and a question answered since the copy stay so; only wh
   }
 })
 
-test('C049: unreadable progress remains pending and recovery says questions and checks may return', async () => {
+test('unreadable progress remains pending and recovery says questions and checks may return', async () => {
   const dir = tmp(), first = new App({ dataDir: dir, realMac: false })
   first.db.insert('checks', { id: 'pending', agent_id: 'fixture', due_at: '2026-01-01T17:00:00Z', reason: 'pending-check', what: 'fixture', created_at: '2026-01-01T08:00:00Z' })
   assert.ok(await first.backups.backup('before'))

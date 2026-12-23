@@ -238,7 +238,7 @@ export interface State {
   runStarts: Record<string, number>
   /** The turn she stopped of each conversation, by when it began (api/stop.ts). */
   stopped: Record<string, number | undefined>
-  /** Persistent structured progress per conversation (C3: `/api/state`, `task.progress`, `run.started`, `run.finished`, `ready`). */
+  /** Persistent structured progress per conversation (`/api/state`, `task.progress`, `run.started`, `run.finished`, `ready`). */
   taskProgress: Record<string, TaskProgress>
   /**
    * Her messages sent from this screen (by id, local or stored): when, and whether the agent was at work then.
@@ -266,7 +266,7 @@ export interface State {
   guestDesktop: boolean
   /** Who runs the base, as the server says: the Mac app, or Faro Server on its own (no browser, no Mac to drive). */
   host: 'app' | 'server'
-  /** Unified active Browser & Mac holds (C2: `/api/state`, `/api/handoffs`, `handoffs.updated`). */
+  /** Unified active Browser & Mac holds (`/api/state`, `/api/handoffs`, `handoffs.updated`). */
   handoffs: ActiveHandoff[]
   /** A page or an app waiting for a verification code, by conversation (api/codes.ts): the box for it, never a code. */
   codes: Record<string, CodeWait>

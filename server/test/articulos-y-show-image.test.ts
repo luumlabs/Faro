@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 
 /*
- * C14 TDD suite (server):
+ * Articles and pictures in a visual, on the server:
  *  - Enriched article cards (note + description preserved together, verified quote, highlights ≤ 4, readMinutes)
  *    flowing cleanly through show_chart links, fillMedia, and GET /api/reader/:messageId/:ref.
  *  - Dedicated first-class `show_image` tool + editorial `gallery` modes (`resource`, `proof`, `compare`).
@@ -478,7 +478,7 @@ test('show_image blocks escaping symlinks, hardlinks, dotfiles, sensitive folder
 // rules about links, hidden files, other agents' folders and secret folders still hold in that case, and are proven
 // in test/visual-media-guardas.test.ts and test/visual-media-carpetas.test.ts.
 
-// ── 7. Judge hardening (C14 audit findings 1-6) ─────────────────────────────────────────────────────────
+// ── 7. What a page or a file could sneak in ────────────────────────────────────────────────────────────────
 
 test('localPicture blocks intermediate directory symlinks (even under tmpdir) and any ".." path segments', async () => {
   const { ctx, tool, work, dir } = setup()

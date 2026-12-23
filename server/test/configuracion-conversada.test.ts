@@ -719,9 +719,9 @@ test('a provider’s key she writes in the chat never becomes a message: her wor
     assert.equal(f.app.runtime.isRunning(c.conversation.id), false)
     for (const key of [KEY, XAI, CLAUDE, OPENAI, GEMINI]) nowhere(f, key)
   }
-  // A password beside the key (the second review: the key was masked and the password stayed in the chat): none of her
-  // words is kept, masked or not. The form still opens for the key, and what is left goes the Cofre's way: saved as
-  // the login it is when it is whole, refused whole when it is not; a receipt, never the text.
+  // A password beside the key (the key alone masked would leave the password in the chat): none of her words is kept,
+  // masked or not. The form still opens for the key, and what is left goes the Cofre's way: saved as the login it is
+  // when it is whole, refused whole when it is not; a receipt, never the text.
   const PASSWORD = 'Fake.0000!'
   const loose = f.chat()
   const refused = await post(`/api/conversations/${loose.conversation.id}/messages`, { text: `Conecta Groq. Mi cuenta es lupe@ejemplo.com, contraseña: ${PASSWORD}, y la llave es ${KEY}` })

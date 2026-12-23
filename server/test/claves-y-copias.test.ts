@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Audit 3 (cajas y secretos): what is kept in plain text never holds a key of a shape detectSecret did not know (B001),
- * and detectSecret does not freeze the server on one long word (B025).
+ * What is kept in plain text never holds a key of a shape detectSecret did not know, and detectSecret does not freeze
+ * the server on one long word.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -42,7 +42,7 @@ function fresh() {
   return { dir, db, cleanup: () => (db.close(), rmSync(dir, { recursive: true, force: true })) }
 }
 
-test('B001: what is kept never holds a key of a shape nobody listed (Gemini, Stripe, GitHub, GitLab, Hugging Face, JWT, PEM)', () => {
+test('what is kept never holds a key of a shape nobody listed (Gemini, Stripe, GitHub, GitLab, Hugging Face, JWT, PEM)', () => {
   const { db, cleanup } = fresh()
   const m = new MemoryService(db)
   for (const [name, text] of Object.entries(FAKE_KEYS)) {
@@ -62,7 +62,7 @@ test('B001: what is kept never holds a key of a shape nobody listed (Gemini, Str
   cleanup()
 })
 
-test('B001: agent_note refuses a key of those shapes and still keeps an ordinary lesson', async () => {
+test('agent_note refuses a key of those shapes and still keeps an ordinary lesson', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-claves-'))
   const app = new App({ dataDir: dir })
   try {
@@ -82,7 +82,7 @@ test('B001: agent_note refuses a key of those shapes and still keeps an ordinary
   }
 })
 
-test('B001: a Gemini key pasted into the chat is a provider key (the composer opens its private form); the other shapes still reach the conversation', () => {
+test('a Gemini key pasted into the chat is a provider key (the composer opens its private form); the other shapes still reach the conversation', () => {
   assert.deepEqual(providerKeyIn(FAKE_KEYS.gemini!), { provider: 'google', key: GEMINI })
   assert.equal(maskProviderKeys(`usa ${GEMINI} ya`, (k) => `<${k.slice(-4)}>`), 'usa <FMBWY> ya'.replace('FMBWY', GEMINI.slice(-4)))
   assert.equal(isVaultSecretText(FAKE_KEYS.gemini!), true)
@@ -98,7 +98,7 @@ test('B001: a Gemini key pasted into the chat is a provider key (the composer op
   assert.equal(accessKeyShapeIn('Authorization: Bearer abcdefgh12345678'), false)
 })
 
-test('B001 (owner\'s limit): the gates read her messages as her words the way they did: a Gemini key in one is no reason to stop counting it', () => {
+test('the gates read her messages as her words the way they did: a Gemini key in one is no reason to stop counting it', () => {
   // ask-decisions, credential-sources and vault-import pass KEY_SHAPE (no new shape).
   assert.equal(isVaultSecretText(FAKE_KEYS.gemini!, KEY_SHAPE), false)
   for (const name of ['stripe', 'stripeRestricted', 'gitlab', 'huggingface', 'pem', 'jwt']) assert.equal(isVaultSecretText(FAKE_KEYS[name]!, KEY_SHAPE), false, name)
@@ -107,16 +107,16 @@ test('B001 (owner\'s limit): the gates read her messages as her words the way th
   assert.equal(isVaultSecretText(FAKE_KEYS.github!, KEY_SHAPE), true)
 })
 
-test('B001: what the agent brings to provider_connect is held to no new shape (a Gemini key of another look still goes through)', () => {
+test('what the agent brings to provider_connect is held to no new shape (a Gemini key of another look still goes through)', () => {
   assert.equal(KEY_SHAPE.google, undefined)
 })
 
-test('B001 (owner\'s limit): typing into an app or a page and passing to another agent keep detectSecret\'s own list, the wider one is only for what is kept', () => {
+test('typing into an app or a page and passing to another agent keep detectSecret\'s own list, the wider one is only for what is kept', () => {
   for (const [name, text] of Object.entries(FAKE_KEYS)) assert.equal(detectSecret(text), undefined, `${name}: detectSecret is as it was`)
   assert.equal(detectSecret('la clave es sk-abcdEFGH12345678'), 'una clave de acceso', 'the shapes it knew are still caught')
 })
 
-test('B025: detectSecret answers at once on one long unbroken word after a trigger word, and still tells what it told', () => {
+test('detectSecret answers at once on one long unbroken word after a trigger word, and still tells what it told', () => {
   // A short run first: without the bound it is seconds, and the test fails there instead of hanging for hours on 100 000.
   const t1 = performance.now()
   assert.equal(detectSecret('clave de ' + 'a'.repeat(1500)), undefined)
@@ -153,7 +153,7 @@ test('B025: detectSecret answers at once on one long unbroken word after a trigg
   for (const s of ['La clave del éxito es la constancia', 'su código postal es 28001 en Madrid', 'clave de ' + 'a'.repeat(100) + ' es la constancia']) assert.equal(detectSecret(s), undefined, s)
 })
 
-test('B025: the other detectors of a message are linear on a long unbroken word too', () => {
+test('the other detectors of a message are linear on a long unbroken word too', () => {
   const words = ['a', '字', '1', 'a-', '9 '].map((u) => u.repeat(60_000))
   for (const w of words) {
     for (const text of [w, `contraseña: ${w}`, `usuario ${w}`, `mi clave de ${w}`, `${w}@`, `Authorization: Bearer ${w}`]) {

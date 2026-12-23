@@ -17,9 +17,9 @@ const { createAsk, answerAsk } = await import('../src/services/attention.ts')
 const { noteHerCodes, isMoneyCode, codesIn } = await import('../src/tools/her-codes.ts')
 
 /*
- * What the second review of the password reading found (23 Nov), each the way the review wrote it: values that reached
- * the model and her words that were held, on the chat, on a card and in a reading of her messages. Every person, site,
- * key and password is invented; the keys are put together when the tests run.
+ * Values that could reach the model and words of hers that could be held, each written the way somebody would, on the
+ * chat, on a card and in a reading of her messages. Every person, site, key and password is invented; the keys are
+ * put together when the tests run.
  */
 
 const released = (texts: string[]) => texts.filter((t) => !isVaultSecretText(t))
@@ -66,7 +66,7 @@ test('the frames the review found open: «le puse de contraseña», «make the p
   ]), [])
 })
 
-test('after «es» or «is» an order, a clause of its own or a phrase that only opens like her sentence is a value (D2, D6)', () => {
+test('after «es» or «is» an order, a clause of its own or a phrase that only opens like her sentence is a value', () => {
   assert.deepEqual(released([
     'my password is may the force be with you', 'mi contraseña es hasta el infinito', 'contraseña: hasta luego cocodrilo', 'mi contraseña es nunca jamás',
     'my password is never give up', 'my password is call me maybe', 'my password is we are the champions', 'log in with the password just do it',
@@ -76,16 +76,18 @@ test('after «es» or «is» an order, a clause of its own or a phrase that only
   ]), [])
   // An order of hers with the pronoun that stands for it, or that says where of hers to look, is hers.
   assert.deepEqual(held(['contraseña: mira en el Cofre', 'contraseña: búscala en el Cofre', 'contraseña: mírala en el Cofre']), [])
-  // D7: a word around the label may be a value (a name, a device, a noun of hers): the last gate holds it, one tap of «Enviar tal cual».
+  // A word around the label may be a value (a name, a device, a noun of hers): the last gate holds it, one tap of
+  // «Enviar tal cual».
   assert.deepEqual(released(['contraseña: pregúntale a Leo', 'API key: ver ajustes', 'Password: ask Leo', 'contraseña: llámame y te la digo', 'Password: see you later']), [])
 })
 
-test('her changes said with when, why, how or for whom reach Faro; a change to a word is still held (D2)', () => {
+test('her changes said with when, why, how or for whom reach Faro; a change to a word is still held', () => {
   assert.deepEqual(held([
     'Cámbiale la contraseña al router', 'Le cambié la contraseña a la cuenta de Netflix', 'I changed my password to a longer one', 'I changed my password to protect the account',
     'cambié la contraseña por si acaso', 'cambia la contraseña por una más segura',
   ]), [])
-  // D7: a word around the label may be a value (a name, a device, a noun of hers): the last gate holds it, one tap of «Enviar tal cual».
+  // A word around the label may be a value (a name, a device, a noun of hers): the last gate holds it, one tap of
+  // «Enviar tal cual».
   assert.deepEqual(released([
     'Cambié la contraseña por seguridad', 'I changed my password as a precaution', 'I reset the wifi password as soon as I got home', 'cambié la contraseña por teléfono',
     'cambié la contraseña por la app', 'cambié la contraseña por error', 'cambié la contraseña al llegar a casa', 'le cambié el PIN a la tarjeta nueva',
@@ -98,7 +100,8 @@ test('her complaints, descriptions and the things she names beside a password re
     'mi contraseña es horrible', 'esa contraseña es pésima', 'my password is terrible', 'my password is awful', 'my password is expiring soon',
     'my password is getting rejected again', 'la clave para el éxito es la paciencia', 'La clave para mi madre es la familia',
   ]), [])
-  // D7: a word around the label may be a value (a name, a device, a noun of hers): the last gate holds it, one tap of «Enviar tal cual».
+  // A word around the label may be a value (a name, a device, a noun of hers): the last gate holds it, one tap of
+  // «Enviar tal cual».
   assert.deepEqual(released([
     'my password is impossible to remember', 'la contraseña de Netflix es ridícula', "my password is my dog's name", 'mi contraseña es mi comida favorita',
     '¿Cuál es la contraseña del wifi MOVISTAR-4A2B?', '¿cuál es la contraseña de la red Vodafone-5G-3F2A?', 'la contraseña del portátil MacBookPro2019 no la recuerdo',
@@ -113,7 +116,8 @@ test('a config line or a log that names a password field without its value is he
     'password_min_length = 8', 'PASSWORD_MIN_LENGTH=12', 'password_attempts = 3', 'TOKEN_TTL_SECONDS=900', 'passcode_digits = 6', 'clave_intentos = 3',
     'Password last changed: 2025-03-12', 'Contraseña cambiada: 23/11/2026', 'Password expires: 2026-12-31', 'password: null',
   ]), [])
-  // D7: a word around the label may be a value (a name, a device, a noun of hers): the last gate holds it, one tap of «Enviar tal cual».
+  // A word around the label may be a value (a name, a device, a noun of hers): the last gate holds it, one tap of
+  // «Enviar tal cual».
   assert.deepEqual(released(["ERROR 1045 (28000): Access denied for user 'root'@'localhost' (using password: YES)", 'remote: Invalid username or password.',
     "ana@server's password:", '2026-11-23 10:15:02 WARN Login failed: invalid password for user ana', 'la contraseña entre comillas no funciona']), [])
   assert.deepEqual(released(['Contraseña Netflix: perro', 'contraseña nueva: perro', 'clave: 12.04.1985', 'DB_PASSWORD=perro', 'contraseña-perro', 'te paso la contraseña perro']), [])
@@ -123,7 +127,7 @@ test('«pass» before its sign is a password\'s field wherever it stands; «cont
   assert.deepEqual(held(['La moción salió con 3 votos en contra: ver acta A2024-17', 'boarding pass for the 9:30 flight', 'Season pass: valid until June']), [])
   assert.deepEqual(released(['pass: ciruela', 'usuario ana, pass: ciruela', 'mi pass es ciruela', 'my pass is plum', 'la contra del wifi es ciruela',
     'Correo pass: ciruela', 'Gmail pass: Ciruela2024', 'mail user: marta@example.com\nmail pass: plum']), [])
-  // D7: a ticket's line is read like a password's field, so its code is held, and one tap of «Enviar tal cual» sends it.
+  // A ticket's line is read like a password's field, so its code is held, and one tap of «Enviar tal cual» sends it.
   assert.deepEqual(released(['my boarding pass: QR-7781', 'season pass: SP-2026 for the park']), [])
 })
 
@@ -138,7 +142,7 @@ const refused = (text: string, card: typeof CARD = CARD) => isVaultSecretText(te
 test('on a card about a password, a value after a sign or after «cámbiala a» is refused; her ordinary replies answer it', () => {
   assert.deepEqual(['sí: girasol', 'yes: sunshine', 'cámbiala a la casa azul', 'change it to the blue house', 'la nueva: perro', 'sí, la nueva: perro', 'sí: perro'].filter((t) => !refused(t)), [])
   assert.deepEqual(['make it longer', 'make it stronger', 'change it tonight', 'cambia netflix primero', "it's tonight", 'make it harder to guess', 'cámbiala esta noche'].filter((t) => refused(t)), [])
-  // D7: on a card about a password a reply with a word that may be a value goes to the private field, one tap away.
+  // On a card about a password a reply with a word that may be a value goes to the private field, one tap away.
   assert.deepEqual(['el usuario es ana', 'the answer is yes', "that's perfect", 'el plan es esperar', 'mi usuario es ana_2024', 'la respuesta es sí'].filter((t) => !refused(t)), [])
 })
 
@@ -191,7 +195,8 @@ test('variants of the review\'s cases written apart from it', () => {
     'Ya está. Esa es la contraseña nueva.', 'Gracias. Esa es la contraseña que necesitaba.', 'pin_max_retries = 3', 'TOKEN_REFRESH_INTERVAL=300', 'password_history_count = 5',
     'Password last set: 2026-01-01',
   ]), [])
-  // D7: a word around the label may be a value (a name, a device, a noun of hers): the last gate holds it, one tap of «Enviar tal cual».
+  // A word around the label may be a value (a name, a device, a noun of hers): the last gate holds it, one tap of
+  // «Enviar tal cual».
   assert.deepEqual(released([
     'la contraseña del trabajo es infernal', 'esta contraseña es un engorro', 'mi PIN es demasiado previsible', 'my password is so lame', 'the wifi password is ridiculously long',
     'the new password is tough to remember', '¿qué contraseña tiene la red Casa_5G_2B?', 'mi usuario es marta_1990 y la contraseña no va',

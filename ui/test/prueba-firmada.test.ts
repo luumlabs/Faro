@@ -6,10 +6,10 @@ import { canonicalJson, plainRequest, PROOF_NONCE_HEADER, PROOF_SIGNATURE_HEADER
 import { capRaised } from '../../shared/widening.ts'
 
 /*
- * «Narrowing is free from anywhere; widening is hers to prove» (the security judge of 10 Nov 2026), from the apps'
- * side: what the iPhone signs with Face ID is, byte for byte, what the server verifies; a change is signed only on
- * the iPhone and only when it widens; and the screens that can widen something go through the one function that
- * signs (ajustes/acts.ts `signed` → api/client.ts). The Face ID sheet itself is the phone's: not here.
+ * «Narrowing is free from anywhere; widening is hers to prove», from the apps' side: what the iPhone signs with Face
+ * ID is, byte for byte, what the server verifies; a change is signed only on the iPhone and only when it widens; and
+ * the screens that can widen something go through the one function that signs (ajustes/acts.ts `signed` →
+ * api/client.ts). The Face ID sheet itself is the phone's: not here.
  */
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8')

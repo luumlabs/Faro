@@ -163,9 +163,9 @@ function assertPaired(messages: ChatMessage[]) {
   }
 }
 
-// ── A2 · «Detener» while an approved step is still being checked ends her yes ──
+// ── «Detener» while an approved step is still being checked ends her yes ──
 
-test('A2: «Detener» while an approved purchase is being re-checked neither runs it nor keeps her yes for later', async () => {
+test('«Detener» while an approved purchase is being re-checked neither runs it nor keeps her yes for later', async () => {
   const e = setup()
   await e.web.call('open', { url: AMAZON })
   script = (_q, n) => (n === 1 ? { calls: [{ name: 'browser_click', args: { ref: BUY, efecto: 'navegar', para_que: 'Comprar la esterilla' } }] } : { text: 'ok' })
@@ -207,9 +207,9 @@ test('A2: «Detener» while an approved purchase is being re-checked neither run
   e.app.db.close()
 })
 
-// ── M6 · a step never starts on a turn that was already stopped ──
+// ── A step never starts on a turn that was already stopped ──
 
-test('M6: runGranted refuses a turn whose signal is already aborted (an abort listener added late never fires)', async () => {
+test('runGranted refuses a turn whose signal is already aborted (an abort listener added late never fires)', async () => {
   const e = setup()
   const stopped = new AbortController()
   stopped.abort(new Error('Detenido por tu persona'))
@@ -227,7 +227,7 @@ test('M6: runGranted refuses a turn whose signal is already aborted (an abort li
   e.app.db.close()
 })
 
-// ── A6 · every call is followed by its result, whatever was stored in between ──
+// ── Every call is followed by its result, whatever was stored in between ──
 
 test('interruption receipts can only be appended to the latest occurrence of an id in their own chat', t => {
   const { app, c, agent } = setup()
@@ -254,7 +254,7 @@ test('interruption receipts can only be appended to the latest occurrence of an 
   assert.deepEqual(rooms.unanswered(other.id), [])
 })
 
-test('A6: pairToolCalls pairs by id, moves what was stored in between after the results, and drops orphans and duplicates', () => {
+test('pairToolCalls pairs by id, moves what was stored in between after the results, and drops orphans and duplicates', () => {
   const user = (content: string): ChatMessage => ({ role: 'user', content })
   const call = (...ids: string[]): ChatMessage => ({ role: 'assistant', content: '', toolCalls: ids.map((id) => ({ id, name: 'browser_click', arguments: '{}' })) })
   const result = (id: string, content = `r:${id}`): ChatMessage => ({ role: 'tool', content, toolCallId: id, toolName: 'browser_click' })
@@ -262,7 +262,7 @@ test('A6: pairToolCalls pairs by id, moves what was stored in between after the 
   // Untouched when it is already right.
   const fine = [user('hola'), call('a', 'b'), result('a'), result('b'), { role: 'assistant', content: 'listo' } as ChatMessage]
   assert.deepEqual(pairToolCalls(fine), fine)
-  // A note stored while the second call still ran (the audit's case): read after both results, each once.
+  // A note stored while the second call still ran: read after both results, each once.
   assert.deepEqual(shape(pairToolCalls([user('compra'), call('a', 'b'), result('a'), user('[nota]'), result('b'), user('¿qué pasó?')])), ['user:compra', 'assistant:a,b', 'tool:a:r:a', 'tool:b:r:b', 'user:[nota]', 'user:¿qué pasó?'])
   // A Cofre receipt (a user and an assistant line) between the call and its result.
   assert.deepEqual(shape(pairToolCalls([call('a'), user('entrega'), { role: 'assistant', content: 'guardado' }, result('a')])), ['assistant:a', 'tool:a:r:a', 'user:entrega', 'assistant', ])
@@ -273,7 +273,7 @@ test('A6: pairToolCalls pairs by id, moves what was stored in between after the 
   for (const window of [fine, [call('a', 'b'), result('b'), user('x'), result('a'), result('zz')], [result('a'), call('a'), call('a')]]) assertPaired(pairToolCalls(window))
 })
 
-test('A6: «Detener» with a card open while another step runs leaves a conversation every provider still accepts', async () => {
+test('«Detener» with a card open while another step runs leaves a conversation every provider still accepts', async () => {
   const e = setup()
   await e.web.call('open', { url: AMAZON })
   const hold = new Promise<void>(() => {})
@@ -301,7 +301,7 @@ test('A6: «Detener» with a card open while another step runs leaves a conversa
   e.app.db.close()
 })
 
-test('A6: a message stored while a step runs (a Cofre receipt, a typed «sí») is read after that step, never inside it', () => {
+test('a message stored while a step runs (a Cofre receipt, a typed «sí») is read after that step, never inside it', () => {
   const e = setup()
   const add = (m: any) => e.app.conversations.add(e.c.id, m)
   add({ role: 'user', content: 'Entra en mi cuenta', source: 'mac' })
@@ -317,9 +317,9 @@ test('A6: a message stored while a step runs (a Cofre receipt, a typed «sí») 
   e.app.db.close()
 })
 
-// ── A7 · Anthropic: a call let go by a closing reply leaves the replay data too ──
+// ── Anthropic: a call let go by a closing reply leaves the replay data too ──
 
-test('A7: with Anthropic, a tool call let go after endTurn is not replayed without its result (new replies and ones already stored)', async (t) => {
+test('with Anthropic, a tool call let go after endTurn is not replayed without its result (new replies and ones already stored)', async (t) => {
   const bodies: any[] = []
   const sse = (events: any[]) => events.map((ev) => `event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`).join('')
   const reply = (blocks: any[], stop: string) =>
@@ -376,9 +376,9 @@ test('A7: with Anthropic, a tool call let go after endTurn is not replayed witho
   e.app.db.close()
 })
 
-// ── M10 · compaction never summarises away a message of hers that still waits its turn ──
+// ── Compaction never summarises away a message of hers that still waits its turn ────────
 
-test('M10: the compaction cut stops at a message of hers still queued, and her words reach the model when their turn comes', async () => {
+test('the compaction cut stops at a message of hers still queued, and her words reach the model when their turn comes', async () => {
   const user = (extra: object = {}) => ({ role: 'user', source: 'mac', ...extra })
   const pair = (id: string) => [{ role: 'assistant', source: 'agent', toolCalls: [{ id }] }, { role: 'tool', source: 'tool', toolCallId: id }]
   const steps = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => pair(`c${from + i}`)).flat()

@@ -59,7 +59,7 @@ function legacySettings(app: AppType) {
     // (Not in the handler as it was: her quiet hours are set by talking since the screen that had them is gone.)
     quietHours: ((q: { start: string; end: string } | null) => (q ? `${q.start}-${q.end}` : 'auto'))(app.db.setting('rhythm.quiet', null)),
     memoryModel: app.db.setting('memory.model', null),
-    // (Not in the handler as it was: her search by meaning on the Mac came on 23 Nov 2026.)
+    // (Not in the handler as it was: her search by meaning on the Mac came later.)
     localEmbeddings: app.db.setting('memory.localEmbeddings', false),
     userName: app.db.setting('user.name', ''),
     userCity: app.db.setting('user.city', ''),

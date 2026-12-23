@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Proactivity in depth: one test per finding (A1–A8, M1–M11), each on the path the running app takes — the triage and
- * budget, held notices ringing later, questions that outlive the night, her own reminders at night, read-only
- * background passes (in the runtime), the security flow, the learned rhythm, routines Faro proposes itself, answers
- * typed in the chat, news on an open question, cheap passes, what a pass saw, late and duplicate follow-ups, digests
- * that count as seen, the brief without repeats, what came of her answer, and the record of passes.
+ * Proactivity in depth, each on the path the running app takes: the triage and the budget, held notices ringing
+ * later, questions that outlive the night, her own reminders at night, read-only background passes (in the runtime),
+ * the security flow, the learned rhythm, routines Faro proposes itself, answers typed in the chat, news on an open
+ * question, cheap passes, what a pass saw, late and duplicate follow-ups, digests that count as seen, the brief
+ * without repeats, what came of her answer, and the record of passes.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -105,9 +105,9 @@ const twoOptions = [
 ]
 const askBase = (agentId: string, conversationId: string) => ({ agentId, originConversationId: conversationId, conversationId, tainted: false, origin: 'background' as const, foreground: false })
 
-// ── A1 · M9: the budget and the hour count only what an agent's triage rang ──────────────────────────────
+// ── The budget and the hour count only what an agent's triage rang ───────────────────────────────────────
 
-test('A1 · M9 · handoffs («Te toca…») and held notices spend neither the budget nor the hour: after four handoffs, a question that must ring, rings', () => {
+test('handoffs («Te toca…») and held notices spend neither the budget nor the hour: after four handoffs, a question that must ring, rings', () => {
   const { app, agent, chat, cleanup } = setup()
   quietNow(app, false)
   for (let i = 0; i < 4; i++) app.notifications.send({ agentId: agent.id, title: 'Te toca en accounts.google.com', body: 'Necesita que hagas algo tú en la página.', urgency: 'high', conversationId: chat.id, thread: `browser:${chat.id}` })
@@ -123,9 +123,9 @@ test('A1 · M9 · handoffs («Te toca…») and held notices spend neither the b
   cleanup()
 })
 
-// ── A2: what was held rings when it may ──────────────────────────────────────────────────────────────────
+// ── What was held rings when it may ──────────────────────────────────────────────────────────────────────
 
-test('A2 · a held «ahora» rings once the hour has passed (one per beat); the budget-held go out in one catch-up digest when she is back; a passed deadline stops it; never in her quiet hours', () => {
+test('a held «ahora» rings once the hour has passed (one per beat); the budget-held go out in one catch-up digest when she is back; a passed deadline stops it; never in her quiet hours', () => {
   const { app, agent, chat, cleanup } = setup()
   quietNow(app, false)
   // She is awake now (quietNow(false) keeps now outside her quiet hours, which end later today or early tomorrow): the
@@ -183,7 +183,7 @@ test('A2 · a held «ahora» rings once the hour has passed (one per beat); the 
   cleanup()
 })
 
-test('A2 · what her quiet hours held does not ring one by one once they end while she still sleeps: her waking digest takes it, as the agent told it', async () => {
+test('what her quiet hours held does not ring one by one once they end while she still sleeps: her waking digest takes it, as the agent told it', async () => {
   const { app, agent, chat, cleanup } = setup()
   const now = new Date()
   const hh = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
@@ -207,9 +207,9 @@ test('A2 · what her quiet hours held does not ring one by one once they end whi
   cleanup()
 })
 
-// ── A3: a question she never saw is not lost overnight ───────────────────────────────────────────────────
+// ── A question she never saw is not lost overnight ───────────────────────────────────────────────────────
 
-test('A3 · an unseen question lives until the digest after her next waking up (with its buttons); seen and expired = ignored, unseen = not; money is carried to the morning; paused, nothing expires', async () => {
+test('an unseen question lives until the digest after her next waking up (with its buttons); seen and expired = ignored, unseen = not; money is carried to the morning; paused, nothing expires', async () => {
   const { app, agent, chat, cleanup } = setup()
   quietNow(app, false)
   const base = askBase(agent.id, chat.id)
@@ -249,7 +249,7 @@ test('A3 · an unseen question lives until the digest after her next waking up (
   cleanup()
 })
 
-test('A3 · at her waking up, a question held and unseen since the afternoon (its own deadline gone overnight) rides in that digest with its buttons, and lives two hours more', async () => {
+test('at her waking up, a question held and unseen since the afternoon (its own deadline gone overnight) rides in that digest with its buttons, and lives two hours more', async () => {
   const { app, agent, chat, cleanup } = setup()
   app.db.setSetting('rhythm.quiet', { start: '23:00', end: '07:30' })
   const d = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m)
@@ -265,9 +265,9 @@ test('A3 · at her waking up, a question held and unseen since the afternoon (it
   cleanup()
 })
 
-// ── A4: her own reminders ring at their hour ─────────────────────────────────────────────────────────────
+// ── Her own reminders ring at their hour ─────────────────────────────────────────────────────────────
 
-test('A4 · a reminder she set rings at its hour inside her quiet hours, free of the budget; one Faro scheduled on its own initiative waits', async () => {
+test('a reminder she set rings at its hour inside her quiet hours, free of the budget; one Faro scheduled on its own initiative waits', async () => {
   const { app, agent, ctx, cleanup } = setup()
   quietNow(app, true)
   app.db.setSetting('attention.maxAlertsPerDay', 0)
@@ -305,9 +305,9 @@ test('A4 · a reminder she set rings at its hour inside her quiet hours, free of
   cleanup()
 })
 
-// ── A5: background passes only look ──────────────────────────────────────────────────────────────────────
+// ── Background passes only look ──────────────────────────────────────────────────────────────────────────
 
-test('A5 · a background pass only looks: deleting, sending, organizing, creating in her apps or scheduling is not run even with a general grant; it never asks; the prompt no longer says «hazlo tú»', async () => {
+test('a background pass only looks: deleting, sending, organizing, creating in her apps or scheduling is not run even with a general grant; it never asks; the prompt no longer says «hazlo tú»', async () => {
   const allow = { effect: 'allow' as const, reason: 'Permitido' }
   const act = (over: Record<string, unknown>) => ({ tool: 't', category: 'browser', tier: 1, title: 'Un paso', details: {}, ...over }) as any
   const browserTool = { name: 'browser_click', group: 'browser' } as any
@@ -349,9 +349,9 @@ test('A5 · a background pass only looks: deleting, sending, organizing, creatin
   cleanup()
 })
 
-// ── A6: security at night, the digest's buttons, the vigía knows what the digest said ───────────────────
+// ── Security at night, the digest's buttons, the vigía knows what the digest said ───────────────────────
 
-test('A6 · at night a security notice waits (as a question for her waking up) and only a question that cannot wait rings; a notice never asks; the digest carries the first question’s buttons; the vigía knows what she was told', async () => {
+test('at night a security notice waits (as a question for her waking up) and only a question that cannot wait rings; a notice never asks; the digest carries the first question’s buttons; the vigía knows what she was told', async () => {
   const { app, agent, ctx, cleanup } = setup()
   quietNow(app, true)
   const bg = V.backgroundConversation(app, agent.id)
@@ -386,9 +386,9 @@ test('A6 · at night a security notice waits (as a question for her waking up) a
   cleanup()
 })
 
-// ── A7: her rhythm follows her sleep ─────────────────────────────────────────────────────────────────────
+// ── Her rhythm follows her sleep ─────────────────────────────────────────────────────────────────────────
 
-test('A7 · learned quiet hours apply only within bounds (±2 h, ≤ 9 h); the rest is a proposal for her «Sí»; the Mac’s own activity shapes the rhythm but is not «in Faro»', async () => {
+test('learned quiet hours apply only within bounds (±2 h, ≤ 9 h); the rest is a proposal for her «Sí»; the Mac’s own activity shapes the rhythm but is not «in Faro»', async () => {
   assert.deepEqual(R.boundRhythm({ start: '22:15', end: '10:15' }), { start: '22:30', end: '07:30' }, 'a late pattern (Faro used 10:20–18:30)')
   assert.deepEqual(R.boundRhythm({ start: '21:00', end: '09:00' }), { start: '23:00', end: '08:00' }, 'Mac only on weekdays')
   assert.deepEqual(R.boundRhythm({ start: '23:30', end: '07:00' }), { start: '23:30', end: '07:00' }, 'a real night is kept')
@@ -422,7 +422,7 @@ test('A7 · learned quiet hours apply only within bounds (±2 h, ≤ 9 h); the r
   cleanup()
 })
 
-// ── A8: routines proposed by Faro itself ─────────────────────────────────────────────────────────────────
+// ── Routines proposed by Faro itself ─────────────────────────────────────────────────────────────────────
 
 /** A card as the model writes it for her weather requests (each button says what it schedules). */
 const rainCard = {
@@ -436,7 +436,7 @@ const rainCard = {
   recomendada: 1,
 }
 
-test('A8 · her daily wish is recognised however she words it, and Faro itself proposes the routine in her chat right after the third day', async () => {
+test('her daily wish is recognised however she words it, and Faro itself proposes the routine in her chat right after the third day', async () => {
   const { app, chat, cleanup } = setup()
   app.db.setSetting('proactivity', 'observe')
   const say = (text: string, daysAgo: number, min = 0) => {
@@ -493,7 +493,7 @@ test('A8 · her daily wish is recognised however she words it, and Faro itself p
   cleanup()
 })
 
-test('A8 · the model may see no routine worth proposing: no card, nothing counted, and her same request does not wake it again', async () => {
+test('the model may see no routine worth proposing: no card, nothing counted, and her same request does not wake it again', async () => {
   const { app, chat, cleanup } = setup()
   app.db.setSetting('proactivity', 'observe')
   ;['¿qué tiempo va a hacer hoy?', 'dime el tiempo de hoy', 'va a llover hoy en madrid?', 'necesito paraguas hoy?'].forEach((text, i) => {
@@ -524,7 +524,7 @@ const sayAt = (app: AppType, chatId: string, text: string, at: Date) => {
 }
 const villaWeather = ['¿qué tiempo va a hacer hoy en Villaficticia?', 'dime el tiempo de hoy en Villaficticia', 'va a llover hoy en Villaficticia?']
 
-test('A8 · the routine is written right after her own turn, in her chat: an agent on a plan Faro may not use in the background (like ChatGPT’s) still gets its card, counted in what Faro spends by itself', async () => {
+test('the routine is written right after her own turn, in her chat: an agent on a plan Faro may not use in the background (like ChatGPT’s) still gets its card, counted in what Faro spends by itself', async () => {
   const seen: ChatRequest[] = []
   const plan = {
     id: 'fake-plan-pd',
@@ -561,7 +561,7 @@ test('A8 · the routine is written right after her own turn, in her chat: an age
   }
 })
 
-test('A8 · her request in a chat that carries her bank data is quoted to that chat’s own model, never to a separate memory model', async () => {
+test('her request in a chat that carries her bank data is quoted to that chat’s own model, never to a separate memory model', async () => {
   const memoryModelSaw: string[] = []
   const memoryModel = {
     id: 'fake-memoria-pd',
@@ -605,7 +605,7 @@ test('A8 · her request in a chat that carries her bank data is quoted to that c
   }
 })
 
-test('A8 · with the day’s cap on what Faro spends by itself reached, no routine call starts, and her request is not spent by it', async () => {
+test('with the day’s cap on what Faro spends by itself reached, no routine call starts, and her request is not spent by it', async () => {
   const { app, agent, chat, cleanup } = setup()
   app.db.setSetting('proactivity', 'observe')
   villaWeather.forEach((t, i) => sayAt(app, chat.id, t, dayAt(i - 2, -2)))
@@ -623,7 +623,7 @@ test('A8 · with the day’s cap on what Faro spends by itself reached, no routi
   cleanup()
 })
 
-test('A8 · once the model saw no routine worth proposing for a wish, that wish does not wake it again for a week, whatever day she asks; then it may', async () => {
+test('once the model saw no routine worth proposing for a wish, that wish does not wake it again for a week, whatever day she asks; then it may', async () => {
   const { app, chat, cleanup } = setup()
   app.db.setSetting('proactivity', 'observe')
   villaWeather.forEach((t, i) => sayAt(app, chat.id, t, dayAt(i - 2, -2)))
@@ -647,7 +647,7 @@ test('A8 · once the model saw no routine worth proposing for a wish, that wish 
   cleanup()
 })
 
-test('A8 · a card the model writes that does not hold spends that wish for the week too, and another wish of hers is still looked at', async () => {
+test('a card the model writes that does not hold spends that wish for the week too, and another wish of hers is still looked at', async () => {
   const { app, chat, cleanup } = setup()
   app.db.setSetting('proactivity', 'observe')
   let woken = 0
@@ -695,9 +695,9 @@ test('a chat turn that ends proposes the routine off the bus’s synchronous tur
   }
 })
 
-// ── M1: answering by typing ──────────────────────────────────────────────────────────────────────────────
+// ── Answering by typing ──────────────────────────────────────────────────────────────────────────────
 
-test('M1 · writing in the chat while a card is open: the agent sees the open question, closes it with her words; typed-at is never «ignored»', async () => {
+test('writing in the chat while a card is open: the agent sees the open question, closes it with her words; typed-at is never «ignored»', async () => {
   const { app, agent, chat, ctx, cleanup } = setup()
   const card = A.createAsk(app, { ...askBase(agent.id, chat.id), question: '¿Cancelo Disney+?', options: [{ etiqueta: 'Cancélala', entonces: 'Cancelo la suscripción.' }, { etiqueta: 'Déjala', entonces: 'No hago nada.' }], asunto: 'disney' })
   const notes = V.turnNotes(app, chat.id, agent.id).join('\n')
@@ -729,9 +729,9 @@ test('M1 · writing in the chat while a card is open: the agent sees the open qu
   cleanup()
 })
 
-// ── M2: news on a subject with an open question ──────────────────────────────────────────────────────────
+// ── News on a subject with an open question ──────────────────────────────────────────────────────────
 
-test('M2 · a notice never withdraws an open question on its subject: the news go into its card, and an urgent one makes the card ring', () => {
+test('a notice never withdraws an open question on its subject: the news go into its card, and an urgent one makes the card ring', () => {
   const { app, agent, chat, cleanup } = setup()
   quietNow(app, false)
   const q = A.createAsk(app, { ...askBase(agent.id, chat.id), question: '¿Respondo al casero que el técnico puede ir el viernes?', options: twoOptions, asunto: 'casero' })
@@ -749,10 +749,10 @@ test('M2 · a notice never withdraws an open question on its subject: the news g
   cleanup()
 })
 
-// ── M3: passes are cheap ─────────────────────────────────────────────────────────────────────────────────
+// ── Passes are cheap ─────────────────────────────────────────────────────────────────────────────────
 
 for (const reasoning of ['high', 'off'] as const) {
-  test(`M3 · a proactive pass keeps the explicit ${reasoning} setting`, async t => {
+  test(`a proactive pass keeps the explicit ${reasoning} setting`, async t => {
     const { app, agent, cleanup } = setup({ reasoning })
     t.after(cleanup)
     await V.backgroundRun(app, { agentId: agent.id, text: '[Vigía · pasada de fondo] prueba', kind: 'vigia' })
@@ -760,7 +760,7 @@ for (const reasoning of ['high', 'off'] as const) {
   })
 }
 
-test('M3 · an automatic pass reasons low, stops within a dozen steps, and folds in checks due around the vigía', async () => {
+test('an automatic pass reasons low, stops within a dozen steps, and folds in checks due around the vigía', async () => {
   const { app, agent, cleanup } = setup({ reasoning: 'auto' })
   script.plan = () => ({ calls: [{ name: 'task_list', args: {} }] })
   script.after = () => ({ calls: [{ name: 'task_list', args: {} }] })
@@ -786,9 +786,9 @@ test('M3 · an automatic pass reasons low, stops within a dozen steps, and folds
   cleanup()
 })
 
-// ── M4: what a pass saw but did not tell ─────────────────────────────────────────────────────────────────
+// ── What a pass saw but did not tell ─────────────────────────────────────────────────────────────────
 
-test('M4 · a pass’s last words reach no one: when it says something without telling her, it stays in the Bitácora; «NADA …» stays silent', async () => {
+test('a pass’s last words reach no one: when it says something without telling her, it stays in the Bitácora; «NADA …» stays silent', async () => {
   const { app, agent, cleanup } = setup()
   script.plan = () => ({ text: 'Llegó la factura de la luz (64 €), nada urgente.' })
   const said = await V.backgroundRun(app, { agentId: agent.id, text: '[Vigía · pasada de fondo] prueba' })
@@ -825,9 +825,9 @@ test('an uneventful check stays quiet in both languages, and a mixed report rema
   }
 })
 
-// ── M5: late checks, checks bound to their hour, taking one back ─────────────────────────────────────────
+// ── Late checks, checks bound to their hour, taking one back ─────────────────────────────────────────────
 
-test('M5 · a late check runs once told it is late; one bound to its hour is skipped with the reason; the agent can take one back; its chats list them', async () => {
+test('a late check runs once told it is late; one bound to its hour is skipped with the reason; the agent can take one back; its chats list them', async () => {
   const { app, agent, chat, ctx, cleanup } = setup()
   const late = V.planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 30, reason: 'El casero dijo que contestaría esta noche', what: 'Si el casero respondió' })
   const strict = V.planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 30, reason: 'Sale a las 6', what: 'Si el vuelo de las 6 sale a su hora', strict: true })
@@ -849,9 +849,9 @@ test('M5 · a late check runs once told it is late; one bound to its hour is ski
   cleanup()
 })
 
-// ── M6: one follow-up per thing and moment ───────────────────────────────────────────────────────────────
+// ── One follow-up per thing and moment ───────────────────────────────────────────────────────────────────
 
-test('M6 · one follow-up per thing and moment: task_schedule, plan_check and reminder_create refuse a duplicate at ±15 min', async () => {
+test('one follow-up per thing and moment: task_schedule, plan_check and reminder_create refuse a duplicate at ±15 min', async () => {
   const { app, agent, ctx, cleanup } = setup()
   const nine = new Date(Date.now() + 86_400_000)
   nine.setHours(9, 0, 0, 0)
@@ -866,9 +866,9 @@ test('M6 · one follow-up per thing and moment: task_schedule, plan_check and re
   cleanup()
 })
 
-// ── M7: a digest seen is what it bundled seen ────────────────────────────────────────────────────────────
+// ── A digest seen is what it bundled seen ────────────────────────────────────────────────────────────────
 
-test('M7 · seeing a digest marks what it bundled as seen: a routine she reads in her digest is not paused as unwatched', () => {
+test('seeing a digest marks what it bundled as seen: a routine she reads in her digest is not paused as unwatched', () => {
   const { app, agent, cleanup } = setup()
   const task = app.tasks.create({ agentId: agent.id, title: 'Precio del alquiler en Idealista', instructions: 'Mira el precio.', schedule: { type: 'daily', time: '09:00' }, createdBy: 'user' })
   const conv = app.conversations.get(task.conversationId!)
@@ -882,9 +882,9 @@ test('M7 · seeing a digest marks what it bundled as seen: a routine she reads i
   cleanup()
 })
 
-// ── M8: the brief does not repeat an open question ───────────────────────────────────────────────────────
+// ── The brief does not repeat an open question ───────────────────────────────────────────────────────────
 
-test('M8 · the brief does not repeat as a line or a proposal what she already has as a card with buttons', () => {
+test('the brief does not repeat as a line or a proposal what she already has as a card with buttons', () => {
   const { app, agent, chat, cleanup } = setup()
   A.createAsk(app, { ...askBase(agent.id, chat.id), question: '¿Le confirmo al casero que el técnico venga el viernes a las 10?', options: twoOptions, asunto: 'tecnico' })
   const brief = new Briefs(app.db).publish({
@@ -898,9 +898,9 @@ test('M8 · the brief does not repeat as a line or a proposal what she already h
   cleanup()
 })
 
-// ── M10: what came of her answer ─────────────────────────────────────────────────────────────────────────
+// ── What came of her answer ──────────────────────────────────────────────────────────────────────────────
 
-test('M10 · what came of her answer: a failed follow-up is told to her in a free notice and the card says so; a good one says «Hecho»', async () => {
+test('what came of her answer: a failed follow-up is told to her in a free notice and the card says so; a good one says «Hecho»', async () => {
   const { app, agent, chat, cleanup } = setup()
   script.plan = (said) => (said.includes('[Respuesta a tu pregunta') ? { calls: [{ name: 'task_cancel', args: { id: 'tsk_no_existe' } }] } : { text: 'NADA' })
   script.after = () => ({ text: 'No pude cancelar el recordatorio de las 9: no lo encuentro.' })
@@ -923,9 +923,9 @@ test('M10 · what came of her answer: a failed follow-up is told to her in a fre
   cleanup()
 })
 
-// ── M11: a record of passes ──────────────────────────────────────────────────────────────────────────────
+// ── A record of passes ───────────────────────────────────────────────────────────────────────────────────
 
-test('M11 · every pass leaves a row without content; Ajustes reads «Miré N veces hoy, te escribí M» and what it cost', async () => {
+test('every pass leaves a row without content; Ajustes reads «Miré N veces hoy, te escribí M» and what it cost', async () => {
   const { app, agent, cleanup } = setup()
   await V.backgroundRun(app, { agentId: agent.id, text: '[Vigía · pasada de fondo] prueba' })
   script.plan = (said) => (said.startsWith('[Vigía') ? { calls: [{ name: 'notify_user', args: { title: 'Llegó la factura de la luz', body: '64 € el día 10', nivel: 'resumen' } }] } : { text: 'NADA' })

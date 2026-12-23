@@ -58,7 +58,7 @@ for (const [saved, page] of [
         assert.doesNotMatch(said, new RegExp(`escribe ${escaped(page)}`), `${agent}: ${said}`)
         assert.doesNotMatch(said, /revocada/, `${agent}: ${said}`)
       }
-      // The agent the login is not for hears what it heard before C15: it has no account in the Cofre.
+      // The agent the login is not for is told only that it has no account in the Cofre.
       assert.match(await refusal(v, 'agt_help', page), /No tienes ninguna cuenta en el Cofre/)
     } finally {
       cleanup()

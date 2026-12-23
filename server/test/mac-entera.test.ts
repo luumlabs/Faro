@@ -563,8 +563,8 @@ test('3 passwords on the Mac: no race between looking and typing: a tab that mov
   }
 })
 
-// Second security review, 2026-11-11. A login saved with the site «Chrome» or «Safari» is the browser's own (a
-// profile's lock): it was offered for the password field of whatever page was open there.
+// A login saved with the site «Chrome» or «Safari» is the browser's own (a profile's lock), never one for the password
+// field of whatever page is open there.
 test('3 passwords on the Mac: a login saved for the browser as an app is not a page\'s; only a signed browser\'s pages get a site\'s', async () => {
   const e = engineFor()
   const auto = world('auto')
@@ -598,8 +598,8 @@ test('3 passwords on the Mac: a login saved for the browser as an app is not a p
   }
 })
 
-// Second security review: evil.example embeds the sign-in of x.com in a frame. The frame's origin is x.com's, so the
-// Cofre filled it; typed (Safari), the page around it takes the focus 25 ms later and the password lands in its field.
+// evil.example embeds the sign-in of x.com in a frame. The frame's origin is x.com's; typed (Safari), the page around
+// it can take the focus 25 ms later and the password would land in its field.
 test('3 passwords on the Mac: a frame inside another site\'s page gets nothing, and a password that stops being typed half way is said as it is', async () => {
   const e = engineFor()
   const auto = world('auto')
@@ -649,8 +649,8 @@ test('3 passwords on the Mac: a frame inside another site\'s page gets nothing, 
   }
 })
 
-// Second security review: after the Cofre wrote the password, the page led the agent to press «mostrar contraseña»;
-// the field became a plain one, mac_ui returned its value and mac_screenshot pictured it.
+// Once the Cofre has written the password, a page can lead the agent to press «mostrar contraseña»: the field becomes a
+// plain one, whose value mac_ui would return and mac_screenshot picture.
 test('3 passwords on the Mac: what the Cofre wrote is never said back in that conversation, whatever the app shows of it, and that app is not pictured', async () => {
   const e = engineFor()
   const auto = world('auto')
@@ -697,8 +697,8 @@ test('3 passwords on the Mac: what the Cofre wrote is never said back in that co
   }
 })
 
-// Second security review: Proton Pass open in Chrome was read and pictured as any page (the hiding of password
-// managers existed for Faro's own browser only). Her decision: those pages stay open to Faro, hidden like there.
+// Proton Pass open in Chrome: those pages stay open to Faro, with what is secret in them hidden as in Faro's own
+// browser.
 test('3 passwords on the Mac: a password manager\'s page in her browser is read with its secrets hidden, and is not pictured', async () => {
   const e = engineFor()
   const auto = world('auto')
@@ -770,7 +770,7 @@ test('3 passwords on the Mac: the screen is not pictured while a window of her b
   }
 })
 
-// Second security review: the refusal to type what a reading hid looked at one call at a time on the Mac.
+// What a reading hid could be typed a piece in each call.
 test('3 passwords on the Mac: what a reading hid is not typed over several calls either, as in Faro\'s own browser', async () => {
   const e = engineFor()
   const SHOWN = 'FAKE@pw.me-1!'

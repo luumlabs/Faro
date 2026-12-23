@@ -137,7 +137,7 @@ test('what she writes while a routine, a background or a capped turn runs in her
   }
 })
 
-test('what she writes while her own turn works is still read at its next step (A1)', async () => {
+test('what she writes while her own turn works is still read at its next step', async () => {
   const { app, chat, cleanup } = setup()
   const h = gate()
   let n = 0
@@ -395,7 +395,7 @@ test('a routine the pause cut after it acted, with Faro restarted while still pa
   await cleanup()
 })
 
-test('a forget while a step waits for her yes keeps the step as asked and says on its card, and in the forget\'s answer, that it still carries what she forgot (A122, variant c)', async () => {
+test('a forget while a step waits for her yes keeps the step as asked and says on its card, and in the forget\'s answer, that it still carries what she forgot', async () => {
   const { coreTools } = await import('../src/tools/core.ts')
   const { forgetSummary } = await import('../src/memory/forget.ts')
   const { bus } = await import('../src/bus.ts')

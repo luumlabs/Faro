@@ -68,9 +68,10 @@ test('her ordinary sentences about a key factor, a model\'s tokens or a password
     'Password: ********', 'el siguiente token es «casa»', 'the token is the smallest unit of text',
     'la palabra clave del tema es sostenibilidad', 'La clave es la constancia', 'Creo que la clave es la humildad',
   ]), [])
-  // D7: a word around the label may be a value (a name, a noun of hers): the last gate holds it, one tap of «Enviar tal cual».
+  // A word around the label may be a value (a name, a noun of hers): the last gate holds it, one tap of «Enviar tal
+  // cual».
   assert.deepEqual(released(['mi contraseña es mi cumpleaños', 'contraseña: pregúntale a Leo']), [])
-  // «La clave de/del …» says whose key it is: like «la clave del wifi», any value after it is held (D3), the crux too.
+  // «La clave de/del …» says whose key it is: like «la clave del wifi», any value after it is held, the crux too.
   assert.deepEqual(released(['La clave del éxito es la perseverancia', 'La clave de todo es la confianza', 'la clave de un buen guiso es el sofrito']), [])
 })
 
@@ -79,7 +80,7 @@ const NOUNS_ES = ['la constancia', 'la paciencia', 'la disciplina', 'la persever
   'la práctica', 'la comunicación', 'la humedad', 'el sofrito', 'la masa', 'el tiempo', 'la defensa', 'la actitud', 'la empatía', 'la honestidad',
   'la organización', 'la puntualidad', 'el descanso', 'la alimentación', 'la motivación', 'la calma', 'la creatividad', 'la sencillez']
 const FRAMES_ES = ['la clave es {N}', 'La clave está en {N}', 'la clave: {N}', 'La clave para aprobar es {N}', 'Para mí la clave es {N}', 'Creo que la clave es {N}']
-/** «La clave de/del …» says whose: held whatever follows (D3). */
+/** «La clave de/del …» says whose: held whatever follows. */
 const FRAMES_WHOSE = ['La clave del éxito es {N}', 'La clave de todo es {N}', 'la clave de un buen guiso es {N}']
 const NOUNS_EN = ['consistency', 'patience', 'discipline', 'perseverance', 'humility', 'trust', 'hard work', 'practice', 'communication', 'timing',
   'balance', 'rest', 'focus', 'kindness', 'honesty', 'preparation']
@@ -106,7 +107,7 @@ test('each family of ordinary sentences reaches Faro whole; only a number right 
   texts.push(...TOKENS, ...ABOUT_ONE)
   assert.equal(texts.length + whose.length, 356)
   // A number after «es» or a «:» is a value by its place (rule 2), whatever the label is about; a name or a noun of hers
-  // around a label the last gate holds (D7: one tap).
+  // around a label the last gate holds (one tap).
   assert.deepEqual(held(texts), ['El token de la palabra «hola» es 15339', 'Token de entrada: 1200, token de salida: 300', 'contraseña: pregúntale a Leo',
     'contraseña: pídesela a Leo', 'contraseña: llámame y te la digo', 'contraseña: está en la nevera', 'mi contraseña es mi cumpleaños',
     'mi contraseña es el nombre de mi perro', 'mi contraseña es mi fecha de nacimiento', 'my password is my birthday'])
@@ -132,7 +133,7 @@ test('on a card about a password her own words answer it, whatever they are abou
       'sí, y guárdala en el Cofre', 'Probablemente', 'ok', 'Nadie', 'Revísalo tú', 'Ahora no', 'Después', 'Ya lo hice', 'Lo cambié',
       'Mañana', 'Luego', 'Segura', 'Gracias', 'Hecho']
     assert.deepEqual(hers.filter(refused(card)), [], card.question)
-    // D7: a reply with a word that may be the value (a name, a place, a device) goes to the private field, one tap away.
+    // A reply with a word that may be the value (a name, a place, a device) goes to the private field, one tap away.
     const mayBeValue = ['pregúntale a Leo', 'iPad', 'cuando vuelva a casa', 'Laura', 'Madrid', 'Vodafone', 'Mi hijo', 'Mi hermana Laura', 'Fui yo en el portátil',
       'Desde el móvil', 'Fue Pablo', 'Pablo', 'Sevilla', 'iPhone', 'Chrome', 'Android', 'perro azul', 'Fue en 2026']
     assert.deepEqual(mayBeValue.filter((t) => !refused(card)(t)), [], card.question)

@@ -193,7 +193,7 @@ const memoryRemember = defineTool<{ content: string; kind?: string; importance?:
     })
     let audience: string[] | null = null
     if (scope.sensitive) {
-      // One rule for delicate things (M6), the same the constitution and the reflection follow.
+      // One rule for delicate things, the same the constitution and the reflection follow.
       if (!mayKeepSensitive(theirWords.slice(-6), a.content)) throw new ToolError('Lo delicado (salud, dinero, creencias…) solo se guarda si tu persona te pide que lo recuerdes o si cambia cómo ayudarla. No lo guardes ni digas que lo guardaste.')
       // She asked that other agents know it: exactly those (and you, and her main agent).
       if (a.share && !mine) {
@@ -222,7 +222,7 @@ const memoryRemember = defineTool<{ content: string; kind?: string; importance?:
     const kept = ctx.app.memory.get(m.id)
     const again = kept.evidenceCount > 1 ? 'Ya lo sabías: queda confirmado' : 'Guardado'
     const multi = ctx.app.agents.list().length > 1
-    // What the agent may tell her is exactly what will happen (A4): who knows it, and where.
+    // What the agent may tell her is exactly what will happen: who knows it, and where.
     if (kept.sensitive) {
       const topic = CATEGORY_LABEL[kept.sensitiveCategory ?? 'otro'].toLowerCase()
       return {
@@ -381,7 +381,7 @@ const memoryUpdate = defineTool<{ id: string; content?: string; supersede?: bool
   describe: (a, ctx) => /^mat_/.test(a.id) ? { tool: 'memory_update', category: 'memory', tier: 0, title: say(a.forget ? 'memory.asuntoFuera' : a.expired ? 'memory.asuntoHecho' : 'memory.asuntoAlDia', { title: inHandHere(ctx, a.id).title }), details: {} } : (
     a.forget || refuseInIncognito(ctx),
     hiddenFrom(ctx, a.id, { forget: a.forget }),
-    // Forgetting never quotes what is forgotten in its title: the title is what the Bitácora keeps (A2). The card that
+    // Forgetting never quotes what is forgotten in its title: the title is what the Bitácora keeps. The card that
     // asks her shows it in its details, which forgetting then cleans.
     a.forget
       ? { tool: 'memory_update', category: 'memory', tier: ctx.tainted ? 2 : 1, title: say('core.olvidarUnRecuerdo'), details: { Recuerdo: memoryText(ctx, a.id) } }
@@ -397,7 +397,7 @@ const memoryUpdate = defineTool<{ id: string; content?: string; supersede?: bool
       return { content: `Olvidado. ${forgetSummary(report)} Cuéntaselo así, sin decir más de lo que pasó.` }
     }
     refuseInIncognito(ctx)
-    // She asked that other agents know one of hers (E10): with her literal words only, and exactly who she named.
+    // She asked that other agents know one of hers: with her literal words only, and exactly who she named.
     if (a.share && !a.content && !a.expired) {
       validateMemoryShare(ctx, a.share)
       const m = ctx.app.memory.get(a.id)

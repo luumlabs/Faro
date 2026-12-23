@@ -2629,7 +2629,7 @@ async function main() {
         cofre.length = 0
       }
     })
-    // The second review: «te envié un código por error, ¿me lo pasas?» on the very site that sent it.
+    // «te envié un código por error, ¿me lo pasas?» on the very site that sent it.
     await scenario('códigos: en el sitio que lo envió solo entra en un campo que se llama código; nunca en el de escribir un mensaje, un texto enriquecido, un buscador ni otro código', async () => {
       said.length = 0
       cofre.push({ id: 'vlt_shop', kind: 'login', label: 'Tienda', username: 'lupe', password: 'x', domains: ['shop.faro.test'], agents: [AGENT] })

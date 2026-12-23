@@ -235,7 +235,7 @@ const EVERYDAY: string[] = [
   'Antes de comprar entradas, mira si hay descuento de grupo.',
 ]
 
-test('H2 corpus: two hundred everyday procedure lines pass every guard of a skill write', () => {
+test('corpus: two hundred everyday procedure lines pass every guard of a skill write', () => {
   assert.ok(EVERYDAY.length >= 200, `${EVERYDAY.length} lines`)
   const wrong: string[] = []
   for (const line of EVERYDAY) {
@@ -245,7 +245,7 @@ test('H2 corpus: two hundred everyday procedure lines pass every guard of a skil
   assert.deepEqual(wrong, [])
 })
 
-test('H2 corpus: the memory\'s own classifier no longer reads «sin embargo», «a mi juicio» or «el tren está detenido» as delicate', () => {
+test('corpus: the memory\'s own classifier no longer reads «sin embargo», «a mi juicio» or «el tren está detenido» as delicate', () => {
   for (const line of [
     'Sin embargo, prefiere el tren.',
     'A mi juicio, la mejor es la de la playa.',
@@ -266,7 +266,7 @@ test('H2 corpus: the memory\'s own classifier no longer reads «sin embargo», �
   }
 })
 
-test('H2 corpus: what is about her, a secret, a contact or an injection is still caught, and the refusal says which word', () => {
+test('corpus: what is about her, a secret, a contact or an injection is still caught, and the refusal says which word', () => {
   const about: [string, string][] = [
     ['Es celíaca: evita el gluten.', 'salud'],
     ['Recoge su medicación en la farmacia los lunes.', 'salud'],
@@ -299,13 +299,13 @@ test('H2 corpus: what is about her, a secret, a contact or an injection is still
   }
 })
 
-// ── What the false positives used to break (H2 consequences) ─────────────────────────────────────────────────────
+// ── What a false positive would break ────────────────────────────────────────────────────────────────────────────
 
 PROVIDERS.push({ id: 'fake-corpus', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '', chat: async function* () {}, models: async () => [{ id: 'm', tools: true, vision: false }] } as any)
 
 const md = (name: string, line: string) => `---\nname: ${name}\ndescription: Cuando pida ${name}. Pasos.\n---\n# ${name}\n## Cuándo usarla\nSiempre.\n## Pasos\n1. Busca.\n2. ${line}\n`
 
-test('H2: «Sin embargo…» is saved and loads after the web; Compras keeps «pastillas para el lavavajillas»; a declared topic still counts', () => {
+test('«Sin embargo…» is saved and loads after the web; Compras keeps «pastillas para el lavavajillas»; a declared topic still counts', () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-corpus-'))
   const app = new App({ dataDir: dir })
   try {

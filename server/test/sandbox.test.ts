@@ -372,7 +372,7 @@ test('the home terminal reads Faro’s supervisor but cannot replace its code, c
   } finally { cleanup() }
 })
 
-test('C11 profile: no rule makes the system root CAs writable, and /Library/Keychains and SecurityServer stay closed', () => {
+test('profile: no rule makes the system root CAs writable, and /Library/Keychains and SecurityServer stay closed', () => {
   const { dataDir, home, work, cleanup } = scene()
   try {
     for (const expected of ['/System/Library/Keychains', '/System/Library/Security', '/private/etc/ssl', '/etc/ssl']) {
@@ -401,7 +401,7 @@ test('C11 profile: no rule makes the system root CAs writable, and /Library/Keyc
   }
 })
 
-test('C11 live TLS: sandbox reads system CAs read-only, keeps user/System keychains sealed, and verifies TLS with curl, node, python3 and git', live, async () => {
+test('live TLS: sandbox reads system CAs read-only, keeps user/System keychains sealed, and verifies TLS with curl, node, python3 and git', live, async () => {
   const { dataDir, home, work, cleanup } = scene()
   const userKeychain = join(home, 'Library/Keychains')
   mkdirSync(userKeychain, { recursive: true })

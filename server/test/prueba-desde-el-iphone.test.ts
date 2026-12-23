@@ -7,10 +7,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * «Narrowing is free from anywhere; widening is hers to prove.» (the security judge of 10 Nov 2026)
+ * «Narrowing is free from anywhere; widening is hers to prove.»
  *
  * A paired phone's token alone (a stolen unlocked phone, a device that should not have been paired) must not widen
- * what Faro may do. For every route of the judge's table: refused from the phone without proof (and nothing
+ * what Faro may do. For every route that widens something: refused from the phone without proof (and nothing
  * changed), accepted with a correct Face ID proof where a proof applies, a proof for another body / route / nonce
  * refused, a reused nonce refused, the narrowing direction free, and the Mac app as it was.
  *

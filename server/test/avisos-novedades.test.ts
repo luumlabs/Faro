@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * News on a subject that has an open question goes into the question's card and may make it ring again (second round of
- * the «avisos» audit, 23 Nov). She hates noise: a ring is counted in the conversation whose news made it ring, never in
- * the question's, and news that a turn of hers wrote after reading outside content rings a question again at most once
- * an hour, as it did before each of her tasks had a day's count of its own. What a clean turn sends is its own call, as
- * before. Every test runs on a clock it moves itself. People and subjects invented.
+ * News on a subject that has an open question goes into the question's card and may make it ring again. She hates
+ * noise: a ring is counted in the conversation whose news made it ring, never in the question's, and news that a turn
+ * of hers wrote after reading outside content rings a question again at most once an hour, as it did before each of
+ * her tasks had a day's count of its own. What a clean turn sends is its own call, as before. Every test runs on a
+ * clock it moves itself. People and subjects invented.
  */
 
 process.env.FARO_SECRETS = 'file'

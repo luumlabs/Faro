@@ -32,23 +32,23 @@ const chartOf = (chart: unknown, locale?: string): Chart => {
 }
 const valuesOf = (ch: Chart) => (ch.type === 'bar' || ch.type === 'line' ? ch.series[0]!.values : [])
 
-// ── V2 · numbers ──────────────────────────────────────────────────────────────────────────────────────────
+// ── Numbers ───────────────────────────────────────────────────────────────────────────────────────────────
 
-test('V2: a lone dot with three digits is a thousands separator in Spanish (steps, the audit’s chart)', () => {
+test('a lone dot with three digits is a thousands separator in Spanish (steps)', () => {
   const ch = chartOf({ type: 'bar', title: 'Pasos por día', labels: ['L', 'M', 'X', 'J', 'V', 'S', 'D'], series: [{ name: 'Pasos', values: ['8.432', '5.120', '11.050', '7.300', '9.876', '12.000 pasos', '7.174'] }], target: { value: '10.000', label: 'Objetivo' } })
   assert.deepEqual(valuesOf(ch), [8432, 5120, 11050, 7300, 9876, 12000, 7174])
   assert.equal(ch.type === 'bar' && ch.target?.value, 10000)
 })
 
-test('V2: Spanish bank statements: signs, accounting brackets, trailing minus and the typographic minus', () => {
+test('Spanish bank statements: signs, accounting brackets, trailing minus and the typographic minus', () => {
   const wf = chartOf({ type: 'waterfall', title: 'Del sueldo al ahorro', format: 'currency', currency: 'EUR', steps: [{ label: 'Sueldo', value: '2.150,00 €' }, { label: 'Alquiler', value: '−950 €' }, { label: 'Compra', value: '–412,50 €' }, { label: 'Facturas', value: '(191,10)' }, { label: 'Ocio', value: '−0 €' }, { label: 'Ahorro', total: true }] })
   assert.deepEqual(wf.type === 'waterfall' && wf.steps.map((s) => s.value), [2150, -950, -412.5, -191.1, -0, 0])
-  // The sum the audit saw as 3.694,20 € is 596,40 €.
+  // The brackets and the minus after the figure take away: 596,40 €, not 3.694,20 €.
   assert.equal(wf.type === 'waterfall' && Math.round(wf.steps.filter((s) => !s.total).reduce((a, s) => a + s.value, 0) * 100) / 100, 596.4)
   for (const [raw, n] of [['84,35-', -84.35], ['-1.249,99', -1249.99], ['+2.150,00', 2150], ['(1.084,20 €)', -1084.2], ['€ -300', -300], ['-$300', -300]] as const) assert.equal(readNumberToken(raw)?.value, n, raw)
 })
 
-test('V2: one table column is one writer: «1.250» next to «1.250,40» is one thousand two hundred and fifty', () => {
+test('one table column is one writer: «1.250» next to «1.250,40» is one thousand two hundred and fifty', () => {
   const t = chartOf({ type: 'table', columns: ['Cargo', { label: 'Importe', format: 'currency', currency: 'EUR' }], rows: [['Seguro hogar', '1.084,20'], ['Taller', '1.250'], ['Dentista', '380'], ['Colegio', '1.674,20']], total: true })
   // (It asked for its total: the row that adds them up comes last.)
   assert.deepEqual(t.type === 'table' && t.rows.map((r) => r[1]), [1084.2, 1250, 380, 1674.2, 4388.4])
@@ -60,7 +60,7 @@ test('V2: one table column is one writer: «1.250» next to «1.250,40» is one 
   assert.deepEqual(t3.type === 'table' && t3.rows.map((r) => r.slice(1)), [[1084, 1.1], [1250, 1.25], [980, 1.4]])
 })
 
-test('V2: the longest table is read at once, however its amounts are written', () => {
+test('the longest table is read at once, however its amounts are written', () => {
   const rows = Array.from({ length: 500 }, (_, i) => Array.from({ length: 12 }, (_, j) => `1.${100 + ((i + j) % 900)},50 €`))
   const at = performance.now()
   const t = chartOf({ type: 'table', columns: rows[0]!.map((_, j) => ({ label: `c${j}`, format: 'currency', currency: 'EUR' })), rows })
@@ -69,7 +69,7 @@ test('V2: the longest table is read at once, however its amounts are written', (
   assert.ok(ms < 1000, `${ms} ms: nothing else is served meanwhile`)
 })
 
-test('V2: a statement pasted as text (her model writes «-1.084,20» and «01/10/2026» as strings) sorts and adds up', () => {
+test('a statement pasted as text (her model writes «-1.084,20» and «01/10/2026» as strings) sorts and adds up', () => {
   const r = readBoard({ charts: [{ type: 'table', columns: ['Fecha', 'Concepto', 'Importe', 'Categoría'], rows: [['01/10/2026', 'NÓMINA EMPRESA SL', '+2.150,00', 'Ingreso'], ['04/10/2026', 'MERCADONA', '-84,35', 'Súper'], ['09/10/2026', 'MERCADONA', '-102,80', 'Súper'], ['30/10/2026', 'SEGURO COCHE', '-1.084,20', 'Seguros']] }] })
   const t = r.value!.charts[0]!
   assert.ok(t.type === 'table')
@@ -81,7 +81,7 @@ test('V2: a statement pasted as text (her model writes «-1.084,20» and «01/10
   assert.deepEqual(ids.type === 'table' && ids.rows[1], ['Barcelona', '08001', '2025', '611 222 333'])
 })
 
-test('V2: scale words and units', () => {
+test('scale words and units', () => {
   for (const [raw, n] of [['1.2k', 1200], ['5 mil', 5000], ['1.5M', 1_500_000], ['2,5 millones', 2_500_000], ['3 450', 3450], ['1 234,5', 1234.5], ['12 %', 12], ['85 m2', 85], ['120 m²', 120], ['10 MB', 10], ['12 kg', 12], ['5 MXN', 5]] as const) {
     const t = readNumberToken(raw)
     assert.equal(t?.value ?? t?.es, n, raw)
@@ -89,7 +89,7 @@ test('V2: scale words and units', () => {
   for (const raw of ['2026-10-03', '3/4', 'Semana 1', '1.250 € / 3 meses', 'mucho']) assert.equal(readNumberToken(raw), undefined, raw)
 })
 
-test('V2: what stays ambiguous is refused with how to write it, never drawn wrong', () => {
+test('what stays ambiguous is refused with how to write it, never drawn wrong', () => {
   const r = readBoard({ charts: [{ type: 'bar', labels: ['a', 'b'], series: [{ name: 'x', values: ['1,250', '2,300'] }] }] })
   assert.equal(r.value, undefined)
   const e = errors(r.issues)[0]!
@@ -103,9 +103,9 @@ test('V2: what stays ambiguous is refused with how to write it, never drawn wron
   assert.deepEqual(valuesOf(chartOf({ type: 'bar', labels: ['a', 'b'], series: [{ name: 'kg', values: ['0.125', '2.250'] }] })), [0.125, 2.25])
 })
 
-// ── V4 · percent shares written as fractions ─────────────────────────────────────────────────────────────
+// ── Percent shares written as fractions ──────────────────────────────────────────────────────────────────
 
-test('V4: shares that add up to 1 are drawn as percentages, and the model is told', () => {
+test('shares that add up to 1 are drawn as percentages, and the model is told', () => {
   const r = readBoard({ charts: [{ type: 'donut', format: 'percent', slices: [{ label: 'Fijos', value: 0.6 }, { label: 'Variables', value: 0.3 }, { label: 'Ahorro', value: 0.1 }] }, { type: 'bar', format: 'percent', labels: ['a', 'b'], series: [{ name: 's', values: [0.25, 0.75] }] }, { type: 'table', columns: ['Partida', { label: 'Peso', format: 'percent' }], rows: [['a', 0.56], ['b', 0.44]] }] })
   const [donut, bar, table] = r.value!.charts
   assert.deepEqual(donut!.type === 'donut' && donut.slices.map((s) => s.value), [60, 30, 10])
@@ -116,7 +116,7 @@ test('V4: shares that add up to 1 are drawn as percentages, and the model is tol
   assert.deepEqual(valuesOf(chartOf({ type: 'bar', format: 'percent', labels: ['a', 'b'], series: [{ name: 's', values: [0.3, 0.5] }] })), [0.3, 0.5])
 })
 
-// ── V1, V5, V6 · choice slides and their questions ───────────────────────────────────────────────────────
+// ── Choice slides and their questions ────────────────────────────────────────────────────────────────────
 
 type Reply = { content?: string; toolCalls?: { id: string; name: string; arguments: string }[] }
 const script: Reply[] = []
@@ -236,9 +236,9 @@ test('a late choice from a missing conversation does not create a question in Ma
   assert.equal(A.listAsks(app.db, 'all').length, 0)
 })
 
-test('V1: with a question whose recommended option is not first, a tap on «Sevilla» answers «Sevilla»', async () => {
+test('with a question whose recommended option is not first, a tap on «Sevilla» answers «Sevilla»', async () => {
   const { app, agent, c, tool, ctx, cleanup } = setup()
-  // The audit's case: recommended 2 → the question stores o1=Sevilla, o2=Lisboa; the slide was written in the original order.
+  // Recommended 2 → the question stores o1=Sevilla, o2=Lisboa; the slide was written in the original order.
   const ask = A.createAsk(app, { agentId: agent.id, originConversationId: c.id, conversationId: c.id, question: '¿Adónde vamos en mayo?', options: cities, recommended: 2, tainted: false, origin: 'chat', foreground: true }).ask
   const r = await tool.run(trip({ ask: ask.id, options: [{ label: 'Lisboa', detail: 'Vuelo directo' }, { label: 'Sevilla', detail: 'AVE barato', recommended: true }, { label: 'Oporto' }] }), ctx)
   const slide = choiceOf(r.visual)
@@ -249,7 +249,7 @@ test('V1: with a question whose recommended option is not first, a tap on «Sevi
   await cleanup()
 })
 
-test('V1: paraphrased or extra options on the slide become the question’s own, and the model is told', async () => {
+test('paraphrased or extra options on the slide become the question’s own, and the model is told', async () => {
   const { app, agent, c, tool, ctx, cleanup } = setup()
   const ask = A.createAsk(app, { agentId: agent.id, originConversationId: c.id, conversationId: c.id, question: '¿Adónde vamos en mayo?', options: cities, tainted: false, origin: 'chat', foreground: true }).ask
   const r = await tool.run(trip({ ask: ask.id, options: ['Ir a Lisboa', 'Sevilla', 'Oporto', 'Ninguna'] }), ctx)
@@ -258,7 +258,7 @@ test('V1: paraphrased or extra options on the slide become the question’s own,
   await cleanup()
 })
 
-test('V1: one call: «entonces» on each option makes the question; the plan never reaches the app; the tap answers it', async () => {
+test('one call: «entonces» on each option makes the question; the plan never reaches the app; the tap answers it', async () => {
   const { app, c, tool, ctx, cleanup } = setup()
   const order = app.conversations.add(c.id, { role: 'user', source: 'iphone', content: 'Ayúdame a elegir destino.' })
   const r = await tool.run(trip({ subtitle: '4 días, 900 € para dos', options: [{ label: 'Lisboa', detail: 'Vuelo directo', entonces: 'Busco vuelo directo y hotel en Lisboa' }, { label: 'Sevilla', recommended: true, entonces: 'Busco AVE y hotel en Sevilla' }, { label: 'Oporto', entonces: 'Busco vuelo y hotel en Oporto' }] }), { ...ctx, humanMessageId: order.id })
@@ -278,7 +278,7 @@ test('V1: one call: «entonces» on each option makes the question; the plan nev
   await cleanup()
 })
 
-test('V1: a question of another agent, a closed one, a half-written slide or a long label refuse the deck and make nothing', async () => {
+test('a question of another agent, a closed one, a half-written slide or a long label refuse the deck and make nothing', async () => {
   const { app, agent, c, tool, ctx, cleanup } = setup()
   const other = app.agents.create({ template: 'mac', provider: 'fake-choice', model: 'm' })
   const theirs = A.createAsk(app, { agentId: other.id, originConversationId: c.id, conversationId: c.id, question: '¿Ordeno el escritorio?', options: [{ etiqueta: 'Sí', entonces: 'Ordeno' }, { etiqueta: 'No', entonces: 'Nada' }], tainted: false, origin: 'chat', foreground: true }).ask
@@ -298,7 +298,7 @@ test('V1: a question of another agent, a closed one, a half-written slide or a l
   await cleanup()
 })
 
-test('V5: options without a question are only shown, and the model hears that a tap will not reach it', async () => {
+test('options without a question are only shown, and the model hears that a tap will not reach it', async () => {
   const { app, tool, ctx, cleanup } = setup()
   const r = await tool.run(trip({ title: 'Votación: ¿cómo pagamos el ascensor?', options: ['A · Derrama', 'B · Cuotas', 'C · Préstamo'] }), ctx)
   const slide = choiceOf(r.visual)
@@ -308,7 +308,7 @@ test('V5: options without a question are only shown, and the model hears that a 
   await cleanup()
 })
 
-test('V6: a deck served again carries what she chose, after the question left the live list', async () => {
+test('a deck served again carries what she chose, after the question left the live list', async () => {
   const { app, c, tool, ctx, cleanup } = setup()
   const r = await tool.run(trip({ options: cities.map((o) => ({ label: o.etiqueta, entonces: o.entonces })) }), ctx)
   app.conversations.add(c.id, { role: 'tool', content: r.content, toolCallId: 't', toolName: 'show_slides', source: 'tool', meta: { visual: r.visual } })
@@ -323,23 +323,23 @@ test('V6: a deck served again carries what she chose, after the question left th
   await cleanup()
 })
 
-test('V7: the tool itself teaches when a deck ends in her decision, and when it is only a vote (the prompt does not repeat it)', async () => {
+test('the tool itself teaches when a deck ends in her decision, and when it is only a vote (the prompt does not repeat it)', async () => {
   const { app, agent, cleanup } = setup()
   const desc = toolsFor(app, agent).find((t) => t.name === 'show_slides')!.description
   assert.match(desc, /choice: una decisión suya, para tocar ahí mismo/)
   assert.match(desc, /Con entonces, Faro crea la pregunta \(no llames también a ask_person\)/)
   assert.match(desc, /Sin entonces, las opciones solo se muestran/)
   assert.doesNotMatch(systemPrompt(app, agent, toolsFor(app, agent), ''), /choice (con|sin) "entonces"/)
-  // What the model is told after showing a deck never promises a PDF (there is no PDF button on the iPhone: V10).
+  // What the model is told after showing a deck never promises a PDF (there is no PDF button on the iPhone).
   const c = app.conversations.create(agent.id)
   const r = await toolsFor(app, agent).find((t) => t.name === 'show_slides')!.run({ title: 'x', slides: [{ layout: 'title', title: 'x' }, { layout: 'bullets', title: 'y', bullets: ['z'] }] }, { app, agent, conversationId: c.id, runId: 'r', signal: new AbortController().signal, depth: 0, tainted: false })
   assert.doesNotMatch(r.content, /PDF/)
   await cleanup()
 })
 
-// ── V8 · a slip in long JSON ─────────────────────────────────────────────────────────────────────────────
+// ── A slip in long JSON ─────────────────────────────────────────────────────────────────────────────
 
-test('V8: a trailing comma is forgiven; arithmetic in the JSON comes back with where and what to write', async () => {
+test('a trailing comma is forgiven; arithmetic in the JSON comes back with where and what to write', async () => {
   const { parseToolArgs } = await import('../src/tools/args.ts')
   // The live model's slip on a 5-slide deck: «], }».
   const ok = parseToolArgs('{"title":"Mayo","slides":[{"layout":"comparison","options":[{"name":"Sevilla","cons":["Calor", "Escala"], }, ], }]}')
@@ -353,9 +353,9 @@ test('V8: a trailing comma is forgiven; arithmetic in the JSON comes back with w
   assert.deepEqual(parseToolArgs(''), { args: {} })
 })
 
-// ── V11 · no piece is skipped without a look, and not every answer owes her a drawing ───────────────────────
+// ── No piece is skipped without a look, and not every answer owes her a drawing ─────────────────────────────
 
-test('V11: the prompt makes her consider the piece before writing the data, without making a drawing compulsory', async () => {
+test('the prompt makes her consider the piece before writing the data, without making a drawing compulsory', async () => {
   const { app, agent, cleanup } = setup()
   const prompt = systemPrompt(app, agent, toolsFor(app, agent), '')
   assert.match(prompt, /think whether a piece tells it better\. Not every answer owes her a drawing/)

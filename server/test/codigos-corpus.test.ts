@@ -4,10 +4,10 @@ import { codeFor, codeIsFrom, codesIn as codesFound, herCodeIn, herCodeStarts, i
 import { cpuNow } from './support/wait.ts'
 
 /*
- * Fixed corpora for the one-time codes Faro reads in her channels (server/src/tools/her-codes.ts), kept from the audit
- * of 23 Nov. Anyone can send her an SMS or a mail, and the server reads it on its one thread: reading stays linear. A
- * second code in a window or an inbox dump is hers too, and what stands beside a code (a date, an amount, an id, a
- * phone, a postcode) is not. Every code, sender and number here is invented.
+ * Fixed corpora for the one-time codes Faro reads in her channels (server/src/tools/her-codes.ts). Anyone can send
+ * her an SMS or a mail, and the server reads it on its one thread: reading stays linear. A second code in a window or
+ * an inbox dump is hers too, and what stands beside a code (a date, an amount, an id, a phone, a postcode) is not.
+ * Every code, sender and number here is invented.
  */
 
 const codesIn = (text: string) => [...codesFound(text).keys()]
@@ -92,7 +92,7 @@ test('every reading of her codes is linear: 100,000 characters of one shape (dig
     }
   }
   assert.deepEqual(slow, [])
-  // A real SMS and a real mail, and the shapes the audit found: milliseconds.
+  // A real SMS and a real mail, and the shapes that take longest: milliseconds.
   const sms = ('BANCO: tu código de pago es 482913. Movimientos: ' + '3 € '.repeat(400)).trim()
   const mail = 'Tu código de verificación es 482913\n' + '12/03/2026 COMPRA ACME 49,99 € Ref 55120934 código 4829\n'.repeat(400)
   assert.ok(ms(() => codesIn(sms)) < 1000 && ms(() => codesIn(mail)) < 1000)
@@ -192,8 +192,8 @@ const BESIDE: [string, string[]][] = [
   ['Soporte: 900 123 456', ['900123456']], ['Tarjeta **** 4821', ['4821']], ['Card ending 4821', ['4821']], ['Cuenta ES12 3456 7890 1234 5678 9012', ['3456', '7890', '1234', '5678', '9012']],
   ['Versión 2026.3.12', ['2026']], ['Desde Madrid, 28001', ['28001']], ['ACME Inc. © 2026', ['2026']], ['Sala 2048, planta 3', ['2048']],
   ['Vuelo IB3456 del 12/03', ['IB3456']], ['Reserva ABC123', ['ABC123']],
-  // Each said as the audit did not: an order's number after its verb and an article or a colon, a card's end with a
-  // colon or without «en», a postcode before its city or after it without a comma, a room.
+  // Said in other ways: an order's number after its verb and an article or a colon, a card's end with a colon or
+  // without «en», a postcode before its city or after it without a comma, a room.
   ['Tu número de pedido es el 55120934', ['55120934']], ['Your order number is: 55120934', ['55120934']], ['Card ending: 4821', ['4821']],
   ['Tarjeta acabada 4821', ['4821']], ['Tarjeta terminada 4821', ['4821']], ['Envío a C/ Inventada 5, 28013 Madrid', ['28013']], ['Desde Madrid 28001', ['28001']],
   ['Habitación 1203', ['1203']], ['Room 1203', ['1203']],

@@ -1,6 +1,6 @@
 /*
  * A conversation read again from the Mac, reconciled with what this screen already holds (pure: the store uses it,
- * ui/test/messages-merge.test.ts states its rules). A reload is never a plain replacement (audit of 10 Nov 2026, M8):
+ * ui/test/messages-merge.test.ts states its rules). A reload is never a plain replacement:
  *
  *  - What the server returned is the truth for everything stored up to the moment it was read: a message it no
  *    longer has is gone here too.

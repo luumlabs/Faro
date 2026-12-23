@@ -8,8 +8,8 @@ import { clampText } from '../src/components/approval-model.ts'
 import { AGENT, exchange, openChat } from './support/chat-page.ts'
 
 /*
- * What the judge of 10 Nov 2026 asked to pin about the new permission and question cards (ui/src/ui): what she sees
- * is what she approves, the decision sent is the one she chose, and keys never answer for her.
+ * The permission and question cards (ui/src/ui): what she sees is what she approves, the decision sent is the one she
+ * chose, and keys never answer for her.
  */
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8')

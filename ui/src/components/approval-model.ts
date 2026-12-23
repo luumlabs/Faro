@@ -3,7 +3,7 @@
  * be tested as they are (ui/test/approval-card.test.ts) and carried to another interface. ApprovalCard.tsx only
  * draws what this file returns.
  *
- * The rules (audit of 10 Nov 2026, A4 · A5 · M4):
+ * The rules:
  *  - No row is ever dropped because its words also appear in the title: a model writes the title's subject, so «CC»
  *    could hide behind it. Only what the money header already shows (the figure, the store, the site) is not repeated.
  *  - Who a message goes to, its subject and its words, and what a command is, where it runs and whether it has

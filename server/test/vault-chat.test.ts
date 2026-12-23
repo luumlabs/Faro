@@ -36,7 +36,7 @@ function fixture(t: any) {
 test('natural credential intent never persists a draft, even if local parsing needs the private form', () => {
   // An order that names nothing to keep carries no secret: it reaches Faro, which opens the private form for it.
   for (const text of ['Añade login.bank.example a mi contraseña Mail', 'Añade estas credenciales al Cofre', 'Guarda la contraseña de shop.example en el Cofre']) assert.equal(isVaultSecretText(text), false, text)
-  // D7: a new name for a password («a Tienda») could be its value: the last gate holds it, and one tap sends it as written.
+  // A new name for a password («a Tienda») could be its value: the last gate holds it, and one tap sends it as written.
   assert.equal(isVaultSecretText('Renombra mi contraseña de shop.example a Tienda'), true)
   const data = new Map<string, string>()
   const storage = { get length() { return data.size }, getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k), key: (i: number) => [...data.keys()][i] ?? null }

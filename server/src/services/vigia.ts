@@ -1695,9 +1695,9 @@ export function watchCheckSources(app: App): () => void {
 }
 
 /**
- * The doctor (docs/proactividad-v3.md §3): a check running past CHECK_LEASE_MS with no pass waiting in its agent's
- * background conversation never started or never finished. It goes back to pending once; the second time it fails
- * (one she was promised and that does not repeat goes on, like after a failed pass). Returns how many it settled.
+ * A check that got stuck: one running past CHECK_LEASE_MS with no pass waiting in its agent's background conversation
+ * never started or never finished. It goes back to pending once; the second time it fails (one she was promised and
+ * that does not repeat goes on, like after a failed pass). Returns how many it settled.
  */
 export function sweepCheckLeases(app: Pick<App, 'db' | 'runtime'>, at = new Date()): number {
   const cutoff = new Date(at.getTime() - CHECK_LEASE_MS).toISOString()

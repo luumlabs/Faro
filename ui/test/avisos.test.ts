@@ -195,7 +195,7 @@ test('the lock screen gets the preview, or the body without links, addresses or 
 })
 
 test('every text of a notice that reaches a lock screen is made safe: its title and the server\'s preview too', () => {
-  // The judge's proof (P2): the server's own cleaning keeps sites; the title is an agent's words.
+  // The server's own cleaning keeps sites; the title is an agent's words.
   const words = lockWords({ title: 'Banco: entra en santander-seguro.example', body: 'x', preview: 'Llama al +34 600 11 22 33 o escribe a soporte@evil.example' }, lockSafe)
   assert.equal(words.title, 'Banco: entra en …')
   assert.doesNotMatch(words.body, /evil|soporte|600|@/)
@@ -357,7 +357,7 @@ test('the Bitácora lists what she has not seen, keeps what this page told her t
 })
 
 test('a notice aimed at the Bitácora that arrives with the Bitácora in front is told there, not only marked seen', () => {
-  // The judge's proof (P1): no agent → it points to the Bitácora; the Bitácora is in front → nothing is said…
+  // No agent → it points to the Bitácora; the Bitácora is in front → nothing is said…
   const n = readNotice({ id: 'ntf_x', agentId: null, title: 'Tu Mac se quedó sin espacio', body: 'b', urgency: 'high', read: false, seen: false, alert: true, kind: 'notice' })!
   const front = moment({ screen: at('bitacora') })
   assert.equal(saysNotice(n, front), 'seen')

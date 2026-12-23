@@ -3,9 +3,8 @@ import assert from 'node:assert/strict'
 import { keepsAttr, linkText } from '../src/components/markdown.ts'
 
 /*
- * A link in an answer shows where it really goes (security review of the new interface, M2): its words and its
- * destination are chosen separately by whoever wrote the answer, and the old numbered-links list that showed each
- * real host is gone.
+ * A link in an answer shows where it really goes: its words and its destination are chosen separately by whoever wrote
+ * the answer.
  */
 
 test('words that are another site\'s address are replaced by the real host', () => {

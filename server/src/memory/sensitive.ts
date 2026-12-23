@@ -401,7 +401,7 @@ export function decideScope(input: ScopeInput): ScopeDecision {
   const its = (): ScopeDecision => ({ agentId: agent!.id, sensitive, category })
   if (!agent) return hers()
   // Something delicate is always hers, kept back by topic: never an agent's own, where nobody (not even that agent)
-  // could ever know it (A4). In a task it is not stored at all: memory_remember refuses it there.
+  // could ever know it. In a task it is not stored at all: memory_remember refuses it there.
   if (sensitive) return hers()
   if (input.onlyMe) return its()
   const hint = input.hint === 'todos' || input.hint === 'agente' ? input.hint : undefined
