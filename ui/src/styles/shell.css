@@ -162,13 +162,6 @@
 .place[aria-current='page'] {
   font-weight: 650;
 }
-.place[aria-current='page'] .place-art {
-  color: var(--ink);
-}
-.place[aria-current='page'],
-.place:hover {
-  color: var(--ink);
-}
 .place:hover .place-art {
   opacity: 0.9;
 }
@@ -202,8 +195,6 @@
   .place:focus-visible { outline-style: dashed; }
   :root .places {
     background: ButtonFace;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 }
 

@@ -44,7 +44,7 @@
 .pad-tabs button[aria-pressed=true] { background:var(--paper-raised);color:var(--ink);box-shadow:0 1px 4px #0001; }
 .pad-transcript { max-height:34dvh; overflow-y:auto; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
 .pad-question { margin:14px 0 12px auto; width:fit-content; max-width:86%; background:var(--paper);
-  border-radius:18px 18px 4px 18px; padding:12px; white-space:pre-wrap; }
+  border-radius:var(--r-m) var(--r-m) 4px var(--r-m); padding:12px; white-space:pre-wrap; }
 .pad-transcript small, .writing-items small { color:var(--ink-soft, var(--ink)); }
 .writing-items small { margin-inline-start:auto; }
 .pad-transcript .writing-answer { margin:6px 0; }

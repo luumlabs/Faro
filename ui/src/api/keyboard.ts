@@ -8,8 +8,8 @@
  *
  *   window.dispatchEvent(new CustomEvent('faro:keyboard', { detail: { h, d, curve } }))
  *
- * and this module keeps three values on :root for the stylesheets — `--kb` (px covered), `--kb-dur` (ms) and
- * `--kb-ease` (the keyboard's own curve) — plus `html.keyboard-open`.
+ * and this module keeps two values on :root for the stylesheets — `--kb` (px covered) and `--kb-ease` (the keyboard's
+ * own curve) — plus `html.keyboard-open`.
  *
  * The chat rides the keyboard without being laid out while it moves (`rideChats`): the thread's content and the
  * composer slide with `translate` on the keyboard's curve — the compositor's work, every frame of it — and the room
@@ -124,8 +124,7 @@ function move(h: number, ms: number, ease: string) {
   const prev = height
   height = h
   const root = document.documentElement
-  // Duration and curve first: a transition takes the timing of the style it lands in.
-  root.style.setProperty('--kb-dur', `${ms}ms`)
+  // The curve first: a transition takes the timing of the style it lands in.
   root.style.setProperty('--kb-ease', ease)
   root.style.setProperty('--kb', `${h}px`)
   root.classList.toggle('keyboard-open', h > 0)

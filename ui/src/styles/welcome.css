@@ -12,6 +12,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
+  /* What reads better wider than the column (a question, the ways to think) goes out this much on each side. */
+  --wl-out: clamp(-5rem, calc((28rem - 100vw) / 2), 0rem);
 }
 .wl::-webkit-scrollbar {
   display: none;
@@ -38,10 +40,6 @@
 /* La del paso anterior se va mientras llega la nueva. */
 .wl .wash.out {
   opacity: 0;
-}
-.wl {
-  /* What reads better wider than the column (a question, the ways to think) goes out this much on each side. */
-  --wl-out: clamp(-5rem, calc((28rem - 100vw) / 2), 0rem);
 }
 .wl-column {
   position: relative;

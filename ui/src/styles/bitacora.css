@@ -18,6 +18,8 @@
   gap: 8px 20px;
   padding-top: calc(var(--top) + clamp(1.15rem, 5vw, 3.75rem));
   padding-bottom: clamp(.7rem, 2.8vw, 1.6rem);
+  position: relative;
+  isolation: isolate;
 }
 .bt-mast-copy {
   min-width: 0;
@@ -169,10 +171,12 @@
   min-height: 44px;
   padding-block: 4px;
   font: 400 1.05em/1.35 var(--serif);
+  text-align: left;
   overflow-wrap: anywhere;
 }
 .bt-sum-open .chev {
   flex: none;
+  margin-left: 6px;
 }
 .bitacora :is(.bt-text-action, .bt-history-toggle, .coming-toggle):focus-visible {
   outline: 2px solid var(--ink);
@@ -212,7 +216,6 @@
 }
 .bitacora[data-phone-book] .bt-body { grid-template-columns: minmax(0, 1fr); }
 .bitacora[data-phone-book] .bt-body > :is(.bt-top, .bt-side) { grid-column: 1; }
-.bt-mast { position: relative; isolation: isolate; }
 /*
  * La costa de la Bitácora es una película pequeña (art/CoastFilm.tsx): la lámina a tinta, el oleaje, la hierba, la
  * gaviota y la luz del faro, pintados en su lienzo fotograma a fotograma. Este hueco dice dónde va la lámina (a su
@@ -446,7 +449,7 @@
 
 /*
  * Cada parte de la hoja tiene su aguada bajo el título: la de la luz es de lo que pide su mano (lo que le pregunta,
- * lo que falla); su día lleva la del mar, lo que le avisó la de la arena y lo que hizo la del rosa del faro.
+ * lo que falla); su día lleva la del mar y lo que le avisó la de la arena.
  */
 #bt-day,
 #bt-morrow {
@@ -456,10 +459,6 @@
 #bt-told {
   --bt-wash: var(--wash-sand);
   --bt-wash-strength: 0.95;
-}
-#bt-done {
-  --bt-wash: var(--wash-rose);
-  --bt-wash-strength: 0.7;
 }
 
 /* He hecho: frases, con la hora al margen (la misma columna de horas que «Hoy»). */
@@ -782,15 +781,6 @@ button.bt-hand-line:hover .bt-run-title {
   left: 0;
   width: 100%;
   top: calc(100% + 8px);
-}
-
-/* El titular del resumen de la mañana, cuando hay dónde leerlo entero. */
-.bt-sum-open {
-  text-align: left;
-}
-.bt-sum-open .chev {
-  margin-left: 6px;
-  vertical-align: -1px;
 }
 
 /*

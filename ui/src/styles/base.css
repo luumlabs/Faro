@@ -192,8 +192,6 @@ a {
   :root .aj-sheet,
   :root .sheet {
     background: var(--paper-raised);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
   :root .places::before {
     background: var(--paper-sunk);
@@ -202,8 +200,6 @@ a {
   :root .aj-layer,
   :root .sheet-layer,
   :root .sheet-veil {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 }
 

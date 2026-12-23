@@ -27,11 +27,11 @@ export function Says({ children }: { children: ReactNode }) {
   )
 }
 
-export function Section({ label, children, faint, bare }: { label: string; children: ReactNode; faint?: boolean; bare?: boolean }) {
+export function Section({ label, children, bare }: { label: string; children: ReactNode; bare?: boolean }) {
   const id = useId()
   // `bare`: the page's own title already says it; the name stays for who does not see.
   return (
-    <section className={`aj-section${faint ? ' faint' : ''}`} aria-labelledby={bare ? undefined : id} aria-label={bare ? label : undefined}>
+    <section className="aj-section" aria-labelledby={bare ? undefined : id} aria-label={bare ? label : undefined}>
       {bare ? null : (
         <h2 id={id} className="aj-label">
           {label}

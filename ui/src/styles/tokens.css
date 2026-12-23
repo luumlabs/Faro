@@ -22,7 +22,6 @@
   --beam: #444444;
   --beam-soft: rgb(0 0 0 / 0.08);
   --beam-ink: #343434;
-  --on-beam: #ffffff;
   --ink-soft: #454545;
   --ink-faint: #656565;
   --line: rgb(0 0 0 / 0.10);
@@ -61,9 +60,7 @@
   --lamp-ink: #444444;
   --lamp-soft: rgb(0 0 0 / 0.09);
   --ok: #404040;
-  --ok-soft: rgb(0 0 0 / 0.065);
   --warn: #272727;
-  --warn-soft: rgb(0 0 0 / 0.105);
 
   --serif: ui-serif, 'New York', 'Iowan Old Style', 'Palatino Linotype', 'Noto Serif', Georgia, serif;
   --sans: 'Inter', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
@@ -91,7 +88,6 @@
   --r-s: 12px;
   --r-m: 18px;
   --r-l: 26px;
-  --r-xl: 34px;
 
   /* Una hoja sobre otra: la sombra corta del papel. */
   --lift-1: 0 1px 1px rgb(var(--shade) / 0.04), 0 8px 22px -14px rgb(var(--shade) / 0.22);
@@ -99,11 +95,9 @@
   --lift-3: 0 2px 6px rgb(var(--shade) / 0.06), 0 34px 80px -30px rgb(var(--shade) / 0.46);
   /* El filo de una hoja: de día casi nada; de noche es lo que la separa del fondo. */
   --edge: inset 0 0 0 1px var(--line);
-  --edge-top: inset 0 1px 0 rgb(255 255 255 / 0.7);
   /* One opaque surface in each theme. Controls never filter the scrolling thread. */
   --instrument-rim: var(--edge);
   --instrument-secondary-ink: var(--ink-soft);
-  --instrument-focus: color-mix(in srgb, var(--lamp-ink) 68%, var(--line));
   --control-lens: var(--paper-raised);
   --control-lens-shadow: var(--edge), var(--lift-1);
 
@@ -141,7 +135,6 @@
   --beam: #c8c8c8;
   --beam-soft: rgb(255 255 255 / 0.12);
   --beam-ink: #dfdfdf;
-  --on-beam: #141414;
   --ink-soft: #bcbcbc;
   --ink-faint: #aaaaaa;
   --line: rgb(255 255 255 / 0.10);
@@ -172,14 +165,11 @@
   --lamp-ink: #dedede;
   --lamp-soft: rgb(255 255 255 / 0.105);
   --ok: #c4c4c4;
-  --ok-soft: rgb(255 255 255 / 0.095);
   --warn: #fafafa;
-  --warn-soft: rgb(255 255 255 / 0.14);
   --light-blend: screen;
   --lift-1: 0 1px 1px rgb(0 0 0 / 0.3), 0 10px 26px -14px rgb(0 0 0 / 0.6);
   --lift-2: 0 1px 2px rgb(0 0 0 / 0.34), 0 22px 50px -22px rgb(0 0 0 / 0.75);
   --lift-3: 0 2px 6px rgb(0 0 0 / 0.4), 0 40px 90px -30px rgb(0 0 0 / 0.85);
-  --edge-top: inset 0 1px 0 rgb(255 255 255 / 0.06);
   --instrument-secondary-ink: #c9c9c9;
 }
 

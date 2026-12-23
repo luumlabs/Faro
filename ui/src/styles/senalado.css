@@ -264,9 +264,9 @@
   display: inline-grid; place-items: center; border-radius: 50%;
   background: var(--line); color: var(--ink); font: 650 .68rem/1 var(--sans);
 }
-.source-panel { --source-size: 21px; }
 .source-layer { position: fixed; inset: 0; z-index: 80; }
 .source-panel {
+  --source-size: 21px;
   position: fixed; display: flex; flex-direction: column; box-sizing: border-box;
   overflow: hidden; border-radius: var(--r-m); background: var(--paper-raised); color: var(--ink);
   box-shadow: 0 0 0 1px var(--line), 0 14px 45px -14px rgb(var(--shade) / .48);

@@ -95,7 +95,7 @@
 .aj-column > .aj-section,
 .aj-column .aj-entry-group {
   background: var(--paper-raised);
-  border-radius: 18px;
+  border-radius: var(--r-m);
   padding: 14px 16px 6px;
 }
 .aj-column > .aj-section:has(> .health) { padding-bottom: 14px; }
@@ -240,7 +240,10 @@ button.aj-line:active {
   display: flex;
   align-items: baseline;
   gap: 12px;
+  padding: 6px 0;
+  font: var(--t-body);
   text-align: left;
+  overflow-wrap: anywhere;
   color: var(--ink-faint);
   transition: color var(--quick) var(--ease);
 }
@@ -577,11 +580,6 @@ button.aj-line:active {
 .aj-model-list::-webkit-scrollbar {
   display: none;
 }
-.aj-model {
-  padding: 6px 0;
-  font: var(--t-body);
-  overflow-wrap: anywhere;
-}
 .aj-model small {
   font: var(--t-small);
   color: var(--ink-faint);
@@ -751,10 +749,7 @@ button.aj-line:active {
   background: var(--ink);
 }
 
-/* Tus datos: al final y en tinta tenue. Borrar pide escribir la frase. */
-.aj-section.faint .aj-line {
-  color: var(--ink-soft);
-}
+/* Borrarlo todo pide escribir la frase. */
 .aj-erase {
   display: grid;
   gap: 12px;
@@ -784,8 +779,6 @@ button.aj-line:active {
     padding: 0;
     place-items: stretch;
     background: var(--paper-raised);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
     animation: none;
   }
   .aj-sheet {
@@ -796,8 +789,6 @@ button.aj-line:active {
     padding-right: var(--safe-right);
     border-radius: 0;
     background: var(--paper-raised);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
     box-shadow: none;
     animation: rise var(--quick) var(--ease-out) both;
   }
