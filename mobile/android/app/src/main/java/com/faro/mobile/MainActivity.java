@@ -6,6 +6,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override public void onCreate(Bundle state) {
         registerPlugin(FaroFilesPlugin.class);
+        registerPlugin(FaroScreenPlugin.class);
         registerPlugin(FaroSecurePlugin.class);
         registerPlugin(FaroTailscalePlugin.class);
         super.onCreate(state);

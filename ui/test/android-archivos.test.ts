@@ -24,6 +24,9 @@ const refusal = (o: { code: string; data?: Record<string, unknown> }) => Object.
 function phone(kind: 'android' | 'ios', answers: { picked?: string; refuse?: boolean; fail?: { code: string; data?: Record<string, unknown> }; busy?: boolean } = {}) {
   const calls: Call[] = []
   const parts: number[] = []
+  /** Whether the screen is kept on, as the app is asked for the file and as it is done with it. */
+  const lit: boolean[] = []
+  let on = 0
   const listening: ((e: { id: string; part: number }) => void)[] = []
   const files = {
     pick: async (o: Record<string, unknown>) => {
@@ -33,6 +36,7 @@ function phone(kind: 'android' | 'ios', answers: { picked?: string; refuse?: boo
     },
     download: async (o: { id: string }) => {
       calls.push(['download', plain(o)])
+      lit.push(on > 0)
       for (const hear of [...listening]) {
         for (const part of [0.5, 1]) {
           hear({ id: o.id, part })
@@ -48,7 +52,10 @@ function phone(kind: 'android' | 'ios', answers: { picked?: string; refuse?: boo
     forget: async (o: Record<string, unknown>) => void calls.push(['forget', plain(o)]),
     share: async (o: { id: string }) => {
       calls.push(['share', plain(o)])
+      lit.push(on > 0)
+      if (answers.fail) throw refusal(answers.fail)
       for (const hear of [...listening]) hear({ id: o.id, part: 1 })
+      lit.push(on > 0)
       return { completed: true }
     },
     addListener: async (_: string, hear: (e: { id: string; part: number }) => void) => {
@@ -66,11 +73,21 @@ function phone(kind: 'android' | 'ios', answers: { picked?: string; refuse?: boo
   }
   const dependencies: Record<string, unknown> = {
     '@capacitor/core': { Capacitor: { isNativePlatform: () => true, isPluginAvailable: (name: string) => name === 'FaroFiles', getPlatform: () => kind }, registerPlugin: () => files },
+    './screen-on.ts': {
+      keepScreenOn: () => {
+        on++
+        let held = true
+        return () => {
+          if (held) on--
+          held = false
+        }
+      },
+    },
   }
   const module = { exports: {} as Record<string, any> }
   const code = transformSync(read('../src/api/keep-file.ts'), { loader: 'ts', format: 'cjs' }).code
   runInNewContext(code, { module, exports: module.exports, btoa, require: (name: string) => dependencies[name] ?? assert.fail(`keep-file.ts imports ${name}`) })
-  return { keep: module.exports, client, calls, parts, listening, onProgress: (part: number) => void parts.push(part) }
+  return { keep: module.exports, client, calls, parts, lit, on: () => on, listening, onProgress: (part: number) => void parts.push(part) }
 }
 
 test('on Android a file is kept where the person picks: «save as» first, then the app fetches it straight there with the device’s token', async () => {
@@ -129,6 +146,20 @@ test('on Android a picture on screen is written where the person picks, its byte
   assert.deepEqual(p.calls[0], ['pick', { name: 'foto.png', mime: 'image/png' }])
   assert.equal(p.calls[1]![0], 'write')
   assert.deepEqual(new Uint8Array(Buffer.from(String(p.calls[1]![1].data), 'base64')), bytes)
+})
+
+test('the screen stays on while the file comes, and only then: not while the share sheet waits, nor after it failed', async () => {
+  const iphone = phone('ios')
+  await iphone.keep.keepNatively(() => iphone.client.fileRequest('/api/files/fil_1'), 'video.mp4', iphone.onProgress)
+  assert.deepEqual([iphone.lit, iphone.on()], [[true, false], 0])
+  const android = phone('android', { picked: 'sitio-8' })
+  await android.keep.keepNatively(() => android.client.fileRequest('/api/files/fil_1'), 'video.mp4', android.onProgress)
+  assert.deepEqual([android.lit, android.on()], [[true], 0])
+  for (const kind of ['ios', 'android'] as const) {
+    const cut = phone(kind, { picked: 'sitio-9', fail: { code: 'CUT' } })
+    await assert.rejects(() => cut.keep.keepNatively(() => cut.client.fileRequest('/api/files/fil_2'), 'video.mp4', cut.onProgress))
+    assert.deepEqual([cut.lit, cut.on()], [[true], 0], kind)
+  }
 })
 
 test('on the iPhone and the iPad keeping still opens the share sheet on the downloaded file', async () => {

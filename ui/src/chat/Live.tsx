@@ -6,6 +6,7 @@ import { keyboardHeight, onKeyboard, revealFocused } from '../api/keyboard.ts'
 import { useLink, type Link } from '../api/link.ts'
 import { browserPreview, closedByPage, refusedPage } from '../api/live-preview.ts'
 import { haptic, mobileLayout } from '../api/platform.ts'
+import { watching } from '../api/screen-on.ts'
 import { api, getState, useStore } from '../api/store.ts'
 import { visible } from '../components/approval-words.ts'
 import { computerSrc, FrameFence, liveStages, liveStagesWait, livePlace, liveRoom, liveSite, lowersKeyboard, NativeSession, ownSentence, pageMoved, RemoteInput, resetKeys, returnBrowser, stageFloor, takeBrowser, turnFloor, viewportSize, type FenceFrame, type InputScope, type LiveStages, type LiveSurface, type NativeEvent, type NativeView, type RemoteEvent, type TurnFloor } from '../components/chat/live.ts'
@@ -1427,6 +1428,7 @@ export const LiveView = memo(function LiveView({ conversationId, surface }: { co
     return () => ro.disconnect()
   }, [measure])
   const onPicture = useCallback((surface: LiveSurface, img: HTMLImageElement) => {
+    watching(img.src)
     const done = () => {
       // Decoded once its surface had left the box: back later, that surface waits for a picture of its own again.
       if (!img.isConnected) return

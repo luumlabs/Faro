@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
+import { keepScreenOn } from './screen-on.ts'
 
 /*
  * Keeping a file Faro handed over on the phone and the tablet (chat/Media.tsx useKeep), done by the app itself:
@@ -64,12 +65,19 @@ export const nativeKeep = () => Capacitor.isNativePlatform() && Capacitor.isPlug
 /** Keeping natively saves where the person picks (Android) instead of opening the share sheet (the iPhone and the iPad). */
 export const nativeSaves = () => nativeKeep() && Capacitor.getPlatform() === 'android'
 
-/** Hears how much of the download `id` has come (0–1) until the returned function is called. */
+/** Hears how much of the download `id` has come (0–1), with the screen on, until the returned function is called. */
 async function hear(id: string, onProgress: (part: number) => void): Promise<() => void> {
+  const free = keepScreenOn()
   const heard = await FaroFiles.addListener('progress', (e) => {
-    if (e?.id === id && Number.isFinite(e.part)) onProgress(Math.min(1, Math.max(0, e.part)))
+    if (e?.id !== id || !Number.isFinite(e.part)) return
+    onProgress(Math.min(1, Math.max(0, e.part)))
+    // All here: the iPhone's share sheet may stay open as long as she likes, and the screen may go out over it.
+    if (e.part >= 1) free()
   })
-  return () => void heard.remove()
+  return () => {
+    free()
+    void heard.remove()
+  }
 }
 
 /**
