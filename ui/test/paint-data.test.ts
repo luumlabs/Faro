@@ -8,9 +8,9 @@ import { HAND, paints, paintShape, PAINTS } from '../src/art/paint-data.ts'
 import { arcPath, areaPath, bands, barPath, sectorPath } from '../src/components/chat/visual/geometry.ts'
 
 /*
- * Washes for the shapes of data (docs/visual/critica.md §3.1, §2.1): the hand of the small drawings, at pixel scale
- * and without filters, for bars, slices, areas and the calendar's blots. Deterministic, so what the iPhone paints
- * is what is proved here; and draw(), which paints every mark of the app today, does not change by a single byte.
+ * Washes for the shapes of data: the hand of the small drawings, at pixel scale and without filters, for bars,
+ * slices, areas and the calendar's blots. Deterministic, so what the iPhone paints is what is proved here; and
+ * draw(), which paints every mark of the app today, does not change by a single byte.
  */
 
 /** The points of a path written by the hand (M, L and Q, absolute): every pair of numbers. */

@@ -5,10 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * docs/profundidad/05-visuales-actualizaciones.md, the visuals' findings:
- *   V1 a tap on a choice slide answers exactly the option it shows · V2 numbers written the Spanish way ·
- *   V3 slides that do not fit are refused with what to move · V4 percent shares written as fractions ·
- *   V5 a choice slide without a question says so · V6 what she chose stays on the slide · V7 the prompt teaches it.
+ * Visuals in depth: a tap on a choice slide answers exactly the option it shows, numbers written the Spanish way,
+ * slides that do not fit are refused with what to move, percent shares written as fractions, a choice slide without a
+ * question says so, what she chose stays on the slide, and the prompt teaches it.
  */
 
 process.env.FARO_SECRETS = 'file'

@@ -51,7 +51,7 @@ function parseSchedule(a: { when?: string; every_minutes?: number; daily_at?: st
   throw new ToolError('Indica when, every_minutes o daily_at')
 }
 
-/** What every routine an agent schedules is told (docs/proactividad-v2.md §5); services/routine-receipt.ts keeps the text. */
+/** What every routine an agent schedules is told; services/routine-receipt.ts keeps the text. */
 export { MATERIAL_CHANGE }
 
 const DAY_NAMES = ['', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados', 'domingos']

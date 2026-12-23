@@ -31,10 +31,9 @@ import { formatTaskProgressIndex } from '../../../shared/task-progress.ts'
  * "Dreaming". When a conversation goes quiet, a background pass reads what is new and turns it into memory:
  * facts that carry the person's own words as evidence, what the two have in hand and how it stands
  * (memory/matters.ts), lessons for the agent's notebook, and proactive follow-ups. Proactivity follows DeepSeek's dsh-superagent
- * design (services/proactivity.ts, docs/jueces/16): a follow-up needs a rule the person keeps and her literal
- * words; in observe mode it is a question for her (DeepSeek's observe only records), in auto it is scheduled and
- * checked again before it runs. Pending follow-ups are shown to the next reflections, which drop or move them
- * when she says the plan changed.
+ * design (services/proactivity.ts): a follow-up needs a rule the person keeps and her literal words; in observe mode
+ * it is a question for her (DeepSeek's observe only records), in auto it is scheduled and checked again before it
+ * runs. Pending follow-ups are shown to the next reflections, which drop or move them when she says the plan changed.
  *
  * Safety: only the person's own words become facts about them. Agents are labelled by name (a delegating
  * agent is never "PERSONA"); a conversation that read untrusted content can only add facts quoted from the
@@ -798,8 +797,8 @@ export class Reflection {
       learned += applied.n
       learnedIds.push(...applied.ids)
       for (const x of applied.sensitive) sensitiveLearned.add(x)
-      // A preference or instruction for this agent's own work is a lesson for one of its skills too
-      // (docs/profundidad/01-habilidades.md H3 d): the conversation owes a skill review, if none read this far yet.
+      // A preference or instruction for this agent's own work is a lesson for one of its skills too:
+      // the conversation owes a skill review, if none read this far yet.
       if (plan.facts.some((f) => f.op === 'add' && f.hint === 'agente' && ['preference', 'instruction'].includes(f.input.kind ?? ''))) app.skills.lessonFound(conversationId, chunk.toSeq)
       const notInHand = hands.keep(out?.matters, plan.retracted)
       // The person may have paused or changed proactivity while the model was answering.
@@ -857,8 +856,8 @@ export class Reflection {
     let n = 0
     const ids: string[] = []
     const sensitive: string[] = []
-    // A preference lives in one place (docs/hermes/04-diseno.md §3.6): what a skill of this agent already says stays
-    // in the skill, not in the notebook nor as this agent's own fact.
+    // A preference lives in one place: what a skill of this agent already says stays in the skill, not in the
+    // notebook nor as this agent's own fact.
     const covered = (text: string) => !!app.skills.covers(agent.id, text)
     // Changed since the model read it (she corrected it in Memoria while it answered): what is there now stays.
     const changed = (read?: Memory) => {
@@ -909,7 +908,7 @@ export class Reflection {
       for (const note of plan.notes) {
         const t = terms(note)
         // A preference lives in one place: what memory already keeps for this agent is not copied into the notebook
-        // too (docs/profundidad/03 B4, E14 «sé breve»).
+        // too.
         if (known.some((k) => containedIn(t, k) >= 0.8) || covered(note) || inMemory(note) || app.memory.tombstoned(note)) continue
         const line = `- ${note}`
         if (!lines.some((l) => l.trim() === line)) lines.push(line)

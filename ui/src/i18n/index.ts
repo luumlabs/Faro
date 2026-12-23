@@ -1,7 +1,7 @@
 /*
- * The interface's languages (docs/auditoria-ui/06-idiomas.md). One language per Faro, chosen in Ajustes › Tú ›
- * Idioma and kept by the server (`ui.language`); the language is fixed before any screen module runs, so tables
- * written at import time read it too, and a change reloads the window (with a fade, keeping the place).
+ * The interface's languages. One language per Faro, chosen in Ajustes › Tú › Idioma and kept by the server
+ * (`ui.language`); the language is fixed before any screen module runs, so tables written at import time read it too,
+ * and a change reloads the window (with a fade, keeping the place).
  *
  * Before the server answers (welcome, pairing the iPhone, the first frame): the language last seen, then this
  * Mac's languages (the desktop bridge), then the browser's, then Spanish.

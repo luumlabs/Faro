@@ -8,11 +8,10 @@ import { contextBlock, systemPrompt } from '../src/agents/prompt.ts'
 import type { Tool } from '../src/tools/types.ts'
 
 /*
- * Fewer steps for the same web task (docs/auditoria-ui/05 A3, A5, M7, M8, M9). Most page readings came right after an
- * action, because actions only said «Ahora en: …»; batches failed for an `efecto` the schema never showed; handoffs
- * held a run for minutes and then sent her a second «Te toca». Now every action returns what
- * changed (or says nothing did), the schemas declare every field, the guide is short and explicit, and a handoff ends
- * the turn after a short wait, once.
+ * Fewer steps for the same web task. Most page readings came right after an action, because actions only said «Ahora
+ * en: …»; batches failed for an `efecto` the schema never showed; handoffs held a run for minutes and then sent her a
+ * second «Te toca». Now every action returns what changed (or says nothing did), the schemas declare every field, the
+ * guide is short and explicit, and a handoff ends the turn after a short wait, once.
  */
 
 const tool = (name: string) => browserTools.find((t) => t.name === name) as Tool<any>

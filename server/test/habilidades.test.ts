@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Habilidades (docs/hermes/04-diseno.md §13.2): the store and skill_manage, the guards, the tools and the gate, the
- * prompt and its snapshot, the notebook's border, and the automatic review — when it runs, what it sees, what stops
- * it, and that it never asks, notifies or leaves a trace in the conversation. A scriptable fake provider tells the
- * agent's turns, the review (purpose 'skills' + «pon al día tu biblioteca de habilidades») and reflection apart.
+ * Habilidades: the store and skill_manage, the guards, the tools and the gate, the prompt and its snapshot, the
+ * notebook's border, and the automatic review — when it runs, what it sees, what stops it, and that it never asks,
+ * notifies or leaves a trace in the conversation. A scriptable fake provider tells the agent's turns, the review
+ * (purpose 'skills' + «pon al día tu biblioteca de habilidades») and reflection apart.
  */
 
 process.env.FARO_SECRETS = 'file'

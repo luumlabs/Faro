@@ -19,7 +19,7 @@ import { recordAuthenticatedAskDecision, verifiedAskDecision } from './ask-decis
 import { questionOrder } from '../tools/request-scope.ts'
 
 /*
- * Triage (docs/proactividad-v2.md §3–4, §6; docs/profundidad/02-proactividad.md), enforced here whatever the model says:
+ * Triage, enforced here whatever the model says:
  *
  *  - notify_user has a level: silencio (only the Bitácora), resumen (the inbox without a sound, then the next
  *    digest; the default), ahora (rings), preguntar (ask_person). «ahora» is the agent's call, for whatever reason it
@@ -91,7 +91,7 @@ const clip = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s
 
 export type AttentionApp = Pick<App, 'db' | 'notifications' | 'activity' | 'host'>
 
-// ── What weighs, read in code (docs/profundidad: her 3 a.m. security mail) ──────────────────────────────
+// ── What weighs, read in code ──────────────────────────────
 //
 // Security and money lead the digest and outlive the night whatever level or reason the model gave: an ask without
 // por_que_ahora about «un intento de entrar en tu cuenta» is still security. Read from the words of the subject,
@@ -353,7 +353,7 @@ export function deliverNotice(
     deterministic?: boolean
     /** Until when ringing is still worth it (ISO). */
     until?: unknown
-    /** Durable identity of the fact this notice is about (docs/proactividad-v3.md §4): retries keep one notice. */
+    /** Durable identity of the fact this notice is about: retries keep one notice. */
     fact?: string
     /** The iPhone's scheduled stand-in for the reminder this run is (services/notices.ts reminderStandIn). */
     standIn?: string
@@ -1429,10 +1429,10 @@ function stopRetry(db: Db, notificationId: string, done: string) {
 }
 
 /**
- * What wanted to ring and was held gets its moment (docs/profundidad A2): out of her quiet hours, a held «ahora» rings
- * (one per beat; one a turn that read outside content wrote, once its hour passed); what the day's count held goes
- * into a free catch-up digest («Lo que te esperaba») at her next presence or, as a net, three hours later. A notice
- * whose deadline passed stops trying (it stays in the inbox for the next digest).
+ * What wanted to ring and was held gets its moment: out of her quiet hours, a held «ahora» rings (one per beat; one a
+ * turn that read outside content wrote, once its hour passed); what the day's count held goes into a free catch-up
+ * digest («Lo que te esperaba») at her next presence or, as a net, three hours later. A notice whose deadline passed
+ * stops trying (it stays in the inbox for the next digest).
  */
 export function redeliverHeld(app: AttentionApp & Pick<App, 'agents'>, at = new Date()): { rang: string[]; digest: Notification | null } {
   const out = { rang: [] as string[], digest: null as Notification | null }
@@ -1667,9 +1667,9 @@ const STILL_MISSING = /\b(sigue sin|siguen sin|no ha (llegado|contestado|respond
 const sentencesOf = (text: string) => text.split(/(?<=[.!?…;])\s+|\n+/).map((s) => s.trim()).filter(Boolean)
 
 /**
- * Whether the brief's line (title and body) contradicts what waited all night (docs/profundidad: «Sin correos
- * importantes» above a security alert; «el hotel sigue sin confirmar» after its confirmation arrived and a night
- * check told her). Returns what is wrong, in words the agent can fix, and the sentences to drop; null when it holds.
+ * Whether the brief's line (title and body) contradicts what waited all night («Sin correos importantes» above a
+ * security alert; «el hotel sigue sin confirmar» after its confirmation arrived and a night check told her). Returns
+ * what is wrong, in words the agent can fix, and the sentences to drop; null when it holds.
  */
 export function briefConflict(db: Db, title: string, body: string, at = new Date()): { why: string; drop: string[] } | null {
   const { notices, asks } = pendingDigest(db, at)

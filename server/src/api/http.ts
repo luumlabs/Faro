@@ -328,7 +328,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     return { ok: true }
   })
 
-  // ── Proactivity v2 (docs/proactividad-v2.md, «Contrato de la API (final)») ──
+  // ── What Faro does on its own ──
   // A heartbeat: the app came to the front or is in use. Who it is comes from the token.
   on('POST', '/api/presence', ({ body, who }) => {
     const { ok, quiet, wake } = notePresence(app, { device: who.kind === 'desktop' ? 'mac' : who.deviceId, at: body.at, reason: body.reason })
@@ -342,7 +342,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   })
   on('GET', '/api/rhythm', () => rhythmView(app.db))
   // A check carries what it follows (source), what would end it (doneWhen), how many times it ran, what it told and
-  // whether it is stuck/improductive (docs/proactividad-v3.md §1, §3). Additive fields: old clients ignore them.
+  // whether it is stuck/improductive. Additive fields: old clients ignore them.
   on('GET', '/api/checks', ({ query }) => listChecks(app, { all: query.get('all') === '1' }))
   // Removing a check also stops a pass already looking at it (deleteCheck).
   on('DELETE', '/api/checks/:id', ({ params }) => {

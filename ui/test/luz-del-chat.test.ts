@@ -20,9 +20,9 @@ import es from '../src/i18n/es/index.ts'
 import { html, load } from './support/render.ts'
 
 /*
- * V1 · La luz en el chat (docs/visual/critica.md §11.3, diseno-visuales.md §1–§2.8): where the light falls in each
- * chart of the chat, what the ficha and the live region say for a category, two picked and a stretch, the sentence a
- * screen reader hears for the whole chart, and the numbers that sort and copy. Invented figures only.
+ * La luz en el chat: where the light falls in each chart of the chat, what the ficha and the live region say for a
+ * category, two picked and a stretch, the sentence a screen reader hears for the whole chart, and the numbers that
+ * sort and copy. Invented figures only.
  */
 
 type C<T extends Chart['type']> = Extract<Chart, { type: T }>

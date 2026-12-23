@@ -85,7 +85,7 @@ const NOTICE_KINDS: readonly NoticeKind[] = ['notice', 'brief', 'reply', 'connec
 /** Kinds that alert without spending the budget: the person asked for them, or must act for Faro to go on. */
 const FREE_KINDS = new Set<NoticeKind>(['brief', 'reply', 'connector', 'digest'])
 
-/** Triage level a notice was delivered at (docs/proactividad-v2.md §3): it rang, or it waits for the next digest. */
+/** Triage level a notice was delivered at: it rang, or it waits for the next digest. */
 export type NoticeLevel = 'ahora' | 'resumen'
 
 /** A question's buttons on a notice: tapping one answers it (POST /api/asks/:id/answer { option }). */
@@ -620,8 +620,8 @@ export interface Task {
 }
 
 /**
- * Why a proactive task exists, fixed when reflection proposed it (after DeepSeek's dsh-superagent Mandate,
- * docs/jueces/16): the mode and rules it was judged under, the person's literal words and where they were said.
+ * Why a proactive task exists, fixed when reflection proposed it (after DeepSeek's dsh-superagent Mandate): the mode
+ * and rules it was judged under, the person's literal words and where they were said.
  */
 export interface ProactiveMandate {
   /** 'auto' scheduled it on its own; 'observe' asked the person first. */

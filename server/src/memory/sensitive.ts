@@ -96,9 +96,9 @@ const TOPICS_EN: [SensitiveCategory, RegExp][] = [
 ]
 
 /**
- * Everyday phrases that carry a cue word and say nothing delicate (docs/profundidad/01-habilidades.md H2): «sin
- * embargo», «a mi juicio», «Patrimonio de la Humanidad», «separación entre columnas», «pastillas para el
- * lavavajillas», «el tren está detenido». They are taken out of the plain text before the topics are matched.
+ * Everyday phrases that carry a cue word and say nothing delicate: «sin embargo», «a mi juicio», «Patrimonio de la
+ * Humanidad», «separación entre columnas», «pastillas para el lavavajillas», «el tren está detenido». They are taken
+ * out of the plain text before the topics are matched.
  */
 const BENIGN: RegExp[] = [
   /\b(?:prest(?:o|aron|a|an) (?:\d+|un|el|los)|prestamos? de(?: \d+)?) (?:libros?|ejemplares?|ebooks?|revistas?)\b/g,
@@ -262,8 +262,8 @@ export function actionable(text: string): boolean {
 }
 
 /**
- * One rule for delicate things, the same in the constitution, the reflection and memory_remember (docs/profundidad/03
- * M6): kept only if she asked to keep it or it changes how an agent helps her.
+ * One rule for delicate things, the same in the constitution, the reflection and memory_remember: kept only if she
+ * asked to keep it or it changes how an agent helps her.
  */
 export function mayKeepSensitive(personTexts: string[], content: string): boolean {
   return asksToKeep(personTexts) || actionable(content)
@@ -281,9 +281,9 @@ export function retracts(text: string): 'asked' | 'maybe' | undefined {
 
 /**
  * Who she is has one value at a time: her name, the city she lives in, her partner, her age, her birthday, her language.
- * Two memories with the same key cannot both be true (docs/profundidad/03 M8): the newer replaces the older. Only when
- * the sentence gives that value: «vive en un piso con dos gatos», «tiene 10 años de experiencia» or «su pareja es
- * vegetariana» say something else and replace nothing.
+ * Two memories with the same key cannot both be true: the newer replaces the older. Only when the sentence gives that
+ * value: «vive en un piso con dos gatos», «tiene 10 años de experiencia» or «su pareja es vegetariana» say something
+ * else and replace nothing.
  */
 const NAME = String.raw`\p{Lu}[\p{L}'’-]+(?: (?:(?:de|del|la|los|y) )*\p{Lu}[\p{L}'’-]+){0,3}`
 const IDENTITY_KEYS: [string, RegExp][] = [
@@ -392,7 +392,7 @@ export interface ScopeDecision {
  * her people (or she asked to share it, or the model says it helps everyone); otherwise that specialist's own.
  */
 export function decideScope(input: ScopeInput): ScopeDecision {
-  // The model's «no» never overrides the words (docs/profundidad/03 M1): label or words, either one makes it delicate.
+  // The model's «no» never overrides the words: label or words, either one makes it delicate.
   const detected = sensitiveCategory(input.content, input.kind)
   const sensitive = input.sensitive === true || input.kind === 'health' || !!detected
   const category: SensitiveTopic | null = sensitive ? (isCategory(input.category) ? input.category : (detected ?? 'otro')) : null

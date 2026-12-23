@@ -8,9 +8,9 @@ import es from '../src/i18n/es/index.ts'
 import { html, load } from './support/render.ts'
 
 /*
- * The kit's layers, rendered for real (docs/visual/critica.md §3.3, K2): what a screen reader meets, what the finger
- * may take from the page, and what the light, the veil, the ink and the ficha draw for a given state. Whatever the
- * model wrote (a label, a month, a figure) arrives as a text node, never as markup.
+ * The kit's layers, rendered for real: what a screen reader meets, what the finger may take from the page, and what
+ * the light, the veil, the ink and the ficha draw for a given state. Whatever the model wrote (a label, a month, a
+ * figure) arrives as a text node, never as markup.
  */
 
 type Props = Record<string, unknown> & { children?: ReactNode }

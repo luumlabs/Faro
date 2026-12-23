@@ -1461,7 +1461,7 @@ function onEvent(e: any) {
       break
     }
     case 'run.started': {
-      // The vigía's own conversation: not a run anyone should see (docs/proactividad-v2.md, «Lo que no se ve»).
+      // The vigía's own conversation: not a run anyone should see.
       if (isBackground(e.conversationId)) break
       bump('activity')
       const startedProgress = readProgress(e.taskProgress)

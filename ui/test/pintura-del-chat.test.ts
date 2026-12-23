@@ -13,10 +13,10 @@ import { html, load } from './support/render.ts'
 import { cpuNow } from '../../server/test/support/wait.ts'
 
 /*
- * V2 · La pintura (docs/visual/critica.md §11.3, diseno-visuales.md §1.6–§1.8, §4.3): the shapes of a chat chart
- * painted with the hand in the path and their exact edge of ink, slices in Béziers (never an arc command), the gauge
- * as a dial, each line's name at its end, what has just arrived drawing itself in, and two small pieces side by side
- * on a wide board. Measured against the plan: ≤ 12 ms and ≤ 150 KB of paths per chart. Invented figures only.
+ * La pintura: the shapes of a chat chart painted with the hand in the path and their exact edge of ink, slices in
+ * Béziers (never an arc command), the gauge as a dial, each line's name at its end, what has just arrived drawing
+ * itself in, and two small pieces side by side on a wide board. Its limits: ≤ 12 ms and ≤ 150 KB of paths per chart.
+ * Invented figures only.
  */
 
 type C<T extends Chart['type']> = Extract<Chart, { type: T }>

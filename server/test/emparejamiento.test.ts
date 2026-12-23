@@ -10,7 +10,7 @@ import WebSocket from 'ws'
 import { waitFor } from './support/wait.ts'
 
 /*
- * Pairing and device tokens after the security audit (docs/jueces/20-auditoria-seguridad.md):
+ * Pairing and device tokens:
  *  - a socket that is slow to authenticate is closed with 4408, never with the 4401 that means «refused»;
  *  - a 401 says why ('revoked', 'expired', 'unknown'), so a phone only forgets its pairing when it must;
  *  - Host and Origin: a rebound web page or a sandboxed iframe cannot drive the open routes;

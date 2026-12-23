@@ -6,7 +6,7 @@
 // (not visible: an id, a CSS value). Keys come from the Spanish text, so a dry run and an apply agree.
 // UI and Mac: JSX text (sentences with {expr} and inline <b>… become one message), visible attributes, and string
 // literals that read as words. Server: only what she reads (UserError, notices, lines Faro writes in a chat, Bitácora titles, approval titles).
-// Plurals, sentences built from pieces and grammar in code are left for a person (see 06-idiomas.md §6 M3–M5).
+// Plurals, sentences built from pieces and grammar in code are left for a person.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join, relative, dirname, basename } from 'node:path'
 import { createRequire } from 'node:module'

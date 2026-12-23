@@ -15,9 +15,8 @@ import es from '../src/i18n/es/index.ts'
 import { html, load } from './support/render.ts'
 
 /*
- * V4 · Flujo e hitos (docs/visual/critica.md §11.4, diseno-visuales.md §1.6, §2.7–2.8, §5.2–5.3): a flow laid out,
- * explored and drawn as water, with its own light; milestones on a category axis, drawn, in the ficha and in the
- * numbers. Invented figures only.
+ * Flujo e hitos: a flow laid out, explored and drawn as water, with its own light; milestones on a category axis,
+ * drawn, in the ficha and in the numbers. Invented figures only.
  */
 
 type C<T extends Chart['type']> = Extract<Chart, { type: T }>

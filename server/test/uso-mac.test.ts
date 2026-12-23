@@ -11,9 +11,9 @@ import type { Tool } from '../src/tools/types.ts'
 import { waitFor } from './support/wait.ts'
 
 /*
- * Computer use (docs/jueces/17-computer-use-codex.md): the resident engine's protocol, the gate's view of each
- * step (judged from the element the app reports, not from the model's words), Esc, «Tomar el control», and
- * screenshot coordinates. The helper is a fake that speaks the same JSON lines as `macctl serve`.
+ * Computer use: the resident engine's protocol, the gate's view of each step (judged from the element the app
+ * reports, not from the model's words), Esc, «Tomar el control», and screenshot coordinates. The helper is a fake
+ * that speaks the same JSON lines as `macctl serve`.
  */
 
 const FAKE = resolve(import.meta.dirname, 'fixtures/fake-macctl.mjs')

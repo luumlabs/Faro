@@ -24,7 +24,7 @@
  *    the page before it scrolled are refused instead of pressed;
  *  - pages that scroll only an inner panel (mail, chat apps): scrolling finds that panel;
  *  - fields mistaken for secrets: generated ids («kOtpQe», «ucc-2») are not read as words;
- *  - controls without semantics (docs/auditoria-ui/05 A4): a checkbox, radio or file input drawn hidden behind its
+ *  - controls without semantics: a checkbox, radio or file input drawn hidden behind its
  *    label is read as that label, with the input's role and state; calendar days, selectable rows and `data-date`
  *    cells are elements; whatever the page draws with a pointer cursor (React cards and rows, which leave no onclick)
  *    is a `generic-clickable`, up to POINTER_MAX; an icon-only button gets its SVG title or, failing that, a hint
@@ -2065,10 +2065,10 @@ export function pageAnswers(L: Lib, a: { before: boolean }): boolean {
 export const FIND_BLOCK = 300
 
 /**
- * browser_find: where `text` is in this frame, the whole page and not only what a reading fits (docs/auditoria-ui/05
- * M10). Elements one can act on come with a ref (numbered after the ones already used, as a reading would); text
- * blocks come whole (up to FIND_BLOCK characters) with a ref of their own, so the agent can act on what it found
- * without reading the page again. The first match is scrolled into view.
+ * browser_find: where `text` is in this frame, the whole page and not only what a reading fits. Elements one can act
+ * on come with a ref (numbered after the ones already used, as a reading would); text blocks come whole (up to
+ * FIND_BLOCK characters) with a ref of their own, so the agent can act on what it found without reading the page
+ * again. The first match is scrolled into view.
  */
 export function findText(L: Lib, a: { text: string; prefix: string; base: number; max: number; block: number; records?: boolean }) {
   const w = window as any

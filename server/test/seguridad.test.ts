@@ -26,7 +26,7 @@ const servers: Server[] = []
 after(() => servers.forEach((s) => { s.close(); s.closeAllConnections() }))
 
 /*
- * Security review, round 3 (docs/jueces/09-seguridad.md): regressions for the fixes made in that review.
+ * Security: what was once possible and has to stay closed.
  */
 
 function fresh() {

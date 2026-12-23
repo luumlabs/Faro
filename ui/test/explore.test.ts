@@ -7,8 +7,8 @@ import { FRESH_MS, fresh, stillNow } from '../src/components/explore/motion.ts'
 import { cpuNow } from '../../server/test/support/wait.ts'
 
 /*
- * The kit «la luz» (docs/visual/critica.md §3.3): what light can fall on in a chart, what she is looking at, how a
- * gesture and a key change it, and the zoom. All pure: what a finger does on the iPhone is what is proved here.
+ * The kit «la luz»: what light can fall on in a chart, what she is looking at, how a gesture and a key change it, and
+ * the zoom. All pure: what a finger does on the iPhone is what is proved here.
  */
 
 const at = (x: number, y = 0): Anchor => ({ x, y, box: { x0: x - 5, y0: 0, x1: x + 5, y1: 100 } })

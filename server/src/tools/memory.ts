@@ -448,7 +448,7 @@ const agentNote = defineTool<{ note: string }>({
     refuseInIncognito(ctx)
     const secret = detectStoredSecret(a.note)
     if (secret) throw new ToolError(`Eso parece ${secret}; no se anota.`)
-    // A preference lives in one place: what a skill of this agent already says stays there (docs/hermes/04-diseno.md §3.6).
+    // A preference lives in one place: what a skill of this agent already says stays there.
     const covered = ctx.app.skills.covers(ctx.agent.id, a.note)
     if (covered) return { content: `Eso ya está en tu habilidad «${covered}».` }
     const agent = ctx.app.agents.get(ctx.agent.id)

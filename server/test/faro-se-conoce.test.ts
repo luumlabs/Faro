@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * «Faro que se conoce» (docs/roadmap.md, Fase 4): faro_status tells an agent where it is — the mode, its model, what
- * is connected, what fails and how to fix it, each setting and who may change it — and faro_configure changes one
- * setting when she asks for it in a live chat. Never from a page or an email it read, never from a background run,
- * and never a setting that is not the chat's: then it answers with the sentence to tell her.
+ * «Faro que se conoce»: faro_status tells an agent where it is — the mode, its model, what is connected, what fails
+ * and how to fix it, each setting and who may change it — and faro_configure changes one setting when she asks for it
+ * in a live chat. Never from a page or an email it read, never from a background run, and never a setting that is not
+ * the chat's: then it answers with the sentence to tell her.
  */
 
 process.env.FARO_SECRETS = 'file'

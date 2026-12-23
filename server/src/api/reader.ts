@@ -29,8 +29,8 @@ import { localSwiftCitations, localSwiftReaderPage } from '../tools/swift-local.
  * visual's message (agents/conversations.ts noteReaderFigures), so the next reading shows the same ones and they go
  * with the conversation. No address of a picture ever travels to the app.
  *
- * The sources under an answer (docs/visual/diseno-articulos.md §1.8, §2.5) open the same way, named by the message of
- * the step that read or found them (a web_fetch, a page of Faro's browser, a web_search) and the address she touched:
+ * The sources under an answer open the same way, named by the message of the step that read or found them (a
+ * web_fetch, a page of Faro's browser, a web_search) and the address she touched:
  *  - GET /api/reader/source/:messageId?u=… the page in the reader, with no quote to light;
  *  - GET /api/reader/peek/:messageId?u=… what the slip on the Mac says of it: its title, its line, its site and date,
  *    and whether it reads here. Never a picture, and nothing kept in the conversation's media.

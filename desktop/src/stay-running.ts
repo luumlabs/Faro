@@ -138,9 +138,9 @@ export function readStayRunning(dataDir: string): StayRunning | undefined {
 }
 
 /**
- * Whose quit this is (audit 2026-11-10): the Dock's «Salir» and every other quit macOS delivers for her arrive as a
- * plain `before-quit`, the same as a logout. Without telling them apart the marker stayed and the supervisor opened
- * Faro again minutes after she closed it. A quit is hers unless one of these was seen first:
+ * Whose quit this is: the Dock's «Salir» and every other quit macOS delivers for her arrive as a plain `before-quit`,
+ * the same as a logout. Without telling them apart the marker stayed and the supervisor opened Faro again minutes
+ * after she closed it. A quit is hers unless one of these was seen first:
  *   - Faro's own: an update or a rollback swapping the app: `expected()`. (A signal would be one too, but on macOS
  *     Electron quits on SIGTERM before the app hears of it, so a signal cannot be told from her quit here: the
  *     supervisor, which sends one to a hung Faro, writes the marker back itself — scripts/faro-supervisor.sh);

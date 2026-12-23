@@ -8,10 +8,10 @@ import type { App as AppType } from '../src/app.ts'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 
 /*
- * P0.1 of the Muse audit (docs/proactividad-v3.md §1): a check that follows a source («avísame si cambia esta cita»).
- * Same revision many times → no model call; a new revision → one pass, one notice at most; the calendar event is
- * never modified; she can cancel it; a revoked source skips it with a reason; a restart between revisions keeps the
- * checkpoint and does not narrate the same change twice.
+ * A check that follows a source («avísame si cambia esta cita»). Same revision many times → no model call; a new
+ * revision → one pass, one notice at most; the calendar event is never modified; she can cancel it; a revoked source
+ * skips it with a reason; a restart between revisions keeps the checkpoint and does not narrate the same change
+ * twice.
  */
 
 process.env.FARO_SECRETS = 'file'

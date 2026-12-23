@@ -1240,7 +1240,7 @@ async function encryptAgentCookies() {
 /**
  * Faro cannot work without its server: say what happened instead of leaving an empty window. Right after an update
  * whose previous version is still beside it, going back is offered first; if nobody answers, the update helper goes
- * back by itself once its time is up (update-core.ts, docs/profundidad/05 · U3).
+ * back by itself once its time is up (update-core.ts).
  */
 /**
  * First launch straight from the download: she is asked whether Faro may move itself to Applications (macOS runs it
@@ -1316,7 +1316,7 @@ async function startupFailed(e: any) {
   const buttons = back ? (retryFirst ? [tx('main.reintentar'), goBack, tx('main.salir')] : [goBack, tx('main.reintentar'), tx('main.salir')]) : [tx('main.reintentar'), tx('main.salir')]
   const text = recovery ? tx('main.datosDeVersionPosterior', { version: recovery.version, detail }) : back ? tx(retryFirst ? 'main.siElProblemaEmpezoConLa' : 'main.laVersionNuevaNoArranco', { version: back.version, detail }) : detail
   const r = await dialog.showMessageBox({ type: 'error', message: tx('main.faroNoPudoArrancar'), detail: text, buttons, defaultId: 0, cancelId: buttons.length - 1 })
-  // By the button's place, never its label (in English «Try again» was taken for «Salir»: audit 2026-11-10).
+  // By the button's place, never by its label, which changes with the language.
   const choice = startupChoice(r.response, !!back, retryFirst)
   if (choice === 'back') {
     if (recovery) {

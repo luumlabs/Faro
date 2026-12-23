@@ -8,9 +8,8 @@ import { say, type Key } from '../i18n/index.ts'
 import connectorsEs from '../i18n/es/connectors.ts'
 
 /*
- * The connector gallery. Entries come from a researched, verified list (docs/jueces/connectors.json, checked
- * against each vendor's live OAuth metadata, npm and PyPI on 2026-11-02) plus a few developer tools. How an
- * entry connects decides how it feels:
+ * The connector gallery. Entries come from a researched, verified list (checked against each vendor's live OAuth
+ * metadata, npm and PyPI on 2026-11-02) plus a few developer tools. How an entry connects decides how it feels:
  *   - oauth-dcr: one click. Faro registers itself with the service and the person signs in in the browser.
  *   - oauth-manual: the service needs an OAuth client the person creates (Google, Slack, HubSpot…); Faro then
  *     runs the sign-in itself with that client and the scopes listed here.

@@ -9,9 +9,9 @@ import { language, say } from '../i18n/index.ts'
 import { sha256 } from '../util.ts'
 
 /*
- * What the server checks about a step on a page or in an app, on top of what the agent declares (docs/profundidad/
- * 04-bucle-permisos.md). The agent loop (runtime.ts) applies these to every step before the gate judges it, and again
- * when an approved step is described before it runs, so both descriptions agree:
+ * What the server checks about a step on a page or in an app, on top of what the agent declares. The agent loop
+ * (runtime.ts) applies these to every step before the gate judges it, and again when an approved step is described
+ * before it runs, so both descriptions agree:
  *
  * - H1 · a purchase is a purchase: a «Comprar ya», «Realizar pedido», «Pagar 34,90 €», «Suscribirme» or 1‑Clic button on
  *   a page that shows a price or a saved card is money, whatever effect the model declared. Without an authorization

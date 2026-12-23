@@ -6,12 +6,11 @@ import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 /*
- * A real component, rendered in node (diseno-visuales.md §5.3; critica.md §10: the kit's). The `.tsx` is bundled
- * with esbuild (already the build tool of the server and the Mac app: nothing new is installed), its stylesheets are
- * empty, `import.meta.env.DEV` is false, and the parts that talk to the device or the server (api/platform.ts,
- * api/store.ts, api/asks.ts, and the composer's button for what Faro thinks with) are replaced by small stand-ins
- * that do nothing. React and react-dom come from the repository, the same copies the test itself imports, so the
- * test's elements and the component's are one React.
+ * A real component, rendered in node. The `.tsx` is bundled with esbuild (already the build tool of the server and
+ * the Mac app: nothing new is installed), its stylesheets are empty, `import.meta.env.DEV` is false, and the parts
+ * that talk to the device or the server (api/platform.ts, api/store.ts, api/asks.ts, and the composer's button for
+ * what Faro thinks with) are replaced by small stand-ins that do nothing. React and react-dom come from the
+ * repository, the same copies the test itself imports, so the test's elements and the component's are one React.
  */
 
 const ui = fileURLToPath(new URL('../../', import.meta.url))

@@ -1,7 +1,7 @@
 /*
  * Every number, date and amount Faro shows goes through here: Intl with her locale (i18n: the language plus the
- * Mac's region, «es-ES», «en-US», «en-ES»), one way per kind. (DISENO.md §2.11.) No toFixed, no hand-made «$0.06»
- * or «0.00 $» anywhere else: each language writes money, hours and dates its own way.
+ * Mac's region, «es-ES», «en-US», «en-ES»), one way per kind. No toFixed, no hand-made «$0.06» or «0.00 $» anywhere
+ * else: each language writes money, hours and dates its own way.
  */
 
 import { calendarDate } from '../../shared/article-dates.ts'
@@ -9,7 +9,7 @@ import { readHour } from '../../shared/hours.ts'
 import { lang, locale, t } from './i18n/index.ts'
 
 const LOCALE = locale
-/** The locale every number and date uses (06-idiomas §4). */
+/** The locale every number and date uses. */
 export const currentLocale = () => LOCALE
 
 type DateLike = Date | string | number

@@ -15,8 +15,8 @@ import { NAMES_ONLY_NOTE, SKILLS_BACK_IN_SYNC, SKILLS_GUIDANCE, SKILLS_INDEX_HEA
  * prompt cache of every conversation. They are frozen on the first turn and refreshed only when the cache is
  * lost anyway: after compaction, after more silence than the provider's cache lifetime, or when tools change.
  * In between, what changed reaches the model once, at the end of the new message: «Ya no: X → ahora: Y».
- * The agent's skills index (docs/hermes/04-diseno.md §7) is frozen with it: a skill learned mid-conversation reaches
- * the model once as a note inside <contexto> (Hermes Agent's skills_index_delta.py), never as a new prefix.
+ * The agent's skills index is frozen with it: a skill learned mid-conversation reaches the model once as a note
+ * inside <contexto> (Hermes Agent's skills_index_delta.py), never as a new prefix.
  */
 
 export interface Snapshot {
@@ -64,7 +64,7 @@ export function memorySection(app: App, agent: Agent, opts: { bank?: number } = 
   } else parts.push('# Lo que sabes de tu persona\n(Tu persona decidió que no veas su memoria: trabaja con lo que te diga y con lo tuyo.)')
   if (pinned.length) parts.push(`# Recuerdos fijados por tu persona\n${pinned.map((m) => `- ${m.content}`).join('\n')}`)
   // Its own rules with her («nada de más de 50 € sin preguntarme», «los pedidos, los sábados») hold in every chat and
-  // every task it is given, not only when a recall happens to find them (docs/profundidad/03 M4). Never delicate.
+  // every task it is given, not only when a recall happens to find them. Never delicate.
   const rules = app.memory.rules(agent.id, undefined, bank).filter((m) => !pinned.some((p) => p.id === m.id))
   if (rules.length) parts.push(`# Tus reglas con tu persona (te las pidió para tu trabajo; aplícalas también en los encargos)\n${rules.map((m) => `- ${m.content}`).join('\n')}`)
   const notes = withoutAuthenticationAnswers(notebookFor(app, agent.id, agent.notes, bank)).trim()

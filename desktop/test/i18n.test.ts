@@ -1,4 +1,4 @@
-// The Mac app's own words (menus, tray, dialogs, native notices) in each language (06-idiomas.md §9).
+// The Mac app's own words (menus, tray, dialogs, native notices) in each language.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import es from '../src/i18n/es/index.ts'

@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Money in automatic mode, second round (docs/profundidad/04 H1, H2): the backstop knows the final buttons Spanish
- * checkouts really use; the card and the ledger say what the page charges even when the model honestly declared
- * «pagar»; and a «sí» carried over a page change never covers a different amount. A real App, a scripted model and a
- * fake browser whose pages read like the real ones.
+ * Money in automatic mode, second round: the backstop knows the final buttons Spanish checkouts really use; the card
+ * and the ledger say what the page charges even when the model honestly declared «pagar»; and a «sí» carried over a
+ * page change never covers a different amount. A real App, a scripted model and a fake browser whose pages read like
+ * the real ones.
  */
 
 process.env.FARO_SECRETS = 'file'

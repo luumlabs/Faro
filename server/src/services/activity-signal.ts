@@ -2,12 +2,12 @@ import { execFile } from 'node:child_process'
 import { log } from '../util.ts'
 
 /*
- * Is she at her Mac at all? (docs/profundidad/02-proactividad.md, A7.) Her quiet hours must follow her sleep, not the
- * moments she happens to open Faro: someone who works at the Mac from 08:00 and opens Faro at 10:20 is awake at 08:00.
- * macOS keeps the time since the last keyboard, mouse or trackpad input in the IORegistry (IOHIDSystem's
- * HIDIdleTime). Reading it needs no permission and shows no prompt; nothing about what she did is read, only how
- * long ago she touched the Mac. A sample every few minutes becomes a presence heartbeat of the Mac itself
- * (rhythm.SYSTEM_DEVICE) when she touched it recently — never while the Mac sleeps (the process sleeps too).
+ * Is she at her Mac at all? Her quiet hours must follow her sleep, not the moments she happens to open Faro: someone
+ * who works at the Mac from 08:00 and opens Faro at 10:20 is awake at 08:00. macOS keeps the time since the last
+ * keyboard, mouse or trackpad input in the IORegistry (IOHIDSystem's HIDIdleTime). Reading it needs no permission and
+ * shows no prompt; nothing about what she did is read, only how long ago she touched the Mac. A sample every few
+ * minutes becomes a presence heartbeat of the Mac itself (rhythm.SYSTEM_DEVICE) when she touched it recently — never
+ * while the Mac sleeps (the process sleeps too).
  */
 
 /** How often the Mac's idle time is read. */

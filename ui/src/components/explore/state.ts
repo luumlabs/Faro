@@ -1,8 +1,8 @@
 /*
- * What she is looking at in a chart, and how it changes (diseno-visuales.md §2.8, critica.md §3.3): the light (what
- * the pointer, the finger or the keys are on), at most two picked, a stretch, the series she isolated, the zoom.
- * Pure: the same events give the same state, on every device. It lives in memory only: nothing she explores is
- * ever stored, so no figure leaves memory by being looked at.
+ * What she is looking at in a chart, and how it changes: the light (what the pointer, the finger or the keys are on),
+ * at most two picked, a stretch, the series she isolated, the zoom. Pure: the same events give the same state, on
+ * every device. It lives in memory only: nothing she explores is ever stored, so no figure leaves memory by being
+ * looked at.
  *
  * Also here, pure as well: what a gesture (gesture.ts) and what a key mean for that state, so the component that
  * listens (explore/Explore.tsx) only translates the page's events and draws.

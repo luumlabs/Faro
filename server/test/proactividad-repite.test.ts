@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 /*
- * Looks that repeat, and what Faro's own work costs (docs/proactividad-v2.md §7).
+ * Looks that repeat, and what Faro's own work costs.
  *
  * The agent plans its own looks (plan_check): once, or again and again with cada_minutos. One that repeats gets its
  * next look from the one central place (vigia.ts repeatChecks, at every beat), once, however the look before it ended;

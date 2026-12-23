@@ -656,7 +656,7 @@ export function forgetSummary(r: ForgetReport, opts: { topic?: boolean } = {}): 
   return stays.length ? `${gone} Sigue apareciendo en: ${stays.join('; ')}.` : `${gone} No queda en ningún otro sitio.`
 }
 
-// ── Forgetting a topic she told, memory or not (docs/profundidad, second round: «Olvida lo del tiroides…») ──────
+// ── Forgetting a topic she told, memory or not («Olvida lo del tiroides…») ──────
 
 export interface Topic {
   /** A stand-in id: what a line carries if it quoted this very forget. */

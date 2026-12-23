@@ -201,7 +201,7 @@ final class FaroNoticeSharedTests: XCTestCase {
         XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - began, 1)
     }
 
-    /// B097: a sealed push the extension could not open stays as Apple's generic banner with only the sealed `f`; once
+    /// A sealed push the extension could not open stays as Apple's generic banner with only the sealed `f`; once
     /// the key opens it, the notice it stands for is known, so it can be cleared or replaced.
     func testAGenericBannerIsMatchedToItsNoticeOnceTheKeyOpensIt() throws {
         let key = Data(repeating: 7, count: 32)
@@ -221,7 +221,7 @@ final class FaroNoticeSharedTests: XCTestCase {
         XCTAssertEqual(FaroNotice.sealedNotices([request("x", [:])], key: key), [:])
     }
 
-    /// B064: only a docked keyboard (bottom edge, full width) covers the page; a floating one reports a small frame.
+    /// Only a docked keyboard (bottom edge, full width) covers the page; a floating one reports a small frame.
     func testOnlyADockedKeyboardCoversThePage() {
         let screen = CGRect(x: 0, y: 0, width: 834, height: 1194)
         XCTAssertTrue(FaroKeyboard.isDocked(CGRect(x: 0, y: 894, width: 834, height: 300), window: screen))

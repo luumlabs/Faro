@@ -8,7 +8,7 @@ import { NEWER_DATA_EXIT } from '../../shared/newer-data.ts'
 
 /*
  * The server's files (src/server-files.ts): its log never grows without bound and survives being emptied by «Borrar
- * todo»; a stale pid is signalled only if it is still a Faro server (docs/jueces/20).
+ * todo»; a stale pid is signalled only if it is still a Faro server.
  */
 
 const dir = mkdtempSync(join(tmpdir(), 'faro-logs-'))

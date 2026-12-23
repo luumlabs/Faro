@@ -328,8 +328,7 @@ export class AgentService {
       this.db.tx(() => {
         this.db.run("UPDATE agents SET role = 'specialist' WHERE role = 'main'")
         this.db.run("UPDATE agents SET role = 'main' WHERE id = ?", agentId)
-        // What she kept «Solo <main agent>» was kept for her main agent, not for a name: it goes with the new one
-        // (docs/profundidad/03 M7, B3).
+        // What she kept «Solo <main agent>» was kept for her main agent, not for a name: it goes with the new one.
         if (previous) this.db.run('UPDATE memories SET audience = ? WHERE audience = ?', JSON.stringify([agentId]), JSON.stringify([previous.id]))
       })
       for (const a of this.list()) changed(a)
@@ -363,7 +362,7 @@ export class AgentService {
     const agent = this.get(agentId)
     if (agent.role === 'main') throw new UserError(say('agents.elAgentePrincipalNoSePuede'))
     // «Despedir» promises that what it learned of how she works goes with it: its skills, their ledger and the
-    // hashes of what she deleted (docs/hermes/04-diseno.md §9.7). Its loops stop when agent.deleted is heard.
+    // hashes of what she deleted. Its loops stop when agent.deleted is heard.
     this.db.tx(() => {
       this.db.update('agents', agentId, { archived: 1, updated_at: now() })
       this.db.run('DELETE FROM skills WHERE agent_id = ?', agentId)

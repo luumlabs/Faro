@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Notices on the Mac and the iPhone (docs/jueces/10-notificaciones.md): what a lock screen may show, which kinds
- * spend the day's budget, "seen on one device" for the others, the answer the person waited for, a connection
- * that needs a sign-in, and what the iPhone schedules for itself.
+ * Notices on the Mac and the iPhone: what a lock screen may show, which kinds spend the day's budget, "seen on one
+ * device" for the others, the answer the person waited for, a connection that needs a sign-in, and what the iPhone
+ * schedules for itself.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -74,7 +74,7 @@ test('budget: notify_user spends it; brief, answers, connections and the test ne
   const daily = n.budget()
   for (let i = 0; i < daily; i++) assert.equal(send(), true)
   assert.equal(send(), false)
-  // A handoff («Te toca…», no level) and a held one never spend it (docs/profundidad/02-proactividad.md A1, M9).
+  // A handoff («Te toca…», no level) and a held one never spend it.
   assert.equal(n.sentToday(), daily)
   n.send({ agentId: null, title: 'Te toca en accounts.google.com', body: 'b', urgency: 'high' })
   assert.equal(n.sentToday(), daily)

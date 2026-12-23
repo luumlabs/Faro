@@ -6,10 +6,10 @@ import { join } from 'node:path'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 
 /*
- * P0.3 of the Muse audit (docs/proactividad-v3.md §3): the doctor. A pass cut by a quit or a crash is closed as
- * abandoned (never «running» forever), a check whose pass never started is freed by a 15 min lease (retried once, then
- * failed), attempts are written when a pass starts, and a follow-up that ran five times without telling or asking her
- * anything is marked improductive — shown, suggested for cancel, never deleted or cancelled on its own.
+ * The doctor of the background work. A pass cut by a quit or a crash is closed as abandoned (never «running»
+ * forever), a check whose pass never started is freed by a 15 min lease (retried once, then failed), attempts are
+ * written when a pass starts, and a follow-up that ran five times without telling or asking her anything is marked
+ * improductive — shown, suggested for cancel, never deleted or cancelled on its own.
  */
 
 process.env.FARO_SECRETS = 'file'

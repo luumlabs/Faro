@@ -264,7 +264,7 @@ export function exportHead(db: Db) {
       reminder: !!t.reminder,
       createdAt: t.created_at,
     })),
-    // Each agent's skills (docs/hermes/04-diseno.md §9.7): the SKILL.md as written (agentskills.io), files, versions.
+    // Each agent's skills: the SKILL.md as written (agentskills.io), files, versions.
     skills: exportSkills(db),
     calendar: db.all<{ payload: string }>('SELECT payload FROM faro_calendar_records ORDER BY revision').map((r) => parseJson(r.payload, null)).filter((r: any) => r && !r.deleted),
     // What she told Faro to do from now on (her words and the sentence they came from), and what her settings were before each change.
@@ -354,8 +354,8 @@ export interface EraseResult {
 }
 
 /**
- * Every table «Borrar todo» empties, in one list (docs/jueces/20): add a table that keeps what she said, what Faro
- * learned or what it did here, and erase covers it. Children before parents (foreign keys).
+ * Every table «Borrar todo» empties, in one list: add a table that keeps what she said, what Faro learned or what it
+ * did here, and erase covers it. Children before parents (foreign keys).
  */
 export const ERASED_TABLES = [
   'companion_history',
@@ -743,7 +743,7 @@ function forgetWorkFrom(app: App, c: { id: string; agent_id: string; created_at:
 
 /**
  * What a turn gives its helpers to look up (a search, addresses) never carries a secret, nor a delicate line of a skill
- * loaded in this conversation (docs/hermes/04-diseno.md §9.8). Returns why it is blocked, or undefined.
+ * loaded in this conversation. Returns why it is blocked, or undefined.
  */
 export function outboundLeak(app: App, conversationId: string | null, texts: string[]): string | undefined {
   const text = texts.filter(Boolean).join('\n')

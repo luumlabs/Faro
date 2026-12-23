@@ -1,5 +1,5 @@
-// Languages on the server (docs/auditoria-ui/06-idiomas.md §9): the catalogs mirror Spanish, what she reads
-// follows Ajustes › Tú › Idioma, the agents are told her language, and the safety nets understand English too.
+// Languages on the server: the catalogs mirror Spanish, what she reads follows Ajustes › Tú › Idioma, the agents are
+// told her language, and the safety nets understand English too.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'

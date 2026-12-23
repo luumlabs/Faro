@@ -201,7 +201,7 @@ function answerReady(app: App, conversationId: string, agentId: string, since: n
   const answer = conversation.incognito || privateTask ? undefined : [...app.conversations.messages(conversationId, { limit: 40 })].reverse().find((m) => m.role === 'assistant' && m.source === 'agent' && m.content.trim() && Date.parse(m.createdAt) >= since)
   const said = answer && fitForNotice(firstSentence(answer.content, 2000)) ? firstSentence(answer.content) : ''
   // Identity of the fact (this run of this conversation), not a time window: the same run never notifies twice, and
-  // two different runs of the same chat are two answers (docs/proactividad-v3.md §4).
+  // two different runs of the same chat are two answers.
   tellOfChat(app, conversation, title, said || say('notices.tuRespuestaEstaLista'), `answer:${conversationId}:${runId || since}`)
 }
 
@@ -233,8 +233,8 @@ function connectorNeedsSignIn(app: App, serverId: string) {
   // A connection just added is being set up on screen: the sign-in page is open, no notice needed yet.
   if (Date.now() - Date.parse(server.createdAt) < CONNECTOR_NEW_MS) return
   // Identity of the fact (this connection and its sign-in), not a 24 h window: it asks once per episode instead of
-  // forgetting it every day (docs/proactividad-v3.md §4). Signing in again starts a new episode (a new sign-in
-  // that later runs out), which is told again; the same episode seen on every retry is told once.
+  // forgetting it every day. Signing in again starts a new episode (a new sign-in that later runs out), which is told
+  // again; the same episode seen on every retry is told once.
   const epoch = signInEpoch(app.db, serverId)
   app.notifications.send({
     agentId: null,

@@ -1,5 +1,5 @@
-// Languages (docs/auditoria-ui/06-idiomas.md §9): the catalogs mirror Spanish, the English has no Spanish left,
-// and the three entry points use the same language engine.
+// Languages: the catalogs mirror Spanish, the English has no Spanish left, and the three entry points use the same
+// language engine.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

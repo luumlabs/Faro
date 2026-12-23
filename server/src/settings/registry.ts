@@ -22,9 +22,9 @@ import { onlyAtTheBase } from '../api/proof.ts'
 import { CONTEXT_BUDGET_TOKENS } from '../providers/types.ts'
 
 /*
- * One registry for the settings a person or the agent may read or change (docs/roadmap.md, Fase 4): what each one
- * is, where it is kept, which values it takes, and WHO may change it. Ajustes (PATCH /api/settings) and the agent's
- * faro_configure both go through applySetting, so a setting has one rule and one history whoever changes it.
+ * One registry for the settings a person or the agent may read or change: what each one is, where it is kept, which
+ * values it takes, and WHO may change it. Ajustes (PATCH /api/settings) and the agent's faro_configure both go
+ * through applySetting, so a setting has one rule and one history whoever changes it.
  *
  * Who may change a setting:
  *   'chat'    — the agent may, when she asks for it in conversation.

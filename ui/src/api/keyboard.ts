@@ -1,5 +1,5 @@
 /*
- * The iPhone's keyboard as one value the page rides (docs/equipo-interfaz/plan.md §3, «La pluma viaja con el teclado»).
+ * The iPhone's keyboard as one value the page rides.
  *
  * The web view no longer shrinks when the keyboard comes up (Keyboard.resize = 'none', mobile/capacitor.config.ts):
  * shrinking it happened in one frame, 0.2 s after the keyboard had landed, and moved the whole page twice per send.

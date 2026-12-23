@@ -58,7 +58,7 @@ import vault from './vault.ts'
 import vigia from './vigia.ts'
 import visuals from './visuals.ts'
 import web from './web.ts'
-// Fase 4 (docs/roadmap.md): the settings registry, the health board and Faro's tools about itself.
+// The settings registry, the health board and Faro's tools about itself.
 import health from './health.ts'
 import selfTools from './selfTools.ts'
 import settings from './settings.ts'

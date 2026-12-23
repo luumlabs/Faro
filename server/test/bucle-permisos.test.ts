@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * The agent loop, permissions and approvals in depth (docs/profundidad/04-bucle-permisos.md): one test per finding,
- * on a real App with a scripted model and a fake browser whose pages read like the real ones. Nothing here touches
- * the person's data, a real site or a real model.
+ * The agent loop, permissions and approvals in depth: one test per finding, on a real App with a scripted model and a
+ * fake browser whose pages read like the real ones. Nothing here touches the person's data, a real site or a real
+ * model.
  */
 
 process.env.FARO_SECRETS = 'file'

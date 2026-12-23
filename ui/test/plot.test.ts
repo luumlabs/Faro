@@ -130,7 +130,7 @@ test('a visual is plain text: no HTML sink, no link, no image from outside in wh
   assert.match(visual, /<Safe fallback=\{all\}>/)
 })
 
-test('the kit «la luz» is plain text too: what draws the light, the ficha, the paint and the controls (critica.md §9)', () => {
+test('the kit «la luz» is plain text too: what draws the light, the ficha, the paint and the controls', () => {
   // Every file of the kit's two folders, whatever is added to them later, and its art. A gradient of its own may be
   // named (`url(#…)`); nothing else from outside.
   const files = [

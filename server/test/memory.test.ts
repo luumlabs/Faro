@@ -205,7 +205,7 @@ test('recall: sensitive memories need high relevance and a clean main-agent chat
   assert.deepEqual(await m.recall('¿sigo con la metformina para la diabetes?', 'agt_x'), [])
   assert.equal((await m.recall('¿sigo con la metformina para la diabetes?', 'agt_x', { sensitive: true })).length, 1)
   // Weak relevance never makes it «related»; an essential delicate memory is still kept in view in a clean chat, marked
-  // as such (docs/profundidad/03 M5), so the context says «ten presente», not «relacionado».
+  // as such, so the context says «ten presente», not «relacionado».
   const weak = await m.recall('¿cómo va la diabetes de mi perro?', 'agt_x', { sensitive: true })
   assert.deepEqual(weak.filter((x) => !x.essential), [], 'weak relevance is not enough')
   assert.ok(weak.every((x) => x.essential))

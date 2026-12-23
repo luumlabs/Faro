@@ -6,9 +6,9 @@ import { join } from 'node:path'
 import type { ToolContext } from '../src/tools/types.ts'
 
 /*
- * P0.4 of the Muse audit (docs/proactividad-v3.md §4): idempotence by fact, not by day. `notify_user` accepts an
- * opaque stable `hecho`; the same fact twice keeps one durable notice (also across a restart), a different fact with
- * the same title does reach her, another agent's same word is another fact, and without `hecho` nothing changes.
+ * Idempotence by fact, not by day. `notify_user` accepts an opaque stable `hecho`; the same fact twice keeps one
+ * durable notice (also across a restart), a different fact with the same title does reach her, another agent's same
+ * word is another fact, and without `hecho` nothing changes.
  */
 
 process.env.FARO_SECRETS = 'file'

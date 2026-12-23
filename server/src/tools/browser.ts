@@ -773,7 +773,7 @@ async function captioned(ctx: ToolContext, url: string | undefined, elements?: s
 
 /**
  * Google's «this browser or app may not be secure»: it does not let anyone sign in from an embedded browser, so a
- * handoff there is a dead end. Said at once, with what does work (docs/auditoria-ui/05 M9).
+ * handoff there is a dead end. Said at once, with what does work.
  */
 const GOOGLE_BLOCK = /este navegador o (esta )?(app|aplicaci[oó]n) (pueden?|podr[ií]an?) no ser segur|this browser or app may not be secure|couldn.t sign you in/i
 export function googleNote(s: Pick<Snapshot, 'url' | 'text' | 'diff'> | undefined): string {
@@ -843,8 +843,8 @@ const copyNote = (r: Pick<Stepped, 'copyUndone' | 'clipboardChanged'> | undefine
       : ''
 
 /**
- * What an action did, read right after it (docs/auditoria-ui/05 A3): the changes on the page, the whole new page
- * when it moved to another, or an explicit unknown result. An unchanged view never proves that a write did not happen.
+ * What an action did, read right after it: the changes on the page, the whole new page when it moved to another, or
+ * an explicit unknown result. An unchanged view never proves that a write did not happen.
  */
 async function afterAction(ctx: ToolContext, r: Stepped, what: string, { prefix = '', suffix: after = '', viewObserved = false } = {}): Promise<ToolResult> {
   const suffix = after + copyNote(r)
@@ -858,8 +858,8 @@ async function afterAction(ctx: ToolContext, r: Stepped, what: string, { prefix 
   const snap = observed && await awaitAutomaticChallenge(ctx, observed, () => readPage({ ...ctx, browserNoReopen: true }, { full: true, failed }))
   const stale = r?.documentChanged || (viewObserved && (!snap || !sameObservedView(r, snap)))
   if (stale) prefix = ''
-  // `effect` says what was reached, never success (docs/proactividad-v3.md §2): unknown = it may have been sent and
-  // could not be checked, so the next step is to observe the state before repeating a write.
+  // `effect` says what was reached, never success: unknown = it may have been sent and could not be checked, so the
+  // next step is to observe the state before repeating a write.
   if (!snap) return { content: `${prefix}${r?.url ? page(r) : ''}${suffix}\n\nNo pude leer el resultado${why}. El input puede haberse enviado: comprueba el estado antes de repetir una escritura o probar otra vía.`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
   const verification = verificationNote(ctx, snap)
   if (verification.note) return { content: `${prefix}${verification.note}${snapshotText(snap, false, ctx.conversationId)}${suffix}`, outcome: verification.outcome, effect: verification.outcome === 'blocked' ? 'none' : 'unknown', next: verification.next, tainted: true, ...(verification.endTurn ? { endTurn: true } : {}) }
@@ -1999,7 +1999,7 @@ function sentence(text: string): string {
 /**
  * How long browser_handoff waits within the turn: what a CAPTCHA or a quick code takes. Past it the turn ends and
  * her «Listo, sigue» continues the agent in a turn of its own (services/handoff.ts): no run held for minutes, no
- * second «Te toca» (docs/auditoria-ui/05 A5).
+ * second «Te toca».
  */
 export const HANDOFF_WAIT_MS = 75_000
 

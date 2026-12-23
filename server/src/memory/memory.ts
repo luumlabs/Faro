@@ -629,7 +629,7 @@ export class MemoryService {
   /**
    * A sensitive memory reaches an agent only in a run that may know sensitive things (a chat that read nothing
    * untrusted), and only the main agent, an agent she lets know that topic, one she named for this memory, or the
-   * agent she told it to herself, in a chat with her (what it promised to keep in mind, it does: docs/profundidad/03 A4).
+   * agent she told it to herself, in a chat with her (what it promised to keep in mind, it does).
    */
   mayKnowSensitive(
     agent: string | Reader,
@@ -1099,8 +1099,8 @@ export class MemoryService {
     const confidence = input.confidence ?? (origin === 'user_ui' ? 1 : origin === 'stated' ? 0.8 : origin === 'observed' ? 0.6 : 0.4)
     const volatility = ['stable', 'slow', 'volatile'].includes(input.volatility ?? '') ? input.volatility! : 'stable'
     // Health, money, beliefs… are sensitive whoever labels them: the caller, the kind, or the words themselves. A
-    // caller's «not sensitive» never overrides the words (docs/profundidad/03 M1).
-    // Exact sensitive repetitions retain their scope; related diagnoses, amounts and dates remain separate.
+    // caller's «not sensitive» never overrides the words. Exact sensitive repetitions retain their scope; related
+    // diagnoses, amounts and dates remain separate.
     if (sensitive && !input.agentId) {
       const twin = this.sameSensitive(content, category, input)
       if (twin) return this.toldAgain(twin, content, input, { importance, origin })
@@ -1157,7 +1157,7 @@ export class MemoryService {
   /**
    * A delicate thing of hers already kept, said again in other words or to another agent: same topic, about the same
    * people, and either the same delicate cue or one saying nearly all the other does. Never shown to a model: decided
-   * here, so a specialist that may not know the first one cannot add a second copy (docs/profundidad/03 M2).
+   * here, so a specialist that may not know the first one cannot add a second copy.
    */
   private sameSensitive(content: string, category: string | null, input: RememberInput): Memory | undefined {
     for (const r of this.db.all(`SELECT * FROM memories WHERE ${this.live()} AND agent_id IS NULL AND sensitivity = 'sensitive' ORDER BY updated_at DESC LIMIT 500`, now())) {
@@ -1633,7 +1633,7 @@ export class MemoryService {
 
   /**
    * She asks, in her chat, to forget something delicate she told («Olvida lo del tiroides y la medicación. No quiero
-   * que quede guardado en ningún sitio»), whether or not it ever became a memory (docs/profundidad, second round):
+   * que quede guardado en ningún sitio»), whether or not it ever became a memory:
    * handled here, in code, before the agent reads her message. Every memory that says it is forgotten (any owner: no
    * agent needs to be asked), every derived place is cleaned (what is in hand, tool calls and results,
    * reasoning, chat titles Faro wrote, notices, checks…), a tombstone keeps a reflection from writing it back, and the
@@ -1864,7 +1864,7 @@ export class MemoryService {
     for (const p of picked) this.db.run('UPDATE memories SET use_count = use_count + 1, last_used_at = ? WHERE id = ?', ts, p.memory.id)
     const out = picked.map((p) => p.memory)
     // The few delicate things that decide how to help her are in view in every clean chat, not by lexical luck: a
-    // delicate memory has no vector when the main agent's provider does no embeddings (docs/profundidad/03 M5).
+    // delicate memory has no vector when the main agent's provider does no embeddings.
     if (opts.sensitive) for (const m of this.essentials(agentId, [...exclude, ...out.map((x) => x.id)], cap)) out.push({ ...m, essential: true })
     return this.bankKnown(agentId, out)
   }
@@ -1906,10 +1906,10 @@ export class MemoryService {
   }
 
   /**
-   * An agent is let go (docs/profundidad/03 M7): what it learned of her is handed to the main agent (`pass`: its own
-   * memories become hers for the main agent only, and what it had in hand the main agent's) or forgotten
-   * (`forget`). Either way nothing stays kept for an agent that no longer exists, and her memories kept for a set that
-   * named it no longer name it. Returns how many memories it touched.
+   * An agent is let go: what it learned of her is handed to the main agent (`pass`: its own memories become hers for
+   * the main agent only, and what it had in hand the main agent's) or forgotten (`forget`). Either way nothing stays
+   * kept for an agent that no longer exists, and her memories kept for a set that named it no longer name it. Returns
+   * how many memories it touched.
    */
   handOver(agentId: string, mode: 'pass' | 'forget', mainId: string | null): number {
     const own = this.db.all<{ id: string }>('SELECT id FROM memories WHERE agent_id = ? AND archived = 0', agentId).map((r) => r.id)

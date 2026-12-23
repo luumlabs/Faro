@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * The chat while the agent works (docs/auditoria-ui/03-chat.md, plan W1): her words are on screen at once and stored
- * before anything slow; what she writes mid-turn is read at the next step, once; a message that waits keeps its
- * stored copy; a step can close the turn (endTurn, C3); «Rehacer» leaves no second copy of her words; the answer is
- * what was said after the last real step (the same rule the chat shows); the Mac line rides in <contexto> only
- * when it is needed (C8). Every database lives in a temp folder; nothing here touches the person's data.
+ * The chat while the agent works: her words are on screen at once and stored before anything slow; what she writes
+ * mid-turn is read at the next step, once; a message that waits keeps its stored copy; a step can close the turn
+ * (endTurn, C3); «Rehacer» leaves no second copy of her words; the answer is what was said after the last real step
+ * (the same rule the chat shows); the Mac line rides in <contexto> only when it is needed (C8). Every database lives
+ * in a temp folder; nothing here touches the person's data.
  */
 
 process.env.FARO_SECRETS = 'file'

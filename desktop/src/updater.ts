@@ -55,7 +55,7 @@ import {
  *     the update brought the data to a new format (dataMoved): that version could not open it, so its copy goes and
  *     Ajustes says why.
  *   - Where releases come from: a new home a signed manifest announced (movedTo, remembered in source.json), then
- *     the repos this build carries (faro.updates.repos), in order (docs/profundidad/05 · U1, U2).
+ *     the repos this build carries (faro.updates.repos), in order.
  *   - What it keeps (install.json, failed.json, source.json, and what the helper and the new version tell each other)
  *     is in <data>/runtimes/updates, where no box writes (update-state.ts).
  *

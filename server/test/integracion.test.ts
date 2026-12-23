@@ -5,8 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Regressions found in the round-2 integration review (docs/jueces/08-ronda2-calidad.md): seams between the
- * trust, memory, Hoy and chat work.
+ * The seams between trust, memory, Hoy and the chat.
  */
 
 process.env.FARO_SECRETS = 'file'

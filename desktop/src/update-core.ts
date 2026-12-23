@@ -330,8 +330,8 @@ export const validRepo = (repo: unknown): repo is string => typeof repo === 'str
  * Where releases are looked for, in order: the new home a signed manifest announced, then the repos this build
  * carries. `override` (FARO_UPDATE_REPO) replaces them all and is for development only: in the packaged app whatever
  * started Faro (`launchctl setenv`, `open --env`) could otherwise point it at a repo with no releases and keep it
- * from ever updating, the announced move included (audit 2026-11-10). Nothing false could be installed either way
- * (the manifest's signature), but an old Faro stays old.
+ * from ever updating, the announced move included. Nothing false could be installed either way (the manifest's
+ * signature), but an old Faro stays old.
  */
 export function updateSources(o: { packaged: boolean; override?: string; moved?: unknown; built: readonly unknown[] }): { repos: string[]; overridden: boolean } {
   const override = o.packaged ? undefined : o.override
@@ -773,7 +773,7 @@ export async function stageUpdate(o: StageOptions): Promise<string> {
     }
     // The same developer: a certificate Apple issued to the same team, for the same app. Not the running app's own
     // designated requirement, which pins its certificate's name («Apple Development: …»): a renewed certificate, one
-    // made on another Mac, or Developer ID later must still be accepted (docs/profundidad/05 · U5).
+    // made on another Mac, or Developer ID later must still be accepted.
     try {
       await exec('/usr/bin/codesign', ['--verify', '--deep', '--strict', `-R=${teamRequirement(o.current.bundleId, mine.team)}`, app])
     } catch (e) {
@@ -1009,7 +1009,7 @@ stop_app() {
  *   - quits or crashes before confirming («start»);
  *   - asks for it (its server did not start and she chose «Volver a la …» in the dialog: «rollback»);
  *   - is still running without confirming when the time is up (stuck in a dialog, or hung): it is closed first
- *     («hung»; docs/profundidad/05 · U3).
+ *     («hung»).
  * Once it confirms, the backup stays beside it for a few days so she can go back from Ajustes (updater.ts drops
  * it later). If anything in the swap fails, the old app is put back first.
  */

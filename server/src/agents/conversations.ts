@@ -255,7 +255,7 @@ export function publicMessage(m: Message) {
   const outcome = m.role === 'tool' ? toolOutcome(meta?.outcome) : undefined
   if (outcome) out.outcome = outcome
   // Positive/negative effect evidence and the required next step ride along with the receipt; clients that do not
-  // know them ignore them (additive fields, docs/proactividad-v3.md §2).
+  // know them ignore them (additive fields).
   const effect = m.role === 'tool' ? toolEffect(meta?.effect) : undefined
   if (effect) out.effect = effect
   const next = m.role === 'tool' ? toolNext(meta?.next) : undefined

@@ -6,10 +6,9 @@ import type { Readout } from '../components/explore/state.ts'
 import type { Plot } from './Light.tsx'
 
 /*
- * The ficha: what other apps call a tooltip, here a slip of raised paper with its long soft shadow and no arrow
- * (arte-de-faro.md §11.1). The label in capitals, the figure in serif (a small headline), a row per series with its
- * painted drop, and the difference in a soft ink (a chart does not know what is good). Every word in it is a text
- * node.
+ * The ficha: what other apps call a tooltip, here a slip of raised paper with its long soft shadow and no arrow. The
+ * label in capitals, the figure in serif (a small headline), a row per series with its painted drop, and the
+ * difference in a soft ink (a chart does not know what is good). Every word in it is a text node.
  *
  *   float   next to the hairline with a cursor (to its right on the left half, to its left on the right half); over
  *           the finger with a finger, its lower edge 52 px above where it touches, never under it: at the chart's top

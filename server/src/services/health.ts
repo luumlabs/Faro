@@ -10,9 +10,9 @@ import { outOfQuota } from '../providers/types.ts'
 import { log, now } from '../util.ts'
 
 /*
- * The health board (docs/roadmap.md, Fase 4 «Autodiagnóstico» and «Tablero de salud»): one place where each part of
- * Faro says how it is — `ok`, `degraded` or `error` — with a short detail and a proposed fix, so Faro can say what
- * is wrong and how to fix it instead of sending her to look through Ajustes.
+ * The health board: one place where each part of Faro says how it is — `ok`, `degraded` or `error` — with a short
+ * detail and a proposed fix, so Faro can say what is wrong and how to fix it instead of sending her to look through
+ * Ajustes.
  *
  * The rules:
  *   - A failed attempt counts (fail): the part is `degraded` at once and `error` only after three in a row, so a

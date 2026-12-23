@@ -23,7 +23,7 @@ import { say } from '../i18n/index.ts'
  * too, so they are believed only next to the right key, and tailnet headers without it are refused outright.
  * The desktop's own tokens never leave the Mac: over the tailnet only paired devices are accepted.
  *
- * Device tokens (docs/jueces/20-auditoria-seguridad.md):
+ * Device tokens:
  *  - A phone paired over the tailnet is only accepted over the tailnet: its token is useless to a process on the
  *    Mac. A device paired before this existed is bound the same way the first time it is used after the update. The tailnet node it uses is remembered and shown in Ajustes › Conexiones; a change of node (the app was
  *    reinstalled) is announced on the Mac, not refused, so the phone stays paired.

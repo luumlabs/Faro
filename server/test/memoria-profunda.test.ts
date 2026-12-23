@@ -6,10 +6,10 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 /*
- * Memory scopes and agent independence in depth (docs/profundidad/03-memoria-independencia.md). Every fix has a test
- * written with what the real model said in the audit (E1–E15), not invented strings: the 16 phrases of M1, the
- * reflection outputs of E1, E3, E11, E12 and E14, the delegation of E13. And a test that, after «Olvidar», looks for
- * the text in every text column of the database and in the «al-día» copy.
+ * Memory scopes and agent independence in depth. Every fix has a test written with what the real model said in the
+ * audit (E1–E15), not invented strings: the 16 phrases of M1, the reflection outputs of E1, E3, E11, E12 and E14, the
+ * delegation of E13. And a test that, after «Olvidar», looks for the text in every text column of the database and in
+ * the «al-día» copy.
  */
 
 process.env.FARO_SECRETS = 'file'

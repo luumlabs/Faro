@@ -797,9 +797,9 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
         ),
       )
     case '/controls':
-      // The controls the agents could not see (docs/auditoria-ui/05 A4), as sites draw them: a checkbox and a radio
-      // hidden behind styled labels, a React-style clickable card (pointer cursor, no role, no onclick attribute), a
-      // calendar's days (gridcells with tabindex -1), an icon-only button, and a search box drawn like Google Maps'.
+      // The controls the agents could not see, as sites draw them: a checkbox and a radio hidden behind styled
+      // labels, a React-style clickable card (pointer cursor, no role, no onclick attribute), a calendar's days
+      // (gridcells with tabindex -1), an icon-only button, and a search box drawn like Google Maps'.
       return html(
         page(
           'Controles',

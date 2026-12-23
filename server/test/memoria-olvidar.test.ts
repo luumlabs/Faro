@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * «Olvidar», second round (docs/profundidad): the agent's reasoning — which every later turn replays to the model —
- * is cleaned with everything else, and the report never says more than happened; and «Olvida lo del tiroides… No
- * quiero que quede guardado en ningún sitio» is honoured in code even when it never became a memory: derived places,
- * the chat title Faro wrote, no follow-up and no other agent told about it, and a truthful «what stays».
+ * «Olvidar», second round: the agent's reasoning — which every later turn replays to the model — is cleaned with
+ * everything else, and the report never says more than happened; and «Olvida lo del tiroides… No quiero que quede
+ * guardado en ningún sitio» is honoured in code even when it never became a memory: derived places, the chat title
+ * Faro wrote, no follow-up and no other agent told about it, and a truthful «what stays».
  */
 
 process.env.FARO_SECRETS = 'file'

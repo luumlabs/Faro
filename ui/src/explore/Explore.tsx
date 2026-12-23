@@ -12,11 +12,10 @@ import '../styles/explore.css'
 export type { Kind, Plot }
 
 /*
- * The one layer that makes a chart explorable, for every chart of the chat (critica.md §3.3): it listens to the
- * mouse, the pen, the fingers and the keys, turns them into what she is looking at (components/explore: gesture.ts →
- * state.ts), and draws the light over the chart (Light.tsx) and the ficha (Ficha.tsx). The chart underneath is
- * `children`, drawn once by its owner and never again while she explores: only the few nodes of the light and the
- * ficha change.
+ * The one layer that makes a chart explorable, for every chart of the chat: it listens to the mouse, the pen, the
+ * fingers and the keys, turns them into what she is looking at (components/explore: gesture.ts → state.ts), and draws
+ * the light over the chart (Light.tsx) and the ficha (Ficha.tsx). The chart underneath is `children`, drawn once by
+ * its owner and never again while she explores: only the few nodes of the light and the ficha change.
  *
  * To a screen reader a chart is one tab stop: a slider when it is one series along time (VoiceOver on the iPhone
  * moves it with a swipe up or down), a group with its own description otherwise, and a polite live region that

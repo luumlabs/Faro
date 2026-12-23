@@ -19,9 +19,10 @@ export function migrateMemoryScopes(app: App) {
 }
 
 /**
- * Once, after the scopes were rebuilt in depth (docs/profundidad/03): a delicate memory that was kept as an agent's own (where nobody, not even that agent, could ever know
- * it) becomes hers, kept back by topic; and the profile every agent reads loses the lines that say something no
- * longer shared with all of them, to be rebuilt at the next consolidation. Nothing is deleted.
+ * Once, after the scopes were rebuilt in depth: a delicate memory that was kept as an agent's own (where nobody, not
+ * even that agent, could ever know it) becomes hers, kept back by topic; and the profile every agent reads loses the
+ * lines that say something no longer shared with all of them, to be rebuilt at the next consolidation. Nothing is
+ * deleted.
  */
 function migrateScopesV2(app: App) {
   if (app.db.setting('upgrade.memoryScopes.v2', false)) return

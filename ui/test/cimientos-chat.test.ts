@@ -16,10 +16,10 @@ import * as deckMath from '../src/components/chat/visual/deck.ts'
 import * as tones from '../src/chat/plot/tone.ts'
 
 /*
- * The foundations the interactive charts of the chat stand on (docs/visual/critica.md §11.2, V0): each drawing in its
- * own file of chat/plot/, drawing from a pure layout; the slides apart from the board; the large view apart from the
- * deck; what a chart knows of the place it is in; the width measured in one place; and the three sheets of the
- * visuals, which cascade in the order they were written. None of it may change what she sees.
+ * The foundations the interactive charts of the chat stand on: each drawing in its own file of chat/plot/, drawing
+ * from a pure layout; the slides apart from the board; the large view apart from the deck; what a chart knows of the
+ * place it is in; the width measured in one place; and the three sheets of the visuals, which cascade in the order
+ * they were written. None of it may change what she sees.
  */
 
 type El = { type: unknown; props: Record<string, any> }
@@ -288,7 +288,7 @@ test('the large view: behind it out of reach, the focus on what it holds, Esc on
   const body = { name: 'body' }
   const globals = {
     document: { body, activeElement: { focus: () => calls.push('focus back') } },
-    // In the bubble phase (critica.md §3.3, the kit's contract): a chart it holds uses Esc first.
+    // In the bubble phase: a chart it holds uses Esc first.
     window: { addEventListener: (type: string, f: (e: unknown) => void, capture?: boolean) => (assert.ok(!capture, 'bubble phase'), listeners.set(type, f)), removeEventListener: (type: string) => listeners.delete(type) },
   }
   const { exports, effects } = load(

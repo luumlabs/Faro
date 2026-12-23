@@ -3,8 +3,8 @@ import type { Anchor, Box, Hits, Spot } from '../components/explore/hits.ts'
 import type { Exploring } from '../components/explore/state.ts'
 
 /*
- * The three layers over a chart while she explores it (diseno-visuales.md §1.1, critica.md §3.1), each in its own
- * <svg> over the plot, which is never drawn again:
+ * The three layers over a chart while she explores it, each in its own <svg> over the plot, which is never drawn
+ * again:
  *
  *   ink    (.ex-ink)    the hairline, the dot with its paper edge, the ink brush under what is picked, the stretch's
  *                       two edges, and the keyboard's ring of --lamp (the only place the lamp appears)

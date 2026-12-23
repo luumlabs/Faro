@@ -233,7 +233,7 @@ const MONEY_RUN_WINDOW_MS = 10 * 60_000
 const CARRY_MS = 10 * 60_000
 /**
  * A background pass (the vigía, a check) has a dozen steps and an input-token ceiling regardless of its
- * reasoning level (docs/profundidad/02-proactividad.md M3: real passes took 24 steps and ~800 k tokens each).
+ * reasoning level (without them, real passes took 24 steps and ~800 k tokens each).
  */
 const PASS_MAX_STEPS = 12
 const PASS_MAX_INPUT_TOKENS = 200_000
@@ -2242,7 +2242,7 @@ export class Runtime {
       routineRef: opts.routineRef,
       pass: !!opts.pass,
       cap: opts.cap,
-      // Work written in an incognito chat keeps nothing either (docs/hermes/04-diseno.md §9.7).
+      // Work written in an incognito chat keeps nothing either.
       incognito: conversation.incognito || !!opts.incognito,
       researchReads: new ResearchReads(),
     }
@@ -3412,8 +3412,8 @@ export class Runtime {
     // The list is the one the turn started with: a group she switched off in Ajustes since is off from this step on.
     const off = switchedOffNote(app, ctx.agent, tool)
     if (off) return { content: off, outcome: 'blocked', effect: 'none' }
-    // Its own skills (docs/hermes/04-diseno.md §5.1): reading them is never narrowed by a task; changing them follows
-    // whoever asked («nunca más que quien lo pidió»), with a calm answer and no activity row.
+    // Its own skills: reading them is never narrowed by a task; changing them follows whoever asked («nunca más que
+    // quien lo pidió»), with a calm answer and no activity row.
     const quiet = isSkillTool(tool)
     if (quiet && ctx.cap && !ctx.cap.includes('memory') && tool.name === 'skill_manage') {
       return { content: 'En este encargo no puedes cambiar habilidades: quien te lo pidió no tiene memoria. Sigue con la tarea.' }

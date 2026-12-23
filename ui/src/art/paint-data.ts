@@ -4,9 +4,9 @@ export type { Toward }
 
 /*
  * Washes for the shapes of data (bars, areas, slices, the calendar's blots), with the hand in the path:
- * the same technique as the small drawings (arte-de-faro.md §3.3), at pixel scale and without any filter. Each shape
- * becomes two flat layers: the water (body, with its rim) and the pigment that settled inside it (pool), shrunk
- * towards the shape's own middle and dropped a little. The exact ink edge of each value is drawn apart, precise:
+ * the same technique as the small drawings, at pixel scale and without any filter. Each shape becomes two flat
+ * layers: the water (body, with its rim) and the pigment that settled inside it (pool), shrunk towards the shape's
+ * own middle and dropped a little. The exact ink edge of each value is drawn apart, precise:
  * exactness over a soft paint is Faro's signature.
  *
  * Where the pigment settles is the shape's: a bar or a blot towards its centre (the default); a slice of a ring
@@ -59,8 +59,8 @@ export function paintShape(d: string, seed: number, hand: Hand = HAND.chart, tow
 
 /**
  * Shapes narrower than this, or more than this many in one chart, stay precise: paint would only blur them. And a
- * chart's painted paths stay under `maxBytes` (diseno-visuales.md §4.3): about `bytesPerPx / step` bytes for each
- * pixel of outline, body and pool together.
+ * chart's painted paths stay under `maxBytes`: about `bytesPerPx / step` bytes for each pixel of outline, body and
+ * pool together.
  */
 export const PAINTS = { minWidth: 6, maxShapes: 160, maxBytes: 150_000, bytesPerPx: 20 } as const
 

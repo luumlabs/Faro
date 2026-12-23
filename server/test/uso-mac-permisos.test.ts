@@ -10,7 +10,7 @@ import { shellTools } from '../src/tools/mac.ts'
 import type { Tool } from '../src/tools/types.ts'
 
 /*
- * Computer use without macOS's permissions, and the engine's reliability (docs/jueces/17-computer-use-codex.md):
+ * Computer use without macOS's permissions, and the engine's reliability:
  *  - Accessibility and Screen Recording belong to the app that started macctl (Faro.app): the agent hears whose
  *    permission it is, what still works, and what to ask the person, once;
  *  - opening an app or bringing it forward needs no permission;

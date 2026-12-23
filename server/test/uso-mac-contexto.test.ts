@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { EngineError, MAC_NOTE, explain, macContextLine, noteMacAccess, resetMacAccessNotices } from '../src/tools/computer.ts'
 
 /*
- * The Mac without Accessibility (docs/auditoria-ui/05 A1): every mac_ui failed all day, in every conversation, and
- * after each restart the first agent asked her again. Now, while the permission is known to be
- * missing, one line in the turn's <contexto> says so (no step lost on it, nothing asked again), and when she was asked
- * is kept in the settings, so a restart does not ask again. Nothing here starts the helper or prompts macOS.
+ * The Mac without Accessibility: every mac_ui failed all day, in every conversation, and after each restart the first
+ * agent asked her again. Now, while the permission is known to be missing, one line in the turn's <contexto> says so
+ * (no step lost on it, nothing asked again), and when she was asked is kept in the settings, so a restart does not
+ * ask again. Nothing here starts the helper or prompts macOS.
  */
 
 after(() => resetMacAccessNotices())

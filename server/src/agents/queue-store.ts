@@ -3,9 +3,9 @@ import { id, log, now, parseJson } from '../util.ts'
 import type { Input } from './runtime.ts'
 
 /*
- * What waits in a conversation's queue, on disk (table run_queue; docs/jueces/20): a quit, an update relaunch or a
- * crash never drops her messages, a result coming back or a step she approved without a trace. agents/runtime.ts
- * writes here as items are queued, start and end, and replays it at the next start (Runtime.recover):
+ * What waits in a conversation's queue, on disk (table run_queue): a quit, an update relaunch or a crash never drops
+ * her messages, a result coming back or a step she approved without a trace. agents/runtime.ts writes here as items
+ * are queued, start and end, and replays it at the next start (Runtime.recover):
  *
  * - queued: it never started, so it runs then (a message of hers older than STALE_PERSON_MS is kept and answered
  *   with a note instead: running it a day late could surprise her).

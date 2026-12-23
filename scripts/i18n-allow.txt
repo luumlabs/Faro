@@ -247,7 +247,7 @@ updateCore	Sin respuesta de GitHub: la respuesta tardó demasiado
 updateCore	Se cortó la respuesta de GitHub: {v}
 updateCore	La descarga se paró: no llegó nada durante un buen rato
 updateCore	No se pudo guardar la descarga
-# C016: recovery verification diagnostics are caught and written only to updates.log.
+# Recovery verification diagnostics are caught and written only to updates.log.
 # startupFailed shows main.datosDeVersionPosterior / main.noPudeRecuperarVersion in the selected language.
 updateCore	The running app has no valid signing identity for recovery
 updateCore	The preserved app is not a newer version of this Faro

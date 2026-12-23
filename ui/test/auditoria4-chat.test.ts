@@ -123,7 +123,7 @@ test('C097: real deck keyboard handler leaves a nested scroll region alone', asy
   for (const key of ['ArrowRight', 'Home', 'End', 'PageDown', 'PageUp']) assert.equal(press(key, region), false, key)
   assert.equal(press('ArrowRight', field), false, 'a field keeps its keys')
   assert.equal(press('ArrowRight', deck), true, 'the deck itself still handles navigation')
-  // From a drawn arrow of its bar, too (it never moved before: diseno-visuales.md §1.11); never a key already used.
+  // From a drawn arrow of its bar, too; never a key already used.
   assert.equal(press('ArrowRight', button), true)
   let moved = false
   drawn.props.onKeyDown({ key: 'ArrowRight', target: deck, currentTarget: deck, defaultPrevented: true, preventDefault: () => { moved = true } })

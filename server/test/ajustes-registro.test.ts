@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * The settings registry (docs/roadmap.md, Fase 4): one place that says what each setting is and who may change it.
- * Ajustes (PATCH /api/settings) goes through it and must behave exactly as the hand-written handler did, so that
- * handler is kept here, word for word, as the reference every case is compared against.
+ * The settings registry: one place that says what each setting is and who may change it. Ajustes (PATCH
+ * /api/settings) goes through it and must behave exactly as the hand-written handler did, so that handler is kept
+ * here, word for word, as the reference every case is compared against.
  */
 
 process.env.FARO_SECRETS = 'file'

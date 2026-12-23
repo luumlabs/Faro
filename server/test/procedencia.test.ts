@@ -9,10 +9,10 @@ import { Db } from '../src/db.ts'
 
 /*
  * Where an address came from, after the conversation read something untrusted (tools/provenance.ts). Many browser_open
- * were refused (docs/auditoria-ui/05 A2), and none was carrying anything: the agent had named
- * the site in its own reasoning before the search result showed it, or it opened the web./mail. door of an app she
- * had named. Home pages of a site (or of its front door) open once the site came up from outside anywhere; paths and
- * queries keep the strict rule, which is what stops her data leaving in an address.
+ * were refused, and none was carrying anything: the agent had named the site in its own reasoning before the search
+ * result showed it, or it opened the web./mail. door of an app she had named. Home pages of a site (or of its front
+ * door) open once the site came up from outside anywhere; paths and queries keep the strict rule, which is what stops
+ * her data leaving in an address.
  */
 
 type Said = { role: 'user' | 'assistant' | 'tool'; content: string; args?: Record<string, unknown> }

@@ -5,12 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Proactivity in depth (docs/profundidad/02-proactividad.md): one test per finding (A1–A8, M1–M11), each on the path
- * the running app takes — the triage and budget, held notices ringing later, questions that outlive the night, her
- * own reminders at night, read-only background passes (in the runtime), the security flow, the learned rhythm,
- * routines Faro proposes itself, answers typed in the chat, news on an open question, cheap passes, what a pass saw,
- * late and duplicate follow-ups, digests that count as seen, the brief without repeats, what came of her answer, and
- * the record of passes.
+ * Proactivity in depth: one test per finding (A1–A8, M1–M11), each on the path the running app takes — the triage and
+ * budget, held notices ringing later, questions that outlive the night, her own reminders at night, read-only
+ * background passes (in the runtime), the security flow, the learned rhythm, routines Faro proposes itself, answers
+ * typed in the chat, news on an open question, cheap passes, what a pass saw, late and duplicate follow-ups, digests
+ * that count as seen, the brief without repeats, what came of her answer, and the record of passes.
  */
 
 process.env.FARO_SECRETS = 'file'

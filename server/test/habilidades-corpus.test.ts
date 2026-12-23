@@ -5,11 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * The guards against everyday Spanish (docs/profundidad/01-habilidades.md H2): two hundred lines a procedure really
- * says — travel, shopping, mail, the calendar, the house, money handled as a task — must pass every check a skill
- * write goes through (delicate topic, password or code, contact, injection); and what is really about her, a secret,
- * a contact or an injection must still be caught. The same classifier serves the memory, so its false positives are
- * checked there too.
+ * The guards against everyday Spanish: two hundred lines a procedure really says — travel, shopping, mail, the
+ * calendar, the house, money handled as a task — must pass every check a skill write goes through (delicate topic,
+ * password or code, contact, injection); and what is really about her, a secret, a contact or an injection must still
+ * be caught. The same classifier serves the memory, so its false positives are checked there too.
  */
 
 process.env.FARO_SECRETS = 'file'

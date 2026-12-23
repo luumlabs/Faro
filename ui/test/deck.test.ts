@@ -11,11 +11,10 @@ import { html, load } from './support/render.ts'
 import { cpuNow } from '../../server/test/support/wait.ts'
 
 /*
- * The slides (docs/visual/diseno-visuales.md §1.11; critica.md §5, §11.3 V3): only the slide on screen and its
- * neighbours are mounted, so forty open at once; the wash lags behind the ink; every cover has its own watercolour;
- * the keys are the deck's from anywhere in it but a field or something that scrolls by itself (a drawn arrow of its
- * bar included); the speaker notes are seen only large; and each design has its art (what each hands to its parts here;
- * what the parts draw, in ui/test/laminas-arte.test.ts).
+ * The slides: only the slide on screen and its neighbours are mounted, so forty open at once; the wash lags behind
+ * the ink; every cover has its own watercolour; the keys are the deck's from anywhere in it but a field or something
+ * that scrolls by itself (a drawn arrow of its bar included); the speaker notes are seen only large; and each design
+ * has its art (what each hands to its parts here; what the parts draw, in ui/test/laminas-arte.test.ts).
  */
 
 type El = { type: unknown; props: Record<string, any> }

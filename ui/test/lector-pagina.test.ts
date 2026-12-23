@@ -10,15 +10,15 @@ import { load, STAND_INS } from './support/render.ts'
 /*
  * The reader and the tray running in a page, with react-dom's client (support/dom.ts): what a static render cannot show.
  *
- * Esc with the reader beside the chat (docs/visual/diseno-articulos.md §1.4 and §1.5, chat/Reader.tsx, chat/Tray.tsx):
+ * Esc with the reader beside the chat (chat/Reader.tsx, chat/Tray.tsx):
  * it closes the reader first, then lets go of the picked cards, and only an Esc neither of them spent reaches a
  * request waiting for her (ui/PermissionCard.tsx, where Esc is «No»). The card's listener is on the window and was
  * there before the reader opened, as in the chat: it is the real rule of the card (keyAnswer, MODAL_SELECTOR,
  * typingIn), so a reader that spends its Esc too late lets the card refuse what Faro asked for.
  *
- * The words of the page are only the page's (§1.4, §1.6): what a screen reader hears before the lit sentence is not
- * text of the body, so it never reaches what she selects there, the quote that goes to Faro, what she copies, or the
- * passage the reader looks for when she opens it again.
+ * The words of the page are only the page's: what a screen reader hears before the lit sentence is not text of the
+ * body, so it never reaches what she selects there, the quote that goes to Faro, what she copies, or the passage the
+ * reader looks for when she opens it again.
  */
 
 type Comp = (p: Record<string, unknown> & { children?: ReactNode }) => unknown

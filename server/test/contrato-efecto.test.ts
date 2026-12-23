@@ -7,9 +7,9 @@ import type { Tool } from '../src/tools/types.ts'
 import { cloudflareTerminal } from './fixtures/cloudflare-terminal.ts'
 
 /*
- * P0.2 of the Muse audit (docs/proactividad-v3.md §2): the result contract gains `effect` (none/sent/observed/
- * unknown) and `next` (none/observe/select_target/fix_request/user_action/report), optional and additive. Absence
- * keeps meaning «not declared», never success; `observed` means a change was seen, not that the task succeeded.
+ * The result of a tool carries `effect` (none/sent/observed/ unknown) and `next`
+ * (none/observe/select_target/fix_request/user_action/report), optional and additive. Absence keeps meaning «not
+ * declared», never success; `observed` means a change was seen, not that the task succeeded.
  */
 
 process.env.FARO_SECRETS = 'file'

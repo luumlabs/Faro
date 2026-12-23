@@ -5,12 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Habilidades in depth (docs/profundidad/01-habilidades.md): one test per finding fixed. The trigger sees the work
- * and her words (H3); a guarded review learns what was seen through verified observations (H1) and never speculates
- * (H5); what she taught is kept (H6, H10); delegations and routines learn (H7); counters are honest (H8); duplicates
- * by meaning (H9); the data a procedure needs (H11); diagnostics (H13); a lone skill
- * that only grows is slimmed (H14); and the batch bug (H4). A scriptable fake provider routes the agent's turns, the
- * review, the quarantined extraction and the curator.
+ * Habilidades in depth: one test per finding fixed. The trigger sees the work and her words (H3); a guarded review
+ * learns what was seen through verified observations (H1) and never speculates (H5); what she taught is kept (H6,
+ * H10); delegations and routines learn (H7); counters are honest (H8); duplicates by meaning (H9); the data a
+ * procedure needs (H11); diagnostics (H13); a lone skill that only grows is slimmed (H14); and the batch bug (H4). A
+ * scriptable fake provider routes the agent's turns, the review, the quarantined extraction and the curator.
  */
 
 process.env.FARO_SECRETS = 'file'

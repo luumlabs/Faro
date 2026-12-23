@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Privacy (docs/jueces/20): deleting a chat takes its images; incognito is really not kept; side providers respect
- * the agent's provider; «Borrar todo» has one complete list (tables, files, logs, backups, work folders, browsers)
- * and a reflection in flight writes nothing afterwards; forgetting overwrites the search index; the log holds no
- * personal content. Every database and folder lives in a temp directory.
+ * Privacy: deleting a chat takes its images; incognito is really not kept; side providers respect the agent's
+ * provider; «Borrar todo» has one complete list (tables, files, logs, backups, work folders, browsers) and a
+ * reflection in flight writes nothing afterwards; forgetting overwrites the search index; the log holds no personal
+ * content. Every database and folder lives in a temp directory.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -457,7 +457,7 @@ test('log: a dropped fact is logged as a count and a reason, never its words; lo
 })
 
 
-// ── Habilidades (docs/hermes/04-diseno.md §13.4) ──────────────────────────────────────────────────────────────────
+// ── Habilidades ──────────────────────────────────────────────────────────────────
 
 const skillMd = (name: string, description: string, body = 'Siempre que toque.') => `---\nname: ${name}\ndescription: ${description}\n---\n# Título de ${name}\n## Cuándo usarla\n${body}\n## Pasos\n1. Hazlo con cuidado.`
 const learn = (app: AppT, agent: any, ops: unknown, actor = 'turn', marks?: Map<string, string>) => applyOperations({ app, actor, agent, conversationId: null, runId: 'run_t', clean: true, readMarks: marks } as any, ops)

@@ -1,6 +1,6 @@
 /*
- * The words of the surface (DISENO.md §2.10). One glossary for the whole app: no internal ids, acronyms or
- * server logs reach the person. What is technical lives in «Para curiosos».
+ * The words of the surface. One glossary for the whole app: no internal ids, acronyms or server logs reach the
+ * person. What is technical lives in «Para curiosos».
  */
 
 import { clock } from './fmt.ts'

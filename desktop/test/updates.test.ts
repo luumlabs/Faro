@@ -988,7 +988,7 @@ describe('install helper', () => {
   })
 })
 
-// ── docs/profundidad/05: going back, where releases come from, who may sign ──────────────────────────────────
+// ── Going back, where releases come from, who may sign ──────────────────────────────────
 
 describe('going back (U3)', () => {
   const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`

@@ -6,9 +6,9 @@ import { CONTROLS, controlStrokes, WRITTEN, type ControlName } from '../src/art/
 import { html, load } from './support/render.ts'
 
 /*
- * The drawn controls of the charts, the slides and the articles (docs/visual/critica.md §3.1): one family, drawn by
- * the hand of the small marks and never with a filter, with one «close» and one «see all» for the whole app. Small
- * marks are drawn by hand, never stamps nor loose words (her rule): the word is the button's name.
+ * The drawn controls of the charts, the slides and the articles: one family, drawn by the hand of the small marks and
+ * never with a filter, with one «close» and one «see all» for the whole app. Small marks are drawn by hand, never
+ * stamps nor loose words (her rule): the word is the button's name.
  */
 
 /** The new controls the three designs ask for, under the critique's one name each (rotate and «ask about this»
