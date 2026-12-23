@@ -1,0 +1,220 @@
+/*
+ * A leaf over the page (ui/Leaf.tsx): everything there is to know of one thing. In the middle of the Mac's window; on
+ * the phone it comes up from below and is dragged away. `data-wide`: its pictures at one side, its words at the other.
+ */
+.leaf-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 58;
+  display: grid;
+  place-items: center;
+}
+.leaf-veil {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.36);
+  animation: appear var(--fluid) var(--ease) both;
+}
+.leaf {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: min(33rem, calc(100% - 3rem));
+  max-height: calc(100dvh - 4rem);
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--paper-raised);
+  border-radius: var(--r-l);
+  box-shadow: var(--edge), var(--lift-3);
+  animation: leaf-in var(--calm) var(--spring) both;
+}
+.leaf[data-wide] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  width: min(56rem, calc(100% - 3rem));
+  height: min(37rem, calc(100dvh - 4rem));
+}
+@keyframes leaf-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.975);
+  }
+}
+.leaf-layer[data-leaving] :is(.leaf-veil, .leaf) {
+  opacity: 0;
+  transition:
+    opacity 180ms var(--ease),
+    transform 180ms var(--ease);
+  animation: none;
+}
+.leaf-layer[data-leaving] .leaf {
+  transform: translateY(10px) scale(0.985);
+}
+.leaf-held {
+  display: contents;
+}
+.leaf-handle {
+  display: none;
+}
+.leaf-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--paper-raised) 88%, transparent);
+}
+.leaf-close:hover {
+  background: var(--paper-sunk);
+}
+.leaf-words {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-height: 0;
+  padding: 30px 30px 24px;
+  mask-image: linear-gradient(#000 calc(100% - 26px), transparent);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.leaf-name {
+  margin: 0;
+  padding-inline-end: 34px;
+  font: 600 1.4375rem/1.22 var(--serif);
+  letter-spacing: -0.012em;
+  text-wrap: pretty;
+}
+
+/* What can be done with it: the first in ink, whatever else beside it. */
+.leaf-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 30px 20px;
+}
+.leaf-go,
+.leaf-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 18px;
+  font: 550 0.9375rem/1.2 var(--sans);
+  border-radius: 999px;
+  transition: transform var(--tap) var(--spring);
+}
+.leaf-go {
+  flex: 1;
+  color: var(--paper);
+  background: var(--ink);
+}
+/* Its drawing, in the button's paper: the ink of its lines would not show on ink. */
+.leaf-go .ex-glyph {
+  --ink: var(--paper);
+  --wash-sand: transparent;
+  --wash-sea: transparent;
+}
+.leaf-act {
+  background: var(--paper-sunk);
+}
+:is(.leaf-go, .leaf-act):active {
+  transform: scale(0.98);
+}
+:is(.leaf-go, .leaf-act):disabled {
+  opacity: 0.45;
+  transform: none;
+}
+.leaf-foot .ex-glyph {
+  flex: none;
+  width: 19px;
+  height: 19px;
+}
+
+@media (max-width: 40rem) {
+  .leaf-layer {
+    place-items: end stretch;
+  }
+  .leaf,
+  .leaf[data-wide] {
+    grid-template-columns: minmax(0, 1fr);
+    width: auto;
+    height: auto;
+    max-height: calc(100dvh - var(--safe-top) - 14px);
+    border-radius: var(--r-l) var(--r-l) 0 0;
+    box-shadow: var(--lift-3);
+    transition: translate var(--calm) var(--ease-out);
+    animation: sheet-up var(--calm) var(--ease-out) both;
+  }
+  .leaf-layer[data-leaving] .leaf {
+    transform: translateY(60px);
+  }
+  .leaf-held {
+    display: block;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .leaf-handle {
+    position: absolute;
+    top: -1px;
+    left: 0;
+    right: 0;
+    z-index: 2;
+    display: flex;
+    justify-content: center;
+    height: 26px;
+    overflow: hidden;
+  }
+  .leaf-handle .ex-glyph {
+    width: 44px;
+    height: 44px;
+    margin-top: -14px;
+  }
+  .leaf-words {
+    padding: 34px 20px 18px;
+    mask-image: none;
+    overflow: visible;
+  }
+  .leaf[data-wide] .leaf-words {
+    padding-top: 20px;
+  }
+  .leaf[data-wide] .leaf-name {
+    padding-inline-end: 0;
+  }
+  .leaf-foot {
+    padding: 12px 16px max(14px, var(--safe-bottom));
+    border-top: 1px solid var(--line);
+  }
+  .leaf-go,
+  .leaf-act {
+    padding-inline: 13px;
+  }
+  .leaf-close {
+    width: 44px;
+    height: 44px;
+  }
+  /* Over its picture, which is light by night too: the ink is the day's. */
+  .leaf[data-wide] :is(.leaf-close, .leaf-handle) {
+    --ink: #181818;
+    --ink-soft: #555;
+    --ink-faint: #777;
+  }
+  .leaf[data-wide] .leaf-close {
+    background: rgb(244 244 244 / 0.78);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .leaf,
+  .leaf-veil {
+    animation: none;
+  }
+}

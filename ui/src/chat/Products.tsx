@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { createPortal, flushSync } from 'react-dom'
 import { discount, offerDeadline } from '../../../shared/product-offer.ts'
 import { openExternal } from '../api/platform.ts'
 import { blotStrokes } from '../art/blot.ts'
@@ -10,12 +9,11 @@ import { Sketch } from '../art/Sketch.tsx'
 import { cleanPageDescription, splitEditorialNote, type Placed } from '../components/chat/articles.ts'
 import { pageForKey } from '../components/chat/carousel.ts'
 import type { LinkCard } from '../components/chat/visual/types.ts'
-import { stillNow } from '../components/explore/motion.ts'
 import { dayShort, daysAgo, num, pct, shopPriceParts } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
+import { Leaf } from '../ui/Leaf.tsx'
 import { CardTitle, Ring, useCard, type CardPlace, type CardWays } from './Card.tsx'
 import { useMedia } from './hooks.ts'
-import { useLayer, useSheetDrag } from './layer.ts'
 import { useGround, useNear } from './print.ts'
 import { Shelf } from './Shelf.tsx'
 import { Minis, Turner } from './Turner.tsx'
@@ -193,10 +191,8 @@ const photosOf = (item: LinkCard): string[] => item.photos ?? (item.image ? [ite
 /** Where its page is: a shop when it sells it, the web when it is anything else. */
 const pageWords = (item: LinkCard) => t(item.kind === 'product' ? 'articulos.verEnTienda' : 'articulos.abrirEnLaWeb')
 
-/** Everything that is known of a thing: a sheet that comes up on the phone, a wide one on the Mac with its pictures at one side. */
+/** Everything that is known of a thing, on a leaf over the page, with its pictures at one side. */
 function Detail({ item, card, onClose }: { item: LinkCard; card: CardWays; onClose: () => void }) {
-  const layer = useRef<HTMLDivElement>(null)
-  const sheet = useRef<HTMLDivElement>(null)
   const held = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState(0)
   const [large, setLarge] = useState(false)
@@ -205,82 +201,37 @@ function Detail({ item, card, onClose }: { item: LinkCard; card: CardWays; onClo
   const note = splitEditorialNote(item.note)?.body
   const points = item.points ?? []
   const own = points.length ? undefined : cleanPageDescription(item.description, item.title)
-  /** It goes as it came; what she asked for on her way out does not wait for it. */
-  const leave = () => {
-    const el = layer.current
-    if (!el || el.hasAttribute('data-leaving')) return
-    if (stillNow()) return onClose()
-    el.setAttribute('data-leaving', '')
-    setTimeout(onClose, 190)
-  }
-  // The page behind is out of reach until the sheet has gone. It goes in this same touch: the iPhone lets a field take
-  // the caret, and its keyboard come up, only while it answers a finger.
-  const then = (act: () => void) => () => {
-    flushSync(onClose)
-    act()
-  }
-  useLayer(layer, leave, {
-    focus: '.ps-close',
-    keys: (key) => {
-      const to = pageForKey(key, at, photos.length)
-      if (to === undefined || photos.length < 2 || !key.startsWith('Arrow')) return false
-      setAt(to)
-      return true
-    },
-  })
-  useSheetDrag(sheet, held, leave, { head: '.ps-handle' })
-  return createPortal(
-    <div ref={layer} className="ps-layer" role="dialog" aria-modal="true" aria-labelledby={heading} data-modal>
-      <div className="ps-veil" aria-hidden="true" onClick={leave} />
-      <div ref={sheet} className="ps" data-bare={photos.length ? undefined : ''}>
-        <span className="ps-handle" aria-hidden="true">
-          <ControlArt name="handle" className="ex-24" />
-        </span>
-        <button type="button" className="ps-close" aria-label={t('chat.cerrar')} onClick={leave}>
-          <ControlArt name="close" />
-        </button>
-        <div ref={held} className="ps-held" lang={item.lang} dir={item.dir}>
-          {photos.length > 0 && <Photos ids={photos} at={at} onTurn={setAt} onOpen={() => setLarge(true)} />}
-          <div className="ps-words selectable">
-            {item.best && <Best />}
-            <h3 className="ps-name" id={heading}>
-              {item.title}
-            </h3>
-            <Stars item={item} five />
-            <Offer item={item} />
-            {note && <p className="pr-note">{note}</p>}
-            {(points.length > 0 || own) && (
-              <div className="ps-shop-says">
-                <p className="ps-label">{t(item.kind === 'product' ? 'articulos.diceLaTienda' : 'articulos.diceSuPagina')}</p>
-                {points.length > 0 ? (
-                  <ul>
-                    {points.map((point, i) => (
-                      <li key={i}>{point}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>{own}</p>
-                )}
-              </div>
-            )}
-            {item.name && <p className="ps-whole">{item.name}</p>}
-          </div>
-        </div>
-        <div className="ps-foot">
-          <button type="button" className="ps-go" onClick={then(() => openExternal(item.url))}>
+  return (
+    <Leaf
+      name={heading}
+      className="ps"
+      wide={photos.length > 0}
+      held={held}
+      lang={item.lang}
+      dir={item.dir}
+      onClose={onClose}
+      keys={(key) => {
+        const to = pageForKey(key, at, photos.length)
+        if (to === undefined || photos.length < 2 || !key.startsWith('Arrow')) return false
+        setAt(to)
+        return true
+      }}
+      foot={(then) => (
+        <>
+          <button type="button" className="leaf-go" onClick={then(() => openExternal(item.url))}>
             <ControlArt name="web" />
             {pageWords(item)}
           </button>
           {card.ask && (
-            <button type="button" className="ps-ask" onClick={then(card.ask)}>
+            <button type="button" className="leaf-act" onClick={then(card.ask)}>
               <ControlArt name="ask" />
               {t('articulos.preguntar')}
             </button>
           )}
           <Ring card={{ ...card, toggle: card.toggle && then(card.toggle) }} title={item.title} />
-        </div>
-      </div>
-      {large && (
+        </>
+      )}
+      over={large && (
         <PictureViewer
           images={photos.map((id) => ({ id, caption: item.title, site: item.site }))}
           start={at}
@@ -289,8 +240,33 @@ function Detail({ item, card, onClose }: { item: LinkCard; card: CardWays; onClo
           onClose={() => setLarge(false)}
         />
       )}
-    </div>,
-    document.body,
+    >
+      {photos.length > 0 && <Photos ids={photos} at={at} onTurn={setAt} onOpen={() => setLarge(true)} />}
+      <div className="leaf-words selectable">
+        {item.best && <Best />}
+        <h3 className="leaf-name" id={heading}>
+          {item.title}
+        </h3>
+        <Stars item={item} five />
+        <Offer item={item} />
+        {note && <p className="pr-note">{note}</p>}
+        {(points.length > 0 || own) && (
+          <div className="ps-shop-says">
+            <p className="ps-label">{t(item.kind === 'product' ? 'articulos.diceLaTienda' : 'articulos.diceSuPagina')}</p>
+            {points.length > 0 ? (
+              <ul>
+                {points.map((point, i) => (
+                  <li key={i}>{point}</li>
+                ))}
+              </ul>
+            ) : (
+              <p>{own}</p>
+            )}
+          </div>
+        )}
+        {item.name && <p className="ps-whole">{item.name}</p>}
+      </div>
+    </Leaf>
   )
 }
 

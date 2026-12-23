@@ -87,7 +87,7 @@ const click = async (el: FakeElement, more: Record<string, unknown> = {}) => {
   flushSync(() => void el.dispatchEvent(Object.assign(new FakeEvent('click', { bubbles: true }), { detail: 1, ...more })))
   await settle()
 }
-const sheet = () => dom.document.body.querySelector('.ps-layer')
+const sheet = () => dom.document.body.querySelector('.leaf-layer')
 const key = async (name: string) => {
   flushSync(() => void (dom.window as unknown as { dispatchEvent: (e: unknown) => void }).dispatchEvent(Object.assign(new FakeEvent('keydown', { bubbles: true, cancelable: true }), { key: name })))
   await settle()
@@ -196,7 +196,7 @@ test('what Faro says is a thing is shown as one, whatever its page turned out to
   // Its sheet has the page's own line about itself, and leads to the web, not to a shop.
   await click(page.querySelectorAll('.pr-card .ac-open')[0]!)
   assert.match(sheet()!.textContent, /Lo que dice su páginaLa página oficial de la cámara\./)
-  assert.equal(sheet()!.querySelector('.ps-go')?.textContent, 'Abrir en la web')
+  assert.equal(sheet()!.querySelector('.leaf-go')?.textContent, 'Abrir en la web')
 })
 
 const LAMP = thing(7, {
@@ -237,7 +237,7 @@ test('its sheet holds everything that is known, keeps what is behind out of reac
   const open = sheet()!
   assert.deepEqual([open.getAttribute('role'), open.getAttribute('aria-modal'), open.hasAttribute('data-modal')], ['dialog', 'true', true])
   assert.equal(dom.document.getElementById(open.getAttribute('aria-labelledby')!)?.textContent, 'Lámpara Ola')
-  assert.equal((dom.document.activeElement as FakeElement).getAttribute('class'), 'ps-close')
+  assert.equal((dom.document.activeElement as FakeElement).getAttribute('class'), 'leaf-close')
   assert.ok(page.hasAttribute('inert'))
   assert.deepEqual(texts(open, '.ps-shop-says li'), ['Luz cálida', 'Pie de latón'])
   assert.equal(open.querySelector('.ps-label')?.textContent, 'Lo que dice la tienda')
@@ -263,9 +263,9 @@ test('from its sheet: the shop opens, asking puts it in her field and picking pi
     assert.equal(sheet() === null, true, selector)
     assert.equal(page.hasAttribute('inert'), false, selector)
   }
-  await press('.ps-go')
+  await press('.leaf-go')
   assert.deepEqual([opened, attached.length], [['https://tienda.example/cosa-7'], 0])
-  await press('.ps-ask')
+  await press('.leaf-act')
   assert.deepEqual((attached[0] as { out: unknown }).out, { kind: 'card', message: MESSAGE.id, ref: 7 })
   await press('.ac-ring')
   assert.deepEqual([opened.length, picksNow().list.map((p) => p.ref)], [1, [7]])

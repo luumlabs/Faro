@@ -426,78 +426,7 @@
   }
 }
 
-/* ── Su ficha: una hoja que sube en el teléfono; en ancho, la foto a un lado y todo lo que se sabe al otro ─── */
-.ps-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 58;
-  display: grid;
-  place-items: center;
-}
-.ps-veil {
-  position: absolute;
-  inset: 0;
-  background: rgb(0 0 0 / 0.36);
-  animation: appear var(--fluid) var(--ease) both;
-}
-.ps {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
-  width: min(56rem, calc(100% - 3rem));
-  height: min(37rem, calc(100dvh - 4rem));
-  overflow: hidden;
-  color: var(--ink);
-  background: var(--paper-raised);
-  border-radius: var(--r-l);
-  box-shadow: var(--edge), var(--lift-3);
-  animation: ps-in var(--calm) var(--spring) both;
-}
-.ps[data-bare] {
-  grid-template-columns: minmax(0, 1fr);
-  width: min(32rem, calc(100% - 3rem));
-  height: auto;
-  max-height: calc(100dvh - 4rem);
-}
-@keyframes ps-in {
-  from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.975);
-  }
-}
-.ps-layer[data-leaving] .ps-veil,
-.ps-layer[data-leaving] .ps {
-  opacity: 0;
-  transition:
-    opacity 180ms var(--ease),
-    transform 180ms var(--ease);
-  animation: none;
-}
-.ps-layer[data-leaving] .ps {
-  transform: translateY(10px) scale(0.985);
-}
-.ps-held {
-  display: contents;
-}
-.ps-handle {
-  display: none;
-}
-.ps-close {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 3;
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--paper-raised) 88%, transparent);
-}
-.ps-close:hover {
-  background: var(--paper-sunk);
-}
+/* ── Su ficha (ui/Leaf.tsx): la foto a un lado y todo lo que se sabe al otro ─── */
 .ps .pr-photos {
   grid-row: 1 / -1;
   display: grid;
@@ -524,44 +453,26 @@
 .ps .minis button[aria-pressed='true']::after {
   box-shadow: inset 0 0 0 1.5px #181818;
 }
-.ps-words {
-  display: grid;
-  gap: 10px;
-  align-content: start;
-  min-height: 0;
-  padding: 30px 30px 24px;
-  mask-image: linear-gradient(#000 calc(100% - 26px), transparent);
-  overflow: auto;
-  overscroll-behavior: contain;
-  overflow-wrap: anywhere;
-}
-.ps-name {
-  margin: 0;
-  padding-inline-end: 34px;
-  font: 600 1.4375rem/1.22 var(--serif);
-  letter-spacing: -0.012em;
-  text-wrap: pretty;
-}
-.ps-words > .pr-best + .ps-name {
+.ps .pr-best + .leaf-name {
   padding-inline-end: 0;
 }
-.ps-words .pr-stars-ink {
+.ps .pr-stars-ink {
   font-size: 0.875rem;
 }
-.ps-words .pr-offer {
+.ps .pr-offer {
   gap: 4px;
   font-size: 0.875rem;
 }
-.ps-words .pr-price {
+.ps .pr-price {
   font-size: 1.875rem;
 }
-.ps-words .pr-cut {
+.ps .pr-cut {
   font-size: 1rem;
 }
-.ps-words .pr-shop > span:last-child {
+.ps .pr-shop > span:last-child {
   white-space: normal;
 }
-.ps-words .pr-note {
+.ps .pr-note {
   padding-top: 4px;
   font-size: 1.0625rem;
   line-height: 1.5;
@@ -610,50 +521,7 @@
   font: var(--t-small);
   color: var(--ink-faint);
 }
-.ps-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 14px 30px 20px;
-}
-.ps-go,
-.ps-ask {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 44px;
-  padding: 8px 18px;
-  font: 550 0.9375rem/1.2 var(--sans);
-  border-radius: 999px;
-  transition: transform var(--tap) var(--spring);
-}
-.ps-go {
-  flex: 1;
-  color: var(--paper);
-  background: var(--ink);
-}
-/* Su dibujo, en el papel del botón: la tinta del catalejo no se vería sobre la tinta. */
-.ps-go .ex-glyph {
-  --ink: var(--paper);
-  --wash-sand: transparent;
-  --wash-sea: transparent;
-}
-.ps-ask {
-  background: var(--paper-sunk);
-}
-.ps-go:active,
-.ps-ask:active {
-  transform: scale(0.98);
-}
-.ps-foot .ex-glyph {
-  flex: none;
-  width: 19px;
-  height: 19px;
-}
-.ps-foot .ac-ring {
+.ps .ac-ring {
   position: static;
   flex: none;
   width: 44px;
@@ -662,82 +530,11 @@
   opacity: 1;
 }
 @media (max-width: 40rem) {
-  .ps-layer {
-    place-items: end stretch;
-  }
-  .ps,
-  .ps[data-bare] {
-    grid-template-columns: minmax(0, 1fr);
-    width: auto;
-    height: auto;
-    max-height: calc(100dvh - var(--safe-top) - 14px);
-    border-radius: var(--r-l) var(--r-l) 0 0;
-    box-shadow: var(--lift-3);
-    transition: translate var(--calm) var(--ease-out);
-    animation: sheet-up var(--calm) var(--ease-out) both;
-  }
-  .ps-layer[data-leaving] .ps {
-    transform: translateY(60px);
-  }
-  .ps-held {
-    display: block;
-    min-height: 0;
-    overflow: auto;
-    overscroll-behavior: contain;
-  }
-  .ps-handle {
-    position: absolute;
-    top: -1px;
-    left: 0;
-    right: 0;
-    z-index: 2;
-    display: flex;
-    justify-content: center;
-    height: 26px;
-    overflow: hidden;
-  }
-  .ps-handle .ex-glyph {
-    width: 44px;
-    height: 44px;
-    margin-top: -14px;
-  }
   .ps .turner {
     height: min(44dvh, 23rem);
   }
   .ps .minis {
     padding: 8px 16px 12px;
-  }
-  .ps-words {
-    padding: 20px 20px 18px;
-    mask-image: none;
-    overflow: visible;
-  }
-  .ps[data-bare] .ps-words {
-    padding-top: 34px;
-  }
-  .ps:not([data-bare]) .ps-name {
-    padding-inline-end: 0;
-  }
-  .ps-foot {
-    padding: 12px 16px max(14px, var(--safe-bottom));
-    border-top: 1px solid var(--line);
-  }
-  .ps-go,
-  .ps-ask {
-    padding-inline: 13px;
-  }
-  .ps-close {
-    width: 44px;
-    height: 44px;
-  }
-  /* Sobre su foto, que es luz también de noche: la tinta es la del día. */
-  .ps:not([data-bare]) :is(.ps-close, .ps-handle) {
-    --ink: #181818;
-    --ink-soft: #555;
-    --ink-faint: #777;
-  }
-  .ps:not([data-bare]) .ps-close {
-    background: rgb(244 244 244 / 0.78);
   }
 }
 
@@ -762,9 +559,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pr-print img,
-  .ps,
-  .ps-veil {
+  .pr-print img {
     animation: none;
   }
   .pr-photo,
