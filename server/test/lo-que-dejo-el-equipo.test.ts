@@ -14,7 +14,7 @@ const { listBackups } = await import('../src/services/backups.ts')
 /*
  * Faro had a team of agents until Dec 2026, with books of who asked whom, under what permission and how it went. The
  * update takes the books out. What was said stays in its conversations, and the copy made just before keeps
- * everything but what came from an incognito chat.
+ * everything but what no copy may hold: what came from an incognito chat, and what the panel kept for itself.
  */
 
 const at = '2026-10-04T10:00:00.000Z'
@@ -75,6 +75,7 @@ function teamBase(dir: string) {
   for (const [key, value] of [['agents.rootBudgetUsd', '2'], ['upgrade.groups.v5', 'true'], ['memory.organization.v1', 'true'], ['skills.upgrade', '3'], ['vault.grantsNotice', '{"items":2}'], ['user.name', '"Alba"']]) put('settings', { key: key!, value: value! })
   for (const [key, value] of [['storeId', 'agenda'], ['spannedRevision', '12']]) put('faro_calendar_meta', { key: key!, value: value! })
   put('standing_instructions', { id: 'usted', kind: 'note', text: 'A los clientes, de usted', bank: 1, created_at: at })
+  put('companion_history', { agent_id: 'faro', room: 'cmp_room', message_id: 'said', destination: 'fake', role: 'user', text: 'Solo para el panel', created_at: at })
   raw.close()
   return version
 }
@@ -106,7 +107,7 @@ test('the books of the old team leave the base; every conversation stays as it w
   assert.deepEqual({ ...db.get<object>('SELECT text, bank FROM standing_instructions')! }, { text: 'A los clientes, de usted', bank: 1 })
 })
 
-test('the copy made before that update has the books, without what came from an incognito chat', (t) => {
+test('the copy made before that update has the books, without what came from an incognito chat nor what the panel kept', (t) => {
   const dir = folder(t)
   const version = teamBase(dir)
   new Db(dir).close()
@@ -120,6 +121,7 @@ test('the copy made before that update has the books, without what came from an 
     board_members: ['board'], board_posts: ['post'], boards: ['board'], collaboration_grants: ['may'], collaboration_requests: ['ask'],
   })
   assert.deepEqual(ids('conversations').sort(), ['chat', 'room'])
+  assert.deepEqual(ids('companion_history'), [])
 })
 
 test('Faro runs on it: the rooms of the old team are hers to export, and the incognito one goes like any other', async (t) => {
