@@ -14,7 +14,7 @@ import { withWindowAsks } from './support/window.ts'
 /*
  * Returning to Faro on the iPhone after using another app, or across a network cut or switch:
  *  - if the socket is still alive on a stable network, it is confirmed in milliseconds with zero reconnect and zero
- *    unnecessary «Faro conectándose…» wait screen, and sending works right away;
+ *    unnecessary «Volviendo a conectar…» wait screen, and sending works right away;
  *  - whenever the connection or post-wake chat sync is not confirmed (suspended wake, network cut, interface switch,
  *    or a silently dropped upstream), the cached screen stays hers as it was: nothing is laid over it, nothing of it is
  *    inert, and inside the quiet grace nothing on it changes or is said (api/link.ts `settling`); only what acts on the
@@ -536,7 +536,7 @@ test('iPhone foreground resume: stable link skips unnecessary wait; dead/switche
   for (const cb of [...appStateListeners]) cb({ isActive: true })
   for (let i = 0; i < 6; i++) {
     await settle(20)
-    assert.equal((host.textContent ?? '').includes('Faro conectándose'), false, 'must not show unnecessary connecting screen when link is still active')
+    assert.equal((host.textContent ?? '').includes('Volviendo a conectar'), false, 'must not show unnecessary connecting screen when link is still active')
     assert.equal(linkNow(), 'live', 'a return on a live socket never leaves `live`')
   }
   assert.equal(mac.wsConnections, wsBeforeStable, 'live socket must not be needlessly closed')
@@ -588,9 +588,9 @@ test('iPhone foreground resume: stable link skips unnecessary wait; dead/switche
   await waitUntil(() => linkNow() !== 'live')
   const cached = host.querySelector('.app')!
   // Nothing is laid over the chat and nothing of it is inert: only what acts on the Mac waits for `live` (it used to
-  // be covered by «Faro conectándose…», with the thread inert under it).
+  // be covered by «Volviendo a conectar…», with the thread inert under it).
   assert.equal(linkNow(), 'settling')
-  assert.equal((host.textContent ?? '').includes('Faro conectándose'), false, 'no notice is laid over the chat')
+  assert.equal((host.textContent ?? '').includes('Volviendo a conectar'), false, 'no notice is laid over the chat')
   assert.equal(host.querySelector('.reconnect-status'), null)
   assert.equal(host.querySelector('.thread-wrap')?.hasAttribute('inert'), false, 'the chat stays hers to read and scroll')
   assert.equal(host.querySelector('.stage')?.hasAttribute('inert'), false, 'the cached chat draft stays reachable')
@@ -606,7 +606,7 @@ test('iPhone foreground resume: stable link skips unnecessary wait; dead/switche
   assert.equal(forwarders.length, 2, 'one short wake moves only the stale HTTP pool to a new port')
   mac.setDelayMessagesMs(0)
 
-  // 3. Staggered native foreground + appStateChange + post-wake HTTP sync: zero `away 0 s` double reconnect, and «Faro conectándose…» stays until chat sync completes.
+  // 3. Staggered native foreground + appStateChange + post-wake HTTP sync: zero `away 0 s` double reconnect, and «Volviendo a conectar…» stays until chat sync completes.
   await settle(40)
   const wsBeforeStaggered = mac.wsConnections
   const reportsBeforeStaggered = mac.resumedReports.length
@@ -623,7 +623,7 @@ test('iPhone foreground resume: stable link skips unnecessary wait; dead/switche
   })
   // At 0 ms the screen is as she left it: marked as not confirmed, with nothing over it and nothing said.
   assert.equal(host.querySelector('.app')?.hasAttribute('data-reconnecting'), true, 'not confirmed from 0 ms')
-  assert.equal((host.textContent ?? '').includes('Faro conectándose'), false, 'nothing is laid over the chat at 0 ms')
+  assert.equal((host.textContent ?? '').includes('Volviendo a conectar'), false, 'nothing is laid over the chat at 0 ms')
   assert.equal(host.querySelector('.thread-wrap')?.hasAttribute('inert'), false)
   assert.equal(host.querySelector('.composer-away'), null)
   assert.equal(heard(), '')
@@ -665,7 +665,7 @@ test('iPhone foreground resume: stable link skips unnecessary wait; dead/switche
     dom.document.dispatchEvent(new FakeEvent('visibilitychange'))
     for (const cb of [...appStateListeners]) cb({ isActive: true })
   })
-  assert.equal((host.textContent ?? '').includes('Faro conectándose'), false, 'nothing is laid over the chat on a suspended wake')
+  assert.equal((host.textContent ?? '').includes('Volviendo a conectar'), false, 'nothing is laid over the chat on a suspended wake')
   assert.equal(host.querySelector('.thread-wrap')?.hasAttribute('inert'), false)
   assert.equal(host.querySelector('textarea')?.hasAttribute('disabled'), false, 'the retained draft is editable while the route recovers')
   // Sending no longer waits for the link: the message is held (it used to be greyed until confirmed).
@@ -728,7 +728,7 @@ test('iPhone foreground resume: stable link skips unnecessary wait; dead/switche
   // and a screen reader hears it once; the chat stays as it was.
   assert.equal(linkNow(), 'away', 'the device offline is away at once')
   assert.match(host.querySelector('.base-link')?.textContent ?? '', /Sin conexión/)
-  assert.equal((host.textContent ?? '').includes('Faro conectándose'), false)
+  assert.equal((host.textContent ?? '').includes('Volviendo a conectar'), false)
   assert.equal(host.querySelector('.thread-wrap')?.hasAttribute('inert'), false)
   const awayLine = host.querySelector('.composer-away')
   assert.ok(awayLine && (awayLine.textContent ?? '').includes('No llego a tu base Faro.'))
@@ -754,7 +754,7 @@ test('iPhone foreground resume: stable link skips unnecessary wait; dead/switche
 
   await settle(30)
   assert.equal(mac.wsConnections, beforeReturn + 1, 'a late WebKit online event must not open a second socket')
-  assert.equal((host.textContent ?? '').includes('Faro conectándose'), false)
+  assert.equal((host.textContent ?? '').includes('Volviendo a conectar'), false)
   await waitUntil(() => linkNow() === 'live')
   assert.equal(host.querySelector('.composer-away'), null, 'the line leaves with the link back')
   assert.equal(heard(), 'Conectado de nuevo.', 'and, only because it was said, that it is back')

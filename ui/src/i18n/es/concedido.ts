@@ -1,4 +1,4 @@
-// Lo que ella concedió y puede quitar (Ajustes › Cómo lo quieres) y cómo está la Mac (Ajustes › Estado).
+// What was granted and can be taken back (Settings › Rules and routines), and how the Mac is (Settings › Status).
 export default {
   siguienteRevision: 'Próxima revisión prevista {cuando}',
   ultimaRevision: 'Última revisión {cuando}',

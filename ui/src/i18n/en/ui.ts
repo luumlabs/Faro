@@ -66,7 +66,7 @@ export default {
   algoNoFunciona: 'Something isn’t working',
   conectando: 'Lighting the lighthouse…',
   preparoTusDatos: 'Getting your data ready; this can take a while…',
-  reconectando: 'Faro connecting…',
+  reconectando: 'Connecting again…',
   sinConexion: 'I can’t reach your Faro base.',
   telefonoSinConexion: 'This {device} has no connection.',
   conectadoDeNuevo: 'Connected again.',

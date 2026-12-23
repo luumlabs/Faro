@@ -339,9 +339,9 @@ test('faro_configure shows the settings there are, so «que la Mac no se duerma�
     assert.equal((await faroConfigure.run({ name: 'keepAwake', value: 'always' }, ctx)).content, 'Hecho: «keepAwake» pasó de "working" a "always".')
     // The display is a switch of the Mac's own: she is told where it is, in the words of her app.
     setLanguage('en')
-    assert.match((await faroConfigure.run({ name: 'keepDisplayAwake', value: 'true' }, ctx)).content, /en Settings › This Mac › “Keep the display always on”/)
+    assert.match((await faroConfigure.run({ name: 'keepDisplayAwake', value: 'true' }, ctx)).content, /en Settings › This Mac › “Keep your Mac awake” › “Always, with the display on”/)
     setLanguage('es')
-    assert.match((await faroConfigure.run({ name: 'keepDisplayAwake', value: 'true' }, ctx)).content, /en Ajustes › Esta Mac › «Dejar la pantalla siempre encendida»/)
+    assert.match((await faroConfigure.run({ name: 'keepDisplayAwake', value: 'true' }, ctx)).content, /en Ajustes › Esta Mac › «Dejar tu Mac despierta» › «Siempre, con la pantalla encendida»/)
     assert.equal(readSettings(app).keepDisplayAwake, false)
     // What faro_status says of the two reads together.
     const status = (await faroStatus.run({}, ctx)).content
@@ -365,7 +365,7 @@ test('faro_configure refuses what is not the chat\'s, each with the sentence to 
       // Hers in Ajustes: the agent may only propose it.
       ['memoryModel', '{"provider":"x","model":"y"}', /«memoryModel» lo cambia ella en Ajustes: desde el chat todavía no se puede\. Dile qué valor pondrías/],
       // A switch of the Mac's own: the exact place, as the app writes it, instead of «look in Ajustes».
-      ['keepDisplayAwake', 'true', /«keepDisplayAwake» lo cambia ella en la Mac, en Ajustes › Esta Mac › «Dejar la pantalla siempre encendida»: desde el chat no se puede\. Dile ese sitio tal cual\./],
+      ['keepDisplayAwake', 'true', /«keepDisplayAwake» lo cambia ella en la Mac, en Ajustes › Esta Mac › «Dejar tu Mac despierta» › «Siempre, con la pantalla encendida»: desde el chat no se puede\. Dile ese sitio tal cual\./],
       ['onboarding', 'done', /«onboarding» lo cambia ella en Ajustes/],
       // The pause has its own button.
       ['paused', 'true', /La pausa no se cambia desde el chat: se pone y se quita con el botón de pausa de la app/],

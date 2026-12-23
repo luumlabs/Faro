@@ -77,7 +77,7 @@ export default {
   estaMac: 'This Mac',
   tuMac: 'Your Mac',
   macQue: 'Permissions, start-up and updates',
-  macFaltaAcceso: 'It still needs access',
+  macFaltaAcceso: 'I still need access',
   datosQue: 'Export a copy or erase everything',
   enPausa: 'Paused',
   pausarFaro: 'Pause Faro',
@@ -93,7 +93,7 @@ export default {
   parakeetSeTranscribeEnTuBase: 'Parakeet (670 MB) shows text as you speak. Your base processes the audio without sending it to an external service. It recognizes Spanish, English and other languages automatically.',
   dictadoQue: 'With the SenseVoice model (240 MB), what you say is transcribed on your Mac and never leaves it: it understands English, Chinese, Japanese, Korean and Cantonese, but not Spanish.',
 
-  // 3. How you like it
+  // 3. Rules and routines
   reglaPermite: 'I don’t ask before {que}.',
   reglaPregunta: 'I always ask before {que}.',
   reglaNunca: 'Never: {que}.',
@@ -264,7 +264,7 @@ export default {
   alActualizarSigueCon: 'Faro closes for a moment and, once back, goes on by itself with “{goal}”.',
   alActualizarSigue: 'Faro closes for a moment and, once back, goes on by itself with what it is doing.',
   versionAnterior: 'Previous version kept: {version}.',
-  volverAnterior: 'Go back',
+  volverAnterior: 'Go back to it',
   siVolver: 'Yes, go back',
   sinVueltaAtras: 'There’s no going back to {version}: your data was brought up to date with this one.',
 
@@ -403,7 +403,7 @@ export default {
   codigosActivos: 'On',
   usarCodigos: 'Use the codes you receive',
   usarCodigosQue: 'I look for them in your Messages and mail on the Mac and put them where they’re asked for; I never keep them. You can also tell me in a chat.',
-  usarCodigosEnAuto: 'In “Automatic” I already use them.',
+  usarCodigosEnAuto: 'In Autonomous mode I already use them.',
   avisosOcultos: { one: '1 hidden notice', other: '{n} hidden notices' },
   ocultarAvisos: 'Hide notices',
   mostrarDeNuevo: 'Show again',

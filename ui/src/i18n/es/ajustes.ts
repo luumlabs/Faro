@@ -93,7 +93,7 @@ export default {
   parakeetSeTranscribeEnTuBase: 'Parakeet (670 MB) muestra el texto mientras dictas. Tu base procesa el audio sin enviarlo a un servicio externo. Reconoce español, inglés y otros idiomas automáticamente.',
   dictadoQue: 'Con el modelo SenseVoice (240 MB), lo que dices se transcribe en tu Mac y no sale de ella: entiende inglés, chino, japonés, coreano y cantonés, pero no español.',
 
-  // 3. Cómo lo quieres
+  // 3. Reglas y rutinas
   reglaPermite: 'No te pregunto para {que}.',
   reglaPregunta: 'Te pregunto siempre antes de {que}.',
   reglaNunca: 'Nunca: {que}.',
@@ -264,7 +264,7 @@ export default {
   alActualizarSigueCon: 'Faro se cierra un momento y, al volver, sigue solo con «{goal}».',
   alActualizarSigue: 'Faro se cierra un momento y, al volver, sigue solo con lo que está haciendo.',
   versionAnterior: 'Versión anterior guardada: {version}.',
-  volverAnterior: 'Volver',
+  volverAnterior: 'Volver a ella',
   siVolver: 'Sí, volver',
   sinVueltaAtras: 'Ya no se puede volver a la {version}: tus datos se pusieron al día con esta.',
 
@@ -403,7 +403,7 @@ export default {
   codigosActivos: 'Activo',
   usarCodigos: 'Usar los códigos que te lleguen',
   usarCodigosQue: 'Los busco en tus Mensajes y tu correo de la Mac y los pongo donde se piden; nunca los guardo. También puedes decírmelo en un chat.',
-  usarCodigosEnAuto: 'En «Automático» ya los uso.',
+  usarCodigosEnAuto: 'En modo Autónomo ya los uso.',
   avisosOcultos: { one: '1 aviso oculto', other: '{n} avisos ocultos' },
   ocultarAvisos: 'Ocultar avisos',
   mostrarDeNuevo: 'Mostrar de nuevo',

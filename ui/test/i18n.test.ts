@@ -5,6 +5,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import es from '../src/i18n/es/index.ts'
 import en from '../src/i18n/en/index.ts'
+import serverEs from '../../server/src/i18n/es/index.ts'
+import serverEn from '../../server/src/i18n/en/index.ts'
+import desktopEs from '../../desktop/src/i18n/es/index.ts'
+import desktopEn from '../../desktop/src/i18n/en/index.ts'
 import { formatLocale, LANGS, pickLang, render, resolveLang, shape, splitTags, type Msg } from '../../shared/i18n.ts'
 
 type Catalog = Record<string, Record<string, Msg>>
@@ -46,6 +50,27 @@ test('no Spanish left in the English', () => {
         if (SPANISH_LEFT.test(text) || /[áéíóúñ]/i.test(text)) left.push(`en.${ns}.${k}: «${s}»`)
       }
   assert.deepEqual(left, [])
+})
+
+test('a text that sends to a page of Ajustes, or to a line of it, calls it as the page does', () => {
+  const everywhere = { es: [es, serverEs, desktopEs], en: [en, serverEn, desktopEn] } as unknown as Record<string, Catalog[]>
+  const said = (m: Msg) => (typeof m === 'string' ? [m] : Object.values(m).map((s) => s ?? ''))
+  let places = 0
+  for (const lang of LANGS) {
+    const { ajustes, conexiones } = CATALOGS[lang]! as Record<string, Record<string, string>>
+    const pages = ['tu', 'comoTrabaja', 'reglasYRutinas', 'conQuePiensa', 'tuIphone', 'estaConexion', 'contrasenasYTarjetas', 'estaMac', 'tuMac', 'tusDatos', 'estado'].map((k) => ajustes![k]!).concat(conexiones!.titulo!)
+    const lines = new Set(Object.values(CATALOGS[lang]!).flatMap((ns) => Object.values(ns).flatMap(said)))
+    for (const text of everywhere[lang]!.flatMap((c) => Object.values(c)).flatMap((ns) => Object.values(ns).flatMap(said)))
+      // Not the Mac's own settings, which are «Ajustes del Sistema» and “System Settings”.
+      for (const at of text.matchAll(/(?<!System )(?:Ajustes|Settings) › /g)) {
+        const rest = text.slice(at.index + at[0].length)
+        const page = pages.find((name) => rest.startsWith(name) && !/^\p{L}/u.test(rest.slice(name.length)))
+        assert.ok(page, `${lang}: no page is called like this: «${text}»`)
+        for (const line of rest.slice(page.length).matchAll(/ › [«“]([^»”]+)[»”]/g)) assert.ok(lines.has(line[1]!), `${lang}: no line of ${page} says «${line[1]}»`)
+        places++
+      }
+  }
+  assert.ok(places > 30, `${places} places read`)
 })
 
 test('the English is not a copy of the Spanish (beyond names and symbols)', () => {

@@ -66,7 +66,7 @@ export default {
   algoNoFunciona: 'Algo no funciona',
   conectando: 'Encendiendo el faro…',
   preparoTusDatos: 'Preparo tus datos; puede tardar un poco…',
-  reconectando: 'Faro conectándose…',
+  reconectando: 'Volviendo a conectar…',
   sinConexion: 'No llego a tu base Faro.',
   telefonoSinConexion: 'Este {device} no tiene conexión.',
   conectadoDeNuevo: 'Conectado de nuevo.',

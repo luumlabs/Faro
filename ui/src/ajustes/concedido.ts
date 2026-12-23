@@ -151,7 +151,7 @@ function checkRow(c: Check, now: Date): Row {
   }
 }
 
-/** Las líneas que se añaden a «Cómo lo quieres»: lo que hago con horario y lo que tengo apuntado para mirar. */
+/** The lines «Reglas y rutinas» adds: what Faro does at set times, and what it noted to look at again. */
 export const grantedRows = (input: { routines?: Routine[]; checks?: Check[] }, now = new Date()): Row[] => [
   ...(input.routines ?? []).filter((r) => r.enabled).map((r) => routineRow(r, now)),
   ...(input.checks ?? []).map((c) => checkRow(c, now)),

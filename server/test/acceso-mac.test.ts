@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * «Dar acceso a tu Mac»: Ajustes › Cómo lo quieres › Tu Mac reads and changes what Faro does with the screen locked
+ * «Dar acceso a tu Mac»: Ajustes › Esta Mac reads and changes what Faro does with the screen locked
  * (`mac.whileLocked`, which tools/computer.ts hands to the engine on every step).
  */
 

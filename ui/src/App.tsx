@@ -106,7 +106,7 @@ function TailnetNeeds({ status, onRetry, onLeave }: { status: { state?: string; 
   )
 }
 
-/** How long «Faro conectándose…» / «Encendiendo el faro…» waits on the iPhone before offering a way out. */
+/** How long «Volviendo a conectar…» / «Encendiendo el faro…» waits on the iPhone before offering a way out. */
 const STALL_MS = 15_000
 const MOBILE_PLACE_KEY = 'faro.mobile.place'
 

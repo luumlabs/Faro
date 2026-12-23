@@ -3,7 +3,7 @@ export default {
   teAviso: 'Updates',
   ofrecer: 'Want a heads-up when I need your input?',
   avisame: 'Notify me',
-  enPausa: 'Faro is paused.',
+  enPausa: 'I’m paused.',
   reanudar: 'Resume',
   mientrasNoEstabas: 'While you were away',
   nAvisos: { one: '1 notice', other: '{n} notices' },

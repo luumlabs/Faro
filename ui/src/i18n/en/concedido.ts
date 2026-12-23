@@ -1,4 +1,4 @@
-// What she granted and can take back (Settings › How you like it) and how the Mac is (Settings › Status).
+// What was granted and can be taken back (Settings › Rules and routines), and how the Mac is (Settings › Status).
 export default {
   siguienteRevision: 'Next review expected {cuando}',
   ultimaRevision: 'Last review {cuando}',
@@ -24,7 +24,7 @@ export default {
   proxima: 'Next time, {cuando}.',
   siCambiaHora: 'When the time changes.',
   siCambiaLugar: 'When the location changes.',
-  siSeCancela: 'If the appointment is cancelled.',
+  siSeCancela: 'If the appointment is canceled.',
   siCambiaCita: 'When the appointment changes.',
   cadaCambio: 'Every time.',
   primerCambio: 'Once.',

@@ -160,7 +160,7 @@ function Trabajo({ dictation, older }: { dictation: Dictation; older: Dictation 
   )
 }
 
-// ── 3. Cómo lo quieres ──
+// ── 3. Reglas y rutinas ──
 
 interface Preference {
   id: string

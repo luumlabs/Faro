@@ -11,7 +11,7 @@ import { loadClient } from './support/fake-base.ts'
  *      only for a wake from a suspension (where its port may be gone), as before.
  *  1.2 a native «offline» that WebKit does not share, said a while ago, is tried again by the keep-alive and by a send:
  *      the path may have come back without a word from the native side (a change that reached it between its look and
- *      the foreground's), and the page stayed on «Faro conectándose…» until she left the app.
+ *      the foreground's), and the page stayed on «Volviendo a conectar…» until she left the app.
  * Invented data only.
  */
 
