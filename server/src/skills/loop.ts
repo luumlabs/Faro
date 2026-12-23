@@ -41,9 +41,9 @@ export interface LoopResult {
   failure?: 'aborted' | 'invalid' | 'provider' | 'budget' | 'iterations' | 'tokens'
 }
 
-/** Hermes `_review_input_token_budget`: 75 % of the context, at most 600 000; 120 000 when unknown. */
+/** What a review may read in all its steps: three quarters of the model's window, and never more than a long chat holds. */
 export function maxInputTokens(info: Pick<ModelInfo, 'context'> | undefined): number {
-  return info?.context ? Math.min(600_000, Math.floor(info.context * 0.75)) : 120_000
+  return Math.min(200_000, Math.floor((info?.context ?? 160_000) * 0.75))
 }
 
 const SKILL_NAMES = new Set(['skills_list', 'skill_view', 'skill_manage'])
