@@ -453,8 +453,10 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
       return html(
         page(
           'Aviso',
-          `<h1>Oferta</h1><button id="buy" onclick="document.getElementById('o').textContent='Comprado ' + (event.isTrusted ? 'real' : 'script')">Comprar</button><p id="o"></p>
-          <div id="banner" style="position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end"><div style="background:#fff;padding:20px;width:100%">Usamos cookies <button onclick="document.getElementById('banner').remove()">Aceptar cookies</button></div></div>`,
+          `<h1>Oferta</h1><button id="buy" onclick="document.getElementById('o').textContent='Comprado ' + (event.isTrusted ? 'real' : 'script')">Comprar</button> <label>Nota <input></label><p id="o"></p>
+          <script>
+            window.cover = () => document.body.insertAdjacentHTML('beforeend', '<div id="banner" style="position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end"><div style="background:#fff;padding:20px;width:100%">Usamos cookies <button onclick="banner.remove()">Rechazar</button> <button onclick="banner.remove()">Aceptar cookies</button> <a href="/landing">Más información</a></div></div>')
+          </script>`,
         ),
       )
     case '/slotted':

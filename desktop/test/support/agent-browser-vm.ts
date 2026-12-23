@@ -114,6 +114,7 @@ export function loadAgentBrowser(overrides: Record<string, unknown> = {}) {
     keyChar,
     connectionProbe: 'connectionProbe',
     clickProbe: 'clickProbe',
+    coverControls: 'coverControls',
     clickWatch: 'clickWatch',
     clickSeen: 'clickSeen',
     jsClick: 'jsClick',

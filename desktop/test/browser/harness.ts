@@ -2070,18 +2070,24 @@ async function main() {
       }
       expect(!wrong.length, wrong.join(' · '))
     })
-    await scenario('un aviso de cookies tapa el botón: se dice qué lo tapa', async () => {
+    await scenario('un aviso de cookies tapa el botón: se dice qué lo tapa y qué se puede pulsar en él', async () => {
       await open(`${H}/covered`)
-      let s = await snap()
-      let r = await tool('browser_click', { ref: ref(s, /button "Comprar"/), efecto: 'navegar', para_que: 'probar' })
-      expect(/lo tapa/.test(r) && /Usamos cookies/.test(r), r)
+      const s = await snap()
+      const buy = ref(s, /button "Comprar"/)
+      const note = ref(s, /textbox "Nota/)
+      // The notice comes once the page has been read: its buttons are not in any reading.
+      await front().webContents.executeJavaScript('window.cover(); 1')
+      const covered = await tool('browser_click', { ref: buy, efecto: 'navegar', para_que: 'probar' })
+      const inside = /Dentro están (.*?)\. Pulsa/.exec(covered)?.[1] ?? ''
+      expect(/lo tapa/.test(covered) && /Usamos cookies/.test(covered) && /^\[e\d+\] button «Rechazar», \[e\d+\] button «Aceptar cookies», \[e\d+\] link «Más información»$/.test(inside), covered)
+      expect(/lo tapa.*button «Rechazar»/.test(await tool('browser_type', { ref: note, text: 'hola' })), 'al escribir no se dijo qué lo tapa')
       // Not clicked through: what is under a dialog is not pressed behind its back.
       expect(!/Comprado/.test(await text()), `el clic atravesó el aviso: ${(await text()).replace(/\s+/g, ' ').slice(0, 200)}`)
-      await tool('browser_click', { ref: ref(s, /button "Aceptar cookies"/), efecto: 'navegar', para_que: 'cerrar aviso' })
-      s = await snap()
-      r = await tool('browser_click', { ref: ref(s, /button "Comprar"/), efecto: 'navegar', para_que: 'probar' })
+      // And with no reading in between, the notice goes and the button is pressed.
+      await tool('browser_click', { ref: ref(inside.replaceAll(', [', '\n['), /button «Rechazar»/), efecto: 'navegar', para_que: 'cerrar aviso' })
+      await tool('browser_click', { ref: buy, efecto: 'navegar', para_que: 'probar' })
       expect(/Comprado real/.test(await text()), await text())
-      return 'aviso dicho y no atravesado; clic real tras cerrarlo'
+      return 'aviso dicho y no atravesado; clic real tras cerrarlo, sin otra lectura'
     })
     await scenario('el centro tapado: se pulsa otro punto del elemento, y la etiqueta dibujada en la ranura de un componente es el propio botón', async () => {
       await open(`${H}/slotted`)

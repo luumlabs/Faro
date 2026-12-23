@@ -19,7 +19,7 @@ import { sweepPassPackages } from './pass-package'
 import { readPlainFile, writeFileReplacing } from './safe-write'
 import { FrameBook, FrameGate, flatBitmap, leavesDocument, pictureFits, CAPTURE_PATIENCE, FLAT_SAMPLE_WIDTH } from './live-frame'
 import { Bucket, clampViewport, EDIT_RECTS, focusProbe, keyEvents, looseKeys, pointerEvents, takesText, toPoint, sanitizeInput } from './remote-input'
-import { chooseOption, clickProbe, clickSeen, clickWatch, FIND_BLOCK, findText, fitOutline, giveTyped, jsClick, keyChar, keysGoTo, looksEmpty, outline, pageAnswers, pageScript, parseKeyCombo, pointProbe, quietProbe, readingChanges, scrollPage, scrollStill, setValue, tapPoint, textShown, typedCheck, typePrep, viewState, wheelTrack, writeSecret, type OutlineLine, type OutlineResult, type ReadingSeen, multiline } from './agent-page'
+import { chooseOption, clickProbe, clickSeen, clickWatch, coverControls, FIND_BLOCK, findText, fitOutline, giveTyped, jsClick, keyChar, keysGoTo, looksEmpty, outline, pageAnswers, pageScript, parseKeyCombo, pointProbe, quietProbe, readingChanges, scrollPage, scrollStill, setValue, tapPoint, textShown, typedCheck, typePrep, viewState, wheelTrack, writeSecret, type OutlineLine, type OutlineResult, type ReadingSeen, multiline } from './agent-page'
 import { t as tx } from './i18n/index.ts'
 import { CertificateAsks, certificateHost, certificateName, type CertificateAsk } from './client-certificate'
 import { paintBrowserCursor } from './browser-cursor'
@@ -2431,6 +2431,23 @@ export class AgentBrowser {
   }
 
   /**
+   * Why a step did not go to an element with something else over it (a dialog, a cookie banner, a spinner, a
+   * challenge): it is not gone through. What covers it, and what can be pressed in it to take it away, are told in the
+   * page's own words: not on a password manager, where they may be a secret.
+   */
+  private async covered(s: Session, t: { frame: WebFrameMain; ref: string }, typing: boolean, cover: string, kind = 'overlay'): Promise<Error> {
+    const vault = vaultHost(s.win.webContents.getURL())
+    const what = { ref: t.ref, cover: vault ? tx('agentBrowser.somethingOver') : cover.slice(0, 80) }
+    if (kind === 'verification') return new Error(tx(typing ? 'agentBrowser.typeCoveredVerification' : 'agentBrowser.clickCoveredVerification', what))
+    if (kind === 'loading') return new Error(tx(typing ? 'agentBrowser.typeCoveredLoading' : 'agentBrowser.clickCoveredLoading', what))
+    const asked = { ref: t.ref, typing, prefix: /^f\d+:/.exec(t.ref)?.[0] ?? '', base: s.refN, max: 8 }
+    const inside = vault ? undefined : await this.exec<ReturnType<typeof coverControls>>(t.frame, pageScript(coverControls, asked)).catch(() => undefined)
+    if (!inside?.lines.length) return new Error(tx(typing ? 'agentBrowser.typeCovered' : 'agentBrowser.clickCovered', what))
+    s.refN = Math.max(s.refN, inside.n)
+    return new Error(tx(typing ? 'agentBrowser.typeCoveredBy' : 'agentBrowser.clickCoveredBy', { ...what, controls: inside.lines.join(', ') }))
+  }
+
+  /**
    * A picture of the page. A hidden window sometimes has no frame to copy (Chromium's «UnknownVizError»): it is
    * tried again, then drawn by DevTools (Page.captureScreenshot), which renders one on demand.
    */
@@ -3249,13 +3266,7 @@ export class AgentBrowser {
         if (top && !cover && framed) await this.exec(t.frame, pageScript(clickWatch, { id: watch }))
         assertExpectedDomain(wc.getURL(), p.expectedDomain)
         this.assertDocument(wc, p.expectedDocumentId)
-        // Something else is over it (a dialog, a cookie banner, a spinner, or a challenge): it is not clicked through.
-        // What covers it is named in the page's own words: not on a password manager, where they may be a secret.
-        if (cover) {
-          const shown = vaultHost(wc.getURL()) ? tx('agentBrowser.somethingOver') : cover.slice(0, 80)
-          const key = coverKind === 'verification' ? 'agentBrowser.clickCoveredVerification' : coverKind === 'loading' ? 'agentBrowser.clickCoveredLoading' : 'agentBrowser.clickCovered'
-          throw new Error(tx(key, { ref: t.ref, cover: shown }))
-        }
+        if (cover) throw await this.covered(s, t, false, cover, coverKind)
         let trusted = false
         if (top) {
           // A real click (trusted input), so pages that ignore script clicks still react.
@@ -3432,11 +3443,7 @@ export class AgentBrowser {
           await pause(250)
           pointer = await probeType()
         }
-        if (pointer && pointer.hit === false && pointer.cover) {
-          const shown = vaultHost(wc.getURL()) ? tx('agentBrowser.somethingOver') : pointer.cover.slice(0, 80)
-          const key = pointer.coverKind === 'verification' ? 'agentBrowser.typeCoveredVerification' : pointer.coverKind === 'loading' ? 'agentBrowser.typeCoveredLoading' : 'agentBrowser.typeCovered'
-          throw new Error(tx(key, { ref: t.ref, cover: shown }))
-        }
+        if (pointer && pointer.hit === false && pointer.cover) throw await this.covered(s, t, true, pointer.cover, pointer.coverKind)
         if (pointer) await this.pointCursor(s, t.frame, Number(pointer.x), Number(pointer.y), false)
         const text = String(p.text ?? '')
         const append = !!p.append

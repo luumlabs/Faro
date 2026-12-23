@@ -993,7 +993,7 @@ export function pageLib() {
     return inside.length || el.tagName === 'SELECT' || el.tagName === 'SUMMARY' || PRESSED.test(roleOf(el)) ? undefined : el
   }
 
-  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, away, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, giveRefs, findRef, pageText, eachText, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput, writable, fieldOf, held, shapeOf }
+  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, away, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, composedContains, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, giveRefs, findRef, pageText, eachText, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput, writable, fieldOf, held, shapeOf }
 }
 
 export type Lib = ReturnType<typeof pageLib>
@@ -1650,6 +1650,23 @@ export function clickProbe(L: Lib, a: { ref: string; typing?: boolean }) {
     over ??= hit
   }
   return { ...base, x: center.x, y: center.y, hit: false, cover: over ? L.describeShort(over) : '', coverKind: over ? L.coverKindOf(over) : ('overlay' as const) }
+}
+
+/**
+ * What can be pressed in whatever lies over an element (clickProbe found it covered), each with its ref: in all of it,
+ * as far out as it goes without holding the element too. Only the buttons when there is more than fits.
+ */
+export function coverControls(L: Lib, a: { ref: string; typing: boolean; prefix: string; base: number; max: number }) {
+  const at = L.findRef(a.ref)
+  const el = at && ((a.typing && L.fieldOf(at)) || at)
+  const r = el?.getBoundingClientRect()
+  let box = r ? L.deepHit(r.left + r.width / 2, r.top + r.height / 2) : null
+  if (!el || !box || L.composedContains(box, el) || L.composedContains(el, box)) return undefined
+  for (let up = L.parentOf(box); up && !L.composedContains(up, el); up = L.parentOf(up)) box = up
+  const all = [box, ...L.deepAll(L.ACT, Infinity, box)].filter((x) => x.matches(L.ACT) && L.isVisible(x))
+  const shown = (all.length > a.max ? all.filter((x) => L.roleOf(x) === 'button') : all).slice(0, a.max)
+  const refs = L.giveRefs(L.tellApart(shown), { prefix: a.prefix, base: a.base, whole: false })
+  return { lines: shown.map((x, i) => `[${refs[i]}] ${L.roleOf(x)} «${L.norm(L.nameOf(x)).slice(0, 60) || L.iconHint(x)}»`), n: (window as any).__faroRefN as number }
 }
 
 /** A trusted press is about to be sent to this frame: note whether one arrives (`clickSeen` asks). */

@@ -128,7 +128,7 @@ test('AgentBrowser type: retries controlled input safely when first keys left fi
   assert.ok(unfocusedRejected.error, 'unfocused setValue rejection must not report false success')
 })
 
-test('AgentBrowser click & type diagnostics for disabled controls, transient loading overlays and verification overlays', async () => {
+test('AgentBrowser click & type diagnostics for disabled controls, transient loading overlays, verification overlays and notices', async () => {
   const { context, Socket } = loadAgentBrowser()
   const socket = new Socket()
   const browser = new context.AgentBrowser('http://fixture.invalid', 'fixture', () => true, async () => socket)
@@ -185,6 +185,25 @@ test('AgentBrowser click & type diagnostics for disabled controls, transient loa
   const clickVerif = await sendOp('click', { ref: 'e5', expectedDomain: 'example.com' })
   assert.equal(polls, 2, 'only standard initial+pre-click probe, zero retry waiting out CAPTCHA')
   assert.match(clickVerif.error ?? '', /verificaci[oó]n|CAPTCHA|browser_verification|browser_handoff/i)
+
+  // 4) A notice over it -> what can be pressed in it is named, with references; never on a password manager's page
+  const asked: unknown[] = []
+  s.refN = 9
+  browser.exec = async (_frame: any, script: any) => {
+    if (script.fn === 'clickProbe') return { x: 10, y: 10, hit: false, cover: 'dialog «Usamos cookies»', coverKind: 'overlay', disabled: false }
+    if (script.fn !== 'coverControls') return null
+    asked.push(script.args.base)
+    return { lines: ['[e10] button «Rechazar»', '[e11] link «Más información»'], n: 11 }
+  }
+  for (const [op, params] of [['click', {}], ['type', { text: 'ABC' }]] as const) {
+    const covered = await sendOp(op, { ref: 'e5', ...params, expectedDomain: 'example.com' })
+    assert.match(covered.error ?? '', /lo tapa dialog «Usamos cookies».*Dentro están \[e10\] button «Rechazar», \[e11\] link «Más información»\./)
+  }
+  assert.deepEqual(asked, [9, 11], 'no two elements get the same reference')
+  s.win.webContents.url = 'https://vault.bitwarden.com/'
+  const vault = await sendOp('click', { ref: 'e5', expectedDomain: 'vault.bitwarden.com' })
+  assert.equal(asked.length, 2)
+  assert.doesNotMatch(vault.error ?? '', /cookies|Rechazar/)
 })
 
 test('AgentBrowser key defense-in-depth on password fields: allows Enter/Tab/Shift+Tab/Escape, blocks text and Cmd/Ctrl+C/X/V/A', async () => {
