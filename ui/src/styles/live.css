@@ -598,6 +598,19 @@
   background: var(--paper);
   animation: none;
 }
+/* The page keeps its size with the keyboard up, as in the thread: what she tapped scrolls up into the room left, and
+   this is what there is to scroll. The negative margin keeps it from taking the page's own room. */
+:is(.live-turn, .ask.handoff):popover-open::after {
+  content: '';
+  display: block;
+  flex: none;
+  height: calc(var(--kb, 0px) + max(var(--safe-bottom), 8px));
+  margin-bottom: calc(-1 * (var(--kb, 0px) + max(var(--safe-bottom), 8px)));
+}
+/* …nor is it one more thing with its gap. */
+.live-turn:popover-open::after {
+  margin-top: -10px;
+}
 :is(.live-turn, .ask.handoff):popover-open .live-head.stuck {
   top: 0;
   margin: 0;

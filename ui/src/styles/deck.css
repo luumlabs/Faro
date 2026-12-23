@@ -1647,14 +1647,15 @@ button.slide-choice-opt:active:not(:disabled) {
 /*
  * Cada lámina es una hoja 16:9 en medio del papel, y su letra crece con ella (unidades del contenedor: la página es
  * el contenedor y la lámina mide lo que cabe de ancho o de alto). Debajo, las notas del orador cuando las pide, y la
- * barra. Arriba, la luz del faro sobre el papel: de día tiñe y de noche alumbra.
+ * barra. Arriba, la luz del faro sobre el papel: de día tiñe y de noche alumbra. Con el teclado arriba la hoja cabe en
+ * lo que queda encima, con lo que ella escribe en su sitio.
  */
 .deck-large {
   position: fixed;
-  inset: 0;
+  inset: 0 0 var(--kb, 0px);
   z-index: 60;
   display: grid;
-  padding: calc(18px + var(--safe-top)) clamp(14px, 4vw, 64px) calc(12px + var(--safe-bottom));
+  padding: calc(18px + var(--safe-top)) clamp(14px, 4vw, 64px) calc(12px + max(0px, var(--safe-bottom) - var(--kb, 0px)));
   background: var(--paper);
   animation: appear var(--calm) var(--ease) both;
 }

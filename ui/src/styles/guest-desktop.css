@@ -1,7 +1,9 @@
 .guest-desk {
   margin: auto;
+  /* The room is what the keyboard leaves: the page keeps its size under it (api/keyboard.ts). */
+  inset-block-end: var(--kb, 0px);
   width: min(calc(100% - 1.5rem), 54rem);
-  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 2rem);
+  max-height: calc(100dvh - var(--safe-top) - max(var(--safe-bottom), var(--kb, 0px)) - 2rem);
   padding: clamp(1rem, 3vw, 1.8rem);
   overflow: auto;
   border: 1px solid var(--line);
