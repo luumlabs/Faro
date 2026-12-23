@@ -254,7 +254,8 @@ const openaiCompat = defineOpenAICompat(
     },
     maxTokensField: 'max_completion_tokens',
   },
-  async (cfg) => (await openAICompatModels(cfg)).filter((m) => /^(gpt|o\d|chatgpt)/.test(m.id)),
+  async (cfg) => (await openAICompatModels(cfg)).filter((m) => /^(gpt|o\d|chatgpt)/.test(m.id))
+    .map((m) => ({ ...m, reasoning: supportedEfforts('openai', m.id).length > 0 })),
 )
 
 // Modern OpenAI tool calling uses Responses, preserving encrypted reasoning between tool turns.

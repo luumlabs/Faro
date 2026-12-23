@@ -186,5 +186,5 @@ test('the saved level follows the same local model through helper defaults, shor
   assert.deepEqual(await issue({ ...helper, reasoning: 'high' }), ['off', 'normal', 640])
   app.agents.update(main.id, { reasoning: 'auto' })
   assert.deepEqual(await issue(helper), ['off', 'normal', 640])
-  assert.deepEqual(await issue({ ...helper, reasoning: 'low' }), ['low', 'normal', 640])
+  assert.deepEqual(await issue({ ...helper, reasoning: 'low' }), ['low', 'normal', 8192])
 })

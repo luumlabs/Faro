@@ -180,6 +180,31 @@ test('the level chosen for a model is sent while the list that says what it take
   assert.equal(await ask('local', 'low', 'agt_2'), undefined)
 })
 
+test('a short answer has room for the thinking that comes before it, whoever the provider is', async t => {
+  const { service } = fixture(t)
+  let sent: any, listed: object[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+    if (!init?.body) return Response.json({ data: listed })
+    sent = JSON.parse(String(init.body))
+    return Response.json({ error: { message: 'fixture' } }, { status: 400 })
+  })
+  const limit = async (who: string, model: string, reasoning: ReasoningLevel) => {
+    await service.configure(who, who === 'local' ? { enabled: true } : { apiKey: 'fixture' })
+    await assert.rejects(async () => {
+      for await (const _ of service.get(who).chat({ model, system: '', messages: [], tools: [], reasoning, maxTokens: 640, cacheKey: 'test', userId: 'test' }, await service.config(who))) { /* drain */ }
+    })
+    return sent.max_tokens ?? sent.max_completion_tokens ?? sent.max_output_tokens ?? sent.generationConfig.maxOutputTokens
+  }
+  for (const [who, model] of [['openai', 'gpt-6.2-sol'], ['anthropic', 'claude-opus-5-6'], ['deepseek', 'deepseek-flash'], ['groq', 'openai/gpt-oss-120b'], ['xai', 'grok-4.6'], ['google', 'gemini-4-pro'], ['local', 'qwen4-35b-a3b']] as const)
+    assert.ok(await limit(who, model, 'high') >= 8192, who)
+  // Told not to think, or known not to, it keeps its own; not when it always does, or nobody knows.
+  assert.equal(await limit('deepseek', 'deepseek-flash', 'off'), 640)
+  assert.equal(await limit('google', 'gemini-4-pro', 'off'), 8192)
+  assert.equal(await limit('xai', 'grok-4', 'off'), 8192)
+  listed = [{ id: 'gpt-4.1' }]
+  assert.equal(await limit('openai', 'gpt-4.1', 'off'), 640)
+})
+
 test('a provider read overlapping a stored credential change never pairs different settings', async t => {
   const { service, store } = fixture(t)
   await service.configure(id, { apiKey: 'one', baseUrl: other })

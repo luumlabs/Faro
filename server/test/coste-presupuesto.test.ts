@@ -50,7 +50,7 @@ function fake(id: string, pricing: { input: number; output: number } | undefined
       yield { type: 'done', finishReason: 'stop', usage, message: { role: 'assistant', content: 'hola' } }
     },
     async models() {
-      return [{ id: 'm', tools: true, vision: false, ...(pricing ? { pricing } : {}) }]
+      return [{ id: 'm', tools: true, vision: false, reasoning: false, ...(pricing ? { pricing } : {}) }]
     },
   })
 }

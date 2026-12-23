@@ -19,7 +19,7 @@ import { noteProviderCall } from '../services/health.ts'
 import { clearModelUsageCache, noteProviderSuccess, noteProviderUsageError } from '../services/model-usage-state.ts'
 import { ProviderError, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type StreamEvent, type Usage } from './types.ts'
 import { say } from '../i18n/index.ts'
-import { OPENROUTER_FREE, isQwen4, supportedEfforts, resolveEffort, type ModelEffort } from '../../../shared/model-policy.ts'
+import { OPENROUTER_FREE, supportedEfforts, resolveEffort, type ModelEffort } from '../../../shared/model-policy.ts'
 
 export interface ProviderStatus {
   id: string
@@ -47,6 +47,8 @@ type Configuration = { apiKey?: string | null; baseUrl?: string | null; enabled?
 /** How long a provider's list of models is good for, and when it is asked for again if it could not be read. */
 const LIST_MS = 3_600_000
 const LIST_RETRY_MS = 60_000
+/** The least a reply is allowed when its model may think before it: only what is used is paid for. */
+const ROOM_TO_THINK = 8192
 const connectionChanged = () => new UserError(say('service.connectionChanged'), 409, 'provider_configuration_changed')
 
 /** Provider configuration lives in SQLite; API keys live only in the Keychain. */
@@ -491,11 +493,7 @@ export class ProviderService {
     // It takes no level, or its list cannot be read now to know: then the one chosen from it is sent as it is.
     if (!levels.length) return { ...req, reasoning: (!info && selected) || 'off', localReasoning: !info && !!selected }
     const reasoning = resolveEffort('local', req.model, selected ?? req.reasoning, info, req.background)
-    // Qwen counts reasoning against max_tokens. Small JSON helpers otherwise exhaust their
-    // entire 128–1600 token allowance before they can return even one character of the answer.
-    const qwen = isQwen4(req.model) || isQwen4(info?.id ?? '') || isQwen4(info?.root ?? '') || info?.aliases?.some(isQwen4)
-    const expand = selected && reasoning !== 'off' && qwen && req.maxTokens && req.maxTokens < 8192
-    return { ...req, reasoning, localReasoning: true, ...(expand ? { maxTokens: 8192 } : {}) }
+    return { ...req, reasoning, localReasoning: true }
   }
 
   /** The provider's answer. A session's token may be turned away before its time (closed elsewhere, a clock that was wrong): the call is made once more with another. */
@@ -513,6 +511,9 @@ export class ProviderService {
     const agentId = req.agentId ?? (req.cacheKey?.startsWith('agent:') ? req.cacheKey.slice(6) : undefined)
     req = p.id === 'local' ? this.localRequest(req, info, agentId)
       : { ...req, reasoning: resolveEffort(p.id, req.model, req.reasoning, info, req.background), maxOutput: info?.maxOutput }
+    // Thinking counts against the same limit as the answer, and would use up a short one before its first word.
+    const silent = info?.reasoning === false || (req.reasoning === 'off' && supportedEfforts(p.id, req.model, info).includes('off'))
+    if (req.maxTokens && !silent) req.maxTokens = Math.max(req.maxTokens, ROOM_TO_THINK)
     if (req.background && this.backgroundUseBlocked(p.id)) {
       const msg = `Las tareas programadas no usan tu plan de ${p.label} salvo que lo permitas en Ajustes › Modelo de IA.`
       throw friendly(new UserError(msg, 409), msg)
