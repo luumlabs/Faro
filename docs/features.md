@@ -174,9 +174,9 @@ purchase when scheduling it. [How your limits work](security-model.md)
 - **Progress that survives.** While Faro works on something long, the chat shows the step it is on, what is done and
   what is left. A short summary of it (the goal, what is done and pending, the last step it checked) is kept with the
   chat, so it survives a long conversation's summaries and a restart.
-- **Messages while it works.** What you write while Faro works reaches it at its next step, never ahead of a step you
-  have to approve. Several messages in a row are answered together in one turn, with their attachments, also after a
-  restart.
+- **Messages while it works.** What you write while Faro works waits its turn, and is answered as soon as what it is
+  doing ends. If it has to know right away, tap **Read now**: it reads it at its next step, never ahead of a step you
+  already approved. A restart loses neither what waits nor what you asked it to read.
 - **A job that takes the whole day.** A long job goes on by itself until it is done, without stopping to wait for your
   "go on"; you can stop it whenever you like, and what it may spend is yours to cap in Settings › AI model. What you
   told it about how to do the job, the scheduled task's order and the skills it had loaded stay in view as they were

@@ -487,7 +487,7 @@ test('crash: neither a quit nor a turn that had worked for hours counts towards 
     return c.id
   }
   const soon = cut('rq_soon', { falls: 2, activeAt: past(3 * 3_600_000 - 60_000) })
-  const quitted = cut('rq_quit', { falls: 2, quit: true })
+  const quitted = cut('rq_quit', { falls: 2, cutBy: 'quit' })
   const worked = cut('rq_worked', { falls: 2, activeAt: past(60_000) })
   script = () => ({ hold: new Promise(() => {}) })
   app.runtime.recover()

@@ -183,9 +183,9 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
 - **Un progreso que no se pierde.** Mientras Faro trabaja en algo largo, el chat muestra el paso en que está, qué está
   hecho y qué falta. Un resumen corto (el objetivo, lo hecho y lo pendiente, el último paso que comprobó) se guarda con
   el chat, así que sobrevive a los resúmenes de una conversación larga y a un reinicio.
-- **Mensajes mientras trabaja.** Lo que escribes mientras Faro trabaja le llega en su siguiente paso, nunca por delante
-  de un paso que tienes que aprobar. Varios mensajes seguidos se contestan juntos en un solo turno, con sus adjuntos,
-  también después de un reinicio.
+- **Mensajes mientras trabaja.** Lo que escribes mientras Faro trabaja espera su turno, y se contesta en cuanto termina
+  lo que está haciendo. Si tiene que saberlo ya, toca **Leer ahora**: lo lee en su siguiente paso, nunca por delante de
+  un paso que ya aprobaste. Ni lo que espera ni lo que pediste que leyera se pierde con un reinicio.
 - **Un trabajo de todo el día.** Un encargo largo sigue por su cuenta hasta terminar, sin pararse a esperar tu «sigue»;
   puedes detenerlo cuando quieras, y lo que puede gastar lo limitas en Ajustes › Modelo de IA. Lo que le dijiste sobre
   cómo hacerlo, la orden de la tarea programada y las habilidades que había cargado siguen a la vista tal como se

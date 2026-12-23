@@ -373,8 +373,6 @@ export interface Input {
   resumingInterrupted?: true
   /** Bound by the host to the active search in this queue item. Contains no search arguments. */
   pendingResearch?: ResearchCall
-  /** Original queue item for corrections already accepted before this read-only research turn was restored. */
-  researchSteerTarget?: string
   /**
    * Kept with the stored message: what Faro knows of its words (the agent's words it quotes: services/vigia.ts
    * `quotedWords`; an order an agent wrote after reading outside content: `taintedOrder`), read by tools/provenance.ts.
@@ -429,7 +427,7 @@ interface RunOptions {
   actedBefore?: boolean
   /** What its row keeps of how it was cut (queue-store.ts). */
   activeAt?: string
-  quit?: boolean
+  cutBy?: QueueOpts['cutBy']
   falls?: number
   /** This human request exhausted its available search index. Page and thread reads remain possible. */
   searchPaused?: boolean
@@ -466,7 +464,7 @@ export interface QueueItem {
   prelude?: (signal: AbortSignal) => Promise<string | { text: string; tainted?: boolean; endTurn?: boolean; question?: ToolQuestion }>
   /** kind 'approved': the steps this item runs (more join it while it waits). */
   approved?: ApprovedStep[]
-  /** Its row in run_queue (queue-store.ts): what waits here survives a quit or a crash. */
+  /** Its row in run_queue (queue-store.ts): what waits here survives a quit or a crash. Taken up again, it keeps it. */
   rowId?: string
   /** kind 'scheduled': the routine (tasks.id) it runs, so a run cut after acting is reported, not run again. */
   routineId?: string
@@ -992,8 +990,7 @@ export class Runtime {
     return bound.filter(q => {
       if (q.kind !== 'person' || !q.input.messageId || q.input.hidden) return false
       if (q.input.delivery !== 'queue') return active.currentItem?.kind !== 'scheduled' && this.isCoalesceablePerson(q)
-      const current = active.currentItem
-      if (!q.input.steerTarget || (q.input.steerTarget !== current?.rowId && q.input.steerTarget !== current?.input.researchSteerTarget)) return false
+      if (!q.input.steerTarget || q.input.steerTarget !== active.currentItem?.rowId) return false
       return this.app.conversations.message(q.input.messageId)?.meta?.steering === 'requested'
     })
   }
@@ -1009,14 +1006,21 @@ export class Runtime {
       safely(() => this.steer(conversationId, messageId))
   }
 
+  /** The work a correction of hers can reach: what she asked for, also once it goes on after an answer, a yes or a restart. */
   private steeringTarget(active?: Active): QueueItem | undefined {
     const item = active?.currentItem ?? active?.queue[0]
     if (!item?.rowId || item.steeringClosed || active?.current?.signal.aborted || item.opts.endTurn || item.opts.question) return
     if (active?.queue.some(q => q.kind === 'approved')) return
-    if (item.kind === 'scheduled' && item.routineId && !item.opts.endTurn) return item
-    if (item.kind === 'person' && !item.input.hidden && this.isCoalesceablePerson(item)
-        && !item.opts.background && !item.opts.cap && !item.opts.task && !item.opts.pass && !item.opts.alone) return item
-    return
+    if (item.kind === 'scheduled') return item.routineId ? item : undefined
+    if (item.opts.background || item.opts.cap || item.opts.task || item.opts.pass || item.opts.alone) return
+    if (item.kind !== 'person' || item.input.source === 'retry' || (!item.input.hidden && this.isCoalesceablePerson(item))) return item
+  }
+
+  /** The turn her correction was written for no longer reads it: it gets one of its own. */
+  private tooLate(messageId: string) {
+    const message = this.app.conversations.message(messageId)
+    if (message?.meta?.steering === 'available' || message?.meta?.steering === 'requested')
+      this.app.conversations.updateMessage(message.id, { meta: { ...message.meta, steering: 'too_late' } })
   }
 
   /** Exact room, stored human message and accepting turn. A replay never retargets a later turn. */
@@ -1031,12 +1035,8 @@ export class Runtime {
     const active = this.active.get(conversationId)
     const target = this.steeringTarget(active)
     const item = active?.queue.find(q => q.kind === 'person' && q.input.messageId === messageId)
-    const restored = active?.currentItem ?? active?.queue[0]
-    if (item && meta.steering === 'requested' && meta.queued === true && restored?.input.researchSteerTarget &&
-        restored.input.researchSteerTarget === item.input.steerTarget && meta.steerTarget === item.input.steerTarget) return { status: 'requested' }
     if (!item || !target || meta.queued !== true || target.rowId !== meta.steerTarget || meta.steering === 'too_late') {
-      if (meta.steering === 'available' || meta.steering === 'requested')
-        this.app.conversations.updateMessage(message.id, { meta: { ...meta, steering: 'too_late' } })
+      this.tooLate(message.id)
       return { status: 'too_late' }
     }
     if (meta.steering !== 'requested') {
@@ -1203,7 +1203,8 @@ export class Runtime {
         }
         const kept = this.app.conversations.add(conversationId, { role: 'user', content: item.input.text, images: item.input.images, files: item.input.files, source: item.input.source, ...(Object.keys(meta).length ? { meta } : {}) }, false)
         item.input = { ...item.input, messageId: kept.id }
-        item.rowId = this.store.add(conversationId, item)
+        if (item.rowId) this.store.update(item.rowId, { input: item.input })
+        else item.rowId = this.store.add(conversationId, item)
         if (!item.rowId && item.input.delivery === 'queue') throw new UserError(say('runtime.queueUnavailable'), 503)
         return kept
       }
@@ -1774,7 +1775,7 @@ export class Runtime {
           // it (restoreQueue); a delegated task is recovered by dispatch.
           if (this.closing) {
             goesOn = true
-            this.store.update(item.rowId, { opts: { ...item.opts, quit: true } })
+            this.store.update(item.rowId, { opts: { ...item.opts, cutBy: 'quit' } })
             if (item.kind === 'scheduled') safely(() => item.skip?.())
           }
           // «Borrar todo» cut it: nothing to report or deliver (no notice, no result turn); it is released and the
@@ -1784,12 +1785,7 @@ export class Runtime {
           else safely(() => item.fail?.(lockedOut(controller.signal) ? controller.signal.reason : e, controller.signal.aborted && (controller.signal.reason as { by?: string } | undefined)?.by === 'her', !!item.acted || !!item.opts.actedBefore, item.opts))
         } finally {
           // These messages still get their ordinary turn, but can no longer steer the one that just ended.
-          for (const q of active.queue) {
-            if (!item.rowId || q.input.steerTarget !== item.rowId || !q.input.messageId) continue
-            const queued = this.app.conversations.message(q.input.messageId)
-            if (queued?.meta?.queued === true)
-              this.app.conversations.updateMessage(queued.id, { meta: { ...queued.meta, steering: 'too_late' } })
-          }
+          for (const q of active.queue) if (item.rowId && q.input.steerTarget === item.rowId && q.input.messageId) this.tooLate(q.input.messageId)
           // Clear item/current BEFORE returning to waitBurst() or ending drain so queued stop/drops never hit stale state (F1).
           active.current = undefined
           active.currentItem = undefined
@@ -3899,8 +3895,8 @@ export class Runtime {
     return !this.isPaused() && !!this.active.get(conversationId)?.queue.some((q) => q.kind === 'approved' || q.input.source === 'approval')
   }
 
-  /** An approved step joins the queue: with the approved steps still waiting there, or in a turn of its own. */
-  private enqueueApproved(step: ApprovedStep) {
+  /** An approved step joins the queue: with the approved steps still waiting there, or in a turn of its own (`rowId`: its row, taken up again). */
+  private enqueueApproved(step: ApprovedStep, rowId?: string) {
     const { conversationId, ctx } = step
     const opts: QueueOpts = {
       depth: ctx.depth, humanMessageId: ctx.humanMessageId, workMessageId: ctx.workMessageId, paymentIntentId: ctx.paymentIntentId,
@@ -3921,6 +3917,7 @@ export class Runtime {
       approved: steps,
       input: { text: AFTER_APPROVED, source: 'approval', hidden: true },
       opts,
+      rowId,
       prelude: (signal) => this.runApproved(conversationId, steps, signal, (text, tainted) =>
         // What has been done so far is in the row before the next step begins: a crash there never loses it.
         this.store.update(item.rowId, { input: { ...item.input, text: `${text}\n\n${item.input.text}` }, opts: { ...item.opts, tainted: item.opts.tainted || tainted } })),
@@ -4833,7 +4830,6 @@ export class Runtime {
     const app = this.app
     safely(() => this.pruneReceipts())
     const { rows, steps } = left
-    const researchTurns = new Map<string, string>()
     // A crash may commit archive before its cleanup hook. Keep durable human words/results in the existing
     // archived chat before removing the queue row; unlike a deleted chat, its history is still meant to exist.
     for (const row of rows) {
@@ -4852,144 +4848,145 @@ export class Runtime {
         app.db.run('DELETE FROM run_queue WHERE id = ?', row.id)
       })
     }
-    // Only what the previous process left: a result that dispatch.recover() delivered at this start has a row of its
-    // own already, and is running; it is not a cut turn. Started paused, a routine's next round after one that acted
-    // keeps its row: it goes on once she resumes Faro (resumeHeld).
-    const paused = this.isPaused()
-    for (const row of rows) if (!(paused && heldRow(row))) this.store.remove(row.id)
     const alive = (conversationId: string | null) => !!conversationId && !!app.db.get('SELECT 1 FROM conversations c JOIN agents a ON a.id = c.agent_id WHERE c.id = ? AND a.archived = 0', conversationId)
-    for (const r of rows.filter((x) => x.state === 'running')) {
-      if (!alive(r.conversationId)) continue
-      const falls = fallsOf(r)
-      const lastAt = Date.parse(r.opts.activeAt ?? r.startedAt ?? r.createdAt)
-      r.opts = { ...r.opts, falls, quit: undefined, activeAt: undefined }
-      // Cut before its words were even stored (no model call yet, nothing done): it simply runs now. One she wrote
-      // while the agent worked was stored at once, and counts as started only once ALL constituent inputs lost `queued`.
-      const rowInputs = r.input.coalesced?.length ? r.input.coalesced : [r.input]
-      const read = rowInputs.every((inp) =>
-        inp.messageId
-          ? !!app.db.get("SELECT 1 FROM messages WHERE id = ? AND (meta IS NULL OR meta NOT LIKE '%\"queued\":true%')", inp.messageId)
-          : !!app.db.get("SELECT 1 FROM messages WHERE conversation_id = ? AND role = 'user' AND content = ? AND created_at >= ?", r.conversationId, inp.text, r.startedAt ?? r.createdAt),
-      )
-      if ((r.kind === 'person' || r.kind === 'resume') && !read) {
-        r.state = 'queued'
-        continue
-      }
-      // Cut while the steps she approved were running. What those that ended gave is in the row: with none left, the
-      // turn that takes it in opens with it now; otherwise it is read above by the one that comes after the others,
-      // which run or are told below (recoverStep).
-      if (r.kind === 'approved' && !read) {
-        const left = steps.some((s) => r.approvals.includes(s.approvalId))
-        safely(() => {
-          if (r.acting) this.closeCut(r.conversationId, 'restart', { title: r.acting, tier: 1 })
-          if (left && r.input.text !== AFTER_APPROVED) this.note(r.conversationId, r.input.text)
-        })
-        if (!left) Object.assign(r, { kind: 'resume', state: 'queued' })
-        continue
-      }
-      // Its only effects outside Faro may have gone through a delegated agent, which the row does not know (a delegation
-      // is not a step that changes anything): a task it created in this run that already acted.
-      const delegated = !r.acted && this.delegatedActed(r)
-      // A pre-upgrade routine may still point at Main. Never repair the interrupted task's
-      // tool calls by mutating a personal turn, or resume an approved action in a new window.
-      const scheduled = r.routineId ?? r.opts.routineRef?.id
-      if (scheduled && r.kind !== 'person' && app.tasks.find(scheduled)?.conversationId !== r.conversationId) {
-        if (r.kind === 'scheduled' && app.tasks.find(scheduled)) {
-          this.routineCut({ ...r, routineId: scheduled, acted: r.acted || delegated || !!r.acting })
-        }
-        continue
-      }
-      safely(() => {
-        // Nothing was half done when it was cut: every step of it that changed something outside Faro had ended, and
-        // its result is in the conversation. `acting` is the one that had not: whether it went through is not known.
-        const whole = !r.acting
-        const resumeChat = r.kind !== 'scheduled' && whole && falls < FALLS_IN_A_ROW && Date.now() - lastAt < STALE_PERSON_MS
-        const owner = r.input.pendingResearch
-        const interruptedResearch = resumeChat && owner && this.pendingResearchCall(r.conversationId, owner)
-        const saved = interruptedResearch && !r.opts.incognito && !r.opts.instructionRevoked
-          ? readResearchCheckpoint(app.db, r.conversationId, owner.messageSeq, owner.callId) : undefined
-        const pendingResearch = saved && !saved.resumed ? owner : undefined
-        const line = this.closeCut(r.conversationId, 'restart', r.acting ? { title: r.acting, tier: 1 } : undefined, undefined, r.acted || delegated, !tracksUserProgress({ kind: 'chat' }, r.kind, r.opts, undefined), pendingResearch)
-        // Nothing of its own outside Faro can be half done (H12): it had only read, looked, filled without sending or
-        // delegated, or what it did change was done, each step with its result. So it simply goes on where it was,
-        // instead of waiting for her «sigue»: a job that takes the day is not left standing by a restart. A routine
-        // that had changed nothing in its first round runs again when due instead.
-        // What it, a round before the step ceiling or an agent it delegated to had already done, it is told: never
-        // that nothing changed outside Faro.
-        const before = r.acted ? ' En este turno ya habías cambiado cosas fuera de Faro, y cada paso que terminó tiene su resultado arriba:' : r.opts.actedBefore ? ' Antes de este turno ya habías cambiado cosas fuera de Faro:' : delegated ? ' Un agente al que delegaste algo en este turno ya actuó fuera de Faro:' : ' No habías cambiado nada fuera de Faro:'
-        const goOn: Input = { text: `(Faro se reinició mientras trabajabas en esto.${before} sigue donde lo dejaste, sin repetir lo que ya está hecho. Son las ${localHour()}.)`, source: 'continue', hidden: true, resumingInterrupted: true, ...(pendingResearch ? { pendingResearch } : {}) }
-        // What this round did goes on with it as done before: its new row starts with nothing done (queue-store.ts).
-        const went: QueueRow = r.acted ? { ...r, opts: { ...r.opts, actedBefore: true } } : r
-        if (r.kind === 'scheduled') {
-          const routine = r.routineId ? app.tasks.find(r.routineId) : undefined
-          if (routine && whole && falls >= FALLS_IN_A_ROW)
-            this.routineUncertain(routine, app.tasks.executionConversation(routine.id), say('runtime.rutinaTumbaFaro', { title: routine.title }), () => this.newsSeen(routine))
-          // Cut in its first round after a delegate acted: run again from the start, it would ask for the same again.
-          // It is reported as one that acted itself.
-          else if (delegated && !r.opts.actedBefore) this.routineCut({ ...r, acted: true })
-          else if (!whole || !went.opts.actedBefore || !this.routineGoesOn(went, goOn, true)) {
-            // Run again when due, it brings its count along (runTask).
-            if (routine && falls) this.fell.set(routine.id, falls)
-            this.routineCut(r)
-          }
-        } else if (resumeChat) {
-          if (interruptedResearch || r.input.researchSteerTarget) {
-            goOn.researchSteerTarget = r.input.researchSteerTarget ?? r.id
-            researchTurns.set(goOn.researchSteerTarget, r.conversationId)
-          }
-          app.conversations.add(r.conversationId, restartedNote())
-          this.enqueue(r.conversationId, { kind: 'resume', input: goOn, opts: went.opts, done: this.restoredFollowUp(r) })
-        } else app.conversations.add(r.conversationId, whole && falls >= FALLS_IN_A_ROW ? { ...line, content: say('runtime.tumbaFaro') } : line)
-      })
-    }
+    const live = rows.filter((r) => alive(r.conversationId))
+    // Started paused, a routine's next round after one that acted keeps its row: it goes on once she resumes Faro
+    // (resumeHeld).
+    const paused = this.isPaused()
+    // What was being done goes on first; then what waited behind it, in the order it came.
+    const cut = live.filter((r) => r.state === 'running').map((r) => safelyRead(() => this.takeUp(r, steps)))
+    // A step she approved that waits in a row of its own runs from there (putBack).
+    const waiting = new Set(live.flatMap((r) => r.kind === 'approved' ? r.approvals : []))
     for (const s of steps) {
+      if (s.stepState === 'queued' && waiting.has(s.approvalId)) continue
       // Other steps she approved there run now, and the task goes on after them.
       const others = steps.some((x) => x.conversationId === s.conversationId && x.status === 'approved' && x.stepState === 'queued')
       safely(() => this.recoverStep(s, alive(s.conversationId), others))
     }
+    for (const r of [...cut, ...live.filter((r) => r.state === 'queued' && !(paused && heldRow(r)))]) if (r) safely(() => this.putBack(r, steps))
     // Approved steps that waited behind an earlier ask on the same site or app wait for it again, as before the restart.
     for (const conversationId of [...this.asked.keys()]) safely(() => this.release(conversationId))
-    // If startup itself was interrupted, this continuation may still be queued for its very first step.
-    for (const r of rows) if (r.kind === 'resume' && r.state === 'queued' && r.input.resumingInterrupted && r.input.researchSteerTarget)
-      researchTurns.set(r.input.researchSteerTarget, r.conversationId)
-    for (const row of rows) {
-      if (row.kind !== 'person' || row.input.delivery !== 'queue' || !row.input.messageId || !row.input.steerTarget) continue
-      const stored = app.conversations.message(row.input.messageId)
-      if (stored?.conversationId !== row.conversationId || !stored.meta) continue
-      const requested = stored.meta.steering === 'requested'
-      if (!requested && stored.meta.steering !== 'available') continue
-      if (requested) {
-        row.opts = { ...row.opts, instructionRevoked: true, humanMessageId: undefined, paymentIntentId: undefined }
-        // Only an acknowledged correction of this same research turn can carry across the restart.
-        if (stored.meta.queued === true && stored.meta.steerTarget === row.input.steerTarget &&
-            researchTurns.get(row.input.steerTarget) === row.conversationId) continue
+    // Only what the previous process left: a result that dispatch.recover() delivered at this start has a row of its
+    // own already, and is running.
+    for (const r of rows) if (!this.inQueue(r.id) && !(paused && heldRow(r))) this.store.remove(r.id)
+  }
+
+  /** Whether a row waits, or runs, in a queue of this process. */
+  private inQueue(rowId: string): boolean {
+    return [...this.active.values()].some((a) => [a.currentItem, ...a.queue].some((q) => q?.rowId === rowId))
+  }
+
+  /**
+   * A turn that was cut: the row it goes on with by itself, or nothing when it does not, and then its conversation says
+   * why. A routine goes on or is reported by its own rules.
+   */
+  private takeUp(r: QueueRow, steps: StepRow[]): QueueRow | undefined {
+    const app = this.app
+    const falls = fallsOf(r)
+    const lastAt = Date.parse(r.opts.activeAt ?? r.startedAt ?? r.createdAt)
+    const opts: QueueOpts = { ...r.opts, falls, cutBy: undefined, activeAt: undefined }
+    const goingOn = (next?: Partial<QueueRow>): QueueRow => {
+      const row: QueueRow = { ...r, opts, ...next, state: 'queued' }
+      this.store.requeue(row)
+      return row
+    }
+    // Cut before its words were even stored (no model call yet, nothing done): it simply runs now. One she wrote
+    // while the agent worked was stored at once, and counts as started only once ALL constituent inputs lost `queued`.
+    const rowInputs = r.input.coalesced?.length ? r.input.coalesced : [r.input]
+    const read = rowInputs.every((inp) =>
+      inp.messageId
+        ? !!app.db.get("SELECT 1 FROM messages WHERE id = ? AND (meta IS NULL OR meta NOT LIKE '%\"queued\":true%')", inp.messageId)
+        : !!app.db.get("SELECT 1 FROM messages WHERE conversation_id = ? AND role = 'user' AND content = ? AND created_at >= ?", r.conversationId, inp.text, r.startedAt ?? r.createdAt),
+    )
+    if ((r.kind === 'person' || r.kind === 'resume') && !read) return goingOn()
+    // Cut while the steps she approved were running. What those that ended gave is in the row: with none left, the
+    // turn that takes it in opens with it now; otherwise it is read above by the one that comes after the others,
+    // which run (putBack) or are told (recoverStep).
+    if (r.kind === 'approved' && !read) {
+      const unfinished = steps.filter((s) => r.approvals.includes(s.approvalId))
+      const approvals = unfinished.filter((s) => s.stepState === 'queued').map((s) => s.approvalId)
+      if (r.acting) safely(() => this.closeCut(r.conversationId, 'restart', { title: r.acting!, tier: 1 }))
+      if (!unfinished.length) return goingOn({ kind: 'resume' })
+      if (r.input.text !== AFTER_APPROVED) this.note(r.conversationId, r.input.text)
+      return approvals.length ? goingOn({ approvals, input: { ...r.input, text: AFTER_APPROVED } }) : undefined
+    }
+    // Its only effects outside Faro may have gone through a delegated agent, which the row does not know (a delegation
+    // is not a step that changes anything): a task it created in this run that already acted.
+    const delegated = !r.acted && this.delegatedActed(r)
+    // A pre-upgrade routine may still point at Main. Never repair the interrupted task's
+    // tool calls by mutating a personal turn, or resume an approved action in a new window.
+    const scheduled = r.routineId ?? r.opts.routineRef?.id
+    if (scheduled && r.kind !== 'person' && app.tasks.find(scheduled)?.conversationId !== r.conversationId) {
+      if (r.kind === 'scheduled' && app.tasks.find(scheduled)) {
+        this.routineCut({ ...r, routineId: scheduled, acted: r.acted || delegated || !!r.acting })
       }
-      app.conversations.updateMessage(stored.id, { meta: { ...stored.meta, steering: 'too_late', ...(requested ? { instructionRevoked: true } : {}) } })
+      return
     }
-    for (const r of rows.filter((x) => x.state === 'queued')) {
-      if (!alive(r.conversationId)) continue
-      safely(() => {
-        // It brought Faro down each time before it was even read.
-        const falls = (r.opts.falls ?? 0) >= FALLS_IN_A_ROW
-        if (r.kind === 'person') {
-          if (!falls && Date.now() - Date.parse(r.createdAt) < STALE_PERSON_MS) this.enqueue(r.conversationId, { kind: 'person', input: r.input, opts: r.opts })
-          else {
-            for (const inp of r.input.coalesced?.length ? r.input.coalesced : [r.input]) this.keep(r.conversationId, inp)
-            app.conversations.add(r.conversationId, { role: 'assistant', content: falls ? say('runtime.tumbaFaro') : 'Faro se cerró antes de que pudiera leer esto y ya ha pasado bastante tiempo, así que no lo hice. Si sigue haciendo falta, dímelo de nuevo.', source: 'interrupted' })
-          }
-        } else if (r.kind === 'resume') {
-          if (r.opts.routineRef && app.tasks.find(r.opts.routineRef.id)?.conversationId !== r.conversationId) return
-          if (!falls) return void this.enqueue(r.conversationId, { kind: 'resume', input: r.input, opts: r.opts, done: this.restoredFollowUp(r) })
-          this.keep(r.conversationId, r.input)
-          app.conversations.add(r.conversationId, { role: 'assistant', content: say('runtime.tumbaFaro'), source: 'interrupted' })
-        }
-        // A routine's continuation whose earlier rounds acted goes on, as a result does: run again when due, it would
-        // start over and repeat them. Paused, it waits for her to resume Faro.
-        else if (paused && heldRow(r)) return
-        else if (r.kind === 'scheduled' && r.opts.actedBefore && !this.routineGoesOn(r, r.input)) this.routineCut(r)
-        // 'approved': rebuilt from the approvals above. 'scheduled': a routine that never started is still due.
-      })
+    // Nothing was half done when it was cut: every step of it that changed something outside Faro had ended, and
+    // its result is in the conversation. `acting` is the one that had not: whether it went through is not known.
+    const whole = !r.acting
+    const goesOn = r.kind !== 'scheduled' && whole && falls < FALLS_IN_A_ROW && Date.now() - lastAt < STALE_PERSON_MS
+    const owner = r.input.pendingResearch
+    const interruptedResearch = goesOn && owner && this.pendingResearchCall(r.conversationId, owner)
+    const saved = interruptedResearch && !r.opts.incognito && !r.opts.instructionRevoked
+      ? readResearchCheckpoint(app.db, r.conversationId, owner.messageSeq, owner.callId) : undefined
+    const pendingResearch = saved && !saved.resumed ? owner : undefined
+    const line = this.closeCut(r.conversationId, 'restart', r.acting ? { title: r.acting, tier: 1 } : undefined, undefined, r.acted || delegated, !tracksUserProgress({ kind: 'chat' }, r.kind, r.opts, undefined), pendingResearch)
+    // Nothing of its own outside Faro can be half done (H12): it had only read, looked, filled without sending or
+    // delegated, or what it did change was done, each step with its result. So it simply goes on where it was,
+    // instead of waiting for her «sigue»: a job that takes the day is not left standing by a restart. A routine
+    // that had changed nothing in its first round runs again when due instead.
+    // What it, a round before the step ceiling or an agent it delegated to had already done, it is told: never
+    // that nothing changed outside Faro.
+    const before = r.acted ? ' En este turno ya habías cambiado cosas fuera de Faro, y cada paso que terminó tiene su resultado arriba:' : r.opts.actedBefore ? ' Antes de este turno ya habías cambiado cosas fuera de Faro:' : delegated ? ' Un agente al que delegaste algo en este turno ya actuó fuera de Faro:' : ' No habías cambiado nada fuera de Faro:'
+    const input: Input = { text: `(Faro se reinició mientras trabajabas en esto.${before} sigue donde lo dejaste, sin repetir lo que ya está hecho. Son las ${localHour()}.)`, source: 'continue', hidden: true, resumingInterrupted: true, ...(pendingResearch ? { pendingResearch } : {}) }
+    // What this round did goes on with it as done before: its row starts again with nothing done (queue-store.ts).
+    if (r.acted) opts.actedBefore = true
+    if (r.kind === 'scheduled') {
+      const routine = r.routineId ? app.tasks.find(r.routineId) : undefined
+      if (routine && whole && falls >= FALLS_IN_A_ROW)
+        this.routineUncertain(routine, app.tasks.executionConversation(routine.id), say('runtime.rutinaTumbaFaro', { title: routine.title }), () => this.newsSeen(routine))
+      // Cut in its first round after a delegate acted: run again from the start, it would ask for the same again.
+      // It is reported as one that acted itself.
+      else if (delegated && !r.opts.actedBefore) this.routineCut({ ...r, acted: true })
+      else if (!whole || !opts.actedBefore || !this.routineGoesOn({ ...r, opts }, input, true)) {
+        // Run again when due, it brings its count along (runTask).
+        if (routine && falls) this.fell.set(routine.id, falls)
+        this.routineCut(r)
+      }
+      return
     }
+    app.conversations.add(r.conversationId, goesOn ? restartedNote() : whole && falls >= FALLS_IN_A_ROW ? { ...line, content: say('runtime.tumbaFaro') } : line)
+    return goesOn ? goingOn({ kind: 'resume', input }) : undefined
+  }
+
+  /** What waits on disk gets its turn, in its own row and its own place. */
+  private putBack(r: QueueRow, steps: StepRow[]) {
+    const app = this.app
+    // It brought Faro down each time before it was even read.
+    const falls = (r.opts.falls ?? 0) >= FALLS_IN_A_ROW
+    if (r.kind === 'person') {
+      if (!falls && Date.now() - Date.parse(r.createdAt) < STALE_PERSON_MS) {
+        // The turn it corrects may not have gone on.
+        if (r.input.messageId && r.input.steerTarget && !this.inQueue(r.input.steerTarget)) this.tooLate(r.input.messageId)
+        return void this.enqueue(r.conversationId, { kind: 'person', input: r.input, opts: r.opts, rowId: r.id })
+      }
+      for (const inp of r.input.coalesced?.length ? r.input.coalesced : [r.input]) this.keep(r.conversationId, inp)
+      app.conversations.add(r.conversationId, { role: 'assistant', content: falls ? say('runtime.tumbaFaro') : 'Faro se cerró antes de que pudiera leer esto y ya ha pasado bastante tiempo, así que no lo hice. Si sigue haciendo falta, dímelo de nuevo.', source: 'interrupted' })
+    } else if (r.kind === 'resume') {
+      if (r.opts.routineRef && app.tasks.find(r.opts.routineRef.id)?.conversationId !== r.conversationId) return
+      if (!falls) return void this.enqueue(r.conversationId, { kind: 'resume', input: r.input, opts: r.opts, rowId: r.id, done: this.restoredFollowUp(r) })
+      this.keep(r.conversationId, r.input)
+      app.conversations.add(r.conversationId, { role: 'assistant', content: say('runtime.tumbaFaro'), source: 'interrupted' })
+    } else if (r.kind === 'approved') {
+      for (const approvalId of r.approvals) {
+        const s = steps.find((x) => x.approvalId === approvalId)
+        if (s) this.recoverStep(s, true, false, r.id)
+      }
+    }
+    // A routine's continuation whose earlier rounds acted goes on, as a result does: run again when due, it would
+    // start over and repeat them. One that never started is still due.
+    else if (r.opts.actedBefore && !this.routineGoesOn(r, r.input)) this.routineCut(r)
   }
 
   private restoredFollowUp(row: QueueRow): ((answer: string) => void) | undefined {
@@ -5110,8 +5107,8 @@ export class Runtime {
     safely(seen)
   }
 
-  /** One approved step the previous process had not finished. */
-  private recoverStep(s: StepRow, alive: boolean, goesOn: boolean) {
+  /** One approved step the previous process had not finished. `rowId`: the row it waited in. */
+  private recoverStep(s: StepRow, alive: boolean, goesOn: boolean, rowId?: string) {
     const app = this.app
     if (!alive || !s.conversationId) return this.store.stepState(s.approvalId, 'dropped')
     const conversationId = s.conversationId
@@ -5179,7 +5176,7 @@ export class Runtime {
     if (s.stepState === 'asked') return void this.asked.set(conversationId, [...(this.asked.get(conversationId) ?? []), step])
     // Her yes came before the restart: the task that asked for it goes on with the turn that runs it, as it would have.
     if (safelyRead(() => this.settleApproval(conversationId, s.title, true))) step.inProgress = true
-    this.enqueueApproved(step)
+    this.enqueueApproved(step, rowId)
   }
 
   /** An approved step as it was asked, from its approval row (the tool, the same arguments, the run's context). */
@@ -5292,7 +5289,7 @@ function safelyRead<T>(work: () => T): T | undefined {
  */
 function fallsOf(r: QueueRow): number {
   const before = r.opts.falls ?? 0
-  if (r.opts.quit) return before
+  if (r.opts.cutBy) return before
   const worked = Date.parse(r.opts.activeAt ?? '') - Date.parse(r.startedAt ?? r.createdAt)
   return worked > FALL_APART_MS ? 1 : before + 1
 }

@@ -1020,6 +1020,56 @@ test('promoting while writing replaces the speculative answer immediately and le
   } finally { unsubscribe(); hold.open(); final.open(); app.db.close() }
 })
 
+const goesOn = {
+  'her answer': (app: InstanceType<typeof App>, room: string) => app.runtime.resume(room, '[Tu persona eligió: «El taller grande»]', 'ask', false),
+  'her yes': (app: InstanceType<typeof App>, room: string) => app.runtime.enqueue(room, { kind: 'approved', approved: [], input: { text: 'Sigue con la tarea desde aquí.', source: 'approval', hidden: true }, opts: { depth: 0 }, prelude: async () => '[Hecho: «Marca sintética».]' }),
+  'the step ceiling': (app: InstanceType<typeof App>, room: string) => app.runtime.enqueue(room, { kind: 'resume', input: { text: '(Sigue con el plano.)', source: 'continue', hidden: true }, opts: { depth: 0, round: 1 } }),
+  '«Reintentar»': (app: InstanceType<typeof App>, room: string) => app.runtime.send(room, { text: '(Inténtalo otra vez.)', source: 'retry', hidden: true }),
+}
+for (const [after, start] of Object.entries(goesOn)) test(`a correction reaches the work that goes on after ${after}`, async () => {
+  const { app, agent } = setup(0)
+  const room = app.conversations.create(agent.id)
+  const hold = gate()
+  try {
+    script = (_req, n) => n === 1 ? { hold: hold.p, preview: 'Primer trazo', text: 'Plano en rojo' } : { text: 'Plano en azul' }
+    start(app, room.id)
+    await until(() => requests.length === 1)
+    const change = app.runtime.send(room.id, { text: 'Mejor en azul', source: 'iphone', delivery: 'queue' })
+    assert.equal(app.conversations.message(change.messageId!)!.meta!.steering, 'available', 'it is still working: her message can be read now')
+    assert.deepEqual(app.runtime.steer(room.id, change.messageId!), { status: 'requested' })
+    await until(() => !app.runtime.isRunning(room.id))
+    assert.equal(app.conversations.message(change.messageId!)!.meta!.steering, 'incorporated')
+    assert.ok(requests[1]!.messages.some((m) => m.content.startsWith('Mejor en azul')))
+    assert.deepEqual(app.conversations.messages(room.id).filter((m) => m.role === 'assistant').map((m) => m.content), ['Plano en azul'])
+  } finally { hold.open(); await app.stop() }
+})
+
+test('a correction she asked to be read at once is read first by the work a restart cut, before anything else it does', async () => {
+  const { app, agent, dir } = setup(0)
+  const room = app.conversations.create(agent.id)
+  const restore = patchCoreTool('task_list', (_args, ctx) => new Promise((_resolve, reject) => ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason))))
+  let reopened: InstanceType<typeof App> | undefined
+  try {
+    script = () => ({ calls: [{ name: 'task_list', args: {} }] })
+    app.runtime.send(room.id, { text: 'Dibuja el plano', source: 'mac', delivery: 'queue' })
+    await until(() => app.conversations.messages(room.id).some((m) => m.toolCalls?.length))
+    const change = app.runtime.send(room.id, { text: 'Mejor en azul', source: 'iphone', delivery: 'queue' })
+    const later = app.runtime.send(room.id, { text: 'Después cuenta las mesas', source: 'iphone', delivery: 'queue' })
+    assert.deepEqual(app.runtime.steer(room.id, change.messageId!), { status: 'requested' })
+    await app.stop()
+    requests.length = 0
+    script = (_req, n) => ({ text: n === 1 ? 'Plano en azul' : 'Seis mesas' })
+    reopened = new App({ dataDir: dir, realMac: false })
+    reopened.runtime.recover()
+    assert.deepEqual(reopened.runtime.steer(room.id, change.messageId!), { status: 'requested' })
+    assert.equal(reopened.conversations.message(later.messageId!)!.meta!.steering, 'available', 'the work it was written for goes on')
+    await until(() => !reopened!.runtime.isRunning(room.id))
+    assert.equal(reopened.conversations.message(change.messageId!)!.meta!.steering, 'incorporated')
+    assert.deepEqual(requests.map((r) => ['Mejor en azul', 'Después cuenta las mesas'].map((words) => r.messages.some((m) => m.content.startsWith(words)))), [[true, false], [true, true]])
+    assert.deepEqual(reopened.conversations.messages(room.id).filter((m) => m.source === 'agent' && m.content).map((m) => m.content), ['Plano en azul', 'Seis mesas'])
+  } finally { restore(); await (reopened ?? app).stop() }
+})
+
 test('withdrawing a queued correction leaves a wordless receipt across restart and never reaches the model', async () => {
   const { app, agent, dir } = setup(0)
   const c = app.conversations.create(agent.id), hold = gate()
@@ -1091,8 +1141,8 @@ test('recovering an explicitly requested correction never redirects the replacem
   const current = app.conversations.add(c.id,{role:'user',source:'mac',content:'Orden inicial'})
   const item = s.add(c.id,{kind:'person',input:{text:current.content,source:'mac',messageId:current.id},opts:{depth:0}})!
   s.started(item); s.acting(item,'Contador sintético')
-  const correction = app.conversations.add(c.id,{role:'user',source:'iphone',content:'Cambia el resumen',meta:{delivery:'queue',requestId:'qa-recover',queued:true,steerTarget:item,steering:'requested'}})
-  s.add(c.id,{kind:'person',input:{text:correction.content,source:'iphone',messageId:correction.id,delivery:'queue',requestId:'qa-recover',steerTarget:item},opts:{depth:0}})
+  const correction = app.conversations.add(c.id,{role:'user',source:'iphone',content:'Cambia el resumen',meta:{delivery:'queue',requestId:'qa-recover',queued:true,steerTarget:item,steering:'requested',instructionRevoked:true}})
+  s.add(c.id,{kind:'person',input:{text:correction.content,source:'iphone',messageId:correction.id,delivery:'queue',requestId:'qa-recover',steerTarget:item},opts:{depth:0,instructionRevoked:true}})
   app.db.close()
   const reopened=new App({dataDir:dir,realMac:false})
   const links: { human?: string; payment?: string; work?: string }[] = []

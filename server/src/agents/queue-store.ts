@@ -13,6 +13,9 @@ import type { Input } from './runtime.ts'
  *   (`acting`) it goes on by itself where it was. Otherwise the person reads that it was interrupted and what may have
  *   happened. A routine that had changed nothing runs again when due.
  *
+ * While Faro is paused the rows wait the same way, and are taken up when it is resumed (Runtime.resumeHeld). What goes
+ * on keeps its row: its id, which her corrections name, and its place among the others.
+ *
  * Delegated tasks are not kept here: their own table already survives restarts (agents/dispatch.ts recover()).
  * Approved steps are kept on their approval row (`step`, `step_state`), since that is where her yes lives.
  */
@@ -62,8 +65,8 @@ export interface QueueOpts {
   alone?: import('../services/vigia.ts').UnattendedKind
   /** When its latest step ended (ISO): how long ago the work stopped is told from here, not from when it began. */
   activeAt?: string
-  /** Faro quit in good order while it ran: nothing of it went wrong. */
-  quit?: boolean
+  /** What cut it in good order: Faro quitting, or «Pausar Faro». Nothing of it went wrong. */
+  cutBy?: 'quit' | 'pause'
   /** How many starts in a row have found it cut by Faro going down (runtime.ts fallsOf). */
   falls?: number
 }
@@ -181,6 +184,14 @@ export class QueueStore {
         approvals: patch.approvals ? JSON.stringify(patch.approvals) : undefined,
       }),
     )
+  }
+
+  /** A cut turn, as it waits now to go on: nothing of what is left of it has begun. */
+  requeue(r: QueueRow) {
+    this.safely('requeue', () => this.db.run(
+      "UPDATE run_queue SET kind = ?, input = ?, opts = ?, approvals = ?, state = 'queued', acting = NULL, acted = 0, started_at = NULL WHERE id = ?",
+      r.kind, JSON.stringify(r.input), JSON.stringify(pickOpts(r.opts)), r.approvals.length ? JSON.stringify(r.approvals) : null, r.id,
+    ))
   }
 
   bindResearch(rowId: string, messageSeq: number, callId: string) {
@@ -312,5 +323,5 @@ function stepRow(r: any): StepRow {
 }
 
 function pickOpts(o: Partial<QueueOpts>): QueueOpts {
-  return { depth: o.depth ?? 0, ...(o.watchOnce ? { watchOnce: o.watchOnce, ...(o.watchPartial ? { watchPartial: true } : {}) } : {}), ...(o.passOn !== undefined ? { passOn: o.passOn } : {}), ...(o.humanMessageId ? { humanMessageId: o.humanMessageId } : {}), ...(o.workMessageId ? { workMessageId: o.workMessageId } : {}), ...(o.paymentIntentId ? { paymentIntentId: o.paymentIntentId } : {}), ...(o.routineRef ? { routineRef: o.routineRef } : {}), ...(o.instructionRevoked ? { instructionRevoked: true } : {}), ...(o.background ? { background: true } : {}), ...(o.tainted ? { tainted: true } : {}), ...(o.cap ? { cap: o.cap } : {}), ...(o.incognito ? { incognito: true } : {}), ...(o.round ? { round: o.round } : {}), ...(typeof o.steps === 'number' ? { steps: o.steps } : {}), ...(o.began ? { began: o.began } : {}), ...(o.actedBefore ? { actedBefore: true } : {}), ...(o.alone ? { alone: o.alone } : {}), ...(o.activeAt ? { activeAt: o.activeAt } : {}), ...(o.quit ? { quit: true } : {}), ...(o.falls ? { falls: o.falls } : {}) }
+  return { depth: o.depth ?? 0, ...(o.watchOnce ? { watchOnce: o.watchOnce, ...(o.watchPartial ? { watchPartial: true } : {}) } : {}), ...(o.passOn !== undefined ? { passOn: o.passOn } : {}), ...(o.humanMessageId ? { humanMessageId: o.humanMessageId } : {}), ...(o.workMessageId ? { workMessageId: o.workMessageId } : {}), ...(o.paymentIntentId ? { paymentIntentId: o.paymentIntentId } : {}), ...(o.routineRef ? { routineRef: o.routineRef } : {}), ...(o.instructionRevoked ? { instructionRevoked: true } : {}), ...(o.background ? { background: true } : {}), ...(o.tainted ? { tainted: true } : {}), ...(o.cap ? { cap: o.cap } : {}), ...(o.incognito ? { incognito: true } : {}), ...(o.round ? { round: o.round } : {}), ...(typeof o.steps === 'number' ? { steps: o.steps } : {}), ...(o.began ? { began: o.began } : {}), ...(o.actedBefore ? { actedBefore: true } : {}), ...(o.alone ? { alone: o.alone } : {}), ...(o.activeAt ? { activeAt: o.activeAt } : {}), ...(o.cutBy ? { cutBy: o.cutBy } : {}), ...(o.falls ? { falls: o.falls } : {}) }
 }
