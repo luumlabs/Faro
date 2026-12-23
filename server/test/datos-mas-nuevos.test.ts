@@ -54,6 +54,7 @@ test('the server process of an older build exits with the newer-data code and le
   const r = spawnSync(process.execPath, [new URL('../src/main.ts', import.meta.url).pathname], { env, encoding: 'utf8', timeout: 60_000 })
   assert.equal(r.status, 78, `exit code (stderr: ${r.stderr})`)
   assert.match(r.stdout + r.stderr, /los guardó una versión más nueva/)
+  assert.match(readFileSync(new URL('../deploy/debian/faro-server.service', import.meta.url), 'utf8'), /^RestartPreventExitStatus=.*\b78\b/m, 'a Linux base is not started again and again to say so')
   assert.equal(sha(join(dir, 'faro.db')), before)
   assert.deepEqual(backupsOf(dir), [])
 })

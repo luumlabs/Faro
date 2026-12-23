@@ -47,6 +47,10 @@ def main():
         if action == "offline":
             assert window.state == "off" and window.action.get_visible()
             assert window.action.get_label() == faro["label"]("Start Faro at sign-in", "Iniciar Faro al abrir sesión")
+            window.update(("running", "", "base", (), (), None), True)
+            for seen in ("running", "running", "unavailable"):
+                window.update(None, False)
+                assert window.state == seen, "One look without an answer is not a base that went away."
             return
         if action == "login":
             assert window.state == "needs_login" and window.action.get_visible()

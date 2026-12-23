@@ -23,8 +23,7 @@ test('a busy Linux port logs one localized line and exits with the status system
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8').replace(/^import .*\n/gm, '')
   const source = `(async () => { ${stripTypeScriptTypes(main)}\n })()`
   const unit = read(join(debian, 'faro-server.service'))
-  const prevented = /^RestartPreventExitStatus=(\d+)$/m.exec(unit)?.[1]
-  assert.ok(prevented)
+  assert.match(unit, /^RestartPreventExitStatus=98 /m)
   async function bindError(lang: Lang, code: string, port?: string, platform = 'linux') {
     const errors: unknown[] = [], exits: number[] = [], attempts: number[] = []
     let sandboxChecked = false
@@ -42,13 +41,12 @@ test('a busy Linux port logs one localized line and exits with the status system
   }
   assert.deepEqual(await bindError('en', 'EADDRINUSE'), {
     errors: ['Port 47820 is already in use. Free the port or set FARO_PORT, then restart Faro.'],
-    exits: [Number(prevented)], attempts: [47820],
+    exits: [98], attempts: [47820],
   })
   assert.deepEqual(await bindError('es', 'EADDRINUSE', '49123'), {
     errors: ['El puerto 49123 ya está en uso. Libera el puerto o configura FARO_PORT y vuelve a iniciar Faro.'],
-    exits: [Number(prevented)], attempts: [49123],
+    exits: [98], attempts: [49123],
   })
-  assert.notEqual(prevented, '1')
   assert.deepEqual((await bindError('en', 'EACCES')).exits, [1])
   // A Mac's base with a port of its choosing says the same line; launchd and the Mac app read only its failure.
   assert.deepEqual(await bindError('es', 'EADDRINUSE', '49123', 'darwin'), {
