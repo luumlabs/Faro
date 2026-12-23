@@ -19,6 +19,9 @@ import { id, localNow, log, now, parseJson, sha256, UserError } from '../util.ts
 import { language, languageLine, say } from '../i18n/index.ts'
 import { noteBackgroundPass } from './health.ts'
 import { tellBlind } from './notices.ts'
+import { looked } from './sources.ts'
+import { providerById } from '../providers/catalog.ts'
+import { runsOut } from '../providers/types.ts'
 import { ADDRESS, addressOf, hostFromOutside, urlOrigin } from '../tools/provenance.ts'
 import type { ToolContext } from '../tools/types.ts'
 import { BANK_NOT_HERE, bankCarried, carryBank } from './bank-context.ts'
@@ -932,6 +935,21 @@ function noticeOrigin(app: Pick<App, 'db'>, notificationId: string): { agent_id:
 }
 
 /**
+ * Whether the model an agent looks with answered (services/sources.ts): without it nothing at all is looked at. What
+ * she can put right is said as that; her own spending cap is hers, and no failure of the model.
+ */
+function noteModel(app: Pick<App, 'db' | 'agents'>, agentId: string, error?: unknown): void {
+  const id = `model:${agentId}`
+  if (error === undefined) return void looked(app.db, id, { ok: true })
+  const e = error as { name?: unknown; status?: unknown; message?: unknown }
+  if (e.name === 'BudgetError') return
+  const provider = app.agents.list().find((a) => a.id === agentId)?.provider ?? ''
+  const label = providerById(provider)?.label ?? provider
+  const known = runsOut(e) === 'out' ? say('vigia.modeloSinCupo', { label }) : [401, 403, 412].includes(Number(e.status)) ? say('vigia.modeloSinConectar', { label }) : undefined
+  looked(app.db, id, known ? { ok: false, why: known, sure: true } : { ok: false, why: String(e.message ?? '') })
+}
+
+/**
  * One background pass of an agent: a hidden input in its background conversation, run as a pass (read-only,
  * short, lighter reasoning in Auto: agents/runtime.ts). When it answers «NADA» and did nothing, every message of the pass is deleted
  * as it ends (before reflection would look at it). Its final text is read by nobody: when it says something and the
@@ -1004,6 +1022,7 @@ export function backgroundRun(app: Pick<App, 'db' | 'agents' | 'conversations' |
         let result: BackgroundResult = { status: 'acted', text }
         let stats: Parameters<typeof record>[1]
         try {
+          noteModel(app, input.agentId)
           // What this look read of her bank data, what it found carries too (services/bank-context.ts).
           const read = bankCarried(app.db, conversationId)
           if (read > bankBefore) app.db.run('UPDATE checks SET bank = MAX(bank, ?) WHERE id IN (SELECT value FROM json_each(?))', read, checks)
@@ -1036,7 +1055,12 @@ export function backgroundRun(app: Pick<App, 'db' | 'agents' | 'conversations' |
             // Cut by its step ceiling after doing what its closing warning offers (telling her, asking her, planning
             // the next look): it did its work, and is written down as such. Otherwise it did not finish looking.
             result = told || counted.asked > 0 || counted.planned > 0 ? { status: 'acted', text: e.message, notified: counted.notified, asked: counted.asked, costUsd: counted.cost_usd, cut: true } : { status: 'incomplete', text: e.message, cut: true, costUsd: counted.cost_usd }
-          } else log.warn('background pass failed:', e.message)
+            noteModel(app, input.agentId)
+          } else {
+            log.warn('background pass failed:', e.message)
+            // Stopped (by her, a pause, the locked screen), it says nothing of its model.
+            if (!(e as { by?: unknown }).by) noteModel(app, input.agentId, e)
+          }
         } finally {
           record(result.status, stats)
           resolve(result)
@@ -1044,6 +1068,12 @@ export function backgroundRun(app: Pick<App, 'db' | 'agents' | 'conversations' |
       },
     })
   })
+}
+
+/** A pass that could not even begin: its model has no key, or its sign-in ended. */
+function withoutModel(app: Pick<App, 'db' | 'agents'>, agentId: string, error: unknown): void {
+  noteBackgroundPass(app.db, 'failed')
+  noteModel(app, agentId, error)
 }
 
 /** What every background pass is told: it only looks (the runtime enforces it), and its last words reach no one. */
@@ -1351,7 +1381,10 @@ function startCheck(app: App, r: CheckRow, at: Date, changedSource?: string, mar
     )
     .then(
       finish,
-      () => finish({ status: 'failed', text: 'sin modelo' }),
+      (e) => {
+        withoutModel(app, r.agent_id, e)
+        finish({ status: 'failed', text: 'sin modelo' })
+      },
     )
     .finally(() => bus.publish({ type: 'check.updated', agentId: r.agent_id }))
   return true
@@ -1655,8 +1688,9 @@ export async function maybeVigia(app: App, at = new Date()): Promise<{ run: Prom
   vigiaInFlight.add(app)
   try {
     await app.providers.config(main.provider)
-  } catch {
+  } catch (e) {
     vigiaInFlight.delete(app)
+    withoutModel(app, main.id, e)
     // Do not repeat a failed provider lookup every 20 seconds.
     app.db.setSetting('vigia.retryAt', new Date(at.getTime() + CHECK_MIN_MS).toISOString())
     return null

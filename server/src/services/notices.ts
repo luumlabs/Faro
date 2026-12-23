@@ -13,6 +13,7 @@ import { pushService, noticeLevel, approvalLevel } from './push.ts'
 import { isUp } from './rhythm.ts'
 import { sleepClock } from './sleep.ts'
 import { MISSES, sources, toldBack, toldBlind, type Source } from './sources.ts'
+import { providerById } from '../providers/catalog.ts'
 import { Briefs, localDate } from './today.ts'
 import { log, momentWords, now } from '../util.ts'
 import { language, say } from '../i18n/index.ts'
@@ -275,12 +276,13 @@ const BLIND_AGAIN_MS = 24 * 3_600_000
 export function tellBlind(app: App, at = new Date()): void {
   const all = sources(app.db)
   const back = all.filter((s) => s.back)
-  if (back.length) {
+  const again = back.flatMap((s) => forHer(app, s)?.name ?? [])
+  if (again.length) {
     const n = app.notifications.send({
       agentId: null,
       urgency: 'low',
       nivel: 'resumen',
-      title: say('notices.puedoMirar', { que: listed(back.map((s) => sourceName(app, s))) }),
+      title: say('notices.puedoMirar', { que: listed(again) }),
       body: say('notices.noPodiaDesde', { cuando: momentWords(new Date(back.map((s) => s.back!.since).sort()[0]!), at) }),
     })
     const standing = new Set(all.map((s) => s.blind?.notice))
@@ -288,38 +290,43 @@ export function tellBlind(app: App, at = new Date()): void {
     toldBack(app.db, back.map((s) => s.id))
   }
   if (!isUp(app.db, at)) return
-  const blind = all.filter((s) => s.blind && !s.blind.notice && lasts(s, at) && forHer(app, s))
+  const blind = all.flatMap(({ id, blind, toldAt, okAt }) => {
+    if (!blind || blind.notice || (toldAt && at.getTime() - Date.parse(toldAt) < BLIND_AGAIN_MS)) return []
+    const lasts = blind.sure || (blind.looks >= MISSES && sleepClock.awakeBetween(Date.parse(blind.since), at.getTime()) >= BLIND_MS)
+    const hers = lasts && forHer(app, { id, okAt })
+    return hers ? [{ id, ...blind, ...hers }] : []
+  })
   if (!blind.length) return
-  const several = blind.length > 1
-  const lines = blind.map((s) => {
-    const cause = s.blind!.sure ? s.blind!.why : say('notices.noResponde', { cuando: momentWords(new Date(s.blind!.since), at) })
-    const line = several ? `${sourceName(app, s)}: ${cause}` : cause
+  const lines = blind.map(({ name, who, sure, why, since }) => {
+    const cuando = momentWords(new Date(since), at)
+    const cause = sure ? why : who ? say('notices.quienNoResponde', { quien: who, cuando }) : say('notices.noResponde', { cuando })
+    const line = blind.length > 1 ? `${name}: ${cause}` : cause
     return `${line.charAt(0).toLocaleUpperCase(language().locale)}${line.slice(1)}.`
   })
   const n = app.notifications.send({
     agentId: null,
     free: true,
-    title: say('notices.noPuedoMirar', { que: listed(blind.map((s) => sourceName(app, s))) }),
-    body: [...lines, say('notices.cuandoPueda')].join(several ? '\n' : ' '),
-    tainted: blind.some((s) => watchOf(app, s)?.tainted),
-    idempotencyKey: `blind:${blind.map((s) => `${s.id}:${s.blind!.since}`).join()}`,
+    title: say('notices.noPuedoMirar', { que: listed(blind.map((s) => s.name)) }),
+    body: [...lines, say('notices.cuandoPueda')].join(blind.length > 1 ? '\n' : ' '),
+    tainted: blind.some((s) => s.tainted),
+    idempotencyKey: `blind:${blind.map((s) => `${s.id}:${s.since}`).join()}`,
   })
   toldBlind(app.db, blind.map((s) => s.id), n.id, at)
 }
 
-function lasts(s: Source, at: Date): boolean {
-  if (s.toldAt && at.getTime() - Date.parse(s.toldAt) < BLIND_AGAIN_MS) return false
-  return !!s.blind!.sure || (s.blind!.looks >= MISSES && sleepClock.awakeBetween(Date.parse(s.blind!.since), at.getTime()) >= BLIND_MS)
-}
-
-const watchOf = (app: App, s: Source) => app.tasks.find(s.id.replace(/^watch:/, ''))
-
-/** Whether she counts on it: a watch she asked for. What Faro set for itself is in its health board. */
-const forHer = (app: App, s: Source) => isHers(watchOf(app, s))
-
-function sourceName(app: App, s: Source): string {
-  const task = watchOf(app, s)
-  return task && !task.incognito && visibleTaskTitle(app, task) ? `«${task.title}»` : say('notices.unaVigilancia')
+/**
+ * A source as her notices name it, and who it is that does not answer where that name does not say it. Nothing for one
+ * she does not count on: a watch Faro set for itself (it is in the health board), or what never could be looked at.
+ */
+function forHer(app: App, s: Pick<Source, 'id' | 'okAt'>): { name: string; who?: string; tainted?: boolean } | undefined {
+  const [kind, ref = ''] = s.id.split(':')
+  if (kind === 'watch') {
+    const task = app.tasks.find(ref)
+    if (!task || !isHers(task)) return undefined
+    return { name: !task.incognito && visibleTaskTitle(app, task) ? `«${task.title}»` : say('notices.unaVigilancia'), tainted: task.tainted }
+  }
+  const agent = kind === 'model' && s.okAt ? app.agents.list().find((a) => a.id === ref) : undefined
+  return agent && { name: agent.role === 'main' ? say('notices.loQueVigilo') : say('notices.loQueVigila', { name: agent.name }), who: providerById(agent.provider)?.label }
 }
 
 const listed = (parts: string[]) => new Intl.ListFormat(language().lang, { style: 'long', type: 'conjunction' }).format(parts)

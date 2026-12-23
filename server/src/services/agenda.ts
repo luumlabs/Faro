@@ -104,14 +104,18 @@ const lastLook = new Map<string, { at: number; due: string | null }>()
 /** How a watch looks: the terminal's box (tools/mac.ts). Held here so that tests look with a stand-in. */
 export const looker = { look: shellLook }
 
+/** Not a watch that is gone or switched off, nor an agent that left: those look at nothing. */
+function stillLooks(app: App, id: string): boolean {
+  const [kind, ref = ''] = id.split(':')
+  if (kind === 'model') return !!app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', ref)
+  if (kind !== 'watch') return true
+  const task = app.tasks.find(ref)
+  return !!task?.enabled && task.schedule.type === 'watch'
+}
+
 /** The one beat of everything written down as a task: what is due runs, or looks. */
 export function agendaTick(app: App) {
-  // A watch that is gone, or switched off, looks at nothing.
-  for (const { id } of sources(app.db)) {
-    if (!id.startsWith('watch:')) continue
-    const task = app.tasks.find(id.slice(6))
-    if (!task?.enabled || task.schedule.type !== 'watch') forgetSource(app.db, id)
-  }
+  for (const { id } of sources(app.db)) if (!stillLooks(app, id)) forgetSource(app.db, id)
   if (app.runtime.isPaused()) return
   // A routine «Pausar Faro» cut after it had acted goes on where it was, never started over as due below.
   try {

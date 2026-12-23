@@ -17,6 +17,20 @@ const { proactiveTick } = await import('../src/services/vigia.ts')
 const { source, sources } = await import('../src/services/sources.ts')
 const { health } = await import('../src/services/health.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
+const { PROVIDERS } = await import('../src/providers/catalog.ts')
+const { ProviderError } = await import('../src/providers/types.ts')
+const { UserError } = await import('../src/util.ts')
+
+/** The model of these tests: what it answers to a pass, or how it fails. */
+const model = { answer: (_said: string): string => 'NADA' }
+PROVIDERS.push({
+  id: 'fake-fuentes', label: 'Modelo de prueba', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
+  async *chat(req: any): AsyncGenerator<any> {
+    const said = [...req.messages].reverse().find((m: any) => m.role === 'user')?.content ?? ''
+    yield { type: 'done', finishReason: 'stop', usage: { input: 100, output: 10, cachedInput: 0 }, message: { role: 'assistant', content: model.answer(said) } }
+  },
+  async models() { return [{ id: 'm', tools: true, vision: false }] },
+} as any)
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -28,9 +42,10 @@ function setup(t: any, at = NOON) {
   t.mock.timers.enable({ apis: ['Date'], now: at })
   const dir = mkdtempSync(join(tmpdir(), 'faro-fuentes-'))
   const app = new App({ dataDir: dir, realMac: true })
-  const agent = app.agents.create({ template: 'main', role: 'main', provider: 'local', model: 'm', reasoning: 'off', tools: ['shell', 'tasks', 'notify'] } as any)
+  const agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-fuentes', model: 'm', reasoning: 'off', tools: ['shell', 'tasks', 'notify'] } as any)
   app.db.setSetting('rhythm.quiet', { start: '23:00', end: '08:00' })
   app.db.setSetting('vigia.enabled', false)
+  model.answer = () => 'NADA'
   const original = looker.look
   const site = { answer: { ok: true, out: 'Lisboa 120\n' } as any }
   looker.look = async () => site.answer
@@ -177,6 +192,40 @@ test('a delicate title is not on her lock screen', async (t) => {
   app.db.setSetting('capabilities.disabled', ['shell'])
   await go(20 * MINUTE)
   assert.deepEqual(notices().map((n) => n.title), ['No puedo mirar una de tus vigilancias'])
+})
+
+test('without a model nothing is looked at: it is said at once when she can put it right, and once', async (t) => {
+  const { app, go, notices } = setup(t)
+  app.db.setSetting('vigia.enabled', true)
+  await go(8 * HOUR, 10 * MINUTE)
+  assert.ok(sources(app.db).find((s) => s.id.startsWith('model:'))?.okAt)
+  const config = app.providers.config
+  app.providers.config = async () => { throw new UserError('Conecta Modelo de prueba en Ajustes.', 412, 'provider_key_missing') }
+  await go(48 * HOUR, 10 * MINUTE)
+  assert.deepEqual(notices().map(({ title, body, rang }) => [title, body, rang]), [['No puedo mirar lo que vigilo por mi cuenta', 'Hay que volver a conectar Modelo de prueba en Ajustes › Modelo de IA. Te digo cuando pueda otra vez.', true]])
+  assert.equal(health(app.db).state('background'), 'error')
+  app.providers.config = config
+  await go(HOUR, 10 * MINUTE)
+  assert.deepEqual(notices().map((n) => [n.title, n.live]).at(-1), ['Ya puedo mirar otra vez lo que vigilo por mi cuenta', true])
+})
+
+test('a model that fails for a while is waited for, and said once it lasts', async (t) => {
+  const { app, go, notices } = setup(t)
+  app.db.setSetting('vigia.enabled', true)
+  await go(4 * HOUR, 10 * MINUTE)
+  model.answer = () => { throw new ProviderError('HTTP 500', 500, false) }
+  await go(4 * HOUR, 10 * MINUTE)
+  assert.deepEqual(notices(), [])
+  await go(3 * HOUR, 10 * MINUTE)
+  assert.deepEqual(notices().map(({ title, body }) => [title, body.replace(/a las? [\d:]+/, 'a las X')]), [['No puedo mirar lo que vigilo por mi cuenta', 'Modelo de prueba no responde desde hoy a las X. Te digo cuando pueda otra vez.']])
+})
+
+test('a model that was never connected is not missed', async (t) => {
+  const { app, go, notices } = setup(t)
+  app.db.setSetting('vigia.enabled', true)
+  app.providers.config = async () => { throw new UserError('Conecta Modelo de prueba en Ajustes.', 412, 'provider_key_missing') }
+  await go(10 * HOUR, 10 * MINUTE)
+  assert.deepEqual(notices(), [])
 })
 
 test('it is said in her language', async (t) => {

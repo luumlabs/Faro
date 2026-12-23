@@ -5,6 +5,7 @@ import { health, type Trouble } from './health.ts'
  * What Faro looks at by itself, one record a source: when it last looked, whether it could see, how far it has gone
  * through it and since when it cannot see.
  *
+ *   model:<agent>  the model an agent's own looks run on   services/vigia.ts
  *   watch:<task>   what one of her watches looks at        services/agenda.ts
  *
  * A look that could not see never passes for one that did: it moves nothing but its own `blind`, so what came
@@ -55,14 +56,14 @@ export function looked(db: Db, id: string, look: Look, at = new Date()): Source 
   if (look.ok) {
     const { blind, ...rest } = s ?? {}
     all[id] = { ...rest, lookedAt: ts, okAt: ts, ...(blind?.notice ? { back: { since: blind.since, notice: blind.notice } } : {}) }
-    health(db).ok(id)
+    if (id.startsWith('watch:')) health(db).ok(id)
   } else {
     // Blind again before she heard that it was over: to her it is the same trouble, and it never ended.
     const { back, ...rest } = s ?? {}
     const before = s?.blind ?? (back && { ...back, looks: 0 })
     const blind = { ...before, since: before?.since ?? ts, looks: (before?.looks ?? 0) + 1, why: look.why.slice(0, 160), sure: look.sure }
     all[id] = { ...rest, lookedAt: ts, blind }
-    if (blind.sure || blind.looks >= MISSES) health(db).degraded(id, trouble(db, id, blind.why))
+    if (id.startsWith('watch:') && (blind.sure || blind.looks >= MISSES)) health(db).degraded(id, trouble(db, id, blind.why))
   }
   db.setSetting(STORE, all)
   return { id, ...all[id] }
