@@ -15,6 +15,7 @@ import {
   type ToolCall,
   type Usage,
 } from './types.ts'
+import { pastArgsText } from '../tools/args.ts'
 import { id } from '../util.ts'
 import { REASONING_LEVELS } from '../../../shared/model-policy.ts'
 
@@ -52,7 +53,7 @@ function toWireMessages(req: ChatRequest, quirks: Quirks, toolsOn: boolean): any
     } else if (m.role === 'assistant') {
       const msg: any = { role: 'assistant', content: m.content || (m.toolCalls?.length ? null : '') }
       if (m.toolCalls?.length && toolsOn) {
-        msg.tool_calls = m.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments || '{}' } }))
+        msg.tool_calls = m.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: pastArgsText(c.arguments) } }))
       } else if (m.toolCalls?.length) {
         // Model without tool support now (agent switched models): flatten the calls into prose.
         msg.content = `${m.content}\n\n${m.toolCalls.map((c) => `[usé la herramienta ${c.name}]`).join('\n')}`.trim()

@@ -1,6 +1,7 @@
 import { getJson, postWithRetry, readSSE, errorMessage } from './http.ts'
 import { isTokenCount, measuredCacheRead, ProviderError, refusedReply, streamError, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type StreamEvent, type ToolCall, type Usage } from './types.ts'
 import { noteProviderResponse } from '../services/model-usage-state.ts'
+import { parseToolArgs, pastArgs } from '../tools/args.ts'
 import { REASONING_LEVELS, claudeThinking } from '../../../shared/model-policy.ts'
 
 /*
@@ -36,13 +37,7 @@ function assistantBlocks(m: ChatMessage, thinking: boolean): any[] {
   }
   const blocks: any[] = []
   if (m.content) blocks.push({ type: 'text', text: m.content })
-  for (const c of m.toolCalls ?? []) {
-    let input: unknown = {}
-    try {
-      input = JSON.parse(c.arguments || '{}')
-    } catch {}
-    blocks.push({ type: 'tool_use', id: c.id, name: c.name, input })
-  }
+  for (const c of m.toolCalls ?? []) blocks.push({ type: 'tool_use', id: c.id, name: c.name, input: pastArgs(c.arguments) })
   if (!blocks.length) blocks.push({ type: 'text', text: ' ' })
   return blocks
 }
@@ -236,19 +231,12 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
   const written = blocks.filter(Boolean)
   for (const [i, b] of written.entries()) {
     if (b.type === 'tool_use') {
-      // A call the full window or max_tokens cut off half way never finished its arguments: let go, not sent on to fail again.
-      const cut = stop === WINDOW_FULL || stop === 'max_tokens'
-      if (cut && !b._done) continue
-      const args = b._json || '{}'
-      let input: unknown = {}
-      try {
-        const parsed = JSON.parse(args)
-        input = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
-      } catch {
-        if (cut) continue
-      }
+      // A call the full window cut half way is let go: the turn makes room and the reply goes on. One that ran out of
+      // max_tokens stays as far as it got, and its result tells the model so (agents/runtime.ts).
+      if (stop === WINDOW_FULL && (!b._done || 'error' in parseToolArgs(b._json))) continue
+      const args = b._json || (b._done ? '{}' : '')
       toolCalls.push({ id: b.id, name: b.name, arguments: args })
-      raw.push({ type: 'tool_use', id: b.id, name: b.name, input })
+      raw.push({ type: 'tool_use', id: b.id, name: b.name, input: pastArgs(args) })
     } else if (b.type === 'text') {
       text += b.text ?? ''
       raw.push({ type: 'text', text: b.text ?? '' })

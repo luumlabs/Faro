@@ -3074,6 +3074,8 @@ export class Runtime {
           // The model has not seen a mac_ui result yet if it guessed the following calls in the same response.
           const observed: ToolResult = awaitingWindow
             ? { content: 'Lee el resultado de mac_ui antes de seguir. No ejecuté este paso.', outcome: 'blocked', effect: 'none' }
+            : TRUNCATED.has(result.finishReason) && (!call.arguments.trim() || 'error' in parseToolArgs(call.arguments))
+            ? { content: 'Tu respuesta se quedó sin espacio a mitad de esta llamada. Hazlo en partes más cortas.', outcome: 'blocked', effect: 'none' }
             : suppressSearch
             ? { content: 'Ya terminó la búsqueda disponible para esta petición. Puedes leer con web_fetch un enlace compartido por la persona o ya verificado en este chat.', outcome: 'blocked', effect: 'none', next: 'report' }
             : visualsPaused && visual

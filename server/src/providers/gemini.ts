@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { getJson, postWithRetry, readSSE } from './http.ts'
 import { measuredCacheRead, ProviderError, streamError, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type ReasoningLevel, type StreamEvent, type ToolCall, type Usage } from './types.ts'
+import { pastArgs } from '../tools/args.ts'
 
 /*
  * Google Gemini, through its own API (generativelanguage.googleapis.com, `streamGenerateContent`), not the
@@ -41,15 +42,6 @@ function keptPart(raw: Record<string, any>): Record<string, any> | undefined {
 type Part = Record<string, any>
 type Content = { role: 'user' | 'model'; parts: Part[] }
 
-function parseArgs(raw: string): Record<string, unknown> {
-  try {
-    const v = JSON.parse(raw || '{}')
-    return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
-  } catch {
-    return {}
-  }
-}
-
 /** What the model said, as the API wants it back: its own parts when Gemini wrote them, rebuilt otherwise. */
 function modelParts(m: ChatMessage): Part[] {
   const called = new Map((m.toolCalls ?? []).map((c) => [c.id, c]))
@@ -63,7 +55,7 @@ function modelParts(m: ChatMessage): Part[] {
   if (m.content) parts.push({ text: m.content })
   let first = true
   for (const c of m.toolCalls ?? []) {
-    parts.push({ functionCall: { name: c.name, args: parseArgs(c.arguments) }, ...(first ? { thoughtSignature: UNSIGNED } : {}) })
+    parts.push({ functionCall: { name: c.name, args: pastArgs(c.arguments) }, ...(first ? { thoughtSignature: UNSIGNED } : {}) })
     first = false
   }
   if (!parts.length) parts.push({ text: ' ' })

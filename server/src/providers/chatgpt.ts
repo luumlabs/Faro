@@ -2,6 +2,7 @@ import { connectFailed, errorMessage, fetchUntilHeaders, getJson, readErrorBody,
 import { friendly } from './chatgpt-oauth.ts'
 import { noteProviderResponse, noteProviderUsageError } from '../services/model-usage-state.ts'
 import { measuredCacheRead, ProviderError, refusedReply, streamError, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type StreamEvent, type ToolCall, type Usage } from './types.ts'
+import { pastArgsText } from '../tools/args.ts'
 import { sleep } from '../util.ts'
 import { resolveEffort, supportedEfforts } from '../../../shared/model-policy.ts'
 
@@ -103,7 +104,7 @@ export function toInput(messages: ChatMessage[]): any[] {
       const raw = (m.meta?.openai_calls ?? {}) as Record<string, { name?: string; namespace?: string }>
       for (const c of m.toolCalls ?? []) {
         const original = raw[c.id]
-        const item: Record<string, unknown> = { type: 'function_call', call_id: c.id, name: original?.name ?? c.name, arguments: c.arguments || '{}' }
+        const item: Record<string, unknown> = { type: 'function_call', call_id: c.id, name: original?.name ?? c.name, arguments: pastArgsText(c.arguments) }
         if (original?.namespace) item.namespace = original.namespace
         out.push(item)
       }
@@ -333,7 +334,7 @@ async function* chat(req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<Stre
   if (toolCalls.length) meta.openai_calls = calls
   yield {
     type: 'done',
-    finishReason: toolCalls.length ? 'tool_calls' : finishReason,
+    finishReason: toolCalls.length && finishReason !== 'length' ? 'tool_calls' : finishReason,
     usage: usageFrom(final?.usage),
     message: {
       role: 'assistant',

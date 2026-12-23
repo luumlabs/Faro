@@ -94,6 +94,56 @@ test('too many requests, said inside the stream, is waited for like an HTTP 429;
   }
 })
 
+test('a past call goes back as JSON to every provider: word for word when it was, put right when it was not', async (t) => {
+  const real = globalThis.fetch
+  t.after(() => { globalThis.fetch = real })
+  let body: any
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    body = JSON.parse(String(init.body))
+    return new Response('', { headers: { 'content-type': 'text/event-stream' } })
+  }) as typeof fetch
+  const written = ['{ "text" : "uno" }', '{"text":"dos",}', '{"text":"Érase una vez', '']
+  const toolCalls = written.map((args, i) => ({ id: `c${i}`, name: 'note', arguments: args }))
+  const messages = [{ role: 'user' as const, content: 'hola' }, { role: 'assistant' as const, content: '', toolCalls }, ...toolCalls.map((c) => ({ role: 'tool' as const, content: 'ok', toolCallId: c.id, toolName: c.name }))]
+  const past = { ...req(), messages, tools: [{ name: 'note', description: '', parameters: { type: 'object', properties: {} } }] }
+  const cfg = { apiKey: 'K', baseUrl: 'https://api.openai.com/v1', extra: {} }
+  const text = ['{ "text" : "uno" }', '{"text":"dos"}', '{}', '{}']
+  const objects = [{ text: 'uno' }, { text: 'dos' }, {}, {}]
+  await collect(openAICompatChat(past, cfg, {})).catch(() => {})
+  assert.deepEqual(body.messages.find((m: any) => m.tool_calls).tool_calls.map((c: any) => c.function.arguments), text)
+  await collect(chatgpt.chat(past, cfg)).catch(() => {})
+  assert.deepEqual(body.input.filter((i: any) => i.type === 'function_call').map((i: any) => i.arguments), text)
+  await collect(anthropic.chat(past, cfg)).catch(() => {})
+  assert.deepEqual(body.messages[1].content.map((b: any) => b.input), objects)
+  await collect(gemini.chat(past, cfg)).catch(() => {})
+  assert.deepEqual(body.contents[1].parts.map((p: any) => p.functionCall.args), objects)
+})
+
+test('a call that ran out of room reaches the turn as far as it got, with the reason', async (t) => {
+  const real = globalThis.fetch
+  t.after(() => { globalThis.fetch = real })
+  const args = '{"text":"Érase una vez'
+  const cut = async (gen: (baseUrl: string) => AsyncGenerator<StreamEvent>, events: unknown[]) => {
+    const { finishReason, message } = done(await collect(gen(await sseServer(t, events.map((data) => ({ data }))))))
+    return { finishReason, calls: message.toolCalls?.map((c) => c.arguments), blocks: (message.meta as any)?.anthropic_content }
+  }
+  const claude = await cut((baseUrl) => anthropic.chat(req(), { apiKey: 'K', baseUrl, extra: {} }), [
+    { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'c1', name: 'note' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: args } },
+    { type: 'message_delta', delta: { stop_reason: 'max_tokens' } },
+  ])
+  assert.deepEqual(claude, { finishReason: 'max_tokens', calls: [args], blocks: [{ type: 'tool_use', id: 'c1', name: 'note', input: {} }] })
+  const compat = await cut((baseUrl) => openAICompatChat(req(), { baseUrl, extra: {} }, {}), [
+    { choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'note', arguments: args } }] }, finish_reason: 'length' }] },
+  ])
+  assert.deepEqual([compat.finishReason, compat.calls], ['length', [args]])
+  const responses = await cut((baseUrl) => {
+    globalThis.fetch = ((_url: string, init: RequestInit) => real(baseUrl, init)) as typeof fetch
+    return chatgpt.chat(req(), { apiKey: 'K', baseUrl: 'https://api.openai.com/v1', extra: {} })
+  }, [{ type: 'response.incomplete', response: { incomplete_details: { reason: 'max_output_tokens' }, output: [{ type: 'function_call', call_id: 'c1', name: 'note', arguments: args }], usage: {} } }])
+  assert.deepEqual([responses.finishReason, responses.calls], ['length', [args]])
+})
+
 test('B033: Anthropic stop_reason refusal with nothing said is a reply that says so, not a blank one; real words are kept', async (t) => {
   const blank = await sseServer(t, [
     { data: { type: 'message_start', message: { usage: { input_tokens: 10 } } } },

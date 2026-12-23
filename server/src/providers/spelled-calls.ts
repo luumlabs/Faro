@@ -1,3 +1,4 @@
+import { pastArgs } from '../tools/args.ts'
 import { id, stableJson } from '../util.ts'
 import type { ChatMessage, ChatRequest, StreamEvent, ToolCall } from './types.ts'
 
@@ -332,15 +333,6 @@ function callKey(call: Spelled): string {
   }
 }
 
-function argsObject(raw: string): Record<string, unknown> {
-  try {
-    const v = JSON.parse(raw || '{}')
-    return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
-  } catch {
-    return {}
-  }
-}
-
 /**
  * The provider's own record of the reply, which some replay word for word (Anthropic's blocks, Gemini's parts), told as
  * the message now stands: without the markup and with the calls read from it. Otherwise the next request would carry
@@ -354,7 +346,7 @@ function replayable(meta: ChatMessage['meta'], content: string, read: ToolCall[]
     // Thinking first, as the API asks; then the words; then the calls.
     const at = blocks.findIndex((b) => b?.type !== 'thinking' && b?.type !== 'redacted_thinking')
     if (content) blocks.splice(at < 0 ? blocks.length : at, 0, { type: 'text', text: content })
-    for (const c of read) blocks.push({ type: 'tool_use', id: c.id, name: c.name, input: argsObject(c.arguments) })
+    for (const c of read) blocks.push({ type: 'tool_use', id: c.id, name: c.name, input: pastArgs(c.arguments) })
     next.anthropic_content = blocks
   }
   // Gemini's parts carry signatures for what it wrote: the reply is rebuilt from the message instead (gemini.ts).

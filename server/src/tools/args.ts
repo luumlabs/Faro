@@ -56,3 +56,20 @@ export function parseToolArgs(raw: string | undefined): { args: Record<string, u
   const why = arithmetic ? 'hay una operación donde va un número: escribe el resultado (290, no 470 - 180)' : /Unterminated string|Bad control character/i.test(first?.message ?? '') ? 'una cadena sin cerrar o con un salto de línea dentro: escapa las comillas (\\") y los saltos (\\n)' : 'revisa comas, comillas y llaves en ese punto'
   return { error: `Los argumentos no son un JSON válido cerca del carácter ${at} («…${near}…»): ${why}. Corrige solo eso y vuelve a llamarla.` }
 }
+
+/** A past call's arguments, for the request that carries them back: empty when they cannot be read. */
+export function pastArgs(raw: string | undefined): Record<string, unknown> {
+  const parsed = parseToolArgs(raw)
+  return 'args' in parsed ? parsed.args : {}
+}
+
+/**
+ * The same as text. Word for word when they are JSON, so the provider's cache goes on matching; put right when they are
+ * not, because some servers refuse the whole chat over one badly written call.
+ */
+export function pastArgsText(raw: string | undefined): string {
+  try {
+    if (raw && isObject(JSON.parse(raw))) return raw
+  } catch {}
+  return JSON.stringify(pastArgs(raw))
+}

@@ -383,6 +383,18 @@ test('loop: a reply cut by the output limit is continued, then the person is tol
   cleanup()
 })
 
+test('loop: a tool call cut by the output limit does not run, and the model reads that it ran out of room', async () => {
+  const { app, agent, cleanup } = setup()
+  const c = app.conversations.create(agent.id)
+  const call = (args: string) => () => ({ finishReason: 'length', toolCalls: [{ id: `c${args.length}`, name: 'task_list', arguments: args }] })
+  // Whole, half written, and only named.
+  fake.script = [call('{}'), call('{"filter":"las de'), call(''), () => ({ content: 'Listo.' })]
+  assert.equal(await turn(app, c.id, 'Mira mis tareas'), 'Listo.')
+  const results = app.conversations.messages(c.id).filter((m) => m.role === 'tool').map((m) => /se quedó sin espacio a mitad de esta llamada\. Hazlo en partes más cortas/.test(m.content))
+  assert.deepEqual(results, [false, true, true])
+  cleanup()
+})
+
 // ── P1 · Time, forgetting, privacy, cards, consolidation ─────────────────────────────────────────────────
 
 test('time: "me mudé a Austin" leaves one live memory and one replaced, with history', () => {
