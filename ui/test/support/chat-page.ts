@@ -41,6 +41,7 @@ interface Moment { n: number; conversationId: string; messageId: string; stretch
 interface ChatView {
   Faro: any
   LinkContext: any
+  Notices: any
   TopSlotsContext: any
   ApiError: new (message: string, status: number) => Error
   RELOAD_WAITS: number[]
@@ -272,9 +273,10 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
   const header = document.body.appendChild(document.createElement('header'))
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host as unknown as Element)
-  /** The chat as App.tsx draws it, told how the link is (api/link.ts). */
+  /** The chat as App.tsx draws it, with the notes at the top, told how the link is (api/link.ts). */
   const draw = (link: 'live' | 'slow') => flushSync(() => root.render(createElement(view.LinkContext.Provider, { value: { link } },
-    createElement(view.TopSlotsContext.Provider, { value: { context: header, tools: null } }, createElement(view.Faro, { selected: true })))))
+    createElement(view.TopSlotsContext.Provider, { value: { context: header, tools: null } }, createElement(view.Faro, { selected: true })),
+    createElement(view.Notices))))
   draw('live')
   t.after(async () => {
     root.unmount()

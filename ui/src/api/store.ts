@@ -203,6 +203,8 @@ export interface Toast {
   tone?: 'info' | 'error' | 'success' | 'memory'
   /** For «Aprendí algo de ti»: the reflection it speaks of (its bubble says what was learned: ui/Learned.tsx). */
   learned?: string[]
+  /** On its way out (dismissToast). */
+  leaving?: boolean
 }
 
 /** A moment of a conversation she went to: what a search found, a link of Faro's, something in hand (api/moment.ts). */
@@ -440,8 +442,10 @@ export function bump(key: string) {
   setState((s) => ({ versions: { ...s.versions, [key]: (s.versions[key] ?? 0) + 1 } }))
 }
 
+/** What a note of the top takes to go (cards.css `notice-out`). */
+export const NOTICE_EXIT_MS = 320
 let toastId = 0
-/** Each note's time left: paused while the pointer rests on them (holdToasts), resumed when it leaves. */
+/** Each note's own time: another that arrives does not change it, and it waits while she reads one of them (holdToasts). */
 const toastTimers = new Map<number, { timer: number; due: number; left: number }>()
 let toastsHeld = false
 
@@ -454,19 +458,20 @@ function armToast(id: number, ms: number) {
 export function toast(title: string, body?: string, tone: Toast['tone'] = 'info', learned?: string[]) {
   const t: Toast = { id: ++toastId, title, body, tone, ...(learned?.length ? { learned } : {}) }
   setState((s) => ({ toasts: [...s.toasts.slice(-3), t] }))
-  // Notices.tsx drives the animated exit at 7s / 4.5s; keep a fallback timer here if Notices is not mounted.
-  armToast(t.id, tone === 'error' ? 9500 : 6500)
+  armToast(t.id, tone === 'error' ? 7000 : 4500)
 }
 
-/** A note goes now (its time ran out, or she swiped it away). */
+/** A note goes (its time ran out, or she touched it): it is seen to leave, and then it is gone. */
 export function dismissToast(id: number) {
   const t = toastTimers.get(id)
-  if (t) clearTimeout(t.timer)
+  if (!t) return
+  clearTimeout(t.timer)
   toastTimers.delete(id)
-  setState((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) }))
+  setState((s) => ({ toasts: s.toasts.map((x) => (x.id === id ? { ...x, leaving: true } : x)) }))
+  window.setTimeout(() => setState((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })), NOTICE_EXIT_MS)
 }
 
-/** The pointer is on the notes (the Mac): they wait; when it leaves, each gets at least 1.5 s more. */
+/** She has one of the notes open: they all wait; when she closes it, each gets at least 1.5 s more. */
 export function holdToasts(on: boolean) {
   if (on === toastsHeld) return
   toastsHeld = on
