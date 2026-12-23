@@ -2358,7 +2358,7 @@ async function main() {
       const showing = {
         ...ctx,
         agent: { ...ctx.agent, tools: ['browser', 'visuals'] },
-        app: { ...ctx.app, conversations: { messages: () => [{ role: 'tool', toolName: 'browser_open' }], saveImage: (data: Buffer, mime: string) => (kept.push({ data, mime }), { id: `img_harness${kept.length}`, mime }) } },
+        app: { ...ctx.app, conversations: { messages: () => [{ role: 'tool', toolName: 'browser_open' }], saveImage: (data: Buffer, mime: string) => (kept.push({ data, mime }), { id: `img_harness${kept.length}`, mime }), readImage: (id: string) => kept[Number(id.slice('img_harness'.length)) - 1], discardMedia: () => {} } },
       }
       const show = async () => {
         const board = readBoard({ charts: [{ type: 'gallery', images: [{ image: 'screen', caption: 'Así quedó' }] }] }).value!
@@ -2874,8 +2874,9 @@ async function main() {
         await clipboard.writeText('lo que ella había copiado')
         await open(`https://pass.proton.me:${site.https}/vault`)
         const closed = await snap()
-        const chip = ref(closed, /button "Copiar"/)
         await tool('browser_click', { ref: ref(closed, /button "Mostrar contraseña"/), efecto: 'navegar', para_que: 'ver la ficha' })
+        // Shown, the chip says the password and not «Copiar»: another thing to press, with a reference of its own.
+        const chip = ref(await snap(), /button "•+ \(oculta/)
         expect((await clipboard.readText()) === 'lo que ella había copiado', 'un clic que no copia nada cambió el portapapeles')
         // The chip copies the password when pressed. In the agents' hidden window Chromium itself refuses the copy (the
         // page never has the focus); whether it does or not, the clipboard is what it was, and a copy undone is said.
