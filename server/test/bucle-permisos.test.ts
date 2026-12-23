@@ -1397,12 +1397,12 @@ test('C7: pruneExpired() prunes expired approved steps already queued in active.
   e.app.db.close()
 })
 
-test('One pending Mac operation stops alternative clicks and shortcuts on that app, not independent work', async () => {
+test('One pending Mac operation stops alternative clicks and shortcuts on that app, not independent work nor what she asks for next', async () => {
   const e = setup({ autonomy: 'ask' })
-  const run = (name: string, app: string, n: number) => (e.app.runtime as any).execute({
+  const run = (name: string, app: string, n: number, humanMessageId?: string) => (e.app.runtime as any).execute({
     id: 'call-' + n, name, arguments: JSON.stringify({ element: n, efecto: 'escribir' }),
   }, [{ name, group: 'mac', describe: () => ({ tool: name, app, title: name, tier: 2, category: 'mac_sensitive', details: {} }),
-    run() { throw Error('No UI work was authorized') } }], e.ctx({ tainted: true }))
+    run() { throw Error('No UI work was authorized') } }], e.ctx({ tainted: true, humanMessageId }))
   try {
     e.agent.tools.push('mac')
     e.app.agents.update(e.agent.id, { tools: e.agent.tools })
@@ -1414,6 +1414,15 @@ test('One pending Mac operation stops alternative clicks and shortcuts on that a
     }
     assert.equal(e.pending().length, 1)
     await run('mac_menu', 'com.apple.mail', 11)
+    assert.equal(e.pending().length, 2)
+    const before = e.pending()
+    await sleep(2)
+    const said = e.app.conversations.add(e.c.id, { role: 'user', source: 'mac', content: 'No, mejor la otra' })
+    await run('mac_click', 'com.openai.codex', 12, said.id)
+    const status = (tool: string) => e.app.approvals.get(before.find((a) => a.tool === tool)!.id).status
+    assert.deepEqual([status('mac_click'), status('mac_menu')], ['expired', 'pending'])
+    assert.equal(e.pending().length, 2)
+    assert.equal((await run('mac_click', 'com.openai.codex', 13, said.id)).endTurn, true)
     assert.equal(e.pending().length, 2)
   } finally {
     await e.app.stop()

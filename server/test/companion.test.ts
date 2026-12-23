@@ -556,12 +556,13 @@ test('a yes or a no answers the request the panel shows her, and no other; what 
   f.app.db.setSetting('autonomy', 'ask')
   f.app.policy.addRule({ agentId: null, category: 'mac', tool: '*', conditions: {}, effect: 'ask', note: 'Confirmar' })
   await f.panel.open()
-  const asks = async (words: string) => {
-    f.script.push(reply(click(12)))
+  const asks = async (words: string, control = 12) => {
+    const waiting = f.app.approvals.list('pending').map((a) => a.id), another = () => f.app.approvals.list('pending').find((a) => !waiting.includes(a.id))
+    f.script.push(reply(click(control)))
     await f.panel.say(words)
-    await until(() => f.app.approvals.list('pending').length === 1)
+    await until(() => !!another())
     await f.panel.done()
-    return f.app.approvals.list('pending')[0]!
+    return another()!
   }
   /** What she decides goes on in a turn of its own. */
   const goesOn = async (decide: () => unknown) => {
@@ -600,8 +601,12 @@ test('a yes or a no answers the request the panel shows her, and no other; what 
   await f.panel.done()
   await f.panel.say('Vale')
   await f.panel.done()
-  await goesOn(() => f.panel.answer('Sí', third.id, true))
-  assert.equal(status(third), 'approved')
+  // What she asks for next in that app takes its place.
+  const other = await asks('Pues expórtalo', 13)
+  assert.equal(status(third), 'expired')
+  await goesOn(() => f.panel.answer('Sí', other.id, true))
+  assert.equal(status(other), 'approved')
+  assert.deepEqual(f.mac.done.map((s) => s.element), [12, 13])
 
   const fourth = await asks('Crea uno más')
   f.app.db.run('UPDATE approvals SET tier = 3 WHERE id = ?', fourth.id)
