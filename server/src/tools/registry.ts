@@ -4,7 +4,7 @@ import { readSections } from './read-sections.ts'
 import { localSandboxAvailable, sandboxMissing } from './seatbelt.ts'
 import { bankConnector, moneyConnector } from '../services/mcp-money.ts'
 export { moneyConnector } from '../services/mcp-money.ts'
-import { McpCallBlocked, McpCallUnverified } from '../services/mcp.ts'
+import { CALL_MAX_MS, McpCallBlocked, McpCallUnverified } from '../services/mcp.ts'
 import { defineTool, ToolError, type Tool } from './types.ts'
 import { withRetryVerification } from './effects.ts'
 import { coreTools } from './core.ts'
@@ -201,6 +201,8 @@ function mcpTools(app: App, agent: Agent): Tool[] {
       group: 'mcp',
       description: `[${t.server}] ${t.description}`,
       parameters: t.inputSchema,
+      // The hub ends a call that says nothing for minutes, and knows how: cut from here, its work would go on unseen.
+      lasts: () => CALL_MAX_MS + 5_000,
       describe: (args) => {
         if (!t.validateInput(args).valid) throw new ToolError(say('mcp.invalidArguments'))
         const marksRead = t.bundledProton && t.name === 'proton_mail_read' && args.mark_read === true

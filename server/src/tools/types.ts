@@ -234,7 +234,8 @@ export interface Tool<A = any> {
   onBase?: readonly (readonly [mac: string, base: string])[]
   /**
    * How long one call may take, in ms, when that is not every tool's limit (tools.timeoutMs): a pause lasts what was
-   * asked. Only Faro's own tools have it: what a plugin or an MCP server brings is built without it.
+   * asked, a connector what its hub waits (services/mcp.ts). Always Faro's own number: nothing a plugin or an MCP
+   * server says sets it.
    */
   lasts?(args: A): number
   /** Server-side description of the effect; this, not the model's words, is what approvals show. */

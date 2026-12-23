@@ -8,7 +8,7 @@ import { CONFIGURE } from '../../mcp/proton/src/configuration.ts'
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { auth, UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
-import { McpError, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
+import { ErrorCode, McpError, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 import type { Db } from '../db.ts'
 import type { SecretStore } from '../secrets.ts'
@@ -118,10 +118,13 @@ const PROTON_ORGANIZE = new Set([
 const PROTON_EXTERNAL = new Set(['proton_mail_send', 'proton_mail_trash', 'proton_mail_invite', 'proton_drive_upload', 'proton_drive_share'])
 
 /**
- * How long a tool call may take. The SDK gives up at 60 s and reports a result nobody saw, while a connector's work
- * (a Proton Drive upload, a long export) goes on and gets done twice. Her Stop already cancels through the signal.
+ * How long a tool call may go without a word. The SDK gives up at 60 s and reports a result nobody saw, while a
+ * connector's work (a Proton Drive upload, a long export) goes on and gets done twice. Her Stop already cancels
+ * through the signal.
  */
 const callTimeout = (tool: McpTool) => (tool.bundledProton ? 16 : 10) * 60_000
+/** How long one may take in all while it goes on saying that it advances. */
+export const CALL_MAX_MS = 3_600_000
 
 export class McpCallUnverified extends Error {}
 export class McpCallBlocked extends Error {}
@@ -148,7 +151,7 @@ const lenientValidator: Pick<AjvJsonSchemaValidator, 'getValidator'> = (() => {
 })()
 const newClient = () => new Client({ name: 'faro', version: pkg.version }, { jsonSchemaValidator: lenientValidator })
 
-const dispatch = new AsyncLocalStorage<{ signal?: AbortSignal; check: () => void; sent: boolean }>()
+const dispatch = new AsyncLocalStorage<{ signal?: AbortSignal; check: () => void; sent: boolean; streamEnded: () => void }>()
 
 /** Let the SDK handle sign-in on discovery. A tool call must never be replayed by its OAuth transport. */
 const withoutToolReplay: typeof fetch = async (input, init) => {
@@ -166,7 +169,9 @@ const withoutToolReplay: typeof fetch = async (input, init) => {
     await response.body?.cancel().catch(() => undefined)
     throw new UnauthorizedError()
   }
-  return response
+  if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream')) return response
+  const ended = { flush: call.streamEnded, cancel: call.streamEnded }
+  return new Response(response.body.pipeThrough(new TransformStream(ended)), response)
 }
 
 /*
@@ -1152,10 +1157,26 @@ export class McpHub {
       authorize?.()
     }
     check()
-    const request = { signal, check, sent: !conn.remote }
+    // An answer that comes as a stream may end, or break, without the answer in it, and the SDK would go on waiting. It
+    // is over then, once what had arrived is read, unless its events carry an id: the SDK takes it up again with it.
+    const lost = new AbortController()
+    let resumable = false
+    let losing: NodeJS.Timeout | undefined
+    const streamEnded = () => {
+      if (!resumable) losing = setTimeout(() => lost.abort(new McpError(ErrorCode.ConnectionClosed, 'Connection closed')), 1_000)
+    }
+    const request = { signal, check, sent: !conn.remote, streamEnded }
     let result: Awaited<ReturnType<Client['callTool']>>
     try {
-      result = await dispatch.run(request, () => conn.client.callTool({ name: tool.name, arguments: args }, undefined, { signal, timeout: callTimeout(tool), resetTimeoutOnProgress: true }))
+      result = await dispatch.run(request, () => conn.client.callTool({ name: tool.name, arguments: args }, undefined, {
+        signal: AbortSignal.any([lost.signal, ...(signal ? [signal] : [])]),
+        timeout: callTimeout(tool),
+        maxTotalTimeout: CALL_MAX_MS,
+        // The SDK asks for notices of progress, and counts them, only for somebody who reads them.
+        resetTimeoutOnProgress: true,
+        onprogress: () => undefined,
+        onresumptiontoken: () => { resumable = true },
+      }))
       // The response belongs to the operation already sent; a new catalog cannot undo its receipt.
       if (!result.isError && tool.validateOutput &&
           (!result.structuredContent || !tool.validateOutput(result.structuredContent).valid)) {
@@ -1181,6 +1202,8 @@ export class McpHub {
       } else if (!signal?.aborted) void this.verify(conn)
       const message = say('mcp.callUnverified')
       throw new McpCallUnverified(!conn.remote && error instanceof Error ? sandboxWriteError(message, error.message) : message)
+    } finally {
+      clearTimeout(losing)
     }
     const texts: string[] = []
     const images: { mime: string; data: string }[] = []

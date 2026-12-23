@@ -42,6 +42,9 @@ async function until(check: () => boolean) {
   assert.fail('timed out waiting for the fixture')
 }
 
+type Event = (message: object | string) => void
+type Answer = object | number | ((event: Event, res: ServerResponse, rpc: any) => unknown)
+
 async function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-mcp-reliability-'))
   const app = new App({ dataDir: dir, realMac: false })
@@ -55,7 +58,8 @@ async function fixture(t: TestContext) {
   Object.assign(script, { steps: 1, unoffered: undefined, onRequest: undefined, offered: [] })
   const source = {
     catalog: (_cursor?: string): { tools: object[]; nextCursor?: string } | Promise<{ tools: object[]; nextCursor?: string }> => ({ tools: [advertised('probe')] }),
-    result: (_name: string): object | number | Promise<object | number> => ({ content: [{ type: 'text', text: 'fixture receipt' }] }),
+    /** What a call answers: a result, an HTTP status to refuse it with, or how to write a stream of events by hand. */
+    result: (_name: string): Answer | Promise<Answer> => ({ content: [{ type: 'text', text: 'fixture receipt' }] }),
     /** How the token endpoint answers a refresh (by default it accepts any and renews), and how long it takes. */
     refresh: (_token: string): { status: number; body: object } => ({ status: 200, body: { access_token: 'renovado', refresh_token: 'r2', token_type: 'Bearer', expires_in: 3600 } }),
     tokenDelay: 0,
@@ -64,6 +68,8 @@ async function fixture(t: TestContext) {
     /** The session the service keeps, if it keeps any, and how it answers to one it does not know. */
     session: '',
     unknown: { status: 404, words: 'Session not found' },
+    /** What it says to whoever takes a stream up again. */
+    resumed: (_event: Event): unknown => undefined,
     /** The service is gone: whoever knocks is left without an answer. */
     down: false,
     endpoint: '/mcp',
@@ -84,6 +90,7 @@ async function fixture(t: TestContext) {
     if (req.method === 'GET') {
       if (!known) { res.writeHead(source.unknown.status).end(source.unknown.words); return }
       res.writeHead(200, { 'content-type': 'text/event-stream' })
+      if (req.headers['last-event-id']) source.resumed((message) => res.write(`data: ${JSON.stringify(message)}\n\n`))
       res.write(': connected\n\n')
       events.add(res)
       res.on('close', () => events.delete(res))
@@ -114,6 +121,11 @@ async function fixture(t: TestContext) {
       result = await source.result(rpc.params.name)
       if (typeof result === 'number') {
         res.writeHead(result, { 'www-authenticate': 'Bearer error="invalid_token"' }).end()
+        return
+      }
+      if (typeof result === 'function') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        await result((message: object | string) => res.write(typeof message === 'string' ? message : `data: ${JSON.stringify({ jsonrpc: '2.0', ...message })}\n\n`), res, rpc)
         return
       }
     }
@@ -386,17 +398,56 @@ test('what a restart cut goes on with its connectors, and an action she had not 
   await until(() => calls.length === 1)
 })
 
+const receipt = { content: [{ type: 'text', text: 'fixture receipt' }] }
+
 test('una llamada a un conector espera minutos, no los 60 s por defecto del SDK, y se renueva con cada aviso de progreso', async t => {
-  const { app, connect } = await fixture(t)
+  const { app, source, connect } = await fixture(t)
   await connect('Slow fixture')
   const conn = (app.mcp as any).connections.get(app.mcp.servers()[0]!.id)
-  const seen: any[] = []
+  const waits: number[] = []
   const real = conn.client.callTool.bind(conn.client)
-  conn.client.callTool = (params: unknown, schema: unknown, options: any) => { seen.push(options); return real(params, schema, options) }
-  await app.mcp.call(app.mcp.tools()[0]!, args)
-  assert.equal(seen.length, 1)
-  assert.ok(seen[0].timeout >= 10 * 60_000, 'más que el minuto por defecto')
-  assert.equal(seen[0].resetTimeoutOnProgress, true)
+  conn.client.callTool = (params: unknown, schema: unknown, options: any) => { waits.push(options.timeout); return real(params, schema, { ...options, timeout: 250 }) }
+  source.result = () => async (event, res, rpc) => {
+    for (let progress = 1; progress <= 5; progress++) {
+      await delay(100)
+      event({ method: 'notifications/progress', params: { progressToken: rpc.params._meta?.progressToken ?? 'none', progress } })
+    }
+    event({ id: rpc.id, result: receipt })
+    res.end()
+  }
+  assert.equal((await app.mcp.call(app.mcp.tools()[0]!, args)).text, 'fixture receipt')
+  assert.ok(waits[0]! >= 10 * 60_000, 'más que el minuto por defecto')
+})
+
+test('a connector at work for longer than any other step may take is waited for, and its answer is read', async t => {
+  const { app, agent, calls, source, connect } = await fixture(t)
+  await connect('Slow fixture')
+  app.db.setSetting('autonomy', 'auto')
+  app.db.setSetting('tools.timeoutMs', 50)
+  source.result = async () => { await delay(300); return receipt }
+  const chat = app.conversations.create(agent.id)
+  app.runtime.send(chat.id, { text: 'Run the synthetic operation.', source: 'mac' })
+  await until(() => app.conversations.messages(chat.id).some(m => m.content === 'Fixture result'))
+  assert.equal(app.conversations.messages(chat.id).find(m => m.role === 'tool')?.content, 'fixture receipt')
+  assert.deepEqual(calls, ['probe'])
+})
+
+test('a call whose answer is cut off is given up at once, and one the service lets take up again is not', async t => {
+  const { app, calls, source, connect } = await fixture(t)
+  await connect('Cut fixture')
+  for (const cut of [(res: ServerResponse) => res.end(), (res: ServerResponse) => res.destroy()]) {
+    source.result = () => async (event, res) => { event(': working\n\n'); await delay(20); cut(res) }
+    const patience = AbortSignal.timeout(5_000)
+    await assert.rejects(app.mcp.call(app.mcp.tools()[0]!, args, patience), /no confirmó/)
+    assert.equal(patience.aborted, false)
+  }
+  source.result = () => (event, res, rpc) => {
+    source.resumed = (again) => again({ jsonrpc: '2.0', id: rpc.id, result: receipt })
+    event('id: 1\nretry: 1200\ndata: \n\n')
+    res.end()
+  }
+  assert.equal((await app.mcp.call(app.mcp.tools()[0]!, args)).text, 'fixture receipt')
+  assert.equal(calls.length, 3)
 })
 
 test('un conector que falló al conectar se reintenta solo, también cuando se le cae la conexión, y uno que espera su inicio de sesión se deja', async t => {
