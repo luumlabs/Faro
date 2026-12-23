@@ -34,7 +34,8 @@ const BESIDE = `
   CREATE INDEX collaboration_grant_scope ON collaboration_grants(requester_id, recipient_id, scope_key);
   CREATE TABLE standing_instructions (
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '', message_id TEXT,
-    conversation_id TEXT, bank INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, removed_at TEXT);`
+    conversation_id TEXT, bank INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, removed_at TEXT);
+  CREATE TABLE faro_calendar_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`
 
 /** faro.db as the last build with those books left it. */
 function teamBase(dir: string) {
@@ -71,7 +72,8 @@ function teamBase(dir: string) {
   put('collaboration_requests', { id: 'ask', requester_id: 'faro', recipient_id: 'luz', conversation_id: 'chat', approval_id: 'yes', state: 'running', payload: '{}', created_at: at, updated_at: at })
   put('collaboration_grants', { id: 'may', request_id: 'ask', requester_id: 'faro', recipient_id: 'luz', approval_id: 'yes', scope_key: 'k', payload: '{}', created_at: at })
   for (const category of ['agents', 'messages']) put('rules', { id: category, category, effect: 'ask', created_at: at })
-  for (const [key, value] of [['agents.rootBudgetUsd', '2'], ['upgrade.groups.v5', 'true'], ['memory.organization.v1', 'true'], ['skills.upgrade', '3'], ['user.name', '"Alba"']]) put('settings', { key: key!, value: value! })
+  for (const [key, value] of [['agents.rootBudgetUsd', '2'], ['upgrade.groups.v5', 'true'], ['memory.organization.v1', 'true'], ['skills.upgrade', '3'], ['vault.grantsNotice', '{"items":2}'], ['user.name', '"Alba"']]) put('settings', { key: key!, value: value! })
+  for (const [key, value] of [['storeId', 'agenda'], ['spannedRevision', '12']]) put('faro_calendar_meta', { key: key!, value: value! })
   put('standing_instructions', { id: 'usted', kind: 'note', text: 'A los clientes, de usted', bank: 1, created_at: at })
   raw.close()
   return version
@@ -100,6 +102,7 @@ test('the books of the old team leave the base; every conversation stays as it w
   assert.deepEqual(db.all<{ tools: string }>('SELECT DISTINCT tools FROM agents').map((a) => a.tools), ['["memory","web"]'])
   assert.deepEqual(db.all<{ id: string }>('SELECT id FROM rules').map((r) => r.id), ['messages'])
   assert.deepEqual(db.all<{ key: string }>('SELECT key FROM settings').map((s) => s.key), ['user.name'])
+  assert.deepEqual(db.all<{ key: string }>('SELECT key FROM faro_calendar_meta').map((s) => s.key), ['storeId'])
   assert.deepEqual({ ...db.get<object>('SELECT text, bank FROM standing_instructions')! }, { text: 'A los clientes, de usted', bank: 1 })
 })
 

@@ -2,7 +2,6 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { assertHealthy, isCorruption, isTransientWrite, lostDatabase, recoverDatabase, snapshotSync, sweepLeftovers, type Recovery } from './services/backups.ts'
-import { OPEN_SPAN, calendarRecordSpan } from '../../shared/calendar-model.ts'
 
 type Row = Record<string, any>
 
@@ -15,7 +14,6 @@ const saidRow = (row = '') => {
   return `(${c}hidden = 0 AND ${c}content != '' AND ((${c}role = 'user' AND ${c}source IN ('mac', 'iphone', 'desktop', 'web')) OR (${c}role = 'assistant' AND ${c}source = 'agent' AND ${c}tool_calls IS NULL)))`
 }
 
-/** Exported for tests that replay one upgrade on old data (e.g. the vault's grants, test/independencia.test.ts). */
 /**
  * Tables kept outside the numbered migrations (created if missing on every start), so work on them cannot clash over
  * a migration's number. Notices outside the app (services/push.ts): push_devices, what each iPhone set up (its
@@ -33,8 +31,6 @@ export const SIDE_TABLES = `
     WHEN OLD.origin_conversation_id IS NOT NULL AND NEW.origin_conversation_id IS NULL BEGIN
     INSERT OR IGNORE INTO detached_task_origins(task_id) VALUES (NEW.id);
   END;
-  -- The «enséñamelo antes» lock is gone (gate/preferences.ts): its table leaves the installs that had it.
-  DROP TABLE IF EXISTS holds;
   CREATE TABLE IF NOT EXISTS vault_login_methods (
     item_id TEXT PRIMARY KEY REFERENCES vault_items(id) ON DELETE CASCADE,
     auth_method TEXT NOT NULL CHECK(auth_method IN ('password','email_code'))
@@ -74,13 +70,12 @@ export const SIDE_TABLES = `
   CREATE TRIGGER IF NOT EXISTS vault_removal_item_cleanup BEFORE DELETE ON vault_items BEGIN
     DELETE FROM vault_edit_proposals WHERE json_extract(payload, '$.decision') IS NULL AND EXISTS (SELECT 1 FROM json_each(payload, '$.removals') WHERE json_extract(value, '$.id') = OLD.id);
   END;
-  DROP TABLE IF EXISTS ask_followups;
   -- start_ms, end_ms: the span of instants the record's events fall in (calendarRecordSpan), so a read of a range takes
   -- the records that meet it (services/internal-calendar.ts). The default is the open span: read for every range.
-  -- A database made before has none of them: Db.spanCalendar adds them (the index too) and fills them.
   CREATE TABLE IF NOT EXISTS faro_calendar_records (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL,
     start_ms INTEGER NOT NULL DEFAULT -9007199254740991, end_ms INTEGER NOT NULL DEFAULT 9007199254740991);
   CREATE INDEX IF NOT EXISTS faro_calendar_revision ON faro_calendar_records(revision);
+  CREATE INDEX IF NOT EXISTS faro_calendar_span ON faro_calendar_records(end_ms, start_ms);
   CREATE TABLE IF NOT EXISTS faro_calendar_mutations (id TEXT PRIMARY KEY, hash TEXT NOT NULL, record_ids TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS faro_calendar_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS calendar_event_receipts (
@@ -1421,7 +1416,7 @@ export const MIGRATIONS: string[] = [
    UPDATE agents SET tools = (SELECT json_group_array(value) FROM json_each(agents.tools) WHERE value != 'agents')
      WHERE EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(agents.tools) THEN agents.tools ELSE '[]' END) WHERE value = 'agents');
    DELETE FROM rules WHERE category = 'agents';
-   DELETE FROM settings WHERE key GLOB 'upgrade.*' OR key IN ('memory.organization.v1', 'memory.observationsCanonicalized', 'skills.upgrade') OR key GLOB 'conversations.mainMade.*';
+   DELETE FROM settings WHERE key GLOB 'upgrade.*' OR key IN ('memory.organization.v1', 'memory.observationsCanonicalized', 'skills.upgrade', 'vault.grantsNotice') OR key GLOB 'conversations.mainMade.*';
    CREATE TABLE IF NOT EXISTS standing_instructions (
      id TEXT PRIMARY KEY,
      kind TEXT NOT NULL,
@@ -1434,7 +1429,9 @@ export const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL,
      removed_at TEXT
    );
-   ALTER TABLE standing_instructions DROP COLUMN removed_at;`,
+   ALTER TABLE standing_instructions DROP COLUMN removed_at;
+   CREATE TABLE IF NOT EXISTS faro_calendar_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+   DELETE FROM faro_calendar_meta WHERE key = 'spannedRevision';`,
 ]
 
 /**
@@ -1529,58 +1526,6 @@ export class Db {
       this.raw.exec(SIDE_TABLES)
       if (!indexed) this.raw.exec("INSERT INTO said_fts(said_fts) VALUES ('rebuild')")
     })
-    this.ensureStandingBank()
-    this.spanCalendar(dataDir)
-  }
-
-  /** Standing instructions carry the bank mark of their source chat even after that chat is deleted. */
-  private ensureStandingBank() {
-    const columns = (this.raw.prepare('PRAGMA table_info(standing_instructions)').all() as Row[]).map((c) => c.name)
-    if (columns.includes('bank')) return
-    this.tx(() => {
-      this.raw.exec('ALTER TABLE standing_instructions ADD COLUMN bank INTEGER NOT NULL DEFAULT 0')
-      this.raw.exec('UPDATE standing_instructions SET bank = COALESCE((SELECT bank FROM conversations WHERE id = standing_instructions.conversation_id), 0) WHERE conversation_id IS NOT NULL')
-    })
-  }
-
-  /**
-   * Each calendar record keeps the span its payload gives (start_ms, end_ms: calendarRecordSpan).
-   * A calendar from before spans were kept (faro_calendar_records without those columns) gets them: added with the open
-   * span as default (a record without its own is read for every range, never left out), in one transaction after a copy
-   * of the database. Nothing is rewritten or removed.
-   * And a build that does not know spans (an older Faro on the same data folder) rewrites a record's payload and leaves
-   * the span it had: so on every start the records written since the last one spanned here (a higher revision: every
-   * writer gives a record the next one) get the span of what they hold now. The index goes after the columns exist.
-   */
-  private spanCalendar(dataDir?: string) {
-    const columns = (this.raw.prepare('PRAGMA table_info(faro_calendar_records)').all() as Row[]).map((c) => c.name)
-    const missing = !columns.includes('start_ms') || !columns.includes('end_ms')
-    if (missing) {
-      const rows = Number((this.raw.prepare('SELECT COUNT(*) AS n FROM faro_calendar_records').get() as Row).n)
-      if (rows && dataDir) snapshotSync(this.raw, dataDir, 'antes-calendario')
-      if (rows) this.migrated = true
-    }
-    const mark = this.raw.prepare("SELECT value FROM faro_calendar_meta WHERE key = 'spannedRevision'").get() as Row | undefined
-    const latest = Number((this.raw.prepare('SELECT COALESCE(MAX(revision), 0) AS n FROM faro_calendar_records').get() as Row).n)
-    // Past the latest revision (records taken out and others written since, with lower ones): all of them again.
-    const spanned = missing || !(Number(mark?.value) <= latest) ? 0 : Number(mark!.value)
-    if (missing || latest !== spanned) {
-      this.tx(() => {
-        if (!columns.includes('start_ms')) this.raw.exec(`ALTER TABLE faro_calendar_records ADD COLUMN start_ms INTEGER NOT NULL DEFAULT ${OPEN_SPAN.start}`)
-        if (!columns.includes('end_ms')) this.raw.exec(`ALTER TABLE faro_calendar_records ADD COLUMN end_ms INTEGER NOT NULL DEFAULT ${OPEN_SPAN.end}`)
-        const set = this.raw.prepare('UPDATE faro_calendar_records SET start_ms = ?, end_ms = ? WHERE id = ?')
-        for (const row of this.raw.prepare('SELECT id, payload, start_ms, end_ms FROM faro_calendar_records WHERE revision > ?').all(spanned) as Row[]) {
-          // A payload that cannot be read gets the open span: it is read for every range, as before.
-          let span = OPEN_SPAN
-          try {
-            span = calendarRecordSpan(JSON.parse(row.payload))
-          } catch {}
-          if (row.start_ms !== span.start || row.end_ms !== span.end) set.run(span.start, span.end, row.id)
-        }
-        this.raw.prepare("INSERT INTO faro_calendar_meta(key, value) VALUES ('spannedRevision', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(latest))
-      })
-    }
-    this.raw.exec('CREATE INDEX IF NOT EXISTS faro_calendar_span ON faro_calendar_records(end_ms, start_ms)')
   }
 
   /** Opens faro.db and checks it (PRAGMA quick_check). */

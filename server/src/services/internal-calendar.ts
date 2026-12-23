@@ -59,7 +59,7 @@ export class InternalCalendar {
   records() { return this.app.db.all<{ payload: string }>('SELECT payload FROM faro_calendar_records ORDER BY revision').map((r) => JSON.parse(r.payload) as CalendarRecord) }
   /**
    * The records whose events can fall between these instants (ms), in the order records() gives them: those whose span
-   * (start_ms, end_ms, kept with each record by save and filled for the old ones by the migration) meets the range.
+   * (start_ms, end_ms, kept with each record by save) meets the range.
    * A record left out has no event there, so what is made of these is what is made of all of them.
    */
   recordsIn(from: number, to: number): CalendarRecord[] {
