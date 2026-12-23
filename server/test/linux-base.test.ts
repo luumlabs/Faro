@@ -8,7 +8,7 @@ import { HeadlessBase } from '../src/headless/base.ts'
 import './support/base-storage-cases.ts'
 
 test('two base processes cannot own the same data, including before their sockets listen', t => {
-  const root = mkdtempSync(join(tmpdir(), 'faro-base-lock-'))
+  const root = mkdtempSync(join(tmpdir(), 'faro-lock-'))
   const old = process.env.FARO_SERVER_KEY_FILE
   const key = join(root, 'key')
   writeFileSync(key, randomBytes(32), { mode: 0o600 })
