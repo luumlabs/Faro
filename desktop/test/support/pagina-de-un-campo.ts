@@ -28,6 +28,8 @@ export class Field {
   keys: string[] = []
   /** What the page does with what it holds after each change (a field that reads an amount its own way). */
   format: (value: string) => string = (v) => v
+  /** Where the page has the focus by now (agent-page.ts keysGoTo): it stays in the field. */
+  focused: () => string | null = () => ''
   get value() {
     return this.text
   }
@@ -142,12 +144,15 @@ export async function oneElementPage(url: string, element: Field = new Field(), 
   browser.pointCursor = async () => {}
   browser.settle = async () => {}
   browser.scrollStill = async () => {}
+  // This page answers at once (the stand-in's timers do too).
+  browser.liveDeadline = (answer: Promise<unknown>) => answer
   browser.requireConnectionControl = async () => {}
   browser.press = async (_wc: unknown, point: unknown) => void pressed.push(point)
   browser.pressSeen = async () => true
   browser.here = () => ({ url: wc.url, title: 'Página' })
   browser.exec = async (_frame: unknown, script: { fn: unknown; args: any }) => {
     if (typeof script.fn === 'function') return script.fn(L, script.args)
+    if (script.fn === 'keysGoTo') return element.focused()
     if (script.fn === 'connectionProbe') return { tag: 'input', type: 'text', role: 'textbox', label: 'Importe', sensitive: false, code: false }
     return null
   }

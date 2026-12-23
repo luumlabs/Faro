@@ -13,6 +13,7 @@ export default {
   passOpenToClear: 'Open Proton Pass to clear its local data.',
   passClearFailed: 'Could not clear the extension data. They have not been marked as erased.',
   typingStopped: 'Stopped: {i} of {n} characters were typed. Read the field before going on (do not type it all again).',
+  typingAway: 'I typed {i} of {n} characters and pressed nothing more: the page took the focus away from the field, and outside a field keys are its own shortcuts. Read the page again with browser_snapshot.',
   documentChanged: 'The page or its control changed during this step. Read it again before continuing.',
   personControls: 'Your person has control. Read the page again when they hand it back.',
   verificationPage: 'This is a human-verification page: Faro does not read it or act on it. Use browser_verification to hand it to your person.',

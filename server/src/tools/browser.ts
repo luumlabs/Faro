@@ -797,6 +797,8 @@ interface Stepped extends ViewReceipt {
   holds?: string
   kept?: number
   of?: number
+  /** The other field the focus was in by then. */
+  focus?: string
   /** What the page marks on the element it acted on all the same: aria-disabled, or a read-only field. */
   marked?: 'disabled' | 'readonly'
 }
@@ -1322,7 +1324,7 @@ async function typeText(ctx: ToolContext, d: Described, p: { ref: string; text: 
   // amount or a date its own way): not written again, so it never goes twice; the steps after it wait for a new
   // reading. What the field holds is said as the page shows it (never a password manager's, nor a code Faro put).
   if (r?.unconfirmed) {
-    const holds = typeof r.holds === 'string' && !vaultHost(d.url) ? ` El campo ${r.kept ? `guarda ${r.kept} de ${r.of} caracteres` : 'muestra ahora'}: «${withoutCodesPut(ctx.conversationId, r.holds, HIDDEN)}${r.kept ? '…' : ''}».` : ''
+    const holds = typeof r.holds === 'string' && !vaultHost(d.url) ? ` El campo ${r.kept ? `guarda ${r.kept} de ${r.of} caracteres` : 'muestra ahora'}: «${withoutCodesPut(ctx.conversationId, r.holds, HIDDEN)}${r.kept ? '…' : ''}».${r.focus ? ` El foco pasó a otro campo (${r.focus}): el resto pudo ir ahí.` : ''}` : ''
     throw new ToolError(`Escribí el texto, pero el campo no lo muestra como esperaba (puede que la página se llevara una parte o lo leyera a su manera).${holds} No lo volví a escribir para no duplicarlo: vuelve a leer la página antes de seguir y no lo repitas a ciegas.`)
   }
   return r

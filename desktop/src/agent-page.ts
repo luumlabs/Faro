@@ -1709,6 +1709,19 @@ export function typePrep(L: Lib, a: { ref: string; append: boolean; main: boolea
 }
 
 /**
+ * Where a key typed now goes in this frame: '' to the field `ref` is, the name of another field (a page moves on by
+ * itself, a chat takes the focus), or null to none: outside a field, the page takes each key as a shortcut of its own.
+ */
+export function keysGoTo(L: Lib, a: { ref: string; main: boolean }): string | null {
+  let el = document.activeElement
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
+  if (!el || !(a.main || document.hasFocus())) return null
+  const at = L.findRef(a.ref, 'written')
+  if (at && L.fieldOf(at)?.contains(el)) return ''
+  return L.writable(el) && !L.isPasswordField(el) ? L.describeShort(el) : null
+}
+
+/**
  * Whether the field now holds the typed text, plus empty/unchanged state for safe controlled retries. When it does
  * not, what it holds instead (`holds`, as much as a reading shows, and `kept` characters of the `of` it should have
  * when that is not all), for the agent to be told; never from a secret's field, nor from one the person typed in

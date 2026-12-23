@@ -121,6 +121,25 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
           </form><script>customElements.define('x-calle', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<input>' } })</script>`,
         ),
       )
+    case '/foco':
+      // After five characters the page takes the focus from the field: to its chat, to nothing, into a frame of another site, or to a button.
+      return html(
+        page(
+          'Foco',
+          `<textarea aria-label="Mensaje" id="m"></textarea><input aria-label="Chat" id="chat"><button id="borrar" onclick="atajos.textContent += ' ¡borrado!'">Borrar todo</button><p id="atajos">Atajos:</p>
+           <div id="fecha"><input aria-label="Día" maxlength="2"><input aria-label="Mes" maxlength="2"><input aria-label="Año" maxlength="4"></div>
+           <iframe id="marco" src="https://entrar.otro-sitio.test:${ports.https}/foco-marco" title="Ayuda"></iframe>
+           <script>
+             let n = 0
+             const to = { chat: () => chat.focus(), nada: () => m.blur(), marco: () => marco.contentWindow.postMessage('foco', '*'), borrar: () => borrar.focus() }
+             m.addEventListener('input', () => { if (++n === 5) to['${u.searchParams.get('a')}']() })
+             addEventListener('keydown', (e) => { if (!e.target.matches('input,textarea,button')) atajos.textContent += ' ' + e.key })
+             for (const box of fecha.children) box.addEventListener('input', () => { if (box.value.length === box.maxLength) box.nextElementSibling?.focus() })
+           </script>`,
+        ),
+      )
+    case '/foco-marco':
+      return html(page('Ayuda', `<input aria-label="Pregunta" id="p"><script>addEventListener('message', () => p.focus())</script>`))
     case '/listas':
       return html(
         page(

@@ -725,6 +725,27 @@ async function main() {
       expect(/anverso: delante\.jpg\s+.*reverso: detras\.jpg/s.test(await text()), `cada cara no quedó en su campo: ${(await text()).slice(-160)}`)
       expect(/Subido: detras\.jpg/.test(said[0]!) && /reverso: detras\.jpg/.test(said[0]!), `no dice cómo quedó la página: ${said[0]}`)
     })
+    await scenario('foco: si la página lo quita del campo mientras se escribe, ni una tecla más; y si pasa a otro campo, se dice a cuál', async () => {
+      const type = async (to: string, text: string, submit = false) => {
+        await openPage(`${S}/foco?a=${to}`)
+        await sleep(300)
+        const r = await tool('browser_type', { ref: ref(await snap(), /textbox "Mensaje"/), text, ...(submit ? { submit, efecto: 'enviar', para_que: 'probar' } : {}) })
+        return { r, ...(await front().webContents.executeJavaScript(`({ m: m.value, chat: chat.value, keys: atajos.textContent })`)) }
+      }
+      for (const to of ['nada', 'marco']) {
+        const { r, m, keys } = await type(to, 'Llego en un cuarto de hora')
+        expect(m === 'Llego' && keys === 'Atajos:', `${to}: el campo tiene «${m}» y la página recibió «${keys}»`)
+        expect(/Escribí 5 de 26 caracteres y no pulsé nada más/.test(r), `${to}: ${r}`)
+      }
+      const enter = await type('borrar', 'Llego', true)
+      expect(enter.keys === 'Atajos:' && /Escribí 5 de 5 caracteres y no pulsé nada más/.test(enter.r), `Enter pulsó otra cosa: «${enter.keys}» · ${enter.r}`)
+      const chat = await type('chat', 'Llego en un cuarto de hora')
+      expect(chat.m + chat.chat === 'Llego en un cuarto de hora' && /muestra ahora: «Llego»\. El foco pasó a otro campo \(textbox «Chat»\)/.test(chat.r), `chat: ${chat.r}`)
+      // A date in three boxes moves on by itself: the rest of it goes where it should.
+      const r = await tool('browser_type', { ref: ref(await snap(), /textbox "Día"/), text: '24122026' })
+      const boxes = await front().webContents.executeJavaScript('[...fecha.children].map((x) => x.value).join("/")')
+      expect(boxes === '24/12/2026' && /pasó a otro campo \(textbox «Año»\)/.test(r), `fecha: ${boxes} · ${r}`)
+    })
     await scenario('listas: se elige la opción pedida, sin fijarse en tildes, y ninguna cuando no está, está desactivada o hay varias así', async () => {
       await openPage(`${S}/listas`)
       const s = await snap()

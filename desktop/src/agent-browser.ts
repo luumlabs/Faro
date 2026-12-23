@@ -19,7 +19,7 @@ import { sweepPassPackages } from './pass-package'
 import { readPlainFile, writeFileReplacing } from './safe-write'
 import { FrameBook, FrameGate, flatBitmap, leavesDocument, pictureFits, CAPTURE_PATIENCE, FLAT_SAMPLE_WIDTH } from './live-frame'
 import { Bucket, clampViewport, EDIT_RECTS, focusProbe, keyEvents, looseKeys, pointerEvents, takesText, toPoint, sanitizeInput } from './remote-input'
-import { chooseOption, clickProbe, clickSeen, clickWatch, FIND_BLOCK, findText, fitOutline, giveTyped, jsClick, keyChar, looksEmpty, outline, outlineDiff, pageScript, parseKeyCombo, pointProbe, quietProbe, readingChanges, scrollPage, scrollStill, setValue, tapPoint, textShown, typedCheck, typePrep, viewState, wheelTrack, writeSecret, type OutlineLine, type OutlineResult, type ReadingSeen, multiline } from './agent-page'
+import { chooseOption, clickProbe, clickSeen, clickWatch, FIND_BLOCK, findText, fitOutline, giveTyped, jsClick, keyChar, keysGoTo, looksEmpty, outline, outlineDiff, pageScript, parseKeyCombo, pointProbe, quietProbe, readingChanges, scrollPage, scrollStill, setValue, tapPoint, textShown, typedCheck, typePrep, viewState, wheelTrack, writeSecret, type OutlineLine, type OutlineResult, type ReadingSeen, multiline } from './agent-page'
 import { t as tx } from './i18n/index.ts'
 import { CertificateAsks, certificateHost, certificateName, type CertificateAsk } from './client-certificate'
 import { paintBrowserCursor } from './browser-cursor'
@@ -1003,16 +1003,17 @@ export class AgentBrowser {
    * The agent's text, typed into the focused field a key at a time at a typing pace, as she sees it in the live view:
    * a key down, its character and a key up for what a keyboard has a key for; a composed character (an accent, ñ) as
    * the character it types; a line break as Enter only where Enter makes a new line. The page must stay the same one
-   * while it types (checked every few characters).
+   * while it types, and `goOn` lets each one after the first in.
    */
-  private async typeKeys(key: string, s: Session, wc: WebContents, text: string, expectedDocumentId: unknown, multiline: boolean, startedAt: number) {
+  private async typeKeys(key: string, s: Session, wc: WebContents, text: string, expectedDocumentId: unknown, multiline: boolean, startedAt: number, goOn: (typed: number) => Promise<void>) {
     const chars = Array.from(text.replace(/\r\n?/g, '\n'))
     const pace = chars.length > 400 ? AgentBrowser.TYPE_LONG_MS : AgentBrowser.TYPE_MS
     for (let i = 0; i < chars.length; i++) {
       if (this.stopped || wc.isDestroyed()) throw new Error(tx('agentBrowser.documentChanged'))
       // Her stop, or her taking the page: not one character more.
       if (this.typeStopped(key, startedAt) || this.sessions.get(key) !== s || s.control !== 'agent') throw new Error(tx('agentBrowser.typingStopped', { i, n: chars.length }))
-      if (i % 8 === 0) this.assertDocument(wc, expectedDocumentId)
+      this.assertDocument(wc, expectedDocumentId)
+      if (i) await goOn(i)
       this.sent(s)
       const ch = chars[i]!
       if (ch === '\n') {
@@ -3399,7 +3400,15 @@ export class AgentBrowser {
         const marked = pointer?.marked ? { marked: pointer.marked } : {}
         // Not what was typed: what the field holds instead goes with the answer (never a password manager's page).
         type Check = { ok: boolean; empty: boolean; unchanged: boolean; detailed: boolean; holds?: string; kept?: number; of?: number }
-        const unconfirmed = (c?: Check) => ({ ...this.here(s), ...marked, unconfirmed: true, ...(typeof c?.holds === 'string' && !vaultHost(wc.getURL()) ? { holds: c.holds, kept: c.kept, of: c.of } : {}) })
+        const unconfirmed = (c?: Check) => ({ ...this.here(s), ...marked, unconfirmed: true, ...(typeof c?.holds === 'string' && !vaultHost(wc.getURL()) ? { holds: c.holds, kept: c.kept, of: c.of, ...(focus ? { focus } : {}) } : {}) })
+        // The page may take the focus from the field while it is typed in: to another one, where the rest goes (a date in
+        // three boxes moves on by itself), or out of any, where no key more goes in, Enter included.
+        let focus = ''
+        const goOn = async (typed: number) => {
+          const at = await this.liveDeadline(this.exec<string | null>(t.frame, pageScript(keysGoTo, { ref: t.ref, main: t.frame === wc.mainFrame })), AgentBrowser.FRAME_MS).catch(() => undefined)
+          if (at === null) throw new Error(tx('agentBrowser.typingAway', { i: typed, n: Array.from(text).length }))
+          focus = at ?? ''
+        }
         const readCheck = async (): Promise<Check> => {
           const raw = await this.exec<boolean | Omit<Check, 'detailed'> | null>(t.frame, pageScript(typedCheck, { ref: t.ref, text, before, append }))
           if (raw && typeof raw === 'object') return { ...raw, detailed: true }
@@ -3421,7 +3430,7 @@ export class AgentBrowser {
           // A key at a time, at a typing pace (text that appears at once reads as pasted).
           const lines = await this.exec<boolean>(t.frame, pageScript(multiline, { ref: t.ref })).catch(() => false)
           keysSent = true
-          await this.typeKeys(String(p.sessionKey), s, wc, text, p.expectedDocumentId, !!lines, startedAt)
+          await this.typeKeys(String(p.sessionKey), s, wc, text, p.expectedDocumentId, !!lines, startedAt, goOn)
           let check = await readCheck()
           typed = check.ok
           kept = check
@@ -3460,6 +3469,7 @@ export class AgentBrowser {
         if (p.submit) {
           // Stopped after the last character: nothing is sent.
           if (this.typeStopped(String(p.sessionKey), startedAt)) throw new Error(tx('agentBrowser.typingStopped', { i: Array.from(text).length, n: Array.from(text).length }))
+          await goOn(Array.from(text).length)
           this.assertDocument(wc, p.expectedDocumentId)
           assertExpectedDomain(wc.getURL(), p.expectedDomain)
           this.sent(s)

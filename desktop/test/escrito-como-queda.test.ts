@@ -131,6 +131,21 @@ test('a field that keeps a part of a long text: Enter is not pressed on half a m
   }
 })
 
+test('a page that takes the focus while it is typed in gets not one key more, Enter included; when it goes to another field, the agent hears which', async () => {
+  const lost = new Field()
+  lost.focused = () => (lost.value.length < 5 ? '' : null)
+  const { run } = await oneElementPage('https://avisos.test/', lost)
+  await assert.rejects(run('browser_type', { ref: 'e1', text: 'Llego tarde', submit: true, efecto: 'enviar', para_que: 'Enviar el aviso' }), /Escribí 5 de 11 caracteres y no pulsé nada más/)
+  assert.equal(lost.value, 'Llego')
+  assert.equal(lost.keys.includes('Enter'), false)
+
+  const moved = new Field()
+  moved.format = (v) => v.slice(0, 2)
+  moved.focused = () => 'textbox «Mes»'
+  const { type } = await oneElementPage('https://avisos.test/', moved)
+  await assert.rejects(type('2412'), /muestra ahora: «24»\. El foco pasó a otro campo \(textbox «Mes»\)/)
+})
+
 test('a long text whose quotes and dashes the page draws its own way is what was typed', async () => {
   const text = `${'Un párrafo cualquiera de la carta. '.repeat(8)}Dijo "vale" - o eso entendí - y añadió: 'ya veremos'...`
   const drawn = text.replace('"vale"', '“vale”').replaceAll(' - ', ' — ').replace("'ya veremos'...", '‘ya veremos’…')

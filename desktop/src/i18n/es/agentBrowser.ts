@@ -13,6 +13,7 @@ export default {
   passOpenToClear: 'Abre Proton Pass para borrar sus datos locales.',
   passClearFailed: 'No pude borrar los datos de la extensión. No se han marcado como borrados.',
   typingStopped: 'Detenido: se escribieron {i} de {n} caracteres. Lee el campo antes de seguir (no lo vuelvas a escribir entero).',
+  typingAway: 'Escribí {i} de {n} caracteres y no pulsé nada más: la página quitó el foco del campo, y fuera de un campo las teclas son atajos suyos. Léela otra vez con browser_snapshot.',
   documentChanged: 'La página o su control cambiaron durante este paso. Vuelve a leerla antes de continuar.',
   personControls: 'Tu persona tiene el control. Vuelve a leer la página cuando te lo devuelva.',
   verificationPage: 'Es una página de verificación humana: Faro no la lee ni actúa en ella. Usa browser_verification para pasársela a tu persona.',

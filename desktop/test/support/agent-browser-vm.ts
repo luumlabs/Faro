@@ -120,6 +120,7 @@ export function loadAgentBrowser(overrides: Record<string, unknown> = {}) {
     typePrep: 'typePrep',
     multiline: 'multiline',
     typedCheck: 'typedCheck',
+    keysGoTo: 'keysGoTo',
     setValue: 'setValue',
     pageScript: (fn: unknown, args: unknown) => ({ fn, args }),
     paintBrowserCursor() {},

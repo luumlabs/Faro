@@ -1091,11 +1091,11 @@ test('wiping an agent\'s browser when Pass will not open or clear: the rest is w
 
 test('a Stop that lands before the typing starts, or after its last character, stops it: nothing is typed or sent, and an older Stop does not stop a later one', async () => {
  const f=await fillable(),{browser,session:s,socket}=f;
- Object.assign(context,{pageScript:(fn: any)=>fn,clickProbe:'clickProbe',typePrep:'typePrep',multiline:'multiline',typedCheck:'typedCheck',setValue:'setValue'});
+ Object.assign(context,{pageScript:(fn: any)=>fn,clickProbe:'clickProbe',typePrep:'typePrep',multiline:'multiline',typedCheck:'typedCheck',keysGoTo:'keysGoTo',setValue:'setValue'});
  s.control='agent';const timer=context.setTimeout;context.setTimeout=(f: any)=>{f();return 0};
  const sent= [] as any[];s.win.webContents.sendInputEvent=(e: any)=>sent.push(e.type+':'+e.keyCode);
  let at: string | null=null;
- browser.exec=async(_frame: any,script: any)=>{if(at===script)await socket.receive({id:randomUUID(),op:'type_stop',params:{sessionKey:'fixture'}});return script==='typePrep'?'focused':script==='typedCheck'?true:script==='multiline'?false:null};
+ browser.exec=async(_frame: any,script: any)=>{if(at===script)await socket.receive({id:randomUUID(),op:'type_stop',params:{sessionKey:'fixture'}});return script==='typePrep'?'focused':script==='typedCheck'?true:script==='multiline'?false:script==='keysGoTo'?'':null};
  const typing=async(params: any)=>{const id=randomUUID();await socket.receive({id,op:'type',params:{sessionKey:'fixture',ref:'e1',expectedDomain:'example.com',...params}});return socket.sent.find((m: any)=>m.id===id)};
  // Stop during the preparation (before the first character): not one key goes in.
  at='typePrep';
