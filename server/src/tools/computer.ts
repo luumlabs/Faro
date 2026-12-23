@@ -576,102 +576,69 @@ export function macEngine(): MacEngine {
 export function setMacEngine(engine: MacEngine | undefined) {
   shared = engine
   wiredTo = undefined
-  turn = undefined
+  drivers.clear()
 }
 
-// ── One agent drives the Mac at a time ──
+// ── Who is working on the Mac ──
 
-/** How long the Mac stays an agent's after its last step (the next step of a run usually follows within seconds). */
-const TURN_IDLE_MS = 30_000
-let turn: { key: string; agent: string; conversationId: string; until: number } | undefined
-const turnWaiters = new Set<() => void>()
-const waitingRuns = new Set<ToolContext>()
-let humanStops = 0
-const turnKey = (ctx: { agent: { id: string }; conversationId: string }) => `${ctx.agent.id}|${ctx.conversationId}`
+/** An app as the helper's answers name it. */
+type AppNames = { name?: string; bundleId?: string | null }
+const isApp = (app: AppNames | undefined, named: string | null | undefined) => !!named && [app?.name, app?.bundleId].some((n) => n?.toLowerCase() === named.toLowerCase())
+/** The app an answer of the helper is about. */
+const appIn = (r: any): AppNames | undefined => r?.state?.app ?? r?.app ?? (typeof r?.name === 'string' ? r : undefined)
 
-function releaseTurn(key: string) {
-  if (turn?.key !== key) return
-  turn = undefined
-  for (const w of [...turnWaiters]) w()
+/** A run at work on the Mac. Several work there at once, each step whole: the helper takes one request at a time. */
+interface Driver {
+  app: App
+  conversationId: string
+  agentId: string
+  /** Where it last worked. */
+  at?: AppNames
+  /** Its steps in the helper, or waiting there, and when the last one ended. */
+  steps: number
+  ended: number
+}
+const drivers = new Map<string, Driver>()
+/** Between two steps of a run on the Mac its model thinks: it is still at work there. */
+const DRIVING_MS = 60_000
+
+function drive(ctx: ToolContext, app: string | undefined): Driver {
+  const d = drivers.get(ctx.runId) ?? { app: ctx.app, conversationId: ctx.conversationId, agentId: ctx.agent.id, steps: 0, ended: 0 }
+  drivers.set(ctx.runId, d)
+  d.steps++
+  if (app && !isApp(d.at, app)) d.at = { name: app }
+  return d
 }
 
-/**
- * Who has the Mac's turn, as the run that waits for it is told: another agent, by its name; another conversation of
- * this agent's, by its name in her list (it works on the Mac there, and what for is said there: not here a second time).
- */
-function holderOf(ctx: ToolContext, held: NonNullable<typeof turn>): string {
-  if (held.agent !== ctx.agent.name || held.conversationId === ctx.conversationId) return held.agent
-  let title = ''
-  try {
-    title = ctx.app.conversations.get(held.conversationId).title ?? ''
-  } catch {}
-  const name = title.replace(/\s+/g, ' ').trim().slice(0, 60)
-  return name ? `tu conversación «${name}»` : 'otra conversación tuya'
+/** The runs working on the Mac now. */
+function driving(): Driver[] {
+  for (const [run, d] of drivers) if (!d.steps && Date.now() - d.ended > DRIVING_MS) drivers.delete(run)
+  return [...drivers.values()].filter((d) => d.steps || d.app.runtime?.isRunning?.(d.conversationId) !== false)
 }
 
-/**
- * Only one agent drives the Mac at a time (two would fight over the focus and click into each other's apps). The
- * next one waits its turn, never fails for it, and its result says it waited so it can tell the person. The turn
- * ends when the driver's run stops or ends, Esc, or after a short while without steps (the idle time counts from the
- * end of its call: while one runs, the Mac stays its own).
- */
-async function takeTurn(ctx: ToolContext, holdMs = 0): Promise<string> {
-  const key = turnKey(ctx)
-  const stopAtStart = humanStops
-  const checkStop = () => {
-    if (ctx.signal?.aborted) throw ctx.signal.reason ?? new Error('Detenido')
-    if (humanStops !== stopAtStart) throw new ToolError(sayx('computer.parasteElControl'))
-  }
-  const free = () => {
-    if (!turn || turn.key === key || Date.now() > turn.until) return true
+/** The work of a conversation on the Mac is over: whether there was any. */
+function doneDriving(conversationId: string): boolean {
+  const mine = [...drivers].filter(([, d]) => d.conversationId === conversationId)
+  for (const [run] of mine) drivers.delete(run)
+  return mine.length > 0
+}
+
+/** Who else is working on the Mac and in which app, for whoever works there too: by its name in her list, unless it is private. */
+function alongside(ctx: ToolContext, app: AppNames | undefined): string {
+  const others = new Map(driving().filter((d) => d.conversationId !== ctx.conversationId).map((d) => [d.conversationId, d]))
+  if (!others.size) return ''
+  const same = (d: Driver) => isApp(d.at, app?.bundleId) || isApp(d.at, app?.name)
+  const who = [...others.values()].map((d) => {
+    let title: string | undefined
     try {
-      if (typeof ctx.app.runtime?.isRunning === 'function' && !ctx.app.runtime.isRunning(turn.conversationId)) return true
+      const c = ctx.app.conversations.get(d.conversationId)
+      if (!c.incognito) title = c.title?.replace(/\s+/g, ' ').trim().slice(0, 60)
     } catch {}
-    return false
-  }
-  let note = ''
-  if (!free()) {
-    const other = holderOf(ctx, turn!)
-    const Other = other.charAt(0).toUpperCase() + other.slice(1)
-    const started = Date.now()
-    const limit = Math.max(20_000, Number(ctx.app.db?.setting?.('tools.timeoutMs', 5 * 60_000) ?? 5 * 60_000) - 30_000)
-    waitingRuns.add(ctx)
-    try {
-      while (!free()) {
-        checkStop()
-        if (Date.now() - started > limit) throw new ToolError(`${Other} sigue usando la Mac. Espera un poco y vuelve a intentarlo; no hace falta preguntarle nada a tu persona.`)
-        await new Promise<void>((done) => {
-          const wake = () => {
-            clearTimeout(timer)
-            turnWaiters.delete(wake)
-            ctx.signal?.removeEventListener('abort', wake)
-            done()
-          }
-          const timer = setTimeout(wake, 500)
-          turnWaiters.add(wake)
-          ctx.signal?.addEventListener('abort', wake, { once: true })
-        })
-      }
-      checkStop()
-      note = `(Esperé ${Math.max(1, Math.round((Date.now() - started) / 1000))} s mi turno: ${other} estaba usando la Mac.)\n`
-    } finally { waitingRuns.delete(ctx) }
-  }
-  // `holdMs`: the call this turn is for (it can run longer than the idle time: long typing, waits). Held for all of it,
-  // else another conversation takes the Mac in the middle of it.
-  turn = { key, agent: ctx.agent.name, conversationId: ctx.conversationId, until: Date.now() + holdMs + TURN_IDLE_MS }
-  return note
+    return `${title ? `la conversación «${title}»` : 'otra conversación'}${same(d) ? ', en esta misma app' : d.at ? `, en ${d.at.name}` : ''}`
+  })
+  return `(También trabaja en la Mac ahora: ${who.join('; ')}.${[...others.values()].some(same) ? ' El foco o la ventana pueden haber cambiado.' : ''})`
 }
 
-/** Runs that are driving the Mac now: the Esc of the person stops exactly those. */
-const drivers = new Map<string, { app: ToolContext['app']; conversationId: string; agentId: string; at: number }>()
-/** A run's entry outlives its last step by the overlay's idle time; this is long past it. */
-const DRIVER_TTL_MS = 15 * 60_000
-
-function drive(ctx: ToolContext) {
-  const now = Date.now()
-  for (const [k, d] of drivers) if (now - d.at > DRIVER_TTL_MS) drivers.delete(k)
-  drivers.set(ctx.runId, { app: ctx.app, conversationId: ctx.conversationId, agentId: ctx.agent.id, at: now })
-}
 /**
  * mac_handoff calls waiting for «Devolver el control»: she gave it back saying she finished (`returned`) or without
  * saying so (`released`), or Faro took it back because she was away from the Mac (`expired`).
@@ -729,6 +696,9 @@ async function handoffsBack(e: MacEngine): Promise<void> {
   }
 }
 
+/** Why the helper stops everything it does (native/macctl EscWatch.stop, «Parar» and the lock). */
+const HER_STOPS = ['esc', 'button', 'locked']
+
 function wire(engine: MacEngine) {
   if (wiredTo === engine) return
   wiredTo = engine
@@ -736,27 +706,18 @@ function wire(engine: MacEngine) {
   engine.on('exit', () => { if (asked.size) void handoffsBack(engine).catch(() => undefined) })
   engine.on('event', (e: EngineEvent) => {
     if (e.event === 'cancelled') {
-      if (e.reason === 'esc' || e.reason === 'button') {
-        // Invalidate the existing queue before releasing its owner. A later request gets a fresh epoch.
-        humanStops++
-        const queued = [...waitingRuns]
-        for (const ctx of queued) {
-          launchedBy.delete(ctx.conversationId)
-          ctx.app.runtime.stop(ctx.conversationId, 'her')
-        }
-        for (const wake of [...turnWaiters]) wake()
+      // One run, stopped by the server.
+      if (!HER_STOPS.includes(String(e.reason))) return void drivers.delete(String(e.session))
+      // Hers is for all of Faro's work on the Mac, and for the whole of each run: not only the step in progress. What
+      // Faro had opened stays as it is, hers now.
+      const locked = e.reason === 'locked'
+      const stopped = driving()
+      drivers.clear()
+      for (const agentId of new Set(stopped.map((d) => d.agentId))) stopped[0]!.app.activity.add(agentId, 'blocked', sayx(locked ? 'computer.seBloqueoLaPantalla' : 'computer.parasteElControl'))
+      for (const conversationId of new Set(stopped.map((d) => d.conversationId))) {
+        launchedBy.delete(conversationId)
+        stopped[0]!.app.runtime.stop(conversationId, locked ? 'lock' : 'her')
       }
-      const session = typeof e.session === 'string' ? e.session : undefined
-      const d = session ? drivers.get(session) : undefined
-      if (!d) return
-      drivers.delete(session!)
-      releaseTurn(`${d.agentId}|${d.conversationId}`)
-      if (e.reason === 'server') return
-      // Her Esc is «hands off my Mac»: what the agent had opened stays as it is, hers now.
-      launchedBy.delete(d.conversationId)
-      // Esc (or «Parar»): the whole run stops now, not only the action in progress.
-      d.app.activity.add(d.agentId, 'blocked', e.reason === 'locked' ? sayx('computer.seBloqueoLaPantalla') : sayx('computer.parasteElControl'))
-      d.app.runtime.stop(d.conversationId, e.reason === 'locked' ? 'lock' : 'her')
     }
     if (e.event === 'hers') usedByHer(e.pid, e.launched)
     if (e.event === 'handback' && typeof e.handoffId === 'string') {
@@ -981,7 +942,7 @@ export function explain(e: unknown, db?: SettingsDb, auto = false): Error {
     case 'private_field':
       return say('Ese campo tiene una contraseña que el Cofre escribió para tu persona: su texto no se copia, no se corta ni se busca. Ella puede hacerlo desde la vista en vivo.')
     case 'cancelled':
-      return say('Tu persona paró el control de la Mac (Esc). No sigas usando la Mac en esta tarea; pregúntale qué prefiere.')
+      return say('Tu persona paró el control de la Mac. No sigas usando la Mac en esta tarea; pregúntale qué prefiere.')
     case 'person_control':
       return say('Tu persona tiene el control de la Mac. Espera con mac_handoff o pregúntale en el chat si ya terminó.')
     case 'screen_locked':
@@ -997,10 +958,10 @@ export function explain(e: unknown, db?: SettingsDb, auto = false): Error {
       if (e.info?.restarted) return say('El control de la Mac se reinició desde tu última lectura de esa app, y los números [N] de antes ya no valen (ahora podrían ser otro control). Vuelve a leerla con mac_ui y usa los números nuevos.', { restarted: true })
       // A control that says the same may stand there now, but in a state of the app the agent never read (another row
       // selected, a sheet open, another page), where the same «Eliminar» acts on something else: it is said, not used.
-      return say(`Ese elemento ya no está (la interfaz cambió). No hice nada. Vuelve a leer la app con mac_ui y usa los números nuevos.${
+      return say(`Ese elemento ya no está (la interfaz cambió): ese paso no se hizo. Vuelve a leer la app con mac_ui y usa los números nuevos.${
         e.info?.twin ? ` En la misma ventana hay ahora uno igual (mismo tipo y nombre), el [${e.info.twin}], en un estado que no has leído.` : e.info?.twins ? ` En la misma ventana hay ahora ${e.info.twins} iguales.` : ''}`)
     case 'ref_changed':
-      return say(`[${e.info?.element}] ya no es lo que leíste${e.info?.now ? `: ahora ahí está «${e.info.now}»` : ''}. No hice nada. Si es lo que buscas, repite el paso; si no, vuelve a leer la app con mac_ui.`)
+      return say(`[${e.info?.element}] ya no es lo que leíste${e.info?.now ? `: ahora ahí está «${e.info.now}»` : ''}. Ese paso no se hizo. Si es lo que buscas, repite el paso; si no, vuelve a leer la app con mac_ui.`)
     case 'app_not_found':
       return say(`No encuentro esa app: ${e.message}`)
     case 'invalid_argument':
@@ -1212,10 +1173,6 @@ async function engine(ctx: ToolContext): Promise<MacEngine> {
 }
 
 /**
- * A call that acts: in this agent's turn at the Mac (waiting for another agent's turn to end first; `said.waited`
- * says so), registered as this run's, stopped if the run stops.
- */
-/**
  * The app each conversation last worked in. A step that names no app runs in the one in front, which is usually Faro
  * itself (never used as an app): then it runs in the app the conversation was using instead of failing.
  */
@@ -1305,8 +1262,8 @@ export async function tidyMac(app: App, conversationId: string): Promise<void> {
       return false
     }
   }
-  if (turn?.conversationId === conversationId) {
-    releaseTurn(turn.key)
+  // It goes on being used if another conversation is at work there.
+  if (doneDriving(conversationId) && !driving().length) {
     await e.call('session', { op: 'end' }, 5000).catch(() => undefined)
     if (working()) return
   }
@@ -1464,27 +1421,20 @@ function withMarks(ctx: ToolContext, cmd: string, args: Record<string, unknown>,
   return cmd === 'describe' ? marked[0]! : { ...args, steps: marked }
 }
 
-async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unknown>, timeoutMs = 45_000, said: { waited?: string } = {}, beforeSend?: () => void): Promise<T> {
+/** A call that acts: registered as this run's while it lasts, and stopped if the run stops. */
+async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unknown>, timeoutMs = 45_000, beforeSend?: () => void): Promise<T> {
   withApp(args)
-  // A Stop that lands while this call is still preparing (the helper starting, the wait for the Mac's turn) has
-  // already fired: a listener added after it never hears it, so it is looked at here, before anything is sent.
-  const stopped = () => ctx.signal?.aborted ? (ctx.signal.reason ?? new Error('Detenido')) : undefined
-  let early = stopped()
-  if (early) throw early
+  // A Stop that lands while the helper is still starting has already fired: a listener added after it never hears it,
+  // so it is looked at here, before anything is sent.
+  const alive = () => {
+    if (ctx.signal?.aborted) throw ctx.signal.reason ?? new Error('Detenido')
+  }
+  alive()
   const e = await engine(ctx)
-  if ((early = stopped())) throw early
-  said.waited = await takeTurn(ctx, timeoutMs)
-  const key = turnKey(ctx)
-  if ((early = stopped())) {
-    releaseTurn(key)
-    throw early
-  }
-  drive(ctx)
-  const onAbort = () => {
-    // This run's, never another's that acted last (its act may still wait in the helper's queue).
-    e.cancel('server', ctx.runId)
-    releaseTurn(key)
-  }
+  alive()
+  const driver = drive(ctx, typeof args.app === 'string' ? args.app : undefined)
+  // This run's, never another's that acted last (its act may still wait in the helper's queue).
+  const onAbort = () => e.cancel('server', ctx.runId)
   ctx.signal?.addEventListener('abort', onAbort, { once: true })
   try {
     if (nativeViewState(ctx.app).held) {
@@ -1496,17 +1446,19 @@ async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unk
     if (active.held && !waitingHandoff) {
       throw new ToolError('Tu persona tiene el control de la Mac desde el chat. Espera a que lo devuelva.')
     }
-    // Waiting for the Mac or for someone to finish a handoff can outlive the window we observed.
+    // Waiting for someone to finish a handoff can outlive the window we observed.
     if (cmd === 'act' && ctx.companionTarget) await ctx.companionTarget.recheck()
     const r = await callIn<T>(ctx, e, cmd, { ...args, session: ctx.runId, agent: ctx.agent.name }, timeoutMs, beforeSend)
     if (cmd === 'act') noteMacAccess(true)
+    driver.at = appIn(r) ?? driver.at
     return r
   } catch (err) {
     dropShotFile(args)
     throw explain(err, ctx.app.db, autoMode(ctx))
   } finally {
     ctx.signal?.removeEventListener('abort', onAbort)
-    if (turn?.key === key) turn.until = Date.now() + TURN_IDLE_MS
+    driver.steps--
+    driver.ended = Date.now()
   }
 }
 
@@ -1528,20 +1480,7 @@ async function reading<T>(ctx: ToolContext, cmd: string, args: Record<string, un
     }
   }
   const revision = nativeViewState(ctx.app).revision
-  const e = await engine(ctx)
-  if (!e.info.protectedAccess?.installed) return readIn(ctx, e, cmd, args, timeoutMs, revision, privateRead)
-  await takeTurn(ctx, timeoutMs)
-  drive(ctx)
-  const key = turnKey(ctx)
-  try {
-    return await readIn(ctx, e, cmd, args, timeoutMs, revision, privateRead)
-  } finally {
-    // Held for the whole read, then the idle time counts from its end, as after an action.
-    if (turn?.key === key) turn.until = Date.now() + TURN_IDLE_MS
-  }
-}
-
-async function readIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Record<string, unknown>, timeoutMs: number, revision: number, privateRead: boolean): Promise<T> {
+  let e = await engine(ctx)
   const read = (r: T) => {
     if (privateRead && (nativeViewState(ctx.app).held || nativeViewState(ctx.app).revision !== revision)) throw new ToolError('El control cambió mientras leía. No leo lo que escribe tu persona.')
     // An app's tree came back: Accessibility is there.
@@ -2395,7 +2334,6 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
   }
   const wantShot = !!opts.screenshot
   const path = wantShot ? shotPath() : undefined
-  const said: { waited?: string } = {}
   // What these steps type is the agent's own, kept joined to what it typed just before (and checked again now, with
   // what that is by now: a step approved a while ago). Cofre passwords and 2FA codes are never kept as agent-typed.
   if (!opts.secret && !opts.code) assertStepsNotMasked(ctx, prepared)
@@ -2446,7 +2384,6 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
         ...(batchShot ? { screenshot: true, out: path } : {}),
       },
       Math.min(300_000, 45_000 + chars * 40 + waits),
-      said,
       opts.beforeCodeWrite,
     )
   let r: any
@@ -2519,7 +2456,8 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
   const next = state && r?.ok === true && !r.observationRequired && !r.observationError &&
     !r.remainingSteps && !opts.secret && !opts.code && ctx.action?.category !== 'payments'
     ? ctx.companionTarget?.followup?.(state) : undefined
-  const content = `${said.waited ?? ''}${outcome}\n${stepsText(did)}${now ? `\n\n${next ?? now}` : ''}${images.length ? `\n\n${shotNote(state.screenshot)}` : ''}`
+  const others = alongside(ctx, appIn(r))
+  const content = `${outcome}\n${stepsText(did)}${others && `\n${others}`}${now ? `\n\n${next ?? now}` : ''}${images.length ? `\n\n${shotNote(state.screenshot)}` : ''}`
   return { content, images: images.length ? images : undefined, tainted: true }
 }
 
@@ -2556,14 +2494,14 @@ const macOpen = defineTool<{ app: string; al_frente?: boolean }>({
       : { tool: 'mac_open_app', category: 'mac', tier: 1, title, details: {}, app: a.app }
   },
   async run(a, ctx) {
-    const said: { waited?: string } = {}
-    const r = await acting<any>(ctx, 'open', { app: a.app, ...(a.al_frente ? { activate: true } : {}) }, undefined, said)
+    const r = await acting<any>(ctx, 'open', { app: a.app, ...(a.al_frente ? { activate: true } : {}) })
     const name = r?.name ?? a.app
     const where = a.al_frente ? (r?.active === false ? `, pero no pude traerla al frente${r?.locked ? ' (la pantalla está bloqueada)' : ''}` : ' y al frente') : ' en segundo plano'
     const what = `${r?.launched ? 'abierta' : 'ya estaba abierta'}${where}`
     // Opening needs no permission; reading and pressing inside it do.
     const limits = r?.accessibility === false ? ` Puedo abrirla, pero sin el permiso de Accesibilidad no puedo leerla ni pulsar en ella: ${a.al_frente ? 'tu persona ya la tiene delante; ' : ''}para lo demás usa la conexión de la app o el navegador.` : ''
-    return { content: `${said.waited ?? ''}${name} ${what}.${limits}`, ...(r?.name && !r.locked ? { progressObserved: 'open-app' as const } : {}) }
+    const others = alongside(ctx, r)
+    return { content: `${name} ${what}.${limits}${others && `\n${others}`}`, ...(r?.name && !r.locked ? { progressObserved: 'open-app' as const } : {}) }
   },
 })
 
@@ -2640,8 +2578,9 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
     hearRows(ctx.conversationId, st, a.app, match.text)
   }
   const { text: readingText, outline: delivered } = match ? { text: stateText(st), outline: match.text } : told(ctx, st, { asked: a.app, whole: a.full || frontOnly })
+  const others = alongside(ctx, st?.app)
   const result = {
-    content: `${readingText}${match ? '\n' + match.summary : ''}${images.length ? `\n\n${shotNote(st.screenshot, guide)}` : ''}`,
+    content: `${readingText}${match ? '\n' + match.summary : ''}${others && `\n${others}`}${images.length ? `\n\n${shotNote(st.screenshot, guide)}` : ''}`,
     images: images.length ? images : undefined,
     tainted: true,
     ...(observed ? { progressObserved: 'inspect-screen' as const } : {}),
@@ -3398,7 +3337,7 @@ export function forgetCompanionView(id: string, app?: App) {
   forgetHeard(id)
   if (app) {
     nativeViewState(app).targets.delete(id)
-    for (const [run, driver] of drivers) if (driver.conversationId === id) drivers.delete(run)
+    doneDriving(id)
   }
 }
 

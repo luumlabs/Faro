@@ -167,7 +167,7 @@ const picture = (id, args) => {
   if (args.app === 'hang') return
   setTimeout(() => setTimeout(() => send({ id, ok: true, result: { frameId: 'fake-frame', mime: 'image/jpeg', data: '', width: 1, height: 1, app: args.app, received: { cmd: 'live_capture', args } } }), 30), 30)
 }
-// FAKE_PROTECTED=1: the protected access (the locked-use service) is installed, so reads take the Mac's turn too.
+// FAKE_PROTECTED=1: the protected access (the locked-use service) is installed.
 send({ event: 'ready', version: 'fake', pid: process.pid, accessibility: !NO_AX, screenRecording: true, responsible: RESPONSIBLE, ...(process.env.FAKE_PROTECTED === '1' ? { protectedAccess: { installed: true, endpoint: { path: `/tmp/faro-pa-${process.getuid()}-fake00/socket`, challenge: '00000000-0000-0000-0000-000000000000', pid: process.pid } } } : {}), ...(LANE ? { liveLane: true } : {}) })
 // The helper runs one request at a time (Serve.swift): one that comes while a slow reading crawls waits for it.
 let busyUntil = 0

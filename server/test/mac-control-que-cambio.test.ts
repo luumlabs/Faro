@@ -98,7 +98,7 @@ test('mac_click: the [N] it read is gone (another row is selected now) and the �
     assert.equal(looks.find((l) => l.element === 12)!.mark, MARKS[12], 'what is approved is what was read')
     assert.deepEqual(steps.map((s) => [s.element, s.mark]), [[12, MARKS[12]]], 'nothing is pressed in a state of the app the agent never read')
     assert.match(said, /ya no está \(la interfaz cambió\)/)
-    assert.match(said, /No hice nada/)
+    assert.match(said, /ese paso no se hizo/)
     assert.match(said, /\[88\]/)
     // The read the refusal asks for: the rows as they are now, not «no changes».
     const next = String((await mac('mac_ui').run({ app: 'Correo Web' }, w.ctx)).content)
@@ -115,7 +115,7 @@ test('a step on a row that says something else by now is not taken: what it says
     try {
       await mac('mac_ui').run({ app: 'Correo Web' }, w.ctx)
       const said = await click(w.ctx, { ...(name ? { app: name } : {}), element: 10 })
-      assert.match(said, /\[10\] ya no es lo que leíste: ahora ahí está «Contrato firmado»\. No hice nada/, String(name))
+      assert.match(said, /\[10\] ya no es lo que leíste: ahora ahí está «Contrato firmado»\. Ese paso no se hizo/, String(name))
       assert.match(await click(w.ctx, { ...(name ? { app: name } : {}), element: 10 }), /^pulsó/)
       assert.deepEqual(steps.map((s) => s.mark), [MARKS[10], undefined], 'on what it was told, it decides')
     } finally {
@@ -146,7 +146,7 @@ test('what a changed row of her messages says comes only in a reading, where the
   try {
     await mac('mac_ui').run({ app: 'Mensajes' }, w.ctx)
     const said = await click(w.ctx, { app: 'Mensajes', element: 10 })
-    assert.match(said, /\[10\] ya no es lo que leíste\. No hice nada/)
+    assert.match(said, /\[10\] ya no es lo que leíste\. Ese paso no se hizo/)
     assert.doesNotMatch(said, /481/)
   } finally {
     w.cleanup()

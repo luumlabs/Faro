@@ -1,4 +1,4 @@
-import { after, mock, test } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -275,7 +275,7 @@ test('Esc: the person stops the whole run, and the step says so', async () => {
   await assert.rejects(tool('mac_click').run({ app: 'TextEdit', element: 99 }, ctx), /paró el control/)
   await new Promise((r) => setTimeout(r, 20))
   assert.deepEqual(stopped, [ctx.conversationId])
-  assert.ok(activity.some((t) => /Esc/.test(t)))
+  assert.deepEqual(activity, ['Paraste el control de la Mac'])
   done()
 })
 
@@ -315,63 +315,40 @@ test('a Stop that lands while the action is still being prepared never reaches t
   done()
 })
 
-test('an action that runs longer than the idle time keeps the Mac its own: another conversation waits for it', async () => {
+test('two conversations work on the Mac at once: neither waits for the other, and each is told where the other is', async () => {
   const { ctx, engine, controller, done } = setup()
-  const other = new AbortController()
-  const bCtx = { ...ctx, conversationId: `cnv_${Math.random().toString(36).slice(2)}`, runId: `run_${Math.random().toString(36).slice(2)}`, signal: other.signal }
-  const acts = () => engine.calls.filter((c) => c.cmd === 'act').length
-  // Only the clock is faked: the idle time (30 s) passes while A's action is still running.
-  mock.timers.enable({ apis: ['Date'] })
+  const bCtx = { ...ctx, conversationId: `${ctx.conversationId}_b`, runId: `${ctx.runId}_b`, signal: new AbortController().signal }
   try {
-    const a = tool('mac_keyboard').run({ app: 'TextEdit', text: 'hang' }, ctx).catch((e: Error) => e)
-    await waitFor(() => acts() === 1, { what: 'the first action to reach the helper' })
-    mock.timers.tick(40_000)
-    const b = tool('mac_keyboard').run({ app: 'TextEdit', text: 'listo' }, bCtx).catch((e: Error) => e)
-    // The second one is waiting for its turn (it polls every 500 ms): a real wait, a negative cannot be waited for by a condition.
-    await new Promise((r) => setTimeout(r, 700))
-    assert.equal(acts(), 1, 'the second conversation did not take the Mac while the first action ran')
-    // The first one stops: the Mac is free, and the second one goes on.
+    const alone = await tool('mac_keyboard').run({ app: 'TextEdit', text: 'listo' }, bCtx)
+    assert.doesNotMatch(alone.content, /También trabaja/)
+    // A's action is still in the helper when B asks for its own.
+    const a = tool('mac_keyboard').run({ app: 'Calculadora', text: 'hang' }, ctx).catch((e: Error) => e)
+    await waitFor(() => engine.calls.some((c) => c.cmd === 'act' && c.args.app === 'Calculadora'), { what: 'the first action to reach the helper' })
+    const b = await tool('mac_keyboard').run({ app: 'TextEdit', text: 'listo' }, bCtx)
+    assert.match(b.content, /^Hecho/)
+    assert.match(b.content, /\(También trabaja en la Mac ahora: otra conversación, en Calculadora\.\)/)
+    // Read, too; and in the same app it is said what that can change.
+    assert.match((await tool('mac_ui').run({ app: 'Calculadora' }, bCtx)).content, /en esta misma app\. El foco o la ventana pueden haber cambiado/)
     controller.abort()
-    const result: any = await b
-    assert.match(String(result.content ?? result), /Hecho/)
-    assert.equal(acts(), 2)
     engine.stop()
     await a
-  } finally {
-    mock.timers.reset()
-    done()
-  }
+  } finally { done() }
 })
 
-test('with the protected access installed, a read holds the Mac only while it runs: the idle time counts from its end', async () => {
+test('with the protected access installed a reading holds nothing either', async () => {
   const { ctx, engine, done } = setup({ FAKE_PROTECTED: '1' })
   // This Mac's own installation is not what the test is about: the fake says it is installed.
   ;(engine as any).refreshProtectedInstallation = () => true
   // The desktop grants each run's scope (services/protected-access.ts): here it always does.
   ctx.app.bridge = { call: async () => ({}) }
-  const bCtx = { ...ctx, conversationId: `cnv_${Math.random().toString(36).slice(2)}`, runId: `run_${Math.random().toString(36).slice(2)}` }
-  const acts = () => engine.calls.filter((c) => c.cmd === 'act').length
-  // Only the clock is faked: the read itself takes milliseconds, then the idle time passes.
-  mock.timers.enable({ apis: ['Date'] })
-  let b: Promise<unknown> | undefined
+  const bCtx = { ...ctx, conversationId: `${ctx.conversationId}_b`, runId: `${ctx.runId}_b` }
   try {
     await tool('mac_ui').run({ app: 'TextEdit' }, ctx)
     assert.equal(engine.info.protectedAccess?.installed, true)
-    mock.timers.tick(31_000)
-    b = tool('mac_keyboard').run({ app: 'TextEdit', text: 'listo' }, bCtx).catch((e: Error) => e)
-    // Bounded by the real clock (waitFor reads Date, which is faked here).
-    const deadline = performance.now() + 5000
-    while (acts() === 0 && performance.now() < deadline) await new Promise((r) => setTimeout(r, 20))
-    assert.equal(acts(), 1, 'the other conversation acts once the idle time after the read has passed')
-    const result: any = await b
-    assert.match(String(result.content ?? result), /Hecho/)
-  } finally {
-    // Never left waiting: past any hold, the second conversation is let through and the test ends either way.
-    mock.timers.tick(600_000)
-    await b
-    mock.timers.reset()
-    done()
-  }
+    const t0 = Date.now()
+    assert.match((await tool('mac_keyboard').run({ app: 'TextEdit', text: 'listo' }, bCtx)).content, /^Hecho/)
+    assert.ok(Date.now() - t0 < 1000)
+  } finally { done() }
 })
 
 test('a number [N] read before the helper restarted is not sent to the new one: the agent is told to read again', async () => {
@@ -468,32 +445,33 @@ test('mac_handoff: a helper that restarts while she has the Mac is told again, b
   }
 })
 
-for (const reason of ['esc', 'button', 'server']) {
-  test(`a ${reason} cancellation handles the existing Mac queue without blocking a later request`, async () => {
-    const { ctx, engine, stopped, done } = setup()
-    let checkedOwner = false
-    ctx.app.runtime.isRunning = () => { checkedOwner = true; return true }
-    const queued = { ...ctx, conversationId: ctx.conversationId + '_queued', runId: ctx.runId + '_queued', signal: new AbortController().signal }
+for (const reason of ['esc', 'button', 'locked', 'server']) {
+  test(`a stop on the Mac (${reason}) ${reason === 'server' ? 'by the server is one run\'s' : 'reaches every run at work there'}, and a later request goes`, async () => {
+    const { ctx, engine, stopped, activity, done } = setup()
+    const how: string[] = []
+    const running = new Set<string>()
+    ctx.app.runtime = { isRunning: (c: string) => running.has(c), stop: (c: string, by: string) => { stopped.push(c); how.push(by) } }
+    const run = (name: string) => {
+      running.add(`cnv_${name}`)
+      return { ...ctx, conversationId: `cnv_${name}`, runId: `run_${name}`, signal: new AbortController().signal }
+    }
     try {
-      await tool('mac_keyboard').run({ app: 'TextEdit', text: 'first' }, ctx)
-      const later = tool('mac_keyboard').run({ app: 'TextEdit', text: 'queued' }, queued).catch((error: Error) => error)
-      await waitFor(() => checkedOwner, { what: 'the second run to wait for the Mac owner' })
-      engine.emit('event', { event: 'cancelled', reason, session: ctx.runId })
-      const result = await later
-      const acts = () => engine.calls.filter((c) => c.cmd === 'act').length
-      if (reason === 'server') {
-        assert.match((result as any).content, /Hecho/)
-        assert.equal(acts(), 2)
-        assert.deepEqual(stopped, [])
-      } else {
-        assert.ok(result instanceof Error)
-        assert.equal(acts(), 1, 'no queued input reached the helper after her Stop')
-        assert.deepEqual(new Set(stopped), new Set([ctx.conversationId, queued.conversationId]))
+      // One between two steps, one with a step in the helper, and one whose work ended a moment ago.
+      await tool('mac_keyboard').run({ app: 'TextEdit', text: 'uno' }, run('uno'))
+      const dos = tool('mac_keyboard').run({ app: 'TextEdit', text: 'hang' }, run('dos')).catch((e: Error) => e)
+      await tool('mac_keyboard').run({ app: 'TextEdit', text: 'tres' }, run('tres'))
+      running.delete('cnv_tres')
+      await waitFor(() => engine.calls.filter((c) => c.cmd === 'act').length === 3, { what: 'the three to reach the helper' })
+      engine.emit('event', { event: 'cancelled', reason, session: 'run_uno' })
+      if (reason === 'server') assert.deepEqual([stopped, activity], [[], []])
+      else {
+        assert.deepEqual(stopped, ['cnv_uno', 'cnv_dos'])
+        assert.deepEqual(how, reason === 'locked' ? ['lock', 'lock'] : ['her', 'her'])
+        assert.equal(activity.length, 1, 'said once, however many worked there')
       }
-      const fresh = { ...ctx, conversationId: ctx.conversationId + '_fresh', runId: ctx.runId + '_fresh', signal: new AbortController().signal }
-      // End the server-only successor's lease, which deliberately remains usable.
-      if (reason === 'server') engine.emit('event', { event: 'cancelled', reason: 'server', session: queued.runId })
-      assert.match((await tool('mac_keyboard').run({ app: 'TextEdit', text: 'fresh' }, fresh)).content, /Hecho/)
+      assert.match((await tool('mac_keyboard').run({ app: 'TextEdit', text: 'luego' }, run('luego'))).content, /Hecho/)
+      engine.stop()
+      await dos
     } finally { done() }
   })
 }

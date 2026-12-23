@@ -15,7 +15,8 @@ import MacCtlCore
  */
 @MainActor
 enum Serve {
-    private static var queue: [(id: JSON, cmd: String, args: [String: Any])] = []
+    /// `stops`: how many times she had stopped everything when it came (Flags.stops).
+    private static var queue: [(id: JSON, cmd: String, args: [String: Any], stops: Int)] = []
     private static var busy = false
 
     static func run() -> Never {
@@ -64,7 +65,8 @@ enum Serve {
                 Writer.line(["id": id, "ok": true, "result": ["ok": true]])
                 continue
             }
-            DispatchQueue.main.async { MainActor.assumeIsolated { enqueue(id: id, cmd: cmd, args: args) } }
+            let stops = Flags.shared.stops
+            DispatchQueue.main.async { MainActor.assumeIsolated { enqueue(id: id, cmd: cmd, args: args, stops: stops) } }
         }
         // The server is gone: nothing should stay on screen, and a paste in flight gives her clipboard back (a secret it
         // lent stays readable by any app otherwise). Not from the main thread, which may be inside that paste, and the
@@ -80,9 +82,9 @@ enum Serve {
         }
     }
 
-    static func enqueue(id: JSON, cmd: String, args: [String: Any]) {
-        if cmd == "live_take" { queue.insert((id, cmd, args), at: 0) }
-        else { queue.append((id, cmd, args)) }
+    static func enqueue(id: JSON, cmd: String, args: [String: Any], stops: Int = Flags.shared.stops) {
+        if cmd == "live_take" { queue.insert((id, cmd, args, stops), at: 0) }
+        else { queue.append((id, cmd, args, stops)) }
         pump()
     }
 
@@ -91,15 +93,18 @@ enum Serve {
         let next = queue.removeFirst()
         busy = true
         Task { @MainActor in
-            let reply = await handle(id: next.id, cmd: next.cmd, args: next.args)
+            let reply = await handle(id: next.id, cmd: next.cmd, args: next.args, stops: next.stops)
             Writer.line(reply)
             busy = false
             pump()
         }
     }
 
-    static func handle(id: JSON, cmd: String, args: [String: Any]) async -> JSON {
+    static func handle(id: JSON, cmd: String, args: [String: Any], stops: Int) async -> JSON {
         do {
+            if stops != Flags.shared.stops, cmd == "act" || cmd == "open" {
+                throw MacCtlError(ErrorCode.cancelled, "the person stopped the agent before this began")
+            }
             try ProtectedAccess.before(cmd, args: args)
             defer { ProtectedAccess.after() }
             var commandArgs = args

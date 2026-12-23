@@ -34,6 +34,17 @@ final class FlagsTests: XCTestCase {
         XCTAssertTrue(none.abortRequested)
     }
 
+    func testAStopReachesWhatOtherRunsHadWaitingInLine() {
+        let f = Flags()
+        f.begin("A")
+        let waiting = f.stops // B's act came to the line while A's ran
+        f.cancel(session: "C")
+        XCTAssertEqual(f.stops, waiting, "the server stopping one run is that run's")
+        f.cancel()
+        XCTAssertNotEqual(f.stops, waiting)
+        XCTAssertFalse(f.isCancelled("B"), "what it asks for after the stop is the server's to refuse")
+    }
+
     func testTheRefusedListIsBoundedAndKeepsTheLatest() {
         let f = Flags()
         for i in 0..<600 { f.cancel(session: "s\(i)") }
