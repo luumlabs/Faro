@@ -210,8 +210,6 @@ enum FaroLockScreen {
             } catch {
                 log.error("post: \(noticeFailure(error), privacy: .public)")
             }
-            // The real brief or digest arrived: its stand-in for today is not needed.
-            if item.kind == "brief" || item.kind == "digest" { await dropTodaysStandIn(config) }
         }
         return posted
     }
@@ -226,16 +224,6 @@ enum FaroLockScreen {
     private static func scheduled(_ r: UNNotificationRequest) -> [String: Any]? {
         guard let extra = r.content.userInfo["cap_extra"] as? [String: Any], let faro = extra["faro"] as? [String: Any], faro["scheduled"] != nil else { return nil }
         return faro
-    }
-
-    static func dropTodaysStandIn(_ config: FaroNoticeConfig) async {
-        let center = UNUserNotificationCenter.current()
-        let pending = await center.pendingNotificationRequests().filter { r in
-            guard let faro = scheduled(r), faro["scheduled"] as? String == "brief" else { return false }
-            return (faro["at"] as? String).flatMap(instant).map(Calendar.current.isDateInToday) == true
-        }
-        guard config.isCurrent, !Task.isCancelled else { return }
-        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier))
     }
 
     /// Keeps the phone's own schedule equal to the Mac's list (the web view's syncSchedule, natively).
@@ -276,6 +264,7 @@ enum FaroLockScreen {
     fileprivate static func apply(_ a: FetchAnswer, config: FaroNoticeConfig) async -> Int {
         let posted = await post(a.notices, config: config)
         guard config.isCurrent, !Task.isCancelled else { return posted }
+        // What is over, and the stand-ins of what was just posted: the real one came, so they do not ring again.
         await FaroNotice.clear(a.clear)
         guard config.isCurrent, !Task.isCancelled else { return posted }
         try? await UNUserNotificationCenter.current().setBadgeCount(max(0, min(a.badge, 999)))

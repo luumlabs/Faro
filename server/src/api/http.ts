@@ -1532,7 +1532,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
       res.setHeader('access-control-allow-headers', `authorization, content-type, x-faro-strong, ${PROOF_NONCE_HEADER}, ${PROOF_SIGNATURE_HEADER}`)
       res.setHeader('access-control-allow-methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
       // Every call of the apps carries Authorization, so each is preflighted; the browsers' default of 5 s makes most of
-      // them pay a second round trip (over the tailnet on the phone). WebKit honours up to 10 minutes.
+      // them pay a second round trip. WebKit honours up to 10 minutes. (On a phone its own tunnel answers these.)
       res.setHeader('access-control-max-age', '600')
     }
     if (req.method === 'OPTIONS') return res.writeHead(allowedOrigin ? 204 : 403).end()
@@ -1544,7 +1544,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
       // Any web page the person visits can send a "simple" cross-origin POST to 127.0.0.1 (text/plain, no
       // preflight). Open routes that take a body only accept JSON, which needs a preflight that CORS refuses.
       if (found.route.open && req.method !== 'GET' && !/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) return send(415, { error: 'Solo JSON' })
-      // …and a sandboxed iframe (Origin "null") does pass that preflight: only the iPhone app redeems codes.
+      // …and a sandboxed iframe (Origin "null") does pass that preflight: only the phones' apps redeem codes.
       if (found.route.open && req.method !== 'GET' && origin !== undefined && !mobileOrigins.has(origin)) return send(403, { error: 'Origen no permitido' })
       // A video or a sound played in the chat comes with the address made for it instead of the header (Auth.mediaToken).
       const fileRoute = (req.method === 'GET' || req.method === 'HEAD') && found.route.parts.join('/') === 'api/files/:id'
