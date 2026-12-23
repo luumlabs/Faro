@@ -5,7 +5,6 @@ import { log, now } from '../util.ts'
 export function migrateSoloFaro(app: App) {
   const db = app.db
   return db.tx(() => {
-    db.run("DELETE FROM settings WHERE key IN ('agentSuggest.lastLookAt', 'agentSuggest.lastTryAt')")
     const main = app.agents.main()
     const result = { archivedAgents: 0, movedConversations: 0, movedTasks: 0, withdrawnSuggestions: 0 }
     if (!main) return result
@@ -33,10 +32,9 @@ export function migrateSoloFaro(app: App) {
     }
 
     result.withdrawnSuggestions = Number(db.run(`UPDATE asks SET status = 'withdrawn', replied_at = ?
-      WHERE status = 'open' AND (agent_suggestion IS NOT NULL OR EXISTS
+      WHERE status = 'open' AND EXISTS
         (SELECT 1 FROM json_each(CASE WHEN json_valid(asks.options) THEN asks.options ELSE '[]' END) AS option
-         WHERE CASE WHEN option.type = 'object' THEN json_extract(option.value, '$.id') END = 'agent-create'))`, ts).changes)
-    db.run("UPDATE agent_suggestions SET status = 'withdrawn', answered_at = COALESCE(answered_at, ?) WHERE status = 'proposed'", ts)
+         WHERE CASE WHEN option.type = 'object' THEN json_extract(option.value, '$.id') END = 'agent-create')`, ts).changes)
     // Interrupted team jobs and approvals cannot resume after their worker has been archived.
     db.run(`UPDATE agent_tasks SET state = 'canceled', updated_at = ?, finished_at = ?
       WHERE state IN ('submitted', 'working', 'input-required') AND (worker_agent_id != ? OR requester_agent_id != ?)`, ts, ts, main.id, main.id)

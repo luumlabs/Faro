@@ -124,7 +124,7 @@ test('a question: no live buttons once closed; a Cofre review shows every change
   assert.match(ask, /if \(ask\.status !== 'open'\) return null/)
   assert.match(ask, /if \(review && !ask\.vaultEdit\) return <p className="ask-note">/)
   for (const key of ['choiceCard.vaultAccount', 'choiceCard.vaultCurrent', 'choiceCard.vaultAfter', 'choiceCard.vaultReplaceSites']) assert.ok(ask.includes(`t('${key}')`), key)
-  assert.match(ask, /await answerAsk\(ask\.id, choice, ask\.vaultEdit\?\.token(, ask\.agentSuggestion\?\.token)?\)/)
+  assert.match(ask, /await answerAsk\(ask\.id, choice, ask\.vaultEdit\?\.token\)/)
   // Buttons only, and no «later» or free text, for choice-only questions and reviews.
   assert.match(ask, /\{!buttonsOnly && !review && \(/)
   assert.match(ask, /if \(writing && !buttonsOnly && !review\)/)

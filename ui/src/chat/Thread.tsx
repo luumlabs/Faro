@@ -380,8 +380,8 @@ export function Thread({
   const error = useStore((s) => s.errors[conversationId] || '')
   const approvals = useStore((s) => s.approvals.filter((a) => a.conversationId === conversationId))
   const asks = useStore((s) => s.asks.filter((a) => a.conversationId === conversationId && pendingNow(a)))
-  // What she answered here, said at once (a proposed agent opens no turn here: it has nothing to say after).
-  const answeredHere = useStore((s) => s.asks.filter((a) => a.conversationId === conversationId && a.here && a.status === 'answered' && !!a.answer && !a.agentSuggestion))
+  // What she answered here, said at once.
+  const answeredHere = useStore((s) => s.asks.filter((a) => a.conversationId === conversationId && a.here && a.status === 'answered' && !!a.answer))
   const answering = useMemo(() => answeredHere.map((a) => ({ askId: a.id, asked: a.question, answered: a.answer!.text ?? a.answer!.label, midTurn: !!a.midTurn })), [answeredHere])
   const keyed = useStore((s) => keyedApproval(s.approvals)?.id)
   const agents = useStore((s) => s.agents)

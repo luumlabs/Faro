@@ -820,8 +820,7 @@ export function passStats(db: Db, conversationId: string, mark: RunMark) {
 }
 
 /**
- * A row of the ledger for something Faro does by itself in one model call, outside any turn (the name of an agent it
- * proposes: services/agent-suggestions.ts): the same row a pass leaves (what it was, how many steps, what it cost and
+ * A row of the ledger for something Faro does by itself in one model call, outside any turn: the same row a pass leaves (what it was, how many steps, what it cost and
  * whether it asked her), never what was said. Returns how to close it (once); one left open is closed as abandoned at
  * the next start (initProactive).
  */
@@ -2036,8 +2035,8 @@ export async function proposeAfterTurn(app: App, conversationId: string, at = ne
   if (conversation.kind !== 'chat' || conversation.incognito) return null
   const last = app.db.get<{ created_at: string }>("SELECT created_at FROM messages WHERE conversation_id = ? AND role = 'user' AND hidden = 0 AND source IN ('mac', 'iphone') ORDER BY seq DESC LIMIT 1", conversationId)
   if (!last || at.getTime() - Date.parse(last.created_at) > 30 * 60_000) return null
-  // One proposal of Faro's at a time, of a routine or of an agent (services/agent-suggestions.ts).
-  const waiting = () => !!app.db.get("SELECT 1 FROM asks WHERE status = 'open' AND (routine IS NOT NULL OR agent_suggestion IS NOT NULL)")
+  // One proposal of Faro's at a time.
+  const waiting = () => !!app.db.get("SELECT 1 FROM asks WHERE status = 'open' AND routine IS NOT NULL")
   if (waiting()) return null
   // A look the agent planned for it by itself (in this very turn, or before) holds the card: it is tied to her habit
   // when it is planned (planCheck), so its word to her stands and no card comes on top of it (proposableFor).

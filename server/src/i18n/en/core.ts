@@ -16,8 +16,4 @@ export default {
   ritmoHastaLas: 'until {hora}',
   publicarElResumenDelDia: 'Publish the daily summary: {headline}',
   avisarTitle: 'Notify: {title}',
-  crearElAgenteTrim: 'Create the agent “{trim}”?',
-  memoriaPropia: 'doesn’t see yours',
-  memoriaSoloPerfil: 'only your profile',
-  creoAlAgenteName: 'Created the agent {name}',
 }

@@ -69,7 +69,6 @@ import { id, log, now, sleep } from './util.ts'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { language, say, setLanguage } from './i18n/index.ts'
-import { reconcileSuggestions } from './services/agent-suggestions.ts'
 
 /**
  * Whether a server may drive the Mac it runs on (docs/profundidad/03 A6): her app's own server (started by the desktop,
@@ -268,12 +267,6 @@ export class App {
       this.db.shrinkWal()
       this.backups.refreshSoon()
       this.skills.forgotten()
-      // An agent proposed for what she forgot (or no longer supported by her chats) is not proposed any more.
-      try {
-        reconcileSuggestions(this)
-      } catch (e: any) {
-        log.warn('agent suggestions after a forget:', e?.message ?? e)
-      }
     }
     this.memory.afterSettle = () => {
       this.db.shrinkWal()

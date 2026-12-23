@@ -504,9 +504,7 @@ export class Notifications {
       const bundled = this.db.all<{ id: string }>('SELECT id FROM notifications WHERE digest_id = ? AND seen_at IS NULL', notificationId).map((x) => x.id)
       for (const x of bundled) this.db.run('UPDATE notifications SET seen_at = ? WHERE id = ?', ts, x)
       if (bundled.length) bus.publish({ type: 'notification.seen', ids: bundled })
-      // A proposed agent's line in a summary names nothing («Tengo una idea para tu equipo»): seeing it is not seeing the
-      // proposal, so letting it go is not a «no» (services/agent-suggestion-store.ts).
-      for (const item of data.items ?? []) if (item.kind === 'ask') this.db.run('UPDATE asks SET seen_at = ? WHERE id = ? AND seen_at IS NULL AND agent_suggestion IS NULL', ts, item.id)
+      for (const item of data.items ?? []) if (item.kind === 'ask') this.db.run('UPDATE asks SET seen_at = ? WHERE id = ? AND seen_at IS NULL', ts, item.id)
     }
   }
 }

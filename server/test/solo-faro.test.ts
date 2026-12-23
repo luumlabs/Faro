@@ -63,9 +63,7 @@ test('Solo Faro: migration preserves memories, conversations and tasks while arc
     app.conversations.add(specConv.id, { role: 'user', content: 'Revisa mis gastos del mes', source: 'mac' })
     app.memory.remember({ agentId: spec.id, kind: 'preference', content: 'Prefiere ver totales en euros', importance: 4, evidence: 'en euros' })
 
-    for (const key of ['agentSuggest.lastLookAt', 'agentSuggest.lastTryAt']) app.db.setSetting(key, 'old')
     const res = migrateSoloFaro(app)
-    for (const key of ['agentSuggest.lastLookAt', 'agentSuggest.lastTryAt']) assert.equal(app.db.setting(key, ''), '')
     assert.equal(res.archivedAgents, 1)
     assert.equal(res.movedConversations, 1)
     assert.equal(app.agents.list().length, 1)

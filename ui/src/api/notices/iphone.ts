@@ -159,8 +159,7 @@ export async function registerAskTypes() {
   const types = new Map<string, ActionType>()
   const add = (ask: NoticeAsk) => types.set(ask.id, { id: typeId(ask.id), iosHiddenPreviewsBodyPlaceholder: t('avisos.unaPregunta'), actions: iosAskActions(ask, lockSafe) })
   const asks = getState().asks
-  // A proposed agent has no buttons outside the app: it is created only from its card.
-  for (const a of asks) if (a.status === 'open' && !a.agentSuggestion) add(askAsNotified({ id: a.id, options: a.options.map((o) => ({ id: o.id, label: o.label })) }, a))
+  for (const a of asks) if (a.status === 'open') add(askAsNotified({ id: a.id, options: a.options.map((o) => ({ id: o.id, label: o.label })) }, a))
   for (const [askId, n] of notified) if (!types.has(askId) && !asks.some((a) => a.id === askId && a.status !== 'open')) add(n.ask)
   try {
     await FaroNotices.registerCategories({ types: [...types.values()] })

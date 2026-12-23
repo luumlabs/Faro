@@ -227,18 +227,8 @@ test('in her chat a doubt is what Faro says: its question in its voice and small
   assert.equal(card.parentElement?.getAttribute('data-needs'), 'ask:ask_mesa')
 })
 
-test('a proposed agent keeps its whole card in the chat, and every question keeps its card in the Bitácora', async (t) => {
-  const SEAL = '0123456789abcdef'
-  const agent = { id: 'ags_1', name: 'Viajes', glyph: 'globe', tagline: 'Tus viajes: vuelos, hoteles y planes', purpose: 'Eres el agente de viajes de tu persona.', skills: ['viajes'], tools: ['memory', 'notify', 'web'], theme: 'viajes', delicate: null, token: SEAL, status: 'proposed', agentId: null, conversationId: null }
-  const c = await chat(t, () => mac.asks.set('ask_viajes', table('ask_viajes', { question: '¿Creo un agente para tus viajes?', options: [{ id: 'agent-create', label: 'Crear', recommended: true }, { id: 'agent-no', label: 'No, gracias' }], agentSuggestion: agent })))
-  const card = c.host.querySelector('.ask')
-  assert.ok(card)
-  assert.match(card.className, /ask-agent-card/)
-  assert.doesNotMatch(card.className, /\btalk\b/)
-  // Declined in the chat, a proposed agent opens no turn there: nothing of hers is said after it.
-  fire(button(card, 'No, gracias')!, 'click')
-  await settle(80)
-  assert.equal(c.host.querySelector('.row.his.asked'), null)
+test('a change to the Cofre keeps its whole card in the chat, and every question keeps its card in the Bitácora', async (t) => {
+  const c = await chat(t, () => {})
   // A change to a Cofre account is reviewed on its card, in the chat too.
   mac.asks.set('ask_cofre', table('ask_cofre', { question: '¿Quito la ficha de la biblioteca del Cofre?', options: [{ id: 'vault-decline', label: 'No la quites', recommended: true }] }))
   view.upsertAsk(mac.asks.get('ask_cofre'))

@@ -4,7 +4,6 @@ import calendar from './calendar.ts'
 import computerLive from './computerLive.ts'
 // English: the same keys as Spanish, checked by TypeScript (Mirror) and by test/i18n.test.ts.
 import agentTools from './agentTools.ts'
-import agentSuggest from './agentSuggest.ts'
 import agents from './agents.ts'
 import app from './app.ts'
 import apple from './apple.ts'
@@ -74,7 +73,6 @@ export default {
   calendar,
   computerLive,
   agentTools,
-  agentSuggest,
   agents,
   app,
   apple,

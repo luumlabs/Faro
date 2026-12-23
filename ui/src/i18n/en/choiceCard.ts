@@ -22,8 +22,4 @@ export default {
   esPrivado: 'That’s a password or a code: it goes in the Vault or on the page, not in an answer. I haven’t sent it.',
   loDejamosParaMasTarde: 'We’ll leave it for later',
   estaPreguntaCaduco: 'This question expired',
-  agentUsa: 'What it can use: {que}.',
-  agentInstrucciones: 'Its instructions',
-  agentDelicado: 'It won’t know what you already told me about {tema}; what you tell it in its chat, it will.',
-  agentNoMore: 'I won’t suggest it again; if you ever want it, just ask me.',
 }

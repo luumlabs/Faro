@@ -17,7 +17,6 @@ import type { VaultEditReview } from '../../../shared/vault-edit-review.ts'
 import { answerVaultEdit, hasVaultEditProposal, vaultEditReview } from './vault-edit-proposals.ts'
 import { recordAuthenticatedAskDecision, verifiedAskDecision } from './ask-decisions.ts'
 import { questionOrder } from '../tools/request-scope.ts'
-import { acceptGuard, acceptNow, closeSuggestion, proposalLine, specOf, suggestionAskClosed, suggestionRow, suggestionView, type SuggestionView } from './agent-suggestion-store.ts'
 
 /*
  * Triage (docs/proactividad-v2.md §3–4, §6; docs/profundidad/02-proactividad.md), enforced here whatever the model says:
@@ -453,8 +452,6 @@ export interface AskOutcome {
 
 export interface Ask {
   vaultEdit?: VaultEditReview
-  /** A new agent Faro proposes for a theme she keeps coming back to (services/agent-suggestions.ts). */
-  agentSuggestion?: SuggestionView
   id: string
   agentId: string
   conversationId: string | null
@@ -493,7 +490,6 @@ interface AskRow {
   later_at: string | null
   notification_id: string | null
   routine: string | null
-  agent_suggestion?: string | null
   tainted: number
   hers: number
   origin: string | null
@@ -510,10 +506,8 @@ interface AskRow {
 }
 
 function toAsk(r: AskRow, db: Db): Ask {
-  const suggestion = r.agent_suggestion ? suggestionView(db, r.agent_suggestion) : undefined
   return {
     ...(vaultEditReview(db, r.id) ? { vaultEdit: vaultEditReview(db, r.id) } : {}),
-    ...(suggestion ? { agentSuggestion: suggestion } : {}),
     id: r.id,
     agentId: r.agent_id,
     conversationId: r.conversation_id,
@@ -634,9 +628,7 @@ export function repairCredentialAsks(app: AttentionApp): { asks: string[]; notif
 }
 
 /** What a question weighs: the reason it was asked to ring for, else its own words (subject, question, why, options). */
-function askWeight(r: Pick<AskRow, 'why_now' | 'thread' | 'question' | 'why' | 'options' | 'agent_suggestion'>): Weight | null {
-  // A proposed agent is never security or money, whatever its theme or line says.
-  if (r.agent_suggestion) return null
+function askWeight(r: Pick<AskRow, 'why_now' | 'thread' | 'question' | 'why' | 'options'>): Weight | null {
   const labels = parseJson<AskOption[]>(r.options, []).map((o) => o.label)
   return reasonWeight(r.why_now) ?? weightOf(r.thread, r.question, r.why, ...labels)
 }
@@ -913,8 +905,6 @@ export interface NewAsk {
   /** She is in that chat right now: the card is enough, no notice. */
   foreground: boolean
   routine?: RoutineSpec
-  /** The proposal of an agent it asks about (agent_suggestions): «never again» is that table's, not the question's. */
-  agentSuggestion?: string
   at?: Date
 }
 
@@ -952,7 +942,7 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
     const schedule = input.routine ? routineChoice(o?.rutina) : undefined
     if (schedule && schedules.has(schedule)) throw new UserError(`Dos opciones programan lo mismo (rutina ${o.rutina}): deja una.`)
     if (schedule) schedules.add(schedule)
-    return { label, then, recommended: false, ...(schedule ? { id: `routine-${schedule}` } : input.agentSuggestion ? { id: ['agent-create', 'agent-no'][n] } : {}) }
+    return { label, then, recommended: false, ...(schedule ? { id: `routine-${schedule}` } : {}) }
   })
   if (input.routine && !schedules.has('daily') && !schedules.has('weekdays')) throw new UserError('Ninguna opción programa la rutina: una al menos lleva rutina cada_dia o entre_semana.')
   // The reason rings with the notice and is kept with the question and shown as «Por qué sonó»: no secret in it either.
@@ -970,8 +960,7 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
   // One she never saw was not ignored: it may be asked again.
   const thread = attentionThread(app.db, input.conversationId, input.asunto, question)
   const since = new Date(at.getTime() - IGNORED_DAYS * 86_400_000).toISOString()
-  // A proposed agent has its own «never again», by theme (agent_suggestions): its questions all read alike.
-  for (const r of input.agentSuggestion ? [] : app.db.all<AskRow>("SELECT * FROM asks WHERE created_at >= ? AND status IN ('expired', 'answered') AND agent_suggestion IS NULL ORDER BY created_at DESC", since)) {
+  for (const r of app.db.all<AskRow>("SELECT * FROM asks WHERE created_at >= ? AND status IN ('expired', 'answered') ORDER BY created_at DESC", since)) {
     if (!sameSubject(r, { thread, question })) continue
     if (r.status === 'expired') {
       // She wrote in that chat while it was open: not ignored (read what she wrote there before asking again).
@@ -1041,7 +1030,6 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
     status: 'open',
     notification_id: notification?.id ?? null,
     routine: input.routine ? JSON.stringify(input.routine) : null,
-    agent_suggestion: input.agentSuggestion ?? null,
     tainted: input.tainted ? 1 : 0,
     hers: input.hers ? 1 : 0,
     origin: input.origin,
@@ -1056,7 +1044,7 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
   // One live question per subject: the older ones on it (same thread, or nearly the same question) are withdrawn,
   // and so are the notices on it.
   supersede(app, thread, notification?.id ?? askId)
-  if (!input.agentSuggestion) for (const r of app.db.all<AskRow>("SELECT * FROM asks WHERE status = 'open' AND id != ? AND agent_suggestion IS NULL", askId)) if (sameSubject(r, { thread, question })) withdrawAsk(app, r.id)
+  for (const r of app.db.all<AskRow>("SELECT * FROM asks WHERE status = 'open' AND id != ?", askId)) if (sameSubject(r, { thread, question })) withdrawAsk(app, r.id)
   return { ask: publish(app.db, askId, 'ask.created'), delivered, held, ...(nightHeld ? { nightHeld } : {}) }
 }
 
@@ -1103,8 +1091,7 @@ function ringAsk(app: AttentionApp, r: AskRow, why: string, opts: { redelivered?
     hers: opts.hers,
     deterministic: opts.deterministic,
     // A scoped vault change needs its full review. A short notification must only open that review.
-    // …and a proposed agent is created only from its card, never from a lock screen.
-    ...(!hasVaultEditProposal(app.db, r.id) && !r.agent_suggestion ? { ask: noticeButtons(r.id, options, replyPolicy(app.db, r.id) ? 'choice_only' : 'text_or_choice') } : {}),
+    ...(!hasVaultEditProposal(app.db, r.id) ? { ask: noticeButtons(r.id, options, replyPolicy(app.db, r.id) ? 'choice_only' : 'text_or_choice') } : {}),
     redelivered: opts.redelivered,
   })
   if (!n.alert) {
@@ -1136,7 +1123,6 @@ export function withdrawAsk(app: AttentionApp, askId: string, _why = 'superseded
   close(app, r, 'withdrawn')
   const routine = routineOf(r)
   if (routine) closeProposal(app.db, routine.proposalId, 'withdrawn')
-  suggestionAskClosed(app.db, r, 'withdrawn')
   return publish(app.db, askId, 'ask.updated')
 }
 
@@ -1178,7 +1164,6 @@ export function expireAsks(app: AttentionApp, at = new Date()): number {
     close(app, r, 'expired')
     const routine = routineOf(r)
     if (routine) closeProposal(app.db, routine.proposalId, 'expired')
-    suggestionAskClosed(app.db, r, 'expired')
     publish(app.db, r.id, 'ask.updated')
     expired++
   }
@@ -1231,10 +1216,6 @@ export function answerAsk(app: AttentionApp & Pick<App, 'runtime' | 'tasks' | 'c
   const text = clip(body?.text, 1000)
   if (!chosen && !text) throw new UserError(say(typeof body?.option === 'string' ? 'attention.optionUnavailable' : 'attention.chooseAnswer'))
   const answer = { option: chosen?.id ?? null, label: chosen?.label ?? text.slice(0, 80), text: chosen ? null : text, at: at.toISOString() }
-  // A proposed agent (services/agent-suggestions.ts): «Crear» is her yes for exactly the card she saw, checked before
-  // anything is written; a theme some agent of hers takes by now is closed (and its card withdrawn) instead.
-  const suggestion = fresh.agent_suggestion ? suggestionRow(app.db, fresh.agent_suggestion) : undefined
-  const accepting = suggestion && chosen?.id === 'agent-create' ? acceptGuard(app, suggestion, body?.suggestionToken, () => withdrawAsk(app, askId)) : undefined
   let conversationId: string
   app.db.tx(() => {
     // Legacy ordinary cards may have no surviving chat. Bind their existing fallback before sealing the
@@ -1247,9 +1228,6 @@ export function answerAsk(app: AttentionApp & Pick<App, 'runtime' | 'tasks' | 'c
       app.db.run('UPDATE asks SET conversation_id = ? WHERE id = ?', conversationId, askId)
       fresh.conversation_id = conversationId
     }
-    // The agent, its chat and her answer are one write: never an agent made behind a card still open.
-    if (suggestion && accepting) acceptNow(app, suggestion, accepting.main, accepting.spec)
-    else if (suggestion) closeSuggestion(app.db, suggestion.id, chosen ? 'declined' : 'answered')
     close(app, fresh, 'answered', answer)
     if (who) recordAuthenticatedAskDecision(app.db, askId, who)
   })
@@ -1258,19 +1236,14 @@ export function answerAsk(app: AttentionApp & Pick<App, 'runtime' | 'tasks' | 'c
   app.activity.add(fresh.agent_id, 'ask', say('attention.respondisteLabelAQuestion', { label: answer.label, question: fresh.question }), { askId, conversationId: fresh.conversation_id })
 
   // The repaired buttons confirm access only; they cannot accept a former routine proposal.
-  // «Crear» made the agent and opened its chat, and «No, gracias» is final: nothing is left for Faro to do (no turn, no cost).
-  if (suggestion && chosen) return ask
   const routine = replyPolicy(app.db, fresh.id) ? null : routineOf(fresh)
-  const spec = suggestion ? specOf(suggestion) : null
   // An answer asked without a note needs none where it was asked (the agent has its question there); one that lands in
   // another chat (hers was deleted meanwhile) is told to ask if it lacks something.
   const then = routine
     ? answerRoutine(app, { agentId: fresh.agent_id, routine, optionId: chosen?.id, label: chosen?.label ?? null, then: chosen?.then, legacy: !options.some((o) => o.id.startsWith('routine-')) })
     : chosen
       ? chosen.then || (conversationId! === fresh.origin_conversation_id ? '' : HER_WORDS)
-      : spec
-        ? `${proposalLine(spec)}. Haz lo que pide; si lo quiere, créalo con agent_create con esos datos o con los cambios que diga.`
-        : HER_WORDS
+      : HER_WORDS
   const said = `${chosen ? `[Tu persona eligió: «${chosen.label}»]` : `[Tu persona respondió con sus palabras: «${text}»]`}${then ? ` ${then}` : ''}`
   const marker = `[Respuesta a tu pregunta «${fresh.question}»]`
   const startSeq = Number(app.db.get('SELECT MAX(seq) AS s FROM messages WHERE conversation_id = ?', conversationId!)?.s ?? 0)
@@ -1280,7 +1253,7 @@ export function answerAsk(app: AttentionApp & Pick<App, 'runtime' | 'tasks' | 'c
   // (conversations.ts publicMark), never the note the agent wrote for itself.
   // An authenticated answer may finish its own instruction. A reassigned card, a proposal
   // or a later message must not turn a hidden continuation into a new user request.
-  const orderId = who && !routine && !suggestion && conversationId! === fresh.origin_conversation_id &&
+  const orderId = who && !routine && conversationId! === fresh.origin_conversation_id &&
       fresh.origin === 'chat' && verifiedAskDecision(app.db, askId)
     ? questionOrder(app, conversationId!, askId) : undefined
   app.runtime.resume(conversationId!, `${marker}\n${said}`, 'ask', !!fresh.tainted, false, undefined, undefined, { ...(orderId ? { workMessageId: orderId } : {}), meta: { askId, asked: fresh.question, answered: chosen?.label ?? text } })
@@ -1315,7 +1288,6 @@ export function resolveAsk(app: AttentionApp, askId: string, input: { text?: unk
   app.db.run('UPDATE asks SET seen_at = COALESCE(seen_at, ?), replied_at = COALESCE(replied_at, ?) WHERE id = ?', at.toISOString(), at.toISOString(), askId)
   const routine = routineOf(r)
   if (routine) closeProposal(app.db, routine.proposalId, 'answered')
-  suggestionAskClosed(app.db, r, 'answered')
   app.activity.add(r.agent_id, 'ask', say('attention.respondisteLabelAQuestion', { label: answer.label, question: r.question }), { askId, conversationId: r.conversation_id, typed: true })
   return publish(app.db, askId, 'ask.updated')
 }
@@ -1542,9 +1514,7 @@ const weightyFirst = (a: Ask, b: Ask, db: Db) => {
     return weightRank(r ? askWeight(r) : null)
   }
   const rang = (x: Ask) => (x.nivel === 'ahora' ? 1 : 0)
-  // A proposed agent goes after every real question: never the digest's first line, nor its buttons.
-  const idea = (x: Ask) => (x.agentSuggestion ? 1 : 0)
-  return idea(a) - idea(b) || w(a) - w(b) || rang(a) - rang(b) || (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)
+  return w(a) - w(b) || rang(a) - rang(b) || (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)
 }
 
 /** A notice waiting for the digest, with what it weighs (security and money lead). */
@@ -1567,8 +1537,6 @@ export function pendingDigest(db: Db, at = new Date()): { notices: PendingNotice
     notices,
     asks: listAsks(db, 'open')
       .filter((a) => a.expiresAt >= at.toISOString())
-      // A proposed agent is told in one summary only: asked once, not every morning while its card waits.
-      .filter((a) => !a.agentSuggestion || askRow(db, a.id)?.reason !== IN_DIGEST)
       .sort((a, b) => weightyFirst(a, b, db)),
   }
 }
@@ -1579,11 +1547,8 @@ export function weightOfAsk(db: Db, askId: string): Weight | null {
   return r ? askWeight(r) : null
 }
 
-/**
- * A question's line in the summary, as a lock screen may show it. A proposed agent's says only that Faro has an idea for
- * her team: what it noticed, whatever the theme, is for the card inside the app.
- */
-const digestLine = (a: Ask, max = 120) => (a.agentSuggestion ? say('agentSuggest.digest') : lockScreenText(a.question, max))
+/** A question's line in the summary, as a lock screen may show it. */
+const digestLine = (a: Ask, max = 120) => lockScreenText(a.question, max)
 
 const count = (n: number, kind: 'question' | 'notice' | 'routine') => say(`attention.${kind}${n === 1 ? 'One' : 'Many'}`, { count: n })
 const joinCounts = (parts: string[]) => parts.length > 1 ? say('attention.joinLast', { before: parts.slice(0, -1).join(', '), last: parts.at(-1)! }) : (parts[0] ?? '')
@@ -1657,7 +1622,7 @@ export function sendDigest(
     ...(!input.catchUp ? { standIn: `summary:${dayOf(at)}` } : {}),
     urgency: 'normal',
     items,
-    ...(main && !main.vaultEdit && !main.agentSuggestion ? { ask: noticeButtons(main.id, main.options, main.replyPolicy) } : {}),
+    ...(main && !main.vaultEdit ? { ask: noticeButtons(main.id, main.options, main.replyPolicy) } : {}),
     // What the brief line was written from counts too: a brief that read her mail may quote its senders and links.
     tainted: !!input.brief?.tainted || asks.some((a) => !!askRow(app.db, a.id)?.tainted),
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),

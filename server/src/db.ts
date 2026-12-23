@@ -1408,6 +1408,10 @@ export const MIGRATIONS: string[] = [
 
    DROP INDEX IF EXISTS messages_recalled_chat;
    CREATE INDEX messages_recalled_chat ON messages(seq) WHERE tool_name IN ('memory_search', 'memory_open', 'memory_about', 'conversation_recall', 'branch_open', 'branch_search', 'branch_list', 'dossier_inspect');`,
+  // Faro works alone: the agents it used to propose, their questions' link and when it last looked for one.
+  `DROP TABLE agent_suggestions;
+   ALTER TABLE asks DROP COLUMN agent_suggestion;
+   DELETE FROM settings WHERE key LIKE 'agentSuggest.%';`,
 ]
 
 /**

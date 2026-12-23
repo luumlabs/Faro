@@ -8,8 +8,6 @@ import { isVaultSecretText } from '../../../shared/vault-chat.ts'
 import { privateAsWritten } from '../../../shared/as-written.ts'
 import { credentialSolicitation, hasCredentialSubject, secretShapedReply } from '../../../shared/ask-privacy.ts'
 import { readVaultEditReview, vaultApplies, type VaultEditReview } from '../../../shared/vault-edit-review.ts'
-import { isAgentGlyph, type AgentGlyph } from '../../../shared/agent-glyphs.ts'
-import { TOOL_NAME } from '../words'
 export type { Choice } from './ask-policy'
 
 /*
@@ -61,29 +59,6 @@ export interface AskAnswer {
   at: string
 }
 
-/** A new agent Faro proposes for a theme she keeps coming back to: the card shows exactly this one. */
-export interface AgentSuggestion {
-  id: string
-  name: string
-  glyph: AgentGlyph
-  tagline: string
-  /** Its instructions, as it would be born with them. */
-  purpose: string
-  skills: string[]
-  /** Tool groups it would get (memory and notify always). */
-  tools: string[]
-  /** What Faro noticed, in her words («viajes»). */
-  theme: string
-  /** A delicate topic: it will know it only if she lets it in Ajustes. */
-  delicate: string | null
-  /** The seal «Crear» sends back: her yes is for this card. */
-  token: string
-  status: string
-  /** Once created: the agent and its chat. */
-  agentId: string | null
-  conversationId: string | null
-}
-
 export interface Ask {
   id: string
   agentId: string
@@ -104,7 +79,6 @@ export interface Ask {
   answer: AskAnswer | null
   /** A routine Faro proposes («¿Quieres que lo haga cada mañana?»): its options are Cada día · Entre semana · No. */
   routine: boolean
-  agentSuggestion?: AgentSuggestion
   expiresAt: string
   createdAt: string
   updatedAt: string
@@ -159,38 +133,6 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? 
 const iso = (v: unknown, fallback = new Date().toISOString()) => str(v) ?? fallback
 
 const STATUS: Record<string, AskStatus> = { open: 'open', answered: 'answered', expired: 'expired', withdrawn: 'withdrawn' }
-const DELICATE = new Set(['salud', 'dinero', 'creencias', 'sexualidad', 'legal', 'familia'])
-
-/**
- * A proposed agent, as the server sent it: text clipped, an emblem the app draws, tools it knows, and the seal. Without
- * a name, instructions or a seal it is not a card that can be said yes to: absent.
- */
-export function readAgentSuggestion(raw: unknown): AgentSuggestion | undefined {
-  if (!raw || typeof raw !== 'object') return undefined
-  const g = raw as Record<string, unknown>
-  const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
-  const name = text(g.name, 40)
-  const purpose = text(g.purpose, 1500)
-  const token = typeof g.token === 'string' && /^[0-9a-f]{16}$/.test(g.token) ? g.token : ''
-  if (typeof g.id !== 'string' || !name || !purpose || !token) return undefined
-  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
-  return {
-    id: g.id,
-    name,
-    glyph: isAgentGlyph(g.glyph) ? g.glyph : 'compass',
-    tagline: text(g.tagline, 120),
-    purpose,
-    skills: strings(g.skills).map((x) => x.trim().slice(0, 60)).filter(Boolean).slice(0, 5),
-    tools: [...new Set(strings(g.tools).filter((x) => Object.hasOwn(TOOL_NAME, x)))],
-    theme: text(g.theme, 60),
-    delicate: typeof g.delicate === 'string' && DELICATE.has(g.delicate) ? g.delicate : null,
-    token,
-    status: typeof g.status === 'string' ? g.status : 'proposed',
-    agentId: str(g.agentId),
-    conversationId: str(g.conversationId),
-  }
-}
-
 function readOptions(raw: unknown): AskOption[] {
   return (Array.isArray(raw) ? raw : [])
     .filter((o: any) => o && typeof o.id === 'string' && str(o.label))
@@ -214,7 +156,6 @@ export function readAsk(raw: any): Ask | null {
       }
     : undefined
   const option = a && options.find((o) => o.id === a.option)
-  const agentSuggestion = readAgentSuggestion(raw.agentSuggestion)
   return {
     id: raw.id,
     agentId: typeof raw.agentId === 'string' ? raw.agentId : '',
@@ -232,7 +173,6 @@ export function readAsk(raw: any): Ask | null {
       ? option ? { option: option.id, label: option.label, text: null, at: iso(a.at, iso(raw.updatedAt)) } : null
       : { option: str(a.option), label: typeof a.label === 'string' ? a.label : '', text: str(a.text), at: iso(a.at, iso(raw.updatedAt)) } : null,
     routine: raw.routine === true,
-    ...(agentSuggestion ? { agentSuggestion } : {}),
     expiresAt: iso(raw.expiresAt, createdAt),
     createdAt,
     updatedAt: iso(raw.updatedAt, createdAt),
@@ -522,28 +462,6 @@ export async function openAskReview(id: string) {
 
 function currentAsk(id: string) { return getState().asks.find((a) => a.id === id) ?? privateAsks.get(id) }
 
-/**
- * After «Crear»: she lands in the new agent's chat, on its first message. The agent is read first if its news has not
- * reached this device yet, so the chat opens on it and not on Faro.
- */
-export async function openCreatedAgent(fresh: Ask | undefined) {
-  const { clientEpoch } = getState()
-  const g = fresh?.agentSuggestion
-  if (!g?.agentId) return
-  if (!getState().agents.some((a) => a.id === g.agentId)) {
-    try {
-      const agents = await api().get<State['agents']>('/api/agents')
-      if (clientEpoch !== getState().clientEpoch) return
-      if (Array.isArray(agents)) setState(() => ({ agents: [...agents].sort((a, b) => (a.role === 'main' ? -1 : b.role === 'main' ? 1 : 0)) }))
-    } catch {
-      // Offline for a moment: its chat opens with whatever the store has.
-    }
-  }
-  const { openTarget } = await import('./notifications')
-  if (clientEpoch !== getState().clientEpoch) return
-  openTarget({ kind: 'conversation', agentId: g.agentId, ...(g.conversationId ? { conversationId: g.conversationId } : {}) })
-}
-
 function checkedChoice(id: string, raw: unknown): Choice {
   const c = readChoice(raw)
   const ask = currentAsk(id)
@@ -555,11 +473,10 @@ function checkedChoice(id: string, raw: unknown): Choice {
 /**
  * Answers a question. The local copy stops waiting at once (the card keeps its own moment); a refused answer
  * puts it back and throws. 409 = no longer open (answered on the other device): the server's copy wins.
- * Answering never needs Face ID (docs/proactividad-v2.md: no route of it does).
- * `renderedSuggestion`: the seal of the proposed agent the card showed, captured before any await. «Crear» sends it,
- * never one read later, so her yes is for the agent she saw. Returns the question as the server left it.
+ * Answering never needs Face ID (docs/proactividad-v2.md: no route of it does). Returns the question as the server
+ * left it.
  */
-export async function answerAsk(id: string, c: Choice, renderedToken?: string, renderedSuggestion?: string): Promise<Ask | undefined> {
+export async function answerAsk(id: string, c: Choice, renderedToken?: string): Promise<Ask | undefined> {
   const { clientEpoch } = getState()
   const rendered = currentAsk(id)
   if ((vaultReviewRequired(rendered) || ('option' in c && isVaultOption(c.option))) && (!rendered || !reviewedVaultChoice(rendered, c, renderedToken))) throw new VaultReviewRequired()
@@ -597,7 +514,7 @@ export async function answerAsk(id: string, c: Choice, renderedToken?: string, r
       ? await api().post(ENDPOINTS.later(id), {})
       : applies
         ? await api().signed('POST', ENDPOINTS.answer(id), { ...c, vaultEditToken: renderedToken }, tx('ajustes.motivoCofre'))
-        : await api().post(ENDPOINTS.answer(id), vault ? { ...c, vaultEditToken: renderedToken } : 'option' in c && c.option === 'agent-create' && renderedSuggestion ? { ...c, suggestionToken: renderedSuggestion } : c)
+        : await api().post(ENDPOINTS.answer(id), vault ? { ...c, vaultEditToken: renderedToken } : c)
     if (clientEpoch !== getState().clientEpoch) throw new ChoiceRejected()
     const fresh = readAsk(r)
     if (fresh && fresh.id !== id) throw new ChoiceRejected()

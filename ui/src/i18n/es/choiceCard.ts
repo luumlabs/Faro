@@ -24,8 +24,4 @@ export default {
   esPrivado: 'Eso es una contraseña o un código: va en el Cofre o en la página, no en una respuesta. No lo he enviado.',
   loDejamosParaMasTarde: 'Lo dejamos para más tarde',
   estaPreguntaCaduco: 'Esta pregunta caducó',
-  agentUsa: 'Lo que podrá usar: {que}.',
-  agentInstrucciones: 'Sus instrucciones',
-  agentDelicado: 'Lo de {tema} que ya me contaste no lo sabrá; lo que le cuentes en su chat, sí.',
-  agentNoMore: 'No te lo vuelvo a proponer; si algún día lo quieres, pídemelo.',
 }

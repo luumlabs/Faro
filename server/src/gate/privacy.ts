@@ -56,7 +56,7 @@ export const EXPORTED_TABLES: Record<string, string> = {
   memory_categories: 'memoryCategories', memories: 'memories', entities: 'people', profile: 'profile',
   skill_files: 'skills', skill_events: 'skills', skills: 'skills',
   briefs: 'briefs', tasks: 'tasks', rules: 'rules', approvals: 'approvals', notifications: 'notifications', activity: 'activity', ledger: 'ledger',
-  presence: 'presence', asks: 'asks', checks: 'checks', automation_proposals: 'automationProposals', agent_suggestions: 'agentSuggestions', background_runs: 'backgroundRuns',
+  presence: 'presence', asks: 'asks', checks: 'checks', automation_proposals: 'automationProposals', background_runs: 'backgroundRuns',
   vault_items: 'vault', vault_use: 'vault',
 }
 
@@ -281,8 +281,6 @@ export function exportHead(db: Db) {
     asks: db.all(`SELECT id, agent_id, conversation_id, question, why, options, reason, status, answer, later_at, expires_at, created_at, updated_at FROM asks WHERE ${OUTSIDE_INCOGNITO} ORDER BY created_at`).map((a) => ({ id: a.id, agentId: a.agent_id, conversationId: a.conversation_id, question: a.question, why: a.why, options: parseJson(a.options, []), reason: a.reason, status: a.status, answer: a.answer, laterAt: a.later_at, expiresAt: a.expires_at, createdAt: a.created_at, updatedAt: a.updated_at })),
     checks: db.all(`SELECT id, agent_id, conversation_id, due_at, reason, what, status, result, ran_at, created_at FROM checks WHERE ${OUTSIDE_INCOGNITO} ORDER BY created_at`).map((c) => ({ id: c.id, agentId: c.agent_id, conversationId: c.conversation_id, dueAt: c.due_at, reason: c.reason, what: c.what, status: c.status, result: c.result, ranAt: c.ran_at, createdAt: c.created_at })),
     automationProposals: db.all('SELECT id, title, agent_id, ask_id, status, created_at, answered_at FROM automation_proposals ORDER BY created_at').map((p) => ({ id: p.id, title: p.title, agentId: p.agent_id, askId: p.ask_id, status: p.status, createdAt: p.created_at, answeredAt: p.answered_at })),
-    // The agents Faro proposed her: what it noticed, the agent it showed, how she answered. Its hashes are not words.
-    agentSuggestions: db.all('SELECT id, theme, category, spec, ask_id, agent_id, status, reason, created_at, answered_at FROM agent_suggestions ORDER BY created_at').map((g) => ({ id: g.id, theme: g.theme, category: g.category, agent: parseJson(g.spec, null), askId: g.ask_id, agentId: g.agent_id, status: g.status, reason: g.reason, createdAt: g.created_at, answeredAt: g.answered_at })),
     backgroundRuns: db.all('SELECT id, kind, agent_id, started_at, ended_at, status, steps, input_tokens, output_tokens, cost_usd, notified, asked, planned, refused FROM background_runs ORDER BY started_at').map((r) => ({ id: r.id, kind: r.kind, agentId: r.agent_id, startedAt: r.started_at, endedAt: r.ended_at, status: r.status, steps: r.steps, inputTokens: r.input_tokens, outputTokens: r.output_tokens, costUsd: r.cost_usd, notified: r.notified, asked: r.asked, planned: r.planned, refused: r.refused })),
     // Payments: every line of the ledger (what, where, how much, whether it was authorized).
     ledger: db.all('SELECT id, agent_id, approval_id, rule_id, merchant, domain, amount_cents, currency, description, status, vault_item, expires_at, created_at FROM ledger ORDER BY created_at').map((l) => ({ id: l.id, agentId: l.agent_id, approvalId: l.approval_id, ruleId: l.rule_id, merchant: l.merchant, domain: l.domain, amountCents: l.amount_cents, currency: l.currency, description: l.description, status: l.status, vaultItem: l.vault_item, expiresAt: l.expires_at, createdAt: l.created_at })),
@@ -375,7 +373,7 @@ export const ERASED_TABLES = [
   'briefs', 'detached_task_origins', 'tasks', 'rules', 'approvals', 'notice_deliveries', 'notifications', 'activity', 'ledger', 'nonces', 'payment_trust_turns', 'payment_attempts',
   // Proactivity: her presence (her rhythm is learned from it), questions, the checks agents planned, routine proposals,
   // and the record of background passes (when Faro looked, what it cost).
-  'presence', 'ask_reply_policy', 'vault_edit_proposals', 'ask_human_answers', 'asks', 'checks', 'automation_proposals', 'agent_suggestions', 'background_runs',
+  'presence', 'ask_reply_policy', 'vault_edit_proposals', 'ask_human_answers', 'asks', 'checks', 'automation_proposals', 'background_runs',
   // Who used which credential and when (the Cofre itself stays): the trace quotes nothing, so it goes with the rest.
   'vault_use',
 ] as const
@@ -420,8 +418,6 @@ export const ERASED_SETTINGS = [
 
 /** Families of settings erased by their beginning: one key per rhythm signal, receipt, conversation or ask. */
 export const ERASED_SETTING_PREFIXES = [
-  // Imported databases can still carry the old specialist proposal timestamps.
-  'agentSuggest.',
   'rhythm.', 'vault.chat.receipt:', 'vault.edit.', 'vault.file.receipt:', 'ask.decision.receipt:', 'memory.continuity.', 'skills.retry:', 'skills.cooldown:', 'skills.curator.archiveObservations:', 'skills.personRevision:',
   'resume.receipt:', 'browser.verificationClick29:', 'browser.verificationAttempt:', 'payment.trust.plan:',
   // Which message of a chat a turn that saw a key keeps screenshots out from (agents/conversations.ts keepNoCaptures).

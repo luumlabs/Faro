@@ -52,7 +52,7 @@ const { ReaderHost, useReader, Tray, Sources, LinkCards, VisualContext, togglePi
   picksNow: () => { list: unknown[] }
 }>('test/support/lector-y-bandeja.ts', {
   'api/platform.ts': STAND_INS['api/platform.ts'] + "export const mobileLayout = () => false, parseMoney = () => undefined, approvalProof = () => ''",
-  'api/asks.ts': STAND_INS['api/asks.ts'] + 'export const answerAsk = () => {}, openCreatedAgent = () => {}, pendingNow = () => false, isBackground = () => false',
+  'api/asks.ts': STAND_INS['api/asks.ts'] + 'export const answerAsk = () => {}, pendingNow = () => false, isBackground = () => false',
   'api/store.ts': `
     const unused = () => { throw new Error('unexpected chat action in a reader test') }
     export { unused as dropLocal, unused as loadMessages, unused as refreshState, unused as sendCode,

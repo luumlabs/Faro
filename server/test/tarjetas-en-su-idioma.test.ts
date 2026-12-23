@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setLanguage } from '../src/i18n/index.ts'
-import { createAction } from '../src/agents/specialist.ts'
 import { purchaseAuthorize } from '../src/tools/purchase.ts'
 import type { Action } from '../src/gate/policy.ts'
 import type { ToolContext } from '../src/tools/types.ts'
@@ -32,15 +31,4 @@ test('a purchase authorized ahead: every value on its card is in her language', 
   })
   const es = purchaseAuthorize.describe({ what: 'una maleta de cabina', max_amount: 60, currency: 'EUR' }, ctx) as Action
   assert.equal(es.details.Pagos, 'Una sola compra')
-})
-
-test('a new agent that keeps its own memory, or sees only her profile, says so in her language', () => {
-  const ctx = { agent: { tools: ['memory', 'web'] } }
-  inEnglish(() => {
-    assert.equal(createAction({ name: 'Rumbo', purpose: 'Plans trips', memoryAccess: 'own' }, ctx).details.Memoria, 'doesn’t see yours')
-    assert.equal(createAction({ name: 'Rumbo', purpose: 'Plans trips', memoryAccess: 'profile' }, ctx).details.Memoria, 'only your profile')
-  })
-  assert.equal(createAction({ name: 'Rumbo', purpose: 'Planea viajes', memoryAccess: 'own' }, ctx).details.Memoria, 'no ve la tuya')
-  assert.equal(createAction({ name: 'Rumbo', purpose: 'Planea viajes', memoryAccess: 'profile' }, ctx).details.Memoria, 'solo tu perfil')
-  assert.equal(createAction({ name: 'Rumbo', purpose: 'Planea viajes', memoryAccess: 'shared' }, ctx).details.Memoria, undefined)
 })

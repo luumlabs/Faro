@@ -13,8 +13,6 @@ export interface AskPolicyContext {
   conversationId: string | null
   originConversationId?: string | null
   options: { id: string }[]
-  /** A new agent Faro proposes: «Crear» is her yes for the card with exactly this seal. */
-  agentSuggestion?: { token: string }
 }
 
 export const choiceOnly = (ask: { replyPolicy?: ReplyPolicy } | undefined) => ask?.replyPolicy === 'choice_only'
@@ -56,7 +54,7 @@ export function reviewedVaultChoice(ask: AskPolicyContext, c: Choice, renderedTo
 
 /** Changing a question's contract cancels the old field, selection and asynchronous UI callbacks. */
 export function askContract(ask: AskPolicyContext): string {
-  return JSON.stringify([ask.id, ask.replyPolicy ?? 'text_or_choice', ask.options.map((o) => o.id), ask.vaultEdit, ask.agentSuggestion?.token ?? null])
+  return JSON.stringify([ask.id, ask.replyPolicy ?? 'text_or_choice', ask.options.map((o) => o.id), ask.vaultEdit])
 }
 
 /** Old GETs and answer echoes cannot undo a remediation, even when their timestamps tie. */

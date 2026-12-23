@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { answerAsk, LooksSecret, openCreatedAgent, type Ask } from '../api/asks.ts'
+import { answerAsk, LooksSecret, type Ask } from '../api/asks.ts'
 import { askContract, choiceOnly, vaultReviewRequired } from '../api/ask-policy.ts'
 import { MODAL_SELECTOR } from '../api/approvals.ts'
 import { ownWords } from '../api/failed.ts'
@@ -7,12 +7,9 @@ import { useLink } from '../api/link.ts'
 import { haptic } from '../api/platform.ts'
 import { toast, useStore } from '../api/store.ts'
 import { visible } from '../components/approval-words.ts'
-import { suggestedAgentView } from '../components/suggested-agent.ts'
-import { Mark } from '../art/Marks.tsx'
 import { AnswerArt } from '../art/AnswerArt.tsx'
 import { clock, dayShort } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
-import { Icon } from './Icon.tsx'
 
 /*
  * Una pregunta de Faro: la frase, por qué la hace si hace falta, y sus respuestas, con la que recomienda primero.
@@ -22,10 +19,6 @@ import { Icon } from './Icon.tsx'
  * cuenta, cómo está y cómo quedaría, o que se borra, con sus sitios y cuándo se guardó) y solo se responde con sus
  * botones, con el sello de la tarjeta que se vio. Si varias fichas encajan con lo que pidió borrar, cada una lleva su
  * «Borrar esta» y ninguna va recomendada: elige ella.
- *
- * Un agente que Faro propone también: su emblema dibujado, su nombre y su línea, lo que podrá usar y sus instrucciones.
- * «Crear» lo crea tal cual (con el sello de la tarjeta que se vio) y abre su chat; «No, gracias» es para siempre en
- * ese tema, y no hay «Más tarde».
  */
 
 /** Lo que estaba escribiendo, por pregunta: si la respuesta no llega, la tarjeta vuelve con sus palabras. */
@@ -148,48 +141,6 @@ function VaultChanges({ ask, pick }: { ask: Ask; pick?: Picker }) {
   )
 }
 
-/** El agente que Faro propone, como nacería. */
-function SuggestedAgent({ ask }: { ask: Ask }) {
-  const host = useStore((s) => s.host)
-  const view = suggestedAgentView(ask, host)
-  if (!view) return null
-  return (
-    <section className="ask-agent" aria-label={view.name}>
-      <div className="ask-agent-who">
-        <Mark mark={view.mark} />
-        <div>
-          <p className="ask-agent-name">
-            <bdi>{view.name}</bdi>
-          </p>
-          {view.line && (
-            <p className="ask-agent-line">
-              <bdi>{view.line}</bdi>
-            </p>
-          )}
-        </div>
-      </div>
-      <p className="ask-agent-can">{view.can}</p>
-      {view.delicate && <p className="ask-note">{view.delicate}</p>}
-      <details className="ask-agent-more">
-        <summary>
-          {t('choiceCard.agentInstrucciones')}
-          <Icon name="chevron" size={12} className="chev" />
-        </summary>
-        <p className="selectable">
-          <bdi>{view.purpose}</bdi>
-        </p>
-      </details>
-    </section>
-  )
-}
-
-/** Lo que pasa después de responder a un agente propuesto: su chat, o la palabra de que no se vuelve a proponer. */
-function afterSuggestion(fresh: Ask | undefined, choice: Parameters<typeof answerAsk>[1]) {
-  if (!('option' in choice)) return
-  if (choice.option === 'agent-no') toast(t('choiceCard.agentNoMore'))
-  else if (choice.option === 'agent-create') void openCreatedAgent(fresh)
-}
-
 function Answers({ ask }: { ask: Ask }) {
   const [busy, setBusy] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
@@ -203,8 +154,6 @@ function Answers({ ask }: { ask: Ask }) {
   const live = useLink() === 'live'
   const buttonsOnly = choiceOnly(ask)
   const review = vaultReviewRequired(ask)
-  // A proposed agent is a yes or a no now: «No, gracias» already means not this theme again.
-  const noLater = !!ask.agentSuggestion
   // La recomendada va primero; si no recomienda ninguna, la primera.
   const options = [...ask.options].sort((a, b) => Number(b.recommended) - Number(a.recommended))
   const first = options.find((o) => o.recommended) ?? options[0]
@@ -221,10 +170,9 @@ function Answers({ ask }: { ask: Ask }) {
     setError('')
     setAsWritten(false)
     try {
-      const fresh = await answerAsk(ask.id, choice, ask.vaultEdit?.token, ask.agentSuggestion?.token)
+      await answerAsk(ask.id, choice, ask.vaultEdit?.token)
       kept.delete(ask.id)
       void haptic('success')
-      if (ask.agentSuggestion) afterSuggestion(fresh, choice)
     } catch (e) {
       const message = ownWords(e, 'chat.noPudeResponder')
       // Rechazada por el servidor (por ejemplo, porque parecía una contraseña): lo escrito no se guarda para después.
@@ -311,11 +259,9 @@ function Answers({ ask }: { ask: Ask }) {
             <button type="button" className="btn quiet" disabled={busy} onClick={() => setWriting(true)}>
               {t('ui.otraCosa')}
             </button>
-            {!noLater && (
-              <button type="button" className="btn quiet" disabled={busy || !live} onClick={() => void answer({ later: true })}>
-                {t('ui.masTarde')}
-              </button>
-            )}
+            <button type="button" className="btn quiet" disabled={busy || !live} onClick={() => void answer({ later: true })}>
+              {t('ui.masTarde')}
+            </button>
           </>
         )}
       </div>
@@ -330,26 +276,22 @@ function Answers({ ask }: { ask: Ask }) {
 
 /**
  * `inChat`: dentro de la conversación, una duda de Faro es lo que dice él, sin hoja encima: la pregunta con su voz y las
- * respuestas debajo, pequeñas. Un agente propuesto o una revisión del Cofre siguen siendo su tarjeta entera.
+ * respuestas debajo, pequeñas. Una revisión del Cofre sigue siendo su tarjeta entera.
  */
 export function AskCard({ ask, inChat = false }: { ask: Ask; inChat?: boolean }) {
   const agent = useStore((s) => s.agents.find((x) => x.id === ask.agentId))
   // Una pregunta ya contestada, retirada o caducada no ofrece botones vivos.
   if (ask.status !== 'open') return null
-  const talk = inChat && !ask.agentSuggestion && !vaultReviewRequired(ask)
+  const talk = inChat && !vaultReviewRequired(ask)
   return (
-    <article className={`ask${talk ? ' talk' : ''}${ask.agentSuggestion ? ' ask-agent-card' : ''}`} role="group" aria-label={`${agent?.name ?? 'Faro'}: ${ask.question}`}>
+    <article className={`ask${talk ? ' talk' : ''}`} role="group" aria-label={`${agent?.name ?? 'Faro'}: ${ask.question}`}>
       <p className="ask-what selectable">
         <bdi>{visible(ask.question)}</bdi>
       </p>
-      {ask.agentSuggestion ? (
-        <SuggestedAgent ask={ask} />
-      ) : (
-        ask.why && (
-          <p className="ask-why selectable">
-            <bdi>{visible(ask.why)}</bdi>
-          </p>
-        )
+      {ask.why && (
+        <p className="ask-why selectable">
+          <bdi>{visible(ask.why)}</bdi>
+        </p>
       )}
       {vaultReviewRequired(ask) && ask.vaultEdit && !ask.vaultEdit.pick && <VaultChanges ask={ask} />}
       {/* Si cambia lo que se pregunta o cómo se puede responder, lo escrito y lo elegido empiezan de cero. */}

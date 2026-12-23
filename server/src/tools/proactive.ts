@@ -209,10 +209,7 @@ export const askResolve = defineTool<{ id: string; respuesta?: string; retirar?:
   describe: (a) => ({ tool: 'ask_resolve', category: 'notify', tier: 0, title: a.retirar ? 'Retirar una pregunta' : 'Dar por respondida una pregunta', details: {} }),
   async run(a, ctx) {
     const ask = resolveAsk(ctx.app, String(a.id ?? ''), { text: a.respuesta, withdraw: a.retirar === true, agentId: ctx.agent.id })
-    const g = ask.agentSuggestion
-    // A proposed agent: what the card showed, so a «sí» in her words is acted on with exactly that.
-    const proposal = g && ask.status !== 'withdrawn' ? ` Era la propuesta de crear a «${g.name}» (${g.tagline}); si dijo que sí, créalo con agent_create con estos datos: emblema ${g.glyph}; herramientas ${g.tools.join(', ')}; habilidades ${g.skills.join(', ')}; propósito: ${g.purpose}` : ''
-    return { content: ask.status === 'withdrawn' ? `Retirada: «${ask.question}».` : `Cerrada con su respuesta: «${ask.answer?.label ?? ''}». Actúa según eso.${proposal}` }
+    return { content: ask.status === 'withdrawn' ? `Retirada: «${ask.question}».` : `Cerrada con su respuesta: «${ask.answer?.label ?? ''}». Actúa según eso.` }
   },
 })
 

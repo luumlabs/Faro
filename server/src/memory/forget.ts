@@ -264,11 +264,6 @@ export const SCRUBBED: Column[] = [
   { table: 'proactive_decisions', key: 'seq', column: 'question', mode: 'lines', replacement: FORGOTTEN, place: 'proposals' },
   { table: 'proactive_decisions', key: 'seq', column: 'reason', mode: 'lines', replacement: FORGOTTEN, place: 'proposals' },
   { table: 'automation_proposals', key: 'id', column: 'title', mode: 'title', replacement: 'Propuesta', place: 'proposals' },
-  // A proposed agent: what Faro noticed, its words, and the agent its card showed. Its hashes stay (as tombstones keep
-  // theirs), so the same theme is never proposed again.
-  { table: 'agent_suggestions', key: 'id', column: 'theme', mode: 'title', replacement: 'Tema olvidado', place: 'proposals' },
-  { table: 'agent_suggestions', key: 'id', column: 'signature', mode: 'title', replacement: '', place: 'proposals' },
-  { table: 'agent_suggestions', key: 'id', column: 'spec', mode: 'json', where: 'spec IS NOT NULL', replacement: FORGOTTEN, place: 'proposals' },
   // A routine she asked for stays hers (the report counts it); what an agent or a reflection set up is cleaned.
   { table: 'tasks', key: 'id', column: 'mandate', mode: 'lines', where: 'mandate IS NOT NULL', replacement: null, place: 'routines' },
   { table: 'tasks', key: 'id', column: 'question', mode: 'lines', where: 'question IS NOT NULL', replacement: FORGOTTEN, place: 'routines' },
@@ -377,14 +372,6 @@ export function scrubMemory(db: Db, target: { id: string; content: string; sensi
   }
   for (const a of db.all<{ id: string; question: string; why: string }>("SELECT id, question, why FROM asks WHERE status = 'open'"))
     if (said(a.question, a.why)) (db.run("UPDATE asks SET status = 'withdrawn', updated_at = ? WHERE id = ?", now(), a.id), count('questions'), hooks.withdrew?.(a.id))
-  // An agent proposed for what was forgotten is not proposed any more: its card goes, and its topic with it.
-  for (const g of db.all<{ id: string; ask_id: string | null; theme: string; signature: string; spec: string | null }>("SELECT id, ask_id, theme, signature, spec FROM agent_suggestions WHERE status = 'proposed'")) {
-    const spec = parseJson<{ name?: string; tagline?: string; purpose?: string; skills?: string[] }>(g.spec, {})
-    if (!said(g.theme, g.signature, spec.name, spec.tagline, spec.purpose, ...(Array.isArray(spec.skills) ? spec.skills : []))) continue
-    db.run("UPDATE agent_suggestions SET status = 'forgotten', category = NULL, theme = '', signature = '', spec = NULL, token = NULL, evidence = '{}', answered_at = ? WHERE id = ? AND status = 'proposed'", now(), g.id)
-    if (g.ask_id && Number(db.run("UPDATE asks SET status = 'withdrawn', updated_at = ? WHERE id = ? AND status = 'open'", now(), g.ask_id).changes)) hooks.withdrew?.(g.ask_id)
-    count('proposals')
-  }
   for (const c of SCRUBBED) {
     let rows: Record<string, any>[]
     try {
