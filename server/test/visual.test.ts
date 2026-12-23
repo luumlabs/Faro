@@ -388,34 +388,6 @@ test('what the visual tools teach draws clean, through a turn: a flow and milest
   cleanup()
 })
 
-test('upgrade: Solo Faro retires legacy specialists while main keeps visuals', () => {
-  const { app, agent, cleanup } = setup()
-  const old = (template: string) => app.agents.create({ template, provider: 'fake-visual', model: 'm', tools: ['memory', 'tasks', 'notify'] })
-  const shopping = old('shopping')
-  const agenda = old('agenda')
-  app.db.setSetting('upgrade.groups.v5', false)
-  app.seed()
-  // Solo Faro archives legacy specialists on seed while preserving main's visuals capability.
-  assert.ok(app.agents.get(agent.id).tools.includes('visuals'))
-  assert.equal(app.agents.list().length, 1)
-  assert.equal(app.db.get<{ archived: number }>('SELECT archived FROM agents WHERE id = ?', shopping.id)?.archived, 1)
-  assert.equal(app.db.get<{ archived: number }>('SELECT archived FROM agents WHERE id = ?', agenda.id)?.archived, 1)
-  cleanup()
-})
-
-test('upgrade: the existing main agent gets visuals once', () => {
-  const { app, agent, cleanup } = setup()
-  app.agents.update(agent.id, { tools: agent.tools.filter((t) => t !== 'visuals') })
-  app.db.setSetting('upgrade.groups.v4', false)
-  app.seed()
-  assert.ok(app.agents.get(agent.id).tools.includes('visuals'))
-  // Once: a person who then turns it off for this agent keeps it off.
-  app.agents.update(agent.id, { tools: app.agents.get(agent.id).tools.filter((t) => t !== 'visuals') })
-  app.seed()
-  assert.ok(!app.agents.get(agent.id).tools.includes('visuals'))
-  cleanup()
-})
-
 test('a calendar\'s hours are read as a clock of twelve or of twenty-four writes them, and kept as HH:MM', () => {
   const event = (time: string, end?: string) => {
     const r = readBoard({ charts: [{ type: 'calendar', events: [{ date: '2026-11-24', time, ...(end ? { end } : {}), title: 'Cena con Lucía' }] }] })

@@ -44,7 +44,7 @@ function teamBase(dir: string) {
   const put = (table: string, row: Record<string, string | number | null>) =>
     raw.prepare(`INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`).run(...Object.values(row))
   put('schema_version', { version })
-  for (const [id, name, role] of [['faro', 'Faro', 'main'], ['luz', 'Luz', 'specialist']] as const) put('agents', { id, name, role, glyph: 'x', color: 'blue', provider: 'fake', model: 'fake', archived: role === 'main' ? 0 : 1, created_at: at, updated_at: at })
+  for (const [id, name, role] of [['faro', 'Faro', 'main'], ['luz', 'Luz', 'specialist']] as const) put('agents', { id, name, role, glyph: 'x', color: 'blue', provider: 'fake', model: 'fake', tools: '["memory","agents","web"]', archived: role === 'main' ? 0 : 1, created_at: at, updated_at: at })
   const talk = (id: string, agent: string, kind: string, words: string[], more: Record<string, string | number> = {}) => {
     put('conversations', { id, agent_id: agent, title: id, kind, created_at: at, updated_at: at, ...more })
     words.forEach((content, i) => put('messages', { id: `${id}_${i}`, conversation_id: id, role: i % 2 ? 'assistant' : 'user', source: i % 2 ? 'agent' : 'agent:faro', content, created_at: at }))
@@ -67,7 +67,8 @@ function teamBase(dir: string) {
   put('approvals', { id: 'yes', agent_id: 'luz', conversation_id: 'room', tool: 'web_fetch', category: 'web', tier: 1, title: 'Abrir el museo', action_hash: 'x', status: 'approved', task_id: 'task room', expires_at: at, created_at: at })
   put('collaboration_requests', { id: 'ask', requester_id: 'faro', recipient_id: 'luz', conversation_id: 'chat', approval_id: 'yes', state: 'running', payload: '{}', created_at: at, updated_at: at })
   put('collaboration_grants', { id: 'may', request_id: 'ask', requester_id: 'faro', recipient_id: 'luz', approval_id: 'yes', scope_key: 'k', payload: '{}', created_at: at })
-  put('settings', { key: 'agents.rootBudgetUsd', value: '2' })
+  for (const category of ['agents', 'messages']) put('rules', { id: category, category, effect: 'ask', created_at: at })
+  for (const [key, value] of [['agents.rootBudgetUsd', '2'], ['upgrade.groups.v5', 'true'], ['memory.organization.v1', 'true'], ['user.name', '"Alba"']]) put('settings', { key: key!, value: value! })
   raw.close()
   return version
 }
@@ -91,7 +92,10 @@ test('the books of the old team leave the base; every conversation stays as it w
   assert.deepEqual({ ...db.get<object>("SELECT kind, is_main, seen_seq, title FROM conversations WHERE id = 'chat'")! }, { kind: 'chat', is_main: 1, seen_seq: 2, title: 'chat' })
   assert.deepEqual(db.all("SELECT content FROM messages WHERE conversation_id = 'room' ORDER BY seq").map((m: any) => m.content), ['Busca los horarios del museo', 'Abre de diez a seis'])
   assert.equal(db.get<{ title: string }>("SELECT title FROM approvals WHERE id = 'yes'")!.title, 'Abrir el museo')
-  assert.equal(db.setting('agents.rootBudgetUsd', null), null)
+  // What could be decided about asking another agent decides nothing: it goes, and only that.
+  assert.deepEqual(db.all<{ tools: string }>('SELECT DISTINCT tools FROM agents').map((a) => a.tools), ['["memory","web"]'])
+  assert.deepEqual(db.all<{ id: string }>('SELECT id FROM rules').map((r) => r.id), ['messages'])
+  assert.deepEqual(db.all<{ key: string }>('SELECT key FROM settings').map((s) => s.key), ['user.name'])
 })
 
 test('the copy made before that update has the books, without what came from an incognito chat', (t) => {

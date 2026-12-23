@@ -9,8 +9,7 @@ import { Db } from './db.ts'
 import { internalCalendar } from './services/internal-calendar.ts'
 import { createSecretStore, type SecretStore } from './secrets.ts'
 import { ProviderService } from './providers/service.ts'
-import { AgentService, templateOf } from './agents/agents.ts'
-import { migrateSoloFaro } from './agents/solo-faro.ts'
+import { AgentService } from './agents/agents.ts'
 import { ConversationService, publicMessage } from './agents/conversations.ts'
 import { CHECK_FIRST, Runtime, type RoutineResume } from './agents/runtime.ts'
 import { Readings } from './agents/readings.ts'
@@ -22,7 +21,7 @@ import { embedSaid } from './memory/said.ts'
 import { Titles } from './agents/titles.ts'
 import { SkillService } from './skills/index.ts'
 import { Policy } from './gate/policy.ts'
-import { Preferences, unwriteLock } from './gate/preferences.ts'
+import { Preferences } from './gate/preferences.ts'
 import { Approvals } from './gate/approvals.ts'
 import { ActivityLog, Notifications, Tasks, nextRun, type Task, type TaskNews } from './services/basics.ts'
 import { agendaTick } from './services/agenda.ts'
@@ -48,9 +47,6 @@ import { briefMode, initProactive, isWakeBrief, proactiveTick, watchCheckSources
 import { rhythm } from './services/rhythm.ts'
 import { watchNotices } from './services/notices.ts'
 import { stopPushService } from './services/push.ts'
-import { migrateProfileVoice } from './memory/view.ts'
-import { migrateMemoryScopes } from './memory/scope.ts'
-import { migrateMemoryOrganization } from './memory/organize-migration.ts'
 import type { Agent } from './agents/agents.ts'
 import { Backups } from './services/backups.ts'
 import { embedPolicy, isOnDevice, mainProvider, staysOnMac } from './services/side-providers.ts'
@@ -565,87 +561,9 @@ export class App {
   }
 
   seed() {
-    // New capabilities reach the main agent of existing installs once.
-    if (!this.db.setting('upgrade.groups.v2', false)) {
-      for (const a of this.agents.list()) if (a.role === 'main') this.agents.update(a.id, { tools: [...new Set([...a.tools, 'images', 'plugins'])] as Agent['tools'] })
-      this.db.setSetting('upgrade.groups.v2', true)
-    }
-    // Apple apps (Mail, Contacts, Notes, Shortcuts, reading Messages) reach the existing main agent once.
-    if (!this.db.setting('upgrade.groups.v3', false)) {
-      for (const a of this.agents.list()) if (a.role === 'main') this.agents.update(a.id, { tools: [...new Set([...a.tools, 'mail', 'contacts', 'notes', 'shortcuts', 'messages'])] as Agent['tools'] })
-      this.db.setSetting('upgrade.groups.v3', true)
-    }
-    // Charts, tables and slide decks in the chat reach the existing main agent once.
-    if (!this.db.setting('upgrade.groups.v4', false)) {
-      for (const a of this.agents.list()) if (a.role === 'main') this.agents.update(a.id, { tools: [...new Set([...a.tools, 'visuals'])] as Agent['tools'] })
-      this.db.setSetting('upgrade.groups.v4', true)
-    }
-    // Shopping shows what it finds as cards and the agenda draws her week: their agents already made get it once.
-    if (!this.db.setting('upgrade.groups.v5', false)) {
-      for (const a of this.agents.list()) if (['shopping', 'agenda'].includes(templateOf(a) ?? '')) this.agents.update(a.id, { tools: [...new Set([...a.tools, 'visuals'])] as Agent['tools'] })
-      this.db.setSetting('upgrade.groups.v5', true)
-    }
-    // File search has its own group and switch now. In the Mac app it was part of controlling the Mac, so every list of
-    // tools that had the Mac keeps it (db.ts FILES_FROM_MAC) and a Mac switched off keeps it off, once. On Faro Server
-    // «mac» is the base's own desktop, which never held the search: as a new group, it reaches the existing main agent
-    // once, and nothing else changes there (no other agent, no narrower grant, no switch).
-    if (!this.db.setting('upgrade.files.v1', false)) {
-      if (this.host === 'app') {
-        this.db.carryFilesFromMac()
-        const disabled = this.db.setting<unknown>('capabilities.disabled', [])
-        if (Array.isArray(disabled) && disabled.includes('mac') && !disabled.includes('files')) this.db.setSetting('capabilities.disabled', [...disabled, 'files'])
-      } else {
-        for (const a of this.agents.list()) if (a.role === 'main') this.agents.update(a.id, { tools: [...new Set([...a.tools, 'files'])] as Agent['tools'] })
-      }
-      this.db.setSetting('upgrade.files.v1', true)
-    }
-    // The morning brief now publishes a structured brief for Hoy instead of a loose notification.
-    if (!this.db.setting('upgrade.brief.v1', false)) {
-      const briefTask = this.db.setting<string | null>('morningBrief.taskId', null)
-      if (briefTask && this.tasks.list().some((t) => t.id === briefTask)) this.tasks.update(briefTask, { instructions: MORNING_BRIEF })
-      this.db.setSetting('upgrade.brief.v1', true)
-    }
-    // Proactivity v2: the brief goes out when she wakes up, not at a fixed hour. The default 08:00 one becomes «al
-    // despertar» (08:00 stays its net until her rhythm is learned); a time she picked herself stays fixed.
-    if (!this.db.setting('upgrade.brief.v2', false)) {
-      const briefTask = this.db.setting<string | null>('morningBrief.taskId', null)
-      const task = briefTask ? this.tasks.list().find((t) => t.id === briefTask) : undefined
-      if (task) {
-        const fixed = task.schedule.type === 'daily' && task.schedule.time !== '08:00'
-        this.db.setSetting('morningBrief.mode', fixed ? 'fixed' : 'wake')
-        this.tasks.update(task.id, { instructions: MORNING_BRIEF })
-      }
-      this.db.setSetting('upgrade.brief.v2', true)
-    }
-    // What she must decide reaches her as a question with buttons in the morning notice, not as a line of text
-    // (docs/profundidad/02-proactividad.md A6): the brief's instructions say so once.
-    if (!this.db.setting('upgrade.brief.v3', false)) {
-      const briefTask = this.db.setting<string | null>('morningBrief.taskId', null)
-      if (briefTask && this.tasks.list().some((t) => t.id === briefTask)) this.tasks.update(briefTask, { instructions: MORNING_BRIEF })
-      this.db.setSetting('upgrade.brief.v3', true)
-    }
-    // The brief's last message is written to her: it is what she reads when she opens it from the Bitácora.
-    if (!this.db.setting('upgrade.brief.v4', false)) {
-      const briefTask = this.db.setting<string | null>('morningBrief.taskId', null)
-      if (briefTask && this.tasks.list().some((t) => t.id === briefTask)) this.tasks.update(briefTask, { instructions: MORNING_BRIEF })
-      this.db.setSetting('upgrade.brief.v4', true)
-    }
-    // The «enséñamelo antes» lock is gone: what it left written in her chats no longer tells the agent to stop.
-    if (!this.db.setting('upgrade.lockGone', false)) {
-      unwriteLock(this.db)
-      this.db.setSetting('upgrade.lockGone', true)
-    }
-    // The profile speaks to the person under «Sobre ti»: an older third-person one is rewritten once.
-    migrateProfileVoice(this)
-    // Every memory has a scope (Compartido · Solo de un agente · Sensible): existing ones are classified once.
-    migrateMemoryScopes(this)
-    migrateMemoryOrganization(this)
-    // The team thinks with the main agent's model (agents.ts teamFollowsMain): a team that drifted is put right.
-    this.agents.teamFollowsMain()
-    if (this.agents.list().length) {
-      migrateSoloFaro(this)
-      const main = this.agents.main()
-      if (main) this.conversations.ensureMain(main.id)
+    const existing = this.agents.main()
+    if (existing) {
+      this.conversations.ensureMain(existing.id)
       return
     }
     const configured = this.providers.defaultChoice()

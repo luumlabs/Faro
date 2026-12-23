@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 
 /*
  * «Enséñamelo antes» is the model's to keep, with her words and its instructions: no code holds anything back.
@@ -90,7 +89,7 @@ function fresh(t: { after: (fn: () => void) => void }) {
     await until(() => !app.runtime.isRunning(conversationId) && app.conversations.messages(conversationId).filter((m) => m.role === 'assistant' && m.content.trim()).length > before)
   }
   const toolSaid = (conversationId: string) => app.conversations.messages(conversationId, { includeHidden: true }).filter((m) => m.role === 'tool').map((m) => m.content)
-  return { app, dir, main: app.agents.get(main.id), ran, say, toolSaid }
+  return { app, main: app.agents.get(main.id), ran, say, toolSaid }
 }
 
 test('she asks to see it first: nothing is held in code, a command runs, and her next message needs no word list', async (t) => {
@@ -112,8 +111,8 @@ test('she asks to see it first: nothing is held in code, a command runs, and her
   }
 })
 
-test('the instructions say when to ask and when to do; the lock, its tool and its table are gone', async (t) => {
-  const { app, dir, main } = fresh(t)
+test('the instructions say when to ask and when to do, with no lock nor a tool for one', async (t) => {
+  const { app, main } = fresh(t)
   try {
     const tools = toolsFor(app, main)
     const prompt = systemPrompt(app, main, tools)
@@ -124,45 +123,6 @@ test('the instructions say when to ask and when to do; the lock, its tool and it
     assert.doesNotMatch(prompt, /Retenci[oó]n|retiene|show_first/)
     assert.ok(!tools.some((x) => x.name === 'show_first'))
     assert.deepEqual(preferenceTools.map((x) => x.name), ['preference_save', 'preference_remove'])
-    assert.equal(app.db.get("SELECT 1 AS x FROM sqlite_master WHERE name = 'holds'"), undefined)
-    // An install that had the table loses it when it starts.
-    const held = app.conversations.create(main.id)
-    app.conversations.add(held.id, { role: 'user', content: 'revisa el código y enséñamelo antes de enviar', source: 'mac', context: '<contexto>\nHoy es jueves.\nRetención abierta: tu persona pidió ver antes lo que vayas a enviar, publicar, borrar o pagar en esta conversación («enséñamelo antes»). Prepáralo, enséñaselo completo y espera su sí; mientras tanto esas acciones no se ejecutan.\n</contexto>' })
-    app.conversations.add(held.id, { role: 'tool', content: 'Retención abierta («enséñamelo antes»). Prepáralo, enséñaselo completo en el chat y termina tu turno preguntándole si lo haces; saldrá cuando responda que sí.', toolCallId: 't1', toolName: 'show_first' })
-    app.conversations.add(held.id, { role: 'tool', content: 'Retenido: tu persona pidió verlo antes («enséñamelo antes»). No hice «Ejecutar un comando en la terminal». Enséñaselo completo en el chat y termina tu turno preguntándole si lo haces. Saldrá cuando ella responda que sí. No lo intentes por otra vía ni se lo encargues a otro agente.', toolCallId: 't2', toolName: 'shell_run' })
-    app.conversations.add(held.id, { role: 'tool', content: 'src/tutor.ts: hint()', toolCallId: 't3', toolName: 'shell_run' })
-    await app.stop().catch(() => undefined)
-    const raw = new DatabaseSync(join(dir, 'faro.db'))
-    // The table as it was (its foreign key and its index), with a hold open on a chat that had been refused a command.
-    raw.exec(`PRAGMA foreign_keys = ON;
-      CREATE TABLE holds (
-        id TEXT PRIMARY KEY,
-        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-        message_id TEXT,
-        quote TEXT NOT NULL,
-        opened_by TEXT NOT NULL,
-        after_seq INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT NOT NULL,
-        released_at TEXT,
-        released_by TEXT
-      );
-      CREATE INDEX holds_open ON holds(conversation_id, released_at);`)
-    raw.prepare('INSERT INTO holds (id, conversation_id, quote, opened_by, created_at) VALUES (?, ?, ?, ?, ?)').run('hld_1', held.id, 'enséñamelo antes', 'agent', new Date().toISOString())
-    raw.prepare("DELETE FROM settings WHERE key = 'upgrade.lockGone'").run()
-    raw.close()
-    const again = new App({ dataDir: dir })
-    try {
-      assert.equal(again.db.get("SELECT 1 AS x FROM sqlite_master WHERE name IN ('holds', 'holds_open')"), undefined)
-      assert.ok(again.conversations.get(held.id), 'the chat stays')
-      // What the lock left written there no longer tells the agent to stop (once, when Faro starts).
-      again.seed()
-      const said = again.conversations.messages(held.id, { includeHidden: true })
-      assert.deepEqual(said.filter((m) => m.role === 'tool').map((m) => m.content), ['Ese candado ya no existe: nada queda retenido.', 'No se hizo: lo paró un candado («enséñamelo antes») que ya no existe. Ahora nada lo impide.', 'src/tutor.ts: hint()'])
-      assert.equal(said.find((m) => m.role === 'user')!.context, '<contexto>\nHoy es jueves.\n</contexto>')
-      assert.equal(again.db.setting('upgrade.lockGone', false), true)
-    } finally {
-      await again.stop().catch(() => undefined)
-    }
   } finally {
     await app.stop().catch(() => undefined)
   }

@@ -254,29 +254,6 @@ const researchPrivacyTriggers = [
       WHERE EXISTS (SELECT 1 FROM private_research_rooms p WHERE p.room = m.conversation_id));
   END;`).join('\n')
 
-/**
- * Whether the list of tool groups at `path` of `column` has "mac" and not yet "files" (FILES_FROM_MAC). A value that
- * is not valid JSON, or holds no list there (NULL, no cap, a text), has neither and stays as it was: json_each,
- * json_type and json_extract throw on a malformed value, and an update that throws at start keeps Faro from starting.
- */
-function addsFiles(column: string, path = '$'): string {
-  const groups = `CASE WHEN json_type(CASE WHEN json_valid(${column}) THEN ${column} END, '${path}') = 'array' THEN json_extract(${column}, '${path}') ELSE '[]' END`
-  return `EXISTS (SELECT 1 FROM json_each(${groups}) WHERE value = 'mac') AND NOT EXISTS (SELECT 1 FROM json_each(${groups}) WHERE value = 'files')`
-}
-
-/**
- * File search used to share Mac control's grant in the Mac app. Every list of tool groups there that has "mac" gets
- * "files" too, so nothing that could search loses it: an agent's groups, the narrower grants of a routine, and those
- * carried by a queued run and by a step kept on its card. Run once at start by the Mac app only (App.seed): on Faro Server «mac»
- * is its own desktop, which never held the search, and none of these is carried there (only its main agent gets the
- * search, as a new group).
- */
-export const FILES_FROM_MAC = `
-  UPDATE agents SET tools = json_insert(tools, '$[#]', 'files') WHERE ${addsFiles('agents.tools')};
-  UPDATE tasks SET cap = json_insert(cap, '$[#]', 'files') WHERE ${addsFiles('tasks.cap')};
-  UPDATE run_queue SET opts = json_insert(opts, '$.cap[#]', 'files') WHERE ${addsFiles('run_queue.opts', '$.cap')};
-  UPDATE approvals SET step = json_insert(step, '$.cap[#]', 'files') WHERE ${addsFiles('approvals.step', '$.cap')};`
-
 export const MIGRATIONS: string[] = [
   `
   CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -1276,8 +1253,7 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE checks ADD COLUMN priced INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE checks ADD COLUMN habit TEXT;
   `,
-  // The file search tool's new name (find_files): a rule kept for it still applies. Which lists of tools get its new
-  // group is carried at start, which knows the host (FILES_FROM_MAC, App.seed).
+  // The file search tool's new name (find_files): a rule kept for it still applies.
   `
   UPDATE rules SET tool = 'find_files' WHERE tool = 'mac_find_files';
   `,
@@ -1457,7 +1433,12 @@ export const MIGRATIONS: string[] = [
    ALTER TABLE approvals DROP COLUMN task_id;
    ALTER TABLE conversations DROP COLUMN thread_id;
    ALTER TABLE conversations DROP COLUMN handoff_from;
-   DELETE FROM settings WHERE key = 'agents.rootBudgetUsd';`,
+   DELETE FROM settings WHERE key = 'agents.rootBudgetUsd';
+   UPDATE agents SET tools = (SELECT json_group_array(value) FROM json_each(agents.tools) WHERE value != 'agents')
+     WHERE EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(agents.tools) THEN agents.tools ELSE '[]' END) WHERE value = 'agents');
+   DELETE FROM rules WHERE category = 'agents';
+   -- Marks of changes made once at a start: every base there is has been through them.
+   DELETE FROM settings WHERE (key GLOB 'upgrade.*' AND key != 'upgrade.financeFarewell') OR key = 'memory.organization.v1';`,
 ]
 
 /**
@@ -1770,11 +1751,6 @@ export class Db {
       key,
       JSON.stringify(value),
     )
-  }
-
-  /** File search out of Mac control's grant, in every list of tools that had it (FILES_FROM_MAC): the Mac app's, once. */
-  carryFilesFromMac() {
-    this.tx(() => this.raw.exec(FILES_FROM_MAC))
   }
 
   close() {

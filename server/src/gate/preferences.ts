@@ -30,20 +30,6 @@ export interface Preference {
   createdAt: string
 }
 
-/**
- * What the lock left written in her chats, put as it is now (once: app.ts seed). Its refusals told the agent not to
- * try by any other way, and a line in each turn said nothing would run there: read again in a later turn, they
- * would still stop it.
- */
-export function unwriteLock(db: Db) {
-  db.run("UPDATE messages SET content = ? WHERE role = 'tool' AND content LIKE 'Retenido: tu persona pidió verlo antes%'", 'No se hizo: lo paró un candado («enséñamelo antes») que ya no existe. Ahora nada lo impide.')
-  db.run("UPDATE messages SET content = ? WHERE role = 'tool' AND tool_name = 'show_first'", 'Ese candado ya no existe: nada queda retenido.')
-  const line = 'Retención abierta: tu persona pidió ver antes'
-  for (const m of db.all<{ id: string; context: string }>('SELECT id, context FROM messages WHERE context LIKE ?', `%${line}%`)) {
-    db.run('UPDATE messages SET context = ? WHERE id = ?', m.context.split('\n').filter((l) => !l.includes(line)).join('\n'), m.id)
-  }
-}
-
 const toPreference = (r: any): Preference => ({ id: r.id, kind: r.kind, text: r.text, quote: r.quote, createdAt: r.created_at })
 
 const tokens = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
