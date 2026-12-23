@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { atEndOf, leaving, without, writingIn, type Place, type Trail } from '../src/chat/trail.ts'
 import { exchange, openChat, VIEW, type Talk } from './support/chat-page.ts'
+import { settle } from './support/dom.ts'
 
 /*
  * Going from one conversation to another, to the very moment something was said, and back to where she was
@@ -263,6 +264,26 @@ test('a conversation that is gone gives way to «Faro»; one that could not be r
   fail = false
   await c.press(c.$('.chat-empty .btn'))
   assert.deepEqual([c.title(), c.way(), c.atEnd()], ['Cena del sábado', 'Faro', 0])
+})
+
+test('one she has read before stays on screen though it cannot be read now, and is brought up to date behind; nothing she does meanwhile is undone', async (t) => {
+  let fail = false
+  const talk = viaje(40)
+  const c = await openChat(t, [faro(), talk], { answer: (_method, path) => (fail && path.startsWith('/api/conversations/cnv_viaje') ? Promise.reject(new TypeError('Load failed')) : undefined) })
+  await c.choose('Viaje a Japón')
+  await c.choose('Faro')
+  fail = true
+  await c.choose('Viaje a Japón')
+  assert.deepEqual([c.title(), c.$$('.chat-problem').length, c.rows().at(-1)], ['Viaje a Japón', 0, 'v_39'])
+  // The same where she already is: a notice of the conversation in front of her takes nothing from her.
+  await c.go('cnv_viaje')
+  assert.deepEqual([c.$$('.chat-problem').length, c.rows().length], [0, 40])
+  await c.press(c.$('.who'))
+  talk.said.push(...exchange('w', 2, { seq: 9000 }))
+  fail = false
+  await settle(1700)
+  assert.equal(c.rows().at(-1), 'w_1')
+  assert.equal(c.$$('.sheet').length, 1, 'the list she opened meanwhile stays open')
 })
 
 test('its words are asked for with it, once; an incognito one\'s only when the base has said it is hers to open', async (t) => {

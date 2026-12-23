@@ -10,7 +10,7 @@ import { cameSince, newestStored, pictureOf } from '../api/held.ts'
 import { useLink } from '../api/link.ts'
 import { chatDevice, forgetMobileChat, readMobileChat, rememberMobileChat } from '../api/mobile-chat.ts'
 import { goToMoment, leaveMoment, left, meetTheLatest, readBeyond, readingIn } from '../api/moment.ts'
-import { api, consumeComposerFocus, dropLocal, getState, loadEarlier, loadMessages, lookForCodeOnce, rememberUnsent, sendCode, sendMessage, setTaskProgress, takeComposerText, takeRequest, unsentPayload, useStore, type Agent, type SendHow, type State } from '../api/store.ts'
+import { api, consumeComposerFocus, dropLocal, getState, loadEarlier, loadMessages, lookForCodeOnce, readBehind, rememberUnsent, sendCode, sendMessage, setTaskProgress, takeComposerText, takeRequest, unsentPayload, useStore, type Agent, type SendHow, type State } from '../api/store.ts'
 import { speak, stopSpeaking } from '../api/voice.ts'
 import { PlaceArt } from '../art/PlaceArt.tsx'
 import { SkyBirds } from '../art/SkyBirds.tsx'
@@ -339,7 +339,11 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       rememberChat(deviceId, openedAgent, found)
       await (words && found.id === conversationId ? words : loadMessages(found.id))
     } catch (e) {
-      if (stillOpening()) setProblem(failedWords(e, 'chat.noPudeAbrirla'))
+      if (!stillOpening()) return
+      const { messages, moment } = getState()
+      // What this screen has of it stays hers to read, and is brought up to date behind.
+      if (conversationId && shownId.current === conversationId && (messages[conversationId] || moment?.conversationId === conversationId)) void readBehind(conversationId)
+      else setProblem(failedWords(e, 'chat.noPudeAbrirla'))
     }
   }, [])
 

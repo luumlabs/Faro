@@ -1453,6 +1453,12 @@ async function reloadChatAfterReconnect(id: string) {
   }
 }
 
+/**
+ * What is on screen of a conversation could not be read again: it is tried behind it, as after a return (the next one
+ * reads it too).
+ */
+export const readBehind = (id: string) => again(() => reloadChatAfterReconnect(id))
+
 function onEvent(e: any) {
   if (inFlight.size && OVERLAID.has(e.type)) for (const j of inFlight) j.push(e)
   if (e.type !== 'message.delta') commitDeltas.flush()
