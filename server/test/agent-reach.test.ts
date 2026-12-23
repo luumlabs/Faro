@@ -95,7 +95,7 @@ test('search launches only a fixed backend, passes a literal query and returns b
   assert.equal(result.status, 'ok')
   assert.deepEqual(result.items, [{ url: page, title: 'A report', text: 'z'.repeat(1200), kind: 'listing' }])
   const [call] = await f.calls()
-  assert.deepEqual(call.args, ['web', 'search', '--backend', 'exa', '--timeout', '20', '--limit', '10', '--', q])
+  assert.deepEqual(call.args, ['web', 'search', '--backend', 'exa', '--timeout', '20', '--limit', '25', '--', q])
   assert.equal(call.home, call.cwd)
   assert.ok(!call.keys.some((k) => /proxy|cookie|qa_secret|api_key/i.test(k)))
   assert.ok(call.keys.includes('REACH_API_SUPERVISED'))
@@ -203,6 +203,15 @@ test('an ok envelope containing the Reddit network wall is never cited, malforme
   }
   await f.configure({ ok: false, backend: null, error: { code: 'NOT_FOUND', message: 'gone' }, items: [] })
   assert.equal((await f.run(req)).status, 'empty')
+  // An index without rows, or without rows of that site, found nothing: it is not out of service.
+  for (const [channel, message, status] of [
+    ['web', 'Exa returned no recognizable search results', 'empty'],
+    ['reddit', 'Public web returned no usable content in the requested scope', 'empty'],
+    ['web', 'connection reset by peer', 'unavailable'],
+  ] as const) {
+    await f.configure({ ok: false, backend: null, error: { code: 'UPSTREAM_BROKEN', message }, items: [] })
+    assert.equal((await f.run({ channel, action: 'search', query: 'orchards' })).status, status, message)
+  }
 })
 
 test('caller abort kills the process group; timeout is reported and isolated profiles are removed', async (t) => {

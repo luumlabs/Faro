@@ -132,6 +132,7 @@ test('one unavailable private index stops keyword retries, permits a known page 
   const read = t.mock.method(webTools.find(t => t.name === 'web_fetch')!, 'run', async () => ({content:'Read from the supplied page.', tainted:true}))
   await w.turn('Investiga este asunto. Te comparto https://example.org/library')
   assert.deepEqual(seen, ['html.duckduckgo.com'])
+  assert.match(w.replies()[0]!.content, /Reddit no se consultó\. El buscador dejó de contestar/)
   assert(duck.restsUntil >= before + 75_000)
   assert.equal(read.mock.callCount(), 1)
   assert.equal(w.replies().filter(r => r.meta?.outcome === 'unverified').length, 1)
@@ -212,7 +213,7 @@ const listing = (url: string, title = 'Alto Glacier', text = 'Field notes.') => 
 const query = (args: Record<string, unknown>): ToolCall => ({ id: 'find', name: 'web_search', arguments: JSON.stringify({query:'Alto Glacier', ...args}) })
 
 test('one ordinary search starts both channels before either resolves and stores only the distinct, budgeted listings from the requested channels', async t => {
-  const w = chatWorld(t, (_, n) => n === 1 ? [query({limit:4})] : undefined)
+  const w = chatWorld(t, (_, n) => n === 1 ? [query({limit:3})] : undefined)
   const started: AgentReachRequest[] = []
   const allStarted = Promise.withResolvers<void>()
   const withheld = 'https://unrelated.example/brioche'
@@ -228,14 +229,67 @@ test('one ordinary search starts both channels before either resolves and stores
     return { channel:req.channel, action:req.action, status:'ok', items }
   })
   await w.turn('¿Qué se sabe sobre Alto Glacier?')
-  assert.deepEqual(started.map(q => [q.channel, q.query, q.limit]), [['web', 'Alto Glacier', 4], ['reddit', 'Alto Glacier', 2]])
+  assert.deepEqual(started.map(q => [q.channel, q.query, q.limit]), [['web', 'Alto Glacier', 25], ['reddit', 'Alto Glacier', 15]])
   const [receipt] = w.replies()
   assert.equal(w.replies().length, 1)
-  const urls = [glacier, thread, 'https://survey.example/second', 'https://survey.example/third']
+  const urls = [glacier, 'https://survey.example/second', 'https://survey.example/third', thread]
   assert.deepEqual(receipt!.meta?.searchUrls, urls)
   assert.deepEqual(publicMessage(receipt!).researchSources?.map(s => s.url), urls)
   assert.match(receipt!.content, /Resultado del índice/)
   assert(!receipt!.content.includes(withheld) && !receipt!.content.includes(discarded))
+  assert.match(receipt!.content, /Reddit: 1 hilo\./)
+})
+
+test('every search asks Reddit or says why it did not, whoever is asking', async t => {
+  const w = chatWorld(t)
+  const cloud = w.app.agents.create({ template: 'researcher', role: 'specialist', provider: 'deepseek', model: 'fixture' })
+  w.app.db.setSetting('plugins.enabled', ['productos'])
+  w.app.conversations.add(w.chat.id, { role: 'user', content: '¿Qué glaciar visito?', source: 'mac' })
+  const human = w.app.conversations.lastDirectHumanId(w.chat.id)
+  const asked: string[] = []
+  let threads = [listing(thread)]
+  t.mock.method(reach, 'run', async (r: AgentReachRequest): Promise<AgentReachResult> => {
+    asked.push(r.channel)
+    const items = r.channel === 'web' ? [listing(glacier)] : threads
+    return { channel: r.channel, action: r.action, status: items.length ? 'ok' : 'empty', items }
+  })
+  const previous = { restsUntil: duck.restsUntil, gapMs: duck.gapMs }
+  t.after(() => { Object.assign(duck, previous) })
+  duck.restsUntil = duck.gapMs = 0
+  t.mock.method(globalThis, 'fetch', async (raw: string) => {
+    const reddit = new URL(raw).searchParams.get('q')!.startsWith('site:reddit.com')
+    asked.push(reddit ? 'reddit' : 'web')
+    return new Response('<a class="result__a" href="' + (reddit ? thread : glacier) + '">Alto</a><a class="result__snippet">Notas</a>')
+  })
+  const live = { depth: 0, humanMessageId: human }
+  const search = webTools.find(tool => tool.name === 'web_search')!
+  const run = async (agent: typeof cloud, over: object, args: object) => {
+    asked.length = 0
+    const ctx = { app: w.app, agent, conversationId: w.chat.id, runId: 'run', tainted: false, signal: new AbortController().signal, ...over } as any
+    const input = { query: 'Alto Glacier', ...args } as any
+    return search.run(input, { ...ctx, action: await search.describe(input, ctx) })
+  }
+  for (const agent of [cloud, w.agent]) for (const [name, over] of Object.entries({
+    'live chat': live, 'scheduled work': { depth: 0, background: true }, 'delegated work': { ...live, depth: 1 }, 'on its own': { depth: 0, alone: 'routine' },
+  })) {
+    const r = await run(agent, over, {})
+    assert.deepEqual(asked, ['web', 'reddit'], agent.provider + ', ' + name)
+    assert.deepEqual(r.searchUrls, [glacier, thread], agent.provider + ', ' + name)
+    assert.equal(r.redditNote, 'Reddit: 1 hilo.')
+  }
+  for (const args of [{ limit: 1 }, { limit: 10 }, { query: 'Alto Glacier -site:shop.example' }, { products: true }]) {
+    const r = await run(w.agent, live, args)
+    assert.deepEqual(asked, ['web', 'reddit'], JSON.stringify(args))
+    assert.ok(r.searchUrls!.includes(thread), JSON.stringify(args))
+  }
+  assert.deepEqual((await run(w.agent, live, { query: 'site:reddit.com Alto Glacier' })).searchUrls, [thread])
+  assert.deepEqual(asked, ['reddit'])
+  for (const args of [{ source: 'web_only' }, { query: 'site:survey.example glacier' }, { query: 'glacier -site:reddit.com' }]) {
+    assert.match((await run(w.agent, live, args)).content, /Reddit no se consultó\. \S/, JSON.stringify(args))
+    assert.deepEqual(asked, ['web'])
+  }
+  threads = []
+  assert.match((await run(w.agent, live, {})).content, /Reddit: ningún hilo sobre esto\./)
 })
 
 test('a failed channel contributes no links and leaves any evidence from the other channel available, even at limit one', async t => {
@@ -255,8 +309,8 @@ test('a failed channel contributes no links and leaves any evidence from the oth
     const r = w.replies().at(-1)!
     assert.deepEqual(publicMessage(r).researchSources?.map(s => s.url), mode === 'both' ? [] : [mode === 'throw' ? thread : glacier])
     assert.equal(r.meta?.outcome === 'unverified', mode === 'both')
-    if (mode === 'blocked' || mode === 'both') assert.match(r.content, /Reddit — .*?(restringi|restrict)/)
-    if (mode === 'offsite') assert.match(r.content, /enlaces a hilos|discussion links/)
+    if (mode === 'blocked' || mode === 'both') assert.match(r.content, /Reddit no respondió\. .*restringi/)
+    if (mode === 'offsite') assert.match(r.content, /Reddit: ningún hilo/)
   }
 })
 
@@ -408,7 +462,7 @@ test('when Exa and the Reddit backup are limited together, keep web results and 
   assert.equal(replies.length, 3)
   assert.deepEqual(sent.sort(), ['api.mwmbl.org', 'html.duckduckgo.com'])
   assert.match(replies[0]!.content, /Mwmbl/)
-  assert.match(replies[0]!.content, /Reddit — .*limit/i)
+  assert.match(replies[0]!.content, /Reddit no respondió\. .*limit/i)
   assert.deepEqual(replies[0]!.meta?.searchUrls, [glacier])
   assert.deepEqual(publicMessage(replies[0]!).researchSources, [{ url: glacier, title: 'Alto' }])
   assert.equal(replies[1]!.meta?.outcome, 'unverified')
@@ -497,7 +551,9 @@ test('Store pairing limits the entire shared base to approved discovery, without
   assert.deepEqual(sent, ['api.mwmbl.org'])
   const receipt = w.replies()[0]!
   assert.deepEqual(receipt.meta?.searchUrls, [glacier])
-  assert.doesNotMatch(receipt.content, /Original body|Unlicensed|Reddit|External discussion|Subtitles|youtu\.be/i)
+  const [rows, why] = receipt.content.split('\n\n')
+  assert.doesNotMatch(rows!, /Original body|Unlicensed|Reddit|External discussion|Subtitles|youtu\.be/i)
+  assert.match(why!, /Reddit no se consultó\. .*App Store/)
   assert.equal(remote.mock.callCount(), 0)
   auth.revoke(second.id)
   assert.equal(w.app.storeWeb, false)

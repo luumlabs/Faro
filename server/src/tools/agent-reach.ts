@@ -52,7 +52,7 @@ export const agentReachRuntime = {
 
 const channels = new Set(['web', 'youtube', 'reddit'])
 const actions = new Set(['search', 'read', 'subtitle'])
-const maxItems = 10
+const maxItems = 25
 const pauses = new Map<string, number>()
 const searchProvider = (channel: AgentReachChannel) => channel === 'youtube' ? 'yt-dlp' : 'exa'
 export function searchCoolingDown(channel: AgentReachChannel) {
@@ -205,7 +205,8 @@ function parseEnvelope(
       /\b(?:401|403|forbidden|access denied|blocked|challenge)\b|反爬验证页/i.test(msg)
     )
       return { status: 'blocked' }
-    if (reason === 'NOT_FOUND') return { status: 'empty' }
+    // The index has no answer of its own for «no hits»: it arrives as a page without rows, or without rows of that site.
+    if (reason === 'NOT_FOUND' || /^(?:Exa returned no recognizable search results|Public web returned no usable content)/.test(msg)) return { status: 'empty' }
     if (reason === 'TIMEOUT') return { status: 'timeout' }
     return { status: reason === 'BAD_INPUT' ? 'invalid' : 'unavailable' }
   }

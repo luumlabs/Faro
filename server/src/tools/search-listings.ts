@@ -14,30 +14,23 @@ function listingKey(url: URL): string {
   return url.href.replace(/#.*$/, '').replace(/\/$/, '')
 }
 
-/** Preserve index order within each channel and the original address that the index actually returned. */
+/** Threads that come on top of a number of pages. */
+export const threadPlaces = (pages: number) => Math.max(2, Math.ceil(pages / 2))
+
+/** Index order within each channel and the address the index returned. Pages and threads never compete for the same
+ * places: `limit` counts pages, and the threads come on top. */
 export function mergeSearchListings(web: AgentReachItem[], reddit: AgentReachItem[], limit: number) {
   const seen = new Set<string>()
-  const items: AgentReachItem[] = []
-  let redditHasThread = false
-  function add(item: AgentReachItem | undefined, fromRedditIndex: boolean) {
-    if (!item) return
+  const distinct = (items: AgentReachItem[]) => items.filter(item => {
     const url = URL.parse(item.url)
-    if (!url) return
-    const isReddit = isRedditUrl(item.url)
-    if (fromRedditIndex) {
-      // Private indexes may ignore site:. Keep only actual discussion links, in the order supplied by the index.
-      if (!isReddit || !extractRedditPostId(url.href)) return
-      redditHasThread = true
-    }
-    const key = listingKey(url)
-    if (!seen.has(key) && items.length < limit) {
-      seen.add(key)
-      items.push(item)
-    }
-  }
-  // The general index may also rank a Reddit thread first. Retain its first independent site if available.
-  add(web.find(item => !isRedditUrl(item.url)) ?? web[0], false)
-  for (const item of reddit) add(item, true)
-  for (const item of web) add(item, false)
-  return { items, redditHasThread }
+    const key = url && listingKey(url)
+    if (!key || seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  // Private indexes may ignore site:. Keep only actual discussion links.
+  const threads = distinct([...reddit, ...web].filter(item => isRedditUrl(item.url) && extractRedditPostId(item.url)))
+    .slice(0, threadPlaces(limit))
+  const pages = distinct(web.filter(item => !isRedditUrl(item.url))).slice(0, limit)
+  return { items: [...pages, ...threads], threads: threads.length }
 }

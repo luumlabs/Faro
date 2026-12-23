@@ -243,9 +243,10 @@ test('the actual search and reading tools deliver evidence to the main chat thro
       text: request.action === 'search' ? 'Índice' : 'Estudio de movilidad' }],
   }))
   const result = await app.runtime.turn(main.id, { ...input, source: 'iphone' }, { depth: 0 })
-  assert.deepEqual(run.mock.calls.map(c => c.arguments[0].action), ['search', 'subtitle'])
+  assert.deepEqual(run.mock.calls.map(c => c.arguments[0].channel + '/' + c.arguments[0].action), ['web/search', 'reddit/search', 'youtube/subtitle'])
   assert.equal(result, 'Revisado.')
   const receipt = app.conversations.messages(main.id).find(m => m.toolCallId === 'start')!
+  assert.match(receipt.content, /Reddit: ningún hilo sobre esto\./, 'the supervisor knows what the helper has from Reddit')
   assert.deepEqual(publicMessage(receipt).helpers?.[0]?.sites, ['youtube.com'])
   assert.equal(publicMessage(receipt).researchSources?.[0]?.url, url)
 })

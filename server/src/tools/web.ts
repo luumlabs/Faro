@@ -41,6 +41,12 @@ function productChat(ctx: ToolContext) {
     (['web', 'plugins', 'visuals'] as const).every(g => ctx.agent.tools.includes(g) && !disabled.includes(g) && (!ctx.cap || ctx.cap.includes(g)))
 }
 
+/** A query that names its own site asks for that site. Leaving another one out says nothing about Reddit. */
+const namesSite = (query: string) => /(?:^|[\s(])(?:site:|-site:(?:\w+\.)?reddit\.com\b)/i.test(query)
+// Rows asked of an index, whatever the number shown: the same request, with more to choose from.
+const PAGE_ROWS = 25
+const THREAD_ROWS = 15
+
 function searchArgs(args: SearchArgs, ctx: ToolContext) {
   const query = typeof args.query === 'string' ? args.query.trim() : ''
   if (!query || query.length > 500) throw new ToolError(say('web.searchInput'))
@@ -48,10 +54,11 @@ function searchArgs(args: SearchArgs, ctx: ToolContext) {
   if (detectStoredSecret(query)) throw new ToolError(say('web.privateTerms'))
   const products = args.products === true && !args.commandSource &&
     (!args.source || args.source === 'web' || args.source === 'web_only') && productChat(ctx)
-  const source = products ? 'web_only' : args.source ?? 'web'
+  let source = args.source ?? 'web'
   if (!['web', 'web_only', 'youtube', 'reddit'].includes(source)) throw new ToolError(say('web.searchInput'))
+  if (source === 'web' && /(?:^|[\s(])site:(?:\w+\.)?reddit\.com\b/i.test(query)) source = 'reddit'
   const limit = typeof args.limit === 'number' && Number.isFinite(args.limit) ? Math.min(10, Math.max(1, Math.floor(args.limit))) : 5
-  const paired = !ctx.app.storeWeb && source === 'web' && !/(?:^|[\s(])-?site:/i.test(query) && ordinarySearchChat(ctx)
+  const paired = !ctx.app.storeWeb && source === 'web' && !namesSite(query)
   return { query, products, source: source === 'web_only' ? 'web' as const : source, limit, paired, excludeReddit: source === 'web_only' }
 }
 
@@ -77,18 +84,20 @@ type IndexResult = Reading & { detail?: string; searchUnavailable?: boolean }
 // described. Store a digest rather than a private instance address.
 function backupPlan(ctx: ToolContext, source: Channel, paired: boolean, products: boolean) {
   if (ctx.app.storeWeb || source === 'youtube' || !ordinarySearchChat(ctx) || scopeOf(ctx) !== 'agent-reach') return
-  const instance = paired || source === 'reddit' ? redditBackup(ctx.app) : undefined
-  const forum = instance ? 'SearXNG' : 'DuckDuckGo'
-  const label = products && productChat(ctx) ? 'Mwmbl / DuckDuckGo · Productos' : paired ? 'Mwmbl / ' + forum : source === 'reddit' ? forum : 'Mwmbl'
-  return { label, key: sha256(JSON.stringify([label, instance?.url])), instance }
+  const threads = paired || source === 'reddit'
+  const instance = threads ? redditBackup(ctx.app) : undefined
+  const shops = products && productChat(ctx)
+  const label = [source !== 'reddit' && 'Mwmbl', (shops || threads && !instance) && 'DuckDuckGo', instance && 'SearXNG'].filter(Boolean).join(' / ')
+  return { label, key: sha256(JSON.stringify([label, shops, instance?.url])), instance }
 }
+
+const reasonOf = (status: IndexResult['status']) => say(status === 'empty' ? 'web.reachEmpty' : status === 'blocked' ? 'web.reachBlocked' :
+  status === 'rate-limited' ? 'web.reachLimited' : status === 'timeout' ? 'web.reachTimeout' : 'web.reachUnavailable')
 
 function resultOf(result: IndexResult, hosted = true): ToolResult {
   if (result.status !== 'ok' || !result.items.length) {
     const status = result.status
-    const content = say(status === 'empty' ? 'web.reachEmpty' : status === 'blocked' ? 'web.reachBlocked' :
-      status === 'rate-limited' ? 'web.reachLimited' : status === 'timeout' ? 'web.reachTimeout' : 'web.reachUnavailable')
-    return { content: result.detail || content, tainted: true, researchSources: [], ...(result.searchUnavailable ? { searchUnavailable: true } : {}), ...(status === 'empty' ? {} : { outcome: 'unverified' }) }
+    return { content: result.detail || reasonOf(status), tainted: true, researchSources: [], ...(result.searchUnavailable ? { searchUnavailable: true } : {}), ...(status === 'empty' ? {} : { outcome: 'unverified' }) }
   }
   const kind = { listing: 'Resultado del índice', page: 'Página', description: 'Descripción del vídeo', subtitle: 'Subtítulos' }
   const content = hosted
@@ -99,13 +108,19 @@ function resultOf(result: IndexResult, hosted = true): ToolResult {
     ...(hosted ? { reachResult: true } : {}), progressObserved: result.action === 'search' ? 'search-sources' : 'read-page' }
 }
 
+/** A general search always says what it got from Reddit: without the line, the model cannot know that it is missing. */
+const withReddit = (result: ToolResult, redditNote: string): ToolResult =>
+  ({ ...result, content: result.content + '\n\n' + redditNote, redditNote })
+
 async function searchIndexes(args: ReturnType<typeof searchArgs>, ctx: ToolContext, index: 'agent-reach' | 'private' | 'searxng'): Promise<ToolResult> {
   const { query, source, limit, paired, products } = args
   // Use Mwmbl's documented API, never scrape a results page, fetch a transcript,
   // or send a private query to a substitute provider. Keep only destination links.
   if (ctx.app.storeWeb && index !== 'searxng') {
-    const blocked = () => ({ content: say('web.linksOnly'), outcome: 'blocked' as const, researchSources: [] })
-    if (index !== 'agent-reach' || source !== 'web' || !ordinarySearchChat(ctx)) return blocked()
+    const withoutReddit = (result: ToolResult) => source === 'youtube' ? result : withReddit(result, say('web.redditNotAsked', { why: say('web.redditStore') }))
+    if (index !== 'agent-reach' || source !== 'web' || !ordinarySearchChat(ctx)) {
+      return withoutReddit({ content: say('web.linksOnly'), outcome: 'blocked', researchSources: [] })
+    }
     const check = () => {
       ctx.signal?.throwIfAborted()
       if (!ctx.app.storeWeb || scopeOf(ctx) !== index || !ordinarySearchChat(ctx) ||
@@ -118,10 +133,10 @@ async function searchIndexes(args: ReturnType<typeof searchArgs>, ctx: ToolConte
       check()
       const items = result.items.filter(row => !directLinkOnly(row.url)).slice(0, limit)
         .map(({ url }) => ({ url, title: new URL(url).hostname, text: '', kind: 'listing' as const }))
-      return resultOf({ ...result, items, status: result.status === 'ok' && !items.length ? 'empty' : result.status }, false)
+      return withoutReddit(resultOf({ ...result, items, status: result.status === 'ok' && !items.length ? 'empty' : result.status }, false))
     } catch {
       ctx.signal?.throwIfAborted()
-      return { content: say('web.reachUnavailable'), outcome: 'unverified', researchSources: [] }
+      return withoutReddit({ content: say('web.reachUnavailable'), outcome: 'unverified', researchSources: [] })
     }
   }
   const hosted = index === 'agent-reach'
@@ -176,42 +191,40 @@ async function searchIndexes(args: ReturnType<typeof searchArgs>, ctx: ToolConte
       return { ...base, status: 'unavailable', ...(index === 'searxng' && err instanceof Error ? { detail: err.message } : {}) }
     }
   }
+  const rows = { web: PAGE_ROWS, reddit: THREAD_ROWS, youtube: limit }
   if (!paired) {
-    const result = await search(source, limit)
-    if (args.excludeReddit && result.status === 'ok') {
-      const items = result.items.filter(item => !isRedditUrl(item.url))
-      return report(resultOf({ ...result, items, status: items.length ? 'ok' : 'empty' }, hosted))
-    }
-    return report(resultOf(result, hosted))
+    const result = await search(source, rows[source])
+    const items = result.items.filter(item => !args.excludeReddit || !isRedditUrl(item.url)).slice(0, limit)
+    const found = resultOf({ ...result, items, status: result.status === 'ok' && !items.length ? 'empty' : result.status }, hosted)
+    if (source !== 'web') return report(found)
+    return report(withReddit(found, say('web.redditNotAsked', { why: say(args.excludeReddit ? 'web.redditWebOnly' : 'web.redditOtherSite') })))
   }
-  const forumLimit = Math.max(1, Math.floor(limit / 2))
   // DDG and SearXNG receive both terms at one endpoint. Respect its first refusal before issuing another request.
   let web: IndexResult
   let reddit: IndexResult
   if (hosted) {
-    ;[web, reddit] = await Promise.all([search('web', limit), search('reddit', forumLimit)])
+    ;[web, reddit] = await Promise.all([search('web', rows.web), search('reddit', rows.reddit)])
   } else {
-    web = await search('web', limit)
-    if (web.status !== 'ok' && web.status !== 'empty') return resultOf(web, false)
-    ctx.signal?.throwIfAborted()
-    reddit = await search('reddit', forumLimit)
+    web = await search('web', rows.web)
+    if (web.status !== 'ok' && web.status !== 'empty') {
+      return withReddit(resultOf(web, false), say('web.redditNotAsked', { why: say('web.redditStopped') }))
+    }
+    reddit = await search('reddit', rows.reddit)
   }
   ctx.signal?.throwIfAborted()
   const limited = web.searchUnavailable || reddit.searchUnavailable
   const merged = mergeSearchListings(web.items, reddit.items, limit)
-  const issues: string[] = []
-  for (const result of [web, reddit]) {
-    if (result.status !== 'ok') issues.push((result.channel === 'reddit' ? 'Reddit' : 'Web') + ' — ' + resultOf(result, hosted).content)
-  }
-  if (reddit.status === 'ok' && !merged.redditHasThread) issues.push(say('web.reachNoRedditThreads'))
+  const failed = (result: IndexResult) => result.status !== 'ok' && result.status !== 'empty'
+  const redditNote = merged.threads ? say('web.redditThreads', { n: merged.threads })
+    : failed(reddit) ? say('web.redditSilent', { why: index === 'searxng' && reddit.detail || reasonOf(reddit.status) }) : say('web.redditNone')
+  const webNote = web.status === 'ok' ? '' : 'Web — ' + resultOf(web, hosted).content
   if (!merged.items.length) {
-    return { content: issues.join('\n') || say('web.reachEmpty'), tainted: true, researchSources: [],
-      ...(limited ? { searchUnavailable: true } : {}),
-      ...([web, reddit].some(result => result.status !== 'empty' && result.status !== 'ok') ? { outcome: 'unverified' as const } : {}) }
+    return withReddit({ content: webNote || say('web.reachEmpty'), tainted: true, researchSources: [],
+      ...(limited ? { searchUnavailable: true } : {}), ...(failed(web) || failed(reddit) ? { outcome: 'unverified' as const } : {}) }, redditNote)
   }
   const combined = resultOf({ ...web, status: 'ok', items: merged.items }, hosted)
-  return report({ ...combined, content: [combined.content, ...issues].join('\n\n'),
-    ...(limited ? { searchUnavailable: true } : {}) })
+  return report(withReddit({ ...combined, content: [combined.content, webNote].filter(Boolean).join('\n\n'),
+    ...(limited ? { searchUnavailable: true } : {}) }, redditNote))
 }
 
 const webSearch = defineTool<SearchArgs>({
@@ -220,7 +233,7 @@ const webSearch = defineTool<SearchArgs>({
   parameters: obj({
     query: str('Tema público de búsqueda.'),
     source: str('web: búsqueda general. Para una sola fuente: reddit, youtube, o web_only si se excluye Reddit.', { enum: ['web', 'youtube', 'reddit', 'web_only'] }),
-    limit: num('Número total de resultados.', { minimum: 1, maximum: 10 }),
+    limit: num('Número de páginas. Los hilos de Reddit van aparte.', { minimum: 1, maximum: 10 }),
   }, ['query']),
   describe(args, ctx): Action {
     const { query, source, paired, products } = searchArgs(args, ctx)

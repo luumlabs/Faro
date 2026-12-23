@@ -49,7 +49,11 @@ function world(t: { mock: any }, answer: (n: number) => Response) {
     return answer(seen.calls)
   })
   const tool = webTools.find((x) => x.name === 'web_search')!
-  const search = async (query: string) => (await tool.run({ query } as any, { app, agent: main, conversationId: c.id, signal: new AbortController().signal } as any)).content
+  // One request each: a general search sends a second one, for Reddit (busqueda-por-turno.test.ts).
+  const search = async (query: string) => {
+    const r = await tool.run({ query, source: 'web_only' } as any, { app, agent: main, conversationId: c.id, signal: new AbortController().signal } as any)
+    return r.content.replace(/\n\nReddit no se consultó\. .*$/, '')
+  }
   return { app, search, seen }
 }
 

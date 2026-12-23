@@ -90,7 +90,8 @@ test('a product search falls back again after an exhausted index and an empty ba
     return Response.json({ results: [] })
   })
   const result = await run()
-  assert.deepEqual(sent, ['api.mwmbl.org', 'html.duckduckgo.com'])
+  // One for the shops the first index did not have, one for Reddit.
+  assert.deepEqual(sent, ['api.mwmbl.org', 'html.duckduckgo.com', 'html.duckduckgo.com'])
   assert.equal(linkCardsOf(result.visual)[0]?.price, '14.99 USD')
   assert.match(result.content, /DuckDuckGo/)
 })

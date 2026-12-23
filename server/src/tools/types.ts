@@ -178,6 +178,8 @@ export interface ToolResult {
    * denials or LLM prose). Stored in `meta.searchUrls` so provenance only trusts real search-engine results.
    */
   redditComments?: import('./reddit-citations.ts').ArchivedComment[]
+  /** What a general search got from Reddit, or why it got nothing: a helper keeps it with its work. */
+  redditNote?: string
   redditWithdrawals?: string[]
   searchUrls?: string[]
   helpers?: import('../../../shared/helpers.ts').HelperView[]
