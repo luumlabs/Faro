@@ -6,7 +6,7 @@ import { isVaultSecretText } from '../../../shared/vault-chat.ts'
 import { privateAsWritten } from '../../../shared/as-written.ts'
 import { credentialSolicitation, hasCredentialSubject, secretShapedReply, type AskPrivacyContext } from '../../../shared/ask-privacy.ts'
 import { bus } from '../bus.ts'
-import { ALERT_LEVELS, alertBudget, BUDGET_HELD, lockScreenText, retiredReason, type DigestItem, type HeldRetry, type Notification, type NoticeAsk } from './basics.ts'
+import { ALERT_LEVELS, alertBudget, BUDGET_HELD, lockScreenText, rangSince, retiredReason, type DigestItem, type HeldRetry, type Notification, type NoticeAsk } from './basics.ts'
 import { answerRoutine, closeProposal, routineChoice, type RoutineSpec } from './automations.ts'
 import { dayOf, DEFAULT_QUIET, isQuiet, lastPresence, lastWakeDay, nextAt, rhythm, toMinutes, wakeDay, type QuietHours } from './rhythm.ts'
 import { containedIn, detectSecret, normalize, terms } from '../memory/memory.ts'
@@ -150,14 +150,6 @@ function attentionThread(db: Db, room: string | null, subject: unknown, fallback
 }
 
 /**
- * Alerts an agent's triage let ring since then (what counts for «at most one an hour»): not a handoff («Te toca…»,
- * no level), not a system notice, not what was held.
- */
-export function alertsSince(db: Db, since: Date): number {
-  return Number(db.get("SELECT COUNT(*) AS n FROM notifications WHERE alert = 1 AND nivel IS NOT NULL AND kind IN ('notice', 'ask') AND created_at >= ?", since.toISOString())?.n ?? 0)
-}
-
-/**
  * Alerts the tainted turns of one of her tasks (a routine, a reminder, an «avísame si…», her chat: the conversation its
  * run is in) let ring since then: keeps outside content from flooding her phone without throttling deterministic
  * alarms, and without one watch of hers holding another. A question's card is in her chat; its run is `from`, and when
@@ -266,7 +258,7 @@ export function triage(db: Db, input: TriageInput): Triage {
       const start = new Date(at)
       start.setHours(0, 0, 0, 0)
       if (taintedHersSince(db, start, input.conversationId) >= taskDayCap(db)) return wait(BUDGET_HELD)
-    } else if (alertsSince(db, new Date(at.getTime() - HOUR_MS)) >= 1) {
+    } else if (rangSince(db, new Date(at.getTime() - HOUR_MS)).count) {
       return wait(HOUR_HELD)
     }
   }

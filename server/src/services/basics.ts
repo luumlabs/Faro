@@ -167,6 +167,20 @@ export function alertBudget(db: Db): number {
   return ALERT_LEVELS[level in ALERT_LEVELS ? (level as AlertLevel) : 'normal']
 }
 
+/**
+ * What rang since then on an agent's own initiative: how many, and when the last one did. Not what was held (it did not
+ * ring), not a handoff or a system notice («Te toca…», a connection: no triage level), and not what she asked for
+ * (her reminders, routines, «avísame si…» and calendar alarms: marked with $.hers from where the turn ran, never from
+ * free-text why).
+ */
+export function rangSince(db: Db, since: Date): { count: number; last: string | null } {
+  const r = db.get(
+    "SELECT COUNT(*) AS n, MAX(created_at) AS last FROM notifications WHERE alert = 1 AND nivel IS NOT NULL AND kind IN ('notice', 'ask') AND (data IS NULL OR COALESCE(json_extract(data, '$.hers'), 0) = 0) AND created_at >= ?",
+    since.toISOString(),
+  )
+  return { count: Number(r?.n ?? 0), last: typeof r?.last === 'string' ? r.last : null }
+}
+
 /** The fixed reasons an older build told the model to write for a notice: codes, not words she reads. */
 const RETIRED_REASONS = new Set(['lo_pidio', 'seguridad', 'dinero', 'viaje_hoy', 'alguien_espera', 'plazo_antes_del_resumen'])
 
@@ -271,19 +285,11 @@ export class Notifications {
     return alertBudget(this.db)
   }
 
-  /**
-   * What rang today on an agent's own initiative: how many, and when the last one did. Not what was held (it did not
-   * ring), not a handoff or a system notice («Te toca…», a connection: no triage level), and not what she asked for
-   * (her reminders, routines and «avísame si…»: marked with $.hers from where the turn ran, never from free-text why).
-   */
+  /** What rang today on an agent's own initiative (rangSince). */
   rangToday(at = new Date()): { count: number; last: string | null } {
     const start = new Date(at)
     start.setHours(0, 0, 0, 0)
-    const r = this.db.get(
-      "SELECT COUNT(*) AS n, MAX(created_at) AS last FROM notifications WHERE alert = 1 AND nivel IS NOT NULL AND kind IN ('notice', 'ask') AND (data IS NULL OR COALESCE(json_extract(data, '$.hers'), 0) = 0) AND created_at >= ?",
-      start.toISOString(),
-    )
-    return { count: Number(r?.n ?? 0), last: typeof r?.last === 'string' ? r.last : null }
+    return rangSince(this.db, start)
   }
 
   /** How many rang today on an agent's own initiative (rangToday): what the day's count is compared with. */

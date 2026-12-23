@@ -247,6 +247,18 @@ test('a turn that read outside content cannot ring by itself where it could not 
   cleanup()
 })
 
+test('what she asked to be told spends none of Faro’s hour: after her reminder and her calendar’s alarm, what Faro found in her mail still rings; its next one waits', async () => {
+  const { app, agent, ctx, pass, cleanup } = setup()
+  quietNow(app, false)
+  const notify = (title: string, asunto: string, where: unknown) => tool('notify_user').run({ title, body: 'Míralo cuando puedas.', nivel: 'ahora', por_que_ahora: 'Es hoy', asunto }, where)
+  const pill = app.tasks.create({ agentId: agent.id, title: 'Tomar la pastilla', instructions: 'Recuérdale la pastilla.', schedule: { type: 'daily', time: '09:55' }, reminder: true, createdBy: 'user' })
+  assert.match((await notify('Tu pastilla', 'pastilla', ctx({ conversationId: pill.conversationId, background: true, alone: 'routine' }))).content, /^Aviso enviado\./)
+  assert.equal(A.deliverNotice(app, { agentId: null, conversationId: null, title: 'Dentista', body: 'Empieza a las 10:30.', nivel: 'ahora', origin: 'chat', hers: true, deterministic: true }).nivel, 'ahora')
+  assert.match((await notify('Cancelaron tu vuelo de las 18:00', 'vuelo', pass({ tainted: true }))).content, /^Aviso enviado\. Con este, hoy han sonado 1 por iniciativa de Faro;/)
+  assert.match((await notify('La aerolínea propone otro vuelo', 'otro-vuelo', pass({ tainted: true }))).content, /no sonó: ya hubo un aviso en la última hora/)
+  cleanup()
+})
+
 test('night fraud question with urgente_de_noche wakes her with high urgency and bypasses tainted hourly/daily holds even when por_que_ahora is free text', async () => {
   const { app, pass, cleanup } = setup()
   quietNow(app, true)
