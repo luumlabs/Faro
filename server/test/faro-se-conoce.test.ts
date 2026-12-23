@@ -118,8 +118,9 @@ test('faro_status: the mode, the model, what is connected, what fails with its f
     assert.match(out, /Salud, lo que falla ahora/)
     assert.match(out, /- Conector Notion \[error\]: Notion no conecta\. Arreglo: Vuelve a conectarlo desde su ficha en Ajustes › Conexiones/)
     assert.equal(out.split('\n').filter((l) => /\[(error|degradado)\]/.test(l)).length, 1)
-    // Every setting of the registry, with its value and who may change it.
-    for (const name of Object.keys(readSettings(app))) assert.match(out, new RegExp(`^- ${name} = .+ · (chat|ella en Ajustes|ella, con su botón|solo en la Mac|con su huella) — `, 'm'), name)
+    // Every setting of the registry, with its value and who may change it; but, thinking with a model of hers, not what it may spend.
+    assert.doesNotMatch(out, /aloneDailyUsd|USD/)
+    for (const name of Object.keys(readSettings(app)).filter((n) => n !== 'aloneDailyUsd')) assert.match(out, new RegExp(`^- ${name} = .+ · (chat|ella en Ajustes|ella, con su botón|solo en la Mac|con su huella) — `, 'm'), name)
     assert.match(out, /^- attentionMaxPerDay = 12 · chat — /m)
     assert.match(out, /^- autonomy = "auto" · con su huella — /m)
     assert.match(out, /^- onboarding = .* · ella en Ajustes — /m)

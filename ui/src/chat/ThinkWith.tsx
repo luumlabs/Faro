@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { selectLocalModel, setEffort, thinkWith } from '../ajustes/acts.ts'
-import { isOn, modelChoices, PREFERRED, sentence, thinkingTrouble, type ModelInfo } from '../ajustes/logic.ts'
+import { infoOf, isOn, modelChoices, PREFERRED, sentence, thinkingTrouble, type ModelInfo } from '../ajustes/logic.ts'
 import { cutOff, useLink } from '../api/link.ts'
 import { mobileLayout, mobileOS, platform } from '../api/platform.ts'
 import { api, useStore } from '../api/store.ts'
@@ -128,8 +128,8 @@ function Bars({ lit, auto }: ChipBars) {
 const LEARN_MS = 1500
 
 /**
- * The model in use and how much it thinks. `compact`: no room for the name (the iPhone). A cloud model whose id says
- * nothing about its levels is looked up in its service's list, once and behind, so the bars are true before the
+ * The model in use and how much it thinks. `compact`: no room for the name (the iPhone). A model whose id says
+ * nothing about its levels is looked up in the list of whoever serves it, once and behind, so the bars are true before the
  * sheet has ever been opened.
  */
 export function ThinkChip({ compact = false }: { compact?: boolean }) {
@@ -139,7 +139,7 @@ export function ThinkChip({ compact = false }: { compact?: boolean }) {
   const at = useSyncExternalStore(watchThinkAsk, thinkAsk)
   const trigger = useRef<HTMLButtonElement>(null)
   useReads()
-  const path = main?.provider && main.provider !== 'local' && main.model ? modelsOf(main.provider) : null
+  const path = main?.provider && main.model ? modelsOf(main.provider) : null
   const list = path ? recall<ModelInfo[]>(path) : undefined
   const unread = !!path && !list && isOn(providers.find((p) => p.id === main!.provider)) && !supportedEfforts(main!.provider, main!.model).length
   useEffect(() => {
@@ -148,7 +148,7 @@ export function ThinkChip({ compact = false }: { compact?: boolean }) {
     return () => clearTimeout(timer)
   }, [unread, live, path])
   if (!main) return null
-  const face = thinkFace(main, providers, list?.find((m) => m.id === main.model))
+  const face = thinkFace(main, providers, infoOf(list, main.model))
   return (
     <button
       ref={trigger}
@@ -366,12 +366,12 @@ function ThinkSheet({ from, act, onClose }: { from: HTMLElement | null; act: Cha
   const places = thinkPlaces(main, providers, catalog.data)
   const place = openPlace(places, tab)
   const mine = places.find((p) => p.inUse)
-  // The list of the service in use says how much its model can think; the open place's is what she chooses from.
-  const mineList = useRead<ModelInfo[]>(mine && !mine.local ? modelsOf(mine.provider) : null)
+  // The list of whoever serves the one in use says how much it can think; the open place's is what she chooses from.
+  const mineList = useRead<ModelInfo[]>(mine ? modelsOf(mine.provider) : null)
   const otherList = useRead<ModelInfo[]>(place && !place.local && place.key !== mine?.key ? modelsOf(place.provider) : null)
   const placeList = place?.local ? { data: place.models, failed: '', reload: () => {} } : place?.key === mine?.key ? mineList : otherList
 
-  const info = mineList.data?.find((m) => m.id === main?.model)
+  const info = infoOf(mineList.data, main?.model)
   const face = thinkFace(main, providers, info)
   const trouble = thinkingTrouble(main, providers)
   const scale = !face.trouble && main?.provider && main.model ? effortScale(main.provider, main.model, main.reasoning, info) : null

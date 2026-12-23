@@ -25,6 +25,8 @@ export interface SSEOptions {
   begun?: () => boolean
   /** Whether the reply has ended with what was read: from then on nothing that happens to the connection undoes it. */
   ended?: () => boolean
+  /** Each line is an event, whole (Ollama's own route): one JSON object after another. */
+  lines?: boolean
 }
 
 const TIMEOUT = Symbol('timeout')
@@ -59,7 +61,7 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, opts: SSEOption
       // The last event may come without the line breaks that end it.
       buffer += next.done ? decoder.decode() + '\n\n' : decoder.decode(next.value, { stream: true })
       // One JSON object where a stream was asked for, as some services answer a refusal, with a 200: one event, whole.
-      const whole = /^\s*\{/.test(buffer)
+      const whole = !opts.lines && /^\s*\{/.test(buffer)
       // A line that never ends is not a reply: a hostile or broken stream cannot grow memory without bound.
       if (buffer.length > MAX_SSE_LINE && (whole || buffer.indexOf('\n') < 0)) throw new ProviderError('La respuesta del modelo llegó mal formada (una línea sin fin)', undefined, false)
       if (whole) {
@@ -72,6 +74,12 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, opts: SSEOption
         let line = buffer.slice(0, newline)
         buffer = buffer.slice(newline + 1)
         if (line.endsWith('\r')) line = line.slice(0, -1)
+        if (opts.lines) {
+          if (!line) continue
+          yield { data: line }
+          lastEvent = Date.now()
+          continue
+        }
         if (line === '') {
           if (data.length) {
             yield { event, data: data.join('\n') }
@@ -290,14 +298,17 @@ export async function postWithRetry(
   throw new ProviderError(lastError instanceof Error ? lastError.message : 'Network error', undefined, true, reached ? undefined : 'no_connection')
 }
 
-/** What a provider says of itself (its list of models). A server that is starting, or a proxy, may say a failure with a 200 or answer with a page: neither is a list. */
-export async function getJson(url: string, headers: Record<string, string>, timeoutMs = 20_000): Promise<any> {
+/**
+ * What a provider says of itself (its list of models), asked for with `body` where its route wants one. A server that is
+ * starting, or a proxy, may say a failure with a 200 or answer with a page: neither is a list.
+ */
+export async function getJson(url: string, headers: Record<string, string>, timeoutMs = 20_000, body?: Record<string, unknown>): Promise<any> {
   const signal = AbortSignal.timeout(timeoutMs)
-  const res = await fetch(url, { headers, redirect: 'error', signal })
+  const res = await fetch(url, { ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}), headers: body ? { ...headers, 'content-type': 'application/json' } : headers, redirect: 'error', signal })
   const text = await readTextBounded(res, MAX_JSON_BYTES, signal)
-  const body = parseJson<any>(text, text)
-  if (!res.ok) throw new ProviderError(errorMessage(body, `HTTP ${res.status}`), res.status)
-  if (!body || typeof body !== 'object') throw new ProviderError(say('service.elProveedorNoDevolvioModelos'), undefined, true)
-  if (body.error) throw new ProviderError(errorMessage(body, say('service.elProveedorNoDevolvioModelos')), undefined, true)
-  return body
+  const answer = parseJson<any>(text, text)
+  if (!res.ok) throw new ProviderError(errorMessage(answer, `HTTP ${res.status}`), res.status)
+  if (!answer || typeof answer !== 'object') throw new ProviderError(say('service.elProveedorNoDevolvioModelos'), undefined, true)
+  if (answer.error) throw new ProviderError(errorMessage(answer, say('service.elProveedorNoDevolvioModelos')), undefined, true)
+  return answer
 }

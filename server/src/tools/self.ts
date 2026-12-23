@@ -6,6 +6,7 @@ import { refreshHealth } from '../services/health.ts'
 import { SETTINGS, SettingRefused, applySetting, describeSettings, settingEntry, type SettingEntry, type Who } from '../settings/registry.ts'
 import { askSetting } from '../services/setting-asks.ts'
 import { saysYes } from '../services/her-yes.ts'
+import { ownModel } from '../services/means.ts'
 import { say } from '../i18n/index.ts'
 import { bool, defineTool, obj, str, type Tool, type ToolContext, type ToolResult } from './types.ts'
 
@@ -92,7 +93,8 @@ async function statusText(ctx: ToolContext): Promise<string> {
   const board = await refreshHealth(app)
   // What the model reads stays in Spanish, whatever her language is.
   const failing = board.failing('es')
-  const settings = describeSettings(app)
+  // What he may spend by himself says nothing to one who thinks with a model of hers.
+  const settings = describeSettings(app).filter((s) => s.name !== 'aloneDailyUsd' || !ownModel(agent))
   const value = (name: string) => settings.find((s) => s.name === name)?.value
   return [
     `Faro ${appVersion()}: agente personal de IA; su servidor corre en ${app.host === 'server' ? 'la base de tu persona (Faro Server)' : 'la Mac de tu persona'}.`,
@@ -110,6 +112,8 @@ async function statusText(ctx: ToolContext): Promise<string> {
   ].join('\n')
 }
 
+const ENGINES = { splash: 'Splash', ollama: 'Ollama', lmstudio: 'LM Studio', llamacpp: 'llama.cpp' }
+
 /** Probe the configured provider, never an address or command from the model.
  * A fresh list verifies reachability, not whether a generation will succeed. */
 async function localModelStatus({ app, agent, signal }: ToolContext): Promise<string> {
@@ -121,9 +125,12 @@ async function localModelStatus({ app, agent, signal }: ToolContext): Promise<st
     const models = await app.providers.models('local', true)
     signal.throwIfAborted()
     if (app.providers.setup('local') !== version) return 'La configuración local cambió durante la consulta.'
-    const engine = models.some(m => m.localEngine === 'splash') ? 'Splash' : 'El proveedor local'
-    const selected = models.some(m => m.id === agent.model || m.aliases?.includes(agent.model))
-    const match = agent.provider === 'local' ? (selected ? ' El modelo seleccionado figura en la lista.' : ' El modelo seleccionado no figura en la lista.') : ''
+    const known = models.find(m => m.localEngine)?.localEngine
+    const engine = known ? ENGINES[known] : 'El proveedor local'
+    const mine = models.find(m => m.id === agent.model || m.aliases?.includes(agent.model))
+    const match = agent.provider !== 'local' ? '' : mine
+      ? ` El modelo seleccionado figura en la lista${mine.context ? ` y lee hasta ${mine.context} tokens` : ''}.${mine.tools === false ? ' Su programa dice que no sabe usar herramientas.' : ''}`
+      : ' El modelo seleccionado no figura en la lista.'
     return `${engine} respondió en ${Date.now() - began} ms. Modelos anunciados: ${models.length}.${match} No se probó la generación.`
   } catch {
     signal.throwIfAborted()

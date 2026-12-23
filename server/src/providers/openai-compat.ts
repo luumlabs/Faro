@@ -1,4 +1,5 @@
 import { errorMessage, eventBody, getJson, postWithRetry, readSSE } from './http.ts'
+import { llamaCppName } from './local-engines.ts'
 import { noteProviderResponse, usageGeneration } from '../services/model-usage-state.ts'
 import {
   ProviderError,
@@ -272,12 +273,15 @@ export async function openAICompatModels(cfg: ProviderConfig, headers: Record<st
   const rows: any[] = body.data ?? body.models ?? []
   // A local server lists all it has: the ones that turn text into numbers are not to talk to.
   return rows.filter((m) => !options?.local || !/embed|rerank/i.test(`${m.id ?? m.name} ${m.model_type}`)).map((m): ModelInfo => {
+    const llamaCpp = options?.local && m.owned_by === 'llamacpp'
+    const id: string = llamaCpp ? llamaCppName(String(m.id ?? m.name)) : m.id ?? m.name
+    const sees = m.input_modalities ?? m.architecture?.input_modalities
     const model: ModelInfo = {
-      id: m.id ?? m.name, label: m.name ?? m.id,
-      ...(m.owned_by === 'splash' ? { localEngine: 'splash' } : {}),
+      id, label: llamaCpp ? id : m.name ?? m.id,
+      ...(m.owned_by === 'splash' ? { localEngine: 'splash' } : llamaCpp ? { localEngine: 'llamacpp' } : {}),
       ...(typeof m.root === 'string' && m.root && m.root !== (m.id ?? m.name) ? { root: m.root } : {}),
-      context: m.context_window ?? m.max_model_len,
-      ...(Array.isArray(m.input_modalities) ? { vision: m.input_modalities.includes('image') } : /^[lv]lm$/.test(m.model_type) ? { vision: m.model_type === 'vlm' } : {}),
+      context: m.context_window ?? m.max_model_len ?? m.context_length,
+      ...(Array.isArray(sees) ? { vision: sees.includes('image') } : /^[lv]lm$/.test(m.model_type) ? { vision: m.model_type === 'vlm' } : {}),
     }
     const levels = m.effort?.supported_levels
     if (Array.isArray(levels)) {

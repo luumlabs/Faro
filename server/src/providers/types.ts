@@ -58,6 +58,8 @@ export interface ChatRequest {
   splashPriority?: 'foreground' | 'normal' | 'background'
   /** The selected local model accepts reasoning_effort, including under an alias. Never serialized. */
   localReasoning?: boolean
+  /** What the engine it runs on says of it (providers/local-engines.ts). Set by the provider service, never serialized. */
+  engine?: Pick<ModelInfo, 'localEngine' | 'context' | 'tools' | 'thinks'>
   /** Short conversational aside while the current job is still being supervised. */
   interlude?: boolean
   /** A read-only helper stays within the parent turn's accounting and cancellation scope. */
@@ -101,6 +103,10 @@ export interface ChatRequest {
   alone?: boolean
   /** Nobody waits for it, today or ever (a look of Faro's own, what its memory learns): on an engine of hers, her chat goes first (providers/local-turns.ts). */
   patient?: boolean
+  /** The conversation it is a turn of: an engine of hers that has just read it for her does not have to read it again. */
+  chat?: string
+  /** What her chat's next request begins with, before her words have come (services/read-ahead.ts): only its reading is wanted. */
+  ahead?: true
   /** The most it may take, counted from when it is sent: waiting for its turn on an engine of hers is not counted. */
   withinMs?: number
   /**
@@ -166,7 +172,9 @@ export const CONTEXT_BUDGET_TOKENS = 150_000
 
 export interface ModelInfo {
   /** Identified by the server, independent of model label, alias, port or machine. */
-  localEngine?: 'splash'
+  localEngine?: 'splash' | 'ollama' | 'lmstudio' | 'llamacpp'
+  /** For each of its levels, the word its own engine has: a name, or yes and no. */
+  thinks?: Partial<Record<ReasoningLevel, string | boolean>>
   reasoningLevels?: ReasoningLevel[]
   reasoningDefault?: ReasoningLevel
   id: string

@@ -17,6 +17,7 @@ import {
   separators,
   signedInSites,
   signInKind,
+  nothingSpent,
   spendWords,
   tailnetHasSession,
   thinkingTrouble,
@@ -171,6 +172,11 @@ test('the cap is shown exactly, and what Faro writes can be read back', () => {
 
 const totals = (t: Partial<BudgetStatus['thisMonth']> = {}): BudgetStatus['thisMonth'] => ({ spentUsd: 0, heldUsd: 0, unknownCalls: 0, remainingUsd: null, ...t })
 const budget = (b: Partial<BudgetStatus> = {}): BudgetStatus => ({ dailyUsd: null, monthlyUsd: null, thisMonth: totals(), agents: [], ...b })
+
+test('with a model of hers there is no money to speak of until something is paid for, or capped', () => {
+  assert.equal(nothingSpent(budget()), true)
+  for (const b of [budget({ monthlyUsd: 0 }), budget({ dailyUsd: 2 }), budget({ thisMonth: totals({ spentUsd: 0.01 }) }), budget({ thisMonth: totals({ heldUsd: 0.2 }) }), budget({ thisMonth: totals({ unknownCalls: 1 }) })]) assert.equal(nothingSpent(b), false)
+})
 
 test('what was spent this month, and only what needs saying under it', () => {
   assert.deepEqual(spendWords(budget({ thisMonth: totals({ spentUsd: 1.24 }) })), { line: `Este mes llevo gastado ${money(1.24)}.`, detail: '' })

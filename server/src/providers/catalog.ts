@@ -4,7 +4,9 @@ import { chatgpt } from './chatgpt.ts'
 import { commandcode } from './commandcode.ts'
 import { gemini } from './gemini.ts'
 import { getJson } from './http.ts'
-import type { ChatMessage, ModelInfo, Provider, ProviderConfig, ReasoningLevel } from './types.ts'
+import { engineCards } from './local-engines.ts'
+import { ollamaChat } from './ollama.ts'
+import type { ChatMessage, ChatRequest, ModelInfo, Provider, ProviderConfig, ReasoningLevel } from './types.ts'
 import { cacheMode, isQwen4, isQwen4Itself, QWEN4_NAME, supportedEfforts } from '../../../shared/model-policy.ts'
 import { oneRowPerModel } from '../../../shared/host-models.ts'
 import { localModelHost } from '../host-paths.ts'
@@ -329,7 +331,10 @@ const xai = defineOpenAICompat(
 // An alias may be the only name she sees, while only the underlying model advertises its
 // capabilities. Prefer the displayed row's declaration, then its siblings, then the Qwen4 fallback.
 async function localModels(cfg: ProviderConfig): Promise<ModelInfo[]> {
-  const models = await openAICompatModels(cfg, {}, { local: true })
+  let models = await openAICompatModels(cfg, {}, { local: true })
+  // An engine that says nothing of them in that list says it on a route of its own.
+  const cards = models.length && !models.some(m => m.localEngine === 'splash') ? await engineCards(cfg, models.map(m => m.id)) : undefined
+  if (cards) models = models.filter(m => !cards.has(m.id) || cards.get(m.id)).map(m => ({ ...m, ...cards.get(m.id) }))
   const byId = new Map(models.map(m => [m.id, m]))
   return oneRowPerModel(models, m => m.id, m => m.root).map(({ row, also }) => {
     const siblings = [row, ...also.map(id => byId.get(id)!)]
@@ -337,6 +342,7 @@ async function localModels(cfg: ProviderConfig): Promise<ModelInfo[]> {
     card.localEngine ??= siblings.find(m => m.localEngine)?.localEngine
     card.context ??= siblings.find(m => m.context)?.context
     card.vision ??= siblings.find(m => m.vision !== undefined)?.vision
+    card.tools ??= siblings.find(m => m.tools !== undefined)?.tools
     const qwen = [...siblings.map(m => m.id), row.root ?? ''].filter(isQwen4)
     if (qwen.length) {
       if ((!card.label || card.label === card.id) && qwen.every(isQwen4Itself)) card.label = QWEN4_NAME
@@ -358,6 +364,20 @@ async function localModels(cfg: ProviderConfig): Promise<ModelInfo[]> {
   })
 }
 
+/**
+ * It reads the whole conversation before it writes, and a long one it has not kept takes it minutes. (On a connection
+ * with nothing at all, Node's own fetch gives up after five; the engine goes on from what it had read.)
+ */
+const LOCAL_STARTS_MS = 10 * 60_000
+
+/** How a local model is told how much to think, by the word its engine has for it. */
+function localThinking(req: ChatRequest): Record<string, unknown> {
+  // The service has the live catalog. Direct calls fall back to the known name.
+  if (!(req.localReasoning ?? isQwen4(req.model))) return {}
+  const word = req.engine?.thinks?.[req.reasoning] ?? req.reasoning
+  return typeof word === 'boolean' ? { chat_template_kwargs: { enable_thinking: word } } : { reasoning_effort: word }
+}
+
 const local = defineOpenAICompat(
   {
     id: 'local',
@@ -372,17 +392,16 @@ const local = defineOpenAICompat(
     body: (req) => ({
       ...(req.splashPriority ? { priority: req.splashPriority } : {}),
       ...(req.interlude && req.reasoning === 'off' && req.splashPriority === 'foreground' ? { stop: ['\n\n'] } : {}),
-      // The service has the live catalog. Direct calls fall back to the known name.
-      ...((req.localReasoning ?? isQwen4(req.model)) ? { reasoning_effort: req.reasoning } : {}),
+      ...localThinking(req),
       // The output cap is specific to Qwen4. Other runners keep their own budgets.
       ...(isQwen4(req.model) && !req.maxTokens ? { max_tokens: 16_384 } : {}),
     }),
-    // It reads the whole conversation before it writes, and a long one it has not kept takes it minutes. (On a
-    // connection with nothing at all, Node's own fetch gives up after five; the engine goes on from what it had read.)
-    startMs: 10 * 60_000,
+    startMs: LOCAL_STARTS_MS,
   },
   localModels,
 )
+const byTheCommonRoute = local.chat
+local.chat = (req, cfg) => (req.engine?.localEngine === 'ollama' ? ollamaChat(req, cfg, LOCAL_STARTS_MS) : byTheCommonRoute(req, cfg))
 // Not a brand but words: named in her language each time it is said (Ajustes › Modelo, the health board…).
 Object.defineProperty(local, 'label', { get: () => say('service.modeloLocal'), enumerable: true })
 

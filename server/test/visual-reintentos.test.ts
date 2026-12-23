@@ -18,6 +18,7 @@ function scenario(t: TestContext, replies: Pick<ChatMessage, 'content' | 'toolCa
   const { app, chat } = visualApp()
   const requests: ChatRequest[] = []
   const provider = PROVIDERS.find(p => p.id === 'local')!
+  t.mock.method(app.providers, 'modelInfo', async () => ({ id: 'm', name: 'm', context: 200_000 }))
   t.mock.method(provider, 'chat', async function* (req: ChatRequest): AsyncGenerator<StreamEvent> {
     // Background title and memory requests use their own prompts and have no tools.
     const interactive = !!req.tools.length || req.toolChoice === 'none'

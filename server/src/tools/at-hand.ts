@@ -9,6 +9,12 @@ const FOR: Partial<Record<ToolGroup, string>> = {
   shortcuts: 'atajos', messages: 'mensajes', images: 'crear imágenes', visuals: 'gráficas y presentaciones', plugins: 'extensiones', shell: 'terminal', mcp: 'conectores', mac: 'las apps de la Mac',
 }
 
+/** Beside her, over the window she has in front; looking at one thing by itself; or in a chat, with only what is used every day. */
+export type Hand = 'beside' | 'look' | 'few'
+
+/** What brings a tool: its group, or its connector, each on its own (one of them may have more tools than all the rest). */
+export const bringsIt = (t: Tool): string => t.connector?.name ?? t.group
+
 /**
  * A few tools at hand and the rest a step away. Every tool travels whole with every request, so a turn whose work is
  * known from the start (over the window she has in front, or a look at one thing while nobody asks) would pay for a
@@ -16,11 +22,13 @@ const FOR: Partial<Record<ToolGroup, string>> = {
  * the others, by groups. One it calls by its name without having asked is there too, like any of its own.
  */
 export abstract class AtHand {
-  /** The groups it has asked for. */
-  protected readonly open: Set<ToolGroup>
+  /** How it is told of it (agents/prompt.ts): nothing when it has everything. */
+  abstract readonly how: Hand | undefined
+  /** What it has asked for (`bringsIt`). */
+  protected readonly open: Set<string>
   private rest: Tool[] = []
 
-  constructor(open = new Set<ToolGroup>()) {
+  constructor(open = new Set<string>()) {
     this.open = open
   }
 
@@ -34,28 +42,34 @@ export abstract class AtHand {
     return [...this.open].join()
   }
 
+  /** What her words already ask for is there without another step to fetch it. */
+  bring(group: ToolGroup) {
+    this.open.add(group)
+  }
+
   tools(all: Tool[], vision: boolean): Tool[] {
     const near = this.near(all, vision)
     this.rest = this.far(all).filter((t) => !near.includes(t))
-    const closed = [...new Set(this.rest.map((t) => t.group))].filter((g) => !this.open.has(g))
-    return [...near, ...this.rest.filter((t) => this.open.has(t.group)), ...(closed.length ? [moreTools(this.open, closed, this.rest)] : [])]
+    const closed = [...new Set(this.rest.map(bringsIt))].filter((g) => !this.open.has(g))
+    return [...near, ...this.rest.filter((t) => this.open.has(bringsIt(t))), ...(closed.length ? [moreTools(this.open, closed, this.rest)] : [])]
   }
 
   named(tools: Tool[], name: string): Tool[] {
     const tool = tools.some((t) => t.name === name) ? undefined : this.rest.find((t) => t.name === name)
     if (!tool) return tools
-    this.open.add(tool.group)
+    this.open.add(bringsIt(tool))
     return [...tools, tool]
   }
 }
 
-/** What a group is for; of the connectors, which ones there are. */
-function forWhat(group: ToolGroup, rest: Tool[]): string {
-  const names = group === 'mcp' ? [...new Set(rest.flatMap((t) => t.connector?.name ?? []))] : []
-  return `${FOR[group] ?? group}${names.length ? `: ${names.slice(0, 12).join(', ')}` : ''}`
+/** What each brings; the few that are left of one whose others are at hand, by their names. */
+function forWhat(group: string, rest: Tool[]): string {
+  const brings = rest.filter((t) => bringsIt(t) === group)
+  if (brings[0]?.connector) return 'conector'
+  return brings.length < 4 ? brings.map((t) => t.name).join(', ') : FOR[group as ToolGroup] ?? group
 }
 
-const moreTools = (open: Set<ToolGroup>, closed: ToolGroup[], rest: Tool[]) => defineTool<{ groups: ToolGroup[] }>({
+const moreTools = (open: Set<string>, closed: string[], rest: Tool[]) => defineTool<{ groups: string[] }>({
   name: 'more_tools', group: 'memory',
   description: `Trae otras herramientas tuyas, cuando no te bastan las que tienes a mano: ${closed.map((g) => `${g} (${forWhat(g, rest)})`).join(', ')}.`,
   parameters: obj({ groups: { type: 'array', minItems: 1, items: { type: 'string', enum: closed } } }, ['groups']),

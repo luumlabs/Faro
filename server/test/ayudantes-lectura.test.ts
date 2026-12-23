@@ -21,7 +21,8 @@ const call = () => done({ content: '', toolCalls: [{ id: 'read-turn', name: 'rea
 async function scenario(t: TestContext, id: 'local' | 'deepseek', respond: (req: ChatRequest) => AsyncGenerator<StreamEvent>) {
   const s = visualApp()
   s.app.agents.update(s.agent.id, { provider: id, model: id === 'local' ? 'm' : 'deepseek-flash', reasoning: 'high' })
-  t.mock.method(s.app.providers, 'modelInfo', async () => undefined)
+  // One of hers that reads plenty and answers several at a time, with all its tools at hand.
+  t.mock.method(s.app.providers, 'modelInfo', async () => id === 'local' ? { id: 'm', name: 'm', context: 200_000 } : undefined)
   if (id !== 'local') await s.app.providers.configure(id, { apiKey: 'synthetic-fixture' })
   t.mock.method(PROVIDERS.find(p => p.id === id)!, 'chat', respond)
   return s

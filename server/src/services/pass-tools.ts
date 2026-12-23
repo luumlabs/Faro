@@ -28,6 +28,7 @@ const NOT_ALONE_EITHER = new Set([
 ])
 
 export class PassHand extends AtHand {
+  readonly how = 'look'
   /** A look at one thing says when it comes back to it in its note (services/round.ts); the others plan it. */
   private readonly plans: boolean
 

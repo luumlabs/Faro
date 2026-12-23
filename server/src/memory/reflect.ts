@@ -460,7 +460,7 @@ export class Reflection {
    * waited the rest of the day: Faro stopped learning. (Every call is in the spending ledger all the same:
    * providers/service.ts.)
    */
-  private async complete(agent: Agent | undefined, system: string, user: string, json: boolean, opts: { capped?: boolean; privately?: boolean } = {}): Promise<string> {
+  private async complete(agent: Agent | undefined, system: string, user: string, json: boolean, opts: { capped?: boolean; privately?: boolean; judges?: boolean } = {}): Promise<string> {
     return (await this.completeWith(agent, system, user, json, opts)).text
   }
 
@@ -468,13 +468,15 @@ export class Reflection {
    * The same call, with what it used and cost. `alone`: Faro started it by itself (an agent it proposes): it counts in
    * what Faro spends by itself (its daily cap) and, made for nobody waiting, obeys the rule of plans like ChatGPT's.
    * `afterHer`: it follows her own turn in her chat, so it is not background work (like the rest of her chat's memory).
+   * `judges`: it has to weigh something up and nobody waits for it, so a model of hers thinks it over (at the level she
+   * chose, or a little); one that is paid for answers at once.
    */
   private async completeWith(
     agent: Agent | undefined,
     system: string,
     user: string,
     json: boolean,
-    opts: { capped?: boolean; privately?: boolean; alone?: boolean; afterHer?: boolean } = {},
+    opts: { capped?: boolean; privately?: boolean; alone?: boolean; afterHer?: boolean; judges?: boolean } = {},
   ): Promise<{ text: string; usage?: Usage; costUsd: number | null }> {
     if (opts.capped && this.app.memory.budgetLeft() <= 0) throw new OverBudget('Presupuesto diario de memoria agotado')
     const m = this.model(agent, opts.privately)
@@ -488,7 +490,7 @@ export class Reflection {
         system,
         messages: [{ role: 'user', content: withoutAuthenticationAnswers(user) }],
         tools: [],
-        reasoning: 'off',
+        reasoning: opts.judges && ownModel(m) ? 'low' : 'off',
         cacheKey: 'memory',
         // A summary is what her chat needs to go on; the rest, nobody waits for.
         patient: opts.capped || opts.alone,
@@ -532,7 +534,7 @@ export class Reflection {
   async own(agent: Agent, system: string, user: string, opts: { privately?: boolean } = {}): Promise<{ text: string; usage?: Usage; costUsd: number | null } | { error: 'budget' | 'model' | 'erased' }> {
     const generation = this.revision()
     try {
-      const r = await this.completeWith(agent, system, user, true, { capped: true, alone: true, afterHer: true, privately: opts.privately })
+      const r = await this.completeWith(agent, system, user, true, { capped: true, alone: true, afterHer: true, judges: true, privately: opts.privately })
       return this.stillValid(generation) ? r : { error: 'erased' }
     } catch (e) {
       return { error: e instanceof OverBudget ? 'budget' : 'model' }
@@ -546,7 +548,7 @@ export class Reflection {
    */
   async alone(agent: Agent, system: string, user: string): Promise<{ text: string; usage?: Usage; costUsd: number | null } | undefined> {
     const generation = this.revision()
-    const r = await this.completeWith(agent, system, user, true, { alone: true, privately: true })
+    const r = await this.completeWith(agent, system, user, true, { alone: true, judges: true, privately: true })
     return this.stillValid(generation) ? r : undefined
   }
 
@@ -663,7 +665,7 @@ export class Reflection {
       if (chunk?.messages.some(herWord)) {
         const hands = this.hands(agent.id, conversation, chunk, app.tasks.list().filter((t) => t.enabled && !t.incognito).map((t) => t.title))
         try {
-          const out = parseJsonLoose(await this.complete(agent, `${HANDS_PROMPT}\n\n${languageLine()}`, [`Fecha actual: ${localNow()}`, hands.section, `## Conversación\n${chunk.text}`, 'Devuelve el JSON.'].filter(Boolean).join('\n\n'), true, { capped: true, privately: !!bankCarried(app.db, id) }))
+          const out = parseJsonLoose(await this.complete(agent, `${HANDS_PROMPT}\n\n${languageLine()}`, [`Fecha actual: ${localNow()}`, hands.section, `## Conversación\n${chunk.text}`, 'Devuelve el JSON.'].filter(Boolean).join('\n\n'), true, { capped: true, judges: true, privately: !!bankCarried(app.db, id) }))
           if (!this.stillValid(generation, id)) return
           hands.keep(out?.matters)
         } catch (e: any) {
@@ -757,7 +759,7 @@ export class Reflection {
         .join('\n\n')
       let out: any
       try {
-        out = parseJsonLoose(await this.complete(agent, `${REFLECT_PROMPT}\n\n${languageLine()}`, user, true, { capped: true, privately: !!chatBank }))
+        out = parseJsonLoose(await this.complete(agent, `${REFLECT_PROMPT}\n\n${languageLine()}`, user, true, { capped: true, judges: true, privately: !!chatBank }))
       } catch (e: any) {
         if (!this.stillValid(generation, conversationId)) return
         if (e instanceof OverBudget) return log.info(`reflection of ${conversationId} waits: ${e.message}`)

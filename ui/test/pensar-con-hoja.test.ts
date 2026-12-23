@@ -545,6 +545,32 @@ test('the button learns by itself what a cloud model can think when its id says 
   assert.equal(mac.reads('/api/providers/venice/models'), 1, 'once: what was read is remembered')
 })
 
+test('a model of hers: how much it thinks is what its own program says, and the page tells her what it cannot do', async (t) => {
+  const CASA = 'acme/Ejemplo-7B-GGUF:Q4_K_M'
+  await fresh({ provider: 'local', model: CASA })
+  mac.catalog.configuredServer = 'splash'
+  mac.lists.local = [{ id: 'ejemplo-corto', aliases: [CASA], localEngine: 'ollama', reasoningLevels: ['off', 'high'], tools: true, context: 64_000 }]
+  const route = mac.route
+  mac.route = (method, path, body) => (path === '/api/budget' ? { dailyUsd: null, monthlyUsd: null, thisMonth: { spentUsd: 0, heldUsd: 0, unknownCalls: 0, remainingUsd: null }, agents: [] } : route(method, path, body)) as any
+  t.after(() => { mac.route = route })
+  const c = await mount(t, 'live', createElement(view.Modelo))
+  await settle(1700)
+  assert.equal(page.bars(), 3, 'its switch is on: all it can think')
+  await click(page.chip())
+  assert.deepEqual(page.steps().map((b) => b.getAttribute('aria-label')), [text('ajustes.esfuerzoNada'), text('ajustes.esfuerzoMucho')])
+  const card = () => c.host.querySelector('.aj-now')
+  const lacks = () => (card()?.querySelectorAll('.aj-now-lacks') ?? []).map(words)
+  assert.deepEqual(lacks(), [])
+  // Nothing was paid for: there is no money on the page.
+  assert.ok(!words(c.host).includes(text('ajustes.gasto')))
+
+  // One that knows nothing of tools and reads little says it, with what would mend it.
+  mac.lists.local = [{ id: CASA, localEngine: 'llamacpp', tools: false, context: 4096 }]
+  mac.tell({ type: 'providers.updated' })
+  await settle(60)
+  assert.deepEqual(lacks(), [text('ajustes.modeloSinHerramientas'), text('ajustes.modeloPocoSitioAlAbrir')])
+})
+
 test('the composer is the only model picker, returns focus and links to connection settings', async (t) => {
   await fresh()
   const dispatched: string[] = []

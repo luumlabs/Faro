@@ -139,11 +139,11 @@ async function connected(t: Parameters<typeof boot>[0]) {
 
 test('it knows which connectors there are, and only what reads in them; none with her money', async (t) => {
   const { f } = await connected(t)
-  const [first, second] = await look(f, [{ name: 'more_tools', args: { groups: ['mcp'] } }])
+  const [first, second] = await look(f, [{ name: 'more_tools', args: { groups: ['Notion'] } }])
   const more = first!.tools.find((x) => x.name === 'more_tools')!
-  assert.match(more.description, /mcp \([^)]*Linear, Notion\)/)
+  assert.match(more.description, /Linear \(conector\), Notion \(conector\)/)
   assert.doesNotMatch(more.description, /YNAB/)
-  assert.deepEqual(names(second!).filter((n) => n.startsWith('mcp__')).sort(), ['mcp__linear__list_issues', 'mcp__notion__search'])
+  assert.deepEqual(names(second!).filter((n) => n.startsWith('mcp__')), ['mcp__notion__search'], 'the one it asked for, and not the others')
 })
 
 test('the first time it wants to look in one, she is asked once for all of them, without ringing, and it goes on without them', async (t) => {
@@ -163,7 +163,7 @@ test('the first time it wants to look in one, she is asked once for all of them,
   const turnsBefore = f.app.conversations.messages(chat).length
   answerAsk(f.app, ask!.id, { option: ask!.options[0]!.id }, new Date(), { kind: 'device', deviceId: 'dev_1', name: 'iPhone', publicKey: 'k' })
   assert.equal(readSettings(f.app).looksAt, 'Linear, Notion')
-  const after = await look(f, [SEARCH, { name: 'more_tools', args: { groups: ['mcp'] } }], { tainted: true })
+  const after = await look(f, [SEARCH, { name: 'more_tools', args: { groups: ['Linear', 'Notion'] } }], { tainted: true })
   assert.match(said(after.at(-1)!)[0]!, /El presupuesto llegó el martes/)
   assert.deepEqual(reached, ['Notion search {"query":"reforma del baño"}'])
   assert.equal(asks().length, 0)
@@ -178,7 +178,7 @@ test('a no is kept: that connector is not offered again, and a new one is asked 
   answerAsk(f.app, asks()[0]!.id, { option: asks()[0]!.options[1]!.id }, new Date(), MAC)
   assert.deepEqual([mayLook(f.app.db, 'mcp_notion'), mayLook(f.app.db, 'mcp_linear')], [false, false])
   const again = await look(f, [SEARCH])
-  assert.ok(!/mcp/.test(again[0]!.tools.find((x) => x.name === 'more_tools')!.description))
+  assert.doesNotMatch(again[0]!.tools.find((x) => x.name === 'more_tools')!.description, /Linear|Notion/)
   assert.equal(asks().length, 0)
   assert.deepEqual(reached, [])
   await connectTo(f.app, { id: 'mcp_todo', name: 'Todoist', url: 'https://mcp.todoist.example/mcp' }, [{ name: 'list_tasks', annotations: { readOnlyHint: true } }])

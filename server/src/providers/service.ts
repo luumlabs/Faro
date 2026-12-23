@@ -1,5 +1,6 @@
 import { recordTurn, finishReason } from '../services/turn-signals.ts'
 import { ReadingPressure } from './reading-pressure.ts'
+import { settled } from './local-engines.ts'
 import { LocalTurns, standingOf } from './local-turns.ts'
 import { isOnThisComputer } from '../services/side-providers.ts'
 import type { Db } from '../db.ts'
@@ -449,28 +450,50 @@ export class ProviderService {
     return { ...p, chat: (req, cfg) => readingSpelledCalls(this.admitted(p, req, cfg), req) }
   }
 
+  /**
+   * Whose turn it is on the engine that answers for a model, where Faro has to see to it (local-turns.ts): one of hers
+   * that answers everybody alike. Splash batches concurrent decodes and can suspend a background request for a live
+   * reply; that is known from its own list, never from the name of a model.
+   */
+  turnsOf(id: string, cfg: ProviderConfig, info: ModelInfo | undefined): LocalTurns | undefined {
+    if (id !== 'local' && !isOnThisComputer(cfg.baseUrl)) return undefined
+    if (this.onSplash(id, cfg, info)) return undefined
+    const engine = cfg.baseUrl ?? ''
+    let turns = this.localTurns.get(engine)
+    if (!turns) this.localTurns.set(engine, (turns = new LocalTurns()))
+    return turns
+  }
+
+  /** What is known of a local model is said by the engine that is set: another address, tried out, may be another engine. */
+  private saidByIts(id: string, cfg: ProviderConfig): boolean {
+    return id !== 'local' || this.status(providerById(id)!).baseUrl === cfg.baseUrl
+  }
+
+  private onSplash(id: string, cfg: ProviderConfig, info: ModelInfo | undefined): boolean {
+    return id === 'local' && info?.localEngine === 'splash' && this.saidByIts(id, cfg)
+  }
+
   private async *admitted(p: Provider, req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<StreamEvent> {
-    const local = p.id === 'local' || isOnThisComputer(cfg.baseUrl)
-    // Splash batches concurrent decodes and can suspend a background request for a live reply.
-    // Trust only the selected endpoint's catalog. Never infer this capability from the model name.
     req.signal?.throwIfAborted()
     const about = this.modelInfo(p.id, req.model)
     const info = await (req.signal ? untilAborted(about, req.signal) : about)
-    const sameEndpoint = p.id !== 'local' || this.status(p).baseUrl === cfg.baseUrl
-    const splash = p.id === 'local' && sameEndpoint && info?.localEngine === 'splash'
     const standing = standingOf(req)
     // Readers serve an active conversation. Putting them below routine traffic
     // can starve them for minutes, even when another generation slot is free.
-    const splashPriority = !splash ? undefined : req.interactive ? 'foreground'
-      : standing === 'reading' ? 'normal' : standing === 'hers' ? undefined : 'background'
-    const send = (signal?: AbortSignal) => {
-      const limit = req.withinMs ? AbortSignal.timeout(req.withinMs) : undefined
-      return this.metered(p, { ...req, signal: signal && limit ? AbortSignal.any([signal, limit]) : signal ?? limit, splashPriority }, cfg, sameEndpoint ? info : undefined)
-    }
-    if (!local || splash) return yield* send(req.signal)
-    const engine = cfg.baseUrl ?? ''
-    if (!this.localTurns.has(engine)) this.localTurns.set(engine, new LocalTurns())
-    yield* this.localTurns.get(engine)!.run(standing, req.signal, send)
+    const splashPriority = !this.onSplash(p.id, cfg, info) ? undefined : req.interactive ? 'foreground'
+      : standing === 'reading' ? 'normal' : standing === 'hers' || standing === 'ahead' ? undefined : 'background'
+    const send = (signal?: AbortSignal) => this.sent(p, { ...req, signal, splashPriority }, cfg, this.saidByIts(p.id, cfg) ? info : undefined)
+    const turns = this.turnsOf(p.id, cfg, info)
+    yield* turns ? turns.run(standing, req.signal, send, req.chat) : send(req.signal)
+  }
+
+  /** In its turn, once its model has room for it (providers/local-engines.ts). */
+  private async *sent(p: Provider, req: ChatRequest, cfg: ProviderConfig, info?: ModelInfo): AsyncGenerator<StreamEvent> {
+    const has = p.id === 'local' ? await settled(cfg, req.model, info) : undefined
+    if (has && info) info.context = has
+    req.signal?.throwIfAborted()
+    const limit = req.withinMs ? AbortSignal.timeout(req.withinMs) : undefined
+    yield* this.metered(p, limit ? { ...req, signal: req.signal ? AbortSignal.any([req.signal, limit]) : limit } : req, cfg, info)
   }
 
   /** Eligibility only: producers can pause before claiming an attempt. No credential is read. */
@@ -492,9 +515,9 @@ export class ProviderService {
     const same = owner && (owner.model === req.model || owner.model === info?.id || info?.aliases?.includes(owner.model))
     const selected = same && owner.reasoning !== 'auto' && req.reasoning !== 'off' ? owner.reasoning : undefined
     // It takes no level, or its list cannot be read now to know: then the one chosen from it is sent as it is.
-    if (!levels.length) return { ...req, reasoning: (!info && selected) || 'off', localReasoning: !info && !!selected }
+    if (!levels.length) return { ...req, engine: info, reasoning: (!info && selected) || 'off', localReasoning: !info && !!selected }
     const reasoning = resolveEffort('local', req.model, selected ?? req.reasoning, info, req.background)
-    return { ...req, reasoning, localReasoning: true }
+    return { ...req, engine: info, reasoning, localReasoning: true }
   }
 
   /** The provider's answer. A session's token may be turned away before its time (closed elsewhere, a clock that was wrong): the call is made once more with another. */

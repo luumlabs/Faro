@@ -112,11 +112,33 @@ export interface ModelInfo {
   label?: string
   /** De un modelo de la Mac: lo que distingue esta versión de otra con el mismo nombre (`localModelRows`). */
   detail?: string
+  /** Other names its server lists it under. */
+  aliases?: string[]
   tools?: boolean
+  /** How much it can read at once, in tokens, when it is known. */
+  context?: number
+  /** The program that serves a local one, when it has said which it is (server/src/providers/local-engines.ts). */
+  localEngine?: string
   /** Cuánto puede pensar, según su proveedor (server/src/providers: lo que el propio catálogo o el proveedor dicen). */
   reasoning?: boolean
   reasoningLevels?: ModelEffort[]
   reasoningDefault?: ModelEffort
+}
+
+/** What a list says of a model, by the name it was chosen with: its own, or another its server lists it under. */
+export const infoOf = (list: ModelInfo[] | undefined, model: string | undefined): ModelInfo | undefined =>
+  list?.find((m) => m.id === model) ?? list?.find((m) => !!model && m.aliases?.includes(model))
+
+/** Under this many tokens a chat with Faro is short of room (server/src/providers/local-engines.ts asks for no less). */
+const LITTLE_ROOM = 16_000
+
+/** What the model in use cannot do for her, and what would mend it: nothing for almost all of them. */
+export function modelLacks(info: ModelInfo | undefined): string[] {
+  if (!info) return []
+  return [
+    ...(info.tools === false ? [t('ajustes.modeloSinHerramientas')] : []),
+    ...(info.context && info.context < LITTLE_ROOM ? [t(info.localEngine === 'llamacpp' ? 'ajustes.modeloPocoSitioAlAbrir' : 'ajustes.modeloPocoSitio')] : []),
+  ]
 }
 
 // ── Cuánto piensa ──
@@ -438,6 +460,10 @@ export function otherCaps(b: BudgetStatus): { key: string; words: string; clear:
   }
   return out
 }
+
+/** Nothing was paid for this month and nothing is capped: with a model of her own there is no money to speak of. */
+export const nothingSpent = (b: BudgetStatus): boolean =>
+  !b.thisMonth.spentUsd && !b.thisMonth.heldUsd && !b.thisMonth.unknownCalls && b.monthlyUsd === null && !otherCaps(b).length
 
 // ── Tu iPhone o iPad ──
 

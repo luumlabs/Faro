@@ -42,7 +42,7 @@ test('where there is room the sections stay beside the page; on a phone it is on
 test('«Modelo de IA» says first what answers now, then her base, then the cloud', () => {
   const page = read('ajustes/Modelo.tsx')
   const body = page.slice(page.indexOf('export function Modelo('))
-  const order = ['<Now ', "<Section label={t(server ? 'ajustes.enTuBase' : 'ajustes.enEstaMac')}>", "<Section label={t('ajustes.proveedores')}>", '<Significado />', '<Gasto />'].map((piece) => body.indexOf(piece))
+  const order = ['<Now ', "<Section label={t(server ? 'ajustes.enTuBase' : 'ajustes.enEstaMac')}>", "<Section label={t('ajustes.proveedores')}>", '<Significado />', '<Gasto '].map((piece) => body.indexOf(piece))
   assert.ok(order.every((at) => at > 0), `every part is there: ${order}`)
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'in that order')
   // What runs on her Mac is explained and its models are in view, not behind a tap.

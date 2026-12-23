@@ -27,7 +27,8 @@ function engine(t: TestContext) {
   return {
     log,
     pass,
-    ask(name: string, standing: Standing, signal?: AbortSignal) {
+    hasToRead: turns.hasToRead.bind(turns),
+    ask(name: string, standing: Standing, signal?: AbortSignal, chat?: string) {
       const writing: { finish: () => void; tries: number; heard: string[]; over: Promise<void> } = { finish: () => {}, tries: 0, heard: [], over: Promise.resolve() }
       async function* send(at?: AbortSignal): AsyncGenerator<StreamEvent> {
         const n = ++writing.tries
@@ -40,7 +41,7 @@ function engine(t: TestContext) {
         yield done(`b${n}`)
       }
       writing.over = (async () => {
-        for await (const ev of turns.run(standing, signal, send)) writing.heard.push(ev.type === 'text' ? ev.delta : ev.type === 'done' ? ev.message.content : ev.type)
+        for await (const ev of turns.run(standing, signal, send, chat)) writing.heard.push(ev.type === 'text' ? ev.delta : ev.type === 'done' ? ev.message.content : ev.type)
         log.push(`${name} over`)
       })()
       writing.over.catch(() => log.push(`${name} stopped`))
@@ -120,6 +121,62 @@ test('a reading of her turn has the engine for itself, after the chats that wait
   assert.equal(e.log.at(-1), 'look 2')
   look.finish()
   await look.over
+})
+
+test('while she writes, her chat is read before her message comes: what Faro does by itself gives way, and her message goes on from what was read', async (t) => {
+  const e = engine(t)
+  const look = e.ask('look', 'patient')
+  await e.pass()
+  assert.equal(e.hasToRead('compra', false), false, 'a chat she only looks at cuts nothing')
+  assert.equal(e.hasToRead('compra', true), true)
+  const ahead = e.ask('ahead', 'ahead', undefined, 'compra')
+  await e.pass()
+  assert.deepEqual([e.log, ahead.heard], [['look 1', 'ahead 1'], ['a1']])
+  assert.equal(e.hasToRead('compra', true), false, 'it is being read')
+  const hers = e.ask('hers', 'hers', undefined, 'compra')
+  await e.pass()
+  assert.equal(hers.tries, 0, 'her message is what comes after it')
+  ahead.finish()
+  await e.pass()
+  assert.deepEqual(e.log.slice(2).toSorted(), ['ahead over', 'hers 1'])
+  hers.finish()
+  await hers.over
+  assert.equal(e.hasToRead('compra', true), false, 'the engine still has it in mind')
+  assert.equal(e.hasToRead('viaje', true), true, 'and not another')
+  // It writes for longer than the engine is kept for her chat: each key keeps it.
+  await e.pass(12 * SECOND)
+  assert.equal(e.hasToRead('compra', true), false)
+  await e.pass(12 * SECOND)
+  assert.equal(e.log.at(-1), 'hers over')
+  await e.pass(4 * SECOND)
+  assert.equal(e.log.at(-1), 'look 2')
+  look.finish()
+  await look.over
+  assert.equal(e.hasToRead('compra', false), true, 'the look took it out of its mind')
+})
+
+test('what is read ahead of one chat leaves its place to another, and never gets in the way of an answer', async (t) => {
+  const e = engine(t)
+  e.ask('one', 'ahead', undefined, 'compra')
+  await e.pass()
+  assert.equal(e.hasToRead('viaje', true), true)
+  const two = e.ask('two', 'ahead', undefined, 'viaje')
+  await e.pass()
+  assert.deepEqual(e.log, ['one 1', 'two 1', 'one stopped'])
+  assert.equal(e.hasToRead('viaje', true), false)
+  const hers = e.ask('hers', 'hers', undefined, 'regalo')
+  await e.pass()
+  assert.deepEqual(e.log.slice(3).toSorted(), ['hers 1', 'two stopped'])
+  await two.over.catch(() => undefined)
+  const late = e.ask('late', 'ahead', undefined, 'compra')
+  await late.over
+  assert.equal(late.tries, 0, 'somebody waits for that answer')
+  hers.finish()
+  await hers.over
+  // An engine left alone for long may have put its model away.
+  assert.equal(e.hasToRead('regalo', false), false)
+  await e.pass(21 * 60 * SECOND)
+  assert.equal(e.hasToRead('regalo', false), true)
 })
 
 test('stopped while it waits or while it writes, it ends there; one that had just ended is not asked again', async (t) => {

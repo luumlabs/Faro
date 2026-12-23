@@ -16,7 +16,8 @@ import { MODEL_IMAGE_MAX_BYTES } from '../src/services/model-images.ts'
 import { fitPicture, PICTURE_MAX_BYTES } from '../src/services/picture-fit.ts'
 import { Media } from '../src/services/media.ts'
 import { setLanguage } from '../src/i18n/index.ts'
-import { friendlyProviderError, mayPass, OVERSIZED_RESULT_CHARS } from '../src/agents/runtime.ts'
+import { friendlyProviderError, mayPass } from '../src/agents/runtime.ts'
+import { OVERSIZED_RESULT_CHARS } from '../src/agents/window.ts'
 
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')

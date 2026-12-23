@@ -1,5 +1,5 @@
 import type { App } from '../app.ts'
-import type { Agent, ToolGroup } from '../agents/agents.ts'
+import type { Agent } from '../agents/agents.ts'
 import { Seen } from '../agents/companion.ts'
 import { createConversation } from '../agents/conversations.ts'
 import { systemPrompt } from '../agents/prompt.ts'
@@ -32,7 +32,7 @@ import { panelClosed, panelOpened, type There } from './companion-there.ts'
 interface Panel extends There {
   /** Its chat is written with her first words: a panel that opened and closed leaves none behind. */
   born: boolean
-  groups: Set<ToolGroup>
+  groups: Set<string>
   /** Its window as the window server knows it, and where in it its lighthouse is: the light leaves from there. */
   at: { window?: number; x?: number; y?: number }
   /** The newest of what the panel said, by its number: what arrives late says nothing any more. */
@@ -388,6 +388,10 @@ export class Beside extends AtHand {
 
   get here(): boolean {
     return panels.get(this.app) === this.panel
+  }
+
+  get how() {
+    return this.here ? 'beside' as const : undefined
   }
 
   override get reach(): string {

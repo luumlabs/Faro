@@ -5,6 +5,7 @@ import { bus } from '../bus.ts'
 import { say } from '../i18n/index.ts'
 import { localModelHost } from '../host-paths.ts'
 import { getJson } from '../providers/http.ts'
+import { llamaCppName } from '../providers/local-engines.ts'
 import { ProviderError } from '../providers/types.ts'
 import { UserError } from '../util.ts'
 import { oneRowPerModel, type HostModelCatalog, type HostModelServer } from '../../../shared/host-models.ts'
@@ -19,6 +20,9 @@ const sources = [
   { id: 'ollama', label: 'Ollama', base: `${host}:11434/v1`, catalog: `${host}:11434/api/tags`, legacyCatalog: `${host}:11434/v1/models` },
   { id: 'lmstudio', label: 'LM Studio', base: `${host}:1234/v1`, catalog: `${host}:1234/v1/models` },
   { id: 'omlx', label: 'oMLX', base: `${host}:8000/v1`, catalog: `${host}:8000/v1/models` },
+  // Its port, and the one it had for years, which many other programs use too: there, only a list that says it is its own.
+  { id: 'llamacpp', label: 'llama.cpp', base: `${host}:9931/v1`, catalog: `${host}:9931/v1/models`, owner: 'llamacpp' },
+  { id: 'llamacpp8080', label: 'llama.cpp', base: `${host}:8080/v1`, catalog: `${host}:8080/v1/models`, owner: 'llamacpp' },
 ] as const
 
 type Source = typeof sources[number]
@@ -51,7 +55,9 @@ async function installed(source: Source, desktop: boolean): Promise<HostModelSer
     if (!Array.isArray(rows)) return { id: source.id, label, models: [] }
     for (const row of rows.slice(0, 1_000)) {
       if (!row || typeof row !== 'object') continue
-      const id: unknown = tags ? row.model ?? row.name : row.id ?? row.name
+      if ('owner' in source && row.owned_by !== source.owner) continue
+      const given: unknown = tags ? row.model ?? row.name : row.id ?? row.name
+      const id = 'owner' in source ? llamaCppName(String(given)) : given
       if (!selectableId(id) || /embed|rerank/i.test(id) || /embed|rerank/i.test(String(row.type ?? ''))) continue
       if (row.remote_model || row.remote_host || row.cloud === true || /[.:-]cloud(?:[.:/-]|$)/i.test(id)) continue
       if (source.id === 'omlx' && row.owned_by === 'splash') label = 'Splash'

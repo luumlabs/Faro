@@ -16,7 +16,7 @@ import { readRhythm, rhythmFacts, rhythmStep, writeRhythm } from './work-rhythm.
 import type { StoredFile } from '../services/attachments.ts'
 import { refsTaint, storedRefs } from '../services/refs.ts'
 import type { StoredRef } from '../../../shared/articles.ts'
-import type { ChatMessage, ImagePart, ModelInfo, ProviderConfig, ReasoningLevel, ToolCall, ToolSpec, Usage } from '../providers/types.ts'
+import type { ChatMessage, ImagePart, ProviderConfig, ReasoningLevel, ToolCall, Usage } from '../providers/types.ts'
 import type { Tool, ToolContext, ToolQuestion, ToolResult } from '../tools/types.ts'
 import { toolResultMessage } from '../tools/types.ts'
 import { handsFor, inHand, recollect } from '../memory/recollect.ts'
@@ -45,6 +45,11 @@ import { noNewsResult, PASS_CEILING, passStats, runMark, type UnattendedKind } f
 import { PassHand } from '../services/pass-tools.ts'
 import { askToLook } from '../services/setting-asks.ts'
 import type { AtHand } from '../tools/at-hand.ts'
+import { ChatHand } from './chat-hand.ts'
+import {
+  contextBudget, contextTooLong, fixedTokens, FITS_SHARE, FOLDS_TO_FIT, forWindow, historyTokens, namesPicture, refusedAsTooBig, refusedPictures, storedTokens,
+  withoutPictures, withSmallToolResults,
+} from './window.ts'
 import { ownWork, reminderClash, turnNotes } from '../services/vigia.ts'
 import { followUpDone, leftHalfway, waitsOnHer } from '../services/notices.ts'
 import { owedNews } from '../services/agenda.ts'
@@ -54,7 +59,7 @@ import { INTERRUPTED_UNKNOWN } from './conversations.ts'
 import { forModel } from '../services/model-images.ts'
 import type { Picture } from '../services/picture-fit.ts'
 import { QueueStore, STALE_PERSON_MS, type QueueOpts, type QueueRow, type StepRow } from './queue-store.ts'
-import { CONTEXT_BUDGET_TOKENS, ProviderError, runsOut, streamBroke, withoutToolCalls } from '../providers/types.ts'
+import { ProviderError, runsOut, streamBroke, withoutToolCalls } from '../providers/types.ts'
 import { answered as providerAnswered, backToHers, owedLine, reliefFor, standIn, undoRelief, withHers } from './relief.ts'
 import { isOnThisComputer, staysOnMac } from '../services/side-providers.ts'
 import { carriesSecret, withoutSecretArgs } from '../tools/secret-args.ts'
@@ -139,101 +144,6 @@ const STEER_GENERATION = Symbol('read a queued correction')
 /** Only normal chat messages coalesce in bursts (never hidden, retry, verification code, or internal sources). */
 const COALESCEABLE_SOURCES = new Set(['mac', 'iphone', 'desktop', 'web', 'app'])
 
-/**
- * The provider refused the request for being longer than the model's context (not a fault of the connection). It has
- * to name the context or the tokens, or ask in the OpenAI-compatible words for a context overflow («reduce the length
- * of the messages», all Groq says): a field or a file «too long» or «too large» is another refusal.
- */
-export function contextTooLong(e: any): boolean {
-  const status = Number(e?.status ?? 0)
-  if (status && status !== 400 && status !== 413 && status !== 422) return false
-  const said = String(e?.message ?? e ?? '')
-  if (/reduce the length of the messages/i.test(said)) return true
-  if (!/context|\btokens\b|\btoken (count|limit)/i.test(said)) return false
-  return /context.{0,24}(length|window|limit|size)|maximum context|too long|too large|too many tokens|exceed|token limit|maximum .{0,40}tokens/i.test(said)
-}
-
-/**
- * The provider refused something in the request for being too long or too large, without naming the context: a field
- * or a string over its limit («string too long»), which a big tool result can be, or something else.
- */
-export function refusedAsTooBig(e: any): boolean {
-  const status = Number(e?.status ?? 0)
-  if (status && status !== 400 && status !== 413 && status !== 422) return false
-  return /too long|too large/i.test(String(e?.message ?? e ?? ''))
-}
-
-/** Past this many characters a tool result is cut when the model's context could not hold the chat. */
-export const OVERSIZED_RESULT_CHARS = 40_000
-
-/**
- * The same history with every oversized tool result cut to its start and a note, so a result bigger than the model's
- * context (a long document from a connector) no longer makes every request of the chat fail. Only the request is
- * shorter: what is stored stays whole, and the model can call the tool again with narrower arguments.
- */
-export function withSmallToolResults(history: ChatMessage[], max = OVERSIZED_RESULT_CHARS): ChatMessage[] {
-  if (!history.some((m) => m.role === 'tool' && m.content.length > max)) return history
-  return history.map((m) => (m.role === 'tool' && m.content.length > max
-    ? { ...m, content: `${m.content.slice(0, max)}\n[Cortado aquí: este resultado tenía ${m.content.length} caracteres y no cabía en lo que el modelo puede leer. Si necesitas el resto, vuelve a pedirlo en trozos más pequeños.]` }
-    : m))
-}
-
-/** What the model reads where a picture was that its provider refused, in the one request tried again without it. */
-export const REFUSED_PICTURE = '[imagen que el proveedor no aceptó]'
-/** A refusal that names a picture (its size, its format, its data). */
-const NAMES_PICTURE = /\bimages?\b|imagen|picture|inline_?data|image_url|base64|\bmime/i
-/** A refusal of the size of the whole request, not of its context. */
-const NAMES_REQUEST_SIZE = /payload|(request|entity) too large|request size|request body/i
-/** The formats every provider that sees pictures reads. */
-const COMMON_PICTURE = /^image\/(png|jpe?g|gif|webp)$/i
-
-/** A refusal that names a picture (its size, its format, its data), rather than only the size of the whole request. */
-export const namesPicture = (e: any): boolean => NAMES_PICTURE.test(String(e?.message ?? e ?? ''))
-
-/** A picture's size in bytes once its base64 is read. */
-const decodedSize = (i: ImagePart) => Math.floor((i.data.length * 3) / 4) - (i.data.endsWith('==') ? 2 : i.data.endsWith('=') ? 1 : 0)
-
-/**
- * The pictures a provider refused a request for: for their size or their format, or for the size of a request that
- * carries pictures. Those it names by their size («6316000 bytes > 5242880 bytes», as sent or once read), else by the
- * size they went over («exceeds 5 MB»); else those in a format not every provider reads; else all the request's
- * pictures, since it did not say which. Undefined when the refusal is not about pictures (a context over its tokens,
- * a key, a model).
- */
-export function refusedPictures(e: any, history: ChatMessage[]): Set<ImagePart> | undefined {
-  const status = Number(e?.status ?? 0)
-  if (status && status !== 400 && status !== 413 && status !== 422) return undefined
-  const all = history.flatMap((m) => m.images ?? [])
-  if (!all.length) return undefined
-  const said = String(e?.message ?? e ?? '')
-  const picture = NAMES_PICTURE.test(said)
-  if (!picture && (/\btokens?\b|context/i.test(said) || !(status === 413 || NAMES_REQUEST_SIZE.test(said)))) return undefined
-  if (picture) {
-    const bytes = /(\d[\d,]*)\s*bytes\s*>\s*(\d[\d,]*)\s*bytes/i.exec(said)
-    const mb = /exceeds?\s+(?:the\s+)?(?:maximum\s+(?:of\s+)?)?(\d+(?:\.\d+)?)\s*MB/i.exec(said)
-    // The one whose size it names, whichever way the provider measured it: one under the limit is not taken.
-    const size = bytes ? Number(bytes[1]!.replace(/,/g, '')) : 0
-    const named = size ? all.filter((i) => Math.abs(i.data.length - size) <= 4 || Math.abs(decodedSize(i) - size) <= 4) : []
-    if (named.length) return new Set(named)
-    const limit = bytes ? Number(bytes[2]!.replace(/,/g, '')) : mb ? Number(mb[1]) * 1024 * 1024 : 0
-    // Over that size as sent (base64 is the longer measure, so none that went over is missed).
-    const over = limit ? all.filter((i) => i.data.length > limit) : []
-    if (over.length) return new Set(over)
-    const odd = limit ? [] : all.filter((i) => !COMMON_PICTURE.test(i.mime))
-    if (odd.length) return new Set(odd)
-  }
-  return new Set(all)
-}
-
-/** The same history with those pictures out and a note where each was: only the request is changed, never what is stored. */
-export function withoutPictures(history: ChatMessage[], refused: Set<ImagePart>): ChatMessage[] {
-  return history.map((m) => {
-    const out = (m.images ?? []).filter((i) => refused.has(i)).length
-    if (!out) return m
-    const kept = m.images!.filter((i) => !refused.has(i))
-    return { ...m, images: kept.length ? kept : undefined, content: `${m.content}\n${Array(out).fill(REFUSED_PICTURE).join(' ')}` }
-  })
-}
 /** An ask stays on her screen this long: the step is described again and checked before it runs, whenever she says yes. */
 const ASK_TIMEOUT_MS = 6 * 3_600_000
 /** Money she approved runs within this long or not at all (it waited behind another ask): she is told. */
@@ -256,20 +166,6 @@ const RECEIPT_KEEP_MS = 7 * 24 * 3_600_000
  * summarized every minute).
  */
 const TASK_CARRY_TOKENS = 16_000
-/** The share its conversation may fill of what a model can read besides its instructions and tools: the rest is for its answer. */
-const WINDOW_SHARE = 0.7
-/** How many times in a row the older part of a conversation is folded for a request its model cannot read whole. */
-const FOLDS_TO_FIT = 3
-
-/**
- * How much of a conversation goes to the model before its older part is summarized: her setting, within what the model
- * can read besides its instructions and its tools (`fixed`, in tokens). A model whose window is not known gets her
- * setting as it is.
- */
-export function contextBudget(app: App, info: Pick<ModelInfo, 'context'> | undefined, fixed = 0): number {
-  const hers = app.db.setting('context.budgetTokens', CONTEXT_BUDGET_TOKENS)
-  return info?.context ? Math.min(hers, Math.max(8000, Math.round((info.context - fixed) * WINDOW_SHARE))) : hers
-}
 /** A reply cut by the output limit is continued this many times before the person is told. */
 const MAX_CONTINUATIONS = 2
 const TRUNCATED = new Set(['length', 'max_tokens', 'model_context_window_exceeded'])
@@ -279,8 +175,6 @@ const TRUNCATED = new Set(['length', 'max_tokens', 'model_context_window_exceede
  */
 const MAX_RESPELLED = 2
 const UNREAD_CALL = 'Escribiste una llamada a una herramienta como texto y no se pudo leer: no se ejecutó. Hazla otra vez como una llamada de herramienta de verdad.'
-/** Rough token cost of an inlined image; base64 length says nothing about tokens. */
-const IMAGE_TOKENS = 1200
 /**
  * Tools that only take a note on the way (remember, tell her, schedule…): a reply that calls only these can still
  * be the answer. The same closed list as the chat's (ui/src/components/chat/turn.ts NOTE_TOOLS).
@@ -614,38 +508,6 @@ interface Active {
   burstWake?: () => void
 }
 
-function historyTokens(history: ChatMessage[]): number {
-  let chars = 0
-  let images = 0
-  for (const m of history) {
-    chars += m.content.length + (m.reasoning?.length ?? 0) + (m.toolCalls ?? []).reduce((n, c) => n + c.arguments.length + c.name.length, 0)
-    images += m.images?.length ?? 0
-  }
-  return Math.ceil(chars / 4) + images * IMAGE_TOKENS
-}
-
-const specChars = new WeakMap<ToolSpec, number>()
-/** What goes with every request before the conversation: the instructions and the tools, counted as historyTokens counts. */
-function fixedTokens(system: string, tools: ToolSpec[]): number {
-  let chars = system.length
-  for (const t of tools) {
-    if (!specChars.has(t)) specChars.set(t, JSON.stringify(t).length)
-    chars += specChars.get(t)!
-  }
-  return Math.ceil(chars / 4)
-}
-
-/** What stored messages weigh for a model, counted as historyTokens counts what is sent. */
-function storedTokens(messages: Message[]): number {
-  let chars = 0
-  let images = 0
-  for (const m of messages) {
-    chars += m.content.length + (m.context?.length ?? 0) + (m.reasoning?.length ?? 0) + (m.toolCalls ?? []).reduce((n, c) => n + c.arguments.length + c.name.length, 0)
-    images += m.images?.length ?? 0
-  }
-  return Math.ceil(chars / 4) + images * IMAGE_TOKENS
-}
-
 /** A hint stays out of storage, summaries and subsequent requests. File, reference and filed-result context
  * can change the meaning of the request: only the untouched human message with its own context qualifies. */
 function visualRequestHistory(history: ChatMessage[], opened: Message, context: string, spareTokens: number, tools: Tool[]): ChatMessage[] | undefined {
@@ -773,7 +635,11 @@ export class Runtime {
    * answered: another language or a page of code takes more. Never less: some engines report only what they had not
    * read before.
    */
-  private weighs = new Map<string, number>()
+  private weights = new Map<string, number>()
+
+  weighs({ provider, model }: { provider: string; model: string }): number {
+    return this.weights.get(`${provider}/${model}`) ?? 1
+  }
   private closing = false
   /** The rows that wait for her to resume Faro (hold). */
   private held = new Set<string>()
@@ -1929,8 +1795,9 @@ export class Runtime {
     let conversation = app.conversations.get(conversationId)
     /** She called Faro over the window she has in front (services/companion-live.ts). */
     const panel: Beside | undefined = opts.depth || opts.background || opts.pass ? undefined : beside(app, conversationId)
-    /** A few of its tools at hand and the rest a step away: beside her, and when it looks by itself. */
-    const hand: AtHand | undefined = panel ?? (opts.pass ? new PassHand(opts.alone) : undefined)
+    /** A few of its tools at hand and the rest a step away: beside her, when it looks by itself, and with a model that reads little or slowly. */
+    const chatHand = panel || opts.pass ? undefined : new ChatHand(app, conversation, () => ({ provider: agent.provider, info }))
+    const hand: AtHand = panel ?? chatHand ?? new PassHand(opts.alone)
     // Her own model again, once its time has come after it ran out and another took over (agents/relief.ts).
     safely(() => backToHers(app))
     // A private chat, and work born in one, thinks with her own model even while another stands in for it: its
@@ -1953,6 +1820,7 @@ export class Runtime {
     const inputs = batch?.length ? batch.map((b) => b.input) : input.coalesced?.length ? input.coalesced : [input]
     const openedList = inputs.map((inp) => this.keep(conversationId, inp))
     const opened = openedList.at(-1)!
+    if (chatHand && directHuman(opened) && visualIntentHint(opened.content)) chatHand.bring('visuals')
     // When the conversation last moved before these (they are stored as she sends them, before the turn begins): how
     // warm the prompt's cache can be, and how long nothing was said here.
     const lastActive = app.conversations.lastActivity(conversationId, openedList.map((m) => m.id))
@@ -2006,8 +1874,8 @@ export class Runtime {
     let reasoning = effort()
     this.reasoningUsed.set(conversationId, reasoning)
     app.mcp.retryNow()
-    const reach = () => hand ? hand.tools(toolsFor(app, agent), vision) : toolsFor(app, agent)
-    const reachNow = () => `${app.mcp.signature()}|${hand?.reach ?? ''}`
+    const reach = () => hand.tools(toolsFor(app, agent), vision)
+    const reachNow = () => `${app.mcp.signature()}|${hand.reach}`
     let tools = reach()
     let toolSpecs = specs(tools, app.host)
     let connectors = reachNow()
@@ -2016,7 +1884,7 @@ export class Runtime {
     let frozen = freezeMemory(app, conversation, agent, tools, lastActive)
     /** What of her bank data the system prompt was built for: when the chat takes in more during the turn, it is built again. */
     let promptBank = bankCarried(app.db, conversationId)
-    const prompt = (bank: number) => systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank, hand: panel?.here ? 'beside' : opts.pass ? 'look' : undefined })
+    const prompt = (bank: number) => systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank, hand: hand.how })
     let system = prompt(promptBank)
     // Her mode and rules as this prompt says them: a change in Ajustes during a long turn rebuilds it at the next step
     // (the gate applies it at once anyway; this keeps what the agent reads true).
@@ -2411,13 +2279,14 @@ export class Runtime {
     const decodedPictures = new Map<string, Picture | null>()
     // The current observation goes to the next model step only. No media file, history row or socket carries it.
     let liveWindow: ChatMessage | undefined
-    const weight = () => this.weighs.get(`${agent.provider}/${agent.model}`) ?? 1
+    const weight = () => this.weighs(agent)
     const fixed = () => fixedTokens(system, toolSpecs) * weight()
     const readHistory = async (interlude: boolean) => {
       keepTold()
       const history = await app.conversations.providerHistory(conversation, vision, Infinity, agent.provider, interlude ? 'interlude' : 'work', decodedPictures, inViewRoom(contextBudget(app, info, fixed())))
       const seen = panel ? panel.over(history) : history
-      return liveWindow && !interlude ? [...seen, liveWindow] : seen
+      const fits = forWindow(seen, info)
+      return liveWindow && !interlude ? [...fits, liveWindow] : fits
     }
     /** Folds the older part of the conversation into its summary, or all of it before a message. True when it did. */
     const fold = async (before?: number): Promise<boolean> => {
@@ -2564,7 +2433,7 @@ export class Runtime {
           connectors = reachNow()
           tools = reach()
           toolSpecs = specs(tools, app.host)
-          if (hand) system = prompt(bankNow)
+          if (hand !== chatHand || hand.how) system = prompt(bankNow)
           if (panel && !panel.here && !left) {
             left = true
             this.note(conversationId, '(Tu persona cerró el panel y sigue con lo suyo. Termina el encargo por tu cuenta, con todas tus herramientas. Lo que digas lo leerá en este chat.)', turnOf)
@@ -2615,7 +2484,7 @@ export class Runtime {
         if (windowFull) this.oversized.set(conversationId, tokens)
         if (tokens > budget || windowFull) {
           windowFull = false
-          const fits = () => !info?.context || fixed() + tokens < info.context
+          const fits = () => !info?.context || fixed() + tokens < info.context * FITS_SHARE
           // Once is enough but for a chat that comes from a model that could read much more.
           for (let folds = 0; folds < (fits() ? 1 : FOLDS_TO_FIT) && await fold(); folds++) {
             history = await readHistory(answerNow)
@@ -2718,6 +2587,7 @@ export class Runtime {
                 // Faro's own work, under its own day's cap (services/budget.ts).
                 alone: !!opts.alone,
                 patient: opts.patient,
+                chat: conversationId,
                 signal: generationSignal,
                 idleMs: app.db.setting<number>('model.idleMs', 0) || undefined,
                 onRetry: (e) => {
@@ -2838,6 +2708,12 @@ export class Runtime {
                 // Only a stand-in this turn put in place is its to take back; a team that had already moved is followed.
                 untried = relieved.placed ? { placed: { provider: relieved.agent.provider, model: relieved.agent.model }, first: untried?.first ?? failed } : undefined
                 await thinkWith(relieved.agent, relieved.cfg)
+                if (hers) safely(() => this.tellRelief(conversationId))
+                // One that reads less, or more: the step begins again with the tools and the history it has room for.
+                if (connectors !== reachNow()) {
+                  step--
+                  continue steps
+                }
                 label = app.providers.list().find((p) => p.id === agent.provider)?.label ?? agent.provider
                 // What the new model reads: the same history, built for it (her images as it can see them, within
                 // what its provider takes in one request), and cut as before when the chat goes on cut.
@@ -2847,7 +2723,6 @@ export class Runtime {
                 // the new provider may take what the other refused.
                 cutOnTrial = undefined
                 picturesOut = false
-                if (hers) safely(() => this.tellRelief(conversationId))
                 messageId = id('msg')
                 attempt = 0
                 continue
@@ -2907,7 +2782,7 @@ export class Runtime {
 
         windowFull = result.finishReason === 'model_context_window_exceeded'
         const { usage } = result
-        if (counted && usage.input > 0) this.weighs.set(`${agent.provider}/${agent.model}`, Math.min(4, Math.max(1, usage.input / counted)))
+        if (counted && usage.input > 0) this.weights.set(`${agent.provider}/${agent.model}`, Math.min(4, Math.max(1, usage.input / counted)))
         let { message } = result
         if (closePass && message.toolCalls?.length) throw new PassCeiling(step + 1)
         if ((ending || answerNow) && message.toolCalls?.length) {
@@ -3044,7 +2919,7 @@ export class Runtime {
             ? { content: 'Ya terminó la búsqueda disponible para esta petición. Puedes leer con web_fetch un enlace compartido por la persona o ya verificado en este chat.', outcome: 'blocked', effect: 'none', next: 'report' }
             : visualsPaused && visualToolNames.has(call.name)
             ? { content: VISUAL_TEXT_REPLY, outcome: 'blocked', effect: 'none', next: 'report' }
-            : await this.execute(call, hand?.named(tools, call.name) ?? tools, callCtx, stepProgress(call), newerInputWaits)
+            : await this.execute(call, hand.named(tools, call.name), callCtx, stepProgress(call), newerInputWaits)
         }
         const ran = new Map<ToolCall, ReturnType<typeof run>>()
         for (const [at, call] of message.toolCalls.entries()) {

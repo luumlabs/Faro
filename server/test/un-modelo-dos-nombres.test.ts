@@ -43,6 +43,30 @@ test('Qwen4 is known by its own name, with or without its publisher in front', (
   assert.deepEqual(supportedEfforts('local', 'acme/other-qwen4'), [])
 })
 
+test('llama.cpp is found on its port of now and on the one it had, and nobody else who answers there', async (t) => {
+  const actualFetch = globalThis.fetch
+  let onTheOldPort: unknown[] = [{ id: 'no-es-un-modelo' }]
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    if (url.hostname !== '127.0.0.1' || !['8000', '1234', '11434', '9931', '8080'].includes(url.port)) return actualFetch(input, init)
+    if (url.port === '9931') return Response.json({ data: [{ id: '/Users/ella/modelos/casa-8B-Q4_K_M.gguf', owned_by: 'llamacpp' }] })
+    if (url.port === '8080') return Response.json({ data: onTheOldPort })
+    return new Response('', { status: 503 })
+  })
+  const dir = mkdtempSync(join(tmpdir(), 'faro-dos-nombres-'))
+  const app = new App({ dataDir: dir, realMac: false })
+  try {
+    const seen = async () => (await hostModelCatalog(app, true)).servers.map((s) => [s.label, s.models])
+    // By its file, never where that file is.
+    assert.deepEqual(await seen(), [['llama.cpp', ['casa-8B-Q4_K_M.gguf']]])
+    onTheOldPort = [{ id: 'casa/otro:Q8_0', owned_by: 'llamacpp' }]
+    assert.deepEqual(await seen(), [['llama.cpp', ['casa-8B-Q4_K_M.gguf']], ['llama.cpp', ['casa/otro:Q8_0']]])
+  } finally {
+    await app.stop()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 /** A local OpenAI-compatible server that lists what it is told. */
 async function stub(models: unknown[]): Promise<{ url: string; close: () => void }> {
   const server: Server = createServer((req, res) => {
@@ -84,7 +108,7 @@ test('the Mac list offers the model once and says its other name', async (t) => 
   const actualFetch = globalThis.fetch
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input)
-    if (url.hostname !== '127.0.0.1' || !['8000', '1234', '11434'].includes(url.port)) return actualFetch(input, init)
+    if (url.hostname !== '127.0.0.1' || !['8000', '1234', '11434', '9931', '8080'].includes(url.port)) return actualFetch(input, init)
     if (url.port === '8000' && url.pathname === '/v1/models') return Response.json({ object: 'list', data: [{ id: FULL, ...card }, { id: SHORT, root: FULL, ...card }] })
     return new Response('', { status: 503 })
   })

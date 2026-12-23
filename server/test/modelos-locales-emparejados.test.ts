@@ -37,7 +37,7 @@ test('a paired phone selects an installed Mac model and uses it in the same chat
   let ollamaTags: 'installed' | 'empty' | 'timeout' | number = 'installed'
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input)
-    if (url.hostname !== '127.0.0.1' || ![hostPort, '1234', '11434'].includes(url.port)) return actualFetch(input, init)
+    if (url.hostname !== '127.0.0.1' || ![hostPort, '1234', '11434', '9931', '8080'].includes(url.port)) return actualFetch(input, init)
     const method = init?.method ?? 'GET'
     probes.push(`${method} ${url.port}${url.pathname}`)
     if (url.port === '11434' && url.pathname === '/api/tags') {
@@ -160,7 +160,7 @@ test('a paired phone selects an installed Mac model and uses it in the same chat
     }
     assert.equal(answer, true)
     assert(calls.some((call) => call.port === hostPort && call.model === localModel))
-    assert(probes.every((probe) => /^GET (11434\/api\/tags|(?:8000|1234)\/v1\/models)$|^POST 8000\/v1\/chat\/completions$/.test(probe)))
+    assert(probes.every((probe) => /^GET (11434\/api\/tags|(?:8000|1234|9931|8080)\/v1\/models)$|^POST 8000\/v1\/chat\/completions$/.test(probe)))
 
     // The desktop uses the same routes during first run. An Ollama response is authoritative, even when empty,
     // unavailable or slow. A paired phone never falls back to a list without Ollama's installed-model metadata.

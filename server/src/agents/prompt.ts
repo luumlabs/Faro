@@ -2,6 +2,7 @@ import { SCREEN_GUIDE } from './companion.ts'
 import { inMacAppSandbox } from '../host-paths.ts'
 import type { App } from '../app.ts'
 import type { Agent } from './agents.ts'
+import type { Hand } from '../tools/at-hand.ts'
 import type { Tool } from '../tools/types.ts'
 import { originLabel, type Memory } from '../memory/memory.ts'
 import { memorySection, skillsSection } from '../memory/snapshot.ts'
@@ -143,7 +144,7 @@ const PLANS_GUIDE = '- Looking again later is yours to plan: plan_check, once or
  * them, the live ones are used. `hand`: it has a few of its tools at hand and the rest a step away (tools/at-hand.ts),
  * beside her over what she has in front, or on a look by itself; what guides the others comes with them.
  */
-export function systemPrompt(app: App, agent: Agent, tools: Tool[], memory: string = memorySection(app, agent).text, skills: string = skillsSection(app, agent, tools), opts: { bank?: number; conversationId?: string; hand?: 'beside' | 'look' } = {}): string {
+export function systemPrompt(app: App, agent: Agent, tools: Tool[], memory: string = memorySection(app, agent).text, skills: string = skillsSection(app, agent, tools), opts: { bank?: number; conversationId?: string; hand?: Hand } = {}): string {
   const beside = opts.hand === 'beside'
   const look = opts.hand === 'look'
   const groups = new Set(tools.map((t) => t.group))
@@ -156,8 +157,9 @@ export function systemPrompt(app: App, agent: Agent, tools: Tool[], memory: stri
   // Its own skills right after its memory: Hermes' memory guidance with skill_manage («skills come first»).
   if (skills) parts.push(skills)
   const products = tools.some(t => t.name === 'web_search' && (t.parameters.properties as Record<string, unknown>)?.products)
-  const plugins = beside || (look && !groups.has('plugins')) ? [] : app.plugins.skills(opts.conversationId ? app.runtime?.routineIn?.(opts.conversationId) : undefined, products)
+  const plugins = beside || (opts.hand && !groups.has('plugins')) ? [] : app.plugins.skills(opts.conversationId ? app.runtime?.routineIn?.(opts.conversationId) : undefined, products)
   if (plugins.length && tools.length) parts.push(`# Your plugins' instructions\n${plugins.map((s) => `## ${s.name}\n${s.instructions}`).join('\n\n')}`)
+  if (opts.hand === 'few') parts.push('# Your tools\nAt hand you have the ones used every day. The rest of yours come with more_tools: bring them before saying that something cannot be done.')
   // Not in its list: switched off or not its own (a permission or a connection the person can give), or not on this
   // base at all.
   const lacks = baseLacks(app)

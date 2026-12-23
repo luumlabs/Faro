@@ -37,7 +37,7 @@ const host = 'host.docker.internal'
 const ollama = `http://${host}:11434/v1`
 const model = 'fixture-host:latest'
 const reply = 'Respuesta de prueba desde el modelo del anfitrión.'
-const MODEL_PORTS = ['11434', '1234', '8000']
+const MODEL_PORTS = ['11434', '1234', '8000', '9931', '8080']
 const refused = () => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) })
 
 /** Faro with its HTTP API on loopback, and a phone paired over the tailnet. */
@@ -94,21 +94,22 @@ test('from the container, a paired phone finds the host’s models, chooses one 
       throw refused()
     }
     probes.push(`${method} ${url.port}${url.pathname}`)
-    // Only Ollama runs on the host; LM Studio and oMLX are closed.
+    // Only Ollama runs on the host; the others are closed.
     if (url.port !== '11434') throw refused()
     if (method === 'GET' && url.pathname === '/api/tags') return Response.json({ models: [{ model }] })
+    if (method === 'GET' && url.pathname === '/api/ps') return Response.json({ models: [] })
     if (method === 'GET' && url.pathname === '/v1/models') return Response.json({ data: [{ id: model }, { id: 'bge-m3:latest' }] })
     if (method === 'POST' && url.pathname === '/v1/embeddings') {
       const texts: string[] = JSON.parse(String(init?.body)).input
       embedded.push(...texts)
       return Response.json({ data: texts.map((_, index) => ({ index, embedding: [3, 4] })), usage: { total_tokens: 1 } })
     }
-    if (method === 'POST' && url.pathname === '/v1/chat/completions') {
+    if (method === 'POST' && url.pathname === '/api/chat') {
       const body = JSON.parse(String(init?.body))
       chats.push(body.model)
-      const answer = body.response_format?.type === 'json_object' ? '{"action":"stay"}' : reply
-      return new Response(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: answer }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
-        { headers: { 'content-type': 'text/event-stream' } })
+      const answer = body.format === 'json' ? '{"action":"stay"}' : reply
+      return new Response(`${JSON.stringify({ message: { role: 'assistant', content: answer }, done: false })}\n${JSON.stringify({ message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop' })}\n`,
+        { headers: { 'content-type': 'application/x-ndjson' } })
     }
     return new Response('', { status: 404 })
   })
@@ -132,7 +133,7 @@ test('from the container, a paired phone finds the host’s models, chooses one 
     const seen = await phone('GET', '/api/providers/local/catalog')
     assert.equal(seen.status, 200)
     assert.deepEqual(seen.body, { configuredServer: null, servers: [{ id: 'ollama', label: 'Ollama', models: [model] }] })
-    assert.deepEqual(probes.sort(), ['GET 11434/api/tags', 'GET 1234/v1/models', 'GET 8000/v1/models'])
+    assert.deepEqual(probes.sort(), ['GET 11434/api/tags', 'GET 1234/v1/models', 'GET 8000/v1/models', 'GET 8080/v1/models', 'GET 9931/v1/models'])
 
     const chosen = await phone('POST', '/api/providers/local/select', { server: 'ollama', model })
     assert.equal(chosen.status, 200, JSON.stringify(chosen.body))

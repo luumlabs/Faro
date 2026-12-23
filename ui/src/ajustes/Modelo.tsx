@@ -15,10 +15,13 @@ import {
   cloudProviders,
   disconnectWords,
   effortChoices,
+  infoOf,
   isOn,
   modelChoices,
   listedName,
   localModelRows,
+  modelLacks,
+  nothingSpent,
   nowThinking,
   otherCaps,
   parseCap,
@@ -430,9 +433,11 @@ function CloudProvider({ provider: p, main, shared, open, onToggle, onGone }: { 
 /**
  * Lo que gasto: lo que lleva este mes y el tope al mes, que se escribe en su línea (vacío: sin tope). Cuando el tope
  * se alcanza Faro deja de contestar, y este es el sitio donde se sube o se quita. Sin gráficos ni tablas de precios.
+ * `own`: he thinks with a model of hers, and while nothing has been paid for there is nothing to say here.
  */
-function Gasto() {
+function Gasto({ own }: { own: boolean }) {
   const budget = useLoad<BudgetStatus>('/api/budget')
+  if (own && (!budget.data || nothingSpent(budget.data))) return null
   if (!budget.data) return <Section label={t('ajustes.gasto')}>{budget.failed ? <Retry onRetry={budget.reload}>{budget.failed}</Retry> : <Faint>{t('ajustes.leyendo')}</Faint>}</Section>
   const b = budget.data
   const words = spendWords(b)
@@ -471,7 +476,7 @@ function Now({ main, providers, server, models, trouble }: {
   models?: ModelInfo[]
   trouble: string
 }) {
-  const info = models?.find((m) => m.id === main?.model)
+  const info = infoOf(models, main?.model)
   const host = useStore((s) => s.host)
   const now = nowThinking(main, providers, { server, label: info?.label }, host)
   const mark = main?.provider ? (main.model ? modelMark(main.provider, main.model) : undefined) ?? providerMark(main.provider, server ?? providers.find((p) => p.id === main.provider)?.label ?? main.provider) : undefined
@@ -489,6 +494,7 @@ function Now({ main, providers, server, models, trouble }: {
         <Lighthouse size={46} lit={now.lit} className="aj-now-lamp" />
       </div>
       <Fail>{trouble}</Fail>
+      {now.lit ? modelLacks(info).map((words) => <p key={words} className="aj-now-lacks">{words}</p>) : null}
       {now.lit && main?.provider && main.model ? <Effort provider={main.provider} model={main.model} info={info} /> : null}
     </section>
   )
@@ -503,7 +509,7 @@ export function Modelo() {
   const local = useLoad<HostModelCatalog>('/api/providers/local/catalog', ['providers.updated'])
   const activeServer = main?.provider === 'local' ? local.data?.configuredServer : undefined
   const mine = providers.find((p) => p.id === main?.provider)
-  const inUse = useModelsOf(mine && mine.id !== 'local' && isOn(mine) ? mine.id : undefined)
+  const inUse = useModelsOf(mine && isOn(mine) ? mine.id : undefined)
   // El servicio de la nube en uso se abre solo, con sus modelos a la vista. Los de la Mac ya lo están siempre.
   const open = chosenPanel === undefined ? (main?.provider === 'local' ? undefined : main?.provider) : chosenPanel
 
@@ -578,7 +584,7 @@ export function Modelo() {
 
       <Significado />
 
-      <Gasto />
+      <Gasto own={main?.provider === 'local'} />
     </>
   )
 }

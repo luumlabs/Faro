@@ -10,7 +10,7 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
-const { OVERSIZED_RESULT_CHARS, REFUSED_PICTURE, refusedPictures } = await import('../src/agents/runtime.ts')
+const { OVERSIZED_RESULT_CHARS, REFUSED_PICTURE, refusedPictures } = await import('../src/agents/window.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 

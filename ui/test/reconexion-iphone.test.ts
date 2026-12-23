@@ -149,6 +149,7 @@ async function startMacServer() {
         }
         return waitingAsks ? void waitingAsks.then(reply) : reply()
       }
+      if (req.method === 'GET' && u.pathname === '/api/providers/local/models') return res.end('[]')
       if (req.method === 'GET' && u.pathname === '/api/today') return res.end(JSON.stringify({ agenda: [], done: [], running: [] }))
       if (req.method === 'GET' && u.pathname === '/api/today/coming') return res.end(JSON.stringify({ days: [] }))
       if (req.method === 'GET' && u.pathname === '/api/notifications/summary') return res.end(JSON.stringify({ unseen: [], approvals: [], badge: 0 }))
