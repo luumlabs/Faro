@@ -725,6 +725,27 @@ async function main() {
       expect(/anverso: delante\.jpg\s+.*reverso: detras\.jpg/s.test(await text()), `cada cara no quedó en su campo: ${(await text()).slice(-160)}`)
       expect(/Subido: detras\.jpg/.test(said[0]!) && /reverso: detras\.jpg/.test(said[0]!), `no dice cómo quedó la página: ${said[0]}`)
     })
+    await scenario('listas: se elige la opción pedida, sin fijarse en tildes, y ninguna cuando no está, está desactivada o hay varias así', async () => {
+      await openPage(`${S}/listas`)
+      const s = await snap()
+      const shown = (list: string) => front().webContents.executeJavaScript(`document.querySelector('[aria-label=${list}]').selectedOptions[0].text`)
+      for (const [list, asked, chosen, said] of [
+        ['Pago', '2 cuota', '2 cuotas', /^Elegido «2 cuotas»/],
+        ['Pago', 'cuotas', '2 cuotas', /hay más de una así: 12 cuotas \| 2 cuotas\./],
+        ['Pago', '', '2 cuotas', /No hay esa opción\. Opciones: Elige \| Al contado \| 12 cuotas \| 2 cuotas/],
+        ['Pago', '1', 'Al contado', /^Elegido «Al contado»/],
+        ['Talla', 'S', 'L', /La página tiene esa opción desactivada\. Opciones: L \| M \| S \(agotada\) \(desactivada\) \| XS/],
+        ['Hora', '11:00', '11:00', /^Elegido «11:00»/],
+        ['Provincia', 'avila', 'Ávila', /^Elegido «Ávila»/],
+        ['Turno', '9:00', '9:00', /hay más de una así: 9:00 \(l9\) \| 9:00 \(m9\)\./],
+        ['Turno', 'm9', '9:00', /^Elegido «9:00»/],
+        ['Turno', '8:00', '9:00', /desactivada/],
+      ] as const) {
+        const r = await tool('browser_select', { ref: ref(s, new RegExp(`"${list}"`)), option: asked })
+        expect(said.test(r) && (await shown(list)) === chosen, `${list} «${asked}»: ${await shown(list)} · ${r}`)
+      }
+      expect((await front().webContents.executeJavaScript(`document.querySelector('[aria-label=Turno]').value`)) === 'm9', 'la hora del otro día')
+    })
     await scenario('fechas, horas, colores y deslizadores del propio navegador: la lectura dice su forma, el valor entra entero, y con otra forma el campo se queda como estaba', async () => {
       await openPage(`${S}/fechas`)
       const fields = [

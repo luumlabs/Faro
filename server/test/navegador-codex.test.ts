@@ -95,6 +95,7 @@ test('batch: runs the steps in order and returns the page changes', async () => 
   const r = await tool('browser_actions').run({ steps: [{ action: 'type', ref: 'e1', text: 'Ana' }, { action: 'select', ref: 'e7', option: 'Perú' }, { action: 'key', key: 'Tab' }] }, ctx)
   // A fresh page reading before each input also blocks first-party interstitials without a CAPTCHA iframe.
   assert.deepEqual(calls.filter((c) => !['describe'].includes(c.op)).map((c) => c.op), ['snapshot', 'type', 'snapshot', 'select', 'focused', 'snapshot', 'key', 'snapshot'])
+  assert.match(r.content, /^Inputs enviados: 1\. type e1, 2\. select e7 «Perú», 3\. key\./)
   assert.match(r.content, /## Cambios/)
 })
 

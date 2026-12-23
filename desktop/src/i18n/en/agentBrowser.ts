@@ -50,5 +50,8 @@ export default {
   cofreValue: '(from the Cofre: not read)',
   somethingOver: 'another element',
   noSuchOption: 'There is no such option in the list. Read it with browser_snapshot to see the ones it has.',
+  optionNone: 'There is no such option. Options: {options}',
+  optionOff: 'The page has that option turned off. Options: {options}',
+  optionSeveral: 'I chose none, because more than one is like that: {options}. Ask for one by its whole text or its value.',
   navegadorDeFaro: 'Faro’s browser',
 }

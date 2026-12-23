@@ -121,6 +121,17 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
           </form><script>customElements.define('x-calle', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<input>' } })</script>`,
         ),
       )
+    case '/listas':
+      return html(
+        page(
+          'Listas',
+          `<form><select aria-label="Pago"><option value="">Elige</option><option value="1">Al contado</option><option value="12">12 cuotas</option><option value="2">2 cuotas</option></select>
+           <select aria-label="Talla"><option>L</option><option>M</option><option disabled>S (agotada)</option><option>XS</option></select>
+           <select aria-label="Hora"><option value="t">10:00</option><option value="t">11:00</option></select>
+           <select aria-label="Provincia"><option>Álava</option><option>Ávila</option><option>Palencia</option></select>
+           <select aria-label="Turno"><optgroup label="Lunes"><option value="l9">9:00</option></optgroup><optgroup label="Martes"><option value="m9">9:00</option></optgroup><optgroup label="Domingo" disabled><option value="d8">8:00</option></optgroup></select></form>`,
+        ),
+      )
     case '/fechas':
       // Fields that the browser draws with a picker of its own.
       return html(

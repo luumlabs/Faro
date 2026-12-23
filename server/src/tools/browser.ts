@@ -1394,6 +1394,9 @@ const browserScroll = defineTool<{ direction: 'up' | 'down' | 'left' | 'right'; 
   },
 })
 
+/** The option that was picked, as the page writes it: what was asked for may be only part of it. */
+const chosenNote = (ctx: ToolContext, r: { url: string; selected?: string }) => (r?.selected ? ` «${hideVaultSecrets(r.url, r.selected, ctx.conversationId)}»` : '')
+
 const browserSelect = defineTool<{ ref: string; option: string }>({
   name: 'browser_select',
   group: 'browser',
@@ -1408,8 +1411,8 @@ const browserSelect = defineTool<{ ref: string; option: string }>({
   async run(a, ctx) {
     const d = await describeRef(ctx, a.ref)
     const expectedDocumentId = await requireVerification(ctx, d, true)
-    const r = await act<any>(ctx, 'select', { ref: checkRef(a.ref), option: a.option, expectedDocumentId, expectedDomain: ctx.action?.domain })
-    return afterAction(ctx, r, 'al elegirlo', { prefix: `Elegido «${hideVaultSecrets(r.url, String(r.selected ?? ''), ctx.conversationId)}». ` })
+    const r = await act<Stepped & { selected?: string }>(ctx, 'select', { ref: checkRef(a.ref), option: a.option, expectedDocumentId, expectedDomain: ctx.action?.domain })
+    return afterAction(ctx, r, 'al elegirlo', { prefix: `Elegido${chosenNote(ctx, r)}. ` })
   },
 })
 
@@ -1797,7 +1800,10 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
             if (r?.marked) note = ` (la página marca el campo como ${r.marked === 'disabled' ? 'desactivado' : 'de solo lectura'}: se escribió igualmente)`
           }
         } else if (s.action === 'key') copied ||= copyNote(await pressKey(ctx, { key: String(s.key ?? ''), ...expected }))
-        else if (s.action === 'select') await act(ctx, 'select', { ref: checkRef(s.ref), option: String(s.option ?? ''), ...expected })
+        else if (s.action === 'select') {
+          const r = await act<Stepped & { selected?: string }>(ctx, 'select', { ref: checkRef(s.ref), option: String(s.option ?? ''), ...expected })
+          note = chosenNote(ctx, r)
+        }
         else if (s.action === 'scroll') {
           const result = await ctx.app.bridge.call<Stepped & { moved?: boolean }>('scroll', { sessionKey: key, direction: s.direction ?? 'down', ref: s.ref ? checkRef(s.ref) : undefined, pages: s.pages }, { signal: ctx.signal })
           if (result?.moved === true) measuredScrolls.push(result)

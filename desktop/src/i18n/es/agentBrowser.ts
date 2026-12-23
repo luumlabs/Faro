@@ -50,5 +50,8 @@ export default {
   cofreValue: '(del Cofre: no se lee)',
   somethingOver: 'otro elemento',
   noSuchOption: 'No hay esa opción en la lista. Léela con browser_snapshot para ver las que tiene.',
+  optionNone: 'No hay esa opción. Opciones: {options}',
+  optionOff: 'La página tiene esa opción desactivada. Opciones: {options}',
+  optionSeveral: 'No elegí ninguna, porque hay más de una así: {options}. Pide una por su texto entero o por su valor.',
   navegadorDeFaro: 'Navegador de Faro',
 }

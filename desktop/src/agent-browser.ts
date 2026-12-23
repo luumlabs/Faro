@@ -19,7 +19,7 @@ import { sweepPassPackages } from './pass-package'
 import { readPlainFile, writeFileReplacing } from './safe-write'
 import { FrameBook, FrameGate, flatBitmap, leavesDocument, pictureFits, CAPTURE_PATIENCE, FLAT_SAMPLE_WIDTH } from './live-frame'
 import { Bucket, clampViewport, EDIT_RECTS, focusProbe, keyEvents, looseKeys, pointerEvents, takesText, toPoint, sanitizeInput } from './remote-input'
-import { clickProbe, clickSeen, clickWatch, FIND_BLOCK, findText, fitOutline, giveTyped, jsClick, keyChar, looksEmpty, outline, outlineDiff, pageScript, parseKeyCombo, pointProbe, quietProbe, readingChanges, scrollPage, scrollStill, setValue, tapPoint, textShown, typedCheck, typePrep, viewState, wheelTrack, writeSecret, type OutlineLine, type OutlineResult, type ReadingSeen, multiline } from './agent-page'
+import { chooseOption, clickProbe, clickSeen, clickWatch, FIND_BLOCK, findText, fitOutline, giveTyped, jsClick, keyChar, looksEmpty, outline, outlineDiff, pageScript, parseKeyCombo, pointProbe, quietProbe, readingChanges, scrollPage, scrollStill, setValue, tapPoint, textShown, typedCheck, typePrep, viewState, wheelTrack, writeSecret, type OutlineLine, type OutlineResult, type ReadingSeen, multiline } from './agent-page'
 import { t as tx } from './i18n/index.ts'
 import { CertificateAsks, certificateHost, certificateName, type CertificateAsk } from './client-certificate'
 import { paintBrowserCursor } from './browser-cursor'
@@ -3474,31 +3474,13 @@ export class AgentBrowser {
         if (pointer) await this.pointCursor(s, t.frame, Number(pointer.x), Number(pointer.y), false)
         assertExpectedDomain(wc.getURL(), p.expectedDomain)
         this.assertDocument(wc, p.expectedDocumentId)
-        const r = await this.write<any>(
-          s,
-          t.frame,
-          pageScript(
-            (L, a: { ref: string; option: string }) => {
-              const el = L.findRef(a.ref) as HTMLSelectElement | null
-              if (!el) return { e: 'missing' }
-              if (el.tagName !== 'SELECT') return { e: 'notselect' }
-              const want = a.option.trim().toLowerCase()
-              const opts = [...el.options]
-              const opt = opts.find((o) => o.text.trim().toLowerCase() === want || o.value.toLowerCase() === want) || opts.find((o) => o.text.trim().toLowerCase().includes(want))
-              if (!opt) return { e: 'none', options: opts.slice(0, 30).map((o) => o.text.trim()) }
-              el.focus()
-              el.value = opt.value
-              el.dispatchEvent(new Event('input', { bubbles: true }))
-              el.dispatchEvent(new Event('change', { bubbles: true }))
-              return { ok: opt.text.trim() }
-            },
-            { ref: t.ref, option: String(p.option ?? '') },
-          ),
-          (r) => !r?.e,
-        )
+        const r = await this.write<{ e?: string; options?: string[]; ok?: string }>(s, t.frame, pageScript(chooseOption, { ref: t.ref, option: String(p.option ?? '') }), (r) => !r?.e)
         if (r?.e === 'missing') throw this.gone(s, t.ref)
         if (r?.e === 'notselect') throw new Error('No es una lista desplegable nativa: ábrela con un clic y elige la opción con otro clic')
-        if (r?.e === 'none') throw new Error(vaultHost(wc.getURL()) ? tx('agentBrowser.noSuchOption') : `No hay esa opción. Opciones: ${(r.options ?? []).join(' | ')}`)
+        if (r?.e) {
+          if (vaultHost(wc.getURL())) throw new Error(tx('agentBrowser.noSuchOption'))
+          throw new Error(tx(r.e === 'several' ? 'agentBrowser.optionSeveral' : r.e === 'off' ? 'agentBrowser.optionOff' : 'agentBrowser.optionNone', { options: (r.options ?? []).join(' | ') }))
+        }
         await this.settle(wc, 2000)
         return { ...this.here(s), selected: r.ok }
       }

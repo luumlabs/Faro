@@ -1787,6 +1787,34 @@ export function setValue(L: Lib, a: { ref: string; text: string; append: boolean
 }
 
 /**
+ * Picks an option of a native list by its text or its value, whatever its capitals and accents, or by part of its text
+ * (from the start of a word) when only one has it. Otherwise nothing is picked and `options` says what there is: the
+ * ones it could have been («several»), or all of them («none»; «off»: the page has that one turned off).
+ */
+export function chooseOption(L: Lib, a: { ref: string; option: string }) {
+  const el = L.findRef(a.ref) as HTMLSelectElement | null
+  if (!el) return { e: 'missing' }
+  if (el.tagName !== 'SELECT') return { e: 'notselect' }
+  const plain = (t: string) => L.norm(t).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  const words = (t: string) => ' ' + plain(t).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const want = plain(a.option)
+  const all = [...el.options].map((o) => ({ at: o.index, text: L.norm(o.text), value: o.value, off: o.disabled || !!(o.parentElement as HTMLOptGroupElement).disabled }))
+  type Option = (typeof all)[number]
+  const ways: ((o: Option) => boolean)[] = [(o) => plain(o.text) === want, (o) => plain(o.value) === want, (o) => words(o.text).includes(words(want))]
+  const found = (want ? ways.map((is) => all.filter(is)).find((some) => some.length) : undefined) ?? []
+  const told = (some: Option[]) => some.slice(0, 30).map((o) => o.text + (some.some((x) => x !== o && x.text === o.text && x.value !== o.value) ? ' (' + o.value + ')' : '') + (o.off ? ' (desactivada)' : ''))
+  if (!found.length) return { e: 'none', options: told(all) }
+  if (found.some((o) => o.text !== found[0]!.text || o.value !== found[0]!.value)) return { e: 'several', options: told(found) }
+  const one = found.find((o) => !o.off)
+  if (!one) return { e: 'off', options: told(all) }
+  el.focus()
+  el.selectedIndex = one.at
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+  el.dispatchEvent(new Event('change', { bubbles: true }))
+  return { ok: one.text }
+}
+
+/**
  * Writes a secret into its field the way frameworks notice (the native setter, then input and change), marked so that
  * it is never read back. A one-time code written a character to a box goes whole into its first box: each of its
  * characters is written into the next box, as typing it does on a page that moves on by itself. «boxes»: it has more
