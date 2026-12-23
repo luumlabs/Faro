@@ -11,7 +11,7 @@ import { join } from 'node:path'
 
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
-const { planCheck, proactiveTick } = await import('../src/services/vigia.ts')
+const { notePresence, planCheck, proactiveTick } = await import('../src/services/vigia.ts')
 const { markWoke, passesToday, reviewSchedule, rhythmView } = await import('../src/services/rhythm.ts')
 const { deliverNotice } = await import('../src/services/attention.ts')
 const { reacted } = await import('../src/services/reactions.ts')
@@ -85,6 +85,14 @@ async function setup(t: any, provider = 'fake-ojeada-pago') {
   const handed = () => (model.passes.at(-1)?.told.find((m) => m.startsWith('(')) ?? '').split('\n').slice(1).filter(Boolean).map((l) => l.replace(/\[id \d+\] [^·]+· De: [^<]*<[^>]+> · /, '').replace(/ · NO LEÍDO$/, ''))
   t.mock.timers.tick(MINUTE)
   return { app, agent, go, mail, inbox, handed }
+}
+
+/** Something the two have in hand, from a chat of theirs. */
+function inHand(app: InstanceType<typeof App>, agent: { id: string }, title: string, state: string) {
+  const chat = app.conversations.create(agent.id)
+  const said = app.conversations.add(chat.id, { role: 'user', content: `${title}: estoy con ello`, source: 'mac' })
+  app.matters.keep({ news: [{ id: null, title, state, turn: 'person', dueAt: null, status: 'open', evidence: said.content, seq: said.seq, newsAt: said.createdAt, category: null }], gone: [], dropped: [] }, { agentId: agent.id, conversationId: chat.id, tainted: false, bank: 0 })
+  return chat
 }
 
 /** Says which lines of a glance are these. */
@@ -188,9 +196,7 @@ test('a one-time code is not in what a glance is given', async (t) => {
 
 test('a glance is given what it takes to judge what is new', async (t) => {
   const { app, agent, go, mail } = await setup(t)
-  const chat = app.conversations.create(agent.id)
-  const said = app.conversations.add(chat.id, { role: 'user', content: 'Estoy mirando camiones para la mudanza', source: 'mac' })
-  app.matters.keep({ news: [{ id: null, title: 'Mudanza', state: 'Falta elegir el camión', turn: 'person', dueAt: null, status: 'open', evidence: said.content, seq: said.seq, newsAt: said.createdAt, category: null }], gone: [], dropped: [] }, { agentId: agent.id, conversationId: chat.id, tainted: false, bank: 0 })
+  const chat = inHand(app, agent, 'Mudanza', 'Falta elegir el camión')
   planCheck(app, { agentId: agent.id, conversationId: chat.id, inMinutes: 5 * 1440, reason: 'La espera', what: 'Si contestó Irene', source: { tipo: 'mail', id: 'bandeja' } } as any)
   app.preferences.add({ kind: 'note', text: 'Del colegio, avísame siempre', quote: '' })
   const notice = deliverNotice(app, { agentId: agent.id, conversationId: chat.id, origin: 'background', title: 'Hay rebajas en la tienda de muebles', body: 'Hasta el domingo.', nivel: 'ahora', porQueAhora: 'Acaban pronto' }).notification!
@@ -204,6 +210,19 @@ test('a glance is given what it takes to judge what is new', async (t) => {
   assert.match(told[0]!, /Lo nuevo:\n1\. .*Irene <irene@ejemplo\.es> · «Re: la mudanza»/)
   assert.doesNotMatch(told[0]!, /Toca revisión/)
   assert.match(system, /Del colegio, avísame siempre/)
+})
+
+test('the full pass and the morning brief have in front what the two have in hand', async (t) => {
+  const { app, agent, go } = await setup(t, 'fake-ojeada-gratis')
+  inHand(app, agent, 'Mudanza', 'Falta elegir el camión')
+  await go(3 * HOUR + 5 * MINUTE, 5 * MINUTE)
+  assert.match(model.passes[0]!.told.at(-1)!, /tenéis entre manos[^]*«Mudanza»: «Falta elegir el camión»/)
+  app.setMorningBrief(true)
+  const morning = new Date(2027, 1, 11, 9, 0)
+  t.mock.timers.setTime(morning.getTime())
+  await notePresence(app, { device: 'mac' }, morning).delivery
+  assert.equal(model.passes.length, 2)
+  assert.match(model.passes[1]!.told.at(-1)!, /tenéis entre manos[^]*«Mudanza»: «Falta elegir el camión»/)
 })
 
 test('what changed in her calendar for the days ahead is news: added, moved or gone; not what was there, nor what is far', async (t) => {
