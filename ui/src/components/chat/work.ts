@@ -3,7 +3,7 @@ import { readPending, type PendingKind, type TaskProgress } from '../../../../sh
 import { list } from '../../fmt.ts'
 import { t as tx } from '../../i18n/index.ts'
 import { capitalize, clip, describeStep, HANDOFFS, hostOf, lower, mine, parseArgs, picturesOf, plainStep, READS, shownOf, siteName, stateNote, stepLine, stepState, toolLabel, words, type Step, type StepState, type StepView, type ToolName, type Words } from './steps.ts'
-import { stepKind, type StepKind } from './step-kind.ts'
+import { stepKind, TAPS, type StepKind } from './step-kind.ts'
 import { noteLine } from './turn.ts'
 
 /*
@@ -30,6 +30,11 @@ export interface StepRow {
    * that says it failed still has to say what failed.
    */
   tried?: string
+  /**
+   * For the last step of a turn at work, once it has come out: the words it had while it was under way. The line goes
+   * on saying them for a moment, while Faro thinks over what it has just opened or read (`liveLine`).
+   */
+  doing?: string
 }
 
 /** When a streamed call (only its name so far) was first seen: its clock starts there until the call is saved. */
@@ -73,8 +78,10 @@ export function stepRows({
   return steps.map((s, i) => {
     // A handoff waits on the person too: she has the Mac or the window until she gives it back.
     const state = stepState(s, i === waitingAt || (s.pending && HANDOFFS.has(s.name)))
-    const tried = state === 'failed' || state === 'blocked' || state === 'unverified' ? stepLine(describeStep({ ...s, result: undefined, pending: true }, names, false)) : undefined
-    return { step: s, state, view: describeStep(s, names, state === 'done'), kind: words(s.name, s.args, s.result?.visual)[0], start: s.start, end: s.end, ...(tried ? { tried } : {}) }
+    const off = state === 'failed' || state === 'blocked' || state === 'unverified'
+    const stays = live && i === steps.length - 1 && (state === 'done' || state === 'unverified')
+    const underWay = off || stays ? stepLine(describeStep({ ...s, result: undefined, pending: true }, names, false)) : undefined
+    return { step: s, state, view: describeStep(s, names, state === 'done'), kind: words(s.name, s.args, s.result?.visual)[0], start: s.start, end: s.end, ...(off ? { tried: underWay } : {}), ...(stays ? { doing: underWay } : {}) }
   })
 }
 
@@ -194,48 +201,27 @@ export interface LineNow {
   /** What changes when the line says something else (a step, a note, the thinking): a new key is a new line. */
   key: string
   text: string
-  state: StepState | 'thinking' | 'note'
+  state: StepState | 'thinking'
   /** What goes with it, for a screen reader (the line shows the words alone): «no salió», «espera tu permiso». */
   note?: string
+  /** The step it is about, if any: its drawing goes with the words. */
+  row?: StepRow
 }
 
+/** How long the words of a step that came out stay while Faro thinks of the next one. */
+const STEP_STAYS_MS = 6000
+
 /**
- * What the line says right now, while the turn is at work: the step under way in a gerund («Leyendo kitco.com»),
- * or between steps what it said on the way or the last thing it did, in its own voice; «Pensando» before the first
- * step; «Espera tu permiso» while a card waits; the provider's retry as the line itself.
+ * What the line says while the turn is at work: the step under way («Leyendo kitco.com»); between two steps, that same
+ * one for a moment more, as a person goes on with what they have just opened, and then that it thinks; «Espera tu
+ * permiso» while a card waits; the provider's retry as the line itself. `thinkingMs`: how long since the last step
+ * ended, or since the run began when there has been none.
  */
-export function liveLine(events: LineEvent[], { retries = 0, waiting = false, long = false, progress }: { retries?: number; waiting?: boolean; long?: boolean; progress?: TaskProgress } = {}): LineNow {
-  const lines: LineNow[] = []
-  let burst: StepRow[] = []
-  let burstKey = ''
-  const flush = () => {
-    if (!burst.length) return
-    const last = burst[burst.length - 1]!
-    lines.push({ key: burstKey, text: burstLine(burst), state: last.state, note: rowNote(last) })
-    burst = []
-  }
-  for (const e of events) {
-    if ('note' in e) {
-      flush()
-      lines.push({ key: `n:${e.note.id}`, text: noteLine(e.note.text), state: 'note' })
-      continue
-    }
-    const r = e.row
-    const prev = burst[burst.length - 1]
-    // The same step, finished, one after another: one line that counts them.
-    if (prev && r.state === 'done' && prev.state === 'done' && prev.step.name === r.step.name) {
-      burst.push(r)
-      continue
-    }
-    flush()
-    burst = [r]
-    burstKey = `s${e.index}`
-  }
-  flush()
-  if (waiting) return lines.find(l => l.state === 'waiting') ?? { key: 'wait', text: tx('chat.esperaTuPermiso'), state: 'waiting' }
-  // In a tool batch, the first call without a receipt is the one the base is executing.
-  const active = lines.find(l => l.state === 'running' || l.state === 'waiting')
-  if (active) return active
+export function liveLine(rows: readonly StepRow[], { retries = 0, waiting = false, thinkingMs = 0, progress }: { retries?: number; waiting?: boolean; thinkingMs?: number; progress?: TaskProgress } = {}): LineNow {
+  // In a batch of calls the first one without a receipt is the one the base is on.
+  const on = rows.findIndex((r) => r.state === 'waiting' || (!waiting && r.state === 'running'))
+  if (on >= 0) return { key: `s${on}`, text: rowLine(rows[on]!), state: rows[on]!.state, note: rowNote(rows[on]!), row: rows[on] }
+  if (waiting) return { key: 'wait', text: tx('chat.esperaTuPermiso'), state: 'waiting' }
   if (retries > 0) {
     return {
       key: `retry:${retries}`,
@@ -244,11 +230,11 @@ export function liveLine(events: LineEvent[], { retries = 0, waiting = false, lo
       ...(retries >= 2 ? { note: tx('chat.reintentoN', { n: retries }) } : {}),
     }
   }
-  const latest = lines[lines.length - 1]
-  if (progress?.status === 'running' && progress.currentStep && (!latest || latest.state === 'done')) {
-    return { key: `p:${progress.round}:${progress.currentStep}`, text: plainStep(progress.currentStep), state: 'running' }
-  }
-  return latest ?? { key: 't', text: long ? tx('chat.lineStillThinking') : tx('chat.pensando'), state: 'thinking' }
+  const last = rows.at(-1)
+  // The base has begun a step whose call has not reached this screen yet.
+  if (!last && progress?.status === 'running' && progress.currentStep) return { key: `p:${progress.round}:${progress.currentStep}`, text: plainStep(progress.currentStep), state: 'running' }
+  if (last?.doing && thinkingMs < STEP_STAYS_MS) return { key: `s${rows.length - 1}`, text: last.doing, state: 'thinking', row: last }
+  return { key: 't', text: thinkingWords(thinkingMs, !!last), state: 'thinking' }
 }
 
 /** A kind of work, done `n` times, in the agent's own voice and without a capital: «busqué en la web», «leí 3 páginas». */
@@ -325,14 +311,23 @@ export function workSummary(messages: Message[], { live = false, liveTools = [] 
     // (as its result carries them, whatever the list was called).
     kinds.set(k, { w, n: (kinds.get(k)?.n ?? 0) + (shownOf(name, args, visual)?.n ?? 1) })
   }
-  const hosts = new Set<string>()
+  // What it did in its browser is told once and by its site: used, if it pressed or wrote anything there (it had opened
+  // and read it as well); read, if it only looked, however much it scrolled. What it read elsewhere is told apart.
+  const worked = calls.some((c) => TAPS.has(c.name))
+  const hosts = { read: new Set<string>(), used: new Set<string>() }
+  let read = false
   for (const c of calls) {
     if (!READS.has(c.name)) continue
     const r = outcome.get(c.id)?.content
     const url = r?.match(/^# .*\n(https?:\/\/\S+)/)?.[1] ?? parseArgs(c.arguments).url
     const h = typeof url === 'string' ? hostOf(url) : undefined
-    if (h) hosts.add(siteName(h))
+    const into = worked && c.name.startsWith('browser_') ? 'used' : 'read'
+    if (into === 'read') read = true
+    if (h) hosts[into].add(siteName(h))
   }
+  if (hosts.used.size && !read && kinds.has('browser')) kinds.delete('read')
+  if (hosts.read.size && !worked) kinds.delete('browser')
+  const sites = (of: Set<string>) => ({ site: [...of][0]!, more: of.size > 1 ? tx('chat.sumYMas', { n: of.size - 1 }) : '' })
   // One search says what it looked for («busqué «precio del oro»»); several are counted.
   const searchCall = calls.find((c) => c.name === 'web_search' || c.name === 'web_reddit' || c.name === 'web_youtube')
   const searchArgs = parseArgs(searchCall?.arguments ?? '')
@@ -342,7 +337,7 @@ export function workSummary(messages: Message[], { live = false, liveTools = [] 
   const done = shareVerb(
     (work.length ? work : [...kinds]).map(([k, { w, n }]) => ({
       kind: k,
-      text: k === 'read' && hosts.size ? tx('chat.sumLei', { site: [...hosts][0]!, more: hosts.size > 1 ? tx('chat.sumYMas', { n: hosts.size - 1 }) : '' }) : k === 'search' && n === 1 && query ? tx('chat.sumBusque', { query }) : said(k, w, n),
+      text: k === 'read' && hosts.read.size ? tx('chat.sumLei', sites(hosts.read)) : k === 'browser' && hosts.used.size ? tx('chat.sumUse', sites(hosts.used)) : k === 'search' && n === 1 && query ? tx('chat.sumBusque', { query }) : said(k, w, n),
     })),
   )
   const failed = count('failed')
@@ -429,15 +424,14 @@ export function workEntries(events: readonly LineEvent[]): WorkEntry[] {
 export const entryState = (rows: readonly StepRow[]): StepState => rows[rows.length - 1]!.state
 
 /**
- * What the line says while Faro thinks between its steps, by how long nothing has happened (`quietMs`): reading her
- * message, thinking, taking its time; once it has done something, putting the answer together; and past twenty
- * seconds, that it is still at it.
+ * What the line says while Faro thinks, by how long it has been at it: reading her message, thinking, taking its time;
+ * after a step, thinking what comes next; and past twenty seconds, that it is still at it.
  */
-export function thinkingWords(quietMs: number, afterSteps: boolean): string {
-  if (quietMs >= 20_000) return tx('chat.lineStillThinking')
-  if (afterSteps) return tx('chat.preparandoRespuesta')
-  if (quietMs < 1_400) return tx('chat.leyendoTuMensaje')
-  return quietMs < 7_000 ? tx('chat.pensando') : tx('chat.pensandoConCalma')
+export function thinkingWords(ms: number, afterSteps: boolean): string {
+  if (ms >= 20_000) return tx('chat.lineStillThinking')
+  if (afterSteps) return tx('chat.pensandoQueSigue')
+  if (ms < 1_400) return tx('chat.leyendoTuMensaje')
+  return ms < 7_000 ? tx('chat.pensando') : tx('chat.pensandoConCalma')
 }
 
 /**

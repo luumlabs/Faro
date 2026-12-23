@@ -39,9 +39,9 @@
 //                · laminas   57,5  Un plan de tres días en láminas: pasa a la segunda y elige la ruta recomendada.
 //                                                                       «When slides say it better, you choose on them.»
 //                · mac       62,1  Pintado: una hoja de cálculo sin marca que el puntero de Faro rellena fila a fila,
-//                                  la píldora de arriba («Faro está usando tu Mac · Esc para parar», con un cerco en
+//                                  la píldora de arriba («Faro está usando tu Mac · Esc dos veces para parar», con un cerco en
 //                                  «Esc») y, a la derecha, su chat de verdad con lo que pidió y lo que hizo.
-//                                                                                   «It uses your Mac's apps. Esc stops it.»
+//                                                                                   «It uses your Mac's apps. Esc twice stops it.»
 //                · prueba    66,5  La prueba paso a paso del pase del sendero: la cámara baja del paso 1 al 2.
 //                                                                       «And it shows you, step by step, how it went.»
 //                · aparte    70,1  Ella acepta la propuesta de separar su viaje y se lleva el hilo completo.

@@ -5,6 +5,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { runInNewContext } from 'node:vm'
 import {
   AppleTimeout,
   SCRIPTS,
@@ -87,6 +88,26 @@ function fakeJxa(handlers: Record<string, (args: any) => any> = {}) {
     return h(args)
   }
   return calls
+}
+
+/** What a script says of an app: `Application` in it is this one. */
+const runScript = (script: string, args: object, app: object) => JSON.parse(runInNewContext(`${script}\nrun([${JSON.stringify(JSON.stringify(args))}])`, { Application: () => app }))
+
+/** A list as an app keeps it: every question goes over it again, and `before` each one it may have changed. */
+function askList<T>(list: T[], before: (question: number) => void = () => {}) {
+  let questions = 0
+  return (of: (x: T) => unknown) => () => {
+    before(++questions)
+    return list.map(of)
+  }
+}
+
+type Mail = { id: number; from: string; subject: string }
+/** What the search says of a Mail with these messages in its inbox. */
+function searchMail(inbox: Mail[], before?: (question: number) => void) {
+  const ask = askList(inbox, before)
+  const found = { id: ask((m) => m.id), dateReceived: ask((m) => new Date(m.id)), subject: ask((m) => m.subject), sender: ask((m) => m.from), readStatus: ask(() => true), mailbox: { name: ask(() => 'INBOX'), account: { name: ask(() => 'iCloud') } } }
+  return runScript(SCRIPTS.mailSearch, { since: '2026-11-01T00:00:00Z', limit: 20 }, { inbox: { messages: { whose: () => found } }, accounts: { name: () => ['iCloud'] } })
 }
 
 test('apple: addresses, phones and labels', () => {
@@ -226,7 +247,42 @@ test('apple: an empty Mail is not «no new mail»: a look at the inbox says what
   // A search for someone or something, or in another mailbox, that finds nothing is only that.
   for (const asked of [{ from: 'ana' }, { query: 'factura' }, { mailbox: 'Enviados' }]) assert.equal(await look(asked), 'Sin correos que coincidan en los últimos 14 días.')
   // The script itself asks Mail for that only when nothing came back.
-  assert.match(SCRIPTS.mailSearch, /if \(!rows\.length\) \{\n    try \{ accounts = Mail\.accounts\.name\(\); \} catch \(e\) \{\}\n    try \{ month = Mail\.inbox\.messages\.whose\(\{ dateReceived: \{ _greaterThan: new Date\(Date\.now\(\) - 30 \* 86400000\) \} \}\)\.id\(\)\.length; \} catch \(e\) \{\}\n  \}\n  return JSON\.stringify\(\{ total: total, rows: rows, accounts: accounts, month: month \}\);/)
+  assert.deepEqual([searchMail([]).accounts, searchMail([]).month], [['iCloud'], 0])
+  assert.equal(searchMail([{ id: 1, from: 'Ana', subject: 'Cena' }]).accounts, null)
+})
+
+test('apple: a mail that arrives while Mail is being read does not put one message\'s sender on another', async () => {
+  const mail = (id: number): Mail => ({ id, from: `persona${id}@example.com`, subject: `Asunto ${id}` })
+  const search = (before: (question: number, inbox: Mail[]) => void) => {
+    const inbox = [mail(2), mail(1)]
+    return searchMail(inbox, (question) => before(question, inbox))
+  }
+  const arrived = search((question, inbox) => { if (question === 3) inbox.unshift(mail(3)) })
+  assert.deepEqual(arrived.rows.map((r: any) => [r.id, r.from, r.subject]), [3, 2, 1].map((id) => [id, `persona${id}@example.com`, `Asunto ${id}`]))
+  // One that never keeps still is left out, and said: it is not a mailbox without mail.
+  const flooded = search((question, inbox) => inbox.unshift(mail(question + 2)))
+  assert.deepEqual([flooded.rows, flooded.moving], [[], 1])
+  fakeJxa({ mailSearch: () => flooded })
+  assert.equal((await tool('mail_search').run({}, ctx())).content, 'Mail estaba recibiendo correo mientras lo leía y no todo entra aquí: repite la búsqueda en un momento.')
+})
+
+test('apple: a contact that is added while Contacts is being read does not give one person another\'s phone', async () => {
+  const person = (name: string, phone: string) => ({ name, phone })
+  const index = (before: (question: number, people: ReturnType<typeof person>[]) => void) => {
+    const people = [person('Ana López', '+34 600 11 22 33'), person('Pedro Gómez', '+34 622 00 00 00')]
+    const ask = askList(people, (question) => before(question, people))
+    const none = () => { throw new Error('none') }
+    return runScript(SCRIPTS.contactsIndex, {}, {
+      people: { id: ask((p) => p.name), name: ask((p) => p.name), nickname: none, organization: none, birthDate: none, phones: { value: ask((p) => [p.phone]), label: none }, emails: { value: none, label: none } },
+      myCard: none,
+    })
+  }
+  const { people } = contactsFromRaw(index((question, list) => { if (question === 3) list.unshift(person('Alba Ruiz', '+34 611 11 11 11')) }))
+  assert.deepEqual(people.map((p) => [p.name, p.phones[0]!.value]), [['Alba Ruiz', '+34 611 11 11 11'], ['Ana López', '+34 600 11 22 33'], ['Pedro Gómez', '+34 622 00 00 00']])
+  // Whom a message goes to is not guessed from a list that keeps changing.
+  const moving = index((question, list) => list.unshift(person(`Otra ${question}`, '+34 611 11 11 11')))
+  runner.jxa = async () => moving
+  await assert.rejects(tool('contacts_find').run({ query: 'Ana' }, ctx()), /Contactos está cambiando ahora mismo/)
 })
 
 test('apple: mail_search defaults to 14 days, caps results, and mail_read goes to the remembered mailbox', async () => {

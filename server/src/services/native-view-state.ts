@@ -39,6 +39,13 @@ type State = {
   revision: number
   /** Told that an agent step in a conversation's window just ended (services/native-live.ts: its picture, now). */
   stepped?: (conversation: string) => void
+  /**
+   * Told that Faro has the Mac again from a hold it waited for and nobody gave back, `unusedMs` after its last use
+   * (services/handoff.ts); `seen`: they were at the Mac after it began.
+   */
+  unused?: (hold: NativeControlState, unusedMs: number, seen: boolean) => void
+  /** Told that they gave the Mac back as done. */
+  returned?: (conversation: string) => void
 }
 
 const states = new WeakMap<App, State>()
@@ -198,6 +205,7 @@ export function setNativeControl(
     return
   }
   if (before) {
+    if (opts?.how === 'done') state.returned?.(before)
     bus.publish({
       type: 'computer.control',
       sessionKey: before,

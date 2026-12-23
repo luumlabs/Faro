@@ -2,7 +2,8 @@ import { isCompanion, type CompanionOptions } from '../agents/companion.ts'
 import { inMacAppSandbox } from '../host-paths.ts'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, realpathSync, rmSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
@@ -14,6 +15,7 @@ import { hideVaultSecrets, loginsHere, missingNote } from './browser.ts'
 import { fromIncognito } from './incognito.ts'
 import { autonomyOf, normalizeDomain, type Action, type Autonomy } from '../gate/policy.ts'
 import { findOnScreen, screenQuery, screenQueryParams, type ScreenQuery } from './screen-query.ts'
+import { alsoCalled, forgetHeard, hear, hearRows, heardOf, toldChanged } from './mac-readings.ts'
 import { childEnv, id, sleep, truncate } from '../util.ts'
 import { codeHost, personGave } from './provenance.ts'
 import { autoMode, channelCode, checkHandoff, CODE_REFUSED, givenSecret, HANDOFF_MOTIVO, HIDDEN, onlySheTypes, secretMayBeTyped, sheTookOver, showsMoney } from './whole-mac.ts'
@@ -54,7 +56,7 @@ import { asksForCode } from '../../../shared/code-given.ts'
  * resident helper per server that reads any app through its accessibility tree (every element gets a stable
  * number) and acts on those numbers in the background: accessibility actions first, then events posted to the app's
  * own process, and only when needed (asked, or the Mac is idle and unlocked) the app comes forward for a moment.
- * While it acts, an overlay says «Faro está usando tu Mac · Esc para parar»; Esc stops the run at once.
+ * While it acts, an overlay says «Faro está usando tu Mac · Esc dos veces para parar»: that stops all of Faro's work there.
  *
  * Every step goes through Faro's gate. What a press, a menu or Return does is what the agent declares (`efecto`,
  * tools/effects.ts); the card shows its sentence next to the real labels of the elements as the app reports them.
@@ -575,102 +577,69 @@ export function macEngine(): MacEngine {
 export function setMacEngine(engine: MacEngine | undefined) {
   shared = engine
   wiredTo = undefined
-  turn = undefined
+  drivers.clear()
 }
 
-// ── One agent drives the Mac at a time ──
+// ── Who is working on the Mac ──
 
-/** How long the Mac stays an agent's after its last step (the next step of a run usually follows within seconds). */
-const TURN_IDLE_MS = 30_000
-let turn: { key: string; agent: string; conversationId: string; until: number } | undefined
-const turnWaiters = new Set<() => void>()
-const waitingRuns = new Set<ToolContext>()
-let humanStops = 0
-const turnKey = (ctx: { agent: { id: string }; conversationId: string }) => `${ctx.agent.id}|${ctx.conversationId}`
+/** An app as the helper's answers name it. */
+type AppNames = { name?: string; bundleId?: string | null }
+const isApp = (app: AppNames | undefined, named: string | null | undefined) => !!named && [app?.name, app?.bundleId].some((n) => n?.toLowerCase() === named.toLowerCase())
+/** The app an answer of the helper is about. */
+const appIn = (r: any): AppNames | undefined => r?.state?.app ?? r?.app ?? (typeof r?.name === 'string' ? r : undefined)
 
-function releaseTurn(key: string) {
-  if (turn?.key !== key) return
-  turn = undefined
-  for (const w of [...turnWaiters]) w()
+/** A run at work on the Mac. Several work there at once, each step whole: the helper takes one request at a time. */
+interface Driver {
+  app: App
+  conversationId: string
+  agentId: string
+  /** Where it last worked. */
+  at?: AppNames
+  /** Its steps in the helper, or waiting there, and when the last one ended. */
+  steps: number
+  ended: number
+}
+const drivers = new Map<string, Driver>()
+/** Between two steps of a run on the Mac its model thinks: it is still at work there. */
+const DRIVING_MS = 60_000
+
+function drive(ctx: ToolContext, app: string | undefined): Driver {
+  const d = drivers.get(ctx.runId) ?? { app: ctx.app, conversationId: ctx.conversationId, agentId: ctx.agent.id, steps: 0, ended: 0 }
+  drivers.set(ctx.runId, d)
+  d.steps++
+  if (app && !isApp(d.at, app)) d.at = { name: app }
+  return d
 }
 
-/**
- * Who has the Mac's turn, as the run that waits for it is told: another agent, by its name; another conversation of
- * this agent's, by its name in her list (it works on the Mac there, and what for is said there: not here a second time).
- */
-function holderOf(ctx: ToolContext, held: NonNullable<typeof turn>): string {
-  if (held.agent !== ctx.agent.name || held.conversationId === ctx.conversationId) return held.agent
-  let title = ''
-  try {
-    title = ctx.app.conversations.get(held.conversationId).title ?? ''
-  } catch {}
-  const name = title.replace(/\s+/g, ' ').trim().slice(0, 60)
-  return name ? `tu conversación «${name}»` : 'otra conversación tuya'
+/** The runs working on the Mac now. */
+function driving(): Driver[] {
+  for (const [run, d] of drivers) if (!d.steps && Date.now() - d.ended > DRIVING_MS) drivers.delete(run)
+  return [...drivers.values()].filter((d) => d.steps || d.app.runtime?.isRunning?.(d.conversationId) !== false)
 }
 
-/**
- * Only one agent drives the Mac at a time (two would fight over the focus and click into each other's apps). The
- * next one waits its turn, never fails for it, and its result says it waited so it can tell the person. The turn
- * ends when the driver's run stops or ends, Esc, or after a short while without steps (the idle time counts from the
- * end of its call: while one runs, the Mac stays its own).
- */
-async function takeTurn(ctx: ToolContext, holdMs = 0): Promise<string> {
-  const key = turnKey(ctx)
-  const stopAtStart = humanStops
-  const checkStop = () => {
-    if (ctx.signal?.aborted) throw ctx.signal.reason ?? new Error('Detenido')
-    if (humanStops !== stopAtStart) throw new ToolError(sayx('computer.parasteElControl'))
-  }
-  const free = () => {
-    if (!turn || turn.key === key || Date.now() > turn.until) return true
+/** The work of a conversation on the Mac is over: whether there was any. */
+function doneDriving(conversationId: string): boolean {
+  const mine = [...drivers].filter(([, d]) => d.conversationId === conversationId)
+  for (const [run] of mine) drivers.delete(run)
+  return mine.length > 0
+}
+
+/** Who else is working on the Mac and in which app, for whoever works there too: by its name in her list, unless it is private. */
+function alongside(ctx: ToolContext, app: AppNames | undefined): string {
+  const others = new Map(driving().filter((d) => d.conversationId !== ctx.conversationId).map((d) => [d.conversationId, d]))
+  if (!others.size) return ''
+  const same = (d: Driver) => isApp(d.at, app?.bundleId) || isApp(d.at, app?.name)
+  const who = [...others.values()].map((d) => {
+    let title: string | undefined
     try {
-      if (typeof ctx.app.runtime?.isRunning === 'function' && !ctx.app.runtime.isRunning(turn.conversationId)) return true
+      const c = ctx.app.conversations.get(d.conversationId)
+      if (!c.incognito) title = c.title?.replace(/\s+/g, ' ').trim().slice(0, 60)
     } catch {}
-    return false
-  }
-  let note = ''
-  if (!free()) {
-    const other = holderOf(ctx, turn!)
-    const Other = other.charAt(0).toUpperCase() + other.slice(1)
-    const started = Date.now()
-    const limit = Math.max(20_000, Number(ctx.app.db?.setting?.('tools.timeoutMs', 5 * 60_000) ?? 5 * 60_000) - 30_000)
-    waitingRuns.add(ctx)
-    try {
-      while (!free()) {
-        checkStop()
-        if (Date.now() - started > limit) throw new ToolError(`${Other} sigue usando la Mac. Espera un poco y vuelve a intentarlo; no hace falta preguntarle nada a tu persona.`)
-        await new Promise<void>((done) => {
-          const wake = () => {
-            clearTimeout(timer)
-            turnWaiters.delete(wake)
-            ctx.signal?.removeEventListener('abort', wake)
-            done()
-          }
-          const timer = setTimeout(wake, 500)
-          turnWaiters.add(wake)
-          ctx.signal?.addEventListener('abort', wake, { once: true })
-        })
-      }
-      checkStop()
-      note = `(Esperé ${Math.max(1, Math.round((Date.now() - started) / 1000))} s mi turno: ${other} estaba usando la Mac.)\n`
-    } finally { waitingRuns.delete(ctx) }
-  }
-  // `holdMs`: the call this turn is for (it can run longer than the idle time: long typing, waits). Held for all of it,
-  // else another conversation takes the Mac in the middle of it.
-  turn = { key, agent: ctx.agent.name, conversationId: ctx.conversationId, until: Date.now() + holdMs + TURN_IDLE_MS }
-  return note
+    return `${title ? `la conversación «${title}»` : 'otra conversación'}${same(d) ? ', en esta misma app' : d.at ? `, en ${d.at.name}` : ''}`
+  })
+  return `(También trabaja en la Mac ahora: ${who.join('; ')}.${[...others.values()].some(same) ? ' El foco o la ventana pueden haber cambiado.' : ''})`
 }
 
-/** Runs that are driving the Mac now: the Esc of the person stops exactly those. */
-const drivers = new Map<string, { app: ToolContext['app']; conversationId: string; agentId: string; at: number }>()
-/** A run's entry outlives its last step by the overlay's idle time; this is long past it. */
-const DRIVER_TTL_MS = 15 * 60_000
-
-function drive(ctx: ToolContext) {
-  const now = Date.now()
-  for (const [k, d] of drivers) if (now - d.at > DRIVER_TTL_MS) drivers.delete(k)
-  drivers.set(ctx.runId, { app: ctx.app, conversationId: ctx.conversationId, agentId: ctx.agent.id, at: now })
-}
 /**
  * mac_handoff calls waiting for «Devolver el control»: she gave it back saying she finished (`returned`) or without
  * saying so (`released`), or Faro took it back because she was away from the Mac (`expired`).
@@ -728,6 +697,9 @@ async function handoffsBack(e: MacEngine): Promise<void> {
   }
 }
 
+/** Why the helper stops everything it does (native/macctl EscWatch.stop, «Parar» and the lock). */
+const HER_STOPS = ['esc', 'button', 'locked']
+
 function wire(engine: MacEngine) {
   if (wiredTo === engine) return
   wiredTo = engine
@@ -735,27 +707,18 @@ function wire(engine: MacEngine) {
   engine.on('exit', () => { if (asked.size) void handoffsBack(engine).catch(() => undefined) })
   engine.on('event', (e: EngineEvent) => {
     if (e.event === 'cancelled') {
-      if (e.reason === 'esc' || e.reason === 'button') {
-        // Invalidate the existing queue before releasing its owner. A later request gets a fresh epoch.
-        humanStops++
-        const queued = [...waitingRuns]
-        for (const ctx of queued) {
-          launchedBy.delete(ctx.conversationId)
-          ctx.app.runtime.stop(ctx.conversationId, 'her')
-        }
-        for (const wake of [...turnWaiters]) wake()
+      // One run, stopped by the server.
+      if (!HER_STOPS.includes(String(e.reason))) return void drivers.delete(String(e.session))
+      // Hers is for all of Faro's work on the Mac, and for the whole of each run: not only the step in progress. What
+      // Faro had opened stays as it is, hers now.
+      const locked = e.reason === 'locked'
+      const stopped = driving()
+      drivers.clear()
+      for (const agentId of new Set(stopped.map((d) => d.agentId))) stopped[0]!.app.activity.add(agentId, 'blocked', sayx(locked ? 'computer.seBloqueoLaPantalla' : 'computer.parasteElControl'))
+      for (const conversationId of new Set(stopped.map((d) => d.conversationId))) {
+        launchedBy.delete(conversationId)
+        stopped[0]!.app.runtime.stop(conversationId, locked ? 'lock' : 'her')
       }
-      const session = typeof e.session === 'string' ? e.session : undefined
-      const d = session ? drivers.get(session) : undefined
-      if (!d) return
-      drivers.delete(session!)
-      releaseTurn(`${d.agentId}|${d.conversationId}`)
-      if (e.reason === 'server') return
-      // Her Esc is «hands off my Mac»: what the agent had opened stays as it is, hers now.
-      launchedBy.delete(d.conversationId)
-      // Esc (or «Parar»): the whole run stops now, not only the action in progress.
-      d.app.activity.add(d.agentId, 'blocked', e.reason === 'locked' ? sayx('computer.seBloqueoLaPantalla') : sayx('computer.parasteElControl'))
-      d.app.runtime.stop(d.conversationId, e.reason === 'locked' ? 'lock' : 'her')
     }
     if (e.event === 'hers') usedByHer(e.pid, e.launched)
     if (e.event === 'handback' && typeof e.handoffId === 'string') {
@@ -944,7 +907,7 @@ function permissionMissing(code: string) {
 export function explain(e: unknown, db?: SettingsDb, auto = false): Error {
   if (!(e instanceof EngineError)) return e instanceof Error ? e : new Error(String(e))
   const step = e.step !== undefined ? `Paso ${e.step + 1}: ` : ''
-  const done = e.done?.length ? ` (los ${e.done.length} pasos anteriores sí se hicieron)` : ''
+  const done = e.done?.length ? ` (los ${e.done.length} pasos anteriores sí se hicieron)` : e.step ? ' No se hizo ninguno de los pasos.' : ''
   const say = (text: string, opts?: { restarted?: boolean; focusLost?: boolean }) => new MacToolError(`${step}${text}${done}`, e.code, e.step, opts)
   switch (e.code) {
     case 'no_accessibility':
@@ -980,7 +943,7 @@ export function explain(e: unknown, db?: SettingsDb, auto = false): Error {
     case 'private_field':
       return say('Ese campo tiene una contraseña que el Cofre escribió para tu persona: su texto no se copia, no se corta ni se busca. Ella puede hacerlo desde la vista en vivo.')
     case 'cancelled':
-      return say('Tu persona paró el control de la Mac (Esc). No sigas usando la Mac en esta tarea; pregúntale qué prefiere.')
+      return say('Tu persona paró el control de la Mac. No sigas usando la Mac en esta tarea; pregúntale qué prefiere.')
     case 'person_control':
       return say('Tu persona tiene el control de la Mac. Espera con mac_handoff o pregúntale en el chat si ya terminó.')
     case 'screen_locked':
@@ -994,7 +957,12 @@ export function explain(e: unknown, db?: SettingsDb, auto = false): Error {
       return say('Ese paso necesita traer la app al frente un momento y tu persona está usando la Mac. Si de verdad hace falta, repítelo con foreground: true.')
     case 'ref_not_found':
       if (e.info?.restarted) return say('El control de la Mac se reinició desde tu última lectura de esa app, y los números [N] de antes ya no valen (ahora podrían ser otro control). Vuelve a leerla con mac_ui y usa los números nuevos.', { restarted: true })
-      return say('Ese elemento ya no está (la interfaz cambió). Vuelve a leer la app con mac_ui y usa los números nuevos.')
+      // A control that says the same may stand there now, but in a state of the app the agent never read (another row
+      // selected, a sheet open, another page), where the same «Eliminar» acts on something else: it is said, not used.
+      return say(`Ese elemento ya no está (la interfaz cambió): ese paso no se hizo. Vuelve a leer la app con mac_ui y usa los números nuevos.${
+        e.info?.twin ? ` En la misma ventana hay ahora uno igual (mismo tipo y nombre), el [${e.info.twin}], en un estado que no has leído.` : e.info?.twins ? ` En la misma ventana hay ahora ${e.info.twins} iguales.` : ''}`)
+    case 'ref_changed':
+      return say(`${Number.isInteger(e.info?.element) ? `[${e.info!.element}] ya no es lo que leíste` : 'En ese punto ya no está lo que había'}${e.info?.now ? `: ahora ahí está «${e.info.now}»` : ''}. Ese paso no se hizo. Si es lo que buscas, repite el paso; si no, vuelve a leer la app con mac_ui.`)
     case 'app_not_found':
       return say(`No encuentro esa app: ${e.message}`)
     case 'invalid_argument':
@@ -1014,6 +982,10 @@ export function explain(e: unknown, db?: SettingsDb, auto = false): Error {
       const diag = formatCuaDiagnostics(e.info)
       return say(diag ? `${base} ${diag}` : base)
     }
+    case 'picture_stale':
+      return say('No hice nada: la ventana de esa captura se movió, cambió de tamaño o se cerró después. Vuelve a capturarla, o usa el [N] del elemento.')
+    case 'window_covered':
+      return say('No envié nada: en ese punto está delante otra ventana de la misma app. Pon delante la del elemento (mac_actions con focus en el [N] de su ventana) y repite el paso.')
     case 'no_window':
       return say('La app no tiene ninguna ventana que se pueda capturar (minimizada, en otro Escritorio o aún abriéndose). Tráela al frente con mac_open_app (al_frente: true) o lee su árbol con mac_ui.')
     case 'launch_failed':
@@ -1110,6 +1082,7 @@ const NO_PICTURE = {
   vault: 'No hago capturas de esta ventana: muestra un gestor de contraseñas de tu persona. Ahí solo hay lectura en texto (mac_ui, sin screenshot), con lo que puede ser un secreto oculto; sus elementos [N] se usan igual.',
   private_capture:
     'No hago capturas de esta app ahora: una de sus ventanas guarda algo privado (una contraseña que acaba de escribir el Cofre, o algo que tecleó tu persona). Léela en texto con mac_ui, sin screenshot; las capturas vuelven cuando esa página o esa ventana ya no esté.',
+  no_window: 'La ventana leída no se puede capturar ahora (minimizada, en otro Escritorio o abriéndose).',
 } as const
 type NoPicture = keyof typeof NO_PICTURE
 
@@ -1145,9 +1118,10 @@ interface Shot {
   screen: boolean
   /** What it pictured, as said to the model. */
   name?: string
-  /** The window captured, where it was: a step from its pixels is not clicked once it moved (native/macctl Act.run). */
-  window?: { id: number; x: number; y: number }
+  /** The window captured, as it was: a step from its pixels presses that one, and nothing once it moved or changed (native/macctl Engine.pictured). */
+  window?: Pictured
 }
+interface Pictured { id: number; x: number; y: number; w: number; h: number }
 /** Last screenshot of each app per conversation: x/y given by the model are pixels of that image. */
 const shots = new Map<string, Shot>()
 /** The last image of the Mac each conversation was given, whatever it pictured. */
@@ -1159,7 +1133,7 @@ function rememberShot(ctx: ToolContext, app: string | undefined, info: any, scre
   const scale = Number(info.scale)
   const origin = { x: Number(info.origin.x), y: Number(info.origin.y) }
   const name = app ?? (typeof info.name === 'string' ? info.name : undefined)
-  const shot: Shot = { origin, scale, scaleY: Number(info.scaleY) > 0 ? Number(info.scaleY) : scale, screen, name, ...(!screen && Number.isInteger(info.windowId) ? { window: { id: info.windowId, ...origin } } : {}) }
+  const shot: Shot = { origin, scale, scaleY: Number(info.scaleY) > 0 ? Number(info.scaleY) : scale, screen, name, ...(!screen && Number.isInteger(info.windowId) && info.frame ? { window: { id: info.windowId, ...info.frame } } : {}) }
   shots.set(shotKey(ctx, app), shot)
   if (typeof info.bundleId === 'string') shots.set(shotKey(ctx, info.bundleId), shot)
   if (!app && typeof info.name === 'string') shots.set(shotKey(ctx, info.name), shot)
@@ -1173,7 +1147,7 @@ function rememberShot(ctx: ToolContext, app: string | undefined, info: any, scre
  * Image pixels → screen points, through the image they were read from: the app's last capture, unless the
  * conversation has been given a later picture of the whole screen since (screen pixels are screen points for any
  * app). A later picture of another app's window does not change it: the step names this app, and its own capture
- * still places them (macctl presses nothing if that window moved since: `pictured`).
+ * still places them (macctl presses nothing if that window moved or changed since: `pictured`).
  */
 export function toScreen(ctx: ToolContext, app: string | undefined, x: number, y: number) {
   const own = shots.get(shotKey(ctx, app))
@@ -1199,10 +1173,6 @@ async function engine(ctx: ToolContext): Promise<MacEngine> {
   return e
 }
 
-/**
- * A call that acts: in this agent's turn at the Mac (waiting for another agent's turn to end first; `said.waited`
- * says so), registered as this run's, stopped if the run stops.
- */
 /**
  * The app each conversation last worked in. A step that names no app runs in the one in front, which is usually Faro
  * itself (never used as an app): then it runs in the app the conversation was using instead of failing.
@@ -1293,8 +1263,8 @@ export async function tidyMac(app: App, conversationId: string): Promise<void> {
       return false
     }
   }
-  if (turn?.conversationId === conversationId) {
-    releaseTurn(turn.key)
+  // It goes on being used if another conversation is at work there.
+  if (doneDriving(conversationId) && !driving().length) {
     await e.call('session', { op: 'end' }, 5000).catch(() => undefined)
     if (working()) return
   }
@@ -1364,170 +1334,111 @@ async function callIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Reco
       args = { ...args, frontOnly: true, frontPid: view.pid, frontWindowId: view.windowId, panelFollowup: true }
     }
   }
-  const { quiet, passive, excerpt, ...sent } = args
-  args = sent
-  // The helper keeps one reading per app to say what changed. Where the last one was another conversation's (or the
-  // server's own), this conversation has not seen it: it gets the whole interface.
-  const diffs = cmd === 'state' || cmd === 'act'
-  if (diffs && !args.full && !ownsReading(ctx, typeof args.app === 'string' ? args.app : lastApps.get(ctx.conversationId))) args = { ...args, full: true }
-  // The helper answers one request at a time, in the order they came, and a read moves its baseline when it is
-  // answered: a passive one sent now moves it before anything sent after it, however long it takes (a refusal may not
-  // wait for it). Nobody owns the baseline from now on, by whichever of its names the app is asked for next (its name,
-  // its bundle id); and a read sent before it that comes back after it does not take it back.
-  const appKey = String(args.app ?? lastApps.get(ctx.conversationId) ?? '').toLowerCase()
-  const sentAt = passivesSent
-  if (diffs && passive && appKey) {
-    passivesSent++
-    for (const name of appNames.get(appKey) ?? [appKey]) {
-      readings.set(name, '')
-      lastPassive.delete(name)
-      lastPassive.set(name, passivesSent)
-    }
-    while (lastPassive.size > 300) lastPassive.delete(lastPassive.keys().next().value!)
-  }
-  const noted = (r: any, asked: Record<string, unknown>, served: number) => {
-    if (!diffs) return
-    const apps = [asked.app, r?.app?.name, r?.app?.bundleId, r?.state?.app?.name, r?.state?.app?.bundleId]
-    const names = sameApp(apps)
-    const overtaken = names.some((name) => (lastPassive.get(name) ?? 0) > sentAt)
-    // A read only the server made, right inside a conversation's own step, does not take its baseline away from it. A
-    // passive one (words read for her codes) moved the helper's baseline to text no conversation saw: nobody owns it.
-    for (const a of names) readings.set(a, excerpt || passive || overtaken || (quiet && readings.get(a) !== ctx.conversationId) ? '' : ctx.conversationId)
-    while (readings.size > 300) readings.delete(readings.keys().next().value!)
-    // The numbers [N] this read handed the conversation are of this helper process (a new one numbers from 1 again).
-    if (!passive && !quiet) {
-      for (const a of apps) if (typeof a === 'string' && a) numbered.set(numberKey(ctx, a), served)
-      if (isCompanion(ctx.conversationId) && r?.app?.pid) numbered.set(numberKey(ctx, String(r.app.pid)), served)
-      while (numbered.size > 600) numbered.delete(numbered.keys().next().value!)
-    }
-  }
-  return inProtectedScope(ctx, e, async metadata => {
-  args = { ...args, ...metadata }
-  const served = e.numbering
-  if (served !== axNumbering) {
-    axMemory.clear()
-    axNumbering = served
-  }
-  // A stop can land while a handoff ends or protected access is being checked.
-  ctx.signal?.throwIfAborted()
-  if (isCompanion(ctx.conversationId)) {
-    ctx.companionGuard?.()
-    if ((cmd === 'act' || cmd === 'open') && (ctx.waitsBehind?.() === 'her' || ctx.grant?.current?.() === false)) throw frontChanged()
-  }
-  const staleStep = staleNumber(ctx, served, cmd, args)
-  if (staleStep !== undefined) throw new EngineError('the helper restarted since the elements were read', 'ref_not_found', staleStep, undefined, { restarted: true })
-  beforeSend?.()
-  try {
-    const r = await e.call<T>(cmd, args, timeoutMs)
-    if (isCompanion(ctx.conversationId)) {
-      try {
-        ctx.signal?.throwIfAborted()
+  // `passive`: words noted for her codes while something else is pictured are not of the app this conversation works in.
+  const { passive, ...sent } = args
+  return inProtectedScope(ctx, e, async (metadata) => {
+    const send = async (args: Record<string, unknown>): Promise<T> => {
+      // A stop can land while a handoff ends or protected access is being checked.
+      ctx.signal?.throwIfAborted()
+      if (isCompanion(ctx.conversationId)) {
         ctx.companionGuard?.()
-      } catch (error) {
-        dropShotFile(args)
-        throw error
+        if ((cmd === 'act' || cmd === 'open') && (ctx.waitsBehind?.() === 'her' || ctx.grant?.current?.() === false)) throw frontChanged()
+      }
+      const served = e.numbering
+      const app = typeof args.app === 'string' && args.app ? args.app : lastApps.get(ctx.conversationId)
+      const grounded = withMarks(ctx, cmd, args, app, served)
+      beforeSend?.()
+      try {
+        const r: any = await e.call<T>(cmd, grounded, timeoutMs)
+        if (isCompanion(ctx.conversationId)) {
+          try {
+            ctx.signal?.throwIfAborted()
+            ctx.companionGuard?.()
+          } catch (error) {
+            dropShotFile(args)
+            throw error
+          }
+        }
+        const state = cmd === 'state' ? r : r?.state
+        if (state) state.numbering = served
+        alsoCalled(ctx.conversationId, args.app, r?.app ?? state?.app)
+        if (!passive) noteApp(ctx, args, r)
+        return r
+      } catch (err) {
+        if (err instanceof EngineError && err.code === 'ref_changed' && err.info) {
+          const element = Number(Array.isArray(args.steps) ? args.steps[err.step ?? 0]?.element : args.element)
+          if (Number.isInteger(element)) toldChanged(ctx.conversationId, app, err.info.element = element)
+          // The words of a password manager's page, or of her messages, only in a reading: it hides them, or keeps the codes in them.
+          if (onVault(err.info.pages) || herChannel(err.info)) delete err.info.now
+        }
+        throw err
       }
     }
-    // A passive read (words noted for her codes while something else is pictured) is not the app the conversation moved to.
-    if (!passive) noteApp(ctx, args, r)
-    noted(r, args, served)
-    return r
-  } catch (err) {
-    const app = instead(ctx, err, args)
-    if (!app) throw err
-    ctx.signal?.throwIfAborted()
-    const again = e.numbering
-    const staleStep = staleNumber(ctx, again, cmd, { ...args, app })
-    if (staleStep !== undefined) throw new EngineError('the helper restarted since the elements were read', 'ref_not_found', staleStep, undefined, { restarted: true })
-    beforeSend?.()
-    const r = await e.call<T>(cmd, { ...args, app }, timeoutMs)
-    if (!passive) noteApp(ctx, { app }, r)
-    noted(r, { app }, again)
-    return r
-  }
+    const asked = { ...sent, ...metadata }
+    try {
+      return await send(asked)
+    } catch (err) {
+      const app = instead(ctx, err, asked)
+      if (!app) throw err
+      return send({ ...asked, app })
+    }
   })
 }
 
-/** Which helper process (MacEngine.generation) numbered the elements a conversation last read of each app. */
-const numbered = new Map<string, number>()
-const numberKey = (ctx: ToolContext, app: string) => `${ctx.conversationId}|${app.toLowerCase()}`
-
-/**
- * The step (0 for a describe) that names an element [N] the conversation read from a helper process that is not the
- * one that would answer now: the registry of numbers lives in one process and starts again at 1 in the next, where
- * the same number is whatever control the next read numbered so. Undefined when nothing of the kind is named.
- */
-function staleNumber(ctx: ToolContext, served: number, cmd: string, args: Record<string, unknown>): number | undefined {
-  const named = (v: unknown) => v !== undefined && v !== null && Number.isInteger(Number(v))
-  let step: number | undefined
-  if (cmd === 'describe' && named(args.element)) step = 0
-  else if (cmd === 'act' && Array.isArray(args.steps)) {
-    const i = args.steps.findIndex((s: any) => named(s?.element))
-    if (i >= 0) step = i
+/** A conversation older than this Faro, which has read nothing of the app since: its numbers are of a helper that is gone. */
+function fromBefore(ctx: ToolContext): boolean {
+  try {
+    return Date.parse(ctx.app.conversations.get(ctx.conversationId).createdAt) < performance.timeOrigin
+  } catch {
+    return false
   }
-  if (step === undefined) return undefined
-  const app = typeof args.app === 'string' && args.app ? args.app : lastApps.get(ctx.conversationId)
-  const read = app ? numbered.get(numberKey(ctx, app)) : undefined
-  return read !== undefined && read !== served ? step : undefined
 }
 
-/** Whose reading of each app (by name or bundle id) is the helper's last, the one the next «changes» are against: a conversation's, or '' for one only the server saw. */
-const readings = new Map<string, string>()
-/** How many passive reads were sent (callIn); and by each name of an app, which one was sent for it last: a read answered after one of them was sent never owns the baseline. */
-let passivesSent = 0
-const lastPassive = new Map<string, number>()
-/**
- * Each name an app was asked for or answered with (lower case) → all of them: its name, its bundle id, the name the
- * agent gave it. A read of the app by one of them moves the baseline of all.
- */
-const appNames = new Map<string, Set<string>>()
-/** The names of one app, as one read gave them (sameApp): those known of it before with them. */
-function sameApp(names: unknown[]): string[] {
-  const group = new Set<string>()
-  for (const n of names) {
-    if (typeof n !== 'string' || !n) continue
-    const name = n.toLowerCase()
-    for (const known of appNames.get(name) ?? [name]) group.add(known)
-  }
-  // A group that keeps growing is no app's: it starts again from what this read said.
-  if (group.size > 8) {
-    group.clear()
-    for (const n of names) if (typeof n === 'string' && n) group.add(n.toLowerCase())
-  }
-  for (const name of group) {
-    appNames.delete(name)
-    appNames.set(name, group)
-  }
-  while (appNames.size > 300) appNames.delete(appNames.keys().next().value!)
-  return [...group]
-}
-const ownsReading = (ctx: ToolContext, app: string | undefined): boolean => !!app && readings.get(app.toLowerCase()) === ctx.conversationId
+/** Steps on a place more than on a control: what it says by then does not matter. */
+const ON_A_PLACE = ['scroll', 'focus', 'wait']
 
-async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unknown>, timeoutMs = 45_000, said: { waited?: string } = {}, beforeSend?: () => void): Promise<T> {
+/**
+ * The elements [N] a request names go with the mark of what this conversation read there (mac-readings.ts), for the
+ * helper to do nothing on one that says something else by now; of one used twice in a batch, only the first time (the
+ * batch itself changes it: «Seguir», «Siguiendo»). The numbers of a helper that is gone (it started again, or Faro
+ * did, since they were read) name nothing: the next one starts again at 1, on whatever it reads first.
+ */
+function withMarks(ctx: ToolContext, cmd: string, args: Record<string, unknown>, app: string | undefined, served: number): Record<string, unknown> {
+  const steps: any[] = Array.isArray(args.steps) ? args.steps : cmd === 'describe' ? [args] : []
+  const numberOf = (s: any) => (s?.element === undefined || s.element === null ? NaN : Number(s.element))
+  const first = steps.findIndex((s) => Number.isInteger(numberOf(s)))
+  if (first < 0) return args
+  const heard = heardOf(ctx.conversationId, app)
+  if (heard ? heard.numbering !== served : fromBefore(ctx)) throw new EngineError('the helper restarted since the elements were read', 'ref_not_found', first, undefined, { restarted: true })
+  const used = new Set<number>()
+  const marked = steps.map((s) => {
+    const n = numberOf(s)
+    const mark = used.has(n) || s.again || ON_A_PLACE.includes(s.action) ? undefined : heard?.marks.get(n)
+    used.add(n)
+    const { again, ...step } = s
+    return mark ? { ...step, mark } : step
+  })
+  return Array.isArray(args.steps) ? { ...args, steps: marked } : marked[0]!
+}
+
+/** A call that acts: registered as this run's while it lasts, and stopped if the run stops. */
+async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unknown>, timeoutMs = 45_000, beforeSend?: () => void): Promise<T> {
   withApp(args)
-  // A Stop that lands while this call is still preparing (the helper starting, the wait for the Mac's turn) has
-  // already fired: a listener added after it never hears it, so it is looked at here, before anything is sent.
-  const stopped = () => ctx.signal?.aborted ? (ctx.signal.reason ?? new Error('Detenido')) : undefined
-  let early = stopped()
-  if (early) throw early
+  // A Stop that lands while the helper is still starting has already fired: a listener added after it never hears it,
+  // so it is looked at here, before anything is sent.
+  const alive = () => {
+    if (ctx.signal?.aborted) throw ctx.signal.reason ?? new Error('Detenido')
+  }
+  alive()
   const e = await engine(ctx)
-  if ((early = stopped())) throw early
-  said.waited = await takeTurn(ctx, timeoutMs)
-  const key = turnKey(ctx)
-  if ((early = stopped())) {
-    releaseTurn(key)
-    throw early
-  }
-  drive(ctx)
-  const onAbort = () => {
-    // This run's, never another's that acted last (its act may still wait in the helper's queue).
-    e.cancel('server', ctx.runId)
-    releaseTurn(key)
-  }
+  alive()
+  const driver = drive(ctx, typeof args.app === 'string' ? args.app : undefined)
+  // This run's, never another's that acted last (its act may still wait in the helper's queue).
+  const onAbort = () => e.cancel('server', ctx.runId)
   ctx.signal?.addEventListener('abort', onAbort, { once: true })
   try {
     if (nativeViewState(ctx.app).held) {
-      await expireStaleMacHandoffs(ctx.app).catch(() => undefined)
+      await expireStaleMacHandoffs(ctx.app, { by: ctx.conversationId }).catch(() => undefined)
     }
     await handoffsBack(e)
     const active = nativeViewState(ctx.app)
@@ -1535,17 +1446,19 @@ async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unk
     if (active.held && !waitingHandoff) {
       throw new ToolError('Tu persona tiene el control de la Mac desde el chat. Espera a que lo devuelva.')
     }
-    // Waiting for the Mac or for someone to finish a handoff can outlive the window we observed.
+    // Waiting for someone to finish a handoff can outlive the window we observed.
     if (cmd === 'act' && ctx.companionTarget) await ctx.companionTarget.recheck()
     const r = await callIn<T>(ctx, e, cmd, { ...args, session: ctx.runId, agent: ctx.agent.name }, timeoutMs, beforeSend)
     if (cmd === 'act') noteMacAccess(true)
+    driver.at = appIn(r) ?? driver.at
     return r
   } catch (err) {
     dropShotFile(args)
     throw explain(err, ctx.app.db, autoMode(ctx))
   } finally {
     ctx.signal?.removeEventListener('abort', onAbort)
-    if (turn?.key === key) turn.until = Date.now() + TURN_IDLE_MS
+    driver.steps--
+    driver.ended = Date.now()
   }
 }
 
@@ -1561,26 +1474,13 @@ async function reading<T>(ctx: ToolContext, cmd: string, args: Record<string, un
   withApp(args)
   const privateRead = !['handoff', 'handoff_end', 'permissions', 'hello', 'status', 'ping'].includes(cmd)
   if (privateRead && nativeViewState(ctx.app).held) {
-    await expireStaleMacHandoffs(ctx.app).catch(() => undefined)
+    await expireStaleMacHandoffs(ctx.app, { by: ctx.conversationId }).catch(() => undefined)
     if (nativeViewState(ctx.app).held) {
       throw new ToolError('Tu persona tiene el control de la Mac. Espera a que lo devuelva antes de leer.')
     }
   }
   const revision = nativeViewState(ctx.app).revision
-  const e = await engine(ctx)
-  if (!e.info.protectedAccess?.installed) return readIn(ctx, e, cmd, args, timeoutMs, revision, privateRead)
-  await takeTurn(ctx, timeoutMs)
-  drive(ctx)
-  const key = turnKey(ctx)
-  try {
-    return await readIn(ctx, e, cmd, args, timeoutMs, revision, privateRead)
-  } finally {
-    // Held for the whole read, then the idle time counts from its end, as after an action.
-    if (turn?.key === key) turn.until = Date.now() + TURN_IDLE_MS
-  }
-}
-
-async function readIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Record<string, unknown>, timeoutMs: number, revision: number, privateRead: boolean): Promise<T> {
+  let e = await engine(ctx)
   const read = (r: T) => {
     if (privateRead && (nativeViewState(ctx.app).held || nativeViewState(ctx.app).revision !== revision)) throw new ToolError('El control cambió mientras leía. No leo lo que escribe tu persona.')
     // An app's tree came back: Accessibility is there.
@@ -1751,13 +1651,13 @@ function dropImage(info: any) {
  */
 function readable(ctx: ToolContext, st: any, pages: unknown = st?.pages): any {
   if (!st) return st
-  const refused: NoPicture | undefined = st.captureRefused ? 'private_capture' : undefined
+  const refused: NoPicture | undefined = st.captureRefused === 'no_window' ? 'no_window' : st.captureRefused ? 'private_capture' : undefined
   if (!onVault(pages)) return refused ? { ...st, noPicture: refused } : st
   const hide = <T,>(part: T) => (typeof part === 'string' ? (hideVaultLines(part, ctx.conversationId) as T) : part)
   dropImage(st.screenshot)
   const { screenshot, ...rest } = st
   const windows = Array.isArray(st.windows) ? st.windows.map((w: any) => ({ ...w, title: hide(w?.title) })) : st.windows
-  return { ...rest, text: hide(st.text), diff: hide(st.diff), focused: hide(st.focused), window: hide(st.window), windows, vault: (pages as unknown[]).find(vaultPlace), ...(screenshot || refused ? { noPicture: 'vault' satisfies NoPicture } : {}) }
+  return { ...rest, text: hide(st.text), focused: hide(st.focused), window: hide(st.window), windows, vault: (pages as unknown[]).find(vaultPlace), ...(screenshot || refused ? { noPicture: 'vault' satisfies NoPicture } : {}) }
 }
 
 /** Where the banners of her messages and her mail show up on screen: what they say reached her, as in the app itself. */
@@ -1792,46 +1692,60 @@ function herChannel(st: any): 'messages' | 'mail' | undefined {
 function noteChannelCodes(ctx: ToolContext, st: any) {
   const channel = herChannel(st)
   if (!channel) return
-  const shown = [st.text, st.diff].filter((part) => typeof part === 'string').join('\n').replace(/\[\d+\]/g, ' ')
+  const shown = String(st.text ?? '').replace(/\[\d+\]/g, ' ')
   noteHerCodes(ctx.conversationId, shown, channel === 'messages' ? { sms: undefined } : { mail: undefined })
 }
 
 // ── What the model reads ──
 
-export function stateText(st: any, opts: { acted?: boolean; outline?: (rows: string) => void } = {}): string {
-  const limit = 16_000
-  if (!st) return ''
-  const out: string[] = []
+/** What is said of a window is at most this long, and its outline this much of it: the helper leaves out what is not in view first. */
+const READING_LIMIT = 16_000
+const OUTLINE_ROOM = 14_000
+const OUTLINE = 'Interfaz:\n'
+
+/** What is said of a window before its outline and after it. */
+function aroundOutline(st: any): { head: string[]; foot: string[] } {
+  const head: string[] = [], foot: string[] = []
   const app = st.app ? `${st.app.name} (${st.app.bundleId ?? 'sin id'})` : 'app'
-  out.push(`App: ${app}${st.window ? ` · ventana «${st.window}»` : ''}`)
+  head.push(`App: ${app}${st.window ? ` · ventana «${st.window}»` : ''}`)
   if (Array.isArray(st.windows) && st.windows.length > 1)
-    out.push(`Ventanas: ${st.windows.map((w: any) => `${w.index}: «${w.title ?? ''}»${w.current ? ' (esta)' : ''}`).join(' | ')} — lee otra con window: N`)
-  if (st.menubar) out.push(`Menús: ${st.menubar}`)
-  if (st.focused) out.push(`Foco: ${st.focused}`)
-  if (st.locked) {
-    // Old helpers can return an empty or cyclic AX tree while locked. It cannot ground an action.
-    return `${out[0]}\n${LOCKED_MAC}`
-  }
-  if (st.unchanged && opts.acted)
-    out.push('Sin cambios visibles todavía (miré dos veces). No repitas la acción a ciegas: muchas apps tardan; vuelve a mirar con mac_ui y, si de verdad no pasó nada, prueba otro camino (otro elemento, foreground: true o un menú).')
-  else if (st.unchanged) out.push('Sin cambios desde la última lectura.')
-  else if (st.diff) out.push(`Cambios desde la última lectura (+ nuevo, ~ cambió, - ya no está):\n${st.diff}`)
-  else if (st.text) {
-    // Compute visibility here. Titles and page text can themselves contain
-    // "Interfaz:" or something that looks like a control.
-    const header = 'Interfaz:\n'
-    if (opts.outline && typeof st.text === 'string') {
-      const space = limit - out.join('\n').length - 1 - header.length
-      const end = st.text.length <= space ? st.text.length : Math.max(0, st.text.lastIndexOf('\n', space))
-      opts.outline(st.text.slice(0, end))
-    }
-    out.push(header + st.text)
-  }
-  if (st.truncated) out.push('(Recortado: lee otra ventana o con más profundidad si falta algo.)')
-  if (st.vault) out.push(`(Es un gestor de contraseñas de tu persona, ${st.vault}: lo que puede ser un secreto va oculto y no se captura. Se usa leyendo en texto.)`)
-  if (st.noPicture) out.push(`Sin captura: ${NO_PICTURE[st.noPicture as NoPicture]}`)
-  if (st.warning) out.push(`Aviso: ${/no window open/i.test(String(st.warning)) ? 'la app no tiene ninguna ventana abierta (minimizada, en otro Escritorio o aún abriéndose): espera un momento y vuelve a mirar, o tráela al frente con mac_open_app (al_frente: true).' : st.warning}`)
-  return truncate(out.join('\n'), limit)
+    head.push(`Ventanas: ${truncate(st.windows.map((w: any) => `${w.index}: «${w.title ?? ''}»${w.current ? ' (esta)' : ''}`).join(' | '), 1500)} — lee otra con window: N`)
+  if (st.menubar) head.push(`Menús: ${truncate(String(st.menubar), 1500)}`)
+  if (st.focused) head.push(`Foco: ${st.focused}`)
+  if (st.truncated || st.away) foot.push('(Recortado: lo que falte, búscalo con find.)')
+  if (st.vault) foot.push(`(Es un gestor de contraseñas de tu persona, ${st.vault}: lo que puede ser un secreto va oculto y no se captura. Se usa leyendo en texto.)`)
+  if (st.noPicture) foot.push(`Sin captura: ${NO_PICTURE[st.noPicture as NoPicture]}`)
+  if (st.warning) foot.push(`Aviso: ${/no window open/i.test(String(st.warning)) ? 'la app no tiene ninguna ventana abierta (minimizada, en otro Escritorio o aún abriéndose): espera un momento y vuelve a mirar, o tráela al frente con mac_open_app (al_frente: true).' : st.warning}`)
+  return { head, foot }
+}
+
+export function stateText(st: any, opts: { acted?: boolean } = {}): string {
+  if (!st) return ''
+  const { head, foot } = aroundOutline(st)
+  // Old helpers can return an empty or cyclic AX tree while locked. It cannot ground an action.
+  if (st.locked) return `${head[0]}\n${LOCKED_MAC}`
+  const body = st.unchanged && opts.acted
+    ? 'Sin cambios visibles todavía (miré dos veces). No repitas la acción a ciegas: muchas apps tardan; vuelve a mirar con mac_ui y, si de verdad no pasó nada, prueba otro camino (otro elemento, foreground: true o un menú).'
+    : st.unchanged ? 'Sin cambios desde la última lectura.'
+    : st.diff ? `Cambios desde la última lectura (+ nuevo, ~ cambió, - ya no está):\n${st.diff}`
+    : st.text ? OUTLINE + st.text : undefined
+  return truncate([...head, ...(body ? [body] : []), ...foot].join('\n'), READING_LIMIT)
+}
+
+/**
+ * A window as this conversation hears it: what changed since it last heard of it, or all of it (`whole`). `outline`:
+ * the rows it is told, as they are told. What it hears is kept (mac-readings.ts), so nothing is left out of the text
+ * without saying so: the helper sends the rows that fit, and what is said around them, or hidden in them, may be long.
+ */
+function told(ctx: ToolContext, st: any, opts: { asked?: string; whole?: boolean; acted?: boolean } = {}): { text: string; outline: string } {
+  if (typeof st?.text !== 'string' || st.locked) return { text: stateText(st, opts), outline: '' }
+  let outline = withoutCodesPut(ctx.conversationId, cofreless(ctx.conversationId, st.text), HIDDEN)
+  const { head, foot } = aroundOutline({ ...st, truncated: true })
+  const room = READING_LIMIT - [...head, OUTLINE, ...foot].join('\n').length
+  const cut = outline.length > room
+  if (cut) outline = outline.slice(0, Math.max(0, outline.lastIndexOf('\n', room)))
+  const heard = hear(ctx.conversationId, st, opts.asked, outline, opts.whole)
+  return { text: stateText({ ...st, truncated: st.truncated || cut, text: undefined, ...heard }, opts), outline }
 }
 
 const ROUTE: Record<string, string> = {
@@ -1853,12 +1767,12 @@ function shotNote(info: any, guide = false): string {
 }
 
 /** Reads a screenshot the helper wrote, and forgets the file. */
-function takeImage(info: any): { mime: string; data: string } | undefined {
+async function takeImage(info: any): Promise<{ mime: string; data: string } | undefined> {
   if (!info?.path || !existsSync(info.path)) return undefined
   try {
-    return { mime: 'image/png', data: readFileSync(info.path).toString('base64') }
+    return { mime: 'image/png', data: (await readFile(info.path)).toString('base64') }
   } finally {
-    rmSync(info.path, { force: true })
+    dropImage(info)
   }
 }
 
@@ -1871,8 +1785,12 @@ export interface Step {
   element?: number
   x?: number
   y?: number
-  /** Set by Faro, never by the model: the window x/y were read from, where it was (toScreen). */
-  pictured?: { id: number; x: number; y: number }
+  /** Set by Faro, never by the model: the window x/y were read from, as it was (toScreen). */
+  pictured?: Pictured
+  /** Set by Faro, never by the model: what the control said when it was read, or judged at x/y (withMarks, judge). */
+  mark?: string
+  /** Set by Faro: an earlier step of the batch used this element already (withMarks). */
+  again?: boolean
   from_x?: number
   from_y?: number
   to_x?: number
@@ -1922,6 +1840,8 @@ export function prepareStep(ctx: ToolContext, app: string | undefined, raw: Step
   delete s.secret
   delete s.pageOrigin
   delete s.pictured
+  delete s.mark
+  delete s.again
   if (!STEP_ACTIONS.includes(s.action)) throw new ToolError(`Paso desconocido «${raw.action}». Usa: ${STEP_ACTIONS.join(', ')}.`)
   if (s.action === 'secondary') nameAction(s)
   // One text per step, the one the helper writes (set_value: its value; the others: their text), and a text it is: a
@@ -1962,6 +1882,8 @@ interface Described {
   placeholder?: string
   secure?: boolean
   line?: string
+  /** Of what is at a point: the mark its press carries (native/macctl ControlMark). */
+  mark?: string
   /** The element's actions as the helper reads them out: «Press» for AXPress, an app's own action by its name. */
   actions?: string[]
   /** The app is one of her real browsers (the helper's list: native/macctl MacCtlCore/WebPage.swift). */
@@ -1976,19 +1898,7 @@ interface Described {
   pages?: string[]
 }
 
-// ── Safe AX element relocation & pre-write focus identity ──
-
-export interface AxIdentity {
-  appKey: string
-  window?: string
-  windowId?: number
-  role: string
-  subrole?: string
-  title?: string
-  label?: string
-  identifier?: string
-  secure?: boolean
-}
+// ── What an element is ──
 
 export interface ParsedAxNode {
   id: number
@@ -2006,7 +1916,7 @@ const canonRole = (r: string | undefined): string => {
   return s.startsWith('AX') ? s.slice(2) : s
 }
 
-/** Parses `StateText.line` (full tree or diff) into structured AX nodes for strict, exact-match relocation. */
+/** The elements of an outline (native/macctl StateText.line), or of what changed in one. */
 export function parseStateLines(text: string): ParsedAxNode[] {
   const out: ParsedAxNode[] = []
   for (const rawLine of String(text ?? '').split('\n')) {
@@ -2030,120 +1940,8 @@ export function parseStateLines(text: string): ParsedAxNode[] {
   return out
 }
 
-/** Conversation + app → last observed AX element fingerprints (by numeric ID). */
-const axMemory = new Map<string, Map<number, AxIdentity>>()
-/** Last helper numbering generation observed for `axMemory`; changes wipe stale pre-restart entries. */
-let axNumbering = 0
-/** Judged element snapshot for mac_click / mac_set_text (bound to the call args object). */
+/** What the companion's step was judged on (by the call's arguments): it is looked at again before it runs. */
 const judgedElement = new WeakMap<object, Described>()
-
-function axBucket(conversationId: string, appKey: string): Map<number, AxIdentity> {
-  const key = `${conversationId}|${appKey.toLowerCase()}`
-  let bucket = axMemory.get(key)
-  if (!bucket) {
-    bucket = new Map()
-    axMemory.set(key, bucket)
-    if (axMemory.size > 400) axMemory.delete(axMemory.keys().next().value!)
-  }
-  return bucket
-}
-
-function appKeyOf(app: { name?: string; bundleId?: string | null } | undefined, fallback?: string): string {
-  return String(app?.bundleId || app?.name || fallback || '').trim()
-}
-
-function rememberAxState(ctx: ToolContext, st: any, fallbackApp?: string) {
-  if (!st || typeof st !== 'object') return
-  const appKey = appKeyOf(st.app, fallbackApp)
-  if (!appKey) return
-  const text = typeof st.text === 'string' ? st.text : typeof st.diff === 'string' ? st.diff : ''
-  if (!text) return
-  const nodes = parseStateLines(text)
-  const bucket = axBucket(ctx.conversationId, appKey)
-  const win = typeof st.window === 'string' ? st.window : undefined
-  const winId = typeof st.windowId === 'number' ? st.windowId : undefined
-  for (const n of nodes) {
-    if (n.removed) continue
-    bucket.set(n.id, {
-      appKey,
-      window: win,
-      windowId: winId,
-      role: n.role,
-      subrole: n.subrole,
-      title: n.title,
-      label: n.label,
-      identifier: n.identifier,
-      secure: n.secure,
-    })
-  }
-  if (bucket.size > 4000) {
-    for (const k of [...bucket.keys()].slice(0, bucket.size - 2000)) bucket.delete(k)
-  }
-}
-
-function rememberAxDescribed(ctx: ToolContext, d: Described | undefined, elementId: number | undefined, fallbackApp?: string) {
-  if (!d || elementId === undefined || !d.role) return
-  const appKey = appKeyOf(d.app, fallbackApp)
-  if (!appKey) return
-  const bucket = axBucket(ctx.conversationId, appKey)
-  const prev = bucket.get(elementId)
-  bucket.set(elementId, {
-    appKey,
-    window: d.window ?? prev?.window,
-    windowId: d.windowId ?? prev?.windowId,
-    role: canonRole(d.role),
-    subrole: d.subrole ? canonRole(d.subrole) : prev?.subrole,
-    title: d.title ?? prev?.title,
-    label: d.label ?? prev?.label,
-    identifier: d.identifier ?? prev?.identifier,
-    secure: d.secure ?? prev?.secure,
-  })
-}
-
-function lookupAxIdentity(ctx: ToolContext, appKeys: (string | undefined)[], elementId: number): AxIdentity | undefined {
-  for (const k of appKeys) {
-    if (!k) continue
-    const hit = axMemory.get(`${ctx.conversationId}|${k.toLowerCase()}`)?.get(elementId)
-    if (hit) return hit
-  }
-  return undefined
-}
-
-/**
- * Relocates an expired AX element ONLY when there is a single unambiguous exact match
- * in the exact same app and window (same role/subrole + exact title, label and identifier).
- * Never relocates secure/password fields or nameless controls, and fails closed if window identity is missing.
- */
-export function findUniqueAxRelocation(
-  wanted: AxIdentity,
-  candidates: ParsedAxNode[],
-  currentAppKey: string,
-  currentWindow: { window?: string; windowId?: number },
-): { status: 'unique'; id: number } | { status: 'ambiguous'; count: number } | { status: 'none' } {
-  if (wanted.secure) return { status: 'none' }
-  if (!wanted.appKey || !currentAppKey || currentAppKey.toLowerCase() !== wanted.appKey.toLowerCase()) return { status: 'none' }
-  if (!sameWindowIdentity({ window: wanted.window, windowId: wanted.windowId }, currentWindow)) return { status: 'none' }
-  const hasTrait = !!(wanted.title || wanted.label || wanted.identifier)
-  if (!hasTrait || !wanted.role) return { status: 'none' }
-  const wantRole = canonRole(wanted.role)
-  const wantSub = wanted.subrole ? canonRole(wanted.subrole) : undefined
-  const wantTitle = wanted.title ?? ''
-  const wantLabel = wanted.label ?? ''
-  const wantId = wanted.identifier ?? ''
-  const matches = candidates.filter((c) => {
-    if (c.removed || c.secure) return false
-    if (canonRole(c.role) !== wantRole) return false
-    const cSub = c.subrole ? canonRole(c.subrole) : undefined
-    if ((wantSub || cSub) && wantSub !== cSub) return false
-    if ((c.title ?? '') !== wantTitle) return false
-    if ((c.label ?? '') !== wantLabel) return false
-    if ((c.identifier ?? '') !== wantId) return false
-    return true
-  })
-  if (matches.length === 1) return { status: 'unique', id: matches[0]!.id }
-  if (matches.length > 1) return { status: 'ambiguous', count: matches.length }
-  return { status: 'none' }
-}
 
 /** Fail-closed window identity check: both sides must report matching windowId (when present on either) or matching non-empty window title. */
 function sameWindowIdentity(before: Pick<Described, 'window' | 'windowId'>, live: Pick<Described, 'window' | 'windowId'>): boolean {
@@ -2213,7 +2011,7 @@ function channelText(ctx: ToolContext, text: unknown): boolean {
  */
 async function assertNoMoney(ctx: ToolContext, app: string | undefined, effect: unknown, code?: unknown) {
   if (isMoneyCode(ctx.conversationId, code) || effect === 'pagar') throw new ToolError(CODE_REFUSED.payment('mac_handoff'))
-  const st = await reading<{ window?: string; text?: string }>(ctx, 'state', { ...(app ? { app } : {}), full: true, quiet: true }, 40_000)
+  const st = await reading<{ window?: string; text?: string }>(ctx, 'state', { ...(app ? { app } : {}) }, 40_000)
   if (showsMoney(`${st?.window ?? ''}\n${st?.text ?? ''}`)) throw new ToolError(CODE_REFUSED.payment('mac_handoff'))
 }
 
@@ -2339,11 +2137,17 @@ function nameAction(s: Step) {
 export async function judge(ctx: ToolContext, tool: string, appIn: string | undefined, steps: Step[], declared: { efecto?: unknown; para_que?: unknown } = {}): Promise<Action> {
   checkApp(appIn)
   const appArg = appIn || (declared && typeof declared === 'object' ? judgedApp.get(declared) : undefined)
-  const base = await reading<Described>(ctx, 'describe', appArg ? { app: appArg } : {}, 10_000).catch((e) => {
-    // A protected app, or no permission: nothing to ask the person about, it would not run.
-    if (e instanceof MacToolError && (e.code === 'denied' || PERMISSION_CODES.has(e.code))) throw e
+  // The app and what each step is on, in one look. What cannot be looked at is judged by what the agent says of it.
+  type Judged = Described & { steps?: (Described | null)[] }
+  const base = await reading<Judged>(ctx, 'describe', {
+    ...(appArg ? { app: appArg } : {}),
+    steps: steps.map(({ action, element, x, y, pictured }) => ({ action, element, x, y, pictured })),
+  }, 10_000).catch((e) => {
+    // Nothing to ask the person about, it would not run: a protected app, no permission, an app that does not answer,
+    // a control that is another by now, or of a helper that is gone.
+    if (e instanceof MacToolError && ['denied', 'app_not_responding', 'ref_changed', 'ref_not_found', ...PERMISSION_CODES].includes(e.code)) throw e
     if (e instanceof ToolError && /protegida/i.test(e.message)) throw e
-    return {} as Described
+    return {} as Judged
   })
   // A step is judged and run on the same app: without `app`, the one in front now, by its bundle id. If that
   // cannot be told, it is not guessed at run time.
@@ -2379,15 +2183,9 @@ export async function judge(ctx: ToolContext, tool: string, appIn: string | unde
         )
       }
     }
-    let d: Described | undefined
-    if (s.element !== undefined || (s.x !== undefined && s.y !== undefined)) {
-      d = await reading<Described>(ctx, 'describe', { ...(appArg ? { app: appArg } : {}), element: s.element, x: s.x, y: s.y }, 10_000).catch(() => undefined)
-      if (d && s.element !== undefined) rememberAxDescribed(ctx, d, s.element, appKey)
-      if (d && steps.length === 1 && declared && typeof declared === 'object') {
-        // A second description after approval must not overwrite the original coordinate target.
-        if (isCompanion(ctx.conversationId) ? !judgedElement.has(declared) : s.element !== undefined) judgedElement.set(declared, d)
-      }
-    }
+    const d = base.steps?.[stepIndex] ?? undefined
+    // A second description after approval must not overwrite the original coordinate target.
+    if (d && steps.length === 1 && isCompanion(ctx.conversationId) && !judgedElement.has(declared)) judgedElement.set(declared, d)
     const { label, line } = saidOf(ctx, d)
     const offered = Array.isArray(d?.actions) ? d.actions.filter((x) => typeof x === 'string') : undefined
     if (s.action === 'click' || isPressingSecondary(s)) {
@@ -2399,6 +2197,7 @@ export async function judge(ctx: ToolContext, tool: string, appIn: string | unde
         ...(d?.subrole ? { subrole: d.subrole } : {}),
         ...(d?.webContent ? { webContent: true } : {}),
         ...(offered ? { actions: offered } : {}),
+        ...(d?.mark ? { mark: d.mark } : {}),
         action: s.action,
         stepIndex,
       })
@@ -2530,15 +2329,17 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
   // Without `app`, the app the step was judged on (and approved for), not whatever is in front now.
   const target = app || ctx.action?.app
   const prepared: Step[] = []
-  for (const s of steps) {
+  for (const [i, s] of steps.entries()) {
     const p = prepareStep(ctx, app, s)
+    const judged = ctx.action?.macTargets?.find((t) => t.stepIndex === i)
+    if (judged?.mark) p.mark = judged.mark
     if (typesText(p) && (opts.secret || (auto && personGave(ctx, p.text ?? p.value)) || (await codeStep(ctx, target, p)))) p.secret = true
     if (opts.pageOrigin && (p.secret || opts.code)) p.pageOrigin = opts.pageOrigin
+    p.again = p.element !== undefined && prepared.some((before) => before.element === p.element)
     prepared.push(p)
   }
   const wantShot = !!opts.screenshot
   const path = wantShot ? shotPath() : undefined
-  const said: { waited?: string } = {}
   // What these steps type is the agent's own, kept joined to what it typed just before (and checked again now, with
   // what that is by now: a step approved a while ago). Cofre passwords and 2FA codes are never kept as agent-typed.
   if (!opts.secret && !opts.code) assertStepsNotMasked(ctx, prepared)
@@ -2559,7 +2360,7 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
   )
   const verifyLiveStep = async (s: Step, requireSelection: boolean) => {
     if (s.element === undefined && (s.x === undefined || s.y === undefined)) return
-    const live = await reading<Described>(ctx, 'describe', { ...(target ? { app: target } : {}), element: s.element, x: s.x, y: s.y }, 10_000).catch(() => undefined)
+    const live = await reading<Described>(ctx, 'describe', { ...(target ? { app: target } : {}), element: s.element, x: s.x, y: s.y, pictured: s.pictured }, 10_000).catch(() => undefined)
     if (requireSelection && (!live || !isMacSelectionControl(live))) {
       throw new ToolError('El control cambió antes de pulsarlo (ya no es una casilla de selección): vuelve a mirar la app antes de continuar.')
     }
@@ -2577,19 +2378,21 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
       throw new ToolError('El control cambió antes de pulsarlo y ahora parece un pago: vuelve a mirar la app para pedir permiso.')
     }
   }
-  const runBatch = async (batch: Step[], wantState: boolean, batchShot: boolean) =>
+  // `then`: the step that goes next in a call of its own, for the helper to say if something opened that takes it.
+  const runBatch = async (batch: Step[], wantState: boolean, batchShot: boolean, then?: Step) =>
     acting<any>(
       ctx,
       'act',
       {
         ...(target ? { app: target } : {}),
         steps: batch,
+        ...(then ? { then } : {}),
         foreground: !!opts.foreground,
         state: wantState,
+        room: OUTLINE_ROOM,
         ...(batchShot ? { screenshot: true, out: path } : {}),
       },
       Math.min(300_000, 45_000 + chars * 40 + waits),
-      said,
       opts.beforeCodeWrite,
     )
   let r: any
@@ -2610,7 +2413,7 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
       if (guardedIndices.has(i)) await verifyLiveStep(s, true)
       else if (i > 0 && (s.action === 'click' || isPressingSecondary(s))) await verifyLiveStep(s, false)
       const isLast = i === prepared.length - 1
-      const part = await runBatch([s], isLast ? opts.state !== false : false, wantShot && isLast).catch((e) => {
+      const part = await runBatch([s], isLast ? opts.state !== false : false, wantShot && isLast, prepared[i + 1]).catch((e) => {
         note(completed + (e instanceof MacToolError && e.step ? e.step : 0))
         if (e instanceof MacToolError && e.code === 'secret_interrupted') onlySheTypes(ctx.conversationId)
         throw e
@@ -2620,7 +2423,7 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
       if (Array.isArray(part?.pages)) allPages.push(...part.pages)
       if (Array.isArray(part?.state?.pages)) allPages.push(...part.state.pages)
       completed++
-      if (part?.observationError || part?.observationRequired || part?.ok === false || part?.state?.locked === true) {
+      if (part?.observationError || part?.stopped || part?.state?.locked === true) {
         if (!isLast) r = { ...part, remainingSteps: prepared.length - completed }
         break
       }
@@ -2640,29 +2443,33 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
     dropImage(state.screenshot)
     delete state.screenshot
   }
-  rememberAxState(ctx, state, target)
   noteChannelCodes(ctx, state)
   const did: any[] = onVault(pages) ? (r?.steps ?? []).map((s: any) => (typeof s?.element === 'string' ? { ...s, element: hideVaultLines(s.element, ctx.conversationId) } : s)) : (r?.steps ?? [])
   const images: { mime: string; data: string }[] = []
   const lockedObservation = r?.observationError?.code === 'screen_locked' || state?.locked === true
   if (state?.screenshot && !lockedObservation && !r?.observationError) {
     rememberShot(ctx, app, { ...state.screenshot, bundleId: state.app?.bundleId, name: state.app?.name })
-    const img = takeImage(state.screenshot)
+    const img = await takeImage(state.screenshot)
     if (img) images.push(img)
   } else dropImage(state?.screenshot)
+  const left = Number(r?.remainingSteps) > 0 ? ` Quedan ${r.remainingSteps} pasos SIN ejecutar.` : ''
   const outcome = lockedObservation
-    ? `La entrada ya se envió; la Mac se bloqueó antes de comprobar su resultado. ${Number(r?.remainingSteps) > 0 ? `Quedan ${r.remainingSteps} pasos SIN ejecutar. ` : ''}Conserva los pasos ejecutados y no los repitas automáticamente. ${LOCKED_MAC}`
+    ? `La entrada ya se envió; la Mac se bloqueó antes de comprobar su resultado.${left} Conserva los pasos ejecutados y no los repitas automáticamente. ${LOCKED_MAC}`
     : r?.observationError
-    ? `Entrada enviada, pero no pude comprobar su resultado. ${Number(r?.remainingSteps) > 0 ? `Quedan ${r.remainingSteps} pasos SIN ejecutar. ` : ''}Conserva los pasos registrados y vuelve a observar antes de decidir cómo seguir. No repitas automáticamente el último paso.`
-    : r?.observationRequired || r?.ok === false
-    ? `Entrada enviada; verifica el estado mostrado antes de continuar. ${Number(r?.remainingSteps) > 0 ? `Quedan ${r.remainingSteps} pasos SIN ejecutar. ` : ''}No repitas automáticamente el último paso: su efecto aún no está confirmado.`
+    ? `Entrada enviada, pero no pude comprobar su resultado.${left} Conserva los pasos registrados y vuelve a observar antes de decidir cómo seguir. No repitas automáticamente el último paso.`
+    : r?.stopped === 'opened'
+    ? `Hecho hasta el paso ${did.length}: se abrió algo con lo que el siguiente no contaba.${left}`
+    : r?.stopped === 'missed'
+    ? `Hecho hasta el paso ${did.length}, que no quedó como se pedía.${left}`
     : 'Hecho:'
   // The input was already delivered. A missing or incomplete observation must
   // never turn this into a failed action, or authorize a blind retry.
-  const next = state && r?.ok === true && !r.observationRequired && !r.observationError &&
-    !r.remainingSteps && !opts.secret && !opts.code && ctx.action?.category !== 'payments'
+  const now = state && told(ctx, state, { asked: target, whole: isCompanion(ctx.conversationId), acted: true }).text
+  const next = state && r?.ok === true && !r.stopped && !r.observationError &&
+    !opts.secret && !opts.code && ctx.action?.category !== 'payments'
     ? ctx.companionTarget?.followup?.(state) : undefined
-  const content = `${said.waited ?? ''}${outcome}\n${stepsText(did)}${state ? `\n\n${next ?? stateText(state, { acted: true })}` : ''}${images.length ? `\n\n${shotNote(state.screenshot)}` : ''}`
+  const others = alongside(ctx, appIn(r))
+  const content = `${outcome}\n${stepsText(did)}${others && `\n${others}`}${now ? `\n\n${next ?? now}` : ''}${images.length ? `\n\n${shotNote(state.screenshot)}` : ''}`
   return { content, images: images.length ? images : undefined, tainted: true }
 }
 
@@ -2699,14 +2506,14 @@ const macOpen = defineTool<{ app: string; al_frente?: boolean }>({
       : { tool: 'mac_open_app', category: 'mac', tier: 1, title, details: {}, app: a.app }
   },
   async run(a, ctx) {
-    const said: { waited?: string } = {}
-    const r = await acting<any>(ctx, 'open', { app: a.app, ...(a.al_frente ? { activate: true } : {}) }, undefined, said)
+    const r = await acting<any>(ctx, 'open', { app: a.app, ...(a.al_frente ? { activate: true } : {}) })
     const name = r?.name ?? a.app
     const where = a.al_frente ? (r?.active === false ? `, pero no pude traerla al frente${r?.locked ? ' (la pantalla está bloqueada)' : ''}` : ' y al frente') : ' en segundo plano'
     const what = `${r?.launched ? 'abierta' : 'ya estaba abierta'}${where}`
     // Opening needs no permission; reading and pressing inside it do.
     const limits = r?.accessibility === false ? ` Puedo abrirla, pero sin el permiso de Accesibilidad no puedo leerla ni pulsar en ella: ${a.al_frente ? 'tu persona ya la tiene delante; ' : ''}para lo demás usa la conexión de la app o el navegador.` : ''
-    return { content: `${said.waited ?? ''}${name} ${what}.${limits}`, ...(r?.name && !r.locked ? { progressObserved: 'open-app' as const } : {}) }
+    const others = alongside(ctx, r)
+    return { content: `${name} ${what}.${limits}${others && `\n${others}`}`, ...(r?.name && !r.locked ? { progressObserved: 'open-app' as const } : {}) }
   },
 })
 
@@ -2728,13 +2535,13 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
   if (query?.wait && a.screenshot) throw new ToolError('Usa find y wait_ms sin captura.')
   const path = a.screenshot ? shotPath() : undefined
   const frontOnly = isCompanion(ctx.conversationId)
-  // Do not let a filtered read become the baseline of a subsequent unfiltered diff.
   // A repeated read stays in the same window, without another image or another model turn.
   const deadline = Date.now() + (query?.wait ?? 0)
   let anchor: { pid: number; id: number; title?: string; pages: string } | undefined
   let match: ReturnType<typeof findOnScreen> | undefined
   let completeTree: string | undefined
   let st: any
+  let search = false
   for (let attempt = 0; ; attempt++) {
     ctx.signal?.throwIfAborted()
     if (anchor && ctx.waitsBehind?.() === 'her') throw frontChanged()
@@ -2742,8 +2549,7 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
       ...(frontOnly ? { frontOnly, ...(anchor && { frontPid: anchor.pid }) } : {
         ...(anchor ? { app: String(anchor.pid) } : a.app ? { app: a.app } : {}), ...(a.window !== undefined ? { window: a.window } : {}),
       }),
-      ...(query && { excerpt: true, max: 900, ...(query.wait && { budget: 2 }) }),
-      full: !!a.full || !!query, ...(path ? { screenshot: true, out: path } : {}),
+      ...(query ? { max: 900, ...(query.wait && { budget: 2 }), ...(search && { search }) } : { room: OUTLINE_ROOM }), ...(path ? { screenshot: true, out: path } : {}),
     }, 40_000))
     if (!query || !st) break
     ctx.signal.throwIfAborted()
@@ -2757,6 +2563,11 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
     // stays inside this turn solely to confirm that an action changed the view.
     completeTree = frontOnly && !st.truncated ? masked : undefined
     match = findOnScreen(masked, query.terms)
+    // The rows of a long list that are out of view cost the app a moment each: only for what is not in view.
+    if (!match.found && st.away && !search && !query.wait && !frontOnly) {
+      search = true
+      continue
+    }
     if (match.found || !query.wait || attempt >= 10 || !Number.isInteger(now.pid) || !(now.pid > 0) ||
         !Number.isInteger(now.id) || !(now.id > 0) || Date.now() >= deadline) break
     anchor = now
@@ -2771,21 +2582,24 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
       delete st.screenshot
     }
   }
-  if (match) st = { ...st, text: match.text, diff: undefined, unchanged: false }
-  rememberAxState(ctx, st, a.app)
   if (!match) noteChannelCodes(ctx, st)
   const images: { mime: string; data: string }[] = []
   if (st?.screenshot && !st.locked) {
     rememberShot(ctx, a.app, { ...st.screenshot, bundleId: st.app?.bundleId, name: st.app?.name })
-    const img = takeImage(st.screenshot)
+    const img = await takeImage(st.screenshot)
     if (img) images.push(img)
   } else dropImage(st?.screenshot)
   // An app's interface shows what others wrote (mail, messages, web pages): untrusted content.
-  const observed = st && !st.locked && !st.vault && !st.warning && !!(st.text || st.diff || st.unchanged)
-  let delivered = ''
-  const readingText = stateText(st, frontOnly ? { outline: rows => { delivered = rows } } : {})
+  const observed = st && !st.locked && !st.vault && !st.warning && !!st.text
+  if (match) {
+    if (st.away) match.summary += ` Sin mirar: ${st.away} filas fuera de la vista.`
+    st = { ...st, text: match.text, away: undefined }
+    hearRows(ctx.conversationId, st, a.app, match.text)
+  }
+  const { text: readingText, outline: delivered } = match ? { text: stateText(st), outline: match.text } : told(ctx, st, { asked: a.app, whole: a.full || frontOnly })
+  const others = alongside(ctx, st?.app)
   const result = {
-    content: `${readingText}${match ? '\n' + match.summary : ''}${images.length ? `\n\n${shotNote(st.screenshot, guide)}` : ''}`,
+    content: `${readingText}${match ? '\n' + match.summary : ''}${others && `\n${others}`}${images.length ? `\n\n${shotNote(st.screenshot, guide)}` : ''}`,
     images: images.length ? images : undefined,
     tainted: true,
     ...(observed ? { progressObserved: 'inspect-screen' as const } : {}),
@@ -2794,13 +2608,13 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
 }
 
 /**
- * An app's front window, pictured (even when covered) under the rules every picture of the Mac has: none of a
- * password manager's page nor of a window that holds what the Cofre or she wrote (said as a refusal), none while
- * the Mac is locked (`st` says so, without a picture).
+ * An app's front window, or `windowId` while it is open, pictured (even when covered) under the rules every picture of
+ * the Mac has: none of a password manager's page nor of a window that holds what the Cofre or she wrote (said as a
+ * refusal), none while the Mac is locked (`st` says so, without a picture).
  */
-async function windowShot(ctx: ToolContext, app: string): Promise<{ st: any; image?: { mime: string; data: string } }> {
+async function windowShot(ctx: ToolContext, app: string, windowId?: number): Promise<{ st: any; image?: { mime: string; data: string } }> {
   const out = shotPath()
-  const read = await reading<any>(ctx, 'state', { app, screenshot: true, out, max: 60, quiet: true }, 40_000).catch(async (e) => {
+  const read = await reading<any>(ctx, 'state', { app, ...(windowId && { windowId }), screenshot: true, out, max: 60 }, 40_000).catch(async (e) => {
     // Without Accessibility the window can still be captured (Screen Recording alone): the app's front window.
     if (!(e instanceof MacToolError) || e.code !== 'no_accessibility') throw e
     const info = await reading<any>(ctx, 'screenshot', { out, app, 'max-width': 1440 }, 40_000)
@@ -2822,13 +2636,13 @@ async function windowShot(ctx: ToolContext, app: string): Promise<{ st: any; ima
     const words = await codesRead(ctx, NOTIFICATION_CENTER).catch(() => undefined)
     if (words !== TOO_SLOW) noteChannelCodes(ctx, words)
   } else if (herChannel(st)) {
-    noteChannelCodes(ctx, await reading<any>(ctx, 'state', { app, full: true, quiet: true }, 40_000).catch((e) => {
+    noteChannelCodes(ctx, await reading<any>(ctx, 'state', { app, ...(windowId && { windowId }) }, 40_000).catch((e) => {
       dropImage(st.screenshot)
       throw e
     }))
   }
   rememberShot(ctx, app, { ...st.screenshot, bundleId: st.app?.bundleId, name: st.app?.name })
-  return { st, image: takeImage(st.screenshot) }
+  return { st, image: await takeImage(st.screenshot) }
 }
 
 /**
@@ -2839,7 +2653,7 @@ export async function windowPicture(ctx: ToolContext): Promise<{ mime: string; d
   const app = lastApps.get(ctx.conversationId)
   if (!app) throw new ToolError('No has usado ninguna app de la Mac en esta conversación.')
   try {
-    const { st, image } = await windowShot(ctx, app)
+    const { st, image } = await windowShot(ctx, app, nativeViewState(ctx.app).targets.get(ctx.conversationId)?.windowId)
     if (!image) throw new ToolError(st?.locked ? 'La sesión de la Mac está bloqueada: ahora no hay nada que capturar.' : 'La app no tiene ninguna ventana que se pueda capturar ahora.')
     return typeof st.app?.name === 'string' && st.app.name ? { ...image, app: st.app.name } : image
   } catch (e) {
@@ -2850,15 +2664,15 @@ export async function windowPicture(ctx: ToolContext): Promise<{ mime: string; d
 }
 
 /**
- * What one read for codes may take on a picture of the whole screen: past it the picture goes without (a banner's words
- * are not worth a slow capture). The helper's own limit for the call is only for a read that never comes back.
+ * What reading for codes may take on a picture of the whole screen: past it the picture goes without (a banner's words
+ * are not worth a slow capture). The helper's own limit for each call is only for a read that never comes back.
  */
 const SCREEN_CODES_MS = 2500
 const SCREEN_CODES_HELPER_MS = 10_000
 const TOO_SLOW = Symbol('too slow')
 
-/** A read given up on after `ms` (SCREEN_CODES_MS, for codes): it goes on in the helper and nobody waits for it. */
-function capped<T>(read: Promise<T>, ms = SCREEN_CODES_MS): Promise<T | typeof TOO_SLOW> {
+/** A read given up on after `ms`: it goes on in the helper and nobody waits for it. */
+function capped<T>(read: Promise<T>, ms: number): Promise<T | typeof TOO_SLOW> {
   read.catch(() => {})
   let timer: NodeJS.Timeout
   const late = new Promise<typeof TOO_SLOW>((resolve) => (timer = setTimeout(() => resolve(TOO_SLOW), ms)))
@@ -2869,23 +2683,25 @@ function capped<T>(read: Promise<T>, ms = SCREEN_CODES_MS): Promise<T | typeof T
  * An app's words, read for her codes and nothing else (capped): the helper stops its own crawl at the same budget, as
  * it runs one request at a time and the model's next step on the Mac would wait behind it.
  */
-const codesRead = (ctx: ToolContext, app: string) =>
-  capped(reading<any>(ctx, 'state', { app, full: true, quiet: true, passive: true, budget: SCREEN_CODES_MS / 1000 }, SCREEN_CODES_HELPER_MS))
+const codesRead = (ctx: ToolContext, app: string, ms = SCREEN_CODES_MS) =>
+  capped(reading<any>(ctx, 'state', { app, passive: true, budget: ms / 1000 }, SCREEN_CODES_HELPER_MS), ms)
 
 /**
  * A picture of the whole screen shows what her channels show on it: a banner of Centro de notificaciones, a window of
  * Mensajes, WhatsApp or Telegram. Their words are read for codes as a picture of one of those windows does, and kept
  * for this conversation (her-codes.ts). Only those apps are read, and a message app only if a window of it is on
- * screen; a read that takes more than SCREEN_CODES_MS ends the reading, and none stops the picture.
+ * screen; all of it takes SCREEN_CODES_MS at most, and none of it stops the picture.
  */
 async function noteScreenCodes(ctx: ToolContext): Promise<void> {
+  const until = Date.now() + SCREEN_CODES_MS
+  const left = () => Math.max(0, until - Date.now())
   try {
     const bundles = [NOTIFICATION_CENTER]
-    const onScreen = await capped(reading<any>(ctx, 'windows', { passive: true }, SCREEN_CODES_HELPER_MS)).catch(() => undefined)
+    const onScreen = await capped(reading<any>(ctx, 'windows', { passive: true }, SCREEN_CODES_HELPER_MS), left()).catch(() => undefined)
     if (onScreen === TOO_SLOW) return
     for (const w of Array.isArray(onScreen?.windows) ? onScreen.windows : []) if (MESSAGE_APPS.has(w?.bundleId) && !bundles.includes(w.bundleId)) bundles.push(w.bundleId)
     for (const app of bundles) {
-      const st = await codesRead(ctx, app).catch(() => undefined)
+      const st = await codesRead(ctx, app, left()).catch(() => undefined)
       if (st === TOO_SLOW) return
       noteChannelCodes(ctx, st)
     }
@@ -2894,11 +2710,11 @@ async function noteScreenCodes(ctx: ToolContext): Promise<void> {
   }
 }
 
-const macScreenshot = defineTool<{ app?: string }>({
+const macScreenshot = defineTool<{ app?: string; display?: number }>({
   name: 'mac_screenshot',
   group: 'mac',
   description: 'Captura la ventana de una app (aunque esté tapada) o, sin app, la pantalla, cuando mac_ui no basta; sus x/y en píxeles sirven para mac_click.',
-  parameters: obj({ app: str('App (por defecto la pantalla principal)') }),
+  parameters: obj({ app: str('App (por defecto la pantalla)'), display: num('Qué pantalla, si hay varias') }),
   describe: (a) => ({ tool: 'mac_screenshot', category: 'mac', tier: 0, title: sayx('computer.capturaDeV', { v: a.app ?? 'la pantalla' }), details: {}, app: a.app }),
   async run(a, ctx) {
     if (a.app) {
@@ -2907,15 +2723,16 @@ const macScreenshot = defineTool<{ app?: string }>({
       return { content: `Captura de ${st.app?.name ?? a.app}${st.window ? ` («${st.window}»)` : ''}: ${st.screenshot?.width}×${st.screenshot?.height} px.`, images: image ? [image] : undefined, tainted: true, ...(image ? { progressObserved: 'capture-screen' as const } : {}) }
     }
     const out = shotPath()
-    const info = await reading<any>(ctx, 'screenshot', { out, 'max-width': 1440 }, 40_000)
+    const display = a.display ?? 1
+    const info = await reading<any>(ctx, 'screenshot', { out, 'max-width': 1440, ...(display !== 1 && { display: display - 1 }) }, 40_000)
     if (onVault(info?.pages)) {
       dropImage(info)
       throw new ToolError('No hago una captura de la pantalla ahora: en ella hay una ventana de navegador con un gestor de contraseñas de tu persona. Captura la app que necesites (mac_screenshot con app) o léela con mac_ui.')
     }
     await noteScreenCodes(ctx)
     rememberShot(ctx, undefined, info, true)
-    const img = takeImage(info)
-    return { content: `Captura de la pantalla ${info.width}×${info.height}.`, images: img ? [img] : undefined, tainted: true, ...(img ? { progressObserved: 'capture-screen' as const } : {}) }
+    const img = await takeImage(info)
+    return { content: `Captura de la pantalla ${info.displays > 1 ? `${display} de ${info.displays}, ` : ''}${info.width}×${info.height}.`, images: img ? [img] : undefined, tainted: true, ...(img ? { progressObserved: 'capture-screen' as const } : {}) }
   },
 })
 
@@ -2936,54 +2753,9 @@ const macClick = defineTool<{ app?: string; element?: number; x?: number; y?: nu
   }, ['efecto', 'para_que']),
   describe: async (a, ctx) => judge(ctx, 'mac_click', a.app, [prepareStep(ctx, a.app, clickStep(a))], a),
   async run(a, ctx) {
-    try {
-      return await runSteps(ctx, a.app, [clickStep(a)], { foreground: a.foreground })
-    } catch (err) {
-      if (!(err instanceof MacToolError) || err.code !== 'ref_not_found' || err.restarted || a.element === undefined) throw err
-      // The [N] it approved is gone. A control with the same name may stand there now, but in a state of the app the
-      // agent never read (another row selected, a sheet open, another page in a browser), where the same «Eliminar»
-      // acts on something else: it is named as a fact and never pressed.
-      const twin = await sameControlNow(ctx, a).catch(() => undefined)
-      if (twin?.status === 'unique') err.message += ` No pulsé nada. En la app tal como está ahora hay un control igual (mismo tipo y nombre, en la misma ventana) con el número [${twin.id}], en un estado que no has leído.`
-      else if (twin?.status === 'ambiguous') err.message += ` No pulsé nada. En la app tal como está ahora hay ${twin.count} controles iguales en la misma ventana.`
-      throw err
-    }
+    return runSteps(ctx, a.app, [clickStep(a)], { foreground: a.foreground })
   },
 })
-
-/** How long the read behind mac_click's hint may take: a refusal does not wait longer for its hint. */
-const HINT_MS = 1_000
-
-/** Where a control the agent read as [N] would be in the app as it is now, by its identity (findUniqueAxRelocation). */
-async function sameControlNow(ctx: ToolContext, a: { app?: string; element?: number }): Promise<ReturnType<typeof findUniqueAxRelocation> | undefined> {
-  const target = a.app || ctx.action?.app
-  const judged = judgedElement.get(a)
-  const wanted =
-    lookupAxIdentity(ctx, [judged?.app?.bundleId ?? undefined, ctx.action?.app, target, judged?.app?.name], Number(a.element)) ??
-    (judged?.role
-      ? {
-          appKey: appKeyOf(judged.app, target),
-          window: judged.window,
-          windowId: judged.windowId,
-          role: canonRole(judged.role),
-          subrole: judged.subrole ? canonRole(judged.subrole) : undefined,
-          title: judged.title,
-          label: judged.label,
-          identifier: judged.identifier,
-          secure: judged.secure,
-        }
-      : undefined)
-  if (!wanted || wanted.secure) return undefined
-  // A read for the hint alone, which the agent does not see: passive, so nobody owns the helper's «changes» baseline it
-  // moves (the agent's next mac_ui comes whole and shows what changed); and short, the crawl and the wait cut at HINT_MS.
-  const read = await capped(reading<any>(ctx, 'state', { ...(target ? { app: target } : {}), full: true, quiet: true, passive: true, budget: HINT_MS / 1000 }, HINT_MS + 4_000), HINT_MS)
-  const st = read === TOO_SLOW ? undefined : readable(ctx, read)
-  if (!st || typeof st.text !== 'string') return undefined
-  return findUniqueAxRelocation(wanted, parseStateLines(st.text), appKeyOf(st.app, target), {
-    window: typeof st.window === 'string' ? st.window : undefined,
-    windowId: typeof st.windowId === 'number' ? st.windowId : undefined,
-  })
-}
 
 function clickStep(a: { element?: number; x?: number; y?: number; button?: string; double?: boolean }): Step {
   if (a.element === undefined && (a.x === undefined || a.y === undefined)) throw new ToolError('Indica element (el número [N]) o x e y de una captura')
@@ -3192,38 +2964,15 @@ const macSetText = defineTool<{ app?: string; element: number; text?: string; co
       } catch {}
       return { ...r, content: `La contraseña de «${item.label}» está puesta (no se te muestra).\n${r.content}` }
     }
+    const set = () => runSteps(ctx, a.app, [{ action: 'set_value', element: Number(a.element), value: a.text }])
     try {
-      return await runSteps(ctx, a.app, [{ action: 'set_value', element: Number(a.element), value: a.text }])
+      return await set()
     } catch (err) {
+      // Nothing was written because the field did not take the focus in time: once more, with the focus asked for before.
+      if (!isPreWriteFocusError(err)) throw err
       const target = a.app || ctx.action?.app
-      const judged = judgedElement.get(a)
-      const before = judged
-        ? {
-            appKey: appKeyOf(judged.app, target),
-            window: judged.window,
-            windowId: judged.windowId,
-            role: canonRole(judged.role),
-            subrole: judged.subrole ? canonRole(judged.subrole) : undefined,
-            secure: !!judged.secure,
-          }
-        : lookupAxIdentity(ctx, [ctx.action?.app, target], Number(a.element))
-      if (!isPreWriteFocusError(err) || !before) throw err
       await acting<any>(ctx, 'act', { ...(target ? { app: target } : {}), steps: [{ action: 'focus', element: Number(a.element) }], state: false }, 15_000).catch(() => { throw err })
-      const live = await reading<Described>(ctx, 'describe', { ...(target ? { app: target } : {}), element: Number(a.element) }, 10_000)
-      const liveAppKey = appKeyOf(live.app, target)
-      const liveSub = live.subrole ? canonRole(live.subrole) : undefined
-      if (
-        !before.appKey ||
-        !liveAppKey ||
-        liveAppKey.toLowerCase() !== before.appKey.toLowerCase() ||
-        !sameWindowIdentity(before, live) ||
-        canonRole(live.role) !== canonRole(before.role) ||
-        liveSub !== before.subrole ||
-        !!live.secure !== !!before.secure
-      ) {
-        throw new ToolError(`[${a.element}] cambió de app, ventana o campo al recuperar el foco; no escribí nada. Vuelve a leer la app con mac_ui.`)
-      }
-      return runSteps(ctx, target, [{ action: 'set_value', element: Number(a.element), value: a.text }])
+      return set()
     }
   },
 })
@@ -3344,7 +3093,7 @@ const macHandoff = defineTool<{ reason: string; motivo?: string }>({
     return { tool: 'mac_handoff', category: 'notify', tier: 0, title: sayx('computer.pasarteElControlDeLaMac', { reason: a.reason }), details: {} }
   },
   async run(a, ctx) {
-    await expireStaleMacHandoffs(ctx.app).catch(() => undefined)
+    await expireStaleMacHandoffs(ctx.app, { by: ctx.conversationId }).catch(() => undefined)
     const heldByOther = nativeViewState(ctx.app).held
     if (heldByOther && heldByOther !== ctx.conversationId) {
       throw new ToolError('Tu persona tiene el control de la Mac en otra conversación. Espera a que lo devuelva o expire antes de pasar el control desde aquí.')
@@ -3571,7 +3320,7 @@ const macCode = defineTool<{ app?: string; element: number; esperar?: number }>(
       return live
     }
     const money = async () => {
-      const st = await reading<{ window?: string; text?: string }>(ctx, 'state', { ...(a.app ? { app: a.app } : {}), full: true, quiet: true }, 40_000).catch(() => undefined)
+      const st = await reading<{ window?: string; text?: string }>(ctx, 'state', { ...(a.app ? { app: a.app } : {}) }, 40_000).catch(() => undefined)
       if (!st?.text?.trim()) throw new ToolError('No pude comprobar si la ventana confirma un pago. Vuelve a leerla antes de buscar el código.')
       return showsMoney(`${st.window ?? ''}\n${st.text}`)
     }
@@ -3606,13 +3355,11 @@ export function forgetCompanionView(id: string, app?: App) {
   pagesRead.delete(id)
   codeTargets.delete(id)
   lastApps.delete(id)
-  for (const cache of [shots, axMemory, numbered]) {
-    for (const key of cache.keys()) if (key.startsWith(id + '|')) cache.delete(key)
-  }
-  for (const [key, owner] of readings) if (owner === id) readings.delete(key)
+  for (const key of shots.keys()) if (key.startsWith(id + '|')) shots.delete(key)
+  forgetHeard(id)
   if (app) {
     nativeViewState(app).targets.delete(id)
-    for (const [run, driver] of drivers) if (driver.conversationId === id) drivers.delete(run)
+    doneDriving(id)
   }
 }
 
@@ -3652,7 +3399,7 @@ function observedPoint(view: FrontView, x: unknown, y: unknown) {
 
 /** A describe can resolve an old window of the same process. Check the active window separately. */
 async function checkFront(ctx: ToolContext, view: FrontView, keepFocus = false) {
-  const current = await reading<any>(ctx, 'state', { frontOnly: true, frontPid: view.pid, identityOnly: true, full: true, max: 20, quiet: true })
+  const current = await reading<any>(ctx, 'state', { frontOnly: true, frontPid: view.pid, identityOnly: true, max: 20 })
   ctx.signal.throwIfAborted()
   if (current?.app?.pid !== view.pid || current.app.bundleId !== view.bundleId || !sameWindowIdentity(view, current) || view.window !== current.window ||
       (keepFocus && view.focused !== current.focused) || JSON.stringify(view.pages) !== JSON.stringify(current.pages) ||
@@ -3686,7 +3433,7 @@ async function frontControl(ctx: ToolContext, view: FrontView, at: Marker) {
 // implicit keyboard focus. Unchanged or clipped reads require a fresh mac_ui.
 function panelFollowup(ctx: ToolContext, before: FrontView, st: any) {
   if (st?.panelFollowup !== true || st.locked || st.vault || st.warning || st.truncated || st.noPicture ||
-      st.unchanged || !st.text || typeof st.text !== 'string' || st.app?.pid !== before.pid ||
+      !st.text || typeof st.text !== 'string' || st.app?.pid !== before.pid ||
       st.app?.bundleId !== before.bundleId || st.app?.name !== before.name || !sameWindowIdentity(before, st) ||
       before.window !== st.window || JSON.stringify(before.pages) !== JSON.stringify(st.pages) ||
       onVault(st.pages) || ctx.signal.aborted || ctx.waitsBehind?.() === 'her') return
@@ -4019,11 +3766,12 @@ export async function returnMacHandoff(
  * `HANDOFF_IDLE_EXPIRE_MS` only when the helper says she has been away for `HANDOFF_USER_AWAY_SECONDS`. Her own keyboard
  * and mouse at the Mac never touch the hold (only the live view does), so its age alone says nothing about her, and an
  * idle time the helper cannot give (not running, too slow) counts as her being there. Re-verifies the hold snapshot
- * after the async idle check so a hold touched or replaced meanwhile is kept.
+ * after the async idle check so a hold touched or replaced meanwhile is kept. What waited for it is said
+ * (services/handoff.ts), unless it hears so itself: the mac_handoff still waiting, a step of that conversation (`by`).
  */
 export async function expireStaleMacHandoffs(
   app: App,
-  opts?: { now?: number; staleMs?: number; idleExpireMs?: number },
+  opts?: { now?: number; staleMs?: number; idleExpireMs?: number; by?: string },
 ): Promise<{ expired: boolean; staleMarked: boolean }> {
   const state = nativeViewState(app)
   const ctrl = state.control
@@ -4061,6 +3809,9 @@ export async function expireStaleMacHandoffs(
         expired: true,
         expectedLastActivityAt: snapshot.lastActivityAt,
       })
+      if (expired && latest.resumable && !latest.waiting && latest.conversationId !== opts?.by) {
+        state.unused?.(latest, idleMs, userIdle * 1000 < now - latest.since)
+      }
       return { expired, staleMarked: false }
     }
   }

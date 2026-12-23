@@ -38,7 +38,6 @@ public extension JSON {
     var stringValue: String? { if case .string(let s) = self { return s }; return nil }
     var boolValue: Bool? { if case .bool(let b) = self { return b }; return nil }
     var intValue: Int? { if case .int(let i) = self { return i }; return nil }
-    var arrayValue: [JSON]? { if case .array(let a) = self { return a }; return nil }
 
     /// Compact, single-line serialization.
     func serialized() -> String {

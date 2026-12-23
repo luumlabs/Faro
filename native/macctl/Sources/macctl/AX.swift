@@ -7,8 +7,6 @@ import MacCtlCore
 enum AXH {
     static let messagingTimeout: Float = 1.5
     static let valueLimit = 200
-    static let slowAckWarning =
-        "the app did not acknowledge within \(messagingTimeout)s (often because it opened a modal dialog); verify with tree or screenshot"
 
     // MARK: Setup
 
@@ -24,16 +22,29 @@ enum AXH {
         return el
     }
 
-    /// Electron/Chromium apps only build their AX tree when asked to. Harmless elsewhere.
-    static func enableManualAccessibility(_ app: AXUIElement, appName: String) throws {
+    /// Asks an app made with Chromium to show its pages to accessibility, which it does a moment later. False: they
+    /// already are, or it has none.
+    static func askForPages(_ app: AXUIElement, appName: String, chromium: Bool) throws -> Bool {
         let (current, readErr) = copy(app, "AXManualAccessibility")
         try checkResponsive(readErr, app: appName)  // fail fast on a hung app
-        if bool(current) == true { return }
-        let err = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        if err == .success {
-            debugLog("enabled AXManualAccessibility; waiting for tree")
-            Apps.pause(0.3)
+        // Electron takes this one, and may not say that it has it; the browsers take the other.
+        var asked = bool(current) != true && set(app, "AXManualAccessibility", kCFBooleanTrue) == .success
+        if chromium, bool(get(app, "AXEnhancedUserInterface")) != true {
+            asked = set(app, "AXEnhancedUserInterface", kCFBooleanTrue) == .success || asked
         }
+        return asked
+    }
+
+    /// Performs an action and waits for the app to be free, which is not to wait for its answer: one that opens a dialog
+    /// may only answer when that is closed. Not answered (`cannotComplete`) is done, or under way: asked again it would
+    /// be done twice.
+    @discardableResult
+    static func perform(_ el: AXUIElement, _ action: String) -> AXError {
+        AXUIElementSetMessagingTimeout(el, 0.4)
+        let err = AXUIElementPerformAction(el, action as CFString)
+        AXUIElementSetMessagingTimeout(el, 0)
+        if err == .cannotComplete { for _ in 0..<2 where copy(el, kAXRoleAttribute).1 != .cannotComplete { break } }
+        return err
     }
 
     // MARK: Attribute access
@@ -140,6 +151,29 @@ enum AXH {
         elements(get(el, kAXChildrenAttribute))
     }
 
+    /// What an app has at a point of the screen, whatever other apps cover it.
+    static func hit(_ app: AXUIElement, at p: CGPoint) -> AXUIElement? {
+        var hit: AXUIElement?
+        return AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &hit) == .success ? hit : nil
+    }
+
+    /// Whether an element is another or is somewhere in it.
+    static func within(_ inner: AXUIElement, _ outer: AXUIElement, levels: Int = 8) -> Bool {
+        var node: AXUIElement? = inner
+        for _ in 0...levels {
+            guard let n = node else { return false }
+            if CFEqual(n, outer) { return true }
+            node = element(get(n, kAXParentAttribute))
+        }
+        return false
+    }
+
+    /// The window an element is in: the sheet it is on, which is a window of its own, rather than the one below.
+    static func window(of el: AXUIElement) -> AXUIElement? {
+        if ["AXWindow", "AXSheet", "AXDrawer"].contains(string(get(el, kAXRoleAttribute)) ?? "") { return el }
+        return element(get(el, kAXTopLevelUIElementAttribute)) ?? element(get(el, kAXWindowAttribute))
+    }
+
     static func point(_ v: AnyObject?) -> CGPoint? {
         guard let v, CFGetTypeID(v) == AXValueGetTypeID() else { return nil }
         var p = CGPoint.zero
@@ -180,6 +214,9 @@ enum AXH {
     }
 
     // MARK: Node info
+
+    /// What is drawn over its window, wherever it reaches.
+    static let surfaces: Set<String> = ["AXSheet", "AXPopover", "AXDrawer", "AXMenu"]
 
     static let infoAttrs: [String] = [
         "AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPlaceholderValue",
@@ -237,19 +274,6 @@ enum AXH {
         return Fetched(node: n, children: kids, error: err)
     }
 
-    /// Small summary of an element for action results.
-    static func summary(_ el: AXUIElement, ref: String) -> JSON {
-        let f = fetch(el, ref: ref, withActions: false)
-        var o = JSONObject()
-        o.set("ref", .string(ref))
-        o.set("role", .from(f.node.role))
-        o.setIfPresent("subrole", f.node.subrole)
-        o.setIfPresent("title", f.node.title)
-        o.setIfPresent("label", f.node.label)
-        o.setIfPresent("value", f.node.value)
-        return o.json
-    }
-
     // MARK: Errors
 
     static func checkResponsive(_ err: AXError, app: String) throws {
@@ -284,55 +308,6 @@ enum AXH {
     }
 }
 
-// MARK: - Ref resolution
-
-enum Resolver {
-    /// Resolves a ref against the app. Throws `ref_not_found` with a hint when the UI changed.
-    static func resolve(_ ref: RefPath, app: AXUIElement, appName: String) throws -> AXUIElement {
-        var el: AXUIElement
-        switch ref.root {
-        case .application:
-            el = app
-        case .menuBar:
-            let (v, err) = AXH.copy(app, kAXMenuBarAttribute)
-            try AXH.checkResponsive(err, app: appName)
-            guard let bar = AXH.element(v) else {
-                throw MacCtlError(ErrorCode.refNotFound, "\(appName) has no accessible menu bar")
-            }
-            el = bar
-        case .focused:
-            let (v, err) = AXH.copy(app, kAXFocusedUIElementAttribute)
-            try AXH.checkResponsive(err, app: appName)
-            guard let f = AXH.element(v) else {
-                throw MacCtlError(ErrorCode.refNotFound, "\(appName) has no focused element")
-            }
-            el = f
-        case .window(let i):
-            let (v, err) = AXH.copy(app, kAXWindowsAttribute)
-            try AXH.checkResponsive(err, app: appName)
-            let wins = AXH.elements(v)
-            guard i < wins.count else {
-                throw MacCtlError(ErrorCode.refNotFound, "ref \(ref): \(appName) has \(wins.count) window(s); re-run `tree`")
-            }
-            el = wins[i]
-        }
-        var walked = RefPath(root: ref.root)
-        for idx in ref.path {
-            let (v, err) = AXH.copy(el, kAXChildrenAttribute)
-            try AXH.checkResponsive(err, app: appName)
-            let kids = AXH.elements(v)
-            guard idx < kids.count else {
-                throw MacCtlError(
-                    ErrorCode.refNotFound,
-                    "ref \(ref): \(walked) has \(kids.count) children, no index \(idx). The UI changed; re-run `tree`.")
-            }
-            el = kids[idx]
-            walked = walked.child(idx)
-        }
-        return el
-    }
-}
-
 // MARK: - Tree crawl
 
 struct CrawlLimits {
@@ -340,21 +315,26 @@ struct CrawlLimits {
     var maxVisits: Int
     var deadline: Date
     var outputLimit: Int? = nil
+    /// Until when a search may look through the rows of long lists that are out of view.
+    var search: Date? = nil
 }
 
 final class RawNode {
     var node: TreeNode
     var childElements: [AXUIElement]
     var kids: [RawNode] = []
-    init(_ f: AXH.Fetched) {
-        node = f.node
-        childElements = f.children
+    /// Rows out of view: those that are told in one line, and how many are not read.
+    var rows: [ElementKey: TreeNode] = [:]
+    var away = 0
+    init(_ node: TreeNode, _ children: [AXUIElement] = []) {
+        self.node = node
+        childElements = children
     }
 
     func toTree() -> TreeNode {
         var n = node
         n.children = kids.map { $0.toTree() }
-        n.more = childElements.count - kids.count
+        n.more = away + childElements.count - kids.count
         return n
     }
 }
@@ -362,39 +342,78 @@ final class RawNode {
 struct CrawlResult {
     var root: TreeNode
     var visited: Int
+    var away: Int
     var truncated: Bool
     var warning: String?
 }
 
 enum Crawler {
-    /// Breadth-first crawl so that, when limits hit, the overview survives and deep detail is cut.
+    private static let longList = 40
+
+    /// Leaves a long list with the rows in view and what is no row of it (its headings). A search has the others too,
+    /// each in one line, from the nearest to what is in view and while there is time.
+    private static func shorten(_ list: RawNode, _ element: AXUIElement, search: Date?, idFor: (AXUIElement) -> String) {
+        let children = list.childElements
+        guard children.count > longList else { return }
+        let rows: String?, shown: String
+        switch list.node.role {
+        case "AXTable", "AXOutline": (rows, shown) = (kAXRowsAttribute, kAXVisibleRowsAttribute)
+        case "AXList", "AXGrid": (rows, shown) = (nil, kAXVisibleChildrenAttribute)
+        default: return
+        }
+        let inView = Set(AXH.elements(AXH.get(element, shown)).map(ElementKey.init))
+        let every = rows.map { Set(AXH.elements(AXH.get(element, $0)).map(ElementKey.init)) }
+        let keys = children.map(ElementKey.init)
+        guard let first = keys.firstIndex(where: inView.contains), let last = keys.lastIndex(where: inView.contains) else { return }
+        func isAway(_ i: Int) -> Bool { !inView.contains(keys[i]) && every?.contains(keys[i]) != false }
+        if let search {
+            for i in outward(from: first...last, of: children.count) where isAway(i) && Date() < search {
+                let look = ControlLook(children[i], visits: 16, enough: 16) { el in
+                    let f = AXH.fetch(el, ref: "", withActions: false, reached: true)
+                    return (f.node, f.children)
+                }
+                var row = TreeNode(ref: idFor(children[i]), role: look.role)
+                row.said = look.said
+                row.away = true
+                list.rows[keys[i]] = row
+            }
+        }
+        list.childElements = children.indices.filter { !isAway($0) || list.rows[keys[$0]] != nil }.map { children[$0] }
+        list.away = children.count - list.childElements.count
+    }
+
+    /// In ReadingOrder, so that a limit leaves out what is not in view, and then the deep detail.
     /// Bare single-child structural containers do not consume depth (they get collapsed later).
-    /// `idFor` names nodes by a stable element id (the resident engine's registry) instead of their index path.
-    static func crawl(_ rootEl: AXUIElement, ref: RefPath, limits: CrawlLimits, appName: String, idFor: ((AXUIElement) -> String)? = nil) throws -> CrawlResult {
-        let first = AXH.fetch(rootEl, ref: idFor?(rootEl) ?? ref.description)
+    /// `idFor` names each node by a stable element id (the resident engine's registry).
+    static func crawl(_ rootEl: AXUIElement, limits: CrawlLimits, appName: String, idFor: (AXUIElement) -> String) throws -> CrawlResult {
+        let first = AXH.fetch(rootEl, ref: idFor(rootEl))
         try AXH.checkResponsive(first.error, app: appName)
         if first.error == .invalidUIElement {
-            throw MacCtlError(ErrorCode.refNotFound, "ref \(ref) no longer exists; re-run `tree`")
+            throw MacCtlError(ErrorCode.refNotFound, "that window or menu of \(appName) has closed; read the app state again")
         }
-        let root = RawNode(first)
-        var queue: [(RawNode, Int, RefPath)] = [(root, 0, ref)]
-        var head = 0
+        let root = RawNode(first.node, first.children)
+        // `view`: the part of the window that shows what is in the node.
+        var order = ReadingOrder<(RawNode, depth: Int, level: Int, view: CGRect)>()
+        order.add((root, 0, 0, first.node.frame?.rect ?? .infinite), away: false)
         var visited = 1
+        var away = 0
         var truncated = false
         var stalls = 0
         var warning: String?
 
-        crawl: while head < queue.count {
-            let (raw, depth, path) = queue[head]
-            head += 1
+        crawl: while let (raw, depth, level, view) = order.take() {
             if raw.childElements.isEmpty { continue }
             // Depth cut: children stay unexpanded and are reported via `more`.
-            if depth >= limits.maxDepth || path.path.count >= 64 { continue }
+            if depth >= limits.maxDepth || level >= 64 { continue }
             // Each labelled leaf survives pruning. If this is the last open
             // branch, a root plus that many leaves can fill the entire output.
             // Stop before asking AX for hundreds of siblings just to discard them.
             var labelledLeaves = 0
             for (i, childEl) in raw.childElements.enumerated() {
+                if let row = raw.rows[ElementKey(el: childEl)] {
+                    raw.kids.append(RawNode(row))
+                    continue
+                }
                 if visited >= limits.maxVisits {
                     truncated = true
                     warning = warning ?? "node limit reached"
@@ -405,8 +424,7 @@ enum Crawler {
                     warning = "time budget exhausted; tree is partial"
                     break crawl
                 }
-                let childRef = path.child(i)
-                let f = AXH.fetch(childEl, ref: idFor?(childEl) ?? childRef.description, reached: true)
+                let f = AXH.fetch(childEl, ref: idFor(childEl), reached: true)
                 visited += 1
                 if f.error == .cannotComplete {
                     stalls += 1
@@ -416,11 +434,17 @@ enum Crawler {
                         break crawl
                     }
                 }
-                let child = RawNode(f)
+                let child = RawNode(f.node, f.children)
                 raw.kids.append(child)
+                shorten(child, childEl, search: limits.search, idFor: idFor)
+                away += child.away
+                let frame = f.node.frame?.rect ?? .zero
+                let surface = AXH.surfaces.contains(f.node.role ?? "")
+                // One that does not say where it is, is where what it is in is.
+                child.node.away = !surface && (frame.isEmpty ? raw.node.away : !frame.intersects(view))
                 if f.children.isEmpty {
-                    if let limit = limits.outputLimit, head == queue.count, raw.childElements.count >= limit,
-                       TreePruner.hasText(f.node) {
+                    if let limit = limits.outputLimit, order.isEmpty, raw.childElements.count >= limit,
+                       TreePruner.hasText(f.node), !child.node.away {
                         labelledLeaves += 1
                         if labelledLeaves >= limit - 1, i + 1 < raw.childElements.count {
                             truncated = true
@@ -431,9 +455,10 @@ enum Crawler {
                 }
                 let collapsible = TreePruner.isCollapsibleCandidate(
                     role: f.node.role, hasText: TreePruner.hasText(f.node), childCount: f.children.count)
-                queue.append((child, collapsible ? depth : depth + 1, childRef))
+                let shows = frame.isEmpty ? view : surface ? frame : f.node.role == "AXScrollArea" ? view.intersection(frame) : view
+                order.add((child, collapsible ? depth : depth + 1, level + 1, shows), away: child.node.away)
             }
         }
-        return CrawlResult(root: root.toTree(), visited: visited, truncated: truncated, warning: warning)
+        return CrawlResult(root: root.toTree(), visited: visited, away: away, truncated: truncated, warning: warning)
     }
 }

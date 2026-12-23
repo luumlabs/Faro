@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { until } from './support/wait.ts'
+import { describing } from './support/describing.ts'
 
 /*
  * In «Automático», a pay control the model calls something else still asks her as money, also when the page or the
@@ -223,7 +224,7 @@ function fakeMac(el: Record<string, unknown>) {
   class FakeMac extends (MacEngine as any) {
     async call(cmd: string, args: Record<string, unknown> = {}): Promise<any> {
       const app = { name: 'Tienda', bundleId: 'com.example.tienda' }
-      if (cmd === 'describe') return { app, focusedSecure: false, ...(args.element === 5 ? { role: 'AXButton', title: 'Siguiente' } : el) }
+      if (cmd === 'describe') return describing(({ element }) => ({ app, focusedSecure: false, ...(element === 5 ? { role: 'AXButton', title: 'Siguiente' } : el) }))(args)
       if (cmd === 'act') {
         for (const s of (args.steps as any[]) ?? []) acted.push(s.element)
         return { ok: true, steps: [], state: { app, diff: '~ ok' } }

@@ -3,7 +3,7 @@ import { t as tx } from '../i18n/index.ts'
 import type { ToolName } from './chat/steps.ts'
 import { readStretch, threadRows, type DraftLike, type Row } from './chat/thread.ts'
 import type { ChatMessage } from './chat/turn.ts'
-import { lineEvents, liveLine, stepRows, workSummary, type LineNow } from './chat/work.ts'
+import { liveLine, stepRows, workSummary, type LineNow } from './chat/work.ts'
 
 /*
  * The ⌥Space panel (views/Quick.tsx) as rules with no screen in them (ui/test/quick.test.ts):
@@ -157,7 +157,7 @@ export function quickTurn({ conversationId, messages, after, requestId, running,
 
   let line: LineNow | undefined
   // While it waits on her the sentence that says so is the line: «Espera tu permiso» is not said twice.
-  if (working) line = needs ? undefined : liveLine(lineEvents(now.messages, rows, now.reading.notes), { retries: draft?.retries, long })
+  if (working) line = needs ? undefined : liveLine(rows, { retries: draft?.retries, thinkingMs: long ? 20_000 : 3_000 })
   else if (stretches.some((s) => s.stopped)) line = { key: 'stopped', text: tx('chat.lineStopped'), state: 'stopped' }
   else {
     // Each stretch says what it did by itself (a call left open before a permission was not finished by the next).

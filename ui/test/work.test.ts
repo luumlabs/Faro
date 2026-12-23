@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Message } from '../src/api/store.ts'
-import { lineEvents, liveLine, rowLine, rowNote, stepRows, workSummary } from '../src/components/chat/work.ts'
+import { burstLine, lineEvents, liveLine, rowLine, rowNote, stepRows, workSummary } from '../src/components/chat/work.ts'
 
 /*
  * The one line over a turn (src/components/chat/work.ts): what it says while Faro works and what it says it did.
@@ -29,6 +29,21 @@ test('done, the line says what was done, in Faro’s own voice, as one sentence'
   assert.equal(sum.count, 3)
   assert.equal(sum.trouble, false)
   assert.deepEqual(workSummary([]), { text: '', count: 0, inSight: false, trouble: false, told: false, counted: false })
+})
+
+test('what it did in its browser is told once, by the site: used if it pressed or wrote there, read if it only looked', () => {
+  const done = (...calls: Message[]) => workSummary(calls.flatMap((c) => [c, result(c, 'Ahora en: Reservas — https://reservas.example/')]))
+  const open = call('browser_open', { url: 'https://reservas.example/salidas' })
+  const press = call('browser_click', { ref: 'e3', para_que: 'Ver las salidas' })
+  const shot = call('browser_screenshot')
+  assert.equal(done(open, press, shot).text, 'Usé reservas.example')
+  assert.equal(done(open, call('browser_scroll', { direction: 'down' }), shot).text, 'Leí reservas.example')
+  assert.equal(done(open, call('browser_open', { url: 'https://otra.example/' }), press).text, 'Usé reservas.example y 1 más')
+  // What it read without its browser is another thing it did.
+  const guide = call('web_fetch', { url: 'https://guia.example/ferris' })
+  assert.equal(workSummary([guide, result(guide, '# Guía\nhttps://guia.example/ferris\n\nTexto'), open, result(open, ''), press, result(press, '')]).text, 'Leí guia.example y usé reservas.example')
+  // With no site to name, it is the browser that is named.
+  assert.equal(done(press).text, 'Usé el navegador')
 })
 
 test('a step that was blocked, unconfirmed, failed, refused or only asked is never said as done', () => {
@@ -111,31 +126,77 @@ test('the rows keep each step’s own state; no result while the run is over is 
 })
 
 test('while it works the line says the step under way; before any step, that it thinks', () => {
-  assert.deepEqual(liveLine([]), { key: 't', text: 'Pensando', state: 'thinking' })
-  assert.equal(liveLine([], { long: true }).text, 'Todavía pensando')
+  assert.deepEqual(liveLine([]), { key: 't', text: 'Leyendo tu mensaje', state: 'thinking' })
+  assert.equal(liveLine([], { thinkingMs: 3_000 }).text, 'Pensando')
+  assert.equal(liveLine([], { thinkingMs: 25_000 }).text, 'Todavía pensando')
   const s = call('web_search', { query: 'precio del oro' })
   const rows = stepRows({ conversationId: 'c', messages: [s], live: true })
-  const now = liveLine(lineEvents([s], rows, []))
+  const now = liveLine(rows)
   assert.equal(now.text, 'Buscando «precio del oro»')
   assert.equal(now.state, 'running')
-  // Done and nothing else under way: the last thing it did, in its own voice.
-  const done = [s, result(s, '- Oro — https://kitco.com/x')]
-  assert.equal(liveLine(lineEvents(done, stepRows({ conversationId: 'c', messages: done, live: true }), [])).text, 'Busqué «precio del oro»')
 })
 
-test('a burst of the same step is one line that counts; a note on the way is said as one sentence', () => {
+test('between two steps the line goes on with the one that came out, for a moment, and then thinks what comes next', () => {
+  const s = call('web_fetch', { url: 'https://kitco.com' })
+  const running = liveLine(stepRows({ conversationId: 'c', messages: [s], live: true }))
+  const done = [s, result(s, '# Oro\nhttps://kitco.com\n\n2.650')]
+  const rows = stepRows({ conversationId: 'c', messages: done, live: true })
+  // The same words under the same key: nothing changes on her screen when the step ends.
+  const after = liveLine(rows, { thinkingMs: 900 })
+  assert.equal(after.text, 'Leyendo kitco.com')
+  assert.equal(after.key, running.key)
+  assert.equal(after.row, rows[0], 'and its drawing stays with it')
+  assert.equal(liveLine(rows, { thinkingMs: 6_500 }).text, 'Pensando qué sigue')
+  assert.equal(liveLine(rows, { thinkingMs: 21_000 }).text, 'Todavía pensando')
+  // One that did not come out is not said as if it were going on.
+  const off = stepRows({ conversationId: 'c', messages: [s, result(s, 'Error: no responde')], live: true })
+  assert.equal(liveLine(off, { thinkingMs: 100 }).text, 'Pensando qué sigue')
+  // Nor is it kept once the work is over: the row says only what was done.
+  assert.equal(stepRows({ conversationId: 'c', messages: done, live: false })[0]!.doing, undefined)
+  // The model is asked again: that is what she reads, not the step before.
+  assert.equal(liveLine(rows, { retries: 1, thinkingMs: 100 }).text, 'Volviendo a consultar al modelo')
+})
+
+test('a press says what it is for; typing and choosing, what', () => {
+  const line = (name: string, args: Record<string, unknown>, state: 'running' | 'done' = 'running') => {
+    const c = call(name, args)
+    return rowLine(stepRows({ conversationId: 'c', messages: state === 'done' ? [c, result(c, 'Ahora en: Reservas — https://reservas.example/')] : [c], live: true })[0]!)
+  }
+  const press = { ref: 'e4', efecto: 'navegar', para_que: 'Ver las salidas del viernes' }
+  assert.equal(line('browser_click', press), 'Viendo las salidas del viernes')
+  // Afterwards, the sentence as Faro gave it: a past would claim more than that the step was taken.
+  assert.equal(line('browser_click', press, 'done'), 'Ver las salidas del viernes')
+  assert.equal(line('browser_click', { para_que: 'Pagar el pedido' }, 'done'), 'Pagar el pedido')
+  // A purpose with no verb to turn goes after what the step is.
+  assert.equal(line('browser_click', { para_que: 'Pedido' }), 'Pulsando en la página: Pedido')
+  assert.equal(line('browser_type', { ref: 'e7', text: 'Marta Ruiz' }), 'Escribiendo «Marta Ruiz»')
+  assert.equal(line('browser_type', { ref: 'e7', text: 'Marta Ruiz' }, 'done'), 'Escribí «Marta Ruiz»')
+  assert.equal(line('browser_select', { ref: 'e2', option: 'viernes 9 de enero' }), 'Eligiendo «viernes 9 de enero»')
+  assert.equal(line('browser_select', { ref: 'e2', option: 'viernes 9 de enero' }, 'done'), 'Elegí «viernes 9 de enero»')
+  const fields = [{ action: 'type', ref: 'e1', text: 'Marta' }, { action: 'type', ref: 'e2', text: 'Ruiz' }]
+  assert.equal(line('browser_actions', { steps: fields }), 'Rellenando 2 campos')
+  // Several in one go are for what the last of them is for; what they were is in the list, afterwards.
+  const all = { steps: [...fields, { action: 'click', ref: 'e3', para_que: 'Guardar la reserva' }] }
+  assert.equal(line('browser_actions', all), 'Guardando la reserva')
+  assert.match(line('browser_actions', all, 'done'), /^Guardar la reserva: escribir «Marta»/)
+  assert.equal(line('mac_press', { app: 'Notas', element: 3, para_que: 'Crear una nota' }), 'Creando una nota')
+  assert.equal(line('mac_press', { app: 'Notas', element: 3 }), 'Pulsando en Notas')
+})
+
+test('a burst of the same step is one line that counts; a note on the way stands in its place among the steps', () => {
   const clicks = [1, 2, 3].flatMap(() => {
     const c = call('browser_click')
     return [c, result(c, 'Ahora en: Tienda — https://tienda.example/')]
   })
   const rows = stepRows({ conversationId: 'c', messages: clicks, live: true })
-  assert.equal(liveLine(lineEvents(clicks, rows, [])).text, 'Pulsé 3 botones')
+  assert.equal(burstLine(rows), 'Pulsé 3 botones')
   const note = call('web_fetch', { url: 'https://kitco.com' }, 'Voy a mirar el precio en **Kitco**. Luego comparo.')
   const withNote = [note]
-  const events = lineEvents(withNote, stepRows({ conversationId: 'c', messages: withNote, live: true }), [{ id: note.id, text: note.content }])
+  const step = stepRows({ conversationId: 'c', messages: withNote, live: true })
+  const events = lineEvents(withNote, step, [{ id: note.id, text: note.content }])
   assert.deepEqual(events.map((e) => ('note' in e ? 'note' : 'step')), ['note', 'step'])
   // The step under way is what the line says; the note is in the list when it is opened.
-  assert.equal(liveLine(events).text, 'Leyendo kitco.com')
+  assert.equal(liveLine(step).text, 'Leyendo kitco.com')
 })
 
 test('a call whose name, action or step is one every object inherits is drawn like an unknown one, never thrown', () => {
@@ -162,7 +223,7 @@ test('waiting on her: the line says so and names no step as done', () => {
   const pay = call('payment_authorize', { merchant: 'tienda-x' })
   const rows = stepRows({ conversationId: 'c', messages: [pay], live: true, waiting: true, asked: ['payment_authorize'] })
   assert.equal(rows[0]!.state, 'waiting')
-  const now = liveLine(lineEvents([pay], rows, []), { waiting: true })
+  const now = liveLine(rows, { waiting: true })
   assert.equal(now.state, 'waiting')
   assert.equal(now.note, 'espera tu permiso')
   assert.equal(liveLine([], { waiting: true }).text, 'Espera tu permiso')

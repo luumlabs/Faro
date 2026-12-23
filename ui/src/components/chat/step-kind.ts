@@ -7,7 +7,7 @@
 export type StepKind = 'think' | 'web' | 'page' | 'tap' | 'search' | 'read' | 'write' | 'mail' | 'mac' | 'time' | 'coin' | 'memory' | 'show' | 'ask' | 'plug'
 
 /** What its hand does on a page in its browser: pressing, writing, choosing, uploading. */
-const TAPS = new Set(['browser_actions', 'browser_click', 'browser_key', 'browser_select', 'browser_type', 'browser_upload'])
+export const TAPS: ReadonlySet<string> = new Set(['browser_actions', 'browser_click', 'browser_key', 'browser_select', 'browser_type', 'browser_upload'])
 
 /** A step's family, from the icon steps.ts gives it; its name tells mail apart. Unknown: a plain doing. */
 const BY_ICON: Record<string, StepKind> = {

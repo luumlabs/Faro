@@ -405,7 +405,8 @@ test('the box is one for the turn: both surfaces live in it, the one out of sigh
 
 test('the line\'s drawing goes on from one step to the next of the same kind, and does not flash between two steps', () => {
   const line = src('chat/WorkLine.tsx')
-  assert.doesNotMatch(line, /key=\{mark\.step\.id\}/, 'a new step of the same kind does not start its film again')
-  assert.match(line, /useSteady\(\{ key: mark \? actionKind\(\{ name: mark\.step\.name, icon: mark\.view\.icon \}\) : working \? 'think' : '', text: '' \}, working \? 700 : 0\)/)
+  // It is the drawing of the words in sight, which stay their moment: a new step of the same kind does not start its film again.
+  assert.match(line, /const line = useSteady\(wanted, working \? 700 : 0\)/)
+  assert.match(line, /line\.row \? actionKind\(\{ name: line\.row\.step\.name, icon: line\.row\.view\.icon \}\) : working \? 'think' : ''/)
   assert.match(line, /<ActionArt key=\{art\} kind=\{art\} still=\{held\} \/>/)
 })

@@ -122,20 +122,21 @@ test('while it works, the line is its painted mark and the words alone; a screen
   assert.equal(every(tree, n => n.props?.id === line.props['aria-controls'])[0].props.hidden, true)
 })
 
-test('between steps, the lighthouse accompanies a single stable text node', () => {
+test('between steps, the words and the drawing of the last one stay; the lighthouse is for when it only thinks', () => {
   const search = call('web_search', { query: 'faros visitables' })
   now = SINCE + 3_000
   const after = draw([search, result(search, '- Faros — https://revistaatlas.example/faros')], true)
   assert.equal(every(after, cls('ws')).length, 0)
   const [line] = lineOf(after)
   assert.ok(line)
-  assert.equal(textOf(every(line, cls('work-title'))[0]), say('chat.preparandoRespuesta'))
-  assert.deepEqual(every(line, (n) => n.type === 'ActionArt').map((n: any) => n.props.kind), ['think'])
+  assert.equal(textOf(every(line, cls('work-title'))[0]), 'Buscando «faros visitables»')
+  assert.deepEqual(every(line, (n) => n.type === 'ActionArt').map((n: any) => n.props.kind), ['look'])
   now = SINCE + 500
   assert.equal(lineOf(draw([], true))[0].type, 'div', 'an empty drawer is not an action')
   assert.equal(textOf(every(lineOf(draw([], true))[0], cls('work-title'))[0]), say('chat.leyendoTuMensaje'))
   now = SINCE + 3_000
   assert.equal(textOf(every(lineOf(draw([], true))[0], cls('work-title'))[0]), say('chat.pensando'))
+  assert.deepEqual(every(lineOf(draw([], true))[0], (n) => n.type === 'ActionArt').map((n: any) => n.props.kind), ['think'])
 })
 
 test('a long task is still one line: the words alone while it works, how many steps once it is done', () => {
@@ -464,7 +465,7 @@ test('the agent’s short update is visible with the steps collapsed and goes aw
   } finally { online = true }
 })
 
-test('silent tools get a visible, localized receipt, scoped to the live request', () => {
+test('over the line there is only what Faro said: a step that says nothing gets no sentence made up for it', () => {
   const search = call('web_search', { query: 'x' })
   const steps = [search, result(search, 'raw tool content')]
   const updates = () => every(draw(steps, true), cls('work-comment')).map(textOf)
@@ -474,9 +475,9 @@ test('silent tools get a visible, localized receipt, scoped to the live request'
     wording = 'es'
     now = SINCE + 1000
     assert.deepEqual(updates(), [])
-    now = SINCE + 6500
-    assert.deepEqual(updates(), ['Encontré resultados para tu búsqueda.'])
-    progress.notes = [{ ...note, at: new Date(SINCE - 90_000).toISOString() }]
+    now = SINCE + 60_000
     assert.deepEqual(updates(), [])
+    // Heard all the same, by whoever cannot see the line.
+    assert.match(textOf(every(draw(steps, true), n => n.props?.role === 'status')[0]), new RegExp(tIn('es', 'chat.actividadFuentesConsultadas')))
   } finally { progress = undefined; wording = undefined }
 })

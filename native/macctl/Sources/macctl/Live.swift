@@ -1,8 +1,6 @@
 import AppKit
 import ApplicationServices
 import ImageIO
-import ScreenCaptureKit
-import UniformTypeIdentifiers
 import MacCtlCore
 
 /// The person's live view. Frames stay in memory and input is bound to the exact captured process and window.
@@ -70,11 +68,10 @@ enum Live {
         if lane != nil && startedLocked { throw MacCtlError(ErrorCode.captureRaced, "The Mac locked; picture it again") }
         try Perm.requireScreenRecording()
         let query = try a.requireString("app")
-        let running = Apps.running()
+        let running = a.int("pid").map { [NSRunningApplication(processIdentifier: pid_t(clamping: $0))].compactMap { $0 } } ?? Apps.running()
         // Apps.resolve also discovers AX focus. Build the matcher records without that interactive query.
         let records = running.map { AppRecord(name: Apps.name($0), bundleId: $0.bundleIdentifier, pid: $0.processIdentifier, regular: $0.activationPolicy == .regular) }
-        let candidates = a.int("pid").map { expected in records.filter { Int($0.pid) == expected } } ?? records
-        guard let match = AppMatcher.match(query, in: candidates, allowPrefix: false), let app = running.first(where: { $0.processIdentifier == match.pid }) else {
+        guard let match = AppMatcher.match(query, in: records, allowPrefix: false), let app = running.first(where: { $0.processIdentifier == match.pid }) else {
             throw MacCtlError(ErrorCode.noWindow, "The app changed or closed; read its window again")
         }
         // A protected Settings pane cannot be classified without AX; leave it unavailable under lock.
@@ -83,7 +80,6 @@ enum Live {
         let pid = app.processIdentifier
         let launched = app.launchDate
         let name = Apps.name(app)
-        if let expected = a.int("pid"), expected != Int(pid) { throw MacCtlError(ErrorCode.noWindow, "The app restarted; read its window again") }
         let hint = a.raw["frame"] as? [String: Any]
         let wanted: CGRect? = {
             if let hint, let x = hint["x"] as? Double, let y = hint["y"] as? Double,
@@ -110,7 +106,7 @@ enum Live {
             image = try await lockedImage(window)
             captureSource = "cua"
         } else {
-            do { image = try await screenImage(window); captureSource = "sck" }
+            do { image = try await Screenshot.image(of: window, maxWidth: 1280, pixelScale: 1); captureSource = "sck" }
             catch {
                 guard Guard.refresh() else { throw error }
                 if lane != nil { throw MacCtlError(ErrorCode.captureRaced, "The Mac locked during capture") }
@@ -145,19 +141,6 @@ enum Live {
             throw MacCtlError(ErrorCode.captureFailed, "Invalid live window image")
         }
         return image
-    }
-
-    private static func screenImage(_ window: CGWindowInfo) async throws -> CGImage {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let scWindow = content.windows.first(where: { $0.windowID == window.id && $0.owningApplication?.processID == window.pid }) else {
-            throw MacCtlError(ErrorCode.noWindow, "The captured window closed")
-        }
-        let filter = SCContentFilter(desktopIndependentWindow: scWindow)
-        let size = CaptureSize.fit(width: Double(window.bounds.width), height: Double(window.bounds.height), pixelScale: 1, maxWidth: 1280)
-        let config = SCStreamConfiguration()
-        config.width = size.width; config.height = size.height
-        config.showsCursor = false; config.ignoreShadowsSingleWindow = true
-        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
     static func take(_ a: Req) throws -> JSON {
@@ -198,8 +181,7 @@ enum Live {
     ///
     /// Only inside the window she is looking at: an element of another window of the app is never pressed.
     private static func press(at point: CGPoint, app: AXUIElement, frame: Frame, right: Bool) -> Bool {
-        var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit) == .success, let start = hit else { return false }
+        guard let start = AXH.hit(app, at: point) else { return false }
         func role(_ el: AXUIElement) -> String { AXH.string(AXH.get(el, kAXRoleAttribute)) ?? "" }
         let window = role(start) == "AXWindow" ? start : AXH.element(AXH.get(start, kAXWindowAttribute))
         guard let window, AXH.frame(window) == frame.bounds else { return false }
@@ -209,7 +191,7 @@ enum Live {
         // has acted, as in Act.click: that is delivered. Sending the tap again by another route would land on whatever
         // is under her finger by then («Delete» in the dialog her tap just opened).
         func perform(_ action: String, on el: AXUIElement) -> Bool {
-            let err = AXUIElementPerformAction(el, action as CFString)
+            let err = AXH.perform(el, action)
             return err == .success || err == .cannotComplete
         }
         func parent(_ el: AXUIElement) -> AXUIElement? {
@@ -275,20 +257,11 @@ enum Live {
     /// Her scroll, through the scroll bar of what is under her finger when the app exposes one: like `press`, it needs
     /// no event, so it works in a window that is not in front. Points of content, positive = down / right.
     private static func scroll(at point: CGPoint, app: AXUIElement, frame: Frame, dx: Int, dy: Int) -> Bool {
-        var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit) == .success, let start = hit else { return false }
+        guard let start = AXH.hit(app, at: point) else { return false }
         let isWindow = AXH.string(AXH.get(start, kAXRoleAttribute)) == "AXWindow"
         guard let window = isWindow ? start : AXH.element(AXH.get(start, kAXWindowAttribute)), AXH.frame(window) == frame.bounds,
-              let area = Act.ancestor(start, role: "AXScrollArea"), let shown = AXH.frame(area) else { return false }
-        let content = AXH.children(area).compactMap(AXH.frame).max { ($0.width * $0.height) < ($1.width * $1.height) }
-        var moved = false
-        for (delta, bar, visible, total) in [(dy, kAXVerticalScrollBarAttribute, shown.height, content?.height ?? 0), (dx, kAXHorizontalScrollBarAttribute, shown.width, content?.width ?? 0)] where delta != 0 {
-            guard let el = AXH.element(AXH.get(area, bar)), AXH.isSettable(el, kAXValueAttribute),
-                  let current = (AXH.get(el, kAXValueAttribute) as? NSNumber)?.doubleValue, total > visible + 1 else { continue }
-            let next = max(0, min(1, current + Double(delta) / Double(total - visible)))
-            if next == current || AXH.set(el, kAXValueAttribute, NSNumber(value: next)) == .success { moved = true }
-        }
-        return moved
+              let area = Act.ancestor(start, role: "AXScrollArea") else { return false }
+        return Act.move(area, dx: Double(dx), dy: Double(dy))
     }
 
     /// Her tap. The control itself through accessibility (`press`); what accessibility cannot press (web content,
@@ -300,7 +273,8 @@ enum Live {
         let point = CGPoint(x: frame.bounds.minX + x * frame.bounds.width, y: frame.bounds.minY + y * frame.bounds.height)
         let right = event.string("button") == "right"
         if press(at: point, app: app, frame: frame, right: right) { return }
-        if try await Cua.pixelClick(at: point, button: right ? "right" : "left", count: 1, modifiers: [], pid: frame.pid, window: frame.window) != nil { return }
+        if let window = Windows.onScreen(pid: frame.pid).first(where: { $0.id == frame.window }),
+           try await Cua.pixelClick(at: point, button: right ? "right" : "left", count: 1, modifiers: [], window: window) != nil { return }
         Input.toProcess(frame.pid, window: frame.window) { Input.click(at: point, button: right ? .right : .left, count: 1, modifiers: []) }
     }
 

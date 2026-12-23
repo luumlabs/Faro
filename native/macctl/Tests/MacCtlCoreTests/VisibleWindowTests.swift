@@ -13,6 +13,32 @@ final class VisibleWindowTests: XCTestCase {
         }
     }
 
+    func testTwoWindowsOfAnAppInTheSamePlaceAreToldApartByTheirTitle() {
+        let frame = CGRect(x: 0, y: 25, width: 1440, height: 875)
+        func own(_ names: [String?], title: String?) -> Int? {
+            VisibleWindow.own(Array(names.enumerated()), frame: frame, title: title, bounds: { _ in frame }, name: { $0.element })?.offset
+        }
+        // The one asked for is behind the other, whichever comes first.
+        XCTAssertEqual(own(["Lista de regalos", "Carta a Marta"], title: "Carta a Marta"), 1)
+        // A browser says its own name after the page's to accessibility only.
+        XCTAssertEqual(own(["Correo", "Mapa"], title: "Mapa - Navegador"), 1)
+        XCTAssertNil(own(["Nueva pestaña", "Nueva pestaña"], title: "Nueva pestaña"), "alike: none is guessed")
+        XCTAssertNil(own([nil, nil], title: "Carta a Marta"))
+        XCTAssertNil(own(["Carta", "Carta a"], title: "Carta a Marta"))
+        XCTAssertEqual(own([nil], title: "Carta a Marta"), 0)
+        XCTAssertNil(VisibleWindow.own([frame.insetBy(dx: 30, dy: 30)], frame: frame, title: nil, bounds: { $0 }, name: { _ in nil }), "never another for want of it")
+    }
+
+    func testWhatAStepOpenedIsWhatWasNotThere() {
+        XCTAssertEqual(VisibleWindow.opened(before: [1: true, 2: false], now: [1: true, 2: false]), [])
+        XCTAssertEqual(VisibleWindow.opened(before: [1: true], now: [1: true, 5: true]), [5])
+        // A menu or a popover the app made before and shows again; a window it keeps out of sight says nothing.
+        XCTAssertEqual(VisibleWindow.opened(before: [1: true, 2: false], now: [1: true, 2: true, 9: false]), [2])
+        XCTAssertEqual(VisibleWindow.opened(before: [1: true, 5: true], now: [1: true]), [])
+        // The app is on another Space.
+        XCTAssertEqual(VisibleWindow.opened(before: [1: false], now: [1: false, 5: false]), [5])
+    }
+
     func testPointAndBothDragEndpointsStayOnTheVerifiedWindow() {
         let bounds = CGRect(x: -1500, y: -40, width: 480, height: 310)
         let origin = bounds.origin

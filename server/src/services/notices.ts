@@ -7,7 +7,7 @@ import { bus, type FaroEvent } from '../bus.ts'
 import { isHers, lockScreenText, nextRun, type Notification, type Task } from './basics.ts'
 import { alarmBody, alarmDelivered, calendarAlarms } from './calendar-alarms.ts'
 import { signInEpoch } from './mcp.ts'
-import { handoffThread } from './handoff.ts'
+import { handoffThreads } from './handoff.ts'
 import { tailnetEnds } from './health.ts'
 import { pushService, noticeLevel, approvalLevel } from './push.ts'
 import { reacted } from './reactions.ts'
@@ -108,9 +108,9 @@ export function watchNotices(app: App): () => void {
   })
 }
 
-/** A step of this conversation waits for her permission, or she holds a window it handed her: the work goes on when she is done. */
+/** A step of this conversation waits for her permission, or she holds what it handed her, a window or the Mac: the work goes on when she is done. */
 export function waitsOnHer(app: App, conversationId: string): boolean {
-  return app.approvals.list('pending').some((a) => a.conversationId === conversationId) || !!app.db.get('SELECT 1 FROM notifications WHERE thread = ? AND read = 0', handoffThread(conversationId))
+  return app.approvals.list('pending').some((a) => a.conversationId === conversationId) || !!app.db.get('SELECT 1 FROM notifications WHERE thread IN (?, ?) AND read = 0', ...handoffThreads(conversationId))
 }
 
 /**
@@ -173,10 +173,10 @@ export function answersWaiting(db: App['db'], conversationId: string): number {
 
 /**
  * The agent already said something itself (notify_user, a question): one notice is enough. A handoff's own notice was
- * about the window, not the answer.
+ * about the window or the Mac, not the answer.
  */
 const rangItself = (app: App, conversationId: string, since: number) =>
-  !!app.db.get('SELECT 1 FROM notifications WHERE conversation_id = ? AND created_at >= ? AND alert = 1 AND (thread IS NULL OR thread != ?)', conversationId, new Date(since).toISOString(), handoffThread(conversationId))
+  !!app.db.get('SELECT 1 FROM notifications WHERE conversation_id = ? AND created_at >= ? AND alert = 1 AND (thread IS NULL OR thread NOT IN (?, ?))', conversationId, new Date(since).toISOString(), ...handoffThreads(conversationId))
 
 /**
  * What she asked for stopped half-way and waits for a word of hers: it failed, her screen locked, or Faro closed in

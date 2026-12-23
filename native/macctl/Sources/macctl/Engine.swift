@@ -13,8 +13,8 @@ import MacCtlCore
  *   foreground  the app comes forward for a moment and the previous one returns; only when the step asks for it or
  *               the person has not touched the Mac for a while, and never while the screen is locked.
  *
- * Element numbers are stable for the life of the engine (the same button keeps its number across reads), so state
- * after an action comes back as a diff: what appeared, changed or went away.
+ * Element numbers are stable for the life of the engine (the same button keeps its number across reads), and each
+ * comes with a mark of what the element said (ControlMark): the step that uses the number brings the mark back.
  */
 
 /// An AXUIElement usable as a dictionary key (CFEqual/CFHash identify the same remote element).
@@ -39,8 +39,12 @@ final class Registry {
     private var ids: [ElementKey: Int] = [:]
     private var els: [Int: AXUIElement] = [:]
     private var next = 1
-    /// The last rendering sent for a window, for diffs.
-    var last: (window: String, lines: [StateLine])?
+    /// The last window read and how it was, whoever asked: whether a step changed anything in it.
+    var seen: (window: String, lines: [StateLine])?
+    /// What the app is made with, read once from its bundle.
+    var make: AppMake?
+    /// Asked for its pages, it showed none in time: it is not waited for again.
+    var pageless = false
     /// Cached menu shortcuts (key equivalents → menu item).
     var shortcuts: (at: Date, items: [(char: String, mods: Int, el: AXUIElement)])?
 
@@ -51,7 +55,7 @@ final class Registry {
             // Numbers keep growing, so an old number never points at a new element.
             ids.removeAll()
             els.removeAll()
-            last = nil
+            seen = nil
         }
         let i = next
         next += 1
@@ -75,6 +79,18 @@ enum Engine {
         /// This call found the app closed and started it: said in what it returns, so the server can put it away after.
         var launched = false
         var pid: pid_t { app.processIdentifier }
+
+        @MainActor var make: AppMake {
+            if let known = reg.make { return known }
+            let bundle = app.bundleURL.flatMap(Bundle.init(url:))
+            let frameworks = bundle?.privateFrameworksURL.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) } ?? []
+            // An iPad app as it comes keeps its own Info.plist beside its executable, inside another bundle.
+            let beside = app.executableURL.map { $0.deletingLastPathComponent().appendingPathComponent("Info.plist") }
+            let info = bundle?.infoDictionary.flatMap { $0.isEmpty ? nil : $0 } ?? beside.flatMap { NSDictionary(contentsOf: $0) as? [String: Any] } ?? [:]
+            let make = AppMake.of(bundleId: app.bundleIdentifier, info: info, frameworks: frameworks)
+            reg.make = make
+            return make
+        }
     }
 
     // MARK: Apps
@@ -108,13 +124,14 @@ enum Engine {
         }
         let name = Apps.name(app)
         let appEl = AXH.appElement(app.processIdentifier)
-        try AXH.enableManualAccessibility(appEl, appName: name)
-        if WebPage.isChromium(app.bundleIdentifier), AXH.bool(AXH.get(appEl, "AXEnhancedUserInterface")) != true {
-            // Chromium only exposes web content to accessibility clients that ask for it.
-            AXH.set(appEl, "AXEnhancedUserInterface", kCFBooleanTrue)
-            Apps.pause(0.2)
+        let c = Ctx(app: app, appEl: appEl, name: name, reg: Registry.of(app.processIdentifier), launched: launched)
+        if try AXH.askForPages(appEl, appName: name, chromium: WebPage.isChromium(app.bundleIdentifier)), !c.reg.pageless {
+            c.reg.pageless = !Apps.wait(timeout: 0.5, interval: 0.03) {
+                guard let win = (try? targetWindow(c, index: nil))?.el else { return true }
+                return Pages.top(of: win).contains { !AXH.children($0).isEmpty }
+            }
         }
-        return Ctx(app: app, appEl: appEl, name: name, reg: Registry.of(app.processIdentifier), launched: launched)
+        return c
     }
 
     /// Launches an installed app (a real bundle in the Applications folders, not on the deny list) through
@@ -150,7 +167,7 @@ enum Engine {
     /// Opens an app, or brings it forward (`activate`). Only LaunchServices and NSRunningApplication, from this
     /// process: no Accessibility needed (reading and operating an app need it; opening one never did). The rules
     /// stay: an installed bundle in the Applications folders, never one on the deny list, nothing while the person
-    /// holds the Mac or after her Esc, and coming forward only when the screen is unlocked.
+    /// holds the Mac or after her stop, and coming forward only when the screen is unlocked.
     static func open(_ a: Req) async throws -> JSON {
         let q = try a.requireString("app").trimmingCharacters(in: .whitespacesAndNewlines)
         try Session.checkCanAct(a.string("session"))
@@ -204,23 +221,47 @@ enum Engine {
             }
             return (wins[index], index)
         }
-        if let f = AXH.element(AXH.get(c.appEl, kAXFocusedWindowAttribute)) ?? AXH.element(AXH.get(c.appEl, kAXMainWindowAttribute)),
-           let i = wins.firstIndex(where: { CFEqual($0, f) })
-        {
+        if let f = keyWindow(c) ?? AXH.element(AXH.get(c.appEl, kAXMainWindowAttribute)), let i = wins.firstIndex(where: { CFEqual($0, f) }) {
             return (wins[i], i)
         }
         return wins.first.map { ($0, 0) }
     }
 
+    /// The window an element is in as the app lists them: for a sheet, and what is in it, the one the sheet is on.
+    private static func whole(_ el: AXUIElement) -> AXUIElement { AXH.element(AXH.get(el, kAXWindowAttribute)) ?? el }
+
+    /// The app's window that has the keyboard.
+    static func keyWindow(_ c: Ctx) -> AXUIElement? { AXH.element(AXH.get(c.appEl, kAXFocusedWindowAttribute)).map(whole) }
+
+    /// The window of the app that the window server calls `id`.
+    private static func window(_ c: Ctx, id: CGWindowID?) -> AXUIElement? {
+        guard let id else { return nil }
+        return (try? windows(c))?.first { surface(c, of: $0)?.id == id }
+    }
+
+    /// Where a step worked: the window of its control or its point (nil: the keyboard and the menus go to the app's
+    /// own), and the one that had the keyboard before it.
+    struct Worked { var window: AXUIElement?, keyboard: AXUIElement? }
+
+    /// Looked at before the step: a control may be gone once it is pressed.
+    static func works(_ c: Ctx, _ step: Req) -> Worked {
+        var own = step.int("element").flatMap(c.reg.element).map(whole)
+        if own == nil, let p = step.point() ?? step.point("from_x", "from_y") {
+            own = window(c, id: ((try? pictured(c, step)) ?? window(c, at: p))?.id)
+        }
+        return Worked(window: own, keyboard: keyWindow(c))
+    }
+
     /// The companion follows the foreground app, never an arbitrary fallback window of the same process.
     static func requireFront(_ c: Ctx, window: AXUIElement?) throws -> CGWindowInfo? {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == c.pid,
-              let window, let focused = AXH.element(AXH.get(c.appEl, kAXFocusedWindowAttribute)),
-              CFEqual(window, focused) else {
+              let window, let focused = AXH.element(AXH.get(c.appEl, kAXFocusedWindowAttribute)), CFEqual(window, whole(focused)) else {
             throw MacCtlError(ErrorCode.noWindow, "the active window changed; read it again")
         }
         guard let frame = AXH.frame(window) else { return nil }
-        let list = Windows.onScreen(pid: c.pid).filter { $0.layer == 0 && $0.alpha > 0.01 && $0.bounds.width > 1 && $0.bounds.height > 1 }
+        // A sheet is a surface of its own, over the window it is on.
+        let sheet = CFEqual(window, focused) ? nil : AXH.frame(focused)
+        let list = Windows.onScreen(pid: c.pid).filter { w in w.ordinary && w.shows && sheet.map { VisibleWindow.sameFrame(w.bounds, $0) } != true }
         return VisibleWindow.match(list, frame: frame, bounds: { $0.bounds }, title: { $0.title }) {
             AXH.titleButtonFrames(window)
         }
@@ -241,27 +282,31 @@ enum Engine {
                 throw MacCtlError(ErrorCode.noWindow, "the foreground app changed")
             }
             try Perm.requireAccessibility()
-            return try await state(context(for: active, action: "read"), a)
+            return try await state(context(for: active, action: "read"), a).json
         }
         let c = try await context(a.string("app"), action: "read")
-        return try await state(c, a)
+        await Cua.warm()
+        return try await state(c, a).json
     }
 
-    static func state(_ c: Ctx, _ a: Req, afterAction: Bool = false) async throws -> JSON {
-        let depth = min(40, max(1, a.int("depth") ?? 16))
+    /// `after`: the reading that answers some steps, by where the last of them worked. `still`: the window reads as it
+    /// did the last time it was read.
+    static func state(_ c: Ctx, _ a: Req, after: Worked? = nil) async throws -> (json: JSON, still: Bool) {
         let maxNodes = min(3000, max(20, a.int("max") ?? 450))
+        // How many characters of outline whoever asked can take; a search is given all that was read.
+        let room = a.int("room") ?? .max, search = a.bool("search") == true
         let front = a.bool("frontOnly") == true
         // Only a standalone checkFront probe may omit the tree. A post-action
         // observation must always read the controls again before it can be reused.
-        let identityOnly = !afterAction && a.bool("identityOnly") == true
-        let followup = afterAction && front && a.bool("panelFollowup") == true
+        let identityOnly = after == nil && a.bool("identityOnly") == true
+        let followup = after != nil && front && a.bool("panelFollowup") == true
         if identityOnly || followup {
             guard front, a.int("frontPid") == Int(c.pid), !c.app.isTerminated else {
                 throw MacCtlError(ErrorCode.noWindow, "the foreground app changed")
             }
         }
         // targetWindow → windows validates the interactive session before any AX request.
-        let target = try targetWindow(c, index: front ? nil : a.int("window"))
+        let target = try front ? targetWindow(c, index: nil) : shown(c, a, after: after)
         let initial = front ? try requireFront(c, window: target?.el) : nil
         if identityOnly || followup {
             guard let initial, initial.id != 0, !followup || a.int("frontWindowId") == Int(initial.id) else {
@@ -270,32 +315,31 @@ enum Engine {
         }
         let initialTitle = front ? target.flatMap { AXH.string(AXH.get($0.el, kAXTitleAttribute)) } : nil
         let deadline = Date().addingTimeInterval(min(10, max(1, a.double("budget") ?? 6)))
-        var limits = CrawlLimits(maxDepth: depth, maxVisits: max(maxNodes * 3, 300), deadline: deadline, outputLimit: maxNodes)
+        var limits = CrawlLimits(maxDepth: 16, maxVisits: max(maxNodes * 3, 300), deadline: deadline, outputLimit: search ? nil : maxNodes,
+                                 search: search ? Date().addingTimeInterval(2) : nil)
         let reg = c.reg
         let idFor: (AXUIElement) -> String = { String(reg.id($0)) }
         var roots: [TreeNode] = []
-        var truncated = false
+        var truncated = false, away = 0
         var warnings: [String] = []
 
-        func crawl(_ el: AXUIElement, _ ref: RefPath) throws {
+        func crawl(_ el: AXUIElement) throws {
             guard limits.maxVisits > 0 else { truncated = true; return }
-            let r = try Crawler.crawl(el, ref: ref, limits: limits, appName: c.name, idFor: idFor)
+            let r = try Crawler.crawl(el, limits: limits, appName: c.name, idFor: idFor)
             limits.maxVisits -= r.visited
             truncated = truncated || r.truncated
+            away += r.away
             if let w = r.warning { warnings.append(w) }
             roots.append(TreePruner.prune(r.root))
         }
         if !identityOnly {
-            if let t = target { try crawl(t.el, RefPath(root: .window(t.index))) }
+            if let t = target { try crawl(t.el) }
             // Open context menus and pop-ups hang off the application element.
-            for (i, k) in AXH.children(c.appEl).enumerated() where AXH.string(AXH.get(k, kAXRoleAttribute)) == "AXMenu" {
-                try crawl(k, RefPath(root: .application, path: [i]))
-            }
+            for k in AXH.children(c.appEl) where AXH.string(AXH.get(k, kAXRoleAttribute)) == "AXMenu" { try crawl(k) }
         }
-        let (limited, dropped) = TreePruner.limit(roots, max: maxNodes)
+        let (limited, dropped) = TreePruner.limit(roots, max: search ? .max : maxNodes, room: room)
         truncated = truncated || dropped > 0
-        var lines: [StateLine] = []
-        for r in limited { lines += StateText.lines(r) }
+        let lines = limited.flatMap { StateText.lines($0) }
 
         var o = JSONObject()
         o.set("app", Apps.info(c.app))
@@ -348,8 +392,7 @@ enum Engine {
             }
             if let fr = frame {
                 o.set("frame", Windows.frameJSON(fr))
-                let exact = front ? [active].compactMap { $0 } : Windows.onScreen(pid: c.pid).filter { $0.layer == 0 && VisibleWindow.sameFrame($0.bounds, fr) }
-                if exact.count == 1 { o.set("windowId", .int(Int(exact[0].id))) }
+                if let own = front ? active : surface(c, of: t.el) { o.set("windowId", .int(Int(own.id))) }
             }
         }
         if !front && wins.count > 1 {
@@ -358,41 +401,50 @@ enum Engine {
             }))
         }
         if identityOnly {
-            // No tree, menu, pixels or model-facing diff. The title, bounds, focused
+            // No tree, menu or pixels. The title, bounds, focused
             // control and browser origins above all came from this request.
             try Guard.requireInteractiveSession()
-            reg.last = nil
-            return o.json
+            reg.seen = nil
+            return (o.json, false)
         }
 
-        let windowKey = target.map { String(reg.id($0.el)) } ?? "none"
-        func full() -> JSON { .string(lines.map(\.rendered).joined(separator: "\n")) }
-        if a.bool("full") != true, let last = reg.last, last.window == windowKey {
-            let d = StateDiff.compute(old: last.lines, new: lines)
-            if d.isEmpty {
-                o.set("unchanged", true)
-            } else if d.worthIt(fullCount: lines.count) {
-                o.set("diff", .string(d.render()))
-                if followup { o.set("text", full()) }
-            } else {
-                o.set("text", full())
-            }
-        } else {
-            o.set("text", full())
+        let window = target.map { String(reg.id($0.el)) } ?? "none"
+        o.set("text", .string(lines.map(\.rendered).joined(separator: "\n")))
+        // What each of them says, taken from all that was read inside it and not from what fits in the outline.
+        var marks = JSONObject()
+        let shown = Set(lines.map(\.id))
+        func mark(_ n: TreeNode) {
+            if shown.contains(n.ref), let m = ControlMark(ControlLook(n), in: window) { marks.set(n.ref, .string(m.written)) }
+            n.children.forEach(mark)
         }
+        roots.forEach(mark)
+        o.set("marks", marks.json)
         o.set("nodeCount", .int(lines.count))
         if truncated { o.set("truncated", true) }
+        if away > 0 { o.set("away", .int(away)) }
         if target == nil { o.set("warning", "the app has no window open (it may be in another Space, minimized, or still launching)") }
         if !warnings.isEmpty { o.set("warning", .string(warnings.joined(separator: "; "))) }
         if followup { o.set("panelFollowup", true) }
         if !followup, a.bool("screenshot") == true, !front || active != nil {
-            // Private input in the app: the reading goes on as text, and says there is no picture and why.
+            // Private input in the app, or a window that cannot be pictured: the reading goes on as text, and says there is no picture and why.
             do { o.set("screenshot", try await Snap.window(c, target?.el, out: a.string("out"), maxWidth: a.int("maxWidth") ?? 1440, only: active, title: initialTitle)) }
-            catch let error as MacCtlError where error.code == ErrorCode.privateCapture { o.set("captureRefused", .string(error.code)) }
+            catch let error as MacCtlError where error.code == ErrorCode.privateCapture || !front && error.code == ErrorCode.noWindow { o.set("captureRefused", .string(error.code)) }
         }
         try Guard.requireInteractiveSession()
-        if front { reg.last = nil } else { reg.last = (windowKey, lines) }
-        return o.json
+        let still = !front && reg.seen.map { $0 == (window, lines) } == true
+        reg.seen = front ? nil : (window, lines)
+        return (o.json, still)
+    }
+
+    /// The window to read: the one that shows what the steps before it did; the one that was read last (`windowId`) while
+    /// it is open; or as targetWindow says.
+    private static func shown(_ c: Ctx, _ a: Req, after: Worked?) throws -> (el: AXUIElement, index: Int)? {
+        let open = try windows(c).map(ElementKey.init)
+        let known = after.map {
+            Batch.shows(worked: $0.window.map(ElementKey.init), keyboard: $0.keyboard.map(ElementKey.init), now: keyWindow(c).map(ElementKey.init), open: open)
+        } ?? window(c, id: a.int("windowId").flatMap(CGWindowID.init(exactly:))).map(ElementKey.init)
+        if let known, let i = open.firstIndex(of: known) { return (known.el, i) }
+        return try targetWindow(c, index: a.int("window"))
     }
 
     /// What an element is (for the server's approval gate, which judges the element, not the model's words).
@@ -400,18 +452,34 @@ enum Engine {
     static func describe(_ a: Req) async throws -> JSON {
         try Guard.requireInteractiveSession()
         let c = try await context(a.string("app"), action: "read", launch: false)
-        var el = try element(c, a)
-        if el == nil, let p = a.point() {
-            var hit: AXUIElement?
-            if AXUIElementCopyElementAtPosition(c.appEl, Float(p.x), Float(p.y), &hit) == .success { el = hit }
-        }
         var o = JSONObject()
         o.set("app", Apps.info(c.app))
         if let f = focused(c) {
             let (v, _) = AXH.multi(f, [kAXRoleAttribute, kAXSubroleAttribute])
             o.set("focusedSecure", .bool(SecretText.isSecureRole(AXH.string(v[0]), subrole: AXH.string(v[1]))))
         }
-        guard let el else { return o.json }
+        guard let steps = a.steps() else {
+            o.merge(try control(c, a))
+            return o.json
+        }
+        o.set("steps", .array(try steps.enumerated().map { i, step in
+            do {
+                return try control(c, step)
+            } catch let e as MacCtlError {
+                // One that is gone or out of reach is told by its own step; what is not as it was read, or an app that
+                // does not answer, leaves the whole batch without a judgement.
+                guard [ErrorCode.refChanged, ErrorCode.appNotResponding].contains(e.code) else { return .null }
+                throw StepError(index: i, action: step.string("action") ?? "?", done: [], error: e)
+            }
+        }))
+        return o.json
+    }
+
+    /// What a step is on, as it is judged and told; null when that is nothing.
+    private static func control(_ c: Ctx, _ a: Req) throws -> JSON {
+        try hold(c, a)
+        guard let el = try target(c, a) else { return .null }
+        var o = JSONObject()
         let n = AXH.fetch(el, ref: String(c.reg.id(el)), withActions: true).node
         o.set("id", .string(n.ref))
         // A guide can point to an AX element without taking a screenshot or moving the mouse.
@@ -425,10 +493,7 @@ enum Engine {
         o.setIfPresent("identifier", n.identifier)
         if let win = (n.role == "AXWindow" ? el : AXH.element(AXH.get(el, kAXWindowAttribute))) {
             o.setIfPresent("window", AXH.string(AXH.get(win, kAXTitleAttribute)))
-            if let fr = AXH.frame(win) {
-                let exact = Windows.onScreen(pid: c.pid).filter { $0.layer == 0 && VisibleWindow.sameFrame($0.bounds, fr) }
-                if exact.count == 1 { o.set("windowId", .int(Int(exact[0].id))) }
-            }
+            if let own = surface(c, of: win) { o.set("windowId", .int(Int(own.id))) }
         }
         o.set("secure", .bool(SecretText.isSecureRole(n.role, subrole: n.subrole)))
         if WebPage.isBrowser(c.app.bundleIdentifier) {
@@ -449,6 +514,8 @@ enum Engine {
         }
         o.set("actions", .array(n.actions.map { .string(StateText.compactRole($0)) }))
         o.set("line", .string(StateText.line(n)))
+        // A point has no number whose reading could be held to: what is there now goes back with the step that presses it.
+        if a.int("element") == nil { o.setIfPresent("mark", ControlMark(look(el), in: "")?.written) }
         return o.json
     }
 
@@ -471,12 +538,7 @@ enum Engine {
     /// Finds the target AXWindow containing `point`, or falls back to the app's focused/main/first window.
     static func windowElement(_ c: Ctx, at point: CGPoint? = nil) -> AXUIElement? {
         if let point, AXIsProcessTrusted() {
-            var hit: AXUIElement?
-            if AXUIElementCopyElementAtPosition(c.appEl, Float(point.x), Float(point.y), &hit) == .success, let hit {
-                let role = AXH.string(AXH.get(hit, kAXRoleAttribute))
-                if role == "AXWindow" { return hit }
-                if let win = AXH.element(AXH.get(hit, kAXWindowAttribute)) { return win }
-            }
+            if let win = AXH.hit(c.appEl, at: point).flatMap(AXH.window) { return win }
             let wins = (try? windows(c)) ?? []
             if let matching = wins.first(where: { AXH.frame($0)?.contains(point) == true }) { return matching }
         }
@@ -495,10 +557,7 @@ enum Engine {
         }
         defer {
             // Only while the app Faro brought forward is still there: one she went to meanwhile stays in front.
-            if let p = previous, p.processIdentifier != c.pid, !Guard.locked, Apps.isFrontmost(c.pid) {
-                Front.helperAsks(p.processIdentifier)
-                _ = p.activate(options: [])
-            }
+            if let p = previous, p.processIdentifier != c.pid, !Guard.locked, Apps.isFrontmost(c.pid) { Front.giveBack(to: p) }
         }
         try Safety.checkFrontmost(action: "operate")
         // Global events go to whatever is in front: only if that is still the app this step was judged on.
@@ -512,30 +571,100 @@ enum Engine {
         return try body()
     }
 
-    /// The window under a point in this app (for addressing process-targeted mouse events).
-    static func windowId(_ c: Ctx, at p: CGPoint) -> CGWindowID? {
-        Windows.onScreen(pid: c.pid).first { $0.layer == 0 && $0.bounds.contains(p) }?.id
+    /// The window a step's x/y were read from, while it is as it was pictured. Nil: they are of the whole screen.
+    static func pictured(_ c: Ctx, _ step: Req) throws -> CGWindowInfo? {
+        guard let w = (step.raw["pictured"] as? [String: Any]).map(Req.init), let id = w.int("id"), let at = w.point(),
+              let width = w.double("w"), let height = w.double("h") else { return nil }
+        let now = Windows.all(pid: c.pid).first { Int($0.id) == id }
+        if let why = PicturedWindow.stale(then: CGRect(origin: at, size: CGSize(width: width, height: height)), now: now?.bounds) {
+            throw MacCtlError(ErrorCode.pictureStale, "\(why); nothing was done")
+        }
+        return now
+    }
+
+    /// What a click at a point presses: in the window it was read from, though another of the app's covers it by now.
+    static func hit(_ c: Ctx, at p: CGPoint, in pictured: CGWindowInfo?) -> AXUIElement? {
+        guard let pictured, window(c, at: p)?.id != pictured.id else { return AXH.hit(c.appEl, at: p) }
+        let behind = (try? windows(c))?.first { surface(c, of: $0)?.id == pictured.id }
+        return behind.map { PicturedWindow.innermost(of: $0, at: p) { AXH.children($0).map { ($0, AXH.frame($0)) } } }
+    }
+
+    /// The window an element is in, as the window server knows it. Of two that cannot be told apart, the one in front
+    /// if the app works in it.
+    static func surface(_ c: Ctx, of el: AXUIElement) -> CGWindowInfo? {
+        guard let win = AXH.window(of: el), let frame = AXH.frame(win) else { return nil }
+        let own = VisibleWindow.own(Windows.all(pid: c.pid).filter(\.holdsContent), frame: frame,
+                                    title: AXH.string(AXH.get(win, kAXTitleAttribute)), bounds: { $0.bounds }, name: { $0.title })
+        if own != nil || AXH.bool(AXH.get(win, kAXMainAttribute)) != true { return own }
+        return Windows.onScreen(pid: c.pid).first { $0.holdsContent && VisibleWindow.sameFrame($0.bounds, frame) }
+    }
+
+    /// The window of the app that takes an event at a point. For an element, the one in front there only if that shows
+    /// it (a popover is a window of its own); another of the app's windows over it would take the event, so it is its
+    /// own window then, or nil if that cannot be told.
+    static func window(_ c: Ctx, at p: CGPoint, showing el: AXUIElement? = nil) -> CGWindowInfo? {
+        let here = Windows.onScreen(pid: c.pid).filter { $0.shows && $0.bounds.contains(p) }
+        guard let el else { return here.first(where: \.holdsContent) }
+        guard let hit = AXH.hit(c.appEl, at: p), AXH.within(hit, el) || AXH.within(el, hit) else { return surface(c, of: el) }
+        guard let front = here.first, !front.holdsContent else { return here.first }
+        // Under something the app lays over the screen, or in a menu of its own.
+        return surface(c, of: el).flatMap { own in here.first { $0.id == own.id } } ?? front
     }
 
     // MARK: Elements
 
     static func element(_ c: Ctx, _ step: Req) throws -> AXUIElement? {
-        if let id = step.int("element") {
-            guard let el = c.reg.element(id) else {
-                throw MacCtlError(ErrorCode.refNotFound, "element \(id) is unknown for \(c.name); read the app state again")
-            }
-            var role: CFTypeRef?
-            let err = AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &role)
-            if err == .invalidUIElement {
-                throw MacCtlError(ErrorCode.refNotFound, "element \(id) is gone (the UI changed); read the app state again")
-            }
-            try AXH.checkResponsive(err, app: c.name)
-            return el
+        guard let id = step.int("element") else { return nil }
+        guard let el = c.reg.element(id) else {
+            throw MacCtlError(ErrorCode.refNotFound, "element \(id) is unknown for \(c.name); read the app state again")
         }
-        if let ref = step.string("ref") {
-            return try Resolver.resolve(try RefPath.parse(ref), app: c.appEl, appName: c.name)
+        let err = AXH.copy(el, kAXRoleAttribute).1
+        if err == .invalidUIElement {
+            throw MacCtlError(ErrorCode.refNotFound, "element \(id) is gone (the UI changed); read the app state again", info: twins(c, step))
         }
-        return nil
+        try AXH.checkResponsive(err, app: c.name)
+        return el
+    }
+
+    /// What a step is on: its element, or what the window it was read from has at its point.
+    private static func target(_ c: Ctx, _ step: Req) throws -> AXUIElement? {
+        if let el = try element(c, step) { return el }
+        return try step.point().flatMap { hit(c, at: $0, in: try pictured(c, step)) }
+    }
+
+    private static func look(_ el: AXUIElement) -> ControlLook {
+        ControlLook(el, visits: 60) { el in
+            let f = AXH.fetch(el, ref: "", withActions: false)
+            return (f.node, f.children)
+        }
+    }
+
+    /// A control is acted on only while it says what it did when it was read, or judged at its point (`mark`, with the step).
+    static func hold(_ c: Ctx, _ step: Req) throws {
+        guard let mark = step.string("mark").flatMap(ControlMark.init) else { return }
+        let el = try target(c, step), now = el.map(look)
+        if let now, mark.holds(now) { return }
+        var info = JSONObject()
+        if let el, let now {
+            info.set("now", .string(now.line))
+            if WebPage.isBrowser(c.app.bundleIdentifier) { info.set("pages", .array(Pages.places(Pages.around(el) ?? []).map { .string($0) })) }
+        }
+        throw MacCtlError(ErrorCode.refChanged, "\(step.int("element").map { "element \($0)" } ?? "what is at that point") is not what was read any more; nothing was done", info: info.json)
+    }
+
+    /// The controls that say, in the same window, what one that is gone said: one alone is named (`twin`), of several,
+    /// how many. They are in a state of the app nobody has read, so they are told and never used.
+    private static func twins(_ c: Ctx, _ step: Req) -> JSON? {
+        guard let mark = step.string("mark").flatMap(ControlMark.init), let window = Int(mark.window).flatMap(c.reg.element) else { return nil }
+        let limits = CrawlLimits(maxDepth: 16, maxVisits: 1500, deadline: Date().addingTimeInterval(1))
+        guard let root = try? Crawler.crawl(window, limits: limits, appName: c.name, idFor: { String(c.reg.id($0)) }).root else { return nil }
+        var alike: [String] = []
+        func look(_ n: TreeNode) {
+            if ControlMark(ControlLook(n), in: mark.window) == mark { alike.append(n.ref) }
+            n.children.forEach(look)
+        }
+        look(TreePruner.prune(root))
+        return alike.isEmpty ? nil : alike.count == 1 ? ["twin": .string(alike[0])] : ["twins": .int(alike.count)]
     }
 
     static func center(_ el: AXUIElement) -> CGPoint? {
@@ -607,47 +736,31 @@ enum Engine {
 
 @MainActor
 enum Snap {
-    /// Captures the window (even when covered by others) through ScreenCaptureKit. Image pixel (px, py) is screen
-    /// point (origin.x + px / scale, origin.y + py / scale).
+    /// The picture of one window of an app, covered by others or not (Screenshot.window).
     static func window(_ c: Engine.Ctx, _ win: AXUIElement?, out: String?, maxWidth: Int, only: CGWindowInfo? = nil,
                        title: String? = nil) async throws -> JSON {
         try Perm.requireScreenRecording()
-        let frame = win.flatMap(AXH.frame)
-        guard let info = only ?? cgWindow(pid: c.pid, frame: frame) else {
+        var info = only
+        if info == nil {
+            // One that has just opened or is still moving is found a moment later.
+            Apps.wait(timeout: 0.4) {
+                info = win.map { Engine.surface(c, of: $0) } ?? Windows.frontWindow(pid: c.pid)
+                return info != nil
+            }
+        }
+        guard let info else {
             throw MacCtlError(ErrorCode.noWindow, "\(c.name) has no capturable window (minimized or in another Space?)")
         }
         let path = out ?? (NSTemporaryDirectory() as NSString).appendingPathComponent("macctl-\(UUID().uuidString).png")
-        var o = JSONObject(try await Screenshot.captureWindow(id: info.id, rect: info.bounds, out: path, maxWidth: maxWidth) { owner, bounds in
+        return try await Screenshot.window(info, out: path, maxWidth: maxWidth) {
             guard only != nil else { return }
             try Guard.requireInteractiveSession()
             let current = try Engine.requireFront(c, window: win)
-            guard VisibleWindow.sameFrame(bounds, info.bounds),
-                  win.flatMap({ AXH.string(AXH.get($0, kAXTitleAttribute)) }) == title,
+            guard win.flatMap({ AXH.string(AXH.get($0, kAXTitleAttribute)) }) == title,
                   VisibleWindow.unchanged(pid: c.pid, id: info.id, frame: info.bounds,
-                                          owner: owner, window: current?.id, bounds: current?.bounds) else {
+                                          owner: current?.pid, window: current?.id, bounds: current?.bounds) else {
                 throw MacCtlError(ErrorCode.captureRaced, "the active window changed during the capture")
             }
-        })
-        o.set("windowId", .int(Int(info.id)))
-        return o.json
-    }
-
-    /// The CG window that matches the AX window's frame, else the app's largest normal window.
-    static func cgWindow(pid: pid_t, frame: CGRect?) -> CGWindowInfo? {
-        guard let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else { return nil }
-        let mine: [CGWindowInfo] = list.compactMap { w in
-            guard (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
-                  let num = w[kCGWindowNumber as String] as? NSNumber,
-                  let b = w[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: b as CFDictionary),
-                  (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0, rect.width > 40, rect.height > 40
-            else { return nil }
-            return CGWindowInfo(id: CGWindowID(num.uint32Value), pid: pid, owner: nil, title: w[kCGWindowName as String] as? String,
-                                bounds: rect, layer: 0, alpha: (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1)
         }
-        if let frame, let hit = mine.first(where: { abs($0.bounds.minX - frame.minX) < 3 && abs($0.bounds.minY - frame.minY) < 3 && abs($0.bounds.width - frame.width) < 3 }) {
-            return hit
-        }
-        return mine.max { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
     }
 }

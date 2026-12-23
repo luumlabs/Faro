@@ -22,6 +22,7 @@ import * as wholeMac from '../src/tools/whole-mac.ts'
 import { readsHerMail, toolsFor } from '../src/tools/registry.ts'
 import type { Tool } from '../src/tools/types.ts'
 import { say, sayIn } from '../src/i18n/index.ts'
+import { fakeEngine } from './support/mac-tools.ts'
 
 /*
  * A reported case: she asked Faro to type the code of a sign-in itself. It read the SMS and answered that code
@@ -666,7 +667,7 @@ test('Mac: with no channel of hers on screen a picture of the whole screen reads
     const picture = await mac('mac_screenshot').run({}, s.ctx)
     const took = Date.now() - t0
     assert.equal(picture.images?.length, 1, 'the picture goes without')
-    assert.ok(took >= 2400 && took < 4500, `waited ${took} ms: the cap of one read`)
+    assert.ok(took >= 2400 && took < 4500, `waited ${took} ms: the cap`)
     // A read that does not come back ends the reading: Mensajes is not asked behind it.
     assert.deepEqual(slow.calls.filter((c) => c.cmd === 'state').map((c) => c.args.app), ['com.apple.notificationcenterui'])
     assert.equal(isHerCode(s.ctx.conversationId, CODE), false)
@@ -680,13 +681,11 @@ test('Mac: the words of her channels read for a picture of the whole screen are 
   const e = engine({ FAKE_VISIBLE: 'Mensajes' })
   const w = world('auto')
   try {
-    await mac('mac_ui').run({ app: 'Mensajes' }, w.ctx)
-    await mac('mac_ui').run({ app: 'Mensajes' }, w.ctx)
-    assert.notEqual(e.last('state').full, true, 'its own second look is against its first')
     await mac('mac_screenshot').run({}, w.ctx)
     assert.equal(e.last('state').app, 'com.apple.MobileSMS', 'the picture read Mensajes for codes')
-    await mac('mac_ui').run({ app: 'Mensajes' }, w.ctx)
-    assert.equal(e.last('state').full, true, 'not a diff against words the model never saw')
+    const read = async () => String((await mac('mac_ui').run({ app: 'Mensajes' }, w.ctx)).content)
+    assert.match(await read(), /Tu código de verificación/, 'not «no changes» against words the model never saw')
+    assert.match(await read(), /Sin cambios desde la última lectura/, 'its own second look is against its first')
   } finally {
     e.stop()
     w.cleanup()
@@ -730,25 +729,43 @@ test('Mac: a slow read for codes on a picture of the whole screen stops in the h
     await mac('mac_ui').run({ app: 'TextEdit' }, w.ctx)
     const took = Date.now() - t0
     assert.ok(took < 1500, `the next reading waited ${took} ms`)
-    assert.equal(e.calls.find((c) => c.cmd === 'state' && c.args.app === 'com.apple.notificationcenterui')?.args.budget, 2.5)
+    const { budget } = e.calls.find((c) => c.cmd === 'state' && c.args.app === 'com.apple.notificationcenterui')!.args
+    assert.ok(budget > 2 && budget <= 2.5)
   } finally {
     e.stop()
     w.cleanup()
   }
 })
 
-test('Mac: the changes since the last reading are only ever against this conversation\'s own: a first reading, or one after another conversation read the app, is whole', async () => {
+test('Mac: the 2.5 s are for all that is read for a picture of the whole screen, not for each of her apps', async () => {
+  const asked: string[] = []
+  fakeEngine(async (cmd, args) => {
+    if (cmd === 'screenshot') return { width: 10, height: 10, scale: 1, origin: { x: 0, y: 0 } }
+    if (cmd === 'windows') return { windows: ['com.apple.MobileSMS', 'net.whatsapp.WhatsApp', 'ru.keepcoder.Telegram'].map((bundleId) => ({ bundleId })) }
+    asked.push(args.app)
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    return { app: { name: 'Lenta', bundleId: args.app }, text: '' }
+  })
+  const w = world('auto')
+  try {
+    const t0 = Date.now()
+    await mac('mac_screenshot').run({}, w.ctx)
+    const took = Date.now() - t0
+    assert.ok(took < 3200, `waited ${took} ms`)
+    assert.deepEqual(asked, ['com.apple.notificationcenterui', 'com.apple.MobileSMS', 'net.whatsapp.WhatsApp'])
+  } finally {
+    setMacEngine(undefined)
+    w.cleanup()
+  }
+})
+
+test('Mac: the changes since the last reading are only ever against this conversation\'s own, whoever else read the app meanwhile', async () => {
   const e = engine()
   const a = world('auto')
   const b = world('auto')
-  const fulls = () => e.calls.filter((c) => c.cmd === 'state' && c.args.app === 'Lector').map((c) => c.args.full)
+  const heard = async (w: typeof a) => (/Sin cambios desde/.test(String((await mac('mac_ui').run({ app: 'Lector' }, w.ctx)).content)) ? 'same' : 'whole')
   try {
-    await mac('mac_ui').run({ app: 'Lector' }, a.ctx)
-    await mac('mac_ui').run({ app: 'Lector' }, a.ctx)
-    await mac('mac_ui').run({ app: 'Lector' }, b.ctx)
-    await mac('mac_ui').run({ app: 'Lector' }, a.ctx)
-    await mac('mac_ui').run({ app: 'Lector' }, a.ctx)
-    assert.deepEqual(fulls(), [true, false, true, true, false])
+    assert.deepEqual([await heard(a), await heard(a), await heard(b), await heard(a), await heard(b)], ['whole', 'same', 'whole', 'same', 'same'])
   } finally {
     e.stop()
     a.cleanup()

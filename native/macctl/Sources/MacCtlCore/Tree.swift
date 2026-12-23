@@ -8,9 +8,10 @@ public struct Frame: Equatable, Sendable {
     public var json: JSON {
         ["x": .double(round1(x)), "y": .double(round1(y)), "w": .double(round1(w)), "h": .double(round1(h))]
     }
+    public var rect: CGRect { CGRect(x: x, y: y, width: w, height: h) }
 }
 
-/// One accessibility element as reported by `tree`.
+/// One accessibility element of a reading; `ref` is the number it is given (Registry).
 public struct TreeNode: Equatable, Sendable {
     public var ref: String
     public var role: String?
@@ -25,8 +26,12 @@ public struct TreeNode: Equatable, Sendable {
     public var frame: Frame?
     public var actions: [String]
     public var children: [TreeNode]
-    /// Children that exist but are not included (depth/size limits).
+    /// Children that exist but are not included (depth/size limits, rows of a long list out of view).
     public var more: Int
+    /// Scrolled out of view, as far as its frame says.
+    public var away = false
+    /// The texts in it, of a row that is told in one line.
+    public var said: [String] = []
 
     public init(
         ref: String, role: String? = nil, subrole: String? = nil, title: String? = nil,
@@ -40,27 +45,39 @@ public struct TreeNode: Equatable, Sendable {
         self.frame = frame; self.actions = actions; self.children = children; self.more = more
     }
 
-    public var json: JSON {
-        var o = JSONObject()
-        o.set("ref", .string(ref))
-        o.set("role", .from(role))
-        o.setIfPresent("subrole", subrole)
-        o.setIfPresent("title", title)
-        o.setIfPresent("label", label)
-        o.setIfPresent("value", value)
-        o.setIfPresent("placeholder", placeholder)
-        o.setIfPresent("identifier", identifier)
-        o.setIfPresent("enabled", enabled)
-        o.setIfPresent("focused", focused)
-        if let frame { o.set("frame", frame.json) }
-        o.set("actions", .array(actions.map { .string($0) }))
-        if more > 0 { o.set("more", .int(more)) }
-        if !children.isEmpty { o.set("children", .array(children.map(\.json))) }
-        return o.json
-    }
-
     /// Total number of nodes in this subtree (including self).
     public var count: Int { 1 + children.reduce(0) { $0 + $1.count } }
+}
+
+/// The order a window is read in, and kept in when it does not all fit: what is in view before what is scrolled away,
+/// and the overview before the detail.
+public struct ReadingOrder<Item> {
+    private var inView: [Item] = [], away: [Item] = []
+    private var next = (inView: 0, away: 0)
+    public init() {}
+
+    public var isEmpty: Bool { next.inView == inView.count && next.away == away.count }
+
+    public mutating func add(_ item: Item, away isAway: Bool) {
+        if isAway { away.append(item) } else { inView.append(item) }
+    }
+
+    public mutating func take() -> Item? {
+        if next.inView < inView.count { defer { next.inView += 1 }; return inView[next.inView] }
+        if next.away < away.count { defer { next.away += 1 }; return away[next.away] }
+        return nil
+    }
+}
+
+/// The places of a list outside `inView`, from the nearest to the farthest.
+public func outward(from inView: ClosedRange<Int>, of count: Int) -> [Int] {
+    var places: [Int] = []
+    var (above, below) = (inView.lowerBound - 1, inView.upperBound + 1)
+    while above >= 0 || below < count {
+        if below < count { places.append(below); below += 1 }
+        if above >= 0 { places.append(above); above -= 1 }
+    }
+    return places
 }
 
 public enum TreePruner {
@@ -82,7 +99,7 @@ public enum TreePruner {
 
     public static func hasText(_ n: TreeNode) -> Bool {
         TextUtil.nonEmpty(n.title) != nil || TextUtil.nonEmpty(n.label) != nil
-            || TextUtil.nonEmpty(n.value) != nil || TextUtil.nonEmpty(n.placeholder) != nil
+            || TextUtil.nonEmpty(n.value) != nil || TextUtil.nonEmpty(n.placeholder) != nil || !n.said.isEmpty
     }
 
     public static func hasMeaningfulAction(_ n: TreeNode) -> Bool {
@@ -101,8 +118,7 @@ public enum TreePruner {
     }
 
     /// Prunes below `root` (the root itself is always kept):
-    ///  - bare structural nodes with a single child are replaced by that child (refs keep the
-    ///    full raw path, so they stay resolvable)
+    ///  - bare structural nodes with a single child are replaced by that child
     ///  - bare structural/static-text/image leaves are dropped
     public static func prune(_ root: TreeNode) -> TreeNode {
         var r = root
@@ -122,77 +138,44 @@ public enum TreePruner {
         return n
     }
 
-    /// Keeps at most `max` nodes in breadth-first order (so the overview survives and deep
-    /// detail is cut first). Parents of removed nodes get their `more` count increased.
-    public static func limit(_ roots: [TreeNode], max: Int) -> (roots: [TreeNode], dropped: Int) {
-        // The breadth-first prefix is a run of complete levels plus one partial
-        // level. Count widths instead of copying, hashing and walking every path.
-        var widths: [Int] = []
-        func count(_ nodes: [TreeNode], depth: Int) {
-            guard !nodes.isEmpty else { return }
-            if widths.count == depth { widths.append(0) }
-            widths[depth] += nodes.count
-            for node in nodes where !node.children.isEmpty { count(node.children, depth: depth + 1) }
+    /// Keeps at most `max` nodes, and those whose lines fit in `room` characters, in ReadingOrder. Parents of removed
+    /// nodes get their `more` count increased.
+    public static func limit(_ roots: [TreeNode], max: Int, room: Int = .max) -> (roots: [TreeNode], dropped: Int) {
+        var all: [(node: TreeNode, depth: Int, children: [Int])] = []
+        func lay(_ node: TreeNode, _ depth: Int) -> Int {
+            let i = all.count
+            all.append((node, depth, []))
+            all[i].children = node.children.map { lay($0, depth + 1) }
+            return i
         }
-        count(roots, depth: 0)
-        let total = widths.reduce(0, +)
-        guard total > max else { return (roots, 0) }
-        guard max > 0 else { return ([], total) }
-        var cutoff = 0, remaining = max
-        while remaining > widths[cutoff] {
-            remaining -= widths[cutoff]
-            cutoff += 1
+        let tops = roots.map { lay($0, 0) }
+        var order = ReadingOrder<Int>()
+        for i in tops { order.add(i, away: false) }
+        var kept = [Bool](repeating: false, count: all.count), count = 0, room = room
+        while count < max, let i = order.take() {
+            if room < .max {
+                room -= StateLine(id: "", depth: all[i].depth, text: StateText.line(all[i].node)).rendered.utf16.count + 1
+                if room < 0 { break }
+            }
+            kept[i] = true
+            count += 1
+            for child in all[i].children { order.add(child, away: all[child].node.away) }
         }
-
-        // Left-to-right DFS visits nodes at a given depth in exactly BFS order.
-        // Only direct omissions count as “more”, preserving any prior depth cut.
-        func keep(_ nodes: [TreeNode], depth: Int) -> [TreeNode] {
-            let amount = depth == cutoff ? min(remaining, nodes.count) : nodes.count
-            if depth == cutoff { remaining -= amount }
-            return nodes.prefix(amount).map { node in
-                guard !node.children.isEmpty else { return node }
-                var out = node
-                out.children = depth == cutoff ? [] : keep(node.children, depth: depth + 1)
-                out.more += node.children.count - out.children.count
-                return out
+        guard count < all.count else { return (roots, 0) }
+        func rest(_ indexes: [Int]) -> [TreeNode] {
+            indexes.filter { kept[$0] }.map { i in
+                var node = all[i].node
+                node.children = rest(all[i].children)
+                node.more += all[i].children.count - node.children.count
+                return node
             }
         }
-        return (keep(roots, depth: 0), total - max)
+        return (rest(tops), all.count - count)
     }
 }
 
-/// Compact indented text rendering, e.g. `[w0/3/1] AXButton "Guardar" (AXPress)`.
+/// How a name or a value is written in the outline.
 public enum TreeText {
-    public static func render(_ node: TreeNode, frames: Bool, indent: Int = 0, into lines: inout [String]) {
-        lines.append(String(repeating: "  ", count: indent) + line(node, frames: frames))
-        for c in node.children { render(c, frames: frames, indent: indent + 1, into: &lines) }
-    }
-
-    public static func line(_ n: TreeNode, frames: Bool) -> String {
-        var s = "[\(n.ref)] \(n.role ?? "AXUnknown")"
-        if let sr = TextUtil.nonEmpty(n.subrole), sr != "AXUnknown" { s += ":" + sr }
-        let title = TextUtil.nonEmpty(n.title)
-        let label = TextUtil.nonEmpty(n.label)
-        let value = TextUtil.nonEmpty(n.value)
-        let name = title ?? label ?? (n.role == "AXStaticText" ? value : nil)
-        if let name { s += " " + quote(name) }
-        if let title, let label, title != label { s += " desc=" + quote(label) }
-        if let value, value != name { s += " value=" + quote(value) }
-        if let p = TextUtil.nonEmpty(n.placeholder) { s += " placeholder=" + quote(p) }
-        let isMenu = n.role == "AXMenuItem" || n.role == "AXMenuBarItem" || n.role == "AXMenu"
-        let acts = n.actions.filter {
-            !TreePruner.hiddenTextActions.contains($0) && !(isMenu && TreePruner.menuNoiseActions.contains($0))
-        }
-        if !acts.isEmpty { s += " (" + acts.joined(separator: ", ") + ")" }
-        if n.enabled == false { s += " disabled" }
-        if n.focused == true { s += " focused" }
-        if frames, let f = n.frame {
-            s += " @\(num(f.x)),\(num(f.y)) \(num(f.w))x\(num(f.h))"
-        }
-        if n.more > 0 { s += " (+\(n.more) more)" }
-        return s
-    }
-
     public static func quote(_ s: String) -> String {
         var out = "\""
         for ch in s {
@@ -206,8 +189,6 @@ public enum TreeText {
         }
         return out + "\""
     }
-
-    static func num(_ d: Double) -> String { JSON.format(round1(d)) }
 }
 
 /// AX action names. Custom actions (NSAccessibilityCustomAction) are reported by AppKit as
