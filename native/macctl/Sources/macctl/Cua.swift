@@ -26,6 +26,13 @@ enum Cua {
     private static let session = "faro-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)"
     private static let previewSession = "faro-live-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)"
     private static var previewLastUse = Date.distantPast
+    private static let prepared: Void = transport.prepare()
+
+    /// Starts the driver, once: the first click does not wait for it.
+    static func warm() async {
+        guard await !ProtectedAccess.leased else { return }
+        prepared
+    }
 
     /// Human observation only. A session of its own avoids changing the agent's tokens and snapshots.
     /// No AX tree, activation, input or file export; private pixels stay on the authenticated live path.
@@ -176,7 +183,7 @@ enum Cua {
     }
 
     /// The driver's own capture of the window, which a click by point is bound to (CuaCapture). The image comes back
-    /// with it and is dropped here; it is asked no larger than the live view's.
+    /// with it and is dropped here, so it is asked small: the point goes in fractions of its pixels.
     private static func capture(_ window: CGWindowInfo) async throws -> CuaCapture? {
         // Cua's capture does not know Faro's private-field marks. Never send such a window to another reader.
         do { try PrivateInput.shared.requirePublicCapture(pid: window.pid) } catch { return nil }
@@ -184,7 +191,7 @@ enum Cua {
         do {
             guard let result = try await call("get_window_state", [
                 "pid": Int(window.pid), "window_id": Int(window.id), "include_accessibility_tree": false,
-                "include_screenshot": true, "max_image_dimension": 1280,
+                "include_screenshot": true, "max_image_dimension": 640,
             ]) else { return nil }
             return CuaCapture.parse(result, pid: Int(window.pid), window: Int(window.id), bounds: window.bounds)
         } catch let error as MacCtlError where error.code != ErrorCode.cancelled && error.code != ErrorCode.screenLocked {

@@ -122,6 +122,11 @@ public final class CuaTransport: @unchecked Sendable {
         self.connection = connection
     }
 
+    /// Has a driver ready by the time the first input needs it. Whatever is asked meanwhile waits for it.
+    public func prepare() {
+        queue.async { if self.wire == nil { self.wire = self.connection() } }
+    }
+
     /// `session` is the driver's label for a run of calls that share snapshots and tokens.
     public func call(_ tool: String, arguments: Data, session: String) async -> CuaResponse {
         await withCheckedContinuation { continuation in

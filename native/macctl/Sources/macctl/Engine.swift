@@ -261,6 +261,7 @@ enum Engine {
             return try await state(context(for: active, action: "read"), a).json
         }
         let c = try await context(a.string("app"), action: "read")
+        await Cua.warm()
         return try await state(c, a).json
     }
 
