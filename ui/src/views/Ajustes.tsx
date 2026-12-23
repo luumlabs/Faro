@@ -11,6 +11,7 @@ import { Concedido, useGranted, type Granted } from '../ajustes/Concedido.tsx'
 import { PrivacyNotice } from '../ajustes/PrivacyNotice.tsx'
 import { Dictado, useLocalDictation, type Dictation } from '../ajustes/Dictado.tsx'
 import { aloneTodayLine, preferenceKind, readAloneToday, reviewLine, type ReviewStatus } from '../ajustes/concedido.ts'
+import { choosesLanguage, dictationLine } from '../ajustes/dictado.ts'
 import { MacAcceso, useLoginItem, useMacAfar } from '../ajustes/Mac.tsx'
 import { Conexiones, useConexionesLine } from '../ajustes/Conexiones.tsx'
 import { Devices, PairCode, ThisConnection } from '../ajustes/Iphone.tsx'
@@ -101,6 +102,7 @@ function Tu() {
 
 function Trabajo({ dictation, older }: { dictation: Dictation; older: Dictation }) {
   const settings = useStore((s) => s.settings ?? {})
+  const host = useStore((s) => s.host)
   return (
     <>
       {(settings.autonomy === 'auto' || settings.autonomy === 'ask') && (
@@ -139,18 +141,20 @@ function Trabajo({ dictation, older }: { dictation: Dictation; older: Dictation 
         </Line>
         <Dictado dictation={dictation} model="parakeet" />
         <Dictado dictation={older} model="sensevoice" />
-        <Line label={t('ajustes.idiomaDictado')} detail={t('ajustes.idiomaDictadoQue')}>
-          <Words
-            label={t('ajustes.idiomaDictado')}
-            value={settings.dictationLanguage === 'es' || settings.dictationLanguage === 'en' ? settings.dictationLanguage : 'auto'}
-            options={[
-              { value: 'auto', label: t('ajustes.automatico') },
-              { value: 'es', label: LANG_NAME.es },
-              { value: 'en', label: LANG_NAME.en },
-            ]}
-            onChange={(v) => saveSetting({ dictationLanguage: v })}
-          />
-        </Line>
+        {choosesLanguage(dictationLine(dictation.status, settings, 'parakeet', host), dictationLine(older.status, settings, 'sensevoice', host)) && (
+          <Line label={t('ajustes.idiomaDictado')} detail={t('ajustes.idiomaDictadoQue')}>
+            <Words
+              label={t('ajustes.idiomaDictado')}
+              value={settings.dictationLanguage === 'es' || settings.dictationLanguage === 'en' ? settings.dictationLanguage : 'auto'}
+              options={[
+                { value: 'auto', label: t('ajustes.automatico') },
+                { value: 'es', label: LANG_NAME.es },
+                { value: 'en', label: LANG_NAME.en },
+              ]}
+              onChange={(v) => saveSetting({ dictationLanguage: v })}
+            />
+          </Line>
+        )}
       </Section>
     </>
   )

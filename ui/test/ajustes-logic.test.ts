@@ -210,6 +210,7 @@ test('updates in one line, and the one thing that can be done now', () => {
   for (const s of seen) assert.equal(updateFromAfar(s), s, JSON.stringify(s))
   const quiet = [null, { status: 'current' as const, current }, { ...available, blocked: 'dev' }, { ...available, failedBefore: { version: '0.2.0', reason: 'rollback' } }, { status: 'error' as const, current, error: { message: 'Sin conexión.' } }]
   for (const s of quiet) assert.equal(updateFromAfar(s), null, JSON.stringify(s))
+  assert.equal(updateFromAfar({ ok: true } as never), null, 'the base, before the Mac app has told it anything')
   assert.deepEqual(updateWords({ status: 'error', current, blocked: 'noKey', error: { code: 'noKey', message: 'No recibe actualizaciones.' } }), { line: 'No recibe actualizaciones.' }, 'trying again would say the same')
   assert.deepEqual(updateWords(null), { line: '' })
 })

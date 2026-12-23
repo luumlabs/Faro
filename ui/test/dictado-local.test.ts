@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { dictationAbout, dictationLabel, dictationLine as lineOf, dictationPatch, dictationProgress, type DictationModel, type LocalDictation } from '../src/ajustes/dictado.ts'
+import { choosesLanguage, dictationAbout, dictationLabel, dictationLine as lineOf, dictationPatch, dictationProgress, type DictationModel, type LocalDictation } from '../src/ajustes/dictado.ts'
 
 /*
  * «Dictado en esta Mac» in Ajustes › Cómo trabajo (in Spanish), before it is drawn and as it is written:
@@ -112,6 +112,20 @@ test('the older model is not offered: its line is there only while it is install
   assert.equal(dictationLine(status({ installing: { received: 1, total: 2 } }), {}, 'sensevoice')?.state, 'installing')
 })
 
+test('the language is chosen only where the model does not hear it by itself', () => {
+  const hears = (parakeet: LocalDictation | null | undefined, sensevoice: LocalDictation | null, dictationEngine: string) =>
+    choosesLanguage(dictationLine(parakeet, { dictationEngine }), dictationLine(sensevoice, { dictationEngine }, 'sensevoice'))
+  const [here, gone] = [status({ installed: true }), status()]
+  assert.equal(hears(here, gone, 'auto'), false, 'Parakeet, by itself')
+  assert.equal(hears(here, gone, 'parakeet'), false)
+  assert.equal(hears(gone, here, 'sensevoice'), false)
+  assert.equal(hears(here, gone, 'mac'), true, 'the Mac\'s own dictation listens in one language')
+  assert.equal(hears(here, gone, 'groq'), true)
+  assert.equal(hears(gone, gone, 'auto'), true)
+  assert.equal(hears(null, null, 'auto'), true)
+  assert.equal(hears(undefined, null, 'auto'), false, 'not known yet: no line that would leave')
+})
+
 test('one sentence says what it is: the model, its size, that her words stay on her Mac, what it understands, and that Spanish is not among it', () => {
   const es = read('i18n/es/ajustes.ts')
   const en = read('i18n/en/ajustes.ts')
@@ -137,7 +151,7 @@ test('one sentence says what it is: the model, its size, that her words stay on 
 test('it sits under «Contestar en voz alta», and is read with the first page so no line moves when «Cómo trabajo» opens', () => {
   const ajustes = read('views/Ajustes.tsx')
   // Right after the voice switch, before how much Faro may interrupt.
-  assert.match(ajustes, /<Section label=\{t\('ajustes\.voz'\)\}>[\s\S]*?saveSetting\(\{ voiceAutoSpeak: on \}\)\} \/>\n        <\/Line>\n        <Dictado dictation=\{dictation\} model="parakeet" \/>\n        <Dictado dictation=\{older\} model="sensevoice" \/>\n        <Line label=\{t\('ajustes\.idiomaDictado'\)\}[\s\S]*?<\/Line>\n      <\/Section>/)
+  assert.match(ajustes, /<Section label=\{t\('ajustes\.voz'\)\}>[\s\S]*?saveSetting\(\{ voiceAutoSpeak: on \}\)\} \/>\n        <\/Line>\n        <Dictado dictation=\{dictation\} model="parakeet" \/>\n        <Dictado dictation=\{older\} model="sensevoice" \/>\n        \{choosesLanguage\([\s\S]*?<Line label=\{t\('ajustes\.idiomaDictado'\)\}[\s\S]*?<\/Line>\n        \)\}\n      <\/Section>/)
   // Read once, by the sheet itself, and handed to the page: the page asks for nothing when it opens.
   const sheet = ajustes.slice(ajustes.indexOf('export function Ajustes('))
   assert.match(sheet, /const dictation = useLocalDictation\('parakeet'\)\n  const older = useLocalDictation\('sensevoice'\)/)

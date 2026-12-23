@@ -46,6 +46,9 @@ export function dictationLine(status: LocalDictation | null | undefined, setting
   return offered ? { state: 'absent' } : null
 }
 
+/** A model on the Mac hears by itself the languages it knows: while it is the one in use, there is none to choose. */
+export const choosesLanguage = (...lines: (DictationLine | null)[]) => !lines.some((line) => line?.state === 'reading' || (line?.state === 'installed' && line.on))
+
 /** How much has come down, in her language («37 %»): never the hundred before it is whole, never a number that means nothing. */
 export function dictationProgress({ received, total }: { received: number; total: number }): string {
   const done = total > 0 && received > 0 ? Math.min(1, received / total) : 0
