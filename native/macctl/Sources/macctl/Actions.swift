@@ -56,6 +56,8 @@ struct StepResult {
     var seen = false
     /// It is known not to have done what it was for: its field does not hold the text, or did not take the focus.
     var missed = false
+    /// The control a plain press was made on.
+    var pressed: PressMemory.Control?
     var observationError: String?
 
     /// How long an app that says nothing of the step is given to show what it did (Pulse.wait).
@@ -122,6 +124,7 @@ enum Act {
         let pulse = Pulse(c)
         defer { pulse.end() }
         var openings = Openings(c)
+        var last: StepResult?
         for (i, step) in steps.enumerated() {
             if let e = takenOver(i, step) { throw e }
             let r: StepResult
@@ -160,6 +163,7 @@ enum Act {
                 throw StepError(index: i, action: step.string("action") ?? "?", done: results, error: e)
             }
             results.append(r.json)
+            last = r
             observationError = r.observationError
             // What comes next counts on it.
             if r.missed { stopped = "missed" }
@@ -171,6 +175,7 @@ enum Act {
             }
             guard i < coming.count else { break }
             pulse.wait(patience: r.patience, limit: 0.5)
+            if pulse.answered { learned(r, answered: true) }
             if !openings.goesOn(coming[i], menuOpen: pulse.menuOpen) { stopped = "opened"; break }
         }
         var o = JSONObject()
@@ -203,6 +208,8 @@ enum Act {
                     pulse.wait(patience: 0.75, limit: 1.5)
                     state = try await Engine.state(c, Req(st), afterAction: true)
                 }
+                // Of a window she is looking at it is not known whether it reads as before.
+                if let last, pulse.answered || !front { learned(last, answered: pulse.answered || !state.still) }
                 o.set("state", state.json)
             } catch {
                 // Any observation failure (lock, capture, closed window) must preserve submitted inputs.
@@ -242,6 +249,12 @@ enum Act {
 
     // MARK: Click
 
+    private static var presses = PressMemory()
+
+    private static func learned(_ r: StepResult, answered: Bool) {
+        if let control = r.pressed { presses.pressed(control, byPointer: r.route != .ax, answered: answered) }
+    }
+
     /// What a tap of hers in the live view may activate (LiveTap); a click of the agent's is Press.
     static let primaryActions = ["AXPress", "AXConfirm", "AXPick", "AXOpen"]
     static let textRoles = Press.textRoles
@@ -276,18 +289,22 @@ enum Act {
             let role = AXH.string(AXH.get(el, kAXRoleAttribute))
             let available = AXH.actions(el)
             // In front the pointer clicks, except on what opens a menu or is in one: it closes as the front goes back.
-            let pointer = fg && button == .left && role?.hasPrefix("AXMenu") != true && role != "AXPopUpButton"
-            if mods.isEmpty, !pointer,
-               let way = Press.of(button: button.rawValue, count: count, role: role, actions: available, selectable: { AXH.isSettable(el, kAXSelectedAttribute) }),
-               let r = try press(el, way, c, summary: summary) {
+            let menus = role?.hasPrefix("AXMenu") == true || role == "AXPopUpButton"
+            let way = !mods.isEmpty || fg && button == .left && !menus ? nil :
+                Press.of(button: button.rawValue, count: count, role: role, actions: available, selectable: { AXH.isSettable(el, kAXSelectedAttribute) })
+            let control = remembered(way, el, role: role, c)
+            let pointer = control.map(presses.pointerFirst) == true && uncovered(el, c)
+            if let way, !pointer, var r = try press(el, way, c, summary: summary) {
+                r.pressed = control
                 return r
             }
             if available.contains("AXScrollToVisible") { AXH.perform(el, "AXScrollToVisible") }
             guard let p = Engine.center(el) else {
                 throw MacCtlError(ErrorCode.actionFailed, "element has no on-screen frame to click; try a secondary action from its list")
             }
-            var r = try await clickPoint(p, c, button: button, count: count, mods: mods, fg: fg, on: el)
+            var r = try await clickPoint(p, c, button: button, count: count, mods: mods, fg: fg || pointer && !menus && Engine.routeAllowed(.foreground, explicit: false), on: el)
             r.element = summary
+            r.pressed = control
             return r
         }
         guard let p = s.point() else { throw MacCtlError(ErrorCode.usage, "click needs 'element' or 'x' and 'y'") }
@@ -298,12 +315,48 @@ enum Act {
             try refuseCopyItem(hit, c)
             if let parent = AXH.element(AXH.get(hit, kAXParentAttribute)) { try refuseCopyItem(parent, c) }
         }
-        if !fg, button == .left, count == 1, mods.isEmpty, let hit,
-           let way = Press.at(role: AXH.string(AXH.get(hit, kAXRoleAttribute)), actions: AXH.actions(hit)),
-           let r = try press(hit, way, c, at: p, summary: Engine.summary(c, hit)) {
-            return r
+        var control: PressMemory.Control?
+        if !fg, count == 1, mods.isEmpty, let hit {
+            if button == .left {
+                let role = AXH.string(AXH.get(hit, kAXRoleAttribute)), way = Press.at(role: role, actions: AXH.actions(hit))
+                control = remembered(way, hit, role: role, c)
+                if let way, control.map(presses.pointerFirst) != true, var r = try press(hit, way, c, at: p, summary: Engine.summary(c, hit)) {
+                    r.pressed = control
+                    return r
+                }
+            } else if button == .right, leftOnly(hit, c), let owner = above(hit, offering: "AXShowMenu"),
+                      let r = try press(owner, .perform("AXShowMenu"), c, at: p, summary: Engine.summary(c, owner)) {
+                return r
+            }
         }
-        return try await clickPoint(p, c, button: button, count: count, mods: mods, fg: fg, on: hit, in: pictured)
+        var r = try await clickPoint(p, c, button: button, count: count, mods: mods, fg: fg, on: hit, in: pictured)
+        r.pressed = control
+        return r
+    }
+
+    /// A press through accessibility is the one that may do nothing and say it did.
+    private static func remembered(_ way: Press?, _ el: AXUIElement, role: String?, _ c: Engine.Ctx) -> PressMemory.Control? {
+        guard way == .perform("AXPress"), role?.hasPrefix("AXMenuItem") != true else { return nil }
+        return PressMemory.Control(app: c.app.bundleIdentifier ?? c.name, pid: c.pid, number: c.reg.id(el), role: role ?? "")
+    }
+
+    /// Whether the app has the element itself at its center: scrolled away or under something of the app, the pointer
+    /// would press another.
+    private static func uncovered(_ el: AXUIElement, _ c: Engine.Ctx) -> Bool {
+        Engine.center(el).flatMap { AXH.hit(c.appEl, at: $0) }.map { AXH.within($0, el) } == true
+    }
+
+    /// A page of Chromium takes a right click sent to its process for a left one.
+    private static func leftOnly(_ el: AXUIElement, _ c: Engine.Ctx) -> Bool { c.make == .chromium && onPage(el) }
+
+    private static func above(_ el: AXUIElement, offering action: String) -> AXUIElement? {
+        var node: AXUIElement? = el
+        for _ in 0..<6 {
+            guard let at = node else { return nil }
+            if AXH.actions(at).contains(action) { return at }
+            node = AXH.element(AXH.get(at, kAXParentAttribute))
+        }
+        return nil
     }
 
     static func shortButton(_ b: String) -> String {
@@ -347,6 +400,10 @@ enum Act {
     private static func deliverClick(_ p: CGPoint, _ c: Engine.Ctx, button: Input.Button, count: Int, mods: KeyModifiers, fg: Bool, on el: AXUIElement?, in pictured: CGWindowInfo?) async throws -> StepResult {
         let press = { Input.click(at: p, button: button, count: count, modifiers: mods) }
         if fg, Engine.routeAllowed(.foreground, explicit: true) { return try await inFront(c, "click", at: p, on: el, in: pictured, press) }
+        if button == .right, let el, leftOnly(el, c) {
+            try Engine.requireRoute(.foreground, explicit: false)
+            return try await inFront(c, "click", at: p, on: el, in: pictured, press)
+        }
         try Engine.requireRoute(.pid, explicit: false)
         try Perm.requireEventPosting()
         let target = try receiver(c, at: p, of: el, in: pictured)
