@@ -2085,7 +2085,10 @@ export class Runtime {
       app.conversations.add(conversationId, { role: 'assistant', content: friendlyProviderError(e, app.providers.list().find((p) => p.id === agent.provider)?.label ?? agent.provider, agent.model), source: 'error', provider: agent.provider, model: agent.model })
       throw e
     }
-    let info = await app.providers.modelInfo(agent.provider, agent.model)
+    const signal = opts.signal ?? new AbortController().signal
+    /** What is known of a model; nothing if the turn is stopped before its provider says. */
+    const about = async (a: Agent) => signal.aborted ? undefined : untilAborted(app.providers.modelInfo(a.provider, a.model), signal).catch(() => undefined)
+    let info = await about(agent)
     if (companion && info?.tools === false) throw changedCompanionModel()
     let vision = info?.vision ?? false
     const effort = (): ReasoningLevel => {
@@ -2107,7 +2110,6 @@ export class Runtime {
     }
     let toolSpecs = specs(tools, app.host)
     let connectors = app.mcp.signature()
-    const signal = opts.signal ?? new AbortController().signal
     // The memory part of the system prompt is frozen per conversation so the cached prefix survives new
     // memories; what changed since reaches the model once, at the end of this message.
     // Same main agent, profile, notebook and pinned memories, but no other chat, automatic
@@ -2340,7 +2342,7 @@ export class Runtime {
       cfg = nextCfg
       ctx.agent = next
       provider = app.providers.get(next.provider)
-      info = await app.providers.modelInfo(next.provider, next.model)
+      info = await about(next)
       vision = info?.vision ?? false
       reasoning = effort()
       this.reasoningUsed.set(conversationId, reasoning)
