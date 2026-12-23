@@ -9,7 +9,7 @@ import { useShell } from './api/shell.ts'
 import { forgetRequests, useStore } from './api/store.ts'
 import { PlaceArt } from './art/PlaceArt.tsx'
 import { OtherMac } from './ui/Away.tsx'
-import { Waiting } from './ui/Waiting.tsx'
+import { Lighting, Waiting } from './ui/Waiting.tsx'
 import { SkyMotionContext, ViewActiveContext, ViewPlaceContext, type SkyTravel } from './art/sky-motion.ts'
 import { t } from './i18n/index.ts'
 import { Icon } from './ui/Icon.tsx'
@@ -20,6 +20,7 @@ import { TopSlotsContext, type TopSlots } from './ui/TopSlots.tsx'
 import { Bitacora } from './views/Bitacora.tsx'
 import type { Level } from './views/Ajustes.tsx'
 import { Faro } from './views/Faro.tsx'
+import { useFirstTime } from './views/first-time.ts'
 
 // Each in its own file, drawn the moment it arrives (ui/apart.tsx): nothing of them is read by a start that does not
 // show them.
@@ -29,9 +30,9 @@ const Pair = apart(() => import('./views/Pair.tsx').then((m) => m.Pair), <Waitin
 const Welcome = apart(() => import('./views/Welcome.tsx').then((m) => m.Welcome), <Waiting line={t('ui.conectando')} />)
 
 /*
- * Faro tiene dos lugares y un botón pequeño:
- *   Bitácora — lo primero al abrir: lo que te pregunta, lo que hizo, tu día.
- *   Faro     — hablar con él (y, desde ahí, con otro agente o en otra sesión).
+ * Faro has two places, and one small button for its settings:
+ *   Faro     — the conversation; what is seen on opening.
+ *   Bitácora — what it asks, what it did, the person's day.
  */
 export type Place = 'bitacora' | 'faro'
 const PLACES: Place[] = ['bitacora', 'faro']
@@ -105,7 +106,7 @@ function TailnetNeeds({ status, onRetry, onLeave }: { status: { state?: string; 
   )
 }
 
-/** How long «Faro conectándose…» / «Encendiendo el faro…» waits on the iPhone before offering a way out. */
+/** How long «Volviendo a conectar…» / «Encendiendo el faro…» waits on the iPhone before offering a way out. */
 const STALL_MS = 15_000
 const MOBILE_PLACE_KEY = 'faro.mobile.place'
 
@@ -147,7 +148,7 @@ function DevConnect() {
 }
 
 export function App() {
-  const { phase, retry, tailnet, leave } = useBoot()
+  const { phase, failure, retry, tailnet, leave } = useBoot()
   const ready = useStore((s) => s.ready)
   const conn = useStore((s) => s.conn)
   const syncing = useStore((s) => s.syncing)
@@ -227,7 +228,6 @@ export function App() {
   const [settings, setSettings] = useState(false)
   const [settingsStart, setSettingsStart] = useState<Level>('root')
   const [settingsJump, setSettingsJump] = useState(0)
-  const [welcomed, setWelcomed] = useState(false)
   const openSettingsAt = (level?: Level) => {
     setSettingsStart(level === 'modelo' || level === 'conexiones' || level === 'iphone' || level === 'cofre' || level === 'mac' ? level : 'root')
     setSettingsJump((n) => n + 1)
@@ -245,7 +245,7 @@ export function App() {
   // «Reintentar» on a place that broke draws it again (ui/Safe.tsx `reset`).
   const [retries, setRetries] = useState<Partial<Record<Place, number>>>({})
   const views = useRef<Partial<Record<Place, HTMLDivElement | null>>>({})
-  const needsWelcome = useStore((s) => platform !== 'mobile' && (s.settings?.onboarding === 'started' || !s.providers.some((p) => p.configured && p.enabled)))
+  const [welcome, endWelcome] = useFirstTime(ready)
 
   useShell(place, setPlace, openSettingsAt)
   // Los avisos: qué está a la vista (para no repetirlo), y lo que llega mientras no mira.
@@ -306,7 +306,7 @@ export function App() {
   if (phase === 'tailnet') return <TailnetNeeds status={tailnet} onRetry={retry} onLeave={leave} />
   if (phase === 'failed')
     return (
-      <Waiting line={t('ui.sinConexion')} onRetry={retry}>
+      <Waiting line={failure || t('ui.sinConexion')} onRetry={retry}>
         <OtherMac onLeave={leave} />
       </Waiting>
     )
@@ -316,28 +316,28 @@ export function App() {
         <Pair onPaired={retry} />
       </Safe>
     )
-  if (!ready && resumedPlace)
-    return (
-      <Waiting line={t('ui.reconectando')} onRetry={stalled ? retry : undefined}>
-        {stalled && <OtherMac onLeave={leave} />}
-      </Waiting>
-    )
-  if (!ready || (phase === 'boot' && platform !== 'mobile'))
-    return (
-      <Waiting line={t('ui.conectando')} onRetry={stalled ? retry : undefined}>
-        {stalled && <OtherMac onLeave={leave} />}
-      </Waiting>
-    )
+  const over = ready && (phase !== 'boot' || platform === 'mobile')
+  // One drawing for every return, so that it stays while the app is drawn under it.
+  const wait = (
+    <Lighting key="wait" over={over} lit={conn === 'online'} line={t(resumedPlace ? 'ui.reconectando' : 'ui.conectando')} onRetry={stalled ? retry : undefined}>
+      {stalled && <OtherMac onLeave={leave} />}
+    </Lighting>
+  )
+  if (!over) return wait
 
-  // La primera vez en la Mac: su nombre y con qué piensa Faro. El iPhone nunca pasa por aquí.
-  if (needsWelcome && !welcomed)
+  if (welcome)
     return (
-      <Safe fallback={<Waiting line={t('ui.algoNoFunciona')} onRetry={() => setWelcomed(true)} />}>
-        <Welcome onDone={() => setWelcomed(true)} />
-      </Safe>
+      <>
+        {wait}
+        <Safe fallback={<Waiting line={t('ui.algoNoFunciona')} onRetry={endWelcome} />}>
+          <Welcome onDone={endWelcome} />
+        </Safe>
+      </>
     )
 
   return (
+    <>
+    {wait}
     <LinkContext.Provider value={ways}>
     <TopSlotsContext.Provider value={slots}>
       <div className={`app${platform === 'desktop' ? ' in-mac' : ''}`} data-place={place} data-scrolled={scrolled || undefined} data-reconnecting={link !== 'live' || undefined}>
@@ -420,5 +420,6 @@ export function App() {
       </div>
     </TopSlotsContext.Provider>
     </LinkContext.Provider>
+    </>
   )
 }

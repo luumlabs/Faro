@@ -19,11 +19,11 @@ const { noteHerCodes, isMoneyCode, codesIn } = await import('../src/tools/her-co
 const { detectSecret } = await import('../src/memory/memory.ts')
 
 /*
- * The last gate of the password reading (decision D7, 23 Nov): with «Enviar tal cual» one tap away, a message that names
- * a credential is held unless every word around its label is plainly no value; a login without labels is held; an exact
- * key shape never goes as written; a message that names none is never held by the gate. On a card about a password her
- * typed reply goes to the private field unless it is plainly value-less, and an agent's question that asks which
- * password she uses is a private entry unless it names the options. Every person, site and password here is invented.
+ * The last gate of the password reading: with «Enviar tal cual» one tap away, a message that names a credential is
+ * held unless every word around its label is plainly no value; a login without labels is held; an exact key shape
+ * never goes as written; a message that names none is never held by the gate. On a card about a password her typed
+ * reply goes to the private field unless it is plainly value-less, and an agent's question that asks which password
+ * she uses is a private entry unless it names the options. Every person, site and password here is invented.
  */
 
 const held = (texts: string[]) => texts.filter((t) => isVaultSecretText(t))
@@ -86,7 +86,7 @@ test('a login written without labels is held, and its fields reach the private f
   assert.deepEqual(held(['escribe a marta@example.com mañana', 'marta@example.com gracias', 'invita a marta@example.com y leo@example.com', 'mi correo es marta@example.com, ¿lo cambio?']), [])
 })
 
-test('the crux and the keep orders of the decisions stay hers (D3, D5)', () => {
+test('the crux and the keep orders of the decisions stay hers', () => {
   assert.deepEqual(held([
     'En mi puesto la clave es madrugar', 'En cada paso la clave es la paciencia', 'Para las setas la clave es la humedad', 'Con la madera la clave es lijar bien',
     'Para dejar de fumar la clave es la constancia', 'la clave es no rendirse', 'esa es la clave',

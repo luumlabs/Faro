@@ -204,7 +204,7 @@ export class Approvals {
   }
 
   /** The standing rule «Siempre» (or «Hoy») would create: scoped by the action itself; only money limits are the person's. */
-  private ruleFor(approval: Approval, override?: { conditions?: RuleConditions; agentWide?: boolean }): Omit<Rule, 'id' | 'uses' | 'createdAt' | 'expiresAt' | 'note'> {
+  private ruleFor(approval: Approval, override?: { conditions?: RuleConditions }): Omit<Rule, 'id' | 'uses' | 'createdAt' | 'expiresAt' | 'note'> {
     const a = approval.action
     const conditions: RuleConditions = {}
     if (a.domain) conditions.domain = a.domain
@@ -217,7 +217,7 @@ export class Approvals {
       const b = override?.conditions?.budget
       if (b && Number(b.amountCents) > 0 && ['day', 'week', 'month'].includes(b.period)) conditions.budget = { amountCents: Math.round(Number(b.amountCents)), period: b.period }
     }
-    return { agentId: override?.agentWide === false ? null : approval.agentId, category: a.category, tool: a.tool, conditions, effect: 'allow' }
+    return { agentId: approval.agentId, category: a.category, tool: a.tool, conditions, effect: 'allow' }
   }
 
   /**
@@ -225,7 +225,7 @@ export class Approvals {
    * rule. Never offered for the terminal (it would cover any command), for Faro's own secrets, for money without an
    * amount and a site, or when a rule of hers would ask (or block) anyway.
    */
-  alwaysScope(approval: Approval, override?: { conditions?: RuleConditions; agentWide?: boolean }): AlwaysScope {
+  alwaysScope(approval: Approval, override?: { conditions?: RuleConditions }): AlwaysScope {
     const a = approval.action
     if (approval.tool === 'payment_trust') return { offered: false, why: say('approvals.noSiempreConfianzaPago') }
     if (NEVER_ALWAYS.has(approval.tool)) {
@@ -249,20 +249,18 @@ export class Approvals {
     if (clean.effect === 'deny') return { offered: false, why: say('approvals.noSiempreReglaNunca') }
     if (clean.effect !== 'allow') return { offered: false, why: say('approvals.noSiempreReglaPreguntar') }
     const tainted = this.policy.evaluate(approval.agentId, a, true, [rule]).effect !== 'allow'
-    const agent = would.agentId ? (this.db.get<{ name: string }>('SELECT name FROM agents WHERE id = ?', would.agentId)?.name ?? say('approvals.esteAgente')) : null
-    const who = agent ? say('approvals.soloAgente', { agent }) : say('approvals.tusAgentes')
     const site = a.domain ?? a.merchant
     const where = site ?? a.app
     let scope: string
     if (asksMoney(a)) {
       const c = would.conditions
       const budget = c.budget ? say('approvals.alcancePresupuesto', { amount: moneyText(c.budget.amountCents, c.currency) }) : ''
-      scope = say('approvals.alcancePago', { who, where, max: moneyText(c.maxAmountCents!, c.currency), budget })
+      scope = say('approvals.alcancePago', { where, max: moneyText(c.maxAmountCents!, c.currency), budget })
     } else {
       const own = /^(mcp|plugin)__/.test(a.tool)
       const known = ALWAYS_VERB[a.tool]
       const verb = known ? say(known) : own ? lowerFirst(a.title) : categoryWords(a.category, language().lang, this.policy.host)
-      scope = where ? say(site ? 'approvals.alcanceSitio' : 'approvals.alcanceApp', { who, verb, where }) : say('approvals.alcanceTodo', { who, verb })
+      scope = where ? say(site ? 'approvals.alcanceSitio' : 'approvals.alcanceApp', { verb, where }) : say('approvals.alcanceTodo', { verb })
     }
     return { offered: true, scope, caveat: tainted ? say('approvals.alcanceAunAsi') : undefined }
   }
@@ -406,7 +404,7 @@ export class Approvals {
    * `always` creates an allow rule scoped by the action. With `ruleOverride.expiresAt` it is temporary ("Hoy":
    * the end of the person's day); the phone's signature already covers it because it signs the whole rule.
    */
-  decide(approvalId: string, decision: Decision, decider: Decider, ruleOverride?: { conditions?: RuleConditions; agentWide?: boolean; expiresAt?: string | null }): Approval {
+  decide(approvalId: string, decision: Decision, decider: Decider, ruleOverride?: { conditions?: RuleConditions; expiresAt?: string | null }): Approval {
     const approval = this.get(approvalId)
     if (decision === 'always' && NEVER_ALWAYS.has(approval.tool)) decision = 'approve'
     if (approval.status !== 'pending') throw new UserError(say('approvals.estaAprobacionYaSeResolvio'), 409)

@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url'
 /*
  * Faro's own files in the data folder are read as plain files only. Something boxed that may write there (the
  * terminal in «Automático») can put a pipe where one of them goes; a plain read of a pipe blocks the main process
- * for good, before it has a window, a server or a tailnet node (audit 3, B060). Each read runs in a child with a time
- * limit, so a regression ends in red and does not hang the suite.
+ * for good, before it has a window, a server or a tailnet node. Each read runs in a child with a time limit, so a
+ * regression ends in red and does not hang the suite.
  */
 
 const root = mkdtempSync(join(tmpdir(), 'faro-pipes-'))
@@ -32,11 +32,6 @@ function withPipeAt(name: string, body: string): string {
   assert.equal(r.status, 0, r.stderr)
   return r.stdout.trim()
 }
-
-test('a pipe where the stay-running marker goes reads as no marker', () => {
-  const out = withPipeAt('stay-running', `const { readStayRunning } = await import('../src/stay-running.ts'); console.log(String(readStayRunning(dir)))`)
-  assert.equal(out, 'undefined')
-})
 
 test('a pipe where the shown-notices or the notifications file goes reads as absent: the notices start fresh', () => {
   for (const name of ['notices-shown.json', 'notifications.json']) {

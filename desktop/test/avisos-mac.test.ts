@@ -34,6 +34,8 @@ const { attachSockets } = await import('../../server/src/api/ws.ts')
 const { pushService } = await import('../../server/src/services/push.ts')
 const { createAsk } = await import('../../server/src/services/attention.ts')
 const { MacNotices } = await import('../src/notifications.ts')
+const { readAnswer } = await import('../src/server-answer.ts')
+const { setLanguage } = await import('../../server/src/i18n/index.ts')
 const { eraseAll } = await import('../../server/src/gate/privacy.ts')
 
 const ADMIN = 'a'.repeat(32)
@@ -67,8 +69,6 @@ class FakeNotification extends EventEmitter {
 
 async function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'faro-mac-notices-'))
-  // Not the first start of this version (that one only records what the page had shown: see the last test).
-  writeFileSync(join(dir, 'notices-shown.json'), '[]')
   const app = new App({ dataDir: dir, realMac: false })
   // Her quiet hours, far from now: at night (23:00–07:30 by default) Faro rightly holds notices, and these tests
   // are about delivery, not the night.
@@ -82,16 +82,27 @@ async function setup() {
   const sockets = attachSockets(server, { ...app, runtime: { running: () => [] }, bridge: { connected: false, watch() {}, attach() {} } } as any, auth)
   const port = await new Promise<number>((r) => server.listen(0, '127.0.0.1', () => r((server.address() as any).port)))
   const activityReports: { active: boolean }[] = []
+  /** What the server answered to each reply sent to a question. */
+  const answers: number[] = []
+  /** What happens elsewhere just as that reply leaves. */
+  const onAnswer = { before: () => {} }
   let failActivity = false
   const call = async (method: string, path: string, body?: unknown) => {
     if (path === '/api/push/mac') {
       activityReports.push(body as { active: boolean })
       if (failActivity) { failActivity = false; throw new Error('Synthetic unavailable local connection') }
     }
+    const answering = path.endsWith('/answer')
+    if (answering) onAnswer.before()
     const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: body !== undefined ? JSON.stringify(body) : undefined })
-    const data: any = await r.json().catch(() => null)
-    if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`)
-    return data
+    if (answering) answers.push(r.status)
+    return readAnswer(r.status, await r.text())
+  }
+  /** The same server, asked by a paired iPhone. */
+  const asDevice = async (method: string, path: string, body?: unknown) => {
+    const { token } = auth.completePairing({ ...auth.startPairing(), name: 'iPhone', platform: 'ios' }, 'test')
+    const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body !== undefined ? JSON.stringify(body) : undefined })
+    return { status: r.status, body: await r.json() }
   }
   const commands: { name: string; arg?: unknown }[] = []
   const win = { focused: false }
@@ -101,16 +112,19 @@ async function setup() {
     return idle
   } })
   const made: InstanceType<typeof MacNotices>[] = []
-  const make = (attentionChanged?: () => void) => {
+  let line: WebSocket | undefined
+  const make = (attentionChanged?: () => void, settingsChanged?: () => void, updateAsked?: () => void) => {
     const m = new MacNotices({
       electron: { Notification: FakeNotification as any, powerMonitor },
-      dial: async (path) => new WebSocket(`ws://127.0.0.1:${port}${path}`),
+      dial: async (path) => (line = new WebSocket(`ws://127.0.0.1:${port}${path}`)),
       call,
       ready: () => true,
       token: () => ADMIN,
       window: () => ({ isDestroyed: () => false, isFocused: () => win.focused, isVisible: () => win.focused, isMinimized: () => false }) as any,
       pageReady: () => win.focused,
       attentionChanged,
+      settingsChanged,
+      updateAsked,
       reveal: () => undefined,
       command: (name, arg) => void commands.push({ name, arg }),
       proof: () => 'Touch ID',
@@ -129,7 +143,7 @@ async function setup() {
     rmSync(dir, { recursive: true, force: true })
   }
   open.push(cleanup)
-  return { app, agent, dir, call, make, win, commands, powerMonitor, activityReports, failNextActivity: () => { failActivity = true }, setIdle: (s: number | Error) => (idle = s), cleanup }
+  return { app, agent, dir, call, asDevice, make, win, commands, powerMonitor, activityReports, answers, onAnswer, dropLine: () => line?.terminate(), failNextActivity: () => { failActivity = true }, setIdle: (s: number | Error) => (idle = s), cleanup }
 }
 
 /** Waits until the Mac's socket to the server is open and the server has taken its first report: «she is at the Mac» (instead of a fixed settle time). */
@@ -184,6 +198,42 @@ test('with the window closed, the live socket refreshes the badge at connection,
   }
 })
 
+test('Faro paused or resumed on another screen: the Mac hears it as it happens', async () => {
+  const { app, make, call } = await setup()
+  const paused: unknown[] = []
+  const mac = make(undefined, () => { void call('GET', '/api/settings').then(s => paused.push(s.paused)) })
+  try {
+    mac.start()
+    await connectedTo(app)
+    await waitFor(() => paused.at(-1) === false)
+    for (const now of [true, false]) {
+      await call('POST', '/api/pause', { paused: now })
+      await waitFor(() => paused.at(-1) === now)
+    }
+  } finally {
+    mac.stop()
+  }
+})
+
+test('«Actualizar» on another device: the app on the Mac hears it, and only the app says how its update stands', async () => {
+  const { app, make, asDevice, call } = await setup()
+  let asked = 0
+  const mac = make(undefined, undefined, () => asked++)
+  try {
+    mac.start()
+    await connectedTo(app)
+    const state = { status: 'available', available: { version: '0.3.3', build: 2 } }
+    await call('PUT', '/api/mac/update', state)
+    assert.deepEqual(await asDevice('GET', '/api/mac/update'), { status: 200, body: state })
+    assert.equal((await asDevice('PUT', '/api/mac/update', { status: 'idle' })).status, 403)
+    assert.deepEqual(await call('GET', '/api/mac/update'), state)
+    assert.equal((await asDevice('POST', '/api/mac/update')).status, 200)
+    await waitFor(() => asked === 1)
+  } finally {
+    mac.stop()
+  }
+})
+
 test('«Borrar todo»: every notification Faro showed leaves Notification Center, questions and approval cards included, and the list of what was shown is emptied', async () => {
   FakeNotification.shown = []
   FakeNotification.removed = []
@@ -226,6 +276,43 @@ test('a question: «Más tarde» from the notification, without opening Faro; th
   mac.stop()
 })
 
+test('a reply the server does not take is told apart from one that did not arrive, in any language', async () => {
+  for (const lang of ['es', 'en']) {
+    FakeNotification.shown = []
+    const { app, agent, make, commands, answers, onAnswer } = await setup()
+    setLanguage(lang)
+    try {
+      const mac = make()
+      mac.start()
+      await connectedTo(app)
+      const conv = app.conversations.current(agent.id)
+      const asked = async (question: string) => {
+        const { ask } = createAsk(app, { agentId: agent.id, originConversationId: conv.id, conversationId: conv.id, question, options: [{ etiqueta: 'A las ocho', entonces: 'a las ocho' }, { etiqueta: 'A las nueve', entonces: 'a las nueve' }], nivel: 'ahora', porQueAhora: 'cena', tainted: false, origin: 'chat', foreground: false })
+        await waitFor(() => FakeNotification.shown.some((n) => n.options.title === question))
+        return { ask, notice: FakeNotification.shown.find((n) => n.options.title === question)! }
+      }
+      // What looks like a password goes in its own card, which opens: the text is not sent again.
+      const dinner = await asked('¿A qué hora ceno?')
+      dinner.notice.emit('reply', { reply: 'Mi contraseña es Marea-Alta-4827!' })
+      await waitFor(() => commands.length > 0)
+      assert.deepEqual([answers, commands.map((c) => c.name)], [[422], ['notification']], lang)
+
+      // Withdrawn on another device while it was on its way: one request, and it says so.
+      answers.length = 0
+      const call = await asked('¿A qué hora llamo?')
+      onAnswer.before = () => void app.db.run("UPDATE asks SET status = 'withdrawn' WHERE id = ?", call.ask.id)
+      const before = FakeNotification.shown.length
+      call.notice.emit('action', { actionIndex: 0 })
+      await waitFor(() => FakeNotification.shown.length > before)
+      assert.deepEqual(answers, [409], lang)
+      assert.equal(FakeNotification.shown.at(-1)!.options.title, 'Esa pregunta ya no está abierta')
+      mac.stop()
+    } finally {
+      setLanguage('es')
+    }
+  }
+})
+
 test('after a restart: what rang meanwhile shows once; with the window in front the page shows it instead', async () => {
   FakeNotification.shown = []
   const { app, agent, make, win } = await setup()
@@ -242,9 +329,6 @@ test('after a restart: what rang meanwhile shows once; with the window in front 
   app.notifications.send({ agentId: agent.id, title: 'Con la ventana delante', body: 'b' })
   await new Promise((r) => setTimeout(r, 300))
   assert.equal(FakeNotification.shown.length, 1)
-  // «Probar aviso» always shows the real thing.
-  app.notifications.send({ agentId: null, kind: 'test', urgency: 'normal', title: 'Aviso de prueba', body: 'b' })
-  await waitFor(() => FakeNotification.shown.length === 2)
   second.stop()
 })
 
@@ -263,7 +347,6 @@ test('a link put where the shown-notices list goes is replaced: the database it 
   const { app, agent, dir, make } = await setup()
   const victim = join(dir, 'faro.db.victim')
   writeFileSync(victim, 'her database')
-  rmSync(join(dir, 'notices-shown.json'))
   symlinkSync(victim, join(dir, 'notices-shown.json'))
   const mac = make()
   mac.start()
@@ -276,16 +359,20 @@ test('a link put where the shown-notices list goes is replaced: the database it 
   mac.stop()
 })
 
-test('the first start after the update: what the window showed before is recorded, not shown again', async () => {
+test('the first day with Faro: what rings while its server is away is shown once it is back, as on any other day', async () => {
   FakeNotification.shown = []
-  const { app, agent, dir, make } = await setup()
-  rmSync(join(dir, 'notices-shown.json'))
-  const n = app.notifications.send({ agentId: agent.id, title: 'Ya visto por la ventana', body: 'b' })
+  const { app, agent, make, win, dropLine } = await setup()
   const mac = make()
+  // The first launch: the window in front, and nothing waiting.
+  win.focused = true
   mac.start()
-  await new Promise((r) => setTimeout(r, 500))
-  assert.equal(FakeNotification.shown.length, 0)
-  assert.deepEqual(pushService(app).delivered({ kind: 'desktop', strong: false }), [n.id])
+  await connectedTo(app)
+  win.focused = false
+  dropLine()
+  app.notifications.send({ agentId: agent.id, title: 'Terminé lo que me pediste', body: 'b' })
+  await waitFor(() => FakeNotification.shown.length > 0, 5000)
+  assert.deepEqual(FakeNotification.shown.map((n) => n.options.title), ['Terminé lo que me pediste'])
+  mac.stop()
 })
 
 for (const [label, value] of [['error', new Error('Synthetic idle read error')], ['NaN', NaN], ['negative', -1], ['infinite', Infinity]] as const) test(`an unknown or invalid idle sample (${label}) withdraws Mac activity through the normal HTTP route`, async () => {
@@ -361,7 +448,7 @@ test('an unavailable local channel cannot renew a stale active claim; the existi
   mac.stop()
 })
 
-test('C047: quiet hours reach the actual Electron notification for replies and approvals; explicit reminders still sound', async () => {
+test('quiet hours reach the actual Electron notification for replies and approvals; explicit reminders still sound', async () => {
   // Earlier fixtures subscribe to the shared bus until suite teardown: close them before measuring this Mac.
   for (const close of open.splice(0)) close()
   FakeNotification.shown = []

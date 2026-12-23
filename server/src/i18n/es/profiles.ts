@@ -4,7 +4,7 @@ export default {
   limpiezaIncompletaTitulo: 'Puede haber datos del navegador por revisar',
   limpiezaIncompletaCuerpo: 'Pueden haber quedado datos del navegador al cerrar un chat privado: no pude comprobar si pertenecían a una sesión prestada o no se pudo completar la limpieza. Para eliminarlos, abre Ajustes → Cofre → Sesiones abiertas → Cerrar todas; esto también cierra las demás sesiones de esos navegadores.',
   passExplicit: 'Activa Proton Pass para este perfil antes de abrirlo.',
-  passConversation: 'Abre Proton Pass desde un chat de este agente.',
+  passConversation: 'Abre Proton Pass desde un chat.',
   sitioInvalido: 'Sitio inválido',
-  elNavegadorDeLosAgentesVive: 'El navegador de los agentes vive en la app de Faro de tu Mac: ábrela y vuelve a intentarlo.',
+  elNavegadorDeLosAgentesVive: 'Mi navegador vive en la app de Faro de tu Mac: ábrela y vuelve a intentarlo.',
 }

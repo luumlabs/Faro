@@ -109,7 +109,7 @@ async function turn(app: AppT, conversationId: string, text: string, calls: { na
   return app.conversations.messages(conversationId, { includeHidden: true }).filter((m) => m.role === 'tool').slice(-calls.length)
 }
 
-const QUIETER = { name: 'faro_configure', args: { name: 'notificationsLevel', value: 'pocos' } }
+const QUIETER = { name: 'faro_configure', args: { name: 'attentionMaxPerDay', value: '4' } }
 const LOOK = { name: 'faro_status', args: {} }
 
 test('her words alone: the turn is hers, and a setting she asks for is changed', async () => {
@@ -117,8 +117,8 @@ test('her words alone: the turn is hers, and a setting she asks for is changed',
   const c = app.conversations.create(agent.id)
   const [, changed] = await turn(app, c.id, 'avísame menos', [LOOK, QUIETER])
   assert.deepEqual(seen, [{ tainted: false, readOutside: false }])
-  assert.match(changed!.content, /Hecho: «notificationsLevel» pasó de "normal" a "pocos"/)
-  assert.equal(app.notifications.level(), 'pocos')
+  assert.match(changed!.content, /Hecho: «attentionMaxPerDay» pasó de 12 a 4/)
+  assert.equal(app.notifications.budget(), 4)
 })
 
 test('a document attached to her message: the turn is born with outside content, and neither a setting nor Proton is touched', async () => {
@@ -131,14 +131,14 @@ test('a document attached to her message: the turn is born with outside content,
   assert.match(results[2]!.content, /No cambio ajustes después de leer contenido de fuera/)
   assert.match(results[3]!.content, /No toco la conexión de Proton en un turno que leyó contenido de fuera/)
   assert.match(results[4]!.content, /No toco la conexión de Proton en un turno que leyó contenido de fuera/)
-  assert.equal(app.notifications.level(), 'normal')
+  assert.equal(app.notifications.budget(), 12)
   assert.equal(app.db.setting('proton.connect.offer', null), null)
 
   // The chat is tainted for good, but her next message, alone, is hers again: what she asks for is done.
   seen.length = 0
   const [, changed] = await turn(app, c.id, 'avísame menos', [LOOK, QUIETER])
   assert.deepEqual(seen, [{ tainted: true, readOutside: false }])
-  assert.match(changed!.content, /Hecho: «notificationsLevel»/)
+  assert.match(changed!.content, /Hecho: «attentionMaxPerDay»/)
 })
 
 test('a message taken in while the agent works: with a document it marks the turn; her words alone do not clear what the turn read before them, only her next turn does', async () => {
@@ -154,7 +154,7 @@ test('a message taken in while the agent works: with a document it marks the tur
   release()
   await until(() => !app.runtime.isRunning(c.id))
   assert.deepEqual(seen, [{ tainted: true, readOutside: true }])
-  assert.equal(app.notifications.level(), 'normal')
+  assert.equal(app.notifications.budget(), 12)
 
   // The other way round: the turn was born with a document; then she writes, alone, what she wants. The document is
   // still in what the model reads when it answers her, so inside this turn the mark stays…
@@ -170,7 +170,7 @@ test('a message taken in while the agent works: with a document it marks the tur
   free()
   await until(() => !app.runtime.isRunning(d.id))
   assert.deepEqual(seen, [{ tainted: true, readOutside: true }, { tainted: true, readOutside: true }])
-  assert.equal(app.notifications.level(), 'normal')
+  assert.equal(app.notifications.budget(), 12)
   assert.match(app.conversations.messages(d.id, { includeHidden: true }).filter((m) => m.role === 'tool' && m.toolName === 'faro_configure').at(-1)!.content, /No cambio ajustes después de leer contenido de fuera/)
 
   // …and in her next turn, with her words alone, it is hers again.
@@ -180,7 +180,7 @@ test('a message taken in while the agent works: with a document it marks the tur
   app.runtime.send(d.id, { text: 'avísame menos, por favor', source: 'mac' })
   await until(() => !app.runtime.isRunning(d.id))
   assert.deepEqual(seen, [{ tainted: true, readOutside: false }])
-  assert.equal(app.notifications.level(), 'pocos')
+  assert.equal(app.notifications.budget(), 4)
 })
 
 test('a clean message taken in after the turn read a page does not open the settings in that same turn', async () => {
@@ -201,7 +201,7 @@ test('a clean message taken in after the turn read a page does not open the sett
   release()
   await until(() => !app.runtime.isRunning(c.id))
   assert.deepEqual(seen, [{ tainted: true, readOutside: true }])
-  assert.equal(app.notifications.level(), 'normal')
+  assert.equal(app.notifications.budget(), 12)
   const results = app.conversations.messages(c.id, { includeHidden: true }).filter((m) => m.role === 'tool')
   assert.match(results.find((m) => m.toolName === 'faro_configure')!.content, /No cambio ajustes después de leer contenido de fuera/)
   assert.match(results.find((m) => m.toolName === 'proton_connect')!.content, /No toco la conexión de Proton/)
@@ -219,7 +219,7 @@ test('a tool of the turn that returns outside content marks it too, whichever to
   app.runtime.send(c.id, { text: 'vuelve a leer la factura y avísame menos', source: 'mac' })
   await until(() => !app.runtime.isRunning(c.id))
   assert.deepEqual(seen, [{ tainted: true, readOutside: true }])
-  assert.equal(app.notifications.level(), 'normal')
+  assert.equal(app.notifications.budget(), 12)
 })
 
 test('every guard that acts only on her own untainted request sees a turn born with outside content', async () => {
@@ -234,8 +234,8 @@ test('every guard that acts only on her own untainted request sees a turn born w
   const plain = says('avísame menos')
   assert.equal(readOutsideThisTurn(born(plain.id)), true)
   assert.equal(readOutsideThisTurn({ ...born(plain.id), readOutside: false }), false)
-  assert.match((await faroConfigure.run({ name: 'notificationsLevel', value: 'pocos' }, born(plain.id))).content, /No cambio ajustes después de leer contenido de fuera/)
-  assert.equal((await faroConfigure.describe({ name: 'notificationsLevel', value: 'pocos' }, born(plain.id))).tier, 0)
+  assert.match((await faroConfigure.run({ name: 'attentionMaxPerDay', value: '4' }, born(plain.id))).content, /No cambio ajustes después de leer contenido de fuera/)
+  assert.equal((await faroConfigure.describe({ name: 'attentionMaxPerDay', value: '4' }, born(plain.id))).tier, 0)
   for (const paso of ['descargar', 'instalar', 'abrir', 'clave', 'comprobar', 'desconectar']) {
     const r = await protonConnect.run({ paso }, born(plain.id))
     assert.equal(r.outcome, 'blocked', paso)

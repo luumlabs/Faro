@@ -103,7 +103,7 @@ test('the step reads as a connection, with nothing of its arguments in the line'
   }
 })
 
-// ── A key Faro fetched itself: her button, and nothing else (the security review of 2026-11-11) ──
+// ── A key Faro fetched itself: her button, and nothing else ──
 
 test('the card of a key Faro fetched is the server’s, read strictly: four characters, a site, whether it replaces one', () => {
   const offer = { fin: 'z37Q', from: 'console.groq.com', replaces: false }
@@ -174,7 +174,7 @@ test('a provider’s key she writes in the field is told before it is sent: no d
 })
 
 
-test('C002: long provider-key labels keep the phone proof decision unchanged', () => {
+test('long provider-key labels keep the phone proof decision unchanged', () => {
   const key = `gsk_${'K'.repeat(40)}`
   const proofNeeded = (text: string) => !sharedKey.providerKeyIn(text) || isVaultSecretText(sharedKey.textBesideKeys(text))
   for (const text of [`mi api key es          ${key}`, `mi api key de ${'p'.repeat(65)} es ${key}`, `mi api key es ${'"'.repeat(9)}${key}${'"'.repeat(9)}`]) {

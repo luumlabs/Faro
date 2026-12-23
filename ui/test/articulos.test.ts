@@ -6,9 +6,8 @@ import { linkCards } from '../src/components/chat/visual/read.ts'
 import { dayShort } from '../src/fmt.ts'
 
 /*
- * Articles in the chat as cards (chat/Links.tsx, components/chat/articles.ts; docs/visual/diseno-articulos.md §1.1,
- * §1.2 and §5.2): what of a card the app believes, how the code (never the model) lays them out, the line of facts
- * over each title, and the arrows between them.
+ * Articles in the chat as cards (chat/Links.tsx, components/chat/articles.ts): what of a card the app believes, how
+ * the code (never the model) lays them out, the line of facts over each title, and the arrows between them.
  */
 
 const at = (url: string, more: Record<string, unknown> = {}) => ({ url, title: 'Título', ...more })

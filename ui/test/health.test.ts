@@ -28,11 +28,13 @@ test('each thing that does not work has its hand: the guide, the sign-in, or the
 test('the guide opens the exact list, waits, and goes on to the next one by itself', () => {
   const guide = readFileSync(new URL('../src/ajustes/Mac.tsx', import.meta.url), 'utf8')
   const body = guide.slice(guide.indexOf('export function MacGuide'), guide.indexOf('export function useMacAfar'))
-  // The button asks the Mac app to open that permission's own list (and to repair a stale row where it can).
-  assert.match(body, /bridge\?\.openPrivacyPane\?\.\(pane\)/)
-  assert.match(body, /bridge\.repairPrivacyPane\(pane\)/)
+  // The button asks the Mac app to open that permission's own list (and to repair a stale row where it can): the same
+  // hand here and in Settings.
+  const fix = guide.slice(guide.indexOf('const fix = async'), guide.indexOf('return { access, waiting, back, byHand, fix }'))
+  assert.match(fix, /bridge\?\.openPrivacyPane\?\.\(pane\)/)
+  assert.match(fix, /bridge\.repairPrivacyPane\(pane\)/)
   // Once the list she was at is granted and another is missing, that one opens without her asking.
-  assert.match(body, /if \(done && !waiting && access && !missingPanes\(access\)\.includes\(done\) && next\) fix\(next, 'grant'\)/)
+  assert.match(body, /if \(done && !waiting && access && !missingPanes\(access\)\.includes\(done\) && next\) void run\(\(\) => fix\(next, 'grant'\)\)/)
   // Where it cannot guide (the iPhone, no bridge), the server's sentence stays.
   assert.match(body, /if \(platform !== 'desktop' \|\| !bridge\?\.openPrivacyPane \|\| !access\) return <>\{fallback\}<\/>/)
   // The Bitácora and Ajustes use it for the Mac's part (with optional dismiss/restore action).

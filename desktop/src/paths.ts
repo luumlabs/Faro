@@ -22,8 +22,9 @@ export const paths = {
   tsnet: () => (app.isPackaged ? join(process.resourcesPath, 'bin/faro-tsnet') : join(repo, 'native/tsnet/bin/faro-tsnet')),
   voice: () => (app.isPackaged ? join(process.resourcesPath, 'bin/faro-voice') : join(repo, 'native/voice/bin/faro-voice')),
   macctl: () => (app.isPackaged ? join(process.resourcesPath, 'bin/macctl') : join(repo, 'native/macctl/bin/macctl')),
-  /** Owner authentication (Touch ID or the login password) for sensitive actions on a Mac without Touch ID. */
+  /** What Terminal opens to sign in to Claude with its own command. */
   claudeLogin: () => (app.isPackaged ? join(process.resourcesPath, 'bin/claude-login.command') : join(repo, 'server/deploy/claude-login.command')),
+  /** Owner authentication (Touch ID or the login password) for sensitive actions on a Mac without Touch ID. */
   authHelper: () => (app.isPackaged ? join(process.resourcesPath, 'bin/faro-auth') : join(repo, 'native/auth/bin/faro-auth')),
   /** Whether macOS lets Faro notify, asked from Faro's own process (native/notices: a Node-API add-on, never a prompt). */
   noticesAddon: () => (app.isPackaged ? join(process.resourcesPath, 'native/faro_notices.node') : join(repo, 'native/notices/bin/faro_notices.node')),

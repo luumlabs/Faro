@@ -7,11 +7,11 @@ import { PAINT } from './marks-data.ts'
  * piece's (styles/outline.css), in `em`, so it grows with the letter. The tick of what is done is written once,
  * and only where the piece has just arrived (`write`).
  */
-export function OutlineArt({ name, className, write = false }: { name: OutlineName; className?: string; write?: boolean }) {
+export function OutlineArt({ name, write = false }: { name: OutlineName; write?: boolean }) {
   const strokes = outlineStrokes(name)
   const last = strokes.length - 1
   return (
-    <svg className={className ? `ol-mark ${className}` : 'ol-mark'} viewBox="0 0 24 24" aria-hidden="true" focusable="false" data-mark={name}>
+    <svg className="ol-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false" data-mark={name}>
       {strokes.map((s, i) => {
         const lamp = LAMP.has(name) && i === last
         const written = write && WRITTEN.has(name) && i === last

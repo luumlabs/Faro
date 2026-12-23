@@ -5,9 +5,9 @@ import { addPointed, chipWords, pointedFrom, quoteOf, refsFrom, selectionTarget,
 import { EMPTY_PICKS, PICK_MAX, pickedIn, reducePicks, type Pick } from '../src/chat/picks.ts'
 
 /*
- * Picking, selecting and pointing (docs/visual/diseno-articulos.md §1.3–§1.7 and §5.2): what she selected becomes a
- * clean quote, only a selection inside one pointable place counts, what she picked becomes references without
- * repeats, at most eight cards are picked and ten references sent, and the chips say what they point to.
+ * Picking, selecting and pointing: what she selected becomes a clean quote, only a selection inside one pointable
+ * place counts, what she picked becomes references without repeats, at most eight cards are picked and ten references
+ * sent, and the chips say what they point to.
  */
 
 const pick = (ref: number, message = 'msg_a'): Pick => ({ message, ref, url: `https://d.example/${ref}`, site: 'd.example', title: `Artículo ${ref}` })

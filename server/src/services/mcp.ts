@@ -36,10 +36,10 @@ import researched from './connectors.json' with { type: 'json' }
  */
 
 /**
- * What the connector card may say (docs/proactividad-v3.md §6): `ready` is the only one that can run its tools now;
- * `needs_sign_in` and `connected_without_tools` are both «connected» in the old sense and are not usable for that
- * action; `error` is a connection problem and `disabled` is her switch; `connecting` is switched on with no
- * connection yet and nothing wrong so far (starting up, or between attempts). No per-tool capability is inferred here.
+ * What the connector card may say: `ready` is the only one that can run its tools now; `needs_sign_in` and
+ * `connected_without_tools` are both «connected» in the old sense and are not usable for that action; `error` is a
+ * connection problem and `disabled` is her switch; `connecting` is switched on with no connection yet and nothing
+ * wrong so far (starting up, or between attempts). No per-tool capability is inferred here.
  */
 export type McpServerState = 'ready' | 'connecting' | 'needs_sign_in' | 'connected_without_tools' | 'error' | 'disabled'
 
@@ -490,8 +490,8 @@ export class McpHub {
       const toolCount = this.lists.get(c.id)?.length ?? 0
       // It has just dropped, and the first try to go back to it has not failed.
       const returning = !conn && toolCount > 0
-      // «Conectado» is not the same as «usable» (docs/proactividad-v3.md §6): the card says which of the four it is.
-      // `ready` needs a live connection: without one (and without an error yet) its tools cannot run now.
+      // «Conectado» is not the same as «usable»: the card says which of the four it is. `ready` needs a live
+      // connection: without one (and without an error yet) its tools cannot run now.
       const state: McpServerState = !c.enabled ? 'disabled' : authUrl || error === 'Falta iniciar sesión' ? 'needs_sign_in' : conn && toolCount === 0 ? 'connected_without_tools' : returning ? 'connecting' : error ? 'error' : conn ? 'ready' : 'connecting'
       return { ...c, connected: !!conn, connecting: this.connecting.has(c.id) || returning || conn?.refreshing === true, toolCount, error: error ?? (this.busyCallbacks.has(c.id) ? say('mcp.callbackBusy', { port: this.busyCallbacks.get(c.id)! }) : null), authUrl, state }
     })

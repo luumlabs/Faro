@@ -6,6 +6,7 @@ import { transformSync } from 'esbuild'
 import * as rules from '../src/api/notices/rules.ts'
 import { onItsBar, readNotice, TOLD_COLLAPSE, TOLD_WHOLE, toldLine, toldOrder, toldShown } from '../src/api/notices/rules.ts'
 import { cutOff, type Link } from '../src/api/link.ts'
+import { inARow } from '../src/fmt.ts'
 
 /*
  * The Bitácora as the day's page (views/Bitacora.tsx, ui/Notices.tsx, styles/bitacora.css):
@@ -66,21 +67,22 @@ const textOf = (node: any): string =>
         ? node.map(textOf).join('')
         : textOf(node.props?.children)
 
-test('the first screen uses the Logbook coast and keeps the status and retry accessible when offline', () => {
+test('the first screen is the Logbook coast, its lantern lit once the base answers, with the status and the retry accessible', () => {
   const CoastFilm = () => null
   const { Waiting } = load('ui/Waiting.tsx', {
     '../art/CoastFilm.tsx': { CoastFilm },
     '../i18n/index.ts': { t: (key: string) => key },
   })
   let attempts = 0
-  for (const offline of [false, true]) {
+  for (const state of ['asking', 'answered', 'offline']) {
+    const offline = state === 'offline'
     const line = offline ? 'Sin conexión' : 'Encendiendo el faro…'
-    const tree = Waiting({ line, onRetry: offline ? () => attempts++ : undefined, children: offline && 'Otra Mac' })
+    const tree = Waiting({ line, lit: state === 'answered' || undefined, onRetry: offline ? () => attempts++ : undefined, children: offline && 'Otra Mac' })
     const shore = byClass(tree, 'waiting-shore')[0]
     assert.equal(shore.props['aria-hidden'], 'true')
     const films = all(shore, n => n.type === CoastFilm)
     assert.equal(films.length, 1)
-    assert.equal(films[0].props.lit, !offline)
+    assert.equal(films[0].props.lit, state === 'answered')
     assert.equal(textOf(all(tree, n => n.props?.role === 'status')[0]), line)
     assert.equal(textOf(tree).includes('Otra Mac'), offline)
     const buttons = all(tree, n => n.type === 'button')
@@ -121,7 +123,7 @@ function bitacora(today: unknown, store: Record<string, unknown>, nowMs = Date.p
     '../art/CoastFilm.tsx': { CoastFilm: Object.assign(stub('CoastFilm'), { stub: 'CoastFilm' }) },
     '../art/Wash.tsx': { Wash: stub('Wash') },
     '../components/approval-model.ts': { keyedApproval: () => null },
-    '../fmt.ts': { clock: () => '12:00', dayMonth: () => '23 nov', weekday: () => 'lunes' },
+    '../fmt.ts': { clock: () => '12:00', dayMonth: () => '23 nov', inARow, weekday: () => 'lunes' },
     '../i18n/index.ts': { t: (k: string, v?: Record<string, unknown>) => (v ? `${k}(${Object.values(v).join('|')})` : k) },
     '../ui/Icon.tsx': { Icon: stub('Icon') },
     '../components/hands.ts': { dueWords: () => undefined, TURN_WORDS: { person: 'ui.teTocaATi' } },
@@ -132,7 +134,6 @@ function bitacora(today: unknown, store: Record<string, unknown>, nowMs = Date.p
     '../ui/Notices.tsx': { Standing: standing, Told: told },
     '../ui/SafePermission.tsx': { SafePermission: stub('SafePermission') },
     '../ui/Trouble.tsx': { Trouble: trouble },
-    '../words.ts': { greeting: () => 'Buenos días', hora: () => 'dia' },
   }, { matchMedia: () => ({ matches: !!o.phone }) })
   return { tree: mod.Bitacora(), told, standing, trouble, mod, opened }
 }
@@ -156,7 +157,7 @@ function bitacoraWith(today: unknown, lines: unknown[], nowMs = Date.parse('2026
     '../art/CoastFilm.tsx': { CoastFilm: Object.assign(stub('CoastFilm'), { stub: 'CoastFilm' }) },
     '../art/Wash.tsx': { Wash: stub('Wash') },
     '../components/approval-model.ts': { keyedApproval: () => null },
-    '../fmt.ts': { clock: () => '12:00', dayMonth: () => '23 nov', weekday: () => 'lunes' },
+    '../fmt.ts': { clock: () => '12:00', dayMonth: () => '23 nov', inARow, weekday: () => 'lunes' },
     '../i18n/index.ts': { t: (k: string) => k },
     '../ui/Icon.tsx': { Icon: stub('Icon') },
     '../components/hands.ts': { dueWords: () => undefined, TURN_WORDS: { person: 'ui.teTocaATi' } },
@@ -166,7 +167,6 @@ function bitacoraWith(today: unknown, lines: unknown[], nowMs = Date.parse('2026
     '../ui/Notices.tsx': { Standing: () => null, Told: stub('Told') },
     '../ui/SafePermission.tsx': { SafePermission: stub('SafePermission') },
     '../ui/Trouble.tsx': { Trouble: stub('Trouble') },
-    '../words.ts': { greeting: () => 'Buenos días', hora: () => 'dia' },
   })
   // The page's own «Lo que viene» drawn too, so its text can be read.
   const tree = mod.Bitacora()
@@ -198,7 +198,7 @@ test('the phone cover keeps four places fixed and shows real activity, the next 
   // Nothing at work: what is in hand, the most pressing, and how many more there are.
   const hand = (id: string, resting = false) => ({ id, title: `Asunto ${id}`, state: '', turn: 'person', dueAt: null, status: 'open', newsAt: '', resting })
   const live = (over: object, s: Record<string, unknown> = {}) => textOf(byClass(byClass(bitacora({ ...aDay, ...over }, store(s), undefined, { phone: true }).tree, 'bt-index')[0], 'bt-overview-live')[0])
-  assert.match(live({ matters: [hand('a'), hand('b'), hand('c', true)] }), /Asunto a.*ui\.teTocaATi · ui\.yNMas\(1\)/)
+  assert.match(live({ matters: [hand('a'), hand('b'), hand('c', true)] }), /Asunto a.*ui\.teTocaATi\u00a0· ui\.yNMas\(1\)/, 'where that line breaks, the dot stays at its end')
   assert.match(live({ matters: [hand('c', true)] }), /ui\.nadaEntreManosBreve/)
   assert.match(live({ matters: [hand('a')] }, { settings: { paused: true } }), /ajustes\.enPausa/)
 })
@@ -397,6 +397,9 @@ test('on the phone, while the link comes back the page keeps what it read and sa
   assert.match(textOf(status), /ui\.sinConexionDesde\(12:00\)/)
   assert.equal(status.props.role, undefined)
   assert.equal(byClass(status, 'bt-away').length, 1, '«Reintentar» and another base')
+  // The cover of the phone's shows none of what was read: it gives it no hour.
+  const cover = bitacora(aDay, store(), undefined, { phone: true, online: false, readAt, link: 'away' }).tree
+  assert.match(textOf(byClass(cover, 'bt-status')[0]), /^ui\.sinConexion(?!Desde)/)
   // On a Faro Server base (the store's host) the same line names the base.
   const base = byClass(bitacora(aDay, store({ running: { cnv_1: 'agt_1' }, host: 'server' }), undefined, { online: false, readAt, link: 'away' }).tree, 'bt-status')[0]
   assert.match(textOf(base), /ui\.sinConexionConTuBaseEstoEsDe\(12:00\)/)
@@ -424,8 +427,9 @@ function notices() {
   const tick = (p: any) => ({ type: 'ControlArt', props: p })
   const mod = load('ui/Notices.tsx', {
     react: { useEffect: () => {}, useState: (v: unknown) => [v, () => {}] },
-    '../ajustes/acts.ts': { setPaused: async () => {}, useAct: () => ({ run: async () => {} }) },
-    '../api/notifications.ts': { openTap: () => {} },
+    '../ajustes/acts.ts': { setPaused: async () => {} },
+    '../ajustes/doing.ts': { useAct: () => ({ run: async () => {} }) },
+    '../api/notifications.ts': { openTap: () => {}, dismissNotice: (id: string) => dismissed.push(id), dismissNotices: (ids: string[]) => sweeps.push(ids) },
     '../api/notices/rules.ts': rules,
     '../api/store.ts': { holdToasts: () => {}, useStore: () => false },
     '../art/ControlArt.tsx': { ControlArt: tick },
@@ -436,7 +440,7 @@ function notices() {
   })
   const line = (i: number, urgent = false) => ({ id: `ntf_${i}`, at: '', title: `Aviso ${i}`, body: '', urgent, tap: {} })
   // The page holds whether the list is unfolded (only what is drawn counts as seen): here, this variable.
-  const draw = (lines: unknown[]) => mod.Told({ lines, all: open, onAll: (next: boolean) => void (open = next), onDismiss: (id: string) => dismissed.push(id), onDismissAll: (ids: string[]) => sweeps.push(ids) })
+  const draw = (lines: unknown[]) => mod.Told({ lines, all: open, onAll: (next: boolean) => void (open = next) })
   return { mod, line, draw, dismissed, sweeps, tick }
 }
 
@@ -514,11 +518,10 @@ function notifications(o: { handoffs?: { conversationId: string }[] } = {}) {
     // The page is in front (the store of «is it facing her» answers with its own snapshot).
     react: { useEffect: (f: () => void) => void effects.push(f), useSyncExternalStore: (_sub: unknown, get: () => unknown) => get() },
     '../i18n/index.ts': { t: (k: string) => k },
-    '../words.ts': { MAC_PROOF: '' },
     './asks.ts': { readDigest: (raw: any) => raw?.digest ?? null },
     './notices/iphone.ts': { handled: () => {} },
     './notices/rules.ts': rules,
-    './platform.ts': { platform: 'desktop' },
+    './platform.ts': { platform: 'desktop', noticeProof: () => '' },
     './store.ts': {
       api: () => ({ post: async (path: string, body: unknown) => void posts.push({ path, body }) }),
       bump: (what: string) => void bumps.push(what),
@@ -692,7 +695,7 @@ test("the Logbook's light is the lighthouse's: a point on what is live, next or 
   // By day the film's light is pastel full enough to be seen as lit; its glass is lit by day and by night, and by
   // night it shines over its own bars as well.
   const film = readFileSync(new URL('../src/art/CoastFilm.tsx', import.meta.url), 'utf8')
-  assert.match(film, /const strength = p\.dark \? 1 : 0\.9/)
+  assert.match(film, /const strength = \(p\.dark \? 1 : 0\.9\) \* lit/)
   assert.match(film, /lay\(light\.glass, k, strength \* pose\.lantern\)/)
   assert.match(film, /\/\/ By night the lit glass shines over its own bars as well[^\n]*\n\s+if \(lit && p\.dark\) \{/)
 })

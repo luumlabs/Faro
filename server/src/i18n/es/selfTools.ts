@@ -3,7 +3,7 @@
 export default {
   verComoEstaFaro: 'Ver cómo está Faro',
   dondeCodigos: 'Ajustes › Contraseñas y tarjetas › «Usar los códigos que te lleguen»',
-  dondePantallaEncendida: 'Ajustes › Esta Mac › «Dejar la pantalla siempre encendida»',
+  dondePantallaEncendida: 'Ajustes › Esta Mac › «Dejar tu Mac despierta» › «Siempre, con la pantalla encendida»',
   dondeMacBloqueada: 'Ajustes › Esta Mac › «Usar la Mac con la pantalla bloqueada»',
   dondeDictadoEnLaMac: 'Ajustes › Cómo trabajo › «Dictado en esta Mac» (en tus otros aparatos, «Dictado en tu Mac»)',
   dondeDictadoEnLaBase: 'Ajustes › Cómo trabajo › «Dictado en tu base»',

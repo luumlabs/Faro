@@ -12,8 +12,8 @@ import './art.css'
  * Drawn large (`soft`), the light is a real lighthouse's seen across the water: one slender beam, feathered at its
  * edges, that goes round; the lantern flares as it turns to us and dims while it is behind the tower.
  */
-export function Beacon({ lit = true, animated = false, working = false, beams = working, reach = 13, intensity = 1, warning = false, soft = false }: {
-  lit?: boolean; animated?: boolean; working?: boolean; beams?: boolean; reach?: number; intensity?: number; warning?: boolean; soft?: boolean
+export function Beacon({ lit = true, animated = false, working = false, beams = working, reach = 13, soft = false }: {
+  lit?: boolean; animated?: boolean; working?: boolean; beams?: boolean; reach?: number; soft?: boolean
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
   const root = useRef<SVGGElement>(null)
@@ -22,9 +22,9 @@ export function Beacon({ lit = true, animated = false, working = false, beams = 
   const moves = lit && animated
   // Before the first paint: the light appears already where the lamp has turned to.
   useLayoutEffect(() => (moves && root.current ? screenBeacon(root.current, () => now.current) : undefined), [moves, beams])
-  const colour = warning ? 'var(--mark-warn)' : 'var(--mark-beam)'
+  const colour = 'var(--mark-beam)'
   // Drawn large, the light in the air takes its own shade (art.css `--beam-air`); the lantern keeps the beam's.
-  const air = soft && !warning ? 'var(--beam-air, var(--mark-beam))' : colour
+  const air = soft ? 'var(--beam-air, var(--mark-beam))' : colour
   // A beam is full where it leaves the lamp and gone where it ends, whichever side it is on; drawn large it is
   // hottest at the lamp and fades over its whole length, as light does in the air.
   const fade = soft ? (
@@ -73,7 +73,7 @@ export function Beacon({ lit = true, animated = false, working = false, beams = 
       )}
       {/* The beams, behind the ink: the tower stands in front of them. */}
       {moves && beams && (
-        <g className="beacon-beams" filter={soft ? `url(#${uid}s)` : undefined} style={{ '--beam-intensity': intensity } as React.CSSProperties}>
+        <g className="beacon-beams" filter={soft ? `url(#${uid}s)` : undefined}>
           {(soft ? [0] : [0, 1]).flatMap((beam) => (soft ? [1, 2.6] : [1, 2.3]).map((spread) => (
             <path key={`${beam}-${spread}`} data-beam={beam} data-spread={spread} data-left={`url(#${uid}l)`} data-right={`url(#${uid}r)`} opacity="0" />
           )))}
@@ -82,7 +82,7 @@ export function Beacon({ lit = true, animated = false, working = false, beams = 
       <image className="beacon-day" href="./faro-beacon-light.webp" width="24" height="24" />
       <image className="beacon-night" href="./faro-beacon-dark.webp" width="24" height="24" />
       {lit && (
-        <g className="beacon-light" fill={colour} opacity={intensity}>
+        <g className="beacon-light" fill={colour}>
           <g className="beacon-halo">
             <circle data-halo="" cx={MARK_CENTER} cy={MARK_LANTERN} r="2.1" fill={`url(#${uid}h)`} opacity="0.85" />
           </g>

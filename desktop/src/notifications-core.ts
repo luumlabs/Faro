@@ -1,19 +1,10 @@
+import { readTap, targetOf, type Tap } from '../../shared/notice-target.ts'
 import { currentLocale, t as tx } from './i18n/index.ts'
 /*
  * The Mac's notices outside the window, as plain rules (no Electron here, so they are tested on their own):
  * which notice becomes a macOS notification, what it says, where a click goes, and what macOS answers about
  * Faro's permission. desktop/src/notifications.ts does the showing.
  */
-
-export type Target = { kind: 'today'; approvalId?: string } | { kind: 'conversation'; agentId: string; conversationId?: string; live?: boolean } | { kind: 'settings'; section: string }
-
-/** What a notification carries to its click: which notice, approval or question, and where it goes. */
-export interface Tap {
-  noticeId?: string
-  approvalId?: string
-  askId?: string
-  target: Target
-}
 
 /** A notice as the server publishes it (services/basics.ts Notification), the fields used here. */
 export interface Notice {
@@ -48,28 +39,6 @@ export interface PageContext {
 const ID = /^[\w:-]{1,100}$/
 const id = (v: unknown) => (typeof v === 'string' && ID.test(v) ? v : undefined)
 
-/** Only Hoy, an agent's conversation or a section of Ajustes; anything else from the page is dropped. */
-export function safeTap(tap: any): Tap {
-  const t = tap?.target ?? {}
-  const target: Target =
-    t.kind === 'conversation' && id(t.agentId)
-      ? { kind: 'conversation', agentId: id(t.agentId)!, ...(id(t.conversationId) ? { conversationId: id(t.conversationId)! } : {}), ...(t.live === true ? { live: true } : {}) }
-      : t.kind === 'settings' && id(t.section)
-        ? { kind: 'settings', section: id(t.section)! }
-        : { kind: 'today', ...(id(t.approvalId) ? { approvalId: id(t.approvalId)! } : {}) }
-  return { ...(id(tap?.noticeId) ? { noticeId: id(tap.noticeId) } : {}), ...(id(tap?.approvalId) ? { approvalId: id(tap.approvalId) } : {}), ...(id(tap?.askId) ? { askId: id(tap.askId) } : {}), target }
-}
-
-/** Where a notice goes: the same rules as the page's and the iPhone's (ui/src/api/notifications.ts targetOf). */
-export function targetOf(n: Pick<Notice, 'kind' | 'agentId' | 'conversationId' | 'thread'>): Target {
-  if (n.kind === 'brief' || n.kind === 'digest') return { kind: 'today' }
-  if (n.kind === 'connector') return { kind: 'settings', section: 'connections' }
-  if (n.kind === 'test') return { kind: 'settings', section: 'general' }
-  if (n.agentId && n.conversationId && n.thread?.startsWith('browser:')) return { kind: 'conversation', agentId: n.agentId, conversationId: n.conversationId, live: true }
-  if (n.agentId) return { kind: 'conversation', agentId: n.agentId, ...(n.conversationId ? { conversationId: n.conversationId } : {}) }
-  return { kind: 'today' }
-}
-
 export function tapOf(n: Notice): Tap {
   return { noticeId: n.id, ...((n.kind === 'ask' || n.kind === 'digest') && n.ask?.id ? { askId: n.ask.id } : {}), target: targetOf(n) }
 }
@@ -80,20 +49,15 @@ export const CONTEXT_FRESH_MS = 10 * 60_000
 /** She is looking at that conversation (or, for a notice about a whole agent, that agent's chat). */
 export function lookingAt(ctx: PageContext | undefined, n: Pick<Notice, 'agentId' | 'conversationId' | 'kind'>, now = Date.now()): boolean {
   if (!ctx || !ctx.visible || now - ctx.at > CONTEXT_FRESH_MS || !n.agentId) return false
-  if (n.kind === 'test' || n.kind === 'brief' || n.kind === 'digest' || n.kind === 'connector') return false
+  if (n.kind === 'brief' || n.kind === 'digest' || n.kind === 'connector') return false
   if (n.conversationId && ctx.chats.includes(n.conversationId)) return true
   return ctx.view.kind === 'agent' && ctx.view.id === n.agentId && (!n.conversationId || ctx.chats.length === 0)
 }
 
-/**
- * system: a macOS notification · page: Faro's window is in front and its page shows its own banner · none.
- * The test notice is always a real notification (that is what Ajustes' «Probar aviso» is for).
- */
+/** system: a macOS notification · page: Faro's window is in front and its page shows its own banner · none. */
 export type Decision = 'system' | 'page' | 'none'
 export function decide(n: Pick<Notice, 'alert' | 'read' | 'seen' | 'kind' | 'agentId' | 'conversationId'>, w: { focused: boolean; visible: boolean; pageReady: boolean; context?: PageContext }, now = Date.now()): Decision {
-  if (!n.alert || n.read) return 'none'
-  if (n.kind === 'test') return 'system'
-  if (n.seen) return 'none'
+  if (!n.alert || n.read || n.seen) return 'none'
   if (w.focused && w.pageReady) return 'page'
   if (w.visible && w.pageReady && lookingAt(w.context, n, now)) return 'none'
   return 'system'
@@ -178,14 +142,17 @@ function money(cents?: number, currency?: string): string {
 
 /** An approval outside the app: what and how much, where; never the request's own words (they can carry a code). */
 export function approvalContent(a: ApprovalLike, agentName: string, proof: string): Content {
-  const where = clip(a.action?.merchant || a.action?.domain, 40)
+  const place = clip(a.action?.merchant || a.action?.domain, 40)
+  const where = place ? tx('noticesCore.enWhere', { where: place }) : ''
   const app = clip(a.action?.app, 30)
   const amount = money(a.action?.amountCents, a.action?.currency)
   const what: Record<string, string> = {
-    payments: tx('noticesCore.pagarVV2', { v: amount ? ` ${amount}` : '', v2: where ? tx('noticesCore.enWhere', { where }) : '' }),
-    credentials: tx('noticesCore.usarTuContrasenaV', { v: where ? tx('noticesCore.enWhere', { where }) : '' }),
-    browser_submit: tx('noticesCore.enviarUnFormularioV', { v: where ? tx('noticesCore.enWhere', { where }) : '' }),
-    browser: tx('noticesCore.usarElNavegadorV', { v: where ? tx('noticesCore.enWhere', { where }) : '' }),
+    // What is asked for ahead has no figure: her yes is to buying, or to paying there, without another question.
+    payments: a.tool === 'purchase_authorize' ? tx('noticesCore.comprarPorTi', { where }) : a.tool === 'payment_trust' ? tx('noticesCore.pagarSinPreguntarte', { where })
+      : tx('noticesCore.pagarVV2', { v: amount ? ` ${amount}` : '', v2: where }),
+    credentials: tx('noticesCore.usarTuContrasenaV', { v: where }),
+    browser_submit: tx('noticesCore.enviarUnFormularioV', { v: where }),
+    browser: tx('noticesCore.usarElNavegadorV', { v: where }),
     messages: tx('noticesCore.enviarUnMensajePorTi'),
     shell: a.tool === 'shell_stop' ? tx('noticesCore.detenerUnComandoDeTuMac') : a.tool === 'shell_processes' ? tx('noticesCore.verLosComandosQueDejaste') : tx('noticesCore.ejecutarUnComandoEnTuMac'),
     mac_sensitive: app ? tx('noticesCore.usarAppEnTuMac', { app }) : tx('noticesCore.usarTuMac'),
@@ -274,7 +241,7 @@ export function rememberShown(list: Shown[], s: Shown, max = 120): Shown[] {
 export function parseShown(text: string): Shown[] {
   try {
     const v = JSON.parse(text)
-    return Array.isArray(v) ? v.filter((x) => x && id(x.id)).map((x) => ({ id: x.id, tap: safeTap(x.tap), ...(Array.isArray(x.actionIds) ? { actionIds: x.actionIds.filter((a: unknown) => id(a)).slice(0, 6) } : {}), at: Number(x.at) || 0 })) : []
+    return Array.isArray(v) ? v.filter((x) => x && id(x.id)).map((x) => ({ id: x.id, tap: readTap(x.tap), ...(Array.isArray(x.actionIds) ? { actionIds: x.actionIds.filter((a: unknown) => id(a)).slice(0, 6) } : {}), at: Number(x.at) || 0 })) : []
   } catch {
     return []
   }

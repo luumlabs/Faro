@@ -8,10 +8,10 @@ import type { App as AppType } from '../src/app.ts'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 
 /*
- * P0.1 of the Muse audit (docs/proactividad-v3.md §1): a check that follows a source («avísame si cambia esta cita»).
- * Same revision many times → no model call; a new revision → one pass, one notice at most; the calendar event is
- * never modified; she can cancel it; a revoked source skips it with a reason; a restart between revisions keeps the
- * checkpoint and does not narrate the same change twice.
+ * A check that follows a source («avísame si cambia esta cita»). Same revision many times → no model call; a new
+ * revision → one pass, one notice at most; the calendar event is never modified; she can cancel it; a revoked source
+ * skips it with a reason; a restart between revisions keeps the checkpoint and does not narrate the same change
+ * twice.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -118,7 +118,7 @@ function follow(app: AppType, agentId: string, event: { id: string }, revision: 
   })
 }
 
-test('P0.1 · plan_check with a source is validated and projected: kind, id, revision and what would end it', t => {
+test('plan_check with a source is validated and projected: kind, id, revision and what would end it', t => {
   const { app, agent } = setup(t)
   const { event, revision } = appointment(app)
   assert.throws(() => V.planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 60, reason: 'x', what: 'y', source: { tipo: 'rss', id: 'feed' } }), /calendar, mail o connector/)
@@ -143,7 +143,7 @@ test('P0.1 · plan_check with a source is validated and projected: kind, id, rev
   assert.equal(plain.check.doneWhen, null)
 })
 
-test('P0.1 · the same revision five times wakes nothing; a new revision runs one pass and leaves at most one notice; the event is byte-identical', async t => {
+test('the same revision five times wakes nothing; a new revision runs one pass and leaves at most one notice; the event is byte-identical', async t => {
   const { app, agent } = setup(t)
   const { event, revision, payload } = appointment(app)
   const before = payload()
@@ -171,7 +171,7 @@ test('P0.1 · the same revision five times wakes nothing; a new revision runs on
   assert.equal(payload(), before, 'the appointment itself was never modified')
 })
 
-test('P0.1 · internal calendar.save publishes calendar.changed and the watcher runs the check (not the model by itself)', async t => {
+test('internal calendar.save publishes calendar.changed and the watcher runs the check (not the model by itself)', async t => {
   const { app, agent } = setup(t)
   const { calendar, event, revision } = appointment(app)
   const { check } = follow(app, agent.id, event, revision)
@@ -185,7 +185,7 @@ test('P0.1 · internal calendar.save publishes calendar.changed and the watcher 
   off()
 })
 
-test('P0.1 · cancelling the check stops any later revision', async t => {
+test('cancelling the check stops any later revision', async t => {
   const { app, agent } = setup(t)
   const { event, revision } = appointment(app)
 
@@ -195,7 +195,7 @@ test('P0.1 · cancelling the check stops any later revision', async t => {
   assert.equal(script.calls, 0)
 })
 
-test('P0.1 · a restart between revisions keeps the checkpoint: the change already seen is not narrated again', async () => {
+test('a restart between revisions keeps the checkpoint: the change already seen is not narrated again', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-seguimiento-restart-'))
   try {
     script.plan = () => ({ text: 'NADA' })
@@ -236,7 +236,7 @@ test('P0.1 · a restart between revisions keeps the checkpoint: the change alrea
   }
 })
 
-test('P0.1 · the doctor counts attempts when a source check starts, so a repeated follow-up is visible', async t => {
+test('the doctor counts attempts when a source check starts, so a repeated follow-up is visible', async t => {
   const { app, agent } = setup(t)
   const { event, revision } = appointment(app)
   const { check } = follow(app, agent.id, event, revision)

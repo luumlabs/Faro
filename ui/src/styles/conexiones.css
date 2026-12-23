@@ -20,10 +20,12 @@
   display: none;
 }
 .cx-catalog li:first-child > .aj-line {
-  border-top: 0;
+  background-image: none;
 }
+/* One at a time. What connects at once does not make the list blink. */
 .cx-catalog .aj-line:disabled {
   opacity: 0.55;
+  transition: opacity var(--quick) var(--ease) 300ms;
 }
 /* Cómo se conecta cada una: dos palabras tenues a la derecha, que no se parten. */
 .cx-catalog .aj-state {

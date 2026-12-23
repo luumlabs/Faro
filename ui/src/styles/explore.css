@@ -206,10 +206,12 @@
   max-width: none;
   justify-items: center;
   text-align: center;
+  gap: 1px;
   padding: 4px;
   background: var(--paper);
   border-radius: 999px;
   box-shadow: none;
+  --hole: 140px;
 }
 .ex-ficha-center .ex-kicker,
 .ex-ficha-center .ex-value {
@@ -222,10 +224,6 @@
  * Sus letras, tan grandes como deja el hueco (--hole, su diámetro): en el anillo pequeño de un tablero la hoja cabe
  * dentro y no tapa el aro; en uno grande, las de siempre.
  */
-.ex-ficha-center {
-  --hole: 140px;
-  gap: 1px;
-}
 .ex-ficha-center .ex-kicker {
   font-size: max(9px, min(11px, calc(var(--hole) * 0.13)));
 }

@@ -1,20 +1,18 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { platform } from '../api/platform.ts'
+import { useEffect, useState } from 'react'
 import { api, useStore } from '../api/store.ts'
 import { t } from '../i18n/index.ts'
-import { CredentialMethod } from '../ui/CredentialMethod.tsx'
-import { readSessions, saveSetting, signed, useAct, useLoad } from './acts.ts'
-import { Retry, SureWords, useSure } from './extra.tsx'
-import { browserProfilesToClear, expiryNote, lastUseWords, openSessions, parseExpiry, sentence, vaultBadges, vaultFilter, vaultWords, whereWords, whoWords, type BrowserProfile, type LedgerEntry, type VaultItem, type VaultKindFilter, type VaultUse } from './logic.ts'
-import { Fail, Faint, Line, Remove, Section, Switch } from './parts.tsx'
+import { saveSetting, signed, useLoad } from './acts.ts'
+import { clip, expiryNote, lastUseWords, outOfReach, parseExpiry, signedInSites, vaultBadges, vaultFilter, vaultWords, whereWords, type BrowserProfile, type LedgerEntry, type VaultItem, type VaultKindFilter, type VaultUse } from './logic.ts'
+import { Faint, Line, Remove, Retry, Says, Section, SureWords, Switch, useSure, Word, Words } from './parts.tsx'
+import { Field, PrivateForm } from './PrivateForm.tsx'
 
 /*
  * Contraseñas y tarjetas: lo que hay guardado (su nombre, dónde sirve, los cuatro últimos números; nunca el secreto),
  * con un toque más adentro para cada cosa (dónde sirve, cuándo la usé por última vez y para qué, y quitarla); dos
  * formularios privados para añadir; y los sitios donde mi navegador tiene la sesión iniciada, para cerrarla.
  *
- * Los campos no pasan por el estado de React: se leen del formulario al enviarlo, van derechos a su ruta y el
- * formulario se vacía, haya ido bien o mal. Nada se repite en pantalla, ni en un aviso, ni en un registro.
+ * Lo que se escribe no pasa por el estado de React y sale de la página con la petición (PrivateForm.tsx). Nada se repite
+ * en pantalla, ni en un aviso, ni en un registro.
  *
  * Guardar algo que Faro podrá usar es darle más mano: desde el iPhone lo firma ella con Face ID (acts.ts `signed`).
  * La firma cubre una huella del cuerpo, no el secreto, que sigue yendo una sola vez y derecho a su ruta.
@@ -26,93 +24,44 @@ import { Fail, Faint, Line, Remove, Section, Switch } from './parts.tsx'
 
 type Adding = 'card' | 'login' | null
 
-function PrivateForm({ children, send, onDone, onCancel, action }: { children: React.ReactNode; send: (fields: Record<string, string>) => Promise<unknown>; onDone: () => void; onCancel?: () => void; action: string }) {
-  const { busy, failed, run } = useAct()
-  const formRef = useRef<HTMLFormElement>(null)
-  const clearSecrets = () => {
-    const form = formRef.current
-    if (!form) return
-    for (const el of Array.from(form.elements)) if (el instanceof HTMLInputElement && el.dataset.secret !== undefined) el.value = ''
-  }
-  useEffect(() => () => clearSecrets(), [])
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const form = e.currentTarget
-    const fields = Object.fromEntries([...new FormData(form).entries()].map(([k, v]) => [k, typeof v === 'string' ? v : '']))
-    // Lo secreto se borra del DOM al instante, incluso mientras firma Face ID o viaja la petición.
-    clearSecrets()
-    void run(() => send(fields))
-      .then((ok) => {
-        if (ok) {
-          form.reset()
-          onDone()
-        }
-      })
-      .finally(clearSecrets)
-  }
-  return (
-    <form ref={formRef} className="aj-form credential-settings-form" autoComplete="off" noValidate onSubmit={submit}>
-      <fieldset disabled={busy}>{children}</fieldset>
-      <div className="aj-form-do">
-        <button type="submit" className="btn primary" disabled={busy}>
-          {busy ? t('ajustes.guardando') : action}
-        </button>
-        <button
-          type="button"
-          className="btn quiet"
-          onClick={() => {
-            clearSecrets()
-            ;(onCancel ?? onDone)()
-          }}
-        >
-          {t('ajustes.cancelar')}
-        </button>
-      </div>
-      <Fail>{failed}</Fail>
-    </form>
-  )
-}
-
-/** Un campo privado: sin autocompletar, sin corrector, sin mayúsculas automáticas. */
-function Field({ name, label, secret, hidden, numeric, wide, defaultValue, placeholder }: { name: string; label: string; secret?: boolean; hidden?: boolean; numeric?: boolean; wide?: boolean; defaultValue?: string; placeholder?: string }) {
-  return (
-    <label className={`aj-field${wide ? ' wide' : ''}`}>
-      <span>{label}</span>
-      <input
-        name={name}
-        type={hidden ? 'password' : 'text'}
-        defaultValue={secret ? undefined : defaultValue}
-        placeholder={placeholder}
-        inputMode={numeric ? 'numeric' : undefined}
-        autoComplete="off"
-        autoCapitalize="off"
-        autoCorrect="off"
-        spellCheck={false}
-        data-secret={secret ? '' : undefined}
-        data-1p-ignore=""
-        data-lpignore="true"
-      />
-    </label>
-  )
-}
-
-function CardForm({ onDone }: { onDone: () => void }) {
+function CardForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   return (
     <PrivateForm
       action={t('ajustes.guardarTarjeta')}
       onDone={onDone}
-      send={async (f) => {
+      onCancel={onCancel}
+      send={(f) => {
         const expiry = parseExpiry(f.expiry ?? '')
-        if (!expiry) throw new Error(t('ajustes.fechaNoValida'))
-        if (!(f.name ?? '').trim()) throw new Error(t('ajustes.faltaNombre'))
-        await signed('POST', '/api/vault/cards', { number: f.number ?? '', ...expiry, cvc: (f.cvc ?? '').trim(), name: (f.name ?? '').trim() })
+        if (!expiry) return t('ajustes.fechaNoValida')
+        if (!(f.name ?? '').trim()) return t('ajustes.faltaNombre')
+        return signed('POST', '/api/vault/cards', { number: f.number ?? '', ...expiry, cvc: (f.cvc ?? '').trim(), name: (f.name ?? '').trim() })
       }}
     >
-      <Field name="number" label={t('ajustes.numeroTarjeta')} secret numeric wide />
-      <Field name="expiry" label={t('ajustes.caduca')} secret numeric />
-      <Field name="cvc" label={t('ajustes.cvc')} secret hidden numeric />
-      <Field name="name" label={t('ajustes.nombreTarjeta')} wide />
+      <Field name="number" label={t('ajustes.numeroTarjeta')} secret inputMode="numeric" />
+      <Field name="expiry" label={t('ajustes.caduca')} secret inputMode="numeric" half />
+      <Field name="cvc" label={t('ajustes.cvc')} secret hidden inputMode="numeric" half />
+      <Field name="name" label={t('ajustes.nombreTarjeta')} />
     </PrivateForm>
+  )
+}
+
+type Method = 'password' | 'email_code'
+
+/** How a site lets its people in: with a password, or with a code it sends by email. */
+function HowItEnters({ method, choose }: { method: Method; choose: (method: Method) => void }) {
+  return (
+    <div className="aj-field wide">
+      <span>{t('chat.cuentaComoSeEntra')}</span>
+      <Words
+        label={t('chat.cuentaComoSeEntra')}
+        value={method}
+        options={[
+          { value: 'password', label: t('chat.cuentaConContrasena') },
+          { value: 'email_code', label: t('chat.cuentaConCodigo') },
+        ]}
+        onChange={choose}
+      />
+    </div>
   )
 }
 
@@ -121,46 +70,42 @@ function CardForm({ onDone }: { onDone: () => void }) {
  * it (the same two ways the form in the chat offers: chat/Private.tsx). With the email alone there is no secret to
  * keep: Faro writes the email and she types the code on the page each time.
  */
-function LoginForm({ onDone }: { onDone: () => void }) {
-  const [method, setMethod] = useState<'password' | 'email_code'>('password')
+function LoginForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+  const [method, setMethod] = useState<Method>('password')
   return (
     <PrivateForm
       action={method === 'email_code' ? t('chat.cuentaGuardar') : t('ajustes.guardarContrasena')}
       onDone={onDone}
+      onCancel={onCancel}
       // With the email alone no password travels at all (an undefined field is left out of what is sent and signed).
       send={(f) => signed('POST', '/api/vault/logins', { domain: (f.domain ?? '').trim(), username: (f.username ?? '').trim(), authMethod: method, password: method === 'password' ? (f.password ?? '') : undefined })}
     >
-      <Field name="domain" label={t('ajustes.sitio')} wide />
-      <CredentialMethod method={method} choose={setMethod} />
-      <Field name="username" label={method === 'email_code' ? t('chat.cuentaCorreo') : t('ajustes.usuario')} wide />
+      <Field name="domain" label={t('ajustes.sitio')} />
+      <HowItEnters method={method} choose={setMethod} />
+      <Field name="username" label={method === 'email_code' ? t('chat.cuentaCorreo') : t('ajustes.usuario')} />
       {/* Leaving the password way takes its field out of the page, and what it held with it. */}
-      {method === 'password' && <Field name="password" label={t('ajustes.contrasena')} secret hidden wide />}
+      {method === 'password' && <Field name="password" label={t('ajustes.contrasena')} secret hidden />}
       {method === 'email_code' && <Faint>{t('chat.cuentaCodigoLuego')}</Faint>}
     </PrivateForm>
   )
 }
 
 /**
- * Edición segura de una cuenta guardada: nombre, sitios, usuario, método, quién puede usarla y rotación opcional de
- * contraseña (campo no controlado `data-secret`, vacío conserva la actual). Firmado con Face ID en iPhone.
+ * A saved account, changed: its name, its sites, its user, how it signs in and, only if one is written, a new password
+ * (an uncontrolled `data-secret` field; left empty, the one it has stays). From an iPhone it is signed with Face ID.
  */
 function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: () => void; onCancel: () => void }) {
-  const agents = useStore((s) => s.agents)
-  const canEditAgents = platform !== 'mobile' && agents.length > 0
   const isPass = item.brand === 'Proton Pass'
-  const prevMethod: 'password' | 'email_code' = item.authMethod === 'email_code' ? 'email_code' : 'password'
-  const [method, setMethod] = useState<'password' | 'email_code'>(prevMethod)
-  const [selectedAgents, setSelectedAgents] = useState<string[]>(() => item.agents ?? [])
-  const toggleAgent = (agentId: string) =>
-    setSelectedAgents((cur) => (cur.includes(agentId) ? cur.filter((id) => id !== agentId) : [...cur, agentId]))
+  const prevMethod: Method = item.authMethod === 'email_code' ? 'email_code' : 'password'
+  const [method, setMethod] = useState<Method>(prevMethod)
   return (
     <PrivateForm
       action={t('ajustes.guardarCambios')}
       onDone={onSaved}
       onCancel={onCancel}
-      send={async (f) => {
+      send={(f) => {
         const rotated = method === 'password' && !isPass ? (f.password ?? '') : ''
-        await signed(
+        return signed(
           'PATCH',
           `/api/vault/${encodeURIComponent(item.id)}`,
           {
@@ -168,16 +113,15 @@ function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: 
             domain: (f.domain ?? '').trim(),
             username: (f.username ?? '').trim(),
             authMethod: isPass ? undefined : method,
-            agents: canEditAgents ? selectedAgents : undefined,
             password: rotated || undefined,
           },
         )
       }}
     >
-      <Field name="label" label={t('ajustes.nombreCuenta')} defaultValue={item.label} wide />
-      <Field name="domain" label={t('ajustes.sitiosCuenta')} defaultValue={item.domains.join(', ')} wide />
-      {!isPass && <CredentialMethod method={method} choose={setMethod} />}
-      <Field name="username" label={method === 'email_code' ? t('chat.cuentaCorreo') : t('ajustes.usuario')} defaultValue={item.username ?? ''} wide />
+      <Field name="label" label={t('ajustes.nombreCuenta')} value={item.label} />
+      <Field name="domain" label={t('ajustes.sitiosCuenta')} value={item.domains.join(', ')} />
+      {!isPass && <HowItEnters method={method} choose={setMethod} />}
+      <Field name="username" label={method === 'email_code' ? t('chat.cuentaCorreo') : t('ajustes.usuario')} value={item.username ?? ''} />
       {!isPass && method === 'password' && (
         <Field
           name="password"
@@ -185,26 +129,10 @@ function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: 
           placeholder={prevMethod === 'email_code' ? t('ajustes.contrasenaNueva') : t('ajustes.contrasenaDejarVacia')}
           secret
           hidden
-          wide
         />
       )}
       {isPass && <Faint>{t('ajustes.protonPassNotaEditar')}</Faint>}
       {!isPass && method === 'email_code' && <Faint>{t('chat.cuentaCodigoLuego')}</Faint>}
-      {canEditAgents && (
-        <div className="aj-field wide">
-          <span>{t('ajustes.quienLaUsa')}</span>
-          <div className="aj-agents-pick" role="group" aria-label={t('ajustes.quienLaUsa')}>
-            {agents.map((ag) => {
-              const on = selectedAgents.includes(ag.id)
-              return (
-                <button key={ag.id} type="button" className="aj-agent-chip" aria-pressed={on} onClick={() => toggleAgent(ag.id)}>
-                  {ag.name}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
     </PrivateForm>
   )
 }
@@ -213,13 +141,12 @@ function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: 
  * Una cosa guardada, un toque más adentro: dónde sirve, cuándo la usé por última vez y para qué, «Editar» (en
  * cuentas) y «Quitar». Solo nombres, sitios y el rastro de usos: el secreto no se pide nunca para enseñarlo.
  */
-function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem; ledger: LedgerEntry[] | undefined; ledgerFailed: boolean; onChanged: () => void }) {
-  const agents = useStore((s) => s.agents)
+function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem; ledger: LedgerEntry[] | undefined; ledgerFailed: boolean; onChanged: () => Promise<void> }) {
+  const main = useStore((s) => s.agents.find((a) => a.role === 'main')?.id)
   const uses = useLoad<VaultUse[]>(`/api/vault/uses?item=${encodeURIComponent(item.id)}&limit=20`)
-  const remove = useAct()
   const [editing, setEditing] = useState(false)
-  // Lo que la pantalla no debe callar: si está guardada para otro agente o para nadie, o si caducó.
-  const notes = [whoWords(item, agents), expiryNote(item)].filter(Boolean)
+  // What the screen must not keep to itself: that Faro cannot use it, or that its day has passed.
+  const notes = [outOfReach(item, main) ? t('ajustes.nadieLaUsa') : '', expiryNote(item)].filter(Boolean)
   // De una tarjeta habla el libro de pagos; si no se pudo leer, queda su rastro de usos (cuándo, sin el importe).
   const waiting = !uses.data || (item.kind === 'card' && !ledger && !ledgerFailed)
   if (editing && item.kind === 'login') {
@@ -228,7 +155,7 @@ function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem
         item={item}
         onSaved={() => {
           setEditing(false)
-          onChanged()
+          void onChanged()
         }}
         onCancel={() => setEditing(false)}
       />
@@ -243,18 +170,13 @@ function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem
         </p>
       ))}
       {!uses.data && uses.failed ? <Retry onRetry={uses.reload}>{uses.failed}</Retry> : waiting ? <Faint>{t('ajustes.leyendo')}</Faint> : <p className="aj-say">{lastUseWords(item, uses.data ?? [], ledger ?? [])}</p>}
-      <div className="aj-acts">
-        {item.kind === 'login' ? (
-          <button type="button" className="aj-do" onClick={() => setEditing(true)}>
-            {t('ajustes.editarCuenta')}
-          </button>
-        ) : (
-          <span />
-        )}
-        {/* Solo deja de verse cuando el servidor la ha quitado. */}
-        <Remove busy={remove.busy} onRemove={() => void remove.run(() => signed('DELETE', `/api/vault/${encodeURIComponent(item.id)}`, undefined)).then((ok) => ok && onChanged())} />
-      </div>
-      <Fail>{remove.failed}</Fail>
+      <Says>
+        <div className="aj-acts">
+          {item.kind === 'login' ? <Word onClick={() => setEditing(true)}>{t('ajustes.editarCuenta')}</Word> : <span />}
+          {/* Solo deja de verse cuando el servidor la ha quitado. */}
+          <Remove onRemove={() => signed('DELETE', `/api/vault/${encodeURIComponent(item.id)}`, undefined).finally(onChanged)} />
+        </div>
+      </Says>
     </>
   )
 }
@@ -264,66 +186,39 @@ function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem
  * puede cerrar, y todas de una vez (eso vacía el navegador entero: se dice al preguntar).
  */
 function Sessions() {
-  const agents = useStore((s) => s.agents)
-  const epoch = useStore((s) => s.connectionEpoch)
-  // El navegador va y viene con la app de la Mac: se vuelve a leer cuando aparece.
-  const live = useStore((s) => s.browser.connected)
-  const ids = agents.map((a) => a.id).join(' ')
-  const [profiles, setProfiles] = useState<{ agentId: string; profile: BrowserProfile }[]>()
-  const [failed, setFailed] = useState('')
-  const [turn, setTurn] = useState(0)
-  const act = useAct()
+  const main = useStore((s) => s.agents.find((a) => a.role === 'main')?.id)
+  const browser = `/api/agents/${main}/browser`
+  // The browser comes and goes with the Mac's app: what it holds is read again when it does.
+  const { data, failed, reload } = useLoad<BrowserProfile>(main ? browser : null, ['browser.status'])
   const all = useSure()
-  useEffect(() => {
-    if (!ids) return
-    let alive = true
-    readSessions(ids.split(' '))
-      .then((p) => alive && (setProfiles(p), setFailed('')))
-      .catch((e) => alive && setFailed(sentence(e)))
-    return () => {
-      alive = false
-    }
-  }, [ids, epoch, live, turn])
-  const reload = () => setTurn((n) => n + 1)
-  const sessions = profiles ? openSessions(profiles, agents) : undefined
+  const sites = data ? signedInSites(data) : []
   return (
     <Section label={t('ajustes.sesiones')}>
-      {!sessions ? (
+      {!data ? (
         failed ? (
           <Retry onRetry={reload}>{failed}</Retry>
         ) : (
           <Faint>{t('ajustes.leyendo')}</Faint>
         )
-      ) : !sessions.connected ? (
+      ) : !data.connected ? (
         <Faint>{t('ajustes.sesionesSinMac')}</Faint>
       ) : (
         <>
-          {!sessions.list.length && <Faint>{t('ajustes.sesionesNinguna')}</Faint>}
+          {!sites.length && <Faint>{t('ajustes.sesionesNinguna')}</Faint>}
           <Faint>{t('ajustes.sesionesCobertura')}</Faint>
-          {sessions.list.map((s) => (
-            <Line key={s.key} label={s.label} detail={s.who ? t('ajustes.sesionDe', { name: s.who }) : undefined}>
-              <Remove label={t('ajustes.cerrarSesion')} yes={t('ajustes.siCerrar')} busy={act.busy} onRemove={() => void act.run(() => api().post(`/api/agents/${s.agentId}/browser/sign-out`, { site: s.site })).then(reload)} />
+          {sites.map((site) => (
+            <Line key={site} label={clip(site, 80)}>
+              <Remove label={t('ajustes.cerrarSesion')} yes={t('ajustes.siCerrar')} onRemove={() => api().post(`${browser}/sign-out`, { site }).finally(reload)} />
             </Line>
           ))}
-          <div className="aj-acts">
-            {all.asking ? <span className="aj-acts-say">{t('ajustes.cerrarTodasQue')}</span> : <span />}
-            <SureWords
-              sure={all}
-              label={t('ajustes.cerrarTodas')}
-              yes={t('ajustes.siCerrarTodas')}
-              busy={act.busy}
-              onYes={() =>
-                void act
-                  .run(async () => {
-                    for (const agentId of browserProfilesToClear(profiles ?? [])) await api().del(`/api/agents/${agentId}/browser`)
-                  })
-                  .then(reload)
-              }
-            />
-          </div>
+          <Says>
+            <div className="aj-acts">
+              {all.asking ? <span className="aj-acts-say">{t('ajustes.cerrarTodasQue')}</span> : <span />}
+              <SureWords sure={all} label={t('ajustes.cerrarTodas')} yes={t('ajustes.siCerrarTodas')} onYes={() => api().del(browser).finally(reload)} />
+            </div>
+          </Says>
         </>
       )}
-      <Fail>{act.failed}</Fail>
     </Section>
   )
 }
@@ -331,15 +226,13 @@ function Sessions() {
 /** ¿Puede Faro usar los códigos de verificación que le lleguen? Su interruptor (services/codes.ts del servidor). */
 function Codigos() {
   const settings = useStore((s) => s.settings ?? {})
-  const { busy, failed, run } = useAct()
   if (settings.macAppSandbox) return null
   const auto = settings.autonomy === 'auto'
   return (
     <Section label={t('ajustes.codigosDeVerificacion')}>
       <Line label={t('ajustes.usarCodigos')} detail={auto ? `${t('ajustes.usarCodigosQue')} ${t('ajustes.usarCodigosEnAuto')}` : t('ajustes.usarCodigosQue')}>
-        {auto ? <span className="aj-state">{t('ajustes.codigosActivos')}</span> : <Switch label={t('ajustes.usarCodigos')} on={settings.useCodes === true} disabled={busy} onChange={(on) => void run(() => saveSetting({ useCodes: on }))} />}
+        {auto ? <span className="aj-state">{t('ajustes.codigosActivos')}</span> : <Switch label={t('ajustes.usarCodigos')} on={settings.useCodes === true} onChange={(on) => saveSetting({ useCodes: on })} />}
       </Line>
-      <Fail>{failed}</Fail>
     </Section>
   )
 }
@@ -356,7 +249,7 @@ export function Cofre() {
   const [kind, setKind] = useState<VaultKindFilter>('all')
   const done = () => {
     setAdding(null)
-    reload()
+    void reload()
   }
   const showFilter = (data?.length ?? 0) >= 2
   const kindsPresent = data ? new Set(data.map((i) => (i.kind === 'card' ? 'card' : i.authMethod === 'email_code' ? 'email_code' : 'password'))) : new Set<string>()
@@ -392,7 +285,7 @@ export function Cofre() {
               spellCheck={false}
             />
             {kindsPresent.size >= 2 && (
-              <div className="aj-cofre-kinds" role="group" aria-label={t('ajustes.buscarCofre')}>
+              <div className="aj-words aj-cofre-kinds" role="group" aria-label={t('ajustes.buscarCofre')}>
                 {kindChoices
                   .filter((c) => c.id === 'all' || kindsPresent.has(c.id))
                   .map((c) => (
@@ -444,9 +337,9 @@ export function Cofre() {
       </Section>
       <Section label={t('ajustes.anadir')}>
         {adding === 'card' ? (
-          <CardForm onDone={done} />
+          <CardForm onDone={done} onCancel={() => setAdding(null)} />
         ) : adding === 'login' ? (
-          <LoginForm onDone={done} />
+          <LoginForm onDone={done} onCancel={() => setAdding(null)} />
         ) : (
           <div className="aj-form-do">
             <button type="button" className="btn" onClick={() => setAdding('card')}>

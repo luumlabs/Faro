@@ -1,5 +1,5 @@
 /**
- * Shared types and liveness constants for non-blocking Browser & Mac handoffs (C2 / UI C6).
+ * Shared types and liveness constants for non-blocking Browser & Mac handoffs.
  *
  * Handoffs let a person hold a browser tab or Mac control for 2FA, CAPTCHAs, or live control
  * without freezing unrelated conversations or hanging indefinitely when forgotten.
@@ -45,7 +45,7 @@ export type NativeControlView = {
   stale: boolean
 }
 
-/** Unified active handoff entry exposed on `/api/state`, `/api/handoffs`, and WebSocket events for UI C6 banners. */
+/** Unified active handoff entry exposed on `/api/state`, `/api/handoffs`, and WebSocket events for the banners. */
 export type ActiveHandoff = {
   surface: HandoffSurface
   conversationId: string

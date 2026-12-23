@@ -1,7 +1,7 @@
 /*
- * One vocabulary of gestures for every chart of the app (docs/visual/critica.md §3.2): what a mouse, a pen and a
- * finger mean, decided once, with the thresholds named once. Pure: events in, at most one reading out; no DOM, no
- * timers (the caller sends a `tick` when a finger has been held still long enough to arm).
+ * One vocabulary of gestures for every chart of the app: what a mouse, a pen and a finger mean, decided once, with
+ * the thresholds named once. Pure: events in, at most one reading out; no DOM, no timers (the caller sends a `tick`
+ * when a finger has been held still long enough to arm).
  *
  *              fine pointer (Mac, iPad trackpad)   finger (iPhone, iPad)                          keyboard
  *   read       hover                               drag sideways; in a deck strip, hold then drag  (state.ts)

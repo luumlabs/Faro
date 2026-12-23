@@ -388,7 +388,7 @@ test('one provider, two ways in: a sign-in is used when there is one, and a key 
   await assert.rejects(service.config('google'), (e: any) => e.status === 412)
 })
 
-// ── Hostile input (second security review, M7) ──
+// ── Hostile input ──
 
 test('a hostile tool schema is cut down or dropped, never thrown: one bad connector does not take the agent down', async (t) => {
   // Values that would throw or pollute when stringified or looked up.

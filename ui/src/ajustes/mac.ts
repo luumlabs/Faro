@@ -145,11 +145,13 @@ export function whileLockedOf(settings: Record<string, unknown> | null | undefin
 }
 export const whileLockedPatch = (on: boolean) => ({ macWhileLocked: on ? 'background' : 'stop' })
 
-/**
- * «Dejar la pantalla siempre encendida» solo existe cuando la Mac se queda siempre despierta: en cualquier otro caso
- * el servidor la apaga, y un interruptor que no se queda encendido mentiría. Null: no se enseña.
- */
-export function displayAwakeOf(settings: Record<string, unknown> | null | undefined): boolean | null {
-  if (settings?.keepAwake !== 'always' || typeof settings.keepDisplayAwake !== 'boolean') return null
-  return settings.keepDisplayAwake
+/** How awake the Mac is kept: only while Faro works, always, or always and with its screen on. */
+export type Awake = 'working' | 'always' | 'screen'
+/** Null while it is not known. */
+export function awakeOf(settings: Record<string, unknown> | null | undefined): Awake | null {
+  const mode = settings?.keepAwake
+  if (mode === 'always') return settings!.keepDisplayAwake === true ? 'screen' : 'always'
+  return mode === 'working' ? 'working' : null
 }
+/** The two are one answer, and travel together. */
+export const awakePatch = (awake: Awake) => (awake === 'working' ? { keepAwake: awake } : { keepAwake: 'always', keepDisplayAwake: awake === 'screen' })

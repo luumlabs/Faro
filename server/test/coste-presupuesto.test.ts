@@ -212,7 +212,7 @@ test('reservation bound: a blob of base64 in a page or a tool result (about a to
   assert.ok(inputTokensBound(r) < blob.length + 1000)
 })
 
-test('a long chat fits a small daily cap when it would cost cents (B010)', () => {
+test('a long chat fits a small daily cap when it would cost cents', () => {
   // About 80 000 tokens: 60 kB of system prompt, 20 kB of tools, 60 messages of 4 kB; Sonnet-class prices.
   const prose = 'La nota de ayer decía que revisara el correo y la agenda. '.repeat(70).slice(0, 4000)
   const r = req({
@@ -530,7 +530,7 @@ test('what is said of the spending rings by day whatever else rang, and at night
   }
 })
 
-// ── A call that settles above what was reserved is never silent (audit 2, A068 variant c) ───────────────────
+// ── A call that settles above what was reserved is never silent ──────────────────────────────────────────────
 
 test('a call that settles above its reservation under a cap is recorded as it cost and told to her once; within it, or with no cap, nothing is said', () => {
   const { db, providers, cleanup } = setup()

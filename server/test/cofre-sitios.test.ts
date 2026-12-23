@@ -116,7 +116,7 @@ test('Proton Pass unlock: only the password, from a login saved as «proton mail
   assert.deepEqual(fills.map((f) => f.ref), ['e3', 'e9'])
 })
 
-test('a login is never filled into a frame of another host, a subdomain of the site included (audit 2026-11-10, M1)', async () => {
+test('a login is never filled into a frame of another host, a subdomain of the site included', async () => {
   const pass = { tag: 'input', type: 'password', role: 'input', label: 'password' }
   const { ctx, fills } = passPage([{ id: 'v1', kind: 'login', label: 'proton mail', username: 'ana@proton.me', domains: ['proton mail'], agents: ['agt_1'] }], {
     // Someone else's content on a subdomain of the page's site, framed by the page.

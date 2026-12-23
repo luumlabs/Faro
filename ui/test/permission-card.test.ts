@@ -8,8 +8,8 @@ import { clampText } from '../src/components/approval-model.ts'
 import { AGENT, exchange, openChat } from './support/chat-page.ts'
 
 /*
- * What the judge of 10 Nov 2026 asked to pin about the new permission and question cards (ui/src/ui): what she sees
- * is what she approves, the decision sent is the one she chose, and keys never answer for her.
+ * The permission and question cards (ui/src/ui): what she sees is what she approves, the decision sent is the one she
+ * chose, and keys never answer for her.
  */
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8')
@@ -56,7 +56,7 @@ test('a payment with no card is never approved, with or without a way to add one
   assert.equal(needsCard({ ...base, details: { Tarjeta: 'Ninguna tarjeta guardada' } }), true)
   assert.equal(needsCard({ ...base, details: { Tarjeta: 'Visa ·· 4242' } }), false)
   // The card stops before deciding, and so does the function that decides.
-  assert.match(card, /if \(decision !== 'deny' && noCard\) return void window\.dispatchEvent\(new Event\('faro:open-settings'\)\)/)
+  assert.match(card, /if \(decision !== 'deny' && noCard\) return void window\.dispatchEvent\(new CustomEvent\('faro:open-settings', \{ detail: \{ level: 'cofre' \} \}\)\)/)
   // And waits, greyed, for a confirmed link (api/link.ts) when it would answer; «Añadir tarjeta» only opens Ajustes.
   assert.match(card, /disabled=\{!!busy \|\| \(!noCard && !live\)\}/)
   assert.match(decide, /if \(decision !== 'deny' && needsCard\(a\)\) throw/)
@@ -148,7 +148,7 @@ test('a question: no live buttons once closed; a Cofre review shows every change
   assert.match(ask, /<Answers key=\{askContract\(ask\)\} ask=\{ask\} \/>/)
 })
 
-test('details the model wrote as a list or a number never crash the card, and a broken card still can be declined (A010)', async () => {
+test('details the model wrote as a list or a number never crash the card, and a broken card still can be declined', async () => {
   const { plainDetails } = await import('../src/components/approval-model.ts')
   const d = plainDetails({ Tienda: 42, Concepto: ['Zapatillas', 'Envío'], Sitio: 'tienda.example', Vacío: null, Objeto: { a: 1 } })
   assert.deepEqual(d, { Tienda: '42', Concepto: '["Zapatillas","Envío"]', Sitio: 'tienda.example', Vacío: '', Objeto: '{"a":1}' })
@@ -188,7 +188,7 @@ test('removing a rule from the phone signs exactly what the server verifies', as
   assert.equal(ruleDeleteSigningMessage('n', ['b', 'a']), 'faro-rule-delete:v1:n:a,b')
 })
 
-test('a card whose step still carries something she asked to forget says so, in her language (A122)', async () => {
+test('a card whose step still carries something she asked to forget says so, in her language', async () => {
   assert.match(card, /\{a\.carriesForgotten && <p className="ask-note">\{t\('approvalCard\.llevaAlgoOlvidado'\)\}<\/p>\}/)
   const es = (await import('../src/i18n/es/approvalCard.ts')).default as Record<string, string>
   const en = (await import('../src/i18n/en/approvalCard.ts')).default as Record<string, string>

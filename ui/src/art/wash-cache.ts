@@ -1,6 +1,6 @@
 /*
- * How many painted washes are kept, and how they get painted (art/Wash.tsx; critica.md §2.5). Pure, so it is proved
- * in ui/test/wash.test.ts without a page.
+ * How many painted washes are kept, and how they get painted (art/Wash.tsx). Pure, so it is proved in
+ * ui/test/wash.test.ts without a page.
  *
  * Each wash layer is a large image (up to 1750 × 650 px), and the articles alone could ask for dozens of them. So
  * at most `max` are kept that no wash on screen is showing: the one unseen the longest is let go (its image freed

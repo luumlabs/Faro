@@ -1,12 +1,12 @@
 import { c, draw, f, k, O, R, ring, rot, seedOf, star, w, type Spec, type Stroke } from './marks-data.ts'
 
 /*
- * The small drawn controls of the charts, the slides and the articles (critica.md §3.1): one family for the three,
- * drawn with the hand of `Mark` (marks-data.ts) on a canvas of 24, and never with a filter (there can be tens on
- * screen: the tremor is already in the path). Ink over a loose wash, like the answer's own drawings (AnswerArt): the
- * ink at 0.95 of the canvas, about 0.8 px at 20 pt, so they weigh what their neighbours weigh. There is one «close»
- * and one «see all» for the whole app. No word and no number is drawn: the word is the button's name (and its
- * tooltip on the Mac); the drawing is silent.
+ * The small drawn controls of the charts, the slides and the articles: one family for the three, drawn with the hand
+ * of `Mark` (marks-data.ts) on a canvas of 24, and never with a filter (there can be tens on screen: the tremor is
+ * already in the path). Ink over a loose wash, like the answer's own drawings (AnswerArt): the ink at 0.95 of the
+ * canvas, about 0.8 px at 20 pt, so they weigh what their neighbours weigh. There is one «close» and one «see all»
+ * for the whole app. No word and no number is drawn: the word is the button's name (and its tooltip on the Mac); the
+ * drawing is silent.
  */
 
 /** A line of ink, at the controls' weight. */

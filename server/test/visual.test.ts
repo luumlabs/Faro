@@ -114,7 +114,7 @@ test('habits of other chart libraries and of tool calling read too', () => {
   assert.ok(warnings(gap.issues).some((i) => /2 valores sin dato.*null/.test(i.message)))
   // Percent takes percents: shares written as fractions get a warning.
   const frac = readBoard({ charts: [{ type: 'pie', format: 'percent', slices: [{ label: 'a', value: 0.62 }, { label: 'b', value: 0.38 }] }, { type: 'gauge', value: 0.75, format: 'percent' }] })
-  // Shares that add up to 1 are fractions beyond doubt: drawn ×100, and the model is told (V4).
+  // Shares that add up to 1 are fractions beyond doubt: drawn ×100, and the model is told.
   assert.ok(frac.issues.some((i) => i.severity === 'fixed' && i.path === 'charts[0].slices' && /×100/.test(i.message)))
   assert.deepEqual(frac.value!.charts[0]!.type === 'pie' && frac.value!.charts[0]!.slices.map((x) => x.value), [62, 38])
   assert.ok(warnings(frac.issues).some((i) => i.path === 'charts[1].value' && /multiplícala por 100/.test(i.message)))

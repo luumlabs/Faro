@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs'
 import { lockScreenStale, type LockScreenMark } from '../src/api/notices/rules.ts'
 
 /*
- * The lock screen's registration with the Mac belongs to one pairing (audit of 13 Nov 2026): unpairing takes the
- * native copy (narrow token, notice key, background refresh) with it, and pairing again with the same Mac registers
- * the new device instead of trusting the old marker.
+ * The lock screen's registration with the Mac belongs to one pairing: unpairing takes the native copy (narrow token,
+ * notice key, background refresh) with it, and pairing again with the same Mac registers the new device instead of
+ * trusting the old marker.
  */
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
@@ -42,7 +42,7 @@ test('unpairing takes the lock screen\'s own copy of the pairing with it', () =>
   assert.match(iphone, /const device = await storedDeviceToken\(\)\.then\(\(t\) => \(t \? tokenHash\(t\) : undefined\), \(\) => undefined\)/)
 })
 
-test('the question buttons of notifications already delivered are registered once the questions are read, never from a timer (A192)', () => {
+test('the question buttons of notifications already delivered are registered once the questions are read, never from a timer', () => {
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8')
   const notifications = read('../src/api/notifications.ts')
   const ready = notifications.slice(notifications.indexOf("case 'ready':"), notifications.indexOf("case 'notification': {"))

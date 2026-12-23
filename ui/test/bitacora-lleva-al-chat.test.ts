@@ -33,6 +33,6 @@ test('the morning brief is linked once to its own conversation', () => {
 test('a line that is touched says so, and is tall enough for a finger', () => {
   const css = read('styles/bitacora.css')
   // The whole row is the button (it spans the line's columns: hour, words, arrow), and its padding makes it 44 px tall.
-  assert.match(css, /\.done-line \{\n  grid-column: 1 \/ -1;\n  display: grid;\n  grid-template-columns: var\(--bt-hour\) minmax\(0, 1fr\) auto;[^}]*margin: -7px 0;\n  padding: 7px 0;/)
+  assert.match(css, /\.done-line \{\n  grid-area: 1 \/ 1 \/ auto \/ -1;\n  display: grid;\n  grid-template-columns: var\(--bt-hour\) minmax\(0, 1fr\) auto;[^}]*margin: -7px 0;\n  padding: 7px 0;/)
   assert.match(read('views/Bitacora.tsx'), /<span>\{d\.text\}<\/span>\n\s+<Icon name="chevron" size=\{12\} className="chev" \/>/)
 })

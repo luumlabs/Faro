@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Where a provider's key is sent (second security review, A1): an address planted in a provider's row while it had
- * no key — by anyone who could reach the route, a paired phone included — used to survive «conectar con llave», so
- * the key she pasted later and every conversation went to that host. fetch is mocked: nothing leaves this machine.
+ * Where a provider's key is sent: an address planted in a provider's row while it had no key — by anyone who could
+ * reach the route, a paired phone included — does not survive «conectar con llave», or the key she pastes later and
+ * every conversation would go to that host. fetch is mocked: nothing leaves this machine.
  */
 
 process.env.FARO_SECRETS = 'file'

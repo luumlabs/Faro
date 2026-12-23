@@ -7,10 +7,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * The boundary that every widening route relies on, pinned from the other side (B069, B084, B123): «Siempre» and a new
- * allow rule in each strong category need Face ID / Touch ID; a wrong signature, a raw 64-byte one over another
- * message, random bytes or an unreadable stored key never prove anything; and a request that asks for its proof twice
- * spends its one-use nonce once (and a replay of it is refused).
+ * The boundary that every widening route relies on, pinned from the other side: «Siempre» and a new allow rule in
+ * each strong category need Face ID / Touch ID; a wrong signature, a raw 64-byte one over another message, random
+ * bytes or an unreadable stored key never prove anything; and a request that asks for its proof twice spends its
+ * one-use nonce once (and a replay of it is refused).
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -73,11 +73,11 @@ async function setup() {
 
 const STRONG_CATEGORIES = ['*', 'browser', 'browser_submit', 'credentials', 'mac_sensitive', 'mcp', 'messages', 'payments', 'plugins', 'shell']
 
-test('B069: the strong categories are exactly these ten', () => {
+test('the strong categories are exactly these ten', () => {
   assert.deepEqual([...STRONG_RULE_CATEGORIES].sort(), STRONG_CATEGORIES)
 })
 
-test('B069: «Siempre» and a new allow rule in every strong category need the Mac\'s Touch ID or the phone\'s Face ID', async () => {
+test('«Siempre» and a new allow rule in every strong category need the Mac\'s Touch ID or the phone\'s Face ID', async () => {
   const { app, call, main, cleanup } = await setup()
   const rules = () => app.policy.rules().length
   app.db.setSetting('autonomy', 'ask')
@@ -106,7 +106,7 @@ function pair() {
   return { keys, publicKey: keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64') }
 }
 
-test('B084: a raw 64-byte signature must be Face ID over this message, and a key that cannot be read proves nothing', () => {
+test('a raw 64-byte signature must be Face ID over this message, and a key that cannot be read proves nothing', () => {
   const { keys, publicKey } = pair()
   const message = 'faro-rule:v2:n:{}'
   const raw = (m: string) => sign('sha256', Buffer.from(m), { key: keys.privateKey, dsaEncoding: 'ieee-p1363' })
@@ -126,7 +126,7 @@ test('B084: a raw 64-byte signature must be Face ID over this message, and a key
   }
 })
 
-test('B084: from the phone, a raw signature over another body is refused by the proof, and the same one over this body passes', async () => {
+test('from the phone, a raw signature over another body is refused by the proof, and the same one over this body passes', async () => {
   const { phone, cleanup } = await setup()
   const p = await phone()
   const path = '/api/rules'
@@ -143,7 +143,7 @@ test('B084: from the phone, a raw signature over another body is refused by the 
   cleanup()
 })
 
-test('B123: a request that asks for its proof twice spends the nonce once; a replay of it is refused', async () => {
+test('a request that asks for its proof twice spends the nonce once; a replay of it is refused', async () => {
   const { app, phone, cleanup } = await setup()
   const p = await phone()
   const request = async () => {
@@ -162,7 +162,7 @@ test('B123: a request that asks for its proof twice spends the nonce once; a rep
   cleanup()
 })
 
-test('B123: a phone message with a provider key and a password beside it is accepted once with one proof', async () => {
+test('a phone message with a provider key and a password beside it is accepted once with one proof', async () => {
   const { app, phone, main, cleanup } = await setup()
   const p = await phone()
   const chat = app.conversations.create(main.id)

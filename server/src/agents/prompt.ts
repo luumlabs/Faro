@@ -87,8 +87,8 @@ An article with links opens in her reader; what she points at reaches you in <se
 const VISUALS_FILES = `Her photos, videos and audio (find_files) are seen and heard in her chat (files).`
 
 /**
- * Fixed text (cache-friendly), only for agents that use the browser or the Mac (docs/auditoria-ui/05 M7): the models
- * that drive them are often «flash» ones, which do much better with short, explicit rules.
+ * Fixed text (cache-friendly), only for agents that use the browser or the Mac: the models that drive them are often
+ * «flash» ones, which do much better with short, explicit rules.
  */
 const BROWSING_HEAD = `# Using the web and the Mac
 - Take the most direct route: an app's connection (mail, calendar, finance…) before its website; web_fetch to read a public page; the browser to click, fill in or anything that needs a session; the Mac only for apps with no other way.
@@ -114,8 +114,8 @@ const RESEARCH_GUIDE = `# Web research
 One general web_search covers web and Reddit. Request youtube or reddit alone for a focused search. Use web_fetch to check the passages you need. Answer the question from what you found. For a specific quote, comment or timestamp, verify that exact passage or say what you could verify. Faro shows the sources below your answer, so omit a separate source list. When someone asks for a link, use the returned URL for that exact item.`
 
 /**
- * Fixed text (cache-friendly), for agents that can notify: when to speak up (docs/proactividad-v2.md). The limits
- * themselves (levels, quiet hours, one an hour, no repeated questions) are enforced in services/attention.ts.
+ * Fixed text (cache-friendly), for agents that can notify: when to speak up. The limits themselves (levels, quiet
+ * hours, one an hour, no repeated questions) are enforced in services/attention.ts.
  */
 const PROACTIVE_GUIDE = `# When to write to her without her writing to you
 - Before notifying or asking: is there something she can review, use, decide or unlock? If not, send nothing. If you can resolve it without risk, do it and do not bother her. Never repeat what did not change, nor a question you already asked. When in doubt, silence.

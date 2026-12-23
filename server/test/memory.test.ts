@@ -169,7 +169,7 @@ test('recall: a hung embedder gives lexical results in under 1.5 s', async () =>
   cleanup()
 })
 
-test('embeddings: a failed request leaves the memory pending, and a correction during the request keeps it pending (A151)', async () => {
+test('embeddings: a failed request leaves the memory pending, and a correction during the request keeps it pending', async () => {
   const { db, cleanup } = fresh()
   let embed: (texts: string[]) => Promise<Float32Array[]> = async () => { throw new Error('fetch failed') }
   const m = new MemoryService(db, async () => ({ model: 'x/e', embed: (t: string[]) => embed(t) }))
@@ -205,7 +205,7 @@ test('recall: sensitive memories need high relevance and a clean main-agent chat
   assert.deepEqual(await m.recall('¿sigo con la metformina para la diabetes?', 'agt_x'), [])
   assert.equal((await m.recall('¿sigo con la metformina para la diabetes?', 'agt_x', { sensitive: true })).length, 1)
   // Weak relevance never makes it «related»; an essential delicate memory is still kept in view in a clean chat, marked
-  // as such (docs/profundidad/03 M5), so the context says «ten presente», not «relacionado».
+  // as such, so the context says «ten presente», not «relacionado».
   const weak = await m.recall('¿cómo va la diabetes de mi perro?', 'agt_x', { sensitive: true })
   assert.deepEqual(weak.filter((x) => !x.essential), [], 'weak relevance is not enough')
   assert.ok(weak.every((x) => x.essential))
@@ -395,7 +395,7 @@ test('loop: a tool call cut by the output limit does not run, and the model read
   cleanup()
 })
 
-// ── P1 · Time, forgetting, privacy, cards, consolidation ─────────────────────────────────────────────────
+// ── Time, forgetting, privacy, cards, consolidation ──────────────────────────────────────────────────────
 
 test('time: "me mudé a Austin" leaves one live memory and one replaced, with history', () => {
   const { db, cleanup } = fresh()
@@ -546,7 +546,7 @@ test('forgetting survives rewording: a paraphrase of a forgotten fact is not lea
   cleanup()
 })
 
-// ── Fourth audit · C141 semantic recall only ranks what the asking agent can read and is true now ─────────────
+// ── Semantic recall only ranks what the asking agent can read and is true now ─────────────
 
 /** Meaning by content: «animal» questions and old Bobi versions point the same way; the live Miel is close behind. */
 const animalEmbedder = {
@@ -554,7 +554,7 @@ const animalEmbedder = {
   embed: async (texts: string[]) => texts.map((t) => (/Miel/.test(t) ? new Float32Array([0.96, 0.28]) : /animal|Bobi|Rex/.test(t) ? new Float32Array([1, 0]) : new Float32Array([0, 1]))),
 }
 
-test('recall (C141): replaced versions do not take the semantic top 20 from the live memory, and are not embedded', async () => {
+test('recall: replaced versions do not take the semantic top 20 from the live memory, and are not embedded', async () => {
   const { db, cleanup } = fresh()
   const m = new MemoryService(db, async () => animalEmbedder)
   const old: string[] = []
@@ -578,7 +578,7 @@ test('recall (C141): replaced versions do not take the semantic top 20 from the 
   cleanup()
 })
 
-test('recall (C141): another agent’s private memories do not take the semantic top 20 either', async () => {
+test('recall: another agent’s private memories do not take the semantic top 20 either', async () => {
   const { db, cleanup } = fresh()
   const m = new MemoryService(db, async () => animalEmbedder)
   for (let i = 0; i < 25; i++) m.remember({ content: `Tuvo un perrito llamado Bobi número ${i}`, kind: 'fact', agentId: 'agt_other', visibility: 'private' })
@@ -589,7 +589,7 @@ test('recall (C141): another agent’s private memories do not take the semantic
   cleanup()
 })
 
-test('expired memories are not sent to the embedder (C141)', async () => {
+test('expired memories are not sent to the embedder', async () => {
   const { db, cleanup } = fresh()
   try {
     const m = new MemoryService(db, async () => animalEmbedder)
@@ -606,7 +606,7 @@ test('expired memories are not sent to the embedder (C141)', async () => {
 })
 
 
-test('C141: extending an expired memory restores semantic recall without embedding it again', async () => {
+test('extending an expired memory restores semantic recall without embedding it again', async () => {
   const { db, cleanup } = fresh()
   try {
     const m = new MemoryService(db, async () => animalEmbedder)

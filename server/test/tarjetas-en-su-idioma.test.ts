@@ -27,7 +27,6 @@ test('a purchase authorized ahead: every value on its card is in her language', 
     assert.equal(a.details.Sitio, 'Whichever store has it')
     assert.equal(a.details.Pagos, 'One purchase only')
     assert.match(a.details.Caduca!, /^[A-Z][a-z]+ \d{1,2}$/, 'a day as she writes it in English')
-    assert.equal(a.details['Vale para'], 'Faro')
   })
   const es = purchaseAuthorize.describe({ what: 'una maleta de cabina', max_amount: 60, currency: 'EUR' }, ctx) as Action
   assert.equal(es.details.Pagos, 'Una sola compra')

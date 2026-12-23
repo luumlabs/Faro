@@ -7,10 +7,10 @@ import { FakeElement, FakeEvent, installDom, settle, type EventInit } from './su
 import { load } from './support/render.ts'
 
 /*
- * The kit's layer running in a page, with react-dom's client (docs/visual/critica.md §3.2, §3.3): what a static render
- * cannot show. An owner that keeps the readout settles; a drawn control used from the keys gives the focus back to
- * the chart; only a deck strip may hold a finger's scroll back; a finger feels each datum once; and Esc is the
- * chart's only while it holds something. The device is a stand-in that writes down each haptic.
+ * The kit's layer running in a page, with react-dom's client: what a static render cannot show. An owner that keeps
+ * the readout settles; a drawn control used from the keys gives the focus back to the chart; only a deck strip may
+ * hold a finger's scroll back; a finger feels each datum once; and Esc is the chart's only while it holds something.
+ * The device is a stand-in that writes down each haptic.
  */
 
 type Props = Record<string, unknown> & { children?: ReactNode }

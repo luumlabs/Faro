@@ -1,4 +1,4 @@
-// What she granted and can take back (Settings › How you like it) and how the Mac is (Settings › Status).
+// What was granted and can be taken back (Settings › Rules and routines), and how the Mac is (Settings › Status).
 export default {
   siguienteRevision: 'Next review expected {cuando}',
   ultimaRevision: 'Last review {cuando}',
@@ -24,13 +24,29 @@ export default {
   proxima: 'Next time, {cuando}.',
   siCambiaHora: 'When the time changes.',
   siCambiaLugar: 'When the location changes.',
-  siSeCancela: 'If the appointment is cancelled.',
+  siSeCancela: 'If the appointment is canceled.',
   siCambiaCita: 'When the appointment changes.',
   cadaCambio: 'Every time.',
   primerCambio: 'Once.',
   miro: 'I’ll look again {cuando}: {que}',
   yDespues: 'And then {cada}.',
   enCuantoPueda: 'as soon as I can',
+
+  // What was changed by asking
+  soloSiMeLoPides: 'I only work when you ask me to.',
+  tePropongo: 'Before I do something on my own, I suggest it to you.',
+  noReviso: 'I don’t check your mail or your calendar on my own.',
+  revisoCada: 'I check your mail and your calendar {cada}.',
+  sinAvisos: 'I don’t notify you on my own: I leave it in the Logbook.',
+  avisosAlDia: { one: 'I notify you on my own once a day at most.', other: 'I notify you on my own {n} times a day at most.' },
+  descanso: 'From {desde} to {hasta} I don’t notify you on my own.',
+  gastoAlDia: 'What I do on my own costs {cuanto} a day at most.',
+  gastoSinTope: 'What I do on my own has no spending limit.',
+  vozDe: 'I speak to you with the voice of {motor}.',
+  vozElegida: 'I speak to you with “{voz}”, a voice of {motor}.',
+  laMac: 'the Mac',
+  tuServidor: 'your server',
+  otroModeloAlRecordar: 'To remember, I use another model.',
 
   // What kind a preference is, when it matters
   prefEnsenar: 'I show it to you before doing it.',
@@ -45,7 +61,6 @@ export default {
   hoyCostoDe: '{escribi}. It cost {cuanto} of {tope} a day.',
 
   noPudeLeer: 'I couldn’t read everything you have granted me.',
-  reintentar: 'Try again',
 
   // The Mac (Settings › Status)
   faltaApps: 'I can’t read your apps or click in them.',
@@ -60,18 +75,23 @@ export default {
   bloqueadaNo: 'When the screen locks I leave your apps. The browser and your connections carry on.',
   bloqueadaSi: 'With the screen locked I keep working in your apps, with the screens covered. If you touch the Mac, I stop and lock it again.',
   bloqueadaSinProteccion: 'With the screen locked I carry on with the browser and your connections. Using your apps needs the protection.',
-  proteccionInstalar: 'The protection for the locked screen is not installed. macOS will ask for the administrator password.',
+  proteccion: 'Protection for the locked screen',
+  proteccionInstalar: 'It is not installed yet. macOS will ask for the administrator password.',
   instalar: 'Install',
-  proteccionPermisos: 'The protection is missing a permission in macOS.',
-  proteccionProbar: 'The protection has not been tried: I will lock the Mac and cover the screens. Leave the keyboard and the mouse alone until the lock screen is back.',
+  proteccionPermisos: 'It is missing a permission in macOS.',
+  proteccionProbar: 'It has not been tried yet: I will lock the Mac and cover the screens. Leave the keyboard and the mouse alone until the lock screen is back.',
   probar: 'Try it',
   proteccionConfirmar: 'If every screen was covered, confirm it. macOS will ask for the administrator password.',
   confirmar: 'Confirm',
-  proteccionLista: 'The protection for the locked screen is installed.',
+  proteccionLista: 'It is installed and working.',
   proteccionCaduco: 'The test waited three minutes and closed by itself. Try it again when you can watch it.',
-  proteccionSinSaber: 'The protection is installed, but right now I can’t tell whether it works.',
-  proteccionNoResponde: 'The protection for the locked screen is not answering, and while it stays that way I can’t use your apps, not even with the Mac unlocked. Remove it and install it again.',
-  pantallaEncendida: 'Keep the display always on',
+  proteccionSinSaber: 'It is installed, but right now I can’t tell whether it works.',
+  proteccionNoResponde: 'It is not answering, and while it stays that way I can’t use your apps, not even with the Mac unlocked. Remove it and install it again.',
+  despierta: 'Keep your Mac awake',
+  siempre: 'Always',
+  siempreConPantalla: 'Always, with the display on',
+  trabajandoQue: 'Once I am done it sleeps as usual.',
+  siempreQue: 'I get things done while you are away. The display still turns off and locks.',
   pantallaEncendidaQue: 'A display that never sleeps never locks itself: anyone passing by can read it.',
 
   // The Mac, seen from the iPhone

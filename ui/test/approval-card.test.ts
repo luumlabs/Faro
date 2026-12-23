@@ -1,6 +1,6 @@
 /*
- * The permission card's invariants (audit of 10 Nov 2026: A4, A5, M4 and the keys). Written against the rules, not
- * the markup, so they hold for any interface that shows an approval:
+ * The permission card's invariants. Written against the rules, not the markup, so they hold for any interface that
+ * shows an approval:
  *
  *  1. What is approved is what is shown: no detail is dropped because the title already «says» it.
  *  2. Recipients, subject, the message's words, a command, its folder and its network are on the card itself.
@@ -124,7 +124,6 @@ test('tainted: the source is named when a known tool read it since she last spok
   assert.equal(outsideSource(true, [her, tool('browser_actions')]), 'unaWeb')
   assert.equal(outsideSource(true, [her, tool('mail_read')]), 'unCorreo')
   assert.equal(outsideSource(true, [her, tool('mac_click')]), 'unaAppDeTuMac')
-  assert.equal(outsideSource(true, [her, tool('agent_task_status')]), 'otroAgente')
   assert.equal(outsideSource(true, [her, tool('mcp__github__get_issue')]), 'unaConexion')
   // The first thing read after her words names it; a routine's or another agent's «user» message is not her.
   assert.equal(outsideSource(true, [her, tool('mail_read'), tool('web_fetch')]), 'unCorreo')
@@ -132,7 +131,7 @@ test('tainted: the source is named when a known tool read it since she last spok
 })
 
 test('every name the warning can use exists in both catalogs', () => {
-  const names = ['unaWeb', 'unCorreo', 'tusMensajes', 'tusNotas', 'unaConexion', 'tuCalendario', 'unaAppDeTuMac', 'unProgramaDeTuMac', 'unaConversacionAnterior', 'otroAgente', 'deFuera'] as const
+  const names = ['unaWeb', 'unCorreo', 'tusMensajes', 'tusNotas', 'unaConexion', 'tuCalendario', 'unaAppDeTuMac', 'unProgramaDeTuMac', 'unaConversacionAnterior', 'deFuera'] as const
   for (const k of names) for (const cat of [es, en] as Record<string, unknown>[]) assert.equal(typeof cat[k], 'string', k)
   for (const cat of [es, en]) assert.match(cat.estaConversacionIncluyeTexto, /\{outside\}/)
 })
@@ -163,13 +162,12 @@ test('walking the server\'s tools: after any of them, a tainted approval carries
     assert.equal(typeof (es as Record<string, unknown>)[key], 'string', t.name)
     assert.equal(typeof (en as Record<string, unknown>)[key], 'string', t.name)
   }
-  // The families that read the outside world are named, whichever of their tools did it (M4: `browser_actions`,
-  // `browser_find`, `mac_click`… used to fall through to «no warning»).
+  // The families that read the outside world are named, whichever of their tools did it (`browser_actions`,
+  // `browser_find`, `mac_click`…): none falls through to «no warning».
   for (const t of tools.filter((t) => t.taints)) {
     if (/^(browser_|web_)/.test(t.name)) assert.equal(outsideKey(t.name), 'unaWeb', t.name)
     if (/^mac_/.test(t.name)) assert.equal(outsideKey(t.name), 'unaAppDeTuMac', t.name)
     if (/^mail_/.test(t.name)) assert.equal(outsideKey(t.name), 'unCorreo', t.name)
-    if (/^(agent_|board_)/.test(t.name)) assert.equal(outsideKey(t.name), 'otroAgente', t.name)
   }
 })
 
@@ -235,9 +233,9 @@ test('the card draws the command above its answers and outside «Details», and 
   }
 })
 
-test('a standing trust for a store shows every term on the card: site, cap, budget, currency, who, her order', () => {
+test('a standing trust for a store shows every term on the card: site, cap, budget, currency, her order', () => {
   // What the server sends for payment_trust (server/src/services/payment-trust.ts): no amount, so no money header.
-  const details = { Sitio: 'tienda-x.com', 'Tope por compra': 'Sin tope', Presupuesto: '200,00 USD al mes', Pagos: '3 al mes', Moneda: 'USD', 'Vale para': 'Todos tus agentes', Sustituye: 'La confianza anterior', 'Tu orden': 'confía en tienda-x.com' }
+  const details = { Sitio: 'tienda-x.com', 'Tope por compra': 'Sin tope', Presupuesto: '200,00 USD al mes', Pagos: '3 al mes', Moneda: 'USD', Sustituye: 'La confianza anterior', 'Tu orden': 'confía en tienda-x.com' }
   const r = cardRows(details)
   assert.deepEqual(keysOf(r.lead), Object.keys(details))
   assert.deepEqual(keysOf(r.technical), [])
@@ -248,7 +246,7 @@ test('a standing trust for a store shows every term on the card: site, cap, budg
 
 test('a purchase authorized ahead shows what, the ceiling, the currency, where, that it is once, and until when', () => {
   // What the server sends for purchase_authorize (server/src/tools/purchase.ts).
-  const details = { Compra: 'unos auriculares Sony WH-1000XM5', 'Tope por compra': '60,00 US$', Moneda: 'USD', Sitio: 'La tienda que lo tenga', Pagos: 'Una sola compra', Caduca: '17 de noviembre', 'Vale para': 'Faro' }
+  const details = { Compra: 'unos auriculares Sony WH-1000XM5', 'Tope por compra': '60,00 US$', Moneda: 'USD', Sitio: 'La tienda que lo tenga', Pagos: 'Una sola compra', Caduca: '17 de noviembre' }
   const r = cardRows(details)
   assert.deepEqual(keysOf(r.lead), Object.keys(details))
   assert.deepEqual(keysOf(r.technical), [])

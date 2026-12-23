@@ -140,6 +140,3 @@ export function coastPose(ms: number, drawing: number): CoastPose {
   }
   return { strokes, waterFrame: at / EXPOSURE_MS, grass, gull, ...lightAt(drawing) }
 }
-
-/** How far any stroke ever goes from where it was painted (plate units): what keeps the swell from sliding off its place. */
-export const STROKE_REACH = { x: (2.2 + 6.3) * 1.32, y: (0.5 + 2.1) * 1.25 }

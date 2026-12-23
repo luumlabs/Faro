@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  browserProfilesToClear,
   capText,
   chatgptWords,
   clip,
@@ -11,17 +10,17 @@ import {
   isOn,
   lastUseWords,
   modelLine,
-  openSessions,
   otherCaps,
+  outOfReach,
   parseCap,
   providerState,
   separators,
+  signedInSites,
   signInKind,
   spendWords,
   tailnetHasSession,
   thinkingTrouble,
   whereWords,
-  whoWords,
   type BudgetStatus,
   type LedgerEntry,
   type ProviderLike,
@@ -224,18 +223,12 @@ test('where a saved thing works', () => {
   assert.equal(whereWords(login({ domains: ['ama​zon.es'] })), 'Sirve en ama␣zon.es.', 'a site with a hidden character shows it')
 })
 
-test('who can use it is said only when it is not Faro', () => {
-  const agents = [
-    { id: 'agt_main', name: 'Faro', role: 'main' },
-    { id: 'agt_1', name: 'Compras', role: 'specialist' },
-  ]
-  assert.equal(whoWords(login({ agents: ['agt_main'] }), agents), '')
-  assert.equal(whoWords(login({ agents: ['agt_main', 'agt_1'] }), agents), '')
-  assert.equal(whoWords(login(), agents), '', 'an older server that does not say: nothing is claimed')
-  assert.equal(whoWords(login({ agents: ['agt_1'] }), agents), 'Está guardada para Compras; yo no la uso.')
-  assert.equal(whoWords(login({ agents: [] }), agents), 'Ahora mismo no la puede usar nadie. Quítala y vuelve a añadirla para que la use yo.')
-  assert.equal(whoWords(login({ agents: ['agt_gone'] }), agents), 'Ahora mismo no la puede usar nadie. Quítala y vuelve a añadirla para que la use yo.')
-  assert.equal(whoWords(login({ agents: ['agt_1'] }), []), '', 'the agents have not arrived yet')
+test('what was kept for an agent that is gone is out of Faro’s reach; nothing is claimed until both are known', () => {
+  assert.equal(outOfReach(login({ agents: ['agt_main'] }), 'agt_main'), false)
+  assert.equal(outOfReach(login({ agents: [] }), 'agt_main'), true)
+  assert.equal(outOfReach(login({ agents: ['agt_gone'] }), 'agt_main'), true)
+  assert.equal(outOfReach(login(), 'agt_main'), false, 'the server did not say whom it is for')
+  assert.equal(outOfReach(login({ agents: [] }), undefined), false, 'Faro’s own id has not arrived yet')
 })
 
 test('an expiry date set in the old interface is said, because past it Faro no longer uses the thing', () => {
@@ -294,36 +287,14 @@ test('what a page or an agent wrote is one clipped line with nothing hidden in i
 
 // ── Sesiones abiertas ──
 
-test('open sessions: only where it is signed in, Faro’s own first, another agent’s named', () => {
-  const agents = [
-    { id: 'agt_main', name: 'Faro', role: 'main' },
-    { id: 'agt_1', name: 'Compras', role: 'specialist' },
+test('open sessions: only the sites it is signed in to, by name', () => {
+  const sites = [
+    { site: 'google.com', signedIn: true },
+    { site: 'amazon.es', signedIn: true },
+    { site: 'elpais.com', signedIn: false },
   ]
-  const s = openSessions(
-    [
-      { agentId: 'agt_1', profile: { connected: true, sites: [{ site: 'renfe.com', signedIn: true }] } },
-      {
-        agentId: 'agt_main',
-        profile: {
-          connected: true,
-          sites: [
-            { site: 'google.com', signedIn: true },
-            { site: 'amazon.es', signedIn: true },
-            { site: 'elpais.com', signedIn: false },
-          ],
-        },
-      },
-    ],
-    agents,
-  )
-  assert.equal(s.connected, true)
-  assert.deepEqual(s.list, [
-    { key: 'agt_main:amazon.es', agentId: 'agt_main', site: 'amazon.es', label: 'amazon.es', who: '' },
-    { key: 'agt_main:google.com', agentId: 'agt_main', site: 'google.com', label: 'google.com', who: '' },
-    { key: 'agt_1:renfe.com', agentId: 'agt_1', site: 'renfe.com', label: 'renfe.com', who: 'Compras' },
-  ])
-  assert.deepEqual(openSessions([{ agentId: 'agt_main', profile: { connected: false, sites: [] } }], agents), { connected: false, list: [] }, 'without the Mac app there is nothing to read: it is not «no sessions»')
-  assert.deepEqual(openSessions([], agents), { connected: false, list: [] })
+  assert.deepEqual(signedInSites({ connected: true, sites }), ['amazon.es', 'google.com'])
+  assert.deepEqual(signedInSites({ connected: false, sites: [] }), [])
 })
 
 // ── Tu iPhone ──
@@ -336,12 +307,3 @@ test('the private network offers signing out only when there is a session', () =
   assert.equal(tailnetHasSession(undefined), false)
 })
 
-
-test('clearing all browser sessions includes cookieless profiles and deduplicates the connected profiles', () => {
-  assert.deepEqual(browserProfilesToClear([
-    { agentId: 'legacy', profile: { connected: true, sites: [], storageCoverage: 'known-origins' } },
-    { agentId: 'online', profile: { connected: true, sites: [{ site: 'example.com', signedIn: true }] } },
-    { agentId: 'legacy', profile: { connected: true, sites: [] } },
-    { agentId: 'offline', profile: { connected: false, sites: [] } },
-  ]), ['legacy', 'online'])
-})

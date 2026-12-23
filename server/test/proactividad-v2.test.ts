@@ -6,10 +6,10 @@ import { join } from 'node:path'
 import { createServer, type Server } from 'node:http'
 
 /*
- * Proactivity v2 (docs/proactividad-v2.md): the person's rhythm and quiet hours, waking up and its single digest,
- * triage in code (levels, reasons, quiet hours, one an hour, one live notice per subject), questions with options
- * (answer, «Más tarde», expiry, superseded, never asked again), checks the agent plans for itself, the silent vigía,
- * the morning brief «al despertar» and routines Faro proposes with their guardrails.
+ * Proactivity v2: the person's rhythm and quiet hours, waking up and its single digest, triage in code (levels,
+ * reasons, quiet hours, one an hour, one live notice per subject), questions with options (answer, «Más tarde»,
+ * expiry, superseded, never asked again), checks the agent plans for itself, the silent vigía, the morning brief «al
+ * despertar» and routines Faro proposes with their guardrails.
  */
 
 process.env.FARO_SECRETS = 'file'

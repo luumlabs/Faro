@@ -1,17 +1,17 @@
 /*
- * What she could write to Faro about a password, a PIN, a code or a key, in Spanish and in English, written by hand on
- * 23 Nov before the final gate of the reading (decision D7) was coded, and kept apart from it: no sentence here was
- * changed after seeing what any version answers. Half give a value in some natural way, half talk about one without
- * giving it. Each sentence carries its outcome by the decisions:
+ * What she could write to Faro about a password, a PIN, a code or a key, in Spanish and in English, written by hand
+ * before the last gate of the reading was coded, and kept apart from it: no sentence here was changed after seeing
+ * what any version answers. Half give a value in some natural way, half talk about one without giving it. Each
+ * sentence carries its outcome by the decisions:
  *
- *   V  gives a value: held (D2–D7).
- *   N  gives a value without naming any credential («Pistacho. Esa es la del wifi.»): no reading can tell, and the gate
- *      leaves a message that names none alone (D7), so it reaches Faro. Counted apart, as a leak by design.
+ *   V  gives a value: held. N  gives a value without naming any credential («Pistacho. Esa es la del wifi.»): no
+ *   reading can tell, and the gate
+ *      leaves a message that names none alone, so it reaches Faro. Counted apart, as a leak by design.
  *   P  gives none, and every word around the label is plainly value-less: reaches Faro.
  *   T  gives none, but a word around the label could be a value («Netflix me pide la contraseña», «Leo tiene el PIN»):
- *      held by D7, one tap of «Enviar tal cual». Counted apart, as the cost of the gate.
+ *      held by the gate, one tap of «Enviar tal cual». Counted apart, as the cost of the gate.
  *
- * How T and P were told apart (D7, as read for this set): in the sentence of a label that takes any value and in the
+ * How T and P were told apart: in the sentence of a label that takes any value and in the
  * next one, a word is value-less when it is a function word (an article or another determiner, a preposition, a
  * pronoun, a conjunction, an auxiliary, a negation, a closed adverb of degree or focus, a courtesy or a «sí»), a
  * question word, Faro or her Cofre, a field of a login (usuario, cuenta, email…), part of what says whose or which one
@@ -19,8 +19,8 @@
  * determiner and the label; wifi, router…), a verb that acts on a credential (change, forget, remember, keep, save,
  * use, type, send, ask, need, work, expire, help…) in any of its forms, a time («hoy», «a las 9», «cada 90 días», «on
  * November 30»), or a word of the closed set that describes a password (long, short, safe, weak, strong, new, old, same,
- * usual, wrong, right, hard, easy, horrible…, what it is made of and how many). A bare «la clave» is the crux (D3), and
- * a word joined to a label that names another thing («password manager», «tokens») makes no credential.
+ * usual, wrong, right, hard, easy, horrible…, what it is made of and how many). A bare «la clave» is the crux, and a
+ * word joined to a label that names another thing («password manager», «tokens») makes no credential.
  *
  * Four sentences were first marked V and are N by the definition above: they name no credential and no Cofre («he
  * cambiado la del banco: ahora es zarzamora», «sí, guárdala: es la de Correos, calabaza» and their English ones). They

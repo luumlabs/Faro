@@ -521,7 +521,7 @@ test('una tarjeta ya rellenada no se autoriza otra vez para la misma intención,
 })
 
 
-test('C010: a fenced trust interpretation keeps the same schema and approval', async t => {
+test('a fenced trust interpretation keeps the same schema and approval', async t => {
   const e = fresh(t)
   e.setDecision('Here is the object:\n```json\n' + JSON.stringify(grant()) + '\n```')
   const action = await paymentTrust.describe({}, e.ctx)

@@ -513,7 +513,7 @@ export class SkillService {
   /**
    * Whether she turned the weekly tidy-up on (`skills.curator.enabled`). Off unless she did: the pass archives what
    * nobody used, compacts and merges skills, and she may have taught any of them, so it never rewrites her library by
-   * itself (audit «runtime» 8). Read where a pass starts.
+   * itself. Read where a pass starts.
    */
   private curatorOn(): boolean {
     return this.app.db.setting<unknown>('skills.curator.enabled', false) === true

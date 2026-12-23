@@ -290,7 +290,7 @@ enum FaroKeyboard {
 
 // MARK: - What this phone really showed
 
-/// The notices this phone put on its lock screen, by notice id, as its own code recorded them (A114). The Mac only
+/// The notices this phone put on its lock screen, by notice id, as its own code recorded them. The Mac only
 /// knows that Apple took a push; this is how the phone says which ones it showed. It outlives what she does with a
 /// notification: one she dismissed is still here, so it never comes back, and deliveredNotifications() (which only
 /// lists what is still on the screen) could not say that. The extension writes one ledger and the app another (each
@@ -369,7 +369,7 @@ enum FaroShown {
 
 /// The notice ids the web view has live, which it says as it handles them (a line in the window, a mark as seen): a
 /// pushed notice that arrives while Faro is in front is hidden only if the web view already has it (its own line says
-/// it). With the socket down it never will, and the push is shown instead (A114).
+/// it). With the socket down it never will, and the push is shown instead.
 final class FaroHandled: @unchecked Sendable {
     static let shared = FaroHandled()
     private let lock = NSLock()

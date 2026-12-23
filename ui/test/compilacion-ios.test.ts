@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 /*
- * mobile/scripts/build-ios-push.sh --production is the TestFlight / App Store build (A215): `xcodebuild build` signs
- * with the development profile (aps-environment «development») and leaves an .app that cannot be uploaded, so it
- * archives and exports with the App Store profile.
+ * mobile/scripts/build-ios-push.sh --production is the TestFlight / App Store build: `xcodebuild build` signs with
+ * the development profile (aps-environment «development») and leaves an .app that cannot be uploaded, so it archives
+ * and exports with the App Store profile.
  */
 const script = readFileSync(new URL('../../mobile/scripts/build-ios-push.sh', import.meta.url), 'utf8')
 const project = readFileSync(new URL('../../mobile/ios/App/App.xcodeproj/project.pbxproj', import.meta.url), 'utf8')

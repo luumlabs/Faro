@@ -6,7 +6,7 @@ import { approvalContent } from '../src/notifications-core.ts'
 
 /*
  * The prompt she signs («always allow», removing a rule) and the approval notice say what is being authorised in her
- * language, every word of it: English never carries a Spanish fragment (audit 3, B094).
+ * language, every word of it: English never carries a Spanish fragment.
  */
 
 afterEach(() => void setLanguage('es', 'es-ES'))

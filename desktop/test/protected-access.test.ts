@@ -73,13 +73,13 @@ test('a late grant acknowledgement cannot revive a finished run', async () => {
 
 test('a same-user socket with the wrong signed peer receives no scope', async () => {
   const f = await fixture(false)
-  try { await assert.rejects(f.client.grant(f.scope), /signature/); assert.equal(f.calls.length, 0) }
+  try { await assert.rejects(f.client.grant(f.scope), /signed identity/); assert.equal(f.calls.length, 0) }
   finally { await f.close() }
 })
 
 test('oversized native replies close the channel and reject pending work', async () => {
   const f = await fixture(); f.setMalformed()
-  try { await assert.rejects(f.client.grant(f.scope), /frame/); assert.equal(f.calls.length, 1) }
+  try { await assert.rejects(f.client.grant(f.scope), /could not check the answer/); assert.equal(f.calls.length, 1) }
   finally { await f.close() }
 })
 

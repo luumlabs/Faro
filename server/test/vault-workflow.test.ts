@@ -103,7 +103,8 @@ test('plural metadata edit is atomic and does not read a password', async t => {
 
 test('references reach the model but values disguised as references stay private', () => {
   for(const s of ['Mi contraseña ya está en el Cofre, úsala','Usa la contraseña que está en el archivo /tmp/account.txt que ya te indiqué','La contraseña está en el archivo /tmp/account.txt','No me vuelvas a pedir la contraseña; usa el Cofre','Use the password in /tmp/account.txt']) assert.equal(isVaultSecretText(s),false,s)
-  // D7: a name beside its label («Shopping») could be a value: the last gate holds it at the door, one tap away; read as her words once sent, it is no secret.
+  // A name beside its label («Shopping») could be a value: the last gate holds it at the door, one tap away; read as
+  // her words once sent, it is no secret.
   assert.equal(isVaultSecretText('Rename my password for shop.example to Shopping'),true)
   assert.equal(isVaultSecretText('Rename my password for shop.example to Shopping',KEY_SHAPE,{gate:false}),false)
   for(const s of ['a@example.test\nFakeOnly42!','Mi contraseña guardada es FakeOnly42!','La contraseña que está en el archivo es FakeOnly42!','Usa la contraseña que está en /tmp/a.txt. El valor es FakeOnly42!','My password stored in the vault is FakeOnly42!','La contraseña está en el archivo /tmp/account.txt, FakeOnly42!','No me vuelvas a pedir la contraseña; usa el Cofre. Password: FakeOnly42!','Use the password in /tmp/account.txt\nFakeOnly42!']) assert.equal(isVaultSecretText(s),true,s)
@@ -363,7 +364,7 @@ test('a separate unrelated cancellation in the same message does not cancel a fr
 })
 
 
-test('C010: vault import and metadata edits accept fenced JSON without weakening the schema', async t => {
+test('vault import and metadata edits accept fenced JSON without weakening the schema', async t => {
   const e=fixture(t), path=join(e.dir,'access.txt')
   writeFileSync(path,'site: shop.example\nusername: fixture@example.test\npassword: FAKE-private-42')
   const human=e.say(`Importa los accesos de ${path} para shop.example`)

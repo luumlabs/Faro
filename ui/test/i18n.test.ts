@@ -1,10 +1,14 @@
-// Languages (docs/auditoria-ui/06-idiomas.md §9): the catalogs mirror Spanish, the English has no Spanish left,
-// and the three entry points use the same language engine.
+// Languages: the catalogs mirror Spanish, the English has no Spanish left, and the three entry points use the same
+// language engine.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import es from '../src/i18n/es/index.ts'
 import en from '../src/i18n/en/index.ts'
+import serverEs from '../../server/src/i18n/es/index.ts'
+import serverEn from '../../server/src/i18n/en/index.ts'
+import desktopEs from '../../desktop/src/i18n/es/index.ts'
+import desktopEn from '../../desktop/src/i18n/en/index.ts'
 import { formatLocale, LANGS, pickLang, render, resolveLang, shape, splitTags, type Msg } from '../../shared/i18n.ts'
 
 type Catalog = Record<string, Record<string, Msg>>
@@ -48,6 +52,27 @@ test('no Spanish left in the English', () => {
   assert.deepEqual(left, [])
 })
 
+test('a text that sends to a page of Ajustes, or to a line of it, calls it as the page does', () => {
+  const everywhere = { es: [es, serverEs, desktopEs], en: [en, serverEn, desktopEn] } as unknown as Record<string, Catalog[]>
+  const said = (m: Msg) => (typeof m === 'string' ? [m] : Object.values(m).map((s) => s ?? ''))
+  let places = 0
+  for (const lang of LANGS) {
+    const { ajustes, conexiones } = CATALOGS[lang]! as Record<string, Record<string, string>>
+    const pages = ['tu', 'comoTrabaja', 'reglasYRutinas', 'conQuePiensa', 'tuIphone', 'estaConexion', 'contrasenasYTarjetas', 'estaMac', 'tuMac', 'tusDatos', 'estado'].map((k) => ajustes![k]!).concat(conexiones!.titulo!)
+    const lines = new Set(Object.values(CATALOGS[lang]!).flatMap((ns) => Object.values(ns).flatMap(said)))
+    for (const text of everywhere[lang]!.flatMap((c) => Object.values(c)).flatMap((ns) => Object.values(ns).flatMap(said)))
+      // Not the Mac's own settings, which are «Ajustes del Sistema» and “System Settings”.
+      for (const at of text.matchAll(/(?<!System )(?:Ajustes|Settings) › /g)) {
+        const rest = text.slice(at.index + at[0].length)
+        const page = pages.find((name) => rest.startsWith(name) && !/^\p{L}/u.test(rest.slice(name.length)))
+        assert.ok(page, `${lang}: no page is called like this: «${text}»`)
+        for (const line of rest.slice(page.length).matchAll(/ › [«“]([^»”]+)[»”]/g)) assert.ok(lines.has(line[1]!), `${lang}: no line of ${page} says «${line[1]}»`)
+        places++
+      }
+  }
+  assert.ok(places > 30, `${places} places read`)
+})
+
 test('the English is not a copy of the Spanish (beyond names and symbols)', () => {
   let same = 0
   let total = 0
@@ -59,12 +84,10 @@ test('the English is not a copy of the Spanish (beyond names and symbols)', () =
   assert.ok(same / total < 0.05, `${same} of ${total} English messages are the Spanish text`)
 })
 
-test('render: holes, plurals by CLDR, numbers spelled out and per locale', () => {
-  const words = (n: number) => ['', 'one', 'two', 'three'][n]
-  const anoto = { one: '{agent} noted one thing about you', other: '{agent} noted {n:words} things about you' }
+test('render: holes, plurals by CLDR, numbers per locale', () => {
+  const anoto = { one: '{agent} noted one thing about you', other: '{agent} noted {n} things about you' }
   assert.equal(render('en-US', anoto, { agent: 'Faro', n: 1 }), 'Faro noted one thing about you')
-  assert.equal(render('en-US', anoto, { agent: 'Faro', n: 3 }, words), 'Faro noted three things about you')
-  assert.equal(render('en-US', anoto, { agent: 'Faro', n: 12 }, words), 'Faro noted 12 things about you')
+  assert.equal(render('en-US', anoto, { agent: 'Faro', n: 12 }), 'Faro noted 12 things about you')
   assert.equal(render('es-ES', 'Año {y}', { y: 2026 }), 'Año 2026', 'a bare {x} is written as is (no grouping)')
   assert.equal(render('en-US', '{n:num} bytes', { n: 12345 }), '12,345 bytes')
   assert.equal(render('es-ES', 'Hola {name}', {}), 'Hola {name}', 'an unknown hole stays for a caller to fill')
@@ -107,8 +130,5 @@ test('Spanish formats stay as they were (es-ES, the default outside a browser)',
   assert.equal(f.clock(new Date(2026, 10, 2, 20, 41)), '20:41')
   assert.equal(f.clock(new Date(2026, 10, 2, 9, 5)), '09:05')
   assert.equal(f.list(['Ana', 'Luis', 'Eva']), 'Ana, Luis y Eva')
-  assert.equal(f.day(new Date(2026, 10, 2)), 'lunes, 2 de noviembre')
-  const w = await import('../src/words.ts')
-  assert.equal(w.greeting(9, 'Ana'), 'Buenos días, Ana.')
-  assert.equal(w.learnedLine('Faro', 3), 'Faro anotó tres cosas sobre ti')
+  assert.equal(f.dayMonth(new Date(2026, 10, 2)), '2 de noviembre')
 })

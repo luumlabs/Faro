@@ -5,7 +5,7 @@ import { pendingItem } from '../../shared/task-progress.ts'
 
 /*
  * The server stores what a step waits for as a kind and the step's title, never the words around it: she reads them
- * here, in her language (audit «runtime» 4). In Spanish; the same in English is progreso-pendiente-en.test.ts.
+ * here, in her language. In Spanish; the same in English is progreso-pendiente-en.test.ts.
  */
 const progress = (pending: string[]) => ({ status: 'done' as const, goal: 'Revisar facturas', done: ['Leí la bandeja'], pending, steps: 3, round: 1, updatedAt: '2026-11-23T10:00:00.000Z' })
 

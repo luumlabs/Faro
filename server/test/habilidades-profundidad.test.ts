@@ -5,12 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Habilidades in depth (docs/profundidad/01-habilidades.md): one test per finding fixed. The trigger sees the work
- * and her words (H3); a guarded review learns what was seen through verified observations (H1) and never speculates
- * (H5); what she taught is kept (H6, H10); delegations and routines learn (H7); counters are honest (H8); duplicates
- * by meaning (H9); the data a procedure needs (H11); diagnostics (H13); a lone skill
- * that only grows is slimmed (H14); and the batch bug (H4). A scriptable fake provider routes the agent's turns, the
- * review, the quarantined extraction and the curator.
+ * Habilidades in depth. The trigger sees the work and her words; a guarded review learns what was seen through
+ * verified observations and never speculates; what she taught is kept; delegations and routines learn; counters are
+ * honest; duplicates by meaning; the data a procedure needs; diagnostics; a lone skill that only grows is slimmed; and
+ * the patches of one batch apply together. A scriptable fake provider routes the agent's turns, the review, the
+ * quarantined extraction and the curator.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -116,9 +115,10 @@ async function settle(app: AppT) {
   await app.skills.idle()
 }
 
-// ── H4 · H8 ─────────────────────────────────────────────────────────────────────────────────────────────────────
+// ── A batch, and what counts as used
+// ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('H4: two patches to one file, or a patch and a write, in one review batch apply together', async () => {
+test('two patches to one file, or a patch and a write, in one review batch apply together', async () => {
   const { app, faro, cleanup } = setup()
   asTurn(app, faro, [{ action: 'create', name: 'pedir-compra', content: md('pedir-compra', 'Cuando pida la compra. Carrito sin pagar.', '## Pasos\n1. Código postal.\n2. Busca.\n## Errores a evitar\n- Nada.') }])
   asTurn(app, faro, [{ action: 'write_file', name: 'pedir-compra', file_path: 'references/tienda.md', file_content: '# Tienda\n- Pedido mínimo.' }])
@@ -141,7 +141,7 @@ test('H4: two patches to one file, or a patch and a write, in one review batch a
   await cleanup()
 })
 
-test('H8: files written with the create are not «improved»; loading it and its files in one run is one use', async () => {
+test('files written with the create are not «improved»; loading it and its files in one run is one use', async () => {
   const { app, faro, cleanup } = setup()
   const r = asTurn(app, faro, [
     { action: 'create', name: 'resumir-correo', content: md('resumir-correo', 'Cuando pida el resumen del correo. Formato.') },
@@ -164,9 +164,9 @@ test('H8: files written with the create are not «improved»; loading it and its
   await cleanup()
 })
 
-// ── H3 · the trigger ───────────────────────────────────────────────────────────────────────────────────────────
+// ── The trigger ────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('H3: a task with many tools in few model calls owes a review; so do her correction, «acuérdate», a noted preference and a lesson the reflection found', async () => {
+test('a task with many tools in few model calls owes a review; so do her correction, «acuérdate», a noted preference and a lesson the reflection found', async () => {
   const { app, faro, cleanup } = setup()
   // DeepSeek-style: 8 tool calls in 2 model calls, then the answer (3 model calls in all).
   const c = app.conversations.create(faro.id)
@@ -228,7 +228,7 @@ test('H3: a task with many tools in few model calls owes a review; so do her cor
   await cleanup()
 })
 
-test('H3: the sweep finds a conversation owed by tool work after a restart', async () => {
+test('the sweep finds a conversation owed by tool work after a restart', async () => {
   const { app, faro, cleanup } = setup()
   const c = app.conversations.create(faro.id)
   app.conversations.add(c.id, { role: 'user', content: 'Pide la compra.', source: 'mac' })
@@ -275,9 +275,9 @@ test('guarded quiet chunks retain debt until every chunk has been reviewed', asy
   } finally { await cleanup() }
 })
 
-// ── H5 · no speculation ─────────────────────────────────────────────────────────────────────────────────────────
+// ── No speculation ──────────────────────────────────────────────────────────────────────────────────────────────
 
-test('H5: every review write cites her words, a tool it used or a verified observation; growth is capped; the prompt does not push to change', async () => {
+test('every review write cites her words, a tool it used or a verified observation; growth is capped; the prompt does not push to change', async () => {
   const { app, faro, cleanup } = setup()
   assert.doesNotMatch(REVIEW_PROMPT, /Sé ACTIVO|oportunidad de aprender perdida/)
   assert.match(REVIEW_PROMPT, /Evidencia \(OBLIGATORIO/)
@@ -321,7 +321,7 @@ test('H5: every review write cites her words, a tool it used or a verified obser
   await cleanup()
 })
 
-test('H5: a tool that only failed proves nothing, nor does what the agent wrote itself; one that worked does', async () => {
+test('a tool that only failed proves nothing, nor does what the agent wrote itself; one that worked does', async () => {
   const { app, faro, cleanup } = setup()
   const c = app.conversations.create(faro.id)
   const call = (id: string, content: string) => {
@@ -381,7 +381,7 @@ test('a review keeps as hers only what one message of hers says, and never the o
   await cleanup()
 })
 
-test('H5: a guarded review with nothing new of hers since the last one costs nothing and changes nothing', async () => {
+test('a guarded review with nothing new of hers since the last one costs nothing and changes nothing', async () => {
   const { app, faro, cleanup } = setup()
   const c = app.conversations.create(faro.id)
   app.conversations.add(c.id, { role: 'user', content: 'Hazme la compra en compra.ejemplo.test.', source: 'mac' })
@@ -420,9 +420,9 @@ test('a correction compacted before review still reaches its independent learnin
   } finally { await cleanup() }
 })
 
-// ── H1 · what a guarded review may learn from what was read ──────────────────────────────────────────────────────
+// ── What a guarded review may learn from what was read ───────────────────────────────────────────────────────────
 
-test('H1: observations are kept only with a literal quote from a tool result, and never as orders, contacts or injections', () => {
+test('observations are kept only with a literal quote from a tool result, and never as orders, contacts or injections', () => {
   const results = [
     { seq: 10, role: 'tool', toolName: 'mcp__navegador__pulsar', content: 'Carrito: 3 productos. Total 21,40 €. Pedido mínimo: 50 €. No llegas al mínimo: no puedes elegir franja.' },
     { seq: 11, role: 'tool', toolName: 'mcp__navegador__escribir', content: 'Sin resultados para «café».' },
@@ -446,7 +446,7 @@ test('H1: observations are kept only with a literal quote from a tool result, an
   assert.deepEqual(dropped, { quote: 1, inject: 1, order: 1, personal: 1 })
 })
 
-test('H1: the guarded review reads verified observations, her args and a filtered final answer; web facts go to references/ with where they were seen', async () => {
+test('the guarded review reads verified observations, her args and a filtered final answer; web facts go to references/ with where they were seen', async () => {
   const { app, faro, cleanup } = setup()
   const c = app.conversations.create(faro.id)
   app.conversations.add(c.id, { role: 'user', content: 'Hazme el pedido en compra.supermercado.test: leche y café. No pagues. Acuérdate de hacerlo siempre así.', source: 'mac' })
@@ -497,9 +497,9 @@ test('H1: the guarded review reads verified observations, her args and a filtere
   await cleanup()
 })
 
-// ── H6 · H10 · what she taught is kept ──────────────────────────────────────────────────────────────────────────
+// ── What she taught is kept ─────────────────────────────────────────────────────────────────────────────────────
 
-test('H6, H10: what she taught is never archived by the curator, and her rules travel word for word', async () => {
+test('what she taught is never archived by the curator, and her rules travel word for word', async () => {
   const { app, faro, cleanup } = setup()
   const curator = (ops: unknown, names: string[]) => applyOperations({ app, actor: 'curator', agent: faro, conversationId: null, runId: 'cur', clean: false, readMarks: marksFor(app, faro, names) } as any, ops)
   const asReview = (ops: unknown, taught: boolean) => applyOperations({ app, actor: 'review', agent: faro, conversationId: null, runId: 'rv', clean: true, readMarks: new Map(), taught } as any, ops)
@@ -523,7 +523,7 @@ test('H6, H10: what she taught is never archived by the curator, and her rules t
   await cleanup()
 })
 
-test('H10: a sister is archived into an umbrella only once her «Lo que pidió ella» lines are there', async () => {
+test('a sister is archived into an umbrella only once her «Lo que pidió ella» lines are there', async () => {
   const { app, faro, cleanup } = setup()
   const review = (ops: unknown) => applyOperations({ app, actor: 'review', agent: faro, conversationId: null, runId: 'rv', clean: true, readMarks: new Map() } as any, ops)
   review([{ action: 'create', name: 'resumen-correo-hoy', content: md('resumen-correo-hoy', 'Cuando pida el correo de hoy. Resumen.', '## Pasos\n1. Resume.\n## Lo que pidió ella\n- Lo urgente arriba.') }])
@@ -537,9 +537,9 @@ test('H10: a sister is archived into an umbrella only once her «Lo que pidió e
   await cleanup()
 })
 
-// ── H7 · routines ──────────────────────────────────────────────────────────────────────────────────────────────
+// ── Routines ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('H7: a routine learns when she corrects its result in its conversation, never from its own runs', async () => {
+test('a routine learns when she corrects its result in its conversation, never from its own runs', async () => {
   const { app, faro, cleanup } = setup()
   const routine = app.conversations.create(faro.id, 'task')
   app.conversations.add(routine.id, { role: 'user', content: '[Tarea programada «Resumen del correo»]\nResume el correo.', source: 'heartbeat' })
@@ -553,9 +553,9 @@ test('H7: a routine learns when she corrects its result in its conversation, nev
   await cleanup()
 })
 
-// ── H9 · duplicates by meaning ──────────────────────────────────────────────────────────────────────────────────
+// ── Duplicates by meaning ───────────────────────────────────────────────────────────────────────────────────────
 
-test('H9: a create that may mean the same as a live skill is stopped once with its neighbour, and the curator sees the pair', async () => {
+test('a create that may mean the same as a live skill is stopped once with its neighbour, and the curator sees the pair', async () => {
   const { app, faro, cleanup } = setup()
   // A tiny embedder: texts about mail point one way, about flights another.
   const vec = (t: string) => {
@@ -583,9 +583,9 @@ test('H9: a create that may mean the same as a live skill is stopped once with i
   await cleanup()
 })
 
-// ── H11 · the data a procedure needs ────────────────────────────────────────────────────────────────────────────
+// ── The data a procedure needs ──────────────────────────────────────────────────────────────────────────────────
 
-test('H11: the review keeps a datum she said (and only that), and is told which needed data are missing', async () => {
+test('the review keeps a datum she said (and only that), and is told which needed data are missing', async () => {
   const { app, faro, cleanup } = setup()
   assert.deepEqual(neededData('# x\n## Datos que necesita\n- Ciudad de salida: memory_search("ciudad de salida")\n- Tienda habitual: búscala en la memoria\n- Destino y fechas: los dice ella cada vez\n## Pasos\n1. x'), ['ciudad de salida', 'Tienda habitual'])
   const c = app.conversations.create(faro.id)
@@ -618,7 +618,7 @@ test('H11: the review keeps a datum she said (and only that), and is told which 
   await cleanup()
 })
 
-test('H11 (second round): a needed datum the memory holds by meaning is not «missing» («Ciudad donde quiere ir al cine» ← «Suele ir al cine en Valencia»); one without a value of hers, or absent, still is', async () => {
+test('a needed datum the memory holds by meaning is not «missing» («Ciudad donde quiere ir al cine» ← «Suele ir al cine en Valencia»); one without a value of hers, or absent, still is', async () => {
   // The memory's embedder, as measured with the real bge-m3: the answer at 0,72, an unrelated memory about cinema at 0,62.
   const unit = (c: number) => Float32Array.from([c, Math.sqrt(1 - c * c)])
   const score: Record<string, number> = { 'Suele ir al cine en Valencia': 0.72, 'Le gusta el cine en versión original': 0.62 }
@@ -642,9 +642,9 @@ test('H11 (second round): a needed datum the memory holds by meaning is not «mi
   }
 })
 
-// ── H13 · diagnostics ───────────────────────────────────────────────────────────────────────────────────────────
+// ── Diagnostics ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('H13: each refusal leaves a code in the day\'s diagnostics, never the text', async () => {
+test('each refusal leaves a code in the day\'s diagnostics, never the text', async () => {
   const { app, faro, cleanup } = setup()
   const chat = app.conversations.create(faro.id)
   await tool('skill_manage').run({ operations: [{ action: 'create', name: 'x', content: md('x', 'Cuando toque, una descripción muchísimo más larga de lo que cabe en el índice.') }] }, ctxOf(app, faro, chat.id))
@@ -658,7 +658,7 @@ test('H13: each refusal leaves a code in the day\'s diagnostics, never the text'
   await cleanup()
 })
 
-test('H15: an over-long description comes back with a cut that fits', async () => {
+test('an over-long description comes back with a cut that fits', async () => {
   const { app, faro, cleanup } = setup()
   const r = asTurn(app, faro, [{ action: 'create', name: 'resumir-correos', content: md('resumir-correos', 'Cuando pida el resumen del correo de hoy. Agrupa por urgencia y sin publicidad.') }])
   const proposal = r.text.match(/Recortada quedaría: «([^»]+)»/)?.[1]
@@ -666,9 +666,9 @@ test('H15: an over-long description comes back with a cut that fits', async () =
   await cleanup()
 })
 
-// ── H14 · a lone skill that only grows ─────────────────────────────────────────────────────────────────────────
+// ── A lone skill that only grows ───────────────────────────────────────────────────────────────────────────────
 
-test('H14: one long skill, or one that grew by half since its last consolidation, is consolidated on its own', async () => {
+test('one long skill, or one that grew by half since its last consolidation, is consolidated on its own', async () => {
   const { app, faro, cleanup } = setup()
   asTurn(app, faro, [{ action: 'create', name: 'comparar-vuelos', content: md('comparar-vuelos', 'Cuando pida vuelos. Tabla.') }])
   const s = app.skills.store.live(faro.id, 'comparar-vuelos')!

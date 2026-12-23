@@ -1,7 +1,7 @@
 /*
- * Lo señalado (chat/Tray.tsx, chat/RefChips.tsx; docs/visual/diseno-articulos.md §1.4 y §1.7): la bandeja (`tr-`),
- * una tira de papel levantada justo encima del campo, y las pastillas (`rf-`) en el campo y en su burbuja. Los
- * dibujos son de la mano de Faro; la única luz es la que hay detrás de la acción principal, la que pide su mano.
+ * Lo señalado (chat/Tray.tsx, chat/RefChips.tsx): la bandeja (`tr-`), una tira de papel levantada justo encima del
+ * campo, y las pastillas (`rf-`) en el campo y en su burbuja. Los dibujos son de la mano de Faro; la única luz es la
+ * que hay detrás de la acción principal, la que pide su mano.
  */
 
 /* ── La bandeja ───────────────────────────────────────────────────────────────────────────────────────────── */
@@ -264,9 +264,9 @@
   display: inline-grid; place-items: center; border-radius: 50%;
   background: var(--line); color: var(--ink); font: 650 .68rem/1 var(--sans);
 }
-.source-panel { --source-size: 21px; }
 .source-layer { position: fixed; inset: 0; z-index: 80; }
 .source-panel {
+  --source-size: 21px;
   position: fixed; display: flex; flex-direction: column; box-sizing: border-box;
   overflow: hidden; border-radius: var(--r-m); background: var(--paper-raised); color: var(--ink);
   box-shadow: 0 0 0 1px var(--line), 0 14px 45px -14px rgb(var(--shade) / .48);

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { configureAppProfile, hourCycleTag, serverPort } from '../src/app-profile.ts'
 
-test('development selects its own data and port before a lock or database is opened (C033)', () => {
+test('development selects its own data and port before a lock or database is opened', () => {
   const launch = (isPackaged: boolean) => {
     let name = '', data = '/fixture/Faro'
     configureAppProfile({ isPackaged, setName(n) { name = n }, getPath() { return '/fixture' }, setPath(_key, path) { data = path } })
@@ -15,7 +15,7 @@ test('development selects its own data and port before a lock or database is ope
 })
 
 
-test('C033: the real startup language path follows the selected profile for reads and later writes', async () => {
+test('the real startup language path follows the selected profile for reads and later writes', async () => {
   const { readFileSync } = await import('node:fs')
   const { join } = await import('node:path')
   const { transformSync } = await import('esbuild')
@@ -34,7 +34,7 @@ test('C033: the real startup language path follows the selected profile for read
     const expected = join('/fixture', packaged ? 'Faro' : 'Faro Dev', 'language.json')
     assert.equal(!!context.reporterStarted, !mas)
     assert.equal(read, expected)
-    assert.equal(context.languageFile, expected, 'followLanguage writes through this same constant')
+    assert.equal(context.languageFile, expected, 'followSettings writes through this same constant')
   }
 })
 

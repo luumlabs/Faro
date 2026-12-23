@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * What rings and what she reads about it (audit of 22–23 Nov, area «avisos»). Data invented. Whether a notice may
- * break through a Focus, or be held, is never read from the words a model wrote; what she asked for is not held by the
- * hour, only by that day's count of its own task; a turn that read outside content keeps its bound by day whatever
- * its words say; no code of an older build reaches her as a reason. Every test runs on a clock it moves itself (at
- * midday, or at night where the night is the point), so «an hour later» never depends on the hour the test runs.
+ * What rings and what she reads about it. Data invented. Whether a notice may break through a Focus, or be held, is
+ * never read from the words a model wrote; what she asked for is not held by the hour, only by that day's count of
+ * its own task; a turn that read outside content keeps its bound by day whatever its words say; no code of an older
+ * build reaches her as a reason. Every test runs on a clock it moves itself (at midday, or at night where the night
+ * is the point), so «an hour later» never depends on the hour the test runs.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -335,7 +335,7 @@ test('at night a fraud or account-takeover question wakes her in English as in S
     opciones: opts(['Turn it back on', 'I will guide you to turn it on again now.'], ['It was me', 'No further action.']),
     por_que_ahora: 'Without it, a password is enough to get in', urgente_de_noche: 'verificacion_quitada', asunto: 'microsoft-2fa',
   }), true, 'verification removed')
-  // The same in Spanish (the 17 Nov finding stays closed).
+  // The same in Spanish.
   assert.equal(await wakes({
     pregunta: 'Cargo de 389,00 € en ALIEXPRESS a las 02:41 con tu tarjeta terminada en 4417. ¿Lo reconoces?', por_que: 'Tu banco lo marca como sospechoso.',
     opciones: opts(['No lo reconozco', 'Te guío ahora para bloquear la tarjeta en la app de tu banco.'], ['Es mío', 'No hago nada más.']),
@@ -460,7 +460,7 @@ test('at night an option that leaves it for her waking waits, whatever else it s
   for (const label of ["Don't wait up: freeze the card", "You don't have to wait: freeze it", "Don't wait until morning, freeze it", 'Better not wait: freeze it now']) {
     assert.equal(judgeAt(label, EN_Q, 'I will freeze the card right now.'), null, label)
   }
-  // An option that acts now and then sends her back to sleep wakes her: the act is now (round 3 had silenced these).
+  // An option that acts now and then sends her back to sleep wakes her: the act is now.
   for (const label of ['Bloquéala y vuelve a dormir', 'Duerme: yo la bloqueo ahora', 'Bloquéala ya y duérmete']) {
     assert.equal(judgeAt(label, ES_Q, 'Te guío ahora para bloquearla.'), null, label)
   }

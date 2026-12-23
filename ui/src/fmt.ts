@@ -1,7 +1,7 @@
 /*
  * Every number, date and amount Faro shows goes through here: Intl with her locale (i18n: the language plus the
- * Mac's region, «es-ES», «en-US», «en-ES»), one way per kind. (DISENO.md §2.11.) No toFixed, no hand-made «$0.06»
- * or «0.00 $» anywhere else: each language writes money, hours and dates its own way.
+ * Mac's region, «es-ES», «en-US», «en-ES»), one way per kind. No toFixed, no hand-made «$0.06» or «0.00 $» anywhere
+ * else: each language writes money, hours and dates its own way.
  */
 
 import { calendarDate } from '../../shared/article-dates.ts'
@@ -9,8 +9,6 @@ import { readHour } from '../../shared/hours.ts'
 import { lang, locale, t } from './i18n/index.ts'
 
 const LOCALE = locale
-/** The locale every number and date uses (06-idiomas §4). */
-export const currentLocale = () => LOCALE
 
 type DateLike = Date | string | number
 
@@ -113,6 +111,8 @@ export function num(n: number, max = 2): string {
 const FIGURE_UNIT = /(\d) (?=(?:[€$£¥%°]|US\$|(?:EUR|USD|GBP|k?Wh?|[kcm]?m|[km]?g|m?l|h|min|s|ms|[KMGT]B|[kMG]?Hz)(?![\p{L}\d])))/gu
 /** Words as they are laid on the page: a figure never parts from its unit at the end of a line («119 €», «40 h»). */
 export const bound = (text: string): string => text.replace(FIGURE_UNIT, '$1\u00a0')
+/** Facts on one line («2 permisos · 1 aviso»), as they are laid on the page: where it breaks, no line begins with the dot. */
+export const inARow = (facts: string): string => facts.replaceAll(' · ', '\u00a0· ')
 
 /** «12 %» · «12%» (x is a fraction: 0.12). */
 export function pct(x: number): string {
@@ -156,11 +156,6 @@ export function clock(d: DateLike): string {
 export function clockText(text: string): string {
   const h = readHour(text)
   return h ? clock(new Date(2000, 0, 1, h.h, h.m)) : text
-}
-
-/** «lunes, 2 de noviembre» · «Monday, November 2». */
-export function day(d: DateLike): string {
-  return dateFormat('day', { weekday: 'long', day: 'numeric', month: 'long' }).format(toDate(d))
 }
 
 /** «2 nov» · «Nov 2»; with the year («2 nov 2025» · «Nov 2, 2025») when it is not this one, so last year never reads as today's date. */
@@ -217,7 +212,7 @@ function capital(s: string): string {
 
 /**
  * «Hoy · 20:30» · «Lunes 2 nov · 20:30» («Today · 8:30 PM») for a time separator: the day relative to today, then
- * the hour. It stands alone on its line, so it starts with a capital (M16).
+ * the hour. It stands alone on its line, so it starts with a capital.
  */
 export function stamp(d: DateLike): string {
   const at = toDate(d)

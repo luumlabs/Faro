@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { platform } from '../api/platform.ts'
 import { api, useStore } from '../api/store.ts'
 import { t } from '../i18n/index.ts'
-import { saveSetting, useAct } from './acts.ts'
+import { saveSetting } from './acts.ts'
 import { meaningAbout, meaningLabel, meaningLine, meaningPatch, type LocalMeaning } from './significado.ts'
 import { Fail, Faint, Line, Remove, Section, Switch, Word } from './parts.tsx'
 
@@ -21,12 +21,10 @@ function useLocalMeaning() {
   const epoch = useStore((s) => s.connectionEpoch)
   const settings = useStore((s) => s.settings)
   const [status, set] = useState<LocalMeaning | null>()
+  const read = () => api().get<LocalMeaning>('/api/embeddings/local').catch(() => null)
   useEffect(() => {
     let alive = true
-    api()
-      .get<LocalMeaning>('/api/embeddings/local')
-      .then((s) => alive && set(s))
-      .catch(() => alive && set(null))
+    void read().then((s) => alive && set(s))
     const off = api().on((e: { type?: string; status?: LocalMeaning }) => {
       if (e?.type === 'embeddings.local' && e.status) set(e.status)
     })
@@ -35,17 +33,20 @@ function useLocalMeaning() {
       off()
     }
   }, [epoch, settings])
-  return { status, set }
+  return { status, set, read }
 }
 
 export function Significado() {
-  const { status, set } = useLocalMeaning()
-  const { busy, failed, run } = useAct()
+  const { status, set, read } = useLocalMeaning()
   const host = useStore((s) => s.host)
   const line = meaningLine(status)
   if (!line) return null
   const label = meaningLabel(platform === 'desktop', host)
-  const choose = (on: boolean) => void run(() => saveSetting(meaningPatch(on)))
+  // What the line shows is how it stands, not the setting: the choice holds until that has been read.
+  const choose = async (on: boolean) => {
+    await saveSetting(meaningPatch(on))
+    set(await read())
+  }
   return (
     <Section label={t('ajustes.memoria')}>
       <Line label={label}>
@@ -54,33 +55,29 @@ export function Significado() {
         ) : line.state === 'downloading' ? (
           <>
             <span className="aj-state">{line.progress}</span>
-            <Word disabled={busy} onClick={() => choose(false)}>
-              {t('ajustes.cancelar')}
-            </Word>
+            <Word onClick={() => choose(false)}>{t('ajustes.cancelar')}</Word>
           </>
         ) : line.state === 'checking' ? (
           <span className="aj-state">{t('ajustes.comprobando')}</span>
         ) : line.state === 'failed' ? (
           <>
-            <Word disabled={busy} onClick={() => choose(true)}>
-              {t('ajustes.reintentar')}
-            </Word>
-            <Switch label={label} on disabled={busy} onChange={choose} />
+            <Word onClick={() => choose(true)}>{t('ajustes.reintentar')}</Word>
+            <Switch label={label} on onChange={choose} />
           </>
         ) : line.state === 'ready' ? (
           <>
             {line.inUse ? <span className="aj-state on">{t('ajustes.enUso')}</span> : null}
-            <Switch label={label} on disabled={busy} onChange={choose} />
+            <Switch label={label} on onChange={choose} />
           </>
         ) : line.state === 'off' ? (
           <>
-            {line.installed ? <Remove busy={busy} onRemove={() => void run(async () => set(await api().del<LocalMeaning>('/api/embeddings/local')))} /> : null}
-            <Switch label={label} on={false} disabled={busy} onChange={choose} />
+            {line.installed ? <Remove onRemove={async () => set(await api().del<LocalMeaning>('/api/embeddings/local'))} /> : null}
+            <Switch label={label} on={false} onChange={choose} />
           </>
         ) : null}
       </Line>
       {status ? <Faint>{line.state === 'unsupported' ? t(host === 'server' ? 'ajustes.tuBaseNoPuedeFaltaAppleSilicon' : 'ajustes.significadoNoAqui') : meaningAbout(status.bytes, host)}</Faint> : null}
-      <Fail>{failed || (line.state === 'failed' ? status?.error : undefined)}</Fail>
+      <Fail>{line.state === 'failed' ? status?.error : undefined}</Fail>
     </Section>
   )
 }

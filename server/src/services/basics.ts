@@ -79,13 +79,13 @@ export type Urgency = 'low' | 'normal' | 'high'
 
 /**
  * notice: an agent's notify_user, or Faro's own · brief: the morning brief's own notice · reply: an
- * answer the person was waiting for · connector: a connection needs them to sign in · test: Ajustes' test ·
- * ask: a question with options (ask_person) · digest: «Mientras dormías», what waited for her.
+ * answer the person was waiting for · connector: a connection needs them to sign in ·
+ * ask: a question with options (ask_person) · digest: «Mientras dormías», what waited for them.
  */
-export type NoticeKind = 'notice' | 'brief' | 'reply' | 'connector' | 'test' | 'ask' | 'digest'
-const NOTICE_KINDS: readonly NoticeKind[] = ['notice', 'brief', 'reply', 'connector', 'test', 'ask', 'digest']
+export type NoticeKind = 'notice' | 'brief' | 'reply' | 'connector' | 'ask' | 'digest'
+const NOTICE_KINDS: readonly NoticeKind[] = ['notice', 'brief', 'reply', 'connector', 'ask', 'digest']
 
-/** Triage level a notice was delivered at (docs/proactividad-v2.md §3): it rang, or it waits for the next digest. */
+/** Triage level a notice was delivered at: it rang, or it waits for the next digest. */
 export type NoticeLevel = 'ahora' | 'resumen'
 
 /** A question's buttons on a notice: tapping one answers it (POST /api/asks/:id/answer { option }). */
@@ -153,13 +153,15 @@ export interface Notification {
   createdAt: string
 }
 
-/** Daily alert budgets the person picks in Ajustes: "Pocos / Normal / Muchos".
- *  A proactive ring is cheap to ignore and expensive to miss: four a day made Faro go quiet in the middle of
- *  a working day (2026-12-06), so the three levels now leave room for a full one. */
+/**
+ * How many a day may ring on Faro's own initiative: `normal`, unless a number was asked for. A proactive ring is cheap
+ * to ignore and expensive to miss, so it leaves room for a whole working day. Nothing chooses a level any more; one
+ * that was left chosen still counts.
+ */
 export const ALERT_LEVELS = { pocos: 4, normal: 12, muchos: 30 } as const
 export type AlertLevel = keyof typeof ALERT_LEVELS
 
-/** Daily alert count she chose in Ajustes (explicit number wins over level). */
+/** How many a day may ring on Faro's own initiative (a number asked for wins over a level). */
 export function alertBudget(db: Db): number {
   const explicit = db.setting<number | null>('attention.maxAlertsPerDay', null)
   if (typeof explicit === 'number') return explicit
@@ -269,11 +271,6 @@ export class Notifications {
 
   constructor(db: Db) {
     this.db = db
-  }
-
-  level(): AlertLevel {
-    const level = this.db.setting<string>('notifications.level', 'normal')
-    return level in ALERT_LEVELS ? (level as AlertLevel) : 'normal'
   }
 
   /**
@@ -616,8 +613,8 @@ export interface Task {
 }
 
 /**
- * Why a proactive task exists, fixed when reflection proposed it (after DeepSeek's dsh-superagent Mandate,
- * docs/jueces/16): the mode and rules it was judged under, the person's literal words and where they were said.
+ * Why a proactive task exists, fixed when reflection proposed it (after DeepSeek's dsh-superagent Mandate): the mode
+ * and rules it was judged under, the person's literal words and where they were said.
  */
 export interface ProactiveMandate {
   /** 'auto' scheduled it on its own; 'observe' asked the person first. */

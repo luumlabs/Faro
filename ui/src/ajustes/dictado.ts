@@ -46,6 +46,9 @@ export function dictationLine(status: LocalDictation | null | undefined, setting
   return offered ? { state: 'absent' } : null
 }
 
+/** A model on the Mac hears by itself the languages it knows: while it is the one in use, there is none to choose. */
+export const choosesLanguage = (...lines: (DictationLine | null)[]) => !lines.some((line) => line?.state === 'reading' || (line?.state === 'installed' && line.on))
+
 /** How much has come down, in her language («37 %»): never the hundred before it is whole, never a number that means nothing. */
 export function dictationProgress({ received, total }: { received: number; total: number }): string {
   const done = total > 0 && received > 0 ? Math.min(1, received / total) : 0
@@ -54,10 +57,11 @@ export function dictationProgress({ received, total }: { received: number; total
 
 /**
  * On the Mac it is «esta Mac»; on the iPhone or iPad, «tu Mac»: they dictate with it too, and the Mac transcribes. On a
- * Faro Server base (`host`, a Mac's terminal), «tu base».
+ * Faro Server base (`host`, a Mac's terminal), «tu base». Only the older model, which has a line of its own where it is
+ * still installed, is called by its name here; the other's is under its line.
  */
 export const dictationLabel = (onMac: boolean, model: DictationModel, host: 'app' | 'server' = 'app') =>
-  `${t(host === 'server' ? 'ajustes.dictadoEnTuBase' : onMac ? 'ajustes.dictadoEnEstaMac' : 'ajustes.dictadoEnTuMac')}${model === 'sensevoice' ? ' · SenseVoice' : ' · Parakeet'}`
+  `${t(host === 'server' ? 'ajustes.dictadoEnTuBase' : onMac ? 'ajustes.dictadoEnEstaMac' : 'ajustes.dictadoEnTuMac')}${model === 'sensevoice' ? ' · SenseVoice' : ''}`
 
 /** What the model is and what it understands, under its line. */
 export const dictationAbout = (model: DictationModel, host: 'app' | 'server' = 'app') =>

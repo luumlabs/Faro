@@ -80,7 +80,7 @@ export interface ToolContext {
   cap?: string[]
   /**
    * What this run works on came from an incognito chat (a routine set there): nothing of it is kept, as in the
-   * incognito chat itself (docs/hermes/04-diseno.md §9.7).
+   * incognito chat itself.
    */
   incognito?: boolean
   /**
@@ -123,7 +123,7 @@ export interface ToolResult {
   /** Host/tool evidence, not inferred from model prose. Stored and sent to every client with the receipt. */
   outcome?: ToolOutcome
   /**
-   * What the step reached (docs/proactividad-v3.md §2): `observed` = a change was seen, never «it did what you wanted»;
+   * What the step reached: `observed` = a change was seen, never «it did what you wanted»;
    * `unknown` = it may have been sent and could not be checked. Absent is legacy/unspecified, never proof of success.
    */
   effect?: ToolEffect
@@ -209,9 +209,8 @@ export interface Tool<A = any> {
   description: string
   parameters: Record<string, unknown>
   /**
-   * Reading and tidying its own skills is not an action: it never asks (docs/hermes/04-diseno.md §5.1). Honoured only
-   * for the three skill tools (skills/tools.ts isSkillTool compares by identity): a plugin or MCP tool saying it is
-   * ignored.
+   * Reading and tidying its own skills is not an action: it never asks. Honoured only for the three skill tools
+   * (skills/tools.ts isSkillTool compares by identity): a plugin or MCP tool saying it is ignored.
    */
   quiet?: true
   /**

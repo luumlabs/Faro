@@ -5,8 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Regressions found in the round-2 integration review (docs/jueces/08-ronda2-calidad.md): seams between the
- * trust, memory, Hoy and chat work.
+ * The seams between trust, memory, Hoy and the chat.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -270,7 +269,7 @@ test('a routine that keeps failing tells her once a day, not on every run; a run
   app.db.run('UPDATE tasks SET last_run_at = ? WHERE id = ?', new Date(Date.now() - 2 * 86_400_000).toISOString(), task.id)
   await app.runtime.runTask(app.tasks.get(task.id))
   assert.equal(told(), 3)
-  // A run she stopped today is not a failure of it: the real one after it is told (A131).
+  // A run she stopped today is not a failure of it: the real one after it is told.
   app.tasks.ran(task.id, 'Falló: Detenido por tu persona', app.tasks.get(task.id).conversationId ?? '')
   await app.runtime.runTask(app.tasks.get(task.id))
   assert.equal(told(), 4)

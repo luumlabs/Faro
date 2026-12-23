@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { extractPageMarkdown, htmlToText } from '../src/services/html-text.ts'
 
 /*
- * Audit of 10 Nov 2026, M2: a page is whatever a site sends. 400 KB of «<nav » that never closes held the server for
- * 15 s inside one regex (web_fetch reads up to 3 MB; nothing interrupts a regex). Reading a page is now one walk
- * forward: what it gives for an ordinary page is checked first, then that the worst pages finish at once.
+ * A page is whatever a site sends: 400 KB of «<nav » that never closes would hold the server for 15 s inside one regex
+ * (web_fetch reads up to 3 MB; nothing interrupts a regex). So reading a page is one walk forward: what it gives for
+ * an ordinary page is checked first, then that the worst pages finish at once.
  */
 
 test('htmlToText: an ordinary page reads as before (title, headings, lists, links, no scripts or chrome)', () => {

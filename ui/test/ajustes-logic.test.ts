@@ -8,6 +8,7 @@ import {
   expiryWords,
   firstModel,
   isLive,
+  macEntryWords,
   modelChoices,
   modelLine,
   parseExpiry,
@@ -17,6 +18,7 @@ import {
   tailnetWords,
   baseLoginUrl,
   updateInterrupts,
+  updateFromAfar,
   updateWords,
   vaultWords,
   type Rule,
@@ -42,7 +44,7 @@ test('the Linux sign-in button opens the current base enrollment page only while
 const rule = (r: Partial<Rule>): Rule => ({ id: 'rul_1', agentId: null, category: '*', tool: '*', conditions: {}, effect: 'allow', expiresAt: null, ...r })
 const NOW = new Date(2026, 10, 10, 12, 0)
 
-test('a rule is one sentence: what, where, how much, who and until when', () => {
+test('a rule is one sentence: what, where, how much and until when', () => {
   assert.equal(ruleSentence(rule({ category: 'messages' })), 'No te pregunto para enviar mensajes.')
   assert.equal(ruleSentence(rule({ category: 'shell', effect: 'ask' })), 'Te pregunto siempre antes de ejecutar comandos.')
   assert.equal(ruleSentence(rule({ category: 'payments', effect: 'deny' })), 'Nunca: pagar.')
@@ -65,22 +67,20 @@ test('the tool, when the rule names one we know; else its kind; an unknown kind 
 
 test('on a Faro Server base the «mac» kind is its workspace desktop; on the Mac app, «usar tu Mac» as before', () => {
   assert.equal(ruleSentence(rule({ category: 'mac' })), 'No te pregunto para usar tu Mac.')
-  assert.equal(ruleSentence(rule({ category: 'mac' }), [], NOW, 'app'), 'No te pregunto para usar tu Mac.')
-  assert.equal(ruleSentence(rule({ category: 'mac' }), [], NOW, 'server'), 'No te pregunto para usar el escritorio de trabajo.')
-  assert.equal(ruleSentence(rule({ category: 'mac', effect: 'ask' }), [], NOW, 'server'), 'Te pregunto siempre antes de usar el escritorio de trabajo.')
+  assert.equal(ruleSentence(rule({ category: 'mac' }), 'app'), 'No te pregunto para usar tu Mac.')
+  assert.equal(ruleSentence(rule({ category: 'mac' }), 'server'), 'No te pregunto para usar el escritorio de trabajo.')
+  assert.equal(ruleSentence(rule({ category: 'mac', effect: 'ask' }), 'server'), 'Te pregunto siempre antes de usar el escritorio de trabajo.')
   // Every other kind reads the same on both.
-  assert.equal(ruleSentence(rule({ category: 'messages' }), [], NOW, 'server'), 'No te pregunto para enviar mensajes.')
+  assert.equal(ruleSentence(rule({ category: 'messages' }), 'server'), 'No te pregunto para enviar mensajes.')
   // Ajustes › Reglas passes the store's host.
-  assert.match(readFileSync(new URL('../src/views/Ajustes.tsx', import.meta.url), 'utf8'), /const host = useStore\(\(s\) => s\.host\)[\s\S]*?label=\{ruleSentence\(r, agents, undefined, host\)\}/)
+  assert.match(readFileSync(new URL('../src/views/Ajustes.tsx', import.meta.url), 'utf8'), /const host = useStore\(\(s\) => s\.host\)[\s\S]*?label=\{ruleSentence\(r, host\)\}/)
 })
 
-test('who and until when: only that agent, only today, or until a day', () => {
-  const agents = [{ id: 'agt_1', name: 'Compras' }]
-  assert.equal(ruleSentence(rule({ category: 'browser', agentId: 'agt_1' }), agents), 'No te pregunto para usar el navegador, solo Compras.')
-  assert.equal(ruleSentence(rule({ category: 'browser', agentId: 'agt_gone' }), agents), 'No te pregunto para usar el navegador.', 'an agent that no longer exists is not named')
-  assert.equal(ruleSentence(rule({ category: 'browser', expiresAt: new Date(2026, 10, 10, 23, 59).toISOString() }), [], NOW), 'No te pregunto para usar el navegador, solo hoy.')
+test('until when: only today, or until a day; whom it was made for is not said, there is one Faro', () => {
+  assert.equal(ruleSentence(rule({ category: 'browser', agentId: 'agt_1' })), 'No te pregunto para usar el navegador.')
+  assert.equal(ruleSentence(rule({ category: 'browser', expiresAt: new Date(2026, 10, 10, 23, 59).toISOString() }), 'app', NOW), 'No te pregunto para usar el navegador, solo hoy.')
   const later = new Date(2026, 10, 20, 9, 0)
-  assert.equal(ruleSentence(rule({ category: 'browser', expiresAt: later.toISOString() }), [], NOW), `No te pregunto para usar el navegador, hasta el ${dayMonth(later)}.`)
+  assert.equal(ruleSentence(rule({ category: 'browser', expiresAt: later.toISOString() }), 'app', NOW), `No te pregunto para usar el navegador, hasta el ${dayMonth(later)}.`)
 })
 
 test('live rules only; removing a live «ask» or «never» needs the strong proof, an «allow» does not', () => {
@@ -191,11 +191,40 @@ test('updates in one line, and the one thing that can be done now', () => {
   assert.deepEqual(updateWords({ status: 'idle', current }), { line: 'Faro 0.4.2, al día.', action: 'check' })
   assert.deepEqual(updateWords({ status: 'checking', current }), { line: 'Buscando una versión nueva…' })
   assert.deepEqual(updateWords({ status: 'available', current, available: { version: '0.5.0' } }), { line: 'Hay una versión nueva: 0.5.0.', action: 'install' })
-  assert.equal(updateWords({ status: 'available', current, available: { version: '0.5.0' }, blocked: 'dev' }).action, undefined, 'a copy that cannot install by itself offers no button')
+  const blocked = (reason: string) => updateWords({ status: 'available', current, available: { version: '0.5.0' }, blocked: reason })
+  assert.deepEqual(blocked('translocated'), { line: 'Hay una versión nueva: 0.5.0.', detail: 'Para instalarla, mueve Faro a la carpeta Aplicaciones y ábrelo desde ahí.' }, 'a copy that cannot install by itself offers no button, and says what to do')
+  assert.match(blocked('readOnly').detail!, /Tu usuario no puede cambiar la carpeta/)
+  for (const reason of ['dev', 'unsigned', 'otherSigner']) assert.match(blocked(reason).detail!, /se compiló a mano/, reason)
   assert.match(updateWords({ status: 'downloading', current, progress: { received: 50, total: 200 } }).line, /25/)
   assert.equal(updateWords({ status: 'downloading', current }).line, 'Descargando la versión nueva…')
   assert.deepEqual(updateWords({ status: 'error', current, error: { message: 'Sin conexión.' } }), { line: 'Sin conexión.', action: 'check' })
+  const halfway = { status: 'error' as const, current, available: { version: '0.2.0' }, error: { code: 'cut', message: 'La descarga se cortó.', version: '0.2.0' } }
+  assert.deepEqual(updateWords(halfway), { line: 'La descarga se cortó.', action: 'again' }, 'on with the download, not another search')
+  assert.deepEqual(updateWords({ ...halfway, blocked: 'unsigned' }), { line: 'La descarga se cortó.', action: 'check' })
+
+  // From another device: what can be asked for there, or is under way. The rest is told on the Mac.
+  const available = { status: 'available' as const, current, available: { version: '0.2.0' } }
+  const seen = [available, { ...available, failedBefore: { version: '0.2.0', reason: 'start' } }, { status: 'downloading' as const, current }, { status: 'restarting' as const, current }, halfway]
+  for (const s of seen) assert.equal(updateFromAfar(s), s, JSON.stringify(s))
+  const quiet = [null, { status: 'current' as const, current }, { ...available, blocked: 'dev' }, { ...available, failedBefore: { version: '0.2.0', reason: 'rollback' } }, { status: 'error' as const, current, error: { message: 'Sin conexión.' } }]
+  for (const s of quiet) assert.equal(updateFromAfar(s), null, JSON.stringify(s))
+  assert.equal(updateFromAfar({ ok: true } as never), null, 'the base, before the Mac app has told it anything')
+  assert.deepEqual(updateWords({ status: 'error', current, blocked: 'noKey', error: { code: 'noKey', message: 'No recibe actualizaciones.' } }), { line: 'No recibe actualizaciones.' }, 'trying again would say the same')
   assert.deepEqual(updateWords(null), { line: '' })
+})
+
+test('a version that did not stay is said for what it was, and offered as something to try again; one that was left on purpose, plainly', () => {
+  const current = { version: '0.4.2', build: 12 }
+  const available = { version: '0.5.0' }
+  const didNotOpen = { line: 'La 0.5.0 no llegó a abrirse; sigues con la 0.4.2.', action: 'again' }
+  for (const reason of ['start', 'hung']) assert.deepEqual(updateWords({ status: 'available', current, available, failedBefore: { version: '0.5.0', reason } }), didNotOpen)
+  assert.deepEqual(updateWords({ status: 'idle', current, failedBefore: { version: '0.5.0', reason: 'start' } }), didNotOpen, 'the same before any check')
+  assert.equal(updateWords({ status: 'available', current, available, failedBefore: { version: '0.5.0', reason: 'signer' } }).line, 'La 0.5.0 no se pudo instalar; sigues con la 0.4.2.')
+  const left = { status: 'available' as const, current, available, failedBefore: { version: '0.5.0', reason: 'rollback' } }
+  assert.deepEqual(updateWords(left), { line: 'Volviste a la 0.4.2. La 0.5.0 sigue disponible.', action: 'install' })
+  assert.equal(macEntryWords(false, { ...left, failedBefore: { version: '0.5.0', reason: 'hung' } }), didNotOpen.line)
+  assert.equal(macEntryWords(false, left), 'Permisos, arranque y actualizaciones', 'what was left on purpose is not brought up on the first page')
+  assert.match(updateInterrupts({ ...left, status: 'idle' }, ['Prepara el informe']), /sigue solo con «Prepara el informe»/)
 })
 
 test('an update says what it interrupts and that it goes on by itself, only while something is under way', () => {
@@ -221,11 +250,10 @@ test('the notification key in one line: what is true of it, and never what Apple
   assert.doesNotMatch(rejected.words, /evil|InvalidProviderToken/)
   // A team id that is not one is shown as plain, short text.
   assert.ok(pushKeyLine({ configured: true, enabled: true, teamId: 'x'.repeat(200) }).words.length < 60)
-  // The key is a secret: its field is never a controlled one and is emptied when the request ends.
+  // The key is a secret: its field is never a controlled one, and is among those the form empties (PrivateForm.tsx).
   const screen = readFileSync(new URL('../src/ajustes/Iphone.tsx', import.meta.url), 'utf8')
-  assert.match(screen, /<textarea name="p8"/)
+  assert.match(screen, /<textarea name="p8"[^>]* data-secret=""/)
   assert.doesNotMatch(screen, /<textarea[^>]*\bvalue=/)
-  assert.match(screen, /el instanceof HTMLTextAreaElement\) el\.value = ''/)
   assert.doesNotMatch(screen, /localStorage|sessionStorage/)
 })
 

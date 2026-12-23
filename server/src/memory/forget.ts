@@ -7,7 +7,7 @@ import { GENERIC_CUES, onlyAsksToForget, sameWho, sensitiveCategory, sensitiveCu
 import { language } from '../i18n/index.ts'
 
 /*
- * «Olvidar» for real (docs/profundidad/03-memoria-independencia.md A2). What Faro learned is repeated in many places:
+ * «Olvidar» for real. What Faro learned is repeated in many places:
  * the context stored with each turn, tool results and the arguments of tool calls, what one agent passed another when
  * there was a team, what is in hand, summaries and frozen prompts, notebooks, notices, questions, checks, proposals,
  * approvals, the Bitácora, people cards and briefs. One list names every column (SCRUBBED), so a new place that keeps
@@ -641,7 +641,7 @@ export function forgetSummary(r: ForgetReport, opts: { topic?: boolean } = {}): 
   return stays.length ? `${gone} Sigue apareciendo en: ${stays.join('; ')}.` : `${gone} No queda en ningún otro sitio.`
 }
 
-// ── Forgetting a topic she told, memory or not (docs/profundidad, second round: «Olvida lo del tiroides…») ──────
+// ── Forgetting a topic she told, memory or not («Olvida lo del tiroides…») ──────
 
 export interface Topic {
   /** A stand-in id: what a line carries if it quoted this very forget. */

@@ -2,6 +2,8 @@ export default {
   masTarde: 'Más tarde',
   escribemeTuRespuesta: 'Escríbeme tu respuesta',
   pagarVV2: 'Pagar{v}{v2}',
+  comprarPorTi: 'Comprar algo por ti{where}',
+  pagarSinPreguntarte: 'Pagar{where} sin volver a preguntarte',
   usarTuContrasenaV: 'Usar tu contraseña{v}',
   enviarUnFormularioV: 'Enviar un formulario{v}',
   usarElNavegadorV: 'Usar el navegador{v}',

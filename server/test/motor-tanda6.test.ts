@@ -75,9 +75,9 @@ function setup(dir = mkdtempSync(join(tmpdir(), 'faro-mt6-'))) {
 const pictures = (r: ChatRequest) => r.messages.flatMap((m) => m.images ?? [])
 const refusal = (message: string, status = 400) => Object.assign(new Error(message), { status })
 
-// ── A picture the provider refuses (A030) ──
+// ── A picture the provider refuses ──
 
-test('a picture the provider refuses for its size: that request is tried once more with a note where it was, the chat answers, and what is stored keeps the picture (A030)', async () => {
+test('a picture the provider refuses for its size: that request is tried once more with a note where it was, the chat answers, and what is stored keeps the picture', async () => {
   const { app, chat, png, cleanup } = setup()
   const big = png(4_200_000)
   const small = png(2_000)
@@ -100,7 +100,7 @@ test('a picture the provider refuses for its size: that request is tried once mo
   await cleanup()
 })
 
-test('a request refused for its pictures that is refused again without them ends with the error, after a single second try (A030)', async () => {
+test('a request refused for its pictures that is refused again without them ends with the error, after a single second try', async () => {
   const { app, chat, png, cleanup } = setup()
   script = () => ({ error: refusal('Could not process image') })
   app.runtime.send(chat.id, { text: 'Mira esto', images: [png(2_000)], source: 'mac' })
@@ -111,7 +111,7 @@ test('a request refused for its pictures that is refused again without them ends
   await cleanup()
 })
 
-test('which refusals are about pictures: their size or format, or a request too big while it carries them; never a context over its tokens or a key (A030)', () => {
+test('which refusals are about pictures: their size or format, or a request too big while it carries them; never a context over its tokens or a key', () => {
   const history = [{ role: 'user' as const, content: 'x', images: [{ mime: 'image/png', data: 'a'.repeat(100) }, { mime: 'image/heic', data: 'b'.repeat(100) }] }]
   const plain = [{ role: 'user' as const, content: 'x' }]
   assert.equal(refusedPictures(refusal('Request payload size exceeds the limit: 20971520 bytes.'), history)?.size, 2, 'Gemini: the whole request')
@@ -133,7 +133,7 @@ function readBigDocument(app: any, chatId: string) {
 }
 const longest = (r: ChatRequest) => Math.max(0, ...r.messages.filter((m) => m.role === 'tool').map((m) => String(m.content).length))
 
-test('a request refused as too large without naming a picture is tried first with its big tool results cut, and her photo stays in it (A030)', async () => {
+test('a request refused as too large without naming a picture is tried first with its big tool results cut, and her photo stays in it', async () => {
   const { app, chat, png, cleanup } = setup()
   readBigDocument(app, chat.id)
   script = (req) => (longest(req) > OVERSIZED_RESULT_CHARS + 1_000 ? { error: refusal('Request Entity Too Large', 413) } : { text: 'Veo la foto.' })
@@ -146,7 +146,7 @@ test('a request refused as too large without naming a picture is tried first wit
   await cleanup()
 })
 
-test('a request still refused as too large once its results are cut is tried once more without its pictures (A030)', async () => {
+test('a request still refused as too large once its results are cut is tried once more without its pictures', async () => {
   const { app, chat, png, cleanup } = setup()
   readBigDocument(app, chat.id)
   script = (req) => (pictures(req).length ? { error: refusal('Request Entity Too Large', 413) } : { text: 'Sin la foto.' })
@@ -158,7 +158,7 @@ test('a request still refused as too large once its results are cut is tried onc
   await cleanup()
 })
 
-test('a refusal that names the refused picture by its size takes only that one, measured as sent or once read (A030)', () => {
+test('a refusal that names the refused picture by its size takes only that one, measured as sent or once read', () => {
   const b64 = (decoded: number) => 'A'.repeat(Math.ceil(decoded / 3) * 4)
   const refused = { mime: 'image/png', data: b64(6_300_000) }
   const under = { mime: 'image/png', data: b64(4_500_000) }
@@ -172,9 +172,9 @@ test('a refusal that names the refused picture by its size takes only that one, 
   assert.equal(refusedPictures(refusal('image exceeds 5 MB maximum'), history)!.size, 2)
 })
 
-// ── A database recovered from a copy (A134) ──
+// ── A database recovered from a copy ──
 
-test('recovered from a copy: a one-off task due after it runs, told to check first whether it was done, and the notice names it with what else comes back from the copy (A134)', async () => {
+test('recovered from a copy: a one-off task due after it runs, told to check first whether it was done, and the notice names it with what else comes back from the copy', async () => {
   const { writeFileSync } = await import('node:fs')
   const { CHECK_FIRST } = await import('../src/agents/runtime.ts')
   const first = setup()

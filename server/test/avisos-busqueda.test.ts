@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { cpuNow } from './support/wait.ts'
 
 /*
- * What web_search refuses after a turn that read outside content («avisos» audit, 23 Nov): one rule. An address is a
+ * What web_search refuses after a turn that read outside content: one rule. An address is a
  * scheme, «www.», or a remote site — a name whose last label has a letter, in any script, or an IPv4 — with a port or
  * not, followed by a path, a query or a fragment that has content: a search provider may fetch it, and what follows the
  * sign is where data rides. Content is anything after the sign (a mark carries data as a letter does); a sign with

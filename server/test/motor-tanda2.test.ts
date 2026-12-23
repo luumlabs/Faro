@@ -72,7 +72,7 @@ function setup() {
   return { app, faro, chat, mk, cleanup }
 }
 
-test('arranque (A003): lo que dejó el proceso anterior se sigue recuperando', async () => {
+test('arranque: lo que dejó el proceso anterior se sigue recuperando', async () => {
   const { app, faro, chat, cleanup } = setup()
   app.db.setSetting('paused', false)
   // A message queued by the previous process and never read.
@@ -92,7 +92,7 @@ test('arranque (A003): lo que dejó el proceso anterior se sigue recuperando', a
   await cleanup()
 })
 
-test('detener un turno retira lo que ese turno preguntó, no lo que preguntaron otros turnos del chat (A059)', async () => {
+test('detener un turno retira lo que ese turno preguntó, no lo que preguntaron otros turnos del chat', async () => {
   const { app, faro, chat, cleanup } = setup()
   app.db.setSetting('autonomy', 'ask')
   const tool: any = { name: 'audit_send', group: 'messages', describe: (a: any) => ({ tool: 'audit_send', category: 'messages', tier: 2, title: `Enviar ${a.to}`, details: {} }), run: async () => ({ content: 'ok' }) }
@@ -113,7 +113,7 @@ test('detener un turno retira lo que ese turno preguntó, no lo que preguntaron 
   await cleanup()
 })
 
-test('what she writes while a routine, a background or a capped turn runs in her chat waits and gets a turn of its own right after, in her context: that turn does not read it mid-turn (A060)', async () => {
+test('what she writes while a routine, a background or a capped turn runs in her chat waits and gets a turn of its own right after, in her context: that turn does not read it mid-turn', async () => {
   for (const opts of [{ background: true, alone: 'routine' }, { background: true }, { cap: ['memory'] }]) {
     const { app, chat, cleanup } = setup()
     const rt: any = app.runtime
@@ -137,7 +137,7 @@ test('what she writes while a routine, a background or a capped turn runs in her
   }
 })
 
-test('what she writes while her own turn works is still read at its next step (A1)', async () => {
+test('what she writes while her own turn works is still read at its next step', async () => {
   const { app, chat, cleanup } = setup()
   const h = gate()
   let n = 0
@@ -152,7 +152,7 @@ test('what she writes while her own turn works is still read at its next step (A
   await cleanup()
 })
 
-test('«Borrar todo» no arranca un turno nuevo ni avisa por lo que cortó (A094)', async () => {
+test('«Borrar todo» no arranca un turno nuevo ni avisa por lo que cortó', async () => {
   const { eraseAll } = await import('../src/gate/privacy.ts')
   const { app, faro, chat, cleanup } = setup()
   const h = gate()
@@ -173,7 +173,7 @@ test('«Borrar todo» no arranca un turno nuevo ni avisa por lo que cortó (A094
   await cleanup()
 })
 
-test('una pasada de fondo cortada por su techo de pasos no cuenta como «NADA»: conserva su transcripción y no cierra revisiones (A095)', async () => {
+test('una pasada de fondo cortada por su techo de pasos no cuenta como «NADA»: conserva su transcripción y no cierra revisiones', async () => {
   const { backgroundRun } = await import('../src/services/vigia.ts')
   const { app, faro, cleanup } = setup()
   script = () => ({ calls: [{ name: 'memory_search', args: { query: 'x' } }] })
@@ -286,7 +286,7 @@ test('a vigía pass its step ceiling cut after a notice about something else lea
   await cleanup()
 })
 
-test('lo que solo escribe el estado de Faro (una memoria, una preferencia, una imagen) no cuenta como «actuó fuera de Faro» (A128)', async () => {
+test('lo que solo escribe el estado de Faro (una memoria, una preferencia, una imagen) no cuenta como «actuó fuera de Faro»', async () => {
   const { changesOutside } = await import('../src/agents/step-guards.ts')
   const { toolsFor } = await import('../src/tools/registry.ts')
   const { app, faro, chat, cleanup } = setup()
@@ -305,7 +305,7 @@ test('lo que solo escribe el estado de Faro (una memoria, una preferencia, una i
   await cleanup()
 })
 
-test('un resultado en cola cuando ella olvida un dato se lee ya limpio: la copia en memoria sigue a la fila (A122)', async () => {
+test('un resultado en cola cuando ella olvida un dato se lee ya limpio: la copia en memoria sigue a la fila', async () => {
   const { app, faro, cleanup } = setup()
   const mem = app.memory.remember({ content: 'Toma levotiroxina cada mañana por el hipotiroidismo', sensitive: true })
   const c = app.conversations.create(faro.id, 'task', 'Seguimiento')
@@ -395,7 +395,7 @@ test('a routine the pause cut after it acted, with Faro restarted while still pa
   await cleanup()
 })
 
-test('a forget while a step waits for her yes keeps the step as asked and says on its card, and in the forget\'s answer, that it still carries what she forgot (A122, variant c)', async () => {
+test('a forget while a step waits for her yes keeps the step as asked and says on its card, and in the forget\'s answer, that it still carries what she forgot', async () => {
   const { coreTools } = await import('../src/tools/core.ts')
   const { forgetSummary } = await import('../src/memory/forget.ts')
   const { bus } = await import('../src/bus.ts')

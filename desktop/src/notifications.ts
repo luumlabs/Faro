@@ -12,7 +12,6 @@ import {
   parseShown,
   permissionFrom,
   rememberShown,
-  safeTap,
   tapOf,
   type Content,
   type MacSettings,
@@ -20,10 +19,11 @@ import {
   type NoticeStatus,
   type PageContext,
   type Shown,
-  type Tap,
 } from './notifications-core'
+import { readTap, type Tap } from '../../shared/notice-target.ts'
 import { t as tx } from './i18n/index.ts'
 import { readPlainFile, writeFileReplacing } from './safe-write.ts'
+import { ServerRefusal } from './server-answer.ts'
 
 /*
  * Faro's notices on the Mac, decided here in the main process so they arrive whatever the window is doing: open,
@@ -68,16 +68,18 @@ export interface MacNoticesDeps {
   reveal(): void
   /** A command for the page (`notification`: open where a tap goes). */
   command(name: string, arg?: unknown): void
-  /** «Touch ID» or «tu contraseña del Mac». */
+  /** «Touch ID» or «la contraseña de tu Mac». */
   proof(): string
   dataDir: string
   /** native/notices' add-on, when it is there. */
   addon?: string
   log(m: string): void
-  /** The server came up or a setting changed (Ajustes › Tú › Idioma): main.ts follows the language. */
+  /** The server came up, a setting changed, or Faro was paused or resumed: main.ts follows them. */
   settingsChanged?(): void
   /** Refresh the shell's badge from the base when pending items change. */
   attentionChanged?(): void
+  /** «Actualizar» on another of the person's devices. */
+  updateAsked?(): void
 }
 
 const ACTIVITY_EVERY_MS = 30_000
@@ -101,15 +103,11 @@ export class MacNotices {
   private asleep = false
   private timer?: NodeJS.Timeout
   private addon?: { settings(): Promise<MacSettings> } | null
-  /** The first start of this version: what the window's page already showed before is not shown again. */
-  private firstRun: boolean
 
   constructor(deps: MacNoticesDeps) {
     this.d = deps
     this.e = deps.electron
-    const kept = this.read('notices-shown.json')
-    this.firstRun = kept === undefined
-    this.shown = parseShown(kept ?? '[]')
+    this.shown = parseShown(this.read('notices-shown.json') ?? '[]')
   }
 
   // ── Files in Faro's data folder ───────────────────────────────────────────────────────────────────────
@@ -240,6 +238,13 @@ export class MacNotices {
       case 'settings.updated':
         this.d.settingsChanged?.()
         return
+      case 'activity':
+        // Pausing and resuming, from any screen, are told as one more thing that was done.
+        if (e.item?.kind === 'pause') this.d.settingsChanged?.()
+        return
+      case 'mac.update.asked':
+        this.d.updateAsked?.()
+        return
       case 'ready':
         this.d.attentionChanged?.()
         void this.reattach()
@@ -309,7 +314,7 @@ export class MacNotices {
     const verdict = decide(notice, this.windowState())
     if (verdict !== 'system') return
     const id = `apr:${a.id}`
-    this.post(id, approvalContent(a, this.agents.get(a.agentId) ?? 'Faro', this.d.proof()), { approvalId: a.id, target: { kind: 'today', approvalId: a.id } })
+    this.post(id, approvalContent(a, this.agents.get(a.agentId) ?? 'Faro', this.d.proof()), { approvalId: a.id, target: { kind: 'today' } })
     void this.claim([id], true)
   }
 
@@ -336,12 +341,6 @@ export class MacNotices {
     if (w.focused && w.pageReady) return // the page catches up with its own banner
     const fresh = unseen.filter((n) => !this.delivered.has(n.id))
     if (!fresh.length) return
-    if (this.firstRun) {
-      // Before this version the window's page showed them: recorded as shown here, not shown again.
-      this.firstRun = false
-      this.write('notices-shown.json', JSON.stringify(this.shown))
-      return void (await this.claim(fresh.map((n) => n.id), true))
-    }
     const mine = new Set(await this.claim(fresh.map((n) => n.id)))
     const plan = catchUp(fresh.filter((n) => mine.has(n.id)))
     if ('show' in plan) for (const n of plan.show) this.post(n.id, noticeContent(n), tapOf(n))
@@ -353,7 +352,7 @@ export class MacNotices {
   /** From the page (an update, «Tu respuesta va en camino», the first notice): shown as it asks. */
   show(title: string, body: string, opts: any) {
     const id = typeof opts?.id === 'string' ? opts.id.slice(0, 120) : `faro-${Date.now()}`
-    const tap = safeTap(opts?.tap)
+    const tap = readTap(opts?.tap)
     const actions = tap.askId && Array.isArray(opts?.actions) ? opts.actions.slice(0, 5).map((t: unknown) => String(t ?? '').slice(0, 40)).filter(Boolean) : undefined
     // Preserve the IDs paired with the labels shown by this renderer, not IDs fetched after a later click.
     const rawIds = Array.isArray(opts?.tap?.askOptionIds) ? opts.tap.askOptionIds.slice(0, 5) : undefined
@@ -463,13 +462,15 @@ export class MacNotices {
         }
         return
       } catch (e) {
-        if (/422/i.test((e as Error).message)) {
-          this.d.reveal()
-          return this.d.command('notification', tap)
-        }
-        if (/ya no está abierta|no encontrada|409|404/i.test((e as Error).message)) {
+        const refused = e instanceof ServerRefusal && e.status < 500 ? e.status : undefined
+        if (refused === 404 || refused === 409) {
           this.post(`askr:${tap.askId}`, { title: tx('notices.esaPreguntaYaNoEstaAbierta'), body: tx('notices.abrelaEnFaroParaVerEnQue') }, { target: tap.target })
           return
+        }
+        // Not taken as it is (a password or a code goes in its own card): sent again, it would get the same answer.
+        if (refused) {
+          this.d.reveal()
+          return this.d.command('notification', tap)
         }
         await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
       }

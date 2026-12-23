@@ -1,29 +1,31 @@
-import { Writing } from './Writing.tsx'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { platform } from '../api/platform.ts'
 import { api, getState, requestConversation, setState, useStore, type Provider } from '../api/store.ts'
 import { saveSetting, selectLocalModel, thinkWithFirst, useLoad } from '../ajustes/acts.ts'
-import type { HostModelCatalog, HostModelServer } from '../../../shared/host-models.ts'
-import { RECOMMENDED, isOn, sentence, signInKind } from '../ajustes/logic.ts'
+import type { HostModelCatalog } from '../../../shared/host-models.ts'
+import { useAct } from '../ajustes/doing.ts'
+import { RECOMMENDED, isOn, localModelLabel, signInKind } from '../ajustes/logic.ts'
+import { awakePatch, type Awake } from '../ajustes/mac.ts'
+import { useLoginItem } from '../ajustes/Mac.tsx'
+import { Go, Line, Section, Switch } from '../ajustes/parts.tsx'
 import { PrivacyNotice } from '../ajustes/PrivacyNotice.tsx'
 import { KeyForm, SignIn } from '../ajustes/Modelo.tsx'
 import { Lighthouse } from '../art/Lighthouse.tsx'
-import { Mark } from '../art/Marks.tsx'
-import { providerMark } from '../art/marks.ts'
+import { Named } from '../art/Marks.tsx'
+import { MenuBarArt } from '../art/MenuBarArt.tsx'
+import { keyMark, providerMark } from '../art/marks.ts'
 import { Wash } from '../art/Wash.tsx'
 import { t } from '../i18n/index.ts'
+import { useGlide } from './glide.ts'
+import { Writing } from './Writing.tsx'
 import '../styles/ajustes.css'
 import '../styles/welcome.css'
 
 /*
- * La bienvenida: lo primero que ve de Faro. Tres pasos sin prisa en una sola columna, con el faro y una aguada:
- *   1. «Hola. Soy Faro.»
- *   2. «¿Cómo te llamo?»   — su nombre y su ciudad.
- *   3. «¿Con qué pienso?»  — el camino más corto primero: un modelo que ya esté en esta Mac; si no, el recomendado
- *                            con su llave; lo demás, bajo «Otras opciones».
- *   4. «¿Puedo mirar tu calendario?» — «Sí» o «Ahora no». Con el sí, Faro ve su día y macOS le pide permiso.
- * Al terminar Faro prepara la primera conversación y se abre la Bitácora. Nada falla en seco: cada tropiezo es una
- * frase y una forma de seguir.
+ * The welcome: the first thing somebody sees of Faro. One thing at a time in a single column, with the lighthouse and a
+ * wash: hello, a name and a city, what Faro thinks with, whether it may look at the calendar, whether the Mac stays
+ * awake and, at the end, where it is found from then on. Every step can be left for later, and what fails is a sentence
+ * with a way to go on. Meanwhile the first conversation is got ready.
  */
 
 type Step = 'hola' | 'nombre' | 'piensa' | 'calendario' | 'despierta' | 'final'
@@ -36,6 +38,15 @@ const WATER: Record<Step, { scene: 'still' | 'tide' | 'dawn'; seed: number }> = 
   calendario: { scene: 'still', seed: 21 },
   despierta: { scene: 'tide', seed: 9 },
   final: { scene: 'dawn', seed: 4 },
+}
+
+/** Why something could not be done, under what was pressed. */
+function Failed({ children }: { children: string }) {
+  return children ? (
+    <p className="wl-fail" role="alert">
+      {children}
+    </p>
+  ) : null
 }
 
 function Hola({ onNext }: { onNext: () => void }) {
@@ -56,21 +67,15 @@ function Nombre({ onNext }: { onNext: () => void }) {
   const saved = getState().settings ?? {}
   const [name, setName] = useState(String(saved.userName ?? ''))
   const [city, setCity] = useState(String(saved.userCity ?? ''))
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState('')
+  const { busy, failed, run } = useAct()
   const save = async () => {
-    if (!name.trim() || busy) return
-    setBusy(true)
-    setFailed('')
-    try {
+    if (!name.trim()) return
+    const kept = await run(async () => {
       const person = await api().post<{ name: string; city: string }>('/api/onboarding/person', { name: name.trim(), city: city.trim() })
       // Lo que guardó el servidor es lo que la app sabe desde ahora (el saludo de la Bitácora lo lleva).
       setState((s) => ({ settings: { ...s.settings, userName: person.name, userCity: person.city } }))
-      onNext()
-    } catch (e) {
-      setFailed(sentence(e))
-      setBusy(false)
-    }
+    })
+    if (kept) onNext()
   }
   return (
     <form
@@ -86,163 +91,150 @@ function Nombre({ onNext }: { onNext: () => void }) {
       <button type="submit" className="btn primary wl-go" disabled={!name.trim() || busy}>
         {t('bienvenida.seguir')}
       </button>
-      {failed ? (
-        <p className="wl-fail" role="alert">
-          {failed}
-        </p>
-      ) : null}
+      <Failed>{failed}</Failed>
     </form>
   )
 }
 
-function Piensa({ onReady }: { onReady: () => void }) {
+/** Where «¿Con qué pienso?» stands: its ways, the services that take a key, or one service in hand. */
+type Way = { at: 'ways' | 'keys' } | { at: 'account' | 'key' | 'ready'; id: string }
+
+/**
+ * Every way to think, in sight and in order of what it asks for: the model already on this Mac, an account to sign in
+ * with, a key. None is needed to go in: «Ahora no» leaves it for Ajustes › Modelo de IA.
+ */
+function Piensa({ onReady, onLater }: { onReady: () => void; onLater: () => void }) {
   const providers = useStore((s) => s.providers)
   const main = useStore((s) => s.agents.find((a) => a.role === 'main'))
-  // Si ya había con qué pensar al llegar aquí (Faro se cerró a medias), no hay nada que elegir otra vez.
-  const initial = useRef(providers.find(isOn)?.id).current
-  const already = providers.find(p => p.id === main?.provider && isOn(p)) ??
-    providers.find(p => p.id === initial && isOn(p))
   const local = useLoad<HostModelCatalog>('/api/providers/local/catalog')
-  const [others, setOthers] = useState(false)
-  const [pick, setPick] = useState<string | null>(null)
-  /** Entrar con una cuenta (el plan de ChatGPT, OpenRouter) en vez de pegar una llave. */
-  const [enter, setEnter] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState('')
-  /** Conectado pero todavía sin modelo elegido: lo que queda por reintentar. */
-  const [pending, setPending] = useState<(() => Promise<void>) | null>(null)
+  // Faro was closed half-way, with something already connected: there is nothing to look for again.
+  const [way, setWay] = useState<Way>(() => {
+    const on = providers.find((p) => p.id === main?.provider && isOn(p)) ?? providers.find(isOn)
+    return on ? { at: 'ready', id: on.id } : { at: 'ways' }
+  })
+  /** What comes because something was pressed does not wait its turn, as the first arrival does. */
+  const [moved, setMoved] = useState(false)
+  const go = (next: Way) => (clear(), setMoved(true), setWay(next))
+  const { busy, failed, run, clear } = useAct()
 
-  const attempt = async (work: () => Promise<void>) => {
-    setBusy(true)
-    setFailed('')
-    try {
-      await work()
-      setPending(null)
-      onReady()
-    } catch (e) {
-      setFailed(sentence(e))
-      setPending(() => work)
-      setBusy(false)
-    }
+  /** Once connected, the model is chosen; if that fails only that is left to try again. */
+  const think = async (work: () => Promise<void>, connected?: string) => {
+    if (await run(work)) onReady()
+    else if (connected) setWay({ at: 'ready', id: connected })
   }
 
-  if (busy)
-    return (
-      <p className="wl-say" aria-live="polite">
-        {t('bienvenida.conectando')}
-      </p>
-    )
-  if (pending)
-    return (
-      <>
-        <h1 className="wl-title">{t('bienvenida.conQuePienso')}</h1>
-        <p className="wl-fail" role="alert">
-          {failed}
-        </p>
-        <button type="button" className="btn primary wl-go" onClick={() => void attempt(pending)}>
-          {t('bienvenida.reintentar')}
-        </button>
-        <button type="button" className="link" onClick={() => (setPending(null), setFailed(''))}>
-          {t('bienvenida.otrasOpciones')}
-        </button>
-      </>
-    )
+  const server = local.data?.servers[0]
+  const accounts = providers.filter((p) => signInKind(p) && !p.experimental)
+  const keyed = providers.filter((p) => p.auth === 'api-key' && !signInKind(p) && !p.experimental).sort((a, b) => Number(b.id === RECOMMENDED) - Number(a.id === RECOMMENDED))
+  const picked = 'id' in way ? providers.find((p) => p.id === way.id) : undefined
+  const pick = (p: Provider, at: 'account' | 'key') => go({ at: isOn(p) ? 'ready' : at, id: p.id })
+  const back = (to: 'ways' | 'keys' = 'ways') => (
+    <button type="button" className="link" onClick={() => go({ at: to })}>
+      {t('bienvenida.volver')}
+    </button>
+  )
+  const list = (rows: ReactNode) => (
+    <div className="wl-ways">
+      <Section label={t('bienvenida.conQuePienso')} bare>
+        {rows}
+      </Section>
+    </div>
+  )
 
-  if (already && !pick && !others)
-    return (
+  let part: ReactNode
+  if (picked && way.at === 'ready')
+    part = (
       <>
-        <h1 className="wl-title">{t('bienvenida.conQuePienso')}</h1>
-        <p className="wl-say">{t('bienvenida.yaPienso', { label: already.label })}</p>
-        {already.id !== 'local' && <p className="provider-use" id="welcome-provider-use">{t('ajustes.alElegirIA', { label: already.label })}</p>}
+        <p className="wl-say">{t('bienvenida.yaPienso', { label: picked.label })}</p>
+        {picked.id !== 'local' && (
+          <p className="provider-use" id="welcome-provider-use">
+            {t('ajustes.alElegirIA', { label: picked.label })}
+          </p>
+        )}
         <button
           type="button"
           className="btn primary wl-go"
           autoFocus
-          aria-describedby={already.id === 'local' ? undefined : 'welcome-provider-use'}
-          onClick={() =>
-            void attempt(async () => {
-              if (already.id !== main?.provider || !main.model) await thinkWithFirst(already.id)
-            })
-          }
+          disabled={busy}
+          aria-describedby={picked.id === 'local' ? undefined : 'welcome-provider-use'}
+          onClick={() => void think(async () => void ((picked.id !== main?.provider || !main.model) && (await thinkWithFirst(picked.id))))}
         >
-          {t('bienvenida.usarEste')}
+          {t(busy ? 'bienvenida.conectando' : 'bienvenida.usarEste')}
         </button>
-        <button type="button" className="link" onClick={() => setOthers(true)}>
+        <button type="button" className="link" onClick={() => go({ at: 'ways' })}>
           {t('bienvenida.otrasOpciones')}
         </button>
       </>
     )
-
-  const keyed = providers.filter((p) => p.auth === 'api-key' && !p.experimental)
-  const recommended = keyed.find((p) => p.id === RECOMMENDED) ?? keyed[0]
-  const server = local.data?.servers[0]
-  const waiting = !local.data && !local.failed
-  const signIns = providers.filter((p) => signInKind(p) && !p.experimental)
-  const entering = enter ? signIns.find((p) => p.id === enter) : undefined
-  const chosen = entering ? undefined : pick ? keyed.find((p) => p.id === pick) : !server ? recommended : undefined
-  const enterLabel = (p: Provider) => t(signInKind(p) === 'chatgpt' ? 'ajustes.entrarConChatgpt' : 'ajustes.conectarOpenrouter')
-  const useServer = (s: HostModelServer) => attempt(() => selectLocalModel(s.id, s.models[0]!))
+  else if (picked && way.at === 'account')
+    part = (
+      <>
+        <p className="wl-say">{t(signInKind(picked) === 'chatgpt' ? 'ajustes.chatgptQue' : 'ajustes.openrouterQue')}</p>
+        <div className="wl-key">
+          <SignIn provider={picked} label={t(signInKind(picked) === 'chatgpt' ? 'ajustes.entrarConChatgpt' : 'ajustes.conectarOpenrouter')} onConnected={() => think(() => thinkWithFirst(picked.id), picked.id)} onKey={picked.auth === 'api-key' ? () => go({ at: 'key', id: picked.id }) : undefined} />
+        </div>
+        {back()}
+      </>
+    )
+  else if (picked && way.at === 'key')
+    part = (
+      <>
+        <p className="wl-say">{t('bienvenida.llaveDe', { label: picked.label })}</p>
+        <div className="wl-key">
+          <KeyForm provider={picked} action={t('bienvenida.conectar')} onDone={() => think(() => thinkWithFirst(picked.id), picked.id)} />
+        </div>
+        {back(signInKind(picked) ? 'ways' : 'keys')}
+      </>
+    )
+  else if (way.at === 'keys')
+    part = (
+      <>
+        <p className="wl-say">{t('bienvenida.deQueServicio')}</p>
+        {list(keyed.map((p) => <Go key={p.id} label={<Named mark={providerMark(p.id, p.label)}>{p.label}</Named>} detail={p.id === RECOMMENDED ? t('ajustes.recomendado') : undefined} onClick={() => pick(p, 'key')} />))}
+        {back()}
+      </>
+    )
+  else if (!local.data && !local.failed) part = <p className="wl-say">{t('bienvenida.mirandoMac')}</p>
+  else
+    part = (
+      <>
+        {server || accounts.length || keyed.length ? (
+          list(
+            <>
+              {server && (
+                <Go
+                  label={<Named mark={providerMark('local', server.label)}>{t('bienvenida.conLocal', { model: localModelLabel(server.models[0] ?? '') })}</Named>}
+                  detail={busy ? t('bienvenida.conectando') : t('bienvenida.conLocalQue', { label: server.label })}
+                  onClick={() => void think(() => selectLocalModel(server.id, server.models[0]!))}
+                />
+              )}
+              {accounts.map((p) => (
+                <Go
+                  key={p.id}
+                  label={<Named mark={providerMark(p.id, p.label)}>{t('bienvenida.conCuenta', { label: signInKind(p) === 'chatgpt' ? 'ChatGPT' : p.label })}</Named>}
+                  detail={t(signInKind(p) === 'chatgpt' ? 'ajustes.chatgptQue' : 'bienvenida.openrouterQue')}
+                  onClick={() => pick(p, 'account')}
+                />
+              ))}
+              {keyed.length ? <Go label={<Named mark={keyMark}>{t('bienvenida.conLlave')}</Named>} detail={t('bienvenida.conLlaveQue')} onClick={() => go({ at: 'keys' })} /> : null}
+            </>,
+          )
+        ) : (
+          <p className="wl-fail">{t('bienvenida.sinProveedores')}</p>
+        )}
+        <button type="button" className="btn quiet" onClick={onLater}>
+          {t('bienvenida.ahoraNo')}
+        </button>
+      </>
+    )
 
   return (
     <>
       <h1 className="wl-title">{t('bienvenida.conQuePienso')}</h1>
-      {waiting ? (
-        <p className="wl-say">{t('bienvenida.mirandoMac')}</p>
-      ) : entering ? (
-        <>
-          <p className="wl-say">{t(signInKind(entering) === 'chatgpt' ? 'ajustes.chatgptQue' : 'ajustes.openrouterQue')}</p>
-          <div className="wl-key" key={`cuenta:${entering.id}`}>
-            <SignIn provider={entering} label={enterLabel(entering)} onConnected={() => void attempt(() => thinkWithFirst(entering.id))} onKey={entering.auth === 'api-key' ? () => (setEnter(null), setPick(entering.id)) : undefined} />
-          </div>
-        </>
-      ) : chosen ? (
-        <>
-          <p className="wl-say">{chosen.id === RECOMMENDED && !pick ? t('bienvenida.propongo', { label: chosen.label }) : t('bienvenida.llaveDe', { label: chosen.label })}</p>
-          <div className="wl-key" key={chosen.id}>
-            <KeyForm provider={chosen} action={t('bienvenida.conectar')} onDone={() => void attempt(() => thinkWithFirst(chosen.id))} />
-          </div>
-        </>
-      ) : server ? (
-        <>
-          <p className="wl-say"><Mark mark={providerMark('local', server.label)} className="mk-provider-choice" />{t('bienvenida.hayLocal', { label: server.label, model: server.models[0] ?? '' })}</p>
-          <button type="button" className="btn primary wl-go" autoFocus onClick={() => void useServer(server)}>
-            {t('bienvenida.usarEste')}
-          </button>
-        </>
-      ) : (
-        <p className="wl-fail">{t('bienvenida.sinProveedores')}</p>
-      )}
-      {!waiting &&
-        (others ? (
-          <div className="wl-others rise" role="group" aria-label={t('bienvenida.otrasOpciones')}>
-            {server && (chosen || entering) ? (
-              <button type="button" className="wl-other" onClick={() => void useServer(server)}>
-                <Mark mark={providerMark('local', server.label)} className="mk-provider-choice" />
-                {t('bienvenida.elDeEstaMac', { label: server.label })}
-              </button>
-            ) : null}
-            {signIns
-              .filter((p) => p.id !== entering?.id)
-              .map((p) => (
-                <button key={`cuenta:${p.id}`} type="button" className="wl-other" onClick={() => (setPick(null), setEnter(p.id))}>
-                  <Mark mark={providerMark(p.id, p.label)} className="mk-provider-choice" />
-                  {enterLabel(p)}
-                </button>
-              ))}
-            {keyed
-              .filter((p) => p.id !== chosen?.id && !signInKind(p))
-              .map((p) => (
-                <button key={p.id} type="button" className="wl-other" onClick={() => (setEnter(null), setPick(p.id))}>
-                  <Mark mark={providerMark(p.id, p.label)} className="mk-provider-choice" />
-                  {p.label}
-                </button>
-              ))}
-          </div>
-        ) : (
-          <button type="button" className="link" onClick={() => setOthers(true)}>
-            {t('bienvenida.otrasOpciones')}
-          </button>
-        ))}
+      <div key={'id' in way ? `${way.at}:${way.id}` : way.at} className={`wl-part${moved ? ' now' : ''}`}>
+        {part}
+        <Failed>{failed}</Failed>
+      </div>
     </>
   )
 }
@@ -268,85 +260,100 @@ function Calendario({ onAnswer }: { onAnswer: (yes: boolean) => void }) {
 /**
  * Otra pregunta y dos palabras: Faro hace sus encargos cuando ella no está, y una Mac dormida o bloqueada no puede.
  * Con el «sí» la Mac se queda despierta y con la pantalla encendida (una pantalla que no se apaga no se bloquea
- * sola); con el «no», solo mientras Faro trabaja. Se cambia después hablando con Faro o en Ajustes.
+ * sola); con el «no», solo mientras Faro trabaja. Se cambia después hablando con Faro o en Ajustes › Esta Mac.
  */
 function Despierta({ onAnswer }: { onAnswer: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const answer = (yes: boolean) => {
-    if (busy) return
-    setBusy(true)
-    // Un ajuste, no una puerta: si no se guarda, la bienvenida sigue y se puede pedir después.
-    void (yes ? saveSetting({ keepAwake: 'always', keepDisplayAwake: true }).catch(() => undefined) : Promise.resolve()).then(onAnswer)
+  const { busy, failed, run } = useAct()
+  const answer = async (awake: Awake) => {
+    if (await run(() => saveSetting(awakePatch(awake)))) onAnswer()
   }
   return (
     <>
       <h1 className="wl-title">{t('bienvenida.dejoDespierta')}</h1>
       <p className="wl-say">{t('bienvenida.despiertaDice')}</p>
       <div className="wl-buttons">
-        <button type="button" className="btn primary wl-go" disabled={busy} onClick={() => answer(true)} autoFocus>
+        <button type="button" className="btn primary wl-go" disabled={busy} onClick={() => void answer('screen')} autoFocus>
           {t('bienvenida.siDespierta')}
         </button>
-        <button type="button" className="btn quiet" disabled={busy} onClick={() => answer(false)}>
+        <button type="button" className="btn quiet" disabled={busy} onClick={() => void answer('working')}>
           {t('bienvenida.soloTrabajando')}
         </button>
       </div>
+      <Failed>{failed}</Failed>
     </>
   )
 }
 
-function Final({ calendar, onDone }: { calendar: boolean; onDone: () => void }) {
-  const [failed, setFailed] = useState('')
-  const running = useRef(false)
+/**
+ * The end: where Faro is found from now on (on the Mac it opens with it, and stays in the menu bar with its window
+ * closed), while the first conversation is got ready. Elsewhere there is nothing to tell, and it closes by itself.
+ */
+function Final({ calendar, login, onDone }: { calendar: boolean; login: ReturnType<typeof useLoginItem>; onDone: () => void }) {
+  const { busy, failed, run } = useAct()
+  const ready = useRef<Promise<unknown>>(undefined)
   const finish = async () => {
-    if (running.current) return
-    running.current = true
-    setFailed('')
-    // El primer saludo es un detalle, no una puerta: si no sale, se sigue igual. Mira su calendario (y macOS pide
-    // permiso) solo si ella dijo que sí en el paso anterior.
-    await api()
-      .post<{ conversationId?: string }>('/api/onboarding/first-look', { calendar })
-      .then((r) => {
-        const main = getState().agents.find((a) => a.role === 'main')
-        // The greeting belongs in the unified chat. Only a branch the person selected should pin subsequent turns.
-        if (main && r?.conversationId) requestConversation(main.id, '')
-      })
-      .catch(() => undefined)
-    try {
+    const done = await run(async () => {
+      await ready.current
       await saveSetting({ onboarding: 'done' })
-      onDone()
-    } catch (e) {
-      setFailed(sentence(e))
-      running.current = false
-    }
+    })
+    if (done) onDone()
   }
   useEffect(() => {
-    void finish()
+    // The first greeting is a detail, not a door: without it the app opens the same, and with nothing to think with
+    // there is none. The day is looked at (and macOS asks for permission) only after a «sí» to the calendar.
+    if (getState().providers.some(isOn))
+      ready.current ??= api()
+        .post<{ conversationId?: string }>('/api/onboarding/first-look', { calendar })
+        .then((r) => {
+          const main = getState().agents.find((a) => a.role === 'main')
+          if (main && r?.conversationId) requestConversation(main.id, '')
+        })
+        .catch(() => undefined)
+    if (platform !== 'desktop') void finish()
   }, [])
-  return failed ? (
-    <>
-      <p className="wl-fail" role="alert">
-        {failed}
+  if (platform !== 'desktop')
+    return failed ? (
+      <>
+        <Failed>{failed}</Failed>
+        <button type="button" className="btn primary wl-go" onClick={() => void finish()}>
+          {t('bienvenida.reintentar')}
+        </button>
+      </>
+    ) : (
+      <p className="wl-say" aria-live="polite">
+        {t('bienvenida.primerDia')}
       </p>
-      <button type="button" className="btn primary wl-go" onClick={() => void finish()}>
-        {t('bienvenida.reintentar')}
+    )
+  return (
+    <>
+      <h1 className="wl-title">{t('bienvenida.dondeVivo')}</h1>
+      <p className="wl-say">{t('bienvenida.dondeVivoDice')}</p>
+      {login.on !== undefined && (
+        <div className="wl-ways">
+          <Section label={t('bienvenida.dondeVivo')} bare>
+            <Line label={t('ajustes.abrirAlEncender')}>
+              <Switch label={t('ajustes.abrirAlEncender')} on={login.on} onChange={login.set} />
+            </Line>
+          </Section>
+        </div>
+      )}
+      <button type="button" className="btn primary wl-go" autoFocus disabled={busy} onClick={() => void finish()}>
+        {t(busy ? 'bienvenida.primerDia' : 'bienvenida.entrar')}
       </button>
+      <Failed>{failed}</Failed>
     </>
-  ) : (
-    <p className="wl-say" aria-live="polite">
-      {t('bienvenida.primerDia')}
-    </p>
   )
 }
 
 export function Welcome({ onDone }: { onDone: () => void }) {
-  // Quien vuelve sin modelo pero ya dijo su nombre (quitó el proveedor) no se presenta otra vez.
+  // Whoever closed Faro half-way, with their name already said, goes on from there.
   const [step, setStepOnly] = useState<Step>(() => {
     const s = getState().settings ?? {}
-    return s.onboarding === 'done' && String(s.userName ?? '').trim() ? 'piensa' : 'hola'
+    return s.onboarding === 'started' && String(s.userName ?? '').trim() ? 'piensa' : 'hola'
   })
-  /** Lo del calendario se pregunta la primera vez: a quien vuelve ya se la saludó, y su respuesta no cambiaría nada. */
-  const firstTime = useRef(step === 'hola').current
   const [calendar, setCalendar] = useState(false)
+  // Read from the first step, so that the last one opens whole.
+  const login = useLoginItem()
   /** El paso del que viene: su aguada sigue en pantalla, yéndose, mientras llega la nueva. */
   const [before, setBefore] = useState<Step | null>(null)
   const setStep = (next: Step) => {
@@ -357,16 +364,36 @@ export function Welcome({ onDone }: { onDone: () => void }) {
   useEffect(() => {
     if (getState().settings?.onboarding !== 'started') void saveSetting({ onboarding: 'started' }).catch(() => undefined)
   }, [])
+  const column = useGlide()
+  const asksForTheMac = platform !== 'linux' && !getState().settings?.macAppSandbox
+  /** At the end, on the Mac, the lighthouse goes up to its place: the menu bar. */
+  const home = step === 'final' && platform === 'desktop'
   return (
     <div className="wl">
       <div className="wl-drag" />
-      <div className="wl-column">
+      <div className="wl-column" ref={column}>
         {(before && before !== step ? [before, step] : [step]).map((s) => (
           <Wash key={s} className={s === step ? undefined : 'out'} scene={WATER[s].scene} seed={WATER[s].seed} />
         ))}
-        <Lighthouse className="wl-light" size={step === 'hola' ? 176 : 132} working={step === 'final'} />
+        <div className={`wl-lamp${home ? ' home' : ''}`}>
+          {home && <MenuBarArt />}
+          <Lighthouse className="wl-light" size={home ? 26 : step === 'hola' ? 176 : 132} working={step === 'final'} />
+        </div>
         <div key={step} className="wl-step">
-          {step === 'hola' ? <Hola onNext={() => setStep('nombre')} /> : step === 'nombre' ? <Nombre onNext={() => setStep('piensa')} /> : step === 'piensa' ? <Piensa onReady={() => setStep(firstTime && platform !== 'linux' && !getState().settings?.macAppSandbox ? 'calendario' : 'final')} /> : step === 'calendario' ? <Calendario onAnswer={(yes) => (setCalendar(yes), setStep('despierta'))} /> : step === 'despierta' ? <Despierta onAnswer={() => setStep('final')} /> : <Final calendar={calendar} onDone={onDone} />}
+          {step === 'hola' ? (
+            <Hola onNext={() => setStep('nombre')} />
+          ) : step === 'nombre' ? (
+            <Nombre onNext={() => setStep('piensa')} />
+          ) : step === 'piensa' ? (
+            // With nothing to think with there is no first conversation to look at the day for.
+            <Piensa onReady={() => setStep(asksForTheMac ? 'calendario' : 'final')} onLater={() => setStep(asksForTheMac ? 'despierta' : 'final')} />
+          ) : step === 'calendario' ? (
+            <Calendario onAnswer={(yes) => (setCalendar(yes), setStep('despierta'))} />
+          ) : step === 'despierta' ? (
+            <Despierta onAnswer={() => setStep('final')} />
+          ) : (
+            <Final calendar={calendar} login={login} onDone={onDone} />
+          )}
         </div>
       </div>
     </div>

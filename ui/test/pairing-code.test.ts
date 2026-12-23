@@ -4,8 +4,8 @@ import { decodePairingCode, directUrl, encodePairingCode, looksLikeFaroCode, mac
 import { qrPath } from '../src/pairing/qr.ts'
 
 /*
- * El código que une un iPhone con la Mac (el contrato, §11): `faro://pair?d=` + base64url(JSON). La Mac lo escribe,
- * el iPhone lo lee, lo comprueba y arma con él lo que guarda y lo que manda a `POST /api/pair/complete`.
+ * El código que une un iPhone con la Mac: `faro://pair?d=` + base64url(JSON). La Mac lo escribe, el iPhone lo lee, lo
+ * comprueba y arma con él lo que guarda y lo que manda a `POST /api/pair/complete`.
  */
 
 const problem = (fn: () => unknown): CodeProblem | 'none' => {

@@ -8,6 +8,7 @@ import { CompanionMarker } from './companion-marker'
 import { paths } from './paths'
 import { companionBounds, beaconHeight, beaconWidth } from './companion-bounds'
 import { macAccess } from './mac-access'
+import { ServerRefusal } from './server-answer'
 
 const shortcuts = ['Control+Space', 'Control+Shift+Space', 'Command+Shift+Space']
 const symbols = ['⌃ Space', '⌃ ⇧ Space', '⌘ ⇧ Space']
@@ -73,7 +74,7 @@ export class CompanionWindow {
       } catch (error) {
         // A stale offer before creating a room can be retried in this panel.
         // Only a room that already holds private context has to close.
-        if (this.panel === q && this.active?.id && error instanceof Error && error.name === 'companion_destination_changed') {
+        if (this.panel === q && this.active?.id && error instanceof ServerRefusal && error.code === 'companion_destination_changed') {
           this.media?.end()
           this.marker.clear()
           this.contents?.send('faro:companion', 'destinationChanged')

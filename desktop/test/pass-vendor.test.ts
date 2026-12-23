@@ -10,8 +10,8 @@ import { join } from 'node:path'
 import { treeHash } from '../scripts/pass-tree.mjs'
 
 /*
- * The Proton Pass extension that is signed into the app is the audited tree (audit 2, A204): vendor-pass.mjs checks
- * the unpacked folder against a pinned hash at every build, not only the marker file it wrote when it unpacked it.
+ * The Proton Pass extension that is signed into the app is the audited tree: vendor-pass.mjs checks the unpacked
+ * folder against a pinned hash at every build, not only the marker file it wrote when it unpacked it.
  */
 
 function folder() {

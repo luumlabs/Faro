@@ -75,7 +75,7 @@ const CONTENT: Record<string, Buffer> = {
 const FILES: ModelFile[] = Object.entries(CONTENT).map(([name, data]) => ({ name, url: `https://models.test/pinned/${name}`, bytes: data.length, sha256: sha256(data) }))
 const TOTAL = FILES.reduce((n, f) => n + f.bytes, 0)
 
-test('local dictation needs both native libraries, not only its JavaScript wrapper (C058)', (t) => {
+test('local dictation needs both native libraries, not only its JavaScript wrapper', (t) => {
   if (process.platform !== 'darwin' || process.arch !== 'arm64') return t.skip('Apple silicon only')
   const data = folder('native-libraries')
   const worker = join(data, 'worker.cjs')

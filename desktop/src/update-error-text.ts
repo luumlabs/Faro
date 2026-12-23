@@ -3,13 +3,12 @@ import { t, type Key } from './i18n/index.ts'
 
 // Update-core diagnostics stay in the local log. Every public error code has words in both app languages.
 const words = {
-  private: 'updater.errorPrivate', offline: 'updater.errorOffline', rateLimited: 'updater.errorRateLimited',
+  private: 'updater.errorPrivate', offline: 'updater.errorOffline', cut: 'updater.errorCut', rateLimited: 'updater.errorRateLimited',
   http: 'updater.errorHttp', noKey: 'updater.errorNoKey', signature: 'updater.errorSignature',
   manifest: 'updater.errorManifest', downgrade: 'updater.errorDowngrade', system: 'updater.errorSystem',
   corrupt: 'updater.errorCorrupt', verify: 'updater.errorVerify', signer: 'updater.errorSigner',
-  unsigned: 'updater.errorUnsigned', disk: 'updater.errorDisk', readOnly: 'updater.errorReadOnly',
-  translocated: 'updater.errorTranslocated', install: 'updater.errorInstall', start: 'updater.errorStart',
-  dev: 'updater.errorDev', unknown: 'updater.errorUnknown',
+  unsigned: 'updater.errorUnsigned', disk: 'updater.errorDisk', install: 'updater.errorInstall',
+  unknown: 'updater.errorUnknown',
 } satisfies Record<UpdateErrorCode, Key>
 
 export function updateFailure(error: unknown, version?: string): { code: UpdateErrorCode; message: string; version?: string } {

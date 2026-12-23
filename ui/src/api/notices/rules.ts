@@ -6,6 +6,7 @@ import { visible } from '../../components/approval-words.ts'
 import { currency, list, num } from '../../fmt.ts'
 import { t } from '../../i18n/index.ts'
 import { choiceOnly, vaultReviewRequired, type Choice, type ReplyPolicy } from '../ask-policy.ts'
+import { readTap, readTarget, targetOf, type SettingsLevel, type Tap, type Target } from '../../../../shared/notice-target.ts'
 
 /*
  * Notices, as plain rules (nothing here touches the screen, the server or the phone, so they are tested on their
@@ -15,7 +16,7 @@ import { choiceOnly, vaultReviewRequired, type Choice, type ReplyPolicy } from '
 
 // ── What arrives ─────────────────────────────────────────────────────────────────────────────────────────
 
-export type NoticeKind = 'notice' | 'brief' | 'reply' | 'connector' | 'test' | 'ask' | 'digest'
+export type NoticeKind = 'notice' | 'brief' | 'reply' | 'connector' | 'ask' | 'digest'
 
 /** A question's buttons on its notice (`kind: 'ask'`); the server adds «Más tarde» (`id: 'later'`) last. */
 export interface NoticeAsk {
@@ -53,7 +54,7 @@ export interface Notice {
 
 const ID = /^[\w:.-]{1,100}$/
 const id = (v: unknown): string | undefined => (typeof v === 'string' && ID.test(v) ? v : undefined)
-const KINDS: readonly NoticeKind[] = ['notice', 'brief', 'reply', 'connector', 'test', 'ask', 'digest']
+const KINDS: readonly NoticeKind[] = ['notice', 'brief', 'reply', 'connector', 'ask', 'digest']
 
 /** What the server sends for a notice (the `notification` event, `/api/today`, the summary), or null. */
 export function readNotice(raw: any): Notice | null {
@@ -86,49 +87,7 @@ export const readNotices = (raw: unknown): Notice[] => (Array.isArray(raw) ? raw
 
 // ── Where a tap leads ────────────────────────────────────────────────────────────────────────────────────
 
-export type SettingsLevel = 'modelo' | 'conexiones' | 'iphone' | 'cofre' | 'mac'
-
-/** `live`: that conversation's page, to take over (a handoff). `moment`: the message it opens at (its id, or «r123»). */
-export type Target = { kind: 'today' } | { kind: 'conversation'; agentId: string; conversationId?: string; live?: boolean; moment?: string } | { kind: 'settings'; level?: SettingsLevel }
-
-/** What a notice's line or notification carries to its tap: which notice, permission or question, and where. */
-export interface Tap {
-  noticeId?: string
-  approvalId?: string
-  askId?: string
-  target: Target
-}
-
-const SETTINGS_LEVELS: readonly SettingsLevel[] = ['modelo', 'conexiones', 'iphone', 'cofre', 'mac']
-
-/**
- * A target that came from outside this page (a notification's payload, the Mac's menu, the server's schedule):
- * only a conversation, Ajustes or the Bitácora. The places the old interface had («calendar», a section of Ajustes)
- * and anything unknown land on the Bitácora or on Ajustes.
- */
-export function readTarget(raw: any): Target {
-  if (raw?.kind === 'conversation' && id(raw.agentId)) return { kind: 'conversation', agentId: raw.agentId, ...(id(raw.conversationId) ? { conversationId: raw.conversationId } : {}), ...(raw.live === true ? { live: true } : {}), ...(id(raw.moment) ? { moment: raw.moment } : {}) }
-  if (raw?.kind === 'settings') return SETTINGS_LEVELS.includes(raw.level) ? { kind: 'settings', level: raw.level } : { kind: 'settings' }
-  return { kind: 'today' }
-}
-
-export function readTap(raw: any): Tap {
-  return { ...(id(raw?.noticeId) ? { noticeId: raw.noticeId } : {}), ...(id(raw?.approvalId) ? { approvalId: raw.approvalId } : {}), ...(id(raw?.askId) ? { askId: raw.askId } : {}), target: readTarget(raw?.target) }
-}
-
-/** The two places, and the sheet of Ajustes: where each target is. */
-export function placeOf(target: Target): Place | 'ajustes' {
-  return target.kind === 'conversation' ? 'faro' : target.kind === 'settings' ? 'ajustes' : 'bitacora'
-}
-
-/** Where a notice points: the same rules as the server's and the Mac's (services/push.ts, notifications-core.ts). */
-export function targetOf(n: Pick<Notice, 'kind' | 'agentId' | 'conversationId' | 'thread'>): Target {
-  if (n.kind === 'brief' || n.kind === 'digest') return { kind: 'today' }
-  // A connection to sign in to again, a new device («si no fuiste tú, revócalo»): both are undone in Ajustes.
-  if (n.kind === 'connector' || n.kind === 'test') return { kind: 'settings' }
-  if (!n.agentId) return { kind: 'today' }
-  return { kind: 'conversation', agentId: n.agentId, ...(n.conversationId ? { conversationId: n.conversationId } : {}), ...(n.conversationId && n.thread?.startsWith('browser:') ? { live: true } : {}) }
-}
+export { readTap, readTarget, targetOf, type Tap, type Target }
 
 export function tapOf(n: Notice): Tap {
   return { noticeId: n.id, ...(n.ask ? { askId: n.ask.id } : {}), target: targetOf(n) }
@@ -395,6 +354,9 @@ export function approvalWords(a: Pick<Approval, 'category' | 'tier' | 'action'> 
   const what = (() => {
     switch (a.category) {
       case 'payments':
+        // What is asked for ahead has no figure: her yes is to buying, or to paying there, without another question.
+        if (a.tool === 'purchase_authorize') return t('avisos.comprarPorTi', { where })
+        if (a.tool === 'payment_trust') return t('avisos.pagarSinPreguntarte', { where })
         return t('avisos.pagar', { amount: amount ? ` ${amount}` : '', where })
       case 'credentials':
         return t('avisos.usarTuContrasena', { where })

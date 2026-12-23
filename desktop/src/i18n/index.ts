@@ -17,8 +17,7 @@ const CATALOGS: Record<Lang, Catalog> = { es: es as Catalog, en: en as Catalog }
 let lang: Lang = 'es'
 let locale = 'es-ES'
 
-/** The Mac app's language now. */
-export const currentLang = (): Lang => lang
+/** The locale the Mac app writes its dates and numbers with. */
 export const currentLocale = (): string => locale
 
 /** Sets the language (and the locale for dates and numbers). Returns whether it changed. */
@@ -29,12 +28,7 @@ export function setLanguage(next: Lang, nextLocale?: string): boolean {
   return changed
 }
 
-const WORDS: Record<Lang, readonly string[]> = {
-  es: ['cero', 'una', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez'],
-  en: ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'],
-}
-
 /** A message of the Mac app, in her language (Spanish when a key has no translation). */
 export function t(key: Key, params?: Params): string {
-  return render(locale, lookup(CATALOGS[lang], CATALOGS.es, key), params, (n) => (Number.isInteger(n) && n >= 0 ? WORDS[lang][n] : undefined))
+  return render(locale, lookup(CATALOGS[lang], CATALOGS.es, key), params)
 }

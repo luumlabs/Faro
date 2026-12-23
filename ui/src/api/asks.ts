@@ -11,9 +11,8 @@ import { readVaultEditReview, vaultApplies, type VaultEditReview } from '../../.
 export type { Choice } from './ask-policy'
 
 /*
- * Proactividad v2 (docs/proactividad-v2.md, «Contrato de la API (final)»), the person's side: the questions Faro
- * asks with options («asks»), her rhythm, the checks Faro planned for itself, the routines and the digest she gets
- * when she wakes.
+ * What Faro does on its own, seen from the person's side: the questions Faro asks with options («asks»), her rhythm,
+ * the checks Faro planned for itself, the routines and the digest she gets when she wakes.
  *
  * Everything that knows the server's shape lives in this one module: the paths (ENDPOINTS), the readers that turn
  * what the server sends into the types below, and the calls. Views only see the types.
@@ -473,8 +472,7 @@ function checkedChoice(id: string, raw: unknown): Choice {
 /**
  * Answers a question. The local copy stops waiting at once (the card keeps its own moment); a refused answer
  * puts it back and throws. 409 = no longer open (answered on the other device): the server's copy wins.
- * Answering never needs Face ID (docs/proactividad-v2.md: no route of it does). Returns the question as the server
- * left it.
+ * Answering never needs Face ID (no route of it does). Returns the question as the server left it.
  */
 export async function answerAsk(id: string, c: Choice, renderedToken?: string): Promise<Ask | undefined> {
   const { clientEpoch } = getState()

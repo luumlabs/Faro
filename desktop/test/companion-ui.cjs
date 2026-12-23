@@ -79,7 +79,8 @@ async function run() {
     return true
   })
   ipcMain.handle('faro:askMicrophone', () => true)
-  ipcMain.on('faro:bootstrap', e => { e.returnValue = { serverUrl, token: 'fixture', locale: 'en-US' } })
+  ipcMain.on('faro:bootstrap', e => { e.returnValue = { locale: 'en-US' } })
+  ipcMain.handle('faro:connection', () => ({ baseUrl: serverUrl, token: 'fixture' }))
   ipcMain.handle('faro:companion', (_e, name, data) => {
     if (name === 'voiceEntry') {
       entryChecks++

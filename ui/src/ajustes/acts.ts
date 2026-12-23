@@ -5,7 +5,7 @@ import { forgetMobileChat } from '../api/mobile-chat.ts'
 import { KeepFailed, keepSignedNatively, nativeSaves } from '../api/keep-file.ts'
 import { api, getState, onStateChange, refreshProviders, setState, useStore, type Agent, type Provider } from '../api/store.ts'
 import { lang, t } from '../i18n/index.ts'
-import { eraseSigningMessage, firstModel, isOn, removalNeedsProof, sentence, type BrowserProfile, type ModelInfo, type Rule } from './logic.ts'
+import { eraseSigningMessage, firstModel, isOn, removalNeedsProof, sentence, type ModelInfo, type Rule } from './logic.ts'
 
 /*
  * Lo que Ajustes y la bienvenida le piden al servidor. Las tres cosas que dan más mano a Faro (el modo automático,
@@ -51,12 +51,22 @@ export async function setPaused(paused: boolean) {
   setState((s) => ({ settings: { ...s.settings, paused: !!r.paused } }))
 }
 
-/** Un ajuste corriente. El servidor se salta en silencio lo que no vale: lo que cuenta es lo que devuelve. */
-export async function saveSetting(patch: Record<string, unknown>) {
-  const { clientEpoch } = getState()
-  const settings = await api().patch<Record<string, unknown>>('/api/settings', patch)
-  if (getState().clientEpoch === clientEpoch) setState({ settings })
-  return settings
+let lastSaved: Promise<unknown> = Promise.resolve()
+/**
+ * An ordinary setting. The server skips in silence what is not valid: what counts is what it answers. They travel one
+ * after another, in the order they were chosen: each answer carries every setting, and one that came late would undo on
+ * the screen what was chosen after it. `widens`: it lets Faro spend more, and from a phone that is signed.
+ */
+export function saveSetting(patch: Record<string, unknown>, widens = false): Promise<Record<string, unknown>> {
+  const client = api()
+  const send = async () => {
+    const settings = await client.signed<Record<string, unknown>>('PATCH', '/api/settings', patch, widens)
+    if (api() === client) setState({ settings })
+    return settings
+  }
+  const mine = lastSaved.then(send, send)
+  lastSaved = mine
+  return mine
 }
 
 /** The mode lives on the base. Only the signed response can change the selector. */
@@ -192,7 +202,7 @@ export async function selectLocalModel(server: string, model: string) {
   setState((s) => ({ agents: s.agents.map((a) => (a.id === agent.id ? agent : a)) }))
 }
 
-/** El agente principal pasa a pensar con ese modelo, y el equipo con él (el servidor se lo lleva a los demás y avisa: agents.ts teamFollowsMain). */
+/** Faro thinks with that model from now on. */
 export async function thinkWith(provider: string, model: string) {
   const main = getState().agents.find((a) => a.role === 'main') ?? (await api().get<Agent[]>('/api/agents')).find((a) => a.role === 'main')
   if (!main) throw new Error(t('ajustes.sinAgente'))
@@ -270,20 +280,15 @@ export function untilConnected(id: string, signal: AbortSignal): Promise<boolean
   })
 }
 
-/** Lo que guarda el navegador de cada agente (el de Faro y, si los hay, los de los demás): dónde tiene sesión iniciada. */
-export async function readSessions(agentIds: string[]): Promise<{ agentId: string; profile: BrowserProfile }[]> {
-  return Promise.all(agentIds.map(async (agentId) => ({ agentId, profile: await api().get<BrowserProfile>(`/api/agents/${agentId}/browser`) })))
-}
-
 // ── Leer y hacer, para las pantallas ──
 
 /**
- * Lo último que dijo cada lista, por servidor: una pantalla que se abre otra vez sale entera con ello, y lo que se lee
- * al abrir solo lo corrige (en el iPhone, sin esto, Ajustes salía por partes: una fila llegaba tarde y movía las de
- * debajo). Los nombres de su cofre y sus pagos no se guardan: viven solo mientras su pantalla está abierta.
+ * What each list said last, per server: a screen opened again comes out whole with it, and the read on opening only
+ * corrects it (without this, on an iPhone, a row that arrived late moved the ones under it). What is in the vault, the
+ * payments and the sites the browser is signed in to are not kept: they live only while their screen is open.
  */
 const lastLoads = new WeakMap<object, Map<string, unknown>>()
-export const keepsLast = (path: string) => !/^\/api\/(vault|ledger|pair)(?=[/?]|$)/.test(path)
+export const keepsLast = (path: string) => !/^\/api\/(vault|ledger|pair|agents)(?=[/?]|$)/.test(path)
 function lastOf(client: object): Map<string, unknown> {
   let kept = lastLoads.get(client)
   if (!kept) lastLoads.set(client, (kept = new Map()))
@@ -313,19 +318,19 @@ export function readAhead(path: string) {
 /**
  * Una lista del servidor que se mantiene al día: se lee al abrir, al volver la conexión y cuando llega uno de los
  * avisos que la cambian (la mayoría no trae datos: significa «vuelve a leer»). Abierta otra vez, empieza por lo que
- * leyó la última vez (`keepsLast`).
+ * leyó la última vez (`keepsLast`). `reload` ends when it has been read again: whoever changed the list waits for it.
  */
-export function useLoad<T>(path: string | null, events: string[] = []): { data: T | undefined; failed: string; reload: () => void } {
+export function useLoad<T>(path: string | null, events: string[] = []): { data: T | undefined; failed: string; reload: () => Promise<void> } {
   const epoch = useStore((s) => s.connectionEpoch)
   const [data, setData] = useState<T | undefined>(() => readLast<T>(path))
   const [failed, setFailed] = useState('')
-  const [turn, setTurn] = useState(0)
+  const again = useRef(async () => {})
   const key = events.join(' ')
   useEffect(() => {
     if (!path) return
     let alive = true
     let generation = 0
-    const load = () => {
+    const load = (again.current = () => {
       const request = ++generation
       const client = api()
       return client
@@ -336,47 +341,16 @@ export function useLoad<T>(path: string | null, events: string[] = []): { data: 
           setData(d)
           setFailed('')
         })
-        .catch((e) => alive && request === generation && setFailed(sentence(e)))
-    }
+        .catch((e) => void (alive && request === generation && setFailed(sentence(e))))
+    })
     void load()
     const off = key ? api().on((e: { type?: string }) => e?.type && key.split(' ').includes(e.type) && void load()) : undefined
     return () => {
       alive = false
       off?.()
     }
-  }, [path, key, epoch, turn])
-  return { data, failed, reload: useCallback(() => setTurn((n) => n + 1), []) }
-}
-
-/** Hacer una cosa cada vez: mientras tanto `busy`; si falla, su frase en `failed` (se borra al volver a intentar). */
-export function useAct() {
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState('')
-  const running = useRef(false)
-  const alive = useRef(true)
-  useEffect(() => {
-    alive.current = true
-    return () => {
-      alive.current = false
-    }
-  }, [])
-  const run = useCallback(async (fn: () => Promise<unknown>): Promise<boolean> => {
-    if (running.current) return false
-    running.current = true
-    setBusy(true)
-    setFailed('')
-    try {
-      await fn()
-      return true
-    } catch (e) {
-      if (alive.current) setFailed(sentence(e))
-      return false
-    } finally {
-      running.current = false
-      if (alive.current) setBusy(false)
-    }
-  }, [])
-  return { busy, failed, run, clear: useCallback(() => setFailed(''), []) }
+  }, [path, key, epoch])
+  return { data, failed, reload: useCallback(() => again.current(), []) }
 }
 
 /**

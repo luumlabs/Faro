@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Notices on the Mac and the iPhone (docs/jueces/10-notificaciones.md): what a lock screen may show, which kinds
- * spend the day's budget, "seen on one device" for the others, the answer the person waited for, a connection
- * that needs a sign-in, and what the iPhone schedules for itself.
+ * Notices on the Mac and the iPhone: what a lock screen may show, which kinds spend the day's budget, "seen on one
+ * device" for the others, the answer the person waited for, a connection that needs a sign-in, and what the iPhone
+ * schedules for itself.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -85,7 +85,7 @@ test('budget: what Faro chose to tell after reading outside content spends it; a
   }
   assert.equal(choose().held, 'presupuesto de hoy agotado')
   assert.equal(n.rangToday().count, daily)
-  assert.deepEqual([send(), send('brief'), send('reply'), send('connector'), send('test')], [true, true, true, true, true])
+  assert.deepEqual([send(), send('brief'), send('reply'), send('connector')], [true, true, true, true])
   assert.equal(n.rangToday().count, daily)
   assert.equal(send(undefined, 'high'), true)
   assert.equal(send(undefined, 'low'), false)

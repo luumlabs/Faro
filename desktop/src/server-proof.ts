@@ -142,7 +142,7 @@ export function requestOn(socket: Socket, o: { port: number; method: string; pat
     const headers: Record<string, string | number> = { ...o.headers, ...(o.body !== undefined ? { 'content-length': Buffer.byteLength(o.body) } : {}) }
     // No agent: this request goes on this socket and no other.
     const req = request({ host: '127.0.0.1', port: o.port, method: o.method, path: o.path, headers, createConnection: () => socket })
-    req.setTimeout(o.timeoutMs ?? 300_000, () => req.destroy(new Error('El servidor de Faro no respondió a tiempo')))
+    req.setTimeout(o.timeoutMs ?? 300_000, () => req.destroy(new Error('timeout')))
     req.on('response', (res) => {
       const chunks: Buffer[] = []
       res.on('data', (c: Buffer) => chunks.push(c))

@@ -1,7 +1,7 @@
 /*
- * One `inert` for the whole app (contract C10 of docs/auditoria-ui/plan.md). A layer that takes the screen (a
- * sheet, a frame dialog, the iPhone's live view) makes everything outside it inert while it is open: VoiceOver and
- * Tab stay inside it (`aria-modal` alone is not enough in WebKit).
+ * One `inert` for the whole app. A layer that takes the screen (a sheet, a frame dialog, the iPhone's live view)
+ * makes everything outside it inert while it is open: VoiceOver and Tab stay inside it (`aria-modal` alone is not
+ * enough in WebKit).
  *
  * Layers open and close in any order, so `inert` is counted per element: an element stays inert while at least
  * one open layer asked for it, and only the last one to close gives it back. An element that was already inert

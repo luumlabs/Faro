@@ -8,10 +8,10 @@ import { fenceStep, type Fence } from './chat/prose.ts'
  * Markdown rendered by `marked` and then cut down to Markdown's own shapes. Nobody else calls DOMPurify or sets
  * innerHTML with outside text (ui/test/markdown-policy.test.ts keeps it so).
  *
- * The rule (audit of 10 Nov 2026, M5): an answer can be text, lists, tables, code and links — it can never wear the
- * app's clothes. So: a tag allow-list (no form controls, images, frames, SVG or styles), and no `class`, `id`,
- * `style`, `data-*` or `aria-*`: raw HTML in an answer cannot draw a permission card, a button or a banner with the
- * app's own CSS, nor name itself after one of its elements.
+ * The rule: an answer can be text, lists, tables, code and links — it can never wear the app's clothes. So: a tag
+ * allow-list (no form controls, images, frames, SVG or styles), and no `class`, `id`, `style`, `data-*` or `aria-*`:
+ * raw HTML in an answer cannot draw a permission card, a button or a banner with the app's own CSS, nor name itself
+ * after one of its elements.
  *
  * Kept on purpose, because `marked` itself writes them:
  *  - `class="language-…"` on <code> (a fenced block's language), and only that class, only there;

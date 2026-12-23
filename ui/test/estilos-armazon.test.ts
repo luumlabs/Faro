@@ -122,7 +122,8 @@ test('a class one sheet styles on its own is not worn beside another in a second
 })
 
 test('her words that did not go are dim, and still read well by day and by night', () => {
-  const tokens = readFileSync(new URL('tokens.css', dir), 'utf8')
+  // The two themes: without the ground the page opens on before it knows which.
+  const tokens = readFileSync(new URL('tokens.css', dir), 'utf8').replace(/@media \(prefers-color-scheme: dark\) \{[\s\S]*?\n\}\n/, '')
   const dim = Number(/\.row\.hers\.failed \.said \{\s*opacity: ([\d.]+);/.exec(readFileSync(new URL('chat.css', dir), 'utf8'))?.[1])
   const [ink, bubble, paper] = ['ink', 'paper-sunk', 'paper'].map((name) => [...tokens.matchAll(new RegExp(`--${name}: #(..)(..)(..);`, 'g'))].map((m) => m.slice(1).map((v) => parseInt(v, 16))))
   const light = (c: number[]) => c.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0)

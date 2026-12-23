@@ -28,7 +28,10 @@ class Child extends EventEmitter {
   end(code = 1) { this.exitCode = code; this.emit('exit', code) }
 }
 
-function fixture(t: TestContext) {
+/** What a server that answers gives whoever asks it for a sign of life. */
+const answers = { provenSocket: async () => ({ destroy() {} }) }
+
+function fixture(t: TestContext, proof: Record<string, unknown> = answers) {
   const root = mkdtempSync(join(tmpdir(), 'faro-lifecycle-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   let now = 1, seq = 0
@@ -49,6 +52,7 @@ function fixture(t: TestContext) {
       if (name === './launch-guard') return { serverEnv: () => ({}), serverArgs: () => [] }
       if (name === './safe-write') return safeWrite
       if (name === './server-files') return serverFiles
+      if (name === './server-proof') return proof
       if (name === './server-stop') return { stopRecordedServer: async () => { throw new Error('Unexpected stale process in this fixture') }, stopServerChild: async (child: Child) => { if (child.exitCode === null) await once(child, 'exit') } }
       if (name.includes('i18n')) return { t: (key: string, values?: Record<string, unknown>) => key + (values ? JSON.stringify(values) : '') }
       if (name.startsWith('./')) return {}
@@ -74,7 +78,7 @@ function fixture(t: TestContext) {
   }
 }
 
-test('C045: quick post-ready crashes grow backoff and become a visible failure; a stable minute resets it', async (t) => {
+test('quick post-ready crashes grow backoff and become a visible failure; a stable minute resets it', async (t) => {
   const f = fixture(t); await f.ready()
   f.children[0]!.end(); await f.advance(499); assert.equal(f.children.length, 1)
   await f.advance(1); assert.equal(f.children.length, 2)
@@ -88,7 +92,7 @@ test('C045: quick post-ready crashes grow backoff and become a visible failure; 
   await stable.advance(500); assert.equal(stable.children.length, 3); assert.equal(stable.failures.length, 0)
 })
 
-test('C046: a failed pid write leaves the child supervised and receives tokens; rejected restart checks are visible', async (t) => {
+test('a failed pid write leaves the child supervised and receives tokens; rejected restart checks are visible', async (t) => {
   const f = fixture(t); mkdirSync(join(f.root, 'server.pid'))
   await f.ready()
   assert.equal(f.children[0]!.listenerCount('exit'), 1)
@@ -99,13 +103,13 @@ test('C046: a failed pid write leaves the child supervised and receives tokens; 
   assert.equal(f.children.length, 1)
 })
 
-test('C046: a spawn preparation exception rejects startup instead of becoming an unhandled timer failure', async (t) => {
+test('a spawn preparation exception rejects startup instead of becoming an unhandled timer failure', async (t) => {
   const f = fixture(t); writeFileSync(join(f.root, 'logs'), 'fixture blocked directory')
   await assert.rejects(f.server.start(), /EEXIST/)
   assert.equal(f.children.length, 0)
 })
 
-test('C050: a busy database phase survives 45 seconds; a silent startup still expires', async (t) => {
+test('a busy database phase survives 45 seconds; a silent startup still expires', async (t) => {
   const f = fixture(t); const pending = f.server.start(); await turn()
   f.children[0]!.emit('message', { type: 'starting', phase: 'database' })
   await f.advance(60_000); assert.equal(f.failures.length, 0)
@@ -115,7 +119,7 @@ test('C050: a busy database phase survives 45 seconds; a silent startup still ex
   await turn(); await silent.advance(45_000); await rejected
 })
 
-test('C140: what another try would only find again (the port, the data in use, a full disk) is explained at once, without retrying', async (t) => {
+test('what another try would only find again (the port, the data in use, a full disk) is explained at once, without retrying', async (t) => {
   for (const [code, says] of [['EADDRINUSE', /puertoOcupado.*47820/], ['EBUSY', /anteriorSigueAbierto/], ['ENOSPC', /sinSitioEnElDisco/]] as const) {
     const f = fixture(t); const rejected = assert.rejects(f.server.start(), says); await turn()
     f.children[0]!.emit('message', { type: 'startup:error', code }); f.children[0]!.end()
@@ -123,7 +127,7 @@ test('C140: what another try would only find again (the port, the data in use, a
   }
 })
 
-test('C017: stop retains the pid until exit and cancels a scheduled restart', async (t) => {
+test('stop retains the pid until exit and cancels a scheduled restart', async (t) => {
   const f = fixture(t); await f.ready()
   const stopped = f.server.stop(); let done = false; void stopped.then(() => { done = true }); await turn()
   assert.equal(done, false); assert.equal(existsSync(join(f.root, 'server.pid')), true)
@@ -145,7 +149,7 @@ async function realChild(t: TestContext, handler: string) {
   return { child, entry }
 }
 
-test('C017: a real slow child gets time to close; a real wedged child is reaped with SIGKILL', async (t) => {
+test('a real slow child gets time to close; a real wedged child is reaped with SIGKILL', async (t) => {
   const slow = await realChild(t, 'setTimeout(() => process.exit(0), 100)')
   await stopServerChild(slow.child, 2000, 1000)
   assert.equal(slow.child.exitCode, 0)
@@ -176,7 +180,7 @@ test('the quit watchdog ends a blocked loop and does not delay a normal exit', {
   assert.equal(stuck.signal, 'SIGKILL', stuck.stderr)
 })
 
-test('C017: the real quit handlers hold Electron’s instance lock until the server exits', async () => {
+test('the real quit handlers hold Electron’s instance lock until the server exits', async () => {
   const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
   const handlers = source.slice(source.indexOf('  let serverStopped = false'), source.indexOf("  app.on('window-all-closed'"))
   const events = new EventEmitter()
@@ -208,7 +212,7 @@ test('C017: the real quit handlers hold Electron’s instance lock until the ser
   assert.ok(signals[0]! >= 10_000, 'the parent deadline leaves room for graceful stop and escalation')
 })
 
-test('C017: the real server shutdown has a hard deadline and a second signal forces exit', async () => {
+test('the real server shutdown has a hard deadline and a second signal forces exit', async () => {
   const source = readFileSync(new URL('../../server/src/main.ts', import.meta.url), 'utf8')
   const shutdown = source.slice(source.indexOf('let stopping = false'), source.indexOf("process.on('unhandledRejection'"))
   const events = new EventEmitter(), exits: number[] = []
@@ -223,7 +227,7 @@ test('C017: the real server shutdown has a hard deadline and a second signal for
   events.emit('SIGINT'); await turn(); assert.deepEqual(exits, [1, 1]); assert.equal(closed, 1)
 })
 
-test('C050/C140: main flushes the database phase before construction and sends a typed port conflict before exit', async () => {
+test('main flushes the database phase before construction and sends a typed port conflict before exit', async () => {
   const source = readFileSync(new URL('../../server/src/main.ts', import.meta.url), 'utf8').replace(/^import .*\n/gm, '')
   const phases: string[] = [], exits: number[] = [], said: unknown[] = []
   const events = new EventEmitter()
@@ -249,4 +253,84 @@ test('C050/C140: main flushes the database phase before construction and sends a
   server.emit('error', { code: 'EADDRINUSE' }); await turn()
   assert.deepEqual(phases, ['database', 'services', 'EADDRINUSE']); assert.deepEqual(exits, [1])
   assert.deepEqual(said, ['app.puertoOcupado 49999'], 'the busy port is said once, in her language')
+})
+
+test('whatever breaks on the way to the server is said in words, with the reason kept for the log', async (t) => {
+  const breaks: { at: 'proof' | 'request' }[] = [{ at: 'proof' }, { at: 'request' }]
+  for (const { at } of breaks) {
+    const reason = new Error('connect ECONNREFUSED 127.0.0.1:47820')
+    const f = fixture(t, { provenSocket: async () => { if (at === 'proof') throw reason; return {} }, requestOn: async () => { throw reason } })
+    await f.ready()
+    await assert.rejects(f.server.call('GET', '/api/state'), (e: Error) => e.message === 'server.elServidorDeFaroSeEsta' && e.cause === reason, at)
+  }
+})
+
+test('the server says when it is at its data, and whether it brought them to a new format', async (t) => {
+  const f = fixture(t), seen: unknown[] = []
+  let migrated = 0
+  f.server.onMigrated(() => migrated++)
+  const see = () => void seen.push(f.server.atItsData)
+  const pending = f.server.start(); await turn(); see()
+  f.children[0]!.emit('message', { type: 'starting', phase: 'database' }); see()
+  f.children[0]!.emit('message', { type: 'starting', phase: 'services' }); see()
+  f.children[0]!.emit('message', { type: 'data:migrated' })
+  f.children[0]!.emit('message', { type: 'ready' }); await pending; see()
+  assert.deepEqual(seen, [false, true, false, false])
+  assert.equal(migrated, 1)
+})
+
+test('whoever waits for the server has it when it listens, after a start and after a restart, with the keys of that moment', async (t) => {
+  const f = fixture(t), keys: string[] = []
+  const ask = () => void f.server.whenUp().then(() => keys.push(f.server.adminToken))
+  ask()
+  const pending = f.server.start(); await turn(); assert.equal(keys.length, 0)
+  f.children[0]!.emit('message', { type: 'ready' }); await pending; await turn(); assert.equal(keys.length, 1)
+  ask(); await turn(); assert.equal(keys.length, 2, 'it is up: at once')
+  f.children[0]!.end(); ask(); await f.advance(500); assert.equal(keys.length, 2, 'the new one does not listen yet')
+  f.children[1]!.emit('message', { type: 'ready' }); await turn()
+  assert.equal(keys.length, 3)
+  assert.equal(keys[0], keys[1]); assert.notEqual(keys[2], keys[1])
+})
+
+test('a server that holds its port and answers nothing is stopped after three silences, and starts again', async (t) => {
+  let alive = true
+  const f = fixture(t, { provenSocket: async () => { if (!alive) throw new Error('silent'); return { destroy() {} } } })
+  await f.ready()
+  alive = false
+  await f.advance(120_000)
+  alive = true
+  await f.advance(60_000)
+  alive = false
+  await f.advance(120_000)
+  assert.equal(f.server.isUp, true, 'two silences, and an answer between them, are a busy server')
+  await f.advance(60_000)
+  assert.equal(f.server.isUp, false, 'nothing more is sent to it')
+  f.children[0]!.end()
+  await f.advance(500)
+  assert.equal(f.children.length, 2)
+  alive = true
+  f.children[1]!.emit('message', { type: 'ready' })
+  assert.equal(f.server.isUp, true)
+  await f.advance(600_000)
+  assert.equal(f.children.length, 2)
+})
+
+test('a server that dies and comes back three times in an hour is told once', async (t) => {
+  const f = fixture(t)
+  let told = 0
+  f.server.onFalling(() => told++)
+  await f.ready()
+  const fall = async (after: number) => {
+    await f.advance(after)
+    f.children.at(-1)!.end()
+    await f.advance(500)
+    f.children.at(-1)!.emit('message', { type: 'ready' })
+  }
+  for (const after of [90 * 60_000, 40 * 60_000, 40 * 60_000]) await fall(after)
+  assert.equal(told, 0, 'one every forty minutes')
+  await fall(5 * 60_000)
+  assert.equal(told, 1)
+  await fall(5 * 60_000)
+  assert.equal(told, 1)
+  assert.equal(f.failures.length, 0)
 })

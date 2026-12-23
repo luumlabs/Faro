@@ -17,7 +17,6 @@ import quick from './quick.ts'
 import store from './store.ts'
 import theme from './theme.ts'
 import visual from './visual.ts'
-import words from './words.ts'
 import ui from './ui.ts'
 
 export default {
@@ -39,6 +38,5 @@ export default {
   store,
   theme,
   visual,
-  words,
   ui,
 }

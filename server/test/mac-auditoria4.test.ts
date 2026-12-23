@@ -231,7 +231,7 @@ test('Seatbelt refuses actual private reads while permitting filenames as text',
 })
 
 
-test('security informational invocations keep the preflight scope they had before C135', () => {
+test('security informational invocations keep the preflight scope they had', () => {
   for (const mode of ['ask', 'auto'] as const) {
     for (const command of ['security', 'security --help', '/usr/bin/security -h', 'sudo security --help', 'env security --help', '/tmp/security inspect']) {
       assert.equal(closedToShell(command, mode), false, `${mode}: ${command}`)

@@ -9,7 +9,7 @@ import { say } from '../i18n/index.ts'
 
 /*
  * Proactivity: the work nobody asked for. The design follows DeepSeek's research prototype dsh-superagent
- * (github.com/deepseek-ai/dsh-superagent-prototype, MIT; ideas only, no code was copied: docs/jueces/16):
+ * (github.com/deepseek-ai/dsh-superagent-prototype, MIT; ideas only, no code was copied):
  *
  *  - Work nobody asked for needs a rule the person keeps (DEFAULT_RULES until she edits them). Reflection names
  *    the rule a follow-up matches; without one, nothing is proposed.

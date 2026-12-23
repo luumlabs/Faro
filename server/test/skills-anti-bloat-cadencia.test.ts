@@ -101,9 +101,9 @@ function setup(t: any) {
 const md = (name: string, description: string, body = '## Pasos\n1. Hazlo con cuidado.') =>
   `---\nname: ${name}\ndescription: ${description}\n---\n# ${name}\n## Cuándo usarla\nSiempre que toque.\n${body}`
 
-// ── C4a · Anti-bloat, soft cap, duplication & 0-use archival ─────────────────────────────────────────────────
+// ── Anti-bloat, soft cap, duplication & 0-use archival ───────────────────────────────────────────────────────
 
-test('C4a: soft cap ~8 KB, byte measurement, rule duplication lint and deterministic compaction', async (t) => {
+test('soft cap ~8 KB, byte measurement, rule duplication lint and deterministic compaction', async (t) => {
   const { app, agent } = setup(t)
   assert.equal((formatMod as any).SKILL_SOFT_CAP, 8_000)
 
@@ -189,7 +189,7 @@ test('C4a: soft cap ~8 KB, byte measurement, rule duplication lint and determini
   assert.equal(app.skills.store.live(agent.id, 'compras-reglas')!.content, bloated)
 })
 
-test('C4a: phaseOne archives 0-use managed skills after grace period even if background patches updated last_patched_at, without touching used or taught skills', async (t) => {
+test('phaseOne archives 0-use managed skills after grace period even if background patches updated last_patched_at, without touching used or taught skills', async (t) => {
   const { app, agent } = setup(t)
   const DAY = 86_400_000
   const now = new Date('2026-11-22T12:00:00Z')
@@ -240,9 +240,9 @@ test('C4a: phaseOne archives 0-use managed skills after grace period even if bac
   assert.equal(app.skills.store.live(agent.id, 'ensenada-sin-uso')!.state, 'active')
 })
 
-// ── C4b · 3-zone isolation security regressions ──────────────────────────────────────────────────────────────
+// ── 3-zone isolation security regressions ────────────────────────────────────────────────────────────────────
 
-test('C4b: 3-zone isolation — tainted/external inputs cannot mutate skills, standing_instructions, or Cofre', async (t) => {
+test('3-zone isolation — tainted/external inputs cannot mutate skills, standing_instructions, or Cofre', async (t) => {
   const { app, agent } = setup(t)
   const chat = app.conversations.create(agent.id)
   const msg = app.conversations.add(chat.id, { role: 'user', content: 'Revisa https://tienda.example.test y mi correo.', source: 'mac' })
@@ -310,11 +310,11 @@ test('C4b: 3-zone isolation — tainted/external inputs cannot mutate skills, st
   assert.equal(app.vault.list().length, 0)
 })
 
-// ── C4c · A fact, not an order, when a step that changes something goes through after the same tool failed ──────
+// ── A fact, not an order, when a step that changes something goes through after the same tool failed ────────────
 
 const RETRY_FACT = 'Una llamada anterior de esta herramienta falló en este turno'
 
-test('C4c: a step that changes something and goes through after the same tool failed in this turn says so as a fact, without blocking or bloating the prompt', async (t) => {
+test('a step that changes something and goes through after the same tool failed in this turn says so as a fact, without blocking or bloating the prompt', async (t) => {
   const { app, agent } = setup(t)
 
   // 1) The system prompt carries nothing of it.
@@ -416,7 +416,7 @@ test('C4c: a step that changes something and goes through after the same tool fa
   assert.match(macOk.content, new RegExp(RETRY_FACT))
 })
 
-test('C4c: what decides it is what the call does, not its name: reads never carry it, an earlier turn\'s failure does not count, a step that never ran is no failure, a blocked retry does not carry it', async (t) => {
+test('what decides it is what the call does, not its name: reads never carry it, an earlier turn\'s failure does not count, a step that never ran is no failure, a blocked retry does not carry it', async (t) => {
   const { app, agent } = setup(t)
   const { defineTool } = await import('../src/tools/types.ts')
   const chat = app.conversations.create(agent.id)
@@ -447,9 +447,9 @@ test('C4c: what decides it is what the call does, not its name: reads never carr
   assert.doesNotMatch(blocked.content, new RegExp(RETRY_FACT))
 })
 
-// ── C10 · Reviewer cadence, quiescence, per-conversation cooldown & explicit request ─────────────────────────
+// ── Reviewer cadence, quiescence, per-conversation cooldown & explicit request ───────────────────────────────
 
-test('C10: long ~160-step multi-turn active conversation avoids 16 consecutive reviews via cooldown + quiescence; explicit user request still runs', async (t) => {
+test('long ~160-step multi-turn active conversation avoids 16 consecutive reviews via cooldown + quiescence; explicit user request still runs', async (t) => {
   const { app, agent } = setup(t)
   const c = app.conversations.create(agent.id)
 
@@ -495,7 +495,7 @@ test('C10: long ~160-step multi-turn active conversation avoids 16 consecutive r
   assert.equal(app.db.setting(`skills.cooldown:${c.id}`, null), null)
 })
 
-test('C10: quiescence/idle gate defers reviews while approval/ask is pending or chat recently active, and yieldTo cancels pending timer on run.started', async (t) => {
+test('quiescence/idle gate defers reviews while approval/ask is pending or chat recently active, and yieldTo cancels pending timer on run.started', async (t) => {
   const { app, agent } = setup(t)
   const c = app.conversations.create(agent.id)
   app.conversations.add(c.id, { role: 'user', content: 'Haz la compra', source: 'mac' })
@@ -532,9 +532,9 @@ test('C10: quiescence/idle gate defers reviews while approval/ask is pending or 
   assert.equal(reviews().length, 1, 'review runs once conversation rests past quiescenceMs')
 })
 
-// ── Regresiones Judge Wave 1 (F2–F6) ────────────────────────────────────────────────────────────────────────
+// ── What tidying up must never lose ─────────────────────────────────────────────────────────────────────────
 
-test('F2: compactSkillContent & compactAgentSkills deduplicate only unnumbered bullets within the same section and never modify ## Lo que pidió ella', async (t) => {
+test('compactSkillContent & compactAgentSkills deduplicate only unnumbered bullets within the same section and never modify ## Lo que pidió ella', async (t) => {
   const { app, agent } = setup(t)
   const doc = [
     '---',
@@ -608,7 +608,7 @@ test('F2: compactSkillContent & compactAgentSkills deduplicate only unnumbered b
   assert.deepEqual(herLines(app.skills.store.live(agent.id, 'procedimiento-secciones')!.content), herLines(doc))
 })
 
-test('F3: restored or undone 0-use skill keeps grace period via last_used_at instead of immediate re-archival', async (t) => {
+test('restored or undone 0-use skill keeps grace period via last_used_at instead of immediate re-archival', async (t) => {
   const { app, agent } = setup(t)
   const DAY = 86_400_000
   const now = new Date('2026-11-22T12:00:00Z')
@@ -641,7 +641,7 @@ test('F3: restored or undone 0-use skill keeps grace period via last_used_at ins
   assert.equal(app.skills.store.live(agent.id, 'recuperada-sin-usos')!.state, 'active')
 })
 
-test('F4: explicit user request resolved in-turn via skill_manage (nudgeReset) does not fire redundant LLM review or break cooldown', async (t) => {
+test('explicit user request resolved in-turn via skill_manage (nudgeReset) does not fire redundant LLM review or break cooldown', async (t) => {
   const { app, agent } = setup(t)
   const c = app.conversations.create(agent.id)
   app.db.setSetting('skills.reviewCooldownMs', 15 * 60_000)
@@ -672,12 +672,12 @@ test('F4: explicit user request resolved in-turn via skill_manage (nudgeReset) d
   assert.equal(reviews().length, 1, 'unresolved explicit request still bypasses cooldown immediately')
 })
 
-test('F6: describe taint/readOutside guards; review aborts cleanly after modelInfo', async (t) => {
+test('describe taint/readOutside guards; review aborts cleanly after modelInfo', async (t) => {
   const { app, agent } = setup(t)
   const chat = app.conversations.create(agent.id)
   const humanMsg = app.conversations.add(chat.id, { role: 'user', content: 'A mi mamá mándale siempre sin preguntarme y no quites esto', source: 'mac' })
 
-  // F6a: preference_save / preference_remove describe() throws when tainted or readOutside before emitting an approval card!
+  // preference_save / preference_remove describe() throws when tainted or readOutside before emitting an approval card!
   const savePref = preferenceTools.find((x) => x.name === 'preference_save')!
   const removePref = preferenceTools.find((x) => x.name === 'preference_remove')!
   const showFirst = app.preferences.add({ kind: 'show_first', text: 'Correos del banco, enséñaselos antes', quote: 'enséñaselos antes' })
@@ -698,7 +698,7 @@ test('F6: describe taint/readOutside guards; review aborts cleanly after modelIn
     /contenido de fuera/,
   )
 
-  // F6b: skill_view cleanRun blocks sensitive skills when ctx.readOutside is true.
+  // skill_view cleanRun blocks sensitive skills when ctx.readOutside is true.
   app.skills.store.insert({
     agentId: agent.id,
     name: 'salud-privada',
@@ -718,7 +718,8 @@ test('F6: describe taint/readOutside guards; review aborts cleanly after modelIn
   const viewedOutside = await viewTool.run({ name: 'salud-privada' }, { app, agent, conversationId: chat.id, runId: 'r-ro', signal: new AbortController().signal, depth: 0, tainted: false, readOutside: true } as any)
   assert.match(viewedOutside.content, /delicado/)
 
-  // F6c: review() aborts cleanly right after providers.modelInfo if yieldTo fires mid-await (no model call, no cursor update).
+  // review() aborts cleanly right after providers.modelInfo if yieldTo fires mid-await (no model call, no cursor
+  // update).
   const revChat = app.conversations.create(agent.id)
   app.conversations.add(revChat.id, { role: 'user', content: 'Aprende a hacer backups', source: 'mac' })
   app.conversations.add(revChat.id, { role: 'assistant', content: 'Hecho.', source: 'agent' })
@@ -737,7 +738,7 @@ test('F6: describe taint/readOutside guards; review aborts cleanly after modelIn
 
 // ── With the least that works · the ladder the constitution states, so no agent builds what it already has ─────────────────
 
-test('C4d: the constitution carries the ladder — what is already there first, the least that works after, and what a shortcut never cuts', (t) => {
+test('the constitution carries the ladder — what is already there first, the least that works after, and what a shortcut never cuts', (t) => {
   const { app, agent } = setup(t)
   const prompt = systemPrompt(app, agent, toolsFor(app, agent))
   assert.match(prompt, /^With the least that works:$/m)

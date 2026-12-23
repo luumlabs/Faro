@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Audit of 10 Nov 2026 (docs/auditoria-2026-11-10.md), the «Bajos» at the server's edge:
+ * Small things at the server's edge:
  *  - a request target that is not a URL («GET //») is answered 400, and on an upgrade its socket is closed: nothing
  *    hangs and nothing reaches unhandledRejection / uncaughtException;
  *  - the narrow push token honours and renews the pairing's 90 days;
@@ -280,7 +280,7 @@ test('switching a capability, a plugin or a connection back ON is only the Mac\'
   cleanup()
 })
 
-test('removing a phone is owed to the copies of faro.db: a restore does not trust it again (A099)', async () => {
+test('removing a phone is owed to the copies of faro.db: a restore does not trust it again', async () => {
   const { app, call, phone, cleanup } = await setup()
   const p = await phone()
   assert.equal(app.backups.owes(), false)
@@ -289,7 +289,7 @@ test('removing a phone is owed to the copies of faro.db: a restore does not trus
   cleanup()
 })
 
-test('letting an agent go is owed to the copies of faro.db: a restore does not bring it back (A099)', async () => {
+test('letting an agent go is owed to the copies of faro.db: a restore does not bring it back', async () => {
   const { app, call, cleanup } = await setup()
   app.agents.create({ template: 'main', role: 'main', provider: 'deepseek', model: 'm' } as any)
   const worker = app.agents.create({ template: 'research', provider: 'deepseek', model: 'm' } as any)

@@ -12,8 +12,7 @@ import { challengeMark, knownChallengeMark, verificationProviderHost, verificati
 import { vaultHost } from '../../shared/vault-hosts.ts'
 
 /*
- * A human-verification page is hers alone (docs/navegador-verificacion.md §1 and §2), inside the real AgentBrowser
- * class with Electron stand-ins:
+ * A human-verification page is hers alone, inside the real AgentBrowser class with Electron stand-ins:
  *  - a document whose own response says `cf-mitigated: challenge` is marked when it commits, in any language, and the
  *    mark goes with the next committed page;
  *  - nothing of Faro's runs in it or in a provider's frame: no replaced dialogs, no outline (`data-faro-ref`), no

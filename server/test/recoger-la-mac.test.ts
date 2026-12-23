@@ -259,7 +259,7 @@ test('the run that ends puts the Mac away by itself: the model is neither asked 
   assert.deepEqual(engine.quits()[1], { app: 'test.reloj', wait: 3, tidy: true })
 })
 
-test('an app one conversation started and another then works in is not put away under it (A086)', async () => {
+test('an app one conversation started and another then works in is not put away under it', async () => {
   const { app, agent, engine, ctx, mac, conversationId } = setup()
   const other = app.conversations.create(agent.id)
   const ctx2: any = { ...ctx, conversationId: other.id, runId: 'run_2' }
@@ -274,7 +274,7 @@ test('an app one conversation started and another then works in is not put away 
   assert.deepEqual(engine.quits(), [{ app: 'test.calculadora', wait: 3, tidy: true }])
 })
 
-test('a new turn that starts while the apps are being put away keeps the ones still left (A086)', async () => {
+test('a new turn that starts while the apps are being put away keeps the ones still left', async () => {
   const { app, engine, ctx, mac, conversationId } = setup()
   for (const name of ['Calculadora', 'Pages']) await mac('mac_ui').run({ app: name }, ctx)
   let running = false

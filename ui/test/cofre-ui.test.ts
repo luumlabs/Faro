@@ -20,7 +20,8 @@ interface Call {
 /** What the device and the server are, here: invented rows, and a way to say «the vault changed». */
 const rig = {
   vault: [] as unknown[],
-  agents: [] as { id: string; name: string }[],
+  /** What the browser of the Mac's app holds. */
+  browser: { connected: false, sites: [] as { site: string; signedIn: boolean }[] },
   listeners: [] as ((e: { type: string }) => void)[],
   calls: [] as Call[],
   fail: false,
@@ -28,10 +29,10 @@ const rig = {
 }
 ;(globalThis as unknown as { __cofre: typeof rig }).__cofre = rig
 
-/** The two stand-ins of the page; the device is a Mac window or an iPhone. */
-const stands = (platform: 'web' | 'mobile') => ({
+/** The two stand-ins of the page: the device and its base. */
+const stands = {
   'api/platform.ts': `
-    export const platform = '${platform}'
+    export const platform = 'web'
     export const haptic = async () => {}
     export const openExternal = async () => {}
     export const copyText = async () => true
@@ -42,16 +43,16 @@ const stands = (platform: 'web' | 'mobile') => ({
   `,
   'api/store.ts': `
     const R = () => globalThis.__cofre
-    const S = { connectionEpoch: 0, browser: { connected: false }, settings: {}, conn: 'online', versions: {}, get agents() { return R().agents } }
+    const S = { connectionEpoch: 0, browser: { connected: false }, settings: {}, conn: 'online', versions: {}, agents: [{ id: 'agt_faro', name: 'Faro', role: 'main' }] }
     export const useStore = (pick) => pick(S)
     export const getState = () => S
     export const setState = () => {}
     export const onStateChange = () => () => {}, refreshProviders = async () => {}
     export const api = () => ({
-      get: async (path) => (path === '/api/vault' ? R().vault : path.startsWith('/api/agents/') ? { connected: false, sites: [] } : []),
+      get: async (path) => (path === '/api/vault' ? R().vault : path === '/api/agents/agt_faro/browser' ? R().browser : []),
       on: (cb) => { R().listeners.push(cb); return () => { R().listeners = R().listeners.filter((l) => l !== cb) } },
-      del: async () => ({}),
-      post: async () => ({}),
+      del: async (path) => { R().calls.push({ method: 'DELETE', path }); return {} },
+      post: async (path, body) => { R().calls.push({ method: 'POST', path, body }); return {} },
       signed: async (method, path, body) => {
         R().calls.push({ method, path, body })
         if (R().fail) throw new Error('No se pudo guardar')
@@ -59,11 +60,10 @@ const stands = (platform: 'web' | 'mobile') => ({
       },
     })
   `,
-})
+}
 
 // The screen first, while node has no page (its language stays Spanish); then the page, then react-dom.
-const { Cofre: OnTheMac } = await load<{ Cofre: () => unknown }>('src/ajustes/Cofre.tsx', stands('web'))
-const { Cofre: OnThePhone } = await load<{ Cofre: () => unknown }>('src/ajustes/Cofre.tsx', stands('mobile'))
+const { Cofre } = await load<{ Cofre: () => unknown }>('src/ajustes/Cofre.tsx', stands)
 const dom = installDom()
 withFields(dom)
 const { createRoot } = await import('react-dom/client')
@@ -78,7 +78,7 @@ const row = (id: string, kind: 'login' | 'card', label: string, extra: object = 
   authMethod: 'password',
   brand: kind === 'card' ? 'Visa' : null,
   last4: kind === 'card' ? '4242' : null,
-  agents: [],
+  agents: ['agt_faro'],
   expiresAt: null,
   ...extra,
 })
@@ -89,15 +89,15 @@ const words = (el: FakeElement) => (el.textContent ?? '').replace(/\s+/g, ' ').t
 const buttons = (where: FakeElement) => where.querySelectorAll('button')
 const button = (where: FakeElement, text: string) => buttons(where).find((b) => words(b) === text)
 
-async function open(t: TestContext, screen: () => unknown, vault: unknown[], agents: { id: string; name: string }[] = []) {
+async function open(t: TestContext, vault: unknown[], browser: typeof rig.browser = { connected: false, sites: [] }) {
   rig.vault = vault
-  rig.agents = agents
+  rig.browser = browser
   rig.calls.length = 0
   rig.fail = false
   rig.listeners = []
   const host = dom.document.body.appendChild(dom.document.createElement('div'))
   const root = createRoot(host as unknown as Element)
-  flushSync(() => root.render(createElement(screen as never)))
+  flushSync(() => root.render(createElement(Cofre as never)))
   await settle(60)
   t.after(() => {
     root.unmount()
@@ -114,7 +114,7 @@ const change = async (list: unknown[]) => {
 // ── The filter by kind ────────────────────────────────────────────────────────────────────────────────────────────
 
 test('the kind she chose is dropped when the last one of that kind goes: her other accounts are listed again', async (t) => {
-  const host = await open(t, OnTheMac, [row('a', 'card', 'Visa de prueba'), row('b', 'login', 'Sitio uno'), row('c', 'login', 'Sitio dos')])
+  const host = await open(t, [row('a', 'card', 'Visa de prueba'), row('b', 'login', 'Sitio uno'), row('c', 'login', 'Sitio dos')])
   fire(button(host, text('ajustes.etiquetaTarjeta'))!, 'click')
   await settle()
   assert.match(words(host), /Visa de prueba/, 'only the card is listed under the chosen kind')
@@ -134,7 +134,7 @@ test('the kind she chose is dropped when the last one of that kind goes: her oth
 })
 
 test('the kinds are a group of buttons that say which one is on, and choosing another one moves it', async (t) => {
-  const host = await open(t, OnTheMac, [row('a', 'card', 'Visa de prueba'), row('b', 'login', 'Sitio uno'), row('c', 'login', 'Sitio dos', { authMethod: 'email_code' })])
+  const host = await open(t, [row('a', 'card', 'Visa de prueba'), row('b', 'login', 'Sitio uno'), row('c', 'login', 'Sitio dos', { authMethod: 'email_code' })])
   const group = host.querySelector('.aj-cofre-kinds')!
   assert.equal(group.getAttribute('role'), 'group', 'a row of buttons, not a radio group that would owe its arrow keys')
   assert.equal(group.querySelectorAll('[role="radio"]').length, 0)
@@ -165,7 +165,7 @@ async function editing(host: FakeElement, label: string) {
 const secretField = (form: FakeElement) => form.querySelector('[name="password"]')!
 
 test('a password typed to change one leaves the page when the form is sent, before the answer, and goes only in the signed request', async (t) => {
-  const host = await open(t, OnTheMac, [row('a', 'login', 'Sitio uno'), row('b', 'login', 'Sitio dos')])
+  const host = await open(t, [row('a', 'login', 'Sitio uno'), row('b', 'login', 'Sitio dos')])
   const form = await editing(host, 'Sitio uno')
   const field = secretField(form)
   assert.equal(field.getAttribute('type'), 'password')
@@ -184,7 +184,7 @@ test('a password typed to change one leaves the page when the form is sent, befo
 })
 
 test('cancelling the form, or a save that fails, leaves no secret in the page', async (t) => {
-  const host = await open(t, OnTheMac, [row('a', 'login', 'Sitio uno'), row('b', 'login', 'Sitio dos')])
+  const host = await open(t, [row('a', 'login', 'Sitio uno'), row('b', 'login', 'Sitio dos')])
   let form = await editing(host, 'Sitio uno')
   let field = secretField(form)
   typeInto(field, typed)
@@ -205,24 +205,84 @@ test('cancelling the form, or a save that fails, leaves no secret in the page', 
   assert.doesNotMatch(host.textContent ?? '', new RegExp(typed))
 })
 
-test('on the Mac she says who may use the account; the iPhone never widens it', async (t) => {
-  const agents = [{ id: 'ag1', name: 'Marta' }, { id: 'ag2', name: 'Leo' }]
-  const account = row('a', 'login', 'Sitio uno', { agents: ['ag1'] })
-  const mac = await open(t, OnTheMac, [account, row('b', 'login', 'Sitio dos')], agents)
-  let form = await editing(mac, 'Sitio uno')
-  const chips = form.querySelectorAll('.aj-agent-chip')
-  assert.deepEqual(chips.map(words), ['Marta', 'Leo'])
-  assert.deepEqual(chips.map((c) => c.getAttribute('aria-pressed')), ['true', 'false'])
-  fire(chips[1]!, 'click')
+test('a card that cannot be sent yet says what is wrong and keeps what was typed; once sent, none of it stays', async (t) => {
+  const host = await open(t, [])
+  fire(button(host, text('ajustes.anadirTarjeta'))!, 'click')
   await settle()
+  const form = host.querySelector('form')!
+  const field = (name: string) => form.querySelector(`[name="${name}"]`)!
+  const card = { number: '4242 4242 4242 4242', expiry: '9', cvc: '123', name: 'Ana Prueba' }
+  for (const [name, value] of Object.entries(card)) typeInto(field(name), value)
   fire(form, 'submit')
   await settle()
-  assert.deepEqual(rig.calls[0]!.body.agents, ['ag1', 'ag2'])
+  assert.equal(rig.calls.length, 0, 'nothing is sent')
+  assert.ok(words(host).includes(text('ajustes.fechaNoValida')), 'it says what is wrong')
+  assert.deepEqual(['number', 'cvc', 'name'].map((name) => valueOf(field(name))), [card.number, card.cvc, card.name], 'and only the date has to be typed again')
 
-  const phone = await open(t, OnThePhone, [account, row('b', 'login', 'Sitio dos')], agents)
-  form = await editing(phone, 'Sitio uno')
-  assert.equal(form.querySelectorAll('.aj-agent-chip').length, 0, 'no way to give it to more agents from the phone')
+  typeInto(field('expiry'), '08/31')
+  fire(form, 'submit')
+  assert.deepEqual(['number', 'expiry', 'cvc'].map((name) => valueOf(field(name))), ['', '', ''], 'sent: gone at once')
+  await settle()
+  assert.deepEqual(rig.calls.map((c) => [c.method, c.path, c.body.number, c.body.cvc]), [['POST', '/api/vault/cards', card.number, card.cvc]])
+  assert.equal(host.querySelector('form'), null, 'the form closed')
+})
+
+test('a form left without cancelling takes the secret with it', async (t) => {
+  const host = await open(t, [row('a', 'login', 'Sitio uno'), row('b', 'login', 'Sitio dos')])
+  const field = secretField(await editing(host, 'Sitio uno'))
+  typeInto(field, typed)
+  fire(buttons(host).find((b) => b.getAttribute('aria-expanded') === 'true')!, 'click')
+  await settle()
+  assert.equal(host.querySelector('form'), null, 'its row was closed')
+  assert.equal(valueOf(field), '')
+})
+
+test('an account Faro cannot use says so in its row; changing one says nothing of who uses it', async (t) => {
+  const host = await open(t, [row('a', 'login', 'Sitio uno', { agents: [] }), row('b', 'login', 'Sitio dos')])
+  const says = new RegExp(text('ajustes.nadieLaUsa'))
+  const line = (label: string) => buttons(host).find((b) => b.getAttribute('aria-expanded') !== null && words(b).startsWith(label))!
+  fire(line('Sitio uno'), 'click')
+  await settle(60)
+  assert.match(words(host), says)
+  fire(line('Sitio dos'), 'click')
+  await settle(60)
+  assert.doesNotMatch(words(host), says, 'the one it can use says nothing of it')
+
+  const form = await editing(host, 'Sitio dos')
+  // How it signs in is the only choice of the form: who may use it is not asked, there is one Faro.
+  assert.equal(form.querySelectorAll('[role="group"], [role="radiogroup"]').length, 1)
   fire(form, 'submit')
   await settle()
-  assert.equal(rig.calls[0]!.body.agents, undefined, 'and nothing about who is sent')
+  assert.equal('agents' in rig.calls[0]!.body && rig.calls[0]!.body.agents !== undefined, false)
+})
+
+// ── Where its browser is signed in ────────────────────────────────────────────────────────────────────────────────
+
+test('the sites Faro is signed in to: each one closed by itself, or all at once, and read again when the Mac’s app comes back', async (t) => {
+  const host = await open(t, [])
+  assert.match(words(host), new RegExp(text('ajustes.sesionesSinMac')), 'without the Mac’s app there is nothing to read')
+  assert.equal(button(host, text('ajustes.cerrarTodas')), undefined)
+
+  rig.browser = { connected: true, sites: [{ site: 'renfe.example', signedIn: true }, { site: 'diario.example', signedIn: false }, { site: 'banco.example', signedIn: true }] }
+  flushSync(() => rig.emit('browser.status'))
+  await settle(60)
+  assert.match(words(host), /banco\.example.*renfe\.example/)
+  assert.doesNotMatch(words(host), /diario\.example/, 'a site with no session is not one')
+
+  // Each word asks before it acts.
+  const press = async (label: string) => {
+    fire(button(host, label)!, 'click')
+    await settle(60)
+  }
+  rig.browser = { connected: true, sites: [{ site: 'renfe.example', signedIn: true }] }
+  await press(text('ajustes.cerrarSesion'))
+  assert.equal(rig.calls.length, 0)
+  await press(text('ajustes.siCerrar'))
+  assert.deepEqual(rig.calls, [{ method: 'POST', path: '/api/agents/agt_faro/browser/sign-out', body: { site: 'banco.example' } }])
+  assert.doesNotMatch(words(host), /banco\.example/, 'read again once it is closed')
+
+  rig.calls.length = 0
+  await press(text('ajustes.cerrarTodas'))
+  await press(text('ajustes.siCerrarTodas'))
+  assert.deepEqual(rig.calls, [{ method: 'DELETE', path: '/api/agents/agt_faro/browser' }], 'one browser, emptied once')
 })

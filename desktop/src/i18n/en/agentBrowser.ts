@@ -50,4 +50,6 @@ export default {
   optionOff: 'The page has that option turned off. Options: {options}',
   optionSeveral: 'I chose none, because more than one is like that: {options}. Ask for one by its whole text or its value.',
   navegadorDeFaro: 'Faro’s browser',
+  addressInside: 'Faro: this address is on this Mac or on the local network.',
+  addressUnknown: 'Faro: that name does not exist.',
 }

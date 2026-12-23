@@ -100,7 +100,7 @@ test('vendor.mjs fails when a package the server needs is not installed (an opti
   }
 })
 
-test('vendor.mjs refuses a missing dictation platform package or either native library (C058)', () => {
+test('vendor.mjs refuses a missing dictation platform package or either native library', () => {
   for (const missing of ['', 'sherpa-onnx.node', 'libonnxruntime.dylib']) {
     const w = workspace()
     try {

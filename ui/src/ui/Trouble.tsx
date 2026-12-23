@@ -1,7 +1,7 @@
 import { useLink } from '../api/link.ts'
 import { platform } from '../api/platform.ts'
 import type { HealthPart } from '../api/today.ts'
-import { useAct } from '../ajustes/acts.ts'
+import { useAct } from '../ajustes/doing.ts'
 import { MacGuide } from '../ajustes/Mac.tsx'
 import { healthAct } from '../components/health.ts'
 import { t } from '../i18n/index.ts'

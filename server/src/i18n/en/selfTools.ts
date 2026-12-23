@@ -1,6 +1,6 @@
 export default {
   dondeCodigos: 'Settings › Passwords and cards › “Use the codes you receive”',
-  dondePantallaEncendida: 'Settings › This Mac › “Keep the display always on”',
+  dondePantallaEncendida: 'Settings › This Mac › “Keep your Mac awake” › “Always, with the display on”',
   dondeMacBloqueada: 'Settings › This Mac › “Use the Mac with the screen locked”',
   dondeDictadoEnLaMac: 'Settings › How I work › “Dictation on this Mac” (on your other devices, “Dictation on your Mac”)',
   dondeDictadoEnLaBase: 'Settings › How I work › “Dictation on your base”',

@@ -186,13 +186,13 @@ test('woken in the background, the wait for the private network keeps its limit,
   assert.match(notices, /guard first\(\) else \{ return \}/)
 })
 
-test('the native schedule rings at an instant, not at a wall-clock time that moves with the time zone (A193)', () => {
+test('the native schedule rings at an instant, not at a wall-clock time that moves with the time zone', () => {
   const notices = read('../mobile/ios/App/App/FaroNotices.swift')
   assert.match(notices, /UNTimeIntervalNotificationTrigger\(timeInterval: max\(1, at\.timeIntervalSinceNow\), repeats: false\)/)
   assert.doesNotMatch(notices, /UNCalendarNotificationTrigger/)
 })
 
-test('a private question answered from the notification asks for the phone to be unlocked, natively as in the web view (A081)', () => {
+test('a private question answered from the notification asks for the phone to be unlocked, natively as in the web view', () => {
   const shared = read('../mobile/ios/App/Shared/FaroNoticeShared.swift')
   assert.match(shared, /let privateAsk = ask\.replyPolicy == "choice_only"/)
   assert.match(shared, /prefix\(privateAsk \? 4 : 3\)/)

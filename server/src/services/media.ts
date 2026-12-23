@@ -70,8 +70,8 @@ const TTS_BY_LANG: Record<'es' | 'en', Record<string, { model: string; voice: st
   },
 }
 /**
- * Each language's default voice (06 §6 M11); a voice she chose is never changed. An engine with no line here does
- * not speak that language, and is neither offered nor used in it.
+ * Each language's default voice; a voice she chose is never changed. An engine with no line here does not speak that
+ * language, and is neither offered nor used in it.
  */
 const ttsDefault = () => TTS_BY_LANG[language().lang]
 /**

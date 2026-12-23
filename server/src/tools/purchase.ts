@@ -1,6 +1,6 @@
 import { normalizeDomain, PURCHASE_MAX_DAYS, type Action } from '../gate/policy.ts'
 import { language, say } from '../i18n/index.ts'
-import { defineTool, num, obj, str, ToolError, type ToolContext } from './types.ts'
+import { defineTool, num, obj, str, ToolError } from './types.ts'
 
 /*
  * A purchase authorized ahead: «búscame esto y, si vale hasta 60, cómpralo».
@@ -72,7 +72,7 @@ export function purchaseTerms(a: Args): NonNullable<Action['purchase']> {
   return { what, maxAmountCents, currency, ...(domain ? { domain } : {}), expiresAt: expiry(days) }
 }
 
-function purchaseAction(a: Args, ctx: ToolContext): Action {
+function purchaseAction(a: Args): Action {
   const p = purchaseTerms(a)
   const cap = money(p.maxAmountCents, p.currency)
   return {
@@ -88,7 +88,6 @@ function purchaseAction(a: Args, ctx: ToolContext): Action {
       Sitio: p.domain ? say('browserTools.paymentTrustExact', { domain: p.domain }) : say('browserTools.purchaseAnyStore'),
       Pagos: say('browserTools.purchaseOnce'),
       Caduca: day(p.expiresAt),
-      'Vale para': ctx.agent.name,
     },
     ...(p.domain ? { domain: p.domain, merchant: p.domain } : {}),
     // Hers alone, every time: no mode and no rule can authorize spending on her behalf.
@@ -112,7 +111,7 @@ export const purchaseAuthorize = defineTool<Args>({
     },
     ['what', 'max_amount', 'currency'],
   ),
-  describe: (a, ctx) => purchaseAction(a, ctx),
+  describe: purchaseAction,
   async run(_a, ctx) {
     const p = ctx.action?.purchase
     // Her yes to this very card: of this chat and this agent, with the strong proof money always takes.

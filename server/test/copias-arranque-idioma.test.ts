@@ -13,7 +13,7 @@ function fixture(t: { after: (fn: () => Promise<void>) => void }, options: { hos
   t.after(async () => { if (app.db.raw.isOpen) await app.stop(); setLanguage('es'); rmSync(dir, { recursive: true, force: true }) })
   return app
 }
-test('C053: failed queue recovery arms no heartbeat and leaves no connector and no open database', async t => {
+test('failed queue recovery arms no heartbeat and leaves no connector and no open database', async t => {
   const app = fixture(t)
   let closed = false, ticks = 0
   app.mcp.closeAll = async () => { closed = true }
@@ -22,7 +22,7 @@ test('C053: failed queue recovery arms no heartbeat and leaves no connector and 
   await assert.rejects(app.start(), /synthetic full disk/)
   assert.equal(closed, true); assert.equal(ticks, 0); assert.equal(app.db.raw.isOpen, false)
 })
-test('C128: full disk and write errors reach the live notification in English', async t => {
+test('full disk and write errors reach the live notification in English', async t => {
   const app = fixture(t), seen: any[] = []
   setLanguage('en')
   const off = bus.subscribe(e => { if (e.type === 'notification') seen.push(e.notification) })
@@ -79,7 +79,7 @@ test('the first hello on a Faro Server base lives on the base and offers only wh
   }
 })
 
-test('C128: first greetings use the current language with and without a name, including a specialist', async t => {
+test('first greetings use the current language with and without a name, including a specialist', async t => {
   const app = fixture(t)
   setLanguage('en')
   for (const [i, name] of ['', 'Ada'].entries()) {
@@ -95,7 +95,7 @@ test('C128: first greetings use the current language with and without a name, in
 })
 
 
-test('C053: a fatal start failure exits the server with failure rather than leaving an unready listener alive', async t => {
+test('a fatal start failure exits the server with failure rather than leaving an unready listener alive', async t => {
   const { execFile } = await import('node:child_process')
   const dir = mkdtempSync(join(tmpdir(), 'faro-main-failure-'))
   t.after(async () => { rmSync(dir, { recursive: true, force: true }) })

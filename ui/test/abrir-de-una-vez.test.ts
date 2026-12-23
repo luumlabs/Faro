@@ -106,7 +106,7 @@ test('Ajustes opened again starts whole from what each list said last, and the r
   h.fresh()
   assert.equal(h.render(draw).health.data, undefined)
 
-  for (const path of ['/api/vault', '/api/vault/uses?item=SYNTHETIC&limit=20', '/api/ledger', '/api/ledger?since=1', '/api/pair/used']) assert.equal(keepsLast(path), false, path)
+  for (const path of ['/api/vault', '/api/vault/uses?item=SYNTHETIC&limit=20', '/api/ledger', '/api/ledger?since=1', '/api/pair/used', '/api/agents/agt_1/browser']) assert.equal(keepsLast(path), false, path)
   for (const path of ['/api/health/parts', '/api/mac/access', '/api/devices', '/api/vaulted', '/api/providers/local/catalog']) assert.equal(keepsLast(path), true, path)
 })
 
@@ -136,7 +136,7 @@ test('the first opening of Ajustes comes out whole too: what adds rows to its li
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
   assert.match(app, /import\('\.\/views\/Ajustes\.tsx'\)\.then\(\(m\) => \(m\.readAjustesAhead\(\), m\.Ajustes\)\)/)
   const sheet = readFileSync(new URL('../src/views/Ajustes.tsx', import.meta.url), 'utf8')
-  assert.match(sheet, /readAhead\('\/api\/health\/parts'\)\s*\n\s*if \(platform !== 'desktop'\) readAhead\('\/api\/mac\/access'\)/)
-  assert.match(sheet, /useLoad<\{ failing\?: HealthPart\[\] \}>\('\/api\/health\/parts'\)/)
+  assert.match(sheet, /readAhead\('\/api\/health\/parts'\)\s*\n\s*if \(platform !== 'desktop'\) for \(const path of \['\/api\/mac\/access', '\/api\/mac\/update'\]\) readAhead\(path\)/)
+  assert.match(sheet, /useLoad<\{ failing\?: HealthPart\[\] \}>\('\/api\/health\/parts', MENDS\)/)
   assert.match(readFileSync(new URL('../src/ajustes/Mac.tsx', import.meta.url), 'utf8'), /useLoad<RemoteMacAccess>\(platform === 'desktop' \? null : '\/api\/mac\/access'/)
 })

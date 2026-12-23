@@ -49,7 +49,7 @@ test('una pasada fallida deja la comprobación en espera de otro intento y solo 
 })
 
 /*
- * B029: a check that follows a source is looked at early by its change; a pass that then fails, is paused or is cut by a
+ * A check that follows a source is looked at early by its change; a pass that then fails, is paused or is cut by a
  * restart is due again soon, not at its far-off planned time. One that comes back starts itself; of one that does not,
  * one more look starts, and the planned one waits for its hour.
  */
@@ -77,7 +77,7 @@ async function sourceCheck(more: Record<string, unknown>) {
   return { app, queued, row, settle, t0, at, planned: planned.check.dueAt }
 }
 
-for (const [kind, more] of KINDS) test(`B029: a ${kind} source check whose early pass fails is due again at its retry time, and runs then`, async () => {
+for (const [kind, more] of KINDS) test(`a ${kind} source check whose early pass fails is due again at its retry time, and runs then`, async () => {
   const { app, queued, row, settle, t0, at, planned } = await sourceCheck(more)
   assert.equal(V.runChecksForSource(app, 'calendar', 'faro:evt1', 2, at), 1)
   await settle()
@@ -91,7 +91,7 @@ for (const [kind, more] of KINDS) test(`B029: a ${kind} source check whose early
   await app.stop().catch(() => undefined)
 })
 
-for (const [kind, more] of KINDS) test(`B029: a ${kind} source check whose pass a pause kept from starting, or a restart cut, is due again at once`, async t => {
+for (const [kind, more] of KINDS) test(`a ${kind} source check whose pass a pause kept from starting, or a restart cut, is due again at once`, async t => {
   // The skip callback and the scheduler must read the same clock, including on a busy runner.
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 12, 12) })
   const { app, queued, row, settle, t0, at, planned } = await sourceCheck(more)
