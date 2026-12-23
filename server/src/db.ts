@@ -1427,7 +1427,7 @@ export const MIGRATIONS: string[] = [
    UPDATE agents SET tools = (SELECT json_group_array(value) FROM json_each(agents.tools) WHERE value != 'agents')
      WHERE EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(agents.tools) THEN agents.tools ELSE '[]' END) WHERE value = 'agents');
    DELETE FROM rules WHERE category = 'agents';
-   DELETE FROM settings WHERE (key GLOB 'upgrade.*' AND key != 'upgrade.financeFarewell') OR key IN ('memory.organization.v1', 'memory.observationsCanonicalized', 'skills.upgrade');
+   DELETE FROM settings WHERE (key GLOB 'upgrade.*' AND key != 'upgrade.financeFarewell') OR key IN ('memory.organization.v1', 'memory.observationsCanonicalized', 'skills.upgrade') OR key GLOB 'conversations.mainMade.*';
    CREATE TABLE IF NOT EXISTS standing_instructions (
      id TEXT PRIMARY KEY,
      kind TEXT NOT NULL,

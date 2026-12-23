@@ -364,8 +364,6 @@ export const ERASED_SETTING_PREFIXES = [
   // Finanzas, retired on 1 Dec 2026: her banks, her movements, the review of them and Faro's own Actual Budget. The
   // farewell deletes every one of them at the first start (services/finance-farewell.ts); «Borrar todo» would too.
   'banking.', 'finance.', 'actual.',
-  // Whether an agent's «Faro» was made yet (agents/conversations.ts ensureMain): after «Borrar todo» it starts as new.
-  'conversations.mainMade.',
 ]
 
 /**

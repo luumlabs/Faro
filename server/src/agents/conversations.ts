@@ -331,8 +331,6 @@ function withoutSecret(v: unknown, value: string, mask: string): unknown {
 export const publicPage = (messages: Message[]) => messages.map((m) => (m.hidden ? publicMark(m) : publicMessage(m)))
 
 const MAIN_TITLE = 'Faro'
-/** Per agent, once its «Faro» was made or adopted: from then on a missing one comes back blank (ensureMain). */
-const MAIN_MADE = 'conversations.mainMade.'
 
 /** A message as it will be stored, with the secrets hidden from its conversation replaced by their masks. */
 function hiding<M extends { content: string; reasoning?: string; context?: string; toolCalls?: unknown; meta?: unknown }>(m: M, hid: { value: string; mask: string }[]): M {
@@ -460,19 +458,15 @@ export class ConversationService {
 
   /**
    * Faro's own conversation, made if it is not there yet: the one it opens on, first in her list, where what it says
-   * unprompted goes. A Faro that never had one goes on in its latest chat, once. Any other gets a blank one: a «Faro»
-   * she deleted comes back as a blank page and never takes over another conversation of hers. Returns its id.
+   * unprompted goes. One she deleted comes back as a blank page and never takes over another conversation of hers.
+   * Returns its id.
    */
   ensureMain(agentId: string): string {
     const existing = this.mainId(agentId)
     if (existing) return existing
     if (this.db.get<{ role: string }>('SELECT role FROM agents WHERE id = ?', agentId)?.role !== 'main') throw new Error('only the main agent has a conversation of its own')
     return this.db.tx(() => {
-      const latest = this.db.setting(`${MAIN_MADE}${agentId}`, false) ? undefined : this.db.get<{ id: string }>(
-        "SELECT id FROM conversations WHERE agent_id = ? AND kind = 'chat' AND incognito = 0 ORDER BY updated_at DESC, id LIMIT 1", agentId)
-      const own = latest?.id ?? this.create(agentId, 'chat', MAIN_TITLE).id
-      this.db.setSetting(`${MAIN_MADE}${agentId}`, true)
-      this.db.run('UPDATE conversations SET is_main = 0 WHERE agent_id = ? AND is_main = 1', agentId)
+      const own = this.create(agentId, 'chat', MAIN_TITLE).id
       this.db.run('UPDATE conversations SET is_main = 1 WHERE id = ?', own)
       return own
     })

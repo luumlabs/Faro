@@ -54,7 +54,7 @@ function door() {
 const turns = () => R.calls.filter((r) => r.cacheKey.startsWith('agent:'))
 const said = (req: ChatRequest) => req.messages.map((m) => m.content).join('\n')
 
-async function boot(opts: { seed?: boolean } = {}) {
+async function boot() {
   const dir = mkdtempSync(join(tmpdir(), 'faro-conversaciones-'))
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.reflectDelayMs', 3_600_000)
@@ -63,7 +63,7 @@ async function boot(opts: { seed?: boolean } = {}) {
   const main = app.agents.main() ?? app.agents.create({ template: 'main', role: 'main', provider: 'fake-conversaciones', model: 'm', reasoning: 'off' } as any)
   app.agents.update(main.id, { provider: 'fake-conversaciones', model: 'm', reasoning: 'off' } as any)
   app.db.setSetting('memory.model', { provider: 'fake-conversaciones', model: 'm' })
-  if (opts.seed !== false) app.seed()
+  app.seed()
   const auth = new Auth(app.db, { admin: ADMIN, strong: 's'.repeat(32), bridge: 'b'.repeat(32), proxy: 'k'.repeat(43) })
   const handle = createApi(app, auth, { get: () => null, set() {} })
   const server = createServer((req, res) => void handle(req, res))
@@ -154,19 +154,15 @@ test('what Faro said and she has not seen is marked in her list, until she has i
   } finally { await h.cleanup() }
 })
 
-test('a Faro from before goes on in its latest chat; once it had one, a deleted «Faro» comes back as a blank page', async () => {
-  const h = await boot({ seed: false })
+test('a «Faro» she deletes comes back as a blank page, never another conversation of hers', async () => {
+  const h = await boot()
   try {
-    const older = h.app.conversations.create(h.main, 'chat', 'Viaje').id
-    h.app.conversations.add(older, { role: 'user', source: 'mac', content: 'Quiero ir a Kioto' })
-    await sleep(5)
-    const latest = h.app.conversations.create(h.main, 'chat', '').id
-    h.app.conversations.add(latest, { role: 'user', source: 'mac', content: '¿Qué tiempo hace?' })
-    assert.equal(h.app.conversations.ensureMain(h.main), latest)
-    assert.equal(h.app.conversations.messages(latest).length, 1, 'her latest chat goes on as it was')
-    assert.equal((await h.call('DELETE', `/api/conversations/${latest}`)).status, 200)
+    const faro = h.app.conversations.ensureMain(h.main)
+    const trip = h.app.conversations.create(h.main, 'chat', 'Viaje').id
+    h.app.conversations.add(trip, { role: 'user', source: 'mac', content: 'Quiero ir a Kioto' })
+    assert.equal((await h.call('DELETE', `/api/conversations/${faro}`)).status, 200)
     const blank = h.app.conversations.ensureMain(h.main)
-    assert.ok(blank !== latest && blank !== older)
+    assert.ok(blank !== faro && blank !== trip)
     assert.equal(h.app.conversations.get(blank).title, 'Faro')
     assert.equal(h.app.conversations.messages(blank).length, 0)
   } finally { await h.cleanup() }
@@ -465,7 +461,7 @@ test('a base from the time of the tree keeps her conversations and which one is 
       .run(JSON.stringify({ type: 'once', at: TS }), TS, TS)
   })
   assert.deepEqual(old.all('SELECT id, title, is_main FROM conversations ORDER BY id').map((r) => ({ ...r })), [{ id: 'garden', title: 'Huerto', is_main: 0 }, { id: 'main', title: 'Faro', is_main: 1 }])
-  assert.equal(old.setting('conversations.mainMade.a', false), true)
+  assert.deepEqual(old.all("SELECT key FROM settings WHERE key LIKE 'conversations.%'"), [])
   assert.equal(old.setting('tree.openBranch', null), null)
   assert.equal(old.get<{ id: string }>("SELECT id FROM tasks WHERE id = 'job'")?.id, 'job')
 })
