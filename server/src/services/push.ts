@@ -404,7 +404,9 @@ export function approvalLockText(a: Pick<Approval, 'category' | 'tier' | 'action
   const amount = money(a.action?.amountCents, a.action?.currency)
   const site = where ? say('push.atSite', { where }) : ''
   const what: Record<string, string> = {
-    payments: say('push.pay', { amount: amount ? ` ${amount}` : '', where: site }),
+    // What is asked for ahead has no figure: her yes is to buying, or to paying there, without another question.
+    payments: a.tool === 'purchase_authorize' ? say('push.buyAhead', { where: site }) : a.tool === 'payment_trust' ? say('push.payAhead', { where: site })
+      : say('push.pay', { amount: amount ? ` ${amount}` : '', where: site }),
     credentials: say('push.password', { where: site }),
     browser_submit: say('push.submit', { where: site }),
     browser: say('push.browser', { where: site }),

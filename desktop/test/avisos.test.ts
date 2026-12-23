@@ -50,6 +50,10 @@ test('what it says: the lock-screen preview; a question gets its options, «Más
   const a = approvalContent({ id: 'apr_1', agentId: 'agt_1', category: 'payments', tier: 3, action: { merchant: 'tienda.es', amountCents: 4000, currency: 'EUR' } }, 'Faro', 'Touch ID')
   assert.equal(a.title, 'Faro necesita tu permiso')
   assert.match(a.body, /^Pagar 40,00\s€ en tienda\.es · con Touch ID$/)
+  // A yes given ahead has no figure: it says what is said yes to.
+  const ahead = (tool: string, action = {}) => approvalContent({ id: 'apr_2', agentId: 'agt_1', category: 'payments', tool, tier: 3, action }, 'Faro', 'Touch ID').body
+  assert.equal(ahead('purchase_authorize'), 'Comprar algo por ti · con Touch ID')
+  assert.equal(ahead('payment_trust', { domain: 'tienda.es' }), 'Pagar en tienda.es sin volver a preguntarte · con Touch ID')
 })
 
 test('private native notices have only current choices and never remap an old button index', () => {

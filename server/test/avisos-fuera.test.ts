@@ -224,6 +224,10 @@ test('approvals: what and how much on the lock screen, never the request text; g
   assert.match(got[0].body, /^Pagar 40,00\s€ en tienda\.es · con Face ID$/)
   assert.equal(JSON.stringify(got).includes('123456'), false)
   assert.deepEqual(approvalLockText({ category: 'shell', tier: 2, action: { tool: 'x', category: 'shell', tier: 2, title: 'rm -rf', details: {} } } as any, 'Faro'), { title: 'Faro necesita tu permiso', body: 'Ejecutar un comando en tu Mac' })
+  // A yes given ahead has no figure: it says what is said yes to.
+  const ahead = (tool: string, action = {}) => approvalLockText({ category: 'payments', tier: 3, tool, action } as any, 'Faro').body
+  assert.equal(ahead('purchase_authorize'), 'Comprar algo por ti · con Face ID')
+  assert.equal(ahead('payment_trust', { domain: 'tienda.es' }), 'Pagar en tienda.es sin volver a preguntarte · con Face ID')
   app.approvals.decide(approval.id, 'deny', 'desktop' as any)
   assert.deepEqual((await call('POST', '/api/push/fetch', { token: reg.json.fetchToken, headers: viaTsnet(), body: {} })).json.clear, [`apr:${approval.id}`])
   cleanup()

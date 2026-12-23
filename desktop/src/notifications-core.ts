@@ -142,14 +142,17 @@ function money(cents?: number, currency?: string): string {
 
 /** An approval outside the app: what and how much, where; never the request's own words (they can carry a code). */
 export function approvalContent(a: ApprovalLike, agentName: string, proof: string): Content {
-  const where = clip(a.action?.merchant || a.action?.domain, 40)
+  const place = clip(a.action?.merchant || a.action?.domain, 40)
+  const where = place ? tx('noticesCore.enWhere', { where: place }) : ''
   const app = clip(a.action?.app, 30)
   const amount = money(a.action?.amountCents, a.action?.currency)
   const what: Record<string, string> = {
-    payments: tx('noticesCore.pagarVV2', { v: amount ? ` ${amount}` : '', v2: where ? tx('noticesCore.enWhere', { where }) : '' }),
-    credentials: tx('noticesCore.usarTuContrasenaV', { v: where ? tx('noticesCore.enWhere', { where }) : '' }),
-    browser_submit: tx('noticesCore.enviarUnFormularioV', { v: where ? tx('noticesCore.enWhere', { where }) : '' }),
-    browser: tx('noticesCore.usarElNavegadorV', { v: where ? tx('noticesCore.enWhere', { where }) : '' }),
+    // What is asked for ahead has no figure: her yes is to buying, or to paying there, without another question.
+    payments: a.tool === 'purchase_authorize' ? tx('noticesCore.comprarPorTi', { where }) : a.tool === 'payment_trust' ? tx('noticesCore.pagarSinPreguntarte', { where })
+      : tx('noticesCore.pagarVV2', { v: amount ? ` ${amount}` : '', v2: where }),
+    credentials: tx('noticesCore.usarTuContrasenaV', { v: where }),
+    browser_submit: tx('noticesCore.enviarUnFormularioV', { v: where }),
+    browser: tx('noticesCore.usarElNavegadorV', { v: where }),
     messages: tx('noticesCore.enviarUnMensajePorTi'),
     shell: a.tool === 'shell_stop' ? tx('noticesCore.detenerUnComandoDeTuMac') : a.tool === 'shell_processes' ? tx('noticesCore.verLosComandosQueDejaste') : tx('noticesCore.ejecutarUnComandoEnTuMac'),
     mac_sensitive: app ? tx('noticesCore.usarAppEnTuMac', { app }) : tx('noticesCore.usarTuMac'),

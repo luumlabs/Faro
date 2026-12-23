@@ -14,6 +14,8 @@ export default {
   enSitio: 'at {where}',
   conPrueba: 'with {proof}',
   pagar: 'Pay{amount}{where}',
+  comprarPorTi: 'Buy something for you{where}',
+  pagarSinPreguntarte: 'Pay{where} without asking you again',
   usarTuContrasena: 'Use your password{where}',
   enviarUnFormulario: 'Submit a form{where}',
   usarElNavegador: 'Use the browser{where}',

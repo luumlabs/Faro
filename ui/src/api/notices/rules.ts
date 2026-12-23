@@ -354,6 +354,9 @@ export function approvalWords(a: Pick<Approval, 'category' | 'tier' | 'action'> 
   const what = (() => {
     switch (a.category) {
       case 'payments':
+        // What is asked for ahead has no figure: her yes is to buying, or to paying there, without another question.
+        if (a.tool === 'purchase_authorize') return t('avisos.comprarPorTi', { where })
+        if (a.tool === 'payment_trust') return t('avisos.pagarSinPreguntarte', { where })
         return t('avisos.pagar', { amount: amount ? ` ${amount}` : '', where })
       case 'credentials':
         return t('avisos.usarTuContrasena', { where })

@@ -258,6 +258,9 @@ test("a permission outside its card says what, how much and where; never the req
   assert.match(words.body, /^Pagar 12,50\s€ en Renfe · con Touch ID$/)
   // Where this device cannot confirm it (the Linux window: a paired phone does), no proof is named.
   assert.match(approvalWords(pay, 'Faro', '').body, /^Pagar 12,50\s€ en Renfe$/)
+  // A yes given ahead has no figure: it says what is said yes to.
+  assert.equal(approvalWords({ category: 'payments', tier: 3, tool: 'purchase_authorize', action: {} }, 'Faro', 'Touch ID').body, 'Comprar algo por ti · con Touch ID')
+  assert.equal(approvalWords({ category: 'payments', tier: 3, tool: 'payment_trust', action: { domain: 'tienda.example' } }, 'Faro', '').body, 'Pagar en tienda.example sin volver a preguntarte')
   assert.equal(approvalWords({ category: 'shell', tier: 2, action: {} }, 'Lía', 'Face ID').body, 'Ejecutar un comando en tu Mac')
   assert.equal(approvalWords({ category: 'mac', tier: 1, action: { app: 'Notas' } }, 'Faro', '').body, 'Usar Notas en tu Mac')
   assert.equal(approvalWords({ category: 'mac', tier: 1, action: {} }, 'Faro', '', 'app').body, 'Usar tu Mac')
