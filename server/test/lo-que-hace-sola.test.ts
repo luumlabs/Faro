@@ -148,3 +148,21 @@ test('what it keeps an eye on by itself, the newest found first; what is of no i
   tellNotebook(f.app, flights.id, { status: 'no' })
   assert.deepEqual(ownView(f.app)!.watched.map((w) => w.title), ['Exposición de Sorolla'])
 })
+
+test('what it told her it would look at is said, with where it told her; what it planned by itself, or is about one thing in hand, is not', async (t) => {
+  const f = await faro(t)
+  inHand(f, 'Hotel de Lisboa')
+  const chat = f.chat('Conciertos', ['Avísame cuando salgan las entradas del Liceu', 'Lo miro esta tarde.'])
+  let hours = 0
+  const plan = (reason: string, what: string, over: Partial<Parameters<typeof planCheck>[1]> = {}) =>
+    planCheck(f.app, { agentId: f.agent.id, conversationId: chat, when: new Date(Date.now() + ++hours * HOUR).toISOString(), reason, what, private: false, ...over }).check
+  const tickets = plan('Entradas para el Liceu', 'Mirar si han salido')
+  plan('El precio del horno', 'Mirar si ha bajado', { private: true })
+  const hotel = plan('El hotel de Lisboa', 'Mirar si el hotel de Lisboa tiene sitio')
+  f.app.db.run('UPDATE checks SET bank = 2 WHERE id = ?', plan('El recibo del seguro', 'Mirar si se ha cobrado').id)
+  assert.deepEqual(ownView(f.app)!.promised, [{ id: tickets.id, title: 'Entradas para el Liceu', what: 'Mirar si han salido', dueAt: tickets.dueAt, repeat: null, conversationId: chat, agentId: f.agent.id }])
+  assert.deepEqual(notebook(f.app, f.app.matters.all(f.agent.id)[0]!.id).planned.map((p) => p.id), [hotel.id])
+  // Its conversation gone, the promise stands and leads nowhere.
+  f.app.db.run('UPDATE checks SET conversation_id = NULL WHERE id = ?', tickets.id)
+  assert.equal(ownView(f.app)!.promised[0]!.conversationId, undefined)
+})

@@ -5,6 +5,7 @@ import {
   reviewLine,
   brief,
   grantedRows,
+  lookWords,
   preferenceKind,
   removal,
   scheduleWords,
@@ -93,6 +94,11 @@ test('what it noted down to look at again: when and what', () => {
   assert.match(watched(false).detail, /Si cambia el lugar\. Una vez\./)
   assert.match(watched(true).detail, /Si cambia el lugar\. Cada vez\./)
   assert.equal(removal(watched(true)), '/api/checks/chk_1')
+  // The same in few words, for a list where each has a line of its own (views/Bitacora.tsx).
+  assert.deepEqual(
+    [check(), check({ dueAt: new Date(2026, 10, 10, 8, 0).toISOString() }), check({ repeat: { everyMinutes: 1440 } }), check({ source: { kind: 'calendar', changesOnly: true, condition: 'time' } })].map((c) => lookWords(c, NOW)),
+    [`Mañana a las ${at(0)}`, 'En cuanto pueda', 'Cada día', 'Si cambia la hora'],
+  )
 })
 
 test('the schedules come before the looks, and an empty list adds nothing', () => {

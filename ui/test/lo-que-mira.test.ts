@@ -171,12 +171,13 @@ test('the last it found out is with each thing in hand, with its light until she
   const host = await draw(t, createElement('div', null,
     createElement(Own, { line: ownLine(WORK, undefined, NOW), onOpen }),
     createElement(Hands, { list: [{ ...HAND, folder: FOLDER }, read, { ...HAND, id: 'mat_3' }], now: NOW, onOpen }),
-    createElement(Watched, { asked: [{ id: 'tsk_1', title: 'Entradas del concierto', when: 'cada 30 min', open: () => opened.push('tsk_1') }], list: [{ ...FOLDER, id: 'fol_w', kind: 'watch', title: 'Vuelos a Lisboa', why: 'Quieres ir en carnaval', resting: true, note: undefined }], now: NOW, onOpen }),
+    createElement(Watched, { asked: [{ id: 'tsk_1', title: 'Entradas del concierto', when: 'cada 30 min', open: () => opened.push('tsk_1') }, { id: 'chk_1', title: 'El precio del horno', when: 'Mañana a las 9:00' }], list: [{ ...FOLDER, id: 'fol_w', kind: 'watch', title: 'Vuelos a Lisboa', why: 'Quieres ir en carnaval', resting: true, note: undefined }], now: NOW, onOpen }),
   ))
   const notes = host.querySelectorAll('.last-note')
   assert.deepEqual(notes.map((n) => [n.textContent, n.getAttribute('data-fresh') !== null]), [[`${ago(at(23, 11), NOW)} · El Memmo tiene sitio a 182 €.`, true], [`${ago(at(23, 9), NOW)} · Sin novedad.`, false]])
   for (const line of host.querySelectorAll('button.bt-run-line, button.bt-hand-line')) flushSync(() => void line.dispatchEvent(new FakeEvent('click', { bubbles: true })))
   assert.deepEqual(opened, ['fol_1', 'mat_1', 'mat_2', 'mat_3', 'tsk_1', 'fol_w'])
+  assert.deepEqual(host.querySelectorAll('div.bt-hand-line').map((row) => row.textContent), ['El precio del hornoMañana a las 9:00'])
   assert.deepEqual(host.querySelectorAll('[data-resting]').map((li) => li.querySelector('.bt-run-step')!.textContent), ['Quieres ir en carnaval'])
 })
 

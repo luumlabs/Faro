@@ -143,6 +143,9 @@ export interface Check {
   improductive: boolean
   /** It comes back by itself every so many minutes, until the agent or she removes it. */
   repeat: { everyMinutes: number } | null
+  /** Where it was planned, and her bank data it carries. */
+  conversationId: string | null
+  bank: number
 }
 
 interface CheckRow {
@@ -300,6 +303,8 @@ function toCheck(r: CheckRow, names: Map<string, string>, at = new Date()): Chec
     asked: Number(r.asked ?? 0),
     improductive: Number(r.notified ?? 0) + Number(r.asked ?? 0) === 0 && Number(r.looks ?? 0) >= UNPRODUCTIVE_RUNS,
     repeat: ((rep) => (rep ? { everyMinutes: rep.every } : null))(parseRepeat(r.repeat)),
+    conversationId: r.conversation_id,
+    bank: Number(r.bank) || 0,
   }
 }
 

@@ -108,7 +108,7 @@ function bitacora(today: unknown, store: Record<string, unknown>, nowMs = Date.p
     '../api/asks.ts': { pendingNow: () => true },
     '../api/link.ts': { useLink: () => o.link ?? 'live', cutOff },
     '../api/notifications.ts': { openTarget: (target: { conversationId: string }) => opened.push(target.conversationId), useTold: () => [{ id: 'ntf_1', at: '', title: 'x' }] },
-    '../ajustes/concedido.ts': { scheduleWords: (s: { minutes: number }) => `Every ${s.minutes} min` },
+    '../ajustes/concedido.ts': { scheduleWords: (s: { minutes: number }) => `Every ${s.minutes} min`, lookWords: (c: { dueAt: string }) => `At ${c.dueAt}`, brief: (s: string) => s },
     '../api/store.ts': { useStore: (f: any) => f(store) },
     '../api/today.ts': { ...load('api/today.ts', {}),
       useComing: (open: boolean) => ({ coming: open ? (o.coming ?? null) : null, failed: false }),
@@ -334,6 +334,17 @@ test('a watch waiting between checks opens its own result from the Logbook witho
   assert.deepEqual(view.opened, ['room'])
   assert.equal(watched(bitacora(today, { running: { room: 'a' } })).length, 0)
   assert.equal(watched(bitacora(today, { settings: { paused: true } })).length, 0)
+  // What Faro told her it would look at is there too, and leads to where it told her while that is still there.
+  const look = { id: 'chk_1', title: 'Tickets for the Liceu', what: 'See whether they are out', dueAt: '20:00', agentId: 'a', conversationId: 'chat' }
+  const own = { on: false, things: 0, watched: [], promised: [look, { ...look, id: 'chk_2', title: '', conversationId: undefined }] }
+  const promised = bitacora({ ...today, upcoming: [], own }, {})
+  assert.deepEqual(plain(watched(promised).map((w) => [w.id, w.title, w.when, !!w.open])), [
+    ['chk_1', 'Tickets for the Liceu', 'At 20:00 · See whether they are out', true],
+    ['chk_2', 'See whether they are out', 'At 20:00', false],
+  ])
+  watched(promised)[0].open()
+  assert.deepEqual(promised.opened, ['chat'])
+  assert.equal(watched(bitacora({ ...today, upcoming: [], own }, { settings: { paused: true } })).length, 0)
 })
 
 test('an empty day distinguishes attention, live tasks and calendar permission', () => {

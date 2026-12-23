@@ -6,7 +6,7 @@ import { UserError } from '../util.ts'
 import { canLook } from './means.ts'
 import { goesRound, hersAlone, isNext, lookNow, nextLook } from './round.ts'
 import { opensIn } from './today.ts'
-import { deleteCheck, listChecks } from './vigia.ts'
+import { deleteCheck, listChecks, type Check } from './vigia.ts'
 
 /*
  * What Faro does by itself, as the app shows it: how much it looks after, what it takes up next, what it keeps an eye
@@ -30,9 +30,22 @@ export function ownView(app: App, at = new Date()) {
     on,
     things: inHand.length + watched.filter((f) => f.status === 'on').length,
     next: on ? nextLook(app, at) : undefined,
+    promised: promised(app, agent.id, at),
     watched: watched.map((f) => folderView(f, latest.get(f.id))).sort((a, b) => Number(a.resting) - Number(b.resting) || (b.note?.at ?? '').localeCompare(a.note?.at ?? '')),
   }
 }
+
+/** The one thing in hand a planned look is about, and no other. */
+function aboutOne(app: App, c: Check): string | undefined {
+  const about = app.matters.about(c.agentId, [c.what, c.reason])
+  return about.length === 1 ? about[0]!.id : undefined
+}
+
+/** What she was told that Faro would look at, the nearest first. What is about one thing in hand is in that one's notebook. */
+const promised = (app: App, agentId: string, at: Date) =>
+  listChecks(app, { agentId }, at)
+    .filter((c) => !c.private && !c.bank && !aboutOne(app, c))
+    .map((c) => ({ id: c.id, title: c.reason, what: c.what, dueAt: c.dueAt, repeat: c.repeat, ...(c.source ? { source: c.source } : {}), ...opensIn(app, c.conversationId) }))
 
 /** By the name of something in hand, whether or not it has been looked at yet, or of a folder. */
 function named(app: App, ref: string): { matter?: Matter; folder?: Folder } {
@@ -43,11 +56,7 @@ function named(app: App, ref: string): { matter?: Matter; folder?: Folder } {
 }
 
 /** The looks planned for one thing in hand, and for nothing else, the nearest first. */
-const planned = (app: App, m: Matter) =>
-  listChecks(app, { agentId: m.agentId }).filter((c) => {
-    const about = app.matters.about(m.agentId, [c.what, c.reason])
-    return about.length === 1 && about[0]!.id === m.id
-  })
+const planned = (app: App, m: Matter) => listChecks(app, { agentId: m.agentId }).filter((c) => aboutOne(app, c) === m.id)
 
 /** The notebook of one thing, the newest first. */
 export function notebook(app: App, ref: string) {

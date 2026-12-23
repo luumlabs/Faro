@@ -160,7 +160,8 @@ function pendingAgenda(load: () => void, resumeHere = false) {
 
 /**
  * Today, kept fresh without polling: read on connect and whenever something that changes it happens (activity, a run
- * starting or ending, a permission, a notice, the calendar). Pending reminders are retried with backoff.
+ * starting or ending, a permission, a notice, the calendar, the model it thinks with). Pending reminders are retried
+ * with backoff.
  *
  * `today` is null until the first answer: the page must not say «nothing» before it knows. `failed`: the last read
  * did not arrive (what is on screen, if anything, is the previous one); `retry` reads again. `online`: without a
@@ -170,7 +171,7 @@ export function useToday() {
   const online = useStore((s) => s.conn === 'online')
   // After a gap the state and the chat on screen are read first (store.ts `syncing`): the day once they are in.
   const quiet = useStore((s) => s.conn === 'online' && !s.syncing)
-  const stamp = useStore((s) => `${s.versions.activity ?? 0}:${s.versions.notifications ?? 0}:${s.versions.health ?? 0}:${s.versions.calendar ?? 0}:${s.versions.conversation ?? 0}:${s.versions.check ?? 0}:${s.versions.matters ?? 0}:${s.versions.folders ?? 0}:${s.approvals.length}:${Object.keys(s.running).length}`)
+  const stamp = useStore((s) => `${s.versions.activity ?? 0}:${s.versions.notifications ?? 0}:${s.versions.health ?? 0}:${s.versions.calendar ?? 0}:${s.versions.conversation ?? 0}:${s.versions.check ?? 0}:${s.versions.matters ?? 0}:${s.versions.folders ?? 0}:${s.versions.providers ?? 0}:${s.agents.map((a) => `${a.provider}/${a.model}`)}:${s.approvals.length}:${Object.keys(s.running).length}`)
   const epoch = useStore((s) => s.connectionEpoch)
   const [today, setToday] = useState<Today | null>(null)
   const [failing, setFailing] = useState<HealthPart[]>([])

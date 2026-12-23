@@ -10,7 +10,7 @@ import { healthHeading, useComing, useToday, type AgendaItem, type DoneItem, typ
 import { plainStep } from '../components/chat/steps.ts'
 import { dueWords, TURN_WORDS } from '../components/hands.ts'
 import { ownLine } from '../components/own.ts'
-import { scheduleWords } from '../ajustes/concedido.ts'
+import { brief as inOneLine, lookWords, scheduleWords } from '../ajustes/concedido.ts'
 import { dayDate, dayLines, isTomorrow } from '../components/coming.ts'
 import { CoastFilm } from '../art/CoastFilm.tsx'
 import { InkStamp } from '../art/InkStamp.tsx'
@@ -335,19 +335,27 @@ export function Bitacora() {
   const reads = today?.calendarPermission !== 'off'
   const loading = online && !today && !failed
   const current = !cut && !!today && !failed
-  // What she asked it to watch, between two looks (the agenda already lists reminders and appointments).
-  const checks = current && !paused ? (today.upcoming ?? []).filter(task =>
-    task.enabled && !task.incognito && !task.bank && !task.own && task.conversationId && task.agentId &&
-    task.conversationId !== task.originConversationId &&
-    (task.schedule.type === 'watch' || task.schedule.type === 'interval') &&
-    !(task.conversationId in storeRunning) && !runs.some(run => run.conversationId === task.conversationId)
-  ) : []
+  // What she asked it to watch, between two looks (the agenda already lists reminders and appointments), and what it
+  // told her it would look at.
+  const asked = current && !paused ? [
+    ...(today.upcoming ?? []).filter(task =>
+      task.enabled && !task.incognito && !task.bank && !task.own && task.conversationId && task.agentId &&
+      task.conversationId !== task.originConversationId &&
+      (task.schedule.type === 'watch' || task.schedule.type === 'interval') &&
+      !(task.conversationId in storeRunning) && !runs.some(run => run.conversationId === task.conversationId)
+    ).map((task) => ({ ...task, when: scheduleWords(task.schedule, now) })),
+    ...(today.own?.promised ?? []).map((look) => ({
+      ...look, title: inOneLine(look.title || look.what), when: [lookWords(look, now), look.title ? inOneLine(look.what) : ''].filter(Boolean).join(' · '),
+    })),
+  ].map(({ id, title, when, agentId, conversationId }) => ({
+    id, title, when, ...(conversationId && agentId ? { open: () => openTarget({ kind: 'conversation', agentId, conversationId }) } : {}),
+  })) : []
   const hands = today?.matters ?? []
   const watched = today?.own?.watched ?? []
   const pressing = current ? hands.filter((h) => !h.resting) : []
   const next = pressing[0]
   // What Faro does by itself: what it is on, or how much it looks after; and the first thing it has found that she has not read.
-  const line = cut ? undefined : ownLine(own, current && today.own ? { ...today.own, things: today.own.things + checks.length } : undefined, now)
+  const line = cut ? undefined : ownLine(own, current && today.own ? { ...today.own, things: today.own.things + asked.length } : undefined, now)
   const found = current ? [...pressing.map((h) => ({ title: h.title, note: h.folder?.note })), ...watched].find((x) => x.note?.fresh) : undefined
   const margin = current && online && today.margin && Date.parse(today.margin.deadline) > +now ? today.margin : undefined
   const fits = !!margin?.latestStart && Date.parse(margin.latestStart) >= +now
@@ -372,14 +380,14 @@ export function Bitacora() {
       value: run ? run.title || t('ui.tareasActivasBitacora', { n: runs.length })
         : line?.live ? line.says
         : !cut && paused ? t('ajustes.enPausa')
-        : (found ?? next)?.title ?? line?.says ?? checks[0]?.title
+        : (found ?? next)?.title ?? line?.says ?? asked[0]?.title
         ?? (!cut && (liveReady || current) ? t('ui.nadaEntreManosBreve') : undefined),
       detail: run ? (runs.length > 1 && run.title ? t('ui.tareasActivasBitacora', { n: runs.length }) : run.step)
         : line?.live ? line.then
         : paused ? undefined
         : found ? found.note!.text
         : next ? [t(TURN_WORDS[next.turn]), dueWords(next.dueAt, now)?.text, pressing.length > 1 && t('ui.yNMas', { n: pressing.length - 1 })].filter(Boolean).join(' · ')
-        : line ? line.then : checks[0] && scheduleWords(checks[0].schedule, now),
+        : line ? line.then : asked[0]?.when,
       fresh: !run && !line?.live && !paused && !!found,
     },
     day: { value: margin?.title || event?.title || dayState, detail: marginLine, time: !margin && event ? when(event, now).time : undefined },
@@ -529,14 +537,11 @@ export function Bitacora() {
                 </ul>
               )}
             {line && <Own line={line} onOpen={setAbout} />}
-            {!cut && !runs.length && !line && !hands.length && !watched.length && !checks.length && (liveReady || today) && <p className="bt-quiet">{t('ui.nadaEntreManos')}</p>}
+            {!cut && !runs.length && !line && !hands.length && !watched.length && !asked.length && (liveReady || today) && <p className="bt-quiet">{t('ui.nadaEntreManos')}</p>}
             {hands.length > 0 && <Hands list={hands} now={now} onOpen={setAbout} />}
-            {(watched.length > 0 || checks.length > 0) && <>
+            {(watched.length > 0 || asked.length > 0) && <>
               <h3 className="bt-check-heading">{t(hands.length > 0 ? 'cuaderno.tambienVigilo' : 'cuaderno.vigilo')}</h3>
-              <Watched list={watched} now={now} onOpen={setAbout} asked={checks.map((c) => ({
-                id: c.id, title: c.title, when: scheduleWords(c.schedule, now),
-                open: () => openTarget({ kind: 'conversation', agentId: c.agentId, conversationId: c.conversationId! }),
-              }))} />
+              <Watched list={watched} now={now} onOpen={setAbout} asked={asked} />
             </>}
           </section>}
         </div>}

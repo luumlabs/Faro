@@ -1,3 +1,4 @@
+import type { Check } from '../ajustes/concedido.ts'
 import type { Hand } from './today.ts'
 
 /*
@@ -69,6 +70,8 @@ export interface OwnDay {
   /** How many things it looks after. */
   things: number
   next?: { ref: string; kind: FolderKind; title: string; at: string }
+  /** What it told her it would look at (an older base does not send it), and where it told her. */
+  promised?: (Check & { title: string; conversationId?: string; agentId?: string })[]
   watched: Folder[]
 }
 

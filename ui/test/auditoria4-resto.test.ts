@@ -35,7 +35,7 @@ function later<T>() {
 }
 function todayFixture() {
   const h = hooks()
-  const state = { conn: 'online', versions: { activity: 0 }, approvals: [], running: {}, connectionEpoch: 1 }
+  const state = { conn: 'online', versions: { activity: 0 }, agents: [{ provider: 'local', model: 'charla' }], approvals: [], running: {}, connectionEpoch: 1 }
   const asked: { path: string; answer: ReturnType<typeof later<any>> }[] = []
   const listeners = new Map<string, () => void>()
   const events = { addEventListener: (name: string, cb: () => void) => { listeners.set(name, cb) }, removeEventListener: (name: string) => { listeners.delete(name) } }
@@ -76,6 +76,20 @@ test('midnight and returning to the front refresh Today without an unrelated ser
     assert.equal(f.asked.length, 4, 'a new local date reads today and health immediately')
     f.listeners.get('focus')!(); f.draw()
     assert.equal(f.asked.length, 6, 'coming back catches up even without a date change')
+  } finally { f.unmount() }
+})
+
+test('choosing another model asks again how things are: what the one before could not do is over', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: new Date(2026, 10, 14, 12).getTime() })
+  const f = todayFixture()
+  try {
+    f.draw()
+    const before = f.asked.length
+    f.draw(); t.mock.timers.tick(10_000)
+    assert.equal(f.asked.length, before)
+    f.state.agents = [{ provider: 'local', model: 'capaz' }]
+    f.draw(); t.mock.timers.tick(10_000)
+    assert.deepEqual(f.asked.slice(before).map((a: any) => a.path ?? a).sort(), ['/api/health/parts', '/api/today'])
   } finally { f.unmount() }
 })
 

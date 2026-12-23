@@ -42,19 +42,19 @@ export function Own({ line, onOpen }: { line: OwnLine; onOpen: (about: string) =
   )
 }
 
-/** What Faro keeps an eye on: what she asked it to, which leads to where it tells her, and what it thought of itself, which opens what it has found out. */
-export function Watched({ asked, list, now, onOpen }: { asked: readonly { id: string; title: string; when: string; open: () => void }[]; list: readonly Folder[]; now: Date; onOpen: (about: string) => void }) {
+/** What Faro keeps an eye on: what she asked it to or it told her it would, which leads to where it did, and what it thought of itself, which opens what it has found out. */
+export function Watched({ asked, list, now, onOpen }: { asked: readonly { id: string; title: string; when: string; open?: () => void }[]; list: readonly Folder[]; now: Date; onOpen: (about: string) => void }) {
   return (
     <ul className="bt-hands">
-      {asked.map((w) => (
-        <li key={w.id}>
-          <span className="bt-hand-tick"><ControlArt name="web" /></span>
-          <button type="button" className="bt-hand-line" onClick={w.open}>
-            <span className="bt-run-title">{w.title}</span>
-            <span className="bt-run-step">{w.when}</span>
-          </button>
-        </li>
-      ))}
+      {asked.map((w) => {
+        const words = <><span className="bt-run-title">{w.title}</span><span className="bt-run-step">{w.when}</span></>
+        return (
+          <li key={w.id}>
+            <span className="bt-hand-tick"><ControlArt name="web" /></span>
+            {w.open ? <button type="button" className="bt-hand-line" onClick={w.open}>{words}</button> : <div className="bt-hand-line">{words}</div>}
+          </li>
+        )
+      })}
       {list.map((f) => (
         <li key={f.id} data-resting={f.resting || undefined}>
           <span className="bt-hand-tick"><ControlArt name="web" /></span>

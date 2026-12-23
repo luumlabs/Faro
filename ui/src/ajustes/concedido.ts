@@ -1,6 +1,6 @@
 import { aloneCapRaised } from '../../../shared/widening.ts'
 import { visible } from '../components/approval-words.ts'
-import { clock, clockText, dayMonth, H24, list, money, weekday } from '../fmt.ts'
+import { capital, clock, clockText, dayMonth, H24, list, money, weekday } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
 import { modelLine, type ProviderLike } from './logic.ts'
 
@@ -129,13 +129,25 @@ export interface Check {
   repeat?: { everyMinutes: number } | null
 }
 
+/** What in an appointment makes it look again, when only that does. */
+function changeWords({ source }: Pick<Check, 'source'>): string {
+  if (source?.kind !== 'calendar' || !source.changesOnly) return ''
+  const labels = { time: 'concedido.siCambiaHora', location: 'concedido.siCambiaLugar', cancellation: 'concedido.siSeCancela' } as const
+  return t((source.condition && labels[source.condition]) || 'concedido.siCambiaCita')
+}
+
+/** When it goes back to something it said it would look at: «Hoy a las 19:54» · «Cada día» · «Si cambia la hora». */
+export function lookWords(c: Pick<Check, 'dueAt' | 'repeat' | 'source'>, now = new Date()): string {
+  const change = changeWords(c)
+  if (change) return change.replace(/\.$/, '')
+  const m = Math.round(Number(c.repeat?.everyMinutes))
+  if (Number.isFinite(m) && m >= 1) return everyWords(m)
+  return capital((Date.parse(c.dueAt) > now.getTime() && whenWords(c.dueAt, now)) || t('concedido.enCuantoPueda'))
+}
+
 function checkRow(c: Check, now: Date): Row {
-  if (c.source?.kind === 'calendar' && c.source.changesOnly) {
-    const labels = { time: 'concedido.siCambiaHora', location: 'concedido.siCambiaLugar', cancellation: 'concedido.siSeCancela' } as const
-    const event = c.source.condition && labels[c.source.condition]
-    const detail = [t(event || 'concedido.siCambiaCita'), t(c.repeat ? 'concedido.cadaCambio' : 'concedido.primerCambio')]
-    return { kind: 'check', watch: true, id: c.id, line: brief(c.what, 140), detail: detail.join(' ') }
-  }
+  const change = changeWords(c)
+  if (change) return { kind: 'check', watch: true, id: c.id, line: brief(c.what, 140), detail: `${change} ${t(c.repeat ? 'concedido.cadaCambio' : 'concedido.primerCambio')}` }
   const due = new Date(c.dueAt)
   const cuando = (due.getTime() > now.getTime() && whenWords(due, now)) || t('concedido.enCuantoPueda')
   const que = brief(c.what, 140)
