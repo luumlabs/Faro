@@ -21,8 +21,9 @@ Faro is in early access. This page says what works today and what comes next, wi
 - **File search.** Ask the chat to find files by name in folders your macOS or Linux base can access. On Linux it searches the agent’s workspace and your document folders first and skips network mounts.
 - **Returning to chat.** When you return from another app, Faro checks the connection to your base before sending what you typed. It keeps your draft while reconnecting. From Android build 68, the chat saves ordinary drafts as you type. We tested updating with the chat open and with Faro in the background on an Android 14 emulator.
 - **Watching for changes.** Ask Faro to watch the time, room or cancellation of an appointment in its calendar. You can ask for the first change or every change. The base checks the field you chose before it calls a model. You can ask the chat what it is watching or stop an alert.
-- **Memory.** A profile of what Faro knows about you, hybrid search over your memories, a dossier it brings up to date
-  once a day, reflection when a chat goes quiet, skills it writes for itself, and forgetting for real.
+- **Memory.** One Faro in every conversation. It remembers what was said in the others, by words and by meaning, with
+  the date and the place, and can read them again. It learns when a chat goes quiet, writes its own skills, and forgets
+  for real.
 - **Acting for you.** In the Mac app: its own browser, which you can take over at any time, your Mac's apps in the
   background, Apple's apps and Proton. On Linux: workspace desktops, isolated in a container or on a monitor you share
   from your PC. In KDE, Faro can select one of two displays for capture and pointer input. Connectors to more than 50 services, and any MCP server.

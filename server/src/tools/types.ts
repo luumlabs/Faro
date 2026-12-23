@@ -140,8 +140,6 @@ export interface ToolResult {
   next?: ToolNext
   /** Screenshots and other images the model should see (only sent to vision models). */
   images?: ImagePart[]
-  /** A conversation this step opened in her list for a topic (agents/apart.ts): the chat links to it. */
-  apart?: { conversationId: string; agentId: string; title: string; /** Where the topic began here (a seq). */ from?: number }
   /** Marks the run as having read untrusted content. */
   tainted?: boolean
   /** What it returns was written from an incognito chat (a task's result): the rest of the run keeps nothing. */
@@ -199,7 +197,6 @@ export function toolResultMessage(result: ToolResult): { content: string; meta?:
     ...(result.researchReceipt ? { researchReceipt: result.researchReceipt } : {}),
     ...(result.skillRead ? { skillRead: result.skillRead } : {}),
     ...(result.visual ? { visual: result.visual } : {}),
-    ...(result.apart ? { apart: result.apart } : {}),
     ...(result.captures?.length ? { captures: result.captures } : {}),
     ...(outcome ? { outcome } : {}),
     ...(effect ? { effect } : {}),

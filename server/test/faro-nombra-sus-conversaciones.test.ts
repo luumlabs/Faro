@@ -197,7 +197,7 @@ test('a name she gives while the check runs stands; a chat with an incognito cha
 test('never «Faro», a name she gave, an incognito chat or a task’s; nor a name that carries a secret', async () => {
   const { app, agent } = setup()
   try {
-    const faro = app.branches.ensureMain(agent.id)
+    const faro = app.conversations.ensureMain(agent.id)
     assert.match((await call(app, agent, faro, 'Viaje a Japón')).content, /«Faro» se llama siempre así/)
     assert.equal(app.conversations.get(faro).title, 'Faro')
     const hers = answered(app, agent.id, 'Cosas del huerto', 'Vale.')

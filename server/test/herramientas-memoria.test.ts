@@ -62,10 +62,10 @@ test('incognito: the agent cannot save memories or notes on purpose either; forg
   cleanup()
 })
 
-test('forget: tool output that quotes the memory without its id (memory_about) is scrubbed too', () => {
+test('forget: tool output that quotes the memory without its id is scrubbed too', () => {
   const { app, conversation, cleanup } = setup()
   const mem = app.memory.remember({ content: 'Su hermana Ana colecciona sellos antiguos', kind: 'person' })
-  app.conversations.add(conversation.id, { role: 'tool', content: 'Ana (hermana)\nHoy:\n- Su hermana Ana colecciona sellos antiguos (te lo dijo, 2 nov 2026)', toolCallId: 't1', toolName: 'memory_about', source: 'tool' })
+  app.conversations.add(conversation.id, { role: 'tool', content: 'Ana (hermana)\nHoy:\n- Su hermana Ana colecciona sellos antiguos (te lo dijo, 2 nov 2026)', toolCallId: 't1', toolName: 'memory_search', source: 'tool' })
   app.memory.forget(mem.id)
   const tools = JSON.stringify(app.db.all("SELECT content FROM messages WHERE role = 'tool'"))
   assert.ok(!tools.includes('sellos antiguos'), tools)

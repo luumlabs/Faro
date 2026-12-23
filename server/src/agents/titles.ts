@@ -17,8 +17,8 @@ import { say } from '../i18n/index.ts'
  * anyway says so, and the title call, which reads everything since the last title, gives a new one or keeps it:
  * never sooner than RETITLE_EVERY messages after the last one, and back to the one before only when it is given
  * again a stretch later. Faro also names the chat it works in, and renames it, whenever it sees fit: when it knows
- * what it is about or the talk moved on (tools/conversation-tools.ts conversation_title, `fromFaro`), and when it
- * takes a topic to a conversation of its own (agents/apart.ts). Its name is given at once, whatever the chat read.
+ * what it is about or the talk moved on (tools/conversation-tools.ts conversation_title, `fromFaro`). Its name is
+ * given at once, whatever the chat read.
  * Where the chat read something from outside, the title call then reads her words with it (`vet`): it keeps Faro's
  * name when it says what she talks about, and gives a better one when it does not, so a page cannot name her chat.
  * Only a chat that carries words of an incognito one is named from what she said after them, once the work ends.
@@ -267,7 +267,7 @@ export class Titles {
   }
 
   /**
-   * A name Faro gave a chat that read something from outside (`fromFaro`, agents/apart.ts): the title call reads what
+   * A name Faro gave a chat that read something from outside (`fromFaro`): the title call reads what
    * she said there with it, and keeps it when it says what she talks about, or gives a better one. What the chat read
    * is not in what the call reads: a page that steered Faro's name does not steer this one. Only while the name is
    * still the one Faro gave.

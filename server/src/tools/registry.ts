@@ -27,8 +27,6 @@ import { protonTools } from './proton.ts'
 import { providerTools } from './provider-connect.ts'
 import { vaultManage, vaultAccounts, vaultPrepareAccount } from './vault-manage.ts'
 import { vaultImportFile } from './vault-import.ts'
-import { conversationRecall } from './continuity.ts'
-import { branchTools } from './branches.ts'
 import { conversationTools } from './conversation-tools.ts'
 import { attachmentTools } from './attachments.ts'
 import { noteHerCodes } from './her-codes.ts'
@@ -63,7 +61,7 @@ export function toolWords(name: string): string {
 }
 
 // The skill tools sit right after the core ones: their place in this order is part of every agent's cached prefix.
-const STATIC: Tool[] = [...coreTools, readSections, parallelWork, ...branchTools, ...conversationTools, conversationRecall, ...skillTools, ...webTools, ...browserTools, paymentTrust, purchaseAuthorize, ...preferenceTools, ...selfTools, ...providerTools, ...protonTools, vaultManage, vaultAccounts, vaultPrepareAccount, vaultImportFile, ...macTools, findFilesTool, ...appTools, ...appleTools, ...createTools, ...visualTools, ...shellTools, ...attachmentTools]
+const STATIC: Tool[] = [...coreTools, readSections, parallelWork, ...conversationTools, ...skillTools, ...webTools, ...browserTools, paymentTrust, purchaseAuthorize, ...preferenceTools, ...selfTools, ...providerTools, ...protonTools, vaultManage, vaultAccounts, vaultPrepareAccount, vaultImportFile, ...macTools, findFilesTool, ...appTools, ...appleTools, ...createTools, ...visualTools, ...shellTools, ...attachmentTools]
 
 export { pluginTier }
 

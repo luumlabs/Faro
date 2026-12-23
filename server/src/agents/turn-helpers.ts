@@ -10,7 +10,7 @@ import { ResearchReads } from '../tools/research-reads.ts'
 import { FETCH_CONCURRENCY, webTools } from '../tools/web.ts'
 import { switchedOffNote } from '../tools/registry.ts'
 import { detectStoredSecret } from '../memory/memory.ts'
-import { safeTopicText } from '../memory/branches.ts'
+import { tellable } from '../memory/tellable.ts'
 import { authenticationAnswerIn } from '../memory/authentication.ts'
 import { directHuman } from '../services/payment-trust.ts'
 import { bankCarried } from '../services/bank-context.ts'
@@ -60,7 +60,7 @@ function verifiedSource({ url, title }: ResearchSource, ctx: ToolContext): Resea
   const host = new URL(url).hostname
   const label = clean(title)
   if (!label || label.length > 512 || /https?:|[@<>\p{Cc}\p{Bidi_Control}]|\[\d+\]/iu.test(label) ||
-      !safeTopicText(label) || ctx.app.memory.tombstoned(label)) return { url, title: host }
+      !tellable(label) || ctx.app.memory.tombstoned(label)) return { url, title: host }
   return { url, title: Array.from(label).slice(0, 120).join('') }
 }
 
@@ -143,7 +143,7 @@ export class TurnHelpers {
     return origins.every(({ id, content }) => {
       const m = ctx.app.conversations.message(id)
       return !!m && directHuman(m) && m.conversationId === ctx.conversationId && m.content === content &&
-        !m.meta?.withdrawn && !m.meta?.queued && !m.meta?.carried && !m.meta?.apart &&
+        !m.meta?.withdrawn && !m.meta?.queued &&
         (correction ? m.meta?.delivery === 'queue' && m.meta.steering === 'incorporated' && m.meta.instructionRevoked === true
           : !m.meta?.instructionRevoked)
     }) && (!this.owner || (!!receipt && !receipt.hidden && !!receipt.meta?.helpers)) &&
@@ -188,8 +188,8 @@ export class TurnHelpers {
     // An ambiguous model-written brief needn't discard a safe local assignment.
     // Only the label may replace it. Never modify or relax checks on outbound data.
     let assignment = brief
-    if (!safeTopicText(text)) {
-      if (this.options.provider.id !== 'local' || !safeTopicText([title, query, ...urls].join(' ')) ||
+    if (!tellable(text)) {
+      if (this.options.provider.id !== 'local' || !tellable([title, query, ...urls].join(' ')) ||
           detectStoredSecret(brief) || authenticationAnswerIn(brief)) return
       assignment = title
     }

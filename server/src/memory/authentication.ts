@@ -1,5 +1,6 @@
 import type { Db } from '../db.ts'
 import { historicalAskDecision } from '../services/ask-decisions.ts'
+import { normalize, subjectWords } from './roots.ts'
 
 /** Explicit answers used to authenticate, not biographical facts that could happen to be someone's answer.
  * This is a retention boundary only. It never changes the action/typing detector or remembers secret values. */
@@ -106,37 +107,53 @@ interface AuthenticationMessage {
   toolCalls?: { name: string; arguments: string }[]
 }
 
-function authenticationQuestion(m: AuthenticationMessage | undefined): boolean {
-  if (m?.role !== 'assistant') return false
-  if (asksAuthenticationAnswer(m.content)) return true
+/** The authentication question a message of Faro's asks, if it asks one. */
+function questionIn(m: AuthenticationMessage | undefined): string | undefined {
+  if (m?.role !== 'assistant') return undefined
+  if (asksAuthenticationAnswer(m.content)) return m.content
   // Only the assistant's actual ask_person call. A tool result or quoted instructions cannot establish this context.
-  return (m.toolCalls ?? []).some(call => {
-    if (call.name !== 'ask_person') return false
+  for (const call of m.toolCalls ?? []) {
+    if (call.name !== 'ask_person') continue
     try {
       const args = JSON.parse(call.arguments)
-      return typeof args?.pregunta === 'string' && asksAuthenticationAnswer(args.pregunta)
-    } catch { return false }
-  })
+      if (typeof args?.pregunta === 'string' && asksAuthenticationAnswer(args.pregunta)) return args.pregunta
+    } catch { /* a malformed call asks nothing */ }
+  }
+  return undefined
 }
 
-export function authenticationSafeMessages<T extends AuthenticationMessage>(messages: T[], previous?: AuthenticationMessage): T[] {
-  let pending = authenticationQuestion(previous)
-  return messages.map(m => {
-    let content = withoutAuthenticationAnswers(m.content)
-    const human = m.role === 'user' && (!m.source || ['mac', 'iphone', 'desktop', 'web'].includes(m.source))
-    if (human && pending) {
+const hide = (text: string, words: ReadonlySet<string>) => (words.size ? text.replace(/[\p{L}\p{N}]+/gu, (w) => (words.has(normalize(w)) ? '…' : w)) : text)
+
+/** `questionOf` says what a message of hers answers, given the question still waiting for an answer before it. */
+function guarded<T extends AuthenticationMessage>(messages: T[], questionOf: (m: T, waiting: string | undefined) => string | undefined, waiting?: string): T[] {
+  // What she answered with: Faro may say it again further on («pongo Nube y sigo»), and so may she.
+  const given = new Set<string>()
+  return messages.map((m) => {
+    let content = hide(withoutAuthenticationAnswers(m.content), given)
+    const question = m.role === 'user' && (!m.source || ['mac', 'iphone', 'desktop', 'web'].includes(m.source)) ? questionOf(m, waiting) : undefined
+    if (question) {
       // A response can include a later unrelated instruction on another line; keep those neighboring lines.
       const lines = content.split('\n')
-      const first = lines.findIndex(line => line.trim())
-      if (first >= 0 && authenticationReplyHasValue(content)) lines[first] = OMITTED_ANSWER
-      content = lines.join('\n')
-      pending = false
-    } else if (m.role === 'assistant' && (m.content.trim() || m.toolCalls?.length)) pending = authenticationQuestion(m)
+      const first = lines.findIndex((line) => line.trim())
+      if (first >= 0 && authenticationReplyHasValue(content)) {
+        const asked = new Set(subjectWords(question))
+        for (const w of subjectWords(lines[first]!)) if (!asked.has(w)) given.add(w)
+        content = lines.map((line, i) => (i === first ? OMITTED_ANSWER : hide(line, given))).join('\n')
+      }
+      waiting = undefined
+    } else if (m.role === 'assistant' && (m.content.trim() || m.toolCalls?.length)) waiting = questionIn(m)
     return content === m.content ? m : { ...m, content }
   })
 }
 
-/** Retain the question context at a learning/summary cursor without loading or retaining the whole old chat. */
+export function authenticationSafeMessages<T extends AuthenticationMessage>(messages: T[], previous?: AuthenticationMessage): T[] {
+  return guarded(messages, (_, waiting) => waiting, questionIn(previous))
+}
+
+/**
+ * Retain the question context at a learning/summary cursor without loading or retaining the whole old chat. `sparse`:
+ * the messages do not follow one another (only hers, here and there), so each is looked at with what came before it.
+ */
 export function authenticationSafeWindow<T extends AuthenticationMessage & { seq: number; id?: string }>(db: Db, conversationId: string, messages: T[], sparse = false): T[] {
   const first = messages[0]
   if (!first) return []
@@ -147,22 +164,17 @@ export function authenticationSafeWindow<T extends AuthenticationMessage & { seq
     try { toolCalls = JSON.parse(previous.tool_calls ?? '[]') } catch { /* old malformed metadata is not evidence */ }
     return { ...previous, toolCalls }
   }
-  // Continuity selects only human messages. Other learning windows already contain intervening assistant turns.
-  const safe = sparse ? messages.map(m => authenticationSafeMessages([m], previousAt(m.seq))[0]!) : authenticationSafeMessages(messages, previousAt(first.seq))
   // Cards can be rendered without assistant prose (including structured visuals). A sealed human-message link
   // supplies the question even after a cursor/interleaving; read it now, never copy the answer into another store.
   const lower = messages.reduce((seq, m) => Math.min(seq, m.seq), first.seq)
   const upper = messages.reduce((seq, m) => Math.max(seq, m.seq), first.seq)
   const cards = db.all<{ id: string; question: string }>(`SELECT DISTINCT a.id,a.question FROM asks a JOIN ask_human_answers h ON h.ask_id=a.id
     JOIN messages m ON m.id=h.human_message_id WHERE m.conversation_id=? AND m.seq>=? AND m.seq<=?`, conversationId, lower, upper)
-  const questionsByMessage = new Map<string, string>()
+  const questions = new Map<string, string>()
   for (const card of cards) {
     if (!asksAuthenticationAnswer(card.question)) continue
     const decision = historicalAskDecision(db, card.id)
-    if (decision?.humanMessageId) questionsByMessage.set(decision.humanMessageId, card.question)
+    if (decision?.humanMessageId) questions.set(decision.humanMessageId, card.question)
   }
-  return safe.map(m => {
-    const question = m.id && questionsByMessage.get(m.id)
-    return question ? authenticationSafeMessages([m], { role: 'assistant', content: question })[0]! : m
-  })
+  return guarded(messages, (m, waiting) => (m.id && questions.get(m.id)) || (sparse ? questionIn(previousAt(m.seq)) : waiting), sparse ? undefined : questionIn(previousAt(first.seq)))
 }

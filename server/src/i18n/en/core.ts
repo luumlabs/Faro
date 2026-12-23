@@ -1,6 +1,5 @@
 export default {
   guardarEnTuMemoriaCliptitle: 'Save to your memory “{clipTitle}”',
-  fichaDeName: '{name}’s card',
   olvidarUnRecuerdo: 'Forget a memory',
   anotarEnSuCuadernoCliptitle: 'Note in its notebook “{clipTitle}”',
   programarCliptitle: 'Schedule “{clipTitle}”',

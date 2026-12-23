@@ -132,7 +132,7 @@ test('a clear appointment title can reopen its chat without reading messages, li
   at.setHours(14,0,0,0)
   const event = internalCalendar(app).create({ title: 'Reunión • Catálogo Aurora', calendarId: 'faro', allDay: false, location: '', notes: '',
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, start: at.toISOString(), end: new Date(+at+3600000).toISOString(), repeat: 'none', reminderMinutes: null }, randomUUID())
-  const main = app.branches.ensureMain(agent.id)
+  const main = app.conversations.ensureMain(agent.id)
   const room = app.conversations.create(agent.id, 'chat', 'Catálogo Aurora')
   const link = async () => (await todayView(app)).agenda.find(a => a.title === event.title)?.related
   assert.notEqual(room.id, main)

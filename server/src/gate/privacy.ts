@@ -54,7 +54,6 @@ export const EXPORTED_TABLES: Record<string, string> = {
   agent_messages: 'agentMessages', agent_artifacts: 'agentArtifacts', agent_tasks: 'agentTasks', board_posts: 'boards', board_members: 'boards', boards: 'boards', agent_audit: 'agentAudit', agent_grants: 'agentGrants',
   proactive_decisions: 'proactivity', messages: 'conversations', episodes: 'episodes', conversations: 'conversations',
   memory_categories: 'memoryCategories', memories: 'memories', entities: 'people', profile: 'profile',
-  user_dossier_nodes: 'dossier', user_dossier_edges: 'dossier', user_research_runs: 'dossier',
   skill_files: 'skills', skill_events: 'skills', skills: 'skills',
   briefs: 'briefs', tasks: 'tasks', rules: 'rules', approvals: 'approvals', notifications: 'notifications', activity: 'activity', ledger: 'ledger',
   presence: 'presence', asks: 'asks', checks: 'checks', automation_proposals: 'automationProposals', agent_suggestions: 'agentSuggestions', background_runs: 'backgroundRuns',
@@ -83,7 +82,7 @@ export const NOT_EXPORTED: Record<string, string> = {
   ask_reply_policy: 'how a question may be answered (a mark, not content)',
   vault_edit_proposals: 'pending proposals to change an item of the Cofre',
   ask_human_answers: 'the structured copy of each answer, which is in asks',
-  branch_meta: 'what each chat is about, for the search; the conversations and messages are in conversations',
+  said_vectors: 'numbers the search compares, made from the messages; the messages are in conversations',
 }
 
 /** Messages are read this many at a time: the history is never all in memory (exportChunks). */
@@ -136,11 +135,6 @@ export function exportHead(db: Db) {
     format: 1,
     exportedAt: now(),
     profile: profile ? { content: profile.content, version: profile.version, updatedAt: profile.updated_at } : null,
-    dossier: {
-      nodes: db.all('SELECT id, domain, layer, title, summary, confidence, confirmations, origin, valid_from, valid_to, invalidated_at, created_at, updated_at FROM user_dossier_nodes ORDER BY layer, updated_at DESC'),
-      edges: db.all('SELECT id, from_node_id, to_node_id, relation, weight, valid_from, invalidated_at, created_at FROM user_dossier_edges ORDER BY created_at'),
-      researchRuns: db.all('SELECT id, started_at, finished_at, status, ops_count, summary, cost_usd FROM user_research_runs ORDER BY started_at DESC'),
-    },
     memoryCategories: db.all('SELECT memory_id AS memoryId, category, updated_at AS updatedAt FROM memory_categories ORDER BY memory_id'),
     collaborations: db.all('SELECT id, requester_id, recipient_id, conversation_id, approval_id, task_id, state, payload, created_at, updated_at FROM collaboration_requests ORDER BY created_at').map(row => ({ ...row, payload: parseJson(row.payload, {}) })),
     collaborationGrants: db.all('SELECT id, request_id, requester_id, recipient_id, approval_id, payload, revoked_at, created_at FROM collaboration_grants ORDER BY created_at').map(row => ({ ...row, payload: parseJson(row.payload, {}) })),
@@ -373,9 +367,9 @@ export const ERASED_TABLES = [
   'settings_history',
   // Between agents: what they passed each other, their boards, the grants and the audit (which quotes memories).
   'collaboration_grants', 'collaboration_requests', 'agent_messages', 'agent_artifacts', 'agent_tasks', 'agent_threads', 'board_posts', 'board_members', 'boards', 'agent_audit', 'agent_grants',
-  // Conversations and what waited in their queues; memory (people cards, episodes, dossier, forgotten-fact hashes, profile) and
+  // Conversations and what waited in their queues; memory (people cards, episodes, forgotten-fact hashes, profile) and
   // each agent's skills (their files, their ledger, the hashes of what she deleted).
-  'research_checkpoints', 'run_queue', 'proactive_decisions', 'vault_create_requests', 'branch_meta', 'messages', 'episodes', 'conversations', 'user_dossier_edges', 'user_dossier_nodes', 'user_research_runs', 'memory_categories', 'memory_scope_changes', 'memory_evidence', 'memories', 'entities', 'memory_tombstones', 'profile',
+  'research_checkpoints', 'run_queue', 'proactive_decisions', 'vault_create_requests', 'said_vectors', 'messages', 'episodes', 'conversations', 'memory_categories', 'memory_scope_changes', 'memory_evidence', 'memories', 'entities', 'memory_tombstones', 'profile',
   'skill_files', 'skill_events', 'skill_tombstones', 'skills',
   // What was done and asked: briefs, routines, rules, approvals, notices, the Bitácora, payments, one-time nonces.
   'briefs', 'detached_task_origins', 'tasks', 'rules', 'approvals', 'notice_deliveries', 'notifications', 'activity', 'ledger', 'nonces', 'payment_trust_turns', 'payment_attempts',
@@ -420,7 +414,8 @@ export const ERASED_SETTINGS = [
   'browser.herHosts', 'browser.handoffSites', 'browser.handoffNewSites', 'system.zone',
   // The per-chat browser synchronization debt is replaced by whole-profile wipes in eraseAll.
   'browser.privatePending', 'browser.privatePendingNotified',
-  'dossier.lastResearchAt',
+  // How far the messages were read for the search by meaning (memory/said.ts).
+  'said.reading',
 ]
 
 /** Families of settings erased by their beginning: one key per rhythm signal, receipt, conversation or ask. */
@@ -434,7 +429,7 @@ export const ERASED_SETTING_PREFIXES = [
   // Finanzas, retired on 1 Dec 2026: her banks, her movements, the review of them and Faro's own Actual Budget. The
   // farewell deletes every one of them at the first start (services/finance-farewell.ts); «Borrar todo» would too.
   'banking.', 'finance.', 'actual.',
-  // Whether an agent's «Faro» was made yet (memory/branches.ts ensureMain): after «Borrar todo» it starts as new.
+  // Whether an agent's «Faro» was made yet (agents/conversations.ts ensureMain): after «Borrar todo» it starts as new.
   'conversations.mainMade.',
 ]
 
@@ -533,7 +528,7 @@ export function eraseData(db: Db, dataDir: string, opts: { workDir?: string } = 
   clearCodeMemory()
   // The search indexes keep their own copy of every word until rebuilt, and the WAL keeps recent pages: rebuild
   // all FTS indexes from the (now empty) tables, then fold the WAL in and compact the file.
-  for (const fts of ['memories_fts', 'episodes_fts', 'user_dossier_fts']) db.run(`INSERT INTO ${fts}(${fts}) VALUES ('rebuild')`)
+  for (const fts of ['memories_fts', 'said_fts']) db.run(`INSERT INTO ${fts}(${fts}) VALUES ('rebuild')`)
   try {
     db.raw.exec('PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);')
   } catch {
@@ -604,7 +599,6 @@ export async function eraseAll(app: App, opts: { workDir?: string } = { workDir:
     for (let i = 0; i < 50 && app.runtime.running().length; i++) await sleep(100)
     await stopShellProcesses(app, { prune: true }).catch(() => undefined)
     app.reflection.erased()
-    app.research.cancel()
     app.titles?.stop()
     app.skills.erased()
     app.previews.erase()

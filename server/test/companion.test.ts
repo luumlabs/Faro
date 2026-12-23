@@ -77,7 +77,7 @@ async function fixture(t: TestContext, vision = true) {
   const app = new App({ dataDir: dir, realMac: true })
   await app.providers.configure(provider, { enabled: true })
   const agent = app.agents.create({ template: 'main', provider, model: 'fake' })
-  const main = app.branches.ensureMain(agent.id)
+  const main = app.conversations.ensureMain(agent.id)
   const auth = new Auth(app.db, { admin: ADMIN, bridge: 'b'.repeat(32), strong: STRONG })
   const phone = auth.completePairing({ secret: auth.startPairing('direct').secret, name: 'Test', platform: 'ios' }, 'test').token
   const api = createApi(app, auth, { get: () => null, set() {} })
@@ -1005,7 +1005,7 @@ test('on Screen reopens one local dialogue with central memory, never an old act
   assert.deepEqual((await f.http(reopened)).messages, saved)
   assert.deepEqual(f.app.conversations.messages(id), [])
   assert.equal(f.requests.length, 2)
-  assert.equal(f.app.branches.ensureMain(f.agent.id), f.main)
+  assert.equal(f.app.conversations.ensureMain(f.agent.id), f.main)
   await f.http('conversations/' + id + '/messages', { companion: 'guide', text: '¿Y cuál es mayor?' })
   await until(() => !f.app.runtime.isRunning(id))
   const next = JSON.stringify(f.requests.at(-1)!.messages)

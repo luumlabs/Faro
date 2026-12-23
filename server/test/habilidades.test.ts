@@ -1462,17 +1462,17 @@ test('incognito travels back: a result made from an incognito note keeps nothing
   assert.match(historic.content, /lote B/)
   assert.equal(historic.incognito, true, 'the historical response carries its privacy restriction to its reader')
   // Replay that receipt through a supported read tool to exercise the current runtime's persistence guard.
-  const { conversationRecall } = await import('../src/tools/continuity.ts')
-  const realRead = conversationRecall.run
-  conversationRecall.run = async () => historic
-  faroTurns.unshift(() => ({ calls: [{ name: 'conversation_recall', args: { conversation_id: chat.id } }] }))
+  const reader = tool('memory_open')
+  const realRead = reader.run
+  reader.run = async () => historic
+  faroTurns.unshift(() => ({ calls: [{ name: 'memory_open', args: { ref: chat.id } }] }))
   try {
     app.runtime.send(other.id, { text: 'Guarda el procedimiento de esta conversación', source: 'mac' })
     await until(() => app.runtime.running().length === 0 && app.conversations.messages(other.id, { includeHidden: true }).some((m) => m.toolName === 'skill_manage'), 8000)
     await settle(app)
     assert.match(app.conversations.messages(other.id, { includeHidden: true }).find(m => m.toolName === 'skill_manage')!.content, /incógnito/)
   } finally {
-    conversationRecall.run = realRead
+    reader.run = realRead
   }
   assert.ok(blocked(other.id) > 0)
   assert.equal(app.skills.store.live(faro.id, 'farmacia-guardia'), undefined)

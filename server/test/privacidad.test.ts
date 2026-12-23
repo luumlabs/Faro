@@ -476,7 +476,7 @@ test('habilidades: «Borrar todo» empties them, and every table of faro.db is e
   deleteAsShe(app, app.skills.store.live(agent.id, 'borrar-esta')!)
   for (const key of ['skills.curator.lastRunAt', 'skills.curator.lastRun', 'skills.curator.consolidated', 'skills.curator.pending']) app.db.setSetting(key, 'x')
   const { snapshotSync, listBackups } = await import('../src/services/backups.ts')
-  const origin = app.branches.ensureMain(agent.id)
+  const origin = app.conversations.ensureMain(agent.id)
   const message = app.conversations.add(origin, { role: 'user', source: 'mac', content: 'Prepara en segundo plano un inventario de pigmentos bermellón.' })
   app.tasks.create({ agentId: agent.id, title: 'Privado', instructions: 'private synthetic assignment', incognito: true, schedule: { type: 'interval', minutes: 60 } })
   assert.ok(!JSON.stringify(exportData(app.db)).includes('private synthetic assignment'))

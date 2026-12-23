@@ -1,5 +1,6 @@
 import type { Db } from '../db.ts'
 import { normalize } from '../memory/memory.ts'
+import { MEMORY_READERS } from '../memory/told.ts'
 import { herWord } from '../../../shared/her-words.ts'
 import { parseJson } from '../util.ts'
 
@@ -14,14 +15,12 @@ export { herWord }
 
 /** Tools that only keep the books (memory, skills, notes, questions, the schedule): calling them is not a task. */
 const BOOKKEEPING = new Set([
+  ...MEMORY_READERS,
   'skills_list',
   'skill_view',
   'skill_manage',
-  'conversation_recall',
-  'memory_search',
   'memory_remember',
   'memory_update',
-  'memory_about',
   'agent_note',
   'notify_user',
   'plan_check',

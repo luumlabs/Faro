@@ -160,7 +160,7 @@ test('a follow-up keeps its report in its own room and the origin can check just
 
 test('a watch fires while Main is busy, finishes independently and consumes the event once', async () => {
   const e = setup()
-  const main = e.app.conversations.get(e.app.branches.ensureMain(e.agent.id))
+  const main = e.app.conversations.get(e.app.conversations.ensureMain(e.agent.id))
   const task = e.app.tasks.create({ agentId: e.agent.id, originConversationId: main.id,
     title: 'Precio del tren', instructions: 'Comprueba si cambió', notifyOnCompletion: true,
     schedule: { type: 'watch', minutes: 10, command: 'test' } })

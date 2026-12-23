@@ -551,28 +551,6 @@
   background: var(--line);
 }
 
-/* Un tema que siguió en su propia conversación, y de dónde vino lo copiado en ella: una marca que lleva allí. */
-button.mark.went {
-  width: 100%;
-  text-align: left;
-  cursor: pointer;
-  transition: color var(--quick) var(--ease);
-}
-button.mark.went:hover {
-  color: var(--ink-soft);
-}
-button.mark.went:focus-visible {
-  outline: 2px solid var(--lamp);
-  outline-offset: 2px;
-  border-radius: var(--r-s);
-}
-.went-to {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-}
-
 /* Algo salió mal: una frase, sin alarma, y cómo seguir. */
 .oops {
   display: flex;
@@ -2939,43 +2917,6 @@ html.kb-landed .composer-wrap {
   }
 }
 
-.session-suggestion {
-  margin-inline: 4px;
-  padding: 10px 12px;
-  background: var(--paper-sunk);
-  border-radius: 18px;
-  color: var(--ink);
-  font-size: 14px;
-  line-height: 1.35;
-}
-.session-suggestion p { margin: 0 3px 6px; overflow-wrap: anywhere; }
-.session-suggestion small { display: block; margin-block-start: 2px; color: var(--ink-soft); font-size: 13px; }
-.session-suggestion > div { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.session-suggestion button {
-  min-height: 36px;
-  padding: 5px 9px;
-  border-radius: 18px;
-  color: var(--ink-soft);
-  font-size: 13px;
-  font-weight: 550;
-}
-.session-suggestion button:first-child { color: var(--paper); background: var(--ink); }
-.session-suggestion button:disabled { opacity: .6; }
-@media (pointer: coarse) {
-  .session-suggestion button { min-height: 44px; }
-}
-@media (max-width: 420px) {
-  .session-suggestion > div:has(button:nth-child(4)) {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .session-suggestion button { overflow-wrap: anywhere; }
-}
-.session-suggestion button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-@media (hover: hover) {
-  .session-suggestion button:not(:first-child):hover { background: var(--paper); color: var(--ink); }
-}
-
 .topic-destination {
   display: flex;
   align-items: center;
@@ -3000,13 +2941,3 @@ html.kb-landed .composer-wrap {
   color: var(--ink);
   font-weight: 600;
 }
-.sheet-row.is-related .sheet-mark::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  margin-top: -5px;
-  border: solid var(--ink-faint);
-  border-width: 0 0 1px 1px;
-  border-bottom-left-radius: 3px;
-}
-.sheet-row.is-related .sheet-mark:has(svg)::before { display: none; }

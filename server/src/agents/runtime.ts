@@ -18,8 +18,8 @@ import type { StoredRef } from '../../../shared/articles.ts'
 import type { ChatMessage, ImagePart, ModelInfo, ProviderConfig, ReasoningLevel, ToolCall, Usage } from '../providers/types.ts'
 import type { Tool, ToolContext, ToolQuestion, ToolResult } from '../tools/types.ts'
 import { toolResultMessage } from '../tools/types.ts'
-import { recallDecisions, decisionsBlock, decisionBank } from '../memory/decisions.ts'
-import { ownActionContext } from '../memory/results.ts'
+import { recollect } from '../memory/recollect.ts'
+import { recollectionBlock, type Told } from '../memory/told.ts'
 import { activityScope, isHers, newsTaken, type Task, type TaskNews } from '../services/basics.ts'
 import { toolsFor, specs, isCommsTool, missingToolNote, switchedOffNote } from '../tools/registry.ts'
 import { isSkillTool } from '../skills/tools.ts'
@@ -33,12 +33,11 @@ import { searchCommand, startsSearchCommand } from '../tools/search-command.ts'
 import { invalidVisual, visualToolNames } from '../tools/visuals.ts'
 import { rememberScreenLine, screenContinuity, screenUsesMainModel } from '../services/companion-history.ts'
 import { freezeMemory, memorySection } from '../memory/snapshot.ts'
-import { recallContinuity, continuityBlock, continuityRowText } from '../memory/continuity.ts'
 import { detectStoredSecret } from '../memory/memory.ts'
 import { stopVerification, VerificationRejected } from '../services/browser-verification.ts'
 import { releaseProtectedScope } from '../services/protected-access.ts'
 import { directHuman } from '../services/payment-trust.ts'
-import type { Episode, Memory } from '../memory/memory.ts'
+import type { Memory } from '../memory/memory.ts'
 import { isMoney, type Action } from '../gate/policy.ts'
 import type { Approval, AskInput } from '../gate/approvals.ts'
 import { passRefusal } from '../gate/background.ts'
@@ -71,7 +70,7 @@ import { readOutsideThisTurn } from '../tools/self.ts'
 import { language, languageSection, say } from '../i18n/index.ts'
 import { ResearchReads } from '../tools/research-reads.ts'
 import { TurnHelpers } from './turn-helpers.ts'
-import { safeTopicText } from '../memory/branches.ts'
+import { tellable } from '../memory/tellable.ts'
 import { authenticationAnswerIn } from '../memory/authentication.ts'
 import { bankCarried, bankCeiling, carryBank, heldBackLine, type HeldBack } from '../services/bank-context.ts'
 import { formatTaskProgressIndex, normalizeTaskProgress, parseTaskProgress, pendingItem, pendingTitle, readPending, type PendingKind, type ProgressSource, type TaskProgress } from '../../../shared/task-progress.ts'
@@ -288,7 +287,7 @@ const CLOSING = /^(listo|hecho|ya está|perfecto)[.!]?$/i
  * list, as it always did.
  */
 const DROPS_TOOLS_TO_CLOSE = new Set(['local'])
-const WATCH_LOOKUPS = new Set(['calendar_events', 'task_list', 'memory_search', 'branch_search', 'branch_open', 'conversation_recall'])
+const WATCH_LOOKUPS = new Set(['calendar_events', 'task_list', 'memory_search', 'memory_open'])
 const VISUAL_RETRY_LIMIT = 2
 const VISUAL_TEXT_REPLY = 'Para esta respuesta, las herramientas visuales están en pausa. Entrega en texto el contenido que falta usando los datos disponibles. Si pidió una presentación, organiza el texto por diapositiva. Puedes seguir usando las demás herramientas para el resto del encargo.'
 
@@ -1211,7 +1210,6 @@ export class Runtime {
       const resume = item.kind === 'person' ? current.queue.findIndex((q, i) => i > barrier && q.kind === 'resume') : -1
       if (resume >= 0) current.queue.splice(resume, 0, item)
       else current.queue.push(item)
-      if (item.kind === 'person') this.app.guide?.interrupt(conversationId)
       this.offerResearchInput(conversationId, current, item)
       if (item.input.delivery !== 'queue') current.helpers?.inputArrived()
       current.burstWake?.()
@@ -1220,7 +1218,6 @@ export class Runtime {
     const runId = id('run')
     const active: Active = { runId, queue: [item] }
     this.active.set(conversationId, active)
-    this.app.guide?.interrupt(conversationId)
     void this.drain(conversationId, active)
     return { runId, queued: false, ...(item.input.messageId ? { messageId: item.input.messageId } : {}) }
   }
@@ -1655,7 +1652,6 @@ export class Runtime {
   private async drain(conversationId: string, active: Active) {
     let agentId: string | undefined
     let error: string | undefined
-    let hadChatMessage = false
     // The task this run goes on with: as it was stored when the run began, and as the run shows it until it writes its own.
     let began: { stored: TaskProgress; shown: TaskProgress } | undefined
     try {
@@ -1693,8 +1689,6 @@ export class Runtime {
         }
         const { item, batch } = this.popNext(active)
         if (item.kind === 'person' && item.queuedAt) recordTurn({ stage: 'queue', ms: Math.max(0, Date.now() - item.queuedAt) })
-        if (item.kind === 'person' && !item.input.hidden && !item.opts.background && !item.opts.pass &&
-            COALESCEABLE_SOURCES.has(item.input.source)) hadChatMessage = true
         const controller = new AbortController()
         active.current = controller
         active.currentItem = item
@@ -1801,20 +1795,13 @@ export class Runtime {
       try {
         follow = !this.isPaused() && !!agentId && !!this.app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', agentId)
       } catch {}
-      if (!follow || !hadChatMessage || error || active.stopped) this.app.guide?.interrupt(conversationId)
       if (follow && !isCompanion(conversationId)) {
-        try {
-          this.app.branches.recordTurnSummary(conversationId)
-        } catch {}
         try {
           this.app.reflection.schedule(conversationId)
         } catch {}
         // Her chat gets its short title once Faro answered there (agents/titles.ts).
         try {
           this.app.titles?.afterTurn(conversationId)
-        } catch {}
-        try {
-          if (hadChatMessage && !error && !active.stopped) this.app.guide?.afterTurn(conversationId)
         } catch {}
         // A conversation that owes a skill review gets one a minute from now (skills/index.ts); it never asks or tells.
         try {
@@ -2051,39 +2038,32 @@ export class Runtime {
     // back to it besides (bankCeiling), or its result would be refused (services/bank-context.ts).
     const reachable = opts.task ? bankCeiling(app, [app.agentTasks.find(opts.task.id)?.requesterAgentId ?? '', ...opts.task.chain]) : 2
     const ceiling = Math.min(bankCarried(app.db, conversationId), reachable)
-    const away = (level: unknown) => (Number(level) || 0) > ceiling
     // Named only what this run could go and read: more than the requester may receive is never offered.
     const nameable = (level: unknown) => (Number(level) || 0) <= reachable
     const held: HeldBack = {}
     let memories: Memory[] = []
-    let episode: Episode | undefined
+    let remembered: Told[] = []
+    // What was said, decided and done anywhere else (memory/recollect.ts): in her chats, and in what Faro does by
+    // itself too, or a routine would send again what she said no to in a chat. Not in work another agent gave it.
+    const remembers = opts.depth === 0 && !opts.incognito
+    // A clean chat with her; which sensitive topics this agent may know is memory's call (mayKnowSensitive).
+    const cleanChat = conversation.kind === 'chat' && !conversation.tainted && !opts.tainted
+    // An incognito chat's words never reach the remote embedder: search by words only (services/side-providers.ts);
+    // nor those of a conversation that read her bank data (services/bank-context.ts).
+    const remote = !privately && !bankCarried(app.db, conversationId)
     if (!companion && recallQuery && !signal.aborted) {
       try {
         const window = app.conversations.recalledInWindow(conversation)
         const outside: Memory[] = []
-        memories = await app.memory.recall(recallQuery, agent.id, {
-          exclude: [...frozen.ids, ...window],
-          snapshotText: frozen.text,
-          // A clean chat with her; which sensitive topics this agent may know is memory's call (mayKnowSensitive).
-          sensitive: conversation.kind === 'chat' && !conversation.tainted && !opts.tainted,
-          // An incognito chat's words never reach the remote embedder: search by words only (services/side-providers.ts);
-          // nor those of a conversation that read her bank data (services/bank-context.ts).
-          remote: !privately && !bankCarried(app.db, conversationId),
-          bank: ceiling,
-          held: outside,
-          signal,
-        })
+        const [facts, past] = await Promise.all([
+          app.memory.recall(recallQuery, agent.id, { exclude: [...frozen.ids, ...window], snapshotText: frozen.text, sensitive: cleanChat, remote, bank: ceiling, held: outside, signal }),
+          remembers ? recollect(app, { agentId: agent.id, conversationId, text: recallQuery, clean: cleanChat, tainted: conversation.tainted || !!opts.tainted, bank: ceiling, remote, signal }) : undefined,
+        ])
+        memories = facts
+        remembered = past?.told ?? []
         held.memories = outside.filter((m) => nameable(m.bank)).length
-        if (opts.depth === 0 && conversation.kind === 'chat' && !signal.aborted) {
-          // An episode follows the rule of what it tells: a delicate one only in a clean chat, like a memory.
-          episode = app.memory.recallEpisode(recallQuery, conversationId, agent.id, { clean: conversation.kind === 'chat' && !conversation.tainted && !opts.tainted })
-          if (episode && window.includes(episode.id)) episode = undefined
-          const told = episode ? bankCarried(app.db, episode.conversationId) : 0
-          if (episode && away(told)) {
-            if (nameable(told)) held.episodes = 1
-            episode = undefined
-          }
-        }
+        held.chats = past?.heldChats.filter((c) => nameable(bankCarried(app.db, c)))
+        held.decisions = past?.heldDecisions
       } catch (e: any) {
         if (!signal.aborted) log.warn('recall failed:', e.message)
       }
@@ -2100,35 +2080,15 @@ export class Runtime {
     // What this agent is doing or did by itself outside this chat since she last wrote here (services/vigia.ts): the
     // chat that is asked «¿por fin lo hiciste?» knows, instead of doing it again.
     const own = conversation.kind === 'chat' && opts.depth === 0 && !conversation.incognito && !opts.incognito ? ownWork(app, conversationId, agent.id, opened.seq) : { lines: [], tainted: false, bank: 0 }
-    const heldChats = new Set<string>()
-    const previousActions = opts.depth === 0 && !opts.incognito && !conversation.incognito
-      ? ownActionContext(app, { agentId: agent.id, conversationId, query: recallQuery, clean: conversation.kind === 'chat' && !conversation.tainted && !opts.tainted, bank: ceiling, held: heldChats }) : undefined
-    // Another chat it goes on with carries what that chat carries (her words there included), and a decision of hers
-    // what it was asked and answered from (memory/decisions.ts decisionBank).
-    const continuityAll = opts.depth === 0 && !opts.background && !opts.incognito && tools.some((t) => t.name === 'conversation_recall')
-      ? recallContinuity(app, { agentId: agent.id, conversationId, query: recallQuery, clean: !conversation.tainted && !opts.tainted }) : []
-    const heldDecisions = new Set<string>()
-    const continuityRows = continuityAll.flatMap((r) => {
-      if (away(bankCarried(app.db, r.conversationId))) return (heldChats.add(r.conversationId), [])
-      const decisions = r.decisions?.filter((d) => !away(decisionBank(app, d)) || (heldDecisions.add(d.askId), false))
-      return [{ ...r, decisions: decisions?.length ? decisions : undefined }]
-    })
-    const includedDecisions = new Set(continuityAll.flatMap(r => r.decisions?.map(d => d.askId) ?? []))
-    const decisionRows = (opts.depth === 0 && !opts.incognito && !conversation.incognito
-      ? recallDecisions(app, { agentId: agent.id, conversationId, query: recallQuery, clean: conversation.kind === 'chat' && !conversation.tainted && !opts.tainted }).filter(d => !includedDecisions.has(d.askId)) : [])
-      .filter((d) => !away(decisionBank(app, d)) || (heldDecisions.add(d.askId), false))
-    held.chats = [...heldChats]
-    held.decisions = heldDecisions.size
-    const decisions = decisionsBlock(decisionRows)
-    // Another chat it goes on with is told once per window: an earlier message of this window that already carries the
-    // same row in its <contexto> is read again with it (conversations.ts), so writing it again only repeats it. A row
-    // that changed (a new request there, another answer) is told again, and so is everything a summary leaves out.
+    // What is remembered is told once per window: an earlier message of this window that already tells it is read again
+    // with its <contexto> (conversations.ts), so writing it again only repeats it. A summary leaves it out, and then it
+    // is told again.
     const toldHere = (text: string) => !!app.db.get('SELECT 1 FROM messages WHERE conversation_id = ? AND seq > ? AND id != ? AND instr(context, ?) > 0 LIMIT 1', conversationId, conversation.summaryUntil, opened.id, text)
-    const toldBefore = continuityRows.filter((r) => toldHere(continuityRowText(r)))
-    const continuity = continuityBlock(continuityRows.filter((r) => !toldBefore.includes(r)))
-    // Those rows left out live in an earlier message of the window. A compaction during the turn (on the budget, one in
+    const toldBefore = remembered.filter((t) => toldHere(`[${t.ref}]`))
+    const past = recollectionBlock(remembered.filter((t) => !toldBefore.includes(t)))
+    // Those left out live in an earlier message of the window. A compaction during the turn (on the budget, one in
     // the background, or after a refusal as too long) can fold that message into the summary, which keeps only what was
-    // said: before the model reads the history again, the rows it carried are written into this turn's <contexto>, each
+    // said: before the model reads the history again, what it carried is written into this turn's <contexto>, each
     // once. Cut and joined, never replaced: her words may hold «$&», which a replacement would read as a pattern.
     let toldUntil = conversation.summaryUntil
     const keepTold = () => {
@@ -2138,10 +2098,7 @@ export class Runtime {
       const stored = app.conversations.message(opened.id)?.context
       const end = stored?.lastIndexOf('</contexto>') ?? -1
       if (!stored || end < 0) return
-      const block = continuityBlock(toldBefore.filter((r) => {
-        const text = continuityRowText(r)
-        return !stored.includes(text) && !toldHere(text)
-      }))
+      const block = recollectionBlock(toldBefore.filter((t) => !stored.includes(`[${t.ref}]`) && !toldHere(`[${t.ref}]`)))
       if (block) app.conversations.updateMessage(opened.id, { context: `${stored.slice(0, end)}${block}\n${stored.slice(end)}` })
     }
     // Re-read after forgetAsked / keep / taint updates so existingProgress never carries stale pre-forget data (F2).
@@ -2173,36 +2130,17 @@ export class Runtime {
     // history is not written again (a finished task's never is: it says nothing about what comes after it).
     const progressIndex = open ? formatTaskProgressIndex(continues ? progress : open) : ''
     const progressTold = !!progressIndex && !!app.db.get('SELECT 1 FROM messages WHERE conversation_id = ? AND seq > ? AND instr(context, ?) > 0 LIMIT 1', conversationId, conversation.summaryUntil, progressIndex)
-    const dossierPulse = opts.depth === 0 && !opts.background && !opts.incognito && !conversation.incognito ? app.dossier.pulseSection(160) : ''
-    const allowDossierEmbed = !opts.incognito && !conversation.incognito && ceiling === 0 && !staysOnMac(app, { agentId: agent.id, conversationId }) && !detectStoredSecret(recallQuery)
-    const dossierHits = opts.depth === 0 && !opts.background && !opts.incognito && !conversation.incognito && recallQuery.trim().length >= 3
-      ? await app.dossier.recall(recallQuery, {
-          embedder: allowDossierEmbed ? await app.memoryEmbedder().catch(() => undefined) : undefined,
-          limit: 4,
-          clean: !conversation.tainted && !opts.tainted,
-          bank: ceiling,
-          excludeLayers: [1],
-        }).catch(() => [])
-      : []
-    const dossierNotes = dossierHits.map((h) => `- [${h.node.domain}${h.via === 'graph' ? '·conexión' : ''}] ${h.node.title}: ${h.node.summary}`)
-    // With her in it: what her other conversations with this agent are about, to look into one if she refers to it.
-    const withHer = opts.depth === 0 && !opts.background && !opts.incognito && !conversation.incognito
-    const otherConversations = withHer ? app.branches.treeMapSection(agent.id, conversationId, 8) : ''
     const context = contextBlock({
       source: input.source,
       host: app.host,
       memories,
-      episode,
-      continuity: [continuity, decisions, previousActions, companion && screenContinuity(app, conversationId, openedList[0]!.seq)].filter(Boolean).join('\n\n') || undefined,
+      past: [past, companion && screenContinuity(app, conversationId, openedList[0]!.seq)].filter(Boolean).join('\n\n') || undefined,
       corrections: frozen.corrections,
       pendingApprovals: companion ? 0 : app.approvals.pendingCount(),
       inbox: inbox.map((m) => app.dispatch.fenced(m)),
       boards: boards.lines,
       heldBack: heldBackLine(held),
       skillsNote: frozen.skillsNote,
-      dossierPulse: dossierPulse || undefined,
-      dossierNotes: dossierNotes.length ? dossierNotes : undefined,
-      otherConversations: otherConversations || undefined,
       // Who else of its own is at work right now: two runs of one job once drove the same browser without knowing of
       // each other. A chat with her already has its routines under way among what is its own (ownWork above).
       beside: opts.depth === 0 && !opts.pass && !opts.incognito && !conversation.incognito ? this.workingBeside(conversationId, agent.id, { tainted: conversation.tainted || !!opts.tainted }, conversation.kind !== 'chat') || undefined : undefined,
@@ -2214,8 +2152,7 @@ export class Runtime {
       // Where an open task stands, as a fact (shared/task-progress.ts): never for one that is done.
       taskProgress: progressIndex && !progressTold ? progressIndex : undefined,
     })
-    const recalled = [...memories.map((m) => m.id), ...(episode ? [episode.id] : [])]
-    app.conversations.updateMessage(opened.id, { context, recalled })
+    app.conversations.updateMessage(opened.id, { context, recalled: memories.map((m) => m.id) })
     // What this turn read of her bank data stays in this conversation's context from now on (services/bank-context.ts).
     // What entered on its own carries no more than the conversation already did, save a frozen prompt older than a
     // memory's mark: that prompt was read.
@@ -2422,18 +2359,12 @@ export class Runtime {
       ctx.researchHumanId = opened.id
       for (const item of active.queue) this.offerResearchInput(conversationId, active, item)
     }
-    const reviewTopic = () => {
-      if (tracksProgress && canTakeIn && !opts.depth && !opts.round && !ctx.incognito &&
-          agent.role === 'main' && agent.provider === 'local' && info?.localEngine === 'splash')
-        app.guide?.duringTurn(conversationId)
-    }
-    if (lastDirect) reviewTopic()
     // A burst is one assignment. Retain its exact constituents so an edit or
     // withdrawal can invalidate the brief before a helper reads it.
     const offerHelpers = (messages: Message[], correction = false) => {
       if (!tracksProgress || !canTakeIn || agent.role !== 'main' || opts.depth || opts.round || ctx.incognito ||
           !messages.every(m => directHuman(m) && !m.meta?.verificationReply && !m.meta?.queued &&
-            !m.meta?.withdrawn && !m.meta?.carried && !m.meta?.apart && (!m.meta?.instructionRevoked || correction)) ||
+            !m.meta?.withdrawn && (!m.meta?.instructionRevoked || correction)) ||
           bankCarried(app.db, conversationId)) return
       const humanId = messages.at(-1)?.id
       if (!humanId || humanId !== (correction ? ctx.workMessageId : ctx.humanMessageId)) return
@@ -2441,7 +2372,7 @@ export class Runtime {
       if (request.length > 8000 || app.memory.tombstoned(request)) return
       // An ambiguous message can yield a self-contained brief locally without
       // exposing the original. Always check the individual parts as well.
-      const briefOnly = !safeTopicText(request) || messages.length > 1 && messages.some(m => !safeTopicText(m.content))
+      const briefOnly = !tellable(request) || messages.length > 1 && messages.some(m => !tellable(m.content))
       if (briefOnly && (provider.id !== 'local' || !isOnThisComputer(cfg.baseUrl) ||
           [request, ...messages.map(m => m.content)].some(s => detectStoredSecret(s) || authenticationAnswerIn(s)))) return
       const origins = messages.map(m => ({ id: m.id, content: m.content }))
@@ -2536,7 +2467,6 @@ export class Runtime {
               tools = companionMacTools(toolsFor(app, agent), companion, vision, active?.runId)
               toolSpecs = specs(tools, app.host)
             }
-            reviewTopic()
             attachmentsHere = app.conversations.hasAttachments(conversationId)
             // Keep ongoing reads available for steering, without carrying forward an action grant.
             if (!helpers?.started) {

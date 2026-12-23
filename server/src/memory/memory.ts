@@ -2,6 +2,7 @@ import type { Db } from '../db.ts'
 import { bus } from '../bus.ts'
 import { id, now, parseJson, sha256, UserError, log } from '../util.ts'
 import { cosine, fromBlob, toBlob, type Embedder } from './embeddings.ts'
+import { normalize } from './roots.ts'
 import { embedPause } from '../providers/embed-pause.ts'
 import { asksToForget, CATEGORY_LABEL, identityKey, isCategory, relationsIn, sensitiveCategory, sensitiveCues, sensitiveTopics, type SensitiveTopic } from './sensitive.ts'
 import { dropMetaReasoning, emptyReport, forgetEpisodeRows, forgetSummary, forgotNote, forgetTopic, mergeReports, sayer, scrubMemory, scrubTaskProgress, topicSayer, type ForgetReport, type ScrubHooks, type Topic } from './forget.ts'
@@ -261,15 +262,14 @@ function audienceOf(raw: unknown): string[] | null {
   return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : null
 }
 
-function toEpisode(r: any, forModel = true): Episode {
-  const secret = forModel ? detectStoredSecret : storedAccessSecret
+function toEpisode(r: any): Episode {
   return {
     id: r.id,
     conversationId: r.conversation_id,
     agentId: r.agent_id,
-    title: secret(r.title ?? '') ? 'Conversación' : r.title,
-    summary: (forModel ? withoutAuthenticationAnswers(String(r.summary ?? '')) : String(r.summary ?? '')).split('\n').filter((line) => !secret(line)).join('\n'),
-    openLoops: parseJson<unknown[]>(r.open_loops, []).filter((line): line is string => typeof line === 'string' && !secret(line) && !sensitiveCategory(line)),
+    title: detectStoredSecret(r.title ?? '') ? 'Conversación' : r.title,
+    summary: withoutAuthenticationAnswers(String(r.summary ?? '')).split('\n').filter((line) => !detectStoredSecret(line)).join('\n'),
+    openLoops: parseJson<unknown[]>(r.open_loops, []).filter((line): line is string => typeof line === 'string' && !detectStoredSecret(line) && !sensitiveCategory(line)),
     fromSeq: r.from_seq,
     toSeq: r.to_seq,
     startedAt: r.started_at,
@@ -304,15 +304,7 @@ export function hashedCues(text: string): string[] {
   return sensitiveCues(text).map((c) => sha256(`faro-cue:${c}|${people}`).slice(0, 16))
 }
 
-export function normalize(text: string) {
-  return text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
+export { normalize }
 
 /** Distinctive words of a text: normalized, no stopwords, at least 3 characters. */
 export function terms(text: string): string[] {
@@ -891,6 +883,22 @@ export class MemoryService {
    */
   private async queryVector(text: string, signal?: AbortSignal, remote = true): Promise<{ model: string; vector: Float32Array } | undefined> {
     if (detectStoredSecret(text)) return undefined
+    // A turn asks the same question of her memories and of what was said (memory/recollect.ts): embedded once.
+    const asked = this.asked
+    if (asked && asked.text === text && asked.remote === remote && Date.now() - asked.at < 20_000) return asked.vector
+    const vector = this.embedQuestion(text, signal, remote)
+    this.asked = { text, remote, at: Date.now(), vector }
+    return vector
+  }
+
+  private asked?: { text: string; remote: boolean; at: number; vector: Promise<{ model: string; vector: Float32Array } | undefined> }
+
+  /** The vector of what she asks, for what is searched beside her memories (memory/recollect.ts). */
+  questionVector(text: string, agentId: string, signal?: AbortSignal, remote = true): Promise<{ model: string; vector: Float32Array } | undefined> {
+    return this.queryVector(text, signal, remote && this.remoteOk(agentId))
+  }
+
+  private async embedQuestion(text: string, signal?: AbortSignal, remote = true): Promise<{ model: string; vector: Float32Array } | undefined> {
     const embedder = await this.embedder().catch(() => undefined)
     if (!embedder || signal?.aborted || (!remote && !embedder.onDevice)) return undefined
     const started = embedder.starting?.()
@@ -1709,7 +1717,7 @@ export class MemoryService {
     const text = JSON.stringify(args ?? {})
     const about = sensitiveCues(text).some((c) => owed.cues.includes(c))
     const deleting = /\b(borr|olvid|elimin|suprim|delet|forget)\w*/i.test(text)
-    if (/^(memory_search|memory_about)$/.test(toolName) && about) return 'Ya está olvidado: Faro lo quitó en código de la memoria y de todas partes. No lo busques; díselo con lo que te dijo Faro.'
+    if (/^memory_(search|open)$/.test(toolName) && about) return 'Ya está olvidado: Faro lo quitó en código de la memoria y de todas partes. No lo busques; díselo con lo que te dijo Faro.'
     if (/^(plan_check|task_schedule|reminder_create|calendar_create_event|memory_remember|notify_user|ask_person)$/.test(toolName) && (about || deleting)) return 'No: tu persona acaba de pedir que esto se olvide. No te apuntes revisiones, tareas ni avisos sobre ello; Faro ya lo quitó de todas partes, también de tus otros agentes.'
     if (/^(agent_|board_post)/.test(toolName) && (about || deleting)) return 'No hace falta: Faro ya lo quitó en código de la memoria de todos tus agentes, sin que nadie tenga que repetirlo. No se lo cuentes ni se lo pidas a otro agente.'
     return undefined
@@ -1972,7 +1980,7 @@ export class MemoryService {
       .map(toMemory).filter(safeStoredMemory)
   }
 
-  // ── Episodes: what happened in each stretch of conversation, searchable by date ──
+  // ── Episodes: what happened in each stretch of conversation ──
 
   /**
    * An episode follows the rule of what it tells (docs/profundidad/03 A1): sensitive when a memory learned from its
@@ -2039,61 +2047,6 @@ export class MemoryService {
   mayKnowEpisode(agent: string | Reader, e: Pick<Episode, 'sensitive' | 'sensitiveCategory' | 'agentId' | 'conversationId'>, clean: boolean): boolean {
     // What it tells carries what its conversation read of her bank data (services/bank-context.ts).
     return this.mayKnowSensitive(agent, { sensitive: e.sensitive, sensitiveCategory: e.sensitiveCategory, audience: null, agentId: null, learnedBy: e.agentId, conversationId: e.conversationId, bank: bankCarried(this.db, e.conversationId) }, clean)
-  }
-
-  /**
-   * `tainted`: the conversation behind the episode read untrusted content, so its summary may carry an injection.
-   * `agentId`: only that agent's own conversations (an agent never reads what the person told another one), and a
-   * sensitive one only in a run that may know it (`clean`, this run: a chat with her that read nothing untrusted).
-   * Without `agentId` (Memoria, her own app), all of them.
-   */
-  searchEpisodes(text: string, opts: { limit?: number; excludeConversation?: string; trustedOnly?: boolean; agentId?: string; clean?: boolean } = {}): (Episode & { relevance: number; tainted: boolean })[] {
-    const q = ftsQuery(text)
-    if (!q) return []
-    const query = terms(text)
-    const limit = opts.limit ?? 10
-    return this.db
-      .all(
-        `SELECT e.*, c.tainted AS conversation_tainted FROM episodes_fts f JOIN episodes e ON e.rowid = f.rowid JOIN conversations c ON c.id = e.conversation_id
-         WHERE episodes_fts MATCH ? AND e.conversation_id IS NOT ? ${opts.trustedOnly ? 'AND c.tainted = 0' : ''} ${opts.agentId ? 'AND e.agent_id = ?' : ''} ORDER BY bm25(episodes_fts) LIMIT ?`,
-        q,
-        opts.excludeConversation ?? null,
-        ...(opts.agentId ? [opts.agentId] : []),
-        opts.agentId ? limit * 3 : limit,
-      )
-      .map((r) => ({ ...toEpisode(r, !!opts.agentId), relevance: lexicalCoverage(query, terms(`${r.title} ${r.summary}`)), tainted: !!r.conversation_tainted }))
-      .filter((e) => !opts.agentId || this.mayKnowEpisode(opts.agentId, e, !!opts.clean))
-      .slice(0, limit)
-  }
-
-  /**
-   * At most one past conversation, and only when it clearly matches (R ≥ 0.6). `clean`: this run may know delicate
-   * things (by default: the conversation is a chat with her that read nothing untrusted).
-   */
-  recallEpisode(text: string, conversationId: string, agentId?: string, opts: { clean?: boolean } = {}): Episode | undefined {
-    if (isTrivial(text)) return undefined
-    const clean = opts.clean ?? !!this.db.get("SELECT 1 FROM conversations WHERE id = ? AND kind = 'chat' AND tainted = 0", conversationId)
-    const best = this.searchEpisodes(text, { limit: 5, excludeConversation: conversationId, trustedOnly: true, agentId, clean }).sort((a, b) => b.relevance - a.relevance)[0]
-    return best && best.relevance >= 0.6 ? best : undefined
-  }
-
-  episodes(limit = 50): Episode[] {
-    return this.db.all('SELECT * FROM episodes ORDER BY ended_at DESC LIMIT ?', limit).map(r => toEpisode(r, false))
-  }
-
-  /** Open loops from recent episodes, for the morning brief (which shows on a lock screen: nothing delicate or bank-exposed). */
-  openLoops(days = 7): { loop: string; episode: Episode }[] {
-    const since = new Date(Date.now() - days * 86_400_000).toISOString()
-    return this.db
-      .all(
-        `SELECT e.* FROM episodes e
-         JOIN conversations c ON c.id = e.conversation_id
-         WHERE e.ended_at >= ? AND e.sensitivity != 'sensitive' AND c.incognito = 0 AND c.bank = 0
-         ORDER BY e.ended_at DESC LIMIT 50`,
-        since,
-      )
-      .map(r => toEpisode(r))
-      .flatMap((e) => e.openLoops.map((loop) => ({ loop, episode: e })))
   }
 
   // ── People and places ──
@@ -2163,14 +2116,12 @@ export class MemoryService {
     return this.db.all('SELECT * FROM entities ORDER BY name').map(toEntity)
   }
 
-  /** A card: who or what it is, facts true now (with date and origin), what was true before, and episodes. */
   /**
-   * With `agentId`, the card as that agent may see it: its own memories and, by its memory_access, the person's;
-   * only its own conversations; and the person's people cards only with full access. Without it (the app), all.
-   * For an agent, the card lists only conversations that read nothing untrusted (a title written from a web page is
-   * not something to hand the model as fact: docs/profundidad/03 M3), and a delicate one only when `clean`.
+   * A card: who or what it is, facts true now (with date and origin) and what was true before. With `agentId`, as that
+   * agent may see it: its own memories and, by its memory_access, the person's; and the person's people cards only with
+   * full access. Without it (the app), all.
    */
-  about(name: string, agentId?: string, opts: { clean?: boolean } = {}): { entity?: Entity; facts: Memory[]; past: Memory[]; episodes: (Episode & { tainted?: boolean })[] } {
+  about(name: string, agentId?: string): { entity?: Entity; facts: Memory[]; past: Memory[] } {
     const v = agentId ? this.visibleTo(agentId) : undefined
     const cards = !agentId || this.seesPersonMemories(agentId)
     const entity = cards ? this.findEntity(name) : undefined
@@ -2185,9 +2136,8 @@ export class MemoryService {
     const words = entity ? [entity.name, ...entity.aliases].join(' ') : name
     const seen = new Set(facts.map((m) => m.id))
     for (const m of this.search(words, { limit: 10, agentId })) if (!seen.has(m.id) && containedIn(terms(entity?.name ?? name), terms(m.content)) > 0) facts.push(m)
-    const episodes = this.searchEpisodes(entity?.name ?? name, { limit: 5, agentId, trustedOnly: !!agentId, clean: opts.clean })
     const visibleEntity = entity && agentId ? { ...entity, name: withoutAuthenticationAnswers(entity.name), relation: entity.relation ? withoutAuthenticationAnswers(entity.relation) : entity.relation, card: withoutAuthenticationAnswers(entity.card), aliases: entity.aliases.filter(x => !detectStoredSecret(x)) } : entity
-    return { entity: visibleEntity, facts: this.bankKnown(agentId, facts.filter(m => !agentId || safeStoredMemory(m))), past: this.bankKnown(agentId, past.filter(m => !agentId || safeStoredMemory(m))), episodes }
+    return { entity: visibleEntity, facts: this.bankKnown(agentId, facts.filter(m => !agentId || safeStoredMemory(m))), past: this.bankKnown(agentId, past.filter(m => !agentId || safeStoredMemory(m))) }
   }
 
   // ── Background spend (reflection, consolidation): a hard daily cap ──

@@ -47,6 +47,15 @@ export class ActivityLog {
     return rows.map((r) => ({ id: r.id, agentId: r.agent_id, kind: r.kind, title: r.title, detail: parseJson(r.detail, {}), createdAt: r.created_at }))
   }
 
+  /** What an agent did whose title says any of these words (or their roots, memory/roots.ts), the last first. */
+  actionsSaying(agentId: string, roots: readonly string[], limit = 60): ActivityItem[] {
+    if (!roots.length) return []
+    const rows = this.db.all(
+      `SELECT * FROM (SELECT * FROM activity WHERE agent_id = ? AND kind = 'action' ORDER BY seq DESC LIMIT 4000) WHERE ${roots.map(() => 'instr(fold(title), ?) > 0').join(' OR ')} ORDER BY seq DESC LIMIT ?`,
+      agentId, ...roots, limit)
+    return rows.map((r) => ({ id: r.id, agentId: r.agent_id, kind: r.kind, title: r.title, detail: parseJson(r.detail, {}), createdAt: r.created_at }))
+  }
+
   /**
    * The newest entries that can be said in words: everything but an agent's raw steps (a click, a command), of which
    * only those done with `tools` or with one of her connections count. A hundred steps do not push them out.

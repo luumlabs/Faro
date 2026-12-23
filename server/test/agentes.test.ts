@@ -195,7 +195,7 @@ test('broker: audits before answering, counts what it held back, and delivers no
 
 // ── 3. Private memory ────────────────────────────────────────────────────────────────────────────────────
 
-test('private: never out through about, recall, search or episodes; memory_access narrows the person’s too', async () => {
+test('private: never out through recall, a search or what was said in its chats; memory_access narrows the person’s too', async () => {
   const { app, inv, compras, cleanup } = setup()
   app.memory.remember({ content: 'Ana, su hermana, quiere una bicicleta roja', agentId: compras.id, visibility: 'private', subject: { name: 'Ana', relation: 'hermana' } })
   app.memory.remember({ content: 'Ana, su hermana, vive en Lima', subject: { name: 'Ana', relation: 'hermana' } })
@@ -205,18 +205,17 @@ test('private: never out through about, recall, search or episodes; memory_acces
   assert.match(facts(compras.id), /bicicleta/)
   assert.doesNotMatch(JSON.stringify(await app.memory.recall('¿Qué quiere Ana, su hermana, de regalo? ¿una bicicleta?', inv.id)), /bicicleta/)
   assert.equal((await app.memory.find('bicicleta roja', inv.id)).length, 0)
-  const about = await tool('memory_about').run({ name: 'Ana' }, ctxOf(app, inv, app.conversations.create(inv.id).id))
-  assert.doesNotMatch(about.content, /bicicleta/)
 
   const c = app.conversations.create(compras.id)
-  const m = app.conversations.add(c.id, { role: 'user', content: 'Busca una bicicleta roja para Ana' })
-  const ts = new Date().toISOString()
-  app.memory.addEpisode({ conversationId: c.id, agentId: compras.id, title: 'Bicicleta roja para Ana', summary: 'Buscamos bicicletas rojas para su hermana', fromSeq: m.seq, toSeq: m.seq, startedAt: ts, endedAt: ts })
-  assert.equal(app.memory.searchEpisodes('bicicleta Ana', { agentId: inv.id }).length, 0)
-  assert.equal(app.memory.searchEpisodes('bicicleta Ana', { agentId: compras.id }).length, 1)
-  assert.equal(app.memory.recallEpisode('¿Qué pasó con la bicicleta roja de Ana?', 'cnv_otra', inv.id), undefined)
-  const episodes = await tool('memory_search').run({ query: 'bicicleta Ana', type: 'episodes' }, ctxOf(app, inv, app.conversations.create(inv.id).id))
-  assert.match(episodes.content, /No encontré/)
+  app.conversations.add(c.id, { role: 'user', source: 'mac', content: 'Busca una bicicleta roja para Ana, de talla mediana' })
+  app.conversations.add(c.id, { role: 'assistant', source: 'agent', content: 'He encontrado tres de talla mediana.' })
+  const search = async (agent: Agent, query: string) => (await tool('memory_search').run({ query }, ctxOf(app, agent, app.conversations.create(agent.id).id))).content
+  assert.match(await search(inv, 'Ana'), /Lima/)
+  assert.doesNotMatch(await search(inv, 'Ana'), /bicicleta|talla mediana/)
+  assert.match(await search(inv, 'talla mediana'), /No recuerdas nada/)
+  const own = await search(compras, 'Ana')
+  assert.match(own, /quiere una bicicleta/)
+  assert.match(own, /talla mediana/)
 
   // memory_access: own sees nothing of the person, profile only the profile.
   app.memory.setProfile('## Sobre ti\nVives en Valencia.')

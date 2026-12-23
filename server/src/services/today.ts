@@ -1,6 +1,6 @@
 import { isCompanion } from '../agents/companion.ts'
-import { agendaIndex } from '../../../shared/conversation-topics.ts'
-import { safeTopicText } from '../memory/branches.ts'
+import { saysRoot, subjectRoots, wordsOf } from '../memory/roots.ts'
+import { tellable } from '../memory/tellable.ts'
 import { visibleMargin } from './margin-watch.ts'
 import { execFile } from 'node:child_process'
 import type { App } from '../app.ts'
@@ -200,15 +200,24 @@ function agendaLinks(app: App, items: AgendaItem[], enabled: boolean) {
   const agent = app.agents?.main()
   if (!agent?.tools.includes('apps') || !app.conversations) return items
   const snapshot = app.memory.tombstoneSnapshot()
-  const rooms = app.conversations.agendaTopics(agent.id).filter(c => safeTopicText(c.title) && !app.memory.tombstoned(c.title, { snapshot }))
+  const rooms = app.conversations.titled(agent.id).filter(c => tellable(c.title) && !app.memory.tombstoned(c.title, { snapshot }))
+    .map(c => ({ ...c, roots: subjectRoots(c.title).filter(r => !MEETING.has(r)) }))
   if (!rooms.length) return items
-  const match = agendaIndex(rooms)
   return items.map((item): AgendaItem => {
-    if (item.target || item.kind === 'task' || item.title.length > 480 || !safeTopicText(item.title)) return item
-    const room = match(item.title)
-    if (!room) return item
-    return { ...item, related: { kind: 'conversation', agentId: agent.id, conversationId: room.id, title: room.title } }
+    if (item.target || item.kind === 'task' || item.title.length > 480 || !tellable(item.title)) return item
+    const room = roomOf(item.title, rooms)
+    return room ? { ...item, related: { kind: 'conversation', agentId: agent.id, conversationId: room.id, title: room.title } } : item
   })
+}
+
+/** What any appointment may be called: two that share only this are not about the same thing. */
+const MEETING = new Set(subjectRoots('reunión llamada cita equipo semanal mensual agenda meeting call team weekly monthly sync catchup zoom', 40))
+
+/** The chat an appointment is about: two telling words of its title or more, half of them at least, and only one such chat. */
+function roomOf<R extends { roots: string[] }>(title: string, rooms: readonly R[]): R | undefined {
+  const words = wordsOf(title)
+  const found = rooms.map(room => ({ room, n: room.roots.filter(r => saysRoot(r, words)).length })).filter(({ room, n }) => n >= 2 && n >= room.roots.length / 2).sort((a, b) => b.n - a.n)
+  return found[0] && found[0].n !== found[1]?.n ? found[0].room : undefined
 }
 
 function scheduledItem(task: Pick<Task, 'title' | 'nextRunAt' | 'agentId' | 'conversationId'>): AgendaItem {

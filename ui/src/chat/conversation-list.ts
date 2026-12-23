@@ -1,5 +1,3 @@
-export { groupTopics } from '../../../shared/conversation-topics.ts'
-
 /**
  * Her conversations with an agent, within each section of the sheet (chat/Sessions.tsx). «Faro» first (her main one,
  * `main`), then what waits for her and what is at work (they rise with their light), then the rest as the Mac sends

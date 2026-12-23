@@ -3,6 +3,7 @@ import { log, now, parseJson, sha256 } from '../util.ts'
 import { containedIn, hashedTerms, normalize, terms, termsOfNormalized } from './memory.ts'
 import { foldText } from '../db.ts'
 import { GENERIC_CUES, sensitiveCategory, sensitiveCues } from './sensitive.ts'
+import { unsay } from './told.ts'
 import { language } from '../i18n/index.ts'
 
 /*
@@ -649,7 +650,7 @@ export function neutralTitle(iso: string): string {
 }
 
 /**
- * Deletes episodes and the lines of later contexts that recalled them («Conversación relacionada (…): título…»).
+ * Deletes episodes, with what other conversations were told of that stretch (memory/told.ts).
  * Returns how many episodes went.
  */
 export function forgetEpisodeRows(db: Db, ids: string[]): number {
@@ -660,25 +661,9 @@ export function forgetEpisodeRows(db: Db, ids: string[]): number {
     db.setSetting('memory.continuity.revision', db.setting('memory.continuity.revision', 0) + 1)
     const key = `memory.continuity.skip:${e.conversation_id}`
     db.setSetting(key, Math.max(db.setting(key, 0), e.to_seq))
-    const origin = `%"conversationId":"${e.conversation_id}"%`
-    // A recalled transcript may already have become a tool result or a compacted summary in another chat.
-    const derived = db.all<{ conversation_id: string }>("SELECT DISTINCT conversation_id FROM messages WHERE ((context LIKE '%Continuidad entre tus chats%' OR context LIKE '%Decisiones humanas verificadas%') AND context LIKE ?) OR (tool_name = 'conversation_recall' AND content LIKE ?)", origin, origin)
-    for (const row of derived) db.run("UPDATE conversations SET summary = '', memory_snapshot = '' WHERE id = ?", row.conversation_id)
-    db.run("UPDATE messages SET content = '(Conversación de origen olvidada)' WHERE tool_name = 'conversation_recall' AND content LIKE ?", origin)
-    for (const row of db.all<{ seq: number; context: string }>("SELECT seq, context FROM messages WHERE context LIKE '%Continuidad entre tus chats%' OR context LIKE '%Decisiones humanas verificadas%'")) {
-      const cleaned = cleanLines(row.context, (line) => line.includes(`\"conversationId\":\"${e.conversation_id}\"`), null)
-      if (cleaned !== undefined) db.run('UPDATE messages SET context = ? WHERE seq = ?', cleaned, row.seq)
-    }
+    unsay(db, e.conversation_id, e.to_seq)
     db.run('DELETE FROM episodes WHERE id = ?', episodeId)
-    try {
-      db.run('DELETE FROM user_dossier_nodes WHERE evidence_ids_json LIKE ?', `%${episodeId}%`)
-    } catch {}
     n++
-    const quoted = (line: string) => line.startsWith('Conversación relacionada') && line.includes(e.title)
-    for (const r of db.all<{ seq: number; context: string }>("SELECT seq, context FROM messages WHERE context LIKE '%Conversación relacionada%' AND recalled LIKE ?", `%${episodeId}%`)) {
-      const next = cleanLines(r.context, quoted, null)
-      if (next !== undefined) db.run('UPDATE messages SET context = ? WHERE seq = ?', next, r.seq)
-    }
   }
   return n
 }

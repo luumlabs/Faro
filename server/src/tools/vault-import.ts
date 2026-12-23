@@ -58,7 +58,7 @@ async function source(ctx: ToolContext, path: string, requestedSite?: string) {
   try { real = await realpath(abs) } catch { throw new ToolError('No encuentro ese archivo. Busca su nombre y ubicación, sin leer su contenido con la terminal.') }
   if (protectedPaths(ctx.app.options.dataDir, homedir(), undefined, true).some(p => within(real, p)) || !['.txt','.md','.json'].includes(extname(real).toLowerCase())) throw new ToolError('La importación privada admite archivos de acceso .txt, .md o .json que hayas indicado, no almacenes internos ni exportaciones de gestores.')
   const instructions = credentialInstructions(ctx, m, real, abs)
-  if (!instructions.candidates.length) throw new ToolError('Necesito identificar el archivo o la carpeta de accesos que tu persona indicó para este encargo. Consulta conversation_recall para recuperar el origen; aclara sólo la ubicación si aún es ambigua, nunca la contraseña.')
+  if (!instructions.candidates.length) throw new ToolError('Necesito identificar el archivo o la carpeta de accesos que tu persona indicó para este encargo. Búscalo en lo que se dijo antes (memory_search); aclara sólo la ubicación si aún es ambigua, nunca la contraseña.')
   if (requestedSite && (parseSites(requestedSite).bad.length || parseSites(requestedSite).sites[0] !== requestedSite)) throw new ToolError('Indica un sitio concreto para esta cuenta, sin ruta ni contenido privado.')
   const authorized = await authorizeSource(ctx, m, instructions.candidates, instructions.chain, real, requestedSite)
   const assertCurrent = () => {

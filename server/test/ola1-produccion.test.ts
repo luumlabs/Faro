@@ -104,26 +104,26 @@ test('agentFile denies /etc/hosts and allows regular tmp file', () => {
   }
 })
 
-test('eraseAll wipes dossier nodes/edges/runs, branch_meta, and dataDir/sandbox', async () => {
+test('eraseAll wipes what was said, its index by words and by meaning, and dataDir/sandbox', async () => {
   const dataDir = tmp()
   const app = new App({ dataDir })
   try {
-    const node = app.dossier.upsertNode({ domain: 'projects', title: 'Project Atlas', summary: 'Launching project Atlas', layer: 2, origin: 'user_ui' })
-    assert.ok(node)
     const agent = app.agents.create({ name: 'Faro', role: 'main', provider: 'deepseek', model: 'deepseek-chat' })
     const conv = app.conversations.create(agent.id, 'chat')
     app.conversations.add(conv.id, { role: 'user', source: 'mac', content: 'Secret Launch del proyecto Atlas' })
-    app.branches.recordTurnSummary(conv.id)
-    assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM branch_meta WHERE topic_summary != ''")?.n, 1)
+    app.conversations.add(conv.id, { role: 'assistant', source: 'agent', content: 'Anotado.' })
+    app.db.run('UPDATE messages SET created_at = ?', new Date(Date.now() - 86_400_000).toISOString())
+    const { embedSaid } = await import('../src/memory/said.ts')
+    await embedSaid(app, { model: 'local/test', onDevice: true, embed: async (texts: string[]) => texts.map(() => Float32Array.of(1, 0)) } as any)
+    const count = (sql: string) => app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${sql}`)!.n
+    assert.deepEqual([count("said_fts WHERE said_fts MATCH 'atlas'"), count('said_vectors')], [1, 1])
     const sandboxDir = join(dataDir, 'sandbox')
     mkdirSync(sandboxDir, { recursive: true })
     writeFileSync(join(sandboxDir, 'leftover.txt'), 'temp')
 
     await eraseAll(app)
 
-    assert.equal(app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM user_dossier_nodes')?.n, 0)
-    assert.equal(app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM user_dossier_edges')?.n, 0)
-    assert.equal(app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM branch_meta')?.n, 0)
+    assert.deepEqual([count("said_fts WHERE said_fts MATCH 'atlas'"), count('said_vectors')], [0, 0])
     assert.equal(existsSync(join(sandboxDir, 'leftover.txt')), false, 'sandbox files should be removed on eraseAll')
   } finally {
     await app.stop()
@@ -134,7 +134,7 @@ test('a Command Code key written in her conversation is caught before the model,
   const dataDir = tmp()
   const app = new App({ dataDir })
   const main = app.agents.create({ name: 'Faro', role: 'main', provider: 'deepseek', model: 'deepseek-chat' })
-  const conversation = app.branches.ensureMain(main.id)
+  const conversation = app.conversations.ensureMain(main.id)
   const auth = new Auth(app.db, { admin: 'admin_tok_ola1', strong: 'strong_tok_ola1', bridge: 'bridge_tok_ola1' })
   const server = createServer(createApi(app, auth, { get: () => null, set: () => {} }))
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))

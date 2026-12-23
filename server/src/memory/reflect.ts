@@ -1,7 +1,7 @@
 import { plainEpisodeSource } from './episode-source.ts'
 import type { App } from '../app.ts'
 import type { Agent } from '../agents/agents.ts'
-import { readingOrder, topicsThatWent, wentLine, type Conversation, type Message } from '../agents/conversations.ts'
+import { readingOrder, type Conversation, type Message } from '../agents/conversations.ts'
 import type { ReasoningLevel, Usage } from '../providers/types.ts'
 import { localNow, log, now, truncate } from '../util.ts'
 import { declinedProposals, FOLLOWUP_RULES, FOLLOWUP_SHAPE, proposeFollowups } from '../services/today.ts'
@@ -20,7 +20,7 @@ import { language, languageLine, say } from '../i18n/index.ts'
 import { noteReflection } from '../services/health.ts'
 import { filesLine } from '../services/attachments.ts'
 import { refsLine, storedRefs } from '../services/refs.ts'
-import { compactionTranscript, resultRecoveryNote } from './results.ts'
+import { compactionTranscript, recoveryNote } from './results.ts'
 import { toldOnce } from '../agents/prompt.ts'
 import { herWord } from '../../../shared/her-words.ts'
 import { isOnDevice } from '../services/side-providers.ts'
@@ -822,7 +822,6 @@ export class Reflection {
     if ((minutes >= 210 && !ranToday) || sinceLast >= 25) await this.consolidate()
     // Consolidation may have waited behind another chat or outlived a reset.
     if (!this.stillValid(generation)) return
-    await this.app.research.maybeRunDaily(at).catch((e) => log.warn('daily user research:', e?.message ?? e))
   }
 
   consolidate(): Promise<{ archived: string[]; merged: [string, string][]; profile: boolean; notes: number }> {
@@ -1008,8 +1007,6 @@ export class Reflection {
     // stretch is read by her own model, as its turns were.
     const blocked = Number(app.db.get<{ skill_blocked_seq: number }>('SELECT skill_blocked_seq FROM conversations WHERE id = ?', conversationId)?.skill_blocked_seq ?? 0)
     // Other agents' notes may give way to her words when the summary's input cannot hold both (memory/results.ts).
-    // Her words of a topic that went to its own conversation say so, as the model reads them (agents/conversations.ts).
-    const went = topicsThatWent(messages)
     // Read by her own model where the stretch may not leave it: an incognito chat, one that carries her bank data.
     const quiet = privately || conversation.incognito || !!bankCarried(app.db, conversationId) || firstSeq <= blocked
     const reader = this.model(agent, quiet)
@@ -1018,9 +1015,8 @@ export class Reflection {
     const transcript = compactionTranscript(orderedOld, compactedSpeaker, limit, (m) => {
       const refs = m.role === 'user' ? storedRefs(m.meta) : []
       const came = m.context && m.seq > blocked ? toldOnce(withoutAuthenticationAnswers(m.context)) : []
-      const gone = herWord(m) ? went(m) : undefined
       return {
-        keep: `${m.files?.length ? `\n${filesLine(m.files)}` : ''}${refs.length ? `\n${refsLine(refs)}` : ''}${gone ? `\n${wentLine(gone.id)}` : ''}`,
+        keep: `${m.files?.length ? `\n${filesLine(m.files)}` : ''}${refs.length ? `\n${refsLine(refs)}` : ''}`,
         extra: came.length ? `\n${CAME_WITH}\n${came.join('\n')}` : '',
       }
     })
@@ -1048,7 +1044,7 @@ export class Reflection {
     if (!still || (still.maxSeq ?? 0) < lastSeq || still.n < old.length) return
     if (conversation.tainted && !current.tainted) return
     // The skills loaded before the cut, her words and a routine's order are said again beside it as they were (agents/in-view.ts).
-    app.conversations.update(conversationId, { summary: `${summary.trim()}\n\n${resultRecoveryNote(conversationId, lastSeq)}`, summaryUntil: lastSeq })
+    app.conversations.update(conversationId, { summary: `${summary.trim()}\n\n${recoveryNote(conversationId)}`, summaryUntil: lastSeq })
     log.info(`compacted ${conversationId} up to seq ${lastSeq}`)
   }
 }

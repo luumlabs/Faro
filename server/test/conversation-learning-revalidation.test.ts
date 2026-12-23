@@ -7,7 +7,8 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { createAsk, answerAsk } = await import('../src/services/attention.ts')
-const { recallDecisions, decisionsBlock } = await import('../src/memory/decisions.ts')
+const { recollect } = await import('../src/memory/recollect.ts')
+const { recollectionBlock } = await import('../src/memory/told.ts')
 
 function fixture(t: TestContext, provider = 'local') {
   const directory = mkdtempSync(join(tmpdir(), 'faro-independent-learning-revalidation-'))
@@ -46,12 +47,7 @@ test('revalidation: source deletion during active runtime removes the standalone
   await started.promise
   try {
     assert.match(requests[0]!, /INFLIGHT_PRIVATE_FIXTURE/)
-    app.conversations.update(task.id, { summary: 'Derived INFLIGHT_PRIVATE_FIXTURE' })
-    app.db.update('conversations', task.id, { memory_snapshot: '{"text":"Derived INFLIGHT_PRIVATE_FIXTURE","ids":[]}' })
-    assert.match(app.db.get('SELECT memory_snapshot FROM conversations WHERE id=?', task.id)?.memory_snapshot, /INFLIGHT_PRIVATE_FIXTURE/)
     app.conversations.delete(source.id)
-    assert.equal(app.conversations.get(task.id).summary, '')
-    assert.equal(app.db.get('SELECT memory_snapshot FROM conversations WHERE id=?', task.id)?.memory_snapshot, '')
   } finally { release.resolve() }
   await work
   assert.equal(requests.length, 2)
@@ -61,7 +57,7 @@ test('revalidation: source deletion during active runtime removes the standalone
 
 test('revalidation: late compaction cannot restore a standalone decision after deleting its origin', async t => {
   const { app, agent, source, task } = fixture(t)
-  const block = decisionsBlock(recallDecisions(app, { agentId: agent.id, conversationId: task.id, query: 'propuesta violeta', clean: true }))!
+  const block = recollectionBlock((await recollect(app, { agentId: agent.id, conversationId: task.id, text: 'propuesta violeta', clean: true, bank: 0 })).told)!
   assert.match(block, /INFLIGHT_PRIVATE_FIXTURE/)
   app.conversations.add(task.id, { role: 'user', source: 'mac', content: 'Continuar', context: block })
   for (let i = 0; i < 24; i++) app.conversations.add(task.id, { role: i % 2 ? 'assistant' : 'user', source: i % 2 ? 'agent' : 'mac', content: `Unrelated fixture ${i}` })

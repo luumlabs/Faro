@@ -127,7 +127,6 @@ const { createRoot } = await import('react-dom/client')
 const { flushSync } = await import('react-dom')
 
 const listeners = new Set<(event: any) => void>()
-const receive = (event: unknown) => listeners.forEach(listener => listener(event))
 const client = {
   onUnauthorized: undefined as unknown,
   get: async (path: string) => mac.route('GET', path, undefined),
@@ -226,107 +225,6 @@ test('typing keeps dictation available beside a separate submit button for Voice
   assert.equal(control(), mic)
   assert.equal(control().getAttribute('aria-pressed'), 'false')
   assert.ok(thinks() === chip)
-})
-
-test('the source link renders once, immediately before the first copied exchange', async t => {
-  const original = mac.messages
-  t.after(() => { mac.messages = original })
-  const carried = { from: 'original', fromTitle: 'Proyecto de origen', at: AT }
-  const { host } = await chat(t, () => {
-    mac.messages = [
-      said('m1', 1, 'user', 'Pregunta inicial'),
-      said('m2', 2, 'assistant', 'Respuesta inicial'),
-      { ...said('m3', 3, 'user', 'Pregunta trasladada'), carried },
-      { ...said('m4', 4, 'assistant', 'Respuesta trasladada'), carried },
-    ]
-  })
-  assert.equal(host.querySelectorAll('button.went').length, 1)
-  const transcript = words(host)
-  const link = transcript.indexOf('Proyecto de origen')
-  assert.ok(transcript.includes('Pregunta inicial'))
-  assert.ok(transcript.indexOf('Pregunta inicial') < link && link < transcript.indexOf('Pregunta trasladada'))
-})
-
-test('a confirmed topic has one link after the last answer and a return link for each group copied in', async t => {
-  const original = mac.messages
-  t.after(() => { mac.messages = original })
-  const apart = { conversationId: 'japan', title: 'Viaje a Japón', agentId: 'agent' }
-  const origin = { from: 'one', fromTitle: 'Origen norte', at: AT }
-  const other = { from: 'two', fromTitle: 'Origen sur', at: AT }
-  const { host } = await chat(t, () => {
-    mac.messages = [
-      { ...said('m1', 1, 'user', 'Vuelos'), apart },
-      said('m2', 2, 'assistant', 'Desde Madrid'),
-      { ...said('m3', 3, 'user', 'Kioto'), apart },
-      said('m4', 4, 'assistant', 'Granvia'),
-      { ...said('m5', 5, 'user', 'Paseos'), carried: origin },
-      { ...said('m6', 6, 'assistant', 'Parques'), carried: origin },
-      { ...said('m7', 7, 'user', 'Museos'), carried: other },
-      { ...said('m8', 8, 'assistant', 'Historia'), carried: other },
-    ]
-  })
-  assert.equal(host.querySelectorAll('button.went').length, 3)
-  const transcript = words(host)
-  assert.match(transcript, /Kioto.*Viaje a Japón.*Origen norte.*Paseos.*Origen sur.*Museos/s)
-  const link = host.querySelector('button.went')!
-  assert.match((link.previousSibling as FakeElement).className, /\bhis\b/)
-  receive({ type: 'conversation.updated', conversation: { id: 'japan', title: 'Japón en abril' } })
-  await settle()
-  assert.match(words(host), /Japón en abril/)
-  receive({ type: 'conversation.updated', deleted: 'japan' })
-  await settle()
-  assert.doesNotMatch(words(host), /Japón/)
-  assert.equal(host.querySelectorAll('button.went').length, 2)
-})
-
-for (const change of ['rename', 'delete', 'private']) {
-  test('an open topic card respects a remote ' + change + ' without losing the draft', async t => {
-    const original = mac.messages[0] as object
-    t.after(() => { mac.messages[0] = original })
-    const existing = { id: 'target-' + change, title: 'Notas de septiembre' }
-    const c = await chat(t, () => {
-      mac.messages[0] = { ...original, sessionOffer: { id: 'topic', title: 'Diseño de Aula', suggested: 'existing', existing, turns: 2 } }
-    })
-    assert.match(words(c.host), /Notas de septiembre/)
-    typeInto(c.field, 'Texto sin enviar')
-    receive({ type: 'conversation.updated', conversation: existing })
-    await settle()
-    assert.match(words(c.host), /Notas de septiembre/)
-    receive(change === 'delete' ? { type: 'conversation.updated', deleted: existing.id }
-      : { type: 'conversation.updated', conversation: change === 'private' ? { ...existing, incognito: true } : { ...existing, title: 'Otro proyecto' } })
-    await settle()
-    assert.doesNotMatch(words(c.host), /Notas de septiembre|Otro proyecto/)
-    assert.equal(valueOf(c.field), 'Texto sin enviar')
-    assert.equal(mac.sent().length, 0)
-  })
-}
-
-test('an expired topic decision leaves a recoverable message beside a new draft', async t => {
-  const original = mac.messages[0] as object
-  const post = client.post
-  let expire!: (reason: Error) => void
-  const pending = new Promise<never>((_, reject) => { expire = reject })
-  const c = await chat(t, () => {
-    mac.messages[0] = { ...original, sessionOffer: { id: 'topic', title: 'Aula', suggested: 'new', turns: 1 } }
-  })
-  let checking = false
-  client.post = async (path, body) => {
-    if (!path.endsWith('/session-choice')) return post(path, body)
-    checking = true
-    return pending
-  }
-  t.after(() => { client.post = post; mac.messages[0] = original })
-  await c.write('Revisa el tiempo de esta tarde')
-  assert.equal(c.hers().length, 1)
-  typeInto(c.field, 'Segundo mensaje')
-  await settle()
-  assert.ok(checking)
-  expire(new view.ApiError('stale', 409))
-  await settle(120)
-  assert.equal(mac.sent().length, 0)
-  assert.equal(c.hers()[0]?.failed, true)
-  assert.equal(valueOf(c.field), 'Segundo mensaje')
-  assert.ok(words(c.host).includes('Revisa el tiempo de esta tarde'))
 })
 
 test('what she writes goes once to the conversation she has open, whatever it speaks of; nothing chooses another one', async t => {

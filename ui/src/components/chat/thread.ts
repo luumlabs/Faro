@@ -38,7 +38,7 @@ export type Row = (
   | { kind: 'note'; key: string; message: ChatMessage }
   /** A question of Faro's she answered: its words in Faro's voice, then hers. */
   | { kind: 'asked'; key: string; message: ChatMessage }
-) & { cameFrom?: Message['carried']; continuesIn?: Message['apart'] }
+)
 
 /** Her answer to a question of Faro's, given on this screen, before the server's mark says it. */
 export interface Answering {
@@ -96,8 +96,6 @@ export function threadRows(
   const rows: Row[] = []
   let prev = 'top'
   let sourceHistory: Message[] | undefined
-  let origin: string | undefined
-  let linked: Row | undefined
   for (const [index, t] of kept.entries()) {
     const m = t.messages[0]
     let row: Row
@@ -122,23 +120,6 @@ export function threadRows(
       }
     } else if (row.kind !== 'hers' || row.message.readAfter === undefined) {
       sourceHistory = undefined
-    }
-    // A destination may already have a history or receive several groups of copied turns.
-    // Link back once at the start of each group, even if pagination starts at an answer.
-    if (m?.carried?.from && m.carried.from !== origin) row.cameFrom = m.carried
-    origin = m?.carried?.from
-    // Modern moves mark each selected question. Keep one link below the final visible
-    // answer of a run to the same destination. Legacy tool receipts stay inside the turn.
-    if (row.kind === 'hers' && row.message.apart?.conversationId) {
-      if (linked?.continuesIn?.conversationId === row.message.apart.conversationId) delete linked.continuesIn
-      row.continuesIn = row.message.apart
-      linked = row
-    } else if (row.kind === 'agent' && linked?.continuesIn) {
-      row.continuesIn = linked.continuesIn
-      delete linked.continuesIn
-      linked = row
-    } else {
-      linked = undefined
     }
     rows.push(row)
     prev = row.key
@@ -214,8 +195,6 @@ export interface StretchView {
   visuals: Message[]
   /** Pictures a tool showed or made, but for the ones a gallery or a slide of the same stretch already shows in its place. */
   pictures: { id: string; mime: string }[]
-  /** Steps that took a topic to its own conversation: a line that goes there, under what was said. */
-  apart: Message[]
   /** She stopped it. */
   stopped: boolean
 }
@@ -368,7 +347,6 @@ export function readStretch(stretch: Stretch, conversationId: string, { live = f
     plain: saved.filter((m) => m.role === 'assistant' && !SPOKEN.has(m.source) && m.source !== 'stop' && m.source !== 'error' && !!m.content.trim()),
     visuals: photoGroups(saved.filter(m => m.visual != null)),
     pictures: saved.filter((m) => m.role !== 'user').flatMap((m) => m.images ?? []).filter((image) => !placed.has(image.id)),
-    apart: saved.filter((m) => m.role === 'tool' && !!m.apart?.conversationId),
     stopped: saved.some((m) => m.source === 'stop'),
   }
 }

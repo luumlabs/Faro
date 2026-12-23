@@ -93,11 +93,6 @@ export default {
   esperaOtroCodigo: 'Ese código era para algo que ya no lo espera; ahora se espera el de {place}. No lo puse en ninguna parte.',
   codigoEsperaCambiada: 'Esa solicitud cambió o ya terminó. Comprueba qué página o app está esperando.',
   codigoSinEspera: 'No sé para qué página es ese código: escríbelo en la casilla que lo pide. No lo puse en ninguna parte.',
-  nodoNoEncontrado: 'Nodo no encontrado o inválido',
-  verOtrasConversaciones: 'Ver tus otras conversaciones',
   nombrarConversacion: 'Nombrar esta conversación',
   pasarAParte: 'Pasar el tema a su propia conversación',
-  leerOtraConversacion: 'Leer otra conversación',
-  buscarEnConversaciones: 'Buscar en tus conversaciones: {query}',
-  consultarDossier: 'Consultar Dossier Vivo',
 }

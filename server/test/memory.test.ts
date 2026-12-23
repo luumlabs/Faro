@@ -328,8 +328,7 @@ test('reflection: quoted facts land with evidence, an episode and a card; the ch
   assert.equal(mem!.origin, 'stated')
   assert.equal(mem!.conversationId, c.id)
   assert.equal(app.memory.about('mi hermana').entity?.name, 'Ana')
-  assert.equal(app.memory.searchEpisodes('¿Qué decidimos del regalo de Ana?')[0]?.title, 'Regalo de cumpleaños para Ana')
-  assert.deepEqual(app.memory.openLoops().map((l) => l.loop), ['Comprar la bicicleta'])
+  assert.deepEqual({ ...app.db.get('SELECT title, open_loops FROM episodes')! }, { title: 'Regalo de cumpleaños para Ana', open_loops: '["Comprar la bicicleta"]' })
   cleanup()
 })
 
@@ -456,19 +455,6 @@ test('cards: "mi hermana" and "Ana" are the same person', () => {
   // A different sister with her own name gets her own card.
   m.linkEntity({ name: 'Lucía', relation: 'hermana' })
   assert.notEqual(m.findEntity('Lucía')!.id, a!.id)
-  cleanup()
-})
-
-test('episodes: "¿Qué decidimos del regalo de Ana?" finds the right conversation', () => {
-  const { app, agent, cleanup } = setup()
-  const add = (title: string, summary: string) => {
-    const c = app.conversations.create(agent.id)
-    app.memory.addEpisode({ conversationId: c.id, agentId: agent.id, title, summary, fromSeq: 1, toSeq: 2, startedAt: new Date().toISOString(), endedAt: new Date().toISOString() })
-  }
-  add('Vuelos a Lima', '- Comparamos vuelos para diciembre')
-  add('Regalo de cumpleaños para Ana', '- Decidieron regalarle una bicicleta azul')
-  add('Cena con Ana', '- Reservaron en un italiano')
-  assert.equal(app.memory.searchEpisodes('¿Qué decidimos del regalo de Ana?')[0]?.title, 'Regalo de cumpleaños para Ana')
   cleanup()
 })
 

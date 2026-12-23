@@ -2,7 +2,7 @@ import { redditCommentIdentity } from '../../../shared/reddit-comment.ts'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { pendingNow } from '../api/asks.ts'
 import { useLink } from '../api/link.ts'
-import { api, dropLocal, requestConversation, useSessionName, useStore, type Draft, type Message } from '../api/store.ts'
+import { api, dropLocal, useStore, type Draft, type Message } from '../api/store.ts'
 import { onSpeaking, speak, stopSpeaking } from '../api/voice.ts'
 import { keyedApproval } from '../components/approval-model.ts'
 import type { ToolName } from '../components/chat/steps.ts'
@@ -11,7 +11,7 @@ import { docRefs } from '../components/chat/attach.ts'
 import { answerKey, foldSourceLinks, readStretch, sourcesOf, threadRows, type Row, type Source } from '../components/chat/thread.ts'
 import { stretchLabel, type ChatMessage, type Stretch } from '../components/chat/turn.ts'
 import { visualAsks } from '../components/chat/visual/read.ts'
-import { clock, dayShort } from '../fmt.ts'
+import { clock } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
 import { AskCard } from '../ui/AskCard.tsx'
 import { SafePermission } from '../ui/SafePermission.tsx'
@@ -26,7 +26,6 @@ import { Prose } from './Prose.tsx'
 import { RefChips } from './RefChips.tsx'
 import { canShare, copyText, plainAnswer, shareText } from '../components/take.ts'
 import { ChatIcon } from '../ui/ChatIcon.tsx'
-import { Icon } from '../ui/Icon.tsx'
 import { useReader } from './Reader.tsx'
 import { Visual } from './Visual.tsx'
 import { Sources } from './Sources.tsx'
@@ -193,37 +192,6 @@ const ShownVisual = memo(function ShownVisual({ id, createdAt, visual }: { id: s
   )
 })
 
-/**
- * A topic Faro took to its own conversation: the line under what was said that goes there, with the name her list
- * gives it now (it may be named again after), else the one it was opened with.
- */
-function GoesOn({ to }: { to: NonNullable<Message['apart']> }) {
-  const title = useSessionName(to.conversationId, to.title || t('chat.sesionNueva'))
-  if (title === null) return null
-  return (
-    <button type="button" className="mark went" aria-label={t('chat.irASuConversacion', { title })} onClick={() => requestConversation(to.agentId, to.conversationId)}>
-      <span className="went-to">
-        {t('chat.sigueEn', { title })}
-        <Icon name="chevron" size={12} />
-      </span>
-    </button>
-  )
-}
-
-/** Over what was copied here when a topic came to its own conversation: where from, and the day; it goes there. */
-function CameFrom({ agentId, from }: { agentId: string; from: NonNullable<Message['carried']> }) {
-  const title = useSessionName(from.from, from.fromTitle || t('chat.sesionNueva'))
-  if (title === null) return null
-  return (
-    <button type="button" className="row mark went" aria-label={t('chat.irASuConversacion', { title })} onClick={() => requestConversation(agentId, from.from)}>
-      <span className="went-to">
-        {t('chat.desdeConversacion', { title, when: dayShort(from.at) })}
-        <Icon name="chevron" size={12} />
-      </span>
-    </button>
-  )
-}
-
 // A follow-up opens a new row while its helpers are still working in the earlier one.
 function HelperActivity({ receipt, live }: { receipt: Message; live: boolean }) {
   const started = useStore(s => s.runStarts?.[receipt.conversationId])
@@ -252,9 +220,6 @@ const StretchBlock = memo(function StretchBlock({ stretch, conversationId, live,
       {said && <Prose text={sources && !live ? foldSourceLinks(answer, sources) : answer} writing={view.writing} className="said his" messageId={view.writing ? undefined : view.reading.answerIds[0]} />}
       {said && !live && sources && sources.length > 0 && <Sources sources={sources} />}
       {said && !live && <Listen text={answer} id={view.reading.answerIds[0] ?? stretch.messages[0]?.id ?? ''} conversationId={conversationId} />}
-      {view.apart.map((m) => (
-        <GoesOn key={m.id} to={m.apart!} />
-      ))}
     </>
   )
 })
@@ -458,18 +423,12 @@ export function Thread({
       {draw(r, index)}
     </Safe>
   )
-  const rows = []
-  for (const [index, r] of view.rows.entries()) {
-    if (r.cameFrom) rows.push(<CameFrom key={`from:${r.key}`} agentId={agentId} from={r.cameFrom} />)
-    rows.push(row(r, index))
-    if (r.continuesIn) rows.push(<GoesOn key={`to:${r.key}`} to={r.continuesIn} />)
-  }
   // One list, so a row keeps its place in the page when it changes role: her bubble that waited at the end and is
   // then taken in by Faro is the same element moving up, never one taken down and another put up.
   return (
     <>
       {[
-        ...rows,
+        ...view.rows.map(row),
         <Handoff key="handoff" conversationId={conversationId} />,
         // What waits for her: each card is marked so the line over the field can take her to it (chat/Needs.tsx).
         <SafePermission key={conversationId} approvals={approvals} keyed={keyed} inChat />,

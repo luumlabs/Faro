@@ -1,7 +1,7 @@
 import { calendarRangeReach, localCalendarSnapshot } from '../../../shared/calendar-model.ts'
 import type { App } from '../app.ts'
 import { bus } from '../bus.ts'
-import { safeTopicText } from '../memory/branches.ts'
+import { tellable } from '../memory/tellable.ts'
 import { say } from '../i18n/index.ts'
 import { internalCalendar } from './internal-calendar.ts'
 import { forecast, incompleteCalendar, validFocus, zonedInstant } from './margin.ts'
@@ -91,7 +91,7 @@ export function visibleMargin(app: App, at = new Date()) {
       AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = checks.conversation_id AND c.agent_id = checks.agent_id
         AND c.kind = 'chat' AND c.incognito = 0 AND c.bank = 0 AND c.tainted = 0)
       ORDER BY due_at, id LIMIT 1`)
-  if (!row || !safeTopicText(row.what) || app.memory.tombstoned(row.what)) return
+  if (!row || !tellable(row.what) || app.memory.tombstoned(row.what)) return
   const raw = JSON.parse(row.source)
   const source = marginSource(raw.id, raw.minutes)
   if (!source) return

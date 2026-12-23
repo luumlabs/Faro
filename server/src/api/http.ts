@@ -306,23 +306,6 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // What the reflections behind a line of «Aprendí…» learned: read when she rests on that line or touches it.
   on('GET', '/api/today/learned', ({ query }) => learnedIn(app, (query.get('ids') ?? '').split(',').filter(Boolean)))
 
-  // ── User Dossier & Sleep-Time Daily Research (Faro v2) ──
-  on('GET', '/api/dossier', () => app.dossier.view())
-  on('POST', '/api/dossier/research', async ({ body }) => {
-    const res = await app.research.runNow({ force: body?.force !== false, useModel: body?.useModel !== false })
-    return { ok: true, result: res, dossier: app.dossier.view() }
-  })
-  on('PATCH', '/api/dossier/nodes/:id', ({ params, body }) => {
-    const updated = app.dossier.updateByUser(params.id!, {
-      title: typeof body?.title === 'string' ? body.title : undefined,
-      summary: typeof body?.summary === 'string' ? body.summary : undefined,
-      layer: body?.layer === 1 || body?.layer === 2 || body?.layer === 3 || body?.layer === 4 ? body.layer : undefined,
-      confirm: body?.confirm === true,
-    })
-    if (!updated) throw new UserError(say('http.nodoNoEncontrado'), 404)
-    return updated
-  })
-  on('DELETE', '/api/dossier/nodes/:id', ({ params }) => ({ ok: app.dossier.deleteNode(params.id!) }))
   // The person agreed to show their agenda in Hoy (this read is what makes macOS ask once).
   on('POST', '/api/today/calendar', ({ who }) => {
     // A new source of what Faro reads about her: switched on at the Mac, where macOS asks.
@@ -688,7 +671,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     { desktopOnly: true, maxBody: COMPANION_FRAME_BODY })
 
   // ── Conversations ──
-  // Each row says whether it is the agent's permanent conversation (`main`: Faro's own, memory/branches.ts).
+  // Each row says whether it is Faro's own (`main`).
   // `q`: her sessions with this agent that mention those words, with the bit that does (the sessions sheet's search).
   on('GET', '/api/agents/:id/conversations', async ({ req, res, params, query }) => {
     const q = query.get('q')
@@ -711,16 +694,15 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   on('GET', '/api/agents/:id/current', ({ params }) => {
     const agent = app.agents.get(params.id!)
     // Faro's own conversation is always there to come back to; another agent's is its most recent chat.
-    return agent.role === 'main' ? app.conversations.get(app.branches.ensureMain(agent.id)) : app.conversations.current(agent.id)
+    return agent.role === 'main' ? app.conversations.get(app.conversations.ensureMain(agent.id)) : app.conversations.current(agent.id)
   })
   on('GET', '/api/agents/:id/conversations/:room/passage/:message', ({ params, query }) =>
     app.conversations.searchPassage(params.id!, params.room!, params.message!, query.get('q') ?? ''))
-  on('POST', '/api/agents/:id/conversations', ({ params, body }) => {
+  on('POST', '/api/agents/:id/conversations', ({ params }) => {
     const agent = app.agents.get(params.id!)
     // Starting another conversation with this agent ends its incognito one: it is not kept (gate/privacy.ts).
-    if (body?.topic === true) throw new UserError(say('conversations.destinoCambio'), 409)
     endIncognito(app, { agentId: agent.id })
-    if (agent.role === 'main') app.branches.ensureMain(agent.id)
+    if (agent.role === 'main') app.conversations.ensureMain(agent.id)
     return app.conversations.fresh(agent.id)
   })
   on('GET', '/api/conversations/:id', ({ params }) => ({ ...app.conversations.get(params.id!), running: app.runtime.isRunning(params.id!) }))
@@ -743,10 +725,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     const beforeSeq = intParam(query.get('before'), 0, 0, Number.MAX_SAFE_INTEGER) || undefined
     const limit = intParam(query.get('limit'), 200, 1, 1000)
     const rows = app.conversations.messages(room.id, { afterSeq, beforeSeq, limit, marks: query.get('marks') === '1' })
-    return publicPage(app.db, room, rows).map((m, i) => {
-      if ('sessionOffer' in m && m.sessionOffer && !app.guide.canPresent(room, rows[i]!)) delete m.sessionOffer
-      return m.hidden ? m : withChoiceState(app.db, m)
-    })
+    return publicPage(rows).map((m) => (m.hidden ? m : withChoiceState(app.db, m)))
   })
   /**
    * Her message, sent again under the key of its first try (`requestId`): the Mac had it, but the answer was lost on
@@ -804,9 +783,6 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     return { refs, pictures, documents, ahead }
   }
   on('POST', '/api/conversations/:id/messages', async (ctx) => {
-    // A cached draft from an older client cannot authorize a transfer. Reject it
-    // before deduplication or any side effect and let the client restore the draft.
-    if (ctx.body.topic !== undefined) throw new UserError(say('conversations.destinoCambio'), 409)
     const requestId = typeof ctx.body.requestId === 'string' ? ctx.body.requestId.slice(0, 100) : ''
     if (!requestId || heldAsSecret(String(ctx.body.text ?? '').slice(0, 100_000), ctx.body.plain)) return postMessage(ctx)
     const conversation = app.conversations.get(ctx.params.id!)
@@ -949,11 +925,6 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     return saveChatLogin(app, params.id!, { domain: body.domain, username: body.username, password: body.password, label: body.label, authMethod: body.authMethod }, body.requestId)
   })
   // «Quitar»: a message of hers still waiting for the agent leaves the queue and the chat (false once it was read).
-  on('POST', '/api/conversations/:id/session-choice', ({ params, body }) => {
-    const text = typeof body.text === 'string' ? body.text : undefined
-    if (text !== undefined && (heldAsSecret(text, false) || chatCode(params.id!, text, false))) return { handled: false }
-    return app.guide.choose(params.id!, body.offer, body.choice, text)
-  })
   on('POST', '/api/conversations/:id/queue/:messageId/steer', ({ params }) => app.runtime.steer(params.id!, params.messageId!))
   on('DELETE', '/api/conversations/:id/queue/:messageId', ({ params }) => ({ removed: app.runtime.unqueue(params.id!, params.messageId!) }))
   // «Rehacer» (CH-M5): her last request is answered again, without a second copy of her words in the chat. The new

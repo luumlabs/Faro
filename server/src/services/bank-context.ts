@@ -18,10 +18,10 @@ import { parseJson, sha256 } from '../util.ts'
  *
  * What enters a conversation on its own (recall, the inbox, the boards, another chat it goes on with, her decisions,
  * the rules, the notebook and the skills in the prompt) enters only when it carries no more than that conversation
- * already does; the rest is named, not told (heldBackLine). Read on purpose (memory_search, board_read,
- * conversation_recall, skill_view), it marks the conversation that reads it. So a new chat of Faro stays clean
- * whatever its long chat read, and can hand work to another agent; a chat whose work needs her money reads it, and
- * from then on keeps it from whoever may not see it.
+ * already does; the rest is named, not told (heldBackLine). Read on purpose (memory_search, memory_open, board_read,
+ * skill_view), it marks the conversation that reads it. So a new chat of Faro stays clean whatever its long chat read,
+ * and can hand work to another agent; a chat whose work needs her money reads it, and from then on keeps it from
+ * whoever may not see it.
  */
 
 /** 0 nothing, 1 balances, 2 movements. */
@@ -100,8 +100,7 @@ export function bankRefusal(app: Pick<App, 'db'>, level: number, to: Pick<Agent,
 /** What a turn left out because it carries more of her bank data than its conversation. */
 export interface HeldBack {
   memories?: number
-  episodes?: number
-  /** Earlier chats it would go on with (their ids: conversation_recall reads them). */
+  /** Other chats where it was talked about (their ids: memory_open reads them). */
   chats?: string[]
   decisions?: number
   /** Notes waiting in its inbox, and the agents that left them. */
@@ -118,8 +117,7 @@ export function heldBackLine(h: HeldBack): string | undefined {
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
   const parts: string[] = []
   if (h.memories) parts.push(`${count(h.memories, 'recuerdo relacionado', 'recuerdos relacionados')} (memory_search)`)
-  if (h.episodes) parts.push(`${count(h.episodes, 'conversación pasada relacionada', 'conversaciones pasadas relacionadas')} (memory_search type=episodes)`)
-  if (h.chats?.length) parts.push(`lo que dijo en ${h.chats.length === 1 ? 'el chat' : 'los chats'} ${h.chats.join(', ')} (conversation_recall)`)
+  if (h.chats?.length) parts.push(`lo que dijo en ${h.chats.length === 1 ? 'el chat' : 'los chats'} ${h.chats.join(', ')} (memory_open)`)
   if (h.decisions) parts.push(count(h.decisions, 'decisión suya sobre esto', 'decisiones suyas sobre esto'))
   if (h.inbox?.count) parts.push(`${count(h.inbox.count, 'nota', 'notas')} en tu buzón${h.inbox.from.length ? `, de ${h.inbox.from.join(', ')}` : ''} (llegan a un chat que ya los lleve)`)
   if (h.boards?.length) parts.push(`entradas nuevas en ${h.boards.length === 1 ? 'el tablero' : 'los tableros'} ${[...new Set(h.boards)].join(', ')} (board_read)`)

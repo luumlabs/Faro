@@ -94,7 +94,7 @@ test('a paired phone selects an installed Mac model and uses it in the same chat
   try {
     const main = app.agents.main() ?? app.agents.create({ template: 'main', provider: 'openrouter', model: 'fixture', reasoning: 'off' })
     const team = app.agents.create({ template: 'main', role: 'specialist', name: 'Equipo de prueba', provider: 'openrouter', model: 'fixture' })
-    const conversation = app.branches.ensureMain(main.id)
+    const conversation = app.conversations.ensureMain(main.id)
     const start = await request('POST', '/api/pair/start', admin, { mode: 'tailscale' })
     assert.equal(start.status, 200)
     const done = await request('POST', '/api/pair/complete', undefined, { secret: start.body.secret, name: 'iPhone de prueba', platform: 'ios' }, via)

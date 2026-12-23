@@ -174,8 +174,7 @@ test('only the conversation the chat has open is in front of her: another one\'s
   assert.equal(hears('cnv_2'), 'system')
   // The chat says which one it has open, and nothing else.
   const faro = read('../src/views/Faro.tsx')
-  assert.match(faro, /readyToFollow\.current = active && !sheet && !login/)
-  assert.match(faro, /showingConversation\(agent\.id, id, \(\) =>\s*readyToFollow\.current && scopeNow\.current === id && composer\.current\?\.free\(\) === true,\s*\) : undefined\), \[agent\?\.id, id\]\)/)
+  assert.match(faro, /showingConversation\(agent\.id, id\) : undefined\), \[agent\?\.id, id\]\)/)
   assert.match(read('../src/chat/Composer.tsx'), /free: \(\) => voice === 'idle' && !recorder\.current && !voiceUpload\.current && !draftText\.current/)
 })
 

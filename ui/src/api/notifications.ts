@@ -44,7 +44,6 @@ const agentName = (agentId: string | null) => getState().agents.find((a) => a.id
 
 let screen: Screen = { place: 'bitacora', covered: false, chat: null }
 let appActive = true
-let mayFollowTopic: (() => boolean) | undefined
 const frontSubs = new Set<() => void>()
 const frontChanged = () => frontSubs.forEach((s) => s())
 
@@ -57,22 +56,19 @@ function inFront(): boolean {
 const moment = (id: string): Moment => ({ front: inFront(), host: platform, shown: shown.has(id), screen })
 
 /** The chat has this conversation open (and its cards on screen) until the returned function is called. */
-export function showingConversation(agentId: string, conversationId: string, ready?: () => boolean): () => void {
-  mayFollowTopic = ready
+export function showingConversation(agentId: string, conversationId: string): () => void {
   const chat = { agentId, conversationId }
   screen = { ...screen, chat }
   tellMac()
   return () => {
     if (screen.chat !== chat) return
-    mayFollowTopic = undefined
     screen = { ...screen, chat: null }
     tellMac()
   }
 }
 
 /** The conversation the chat holds now, if any (a reconnect reads it again first: api/store.ts). */
-export function chatOnScreen(reason?: 'topic'): string | null {
-  if (reason === 'topic' && (screen.covered || !appActive || mayFollowTopic?.() === false)) return null
+export function chatOnScreen(): string | null {
   return screen.chat?.conversationId ?? null
 }
 
@@ -713,7 +709,6 @@ export function resetNotices() {
   forgetTap()
   dismissLine()
   reported = undefined
-  mayFollowTopic = undefined
   screen = { ...screen, chat: null }
   tellMac()
   if (!isPanel) setBadge(0)

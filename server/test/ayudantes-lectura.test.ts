@@ -283,8 +283,8 @@ test('reading pressure slows new work, expires, and separates engines', async ()
 })
 
 test('a library workload is eligible without treating financial loans as ordinary book counts', async () => {
-  const {safeTopicText}=await import('../src/memory/branches.ts')
-  assert.equal(safeTopicText('Se prestan 100 libros diarios'),true)
-  assert.equal(safeTopicText('Me prestaron 100 dólares'),false)
-  assert.equal(safeTopicText('Préstamo de libros y deudas personales'),false)
+  const {tellable}=await import('../src/memory/tellable.ts')
+  assert.equal(tellable('Se prestan 100 libros diarios'),true)
+  assert.equal(tellable('Me prestaron 100 dólares'),false)
+  assert.equal(tellable('Préstamo de libros y deudas personales'),false)
 })

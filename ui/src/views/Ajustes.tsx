@@ -8,7 +8,6 @@ import { exportEverything, eraseEverything, shareExport, type ExportFile, readAh
 import { Cofre } from '../ajustes/Cofre.tsx'
 import { Concedido, useGranted, type Granted } from '../ajustes/Concedido.tsx'
 import { PrivacyNotice } from '../ajustes/PrivacyNotice.tsx'
-import { Dossier } from '../ajustes/Dossier.tsx'
 import { Dictado, useLocalDictation, type Dictation } from '../ajustes/Dictado.tsx'
 import { aloneTodayLine, preferenceKind, readAloneToday, reviewLine, type ReviewStatus } from '../ajustes/concedido.ts'
 import { MacAcceso, useMacAfar } from '../ajustes/Mac.tsx'
@@ -97,7 +96,6 @@ function Tu() {
         </Line>
         <Fail>{failed}</Fail>
       </Section>
-      <Dossier />
     </>
   )
 }

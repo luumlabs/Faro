@@ -244,17 +244,6 @@ export function withoutClosedProgress(context: string): string {
   return context.includes('Progreso de la tarea (estado: done') ? context.replace(CLOSED_INDEX, '') : context
 }
 
-/** The index of a task in a stored `<contexto>`, whatever state it was in then. */
-const ANY_INDEX = /^Progreso de la tarea \(estado: [a-z]+[^\n]*\n(?:- (?:Objetivo|Hecho|Último paso verificado|Paso actual|Pendiente): [^\n]*\n?)*/gm
-
-/**
- * A stored `<contexto>` without the index of the task it told, whatever its state: that task went with its topic to
- * a conversation of its own (agents/apart.ts), and it is not open where it was told any more.
- */
-export function withoutProgress(context: string): string {
-  return context.includes('Progreso de la tarea (estado: ') ? context.replace(ANY_INDEX, '') : context
-}
-
 /**
  * The state of a task without any of its words (goal, steps): what a list of chats may carry for a chat that keeps
  * nothing, such as an incognito one.

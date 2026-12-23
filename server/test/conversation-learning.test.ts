@@ -84,21 +84,18 @@ test('MQ06: a fabricated quote is not retained; repeated inference has stable ev
 test('FCR004: a sealed refusal accompanies the earlier request, without model continuation or a global ban', async t => {
   const { app, agent, chat } = fixture(t)
   const { createAsk, answerAsk } = await import('../src/services/attention.ts')
-  const { recallContinuity } = await import('../src/memory/continuity.ts')
-  const { recallDecisions, decisionsBlock } = await import('../src/memory/decisions.ts')
+  const { recallDecisions } = await import('../src/memory/decisions.ts')
   const first = app.conversations.create(agent.id)
   app.conversations.add(first.id, { role: 'user', source: 'mac', content: 'Prepara el seguimiento de la propuesta sintética.' })
   app.runtime.resume = () => true
   const ask = createAsk(app, { agentId: agent.id, conversationId: first.id, originConversationId: first.id, question: '¿Envío el seguimiento de la propuesta sintética?', why: 'Borrador preparado.', options: [{ label: 'No enviar', then: 'MODEL_ONLY_INSTRUCTION' }, { label: 'Sí', then: 'Envía.' }], tainted: false, origin: 'chat', foreground: true }).ask
   answerAsk(app, ask.id, { option: ask.options[0]!.id }, new Date(), { kind: 'desktop', strong: false })
-  const row = recallContinuity(app, { agentId: agent.id, conversationId: chat.id, sourceId: first.id, query: 'seguimiento propuesta', clean: true })[0]!
-  assert.equal(row.decisions?.[0]?.answer, 'No enviar')
-  assert.doesNotMatch(JSON.stringify(row), /MODEL_ONLY/)
-  assert.equal(recallDecisions(app, { agentId: agent.id, conversationId: chat.id, query: 'seguimiento propuesta', clean: true }).length, 1)
-  assert.equal(recallDecisions(app, { agentId: agent.id, conversationId: chat.id, query: 'organiza viaje biblioteca', clean: true }).length, 0)
-  assert.match(decisionsBlock(row.decisions!)!, /cambiar la decisión/)
+  const decided = (about: RegExp) => recallDecisions(app, { agentId: agent.id, conversationId: chat.id, about: (text) => about.test(text), clean: true })
+  assert.deepEqual(decided(/seguimiento/).map(d => d.answer), ['No enviar'])
+  assert.doesNotMatch(JSON.stringify(decided(/seguimiento/)), /MODEL_ONLY/)
+  assert.equal(decided(/biblioteca/).length, 0)
   app.conversations.update(first.id, { incognito: true })
-  assert.equal(recallDecisions(app, { agentId: agent.id, conversationId: chat.id, query: 'seguimiento propuesta', clean: true }).length, 0)
+  assert.equal(decided(/seguimiento/).length, 0)
 })
 
 test('FCR004: unsealed/tampered, forgotten, sensitive and other-agent decisions stay outside recall', async t => {
@@ -107,7 +104,7 @@ test('FCR004: unsealed/tampered, forgotten, sensitive and other-agent decisions 
   const { recallDecisions } = await import('../src/memory/decisions.ts')
   app.runtime.resume = () => true
   const make = (question: string) => createAsk(app, { agentId: agent.id, conversationId: chat.id, originConversationId: chat.id, question, options: [{ label: 'No continuar', then: 'Espera.' }, { label: 'Sí', then: 'Sigue.' }], tainted: false, origin: 'chat', foreground: true }).ask
-  const read = (clean = true) => recallDecisions(app, { agentId: agent.id, conversationId: chat.id, query: '', clean })
+  const read = (clean = true) => recallDecisions(app, { agentId: agent.id, conversationId: chat.id, clean })
   const unsealed = make('¿Continúo el ejemplo naranja?')
   resolveAsk(app, unsealed.id, { text: 'No continuar', agentId: agent.id })
   assert.equal(read().length, 0)
@@ -120,7 +117,7 @@ test('FCR004: unsealed/tampered, forgotten, sensitive and other-agent decisions 
   answerAsk(app, sensitive.id, { option: sensitive.options[0]!.id }, new Date(), { kind: 'desktop', strong: false })
   assert.equal(read(false).length, 0)
   const other = app.agents.create({ template: 'research', provider: 'deepseek', model: 'fixture' } as any)
-  assert.equal(recallDecisions(app, { agentId: other.id, conversationId: chat.id, query: '', clean: true }).length, 0)
+  assert.equal(recallDecisions(app, { agentId: other.id, conversationId: chat.id, clean: true }).length, 0)
   const remembered = app.memory.remember({ content: 'Revisar el tratamiento de la diabetes', source: chat.id })
   app.memory.forget(remembered.id)
   assert.equal(read().length, 0)
@@ -128,7 +125,8 @@ test('FCR004: unsealed/tampered, forgotten, sensitive and other-agent decisions 
 
 test('FCR003: middle confirmation reaches compaction; oversized source remains fully recoverable under the same budget', async t => {
   const { app, agent, chat } = fixture(t)
-  const { recallResults, compactionTranscript } = await import('../src/memory/results.ts')
+  const { compactionTranscript } = await import('../src/memory/results.ts')
+  const { open } = await import('../src/memory/reread.ts')
   app.conversations.add(chat.id, { role: 'user', source: 'mac', content: 'Completa el ejemplo sintético.' })
   const body = 'Contexto externo. '.repeat(250) + 'CONFIRMACION_CENTRAL_RECIBIDA' + ' Más contexto.'.repeat(250)
   const result = app.conversations.add(chat.id, { role: 'tool', source: 'tool', toolName: 'browser_read', content: body, meta: { effect: 'observed', next: 'observe' } })
@@ -137,20 +135,20 @@ test('FCR003: middle confirmation reaches compaction; oversized source remains f
   await app.reflection.compact(chat.id, agent)
   assert.match(input, /CONFIRMACION_CENTRAL_RECIBIDA/)
   assert.ok(input.length < 121_000)
-  assert.match(app.conversations.get(chat.id).summary, /conversation_recall\(results=true/)
+  assert.match(app.conversations.get(chat.id).summary, new RegExp(`memory_open\\(ref="${chat.id}", find=`))
   const huge = app.conversations.add(chat.id, { role: 'tool', source: 'tool', toolName: 'browser_read', content: 'Texto inicial. '.repeat(12000) + 'CONFIRMACION_MUY_CENTRAL' + ' Texto final.'.repeat(12000), meta: { outcome: 'unverified', effect: 'unknown' } })
   const compact = compactionTranscript([huge], () => '', 120_000)
   assert.ok(compact.length <= 120_000)
   assert.match(compact, /messageId/)
-  const opts = { agentId: agent.id, currentId: chat.id, clean: true }
-  const found = JSON.parse(recallResults(app, { ...opts, query: 'CONFIRMACION_MUY_CENTRAL' }).content)
-  assert.equal(found.sources[0].messageId, huge.id)
-  assert.equal(found.sources[0].outcome, 'unverified')
-  const page = recallResults(app, { ...opts, messageId: huge.id, offset: found.sources[0].suggestedOffset })
+  // What the summary says it folds is there, from this same conversation and as it says to look for it.
+  const read = (ref: string, o: { find?: string; from?: number } = {}) => open(app, { agentId: agent.id, conversationId: chat.id, clean: true, ref, ...o })
+  const found = (await read(chat.id, { find: 'CONFIRMACION_MUY_CENTRAL' })).content
+  assert.match(found, new RegExp(`browser_read \\(unverified, effect=unknown\\) ref="${huge.id}"`))
+  const page = await read(huge.id, { from: Number(/hacia from=(\d+)/.exec(found)![1]) })
   assert.match(page.content, /CONFIRMACION_MUY_CENTRAL/)
   assert.equal(page.tainted, true)
-  let all = '', offset: number | null = 0
-  while (offset !== null) { const page = JSON.parse(recallResults(app, { ...opts, messageId: result.id, offset }).content); all += page.externalData; offset = page.nextOffset }
+  let all = '', from: number | undefined = 0
+  while (from !== undefined) { const { content }: { content: string } = await read(result.id, { from }); all += content.slice(content.indexOf('\n') + 1); from = /sigue con from=(\d+)/.exec(content) ? Number(/sigue con from=(\d+)/.exec(content)![1]) : undefined }
   assert.equal(all, body)
 })
 
@@ -183,46 +181,48 @@ test('FCR001: tool spelling correction is not a UI edit; receipt/projection fail
 
 test('FCR003: own action is recalled as an attempt in a routine; source access preserves privacy and forgetting', async t => {
   const { app, agent, chat } = fixture(t)
-  const { ownActionContext, recallResults } = await import('../src/memory/results.ts')
+  const { recollect } = await import('../src/memory/recollect.ts')
+  const { open } = await import('../src/memory/reread.ts')
   const task = app.conversations.create(agent.id, 'task', 'Revisar estado')
   const text = 'La propuesta sintética se recibió; no se confirmó la aprobación.'
   const source = app.conversations.add(chat.id, { role: 'tool', source: 'tool', toolName: 'browser_click', content: text, meta: { outcome: 'unverified', effect: 'unknown' } })
   app.activity.add(agent.id, 'action', 'Enviar propuesta sintética', { tool: 'browser_click', conversationId: chat.id, uncertain: true })
-  const context = ownActionContext(app, { agentId: agent.id, conversationId: task.id, query: 'propuesta sintética', clean: false })!
-  assert.match(context, /registros de intentos, no prueba de éxito/)
-  assert.match(context, /"uncertain":true/)
-  const opts = { agentId: agent.id, currentId: task.id, conversationId: chat.id, messageId: source.id, clean: false, background: true }
-  assert.match(recallResults(app, opts).content, /propuesta sintética se recibió/)
-  assert.doesNotMatch(recallResults(app, { ...opts, privateContext: true }).content, /se recibió/)
+  const did = async () => (await recollect(app, { agentId: agent.id, conversationId: task.id, text: 'propuesta sintética', clean: false, bank: 0 })).told.map(x => x.text).join('\n')
+  const read = async (ownOnly = false) => (await open(app, { agentId: agent.id, conversationId: task.id, ref: source.id, clean: false, ownOnly })).content
+  assert.match(await did(), /algo que hiciste tú, .*«Enviar propuesta sintética» \(no se supo si llegó a hacerse\)/)
+  assert.match(await read(), /propuesta sintética se recibió/)
+  assert.doesNotMatch(await read(true), /se recibió/, 'what comes from a private chat reads only itself')
   app.conversations.update(chat.id, { incognito: true })
-  assert.equal(ownActionContext(app, { agentId: agent.id, conversationId: task.id, query: 'propuesta sintética', clean: false }), undefined)
-  assert.doesNotMatch(recallResults(app, opts).content, /se recibió/)
+  assert.equal(await did(), '')
+  assert.doesNotMatch(await read(), /se recibió/)
   app.conversations.update(chat.id, { incognito: false })
   const fact = app.memory.remember({ content: 'La propuesta sintética se recibió', source: chat.id })
   app.memory.forget(fact.id)
-  assert.doesNotMatch(recallResults(app, opts).content, /propuesta sintética se recibió/)
+  assert.doesNotMatch(await read(), /propuesta sintética se recibió/)
 })
 
-test('FCR003: result listing paginates, sensitive foreign and secret sources do not leak', async t => {
+test('FCR003: a page of a long job counts its steps; delicate and secret results of another chat do not leak', async t => {
   const { app, agent, chat } = fixture(t)
-  const { recallResults } = await import('../src/memory/results.ts')
+  const { open } = await import('../src/memory/reread.ts')
   const here = app.conversations.create(agent.id)
+  app.conversations.add(chat.id, { role: 'user', source: 'mac', content: 'Revisa los quince sitios.' })
   for (let i = 0; i < 15; i++) app.conversations.add(chat.id, { role: 'tool', source: 'tool', toolName: 'browser_read', content: 'Resultado sintético número ' + i })
-  const opts = { agentId: agent.id, currentId: here.id, conversationId: chat.id, clean: true }
-  const page = JSON.parse(recallResults(app, opts).content)
-  assert.equal(page.sources.length, 12)
-  assert.equal(JSON.parse(recallResults(app, { ...opts, throughSeq: page.nextThroughSeq }).content).sources.length, 3)
+  const read = (ref: string, clean = true) => open(app, { agentId: agent.id, conversationId: here.id, clean, ref })
+  const page = (await read(chat.id)).content
+  assert.equal(page.match(/browser_read/g)?.length, 4)
+  assert.match(page, /y 11 pasos más/)
+  assert.doesNotMatch(page, /Resultado sintético/, 'a page of the talk says where a result is, never what it holds')
   const secret = app.conversations.add(chat.id, { role: 'tool', source: 'tool', toolName: 'browser_read', content: 'contraseña: SyntheticOnly123!' })
-  assert.doesNotMatch(recallResults(app, { ...opts, messageId: secret.id }).content, /SyntheticOnly/)
+  assert.doesNotMatch((await read(secret.id)).content, /SyntheticOnly/)
   const delicate = app.conversations.add(chat.id, { role: 'tool', source: 'tool', toolName: 'browser_read', content: 'Tratamiento de diabetes con insulina.' })
-  assert.doesNotMatch(recallResults(app, { ...opts, messageId: delicate.id, clean: false }).content, /insulina/)
+  assert.doesNotMatch((await read(delicate.id, false)).content, /insulina/)
 })
 
 test('FCR003/004: sources and sealed decisions survive restart; a later human correction remains visible', async t => {
   const f = fixture(t)
   const { createAsk, answerAsk } = await import('../src/services/attention.ts')
   const { recallDecisions } = await import('../src/memory/decisions.ts')
-  const { recallResults } = await import('../src/memory/results.ts')
+  const { open } = await import('../src/memory/reread.ts')
   f.app.runtime.resume = () => true
   const ask = createAsk(f.app, { agentId: f.agent.id, conversationId: f.chat.id, originConversationId: f.chat.id, question: '¿Envío la propuesta sintética?', options: [{ label: 'No enviar', then: 'Espera.' }, { label: 'Sí', then: 'Envía.' }], tainted: false, origin: 'chat', foreground: true }).ask
   const at = new Date(Date.now() - 1000)
@@ -230,13 +230,13 @@ test('FCR003/004: sources and sealed decisions survive restart; a later human co
   const later = f.app.conversations.add(f.chat.id, { role: 'user', source: 'iphone', content: 'Ahora sí, envía la propuesta sintética.' })
   const source = f.app.conversations.add(f.chat.id, { role: 'tool', source: 'tool', toolName: 'browser_read', content: 'Consta RECIBO_SINTETICO_CENTRAL.' })
   const app = await f.restart()
-  const rows = recallDecisions(app, { agentId: f.agent.id, conversationId: f.chat.id, query: 'propuesta sintética', clean: true })
+  const rows = recallDecisions(app, { agentId: f.agent.id, conversationId: f.chat.id, clean: true })
   assert.equal(rows[0]!.answer, 'No enviar')
-  assert.equal(rows[0]!.laterHuman?.messageId, later.id)
+  assert.equal(rows[0]!.laterHuman?.seq, later.seq)
   assert.match(rows[0]!.laterHuman!.text, /Ahora sí/)
-  assert.match(recallResults(app, { agentId: f.agent.id, currentId: f.chat.id, messageId: source.id, clean: true }).content, /RECIBO_SINTETICO_CENTRAL/)
+  assert.match((await open(app, { agentId: f.agent.id, conversationId: f.chat.id, ref: source.id, clean: true })).content, /RECIBO_SINTETICO_CENTRAL/)
   app.db.setSetting(`memory.continuity.skip:${f.chat.id}`, later.seq)
-  assert.equal(recallDecisions(app, { agentId: f.agent.id, conversationId: f.chat.id, query: 'propuesta sintética', clean: true }).length, 0)
+  assert.equal(recallDecisions(app, { agentId: f.agent.id, conversationId: f.chat.id, clean: true }).length, 0)
 })
 
 test('FCR003/004: a real runtime routine receives scoped decisions and its own prior action references', async t => {
@@ -259,7 +259,7 @@ test('FCR003/004: a real runtime routine receives scoped decisions and its own p
   assert.ok(requests.length)
   const text = JSON.stringify(requests[0]!.messages)
   assert.match(text, /No enviar/)
-  assert.match(text, /registros de intentos/)
+  assert.match(text, /algo que hiciste tú/)
   assert.doesNotMatch(text, /FORBIDDEN_MODEL_CONTINUATION/)
 })
 

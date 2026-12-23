@@ -233,7 +233,7 @@ test('panel speech requires Electron main, an unlocked private session and verif
   writeFileSync(f.weights, 'no')
   assert.deepEqual(await f.send({ start: true }), { ready: false })
   assert.deepEqual(readdirSync(f.model), ['tokens.txt'])
-  const other = f.app.branches.ensureMain(f.app.agents.main()!.id)
+  const other = f.app.conversations.ensureMain(f.app.agents.main()!.id)
   await assert.rejects(companionSpeech(f.app, other, { key: f.key, start: true }, new AbortController().signal), { status: 409 })
 })
 

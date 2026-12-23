@@ -103,27 +103,6 @@ test('memory tools: rewriting or forgetting memories and cancelling tasks after 
   }
 })
 
-test('memory_search: episodes from conversations that read untrusted content taint the run', async () => {
-  const { db, dir, cleanup } = fresh()
-  db.insert('agents', { id: 'agt_1', name: 'Faro', glyph: 'g', color: '#000', provider: 'deepseek', model: 'm', created_at: '2026-01-01', updated_at: '2026-01-01' })
-  const conversations = new ConversationService(db, dir)
-  const memory = new MemoryService(db)
-  const clean = conversations.create('agt_1')
-  const dirty = conversations.create('agt_1')
-  conversations.update(dirty.id, { tainted: true })
-  const ep = (conversationId: string, title: string) => memory.addEpisode({ conversationId, agentId: 'agt_1', title, summary: `${title}: hablamos del regalo de Ana`, fromSeq: 1, toSeq: 2, startedAt: '2026-01-01', endedAt: '2026-01-01' })
-  ep(clean.id, 'Regalo limpio')
-  const app = { memory }
-  const search = tool('memory_search')
-  assert.equal((await search.run({ query: 'regalo de Ana', type: 'episodes' }, ctxWith({ app }))).tainted, false)
-  ep(dirty.id, 'Regalo desde una web')
-  const r = await search.run({ query: 'regalo de Ana', type: 'episodes' }, ctxWith({ app }))
-  assert.match(r.content, /desde una web/)
-  assert.equal(r.tainted, true)
-  assert.equal(memory.searchEpisodes('regalo', { trustedOnly: true }).every((e) => !e.tainted), true)
-  cleanup()
-})
-
 test('notify_user: a card number, a password or a code never goes to the lock screen', async () => {
   const notify = tool('notify_user')
   await assert.rejects(notify.run({ title: 'Tu tarjeta', body: 'La tarjeta 4242 4242 4242 4242 venció' }, ctxWith({ app: {} })), /no lo envío/)
@@ -208,13 +187,16 @@ test('erase: what was deleted is not left in the database file or its search ind
 })
 
 test('memory_search: sensitive memories (health) only reach the main agent in a run that read nothing untrusted', async () => {
-  const { db, cleanup } = fresh()
+  const { db, dir, cleanup } = fresh()
   const ts = new Date().toISOString()
+  db.insert('agents', { id: 'agt_1', name: 'Faro', glyph: 'g', color: '#000', provider: 'deepseek', model: 'm', created_at: ts, updated_at: ts })
+  const conversations = new ConversationService(db, dir)
+  const conversationId = conversations.create('agt_1').id
   db.insert('memories', { id: 'mem_h', kind: 'health', content: 'Toma sertralina cada mañana', sensitivity: 'sensitive', created_at: ts, updated_at: ts })
   db.insert('memories', { id: 'mem_n', kind: 'fact', content: 'Toma café cada mañana', created_at: ts, updated_at: ts })
-  const app = { memory: new MemoryService(db) }
+  const app = { db, conversations, memory: new MemoryService(db) }
   const search = tool('memory_search')
-  const seen = async (role: string, tainted: boolean) => (await search.run({ query: 'cada mañana' }, ctxWith({ app, tainted, agent: { id: 'agt_1', role } }))).content
+  const seen = async (role: string, tainted: boolean) => (await search.run({ query: 'cada mañana' }, ctxWith({ app, tainted, conversationId, agent: { id: 'agt_1', role } }))).content
   assert.match(await seen('main', false), /sertralina/)
   assert.doesNotMatch(await seen('main', true), /sertralina/)
   assert.doesNotMatch(await seen('specialist', false), /sertralina/)

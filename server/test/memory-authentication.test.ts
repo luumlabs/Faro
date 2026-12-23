@@ -173,10 +173,10 @@ test('derived learning windows retain authentication context across cursors and 
   assert.match(JSON.stringify(learning), /encabezados/)
   assert.match(JSON.stringify(app.conversations.history(c, false)), /FAKE-RESPUESTA/, 'ordinary human chat is not rewritten')
   const next = app.conversations.create(agent.id)
-  const { recallContinuity } = await import('../src/memory/continuity.ts')
-  const continuation = recallContinuity(app, { agentId: agent.id, conversationId: next.id, sourceId: c.id, query: 'continúa', clean: true })
-  assert.doesNotMatch(JSON.stringify(continuation), /FAKE-RESPUESTA/)
-  assert.match(JSON.stringify(continuation), /encabezados/)
+  const { recollect } = await import('../src/memory/recollect.ts')
+  const remembered = await recollect(app, { agentId: agent.id, conversationId: next.id, text: 'Sigamos con lo de antes', clean: true, bank: 0 })
+  assert.doesNotMatch(JSON.stringify(remembered), /FAKE-RESPUESTA/)
+  assert.match(JSON.stringify(remembered), /encabezados/)
   assert.equal(app.conversations.message(answer.id)!.content, answer.content)
 })
 
@@ -191,7 +191,7 @@ test('sealed refusal to an authentication question remains a human decision', as
   const human = app.conversations.add(conversation.id, { role: 'user', source: 'mac', content: answer })
   closeAskWithHumanMessage(app, ask.id, human.id)
   const next = app.conversations.create(agent.id)
-  assert.equal(recallDecisions(app, { agentId: agent.id, conversationId: next.id, sourceId: conversation.id, query: 'cuenta', clean: true })[0]!.answer, answer)
+  assert.equal(recallDecisions(app, { agentId: agent.id, conversationId: next.id, sourceId: conversation.id, clean: true })[0]!.answer, answer)
 })
 
 test('legacy skill purpose embeddings use sanitized copies without changing the package', async t => {

@@ -6,6 +6,15 @@ import { OPEN_SPAN, calendarRecordSpan } from '../../shared/calendar-model.ts'
 
 type Row = Record<string, any>
 
+/**
+ * Whether a stored message is something that was said in a conversation: her own visible words, or an answer of Faro's
+ * (not what it writes on its way to a tool, nor a tool's result). `row`: the name of the row in a trigger.
+ */
+const saidRow = (row = '') => {
+  const c = row && `${row}.`
+  return `(${c}hidden = 0 AND ${c}content != '' AND ((${c}role = 'user' AND ${c}source IN ('mac', 'iphone', 'desktop', 'web')) OR (${c}role = 'assistant' AND ${c}source = 'agent' AND ${c}tool_calls IS NULL)))`
+}
+
 /** Exported for tests that replay one upgrade on old data (e.g. the vault's grants, test/independencia.test.ts). */
 /**
  * Tables kept outside the numbered migrations (created if missing on every start), so work on them cannot clash over
@@ -202,96 +211,35 @@ export const SIDE_TABLES = `
   -- What looks back over a few weeks (the routines Faro proposes) reads a date range, not the whole history.
   CREATE INDEX IF NOT EXISTS messages_created ON messages(created_at);
 
-  -- Faro v2: Bi-temporal User Dossier (4-layer User Model + Graph + FTS5 + Research Runs)
-  CREATE TABLE IF NOT EXISTS user_dossier_nodes (
-    id TEXT PRIMARY KEY,
-    domain TEXT NOT NULL,
-    layer INTEGER NOT NULL CHECK(layer IN (1, 2, 3, 4)),
-    title TEXT NOT NULL,
-    summary TEXT NOT NULL,
-    attributes_json TEXT NOT NULL DEFAULT '{}',
-    confidence REAL NOT NULL DEFAULT 0.6,
-    confirmations INTEGER NOT NULL DEFAULT 1,
-    evidence_ids_json TEXT NOT NULL DEFAULT '[]',
-    confirmed_days_json TEXT NOT NULL DEFAULT '[]',
-    origin TEXT NOT NULL DEFAULT 'research',
-    valid_from TEXT NOT NULL,
-    valid_to TEXT,
-    invalidated_at TEXT,
-    sensitive INTEGER NOT NULL DEFAULT 0,
-    sensitive_category TEXT,
-    bank INTEGER NOT NULL DEFAULT 0,
-    embedding BLOB,
-    embedding_model TEXT,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+  -- What was said, word by word (memory/said.ts): her visible words and Faro's answers, in any conversation. The words
+  -- stay in messages; the index follows every change and what is deleted leaves it for good (secure-delete), like the
+  -- index of memories. Only plain columns here: a copy of the file is opened without Faro's own functions.
+  CREATE VIEW IF NOT EXISTS said AS SELECT seq, content FROM messages WHERE ${saidRow()};
+  CREATE VIRTUAL TABLE IF NOT EXISTS said_fts USING fts5(
+    content, content='said', content_rowid='seq', tokenize='unicode61 remove_diacritics 2'
   );
-  CREATE INDEX IF NOT EXISTS user_dossier_live ON user_dossier_nodes(invalidated_at, layer, domain);
-  CREATE TABLE IF NOT EXISTS user_dossier_edges (
-    id TEXT PRIMARY KEY,
-    from_node_id TEXT NOT NULL REFERENCES user_dossier_nodes(id) ON DELETE CASCADE,
-    to_node_id TEXT NOT NULL REFERENCES user_dossier_nodes(id) ON DELETE CASCADE,
-    relation TEXT NOT NULL,
-    weight REAL NOT NULL DEFAULT 1.0,
-    evidence_ids_json TEXT NOT NULL DEFAULT '[]',
-    valid_from TEXT NOT NULL,
-    invalidated_at TEXT,
-    created_at TEXT NOT NULL
+  INSERT INTO said_fts(said_fts, rank) VALUES ('secure-delete', 1);
+  -- What each exchange means (her words and the answer), for the searches that share no word with it.
+  CREATE TABLE IF NOT EXISTS said_vectors (
+    seq INTEGER PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    to_seq INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    embedding BLOB
   );
-  CREATE INDEX IF NOT EXISTS user_dossier_edges_from ON user_dossier_edges(from_node_id, invalidated_at);
-  CREATE INDEX IF NOT EXISTS user_dossier_edges_to ON user_dossier_edges(to_node_id, invalidated_at);
-  CREATE VIRTUAL TABLE IF NOT EXISTS user_dossier_fts USING fts5(
-    title, summary, domain, content='user_dossier_nodes', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2'
-  );
-  CREATE TRIGGER IF NOT EXISTS user_dossier_ai AFTER INSERT ON user_dossier_nodes BEGIN
-    INSERT INTO user_dossier_fts(rowid, title, summary, domain) VALUES (new.rowid, new.title, new.summary, new.domain);
+  CREATE INDEX IF NOT EXISTS said_vectors_room ON said_vectors(conversation_id, seq);
+  CREATE TRIGGER IF NOT EXISTS said_ai AFTER INSERT ON messages WHEN ${saidRow('new')} BEGIN
+    INSERT INTO said_fts(rowid, content) VALUES (new.seq, new.content);
   END;
-  CREATE TRIGGER IF NOT EXISTS user_dossier_ad AFTER DELETE ON user_dossier_nodes BEGIN
-    INSERT INTO user_dossier_fts(user_dossier_fts, rowid, title, summary, domain) VALUES ('delete', old.rowid, old.title, old.summary, old.domain);
+  CREATE TRIGGER IF NOT EXISTS said_ad AFTER DELETE ON messages WHEN ${saidRow('old')} BEGIN
+    INSERT INTO said_fts(said_fts, rowid, content) VALUES ('delete', old.seq, old.content);
+    DELETE FROM said_vectors WHERE conversation_id = old.conversation_id AND seq <= old.seq AND to_seq >= old.seq;
   END;
-  CREATE TRIGGER IF NOT EXISTS user_dossier_au AFTER UPDATE OF title, summary, domain ON user_dossier_nodes BEGIN
-    INSERT INTO user_dossier_fts(user_dossier_fts, rowid, title, summary, domain) VALUES ('delete', old.rowid, old.title, old.summary, old.domain);
-    INSERT INTO user_dossier_fts(rowid, title, summary, domain) VALUES (new.rowid, new.title, new.summary, new.domain);
-  END;
-  INSERT INTO user_dossier_fts(user_dossier_fts, rank) VALUES ('secure-delete', 1);
-  CREATE TABLE IF NOT EXISTS user_research_runs (
-    id TEXT PRIMARY KEY,
-    started_at TEXT NOT NULL,
-    finished_at TEXT,
-    status TEXT NOT NULL,
-    inputs_json TEXT NOT NULL DEFAULT '{}',
-    ops_count INTEGER NOT NULL DEFAULT 0,
-    summary TEXT NOT NULL DEFAULT '',
-    cost_usd REAL NOT NULL DEFAULT 0,
-    error TEXT
-  );
-  CREATE INDEX IF NOT EXISTS user_research_runs_started ON user_research_runs(started_at);
-
-  -- What Faro keeps about each chat beside it (memory/branches.ts): what it is about, for the search by meaning. Faro's
-  -- own conversation keeps the role 'trunk' (agents/conversations.ts mainOf).
-  CREATE TABLE IF NOT EXISTS branch_meta (
-    conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
-    role TEXT NOT NULL DEFAULT 'branch' CHECK(role IN ('trunk', 'branch')),
-    topic_summary TEXT NOT NULL DEFAULT '',
-    entities_json TEXT NOT NULL DEFAULT '[]',
-    turn_count INTEGER NOT NULL DEFAULT 0,
-    embedding BLOB,
-    embedding_model TEXT,
-    last_routed_at TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS branch_meta_role ON branch_meta(role, last_routed_at);
-  -- Index entries computed before edits invalidated vectors may be stale. Rebuild them once.
-  UPDATE branch_meta SET embedding = NULL, embedding_model = NULL
-    WHERE NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'branch_title_changed')
-      AND embedding IS NOT NULL;
-  CREATE TRIGGER IF NOT EXISTS branch_title_changed AFTER UPDATE OF title ON conversations WHEN OLD.title IS NOT NEW.title BEGIN
-    UPDATE branch_meta SET embedding = NULL, embedding_model = NULL WHERE conversation_id = NEW.id;
-  END;
-  CREATE TRIGGER IF NOT EXISTS branch_topic_changed AFTER UPDATE OF topic_summary, entities_json ON branch_meta
-  WHEN OLD.topic_summary IS NOT NEW.topic_summary OR OLD.entities_json IS NOT NEW.entities_json BEGIN
-    UPDATE branch_meta SET embedding = NULL, embedding_model = NULL WHERE conversation_id = NEW.conversation_id;
+  CREATE TRIGGER IF NOT EXISTS said_au AFTER UPDATE OF content, role, source, hidden, tool_calls ON messages
+  WHEN ${saidRow('old')} OR ${saidRow('new')} BEGIN
+    INSERT INTO said_fts(said_fts, rowid, content) SELECT 'delete', old.seq, old.content WHERE ${saidRow('old')};
+    INSERT INTO said_fts(rowid, content) SELECT new.seq, new.content WHERE ${saidRow('new')};
+    DELETE FROM said_vectors WHERE conversation_id = old.conversation_id AND seq <= old.seq AND to_seq >= old.seq;
   END;
 `
 
@@ -1419,6 +1367,47 @@ export const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL
    );
    CREATE INDEX companion_history_agent ON companion_history(agent_id, seq);`,
+  // One recall over everything said (memory/recollect.ts) took the place of what was kept beside it: what each chat was
+  // about (branch_meta), the dossier with its daily research, and the cards that offered to move a topic. Faro's own
+  // conversation is a mark on its row; what she confirmed in the dossier with her own hand is a memory of hers; and
+  // the words copied with a topic to another conversation have the date they were said on.
+  `ALTER TABLE conversations ADD COLUMN is_main INTEGER NOT NULL DEFAULT 0;
+   UPDATE conversations SET is_main = 1 WHERE id IN (
+     SELECT (SELECT bm.conversation_id FROM branch_meta bm JOIN conversations t ON t.id = bm.conversation_id
+       WHERE t.agent_id = a.id AND t.kind = 'chat' AND t.incognito = 0 AND bm.role = 'trunk' ORDER BY bm.created_at, t.id LIMIT 1)
+     FROM agents a WHERE a.role = 'main');
+   CREATE UNIQUE INDEX conversations_main ON conversations(agent_id) WHERE is_main = 1;
+   INSERT OR IGNORE INTO settings (key, value)
+     SELECT DISTINCT 'conversations.mainMade.' || c.agent_id, 'true' FROM branch_meta bm JOIN conversations c ON c.id = bm.conversation_id;
+   DROP TRIGGER IF EXISTS branch_title_changed;
+   DROP TABLE branch_meta;
+
+   CREATE TABLE IF NOT EXISTS user_dossier_nodes (
+     id TEXT, title TEXT, summary TEXT, origin TEXT, invalidated_at TEXT, sensitive INTEGER, sensitive_category TEXT, bank INTEGER, created_at TEXT, updated_at TEXT
+   );
+   INSERT INTO memories (id, agent_id, kind, content, importance, source, created_at, updated_at, origin, confidence, valid_from, last_confirmed_at, sensitivity, sensitive_category, bank)
+     SELECT 'mem_' || lower(hex(randomblob(10))), NULL, 'fact', summary, 3, 'user', created_at, updated_at, 'user_ui', 1, created_at, updated_at,
+       CASE WHEN sensitive THEN 'sensitive' ELSE 'normal' END, sensitive_category, bank
+     FROM user_dossier_nodes n
+     WHERE n.origin = 'user_ui' AND n.invalidated_at IS NULL AND NOT EXISTS (SELECT 1 FROM memories m WHERE m.archived = 0 AND m.content = n.summary);
+   DROP TABLE IF EXISTS user_dossier_fts;
+   DROP TABLE IF EXISTS user_dossier_edges;
+   DROP TABLE user_dossier_nodes;
+   DROP TABLE IF EXISTS user_research_runs;
+   DELETE FROM settings WHERE key = 'dossier.lastResearchAt';
+
+   UPDATE messages SET created_at = json_extract(meta, '$.carried.at')
+     WHERE meta LIKE '%"carried":%' AND CASE WHEN json_valid(meta) THEN json_type(meta, '$.carried.at') = 'text' ELSE 0 END;
+   UPDATE messages SET meta = CASE WHEN json_valid(meta) THEN json_remove(meta, '$.carried', '$.apart', '$.sessionOffer', '$.sessionStayed') ELSE meta END
+     WHERE meta LIKE '%"carried":%' OR meta LIKE '%"apart":%' OR meta LIKE '%"sessionOffer":%' OR meta LIKE '%"sessionStayed":%';
+
+   DROP TRIGGER IF EXISTS episodes_ai;
+   DROP TRIGGER IF EXISTS episodes_ad;
+   DROP TRIGGER IF EXISTS episodes_au;
+   DROP TABLE IF EXISTS episodes_fts;
+
+   DROP INDEX IF EXISTS messages_recalled_chat;
+   CREATE INDEX messages_recalled_chat ON messages(seq) WHERE tool_name IN ('memory_search', 'memory_open', 'memory_about', 'conversation_recall', 'branch_open', 'branch_search', 'branch_list', 'dossier_inspect');`,
 ]
 
 /**
@@ -1507,7 +1496,12 @@ export class Db {
 
   private initialize(dataDir: string) {
     this.migrate(dataDir)
-    this.raw.exec(SIDE_TABLES)
+    // The first time, the index of what was said is made from the conversations there already are.
+    const indexed = !!this.raw.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'said_fts'").get()
+    this.tx(() => {
+      this.raw.exec(SIDE_TABLES)
+      if (!indexed) this.raw.exec("INSERT INTO said_fts(said_fts) VALUES ('rebuild')")
+    })
     const checkedAt = Date.now()
     this.raw.prepare('DELETE FROM research_checkpoints WHERE saved_at <= ? OR saved_at > ?').run(checkedAt - RESEARCH_CHECKPOINT_TTL_MS, checkedAt)
     this.ensureStandingBank()

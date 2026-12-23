@@ -116,7 +116,7 @@ test('from the container, a paired phone finds the host’s models, chooses one 
   const { app, phone, close } = await base(dir)
   try {
     const main = app.agents.main() ?? app.agents.create({ template: 'main', provider: 'openrouter', model: 'fixture', reasoning: 'off' })
-    const conversation = app.branches.ensureMain(main.id)
+    const conversation = app.conversations.ensureMain(main.id)
     const local = () => app.providers.list().find((p) => p.id === 'local')!
     // Untouched, the local provider already points at the host's Ollama, not at the container itself.
     assert.equal(local().defaultBaseUrl, ollama)

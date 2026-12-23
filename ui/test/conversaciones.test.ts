@@ -6,9 +6,6 @@ import assert from 'node:assert/strict'
 import type { TaskProgress } from '../../shared/task-progress.ts'
 import { readFileSync } from 'node:fs'
 import { elsewhere, listOrder, notNamedAbove, type Pulse } from '../src/chat/conversation-list.ts'
-import { readStretch } from '../src/components/chat/thread.ts'
-import { describeStep, words } from '../src/components/chat/steps.ts'
-import { tIn } from '../src/i18n/index.ts'
 import { openSessions } from './support/sesiones.ts'
 
 const rows = (...ids: string[]) => ids.map((id) => ({ id, ...(id === 'faro' ? { main: true } : {}) }))
@@ -120,34 +117,4 @@ test('a scheduled conversation at work says what it is doing, not when it runs',
   )
   assert.equal(subs['Resumen de la mañana'], 'En marcha · Leyendo el correo')
   assert.equal(marks['Resumen de la mañana'], 'dot')
-})
-
-test('a topic Faro took to its own conversation: a line under what was said goes there, and the copy says where it came from', () => {
-  const at = '2026-12-10T09:00:00.000Z'
-  const base = { conversationId: 'cnv_faro', reasoning: '', hidden: false, createdAt: at }
-  const to = { conversationId: 'cnv_japon', agentId: 'agt_1', title: 'Viaje a Japón' }
-  const view = readStretch(
-    {
-      messages: [
-        { ...base, id: 'm2', seq: 2, role: 'assistant', content: '', source: 'agent', toolCalls: [{ id: 't1', name: 'conversation_apart', arguments: '{"titulo":"Viaje a Japón"}' }] },
-        { ...base, id: 'm3', seq: 3, role: 'tool', content: 'Abrí «Viaje a Japón» en su lista…', source: 'tool', toolCallId: 't1', toolName: 'conversation_apart', apart: to },
-        { ...base, id: 'm4', seq: 4, role: 'assistant', content: 'Lo seguimos en «Viaje a Japón».', source: 'agent' },
-      ],
-    } as any,
-    'cnv_faro',
-  )
-  assert.deepEqual(view.apart.map((m) => m.apart), [to])
-  assert.equal(view.reading.answer, 'Lo seguimos en «Viaje a Japón».', 'its answer stays the answer')
-  // The step is said as Faro says its steps (in the first person), and the line under it names where it went.
-  assert.equal(words('conversation_apart')[0], 'apart')
-  assert.equal(describeStep({ id: 't1', name: 'conversation_apart', args: { titulo: 'Viaje a Japón' }, pending: false }, new Map(), true).title, 'Pasé el tema a su propia conversación')
-  assert.equal(tIn('es', 'chat.sigueEn', { title: 'Viaje a Japón' }), 'Sigue en «Viaje a Japón»')
-  assert.equal(tIn('en', 'chat.sigueEn', { title: 'Viaje a Japón' }), 'Continues in “Viaje a Japón”')
-  const thread = readFileSync(new URL('../src/chat/Thread.tsx', import.meta.url), 'utf8')
-  assert.match(thread, /view\.apart\.map\(\(m\) => \(\s*<GoesOn key=\{m\.id\} to=\{m\.apart!\} \/>/)
-  assert.match(thread, /onClick=\{\(\) => requestConversation\(to\.agentId, to\.conversationId\)\}/)
-  // Over the first copied row in the new one: «Desde «Faro» · 10 dic ›», which goes back there.
-  // The rendered position and number of links are exercised in enviar-tal-cual.test.ts.
-  assert.match(thread, /onClick=\{\(\) => requestConversation\(agentId, from\.from\)\}/)
-  assert.equal(tIn('es', 'chat.desdeConversacion', { title: 'Faro', when: '10 dic' }), 'Desde «Faro» · 10 dic')
 })

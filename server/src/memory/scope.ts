@@ -2,6 +2,7 @@ import type { App } from '../app.ts'
 import { log, parseJson } from '../util.ts'
 import { containedIn, normalize, terms, type Memory } from './memory.ts'
 import { asksToShareWith, CATEGORY_LABEL, clearlyProfile, sensitiveCategory, sensitiveCues, sensitiveTopics } from './sensitive.ts'
+import { MEMORY_READERS } from './told.ts'
 import { loadedSkills } from '../skills/leak.ts'
 import { herWord } from '../../../shared/her-words.ts'
 
@@ -13,11 +14,11 @@ import { herWord } from '../../../shared/her-words.ts'
  */
 
 /**
- * Memory tools whose output or arguments name memories: memory_search (with ids), memory_about (without them), and
- * the ones that save or change one (memory_remember answers with the new id; memory_update is called with it). A
- * memory saved a moment ago is as much «in play» as one recalled (docs/profundidad/03 A3).
+ * Memory tools whose output or arguments name memories: the ones that read (memory_search, memory_open) and the ones
+ * that save or change one (memory_remember answers with the new id; memory_update is called with it). A memory saved
+ * a moment ago is as much «in play» as one recalled (docs/profundidad/03 A3).
  */
-const MEMORY_TOOLS = ['memory_search', 'memory_about', 'memory_remember', 'memory_update']
+const MEMORY_TOOLS = [...MEMORY_READERS, 'memory_remember', 'memory_update']
 
 /**
  * The memories that came up in this conversation's window: recalled into its context, carried in its frozen prompt,
@@ -139,7 +140,7 @@ export function scopeLeak(app: App, conversationId: string | null, texts: string
       if (!ids.has(m.id) && mt.length >= 2 && containedIn(mt, st) >= 0.75) candidates.push(m)
     }
   }
-  // memory_about lists facts without their ids: what the sender sees and the tool output says word for word.
+  // What a memory tool told word for word, whatever id it gave it.
   if (quoted) {
     const plainQuoted = normalize(quoted)
     for (const m of app.memory.list({ agentId: conversation.agentId, limit: 1000 })) {

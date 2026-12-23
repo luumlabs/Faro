@@ -2,14 +2,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { loadAsks, pendingNow } from '../api/asks.ts'
 import { heldWhy } from '../api/browser-control.ts'
 import { protectsConversation } from '../api/ask-policy.ts'
-import { chatOnScreen, showingConversation } from '../api/notifications.ts'
+import { showingConversation } from '../api/notifications.ts'
 import { haptic, mobileLayout, platform } from '../api/platform.ts'
 import { ApiError } from '../api/client.ts'
 import { forgetConversationDrafts, isDraftBlocked, keepUnsent, releaseUnsent } from '../api/drafts.ts'
 import { cameSince, newestStored, pictureOf } from '../api/held.ts'
 import { useLink } from '../api/link.ts'
 import { chatDevice, forgetMobileChat, readMobileChat, rememberMobileChat } from '../api/mobile-chat.ts'
-import { api, consumeComposerFocus, dropLocal, getState, loadEarlier, loadMessages, lookForCodeOnce, rememberUnsent, sendCode, sendMessage, setTaskProgress, takeComposerText, takeRequest, unsentPayload, useSessionName, useStore, type Agent, type SendHow, type State } from '../api/store.ts'
+import { api, consumeComposerFocus, dropLocal, getState, loadEarlier, loadMessages, lookForCodeOnce, rememberUnsent, sendCode, sendMessage, setTaskProgress, takeComposerText, takeRequest, unsentPayload, useStore, type Agent, type SendHow, type State } from '../api/store.ts'
 import { speak, stopSpeaking } from '../api/voice.ts'
 import { Lighthouse } from '../art/Lighthouse.tsx'
 import { PlaceArt } from '../art/PlaceArt.tsx'
@@ -23,8 +23,6 @@ import { HeldControlBar } from '../chat/Handoff.tsx'
 import { GuestDesktopButton } from '../chat/GuestDesktop.tsx'
 import { clearPicks } from '../chat/picks.ts'
 import { ReaderHost } from '../chat/Reader.tsx'
-import type { SessionChoice, SessionDecision } from '../../../shared/session-offer.ts'
-import { SessionSuggestion } from '../chat/SessionSuggestion.tsx'
 import { readSheetAhead, sessionStatus, Sessions, type Conversation } from '../chat/Sessions.tsx'
 import { Thread } from '../chat/Thread.tsx'
 import { ActivityAnnouncements } from '../chat/ActivityAnnouncements.tsx'
@@ -167,8 +165,6 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   // For a message held for the link (api/held.ts): the conversation on screen now.
   const scopeNow = useRef(id)
   scopeNow.current = id
-  const readyToFollow = useRef(false)
-  readyToFollow.current = active && !sheet && !login && conversation?.kind !== 'task'
   const loaded = useStore((s) => (id ? !!s.messages[id] : false))
   const running = useStore((s) => (id ? id in s.running : false))
   const inTask = conversation?.kind === 'task'
@@ -455,48 +451,6 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     return (await saveSetting({ useCodes: true }))?.useCodes === true
   }, [id])
 
-  const suggestion = useStore((s) => {
-    if (!id || !active || sheet || login || locked || inTask || conversation?.incognito || conversation?.protectedTopic ||
-        sessionStatus(id, s) !== 'idle') return
-    return s.messages[id]?.findLast(m => m.role === 'user' && !m.hidden)?.sessionOffer
-  })
-  const [choosing, setChoosing] = useState(false)
-  const choosingNow = useRef(false)
-  const [dismissed, setDismissed] = useState('')
-  // A different screen may rename, hide or delete the target while this
-  // chat is open. Stop intercepting the next message as a reply to it.
-  const target = suggestion?.existing
-  const currentTitle = useSessionName(target?.id ?? '', target?.title ?? '')
-  const offer = suggestion?.id !== dismissed && (!target || currentTitle === target.title) ? suggestion : undefined
-  const chooseTopic = useCallback(async (choice?: SessionChoice, text?: string) => {
-    if (!offer || !id || !agent || choosingNow.current) return false
-    choosingNow.current = true
-    setChoosing(true)
-    const client = api()
-    const stillHere = () => api() === client && scopeNow.current === id && readyToFollow.current
-    try {
-      const result = await client.post<SessionDecision>('/api/conversations/' + id + '/session-choice', {
-        offer: offer.id, choice, text,
-      })
-      if (!result.handled) return stillHere() ? undefined : false
-      setDismissed(offer.id)
-      if (result.destination && stillHere() && chatOnScreen('topic') === id) void open(agent.id, result.destination)
-      return true
-    } catch (e) {
-      if (stillHere()) {
-        if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
-          setDismissed(offer.id)
-          void loadMessages(id).catch(() => undefined)
-        }
-        composer.current?.say(t('chat.destinoCambio'))
-      }
-      return false
-    } finally {
-      choosingNow.current = false
-      setChoosing(false)
-    }
-  }, [agent, id, offer, open])
-
   const post = useCallback(
     async (payload: Outgoing, spoken: boolean) => {
       if (!id) return false
@@ -585,7 +539,6 @@ export function Faro({ selected = true }: { selected?: boolean }) {
         }
         return true
       }
-      if (choosingNow.current) return false
       follow.toEnd()
       void haptic('light')
       const requestId = crypto.randomUUID()
@@ -596,14 +549,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       // anything she had not seen is in front by then (heldHow). Its words wait in the field's draft meanwhile, so
       // closing the app does not lose them (they leave once it went).
       const how = heldHow(id, !liveNow.current)
-      if (offer && !wait && !payload.images.length && !payload.files?.length && !payload.refs?.length) {
-        how.resolveTopic = async () => {
-          const decision = await chooseTopic(undefined, payload.text)
-          if (decision !== undefined) disarm()
-          return decision
-        }
-      }
-      if (how.hold || how.resolveTopic) keepUnsent(id, !!conversation?.incognito, payload.text, id, requestId)
+      if (how.hold) keepUnsent(id, !!conversation?.incognito, payload.text, id, requestId)
       const ok = await sendMessage(id, { ...payload, requestId }, undefined, how)
       if (!ok) {
         disarm()
@@ -650,7 +596,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       }
       return true
     },
-    [id, conversation?.incognito, chooseTopic, offer, follow, heldHow, selected, spokenTo],
+    [id, conversation?.incognito, follow, heldHow, selected, spokenTo],
   )
 
   /**
@@ -805,9 +751,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   }, [sheet])
 
   // La conversación que está mirando no le manda avisos de sí misma («Tu respuesta está lista»).
-  useEffect(() => (id && agent ? showingConversation(agent.id, id, () =>
-    readyToFollow.current && scopeNow.current === id && composer.current?.free() === true,
-  ) : undefined), [agent?.id, id])
+  useEffect(() => (id && agent ? showingConversation(agent.id, id) : undefined), [agent?.id, id])
 
   // What the thread draws of it: never her words, only whether they can go as she wrote them.
   const loginView = useMemo(() => login && { key: login.key, prefill: login.prefill, requestId: login.requestId, asWritten: !!login.held, saved: login.saved }, [login])
@@ -921,7 +865,6 @@ export function Faro({ selected = true }: { selected?: boolean }) {
             </div>
 
             <Composer ref={composer} viewKey={id} olderDraft={conversation?.main && agent ? `trunk:${agent.id}` : undefined} conversationId={loaded ? id : undefined} incognito={!!conversation?.incognito} agentName={agentName} running={running} locked={locked} selected={selected} reconnecting={!live} saveCodes={saveCodes} onSend={post} onStop={stop} onVoiceStart={() => spokenTo.clear()} tray={<>
-              {offer && <SessionSuggestion offer={offer} busy={choosing} choose={choice => void chooseTopic(choice)} />}
               <Needs scroller={scroller} namedAbove={namedAbove} />
               <Tray />
             </>} />

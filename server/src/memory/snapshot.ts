@@ -61,8 +61,6 @@ export function memorySection(app: App, agent: Agent, opts: { bank?: number } = 
   if (app.memory.seesProfile(agent.id)) {
     const profile = app.memory.profile({ forModel: true }).content.trim()
     parts.push(`# Lo que sabes de tu persona\n(El perfil le habla a tu persona: «tú» y «te» son ella.)\n\n${profile}`)
-    const dossierCore = app.dossier?.coreSection(140)
-    if (dossierCore) parts.push(dossierCore)
   } else parts.push('# Lo que sabes de tu persona\n(Tu persona decidió que no veas su memoria: trabaja con lo que te diga y con lo tuyo.)')
   if (pinned.length) parts.push(`# Recuerdos fijados por tu persona\n${pinned.map((m) => `- ${m.content}`).join('\n')}`)
   // Its own rules with her («nada de más de 50 € sin preguntarme», «los pedidos, los sábados») hold in every chat and

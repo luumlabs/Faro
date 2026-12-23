@@ -4,7 +4,6 @@ import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { Db } from '../db.ts'
-import type { SessionOffer } from '../../../shared/session-offer.ts'
 import { bus, type FaroEvent } from '../bus.ts'
 import { id, now, OPEN_NO_LINKS, parseJson, UserError } from '../util.ts'
 import { visibleReply } from '../providers/spelled-calls.ts'
@@ -23,10 +22,11 @@ import { MEDIA_TYPES } from '../services/shared-media.ts'
 import { refsBlock, refsTaint, storedRefs } from '../services/refs.ts'
 import type { ResearchSource, SourceSection, StoredRef } from '../../../shared/articles.ts'
 import { HELPER_PAGE_BUDGET, PAGE_BATCH_LIMIT, helperViews, type HelperView } from '../../../shared/helpers.ts'
-import { normalizeTaskProgress, parseTaskProgress, progressWithoutWords, readProgressNotes, withoutClosedProgress, withoutProgress, type ProgressNote, type TaskProgress } from '../../../shared/task-progress.ts'
+import { normalizeTaskProgress, parseTaskProgress, progressWithoutWords, readProgressNotes, withoutClosedProgress, type ProgressNote, type TaskProgress } from '../../../shared/task-progress.ts'
 import { herWord } from '../../../shared/her-words.ts'
 import { stillInView } from './in-view.ts'
 import { withoutPictures, type VisualPayload } from '../tools/visual-schema.ts'
+import { unsay } from '../memory/told.ts'
 
 type HistoryPurpose = 'work' | 'learning' | 'interlude'
 
@@ -40,7 +40,6 @@ export interface Conversation {
   reflectedUntil: number
   /** Untrusted content (web, email, MCP output) was read here and is still in the model's context. */
   tainted: boolean
-  protectedTopic?: boolean
   /** Nothing from this conversation is learned (no reflection, no episodes). */
   incognito: boolean
   /** A thread between two agents (kind 'delegation'): its agent_threads id. */
@@ -52,7 +51,7 @@ export interface Conversation {
   createdAt: string
   updatedAt: string
   lastMessage?: string
-  /** The agent's permanent conversation (Faro's own): always there to come back to, first in her list (MAIN_ID). */
+  /** Faro's own conversation: always there to come back to, first in her list, where what it says unprompted goes. */
   main?: true
   /**
    * In her list, a task's conversation that will run again: when (never a watch's command). The list draws it with a
@@ -126,23 +125,6 @@ export interface Message {
   createdAt: string
 }
 
-type PendingSession = {
-  offer: SessionOffer
-  ids: string[]
-  through: number
-  sourceTitle: string
-  sourceStamp: string
-  matchStamp?: string
-}
-
-/** A previously suggested title cannot verify what will be copied or where. */
-export function pendingSession(m: Message): PendingSession | undefined {
-  const p = m.meta?.sessionOffer as PendingSession | undefined
-  if (m.role !== 'user' || !p?.offer || !p.sourceStamp) return
-  if ((p.offer.suggested === 'existing' || p.offer.existing) && !p.matchStamp) return
-  return p
-}
-
 function toConversation(r: any): Conversation {
   const taskProgress = parseTaskProgress(r.task_progress)
   return {
@@ -154,7 +136,6 @@ function toConversation(r: any): Conversation {
     summaryUntil: r.summary_until,
     reflectedUntil: r.reflected_until,
     tainted: !!r.tainted,
-    ...(r.bank ? { protectedTopic: true } : {}),
     incognito: !!r.incognito,
     threadId: r.thread_id ?? null,
     handoffFrom: r.handoff_from ?? null,
@@ -244,13 +225,6 @@ export function publicMessage(m: Message) {
   if (refs.length) out.refs = refs
   // A code she gave in the chat (masked): where it went, said under her bubble.
   if (m.role === 'user' && m.source === 'code' && typeof meta?.codePlace === 'string') out.codePlace = meta.codePlace
-  // Current moves link from the selected questions. Older conversations stored the link on a tool receipt.
-  const session = pendingSession(m)
-  if (session) out.sessionOffer = session.offer
-  const apart = meta?.apart as { conversationId?: unknown; agentId?: unknown; title?: unknown } | undefined
-  if ((m.role === 'user' || m.role === 'tool') && apart && typeof apart.conversationId === 'string' && apart.conversationId && typeof apart.agentId === 'string' && apart.agentId) out.apart = { conversationId: apart.conversationId, agentId: apart.agentId, title: typeof apart.title === 'string' ? apart.title : '' }
-  const carried = meta?.carried as { from?: unknown; fromTitle?: unknown; at?: unknown } | undefined
-  if (carried && typeof carried.from === 'string') out.carried = { from: carried.from, fromTitle: typeof carried.fromTitle === 'string' ? carried.fromTitle : '', at: typeof carried.at === 'string' ? carried.at : m.createdAt }
   const outcome = m.role === 'tool' ? toolOutcome(meta?.outcome) : undefined
   if (outcome) out.outcome = outcome
   // Positive/negative effect evidence and the required next step ride along with the receipt; clients that do not
@@ -263,7 +237,7 @@ export function publicMessage(m: Message) {
   if (comments.length) out.sourceComments = comments.map(({ url, passage }) => ({ url, ...(passage?.author ? { author: passage.author } : {}) }))
   const sections = localSwiftCitations(m)
   if (sections.length) out.sourceSections = sections
-  return out as Omit<Message, 'meta' | 'context'> & { sessionOffer?: SessionOffer; visual?: unknown; watchConfirmation?: true; progressNotes?: ProgressNote[]; helpers?: HelperView[]; researchSources?: ResearchSource[]; sourceSections?: SourceSection[]; sourceComments?: RedditCommentCitation[]; queued?: boolean; delivery?: 'queue'; steering?: 'available' | 'requested' | 'incorporated' | 'too_late'; readAfter?: number; requestId?: string; refs?: StoredRef[]; codePlace?: string; outcome?: ToolOutcome; effect?: ToolEffect; next?: ToolNext; apart?: { conversationId: string; agentId: string; title: string }; carried?: { from: string; fromTitle: string; at: string } }
+  return out as Omit<Message, 'meta' | 'context'> & { visual?: unknown; watchConfirmation?: true; progressNotes?: ProgressNote[]; helpers?: HelperView[]; researchSources?: ResearchSource[]; sourceSections?: SourceSection[]; sourceComments?: RedditCommentCitation[]; queued?: boolean; delivery?: 'queue'; steering?: 'available' | 'requested' | 'incorporated' | 'too_late'; readAfter?: number; requestId?: string; refs?: StoredRef[]; codePlace?: string; outcome?: ToolOutcome; effect?: ToolEffect; next?: ToolNext }
 }
 
 /** The most picture bytes a request carries (base64 adds a third) when the provider is not known: under the 20 MB the strictest one takes inline. */
@@ -314,19 +288,6 @@ export function readingOrder<T extends Positioned>(list: T[]): T[] {
 const GONE = Symbol('gone')
 
 /**
- * The chats whose messages took something from another chat (continuity lines in a message's context, a recalled
- * transcript). Only the messages that can hold it are read (a non-empty context, a conversation_recall result): two
- * partial indexes (db.ts) serve them, so deleting a chat does not read every message of all her history.
- * Deduplicate after the two reads: a UNION can scan the whole conversation index to merge in conversation order.
- */
-export const DERIVED_FROM_CHAT = `SELECT DISTINCT conversation_id FROM (
-  SELECT conversation_id FROM messages WHERE context != '' AND (context LIKE '%Continuidad entre tus chats%' OR context LIKE '%Decisiones humanas verificadas%') AND context LIKE ?
-  UNION ALL SELECT conversation_id FROM messages WHERE tool_name = 'conversation_recall' AND content LIKE ?
-)`
-export const CLEAR_CONTINUITY = "UPDATE messages SET context = '' WHERE context != '' AND (context LIKE '%Continuidad entre tus chats%' OR context LIKE '%Decisiones humanas verificadas%') AND context LIKE ?"
-export const CLEAR_RECALL = "UPDATE messages SET content = '(Conversación de origen eliminada)' WHERE tool_name = 'conversation_recall' AND content LIKE ?"
-
-/**
  * What a provider replays word for word, without a secret: every text holds `mask` in its place. A block the provider
  * signed (its reasoning) cannot be edited without breaking it, so one that carries the secret is left out whole: a
  * turn that is over is replayed without it. A call is not such a block, though it may carry a signature beside it:
@@ -342,46 +303,14 @@ function withoutSecret(v: unknown, value: string, mask: string): unknown {
   return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, withoutSecret(x, value, mask)] as const).filter(([, x]) => x !== GONE))
 }
 
-/**
- * The id of an agent's permanent conversation, as SQL: the chat that is always there to come back to. Only her main
- * agent has one (Faro's own; memory/branches.ts ensureMain makes it). `branch_meta` keeps it under the role `trunk`,
- * the name it had when Faro showed every conversation as one; the oldest, should an earlier build have left two.
- * `agentId`: the SQL that names the agent (a column, a `?`). MAIN_ID: for the agent of the row `c`.
- */
-export const mainOf = (agentId: string) => `(SELECT bm.conversation_id FROM branch_meta bm JOIN conversations t ON t.id = bm.conversation_id
-  JOIN agents a ON a.id = t.agent_id AND a.role = 'main'
-  WHERE t.agent_id = ${agentId} AND t.kind = 'chat' AND t.incognito = 0 AND bm.role = 'trunk' ORDER BY bm.created_at, t.id LIMIT 1)`
-const MAIN_ID = mainOf('c.agent_id')
+/** What a page of a conversation shows of its messages: a hidden one is only a mark. */
+export const publicPage = (messages: Message[]) => messages.map((m) => (m.hidden ? publicMark(m) : publicMessage(m)))
 
-/** Resolve a page of topic links in one query, without changing the stored provenance.
- * A deleted or private session must not leave a clickable title in another chat. */
-export function publicPage(db: Db, room: Conversation, messages: Message[]) {
-  const page = messages.map(m => m.hidden ? publicMark(m) : publicMessage(m))
-  const ids = new Set<string>()
-  for (const m of page) {
-    if ('apart' in m && m.apart) ids.add(m.apart.conversationId)
-    if ('carried' in m && m.carried) ids.add(m.carried.from)
-  }
-  if (!ids.size) return page
-  const rooms = db.all<{ id: string; title: string; main: number }>(
-    `SELECT c.id, c.title, c.id = ${MAIN_ID} AS main FROM conversations c
-     WHERE c.id IN (SELECT value FROM json_each(?)) AND c.agent_id = ? AND c.kind = 'chat' AND c.incognito = 0`,
-    JSON.stringify([...ids]), room.agentId)
-  const titles = new Map(rooms.map(c => [c.id, c.main ? 'Faro' : c.title]))
-  for (const m of page) {
-    if ('apart' in m && m.apart) {
-      const title = titles.get(m.apart.conversationId)
-      if (title === undefined || m.apart.agentId !== room.agentId) delete m.apart
-      else m.apart.title = title
-    }
-    if ('carried' in m && m.carried) {
-      const title = titles.get(m.carried.from)
-      if (title === undefined) delete m.carried
-      else m.carried.fromTitle = title
-    }
-  }
-  return page
-}
+/** Whether a conversation (the row `c`) is Faro's own. Only her main agent has one: an agent that no longer is keeps its chat. */
+const IS_MAIN = "(c.is_main = 1 AND EXISTS (SELECT 1 FROM agents a WHERE a.id = c.agent_id AND a.role = 'main'))"
+const MAIN_TITLE = 'Faro'
+/** Per agent, once its «Faro» was made or adopted: from then on a missing one comes back blank (ensureMain). */
+const MAIN_MADE = 'conversations.mainMade.'
 
 /** A work page, never a history/result limit: even one long session gives the server turns while it is searched. */
 // Both the picker and its search show the same rooms. A background pass becomes personal only
@@ -413,24 +342,6 @@ type SearchResult = Conversation & { match: string; matchId?: string }
 const searchWords = (value: string) => foldText(value.replace(/\s+/g, ' ').trim().slice(0, 100))
 const containsWords = (text: string, words: string) =>
   foldText(words.includes(' ') ? text.replace(/\s+/g, ' ') : text).includes(words)
-
-/**
- * After her words of a topic that went to its own conversation (agents/apart.ts), as the model reads them where they
- * were said: where it went, by the id the conversation tools take (branch_open).
- */
-export const wentLine = (conversationId: string) => `(Este tema pasó a su propia conversación [${conversationId}] y se sigue allí.)`
-
-/**
- * The topics that went from these messages to a conversation of their own (agents/apart.ts: the step's `apart`, with
- * where the topic began here): what was said from there up to that step is the topic's. `went(m)`: the one `m` is in.
- */
-export function topicsThatWent(messages: readonly Pick<Message, 'seq' | 'role' | 'meta'>[]): (m: Pick<Message, 'seq'>) => { from: number; to: number; id: string } | undefined {
-  const went = messages.flatMap((m) => {
-    const a = m.role === 'tool' || m.role === 'user' ? (m.meta?.apart as { from?: unknown; conversationId?: unknown } | undefined) : undefined
-    return a && typeof a.from === 'number' && typeof a.conversationId === 'string' ? [{ from: a.from, to: m.role === 'user' ? m.seq + 1 : m.seq, id: a.conversationId }] : []
-  })
-  return (m) => went.find((r) => m.seq >= r.from && m.seq < r.to)
-}
 
 /** A message as it will be stored, with the secrets hidden from its conversation replaced by their masks. */
 function hiding<M extends { content: string; reasoning?: string; context?: string; toolCalls?: unknown; meta?: unknown }>(m: M, hid: { value: string; mask: string }[]): M {
@@ -501,24 +412,12 @@ export class ConversationService {
     return this.truncations.get(conversationId) ?? 0
   }
 
-  /** Suggestions need only titles, never message previews, task details or summaries. */
-  sessionTargets(agentId: string, sourceId: string) {
-    return this.db.all<{ id: string; title: string; main: number }>(
-      `SELECT c.id, c.title, c.id = ${MAIN_ID} AS main FROM conversations c
-       WHERE c.agent_id = ? AND c.id <> ? AND c.kind = 'chat' AND c.incognito = 0 AND c.bank = 0
-         AND (c.id = ${MAIN_ID} OR length(trim(c.title)) > 0)
-         AND (c.id = ${MAIN_ID} OR NOT EXISTS (SELECT 1 FROM tasks t WHERE t.conversation_id = c.id AND t.agent_id = c.agent_id
-           AND t.enabled = 1 AND t.next_run_at IS NOT NULL
-           AND (t.origin_conversation_id IS NOT c.id OR t.next_run_at <= ?)))
-       ORDER BY main DESC, c.updated_at DESC, c.id`, agentId, sourceId, new Date().toISOString())
-  }
-
-  /** Only short, visible titles. No last messages, summaries, schedules or background conversations. */
-  agendaTopics(agentId: string) {
-    return this.db.all<{ id: string; title: string; kind: 'chat' }>(
-      `SELECT c.id, c.title, c.kind FROM conversations c
+  /** Her latest chats by their titles, for what the agenda may link to (services/today.ts): nothing private, nothing that read from outside. */
+  titled(agentId: string) {
+    return this.db.all<{ id: string; title: string }>(
+      `SELECT c.id, c.title FROM conversations c
        WHERE c.agent_id = ? AND c.kind = 'chat' AND c.incognito = 0 AND c.bank = 0 AND c.tainted = 0
-         AND c.id IS NOT ${MAIN_ID} AND length(c.title) BETWEEN 3 AND 180
+         AND c.is_main = 0 AND length(c.title) BETWEEN 3 AND 180
        ORDER BY c.updated_at DESC, c.id LIMIT 60`, agentId)
   }
 
@@ -534,7 +433,7 @@ export class ConversationService {
     // Do not pull snapshots, potentially long summaries or history into an idle list refresh.
     const fields = SESSION_FIELDS(compact)
     const page = (kind?: 'chat' | 'task') => this.db.all(
-        `SELECT ${fields}, c.id = ${MAIN_ID} AS main, CASE WHEN c.incognito = 1 THEN NULL ELSE (
+        `SELECT ${fields}, ${IS_MAIN} AS main, CASE WHEN c.incognito = 1 THEN NULL ELSE (
            SELECT substr(${PREVIEW_TEXT}, 1, 140) AS preview FROM messages m WHERE m.conversation_id = c.id
              AND m.hidden = 0 AND m.role != 'tool' AND m.content != '' AND preview != '' ORDER BY seq DESC LIMIT 1
          ) END AS last_message,
@@ -627,7 +526,7 @@ export class ConversationService {
     // was being searched. Resolve only those few rows after the final yield.
     const results: SearchResult[] = []
     for (const { id, seq } of found) {
-      const current = this.db.get(`SELECT ${SESSION_FIELDS(compact)}, c.id = ${MAIN_ID} AS main, ${LISTED_SCHEDULE} AS task_schedule
+      const current = this.db.get(`SELECT ${SESSION_FIELDS(compact)}, ${IS_MAIN} AS main, ${LISTED_SCHEDULE} AS task_schedule
         FROM conversations c WHERE c.id = ? AND c.agent_id = ? AND c.incognito = 0 AND ${PERSONAL_SESSION}`, id, agentId)
       if (!current) continue
       const room = toConversation(current)
@@ -666,7 +565,7 @@ export class ConversationService {
   }
 
   find(conversationId: string): Conversation | undefined {
-    const r = this.db.get(`SELECT c.*, c.id = ${MAIN_ID} AS main FROM conversations c WHERE c.id = ?`, conversationId)
+    const r = this.db.get(`SELECT c.*, ${IS_MAIN} AS main FROM conversations c WHERE c.id = ?`, conversationId)
     return r ? toConversation(r) : undefined
   }
 
@@ -687,13 +586,13 @@ export class ConversationService {
 
   /**
    * A blank chat with this agent: the one already waiting unwritten if there is one (asking for a new conversation
-   * twice leaves one blank page, not two), or a new one. Never the agent's permanent conversation.
+   * twice leaves one blank page, not two), or a new one. Never Faro's own.
    */
   fresh(agentId: string): Conversation {
     const blank = this.db.get<{ id: string }>(
       `SELECT c.id FROM conversations c
        WHERE c.agent_id = ? AND c.kind = 'chat' AND c.incognito = 0 AND c.title = '' AND c.summary = '' AND c.tainted = 0 AND c.bank = 0
-         AND c.id IS NOT ${MAIN_ID} AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)
+         AND c.is_main = 0 AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)
        ORDER BY c.updated_at DESC, c.id LIMIT 1`,
       agentId,
     )
@@ -705,13 +604,35 @@ export class ConversationService {
     return conversation
   }
 
+  /** Faro's own conversation, if it has been made. */
+  mainId(agentId: string): string | undefined {
+    return this.db.get<{ id: string }>(`SELECT c.id FROM conversations c WHERE c.agent_id = ? AND ${IS_MAIN}`, agentId)?.id
+  }
+
   /**
-   * The agent's ongoing thread, where what it says unprompted goes: its permanent conversation if it has one (Faro's
-   * own), else the most recent chat that is not incognito, or a new one.
+   * Faro's own conversation, made if it is not there yet: the one it opens on, first in her list, where what it says
+   * unprompted goes. A Faro that never had one goes on in its latest chat, once. Any other gets a blank one: a «Faro»
+   * she deleted comes back as a blank page and never takes over another conversation of hers. Returns its id.
    */
+  ensureMain(agentId: string): string {
+    const existing = this.mainId(agentId)
+    if (existing) return existing
+    if (this.db.get<{ role: string }>('SELECT role FROM agents WHERE id = ?', agentId)?.role !== 'main') throw new Error('only the main agent has a conversation of its own')
+    return this.db.tx(() => {
+      const latest = this.db.setting(`${MAIN_MADE}${agentId}`, false) ? undefined : this.db.get<{ id: string }>(
+        "SELECT id FROM conversations WHERE agent_id = ? AND kind = 'chat' AND incognito = 0 ORDER BY updated_at DESC, id LIMIT 1", agentId)
+      const own = latest?.id ?? this.create(agentId, 'chat', MAIN_TITLE).id
+      this.db.setSetting(`${MAIN_MADE}${agentId}`, true)
+      this.db.run('UPDATE conversations SET is_main = 0 WHERE agent_id = ? AND is_main = 1', agentId)
+      this.db.run('UPDATE conversations SET is_main = 1 WHERE id = ?', own)
+      return own
+    })
+  }
+
+  /** The agent's ongoing thread, where what it says unprompted goes: its own conversation (Faro's), else the most recent chat that is not incognito, or a new one. */
   current(agentId: string): Conversation {
     const r = this.db.get(
-      `SELECT c.*, c.id = ${MAIN_ID} AS main FROM conversations c
+      `SELECT c.*, ${IS_MAIN} AS main FROM conversations c
        WHERE c.agent_id = ? AND c.kind = 'chat' AND c.incognito = 0 ORDER BY main DESC, c.updated_at DESC LIMIT 1`,
       agentId,
     )
@@ -855,18 +776,16 @@ export class ConversationService {
     const images = this.mediaOf(conversationId)
     const agentId = this.db.get<{ agent_id: string }>('SELECT agent_id FROM conversations WHERE id = ?', conversationId)?.agent_id
     const attached = this.db.all<{ files: string }>('SELECT files FROM messages WHERE conversation_id = ? AND files IS NOT NULL', conversationId).flatMap((r) => parseJson<StoredFile[]>(r.files, []))
-    const origin = `%"conversationId":"${conversationId}"%`
-    const derived = this.db.all<{ conversation_id: string }>(DERIVED_FROM_CHAT, origin, origin)
-    for (const row of derived) this.db.run("UPDATE conversations SET summary = '', memory_snapshot = '' WHERE id = ?", row.conversation_id)
-    this.db.run(CLEAR_CONTINUITY, origin)
-    this.db.run(CLEAR_RECALL, origin)
     // Standing instructions remain until she removes them; the deleted chat's quote and references do not. What they
     // carry of her bank data was kept on each when it was said (gate/preferences.ts).
     this.db.run("UPDATE standing_instructions SET quote = '', conversation_id = NULL, message_id = NULL WHERE conversation_id = ?", conversationId)
     // A payment made from an incognito chat is never told afterwards (services/own-activity.ts): its row keeps that the
     // chat was incognito once the chat is gone.
     this.db.run('UPDATE ledger SET incognito = 1 WHERE conversation_id = ? AND EXISTS (SELECT 1 FROM conversations WHERE id = ? AND incognito = 1)', conversationId, conversationId)
+    let steps: string[] = []
     this.db.tx(() => {
+      // What the other conversations were told of this one (memory/told.ts).
+      steps = unsay(this.db, conversationId)
       // A private handoff can originate in a kept chat whose current turn saw incognito content. Its message
       // belongs to the private destination too, whether it expires or she deletes that destination herself.
       this.db.run("DELETE FROM agent_messages WHERE incognito = 1 AND type = 'handoff' AND json_valid(data) AND json_extract(data, '$.handoffConversationId') = ?", conversationId)
@@ -876,6 +795,10 @@ export class ConversationService {
     const used = images.size || attached.length ? this.mediaReferenced() : new Set<string>()
     for (const mediaId of images) if (!used.has(mediaId)) this.removeMedia(mediaId)
     bus.publish({ type: 'conversation.updated', deleted: conversationId })
+    for (const step of steps) {
+      const m = this.message(step)
+      if (m && !m.hidden) bus.publish({ type: 'message.updated', message: publicMessage(m) })
+    }
     try {
       const gone = attached.filter((f) => typeof f?.id === 'string' && typeof f?.name === 'string' && !used.has(f.id))
       if (agentId && gone.length) this.filesGone?.(agentId, gone)
@@ -1496,14 +1419,10 @@ export class ConversationService {
       if (fits) shown += block.length
     }
     const leftOut = vision ? this.picturesLeftOut(window, imageBudget(provider), pictures?.decoded) : new Set<string>()
-    // A topic that went to its own conversation (agents/apart.ts: the step's `apart`, from where the topic began here)
-    // took its work with it. What was said of it here stays as it was; each of her words of it says where it went, and
-    // what this conversation was told then of a task still open (its progress) is not told as open here any more.
-    const went = topicsThatWent(window)
     for (const m of window) {
       // Where her message is read, the key her screen sent it with, what she pointed to and the reader's pictures are
       // Faro's own bookkeeping, not something a provider replays.
-      const { queued: _queued, readAfter: _readAfter, requestId: _requestId, delivery: _delivery, steering: _steering, steerTarget: _steerTarget, instructionRevoked: _instructionRevoked, skillRead: _skillRead, refs: _refs, reader: _reader, captures: _captures, progressNotes: _progressNotes, helpers: _helpers, sessionOffer: _offer, sessionStayed: _stayed, apart: _apart, ...replay } = m.meta ?? {}
+      const { queued: _queued, readAfter: _readAfter, requestId: _requestId, delivery: _delivery, steering: _steering, steerTarget: _steerTarget, instructionRevoked: _instructionRevoked, skillRead: _skillRead, refs: _refs, reader: _reader, captures: _captures, progressNotes: _progressNotes, helpers: _helpers, ...replay } = m.meta ?? {}
       const images: ImagePart[] = []
       let unreadable = 0
       let removed = 0
@@ -1522,13 +1441,10 @@ export class ConversationService {
           if (file && pictures && /^image\/hei[cf]$/i.test(file.mime)) pictures.pending.set(img.id, file)
         }
       }
-      const body = m.role === 'tool' && ['memory_search', 'memory_about', 'skill_view'].includes(m.toolName ?? '') ? withoutAuthenticationAnswers(m.content) : m.content
-      // A task that was done when this message was written says nothing about the turns after it (shared/task-progress.ts),
-      // nor does one that went with its topic to its own conversation.
-      const gone = went(m)
-      const context = m.context ? (gone ? withoutProgress(m.context) : withoutClosedProgress(m.context)) : ''
+      const body = m.role === 'tool' && ['memory_search', 'memory_open', 'skill_view'].includes(m.toolName ?? '') ? withoutAuthenticationAnswers(m.content) : m.content
+      // A task that was done when this message was written says nothing about the turns after it (shared/task-progress.ts).
+      const context = m.context ? withoutClosedProgress(m.context) : ''
       let content = context ? `${body}\n\n${withoutAuthenticationAnswers(context)}` : body
-      if (gone && herWord(m)) content += `\n\n${wentLine(gone.id)}`
       if (unreadable) content += `\n[${unreadable} imagen(es) en un formato que el modelo no puede leer]`
       if (removed) content += `\n${PICTURES_LEFT_OUT(removed)}`
       if (!vision && m.images?.length) content += `\n[${m.images.length} imagen(es) adjunta(s); este modelo no puede verlas]`

@@ -21,8 +21,9 @@ Faro está en acceso anticipado. Esta página cuenta lo que funciona hoy y lo qu
 - **Buscar archivos.** Desde el chat puedes buscar por nombre en las carpetas accesibles de una base macOS o Linux. La búsqueda respeta los permisos de la base. En Linux recorre primero el trabajo del agente y tus carpetas de documentos, y deja fuera los montajes de red.
 - **Volver al chat.** Cuando vuelves desde otra app, Faro comprueba la conexión con tu base antes de enviar lo que escribiste. Conserva el borrador durante la reconexión. A partir de la compilación 68 de Android, el chat guarda los borradores ordinarios mientras escribes. Probamos la actualización con el chat abierto y con Faro en segundo plano en un emulador de Android 14.
 - **Vigilancias.** Puedes pedirle a Faro que te avise si cambia la hora o la sala de una cita de su calendario, o si se cancela. Elige si quieres el primer aviso o todos los cambios. La base comprueba el dato que te interesa antes de consultar al modelo. Desde el chat puedes ver qué está vigilando o cancelar un aviso.
-- **Memoria.** Un perfil de lo que Faro sabe de ti, búsqueda híbrida en tus recuerdos, un dosier que actualiza una vez
-  al día, reflexión cuando un chat queda en silencio, habilidades que escribe él mismo y olvidar de verdad.
+- **Memoria.** Un solo Faro en todas las conversaciones. Recuerda lo que se habló en las demás, por palabras y por
+  significado, con la fecha y el lugar, y puede volver a leerlo. Aprende cuando un chat queda en silencio, escribe sus
+  propias habilidades y olvida de verdad.
 - **Hace cosas por ti.** En la app de la Mac: su propio navegador, del que puedes tomar el control cuando quieras, las
   apps de tu Mac en segundo plano, las apps de Apple y Proton. En Linux: escritorios de trabajo, aislados en un
   contenedor o en un monitor que compartes desde tu PC. En KDE puedes elegir entre dos pantallas para compartir una y manejar su puntero. Conectores con más de 50 servicios, y cualquier servidor MCP.

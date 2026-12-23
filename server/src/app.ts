@@ -18,12 +18,9 @@ import { Dispatcher } from './agents/dispatch.ts'
 import { Broker } from './agents/broker.ts'
 import { Boards } from './agents/boards.ts'
 import { MemoryService } from './memory/memory.ts'
-import { UserDossierService } from './memory/dossier.ts'
-import { UserResearchService } from './memory/research.ts'
-import { BranchTreeService } from './memory/branches.ts'
 import { resolveEmbedder, type Embedder } from './memory/embeddings.ts'
 import { Reflection } from './memory/reflect.ts'
-import { SessionGuide } from './agents/session-guide.ts'
+import { embedSaid } from './memory/said.ts'
 import { Titles } from './agents/titles.ts'
 import { SkillService } from './skills/index.ts'
 import { Policy } from './gate/policy.ts'
@@ -166,14 +163,8 @@ export class App {
   readonly previews: LinkPreviews
   readonly runtime: Runtime
   readonly reflection: Reflection
-  /** Bi-temporal 4-layer User Model & Sleep-Time Daily User Research (memory/dossier.ts, memory/research.ts). */
-  readonly dossier: UserDossierService
-  readonly research: UserResearchService
-  /** Her main agent's permanent conversation, and what each of her conversations is about (memory/branches.ts). */
-  readonly branches: BranchTreeService
   /** Short titles for her chats, and her own names for them (agents/titles.ts). */
   readonly titles: Titles
-  readonly guide: SessionGuide
   /** Each agent's own skills, learned and tidied on their own (docs/hermes/04-diseno.md). */
   readonly skills: SkillService
   /** Delegated work between agents (docs/jueces/13): durable tasks, the broker, the dispatcher and boards. */
@@ -218,9 +209,6 @@ export class App {
     this.agents = new AgentService(this.db, (agentId) => retireAgentWork(this, agentId))
     this.conversations = new ConversationService(this.db, options.dataDir)
     this.memory = new MemoryService(this.db, () => this.memoryEmbedder())
-    this.dossier = new UserDossierService(this.db)
-    this.research = new UserResearchService(this)
-    this.branches = new BranchTreeService(this)
     this.policy = new Policy(this.db, this.host)
     this.preferences = new Preferences(this.db)
     this.approvals = new Approvals(this.db, this.policy)
@@ -256,7 +244,6 @@ export class App {
     this.runtime = new Runtime(this)
     this.reflection = new Reflection(this)
     this.titles = new Titles(this)
-    this.guide = new SessionGuide(this)
     this.skills = new SkillService(this)
     this.agentTasks = new AgentTasks(this)
     this.broker = new Broker(this)
@@ -281,13 +268,6 @@ export class App {
       this.db.shrinkWal()
       this.backups.refreshSoon()
       this.skills.forgotten()
-      try {
-        const snap = this.memory.tombstoneSnapshot()
-        this.dossier.scrubByTombstones(snap, (text, o) => this.memory.tombstoned(text, o))
-        this.branches.scrubByTombstones(snap, (text, o) => this.memory.tombstoned(text, o))
-      } catch (e: any) {
-        log.warn('dossier/branch scrub after forget:', e?.message ?? e)
-      }
       // An agent proposed for what she forgot (or no longer supported by her chats) is not proposed any more.
       try {
         reconcileSuggestions(this)
@@ -320,16 +300,8 @@ export class App {
       if (rows.notifications?.length) bus.publish({ type: 'notification.seen', ids: rows.notifications.map(String) })
       if (rows.activity?.length) bus.publish({ type: 'activity' })
     }
-    // Forgetting reaches skills and dossier evidence too: lines or nodes citing what she forgot leave them.
-    this.memory.scrubMore = (says, memoryId, content, o) => {
-      const skillsScrubbed = this.skills.store.scrub(says, memoryId, content, o)
-      try {
-        this.dossier.scrubByEvidenceIds([memoryId])
-      } catch (e: any) {
-        log.warn('dossier evidence scrub after forget:', e?.message ?? e)
-      }
-      return skillsScrubbed
-    }
+    // Forgetting reaches her agents' skills too: the lines that say what she forgot leave them.
+    this.memory.scrubMore = (says, memoryId, content, o) => this.skills.store.scrub(says, memoryId, content, o)
     // A forget during a turn is owed to that turn: when it ends, what the agent wrote meanwhile is cleaned too, and the
     // reasoning blocks a provider needed until then go (memory/memory.ts settleTurn).
     this.memory.running = () => this.runtime.running()
@@ -694,13 +666,13 @@ export class App {
     if (this.agents.list().length) {
       migrateSoloFaro(this)
       const main = this.agents.main()
-      if (main) this.branches.ensureMain(main.id)
+      if (main) this.conversations.ensureMain(main.id)
       return
     }
     const configured = this.providers.defaultChoice()
     const choice = configured ?? { provider: 'deepseek', model: 'deepseek-flash' }
     const agent = this.agents.create({ template: 'main', role: 'main', ...choice })
-    this.branches.ensureMain(agent.id)
+    this.conversations.ensureMain(agent.id)
     // Without a model this is a fresh install: the Mac's first run greets by name with its "first look" turn.
     if (configured) this.introduce(agent)
     log.info(`created main agent on ${choice.provider}/${choice.model}`)
@@ -789,7 +761,6 @@ export class App {
       initProactive(this)
       // Her chats get their short titles from now on (a Faro that is only built, as in a test, gives none by itself).
       this.titles.start()
-      this.guide.start()
       // Recovery finishes before any heartbeat can run a task from an unsettled queue.
       endIncognito(this, { all: true })
       this.sweepUploadCopies()
@@ -809,7 +780,7 @@ export class App {
           this.sweepPreviews()
           if (this.runtime.isPaused()) return // "Pausar Faro": no background model calls either.
           void this.memory.embedPending().catch(() => undefined)
-          void this.memoryEmbedder().then((e) => Promise.all([this.dossier.embedPending(e), this.branches.embedPending(e)])).catch(() => undefined)
+          void this.memoryEmbedder().then((e) => embedSaid(this, e)).catch(() => undefined)
           void this.reflection.sweep().catch(() => undefined)
           void this.reflection.maybeConsolidate().catch(() => undefined)
           // Skills: a review still owed with nothing scheduled (a sleep, a pause) is scheduled again; and the weekly
@@ -823,7 +794,7 @@ export class App {
         setTimeout(() => {
           if (!this.db.raw.isOpen || this.runtime.isPaused()) return // Started paused: the upkeep waits for the person too.
           void this.memory.embedPending().catch(() => undefined)
-          void this.memoryEmbedder().then((e) => Promise.all([this.dossier.embedPending(e), this.branches.embedPending(e)])).catch(() => undefined)
+          void this.memoryEmbedder().then((e) => embedSaid(this, e)).catch(() => undefined)
           void this.reflection.sweep().catch(() => undefined)
           // Reviews owed when Faro closed (the minute's timer lives in memory) are scheduled again.
           this.skills.sweep()
@@ -965,10 +936,8 @@ export class App {
     stopLocalStt(this)
     this.profiles.stop()
     this.skills.stop()
-    this.guide.stop()
     this.titles.stop(true)
     this.reflection.erased()
-    this.research.cancel()
     // A copy being made is waited for (a moment) before the database closes: it ends scrubbed, or is cut and removed.
     const backupsStopped = this.backups.stop()
     this.unwatchNotices?.()

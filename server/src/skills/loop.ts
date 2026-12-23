@@ -255,7 +255,7 @@ async function remember(app: App, write: Omit<WriteContext, 'app'> & { valid: ()
   const known = await app.memory.find(content, write.agent.id, 5, undefined, { remote: !bankCarried(app.db, write.conversationId) }).catch(() => [])
   if (known.some((m) => containedIn(terms(content), terms(m.content)) >= 0.75)) return 'Eso ya lo tienes en tus recuerdos.'
   const kind = ['preference', 'place', 'routine', 'fact', 'work', 'instruction'].includes(String(args.kind)) ? String(args.kind) : 'preference'
-  const scope = decideScope({ content, kind, agent: write.agent, onlyMe: !!args.only_me })
+  const scope = decideScope({ content, kind, agent: write.agent, onlyMe: args.para === 'mí' || args.para === 'mi' })
   if (scope.sensitive) return 'Eso es un tema delicado: no se guarda desde aquí.'
   if (!write.valid()) return 'No se guardó: esta revisión ya no vale.'
   const source = her.find((m) => containedIn(distinctive(content).length ? distinctive(content) : terms(content), terms(m.text)) >= 0.5) ?? her.at(-1)!

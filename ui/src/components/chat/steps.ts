@@ -151,7 +151,7 @@ export const TOOL_KIND: Record<string, string> = {
   find_files: 'filesearch',
   mac_find_files: 'filesearch',
   memory_search: 'recall',
-  memory_about: 'recall',
+  memory_open: 'recall',
   memory_remember: 'remember',
   memory_update: 'remember',
   agent_note: 'note',
@@ -202,6 +202,8 @@ export const TOOL_KIND: Record<string, string> = {
   ask_person: 'question',
   ask_resolve: 'questionend',
   plan_check: 'schedule',
+  // Retired: older chats keep their steps.
+  memory_about: 'recall',
   conversation_recall: 'recall',
   branch_list: 'recall',
   branch_open: 'recall',
@@ -868,6 +870,8 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
       return { icon: 'card', title: vt(tx('chat.pidiendoPermisoParaPagar'), tx('chat.pidioPermisoParaPagar')), detail: a.merchant ? tx('chat.gramAtPlace', { x: q(a.merchant, 40) }) : undefined }
     case 'memory_search':
       return { icon: 'memory', title: vt(tx('chat.buscandoEnTuMemoria'), tx('chat.buscoEnTuMemoria')), detail: quoted(a.query) }
+    case 'memory_open':
+      return { icon: 'memory', title: vt(tx('chat.releyendoUnaConversacion'), tx('chat.releyoUnaConversacion')), detail: quoted(a.find) }
     case 'memory_about':
       return { icon: 'memory', title: a.name ? vt(tx('chat.repasandoLoQueSeDeQ', { q: q(a.name, 40) }), tx('chat.repasoLoQueSabeDeQ', { q: q(a.name, 40) })) : vt(tx('chat.repasandoLoQueSeDeTi'), tx('chat.repasoLoQueSabeDeTi')) }
     case 'memory_remember':

@@ -136,11 +136,6 @@ export interface Message {
   outdated?: boolean
   /** Hers: a verification code she gave in the chat (shown masked), and the page or app it went to. */
   codePlace?: string
-  sessionOffer?: import('../../../shared/session-offer.ts').SessionOffer
-  /** A moved question, or a historical tool receipt, links to the confirmed destination. */
-  apart?: { conversationId: string; agentId: string; title: string }
-  /** Copied here when a topic came to its own conversation: from which one, and when it was said there. */
-  carried?: { from: string; fromTitle: string; at: string }
   /** Hers, accepted by the Mac under this id (its stored copy has not reached this screen yet). */
   storedId?: string
   /**
@@ -964,8 +959,6 @@ async function heldToSend(expected: FaroClient | null, turn?: Promise<void>): Pr
 
 /** How a message is sent. */
 export interface SendHow {
-  /** Resolve an optional topic reply once, in send order, with the bubble already recoverable. */
-  resolveTopic?: () => Promise<boolean | undefined>
   /** Written while the link was not confirmed (api/link.ts): it waits for it first, and for those held before it (heldToSend). */
   hold?: boolean
   /**
@@ -1236,17 +1229,6 @@ export async function sendMessage(conversationId: string, payload: { text: strin
     // Held, it goes only if what she saw as she pressed is still what is in front (one sent live went as she pressed).
     if (how.hold && how.allowed && !how.allowed()) throw refusedHere()
     if (how.hold && how.changed?.()) throw outdatedHere()
-    if (how.resolveTopic) {
-      const handled = await how.resolveTopic()
-      if (!ours(c)) return false
-      if (handled === false) throw outdatedHere()
-      if (handled) {
-        dropLocal(conversationId, localId!)
-        return true
-      }
-      if (how.allowed && !how.allowed()) throw refusedHere()
-      if (how.changed?.()) throw outdatedHere()
-    }
     const r = await postWithPictures(c, `/api/conversations/${conversationId}/messages`, payload.images, (images) => ({
       delivery: 'queue',
       text: payload.text,
@@ -1399,23 +1381,7 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return rest
 }
 
-// Let a rename or deletion outrun an older history page, even while the session list is closed.
-// The history returned on reconnect already has current titles. Keep no names across connections.
-const sessionNames = new Map<string, string | null>()
-function sessionChanged(id: string, title: string | null) {
-  sessionNames.delete(id)
-  sessionNames.set(id, title)
-  if (sessionNames.size > 512) sessionNames.delete(sessionNames.keys().next().value!)
-}
-export function useSessionName(id: string, fallback: string) {
-  return useStore(() => {
-    const name = sessionNames.get(id)
-    return name === undefined ? fallback : name
-  })
-}
-
 function forgetConversation(id: string) {
-  sessionChanged(id, null)
   // Also covers a 404 on reconnect when the socket missed the deletion.
   for (const journal of inFlight) journal.push({ type: 'conversation.deleted', id })
   stale.delete(id)
@@ -1448,7 +1414,6 @@ function onEvent(e: any) {
   if (e.type !== 'message.delta') commitDeltas.flush()
   switch (e.type) {
     case 'ready': {
-      sessionNames.clear()
       // The replies in flight, whole: what we kept from before the gap cannot be continued (drafts-resume.ts).
       if (e.drafts) setState((s) => ({ drafts: resumeDrafts(s.drafts, e.drafts, Array.isArray(e.running) ? e.running : Object.keys(s.running), Date.now(), isBackground) }))
       const readyProgress = readProgressMap(e.taskProgress)
@@ -1652,15 +1617,10 @@ function onEvent(e: any) {
     case 'conversation.updated':
       // A deleted conversation's messages are not kept here (nor read again on a reconnect).
       if (typeof e.deleted === 'string') forgetConversation(e.deleted)
-      else if (typeof e.conversation?.id === 'string' && typeof e.conversation.title === 'string') {
-        const c = e.conversation
-        sessionChanged(c.id, c.incognito ? null : c.main ? 'Faro' : c.title)
-      }
       bump('conversation')
       break
     case 'data.erased': {
       forgetPendingActions()
-      sessionNames.clear()
       // «Borrar todo» was done on another screen: the chat, the cards and the notes this one holds no longer exist.
       // It starts again from nothing, like the one that asked (views/Ajustes.tsx). Its drafts go first: the reload
       // writes the ones still pending (pagehide), and they are part of what she erased.
@@ -1688,7 +1648,6 @@ export function attachClient(c: FaroClient, onUnauthorized?: FaroClient['onUnaut
   client?.close()
   reading.clear()
   arriving.clear()
-  sessionNames.clear()
   client = c
   setState((s) => ({ conn: 'connecting', clientEpoch: s.clientEpoch + 1 }))
   c.onUnauthorized = onUnauthorized
@@ -1721,7 +1680,6 @@ export function detachClient() {
   forgetPendingActions()
   stale.clear()
   arriving.clear()
-  sessionNames.clear()
   inFlight.clear()
   reading.clear()
   afterState.clear()

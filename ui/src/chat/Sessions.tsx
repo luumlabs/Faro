@@ -11,7 +11,7 @@ import { ago } from '../fmt.ts'
 import { t, type Key } from '../i18n/index.ts'
 import { Icon } from '../ui/Icon.tsx'
 import { plainTitle } from '../../../shared/plain-title.ts'
-import { groupTopics, listOrder, sessionSections } from './conversation-list.ts'
+import { listOrder, sessionSections } from './conversation-list.ts'
 
 /*
  * «Conversaciones»: the compact sheet behind the name at the top. Chats and tasks have separate lists. Within each,
@@ -33,7 +33,6 @@ export interface Conversation {
   kind?: 'chat' | 'task' | 'delegation'
   incognito?: boolean
   tainted?: boolean
-  protectedTopic?: boolean
   updatedAt: string
   lastMessage?: string
   /** A search's hit: the bit of the session that has her words. */
@@ -400,10 +399,8 @@ export function Sessions({
   }
   const working = tasks.some(c => sessionStatus(c.id, pulseState) !== 'idle')
   const split = !!(tasks.length && chats.length) && !searching && !found
-  // Search spans both lists. Never group a chat with a task of a similar name.
-  const { rows, related } = found || searching ? { rows: found?.rows ?? [], related: new Set<string>() }
-    : taskList ? { rows: listOrder(tasks, id => sessionStatus(id, pulseState)), related: new Set<string>() }
-    : groupTopics(listOrder(chats, id => sessionStatus(id, pulseState)), id => sessionStatus(id, pulseState) === 'idle')
+  // Search spans both lists.
+  const rows = found || searching ? found?.rows ?? [] : listOrder(taskList ? tasks : chats, id => sessionStatus(id, pulseState))
 
   // It takes the screen while it is open: the rest is inert, Esc closes it, and the focus starts inside.
   useEffect(() => {
@@ -610,7 +607,7 @@ export function Sessions({
                 const showing = peek && match?.id === c.id
                 const label = showing ? t('chat.cerrarPasaje') : t('chat.abrirPasaje', { title: shownName })
                 return (
-                  <li key={c.id} data-session={c.id} data-peek={peek || undefined} data-edit={actions === c.id || undefined} className={`sheet-row${related.has(c.id) ? ' is-related' : ''}${status === 'running' ? ' is-live' : status === 'turn' ? ' is-turn' : ''}${main ? ' is-main' : ''}`}>
+                  <li key={c.id} data-session={c.id} data-peek={peek || undefined} data-edit={actions === c.id || undefined} className={`sheet-row${status === 'running' ? ' is-live' : status === 'turn' ? ' is-turn' : ''}${main ? ' is-main' : ''}`}>
                     <button type="button" className="sheet-item" aria-current={c.id === current ? 'true' : undefined} onClick={() => (c.id === current ? onClose() : onOpen(c))}>
                       <span className="sheet-mark" aria-hidden="true">
                         {main ? <Lighthouse size={22} /> : status !== 'idle' ? <span className="sheet-dot" /> : when || c.kind === 'task' ? <Icon name="clock" size={16} /> : null}

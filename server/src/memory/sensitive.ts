@@ -292,7 +292,7 @@ export interface ScopeInput {
   agent?: { id: string; role: string }
   /** The model's guess (reflection): useful to every agent («todos») or only to this one's work («agente»). */
   hint?: unknown
-  /** The agent asked to keep it for itself (memory_remember only_me). */
+  /** The agent asked to keep it for itself (memory_remember para: mí). */
   onlyMe?: boolean
   /** She asked, in her own words, that the other agents know it. */
   shareAsked?: boolean

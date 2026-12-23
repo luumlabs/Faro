@@ -268,7 +268,7 @@ async function fakeFetch(input: string, init: { method?: string; body?: string; 
 export interface App {
   store: any
   FaroClient: any
-  showingConversation: (agentId: string, conversationId: string, ready?: () => boolean) => () => void
+  showingConversation: (agentId: string, conversationId: string) => () => void
   keepUnsent: (id: string, incognito: boolean, text: string, owner?: string, requestId?: string) => void
   readDraft: (id: string) => string
 }

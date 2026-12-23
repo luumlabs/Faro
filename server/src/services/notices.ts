@@ -14,7 +14,7 @@ import { say } from '../i18n/index.ts'
 import { detectSecret } from '../memory/memory.ts'
 import { sensitiveCategory } from '../memory/sensitive.ts'
 import { herCodeIn } from '../tools/her-codes.ts'
-import { safeTopicText } from '../memory/branches.ts'
+import { tellable } from '../memory/tellable.ts'
 import { bankCarried } from './bank-context.ts'
 
 /** Where in Ajustes a notice sends her, as the app names it. */
@@ -113,7 +113,7 @@ const fitForNotice = (sentence: string) => !detectSecret(sentence) && !herCodeIn
 
 /** A task's title as a notice may show it: nothing secret or delicate, no address or phone number, nothing she had forgotten. */
 function visibleTaskTitle(app: App, title: string, createdAt: string): boolean {
-  if (!safeTopicText(title) || /[^\s@]+@[^\s@]+\.[^\s@]+|\+?\d[\d ().-]{6,}\d/.test(title)) return false
+  if (!tellable(title) || /[^\s@]+@[^\s@]+\.[^\s@]+|\+?\d[\d ().-]{6,}\d/.test(title)) return false
   return !app.memory.tombstoned(title, { saidAt: createdAt })
 }
 

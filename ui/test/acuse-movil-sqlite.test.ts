@@ -66,7 +66,7 @@ test('a paired iPhone loses the HTTP receipt after SQLite commits; the message i
   })
   await app.providers.configure(provider.id, { enabled: true })
   const main = app.agents.create({ template: 'main', role: 'main', provider: provider.id, model: 'fixture', reasoning: 'off' })
-  const faro = app.branches.ensureMain(main.id)
+  const faro = app.conversations.ensureMain(main.id)
   // Another chat she can keep writing in while work happens elsewhere.
   const other = app.conversations.create(main.id, 'chat', 'Restaurar el marco')
   const auth = new Auth(app.db, { admin: crypto.randomUUID(), strong: crypto.randomUUID(), bridge: crypto.randomUUID() })

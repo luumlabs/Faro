@@ -105,25 +105,6 @@ test('a code sent to the box’s address without the wait it answers is refused:
   assert.equal(got, '482913')
 })
 
-test('an obsolete draft preview can never send to another session, even with a matching title', async t => {
-  const { app, c, sent, post } = await setup(t)
-  const origin = app.conversations.create(c.agentId)
-  app.conversations.update(c.id, { title: 'Viaje a Japón' })
-  const input = { text: 'Busca las fechas del viaje a Japón', topic: { from: origin.id, title: 'Viaje a Japón' } }
-  assert.equal((await post('/messages', input)).status, 409)
-  assert.deepEqual(sent, [])
-  assert.equal((await post('/messages', { text: input.text })).status, 200)
-  const job = app.tasks.create({ agentId: c.agentId, originConversationId: c.id, title: 'Viaje a Japón', instructions: input.text, schedule: { type: 'daily', time: '10:00' } })
-  assert.notEqual(app.tasks.executionConversation(job.id), c.id)
-  assert.equal((await post('/messages', { ...input, topic: { ...input.topic, title: 'Antiguo' } })).status, 409)
-  openCodeWait(c.id, { kind: 'field', surface: 'browser', place: 'test.example', looking: false }, () => {})
-  assert.equal((await post('/messages', input)).status, 409)
-  closeCodeWait(c.id)
-  app.conversations.update(c.id, { incognito: true })
-  assert.equal((await post('/messages', input)).status, 409)
-  assert.deepEqual(sent, [input.text])
-})
-
 test('a single lookup names a live field, never goes to the model, and cannot be replayed or answer a different question', async t => {
   const { app, c, post, sent } = await setup(t)
   let used = 0

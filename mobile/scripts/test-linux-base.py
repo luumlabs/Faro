@@ -278,10 +278,10 @@ def run_test(host, template, ssh_config, scratch, stack, args):
 const rows = db.prepare("SELECT conversation_id FROM messages WHERE role='user' AND content=?").all(process.argv[2]);
 if (rows.length !== 1) process.exit(1);
 if (process.argv[3] === 'sessions') {
-  const trunk = db.prepare("SELECT 1 FROM branch_meta WHERE conversation_id=? AND role='trunk'").get(rows[0].conversation_id);
+  const main = db.prepare("SELECT 1 FROM conversations WHERE id=? AND is_main=1").get(rows[0].conversation_id);
   const extra = db.prepare("SELECT 1 FROM conversations WHERE title='Aula · Diseño'").get();
   const other = db.prepare("SELECT 1 FROM messages WHERE role='user' AND hidden=0 AND content<>?").get(process.argv[2]);
-  if (!trunk || extra || other) process.exit(1);
+  if (!main || extra || other) process.exit(1);
 }"""
             query = shlex.join([node, "-e", verify, f"{guest}/data/faro/faro.db", message])
             if args.sessions_screenshot:

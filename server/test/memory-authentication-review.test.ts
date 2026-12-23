@@ -7,7 +7,9 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { MemoryService, detectStoredSecret, detectSecret } = await import('../src/memory/memory.ts')
 const { memorySection, freezeMemory, readSnapshot, skillsSection } = await import('../src/memory/snapshot.ts')
-const { recallContinuity } = await import('../src/memory/continuity.ts')
+const { recollect } = await import('../src/memory/recollect.ts')
+const { open } = await import('../src/memory/reread.ts')
+const { embedSaid } = await import('../src/memory/said.ts')
 const { chunkTranscript, cleanEpisode, planReflection } = await import('../src/memory/reflect.ts')
 const { compactionTranscript } = await import('../src/memory/results.ts')
 const { applyOperations } = await import('../src/skills/manage.ts')
@@ -26,6 +28,18 @@ function fixture(t: any) {
   const conversation = app.conversations.create(agent.id)
   t.after(async () => { app.skills.stop(); await app.skills.idle(); app.reflection.erased(); if (app.db.raw.isOpen) app.db.close(); rmSync(dir, { recursive: true, force: true }) })
   return { app, agent, conversation }
+}
+/** What the memory of the past gives of a conversation, by each of its ways: told as she writes, searched, read, and sent to be embedded. */
+async function remembered(app: InstanceType<typeof App>, agentId: string, conversationId: string, way: 'reminder' | 'search' | 'reading' | 'embedding', answer: string) {
+  const next = { agentId, conversationId: app.conversations.create(agentId).id, clean: true }
+  if (way === 'reminder') return recollect(app, { ...next, text: 'Sigamos con lo de antes', bank: 0 })
+  if (way === 'reading') return open(app, { ...next, ref: conversationId })
+  // Looked for by the very answer: what comes back does not say it.
+  if (way === 'search') return [await recollect(app, { ...next, text: answer, bank: 0, search: true }), await recollect(app, { ...next, text: 'encabezados', bank: 0, search: true })]
+  app.db.run('UPDATE messages SET created_at = ? WHERE conversation_id = ?', new Date(Date.now() - 86_400_000).toISOString(), conversationId)
+  const sent: string[] = []
+  await embedSaid(app, { model: 'local/test', onDevice: true, embed: async (texts: string[]) => (sent.push(...texts), texts.map(() => Float32Array.of(1, 0))) } as any)
+  return sent
 }
 function legacyMemory(app: InstanceType<typeof App>, text: string) {
   const memory = app.memory.remember({ content: 'Fixture temporal de columnas', kind: 'fact', importance: 5 })
@@ -46,7 +60,7 @@ for (const sample of secrets) {
     const { app } = fixture(t)
     assert.throws(() => app.memory.remember({ content: sample.text, kind: 'fact' }))
   })
-  for (const surface of ['recall', 'find', 'core', 'profile', 'notebook', 'frozen-snapshot', 'episodes', 'continuity', 'reflection-input', 'reflection-output', 'compaction-input', 'compaction-output', 'skill-write', 'skill-view', 'skill-history', 'skill-index'] as const) {
+  for (const surface of ['recall', 'find', 'core', 'profile', 'notebook', 'frozen-snapshot', 'reminder', 'search', 'reading', 'embedding', 'reflection-input', 'reflection-output', 'compaction-input', 'compaction-output', 'skill-write', 'skill-view', 'skill-history', 'skill-index'] as const) {
     test(`auth ${sample.lang}: ${surface} excludes legacy answers while originals remain accessible`, async t => {
       const { app, agent, conversation } = fixture(t)
       const original = app.conversations.add(conversation.id, { role: 'user', source: 'mac', content: `${sample.text}\nPrefiero las tablas con encabezados.` })
@@ -74,14 +88,9 @@ for (const sample of secrets) {
         const old = readSnapshot(app, conversation.id)!
         app.db.run('UPDATE conversations SET memory_snapshot = ? WHERE id = ?', JSON.stringify({ ...old, text: `${old.text}\n${sample.text}`, live: `${old.live}\n${sample.text}` }), conversation.id)
         result = freezeMemory(app, app.conversations.get(conversation.id), agent, skillTools, new Date().toISOString())
-      } else if (surface === 'episodes') {
-        const episode = app.memory.addEpisode({ conversationId: conversation.id, agentId: agent.id, title: 'Fixture tablas', summary: 'Ordenó columnas', fromSeq: original.seq, toSeq: original.seq, startedAt: original.createdAt, endedAt: original.createdAt })!
-        app.db.run('UPDATE episodes SET title = ?, summary = ? WHERE id = ?', sample.query, sample.text, episode.id)
-        result = app.memory.searchEpisodes(sample.query, { agentId: agent.id, clean: true })
-        assert.match(JSON.stringify(app.memory.episodes()), new RegExp(sample.value), 'owner episodes stay available')
-      } else if (surface === 'continuity') {
-        const next = app.conversations.create(agent.id)
-        result = recallContinuity(app, { agentId: agent.id, conversationId: next.id, sourceId: conversation.id, query: 'continúa', clean: true })
+      } else if (surface === 'reminder' || surface === 'search' || surface === 'reading' || surface === 'embedding') {
+        app.conversations.add(conversation.id, { role: 'assistant', source: 'agent', content: 'De acuerdo.' })
+        result = await remembered(app, agent.id, conversation.id, surface, sample.value)
       } else if (surface === 'reflection-input') {
         result = chunkTranscript(app.conversations.messages(conversation.id), agent).map(x => x.text)
       } else if (surface === 'reflection-output') {
@@ -197,20 +206,20 @@ for (const [lang, question, answer] of [
   ['ES', 'Para recuperar la cuenta, dime la respuesta a tu pregunta de seguridad sobre tu primera mascota.', 'IRISFAKE'],
   ['EN', 'For account recovery, what is the answer to your security question about your first school?', 'TOPAZFAKE'],
 ]) {
-  for (const surface of ['reflection-input', 'compaction-input', 'continuity', 'skills-review'] as const) test(`auth dialogue ${lang}: ${surface} understands an answer in the next human message`, t => {
+  for (const surface of ['reflection-input', 'compaction-input', 'reminder', 'search', 'reading', 'embedding', 'skills-review'] as const) test(`auth dialogue ${lang}: ${surface} understands an answer in the next human message, and Faro saying it back`, async t => {
     const { app, agent, conversation } = fixture(t)
     app.conversations.add(conversation.id, { role: 'assistant', source: 'agent', content: question })
     const original = app.conversations.add(conversation.id, { role: 'user', source: 'mac', content: answer })
     app.conversations.add(conversation.id, { role: 'user', source: 'mac', content: 'Ahora organiza una tabla con encabezados.' })
+    app.conversations.add(conversation.id, { role: 'assistant', source: 'agent', content: `Pongo ${answer} en la cuenta y preparo la tabla con encabezados.` })
+    app.conversations.add(conversation.id, { role: 'user', source: 'mac', content: 'Sí, con encabezados' })
+    app.conversations.add(conversation.id, { role: 'assistant', source: 'agent', content: 'Tabla hecha.' })
     const messages = app.conversations.messages(conversation.id)
     let result: unknown
     if (surface === 'reflection-input') result = chunkTranscript(messages, agent).map(x => x.text)
     if (surface === 'compaction-input') result = compactionTranscript(messages, m => m.role)
     if (surface === 'skills-review') result = redactedTranscript(app, app.conversations.get(conversation.id), agent, null)
-    if (surface === 'continuity') {
-      const next = app.conversations.create(agent.id)
-      result = recallContinuity(app, { agentId: agent.id, conversationId: next.id, sourceId: conversation.id, query: 'continúa', clean: true })
-    }
+    if (surface === 'reminder' || surface === 'search' || surface === 'reading' || surface === 'embedding') result = await remembered(app, agent.id, conversation.id, surface, answer!)
     assert.equal(app.conversations.message(original.id)!.content, answer)
     noAnswer(result, answer)
     assert.match(JSON.stringify(result), /encabezados/, 'unrelated later instructions remain available')
@@ -221,7 +230,7 @@ for (const [lang, question, answer] of [
     const human = app.conversations.add(conversation.id, { role: 'user', source: 'mac', content: answer })
     closeAskWithHumanMessage(app, ask.id, human.id)
     const next = app.conversations.create(agent.id)
-    const result = recallDecisions(app, { agentId: agent.id, conversationId: next.id, sourceId: conversation.id, query: 'recuperar cuenta', clean: true })
+    const result = recallDecisions(app, { agentId: agent.id, conversationId: next.id, sourceId: conversation.id, clean: true })
     assert.equal(getAsk(app.db, ask.id).answer!.text, answer)
     assert.equal(historicalAskDecision(app.db, ask.id)!.answer.text, answer)
     assert.equal(app.conversations.message(human.id)!.content, answer)

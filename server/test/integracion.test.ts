@@ -62,7 +62,7 @@ test('erase: people cards, episodes, forgotten-fact hashes and briefs go too; ex
 
   eraseData(app.db, dir)
   for (const table of ['entities', 'episodes', 'memory_tombstones', 'briefs']) assert.equal(Number(app.db.get(`SELECT COUNT(*) AS n FROM ${table}`)!.n), 0, table)
-  assert.equal(Number(app.db.get("SELECT COUNT(*) AS n FROM episodes_fts WHERE episodes_fts MATCH 'Ana'")!.n), 0)
+  assert.equal(Number(app.db.get("SELECT COUNT(*) AS n FROM said_fts WHERE said_fts MATCH 'Ana'")!.n), 0)
   cleanup()
 })
 

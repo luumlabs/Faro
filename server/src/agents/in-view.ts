@@ -1,5 +1,5 @@
 import type { Db } from '../db.ts'
-import { toMessage, topicsThatWent, type Conversation, type Message } from './conversations.ts'
+import { toMessage, type Conversation, type Message } from './conversations.ts'
 import { detectStoredSecret } from '../memory/memory.ts'
 import { withoutAuthenticationAnswers } from '../memory/authentication.ts'
 import { compactionLine } from '../skills/prompts.ts'
@@ -101,12 +101,10 @@ export function stillInView(db: Db, conversation: Pick<Conversation, 'id' | 'sum
     parts.push(`El último encargo programado que corrió aquí, como se dio (${when(m.createdAt)}):\n${cut(withoutAuthenticationAnswers(m.content), share)}`)
   }
 
-  // Not her words of a topic that went to a conversation of its own (agents/apart.ts): they are told there.
-  const went = topicsThatWent(db.all("SELECT * FROM messages WHERE conversation_id = ? AND role IN ('tool','user') AND meta LIKE '%\"apart\":%'", conversation.id).map(toMessage))
   const said: Message[] = db
     .all("SELECT * FROM messages WHERE conversation_id = ? AND seq <= ? AND role = 'user' AND hidden = 0 ORDER BY seq DESC LIMIT ?", conversation.id, conversation.summaryUntil, LOOK_BACK)
     .map(toMessage)
-    .filter((m) => herWord(m) && m.meta?.withdrawn !== true && m.content.trim() && !detectStoredSecret(m.content) && !went(m))
+    .filter((m) => herWord(m) && m.meta?.withdrawn !== true && m.content.trim() && !detectStoredSecret(m.content))
   const hers: string[] = []
   let used = 0
   for (const m of said) {

@@ -3,7 +3,7 @@ import { inMacAppSandbox } from '../host-paths.ts'
 import type { App } from '../app.ts'
 import type { Agent } from './agents.ts'
 import type { Tool } from '../tools/types.ts'
-import { originLabel, type Episode, type Memory } from '../memory/memory.ts'
+import { originLabel, type Memory } from '../memory/memory.ts'
 import { memorySection, skillsSection } from '../memory/snapshot.ts'
 import { BANK_NOT_HERE, BANK_NOT_YOURS, bankLevel, mayReceiveBank } from '../services/bank-context.ts'
 import { localNow } from '../util.ts'
@@ -53,8 +53,7 @@ With the least that works:
 
 Memory:
 - Faro learns from your conversations in the background. memory_remember only when she asks you to remember something or when it is essential (importance 4–5). If something changed, memory_update with supersede keeps the history.
-- Before asking something personal, look in your memory (memory_search; memory_about for a person or a place).
-- Work picked up from another session: continuity or conversation_recall before asking her to explain again; if there are two possible pieces, ask only which. A reported result does not prove a payment or a send: check before repeating it.
+- You are one Faro in every conversation and remember them all, as a person who was there would. What comes to mind is in <contexto>; memory_search finds the rest, memory_open reads it. Look before asking her to repeat anything; if two things fit, ask only which. What was said to be done does not prove a payment or a send: check before repeating it.
 - Her accounts are in the Cofre: vault_accounts says which and with what email; do not guess or ask for what is saved. A new account is saved with vault_prepare_account (if you have it) and does not exist until its receipt.
 - A memory that changes your answer is said in half a sentence ("I remembered that…"). What she says now wins over what was remembered.
 - Save the personal data she shares (address, phones, emails, family, tastes). Never passwords, card numbers, codes or secrets. Health, money, religion, sexuality, legal matters or family conflicts: only if she asks you to remember them or if it changes how you help her (an allergy, a budget that limits her purchases).
@@ -236,7 +235,7 @@ export function toldOnce(context: string, chars = 1500, total = 8000): string[] 
  * `host`: who runs this base (App.host), so the channel names what she wrote from.
  * `beside`: the agent's other conversations that are working right now (agents/at-work.ts).
  */
-export function contextBlock(input: { source: string; host?: App['host']; memories: Memory[]; pendingApprovals: number; corrections?: string[]; episode?: Episode; continuity?: string; inbox?: string[]; boards?: string[]; heldBack?: string; skillsNote?: string; proactive?: string[]; macNote?: string; taskProgress?: string; dossierPulse?: string; dossierNotes?: string[]; otherConversations?: string; beside?: string }): string {
+export function contextBlock(input: { source: string; host?: App['host']; memories: Memory[]; pendingApprovals: number; corrections?: string[]; past?: string; inbox?: string[]; boards?: string[]; heldBack?: string; skillsNote?: string; proactive?: string[]; macNote?: string; taskProgress?: string; beside?: string }): string {
   // On a Faro Server base the desktop-kind caller is its Base Faro window, not a Mac.
   const desk = input.host === 'server' ? 'Base Faro' : 'Mac'
   const via: Record<string, string> = { iphone: 'iPhone', mac: desk, desktop: desk, heartbeat: 'tarea programada', web: 'navegador' }
@@ -245,9 +244,6 @@ export function contextBlock(input: { source: string; host?: App['host']; memori
   if (input.taskProgress?.trim()) lines.push(input.taskProgress.trim())
   if (input.corrections?.length) lines.push('Cambió lo que sabes de tu persona:', ...input.corrections.map((c) => `- ${c}`))
   if (input.skillsNote) lines.push(input.skillsNote)
-  if (input.dossierPulse?.trim()) lines.push(input.dossierPulse.trim())
-  if (input.dossierNotes?.length) lines.push('Dossier vivo relacionado (proyectos, gustos y conexiones):', ...input.dossierNotes)
-  if (input.otherConversations?.trim()) lines.push(input.otherConversations.trim())
   if (input.beside?.trim()) lines.push(input.beside.trim())
   const line = (m: Memory) => `- [${m.id}] (${m.kind}; ${originLabel(m.origin)}, ${shortDate(m.lastConfirmedAt ?? m.updatedAt)}${m.validTo ? `; vale hasta ${shortDate(m.validTo)}` : ''}) ${m.content}`
   const related = input.memories.filter((m) => !m.essential)
@@ -256,8 +252,7 @@ export function contextBlock(input: { source: string; host?: App['host']; memori
   // Delicate things that decide how to help her, kept in view in a clean chat (memory.ts essentials): to keep in mind,
   // not to bring up.
   if (essential.length) lines.push('Ten presente (delicado, solo para ti; menciónalo solo si cambia tu respuesta):', ...essential.map(line))
-  if (input.episode) lines.push(`Conversación relacionada (${shortDate(input.episode.endedAt)}): ${input.episode.title}. ${input.episode.summary.replace(/\s+/g, ' ').slice(0, 300)}`)
-  if (input.continuity) lines.push(input.continuity)
+  if (input.past) lines.push(input.past)
   if (input.inbox?.length) lines.push(INBOX_HEADER, ...input.inbox)
   if (input.boards?.length) lines.push(BOARDS_HEADER, ...input.boards.map((b) => `- ${b}`))
   if (input.heldBack) lines.push(input.heldBack)

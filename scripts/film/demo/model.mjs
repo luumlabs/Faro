@@ -296,15 +296,6 @@ const SAY = {
   /** `n`: lo que eligió, como lo dijo el botón («para cuatro», «for four»). */
   tableBooked: (n) => L(`Hecho: mesa ${n} el sábado a las 21:00, junto a la ventana.`, `Done: a table ${n} on Saturday at 9 pm, by the window.`),
 }
-// Imitamos la revisión de tema de session-guide.ts. La interfaz y la decisión son las reales.
-function review(text) {
-  const { principal, conversacion } = JSON.parse(text)
-  const turns = conversacion?.slice(-2) ?? []
-  if (principal && turns.length === 2 && /japón|japan/i.test(turns[0].persona) && /kioto|kyoto/i.test(turns[1].persona)) {
-    return { contexto: 'Viaje', destino: 'nueva', titulo: L('Viaje a Japón', 'Trip to Japan'), turnos: turns.map(t => t.turno) }
-  }
-  return { destino: 'aqui' }
-}
 /** La pregunta de la mesa, con sus respuestas para tocar (la recomendada primero; Faro añade «Otra cosa» y «Más tarde»). */
 const TABLE = { pregunta: SAY.tableAsk, opciones: [{ etiqueta: L('Para cuatro', 'For four') }, { etiqueta: L('Para dos', 'For two') }, { etiqueta: L('Para seis', 'For six') }], recomendada: 1 }
 
@@ -337,11 +328,6 @@ const server = createServer((req, res) => {
     console.log(`[corto] ${req.url} last=${last?.role} tools=${(body.tools ?? []).length} ran=${ran} «${t.slice(0, 70).replace(/\n/g, ' ')}»`)
     // Quien interpreta la confianza de compras espera JSON y nada más.
     if (sys.includes('confianza de compras')) return sse(res, [chunk({ role: 'assistant', content: JSON.stringify({ decision: 'none', reply: SAY.done }) }), chunk({}, 'stop')])
-    if (sys.includes('Propones a la persona dónde le resultaría más útil continuar')) {
-      const result = review(textOf(msgs[lastUserAt]))
-      return sse(res, [chunk({ role: 'assistant', content: JSON.stringify(result) }), chunk({}, 'stop')])
-    }
-    if (sys.includes('Busca dónde podría continuar el trabajo actual')) return sse(res, words('{"candidatas":[]}'))
     // El título corto de un chat: de dos a cinco palabras de lo que se habló.
     if (sys.includes('títulos cortos')) {
       const all = msgs.filter((m) => m.role === 'user').map(textOf).join(' ').toLowerCase()

@@ -9,7 +9,7 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
-const { recallContinuity, continuityBlock } = await import('../src/memory/continuity.ts')
+const { open } = await import('../src/memory/reread.ts')
 
 // The provider deliberately finishes even after abort. A buffered final reply can arrive after a deletion;
 // the service must reject it before writing or acknowledging the review as completed.
@@ -87,10 +87,10 @@ test('deleting a recalled chat while review waits prevents learning its removed 
     const destination = app.conversations.create(agent.id)
     app.conversations.add(origin.id, { role: 'user', source: 'mac', content: 'Al exportar tablas conserva CABECERAZAFIRO al ordenar los datos.' })
     app.conversations.add(origin.id, { role: 'assistant', source: 'agent', content: 'Queda preparado el procedimiento.' })
-    const block = continuityBlock(recallContinuity(app, { agentId: agent.id, conversationId: destination.id, sourceId: origin.id, query: 'continúa', clean: true }))!
+    const page = (await open(app, { agentId: agent.id, conversationId: destination.id, ref: origin.id, clean: true })).content
     app.conversations.add(destination.id, { role: 'user', source: 'mac', content: 'Retoma y mejora el procedimiento.' })
-    app.conversations.add(destination.id, { role: 'assistant', source: 'agent', content: '', toolCalls: [{ id: 'recall', name: 'conversation_recall', arguments: '{}' }] })
-    const result = app.conversations.add(destination.id, { role: 'tool', source: 'tool', toolName: 'conversation_recall', toolCallId: 'recall', content: block })
+    app.conversations.add(destination.id, { role: 'assistant', source: 'agent', content: '', toolCalls: [{ id: 'recall', name: 'memory_open', arguments: '{}' }] })
+    const result = app.conversations.add(destination.id, { role: 'tool', source: 'tool', toolName: 'memory_open', toolCallId: 'recall', content: page })
     app.conversations.add(destination.id, { role: 'assistant', source: 'agent', content: 'Procedimiento preparado.' })
     app.db.run('UPDATE conversations SET skill_review_due = 1 WHERE id = ?', destination.id)
     const gate = hold()

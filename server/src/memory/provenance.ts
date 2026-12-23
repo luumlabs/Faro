@@ -3,7 +3,8 @@ import type { RememberInput } from './memory.ts'
 import { quotedFrom, detectStoredSecret } from './memory.ts'
 import { herWord } from '../../../shared/her-words.ts'
 import type { Message } from '../agents/conversations.ts'
-const DERIVED_TOOLS = new Set(['memory_search', 'memory_about', 'memory_remember', 'memory_update', 'conversation_recall', 'agent_note', 'skill_view', 'skill_manage', 'skills_list', 'task_list'])
+import { MEMORY_READERS } from './told.ts'
+const DERIVED_TOOLS = new Set([...MEMORY_READERS, 'memory_remember', 'memory_update', 'agent_note', 'skill_view', 'skill_manage', 'skills_list', 'task_list'])
 const directWords = (m: Message) => herWord(m) && ['mac', 'iphone', 'desktop', 'web'].includes(m.source)
 
 export interface MemorySource {

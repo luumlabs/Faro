@@ -7,7 +7,7 @@ import { join } from 'node:path'
 /*
  * Who knows what (memory/sensitive.ts, memory/scope.ts): every memory is Compartido (all her agents), Solo de un
  * agente (or a set she chose) or Sensible (main agent + the topics she allows, clean chats only, never between
- * agents). Each read path enforces it in code: prompt, recall, memory_search/about, reflection, consultations,
+ * agents). Each read path enforces it in code: prompt, recall, memory_search, reflection, consultations,
  * tasks and results, memory_update by id. Plus the one-time migration of existing memories.
  */
 
@@ -113,7 +113,7 @@ test('classification: sensitive topics by words, identity is shared, a specialis
   assert.deepEqual([debt.agentId, debt.sensitive, debt.category], [null, true, 'dinero'], 'sensitive: hers, kept back by topic')
 })
 
-test('Compartido, Solo de un agente, Sensible: recall, search, about, pinned and the prompt', async () => {
+test('Compartido, Solo de un agente, Sensible: recall, search, pinned and the prompt', async () => {
   const { app, faro, compras, inv, cleanup } = setup()
   const name = app.memory.remember({ content: 'Se llama Lupe y vive en Valencia', kind: 'fact', pinned: true })
   const onlyFaro = app.memory.remember({ content: 'Quiere renovar el pasaporte antes de marzo', kind: 'goal', audience: [faro.id] })
@@ -125,13 +125,13 @@ test('Compartido, Solo de un agente, Sensible: recall, search, about, pinned and
   for (const a of [faro, compras, inv]) assert.match(memorySection(app, app.agents.get(a.id)).text, /Lupe/, a.name)
   assert.match(contents(await app.memory.recall('¿Cómo se llama y dónde vive? Lupe Valencia', inv.id)), /Lupe|Valencia/)
 
-  // Solo Faro: Faro yes; Compras and Investigador never (recall, search, about, list).
+  // Solo Faro: Faro yes; Compras and Investigador never (recall, search, list).
   assert.match(contents(await app.memory.recall('¿Cuándo renuevo el pasaporte?', faro.id)), /pasaporte/)
   for (const a of [compras, inv]) {
     assert.doesNotMatch(contents(await app.memory.recall('¿Cuándo renuevo el pasaporte?', a.id)), /pasaporte/, a.name)
     assert.equal((await app.memory.find('pasaporte marzo', a.id)).length, 0, a.name)
     const s = await tool('memory_search').run({ query: 'pasaporte' }, ctxOf(app, a, app.conversations.create(a.id).id))
-    assert.doesNotMatch(s.content, /pasaporte/, a.name)
+    assert.match(s.content, /^No recuerdas nada de «pasaporte»/, a.name)
   }
 
   // Solo Compras: its own job, nobody else (Faro included).
@@ -144,7 +144,7 @@ test('Compartido, Solo de un agente, Sensible: recall, search, about, pinned and
   assert.equal((await app.memory.recall(ask, faro.id, { sensitive: false })).length, 0, 'tainted or not a chat')
   assert.equal((await app.memory.recall(ask, compras.id, { sensitive: true })).length, 0)
   const cs = await tool('memory_search').run({ query: 'metformina diabetes' }, ctxOf(app, compras, app.conversations.create(compras.id).id))
-  assert.doesNotMatch(cs.content, /metformina/)
+  assert.match(cs.content, /^No recuerdas nada/)
   assert.doesNotMatch(memorySection(app, app.agents.get(faro.id)).text, /metformina/, 'never in a prompt prefix')
   assert.ok(app.memory.canSee(faro.id, onlyFaro) && !app.memory.canSee(compras.id, onlyFaro))
   assert.ok(app.memory.canSee(compras.id, comprasJob) && !app.memory.canSee(faro.id, comprasJob))
@@ -168,7 +168,7 @@ test('sensitive topics per agent: off by default; one topic on opens only that t
   assert.doesNotMatch(contents(await app.memory.recall(q2, compras.id, { sensitive: true })), /deuda/, 'money stays closed')
   const c = app.conversations.create(compras.id)
   assert.match((await tool('memory_search').run({ query: 'celíaca gluten' }, ctxOf(app, compras, c.id))).content, /celíaca/)
-  assert.doesNotMatch((await tool('memory_search').run({ query: 'celíaca gluten' }, ctxOf(app, compras, c.id, { tainted: true }))).content, /celíaca/)
+  assert.match((await tool('memory_search').run({ query: 'celíaca gluten' }, ctxOf(app, compras, c.id, { tainted: true }))).content, /^No recuerdas nada/)
   // Unknown topics are never opened to a specialist.
   app.agents.update(compras.id, { sensitiveOk: ['salud', 'otro', 'nada'] } as any)
   assert.deepEqual(app.agents.get(compras.id).sensitiveOk, ['salud'])
@@ -320,7 +320,7 @@ test('notebooks: an agent’s cuaderno is only in its own prompt, never in anoth
   for (const a of [faro, inv]) {
     assert.doesNotMatch(memorySection(app, app.agents.get(a.id)).text, /tres tiendas/, a.name)
     const s = await tool('memory_search').run({ query: 'tres tiendas comparar' }, ctxOf(app, a, app.conversations.create(a.id).id))
-    assert.doesNotMatch(s.content, /tres tiendas/, a.name)
+    assert.match(s.content, /^No recuerdas nada/, a.name)
   }
   await cleanup()
 })

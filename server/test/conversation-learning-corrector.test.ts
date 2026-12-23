@@ -62,7 +62,7 @@ test('CLIR02: a genuine chat reply to an expired card remains scoped history aft
   f.app.conversations.add(f.chat.id, { role: 'user', source: 'mac', content: '¿Qué hora es?' })
   await f.restart()
   assert.equal(verifiedAskDecision(f.app.db, ask.id), null)
-  const rows = recallDecisions(f.app, { agentId: f.agent.id, conversationId: f.chat.id, query: 'propuesta violeta', clean: true })
+  const rows = recallDecisions(f.app, { agentId: f.agent.id, conversationId: f.chat.id, clean: true })
   assert.equal(rows[0]?.answer, human.content)
   assert.doesNotMatch(JSON.stringify(rows), /MODEL_ONLY/)
 })

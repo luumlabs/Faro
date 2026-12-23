@@ -67,8 +67,8 @@ test('two short chats preserve an existing procedure during idle upkeep, with se
   assert.equal((await f.review()).recurrent.size, 0, 'removing one provenance withdraws the corroboration')
 })
 
-test('same words in another agent, a branch, one chat twice, or one shared word cannot corroborate the procedure', async t => {
-  const f = fixture(t), a = f.chat(), b = f.chat(), isolated = f.chat()
+test('same words in another agent, one chat twice, or one shared word cannot corroborate the procedure', async t => {
+  const f = fixture(t), a = f.chat(), b = f.chat()
   const skill = f.skill(a.id)
   f.episode(a.id)
   f.episode(a.id)
@@ -78,11 +78,17 @@ test('same words in another agent, a branch, one chat twice, or one shared word 
   const other = f.app.agents.create({ template: 'research', provider: 'local', model: 'fixture' } as any)
   const foreign = f.chat(other)
   f.episode(foreign.id, title, other)
-  f.app.db.insert('branch_meta', { conversation_id: isolated.id, role: 'branch', last_routed_at: f.at.toISOString(), created_at: f.at.toISOString(), updated_at: f.at.toISOString() })
-  f.episode(isolated.id)
   assert.equal((await f.review()).recurrent.size, 0)
   await f.app.skills.curate({ agentId: f.agent.id, force: true, now: f.at })
   assert.equal(f.app.skills.store.get(skill.id)?.state, 'archived')
+})
+
+test('the chat that never ends corroborates a procedure when she comes back to it another day', async t => {
+  const f = fixture(t), only = f.chat(), skill = f.skill(only.id)
+  const before = f.episode(only.id), after = f.episode(only.id)
+  f.app.db.run('UPDATE episodes SET started_at = ?, ended_at = ? WHERE id = ?', new Date(+f.at - 4 * day).toISOString(), new Date(+f.at - 4 * day).toISOString(), before.id)
+  assert.ok(after.fromSeq > before.toSeq)
+  assert.deepEqual([...(await f.review()).recurrent], [skill.id])
 })
 
 test('ineligible, active, authentication and private source material never reinforces; pause, budget and taught skills are preserved', async t => {
