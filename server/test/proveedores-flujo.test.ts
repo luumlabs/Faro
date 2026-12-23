@@ -174,6 +174,26 @@ test('a reply that has ended is whole, whether its connection stays open or brea
   }
 })
 
+test('each call is itself, however an OpenAI-style server numbers or cuts them', async (t) => {
+  const piece = (tc: object) => ({ choices: [{ delta: { tool_calls: [tc] } }] })
+  const read = (n: string, over: object = {}) => ({ id: n, function: { name: 'read', arguments: `{"path":"/${n}"}` }, ...over })
+  const both = [['a', '{"path":"/a"}'], ['b', '{"path":"/b"}']]
+  for (const [how, pieces, want] of [
+    ['numbered', [read('a', { index: 0 }), read('b', { index: 1 })], both],
+    ['all numbered 0', [read('a', { index: 0 }), read('b', { index: 0 })], both],
+    ['without a number', [read('a'), read('b')], both],
+    ['without a number, in pieces', [{ id: 'a', function: { name: 'read', arguments: '{"path":' } }, { function: { arguments: '"/a"}' } }, read('b')], both],
+    ['without a number, mixed', [{ id: 'a', function: { name: 'read' } }, { id: 'b', function: { name: 'read' } }, { id: 'a', function: { arguments: '{"path":"/a"}' } }, { id: 'b', function: { arguments: '{"path":"/b"}' } }], both],
+    ['with a new id on every piece', [{ index: 0, id: 'a', function: { name: 'read', arguments: '{"path":' } }, { index: 0, id: 'x', function: { name: null, arguments: '"/a"}' } }], both.slice(0, 1)],
+    ['with its arguments as an object', [read('a', { index: 0, function: { name: 'read', arguments: { path: '/a' } } })], both.slice(0, 1)],
+  ] as [string, object[], string[][]][]) {
+    const baseUrl = await sseServer(t, [...pieces.map((p) => ({ data: piece(p) })), { data: { choices: [{ delta: {}, finish_reason: 'tool_calls' }] } }])
+    const events = await collect(openAICompatChat(req(), { baseUrl, extra: {} }, {}))
+    assert.deepEqual(done(events).message.toolCalls?.map((c) => [c.id, c.arguments]), want, how)
+    assert.deepEqual(events.filter((e) => e.type === 'tool_call').map((e) => e.id), want.map(([id]) => id), how)
+  }
+})
+
 test('B033: Anthropic stop_reason refusal with nothing said is a reply that says so, not a blank one; real words are kept', async (t) => {
   const blank = await sseServer(t, [
     { data: { type: 'message_start', message: { usage: { input_tokens: 10 } } } },

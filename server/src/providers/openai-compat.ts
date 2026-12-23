@@ -164,13 +164,15 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
   let content = ''
   let reasoning = ''
   const details: any[] = []
-  const calls = new Map<number, ToolCall>()
+  const calls: ToolCall[] = []
+  /** The call each index is adding to. */
+  const open = new Map<number, ToolCall>()
   let reported: Record<string, any> | undefined
   let finishReason = 'stop'
   // A reply is complete only with its end marker ([DONE]) or a finish reason: a stream that just stops is cut.
   let ended = false
 
-  const begun = () => !!(content || reasoning || calls.size)
+  const begun = () => !!(content || reasoning || calls.length)
 
   for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs, startMs: quirks.startMs, begun, ended: () => ended })) {
     if (sse.data === '[DONE]') {
@@ -220,18 +222,22 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
       yield { type: 'text', delta: delta.content }
     }
     for (const tc of delta.tool_calls ?? []) {
-      const index = typeof tc.index === 'number' ? tc.index : calls.size
-      let call = calls.get(index)
-      if (!call) {
-        call = { id: tc.id || id('call'), name: tc.function?.name ?? '', arguments: '' }
-        calls.set(index, call)
-        if (call.name) yield { type: 'tool_call', id: call.id, name: call.name }
-      } else if (tc.function?.name && !call.name) {
-        call.name = tc.function.name
-        yield { type: 'tool_call', id: call.id, name: call.name }
+      const { name, arguments: args } = tc.function ?? {}
+      const indexed = typeof tc.index === 'number'
+      let call = indexed ? open.get(tc.index) : calls.find((c) => c.id === tc.id) ?? calls.at(-1)
+      // Some servers number every call the same, or none: a piece with a name and an id of its own begins another.
+      if (!call || (name && call.name && (tc.id ? tc.id !== call.id : !indexed))) {
+        call = { id: tc.id || id('call'), name: '', arguments: '' }
+        calls.push(call)
       }
+      if (indexed) open.set(tc.index, call)
       if (tc.id && call.id !== tc.id && call.id.startsWith('call_')) call.id = tc.id
-      if (typeof tc.function?.arguments === 'string') call.arguments += tc.function.arguments
+      if (name && !call.name) {
+        call.name = name
+        yield { type: 'tool_call', id: call.id, name }
+      }
+      if (typeof args === 'string') call.arguments += args
+      else if (args && typeof args === 'object') call.arguments += JSON.stringify(args)
     }
     if (choice.finish_reason) {
       finishReason = choice.finish_reason
@@ -240,7 +246,7 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
   }
   if (!ended) throw new ProviderError('La respuesta se cortó antes de terminar (el stream acabó sin [DONE] ni finish_reason)', undefined, true, 'stream_incomplete')
 
-  const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).map(([, c]) => c).filter((c) => c.name)
+  const toolCalls = calls.filter((c) => c.name)
   // Cut by the provider's content filter with nothing said: its words stand in, so the reply is never blank.
   if (finishReason === 'content_filter' && !content.trim() && !toolCalls.length) {
     content = refusedReply()
