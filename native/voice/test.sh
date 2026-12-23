@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 swiftc -target arm64-apple-macos14.0 CompanionSpeech.swift tests/main.swift -o "$tmp/speech-tests"
 "$tmp/speech-tests"
 python3 - "$tmp/speech-tests" <<'PY'
-import json, select, subprocess, sys
+import json, select, struct, subprocess, sys
 
 with subprocess.Popen([sys.argv[1], "--pipe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as process:
     def check(expected):
@@ -16,9 +16,9 @@ with subprocess.Popen([sys.argv[1], "--pipe"], stdin=subprocess.PIPE, stdout=sub
     try:
         check({"ready": True, "onDevice": True})
         for _ in range(2):
-            process.stdin.write(bytes([0, 4]) * 2560)
+            process.stdin.write(struct.pack("<I", 5120) + bytes([0, 4]) * 2560)
             check({"partial": "live"})
-            process.stdin.write(bytes(2 * 320 * 26))
+            process.stdin.write(struct.pack("<I", 0))
             check({"final": "done"})
         process.stdin.close()
         assert process.wait(timeout=3) == 0 and not process.stdout.read()

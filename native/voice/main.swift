@@ -3,7 +3,7 @@
 //
 //   faro-voice transcribe --file audio.wav [--locale es-ES]   → {"text": "...", "onDevice": true}
 //   faro-voice status [--locale es-ES]                         → {"authorized": bool, "available": bool, "onDevice": bool}
-//   faro-voice companion-speech es-ES   (stdin: s16le mono 16 kHz) → NDJSON ready, partial, final, error
+//   faro-voice companion-speech es-ES   (stdin: packets of s16le mono 16 kHz) → NDJSON ready, partial, final, error
 import AVFoundation
 import Foundation
 import Speech

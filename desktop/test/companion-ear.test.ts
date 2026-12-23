@@ -2,35 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as turn } from 'node:timers/promises'
 import { Ear, type Decode, type Heard, type Reads } from '../../shared/companion-ear.ts'
-import { asksToStop, nothingSaid, onlyNod, standing } from '../../shared/companion-words.ts'
+import { asksToStop, nothingSaid, onlyNod, standing, yesOrNo } from '../../shared/companion-words.ts'
+import { FRAME, noise, pcm, reading } from './support/made-voice.ts'
 
-const FRAME = 1280
-const pcm = (frames: number, value = 1000) => {
-  const buffer = Buffer.alloc(frames * FRAME)
-  for (let i = 0; i < buffer.length; i += 2) buffer.writeInt16LE(value, i)
-  return buffer
-}
-/** A frame of made noise at an RMS, the same every run. */
-let seed = 1
-const noise = (rms: number) => {
-  const buffer = Buffer.alloc(FRAME)
-  for (let i = 0; i < FRAME; i += 2) {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff
-    buffer.writeInt16LE(Math.round(((seed / 0x7fffffff) * 2 - 1) * rms * Math.sqrt(3)), i)
-  }
-  return buffer
-}
 const unexpected = () => assert.fail('unexpected failure')
-/** As many of these words as fit in the loud part of what it is given, at eight frames a word. */
-const reading = (said: () => string): Decode => async ({ pcm }) => {
-  let loud = 0
-  for (let at = 0; at < pcm.length; at += FRAME) {
-    let energy = 0
-    for (let i = 0; i < FRAME; i += 2) energy += pcm.readInt16LE(at + i) ** 2
-    if (energy / (FRAME / 2) > 1500 ** 2) loud++
-  }
-  return { text: said().split(' ').slice(0, Math.floor(loud / 8)).join(' ') }
-}
 function listening(decode: Decode, options: { reads?: Reads; cold?: boolean; fail?: () => void } = {}) {
   const events: Heard[] = []
   const ear = new Ear({ decode, emit: event => events.push({ ...event }), fail: options.fail ?? unexpected })
@@ -236,6 +211,20 @@ test('a recogniser that hears as she speaks gives its last word at the end, one 
   assert.equal(asked, 1)
 })
 
+test('she can say herself that it is all, without a pause, and the next phrase begins clean', async () => {
+  const { ear, hear, finals } = listening(reading(() => 'envía el correo ahora'))
+  assert.ok(!ear.done(), 'nothing was being said')
+  await hear(2, 2400)
+  assert.ok(!ear.done(), 'a click is not a phrase')
+  await hear(30, 2400)
+  assert.deepEqual(finals(), [])
+  assert.ok(ear.done())
+  await turn()
+  assert.deepEqual(finals(), ['envía el correo ahora'])
+  await hear(40, 0)
+  assert.equal(finals().length, 1)
+})
+
 test('a delayed answer after closing is silent', async () => {
   const waiting: Array<{ resolve: (value: { text: string }) => void; reject: (error: Error) => void }> = []
   const { ear, events } = listening(() => new Promise((resolve, reject) => { waiting.push({ resolve, reject }) }))
@@ -253,6 +242,7 @@ test('words say whether a sentence is finished, whether anything was said, and w
   for (const text of ['Mm.', 'eeeh', 'Uh…', '…', '']) assert.ok(nothingSaid(text), text)
   for (const text of ['Ajá.', 'Vale, Faro.', 'Sí, sí', 'uh-huh', 'Perfecto.', 'sigue']) assert.ok(onlyNod(text), text)
   for (const text of ['Para.', '¡Para, para!', 'Faro, para.', 'stop it', 'Déjalo.']) assert.ok(asksToStop(text), text)
+  for (const [text, answer] of [['Sí.', true], ['Claro que sí', true], ['Yes, please.', true], ['No, gracias.', false], ['Not now', false], ['Gracias', undefined], ['Sí, y abre el correo', undefined]] as const) assert.equal(yesOrNo(text), answer, text)
   for (const text of ['No, la otra', 'Para abrir el correo', 'stop the music in the other window', 'Sí, pero la otra']) {
     assert.ok(!onlyNod(text) && !asksToStop(text) && !nothingSaid(text), text)
   }

@@ -64,7 +64,7 @@ type Segment = { phrase: Phrase; pcm: Buffer; window: number; final: boolean }
 interface Options {
   decode: Decode
   emit: (heard: Heard) => void
-  fail: () => void
+  fail: (error: unknown) => void
   /** A dictation goes on until she lets go of it: any pause ends a phrase, and none is an order. */
   dictation?: boolean
 }
@@ -143,6 +143,14 @@ export class Ear {
       if (this.chunks.length) this.seal(this.chunks.length, true)
       void this.pump()
     })
+  }
+
+  /** She says herself that this is all: what there is of a phrase ends here, without waiting for its pause. */
+  done(): boolean {
+    if (this.closed || this.draining || this.voiced < AWAKE) return false
+    this.end()
+    void this.pump()
+    return true
   }
 
   private frame(packet: Buffer) {
@@ -267,8 +275,8 @@ export class Ear {
       this.inFlight = false
       this.took(phrase, result.text.trim(), open ? { upTo, window } : undefined, final)
       if (!this.closed) void this.pump()
-    } catch {
-      if (!this.closed) { this.close(); this.options.fail() }
+    } catch (error) {
+      if (!this.closed) { this.close(); this.options.fail(error) }
     }
   }
 

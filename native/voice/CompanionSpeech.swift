@@ -15,21 +15,21 @@ protocol SpeechInput {
 }
 
 /// One recognizer at a time. Its callbacks and all changes to this stream run on the main queue.
-/// Pause detection uses the sample clock, so a busy renderer or a short pipe read cannot split a word.
+/// Where a phrase begins and ends is for the app to say (shared/companion-ear.ts). Here its audio goes in as it comes,
+/// and an end asks for its words: one final for each end, in the same order.
 final class CompanionSpeech {
   typealias Start = (@escaping (SpeechUpdate) -> Void) -> SpeechInput
   private let start: Start
   private let send: ([String: String]) -> Void
   private let finish: (String?) -> Void
   private var bytes = Data()
-  private var before: [(samples: [Int16], audible: Bool)] = []
+  /// Audio still to be heard. An empty one is the end of the phrase.
+  private var packets: [Data] = []
   private var request: SpeechInput?
   private var generation = 0
   private var partial = ""
+  /// The words of a request that the framework closed by itself in the middle of a phrase.
   private var prefix = ""
-  private var rotating = false
-  private var quiet = 0
-  private var frames = 0
   private var finishing = false
   private var eof = false
   private var stopped = false
@@ -40,17 +40,24 @@ final class CompanionSpeech {
     self.finish = finish
   }
 
+  /// Each packet: its length in four bytes, little-endian, and that much signed 16 kHz mono PCM.
   func receive(_ data: Data) {
     guard !eof, !stopped else { return }
     bytes.append(data)
-    // Do not hold a backlog of live commands if a recognition task stalls while closing.
-    guard bytes.count <= 4 * 16000 * 2 else { return stop("timeout") }
+    while bytes.count >= 4 {
+      let size = bytes.prefix(4).enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
+      // Two minutes. The app never sends more than one window of a phrase at a time.
+      guard size <= 120 * 32000, size.isMultiple(of: 2) else { return stop("invalid_audio") }
+      guard bytes.count >= 4 + size else { break }
+      packets.append(Data(bytes.dropFirst(4).prefix(size)))
+      bytes = Data(bytes.dropFirst(4 + size))
+    }
     drain()
   }
 
   func endInput() {
     guard !stopped else { return }
-    guard bytes.count.isMultiple(of: 2) else { return stop("invalid_audio") }
+    guard bytes.isEmpty else { return stop("invalid_audio") }
     eof = true
     drain()
   }
@@ -59,7 +66,7 @@ final class CompanionSpeech {
     stopped = true
     request?.cancel()
     request = nil
-    before.removeAll()
+    packets.removeAll()
     bytes.removeAll()
     partial = ""
     prefix = ""
@@ -67,61 +74,26 @@ final class CompanionSpeech {
   }
 
   private func drain() {
-    let size = 320 // 20 ms of signed, little-endian PCM on the Mac
-    while !finishing && !stopped && (bytes.count >= size * 2 || (eof && !bytes.isEmpty)) {
-      var samples = [Int16](repeating: 0, count: size)
-      let count = samples.withUnsafeMutableBytes { bytes.copyBytes(to: $0) }
-      bytes.removeFirst(count)
-      let energy = samples.reduce(0.0) { $0 + Double($1) * Double($1) }
-      // Gain and noise suppression are applied at capture. Keep softer consonants after onset.
-      let threshold = request == nil ? 0.012 : 0.007
-      let audible = energy >= Double(size) * pow(32768 * threshold, 2)
-      if let request {
-        request.append(samples)
-        frames += 1
-        quiet = audible ? 0 : quiet + 1
-        if quiet >= 26 { endPhrase() } // 520 ms
-        // Renew the recognizer inside a long instruction. Prefer a natural break, well before
-        // the single-task limit. A final from this request is still only part of the phrase.
-        else if (frames >= 30 * 50 && quiet >= 6) || frames >= 45 * 50 { endPhrase(rotate: true) }
-      } else {
-        // A short break at a rotation may turn out to be the end of the phrase after all.
-        if !prefix.isEmpty {
-          quiet = audible ? 0 : quiet + 1
-          if quiet >= 26 {
-            send(["final": prefix])
-            prefix = ""
-            partial = ""
-            before.removeAll(keepingCapacity: true)
-            continue
-          }
-        }
-        before.append((samples, audible))
-        if before.count > 20 { before.removeFirst() }
-        // Ignore isolated clicks. Retain 200 ms of lead-in before the onset window.
-        guard before.suffix(10).filter({ $0.audible }).count >= 5 else { continue }
+    while !finishing && !stopped && !packets.isEmpty {
+      let packet = packets.removeFirst()
+      guard !packet.isEmpty else {
+        if request == nil { say(prefix) } else { endPhrase() }
+        continue
+      }
+      if request == nil {
         generation += 1
         let id = generation
-        let input = start { [weak self] update in self?.receive(update, id: id) }
-        request = input
-        frames = before.count
-        quiet = 0
-        input.append(before.flatMap { $0.samples })
-        before.removeAll(keepingCapacity: true)
+        request = start { [weak self] update in self?.receive(update, id: id) }
       }
+      var samples = [Int16](repeating: 0, count: packet.count / 2)
+      _ = samples.withUnsafeMutableBytes { packet.copyBytes(to: $0) }
+      request?.append(samples.map { Int16(littleEndian: $0) })
     }
-    if eof && !finishing && !stopped {
-      if request != nil { endPhrase() }
-      else {
-        if !prefix.isEmpty { send(["final": prefix]) }
-        stop(nil)
-      }
-    }
+    if eof && !finishing && !stopped { stop(nil) }
   }
 
-  private func endPhrase(rotate: Bool = false) {
+  private func endPhrase() {
     finishing = true
-    rotating = rotate
     let id = generation
     request?.endAudio()
     // Never promote a guess to a command on timeout. Keep the stream alive after EOF until the final.
@@ -130,41 +102,38 @@ final class CompanionSpeech {
     }
   }
 
+  private func say(_ text: String) {
+    send(["final": text])
+    prefix = ""
+    partial = ""
+  }
+
   private func receive(_ update: SpeechUpdate, id: Int) {
     guard !stopped, request != nil, id == generation else { return }
+    var text = prefix
     switch update {
-    case .partial(let piece):
-      let text = joined(piece)
-      guard text.utf16.count <= 8000 else { return stop("phrase_too_long") }
-      if text != partial {
+    case .partial(let piece): text = joined(piece)
+    case .final(let piece): text = joined(piece)
+    case .failure("no_speech"): break
+    case .failure(let code): return stop(code)
+    }
+    guard text.utf16.count <= 8000 else { return stop("phrase_too_long") }
+    if case .partial = update {
+      if text != partial && !finishing {
         partial = text
         send(["partial": text])
       }
       return
-    case .final(let text):
-      if !prefix.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-        return stop("recognition_failed")
-      }
-      let result = joined(text)
-      guard result.utf16.count <= 8000 else { return stop("phrase_too_long") }
-      if rotating {
-        prefix = result
-        if result != partial { send(["partial": result]) }
-      } else {
-        if !result.isEmpty { send(["final": result]) }
-        else if !partial.isEmpty { send(["final": ""]) }
-        prefix = ""
-      }
-    case .failure("no_speech"):
-      // Clear the pending interruption too. A later phrase needs its own chance to stop an action.
-      if !partial.isEmpty { send(["final": ""]) }
-      prefix = ""
-    case .failure(let code):
-      return stop(code)
     }
     request = nil
-    partial = prefix
-    finishing = false
+    if finishing {
+      finishing = false
+      say(text)
+    } else {
+      prefix = text
+      if text != partial { send(["partial": text]) }
+      partial = text
+    }
     drain()
   }
 
