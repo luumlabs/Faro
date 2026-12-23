@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { Capacitor } from '@capacitor/core'
 import type { Place } from '../App.tsx'
 import type { Level } from '../views/Ajustes.tsx'
-import { followServerLanguage } from '../i18n/index.ts'
+import { device, followServerLanguage } from '../i18n/index.ts'
 import { startKeyboard } from './keyboard.ts'
 import { openTap } from './notifications.ts'
 import { hapticIfQuiet, mobileLayout, openExternal, platform, warmHaptics } from './platform.ts'
@@ -10,6 +10,7 @@ import { startPresence } from './presence.ts'
 import { startRepaintOnReturn } from './repaint.ts'
 import { startStatusTap } from './status-tap.ts'
 import { refreshSettings, requestConversation, useStore } from './store.ts'
+import { followTextSize } from './text-size.ts'
 import { applyTheme } from './theme.ts'
 import { H24 } from '../fmt.ts'
 
@@ -32,6 +33,8 @@ export function startShell() {
     if (Capacitor.getPlatform() === 'ios') startRepaintOnReturn()
     // WebKit shows pressed states on touch only when a touch listener exists; the same touch wakes the haptics.
     document.addEventListener('touchstart', warmHaptics, { passive: true })
+    // Android's web view follows the system's text size by itself.
+    if (device !== 'Android') followTextSize()
     // Subtle, native Taptic feedback across controls on iPhone when the handler did not already fire its own haptic.
     document.addEventListener('click', (e) => {
       const target = e.target as Element | null

@@ -193,12 +193,9 @@
     min-height: 44px;
   }
 }
-@supports (font: -apple-system-body) {
-  @media (pointer: coarse) {
-    .bitacora {
-      font: -apple-system-body;
-      font-family: var(--sans);
-    }
+@media (pointer: coarse) {
+  .bitacora {
+    font: 400 1.0625rem/normal var(--sans);
   }
 }
 @media (prefers-reduced-motion: reduce) {
