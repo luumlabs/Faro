@@ -10,4 +10,6 @@ export default {
   tuRespuestaEstaLista: 'Your answer is ready.',
   nameNecesitaQueIniciesSesion: '{name} needs you to sign in',
   conectorRuta: 'Open Faro › Settings › Connections to connect it again.',
+  redTermina: 'On {day} your phone will stop reaching Faro',
+  redTerminaRuta: 'Your base’s place in the private network ends. The Logbook says how to avoid it.',
 }

@@ -168,6 +168,29 @@ test('a connection that needs a sign-in: one notice a day, none while it is bein
   cleanup()
 })
 
+test('the base’s last day in the private network rings twice: as it comes near and when it is upon her', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-02-10T12:00:00Z') })
+  const { app, cleanup } = setup()
+  const off = watchNotices(app)
+  const told = (now: string, keyEnds?: string) => {
+    t.mock.timers.setTime(Date.parse(now))
+    bus.publish({ type: 'network.updated', keyEnds })
+    return app.notifications.list().map((n) => [n.title, n.alert])
+  }
+  const ends = '2027-03-05T12:00:00Z'
+  assert.deepEqual(told('2027-02-10T12:00:00Z', ends), [])
+  const near = ['El 5 de marzo tu teléfono dejará de llegar a Faro', true]
+  assert.deepEqual(told('2027-02-19T12:00:00Z', ends), [near])
+  assert.deepEqual(told('2027-02-24T12:00:00Z', ends), [near])
+  assert.deepEqual(told('2027-03-03T12:00:00Z', ends), [near, near])
+  assert.deepEqual(told('2027-03-04T12:00:00Z', ends), [near, near])
+  // Renewed, or without a last day: nothing more to say.
+  assert.equal(told('2027-03-04T13:00:00Z', '2027-08-31T12:00:00Z').length, 2)
+  assert.equal(told('2027-03-04T14:00:00Z').length, 2)
+  off()
+  cleanup()
+})
+
 test('a connection signed in again that runs out again is told again; the same episode, once', async () => {
   const { noteSignedIn } = await import('../src/services/mcp.ts')
   const { app, cleanup } = setup()

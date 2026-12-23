@@ -86,7 +86,7 @@ const auth = new Auth(app.db, tokens)
 let network: unknown = null
 function setNetwork(status: unknown) {
   network = status
-  bus.publish({ type: 'network.updated' })
+  bus.publish({ type: 'network.updated', keyEnds: (status as { keyEnds?: unknown } | null)?.keyEnds })
 }
 const server = createServer()
 server.headersTimeout = 30_000

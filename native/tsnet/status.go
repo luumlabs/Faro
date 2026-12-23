@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -22,8 +23,9 @@ type Event struct {
 	DNSName  string   `json:"dnsName,omitempty"`
 	IPs      []string `json:"ips,omitempty"`
 	Port     int      `json:"port,omitempty"`
-	User     string   `json:"user,omitempty"` // running: this node's owner; peer_refused: the peer's user
-	Node     string   `json:"node,omitempty"` // peer_refused: the peer's MagicDNS name
+	User     string   `json:"user,omitempty"`    // running: this node's owner; peer_refused: the peer's user
+	Node     string   `json:"node,omitempty"`    // peer_refused: the peer's MagicDNS name
+	KeyEnds  string   `json:"keyEnds,omitempty"` // running: when this node's key ends, if it does (RFC 3339)
 	Message  string   `json:"message,omitempty"`
 }
 
@@ -190,12 +192,19 @@ func (m *monitor) refresh(ctx context.Context) {
 				unsaved = err.Error()
 			}
 		}
-		key := strings.Join(ips, ",") + "|" + dnsName + "|" + hostname + "|" + user + "|" + unsaved
+		// The days its key has left are part of the key too: whoever warns of its
+		// end hears of it again as each of them goes by.
+		keyEnds, daysLeft := "", 0
+		if st.Self != nil && st.Self.KeyExpiry != nil {
+			keyEnds = st.Self.KeyExpiry.UTC().Format(time.RFC3339)
+			daysLeft = int(time.Until(*st.Self.KeyExpiry) / (24 * time.Hour))
+		}
+		key := fmt.Sprint(ips, "|", dnsName, "|", hostname, "|", user, "|", unsaved, "|", keyEnds, "|", daysLeft)
 		if key != m.lastRunningKey {
 			m.lastRunningKey = key
 			m.lastAuthURL = ""
 			m.lastErr = ""
-			m.emit(Event{Type: "running", Hostname: hostname, DNSName: dnsName, IPs: ips, Port: m.port, User: user})
+			m.emit(Event{Type: "running", Hostname: hostname, DNSName: dnsName, IPs: ips, Port: m.port, User: user, KeyEnds: keyEnds})
 			if unsaved != "" {
 				m.logf("the sign-in is not saved: %s", unsaved)
 				m.emit(Event{Type: "error", Message: unsavedPrefix + unsaved})

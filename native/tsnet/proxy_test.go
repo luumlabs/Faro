@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -497,6 +498,32 @@ func TestMonitorEvents(t *testing.T) {
 	if id, _ := owner.get(); id != 0 {
 		t.Errorf("owner still set after logout: %v", id)
 	}
+}
+
+func TestMonitorSaysWhenTheKeyEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var ends []string
+		self := &ipnstate.PeerStatus{HostName: "faro-mac"}
+		fs := &fakeStatus{st: ipnstate.Status{BackendState: "Running", Self: self, TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.1")}}}
+		m := &monitor{lc: fs, emit: func(e Event) { ends = append(ends, e.KeyEnds) }, logf: t.Logf}
+		renew := func(in time.Duration) string {
+			at := time.Now().Add(in)
+			self.KeyExpiry = &at
+			return at.UTC().Format(time.RFC3339)
+		}
+		first := renew(20*24*time.Hour + time.Hour)
+		m.refresh(t.Context())
+		m.refresh(t.Context()) // the same day: once
+		time.Sleep(24 * time.Hour)
+		m.refresh(t.Context()) // a day less
+		second := renew(180 * 24 * time.Hour)
+		m.refresh(t.Context())
+		self.KeyExpiry = nil // «Disable key expiry»
+		m.refresh(t.Context())
+		if want := []string{first, first, second, ""}; !slices.Equal(ends, want) {
+			t.Errorf("key ends said: %q, want %q", ends, want)
+		}
+	})
 }
 
 func TestMonitorAsksForALoginNobodyOffers(t *testing.T) {

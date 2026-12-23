@@ -190,6 +190,7 @@ export default {
   visto: 'seen {when}',
   sinVer: 'not connected yet',
   redEncendida: 'The private network is on.',
+  redEncendidaHasta: 'The private network is on, allowed until {day}.',
   redEncendiendo: 'Turning on the private network…',
   redSinSesion: 'The private network needs you to sign in.',
   redSinAprobar: 'This Mac still needs approving in Tailscale.',

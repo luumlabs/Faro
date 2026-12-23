@@ -190,6 +190,7 @@ export default {
   visto: 'visto {when}',
   sinVer: 'aún no se ha conectado',
   redEncendida: 'La red privada está encendida.',
+  redEncendidaHasta: 'La red privada está encendida, con permiso hasta el {day}.',
   redEncendiendo: 'Encendiendo la red privada…',
   redSinSesion: 'Falta iniciar sesión en la red privada.',
   redSinAprobar: 'Falta aprobar esta Mac en Tailscale.',

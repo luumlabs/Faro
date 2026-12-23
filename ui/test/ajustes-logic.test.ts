@@ -132,6 +132,7 @@ test('the model: the line outside, the one a provider starts with, and the list 
 test('the private network in one sentence, and whether what is missing is her signing in', () => {
   assert.deepEqual(tailnetWords({ state: 'running' }), { line: 'La red privada está encendida.', login: false })
   assert.equal(tailnetWords({ state: 'running', warning: 'No pude guardar la sesión.' }).line, 'La red privada está encendida. No pude guardar la sesión.')
+  assert.equal(tailnetWords({ state: 'running', keyEnds: '2027-03-05T12:00:00Z' }).line, 'La red privada está encendida, con permiso hasta el 5 de marzo.')
   assert.deepEqual(tailnetWords({ state: 'needs_login' }), { line: 'Falta iniciar sesión en la red privada.', login: true })
   assert.deepEqual(tailnetWords({ state: 'logged_out' }), { line: 'Falta iniciar sesión en la red privada.', login: true })
   assert.equal(tailnetWords({ state: 'needs_machine_auth' }).login, false)

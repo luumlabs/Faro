@@ -332,6 +332,39 @@ test('the private network: what the Mac app reports; a network she never turned 
   }
 })
 
+test('the last day of the base in the private network is said two weeks before, until it has another', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-02-10T12:00:00Z') })
+  const db = new Db(tempDir())
+  const keyEnds = '2027-03-05T12:00:00Z'
+  try {
+    const board = health(db)
+    const said = () => board.failing('es').map((p) => [p.id, p.detail, p.fix])
+    const day = (now: string, host?: 'server') => {
+      t.mock.timers.setTime(Date.parse(now))
+      noteTailnet(db, { state: 'running', hostname: 'faro-mac', keyEnds }, host)
+    }
+    day('2027-02-10T12:00:00Z')
+    assert.deepEqual(said(), [], 'far away')
+    day('2027-02-19T12:00:00Z')
+    assert.deepEqual(said(), [['tailnet-key', 'El permiso de la Mac en la red privada termina el 5 de marzo: desde ese día tu iPhone o iPad no llegará a Faro.', 'En el panel de Tailscale, el menú de «faro-mac» tiene «Disable key expiry»: con eso ya no termina.']])
+    // Put aside, it does not come back with every day that goes by, nor when the app starts again.
+    board.putAside('tailnet-key')
+    noteTailnet(db, { state: 'starting' })
+    day('2027-02-20T12:00:00Z')
+    assert.equal(board.failing()[0]!.aside, true)
+    day('2027-02-21T12:00:00Z', 'server')
+    assert.match(said()[0]![1]!, /^El permiso de tu base en la red privada termina el 5 de marzo/)
+    // It has no last day any more; and past it, the sign-in is what is missing.
+    noteTailnet(db, { state: 'running', hostname: 'faro-mac' })
+    assert.deepEqual(said(), [])
+    day('2027-03-04T12:00:00Z')
+    noteTailnet(db, { state: 'needs_login' })
+    assert.deepEqual(board.failing().map((p) => p.id), ['tailnet'])
+  } finally {
+    db.close()
+  }
+})
+
 test('on a Faro Server base the private network is the base’s, signed in from Base Faro or faro-server status; the Mac app keeps its words', async () => {
   const { createServer } = await import('node:http')
   const { Auth } = await import('../src/api/auth.ts')
