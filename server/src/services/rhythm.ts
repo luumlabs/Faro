@@ -275,6 +275,12 @@ export function netDue(db: Db, at: Date): boolean {
   return at.getTime() >= lastAt(r.quiet.end, at).getTime() + NET_MINUTES * 60_000
 }
 
+/** She is up: her quiet hours are over and she has been about since. */
+export function isUp(db: Db, at: Date): boolean {
+  const { quiet } = rhythm(db, at)
+  return !isQuiet(quiet, at) && wakeDay(quiet, at) === lastWakeDay(db)
+}
+
 export function markWoke(db: Db, at: Date) {
   db.setSetting('rhythm.lastWakeDay', wakeDay(rhythm(db, at).quiet, at))
   db.setSetting('rhythm.lastWakeAt', at.toISOString())

@@ -1,6 +1,6 @@
 import { randomBytes, createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { language } from './i18n/index.ts'
+import { language, say } from './i18n/index.ts'
 
 /**
  * How Faro opens a file it reads to hand on or to serve, at a path with no links in it (resolved, or found at start):
@@ -134,6 +134,18 @@ export function localNow(): string {
 /** An hour of her day as her clock shows it («14:32»). */
 export function localHour(at: Date | number = new Date()): string {
   return new Date(at).toLocaleTimeString(language().locale, { hour: '2-digit', minute: '2-digit' })
+}
+
+/** A moment as a person says it: «hoy a las 21:00», «ayer a la 1:10», «el jueves a las 9:00», «el 2 de diciembre a las 9:00». */
+export function momentWords(at: Date | number, from: Date | number = new Date()): string {
+  const d = new Date(at)
+  const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const days = Math.round((midnight(d) - midnight(new Date(from))) / 86_400_000)
+  const hora = say('basics.aLas', { n: parseInt(localHour(d), 10), hora: localHour(d) })
+  if (days === 0) return say('basics.hoy', { hora })
+  if (Math.abs(days) === 1) return say(days > 0 ? 'basics.manana' : 'basics.ayer', { hora })
+  const dia = d.toLocaleDateString(language().locale, Math.abs(days) < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'long' })
+  return say('basics.elDia', { dia, hora })
 }
 
 /** A length of time in a few words («45 s», «12 min», «2 h 32 min»). */

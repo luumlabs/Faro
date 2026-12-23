@@ -5,6 +5,7 @@ import type { Db } from '../db.ts'
 import { createConversation } from '../agents/conversations.ts'
 import type { RoutineResume } from '../agents/runtime.ts'
 import { bus } from '../bus.ts'
+import { source } from './sources.ts'
 import { id, now, parseJson, sha256, UserError } from '../util.ts'
 import { language, say } from '../i18n/index.ts'
 
@@ -565,9 +566,6 @@ export interface WatchState {
   once?: { key: string; notice?: 'current' | 'previous'; completed?: true }
   /** Hashes of the lines its look has already shown (the newest last, capped). Undefined before its first look. */
   seen?: string[]
-  /** How many looks in a row failed, and what the last one said. */
-  failures?: number
-  error?: string
   /** How many times it woke the agent on `day` (her local date). */
   day?: string
   fired?: number
@@ -682,8 +680,9 @@ export function nextRun(schedule: Schedule, from = new Date()): Date | null {
  * A task as her apps get it: with its schedule in words, and of a watch only whether it can look. What it has seen,
  * and what it still owes a run, is its own bookkeeping.
  */
-export function taskView(t: Task) {
-  return { ...t, watch: t.watch ? { failures: t.watch.failures ?? 0, error: t.watch.error } : null, scheduleText: describeSchedule(t.schedule) }
+export function taskView(db: Db, t: Task) {
+  const blind = t.watch ? source(db, `watch:${t.id}`)?.blind : undefined
+  return { ...t, watch: t.watch ? { failures: blind?.looks ?? 0, error: blind?.why } : null, scheduleText: describeSchedule(t.schedule) }
 }
 
 export function describeSchedule(s: Schedule): string {

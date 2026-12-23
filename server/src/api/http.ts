@@ -1155,8 +1155,8 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
 
   // ── Tasks ──
   // (What a watch has seen is its own bookkeeping: her apps get whether it can look, not that.)
-  on('GET', '/api/tasks', () => app.tasks.list().map(taskView))
-  on('GET', '/api/tasks/:id', ({ params }) => taskView(app.tasks.get(params.id!)))
+  on('GET', '/api/tasks', () => app.tasks.list().map((t) => taskView(app.db, t)))
+  on('GET', '/api/tasks/:id', ({ params }) => taskView(app.db, app.tasks.get(params.id!)))
   // Removing a routine really stops it: a run of it in flight is stopped too and one waiting its turn never starts
   // (the row goes first, so the stopped run writes no next run and reports no failure).
   on('DELETE', '/api/tasks/:id', ({ params }) => {

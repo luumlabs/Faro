@@ -14,4 +14,10 @@ export default {
   conectorRuta: 'Open Faro › Settings › Connections to connect it again.',
   redTermina: 'On {day} your phone will stop reaching Faro',
   redTerminaRuta: 'Your base’s place in the private network ends. The Logbook says how to avoid it.',
+  noPuedoMirar: 'I can’t check {que}',
+  unaVigilancia: 'one of your watches',
+  noResponde: 'it has not answered since {cuando}',
+  cuandoPueda: 'I’ll tell you when I can again.',
+  puedoMirar: 'I can check {que} again',
+  noPodiaDesde: 'I couldn’t since {cuando}. If anything came up meanwhile, I’ll tell you.',
 }

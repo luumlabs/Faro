@@ -9,7 +9,7 @@ import { askedLately, habitIn, habitNote, noteAsked, pauseUnwatchedRoutines, pro
 import { outcomeWords, type TaskOutcome } from './task-outcome.ts'
 import { ownPace, usdWords } from './own-pace.ts'
 import { proactivityMode } from './proactivity.ts'
-import { calendarHint, reviewSchedule, dayOf, isQuiet, isWake, lastAt, lastPresence, lastWakeDay, markWoke, netDue, nextAt, recordPresence, rhythm, SYSTEM_DEVICE, vigiaConfig, wakeDay } from './rhythm.ts'
+import { calendarHint, reviewSchedule, dayOf, isQuiet, isUp, isWake, lastAt, lastPresence, lastWakeDay, markWoke, netDue, nextAt, recordPresence, rhythm, SYSTEM_DEVICE, vigiaConfig, wakeDay } from './rhythm.ts'
 import { pollMail } from './mail-pulse.ts'
 import { watchMacActivity } from './activity-signal.ts'
 import { PASS_REFUSAL } from '../gate/background.ts'
@@ -18,6 +18,7 @@ import { containedIn, hashedTerms, hashedWords, normalize, terms } from '../memo
 import { id, localNow, log, now, parseJson, sha256, UserError } from '../util.ts'
 import { language, languageLine, say } from '../i18n/index.ts'
 import { noteBackgroundPass } from './health.ts'
+import { tellBlind } from './notices.ts'
 import { ADDRESS, addressOf, hostFromOutside, urlOrigin } from '../tools/provenance.ts'
 import type { ToolContext } from '../tools/types.ts'
 import { BANK_NOT_HERE, bankCarried, carryBank } from './bank-context.ts'
@@ -1279,8 +1280,7 @@ export function ownWork(app: Pick<App, 'db'> & Partial<Pick<App, 'runningSince' 
 function vigiaNext(app: App, at: Date): number | null {
   const cfg = vigiaConfig(app.db)
   if (!cfg.enabled || app.runtime.isPaused() || proactivityMode(app.db) === 'off') return null
-  const { quiet } = rhythm(app.db, at)
-  if (isQuiet(quiet, at) || wakeDay(quiet, at) !== lastWakeDay(app.db)) return null
+  if (!isUp(app.db, at)) return null
   const { due, retryAt } = reviewSchedule(app.db, at, cfg)
   return due === null ? null : Math.max(due, retryAt)
 }
@@ -1626,8 +1626,7 @@ export async function maybeVigia(app: App, at = new Date()): Promise<{ run: Prom
   if (vigiaInFlight.has(app) || wakeBriefInFlight.has(app)) return null
   const cfg = vigiaConfig(app.db)
   if (!cfg.enabled || app.runtime.isPaused() || proactivityMode(app.db) === 'off') return null
-  const { quiet } = rhythm(app.db, at)
-  if (isQuiet(quiet, at) || wakeDay(quiet, at) !== lastWakeDay(app.db)) return null
+  if (!isUp(app.db, at)) return null
   const { due, retryAt, earlier, source, last } = reviewSchedule(app.db, at, cfg)
   // Give her time to finish setup. Planning a first pass is not a successful review.
   if (due === null) {
@@ -2165,8 +2164,8 @@ export function watchPresence(app: App, opts: { macSignal?: boolean } = {}): () 
 const ticking = new WeakSet<App>()
 
 /**
- * Every beat of the app's heartbeat: expiry, the net for waking up, what was held and may ring now, the vigía (with
- * the checks folded into it) and the other due checks. Paused, nothing moves: not even a question expires.
+ * Every beat of the app's heartbeat: expiry, the net for waking up, what was held and may ring now, what Faro cannot
+ * look at, the vigía (with the checks folded into it) and the other due checks. Paused, nothing moves: not even a question expires.
  */
 export async function proactiveTick(app: App, at = new Date()): Promise<void> {
   if (ticking.has(app)) return
@@ -2175,7 +2174,10 @@ export async function proactiveTick(app: App, at = new Date()): Promise<void> {
     if (app.runtime.isPaused()) return
     expireAsks(app, at)
     if (netDue(app.db, at)) void wakeUp(app, 'red', at).catch((e) => log.warn('wake delivery failed:', e?.message ?? e))
-    if (!waking.has(app)) redeliverHeld(app, at)
+    if (!waking.has(app)) {
+      redeliverHeld(app, at)
+      tellBlind(app, at)
+    }
     await maybeVigia(app, at)
     sweepCheckLeases(app, at)
     runDueChecks(app, at)

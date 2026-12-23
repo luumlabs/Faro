@@ -14,4 +14,10 @@ export default {
   conectorRuta: 'Abre Faro › Ajustes › Conexiones para volver a conectarla.',
   redTermina: 'El {day} tu teléfono dejará de llegar a Faro',
   redTerminaRuta: 'Termina el permiso de tu base en la red privada. En la Bitácora está cómo evitarlo.',
+  noPuedoMirar: 'No puedo mirar {que}',
+  unaVigilancia: 'una de tus vigilancias',
+  noResponde: 'no responde desde {cuando}',
+  cuandoPueda: 'Te digo cuando pueda otra vez.',
+  puedoMirar: 'Ya puedo mirar otra vez {que}',
+  noPodiaDesde: 'No podía desde {cuando}. Si en ese rato hubo algo, te lo cuento.',
 }

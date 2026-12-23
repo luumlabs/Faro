@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
 import type { App } from '../app.ts'
-import { isHers, newsTaken, nextRun, WATCH_SEEN, type Task, type TaskNews, type WatchState } from './basics.ts'
-import { health } from './health.ts'
+import { isHers, newsTaken, nextRun, WATCH_MINUTES, WATCH_SEEN, type Task, type TaskNews, type WatchState } from './basics.ts'
 import { fireCalendarAlarms } from './calendar-alarms.ts'
 import { enforceMandate } from './proactivity.ts'
+import { forgetSource, looked as noteLook, sources } from './sources.ts'
 import { isWakeBrief } from './vigia.ts'
 import type { RoutineResume } from '../agents/runtime.ts'
 import { shellLook } from '../tools/mac.ts'
+import { say } from '../i18n/index.ts'
 import { log } from '../util.ts'
 
 /*
@@ -38,8 +39,9 @@ import { log } from '../util.ts'
  *   - It obeys what the terminal obeys, at every look: the agent has the terminal, she has not switched it off,
  *     no rule of hers forbids it, and this server is the one that drives her Mac.
  *   - It wakes the agent a limited number of times a day; and one that brings something new at every look (a line
- *     that changes by itself: an hour, «hace 5 min») stops waking it and says so on the health board.
- *   - A look that keeps failing is said there too, once, without what the command printed.
+ *     that changes by itself: an hour, «hace 5 min») stops waking it: to her, it cannot look.
+ *   - How each look went is in its record (services/sources.ts), and one that cannot look is said to her once
+ *     (services/notices.ts tellBlind), without what the command printed. It looks again sooner until it can.
  *   - What it brings is content from outside: stored as that, never as her words (shared/her-words.ts), and its
  *     run is treated as one that read some (agents/runtime.ts runTask).
  */
@@ -51,8 +53,6 @@ export const WATCH_LINES = 400
 export const WATCH_FIRES_A_DAY = 24
 /** Something new at this many looks in a row is a look that changes by itself, not news. */
 export const WATCH_STREAK = 6
-/** After this many failed looks in a row she is told. */
-const FAILS_TO_SAY = 3
 /** The longest a run that keeps failing waits to be tried again with the same news. */
 const RETRY_MAX_MS = 6 * 3_600_000
 
@@ -80,13 +80,13 @@ export function freshLines(state: WatchState | null, lines: string[]): { fresh: 
  * gate's rules), asked again at every look, since she can switch the terminal off after a watch was set.
  */
 export function watchRefused(app: App, task: Pick<Task, 'agentId' | 'cap'>): string | undefined {
-  if (app.realMac === false) return 'este servidor no maneja la Mac'
+  if (app.realMac === false) return say('agenda.sinMac')
   const agent = app.agents.list().find((a) => a.id === task.agentId)
-  if (!agent) return 'su agente ya no está'
-  if (app.db.setting<string[]>('capabilities.disabled', []).includes('shell')) return 'la terminal está apagada en Ajustes'
-  if (!agent.tools.includes('shell') || (task.cap && !task.cap.includes('shell'))) return `${agent.name} no tiene la terminal`
+  if (!agent) return say('agenda.sinAgente')
+  if (app.db.setting<string[]>('capabilities.disabled', []).includes('shell')) return say('agenda.terminalApagada')
+  if (!agent.tools.includes('shell') || (task.cap && !task.cap.includes('shell'))) return say('agenda.sinTerminal', { agent: agent.name })
   const verdict = app.policy.evaluate(agent.id, { tool: 'shell_run', category: 'shell', tier: 2, title: 'watch', details: {} }, false)
-  return verdict.effect === 'deny' ? 'una regla tuya no deja usar la terminal' : undefined
+  return verdict.effect === 'deny' ? say('agenda.reglaTerminal') : undefined
 }
 
 /** Her local date, as the day a watch counts its wakes in. */
@@ -106,12 +106,11 @@ export const looker = { look: shellLook }
 
 /** The one beat of everything written down as a task: what is due runs, or looks. */
 export function agendaTick(app: App) {
-  const board = health(app.db)
-  // A watch that is gone, or switched off, is no longer a trouble.
-  for (const part of board.ids()) {
-    if (!part.startsWith('watch:')) continue
-    const task = app.tasks.find(part.slice(6))
-    if (!task?.enabled || task.schedule.type !== 'watch') board.forget(part)
+  // A watch that is gone, or switched off, looks at nothing.
+  for (const { id } of sources(app.db)) {
+    if (!id.startsWith('watch:')) continue
+    const task = app.tasks.find(id.slice(6))
+    if (!task?.enabled || task.schedule.type !== 'watch') forgetSource(app.db, id)
   }
   if (app.runtime.isPaused()) return
   // A routine «Pausar Faro» cut after it had acted goes on where it was, never started over as due below.
@@ -170,9 +169,7 @@ export function agendaTick(app: App) {
 export async function lookOnce(app: App, task: Task): Promise<'refused' | 'failed' | 'nothing' | 'woke' | 'waits' | 'noisy'> {
   if (!task.enabled || task.schedule.type !== 'watch') return 'nothing'
   const command = task.schedule.command
-  const part = `watch:${task.id}`
-  const label = { key: 'health.partWatch', params: { title: task.title } } as const
-  const trouble = (error: string) => health(app.db).degraded(part, { label, detail: { key: 'health.watchFails', params: { error } }, fix: { key: 'health.watchFix' } })
+  const id = `watch:${task.id}`
   const refused = watchRefused(app, task)
   let r: Awaited<ReturnType<typeof shellLook>>
   if (refused) r = { ok: false, error: refused }
@@ -185,7 +182,8 @@ export async function lookOnce(app: App, task: Task): Promise<'refused' | 'faile
   }
   const lines = r.ok ? linesOf(r.out) : []
   // More than it can compare: said as a look that fails, never compared in part (what is new could be in the rest).
-  if (r.ok && lines.length > WATCH_SEEN) r = { ok: false, error: `imprime ${lines.length} líneas y una vigilancia compara ${WATCH_SEEN} como mucho: hay que acotar su comando` }
+  const tooLong = lines.length > WATCH_SEEN
+  if (tooLong) r = { ok: false, error: say('agenda.demasiadasLineas', { lines: lines.length, max: WATCH_SEEN }) }
   // Removed, switched off or changed while it looked: nothing of this look is kept.
   const now = app.tasks.find(task.id)
   if (!now?.enabled || now.schedule.type !== 'watch' || now.schedule.command !== task.schedule.command || now.watch?.once?.key !== task.watch?.once?.key) return 'nothing'
@@ -199,11 +197,11 @@ export async function lookOnce(app: App, task: Task): Promise<'refused' | 'faile
   const once = state.once
   const looked = (record: WatchState) => app.tasks.looked(task.id, state.once ? { ...record, once: state.once } : record, next)
   if (!r.ok) {
-    const failures = (state.failures ?? 0) + 1
     // Only Faro's own words for why (never what the command printed: that is content from outside).
-    const error = r.error.slice(0, 160)
-    looked({ ...state, failures, error })
-    if (refused || failures >= FAILS_TO_SAY) trouble(error)
+    const { blind } = noteLook(app.db, id, { ok: false, why: r.error, ...(refused || tooLong ? { sure: true } : {}) })
+    // Again in ten minutes, and later each time, never later than its own interval.
+    const soon = Date.now() + WATCH_MINUTES.usual * 60_000 * 2 ** (blind!.looks - 1)
+    app.tasks.looked(task.id, state, new Date(Math.min(next.getTime(), soon)))
     return refused ? 'refused' : 'failed'
   }
   // A run whose earlier rounds acted and that could not end goes on in its conversation (`goOn`), never from the
@@ -216,6 +214,18 @@ export async function lookOnce(app: App, task: Task): Promise<'refused' | 'faile
   // An earlier wake whose run did not end (it failed, or Faro quit before it ran): what that run owes, and how
   // many tries it had. Kept while its retry is still in the air, even through a look that prints nothing for once.
   const owed = new Set(state.pending ?? [])
+  // Something new at every look is not news: it is a look that changes by itself. It stops waking the agent (what
+  // it shows now counts as seen) until a look brings nothing new, and she is told. While a run is owed, what comes
+  // is not that: the looks are not empty because the news was never taken (its model was down), and every new
+  // mail meanwhile is one more for that same run. Only a quiet look (!fresh.length) resets streak to 0 so broken
+  // slow watches (>=4h) that change on every look across midnight are still detected as noisy.
+  const streak = !fresh.length ? 0 : owed.size ? (state.streak ?? 0) : (state.streak ?? 0) + 1
+  const noisy = !owed.size && streak > WATCH_STREAK
+  noteLook(app.db, id, noisy ? { ok: false, why: say('agenda.cambiaSola'), sure: true } : { ok: true })
+  if (noisy) {
+    looked({ seen, day, fired, streak })
+    return 'noisy'
+  }
   const goOn = owed.size ? state.goOn : undefined
   const owing = { pending: state.pending, tries: state.tries, retryAt: state.retryAt, ...(goOn ? { goOn } : {}) }
   const waiting = !!state.retryAt && Date.parse(state.retryAt) > Date.now()
@@ -229,36 +239,22 @@ export async function lookOnce(app: App, task: Task): Promise<'refused' | 'faile
   }
   if (!fresh.length) {
     const live = !!state.retryAt && Date.parse(state.retryAt) > Date.now() - RETRY_MAX_MS
-    health(app.db).ok(part, label)
     // Going on is owed until it ends, even once its look no longer prints what it was about: at its retry, it goes on.
     if (goOn) {
-      if (!waiting && !held()) return goesOn([], { seen, day, fired, streak: 0 })
-      looked({ seen, day, fired, streak: 0, ...owing })
+      if (!waiting && !held()) return goesOn([], { seen, day, fired, streak })
+      looked({ seen, day, fired, streak, ...owing })
       return 'waits'
     }
-    looked({ seen, day, fired, streak: 0, ...(live ? owing : {}) })
+    looked({ seen, day, fired, streak, ...(live ? owing : {}) })
     return 'nothing'
   }
   const keys = fresh.map(keyOf)
   // Only what it already owes: the same news again, which waits its turn to be tried again if its run failed.
   const again = owed.size > 0 && keys.every((k) => owed.has(k))
   if (again && waiting) {
-    health(app.db).ok(part, label)
     looked({ seen: state.seen, day, fired, streak: state.streak, ...owing })
     return 'waits'
   }
-  // Something new at every look is not news: it is a look that changes by itself. It stops waking the agent (what
-  // it shows now counts as seen) until a look brings nothing new, and she is told. While a run is owed, what comes
-  // is not that: the looks are not empty because the news was never taken (its model was down), and every new
-  // mail meanwhile is one more for that same run. Only a quiet look (!fresh.length) resets streak to 0 so broken
-  // slow watches (>=4h) that change on every look across midnight are still detected as noisy.
-  const streak = owed.size ? (state.streak ?? 0) : (state.streak ?? 0) + 1
-  if (!owed.size && streak > WATCH_STREAK) {
-    trouble('lo que mira cambia solo en cada mirada')
-    looked({ seen, day, fired, streak })
-    return 'noisy'
-  }
-  health(app.db).ok(part, label)
   // Over today's wakes, or over what Faro may spend by itself today: what is new stays unseen, and is news again at
   // a look when it can wake. The same news again is not another wake.
   if ((!again && fired >= WATCH_FIRES_A_DAY) || held()) {

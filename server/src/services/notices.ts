@@ -4,15 +4,18 @@ import type { App } from '../app.ts'
 import type { Principal } from '../api/auth.ts'
 import type { Approval } from '../gate/approvals.ts'
 import { bus, type FaroEvent } from '../bus.ts'
-import { lockScreenText, nextRun, type Notification, type Task } from './basics.ts'
+import { isHers, lockScreenText, nextRun, type Notification, type Task } from './basics.ts'
 import { alarmDelivered, calendarAlarms } from './calendar-alarms.ts'
 import { signInEpoch } from './mcp.ts'
 import { handoffThread } from './handoff.ts'
 import { tailnetEnds } from './health.ts'
 import { pushService, noticeLevel, approvalLevel } from './push.ts'
+import { isUp } from './rhythm.ts'
+import { sleepClock } from './sleep.ts'
+import { MISSES, sources, toldBack, toldBlind, type Source } from './sources.ts'
 import { Briefs, localDate } from './today.ts'
-import { log, now } from '../util.ts'
-import { say } from '../i18n/index.ts'
+import { log, momentWords, now } from '../util.ts'
+import { language, say } from '../i18n/index.ts'
 import { detectSecret } from '../memory/memory.ts'
 import { sensitiveCategory } from '../memory/sensitive.ts'
 import { herCodeIn } from '../tools/her-codes.ts'
@@ -33,6 +36,7 @@ const TXT = {
  *     work that stopped half-way and waits for a word of hers;
  *   - a connection that needs them to sign in again;
  *   - the last day of the base in the private network: from then on her phone cannot reach it;
+ *   - what Faro looks at for her and cannot see, and when it sees again;
  *   - what the iPhone schedules as local notifications for times known in advance (the morning brief, a
  *     reminder), so they arrive with the app closed, since Faro has no push relay;
  *   - which device allows notices (each app reports its own permission), and the test notice.
@@ -133,9 +137,9 @@ export function firstSentence(text: string, max = 120): string {
  */
 const fitForNotice = (sentence: string) => !detectSecret(sentence) && !herCodeIn(sentence) && !sensitiveCategory(sentence)
 
-/** A task's title as a notice may show it: nothing secret or delicate, no address or phone number, nothing she had forgotten. */
-function visibleTaskTitle(app: App, title: string, createdAt: string): boolean {
-  if (!tellable(title) || /[^\s@]+@[^\s@]+\.[^\s@]+|\+?\d[\d ().-]{6,}\d/.test(title)) return false
+/** Whether a notice may show a task's title: nothing secret or delicate or of her bank, no address or phone number, nothing she had forgotten. */
+function visibleTaskTitle(app: App, { title, createdAt, bank }: Task): boolean {
+  if (bank || !tellable(title) || !fitForNotice(title) || /[^\s@]+@[^\s@]+\.[^\s@]+|\+?\d[\d ().-]{6,}\d/.test(title)) return false
   return !app.memory.tombstoned(title, { saidAt: createdAt })
 }
 
@@ -194,8 +198,7 @@ function answerReady(app: App, conversationId: string, agentId: string, since: n
   let title = say('notices.nameTermino', { name: agent.name })
   let privateTask = false
   if (task) {
-    privateTask = !!(conversation.incognito || bankCarried(app.db, conversationId) || conversation.tainted || task.bank || task.tainted ||
-      !visibleTaskTitle(app, task.title, task.createdAt) || !fitForNotice(task.title))
+    privateTask = !!(conversation.incognito || bankCarried(app.db, conversationId) || conversation.tainted || task.tainted || !visibleTaskTitle(app, task))
     title = privateTask ? say('notices.tareaTerminada') : say('notices.terminoTarea', { title: task.title })
   }
   const answer = conversation.incognito || privateTask ? undefined : [...app.conversations.messages(conversationId, { limit: 40 })].reverse().find((m) => m.role === 'assistant' && m.source === 'agent' && m.content.trim() && Date.parse(m.createdAt) >= since)
@@ -258,6 +261,68 @@ function networkEnds(app: App, keyEnds: unknown) {
     idempotencyKey: `tailnet-key:${keyEnds}:${ends.left <= 2 ? 'last' : 'near'}`,
   })
 }
+
+/** A source that does not answer is a trouble after so long awake: one that is down for a while is no news. */
+const BLIND_MS = 3 * 3_600_000
+/** One that comes and goes is told once a day at most. */
+const BLIND_AGAIN_MS = 24 * 3_600_000
+
+/**
+ * What Faro looks at for her and cannot see (services/sources.ts), said once each time it happens: at once when the
+ * cause is known, otherwise once it lasts; all that is blind together in one notice, while she is up. When it sees
+ * again that is said too, without a sound, in the place of the other.
+ */
+export function tellBlind(app: App, at = new Date()): void {
+  const all = sources(app.db)
+  const back = all.filter((s) => s.back)
+  if (back.length) {
+    const n = app.notifications.send({
+      agentId: null,
+      urgency: 'low',
+      nivel: 'resumen',
+      title: say('notices.puedoMirar', { que: listed(back.map((s) => sourceName(app, s))) }),
+      body: say('notices.noPodiaDesde', { cuando: momentWords(new Date(back.map((s) => s.back!.since).sort()[0]!), at) }),
+    })
+    const standing = new Set(all.map((s) => s.blind?.notice))
+    app.notifications.replace([...new Set(back.map((s) => s.back!.notice))].filter((x) => !standing.has(x)), n.id)
+    toldBack(app.db, back.map((s) => s.id))
+  }
+  if (!isUp(app.db, at)) return
+  const blind = all.filter((s) => s.blind && !s.blind.notice && lasts(s, at) && forHer(app, s))
+  if (!blind.length) return
+  const several = blind.length > 1
+  const lines = blind.map((s) => {
+    const cause = s.blind!.sure ? s.blind!.why : say('notices.noResponde', { cuando: momentWords(new Date(s.blind!.since), at) })
+    const line = several ? `${sourceName(app, s)}: ${cause}` : cause
+    return `${line.charAt(0).toLocaleUpperCase(language().locale)}${line.slice(1)}.`
+  })
+  const n = app.notifications.send({
+    agentId: null,
+    free: true,
+    title: say('notices.noPuedoMirar', { que: listed(blind.map((s) => sourceName(app, s))) }),
+    body: [...lines, say('notices.cuandoPueda')].join(several ? '\n' : ' '),
+    tainted: blind.some((s) => watchOf(app, s)?.tainted),
+    idempotencyKey: `blind:${blind.map((s) => `${s.id}:${s.blind!.since}`).join()}`,
+  })
+  toldBlind(app.db, blind.map((s) => s.id), n.id, at)
+}
+
+function lasts(s: Source, at: Date): boolean {
+  if (s.toldAt && at.getTime() - Date.parse(s.toldAt) < BLIND_AGAIN_MS) return false
+  return !!s.blind!.sure || (s.blind!.looks >= MISSES && sleepClock.awakeBetween(Date.parse(s.blind!.since), at.getTime()) >= BLIND_MS)
+}
+
+const watchOf = (app: App, s: Source) => app.tasks.find(s.id.replace(/^watch:/, ''))
+
+/** Whether she counts on it: a watch she asked for. What Faro set for itself is in its health board. */
+const forHer = (app: App, s: Source) => isHers(watchOf(app, s))
+
+function sourceName(app: App, s: Source): string {
+  const task = watchOf(app, s)
+  return task && !task.incognito && visibleTaskTitle(app, task) ? `«${task.title}»` : say('notices.unaVigilancia')
+}
+
+const listed = (parts: string[]) => new Intl.ListFormat(language().lang, { style: 'long', type: 'conjunction' }).format(parts)
 
 /** What a device that comes back catches up on, and the number on its icon. */
 export function noticeSummary(app: App, desktop = true): { unseen: Notification[]; approvals: Approval[]; badge: number } {
