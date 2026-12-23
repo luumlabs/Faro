@@ -6,7 +6,7 @@ import { mobileOS, savedPairing, storedDeviceToken, tokenHash } from '../platfor
 import { api, getState, hasClient } from '../store.ts'
 import { localNotifications as local } from './local.ts'
 import type { NoticeHealth } from '../../ajustes/logic.ts'
-import { askAsNotified, iosAskActions, lockScreenStale, lockText, numericId, readTarget, type LockScreenMark, type NoticeAsk, type Tap } from './rules.ts'
+import { askAsNotified, iosAskActions, lockScreenStale, numericId, readTarget, type LockScreenMark, type NoticeAsk, type Tap } from './rules.ts'
 
 /*
  * Mobile local notifications and actions. Apple-only features (badge, background refresh and APNs) use the
@@ -216,11 +216,6 @@ interface Upcoming {
   target: unknown
 }
 
-const dayOf = (at: string | Date) => {
-  const d = new Date(at)
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
-}
-
 let syncing: Promise<void> | undefined
 let syncRequested = false
 
@@ -244,11 +239,12 @@ async function reconcileSchedule() {
     const previous = byId.get(id)
     const old = previous?.extra?.faro
     if (previous && !old?.scheduled) continue
-    const title = lockText(u.title, lockSafe, 120) || 'Faro'
-    const body = lockText(u.body, lockSafe, 140)
-    const faro = { target: u.target, scheduled: u.kind, at: u.at, day: dayOf(u.at) }
+    // Word for word as the base sends them, already fit for a lock screen: the iPhone's own refresh writes the same
+    // ones (FaroNotices.swift), and neither replaces the other's.
+    const { title, body } = u
+    const faro = { target: u.target, scheduled: u.kind, at: u.at }
     if (previous && previous.title === title && previous.body === body && old.scheduled === faro.scheduled &&
-        old.at === faro.at && old.day === faro.day && JSON.stringify(readTarget(old.target)) === JSON.stringify(readTarget(faro.target))) continue
+        old.at === faro.at && JSON.stringify(readTarget(old.target)) === JSON.stringify(readTarget(faro.target))) continue
     changed.push({ id, title, body, schedule: { at: new Date(u.at) }, extra: { faro }, threadIdentifier: 'faro', sound: 'default' })
   }
   if (!changed.length || !hasClient() || api() !== client) return
@@ -280,8 +276,8 @@ export async function dropScheduledBrief() {
   const { clientEpoch } = getState()
   try {
     const { ln } = await local()
-    const today = dayOf(new Date())
-    const standIn = (n: { extra?: any }) => n.extra?.faro?.scheduled === 'brief' && n.extra.faro.day === today
+    const today = new Date().toDateString()
+    const standIn = (n: { extra?: any }) => n.extra?.faro?.scheduled === 'brief' && new Date(n.extra.faro.at).toDateString() === today
     const pending = (await ln.getPending()).notifications.filter(standIn)
     if (getState().clientEpoch !== clientEpoch) return
     if (pending.length) await ln.cancel({ notifications: pending.map((p) => ({ id: p.id })) })

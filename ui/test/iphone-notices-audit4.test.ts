@@ -141,6 +141,33 @@ test('what the page hands to iOS is shown even while iOS counts Faro as in front
   assert.equal('foreground' in scheduled[1], false)
 })
 
+test('the page and the iPhone’s own refresh keep the same stand-in, and only today’s brief takes today’s away', async () => {
+  const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString()
+  // (Late at night there may be no later instant today: the stand-in is asked for by the day it is for.)
+  const today = new Date(Math.min(Date.now() + 60_000, new Date().setHours(23, 59, 59, 999))).toISOString()
+  const pending = new Map<number, any>()
+  const ln = {
+    schedule: async ({ notifications }: any) => { for (const n of notifications) pending.set(n.id, n) },
+    getPending: async () => ({ notifications: [...pending.values()] }),
+    cancel: async ({ notifications }: any) => { for (const n of notifications) pending.delete(n.id) },
+    getDeliveredNotifications: async () => ({ notifications: [] }),
+  }
+  const upcoming = [
+    { key: 'a', kind: 'brief', at: today, title: 'Tu día está listo', body: 'Ábrelo', target: { kind: 'today' } },
+    { key: 'b', kind: 'brief', at: at(1), title: 'Tu día está listo', body: 'Ábrelo', target: { kind: 'today' } },
+    { key: 'c', kind: 'reminder', at: at(2), title: 'Mira las entradas en teatro.example a las 1930', body: 'Un recordatorio', target: null },
+  ]
+  const client = { get: async () => ({ upcoming }) }
+  const { phone } = fixture('ios', { api: () => client, local: async () => ({ ln }), lockSafe: () => '…' })
+  await phone.syncSchedule()
+  const kept = pending.get(rules.numericId('sched:c'))
+  assert.deepEqual([kept.title, kept.body], [upcoming[2]!.title, upcoming[2]!.body], 'the words of the base, which the refresh writes too')
+  const native = /let metadata: \[String: Any\] = \[(.+)\]/.exec(readFileSync(new URL('../../mobile/ios/App/App/FaroNotices.swift', import.meta.url), 'utf8'))![1]!
+  assert.deepEqual([...native.matchAll(/"(\w+)":/g)].map((m) => m[1]).sort(), Object.keys(kept.extra.faro).sort())
+  await phone.dropScheduledBrief()
+  assert.deepEqual([...pending.keys()], [rules.numericId('sched:b'), rules.numericId('sched:c')])
+})
+
 test('unpairing while Apple registers push does not revive the old background connection', async () => {
   const f = fixture()
   let finish!: (r: { token: string }) => void

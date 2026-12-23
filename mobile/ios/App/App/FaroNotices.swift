@@ -217,9 +217,11 @@ enum FaroLockScreen {
         return posted
     }
 
-    private static func day(_ d: Date) -> String {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
-        return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+    /// An instant as the base writes it.
+    private static func instant(_ text: String) -> Date? {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return iso.date(from: text)
     }
 
     private static func scheduled(_ r: UNNotificationRequest) -> [String: Any]? {
@@ -229,8 +231,10 @@ enum FaroLockScreen {
 
     static func dropTodaysStandIn(_ config: FaroNoticeConfig) async {
         let center = UNUserNotificationCenter.current()
-        let today = day(Date())
-        let pending = await center.pendingNotificationRequests().filter { r in scheduled(r).map { $0["scheduled"] as? String == "brief" && $0["day"] as? String == today } == true }
+        let pending = await center.pendingNotificationRequests().filter { r in
+            guard let faro = scheduled(r), faro["scheduled"] as? String == "brief" else { return false }
+            return (faro["at"] as? String).flatMap(instant).map(Calendar.current.isDateInToday) == true
+        }
         guard config.isCurrent, !Task.isCancelled else { return }
         center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier))
     }
@@ -238,11 +242,9 @@ enum FaroLockScreen {
     /// Keeps the phone's own schedule equal to the Mac's list (the web view's syncSchedule, natively).
     static func schedule(_ upcoming: [FetchAnswer.Upcoming], config: FaroNoticeConfig? = nil) async {
         let center = UNUserNotificationCenter.current()
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         var want: [String: (FetchAnswer.Upcoming, Date)] = [:]
         for u in upcoming {
-            guard let at = iso.date(from: u.at), at > Date() else { continue }
+            guard let at = instant(u.at), at > Date() else { continue }
             want[String(FaroNotice.numericId("sched:\(u.key)"))] = (u, at)
         }
         let pending = await center.pendingNotificationRequests()
@@ -253,7 +255,7 @@ enum FaroLockScreen {
         for (id, (u, at)) in want {
             guard config?.isCurrent != false, !Task.isCancelled else { return }
             let target = u.target.mapValues { $0.any }
-            let metadata: [String: Any] = ["target": target, "scheduled": u.kind, "at": u.at, "day": day(at)]
+            let metadata: [String: Any] = ["target": target, "scheduled": u.kind, "at": u.at]
             if let existing = byID[id] {
                 guard let previous = scheduled(existing) else { continue }
                 if existing.content.title == u.title, existing.content.body == u.body,
@@ -669,6 +671,10 @@ public class FaroNoticesPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func status(_ call: CAPPluginCall) {
+        Task { await answerStatus(call) }
+    }
+
+    private func answerStatus(_ call: CAPPluginCall) async {
         let config = FaroNoticeConfig.load()
         let stats = FaroBackgroundStats.load()
         let iso = ISO8601DateFormatter()
@@ -679,7 +685,8 @@ public class FaroNoticesPlugin: CAPPlugin, CAPBridgedPlugin {
         if let v = stats.lastPosted { background["lastPosted"] = v }
         if let v = stats.lastError { background["lastError"] = v }
         let refresh: String
-        switch UIApplication.shared.backgroundRefreshStatus {
+        // UIKit is only asked on the main thread, and a plugin's call comes on Capacitor's own.
+        switch await MainActor.run(body: { UIApplication.shared.backgroundRefreshStatus }) {
         case .available: refresh = "available"
         case .denied: refresh = "denied"
         case .restricted: refresh = "restricted"
