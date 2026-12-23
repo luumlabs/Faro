@@ -624,7 +624,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // The panel of the Mac app over whatever she has in front (services/companion-live.ts). Only the app itself asks for
   // these, never a page or a phone (handle, below).
   const panel = { desktopOnly: true }
-  on('POST', '/api/companion/open', () => openPanel(app), panel)
+  on('POST', '/api/companion/open', ({ body }) => openPanel(app, body), panel)
   on('POST', '/api/companion/listen', ({ body }) => listenPanel(app, body), panel)
   on('POST', '/api/companion/say', ({ body }) => sayPanel(app, body), panel)
   on('POST', '/api/companion/stop', () => stopPanel(app), panel)

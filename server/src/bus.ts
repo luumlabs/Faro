@@ -38,6 +38,8 @@ export interface FaroEvent {
     | 'browser.input-rejected'
     | 'computer.control'
     | 'computer.frame'
+    /** Where the panel's light is on this Mac's screen, or that it went out (services/companion-live.ts). */
+    | 'companion.light'
     | 'browser.frame'
     | 'browser.control'
     | 'browser.focus'

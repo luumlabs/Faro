@@ -142,13 +142,14 @@ export function attachSockets(server: Server, app: App, auth: Auth, opts: { auth
     const stream = event.type === 'browser.stream'
     const inputRejected = event.type === 'browser.input-rejected'
     const computer = event.type === 'computer.frame'
+    const light = event.type === 'companion.light'
     const payload = JSON.stringify(noticeEvent(app, event))
     // The address to sign in a connector (its OAuth link with the one-time `state`, Proton's login link) is for the
     // Mac: the HTTP API withholds it from phones, and so does this socket.
     const signIn = event.type === ('mcp.auth' as FaroEvent['type']) || (event.type === ('proton.setup' as FaroEvent['type']) && 'url' in event)
     const forDevices = signIn ? JSON.stringify({ ...event, url: undefined }) : payload
     for (const [socket, c] of clients) {
-      if (socket.readyState !== 1) continue
+      if (socket.readyState !== 1 || (light && c.who.kind !== 'desktop')) continue
       if (socket.bufferedAmount > MAX_CLIENT_BACKLOG) {
         clients.delete(socket)
         socket.terminate()

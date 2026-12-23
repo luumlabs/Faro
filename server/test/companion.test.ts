@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { EngineError } from '../src/tools/computer.ts'
 import { call, click, panelFixture, pending, read, reply, textEdit, type Window } from './support/panel.ts'
 import { until } from './support/wait.ts'
 const { listed } = await import('../src/agents/sheet.ts')
@@ -139,6 +140,10 @@ test('her hands on the window hold the step, elsewhere they do not, and it goes 
   assert.equal(f.mac.did('act').length, 0, 'still hers')
   await f.panel.done()
   assert.equal(f.mac.did('act').length, 1)
+  // The light that had gone meanwhile shows the way again before it presses.
+  const lights = f.mac.did('companion', 'mark')
+  assert.equal(lights.length, 2)
+  assert.ok(f.mac.did('act')[0]!.at - lights[1]!.at >= 250)
   await f.panel.say('Otro')
   const at = performance.now()
   f.mac.says({ touch: true, pid: 21, windowId: 8 })
@@ -149,13 +154,33 @@ test('her hands on the window hold the step, elsewhere they do not, and it goes 
 
 test('the light goes to a control before it is pressed', async (t) => {
   const f = await panelFixture(t)
+  const [mac, phone] = [await f.connect(), await f.connect(f.phone)]
   await f.panel.open()
+  // The helper finds the lighthouse by the panel's own window, and knows whose steps are the panel's.
+  assert.deepEqual({ ...f.mac.did('companion', 'watch')[0]!.args }, { op: 'watch', conversationId: f.panel.id, window: 77, x: 198, y: 30 })
   f.script.push(reply(click(13)), reply('Exportado.'))
   await f.panel.say('Expórtalo')
   await f.panel.done()
   const mark = f.mac.did('companion', 'mark')[0]!
   assert.deepEqual({ ...mark.args }, { op: 'mark', why: 'press', pid: 9, windowId: 6, element: 13 })
   assert.ok(f.mac.did('act')[0]!.at - mark.at >= 250)
+  // Where it is on this Mac's screen is for this Mac.
+  const lights = mac.filter((e) => e.type === 'companion.light' && e.at)
+  assert.deepEqual(lights.map((e) => [e.at, e.passing]), [[{ x: 400, y: 300, w: 90, h: 24 }, true]])
+  assert.ok(phone.some((e) => e.sessionKey === f.panel.id || e.conversationId === f.panel.id), 'her phone does see the chat')
+  assert.ok(!phone.some((e) => e.type === 'companion.light'))
+})
+
+test('a window it may not read is said at once, not looked for again', async (t) => {
+  const f = await panelFixture(t)
+  f.mac.before = (cmd) => {
+    if (cmd === 'state') throw new EngineError('refusing to read Contraseñas: it is protected', 'denied')
+  }
+  await f.panel.open()
+  await f.panel.say('¿Qué es esto?')
+  await f.panel.done()
+  assert.match(read(f.requests[0]!), /No pudiste leer la ventana que tiene delante\. /)
+  assert.equal(f.requests.length, 1)
 })
 
 test('a guide goes on when she presses what it showed her, or when it went away', async (t) => {
@@ -426,6 +451,12 @@ test('its eyes: the picture of now goes beside the request, close up too, and is
   assert.ok(!f.panel.kept().includes(jpeg))
   assert.ok(!JSON.stringify(f.app.db.all('SELECT * FROM messages')).includes('Su pantalla ahora mismo'))
   assert.ok(!JSON.stringify(phone).includes(jpeg))
+  // With only private windows there is no picture, and Faro can say why.
+  assert.deepEqual(await f.frame({ token, hidden: true }), { ok: true })
+  await f.panel.say('¿Y ahora qué ves?')
+  await f.panel.done()
+  assert.ok(!f.requests.at(-1)!.messages.some((m) => m.images))
+  assert.match(f.requests.at(-1)!.messages.at(-1)!.content, /solo hay ventanas privadas/)
   // Closing them, or the panel, leaves nothing for what she says next.
   await f.frame({ token })
   await f.panel.say('¿Y ahora?')

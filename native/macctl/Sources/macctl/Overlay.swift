@@ -204,7 +204,8 @@ enum Overlay {
     static func record(_ point: CGPoint?, pid: pid_t, window: CGWindowID?, conversation: String?) -> Int {
         actionSequence += 1
         actionPoint = point.map { ($0, pid, window, conversation, Date(), false, actionSequence) }
-        pointAt(point)
+        // Beside her, the light is there already.
+        pointAt(Light.beside(conversation) ? nil : point)
         return actionSequence
     }
 
@@ -215,6 +216,7 @@ enum Overlay {
               !Flags.shared.abortRequested, !Session.personHasControl, !Guard.locked else { return }
         actionSequence += 1
         actionPoint = (target.point, target.pid, target.window, target.conversation, Date(), true, actionSequence)
+        if Light.beside(target.conversation) { return Light.presses() }
         pointAt(target.point, pressed: true)
     }
 
@@ -232,6 +234,7 @@ enum Overlay {
     /// Click-through cursor window id recorded thread-safely so occlusion checks never blame Faro's own pointer.
     private nonisolated static let cursorLock = NSLock()
     private nonisolated(unsafe) static var cursorWindowNumber: UInt32?
+    private nonisolated(unsafe) static var lightWindowNumber: UInt32?
     static var handoffPanel: OverlayPanel?
     static var onHandback: (() -> Void)?
     /// Which fade of the pill is the current one (see PillFade).
@@ -269,6 +272,8 @@ enum Overlay {
     }
 
     static func show(agent: String?, app: String?, near: CGRect?) {
+        // The panel she has open says it, and stops it.
+        if Light.beside(Act.conversation) { return }
         if pill == nil { buildPill() }
         guard let pill, let scr = screen(near: near) else { return }
         let who = agent.map { "\($0) · " } ?? ""
@@ -381,10 +386,17 @@ enum Overlay {
         cursorLock.unlock()
     }
 
-    nonisolated static func ownCursorWindowId() -> UInt32? {
+    /// The panel of the light (Light.swift), which nothing can be clicked through to either.
+    nonisolated static func lightShown(on window: Int?) {
+        cursorLock.lock()
+        lightWindowNumber = window.flatMap { $0 > 0 ? UInt32($0) : nil }
+        cursorLock.unlock()
+    }
+
+    nonisolated static func ownWindowIds() -> Set<UInt32> {
         cursorLock.lock()
         defer { cursorLock.unlock() }
-        return cursorWindowNumber
+        return Set([cursorWindowNumber, lightWindowNumber].compactMap { $0 })
     }
 
     // MARK: «Tomar el control»

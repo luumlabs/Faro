@@ -8,7 +8,7 @@ import MacCtlCore
  *   in   {"id": "r1", "cmd": "state" | "act" | "open" | "apps" | "session" | "handoff" | "cancel" | "ping" | <any CLI
  *         command>, "args": {...}}
  *   out  {"id": "r1", "ok": true, "result": {...}}  or  {"id": "r1", "ok": false, "error": "...", "code": "..."}
- *   out  {"event": "cancelled" | "locked" | "unlocked" | "handback" | "hers", ...}   (unsolicited)
+ *   out  {"event": "cancelled" | "locked" | "unlocked" | "handback" | "hers" | "companion", ...}   (unsolicited)
  *
  * Requests run one at a time on the main thread (AppKit owns the overlay there). `cancel` is handled at once on
  * the reader thread so it can stop an action in progress. The process exits when stdin closes (the server died).
@@ -52,6 +52,11 @@ enum Serve {
             // next step waited for it (Live.observe says where it cannot be, and sends it to the line then).
             if cmd == "live_capture" {
                 DispatchQueue.main.async { MainActor.assumeIsolated { Live.observe(id: id, args: args) } }
+                continue
+            }
+            // The light beside her neither waits for a reading nor makes one wait (Light.swift).
+            if cmd == "companion" {
+                DispatchQueue.main.async { MainActor.assumeIsolated { Light.handle(id: id, Req(args)) } }
                 continue
             }
             // Stopping must not wait behind the action it stops. A run the server stops is named: only that one stops.

@@ -3,13 +3,14 @@ import type { Agent, ToolGroup } from '../agents/agents.ts'
 import { Seen } from '../agents/companion.ts'
 import { createConversation } from '../agents/conversations.ts'
 import { systemPrompt } from '../agents/prompt.ts'
+import { bus } from '../bus.ts'
 import { say } from '../i18n/index.ts'
 import { freezeMemory, memorySection, skillsSection } from '../memory/snapshot.ts'
 import type { ChatMessage, ModelInfo, ReasoningLevel } from '../providers/types.ts'
 import { chatSpecs } from '../tools/chat-specs.ts'
-import { macContextLine, nativeComputerEngine, panelTools, readPanel, type LightAt, type PanelView } from '../tools/computer.ts'
+import { MacToolError, macContextLine, nativeComputerEngine, panelTools, readPanel, type LightAt, type PanelView } from '../tools/computer.ts'
 import { toolsFor } from '../tools/registry.ts'
-import { defineTool, obj, specs, type Tool, type ToolContext, type ToolResult } from '../tools/types.ts'
+import { defineTool, obj, specs, ToolError, type Tool, type ToolContext, type ToolResult } from '../tools/types.ts'
 import { id, log, sleep, UserError } from '../util.ts'
 import { privateAsWritten } from '../../../shared/as-written.ts'
 import { asksToStop, onlyNod } from '../../../shared/companion-words.ts'
@@ -30,6 +31,8 @@ interface Panel {
   /** Its chat is written with her first words: a panel that opened and closed leaves none behind. */
   born: boolean
   groups: Set<ToolGroup>
+  /** Its window as the window server knows it, and where in it its lighthouse is: the light leaves from there. */
+  at: { window?: number; x?: number; y?: number }
   /** The newest of what the panel said, by its number: what arrives late says nothing any more. */
   heard: number
   speaking: number
@@ -82,6 +85,7 @@ function panelOf(app: App): Panel {
   if (panel.born && !app.conversations.find(panel.chat)) {
     panel.chat = id('cnv')
     panel.born = false
+    watch(app, panel)
   }
   return panel
 }
@@ -93,14 +97,16 @@ const mainAgent = (app: App) => {
 }
 
 /** The panel is on screen. What it will need is on its way before she has said a word. */
-export function openPanel(app: App) {
+export function openPanel(app: App, body: Record<string, unknown> = {}) {
   assertScreen(app)
   const agent = mainAgent(app)
   leavePanel(app)
   const before = lastChat.get(app)
   const row = before && app.conversations.find(before)
   const going = !!row && row.agentId === agent.id && (app.runtime.isRunning(row.id) || Date.now() - Date.parse(app.conversations.lastActivity(row.id) ?? '') < SAME_CHAT_MS)
-  const panel: Panel = { chat: going ? row.id : id('cnv'), born: going, groups: new Set(), heard: 0, speaking: 0, adrift: 0, wakes: new Set(), gone: new AbortController() }
+  const lamp = body.lamp as { x?: unknown; y?: unknown } | undefined
+  const at = Number.isInteger(body.window) && Number.isFinite(lamp?.x) && Number.isFinite(lamp?.y) ? { window: body.window as number, x: lamp!.x as number, y: lamp!.y as number } : {}
+  const panel: Panel = { chat: going ? row.id : id('cnv'), born: going, groups: new Set(), at, heard: 0, speaking: 0, adrift: 0, wakes: new Set(), gone: new AbortController() }
   panels.set(app, panel)
   watch(app, panel)
   panel.look = look(app, panel)
@@ -194,6 +200,7 @@ export function stopPanel(app: App) {
 /** The light goes out, and with it the step of a guide it was waiting on. */
 function dim(app: App, panel: Panel) {
   panel.guide = undefined
+  lit()
   if (panel.watched !== undefined) helper(app, { op: 'clear' }).catch(() => undefined)
 }
 
@@ -212,13 +219,19 @@ function watch(app: App, panel: Panel) {
       if (e.touch && Number.isInteger(e.windowId)) {
         open.hands = { window: e.windowId, at: performance.now() }
         wake(open)
-      } else if (typeof e.mark === 'string') void followGuide(app, open, e.mark, e.pressed === true).catch((err) => log.warn('the guide could not go on:', err?.message ?? err))
+      } else if (typeof e.mark === 'string') {
+        lit()
+        void followGuide(app, open, e.mark, e.pressed === true).catch((err) => log.warn('the guide could not go on:', err?.message ?? err))
+      }
     })
   }
-  const asked = helper(app, { op: 'watch' }, 10_000)
+  const asked = helper(app, { op: 'watch', conversationId: panel.chat, ...panel.at }, 10_000)
   panel.watched = engine.generation
   asked.catch(() => undefined)
 }
+
+/** Where the light is, for the panel: it looks that way, and steps aside from what it would cover. Only this Mac hears it. */
+const lit = (at?: { x: number; y: number; w: number; h: number }, passing = false) => bus.publish({ type: 'companion.light', at, passing })
 
 /** She pressed what it showed her, or it is no longer there: the guide goes on from how the window is now. */
 async function followGuide(app: App, panel: Panel, mark: string, pressed: boolean) {
@@ -237,7 +250,12 @@ async function light(app: App, panel: Panel, at: LightAt, why: 'press' | 'show',
   if (panels.get(app) !== panel) return false
   const shown = await helper(app, { op: 'mark', why, ...at })
   if (why === 'show') panel.guide = shown?.mark && guide ? { mark: shown.mark, ...guide } : undefined
-  return typeof shown?.mark === 'string'
+  if (typeof shown?.mark !== 'string') {
+    lit()
+    return false
+  }
+  if (shown.at) lit(shown.at, why === 'press')
+  return true
 }
 
 /**
@@ -254,7 +272,7 @@ export async function settled(app: App, ctx: ToolContext, windowId?: number): Pr
     const hands = windowId !== undefined && panel.hands?.window === windowId ? panel.hands.at + HANDS_MS : 0
     const rest = Math.max(panel.speaking, hands) - now
     if (rest <= 0) return
-    if (now > until) throw new UserError('Tu persona está usando esa ventana. No hice este paso. Si puede esperar, dile que sigues cuando termine; si no, hazlo de otro modo.')
+    if (now > until) throw new ToolError('Tu persona está usando esa ventana. No hice este paso. Si puede esperar, dile que sigues cuando termine; si no, hazlo de otro modo.')
     await new Promise<void>((done) => {
       const end = () => {
         clearTimeout(timer)
@@ -315,6 +333,8 @@ export class Beside {
   private seen = new Seen()
   private view: PanelView = {}
   private all: Tool[] = []
+  /** Why the window in front could not be read, as the model was last told. */
+  private unread?: string
   private app: App
   private panel: Panel
 
@@ -360,7 +380,14 @@ export class Beside {
     if (!this.here) return undefined
     if (!fresh(this.panel)) this.panel.look = look(this.app, this.panel)
     const { read, view } = this.panel.look!
-    const r = await Promise.race([read.catch(() => undefined), sleep(LOOK_WAIT_MS, signal).catch(() => undefined)])
+    const r = await Promise.race([read.catch((e) => (e instanceof MacToolError ? e : undefined)), sleep(LOOK_WAIT_MS, signal).catch(() => undefined)])
+    if (r instanceof MacToolError) {
+      // A private one, or one that does not answer: what it can do about it, without going to look again.
+      if (this.unread === r.message) return undefined
+      this.unread = r.message
+      return `No pudiste leer la ventana que tiene delante. ${r.message}`
+    }
+    this.unread = undefined
     if (!r?.seen) return undefined
     const known = this.view.now
     if (known && view.now && known.windowId === view.now.windowId && known.tree === view.now.tree) return undefined

@@ -74,7 +74,8 @@ struct StepResult {
 @MainActor
 enum Act {
     static let maxSteps = 30
-    private static var cursorConversation: String?
+    /// The chat the steps under way are for.
+    private(set) static var conversation: String?
 
     static func delivered(_ action: String, _ result: Cua.Delivery, element: JSON? = nil) -> StepResult {
         StepResult(action: action, route: result.route, element: element,
@@ -87,7 +88,7 @@ enum Act {
 
     @discardableResult
     static func cursor(_ point: CGPoint?, _ c: Engine.Ctx) -> Int {
-        Overlay.record(point, pid: c.pid, window: point.flatMap { Engine.windowId(c, at: $0) }, conversation: cursorConversation)
+        Overlay.record(point, pid: c.pid, window: point.flatMap { Engine.windowId(c, at: $0) }, conversation: conversation)
     }
 
     /// Runs steps in order on one app, then returns its state (as a diff when that is smaller).
@@ -95,9 +96,9 @@ enum Act {
         // Taken before anything that can take a while (launching the app can take seconds): a «Tomar el control» that
         // arrives during it stops this act too.
         let interruptions = Flags.shared.interruptions
-        let previousConversation = cursorConversation
-        cursorConversation = a.string("conversationId")
-        defer { cursorConversation = previousConversation }
+        let previousConversation = conversation
+        conversation = a.string("conversationId")
+        defer { conversation = previousConversation }
         let session = a.string("session")
         try Session.checkCanAct(session)
         try Guard.requireInteractiveSession()

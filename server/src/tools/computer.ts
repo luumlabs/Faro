@@ -3618,8 +3618,9 @@ export interface PanelOptions {
   light(at: LightAt, why: 'press' | 'show', guide?: { name: string; human?: string }): Promise<boolean>
 }
 
-/** How long the light is on its way before a press: she sees where before it happens. */
+/** How long the light is on its way before a press: she sees where before it happens. And how long it stays for one. */
 const LIGHT_LEAD_MS = 260
+const LIGHT_STAYS_MS = 700
 
 const windowChanged = () => new ToolError('Ese control ya no está como lo leíste, o no lo has leído. No hice nada. Vuelve a leer la ventana con mac_ui.')
 const alike = (a: ParsedAxNode | undefined, b: ParsedAxNode | undefined) =>
@@ -3772,6 +3773,14 @@ export function panelTools(available: Tool[], o: PanelOptions): Tool[] {
       return { content: a.sigue ? 'Señalado. Termina aquí tu respuesta: seguirás cuando lo pulse.' : 'Señalado.' }
     },
   })
+  /** The light sets out for what is about to be pressed: when it did, or nothing where a step has no place (a key, a menu). */
+  const lightOn = ({ read, at, from }: ReturnType<typeof panelTarget>, app: string, ctx: ToolContext) => {
+    const pixel = from ?? (at.element === undefined && at.x !== undefined ? { x: at.x, y: at.y! } : undefined)
+    const spot = at.element !== undefined ? { element: at.element } : pixel && toScreen(ctx, app, pixel.x, pixel.y)
+    if (!spot) return undefined
+    void o.light({ pid: read.pid, windowId: read.windowId, ...spot }, 'press').catch(() => undefined)
+    return performance.now()
+  }
   const tools: Tool[] = [withoutCofreSecrets(ui), point]
   for (const tool of available) {
     if (tool.name === 'mac_open_app') {
@@ -3789,7 +3798,7 @@ export function panelTools(available: Tool[], o: PanelOptions): Tool[] {
       continue
     }
     if (!PANEL_ACTS.has(tool.name)) continue
-    const judged = new WeakMap<object, { target: ReturnType<typeof panelTarget>; lit: number }>()
+    const judged = new WeakMap<object, { target: ReturnType<typeof panelTarget>; lit?: number }>()
     tools.push({
       ...tool,
       ...(tool.name === 'mac_actions' && {
@@ -3801,22 +3810,22 @@ export function panelTools(available: Tool[], o: PanelOptions): Tool[] {
         const target = judged.get(args)?.target ?? panelTarget(tool.name, args, view)
         const here = { ...ctx, onScreen: {} }
         const action = await tool.describe(args, here)
-        if (!judged.has(args)) {
-          const { read, at, from } = target
-          const pixel = from ?? (at.x !== undefined ? { x: at.x, y: at.y! } : undefined)
-          const spot = at.element !== undefined ? { element: at.element } : pixel && toScreen(ctx, args.app, pixel.x, pixel.y)
-          if (spot) void o.light({ pid: read.pid, windowId: read.windowId, ...spot }, 'press')
-          judged.set(args, { target, lit: spot ? performance.now() : 0 })
-        }
+        if (!judged.has(args)) judged.set(args, { target, lit: lightOn(target, args.app, ctx) })
         return action
       },
       async run(args, ctx) {
-        const { target, lit } = judged.get(args) ?? { target: panelTarget(tool.name, args, view), lit: 0 }
+        const judgment = judged.get(args)
+        const target = judgment?.target ?? panelTarget(tool.name, args, view)
         const { read, at, from } = target
         const recheck = async () => {
-          const lead = lit + LIGHT_LEAD_MS - performance.now()
-          if (lead > 0) await sleep(lead, ctx.signal)
-          await o.settled(ctx, read.windowId)
+          let lit = judgment?.lit
+          do {
+            const lead = (lit ?? -Infinity) + LIGHT_LEAD_MS - performance.now()
+            if (lead > 0) await sleep(lead, ctx.signal)
+            await o.settled(ctx, read.windowId)
+            // It waited for her: the light had gone, and shows the way again.
+            lit = lit !== undefined && performance.now() - lit > LIGHT_STAYS_MS ? lightOn(target, args.app, ctx) : undefined
+          } while (lit !== undefined)
           const pixel = from ?? (at.element === undefined && at.x !== undefined ? { x: at.x, y: at.y! } : undefined)
           await stillThere(here, read, pixel ? toScreen(ctx, args.app, pixel.x, pixel.y) : at, tool.name === 'mac_keyboard')
         }

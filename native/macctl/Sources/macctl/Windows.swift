@@ -64,7 +64,7 @@ enum Windows {
 
     /// Owner of the topmost visible window containing the point (front-to-back order), ignoring Faro's click-through cursor.
     static func ownerPID(at p: CGPoint) -> pid_t? {
-        let ignored: Set<UInt32> = Overlay.ownCursorWindowId().map { [$0] } ?? []
+        let ignored = Overlay.ownWindowIds()
         return WindowDiagnostics.ownerPID(at: (Double(p.x), Double(p.y)), windows: snapshots(), ignoredWindowIds: ignored)
     }
 
@@ -99,7 +99,7 @@ enum Windows {
         if winTitle == nil, let wid = targetWindow {
             winTitle = snaps.first { $0.id == wid && $0.pid == targetPid }?.title
         }
-        let ignored: Set<UInt32> = Overlay.ownCursorWindowId().map { [$0] } ?? []
+        let ignored = Overlay.ownWindowIds()
         return WindowDiagnostics.diagnose(
             windows: snaps,
             targetPid: targetPid,

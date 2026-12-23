@@ -86,7 +86,7 @@ export class FakeMac extends MacEngine {
     if (cmd === 'config') return {} as T
     if (cmd === 'companion') {
       if (args.op === 'pointer') return this.pointer as T
-      if (args.op === 'mark') return (this.lit ? { mark: `m${++this.marks}` } : {}) as T
+      if (args.op === 'mark') return (this.lit ? { mark: `m${++this.marks}`, at: { x: 400, y: 300, w: 90, h: 24 } } : {}) as T
       return {} as T
     }
     if (cmd === 'open') {
@@ -201,7 +201,7 @@ export async function panelFixture(t: Pick<TestContext, 'after'>, opts: { vision
   const panel = {
     id: '',
     async open() {
-      const r = await http('companion/open', {})
+      const r = await http('companion/open', { window: 77, lamp: { x: 198, y: 30 } })
       panel.id = r.id
       n = 0
       return r
