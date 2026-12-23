@@ -65,6 +65,18 @@ test('a state of her bubble is never a class some stylesheet styles on its own',
   }
 })
 
+test('her words that did not go are dim, and still read well by day and by night', () => {
+  const tokens = readFileSync(new URL('tokens.css', dir), 'utf8')
+  const dim = Number(/\.row\.hers\.failed \.said \{\s*opacity: ([\d.]+);/.exec(readFileSync(new URL('chat.css', dir), 'utf8'))?.[1])
+  const [ink, bubble, paper] = ['ink', 'paper-sunk', 'paper'].map((name) => [...tokens.matchAll(new RegExp(`--${name}: #(..)(..)(..);`, 'g'))].map((m) => m.slice(1).map((v) => parseInt(v, 16))))
+  const light = (c: number[]) => c.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0)
+  const contrast = paper!.map((under, theme) => {
+    const seen = [ink![theme]!, bubble![theme]!].map((c) => light(c.map((v, i) => v * dim + under[i]! * (1 - dim))) + 0.05)
+    return Math.max(...seen) / Math.min(...seen)
+  })
+  assert.ok(contrast.length > 1 && contrast.every((c) => c >= 4.5), contrast.map((c) => c.toFixed(2)).join(', '))
+})
+
 test('the active title wraps within two lines and never widens the thread', () => {
   const css = readFileSync(new URL('chat.css', dir), 'utf8')
   // Every phrase but the one that waits for her yes (she reads that one whole).

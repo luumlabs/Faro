@@ -196,7 +196,7 @@
 }
 /* No se envió: lo suyo, apagado. */
 .row.hers.failed .said {
-  opacity: 0.6;
+  opacity: 0.65;
 }
 /* En espera (Faro está con otra cosa): la burbuja queda en línea, sin relleno, con su letra entera: se lee bien y se
    ve que aún no ha llegado. «En espera» se dice una vez, sobre la primera; cada una lleva su «Quitar». */
