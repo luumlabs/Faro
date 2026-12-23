@@ -7,9 +7,8 @@ const words = {
   http: 'updater.errorHttp', noKey: 'updater.errorNoKey', signature: 'updater.errorSignature',
   manifest: 'updater.errorManifest', downgrade: 'updater.errorDowngrade', system: 'updater.errorSystem',
   corrupt: 'updater.errorCorrupt', verify: 'updater.errorVerify', signer: 'updater.errorSigner',
-  unsigned: 'updater.errorUnsigned', disk: 'updater.errorDisk', readOnly: 'updater.errorReadOnly',
-  translocated: 'updater.errorTranslocated', install: 'updater.errorInstall',
-  dev: 'updater.errorDev', unknown: 'updater.errorUnknown',
+  unsigned: 'updater.errorUnsigned', disk: 'updater.errorDisk', install: 'updater.errorInstall',
+  unknown: 'updater.errorUnknown',
 } satisfies Record<UpdateErrorCode, Key>
 
 export function updateFailure(error: unknown, version?: string): { code: UpdateErrorCode; message: string; version?: string } {

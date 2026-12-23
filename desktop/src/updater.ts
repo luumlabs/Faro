@@ -17,7 +17,6 @@ import {
   installHelperScript,
   isNewer,
   isUpdateError,
-  NOT_PUBLISHED,
   publicKeysFrom,
   rollbackHelperScript,
   recoverableApp,
@@ -38,7 +37,6 @@ import {
   type Release,
   type UpdateErrorCode,
 } from './update-core'
-import { t } from './i18n/index.ts'
 
 /*
  * Faro for Mac keeps itself up to date from GitHub Releases (update-core.ts has the checks; this file runs them).
@@ -83,7 +81,7 @@ export interface UpdateState {
   available?: { version: string; build: number; notes: string; size: number; publishedAt: string }
   progress?: { received: number; total: number }
   error?: { code: UpdateErrorCode; message: string; version?: string }
-  /** Why this copy cannot install by itself (checking still works). */
+  /** Why this copy cannot install by itself (checking still works): Ajustes says it, and what to do. */
   blocked?: UpdateBlock
   checkedAt?: string
   /** This launch is a new version: the one it replaced. */
@@ -260,8 +258,6 @@ async function doCheck(manual: boolean): Promise<UpdateState> {
   lastCheckAt = Date.now()
   const checkedAt = new Date().toISOString()
   try {
-    if (!cfg.keys.length) throw new UpdateError('noKey', t('updater.esteFaroNoLlevaLaClave'))
-    if (!cfg.repos.length) throw new UpdateError('private', NOT_PUBLISHED)
     const feed = await fetchFromSources(cfg.repos, { fetch: fetcher, userAgent: userAgent(), keys: cfg.keys, ...devBases() })
     retryAt = undefined
     if (feed.repo !== state.repo) set({ repo: feed.repo })
@@ -279,27 +275,25 @@ async function doCheck(manual: boolean): Promise<UpdateState> {
       set({ status: 'current', available: undefined, error: undefined, failedBefore: undefined, checkedAt })
       return state
     }
+    let otherSigner = false
     try {
       checkOffer(m, { ...current(), bundleId: BUNDLE_ID, systemVersion: systemVersion(), arch: process.arch, team: m.team ? await runningTeam() : undefined })
     } catch (e) {
-      offer = null
-      if (isUpdateError(e) && e.code === 'downgrade') {
+      const code = isUpdateError(e) ? e.code : undefined
+      if (code !== 'signer') offer = null
+      if (code === 'downgrade') {
         set({ status: 'current', available: undefined, error: undefined, failedBefore: undefined, checkedAt })
         return state
       }
-      // A copy built from source (its own certificate) reads the owner's release: said once, in plain words, before any download.
-      if (isUpdateError(e) && e.code === 'signer') {
-        set({ blocked: 'otherSigner' })
-        throw Object.assign(new UpdateError('signer', blockText('otherSigner')), { version: m.version })
-      }
-      throw Object.assign(e as Error, { version: m.version })
+      if (code !== 'signer') throw Object.assign(e as Error, { version: m.version })
+      // A copy built from source, with a certificate of its own: there is a new version, and it is not for this copy to install.
+      otherSigner = true
     }
-    if (state.blocked === 'otherSigner') set({ blocked: blockedNow() })
     offer = m
     const failed = readFailed()
     const failedBefore = failed && failed.version === m.version && failed.build === m.build ? { version: failed.version, reason: failed.reason } : undefined
     log(`check: ${m.version} (${m.build}) available${failedBefore ? ' (failed before)' : ''}`)
-    set({ status: 'available', available: { version: m.version, build: m.build, notes: m.notes, size: m.size, publishedAt: m.publishedAt }, error: undefined, failedBefore, checkedAt })
+    set({ status: 'available', available: { version: m.version, build: m.build, notes: m.notes, size: m.size, publishedAt: m.publishedAt }, error: undefined, blocked: otherSigner ? 'otherSigner' : blockedNow(), failedBefore, checkedAt })
   } catch (e) {
     const error = asError(e, (e as any)?.version)
     log(`check failed: ${error.code} ${String((e as Error)?.message ?? e).slice(0, 1000)}`)
@@ -334,17 +328,6 @@ function blockedNow(): UpdateBlock | undefined {
   return installBlocker(target) ?? (state.blocked === 'unsigned' ? 'unsigned' : undefined)
 }
 
-/** Said when it is needed, in the language of that moment (the Mac app's language can change while it runs). */
-const BLOCK_KEY = {
-  dev: 'updater.enDesarrolloNoSeInstalaNada',
-  noKey: 'updater.esteFaroNoLlevaLaClaveDeLas',
-  unsigned: 'updater.estaCopiaDeFaroEstaFirmadaAd',
-  readOnly: 'updater.faroNoPuedeEscribirEnLa',
-  translocated: 'updater.macosAbrioFaroDesdeUnaCopia',
-  otherSigner: 'updater.laVersionNuevaLaFirmaOtro',
-} as const satisfies Record<UpdateBlock, string>
-const blockText = (b: UpdateBlock) => t(BLOCK_KEY[b])
-
 /**
  * «Actualizar ahora»: download, verify, hand over to the helper and quit. Resolves with the state (on success,
  * 'restarting': the app quits a moment later). Never throws.
@@ -355,9 +338,9 @@ export const updateNow = singleInstall(async (): Promise<UpdateState> => {
   if (checking || !offer) await checkForUpdates(true)
   const m = offer
   if (!m) return state
-  const blocked = blockedNow()
+  const blocked = state.blocked === 'otherSigner' ? state.blocked : blockedNow()
   if (blocked) {
-    set({ status: 'error', blocked, error: { code: blocked === 'otherSigner' ? 'signer' : blocked, message: blockText(blocked), version: m.version } })
+    set({ blocked })
     return state
   }
   const target = appBundleOf(process.execPath)!
@@ -441,7 +424,7 @@ function startHelper(o: { target: string; staged: string; stageDir: string; back
   } catch (e) {
     rmSync(journalFile(), { force: true })
     rmSync(o.stageDir, { recursive: true, force: true })
-    throw new UpdateError('install', t('updater.noSePudoPrepararLa', { message: (e as Error).message }))
+    throw new UpdateError('install', `the installation could not be prepared: ${(e as Error).message}`)
   }
 }
 

@@ -725,6 +725,7 @@ export interface UpdateState {
   available?: { version: string; build?: number; notes?: string; size?: number; publishedAt?: string }
   progress?: { received: number; total: number }
   error?: { code?: string; message: string; version?: string }
+  /** Por qué esta copia no puede instalarla sola (desktop/src/updater.ts). */
   blocked?: string
   checkedAt?: string
   updatedFrom?: string
@@ -749,6 +750,12 @@ function didNotStay({ version, reason }: NonNullable<UpdateState['failedBefore']
   return { line: t(reason === 'start' || reason === 'hung' ? 'ajustes.versionNoAbrio' : 'ajustes.versionNoInstalada', { here, version }), action: 'again' }
 }
 
+/** Una copia que no puede instalar sola la versión nueva: qué hacer para tenerla. Las demás razones son de una compilada a mano. */
+function byHand(blocked: string): string {
+  if (blocked === 'translocated') return t('ajustes.instalarDesdeAplicaciones')
+  return t(blocked === 'readOnly' ? 'ajustes.instalarEnCarpetaAjena' : 'ajustes.instalarCompilando')
+}
+
 /** La versión a la que se puede volver ahora: la anterior, mientras se guarda, si aún sabría leer los datos. */
 export function wayBack(s: UpdateState | null | undefined): string | undefined {
   if (!s?.previous || s.previous.dataMoved || s.status === 'downloading' || s.status === 'verifying' || s.status === 'restarting') return undefined
@@ -763,9 +770,10 @@ export function updateWords(s: UpdateState | null | undefined): { line: string; 
   switch (s.status) {
     case 'checking':
       return { line: t('ajustes.buscandoVersion') }
-    case 'available':
-      // Una copia que no puede instalarse sola (en desarrollo, sin firmar…) lo dice y no ofrece el botón.
-      return s.blocked ? { line: t('ajustes.hayVersionSinInstalar', { version: s.available?.version ?? '' }) } : { line: t('ajustes.hayVersion', { version: s.available?.version ?? '' }), action: 'install' }
+    case 'available': {
+      const line = t('ajustes.hayVersion', { version: s.available?.version ?? '' })
+      return s.blocked ? { line, detail: byHand(s.blocked) } : { line, action: 'install' }
+    }
     case 'downloading':
       return { line: s.progress?.total ? t('ajustes.descargandoPct', { pct: pct(s.progress.received / s.progress.total) }) : t('ajustes.descargando') }
     case 'verifying':
@@ -773,7 +781,7 @@ export function updateWords(s: UpdateState | null | undefined): { line: string; 
     case 'restarting':
       return { line: t('ajustes.reiniciando') }
     case 'error':
-      return { line: s.error?.message || t('ajustes.noSePudo'), action: 'check' }
+      return { line: s.error?.message || t('ajustes.noSePudo'), ...(s.error?.code === 'noKey' ? {} : { action: 'check' }) }
     default:
       return { line: t('ajustes.versionAlDia', { version }), action: 'check', ...(s.previous?.dataMoved ? { detail: t('ajustes.sinVueltaAtras', { version: s.previous.version }) } : {}) }
   }

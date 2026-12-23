@@ -41,10 +41,7 @@ export type UpdateErrorCode =
   | 'signer' // signed by someone else
   | 'unsigned' // the running app is signed ad hoc: no signer to compare with
   | 'disk'
-  | 'readOnly'
-  | 'translocated'
   | 'install'
-  | 'dev'
   | 'unknown'
 
 export class UpdateError extends Error {

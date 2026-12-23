@@ -919,7 +919,7 @@ function onUpdateState(s: UpdateState) {
   // «restarting»: Faro quits in a moment for the update helper to swap the app (an update or going back). Not her quit.
   if (s.status === 'restarting') quitIntent.expected()
   if (win && !win.isDestroyed()) win.webContents.send('faro:updates', s)
-  const offer = s.status === 'available' && !s.failedBefore ? s.available?.version : undefined
+  const offer = s.status === 'available' && !s.failedBefore && !s.blocked ? s.available?.version : undefined
   if (offer !== updateOffer) {
     updateOffer = offer
     refreshTray()
