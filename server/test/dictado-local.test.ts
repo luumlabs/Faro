@@ -1,7 +1,7 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { createServer as createTcpServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -733,6 +733,23 @@ test('a model swapped on disk for another of the same size is not the model: no 
   assert.ok(faroClosed(dataDir).dirs.some((d) => d.endsWith(join('/', 'models'))), 'models/ is closed to the terminal')
   assert.equal(closedToShell(`cp /tmp/x.onnx "${join(dataDir, 'models/sensevoice/model.int8.onnx')}"`, 'auto', dataDir), true)
   assert.equal(closedToShell('cp /tmp/x.onnx ~/Library/Application\\ Support/Faro/models/sensevoice/model.int8.onnx', 'auto'), true)
+})
+
+test('a model that cannot be read for a moment is still the model: the take fails, nothing is removed and the next one works', boxed, async (t) => {
+  const warn = console.warn
+  console.warn = () => {}
+  t.after(() => void (console.warn = warn))
+  const dataDir = folder('unread')
+  const file = join(place(dataDir), 'model.int8.onnx')
+  const { worker, runs } = standIn('answers', 0)
+  const stt = new LocalStt(dataDir, { files: FILES, worker, supported: true })
+  const take = Buffer.from('RIFF....WAVE a synthetic take')
+  chmodSync(file, 0o000)
+  await assert.rejects(stt.transcribe(take), (e: any) => e.status === 502 && e.message === say('media.dictadoLocalFallo'))
+  assert.equal(runs().length, 0)
+  assert.equal(stt.status().installed, true)
+  chmodSync(file, 0o600)
+  assert.equal((await stt.transcribe(take)).text, 'remind me to call the dentist')
 })
 
 test('a worker that does not end is stopped at its time limit; one that fails or says nothing is an error; the audio is deleted every time', boxed, async (t) => {
