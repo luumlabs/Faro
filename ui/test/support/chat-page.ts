@@ -88,13 +88,14 @@ function laid(thread: FakeElement) {
 }
 const own = new WeakMap<FakeElement, number>()
 function asInABrowser(el: FakeElement) {
+  /** Never past its end, also when what is in it gets shorter. */
+  const most = () => Math.max(0, ((el as any).scrollHeight ?? 0) - ((el as any).clientHeight ?? 0))
   Object.defineProperties(el, {
     scrollTop: {
       configurable: true,
-      get: () => own.get(el) ?? 0,
+      get: () => Math.min(own.get(el) ?? 0, most()),
       set: (to: number) => {
-        const most = Math.max(0, ((el as any).scrollHeight ?? 0) - ((el as any).clientHeight ?? 0))
-        const next = Math.min(Math.max(0, to), most)
+        const next = Math.min(Math.max(0, to), most())
         if (next === (own.get(el) ?? 0)) return
         own.set(el, next)
         setTimeout(() => el.dispatchEvent(new FakeEvent('scroll', { bubbles: false, cancelable: false })), 0)
@@ -198,6 +199,8 @@ const words = (el: FakeElement | null | undefined) => (el?.textContent ?? '').re
 export async function openChat(t: TestContext, talks: Talk[], { answer, matters = [] }: { answer?: (method: string, path: string, body: any) => unknown; matters?: unknown[] } = {}) {
   const calls: { method: string; path: string; body: any }[] = []
   const hears = new Set<(e: unknown) => void>()
+  const links = new Set<(s: string) => void>()
+  const hear = (e: unknown) => { for (const f of [...hears]) f(e) }
   const find = (id: string) => talks.find((c) => c.id === id)
   const gone = () => { throw new view.ApiError('Ya no está', 404) }
   const conversation = ({ said, ...c }: Talk) => ({ agentId: AGENT.id, kind: 'chat', incognito: false, createdAt: said[0]?.createdAt ?? new Date().toISOString(), updatedAt: said.at(-1)?.createdAt ?? new Date().toISOString(), ...c })
@@ -235,6 +238,7 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
       return at ? { agentId: AGENT.id, conversationId: at.id, messageId: at.said.find((m) => `r${m.seq}` === id)!.id } : gone()
     }
     if (kind === 'matters') return matters
+    if (kind === 'notifications') return { unseen: [], approvals: [], badge: 0 }
     return kind === 'asks' || id === 'create-requests' ? [] : null
   }
   const ask = (method: string) => async (path: string, body?: unknown) => {
@@ -246,7 +250,7 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
   const client = {
     get: (path: string) => get(path), post: ask('POST'), put: ask('PUT'), patch: ask('PATCH'), del: ask('DELETE'), signed: (method: string, path: string, body: unknown) => ask(method)(path, body),
     on: (f: (e: unknown) => void) => (hears.add(f), () => hears.delete(f)),
-    onStatus: (f: (s: string) => void) => (f('online'), () => {}),
+    onStatus: (f: (s: string) => void) => (links.add(f), f('online'), () => links.delete(f)),
     connect() {}, close() {}, send() {}, watch() {}, watchComputer() {}, wake() {}, holdMedia: async () => '', releaseMedia() {}, mediaBlob: () => undefined,
   }
   stored.clear()
@@ -348,14 +352,23 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
     /** Something is said in one of them now: in the base, and heard here. */
     arrives: async (id: string, m: Said) => {
       find(id)!.said.push(m)
-      for (const f of [...hears]) f({ type: 'message.created', conversationId: id, message: message(find(id)!)(m) })
+      hear({ type: 'message.created', conversationId: id, message: message(find(id)!)(m) })
       await settle(20)
     },
     /** One of them gets another name, there or on another screen. */
     named: async (id: string, title: string) => {
       find(id)!.title = title
-      for (const f of [...hears]) f({ type: 'conversation.updated', id })
+      hear({ type: 'conversation.updated', id })
       await settle(40)
+    },
+    /** The link goes, `meanwhile` happens there, and it comes back: this screen hears that it is, and nothing of what it missed. */
+    away: async (meanwhile: () => void) => {
+      for (const f of [...links]) f('connecting')
+      await settle(20)
+      meanwhile()
+      for (const f of [...links]) f('online')
+      hear({ type: 'ready', running: [], drafts: {}, browser: false })
+      await settle(60)
     },
   }
 }

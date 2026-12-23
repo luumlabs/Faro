@@ -9,7 +9,7 @@ import { forgetConversationDrafts, isDraftBlocked, keepUnsent, releaseUnsent } f
 import { cameSince, newestStored, pictureOf } from '../api/held.ts'
 import { useLink } from '../api/link.ts'
 import { chatDevice, forgetMobileChat, readMobileChat, rememberMobileChat } from '../api/mobile-chat.ts'
-import { goToMoment, leaveMoment, left, meetTheLatest, readBeyond } from '../api/moment.ts'
+import { goToMoment, leaveMoment, left, meetTheLatest, readBeyond, readingIn } from '../api/moment.ts'
 import { api, consumeComposerFocus, dropLocal, getState, loadEarlier, loadMessages, lookForCodeOnce, rememberUnsent, sendCode, sendMessage, setTaskProgress, takeComposerText, takeRequest, unsentPayload, useStore, type Agent, type SendHow, type State } from '../api/store.ts'
 import { speak, stopSpeaking } from '../api/voice.ts'
 import { PlaceArt } from '../art/PlaceArt.tsx'
@@ -343,8 +343,15 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     }
   }, [])
 
-  // Of a conversation she leaves, her place in it goes, and what she had gone back to read.
-  useEffect(() => () => { if (id) left(id) }, [id])
+  // Where she is reading in it is asked of the page itself; of one she leaves, her place goes, and what she had gone back to read.
+  useEffect(() => {
+    if (!id) return
+    const done = readingIn(id, () => place.current()?.at)
+    return () => {
+      done()
+      left(id)
+    }
+  }, [id])
 
   // Back at the end of the conversation she had jumped within, or at a moment of it that is in view from there: she is
   // where she was. Asked of the page itself, which going to the moment has just moved.

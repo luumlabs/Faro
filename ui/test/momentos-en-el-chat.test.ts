@@ -154,6 +154,39 @@ test('something said meanwhile waits at the end: what she reads is of then', asy
   assert.equal(c.atEnd(), 0)
 })
 
+test('more was said while she was away than is read again at once: at its end she sees the latest; reading further up, she goes on from where she was', async (t) => {
+  const talk = viaje(300)
+  const c = await openChat(t, [talk])
+  const work = (from: number, count: number) => talk.said.push(...exchange('w', count, { seq: from }))
+  await c.away(() => work(1000, 400))
+  assert.deepEqual([c.atEnd(), c.rows()[0], c.rows().at(-1), c.rows().length], [0, 'w_100', 'w_399', 300], 'nothing from before the gap right over what came after it')
+  // Reading further up, as she leaves the phone and comes back to it.
+  await c.scroll(-9000)
+  const reading = c.rows().map((id) => [id, c.at(id)!] as const).filter(([, top]) => top >= 0 && top < VIEW)
+  await c.away(() => talk.said.push(...exchange('x', 500, { seq: 2000 })))
+  assert.ok(reading.length > 2)
+  assert.deepEqual(reading.map(([id]) => c.at(id)), reading.map(([, top]) => top), 'nothing she reads moves')
+  assert.equal(c.says('Respuesta 499'), false, 'nor is what came long after put under it')
+  assert.equal(c.way(), '', 'she has gone nowhere')
+  // On from there, down to the latest, with nothing left out; and back up to the first thing said.
+  await c.scroll(120_000)
+  while (c.state().moment?.stretch) assert.equal(await c.near('last'), true)
+  assert.deepEqual(c.rows(), [...Array.from({ length: 300 }, (_, i) => `w_${i + 100}`), ...Array.from({ length: 500 }, (_, i) => `x_${i}`)])
+  await c.near('first')
+  assert.equal(c.rows()[0], 'v_100')
+})
+
+test('and the arrow takes her from there straight to the latest', async (t) => {
+  const talk = viaje(300)
+  const c = await openChat(t, [talk])
+  await c.scroll(-3000)
+  const top = c.at('v_250')
+  await c.away(() => talk.said.push(...exchange('w', 400, { seq: 1000 })))
+  assert.equal(c.at('v_250'), top)
+  await c.press(c.$('.round.to-end'))
+  assert.deepEqual([c.atEnd(), c.rows()[0], c.rows().at(-1)], [0, 'w_100', 'w_399'])
+})
+
 test('of a conversation she leaves, only its latest stays read: come back to, it does not weigh what she once went through', async (t) => {
   const c = await openChat(t, [faro(), viaje(1000)])
   await c.choose('Viaje a Japón')

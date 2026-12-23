@@ -14,7 +14,8 @@ import { applyCodeWait, codesFrom, type CodeWait } from './codes.ts'
 import { parseHandoffs } from './handoffs.ts'
 import { OVERLAID, overlayLive, readProgress, settleRunning, updateAgents, updateCollaborations } from './state-overlay.ts'
 import { rafCoalesce } from './motion'
-import { acceptLocal, insertBySeq, isLocal, localFor, mergeLoaded, overPage, PAGE, reachAfterLoad, readAgain, reloadBefore, reloadQuery, withArrivals, withChange, withEarlier, type Reach } from './messages-merge'
+import { acceptLocal, apart, insertBySeq, isLocal, localFor, mergeLoaded, overPage, PAGE, reachAfterLoad, readAgain, reloadBefore, reloadQuery, withArrivals, withChange, withEarlier, type Reach } from './messages-merge'
+import { stillReading } from './moment.ts'
 import { t as tx } from '../i18n/index.ts'
 import { plainDetails } from '../components/approval-model.ts'
 import { sendLimit } from './send-limit.ts'
@@ -719,11 +720,11 @@ function finishPage(conversationId: string, wait: PageWait) {
 }
 
 /**
- * Conversations a reconnect did not read again (api/messages-merge.ts `readAgain`): what they hold may be missing
- * what happened during the gap, so the next one to show them reads them first (views/Faro.tsx reads one on every
- * opening; the ⌥Space panel asks `needsLoad`).
+ * Conversations a reconnect has not read again yet, each with the last message it held as the link came back (its seq):
+ * whole up to there, it may be missing what happened during the gap. Those `readAgain` leaves out (api/messages-merge.ts)
+ * are read by the next one to show them (views/Faro.tsx reads one on every opening; the ⌥Space panel asks `needsLoad`).
  */
-const stale = new Set<string>()
+const stale = new Map<string, number>()
 
 /** This conversation has to be read before it is shown: never loaded here, or left out by a reconnect. */
 export const needsLoad = (conversationId: string) => !state.messages[conversationId] || stale.has(conversationId)
@@ -753,6 +754,11 @@ export async function loadMessages(conversationId: string) {
     const list = pages.length === 1 ? latest : pages.reverse().flat()
     // A deletion event may arrive while the history request is in flight.
     if (arriving.get(conversationId) !== wait || (before && !(conversationId in state.messages))) return
+    // More was said during the gap than the page holds: what this screen had does not meet it, and one right after the
+    // other they would read as if nothing were missing. The latest stay; the rest is read as she goes back.
+    const whole = stale.get(conversationId)
+    const alone = !reach?.from && apart(list, whole)
+    const moment = alone ? stillReading(conversationId, whole!) : undefined
     setState((s) => {
       if (s.clientEpoch !== cEpoch || s.connectionEpoch !== epoch) return {}
       // What arrived while the page was on its way goes in once, with the first load that lands: on a first load, all of
@@ -760,8 +766,12 @@ export async function loadMessages(conversationId: string) {
       const loaded = before ? overPage(list, wait.got, wait.gone, wait.changed) : withArrivals(list, [...wait.got.values()], wait.gone, wait.changed)
       // Read under the connection it was asked on: nothing of a later gap can be missing from it.
       if (s.connectionEpoch === epoch) stale.delete(conversationId)
-      // Reconciled, never replaced (api/messages-merge.ts): hers that did not go, or are still on their way, stay.
-      return { messages: { ...s.messages, [conversationId]: mergeLoaded(loaded, s.messages[conversationId], before, reach?.from ? Infinity : PAGE, list) }, reach: { ...s.reach, [conversationId]: reachAfterLoad(s.reach[conversationId], list.length, list[0]?.seq) } }
+      return {
+        // Reconciled, never replaced (api/messages-merge.ts): hers that did not go, or are still on their way, stay.
+        messages: { ...s.messages, [conversationId]: mergeLoaded(loaded, s.messages[conversationId], before, reach?.from || alone ? Infinity : PAGE, list) },
+        reach: { ...s.reach, [conversationId]: reachAfterLoad(alone ? undefined : s.reach[conversationId], list.length, list[0]?.seq) },
+        ...(moment ? { moment } : {}),
+      }
     })
     noteSyncDone(epoch, conversationId)
   } finally {
@@ -1453,7 +1463,7 @@ function onEvent(e: any) {
       void again(refreshState, () => !state.ready || (state.syncing && syncStatePending), true)
       // Only the conversations worth it now (api/messages-merge.ts `readAgain`); the rest are read when shown again.
       // The one on screen at once; the others (at work, or holding her bubbles) once the return is done.
-      for (const id of Object.keys(state.messages)) stale.add(id)
+      for (const [id, list] of Object.entries(state.messages)) if (!stale.has(id)) stale.set(id, list.findLast((m) => !isLocal(m))?.seq ?? 0)
       const onScreen = chatOnScreen() ?? ''
       for (const id of readAgain(state.messages, [onScreen], [...Object.keys(state.running), ...(Array.isArray(e.running) ? e.running : [])])) {
         const read = () => void again(() => reloadChatAfterReconnect(id), () => state.syncing && syncChat === id)
