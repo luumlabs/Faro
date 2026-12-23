@@ -374,6 +374,9 @@ const local = defineOpenAICompat(
       // The output cap is specific to Qwen4. Other runners keep their own budgets.
       ...(isQwen4(req.model) && !req.maxTokens ? { max_tokens: 16_384 } : {}),
     }),
+    // It reads the whole conversation before it writes, and a long one it has not kept takes it minutes. (On a
+    // connection with nothing at all, Node's own fetch gives up after five; the engine goes on from what it had read.)
+    startMs: 10 * 60_000,
   },
   localModels,
 )

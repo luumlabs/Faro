@@ -35,6 +35,8 @@ export interface Quirks {
   /** Whether to send tools for this model at all. */
   toolsSupported?(req: ChatRequest, cfg: ProviderConfig): Promise<boolean> | boolean
   maxTokensField?: 'max_tokens' | 'max_completion_tokens'
+  /** How long its first word may take, where that is longer than for a provider in the cloud. */
+  startMs?: number
 }
 
 function toWireMessages(req: ChatRequest, quirks: Quirks, toolsOn: boolean): any[] {
@@ -151,6 +153,7 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
       headers,
       body: JSON.stringify(payload),
       signal: req.signal,
+      startMs: quirks.startMs,
       beforeSend: req.beforeSend,
       onResponse: providerId ? (r) => noteProviderResponse(providerId, r.headers, { model: req.model, status: r.status, generation }) : undefined,
     },
@@ -167,7 +170,9 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
   // A reply is complete only with its end marker ([DONE]) or a finish reason: a stream that just stops is cut.
   let ended = false
 
-  for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs, ended: () => ended })) {
+  const begun = () => !!(content || reasoning || calls.size)
+
+  for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs, startMs: quirks.startMs, begun, ended: () => ended })) {
     if (sse.data === '[DONE]') {
       ended = true
       break

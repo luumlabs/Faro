@@ -20,6 +20,9 @@ export interface SSEOptions {
   signal?: AbortSignal
   idleMs?: number
   stallMs?: number
+  /** What is allowed before the first word instead, where it takes longer than a silence inside the reply; `begun` says it came. */
+  startMs?: number
+  begun?: () => boolean
   /** Whether the reply has ended with what was read: from then on nothing that happens to the connection undoes it. */
   ended?: () => boolean
 }
@@ -44,7 +47,8 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, opts: SSEOption
   try {
     while (true) {
       const over = opts.ended?.()
-      const wait = over ? LAST_WORDS_MS - (Date.now() - lastEvent) : Math.min(idleMs, stallMs - (Date.now() - lastEvent))
+      const startMs = opts.begun?.() ? 0 : opts.startMs ?? 0
+      const wait = over ? LAST_WORDS_MS - (Date.now() - lastEvent) : Math.min(Math.max(idleMs, startMs), Math.max(stallMs, startMs) - (Date.now() - lastEvent))
       let timer: NodeJS.Timeout | undefined
       const next = wait <= 0 ? TIMEOUT : await Promise.race([reader.read(), new Promise<typeof TIMEOUT>((resolve) => (timer = setTimeout(() => resolve(TIMEOUT), wait)))]).finally(() => clearTimeout(timer))
       if (next === TIMEOUT) {
@@ -156,9 +160,9 @@ const MAX_JSON_BYTES = 10 * 1024 * 1024
 
 // A fetch signal controls the body as well as the connection. Disarm the connection
 // deadline on receipt of headers. The caller can still cancel, and readSSE detects stalls.
-export async function fetchUntilHeaders(url: string, init: RequestInit): Promise<Response> {
+export async function fetchUntilHeaders(url: string, init: RequestInit, headersMs = HEADERS_TIMEOUT_MS): Promise<Response> {
   const deadline = new AbortController()
-  const timer = setTimeout(() => deadline.abort(new DOMException('Timed out waiting for headers', 'TimeoutError')), HEADERS_TIMEOUT_MS)
+  const timer = setTimeout(() => deadline.abort(new DOMException('Timed out waiting for headers', 'TimeoutError')), headersMs)
   const signal = init.signal ? AbortSignal.any([init.signal, deadline.signal]) : deadline.signal
   try {
     return await fetch(url, { ...init, signal, redirect: 'error' })
@@ -219,17 +223,19 @@ export async function readTextBounded(res: Response, maxBytes: number, signal?: 
 
 /**
  * POST with retries on transient failures. Retries happen only before any response body is consumed, so a
- * stream is never duplicated. `onRetry` lets callers surface the wait in the UI.
+ * stream is never duplicated. `onRetry` lets callers surface the wait in the UI. `startMs`: how long is waited for the
+ * headers, in all, where they take longer than usual.
  */
 export async function postWithRetry(
   url: string,
-  init: { headers: Record<string, string>; body: string; signal?: AbortSignal; beforeSend?: () => void; onResponse?: (res: Response) => void },
+  init: { headers: Record<string, string>; body: string; signal?: AbortSignal; startMs?: number; beforeSend?: () => void; onResponse?: (res: Response) => void },
   onRetry?: (e: Extract<StreamEvent, { type: 'retry' }>) => void,
   attempts = 4,
 ): Promise<Response> {
   let lastError: unknown
   // Some attempt may have reached the provider (a drop after sending, a read timeout): it may have been billed.
   let reached = false
+  const began = Date.now()
   for (let attempt = 0; attempt < attempts; attempt++) {
     let res: Response | undefined
     // Outside the network-error catch: revoked scope must not become a retry.
@@ -240,7 +246,7 @@ export async function postWithRetry(
         headers: init.headers,
         body: init.body,
         signal: init.signal,
-      })
+      }, init.startMs)
     } catch (error) {
       if (init.signal?.aborted) throw error
       if (!connectFailed(error)) reached = true
@@ -260,7 +266,8 @@ export async function postWithRetry(
       lastError = refused
       if (!refused.retryable) break
     }
-    const waitMs = attempt === attempts - 1 ? undefined : retryWait(attempt, res, body)
+    const over = attempt === attempts - 1 || Date.now() - began >= (init.startMs ?? Infinity)
+    const waitMs = over ? undefined : retryWait(attempt, res, body)
     if (waitMs === undefined) break
     onRetry?.({ type: 'retry', attempt: attempt + 1, attempts, waitMs, status: res?.status, reason: lastError instanceof Error ? lastError.message : String(lastError) })
     await sleep(waitMs, init.signal)

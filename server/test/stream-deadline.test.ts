@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { providerById } from '../src/providers/catalog.ts'
 import { postWithRetry, readSSE } from '../src/providers/http.ts'
 
 const url = 'https://provider.example/chat'
@@ -44,4 +45,45 @@ test('a provider that never sends headers still times out', async t => {
   t.mock.timers.tick(1)
   await assert.rejects(pending, /Timed out waiting for headers/)
   assert.equal(signal.aborted, true)
+})
+
+test('a model on this computer may read for minutes before its first word; after it, silence is silence', { timeout: 10_000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const settle = () => new Promise(setImmediate)
+  const pass = async (ms: number) => { await settle(); t.mock.timers.tick(ms); await settle() }
+  let asked = 0
+  let answer!: () => void
+  let feed!: ReadableStreamDefaultController<Uint8Array>
+  t.mock.method(globalThis, 'fetch', (_: unknown, init: RequestInit) => new Promise((resolve, reject) => {
+    asked++
+    answer = () => resolve(new Response(new ReadableStream<Uint8Array>({ start(controller) { feed = controller } })))
+    init.signal!.addEventListener('abort', () => reject(init.signal!.reason), { once: true })
+    // Node's own limit on a connection that says nothing.
+    setTimeout(() => reject(new TypeError('fetch failed')), 300_000)
+  }))
+  const ask = () => providerById('local')!.chat({ model: 'any', system: '', messages: [], tools: [], reasoning: 'off', cacheKey: 'test', userId: 'test' }, { baseUrl: url, extra: {} })
+  const say = (delta: object) => feed.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`))
+
+  const reply = ask()
+  const first = reply.next()
+  await pass(280_000)
+  answer()
+  await settle()
+  say({ role: 'assistant', content: '' })
+  await pass(280_000)
+  say({ content: 'Hola' })
+  assert.deepEqual((await first).value, { type: 'text', delta: 'Hola' })
+  assert.equal(asked, 1)
+  const rest = assert.rejects(reply.next(), { code: 'stream_idle' })
+  await pass(90_000)
+  await rest
+
+  // An engine that hangs is asked twice, and given up after ten minutes in all.
+  asked = 0
+  const hung = assert.rejects(ask().next(), /fetch failed/)
+  await pass(300_000)
+  await pass(2_000)
+  await pass(300_000)
+  await hung
+  assert.equal(asked, 2)
 })
