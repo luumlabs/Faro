@@ -172,19 +172,36 @@ function drawn(file: string, name: string, dependencies: Record<string, unknown>
 }
 const nodes = (n: any): any[] => (Array.isArray(n) ? n.flatMap(nodes) : n && typeof n === 'object' ? [n, ...nodes(n.props?.children)] : [])
 
-test('the Bitácora goes back from a section to its index, and from there to the chat', () => {
+/** The phone's Bitácora, with what was `done` today. */
+function logbook(done: object[] = []) {
   const store = { approvals: [], asks: [], running: {}, handoffs: [], ready: true }
-  const { draw, back } = drawn('views/Bitacora.tsx', 'Bitacora', {
+  return drawn('views/Bitacora.tsx', 'Bitacora', {
     '../chat/hooks.ts': { useNow: () => new Date(2026, 11, 22, 12).getTime() },
     '../api/asks.ts': { pendingNow: () => true },
     '../api/link.ts': { useLink: () => 'live', cutOff: () => false },
     '../api/notifications.ts': { openChat: () => said.push('chat'), useTold: () => [] },
     '../api/store.ts': { useStore: (pick: (s: unknown) => unknown) => pick(store) },
-    '../api/today.ts': { ...isolated('api/today.ts', {}), useToday: () => ({ today: { agenda: [], running: [], done: [] }, failing: [], online: true }), useComing: () => ({}) },
+    '../api/today.ts': { ...isolated('api/today.ts', {}), useToday: () => ({ today: { agenda: [], running: [], done }, failing: [], online: true }), useComing: () => ({}) },
     '../components/approval-model.ts': { keyedApproval: () => null },
     '../components/coming.ts': { dayLines: () => ({ shown: [], more: 0 }) },
     '../fmt.ts': { clock: () => '', dayMonth: () => '', weekday: () => '' },
   }, { matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0 })
+}
+
+test('a section of the Bitácora opened again begins at its first page', () => {
+  const { draw, back } = logbook(Array.from({ length: 7 }, (_, i) => ({ id: `act_${i}`, at: '2026-12-22T10:00:00.000Z', text: `Cosa ${i}`, kind: 'task' })))
+  const open = () => nodes(draw()).find((n) => n.props?.id === 'bt-open-history').props.onClick()
+  const pager = () => nodes(draw()).find((n) => n.props?.onPage)
+  open()
+  pager().props.onPage(1)
+  assert.equal(pager().props.index, 1)
+  back()
+  open()
+  assert.equal(pager().props.index, 0)
+})
+
+test('the Bitácora goes back from a section to its index, and from there to the chat', () => {
+  const { draw, back } = logbook()
   const panel = () => draw().props['data-phone-book']
   assert.equal(panel(), 'index')
   nodes(draw()).find((n) => n.props?.id === 'bt-open-day').props.onClick()

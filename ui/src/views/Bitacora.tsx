@@ -373,6 +373,9 @@ export function Bitacora() {
   const back = () => {
     const trigger = panel
     setSelected(null)
+    // Opened again, a section begins at its beginning.
+    setDayPage(0)
+    setHistoryPage(0)
     requestAnimationFrame(() => {
       const button = document.getElementById(`bt-open-${trigger}`)
       button?.closest('.view')?.scrollTo(0, 0)
