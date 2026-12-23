@@ -30,6 +30,9 @@ import { useLink } from '../api/link.ts'
 import { AwayActions } from '../ui/Away.tsx'
 import { ThinkChip, ThinkSheetHost } from './ThinkWith.tsx'
 
+/** The browser itself keeps the field as tall as its words (chat.css). */
+const GROWS = typeof CSS !== 'undefined' && !!CSS.supports?.('field-sizing', 'content')
+
 /** Whether the thread already has the words kept under this key: on their way, or saying they did not go and offering to try again (store.ts). */
 function inTheThread(requestId: unknown): boolean {
   if (typeof requestId !== 'string') return false
@@ -504,12 +507,17 @@ export const Composer = forwardRef<
     dropVoiceRetry()
   }, [note, retryNote, dropVoiceRetry])
 
-  // The field is as tall as its words, up to its limit (then it scrolls).
+  // The field is as tall as its words, up to its limit (then it scrolls), also when the window gets narrower or wider.
   useLayoutEffect(() => {
     const el = field.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${el.scrollHeight}px`
+    if (!el || GROWS) return
+    const measure = () => {
+      el.style.height = 'auto'
+      el.style.height = `${el.scrollHeight}px`
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
   }, [text])
 
   useLayoutEffect(() => {

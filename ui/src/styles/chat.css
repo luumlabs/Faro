@@ -1894,6 +1894,8 @@ button.work-line:focus-visible,
   padding: 10px 8px 11px;
   font-size: 1rem;
   line-height: 1.4;
+  /* As tall as its words; where the browser does not know how yet, Composer.tsx measures it. */
+  field-sizing: content;
   max-height: 12rem;
   overflow-y: auto;
   scrollbar-width: none;
@@ -2369,13 +2371,6 @@ button.work-line:focus-visible,
 }
 :root[data-phone] .composer textarea {
   max-height: min(12rem, 40dvh);
-}
-@supports (field-sizing: content) {
-  :root[data-phone] .composer textarea {
-    field-sizing: content;
-    /* Reflow an open draft on text-size changes, overriding the inline fallback for older WebKit. */
-    height: auto !important;
-  }
 }
 :root[data-phone] .composer .voice {
   min-width: 0;
