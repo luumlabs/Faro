@@ -303,14 +303,14 @@ function paperColor() {
   return nativeTheme.shouldUseDarkColors ? '#191919' : '#F5F5F5'
 }
 
-/** Apariencia (Ajustes › Tú): the page sends it; it is kept here too so the window opens in it, with no flash. */
+/** Apariencia (Ajustes › Tú): the page sends it; it is kept here too so the window opens in it, with no flash. Until one is chosen, the Mac's, as in the page (ui/src/api/theme.ts). */
 const appearanceFile = () => join(paths.data(), 'appearance.json')
 function savedAppearance(): 'system' | 'light' | 'dark' {
   try {
     const v = JSON.parse(readPlainFile(appearanceFile()) ?? '')?.theme
-    return v === 'light' || v === 'dark' || v === 'system' ? v : 'dark'
+    return v === 'light' || v === 'dark' || v === 'system' ? v : 'system'
   } catch {
-    return 'dark'
+    return 'system'
   }
 }
 
