@@ -46,10 +46,12 @@ idéntico en los turnos siguientes.
   devuelve el `reasoning_content` de cada turno (la API lo exige).
 - **Venice**: sin el system prompt de Venice, con `prompt_cache_key` y las capacidades del modelo consultadas antes de
   enviar herramientas o razonamiento.
-- **Anthropic**: marcas `cache_control` explícitas en las herramientas, el system prompt y el mensaje más nuevo; los
-  bloques de *thinking* se reenvían con su firma en los bucles de herramientas.
-- **Command Code**: los modelos Claude van por `/messages` con las mismas marcas `cache_control` que Anthropic; los
-  demás van por `/chat/completions` con un prefijo estable y `prompt_cache_key`.
+- **Anthropic**: marcas `cache_control` explícitas en las herramientas, el system prompt y el mensaje más nuevo. Duran
+  una hora, para que un chat al que vuelves al rato no se pague entero otra vez; solo la del mensaje más nuevo de los
+  trabajos que nadie espera dura cinco minutos. Los bloques de *thinking* se reenvían con su firma en los bucles de
+  herramientas.
+- **Command Code**: los modelos Claude van por `/messages` con las mismas marcas `cache_control` que Anthropic, que ahí
+  duran cinco minutos; los demás van por `/chat/completions` con un prefijo estable y `prompt_cache_key`.
 - **OpenRouter**: la mayoría de los modelos cachean solos; para Claude y Qwen Faro marca `cache_control`, y
   `session_id` mantiene a Faro en el mismo proveedor de destino. Los `reasoning_details` se reenvían.
 - **OpenAI**: `prompt_cache_key`. **xAI**: `x-grok-conv-id`, para que Faro vuelva al servidor que guarda su caché.

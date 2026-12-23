@@ -49,7 +49,10 @@ export interface ToolSpec {
 }
 
 export interface ChatRequest {
-  /** An interactive request takes precedence over concurrent readers on a capable local engine. */
+  /**
+   * A turn of her own chat. It takes precedence over concurrent readers on a capable local engine, and Claude keeps
+   * its prompt for longer (providers/anthropic.ts).
+   */
   interactive?: boolean
   /** Set by the provider service only after recognizing the configured local server. */
   splashPriority?: 'foreground' | 'normal' | 'background'
@@ -122,6 +125,8 @@ export interface Usage {
   /** True when the provider supplied a valid cache-read count and the corresponding input count. */
   cacheReadReported?: boolean
   cacheWrite?: number
+  /** The part of `cacheWrite` Claude keeps for an hour, which costs more to write (providers/prices.ts). */
+  cacheWriteHour?: number
   reasoningTokens?: number
   /** USD. Reported by the provider (OpenRouter) or computed from the price table; absent when unknown. */
   costUsd?: number

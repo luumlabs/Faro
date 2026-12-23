@@ -7,11 +7,14 @@ import { REASONING_LEVELS, claudeThinking } from '../../../shared/model-policy.t
 /*
  * Native Anthropic Messages API. Prompt caching is explicit here: Faro places cache_control breakpoints on the
  * last tool, the system prompt and the newest user turn, so each request reads the previous turn's prefix
- * from cache. Thinking blocks (with signatures) are kept verbatim in message meta and replayed on tool loops.
+ * from cache. The first two open every request of the agent and people take minutes to answer, so those and the
+ * newest turn of a chat are kept for an hour; the newest turn of what nobody waits for, for the usual five minutes.
+ * Thinking blocks (with signatures) are kept verbatim in message meta and replayed on tool loops.
  */
 
 const BUDGET: Record<string, number> = { minimal: 1024, low: 2048, medium: 4096, high: 8000, xhigh: 16000, max: 24000 }
 const EPHEMERAL = { type: 'ephemeral' }
+const HOUR = { type: 'ephemeral', ttl: '1h' }
 const THINKING = new Set(['thinking', 'redacted_thinking'])
 const SONNET_5_5 = /sonnet-5-5/
 // How a reply ends when the prompt plus its room to answer filled the model's window (newer models answer up to it).
@@ -42,8 +45,8 @@ function assistantBlocks(m: ChatMessage, thinking: boolean): any[] {
   return blocks
 }
 
-/** `thinking: false` leaves out the thinking blocks of earlier replies. */
-function toWire(messages: ChatMessage[], thinking = true): any[] {
+/** `mark` closes the newest user turn. `thinking: false` leaves out the thinking blocks of earlier replies. */
+function toWire(messages: ChatMessage[], mark: typeof EPHEMERAL, thinking = true): any[] {
   const out: { role: 'user' | 'assistant'; content: any[] }[] = []
   const push = (role: 'user' | 'assistant', blocks: any[]) => {
     const last = out[out.length - 1]
@@ -56,7 +59,7 @@ function toWire(messages: ChatMessage[], thinking = true): any[] {
     else push('user', [{ type: 'tool_result', tool_use_id: m.toolCallId, content: m.content || ' ' }])
   }
   const lastUser = [...out].reverse().find((m) => m.role === 'user')
-  if (lastUser?.content.length) lastUser.content[lastUser.content.length - 1] = { ...lastUser.content[lastUser.content.length - 1], cache_control: EPHEMERAL }
+  if (lastUser?.content.length) lastUser.content[lastUser.content.length - 1] = { ...lastUser.content[lastUser.content.length - 1], cache_control: mark }
   return out
 }
 
@@ -81,10 +84,13 @@ export interface AnthropicChatOpts {
 
 export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; baseUrl: string }, opts: AnthropicChatOpts = {}): AsyncGenerator<StreamEvent> {
   const thinks = req.reasoning !== 'off'
+  // Asked only of Anthropic itself: a gateway may not know `ttl`.
+  const kept = opts.headers ? EPHEMERAL : HOUR
+  const newest = req.interactive && !req.interlude ? kept : EPHEMERAL
   const payload: Record<string, any> = {
     model: req.model,
-    system: [{ type: 'text', text: req.system, cache_control: EPHEMERAL }],
-    messages: toWire(req.messages, thinks),
+    system: [{ type: 'text', text: req.system, cache_control: kept }],
+    messages: toWire(req.messages, newest, thinks),
     max_tokens: replyTokens(req),
     stream: true,
   }
@@ -95,7 +101,7 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
       name: t.name,
       description: t.description,
       input_schema: t.parameters,
-      ...(i === req.tools.length - 1 ? { cache_control: EPHEMERAL } : {}),
+      ...(i === req.tools.length - 1 ? { cache_control: kept } : {}),
     }))
   }
   const endpoint = opts.endpoint ?? `${cfg.baseUrl.replace(/\/$/, '')}/v1/messages`
@@ -144,7 +150,7 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
     // What it refused is the thinking it was sent back, or how it was asked to think. The plainest request there is goes on.
     if (!(e instanceof ProviderError) || e.status !== 400 || !/thinking/i.test(e.message)) throw e
     if (!thinks) req = { ...req, reasoning: 'low' }
-    Object.assign(payload, { messages: toWire(req.messages, false), max_tokens: replyTokens(req) },
+    Object.assign(payload, { messages: toWire(req.messages, newest, false), max_tokens: replyTokens(req) },
       budgeted ? { thinking: undefined } : { thinking: { type: 'adaptive' }, output_config: { effort: req.reasoning } })
     delete headers['anthropic-beta']
     res = await send()
@@ -160,6 +166,7 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
     if (isTokenCount(u.input_tokens)) freshInput = u.input_tokens
     if (isTokenCount(u.cache_read_input_tokens)) reportedCached = u.cache_read_input_tokens
     if (isTokenCount(u.cache_creation_input_tokens)) usage.cacheWrite = u.cache_creation_input_tokens
+    if (isTokenCount(u.cache_creation?.ephemeral_1h_input_tokens)) usage.cacheWriteHour = u.cache_creation.ephemeral_1h_input_tokens
     if (isTokenCount(u.output_tokens)) usage.output = u.output_tokens
     usage.cachedInput = reportedCached ?? 0
     usage.input = (freshInput ?? 0) + usage.cachedInput + (usage.cacheWrite ?? 0)
@@ -275,7 +282,7 @@ export const anthropic: Provider = {
   defaultBaseUrl: 'https://api.anthropic.com',
   keyUrl: 'https://console.anthropic.com/settings/keys',
   description: 'Claude con API key de la Console de Anthropic.',
-  cacheStrategy: 'Breakpoints cache_control explícitos en herramientas, system prompt y último mensaje: cada turno lee el prefijo del anterior.',
+  cacheStrategy: 'Breakpoints cache_control explícitos en herramientas, system prompt y último mensaje, guardados una hora en los chats: cada turno lee el prefijo del anterior.',
   chat: (req, cfg) => anthropicChat(req, cfg),
   async models(cfg) {
     const body = await getJson(`${cfg.baseUrl.replace(/\/$/, '')}/v1/models?limit=100`, {

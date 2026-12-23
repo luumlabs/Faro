@@ -141,18 +141,22 @@ function ratesFor(price: Pick<Price, 'input' | 'output' | 'cachedInput' | 'cache
   return price.long && inputTokens > price.long.above ? price.long : price
 }
 
+/** What writing a prompt Claude keeps for an hour costs, in times its input price. `cacheWrite` is the five minutes' price. */
+const HOUR_WRITE = 2
+
 /**
  * The cost of a finished call. `usage.input` counts every input token, cached and cache-written ones too (as
  * every adapter in providers/ reports it). A missing cache price is charged at the input price: undercounting
  * would let a cap be passed. Past a long-context threshold the whole request pays the dearer rates.
  */
-export function costOf(usage: Pick<Usage, 'input' | 'output' | 'cachedInput' | 'cacheWrite'>, price: Pick<Price, 'input' | 'output' | 'cachedInput' | 'cacheWrite' | 'long'>): number {
+export function costOf(usage: Pick<Usage, 'input' | 'output' | 'cachedInput' | 'cacheWrite' | 'cacheWriteHour'>, price: Pick<Price, 'input' | 'output' | 'cachedInput' | 'cacheWrite' | 'long'>): number {
   price = ratesFor(price, Math.max(0, usage.input || 0))
   const cached = Math.max(0, usage.cachedInput || 0)
   const written = Math.max(0, usage.cacheWrite || 0)
+  const hour = Math.min(written, Math.max(0, usage.cacheWriteHour || 0))
   const fresh = Math.max(0, (usage.input || 0) - cached - written)
   const output = Math.max(0, usage.output || 0)
-  return (fresh * price.input + cached * (price.cachedInput ?? price.input) + written * (price.cacheWrite ?? price.input) + output * price.output) / 1_000_000
+  return ((fresh + hour * HOUR_WRITE) * price.input + cached * (price.cachedInput ?? price.input) + (written - hour) * (price.cacheWrite ?? price.input) + output * price.output) / 1_000_000
 }
 
 /** UTF-8 bytes per input token the reservation assumes. Prose is ~4 and code or JSON ~3; the plainest scripts (CJK) are the ones near 2-3. */
@@ -220,7 +224,7 @@ export function outputTokensBound(provider: string, req: Pick<ChatRequest, 'mode
 export function maxCost(provider: string, req: Pick<ChatRequest, 'model' | 'system' | 'messages' | 'tools' | 'maxTokens' | 'maxOutput' | 'reasoning'>, price: Price): number {
   const input = inputTokensBound(req)
   const rates = ratesFor(price, input)
-  const dearestInput = Math.max(rates.input, rates.cacheWrite ?? rates.input, rates.cachedInput ?? 0)
+  const dearestInput = Math.max(rates.input * (provider === 'anthropic' ? HOUR_WRITE : 1), rates.cacheWrite ?? 0, rates.cachedInput ?? 0)
   return (input * dearestInput + outputTokensBound(provider, req) * rates.output) / 1_000_000
 }
 

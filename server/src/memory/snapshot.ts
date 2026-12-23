@@ -37,12 +37,12 @@ export interface Snapshot {
 }
 
 /**
- * Minutes a provider keeps a prompt cache nobody reads, as each one documents it (docs/cache-por-proveedor.md):
- * DeepSeek «a few hours to a few days»; OpenAI 5–10 min in memory and about 30 with its extended retention; Groq
- * 2 h; Anthropic and the gateways 5; Gemini 3–5. Past this much silence, refreshing costs nothing extra; before it,
+ * Minutes a provider keeps a prompt cache nobody reads, as each one documents it: DeepSeek «a few hours to a few
+ * days»; OpenAI 5–10 min in memory and about 30 with its extended retention; Groq 2 h; Anthropic the hour Faro asks for
+ * (providers/anthropic.ts); the gateways 5; Gemini 3–5. Past this much silence, refreshing costs nothing extra; before it,
  * a refresh would throw away a prefix the provider still has.
  */
-const CACHE_TTL_MIN: Record<string, number> = { deepseek: 180, anthropic: 5, openai: 30, chatgpt: 30, google: 5, xai: 10, venice: 5, groq: 120, openrouter: 5, commandcode: 5, opencode: 5, local: 60 }
+const CACHE_TTL_MIN: Record<string, number> = { deepseek: 180, anthropic: 60, openai: 30, chatgpt: 30, google: 5, xai: 10, venice: 5, groq: 120, openrouter: 5, commandcode: 5, opencode: 5, local: 60 }
 const MAX_CORRECTIONS_CHARS = 1500
 
 export function cacheTtlMs(provider: string): number {

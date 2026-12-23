@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * The prompt cache, provider by provider (docs/cache-por-proveedor.md): what a hit needs is that the start of a
+ * The prompt cache, provider by provider (docs/models.md): what a hit needs is that the start of a
  * request is byte-identical to the one before it, that each provider gets the parameter that routes or marks its
  * cache, and that the cached tokens it reports are read and charged at its cached rate.
  *
@@ -334,14 +334,20 @@ test('each provider gets the cache parameter it documents, and none it does not'
 
     // Anthropic: tools → system → messages, a breakpoint at the end of each, never more than four.
     const anthropic = sent.Anthropic!.body
-    assert.deepEqual(anthropic.tools.at(-1).cache_control, { type: 'ephemeral' })
+    const hour = { type: 'ephemeral', ttl: '1h' }
+    assert.deepEqual(anthropic.tools.at(-1).cache_control, hour)
     assert.equal(marks(anthropic.tools), 1)
-    assert.deepEqual(anthropic.system.at(-1).cache_control, { type: 'ephemeral' })
+    assert.deepEqual(anthropic.system.at(-1).cache_control, hour)
     const last = anthropic.messages.at(-1)
     assert.equal(last.content.at(-1).type, 'tool_result', 'in a tool loop the end of the stable history is a tool result')
-    assert.deepEqual(last.content.at(-1).cache_control, { type: 'ephemeral' })
+    assert.deepEqual(last.content.at(-1).cache_control, hour)
     assert.equal(marks(anthropic), 3)
     assert.ok(marks(anthropic) <= 4)
+    // What nobody waits for, and an aside with its own short instructions: their newest message is not read again later.
+    for (const unattended of [{ interactive: false }, { interlude: true }]) {
+      const { body } = await wire('anthropic', 'claude-sonnet-5', { ...req, ...unattended })
+      assert.deepEqual([body.tools.at(-1).cache_control, body.system.at(-1).cache_control, body.messages.at(-1).content.at(-1).cache_control], [hour, hour, { type: 'ephemeral' }])
+    }
 
     // Gemini: implicit. System instruction and declarations first, the same every time; nothing else to set.
     const gemini = sent.Gemini!.body
@@ -384,7 +390,7 @@ test('cacheMode says who needs breakpoints, and the frozen memory waits as long 
   assert.equal(cacheMode('local', 'llama'), 'local')
   // Minutes of silence after which a provider's cache is gone anyway (memory/snapshot.ts).
   const minutes = (p: string) => cacheTtlMs(p) / 60_000
-  assert.equal(minutes('anthropic'), 5)
+  assert.equal(minutes('anthropic'), 60, 'the hour it is asked for')
   assert.equal(minutes('google'), 5)
   assert.ok(minutes('deepseek') >= 180, 'DeepSeek keeps an unused cache for hours')
   assert.equal(minutes('groq'), 120)
@@ -469,6 +475,9 @@ test('streaming: each adapter reads the cached tokens its provider reports, and 
   const anthropic = (await wire('anthropic', 'claude-sonnet-5', req)).usage
   assert.deepEqual(pick(anthropic), { input: 9850, cachedInput: 9000, cacheWrite: 800, output: 100 })
   near(costOf(anthropic, seedPrice('anthropic', 'claude-sonnet-5')!), (50 * 2 + 9000 * 0.2 + 800 * 2.5 + 100 * 10) / 1e6, 'Anthropic')
+  // What it keeps for an hour costs twice the input price to write.
+  reports.anthropic = { input_tokens: 50, cache_read_input_tokens: 9000, cache_creation_input_tokens: 800, cache_creation: { ephemeral_5m_input_tokens: 300, ephemeral_1h_input_tokens: 500 } }
+  near(costOf((await wire('anthropic', 'claude-sonnet-5', req)).usage, seedPrice('anthropic', 'claude-sonnet-5')!), (50 * 2 + 9000 * 0.2 + 300 * 2.5 + 500 * 4 + 100 * 10) / 1e6, 'Anthropic, an hour')
   // The newest models read from cache at 0.025× and 0.05×, not 0.1×.
   near(seedPrice('anthropic', 'claude-fable-5-2')!.cachedInput, 8 * 0.025, 'Fable 5.2')
   near(seedPrice('anthropic', 'claude-opus-5-5')!.cachedInput, 4 * 0.05, 'Opus 5.5')

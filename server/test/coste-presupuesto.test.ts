@@ -175,7 +175,7 @@ test('long context: past its threshold the whole request pays the dearer tier, i
   // The reservation of a request that may pass the threshold is at the dearer tier.
   // (360 kB of text is estimated at 120 000 tokens.)
   const big = req({ system: '', messages: [{ role: 'user', content: 'x'.repeat(360_000) }], maxTokens: 1000 })
-  assert.ok(maxCost('anthropic', big, haiku) >= costOf({ input: 120_000, cachedInput: 0, cacheWrite: 120_000, output: 1000 }, haiku))
+  assert.ok(maxCost('anthropic', big, haiku) >= costOf({ input: 120_000, cachedInput: 0, cacheWrite: 120_000, cacheWriteHour: 120_000, output: 1000 }, haiku))
 })
 
 test('long context: what is settled is what the tier bills', async () => {
@@ -229,7 +229,7 @@ test('a long chat fits a small daily cap when it would cost cents (B010)', () =>
   assert.doesNotThrow(() => providers.budget.release(providers.budget.reserve({ provider: 'anthropic', providerLabel: 'Anthropic', model: 'm', purpose: 'chat', price, estimateUsd: reserved })))
   cleanup()
   // And a request that really is as big as the reservation says still reserves at the dearer cache-write rate.
-  assert.ok(reserved >= costOf({ input: 80_000, cachedInput: 0, cacheWrite: 80_000, output: 12_096 }, price))
+  assert.ok(reserved >= costOf({ input: 80_000, cachedInput: 0, cacheWrite: 80_000, cacheWriteHour: 80_000, output: 12_096 }, price))
 })
 
 // ── Reserve and settle ──

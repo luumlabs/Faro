@@ -14,7 +14,7 @@ import { say } from '../i18n/index.ts'
  * Cache strategy, per provider, in one sentence each, so the UI can explain it:
  * the agent runtime keeps the system prompt, tool list and history byte-stable and append-only, and puts
  * per-turn context (time, recalled memories) at the end of the newest user message. Each provider then adds
- * its own mechanism below (what each one documents, with the pages read: docs/cache-por-proveedor.md).
+ * its own mechanism below (docs/models.md).
  * `req.cacheKey` is one per agent (`agent:<id>`): its conversations share tools and system prompt, so the key that
  * routes a request to a warm cache (prompt_cache_key, session_id, x-grok-conv-id) is the same for all of them.
  */
