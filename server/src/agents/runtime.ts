@@ -655,11 +655,6 @@ function visualRequestHistory(history: ChatMessage[], opened: Message, context: 
   return [...history.slice(0, -1), { ...user, content: user.content.replace(/\n<\/contexto>$/, `\n${hint}\n</contexto>`) }]
 }
 
-/**
- * The agent loop. Each conversation has one queue: a person's messages, scheduled tasks and delegated work
- * are processed in order, never interleaved. Stop ends the current item only; anything queued after it still
- * runs. Every tool call goes through the Action Gate before it executes.
- */
 /** Tool groups backed by apps macOS asks permission for, and the setting that says the person already agreed. */
 const PROMPTED_GROUPS: Record<string, string> = {
   apps: 'calendar.consent',
@@ -750,6 +745,11 @@ function privateModelFailure(error: any) {
 const RETRY_LIMIT = 2
 const RETRY_WINDOW_MS = 20 * 60_000
 
+/**
+ * The agent loop. Each conversation has one queue: a person's messages, scheduled tasks and delegated work
+ * are processed in order, never interleaved. Stop ends the current item only; anything queued after it still
+ * runs. Every tool call goes through the Action Gate before it executes.
+ */
 export class Runtime {
   private active = new Map<string, Active>()
   /** Calls that keep failing, by conversation + tool + arguments: an agent never asks the person the same thing in a loop. */
@@ -758,7 +758,6 @@ export class Runtime {
   private asked = new Map<string, ApprovedStep[]>()
   /** Every ask still open (pending, or approved and not yet run): the same call again is «ya está pedido». */
   private open = new Set<ApprovedStep>()
-  /** Conversations whose model refused a request for being too long: their big tool results are sent cut. */
   /**
    * Conversations whose model refused a request for being longer than its context, with how long that history was
    * (historyTokens): they go on with their big tool results cut until their history is shorter again (turn()).
@@ -1219,7 +1218,6 @@ export class Runtime {
     return true
   }
 
-  /** A turn of hers that ended in a failure with nothing after her words: the thread says so, and how to go on. */
   /**
    * The line a turn of hers that failed leaves in the thread. `asked`: what she wrote in it. If she wrote again while it
    * ran, the line names what failed: under her newer words it would read as their answer.
@@ -4504,12 +4502,6 @@ export class Runtime {
     return `Ya hiciste esto a las ${at} («${done.title}»). Antes de repetirlo, comprueba en la página si llegó (una confirmación, un número de reserva o de pedido, el mensaje en enviados): repetirlo podría duplicarlo. Si de verdad hay que repetirlo, vuelve a llamarlo diciendo en para_que por qué (por ejemplo «Repetir el envío: la página dio un error»).`
   }
 
-
-  /**
-   * Where a routine or a planned check is right now: the conversation whose turn is doing it (`working`), or the one
-   * in whose queue it waits. So the chat she talks to can say «lo estoy haciendo» instead of doing it again, and
-   * nothing drops a run half-way by mistake (tools/core.ts task_cancel, services/vigia.ts ownWork).
-   */
   /** The routine whose run is the turn working in this conversation now, if one is. */
   routineIn(conversationId: string): string | undefined {
     const a = this.active.get(conversationId)
@@ -4519,6 +4511,11 @@ export class Runtime {
     if (item.opts.background && item.opts.alone === 'more') return item.opts.routineRef?.id
   }
 
+  /**
+   * Where a routine or a planned check is right now: the conversation whose turn is doing it (`working`), or the one
+   * in whose queue it waits. So the chat she talks to can say «lo estoy haciendo» instead of doing it again, and
+   * nothing drops a run half-way by mistake (tools/core.ts task_cancel, services/vigia.ts ownWork).
+   */
   scheduledIn(ownerId: string): { conversationId: string; working: boolean } | undefined {
     const mine = (q?: QueueItem) => q?.kind === 'scheduled' && (q.routineId === ownerId || !!q.checkIds?.includes(ownerId))
     let waiting: string | undefined
