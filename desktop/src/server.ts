@@ -10,7 +10,7 @@ import { findNode, loginPath, paths } from './paths'
 import { CHAT_SPEECH_PATH } from '../../shared/chat-dictation.ts'
 import { serverArgs, serverEnv } from './launch-guard'
 import { provenSocket, requestOn } from './server-proof'
-import { newerDataFailure, pidFileText, readPidFile, RotatingLog, scrubOldLines } from './server-files'
+import { newerDataFailure, pidFileText, readPidFile, RotatingLog } from './server-files'
 import { readPlainFile, writeFileReplacing } from './safe-write'
 import { t } from './i18n/index.ts'
 import { stopRecordedServer, stopServerChild } from './server-stop'
@@ -218,9 +218,7 @@ export class ServerProcess {
     const logDir = join(paths.data(), 'logs')
     mkdirSync(logDir, { recursive: true })
     this.logFile = join(logDir, 'server.log')
-    // Capped and rotated (server-files.ts); «Borrar todo» empties it from the server. Personal lines an older
-    // version left there are rewritten first, once.
-    if (!this.log) for (const f of [this.logFile, `${this.logFile}.1`, `${this.logFile}.2`]) scrubOldLines(f)
+    // Capped and rotated (server-files.ts); «Borrar todo» empties it from the server.
     this.log ??= new RotatingLog(this.logFile)
     const log = this.log
     // A restart gets new tokens: whatever was sent while the port had no server of ours is worthless now.
@@ -300,7 +298,12 @@ export class ServerProcess {
         this.startupDeadline(10 * 60_000)
       }
       if (m?.type === 'starting' && m.phase === 'services') this.startupDeadline()
-      if (m?.type === 'startup:error' && m.code === 'EADDRINUSE') startupError = new Error(t('server.puertoOcupado', { port: this.port }))
+      // What another try would only find again is said at once, with the way out.
+      if (m?.type === 'startup:error') {
+        if (m.code === 'EADDRINUSE') startupError = new Error(t('server.puertoOcupado', { port: this.port }))
+        if (m.code === 'EBUSY') startupError = new Error(t('server.anteriorSigueAbierto'))
+        if (m.code === 'ENOSPC') startupError = new Error(t('server.sinSitioEnElDisco'))
+      }
       if (m?.type === 'ready' && !this.up) {
         clearTimeout(this.startupTimer)
         this.readyAt = Date.now()

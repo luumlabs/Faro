@@ -17,6 +17,7 @@ const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { looker, lookOnce, agendaTick, WATCH_STREAK } = await import('../src/services/agenda.ts')
 const { health } = await import('../src/services/health.ts')
+const { taskView } = await import('../src/services/basics.ts')
 const { backgroundConversation, backgroundRun, notePresence, ownWork, planCheck, runDueChecks } = await import('../src/services/vigia.ts')
 const { checkOutboundUrl, checkSearchQuery, urlOrigin } = await import('../src/tools/provenance.ts')
 const { coreTools } = await import('../src/tools/core.ts')
@@ -117,13 +118,13 @@ test('watch: an enabled watch whose next_run_at became NULL is repaired by agend
   assert.ok(app.tasks.get(w.id).nextRunAt, 'repaired watch must have a valid nextRunAt')
 })
 
-test('watch: updating watch command resets stale watch cursor/errors; re-enabling with null next_run_at computes nextRun', (t) => {
+test('watch: updating watch command resets its stale cursor; re-enabling with null next_run_at computes nextRun', (t) => {
   const { app, createWatch } = setup(t)
   const w = createWatch(10, 'echo old-cmd')
-  app.tasks.looked(w.id, { seen: ['deadbeef'], failures: 4, error: 'falló', streak: 7, pending: ['abc'] }, new Date())
+  app.tasks.looked(w.id, { seen: ['deadbeef'], streak: 7, pending: ['abc'] }, new Date())
   app.tasks.update(w.id, { schedule: { type: 'watch', command: 'echo new-cmd', minutes: 15 } })
   const updated = app.tasks.get(w.id)
-  assert.equal(updated.watch, null, 'changing watch command must reset stale seen/failures/streak/pending')
+  assert.equal(updated.watch, null, 'changing watch command must reset stale seen/streak/pending')
   app.db.run('UPDATE tasks SET next_run_at = NULL WHERE id = ?', w.id)
   app.tasks.update(w.id, { enabled: true })
   assert.ok(app.tasks.get(w.id).nextRunAt, 'update({ enabled: true }) must repair null next_run_at even if already enabled')
@@ -211,7 +212,7 @@ test('watch: a rejected looker.look error is recorded (not swallowed), advances 
   }
   for (let i = 1; i <= 3; i++) {
     assert.equal(await lookOnce(app, app.tasks.get(w.id)), 'failed')
-    assert.equal(app.tasks.get(w.id).watch?.failures, i)
+    assert.equal(taskView(app.db, app.tasks.get(w.id)).watch?.failures, i)
   }
   const trouble = health(app.db).failing().find((p) => p.id === `watch:${w.id}`)
   assert.ok(trouble, 'thrown looker error must reach health board after 3 failures')

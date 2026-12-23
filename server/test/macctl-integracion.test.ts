@@ -132,28 +132,25 @@ describe('macctl helper, privacy code against a real app', { skip: ENABLED ? fal
       await body(t)
     })
 
-  guarded('screen guide reads the fixture, resolves a real control and refuses a stale window before acting', async () => {
-    // Pin even the read to this process. A focus change must never inspect another application during this test.
+  guarded('what is written where the keyboard was goes there or nowhere, and a control tells its window and its place', async () => {
     execFileSync('open', [join(dir, APP_NAME + '.app')])
-    const state = await waitFor(async () => {
-      const r = await helper.state({ frontOnly: true, frontPid: appPid, full: true })
-      return r.ok && r.result?.windowId ? r.result : undefined
-    }, { ms: 5000, step: 150, what: 'the fixture to be the focused window' })
-    assert.equal(state.app.pid, appPid)
-    const element = elementOf(state.text, /TextField "Plain field"/)
-    const description = await helper.call('describe', { app: String(appPid), element })
-    assert.equal(description.result?.windowId, state.windowId)
+    const { keyboard, windowId } = await waitFor(async () => {
+      const r = await helper.act({ action: 'focus', element: plain })
+      return r.ok && r.result?.state?.keyboard?.window && r.result.state.keyboard.element === plain ? r.result.state : undefined
+    }, { ms: 5000, step: 150, what: 'the plain field of the fixture to have the keyboard' })
+    const description = await helper.call('describe', { app: String(appPid), element: plain })
+    assert.equal(description.result?.windowId, windowId)
     assert.ok(description.result?.elementFrame?.w > 0 && description.result?.elementFrame?.h > 0)
-    const act = (frontWindowId: number) => helper.call('act', {
-      app: String(appPid), frontOnly: true, frontPid: appPid, frontWindowId,
-      steps: [{ action: 'set_value', element, value: 'Faro preview' }],
+    const type = (read: object) => helper.call('act', {
+      app: String(appPid), keyboard: { ...keyboard, writes: true, ...read }, steps: [{ action: 'type', text: 'Faro preview' }],
     })
-    assert.equal((await act(state.windowId + 1)).ok, false)
-    assert.doesNotMatch((await helper.state({ full: true })).result.text, /Faro preview/)
-    const done = await act(state.windowId)
-    assert.ok(done.ok, done.error ?? "Expected a write to the focused fixture")
-    assert.match((await helper.state({ full: true })).result.text, /Faro preview/)
-    await helper.act({ action: 'set_value', element, value: '' })
+    assert.equal((await type({ window: keyboard.window + 1000 })).code, 'ref_changed')
+    assert.equal((await type({ element: secret })).code, 'ref_changed')
+    assert.doesNotMatch((await helper.state()).result.text, /Faro preview/)
+    const done = await type({})
+    assert.ok(done.ok, done.error ?? 'Expected the text to go to the field that had the keyboard')
+    assert.match((await helper.state()).result.text, /Faro preview/)
+    await helper.act({ action: 'set_value', element: plain, value: '' })
   })
 
   guarded('nothing is private before Faro writes a secret: the picture and the copy go through', async () => {

@@ -5,8 +5,8 @@ import MacCtlCore
 /*
  * The Cua Driver inside Faro, run as macctl's own child (the copy that ships beside macctl: CuaLaunch).
  *
- * It is started the first time something is to be delivered through it, and inherits Faro's place in macOS's
- * privacy checks: a child of macctl is charged to the app that started macctl, so it uses Faro's Accessibility and
+ * It is started when an app is first read to work in it (Cua.warm), and inherits Faro's place in macOS's privacy
+ * checks: a child of macctl is charged to the app that started macctl, so it uses Faro's Accessibility and
  * Screen Recording and has no grant, row or prompt of its own. That is also why nobody else may reach it:
  *   - it listens nowhere. macctl talks to it on the child's own standard input and output (CuaWire), two pipes that
  *     only macctl and that child ever hold; there is no socket another program of hers could connect to;

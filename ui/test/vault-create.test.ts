@@ -131,7 +131,8 @@ test('a form that could not save says a fixed sentence chosen by the status, nev
   assert.equal(saveProblem(undefined, 'TypeError'), 'failed')
   const form = readFileSync(new URL('../src/chat/Private.tsx', import.meta.url), 'utf8')
   // The error it shows is a catalog sentence; an exception's own message is never drawn.
-  assert.match(form, /setProblem\(t\(PROBLEM\[saveProblem\(/)
+  assert.match(form, /useSending\(saveProblem\)/)
+  assert.match(form, /\{t\(PROBLEM\[problem\]\)\}/)
   assert.ok(!/\.message\b/.test(form), 'no server or exception text reaches the form')
 })
 
@@ -192,14 +193,6 @@ test('a prepared account is called by its site, never by the name the model gave
   assert.doesNotMatch(card, /fields\.label|name="label"|initial\.label/)
   assert.match(card, /accountHeading\(sites\)/)
   assert.match(card, /prepared=\{sites\}/)
-})
-
-test('«Guardada en tu Cofre» is said for a moment: it leaves by itself and when the conversation goes on', () => {
-  const src = readFileSync(new URL('../src/chat/Private.tsx', import.meta.url), 'utf8')
-  // It used to stay under the conversation for good, below everything said afterwards.
-  assert.match(src, /window\.setTimeout\(\(\) => setSaved\(\[\]\), SAVED_SHOWN_MS\)/)
-  assert.match(src, /useEffect\(\(\) => setSaved\(\[\]\), \[asked, conversationId, agentId\]\)/)
-  assert.match(src, /export const SAVED_SHOWN_MS = \d{4}\b/)
 })
 
 test('a login saved from the chat is not «no guardada» because the reload after it failed, and the form re-sends under the same key (A170)', () => {

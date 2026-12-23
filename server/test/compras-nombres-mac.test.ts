@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { until } from './support/wait.ts'
+import { describing } from './support/describing.ts'
 
 /*
  * On the Mac the money door does not depend on how a control is pressed:
@@ -127,7 +128,7 @@ async function mac(el: Record<string, unknown>, tool: string, args: Record<strin
   const sent: Record<string, unknown>[] = []
   class FakeMac extends (MacEngine as any) {
     async call(cmd: string, a: Record<string, unknown> = {}): Promise<any> {
-      if (cmd === 'describe') return { app: shop, focusedSecure: false, ...(a.element === 5 ? { role: 'AXButton', title: 'Siguiente', actions: ['Press'] } : el) }
+      if (cmd === 'describe') return describing(({ element }) => ({ app: shop, focusedSecure: false, ...(element === 5 ? { role: 'AXButton', title: 'Siguiente', actions: ['Press'] } : el) }))(a)
       if (cmd === 'act') {
         sent.push(...((a.steps as Record<string, unknown>[]) ?? []))
         return { ok: true, steps: [], state: { app: shop, diff: '~ ok' } }

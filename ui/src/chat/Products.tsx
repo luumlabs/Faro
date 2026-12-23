@@ -220,7 +220,7 @@ function Detail({ item, card, onClose }: { item: LinkCard; card: CardWays; onClo
     act()
   }
   useLayer(layer, leave, {
-    focus: '.pd-close',
+    focus: '.ps-close',
     keys: (key) => {
       const to = pageForKey(key, at, photos.length)
       if (to === undefined || photos.length < 2 || !key.startsWith('Arrow')) return false
@@ -228,30 +228,30 @@ function Detail({ item, card, onClose }: { item: LinkCard; card: CardWays; onClo
       return true
     },
   })
-  useSheetDrag(sheet, held, leave, { head: '.pd-handle' })
+  useSheetDrag(sheet, held, leave, { head: '.ps-handle' })
   return createPortal(
-    <div ref={layer} className="pd-layer" role="dialog" aria-modal="true" aria-labelledby={heading} data-modal>
-      <div className="pd-veil" aria-hidden="true" onClick={leave} />
-      <div ref={sheet} className="pd" data-bare={photos.length ? undefined : ''}>
-        <span className="pd-handle" aria-hidden="true">
+    <div ref={layer} className="ps-layer" role="dialog" aria-modal="true" aria-labelledby={heading} data-modal>
+      <div className="ps-veil" aria-hidden="true" onClick={leave} />
+      <div ref={sheet} className="ps" data-bare={photos.length ? undefined : ''}>
+        <span className="ps-handle" aria-hidden="true">
           <ControlArt name="handle" className="ex-24" />
         </span>
-        <button type="button" className="pd-close" aria-label={t('chat.cerrar')} onClick={leave}>
+        <button type="button" className="ps-close" aria-label={t('chat.cerrar')} onClick={leave}>
           <ControlArt name="close" />
         </button>
-        <div ref={held} className="pd-held" lang={item.lang} dir={item.dir}>
+        <div ref={held} className="ps-held" lang={item.lang} dir={item.dir}>
           {photos.length > 0 && <Photos ids={photos} at={at} onTurn={setAt} onOpen={() => setLarge(true)} />}
-          <div className="pd-words selectable">
+          <div className="ps-words selectable">
             {item.best && <Best />}
-            <h3 className="pd-name" id={heading}>
+            <h3 className="ps-name" id={heading}>
               {item.title}
             </h3>
             <Stars item={item} five />
             <Offer item={item} />
             {note && <p className="pr-note">{note}</p>}
             {(points.length > 0 || own) && (
-              <div className="pd-shop-says">
-                <p className="pd-label">{t(item.kind === 'product' ? 'articulos.diceLaTienda' : 'articulos.diceSuPagina')}</p>
+              <div className="ps-shop-says">
+                <p className="ps-label">{t(item.kind === 'product' ? 'articulos.diceLaTienda' : 'articulos.diceSuPagina')}</p>
                 {points.length > 0 ? (
                   <ul>
                     {points.map((point, i) => (
@@ -263,16 +263,16 @@ function Detail({ item, card, onClose }: { item: LinkCard; card: CardWays; onClo
                 )}
               </div>
             )}
-            {item.name && <p className="pd-whole">{item.name}</p>}
+            {item.name && <p className="ps-whole">{item.name}</p>}
           </div>
         </div>
-        <div className="pd-foot">
-          <button type="button" className="pd-go" onClick={then(() => openExternal(item.url))}>
+        <div className="ps-foot">
+          <button type="button" className="ps-go" onClick={then(() => openExternal(item.url))}>
             <ControlArt name="web" />
             {pageWords(item)}
           </button>
           {card.ask && (
-            <button type="button" className="pd-ask" onClick={then(card.ask)}>
+            <button type="button" className="ps-ask" onClick={then(card.ask)}>
               <ControlArt name="ask" />
               {t('articulos.preguntar')}
             </button>

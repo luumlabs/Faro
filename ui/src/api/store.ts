@@ -14,7 +14,8 @@ import { applyCodeWait, codesFrom, type CodeWait } from './codes.ts'
 import { parseHandoffs } from './handoffs.ts'
 import { OVERLAID, overlayLive, readProgress, settleRunning, updateAgents } from './state-overlay.ts'
 import { rafCoalesce } from './motion'
-import { acceptLocal, insertBySeq, isLocal, localFor, mergeLoaded, overPage, PAGE, reachAfterLoad, readAgain, reloadBefore, reloadQuery, withArrivals, withChange, withEarlier, type Reach } from './messages-merge'
+import { acceptLocal, apart, insertBySeq, isLocal, localFor, mergeLoaded, overPage, PAGE, reachAfterLoad, readAgain, reloadBefore, reloadQuery, withArrivals, withChange, withEarlier, type Reach } from './messages-merge'
+import { stillReading } from './moment.ts'
 import { t as tx } from '../i18n/index.ts'
 import { plainDetails } from '../components/approval-model.ts'
 import { sendLimit } from './send-limit.ts'
@@ -201,6 +202,8 @@ export interface Toast {
   tone?: 'info' | 'error' | 'success' | 'memory'
   /** For «Aprendí algo de ti»: the reflection it speaks of (its bubble says what was learned: ui/Learned.tsx). */
   learned?: string[]
+  /** On its way out (dismissToast). */
+  leaving?: boolean
 }
 
 /** A moment of a conversation she went to: what a search found, a link of Faro's, something in hand (api/moment.ts). */
@@ -233,6 +236,8 @@ export interface State {
   running: Record<string, string>
   /** When each run began (ms; the server's `startedAt`): every clock on screen counts from here (CH-A5). */
   runStarts: Record<string, number>
+  /** The turn she stopped of each conversation, by when it began (api/stop.ts). */
+  stopped: Record<string, number | undefined>
   /** Persistent structured progress per conversation (C3: `/api/state`, `task.progress`, `run.started`, `run.finished`, `ready`). */
   taskProgress: Record<string, TaskProgress>
   /**
@@ -270,7 +275,6 @@ export interface State {
   network: any
   settings: any
   memoryStats: any
-  unread: number
   toolGroups: string[]
   categories: string[]
   /** Bumped when a collection changes on the server; views refetch when their key changes. */
@@ -299,6 +303,7 @@ const initial: State = {
   asks: [],
   running: {},
   runStarts: {},
+  stopped: {},
   taskProgress: {},
   sent: {},
   messages: {},
@@ -319,7 +324,6 @@ const initial: State = {
   network: null,
   settings: {},
   memoryStats: {},
-  unread: 0,
   toolGroups: [],
   categories: [],
   versions: {},
@@ -433,8 +437,10 @@ export function bump(key: string) {
   setState((s) => ({ versions: { ...s.versions, [key]: (s.versions[key] ?? 0) + 1 } }))
 }
 
+/** What a note of the top takes to go (cards.css `notice-out`). */
+export const NOTICE_EXIT_MS = 320
 let toastId = 0
-/** Each note's time left: paused while the pointer rests on them (holdToasts), resumed when it leaves. */
+/** Each note's own time: another that arrives does not change it, and it waits while she reads one of them (holdToasts). */
 const toastTimers = new Map<number, { timer: number; due: number; left: number }>()
 let toastsHeld = false
 
@@ -447,19 +453,20 @@ function armToast(id: number, ms: number) {
 export function toast(title: string, body?: string, tone: Toast['tone'] = 'info', learned?: string[]) {
   const t: Toast = { id: ++toastId, title, body, tone, ...(learned?.length ? { learned } : {}) }
   setState((s) => ({ toasts: [...s.toasts.slice(-3), t] }))
-  // Notices.tsx drives the animated exit at 7s / 4.5s; keep a fallback timer here if Notices is not mounted.
-  armToast(t.id, tone === 'error' ? 9500 : 6500)
+  armToast(t.id, tone === 'error' ? 7000 : 4500)
 }
 
-/** A note goes now (its time ran out, or she swiped it away). */
+/** A note goes (its time ran out, or she touched it): it is seen to leave, and then it is gone. */
 export function dismissToast(id: number) {
   const t = toastTimers.get(id)
-  if (t) clearTimeout(t.timer)
+  if (!t) return
+  clearTimeout(t.timer)
   toastTimers.delete(id)
-  setState((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) }))
+  setState((s) => ({ toasts: s.toasts.map((x) => (x.id === id ? { ...x, leaving: true } : x)) }))
+  window.setTimeout(() => setState((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })), NOTICE_EXIT_MS)
 }
 
-/** The pointer is on the notes (the Mac): they wait; when it leaves, each gets at least 1.5 s more. */
+/** She has one of the notes open: they all wait; when she closes it, each gets at least 1.5 s more. */
 export function holdToasts(on: boolean) {
   if (on === toastsHeld) return
   toastsHeld = on
@@ -629,7 +636,6 @@ export async function refreshState() {
     network: s.network,
     settings: s.settings,
     memoryStats: s.memory,
-    unread: s.unread,
     toolGroups: s.toolGroups,
     categories: s.categories,
   }, read)
@@ -715,11 +721,11 @@ function finishPage(conversationId: string, wait: PageWait) {
 }
 
 /**
- * Conversations a reconnect did not read again (api/messages-merge.ts `readAgain`): what they hold may be missing
- * what happened during the gap, so the next one to show them reads them first (views/Faro.tsx reads one on every
- * opening; the ⌥Space panel asks `needsLoad`).
+ * Conversations a reconnect has not read again yet, each with the last message it held as the link came back (its seq):
+ * whole up to there, it may be missing what happened during the gap. Those `readAgain` leaves out (api/messages-merge.ts)
+ * are read by the next one to show them (views/Faro.tsx reads one on every opening; the ⌥Space panel asks `needsLoad`).
  */
-const stale = new Set<string>()
+const stale = new Map<string, number>()
 
 /** This conversation has to be read before it is shown: never loaded here, or left out by a reconnect. */
 export const needsLoad = (conversationId: string) => !state.messages[conversationId] || stale.has(conversationId)
@@ -749,6 +755,11 @@ export async function loadMessages(conversationId: string) {
     const list = pages.length === 1 ? latest : pages.reverse().flat()
     // A deletion event may arrive while the history request is in flight.
     if (arriving.get(conversationId) !== wait || (before && !(conversationId in state.messages))) return
+    // More was said during the gap than the page holds: what this screen had does not meet it, and one right after the
+    // other they would read as if nothing were missing. The latest stay; the rest is read as she goes back.
+    const whole = stale.get(conversationId)
+    const alone = !reach?.from && apart(list, whole)
+    const moment = alone ? stillReading(conversationId, whole!) : undefined
     setState((s) => {
       if (s.clientEpoch !== cEpoch || s.connectionEpoch !== epoch) return {}
       // What arrived while the page was on its way goes in once, with the first load that lands: on a first load, all of
@@ -756,8 +767,12 @@ export async function loadMessages(conversationId: string) {
       const loaded = before ? overPage(list, wait.got, wait.gone, wait.changed) : withArrivals(list, [...wait.got.values()], wait.gone, wait.changed)
       // Read under the connection it was asked on: nothing of a later gap can be missing from it.
       if (s.connectionEpoch === epoch) stale.delete(conversationId)
-      // Reconciled, never replaced (api/messages-merge.ts): hers that did not go, or are still on their way, stay.
-      return { messages: { ...s.messages, [conversationId]: mergeLoaded(loaded, s.messages[conversationId], before, reach?.from ? Infinity : PAGE, list) }, reach: { ...s.reach, [conversationId]: reachAfterLoad(s.reach[conversationId], list.length, list[0]?.seq) } }
+      return {
+        // Reconciled, never replaced (api/messages-merge.ts): hers that did not go, or are still on their way, stay.
+        messages: { ...s.messages, [conversationId]: mergeLoaded(loaded, s.messages[conversationId], before, reach?.from || alone ? Infinity : PAGE, list) },
+        reach: { ...s.reach, [conversationId]: reachAfterLoad(alone ? undefined : s.reach[conversationId], list.length, list[0]?.seq) },
+        ...(moment ? { moment } : {}),
+      }
     })
     noteSyncDone(epoch, conversationId)
   } finally {
@@ -870,21 +885,6 @@ export interface OutgoingFile {
   kind: string
 }
 
-/**
- * Sends one of her messages (CH-A2, CH-A1): the bubble is on screen in the same frame, as hers, and becomes the
- * stored one when the server has it. If it does not reach the Mac, it stays with «No se envió · Reintentar» — no
- * toast, nothing put back in the field. False when it failed.
- */
-/**
- * A verification code she typed for what waits in this conversation (api/codes.ts), in the box or the chat: straight to
- * that page or app, never to the model; the thread shows her bubble masked. `wait`: the one her screen showed (the Mac
- * refuses a code that names none), so a wait that took its place meanwhile does not get it. Throws the Mac's own sentence when it is not a code, or that
- * wait is no longer there.
- */
-// How long one try of sending her message may take (api/send-limit.ts): 20 s, and what its pictures and documents
-// take on a slow link.
-export { sendLimit }
-
 /** A reconnect can resume the same conversation. Pairing another base ends its pending sends. */
 function sendingClient(expected: FaroClient | null): FaroClient {
   if (!expected || client !== expected) throw new Error(tx('store.sinConexion'))
@@ -947,9 +947,13 @@ const notHeld = () => new Error(tx('store.sinConexion'))
  * there (SendHow.patient). The link is waited for a minute of the app in front (api/send-patience.ts), past the moment
  * the screen says it is slow: a return that takes long still takes her message. Then it did not go, and its bubble
  * says so with «Reintentar». It is sent by the client that is the base's by then.
+ *
+ * It goes from wherever she is by then: its conversation, if it is not the one on screen, is read again first, so that
+ * what came in it meanwhile is known too. A read that fails is not waited for.
  */
-async function heldToSend(expected: FaroClient | null, turn?: Promise<void>): Promise<FaroClient> {
+async function heldToSend(expected: FaroClient | null, conversationId: string, turn?: Promise<void>): Promise<FaroClient> {
   const wait = patience()
+  let readOn: number | undefined
   let wake = () => {}
   wait.onOver(() => wake())
   const off = subscribe(() => wake())
@@ -961,10 +965,14 @@ async function heldToSend(expected: FaroClient | null, turn?: Promise<void>): Pr
         // A socket that slept may still be confirming itself (api/client.ts wake): that is waited for too.
         await c.waitForReady?.(5000)
         if (settledToSend() && client === c) {
-          if (!turn) return c
           // Its turn, after the ones before it are done; the link may have gone meanwhile, so it is looked at again.
-          await turn
-          turn = undefined
+          if (turn) {
+            await turn
+            turn = undefined
+          } else if (stale.has(conversationId) && readOn !== state.connectionEpoch) {
+            readOn = state.connectionEpoch
+            await reloadChatAfterReconnect(conversationId).catch(() => undefined)
+          } else return c
           continue
         }
       }
@@ -1154,6 +1162,12 @@ export async function lookForCodeOnce(conversationId: string, wait: string, look
   sendingClient(c)
 }
 
+/**
+ * A verification code she typed for what waits in this conversation (api/codes.ts), in the box or the chat: straight to
+ * that page or app, never to the model; the thread shows her bubble masked. `wait`: the one her screen showed (the Mac
+ * refuses a code that names none), so a wait that took its place meanwhile does not get it. Throws the Mac's own
+ * sentence when it is not a code, or that wait is no longer there.
+ */
 export async function sendCode(conversationId: string, code: string, wait: string): Promise<{ id: string; kind: 'field' | 'handoff'; surface: 'browser' | 'mac'; place: string; web: boolean }> {
   const c = await readyToSend(client)
   const result = await sendingClient(c).post(`/api/conversations/${encodeURIComponent(conversationId)}/code`, { code, wait })
@@ -1162,9 +1176,11 @@ export async function sendCode(conversationId: string, code: string, wait: strin
 }
 
 /**
- * Her message, to the conversation it was written in (there is no other place it goes). `cards: false`: the screen it
- * was written on draws none of that conversation's cards (the ⌥Space panel), so a short «sí» is her words there, never
- * the answer to a card she cannot see.
+ * Her message, to the conversation it was written in (there is no other place it goes): its bubble is on screen in the
+ * same frame, and becomes the stored one when the Mac has it. If it does not get there it stays, with «No se envió ·
+ * Reintentar»: no toast, nothing put back in the field. False when it failed. `cards: false`: the screen it was written
+ * on draws none of that conversation's cards (the ⌥Space panel), so a short «sí» is her words there, never the answer
+ * to a card she cannot see.
  */
 export async function sendMessage(conversationId: string, payload: { text: string; images: OutgoingPicture[]; files?: OutgoingFile[]; refs?: Pointed[]; requestId?: string; plain?: boolean; cards?: false }, retryOf?: string, how: SendHow = {}): Promise<boolean> {
   let sender = client
@@ -1234,7 +1250,7 @@ export async function sendMessage(conversationId: string, payload: { text: strin
     if (tries >= SEND_TRIES || !ours(sender)) return null
     client!.recheck?.()
     if (tries > 1) await new Promise((resolve) => setTimeout(resolve, 1000 * (tries - 1)))
-    const c = await heldToSend(sender)
+    const c = await heldToSend(sender, conversationId)
     sender = c
     const kept = keptCopy(conversationId, requestId) ?? (how.changed?.() ? await readForCopy(conversationId, requestId) : undefined)
     if (kept) return { kept: { ok: true, messageId: kept.id, conversationId } }
@@ -1246,7 +1262,7 @@ export async function sendMessage(conversationId: string, payload: { text: strin
   try {
     if (plain && how.hold) throw notHeld()
     if (crossing) await crossed(payload.images, how.hold === true)
-    const c = how.hold ? await heldToSend(sender, place!.turn) : await readyToSend(sender, place?.turn)
+    const c = how.hold ? await heldToSend(sender, conversationId, place!.turn) : await readyToSend(sender, place?.turn)
     sender = c
     // Held, it goes only if what she saw as she pressed is still what is in front (one sent live went as she pressed).
     if (how.hold && how.allowed && !how.allowed()) throw refusedHere()
@@ -1269,6 +1285,12 @@ export async function sendMessage(conversationId: string, payload: { text: strin
       setState((st) => ({ messages: { ...st.messages, [conversationId]: (st.messages[conversationId] ?? []).map((m) => (m.id === localId ? { ...m, pending: false, failed: true, refused: true } : m)) } }))
       void loadMessages(conversationId).catch(() => undefined)
       return false
+    }
+    // It was the code a page or an app waited for (this screen did not know yet): the Mac put it there, and what the
+    // conversation keeps is its mask, which is no copy of this bubble's.
+    if (r?.code === true) {
+      dropLocal(conversationId, localId!)
+      return true
     }
     // The Mac names the stored message: from now on only that one can take this bubble's place (never an older
     // message with the same words), also when its `message.created` was missed and a reload brings it.
@@ -1383,7 +1405,7 @@ export const RELOAD_WAITS = [1500, 4000]
  * unlock a mobile return, every 5 s until one lands. `keep`: tried again anyway, waiting longer each time, until one
  * lands: what /api/state brings (the cards, who works) is not left as it was before the gap on any window.
  */
-async function again(read: () => Promise<unknown>, required: () => boolean = () => false, keep = false) {
+export async function again(read: () => Promise<unknown>, required: () => boolean = () => false, keep = false) {
   const epoch = state.connectionEpoch
   const waits = [0, ...RELOAD_WAITS]
   for (let i = 0; i < waits.length || keep || required(); i++) {
@@ -1431,6 +1453,12 @@ async function reloadChatAfterReconnect(id: string) {
   }
 }
 
+/**
+ * What is on screen of a conversation could not be read again: it is tried behind it, as after a return (the next one
+ * reads it too).
+ */
+export const readBehind = (id: string) => again(() => reloadChatAfterReconnect(id))
+
 function onEvent(e: any) {
   if (inFlight.size && OVERLAID.has(e.type)) for (const j of inFlight) j.push(e)
   if (e.type !== 'message.delta') commitDeltas.flush()
@@ -1449,7 +1477,7 @@ function onEvent(e: any) {
       void again(refreshState, () => !state.ready || (state.syncing && syncStatePending), true)
       // Only the conversations worth it now (api/messages-merge.ts `readAgain`); the rest are read when shown again.
       // The one on screen at once; the others (at work, or holding her bubbles) once the return is done.
-      for (const id of Object.keys(state.messages)) stale.add(id)
+      for (const [id, list] of Object.entries(state.messages)) if (!stale.has(id)) stale.set(id, list.findLast((m) => !isLocal(m))?.seq ?? 0)
       const onScreen = chatOnScreen() ?? ''
       for (const id of readAgain(state.messages, [onScreen], [...Object.keys(state.running), ...(Array.isArray(e.running) ? e.running : [])])) {
         const read = () => void again(() => reloadChatAfterReconnect(id), () => state.syncing && syncChat === id)
@@ -1538,9 +1566,6 @@ function onEvent(e: any) {
       setState((s) => ({ agents: updateAgents(s.agents, e) }))
       break
     case 'notification':
-      setState((s) => ({ unread: s.unread + 1 }))
-      bump('notifications')
-      break
     case 'notification.read':
     case 'notification.seen':
       bump('notifications')

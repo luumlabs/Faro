@@ -12,7 +12,6 @@ import { bus } from '../bus.ts'
 import { localDay } from '../services/budget.ts'
 import { id, log, sleep } from '../util.ts'
 import { compactAgentSkills, curatorLists, needsConsolidation, phaseOne } from './curator.ts'
-import { topicOf } from './guard.ts'
 import { maxInputTokens, runSkillLoop, type LoopResult } from './loop.ts'
 import type { EvidenceSource } from './manage.ts'
 import { observe, type Observation } from './observe.ts'
@@ -36,7 +35,6 @@ import {
 import { herWord, isWorkTool, signalsSince, teaches } from './signals.ts'
 import { SkillVectors } from './similar.ts'
 import { SkillStore } from './store.ts'
-import { parseSkill } from './format.ts'
 import { SKILL_MANAGE_ACTION, SKILL_TOOLS } from './tools.ts'
 import { languageLine } from '../i18n/index.ts'
 
@@ -126,11 +124,6 @@ export class SkillService {
     this.app = app
     this.store = new SkillStore(app.db)
     this.vectors = new SkillVectors(app)
-    try {
-      this.upgrade()
-    } catch (e: any) {
-      log.warn('skills upgrade:', e?.message ?? e)
-    }
     this.unsubscribe = bus.subscribe((e) => {
       // Never throws into whoever published.
       try {
@@ -703,43 +696,6 @@ export class SkillService {
   /** The diagnostics: by day, counters such as review, created, refused:<code>, observe:dropped:<code>. */
   diagnostics(): Record<string, Record<string, number>> {
     return this.app.db.setting<Record<string, Record<string, number>>>('skills.diagnostics', {})
-  }
-
-  /**
-   * Once per install: existing skills get their topic recomputed with the narrower rule («Sin embargo…» made a skill
-   * unloadable after the web), and those a review created in a conversation where she asked to learn or corrected a
-   * result are marked as taught.
-   */
-  private upgrade() {
-    const db = this.app.db
-    const version = db.setting<number>('skills.upgrade', 0)
-    if (version >= 3) return
-    if (version < 2) db.tx(() => {
-      for (const s of db.all<{ id: string; content: string; declared_topic: string | null }>('SELECT id, content, declared_topic FROM skills')) {
-        let body = s.content
-        try {
-          body = parseSkill(s.content).body
-        } catch {}
-        const files = db.all<{ content: string }>('SELECT content FROM skill_files WHERE skill_id = ?', s.id).map((f) => f.content)
-        db.run('UPDATE skills SET sensitive_category = ? WHERE id = ?', topicOf([body, ...files], s.declared_topic), s.id)
-      }
-      for (const s of db.all<{ id: string }>("SELECT id FROM skills WHERE origin = 'review' AND taught = 0")) {
-        const created = db.get<{ conversation_id: string | null; created_at: string }>("SELECT conversation_id, created_at FROM skill_events WHERE skill_id = ? AND action = 'create' ORDER BY seq LIMIT 1", s.id)
-        if (!created?.conversation_id) continue
-        const words = db
-          .all<{ role: string; source: string; hidden: number; content: string }>("SELECT role, source, hidden, content FROM messages WHERE conversation_id = ? AND role = 'user' AND created_at <= ?", created.conversation_id, created.created_at)
-          .filter((m) => herWord({ role: m.role, source: m.source, hidden: !!m.hidden }))
-          .map((m) => m.content)
-        if (teaches(words)) db.run('UPDATE skills SET taught = 1 WHERE id = ?', s.id)
-      }
-      db.setSetting('skills.upgrade', 2)
-    })
-    db.tx(() => {
-      for (const s of db.all<{ name: string; agent_id: string; bank: number }>('SELECT name, agent_id, bank FROM skills WHERE bank > 0')) {
-        this.store.restrictIndexHistory(s.agent_id, s.name, s.bank)
-      }
-      db.setSetting('skills.upgrade', 3)
-    })
   }
 
   // ── Privacy and lifecycle ─────────

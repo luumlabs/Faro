@@ -1,20 +1,20 @@
+import { Dot } from '../../art/Sample.tsx'
 import { formatValue } from '../../components/chat/visual/format.ts'
 import { fit, sectorPath, textWidth } from '../../components/chat/visual/geometry.ts'
 import { FS, layoutDots, type DotsLayout } from '../../components/chat/visual/layout.ts'
 import type { ScatterChart } from '../../components/chat/visual/types.ts'
 import type { Exploring } from '../../components/explore/state.ts'
-import { paintsAll, shapeSeed, WashShape } from './Paint.tsx'
-import { tone } from './tone.ts'
+import { paintsAll, Shape, shapeSeed } from './Paint.tsx'
 
 /**
- * Two numbers each: dots (and, in a bubble chart, a third one as their size). A dot is a dab of ink, big enough to
- * see; a bubble a painted wash with its water edge and, exactly at its two numbers, a speck of ink. Each point that
- * has a label says it where it touches nothing (components/chat/visual/dot-words.ts). Explored, the light is a round
- * glow on the point with its hairs to both axes (explore/Light.tsx, `free`); DotsAxes writes its two numbers on the
- * axes. `seed`: the chart's own tremor.
+ * Two numbers each: dots (and, in a bubble chart, a third one as their size). A dot is ink, big enough to see, and each
+ * series has its own mark besides its tone (`Dot`); a bubble is a body of ink with, exactly at its two numbers, a speck
+ * of it. Each point that has a label says it where it touches nothing (components/chat/visual/dot-words.ts). Explored,
+ * the light is a round glow on the point with its hairs to both axes (explore/Light.tsx, `free`); DotsAxes writes its
+ * two numbers on the axes. `seed`: the chart's own tremor.
  */
-export function DotsPlot({ c, W, locale, label, seed = 0 }: { c: ScatterChart; W: number; locale: string; label: string; seed?: number }) {
-  const { H, f, series, x, y, fx, fy, r, tones, words } = layoutDots(c, W, locale)
+export function DotsPlot({ c, W, locale, label, seed = 0, tall }: { c: ScatterChart; W: number; locale: string; label: string; seed?: number; tall?: number }) {
+  const { H, f, series, x, y, fx, fy, r, tones, words } = layoutDots(c, W, locale, tall)
   const bubble = c.type === 'bubble'
   const r1 = (v: number) => Math.round(v * 10) / 10
   // The points, with where they are on the paper; the bubbles biggest first, so a small one is never under a large one.
@@ -48,11 +48,11 @@ export function DotsPlot({ c, W, locale, label, seed = 0 }: { c: ScatterChart; W
       {order.map((d) =>
         bubble ? (
           <g key={`${d.j}:${d.k}`}>
-            <WashShape d={sectorPath(r1(d.cx), r1(d.cy), 0, d.r, 0, Math.PI * 2)} seed={shapeSeed(seed, d.j * 997 + d.k)} n={tones[d.j]!} paint={paint} className="pp-shape" />
+            <Shape d={sectorPath(r1(d.cx), r1(d.cy), 0, d.r, 0, Math.PI * 2)} seed={shapeSeed(seed, d.j * 997 + d.k)} n={tones[d.j]!} paint={paint} className="pp-bubble" />
             {!holds.has(`${d.j}:${d.k}`) && <circle className="pp-core" cx={r1(d.cx)} cy={r1(d.cy)} r={1.4} />}
           </g>
         ) : (
-          <circle key={`${d.j}:${d.k}`} cx={r1(d.cx)} cy={r1(d.cy)} r={d.r} className={`fill dot ${tone(tones[d.j]!)}`} />
+          <Dot key={`${d.j}:${d.k}`} x={r1(d.cx)} y={r1(d.cy)} r={d.r} n={tones[d.j]!} />
         ),
       )}
       {words.map((w) => (
@@ -71,7 +71,7 @@ export function DotsPlot({ c, W, locale, label, seed = 0 }: { c: ScatterChart; W
 
 /**
  * The two numbers of the point under the light (or the one picked), written where its hairs meet the axes, on a slip
- * of paper over the axis's own figures (diseno-visuales.md §1.6). Text nodes; nothing else moves.
+ * of paper over the axis's own figures. Text nodes; nothing else moves.
  */
 export function DotsAxes({ L, W, c, locale, seen }: { L: DotsLayout; W: number; c: ScatterChart; locale: string; seen: Exploring }) {
   const spot = seen.lit?.spot ?? seen.picked.at(-1)

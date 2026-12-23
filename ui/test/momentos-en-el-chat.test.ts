@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { atEndOf, leaving, without, writingIn, type Place, type Trail } from '../src/chat/trail.ts'
-import { exchange, openChat, VIEW, type Talk } from './support/chat-page.ts'
+import { AGENT, exchange, LINE, openChat, VIEW, type Talk } from './support/chat-page.ts'
+import { settle } from './support/dom.ts'
+import { until } from '../../server/test/support/wait.ts'
 
 /*
  * Going from one conversation to another, to the very moment something was said, and back to where she was
@@ -28,7 +30,7 @@ test('a search leads to the very message, however long ago it was: her words mar
   assert.deepEqual(c.marked(), ['Kinosaki'])
   assert.equal(c.at('v_300'), 80, 'under its date, near the top')
   const day = c.$$('.thread-day').map((d) => d.getBoundingClientRect().top)
-  assert.ok(day.includes(40), 'when it was said, right over it')
+  assert.ok(day.includes(c.high('v_300') - 40), 'when it was said, right over it')
   assert.equal(c.rows().length, 120, 'the stretch around it, not the months in between')
   // Back: to the end of «Faro», where she was.
   await c.press(c.$('.way button'))
@@ -124,7 +126,8 @@ test('reading up from there, and down to the end, brings the rest by itself: not
 })
 
 test('what was said before she opened it is simply there; only what comes while she looks rises into the page', async (t) => {
-  const c = await openChat(t, [viaje(700), cena])
+  const talk = viaje(700)
+  const c = await openChat(t, [talk, cena])
   await c.choose('Viaje a Japón')
   // The rows that enter with an animation, by their names (the date over one has none).
   const rising = () => c.$$('.thread .row').filter((r) => r.getAttribute('data-there') === null).map((r) => r.getAttribute('data-row') ?? 'fecha')
@@ -156,6 +159,39 @@ test('something said meanwhile waits at the end: what she reads is of then', asy
   assert.equal(c.atEnd(), 0)
 })
 
+test('more was said while she was away than is read again at once: at its end she sees the latest; reading further up, she goes on from where she was', async (t) => {
+  const talk = viaje(300)
+  const c = await openChat(t, [talk])
+  const work = (from: number, count: number) => talk.said.push(...exchange('w', count, { seq: from }))
+  await c.away(() => work(1000, 400))
+  assert.deepEqual([c.atEnd(), c.rows()[0], c.rows().at(-1), c.rows().length], [0, 'w_100', 'w_399', 300], 'nothing from before the gap right over what came after it')
+  // Reading further up, as she leaves the phone and comes back to it.
+  await c.scroll(-9000)
+  const reading = c.rows().map((id) => [id, c.at(id)!] as const).filter(([, top]) => top >= 0 && top < VIEW)
+  await c.away(() => talk.said.push(...exchange('x', 500, { seq: 2000 })))
+  assert.ok(reading.length > 2)
+  assert.deepEqual(reading.map(([id]) => c.at(id)), reading.map(([, top]) => top), 'nothing she reads moves')
+  assert.equal(c.says('Respuesta 499'), false, 'nor is what came long after put under it')
+  assert.equal(c.way(), '', 'she has gone nowhere')
+  // On from there, down to the latest, with nothing left out; and back up to the first thing said.
+  await c.scroll(120_000)
+  while (c.state().moment?.stretch) assert.equal(await c.near('last'), true)
+  assert.deepEqual(c.rows(), [...Array.from({ length: 300 }, (_, i) => `w_${i + 100}`), ...Array.from({ length: 500 }, (_, i) => `x_${i}`)])
+  await c.near('first')
+  assert.equal(c.rows()[0], 'v_100')
+})
+
+test('and the arrow takes her from there straight to the latest', async (t) => {
+  const talk = viaje(300)
+  const c = await openChat(t, [talk])
+  await c.scroll(-3000)
+  const top = c.at('v_250')
+  await c.away(() => talk.said.push(...exchange('w', 400, { seq: 1000 })))
+  assert.equal(c.at('v_250'), top)
+  await c.press(c.$('.round.to-end'))
+  assert.deepEqual([c.atEnd(), c.rows()[0], c.rows().at(-1)], [0, 'w_100', 'w_399'])
+})
+
 test('of a conversation she leaves, only its latest stays read: come back to, it does not weigh what she once went through', async (t) => {
   const c = await openChat(t, [faro(), viaje(1000)])
   await c.choose('Viaje a Japón')
@@ -179,6 +215,35 @@ test('what did not come as she reads back is asked for again by itself, and noth
   await c.near('first')
   assert.deepEqual([asked(), c.rows()[0], c.at('v_300'), c.$$('.thread-edge.reading').length], [2, 'v_121', 80, 0])
   assert.equal(c.says('Load failed'), false)
+})
+
+test('another conversation that starts to work, or ends, says so over the thread and moves nothing she is reading', async (t) => {
+  const c = await openChat(t, [faro(80), viaje(), cena])
+  /** What is in sight, and how high. */
+  const seen = () => c.rows().map((id) => [id, c.high(id)] as const).filter(([, top]) => top > 2 * LINE && top < VIEW)
+  const around = async (id: string, look: () => void) => {
+    for (const [type, lines] of [['run.started', 1], ['run.finished', 0]] as const) {
+      await c.hears({ type, conversationId: id, agentId: AGENT.id })
+      await until(() => c.$$('.elsewhere').length === lines)
+      await settle(10)
+      look()
+    }
+  }
+  const stays = async (where: string) => {
+    const was = seen()
+    assert.ok(was.length > 2)
+    await around('cnv_cena', () => assert.deepEqual(seen(), was, where))
+  }
+  await stays('at the end')
+  await c.scroll(-900)
+  await stays('reading further up')
+  await c.go('cnv_viaje', 'v_300')
+  await stays('at the moment she went to')
+  assert.deepEqual(c.glides, [], 'nothing had to move')
+  // One too short to scroll cannot make up for it: it goes to its new place gliding, and back.
+  await c.go('cnv_cena')
+  await around('cnv_viaje', () => undefined)
+  assert.deepEqual(c.glides, [`0 ${-LINE}px`, `0 ${LINE}px`])
 })
 
 test('a name it gets on another screen is the one at the top, and on the way back to it', async (t) => {
@@ -234,6 +299,26 @@ test('a conversation that is gone gives way to «Faro»; one that could not be r
   assert.deepEqual([c.title(), c.way(), c.atEnd()], ['Cena del sábado', 'Faro', 0])
 })
 
+test('one she has read before stays on screen though it cannot be read now, and is brought up to date behind; nothing she does meanwhile is undone', async (t) => {
+  let fail = false
+  const talk = viaje(40)
+  const c = await openChat(t, [faro(), talk], { answer: (_method, path) => (fail && path.startsWith('/api/conversations/cnv_viaje') ? Promise.reject(new TypeError('Load failed')) : undefined) })
+  await c.choose('Viaje a Japón')
+  await c.choose('Faro')
+  fail = true
+  await c.choose('Viaje a Japón')
+  assert.deepEqual([c.title(), c.$$('.chat-problem').length, c.rows().at(-1)], ['Viaje a Japón', 0, 'v_39'])
+  // The same where she already is: a notice of the conversation in front of her takes nothing from her.
+  await c.go('cnv_viaje')
+  assert.deepEqual([c.$$('.chat-problem').length, c.rows().length], [0, 40])
+  await c.press(c.$('.who'))
+  talk.said.push(...exchange('w', 2, { seq: 9000 }))
+  fail = false
+  await settle(1700)
+  assert.equal(c.rows().at(-1), 'w_1')
+  assert.equal(c.$$('.sheet').length, 1, 'the list she opened meanwhile stays open')
+})
+
 test('its words are asked for with it, once; an incognito one\'s only when the base has said it is hers to open', async (t) => {
   const order: string[] = []
   const c = await openChat(t, [faro(), cena, { id: 'cnv_i', title: '', incognito: true, said: exchange('i', 2, { seq: 7000 }) }], { answer: (method, path) => void (method === 'GET' && path.startsWith('/api/conversations/') && order.push(path.split('?')[0]!)) })
@@ -243,6 +328,41 @@ test('its words are asked for with it, once; an incognito one\'s only when the b
   order.length = 0
   await c.choose('Efímero')
   assert.deepEqual(order, ['/api/conversations/cnv_i', '/api/conversations/cnv_i/messages'])
+})
+
+test('a notice opens one she has read before with its words on screen at once, and all of it is read together, once', async (t) => {
+  let hold: Promise<void> | undefined
+  const asked: string[] = []
+  const c = await openChat(t, [faro(), cena], { answer: (method, path) => {
+    if (method !== 'GET' || !path.startsWith('/api/conversations/')) return undefined
+    asked.push(path.split('?')[0]!)
+    // The base takes its time from here on.
+    return hold?.then(() => (path.includes('/messages') ? cena.said.map((m) => ({ ...m, conversationId: cena.id, reasoning: '', source: 'agent', hidden: false })) : { ...cena, said: undefined, agentId: 'agt_faro', updatedAt: cena.said.at(-1)!.createdAt }))
+  } })
+  await c.choose('Cena del sábado')
+  await c.choose('Faro')
+  // Something of one changed since the app opened: from then on their titles are followed, and her list read ahead again.
+  await c.named('cnv_faro', 'Faro de siempre')
+  await settle(500)
+  let answers = () => {}
+  hold = new Promise((r) => { answers = r })
+  asked.length = 0
+  await c.go(cena.id)
+  assert.deepEqual([c.title(), c.rows().length, c.$$('.chat-problem').length], ['Cena del sábado', cena.said.length, 0])
+  assert.deepEqual(asked.toSorted(), ['/api/conversations/cnv_cena', '/api/conversations/cnv_cena/messages'])
+  answers()
+  await settle(40)
+  assert.equal(c.rows().length, cena.said.length)
+  assert.equal(asked.length, 2)
+})
+
+test('one she has not read yet has its name at once, while its words come', async (t) => {
+  let hold: Promise<void> | undefined
+  const c = await openChat(t, [faro(), cena], { answer: (method, path) => (hold && method === 'GET' && path.startsWith('/api/conversations/cnv_cena') ? hold : undefined) })
+  await settle(500)
+  hold = new Promise(() => {})
+  await c.go(cena.id)
+  assert.deepEqual([c.title(), c.rows()], ['Cena del sábado', []])
 })
 
 // ── A page nothing has been said on ──

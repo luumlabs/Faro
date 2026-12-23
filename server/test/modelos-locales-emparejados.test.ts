@@ -104,7 +104,6 @@ test('a paired phone selects an installed Mac model and uses it in the same chat
     const before = probes.length
     assert.equal((await request('GET', catalog)).status, 401)
     assert.equal((await request('POST', select, undefined, { server: 'omlx', model: localModel })).status, 401)
-    assert.equal((await phone('GET', '/api/onboarding/local')).status, 403)
     assert.equal((await phone('PUT', '/api/providers/local', { baseUrl: 'https://fixture.invalid', enabled: true })).status, 403)
     assert.equal((await phone('PATCH', `/api/agents/${main.id}`, { provider: 'local', model: 'fixture-not-installed' })).status, 403)
     assert.equal((await phone('POST', select, { server: 'omlx', model: localModel, baseUrl: 'https://fixture.invalid' })).status, 400)

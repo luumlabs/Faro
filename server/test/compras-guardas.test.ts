@@ -21,6 +21,7 @@ const { toolsFor } = await import('../src/tools/registry.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 import type { App as AppT } from '../src/app.ts'
+import { describing } from './support/describing.ts'
 
 const requests: ChatRequest[] = []
 PROVIDERS.push({
@@ -919,10 +920,12 @@ test('C7 macOS: a checkbox, radio or switch that only chooses a way to pay («Pa
   class FakeMac extends MacEngine {
     async call<T = any>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
       if (cmd === 'describe') {
-        const elId = args.element !== undefined ? Number(args.element) : undefined
-        if (elId !== undefined) onDescribe?.(elId)
-        const el = elId !== undefined ? macElements[elId] : undefined
-        return { app: { name: 'BillingApp', bundleId: 'test.billing' }, focusedSecure: false, ...(el ?? {}) } as T
+        return describing(({ element }) => {
+          const elId = element !== undefined ? Number(element) : undefined
+          if (elId !== undefined) onDescribe?.(elId)
+          const el = elId !== undefined ? macElements[elId] : undefined
+          return { app: { name: 'BillingApp', bundleId: 'test.billing' }, focusedSecure: false, ...(el ?? {}) }
+        })(args) as T
       }
       if (cmd === 'act') {
         for (const s of (args.steps as any[]) ?? []) {

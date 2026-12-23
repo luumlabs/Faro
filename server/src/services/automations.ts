@@ -1,10 +1,10 @@
 import type { App } from '../app.ts'
 import type { Db } from '../db.ts'
-import { describeSchedule, type DigestItem, type Schedule } from './basics.ts'
+import { describeSchedule, isHers, type DigestItem, type Schedule } from './basics.ts'
 import { containedIn, terms } from '../memory/memory.ts'
 import { dayOf, fromMinutes } from './rhythm.ts'
 import { id, now, sha256, UserError } from '../util.ts'
-import { say, sayAll } from '../i18n/index.ts'
+import { say } from '../i18n/index.ts'
 
 /*
  * Routines Faro proposes on its own (docs/proactividad-v2.md §5; docs/profundidad/02-proactividad.md A8). Proposing
@@ -320,13 +320,12 @@ export function closeProposal(db: Db, proposalId: string, status: 'accepted' | '
 }
 
 /**
- * Her answer to a routine proposal (the button she tapped, or null for her own words); returns what the agent hears.
- * What a button schedules is its id (routine-daily…). Only a card from before those ids (`legacy`) is read by its
- * label, which Faro wrote then in one of its languages.
+ * Her answer to a routine proposal (the button she tapped, or none for her own words); returns what the agent hears.
+ * What a button schedules is its id (routine-daily…), never its words.
  */
-export function answerRoutine(app: Pick<App, 'db' | 'tasks' | 'activity'>, input: { agentId: string; routine: RoutineSpec; optionId?: string; label: string | null; then?: string; legacy?: boolean }): string {
+export function answerRoutine(app: Pick<App, 'db' | 'tasks' | 'activity'>, input: { agentId: string; routine: RoutineSpec; optionId?: string; then?: string }): string {
   const r = input.routine
-  const choice = input.optionId?.startsWith('routine-') ? input.optionId.slice('routine-'.length) : input.legacy ? (['daily', 'weekdays', 'no'] as const).find((k) => sayAll(`automations.${k}`).includes(input.label ?? '')) : undefined
+  const choice = input.optionId?.startsWith('routine-') ? input.optionId.slice('routine-'.length) : undefined
   if (choice === 'daily' || choice === 'weekdays') {
     const schedule: Schedule = { type: 'daily', time: r.time, ...(choice === 'weekdays' ? { days: [1, 2, 3, 4, 5] } : {}) }
     const task = app.tasks.create({ agentId: input.agentId, title: r.title, instructions: r.instructions, schedule, createdBy: 'user' })
@@ -345,7 +344,8 @@ export function answerRoutine(app: Pick<App, 'db' | 'tasks' | 'activity'>, input
 
 /**
  * Routines nobody looks at: recurring tasks (not the morning brief) older than two weeks whose last ≥ 3 notices of
- * the last two weeks are all unread and unseen. They are paused, and the digest says so.
+ * the last two weeks are all unread and unseen. They are paused, and the digest says so. Never her reminders nor her
+ * «avísame si…»: she reads those on her lock screen, which leaves no trace here.
  */
 export function pauseUnwatchedRoutines(app: Pick<App, 'db' | 'tasks' | 'activity'>, at = new Date()): DigestItem[] {
   const since = new Date(at.getTime() - UNWATCHED_DAYS * 86_400_000).toISOString()
@@ -353,6 +353,7 @@ export function pauseUnwatchedRoutines(app: Pick<App, 'db' | 'tasks' | 'activity
   const out: DigestItem[] = []
   for (const t of app.tasks.list()) {
     if (!t.enabled || t.schedule.type === 'once' || t.id === brief || !t.conversationId || t.createdAt > since) continue
+    if (t.reminder || (t.schedule.type === 'watch' && isHers(t))) continue
     const notes = app.db.all<{ read: number; seen_at: string | null }>("SELECT read, seen_at FROM notifications WHERE conversation_id = ? AND created_at >= ? AND kind IN ('notice', 'ask')", t.conversationId, since)
     if (notes.length < 3 || notes.some((n) => n.read || n.seen_at)) continue
     app.tasks.update(t.id, { enabled: false })

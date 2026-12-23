@@ -1,17 +1,20 @@
 import { addReadings } from './geometry.ts'
+import { given } from './layout.ts'
 import { finite, list } from './plot.ts'
 import type { FlowChart } from './types.ts'
 
 /*
- * A flow (sankey), laid out (diseno-visuales.md §1.6, §2.8): where something comes from and where it goes, its names
- * in columns and its flows as water between them. Pure and deterministic: the same flow at the same width is the same
- * picture on every device, and what the light finds in it (chart-hits.ts) comes from these same numbers.
+ * A flow (sankey), laid out: where something comes from and where it goes, its names in columns and its flows as water
+ * between them. Pure and deterministic: the same flow at the same width is the same picture on every device, and what
+ * the light finds in it (chart-hits.ts) comes from these same numbers.
  *
  *   columns     each name stands one column after the furthest name that flows into it (the longest path)
  *   order       in a column, by where the names it comes from (then where it goes) stand: two passes, ties by the
  *               order they were written in, so the water crosses as little as it can
  *   heights     a name is as tall as what goes through it (the larger of what comes in and what goes out); every flow
  *               as wide at both ends as its value; each name keeps room for its words even when it is thin
+ *   words       a name and its value in one row where every one of them fits, and otherwise the value under its name,
+ *               for all of them; with no room for that either, a column whose values do not all fit writes none
  *   water       each flow is a band of two cubic curves between its two names: only M L C Z (it can be painted)
  *
  * The server already sums pairs written twice and refuses circles (server/src/tools/visual-schema.ts readFlow); here a
@@ -100,8 +103,17 @@ export function flowModel(c: FlowChart): FlowModel {
   return { names, links, col, cols: n ? Math.max(...col) + 1 : 0, into, away, value: names.map((_, i) => Math.max(into[i]!, away[i]!)) }
 }
 
-/** The measures of a flow: a name's ink is 3 px wide; names 10 px apart (4 when a column is crowded); a name's room for its words. */
-export const FLOW = { nodeW: 3, gap: 10, tight: 4, line: 14, minH: 160, pad: 4 } as const
+/**
+ * The measures of a flow: a name's ink is 3 px wide; names 10 px apart (4 when a column is crowded); a name's room for
+ * its words, in one row or in two; and how much taller than its width asks two rows may make it.
+ */
+export const FLOW = { nodeW: 3, gap: 10, tight: 4, line: 14, pair: 27, minH: 160, pad: 4, stretch: 1.6 } as const
+
+/** How wide what is written beside a name is: its words in one row, and in two (the wider of the name and its value). */
+export interface FlowWidth {
+  one: number
+  two: number
+}
 
 export interface FlowNode {
   name: string
@@ -116,6 +128,8 @@ export interface FlowNode {
   /** Its words go to the left of its ink (the first column) or to its right, and fit in this many pixels. */
   side: 'left' | 'right'
   room: number
+  /** Its value is written after its name (or under it, `FlowLayout.rows`): every name of its column has room for its own. */
+  valued: boolean
 }
 
 export interface FlowRibbon {
@@ -133,14 +147,14 @@ export interface FlowRibbon {
   w: number
   /** The band, in cubic curves (M L C Z only). */
   d: string
-  /** The tone of its water: the column it comes from (sea, light, rose, sand). */
-  tone: number
 }
 
 export interface FlowLayout {
   W: number
   H: number
   cols: number
+  /** How many rows a name and its value take. */
+  rows: 1 | 2
   nodes: FlowNode[]
   ribbons: FlowRibbon[]
   /** Each column's names, from the top. */
@@ -173,13 +187,23 @@ export function ribbonAt(r: Pick<FlowRibbon, 'x0' | 'x1'>, x: number): number | 
 }
 
 /**
- * A flow laid out at width `W`. `words(i)`: how wide the words written beside name `i` are, in pixels (its name and
- * its value); they decide the room kept on the left of the first column and on the right of the last.
+ * A flow laid out at width `W`. `words(i)`: how wide what is written beside name `i` is; it decides the room kept on the
+ * left of the first column and on the right of the last, and in how many rows they are written. `tall`: the height it
+ * is given, where its place has one.
  */
-export function layoutFlow(m: FlowModel, W: number, words: (i: number) => number): FlowLayout {
+export function layoutFlow(m: FlowModel, W: number, words: (i: number) => FlowWidth, tall?: number): FlowLayout {
+  const inOne = flowIn(m, W, (i) => words(i).one, 1, tall)
+  if (inOne.nodes.every((nd) => nd.valued)) return inOne
+  const inTwo = flowIn(m, W, (i) => words(i).two, 2, tall)
+  const most = tall ?? inOne.H * FLOW.stretch
+  return inTwo.H <= most && inTwo.nodes.every((nd) => nd.valued) ? inTwo : inOne
+}
+
+function flowIn(m: FlowModel, W: number, words: (i: number) => number, rows: 1 | 2, tall?: number): FlowLayout {
   const n = m.names.length
   const cols = Math.max(2, m.cols)
-  const { nodeW, line, pad } = FLOW
+  const { nodeW, pad } = FLOW
+  const line = rows === 2 ? FLOW.pair : FLOW.line
   // Room for the words: the first column's on its left, the last's on its right; narrower with more columns.
   const share = cols <= 2 ? 0.32 : cols === 3 ? 0.26 : 0.2
   const widest = (c: number) => Math.max(0, ...m.names.map((_, i) => (m.col[i] === c ? words(i) : 0)))
@@ -193,8 +217,8 @@ export function layoutFlow(m: FlowModel, W: number, words: (i: number) => number
   const order: number[][] = Array.from({ length: cols }, () => [])
   for (let i = 0; i < n; i++) order[Math.min(cols - 1, m.col[i]!)]!.push(i)
   const crowd = Math.max(1, ...order.map((o) => o.length))
-  const base = Math.round(Math.min(W > 720 ? 460 : 300, Math.max(FLOW.minH, W * 0.5)))
-  const gap = crowd * line + (crowd - 1) * FLOW.gap + 2 * pad <= Math.max(base, 300) ? FLOW.gap : FLOW.tight
+  const base = tall ? given(tall, FLOW.minH, W * 0.8) : Math.round(Math.min(W > 720 ? 460 : 300, Math.max(FLOW.minH, W * 0.5)))
+  const gap = crowd * line + (crowd - 1) * FLOW.gap + 2 * pad <= (tall ? base : Math.max(base, 300)) ? FLOW.gap : FLOW.tight
   const H = Math.max(base, crowd * line + (crowd - 1) * gap + 2 * pad)
   // How many pixels a unit of value is: the most that lets every column fit, each name keeping its line.
   const fits = (k: number) => order.every((o) => o.reduce((s, i) => s + Math.max(m.value[i]! * k, line), 0) + (o.length - 1) * gap <= H - 2 * pad)
@@ -207,7 +231,7 @@ export function layoutFlow(m: FlowModel, W: number, words: (i: number) => number
     else hi = mid
   }
   const k = lo
-  const nodes: FlowNode[] = m.names.map((name, i) => ({ name, col: Math.min(cols - 1, m.col[i]!), value: m.value[i]!, x: 0, y0: 0, y1: 0, mid: 0, side: 'right', room: 0 }))
+  const nodes: FlowNode[] = m.names.map((name, i) => ({ name, col: Math.min(cols - 1, m.col[i]!), value: m.value[i]!, x: 0, y0: 0, y1: 0, mid: 0, side: 'right', room: 0, valued: false }))
   const place = (c: number) => {
     const o = order[c]!
     const total = o.reduce((s, i) => s + Math.max(m.value[i]! * k, line), 0) + (o.length - 1) * gap
@@ -225,7 +249,11 @@ export function layoutFlow(m: FlowModel, W: number, words: (i: number) => number
       at += slot + gap
     }
   }
-  for (let c = 0; c < cols; c++) place(c)
+  for (let c = 0; c < cols; c++) {
+    place(c)
+    const valued = order[c]!.every((i) => words(i) <= nodes[i]!.room)
+    for (const i of order[c]!) nodes[i]!.valued = valued
+  }
   // Two passes by barycentre: left to right by where each name's sources stand, then right to left by its targets.
   const centre = (ends: { at: number; value: number }[], own: number) => {
     const w = ends.reduce((s, e) => s + e.value, 0)
@@ -263,7 +291,7 @@ export function layoutFlow(m: FlowModel, W: number, words: (i: number) => number
     const x0 = a.x + nodeW
     const x1 = b.x
     const w = l.value * k
-    return { link: j, from: l.from, to: l.to, value: l.value, x0, x1, sy: sy[j]!, ty: ty[j]!, w, d: ribbonPath(x0, x1, sy[j]!, ty[j]!, w), tone: 1 + (a.col % 4) }
+    return { link: j, from: l.from, to: l.to, value: l.value, x0, x1, sy: sy[j]!, ty: ty[j]!, w, d: ribbonPath(x0, x1, sy[j]!, ty[j]!, w) }
   })
-  return { W, H: Math.ceil(H), cols, nodes, ribbons, order, outs, ins }
+  return { W, H: Math.ceil(H), cols, rows, nodes, ribbons, order, outs, ins }
 }

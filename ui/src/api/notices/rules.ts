@@ -191,9 +191,6 @@ export function destinationOf(tap: Tap, k: Known): Destination {
   return { kind: 'conversation', agentId: target.agentId, ...(conversationId ? { conversationId, ...(target.moment ? { moment: target.moment } : {}) } : {}) }
 }
 
-/** Where each destination is among the two places and the sheet of Ajustes. */
-export const placeOfDestination = (d: Destination): Place | 'ajustes' => (d.kind === 'conversation' ? 'faro' : d.kind === 'book' ? 'bitacora' : 'ajustes')
-
 // ── What is in front of her ──────────────────────────────────────────────────────────────────────────────
 
 /** What the window shows: the place, whether Ajustes covers it, and the conversation the chat has open. */

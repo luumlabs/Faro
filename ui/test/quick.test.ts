@@ -461,7 +461,7 @@ test('why something did not go is read from the status code, never from the serv
   const panel = readFileSync(new URL('../src/views/Quick.tsx', import.meta.url), 'utf8')
   assert.doesNotMatch(panel, /e\.message|\.message \?/)
   const chat = readFileSync(new URL('../src/views/Faro.tsx', import.meta.url), 'utf8')
-  const secret = chat.slice(chat.indexOf('if (isVaultSecretText(payload.text))'), chat.indexOf('follow.toEnd()\n      void haptic'))
+  const secret = chat.slice(chat.indexOf('if (secret) {'), chat.indexOf('follow.toEnd()\n      void haptic'))
   assert.ok(secret.length > 100 && !/\.message/.test(secret) && secret.includes('saveProblem('))
 })
 

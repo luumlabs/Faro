@@ -36,8 +36,17 @@ test('bars stand on zero, one per value, side by side per series; a gap is no ba
     [1, 1, 2, 0, 5, 1, 2],
     [2, 1, 2, 0, -6, 1, 2],
   ])
-  assert.equal(m.say, false, 'two series: the axis says the values')
-  assert.equal(upright(bar(), 'es').say, true, 'one series of few bars: each says its own')
+  // Each bar says its own value, at its end; the values axis has then nothing to add.
+  assert.deepEqual(m.says.map((x) => [x.i, x.slot, x.at, x.value, !!x.under]), [[0, 0, 1, 1, false], [2, 0, 3, 3, false], [0, 1, 4, 4, false], [1, 1, 5, 5, false], [2, 1, -6, -6, true]])
+  assert.equal(m.whole, true)
+})
+
+test('a stack says what it all comes to, and only when every part adds; beside a line the bars say nothing', () => {
+  const up = upright(bar({ stacked: true, series: [{ name: 'A', values: [10, 0.1, 5] }, { name: 'B', values: [5, 0.2, -2] }] }), 'es')
+  assert.deepEqual(up.says.map((x) => [x.i, x.value]), [[0, 15], [1, 0.3]], 'as she would add it; a stack that goes both ways ends in two places, and neither is its sum')
+  assert.equal(up.whole, false, 'the parts are read on the axis')
+  const combo = upright({ type: 'combo', labels: ['a'], series: [{ name: 'Ventas', values: [1] }, { name: 'Meta', values: [2] }] }, 'es')
+  assert.deepEqual([combo.says, combo.whole], [[], false])
 })
 
 test('a stacked bar is as tall as its sum, and each part keeps its own size', () => {
@@ -64,12 +73,18 @@ test('a line keeps its gaps and does not have to start at zero; an area does', (
 
 test('a combo draws each series as it says it is; highlighting dims the rest and changes no number', () => {
   const m = upright({ type: 'combo', labels: ['a', 'b'], series: [{ name: 'Ventas', values: [1, 2], kind: 'bar' }, { name: 'Meta', values: [2, 2], kind: 'line' }, { name: 'Otra', values: [3, 1] }] }, 'es')
-  // The bars take the shapes' order (sea first); the lines, ink first, and never a tone a bar has.
-  assert.deepEqual(m.rects.map((r) => r.tone), [1, 1])
-  assert.deepEqual(m.lines.map((l) => [l.series, l.tone]), [[1, 0], [2, 2]])
+  // The bars take the pale shapes first; the lines, ink first, and never a tone a bar has.
+  assert.deepEqual(m.rects.map((r) => r.tone), [2, 2])
+  assert.deepEqual(m.lines.map((l) => [l.series, l.tone]), [[1, 0], [2, 4]])
   const lit = upright(bar({ highlight: 'Feb' }), 'es')
   assert.deepEqual(lit.rects.map((r) => !!r.dim), [true, false, true])
   assert.deepEqual(lit.rects.map((r) => r.to), [120, 80, 100])
+  assert.equal(lit.lit, 1)
+  // It names it as it was written or as the axis shows it; a name that is no category's lights nothing and dims nothing.
+  const months = { labels: ['2026-01', '2026-02', '2026-03'] }
+  assert.deepEqual(['2026-02', upright(bar(months), 'es').labels[1]!].map((highlight) => upright(bar({ ...months, highlight }), 'es').lit), [1, 1])
+  const none = upright(bar({ highlight: 'Agosto' }), 'es')
+  assert.deepEqual([none.lit, none.rects.some((r) => r.dim)], [undefined, false])
   // A target that is not a number is not drawn as one.
   assert.equal(upright(bar({ target: { value: NaN } }), 'es').target, undefined)
   assert.equal(upright(bar({ target: { value: 90, label: 'Meta' } }), 'es').target?.value, 90)
@@ -82,9 +97,12 @@ test('a histogram keeps its counts and its order; a waterfall its running sum', 
   assert.equal(h.integer, true, 'counts sit on whole ticks')
   const w = falls({ type: 'waterfall', steps: [{ label: 'Inicio', value: 100 }, { label: 'Gasto', value: -30 }, { label: 'Total', value: 0, total: true }] })
   assert.deepEqual(w.rects.map((r) => [r.from, r.to]), [[0, 100], [100, 70], [0, 70]])
-  assert.deepEqual(w.rects.map((r) => r.tone), [FALL.up, FALL.down, FALL.total], 'up, down and a total are three different tones: sea, rose and the ink')
-  assert.deepEqual([FALL.up, FALL.down, FALL.total], [1, 3, 0])
+  assert.deepEqual(w.rects.map((r) => r.tone), [FALL.total, FALL.down, FALL.total], 'what a fall that ends in a total starts from is a total too, not something it gained')
+  assert.deepEqual(w.says.map((x) => [x.value, !!x.signed]), [[100, false], [-30, true], [70, false]], 'a total says where it stands; a step, what it changes')
   assert.deepEqual(w.links, [{ i: 0, level: 100 }, { i: 1, level: 70 }])
+  const loose = falls({ type: 'waterfall', steps: [{ label: 'Ventas', value: 100 }, { label: 'Gasto', value: -30 }] })
+  assert.deepEqual(loose.rects.map((r) => r.tone), [FALL.up, FALL.down], 'without a total, every step is a change')
+  assert.equal(new Set([FALL.up, FALL.down, FALL.total]).size, 3)
 })
 
 test('lying bars say their own number; a stacked row says its sum', () => {
@@ -115,8 +133,8 @@ test('a visual is plain text: no HTML sink, no link, no image from outside in wh
   // Every file of these folders is covered, the ones still to come too.
   const folders = ['../src/chat/plot/', '../src/explore/'].flatMap((dir) => readdirSync(new URL(dir, import.meta.url)).filter((f) => /\.tsx?$/.test(f)).map((f) => dir + f))
   assert.ok(folders.includes('../src/chat/plot/Upright.tsx') && folders.includes('../src/chat/plot/Large.tsx') && folders.includes('../src/explore/useWidth.ts'), 'the folders are read')
-  const light = ['chart-hits', 'readout', 'summary', 'sort', 'dial', 'labels', 'flow', 'data', 'tones', 'dot-words', 'web-words'].map((f) => `../src/components/chat/visual/${f}.ts`)
-  const files = ['../src/chat/Chart.tsx', '../src/chat/Visual.tsx', '../src/chat/Slides.tsx', '../src/chat/Deck.tsx', '../src/chat/context.ts', '../src/components/chat/visual/plot.ts', '../src/components/chat/visual/geometry.ts', '../src/components/chat/visual/layout.ts', '../../shared/articles.ts', ...light, ...folders]
+  const pure = readdirSync(new URL('../src/components/chat/visual/', import.meta.url)).map((f) => `../src/components/chat/visual/${f}`)
+  const files = ['../src/chat/Chart.tsx', '../src/chat/Visual.tsx', '../src/chat/Slides.tsx', '../src/chat/Deck.tsx', '../src/chat/context.ts', '../../shared/articles.ts', ...pure, ...folders]
   for (const file of files) {
     const src = readFileSync(new URL(file, import.meta.url), 'utf8')
     // A reference inside the drawing itself (url(#…): a gradient, a clip; href={`#…`}: one copy of a path drawn twice) is not an address.
@@ -126,11 +144,11 @@ test('a visual is plain text: no HTML sink, no link, no image from outside in wh
   const visual = readFileSync(new URL('../src/chat/Visual.tsx', import.meta.url), 'utf8')
   const controls = readFileSync(new URL('../src/chat/plot/Controls.tsx', import.meta.url), 'utf8')
   assert.match(visual, /<Controls\s+numbers=\{\{/)
-  assert.match(controls, /t\('visual\.datos'\)/)
+  assert.match(controls, /t\('visual\.verDatos'\)/)
   assert.match(visual, /<Safe fallback=\{all\}>/)
 })
 
-test('the kit «la luz» is plain text too: what draws the light, the ficha, the paint and the controls (critica.md §9)', () => {
+test('the kit of the light is plain text too: what draws the light, the ficha, the paint, the samples and the controls', () => {
   // Every file of the kit's two folders, whatever is added to them later, and its art. A gradient of its own may be
   // named (`url(#…)`); nothing else from outside.
   const files = [
@@ -140,6 +158,8 @@ test('the kit «la luz» is plain text too: what draws the light, the ficha, the
     // The hand that paints the data (shake() and where the pigment settles).
     '../src/art/marks-data.ts',
     '../src/art/controls.ts',
+    // The mark a series is said with, in its legend and its ficha.
+    '../src/art/Sample.tsx',
     '../src/art/ControlArt.tsx',
     '../src/art/wash-cache.ts',
   ]

@@ -9,10 +9,9 @@ import { html, load } from './support/render.ts'
 
 /*
  * The quadrant (components/chat/visual/quadrant.ts, chat/plot/Quadrant.tsx), by what is seen of it:
- *   - two axes of ink that cross at the middle, each ending in an arrow and the name of its measure; four fields of wash that
- *     meet at them, with their names in their corners; no frame, no caption under it;
- *   - a wash means a tone she gave and nothing else: a point is a dot of ink (a hollow ring of ink round it when it has a
- *     size), or, with a tone, a blot of wash at full pigment with the pen's rim round it; the dot of ink is at its exact place;
+ *   - two axes of ink that cross at the middle, each ending in an arrow and the name of its measure; four fields that meet
+ *     at them, with their names in their corners, over one faint wash that pools where the axes cross; no frame, no caption;
+ *   - a point is a dot of ink at its exact place, in the pen's ring when it has a size or a tone, over what that tone wears;
  *   - every name stands beside its point, inside its own field, and touches nothing: the axes are walls (a name goes to the
  *     other side of its dot, in two lines, or off on a short line of ink, before it crosses one), and none is ever written
  *     over the crossing; two lines before a cut, a taller sheet when the names need it, and left out only when there is no
@@ -116,7 +115,6 @@ test('the axes cross at the middle, the four fields meet at them, and the letter
   for (const W of [280, 350, 592]) {
     const L = layoutQuadrant(FEW, W)
     holds(L, `few at ${W}`)
-    assert.deepEqual(L.fields.map((q) => q.tone), [1, 2, 3, 4], 'sea, light, rose and sand, top left first')
     assert.deepEqual(L.fields.map((q) => q.name?.text), ['Hazlo ya', 'Planéalo', 'Si sobra tiempo', 'Déjalo'])
     assert.equal(L.axes.x.name?.text, 'Esfuerzo')
     assert.equal(L.axes.y.name?.text, 'Importa')
@@ -129,20 +127,14 @@ test('the axes cross at the middle, the four fields meet at them, and the letter
   holds(bare, 'bare')
 })
 
-test('a wash means a tone: a point is a dot of ink, a ring of ink with a size, or a blot of wash only when she gave it a tone', () => {
-  const L = layoutQuadrant({ type: 'quadrant', points: [P('Sola', 10, 10), P('Con tono', 20, 20, { tone: 'bad' }), P('Pequeña', 70, 70, { size: 1 }), P('Grande', 80, 30, { size: 16 }), P('Buena', 30, 80, { tone: 'good', size: 4 })] }, 390)
+test('a point is a dot of ink; a size or a tone puts it in a ring, as wide as its size, and only a tone is worn', () => {
+  const L = layoutQuadrant({ type: 'quadrant', points: [P('Sola', 10, 10), P('Con tono', 20, 20, { tone: 'bad' }), P('Pequeña', 70, 70, { size: 1 }), P('Grande', 80, 30, { size: 16 }), P('Buena', 30, 80, { tone: 'good', size: 4 }), P('Nada', 60, 60, { tone: 'neutral' })] }, 390)
   const by = Object.fromEntries(L.points.map((p) => [p.label, p]))
-  assert.deepEqual([by['Sola']!.blot, by['Sola']!.ring, by['Sola']!.tone, by['Sola']!.told, by['Sola']!.r], [false, false, 0, false, 3.8])
-  // With a size on some, every point with a size is a ring of ink (a size is a thing to compare) and wears no wash, whatever field it is in.
-  assert.deepEqual([by['Con tono']!.blot, by['Con tono']!.ring, by['Con tono']!.tone, by['Con tono']!.told], [true, false, 3, true])
-  assert.deepEqual([by['Pequeña']!.blot, by['Pequeña']!.ring, by['Pequeña']!.told, by['Pequeña']!.tone], [false, true, false, 0], 'top right: ink, not the light of its field')
-  assert.deepEqual([by['Grande']!.blot, by['Grande']!.ring, by['Grande']!.tone], [false, true, 0], 'bottom right: ink, not sand')
-  assert.deepEqual([by['Buena']!.blot, by['Buena']!.ring, by['Buena']!.tone], [true, false, 1], 'good: sea, at full pigment')
+  const seen = (name: string) => [by[name]!.disc, by[name]!.told]
+  assert.deepEqual(['Sola', 'Con tono', 'Pequeña', 'Grande', 'Buena', 'Nada'].map(seen), [[false, undefined], [true, 'bad'], [true, undefined], [true, undefined], [true, 'good'], [false, undefined]], 'neutral is nothing said')
+  assert.equal(by['Sola']!.r, 3.8)
   assert.ok(by['Grande']!.r > by['Buena']!.r && by['Buena']!.r > by['Pequeña']!.r, 'wider as the size is bigger')
   assert.ok(by['Grande']!.r <= 13 && by['Pequeña']!.r >= 5, 'from 5 to 13 px')
-  // Without a size, only the toned are blots, and none is a ring.
-  const none = layoutQuadrant({ type: 'quadrant', points: [P('Sola', 10, 10), P('Con tono', 20, 20, { tone: 'warning' })] }, 390)
-  assert.deepEqual(none.points.map((p) => [p.blot, p.ring, p.r]), [[false, false, 3.8], [true, false, 6.5]])
 })
 
 // ── Names ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -240,7 +232,7 @@ const tags = (svg: string, cls: string) => [...svg.matchAll(/<[a-z]+ class="([^"
 const count = (svg: string, cls: string) => tags(svg, cls).length
 const texts = (svg: string, cls: string) => [...svg.matchAll(new RegExp(`<text class="${cls}"([^>]*)>([^<]*)</text>`, 'g'))].map((m) => ({ attrs: m[1]!, text: m[2]! }))
 
-test('two axes with their arrows and names, four fields, a dot for each point, blots for the toned and the sized: no frame, no box, no filter', async () => {
+test('two axes with their arrows and names, one wash that pools at the crossing, a dot for each point, a ring for the toned and the sized: no frame, no box, no filter', async () => {
   const { QuadrantPlot } = await load<{ QuadrantPlot: (p: unknown) => unknown }>('src/chat/plot/Quadrant.tsx')
   for (const [chart, W] of [[MANY, 390], [FEW, 592], [FEW, 280]] as const) {
     const L = layoutQuadrant(chart, W)
@@ -248,31 +240,24 @@ test('two axes with their arrows and names, four fields, a dot for each point, b
     assert.match(svg, /role="img" aria-label="Una matriz"/)
     assert.equal(count(svg, 'pq-axis'), 2, 'two axes')
     assert.equal(count(svg, 'pq-head'), 2, 'an arrow at the end of each')
-    assert.equal(count(svg, 'pq-field'), 4, 'four fields')
     assert.deepEqual(texts(svg, 'pq-field-name').map((t) => t.text), ['Hazlo ya', 'Planéalo', 'Si sobra tiempo', 'Déjalo'])
     assert.deepEqual(texts(svg, 'pq-axis-name').map((t) => t.text).sort(), ['Esfuerzo', 'Importa'])
     assert.equal(count(svg, 'pq-pin'), L.points.length, 'a dot of ink at the exact place of every value')
-    // A wash means a tone she gave: a drop (with its own water edge, no ring of the pen: a ring with the light in it says
-    // «now» in a line of time) only for those; a ring of ink for a size without a tone.
-    assert.equal(count(svg, 'pq-blot'), L.points.filter((p) => p.blot).length)
-    assert.equal(count(svg, 'pq-rim'), 0, 'no ring of the pen round a drop')
-    assert.equal(count(svg, 'pq-size'), L.points.filter((p) => p.ring).length, 'a hollow ring of ink for each size she gave without a tone')
-    assert.ok(L.points.every((p) => !(p.blot && p.ring)) && L.points.every((p) => !p.blot || p.told), 'a blot is always a tone she gave, never the colour of a field')
-    // Each field is laid in glazes from the crossing, and runs out to nothing: no outline of a box, nothing but a gradient and paths.
-    assert.equal(count(svg, 'pq-glaze'), 12, 'three glazes in each of the four fields')
-    assert.equal((svg.match(/<radialGradient/g) ?? []).length, 4, 'the colour of each field is deepest at the crossing')
+    assert.equal(count(svg, 'pq-size'), L.points.filter((p) => p.disc).length, 'the pen\'s ring round what has a size or a tone')
+    // Only a tone is worn: a wash inside its ring (a warning, under the pen's hatch too), and the point says which.
+    const told = L.points.filter((p) => p.told)
+    assert.equal(count(svg, 'sc-wash'), told.length + told.filter((p) => p.told === 'warning').length)
+    assert.deepEqual(tags(svg, 'pq-point').map((tag) => /data-told="(\w+)"/.exec(tag)?.[1]), L.points.map((p) => p.told))
+    // The wash of the sheet: three glazes of one gradient, deepest where the axes cross; no field has the outline of a box.
+    assert.equal(count(svg, 'pq-glaze'), 3)
+    const pool = /<radialGradient [^>]*cx="([^"]+)" cy="([^"]+)"/.exec(svg)!
+    assert.deepEqual([Number(pool[1]), Number(pool[2]), (svg.match(/<radialGradient/g) ?? []).length], [L.mx, L.my, 1])
     assert.equal(count(svg, 'pq-leader'), L.points.filter((p) => p.leader).length)
     // Every name that was placed is written, in the lines it was given; the ones left out are not.
     const written = texts(svg, 'pq-name').map((t) => t.text)
     assert.deepEqual(written, L.points.flatMap((p) => p.lines))
     for (const forbidden of ['<rect', '<filter', '<image', 'foreignObject', 'rx=']) assert.ok(!svg.includes(forbidden), `no ${forbidden}`)
     assert.doesNotMatch(svg, /#[0-9a-f]{3,8}\b|rgb\(|hsl\(/i, 'no colour of its own')
-    // The four fields are the four washes, in their places.
-    const fields = tags(svg, 'pq-field')
-    assert.deepEqual(fields.map((t) => /\bs([1-4])\b/.exec(t)![1]), ['1', '2', '3', '4'])
-    // A blot of a tone she gave is loaded, in the wash that tone means.
-    assert.equal(count(svg, 'pq-told'), L.points.filter((p) => p.told).length)
-    for (const [k, p] of L.points.filter((q) => q.blot).entries()) assert.match(tags(svg, 'pq-blot')[k]!, new RegExp(`\\bs${p.tone}\\b`), `«${p.label}» wears the wash of its tone`)
   }
 })
 
@@ -307,13 +292,13 @@ test('a matrix with no points, one point or values past any sane number is laid 
   }
 })
 
-test('a lit point has a halo of light outside its blot, not over the colour it wears; a picked one, a brush of ink under its name', async () => {
+test('a lit point has a halo of light outside its ring, not over what it wears; a picked one, a brush of ink under its name', async () => {
   const { QuadrantLight } = await load<{ QuadrantLight: (p: unknown) => unknown }>('src/chat/plot/Quadrant.tsx')
   const L = layoutQuadrant(MANY, 390)
   for (const p of L.points) {
     const lit = html(createElement(QuadrantLight as never, { L, seen: { lit: { spot: { k: 'dot', s: 0, i: p.i }, by: 'mouse' }, picked: [] }, seed: 2 }))
     assert.equal(count(lit, 'pq-halo'), 1, `«${p.label}»`)
-    // Three rings, each a path with a hole where the point's blot or ring is (even-odd).
+    // Three rings, each a path with a hole where the point is (even-odd).
     const rings = [...lit.matchAll(/<path d="([^"]*)" fill-rule="evenodd"/g)].map((m) => m[1]!)
     assert.equal(rings.length, 3)
     for (const d of rings) assert.equal((d.match(/M/g) ?? []).length, 2)
@@ -321,7 +306,7 @@ test('a lit point has a halo of light outside its blot, not over the colour it w
     if (!p.lines.length) continue
     const d = /class="ex-brush pq-pick" d="([^"]*)"/.exec(picked)?.[1]
     assert.ok(d, `«${p.label}»: the brush of what is picked`)
-    // Under its last line of words, as wide as they are and no wider: on its name, not on its blot.
+    // Under its last line of words, as wide as they are and no wider: on its name, not on its point.
     const nums = (d!.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number)
     const [xs, ys] = [nums.filter((_, i) => i % 2 === 0), nums.filter((_, i) => i % 2 === 1)]
     const w = Math.max(...p.lines.map((l) => textWidth(l, QUAD.label * 1.04)))

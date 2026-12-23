@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
-import { calTone, CELL_TYPE, dayLines, layoutCalendar, localIso, MONTH_GUTTER, WEEK_COLUMNS_FROM, wrapLines, wrapWhole, type AgendaCalendarLayout, type CalendarRow, type MonthCalendarLayout, type WeekCalendarLayout } from '../src/components/chat/visual/calendar.ts'
+import { CELL_TYPE, dayLines, layoutCalendar, localIso, MONTH_GUTTER, WEEK_COLUMNS_FROM, wrapLines, wrapWhole, type AgendaCalendarLayout, type CalendarRow, type MonthCalendarLayout, type WeekCalendarLayout } from '../src/components/chat/visual/calendar.ts'
 import { calendarHits } from '../src/components/chat/visual/chart-hits.ts'
 import { textWidth } from '../src/components/chat/visual/geometry.ts'
 import type { CalendarChart } from '../src/components/chat/visual/types.ts'
@@ -11,13 +11,13 @@ import { cpuNow } from '../../server/test/support/wait.ts'
 
 /*
  * The calendar (components/chat/visual/calendar.ts, chat/plot/Calendar.tsx), by what is seen of it:
- *   - a day is a line of hours, as the Bitácora's: the hour on the right of a narrow column, a drop of paint for each
- *     thing (and a thread to join them, only where a day has several), the title in sans and the place small under it;
+ *   - a day is a line of hours, as the Bitácora's: the hour on the right of a narrow column, a dot of ink for each thing
+ *     (and a thread to join them, only where a day has several), the title in sans and the place small under it;
  *     what has no hour says «todo el día» and leaves the hour column empty; a day with nothing keeps its name, faint,
  *     days with nothing in a row are one line, and a week with nothing is one;
- *   - today is the only day marked: a brush under its name, a ring of the light round its number in the month;
- *   - the light is for a warning only: «accent» is ink, so a sheet of birthdays is not a sheet on fire;
- *   - the month is a sheet with a hairline between its weeks: a number for each day, a blot of paint for each thing (up to
+ *   - today is the only day marked, and the only light there is: a ring round its number, over its glow. A thing that was
+ *     given an accent, a warning or something bad has its dot in full ink, so a sheet of birthdays is not a sheet on fire;
+ *   - the month is a sheet with a hairline between its weeks: a number for each day, a dot for each thing (up to
  *     three, then how many more) right after the number, never against the next day's, and, where there is room, the
  *     first thing written whole (three lines, a long word broken between syllables); each week as tall as its fullest day;
  *   - the sheet's own caption is only there when the piece's title does not already say it;
@@ -48,6 +48,8 @@ const agenda = (c: CalendarChart, W: number, today = TODAY) => layoutCalendar(c,
 const day = (L: MonthCalendarLayout, n: number) => L.cells.find((c) => c.day === n && c.inMonth)!
 /** The words of a piece of SVG, in the order they are written. */
 const words = (svg: string) => svg.replace(/<[^>]+>/g, '\n').split('\n').map((w) => w.trim()).filter(Boolean)
+/** The dots of a piece of SVG, in the order they are drawn: whether each is in full ink. */
+const dots = (svg: string) => [...svg.matchAll(/class="pc-dot( marked)?"/g)].map((m) => !!m[1])
 /** The same title put back together from its lines: a broken word joins again. */
 const joined = (lines: string[]) => lines.join(' ').replace(/- /g, '')
 
@@ -82,22 +84,22 @@ test('what has no hour says «todo el día» under its name and leaves the hour 
   assert.deepEqual(both.blocks[0]!.subLines, ['todo el día · Madrid'])
 })
 
-test('the drops sit between the hours and the words, one for each thing, and a thread joins them only where a day has several', () => {
+test('the dots sit between the hours and the words, one for each thing, and a thread joins them only where a day has several', () => {
   for (const L of [week(WEEK, 350), agenda(AGENDA, 350), week(WEEK, 280)]) {
     const rows = L.kind === 'week' ? L.blocks : L.rows
     for (const r of rows) {
       assert.ok(r.hour === undefined || r.hour.x < r.dot.x, 'the hour is left of the thread')
       assert.ok(r.dot.x < r.textX, 'the words are right of it')
-      assert.ok(r.dot.y < r.base && r.dot.y > r.base - 10, 'the drop is at the first line of its title')
+      assert.ok(r.dot.y < r.base && r.dot.y > r.base - 10, 'the dot is at the first line of its title')
     }
     const heads = L.kind === 'week' ? L.days : L.groups
     for (const h of heads) {
       const mine = rows.filter((r) => r.event.date === h.date)
       if (mine.length < 2) {
-        assert.equal(h.thread, undefined, mine.length ? 'a day with one thing has only its drop: the thread is what joins things' : 'a day with nothing has no thread')
+        assert.equal(h.thread, undefined, mine.length ? 'a day with one thing has only its dot: the thread is what joins things' : 'a day with nothing has no thread')
         continue
       }
-      assert.ok(h.thread!.y0 < mine[0]!.dot.y && h.thread!.y1 > mine.at(-1)!.dot.y, 'the thread runs from before the first drop to past the last')
+      assert.ok(h.thread!.y0 < mine[0]!.dot.y && h.thread!.y1 > mine.at(-1)!.dot.y, 'the thread runs from before the first dot to past the last')
       assert.ok(h.thread!.y1 <= mine.at(-1)!.y + mine.at(-1)!.h, 'and stays in the last row')
     }
   }
@@ -245,29 +247,29 @@ test('today is read from the clock where she is, not in UTC', () => {
 
 // ── The month ────────────────────────────────────────────────────────────────────────────────────────────
 
-test('a day of the month has a blot of paint for each thing, up to three, then how many more, each in its thing\'s tone', () => {
+test('a day of the month has a dot for each thing, up to three, then how many more, in full ink when the thing was marked', () => {
   const events = [
     ...Array.from({ length: 5 }, (_, i) => ({ date: '2026-11-14', title: `Cita ${i}`, ...(i === 0 ? { tone: 'good' as const } : i === 1 ? { tone: 'bad' as const } : {}) })),
     { date: '2026-11-17', title: 'Dentista', tone: 'warning' as const },
   ]
   const L = month({ type: 'calendar', view: 'month', start: '2026-11', events }, 592)
-  assert.deepEqual(day(L, 14).blots.map((b) => b.tone), [1, 3, 4], 'sea, rose and sand, in the order of the day')
+  assert.deepEqual(day(L, 14).dots.map((d) => d.marked), [false, true, false], 'in the order of the day: only what is bad is marked, not what goes well')
   assert.equal(day(L, 14).more, 2)
-  assert.deepEqual(day(L, 17).blots.map((b) => b.tone), [2])
+  assert.deepEqual(day(L, 17).dots.map((d) => d.marked), [true])
   assert.equal(day(L, 17).more, 0)
-  assert.equal(day(L, 20).blots.length, 0)
-  for (const c of L.cells) assert.equal(c.blots.length + c.more, c.events.length, `day ${c.day}`)
+  assert.equal(day(L, 20).dots.length, 0)
+  for (const c of L.cells) assert.equal(c.dots.length + c.more, c.events.length, `day ${c.day}`)
 })
 
-test('the days of other months are left empty: no number, no blots', () => {
+test('the days of other months are left empty: no number, no dots', () => {
   const L = month(MONTH, 350)
   const blanks = L.cells.filter((c) => !c.inMonth)
   assert.equal(blanks.length, L.rows * 7 - 30)
-  for (const c of blanks) assert.deepEqual([c.num, c.blots, c.said, c.ring], [undefined, [], undefined, undefined])
+  for (const c of blanks) assert.deepEqual([c.num, c.dots, c.said, c.ring], [undefined, [], undefined, undefined])
   assert.equal(day(L, 1).c, 6, '1 November 2026 is a Sunday')
 })
 
-test('on a phone the month is only numbers and blots; from 520 px a day writes its first thing, whole, or nothing', () => {
+test('on a phone the month is only numbers and dots; from 520 px a day writes its first thing, whole, or nothing', () => {
   const phone = month(MONTH, 350)
   assert.equal(phone.compact, true)
   assert.ok(phone.cells.every((c) => !c.said))
@@ -282,12 +284,12 @@ test('on a phone the month is only numbers and blots; from 520 px a day writes i
   assert.equal(L.compact, false)
   assert.deepEqual(day(L, 17).said!.lines, ['Comida con', 'Marta'], 'the first one only')
   assert.deepEqual(day(L, 18).said!.lines, ['Dentista'])
-  assert.equal(day(L, 19).said, undefined, 'a title the day cannot hold in three lines is not cut: the day only has its blot')
+  assert.equal(day(L, 19).said, undefined, 'a title the day cannot hold in three lines is not cut: the day only has its dot')
   assert.equal(day(L, 20).said, undefined, 'nor is a word that would need more lines than it has')
   for (const c of L.cells) if (c.said) assert.equal(joined(c.said.lines), c.events[0]!.title)
 })
 
-test('a day writes up to three lines of 11.5 px, a long word broken between syllables; the 30th\'s deadline and Rosalía are written, not left to a drop', () => {
+test('a day writes up to three lines of 11.5 px, a long word broken between syllables; the 30th\'s deadline and Rosalía are written, not left to a dot', () => {
   assert.ok(CELL_TYPE.size >= 11.5, 'the house floor for the small type of a chart is 11 px')
   const L = month({ type: 'calendar', view: 'month', start: '2026-11', events: [
     { date: '2026-11-30', title: 'Fin del plazo de la declaración', tone: 'bad' },
@@ -300,7 +302,7 @@ test('a day writes up to three lines of 11.5 px, a long word broken between syll
   // «seguimiento» is a hair wider than the room of a day: it is broken where its syllable ends, with a hyphen, not cut.
   assert.deepEqual(day(L, 10).said!.lines.slice(0, 2), ['Revisión del', 'seguimien-'])
   assert.equal(joined(day(L, 10).said!.lines), 'Revisión del seguimiento')
-  assert.equal(day(L, 11).said, undefined, 'five lines would be needed: only its blot, and the day opens when she touches it')
+  assert.equal(day(L, 11).said, undefined, 'five lines would be needed: only its dot, and the day opens when she touches it')
   assert.ok(L.cells.every((c) => !c.said || c.said.lines.length <= 3))
   assert.deepEqual(wrapWhole('Supercalifragilísticoespialidosísimo', 11.5, 64, 3), undefined)
   assert.deepEqual(wrapWhole('seguimiento', 11.5, 64, 2), ['seguimien-', 'to'])
@@ -316,10 +318,10 @@ test('everything a day writes is inside it, at every width', () => {
     for (const c of L.cells) {
       if (!c.inMonth) continue
       const inside = (x: number, y: number, what: string) => assert.ok(x >= c.x - 0.5 && x <= c.x + c.w + 0.5 && y >= c.y && y <= c.y + c.h, `${W}px: ${what} of day ${c.day} is outside it`)
-      for (const b of c.blots) {
-        inside(b.x - b.r, b.y, 'a blot')
-        inside(b.x + b.r, b.y + b.r, 'a blot')
-        assert.ok(b.r >= 3, 'a blot is big enough to be painted')
+      for (const b of c.dots) {
+        inside(b.x - b.r, b.y, 'a dot')
+        inside(b.x + b.r, b.y + b.r, 'a dot')
+        assert.ok(b.r >= 3, 'a dot is big enough to be seen')
       }
       const countW = c.more ? textWidth(`+${c.more}`, 11) : 0
       if (c.moreAt) inside(c.moreAt.x + countW, c.moreAt.base, 'the count')
@@ -327,18 +329,18 @@ test('everything a day writes is inside it, at every width', () => {
         inside(c.said!.x + textWidth(line, CELL_TYPE.size), c.said!.base + k * c.said!.lead + 3, 'a line')
         if (!L.compact) assert.ok(c.said!.x + textWidth(line, CELL_TYPE.size) <= c.x + c.w - CELL_TYPE.gutter + 0.5, `${W}px: a line of day ${c.day} leaves no room before the next day`)
       }
-      // The blots never touch each other, nor the number, nor the count.
-      for (const [i, b] of c.blots.entries()) if (i) assert.ok(b.x - c.blots[i - 1]!.x >= b.r + c.blots[i - 1]!.r - 0.01, `${W}px: the blots of day ${c.day} touch`)
-      if (!L.compact && c.blots.length) assert.ok(c.blots[0]!.x - c.blots[0]!.r >= c.num!.x + c.num!.w + 1, `${W}px: the blots of day ${c.day} touch its number`)
-      if (c.moreAt && c.blots.length) assert.ok(c.moreAt.x >= c.blots.at(-1)!.x + c.blots.at(-1)!.r + 3, `${W}px: the count of day ${c.day} touches its blots`)
-      if (!L.compact && c.moreAt && !c.blots.length) assert.ok(c.moreAt.x >= c.num!.x + c.num!.w + 1, `${W}px: the count of day ${c.day} touches its number`)
+      // The dots never touch each other, nor the number, nor the count.
+      for (const [i, b] of c.dots.entries()) if (i) assert.ok(b.x - c.dots[i - 1]!.x >= b.r + c.dots[i - 1]!.r - 0.01, `${W}px: the dots of day ${c.day} touch`)
+      if (!L.compact && c.dots.length) assert.ok(c.dots[0]!.x - c.dots[0]!.r >= c.num!.x + c.num!.w + 1, `${W}px: the dots of day ${c.day} touch its number`)
+      if (c.moreAt && c.dots.length) assert.ok(c.moreAt.x >= c.dots.at(-1)!.x + c.dots.at(-1)!.r + 3, `${W}px: the count of day ${c.day} touches its dots`)
+      if (!L.compact && c.moreAt && !c.dots.length) assert.ok(c.moreAt.x >= c.num!.x + c.num!.w + 1, `${W}px: the count of day ${c.day} touches its number`)
       // In a wide month, a gutter stays empty at the right of every day.
-      if (!L.compact) assert.ok(Math.max(c.blots.length ? c.blots.at(-1)!.x + c.blots.at(-1)!.r : 0, c.moreAt ? c.moreAt.x + countW : 0) <= c.x + c.w - MONTH_GUTTER + 0.5, `${W}px: day ${c.day} reaches into its gutter`)
+      if (!L.compact) assert.ok(Math.max(c.dots.length ? c.dots.at(-1)!.x + c.dots.at(-1)!.r : 0, c.moreAt ? c.moreAt.x + countW : 0) <= c.x + c.w - MONTH_GUTTER + 0.5, `${W}px: day ${c.day} reaches into its gutter`)
     }
   }
 })
 
-test('in a wide month the blots stand right after their own number, never nearer to the next day\'s', () => {
+test('in a wide month the dots stand right after their own number, never nearer to the next day\'s', () => {
   const busy = [
     ...Array.from({ length: 5 }, (_, i) => ({ date: '2026-11-14', title: `Cita ${i}` })),
     ...Array.from({ length: 9 }, (_, i) => ({ date: '2026-11-17', title: `Otra ${i}` })),
@@ -353,21 +355,21 @@ test('in a wide month the blots stand right after their own number, never nearer
   for (const W of [520, 560, 592, 720, 820, 1000, 1152]) {
     const L = month({ type: 'calendar', view: 'month', start: '2026-11', events: busy }, W)
     for (const c of L.cells) {
-      if (!c.inMonth || !c.blots.length) continue
+      if (!c.inMonth || !c.dots.length) continue
       const numRight = c.num!.x + c.num!.w
-      const first = c.blots[0]!
+      const first = c.dots[0]!
       const gap = first.x - first.r - numRight
-      assert.ok(gap >= 5 && gap <= 6.5 + (c.ring ? c.ring.r - c.num!.w / 2 : 0), `${W}px: day ${c.day}: its first blot is ${gap.toFixed(1)} px after its number`)
+      assert.ok(gap >= 5 && gap <= 6.5 + (c.ring ? c.ring.r - c.num!.w / 2 : 0), `${W}px: day ${c.day}: its first dot is ${gap.toFixed(1)} px after its number`)
       // Whatever it draws is nearer to its own number than to the number of the next day (8 px into it).
-      for (const b of c.blots) assert.ok(b.x - b.r - numRight < c.x + c.w + 8 - (b.x + b.r), `${W}px: a blot of day ${c.day} sits nearer to the next day`)
-      assert.ok(first.x < c.x + c.w / 2 + 8, `${W}px: day ${c.day} starts its blots at the left half of its day`)
+      for (const b of c.dots) assert.ok(b.x - b.r - numRight < c.x + c.w + 8 - (b.x + b.r), `${W}px: a dot of day ${c.day} sits nearer to the next day`)
+      assert.ok(first.x < c.x + c.w / 2 + 8, `${W}px: day ${c.day} starts its dots at the left half of its day`)
     }
   }
-  // Where three blots and a count do not fit even at the smallest, fewer blots say the rest.
+  // Where three dots and a count do not fit even at the smallest, fewer dots say the rest.
   const narrow = month({ type: 'calendar', view: 'month', start: '2026-11', events: busy }, 520)
-  assert.deepEqual([day(narrow, 14).blots.length + day(narrow, 14).more, day(narrow, 17).blots.length + day(narrow, 17).more], [5, 9])
-  assert.ok(day(narrow, 14).blots.length >= 1 && day(narrow, 14).more >= 1, 'blots and a count')
-  assert.equal(day(month({ type: 'calendar', view: 'month', start: '2026-11', events: busy }, 592), 14).blots.length, 3, 'with room, three')
+  assert.deepEqual([day(narrow, 14).dots.length + day(narrow, 14).more, day(narrow, 17).dots.length + day(narrow, 17).more], [5, 9])
+  assert.ok(day(narrow, 14).dots.length >= 1 && day(narrow, 14).more >= 1, 'dots and a count')
+  assert.equal(day(month({ type: 'calendar', view: 'month', start: '2026-11', events: busy }, 592), 14).dots.length, 3, 'with room, three')
 })
 
 test('each week of the month is as tall as its fullest day needs, and the sheet has a hairline between its weeks', async () => {
@@ -440,7 +442,7 @@ test('a phone\'s month of few things writes them under the sheet, day by day, as
   for (const w of ['Revisión semanal', 'Vuelo a Tenerife', '07:45']) assert.ok(words(under).includes(w), w)
   const picked = html(createElement(CalendarLight, { L, seen: { ...EMPTY, picked: [{ k: 'cell', r: day(L, 25).r, c: day(L, 25).c }] } }))
   assert.equal((picked.match(/pc-under/g) ?? []).length, 1, 'the list, and no day opened over it')
-  // A wide month writes each day's first thing in it; a month with more than a few has its blots, and a day opens on a tap.
+  // A wide month writes each day's first thing in it; a month with more than a few has its dots, and a day opens on a tap.
   assert.equal(month(MONTH, 592).list, undefined)
   const seven = { ...MONTH, events: Array.from({ length: 7 }, (_, i) => ({ date: `2026-11-${String(2 + i * 3).padStart(2, '0')}`, title: `Pago ${i + 1}` })) }
   assert.equal(month(seven, 350).list, undefined)
@@ -493,7 +495,7 @@ test('in seven columns each day is a column with its own thread, and its letters
   for (const d of L.days) {
     if (d.thread) assert.ok(d.thread.x >= L.days.indexOf(d) * cw && d.thread.x < (L.days.indexOf(d) + 1) * cw)
     else if (!L.blocks.some((b) => b.event.date === d.date)) assert.deepEqual([d.empty, d.quiet, d.span], [true, undefined, undefined], 'a column with nothing keeps its faint name and says no words')
-    else assert.equal(L.blocks.filter((b) => b.event.date === d.date).length, 1, 'a column with one thing has no thread: only its drop')
+    else assert.equal(L.blocks.filter((b) => b.event.date === d.date).length, 1, 'a column with one thing has no thread: only its dot')
   }
   // «documentación» is the longest word: the letters shrink until it fits its column, and it is not cut.
   const wholeDay = L.blocks.find((b) => b.event.title.startsWith('Entrega'))!
@@ -551,7 +553,7 @@ function plain(svg: string, what: string) {
   for (const d of [...svg.matchAll(/ d="([^"]*)"/g)].map((m) => m[1]!)) assert.doesNotMatch(d, /[Aa]/, `${what}: no arc command`)
 }
 
-test('a list is drawn with its hours, its thread, a painted drop for each thing, its words, and only today\'s ring; no boxes', async () => {
+test('a list is drawn with its hours, its thread, a dot for each thing, its words, and only today\'s ring; no boxes', async () => {
   const { CalendarPlot } = await plot()
   const svg = html(createElement(CalendarPlot, { L: week(WEEK, 350), label: '4 eventos' }))
   plain(svg, 'week')
@@ -563,24 +565,22 @@ test('a list is drawn with its hours, its thread, a painted drop for each thing,
   assert.ok(text.includes('– domingo') && text.includes('26') && text.includes('29') && text.includes('nada apuntado'), '«Jueves 26 – domingo 29», and what it says')
   assert.equal(text.filter((w) => w === 'nada apuntado').length, 1, 'said once, for the run')
   assert.equal((svg.match(/class="pc-ring"/g) ?? []).length, 1, 'only today is marked, by its ring')
-  assert.equal((svg.match(/class="pp-wash pc-blot s2 pc-sun"/g) ?? []).length, 1, 'over a small wash of the light, as in the month')
+  assert.equal((svg.match(/class="pp-now"/g) ?? []).length, 1, 'over its glow, as in the month')
   assert.equal((svg.match(/class="pc-thread"/g) ?? []).length, 2, 'a thread for each day that has several things to join')
-  assert.equal((svg.match(/class="pp-wash pc-blot s\d"/g) ?? []).length, 4, 'a drop of paint for each thing, painted')
-  assert.match(svg, /class="pp-body"/)
-  assert.match(svg, /class="pp-pool"/)
+  assert.deepEqual(dots(svg), [true, false, true, true], 'a dot for each thing, in full ink when it was marked')
   assert.doesNotMatch(svg, /[A-ZÁÉÍÓÚ]{4,}/, 'no word in capitals')
 })
 
-test('the month is drawn with a ring round today, blots of paint, its first things written and no boxes; the weekdays are not in capitals', async () => {
+test('the month is drawn with a ring round today, a dot for each thing, its first things written and no boxes; the weekdays are not in capitals', async () => {
   const { CalendarPlot } = await plot()
   const events = [{ date: '2026-11-23', title: 'Comida con Lucía' }, { date: '2026-11-23', title: 'Cena' }, { date: '2026-11-24', title: 'Vuelo' }, ...Array.from({ length: 5 }, (_, i) => ({ date: '2026-11-14', title: `Cita ${i}` }))]
   const wide = html(createElement(CalendarPlot, { L: month({ type: 'calendar', view: 'month', start: '2026-11', events }, 592), label: 'Noviembre' }))
   plain(wide, 'month')
   assert.equal((wide.match(/class="pc-ring"/g) ?? []).length, 1)
-  assert.equal((wide.match(/class="pp-wash pc-blot s\d"/g) ?? []).length, 2 + 1 + 3)
+  assert.equal(dots(wide).length, 2 + 1 + 3)
   const text = words(wide)
   assert.deepEqual(text.slice(0, 8), ['Noviembre de 2026', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'])
-  assert.ok(text.includes('+2'), 'the day with five says how many are more than the blots')
+  assert.ok(text.includes('+2'), 'the day with five says how many are more than the dots')
   assert.ok(text.includes('Comida con'), 'its first thing, written')
   assert.ok(!text.includes('Cena'), 'and only its first')
   const phone = html(createElement(CalendarPlot, { L: month({ type: 'calendar', view: 'month', start: '2026-11', events }, 350), label: 'Noviembre' }))
@@ -601,29 +601,17 @@ test('the agenda is drawn like the list, day by day, with the year only when the
   assert.deepEqual(spans.groups.map((g) => g.when), ['30 de diciembre de 2026', '2 de enero de 2027'])
 })
 
-test('a calendar of hundreds of things is drawn with plain washes, not painted: the budget of the hand', async () => {
+test('today is the one light of a calendar, however many things are marked: what is marked is a dot in full ink', async () => {
   const { CalendarPlot } = await plot()
-  const events = Array.from({ length: 200 }, (_, i) => ({ date: `2026-11-${String(1 + (i % 28)).padStart(2, '0')}`, time: `${String(i % 24).padStart(2, '0')}:00`, title: `Cita ${i}` }))
-  const svg = html(createElement(CalendarPlot, { L: agenda({ type: 'calendar', view: 'agenda', events }, 350), label: 'x' }))
-  assert.doesNotMatch(svg, /pp-body/)
-  assert.equal((svg.match(/class="fill pc-blot s\d"/g) ?? []).length, 200)
-  plain(svg, 'agenda of 200')
-})
-
-test('the light is only for a warning: an accent is a drop of ink, good is sea, bad is rose, nothing in particular is sand', async () => {
-  assert.deepEqual(['accent', 'good', 'warning', 'bad', 'neutral', undefined].map((t) => calTone(t as never)), [0, 1, 2, 3, 4, 4])
-  const { CalendarPlot } = await plot()
-  const tones = (svg: string) => [...svg.matchAll(/class="pp-wash pc-blot (s\d)"/g)].map((m) => m[1]).sort()
-  assert.deepEqual(tones(html(createElement(CalendarPlot, { L: week(WEEK, 350), label: 'x' }))), ['s0', 's1', 's2', 's3'], 'a week: ink, sea, the light and rose, one each')
+  const glows = (L: ReturnType<typeof layoutCalendar>) => (html(createElement(CalendarPlot, { L, label: 'x' })).match(/class="pp-now"/g) ?? []).length
   const birthdays = { ...WEEK, events: ['23', '24', '26'].map((d) => ({ date: `2026-11-${d}`, title: 'Cumpleaños', tone: 'accent' as const })) }
-  for (const L of [week(birthdays, 350), month({ ...birthdays, view: 'month', start: '2026-11' }, 592), agenda(birthdays, 350)]) {
-    assert.deepEqual(tones(html(createElement(CalendarPlot, { L, label: 'x' }))), ['s0', 's0', 's0'], `${L.kind}: three accents are three drops of ink, none of them lit`)
+  for (const L of [week(birthdays, 350), week(birthdays, 760), month({ ...birthdays, view: 'month', start: '2026-11' }, 592), month({ ...birthdays, view: 'month', start: '2026-11' }, 350), agenda(birthdays, 350)]) {
+    assert.deepEqual(dots(html(createElement(CalendarPlot, { L, label: 'x' }))), [true, true, true], `${L.kind}: three birthdays, three dots of ink`)
+    assert.equal(glows(L), 1, `${L.kind}: and one light, today's`)
   }
-  // The month holds today's wash of light behind its ring; it is not one of the drops of the days.
-  const wash = (svg: string) => (svg.match(/class="pp-wash pc-blot s2 pc-sun"/g) ?? []).length
-  assert.equal(wash(html(createElement(CalendarPlot, { L: month(MONTH, 592), label: 'x' }))), 1, 'one wash of light, behind today\'s number')
-  assert.equal(wash(html(createElement(CalendarPlot, { L: month(MONTH, 592, '2026-12-05'), label: 'x' }))), 0, 'a month that does not hold today has none')
-  assert.equal(wash(html(createElement(CalendarPlot, { L: month(MONTH, 350), label: 'x' }))), 1, 'nor does a phone\'s')
+  assert.equal(glows(month(MONTH, 592, '2026-12-05')), 0, 'a month that does not hold today has none')
+  const of = (tone?: 'accent' | 'good' | 'warning' | 'bad' | 'neutral') => dots(html(createElement(CalendarPlot, { L: week({ ...WEEK, events: [{ date: '2026-11-24', title: 'Algo', tone }] }, 350), label: 'x' })))[0]
+  assert.deepEqual([of('accent'), of('warning'), of('bad'), of('good'), of('neutral'), of()], [true, true, true, false, false, false])
 })
 
 // ── The light ────────────────────────────────────────────────────────────────────────────────────────────
@@ -660,7 +648,7 @@ test('what she picks is underlined by a brush of ink, with the keys it wears the
   assert.ok(Number(brush![1]) >= target.textX - 3 && Number(brush![2]) > target.base, 'under the title of the thing picked')
 })
 
-test('with the keys, the ring of the lamp round a day of a wide month hugs its number: it crosses neither its blots nor the first thing written under it', async () => {
+test('with the keys, the ring of the lamp round a day of a wide month hugs its number: it crosses neither its dots nor the first thing written under it', async () => {
   const { CalendarLight } = await plot()
   const L = month({ type: 'calendar', view: 'month', start: '2026-11', events: [{ date: '2026-11-14', title: 'Mercadillo' }, { date: '2026-11-14', title: 'Cine' }, { date: '2026-11-14', title: 'Cena' }, { date: '2026-11-14', title: 'Paseo' }, { date: '2026-11-23', title: 'Hoy' }] }, 592)
   for (const n of [14, 23, 5]) {
@@ -672,7 +660,7 @@ test('with the keys, the ring of the lamp round a day of a wide month hugs its n
     const xs = nums.filter((_, i) => i % 2 === 0)
     const ys = nums.filter((_, i) => i % 2 === 1)
     assert.ok(Math.min(...xs) - 0.9 >= c.x - 1, `day ${n}: the ring stays in its day, on the left`)
-    if (c.blots.length) assert.ok(Math.max(...xs) + 0.9 <= c.blots[0]!.x - c.blots[0]!.r + 0.8, `day ${n}: the ring is clear of its first blot`)
+    if (c.dots.length) assert.ok(Math.max(...xs) + 0.9 <= c.dots[0]!.x - c.dots[0]!.r + 0.8, `day ${n}: the ring is clear of its first dot`)
     if (c.said) assert.ok(Math.max(...ys) + 0.9 <= c.said.base - 0.72 * CELL_TYPE.size + 1.2, `day ${n}: the ring is clear of the first thing written under the number`)
     assert.ok(Math.max(...xs) - Math.min(...xs) > c.num!.w + 4, 'and it goes round the number')
   }
@@ -708,7 +696,7 @@ test('what she picks in a list is underlined as wide as the last line of its tit
   }
 })
 
-test('a calendar sheet is explored thing by thing: the whole row is where a tap lands and the light falls on its drop', () => {
+test('a calendar sheet is explored thing by thing: the whole row is where a tap lands and the light falls on its dot', () => {
   const L = week(WEEK, 350)
   const frame = calendarHits(L)!
   const r = L.blocks[1]!
@@ -760,7 +748,7 @@ test('200 random calendars at every width: titles whole, everything inside the s
         const what = `calendar ${k} ${view} at ${W}`
         if (L.kind === 'month') {
           for (const c of L.cells) {
-            assert.equal(c.blots.length + c.more, c.events.length, what)
+            assert.equal(c.dots.length + c.more, c.events.length, what)
             if (c.said) assert.equal(joined(c.said.lines), c.events[0]!.title.replace(/\s+/g, ' ').trim(), `${what}: a title written is whole`)
             assert.ok(c.y + c.h <= L.H && c.x + c.w <= W + 0.5, what)
           }

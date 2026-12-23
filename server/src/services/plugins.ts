@@ -149,17 +149,9 @@ export class Plugins {
         this.setEnabled(slug, true, false)
         continue
       }
-      // An update of an earlier version, cut between its two renames, left the installed copy set aside beside the
-      // plugins folder: it goes back, she did not delete it.
-      const old = join(this.dataDir, `.plugin-old-${slug}`)
-      if (!existsSync(installed) && existsSync(join(old, 'plugin.json'))) {
-        try {
-          renameSync(old, installed)
-        } catch {}
-      }
       if (!existsSync(join(installed, 'plugin.json'))) continue // she deleted it
       const mine = hashFolder(installed)
-      // Already current. A copy made before hashes were kept that equals this release is the baseline.
+      // Already current, also when the start that put it in place was cut before it could say so.
       if (mine === shipped) hashes[slug] = shipped
       else if (hashes[slug] && mine === hashes[slug] && this.putInPlace(join(bundled, slug), installed)) hashes[slug] = shipped
     }

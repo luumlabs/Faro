@@ -4,7 +4,8 @@
  * While Faro writes, its words arrive some sixty times a second. Rendering the whole answer from Markdown each time
  * costs more the longer it gets, and replaces every node she may be reading or selecting. So an answer is cut into
  * parts at places where cutting changes nothing — a blank line between two top-level blocks — and each part is
- * rendered on its own: the parts already written keep their HTML (and their nodes), and only the last one grows.
+ * rendered on its own: the parts already written keep their HTML (and their nodes), and only the last one grows. In
+ * that one, however long its list or its table is, only what changed is written (`patchNodes`).
  *
  * Two properties the screen relies on:
  *  - Stable: text that only grows never changes the parts before the last one. A cut is taken only once the line
@@ -81,4 +82,40 @@ export function splitProse(text: string, min = PART_MIN): string[] {
   }
   parts.push(text.slice(start))
   return parts
+}
+
+/**
+ * Makes `now`, on the page, read as `next` does, and leaves alone every node that says the same: a table stays where
+ * she slid it, a link is still there when her finger lifts, and the words she selected stay selected. What is new is
+ * taken out of `next`.
+ */
+export function patchNodes(now: Node, next: Node): void {
+  let at = now.firstChild
+  for (const theirs of [...next.childNodes]) {
+    const mine = at
+    at = mine?.nextSibling ?? null
+    if (mine?.nodeName !== theirs.nodeName) {
+      now.insertBefore(theirs, mine)
+      if (mine) now.removeChild(mine)
+      continue
+    }
+    if (mine.isEqualNode(theirs)) continue
+    if (mine instanceof Element && theirs instanceof Element) {
+      for (const name of theirs.getAttributeNames()) if (mine.getAttribute(name) !== theirs.getAttribute(name)) mine.setAttribute(name, theirs.getAttribute(name)!)
+      // Whether the keyboard stops at a table is measured on the page (chat/Prose.tsx): no answer brings it.
+      for (const name of mine.getAttributeNames()) if (name !== 'tabindex' && !theirs.hasAttribute(name)) mine.removeAttribute(name)
+      patchNodes(mine, theirs)
+      continue
+    }
+    // From the first letter that is different on: written whole, a selection in it would be let go.
+    const [was, is] = [mine.nodeValue ?? '', theirs.nodeValue ?? '']
+    let same = 0
+    while (same < was.length && was[same] === is[same]) same++
+    ;(mine as CharacterData).replaceData(same, was.length - same, is.slice(same))
+  }
+  while (at) {
+    const extra = at
+    at = extra.nextSibling
+    now.removeChild(extra)
+  }
 }

@@ -1,12 +1,10 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
-const { MemoryService } = await import('../src/memory/memory.ts')
 const { coreTools } = await import('../src/tools/core.ts')
 const { createAsk } = await import('../src/services/attention.ts')
 const { closeAskWithHumanMessage, verifiedAskDecision, historicalAskDecision } = await import('../src/services/ask-decisions.ts')
@@ -25,7 +23,6 @@ function fixture(t: TestContext) {
   t.after(async () => { await close(); rmSync(directory, { recursive: true, force: true }) })
   return { get app() { return app }, agent, chat, ctx, async restart() { await close(); app = new App({ dataDir: directory, realMac: false }); setup(); ctx.app = app; return app } }
 }
-const legacyKey = (id: string) => createHash('sha256').update(JSON.stringify(['faro-memory-evidence-v1', 'message', id])).digest('hex')
 const content = 'La solicitud sintética está recibida.'
 const body = (url = 'https://example.test/solicitud') => `Ahora en: Solicitud — ${url}\n\n## Texto\n${content}`
 const read = (f: ReturnType<typeof fixture>, text = body()) => f.app.conversations.add(f.ctx.conversationId, { role: 'tool', source: 'tool', toolName: 'browser_read', content: text })
@@ -92,55 +89,23 @@ test('CLIR03: observation identity survives a different chat and restart; a new 
   assert.equal(f.app.memory.get(m.id).evidenceCount, 3)
 })
 
-async function legacy(f: ReturnType<typeof fixture>) {
-  // A database written by the legacy build has no completed migration marker.
-  f.app.db.run("DELETE FROM settings WHERE key = 'memory.observationsCanonicalized'")
-  const reads = [read(f), read(f), read(f)]
-  await learn(f, reads[0]!.id)
+test('CLIR03: a result whose message is gone is still the same result', async t => {
+  const f = fixture(t), original = read(f)
+  await learn(f, original.id)
   const m = f.app.memory.list()[0]!
-  f.app.db.run('DELETE FROM memory_evidence WHERE memory_id=?', m.id)
-  for (const r of reads) f.app.db.insert('memory_evidence', { memory_id: m.id, source_hash: legacyKey(r.id) })
-  f.app.db.update('memories', m.id, { evidence_count: 3, confidence: .804 })
-  return { reads, m }
-}
-
-test('CLIR03: migration collapses proved legacy aliases once and retains the actual source ID', async t => {
-  const f = fixture(t), { m, reads } = await legacy(f)
-  for (let i = 0; i < 2; i++) {
-    await f.restart()
-    assert.equal(f.app.memory.get(m.id).evidenceCount, 1)
-    assert.ok(Math.abs(f.app.memory.get(m.id).confidence - .6) < 1e-12)
-    assert.equal(receipts(f.app, m.id).length, 1)
-    assert.equal(f.app.db.get('SELECT source_message_id FROM memories WHERE id=?', m.id)?.source_message_id, reads[0]!.id)
-    await learn(f, read(f).id)
-    assert.equal(f.app.memory.get(m.id).evidenceCount, 1)
-  }
-  // Losing an old message must not seed a second, message-shaped alias beside its durable observation receipt.
-  f.app.db.run('DELETE FROM messages WHERE id=?', reads[0]!.id)
+  f.app.db.run('DELETE FROM messages WHERE id=?', original.id)
   await f.restart()
   await learn(f, read(f).id)
+  assert.equal(f.app.memory.get(m.id).evidenceCount, 1)
   assert.equal(receipts(f.app, m.id).length, 1)
 })
 
-test('CLIR03: canonicalization rolls receipt and confidence changes back together on a write failure', async t => {
-  const f = fixture(t), { m } = await legacy(f)
-  const before = receipts(f.app, m.id)
-  f.app.db.raw.exec("CREATE TRIGGER fixture_receipt_failure BEFORE DELETE ON memory_evidence WHEN (SELECT COUNT(*) FROM memory_evidence WHERE source_hash LIKE 'observation:%') > 0 BEGIN SELECT RAISE(ABORT, 'fixture migration failure'); END")
-  assert.throws(() => new MemoryService(f.app.db), /fixture migration failure/)
-  assert.deepEqual(receipts(f.app, m.id), before)
-  assert.equal(f.app.memory.get(m.id).evidenceCount, 3)
-  assert.equal(f.app.memory.get(m.id).confidence, .804)
-  f.app.db.raw.exec('DROP TRIGGER fixture_receipt_failure')
-  await f.restart()
-  assert.equal(f.app.memory.get(m.id).evidenceCount, 1)
-})
-
-test('CLIR03: consolidation unions canonical observations and does not revive legacy duplicate reinforcement', async t => {
-  const f = fixture(t), { m, reads } = await legacy(f)
-  const other = f.app.memory.remember({ content: 'Otra afirmación sintética', origin: 'observed', source: f.chat.id, sourceMessageId: reads[1]!.id })
-  f.app.db.update('memories', other.id, { content, evidence_count: 3, confidence: .804 })
-  f.app.db.run('DELETE FROM memory_evidence WHERE memory_id=?', other.id)
-  for (const r of reads) f.app.db.insert('memory_evidence', { memory_id: other.id, source_hash: legacyKey(r.id) })
+test('CLIR03: consolidation counts once the result that both memories were learnt from', async t => {
+  const f = fixture(t)
+  await learn(f, read(f).id)
+  const m = f.app.memory.list()[0]!
+  const other = f.app.memory.remember({ content: 'Otra afirmación sintética', origin: 'observed', source: f.chat.id, sourceMessageId: read(f).id })
+  f.app.db.update('memories', other.id, { content })
   const report = await f.app.reflection.consolidate()
   assert.equal(report.merged.length, 1)
   const kept = f.app.memory.list()[0]!
@@ -151,27 +116,4 @@ test('CLIR03: consolidation unions canonical observations and does not revive le
   await f.restart()
   await learn(f, read(f).id)
   assert.equal(f.app.memory.get(kept.id).evidenceCount, 1)
-})
-
-
-test('CLIR03: an uncounted legacy alias cannot subtract a genuine human assertion or downgrade a UI correction', async t => {
-  const f = fixture(t)
-  f.app.db.run("DELETE FROM settings WHERE key = 'memory.observationsCanonicalized'")
-  const original = read(f)
-  await learn(f, original.id)
-  const m = f.app.memory.list()[0]!
-  const human = f.app.conversations.add(f.chat.id, { role: 'user', source: 'mac', content })
-  await learn(f, human.id)
-  const before = f.app.memory.get(m.id)
-  f.app.db.insert('memory_evidence', { memory_id: m.id, source_hash: legacyKey(original.id) })
-  await f.restart()
-  assert.equal(f.app.memory.get(m.id).evidenceCount, 2)
-  assert.equal(f.app.memory.get(m.id).confidence, before.confidence)
-  assert.equal(f.app.db.get('SELECT source_message_id FROM memories WHERE id=?', m.id)?.source_message_id, human.id)
-  assert.equal(receipts(f.app, m.id).length, 2)
-  f.app.memory.update(m.id, { content: 'La solicitud sintética está recibida y revisada.' })
-  await f.restart()
-  assert.equal(f.app.memory.get(m.id).origin, 'user_ui')
-  assert.equal(f.app.memory.get(m.id).confidence, 1)
-  assert.equal(f.app.memory.get(m.id).evidenceCount, 1)
 })

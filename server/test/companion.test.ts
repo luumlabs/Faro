@@ -87,8 +87,8 @@ test('a step goes to the control that was read, gives back the window as it was 
   assert.deepEqual(f.mac.did('act').map((c) => c.args.steps[0].element), [12, 20])
   assert.equal(f.mac.did('act')[0]!.args.app, '9', 'bound to that window’s process, wherever she is meanwhile')
   assert.match(read(f.requests[1]!), /\[20\] TextField "Nombre"/)
-  assert.match(f.panel.kept(), /\[12\] Button \\+"Crear/, 'what it did stays')
-  assert.doesNotMatch(f.panel.kept(), /Renglón privado/)
+  assert.match(f.panel.kept(), /1\. click — por accesibilidad/, 'that it was done stays')
+  assert.doesNotMatch(f.panel.kept(), /Renglón privado|Button/, 'on what, and how it was left, is for the turn')
 })
 
 test('several steps of one answer run in a row, each only while its control is the one the model had read', async (t) => {
@@ -99,8 +99,96 @@ test('several steps of one answer run in a row, each only while its control is t
   f.script.push(reply(click(13), click(12)), reply('Listo.'))
   await f.panel.say('Expórtalo y crea otro')
   await f.panel.done()
-  assert.deepEqual(f.mac.did('act').map((c) => c.args.steps[0].element), [13], 'the number is another control now')
-  assert.match(read(f.requests[1]!), /Ese control ya no está como lo leíste/)
+  assert.deepEqual(f.mac.done.map((s) => s.element), [13], 'the number is another control now')
+  assert.match(read(f.requests[1]!), /No hice nada: eso no es lo que has leído de la ventana\. Así está ahora\./)
+  assert.match(read(f.requests[1]!), /\[12\] Button "Borrar todo"/)
+  assert.doesNotMatch(f.panel.kept(), /Borrar todo/)
+})
+
+const writes = (args: object) => call('mac_keyboard', { efecto: 'escribir', para_que: 'Escribir', ...args })
+
+test('what opens between two steps of an answer is written in where it has the field, and nothing else goes that did not count on it', async (t) => {
+  const win = textEdit()
+  win.controls[0]!.press = (w) => {
+    w.controls.push({ id: 40, role: 'Sheet', title: 'Guardar como' }, { id: 41, role: 'TextField', title: 'Nombre' })
+    w.focused = '[41] TextField "Nombre"'
+  }
+  const f = await panelFixture(t, { windows: [win] })
+  await f.panel.open()
+  f.script.push(reply(click(12), writes({ text: 'Lámpara' }), click(13), writes({ text: 'azul' })), reply('Listo.'))
+  await f.panel.say('Guárdalo como lámpara')
+  await f.panel.done()
+  assert.deepEqual(f.mac.done.map((s) => s.element ?? s.text), [12, 'Lámpara'])
+  assert.match(read(f.requests[1]!), /se abrió algo que no habías leído/)
+  assert.match(read(f.requests[1]!), /\[40\] Sheet "Guardar como"/)
+})
+
+test('after a step that was not done, or that nobody saw how it went, the rest of that answer waits for the model', async (t) => {
+  const f = await panelFixture(t)
+  const both = async (first: ReturnType<typeof call>) => {
+    f.script.push(reply(first, click(13)), reply('A ver.'))
+    await f.panel.open()
+    await f.panel.say('Hazlo')
+    await f.panel.done()
+    return read(f.requests.at(-1)!)
+  }
+  assert.match(await both(click(99)), /contaba con el anterior/)
+  assert.equal(f.mac.done.length, 0)
+  for (const adds of [{ stopped: 'missed' }, { state: undefined, observationError: { code: 'app_not_responding' } }]) {
+    f.mac.adds = adds
+    assert.match(await both(click(12)), /contaba con el anterior/)
+  }
+  f.mac.adds = {}
+  assert.deepEqual(f.mac.done.map((s) => s.element), [12, 12])
+  await both(click(12))
+  assert.deepEqual(f.mac.done.map((s) => s.element), [12, 12, 12, 13])
+})
+
+test('an app opened in an answer is where the rest of that answer goes, and nowhere when it was not opened', async (t) => {
+  const field: Window = { id: 8, title: 'Notas', app: { pid: 40, name: 'Notas', bundleId: 'com.example.notas' }, controls: [{ id: 70, role: 'TextArea', title: 'Nota' }], focused: '[70] TextArea "Nota"' }
+  const f = await panelFixture(t, { windows: [textEdit(), field] })
+  const open = call('mac_open_app', { app: 'Notas', al_frente: true })
+  await f.panel.open()
+  f.script.push(reply(open, writes({ text: 'Pan' })), reply('Apuntado.'))
+  await f.panel.say('Apunta pan en las notas')
+  await f.panel.done()
+  assert.deepEqual(f.mac.did('act').map((c) => [c.args.app, c.args.steps[0].text]), [['40', 'Pan']])
+
+  f.mac.windows.reverse()
+  f.app.policy.addRule({ agentId: null, category: 'mac', tool: 'mac_open_app', conditions: {}, effect: 'deny', note: 'Nunca' })
+  f.script.push(reply(open, writes({ text: 'Leche' })), reply('No puedo abrirla.'))
+  await f.panel.open()
+  await f.panel.say('Y leche')
+  await f.panel.done()
+  assert.equal(f.mac.did('act').length, 1)
+})
+
+test('they stay in their window while she is in another of the same app, and go to what she has in front when it quits', async (t) => {
+  const own = textEdit(), other: Window = { ...textEdit(), id: 7, title: 'Lista de la compra', controls: [{ id: 60, role: 'Button', title: 'Añadir pan' }] }
+  const f = await panelFixture(t, { windows: [own, other, browser()] })
+  await f.panel.open()
+  f.script.push(() => {
+    f.mac.windows.unshift(...f.mac.windows.splice(1, 1))
+    f.mac.says({ touch: true, pid: 9, windowId: 7 })
+    return reply(call('mac_ui', { app: 'TextEdit' }))
+  }, reply(click(12)), () => {
+    f.mac.windows.splice(0, 2)
+    return reply(call('mac_ui'))
+  }, reply('Estás en Safari.'))
+  await f.panel.say('Crea uno')
+  await f.panel.done()
+  assert.deepEqual(f.mac.done.map((s) => s.element), [12])
+  assert.doesNotMatch(read(f.requests[2]!), /Lista de la compra|Añadir pan/)
+  assert.match(read(f.requests[3]!), /Safari/)
+})
+
+test('an app with no window open still has its menus and takes keys', async (t) => {
+  const f = await panelFixture(t, { windows: [{ id: 0, title: '', app: { pid: 30, name: 'Finder', bundleId: 'com.apple.finder' }, controls: [] }] })
+  await f.panel.open()
+  f.script.push(reply(call('mac_menu', { path: 'Ir > Descargas', efecto: 'organizar', para_que: 'Abrir Descargas' })), reply(writes({ combo: 'cmd+shift+h' })), reply('Ahí está.'))
+  await f.panel.say('Abre mis descargas')
+  await f.panel.done()
+  assert.deepEqual(f.mac.done.map((s) => s.path ?? s.key), ['Ir > Descargas', 'cmd+shift+h'])
 })
 
 test('nothing is pressed on half a sentence; a cough lets it go on, new words are read first', async (t) => {
@@ -164,7 +252,7 @@ test('the light goes to a control before it is pressed', async (t) => {
   await f.panel.say('Expórtalo')
   await f.panel.done()
   const mark = f.mac.did('companion', 'mark')[0]!
-  assert.deepEqual({ ...mark.args }, { op: 'mark', why: 'press', pid: 9, windowId: 6, element: 13 })
+  assert.deepEqual({ ...mark.args }, { op: 'mark', why: 'press', pid: 9, windowId: 6, element: 13, mark: 'Button/Exportar' })
   assert.ok(f.mac.did('act')[0]!.at - mark.at >= 250)
   // Where it is on this Mac's screen is for this Mac.
   const lights = mac.filter((e) => e.type === 'companion.light' && e.at)
@@ -374,9 +462,6 @@ test('only the app itself opens it, and never on a Mac that is locked or taken',
   assert.equal((await f.http('companion/say', { n: 1, text: 'Hola' }, { status: 409 })).code, 'companion_ended')
 })
 
-
-const writes = (args: object) => call('mac_keyboard', { efecto: 'escribir', para_que: 'Escribir', ...args })
-
 test('a step goes nowhere but to what was read: not to a number nobody showed, another control, window or app, nor a point off the picture', async (t) => {
   const win = textEdit()
   win.controls.push({ id: 15, role: 'TextField', title: 'Nombre' })
@@ -389,18 +474,31 @@ test('a step goes nowhere but to what was read: not to a number nobody showed, a
     await f.panel.done()
     return read(f.requests.at(-1)!)
   }
-  assert.match(await attempt(click(99)), /Ese control ya no está como lo leíste/)
-  assert.match(await attempt(call('mac_click', { x: 200, y: 50, efecto: 'organizar', para_que: 'Seguir' })), /Ese control ya no está como lo leíste/, 'no picture went with that reading')
+  assert.match(await attempt(click(99)), /eso no es lo que has leído/)
+  assert.match(await attempt(call('mac_click', { x: 200, y: 50, efecto: 'organizar', para_que: 'Seguir' })), /ese punto no está en una captura que tengas/, 'no picture went with that reading')
   assert.match(await attempt(call('mac_click', { app: 'Safari', element: 12, efecto: 'organizar', para_que: 'Seguir' })), /Estáis en TextEdit/)
   await attempt(click(12), () => { win.controls[0]!.title = 'Borrar' })
   win.controls[0]!.title = 'Crear'
-  await attempt(click(12), () => { win.id = 7 })
-  win.id = 6
-  await attempt(writes({ text: 'hola' }), () => { win.focused = '[13] Button "Exportar"' })
+  await attempt(click(12), () => { win.controls.shift() })
+  win.controls.unshift(textEdit().controls[0]!)
+  assert.match(await attempt(writes({ text: 'hola' }), () => { win.focused = '[13] Button "Exportar"' }), /el teclado de la app ya no está donde lo leíste/)
   win.focused = '[15] TextField "Nombre"'
-  assert.equal(f.mac.did('act').length, 0)
+  await attempt(writes({ combo: 'cmd+s' }), () => { win.id = 7 })
+  win.id = 6
+  assert.equal(f.mac.done.length, 0)
   await attempt(writes({ text: 'hola' }))
-  assert.equal(f.mac.did('act').length, 1)
+  assert.deepEqual(f.mac.done.map((s) => s.text), ['hola'])
+})
+
+test('a picture of the window serves for the steps that follow while they are in that window', async (t) => {
+  const f = await panelFixture(t, { vision: true })
+  await f.panel.open()
+  const at = (x: number, y: number) => call('mac_click', { x, y, efecto: 'organizar', para_que: 'Seguir' })
+  f.script.push(reply(call('mac_ui', { screenshot: true })), reply(at(80, 120), at(180, 120)), reply(at(80, 120)), reply(at(900, 120)), reply('Hecho.'))
+  await f.panel.say('Crea uno y expórtalo')
+  await f.panel.done()
+  assert.deepEqual(f.mac.done.map((s) => [s.x, s.y]), [[40, 60], [90, 60], [40, 60]])
+  assert.match(read(f.requests[4]!), /ese punto no está en una captura/)
 })
 
 test('a search answers with its lines and keeps what was read before it; a control nobody showed needs one', async (t) => {

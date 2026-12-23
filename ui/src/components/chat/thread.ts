@@ -324,7 +324,8 @@ export function quotedSource(href: string, sources: readonly Source[]): Source |
 }
 
 interface PhotoGroup {
-  first: Message
+  /** The messages it joins. */
+  of: Message[]
   type: 'gallery' | 'files'
   mode: GalleryMode
   locale: string
@@ -339,7 +340,7 @@ function photosOf(message: Message): PhotoGroup | undefined {
   const board = readVisual(message.visual)
   const c = board?.kind === 'board' && board.charts.length === 1 ? board.charts[0]! : undefined
   if (board?.kind !== 'board' || !c) return undefined
-  const group = { first: message, locale: board.locale }
+  const group = { of: [message], locale: board.locale }
   if (c.type === 'gallery' && c.mode !== 'compare') {
     const images = galleryImages(c.images)
     return images.length ? { ...group, type: 'gallery', mode: c.mode ?? 'resource', parts: [{ title: joined(board.title, c.title), more: [c.subtitle, c.caption], images, files: [] }] } : undefined
@@ -362,6 +363,21 @@ function together({ type, mode, parts }: PhotoGroup): GalleryChart | FilesChart 
   return { type, mode, ...(title ? { title } : {}), images }
 }
 
+/** Each group as one board, by its first message: the same one while they are the same, so it is not drawn again at every word of the answer. */
+const boards = new WeakMap<Message, { of: Message[]; board: Message }>()
+
+function boardOf(group: PhotoGroup): Message {
+  const { of, locale } = group
+  const first = of[0]!
+  if (of.length === 1) return first
+  let known = boards.get(first)
+  if (!known || known.of.length !== of.length || known.of.some((m, i) => m !== of[i])) {
+    known = { of, board: { ...first, visual: { v: 1, kind: 'board', locale, charts: [together(group)] } } }
+    boards.set(first, known)
+  }
+  return known.board
+}
+
 /**
  * Some providers show one photo per call, and what is being done is shown as it goes, a picture at each step: messages
  * next to each other that only show pictures of one kind are drawn as one. The saved messages do not change.
@@ -372,10 +388,12 @@ function photoGroups(visuals: Message[]): Message[] {
   for (const message of visuals) {
     const photos = photosOf(message)
     const last = out.at(-1)
-    if (photos && last && 'parts' in last && last.type === photos.type && last.mode === photos.mode && last.locale === photos.locale) last.parts.push(...photos.parts)
-    else out.push(photos ?? message)
+    if (photos && last && 'parts' in last && last.type === photos.type && last.mode === photos.mode && last.locale === photos.locale) {
+      last.of.push(message)
+      last.parts.push(...photos.parts)
+    } else out.push(photos ?? message)
   }
-  return out.map((g) => (!('parts' in g) ? g : g.parts.length === 1 ? g.first : { ...g.first, visual: { v: 1, kind: 'board', locale: g.locale, charts: [together(g)] } }))
+  return out.map((g) => ('parts' in g ? boardOf(g) : g))
 }
 
 /**

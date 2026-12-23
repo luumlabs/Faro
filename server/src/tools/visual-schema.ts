@@ -2029,6 +2029,17 @@ function readDiagram(c: Checker, o: Obj, path: string): DiagramChart {
   const rawEdges = list(c, pick(o, 'edges', 'links', 'connections', 'arrows', 'aristas', 'flechas', 'conexiones'), edgesPath, 'edges')
   const byId = new Map<string, DiagramNode>()
   const byLabel = new Map<string, string>()
+  // A node says the name of its group. Some write the groups apart, each with an id: the node's id becomes its name.
+  const groupNames = new Map<string, string>()
+  const rawGroups = pick(o, 'groups', 'clusters', 'layers', 'grupos')
+  if (Array.isArray(rawGroups)) {
+    for (const g of rawGroups) {
+      if (!isObj(g)) continue
+      const id = text(pick(g, 'id', 'key'), 48)
+      const name = text(pick(g, 'label', 'name', 'title', 'nombre'), 48)
+      if (id && name) groupNames.set(id, name)
+    }
+  }
 
   if (rawNodes !== undefined) {
     list(c, rawNodes, nodesPath, 'nodes').forEach((n, i) => {
@@ -2060,7 +2071,7 @@ function readDiagram(c: Checker, o: Obj, path: string): DiagramChart {
       const subtitle = text(pick(n, 'subtitle', 'detail', 'role', 'subtitulo', 'detalle'), 80)
       if (subtitle) node.subtitle = subtitle
       const group = text(pick(n, 'group', 'cluster', 'layer', 'grupo', 'capa'), 48)
-      if (group) node.group = group
+      if (group) node.group = groupNames.get(group) ?? group
       const rawTone = pick(n, 'tone', 'color', 'status')
       if (rawTone !== undefined) {
         const tn = tone(c, rawTone, key(p, 'tone'))

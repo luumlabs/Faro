@@ -115,7 +115,7 @@ test('news a watch of hers read outside rings her chat’s question again once, 
   assert.equal(await own(watch, 'factura'), true)
   assert.equal(await own(watch, 'recibo'), false)
   assert.ok(app.notifications.list().every((n) => n.urgency !== 'high'))
-  assert.equal(app.notifications.sentToday(), 0, 'none of it is Faro’s own count')
+  assert.equal(app.notifications.rangToday().count, 0, 'none of it is Faro’s own count')
 })
 
 test('a question Faro asked by itself rings again once for a watch’s news, counted in the watch', async (t) => {
@@ -125,7 +125,7 @@ test('a question Faro asked by itself rings again once for a watch’s news, cou
   assert.equal(await reRings(() => watch), 1)
   assert.equal(await own(watch, 'factura'), true)
   assert.equal(await own(watch, 'recibo'), false, 'its day (two) is spent: the ring of its news was one')
-  assert.equal(app.notifications.sentToday(), 1, 'only the question Faro asked counts as its own')
+  assert.equal(app.notifications.rangToday().count, 1, 'only the question Faro asked counts as its own')
 })
 
 test('news of the task that asked the question does not ring it again within the hour; an hour later it does, within its day', async (t) => {

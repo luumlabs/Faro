@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Who knows what (memory/sensitive.ts, memory/scope.ts): every memory is Compartido (all her agents), Solo de un
+ * Who knows what (memory/sensitive.ts): every memory is Compartido (all her agents), Solo de un
  * agente (or a set she chose) or Sensible (main agent + the topics she allows, clean chats only, never between
  * agents). Each read path enforces it in code: prompt, recall, memory_search, reflection, consultations,
- * tasks and results, memory_update by id. Plus the one-time migration of existing memories.
+ * tasks and results, memory_update by id.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -18,7 +18,6 @@ const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { coreTools } = await import('../src/tools/core.ts')
 const { memorySection } = await import('../src/memory/snapshot.ts')
 const { decideScope, sensitiveCategory } = await import('../src/memory/sensitive.ts')
-const { migrateMemoryScopes } = await import('../src/memory/scope.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 import type { App as AppT } from '../src/app.ts'
@@ -316,49 +315,4 @@ test('notebooks: an agent’s cuaderno is only in its own prompt, never in anoth
     assert.match(s.content, /^No recuerdas nada/, a.name)
   }
   await cleanup()
-})
-
-// ── What the app shows ───────────────────────────────────────────────────────────────────────────────────
-
-// ── Migration ────────────────────────────────────────────────────────────────────────────────────────────
-
-test('migration: existing memories get a scope once, safely, and nothing is deleted', async () => {
-  const { app, faro, compras, dir, cleanup } = setup()
-  const ts = new Date().toISOString()
-  const c = app.conversations.create(compras.id)
-  const row = (id: string, values: Record<string, unknown>) => app.db.insert('memories', { id, kind: 'fact', created_at: ts, updated_at: ts, ...values } as any)
-  // As an older Faro left them: hers (agent_id NULL) with no audience, agents' own, health by kind only.
-  row('mem_name', { content: 'Se llama Lupe' })
-  row('mem_sister', { content: 'Su hermana Ana vive en Lima', kind: 'person' })
-  row('mem_taste', { content: 'Le gusta el café sin azúcar', kind: 'preference' })
-  row('mem_work', { content: 'Trabaja de enfermera en el turno de noche', kind: 'work' })
-  row('mem_goal', { content: 'Quiere ahorrar para un viaje a Japón', kind: 'goal' })
-  row('mem_rule', { content: 'Siempre responder en español y en pocas líneas', kind: 'instruction' })
-  row('mem_note', { content: 'El presupuesto del proyecto se revisa el viernes', kind: 'fact' })
-  row('mem_debt', { content: 'Tiene una deuda con el banco', kind: 'fact' })
-  row('mem_health', { content: 'Toma pastillas para la tensión', kind: 'health', sensitivity: 'sensitive' })
-  row('mem_own', { content: 'Los pedidos llegan los sábados', kind: 'preference', agent_id: compras.id, visibility: 'private' })
-  row('mem_from_chat', { content: 'Su mejor amiga se llama Marta', kind: 'person', source: `reflection:${c.id}` })
-  const before = Number(app.db.get('SELECT COUNT(*) AS n FROM memories')!.n)
-  app.db.setSetting('upgrade.memoryScopes.v1', false)
-  migrateMemoryScopes(app)
-  const get = (id: string) => app.memory.get(id)
-  for (const id of ['mem_name', 'mem_sister', 'mem_taste', 'mem_work', 'mem_goal', 'mem_from_chat']) assert.deepEqual([get(id).agentId, get(id).audience], [null, null], `${id}: Compartido`)
-  for (const id of ['mem_rule', 'mem_note']) assert.deepEqual(get(id).audience, [faro.id], `${id}: unsure → Solo Faro`)
-  assert.deepEqual([get('mem_debt').sensitive, get('mem_debt').sensitiveCategory, get('mem_debt').audience], [true, 'dinero', null])
-  assert.deepEqual([get('mem_health').sensitive, get('mem_health').sensitiveCategory], [true, 'salud'])
-  assert.deepEqual([get('mem_own').agentId, get('mem_own').learnedBy], [compras.id, compras.id])
-  assert.equal(get('mem_from_chat').learnedBy, compras.id, 'learned in a chat with Compras')
-  assert.equal(Number(app.db.get('SELECT COUNT(*) AS n FROM memories')!.n), before, 'nothing deleted')
-  // Once: a second run changes nothing, even if she widened one since.
-  app.db.run("UPDATE memories SET audience = NULL WHERE id = 'mem_note'")
-  migrateMemoryScopes(app)
-  assert.equal(get('mem_note').audience, null)
-  // And a fresh start on the same data keeps it.
-  app.db.close()
-  const again = new App({ dataDir: dir })
-  assert.equal(again.memory.get('mem_rule').audience?.[0], faro.id)
-  again.db.close()
-  rmSync(dir, { recursive: true, force: true })
-  void cleanup
 })

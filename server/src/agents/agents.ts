@@ -2,7 +2,7 @@ import type { Db } from '../db.ts'
 import { bus } from '../bus.ts'
 import { id, now, parseJson, UserError } from '../util.ts'
 import { isCategory, type SensitiveCategory } from '../memory/sensitive.ts'
-import { LANGS, say, sayIn, type Key } from '../i18n/index.ts'
+import { say, sayIn, type Key } from '../i18n/index.ts'
 import { capOf } from '../../../shared/widening.ts'
 
 const publishAgent = (agent: Agent) => bus.publish({ type: 'agent.updated', agent })
@@ -182,15 +182,6 @@ const taglineFor = (tagline: string) => {
   return key ? say(key) : tagline
 }
 
-/**
- * The template an agent was made from, while it still has the template's line as Faro wrote it (in either language):
- * how a new capability of a template reaches the agents already made from it. One whose line she changed is hers.
- */
-export function templateOf(agent: Pick<Agent, 'role' | 'tagline'>): string | undefined {
-  if (agent.role === 'main') return 'main'
-  return TEMPLATES.find((t) => LANGS.some((lang) => sayIn(lang, `agents.tpl_${t.key}_tagline` as Key) === agent.tagline))?.key
-}
-
 function toAgent(r: any): Agent {
   return {
     id: r.id,
@@ -344,8 +335,7 @@ export class AgentService {
   /**
    * One model for the whole team. Every other agent is born with the model of the one that creates it and nothing
    * lets her choose theirs, so the model she picks in «Modelo de IA» is the team's: left behind, they kept the old
-   * one for ever (even one whose provider she had since disconnected). Also run once at start, for teams that
-   * drifted before this rule.
+   * one for ever (even one whose provider she had since disconnected).
    */
   teamFollowsMain(changed = publishAgent) {
     const main = this.main()

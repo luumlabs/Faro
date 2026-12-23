@@ -15,7 +15,7 @@ const { Auth } = await import('../../src/api/auth.ts')
 const { createApi } = await import('../../src/api/http.ts')
 const { attachSockets } = await import('../../src/api/ws.ts')
 const { PROVIDERS } = await import('../../src/providers/catalog.ts')
-const { MacEngine, setMacEngine } = await import('../../src/tools/computer.ts')
+const { EngineError, MacEngine, setMacEngine } = await import('../../src/tools/computer.ts')
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
 export const ADMIN = 'a'.repeat(32)
@@ -31,6 +31,7 @@ export interface Control {
   press?: (w: Window) => void
 }
 export interface Window {
+  /** 0: its app has none open. */
   id: number
   title: string
   app: { pid: number; name: string; bundleId: string }
@@ -44,11 +45,15 @@ export class FakeMac extends MacEngine {
   windows: Window[]
   pointer = { x: 0, y: 0 }
   calls: { cmd: string; args: any; at: number }[] = []
+  /** The steps that were not refused. */
+  done: any[] = []
   /** What each command takes, in ms. */
   takes: Record<string, number> = {}
   before?: (cmd: string, args: any) => void | Promise<void>
   /** Whether the light can be put on a control. */
   lit = true
+  /** What an answer to a step says besides that it was done. */
+  adds: object = {}
   private marks = 0
 
   constructor(windows: Window[]) {
@@ -65,18 +70,34 @@ export class FakeMac extends MacEngine {
     this.emit('event', { event: 'companion', ...event })
   }
 
-  private find(args: any): Window {
-    const w = args.frontOnly || !args.app ? this.windows[0] : this.windows.find((x) => [String(x.app.pid), x.app.name, x.app.bundleId].includes(String(args.app)))
-    if (!w) throw new Error('app_not_running')
-    return w
+  /** The windows of an app, the one that has its keyboard first. */
+  private of(app: unknown): Window[] {
+    const its = this.windows.filter((x) => [String(x.app.pid), x.app.name, x.app.bundleId].includes(String(app)))
+    if (!its.length) throw new EngineError('no running app matches', 'app_not_found')
+    return its
   }
+
+  /** What a control says, in short: told with a reading, and held to by whoever acts on it (native/macctl ControlMark). */
+  private said = (c: Control) => `${c.role}/${c.title}`
+
+  private keyboard = (w?: Window) => ({ window: w?.id || undefined, element: Number(/^\[(\d+)\]/.exec(w?.focused ?? '')?.[1]) || undefined })
 
   private read(w: Window, args: any = {}) {
     return {
-      app: w.app, windowId: w.id, window: w.title, pages: w.pages, focused: w.focused,
+      app: w.app, ...(w.id ? { windowId: w.id, window: w.title } : {}), pages: w.pages, focused: w.focused, keyboard: this.keyboard(w),
       text: w.controls.map((c) => `[${c.id}] ${c.role} "${c.title}"`).join('\n'),
+      marks: Object.fromEntries(w.controls.map((c) => [c.id, this.said(c)])),
       ...(args.screenshot ? { screenshot: { path: args.out, windowId: w.id, width: 840, height: 600, scale: 2, scaleY: 2, origin: { x: 0, y: 0 } } } : {}),
     }
+  }
+
+  /** What a step is on: its control, wherever in its app it is, or what is at its point. */
+  private under(its: Window[], s: any): { w: Window; c?: Control } {
+    if (s.element === undefined) return { w: its[0]!, c: its[0]!.controls.find((x) => x.at && x.at.x === s.x && x.at.y === s.y) }
+    const w = its.find((x) => x.controls.some((c) => c.id === s.element)), c = w?.controls.find((x) => x.id === s.element)
+    if (!w || !c) throw new EngineError('the element is gone', 'ref_not_found')
+    if (s.mark && s.mark !== this.said(c)) throw new EngineError('it is not what was read any more', 'ref_changed', 0, [], { now: c.title })
+    return { w, c }
   }
 
   override async call<T>(cmd: string, args: any = {}): Promise<T> {
@@ -91,27 +112,36 @@ export class FakeMac extends MacEngine {
     }
     if (cmd === 'open') {
       const at = this.windows.findIndex((x) => [x.app.name, x.app.bundleId].includes(String(args.app)))
-      if (at < 0) throw new Error('app_not_found')
+      if (at < 0) throw new EngineError('no installed app matches', 'app_not_found')
       if (args.activate) this.windows.unshift(...this.windows.splice(at, 1))
       return { ...this.windows[args.activate ? 0 : at]!.app, active: !!args.activate, accessibility: true } as T
     }
-    const w = this.find(args)
+    const its = args.frontOnly || !args.app ? [this.windows[0]!] : this.of(args.app)
     if (cmd === 'state') {
       if (args.screenshot) writeFileSync(args.out, PNG)
-      return this.read(w, args) as T
+      return this.read(its.find((x) => x.id === args.windowId) ?? its[0]!, args) as T
     }
     if (cmd === 'describe') {
-      const c = args.element !== undefined ? w.controls.find((x) => x.id === args.element) : w.controls.find((x) => x.at?.x === args.x && x.at?.y === args.y)
-      if (!c) throw new Error('no_element')
-      return { app: w.app, window: w.title, windowId: w.id, pages: w.pages, id: String(c.id), role: `AX${c.role}`, title: c.title, line: `[${c.id}] ${c.role} "${c.title}"` } as T
+      const told = (s: any) => {
+        const { w, c } = this.under(its, s)
+        return c ? { window: w.title, windowId: w.id, pages: w.pages, id: String(c.id), role: `AX${c.role}`, title: c.title, line: `[${c.id}] ${c.role} "${c.title}"` } : null
+      }
+      return { app: its[0]!.app, ...(args.steps ? { steps: args.steps.map((s: any) => (s.element === undefined && s.x === undefined ? null : told(s))) } : told(args)) } as T
     }
     if (cmd === 'act') {
+      const had = this.keyboard(its[0]), { keyboard } = args
+      if (keyboard && (keyboard.window !== had.window || (keyboard.writes && keyboard.element !== had.element))) throw new EngineError('the keyboard is not where it was read', 'ref_changed', undefined, undefined, { keyboard: true })
+      let shown = its[0]!
       const steps = args.steps.map((s: any) => {
-        const c = w.controls.find((x) => x.id === s.element)
+        const { w, c } = this.under(its, s)
+        this.done.push(s)
         c?.press?.(w)
+        shown = w
         return { action: s.action, route: 'ax', ...(c ? { element: `[${c.id}] ${c.role} "${c.title}"` } : {}) }
       })
-      return { ok: true, steps, state: this.read(w, args) } as T
+      // The window it was done in, unless another took the keyboard with it.
+      const now = this.of(its[0]!.app.pid)[0]!
+      return { ok: true, steps, state: this.read(now.id === had.window && this.windows.includes(shown) ? shown : now), ...this.adds } as T
     }
     throw new Error('Unexpected request to the helper: ' + cmd)
   }

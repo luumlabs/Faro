@@ -323,15 +323,6 @@ needs	center
 # Product name shown in the model picker.
 logic	Qwen4 35B A3B
 
-# Chromium's own folder and file names in a browser profile (desktop/src/forget-actual.ts), not words for her.
-forgetActual	Local Storage
-forgetActual	Session Storage
-forgetActual	Service Worker
-forgetActual	Database
-forgetActual	File System
-forgetActual	Origins
-forgetActual	Network
-forgetActual	Cookies
 # The canvas operation that adds light to the dark (ui/src/art/CoastFilm.tsx): a keyword, not a word.
 coastFilm	lighter
 # What the close picture of the screen is around (desktop/src/companion-eyes.ts).

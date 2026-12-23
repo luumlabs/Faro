@@ -152,14 +152,14 @@ export function Ruler({ m, window: win, labels, left, width, surface }: RulerPro
         {line && <path className="pl-ruler-line" d={line} />}
         <path className="pl-ruler-end" d={`M${r1(x0)} 1L${r1(x0)} ${RULER_H - 1}M${r1(x1)} 1L${r1(x1)} ${RULER_H - 1}`} />
       </svg>
-      {/* The light over the part in view: a stroke of --wash-light whose ends fade, in the light's own blend. */}
+      {/* The light over the part in view: a stroke of the lighthouse’s light whose ends fade, in the light's own blend. */}
       <svg className="pl-ruler-light" width={width} height={RULER_H} viewBox={`0 0 ${width} ${RULER_H}`} aria-hidden="true" focusable="false">
         <defs>
           <linearGradient id={`${uid}w`} gradientUnits="userSpaceOnUse" x1={r1(x0)} x2={r1(Math.max(x0 + 1, x1))} y1={0} y2={0}>
-            <stop offset="0" stopColor="var(--wash-light)" stopOpacity="0.15" />
-            <stop offset="0.12" stopColor="var(--wash-light)" stopOpacity="0.6" />
-            <stop offset="0.8" stopColor="var(--wash-light)" stopOpacity="0.6" />
-            <stop offset="1" stopColor="var(--wash-light)" stopOpacity="0.15" />
+            <stop offset="0" stopColor="var(--mark-wash-light)" stopOpacity="0.15" />
+            <stop offset="0.12" stopColor="var(--mark-wash-light)" stopOpacity="0.6" />
+            <stop offset="0.8" stopColor="var(--mark-wash-light)" stopOpacity="0.6" />
+            <stop offset="1" stopColor="var(--mark-wash-light)" stopOpacity="0.15" />
           </linearGradient>
         </defs>
         <rect className="pl-ruler-window" x={r1(x0)} y={1} width={r1(Math.max(2, x1 - x0))} height={RULER_H - 2} rx={3} fill={`url(#${uid}w)`} />

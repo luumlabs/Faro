@@ -11,8 +11,10 @@ import { BrowserBridge } from '../src/services/bridge.ts'
 import { NativeLive, nativeLive } from '../src/services/native-live.ts'
 import { nativeViewState, touchNativeControl } from '../src/services/native-view-state.ts'
 import {
+  LEFT_MAC_NOTE,
   listActiveHandoffs,
   sweepStaleHandoffs,
+  UNTOUCHED_MAC_NOTE,
   UNUSED_NOTE,
   wireHandoffs,
 } from '../src/services/handoff.ts'
@@ -211,7 +213,7 @@ test('stale Mac handoff expires cleanly without disturbing an actively typing us
   await expireStaleMacHandoffs(w.app, { now })
   assert.equal(nativeViewState(w.app).held, undefined)
   assert.equal(w.helper.holder, 'agent')
-  assert.equal(w.resumed.length, 0, 'expired handoff must NEVER resume as human-confirmed')
+  assert.deepEqual(w.resumed.map((r) => r[2]), [LEFT_MAC_NOTE], 'expired handoff must NEVER resume as human-confirmed')
 
   // Unrelated routine works cleanly now!
   const uiRes = await macTool('mac_ui').run({ app: 'TextEdit' }, w.makeCtx(w.routineConv.id))
@@ -323,6 +325,74 @@ test('a window that waited for the person and closed, or that they took and left
   w.desktop.emit('message', JSON.stringify({ type: 'controls', sessions: [] }))
   assert.deepEqual(left(w, key).notices.map((n) => n.title), ['Se cerró el navegador que tenías'])
   assert.equal(left(w, key).lines.length, 3)
+})
+
+test('a Mac nobody came to: said like a page of the browser, and the agent is woken once; one the person used and left without a word is looked at, with no notice', async (t) => {
+  const w = setupWorld(t)
+  const key = w.chatA.id
+  const setting = w.db.setting.bind(w.db)
+  w.db.setting = ((name: string, fallback: unknown) => (name === 'tools.timeoutMs' ? 20 : setting(name, fallback))) as any
+  /** Handed over, its wait ran out, and `idle` seconds ago the person was last at the Mac. */
+  const forget = async (idle: number) => {
+    await macTool('mac_handoff').run({ reason: 'Escribe el código', motivo: 'codigo' }, w.makeCtx(key))
+    w.helper.idleSeconds = idle
+    await sweepStaleHandoffs(w.app, { now: nativeViewState(w.app).control!.lastActivityAt + HANDOFF_IDLE_EXPIRE_MS + 1000 })
+    assert.equal(nativeViewState(w.app).held, undefined)
+  }
+  const woken = () => w.resumed.map((r) => r.slice(0, 4))
+  await forget(3600)
+  const once = left(w, key)
+  assert.equal(once.notices.length, 1, 'the one that says it, and not the one that asked')
+  assert.match(`${once.notices[0]!.title}. ${once.notices[0]!.body}`, /Te esperé en la Mac\. Pasaron 15 minutos .*«sigue»/)
+  assert.notEqual(once.notices[0]!.thread, `computer:${key}`, 'that thread says the person still has the Mac')
+  assert.deepEqual(once.lines, [`${once.notices[0]!.title}. ${once.notices[0]!.body}`])
+  assert.deepEqual(woken(), [['resume', key, UNTOUCHED_MAC_NOTE, 'mac']])
+  // Handed over again by the turn that went on, and forgotten again: said, and nobody is woken for ever.
+  await forget(3600)
+  assert.equal(left(w, key).lines.length, 2)
+  assert.equal(woken().length, 1)
+  // They come back and give it back; the next one they use and leave without a word.
+  await macTool('mac_handoff').run({ reason: 'Escribe el código', motivo: 'codigo' }, w.makeCtx(key))
+  await w.live.returnControl(key, phone)
+  w.resumed.length = 0
+  await forget(120)
+  assert.deepEqual(woken(), [['resume', key, LEFT_MAC_NOTE, 'mac']])
+  assert.equal(left(w, key).lines.length, 2, 'what the agent finds is what is said')
+  for (const note of [UNTOUCHED_MAC_NOTE, LEFT_MAC_NOTE]) assert.doesNotMatch(note, /Listo, sigue|devolvió/)
+})
+
+test('a Mac the person took from the agent and left is only said; one nothing waited for, one they stopped, or one its own conversation finds, says nothing', async (t) => {
+  const w = setupWorld(t)
+  const key = w.chatA.id
+  const setting = w.db.setting.bind(w.db)
+  w.db.setting = ((name: string, fallback: unknown) => (name === 'tools.timeoutMs' ? 20 : setting(name, fallback))) as any
+  nativeViewState(w.app).targets.set(key, { app: 'TextEdit', pid: 11 })
+  const later = () => ({ now: nativeViewState(w.app).control!.lastActivityAt + HANDOFF_IDLE_EXPIRE_MS + 1000 })
+  const working = (on: boolean) => { w.app.runtime.isRunning = () => on }
+  const take = async () => { working(true); await w.live.take(key, phone); working(false) }
+  // Taken with nothing under way.
+  await w.live.take(key, phone)
+  await sweepStaleHandoffs(w.app, later())
+  // Taken while the agent worked, and stopped by the person: once given back nothing goes on either.
+  await take()
+  w.live.stopped(key)
+  await sweepStaleHandoffs(w.app, later())
+  await take()
+  w.live.stopped(key)
+  await w.live.giveBack(key, phone)
+  // Handed over, and stopped once its wait had run out.
+  await macTool('mac_handoff').run({ reason: 'Escribe el código', motivo: 'codigo' }, w.makeCtx(key))
+  w.live.stopped(key)
+  assert.equal(nativeViewState(w.app).held, undefined)
+  // Handed over, and a step of the same conversation is the one that finds it forgotten: it is at work there already.
+  await macTool('mac_handoff').run({ reason: 'Escribe el código', motivo: 'codigo' }, w.makeCtx(key))
+  assert.equal((await expireStaleMacHandoffs(w.app, { ...later(), by: key })).expired, true)
+  assert.deepEqual(left(w, key), { notices: [], lines: [] })
+  // Taken while the agent worked, and left: it may be as they want it.
+  await take()
+  await sweepStaleHandoffs(w.app, later())
+  assert.match(left(w, key).lines[0]!, /Te esperé en la Mac/)
+  assert.equal(w.resumed.length, 0)
 })
 
 test('unified /api/handoffs routes list active handoffs and allow returning/releasing both surfaces cleanly', async (t) => {

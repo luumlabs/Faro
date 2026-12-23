@@ -337,7 +337,7 @@ private final class DisplaySink: NSObject, SCStreamOutput, SCStreamDelegate, @un
                 guard index + 1 < windows.count,
                       let owner = items.first(where: { VisibleWindow.sameFrame($0.1, windows[index + 1].bounds) }),
                       VisibleWindow.titleAccessory(surface.bounds, title: surface.title, owner: owner.1,
-                          buttons: AXH.titleButtonFrames(owner.0), requireButtons: true)
+                          buttons: AXH.titleButtonFrames(owner.0))
                 else { throw ReadingError.changed }
             }
             for (item, frame) in items where windows.contains(where: { VisibleWindow.sameFrame(frame, $0.bounds) }) {

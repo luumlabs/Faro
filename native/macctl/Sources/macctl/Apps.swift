@@ -35,8 +35,12 @@ enum Perm {
         }
     }
 
+    /// macOS gives a process the same answer for as long as it lives, and takes a third of a picture's time to: a yes is
+    /// asked for once. Were it taken back meanwhile, the picture itself is refused (Screenshot.mapError).
+    private static var mayPicture = false
     static func requireScreenRecording() throws {
-        guard CGPreflightScreenCaptureAccess() else { throw MacCtlError(ErrorCode.noScreenRecording, screenHint) }
+        mayPicture = mayPicture || CGPreflightScreenCaptureAccess()
+        guard mayPicture else { throw MacCtlError(ErrorCode.noScreenRecording, screenHint) }
     }
 
     /// Asks macOS to put the app on its privacy lists (it shows there switched off, for her to switch on).
@@ -96,32 +100,56 @@ enum Responsible {
     }
 }
 
-/// Which apps she brought to the front herself, as far as this process saw: the resident helper watches the
-/// workspace, and `quit --tidy` leaves those alone (MacCtlCore/Tidy.swift). From any thread.
+/// Which app is in front and by whose doing, as far as this process saw: the resident helper watches the workspace.
+/// `quit --tidy` leaves alone the ones she brought there herself (MacCtlCore/Tidy.swift), and what a step in the
+/// background brings goes behind again (MacCtlCore/FrontLease.swift). From any thread.
 enum Front {
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var seen = Activations()
+    nonisolated(unsafe) private static var state = (seen: Activations(), lease: FrontLease())
 
     static func watch() {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             let process = Apps.process(app)
+            let age = process.launched.map { Date().timeIntervalSince1970 - $0 }
+            let hand = Presence.hand
+            if app.activationPolicy == .regular,
+               let held = with({ $0.lease.came(process.pid, at: Presence.now, hand: hand, age: age) }),
+               let back = NSRunningApplication(processIdentifier: held), !back.isTerminated {
+                giveBack(to: back)
+                return
+            }
             // Her doing: the server hears it too, because the helper that comes after this one knows nothing of it.
-            if with({ $0.activated(process) }) {
+            if with({ $0.seen.activated(process) }) {
                 Writer.event("hers", [("pid", .int(Int(process.pid))), ("launched", .from(process.launched))])
             }
         }
     }
 
-    /// The helper is about to bring this app to the front itself: not her doing.
-    static func helperAsks(_ pid: pid_t) { with { $0.helperAsks(pid) } }
+    /// A step in the background begins: the app in front now stays there.
+    static func hold() {
+        guard let front = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+        with { $0.lease.hold(front, at: Presence.now) }
+    }
+    static func stepped() { with { $0.lease.stepped(at: Presence.now) } }
+    /// A step begins whose doings are for her to see: what it brings to the front stays there.
+    static func letGo() { with { $0.lease.end() } }
 
-    static func byHer(_ app: Tidy.Process) -> Bool { with { $0.byHer(app) } }
+    /// The helper is about to bring this app to the front itself: not her doing, and it stays there.
+    static func helperAsks(_ pid: pid_t) { with { $0.seen.helperAsks(pid); $0.lease.end() } }
 
-    private static func with<T>(_ body: (inout Activations) -> T) -> T {
+    /// The app that was in front takes its place again.
+    static func giveBack(to app: NSRunningApplication) {
+        with { $0.seen.helperAsks(app.processIdentifier) }
+        _ = app.activate(options: [])
+    }
+
+    static func byHer(_ app: Tidy.Process) -> Bool { with { $0.seen.byHer(app) } }
+
+    private static func with<T>(_ body: (inout (seen: Activations, lease: FrontLease)) -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
-        return body(&seen)
+        return body(&state)
     }
 }
 
@@ -171,7 +199,7 @@ enum Apps {
     static func resolve(_ query: String?, allowPrefix: Bool = true) throws -> NSRunningApplication {
         if let q = query?.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty {
             guard let a = find(q, allowPrefix: allowPrefix) else {
-                throw MacCtlError(ErrorCode.appNotFound, "no running app matches '\(q)' (see `macctl apps`; launch it with `macctl open --app`)")
+                throw MacCtlError(ErrorCode.appNotFound, "no running app matches '\(q)' (see `macctl apps`)")
             }
             return a
         }

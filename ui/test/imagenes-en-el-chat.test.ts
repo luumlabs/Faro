@@ -170,9 +170,9 @@ test('the same view before and after: a line dragged from anywhere on it, or mov
   // A hand that is not quite still opens nothing and moves nothing until it sets off.
   await fire(frame, 'pointerdown', { button: 0, clientX: 200, pointerId: 1 })
   await fire(frame, 'pointermove', { clientX: 202, pointerId: 1 })
-  assert.equal(styleOf(frame, '--at'), '50.00%')
+  assert.equal(styleOf(frame, '--split'), '50.00%')
   await fire(frame, 'pointermove', { clientX: 460, pointerId: 1 })
-  assert.equal(styleOf(frame, '--at'), '90.00%')
+  assert.equal(styleOf(frame, '--split'), '90.00%')
   await fire(frame, 'pointerup', { clientX: 460, pointerId: 1 })
   await click(over.querySelectorAll('.al-frame .pic')[0])
   assert.deepEqual([at(), viewer() === null], ['90', true], 'letting go of the line is not a touch')

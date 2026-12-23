@@ -43,7 +43,7 @@ final class TreeTests: XCTestCase {
         XCTAssertEqual(pruned.children.map(\.ref), ["w0/3", "w0/4", "w0/5"])
     }
 
-    func testMenuSeparatorsDroppedAndMenuNoiseHidden() {
+    func testMenuSeparatorsDropped() {
         let menu = TreeNode(ref: "m/3/0", role: "AXMenu", actions: ["AXCancel"], children: [
             TreeNode(ref: "m/3/0/0", role: "AXMenuItem", enabled: false, actions: ["AXCancel", "AXPress", "AXPick"]),
             TreeNode(ref: "m/3/0/1", role: "AXMenuItem", title: "Basic", value: "✓", enabled: true, actions: ["AXCancel", "AXPress", "AXPick"]),
@@ -51,8 +51,6 @@ final class TreeTests: XCTestCase {
         ])
         let pruned = TreePruner.prune(menu)
         XCTAssertEqual(pruned.children.map(\.ref), ["m/3/0/1", "m/3/0/2"])
-        XCTAssertEqual(TreeText.line(pruned.children[0], frames: false), "[m/3/0/1] AXMenuItem \"Basic\" value=\"✓\" (AXPress)")
-        XCTAssertEqual(TreeText.line(pruned.children[1], frames: false), "[m/3/0/2] AXMenuItem \"Full Screen\" (AXPress) disabled")
     }
 
     func testRootNeverPruned() {
@@ -111,33 +109,32 @@ final class TreeTests: XCTestCase {
         XCTAssertTrue(TreePruner.limit([], max: 0).roots.isEmpty)
     }
 
-    func testTextLine() {
-        XCTAssertEqual(TreeText.line(button("w0/3/1", "Guardar"), frames: false), "[w0/3/1] AXButton \"Guardar\" (AXPress)")
-        let field = TreeNode(ref: "w0/2", role: "AXTextField", label: "Nombre", value: "Ana \"A\"\nB",
-                             placeholder: "Escribe", enabled: false, focused: true,
-                             frame: Frame(x: 10, y: 20.25, w: 100, h: 22), actions: ["AXConfirm", "AXScrollToVisible"])
-        XCTAssertEqual(TreeText.line(field, frames: true),
-                       "[w0/2] AXTextField \"Nombre\" value=\"Ana \\\"A\\\"\\nB\" placeholder=\"Escribe\" (AXConfirm) disabled focused @10,20.3 100x22")
-        let close = TreeNode(ref: "w0/5", role: "AXButton", subrole: "AXCloseButton", actions: ["AXPress"], more: 0)
-        XCTAssertEqual(TreeText.line(close, frames: false), "[w0/5] AXButton:AXCloseButton (AXPress)")
-        let text = TreeNode(ref: "w0/6", role: "AXStaticText", value: "Total: 5")
-        XCTAssertEqual(TreeText.line(text, frames: false), "[w0/6] AXStaticText \"Total: 5\"")
-        let grp = TreeNode(ref: "w0/7", role: "AXGroup", title: "T", label: "D", more: 3)
-        XCTAssertEqual(TreeText.line(grp, frames: false), "[w0/7] AXGroup \"T\" desc=\"D\" (+3 more)")
+    func testWhatIsInViewIsKeptBeforeWhatIsScrolledAway() {
+        func away(_ n: TreeNode) -> TreeNode { var n = n; n.away = true; return n }
+        let tree = TreeNode(ref: "w", role: "AXWindow", children: [
+            away(button("a", "arriba")), away(button("b", "abajo")),
+            TreeNode(ref: "c", role: "AXGroup", children: [TreeNode(ref: "d", role: "AXGroup", children: [button("e", "a la vista")])]),
+        ])
+        let (kept, dropped) = TreePruner.limit([tree], max: 5)
+        XCTAssertEqual(StateText.lines(kept[0]).map(\.id), ["w", "a", "c", "d", "e"])
+        XCTAssertEqual([dropped, kept[0].more], [1, 1])
     }
 
-    func testRenderIndents() {
-        let tree = TreeNode(ref: "w0", role: "AXWindow", title: "Calc", children: [button("w0/0", "7")])
-        var lines: [String] = []
-        TreeText.render(tree, frames: false, into: &lines)
-        XCTAssertEqual(lines, ["[w0] AXWindow \"Calc\"", "  [w0/0] AXButton \"7\" (AXPress)"])
+    func testTheOutlineFitsInItsRoomAndSaysWhatItLeftOut() {
+        let rows = (0..<200).map { TreeNode(ref: "\($0)", role: "AXRow", title: "Factura número \($0)") }
+        let tree = TreeNode(ref: "w", role: "AXWindow", children: [TreeNode(ref: "t", role: "AXTable", title: "Facturas", children: rows), button("e", "Enviar")])
+        let (kept, dropped) = TreePruner.limit([tree], max: 450, room: 1000)
+        let text = StateText.lines(kept[0]).map(\.rendered).joined(separator: "\n")
+        XCTAssertLessThan(text.utf16.count, 1000)
+        XCTAssertGreaterThan(text.utf16.count, 900)
+        XCTAssertTrue(text.hasSuffix("[e] Button \"Enviar\" (Press)"), "and it is not the end that is cut")
+        XCTAssertEqual(kept[0].children[0].more, dropped)
     }
 
-    func testNodeJSONOmitsAbsentFields() {
-        let n = TreeNode(ref: "w0/1", role: "AXButton", title: "OK", enabled: true, focused: false,
-                         frame: Frame(x: 1, y: 2, w: 3.04, h: 4), actions: ["AXPress"])
-        XCTAssertEqual(n.json.serialized(),
-                       #"{"ref":"w0/1","role":"AXButton","title":"OK","enabled":true,"focused":false,"frame":{"x":1,"y":2,"w":3,"h":4},"actions":["AXPress"]}"#)
+    func testAListIsSearchedFromWhatIsInView() {
+        XCTAssertEqual(outward(from: 3...4, of: 8), [5, 2, 6, 1, 7, 0])
+        XCTAssertEqual(outward(from: 0...1, of: 4), [2, 3])
+        XCTAssertEqual(outward(from: 0...3, of: 4), [])
     }
 }
 

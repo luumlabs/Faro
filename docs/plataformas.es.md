@@ -191,7 +191,7 @@ node server/dist/faro-server.js serve
 
 Desde una segunda terminal de la misma cuenta, ejecuta `node server/dist/faro-server.js status` para ver el estado y el enlace de acceso a la red privada. Una vez conectada, `pair` genera el código temporal para el móvil. `devices` muestra los equipos emparejados y `revoke <id>` revoca uno. Estos comandos usan un socket Unix privado. La API HTTP escucha en la dirección de bucle local.
 
-Las instalaciones nuevas guardan sus datos en `$XDG_DATA_HOME/faro` (por defecto `~/.local/share/faro`). La clave de las credenciales cifradas se guarda en `$XDG_CONFIG_HOME/faro/server.key` (por defecto `~/.config/faro/server.key`). Guarda una copia privada de la clave separada de la copia de los datos. Puedes suministrar una clave existente de 32 bytes mediante `FARO_SERVER_KEY_FILE`. Si ya usabas el servidor de desarrollo con credenciales en texto plano, elige otro `FARO_DATA_DIR` para este servicio.
+Los datos se guardan en `$XDG_DATA_HOME/faro` (por defecto `~/.local/share/faro`). La clave de las credenciales cifradas se guarda en `$XDG_CONFIG_HOME/faro/server.key` (por defecto `~/.config/faro/server.key`). Guarda una copia privada de la clave separada de la copia de los datos. Puedes suministrar una clave existente de 32 bytes mediante `FARO_SERVER_KEY_FILE`. Si ya usabas el servidor de desarrollo con credenciales en texto plano, elige otro `FARO_DATA_DIR` para este servicio.
 
 ### Iniciar la base con Docker Compose
 

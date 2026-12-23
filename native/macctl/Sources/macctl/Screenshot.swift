@@ -7,124 +7,103 @@ import ScreenCaptureKit
 import UniformTypeIdentifiers
 
 enum Screenshot {
-    /// Captures an app's frontmost window (or a display) to PNG.
-    /// Image pixel (px, py) maps to screen point (origin.x + px / scale, origin.y + py / scale).
-    /// `hiding`: apps left out of a picture of the screen (browsers whose pages could not be read: Commands.screenshot).
-    static func capture(out: String, app: NSRunningApplication?, maxWidth: Int, displayIndex: Int?, hiding: [pid_t] = []) async throws -> JSON {
+    /// A display, to PNG. `hiding`: apps left out of it (browsers whose pages could not be read: Commands.screenshot).
+    static func screen(out: String, maxWidth: Int, displayIndex: Int?, hiding: [pid_t] = []) async throws -> JSON {
         try Perm.requireScreenRecording()
-        try PrivateInput.shared.requirePublicCapture(pid: app?.processIdentifier)
+        try PrivateInput.shared.requirePublicCapture()
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         } catch {
             throw mapError(error)
         }
-
-        let filter: SCContentFilter
-        let rect: CGRect  // global points
-        var extra = JSONObject()
-        if let app {
-            guard let front = Windows.frontWindow(pid: app.processIdentifier) else {
-                throw MacCtlError(ErrorCode.noWindow, "\(Apps.name(app)) has no visible window on screen (it may be minimized, hidden, or on another Space)")
-            }
-            guard let scWindow = content.windows.first(where: { $0.windowID == front.id }) else {
-                throw MacCtlError(ErrorCode.noWindow, "window \(front.id) of \(Apps.name(app)) is not capturable")
-            }
-            filter = SCContentFilter(desktopIndependentWindow: scWindow)
-            rect = front.bounds
-            extra.set("app", Apps.info(app))
-            extra.set("windowId", .int(Int(front.id)))
-            extra.set("title", .from(scWindow.title ?? front.title))
-        } else {
-            let mainID = CGMainDisplayID()
-            let displays = content.displays.sorted { a, b in
-                if a.displayID == mainID { return true }
-                if b.displayID == mainID { return false }
-                return CGDisplayBounds(a.displayID).origin.x < CGDisplayBounds(b.displayID).origin.x
-            }
-            let idx = displayIndex ?? 0
-            guard idx >= 0, idx < displays.count else {
-                throw MacCtlError(ErrorCode.invalidArgument, "--display \(idx) out of range (\(displays.count) display(s))")
-            }
-            let display = displays[idx]
-            // Denied apps and Faro's own overlay never appear in a capture.
-            let me = getpid()
-            let denied = content.applications.filter { Safety.deny.isDenied($0.bundleIdentifier) || $0.processID == me || hiding.contains($0.processID) }
-            filter = SCContentFilter(display: display, excludingApplications: denied, exceptingWindows: [])
-            rect = CGDisplayBounds(display.displayID)
-            extra.set("displayId", .int(Int(display.displayID)))
+        let mainID = CGMainDisplayID()
+        let displays = content.displays.sorted { a, b in
+            if a.displayID == mainID { return true }
+            if b.displayID == mainID { return false }
+            return CGDisplayBounds(a.displayID).origin.x < CGDisplayBounds(b.displayID).origin.x
         }
+        let idx = displayIndex ?? 0
+        guard idx >= 0, idx < displays.count else {
+            throw MacCtlError(ErrorCode.invalidArgument, "--display \(idx) out of range (\(displays.count) display(s))")
+        }
+        let display = displays[idx]
+        // Denied apps and Faro's own overlay never appear in a capture.
+        let me = getpid()
+        let denied = content.applications.filter { Safety.deny.isDenied($0.bundleIdentifier) || $0.processID == me || hiding.contains($0.processID) }
+        let rect = CGDisplayBounds(display.displayID)
+        let image: CGImage
+        do {
+            image = try await picture(SCContentFilter(display: display, excludingApplications: denied, exceptingWindows: []), rect: rect, maxWidth: maxWidth)
+        } catch {
+            throw mapError(error)
+        }
+        var o = try saved(image, rect: rect, pid: nil, to: out)
+        o.set("displays", .int(displays.count))
+        return o.json
+    }
 
+    /// A window by itself, to PNG: covered by others or off the current Space, too.
+    @MainActor
+    static func window(_ window: CGWindowInfo, out: String, maxWidth: Int) async throws -> JSON {
+        try Perm.requireScreenRecording()
+        try PrivateInput.shared.requirePublicCapture(pid: window.pid)
+        let image = try await self.image(of: window, maxWidth: maxWidth)
+        var o = try saved(image, rect: window.bounds, pid: window.pid, to: out)
+        o.set("windowId", .int(Int(window.id)))
+        o.set("title", .from(window.title))
+        return o.json
+    }
+
+    /// Windows as ScreenCaptureKit gave them. Asking it for the list of all of them takes as long as a picture, and one
+    /// kept from an earlier list is pictured as it is now, with the sheets opened since: only a window that is
+    /// somewhere else, or of another size, is asked for again.
+    @MainActor private static var known: [CGWindowID: (window: SCWindow, bounds: CGRect)] = [:]
+
+    /// The pixels of a window. `pixelScale`: pixels per point, its display's if none is said.
+    @MainActor
+    static func image(of window: CGWindowInfo, maxWidth: Int, pixelScale: Double? = nil) async throws -> CGImage {
+        func picture(_ w: SCWindow) async throws -> CGImage {
+            try await self.picture(SCContentFilter(desktopIndependentWindow: w), rect: window.bounds, maxWidth: maxWidth, pixelScale: pixelScale)
+        }
+        if let kept = known[window.id], kept.bounds == window.bounds, kept.window.owningApplication?.processID == window.pid,
+           let image = try? await picture(kept.window) { return image }
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            guard let found = content.windows.first(where: { $0.windowID == window.id && $0.owningApplication?.processID == window.pid }) else {
+                throw MacCtlError(ErrorCode.noWindow, "window \(window.id) is not capturable")
+            }
+            if known.count >= 16 { known.removeAll() }
+            known[window.id] = (found, window.bounds)
+            return try await picture(found)
+        } catch let e as MacCtlError {
+            throw e
+        } catch {
+            throw mapError(error)
+        }
+    }
+
+    private static func picture(_ filter: SCContentFilter, rect: CGRect, maxWidth: Int, pixelScale: Double? = nil) async throws -> CGImage {
         guard rect.width >= 1, rect.height >= 1 else {
             throw MacCtlError(ErrorCode.noWindow, "capture target has an empty frame")
         }
         // Small enough that no model provider resizes it (MacCtlCore/Capture.swift): its x/y stay true.
-        let size = CaptureSize.fit(width: Double(rect.width), height: Double(rect.height), pixelScale: Double(filter.pointPixelScale), maxWidth: maxWidth)
+        let size = CaptureSize.fit(width: Double(rect.width), height: Double(rect.height), pixelScale: pixelScale ?? Double(filter.pointPixelScale), maxWidth: maxWidth)
         let cfg = SCStreamConfiguration()
         cfg.width = size.width
         cfg.height = size.height
         cfg.showsCursor = false
         cfg.ignoreShadowsSingleWindow = true
         cfg.captureResolution = .best
-
-        let image: CGImage
-        do {
-            image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
-        } catch {
-            throw mapError(error)
-        }
-
-        try PrivateInput.shared.requirePublicCapture(pid: app?.processIdentifier)
-        let url = URL(fileURLWithPath: (out as NSString).expandingTildeInPath).standardizedFileURL
-        let maskedImage = try PrivateInput.shared.masked(image, rect: rect, pid: app?.processIdentifier)
-        try writeSecurePNG(maskedImage, to: url)
-
-        var o = JSONObject()
-        o.set("path", .string(url.path))
-        o.set("width", .int(image.width))
-        o.set("height", .int(image.height))
-        o.set("scale", .double(round4(Double(image.width) / Double(rect.width))))
-        o.set("scaleY", .double(round4(Double(image.height) / Double(rect.height))))
-        o.set("origin", ["x": .double(round1(Double(rect.origin.x))), "y": .double(round1(Double(rect.origin.y)))])
-        o.set("frame", Windows.frameJSON(rect))
-        o.merge(extra.json)
-        return o.json
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
     }
 
-    /// One window by id, including windows covered by others or off the current Space.
-    @MainActor
-    static func captureWindow(id: CGWindowID, rect: CGRect, out: String, maxWidth: Int,
-                              verify: (pid_t?, CGRect) throws -> Void) async throws -> JSON {
-        try Perm.requireScreenRecording()
-        try PrivateInput.shared.requirePublicCapture(pid: Windows.all().first(where: { $0.id == id })?.pid)
-        let content: SCShareableContent
-        do {
-            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        } catch {
-            throw mapError(error)
-        }
-        guard let scWindow = content.windows.first(where: { $0.windowID == id }) else {
-            throw MacCtlError(ErrorCode.noWindow, "window \(id) is not capturable")
-        }
-        let filter = SCContentFilter(desktopIndependentWindow: scWindow)
-        // Small enough that no model provider resizes it (MacCtlCore/Capture.swift): its x/y stay true.
-        let size = CaptureSize.fit(width: Double(rect.width), height: Double(rect.height), pixelScale: Double(filter.pointPixelScale), maxWidth: maxWidth)
-        let cfg = SCStreamConfiguration()
-        cfg.width = size.width
-        cfg.height = size.height
-        cfg.showsCursor = false
-        cfg.ignoreShadowsSingleWindow = true
-        cfg.captureResolution = .best
-        let image: CGImage
-        do {
-            image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
-        } catch {
-            throw mapError(error)
-        }
-        try PrivateInput.shared.requirePublicCapture(pid: scWindow.owningApplication?.processID)
+    /// Written for the server, with what is private in it painted over. Image pixel (px, py) maps to screen point
+    /// (origin.x + px / scale, origin.y + py / scaleY).
+    private static func saved(_ image: CGImage, rect: CGRect, pid: pid_t?, to out: String) throws -> JSONObject {
+        try PrivateInput.shared.requirePublicCapture(pid: pid)
         let url = URL(fileURLWithPath: (out as NSString).expandingTildeInPath).standardizedFileURL
-        let maskedImage = try PrivateInput.shared.masked(image, rect: rect, pid: scWindow.owningApplication?.processID)
-        try verify(scWindow.owningApplication?.processID, scWindow.frame)
+        let maskedImage = try PrivateInput.shared.masked(image, rect: rect, pid: pid)
         try writeSecurePNG(maskedImage, to: url)
         var o = JSONObject()
         o.set("path", .string(url.path))
@@ -134,8 +113,7 @@ enum Screenshot {
         o.set("scaleY", .double(round4(Double(image.height) / Double(rect.height))))
         o.set("origin", ["x": .double(round1(Double(rect.origin.x))), "y": .double(round1(Double(rect.origin.y)))])
         o.set("frame", Windows.frameJSON(rect))
-        o.set("title", .from(scWindow.title))
-        return o.json
+        return o
     }
 
     /// Encodes a screenshot into memory and writes it with O_NOFOLLOW + 0600 permissions inside a 0700 directory.

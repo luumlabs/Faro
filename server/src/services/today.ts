@@ -909,7 +909,7 @@ export async function todayView(app: App, opts: { refresh?: boolean } = {}) {
   // Today and tomorrow: at night Hoy's arc looks at the day to come (the client keeps each to its day).
   const end = new Date(start)
   end.setDate(end.getDate() + 2)
-  const tasks = app.tasks.live().map(taskView)
+  const tasks = app.tasks.live().map((t) => taskView(app.db, t))
   const calendarOn = !app.db.setting<string[]>('capabilities.disabled', []).includes('apps')
   // Reading Calendar starts macOS's permission prompt: only after the person said yes (first run or Hoy).
   const consent = app.db.setting<boolean>('reminders.consent', false)

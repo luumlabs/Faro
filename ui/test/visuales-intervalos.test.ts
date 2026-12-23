@@ -65,7 +65,12 @@ test('decimal inputs have readable calculated totals while individual measuremen
   assert.deepEqual(table.raw[2], ['Total', null, 0.3])
   assert.equal(table.rows[2]?.[2], '0,3')
   assert.equal(tsv(table.columns, table.raw, [2]).split('\n')[1], 'Total\t\t0.3')
-  assert.equal(formatValue(0.30000000000000004, undefined, 'en'), '0.30000000000000004')
+  // A float's dust and a quotient are not digits anybody supplied; a place on a map is.
+  assert.equal(formatValue(0.30000000000000004, undefined, 'en'), '0.3')
+  assert.equal(formatValue(760.25 / 3, { unit: 'kWh' }, 'es'), '253,42\u00a0kWh')
+  assert.equal(formatValue(2 / 3, undefined, 'en'), '0.667')
+  assert.equal(formatValue(28.4874123, undefined, 'en'), '28.4874123')
+  assert.equal(formatValue(0.0000123, undefined, 'en'), '0.0000123')
 })
 
 test('expected progress is drawn against its own goal and is optional in older tables', () => {

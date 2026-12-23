@@ -10,10 +10,10 @@ import { cpuNow } from '../../server/test/support/wait.ts'
 
 /*
  * The tree (components/chat/visual/tree.ts, chat/plot/Tree.tsx), by what is seen of it:
- *   - what branches is a blot of wash with a pen's outline; what ends a branch is a name on a short line of ink, with no
- *     box (and a stroke of wash under it only when she gave it a tone); the root is no box either: its name in serif as a
- *     title, with the brush of a title under it; a wash means a tone she gave and nothing else (every other branch is the
- *     same faint sea, none told from the next by its place);
+ *   - what branches is its name in a pen's outline over a breath of wash; what ends a branch is a name on a short line of
+ *     ink, with no box; the root is no box either: its name in serif as a title, with the brush of a title under it; what
+ *     was given a tone wears it, behind all its words (a leaf's subtitle too), and nothing else tells one branch from
+ *     another by its place;
  *   - top-down for a small org chart on a wide sheet, in columns while each has room for its names, an outline hung from
  *     a thread on a phone or when it is deep;
  *   - a name takes two lines before it is cut, nothing is smaller than 11 px, nothing leaves the sheet or lies on another,
@@ -176,7 +176,7 @@ test('300 random trees at every width: inside the sheet, nothing over anything, 
   }
 })
 
-test('a tree at the limit (120 names, 6 levels) is laid out and drawn in a blink at every width, its washes over budget given up for plain ones', async () => {
+test('a tree at the limit (120 names, 6 levels) is laid out and drawn in a blink at every width, and weighs little', async () => {
   let count = 0
   const make = (depth: number): TreeNode => {
     count++
@@ -191,9 +191,7 @@ test('a tree at the limit (120 names, 6 levels) is laid out and drawn in a blink
     holds(L, `at the limit ${W}`)
     const svg = html(createElement(TreePlot as never, { L, label: 'Árbol', seed: 3 }))
     assert.match(svg, /^<svg/)
-    // Past the budget every blot is a plain wash (the class `fill`), none painted by hand (`pp-body`).
-    assert.ok(!svg.includes('pp-body'), `${W}px: 120 names are too many to paint`)
-    assert.ok(svg.length < 600_000, `${W}px: the drawing weighs ${svg.length} bytes`)
+    assert.ok(svg.length < 400_000, `${W}px: the drawing weighs ${svg.length} bytes`)
   }
   const took = cpuNow() - t0
   assert.ok(took < 4000, `four widths took ${Math.round(took)} ms`)
@@ -239,40 +237,39 @@ test('a branch is a wash with a pen\'s outline, a leaf a name on a line, the roo
     assert.equal(count(svg, 'pt-outline'), branches.length, `${W}px: a pen's outline round each branch, and none round the root`)
     assert.equal(count(svg, 'pt-rule'), leaves.length, `${W}px: a line under each leaf`)
     assert.equal(count(svg, 'pt-edge'), L.edges.length, `${W}px: a branch of ink for each edge`)
-    // The washes: one for each branch (a blot), a stroke of wash for the leaves she toned, and the brush of the root's title.
-    const toned = leaves.filter((nd) => nd.tone).length
-    assert.equal(count(svg, 'pt-wash'), branches.length, `${W}px: the root has no wash`)
-    assert.equal(count(svg, 'pt-brush'), toned, `${W}px: only a toned leaf has a stroke of wash`)
+    // The washes: one behind each branch and each leaf that was given a tone, and the brush of the root's title.
+    const told = leaves.filter((nd) => nd.told).length
+    const warned = L.nodes.filter((nd) => nd.told === 'warning').length
+    assert.equal(count(svg, 'sc-wash'), branches.length + told + 1 + warned, `${W}px: an untold leaf has none, and a warning wears the pen's hatch over its own`)
+    assert.equal((svg.match(/<pattern /g) ?? []).length, warned ? 1 : 0)
     assert.equal(count(svg, 'pt-title'), 1, `${W}px: the root has the brush of a title`)
     assert.equal((svg.match(/<text class="pt-root-name"/g) ?? []).length, L.nodes[0]!.lines.length, `${W}px: the root's name is written in serif, as a title`)
     for (const forbidden of ['<rect', '<circle', '<filter', '<image', 'foreignObject', 'rx=']) assert.ok(!svg.includes(forbidden), `${W}px: no ${forbidden}`)
     assert.doesNotMatch(svg, /#[0-9a-f]{3,8}\b|rgb\(|hsl\(/i, `${W}px: no colour of its own`)
     for (const nd of L.nodes) for (const line of [...nd.lines, ...nd.subLines]) assert.ok(svg.includes(`>${line.replace(/&/g, '&amp;')}</text>`), `${W}px: «${line}» is written`)
-    // A wash means a tone: the one she gave is the wash it means, loaded; every other branch is the same faint sea, not sand.
-    const washes = tags(svg, 'pt-wash')
-    branches.forEach((nd, k) => {
-      const own = washes[k]!
-      if (nd.tone === 'good') assert.match(own, /\bs1\b/)
-      if (nd.tone === 'warning') assert.match(own, /\bs2\b/)
-      if (nd.tone === 'bad') assert.match(own, /\bs3\b/)
-      if (nd.tone) assert.match(own, /pt-told/, `${W}px: «${nd.label}» is loaded`)
-      else {
-        assert.match(own, /\bs1\b/, `${W}px: «${nd.label}» is the faint sea, like every other branch`)
-        assert.doesNotMatch(own, /pt-told/, `${W}px: «${nd.label}» is not loaded`)
-      }
-    })
+    // What was given a tone says it, on the thing itself and in the wash behind it; the rest are all alike, whatever their place.
+    const groups = tags(svg, 'pt-node').map((tag) => /data-told="(\w+)"/.exec(tag)?.[1])
+    assert.deepEqual(groups, L.nodes.map((nd) => nd.told), `${W}px`)
+    assert.equal(new Set(svg.match(/<g class="pt-node pt-branch"[^>]*><path class="sc-wash"[^>]*style="fill:url\(#[^)]+w\)"/g)?.map((m) => /url\((#[^)]+)\)/.exec(m)![1])).size, 1, `${W}px: one wash for every branch she said nothing of`)
   }
 })
 
-test('the root\'s title is in the light brush, a toned branch in its own wash: the two never look alike by position', async () => {
+test('what a leaf was told stands behind all its words: its name and what is written under it', async () => {
   const { TreePlot } = await load<{ TreePlot: (p: unknown) => unknown }>('src/chat/plot/Tree.tsx')
-  const L = layoutTree(AREAS, 350)
-  const svg = html(createElement(TreePlot as never, { L, label: 'x', seed: 2 }))
-  // Branches without a tone: every one the same class of wash, whatever its place among its brothers.
-  const untoned = L.nodes.filter((nd) => nd.kind === 'branch' && !nd.tone)
-  assert.ok(untoned.length >= 3)
-  const classes = new Set(tags(svg, 'pt-wash').filter((t) => !/pt-told/.test(t)).map((t) => /class="([^"]*)"/.exec(t)![1]))
-  assert.equal(classes.size, 1, `${[...classes]}`)
+  const chart: TreeChart = { type: 'tree', root: n('Casa', [n('Tejado', [], { tone: 'bad', subtitle: 'Gotea' }), n('Llaves', [], { tone: 'good' })]) }
+  for (const W of [320, 592]) {
+    const L = layoutTree(chart, W)
+    const svg = html(createElement(TreePlot as never, { L, label: 'x', seed: 3 }))
+    for (const nd of L.nodes.filter((x) => x.kind === 'leaf')) {
+      const at = svg.indexOf(`data-told="${nd.told}"`)
+      const numbers = (dOf(/<path class="sc-wash"[^>]*>/.exec(svg.slice(at))![0]).match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number)
+      const [xs, ys] = [numbers.filter((_, i) => i % 2 === 0), numbers.filter((_, i) => i % 2 === 1)]
+      const last = nd.subBase.at(-1) ?? nd.base.at(-1)!
+      assert.ok(Math.min(...ys) < nd.base[0]! - 9 && Math.max(...ys) > last + 1, `${W}px: «${nd.label}» from ${Math.min(...ys)} to ${Math.max(...ys)}`)
+      const wide = Math.max(...nd.lines.map((l) => textWidth(l, TREE.label)), ...nd.subLines.map((l) => textWidth(l, TREE.sub)))
+      assert.ok(Math.max(...xs) - Math.min(...xs) >= wide, `${W}px: as wide as its words`)
+    }
+  }
 })
 
 test('the same hand draws the picture and its light: every thickened branch and outline is a line of the picture, a halo round a lit branch and a brush under a picked one', async () => {

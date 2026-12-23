@@ -164,7 +164,7 @@ export function preferenceKind(p: { kind?: string }): string {
 
 /** What Faro did by itself today, as GET /api/rhythm counts it (vigia.today): no content, only how many and what it cost. */
 export interface ReviewStatus {
-  vigia?: { nextAt?: string | null; lastRunAt?: string | null; retryAt?: string | null; earlier?: boolean }
+  vigia?: { nextAt?: string | null; lastRunAt?: string | null; retryAt?: string | null }
 }
 
 export function reviewLine(data: ReviewStatus | undefined, now = new Date()) {
@@ -175,7 +175,7 @@ export function reviewLine(data: ReviewStatus | undefined, now = new Date()) {
   const last = review.lastRunAt && whenWords(review.lastRunAt, now)
   return {
     line: t(review.retryAt ? 'concedido.reintento' : 'concedido.siguienteRevision', { cuando: next }),
-    detail: [last && t('concedido.ultimaRevision', { cuando: last }), review.earlier && !review.retryAt && t('concedido.cambioAgenda')].filter(Boolean).join(' · '),
+    detail: last ? t('concedido.ultimaRevision', { cuando: last }) : '',
   }
 }
 

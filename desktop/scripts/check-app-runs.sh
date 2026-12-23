@@ -4,6 +4,7 @@
 # native add-on with the wrong Team ID) is found here and not by whoever downloads it.
 #   - Faro --faro-self-check: the app's own files against its list; it exits 0 with {"ok":true} and touches nothing else
 #   - the bundled Node loads node:sqlite; its npm can package and install a local connector offline
+#   - the bundled server starts as the desktop starts it, answers, and goes when the desktop goes (server-starts.mjs)
 #   - the dictation and search-by-meaning runtimes load from the bundled server (sherpa-onnx; node-llama-cpp, started)
 #   - macctl --version
 # Usage: check-app-runs.sh <Faro.app>
@@ -25,6 +26,9 @@ if (( rc != 0 )) || ! grep -q '"ok":true' <<< "$out"; then fail "Faro --faro-sel
 
 out="$(run "$RES/node/bin/node" -e "require('node:sqlite'); console.log(process.versions.node)")"; rc=$?
 (( rc == 0 )) || fail "el Node de la app no arranca o no carga node:sqlite (código $rc): ${out:0:300}"
+
+out="$(run "$RES/node/bin/node" --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$(dirname "$0")/server-starts.mjs" "$RES")"; rc=$?
+(( rc == 0 )) || fail "el servidor de la app no arranca o no responde (código $rc): $out"
 
 # Exercise the same CLI a connector installation uses, including its private dependency tree.
 out="$(env -i HOME="$HOMEDIR" TMPDIR="$HOMEDIR" PATH="$RES/node/bin:/usr/bin:/bin" /bin/bash -se -o pipefail 2>&1 <<'CONNECTOR'
@@ -62,5 +66,5 @@ if [[ -x "$RES/bin/macctl" ]]; then
   out="$(run "$RES/bin/macctl" --version)"; rc=$?
   (( rc == 0 )) || fail "macctl --version no termina bien (código $rc): ${out:0:300}"
 fi
-(( bad == 0 )) && echo "La app arranca: --faro-self-check, su Node y macctl responden."
+(( bad == 0 )) && echo "La app arranca: --faro-self-check, su Node, su servidor y macctl responden."
 exit $bad

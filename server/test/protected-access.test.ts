@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { inProtectedScope, releaseProtectedScope } from '../src/services/protected-access.ts'
@@ -53,6 +53,24 @@ test('grant and operation remain serialized across concurrent reads', async () =
     await new Promise(resolve => setImmediate(resolve)); assert.deepEqual(order, ['first'])
     release(); await Promise.all([first, second]); assert.deepEqual(order, ['first', 'end', 'second'])
   } finally { release(); f.end() }
+})
+
+test('what the protection could not do is said as it is: another task holds the locked Mac, or it went in the middle of a step', async () => {
+  const f = fixture()
+  const grant = f.ctx.app.bridge.call
+  mock.timers.enable({ apis: ['setInterval'] })
+  try {
+    f.ctx.app.bridge.call = async (op: string, params: any) => { if (op === 'protected_scope') throw new Error('busy'); return grant(op, params) }
+    await assert.rejects(inProtectedScope(f.ctx, f.engine, async () => undefined), /otra tarea de Faro trabaja en ella/)
+    f.ctx.app.bridge.call = grant
+    let stop!: (e: Error) => void
+    const step = inProtectedScope(f.ctx, { ...f.engine, cancel: () => stop(new Error('the person stopped the agent')) }, () => new Promise((_, reject) => { stop = reject }))
+    const said = assert.rejects(step, /se cortó a mitad de este paso/)
+    while (!stop) await new Promise(resolve => setImmediate(resolve))
+    f.ctx.app.bridge.call = async () => { throw new Error('the desktop is gone') }
+    mock.timers.tick(10_000)
+    await said
+  } finally { mock.timers.reset(); f.end() }
 })
 
 test('an uninstalled component leaves ordinary unlocked computer use available', async () => {

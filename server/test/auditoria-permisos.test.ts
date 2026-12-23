@@ -16,7 +16,6 @@ import { coreTools } from '../src/tools/core.ts'
 import { moneyConnector, toolsFor } from '../src/tools/registry.ts'
 import { knownSite, nameFitsEnding, rememberOpened, urlOrigin } from '../src/tools/provenance.ts'
 import { sandboxAvailable, sandboxProfile } from '../src/tools/seatbelt.ts'
-import { App } from '../src/app.ts'
 import type { Tool } from '../src/tools/types.ts'
 
 /*
@@ -254,43 +253,15 @@ test('Mac: a step without app runs on the app it was judged (and approved) on, a
   assert.equal(engine.calls.filter((c) => c.cmd === 'describe').at(-1)!.args.app, 'com.apple.TextEdit')
 })
 
-test('Mac: one agent drives the Mac at a time; the next one waits its turn and says so, it does not fail', async () => {
-  const running = new Set<string>()
-  const { engine, ctx: a } = mac()
-  const b = { ...a, agent: { id: 'agt_otro', name: 'Otro' }, conversationId: 'cnv_otro', runId: 'run_otro' }
-  a.app.runtime.isRunning = (c: string) => running.has(c)
-  running.add(a.conversationId)
-  running.add(b.conversationId)
-  const first = await tool('mac_click').run({ element: 1, efecto: 'navegar', para_que: 'x' }, a)
-  assert.doesNotMatch(first.content, /Esperé/)
-  let done = false
-  const second = tool('mac_click').run({ element: 1, efecto: 'navegar', para_que: 'x' }, b).then((r) => ((done = true), r))
-  await new Promise((r) => setTimeout(r, 700))
-  assert.equal(done, false, 'Otro waits while Manos is driving')
-  assert.equal(engine.calls.filter((c) => c.cmd === 'act').length, 1)
-  running.delete(a.conversationId) // Manos's turn ended
-  const r = await second
-  assert.match(r.content, /^\(Esperé \d+ s mi turno: Manos estaba usando la Mac\.\)/)
-  assert.match(r.content, /Hecho/)
-})
-
-test('Mac: another conversation of the same agent holds the Mac: the one that waits is told which, by its name in her list', async () => {
-  const running = new Set<string>()
-  const titles: Record<string, string> = { cnv_datos: 'Data annotation' }
-  const { engine, ctx: a } = mac({ conversationId: 'cnv_datos' })
-  a.app.conversations = { get: (id: string) => ({ id, title: titles[id] ?? '' }) }
-  const b = { ...a, conversationId: 'cnv_faro', runId: 'run_faro' }
-  a.app.runtime.isRunning = (c: string) => running.has(c)
-  running.add(a.conversationId)
-  running.add(b.conversationId)
-  await tool('mac_click').run({ element: 1, efecto: 'navegar', para_que: 'x' }, a)
-  const second = tool('mac_click').run({ element: 1, efecto: 'navegar', para_que: 'x' }, b)
-  await new Promise((r) => setTimeout(r, 700))
-  assert.equal(engine.calls.filter((c) => c.cmd === 'act').length, 1, '«Faro» waits while «Data annotation» drives')
-  running.delete(a.conversationId)
-  const r = await second
-  // Not «Manos estaba usando la Mac»: it is Manos too, and it would not know the Mac works on that elsewhere.
-  assert.match(r.content, /^\(Esperé \d+ s mi turno: tu conversación «Data annotation» estaba usando la Mac\.\)/)
+test('Mac: another conversation at work there is told by its name in her list, and a private one without it', async () => {
+  const { ctx: a } = mac({ conversationId: 'cnv_datos' })
+  const chats: Record<string, any> = { cnv_datos: { title: 'Data annotation' }, cnv_privada: { title: 'Un regalo', incognito: true } }
+  a.app.conversations = { get: (id: string) => ({ id, title: '', ...chats[id] }) }
+  const press = async (over: Record<string, unknown>) => String((await tool('mac_click').run({ app: 'TextEdit', element: 1, efecto: 'navegar', para_que: 'x' }, { ...a, ...over })).content)
+  assert.doesNotMatch(await press({}), /También trabaja/)
+  const privada = await press({ conversationId: 'cnv_privada', runId: 'run_privada' })
+  assert.match(privada, /\(También trabaja en la Mac ahora: la conversación «Data annotation», en esta misma app\. El foco o la ventana pueden haber cambiado\.\)/)
+  assert.match(await press({ runId: 'run_datos_2' }), /\(También trabaja en la Mac ahora: otra conversación, en esta misma app\./)
 })
 
 // ── High · the shell box cannot hand work to processes outside it ──
@@ -569,22 +540,6 @@ test('connectors: a payments connector added by address or command is money too 
   assert.deepEqual([pay.tier, pay.money], [3, true])
   assert.equal(policy.evaluate('agt_1', pay, false).effect, 'ask', 'the «*» rule never covers money')
   cleanup()
-})
-
-// ── Low · «Nunca» for one agent is not bypassed by moving its work ──
-
-test('«Nunca» for one agent still binds its work once it has moved to Faro', async () => {
-  const mail: Action = { tool: 'mail_send', category: 'messages', tier: 2, title: 'Enviar', details: {} }
-  const dir = mkdtempSync(join(tmpdir(), 'faro-audit-app-'))
-  const app = new App({ dataDir: dir })
-  const inv = app.agents.create({ template: 'research', provider: 'deepseek', model: 'm', reasoning: 'off', name: 'Investigador' } as any)
-  app.policy.addRule({ agentId: inv.id, category: 'messages', tool: '*', conditions: {}, effect: 'deny', note: '' })
-  const main = app.agents.create({ template: 'main', role: 'main', provider: 'deepseek', model: 'm' })
-  const { migrateSoloFaro } = await import('../src/agents/solo-faro.ts')
-  migrateSoloFaro(app)
-  assert.equal(app.policy.evaluate(main.id, mail, false).effect, 'deny')
-  app.db.close()
-  rmSync(dir, { recursive: true, force: true })
 })
 
 // ── Low · the plugin card says what runs without asking ──

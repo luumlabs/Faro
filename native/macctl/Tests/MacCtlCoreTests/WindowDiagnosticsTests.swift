@@ -165,9 +165,6 @@ final class WindowDiagnosticsTests: XCTestCase {
         XCTAssertTrue(CuaFailure.isRetryableCuaRefusal("lane_busy"))
         XCTAssertTrue(CuaFailure.isRetryableCuaRefusal("px_frame_mismatch"))
         XCTAssertFalse(CuaFailure.isRetryableCuaRefusal("off_space_or_ax_unresolved"))
-        XCTAssertTrue(CuaFailure.canFallbackToAXElement("off_space_or_ax_unresolved"))
-        XCTAssertTrue(CuaFailure.canFallbackToAXElement("target_focus_unconfirmed"))
-        XCTAssertFalse(CuaFailure.canFallbackToAXElement("window_not_found"))
         // Recovered foreground typing stops immediately if the person returns mid-typing (`explicitFg == false`), while explicit foreground=true stays explicit.
         XCTAssertTrue(CuaFailure.shouldStopRecoveredTyping(explicitFg: false, foreground: true, sent: 3, userActive: true))
         XCTAssertFalse(CuaFailure.shouldStopRecoveredTyping(explicitFg: false, foreground: true, sent: 0, userActive: true))

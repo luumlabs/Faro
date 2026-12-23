@@ -389,6 +389,7 @@ export class Beside {
     const mine = panelTools(all, {
       view: this.view, vision,
       settled: (ctx, windowId) => settled(app, ctx, windowId),
+      hers: () => panel.hands?.window,
       light: (at, why, guide) => light(app, panel, at, why, guide),
     })
     const others = [...new Set(all.map((t) => t.group))].filter((g) => g !== 'mac')
@@ -420,7 +421,7 @@ export class Beside {
     if (!r?.seen) return undefined
     const known = this.view.now
     if (known && view.now && known.windowId === view.now.windowId && known.tree === view.now.tree) return undefined
-    Object.assign(this.view, { pid: view.pid, now: view.now, told: view.now })
+    Object.assign(this.view, { at: view.at, now: view.now, told: view.now })
     return this.keep(r.content.replace('Ventana leída', 'Tiene delante'), r)
   }
 
@@ -437,6 +438,7 @@ export class Beside {
   /** The model has just answered: its steps go to what it had read when it did. */
   answered() {
     this.view.told = this.view.now
+    this.view.halted = false
   }
 
   picture(agent: { provider: string; model: string }, vision: boolean) {

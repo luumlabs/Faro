@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { setPaused, useAct } from '../ajustes/acts.ts'
 import { useLink } from '../api/link.ts'
 import { allowNotices, dismissNotice, dismissNotices, holdLine, openTap, useNoticeLine, useNoticeOffer } from '../api/notifications.ts'
 import { TOLD_WHOLE, toldShown, type ToldLine } from '../api/notices/rules.ts'
 import { ControlArt } from '../art/ControlArt.tsx'
-import { dismissToast, holdToasts, useStore } from '../api/store.ts'
+import { dismissToast, holdToasts, NOTICE_EXIT_MS, useStore } from '../api/store.ts'
 import { clock, dayShort } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
 import { Learned } from './Learned.tsx'
@@ -19,7 +19,6 @@ import { Learned } from './Learned.tsx'
  * Nunca un cuadro que haya que cerrar. El texto de un aviso viene de fuera: llega aquí ya plano y recortado
  * (api/notices/rules.ts) y se pinta como texto.
  */
-const NOTICE_EXIT_MS = 320
 type ShownNoticeLine = NonNullable<ReturnType<typeof useNoticeLine>>
 
 export function Notices() {
@@ -27,20 +26,7 @@ export function Notices() {
   const line = useNoticeLine()
   // What she is reading (the bubble of something learned) does not leave while she reads it.
   const [reading, setReading] = useState(false)
-  const [leavingIds, setLeavingIds] = useState<number[]>([])
-  const exitTimers = useRef<Map<number, number>>(new Map())
   const [shownLine, setShownLine] = useState<{ line: ShownNoticeLine; leaving: boolean } | null>(() => (line ? { line, leaving: false } : null))
-
-  const leaveToast = useCallback((id: number) => {
-    if (exitTimers.current.has(id)) return
-    setLeavingIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
-    const timer = window.setTimeout(() => {
-      exitTimers.current.delete(id)
-      setLeavingIds((prev) => prev.filter((x) => x !== id))
-      dismissToast(id)
-    }, NOTICE_EXIT_MS)
-    exitTimers.current.set(id, timer)
-  }, [])
 
   useEffect(() => {
     if (line) {
@@ -53,32 +39,9 @@ export function Notices() {
   }, [line])
 
   useEffect(() => {
-    const active = new Set(toasts.map((n) => n.id))
-    for (const [id, timer] of exitTimers.current) {
-      if (!active.has(id)) {
-        window.clearTimeout(timer)
-        exitTimers.current.delete(id)
-      }
-    }
-  }, [toasts])
-
-  useEffect(
-    () => () => {
-      for (const timer of exitTimers.current.values()) window.clearTimeout(timer)
-      exitTimers.current.clear()
-    },
-    [],
-  )
-
-  useEffect(() => {
     holdToasts(reading)
     return () => holdToasts(false)
   }, [reading])
-  useEffect(() => {
-    if (!toasts.length || reading) return
-    const timers = toasts.map((n) => window.setTimeout(() => leaveToast(n.id), n.tone === 'error' ? 7000 : 4500))
-    return () => timers.forEach((timer) => window.clearTimeout(timer))
-  }, [toasts, reading, leaveToast])
   // The live region stays in the page, empty when there is nothing to say: one that appears together with its text is
   // not announced reliably by VoiceOver.
   return (
@@ -101,13 +64,13 @@ export function Notices() {
       {toasts.slice(-3).map((n) =>
         n.learned?.length ? (
           <Learned key={n.id} ids={n.learned} className="notice-learned" onOpen={setReading}>
-            <span className={`notice notice-memory${leavingIds.includes(n.id) ? ' is-leaving' : ''}`}>
+            <span className={`notice notice-memory${n.leaving ? ' is-leaving' : ''}`}>
               <b>{n.title}</b>
               {n.body ? ` ${n.body}` : ''}
             </span>
           </Learned>
         ) : (
-          <button key={n.id} type="button" className={`notice${n.tone === 'error' ? ' bad' : ''}${leavingIds.includes(n.id) ? ' is-leaving' : ''}`} onClick={() => leaveToast(n.id)}>
+          <button key={n.id} type="button" className={`notice${n.tone === 'error' ? ' bad' : ''}${n.leaving ? ' is-leaving' : ''}`} onClick={() => dismissToast(n.id)}>
             <b>{n.title}</b>
             {n.body ? ` ${n.body}` : ''}
           </button>
@@ -119,10 +82,10 @@ export function Notices() {
 
 const sameDay = (at: string) => new Date(at).toDateString() === new Date().toDateString()
 
-/** «Te aviso»: lo que le dije y no ha visto. Cada línea lleva a lo que señala o se puede marcar vista sin salir. */
 /**
- * «Te aviso». `all`: the list is unfolded (the page holds it, because only what is drawn counts as seen:
- * api/notifications.ts useTold); `onAll` folds and unfolds it.
+ * «Te aviso»: what she was told and has not seen. Each line leads to what it points at, or is marked seen from here.
+ * `all`: the list is unfolded (the page holds it, because only what is drawn counts as seen: api/notifications.ts
+ * useTold); `onAll` folds and unfolds it.
  */
 export function Told({
   lines,

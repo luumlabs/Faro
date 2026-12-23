@@ -3,18 +3,18 @@ import { finite, list } from './plot.ts'
 import type { GaugeChart } from './types.ts'
 
 /*
- * The gauge as a dial (diseno-visuales.md §1.6, §2.8): an arc of 240° that opens at the bottom, its zones washed
- * outside it (good → sea, warning → light, bad → rose), the value laid on it as one stroke of a brush (soft where it
- * touches down, cut exactly where the value is), the goal as a tick across the arc itself, and the figure in serif in
- * the middle. Pure: paths and points for a centre and a radius. Every curve is a cubic Bézier or a run of straight
- * stretches, never an arc command (`A`): the paint of art/paint-data.ts cannot read one.
+ * The gauge as a dial: an arc of 240° that opens at the bottom, its zones outside it (three depths of ink), the value
+ * laid on it as one stroke of a brush (soft where it touches down, cut exactly where the value is), the goal as a tick
+ * across the arc itself, and the figure in serif in the middle. Pure: where it goes in the room it has, and paths and
+ * points for a centre and a radius. Every curve is a cubic Bézier or a run of straight stretches, never an arc command
+ * (`A`): the paint of art/paint-data.ts cannot read one.
  */
 
 /** Degrees, 0 = up, clockwise: the dial goes from −120 to 120. */
 export const DIAL = { from: -120, to: 120 } as const
 
-/** Where the arc lies for the radius of the dial (its zones are outside it, from `zones` to 1). */
-export const ARC = 0.74
+/** Where the arc lies for the radius of the dial: inside its zones, or almost at its edge when it has none. */
+export const ARC = { zoned: 0.74, plain: 0.94 } as const
 /** The zones' inner edge, for the radius of the dial. */
 export const ZONES = 0.86
 
@@ -69,6 +69,35 @@ export function brushArc(cx: number, cy: number, r: number, a0: number, a1: numb
   return [...out, ...back.reverse()].map((q, i) => `${i ? 'L' : 'M'}${p(q)}`).join('') + 'Z'
 }
 
+/** Its zones, the ones that can be drawn. */
+const zonesOf = (c: GaugeChart) => list(c.bands).filter((b) => b && finite(b.to) && (b.tone === 'good' || b.tone === 'warning' || b.tone === 'bad'))
+
+/** Its goal, when it falls on the dial: where, and which side its words stand on (over it, when it is almost at the top). */
+function goalOf(c: GaugeChart): { at: number; anchor: 'start' | 'middle' | 'end' } | undefined {
+  if (!finite(c.target) || c.target < c.min || c.target > c.max) return undefined
+  const at = angleOf(c.target, c.min, c.max)
+  const side = Math.sin(at * RAD)
+  return { at, anchor: Math.abs(side) < 0.2 ? 'middle' : side > 0 ? 'start' : 'end' }
+}
+
+/** The line over the dial (the goal's words, when they stand there) and the one under it, with what its ends are worth. */
+const LINES = { words: 20, none: 4, ends: 24 } as const
+
+/**
+ * Where the dial of a gauge goes in a drawing `W` wide: its outer radius, its centre and the height of it all. `words`:
+ * how wide the goal's words are; when they stand beside the dial it leaves them their room. Small on purpose: it takes the
+ * room of its figure, not of a screen (84 px on a phone, a fifth of a wide column). `room`: the height it is given, where
+ * its place has one; the whole piece takes it.
+ */
+export function dialPlace(c: GaugeChart, W: number, words: number, room?: number): { R: number; cx: number; cy: number; H: number } {
+  const goal = goalOf(c)
+  const top = goal?.anchor === 'middle' ? LINES.words : LINES.none
+  const wide = W / 2 - (goal && goal.anchor !== 'middle' ? words + 16 : 8)
+  const R = Math.max(48, room === undefined ? Math.round(Math.min(wide, Math.max(84, W * 0.2))) : Math.floor(Math.min(wide, (room - top - LINES.ends) / 1.5)))
+  // It opens at the bottom: its two ends are half a radius (cos 60°) under its centre.
+  return { R, cx: W / 2, cy: R + top, H: Math.round(R * 1.5 + top + LINES.ends) }
+}
+
 export interface DialShape {
   /** The whole dial: a hairline arc. */
   track: string
@@ -99,30 +128,27 @@ export const brushWidth = (R: number) => Math.max(3.6, Math.min(R * 0.075, 7 + M
 export function dial(c: GaugeChart, cx: number, cy: number, R: number): DialShape {
   const { min, max } = c
   const at = (v: number) => angleOf(v, min, max)
-  const arcR = R * ARC
   const bands: DialShape['bands'] = []
   let from = min
-  for (const b of list(c.bands)) {
-    if (!b || !finite(b.to) || (b.tone !== 'good' && b.tone !== 'warning' && b.tone !== 'bad')) continue
+  for (const b of zonesOf(c)) {
     const to = Math.min(max, Math.max(min, b.to))
     if (to > from) bands.push({ d: sectorPath(cx, cy, R * ZONES, R, at(from) * RAD, at(to) * RAD), tone: b.tone })
     from = Math.max(from, to)
   }
+  const arcR = R * (bands.length ? ARC.zoned : ARC.plain)
   const v = Math.min(max, Math.max(min, c.value))
   const half = brushWidth(R) / 2
-  const goal = finite(c.target) && c.target >= min && c.target <= max ? c.target : undefined
+  const goal = goalOf(c)
   // The tick crosses the stroke, the track and the zones, and no more; its words go at its outer end, past whichever is
   // the outermost, the arc or its zones.
   const reach = bands.length ? R : arcR + half + 6
-  const gA = goal === undefined ? 0 : at(goal)
-  const side = Math.sin(gA * RAD)
   return {
     track: arcStroke(cx, cy, arcR, DIAL.from, DIAL.to),
     brush: v > min ? brushArc(cx, cy, arcR, DIAL.from, at(v), brushWidth(R)) : '',
     edge: v > min ? [polar(cx, cy, arcR - half - 2, at(v)), polar(cx, cy, arcR + half + 2, at(v))] : undefined,
-    target: goal === undefined ? undefined : [polar(cx, cy, arcR - half - 4, gA), polar(cx, cy, reach, gA)],
+    target: goal && [polar(cx, cy, arcR - half - 4, goal.at), polar(cx, cy, reach, goal.at)],
     bands,
     ends: [polar(cx, cy, arcR, DIAL.from), polar(cx, cy, arcR, DIAL.to)],
-    words: goal === undefined ? undefined : { at: polar(cx, cy, reach + 9, gA), anchor: Math.abs(side) < 0.2 ? 'middle' : side > 0 ? 'start' : 'end' },
+    words: goal && { at: polar(cx, cy, reach + 9, goal.at), anchor: goal.anchor },
   }
 }

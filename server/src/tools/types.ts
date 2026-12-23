@@ -16,10 +16,18 @@ export interface ToolContext {
   runId: string
   parallelWork?: (command: import('./parallel-work.ts').TeamCommand) => Promise<ToolResult>
   /**
-   * A step beside her, over what she has in front (tools/computer.ts panelTools): the process it works in, what is
-   * looked at right before it acts, and what is told of the window after. Set by the tool itself, never by a model.
+   * A step beside her, over what she has in front (tools/computer.ts panelTools): the process it works in, what the
+   * model had read there when it chose it, where the keyboard was for one that has no other place, what is waited for
+   * right before it acts, and what is told of the window after (`asMeant`: whether it went so). Set by the tool
+   * itself, never by a model.
    */
-  onScreen?: { pid?: number; recheck?: () => Promise<void>; left?: (state: unknown) => import('../agents/companion.ts').Glimpse }
+  onScreen?: {
+    pid?: number
+    heard?: { numbering?: number; marks: Map<number, string> }
+    keyboard?: { window?: number; element?: number; writes: boolean }
+    recheck?: () => Promise<void>
+    left?: (state: unknown, asMeant: boolean) => import('../agents/companion.ts').Glimpse
+  }
   /** A one-use, memory-only capability for exactly this opening human message. */
   readSections?: (ctx: ToolContext) => Promise<ToolResult>
   /** Present only on a search command dispatched directly by the host for this human message. */

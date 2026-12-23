@@ -20,7 +20,7 @@ test('nothing that is not a web page opens, in any window', () => {
   }
 })
 
-test('outside a collaboration’s lease nothing opens, not even to load in the same window', () => {
+test('a site the App Store’s edition leaves to her own browser opens nothing, not even in the same window', () => {
   assert.equal(ask({ allowed: false }), 'deny')
   assert.equal(ask({ allowed: false, fromPopup: true }), 'deny')
   assert.equal(ask({ allowed: false, url: 'about:blank' }), 'deny')

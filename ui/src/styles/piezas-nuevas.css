@@ -427,6 +427,8 @@
   height: 46px;
   margin: 3px 0 2px;
   --pn-ink: 1.2px;
+  /* El sol lleva la luz de verdad: de un vistazo se ve qué días salen con él. */
+  --wash-light: var(--mark-glow-light);
 }
 .pn-day[data-lead] .pn-sky {
   width: 66px;
@@ -664,32 +666,18 @@
   }
 }
 /*
- * El tramo de un día: una aguada de su mínima a su máxima, con su filo de agua y el pigmento posado, sobre una línea de
- * pelo tan larga como la semana. Un solo degradado la recorre entera, del mar (frío) a la luz (cálido).
+ * El tramo de un día: una pincelada de su mínima a su máxima, sobre una línea de pelo tan larga como la semana. Un solo
+ * degradado la recorre entera, de la tinta (frío) a la luz (cálido).
  */
 .pn-band .pn-cold {
-  stop-color: var(--wash-sea);
+  stop-color: color-mix(in oklab, var(--ink) 46%, var(--paper));
 }
 .pn-band .pn-warm {
-  stop-color: var(--wash-light);
-}
-.pn-band .pn-cold-rim {
-  stop-color: color-mix(in srgb, var(--wash-sea) 62%, var(--ink));
-}
-.pn-band .pn-warm-rim {
-  stop-color: color-mix(in srgb, var(--wash-light) 62%, var(--ink));
+  stop-color: color-mix(in srgb, var(--mark-glow-light) 88%, var(--mark-beam));
 }
 .pn-band-track {
   stroke: var(--line-strong);
   stroke-width: 1px;
-}
-.pn-band-body {
-  fill-opacity: 0.78;
-  stroke-width: 0.9px;
-  stroke-linejoin: round;
-}
-.pn-band-pool {
-  fill-opacity: 0.45;
 }
 
 /* ── El trayecto: una línea de tinta que baja con un punto en cada parada ──────────────────────────────────── */

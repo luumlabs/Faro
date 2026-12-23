@@ -15,7 +15,7 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { bus } = await import('../src/bus.ts')
 
-test('legacy model choices survive the upgrade to Faro and retired specialists are archived', async () => {
+test('the model picked for Faro is what every agent thinks with', () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-equipo-'))
   try {
     const app = new App({ dataDir: dir })
@@ -45,13 +45,6 @@ test('legacy model choices survive the upgrade to Faro and retired specialists a
     app.agents.update(two.id, { tagline: 'la mía' })
     assert.equal(app.agents.get(one.id).model, 'left-behind')
     app.db.close()
-
-    // A team that drifted before this rule follows again when Faro starts.
-    const again = new App({ dataDir: dir })
-    await again.start()
-    assert.deepEqual(again.agents.list().map(a => a.id), [main.id])
-    assert.deepEqual({ ...again.db.get<{ model: string; provider: string; archived: number }>('SELECT model, provider, archived FROM agents WHERE id = ?', one.id) }, { model: 'some/model', provider: 'openrouter', archived: 1 })
-    await again.stop()
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

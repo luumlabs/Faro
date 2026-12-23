@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { log } from './util.ts'
 
 /**
  * Everything clients see live goes through this bus and out over the WebSocket hub.
@@ -78,8 +79,15 @@ export interface FaroEvent {
 }
 
 class Bus extends EventEmitter {
+  /** Everyone listening hears it: one that fails keeps neither the rest from hearing nor whoever tells from going on. */
   publish(event: FaroEvent) {
-    this.emit('event', event)
+    for (const listener of this.listeners('event')) {
+      try {
+        listener(event)
+      } catch (e: any) {
+        log.warn(`a listener failed on ${event.type}:`, e?.message ?? e)
+      }
+    }
   }
   subscribe(listener: (event: FaroEvent) => void): () => void {
     this.on('event', listener)

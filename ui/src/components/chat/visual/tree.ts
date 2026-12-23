@@ -1,4 +1,5 @@
 import { cubicPath, textWidth, twoLines, wrapTwo } from './geometry.ts'
+import { toldOf, type Told } from './tones.ts'
 import type { Tone, TreeChart, TreeNode } from './types.ts'
 
 /*
@@ -16,7 +17,8 @@ export interface TreeFlatNode {
   i: number
   label: string
   subtitle?: string
-  tone?: Tone
+  /** What it wears for the tone it was given. */
+  told?: Told
   depth: number
   parent: number | null
   children: number[]
@@ -119,18 +121,6 @@ export function flattenTree(c: TreeChart): { nodes: RawFlat[]; maxDepth: number 
   return { nodes, maxDepth }
 }
 
-/**
- * The wash of a node, as one of Faro's tones (1 sea, 2 light, 3 rose): a tone she gave is the wash it has always meant
- * (good sea, warning and accent light, bad rose), loaded; every other branch is the same faint sea. A wash means a tone and
- * nothing else: no branch is told from another by its place, and the root carries none (its title has the brush of a title).
- */
-export function treeTone(tone: Tone | undefined): number {
-  if (tone === 'good') return 1
-  if (tone === 'warning' || tone === 'accent') return 2
-  if (tone === 'bad') return 3
-  return 1
-}
-
 const kindOf = (n: RawFlat): TreeKind => (n.parent === null ? 'root' : n.children.length ? 'branch' : 'leaf')
 
 interface Measured {
@@ -213,7 +203,7 @@ function put(n: RawFlat, kind: TreeKind, m: Measured, x: number, y: number, w: n
     i: n.i,
     label: n.label,
     subtitle: n.subtitle,
-    tone: n.tone,
+    told: toldOf(n.tone),
     depth: n.depth,
     parent: n.parent,
     children: n.children,

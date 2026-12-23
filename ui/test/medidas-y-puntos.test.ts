@@ -1,21 +1,22 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
-import { dab } from '../src/components/chat/visual/dab.ts'
 import { chartTable, deltaTone, deltaWords, kpiValue } from '../src/components/chat/visual/data.ts'
 import { placeWords, type Spot, type Words } from '../src/components/chat/visual/dot-words.ts'
-import { axisFormat } from '../src/components/chat/visual/format.ts'
+import { axisFormat, categoryLabels, figures, formatPair, formatValue } from '../src/components/chat/visual/format.ts'
 import { textWidth } from '../src/components/chat/visual/geometry.ts'
-import { DOT, layoutDots, layoutGrid } from '../src/components/chat/visual/layout.ts'
+import { DOT, layoutDots, layoutGrid, layoutUpright } from '../src/components/chat/visual/layout.ts'
+import { upright } from '../src/components/chat/visual/plot.ts'
+import { TREND, trendOf } from '../src/components/chat/visual/trend.ts'
 import type { Box } from '../src/components/chat/visual/labels.ts'
 import type { Chart, ScatterChart } from '../src/components/chat/visual/types.ts'
 import { html, load } from './support/render.ts'
 
 /*
- * The points, the cells and the figures of the classic charts, drawn in Faro's art: a bubble is a painted wash that says
- * its name, a dot is a dab of ink big enough to see, a grid of numbers is one wash of sea cell by cell with paper between,
- * progress is paint on a hairline, and a figure says how it changed in words, with its trend as a painted area under a
- * line of ink. Invented figures only.
+ * The points, the cells and the figures of the classic charts, drawn in Faro's art: a bubble is a body of ink that says
+ * its name, a dot is ink big enough to see and each series has its own mark, a grid of numbers is one scale of ink with
+ * paper between the cells and its highest in the light, progress lies on a pale track, and a figure says how it changed in
+ * words, with its trend as a line of ink over a thin wash. Invented figures only.
  */
 
 type C<T extends Chart['type']> = Extract<Chart, { type: T }>
@@ -86,11 +87,10 @@ test('words that do not all fit are cut to the room there is; a point with no ro
 
 const subs: ScatterChart = { type: 'bubble', title: 'Suscripciones', xLabel: 'Meses', yLabel: 'Veces', series: [{ name: 'Suscripciones', points: [{ x: 30, y: 22, size: 10, label: 'Radio Marea' }, { x: 14, y: 3, size: 20, label: 'Cine en Casa' }, { x: 6, y: 12, size: 39, label: 'Fibra' }] }] }
 
-test('a bubble is a painted wash with its water edge, a speck of ink at its two numbers (unless its words are there) and its name; no black disc', async () => {
+test('a bubble is a body of ink by hand, a speck of ink at its two numbers (unless its words are there) and its name', async () => {
   const { DotsPlot } = await load<{ DotsPlot: Comp }>('src/chat/plot/Dots.tsx')
   const svg = html(createElement(DotsPlot as never, { c: subs, W: 358, locale: 'es', label: 'x', seed: 3 }))
-  assert.equal((svg.match(/<g class="pp-wash s1 pp-shape"><path class="pp-body" d="M[^"]+"><\/path><path class="pp-pool" d="M[^"]+"><\/path><\/g>/g) ?? []).length, 3, 'three washes of sea')
-  assert.doesNotMatch(svg, /class="fill dot|<circle[^>]*class="fill/, 'no flat disc')
+  assert.equal((svg.match(/<path d="M[^"]+" class="pp-ink s1 pp-bubble">/g) ?? []).length, 3, 'three bodies of the first tone of a shape')
   assert.equal((svg.match(/class="pp-core"/g) ?? []).length, 2, 'a speck of ink at the middle of the two that do not hold their words')
   for (const name of ['Radio Marea', 'Cine en Casa', 'Fibra']) assert.match(svg, new RegExp(`class="value pp-dot-words( in)?">${name}</text>`), `${name} is written`)
   assert.match(svg, /class="value pp-dot-words in">Fibra</, 'the big one holds its name')
@@ -104,157 +104,122 @@ test('a bubble is a painted wash with its water edge, a speck of ink at its two 
   assert.ok(risky.includes('&lt;b&gt;x&lt;/b&gt;') && !risky.includes('<b>'))
 })
 
-test('a scatter\'s dots are dabs of ink big enough to see; the points that have a label say it where there is room, and the rest stay unnamed', async () => {
+test('a scatter\'s dots are ink big enough to see, each series with its own mark; the points that have a label say it where there is room', async () => {
   const { DotsPlot } = await load<{ DotsPlot: Comp }>('src/chat/plot/Dots.tsx')
-  const c: ScatterChart = { type: 'scatter', series: [{ name: 'Norte', points: [{ x: 62, y: 8.4, label: 'Mirador' }, { x: 75, y: 8.9 }] }, { name: 'Sur', points: [{ x: 88, y: 8.1 }, { x: 110, y: 8.8, label: 'La Rambla' }] }] }
+  const c: ScatterChart = { type: 'scatter', series: [{ name: 'Norte', points: [{ x: 62, y: 8.4, label: 'Mirador' }, { x: 75, y: 8.9 }] }, { name: 'Sur', points: [{ x: 88, y: 8.1 }, { x: 110, y: 8.8, label: 'La Rambla' }] }, { name: 'Oeste', points: [{ x: 90, y: 8.3 }] }, { name: 'Este', points: [{ x: 70, y: 8.2 }] }] }
   const svg = html(createElement(DotsPlot as never, { c, W: 358, locale: 'es', label: 'x' }))
-  assert.equal((svg.match(/<circle [^>]*class="fill dot s0"/g) ?? []).length, 2, 'the first series is ink')
-  assert.equal((svg.match(/<circle [^>]*class="fill dot s1"/g) ?? []).length, 2, 'the second, a wash of sea')
-  assert.ok([...svg.matchAll(/<circle [^>]*r="([\d.]+)"/g)].every((m) => Number(m[1]) === DOT && DOT >= 4), 'none smaller than a dab')
+  // Shape tells them apart where a tone would not: full, a ring, full in the next tone, a ring with a speck in it.
+  assert.deepEqual([...svg.matchAll(/<circle [^>]*class="(pp-[^"]+)"/g)].map((m) => m[1]), ['pp-dot s0', 'pp-dot s0', 'pp-dot ring s1', 'pp-dot ring s1', 'pp-dot s2', 'pp-dot ring s3', 'pp-core'])
+  const radii = [...svg.matchAll(/<circle [^>]*r="([\d.]+)" class="pp-dot( ring)?/g)]
+  assert.ok(DOT >= 4)
+  for (const m of radii) assert.equal(Number(m[1]), m[2] ? DOT - 0.9 : DOT, 'a ring is as big as a full dot, its stroke counted')
   assert.deepEqual([...svg.matchAll(/class="value pp-dot-words">([^<]+)</g)].map((m) => m[1]), ['Mirador', 'La Rambla'])
   const L = layoutDots(c, 358, 'es')
   assert.deepEqual(L.words.map((w) => [w.s, w.i]), [[0, 0], [1, 1]])
-  assert.deepEqual(L.tones, [0, 1])
+  assert.deepEqual(L.tones, [0, 1, 2, 3])
 })
 
 // ── The grid of numbers ───────────────────────────────────────────────────────────────────────────────────────────────
 
 const heat: C<'heatmap'> = { type: 'heatmap', title: 'Cuándo gastas', x: ['L', 'M', 'X'], y: ['Mañana', 'Tarde'], values: [[12, null, 10], [20, 18, 60]] }
 
-test('a grid of numbers is one wash of sea, deeper the more it is, with paper between the cells: plain glazes, the most with their drying edge and pool, the highest in the light', async () => {
+test('a grid of numbers is one even scale of ink, the more the deeper, with paper between the cells and the highest in the light', async () => {
   const { GridPlot, cellBox } = await load<{ GridPlot: Comp; cellBox: (L: unknown, r: number, c: number) => { x: number; y: number; w: number; h: number } }>('src/chat/plot/Grid.tsx')
-  const svg = html(createElement(GridPlot as never, { c: heat, W: 300, label: 'Cuándo gastas: 6 categorías.', seed: 3 }))
-  assert.match(svg, /role="img" aria-label="Cuándo gastas: 6 categorías\."/, 'the sentence of the whole grid, as before')
-  // Five numbers, five painted cells, each as deep as its number: the opacity of its water, and (the most) of its rim and pool.
-  const parts = [...svg.matchAll(/<g class="(pp-cell [^"]+)"><path class="pp-body" d="(M[^"]+)" style="fill-opacity:([\d.]+)(?:;stroke-opacity:([\d.]+))?"><\/path>(?:<path class="pp-pool" d="(M[^"]+)" style="fill-opacity:([\d.]+)"><\/path>)?<\/g>/g)]
-  const cells = parts.map((m) => ({ kind: m[1]!, body: m[2]!, water: Number(m[3]), rim: m[4] === undefined ? undefined : Number(m[4]), pool: m[5], glaze: m[6] === undefined ? undefined : Number(m[6]) }))
-  assert.deepEqual(cells.map((c) => c.water), [0.24, 0.21, 0.33, 0.3, 0.78], 'in the order of the grid; the highest has the most water, and never all of it: a light body')
-  // The values of the grid, in its order: 12, 10, 20, 18 and 60. The deeper, the more water.
-  const by = [12, 10, 20, 18, 60]
-  for (const [k, c] of cells.entries()) for (const [j, o] of cells.entries()) if (by[k]! > by[j]!) assert.ok(c.water > o.water, `cell ${k} over cell ${j}`)
-  // Under the most, a glaze alone: no edge of water round it (a grid of edged tiles is a keyboard) and no pool.
-  for (const c of cells.slice(0, 4)) {
-    assert.equal(c.kind, 'pp-cell s1 pp-plain')
-    assert.ok(c.rim === undefined && c.pool === undefined, 'a plain glaze')
-  }
-  // The highest: the light, with its drying edge and a small pool off the middle, inside its water.
-  const top = cells[4]!
-  assert.equal(top.kind, 'pp-cell s2 pp-lit', 'the highest takes the light: one lit spot')
-  assert.ok(top.rim! >= 0.3 && top.rim! <= 0.9 && top.glaze! >= 0.04 && top.glaze! <= 0.92)
-  const box = (d: string) => {
-    const n = (d.match(/-?\d*\.?\d+/g) ?? []).map(Number)
-    const xs = n.filter((_, i) => i % 2 === 0)
-    const ys = n.filter((_, i) => i % 2 === 1)
-    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }
-  }
-  const [water, pool] = [box(top.body), box(top.pool!)]
-  assert.ok(((pool.x1 - pool.x0) * (pool.y1 - pool.y0)) / ((water.x1 - water.x0) * (water.y1 - water.y0)) < 0.6, 'a small pool, not the whole of the body')
-  assert.ok(pool.x0 > water.x0 && pool.x1 < water.x1 && pool.y0 > water.y0 && pool.y1 < water.y1, 'inside its water')
-  assert.equal(new Set(cells.map((c) => c.body)).size, cells.length, 'no two cells are shaken alike')
+  const cellsOf = (svg: string) => [...svg.matchAll(/<path d="(M[^"]+)" class="(pp-cell(?: lit)?)" style="--k:(\d+)%"/g)].map((m) => ({ d: m[1]!, lit: m[2] !== 'pp-cell', ink: Number(m[3]) }))
+  const svg = html(createElement(GridPlot as never, { c: heat, W: 300, label: 'Cuándo gastas: 6 categorías.' }))
+  assert.match(svg, /role="img" aria-label="Cuándo gastas: 6 categorías\."/, 'the sentence of the whole grid')
+  // The values of the grid, in its order: 12, 10, 20, 18 and 60, from a scale that starts at zero.
+  const cells = cellsOf(svg)
+  assert.deepEqual(cells.map((c) => c.ink), [12, 10, 20, 18, 60].map((v) => Math.round(6 + (72 * v) / 60)))
+  assert.deepEqual(cells.map((c) => c.lit), [false, false, false, false, true], 'the highest takes the light: one lit spot')
   assert.equal((svg.match(/class="pp-cell-none"/g) ?? []).length, 1, 'the missing one is an empty cell')
-  assert.doesNotMatch(svg, /class="cell/, 'no grey squares of ink')
-  assert.doesNotMatch(svg, /pp-wash s[02-5]/, 'one wash')
-  assert.ok(!/[Aa][\d-]/.test([...svg.matchAll(/ d="([^"]*)"/g)].map((m) => m[1]).join(' ')))
+  // Its number is written on each: in paper where the ink is deep, in the light's own ink on the lit one.
+  assert.deepEqual([...svg.matchAll(/class="(value pl-cell-value[^"]*)"[^>]*>([^<]+)</g)].map((m) => [m[2], m[1]!.split(' ')[2]]), [['12', undefined], ['10', undefined], ['20', undefined], ['18', undefined], ['60', 'lit']])
+  const deep = html(createElement(GridPlot as never, { c: { ...heat, values: [[1, 45, 50], [2, 3, 60]] }, W: 300, label: 'x' }))
+  assert.deepEqual([...deep.matchAll(/class="value pl-cell-value( deep)?"[^>]*>([^<]+)</g)].map((m) => [m[2], !!m[1]]), [['1', false], ['45', true], ['50', true], ['2', false], ['3', false]])
   assert.doesNotMatch(svg, SAFE)
-  // A grid of one value has no highest: nothing is lit.
-  const flat = html(createElement(GridPlot as never, { c: { ...heat, values: [[5, 5, 5], [5, 5, 5]] }, W: 300, label: 'x', seed: 3 }))
-  assert.doesNotMatch(flat, /pp-lit/)
+  // Two at the top, or a grid of one value: nothing is lit.
+  for (const values of [[[60, 5, 5], [5, 60, 5]], [[5, 5, 5], [5, 5, 5]]]) assert.ok(cellsOf(html(createElement(GridPlot as never, { c: { ...heat, values }, W: 300, label: 'x' }))).every((c) => !c.lit))
   // Paper between them: each cell is its room less the gap, so two neighbours are `gap` apart, across and down.
   const L = layoutGrid(heat, 300)
   const [a, b, d] = [cellBox(L, 0, 0), cellBox(L, 0, 1), cellBox(L, 1, 0)]
   assert.ok(L.gap >= 2 && L.gap <= 4)
   assert.ok(Math.abs(b.x - (a.x + a.w) - L.gap) < 1e-9 && Math.abs(d.y - (a.y + a.h) - L.gap) < 1e-9)
-  assert.equal(cells.length + 1, 6, 'a cell for every place in the grid')
-  assert.doesNotMatch(svg, /--k|calc\(/, 'the strengths are plain numbers, nothing the stylesheet has to work out')
-})
-
-test('a dab of pigment is one closed blob in Béziers, the same for the same seed, inside its cell and off its middle; it grows with its size', () => {
-  const box = (d: string) => {
-    const n = (d.match(/-?\d*\.?\d+/g) ?? []).map(Number)
-    const [xs, ys] = [n.filter((_, i) => i % 2 === 0), n.filter((_, i) => i % 2 === 1)]
-    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }
-  }
-  const a = dab(10, 20, 24, 14, 0.6, 5)
-  assert.match(a, /^M[\d. -]+(C[\d. -]+){10}Z$/, 'ten curves round, closed; no arc command')
-  assert.equal(a, dab(10, 20, 24, 14, 0.6, 5), 'the same seed, the same blob')
-  assert.notEqual(a, dab(10, 20, 24, 14, 0.6, 6), 'another seed, another blob')
-  const b = box(a)
-  assert.ok(b.x0 > 10 && b.x1 < 34 && b.y0 > 20 && b.y1 < 34, 'inside its cell')
-  // The middle of its pool is not the middle of its cell, and the pool of a deeper cell is the bigger.
-  const [mx, my] = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]
-  assert.ok(Math.hypot(mx - 22, my - 27) > 0.2, 'off the middle')
-  const area = (size: number) => { const q = box(dab(10, 20, 24, 14, size, 5)); return (q.x1 - q.x0) * (q.y1 - q.y0) }
-  assert.ok(area(0.4) < area(0.55) && area(0.55) < area(0.7))
-  assert.equal(dab(10, 20, 0, 14, 0.6, 5), '')
-  assert.equal(dab(10, 20, 24, 14, 0, 5), '')
-  assert.doesNotMatch(a, /NaN|undefined|Infinity/)
-})
-
-test('a grid with more cells than paints() allows stays precise, in the same washes and never grey', async () => {
-  const { GridPlot } = await load<{ GridPlot: Comp }>('src/chat/plot/Grid.tsx')
+  // A year of cells is as light a drawing: one path each.
   const side = Array.from({ length: 20 }, (_, i) => String(i))
-  const big: C<'heatmap'> = { type: 'heatmap', x: side, y: side, values: side.map((_, i) => side.map((__, j) => (i * j) % 17)) }
-  const svg = html(createElement(GridPlot as never, { c: big, W: 340, label: 'x', seed: 1 }))
-  assert.doesNotMatch(svg, /pp-body/, 'too many to paint')
-  const kinds = [...svg.matchAll(/class="(pp-cell [^"]*pp-flat[^"]*)"/g)].map((m) => m[1]!)
-  assert.equal(kinds.length, 400 - (svg.match(/pp-cell-none/g) ?? []).length, 'every number has its cell')
-  // The deep ones, with no pool to settle in, take their second coat whole (the class `deep`), with their edge; the rest a glaze alone.
-  assert.ok(kinds.filter((k) => k === 'pp-cell s1 pp-flat deep').length > 50, 'the deepest are in their second coat')
-  assert.ok(kinds.filter((k) => k === 'pp-cell s1 pp-plain pp-flat').length > 50, 'the rest a plain glaze')
-  // The highest (16) take the light.
-  const highest = big.values.flat().filter((v) => v === 16).length
-  assert.equal(kinds.filter((k) => k === 'pp-cell s2 pp-lit pp-flat deep').length, highest)
-  assert.doesNotMatch(svg, /style="fill:/)
+  const big = html(createElement(GridPlot as never, { c: { type: 'heatmap', x: side, y: side, values: side.map((_, i) => side.map((__, j) => i * j)) }, W: 340, label: 'x' }))
+  assert.equal(cellsOf(big).length, 400)
+  assert.doesNotMatch(big, /pl-cell-value/, 'too small to write in')
 })
 
-// ── Progress, on its hairline ─────────────────────────────────────────────────────────────────────────────────────────
+// ── Progress, on its track ─────────────────────────────────────────────────────────────────────────────────────────
 
-test('progress is paint on a hairline with a tick where it ends; a finished goal is drawn like the rest, no louder', async () => {
+test('progress lies on a pale track that shows how far there is to go; a finished goal is drawn like the rest, no louder', async () => {
   const { LyingPlot } = await load<{ LyingPlot: Comp }>('src/chat/plot/Lying.tsx')
   const { progress } = await import('../src/components/chat/visual/plot.ts')
   const c: C<'progress'> = { type: 'progress', items: [{ label: 'Fondo de viaje', value: 1450, max: 2000 }, { label: 'Colchón', value: 9120, max: 12000 }, { label: 'Regalo de mamá', value: 60, max: 60 }] }
   const svg = html(createElement(LyingPlot as never, { m: progress(c, 'es'), W: 358, label: 'x', seed: 5 }))
-  assert.equal((svg.match(/class="pp-rule"/g) ?? []).length, 3, 'a hairline under each, with its tick at the end')
-  assert.doesNotMatch(svg, /class="track"/, 'no grey slab for a track')
-  // Each is painted in the same wash with its edge of ink; the finished one has no other class, no other tone.
-  assert.equal((svg.match(/<g class="pp-wash s1 pp-shape">/g) ?? []).length, 3)
-  assert.equal((svg.match(/class="pp-edge"/g) ?? []).length, 3)
-  assert.doesNotMatch(svg, /lamp|class="[^"]*done|class="[^"]*full/)
+  const tracks = [...svg.matchAll(/<rect class="pp-track" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/g)].map((m) => [Number(m[1]), Number(m[2])])
+  assert.equal(tracks.length, 3)
+  assert.equal(new Set(tracks.map(String)).size, 1, 'the same way to go for all')
+  // Each bar in the one tone of a single measure, with the exact edge of its value; the finished one, no other class.
+  assert.equal((svg.match(/class="pp-ink s1" data-dress="one"/g) ?? []).length, 3)
+  const edges = [...svg.matchAll(/<path class="pp-edge" data-dress="one" d="M([\d.]+)/g)].map((m) => Number(m[1]))
+  const [x0, w] = tracks[0]!
+  const share = edges.map((x) => (x - x0!) / w!)
+  for (const [k, want] of [1450 / 2000, 9120 / 12000, 1].entries()) assert.ok(Math.abs(share[k]! - want) < 0.02, `${share[k]} for ${want}`)
   assert.match(svg, />60 \/ 60</)
 })
 
-test('a highlighted bar stays in its wash at full strength and the rest step back, their numbers still readable', async () => {
+test('a highlighted bar is in the lighthouse\'s light and the rest step back, their numbers still readable; lying or standing, the same', async () => {
   const { LyingPlot } = await load<{ LyingPlot: Comp }>('src/chat/plot/Lying.tsx')
-  const { lying } = await import('../src/components/chat/visual/plot.ts')
-  const c: C<'bar'> = { type: 'bar', horizontal: true, labels: ['Casa', 'Comida', 'Viajes'], series: [{ name: 'Nov', values: [850, 412, 343] }], highlight: 'Viajes' }
-  const svg = html(createElement(LyingPlot as never, { m: lying(c, 'es'), W: 358, label: 'x', seed: 2 }))
-  assert.equal((svg.match(/<g class="rest">/g) ?? []).length, 2, 'the others retire')
-  assert.equal((svg.match(/class="value back"/g) ?? []).length, 2, 'their numbers go quieter, not out')
-  // The highlighted one is said as what she picks is: its figure and its name in ink, and the brush of ink under its name.
-  assert.equal((svg.match(/class="value hi"/g) ?? []).length, 1, 'the highlighted one keeps its own, in ink')
-  assert.match(svg, />Viajes</)
-  assert.equal((svg.match(/class="name hi"/g) ?? []).length, 1)
-  assert.equal((svg.match(/class="pp-hi-brush"/g) ?? []).length, 1, 'a brush under its name, and only there')
-  assert.equal((svg.match(/<g class="pp-wash s1 pp-shape">/g) ?? []).length, 3, 'all in the same wash')
-  assert.doesNotMatch(svg, /lamp/)
-  // Without a highlight, nothing is said so.
-  const plain = html(createElement(LyingPlot as never, { m: lying({ ...c, highlight: undefined }, 'es'), W: 358, label: 'x', seed: 2 }))
-  assert.doesNotMatch(plain, /pp-hi-brush|class="(value|name) hi"/)
+  const { UprightPlot } = await load<{ UprightPlot: Comp }>('src/chat/plot/Upright.tsx')
+  const { lying, upright } = await import('../src/components/chat/visual/plot.ts')
+  const c: C<'bar'> = { type: 'bar', labels: ['Casa', 'Comida', 'Viajes'], series: [{ name: 'Nov', values: [850, 412, 343] }], highlight: 'Viajes' }
+  const dressed = (svg: string) => [...svg.matchAll(/class="pp-ink s1"(?: data-dress="(\w+)")?/g)].map((m) => m[1])
+  const lie = (chart: C<'bar'>) => html(createElement(LyingPlot as never, { m: lying({ ...chart, horizontal: true }, 'es'), W: 358, label: 'x', seed: 2 }))
+  const stand = (chart: C<'bar'>) => html(createElement(UprightPlot as never, { m: upright(chart, 'es'), W: 358, locale: 'es', label: 'x', seed: 2 }))
+  for (const svg of [lie(c), stand(c)]) {
+    assert.deepEqual(dressed(svg), ['onerest', 'onerest', 'lit'])
+    assert.equal((svg.match(/class="value back"/g) ?? []).length, 2, 'their numbers go quieter, not out')
+    assert.equal((svg.match(/class="value hi"/g) ?? []).length, 1, 'its own, in ink')
+    assert.equal((svg.match(/<text[^>]*class="(name )?hi"/g) ?? []).length, 1, 'and its name')
+  }
+  // Without a highlight, nothing is said so; among several series each keeps its own tone, and no bar is lit.
+  for (const svg of [lie({ ...c, highlight: undefined }), stand({ ...c, highlight: undefined })]) {
+    assert.deepEqual(dressed(svg), ['one', 'one', 'one'])
+    assert.doesNotMatch(svg, /class="(value|name) hi"|class="hi"/)
+  }
+  assert.doesNotMatch(stand({ ...c, series: [...c.series, { name: 'Dic', values: [1, 2, 3] }] }), /data-dress="lit"/)
 })
 
-test('standing bars say the highlighted one the same way: the brush of ink under its name, its name in ink', async () => {
-  const { UprightPlot } = await load<{ UprightPlot: Comp }>('src/chat/plot/Upright.tsx')
-  const { upright } = await import('../src/components/chat/visual/plot.ts')
-  const c: C<'bar'> = { type: 'bar', labels: ['S1', 'S2', 'S3', 'S4'], series: [{ name: 'Gasto', values: [520, 610, 480, 590] }], highlight: 'S2' }
-  const svg = html(createElement(UprightPlot as never, { m: upright(c, 'es'), W: 358, locale: 'es', label: 'x', seed: 2 }))
-  assert.deepEqual([...svg.matchAll(/<text[^>]*class="hi"[^>]*>([^<]+)</g)].map((m) => m[1]), ['S2'])
-  assert.equal((svg.match(/class="pp-hi-brush"/g) ?? []).length, 1)
-  assert.equal((svg.match(/<g class="rest"/g) ?? []).length, 3, 'the others step back')
+test('the category a chart highlights always has its name written, whatever others are left out for room', async () => {
+  const labels = Array.from({ length: 31 }, (_, i) => `2026-12-${String(i + 1).padStart(2, '0')}`)
+  const chart = (value: (i: number) => number, highlight?: string): C<'bar'> => ({ type: 'bar', labels, series: [{ name: 'Pasos', values: labels.map((_, i) => value(i)) }], highlight })
+  for (const i of [0, 7, 13, 30]) {
+    const L = layoutUpright(upright(chart((k) => (k === i ? 9000 : 5000), labels[i]), 'es'), 343, 'es')
+    assert.ok(L.names.length < 31 && L.names.some((n) => n.key === i), `day ${i + 1}`)
+    // And its value over it, though the others' do not fit.
+    assert.deepEqual(L.says.map((s) => s.i), [i])
+  }
+  assert.deepEqual(layoutUpright(upright(chart(() => 5000), 'es'), 343, 'es').says, [])
+  // Not over a taller bar beside it: there the axis says it, and the ficha.
+  assert.deepEqual(layoutUpright(upright(chart((k) => (k === 8 ? 9000 : 5000), labels[7]), 'es'), 343, 'es').says, [])
 })
 
 // ── The figures ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('a change is told in words, in the card\'s units, with no sign and no badge; how it has been coming is a painted area under a line of ink', async () => {
+test('how a figure has been coming: its lowest at the foot of its box, its highest at the top, and where it stands now at its end; nothing to draw, none', () => {
+  const line = trendOf([1, 3, 2, 5])!
+  assert.deepEqual([line.from, line.to, line.end], [1, 5, { x: TREND.w - TREND.pad, y: TREND.pad }])
+  assert.deepEqual(trendOf([5, 3, 2, 1])!.end, { x: TREND.w - TREND.pad, y: TREND.h - TREND.pad })
+  assert.equal(trendOf([4, 4, 4])!.end.y, TREND.h / 2, 'a flat one goes along the middle')
+  assert.ok(line.area.startsWith(line.d) && line.area.endsWith('Z'), 'the wash is under the very line')
+  assert.deepEqual([trendOf([1, Number.NaN, 'x', 3])!.d, trendOf([1, 3])!.d].map((d) => d === trendOf([1, 3])!.d), [true, true], 'what is not a number is left out')
+  for (const bad of [[1], [], 'x', Array.from({ length: 61 }, (_, i) => i), null]) assert.equal(trendOf(bad), undefined)
+})
+
+test('a change is told in words, in the card\'s units, with no sign and no badge; how it has been coming is a line of ink over a thin wash', async () => {
   const { Kpis } = await load<{ Kpis: Comp }>('src/chat/plot/Kpis.tsx')
   const c: C<'kpi'> = {
     type: 'kpi',
@@ -265,16 +230,15 @@ test('a change is told in words, in the card\'s units, with no sign and no badge
       { label: 'Días', value: 1 },
     ],
   }
-  const svg = html(createElement(Kpis as never, { c, locale: 'es', seed: 3 })).replace(/ | /g, ' ')
+  const svg = html(createElement(Kpis as never, { c, locale: 'es' })).replace(/ | /g, ' ')
   assert.deepEqual([...svg.matchAll(/<small class="plot-delta (\w+)">([^<]*)<\/small>/g)].map((m) => [m[1], m[2]]), [['good', '6,2 % menos que en octubre'], ['bad', '220 € más'], ['neutral', 'Sin cambios']])
   assert.doesNotMatch(svg, /[+−-]\d|<small[^>]*>\s*[+−-]/, 'no signed numbers: words')
   assert.equal((svg.match(/<small/g) ?? []).length, 3, 'a figure with no change has no words for one')
-  // The trend: an area of sea, painted, fading to its base, under a line of ink with a dot at its end; only where there is a trend.
-  assert.equal((svg.match(/<svg class="plot spark"/g) ?? []).length, 1)
-  assert.match(svg, /<g class="pp-area s1"><path d="M[^"]+" fill="url\(#[^)]+\)"><\/path><path d="M[^"]+" class="pp-pool"><\/path><\/g><path d="M[^"]+" class="line s0"><\/path><circle [^>]*class="fill bare s0"/)
-  assert.match(svg, /stop-color="var\(--wash-sea\)" stop-opacity="0.72"/)
+  // The trend: a line of ink over a thin wash, in the light where it stands now; only where there is one.
+  assert.equal((svg.match(/<svg class="pl-trend"/g) ?? []).length, 1)
+  assert.match(svg, /<svg class="pl-trend" viewBox="0 0 96 30" aria-hidden="true"/, 'the figure beside it says it: silent')
+  assert.match(svg, /<path class="pl-trend-line" d="M[^"]+"><\/path>.*<circle class="pp-now"[^>]*><\/circle><circle class="pp-point s0"/)
   assert.doesNotMatch(svg, SAFE)
-  // The figure stays quiet: its value in serif, its words small (the sheet of plot.css), the markup the same as it was.
   assert.match(svg, /<dd>1843 €<\/dd><dt>Gastado<small/)
 })
 
@@ -299,6 +263,15 @@ test('the words of a change: more, less, none; in English too; the colour is onl
   }
 })
 
+test('a trend goes from its lowest to its highest, a flat one along the middle; none for one number or for more than sixty', () => {
+  const t = trendOf([10, 30, 20])!
+  assert.deepEqual([t.from, t.to, t.end], [10, 20, { x: TREND.w - TREND.pad, y: TREND.h / 2 }])
+  assert.match(t.d, new RegExp(`^M${TREND.pad}[ ,]${TREND.h - TREND.pad}`), 'it starts at the foot: the lowest')
+  assert.equal(trendOf([5, 5, 5])!.end.y, TREND.h / 2)
+  assert.deepEqual(trendOf([1, null, 3])?.from, 1)
+  for (const none of [undefined, 'x', [], [1], [null, 2], Array.from({ length: 61 }, (_, i) => i)]) assert.equal(trendOf(none), undefined)
+})
+
 // ── What is odd still draws ───────────────────────────────────────────────────────────────────────────────────────────
 
 test('KPI, table and change in words keep cents and small signed percentages', async () => {
@@ -315,16 +288,31 @@ test('KPI, table and change in words keep cents and small signed percentages', a
   assert.equal(kpiValue({ value: 12345, format: 'compact', unit: 'kg' }, 'en-GB'), '12.3k kg')
 })
 
-test('axis positions stay distinguishable for fractional, scientific and compact scales', () => {
-  const ticks = [0, 2.5e-7, 5e-7]
-  assert.deepEqual(ticks.map(axisFormat(ticks, { unit: 'm' }, 'en-GB')), ['0 m', '2.5E-7 m', '5E-7 m'])
-  const money = [1.25, 1.25025, 1.2505]
-  assert.deepEqual(money.map(axisFormat(money, { format: 'currency', currency: 'GBP', decimals: 2 }, 'en-GB')), ['£1.25', '£1.25025', '£1.2505'])
-  const small = [-0.000025, 0, 0.000025]
-  assert.deepEqual(small.map(axisFormat(small, { format: 'percent' }, 'es')), ['-0,000025 %', '0 %', '0,000025 %'])
-  const large = [10000, 10001, 10002]
-  assert.deepEqual(large.map(axisFormat(large, { format: 'compact' }, 'en-GB')), ['10,000', '10,001', '10,002'])
-  assert.deepEqual([10000, 20000].map(axisFormat([10000, 20000], { format: 'compact' }, 'en-GB')), ['10k', '20k'])
+test('an axis writes its unit once, on the topmost, its figures all with the same places, and no two of them alike', () => {
+  const write = (ticks: number[], f: Parameters<typeof axisFormat>[1], locale: string) => ticks.map(axisFormat(ticks, f, locale)).map((x) => x.replace(/\u00a0/g, ' '))
+  assert.deepEqual(write([0, 100, 200], { unit: 'kWh' }, 'es'), ['0', '100', '200 kWh'])
+  assert.deepEqual(write([0, 2.5e-7, 5e-7], { unit: 'm' }, 'en-GB'), ['0', '2.5E-7', '5E-7 m'])
+  assert.deepEqual(write([1.25, 1.25025, 1.2505], { format: 'currency', currency: 'GBP', decimals: 2 }, 'en-GB'), ['1.25000', '1.25025', '£1.25050'])
+  assert.deepEqual(write([-0.000025, 0, 0.000025], { format: 'percent' }, 'es'), ['-0,000025', '0', '0,000025 %'])
+  assert.deepEqual(write([10000, 10001, 10002], { format: 'compact' }, 'en-GB'), ['10,000', '10,001', '10,002'], 'the short form would write them alike')
+  assert.deepEqual(write([10000, 20000], { format: 'compact' }, 'en-GB'), ['10k', '20k'])
+})
+
+test('the sign of a degree sticks to its figure; any other unit stands apart', () => {
+  const said = (v: number, unit: string, o = {}) => formatValue(v, { unit }, 'es', o).replace(/\u00a0/g, ' ')
+  assert.deepEqual([said(21, '°'), said(21, 'º'), said(21, '°C'), said(72, 'kg'), said(1.5, 'h')], ['21°', '21º', '21 °C', '72 kg', '1,5 h'])
+  assert.equal(said(-3, '°', { signed: true }), '-3°')
+  assert.equal(formatPair(14, 21, { unit: '°' }, 'es'), '14 / 21°')
+  assert.deepEqual(figures([14, 21], { unit: '°' }, 'es').unit, '°')
+})
+
+test('dates along an axis carry the year when they would read the same without it', () => {
+  assert.deepEqual(categoryLabels(['2024-12-24', '2025-12-24', '2026-12-24'], 'es'), ['24 dic 2024', '24 dic 2025', '24 dic 2026'])
+  assert.deepEqual(categoryLabels(['2026-03-01', '2025-01-15'], 'es'), ['1 mar 2026', '15 ene 2025'], 'in whatever order they come')
+  // A few days over New Year's Eve do without it; months of two years do not.
+  assert.deepEqual(categoryLabels(['2025-12-30', '2026-01-02'], 'es'), ['30 dic', '2 ene'])
+  assert.deepEqual(categoryLabels(['2025-12', '2026-01'], 'es'), ['dic 2025', 'ene 2026'])
+  assert.deepEqual(categoryLabels(['2026-11', '2026-12'], 'es'), ['nov', 'dic'])
 })
 
 test('odd data draws all the same: no exception, never NaN, undefined or infinity, at any width from 120 to 1000', async () => {
@@ -357,4 +345,29 @@ test('odd data draws all the same: no exception, never NaN, undefined or infinit
       assert.doesNotMatch(out, SAFE, `#${k} ${chart.type} at ${width}`)
     }
   }
+})
+
+test('the line of a goal never strikes out the figure written over a bar, however near its value is', async () => {
+  const labels = ['ene', 'feb', 'mar', 'abr']
+  for (const goal of [2000, -2000]) {
+    for (let near = 1400; near <= 2600; near += 15) {
+      const chart: C<'bar'> = { type: 'bar', labels, series: [{ name: 'Gasto', values: [1100, near, 1900, 700].map((v) => v * Math.sign(goal)) }], target: { value: goal, label: 'Meta' } }
+      const L = layoutUpright(upright(chart, 'es'), 640, 'es')
+      assert.equal(L.says.length, 4, `${near}: every figure is written`)
+      const line = L.y(goal)
+      // Its letters go from 8 px over their baseline to it.
+      for (const s of L.says) assert.ok(line <= s.y - 8 || line >= s.y, `${near}: «${s.text}» from ${(s.y - 8).toFixed(1)} to ${s.y.toFixed(1)}, the goal at ${line.toFixed(1)}`)
+    }
+  }
+})
+
+test('a range says its two ends and nothing else; only what went from one moment to another has a key for its two dots', async () => {
+  const { PairedPlot } = await load<{ PairedPlot: Comp }>('src/chat/plot/Paired.tsx')
+  const draw = (chart: Chart) => html(createElement(PairedPlot as never, { chart, locale: 'es', width: 358 }))
+  const range = draw({ type: 'range', unit: '°C', items: [{ label: 'Enero', min: 12, max: 21 }, { label: 'Julio', min: 19, max: 29 }] })
+  assert.doesNotMatch(range, /pl-pair-key|<circle/)
+  assert.equal(range.match(/class="pl-pair-cap"/g)?.length, 2, 'its ends, marked alike')
+  const change = draw({ type: 'dumbbell', beforeLabel: '2025', afterLabel: '2026', items: [{ label: 'Luz', before: 62, after: 48 }] })
+  assert.match(change, /<div class="pl-pair-key"><span><i aria-hidden="true"><\/i>2025<\/span><span><i aria-hidden="true"><\/i>2026<\/span><\/div>/)
+  assert.deepEqual([change.match(/class="pl-pair-start"/g)?.length, change.match(/class="pl-pair-end"/g)?.length], [1, 1])
 })

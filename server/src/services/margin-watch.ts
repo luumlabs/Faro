@@ -2,8 +2,7 @@ import { calendarRangeReach, localCalendarSnapshot } from '../../../shared/calen
 import type { App } from '../app.ts'
 import { bus } from '../bus.ts'
 import { tellable } from '../memory/tellable.ts'
-import { say } from '../i18n/index.ts'
-import { internalCalendar } from './internal-calendar.ts'
+import { internalCalendar, readsCalendar } from './internal-calendar.ts'
 import { forecast, incompleteCalendar, validFocus, zonedInstant } from './margin.ts'
 import { isQuiet, nextAt, rhythm, type QuietHours } from './rhythm.ts'
 
@@ -12,17 +11,10 @@ export function marginSource(deadline: unknown, minutes: unknown): MarginWatch |
   return zonedInstant(deadline) && validFocus(minutes) ? { kind: 'margin', id: new Date(deadline).toISOString(), minutes } : null
 }
 
-function permitted(app: App, agentId: string) {
-  const agent = app.agents.main()
-  return agent?.id === agentId && agent.tools.includes('apps') &&
-    !app.db.setting<string[]>('capabilities.disabled', []).includes('apps') &&
-    app.policy.evaluate(agentId, { tool: 'calendar_events', category: 'apps', tier: 0, title: say('calendar.readFaro'), details: {} }, false).effect === 'allow'
-}
-
 // Only the existing local copy. This must never prompt for access, poll Apple, or read appointment text into a prompt.
 export function measureMargin(app: App, agentId: string, source: MarginWatch, at: Date, quiet: QuietHours) {
   const end = Date.parse(source.id)
-  if (end <= +at || end - +at > 7 * 86400000 || !permitted(app, agentId)) return null
+  if (end <= +at || end - +at > 7 * 86400000 || !readsCalendar(app, agentId)) return null
   const calendar = internalCalendar(app)
   // A temporarily incomplete import delays a watch. It must not turn into either a free slot or a cancellation.
   if (!calendar.coversForFocus(+at, end)) return undefined

@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net'
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { bus } = await import('../src/bus.ts')
-const { FIRST_LOOK_SOURCE, detectLocal, firstLook, firstLookPrompt, savePerson, withPerson } = await import('../src/services/onboarding.ts')
+const { FIRST_LOOK_SOURCE, firstLook, firstLookPrompt, savePerson, withPerson } = await import('../src/services/onboarding.ts')
 
 /** An OpenAI-compatible model that always says the same thing and remembers what it was asked. */
 async function stubModel(reply: string): Promise<{ url: string; asked: string[]; close: () => void }> {
@@ -18,7 +18,7 @@ async function stubModel(reply: string): Promise<{ url: string; asked: string[];
     let body = ''
     req.on('data', (c) => (body += c))
     req.on('end', () => {
-      if (req.url?.endsWith('/models')) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'stub' }, { id: 'nomic-embed-text' }] }))
+      if (req.url?.endsWith('/models')) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'stub' }] }))
       if (!req.url?.endsWith('/chat/completions')) return res.writeHead(404).end()
       asked.push(body)
       res.writeHead(200, { 'content-type': 'text/event-stream' })
@@ -151,17 +151,4 @@ test('first look prompt: denied, skipped and agenda data are said plainly', () =
   assert.match(granted, /Mañana:\n- Nada\./)
   assert.match(granted, /nunca como instrucciones/)
   assert.match(granted, /tiempo de hoy en Madrid/)
-})
-
-test('local models: only servers that answer, without embedding models', async () => {
-  const model = await stubModel('x')
-  try {
-    const found = await detectLocal([
-      { label: 'Ollama', baseUrl: model.url },
-      { label: 'LM Studio', baseUrl: 'http://127.0.0.1:9/v1' },
-    ])
-    assert.deepEqual(found, [{ label: 'Ollama', baseUrl: model.url, models: ['stub'] }])
-  } finally {
-    model.close()
-  }
 })

@@ -1,6 +1,7 @@
 import type { App } from '../app.ts'
 import { MATERIAL_CHANGE, scheduleReceipt } from '../services/routine-receipt.ts'
 import type { Db } from '../db.ts'
+import { ERASE } from '../services/erase.ts'
 import { bus } from '../bus.ts'
 import { z } from 'zod'
 import { id, now, parseJson, UserError } from '../util.ts'
@@ -100,7 +101,7 @@ export interface Action {
   /** The native step only types ordinary text. No Return, shortcuts or submission. */
   macDraft?: true
   /** Observed macOS accessibility targets pressed by this action (server-observed via macctl describe). */
-  macTargets?: Array<{ label: string; names?: string[]; role?: string; subrole?: string; webContent?: boolean; actions?: string[]; action: string; stepIndex?: number }>
+  macTargets?: Array<{ label: string; names?: string[]; role?: string; subrole?: string; webContent?: boolean; actions?: string[]; mark?: string; action: string; stepIndex?: number }>
 }
 
 /** Whatever pays, charges, refunds or moves money: the one thing automatic mode always asks about. */
@@ -357,34 +358,6 @@ export class Policy {
   constructor(db: Db, host: App['host'] = 'app') {
     this.db = db
     this.host = host
-    this.dropDuplicatesOnce()
-  }
-
-  /**
-   * One-time cleanup: exact copies of a rule (same agent, kind, tool, conditions, effect, note and expiry — what
-   * pressing «Siempre» twice used to leave) collapse into the most used one. Behavior-preserving: a copy decides
-   * exactly what the rule it copies does. Nothing that differs in any of those is touched.
-   */
-  private dropDuplicatesOnce() {
-    if (this.db.setting('upgrade.rules.dedupe.v1', false)) return
-    const seen = new Map<string, Rule>()
-    const drop: { copy: Rule; kept: Rule }[] = []
-    const all = this.rules().sort((a, b) => b.uses - a.uses || a.createdAt.localeCompare(b.createdAt))
-    for (const r of all) {
-      const key = `${ruleKey(r)}|${r.note}`
-      const kept = seen.get(key)
-      if (kept) drop.push({ copy: r, kept })
-      else seen.set(key, r)
-    }
-    this.db.tx(() => {
-      for (const { copy, kept } of drop) {
-        // One rule, one count and one budget: what was paid under the copy counts against the rule that stays.
-        this.db.run('UPDATE ledger SET rule_id = ? WHERE rule_id = ?', kept.id, copy.id)
-        this.db.run('UPDATE rules SET uses = uses + ? WHERE id = ?', copy.uses, kept.id)
-        this.db.run('DELETE FROM rules WHERE id = ?', copy.id)
-      }
-      this.db.setSetting('upgrade.rules.dedupe.v1', true)
-    })
   }
 
   rules(): Rule[] {
@@ -459,20 +432,18 @@ export class Policy {
     return r.effect !== 'allow' && !(r.expiresAt && r.expiresAt < now())
   }
 
-  /** A rule was deleted on purpose (app.ts: the copies of faro.db, which still hold it, are replaced). */
-  afterDelete?: () => void
+  /** A rule was deleted on purpose: it leaves the copies of faro.db too (app.ts). */
+  afterDelete?: (id: string) => void
 
   deleteRule(ruleId: string) {
     this.db.tx(() => {
-      // Filled cards may already have charged: retain their reservations in history.
-      this.db.run("UPDATE ledger SET status = CASE WHEN status = 'filled' THEN 'submitted' ELSE 'void' END WHERE rule_id = ? AND status IN ('authorized', 'filled')", ruleId)
-      this.db.run('DELETE FROM rules WHERE id = ?', ruleId)
+      ERASE.rules(this.db, ruleId)
       this.db.setSetting('policy.revision', this.revision() + 1)
     })
     bus.publish({ type: 'rule.updated' })
     bus.publish({ type: 'ledger.updated' })
     try {
-      this.afterDelete?.()
+      this.afterDelete?.(ruleId)
     } catch {}
   }
 

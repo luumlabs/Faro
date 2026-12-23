@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { cameraJpegOfSize } from './fixtures/camera-jpeg.ts'
+import { quickRetries } from './support/wait.ts'
 import { textBesideKeys, maskProviderKeys } from '../../shared/provider-key.ts'
 import { linkLabels, jsonObjectIn } from '../src/util.ts'
 import { anthropic } from '../src/providers/anthropic.ts'
@@ -217,6 +218,7 @@ test('C091: a 4.4 MB photo is resized before base64; the unchanged boundary itse
 
 
 test('C025: the Responses adapter marks an offline API-key request as never connected after its retries', async t => {
+  quickRetries(t)
   let calls = 0
   t.mock.method(globalThis, 'fetch', async () => { calls++; throw new TypeError('fetch failed', { cause: Object.assign(new Error(), { code: 'ENOTFOUND' }) }) })
   await assert.rejects(collect(chatgpt.chat(req(), { ...cfg, baseUrl: 'https://api.openai.com/v1', extra: { faroApiKey: true } })), (e: any) => e.code === 'no_connection' && !e.friendly)

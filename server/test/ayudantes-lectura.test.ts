@@ -100,7 +100,6 @@ test('stop in an incognito chat cancels the running local reader and its queued 
   for (let i=0; i<50 && app.runtime.isRunning(chat.id); i++) await delay(5)
   assert.equal(count, 1)
   assert(!app.runtime.isRunning(chat.id))
-  assert.equal(app.db.get<{n:number}>('SELECT count(*) AS n FROM agent_tasks')!.n, 0)
   assert(!app.conversations.messages(chat.id).some(m => m.role === 'tool' && m.content.includes('Nota:')))
 })
 

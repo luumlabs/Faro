@@ -275,6 +275,12 @@ export function netDue(db: Db, at: Date): boolean {
   return at.getTime() >= lastAt(r.quiet.end, at).getTime() + NET_MINUTES * 60_000
 }
 
+/** She is up: her quiet hours are over and she has been about since. */
+export function isUp(db: Db, at: Date): boolean {
+  const { quiet } = rhythm(db, at)
+  return !isQuiet(quiet, at) && wakeDay(quiet, at) === lastWakeDay(db)
+}
+
 export function markWoke(db: Db, at: Date) {
   db.setSetting('rhythm.lastWakeDay', wakeDay(rhythm(db, at).quiet, at))
   db.setSetting('rhythm.lastWakeAt', at.toISOString())
@@ -292,51 +298,22 @@ export function vigiaConfig(db: Db): VigiaConfig {
   return { enabled: db.setting<boolean>('vigia.enabled', true) !== false, everyHours: Number.isFinite(hours) ? Math.min(12, Math.max(1, hours)) : 3 }
 }
 
-// A successful review advances lastRunAt to when it *started*. Keep the first hint to avoid
-// postponing a burst and the latest to catch changes that arrived while the review was running.
-// Two timestamps per source, no content. Skipped and failed passes retain their original deadline.
-type HintWindow = { first: number; latest: number }
-const changes = new WeakMap<Db, Partial<Record<'calendar' | 'mail', HintWindow>>>()
-function unseen(hints: HintWindow | undefined, last: number): number | undefined {
-  if (!hints || hints.latest <= last) return
-  return hints.first > last ? hints.first : hints.latest
-}
-
-function hint(db: Db, source: 'calendar' | 'mail', at: Date) {
-  if (db.setting<string>('proactivity', 'auto') !== 'auto' || !vigiaConfig(db).enabled) return
-  const last = Date.parse(db.setting<string>('vigia.lastRunAt', ''))
-  const stamp = at.getTime()
-  if (!(stamp > last)) return
-  const pending = changes.get(db) ?? {}
-  const previous = pending[source]
-  pending[source] = {
-    first: Math.min(stamp, unseen(previous, last) ?? stamp),
-    latest: Math.max(stamp, previous?.latest ?? stamp),
-  }
-  changes.set(db, pending)
-}
-
-export const calendarHint = (db: Db, at = new Date()) => hint(db, 'calendar', at)
-export const mailHint = (db: Db, at = new Date()) => hint(db, 'mail', at)
-
+/**
+ * When the vigía reviews again: so many hours after it last did, whether that took a full pass (or the brief:
+ * `vigia.lastRunAt`) or less (`vigia.lastAttemptAt`: a glance was enough, or its pass was cut short); not before
+ * `vigia.retryAt` when its model failed. A date written while the clock was ahead counts for nothing: the reviews
+ * would wait for that day to come.
+ */
 export function reviewSchedule(db: Db, at: Date, cfg = vigiaConfig(db)) {
-  const last = Date.parse(db.setting<string>('vigia.lastRunAt', ''))
-  const first = Date.parse(db.setting<string>('vigia.firstDueAt', ''))
-  const retry = Date.parse(db.setting<string>('vigia.retryAt', ''))
-  const regular = Number.isFinite(last) ? last + cfg.everyHours * 3_600_000 : Number.isFinite(first) ? first : null
-  const pending = changes.get(db)
-  let due = regular
-  let source: 'mail' | 'calendar' | undefined
-  if (pending && due !== null && cfg.enabled && db.setting<string>('proactivity', 'auto') === 'auto') {
-    for (const key of ['mail', 'calendar'] as const) {
-      const signal = unseen(pending[key], last)
-      if (signal === undefined || signal > at.getTime()) continue
-      const when = Math.max(last + (key === 'mail' ? 15 : 45) * 60_000, signal + 60_000)
-      if (when < due) { due = when; source = key }
-    }
+  const every = cfg.everyHours * 3_600_000
+  const stored = (key: string, ahead = 0) => {
+    const t = Date.parse(db.setting<string>(key, ''))
+    return t <= at.getTime() + ahead ? t : 0
   }
-  const retryAt = Number.isFinite(retry) && (!Number.isFinite(last) || retry > last) ? retry : 0
-  return { due, retryAt, earlier: !!source, source, last: Number.isFinite(last) ? new Date(last).toISOString() : null }
+  const lastPass = stored('vigia.lastRunAt')
+  const last = Math.max(lastPass, stored('vigia.lastAttemptAt'))
+  const retryAt = stored('vigia.retryAt', every)
+  return { due: last ? last + every : stored('vigia.firstDueAt', every) || null, retryAt: retryAt > last ? retryAt : 0, last, lastPass }
 }
 
 // ── API: GET /api/rhythm ─────────────────────────────────────────────────────────────────────────────────
@@ -344,15 +321,15 @@ export function reviewSchedule(db: Db, at: Date, cfg = vigiaConfig(db)) {
 /**
  * What Faro did by itself today, without content: «Miré 5 veces hoy, te escribí 1». Every turn that was not hers
  * is in the ledger (agents/runtime.ts unattended), and all of them are in the cost; a time it looked is one that
- * began something: not the turns that went on with it (`more`) nor the work it handed another agent (`task`). One
- * cut by a quit or a crash is `abandoned`: it did happen and its cost, if any, is counted, but it is never one
- * still in progress (docs/proactividad-v3.md §3).
+ * began something: not the turns that went on with it (`more`), the work it handed another agent (`task`), nor the
+ * glance that says whether a pass is worth it (`glance`). One cut by a quit or a crash is `abandoned`: it did happen
+ * and its cost, if any, is counted, but it is never one still in progress (docs/proactividad-v3.md §3).
  */
 export function passesToday(db: Db, at = new Date()) {
   const start = new Date(at)
   start.setHours(0, 0, 0, 0)
   const r = db.get<{ runs: number; notified: number; asked: number; cost: number | null; refused: number }>(
-    "SELECT SUM(CASE WHEN status != 'abandoned' AND kind NOT IN ('more', 'task') THEN 1 ELSE 0 END) AS runs, COALESCE(SUM(notified), 0) AS notified, COALESCE(SUM(asked), 0) AS asked, SUM(cost_usd) AS cost, COALESCE(SUM(refused), 0) AS refused FROM background_runs WHERE started_at >= ? AND status != 'skipped'",
+    "SELECT SUM(CASE WHEN status != 'abandoned' AND kind NOT IN ('more', 'task', 'glance') THEN 1 ELSE 0 END) AS runs, COALESCE(SUM(notified), 0) AS notified, COALESCE(SUM(asked), 0) AS asked, SUM(cost_usd) AS cost, COALESCE(SUM(refused), 0) AS refused FROM background_runs WHERE started_at >= ? AND status != 'skipped'",
     start.toISOString(),
   )
   const cap = Number(db.setting<number>('proactivity.dailyUsd', ALONE_DAILY_USD))
@@ -362,7 +339,7 @@ export function passesToday(db: Db, at = new Date()) {
 export function rhythmView(db: Db, at = new Date()) {
   const r = rhythm(db, at)
   const vigia = vigiaConfig(db)
-  const { due, retryAt, last: lastRun, earlier } = reviewSchedule(db, at, vigia)
+  const { due, retryAt, last } = reviewSchedule(db, at, vigia)
   const wokeAt = db.setting<string | null>('rhythm.lastWakeAt', null)
   const woke = wakeDay(r.quiet, at) === lastWakeDay(db)
   const quietNow = isQuiet(r.quiet, at)
@@ -381,6 +358,6 @@ export function rhythmView(db: Db, at = new Date()) {
     wokeToday: woke ? wokeAt : null,
     lastPresenceAt: lastPresence(db, new Date(at.getTime() + 1))?.toISOString() ?? null,
     proposal: rhythmProposal(db, at),
-    vigia: { ...vigia, lastRunAt: lastRun, earlier, retryAt: retryAt ? new Date(retryAt).toISOString() : null, nextAt: nextAtIso, conversationId: (main && conversations[main.id]) ?? null, background: Object.values(conversations), today: passesToday(db, at) },
+    vigia: { ...vigia, lastRunAt: last ? new Date(last).toISOString() : null, retryAt: retryAt ? new Date(retryAt).toISOString() : null, nextAt: nextAtIso, conversationId: (main && conversations[main.id]) ?? null, background: Object.values(conversations), today: passesToday(db, at) },
   }
 }

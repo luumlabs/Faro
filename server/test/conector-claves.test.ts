@@ -59,8 +59,8 @@ for line in sys.stdin:
 `
 
 function row(db: Db, secrets: ReturnType<typeof memorySecrets>, id: string, catalogId: string | null, command: string, args: string[], env: Record<string, string>) {
-  db.insert('mcp_servers', { id, name: id, transport: 'stdio', command, args: JSON.stringify(args), env_keys: JSON.stringify(Object.keys(env)), url: null, enabled: 1, catalog_id: catalogId, created_at: new Date().toISOString() })
-  secrets.map.set(`mcp:${id}`, JSON.stringify({ env, headers: {} }))
+  db.insert('mcp_servers', { id, name: id, transport: 'stdio', command, args: '[]', env_keys: JSON.stringify(Object.keys(env)), url: null, enabled: 1, catalog_id: catalogId, created_at: new Date().toISOString() })
+  secrets.map.set(`mcp:${id}`, JSON.stringify({ env, headers: {}, args }))
 }
 
 /** A registry of its own with the one package a gallery connector installs, so the install runs as it does with nothing to download. */

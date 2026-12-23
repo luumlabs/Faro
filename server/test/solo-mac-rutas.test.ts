@@ -32,7 +32,6 @@ const MAC_ONLY = [
   'POST /api/companion/speech',
   'POST /api/voice/local/live',
   'POST /api/providers/chatgpt/connect',
-  'GET /api/onboarding/local',
   'POST /api/onboarding/first-look',
   'DELETE /api/plugins/:slug',
   'POST /api/plugins/:slug/restore',

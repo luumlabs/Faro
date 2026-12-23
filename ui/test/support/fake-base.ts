@@ -102,7 +102,6 @@ export class Base {
       taskProgress: {},
       runningAgents: Object.fromEntries([...this.running].map(([c, r]) => [c, r.agentId])),
       runStarts: Object.fromEntries([...this.running].map(([c, r]) => [c, r.startedAt])),
-      unread: 0,
       browser: { connected: false, control: {} },
       computer: { held: null },
       handoffs: [],

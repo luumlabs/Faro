@@ -35,11 +35,16 @@ public enum ErrorCode {
     public static let appNotFound = "app_not_found"
     public static let appNotResponding = "app_not_responding"
     public static let refNotFound = "ref_not_found"
-    public static let refMismatch = "ref_mismatch"
     public static let actionFailed = "action_failed"
     public static let actionUnsupported = "action_unsupported"
     public static let denied = "denied"
     public static let noWindow = "no_window"
+    /// The element says something else than when it was read (`info`: what it says now).
+    public static let refChanged = "ref_changed"
+    /// The window x/y were captured from is not as it was pictured.
+    public static let pictureStale = "picture_stale"
+    /// Another window of the same app is in front of the one the step is meant for, at the point it would click.
+    public static let windowCovered = "window_covered"
     public static let menuNotFound = "menu_not_found"
     public static let menuItemDisabled = "menu_item_disabled"
     public static let launchFailed = "launch_failed"
@@ -49,7 +54,7 @@ public enum ErrorCode {
     public static let captureRaced = "capture_raced"
     public static let cuaUnavailable = "cua_unavailable"
     public static let timeout = "timeout"
-    /// The person pressed Esc (or the server stopped the run): the session refuses further actions.
+    /// The person stopped it, by Esc twice or «Parar» (or the server stopped the run): the session refuses further actions.
     public static let cancelled = "cancelled"
     /// The person holds the Mac («Tomar el control»).
     public static let personControl = "person_control"

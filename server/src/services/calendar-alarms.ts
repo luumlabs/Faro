@@ -1,8 +1,8 @@
 import type { App } from '../app.ts'
-import { parseJson } from '../util.ts'
+import { hourWords, momentWords, parseJson } from '../util.ts'
 import { deliverNotice } from './attention.ts'
 import { lockScreenText } from './basics.ts'
-import { language, say } from '../i18n/index.ts'
+import { say } from '../i18n/index.ts'
 import { calendarCivilTime, calendarDraftBounds, recordEvents } from '../../../shared/calendar-model.ts'
 import { rhythm } from './rhythm.ts'
 import type { CalendarRecord } from '../../../shared/calendar.ts'
@@ -17,21 +17,25 @@ export interface CalendarAlarm {
   key: string
   /** All-day delivery follows the date and reminder offset, even if her typical waking hour changes. */
   dayKey?: string
-  /** Receipt used by the previous build, while this record still has the same version. */
-  legacyKey: string
   /** When it rings (ms). */
   at: number
   /** When the event starts (ms). */
   start: number
+  allDay: boolean
   /** Last instant at which a late alarm is useful (all-day events keep their civil day). */
   expires: number
   title: string
-  body: string
   tainted: boolean
 }
 
 const MAX_AHEAD_MS = 10080 * 60_000
-const hour = (ms: number) => new Date(ms).toLocaleTimeString(language().locale, { hour: '2-digit', minute: '2-digit' })
+
+/** What an alarm says when it rings at `at`: its hour, with its day when it is another one, and the truth when it is late. */
+export function alarmBody({ start, allDay }: Pick<CalendarAlarm, 'start' | 'allDay'>, at: number): string {
+  if (allDay) return say('calendar.alarmAllDay', { day: momentWords(start, at, true) })
+  const when = new Date(start).toDateString() === new Date(at).toDateString() ? hourWords(start) : momentWords(start, at)
+  return say(start > at ? 'calendar.alarmStarts' : 'calendar.alarmStarted', { when })
+}
 
 /**
  * Records that may carry an alarm of their own, without parsing the thousands of imported events that carry none or
@@ -66,7 +70,7 @@ export function calendarAlarms(app: App, from: number, until: number): CalendarA
   for (const record of alarmed(app, civilFrom, civilUntil)) {
     const minutes = record.draft.reminderMinutes as number
     for (const e of recordEvents(record, new Date(civilFrom).toISOString(), new Date(civilUntil).toISOString())) {
-      const start = e.allDay ? calendarDraftBounds({ ...record.draft, start: e.start, end: e.end }).start : Date.parse(e.start)
+      const { start, end } = e.allDay ? calendarDraftBounds({ ...record.draft, start: e.start, end: e.end }) : { start: Date.parse(e.start), end: Date.parse(e.end) }
       if (!Number.isFinite(start)) continue
       const anchor = e.allDay ? calendarCivilTime(e.start, wake, record.draft.timeZone) : start
       const at = anchor - minutes * 60_000
@@ -75,12 +79,12 @@ export function calendarAlarms(app: App, from: number, until: number): CalendarA
       out.push({
         key: `calendar:${record.id}:${e.occurrence}:${at}`,
         ...(e.allDay ? { dayKey: `calendar:${record.id}:${e.occurrence}:day:${start}:${minutes}` } : {}),
-        legacyKey: `calendar:${record.id}:${e.occurrence}:${record.version}`,
         at,
         start,
-        expires: e.allDay ? calendarDraftBounds({ ...record.draft, start: e.start, end: e.end }).end : start + 5 * 60_000,
+        allDay: e.allDay,
+        // She can still get to one that began a moment ago.
+        expires: e.allDay ? end : Math.max(start + 5 * 60_000, Math.min(end, start + 30 * 60_000)),
         title: lockScreenText(e.title || say('calendar.untitled'), 80, { sites: !record.source }),
-        body: e.allDay ? say('calendar.alarmAllDay') : say('calendar.alarmStarts', { hour: hour(start) }),
         tainted: !!record.source,
       })
     }
@@ -88,16 +92,15 @@ export function calendarAlarms(app: App, from: number, until: number): CalendarA
   return out.sort((a, b) => a.at - b.at)
 }
 
-// Keep the phone's stand-in bound to the real instant, including on upgrades from prior alarm keys.
+/** Told under its day (all day) or under its instant, which is the name the phone's stand-in has. */
 export function alarmDelivered(app: App, alarm: CalendarAlarm): boolean {
-  return !!((alarm.dayKey && app.notifications.sent(alarm.dayKey)) ||
-    app.notifications.sent(alarm.key) || app.notifications.sent(alarm.legacyKey))
+  return !!((alarm.dayKey && app.notifications.sent(alarm.dayKey)) || app.notifications.sent(alarm.key))
 }
 
 const LOOKED = new WeakMap<App, number>()
 
 /**
- * The beat: what rang its time and whose event has not started yet is told once (the receipt is its key, so a restart
+ * The beat: what rang its time and whose event has not begun long ago is told once (the receipt is its key, so a restart
  * or a second beat repeats nothing). It rings free, as a reminder she asked for: the hour was hers.
  */
 export function fireCalendarAlarms(app: App, at = Date.now()): number {
@@ -108,7 +111,7 @@ export function fireCalendarAlarms(app: App, at = Date.now()): number {
   for (const a of calendarAlarms(app, at - 48 * 3_600_000, at)) {
     // Not for an event that began a while ago, nor one already told.
     if (a.expires <= at || alarmDelivered(app, a)) continue
-    deliverNotice(app, { agentId: null, conversationId: null, title: a.title, body: a.body, nivel: 'ahora', porQueAhora: say('calendar.alarmWhy'), origin: 'chat', hers: true, tainted: a.tainted, deterministic: true, at: new Date(at), until: new Date(a.expires).toISOString(), fact: a.dayKey ?? a.key, standIn: a.key })
+    deliverNotice(app, { agentId: null, conversationId: null, title: a.title, body: alarmBody(a, at), nivel: 'ahora', porQueAhora: say('calendar.alarmWhy'), origin: 'chat', hers: true, tainted: a.tainted, deterministic: true, at: new Date(at), until: new Date(a.expires).toISOString(), fact: a.dayKey ?? a.key, standIn: a.key })
     sent++
   }
   return sent

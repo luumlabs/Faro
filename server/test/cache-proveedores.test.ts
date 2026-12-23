@@ -571,7 +571,7 @@ test('curator replay: measure reusable wire blocks for a corrected skill and inv
   } finally { app.skills.stop(); await app.skills.idle(); app.db.close() }
 })
 
-test('reported cache reads reach SQLite and per-model, per-purpose history as absent, zero or a positive count', async t => {
+test('reported cache reads reach SQLite as absent, zero or a positive count', async t => {
   const { app } = setup()
   t.after(() => {
     Object.keys(reports).forEach(k => delete reports[k])
@@ -605,22 +605,6 @@ test('reported cache reads reach SQLite and per-model, per-purpose history as ab
     }
     delete reports[provider]
   }
-  const report = budget.history().promptCache!
-  assert.equal(report.length, 5)
-  for (const row of report) assert.deepEqual(row, { provider: row.provider, model: 'fixture', purpose: 'chat', callsWithInput: 3,
-    totalInputTokens: 1000, measuredCalls: 2, measuredInputTokens: 300, cachedInputTokens: 45, hitRate: 0.15 })
-  // Legacy exports preserve the original numeric value only. A zero cannot establish whether the counter existed.
-  const legacy = (purpose: string, cached: number) => {
-    const ticket = budget.reserve({ provider: 'deepseek', providerLabel: 'test', model: 'fixture', purpose, price: undefined, estimateUsd: 0 })
-    app.db.run("UPDATE model_spend SET state='settled', input=100, cached=? WHERE id=?", cached, ticket.id)
-  }
-  legacy('memory', 0)
-  legacy('skills', 20)
-  const rows = budget.history().promptCache!
-  const absent = rows.find(r => r.purpose === 'memory')!
-  assert.deepEqual([absent.measuredCalls, absent.measuredInputTokens, absent.hitRate], [0, 0, null])
-  const positive = rows.find(r => r.purpose === 'skills')!
-  assert.deepEqual([positive.measuredCalls, positive.cachedInputTokens, positive.hitRate], [1, 20, 0.2])
 })
 
 test('split streaming usage preserves input, cache, output and cost and applies the latest explicit correction', async t => {

@@ -7,16 +7,17 @@ import { columnKind, sortOrder, tsv, type ColumnKind, type SortDir } from '../..
 import type { Chart } from '../../components/chat/visual/types.ts'
 import { copyText } from '../../components/take.ts'
 import { t } from '../../i18n/index.ts'
+import { usePlotEnv } from './context.ts'
 
 /*
- * The numbers of a chart, as a table (diseno-visuales.md §1.10): what a screen reader reads instead of the picture,
- * and what she opens with the drawing of the ledger. A heading orders its column when touched (none → going up →
+ * The numbers of a chart, as a table: what a screen reader reads instead of the picture, and what she opens with the
+ * drawing of the ledger. A heading orders its column when touched (none → going up →
  * going down → none) and says how with `aria-sort`; the total row of a table stays at the bottom; the drawing of the
  * two sheets copies it as tab-separated text, its numbers raw, for a spreadsheet.
  *
  * Closed, a chart's numbers stay in the page, out of sight (`.sr`), so a screen reader always has them and the
- * ledger always points at something; nothing in them can then be reached with Tab. Only while they are few
- * (critica.md §5.8): a long conversation with many charts must not carry tens of thousands of hidden cells.
+ * ledger always points at something; nothing in them can then be reached with Tab. Only while they are few: a long
+ * conversation with many charts must not carry tens of thousands of hidden cells.
  */
 
 /** A table with more cells than this is in the page only while it is open. */
@@ -30,6 +31,8 @@ const SORTS: (SortDir | undefined)[] = [undefined, 'ascending', 'descending']
 export function Numbers({ chart, table, locale, id, open }: { chart: Chart; table: DataTable; locale: string; id?: string; open: boolean }) {
   const [sort, setSort] = useState<{ col: number; dir: SortDir }>()
   const [copied, setCopied] = useState(false)
+  // A slide is to be read: its table has nothing around it to press.
+  const onSlide = usePlotEnv().where === 'deck'
   const done = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(done.current), [])
   // A table's total row is its last one, and it never moves.
@@ -103,7 +106,7 @@ export function Numbers({ chart, table, locale, id, open }: { chart: Chart; tabl
           </tbody>
         </table>
       </div>
-      {open && (
+      {open && !onSlide && (
         <button type="button" className="pl-copy" aria-label={copyName} title={copyName} onClick={copy}>
           <AnswerArt act={copied ? 'copied' : 'copy'} />
         </button>

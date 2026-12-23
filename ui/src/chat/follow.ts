@@ -20,6 +20,8 @@ import { rowsInSight } from './place.ts'
  *    comes down; it never stays up over a blank. The rule is turn.ts `keepsPlace`.
  *  - Staying. A moment she went to (api/moment.ts), or the row she is reading as the messages before it come in, keeps
  *    its place on screen whatever comes in around it or takes its size, until she moves the page herself.
+ *  - What stands over the thread (chat/Elsewhere.tsx: another conversation at work) comes and goes by itself, and the
+ *    thread begins lower or higher with it. What she is reading stays where it is; one too short to scroll glides.
  */
 
 export interface Follow {
@@ -43,6 +45,8 @@ export const FollowContext = createContext<Follow | null>(null)
 const REST_MS = 120
 /** Less than this left under the view is the end. */
 const NEAR_END = 80
+/** How long what cannot stay in its place takes to go to the new one (tokens.css `--fluid`). */
+const GLIDE_MS = 280
 /** The phone and the tablet: a page there glides on after the finger leaves it. */
 const touch = platform === 'mobile'
 
@@ -81,10 +85,13 @@ export function useFollowEnd({
   const far = useRef(past)
   far.current = past
   const pinned = useRef<(() => number | undefined) | null>(null)
+  /** Where on screen the thread begins, as last seen in this conversation. */
+  const began = useRef<number | undefined>(undefined)
   /** Her finger is on the page, and when it last moved: WebKit loses the glide, or the place, of a page moved meanwhile. */
   const finger = useRef(false)
   const moved = useRef(0)
   const [atEnd, setAtEnd] = useState(true)
+  const moving = useCallback(() => touch && (finger.current || performance.now() - moved.current < REST_MS), [])
 
   const closing = useRef(0)
   const settle = useCallback(() => {
@@ -102,6 +109,23 @@ export function useFollowEnd({
       end.style.transition = slowly ? '' : 'none'
       end.style.height = `${Math.max(0, height)}px`
     }
+    // What stands over the thread came or went: the page moves by its height, and what it cannot make up for glides.
+    const edge = el.getBoundingClientRect().top
+    const pushed = moving() ? 0 : Math.round(edge - (began.current ?? edge))
+    began.current = edge
+    // At the end the browser may have moved it already: a page that is taller has less to scroll.
+    const from = stick.current ? lastTop.current : el.scrollTop
+    const glide = () => {
+      const left = pushed && pushed - (lastTop.current - from)
+      if (Math.abs(left) < 1 || still()) return
+      rows.animate({ translate: [`0 ${-left}px`, '0 0'] }, { duration: GLIDE_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', composite: 'add' })
+    }
+    if (pushed && !stick.current) {
+      const off = pinned.current
+      if (off) pinned.current = () => { const by = off(); return by === undefined ? undefined : by + pushed }
+      else el.scrollTop += pushed
+      lastTop.current = el.scrollTop
+    }
     if (pinned.current) {
       const off = pinned.current()
       if (off) el.scrollTop += off
@@ -113,7 +137,7 @@ export function useFollowEnd({
       floor.current = natural
       setTail(0, false)
       setAtEnd(!far.current && el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END)
-      return
+      return glide()
     }
     const now = performance.now()
     const next = keepsPlace({ floor: floor.current, natural, working: holding.current, loose: now < loose.current })
@@ -130,13 +154,15 @@ export function useFollowEnd({
     }
     el.scrollTop = el.scrollHeight
     lastTop.current = el.scrollTop
-  }, [scroller, content, tail])
+    glide()
+  }, [scroller, content, tail, moving])
   useEffect(() => () => cancelAnimationFrame(closing.current), [])
 
   // Another conversation: at its end, with no floor left from the one before.
   useLayoutEffect(() => {
     stick.current = true
     pinned.current = null
+    began.current = undefined
     floor.current = 0
     setAtEnd(true)
     settle()
@@ -209,10 +235,11 @@ export function useFollowEnd({
       stay: (off) => {
         stick.current = false
         pinned.current = off
+        began.current = undefined
         settle()
       },
       keep: async () => {
-        while (touch && (finger.current || performance.now() - moved.current < REST_MS)) await new Promise((again) => setTimeout(again, REST_MS / 2))
+        while (moving()) await new Promise((again) => setTimeout(again, REST_MS / 2))
         const el = scroller.current
         if (!el || stick.current || pinned.current) return
         const top = () => el.getBoundingClientRect().top
@@ -225,7 +252,7 @@ export function useFollowEnd({
         }
       },
     }),
-    [scroller, settle],
+    [scroller, settle, moving],
   )
   return { atEnd, follow, onScroll, herInput }
 }

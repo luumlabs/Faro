@@ -21,6 +21,6 @@ export default {
   nameTePasaElControlDeLaMac: '{name} is paused: your turn on the Mac',
   escribirLaContrasenaDelCofre: 'Type the password for “{label}” (from the Vault) in {app}',
   seBloqueoLaPantalla: 'The screen locked: I stopped using the Mac',
-  parasteElControl: 'You stopped my control of the Mac (Esc)',
+  parasteElControl: 'You stopped my control of the Mac',
   ponerElCodigoEn: 'Put the verification code you get into {place}',
 }

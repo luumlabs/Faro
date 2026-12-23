@@ -12,9 +12,9 @@ public enum PasteGuard {
     /// Her clipboard comes back only while it still holds what Faro wrote: a copy she made meanwhile is hers and stays.
     public static func mayRestore(changeCount now: Int, ours: Int) -> Bool { now == ours }
 
-    /// An app's answer to a menu item pressed through accessibility (AXError raw values). One that answers late
-    /// (cannot complete: the paste or the shortcut is still running when the 1.5 s run out) has acted, as in Act.click;
-    /// sending the same keys again would do it twice.
+    /// An app's answer to a menu item pressed through accessibility (AXError raw values). One that answers late (cannot
+    /// complete: the paste or the shortcut is still running) has acted, as in AXH.perform; sending the same keys again
+    /// would do it twice.
     public static func menuDelivered(_ axError: Int32) -> Bool { axError == 0 || axError == -25204 }
 
     /// How long Faro's text stays on the clipboard after Paste was pressed. While the field's text can be read: until it

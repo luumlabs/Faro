@@ -12,13 +12,17 @@
 
 export type TotalCell = string | number | boolean | null
 
-/** What a column says of itself: only its format matters here. */
+/** What a column says of itself: its heading and its format. */
 export interface TotalColumn {
+  label?: string
   format?: string
 }
 
 /** The words that head a row of totals, in Spanish and in English. */
 const SAYS_TOTAL = /^\s*(?:total(?:es)?|suma|sum|subtotal|en total|grand total|total general)\b/i
+
+/** Headings whose numbers are marks, averages, ages or places, in Spanish and in English: added up they say nothing. */
+const NO_SUM = /%|(?<![\p{L}])(?:notas?|valoraci[oó]n(?:es)?|ratings?|medi[ao]s?|promedios?|averages?|avg|mean|ratios?|tasas?|temperaturas?|temp|edad(?:es)?|ages?|años?|years?|puestos?|posici[oó]n|rank(?:ing)?)(?![\p{L}])/iu
 
 /** The word the made row is headed with: the same in Spanish and in English (the chat passes its own catalog's). */
 export const TOTAL_WORD = 'Total'
@@ -57,13 +61,16 @@ export function endsInTotal(columns: readonly TotalColumn[], rows: readonly (rea
 
 /**
  * `rows` with their row of totals: as they are when the last one already is one; otherwise with a row more, headed
- * «Total» in its first column of words, with the sum of each column that adds up and nothing in the rest.
+ * «Total» in its first column of words, with the sum of each column that adds up and nothing in the rest. A column of
+ * marks or averages is added only when there is nothing else the total could have been asked for.
  */
 export function withTotal<C extends TotalCell>(columns: readonly TotalColumn[], rows: readonly (readonly C[])[], word = TOTAL_WORD): (C | string | number | null)[][] {
   const out = rows.map((r) => [...r])
   if (!rows.length || endsInTotal(columns, rows)) return out
-  const adds = columns.map((_, j) => addsUp(columns, rows, j))
-  if (!adds.some(Boolean)) return out
+  const numbers = columns.map((_, j) => addsUp(columns, rows, j))
+  if (!numbers.some(Boolean)) return out
+  const amounts = numbers.map((a, j) => a && !NO_SUM.test(columns[j]?.label ?? ''))
+  const adds = amounts.some(Boolean) ? amounts : numbers
   // The words go in the first column that is not a sum (a table of numbers alone has no name for its row).
   const named = adds.findIndex((a) => !a)
   const total = columns.map((_, j): C | string | number | null => {

@@ -97,44 +97,6 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(StateText.line(n).contains("solo la persona"))
     }
 
-    func testDiffByStableIds() {
-        let old = [StateLine(id: "1", depth: 0, text: "[1] Window"), StateLine(id: "2", depth: 1, text: "[2] StaticText \"Cargando…\""),
-                   StateLine(id: "3", depth: 1, text: "[3] TextField value=\"a\"")]
-        let new = [StateLine(id: "1", depth: 0, text: "[1] Window"), StateLine(id: "3", depth: 1, text: "[3] TextField value=\"ab\""),
-                   StateLine(id: "4", depth: 1, text: "[4] Button \"Enviar\" (Press)")]
-        let d = StateDiff.compute(old: old, new: new)
-        XCTAssertEqual(d.added.map(\.id), ["4"])
-        XCTAssertEqual(d.changed.map(\.id), ["3"])
-        XCTAssertEqual(d.removed.map(\.id), ["2"])
-        XCTAssertEqual(d.render(), "+ [4] Button \"Enviar\" (Press)\n~ [3] TextField value=\"ab\"\n- [2] StaticText \"Cargando…\"")
-        XCTAssertTrue(StateDiff.compute(old: new, new: new).isEmpty)
-        XCTAssertTrue(d.worthIt(fullCount: 20))
-        XCTAssertFalse(d.worthIt(fullCount: 4))
-    }
-
-    func testDiffDoesNotCallReorderedOrRegroupedControlsUnchanged() {
-        func line(_ id: String, _ depth: Int) -> StateLine {
-            StateLine(id: id, depth: depth, text: "[\(id)]")
-        }
-        let root = line("window", 0), group = line("group", 1)
-        let a = line("A", 2), b = line("B", 2)
-        let old = [root, group, a, b]
-        for new in [
-            [root, group, b, a],                // reorder
-            [root, group, a, line("B", 1)],     // change depth
-            [root, line("other", 1), a, b],     // replace parent at the same depth
-            [root, group, a, b, b],             // ambiguous occurrence
-        ] {
-            let diff = StateDiff.compute(old: old, new: new)
-            XCTAssertFalse(diff.isEmpty)
-            XCTAssertFalse(diff.worthIt(fullCount: 100))
-        }
-        // Inserting a sibling shifts offsets without moving surviving controls.
-        let inserted = StateDiff.compute(old: old, new: [root, group, line("new", 2), a, b])
-        XCTAssertEqual(inserted.added.map(\.id), ["new"])
-        XCTAssertTrue(inserted.worthIt(fullCount: 5))
-    }
-
     func testTextFindUsesUTF16AndDisambiguates() {
         let s = "hola 👋 hola mundo hola"
         XCTAssertEqual(TextFind.range(of: "hola", in: s)?.location, 0)

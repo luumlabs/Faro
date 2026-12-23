@@ -54,25 +54,6 @@
 @media (max-width: 720px) {
   .wash[data-gust] .wash-travel { animation: none; }
 }
-/* The two places share this sky. Its existing layers slide between two resting positions, so
-   a second switch reverses the transition from the position already on the screen. */
-.app > .app-sky[data-gust] .wash-travel { animation: none; }
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-away]):not([data-still]) .app-sky .wash-travel {
-    transition: transform var(--sky-time) cubic-bezier(.25, .65, .25, 1);
-  }
-  .app-sky .wash-travel-0 {
-    --sky-shift: clamp(-14px, -1.1vw, -5px);
-    --sky-time: 450ms;
-  }
-  .app-sky .wash-travel-1 {
-    --sky-shift: clamp(-26px, -2.3vw, -10px);
-    --sky-time: 540ms;
-  }
-  .app[data-place='faro'] > .app-sky .wash-travel {
-    transform: translate3d(var(--sky-shift), 0, 0);
-  }
-}
 @keyframes wash-gust-far-a {
   0% {
     transform: translate3d(calc(var(--gust-dir, 1) * 18%), -1.4%, 0) scaleX(1.065);

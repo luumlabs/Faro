@@ -6,7 +6,7 @@ import { defaultReturnMode, returnActiveHandoff } from '../api/handoffs.ts'
 import { useLink } from '../api/link.ts'
 import { openTarget } from '../api/notifications.ts'
 import { haptic, mobileLayout, platform } from '../api/platform.ts'
-import { api, lookForCodeOnce, sendCode, sendMessage, setHandoffs, useStore, type ActiveHandoff } from '../api/store.ts'
+import { api, lookForCodeOnce, sendCode, setHandoffs, useStore, type ActiveHandoff } from '../api/store.ts'
 import { codePlace, type CodeWait } from '../api/codes.ts'
 import { codeGiven } from '../../../shared/code-given.ts'
 import type { HandoffReturnMode } from '../../../shared/handoffs.ts'
@@ -17,6 +17,7 @@ import { pendingHandoff } from '../components/chat/steps.ts'
 import { siteLabel } from '../components/site.ts'
 import { t } from '../i18n/index.ts'
 import { BrowserStage, canTakeMac, MacStage, useLiveRoom, useMacSession, type StageHandle } from './Live.tsx'
+import { useSay } from './say.ts'
 
 /*
  * «Te toca»: Faro handed her its browser window (or the Mac) and waits to get it back. It comes only from the
@@ -164,11 +165,14 @@ function CodeTurn({ conversationId, wait }: { conversationId: string; wait: Code
 /**
  * Her words with the control: what she writes goes to Faro as her message, then the control goes back. The message
  * goes first, so it is waiting in the turn's queue and is the first thing Faro reads when it takes over again; sent
- * after, Faro could already be acting without having read it. If the message does not go, the control stays hers.
+ * after, Faro could already be acting without having read it. If the message does not go, the control stays hers, and
+ * her words where she wrote them.
  */
 function Say({ conversationId, busy, giveBack }: { conversationId: string; busy: boolean; giveBack: () => Promise<void> }) {
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+  const send = useSay()
   // Her words go with the control, and the control goes back only on a confirmed link (api/link.ts).
   const live = useLink() === 'live'
   const say = async (e: FormEvent<HTMLFormElement>) => {
@@ -176,30 +180,45 @@ function Say({ conversationId, busy, giveBack }: { conversationId: string; busy:
     const words = text.trim()
     if (!words || sending || busy || !live) return
     setSending(true)
+    setError('')
     try {
-      if (!(await sendMessage(conversationId, { text: words, images: [] }))) return
+      const went = await send(conversationId, words)
       setText('')
-      await giveBack()
+      // A code has taken the control back with it; while a private form waits for her, the page is still hers.
+      if (went === 'sent' || went === 'private') await giveBack()
+    } catch (err) {
+      void haptic('warning')
+      setError(ownWords(err, 'chat.noSeEnvio'))
     } finally {
       setSending(false)
     }
   }
   return (
-    <form className="ask-say" onSubmit={(e) => void say(e)}>
-      <input
-        type="text"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder={t('chat.teTocaDileAlgo')}
-        aria-label={t('chat.teTocaDileAlgo')}
-        enterKeyHint="send"
-        autoComplete="off"
-        disabled={busy || sending}
-      />
-      <button type="submit" className="link" disabled={busy || sending || !live || !text.trim()}>
-        {t('chat.teTocaEnviar')}
-      </button>
-    </form>
+    <>
+      <form className="ask-say" onSubmit={(e) => void say(e)}>
+        <input
+          type="text"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value)
+            setError('')
+          }}
+          placeholder={t('chat.teTocaDileAlgo')}
+          aria-label={t('chat.teTocaDileAlgo')}
+          enterKeyHint="send"
+          autoComplete="off"
+          disabled={busy || sending}
+        />
+        <button type="submit" className="link" disabled={busy || sending || !live || !text.trim()}>
+          {t('chat.teTocaEnviar')}
+        </button>
+      </form>
+      {error && (
+        <p className="ask-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
   )
 }
 

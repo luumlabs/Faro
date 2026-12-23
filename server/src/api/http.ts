@@ -47,7 +47,8 @@ import { baseGroups } from '../tools/registry.ts'
 import { rhythmView } from '../services/rhythm.ts'
 import { deleteCheck, listChecks, notePresence } from '../services/vigia.ts'
 import { noticeSummary, reportNoticePermission } from '../services/notices.ts'
-import { detectLocal, firstLook, savePerson } from '../services/onboarding.ts'
+import { reacted } from '../services/reactions.ts'
+import { firstLook, savePerson } from '../services/onboarding.ts'
 import { hostModelCatalog, selectHostModel } from '../services/host-models.ts'
 import { TOOL_GROUPS } from '../agents/agents.ts'
 import { OPENROUTER_FREE } from '../../../shared/model-policy.ts'
@@ -64,6 +65,7 @@ import { moneyRoutes } from './money.ts'
 import { computerRoutes } from './computer.ts'
 import { handoffRoutes } from './handoffs.ts'
 import { listActiveHandoffs } from '../services/handoff.ts'
+import { nativeLive } from '../services/native-live.ts'
 import { nativeControlView, nativeViewState } from '../services/native-view-state.ts'
 import { passExtensionRoutes } from './pass-extension.ts'
 import { browserRoutes } from './browser.ts'
@@ -364,9 +366,8 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     return ask
   })
 
-  // ── First run on the Mac: who you are, a model already here, and the first look at your day ──
+  // ── First run on the Mac: who you are and the first look at your day ──
   on('POST', '/api/onboarding/person', ({ body }) => savePerson(app, body))
-  on('GET', '/api/onboarding/local', () => detectLocal(), { desktopOnly: true })
   on('POST', '/api/onboarding/first-look', ({ body }) => firstLook(app, { calendar: body.calendar !== false }), { desktopOnly: true })
 
   // ── Voice & images ──
@@ -681,6 +682,10 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   on('GET', '/api/conversations/:id', ({ params }) => ({ ...app.conversations.get(params.id!), running: app.runtime.isRunning(params.id!) }))
   // Her name for a session, from the Mac or a paired phone: every screen hears it, and Faro never renames it again.
   on('PATCH', '/api/conversations/:id', ({ params, body }) => app.titles.rename(params.id!, body?.title))
+  on('POST', '/api/conversations/:id/seen', ({ params }) => {
+    app.conversations.seen(params.id!)
+    return { ok: true }
+  })
   on('DELETE', '/api/conversations/:id', ({ params }) => {
     // What it asked goes with it: a yes from Hoy afterwards runs nothing.
     app.approvals.expireForConversation(params.id!, 'deleted')
@@ -918,8 +923,9 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   })
   on('POST', '/api/conversations/:id/stop', ({ params }) => {
     const stopped = app.runtime.stop(params.id!)
-    // A browser window the agent handed over goes back with the run (one she took herself stays hers).
+    // A browser window the agent handed over goes back with the run (one she took herself stays hers); so does the Mac.
     app.bridge.stopHandoff(params.id!)
+    nativeLive(app).stopped(params.id!)
     return { stopped }
   })
   on('GET', '/api/media/:id', () => undefined) // handled as a raw response below
@@ -1106,8 +1112,8 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
 
   // ── Tasks ──
   // (What a watch has seen is its own bookkeeping: her apps get whether it can look, not that.)
-  on('GET', '/api/tasks', () => app.tasks.list().map(taskView))
-  on('GET', '/api/tasks/:id', ({ params }) => taskView(app.tasks.get(params.id!)))
+  on('GET', '/api/tasks', () => app.tasks.list().map((t) => taskView(app.db, t)))
+  on('GET', '/api/tasks/:id', ({ params }) => taskView(app.db, app.tasks.get(params.id!)))
   // Removing a routine really stops it: a run of it in flight is stopped too and one waiting its turn never starts
   // (the row goes first, so the stopped run writes no next run and reports no failure).
   on('DELETE', '/api/tasks/:id', ({ params }) => {
@@ -1197,11 +1203,11 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // or seen (the new phone itself could, before she looks): it leaves her Mac only when the Mac says so.
   const SYSTEM_NOTICE = "kind = 'connector' AND agent_id IS NULL"
   const markable = (ids: string[], who: Principal) => (who.kind === 'desktop' ? ids : ids.filter((n) => !app.db.get(`SELECT 1 FROM notifications WHERE id = ? AND ${SYSTEM_NOTICE}`, n)))
-  // Shown in the app on one device (or opened there): the others drop it and do not show it again.
+  // Shown in the app on one device (`read`: opened there; `away`: put away unopened): the others drop it and do not show it again.
   on('POST', '/api/notifications/seen', ({ body, who }) => {
     const ids = markable(noticeIds(body.ids), who)
     app.notifications.markSeen(ids)
-    if (body.read === true && ids.length) app.notifications.markRead(ids)
+    if (body.read === true) reacted(app, ids, body.away === true ? 'put_away' : 'opened')
     return { ok: true }
   })
   on('GET', '/api/notifications/summary', () => noticeSummary(app))
@@ -1217,15 +1223,15 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   on('GET', '/api/devices/me', ({ who }) => (who.kind === 'device' ? { kind: 'device', ...auth.devices().find((d) => d.id === who.deviceId) } : { kind: 'desktop' }))
   on('DELETE', '/api/devices/:id', ({ params }) => {
     auth.revoke(params.id!)
-    // The copies of faro.db still trust this phone: they are replaced, so a restore does not let it back in.
-    app.backups.refreshSoon()
+    // A restored copy of faro.db does not let this phone back in either.
+    app.backups.erased('devices', params.id!)
     return { ok: true }
   }, { desktopOnly: true })
   // A phone that disconnects itself also stops being trusted, so no forgotten token stays valid.
   on('POST', '/api/devices/me/forget', ({ who }) => {
     if (who.kind === 'device') {
       auth.revoke(who.deviceId)
-      app.backups.refreshSoon()
+      app.backups.erased('devices', who.deviceId)
     }
     return { ok: true }
   })

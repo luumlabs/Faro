@@ -16,7 +16,7 @@ import { t as tx } from '../../../i18n/index.ts'
  * separated by air; a day with nothing keeps its name, faint, and days with nothing in a row are one line. Today is the
  * only day marked: by the ring of the light round its number, in the month and in a heading alike.
  *
- * The month is a sheet with a hairline between its weeks: the number of each day, a small blot of paint for each of its
+ * The month is a sheet with a hairline between its weeks: the number of each day, a small dot of ink for each of its
  * things (up to three, then how many more) set right after the number, and, where a day has room, its first thing
  * written small. Whatever is written is written whole: where a title does not fit in the lines it has, it is not cut,
  * the day only counts it. Each week is as tall as its fullest day needs.
@@ -38,7 +38,7 @@ export interface CalendarEventItem {
   raw: CalendarEvent
 }
 
-/** A day of the month: its number, a blot of paint for each of its things and, where there is room, its first one. */
+/** A day of the month: its number, a dot of ink for each of its things and, where there is room, its first one. */
 export interface MonthCell {
   r: number
   c: number
@@ -53,8 +53,8 @@ export interface MonthCell {
   h: number
   /** Where the number is written, and the centre of it: the ring, the brush and the light take it. */
   num?: { x: number; base: number; anchor: 'start' | 'middle'; cx: number; cy: number; w: number }
-  /** One blot for each of the first three things, in the tone of its thing; `more` counts the rest, written after them. */
-  blots: { x: number; y: number; r: number; tone: number }[]
+  /** One dot for each of the first three things, in full ink when it is marked; `more` counts the rest, written after them. */
+  dots: { x: number; y: number; r: number; marked: boolean }[]
   more: number
   moreAt?: { x: number; base: number }
   /** Its first thing, when its title fits whole in the lines a day has (wide months only). */
@@ -127,8 +127,8 @@ export interface CalendarRow {
   /** Where the words begin, and the baseline of the title's first line (the hour shares it in a list). */
   textX: number
   base: number
-  /** The drop of paint on the thread. */
-  dot: { x: number; y: number }
+  /** Its dot on the thread, in full ink when it is marked. */
+  dot: { x: number; y: number; marked: boolean }
   /** The hour it starts (and ends): on the right of its column in a list, from the left above the title in a week's column. */
   hour?: { x: number; anchor: 'start' | 'end'; base: number; start: string; end?: string; endBase?: number; label?: string }
   /** The title whole, in as many lines as it needs; cut only past the most a row allows. */
@@ -199,7 +199,7 @@ const COLUMN_PLACE_LINES = 4
 const CELL_LINES = 3
 /** What a day of the month writes its first thing in: the size, the leading, and the room left at the right of a day. */
 export const CELL_TYPE = { size: SIZE.said, lead: 13.5, gutter: 10 } as const
-/** Empty at the right of every day of the month: the blots of one day are never near the number of the next. */
+/** Empty at the right of every day of the month: the dots of one day are never near the number of the next. */
 export const MONTH_GUTTER = 14
 
 /** Parses `YYYY-MM-DD` as a strict UTC calendar date (round-trip checked so e.g. 2026-02-29 returns undefined). */
@@ -270,18 +270,8 @@ function titleSays(title: string | undefined, ends: Date[], today: string, local
   }
 }
 
-/**
- * Maps a calendar event tone to one of Faro's tones (styles/plot.css): ink for what is marked, sea for good, rose for
- * bad, sand for nothing in particular. The light is only for a warning, the thing that asks for her hand: it is the
- * tone of today's brush too, so a calendar full of marked things must not turn into one lit sheet.
- */
-export function calTone(tone: Tone | undefined): number {
-  if (tone === 'good') return 1
-  if (tone === 'warning') return 2
-  if (tone === 'bad') return 3
-  if (tone === 'accent') return 0
-  return 4
-}
+/** Whether a thing was given a tone to be noticed: its dot is full ink, and the others' a step paler. */
+const marked = (tone: Tone | undefined): boolean => tone === 'accent' || tone === 'warning' || tone === 'bad'
 
 /** How wide an hour is written: its figures are tabular (each as wide as a «0»), the rest as the letter has it. */
 const hourWidth = (s: string, size: number) => [...s].reduce((w, ch) => w + (/\d/.test(ch) ? DIGIT * size : textWidth(ch, size)), 0)
@@ -542,7 +532,7 @@ function lineOfHours(days: Day[], W: number, top: number): { heads: DayHead[]; r
         h,
         textX,
         base: r1(first),
-        dot: { x: threadX, y: r1(first - 5) },
+        dot: { x: threadX, y: r1(first - 5), marked: marked(ev.tone) },
         hour: ev.start ? { x: hourX, anchor: 'end', base: r1(first), start: ev.start, end: ev.end, endBase: endBase && r1(endBase) } : undefined,
         titleLines,
         subLines,
@@ -654,7 +644,7 @@ function layoutWeek(c: CalendarChart, events: CalendarEventItem[], W: number, lo
         h,
         textX: r1(x0 + textX),
         base: r1(first),
-        dot: { x: r1(x0 + 5), y: r1(dotY) },
+        dot: { x: r1(x0 + 5), y: r1(dotY), marked: marked(ev.tone) },
         hour: ev.start ? { x: r1(x0 + textX), anchor: 'start', base: r1(timeBase), start: ev.start, label } : undefined,
         titleLines,
         subLines,
@@ -677,9 +667,9 @@ function layoutWeek(c: CalendarChart, events: CalendarEventItem[], W: number, lo
 // ── The month ────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * What of a day's `n` things fits in `room` px: up to three blots, as large as the room lets them be (radius 3 to 3.9,
+ * What of a day's `n` things fits in `room` px: up to three dots, as large as the room lets them be (radius 3 to 3.9,
  * with air between them, at most `maxGap` apart), and the count of the rest, `moreW` wide with its air. When three
- * blots and a count do not fit even at the smallest, fewer blots are drawn and the count says the rest: nothing is ever
+ * dots and a count do not fit even at the smallest, fewer dots are drawn and the count says the rest: nothing is ever
  * drawn over anything.
  */
 function fitDrops(n: number, room: number, maxGap: number): { shown: number; br: number; gap: number; moreW: number } {
@@ -712,8 +702,8 @@ function layoutMonth(c: CalendarChart, events: CalendarEventItem[], W: number, l
   const weekdays = weekNames(locale)
   const weekday = df(locale, { weekday: 'long', timeZone: 'UTC' })
   const longDate = df(locale, { day: 'numeric', month: 'long', timeZone: 'UTC' })
-  // A phone's month: the number of each day, and under it a blot for each thing. From 520 px a day has room for its
-  // number, its blots and its count on one line, and to write.
+  // A phone's month: the number of each day, and under it a dot for each thing. From 520 px a day has room for its
+  // number, its dots and its count on one line, and to write.
   const compact = W < 520
   const headerH = title ? 50 : 22
   const cw = W / 7
@@ -751,7 +741,7 @@ function layoutMonth(c: CalendarChart, events: CalendarEventItem[], W: number, l
       const evs = date ? (mine.get(date) ?? []) : []
       const x = r1(col * cw)
       const y = r1(ys[r]!)
-      const cell: MonthCell = { r, c: col, date, day: inMonth ? dayNum : 0, inMonth, today: date === today, events: evs, x, y, w: r1(cw), h: rowH[r]!, blots: [], more: 0 }
+      const cell: MonthCell = { r, c: col, date, day: inMonth ? dayNum : 0, inMonth, today: date === today, events: evs, x, y, w: r1(cw), h: rowH[r]!, dots: [], more: 0 }
       cells.push(cell)
       if (!inMonth) continue
       const numW = String(dayNum).length * DIGIT * SIZE.num
@@ -763,29 +753,29 @@ function layoutMonth(c: CalendarChart, events: CalendarEventItem[], W: number, l
       if (dt) [cell.name, cell.when] = [capitalize(weekday.format(dt)), longDate.format(dt)]
       if (cell.today) cell.ring = { cx: num.cx, cy: num.cy, r: r1(Math.max(10, numW / 2 + (compact ? 4.5 : 3.5))) }
       if (compact) {
-        // Under the number, the blots and their count as one group, in the middle of the day. In a narrow day the
-        // blots are smaller before they touch.
+        // Under the number, the dots and their count as one group, in the middle of the day. In a narrow day the
+        // dots are smaller before they touch.
         const fit = fitDrops(evs.length, cw - 6, 10)
         cell.more = evs.length - fit.shown
         const left = x + cw / 2 - (fit.shown ? (fit.shown - 1) * fit.gap + 2 * fit.br + fit.moreW : fit.moreW) / 2
-        for (let k = 0; k < fit.shown; k++) cell.blots.push({ x: r1(left + fit.br + k * fit.gap), y: r1(y + 35), r: r1(fit.br), tone: calTone(evs[k]!.tone) })
+        for (let k = 0; k < fit.shown; k++) cell.dots.push({ x: r1(left + fit.br + k * fit.gap), y: r1(y + 35), r: r1(fit.br), marked: marked(evs[k]!.tone) })
         if (cell.more) cell.moreAt = { x: r1(left + (fit.shown ? 2 * fit.br + (fit.shown - 1) * fit.gap + 4 : 0)), base: r1(y + 38.5) }
         continue
       }
-      // On the number's line, from the left: the number, a little air (a ring of today's has its own), the blots (smaller
+      // On the number's line, from the left: the number, a little air (a ring of today's has its own), the dots (smaller
       // before they reach the gutter at the right of the day) and the count of the rest. Never from the right: pushed
       // against the day's edge they read as the next day's. The first thing is written under the number.
       const left = x + pad + numW + 6 + (cell.ring ? Math.max(0, cell.ring.r - numW / 2) : 0)
       const fit = fitDrops(evs.length, x + cw - MONTH_GUTTER - left, 9.5)
       cell.more = evs.length - fit.shown
-      for (let k = 0; k < fit.shown; k++) cell.blots.push({ x: r1(left + fit.br + k * fit.gap), y: r1(y + 13), r: r1(fit.br), tone: calTone(evs[k]!.tone) })
+      for (let k = 0; k < fit.shown; k++) cell.dots.push({ x: r1(left + fit.br + k * fit.gap), y: r1(y + 13), r: r1(fit.br), marked: marked(evs[k]!.tone) })
       if (cell.more) cell.moreAt = { x: r1(left + (fit.shown ? 2 * fit.br + (fit.shown - 1) * fit.gap + 4 : 0)), base: r1(y + 17) }
       const s = date ? said.get(date) : undefined
       if (s) cell.said = { event: s.event, lines: s.lines, x: r1(x + pad), base: r1(y + 34), lead: CELL_TYPE.lead }
     }
   }
 
-  // A phone's month of few things writes them under it too: the blots alone say a day has something, not what nor when.
+  // A phone's month of few things writes them under it too: the dots alone say a day has something, not what nor when.
   let list: MonthCalendarLayout['list']
   const busy = cells.filter((c) => c.inMonth && c.events.length && c.name)
   if (compact && busy.length && events.length <= FEW_IN_MONTH) {

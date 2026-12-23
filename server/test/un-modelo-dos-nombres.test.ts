@@ -11,7 +11,6 @@ const { oneRowPerModel } = await import('../../shared/host-models.ts')
 const { supportedEfforts } = await import('../../shared/model-policy.ts')
 const { providerById } = await import('../src/providers/catalog.ts')
 const { hostModelCatalog } = await import('../src/services/host-models.ts')
-const { detectLocal } = await import('../src/services/onboarding.ts')
 const { App } = await import('../src/app.ts')
 
 /*
@@ -81,7 +80,7 @@ test('the local provider lists the model once, with its card, and finds it by ei
   }
 })
 
-test('the Mac list and the welcome offer the model once, and the Mac list says its other name', async (t) => {
+test('the Mac list offers the model once and says its other name', async (t) => {
   const actualFetch = globalThis.fetch
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input)
@@ -97,8 +96,6 @@ test('the Mac list and the welcome offer the model once, and the Mac list says i
     assert.equal(splash.label, 'Splash')
     assert.deepEqual(splash.models, [SHORT])
     assert.deepEqual(splash.aliases, { [FULL]: SHORT })
-    const welcome = await detectLocal()
-    assert.deepEqual(welcome.find((s) => s.label === 'Splash')?.models, [SHORT])
   } finally {
     await app.stop()
     rmSync(dir, { recursive: true, force: true })

@@ -10,7 +10,7 @@ import MacCtlCore
  *   companion {op: "watch", conversationId, window, x, y}   the panel is open on that chat; its window, and where in it its lighthouse is
  *   companion {op: "unwatch"} | {op: "clear"}               it closed | the light goes out
  *   companion {op: "pointer"}                               where hers is
- *   companion {op: "mark", why: "press" | "show", pid, windowId, element | x, y}   →  {mark, at} once the light is on it
+ *   companion {op: "mark", why: "press" | "show", pid, windowId, element, mark | x, y}   →  {mark, at} once the light is on it
  *   event companion {touch: true, pid, windowId}            her hands on a window
  *   event companion {mark, pressed: true | false}           she has done what it showed | it is not there any more
  */
@@ -84,7 +84,8 @@ enum Light {
         }
         guard chat != nil, !Guard.locked, !Session.personHasControl, Perm.accessibility, let pid = a.int("pid").map(pid_t.init),
               let target = LightTarget(pid: pid, window: a.int("windowId").flatMap(CGWindowID.init(exactly:)), through: panel?.window, writing: Act.textRoles,
-                                       element: a.int("element").flatMap { Registry.of(pid).element($0) }, point: a.int("element") == nil ? a.point() : nil)
+                                       element: a.int("element").flatMap { Registry.of(pid).element($0) }, said: a.string("mark").flatMap(ControlMark.init),
+                                       point: a.int("element") == nil ? a.point() : nil)
         else { return none() }
         LightTarget.queue.async {
             let found = target.find(scrolling: shows)
@@ -196,6 +197,8 @@ class LightTarget: @unchecked Sendable {
     private let through: CGWindowID?
     private let writing: Set<String>
     private var element: AXUIElement?
+    /// What it said when it was read: a list draws others in its place.
+    private let said: ControlMark?
     /// Where an app has no control to follow: that point of its window.
     private var spot: CGRect?
     /// What its content is seen through: the scroll views it is in, and its page.
@@ -206,19 +209,23 @@ class LightTarget: @unchecked Sendable {
     private(set) var use = MarkFollow.Use.press
     private(set) var window: CGWindowID
 
-    init?(pid: pid_t, window: CGWindowID?, through: CGWindowID?, writing: Set<String>, element: AXUIElement?, point: CGPoint?) {
+    init?(pid: pid_t, window: CGWindowID?, through: CGWindowID?, writing: Set<String>, element: AXUIElement?, said: ControlMark?, point: CGPoint?) {
         guard element != nil || point != nil else { return nil }
         self.pid = pid
         self.window = window ?? 0
         self.through = through
         self.writing = writing
         self.element = element
+        self.said = said
         spot = point.map { CGRect(x: $0.x - 14, y: $0.y - 14, width: 28, height: 28) }
     }
 
     /// Where it is now, if it can be seen. `scrolling`: one further down its page is brought into view first.
     func find(scrolling: Bool) -> (look: MarkFollow.Look, rect: CGRect)? {
-        if let element { learn(element) }
+        if let element {
+            if let said, !said.holds(Engine.look(element)) { return nil }
+            learn(element)
+        }
         for turn in 0..<(scrolling ? 8 : 1) {
             if turn > 0 {
                 if turn == 1, let element { guard AXUIElementPerformAction(element, "AXScrollToVisible" as CFString) == .success else { return nil } }

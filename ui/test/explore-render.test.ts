@@ -8,8 +8,8 @@ import es from '../src/i18n/es/index.ts'
 import { html, load } from './support/render.ts'
 
 /*
- * The kit's layers, rendered for real (docs/visual/critica.md §3.3, K2): what a screen reader meets, what the finger
- * may take from the page, and what the light, the veil, the ink and the ficha draw for a given state. Whatever the
+ * The kit's layers, rendered for real: what a screen reader meets, what the finger may take from the page, and what the
+ * light, the veil, the ink and the ficha draw for a given state. Whatever the
  * model wrote (a label, a month, a figure) arrives as a text node, never as markup.
  */
 
@@ -97,7 +97,7 @@ test('lit: the veil retires the rest of the data (never the axes), the beam stan
   }
   assert.equal((out.match(/<mask id="[^"]+f[lr]" maskUnits="userSpaceOnUse"/g) ?? []).length, 2)
   // Its gradient is the lighthouse's, but as long as the beam itself, so it is nothing where the beam ends.
-  assert.match(out, /<radialGradient id="[^"]+b" cx="0" cy="0" r="70" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="var\(--wash-light\)" stop-opacity="0.85"><\/stop><stop offset="0.55" stop-color="var\(--wash-light\)" stop-opacity="0.22"><\/stop><stop offset="1" stop-color="var\(--wash-light\)" stop-opacity="0">/)
+  assert.match(out, /<radialGradient id="[^"]+b" cx="0" cy="0" r="70" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="var\(--mark-wash-light\)" stop-opacity="0.85"><\/stop><stop offset="0.55" stop-color="var\(--mark-wash-light\)" stop-opacity="0.22"><\/stop><stop offset="1" stop-color="var\(--mark-wash-light\)" stop-opacity="0">/)
   assert.match(out, /<g class="ex-pin" style="transform:translate\(156.7px, 0\)"><line class="ex-hair" x1="0" x2="0" y1="80" y2="170"><\/line><\/g>/)
   assert.doesNotMatch(out, /ex-ring/, 'a cursor wears no ring')
   // A line along time: nothing is veiled; the lantern is the datum, with its glow and its dot.
@@ -149,7 +149,7 @@ test('a stretch is its own light: a band in the brush\'s gradient, two hairlines
   const s: Exploring = { lit: { spot: { k: 'cat', i: 1 }, by: 'mouse' }, picked: [], range: { from: 1, to: 3 } }
   const out = html(el(Light, { state: s, hits: bands6, size, plot, kind: 'categorical' }))
   assert.match(out, /<rect class="ex-band" data-settled="" x="0" y="10" width="1" height="160" fill="url\(#[^)]+s\)" style="transform:translateX\(86.7px\) scaleX\(140\)"><\/rect>/)
-  assert.match(out, /<stop offset="0.12" stop-color="var\(--wash-light\)" stop-opacity="0.35"><\/stop><stop offset="0.8" stop-color="var\(--wash-light\)" stop-opacity="0.35">/, 'the brush: 0 / .12 / .80 / 1')
+  assert.match(out, /<stop offset="0.12" stop-color="var\(--mark-wash-light\)" stop-opacity="0.35"><\/stop><stop offset="0.8" stop-color="var\(--mark-wash-light\)" stop-opacity="0.35">/, 'the brush: 0 / .12 / .80 / 1')
   assert.equal(out.match(/<g class="ex-edges"><line x1="86.7" x2="86.7" y1="10" y2="170"><\/line><line x1="226.7" x2="226.7"/g)?.length, 1)
   assert.doesNotMatch(out, /ex-beam|ex-pin/)
   // While it is being dragged it follows the pointer to the pixel, without settling.
@@ -184,27 +184,29 @@ test('the keys\' ring of --lamp, 3 px off the datum, only with the keys; a ring\
     }
     return near
   }
-  // The painted rim (art/paint-data.ts) moves up to 1.4 × the hand's tremor either way, with its 0.9 px edge of water.
-  const rim = 50 + HAND.chart.amount * 1.4 + 0.45
+  // The painted rim (art/paint-data.ts) moves up to 1.4 × the hand's tremor either way.
+  const rim = 50 + HAND.amount * 1.4
   assert.ok(nearest(beam) > rim, `the light reaches ${nearest(beam).toFixed(1)} px from the centre, into the painted rim of the hole (${rim.toFixed(1)})`)
   // The keys' ring goes round the slice the same way, 3 px off it on both sides.
   const keys = lit.match(/<path class="ex-ring" d="([^"]+)"/)![1]!
   assert.ok(nearest(keys, 100, 100) > 46.8, `the keys' ring cuts ${nearest(keys, 100, 100).toFixed(1)} px from the centre, into the hole`)
-  assert.match(lit, /<radialGradient id="[^"]+b" cx="0" cy="0" r="106" gradientUnits="userSpaceOnUse"><stop offset="0.495" stop-color="var\(--wash-light\)" stop-opacity="0.85"><\/stop><stop offset="0.773" stop-color="var\(--wash-light\)" stop-opacity="0.22"><\/stop><stop offset="1" /)
+  assert.match(lit, /<radialGradient id="[^"]+b" cx="0" cy="0" r="106" gradientUnits="userSpaceOnUse"><stop offset="0.495" stop-color="var\(--mark-wash-light\)" stop-opacity="0.85"><\/stop><stop offset="0.773" stop-color="var\(--mark-wash-light\)" stop-opacity="0.22"><\/stop><stop offset="1" /)
   // A pie has no hole: its light starts at the centre.
   const pie = angleHits([{ from: 0, to: T / 4 }, { from: T / 4, to: T }], 100, 100, 0, 90)
   const pieLit = html(el(Light, { state: { lit: { spot: { k: 'part', i: 0 }, by: 'mouse' }, picked: [] }, hits: pie, size: { W: 200, H: 200 }, plot: { l: 0, t: 0, r: 0, b: 0 }, kind: 'radial' }))
   assert.match(pieLit, /<g class="ex-beam" style="transform:translate\(100px, 100px\)"><path d="M0 0L0 -106L/)
-  assert.match(pieLit, /<stop offset="0" stop-color="var\(--wash-light\)" stop-opacity="0.85"><\/stop><stop offset="0.55" /)
+  assert.match(pieLit, /<stop offset="0" stop-color="var\(--mark-wash-light\)" stop-opacity="0.85"><\/stop><stop offset="0.55" /)
 })
 
 test('the ficha: a slip of paper whose every word is text, never markup, whatever the model wrote', async () => {
-  const words: Readout = { kicker: '<img src=x onerror=alert(1)>', value: '1.240 €', rows: [{ tone: 1, name: '</span><script>x()</script>', value: '12' }, { tone: 9, name: 'Total', value: '30', strong: true }], delta: { text: '−21 %', tone: 'soft' }, note: 'Hito: rebajas', spoken: '' }
+  const words: Readout = { kicker: '<img src=x onerror=alert(1)>', value: '1.240 €', rows: [{ tone: 1, name: '</span><script>x()</script>', value: '12' }, { tone: 9, as: 'line', name: 'Objetivo', value: '20' }, { name: 'Total', value: '30', strong: true }], delta: { text: '−21 %', tone: 'soft' }, note: 'Hito: rebajas', spoken: '' }
   const anchor: Anchor = { x: 50, y: 50, box: { x0: 40, y0: 10, x1: 60, y1: 170 } }
   const out = html(el(Ficha, { readout: words, mode: 'float', anchor, size, plot }))
   assert.match(out, /^<div class="ex-ficha" aria-hidden="true"><span class="ex-kicker">&lt;img src=x onerror=alert\(1\)&gt;<\/span><span class="ex-value">1.240 €<\/span><span class="ex-delta">−21 %<\/span>/)
   assert.ok(out.includes('<span class="ex-name">&lt;/span&gt;&lt;script&gt;x()&lt;/script&gt;</span>'))
-  assert.match(out, /<span class="ex-row ex-strong"><svg class="ex-sw ex-tone-3"/, 'a tone past the six wraps round')
+  // Each row begins with the mark its value has in the drawing (a tone past the six wraps round); what no mark says has none.
+  const marks = [...out.matchAll(/<span class="ex-row(?: ex-strong)?">(?:<svg class="([^"]+)")?/g)].map((m) => m[1])
+  assert.deepEqual(marks, ['pl-drop s1', 'pl-stroke line', undefined])
   assert.match(out, /<span class="ex-note">Hito: rebajas<\/span><\/div>$/)
   assert.doesNotMatch(out, SAFE)
   assert.equal(html(el(Ficha, { readout: undefined, mode: 'float', anchor, size, plot })), '', 'nothing to say, no slip')

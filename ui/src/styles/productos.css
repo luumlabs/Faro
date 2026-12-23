@@ -427,20 +427,20 @@
 }
 
 /* ── Su ficha: una hoja que sube en el teléfono; en ancho, la foto a un lado y todo lo que se sabe al otro ─── */
-.pd-layer {
+.ps-layer {
   position: fixed;
   inset: 0;
   z-index: 58;
   display: grid;
   place-items: center;
 }
-.pd-veil {
+.ps-veil {
   position: absolute;
   inset: 0;
   background: rgb(0 0 0 / 0.36);
   animation: appear var(--fluid) var(--ease) both;
 }
-.pd {
+.ps {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -452,38 +452,38 @@
   background: var(--paper-raised);
   border-radius: var(--r-l);
   box-shadow: var(--edge), var(--lift-3);
-  animation: pd-in var(--calm) var(--spring) both;
+  animation: ps-in var(--calm) var(--spring) both;
 }
-.pd[data-bare] {
+.ps[data-bare] {
   grid-template-columns: minmax(0, 1fr);
   width: min(32rem, calc(100% - 3rem));
   height: auto;
   max-height: calc(100dvh - 4rem);
 }
-@keyframes pd-in {
+@keyframes ps-in {
   from {
     opacity: 0;
     transform: translateY(12px) scale(0.975);
   }
 }
-.pd-layer[data-leaving] .pd-veil,
-.pd-layer[data-leaving] .pd {
+.ps-layer[data-leaving] .ps-veil,
+.ps-layer[data-leaving] .ps {
   opacity: 0;
   transition:
     opacity 180ms var(--ease),
     transform 180ms var(--ease);
   animation: none;
 }
-.pd-layer[data-leaving] .pd {
+.ps-layer[data-leaving] .ps {
   transform: translateY(10px) scale(0.985);
 }
-.pd-held {
+.ps-held {
   display: contents;
 }
-.pd-handle {
+.ps-handle {
   display: none;
 }
-.pd-close {
+.ps-close {
   position: absolute;
   top: 12px;
   right: 12px;
@@ -495,36 +495,36 @@
   border-radius: 50%;
   background: color-mix(in srgb, var(--paper-raised) 88%, transparent);
 }
-.pd-close:hover {
+.ps-close:hover {
   background: var(--paper-sunk);
 }
-.pd .pr-photos {
+.ps .pr-photos {
   grid-row: 1 / -1;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   background: var(--paper-sunk);
 }
-.pd .pr-photos:has([data-cut]) {
+.ps .pr-photos:has([data-cut]) {
   background: var(--paper-print);
 }
-.pd .turner {
+.ps .turner {
   min-height: 0;
   cursor: zoom-in;
 }
-.pd .pr-print::after {
+.ps .pr-print::after {
   box-shadow: none;
 }
-.pd .minis {
+.ps .minis {
   justify-content: center;
   padding: 10px 16px 16px;
 }
-.pd .minis button::after {
+.ps .minis button::after {
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
 }
-.pd .minis button[aria-pressed='true']::after {
+.ps .minis button[aria-pressed='true']::after {
   box-shadow: inset 0 0 0 1.5px #181818;
 }
-.pd-words {
+.ps-words {
   display: grid;
   gap: 10px;
   align-content: start;
@@ -535,39 +535,39 @@
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
 }
-.pd-name {
+.ps-name {
   margin: 0;
   padding-inline-end: 34px;
   font: 600 1.4375rem/1.22 var(--serif);
   letter-spacing: -0.012em;
   text-wrap: pretty;
 }
-.pd-words > .pr-best + .pd-name {
+.ps-words > .pr-best + .ps-name {
   padding-inline-end: 0;
 }
-.pd-words .pr-stars-ink {
+.ps-words .pr-stars-ink {
   font-size: 0.875rem;
 }
-.pd-words .pr-offer {
+.ps-words .pr-offer {
   gap: 4px;
   font-size: 0.875rem;
 }
-.pd-words .pr-price {
+.ps-words .pr-price {
   font-size: 1.875rem;
 }
-.pd-words .pr-cut {
+.ps-words .pr-cut {
   font-size: 1rem;
 }
-.pd-words .pr-shop > span:last-child {
+.ps-words .pr-shop > span:last-child {
   white-space: normal;
 }
-.pd-words .pr-note {
+.ps-words .pr-note {
   padding-top: 4px;
   font-size: 1.0625rem;
   line-height: 1.5;
 }
 /* Lo de la tienda va aparte y en sans: no es la voz de Faro. */
-.pd-shop-says {
+.ps-shop-says {
   display: grid;
   gap: 8px;
   margin-top: 6px;
@@ -576,26 +576,26 @@
   color: var(--ink-soft);
   border-top: 1px solid var(--line);
 }
-.pd-shop-says :is(p, ul) {
+.ps-shop-says :is(p, ul) {
   margin: 0;
 }
-.pd-shop-says .pd-label {
+.ps-shop-says .ps-label {
   font: var(--t-label);
   letter-spacing: var(--track);
   text-transform: uppercase;
   color: var(--ink-faint);
 }
-.pd-shop-says ul {
+.ps-shop-says ul {
   display: grid;
   gap: 7px;
   padding: 0;
   list-style: none;
 }
-.pd-shop-says li {
+.ps-shop-says li {
   position: relative;
   padding-inline-start: 16px;
 }
-.pd-shop-says li::before {
+.ps-shop-says li::before {
   content: '';
   position: absolute;
   top: 0.72em;
@@ -605,20 +605,20 @@
   background: var(--ink-faint);
   border-radius: 2px;
 }
-.pd-whole {
+.ps-whole {
   margin: 0;
   font: var(--t-small);
   color: var(--ink-faint);
 }
-.pd-foot {
+.ps-foot {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
   padding: 14px 30px 20px;
 }
-.pd-go,
-.pd-ask {
+.ps-go,
+.ps-ask {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -630,30 +630,30 @@
   border-radius: 999px;
   transition: transform var(--tap) var(--spring);
 }
-.pd-go {
+.ps-go {
   flex: 1;
   color: var(--paper);
   background: var(--ink);
 }
 /* Su dibujo, en el papel del botón: la tinta del catalejo no se vería sobre la tinta. */
-.pd-go .ex-glyph {
+.ps-go .ex-glyph {
   --ink: var(--paper);
   --wash-sand: transparent;
   --wash-sea: transparent;
 }
-.pd-ask {
+.ps-ask {
   background: var(--paper-sunk);
 }
-.pd-go:active,
-.pd-ask:active {
+.ps-go:active,
+.ps-ask:active {
   transform: scale(0.98);
 }
-.pd-foot .ex-glyph {
+.ps-foot .ex-glyph {
   flex: none;
   width: 19px;
   height: 19px;
 }
-.pd-foot .ac-ring {
+.ps-foot .ac-ring {
   position: static;
   flex: none;
   width: 44px;
@@ -662,11 +662,11 @@
   opacity: 1;
 }
 @media (max-width: 40rem) {
-  .pd-layer {
+  .ps-layer {
     place-items: end stretch;
   }
-  .pd,
-  .pd[data-bare] {
+  .ps,
+  .ps[data-bare] {
     grid-template-columns: minmax(0, 1fr);
     width: auto;
     height: auto;
@@ -676,16 +676,16 @@
     transition: translate var(--calm) var(--ease-out);
     animation: sheet-up var(--calm) var(--ease-out) both;
   }
-  .pd-layer[data-leaving] .pd {
+  .ps-layer[data-leaving] .ps {
     transform: translateY(60px);
   }
-  .pd-held {
+  .ps-held {
     display: block;
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
   }
-  .pd-handle {
+  .ps-handle {
     position: absolute;
     top: -1px;
     left: 0;
@@ -696,47 +696,47 @@
     height: 26px;
     overflow: hidden;
   }
-  .pd-handle .ex-glyph {
+  .ps-handle .ex-glyph {
     width: 44px;
     height: 44px;
     margin-top: -14px;
   }
-  .pd .turner {
+  .ps .turner {
     height: min(44dvh, 23rem);
   }
-  .pd .minis {
+  .ps .minis {
     padding: 8px 16px 12px;
   }
-  .pd-words {
+  .ps-words {
     padding: 20px 20px 18px;
     mask-image: none;
     overflow: visible;
   }
-  .pd[data-bare] .pd-words {
+  .ps[data-bare] .ps-words {
     padding-top: 34px;
   }
-  .pd:not([data-bare]) .pd-name {
+  .ps:not([data-bare]) .ps-name {
     padding-inline-end: 0;
   }
-  .pd-foot {
+  .ps-foot {
     padding: 12px 16px max(14px, var(--safe-bottom));
     border-top: 1px solid var(--line);
   }
-  .pd-go,
-  .pd-ask {
+  .ps-go,
+  .ps-ask {
     padding-inline: 13px;
   }
-  .pd-close {
+  .ps-close {
     width: 44px;
     height: 44px;
   }
   /* Sobre su foto, que es luz también de noche: la tinta es la del día. */
-  .pd:not([data-bare]) :is(.pd-close, .pd-handle) {
+  .ps:not([data-bare]) :is(.ps-close, .ps-handle) {
     --ink: #181818;
     --ink-soft: #555;
     --ink-faint: #777;
   }
-  .pd:not([data-bare]) .pd-close {
+  .ps:not([data-bare]) .ps-close {
     background: rgb(244 244 244 / 0.78);
   }
 }
@@ -763,8 +763,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .pr-print img,
-  .pd,
-  .pd-veil {
+  .ps,
+  .ps-veil {
     animation: none;
   }
   .pr-photo,

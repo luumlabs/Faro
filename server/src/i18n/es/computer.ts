@@ -21,6 +21,6 @@ export default {
   nameTePasaElControlDeLaMac: '{name} está en pausa: te toca en la Mac',
   escribirLaContrasenaDelCofre: 'Escribir la contraseña de «{label}» (del Cofre) en {app}',
   seBloqueoLaPantalla: 'Se bloqueó la pantalla: dejé de usar la Mac',
-  parasteElControl: 'Paraste el control de la Mac (Esc)',
+  parasteElControl: 'Paraste el control de la Mac',
   ponerElCodigoEn: 'Poner en {place} el código de verificación que te llegue',
 }

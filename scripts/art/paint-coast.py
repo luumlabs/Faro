@@ -8,7 +8,8 @@ Everything is kept as the amount of ink alone (black with alpha), so one printin
 night's, in whatever ink the page has.
 
 The lighthouse's light is painted here too, with the swell's own dry brush, on a sheet of its own (costa-luz.webp)
-that the film prints in the light's colour: each beam a few times over, its flare, the lit glass.
+that the film prints in the light's colour: each beam a few times over, its flare, the lit glass. And a presentation's
+sheets (ui/src/art/SheetCoast.tsx) print the same pieces far larger, from two plates with a pencil's grain at that size.
 
   python3 scripts/art/paint-coast.py           writes the pieces, the light and ui/src/art/coast-plate.ts
   python3 scripts/art/paint-coast.py --check   only verifies that the pieces put back together are the plate
@@ -33,6 +34,8 @@ GULL_HOME = (764, 95)
 # many times, so the film, turning the lamp a drawing at a time, never shows the same one twice running; the flare too.
 LIGHT_DRAWINGS = 4
 FLARE_DRAWINGS = 3
+# How much larger the plate and its pieces are drawn again for a sheet seen over the whole screen.
+FINE = 3
 # How long each beam is painted (plate units): the film draws it out as far as the head of the Logbook lets it go.
 SEA_BEAM, LAND_BEAM = 1300, 240
 
@@ -380,6 +383,28 @@ def printed(amount):
     return Image.fromarray(rgba)
 
 
+def finer(amount, seed):
+    """
+    The same ink drawn FINE times as large, for a sheet of a presentation that fills a screen: its edges crisper, and in
+    what is neither paper nor full ink, the grain a pencil leaves on the paper's tooth at that size.
+    """
+    height, width = amount.shape
+    plate = Image.fromarray(np.uint8(np.rint(np.clip(amount, 0, 1) * 255)))
+
+    def soft(ink, radius):
+        blurred = Image.fromarray(np.uint8(np.clip(ink, 0, 1) * 255)).filter(ImageFilter.GaussianBlur(radius))
+        return np.asarray(blurred, dtype=np.float32) / 255
+
+    large = np.asarray(plate.resize((width * FINE, height * FINE), Image.Resampling.BICUBIC), dtype=np.float32) / 255
+    large = soft(large, 1.1)
+    crisp = np.clip(large + 1.4 * (large - soft(large, 2.6)) + 0.5 * (large - soft(large, 6)), 0, 1)
+    paper = 0.55 * grain(large.shape, 2.1, seed) + 0.3 * grain(large.shape, 3.7, seed + 1) + 0.15 * grain(large.shape, 7.5, seed + 2)
+    level = np.empty(paper.size, np.float32)
+    level[np.argsort(paper, axis=None)] = np.linspace(-0.5, 0.5, paper.size)
+    ink = np.clip(crisp + 1.5 * level.reshape(paper.shape) * crisp * (1 - crisp), 0, 1)
+    return ink * np.clip((large - 0.004) / 0.026, 0, 1)
+
+
 def record(meta):
     def row(o):
         return "{ " + ", ".join(f"{k}: {v:g}" if isinstance(v, float) else f"{k}: {v}" for k, v in o.items()) + " }"
@@ -425,5 +450,7 @@ if __name__ == "__main__":
         printed(firm).save(ART / "costa-firme.webp", lossless=True, method=6)
         printed(sheet).save(ART / "costa-piezas.webp", lossless=True, method=6)
         printed(glow).save(ART / "costa-luz.webp", lossless=True, method=6)
+        for name, ink in (("firme", firm), ("piezas", sheet)):
+            printed(finer(ink, 7)).save(ART / f"costa-{name}-fina.webp", quality=1, alpha_quality=50, method=6)
         (ART / "coast-plate.ts").write_text(record(meta))
         print(f"firm {firm.shape[1]}x{firm.shape[0]}, pieces {sheet.shape[1]}x{sheet.shape[0]}, light {glow.shape[1]}x{glow.shape[0]}, drift {drift:.4f}")

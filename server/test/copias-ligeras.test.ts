@@ -1,10 +1,10 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { basename } from 'node:path'
+import { basename, join } from 'node:path'
 import { png } from './support/pictures.ts'
 import { cleanupVisualApps, visualApp } from './support/visual-app.ts'
 
@@ -57,6 +57,8 @@ test('a drawing cut out of its ground lets the page through; a window with its r
 })
 
 test('the copy is a JPEG, or a PNG when the page shows through; none is made when there is nothing to gain', async () => {
+  // A temporary folder of its own: other test files redraw pictures at the same time.
+  process.env.TMPDIR = mkdtempSync(join(tmpdir(), 'faro-copias-'))
   const wide = png(2000, 1200, { noise: true })
   const plain = converter()
   assert.equal((await smallerCopy(as(wide), 1440, plain.of))?.mime, 'image/jpeg')

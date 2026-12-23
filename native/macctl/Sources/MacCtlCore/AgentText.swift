@@ -5,13 +5,28 @@ import Foundation
 /// one; typed as a character, U+2028 and U+2029 would be a bare Return). Anything else stays in its line and is typed
 /// as everywhere else: a tab is the Tab key (TypeChunker).
 public enum AgentText {
-    public static func typingNote(before: String?, after: String?, background: Bool) -> String {
-        if let before, let after, before == after {
-            return background ? "the original field did not change; verify where the keys landed before retrying with foreground: true"
-                : "the original field did not change; verify where the keys landed before typing again"
+    /// What is said of a field after typing in it: it reads as it did (`still`), it has the old text next to the new one
+    /// (`beside`), or it does not say what it has (not `readable`). Nil: nothing to say.
+    public static func typingNote(still: Bool, beside: Bool, readable: Bool, background: Bool) -> String? {
+        if still {
+            return "the original field did not change; verify where the keys landed before " + (background ? "retrying with foreground: true" : "typing again")
         }
-        if before == nil || after == nil { return "typed key by key; the field value could not be verified" }
-        return "typed key by key"
+        if beside { return "the field kept the text it had, with the new one next to it; read it before going on" }
+        return readable ? nil : "typed key by key; the field value could not be verified"
+    }
+
+    /// Whether a text that was to take the place of another went in next to it: the page ignored the selection.
+    public static func beside(_ text: String, _ before: String?, gives after: String?) -> Bool {
+        guard let before, let after, !before.isEmpty, !text.isEmpty, after.count == before.count + text.count else { return false }
+        return after.indices.contains { i in
+            after[i...].hasPrefix(text) && after[..<i] + after[i...].dropFirst(text.count) == before
+        }
+    }
+
+    /// Milliseconds between characters typed into a page: a typing pace, faster for a long text and, for one nobody
+    /// would type, whatever gets it there in a couple of minutes, still a key at a time.
+    public static func pace(_ text: String) -> Int {
+        text.count <= 400 ? 30 : max(2, min(12, 120_000 / text.count))
     }
 
     static let breaks: Set<Character> = ["\n", "\r", "\r\n", "\u{2028}", "\u{2029}", "\u{85}"]

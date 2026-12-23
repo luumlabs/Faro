@@ -41,7 +41,9 @@
   propio trabajo y se mide con eso: nada con un modelo en tu Mac, dólares contra tu tope diario para lo que hace por
   su cuenta con un modelo de pago por uso, tokens con un plan. Una llamada cuyo precio Faro no conoce no entra en
   esos dólares ni la frena el tope; a Faro se le dice cuántas hubo. Pídele en el chat que baje ese tope; subirlo o
-  quitarlo lo confirmas tú. Pedirle a Faro que olvide algo también termina una mirada sobre eso.
+  quitarlo lo confirmas tú. Una mirada que te prometió tiene una pequeña reserva aparte del tope (una cuarta parte): se
+  hace aunque ese día ya se haya gastado lo demás, se reintenta si falla y nunca se pierde sin decírtelo. Pedirle a
+  Faro que olvide algo también termina una mirada sobre eso.
 - **Títulos cortos para los chats.** Faro le da a cada chat un título corto después de su primera respuesta y solo lo
   cambia cuando el tema cambia de verdad. Si le cambias el nombre a un chat en el menú de conversaciones, en la Mac, el
   iPhone o el iPad, Faro ya no lo toca. Lo que le pediste olvidar, y lo que llegó de un chat de incógnito, nunca llega
@@ -132,11 +134,15 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   conectadas. Puede preparar una reunión o comprobar una respuesta que esperas. Si repites una consulta
   en tres días a horas parecidas, puede anticiparla con una revisión puntual. En *Ajustes › Reglas y rutinas*
   puedes ver qué sigue y detener una vigilancia.
-- **Las novedades pueden adelantar una revisión.** La sincronización del calendario o una llegada a Apple Mail
-  pueden adelantarla. En cada arranque de la app de Mac, una búsqueda autorizada que termina bien habilita
-  la detección con Mail abierto. Esa comprobación no descarga el cuerpo de los correos. Las demás fuentes
-  dependen de las revisiones programadas y las herramientas disponibles. Se respetan el descanso, los topes
-  de gasto y los reintentos.
+- **Lo nuevo se ve en minutos.** Cada cinco minutos Faro mira, sin gastar modelo, si entró correo en Apple Mail o si
+  cambió tu calendario conectado. Para eso nunca descarga el cuerpo de los correos, y solo empieza cuando una búsqueda
+  autorizada en Mail ha terminado bien. Si hay algo nuevo, tu modelo recibe una pregunta corta: ¿qué de esto no puede
+  esperar? Eso abre una revisión a fondo al momento, y el resto queda para la siguiente. Con un modelo de pago por uso,
+  una revisión sin novedades también es solo una pregunta corta. Las demás fuentes dependen de las revisiones y de las
+  herramientas disponibles. Se respetan el descanso, los topes de gasto y los reintentos.
+- **Te dice cuándo no puede mirar.** Si tu correo, tu calendario, un conector que lee, su modelo o una de tus
+  vigilancias deja de responder, Faro te lo dice una vez, con palabras sencillas, y otra cuando vuelve a poder. Lo que
+  llegó entretanto sigue contando como nuevo, por mucho tiempo que haya pasado.
 - **Pon límites en el chat.** Prueba «De 19:00 a 08:00, no me avises de París». Las novedades que coinciden con el
   tema quedan en el resumen. Cambia las horas hablando o quita la preferencia. Las alarmas que pediste siguen sonando.
 
@@ -207,6 +213,9 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   Faro espera las comprobaciones automáticas de la web. Si el sitio pide una verificación humana, complétala
   en la vista en vivo. Faro puede continuar al detectar que el sitio la aceptó. Algunas webs rechazan los
   navegadores integrados.
+- **Pararlo en tu Mac.** Mientras Faro usa las apps de tu Mac, un aviso pequeño arriba de la pantalla lo dice. Pulsa
+  **Esc dos veces** en un segundo, en cualquier app, y se detiene todo lo que hace ahí. Un solo Esc es tuyo: llega a la
+  app en la que estás.
 - **Archivos de la web en Mac.** Pídele tu factura y Faro te la trae: lo que una página descarga, o el PDF que abre,
   queda en su carpeta de trabajo, donde puede leerlo, trabajar con él y dártelo en el chat. Lo que descargues tú
   mientras tienes el control va también ahí.
@@ -224,8 +233,9 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   actividad dice que llevas un rato con él. Un control del navegador que nadie tocó en 30 minutos se devuelve solo: si
   Faro te lo había pasado, te avisa, lo deja dicho en el chat para retomarlo con un «sigue» y continúa con lo que no
   dependa de esa página. El de la Mac se devuelve a los 15 minutos sin actividad y cuando llevas un minuto sin tocar el
-  teclado ni el ratón (nunca mientras puedas estar usándola). Ninguno dice que el encargo está hecho. Un control retenido
-  en un chat no paraliza los demás.
+  teclado ni el ratón (nunca mientras puedas estar usándola), y Faro te lo dice igual; si mientras tanto estuviste en
+  ella, mira si el paso quedó hecho y sigue desde ahí. Ninguno dice que el encargo está hecho. Un control retenido en un
+  chat no paraliza los demás.
 
 ## Voz, imágenes, plugins y conexiones
 

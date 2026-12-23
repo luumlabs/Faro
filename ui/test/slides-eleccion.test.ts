@@ -75,10 +75,11 @@ const STANDS = {
     export const sendMessage = async (cid, payload) => {
       const r = R()
       r.sent.push([cid, { text: payload.text }])
-      const m = { id: 'local:' + ++r.count, role: 'user', content: payload.text, pending: true, ...(r.failSend ? { failed: true } : {}) }
+      const m = { id: 'local:' + ++r.count, role: 'user', content: payload.text, requestId: payload.requestId, pending: true, ...(r.failSend ? { failed: true } : {}) }
       r.set({ messages: { ...r.state.messages, [cid]: [...(r.state.messages[cid] ?? []), m] } })
       return !r.failSend
     }
+    export const dropLocal = (cid, id) => R().set({ messages: { ...R().state.messages, [cid]: R().state.messages[cid].filter((m) => m.id !== id) } })
     // What the pictures and the reader of a deck ask of the store; no slide here uses them.
     export const getState = () => R().state
     export const setState = () => {}
@@ -99,6 +100,7 @@ const STANDS = {
       r.answered.push([id, choice])
       if (r.failAnswer) throw new Error('El Mac no contestó')
     }
+    export const loadAsks = async () => {}
   `,
 }
 
@@ -137,8 +139,8 @@ function scene() {
 const said = (content: string, over: Partial<Msg> = {}): Msg => ({ id: `u_${++serial}`, role: 'user', content, ...over })
 
 /** A deck's slide as the conversation draws it: inside the message that showed it. */
-function slide(content: Choice, msg: string, twin = false): ReactNode {
-  return createElement(VisualContext.Provider as never, { value: { id: msg, createdAt: '2026-11-22T00:00:00Z' } }, createElement(SlideBlock as never, { slide: content, locale: 'es', piece, twin }))
+function slide(content: Choice, msg: string, twin = false, conversationId = msg.replace('msg_', 'cnv_')): ReactNode {
+  return createElement(VisualContext.Provider as never, { value: { id: msg, createdAt: '2026-11-22T00:00:00Z', conversationId } }, createElement(SlideBlock as never, { slide: content, locale: 'es', piece, twin }))
 }
 
 function reset(state: Partial<Rig['state']> = {}) {
@@ -456,8 +458,8 @@ test('a later question with the same answers is the one she answered, not the ea
       ] as Msg[],
     },
   })
-  const earlier = await mount(t, slide(tone, first))
-  const second = await mount(t, slide(tone, later))
+  const earlier = await mount(t, slide(tone, first, false, `cnv_two_${n}`))
+  const second = await mount(t, slide(tone, later, false, `cnv_two_${n}`))
   assert.match(words(second.say()!), /Elegiste «Cercano»/, 'the one right before her words')
   assert.equal(earlier.say(), null, 'the earlier one was never answered')
   assert.equal(earlier.pressable()[0], true)
@@ -562,37 +564,37 @@ test('every design of a slide is drawn with its own parts', async (t) => {
   const part = (host: FakeElement, selector: string) => host.querySelector(selector)
 
   const split = await draw({ layout: 'split', title: 'Ventas del mes', side: 'left', text: 'Subida en **marzo**.', metrics: [{ label: 'Ingresos', value: 4200, trend: [10, 20, 42] }], bullets: [{ text: 'Nuevo canal' }], chart: { type: 'bar', title: 'Barras', labels: ['A'], series: [{ name: 'x', values: [1] }] }, takeaway: 'Sigue al alza.' } as Slide)
-  assert.equal(part(split, '.slide-split')?.getAttribute('data-side'), 'left')
-  assert.equal(part(split, '.slide-split-text strong')?.textContent, 'marzo', 'its bold')
-  assert.equal(part(split, '.slide-split-media .piece')?.textContent, 'Barras', 'the chart is the board\'s drawing of it')
-  assert.ok(part(split, '.slide-trend'), 'the figure\'s line of ink')
+  assert.equal(part(split, '.slide')?.getAttribute('data-side'), 'left')
+  assert.equal(part(split, '.slide-aside .slide-text strong')?.textContent, 'marzo', 'its bold')
+  assert.equal(part(split, '.slide-rest .piece')?.textContent, 'Barras', 'the chart is the board\'s drawing of it')
+  assert.ok(part(split, '.pl-trend .pl-trend-line'), 'the figure\'s line of ink')
   const plain = await draw({ layout: 'split', title: 'Fachada', text: 'Luz de mañana' } as Slide)
-  assert.equal(part(plain, '.slide-split')?.getAttribute('data-side'), 'right', 'on the right unless it says otherwise')
+  assert.equal(part(plain, '.slide')?.getAttribute('data-side'), 'right', 'on the right unless it says otherwise')
 
   const cards = await draw({ layout: 'cards', title: 'Pilares', items: [{ title: 'Claridad', badge: 'BASE', value: 98, tone: 'good' }, { title: 'Ritmo', bullets: ['Papel', 'Tinta'], tone: 'accent' }], takeaway: 'Equilibrio.' } as Slide)
   assert.equal(part(cards, '.slide-cards')?.getAttribute('data-n'), '2')
   assert.equal(cards.querySelectorAll('.slide-card').map((c) => c.getAttribute('data-tone')).join(), 'good,accent')
-  assert.equal(part(cards, '.vis-take')?.textContent, 'Equilibrio.')
+  assert.equal(part(cards, '.slide-take')?.textContent, 'Equilibrio.')
 
   const steps = await draw({ layout: 'steps', title: 'Despliegue', style: 'track', items: [{ title: 'Diseño', status: 'done', date: 'Sem 1' }, { title: 'Pruebas', status: 'doing' }, { title: 'Bloqueo', status: 'blocked' }] } as Slide)
-  assert.equal(part(steps, '.slide-steps-box .track')?.getAttribute('data-across'), '', 'a track runs across when it fits')
+  assert.equal(part(steps, '.slide-rest .track')?.getAttribute('data-across'), '', 'a track runs across when it fits')
   assert.equal(steps.querySelectorAll('.track li[data-state]').map((li) => li.getAttribute('data-state')).join(), 'done,doing,blocked')
   assert.match(words(part(steps, '[data-state="blocked"]')!), new RegExp(text('chat.vBloqueado')), 'a blocked step says so in words')
 
   const versus = await draw({ layout: 'versus', title: 'Comparativa', left: { heading: 'Antes', metric: '40 min' }, right: { heading: 'Después', metric: '5 min', highlight: true }, verdict: '8× más rápido.' } as Slide)
   assert.equal(versus.querySelectorAll('.slide-versus-side').length, 2)
   assert.ok(part(versus, '.slide-versus-side.highlight'))
-  assert.equal(part(versus, '.slide-versus-verdict')?.textContent, '8× más rápido.')
+  assert.equal(part(versus, '.slide-take')?.textContent, '8× más rápido.')
 
   const callout = await draw({ layout: 'callout', kicker: 'TESIS', title: 'Una decisión por lámina', body: 'El ruido oculta lo importante.', tone: 'accent', source: 'Guía editorial' } as Slide)
-  assert.equal(part(callout, '.slide-callout-frame')?.getAttribute('data-tone'), 'accent')
-  assert.equal(part(callout, '.slide-source')?.textContent, 'Guía editorial', 'where it comes from, in plain words (not in capitals)')
+  assert.equal(part(callout, '.slide')?.getAttribute('data-tone'), 'accent')
+  assert.equal(part(callout, '.slide-by')?.textContent, 'Guía editorial', 'where it comes from, in plain words (not in capitals)')
 
   const gallery = await draw({ layout: 'gallery', title: 'Muestras', images: [{ image: 'img_a1', caption: 'Acuarela' }] } as Slide)
   assert.match(words(gallery), /Muestras/)
   assert.match(words(gallery), /Acuarela/, 'a picture keeps its caption')
   const photo = await draw({ layout: 'split', title: 'Fachada', image: 'img_foto1', caption: 'Luz de mañana' } as Slide)
-  assert.ok(part(photo, '.slide-split-media .slide-photo'), 'a slide with a picture sets it beside its words')
+  assert.deepEqual([part(photo, '.slide')?.getAttribute('data-form'), part(photo, '.slide-photo') !== null], ['half', true], 'a slide with a picture sets it beside its words')
   const links = await draw({ layout: 'links', title: 'Fuentes', items: [{ url: 'https://noticias.example/a', title: 'Informe', site: 'noticias.example' }] } as Slide)
   assert.match(words(links), /Informe/)
   assert.match(words(links), /noticias\.example/)

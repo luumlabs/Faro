@@ -528,6 +528,19 @@ export class NativeLive {
       return this.status(conversation, who)
     }).finally(() => { this.returning-- })
   }
+  /**
+   * Stop pressed in that conversation: what the agent handed over ends with its run, one she took stays hers, and giving
+   * it back afterwards continues nothing (as in the browser: services/bridge.ts stopHandoff).
+   */
+  stopped(conversation: string) {
+    const control = nativeViewState(this.app).control
+    if (control?.conversationId !== conversation) return
+    control.resumable = false
+    if (this.hold?.conversation === conversation) {
+      this.hold.resume = false
+      this.persist()
+    } else if (control.reason === 'handoff' && !control.waiting) void returnMacHandoff(this.app, conversation, { mode: 'release' })
+  }
   /** Returns or releases any Mac hold for `conversation` (live take or `mac_handoff`) with lease/device validation. */
   returnControl(conversation: string, who: Principal, mode: HandoffReturnMode = 'done', controlId?: unknown) {
     return this.giveBack(conversation, who, mode === 'release', {

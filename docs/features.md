@@ -39,7 +39,9 @@
   what its own work costs and paces itself with that: nothing with a model on your Mac, dollars against your daily
   cap for what it does by itself with a model paid per use, tokens with a plan. A call whose price Faro does not know
   is not in those dollars and the cap does not hold it; Faro is told how many there were. Ask it in the chat to lower
-  that cap; raising or removing it is yours to confirm. Asking Faro to forget something also ends a look about it.
+  that cap; raising or removing it is yours to confirm. A look it promised you has a small reserve besides the cap (a
+  quarter of it): it is done on a day that spent the rest, tried again when it fails, and never dropped without telling
+  you. Asking Faro to forget something also ends a look about it.
 - **Short chat titles.** Faro gives each chat a short title after its first answer and changes it only when the topic
   really changes. Rename a chat in the conversations menu, on the Mac, the iPhone or the iPad, and Faro leaves the name
   alone. What you asked it to forget, and anything from an incognito chat, never reaches a title.
@@ -127,10 +129,15 @@ purchase when scheduling it. [How your limits work](security-model.md)
 - **Tell Faro what to follow in chat.** With the base running, Faro reviews open items and connected sources.
   Upcoming commitments can trigger private preparation. A request made on three different days at similar
   times can lead to a single check ahead of the next occurrence. Dismiss or inspect a watch in *Settings › Rules and routines*.
-- **Changes can bring a review forward.** Calendar sync and new Apple Mail can trigger an earlier review.
-  During a run of the Mac app, a successful authorized search arms an inbox check while Mail is open.
-  It checks for new arrivals without fetching message bodies. Other sources depend on scheduled reviews
-  and the tools available. Quiet hours, spending limits and retries still apply.
+- **What is new is seen within minutes.** Every five minutes Faro looks, without a model, for new mail in Apple Mail and
+  for changes in your connected calendar. It never fetches message bodies for this, and only starts once an authorized
+  search in Mail has worked. When something is new, your model gets one short question: what of it cannot wait? That
+  starts a full look at once, and the rest stays for the next review. With a model paid per use, a review with nothing
+  new is one short question too. Other sources depend on the reviews and the tools available. Quiet hours, spending
+  limits and retries still apply.
+- **It says when it cannot look.** If your mail, your calendar, a connector it reads, its model or one of your watches
+  stops answering, Faro tells you once, in plain words, and tells you again when it can. What came meanwhile still counts
+  as new, however long ago that was.
 - **Set boundaries in chat.** Try “Keep Paris updates quiet between 19:00 and 08:00.” Matching alerts stay in
   your summary. You can change the hours in chat or remove the preference. Explicit alarms still ring.
 
@@ -199,6 +206,9 @@ purchase when scheduling it. [How your limits work](security-model.md)
   tap the spot you want, then tap *2×* again to scroll the page.
   Faro waits for automatic website checks. If the site requires a human check, complete it in the live view.
   Faro can resume once it detects that the site accepted the check. Some sites may refuse embedded browsers.
+- **Stopping it on your Mac.** While Faro uses your Mac's apps, a small banner at the top of the screen says so. Press
+  **Esc twice** within a second, in any app, and all its work there stops. A single Esc is yours: it goes to the app
+  you are in.
 - **Files from the web on Mac.** Ask for your invoice and Faro can bring it: what a page downloads, or a PDF it
   opens, is saved in its work folder, where it can read it, work on it and share it with you in the chat. What you
   download yourself while you have control goes there too.
@@ -216,8 +226,9 @@ purchase when scheduling it. [How your limits work](security-model.md)
   activity it says you have held it for a while. A browser hold nobody touched for 30 minutes is given back by itself:
   if Faro had handed it to you, it tells you, leaves a line in the chat so that “continue” picks it up again, and goes
   on with whatever does not need that page. A Mac hold is given back after 15 minutes without activity, once you have
-  not touched the keyboard or mouse for a minute (never while you may be using the Mac). Neither says the job was done.
-  A hold in one chat does not freeze the others.
+  not touched the keyboard or mouse for a minute (never while you may be using the Mac), and Faro tells you the same
+  way; if you were at the Mac meanwhile, it looks whether the step was done and goes on from there. Neither says the job
+  was done. A hold in one chat does not freeze the others.
 
 ## Voice, images, plugins and connections
 

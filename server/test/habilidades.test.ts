@@ -726,39 +726,31 @@ test('a visible description edit reaches the next turn once, while a restricted 
   }
 })
 
-test('opening an older library withdraws restricted generated notes only in chats below their scope', async () => {
-  const { app, faro, dir, cleanup } = setup()
+test('a skill that comes to carry her bank data leaves the notes of the chats below its scope, and stays in the others', async () => {
+  const { app, faro, cleanup } = setup()
   const name = 'ordenar-mapas'
   const description = 'Cuando pida mapas sin etiquetas.'
   const sameLine = `    - ${name}: ${description}`
   const c = app.conversations.create(faro.id)
   const allowed = app.conversations.create(faro.id)
-  const legacy = `<contexto>\nTus habilidades cambiaron desde que empezó esta conversación.\nNuevas (cárgalas con skill_view cuando vengan al caso, como las de tu lista):\n${sameLine}\n</contexto>`
+  const note = `<contexto>\nTus habilidades cambiaron desde que empezó esta conversación.\nNuevas (cárgalas con skill_view cuando vengan al caso, como las de tu lista):\n${sameLine}\n</contexto>`
   try {
     assert.ok(manage(app, faro, [{ action: 'create', name, content: md(name, description) }]).ok)
     app.db.run('UPDATE conversations SET bank = 2 WHERE id = ?', allowed.id)
     for (const chat of [c, allowed]) {
       freezeMemory(app, chat, faro, [tool('skill_manage')])
-      const m = app.conversations.add(chat.id, { role: 'user', content: 'Hola', source: 'mac', context: legacy })
+      const m = app.conversations.add(chat.id, { role: 'user', content: 'Hola', source: 'mac', context: note })
       app.db.run('UPDATE conversations SET summary = ?, summary_until = ? WHERE id = ?', description, m.seq, chat.id)
     }
-    app.db.run('UPDATE skills SET bank = 2 WHERE name = ?', name)
-    app.db.setSetting('skills.upgrade', 2)
-    const reopened = new App({ dataDir: dir })
-    try {
-      const stored = (id: string) => reopened.db.get<{ context: string; content: string; memory_snapshot: string; summary: string }>(
-        'SELECT m.context, m.content, c.memory_snapshot, c.summary FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.id = ? AND m.role = ?', id, 'user',
-      )!
-      assert.ok(!JSON.stringify(stored(c.id)).includes(description))
-      assert.equal(stored(c.id).content, 'Hola')
-      assert.equal(stored(allowed.id).context, legacy)
-      assert.ok(stored(allowed.id).memory_snapshot.includes(description))
-      assert.equal(stored(allowed.id).summary, description)
-    } finally {
-      reopened.skills.stop()
-      await reopened.skills.idle()
-      reopened.db.close()
-    }
+    app.skills.store.carryBank(app.skills.store.live(faro.id, name)!.id, 2)
+    const stored = (id: string) => app.db.get<{ context: string; content: string; memory_snapshot: string; summary: string }>(
+      'SELECT m.context, m.content, c.memory_snapshot, c.summary FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.id = ? AND m.role = ?', id, 'user',
+    )!
+    assert.ok(!JSON.stringify(stored(c.id)).includes(description))
+    assert.equal(stored(c.id).content, 'Hola')
+    assert.equal(stored(allowed.id).context, note)
+    assert.ok(stored(allowed.id).memory_snapshot.includes(description))
+    assert.equal(stored(allowed.id).summary, description)
   } finally {
     await cleanup()
   }

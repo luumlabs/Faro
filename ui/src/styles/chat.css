@@ -196,7 +196,7 @@
 }
 /* No se envió: lo suyo, apagado. */
 .row.hers.failed .said {
-  opacity: 0.6;
+  opacity: 0.65;
 }
 /* En espera (Faro está con otra cosa): la burbuja queda en línea, sin relleno, con su letra entera: se lee bien y se
    ve que aún no ha llegado. «En espera» se dice una vez, sobre la primera; cada una lleva su «Quitar». */
@@ -466,14 +466,11 @@
     content: none;
   }
 }
-@supports (font: -apple-system-body) {
-  :root[data-phone] :is(.prose-table-scroll, .pl-numbers) {
-    font: -apple-system-body;
-    font-family: var(--sans);
-  }
-  :root[data-phone] .prose-table-scroll table {
-    font-size: .9em;
-  }
+:root[data-phone] .pl-numbers {
+  font: 400 1.0625rem/normal var(--sans);
+}
+:root[data-phone] .prose-table-scroll table {
+  font-size: .95rem;
 }
 
 /* Where an answer came from: the sites it read, quiet under its words. */
@@ -828,6 +825,10 @@ button.work-line:focus-visible,
   }
   :root[data-away] .work-wave .work-word > span {
     animation-play-state: paused;
+  }
+  /* Detenido: la frase deja de moverse en cuanto lo pide, sin esperar a que la Mac conteste. */
+  .chat[data-stopping] .work-wave .work-word > span {
+    animation: none;
   }
 
   /* Las palabras cambian subiendo: las de antes salen por arriba y, cuando casi se han ido, las nuevas llegan desde
@@ -1397,26 +1398,6 @@ button.work-line:focus-visible,
 .thread-in > .ask + .ask {
   margin-top: 0;
 }
-/* La página que Faro está mirando, en pequeño y quieta. */
-.still {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0;
-  font: var(--t-small);
-  color: var(--ink-soft);
-  animation: appear var(--calm) var(--ease) both;
-}
-.still img {
-  flex: none;
-  width: 132px;
-  height: 84px;
-  object-fit: cover;
-  object-position: top;
-  border-radius: 8px;
-  box-shadow: 0 0 0 1px var(--line);
-}
-
 /* El día en que se dijo lo que sigue. */
 .thread-day {
   margin: 6px 0 -6px;
@@ -1673,6 +1654,8 @@ button.work-line:focus-visible,
   padding: 10px 8px 11px;
   font-size: 1rem;
   line-height: 1.4;
+  /* As tall as its words; where the browser does not know how yet, Composer.tsx measures it. */
+  field-sizing: content;
   max-height: 12rem;
   overflow-y: auto;
   scrollbar-width: none;
@@ -1804,8 +1787,9 @@ button.work-line:focus-visible,
   color: var(--ink-faint);
   background: var(--paper-sunk);
 }
-/* Pulsado mientras una foto aún se aligera: se queda hundido hasta que sale (chat/Composer.tsx sendsWhenRead). */
-.round.send[aria-busy='true'] {
+/* Pulsado mientras una foto aún se aligera: se queda hundido hasta que sale (chat/Composer.tsx sendsWhenRead). Y
+   «Detener», hasta que ese turno acaba. */
+.round:is(.send, .halt)[aria-busy='true'] {
   opacity: 0.55;
   transform: scale(0.94);
 }
@@ -1909,6 +1893,20 @@ button.work-line:focus-visible,
   padding: 0 13px 0 10px;
   background: var(--paper-sunk);
   border-radius: 11px;
+}
+/* Mientras se lee, su nombre espera en tinta tenue y la hoja tiene la luz encendida. */
+.attached-doc .doc :is(svg, .doc-name) {
+  transition: color var(--calm) var(--ease);
+}
+.attached-doc[aria-busy] .doc-name {
+  color: var(--ink-faint);
+}
+.attached-doc[aria-busy] .doc svg {
+  color: var(--lamp);
+  animation: breathe 2.6s steps(8, end) infinite;
+}
+:root[data-away] .attached-doc[aria-busy] .doc svg {
+  animation-play-state: paused;
 }
 @media (pointer: coarse) {
   .attached li:not(.rf) > button {
@@ -2131,32 +2129,12 @@ button.work-line:focus-visible,
     border: 1px solid ButtonText;
   }
 }
-/* WebKit exposes the chosen iOS text size through its native body font (17 pt at Large).
-   Keep Faro's typeface and normal sizes; allow the dictation controls to grow and wrap. */
-@supports (font: -apple-system-body) {
-  :root[data-phone] .composer {
-    font: -apple-system-body;
-    font-family: var(--sans);
-  }
-  :root[data-phone] .composer textarea,
-  :root[data-phone] .composer .voice {
-    font-size: max(16px, calc(16em / 17));
-    line-height: 1.4;
-  }
-  :root[data-phone] .composer textarea {
-    max-height: min(12em, 40dvh);
-  }
-  @supports (field-sizing: content) {
-    :root[data-phone] .composer textarea {
-      field-sizing: content;
-      /* Reflow an open draft on text-size changes, overriding the inline fallback for older WebKit. */
-      height: auto !important;
-    }
-  }
-  :root[data-phone] .composer .voice {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
+:root[data-phone] .composer textarea {
+  max-height: min(12rem, 40dvh);
+}
+:root[data-phone] .composer .voice {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 @media (pointer: coarse) {
   .composer .round,
@@ -2491,6 +2469,21 @@ html.kb-landed .composer-wrap {
 }
 :root[data-away] .sheet-mark .sheet-dot {
   animation-play-state: paused;
+}
+/* What she has not seen yet: one point of the lighthouse's light by its name, until she opens it. */
+.sheet-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.sheet-news {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mark-beam);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mark-beam) 16%, transparent);
 }
 .sheet-name {
   min-width: 0;

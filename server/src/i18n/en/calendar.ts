@@ -27,7 +27,7 @@ export default {
   readApple: 'View Apple Calendar', changeApple: 'Change the external Apple calendar', appleEffect: 'Change in Apple, outside Faro',
   appleDisabled: 'Enable Apple import in Calendar to read that source. Your Faro calendar is already available.',
   appleExplicit: 'Changing Apple requires your approval of this specific operation. Everyday edits belong in your Faro calendar.',
-  alarmStarts: 'Starts at {hour}.', alarmAllDay: 'It is an all-day event.',
+  alarmStarts: 'Starts {when}.', alarmStarted: 'Started {when}.', alarmAllDay: 'It is {day}, all day.',
   alarmWhy: 'It is the reminder you set on your calendar.',
   untitled: 'Untitled event',
   unavailable: 'Connect to your Mac to view and organize its calendars.',

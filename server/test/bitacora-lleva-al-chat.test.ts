@@ -110,19 +110,8 @@ test('a task conversation she answered in is among her sessions; her current cha
   assert.equal(app.conversations.current(agent.id).id, chat.id)
 })
 
-test("the brief's last message is hers to read, and the routine she already has is told once", () => {
+test("the brief's last message is hers to read", () => {
   assert.match(MORNING_BRIEF, /\n4\. Tu último mensaje se lo escribes a ella: es el resumen que lee al abrirlo desde su Bitácora, y ahí mismo te contesta\./)
-  const { app, agent } = setup()
-  const task = app.tasks.create({ agentId: agent.id, title: 'Resumen de la mañana', instructions: 'las de antes', schedule: { type: 'daily', time: '08:00' }, createdBy: 'user' })
-  app.db.setSetting('morningBrief.taskId', task.id)
-  // What every start does before anything else (app.start): the one-time changes an older install has not had.
-  app.seed()
-  assert.equal(app.tasks.get(task.id).instructions, MORNING_BRIEF)
-  assert.equal(app.db.setting('upgrade.brief.v4', false), true)
-  // Once: what she (or a later version) writes there afterwards is not put back.
-  app.tasks.update(task.id, { instructions: 'otras' })
-  app.seed()
-  assert.equal(app.tasks.get(task.id).instructions, 'otras')
 })
 
 test('a clear appointment title can reopen its chat without reading messages, linking ambiguous or protected rooms, or rewriting the event', async () => {

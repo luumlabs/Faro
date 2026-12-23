@@ -1,8 +1,8 @@
 /*
  * Plans, lines of time and options (chat/Outline.tsx): what is neither a drawn chart nor a table, but words in order
  * (the title of a table has their lettering too). Paper and ink, almost no boxes: a thread, a brush stroke or a little
- * air set things apart, and the marks are drawn by hand (art/outline-art.ts). The lamp's light (--lamp) is only on what
- * is being done now. Everything is in `em`, so on a slide it grows with the slide. Every colour is a token
+ * air set things apart, and the marks are drawn by hand (art/outline-art.ts). The lamp's light is only on what is being
+ * done now, and under what she is advised to take. Everything is in `em`, so on a slide it grows with the slide. Every colour is a token
  * (tokens.css), so night comes by itself; what moves does so once, slowly, and only if it has just arrived
  * (`data-fresh`): with reduced motion and with `?still` it is already drawn.
  */
@@ -21,8 +21,7 @@
 }
 /* The lighthouse's light inside the ring of what is being done: the one thing in the piece that is the lamp's. */
 .ol-mark .ol-lamp {
-  fill: var(--lamp);
-  fill-opacity: 0.95;
+  fill: var(--mark-beam);
 }
 
 /* ── A plan or a line of time: the margin, the thread with its marks, and the words ── */
@@ -289,6 +288,7 @@
 }
 .compare-name {
   position: relative;
+  isolation: isolate;
   width: fit-content;
   max-width: 100%;
   padding-bottom: 0.32em;
@@ -307,8 +307,8 @@
   right: -0.65em;
   bottom: 0;
   height: 0.5em;
-  background: var(--wash-light);
-  opacity: 0.62;
+  z-index: -1;
+  background: var(--mark-wash-light);
   pointer-events: none;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M1.5 5.6C14 3.2 38 2.4 62 2.6C78 2.7 92 3.4 98.6 4.6C99.6 5.4 98.8 6.6 97 6.9C84 7.6 70 7.4 56 8C38 8.8 18 9.2 3.4 8.6C0.8 8.2 0.2 6.6 1.5 5.6Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M1.5 5.6C14 3.2 38 2.4 62 2.6C78 2.7 92 3.4 98.6 4.6C99.6 5.4 98.8 6.6 97 6.9C84 7.6 70 7.4 56 8C38 8.8 18 9.2 3.4 8.6C0.8 8.2 0.2 6.6 1.5 5.6Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
