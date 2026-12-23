@@ -71,7 +71,11 @@ export default {
   proteccionCaduco: 'La prueba esperó tres minutos y se cerró sola. Pruébala otra vez cuando puedas mirarla.',
   proteccionSinSaber: 'La protección está instalada, pero ahora no sé si funciona.',
   proteccionNoResponde: 'La protección para la pantalla bloqueada no responde, y mientras siga así no puedo usar tus apps, ni con la Mac desbloqueada. Quítala y vuelve a instalarla.',
-  pantallaEncendida: 'Dejar la pantalla siempre encendida',
+  despierta: 'Dejar tu Mac despierta',
+  siempre: 'Siempre',
+  siempreConPantalla: 'Siempre, con la pantalla encendida',
+  trabajandoQue: 'Cuando termino, se duerme como de costumbre.',
+  siempreQue: 'Hago tus encargos aunque no estés. La pantalla se apaga y se bloquea sola.',
   pantallaEncendidaQue: 'Una pantalla que no se apaga no se bloquea sola: quien pase puede leerla.',
 
   // La Mac, vista desde el iPhone

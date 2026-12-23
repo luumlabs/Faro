@@ -4,7 +4,9 @@ import { platform } from '../api/platform.ts'
 import { api, getState, requestConversation, setState, useStore, type Provider } from '../api/store.ts'
 import { saveSetting, selectLocalModel, thinkWithFirst, useLoad } from '../ajustes/acts.ts'
 import type { HostModelCatalog, HostModelServer } from '../../../shared/host-models.ts'
+import { useAct } from '../ajustes/doing.ts'
 import { RECOMMENDED, isOn, sentence, signInKind } from '../ajustes/logic.ts'
+import { awakePatch, type Awake } from '../ajustes/mac.ts'
 import { PrivacyNotice } from '../ajustes/PrivacyNotice.tsx'
 import { KeyForm, SignIn } from '../ajustes/Modelo.tsx'
 import { Lighthouse } from '../art/Lighthouse.tsx'
@@ -268,28 +270,30 @@ function Calendario({ onAnswer }: { onAnswer: (yes: boolean) => void }) {
 /**
  * Otra pregunta y dos palabras: Faro hace sus encargos cuando ella no está, y una Mac dormida o bloqueada no puede.
  * Con el «sí» la Mac se queda despierta y con la pantalla encendida (una pantalla que no se apaga no se bloquea
- * sola); con el «no», solo mientras Faro trabaja. Se cambia después hablando con Faro o en Ajustes.
+ * sola); con el «no», solo mientras Faro trabaja. Se cambia después hablando con Faro o en Ajustes › Esta Mac.
  */
 function Despierta({ onAnswer }: { onAnswer: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const answer = (yes: boolean) => {
-    if (busy) return
-    setBusy(true)
-    // Un ajuste, no una puerta: si no se guarda, la bienvenida sigue y se puede pedir después.
-    void (yes ? saveSetting({ keepAwake: 'always', keepDisplayAwake: true }).catch(() => undefined) : Promise.resolve()).then(onAnswer)
+  const { busy, failed, run } = useAct()
+  const answer = async (awake: Awake) => {
+    if (await run(() => saveSetting(awakePatch(awake)))) onAnswer()
   }
   return (
     <>
       <h1 className="wl-title">{t('bienvenida.dejoDespierta')}</h1>
       <p className="wl-say">{t('bienvenida.despiertaDice')}</p>
       <div className="wl-buttons">
-        <button type="button" className="btn primary wl-go" disabled={busy} onClick={() => answer(true)} autoFocus>
+        <button type="button" className="btn primary wl-go" disabled={busy} onClick={() => void answer('screen')} autoFocus>
           {t('bienvenida.siDespierta')}
         </button>
-        <button type="button" className="btn quiet" disabled={busy} onClick={() => answer(false)}>
+        <button type="button" className="btn quiet" disabled={busy} onClick={() => void answer('working')}>
           {t('bienvenida.soloTrabajando')}
         </button>
       </div>
+      {failed ? (
+        <p className="wl-fail" role="alert">
+          {failed}
+        </p>
+      ) : null}
     </>
   )
 }

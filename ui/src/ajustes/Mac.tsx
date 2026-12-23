@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useReturn } from '../api/front.ts'
 import { platform } from '../api/platform.ts'
 import { api, useStore } from '../api/store.ts'
-import { t } from '../i18n/index.ts'
+import { t, type Key } from '../i18n/index.ts'
 import { saveSetting, useLoad } from './acts.ts'
 import { useAct } from './doing.ts'
 import {
   afarWords,
-  displayAwakeOf,
+  awakeOf,
+  awakePatch,
   lockedWords,
   missingPanes,
   paneLine,
@@ -16,6 +17,7 @@ import {
   protectionStep,
   whileLockedOf,
   whileLockedPatch,
+  type Awake,
   type MacAccess,
   type Pane,
   type ProtectionAct,
@@ -23,14 +25,17 @@ import {
   type ProtectionStatus,
   type RemoteMacAccess,
 } from './mac.ts'
-import { Faint, Line, Remove, Switch, Word } from './parts.tsx'
+import { Faint, Line, Remove, Switch, Word, Words } from './parts.tsx'
 
 /*
  * La Mac en «Estado»: lo que le falta a Faro para usarla, cada cosa en una línea con lo único que la arregla; el
- * interruptor de la pantalla bloqueada con lo que pasa de verdad; y la pantalla siempre encendida. Solo en la Mac:
+ * interruptor de la pantalla bloqueada con lo que pasa de verdad; y si se queda despierta. Solo en la Mac:
  * en el iPhone, una línea tenue dice cómo está la Mac (`useMacAfar`).
  * Las palabras y lo que toca en cada caso se deciden en mac.ts.
  */
+
+/** What each way of keeping the Mac awake means for whoever has it on the table. */
+const AWAKE: Record<Awake, Key> = { working: 'concedido.trabajandoQue', always: 'concedido.siempreQue', screen: 'concedido.pantallaEncendidaQue' }
 
 /** Listas de Ajustes del Sistema que ella abrió desde aquí mientras la app está abierta (no se guarda en ningún sitio). */
 const opened = new Set<Pane>()
@@ -150,7 +155,7 @@ export function MacAcceso({ children }: { children?: ReactNode }) {
   const { access, waiting, back, byHand, fix } = useAccess()
   const { setup, status, perform, expired } = useProtection()
   const locked = whileLockedOf(settings)
-  const display = displayAwakeOf(settings)
+  const awake = awakeOf(settings)
   const step = protectionStep(setup, status, locked === true)
   return (
     <>
@@ -174,9 +179,18 @@ export function MacAcceso({ children }: { children?: ReactNode }) {
           <Switch label={t('concedido.bloqueada')} on={locked} onChange={(on) => saveSetting(whileLockedPatch(on))} />
         </Line>
       ) : null}
-      {display !== null ? (
-        <Line label={t('concedido.pantallaEncendida')} detail={t('concedido.pantallaEncendidaQue')}>
-          <Switch label={t('concedido.pantallaEncendida')} on={display} onChange={(on) => saveSetting({ keepDisplayAwake: on })} />
+      {awake ? (
+        <Line label={t('concedido.despierta')} detail={t(AWAKE[awake])}>
+          <Words
+            label={t('concedido.despierta')}
+            value={awake}
+            options={[
+              { value: 'working', label: t('bienvenida.soloTrabajando') },
+              { value: 'always', label: t('concedido.siempre') },
+              { value: 'screen', label: t('concedido.siempreConPantalla') },
+            ]}
+            onChange={(v) => saveSetting(awakePatch(v))}
+          />
         </Line>
       ) : null}
       {children}

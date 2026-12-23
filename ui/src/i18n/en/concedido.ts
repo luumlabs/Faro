@@ -71,7 +71,11 @@ export default {
   proteccionCaduco: 'The test waited three minutes and closed by itself. Try it again when you can watch it.',
   proteccionSinSaber: 'The protection is installed, but right now I can’t tell whether it works.',
   proteccionNoResponde: 'The protection for the locked screen is not answering, and while it stays that way I can’t use your apps, not even with the Mac unlocked. Remove it and install it again.',
-  pantallaEncendida: 'Keep the display always on',
+  despierta: 'Keep your Mac awake',
+  siempre: 'Always',
+  siempreConPantalla: 'Always, with the display on',
+  trabajandoQue: 'Once I am done it sleeps as usual.',
+  siempreQue: 'I get things done while you are away. The display still turns off and locks.',
   pantallaEncendidaQue: 'A display that never sleeps never locks itself: anyone passing by can read it.',
 
   // The Mac, seen from the iPhone

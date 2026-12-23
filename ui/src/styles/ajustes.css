@@ -214,6 +214,8 @@ button.aj-line:active {
 .aj-line:has(.aj-words) { align-items: center; flex-wrap: wrap; gap: 8px; }
 .aj-line-do:has(.aj-words) { max-width: 100%; }
 .aj-line:has(.aj-words) .aj-line-what { flex: 1 0 min-content; }
+/* An explanation needs its width: where the words would leave it less, they go under it. */
+.aj-line:has(.aj-words) .aj-line-what:has(> small) { flex: 1 1 16rem; }
 @media (max-width: 480px) {
   .aj-line:has(.aj-words) .aj-line-what { flex-basis: 100%; }
   .aj-line-do:has(.aj-words), .aj-line-do .aj-words { width: 100%; }

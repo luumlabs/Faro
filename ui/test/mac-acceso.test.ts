@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   afarWords,
-  displayAwakeOf,
+  awakeOf,
+  awakePatch,
   lockedWords,
   missingPanes,
   paneLine,
@@ -117,10 +118,9 @@ test('locked Mac access and display stay under device control', () => {
   assert.deepEqual(whileLockedPatch(true), { macWhileLocked: 'background' })
   assert.deepEqual(whileLockedPatch(false), { macWhileLocked: 'stop' })
 
-  // The display switch exists only while the Mac stays always awake: anywhere else the server would switch it back off.
-  assert.equal(displayAwakeOf({ keepAwake: 'always', keepDisplayAwake: false }), false)
-  assert.equal(displayAwakeOf({ keepAwake: 'always', keepDisplayAwake: true }), true)
-  assert.equal(displayAwakeOf({ keepAwake: 'working', keepDisplayAwake: false }), null)
-  assert.equal(displayAwakeOf({ keepAwake: 'always' }), null)
-  assert.equal(displayAwakeOf(null), null)
+  // Awake and with its screen on are one answer of three: the screen stays on only while the Mac does not sleep.
+  for (const awake of ['working', 'always', 'screen'] as const) assert.equal(awakeOf(awakePatch(awake)), awake)
+  assert.equal(awakeOf({ keepAwake: 'working', keepDisplayAwake: true }), 'working')
+  assert.equal(awakeOf({}), null)
+  assert.equal(awakeOf(null), null)
 })
