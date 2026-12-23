@@ -245,8 +245,7 @@ test('C11 isolation & cleanup: isolated per App and per agent; cleaned on retire
     // Agent peer in appA only sees a2, cannot stop a1's ID or appB's ID.
     const a1Entry = (await listShellProcesses(wA.app, { agentId: wA.main.id }))[0]!
     const peerList = await tool('shell_processes').run({}, wA.ctxFor(wA.peer))
-    assert.match(peerList.content, /a2/)
-    assert.doesNotMatch(peerList.content, /a1|b1/)
+    assert.deepEqual(peerList.content.match(/(?<=sesión=)\w+/g), ['a2'])
 
     const crossStop = await tool('shell_stop').run({ id: a1Entry.id }, wA.ctxFor(wA.peer))
     assert.equal(crossStop.outcome, 'blocked')
