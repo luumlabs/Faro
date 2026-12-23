@@ -108,6 +108,25 @@ test('an incognito one says that it is there and that it works, never its name n
   assert.equal(sheet.in('Efímero', '.sheet-ren'), null, 'and has no name to change')
 })
 
+test('a point of light by its name says that there is something she has not seen: not in the one before her, nor where its state says more', async (t) => {
+  const rows: Row[] = [
+    { ...faro, news: true },
+    { id: 'garden', title: 'Huerto', stands: 'Falta comprar tierra', news: true },
+    { id: 'trip', title: 'Viaje a Japón' },
+    { id: 'videos', title: 'Vídeos', news: true },
+    { id: 'mail', title: 'Correo', news: true },
+    { id: 'here', title: 'Recetas', news: true },
+  ]
+  const sheet = await openSheet(t, listing(rows), { current: 'here', pulse: { running: { videos: 'agt_1' }, codes: { mail: { id: 'wait_1' } } } })
+  assert.deepEqual(sheet.news(), ['Faro', 'Huerto'])
+  assert.equal(sheet.in('Huerto', '.sheet-news').getAttribute('aria-label'), 'Hay algo nuevo')
+  assert.equal(sheet.row('Huerto').line, 'Falta comprar tierra')
+  // One of them ends its work with the list open: it says so there and then.
+  rows[2]!.news = true
+  await sheet.changed('run')
+  assert.deepEqual(sheet.news(), ['Faro', 'Huerto', 'Viaje a Japón'])
+})
+
 test('one with no name yet says its last line, as plain words', async (t) => {
   const sheet = await openSheet(t, listing([faro, { id: 'cnv_n', title: '', lastMessage: '**Tres** opciones para `Lisboa`' }, { id: 'cnv_v', title: '' }]))
   assert.deepEqual(sheet.names(), ['Faro', 'Tres opciones para Lisboa', 'Conversación nueva'])

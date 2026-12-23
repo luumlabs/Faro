@@ -76,6 +76,7 @@ export default {
   conversacionCon: 'Conversación con {name}',
   sesionNueva: 'Conversación nueva',
   sinSesiones: 'Todavía no hay conversaciones.',
+  hayAlgoNuevo: 'Hay algo nuevo',
   borrarEstaSesion: '¿Borrar esta conversación?',
   borrarSesionTitulo: 'Borrar la conversación «{title}»',
   renombrar: 'Cambiar el nombre',

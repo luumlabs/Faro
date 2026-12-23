@@ -224,9 +224,11 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
   const hear = (e: unknown) => { for (const f of [...hears]) f(e) }
   /** The base can be reached. */
   let up = true
+  /** How far she has seen each one, on whichever device: to begin with, all of it. */
+  const seen = new Map(talks.map((c) => [c.id, c.said.at(-1)?.seq ?? 0]))
   const find = (id: string) => talks.find((c) => c.id === id)
   const gone = () => { throw new view.ApiError('Ya no está', 404) }
-  const conversation = ({ said, ...c }: Talk) => ({ agentId: AGENT.id, kind: 'chat', incognito: false, createdAt: said[0]?.createdAt ?? new Date().toISOString(), updatedAt: said.at(-1)?.createdAt ?? new Date().toISOString(), ...c })
+  const conversation = ({ said, ...c }: Talk) => ({ agentId: AGENT.id, kind: 'chat', incognito: false, createdAt: said[0]?.createdAt ?? new Date().toISOString(), updatedAt: said.at(-1)?.createdAt ?? new Date().toISOString(), ...(said.some((m) => m.role === 'assistant' && m.seq > (seen.get(c.id) ?? 0)) ? { news: true } : {}), ...c })
   const message = (c: Talk) => (m: Said) => ({ ...m, conversationId: c.id, reasoning: '', source: m.role === 'user' ? 'mac' : 'agent', hidden: false })
   const page = (c: Talk, q: URLSearchParams) => {
     const n = (name: string) => Number(q.get(name) ?? 0)
@@ -243,6 +245,7 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
     const url = new URL(path, 'http://faro.invalid')
     const [, , kind, id, what] = url.pathname.split('/')
     if (method === 'POST' && what === 'messages') return { runId: 'run_1', queued: false }
+    if (method === 'POST' && what === 'seen') seen.set(id!, find(id!)?.said.at(-1)?.seq ?? 0)
     if (method !== 'GET') return {}
     if (kind === 'agents' && what === 'current') return conversation(find('cnv_faro') ?? talks[0]!)
     if (kind === 'agents' && what === 'conversations') {
@@ -413,6 +416,17 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
       find(id)!.title = title
       hear({ type: 'conversation.updated', id })
       await settle(40)
+    },
+    /** The page is out of her sight, `meanwhile` happens, and she looks at it again. */
+    unseen: async (meanwhile: () => unknown) => {
+      const sight = async (hidden: boolean) => {
+        Object.assign(document, { hidden })
+        document.dispatchEvent(new FakeEvent('visibilitychange'))
+        await settle(20)
+      }
+      await sight(true)
+      await meanwhile()
+      await sight(false)
     },
     /** The link goes, `meanwhile` happens (there, or here), and it comes back: this screen hears that it is, and nothing of what it missed. */
     away: async (meanwhile: () => unknown) => {

@@ -27,6 +27,7 @@ import { GuestDesktopButton } from '../chat/GuestDesktop.tsx'
 import { clearPicks } from '../chat/picks.ts'
 import { readingAt, useStandAt } from '../chat/place.ts'
 import { AsideContext, type Aside } from '../chat/say.ts'
+import { useSeen } from '../chat/seen.ts'
 import { atEndOf, leaving, without, writingIn, type Place, type Trail } from '../chat/trail.ts'
 import { ReaderHost } from '../chat/Reader.tsx'
 import { readSheetAhead, sessionStatus, Sessions, sheetShownLast, type Conversation } from '../chat/Sessions.tsx'
@@ -867,12 +868,13 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   const sheetAgent = agent?.id
   useEffect(() => {
     if (!live || running || !sheetAgent) return
-    const ahead = window.setTimeout(() => readSheetAhead({ id: sheetAgent }, getState().versions.conversation ?? 0), 450)
+    const ahead = window.setTimeout(() => readSheetAhead({ id: sheetAgent }), 450)
     return () => window.clearTimeout(ahead)
   }, [sheetAgent, live, running, id, version])
 
   // La conversación que está mirando no le manda avisos de sí misma («Tu respuesta está lista»).
   useEffect(() => (id && agent ? showingConversation(agent.id, id) : undefined), [agent?.id, id])
+  useSeen(id, active && atItsEnd)
 
   // What the thread draws of it: never her words, only whether they can go as she wrote them.
   const loginView = useMemo(() => login && { key: login.key, prefill: login.prefill, requestId: login.requestId, asWritten: !!login.held, saved: login.saved }, [login])
@@ -897,7 +899,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
                 (ui/TopSlots.tsx): the thread starts right under it. The model has its one place, by the field she
                 writes in (chat/ThinkWith.tsx). */}
             <TopSlot where="context" shown={selected}>
-              <button ref={who} type="button" className="who" aria-haspopup="dialog" aria-expanded={sheet} aria-label={`${title}${after ? ` · ${after}` : ''}. ${t('chat.conversaciones')}`} onPointerDown={() => !sheet && readSheetAhead(agent, getState().versions.conversation ?? 0)} onClick={() => { void haptic('soft'); setSheet(!sheet) }}>
+              <button ref={who} type="button" className="who" aria-haspopup="dialog" aria-expanded={sheet} aria-label={`${title}${after ? ` · ${after}` : ''}. ${t('chat.conversaciones')}`} onPointerDown={() => !sheet && readSheetAhead(agent)} onClick={() => { void haptic('soft'); setSheet(!sheet) }}>
                 <span className="who-brand" aria-hidden="true"><PlaceArt place="faro" size={24} /></span>
                 <b>{title}</b>
                 {after && <span className="who-title">· {after}</span>}

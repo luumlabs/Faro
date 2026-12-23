@@ -2713,6 +2713,21 @@ html.kb-landed .composer-wrap {
 :root[data-away] .sheet-mark .sheet-dot {
   animation-play-state: paused;
 }
+/* What she has not seen yet: one point of the lighthouse's light by its name, until she opens it. */
+.sheet-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.sheet-news {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mark-beam);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mark-beam) 16%, transparent);
+}
 .sheet-name {
   min-width: 0;
   font: 500 0.9375rem/1.35 var(--sans);

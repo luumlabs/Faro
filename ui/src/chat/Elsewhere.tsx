@@ -43,7 +43,7 @@ export function useElsewhere(agentId: string | undefined, current: string | unde
     if (!busy || !agentId) return
     let alive = true
     try {
-      readSheet(agentId, version).then((r) => alive && setRead({ agentId, list: r.list }), () => undefined)
+      readSheet(agentId).then((r) => alive && setRead({ agentId, list: r.list }), () => undefined)
     } catch {
       // No client yet: the list is read once there is one.
     }

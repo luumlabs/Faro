@@ -53,6 +53,8 @@ export interface Conversation {
   lastMessage?: string
   /** Faro's own conversation: always there to come back to, first in her list, where what it says unprompted goes. */
   main?: true
+  /** In her list: Faro said something in it that she has not had before her on any of her devices (seen()). */
+  news?: true
   /**
    * In her list, a task's conversation that will run again: when (never a watch's command). The list draws it with a
    * clock and these words («Cada día a las 8:00»).
@@ -145,6 +147,7 @@ export function toConversation(r: any): Conversation {
     // Shown as the chat's name while it has no title (the sessions list): an agent's words, without their Markdown.
     lastMessage: r.last_message ? plainTitle(r.last_message) : undefined,
     ...(r.main ? { main: true as const } : {}),
+    ...(r.news ? { news: true as const } : {}),
     ...(r.task_schedule ? { schedule: listedSchedule(r.task_schedule) } : {}),
   }
 }
@@ -498,6 +501,11 @@ export class ConversationService {
     if (!r.changes) return false
     bus.publish({ type: 'conversation.updated', conversation: this.get(conversationId) })
     return true
+  }
+
+  /** She has it before her on one of her devices: what has been said in it is no news on the others either. */
+  seen(conversationId: string) {
+    this.db.run('UPDATE conversations SET seen_seq = (SELECT COALESCE(MAX(seq), 0) FROM messages WHERE conversation_id = ?) WHERE id = ?', conversationId, conversationId)
   }
 
   /** Applies any secrets already redacted in `conversationId` across all text fields of `TaskProgress`. */

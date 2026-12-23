@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api, useStore, type Agent, type TaskProgress } from '../api/store.ts'
+import { api, getState, useStore, type Agent, type TaskProgress } from '../api/store.ts'
 import { ownWords } from '../api/failed.ts'
 import { useLink } from '../api/link.ts'
 import { isLocal } from '../api/messages-merge.ts'
@@ -20,10 +20,11 @@ import { Edge } from './Edge.tsx'
 /*
  * «Conversaciones»: the compact sheet behind the name at the top. Chats and tasks have separate lists. Within each,
  * what waits for her and what is at work comes first, with «Faro» pinned in Chats; each says how what is open in it
- * stands. The list goes on as she scrolls. Open one, start a new one or an ephemeral one, rename one in its own line,
- * delete one after a second tap. Titles are the server's: Faro gives each chat a short one, and the name she gives one
- * is hers for good (server/src/agents/titles.ts). Every screen hears a new one (conversation.updated). One with no
- * title yet is named by its last line or the line a search found, as plain words.
+ * stands, and a point of light by its name says that there is something she has not seen. The list goes on as she
+ * scrolls. Open one, start a new one or an ephemeral one, rename one in its own line, delete one after a second tap.
+ * Titles are the server's: Faro gives each chat a short one, and the name she gives one is hers for good
+ * (server/src/agents/titles.ts). Every screen hears a new one (conversation.updated). One with no title yet is named by
+ * its last line or the line a search found, as plain words.
  *
  * The search looks in everything that was said, in both lists, as she types: each result shows the words that brought
  * it and when they were said, and a tap opens that conversation right there. Under them, those that spoke of it in
@@ -52,6 +53,8 @@ export interface Conversation {
   taskProgress?: TaskProgress
   /** Her main agent's permanent conversation («Faro»): first in her list, where Faro speaks unprompted. */
   main?: boolean
+  /** Something was said in it that she has not seen on any of her devices (chat/seen.ts). */
+  news?: boolean
   /** A task's conversation that will run again: when («Cada día a las 8:00»). */
   schedule?: Schedule
 }
@@ -155,12 +158,13 @@ let changeCount = 0
 const withChangesSince = (agentId: string, since: number, list: Conversation[]) =>
   changes.reduce((rows, c) => (c.at > since && c.agentId === agentId ? c.edit(rows) : rows), list)
 
-/**
- * Asks the Mac for an agent's list. Asked again while one is on its way with nothing changed since (`version`: the
- * store's count of conversation changes), it shares that one.
- */
-export function readSheet(agentId: string, version: number): Promise<SheetRead> {
+/** Moves with what may change her list: a conversation, a task's clock, a turn that ends and leaves something to read. */
+const listVersion = ({ versions }: { versions: Record<string, number> }) => (versions.conversation ?? 0) + (versions.calendar ?? 0) + (versions.run ?? 0)
+
+/** Asks the Mac for an agent's list. Asked again while one is on its way with nothing changed since, it shares that one. */
+export function readSheet(agentId: string): Promise<SheetRead> {
   const client = api()
+  const version = listVersion(getState())
   const key = agentId
   const pending = of(reading, client).get(key)
   if (pending && pending.version === version) return pending.read
@@ -210,10 +214,10 @@ function editShownLast(agentId: string, edit: (list: Conversation[]) => Conversa
  * Reads the sheet ahead, so it opens whole: when the conversation settles and when her finger lands on the name (the
  * tap comes a tenth of a second later). A read that fails here says nothing: the sheet asks again when it opens.
  */
-export function readSheetAhead(agent: Pick<Agent, 'id'> | undefined, version: number): void {
+export function readSheetAhead(agent: Pick<Agent, 'id'> | undefined): void {
   if (!agent) return
   try {
-    void readSheet(agent.id, version).catch(() => undefined)
+    void readSheet(agent.id).catch(() => undefined)
   } catch {
     // No client yet (the app is still starting): the sheet reads when it opens.
   }
@@ -242,10 +246,7 @@ export function Sessions({
 }) {
   // Drawn at once from the last read, when there is one; the read that follows replaces it in a single change.
   const [shown] = useState(() => sheetShownLast(agent.id))
-  // A completed or rescheduled task can lose its clock without changing the room itself.
-  const conversationVersion = useStore((s) => s.versions.conversation ?? 0)
-  const scheduleVersion = useStore((s) => s.versions.calendar ?? 0)
-  const version = conversationVersion + scheduleVersion
+  const version = useStore(listVersion)
   const running = useStore((s) => s.running) ?? EMPTY_REC
   const approvals = useStore((s) => s.approvals) ?? EMPTY_LIST
   const asks = useStore((s) => s.asks) ?? EMPTY_LIST
@@ -308,11 +309,11 @@ export function Sessions({
     readFailed.current = words
     setFailed(words)
   }, [])
-  const load = useCallback((v: number) => {
+  const load = useCallback(() => {
     let alive = true
     let asked: Promise<SheetRead>
     try {
-      asked = readSheet(agent.id, v)
+      asked = readSheet(agent.id)
     } catch (e) {
       asked = Promise.reject(e)
     }
@@ -328,7 +329,7 @@ export function Sessions({
       alive = false
     }
   }, [agent.id, readWent, readFailedNow])
-  useEffect(() => load(version), [load, version])
+  useEffect(() => load(), [load, version])
 
   // Asked as she types, a breath after each key; then, once she has stopped, for what spoke of it in other words.
   useEffect(() => {
@@ -609,7 +610,10 @@ export function Sessions({
                       <span className="sheet-mark" aria-hidden="true">
                         {main ? <Lighthouse size={22} /> : status !== 'idle' ? <span className="sheet-dot" /> : when || c.kind === 'task' ? <Icon name="clock" size={16} /> : null}
                       </span>
-                      <span className="sheet-name">{found ? <Marked text={shownName} words={searchWords(q)} /> : shownName}</span>
+                      <span className="sheet-title">
+                        <span className="sheet-name">{found ? <Marked text={shownName} words={searchWords(q)} /> : shownName}</span>
+                        {c.news && status === 'idle' && c.id !== current && <span className="sheet-news" role="img" aria-label={t('chat.hayAlgoNuevo')} />}
+                      </span>
                       {time && <span className="sheet-when">{time}</span>}
                       <span className="sheet-sub">
                         {found && c.kind === 'task' && <>{t('chat.sesionTarea')} · </>}

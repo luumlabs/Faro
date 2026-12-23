@@ -1454,6 +1454,9 @@ export const MIGRATIONS: string[] = [
    INSERT INTO settings (key, value) SELECT 'matters.unread', json_group_array(id) FROM (
      SELECT id FROM conversations WHERE kind = 'chat' AND incognito = 0 AND updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-10 days') ORDER BY updated_at DESC LIMIT 8
    ) HAVING COUNT(*) > 0;`,
+  // How far she has seen each conversation, on whichever of her devices. What was there until now is not news.
+  `ALTER TABLE conversations ADD COLUMN seen_seq INTEGER NOT NULL DEFAULT 0;
+   UPDATE conversations SET seen_seq = (SELECT COALESCE(MAX(seq), 0) FROM messages);`,
 ]
 
 /**

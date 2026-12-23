@@ -130,6 +130,30 @@ test('«Faro» is made once, comes first in her list however long ago she wrote 
   } finally { await h.cleanup() }
 })
 
+test('what Faro said and she has not seen is marked in her list, until she has it before her on any of her devices', async () => {
+  const h = await boot()
+  try {
+    const faro = h.app.conversations.ensureMain(h.main)
+    const garden = talk(h.app, h.main, 'Huerto de azotea', 'Tengo tomates en la azotea', 'Riega al amanecer.')
+    const trip = h.app.conversations.create(h.main, 'chat', 'Viaje a Kioto').id
+    // Her own words, a step of the work and what is not shown are nothing to read.
+    h.app.conversations.add(trip, { role: 'user', source: 'mac', content: 'Quiero ir en abril' })
+    h.app.conversations.add(trip, { role: 'assistant', source: 'agent', content: '', toolCalls: [{ id: 'c1', name: 'web_search', arguments: '{}' }] } as any)
+    h.app.conversations.add(trip, { role: 'tool', source: 'agent', content: 'vuelos', toolCallId: 'c1', toolName: 'web_search' })
+    h.app.conversations.add(trip, { role: 'assistant', source: 'agent', content: 'nota interna', hidden: true })
+    const marked = async () => ((await h.call('GET', `/api/agents/${h.main}/conversations`)).json as any[]).filter((c) => c.news).map((c) => c.id)
+    assert.deepEqual(await marked(), [garden])
+    assert.equal((await h.call('POST', `/api/conversations/${garden}/seen`)).status, 200)
+    assert.deepEqual(await marked(), [])
+    h.app.conversations.add(garden, { role: 'user', source: 'iphone', content: '¿Y en invierno?' })
+    assert.deepEqual(await marked(), [], 'what she writes from another device is not news')
+    h.app.conversations.add(garden, { role: 'assistant', source: 'agent', content: 'Una vez por semana.' })
+    h.app.conversations.add(faro, { role: 'assistant', source: 'agent', content: 'Buenos días.' })
+    assert.deepEqual((await marked()).sort(), [faro, garden].sort())
+    assert.equal(((await h.call('GET', `/api/agents/${h.main}/conversations?q=tomates`)).json as any[])[0].news, true, 'found, it says so too')
+  } finally { await h.cleanup() }
+})
+
 test('a Faro from before goes on in its latest chat; once it had one, a deleted «Faro» comes back as a blank page', async () => {
   const h = await boot({ seed: false })
   try {
@@ -444,6 +468,19 @@ test('a base from the time of the tree keeps her conversations and which one is 
   assert.equal(old.setting('conversations.mainMade.a', false), true)
   assert.equal(old.setting('tree.openBranch', null), null)
   assert.equal(old.get<{ id: string }>("SELECT id FROM tasks WHERE id = 'job'")?.id, 'job')
+})
+
+test('a base from before her list told what is new: what was already said there is not', (t) => {
+  const at = MIGRATIONS.findIndex((m) => m.includes('ADD COLUMN seen_seq'))
+  assert.ok(at > 0)
+  const old = olderBase(t, at, '', (raw) => {
+    conversation(raw, 'garden', 'Huerto')
+    conversation(raw, 'blank', '')
+    raw.prepare("INSERT INTO messages(id,conversation_id,role,content,created_at) VALUES('m1','garden','assistant','Riega al amanecer',?)").run(TS)
+  })
+  const { last } = old.get<{ last: number }>('SELECT MAX(seq) AS last FROM messages')!
+  assert.ok(last > 0)
+  assert.deepEqual(old.all('SELECT id, seen_seq FROM conversations ORDER BY id').map((r) => ({ ...r })), [{ id: 'blank', seen_seq: last }, { id: 'garden', seen_seq: last }])
 })
 
 test('a base with a dossier and moved topics: what she confirmed by hand is a memory of hers, and moved words have the date they were said on', (t) => {

@@ -25,6 +25,7 @@ export interface Row {
   lastMessage?: string
   schedule?: Schedule
   taskProgress?: TaskProgress
+  news?: boolean
 }
 
 /** What the app knows of who works and what waits for her. */
@@ -139,6 +140,8 @@ export async function openSheet(t: TestContext, base: Base, { pulse = {}, curren
   return {
     $, $$, open, close, opened, heard, deleted, sheetShownLast,
     names: () => $$('.sheet-row').map((r) => words(r.querySelector('.sheet-name'))),
+    /** Those whose name has the light of something she has not seen. */
+    news: () => $$('.sheet-row').filter((r) => r.querySelector('.sheet-news')).map((r) => words(r.querySelector('.sheet-name'))),
     /** What a conversation says of itself: the line under its name, when it was, its state, and the mark before it. */
     row: (name: string) => {
       const r = rowOf(name)
@@ -186,8 +189,8 @@ export async function openSheet(t: TestContext, base: Base, { pulse = {}, curren
       for (const f of [...s.heard]) f()
       await settle()
     },
-    changed: async () => {
-      s.state = { ...s.state, versions: { conversation: s.state.versions.conversation + 1 } }
+    changed: async (what = 'conversation') => {
+      s.state = { ...s.state, versions: { ...s.state.versions, [what]: (s.state.versions[what] ?? 0) + 1 } }
       for (const f of [...s.heard]) f()
       await settle()
     },
