@@ -10,7 +10,8 @@ import { withWindowAsks } from './support/window.ts'
 
 /*
  * Joining a phone to the computer Faro lives on (views/Pair.tsx, pairing/flow.ts), as it is seen on the phone: every
- * step can be left, whatever does not answer; and what is offered after a failure is what can work.
+ * step can be left, whatever does not answer; what is offered after a failure is what can work; and only the App
+ * Store's edition offers to write without a base.
  */
 
 /** The phone, the private network and the computer at the other end. What a test leaves pending never answers. */
@@ -170,4 +171,9 @@ test('a code that computer does not take is not offered again, only another one'
   await page.press('bienvenida.volver')
   await page.paste()
   assert.deepEqual(page.buttons(), [text('bienvenida.reintentar'), text('bienvenida.otroCodigo')])
+})
+
+test('only the App Store’s edition offers to write without a base', async (t) => {
+  assert.ok(!(await show(t)).buttons().includes(text('bienvenida.abrirPad')))
+  assert.ok((await show(t, true)).buttons().includes(text('bienvenida.abrirPad')))
 })

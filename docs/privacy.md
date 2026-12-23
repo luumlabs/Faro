@@ -91,6 +91,6 @@ from Faro.app. [Their removal and retained backups](../SECURITY.md#uninstalling-
 
 ## Local writing and web sources
 
-Choose “Use Faro without an account” on iOS or in the Mac App Store edition. Notes, text you open, lists and conversations stay in memory on that device. The device searches the current note. On compatible systems, Apple Intelligence can answer using that note and recent messages in the current conversation. These sessions do not sync to a Faro base. Closing this workspace clears them. The original files you opened stay where they were.
+Choose “Use Faro without an account” in the App Store editions for iPhone, iPad and Mac. Notes, text you open, lists and conversations stay in memory on that device. The device searches the current note. On compatible systems, Apple Intelligence can answer using that note and recent messages in the current conversation. These sessions do not sync to a Faro base. Closing this workspace clears them. The original files you opened stay where they were.
 
 The Mac App Store base and an updated base paired with an App Store iOS client use the same web policy across shared conversations and background tasks. Public searches in a live chat use the Mwmbl API for destination links. Private searches do not fall back to another index. A configured SearXNG command remains separate. The automated reader skips restricted publishers, including YouTube, Reddit and Apple. You can open their links in your own browser. Source badges are locally generated initials.

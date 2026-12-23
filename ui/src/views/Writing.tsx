@@ -194,9 +194,14 @@ function Pad({ close }: { close: () => void }) {
   </dialog>, document.body)
 }
 
+/** Only in the App Store's editions, which have to be of use before there is a base: each one says that it is one. */
 export function Writing() {
+  const [store, setStore] = useState(!!window.faroDesktop?.writing)
   const [open, setOpen] = useState(false)
-  if (!(platform === 'mobile' && mobileOS() === 'ios') && !window.faroDesktop?.writing) return null
+  useEffect(() => {
+    if (platform === 'mobile' && mobileOS() === 'ios') void FaroWriting.status().then((s) => setStore(s.store), () => undefined)
+  }, [])
+  if (!store) return null
   return <>
     <button className="link writing-entry" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
       {t('bienvenida.abrirPad')}
