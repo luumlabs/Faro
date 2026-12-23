@@ -103,8 +103,6 @@ export interface ComposerHandle {
   /** Words to start from, before whatever she had written: nothing of hers is lost. The caret goes to the end. */
   quote: (text: string) => void
   focus: () => void
-  submitIfUnchanged: (expected: string) => boolean
-  restoreIfEmpty: (value: string) => void
   /** Nothing of hers in the field (no words, nothing attached or pointed to): words that did not go can come back. */
   free: () => boolean
   /** What she points to, as chips in the field (added to those already there), and the caret after her words. */
@@ -828,15 +826,6 @@ export const Composer = forwardRef<
           el.focus()
           el.setSelectionRange(el.value.length, el.value.length)
         })
-      },
-      submitIfUnchanged: (expected) => {
-        if (disabled || voice !== 'idle' || draftText.current.trim() !== expected || images.length || arriving.length || docs.length || pointed.length || codeTo || secret) return false
-        void send()
-        return true
-      },
-      restoreIfEmpty: (value) => {
-        if (draftText.current || voice !== 'idle' || images.length || arriving.length || docs.length || pointed.length || locked) return
-        change(value)
       },
       free: () => voice === 'idle' && !recorder.current && !voiceUpload.current && !draftText.current && !images.length && !arriving.length && !docs.length && !pointed.length,
       say: setNote,

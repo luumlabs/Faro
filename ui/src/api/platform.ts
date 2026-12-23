@@ -388,12 +388,6 @@ const ENDPOINT_TTL_MS = 3000
 const endpointClock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
 /**
- * The tailnet forwarder's address right now, from the plugin. Kept briefly (3 s, strictly under
- * LoopbackForwarder's 5 s suspendGap) while the page stays continuously in front so bursts of HTTP
- * requests on «ready» and immediate message sends reuse the warm keep-alive socket without waiting on
- * the Capacitor bridge; cleared at once on any backgrounding, scene transition, network switch or close.
- */
-/**
  * The tunnel gave no way to the base, so what it was asked for was never sent: marked for api/failed.ts
  * (`neverArrived`), so that what waits for the link (a dictation) waits for it and is not taken for a refusal.
  */
@@ -403,6 +397,12 @@ function noTunnel(e?: unknown): Error {
   return Object.assign(error, { tunnel: true })
 }
 
+/**
+ * The tailnet forwarder's address right now, from the plugin. Kept briefly (3 s, strictly under
+ * LoopbackForwarder's 5 s suspendGap) while the page stays continuously in front so bursts of HTTP
+ * requests on «ready» and immediate message sends reuse the warm keep-alive socket without waiting on
+ * the Capacitor bridge; cleared at once on any backgrounding, scene transition, network switch or close.
+ */
 export function tailnetEndpoint(host: string, port: number, resetNow = false, checkTunnel = false, replacePort?: number, refreshSignal?: AbortSignal): Promise<Endpoint> {
   if (refreshSignal?.aborted) return Promise.reject(refreshSignal.reason)
   const key = `${host}:${port}`

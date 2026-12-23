@@ -3,9 +3,9 @@ import DOMPurify from 'dompurify'
 import { fenceStep, type Fence } from './chat/prose.ts'
 
 /*
- * The one door through which words become HTML (Prose, <Markdown>, Memoria's inline text): everything a model, a web
- * page or a file wrote is Markdown rendered by `marked` and then cut down to Markdown's own shapes. Nobody else calls
- * DOMPurify or sets innerHTML with outside text (ui/test/markdown-policy.test.ts keeps it so).
+ * The one door through which words become HTML (chat/Prose.tsx): everything a model, a web page or a file wrote is
+ * Markdown rendered by `marked` and then cut down to Markdown's own shapes. Nobody else calls DOMPurify or sets
+ * innerHTML with outside text (ui/test/markdown-policy.test.ts keeps it so).
  *
  * The rule (audit of 10 Nov 2026, M5): an answer can be text, lists, tables, code and links — it can never wear the
  * app's clothes. So: a tag allow-list (no form controls, images, frames, SVG or styles), and no `class`, `id`,
@@ -32,9 +32,6 @@ export const PROSE_TAGS = [
   ...['em', 'strong', 'del', 'b', 'i', 'u', 's', 'sub', 'sup', 'kbd', 'mark', 'a'],
   ...['table', 'thead', 'tbody', 'tr', 'th', 'td'],
 ] as const
-
-/** One line of Memoria: emphasis, code and links, nothing that makes a block. */
-export const INLINE_TAGS = ['code', 'em', 'strong', 'del', 'a', 'br'] as const
 
 /** The name Faro has for something that was said («r123»), when a link leads there. */
 export const momentRef = (href: string) => /^faro:(r\d{1,15})$/.exec(href.trim())?.[1]
@@ -139,21 +136,21 @@ if (DOMPurify.isSupported)
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
-function clean(html: string, text: string, tags: readonly string[]): string {
+function clean(html: string, text: string): string {
   // With no DOM to sanitize in (a test, a worker) nothing passes as HTML: the words, escaped.
   if (!DOMPurify.isSupported) return escapeHtml(text)
-  return DOMPurify.sanitize(html, { ALLOWED_TAGS: [...tags], ALLOWED_ATTR: ATTRS, ALLOWED_URI_REGEXP: URIS, ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false }) as string
+  return DOMPurify.sanitize(html, { ALLOWED_TAGS: [...PROSE_TAGS], ALLOWED_ATTR: ATTRS, ALLOWED_URI_REGEXP: URIS, ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false }) as string
 }
 
 /**
  * marked parses recursively: thousands of nesting markers on one line («>>>>…», «1. 1. 1. …») overflow the stack
  * and it throws while a message is drawn. Such text is shown as the words it is, escaped.
  */
-function parsed(parse: () => string, text: string, block: boolean): string {
+function parsed(text: string): string {
   try {
-    return parse()
+    return marked.parse(calm(text), { async: false }) as string
   } catch {
-    return block ? `<p>${escapeHtml(text)}</p>` : escapeHtml(text)
+    return `<p>${escapeHtml(text)}</p>`
   }
 }
 
@@ -195,10 +192,5 @@ export const calm = (text: string): string => {
 
 /** Markdown from outside (an answer, a note, a skill's file) as safe HTML. */
 export function markdownHtml(text: string): string {
-  return clean(parsed(() => marked.parse(calm(text), { async: false }) as string, text, true), text, PROSE_TAGS)
-}
-
-/** One line of Markdown as safe inline HTML (no paragraphs, lists or tables). */
-export function inlineMarkdownHtml(text: string): string {
-  return clean(parsed(() => marked.parseInline(calm(text), { async: false }) as string, text, false), text, INLINE_TAGS)
+  return clean(parsed(text), text)
 }

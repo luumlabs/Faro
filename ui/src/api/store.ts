@@ -277,7 +277,6 @@ export interface State {
   network: any
   settings: any
   memoryStats: any
-  unread: number
   toolGroups: string[]
   categories: string[]
   /** Bumped when a collection changes on the server; views refetch when their key changes. */
@@ -328,7 +327,6 @@ const initial: State = {
   network: null,
   settings: {},
   memoryStats: {},
-  unread: 0,
   toolGroups: [],
   categories: [],
   versions: {},
@@ -642,7 +640,6 @@ export async function refreshState() {
     network: s.network,
     settings: s.settings,
     memoryStats: s.memory,
-    unread: s.unread,
     toolGroups: s.toolGroups,
     categories: s.categories,
   }, read)
@@ -891,21 +888,6 @@ export interface OutgoingFile {
   size: number
   kind: string
 }
-
-/**
- * Sends one of her messages (CH-A2, CH-A1): the bubble is on screen in the same frame, as hers, and becomes the
- * stored one when the server has it. If it does not reach the Mac, it stays with «No se envió · Reintentar» — no
- * toast, nothing put back in the field. False when it failed.
- */
-/**
- * A verification code she typed for what waits in this conversation (api/codes.ts), in the box or the chat: straight to
- * that page or app, never to the model; the thread shows her bubble masked. `wait`: the one her screen showed (the Mac
- * refuses a code that names none), so a wait that took its place meanwhile does not get it. Throws the Mac's own sentence when it is not a code, or that
- * wait is no longer there.
- */
-// How long one try of sending her message may take (api/send-limit.ts): 20 s, and what its pictures and documents
-// take on a slow link.
-export { sendLimit }
 
 /** A reconnect can resume the same conversation. Pairing another base ends its pending sends. */
 function sendingClient(expected: FaroClient | null): FaroClient {
@@ -1184,6 +1166,12 @@ export async function lookForCodeOnce(conversationId: string, wait: string, look
   sendingClient(c)
 }
 
+/**
+ * A verification code she typed for what waits in this conversation (api/codes.ts), in the box or the chat: straight to
+ * that page or app, never to the model; the thread shows her bubble masked. `wait`: the one her screen showed (the Mac
+ * refuses a code that names none), so a wait that took its place meanwhile does not get it. Throws the Mac's own
+ * sentence when it is not a code, or that wait is no longer there.
+ */
 export async function sendCode(conversationId: string, code: string, wait: string): Promise<{ id: string; kind: 'field' | 'handoff'; surface: 'browser' | 'mac'; place: string; web: boolean }> {
   const c = await readyToSend(client)
   const result = await sendingClient(c).post(`/api/conversations/${encodeURIComponent(conversationId)}/code`, { code, wait })
@@ -1192,9 +1180,11 @@ export async function sendCode(conversationId: string, code: string, wait: strin
 }
 
 /**
- * Her message, to the conversation it was written in (there is no other place it goes). `cards: false`: the screen it
- * was written on draws none of that conversation's cards (the ⌥Space panel), so a short «sí» is her words there, never
- * the answer to a card she cannot see.
+ * Her message, to the conversation it was written in (there is no other place it goes): its bubble is on screen in the
+ * same frame, and becomes the stored one when the Mac has it. If it does not get there it stays, with «No se envió ·
+ * Reintentar»: no toast, nothing put back in the field. False when it failed. `cards: false`: the screen it was written
+ * on draws none of that conversation's cards (the ⌥Space panel), so a short «sí» is her words there, never the answer
+ * to a card she cannot see.
  */
 export async function sendMessage(conversationId: string, payload: { text: string; images: OutgoingPicture[]; files?: OutgoingFile[]; refs?: Pointed[]; requestId?: string; plain?: boolean; cards?: false }, retryOf?: string, how: SendHow = {}): Promise<boolean> {
   let sender = client
@@ -1584,9 +1574,6 @@ function onEvent(e: any) {
       setState((s) => ({ agents: updateAgents(s.agents, e) }))
       break
     case 'notification':
-      setState((s) => ({ unread: s.unread + 1 }))
-      bump('notifications')
-      break
     case 'notification.read':
     case 'notification.seen':
       bump('notifications')

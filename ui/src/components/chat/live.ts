@@ -542,7 +542,6 @@ export interface NativeClient {
   watchComputer: (sessionKey: string, on: boolean, owner: string, again?: boolean) => void
 }
 
-/** «Usarla desde aquí»: driving the Mac from the iPhone is hers to prove, one Face ID signature per take, bound to this chat. */
 /**
  * A refusal that is said as it came: the server's own sentence (409: another chat holds the Mac, the screen is
  * locked; 403: this take needs her Face ID, or the Mac) or Face ID's (cancelled, locked out). Anything else (a lost
@@ -554,6 +553,7 @@ export function ownSentence(e: unknown): string | null {
   return status === 409 || status === 403 || e.name === 'FaceIdError' ? e.message : null
 }
 
+/** «Usarla desde aquí»: driving the Mac from the iPhone is hers to prove, one Face ID signature per take, bound to this chat. */
 const takeMac = (client: Pick<NativeClient, 'post'>, path: string) => client.post<ComputerStatus>(`${path}/take`)
 
 export interface NativeEnv {

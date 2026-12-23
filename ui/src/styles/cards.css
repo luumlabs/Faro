@@ -109,19 +109,6 @@
 .btn.quiet:hover {
   color: var(--ink);
 }
-/* Lo que lleva a Faro (hablarle, seguir con él): su sol. */
-.btn.sun {
-  color: var(--on-beam);
-  background: var(--beam);
-  box-shadow: 0 1px 2px rgb(var(--shade) / 0.12), 0 8px 18px -10px color-mix(in srgb, var(--beam) 70%, transparent);
-}
-.btn.sun:hover {
-  background: color-mix(in srgb, var(--beam) 90%, var(--ink));
-  transform: translateY(-0.5px);
-}
-.btn.sun:active {
-  transform: scale(0.965);
-}
 .btn.picked {
   color: var(--lamp-ink);
   background: var(--lamp-soft);

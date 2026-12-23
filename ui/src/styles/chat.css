@@ -1618,26 +1618,6 @@ button.work-line:focus-visible,
 .thread-in > .ask + .ask {
   margin-top: 0;
 }
-/* La página que Faro está mirando, en pequeño y quieta. */
-.still {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0;
-  font: var(--t-small);
-  color: var(--ink-soft);
-  animation: appear var(--calm) var(--ease) both;
-}
-.still img {
-  flex: none;
-  width: 132px;
-  height: 84px;
-  object-fit: cover;
-  object-position: top;
-  border-radius: 8px;
-  box-shadow: 0 0 0 1px var(--line);
-}
-
 /* El día en que se dijo lo que sigue. */
 .thread-day {
   margin: 6px 0 -6px;

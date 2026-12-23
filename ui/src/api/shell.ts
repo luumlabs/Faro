@@ -40,15 +40,8 @@ export function startShell() {
       const target = e.target as Element | null
       const el = target?.closest?.('button:not(:disabled), [role="switch"], input[type="checkbox"], summary')
       if (!el) return
-      if (
-        el.matches(
-          '.work-line, .bt-jump, .seg button, .words button, .sheet-item, .set-go, .set-back, [role="switch"], input[type="checkbox"], summary',
-        )
-      ) {
-        hapticIfQuiet('selection')
-      } else if (el.matches('.bt-ask-go, .bt-more, .answer-act, .idea, .to-end, .btn, .corner, .who, .sheet-ren, .sheet-del')) {
-        hapticIfQuiet('soft')
-      }
+      if (el.matches('.work-line, .sheet-item, [role="switch"], input[type="checkbox"], summary')) hapticIfQuiet('selection')
+      else if (el.matches('.bt-more, .answer-act, .idea, .to-end, .btn, .corner, .who, .sheet-ren, .sheet-del')) hapticIfQuiet('soft')
     })
     // The status bar follows the paper: dark text by day, light at night.
     void import('@capacitor/status-bar')
