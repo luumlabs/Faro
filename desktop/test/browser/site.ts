@@ -623,6 +623,16 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
     }
     case '/big':
       return html(page('Grande', `<h1>Índice</h1>${Array.from({ length: 1500 }, (_, i) => `<p><a href="/landing?from=item-${i + 1}">Artículo número ${i + 1} con un título bastante largo</a></p>`).join('')}`))
+    case '/inmensa': {
+      const card = (name: string) => `<div style="cursor:pointer" class="tarjeta">${name}</div>`
+      return html(
+        page(
+          'Inmensa',
+          `${Array.from({ length: 400 }, (_, i) => card(`Tarjeta ${i + 1}`)).join('')}${Array.from({ length: 8500 }, (_, i) => `<p><a href="/landing?from=${i + 1}">Fila ${i + 1}</a></p>`).join('')}
+           ${card('Última tarjeta')}<button onclick="document.title = 'Final pulsado'">Botón del final</button>`,
+        ),
+      )
+    }
     case '/fields':
       return html(
         page(

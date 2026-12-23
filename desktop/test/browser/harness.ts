@@ -2283,6 +2283,20 @@ async function main() {
       await tool('browser_click', { ref: ref(s, /button "Botón de abajo"/), efecto: 'navegar', para_que: 'probar' })
       expect(/Abajo pulsado real/.test(await text()), await text())
     })
+    await scenario('página inmensa: al final se leen, se encuentran y se pulsan los controles a la vista, y el resto se cuenta entero', async () => {
+      await open(`${H}/inmensa`)
+      const count = (s: string, side: string) => Number(new RegExp(`(\\d+) más ${side}`).exec(s)?.[1])
+      const top = count(await snap(), 'abajo')
+      await front().webContents.executeJavaScript('scrollTo(0, 1e9)')
+      const s = await snap()
+      expect(/generic-clickable "Última tarjeta"/.test(s) && /link "Fila 8499"/.test(s), `al final no salen los que se ven:\n${s.slice(-900)}`)
+      const listed = (s.match(/^ *\[e\d+\]/gm) ?? []).length
+      expect(top > 8600 && count(s, 'arriba') + listed === 8902, `cuenta ${top} más abajo, y al final ${count(s, 'arriba')} más arriba y ${listed} en la lista`)
+      const found = await tool('browser_find', { texto: 'Botón del final' })
+      await tool('browser_click', { ref: ref(found, /button "Botón del final"/), efecto: 'navegar', para_que: 'probar' })
+      expect(front().webContents.getTitle() === 'Final pulsado', 'no se pulsó')
+      return `${top} más abajo; al final, ${listed} en la lista`
+    })
     await scenario('página enorme: cabe lo cercano a la vista, con aviso de lo que falta; al desplazar aparece', async () => {
       await open(`${H}/big`)
       let s = await snap()

@@ -2539,6 +2539,8 @@ export class AgentBrowser {
       const words = String(r.text ?? '').trim().slice(0, AgentBrowser.FRAME_TEXT)
       if (words) texts.push(`${named}\n${words}`)
       if (!r.lines?.length) continue
+      main.left.up += r.left.up
+      main.left.down += r.left.down
       const near = Math.min(...r.lines.map((l) => l.dist))
       lines.push({ ref: `f${i}:frame`, depth: 0, line: named, dist: near, dir: r.lines.find((l) => l.dist === near)?.dir ?? '' })
       for (const l of r.lines) lines.push({ ...l, depth: l.depth + 1 })
@@ -3049,9 +3051,11 @@ export class AgentBrowser {
         if (documentChanged()) throw new Error(tx('agentBrowser.documentChanged'))
         const { main, lines } = read
         const fit = fitOutline(lines, OUTLINE_BUDGET)
+        const omitted = { up: fit.up + main.left.up, down: fit.down + main.left.down }
+        const partial = !!(omitted.up || omitted.down)
         const out: any = { url: main.url, documentId, title: main.title, text: main.text, elements: fit.shown.map((l) => '  '.repeat(l.depth) + l.line).join('\n'), ...this.popupSaid(s) }
         if (main.textWindow) out.textWindow = true
-        if (fit.up || fit.down) out.omitted = { up: fit.up, down: fit.down }
+        if (partial) out.omitted = omitted
         if (main.scroll.height > main.scroll.view * 1.2) out.scroll = main.scroll
         if (looksEmpty(lines, main.text)) out.loading = true
         // What the page said in a dialog since the last reading, and a page opened again after it was closed.
@@ -3066,7 +3070,7 @@ export class AgentBrowser {
         // that did not fit whole is compared too while the page stays scrolled where it was: the lines shown are then
         // the same part of it, and neither they nor an identical text are sent again (agent-page.ts readingChanges).
         const prev = s.outline
-        const now = { doc: String(main.doc), shown: fit.shown, all: lines, partial: !!(fit.up || fit.down), scrollY: main.scroll.y, text: main.text, textWindow: main.textWindow }
+        const now = { doc: String(main.doc), shown: fit.shown, all: lines, partial, scrollY: main.scroll.y, text: main.text, textWindow: main.textWindow }
         const d = p.full ? undefined : readingChanges(prev, now)
         if (d?.unchanged) out.unchanged = true
         // A password manager is always read whole: the lines that changed come without the captions that say which

@@ -258,13 +258,12 @@ export function pageLib() {
     if (!control || control.tagName !== 'INPUT' || !['checkbox', 'radio', 'file'].includes((control.type || '').toLowerCase())) return null
     return !isVisible(control) && isVisible(el) && norm((el as HTMLElement).innerText) ? control : null
   }
+  const POINTED = /^(div|span|li|img|svg|p|td|th|section|article|figure|header|footer|h[1-6])$/i
   /**
    * What the page draws as clickable without saying so (a React card or row: cursor pointer, no role, no onclick):
    * the outermost element with the pointer, with some text or a title, not already an element nor holding one.
    */
-  const pointerOnes = (skip: Set<Element>, limit: number): Element[] => {
-    const out: Element[] = []
-    const cands = deepAll('div,span,li,img,svg,p,td,th,section,article,figure,header,footer,h1,h2,h3,h4,h5,h6', 9000)
+  const pointerOnes = (els: Element[], skip: Set<Element>): Element[] => {
     const cursor = new Map<Element, boolean>()
     const pointer = (x: Element | null): boolean => {
       if (!x) return false
@@ -275,18 +274,14 @@ export function pageLib() {
       }
       return v
     }
-    for (const el of cands) {
-      if (out.length >= limit) break
-      if (skip.has(el) || el.matches(ACT) || el.closest(ACT)) continue
+    return els.filter((el) => {
+      if (!POINTED.test(el.tagName) || !pointer(el) || pointer(parentOf(el)) || skip.has(el) || el.closest(ACT)) return false
       const r = el.getBoundingClientRect()
-      if (r.width < 8 || r.height < 8 || r.width * r.height > innerWidth * innerHeight * 0.6) continue
-      if (!pointer(el) || pointer(parentOf(el))) continue
-      if (!isVisible(el) || el.querySelector('a[href],button,input,select,textarea')) continue
+      if (r.width < 8 || r.height < 8 || r.width * r.height > innerWidth * innerHeight * 0.6) return false
+      if (!isVisible(el) || el.querySelector('a[href],button,input,select,textarea')) return false
       const text = norm((el as HTMLElement).innerText || el.getAttribute('title') || el.getAttribute('aria-label') || (el as HTMLImageElement).alt || '')
-      if (!text || text.length > 300) continue
-      out.push(el)
-    }
-    return out
+      return !!text && text.length <= 300
+    })
   }
   const IMPLICIT: Record<string, string> = { A: 'link', BUTTON: 'button', SELECT: 'combobox', TEXTAREA: 'textbox', SUMMARY: 'button', NAV: 'navigation', MAIN: 'main', FORM: 'form', DIALOG: 'dialog', ASIDE: 'complementary', HEADER: 'banner', FOOTER: 'contentinfo', TABLE: 'table', IFRAME: 'iframe', H1: 'heading', H2: 'heading', H3: 'heading', H4: 'heading', H5: 'heading', H6: 'heading' }
   const roleOf = (el: Element) => {
@@ -358,7 +353,7 @@ export function pageLib() {
   const reaches = (el: Element, hit: Element | null) =>
     !!hit && (hit === el || composedContains(el, hit) || flatContains(el, hit) || composedContains(hit, el) || (hit.closest?.('label') as HTMLLabelElement | null)?.control === el)
   /** Every element matching `selector` in the page, or inside `from`, in page order, inside open shadow roots too. */
-  const deepAll = (selector: string, limit = 5000, from?: Element): Element[] => {
+  const deepAll = (selector: string, limit = Infinity, from?: Element): Element[] => {
     const out: Element[] = []
     const visit = (root: Document | ShadowRoot | Element) => {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT)
@@ -371,6 +366,13 @@ export function pageLib() {
     visit(from ?? document)
     if (from?.shadowRoot) visit(from.shadowRoot)
     return out
+  }
+  /** How far from what shows on the screen an element is, in pixels (0: on it), and on which side when it is above or below. */
+  const away = (el: Element): Pick<OutlineLine, 'dist' | 'dir'> => {
+    const r = el.getBoundingClientRect()
+    if (r.bottom <= 0) return { dist: 1 - r.bottom, dir: 'up' }
+    if (r.top >= innerHeight) return { dist: r.top - innerHeight + 1, dir: 'down' }
+    return { dist: r.right <= 0 || r.left >= innerWidth ? 1 : 0, dir: '' }
   }
   /** What a click at (x, y) really lands on, inside shadow roots too. */
   const deepHit = (x: number, y: number): Element | null => {
@@ -669,7 +671,7 @@ export function pageLib() {
   const pageText = (from: HTMLElement | null = document.body): string => {
     if (!from) return ''
     const through = new Set<Element>()
-    for (const el of deepAll('*', Infinity, from)) {
+    for (const el of deepAll('*', undefined, from)) {
       if (!el.shadowRoot && !(el.nodeName === 'SLOT' && (el as HTMLSlotElement).assignedNodes().length)) continue
       for (let x: Element | null = el; x && !through.has(x); x = parentOf(x)) through.add(x)
     }
@@ -971,7 +973,7 @@ export function pageLib() {
     return inside.length || el.tagName === 'SELECT' || el.tagName === 'SUMMARY' || PRESSED.test(roleOf(el)) ? undefined : el
   }
 
-  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, giveRefs, findRef, pageText, eachText, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput, writable, fieldOf, held, shapeOf }
+  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, away, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, giveRefs, findRef, pageText, eachText, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput, writable, fieldOf, held, shapeOf }
 }
 
 export type Lib = ReturnType<typeof pageLib>
@@ -1001,6 +1003,8 @@ export interface OutlineResult {
   /** The text is the part around the view, not the whole page. */
   textWindow: boolean
   lines: OutlineLine[]
+  /** How many elements above and below the view are not among the lines, on a page with too many of them. */
+  left: { up: number; down: number }
   /** The highest ref number used, so refs never repeat on the next page. */
   n: number
   scroll: { y: number; height: number; view: number }
@@ -1019,22 +1023,24 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
   const w = window as any
   const dialogs: [string, string][] = o.peek ? [] : (w.__faroDialogs ?? []).splice(0)
   // A frame with no room of its own (a pixel, one kept hidden) shows nothing, whatever is written in it.
-  if (o.prefix && (innerWidth < 2 || innerHeight < 2)) return { url: location.href, title: '', doc: '', text: '', textWindow: false, lines: [], n: 0, scroll: { y: 0, height: 0, view: 0 }, dialogs }
+  if (o.prefix && (innerWidth < 2 || innerHeight < 2)) return { url: location.href, title: '', doc: '', text: '', textWindow: false, lines: [], left: { up: 0, down: 0 }, n: 0, scroll: { y: 0, height: 0, view: 0 }, dialogs }
   // Visible elements, labels standing in for their hidden inputs, then what only a pointer cursor marks.
-  const candidates = L.deepAll(L.ACT + ',' + L.STRUCT + ',label', 6000)
-  const found = candidates.filter((el) => (el.tagName === 'LABEL' && !el.matches(L.ACT) ? !!L.standIn(el) : L.isVisible(el)))
-  const pointers = new Set(L.pointerOnes(new Set(found), 300))
-  // In page order, the pointer ones among the rest.
-  const keep = new Set([...found, ...pointers])
-  const all = (pointers.size ? L.deepAll('*', 20000).filter((el) => keep.has(el)) : found).slice(0, 2500)
+  const page = L.deepAll('*')
+  const found = new Set(page.filter((el) => (el.matches(L.ACT + ',' + L.STRUCT) ? L.isVisible(el) : el.tagName === 'LABEL' && !!L.standIn(el))))
+  const pointers = new Set(L.pointerOnes(page, found))
+  // In page order, the pointer ones among the rest. Of too many, the nearest to the view.
+  const every = page.filter((el) => found.has(el) || pointers.has(el)).map((el) => ({ el, ...L.away(el) }))
+  const near = new Set([...every].sort((a, b) => a.dist - b.dist).slice(0, 2500))
+  const at = every.filter((x) => near.has(x))
+  const all = at.map((x) => x.el)
+  const left = { up: 0, down: 0 }
+  for (const x of every) if (!near.has(x)) left[x.dir || 'down']++
   // A truncated outline cannot establish that an action occurs only once in the document.
-  const complete = candidates.length < 6000 && all.length === keep.size
+  const complete = all.length === every.length
   const containers = new Set(all.filter((el) => el.matches(L.CONTAINER)))
   const known = L.tellApart(all)
   const refs = o.peek ? [] : L.giveRefs(known, { prefix: o.prefix, base: o.base, whole: complete })
   const lines: OutlineLine[] = []
-  const vh = innerHeight
-  const vw = innerWidth
   const q = (t: unknown) => '"' + L.norm(t).slice(0, 90).replace(/"/g, "'") + '"'
   for (const [i, { el, region, caption }] of known.entries()) {
     const ref = refs[i] ?? ''
@@ -1099,10 +1105,7 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
     if (h2.disabled || el.getAttribute('aria-disabled') === 'true') st.push('desactivado')
     if ((el.getRootNode() as Document | ShadowRoot).activeElement === el) st.push('con foco')
     if (st.length) line += ' (' + st.join(', ') + ')'
-    const r = el.getBoundingClientRect()
-    const dir: OutlineLine['dir'] = r.bottom <= 0 ? 'up' : r.top >= vh ? 'down' : ''
-    const dist = dir === 'up' ? -r.bottom + 1 : dir === 'down' ? r.top - vh + 1 : r.right <= 0 || r.left >= vw ? 1 : 0
-    lines.push({ ref, depth, line, dist, dir })
+    lines.push({ ref, depth, line, dist: at[i]!.dist, dir: at[i]!.dir })
   }
   w.__faroDoc = w.__faroDoc || Math.random().toString(36).slice(2)
   const body = L.pageText().replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
@@ -1115,7 +1118,7 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
     if (typed.length > 1) text = text.split(typed).join('(lo escribió tu persona)')
   }
   const de = document.scrollingElement || document.documentElement
-  return { url: location.href, title: document.title, doc: w.__faroDoc, text, textWindow, lines, n: w.__faroRefN, scroll: { y: Math.round(de.scrollTop), height: Math.round(de.scrollHeight), view: vh }, dialogs }
+  return { url: location.href, title: document.title, doc: w.__faroDoc, text, textWindow, lines, left, n: w.__faroRefN, scroll: { y: Math.round(de.scrollTop), height: Math.round(de.scrollHeight), view: innerHeight }, dialogs }
 }
 
 /**
@@ -1229,7 +1232,7 @@ export function readingChanges(
 
 /** Her «Listo, sigue»: what she typed by hand in this frame is given to the agent (L.HERS no longer holds it). */
 export function giveTyped(L: Lib) {
-  for (const el of L.deepAll('[data-faro-person]', 20000)) el.setAttribute('data-faro-given', '1')
+  for (const el of L.deepAll('[data-faro-person]')) el.setAttribute('data-faro-given', '1')
   return true
 }
 
@@ -1331,7 +1334,7 @@ export function holdsValue(L: Lib, a: { values: string[] }) {
     return out
   }
   if (says(textOf(document))) return true
-  return L.deepAll('*', 50000).some((el) => says((el as HTMLInputElement).value) || (!!el.shadowRoot && says(textOf(el.shadowRoot))) || [...el.attributes].some((attr) => says(attr.value)))
+  return L.deepAll('*').some((el) => says((el as HTMLInputElement).value) || (!!el.shadowRoot && says(textOf(el.shadowRoot))) || [...el.attributes].some((attr) => says(attr.value)))
 }
 
 /** Whether `words` say `text`, case and spacing aside (as `textShown` and `findText` look for it in the page). */
@@ -1408,7 +1411,7 @@ export function framePoint(L: Lib, a: { nonce: string; slot: string }) {
     const listener = (event: MessageEvent) => {
       const d = event.data
       if (d?.faroCursor !== a.nonce) return
-      const owner = L.deepAll('iframe,frame', 2000).find((el) => (el as HTMLIFrameElement).contentWindow === event.source) as HTMLIFrameElement | undefined
+      const owner = L.deepAll('iframe,frame').find((el) => (el as HTMLIFrameElement).contentWindow === event.source) as HTMLIFrameElement | undefined
       if (!owner || ![d.x, d.y, d.w, d.h].every(Number.isFinite) || d.w <= 0 || d.h <= 0) return finish(null)
       const r = owner.getBoundingClientRect()
       const x = r.left + ((owner.clientLeft + (d.x * owner.clientWidth) / d.w) * r.width) / owner.offsetWidth
@@ -1920,7 +1923,7 @@ export function findText(L: Lib, a: { text: string; prefix: string; base: number
   let total = 0
   const q = (t: unknown) => '"' + L.norm(t).slice(0, 90).replace(/"/g, "'") + '"'
   // Elements first: their name has the text.
-  for (const el of L.deepAll(L.ACT + ',label', 8000)) {
+  for (const el of L.deepAll(L.ACT + ',label')) {
     const stand = el.tagName === 'LABEL' ? L.standIn(el) : null
     if (el.tagName === 'LABEL' && !stand) continue
     if (!stand && !L.isVisible(el)) continue

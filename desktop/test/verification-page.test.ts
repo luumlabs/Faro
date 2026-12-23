@@ -128,7 +128,7 @@ const context: any = {
 runInNewContext(`${notes}\nglobalThis.challengeResponses = challengeResponses; globalThis.takeChallengeResponse = takeChallengeResponse`, context)
 runInNewContext(js, context)
 
-const answers = (code: string) => code === 'SCRIPT:outline' ? { url: 'https://shop.example.test/login', title: 'Entrar', doc: 'doc-1', text: 'Entrar', lines: [{ ref: 'e1', depth: 0, line: 'button "Entrar"', dist: 0, dir: '' }], n: 1, scroll: { y: 0, height: 900, view: 900 } }
+const answers = (code: string) => code === 'SCRIPT:outline' ? { url: 'https://shop.example.test/login', title: 'Entrar', doc: 'doc-1', text: 'Entrar', lines: [{ ref: 'e1', depth: 0, line: 'button "Entrar"', dist: 0, dir: '' }], left: { up: 0, down: 0 }, n: 1, scroll: { y: 0, height: 900, view: 900 } }
   : code === 'SCRIPT:quiet' ? { still: 1000, ready: 'complete' } : undefined
 
 async function fresh(url = 'https://example.test/') {
@@ -277,7 +277,7 @@ test('the windows of an incognito chat are traced from the first one, and the ch
 test('a page full of frames: the one with the card is read behind thirty with nothing in them, and the ones left out are counted', async () => {
   const { browser, child, navigate } = await fresh()
   navigate('https://shop.example.test/checkout')
-  const pixel = (src: string) => Object.assign(child(src), { executeJavaScript: async (code: string) => (code === 'SCRIPT:outline' ? { url: src, text: '', lines: [], n: 0, dialogs: [] } : undefined) })
+  const pixel = (src: string) => Object.assign(child(src), { executeJavaScript: async (code: string) => (code === 'SCRIPT:outline' ? { url: src, text: '', lines: [], left: { up: 0, down: 0 }, n: 0, dialogs: [] } : undefined) })
   for (let i = 0; i < 30; i++) pixel(`https://px${i}.example/`)
   child('https://card.example.test/')
   const read = async () => (await browser.dispatch('snapshot', { sessionKey: 'fixture', full: true })).elements as string

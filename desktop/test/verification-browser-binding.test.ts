@@ -166,7 +166,7 @@ test('a snapshot identifies its visible document: one interrupted by a same-URL 
     let count = 0
     browser.readOutline = async () => {
       if (count++ < reloads) bump()
-      return {main:{...browser.where(session.win.webContents),text:'Synthetic manual',doc:1,scroll:{height:100,view:100,y:0}},lines:[]}
+      return {main:{...browser.where(session.win.webContents),text:'Synthetic manual',doc:1,left:{up:0,down:0},scroll:{height:100,view:100,y:0}},lines:[]}
     }
     const read = browser.dispatch('snapshot',{sessionKey:'fixture',full:true})
     // A page that keeps loading itself again is said, not followed.
