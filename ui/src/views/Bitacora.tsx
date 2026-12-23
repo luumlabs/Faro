@@ -138,12 +138,15 @@ export function when(item: AgendaItem, now: Date): { time: string; soon?: string
   }
 }
 
+/** The next thing with an hour. */
+const nextTimed = (items: readonly AgendaItem[], now: Date) => items.find((item) => item.at && !item.allDay && !item.overdue && Date.parse(item.at) >= now.getTime())
+
 /** Keep upcoming and overdue items in view. Earlier appointments remain in the full agenda. */
 export function agendaPreview(agenda: readonly AgendaItem[], now: Date) {
   const upcoming = agenda.filter(item => !when(item, now).past)
   const preview = dayLines(upcoming)
   // An agenda full of untimed reminders must still leave room for its next timed commitment.
-  const next = upcoming.find(item => item.at && !item.allDay && !item.overdue && Date.parse(item.at) >= now.getTime())
+  const next = nextTimed(upcoming, now)
   return next && !preview.shown.includes(next) ? { ...preview, shown: [...preview.shown.slice(0, -1), next] } : preview
 }
 
@@ -310,7 +313,7 @@ export function Bitacora() {
 
   const agenda = (today?.agenda ?? []).filter((a) => !a.at || sameDay(new Date(a.at), now) || a.overdue)
   const preview = agendaPreview(agenda, now)
-  const nextEvent = preview.shown.find(item => item.at && !item.allDay && !item.overdue && Date.parse(item.at) >= now.getTime())
+  const nextEvent = nextTimed(preview.shown, now)
   const shown = agendaExpanded ? agenda : preview.shown
   const dayPages = bookPage(shown, dayPage, 4)
   const evening = now.getHours() >= EVENING_HOUR

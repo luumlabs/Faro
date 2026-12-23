@@ -3,6 +3,7 @@ import type { PictureSide } from '../../../shared/picture-sides.ts'
 import { plainRequest, proofMessage, proofPlan, proofRequest } from '../../../shared/proof.ts'
 import { lang, t } from '../i18n/index.ts'
 import { LiveWatches } from './live-watch'
+import { isHere } from './loopback.ts'
 import { MediaCache } from './media-cache'
 import { tailnetErrorKey } from './tailnet-error.ts'
 import { GET_MS, EXPORT_MS, TUNNEL_CHECK_MS, readBlobIdle, readLimit } from './read-limit'
@@ -25,9 +26,6 @@ export const RESUME_PING_MS = 850
  */
 export const NATIVE_PATH_TRUST_MS = 5000
 export { GET_MS, EXPORT_MS, readLimit }
-
-/** A base on this same machine, as the Mac's own window has. */
-const HERE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/
 
 /** What a picture is asked for by: its id, and how large a copy of it. */
 const sized = (image: string, side?: PictureSide) => (side ? `${image}?side=${side}` : image)
@@ -540,7 +538,7 @@ export class FaroClient {
 
   /** The base is this same machine: with the Wi-Fi off it is still there, and so are the models it runs itself. */
   private here() {
-    return !this.conn.endpoint && HERE.test(this.conn.baseUrl)
+    return !this.conn.endpoint && isHere(this.conn.baseUrl)
   }
 
   private offlinePath() {

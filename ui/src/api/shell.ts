@@ -4,6 +4,7 @@ import type { Level } from '../views/Ajustes.tsx'
 import { device, followServerLanguage } from '../i18n/index.ts'
 import { startBack } from './back.ts'
 import { startKeyboard } from './keyboard.ts'
+import { isHere } from './loopback.ts'
 import { openTap } from './notifications.ts'
 import { hapticIfQuiet, mobileLayout, openExternal, platform, warmHaptics } from './platform.ts'
 import { startPresence } from './presence.ts'
@@ -67,7 +68,7 @@ export function startShell() {
       } catch {
         return
       }
-      if (!/^https?:$/.test(url.protocol) || url.origin === location.origin || /^(127\.0\.0\.1|localhost|\[::1\])$/.test(url.hostname)) return
+      if (!/^https?:$/.test(url.protocol) || url.origin === location.origin || isHere(url.href)) return
       e.preventDefault()
       openExternal(url.href)
     })

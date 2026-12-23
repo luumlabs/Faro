@@ -507,15 +507,7 @@ export function Quick() {
   // devuelve el audio desde donde se dijo, así que no se ofrece desde otra parte.
   useLayoutEffect(() => {
     if (!kept.current.heldIn(cid)) kept.current.drop()
-    return () => {
-      take.current++
-      voiceUpload.current?.abort()
-      voiceUpload.current = null
-      recorder.current?.cancel()
-      recorder.current = null
-      kept.current.drop()
-      setVoice('idle')
-    }
+    return cancelVoice
   }, [cid])
 
   // Al volver de la voz, el cursor está otra vez en la línea, al final de lo que hay.
