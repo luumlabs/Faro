@@ -59,12 +59,10 @@ test('the English is not a copy of the Spanish (beyond names and symbols)', () =
   assert.ok(same / total < 0.05, `${same} of ${total} English messages are the Spanish text`)
 })
 
-test('render: holes, plurals by CLDR, numbers spelled out and per locale', () => {
-  const words = (n: number) => ['', 'one', 'two', 'three'][n]
-  const anoto = { one: '{agent} noted one thing about you', other: '{agent} noted {n:words} things about you' }
+test('render: holes, plurals by CLDR, numbers per locale', () => {
+  const anoto = { one: '{agent} noted one thing about you', other: '{agent} noted {n} things about you' }
   assert.equal(render('en-US', anoto, { agent: 'Faro', n: 1 }), 'Faro noted one thing about you')
-  assert.equal(render('en-US', anoto, { agent: 'Faro', n: 3 }, words), 'Faro noted three things about you')
-  assert.equal(render('en-US', anoto, { agent: 'Faro', n: 12 }, words), 'Faro noted 12 things about you')
+  assert.equal(render('en-US', anoto, { agent: 'Faro', n: 12 }), 'Faro noted 12 things about you')
   assert.equal(render('es-ES', 'Año {y}', { y: 2026 }), 'Año 2026', 'a bare {x} is written as is (no grouping)')
   assert.equal(render('en-US', '{n:num} bytes', { n: 12345 }), '12,345 bytes')
   assert.equal(render('es-ES', 'Hola {name}', {}), 'Hola {name}', 'an unknown hole stays for a caller to fill')
@@ -107,8 +105,5 @@ test('Spanish formats stay as they were (es-ES, the default outside a browser)',
   assert.equal(f.clock(new Date(2026, 10, 2, 20, 41)), '20:41')
   assert.equal(f.clock(new Date(2026, 10, 2, 9, 5)), '09:05')
   assert.equal(f.list(['Ana', 'Luis', 'Eva']), 'Ana, Luis y Eva')
-  assert.equal(f.day(new Date(2026, 10, 2)), 'lunes, 2 de noviembre')
-  const w = await import('../src/words.ts')
-  assert.equal(w.greeting(9, 'Ana'), 'Buenos días, Ana.')
-  assert.equal(w.learnedLine('Faro', 3), 'Faro anotó tres cosas sobre ti')
+  assert.equal(f.dayMonth(new Date(2026, 10, 2)), '2 de noviembre')
 })

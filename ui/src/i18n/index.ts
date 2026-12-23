@@ -83,13 +83,6 @@ function pseudoize(s: string): string {
   return `⟦${out}${'·'.repeat(Math.ceil(s.length * 0.3))}⟧`
 }
 
-/** Numbers spelled out, for `{n:words}`: «cinco cosas» · «five things». Feminine «una» (cosa, búsqueda…). */
-const WORDS: Record<Lang, readonly string[]> = {
-  es: ['cero', 'una', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez'],
-  en: ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'],
-}
-export const numberWord = (n: number): string | undefined => (Number.isInteger(n) && n >= 0 ? WORDS[lang][n] : undefined)
-
 /**
  * The iPhone or iPad the iOS app runs on. Every message has it as `{device}` without being handed it, so the app's
  * words about itself say «este iPad» on an iPad. Read here and not from api/platform.ts, which imports this module.
@@ -103,13 +96,13 @@ export const device: DeviceName = deviceName({
 /** A message of the interface, in her language (Spanish when a key has no translation yet). */
 export function t(key: Key, params?: Params): string {
   const msg = lookup(CATALOGS[lang], CATALOGS.es, key)
-  const text = render(locale, msg, { device, ...params }, numberWord)
+  const text = render(locale, msg, { device, ...params })
   return pseudo ? pseudoize(text) : text
 }
 
 /** The same key in another language (the erase phrase is accepted in both; the language row names each in its own). */
 export function tIn(l: Lang, key: Key, params?: Params): string {
-  return render(formatLocale(l), lookup(CATALOGS[l], CATALOGS.es, key), { device, ...params }, (n) => (Number.isInteger(n) && n >= 0 ? WORDS[l][n] : undefined))
+  return render(formatLocale(l), lookup(CATALOGS[l], CATALOGS.es, key), { device, ...params })
 }
 
 // ── Following the server's setting ──

@@ -9,8 +9,6 @@ import { readHour } from '../../shared/hours.ts'
 import { lang, locale, t } from './i18n/index.ts'
 
 const LOCALE = locale
-/** The locale every number and date uses. */
-export const currentLocale = () => LOCALE
 
 type DateLike = Date | string | number
 
@@ -156,11 +154,6 @@ export function clock(d: DateLike): string {
 export function clockText(text: string): string {
   const h = readHour(text)
   return h ? clock(new Date(2000, 0, 1, h.h, h.m)) : text
-}
-
-/** «lunes, 2 de noviembre» · «Monday, November 2». */
-export function day(d: DateLike): string {
-  return dateFormat('day', { weekday: 'long', day: 'numeric', month: 'long' }).format(toDate(d))
 }
 
 /** «2 nov» · «Nov 2»; with the year («2 nov 2025» · «Nov 2, 2025») when it is not this one, so last year never reads as today's date. */

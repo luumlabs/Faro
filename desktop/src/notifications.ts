@@ -68,7 +68,7 @@ export interface MacNoticesDeps {
   reveal(): void
   /** A command for the page (`notification`: open where a tap goes). */
   command(name: string, arg?: unknown): void
-  /** «Touch ID» or «tu contraseña del Mac». */
+  /** «Touch ID» or «la contraseña de tu Mac». */
   proof(): string
   dataDir: string
   /** native/notices' add-on, when it is there. */

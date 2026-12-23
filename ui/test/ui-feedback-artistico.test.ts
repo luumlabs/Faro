@@ -685,7 +685,6 @@ test('Bitácora editorial view protects incognito progress, filters stale runs, 
     '../ui/Notices.tsx': { Standing: () => null, Told: () => null },
     '../ui/SafePermission.tsx': { SafePermission: (p: any) => ({ type: 'SafePermission', props: p }) },
     '../ui/Trouble.tsx': { Trouble: () => null },
-    '../words.ts': { greeting: () => 'Buenos días', hora: () => 'dia' },
   })
 
   // activeRunsView drops stale finished runs and keeps incognito subject/step completely private.

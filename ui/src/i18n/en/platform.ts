@@ -1,5 +1,6 @@
 export default {
   androidPrueba: 'device authentication',
+  macPrueba: 'your Mac password',
   confirmacionDelDispositivo: 'Device authentication',
   androidCancelado: 'Confirmation canceled.',
   androidSinLlave: 'Set up a screen lock or biometrics, then pair this Android device with your base again.',

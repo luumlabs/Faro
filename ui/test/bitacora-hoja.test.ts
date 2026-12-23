@@ -133,7 +133,6 @@ function bitacora(today: unknown, store: Record<string, unknown>, nowMs = Date.p
     '../ui/Notices.tsx': { Standing: standing, Told: told },
     '../ui/SafePermission.tsx': { SafePermission: stub('SafePermission') },
     '../ui/Trouble.tsx': { Trouble: trouble },
-    '../words.ts': { greeting: () => 'Buenos días', hora: () => 'dia' },
   }, { matchMedia: () => ({ matches: !!o.phone }) })
   return { tree: mod.Bitacora(), told, standing, trouble, mod, opened }
 }
@@ -167,7 +166,6 @@ function bitacoraWith(today: unknown, lines: unknown[], nowMs = Date.parse('2026
     '../ui/Notices.tsx': { Standing: () => null, Told: stub('Told') },
     '../ui/SafePermission.tsx': { SafePermission: stub('SafePermission') },
     '../ui/Trouble.tsx': { Trouble: stub('Trouble') },
-    '../words.ts': { greeting: () => 'Buenos días', hora: () => 'dia' },
   })
   // The page's own «Lo que viene» drawn too, so its text can be read.
   const tree = mod.Bitacora()
@@ -516,11 +514,10 @@ function notifications(o: { handoffs?: { conversationId: string }[] } = {}) {
     // The page is in front (the store of «is it facing her» answers with its own snapshot).
     react: { useEffect: (f: () => void) => void effects.push(f), useSyncExternalStore: (_sub: unknown, get: () => unknown) => get() },
     '../i18n/index.ts': { t: (k: string) => k },
-    '../words.ts': { MAC_PROOF: '' },
     './asks.ts': { readDigest: (raw: any) => raw?.digest ?? null },
     './notices/iphone.ts': { handled: () => {} },
     './notices/rules.ts': rules,
-    './platform.ts': { platform: 'desktop' },
+    './platform.ts': { platform: 'desktop', noticeProof: () => '' },
     './store.ts': {
       api: () => ({ post: async (path: string, body: unknown) => void posts.push({ path, body }) }),
       bump: (what: string) => void bumps.push(what),

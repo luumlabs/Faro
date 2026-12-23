@@ -958,7 +958,7 @@ function sayItWorks() {
 
 function registerIpc() {
   ipcMain.on('faro:bootstrap', (e) => {
-    // strongProof: what strongConfirm will ask for, so the page names it («Touch ID» or «tu contraseña del Mac»).
+    // strongProof: what strongConfirm will ask for, so the page names it («Touch ID» or «la contraseña de tu Mac»).
     const strongProof = process.platform === 'darwin' && systemPreferences.canPromptTouchID() ? 'touchid' : 'password'
     // The Mac's region locale (i18n, C9: «Idioma: Como tu Mac»), only a tag.
     e.returnValue = isFaroPage(e) ? { ...(process.mas ? { managedByStore: true } : {}), strongProof, locale: systemLocale() } : null

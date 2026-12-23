@@ -279,9 +279,9 @@ test("a permission outside its card says what, how much and where; never the req
 test('the page gives these words the host of the base it talks to (api/notifications.ts, the store\'s host)', () => {
   const notifications = readFileSync(new URL('../src/api/notifications.ts', import.meta.url), 'utf8')
   // A permission on the lock screen, as a line, and among what came while she was away.
-  assert.match(notifications, /onLockScreen\(id, approvalWords\(a, agentName\(a\.agentId\), proof\(\), getState\(\)\.host\)/)
-  assert.match(notifications, /showLine\(approvalLine\(a, agentName\(a\.agentId\), proof\(\), getState\(\)\.host\)\)/)
-  assert.match(notifications, /nameOf: agentName, host: getState\(\)\.host, proof: proof\(\)/)
+  assert.match(notifications, /onLockScreen\(id, approvalWords\(a, agentName\(a\.agentId\), noticeProof\(\), getState\(\)\.host\)/)
+  assert.match(notifications, /showLine\(approvalLine\(a, agentName\(a\.agentId\), noticeProof\(\), getState\(\)\.host\)\)/)
+  assert.match(notifications, /nameOf: agentName, host: getState\(\)\.host, proof: noticeProof\(\)/)
   // An answer from a notification's button that waits for the base.
   assert.match(notifications, /body: t\(getState\(\)\.host === 'server' \? 'avisos\.laEnvioEnCuantoLlegueATuBase' : 'avisos\.laEnvioAlLlegar'\)/)
 })
@@ -451,8 +451,6 @@ test('wiring: every server event reaches the notices, seen goes to the server, a
   const notices = read('../src/api/notifications.ts')
   assert.match(notices, /\.post\('\/api\/notifications\/seen', \{ ids, read \}\)/)
   assert.match(notices, /lockWords\(n, lockSafe\)/)
-  // A sensitive approval's notice names what this device confirms with, and nothing where a paired phone does.
-  assert.match(notices, /const proof = \(\) => \(platform === 'mobile' \? phoneProof\(\) : platform === 'desktop' \? MAC_PROOF : ''\)/)
   assert.match(read('../src/api/notices/iphone.ts'), /iosAskActions\(ask, lockSafe\)/)
   assert.match(read('../src/App.tsx'), /useNotices\(place, settings\)/)
   // The Mac's `notification` command (a clicked system notification) goes through the same tap as a line.

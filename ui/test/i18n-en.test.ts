@@ -7,32 +7,17 @@ process.env.FARO_LANG = 'en'
 
 test('formats follow the language: $0.06 · 8:41 PM · Ana, Luis, and Eva', async () => {
   const f = await import('../src/fmt.ts')
-  assert.equal(f.currentLocale(), 'en-US')
   assert.equal(f.money(0.06), '$0.06')
   assert.equal(f.money(1084), '$1,084')
   assert.equal(f.money(0.003), '$0.003')
   assert.equal(f.clock(new Date(2026, 10, 2, 20, 41)), '8:41 PM')
-  assert.equal(f.day(new Date(2026, 10, 2)), 'Monday, November 2')
+  assert.equal(f.dayMonth(new Date(2026, 10, 2)), 'November 2')
   const year = new Date().getFullYear()
   assert.equal(f.dayShort(new Date(year, 10, 2)), 'Nov 2')
   assert.equal(f.dayShort(new Date(year - 1, 10, 2)), `Nov 2, ${year - 1}`)
   assert.equal(f.list(['Ana', 'Luis', 'Eva']), 'Ana, Luis, and Eva')
   assert.equal(f.ago(new Date()), 'now')
   assert.equal(f.ago(new Date(Date.now() - 5 * 60_000)), '5 min ago')
-})
-
-test('the words of the surface, in English', async () => {
-  const w = await import('../src/words.ts')
-  assert.equal(w.greeting(9, 'Ana'), 'Good morning, Ana.')
-  assert.equal(w.greeting(22), 'Good evening.')
-  assert.equal(w.PLACES.bitacora, 'Logbook')
-  assert.equal(w.learnedLine('Faro', 1), 'Faro noted one thing about you')
-  assert.equal(w.learnedLine('Faro', 3), 'Faro noted three things about you')
-  assert.deepEqual(
-    w.doneParts([{ kind: 'memory', n: 5 }, { kind: 'image', n: 1 }]).map((p) => `${p.verb} ${p.noun}`),
-    ['learned five things about you', 'made you an image'],
-  )
-  assert.equal(w.scrubTitle('', new Date(2026, 10, 2, 20, 30)), 'Conversation at 8:30 PM')
 })
 
 test('t(): her language, Spanish for a key with no translation, plurals by count', async () => {

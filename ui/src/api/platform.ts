@@ -95,6 +95,8 @@ export interface DesktopBridge {
   claudeLogin?(): Promise<boolean>
   presentBrowser?(room: string, control: string, view: string): Promise<boolean>
   openExternal(url: string): void
+  /** How this Mac confirms a sensitive action: Touch ID, or the login password where there is none. */
+  strongProof?: 'touchid' | 'password'
   /** The Mac's preferred languages (BCP 47) and its region locale, for «Idioma: Como tu Mac». */
   languages?: string[]
   locale?: string
@@ -232,10 +234,7 @@ if (platform === 'mobile' && mobileOS() === 'ios') {
   void Promise.resolve().then(() => FaroSecure.biometry()).then(({ kind }) => { if (kind === 'touchID') biometry = 'Touch ID'; else if (kind === 'opticID') biometry = 'Optic ID' }, () => undefined)
 }
 
-/** What a phone confirms a sensitive approval with, inside a sentence («con …»): its biometry, or Android's own. */
-export function phoneProof(): string {
-  return mobileOS() === 'android' ? tx('platform.androidPrueba') : biometry
-}
+const macPassword = () => window.faroDesktop?.strongProof === 'password'
 
 /**
  * What an approval card names beside its button: what this device will ask for. The Linux window and a browser
@@ -243,8 +242,15 @@ export function phoneProof(): string {
  */
 export function approvalProof(): string {
   if (platform === 'mobile') return mobileOS() === 'android' ? tx('platform.confirmacionDelDispositivo') : biometry
-  if (platform === 'desktop') return (window.faroDesktop as { strongProof?: string } | undefined)?.strongProof === 'password' ? tx('ui.tuContrasena') : 'Touch ID'
+  if (platform === 'desktop') return macPassword() ? tx('ui.tuContrasena') : 'Touch ID'
   return tx('approvalCard.enUnMovilVinculado')
+}
+
+/** The same inside a notice's sentence («con …»), and nothing where a paired phone is what confirms it. */
+export function noticeProof(): string {
+  if (platform === 'mobile') return mobileOS() === 'android' ? tx('platform.androidPrueba') : biometry
+  if (platform === 'desktop') return macPassword() ? tx('platform.macPrueba') : 'Touch ID'
+  return ''
 }
 
 export interface Pairing {

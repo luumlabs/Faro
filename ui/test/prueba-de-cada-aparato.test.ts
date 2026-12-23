@@ -13,7 +13,7 @@ import { build } from 'esbuild'
 
 interface Exports {
   approvalProof(): string
-  phoneProof(): string
+  noticeProof(): string
   biometricError(e: unknown, host?: 'app' | 'server'): Error
   t(key: string, params?: Record<string, unknown>): string
 }
@@ -27,7 +27,7 @@ interface Host {
 
 const out = await build({
   stdin: {
-    contents: `export { approvalProof, phoneProof, biometricError } from './api/platform.ts'\nexport { t } from './i18n/index.ts'`,
+    contents: `export { approvalProof, noticeProof, biometricError } from './api/platform.ts'\nexport { t } from './i18n/index.ts'`,
     resolveDir: fileURLToPath(new URL('../src', import.meta.url)),
     loader: 'ts',
   },
@@ -80,7 +80,7 @@ const answers = (kind: string) => ({ FaroSecure: { biometry: async () => ({ kind
 test('an iPad or an iPhone with Touch ID is asked for Touch ID: on its card, in its notices and in its errors', async () => {
   const ipad = await start({ os: 'ios', userAgent: IPAD, maxTouchPoints: 5, plugins: answers('touchID') })
   assert.equal(ipad.approvalProof(), 'Touch ID')
-  assert.equal(ipad.phoneProof(), 'Touch ID')
+  assert.equal(ipad.noticeProof(), 'Touch ID')
   assert.equal(ipad.biometricError({ code: 'USER_CANCEL' }).message, 'Touch ID cancelado')
   assert.equal(ipad.biometricError({ code: 'AUTH_FAILED' }).message, 'Touch ID no te reconoció. Vuelve a intentarlo.')
   assert.equal(ipad.biometricError({ code: 'SIGN_FAILED' }).message, 'La llave de este iPad ya no es válida (cambió Touch ID). Vuelve a emparejarlo desde la Mac.')
@@ -105,22 +105,26 @@ test('an iPhone with Face ID, and an app too old to say, keep Face ID', async ()
   const older = await start({ os: 'ios', userAgent: IPHONE, plugins: { FaroSecure: { biometry: async () => { throw Object.assign(new Error('not implemented'), { code: 'UNIMPLEMENTED' }) } } } })
   assert.equal(older.approvalProof(), 'Face ID')
   const oldest = await start({ os: 'ios', userAgent: IPHONE, plugins: { FaroSecure: {} } })
-  assert.equal(oldest.phoneProof(), 'Face ID')
+  assert.equal(oldest.noticeProof(), 'Face ID')
 })
 
 test('Android names its own confirmation, never Face ID, and is not asked for a biometry it does not report', async () => {
   let asked = false
   const android = await start({ os: 'android', userAgent: ANDROID, plugins: { FaroSecure: { biometry: async () => { asked = true; return { kind: 'faceID' } } } } })
   assert.equal(android.approvalProof(), 'Confirmación del dispositivo')
-  assert.equal(android.phoneProof(), 'confirmación del dispositivo')
+  assert.equal(android.noticeProof(), 'confirmación del dispositivo')
   assert.equal(android.biometricError({ code: 'USER_CANCEL' }).message, 'Confirmación cancelada.')
   assert.equal(android.t('chat.cuentaSinFaceId'), 'No se confirmó en este Android, así que no guardé nada. Escribe la contraseña otra vez.')
   assert.equal(asked, false)
 })
 
 test('the Mac names Touch ID or its password; the Linux window and a browser send the person to a paired phone', async () => {
-  assert.equal((await start({ os: 'web', window: { faroDesktop: { strongProof: 'touchid' } } })).approvalProof(), 'Touch ID')
-  assert.equal((await start({ os: 'web', window: { faroDesktop: { strongProof: 'password' } } })).approvalProof(), 'Tu contraseña')
-  assert.equal((await start({ os: 'web', window: { faroLinux: { baseUrl: 'http://127.0.0.1:1', token: 'inventado' } } })).approvalProof(), 'En un móvil vinculado')
-  assert.equal((await start({ os: 'web' })).approvalProof(), 'En un móvil vinculado')
+  const said = async (window?: Record<string, unknown>) => {
+    const host = await start({ os: 'web', window })
+    return [host.approvalProof(), host.noticeProof()]
+  }
+  assert.deepEqual(await said({ faroDesktop: { strongProof: 'touchid' } }), ['Touch ID', 'Touch ID'])
+  assert.deepEqual(await said({ faroDesktop: { strongProof: 'password' } }), ['Tu contraseña', 'la contraseña de tu Mac'])
+  assert.deepEqual(await said({ faroLinux: { baseUrl: 'http://127.0.0.1:1', token: 'inventado' } }), ['En un móvil vinculado', ''])
+  assert.deepEqual(await said(), ['En un móvil vinculado', ''])
 })

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import es from '../src/i18n/es/index.ts'
 import en from '../src/i18n/en/index.ts'
 import { formatLocale, LANGS, shape, type Msg } from '../../shared/i18n.ts'
-import { currentLang, setLanguage, t } from '../src/i18n/index.ts'
+import { currentLocale, setLanguage, t } from '../src/i18n/index.ts'
 
 type Catalog = Record<string, Record<string, Msg>>
 const CATALOGS = { es, en } as unknown as Record<string, Catalog>
@@ -43,7 +43,7 @@ test('no message names the iPhone alone: the app is on the iPad too', () => {
 
 test('the menu follows the language it is set to, and says whether it changed', () => {
   try {
-    assert.equal(currentLang(), 'es')
+    assert.equal(currentLocale(), 'es-ES')
     assert.equal(setLanguage('en', 'en-GB'), true)
     assert.equal(t('main.salirDeFaro'), 'Quit Faro')
     assert.equal(t('main.nCosasTeNecesitan', { n: 1 }), '1 thing needs you')

@@ -59,21 +59,18 @@ function pluralOf(locale: string, n: number): keyof Plural {
 
 /**
  * «Escribe {frase}»: `{x}` takes params.x as written (a number as its digits, the way a template did);
- * `{x:num}` formats it for the locale (1.084 · 1,084); `{x:words}` spells it out when the language has words
- * for it («cinco cosas»), else digits. A plural picks its form by params.n with Intl.PluralRules.
+ * `{x:num}` formats it for the locale (1.084 · 1,084). A plural picks its form by params.n with Intl.PluralRules.
  * An unknown `{x}` stays as it is (a caller may fill it later).
  */
-export function render(locale: string, msg: Msg, params: Params = {}, words?: (n: number) => string | undefined): string {
+export function render(locale: string, msg: Msg, params: Params = {}): string {
   let text: string
   if (typeof msg === 'string') text = msg
   else text = msg[pluralOf(locale, Number(params.n ?? 0))] ?? msg.other
-  return text.replace(/\{(\w+)(?::(words|num))?\}/g, (all, k: string, how?: string) => {
+  return text.replace(/\{(\w+)(:num)?\}/g, (all, k: string, num?: string) => {
     const v = params[k]
     if (v === undefined || v === null) return all
     if (typeof v !== 'number') return v
-    if (how === 'words') return words?.(v) || new Intl.NumberFormat(locale).format(v)
-    if (how === 'num') return new Intl.NumberFormat(locale).format(v)
-    return String(v)
+    return num ? new Intl.NumberFormat(locale).format(v) : String(v)
   })
 }
 
@@ -81,7 +78,7 @@ export function render(locale: string, msg: Msg, params: Params = {}, words?: (n
 export function shape(msg: Msg): string {
   const all = typeof msg === 'string' ? [msg] : Object.values(msg)
   const set = new Set<string>()
-  for (const s of all) for (const m of (s ?? '').matchAll(/\{(\w+)(?::(?:words|num))?\}|<\/?(\w+)>/g)) set.add(m[1] ? `{${m[1]}}` : `<${m[2]}>`)
+  for (const s of all) for (const m of (s ?? '').matchAll(/\{(\w+)(?::num)?\}|<\/?(\w+)>/g)) set.add(m[1] ? `{${m[1]}}` : `<${m[2]}>`)
   return [...set].sort().join(' ')
 }
 
