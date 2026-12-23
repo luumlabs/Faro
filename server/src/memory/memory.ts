@@ -2,9 +2,9 @@ import type { Db } from '../db.ts'
 import { bus } from '../bus.ts'
 import { id, now, parseJson, sha256, UserError, log } from '../util.ts'
 import { cosine, fromBlob, toBlob, type Embedder } from './embeddings.ts'
-import { normalize } from './roots.ts'
+import { beginnings, gist, normalize, restates, sentencesOf, stem } from './roots.ts'
 import { embedPause } from '../providers/embed-pause.ts'
-import { asksToForget, CATEGORY_LABEL, identityKey, isCategory, relationsIn, sensitiveCategory, sensitiveCues, sensitiveTopics, type SensitiveTopic } from './sensitive.ts'
+import { asksToForget, CATEGORY_LABEL, identityKey, isCategory, relationsIn, sameWho, sensitiveCategory, sensitiveCues, sensitiveTopics, type SensitiveTopic } from './sensitive.ts'
 import { dropMetaReasoning, emptyReport, forgetEpisodeRows, forgetSummary, forgotNote, forgetTopic, mergeReports, sayer, scrubMemory, scrubTaskProgress, topicSayer, type ForgetReport, type ScrubHooks, type Topic } from './forget.ts'
 import { isMemoryCategory, type MemoryCategory } from '../../../shared/memory-categories.ts'
 import { KEY_SHAPE, accessKeyShapeIn, accessTokenIn, providerKeyIn } from '../../../shared/provider-key.ts'
@@ -285,10 +285,17 @@ function toEntity(r: any): Entity {
   return { id: r.id, kind: r.kind, name: r.name, aliases: parseJson(r.aliases, []), relation: r.relation, card: r.card, createdAt: r.created_at, updatedAt: r.updated_at }
 }
 
-const TERM_STOPWORDS = new Set('el la los las un una unos unas de del al a y o u e en con por para que se su sus mi mis tu tus le les lo es son fue ser esta este esto estos estas ese esa eso muy mas más ya no si sí como pero cuando donde quien tiene tenía hay sobre entre también le gusta llama llamada'.split(' '))
-
-/** Key words of a memory, each hashed: enough to recognise a rewording, without keeping what was said. */
+/**
+ * What a text says, each stem hashed: enough to recognise a rewording («Trabajo en…» of «Trabaja en…») without keeping
+ * what was said.
+ */
 export function hashedTerms(text: string): string[] {
+  return gist(text).map((w) => sha256(`faro-stem:${w}`).slice(0, 16))
+}
+
+/** Before 22 Dec 2026 the hash was of each whole word: to compare with what was kept then. */
+const TERM_STOPWORDS = new Set('el la los las un una unos unas de del al a y o u e en con por para que se su sus mi mis tu tus le les lo es son fue ser esta este esto estos estas ese esa eso muy mas más ya no si sí como pero cuando donde quien tiene tenía hay sobre entre también le gusta llama llamada'.split(' '))
+export function hashedWords(text: string): string[] {
   const words = normalize(text)
     .split(/[^a-z0-9ñ]+/)
     .filter((w) => w.length >= 3 && !TERM_STOPWORDS.has(w))
@@ -316,7 +323,7 @@ export function termsOfNormalized(normalized: string): string[] {
   return [...new Set(normalized.split(' ').filter((w) => w.length >= 3 && !STOPWORDS.has(w)))]
 }
 
-const termMatch = (q: string, m: string) => m.startsWith(q) || (m.length >= 4 && q.startsWith(m))
+const termMatch = (q: string, m: string) => m.startsWith(q) || (m.length >= 4 && q.startsWith(m)) || stem(q) === stem(m)
 
 /**
  * How much of what the query asks about this memory covers. Matching is by prefix, like FTS5, and the
@@ -361,11 +368,14 @@ export function isTrivial(text: string): boolean {
   return words.every((w) => TRIVIAL.has(w) || /^\d+$/.test(w))
 }
 
-/** Turns free text into an FTS5 OR-query of prefix terms, ignoring stopwords. */
+/** Any form of a word, by how they begin («vivo», «vive»). */
+const anyForm = (word: string) => beginnings(word).map((b) => `"${b}"*`).join(' OR ')
+
+/** Turns free text into an FTS5 OR-query of its words in any form, ignoring stopwords. */
 export function ftsQuery(text: string): string | undefined {
-  const t = terms(text).slice(0, 16)
+  const t = terms(text).slice(0, 48)
   if (!t.length) return undefined
-  return t.map((x) => `"${x}"*`).join(' OR ')
+  return t.map(anyForm).join(' OR ')
 }
 
 // ── Secrets: one detector for every memory write ─────────────────────────────────────────────────────────
@@ -1037,6 +1047,12 @@ export class MemoryService {
     return toMemory(r)
   }
 
+  /** Every live fact this agent may see, as it is kept and as the profile tells it: what a line may still say with truth. */
+  saidLines(agentId: string): Set<string> {
+    const cards = new Map(this.entities().map((e) => [e.id, e]))
+    return new Set(this.list({ agentId, limit: null }).flatMap((m) => [m.content, memoryText(m.content, m.subjectId ? cards.get(m.subjectId) : undefined)]).map((t) => t.replace(/\s+/g, ' ').trim()))
+  }
+
   // ── Writing ──
 
   /** The reworded-forgetting rows, parsed once: a caller that checks many texts passes it to tombstoned() as `snapshot`. */
@@ -1045,28 +1061,28 @@ export class MemoryService {
   }
 
   /**
-   * Forgotten exactly, or reworded: a new memory that contains nearly all the key words of something forgotten
-   * («su hermana es alérgica a los frutos secos» after forgetting «la hermana, alérgica a los frutos secos») is
-   * the same thing coming back, often from a reflection that was already running.
+   * Forgotten exactly, or reworded («Prefiero que no me llames los domingos» after forgetting «Prefiere que no la llamen
+   * los domingos»): the same thing coming back, often from a reflection that was already running. A longer text is read
+   * a sentence at a time: in many words, any three meet by chance.
    */
   tombstoned(content: string, o: { saidAt?: string | null; snapshot?: ReturnType<MemoryService['tombstoneSnapshot']> } = {}): boolean {
     // Said again after she asked to forget it: she said it again, it is kept (only what she said before stays gone).
     const saidAfter = (forgottenAt: string) => !!o.saidAt && o.saidAt > forgottenAt
     const exact = this.db.get<{ created_at: string }>('SELECT created_at FROM memory_tombstones WHERE hash = ?', sha256(normalize(content)))
     if (exact && !saidAfter(exact.created_at)) return true
-    const mine = new Set(hashedTerms(content))
-    const cues = new Set(hashedCues(content))
-    if (!mine.size && !cues.size) return false
+    const rows = (o.snapshot ?? this.tombstoneSnapshot()).filter((r) => !saidAfter(r.created_at))
+    if (!rows.length) return false
     const month = new Date(Date.now() - 30 * 86_400_000).toISOString()
-    for (const row of o.snapshot ?? this.tombstoneSnapshot()) {
-      if (saidAfter(row.created_at)) continue
-      const gone = row.terms
-      if (gone.length >= 3 && gone.filter((t) => mine.has(t)).length / gone.length >= 0.8) return true
-      // The same delicate thing about the same people, reworded («Tiene diabetes tipo 2» → «Es diabética»), from
-      // words said before she asked to forget it: a reflection that was already running does not bring it back.
-      if (row.created_at >= month && row.cues.some((c) => cues.has(c))) return true
-    }
-    return false
+    const parts = content.length <= 240 ? [content] : []
+    const sentences = sentencesOf(content).filter((s) => s.trim())
+    if (sentences.length > 1 || !parts.length) parts.push(...sentences)
+    return parts.some((part) => {
+      const stems = hashedTerms(part)
+      const words = hashedWords(part)
+      const cues = new Set(hashedCues(part))
+      // The same delicate thing about the same people, in any words («Tiene diabetes tipo 2» → «Es diabética»).
+      return rows.some((row) => restates(row.terms, stems) || restates(row.terms, words) || (row.created_at >= month && row.cues.some((c) => cues.has(c))))
+    })
   }
 
   /** Adds a memory; the same thing said again confirms the existing one instead of duplicating it. */
@@ -1082,7 +1098,8 @@ export class MemoryService {
     if (input.evidence) assertNoSecret(input.evidence)
     const origin: Origin = input.origin ?? (input.source === 'user' ? 'user_ui' : input.source?.startsWith('reflection:') ? 'inferred' : 'stated')
     if (origin === 'user_ui') this.db.run('DELETE FROM memory_tombstones WHERE hash = ?', sha256(normalize(content)))
-    else if (this.tombstoned(content, { saidAt: input.saidAt })) throw new UserError('Tu persona pidió olvidar eso; no se vuelve a guardar.')
+    // In other words, but learned from the very sentence she asked to forget: it is the same thing.
+    else if (this.tombstoned(content, { saidAt: input.saidAt }) || (input.evidence && this.tombstoned(input.evidence, { saidAt: input.saidAt }))) throw new UserError('Tu persona pidió olvidar eso; no se vuelve a guardar.')
     const kind = (MEMORY_KINDS as readonly string[]).includes(input.kind ?? '') ? input.kind! : 'fact'
     // Learned where her bank data was read, it carries what that conversation carried, whatever its words say
     // (services/bank-context.ts), and stays its learner's own.
@@ -1663,14 +1680,20 @@ export class MemoryService {
    */
   forgetAsked(conversationId: string, text: string, opts: { exceptSeq?: number; at?: Date } = {}): { report: ForgetReport; summary: string; note: string[] } | undefined {
     if (!asksToForget(text)) return undefined
-    const topic: Topic | undefined = forgetTopic(this.db, conversationId, text, opts)
+    const whose = this.whose(text)
+    const topic: Topic | undefined = forgetTopic(this.db, conversationId, text, { ...opts, about: whose })
     if (!topic) return undefined
-    const t = topicSayer(topic)
-    // Every memory that says it, whoever keeps it.
-    const ids = this.db
-      .all<{ id: string; content: string }>('SELECT id, content FROM memories WHERE superseded_by IS NULL')
-      .filter((m) => t.maybe(m.content) && m.content.split('\n').some(t.says))
-      .map((m) => m.id)
+    const about = topic.since ? () => true : whose
+    const all = topicSayer(topic, () => true)
+    // Every memory that says it about that person, whoever keeps it. When she named nothing, what she had just told: what
+    // Faro already knew about it from before is not hers to lose by an «olvídalo», and the agent says it is still there.
+    const said = this.db
+      .all<{ id: string; content: string; created_at: string; subject_id: string | null }>('SELECT id, content, created_at, subject_id FROM memories WHERE superseded_by IS NULL')
+      .filter((m) => all.maybe(m.content) && m.content.split('\n').some(all.says) && about(m.content, m.subject_id))
+    const ids = said.filter((m) => !topic.since || m.created_at >= topic.since).map((m) => m.id)
+    const before = said.length - ids.length
+    if (before) topic.cues = []
+    const t = topicSayer(topic, about)
     let report = emptyReport()
     for (const memoryId of ids) {
       try {
@@ -1681,9 +1704,9 @@ export class MemoryService {
     const target = { id: topic.id, content: topic.sentences.join('\n'), sensitive: true }
     const hooks: ScrubHooks = { scrubMore: this.scrubMore, running: (c) => running.has(c), pending: this.pendingSteps, withdrew: this.noteWithdrawn, shown: this.noteShown, topic: { says: t.says, maybe: t.maybe, episodes: { conversations: topic.conversations, rewords: t.rewords } } }
     const r = this.db.tx(() => {
-      for (const sentence of topic.sentences) this.tombstone(sentence, true)
+      for (const sentence of topic.sentences) this.tombstone(sentence, !before)
       // And its topic's stand-in («Habló de salud»): an episode a reflection is writing now does not keep even that.
-      for (const c of new Set(topic.sentences.flatMap((x) => sensitiveTopics(x)))) this.tombstone(CATEGORY_LABEL[c], true)
+      if (!before) for (const c of new Set(topic.sentences.flatMap((x) => sensitiveTopics(x)))) this.tombstone(CATEGORY_LABEL[c], true)
       return scrubMemory(this.db, target, hooks)
     })
     report = mergeReports(report, { ...r, memories: 0 })
@@ -1703,7 +1726,24 @@ export class MemoryService {
       this.afterForget?.()
     } catch {}
     const summary = forgetSummary(report, { topic: true })
-    return { report, summary, note: forgotNote(summary) }
+    return { report, summary, note: forgotNote(summary, before) }
+  }
+
+  /**
+   * Whose thing she asks to forget: somebody she names, by who they are to her or by their name («lo de la alergia de mi
+   * madre», «lo de Ana»), or hers («mi alergia»). With nobody said, anyone's.
+   */
+  private whose(asked: string): (line: string, subjectId?: string | null) => boolean {
+    const words = (t: string) => ` ${normalize(t)} `
+    const names = (e: Entity) => [e.name, ...e.aliases].map(normalize).filter((n) => n.length >= 3)
+    const cards = this.entities().filter((e) => ['person', 'pet'].includes(entityKind(e)))
+    const named = cards.filter((e) => names(e).some((n) => words(asked).includes(` ${n} `)))
+    if (named.length) return (line, subjectId) => named.some((e) => e.id === subjectId || names(e).some((n) => words(line).includes(` ${n} `)) || (!!e.relation && sameWho(e.relation, line)))
+    return (line, subjectId) => {
+      const card = subjectId ? cards.find((e) => e.id === subjectId) : undefined
+      // A card of somebody whose relation is not known is still somebody else.
+      return sameWho(asked, card ? `${line} ${card.relation || 'amigo'}` : line)
+    }
   }
 
   /**
@@ -1799,8 +1839,8 @@ export class MemoryService {
     if (opts.signal?.aborted) return []
     // The person may have corrected, forgotten or restricted a memory while the embedder answered. Read the
     // lexical candidates and every semantic row now, after the last await, under their current scope and validity.
-    const query = terms(text).slice(0, 24)
-    const known = query.filter((q) => this.db.get('SELECT 1 FROM memories_fts WHERE memories_fts MATCH ? LIMIT 1', `"${q}"*`)).length
+    const query = terms(text).slice(0, 48)
+    const known = query.filter((q) => this.db.get('SELECT 1 FROM memories_fts WHERE memories_fts MATCH ? LIMIT 1', anyForm(q))).length
     const snapshotTerms = opts.snapshotText ? terms(opts.snapshotText) : []
     // What carries more of her bank data than this turn may take in never takes a place from what it may: it is looked
     // up apart, only to say how many there were (`held`).
@@ -1951,22 +1991,23 @@ export class MemoryService {
     const semantic = await this.semantic(text, limit, undefined, { agentId, owner }, opts.remote !== false && this.remoteOk(agentId))
     // Search only after the remote work: a result captured before it may no longer exist or belong to this reader.
     const lexical = this.search(text, { agentId, limit, owner })
-    const seen = new Set(lexical.map((m) => m.id))
-    const extra = [...semantic.keys()].filter((k) => !seen.has(k))
+    const rows = new Map(lexical.map((m) => [m.id, m]))
+    const extra = [...semantic.keys()].filter((k) => !rows.has(k))
     const v = agentId ? this.visibleTo(agentId) : undefined
-    const more = extra.length
-      ? this.db
-          .all(
-            `SELECT * FROM memories WHERE id IN (${extra.map(() => '?').join(',')}) AND ${this.live()} ${v ? `AND ${v.sql}` : ''} ${owner !== undefined ? 'AND agent_id IS ?' : ''}`,
-            ...extra,
-            now(),
-            ...(v?.params ?? []),
-            ...(owner !== undefined ? [owner] : []),
-          )
-          .map(toMemory)
-          .sort((a, b) => semantic.get(b.id)! - semantic.get(a.id)!)
-      : []
-    return this.bankKnown(agentId, [...lexical, ...more].filter(m => !(opts.forModel ?? !!agentId) || safeStoredMemory(m)).slice(0, limit))
+    if (extra.length)
+      for (const r of this.db.all(
+        `SELECT * FROM memories WHERE id IN (${extra.map(() => '?').join(',')}) AND ${this.live()} ${v ? `AND ${v.sql}` : ''} ${owner !== undefined ? 'AND agent_id IS ?' : ''}`,
+        ...extra,
+        now(),
+        ...(v?.params ?? []),
+        ...(owner !== undefined ? [owner] : []),
+      )) rows.set(r.id, toMemory(r))
+    // What both searches find comes first, and the best of each is never behind the tail of the other.
+    const place = new Map<string, number>()
+    for (const list of [lexical.map((m) => m.id), [...semantic].sort((a, b) => b[1] - a[1]).map(([k]) => k)])
+      list.forEach((k, i) => place.set(k, (place.get(k) ?? 0) + 1 / (30 + i)))
+    const best = [...rows.values()].sort((a, b) => (place.get(b.id) ?? 0) - (place.get(a.id) ?? 0))
+    return this.bankKnown(agentId, best.filter(m => !(opts.forModel ?? !!agentId) || safeStoredMemory(m)).slice(0, limit))
   }
 
   /**
@@ -2065,16 +2106,20 @@ export class MemoryService {
     return [...out]
   }
 
-  findEntity(name: string, kind?: string): Entity | undefined {
+  /** The card of a name or a relation; of two people with one name, the one with that relation. */
+  findEntity(name: string, kind?: string, relation?: string): Entity | undefined {
+    const all = this.findEntities(name, kind)
+    return (relation ? all.find((e) => sameRelation(e.relation, relation)) : undefined) ?? all[0]
+  }
+
+  /** Every card a name may be («Ana», the sister and the dentist), the last one talked about first. */
+  private findEntities(name: string, kind?: string): Entity[] {
     const wanted = normalize(name).replace(POSSESSIVE, '')
-    if (!wanted) return undefined
-    for (const r of this.db.all('SELECT * FROM entities ORDER BY updated_at DESC')) {
-      const e = toEntity(r)
-      if (kind && entityKind(e) !== kind) continue
-      const names = [normalize(e.name), ...(e.relation ? [normalize(e.relation)] : []), ...e.aliases.map(normalize)]
-      if (names.includes(wanted)) return e
-    }
-    return undefined
+    if (!wanted) return []
+    return this.db.all('SELECT * FROM entities ORDER BY updated_at DESC').map(toEntity).filter((e) => {
+      if (kind && entityKind(e) !== kind) return false
+      return [normalize(e.name), ...(e.relation ? [normalize(e.relation)] : []), ...e.aliases.map(normalize)].includes(wanted)
+    })
   }
 
   /** Links a subject ("Ana", "mi hermana") to one card; a relation alone joins the card with that relation. */
@@ -2084,7 +2129,11 @@ export class MemoryService {
     const name = subject.name?.trim()
     const kind = entityKind(subject)
     let found: Entity | undefined
-    if (name) found = this.findEntity(name, subject.kind ? kind : undefined)
+    if (name) {
+      // The same name with another relation is somebody else: «Ana», her sister, is not «Ana», her dentist.
+      const same = this.findEntities(name, subject.kind ? kind : undefined)
+      found = subject.relation ? same.find((e) => sameRelation(e.relation, subject.relation!)) : same[0]
+    }
     // A company and a person may share a name; an explicit different type does not merge their identities.
     if (found && subject.kind && entityKind(found) !== kind) found = undefined
     if (!found && subject.relation) {
@@ -2125,17 +2174,22 @@ export class MemoryService {
     const v = agentId ? this.visibleTo(agentId) : undefined
     const cards = !agentId || this.seesPersonMemories(agentId)
     const entity = cards ? this.findEntity(name) : undefined
+    // Two people with that name: what is known of each is told, and each memory says whose it is.
+    const others = entity ? this.findEntities(name).filter((e) => e.id !== entity.id).map((e) => e.id) : []
     const nowIso = now()
     let facts: Memory[] = []
     let past: Memory[] = []
     if (entity) {
-      const rows = this.db.all(`SELECT * FROM memories WHERE subject_id = ? AND archived = 0 ${v ? `AND ${v.sql}` : ''} ORDER BY updated_at DESC`, entity.id, ...(v?.params ?? [])).map(toMemory)
+      const ids = [entity.id, ...others]
+      const rows = this.db.all(`SELECT * FROM memories WHERE subject_id IN (${ids.map(() => '?').join(',')}) AND archived = 0 ${v ? `AND ${v.sql}` : ''} ORDER BY subject_id != ?, updated_at DESC`, ...ids, ...(v?.params ?? []), entity.id).map(toMemory)
       facts = rows.filter((m) => !m.supersededBy && (!m.validTo || m.validTo > nowIso))
       past = rows.filter((m) => !facts.includes(m))
     }
     const words = entity ? [entity.name, ...entity.aliases].join(' ') : name
     const seen = new Set(facts.map((m) => m.id))
-    for (const m of this.search(words, { limit: 10, agentId })) if (!seen.has(m.id) && containedIn(terms(entity?.name ?? name), terms(m.content)) > 0) facts.push(m)
+    // What is on somebody else's card is told of them, not of whom she asks about.
+    const elsewhere = (m: Memory) => !!entity && !!m.subjectId && m.subjectId !== entity.id && !others.includes(m.subjectId)
+    for (const m of this.search(words, { limit: 10, agentId })) if (!seen.has(m.id) && !elsewhere(m) && containedIn(terms(entity?.name ?? name), terms(m.content)) > 0) facts.push(m)
     const visibleEntity = entity && agentId ? { ...entity, name: withoutAuthenticationAnswers(entity.name), relation: entity.relation ? withoutAuthenticationAnswers(entity.relation) : entity.relation, card: withoutAuthenticationAnswers(entity.card), aliases: entity.aliases.filter(x => !detectStoredSecret(x)) } : entity
     return { entity: visibleEntity, facts: this.bankKnown(agentId, facts.filter(m => !agentId || safeStoredMemory(m))), past: this.bankKnown(agentId, past.filter(m => !agentId || safeStoredMemory(m))) }
   }
@@ -2163,6 +2217,16 @@ export class MemoryService {
     const e = this.db.get('SELECT COUNT(*) AS n FROM episodes')
     return { memories: Number(r?.n ?? 0), episodes: Number(e?.n ?? 0), profileVersion: this.profile().version, spentToday: this.spentToday() }
   }
+}
+
+/** Two ways of saying who somebody is to her: the same, one said more fully, or one that turns into the other. */
+const TURNS_INTO = new Set(['pareja', 'amigo', 'amiga', 'ex', 'exnovio', 'exnovia', 'exmarido', 'exmujer', 'expareja', 'prometido', 'prometida', 'fiance', 'fiancee'])
+function sameRelation(a: string | null | undefined, b: string): boolean {
+  if (!a) return true
+  const [x, y] = [normalize(a).replace(POSSESSIVE, ''), normalize(b).replace(POSSESSIVE, '')]
+  if (x === y || ` ${x} `.includes(` ${y} `) || ` ${y} `.includes(` ${x} `) || sameWho(x, y)) return true
+  const turns = (t: string) => TURNS_INTO.has(t) || sameWho('pareja', t)
+  return turns(x) && turns(y)
 }
 
 export function originLabel(o: Origin): string {

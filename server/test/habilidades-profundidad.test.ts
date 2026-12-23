@@ -321,6 +321,66 @@ test('H5: every review write cites her words, a tool it used or a verified obser
   await cleanup()
 })
 
+test('H5: a tool that only failed proves nothing, nor does what the agent wrote itself; one that worked does', async () => {
+  const { app, faro, cleanup } = setup()
+  const c = app.conversations.create(faro.id)
+  const call = (id: string, content: string) => {
+    app.conversations.add(c.id, { role: 'assistant', content: '', source: 'agent', toolCalls: [{ id, name: 'browser_open', arguments: '{}' }] })
+    app.conversations.add(c.id, { role: 'tool', content, toolCallId: id, toolName: 'browser_open' })
+  }
+  app.conversations.add(c.id, { role: 'user', content: 'Resérvame mesa en Casa Lila para dos el sábado', source: 'mac' })
+  call('t1', 'Error: la página no respondió a tiempo (30 s).')
+  app.conversations.add(c.id, { role: 'assistant', content: 'La web de Casa Lila no respondió, así que no pude reservar.', source: 'agent' })
+  const create = (evidence: string) => [{ action: 'create', name: 'reservar-restaurante', content: md('reservar-restaurante', 'Cuando pida mesa en un restaurante.', '1. No abras la web del restaurante: no responde.'), evidence: [evidence] }]
+  let plan: unknown[] = []
+  fake.review = () => {
+    const ops = plan.shift()
+    return ops ? { calls: [{ name: 'skill_manage', args: { operations: ops } }] } : { content: 'Listo.' }
+  }
+  plan = [create('browser_open'), create('no respondió, así que no pude reservar')]
+  assert.deepEqual((await app.skills.review(c.id)).codes, ['evidence', 'evidence'])
+  assert.equal(app.skills.store.countLive(faro.id), 0)
+  app.conversations.add(c.id, { role: 'user', content: 'Prueba otra vez', source: 'mac' })
+  call('t2', 'Casa Lila. Reserva para dos, sábado 21:00.')
+  app.conversations.add(c.id, { role: 'assistant', content: 'Reservado.', source: 'agent' })
+  plan = [create('browser_open')]
+  assert.deepEqual((await app.skills.review(c.id)).created, ['reservar-restaurante'])
+  await cleanup()
+})
+
+test('with the library full, what Faro learned and has gone unused the longest gives its place, never what she taught', async () => {
+  const { app, faro, cleanup } = setup()
+  const store = app.skills.store
+  const old = new Date(Date.now() - 80 * 86_400_000).toISOString()
+  for (let i = 0; i < 50; i++) store.insert({ agentId: faro.id, name: `tarea-${i}`, category: null, title: 'x', description: `Tarea ${i}.`, content: md(`tarea-${i}`, `Tarea ${i}.`), origin: 'review', sensitiveCategory: null, taught: i === 0 })
+  assert.match(asTurn(app, faro, [{ action: 'create', name: 'pedir-cita', content: md('pedir-cita', 'Cuando pida cita en la peluquería.') }]).text, /Ya tienes 50 habilidades.*las que llevan más tiempo sin usarse: «tarea-/)
+  app.db.run("UPDATE skills SET created_at = ? WHERE name IN ('tarea-0', 'tarea-7')", old)
+  const r = asTurn(app, faro, [{ action: 'create', name: 'pedir-cita', content: md('pedir-cita', 'Cuando pida cita en la peluquería.') }])
+  assert.match(r.text, /Archivada «tarea-7»/)
+  assert.equal(store.countLive(faro.id), 50)
+  assert.ok(store.live(faro.id, 'tarea-0'), 'she taught it')
+  assert.equal(asTurn(app, faro, [{ action: 'restore', name: 'tarea-7' }]).ok, true)
+  await cleanup()
+})
+
+test('a review keeps as hers only what one message of hers says, and never the opposite', async () => {
+  const { app, faro, cleanup } = setup()
+  const c = app.conversations.create(faro.id)
+  app.conversations.add(c.id, { role: 'user', content: 'Búscame hotel en Lisboa, y no me pongas un Marriott otra vez', source: 'mac' })
+  const mine = app.conversations.add(c.id, { role: 'user', content: 'Hago la compra en compra.ejemplo.test los sábados', source: 'mac' })
+  app.conversations.add(c.id, { role: 'assistant', content: 'Hecho.', source: 'agent' })
+  const facts = ['Prefiere los hoteles Marriott', 'Hace la compra en compra.ejemplo.test los sábados']
+  fake.review = () => {
+    const content = facts.shift()
+    return content ? { calls: [{ name: 'memory_remember', args: { content, kind: 'preference' } }] } : { content: 'Listo.' }
+  }
+  await app.skills.review(c.id)
+  const kept = app.memory.list()
+  assert.deepEqual(kept.map((m) => m.content), ['Hace la compra en compra.ejemplo.test los sábados'])
+  assert.equal(app.db.get('SELECT source_message_id AS id FROM memories')!.id, mine.id)
+  await cleanup()
+})
+
 test('H5: a guarded review with nothing new of hers since the last one costs nothing and changes nothing', async () => {
   const { app, faro, cleanup } = setup()
   const c = app.conversations.create(faro.id)

@@ -2,7 +2,8 @@ import type { Db } from '../db.ts'
 import { log, now, parseJson, sha256 } from '../util.ts'
 import { containedIn, hashedTerms, normalize, terms, termsOfNormalized } from './memory.ts'
 import { foldText } from '../db.ts'
-import { GENERIC_CUES, sensitiveCategory, sensitiveCues } from './sensitive.ts'
+import { beginnings, gist, restates, sentencesOf, subjectWords } from './roots.ts'
+import { GENERIC_CUES, onlyAsksToForget, sameWho, sensitiveCategory, sensitiveCues } from './sensitive.ts'
 import { unsay } from './told.ts'
 import { language } from '../i18n/index.ts'
 
@@ -53,12 +54,14 @@ export function mergeReports(a: ForgetReport, b: ForgetReport): ForgetReport {
 }
 
 /**
- * Whether a line says this memory: its id, the memory word for word, or nearly all its key words in a line not much
- * longer than it. For a delicate memory (`sensitive`), also a line that rewords it: the same delicate cue (the
- * medicine, the diagnosis), or half its words on a delicate line.
+ * Whether a line says this memory: its id, the memory word for word, nearly all its key words in a line not much
+ * longer than it, or part of it and nothing else («Trabajo en Editorial Nogal»). For a delicate memory (`sensitive`),
+ * also a line that rewords it: the same delicate cue (the medicine, the diagnosis), or half its words on a delicate
+ * line.
  */
 export function sayer(content: string, memoryId: string, sensitive = false): (line: string) => boolean {
   const mine = terms(content)
+  const says = gist(content)
   const wanted = normalize(content)
   const cues = sensitive ? sensitiveCues(content) : []
   return (line: string) => {
@@ -68,6 +71,7 @@ export function sayer(content: string, memoryId: string, sensitive = false): (li
     if (wanted.length >= 8 && n.includes(wanted)) return true
     const t = termsOfNormalized(n)
     if (mine.length >= 2 && containedIn(mine, t) >= 0.8 && t.length <= mine.length * 3 + 2) return true
+    if (says.length >= 2 && t.length <= mine.length && restates(says, gist(line))) return true
     if (!sensitive) return false
     if (cues.length) return sensitiveCues(line).some((c) => cues.includes(c))
     const share = containedIn(mine, t)
@@ -89,9 +93,6 @@ export function cleanLines(text: string, says: Says, replacement: string | null)
   }
   return hit ? out.join('\n') : undefined
 }
-
-/** Sentences of a text (a model's reasoning is often one long paragraph). */
-const sentencesOf = (text: string) => text.split(/(?<=[.!?…])\s+|\n+/)
 
 /** `text` without the sentences that say it (one «(recuerdo olvidado)» where they were); undefined when none did. */
 export function cleanSentences(text: string, says: Says): string | undefined {
@@ -289,32 +290,33 @@ export const SCRUBBED: Column[] = [
 /**
  * A cheap first look at a whole text: could any line of it be said by `sayer`? Never rules out a line that sayer would
  * accept. sayer needs the id; or the memory word for word; or most of its key words (80 %, and for a delicate memory
- * with no cue of its own, half of them); or a delicate cue. A line has the words that matter only if the text has them,
- * so the text must have that many of the key words (their first four letters: sayer also matches a shorter word that
- * starts one, and a longer word that starts with it). Common words alone («cada», «mañana») no longer pass every row.
+ * with no cue of its own, half of them); or half of the words that carry its subject and nothing else; or a delicate
+ * cue. A line has the words that matter only if the text has them, so the text must have that many, each in any of its
+ * forms (the first letters of each: sayer also matches a shorter word that starts one, and another tense of a verb).
+ * Common words alone («cada», «mañana») do not pass every row.
  */
 export function anchorsOf(content: string, memoryId: string, sensitive: boolean): (text: string) => boolean {
   const words = terms(content)
+  const subject = subjectWords(content)
   const cues = sensitive ? sensitiveCues(content) : []
-  // With fewer than two key words sayer has no word share to count: any word or cue is the first look (as before).
-  const enough = (share: number) => {
-    let k = 1
-    while (k / words.length < share - 1e-9) k++
-    return k
-  }
-  const need = words.length < 2 ? 1 : sensitive && !cues.length ? Math.max(2, Math.min(enough(0.8), enough(0.5))) : enough(0.8)
-  const starts = words.map((w) => w.slice(0, 4))
-  const seek = [...words, ...cues]
+  const share = (n: number, part: number) => Math.ceil(n * part - 1e-9)
+  const starts = (list: string[]) => list.map((w) => [...new Set([w, ...beginnings(w)].map((x) => x.slice(0, 4)))])
+  // With fewer than two key words sayer has no word share to count: any word or cue is the first look.
+  const looks = [
+    { of: starts(words), need: words.length < 2 ? 1 : sensitive && !cues.length ? Math.max(2, share(words.length, 0.5)) : share(words.length, 0.8) },
+    { of: starts(subject), need: Math.max(2, share(subject.length, 0.5)) },
+  ]
   return (text: string) => {
     if (text.includes(memoryId)) return true
     // Without accents nor case, which is much cheaper than normalizing the whole text. Every word and cue is letters
     // and digits, so what normalize() would find, this finds too.
     const f = foldText(text)
     if (cues.some((c) => f.includes(c))) return true
-    if (words.length < 2) return seek.some((w) => f.includes(w))
-    let n = 0
-    for (const w of starts) if (f.includes(w) && ++n >= need) return true
-    return false
+    return looks.some(({ of, need }) => {
+      let n = 0
+      for (const forms of of) if (forms.some((w) => f.includes(w)) && ++n >= need) return true
+      return false
+    })
   }
 }
 
@@ -742,6 +744,8 @@ export function forgetSummary(r: ForgetReport, opts: { topic?: boolean } = {}): 
 export interface Topic {
   /** A stand-in id: what a line carries if it quoted this very forget. */
   id: string
+  /** Her request: it says whose thing it is («lo de la alergia de mi madre»). */
+  asked: string
   /** The delicate cues it is about («tiroid», «levoti», «medica»). */
   cues: string[]
   /** Her sentences that told it. */
@@ -749,36 +753,44 @@ export interface Topic {
   /** The conversations she told it in, and the replies there (episodes of those stretches reword both). */
   conversations: string[]
   replies: string[]
+  /** She named nothing («olvídalo, no lo guardes»): it is what she had just told, from this moment on. */
+  since?: string
 }
 
 const HER_SOURCES = new Set(['mac', 'iphone', 'desktop', 'web'])
 
 /**
  * What she asks to forget, from her words: the delicate cues of her request («lo del tiroides y la medicación») and
- * every sentence of hers in the last month that shares one, widened once by the specific cues of those sentences (the
- * medicine she named with the illness, never «diagnóstico» alone). A request with no delicate word of its own
- * («olvida lo que te acabo de contar») is about her last delicate message in this chat, within two hours. Undefined
- * when nothing delicate is found: then it is not a delicate topic.
+ * every sentence of hers in the last month that shares one and is about the same person, widened once by the specific
+ * cues of those sentences (the medicine she named with the illness, never «diagnóstico» alone). A request that names
+ * nothing («olvídalo, no lo guardes») is about the delicate thing she had told right before it, and only when it is all
+ * she says. Undefined when nothing delicate is found: then it is not a delicate topic, and the agent sees to it.
  */
-export function forgetTopic(db: Db, conversationId: string, text: string, opts: { exceptSeq?: number; at?: Date } = {}): Topic | undefined {
+export function forgetTopic(db: Db, conversationId: string, text: string, opts: { exceptSeq?: number; at?: Date; about?: (line: string) => boolean } = {}): Topic | undefined {
   const at = opts.at ?? new Date()
-  const since = new Date(at.getTime() - 30 * 86_400_000).toISOString()
-  const hers = db
+  let hers = db
     .all<{ seq: number; conversation_id: string; content: string; created_at: string; source: string }>(
       "SELECT m.seq, m.conversation_id, m.content, m.created_at, m.source FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.role = 'user' AND m.hidden = 0 AND c.incognito = 0 AND m.created_at >= ? ORDER BY m.seq DESC LIMIT 3000",
-      since,
+      new Date(at.getTime() - 30 * 86_400_000).toISOString(),
     )
     .filter((m) => HER_SOURCES.has(m.source) && m.seq !== opts.exceptSeq)
   let cues = sensitiveCues(text)
+  let since: string | undefined
+  let about = opts.about ?? ((line: string) => sameWho(text, line))
   if (!cues.length) {
+    if (!onlyAsksToForget(text)) return undefined
     const recent = new Date(at.getTime() - 2 * 3_600_000).toISOString()
-    const last = hers.find((m) => m.conversation_id === conversationId && m.created_at >= recent && sensitiveCues(m.content).length)
-    if (!last) return undefined
-    cues = sensitiveCues(last.content)
+    const here = hers.filter((m) => m.conversation_id === conversationId && m.created_at >= recent)
+    const end = here.findIndex((m) => !sensitiveCues(m.content).length)
+    hers = end < 0 ? here : here.slice(0, end)
+    if (!hers.length) return undefined
+    cues = [...new Set(hers.flatMap((m) => sensitiveCues(m.content)))]
+    since = hers.at(-1)!.created_at
+    about = () => true
   }
   const pick = (wanted: string[]) => {
     const out: { seq: number; conversation_id: string; sentence: string }[] = []
-    for (const m of hers) for (const sentence of sentencesOf(m.content)) if (sensitiveCues(sentence).some((c) => wanted.includes(c))) out.push({ seq: m.seq, conversation_id: m.conversation_id, sentence: sentence.trim() })
+    for (const m of hers) for (const sentence of sentencesOf(m.content)) if (sensitiveCues(sentence).some((c) => wanted.includes(c)) && about(sentence)) out.push({ seq: m.seq, conversation_id: m.conversation_id, sentence: sentence.trim() })
     return out
   }
   let found = pick(cues)
@@ -797,21 +809,21 @@ export function forgetTopic(db: Db, conversationId: string, text: string, opts: 
   }
   // Her request itself may tell it too («olvida que tomo sertralina, no lo guardes»): its delicate sentences count.
   const own = sentencesOf(text).filter((x) => sensitiveCues(x).length).map((x) => x.trim())
-  return { id: `forget_${sha256(`${conversationId}|${text}|${at.toISOString()}`).slice(0, 12)}`, cues, sentences: [...new Set([...found.map((f) => f.sentence), ...own])], conversations, replies }
+  return { id: `forget_${sha256(`${conversationId}|${text}|${at.toISOString()}`).slice(0, 12)}`, asked: text, cues, sentences: [...new Set([...found.map((f) => f.sentence), ...own])], conversations, replies, ...(since ? { since } : {}) }
 }
 
 /**
- * Whether a line says the topic: one of its delicate cues, one of her sentences word for word, or nearly all the key
- * words of one in a line not much longer. `rewords` (for episodes of the stretches she told it in): most of a line's
+ * Whether a line says the topic: one of its delicate cues about the same person (`about`), one of her sentences word for
+ * word, or nearly all the key words of one in a line not much longer. `rewords` (for episodes of the stretches she told it in): most of a line's
  * key words come from her sentences or the agent's replies there.
  */
-export function topicSayer(topic: Topic): { says: Says; maybe: (text: string) => boolean; rewords: Says } {
+export function topicSayer(topic: Topic, about: (line: string) => boolean = (line) => !!topic.since || sameWho(topic.asked, line)): { says: Says; maybe: (text: string) => boolean; rewords: Says } {
   const whole = topic.sentences.map((s) => ({ norm: normalize(s), terms: terms(s) }))
   const told = terms([...topic.sentences, ...topic.replies].join('\n'))
   const says = (line: string) => {
     if (line.includes(topic.id)) return true
     const cues = sensitiveCues(line)
-    if (cues.some((c) => topic.cues.includes(c))) return true
+    if (cues.some((c) => topic.cues.includes(c)) && about(line)) return true
     const n = normalize(line)
     if (!n) return false
     const t = terms(line)
@@ -834,10 +846,11 @@ export function topicSayer(topic: Topic): { says: Says; maybe: (text: string) =>
  * code, everywhere; what to tell her (the summary, never the datum); what not to do (search it, ask other agents to
  * delete it, plan a follow-up about it); and that she can delete the chat itself.
  */
-export function forgotNote(summary: string): string[] {
+export function forgotNote(summary: string, before = 0): string[] {
   return [
     'Tu persona acaba de pedir que olvides algo delicado que contó. Faro ya lo hizo en código, en todas partes (también en lo de tus otros agentes):',
     `- ${summary}`,
+    ...(before ? [`- De antes de hoy ya tenías ${before === 1 ? 'un recuerdo' : `${before} recuerdos`} sobre ese tema, y ${before === 1 ? 'sigue' : 'siguen'} ahí: solo se quitó lo que acaba de contar. Dilo, y si quiere que se ${before === 1 ? 'vaya también, bórralo' : 'vayan también, bórralos'} con memory_update.`] : []),
     'Díselo así, en una o dos frases, sin repetir el dato y sin decir más de lo que pasó. No lo busques en la memoria, no se lo pidas a otros agentes y no te apuntes revisiones ni tareas sobre esto. Si quiere que tampoco quede en sus mensajes, dile que puede borrar esa conversación entera desde la lista de conversaciones.',
   ]
 }

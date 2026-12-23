@@ -857,17 +857,19 @@ function resolvedError(messages: { role: string; toolName?: string; content: str
 }
 
 /**
- * What a review's writes may cite: her words with their seq, the tools the agent used, the verified
- * observations and — in clean mode only — what the tools returned and what the agent wrote.
+ * What a review's writes may cite: her words with their seq, the tools that worked here, the verified observations and
+ * — in clean mode only — what the tools returned. Never what the agent wrote itself, nor an error: from a site that did
+ * not answer once, «no abras esa web» would be kept for ever, and a rule that avoids a path is never proved wrong.
  */
-function evidenceOf(app: App, conversationId: string, window: { seq: number; role: string; source: string; hidden: boolean; content: string; toolName?: string; toolCalls?: { name: string }[] }[], guarded: boolean, observations: Observation[]): EvidenceSource {
-  const own = window.filter(herWord).map((m) => ({ seq: m.seq, text: m.content }))
+function evidenceOf(app: App, conversationId: string, window: { id?: string; createdAt?: string; seq: number; role: string; source: string; hidden: boolean; content: string; toolName?: string; toolCalls?: { name: string }[] }[], guarded: boolean, observations: Observation[]): EvidenceSource {
+  const own = window.filter(herWord).map((m) => ({ seq: m.seq, text: m.content, id: m.id, at: m.createdAt }))
   const ownTexts = new Set(own.map((m) => m.text))
   // A delegation asked from a chat of hers: her words there count too.
   const others = personWords(app, conversationId)
     .filter((t) => !ownTexts.has(t))
     .map((text) => ({ seq: 0, text }))
-  const tools = [...new Set(window.flatMap((m) => (m.role === 'assistant' ? (m.toolCalls ?? []).map((c) => String(c.name)) : [])).filter(isWorkTool))]
-  const seen = guarded ? [] : window.filter((m) => (m.role === 'tool' && isWorkTool(m.toolName)) || (m.role === 'assistant' && m.source === 'agent')).map((m) => m.content).filter((t) => t.trim())
+  const worked = window.filter((m) => m.role === 'tool' && isWorkTool(m.toolName) && m.content.trim() && !/^Error\b/.test(m.content))
+  const tools = [...new Set(worked.map((m) => String(m.toolName)))]
+  const seen = guarded ? [] : worked.map((m) => m.content)
   return { her: [...others, ...own], tools, observations, seen }
 }

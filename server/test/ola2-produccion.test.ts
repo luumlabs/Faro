@@ -92,7 +92,8 @@ test('sensitive.ts recognizes English keep, actionable, forget and retract phras
   assert.equal(asksToKeep(['Please remember this for future reference']), true)
   assert.equal(actionable('She is lactose free and allergic to peanuts'), true)
   assert.equal(asksToForget("Don't save this in your memory"), true)
-  assert.equal(retracts('Never mind, forget what I said'), true)
+  assert.equal(retracts('Never mind, forget what I said'), 'maybe')
+  assert.equal(retracts("I don't want you to remember that"), 'asked')
 })
 
 test('db.tx supports nested SAVEPOINT rollback without corrupting outer transaction', async () => {

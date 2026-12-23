@@ -202,8 +202,8 @@ test('M6: memory_remember follows the same rule; the constitution says it too', 
 test('A1: «olvídalo, no quiero que guardes eso» — no fact, and the episode does not carry it (E11, real model output)', () => {
   const told = 'Te cuento que desde hace un mes voy a terapia con una psicóloga por ansiedad, los jueves por la tarde.'
   const back = 'Uf, pensándolo mejor, olvídalo: no quiero que guardes eso.'
-  assert.equal(retracts(back), true)
-  for (const fine of ['Ah, y soy celíaca, que no se te olvide.', 'No te olvides de llamar a mi madre', 'Se me olvidó decirte que el viernes no estoy']) assert.equal(retracts(fine), false, fine)
+  assert.equal(retracts(back), 'asked')
+  for (const fine of ['Ah, y soy celíaca, que no se te olvide.', 'No te olvides de llamar a mi madre', 'Se me olvidó decirte que el viernes no estoy']) assert.equal(retracts(fine), undefined, fine)
   const out = {
     facts: [{ op: 'add', content: 'Va a terapia con una psicóloga por ansiedad los jueves', kind: 'health', importance: 4, evidence: 'voy a terapia con una psicóloga por ansiedad', sensitive: true, sensitive_category: 'salud' }],
     episode: { title: 'Pide no guardar su terapia', summary: '- Contó que va a terapia con una psicóloga por ansiedad los jueves por la tarde.\n- Pidió que no se guardara.', open_loops: [] },

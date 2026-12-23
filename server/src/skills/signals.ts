@@ -41,7 +41,7 @@ export const readsOutside = (name: string | null | undefined) => isWorkTool(name
 
 /** Her explicit request to learn: «acuérdate», «a partir de ahora», «la próxima vez», «hazlo siempre así». */
 const LEARN =
-  /\b(?:acuerdate|acuerdese|recuerdalo|recuerda (?:que|esto|hacerlo|siempre|para)|aprendete|aprende (?:a|esto|como|lo)|apuntate|apuntalo|guardatelo|guardalo|guardala|guarda(?:te)? (?:esto|esta|este|eso|lo)|tenlo en cuenta|tenlo presente|a partir de ahora|de ahora en adelante|desde ahora|en adelante|la proxima vez|las proximas veces|para la proxima|de aqui en adelante|siempre asi|cada vez que|remember (?:this|that|to|how|for)|learn (?:this|that|how to)|save (?:this|that)|keep (?:this|that|it) in mind|from now on|going forward|next time|for future (?:use|reference)|always do (?:it|this) (?:this|that) way|whenever (?:you|i|we))\b/
+  /\b(?:acuerdate|acuerdese|recuerdalo|recuerda (?:que|esto|hacerlo|siempre|para)|aprendete|aprende (?:a|esto|como|lo)|apuntate|apuntalo|guardatelo|guardalo|guardala|guarda(?:te)? (?:esto|esta|este|eso|lo)|tenlo en cuenta|tenlo presente|a partir de ahora|de ahora en adelante|desde ahora|en adelante|la proxima vez|las proximas veces|para la proxima|de aqui en adelante|siempre asi|cada vez que|remember (?:this|that|to|how|for|use|my|i|we|it)|learn (?:this|that|how to)|save (?:this|that)|keep (?:this|that|it) in mind|from now on|going forward|next time|for future (?:use|reference)|always do (?:it|this) (?:this|that) way|whenever (?:you|i|we))\b/
 
 /** A correction or a standing preference about a result («No, siempre en euros», «así no», «mejor ordenado por precio»). */
 const CORRECTION =

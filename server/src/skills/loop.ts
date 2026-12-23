@@ -5,6 +5,7 @@ import type { ChatMessage, ModelInfo, ReasoningLevel, ToolCall, ToolSpec, Usage 
 import { maxCost } from '../providers/prices.ts'
 import { cosine } from '../memory/embeddings.ts'
 import { containedIn, detectSecret, normalize, terms } from '../memory/memory.ts'
+import { gist } from '../memory/roots.ts'
 import { decideScope, sensitiveCategory } from '../memory/sensitive.ts'
 import { bankCarried } from '../services/bank-context.ts'
 import { BudgetError } from '../services/budget.ts'
@@ -234,9 +235,13 @@ function distinctive(content: string): string[] {
   return [...out].filter(Boolean)
 }
 
+/** It says no to something. */
+const NEGATED = / (?:no|nunca|jamas|ningun|ninguna|sin|evita|evitar|odia|odio|detesta|detesto|tampoco|not|never|don t|doesn t|without|avoid|hate|hates) /
+
 /**
- * memory_remember inside a review: one datum the procedure needs, only if she said it in this conversation —
- * its distinctive values (a number, a web, a name) all in her words and most of its words too — never a delicate
+ * memory_remember inside a review: one datum the procedure needs, only if she said it in one message of this
+ * conversation — its distinctive values (a number, a web, a name) and most of its words too, so that «no me pongas un
+ * Marriott otra vez» never becomes «prefiere los Marriott» — never a delicate
  * topic or a secret. Who knows it is decided in code (decideScope), as for any memory; the evidence is her message.
  */
 async function remember(app: App, write: Omit<WriteContext, 'app'> & { valid: () => boolean }, args: any, r: LoopResult): Promise<string> {
@@ -246,19 +251,20 @@ async function remember(app: App, write: Omit<WriteContext, 'app'> & { valid: ()
   if (detectSecret(content) || credentialIn(content)) return 'Eso parece una contraseña o un código: no se guarda.'
   if (sensitiveCategory(content) || lineTopic(content)) return 'Eso es un tema delicado: no se guarda desde aquí (de eso se ocupa la memoria al reflexionar).'
   const her = write.evidence?.her ?? []
-  const said = her.map((m) => m.text).join('\n')
-  const saidNorm = ` ${normalize(said)} `
-  // Its values (a name, a number, a web) come from her words; without values, most of its words do.
   const values = distinctive(content)
-  const grounded = values.length ? values.every((w) => saidNorm.includes(` ${w} `) || saidNorm.includes(w)) : containedIn(terms(content), terms(said)) >= 0.5
-  if (!her.length || !grounded) return 'Desde la revisión solo se guarda lo que tu persona dijo con sus palabras en esta conversación. Eso no sale de lo que dijo: no se guarda.'
+  const says = (m: { text: string }) => {
+    const n = normalize(m.text)
+    // A «no» of hers is not a yes with the same words.
+    return values.every((w) => n.includes(w)) && containedIn(gist(content), gist(m.text)) >= 0.5 && NEGATED.test(` ${n} `) === NEGATED.test(` ${normalize(content)} `)
+  }
+  const source = her.findLast(says)
+  if (!source) return 'Desde la revisión solo se guarda lo que tu persona dijo con sus palabras en esta conversación. Eso no sale de lo que dijo: no se guarda.'
   const known = await app.memory.find(content, write.agent.id, 5, undefined, { remote: !bankCarried(app.db, write.conversationId) }).catch(() => [])
   if (known.some((m) => containedIn(terms(content), terms(m.content)) >= 0.75)) return 'Eso ya lo tienes en tus recuerdos.'
   const kind = ['preference', 'place', 'routine', 'fact', 'work', 'instruction'].includes(String(args.kind)) ? String(args.kind) : 'preference'
   const scope = decideScope({ content, kind, agent: write.agent, onlyMe: args.para === 'mí' || args.para === 'mi' })
   if (scope.sensitive) return 'Eso es un tema delicado: no se guarda desde aquí.'
   if (!write.valid()) return 'No se guardó: esta revisión ya no vale.'
-  const source = her.find((m) => containedIn(distinctive(content).length ? distinctive(content) : terms(content), terms(m.text)) >= 0.5) ?? her.at(-1)!
   try {
     app.memory.remember({
       content,
@@ -270,6 +276,8 @@ async function remember(app: App, write: Omit<WriteContext, 'app'> & { valid: ()
       source: write.conversationId ?? undefined,
       origin: 'stated',
       evidence: source.text.trim().slice(0, 240),
+      sourceMessageId: source.id,
+      saidAt: source.at ?? null,
     })
   } catch (e: any) {
     return `No se guardó: ${String(e?.message ?? e).slice(0, 120)}`

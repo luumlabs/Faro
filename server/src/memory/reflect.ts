@@ -8,6 +8,7 @@ import { declinedProposals, FOLLOWUP_RULES, FOLLOWUP_SHAPE, proposeFollowups } f
 import { applyFollowupUpdates, mentionsPending, proactivityMode, proactivitySection, proactivityVersion, reflectionFollowups } from '../services/proactivity.ts'
 import { containedIn, detectStoredSecret, isTrivial, quotedFrom, terms, type Memory, type RememberInput } from './memory.ts'
 import { withoutAuthenticationAnswers, authenticationSafeMessages, authenticationSafeWindow } from './authentication.ts'
+import { gist, normalize, sentencesOf } from './roots.ts'
 import { CATEGORY_LABEL, decideScope, mayKeepSensitive, retracts, sensitiveCategory, sensitiveCues, type ScopeHint } from './sensitive.ts'
 import { teaches } from '../skills/signals.ts'
 
@@ -131,11 +132,14 @@ const CHUNK_CHARS = 12_000
 const MAX_CHUNKS_PER_PASS = 8
 const MAX_FAILURES = 5
 const BACKOFF_BASE_MS = 5 * 60_000
+/** Unread words of hers that make a reading worth it on their own, and the longest any of them waits. */
+const DUE_CHARS = 400
+const DUE_MS = 3 * 3_600_000
+/** A time to come («mañana a las diez», «el jueves tengo…»): what depends on it cannot wait for more to be said. */
+const TO_COME = /\b(?:manana|pasado manana|esta (?:tarde|noche)|hoy|proxim[oa]s?|que viene|dentro de|en (?:\d+|un|una|dos|tres) (?:minutos?|horas?|dias?|semanas?)|a las \d|(?:el|este) (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)|el \d{1,2} de|antes del?|tomorrow|tonight|today|next (?:week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in (?:\d+|an?|two|three) (?:minutes?|hours?|days?|weeks?)|at \d|by (?:monday|tuesday|wednesday|thursday|friday))\b/
 
 // ── Transcript ───────────────────────────────────────────────────────────────────────────────────────────
 
-
-/** Who said it. An agent's message is never "PERSONA"; a delegating agent is named. */
 /** Who said a line of what compaction summarizes: her own words are «user», and nothing else is. */
 export function compactedSpeaker(m: Pick<Message, 'role' | 'source' | 'toolName' | 'hidden'>): string {
   if (m.role === 'tool') return `tool${m.toolName ? `(${m.toolName})` : ''}`
@@ -144,6 +148,7 @@ export function compactedSpeaker(m: Pick<Message, 'role' | 'source' | 'toolName'
   return m.source.startsWith('agent:') ? `otro agente (${m.source.slice(6)}, no la persona)` : 'nota de Faro (no la persona)'
 }
 
+/** Who said it. An agent's message is never "PERSONA"; a delegating agent is named. */
 export function speaker(m: Pick<Message, 'role' | 'source' | 'toolName' | 'hidden'>, agent: Pick<Agent, 'name'>): string {
   if (m.role === 'assistant') return agent.name.toUpperCase()
   if (m.role === 'tool') return `HERRAMIENTA ${m.toolName ?? ''}`.trim()
@@ -160,20 +165,31 @@ export interface Chunk {
   toSeq: number
 }
 
+/** The day a message was written, as a line of its own: «mañana» is counted from there, not from when it is read. */
+const dayLine = (at: string) => `— ${new Date(at).toLocaleDateString(language().locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} —`
+
 /** Splits a stretch of conversation into chunks of at most `max` characters, never splitting a message. */
 export function chunkTranscript(messages: Message[], agent: Pick<Agent, 'name'>, max = CHUNK_CHARS): Chunk[] {
   const chunks: Chunk[] = []
   let current: { messages: Message[]; lines: string[]; size: number } = { messages: [], lines: [], size: 0 }
+  let day = ''
   const flush = () => {
     if (!current.messages.length) return
     chunks.push({ messages: current.messages, text: current.lines.join('\n\n'), fromSeq: current.messages[0]!.seq, toSeq: current.messages.at(-1)!.seq })
     current = { messages: [], lines: [], size: 0 }
+    day = ''
   }
   for (const m of authenticationSafeMessages(messages)) {
     const tools = m.toolCalls?.length ? ` [usó: ${m.toolCalls.map((c) => c.name).join(', ')}]` : ''
     let line = `${speaker(m, agent)}: ${m.content}${tools}`
     if (line.length > max - 100) line = truncate(line, max - 100)
-    if (current.size && current.size + 2 + line.length > max) flush()
+    if (current.size && current.size + 40 + line.length > max) flush()
+    const on = Number.isNaN(Date.parse(m.createdAt)) ? '' : dayLine(m.createdAt)
+    if (on && on !== day) {
+      day = on
+      current.lines.push(on)
+      current.size += on.length + (current.size ? 2 : 0)
+    }
     current.messages.push(m)
     current.lines.push(line)
     current.size += (current.size ? 2 : 0) + line.length
@@ -184,8 +200,13 @@ export function chunkTranscript(messages: Message[], agent: Pick<Agent, 'name'>,
 
 // ── Deterministic plan: what the model proposes is checked here, never trusted ──────────────────────────
 
-const SYSTEM_STATE = /\b\d+([.,]\d+)?\s*(gb|mb|tb|gib|mib)\b|espacio (libre|en disco|disponible)|\bdisco\b.*\b(lleno|libre)|bater[ií]a|\bram\b|\bcpu\b|cotizaci[oó]n|precio actual|tipo de cambio|temperatura actual/i
-const SCHEDULED = /\b(recordatorio|aviso|alarma|tarea programada|programad[oa]s?)\b/i
+/**
+ * How a device or a market is right now, never something of hers: it needs the state («9 GB libres», «la batería al
+ * 20 %»), for a phone of 256 GB and playing the drums («la batería») are facts like any other.
+ */
+const SYSTEM_STATE = /\b(?:bater[ií]a|disco|almacenamiento|espacio|ram|cpu)\b[^.;]{0,40}(?:\d\s*%|\bllen[oa]\b|\blibres?\b(?! de\b)|\bdisponibles?\b|\bquedan?\b)|\b\d+(?:[.,]\d+)?\s*(?:gb|mb|tb|gib|mib)\s+(?:libres?|disponibles?|de espacio)\b|\b(?:quedan?|le quedan?)\s+\d+(?:[.,]\d+)?\s*(?:gb|mb|tb|gib|mib)\b|cotizaci[oó]n|precio actual|tipo de cambio|temperatura actual/i
+/** That something is scheduled is the schedule's to say. */
+const SCHEDULED = /^(?:ya )?(?:tiene|hay|pidi[oó]|le (?:qued[oó]|puse|puso))\b[^.;]{0,20}\b(?:recordatorio|aviso|alarma|tarea)\b(?:\s+(?:programad[oa]|puest[oa]|para|a las|el|cada))/i
 
 export interface ReflectionContext {
   conversationId: string
@@ -208,8 +229,8 @@ export interface ReflectionContext {
 export type PlannedFact =
   | { op: 'add'; input: RememberInput; hint?: ScopeHint }
   | { op: 'confirm'; target: string; evidence: string; sourceMessageId?: string; source?: string; saidAt?: string }
-  | { op: 'supersede'; target: string; input: RememberInput }
-  | { op: 'expire'; target: string }
+  | { op: 'supersede'; target: string; input: RememberInput; read?: Memory }
+  | { op: 'expire'; target: string; read?: Memory }
 
 export interface ReflectionPlan {
   facts: PlannedFact[]
@@ -220,9 +241,38 @@ export interface ReflectionPlan {
   retracted: string[]
 }
 
-/** Which of her messages a quote comes from (−1 if none). */
-function quotedIndex(evidence: string, texts: string[]): number {
-  return texts.findIndex((t) => quotedFrom(evidence, [t]))
+/** The words of the request itself, which name nothing («no quiero que guardes lo que te conté»). */
+const OF_THE_REQUEST = new Set(
+  gist('olvida olvídalo olvides guarda guardes guardar recuerda recuerdes recordar memoria apunta apuntes anota anotes borra borres elimina quiero quieras necesito digas dije dicho conté contado hables favor nada cosa tema forget remember save store keep note memory delete want tell told said please thing anything about'),
+)
+
+/**
+ * How far back each «no lo guardes» reaches: 'all' (nothing of that message is kept) or 'delicate' (only what is
+ * delicate in it is not: «olvídalo, voy en metro» drops an errand, not what she told). What she names, wherever she
+ * said it; with nothing named, what she had just said; and either way the run of delicate messages right before it.
+ */
+export function takenBack(said: readonly { content: string }[]): Map<number, 'all' | 'delicate'> {
+  const out = new Map<number, 'all' | 'delicate'>()
+  said.forEach((m, i) => {
+    const level = retracts(m.content)
+    if (!level) return
+    const how = level === 'asked' ? 'all' : 'delicate'
+    const mark = (j: number) => {
+      if (out.get(j) !== 'all') out.set(j, how)
+    }
+    mark(i)
+    const cues = sensitiveCues(m.content)
+    const names = gist(m.content).filter((w) => !OF_THE_REQUEST.has(w))
+    let run = true
+    for (let j = i - 1; j >= 0; j--) {
+      const its = sensitiveCues(said[j]!.content)
+      const words = new Set(gist(said[j]!.content))
+      const named = its.some((c) => cues.includes(c)) || (names.length > 0 && names.filter((w) => words.has(w)).length * 2 >= names.length)
+      if (named || (run && its.length > 0) || (j === i - 1 && !names.length)) mark(j)
+      run &&= its.length > 0
+    }
+  })
+  return out
 }
 
 export function planReflection(out: any, ctx: ReflectionContext): ReflectionPlan {
@@ -231,13 +281,9 @@ export function planReflection(out: any, ctx: ReflectionContext): ReflectionPlan
   if (ctx.incognito) return plan
   const aboutPerson = ctx.kind === 'chat'
   const said: { id?: string; content: string; createdAt: string }[] = ctx.personMessages?.length ? ctx.personMessages : ctx.personTexts.map((content) => ({ content, createdAt: '' }))
-  // She took back what she had said up to here («olvídalo, no quiero que lo guardes»): decided in code, whatever the
-  // model proposes (docs/profundidad/03 A1). What she says after it counts again.
-  let lastRetract = -1
-  said.forEach((m, i) => {
-    if (retracts(m.content)) lastRetract = i
-  })
-  plan.retracted = said.slice(0, lastRetract + 1).map((m) => m.content)
+  // What she took back («no quiero que lo guardes»): decided in code, whatever the model proposes.
+  const back = takenBack(said)
+  plan.retracted = [...back].flatMap(([i, how]) => (how === 'all' ? [said[i]!.content] : sentencesOf(said[i]!.content).filter((x) => sensitiveCues(x).length)))
   for (const f of Array.isArray(out?.facts) ? out.facts : []) {
     if (!f || typeof f !== 'object') continue
     if (!aboutPerson) {
@@ -255,8 +301,13 @@ export function planReflection(out: any, ctx: ReflectionContext): ReflectionPlan
       drop(f, 'secreto')
       continue
     }
-    const at = quotedIndex(f.evidence, said.map((m) => m.content))
-    if (op !== 'expire' && lastRetract >= 0 && at <= lastRetract) {
+    const kind = typeof f.kind === 'string' ? f.kind : 'fact'
+    const delicate = f.sensitive === true || kind === 'health' || !!sensitiveCategory(content, kind)
+    // Said in more than one message, the one she did not take back counts.
+    const from = said.flatMap((m, i) => (quotedFrom(f.evidence, [m.content]) ? [i] : []))
+    const at = from.find((i) => !back.has(i)) ?? from.at(-1) ?? -1
+    const taken = at >= 0 ? back.get(at) : [...back.values()].includes('all') ? 'all' : back.size ? 'delicate' : undefined
+    if (op !== 'expire' && taken && (taken === 'all' || delicate || sensitiveCues(f.evidence).length)) {
       drop(f, 'pidió no guardarlo')
       continue
     }
@@ -290,7 +341,7 @@ export function planReflection(out: any, ctx: ReflectionContext): ReflectionPlan
       continue
     }
     if (op === 'expire' && target) {
-      plan.facts.push({ op: 'expire', target: target.id })
+      plan.facts.push({ op: 'expire', target: target.id, read: target })
       continue
     }
     if (!content || content.length > 400) {
@@ -305,10 +356,8 @@ export function planReflection(out: any, ctx: ReflectionContext): ReflectionPlan
       drop(f, 'ya es una tarea programada')
       continue
     }
-    const kind = typeof f.kind === 'string' ? f.kind : 'fact'
     // One rule for delicate things (M6): kept only if she asked to keep it or it changes how to help her. A change to
     // one already kept («ahora tomo insulina») updates it.
-    const delicate = f.sensitive === true || kind === 'health' || !!sensitiveCategory(content, kind)
     if (delicate && !(op === 'supersede' && target?.sensitive) && !mayKeepSensitive(ctx.personTexts, content)) {
       drop(f, 'delicado y no pidió guardarlo')
       continue
@@ -332,7 +381,7 @@ export function planReflection(out: any, ctx: ReflectionContext): ReflectionPlan
       // When she said it: forgotten since, it is not written back (memory.ts tombstoned).
       saidAt: at >= 0 ? said[at]!.createdAt || null : null,
     }
-    if (op === 'supersede' && target) plan.facts.push({ op: 'supersede', target: target.id, input })
+    if (op === 'supersede' && target) plan.facts.push({ op: 'supersede', target: target.id, input, read: target })
     else plan.facts.push({ op: 'add', input, ...(f.scope === 'todos' || f.scope === 'agente' ? { hint: f.scope as ScopeHint } : {}) })
   }
   // Lessons from a conversation that read untrusted content could carry an injection; delegations only
@@ -506,6 +555,27 @@ export class Reflection {
     this.timers.delete(conversationId)
   }
 
+  /**
+   * Whether what is unread is worth reading now or can wait for more of it: every reading costs the same (the prompt,
+   * the profile, the memories), so five errands with pauses between them are read together. What teaches, what names a
+   * time to come or something to keep to herself is read at once; the rest when there is enough of it, or when she has
+   * been gone a while. Nothing is lost by waiting: it stays unread, and it is found by its words meanwhile.
+   */
+  private due(conversationId: string, at = Date.now()): boolean {
+    const unread = this.app.db.all<{ content: string; created_at: string }>(
+      "SELECT m.content, m.created_at FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.id = ? AND m.seq > c.reflected_until AND m.role = 'user' AND m.hidden = 0 ORDER BY m.seq",
+      conversationId,
+    )
+    if (!unread.length) return false
+    const texts = unread.map((m) => m.content)
+    return (
+      texts.reduce((n, t) => n + t.length, 0) >= DUE_CHARS ||
+      at - Date.parse(unread.at(-1)!.created_at) >= DUE_MS ||
+      teaches(texts) ||
+      texts.some((t) => !!retracts(t) || TO_COME.test(normalize(t)))
+    )
+  }
+
   schedule(conversationId: string, delayMs = this.app.db.setting('memory.reflectDelayMs', 120_000)) {
     this.cancel(conversationId)
     const timer = setTimeout(() => {
@@ -513,6 +583,7 @@ export class Reflection {
       // Paused since this was scheduled: no model call now; the periodic sweep picks it up after resuming.
       if (this.app.runtime.isPaused()) return
       if (this.app.runtime.isRunning(conversationId)) return this.schedule(conversationId, delayMs)
+      if (!this.due(conversationId)) return
       void this.reflect(conversationId).catch((e) => log.warn('reflection failed:', e.message))
     }, delayMs)
     timer.unref?.()
@@ -523,10 +594,10 @@ export class Reflection {
   async sweep() {
     const rows = this.app.db.all(
       `SELECT c.id FROM conversations c WHERE EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.seq > c.reflected_until AND m.role = 'user' AND m.hidden = 0)
-       AND c.updated_at < ? AND (c.reflect_retry_at IS NULL OR c.reflect_retry_at <= ?) ORDER BY c.updated_at ASC LIMIT 10`,
+       AND c.updated_at < ? AND (c.reflect_retry_at IS NULL OR c.reflect_retry_at <= ?) ORDER BY c.updated_at ASC LIMIT 200`,
       new Date(Date.now() - 5 * 60_000).toISOString(),
       now(),
-    )
+    ).filter((r) => this.due(r.id)).slice(0, 10)
     for (const r of rows) if (!this.app.runtime.isRunning(r.id)) await this.reflect(r.id).catch((e) => log.warn('reflection failed:', e.message))
   }
 
@@ -604,9 +675,7 @@ export class Reflection {
       // (services/bank-context.ts).
       const chatBank = bankCarried(app.db, conversationId)
       const here = <T extends { bank?: number | null }>(x: T) => (Number(x.bank) || 0) <= chatBank
-      const related = (await app.memory.find(personTexts.join(' ').slice(0, 2000), agent.id, 25, undefined, { remote: !chatBank }).catch(() => [] as Memory[])).filter((m) =>
-        here(m) && app.memory.mayKnowSensitive(agent, m, !conversation.tainted),
-      )
+      const related = await this.related(personTexts, agent.id, (m) => here(m) && app.memory.mayKnowSensitive(agent, m, !conversation.tainted), !chatBank)
       // Proactive follow-ups are listed on their own, with ids the model may drop or move.
       const routineBank = (t: { bank: number; conversationId: string | null }) => ({ bank: Math.max(t.bank, bankCarried(app.db, t.conversationId)) })
       const allTasks = app.tasks.list()
@@ -708,6 +777,18 @@ export class Reflection {
   }
 
   /**
+   * The memories a stretch of talk may confirm or change: one look for each message of hers (its last ones), taken in
+   * turns. A single look for all of them together finds what the first words are about.
+   */
+  private async related(texts: string[], agentId: string, may: (m: Memory) => boolean, remote: boolean, most = 25): Promise<Memory[]> {
+    const asked = texts.filter((t) => t.trim() && !isTrivial(t)).slice(-16).map((t) => t.slice(0, 600))
+    const lists = await Promise.all((asked.length ? asked : texts.slice(-1)).map((t) => this.app.memory.find(t, agentId, 6, undefined, { remote }).catch(() => [] as Memory[])))
+    const out = new Map<string, Memory>()
+    for (let i = 0; i < 6 && out.size < most; i++) for (const list of lists) if (list[i] && out.size < most && may(list[i]!)) out.set(list[i]!.id, list[i]!)
+    return [...out.values()]
+  }
+
+  /**
    * Applies a checked plan. Returns how many memories were added or changed. Who knows each new one is decided in
    * code (memory/sensitive.ts, decideScope): who she is and her people are hers, for all her agents, whichever agent
    * heard it; what only helps one agent's work is that agent's own, unlabelled (no other agent reads it until she
@@ -721,9 +802,16 @@ export class Reflection {
     // A preference lives in one place (docs/hermes/04-diseno.md §3.6): what a skill of this agent already says stays
     // in the skill, not in the notebook nor as this agent's own fact.
     const covered = (text: string) => !!app.skills.covers(agent.id, text)
+    // Changed since the model read it (she corrected it in Memoria while it answered): what is there now stays.
+    const changed = (read?: Memory) => {
+      if (!read) return false
+      const is = app.memory.get(read.id)
+      return is.content !== read.content || is.origin !== read.origin || is.pinned !== read.pinned || is.supersededBy !== read.supersededBy || is.validTo !== read.validTo
+    }
     for (const f of plan.facts) {
       if (f.op === 'add' && f.hint === 'agente' && ['preference', 'instruction', 'routine'].includes(f.input.kind ?? '') && covered(f.input.content)) continue
       try {
+        if ((f.op === 'supersede' || f.op === 'expire') && changed(f.read)) continue
         let m: Memory | undefined
         if (f.op === 'add') {
           const scope = decideScope({ content: f.input.content, kind: f.input.kind, agent, hint: f.hint, sensitive: f.input.sensitive, category: f.input.sensitiveCategory })
@@ -764,7 +852,7 @@ export class Reflection {
         const t = terms(note)
         // A preference lives in one place: what memory already keeps for this agent is not copied into the notebook
         // too (docs/profundidad/03 B4, E14 «sé breve»).
-        if (known.some((k) => containedIn(t, k) >= 0.8) || covered(note) || inMemory(note)) continue
+        if (known.some((k) => containedIn(t, k) >= 0.8) || covered(note) || inMemory(note) || app.memory.tombstoned(note)) continue
         const line = `- ${note}`
         if (!lines.some((l) => l.trim() === line)) lines.push(line)
         written.set(line, chatBank)

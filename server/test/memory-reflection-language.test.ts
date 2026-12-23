@@ -51,6 +51,7 @@ test('deleting a chat cancels only its timer and drops a reflection already wait
   const seen: string[] = []
   t.mock.method(app.reflection, 'reflect', async (id: string) => { seen.push(id) })
   const second = app.conversations.create(agent.id)
+  for (const c of [second, kept]) app.conversations.add(c.id, { role: 'user', source: 'mac', content: 'Remember: use metric units.' })
   app.reflection.schedule(second.id, 2)
   app.reflection.schedule(kept.id, 2)
   app.conversations.delete(second.id)
@@ -64,6 +65,7 @@ test('closing Faro releases delayed memory work before the database closes', asy
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'local', model: 'fixture' })
   const chat = app.conversations.create(agent.id)
+  app.conversations.add(chat.id, { role: 'user', source: 'mac', content: 'Remember: use metric units.' })
   const seen: string[] = []
   t.mock.method(app.reflection, 'reflect', async (id: string) => { seen.push(id) })
   app.reflection.schedule(chat.id, 10)

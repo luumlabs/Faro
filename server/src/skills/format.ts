@@ -410,10 +410,13 @@ export function signatureTerms(skill: { name: string; description: string; conte
   return terms(signatureText(skill)).filter((t) => !LEAD.has(t))
 }
 
-/** The signature hashed (memory.ts hashedTerms), for what she deleted: recognisable, never readable. */
-export function hashedSignature(skill: { name: string; description: string; content?: string; body?: string }): string[] {
-  const lead = new Set(hashedTerms(LEAD_WORDS.join(' ')))
-  return hashedTerms(signatureText(skill)).filter((h) => !lead.has(h))
+/**
+ * The signature hashed (memory.ts hashedTerms), for what she deleted: recognisable, never readable. `hash`: hashedWords
+ * to compare with one kept before its words were hashed by their stem.
+ */
+export function hashedSignature(skill: { name: string; description: string; content?: string; body?: string }, hash = hashedTerms): string[] {
+  const lead = new Set(hash(LEAD_WORDS.join(' ')))
+  return hash(signatureText(skill)).filter((h) => !lead.has(h))
 }
 
 export function jaccard(a: string[], b: string[]): number {

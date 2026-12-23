@@ -322,6 +322,20 @@ test('turning it off stops a download under way and leaves nothing; on again tri
   )
 })
 
+test('a download that stops coming says so, and is tried again by itself', async (t) => {
+  const model = fakeModel()
+  let slow = true
+  const { app, local, dataDir, net } = faro(t, { model, opts: { stallMs: 30, retryMs: 250 }, over: (init) => (slow ? stalled(init, model.file.url) : answer(new Uint8Array(model.data), model.file.url)) })
+  applySetting(app, 'localEmbeddings', true, fromMac)
+  await until(() => !!local.status().error)
+  assert.equal(local.status().installing, undefined, 'it no longer says it is coming')
+  assert.equal(existsSync(join(dataDir, 'models', 'bge-m3')), false)
+  slow = false
+  await until(() => local.status().state === 'ready')
+  assert.equal(local.status().error, undefined)
+  assert.equal(net.calls.length, 2)
+})
+
 test('her yes stands across a restart: a model that did not finish coming down comes down again', async (t) => {
   const { local, net } = faro(t, { on: true })
   assert.equal(local.status().state, 'downloading', 'on and not here yet: it is coming')

@@ -22,6 +22,13 @@ function run(source: string, suffix = 'mjs', env = process.env) {
   }
 }
 
+test('a test file that does not exist is an error, not one fewer', () => {
+  const here = fileURLToPath(import.meta.url)
+  const result = spawnSync(process.execPath, [runner, '--test-name-pattern=^$', here, 'test/no-existe.test.ts'], { encoding: 'utf8', timeout: 10_000 })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /do not exist: test\/no-existe\.test\.ts/)
+})
+
 test('an unfinished test module cannot pass just because its early tests passed', () => {
   const result = run(`import { test } from 'node:test'
 test('early test', () => {})

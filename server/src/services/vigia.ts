@@ -15,7 +15,7 @@ import { pollMail } from './mail-pulse.ts'
 import { watchMacActivity } from './activity-signal.ts'
 import { PASS_REFUSAL } from '../gate/background.ts'
 import { Briefs } from './today.ts'
-import { containedIn, hashedTerms, normalize, terms } from '../memory/memory.ts'
+import { containedIn, hashedTerms, hashedWords, normalize, terms } from '../memory/memory.ts'
 import { id, localNow, log, now, parseJson, sha256, UserError } from '../util.ts'
 import { language, languageLine, say } from '../i18n/index.ts'
 import { noteBackgroundPass } from './health.ts'
@@ -415,11 +415,12 @@ function noteRemoved(db: Db, what: string, at = new Date()) {
  */
 function removedAtFor(db: Db, what: string, at: Date): string | undefined {
   const key = removedKey(what)
-  const mine = hashedTerms(what)
-  const same = (theirs: string[]) => {
-    const shared = mine.filter((t) => theirs.includes(t)).length
-    return shared >= 2 && shared / Math.min(mine.length, theirs.length) >= 0.5
-  }
+  const forms = [hashedTerms(what), hashedWords(what)]
+  const same = (theirs: string[]) =>
+    forms.some((mine) => {
+      const shared = mine.filter((t) => theirs.includes(t)).length
+      return shared >= 2 && shared / Math.min(mine.length, theirs.length) >= 0.5
+    })
   return removedByHer(db, at).find((r) => r.key === key || same(r.terms))?.at
 }
 

@@ -1,6 +1,6 @@
 import { withoutAuthenticationAnswers } from '../memory/authentication.ts'
 import type { Db } from '../db.ts'
-import { containedIn, terms } from '../memory/memory.ts'
+import { containedIn, hashedWords, terms } from '../memory/memory.ts'
 import { id, now, parseJson, sha256 } from '../util.ts'
 import { COMPACTIONS_KEPT, hashedSignature, LEDGER_MAX, renderIndex, type IndexEntry } from './format.ts'
 import { echoesSensitive, topicOf } from './guard.ts'
@@ -478,11 +478,11 @@ export class SkillStore {
   /** The same name, or a signature that is nearly all one she deleted. */
   tombstoned(agentId: string, skill: { name: string; description: string; content: string }): boolean {
     if (this.db.get('SELECT 1 FROM skill_tombstones WHERE agent_id = ? AND name_hash = ?', agentId, sha256(skill.name))) return true
-    const mine = hashedSignature(skill)
+    const mine = [hashedSignature(skill), hashedSignature(skill, hashedWords)].filter((m) => m.length)
     if (!mine.length) return false
     for (const r of this.db.all<{ terms: string }>('SELECT terms FROM skill_tombstones WHERE agent_id = ?', agentId)) {
       const gone = parseJson<string[]>(r.terms, [])
-      if (gone.length && containedIn(mine, gone) >= 0.8) return true
+      if (gone.length && mine.some((m) => containedIn(m, gone) >= 0.8)) return true
     }
     return false
   }

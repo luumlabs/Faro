@@ -26,7 +26,7 @@ import { addedLines, checkWrite, topicOf } from './guard.ts'
 import type { Observation } from './observe.ts'
 import { PatchError, fuzzyReplace } from './patch.ts'
 import { mergePackage, mergeNote, parseMergeNote } from './package.ts'
-import type { Skill, SkillVersion } from './store.ts'
+import { activityOf, type Skill, type SkillVersion } from './store.ts'
 import { mayLoadVersion, versionScope, versionRefusal } from './access.ts'
 import { joinTopics } from './topics.ts'
 
@@ -39,15 +39,19 @@ import { joinTopics } from './topics.ts'
 
 export type WriteActor = 'turn' | 'review' | 'curator'
 
+/** Unused this long, a skill may give its place to a new one when there is no room left. */
+const IDLE_MS = 45 * 86_400_000
+
 /**
  * What a review's writes may lean on: her words (with the seq of each message), the tools the agent used,
  * the observations Faro verified (guarded) and, in clean mode, what the tools returned and what the agent wrote.
  */
 export interface EvidenceSource {
-  her: { seq: number; text: string }[]
+  her: { seq: number; text: string; id?: string; at?: string }[]
+  /** The tools that worked at least once here: one that only failed proves nothing about how the work is done. */
   tools: string[]
   observations: Observation[]
-  /** Clean mode only: tool results and the agent's own text in this conversation. */
+  /** Clean mode only: what the tools returned in this conversation (never the agent's own text, nor an error). */
   seen: string[]
 }
 
@@ -332,7 +336,10 @@ class Batch {
           'similar_meaning',
         )
       }
-      if (this.store.countLive(agent.id) >= LIVE_MAX) throw new OpError(`Ya tienes ${LIVE_MAX} habilidades: amplía una que exista.`, 'live_max')
+      if (this.store.countLive(agent.id) >= LIVE_MAX && !this.makeRoom()) {
+        const least = this.idlest().slice(0, 5).map((s) => `«${s.name}»`).join(', ')
+        throw new OpError(`Ya tienes ${LIVE_MAX} habilidades: amplía una que exista${least && actor === 'turn' ? `, o archiva antes una que ya no uses (las que llevan más tiempo sin usarse: ${least})` : ''}.`, 'live_max')
+      }
     }
     // One review learns one new class of task at most: the one done in this conversation, not umbrellas for
     // tasks that never happened («planificar un viaje» when she only asked for flights).
@@ -360,6 +367,25 @@ class Batch {
     this.warnings.push(...lintSkill({ ...parsed, content: op.content }))
     this.created.push(name)
     this.lines.push(`Creada «${name}».`)
+  }
+
+  /** What the agent learned by itself and nobody holds on to, the longest unused first. */
+  private idlest(): Skill[] {
+    return this.store.list(this.ctx.agent.id).filter((s) => !s.taught && !s.pinned && !s.routines.length).sort((a, b) => activityOf(a).localeCompare(activityOf(b)))
+  }
+
+  /**
+   * With the library full, the skill that has gone unused the longest gives its place to the new one: archived with its
+   * files, never deleted (skill_manage restore, or the new task itself, brings it back).
+   */
+  private makeRoom(): boolean {
+    const skill = this.idlest()[0]
+    if (!skill || Date.now() - Date.parse(activityOf(skill)) < IDLE_MS) return false
+    const before = this.store.version(skill.id)
+    this.store.archive(skill.id, 'curator')
+    this.store.event({ skill, actor: this.ctx.actor, action: 'archive', runId: this.ctx.runId, conversationId: this.ctx.conversationId, before, after: this.store.version(skill.id), note: 'deja sitio a una nueva' })
+    this.lines.push(`Archivada «${skill.name}», la que más tiempo llevaba sin usarse, para hacer sitio.`)
+    return true
   }
 
   /** What the curator archived comes back (or is already inside an umbrella). */

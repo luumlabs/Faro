@@ -106,3 +106,87 @@ export function wordsOf(text: string): string[] {
 
 /** Whether a text says a root: one of its words begins with it, or is a shorter form of it («profe» for «profesor»). */
 export const saysRoot = (r: string, words: readonly string[]): boolean => words.some((w) => w.startsWith(r) || (w.length >= 5 && r.startsWith(w)))
+
+/*
+ * Two short texts compared with each other (a memory with a question, with another memory, with what she asked to
+ * forget) need more than a prefix: «¿dónde vivo?» asks about «vive en Lima», and «trabajo en…» says «trabaja en…». The
+ * stem is taken off both sides, so it may be shorter than a root and need not begin the word («vuelo» and «volar»).
+ */
+const STEM_ENDINGS = (
+  'amientos imientos amiento imiento aciones iciones uciones acion icion ucion amente mente idades idad ancias encias ancia encia ' +
+  'andose iendose arlos arlas erlos erlas irlos irlas arlo arla erlo erla irlo irla arme erme irme arte erte irte arse erse irse ' +
+  'aremos eremos iremos abamos iamos aban abas asteis isteis aste iste ieron aron arian erian irian aria eria iria ' +
+  'amos emos imos ando iendo endo ados adas idos idas ado ada ido ida aba ian ias ia ios io icos icas ico ica ' +
+  'ings ing ies ied ed ers er ar ir an en as es os ic ly y a e o s'
+)
+  .split(' ')
+  .sort((a, b) => b.length - a.length)
+/** Days whose stem would be another word («martes», «Marta»). */
+const WHOLE = new Set(['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'news', 'series'])
+const STEMS = new Map<string, string>()
+
+/** The stem of one normalized word. A word of three letters or fewer, or with a figure, is only itself. */
+export function stem(word: string): string {
+  const known = STEMS.get(word)
+  if (known !== undefined) return known
+  let out = word
+  if (word.length > 3 && !WHOLE.has(word) && !/\d/.test(word)) {
+    for (const end of STEM_ENDINGS) {
+      if (word.length - end.length >= 3 && word.endsWith(end)) {
+        out = word.slice(0, -end.length)
+        break
+      }
+    }
+    const spelled = out
+      // «Vuelo» and «volar», «duermo» and «dormir», «pierdo» and «perder», «juego» and «jugar».
+      .replace(/^ju[eo]g$/, 'jug')
+      .replace(/ue(?=[^aeiou]{1,2}$)/, 'o')
+      .replace(/ie(?=[^aeiou]{1,2}$)/, 'e')
+      // «Busque» and «busco», «pague» and «pago», «empiece» and «empezar», «salgo» and «sale».
+      .replace(/qu$/, 'c').replace(/gu$/, 'g').replace(/zc$/, 'c').replace(/z$/, 'c').replace(/lg$/, 'l').replace(/ng$/, 'n')
+    // «Agua» and «algo» would be left with two letters.
+    if (spelled.length >= 3) out = spelled
+  } else if (word.length <= 3) out = `${word}.`
+  if (STEMS.size >= 20_000) STEMS.clear()
+  STEMS.set(word, out)
+  return out
+}
+
+/** The beginnings by which a search finds the other forms of a word: «vuelo» asks for «vuel*» and «vol*». */
+export function beginnings(word: string): string[] {
+  if (word.length <= 3 || /\d/.test(word)) return [word]
+  const s = stem(word)
+  const out = new Set([word.startsWith(s) ? s : word])
+  if (!word.startsWith(s)) {
+    let k = 0
+    while (word[k] === s[k]) k++
+    if (k >= 3) out.add(word.slice(0, k))
+    out.add(s)
+  }
+  // The other way round: asked by the infinitive, said in the present.
+  if (/[^aeiou]o[^aeiou]{1,2}$/.test(s)) out.add(s.replace(/o(?=[^aeiou]{1,2}$)/, 'ue'))
+  if (/[^aeiou]e[^aeiou]{1,2}$/.test(s)) out.add(s.replace(/e(?=[^aeiou]{1,2}$)/, 'ie'))
+  return [...out].filter((x) => x.length >= 3)
+}
+
+/** A text a sentence at a time. */
+export const sentencesOf = (text: string): string[] => text.split(/(?<=[.!?…])\s+|\n+/)
+
+/** What a short text says: the stems of the words that carry its subject. */
+export function gist(text: string): string[] {
+  return [...new Set(subjectWords(text).map(stem))]
+}
+
+/**
+ * Whether a line says a fact again, whoever wrote it: nearly all of what the fact says, or, in fewer words, nothing that
+ * is not in it («Trabajo en Editorial Nogal» of «Trabaja en Editorial Nogal como correctora»). Both by their gist (or
+ * the hashes of it).
+ */
+export function restates(fact: readonly string[], line: readonly string[]): boolean {
+  if (!fact.length || !line.length) return false
+  const said = new Set(line)
+  const shared = fact.filter((w) => said.has(w)).length
+  if (fact.length >= 3 && shared / fact.length >= 0.8) return true
+  const whole = new Set(fact)
+  return line.length >= Math.min(2, fact.length) && line.length * 2 >= fact.length && line.every((w) => whole.has(w))
+}

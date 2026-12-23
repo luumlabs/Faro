@@ -10,9 +10,16 @@
 // keep the run alive (--test-force-exit). module-completion also rejects a child cut off before its file finished
 // loading: otherwise a mid-file awaited import could silently hide every test registered after it.
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
+// Node passes over a name that matches nothing: a test that was renamed would leave a check running less, still green.
+const missing = process.argv.slice(2).filter((a) => /\.test\.(?:ts|mjs)$/.test(a) && !/[*?[{]/.test(a) && !existsSync(a))
+if (missing.length) {
+  console.error(`These test files do not exist: ${missing.join(', ')}`)
+  process.exit(1)
+}
 
 const work = mkdtempSync(join(tmpdir(), 'faro-trabajo-'))
 const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'NODE_TEST_CONTEXT' && (k === 'FARO_MACCTL_IT' || k === 'FARO_REQUIRE_LIVE_SANDBOX' || !/^(FARO|MACCTL|CUA)_/.test(k)))), FARO_WORK_DIR: work, FARO_DISABLE_CLI_SEARCH: '1', FARO_DISABLE_HOME_SEARCH: '1' }

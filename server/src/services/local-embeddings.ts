@@ -105,6 +105,8 @@ export interface LocalEmbeddingsOptions {
   startMs?: number
   requestMs?: number
   idleMs?: number
+  stallMs?: number
+  retryMs?: number
 }
 
 /** What the app tells it (app.ts): whether she turned it on, whether its vectors are the ones in use, what follows when it is ready. */
@@ -117,7 +119,15 @@ interface Hooks {
 interface Job {
   abort: AbortController
   received: number
+  /** Aborted because nothing came for a minute, not by her. */
+  stalled?: boolean
 }
+
+/** With no byte for this long, a download has stalled. */
+const STALL_MS = 60_000
+/** A download that failed on its way (the network, the site) is tried again this much later, this many times. */
+const RETRY_MS = 15 * 60_000
+const RETRIES = 4
 
 /** Apple silicon, the worker, and node-llama-cpp with its prebuilt Metal binary found from where the worker will ask for them. */
 function canRun(worker: string): boolean {
@@ -371,6 +381,8 @@ export class LocalEmbeddings {
   private startMs: number
   private requestMs: number
   private idleMs: number
+  private stallMs: number
+  private retryMs: number
   private hooks: Hooks
   private job: Job | null = null
   private settling: Promise<unknown> = Promise.resolve()
@@ -381,6 +393,8 @@ export class LocalEmbeddings {
   private checked: string | undefined
   private checking: Promise<'ok' | 'corrupt' | 'unreadable'> | null = null
   private process: EmbedWorker | null = null
+  /** Times in a row a download that failed on its way was tried again by itself. */
+  private retries = 0
   /** Workers in a row that never got ready: past START_FAILURES it is a failure of its own, said, until she tries again. */
   private startFailures = 0
   /** Consecutive requests where a ready worker died, hung or answered an error without a single good vector in between. */
@@ -400,6 +414,8 @@ export class LocalEmbeddings {
     this.startMs = opts.startMs ?? START_MS
     this.requestMs = opts.requestMs ?? REQUEST_MS
     this.idleMs = opts.idleMs ?? IDLE_MS
+    this.stallMs = opts.stallMs ?? STALL_MS
+    this.retryMs = opts.retryMs ?? RETRY_MS
     this.hooks = hooks
   }
 
@@ -531,10 +547,13 @@ export class LocalEmbeddings {
           if (this.job === job) this.hooks.ready?.()
         })
         .catch((e) => {
-          // Whatever went wrong, nothing half-downloaded stays; stopped is not an error.
-          if (!job.abort.signal.aborted && this.job === job) {
+          // Whatever went wrong, nothing half-downloaded stays; stopped by her is not an error, and a minute without a
+          // byte is (the network went, or the site did).
+          if ((!job.abort.signal.aborted || job.stalled) && this.job === job) {
             this.error = e instanceof UserError ? e.message : say('memory.busquedaLocalDescarga')
             log.warn('search by meaning on the Mac: the download failed:', e?.message ?? e)
+            // What came is not the model: trying again would bring the same.
+            if (!(e instanceof UserError)) this.retryLater()
           }
           if (this.job === job || !this.job) rmSync(this.dir, { recursive: true, force: true })
         })
@@ -555,6 +574,17 @@ export class LocalEmbeddings {
     return this.status()
   }
 
+  /** A failure on the way is tried again by itself, a few times; the switch does it at once. */
+  private retryLater() {
+    if (this.stopped || this.retries >= RETRIES) return
+    this.retries++
+    setTimeout(() => {
+      if (this.stopped || this.job || this.present() || !this.hooks.on()) return
+      this.error = undefined
+      this.install()
+    }, this.retryMs).unref?.()
+  }
+
   /** Her yes stands and the model is not here (Faro closed while it came down): it comes down again. */
   resume() {
     if (this.supported && this.hooks.on() && !this.present() && !this.job) this.install()
@@ -573,11 +603,10 @@ export class LocalEmbeddings {
     const hash = createHash('sha256')
     let bytes = 0
     const out = await open(part, 'w', 0o600)
-    const STALL_MS = 60_000
     let stallTimer: ReturnType<typeof setTimeout> | undefined
     const armStall = () => {
       if (stallTimer) clearTimeout(stallTimer)
-      stallTimer = setTimeout(() => job.abort.abort(new Error('download stalled')), STALL_MS)
+      stallTimer = setTimeout(() => ((job.stalled = true), job.abort.abort(new Error('download stalled'))), this.stallMs)
       stallTimer.unref?.()
     }
     armStall()
@@ -606,6 +635,7 @@ export class LocalEmbeddings {
     renameSync(part, this.path)
     // Hashed as it came down: whole and right as it stands now.
     this.checked = stamp(this.path)
+    this.retries = 0
   }
 
   /** The model leaves this Mac (a download under way stops, and so does the worker that has it open). */
@@ -649,7 +679,7 @@ export class LocalEmbeddings {
       if (st.size !== this.file.bytes) return Promise.resolve('corrupt')
       now = `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`
     } catch (e: any) {
-      return Promise.resolve(e?.code === 'ENOENT' ? 'unreadable' : 'unreadable')
+      return Promise.resolve('unreadable')
     }
     if (this.checked === now) return Promise.resolve('ok')
     if (this.checking) return this.checking

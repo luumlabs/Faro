@@ -161,17 +161,61 @@ export function sensitiveCues(text: string): string[] {
 const TOPIC_CUE_RES = [...TOPICS, ...TOPICS_EN].map(([, re]) => new RegExp(re.source, 'g'))
 const CUES_MEMO = new Map<string, string[]>()
 
-/**
- * «Olvida lo del tiroides… no quiero que quede guardado en ningún sitio», «no lo guardes», «bórralo de tu memoria»:
- * she asks that something she told be forgotten everywhere — not «olvida lo de la cena» (never mind), which names
- * no keeping. Plain text.
+/*
+ * «Olvida lo del tiroides, no quiero que quede guardado», «esto no lo guardes», «bórralo de tu memoria»: she asks that
+ * something she told be forgotten. Faro then deletes it in code, for good, so the words are read strictly, clause by
+ * clause: the clause is only that request, and it either names what was told or her memory. «No la guardes en el
+ * escritorio», «no lo apuntes en el calendario todavía» or «que no quede ninguno sin fecha» are about a file, a calendar
+ * or a list. A request these patterns miss is still done by the agent (memory_update); one they invented could not be
+ * undone.
  */
-const FORGET_ASK =
-  /\b(no (lo |la |los |las |eso |esto |nada de (eso|esto) )?(guardes|apuntes|anotes|recuerdes|memorices|registres)|no quiero que (lo |la |eso |esto |nada de (eso|esto) )?(guardes|apuntes|anotes|recuerdes|memorices|registres|sepas|tengas guardado)|no quiero que (quede|se guarde|se quede|conste)|que no (quede|se guarde|se quede|conste)|(borra|elimina|quita)(lo|la|los|las)? de (tu|la|tus) (memoria|recuerdos|notas)|(olvida|olvidate de|olvidalo|olvidala)\b.{0,80}\b(memoria|recuerdos|para siempre|ningun sitio|ningun lado|ninguna parte)|don t (save|store|keep|remember|record|write down|memorize) (this|that|it|anything)|do not (save|store|keep|remember|record|write down|memorize) (this|that|it|anything)|(delete|erase|remove|wipe) (this|that|it) from (your )?(memory|memories|notes)|forget (this|that|it).{0,60}(forever|memory|memories|anywhere))\b/
+const LEAD = String.raw`(?:(?:y|e|pero|mejor|oye|ah|uf|ay|bueno|vale|ok|perdona|perdon|por favor|porfa|pensandolo (?:bien|mejor)|la verdad|and|but|actually|please|hey|oh|sorry) )*`
+const FILLER = new RegExp(`^${LEAD.replace(/ \)\*$/, '(?: |$))*')}$`)
+const THING = String.raw`(?:lo|la|los|las|eso|esto|nada(?: de (?:eso|esto))?)`
+/** What was told, named before the verb: «esto…», «lo de la terapia…». */
+const TOLD = String.raw`(?:(?:todo )?(?:esto|eso) |lo (?:de|del|que) .{1,80}? )?`
+const KEPT = String.raw`(?:guardad|apuntad|anotad|registrad)[oa]s?`
+const MEMORY = String.raw`(?: (?:de |en )?(?:tu |tus )(?:memoria|recuerdos|notas|cuaderno)| en ning(?:un|una) (?:sitio|lado|parte|lugar)| para siempre| nunca(?: mas)?| jamas)`
+const TAIL = String.raw`(?: (?:por favor|porfa|please|vale|ok|gracias|ya|mas|anywhere|ever))*`
+const KEEP_IT = String.raw`(?:guardes|apuntes|anotes|registres)`
+/** A place or a shape after what is told: then it is about where a file or an appointment goes. */
+const ELSEWHERE = String.raw`(?!.*\b(?:en|como|a) (?:el|la|los|las|un|una|mi|mis|pdf|word|excel|png|jpg|descargas|documentos|favoritos|icloud|drive|notion)\b)`
+const FORGET_ASKS = [
+  // «no lo guardes», «esto no lo guardes, por favor», «lo de la terapia no lo apuntes», «no quiero que guardes eso».
+  `${LEAD}${TOLD}no (?:quiero que )?(?:me )?(?:${THING} )?${KEEP_IT}(?: ${THING})?${MEMORY}?${TAIL}$`,
+  // «no guardes lo de mi terapia», «no apuntes nada sobre mi salud».
+  `${LEAD}no (?:quiero que )?(?:me )?${KEEP_IT} (?:nada )?(?:lo (?:de|del|que)|sobre|de lo (?:de|del|que)|de (?:eso|esto))\\b${ELSEWHERE}`,
+  // «no quiero que recuerdes lo de mi tratamiento». «No me lo recuerdes» asks not to be reminded.
+  `${LEAD}${TOLD}no (?:quiero que )?(?:${THING} )?(?:recuerdes|memorices|sepas)\\b`,
+  // «que no quede guardado», «no quiero que quede en ningún sitio».
+  `${LEAD}(?:no quiero que|que no) (?:se )?(?:quede|guarde|conste)n?(?: ${THING})?(?: ${KEPT}${MEMORY}?|${MEMORY})${TAIL}$`,
+  // «bórralo de tu memoria», «quita lo del médico de tus notas», «olvídalo para siempre».
+  `${LEAD}(?:borra|elimina|quita)(?:lo|la|los|las)?(?: .{1,60})? (?:de )(?:tu|tus) (?:memoria|recuerdos|notas|cuaderno)\\b`,
+  `${LEAD}olvid(?:a|ate|alo|ala|alos|alas)\\b(?: .{1,80})?${MEMORY}`,
+  // English.
+  `${LEAD}(?:i )?(?:don t|do not)(?: want you to)? (?:save|store|keep|remember|record|write down|memorize) (?:this|that|it|anything|what i (?:said|told you))(?: (?:in|to|from) (?:your )?(?:memory|memories|notes))?${TAIL}$`,
+  `${LEAD}(?:delete|erase|remove|wipe) (?:this|that|it|what i (?:said|told you)) from (?:your )?(?:memory|memories|notes)\\b`,
+  `${LEAD}forget (?:this|that|it|what i (?:said|told you)|about .{1,60}?)(?: (?:for good|forever|completely|entirely)| (?:in|from) (?:your )?(?:memory|memories|notes))\\b`,
+].map((p) => new RegExp(`^${p}`))
+/** «Olvídalo», «olvida lo de la cena»: never mind, unless something beside it asks not to keep it. */
+const NEVER_MIND = new RegExp(`^${LEAD}(?:olvid(?:a|ate|alo|ala|alos|alas)|dejalo|borralo|borrala|forget|never ?mind|delete (?:it|that|this))\\b`)
+const clauses = (text: string) => text.split(/[.;:!?¡¿\n,()«»"]+| — | - /).map(plain).filter(Boolean)
+/** A clause that adds nothing to the request: «uf», «pensándolo mejor», «que aún no lo sabe nadie». */
+const beside = (c: string) => FILLER.test(c) || /^(?:que|porque|because|since) /.test(c) || (NEVER_MIND.test(c) && c.split(' ').length <= 14)
+const forgets = (c: string) => FORGET_ASKS.some((re) => re.test(c))
 
 /** Whether her words ask to forget something she told (not only «never mind»). */
 export function asksToForget(text: string): boolean {
-  return FORGET_ASK.test(plain(text))
+  return clauses(text).some(forgets)
+}
+
+/**
+ * Whether that is all they say («Uf, olvídalo: no quiero que guardes eso»): then it is about what she had just told.
+ * Beside an order («Ábrelo, cambia la fecha y esto no lo guardes») it may be about that order.
+ */
+export function onlyAsksToForget(text: string): boolean {
+  const all = clauses(text)
+  return all.some(forgets) && all.every((c) => forgets(c) || beside(c))
 }
 
 /**
@@ -207,10 +251,6 @@ const KEEP_ASK =
 const ACTIONABLE =
   /\b(alergi\w*|alergic[oa]s?|intoleran\w*|celiac[oa]s?|sin gluten|sin azucar|sin lactosa|no (puede|puedo|debe|debo) (comer|tomar|beber)|dieta|presupuesto|no (gastar|gaste|gastes|comprar|compres)|nada de mas de|no mas de \d+|maximo \d+|limite de \d+|gastar poco|gasta poco|poco gasto|gastar menos|ahorrar|ahorro|va just[oa]|voy just[oa]|no (me|se) (lo )?(puedo|puede) permitir|opcion mas barata|lo mas barato|allerg\w*|celiac|coeliac|gluten free|sugar free|lactose free|dairy free|cannot (eat|drink|take)|can t (eat|drink|take)|diet|budget|don t spend|do not spend|no more than \d+|max \d+|limit of \d+|spend less|cheapest option|can t afford|cannot afford)\b/
 
-/** She takes back what she just said: «olvídalo», «no lo guardes», «bórralo» / English equivalents. */
-const RETRACT =
-  /(\bolvida(lo|la|los|las)?\b|\bno (lo |la |eso |esto )?(guardes|apuntes|anotes|recuerdes|memorices)\b|\bno quiero que (lo |la |eso |esto )?(guardes|apuntes|anotes|recuerdes|sepas)\b|\bno quiero que (quede|se guarde|lo guardes)\b|\bque no (quede|se guarde) (guardad|apuntad|anotad|en)\w*|\bborra(lo|la|los|las)\b|\bno lo tengas en cuenta\b|\bforget (it|that|this|what i said)\b|\bnever ?mind\b|\bdon t (save|keep|remember|store|record) (it|that|this)\b|\bdo not (save|keep|remember|store|record) (it|that|this)\b|\b(delete|erase|disregard) (it|that|this)\b)/
-
 /** «Díselo a Compras», «compártelo con Compras», «que Compras lo sepa», «pásale a Compras…». */
 const SHARE_VERB =
   /\b(dile|diles|diselo|diselos|cuentale|cuentales|cuentaselo|comparte(lo|la|los|las)?|compartelo|compartela|pasale|pasales|pasaselo|avisale|avisales|que (lo |la )?sepa|que (lo |la )?sepan|que (lo |la )?tenga en cuenta|que (lo |la )?tengan en cuenta|puedes decirle|puedes contarle|se lo puedes decir|se lo puedes contar|se lo dices|se lo cuentas)\b/
@@ -233,9 +273,14 @@ export function mayKeepSensitive(personTexts: string[], content: string): boolea
   return asksToKeep(personTexts) || actionable(content)
 }
 
-/** Whether she took back, in this text, what she said: nothing from it is kept. */
-export function retracts(text: string): boolean {
-  return RETRACT.test(plain(text))
+/**
+ * Whether she takes back, in this text, what she had said. `asked`: she asks that it not be kept, and nothing of it is.
+ * `maybe`: «olvídalo», «never mind», «bórralo» often only mean that a request no longer matters, so just the delicate
+ * things she had told right before are dropped. «Se me olvida regar las plantas» takes nothing back.
+ */
+export function retracts(text: string): 'asked' | 'maybe' | undefined {
+  if (asksToForget(text)) return 'asked'
+  return clauses(text).some((c) => NEVER_MIND.test(c)) ? 'maybe' : undefined
 }
 
 /**
@@ -254,24 +299,77 @@ export function asksToShareWith(text: string, agentName: string, topics?: readon
 }
 
 /**
- * Who she is has one value at a time: her name, where she lives, her partner, her age, her language. Two memories
- * with the same key cannot both be true (docs/profundidad/03 M8): the newer replaces the older.
+ * Who she is has one value at a time: her name, the city she lives in, her partner, her age, her birthday, her language.
+ * Two memories with the same key cannot both be true (docs/profundidad/03 M8): the newer replaces the older. Only when
+ * the sentence gives that value: «vive en un piso con dos gatos», «tiene 10 años de experiencia» or «su pareja es
+ * vegetariana» say something else and replace nothing.
  */
+const NAME = String.raw`\p{Lu}[\p{L}'’-]+(?: (?:(?:de|del|la|los|y) )*\p{Lu}[\p{L}'’-]+){0,3}`
+const IDENTITY_KEYS: [string, RegExp][] = [
+  ['nombre', new RegExp(`^(?:Se llama|Su nombre es|(?:Le llaman|Prefiere que le llamen)) ${NAME}\\.?$`, 'u')],
+  ['ciudad', new RegExp(`^(?:Ahora v|V)ive (?:ahora )?en ${NAME}(?:, .*)?\\.?$`, 'u')],
+  ['pareja', new RegExp(`^Su (?:pareja|esposa|esposo|marido|mujer|novia|novio) (?:se llama|es) ${NAME}\\.?$`, 'u')],
+  ['edad', /^Tiene \d+ años\.?$/u],
+  ['cumple', /^(?:Cumple años|Su cumpleaños es) el \d{1,2} de \p{L}+\.?$/u],
+  ['idioma', /^(?:Su idioma|Su lengua)(?: (?:materna|materno|principal|habitual))? es (?:el )?\p{L}+\.?$/u],
+]
 export function identityKey(content: string): string | undefined {
-  const t = plain(content)
-  if (/^(se llama|su nombre es|su nombre|le llaman|prefiere que le llamen)\b/.test(t)) return 'nombre'
-  if (/^(vive en|ahora vive en)\b/.test(t)) return 'ciudad'
-  if (/^su (pareja|esposa|esposo|marido|mujer|novia|novio)\b/.test(t)) return 'pareja'
-  if (/^tiene \d+ anos\b/.test(t)) return 'edad'
-  if (/^(cumple anos|su cumpleanos)\b/.test(t)) return 'cumple'
-  if (/^(su idioma|su lengua)\b/.test(t)) return 'idioma'
-  return undefined
+  const said = content.normalize('NFC').replace(/\s+/g, ' ').trim()
+  return IDENTITY_KEYS.find(([, re]) => re.test(said))?.[0]
 }
 
-/** The people a fact is about («su madre», «su hermano Pablo»): two facts about different people are never one. */
+/**
+ * The people a fact is about («su madre», «su hermano Pablo», «her brother»): two facts about different people are
+ * never one. Said in the singular, in Spanish: the plural and the English word are the same person.
+ */
+const RELATION_WORDS: [RegExp, string[]][] = [
+  [/\b(madre|padre|mama|papa|hermana|hermano|hija|hijo|abuela|abuelo|pareja|esposa|esposo|marido|mujer|novia|novio|tia|tio|prima|primo|suegra|suegro|amiga|amigo|jefa|jefe)\b/g, []],
+  [/\b(?:padres|parents)\b/g, ['madre', 'padre']],
+  [/\b(?:mother|mom|mum|mommy)\b/g, ['madre']],
+  [/\b(?:father|dad|daddy)\b/g, ['padre']],
+  [/\b(?:hermanas|sisters?)\b/g, ['hermana']],
+  [/\b(?:hermanos|brothers?)\b/g, ['hermano']],
+  [/\b(?:hijas|daughters?)\b/g, ['hija']],
+  // «Son» is a Spanish verb: only after a possessive.
+  [/\b(?:hijos|sons|(?:my|her|his|their) son)\b/g, ['hijo']],
+  [/\b(?:abuelas|grandmothers?|grandma)\b/g, ['abuela']],
+  [/\b(?:abuelos|grandfathers?|grandpa)\b/g, ['abuelo']],
+  [/\bwife\b/g, ['esposa']],
+  [/\bhusband\b/g, ['marido']],
+  [/\bpartner\b/g, ['pareja']],
+  [/\bgirlfriend\b/g, ['novia']],
+  [/\bboyfriend\b/g, ['novio']],
+  [/\b(?:tias|aunts?)\b/g, ['tia']],
+  [/\b(?:tios|uncles?)\b/g, ['tio']],
+  [/\bprimas\b/g, ['prima']],
+  [/\b(?:primos|cousins?)\b/g, ['primo']],
+  [/\bmother in law\b/g, ['suegra']],
+  [/\bfather in law\b/g, ['suegro']],
+  [/\b(?:suegros|in laws)\b/g, ['suegra', 'suegro']],
+  [/\bamigas\b/g, ['amiga']],
+  [/\b(?:amigos|friends?)\b/g, ['amigo']],
+  [/\bboss\b/g, ['jefe']],
+]
 export function relationsIn(text: string): string[] {
   const t = plain(text)
-  return [...new Set([...t.matchAll(/\b(madre|padre|mama|papa|hermana|hermano|hija|hijo|abuela|abuelo|pareja|esposa|esposo|marido|mujer|novia|novio|tia|tio|prima|primo|suegra|suegro|amiga|amigo|jefa|jefe)\b/g)].map((m) => m[1]!))]
+  const out = new Set<string>()
+  for (const [re, same] of RELATION_WORDS) for (const m of t.matchAll(re)) for (const r of same.length ? same : [m[1]!]) out.add(r)
+  return [...out]
+}
+
+/** Words for one same person: «mamá» is «madre», and a partner is called many ways. */
+const SAME_PERSON: Record<string, string> = { mama: 'madre', papa: 'padre', esposa: 'pareja', esposo: 'pareja', marido: 'pareja', mujer: 'pareja', novia: 'pareja', novio: 'pareja' }
+
+/**
+ * Whether a line is about whoever `asked` names: a relation when it names one («lo de la alergia de mi madre»), and
+ * hers when it says «mi…» and names nobody («lo de mi alergia»). With neither, anyone's.
+ */
+export function sameWho(asked: string, line: string): boolean {
+  const people = (t: string) => relationsIn(t).map((r) => SAME_PERSON[r] ?? r)
+  const wanted = people(asked)
+  const said = people(line)
+  if (wanted.length) return said.some((r) => wanted.includes(r))
+  return /\b(?:mi|mis|my)\b/.test(plain(asked)) ? !said.length : true
 }
 
 /** Who she is and her people: shared with every agent even when a specialist learned it. */

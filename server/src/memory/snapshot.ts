@@ -134,15 +134,19 @@ function similarity(a: string, b: string) {
   return inter / (ta.length + tb.size - inter)
 }
 
-/** Line-level changes between two memory sections, phrased for the model. */
-export function corrections(before: string, after: string): string[] {
+/**
+ * Line-level changes between two memory sections, phrased for the model. `stillTrue`: a line that only lost its place
+ * (the profile has room for so many words, a memory was unpinned) is not something that stopped being true, nor what a
+ * new line replaces.
+ */
+export function corrections(before: string, after: string, stillTrue: (line: string) => boolean = () => false): string[] {
   // Headings, the frame line and the empty-profile placeholder (_…_) are not facts.
   const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#') && !l.startsWith('(El perfil') && !/^_.*_$/.test(l))
   const a = lines(before)
   const b = lines(after)
   const inA = new Set(a)
   const inB = new Set(b)
-  const removed = a.filter((l) => !inB.has(l))
+  const removed = a.filter((l) => !inB.has(l) && !stillTrue(bare(l)))
   const added = b.filter((l) => !inA.has(l))
   const out: string[] = []
   const used = new Set<number>()
@@ -197,9 +201,8 @@ export function freezeMemory(
     if (skillsNote) writeSnapshot(app, conversation.id, { ...stored, skillsNote })
     return { text: stored.text, ids: [...new Set([...stored.ids, ...live.ids])], corrections: [], refreshed: false, skills: frozenSkills, skillsNote }
   }
-  // An unpinned memory is still true: only what stopped being true is a correction.
-  const stillTrue = (line: string) => app.memory.search(line, { limit: 3 }).some((m) => m.content.trim() === line)
-  const changes = corrections(stored.live, live.text).filter((c) => !(c.startsWith('Ya no: ') && !c.includes(' → ahora: ') && stillTrue(c.slice(7))))
+  const known = app.memory.saidLines(agent.id)
+  const changes = corrections(stored.live, live.text, (line) => known.has(line))
   if (changes.join('\n').length > MAX_CORRECTIONS_CHARS) {
     // Too much changed to patch in a note: start over (the cache is lost once).
     return refresh()

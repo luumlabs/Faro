@@ -38,15 +38,18 @@ jobs:
       - name: Verify the Linux server dependency snapshot
         run: node server/scripts/prepare-linux-dependencies.mjs "$RUNNER_TEMP/faro-linux-npm"
       - run: npm run typecheck
+      - name: What it remembers, learns and forgets, across conversations
+        working-directory: server
+        run: node test/hermetico.mjs test/conversaciones-independientes.test.ts test/recordar.test.ts test/recordar-herramientas.test.ts test/borrar-una-conversacion.test.ts test/aprender-y-olvidar.test.ts test/memoria-olvidar.test.ts
       - name: Conversation, search, helpers and scheduled work
         working-directory: server
-        run: node test/hermetico.mjs test/tema-aparte.test.ts test/marketplace.test.ts test/continuation-order.test.ts test/task-outcome.test.ts test/splash-paralelo.test.ts test/ayudantes-turno.test.ts test/ayudantes-lectura.test.ts test/busqueda-por-turno.test.ts test/base-sin-app.test.ts
+        run: node test/hermetico.mjs test/marketplace.test.ts test/continuation-order.test.ts test/task-outcome.test.ts test/splash-paralelo.test.ts test/ayudantes-turno.test.ts test/ayudantes-lectura.test.ts test/busqueda-por-turno.test.ts test/base-sin-app.test.ts
       - name: Local reasoning settings and HTML mail
         working-directory: server
         run: node test/hermetico.mjs test/model-policy.test.ts test/modelo-local-omlx.test.ts test/proactividad-profundidad.test.ts test/proton-correo.test.ts
       - name: Composer, dictation and browser controls
         working-directory: ui
-        run: node ../server/test/hermetico.mjs test/enviar-tal-cual.test.ts test/dictado-compositor.test.ts test/recargas-solapadas.test.ts test/browser-control.test.ts test/live-turn.test.ts test/cosas.test.ts test/lector-pagina.test.ts test/privacy-notice.test.ts test/session-suggestion.test.ts test/ajustes-logic.test.ts
+        run: node ../server/test/hermetico.mjs test/enviar-tal-cual.test.ts test/dictado-compositor.test.ts test/recargas-solapadas.test.ts test/browser-control.test.ts test/live-turn.test.ts test/cosas.test.ts test/lector-pagina.test.ts test/privacy-notice.test.ts test/ajustes-logic.test.ts
       - name: Releases, update recovery, browser handoff and page interaction
         working-directory: desktop
         run: node ../server/test/hermetico.mjs --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test/updates.test.ts test/update-recovery.test.ts test/store-channel.test.ts test/server-lifecycle.test.ts test/release-target.test.ts test/agent-page.test.ts test/browser-view.test.ts
