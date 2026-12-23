@@ -125,7 +125,8 @@ test('reading up from there, and down to the end, brings the rest by itself: not
 })
 
 test('what was said before she opened it is simply there; only what comes while she looks rises into the page', async (t) => {
-  const c = await openChat(t, [viaje(700), cena])
+  const talk = viaje(700)
+  const c = await openChat(t, [talk, cena])
   await c.choose('Viaje a Japón')
   // The rows that enter with an animation, by their names (the date over one has none).
   const rising = () => c.$$('.thread .row').filter((r) => r.getAttribute('data-there') === null).map((r) => r.getAttribute('data-row') ?? 'fecha')
@@ -134,7 +135,8 @@ test('what was said before she opened it is simply there; only what comes while 
   await c.near('first')
   assert.equal(c.rows().length, 600)
   assert.deepEqual(rising(), [], 'nor what she reads further back')
-  await c.arrives('cnv_viaje', { id: 'v_new', seq: 9000, role: 'user', content: 'Ya tengo los billetes', createdAt: new Date().toISOString() })
+  // The same day as the one before it, at whatever hour this runs: no date over it.
+  await c.arrives('cnv_viaje', { id: 'v_new', seq: 9000, role: 'user', content: 'Ya tengo los billetes', createdAt: talk.said.at(-1)!.createdAt })
   assert.deepEqual(rising(), ['v_new'])
   // A stretch of then, the latest again after it, and another conversation: all of it was there.
   await c.go('cnv_viaje', 'v_20')

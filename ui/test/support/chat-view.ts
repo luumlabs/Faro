@@ -5,7 +5,7 @@
  */
 export { Faro } from '../../src/views/Faro.tsx'
 export { AskCard } from '../../src/ui/AskCard.tsx'
-export { attachClient, detachClient, getState, loadMessages, requestConversation, setState, useStore } from '../../src/api/store.ts'
+export { attachClient, detachClient, getState, loadMessages, RELOAD_WAITS, requestConversation, setState, useStore } from '../../src/api/store.ts'
 export { ApiError, FaroClient } from '../../src/api/client.ts'
 export { platform } from '../../src/api/platform.ts'
 export { upsertAsk } from '../../src/api/asks.ts'

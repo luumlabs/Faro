@@ -966,7 +966,6 @@ export default {
   cuentaFaltanDatos: 'Something is missing or not valid: check the site, the username and the password. I haven’t saved anything.',
   cuentaYaNo: 'This account can no longer be saved from here. Ask me for it again.',
   cuentaNoPude: 'I couldn’t save it. Try again.',
-  cuentaNoPudeLeer: 'I couldn’t read the account I prepared.',
   preparandoUnaCuentaParaElCofre: 'Preparing an account for your Vault',
   preparoUnaCuentaParaElCofre: 'Prepared an account for your Vault',
   grafica: 'Chart',

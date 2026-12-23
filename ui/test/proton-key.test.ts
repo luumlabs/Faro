@@ -39,6 +39,7 @@ test('the request it shows is the server’s, of this conversation, and one that
   assert.equal(mergeKeyRequest(saved, request({ updatedAt: at(9000) }), 'cnv_1'), saved, 'a late «pending» does not reopen it')
   assert.equal(mergeKeyRequest(request({ updatedAt: at(9000) }), request({ status: 'cancelled', updatedAt: at(2000) }), 'cnv_1')?.status, 'pending', 'an older word about it is not news')
   assert.equal(mergeKeyRequest(saved, request({ id: 'pkr_2', updatedAt: at(100) }), 'cnv_1')?.id, 'pkr_2', 'a new form Faro opened takes its place')
+  assert.equal(mergeKeyRequest(request({ id: 'pkr_2', createdAt: at(100) }), request(), 'cnv_1')?.id, 'pkr_2', 'and an answer that still speaks of the one before does not bring it back')
   assert.equal(keyPending(request(), 'cnv_1', NOW), true)
   assert.equal(keyPending(request(), 'cnv_2', NOW), false)
   assert.equal(keyPending(request({ status: 'cancelled' }), 'cnv_1', NOW), false)
@@ -72,7 +73,7 @@ test('how a save ended is one fixed word, read strictly from the answer or its s
   assert.equal(en.protonClaveCerrado, 'Proton Mail Bridge isn’t open on your Mac. Open it and try again.')
 })
 
-test('the form on screen: one private route, signed from the iPhone, its field emptied, and no sentence built from an answer', () => {
+test('the form on screen: one private route, signed from the iPhone, and no sentence built from an answer (how it comes, ends and leaves: formularios-privados.test.ts)', () => {
   const all = src('chat/Private.tsx')
   const form = all.slice(all.indexOf('export function ProtonKey'))
   assert.ok(form.length > 500)
@@ -81,9 +82,8 @@ test('the form on screen: one private route, signed from the iPhone, its field e
   // The password never passes through React state, a draft or the conversation's store.
   assert.match(form, /<Field name="password" label=\{t\('chat\.protonClaveContrasena'\)\} secret \/>/)
   assert.doesNotMatch(form, /useState<string>|localStorage|setDraft|sendMessage/)
-  assert.match(form, /el\.type === 'password'\) el\.value = ''/, 'gone from its field when the request ends, however it ended')
   // What she reads is chosen by the outcome's word.
-  assert.match(form, /t\(KEY_SENTENCE\[outcome\]\)/)
+  assert.match(form, /t\(KEY_SENTENCE\[problem\]\)/)
   assert.doesNotMatch(form, /\.message\b|\.error\b/, 'never the server’s own text')
   // It is one of the conversation's rows, next to the other private forms.
   assert.match(src('chat/Thread.tsx'), /<ProtonKey key=\{`proton-key:\$\{conversationId\}`\} conversationId=\{conversationId\} \/>/)

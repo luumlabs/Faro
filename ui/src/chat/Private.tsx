@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { AnswerArt } from '../art/AnswerArt.tsx'
 import { SettingArt } from '../art/SettingArt.tsx'
 import { Mark } from '../art/Marks.tsx'
 import { providerMark, type MarkRef } from '../art/marks.ts'
 import { cutOff, useLink, type Link } from '../api/link.ts'
 import { haptic } from '../api/platform.ts'
-import { api, loadMessages, useStore } from '../api/store.ts'
+import { again, api, loadMessages, useStore } from '../api/store.ts'
 import { visible } from '../components/approval-words.ts'
 import { accountComplete, accountFields, accountHeading, accountSites, cancelledVaultReceipt, mergeVaultRequests, requestPending, savedChatLogin, savedVaultReceipt, saveProblem, type LoginPrefill } from '../components/chat/vault-create.ts'
-import { KEY_SENTENCE, keyComplete, keyFailure, keyFields, keyOutcome, keyPending, mergeKeyRequest, type KeyOutcome } from '../components/chat/proton-key.ts'
-import { PROVIDER_KEY_SENTENCE, PROVIDER_OFFER_SENTENCE, mergeProviderKeyRequest, providerKeyComplete, providerKeyFailure, providerKeyField, providerKeyOutcome, providerKeyPending, providerOfferLines, type ProviderKeyOutcome } from '../components/chat/provider-key.ts'
+import { KEY_SENTENCE, keyComplete, keyFailure, keyFields, keyOutcome, keyPending, mergeKeyRequest } from '../components/chat/proton-key.ts'
+import { PROVIDER_KEY_SENTENCE, PROVIDER_OFFER_SENTENCE, mergeProviderKeyRequest, providerKeyComplete, providerKeyFailure, providerKeyField, providerKeyOutcome, providerKeyPending, providerOfferLines } from '../components/chat/provider-key.ts'
 import { t } from '../i18n/index.ts'
 import { CredentialMethod } from '../ui/CredentialMethod.tsx'
 import type { ProtonKeyRequest } from '../../../shared/proton-key.ts'
@@ -36,6 +36,51 @@ type Method = 'password' | 'email_code'
 type Fields = ReturnType<typeof accountFields>
 
 const PROBLEM = { missing: 'chat.cuentaFaltanDatos', changed: 'chat.cuentaYaNo', failed: 'chat.cuentaNoPude', unproven: 'chat.cuentaSinFaceId' } as const
+
+/**
+ * The link as a secret needs it: it goes only on a confirmed one (`linked`), never held for it (api/link.ts), and
+ * until then its button waits, greyed. «Sin conexión» is said only once she is cut off (`cut`), not while the phone
+ * comes back.
+ */
+function useReach() {
+  const online = useStore((s) => s.conn === 'online')
+  const link = useLink()
+  return { link, linked: link === 'live' && online, cut: cutOff(link, online) }
+}
+
+/** What a private form is sending, and the one word for what went wrong with it, if something did. */
+function useSending<P extends string>(failure: (status: number | undefined, errorName?: string) => P) {
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<P | ''>('')
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+  const run = async (work: () => Promise<P | void> | void, form?: HTMLFormElement) => {
+    setBusy(true)
+    setProblem('')
+    let wrong: P | void
+    try {
+      wrong = await work()
+    } catch (e) {
+      wrong = failure((e as { status?: number } | null)?.status, (e as { name?: string } | null)?.name)
+    } finally {
+      // The secret does not stay in its field a moment longer than the request.
+      if (form) for (const el of Array.from(form.elements)) if (el instanceof HTMLInputElement && el.type === 'password') el.value = ''
+    }
+    void haptic(wrong ? 'warning' : 'success')
+    if (!alive.current) return
+    setProblem(wrong || '')
+    setBusy(false)
+  }
+  return { busy, problem, setProblem, run }
+}
+
+/** What a form holds as she sends it, by the name of each field. */
+const valuesOf = (form: HTMLFormElement) => Object.fromEntries([...new FormData(form).entries()].map(([k, v]) => [k, typeof v === 'string' ? v : '']))
 
 /**
  * «Sin conexión» under a private form. On a device that waits for its base (`away`) App.tsx has already said it to a
@@ -185,53 +230,21 @@ function AccountForm({
   /** «Enviar tal cual»: only on the form her own message opened; the form leaves and her words go as she wrote them. */
   asWritten?: () => void
 }) {
-  const online = useStore((s) => s.conn === 'online')
-  // A secret goes only on a confirmed link, never held for one (api/link.ts): until then its button waits, greyed.
-  // «Sin conexión» is said only once she is cut off, not while the phone comes back.
-  const link = useLink()
-  const linked = link === 'live' && online
-  const cut = cutOff(link, online)
+  const { link, linked, cut } = useReach()
+  const { busy, problem, setProblem, run } = useSending(saveProblem)
   const [method, setMethod] = useState<Method>(initial.authMethod === 'email_code' ? 'email_code' : 'password')
-  const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState('')
   // Sites are no secret: the ones Faro proposed are kept here so she can take one away.
   const [sites, setSites] = useState(prepared ?? [])
   // «Cambiar»: they become her own field, filled with them.
   const [editing, setEditing] = useState(false)
   const fixed = sites.length > 0 && !editing
-  const alive = useRef(true)
-  useEffect(() => {
-    alive.current = true
-    return () => {
-      alive.current = false
-    }
-  }, [])
-
-  const run = async (work: () => Promise<void> | void, form?: HTMLFormElement) => {
-    setBusy(true)
-    setProblem('')
-    try {
-      await work()
-    } catch (e) {
-      void haptic('warning')
-      if (alive.current) setProblem(t(PROBLEM[saveProblem((e as { status?: number } | null)?.status, (e as { name?: string } | null)?.name)]))
-    } finally {
-      // The secret does not stay in its field a moment longer than the request.
-      if (form) for (const el of Array.from(form.elements)) if (el instanceof HTMLInputElement && el.type === 'password') el.value = ''
-      if (alive.current) setBusy(false)
-    }
-  }
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (busy || !linked) return
     const form = e.currentTarget
-    const values = Object.fromEntries([...new FormData(form).entries()].map(([k, v]) => [k, typeof v === 'string' ? v : '']))
-    const fields = accountFields({ ...values, ...(fixed ? { domain: sites.join(', ') } : {}), authMethod: method })
-    if (!accountComplete(fields)) return setProblem(t('chat.cuentaFaltanDatos'))
-    void run(async () => {
-      await save(fields)
-      void haptic('success')
-    }, form)
+    const fields = accountFields({ ...valuesOf(form), ...(fixed ? { domain: sites.join(', ') } : {}), authMethod: method })
+    if (!accountComplete(fields)) return setProblem('missing')
+    void run(() => save(fields), form)
   }
   return (
     <form className="private" autoComplete="off" noValidate onSubmit={submit} aria-busy={busy}>
@@ -285,7 +298,7 @@ function AccountForm({
       )}
       {problem && (
         <p className="ask-error" role="alert">
-          {problem}
+          {t(PROBLEM[problem])}
         </p>
       )}
       {!problem && cut && <OutOfReach link={link} />}
@@ -340,103 +353,125 @@ export function TakenWhole({ onAsWritten }: { onAsWritten: () => void }) {
   )
 }
 
-/** How long «Guardada en tu Cofre» stays under the conversation after she saves an account. */
-export const SAVED_SHOWN_MS = 6000
+/** How long «Guardada en tu Cofre» or «ya está conectado» stays under the conversation. */
+const SAVED_SHOWN_MS = 6000
+
+/** Her last message here, once the Mac has it. */
+const useLastOfHers = (conversationId: string) => useStore((s) => (s.messages[conversationId] ?? []).findLast((m) => m.role === 'user' && !m.hidden && !m.pending && !m.failed)?.id ?? '')
 
 /**
- * The accounts Faro prepared in this conversation and still waits for her to review. The list is the server's
- * (asked on opening, on every reconnect and after each new message of hers, kept current by `vault.create.updated`);
- * one that expired, was cancelled or was saved elsewhere simply leaves.
+ * What was just saved, said for a moment where its form was: it leaves by itself, and at once when the conversation
+ * goes on (her next message), so it never stays under everything that is said afterwards.
  */
-export function AccountRequests({ conversationId, agentId }: { conversationId: string; agentId: string }) {
-  const [requests, setRequests] = useState<VaultCreateRequest[]>([])
-  const [failed, setFailed] = useState(false)
-  const [saved, setSaved] = useState<string[]>([])
-  const [, tick] = useState(0)
-  const online = useStore((s) => s.conn === 'online')
-  // A new message of hers closes what was prepared for the one before: the list is read again.
-  const asked = useStore((s) => (s.messages[conversationId] ?? []).findLast((m) => m.role === 'user' && !m.hidden && !m.pending && !m.failed)?.id ?? '')
-  const scope = useRef('')
-  scope.current = `${conversationId}:${agentId}`
-
-  // «Guardada en tu Cofre» is said for a moment, where the card was: it leaves by itself, and at once when the
-  // conversation goes on (her next message), so it never stays under everything that is said afterwards.
+function useSaid(conversationId: string) {
+  const asked = useLastOfHers(conversationId)
+  const [said, setSaid] = useState<string[]>([])
   useEffect(() => {
-    if (!saved.length) return
-    const id = window.setTimeout(() => setSaved([]), SAVED_SHOWN_MS)
+    if (!said.length) return
+    const id = window.setTimeout(() => setSaid([]), SAVED_SHOWN_MS)
     return () => window.clearTimeout(id)
-  }, [saved])
-  useEffect(() => setSaved([]), [asked, conversationId, agentId])
+  }, [said])
+  useEffect(() => setSaid([]), [asked])
+  const lines = said.map((words, i) => (
+    <p key={i} className="row mark private-line" role="status">
+      <AnswerArt act="saved" size={16} />
+      <span>{words}</span>
+    </p>
+  ))
+  return { lines, say: (words: string) => setSaid((list) => [...list, words]) }
+}
 
-  const merge = useCallback((incoming: unknown[]) => setRequests((now) => mergeVaultRequests(now, incoming, conversationId, agentId)), [conversationId, agentId])
+interface Kind<R> {
+  /** What waits in a conversation: a list, or `{ request }` where there is one at a time. */
+  path: string
+  /** Brings each of them as it is opened, renewed or closed. */
+  event: string
+  merge: (held: R[], incoming: unknown[]) => R[]
+  /** Still hers to fill in, by this clock. */
+  waits: (request: R) => boolean
+  /** They are read again when it changes. */
+  anew?: string
+}
 
-  const [again, setAgain] = useState(0)
+/**
+ * The forms of one kind the Mac keeps open in this conversation: read on opening and on every reconnect, and kept
+ * current by their event. A read that does not get there is tried again while the link holds. One that expires, is
+ * cancelled or is answered somewhere else simply leaves; `close` takes away the one she just answered here.
+ */
+function useRequests<R extends { expiresAt: string }>(conversationId: string, { path, event, merge, waits, anew = '' }: Kind<R>) {
+  const [held, setHeld] = useState<R[]>([])
+  const now = useRef({ held, merge })
+  now.current = { held, merge }
   const clientEpoch = useStore((s) => s.clientEpoch)
   useEffect(() => {
-    if (!agentId) return
     let client: ReturnType<typeof api>
     try {
       client = api()
     } catch {
       return
     }
-    let alive = true
-    let revision = 0
+    let last = 0
     const load = () => {
-      const mine = ++revision
-      client.get<unknown>(`/api/vault/create-requests?conversation=${encodeURIComponent(conversationId)}`).then(
-        (list) => {
-          if (!alive || mine !== revision) return
-          if (!Array.isArray(list)) return setFailed(true)
-          setFailed(false)
-          merge(list)
-        },
-        () => alive && mine === revision && setFailed(true),
-      )
+      const mine = ++last
+      void again(async () => {
+        if (mine !== last) return
+        const before = now.current.held
+        const answer = await client.get<unknown>(`${path}?conversation=${encodeURIComponent(conversationId)}`)
+        if (mine !== last) return
+        const found = Array.isArray(answer) ? answer : [(answer as { request?: unknown } | null)?.request]
+        // The answer is all there is, but for what its event brought while it was on its way.
+        setHeld((list) => now.current.merge(list.filter((r) => !before.includes(r)), found))
+      }, () => false, true)
     }
     const off = client.on((e) => {
       if (e.type === 'ready') load()
-      else if (e.type === 'vault.create.updated') merge([e.request])
+      else if (e.type === event) setHeld((list) => now.current.merge(list, [e.request]))
     })
     load()
     return () => {
-      alive = false
+      last++
       off()
     }
-  }, [conversationId, agentId, asked, again, merge, clientEpoch])
+  }, [conversationId, clientEpoch, anew])
 
   // One that runs out of time while on screen leaves at that moment, not at the next event.
-  const pending = requests.filter((r) => requestPending(r))
-  const next = pending.length ? Math.min(...pending.map((r) => Date.parse(r.expiresAt))) : 0
+  const [, tick] = useState(0)
+  const waiting = held.filter((r) => waits(r))
+  const next = waiting.length ? Math.min(...waiting.map((r) => Date.parse(r.expiresAt))) : 0
   useEffect(() => {
     if (!next) return
     const id = window.setTimeout(() => tick((n) => n + 1), Math.min(Math.max(0, next - Date.now()) + 50, 2_147_000_000))
     return () => window.clearTimeout(id)
   }, [next])
 
-  const settle = (request: VaultCreateRequest) => {
-    if (scope.current !== `${request.conversationId}:${request.agentId}`) return
-    merge([request])
+  const close = (request: unknown) => {
+    setHeld((list) => merge(list, [request]))
+    // What is said of it is an ordinary message of the conversation.
     void loadMessages(conversationId).catch(() => undefined)
   }
-  if (!pending.length && !saved.length && !failed) return null
+  return { waiting, close }
+}
+
+/** `merge` for a kind that has one at a time: the next takes the place of the one before. */
+const one = <R,>(merge: (held: R | undefined, incoming: unknown, conversationId: string) => R | undefined, conversationId: string) => (held: R[], incoming: unknown[]) =>
+  incoming.reduce<R[]>(([now], next) => [merge(now, next, conversationId)].filter((r) => r !== undefined), held)
+
+/** The accounts Faro prepared in this conversation and still waits for her to review. */
+export function AccountRequests({ conversationId, agentId }: { conversationId: string; agentId: string }) {
+  const asked = useLastOfHers(conversationId)
+  const { waiting, close } = useRequests<VaultCreateRequest>(conversationId, {
+    path: '/api/vault/create-requests',
+    event: 'vault.create.updated',
+    merge: (held, incoming) => mergeVaultRequests(held, incoming, conversationId, agentId),
+    waits: (r) => requestPending(r),
+    // A new message of hers closes what was prepared for the one before.
+    anew: `${agentId}:${asked}`,
+  })
+  const { lines, say } = useSaid(conversationId)
   return (
     <>
-      {failed && (
-        <p className="row mark private-line">
-          {t('chat.cuentaNoPudeLeer')}{' '}
-          <button type="button" className="link" disabled={!online} onClick={() => setAgain((n) => n + 1)}>
-            {t('ui.reintentar')}
-          </button>
-        </p>
-      )}
-      {saved.map((name, i) => (
-        <p key={i} className="row mark private-line" role="status">
-          <AnswerArt act="saved" size={16} />
-          <span>{t('chat.cuentaGuardada', { name: visible(name) })}</span>
-        </p>
-      ))}
-      {pending.map((r) => {
+      {lines}
+      {waiting.map((r) => {
         // The card is called by its site: the model's own name for it is free text and is not shown.
         const sites = accountSites(r.fields.domain)
         const name = accountHeading(sites) ?? ''
@@ -457,13 +492,13 @@ export function AccountRequests({ conversationId, agentId }: { conversationId: s
                 const answer = await api().signed('POST', `/api/vault/create-requests/${encodeURIComponent(r.id)}/save`, { token: r.token, fields }, t('ajustes.motivoGuardarContrasena'))
                 const receipt = savedVaultReceipt(answer, r)
                 if (!receipt) throw new Error('')
-                setSaved((list) => [...list, accountSites(receipt.fields.domain).join(', ') || name])
-                settle(receipt)
+                say(t('chat.cuentaGuardada', { name: visible(accountSites(receipt.fields.domain).join(', ') || name) }))
+                close(receipt)
               }}
               cancel={async () => {
                 const receipt = cancelledVaultReceipt(await api().post(`/api/vault/create-requests/${encodeURIComponent(r.id)}/cancel`, { token: r.token }), r)
                 if (!receipt) throw new Error('')
-                settle(receipt)
+                close(receipt)
               }}
             />
           </CredentialCard>
@@ -473,134 +508,65 @@ export function AccountRequests({ conversationId, agentId }: { conversationId: s
   )
 }
 
+/** What a form that waits for a key is given: what it asks for, and how it says that it ended. */
+interface KeyFormProps<R> {
+  request: R
+  close: (request: unknown) => void
+  say: (words: string) => void
+}
+
 /**
- * A model provider's key, asked for while Faro connects that provider by talking. The request is the server's (read
- * on opening and on every reconnect, kept current by `provider.key.updated`); what she pastes goes from the form's
+ * A model provider's key, asked for while Faro connects that provider by talking. What she pastes goes from the form's
  * own field to its route and is gone from it when the request ends. From the iPhone or the iPad the save carries her
- * Face ID, as connecting a key in Ajustes does. «Conectado» is said for a moment where the form was, and leaves by
- * itself or with her next message, like «Guardada en tu Cofre».
- *
+ * Face ID, as connecting a key in Ajustes does.
+ */
+export function ProviderKey({ conversationId }: { conversationId: string }) {
+  const { waiting, close } = useRequests<ProviderKeyRequest>(conversationId, {
+    path: '/api/provider-key',
+    event: 'provider.key.updated',
+    merge: one(mergeProviderKeyRequest, conversationId),
+    waits: (r) => providerKeyPending(r, conversationId),
+  })
+  const { lines, say } = useSaid(conversationId)
+  return (
+    <>
+      {lines}
+      {waiting.map((r) => (
+        <ProviderKeyForm key={r.id} request={r} close={close} say={say} />
+      ))}
+    </>
+  )
+}
+
+/**
  * A key Faro fetched itself (`request.offer`) has no field: the card says which key, where Faro's browser read it and
  * what her yes changes, in fixed words, and has two buttons. «Conectar» goes by the same signed route with the
  * request's token alone; nothing she writes in the chat, and nothing the agent says, presses it.
  */
-export function ProviderKey({ conversationId }: { conversationId: string }) {
-  const [request, setRequest] = useState<ProviderKeyRequest>()
-  const [busy, setBusy] = useState(false)
-  const [outcome, setOutcome] = useState<Exclude<ProviderKeyOutcome, 'saved'> | ''>('')
-  /** The provider just connected from this form, by its name. */
-  const [connected, setConnected] = useState('')
-  const online = useStore((s) => s.conn === 'online')
+function ProviderKeyForm({ request, close, say }: KeyFormProps<ProviderKeyRequest>) {
+  const { busy, problem, setProblem, run } = useSending(providerKeyFailure)
+  const { link, linked, cut } = useReach()
   // A Faro Server base keeps the key in a file of its own (server/src/secrets.ts), not in a Mac's keychain.
   const server = useStore((s) => s.host === 'server')
-  // A secret goes only on a confirmed link, never held for one (api/link.ts): until then its button waits, greyed.
-  // «Sin conexión» is said only once she is cut off, not while the phone comes back.
-  const link = useLink()
-  const linked = link === 'live' && online
-  const cut = cutOff(link, online)
-  const asked = useStore((s) => (s.messages[conversationId] ?? []).findLast((m) => m.role === 'user' && !m.hidden && !m.pending && !m.failed)?.id ?? '')
-  const [, tick] = useState(0)
-  const alive = useRef(true)
-
-  const clientEpoch = useStore((s) => s.clientEpoch)
-  useEffect(() => {
-    let client: ReturnType<typeof api>
-    try {
-      client = api()
-    } catch {
-      return
-    }
-    alive.current = true
-    let revision = 0
-    const load = () => {
-      const mine = ++revision
-      client.get<{ request?: unknown }>(`/api/provider-key?conversation=${encodeURIComponent(conversationId)}`).then(
-        (answer) => alive.current && mine === revision && setRequest((now) => mergeProviderKeyRequest(now, answer?.request, conversationId)),
-        () => undefined,
-      )
-    }
-    const off = client.on((e) => {
-      if (e.type === 'ready') load()
-      else if (e.type === 'provider.key.updated') setRequest((now) => mergeProviderKeyRequest(now, e.request, conversationId))
-    })
-    load()
-    return () => {
-      alive.current = false
-      off()
-    }
-  }, [conversationId, clientEpoch])
-
-  useEffect(() => {
-    if (!connected) return
-    const id = window.setTimeout(() => setConnected(''), SAVED_SHOWN_MS)
-    return () => window.clearTimeout(id)
-  }, [connected])
-  useEffect(() => setConnected(''), [asked, conversationId])
-
-  // One that runs out of time while on screen leaves at that moment, not at the next event.
-  const pending = providerKeyPending(request, conversationId)
-  const until = pending && request ? Date.parse(request.expiresAt) : 0
-  useEffect(() => {
-    if (!until) return
-    const id = window.setTimeout(() => tick((n) => n + 1), Math.min(Math.max(0, until - Date.now()) + 50, 2_147_000_000))
-    return () => window.clearTimeout(id)
-  }, [until])
-
-  if (connected)
-    return (
-      <p className="row mark private-line" role="status">
-        <AnswerArt act="saved" size={16} />
-        <span>{t('chat.llaveGuardada', { name: connected })}</span>
-      </p>
-    )
-  if (!pending || !request) return null
-
-  const run = async (work: () => Promise<ProviderKeyOutcome | ''>, form?: HTMLFormElement) => {
-    setBusy(true)
-    setOutcome('')
-    let ended: ProviderKeyOutcome | '' = ''
-    try {
-      ended = await work()
-    } catch (e) {
-      ended = providerKeyFailure((e as { status?: number } | null)?.status, (e as { name?: string } | null)?.name)
-    } finally {
-      // The key does not stay in its field a moment longer than the request.
-      if (form) for (const el of Array.from(form.elements)) if (el instanceof HTMLInputElement && el.type === 'password') el.value = ''
-    }
-    void haptic(ended === 'saved' || ended === '' ? 'success' : 'warning')
-    if (alive.current) {
-      if (ended === 'saved') setConnected(request.label)
-      else setOutcome(ended)
-      setBusy(false)
-    }
+  const end = (answer: any) => {
+    const ended = providerKeyOutcome(answer, request)
+    if (ended !== 'saved') return ended
+    close(answer.request)
+    say(t('chat.llaveGuardada', { name: request.label }))
   }
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (busy || !linked) return
     const form = e.currentTarget
-    const values = Object.fromEntries([...new FormData(form).entries()].map(([k, v]) => [k, typeof v === 'string' ? v : '']))
-    if (!providerKeyComplete(values)) return setOutcome('missing')
-    void run(async () => {
-      const ended = providerKeyOutcome(await api().signed('POST', `/api/provider-key/${encodeURIComponent(request.id)}/save`, { token: request.token, ...providerKeyField(values) }, t('ajustes.motivoLlave')), request)
-      // What Faro says next is an ordinary message of the conversation.
-      if (ended === 'saved') void loadMessages(conversationId).catch(() => undefined)
-      return ended
-    }, form)
+    const values = valuesOf(form)
+    if (!providerKeyComplete(values)) return setProblem('missing')
+    void run(async () => end(await api().signed('POST', `/api/provider-key/${encodeURIComponent(request.id)}/save`, { token: request.token, ...providerKeyField(values) }, t('ajustes.motivoLlave'))), form)
   }
-  const cancel = () =>
-    void run(async () => {
-      setRequest(mergeProviderKeyRequest(request, await api().post(`/api/provider-key/${encodeURIComponent(request.id)}/cancel`, { token: request.token }), conversationId))
-      return ''
-    })
+  const cancel = () => void run(async () => close(await api().post(`/api/provider-key/${encodeURIComponent(request.id)}/cancel`, { token: request.token })))
   const disclosure = t('ajustes.alConectarIA', { name: request.label })
   const offer = request.offer
   if (offer) {
-    const accept = () =>
-      void run(async () => {
-        const ended = providerKeyOutcome(await api().signed('POST', `/api/provider-key/${encodeURIComponent(request.id)}/save`, { token: request.token }, t('ajustes.motivoLlave')), request)
-        if (ended === 'saved') void loadMessages(conversationId).catch(() => undefined)
-        return ended
-      })
+    const accept = () => void run(async () => end(await api().signed('POST', `/api/provider-key/${encodeURIComponent(request.id)}/save`, { token: request.token }, t('ajustes.motivoLlave'))))
     return (
       <CredentialCard
         title={t('chat.llaveTitulo', { name: request.label })}
@@ -619,12 +585,12 @@ export function ProviderKey({ conversationId }: { conversationId: string }) {
             {t('chat.llaveOfertaNo')}
           </button>
         </div>
-        {outcome && (
+        {problem && (
           <p className="ask-error" role="alert">
-            {t(PROVIDER_OFFER_SENTENCE[outcome], { name: request.label })}
+            {t(PROVIDER_OFFER_SENTENCE[problem], { name: request.label })}
           </p>
         )}
-        {!outcome && cut && <OutOfReach link={link} />}
+        {!problem && cut && <OutOfReach link={link} />}
       </CredentialCard>
     )
   }
@@ -642,118 +608,58 @@ export function ProviderKey({ conversationId }: { conversationId: string }) {
             {t('chat.cuentaAhoraNo')}
           </button>
         </div>
-        {outcome && (
+        {problem && (
           <p className="ask-error" role="alert">
-            {t(PROVIDER_KEY_SENTENCE[outcome], { name: request.label })}
+            {t(PROVIDER_KEY_SENTENCE[problem], { name: request.label })}
           </p>
         )}
-        {!outcome && cut && <OutOfReach link={link} />}
+        {!problem && cut && <OutOfReach link={link} />}
       </form>
     </CredentialCard>
   )
 }
 
 /**
- * The password Proton Mail Bridge shows for mail apps, asked for while Faro connects her Proton mail. The request
- * is the server's (read on opening and on every reconnect, kept current by `proton.key.updated`); what she types
+ * The password Proton Mail Bridge shows for mail apps, asked for while Faro connects her Proton mail. What she types
  * goes from the form's own fields to its route and is gone from them when the request ends. From the iPhone the save
  * carries her Face ID, like every password Faro can then use.
  */
 export function ProtonKey({ conversationId }: { conversationId: string }) {
-  const [request, setRequest] = useState<ProtonKeyRequest>()
-  const [busy, setBusy] = useState(false)
-  const [outcome, setOutcome] = useState<KeyOutcome | ''>('')
-  const online = useStore((s) => s.conn === 'online')
-  // A secret goes only on a confirmed link, never held for one (api/link.ts): until then its button waits, greyed.
-  // «Sin conexión» is said only once she is cut off, not while the phone comes back.
-  const link = useLink()
-  const linked = link === 'live' && online
-  const cut = cutOff(link, online)
-  const [, tick] = useState(0)
-  const alive = useRef(true)
+  const { waiting, close } = useRequests<ProtonKeyRequest>(conversationId, {
+    path: '/api/connectors/proton/key-request',
+    event: 'proton.key.updated',
+    merge: one(mergeKeyRequest, conversationId),
+    waits: (r) => keyPending(r, conversationId),
+  })
+  const { lines, say } = useSaid(conversationId)
+  return (
+    <>
+      {lines}
+      {waiting.map((r) => (
+        <ProtonKeyForm key={r.id} request={r} close={close} say={say} />
+      ))}
+    </>
+  )
+}
 
-  const clientEpoch = useStore((s) => s.clientEpoch)
-  useEffect(() => {
-    let client: ReturnType<typeof api>
-    try {
-      client = api()
-    } catch {
-      return
-    }
-    alive.current = true
-    let revision = 0
-    const load = () => {
-      const mine = ++revision
-      client.get<{ request?: unknown }>(`/api/connectors/proton/key-request?conversation=${encodeURIComponent(conversationId)}`).then(
-        (answer) => alive.current && mine === revision && setRequest((now) => mergeKeyRequest(now, answer?.request, conversationId)),
-        () => undefined,
-      )
-    }
-    const off = client.on((e) => {
-      if (e.type === 'ready') load()
-      else if (e.type === 'proton.key.updated') setRequest((now) => mergeKeyRequest(now, e.request, conversationId))
-    })
-    load()
-    return () => {
-      alive.current = false
-      off()
-    }
-  }, [conversationId, clientEpoch])
-
-  // One that runs out of time while on screen leaves at that moment, not at the next event.
-  const pending = keyPending(request, conversationId)
-  const until = pending && request ? Date.parse(request.expiresAt) : 0
-  useEffect(() => {
-    if (!until) return
-    const id = window.setTimeout(() => tick((n) => n + 1), Math.min(Math.max(0, until - Date.now()) + 50, 2_147_000_000))
-    return () => window.clearTimeout(id)
-  }, [until])
-
-  if (outcome === 'saved')
-    return (
-      <p className="row mark private-line" role="status">
-        <AnswerArt act="saved" size={16} />
-        <span>{t('chat.protonClaveGuardada')}</span>
-      </p>
-    )
-  if (!pending || !request) return null
-
-  const run = async (work: () => Promise<KeyOutcome | ''>, form?: HTMLFormElement) => {
-    setBusy(true)
-    setOutcome('')
-    let ended: KeyOutcome | '' = ''
-    try {
-      ended = await work()
-    } catch (e) {
-      ended = keyFailure((e as { status?: number } | null)?.status, (e as { name?: string } | null)?.name)
-    } finally {
-      // The secret does not stay in its field a moment longer than the request.
-      if (form) for (const el of Array.from(form.elements)) if (el instanceof HTMLInputElement && el.type === 'password') el.value = ''
-    }
-    void haptic(ended === 'saved' || ended === '' ? 'success' : 'warning')
-    if (alive.current) {
-      setOutcome(ended)
-      setBusy(false)
-    }
-  }
+function ProtonKeyForm({ request, close, say }: KeyFormProps<ProtonKeyRequest>) {
+  const { busy, problem, setProblem, run } = useSending(keyFailure)
+  const { link, linked, cut } = useReach()
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (busy || !linked) return
     const form = e.currentTarget
-    const values = Object.fromEntries([...new FormData(form).entries()].map(([k, v]) => [k, typeof v === 'string' ? v : '']))
-    if (!keyComplete(values)) return setOutcome('missing')
+    const values = valuesOf(form)
+    if (!keyComplete(values)) return setProblem('missing')
     void run(async () => {
-      const ended = keyOutcome(await api().signed('POST', `/api/connectors/proton/key-request/${encodeURIComponent(request.id)}/save`, { token: request.token, ...keyFields(values) }, t('ajustes.motivoGuardarContrasena')), request)
-      // What Faro says next is an ordinary message of the conversation.
-      if (ended === 'saved') void loadMessages(conversationId).catch(() => undefined)
-      return ended
+      const answer = await api().signed('POST', `/api/connectors/proton/key-request/${encodeURIComponent(request.id)}/save`, { token: request.token, ...keyFields(values) }, t('ajustes.motivoGuardarContrasena'))
+      const ended = keyOutcome(answer, request)
+      if (ended !== 'saved') return ended
+      close(answer.request)
+      say(t('chat.protonClaveGuardada'))
     }, form)
   }
-  const cancel = () =>
-    void run(async () => {
-      setRequest(mergeKeyRequest(request, await api().post(`/api/connectors/proton/key-request/${encodeURIComponent(request.id)}/cancel`, { token: request.token }), conversationId))
-      return ''
-    })
+  const cancel = () => void run(async () => close(await api().post(`/api/connectors/proton/key-request/${encodeURIComponent(request.id)}/cancel`, { token: request.token })))
   return (
     <CredentialCard title={t('chat.protonClaveTitulo')} description={t('chat.protonClaveQue')} note={t('chat.protonClavePorque')}>
       <form className="private" autoComplete="off" noValidate onSubmit={submit} aria-busy={busy}>
@@ -769,12 +675,12 @@ export function ProtonKey({ conversationId }: { conversationId: string }) {
             {t('chat.cuentaAhoraNo')}
           </button>
         </div>
-        {outcome && (
+        {problem && (
           <p className="ask-error" role="alert">
-            {t(KEY_SENTENCE[outcome])}
+            {t(KEY_SENTENCE[problem])}
           </p>
         )}
-        {!outcome && cut && <OutOfReach link={link} />}
+        {!problem && cut && <OutOfReach link={link} />}
       </form>
     </CredentialCard>
   )

@@ -983,7 +983,6 @@ export default {
   cuentaFaltanDatos: 'Falta algo o algo no vale: revisa el sitio, el usuario y la contraseña. No he guardado nada.',
   cuentaYaNo: 'Esta cuenta ya no se puede guardar desde aquí. Pídemela otra vez.',
   cuentaNoPude: 'No pude guardarla. Prueba otra vez.',
-  cuentaNoPudeLeer: 'No pude leer la cuenta que preparé.',
   preparandoUnaCuentaParaElCofre: 'Preparando una cuenta para tu Cofre',
   preparoUnaCuentaParaElCofre: 'Preparó una cuenta para tu Cofre',
   // ── Las gráficas, dibujadas ──

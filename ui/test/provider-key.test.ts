@@ -42,6 +42,7 @@ test('the request it shows is the server’s, of this conversation, and one that
   assert.equal(mergeProviderKeyRequest(saved, request({ updatedAt: at(9000) }), 'cnv_1'), saved, 'a late «pending» does not reopen it')
   assert.equal(mergeProviderKeyRequest(request({ updatedAt: at(9000) }), request({ status: 'cancelled', updatedAt: at(2000) }), 'cnv_1')?.status, 'pending', 'an older word about it is not news')
   assert.equal(mergeProviderKeyRequest(saved, request({ id: 'kyr_2', provider: 'openai', label: 'OpenAI', updatedAt: at(100) }), 'cnv_1')?.label, 'OpenAI', 'a new form Faro opened takes its place')
+  assert.equal(mergeProviderKeyRequest(request({ id: 'kyr_2', createdAt: at(100) }), request(), 'cnv_1')?.id, 'kyr_2', 'and an answer that still speaks of the one before does not bring it back')
   assert.equal(providerKeyPending(request(), 'cnv_1', NOW), true)
   assert.equal(providerKeyPending(request(), 'cnv_2', NOW), false)
   assert.equal(providerKeyPending(request({ status: 'saved' }), 'cnv_1', NOW), false)
@@ -74,7 +75,7 @@ test('how a save ended is one fixed word, read strictly from the answer or its s
   assert.equal(en.llaveGuardada, '{name} is now connected.')
 })
 
-test('the form on screen: one private route, signed from the iPhone or the iPad, its field emptied, and «conectado» that leaves by itself', () => {
+test('the form on screen: one private route, signed from the iPhone or the iPad (how it comes, ends and leaves: formularios-privados.test.ts)', () => {
   const all = src('chat/Private.tsx')
   const form = all.slice(all.indexOf('export function ProviderKey'), all.indexOf('export function ProtonKey'))
   assert.ok(form.length > 500)
@@ -84,13 +85,9 @@ test('the form on screen: one private route, signed from the iPhone or the iPad,
   // It never passes through React state, a draft or the conversation's store.
   assert.match(form, /<Field name="apiKey" label=\{t\('chat\.llaveCampo', \{ name: request\.label \}\)\} secret \/>/)
   assert.doesNotMatch(form, /useState<string>|localStorage|setDraft|sendMessage/)
-  assert.match(form, /el\.type === 'password'\) el\.value = ''/, 'gone from its field when the request ends, however it ended')
   // What she reads is chosen by the outcome's word.
-  assert.match(form, /t\(PROVIDER_KEY_SENTENCE\[outcome\], \{ name: request\.label \}\)/)
+  assert.match(form, /t\(PROVIDER_KEY_SENTENCE\[problem\], \{ name: request\.label \}\)/)
   assert.doesNotMatch(form, /\.message\b|\.error\b/, 'never the server’s own text')
-  // «Groq ya está conectado» is said for a moment, as «Guardada en tu Cofre» is, and goes with her next message.
-  assert.match(form, /window\.setTimeout\(\(\) => setConnected\(''\), SAVED_SHOWN_MS\)/)
-  assert.match(form, /useEffect\(\(\) => setConnected\(''\), \[asked, conversationId\]\)/)
   // It is one of the conversation's rows, next to the other private forms.
   assert.match(src('chat/Thread.tsx'), /<ProviderKey key=\{`provider-key:\$\{conversationId\}`\} conversationId=\{conversationId\} \/>/)
   assert.equal(es.llavePorque, 'Va directa de este campo a tu Mac, que la comprueba con {name} y la guarda en su llavero: yo nunca la veo.')
@@ -143,7 +140,7 @@ test('the card on screen: no field, two buttons; «Conectar» sends the token al
   // What it says is fixed words chosen by the server's fields; the site is shown as plain text.
   assert.match(card, /t\('chat\.llaveOfertaQue', \{ name: request\.label, fin: visible\(offer\.fin\) \}\)/)
   assert.match(card, /providerOfferLines\(offer\)\s*\.map\(\(line\) => t\(line\.key, \{ name: request\.label, site: visible\(line\.site \?\? ''\) \}\)\)/)
-  assert.match(card, /t\(PROVIDER_OFFER_SENTENCE\[outcome\], \{ name: request\.label \}\)/)
+  assert.match(card, /t\(PROVIDER_OFFER_SENTENCE\[problem\], \{ name: request\.label \}\)/)
   assert.doesNotMatch(card, /\.message\b|\.error\b|dangerouslySetInnerHTML/)
   // No message, draft or answer of the conversation reaches that route: the only caller is this card and the form.
   for (const file of ['chat/Composer.tsx', 'chat/Thread.tsx', 'views/Faro.tsx', 'api/store.ts', 'api/asks.ts']) assert.doesNotMatch(src(file), /provider-key\/.*\/save/, file)

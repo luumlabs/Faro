@@ -43,6 +43,7 @@ interface ChatView {
   LinkContext: any
   TopSlotsContext: any
   ApiError: new (message: string, status: number) => Error
+  RELOAD_WAITS: number[]
   attachClient(c: unknown): void
   detachClient(): void
   getState(): { messages: Record<string, { id: string; seq: number; content: string }[]>; moment: Moment | null; notes: unknown[]; versions: Record<string, number> }
@@ -167,6 +168,8 @@ const view = await (async (): Promise<ChatView> => {
   new Function('require', 'module', 'exports', out.outputFiles[0]!.text)(createRequire(new URL('../../package.json', import.meta.url)), module, module.exports)
   return module.exports
 })()
+/** How long until what could not be read is tried again (api/store.ts): a test makes it sooner. */
+export const { RELOAD_WAITS } = view
 const dom = installDom()
 withFields(dom)
 withWindowAsks(dom)

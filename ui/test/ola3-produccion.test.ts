@@ -37,7 +37,7 @@ test('Ola 3: clientEpoch rebinds media, live and private hooks', () => {
   assert.match(store, /clientEpoch: number/)
   assert.match(read('chat/hooks.ts'), /\[id, again, clientEpoch\]/)
   assert.match(read('chat/Live.tsx'), /\[sessionKey, clientEpoch\]/)
-  assert.match(read('chat/Private.tsx'), /\[conversationId, clientEpoch\]/)
+  assert.match(read('chat/Private.tsx'), /\[conversationId, clientEpoch, anew\]/)
 })
 
 test('Ola 3: Faro.tsx speaks only where she wrote, shows a new page only if she is still there, and scopes wasRunning to conversation id', () => {

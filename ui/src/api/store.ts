@@ -1411,7 +1411,7 @@ export const RELOAD_WAITS = [1500, 4000]
  * unlock a mobile return, every 5 s until one lands. `keep`: tried again anyway, waiting longer each time, until one
  * lands: what /api/state brings (the cards, who works) is not left as it was before the gap on any window.
  */
-async function again(read: () => Promise<unknown>, required: () => boolean = () => false, keep = false) {
+export async function again(read: () => Promise<unknown>, required: () => boolean = () => false, keep = false) {
   const epoch = state.connectionEpoch
   const waits = [0, ...RELOAD_WAITS]
   for (let i = 0; i < waits.length || keep || required(); i++) {
