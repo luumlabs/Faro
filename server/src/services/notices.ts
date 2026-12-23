@@ -10,6 +10,7 @@ import { signInEpoch } from './mcp.ts'
 import { handoffThread } from './handoff.ts'
 import { tailnetEnds } from './health.ts'
 import { pushService, noticeLevel, approvalLevel } from './push.ts'
+import { reacted } from './reactions.ts'
 import { isUp } from './rhythm.ts'
 import { sleepClock } from './sleep.ts'
 import { MISSES, sources, toldBack, toldBlind, type Source } from './sources.ts'
@@ -80,7 +81,7 @@ export function watchNotices(app: App): () => void {
         waiting.set(m.conversationId, Date.parse(m.createdAt ?? '') || Date.now())
         // She is in that chat, writing: the answer that waited there waits no more (it leaves every device).
         const read = app.db.all<{ id: string }>('SELECT id FROM notifications WHERE thread = ? AND read = 0', answerThread(m.conversationId)).map((r) => r.id)
-        if (read.length) app.notifications.markRead(read)
+        reacted(app, read, 'opened')
       } else if (e.type === 'run.finished') {
         const conversationId = String(e.conversationId ?? '')
         const since = waiting.get(conversationId)

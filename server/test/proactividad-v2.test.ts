@@ -1088,7 +1088,7 @@ function listen(server: Server): Promise<number> {
   return new Promise((r) => server.listen(0, '127.0.0.1', () => r((server.address() as any).port)))
 }
 
-test('API: presence, rhythm, checks, asks and the brief’s mode over HTTP; «Borrar todo» takes them too', async () => {
+test('API: presence, rhythm, checks, asks and the brief’s mode over HTTP', async () => {
   const { app, agent, chat, stubResume, resumed, cleanup } = setup()
   stubResume()
   app.db.setSetting('rhythm.lastWakeDay', R.wakeDay(R.rhythm(app.db).quiet, todayAtNoon())) // she woke up today (at night «today's wake» would be tomorrow's)
