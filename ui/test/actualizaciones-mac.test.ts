@@ -72,7 +72,7 @@ test('una actualización desde GitHub en macOS tiene aviso propio y lleva a Ajus
   })
 
   // Una versión que ya falló antes o una ejecución de desarrollo no molestan solas.
-  assert.equal(updateNotice({ ...offer, failedBefore: true }), null)
+  assert.equal(updateNotice({ ...offer, failedBefore: { version: '0.2.0', reason: 'start' } }), null)
   assert.equal(updateNotice({ ...offer, blocked: 'dev' }), null)
   // Si está en un volumen de solo lectura o translocada, avisa sin prometer instalar sola.
   assert.equal(updateNotice({ ...offer, blocked: 'readOnly' })?.body, 'Hay una versión nueva (0.2.0), pero esta copia no puede instalarla sola.')

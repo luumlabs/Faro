@@ -16,7 +16,6 @@ export default {
   errorReadOnly: 'Faro cannot write to its installation folder.',
   errorTranslocated: 'Move Faro to Applications and open it there before updating.',
   errorInstall: 'The update could not be installed. Your previous app is still available.',
-  errorStart: 'The new version could not start. Open the update details to recover.',
   errorDev: 'Updates are not installed while running from source. Build the app first.',
   errorUnknown: 'The update could not be completed. Try again or check Faro’s local update log.',
 
@@ -28,7 +27,4 @@ export default {
   macosAbrioFaroDesdeUnaCopia: 'macOS opened Faro from a temporary copy: move it to Applications.',
   laVersionNuevaLaFirmaOtro: 'There’s a new version, but a different developer signed it: this copy, built by you, can’t install it. Pull the latest code (git pull) and build again.',
   noSePudoPrepararLa: 'Couldn’t prepare the installation: {message}',
-  laToNoLlegoAAbrirseSiguesCon: '{to} didn’t get to open; you’re still on {here}.',
-  laToSeQuedoSinArrancarYFaro: '{to} didn’t start and Faro went back to {here}.',
-  volvisteALaHereLaToNoSe: 'You went back to {here}; {to} won’t install itself again.',
 }

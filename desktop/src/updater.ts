@@ -85,8 +85,8 @@ export interface UpdateState {
   checkedAt?: string
   /** This launch is a new version: the one it replaced. */
   updatedFrom?: string
-  /** This version failed to install or start before: it is not announced again on its own. */
-  failedBefore?: boolean
+  /** A newer version that did not stay on this Mac, and why (`rollback`: the person left it). It is not announced again on its own. */
+  failedBefore?: { version: string; reason: string }
   /** The version this one replaced, still beside it: «Volver a la versión anterior» works until `until`. */
   previous?: { version: string; build: number; until: string }
 }
@@ -230,10 +230,12 @@ function readFailed(): Failed | null {
   return f && typeof f.version === 'string' && typeof f.reason === 'string' ? { ...f, build: Number(f.build) || 0 } : null
 }
 
-function rememberFailed(m: Manifest, reason: string) {
+/** Notes a version that will not be announced again, and gives what the page says of it. */
+function rememberFailed(m: Manifest, reason: string): UpdateState['failedBefore'] {
   try {
     writeJson(failedFile(), { version: m.version, build: m.build, reason, at: new Date().toISOString() })
   } catch {}
+  return { version: m.version, reason }
 }
 
 // ── Checking ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -289,14 +291,14 @@ async function doCheck(manual: boolean): Promise<UpdateState> {
     if (state.blocked === 'otherSigner') set({ blocked: blockedNow() })
     offer = m
     const failed = readFailed()
-    const failedBefore = !!failed && failed.version === m.version && failed.build === m.build
+    const failedBefore = failed && failed.version === m.version && failed.build === m.build ? { version: failed.version, reason: failed.reason } : undefined
     log(`check: ${m.version} (${m.build}) available${failedBefore ? ' (failed before)' : ''}`)
     set({ status: 'available', available: { version: m.version, build: m.build, notes: m.notes, size: m.size, publishedAt: m.publishedAt }, error: undefined, failedBefore, checkedAt })
   } catch (e) {
     const error = asError(e, (e as any)?.version)
     log(`check failed: ${error.code} ${String((e as Error)?.message ?? e).slice(0, 1000)}`)
-    // A quiet check that fails keeps what was already known (a version on offer stays on offer).
-    if (!manual && before.status === 'available' && offer) set({ ...before, checkedAt })
+    // A quiet check that fails keeps what was already known: the version on offer, or the one that did not stay.
+    if (!manual && (before.failedBefore || (before.status === 'available' && offer))) set({ ...before, checkedAt })
     // Without a verified offer there is nothing to install: no stale card with a button that cannot work.
     else set({ status: 'error', error, checkedAt, ...(offer ? {} : { available: undefined, failedBefore: undefined }) })
     retryAt = isUpdateError(e) && e.code === 'rateLimited' ? (e.retryAt ?? Date.now() + RETRY_MS) : isUpdateError(e) && (e.code === 'offline' || e.code === 'http') ? Date.now() + RETRY_MS : undefined
@@ -391,8 +393,8 @@ export const updateNow = singleInstall(async (): Promise<UpdateState> => {
     log(`install failed: ${error.code} ${String((e as Error)?.message ?? e).slice(0, 1000)}`)
     if (error.code === 'unsigned') set({ blocked: 'unsigned' })
     // A bad download may be the network: it can be tried again. A bad signature or signer is not offered again on its own.
-    if (error.code === 'verify' || error.code === 'signer' || error.code === 'install') rememberFailed(m, error.code)
-    set({ status: 'error', error, progress: undefined, failedBefore: error.code === 'verify' || error.code === 'signer' || error.code === 'install' || state.failedBefore })
+    const failedBefore = error.code === 'verify' || error.code === 'signer' || error.code === 'install' ? rememberFailed(m, error.code) : state.failedBefore
+    set({ status: 'error', error, progress: undefined, failedBefore })
   }
   return state
 })
@@ -439,12 +441,6 @@ function startHelper(o: { target: string; staged: string; stageDir: string; back
 
 // ── After an update ────────────────────────────────────────────────────────────────────────────────────────
 
-const FAILED_TEXT: Record<string, (to: string, here: string) => string> = {
-  start: (to, here) => t('updater.laToNoLlegoAAbrirseSiguesCon', { to, here }),
-  hung: (to, here) => t('updater.laToSeQuedoSinArrancarYFaro', { to, here }),
-  rollback: (to, here) => t('updater.volvisteALaHereLaToNoSe', { here, to }),
-}
-
 /** The backup beside the app, when it is ours (hidden, «.Faro-previous.app») and still there as a folder, not a link. */
 const backupOf = (j: Journal | null): string | null => {
   if (!j?.backup || !basename(j.backup).startsWith('.') || !j.backup.endsWith('.app')) return null
@@ -456,7 +452,8 @@ const backupOf = (j: Journal | null): string | null => {
 function settle() {
   const here = current()
   const failed = readFailed()
-  if (failed && !isNewer(failed, here)) rmSync(failedFile(), { force: true })
+  if (failed && isNewer(failed, here)) state = { ...state, failedBefore: { version: failed.version, reason: failed.reason } }
+  else if (failed) rmSync(failedFile(), { force: true })
   const raw = readJson<unknown>(journalFile())
   const target = appBundleOf(process.execPath)
   const j = trustedJournal(raw, target)
@@ -504,12 +501,7 @@ function settle() {
   // (j.stageDir is this app's own staging folder: trustedJournal checked it.)
   // Or she replaced Faro.app by hand: the backup of the version before is then no use to anyone (retireUpdate).
   if (retireUpdate(j, { journal: journalFile(), backup: backupOf(j), here, helperWaiting: installHelperAlive(j) }).backupRemoved) log(`previous version ${j.from.version} removed: this copy was replaced by hand`)
-  const f = readFailed()
-  if (f && f.version === j.to.version) {
-    const text = (FAILED_TEXT[f.reason] ?? FAILED_TEXT.start!)(j.to.version, here.version)
-    state = { ...state, status: 'error', failedBefore: true, error: { code: 'start', message: text, version: j.to.version } }
-    log(`the ${j.to.version} did not stay (${f.reason}); back on ${here.version}`)
-  }
+  if (failed?.version === j.to.version) log(`the ${j.to.version} did not stay (${failed.reason}); back on ${here.version}`)
 }
 
 /** main.ts, once the server is up and the window has loaded: this version works. The previous one is kept a while. */

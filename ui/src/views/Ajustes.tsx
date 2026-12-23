@@ -249,8 +249,8 @@ function MacState() {
       ) : null}
       {update && u.line ? (
         <Line label={<span aria-live="polite">{u.line}</span>} detail={detail || undefined}>
-          {u.action === 'install' ? (
-            <Word onClick={() => updates!.install()}>{t('ajustes.actualizar')}</Word>
+          {u.action === 'install' || u.action === 'again' ? (
+            <Word onClick={() => updates!.install()}>{t(u.action === 'again' ? 'ajustes.probarOtraVez' : 'ajustes.actualizar')}</Word>
           ) : u.action === 'check' ? (
             <Word onClick={() => updates!.check()}>{update.status === 'error' ? t('ajustes.reintentar') : t('ajustes.buscar')}</Word>
           ) : null}

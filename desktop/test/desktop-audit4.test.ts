@@ -53,7 +53,7 @@ test('C032: npm’s nvm/fnm Node wins over a login shell, and old candidates are
 })
 
 test('C118: all update error codes have localized public text, with raw diagnostics kept out', () => {
-  const codes: UpdateErrorCode[] = ['private', 'offline', 'rateLimited', 'http', 'noKey', 'signature', 'manifest', 'downgrade', 'system', 'corrupt', 'verify', 'signer', 'unsigned', 'disk', 'readOnly', 'translocated', 'install', 'start', 'dev', 'unknown']
+  const codes: UpdateErrorCode[] = ['private', 'offline', 'rateLimited', 'http', 'noKey', 'signature', 'manifest', 'downgrade', 'system', 'corrupt', 'verify', 'signer', 'unsigned', 'disk', 'readOnly', 'translocated', 'install', 'dev', 'unknown']
   for (const code of codes) {
     setLanguage('en')
     const english = updateFailure(new UpdateError(code, 'FAKE_RAW_DIAGNOSTIC'), '0.2.0')

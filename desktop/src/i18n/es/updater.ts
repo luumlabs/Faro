@@ -16,7 +16,6 @@ export default {
   errorReadOnly: 'Faro no puede escribir en su carpeta de instalación.',
   errorTranslocated: 'Mueve Faro a Aplicaciones y ábrelo allí antes de actualizar.',
   errorInstall: 'No se pudo instalar la actualización. La app anterior sigue disponible.',
-  errorStart: 'La nueva versión no pudo arrancar. Abre los detalles de actualización para recuperarla.',
   errorDev: 'No se instalan actualizaciones al ejecutar el código fuente. Compila la app primero.',
   errorUnknown: 'No se pudo completar la actualización. Inténtalo de nuevo o revisa su registro local.',
 
@@ -28,7 +27,4 @@ export default {
   macosAbrioFaroDesdeUnaCopia: 'macOS abrió Faro desde una copia temporal: muévelo a Aplicaciones.',
   laVersionNuevaLaFirmaOtro: 'Hay una versión nueva, pero la firmó otro desarrollador: esta copia, compilada por ti, no puede instalarla. Actualiza el código (git pull) y vuelve a compilar.',
   noSePudoPrepararLa: 'No se pudo preparar la instalación: {message}',
-  laToNoLlegoAAbrirseSiguesCon: 'La {to} no llegó a abrirse; sigues con la {here}.',
-  laToSeQuedoSinArrancarYFaro: 'La {to} se quedó sin arrancar y Faro volvió a la {here}.',
-  volvisteALaHereLaToNoSe: 'Volviste a la {here}; la {to} no se volverá a instalar sola.',
 }

@@ -44,7 +44,6 @@ export type UpdateErrorCode =
   | 'readOnly'
   | 'translocated'
   | 'install'
-  | 'start' // installed, but it did not open; the previous version came back
   | 'dev'
   | 'unknown'
 

@@ -728,21 +728,31 @@ export interface UpdateState {
   blocked?: string
   checkedAt?: string
   updatedFrom?: string
-  failedBefore?: boolean
+  /** Una versión nueva que no se quedó en esta Mac, y por qué (`rollback`: quien usa Faro volvió a la de antes). */
+  failedBefore?: { version: string; reason: string }
   previous?: { version: string; build: number; until: string }
 }
 
-/** La línea de «Esta Mac» en la primera hoja de Ajustes: falta acceso, hay versión nueva, o el resumen habitual. */
+/** La línea de «Esta Mac» en la primera hoja de Ajustes: falta acceso, la versión nueva que espera, o el resumen habitual. */
 export function macEntryWords(macFails: boolean, update?: UpdateState | null): string {
   if (macFails) return t('ajustes.macFaltaAcceso')
-  if (update?.status === 'available' && update.available?.version) return t('ajustes.hayVersion', { version: update.available.version })
-  return t('ajustes.macQue')
+  const { line, action } = updateWords(update)
+  // Una versión que se dejó a propósito no se recuerda aquí: está en su página.
+  const left = update?.failedBefore?.reason === 'rollback'
+  return action === 'again' || (update?.status === 'available' && !left) ? line : t('ajustes.macQue')
+}
+
+/** Lo que fue de una versión que no se quedó. `again`: probar otra vez con ella; la que se dejó a propósito se ofrece sin más. */
+function didNotStay({ version, reason }: NonNullable<UpdateState['failedBefore']>, here: string): { line: string; action: 'install' | 'again' } {
+  if (reason === 'rollback') return { line: t('ajustes.versionDejada', { here, version }), action: 'install' }
+  return { line: t(reason === 'start' || reason === 'hung' ? 'ajustes.versionNoAbrio' : 'ajustes.versionNoInstalada', { here, version }), action: 'again' }
 }
 
 /** Las actualizaciones en una línea, y lo único que se puede hacer ahora (buscar, instalar o nada). */
-export function updateWords(s: UpdateState | null | undefined): { line: string; action?: 'check' | 'install' } {
+export function updateWords(s: UpdateState | null | undefined): { line: string; action?: 'check' | 'install' | 'again' } {
   const version = s?.current?.version ?? ''
   if (!s) return { line: '' }
+  if (s.failedBefore && !s.blocked && (s.status === 'available' || s.status === 'idle' || s.status === 'current')) return didNotStay(s.failedBefore, version)
   switch (s.status) {
     case 'checking':
       return { line: t('ajustes.buscandoVersion') }
@@ -764,7 +774,8 @@ export function updateWords(s: UpdateState | null | undefined): { line: string; 
 
 /** Lo que instalar ahora interrumpe (`goals`: a qué va cada trabajo en marcha), y que sigue solo al volver. */
 export function updateInterrupts(s: UpdateState | null | undefined, goals: string[]): string {
-  const closes = s?.status === 'available' ? !s.blocked : s?.status === 'downloading' || s?.status === 'verifying' || s?.status === 'restarting'
+  const { action } = updateWords(s)
+  const closes = action === 'install' || action === 'again' || s?.status === 'downloading' || s?.status === 'verifying' || s?.status === 'restarting'
   if (!closes || !goals.length) return ''
   const goal = goals.length === 1 ? clip(goals[0]!, 60) : ''
   return goal ? t('ajustes.alActualizarSigueCon', { goal }) : t('ajustes.alActualizarSigue')

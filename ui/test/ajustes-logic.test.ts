@@ -8,6 +8,7 @@ import {
   expiryWords,
   firstModel,
   isLive,
+  macEntryWords,
   modelChoices,
   modelLine,
   parseExpiry,
@@ -196,6 +197,20 @@ test('updates in one line, and the one thing that can be done now', () => {
   assert.equal(updateWords({ status: 'downloading', current }).line, 'Descargando la versión nueva…')
   assert.deepEqual(updateWords({ status: 'error', current, error: { message: 'Sin conexión.' } }), { line: 'Sin conexión.', action: 'check' })
   assert.deepEqual(updateWords(null), { line: '' })
+})
+
+test('a version that did not stay is said for what it was, and offered as something to try again; one that was left on purpose, plainly', () => {
+  const current = { version: '0.4.2', build: 12 }
+  const available = { version: '0.5.0' }
+  const didNotOpen = { line: 'La 0.5.0 no llegó a abrirse; sigues con la 0.4.2.', action: 'again' }
+  for (const reason of ['start', 'hung']) assert.deepEqual(updateWords({ status: 'available', current, available, failedBefore: { version: '0.5.0', reason } }), didNotOpen)
+  assert.deepEqual(updateWords({ status: 'idle', current, failedBefore: { version: '0.5.0', reason: 'start' } }), didNotOpen, 'the same before any check')
+  assert.equal(updateWords({ status: 'available', current, available, failedBefore: { version: '0.5.0', reason: 'signer' } }).line, 'La 0.5.0 no se pudo instalar; sigues con la 0.4.2.')
+  const left = { status: 'available' as const, current, available, failedBefore: { version: '0.5.0', reason: 'rollback' } }
+  assert.deepEqual(updateWords(left), { line: 'Volviste a la 0.4.2. La 0.5.0 sigue disponible.', action: 'install' })
+  assert.equal(macEntryWords(false, { ...left, failedBefore: { version: '0.5.0', reason: 'hung' } }), didNotOpen.line)
+  assert.equal(macEntryWords(false, left), 'Permisos, arranque y actualizaciones', 'what was left on purpose is not brought up on the first page')
+  assert.match(updateInterrupts({ ...left, status: 'idle' }, ['Prepara el informe']), /sigue solo con «Prepara el informe»/)
 })
 
 test('an update says what it interrupts and that it goes on by itself, only while something is under way', () => {

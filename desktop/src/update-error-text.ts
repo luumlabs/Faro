@@ -8,7 +8,7 @@ const words = {
   manifest: 'updater.errorManifest', downgrade: 'updater.errorDowngrade', system: 'updater.errorSystem',
   corrupt: 'updater.errorCorrupt', verify: 'updater.errorVerify', signer: 'updater.errorSigner',
   unsigned: 'updater.errorUnsigned', disk: 'updater.errorDisk', readOnly: 'updater.errorReadOnly',
-  translocated: 'updater.errorTranslocated', install: 'updater.errorInstall', start: 'updater.errorStart',
+  translocated: 'updater.errorTranslocated', install: 'updater.errorInstall',
   dev: 'updater.errorDev', unknown: 'updater.errorUnknown',
 } satisfies Record<UpdateErrorCode, Key>
 
