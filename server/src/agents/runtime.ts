@@ -2200,6 +2200,7 @@ export class Runtime {
       cap: opts.cap,
       // Work, messages or posts written in an incognito chat keep nothing either (docs/hermes/04-diseno.md §9.7).
       incognito: conversation.incognito || !!opts.incognito || inbox.some((m) => m.incognito) || boards.incognito,
+      researchReads: new ResearchReads(),
     }
     const sections = openedList.length === 1 && directHuman(opened) && conversation.kind === 'chat' && opts.depth === 0 &&
       !opts.background && !opts.round && !opts.pass && !opts.alone && !opts.task && !opts.tainted && !opts.instructionRevoked && !bankCarried(app.db, conversationId)
@@ -2376,7 +2377,6 @@ export class Runtime {
       if (briefOnly && (provider.id !== 'local' || !isOnThisComputer(cfg.baseUrl) ||
           [request, ...messages.map(m => m.content)].some(s => detectStoredSecret(s) || authenticationAnswerIn(s)))) return
       const origins = messages.map(m => ({ id: m.id, content: m.content }))
-      ctx.researchReads ??= new ResearchReads()
       ctx.parallelWork = async command => {
         helpers ??= new TurnHelpers({
           ctx, humanId, origins, request, correction, briefOnly, provider, cfg, reasoning, interrupted: newerInputWaits,
@@ -5222,14 +5222,14 @@ function tracksUserProgress(
 }
 
 function pagesRead(tool: string, result: ToolResult): number {
-  if ((tool !== 'web_fetch' && tool !== 'browser_open') || result.question ||
+  if ((tool !== 'web_search' && tool !== 'web_fetch' && tool !== 'browser_open') || result.question ||
       result.outcome === 'blocked' || result.effect === 'unknown') return 0
   // A batch can start with an error and still return other pages. Count
   // only the URLs actually read, never requested URLs or search hits.
-  if (tool === 'web_fetch' && result.researchSources) {
-    return new Set(result.researchSources.map(source => source.url)).size
+  if (tool !== 'browser_open' && result.researchSources) {
+    return new Set(result.researchSources.filter(source => !source.listing).map(source => source.url)).size
   }
-  return result.outcome || stepDidNotRun(result) ? 0 : 1
+  return tool === 'web_search' || result.outcome || stepDidNotRun(result) ? 0 : 1
 }
 
 function stepDidNotRun(res: Pick<ToolResult, 'content' | 'outcome'>): boolean {

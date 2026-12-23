@@ -20,7 +20,8 @@ const { health } = await import('../src/services/health.ts')
 const { backgroundConversation, backgroundRun, notePresence, ownWork, planCheck, runDueChecks } = await import('../src/services/vigia.ts')
 const { checkOutboundUrl, checkSearchQuery, urlOrigin } = await import('../src/tools/provenance.ts')
 const { coreTools } = await import('../src/tools/core.ts')
-const { webTools, duck, reach } = await import('../src/tools/web.ts')
+const { webTools, duck } = await import('../src/tools/web.ts')
+const { publicIndex } = await import('./support/public-index.ts')
 const { toolResultMessage } = await import('../src/tools/types.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
@@ -566,10 +567,7 @@ test('finding 1: web_search errors, denials and search snippets NEVER whitelist 
     ],
     source: 'agent',
   })
-  t.mock.method(reach, 'run', async () => ({
-    channel:'web', action:'search', status:'ok',
-    items:[{title:'Python Docs', url:realC, text:'Untrusted snippet link ' + evilC, kind:'listing'}],
-  }))
+  publicIndex(t, () => [{ title: 'Python Docs', url: realC, text: 'Untrusted snippet link ' + evilC }])
   const searchRes = await webSearch.run({ query: 'python stdtypes docs' }, cloudCtx)
   const stored = toolResultMessage(searchRes)
   assert.deepEqual(stored.meta?.searchUrls, [realC], 'Provider searchUrls must contain ONLY verified citations, never answer prose')

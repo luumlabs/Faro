@@ -220,7 +220,7 @@ purchase when scheduling it. [How your limits work](security-model.md)
 - **Sign-in codes on Mac.** With access to Mail or Messages, Faro can fill a matching sign-in code.
   When you see a one-time lookup offer, choose *Yes, find it* or reply *yes* with that card in view.
   This applies to the current request only. Faro leaves payment codes to you.
-- **Backup search.** If Exa reaches its limit in a live chat, Faro can continue searching the web with
+- **Backup search.** If Exa reaches its limit or does not answer, Faro can continue searching the web with
   Mwmbl and Reddit with DuckDuckGo. If only one index responds, its links remain available. YouTube
   searches continue through Agent Reach. [Search destinations and privacy settings](privacy.md).
 - **Handing over control.** When you take the browser or the Mac, or Faro hands it to you (a CAPTCHA, a code), a hold

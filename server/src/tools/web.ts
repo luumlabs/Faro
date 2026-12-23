@@ -3,16 +3,17 @@ import { PAGE_BATCH_LIMIT } from '../../../shared/helpers.ts'
 import type { Action } from '../gate/policy.ts'
 import { bool, defineTool, num, obj, str, ToolError, type ToolContext, type ToolResult } from './types.ts'
 import { currentSearchCommand, type SearchCommand } from './search-command.ts'
-import { duckSearch, searxngBaseUrl, searxngSearch } from './private-index.ts'
+import { searxngBaseUrl } from './private-index.ts'
 import type { ToolSpec } from '../providers/types.ts'
 import { runAgentReach, searchCoolingDown } from './agent-reach.ts'
-import { matchesSiteQuery } from './search-domains.ts'
+import { asksOf, onReddit, pageKey, research, researchText, worthKeeping, type Question } from './research.ts'
 import { backupSearch, redditBackup } from './search-backup.ts'
-import { isRedditUrl, rankCandidates, threadPlaces, type Candidate } from './search-rank.ts'
+import { askDuck, askInOrder, askOnline, askSearxng, type Ask } from './search-index.ts'
 import { ordinarySearchChat, webSearchScope } from './search-profile.ts'
 import { saveResearchCheckpoint } from '../services/research-checkpoints.ts'
 import { sha256, truncate } from '../util.ts'
 import { canFill, readPage, readThroughJina, type PageReading } from './page-reader.ts'
+import { dayOf } from './public-rows.ts'
 import { checkOutboundUrl, checkSearchQuery, rememberOpened, urlOrigin } from './provenance.ts'
 import { ResearchReads } from './research-reads.ts'
 import { roomEach, searchPassage } from './search-passage.ts'
@@ -26,6 +27,7 @@ type Channel = 'web' | 'youtube' | 'reddit'
 type Reading = Awaited<ReturnType<typeof runAgentReach>>
 interface SearchArgs {
   query: string
+  also?: string[]
   products?: boolean
   source?: Channel | 'web_only'
   limit?: number
@@ -39,32 +41,37 @@ function productChat(ctx: ToolContext) {
     (['web', 'plugins', 'visuals'] as const).every(g => ctx.agent.tools.includes(g) && !disabled.includes(g) && (!ctx.cap || ctx.cap.includes(g)))
 }
 
-/** A query that names its own site asks for that site. Leaving another one out says nothing about Reddit. */
-const namesSite = (query: string) => /(?:^|[\s(])(?:site:|-site:(?:\w+\.)?reddit\.com\b)/i.test(query)
-// Rows asked of an index, whatever the number shown: the same request, with more to choose from.
-const PAGE_ROWS = 25
-const THREAD_ROWS = 15
+/** The words of a search that may leave the base, or the reason why they may not. */
+function publicWords(raw: unknown, ctx: ToolContext): string {
+  const words = typeof raw === 'string' ? raw.trim() : ''
+  if (!words || words.length > 500) throw new ToolError(say('web.searchInput'))
+  checkSearchQuery(ctx, words)
+  if (detectStoredSecret(words)) throw new ToolError(say('web.privateTerms'))
+  return words
+}
 
 function searchArgs(args: SearchArgs, ctx: ToolContext) {
-  const query = typeof args.query === 'string' ? args.query.trim() : ''
-  if (!query || query.length > 500) throw new ToolError(say('web.searchInput'))
-  checkSearchQuery(ctx, query)
-  if (detectStoredSecret(query)) throw new ToolError(say('web.privateTerms'))
+  const query = publicWords(args.query, ctx)
+  const also: string[] = []
+  for (const raw of [args.also ?? []].flat()) {
+    // One that may not leave does not stop the others.
+    try {
+      const words = publicWords(raw, ctx)
+      if (also.length < 7 && ![query, ...also].some(known => known.toLowerCase() === words.toLowerCase())) also.push(words)
+    } catch { continue }
+  }
   const products = args.products === true && !args.commandSource &&
     (!args.source || args.source === 'web' || args.source === 'web_only') && productChat(ctx)
   let source = args.source ?? 'web'
   if (!['web', 'web_only', 'youtube', 'reddit'].includes(source)) throw new ToolError(say('web.searchInput'))
-  if (source === 'web' && /(?:^|[\s(])site:(?:\w+\.)?reddit\.com\b/i.test(query)) source = 'reddit'
-  const limit = typeof args.limit === 'number' && Number.isFinite(args.limit) ? Math.min(10, Math.max(1, Math.floor(args.limit))) : 5
-  const paired = !ctx.app.storeWeb && source === 'web' && !namesSite(query)
-  return { query, products, source: source === 'web_only' ? 'web' as const : source, limit, paired, excludeReddit: source === 'web_only' }
+  if (source === 'web' && onReddit(query)) source = 'reddit'
+  const limit = typeof args.limit === 'number' && Number.isFinite(args.limit) ? Math.min(10, Math.max(1, Math.floor(args.limit))) : undefined
+  return { query, also, products, source, limit }
 }
 
 const scopeOf = (ctx: ToolContext) => webSearchScope(ctx) === 'private' ? 'private' as const : 'agent-reach' as const
-const endpoint = (channel: Channel) => channel === 'youtube' ? 'YouTube' : channel === 'reddit' ? 'Reddit · Exa / Jina' : 'Exa / Jina'
 
-// A pause on Exa is not an outage of web search. Keep the tool available
-// for the independent indexes; YouTube still has its own provider and clock.
+// YouTube has its own provider and its own clock.
 export function availableSearchTools(tools: ToolSpec[]): ToolSpec[] {
   if (!searchCoolingDown('youtube')) return tools
   return tools.map(t => {
@@ -76,182 +83,119 @@ export function availableSearchTools(tools: ToolSpec[]): ToolSpec[] {
   })
 }
 
-type IndexResult = Omit<Reading, 'items'> & { items: (Reading['items'][number] & { also?: string[] })[]; detail?: string; searchUnavailable?: boolean }
-const listings = (rows: Candidate[], count = rows.length) => rows.slice(0, count).map(row => ({ ...row, kind: 'listing' as const }))
-/** The day an index or a page gives, when it is a date. */
-const dayOf = (published?: string) => /^\d{4}-\d\d-\d\d/.exec(published ?? '')?.[0]
-
-// A delayed or restored approval may only use the destinations originally
-// described. Store a digest rather than a private instance address.
-function backupPlan(ctx: ToolContext, source: Channel, paired: boolean, products: boolean) {
-  if (ctx.app.storeWeb || source === 'youtube' || !ordinarySearchChat(ctx) || scopeOf(ctx) !== 'agent-reach') return
-  const threads = paired || source === 'reddit'
-  const instance = threads ? redditBackup(ctx.app) : undefined
-  const shops = products && productChat(ctx)
-  const label = [source !== 'reddit' && 'Mwmbl', (shops || threads && !instance) && 'DuckDuckGo', instance && 'SearXNG'].filter(Boolean).join(' / ')
-  return { label, key: sha256(JSON.stringify([label, shops, instance?.url])), instance }
+/** Who stands in for the first index. A delayed or restored approval may only use what it described, kept as a digest and not as a private address. */
+function backupPlan(ctx: ToolContext, { source, also, query, products }: ReturnType<typeof searchArgs>) {
+  if (ctx.app.storeWeb || source === 'youtube' || scopeOf(ctx) !== 'agent-reach') return
+  const channels = new Set(asksOf({ query, also, source }).map(ask => ask.channel))
+  const instance = channels.has('reddit') ? redditBackup(ctx.app) : undefined
+  const label = [channels.has('web') && 'Mwmbl', (products || channels.has('reddit') && !instance) && 'DuckDuckGo', instance && 'SearXNG'].filter(Boolean).join(' / ')
+  return { label, key: sha256(JSON.stringify([label, products, instance?.url])), instance }
 }
 
-const reasonOf = (status: IndexResult['status']) => say(status === 'empty' ? 'web.reachEmpty' : status === 'blocked' ? 'web.reachBlocked' :
+const reasonOf = (status: Reading['status']) => say(status === 'empty' ? 'web.reachEmpty' : status === 'blocked' ? 'web.reachBlocked' :
   status === 'rate-limited' ? 'web.reachLimited' : status === 'timeout' ? 'web.reachTimeout' : 'web.reachUnavailable')
 
-function resultOf(result: IndexResult, hosted = true): ToolResult {
-  if (result.status !== 'ok' || !result.items.length) {
-    const status = result.status
-    return { content: result.detail || reasonOf(status), tainted: true, researchSources: [], ...(result.searchUnavailable ? { searchUnavailable: true } : {}), ...(status === 'empty' ? {} : { outcome: 'unverified' }) }
+async function searchVideos(query: string, limit: number, ctx: ToolContext): Promise<ToolResult> {
+  const { status, items } = await reach.run({ channel: 'youtube', action: 'search', query, limit }, { dataDir: ctx.app.options.dataDir, signal: ctx.signal })
+  if (status !== 'ok' || !items.length) return { content: reasonOf(status), tainted: true, researchSources: [], ...(status === 'empty' ? {} : { outcome: 'unverified' }) }
+  return {
+    content: items.map(item => ['# ' + item.title, item.url, ['Vídeo', item.author, dayOf(item.published)].filter(Boolean).join(' · '), item.text].filter(Boolean).join('\n')).join('\n\n'),
+    tainted: true, reachResult: true, progressObserved: 'search-sources',
+    searchUrls: items.map(item => item.url), researchSources: items.map(({ url, title }) => ({ url, title, listing: true })),
   }
-  const kind = { listing: 'Resultado del índice', page: 'Página', description: 'Descripción del vídeo', subtitle: 'Subtítulos' }
-  const content = hosted
-    ? result.items.map(item => ['# ' + item.title, item.url,
-      [kind[item.kind], item.author, dayOf(item.published), item.also?.length && 'también en ' + item.also.join(', ')].filter(Boolean).join(' · '), item.text].filter(Boolean).join('\n')).join('\n\n')
-    : result.items.map(item => '- ' + item.title + ' — ' + item.url + '\n  ' + [dayOf(item.published), item.text].filter(Boolean).join(' · ')).join('\n')
-  return { content, tainted: true, searchUrls: result.items.map(item => item.url),
-    researchSources: result.items.map(item => ({ url: item.url, title: item.title })),
-    ...(hosted ? { reachResult: true } : {}), progressObserved: result.action === 'search' ? 'search-sources' : 'read-page' }
 }
 
-/** A general search always says what it got from Reddit: without the line, the model cannot know that it is missing. */
-const withReddit = (result: ToolResult, redditNote: string): ToolResult =>
-  ({ ...result, content: result.content + '\n\n' + redditNote, redditNote })
-
-async function searchIndexes(args: ReturnType<typeof searchArgs>, ctx: ToolContext, index: 'agent-reach' | 'private' | 'searxng'): Promise<ToolResult> {
-  const { query, source, limit, paired, products } = args
-  // Use Mwmbl's documented API, never scrape a results page, fetch a transcript,
-  // or send a private query to a substitute provider. Keep only destination links.
-  if (ctx.app.storeWeb && index !== 'searxng') {
-    const withoutReddit = (result: ToolResult) => source === 'youtube' ? result : withReddit(result, say('web.redditNotAsked', { why: say('web.redditStore') }))
-    if (index !== 'agent-reach' || source !== 'web' || !ordinarySearchChat(ctx)) {
-      return withoutReddit({ content: say('web.linksOnly'), outcome: 'blocked', researchSources: [] })
-    }
-    const check = () => {
-      ctx.signal?.throwIfAborted()
-      if (!ctx.app.storeWeb || scopeOf(ctx) !== index || !ordinarySearchChat(ctx) ||
-          (ctx.action && ctx.action.searchBackup !== 'mwmbl-links')) throw new ToolError(say('web.scopeChanged'))
-      checkSearchQuery(ctx, query)
-    }
-    try {
-      check()
-      const result = await backupSearch('web', query, 100, check, ctx.signal)
-      check()
-      const items = result.items.filter(row => !directLinkOnly(row.url)).slice(0, limit)
-        .map(({ url }) => ({ url, title: new URL(url).hostname, text: '', kind: 'listing' as const }))
-      return withoutReddit(resultOf({ ...result, items, status: result.status === 'ok' && !items.length ? 'empty' : result.status }, false))
-    } catch {
-      ctx.signal?.throwIfAborted()
-      return withoutReddit({ content: say('web.reachUnavailable'), outcome: 'unverified', researchSources: [] })
-    }
-  }
-  const hosted = index === 'agent-reach'
-  // Only the attended public chat can use independent indexes. Recheck
-  // before each queued dispatch, and after it, in case the scope changed.
-  const plan = hosted ? backupPlan(ctx, source, paired, products) : undefined
-  const backupAllowed = () => !!plan && ctx.action?.searchBackup === plan.key && backupPlan(ctx, source, paired, products)?.key === plan.key
+/**
+ * A base paired with the App Store app finds links through Mwmbl's documented API and gives nothing but the links: it
+ * reads no results page and takes no private question to another provider.
+ */
+async function searchLinks({ query, source, limit = 5 }: ReturnType<typeof searchArgs>, ctx: ToolContext): Promise<ToolResult> {
+  const why = source === 'youtube' ? '' : '\n\n' + say('web.redditNotAsked', { why: say('web.redditStore') })
   const check = () => {
     ctx.signal?.throwIfAborted()
-    if (!backupAllowed()) throw new ToolError(say('web.scopeChanged'))
+    if (!ctx.app.storeWeb || scopeOf(ctx) === 'private' || (ctx.action && ctx.action.searchBackup !== 'mwmbl-links')) throw new ToolError(say('web.scopeChanged'))
     checkSearchQuery(ctx, query)
   }
-  const used = new Set<string>()
-  const report = (result: ToolResult) => used.size
-    ? { ...result, content: say('web.backup', { names: [...used].join(' · ') }) + '\n\n' + result.content }
-    : result
-  const search = async (channel: Channel, count: number): Promise<IndexResult> => {
-    const base = { channel, action: 'search' as const, items: [] }
-    try {
-      if (hosted) {
-        const primary = await reach.run({ channel, action: 'search', query, limit: count }, { dataDir: ctx.app.options.dataDir, signal: ctx.signal })
-        if (primary.status === 'ok' && /(?:^|[\s(])-?site:/i.test(query)) {
-          const items = primary.items.filter(item => matchesSiteQuery(item.url, query))
-          return { ...primary, items, status: items.length ? 'ok' : 'empty' }
-        }
-        if (primary.status !== 'rate-limited' || channel === 'youtube' || !backupAllowed()) return primary
-        check()
-        const other = await backupSearch(channel, query, count, check, ctx.signal, plan?.instance, products)
-        check()
-        if (other.backend && other.status === 'ok') used.add(other.backend)
-        return other
-      }
-      const domain = channel === 'reddit' ? 'site:reddit.com ' : channel === 'youtube' ? 'site:youtube.com ' : ''
-      const terms = domain && !query.toLowerCase().split(/\s+/).includes(domain.trim()) ? domain + query : query
-      let hits
-      if (index === 'private') {
-        const found = await duckSearch(terms, ctx.signal)
-        if (found.limited) return { ...base, status: 'rate-limited', detail: found.content, searchUnavailable: true }
-        hits = found.hits
-      } else {
-        if (!currentSearchCommand(ctx, 'searxng', query) || ctx.commandInstanceUrl !== searxngBaseUrl(ctx.app)) {
-          return { ...base, status: 'unavailable', detail: say('web.scopeChanged') }
-        }
-        hits = await searxngSearch(ctx.app, { query: terms, lang: language().lang, signal: ctx.signal })
-        if (!hits) return { ...base, status: 'unavailable' }
-      }
-      const items = hits.filter(h => (!ctx.app.storeWeb || !directLinkOnly(h.url)) &&
-        (!domain || matchesSiteQuery(h.url, domain)) && matchesSiteQuery(h.url, query)).slice(0, count).map(h => ({ url: h.url, title: h.title, text: h.snippet, kind: 'listing' as const }))
-      return { ...base, items, status: items.length ? 'ok' : 'empty' }
-    } catch (err) {
-      ctx.signal?.throwIfAborted()
-      return { ...base, status: 'unavailable', ...(index === 'searxng' && err instanceof Error ? { detail: err.message } : {}) }
-    }
+  if ((source !== 'web' && source !== 'web_only') || scopeOf(ctx) === 'private' || !ordinarySearchChat(ctx)) return { content: say('web.linksOnly') + why, outcome: 'blocked', researchSources: [] }
+  try {
+    check()
+    const { items } = await backupSearch({ channel: 'web', query }, { check, signal: ctx.signal })
+    check()
+    const urls = items.map(item => item.url).filter(url => !directLinkOnly(url)).slice(0, limit)
+    return { content: (urls.map(url => '- ' + new URL(url).hostname + ' — ' + url).join('\n') || say('web.reachEmpty')) + why, tainted: true, searchUrls: urls,
+      researchSources: urls.map(url => ({ url, title: new URL(url).hostname, listing: true })), ...(urls.length ? { progressObserved: 'search-sources' } : {}) }
+  } catch {
+    ctx.signal?.throwIfAborted()
+    return { content: say('web.reachUnavailable') + why, outcome: 'unverified', researchSources: [] }
   }
-  const rows = { web: PAGE_ROWS, reddit: THREAD_ROWS, youtube: limit }
-  if (!paired) {
-    const result = await search(source, rows[source])
-    const items = source === 'youtube' ? result.items : listings(rankCandidates([result.items], [query])[source === 'reddit' ? 'threads' : 'pages'], limit)
-    const found = resultOf({ ...result, items, status: result.status === 'ok' && !items.length ? 'empty' : result.status }, hosted)
-    if (source !== 'web') return report(found)
-    return report(withReddit(found, say('web.redditNotAsked', { why: say(args.excludeReddit ? 'web.redditWebOnly' : 'web.redditOtherSite') })))
+}
+
+/** The search itself (research.ts), with the indexes that this chat may ask and the rules of its person. */
+async function searchWeb(args: ReturnType<typeof searchArgs>, ctx: ToolContext, index: 'agent-reach' | 'private' | 'searxng'): Promise<ToolResult> {
+  const { query, also, limit, products } = args
+  const source = args.source as Question['source']
+  const hosted = index === 'agent-reach'
+  const plan = hosted ? backupPlan(ctx, args) : undefined
+  // Whoever is asking may turn to a private search, or the approval may be from before: look again before anything leaves.
+  const check = () => {
+    ctx.signal?.throwIfAborted()
+    if (index === 'searxng' ? !currentSearchCommand(ctx, 'searxng', query) || ctx.commandInstanceUrl !== searxngBaseUrl(ctx.app)
+      : ctx.app.storeWeb || scopeOf(ctx) !== index) throw new ToolError(say('web.scopeChanged'))
+    for (const words of [query, ...also]) checkSearchQuery(ctx, words)
   }
-  // DDG and SearXNG receive both terms at one endpoint. Respect its first refusal before issuing another request.
-  let web: IndexResult
-  let reddit: IndexResult
-  if (hosted) {
-    ;[web, reddit] = await Promise.all([search('web', rows.web), search('reddit', rows.reddit)])
-  } else {
-    web = await search('web', rows.web)
-    if (web.status !== 'ok' && web.status !== 'empty') {
-      return withReddit(resultOf(web, false), say('web.redditNotAsked', { why: say('web.redditStopped') }))
-    }
-    reddit = await search('reddit', rows.reddit)
+  const { signal } = ctx
+  const ask = (asks: Ask[]) => index === 'private' ? askInOrder(asks, { signal, check, ask: one => askDuck(one, check, signal) })
+    : index === 'searxng' ? askInOrder(asks, { signal, check, ask: one => askSearxng(ctx.app, one, signal) })
+    : askOnline(asks, { signal, check, standIn: plan && (!ctx.action || ctx.action.searchBackup === plan.key) ? async one => {
+      if (backupPlan(ctx, args)?.key !== plan.key) throw new ToolError(say('web.scopeChanged'))
+      return backupSearch(one, { check, signal, instance: plan.instance, products })
+    } : undefined })
+  const found = await research({ query, also, source, limit }, {
+    signal, check, ask, alone: !hosted, reads: ctx.researchReads ?? new ResearchReads(),
+    allow: url => ctx.app.policy.evaluate(ctx.agent.id, { tool: 'web_fetch', category: 'web', tier: 0, title: say('web.leerUrl', { url }), details: {}, domain: new URL(url).hostname }, true, [], ctx.task?.chain ?? []).effect === 'allow',
+  })
+  const sources = [...found.pages, ...found.threads]
+  keepForReader(ctx, found.pages.map(one => one.page))
+  return {
+    content: researchText(found), tainted: true, redditNote: found.redditNote,
+    searchUrls: sources.map(one => one.url), researchSources: sources.map(({ url, title, page }) => ({ url, title, ...(page ? {} : { listing: true as const }) })),
+    ...(hosted ? { reachResult: true } : {}), ...(found.turnedAway ? { searchUnavailable: true } : {}),
+    ...(sources.length ? { progressObserved: 'search-sources' } : found.incomplete ? { outcome: 'unverified' } : {}),
   }
-  ctx.signal?.throwIfAborted()
-  const limited = web.searchUnavailable || reddit.searchUnavailable
-  // An index may ignore site:. What is not Reddit in its answer about Reddit is not about anything asked.
-  const ranked = rankCandidates([reddit.items.filter(item => isRedditUrl(item.url)), web.items], [query])
-  const threads = ranked.threads.slice(0, threadPlaces(limit))
-  const items = [...listings(ranked.pages, limit), ...listings(threads)]
-  const failed = (result: IndexResult) => result.status !== 'ok' && result.status !== 'empty'
-  const redditNote = threads.length ? say('web.redditThreads', { n: threads.length })
-    : failed(reddit) ? say('web.redditSilent', { why: index === 'searxng' && reddit.detail || reasonOf(reddit.status) }) : say('web.redditNone')
-  const webNote = web.status === 'ok' ? '' : 'Web — ' + resultOf(web, hosted).content
-  if (!items.length) {
-    return withReddit({ content: webNote || say('web.reachEmpty'), tainted: true, researchSources: [],
-      ...(limited ? { searchUnavailable: true } : {}), ...(failed(web) || failed(reddit) ? { outcome: 'unverified' as const } : {}) }, redditNote)
-  }
-  const combined = resultOf({ ...web, status: 'ok', items }, hosted)
-  return report(withReddit({ ...combined, content: [combined.content, webNote].filter(Boolean).join('\n\n'),
-    ...(limited ? { searchUnavailable: true } : {}) }, redditNote))
+}
+
+/** A page that was read opens at once from the answer, unless its chat leaves no trace. */
+function keepForReader(ctx: ToolContext, pages: readonly (PageReading | undefined)[]) {
+  if (scopeOf(ctx) === 'private') return
+  for (const page of pages) if (page?.article && !page.partial) ctx.app.previews.keepRead(page.url, page.article, page.arrived)
 }
 
 const webSearch = defineTool<SearchArgs>({
   name: 'web_search', group: 'web',
-  description: 'Una búsqueda general incluye la web y Reddit. Usa sólo resultados pertinentes. Comprueba pasajes y comentarios con web_fetch antes de atribuirlos.',
+  description: 'Busca en la web y en Reddit, abre lo mejor y devuelve sus pasajes. Atribuye sólo lo leído.',
   parameters: obj({
     query: str('Tema público de búsqueda.'),
-    source: str('web: búsqueda general. Para una sola fuente: reddit, youtube, o web_only si se excluye Reddit.', { enum: ['web', 'youtube', 'reddit', 'web_only'] }),
-    limit: num('Número de páginas. Los hilos de Reddit van aparte.', { minimum: 1, maximum: 10 }),
+    also: { type: 'array', items: { type: 'string' }, maxItems: 7, description: 'Otras formas de buscarlo, también en otro idioma: cuantas más, más a fondo.' },
+    source: str('web_only excluye Reddit.', { enum: ['web', 'youtube', 'reddit', 'web_only'] }),
+    limit: num('Número de páginas.'),
   }, ['query']),
   describe(args, ctx): Action {
-    const { query, source, paired, products } = searchArgs(args, ctx)
+    const search = searchArgs(args, ctx)
+    const { query, source } = search
     if (args.commandSource && !currentSearchCommand(ctx, args.commandSource, query)) throw new ToolError(say('web.scopeChanged'))
     const scope = scopeOf(ctx)
+    // Whoever approves it sees everything that leaves.
+    const title = say('web.buscarEnLaWebQuery', { query: [query, ...search.also].join(' · ') })
     if (ctx.app.storeWeb && !args.commandSource) {
-      return { tool: 'web_search', category: 'web', tier: 0, title: say('web.buscarEnLaWebQuery', { query }),
+      return { tool: 'web_search', category: 'web', tier: 0, title,
         details: scope === 'private' ? {} : { Sitio: 'Mwmbl' }, searchScope: scope, searchBackup: 'mwmbl-links' }
     }
-    const primary = args.commandSource === 'searxng' ? searxngBaseUrl(ctx.app) : args.commandSource ? '' : scope === 'private' ? 'DuckDuckGo' : paired ? 'Web + Reddit · Exa / Jina' : endpoint(source)
-    const plan = args.commandSource ? undefined : backupPlan(ctx, source, paired, products)
+    const general = source === 'web' && asksOf({ query, also: search.also, source }).some(ask => ask.channel === 'reddit')
+    const primary = args.commandSource === 'searxng' ? searxngBaseUrl(ctx.app) : args.commandSource ? '' : scope === 'private' ? 'DuckDuckGo' :
+      source === 'youtube' ? 'YouTube' : (general ? 'Web + Reddit' : source === 'reddit' ? 'Reddit' : 'Web') + ' · Exa / Jina'
+    const plan = args.commandSource ? undefined : backupPlan(ctx, search)
     const target = plan ? primary + ' · ' + plan.label : primary
-    return { tool: 'web_search', category: 'web', tier: 0, title: say('web.buscarEnLaWebQuery', { query }),
+    return { tool: 'web_search', category: 'web', tier: 0, title,
       details: target ? { Sitio: target } : {}, searchScope: scope, ...(plan && { searchBackup: plan.key }) }
   },
   async run(args, ctx) {
@@ -262,17 +206,23 @@ const webSearch = defineTool<SearchArgs>({
       if (!currentSearchCommand(ctx, args.commandSource, query)) return { content: say('web.scopeChanged'), outcome: 'blocked', endTurn: true }
       if (args.commandSource !== 'searxng') return { content: say('web.retiredCommand'), endTurn: true }
       if (!ctx.commandInstanceUrl || ctx.commandInstanceUrl !== searxngBaseUrl(ctx.app)) return { content: say('web.scopeChanged'), outcome: 'blocked', endTurn: true }
-      return searchIndexes(search, ctx, 'searxng')
-    }
-    if (ctx.researchCall?.restoring || (ctx.action && ctx.action.searchScope !== scope)) return { content: say('web.scopeChanged'), outcome: 'blocked' }
+    } else if (ctx.researchCall?.restoring || (ctx.action && ctx.action.searchScope !== scope)) return { content: say('web.scopeChanged'), outcome: 'blocked' }
     // Forgetting or deleting the owning call revokes this in-flight result before it can reach the model.
     const owner = ctx.researchCall
-    if (owner && !ctx.incognito) {
+    if (owner && !ctx.incognito && !args.commandSource) {
       owner.checkpointOpened = saveResearchCheckpoint(ctx.app.db, ctx.conversationId, owner.messageSeq, owner.callId, {
         version: 1, requestKey: sha256(owner.callId), stage: 'discovery', resumed: false, hits: [], attempts: [], readings: [],
       }) || undefined
     }
-    const result = await searchIndexes(search, ctx, scope)
+    if (ctx.app.storeWeb && !args.commandSource) return searchLinks(search, ctx)
+    if (search.source === 'youtube' && scope !== 'private' && !args.commandSource) return searchVideos(query, search.limit ?? 5, ctx)
+    let result: ToolResult
+    try { result = await searchWeb(search, ctx, args.commandSource ? 'searxng' : scope) }
+    catch (error) {
+      ctx.signal?.throwIfAborted()
+      if (!(error instanceof ToolError)) throw error
+      return { content: error.message, outcome: 'blocked', researchSources: [] }
+    }
     if (!search.products || !result.searchUrls?.length || !productChat(ctx)) return result
     const { productResults } = await import('./visual-media.ts')
     return productResults(ctx, result)
@@ -358,7 +308,7 @@ function pageText(page: PageReading, words: string | undefined, room: number): s
 
 const webFetch = defineTool<WebFetchArgs>({
   name: 'web_fetch', group: 'web',
-  description: 'Lee una página, un hilo público o los subtítulos de un vídeo encontrado con web_search. Puedes enviar una lista de enlaces.',
+  description: 'Lee páginas, hilos públicos o los subtítulos de un vídeo.',
   parameters: obj({
     url: str('URL de la fuente.'),
     urls: { type: 'array', items: { type: 'string' }, maxItems: PAGE_BATCH_LIMIT, description: 'Enlaces que quieres leer.' },
@@ -393,11 +343,11 @@ const webFetch = defineTool<WebFetchArgs>({
         checkOutboundUrl(ctx, url, 'web_fetch')
         const channel = hosted ? publicReading(url, ctx, a.mode) : undefined
         if (!channel || channel === 'web') rememberOpened(ctx, url, !ctx.tainted || urlOrigin(ctx, url) === 'person')
-        return await reads.share(JSON.stringify([url, full]), ctx.signal, async signal => {
+        return await reads.share(pageKey(url, full), ctx.signal, async signal => {
           if (channel === 'youtube' || channel === 'reddit') return readChannel(url, channel, ctx, signal)
           const page = await readPage(url, { signal, full, allow: target => !ctx.app.storeWeb || !directLinkOnly(target) })
           return channel && canFill(page) ? await readThroughJina(url, { signal }) ?? page : page
-        }, page => !page.gap && !page.partial, full)
+        }, worthKeeping, full)
       } catch (error) {
         ctx.signal.throwIfAborted()
         return missed(String(error instanceof Error ? error.message : error).slice(0, 250))
@@ -415,6 +365,7 @@ const webFetch = defineTool<WebFetchArgs>({
     }))
     ctx.signal.throwIfAborted()
     const found = pages.filter(page => !page.gap)
+    keepForReader(ctx, found)
     const room = pages.length === 1 ? PAGE_ROOM : roomEach(pages.map(page => page.text.length), BATCH_ROOM)
     const words = a.find?.trim() || (pages.length > 1 ? reads.asked : undefined)
     const moved = pages.length === 1 && found[0] && found[0].url !== targets[0] ? { pageRedirect: { from: targets[0]!, to: found[0].url } } : {}

@@ -68,6 +68,20 @@ export function publicWeb(t: TestContext, answer: (asked: Asked) => Reply | unde
   return { asked, urls: () => asked.map(call => call.url), peak: () => peak }
 }
 
+/** The answer of the public index to one question, as it writes it. */
+export const exaReply = (rows: { url: string; title?: string; text?: string; published?: string }[]): Reply => ({
+  type: 'text/event-stream', body: 'event: message\ndata: ' + JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text',
+    text: rows.map(row => `Title: ${row.title ?? 'N/A'}\nURL: ${row.url}\nPublished: ${row.published ?? 'N/A'}\nAuthor: N/A\nHighlights:\n${row.text ?? ''}`).join('\n\n') || 'No search results found.' }] } }) + '\n\n',
+})
+
+/** The question that the index was asked, when a request is one. */
+export function exaAsk(call: Asked) {
+  if (call.host !== 'mcp.exa.ai') return
+  const { query, numResults } = JSON.parse(call.body).params.arguments as { query: string; numResults: number }
+  const thread = /^\(([\s\S]*)\) \(site:reddit\.com\/r\/\)$/.exec(query)
+  return { channel: thread ? 'reddit' as const : 'web' as const, query: thread?.[1] ?? query, rows: numResults }
+}
+
 /** An article of a page, long enough to be read as one. */
 export const articleHtml = (title: string, body = `${title} documents the operating conditions and observed materials. `.repeat(5)) =>
   `<html><head><title>${title}</title></head><body><article><h1>${title}</h1><p>${body}</p></article></body></html>`

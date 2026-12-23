@@ -6,7 +6,6 @@ import type { Provider, ProviderConfig, ReasoningLevel } from '../providers/type
 import type { Tool, ToolContext, ToolResult } from '../tools/types.ts'
 import type { Assignment, TeamCommand } from '../tools/parallel-work.ts'
 import { webSearchScope } from '../tools/search-profile.ts'
-import { ResearchReads } from '../tools/research-reads.ts'
 import { FETCH_CONCURRENCY, webTools } from '../tools/web.ts'
 import { threadPlaces } from '../tools/search-rank.ts'
 import { switchedOffNote } from '../tools/registry.ts'
@@ -288,7 +287,6 @@ export class TurnHelpers {
   bind(messageId: string) {
     if (this.owner || this.closed) return
     this.owner = messageId
-    this.options.ctx.researchReads ??= new ResearchReads()
     for (const job of this.jobs.values()) this.launch(job)
   }
 
@@ -375,7 +373,6 @@ export class TurnHelpers {
       if ((active || this.unsaved) && save) this.publish()
     } finally {
       this.closed = true
-      delete this.options.ctx.researchReads
       for (const wake of [...this.listeners]) wake()
     }
   }

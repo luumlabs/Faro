@@ -13,7 +13,7 @@ export default {
   linksOnly: 'Esta fuente o modo de búsqueda no admite lectura automática. Usa un enlace externo o texto que puedas compartir.',
   reachBlocked: 'El sitio restringió el acceso.',
   reachTimeout: 'La fuente tardó demasiado en responder.',
-  backup: 'Exa alcanzó su límite. Resultados de respaldo de {names}.',
+  backup: 'Exa no contestó. Resultados de {names}.',
   reachLimited: 'La fuente está limitando las solicitudes.',
   retiredCommand: 'Puedes pedirle a Faro directamente que busque en la web, YouTube o Reddit.',
   privateTerms: 'Faro no envía credenciales en una búsqueda.',

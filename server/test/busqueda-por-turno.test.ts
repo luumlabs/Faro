@@ -6,15 +6,17 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { publicIndex, silentIndex } from './support/public-index.ts'
 import { articleHtml, publicWeb } from './support/public-web.ts'
 import { waitFor } from './support/wait.ts'
 import { PROVIDERS } from '../src/providers/catalog.ts'
 import type { ChatRequest, ToolCall } from '../src/providers/types.ts'
 import { duck, reach, webTools } from '../src/tools/web.ts'
-import type { AgentReachRequest, AgentReachResult } from '../src/tools/agent-reach.ts'
 import { publicMessage } from '../src/agents/conversations.ts'
+import type { SourceStatus } from '../src/tools/public-rows.ts'
 import { checkSearchPause, searchRetryAt } from '../src/tools/search-budget.ts'
 import { searchCommand } from '../src/tools/search-command.ts'
+import type { Ask } from '../src/tools/search-index.ts'
 
 process.env.FARO_SECRETS = 'file'
 process.env.FARO_DISABLE_CLI_SEARCH = '1'
@@ -38,6 +40,12 @@ function chatWorld(t: TestContext, respond?: (req: ChatRequest, n: number) => To
   return { app, agent, chat, turn, sent, replies }
 }
 
+/** Neither the public index nor the reader of videos is asked for anything. */
+const unasked = (t: TestContext, why: string) => {
+  const asked = [publicIndex(t, () => []), t.mock.method(reach, 'run', async () => ({ status: 'empty', items: [] }) as never)]
+  t.after(() => assert.deepEqual(asked.map(({ mock }) => mock.callCount()), [0, 0], why))
+}
+
 for (const channel of ['web', 'youtube', 'reddit'] as const) {
   test('ordinary chat discovers and reads a chosen ' + channel + ' source', async t => {
     const url = {web:'https://www.w3.org/WAI/', youtube:'https://www.youtube.com/watch?v=20SHvU2PKsM',
@@ -46,17 +54,20 @@ for (const channel of ['web', 'youtube', 'reddit'] as const) {
     const read = {id:'open', name:'web_fetch', arguments:JSON.stringify({url})}
     const w = chatWorld(t, (_, n) => n === 1 ? [search] : n === 2 ? [read] : undefined)
     const web = publicWeb(t, () => ({ body: articleHtml('Accessibility') }))
+    const found = publicIndex(t, () => [{ url, title: 'Accessibility', text: 'Verified information.' }])
     const run = t.mock.method(reach, 'run', async (request: Parameters<typeof reach.run>[0]) => ({
       channel, action:request.action, status:'ok', items:[{url, title:'Accessibility', text:'Verified information.',
         kind:request.action === 'search' ? 'listing' : request.action === 'subtitle' ? 'subtitle' : 'page'}],
     }))
     await w.turn('¿Qué dice el W3C sobre accesibilidad?')
     const tools = w.app.conversations.messages(w.chat.id).filter(m => m.role === 'tool')
-    assert.deepEqual(run.mock.calls.map(c => [c.arguments[0]?.channel, c.arguments[0]?.action]), [
-      [channel, 'search'], channel === 'web' ? ['reddit', 'search'] : [channel, channel === 'youtube' ? 'subtitle' : 'read'],
-    ])
+    assert.deepEqual(found.mock.calls.map(c => c.arguments[0].channel), { web: ['web', 'reddit'], reddit: ['reddit'], youtube: [] }[channel])
+    assert.deepEqual(run.mock.calls.map(c => [c.arguments[0]?.channel, c.arguments[0]?.action]),
+      { web: [], reddit: [['reddit', 'read']], youtube: [['youtube', 'search'], ['youtube', 'subtitle']] }[channel])
+    // The search opened the page. Asking for it whole costs nothing more.
     assert.deepEqual(web.urls(), channel === 'web' ? [url] : [])
     assert.equal(!!run.mock.calls.at(-1)?.arguments[0]?.lang, channel === 'youtube')
+    assert.deepEqual(publicMessage(tools[0]!).researchSources, [{ url, title: 'Accessibility', ...(channel === 'web' ? {} : { listing: true }) }])
     assert.equal(tools.length, 2)
     assert.deepEqual(publicMessage(tools[1]!).researchSources, [{url,title:'Accessibility'}])
     assert.equal(w.app.conversations.messages(w.chat.id).at(-1)?.content, 'Listo.')
@@ -65,9 +76,8 @@ for (const channel of ['web', 'youtube', 'reddit'] as const) {
 
 test('a retired command cannot send terms to a replacement provider', async t => {
   const w = chatWorld(t)
-  const run = t.mock.method(reach, 'run', () => assert.fail('unexpected provider'))
+  unasked(t, 'unexpected provider')
   await w.turn('/investigar el archivo de mareas')
-  assert.equal(run.mock.callCount(), 0)
   assert.match(w.replies()[0]!.content, /directamente|directly/)
 })
 
@@ -165,7 +175,7 @@ test('a denied ordinary search and a search approved after tightening its scope 
   const w = chatWorld(t, (_req, n) => n === 1 || n === 3 ? [{id:'gate-' + n,name:'web_search',arguments:JSON.stringify({query:'Cobalt survey'})}] : undefined)
   const rule = (effect:'deny'|'ask') => w.app.policy.addRule({agentId:w.agent.id, category:'web', tool:'web_search', effect, conditions:{}, note:'QA', expiresAt:null})
   t.mock.method(globalThis, 'fetch', () => assert.fail('a disallowed query reached a remote host'))
-  const attempts = t.mock.method(reach, 'run', () => assert.fail('a denied or obsolete permission reached Agent Reach'))
+  const attempts = publicIndex(t, () => assert.fail('a denied or obsolete permission reached the index'))
   const deny = rule('deny')
   await w.turn('Find the public report.')
   assert.match(w.replies()[0]!.content, /Bloqueado|Blocked/i)
@@ -186,61 +196,84 @@ test('a denied ordinary search and a search approved after tightening its scope 
 
 test('approving an ordinary model search attaches the evidence to the original tool step', async t => {
   const w = chatWorld(t, (_req, n) => n === 1
-    ? [{id:'ordinary-lookup', name:'web_search', arguments:JSON.stringify({query:'Alto Glacier report', scale:'quick'})}]
+    ? [{id:'ordinary-lookup', name:'web_search', arguments:JSON.stringify({query:'Alto Glacier report', also:['glaciar Alto'], scale:'quick'})}]
     : undefined)
   w.app.db.setSetting('autonomy', 'ask')
   w.app.policy.addRule({agentId:w.agent.id, category:'web', tool:'web_search', effect:'ask', conditions:{}, note:'QA', expiresAt:null})
   const url = 'https://paper.example/alto-glacier'
   let requests = 0
-  t.mock.method(reach, 'run', async () => {
+  publicIndex(t, () => {
     requests++
-    return { channel:'web', action:'search', status:'ok', items:[{url, title:'Alto Glacier', kind:'listing', text:'three sampling sites'}] }
+    return [{ url, title: 'Alto Glacier', text: 'three sampling sites' }]
   })
   await w.turn('Where is the Alto Glacier report?')
   assert.equal(requests, 0)
   const previous = w.replies().at(-1)!
   const pending = w.app.approvals.list('pending')[0]!
-  assert(pending)
+  assert.match(pending.action.title, /Alto Glacier report · glaciar Alto/)
   w.app.approvals.decide(pending.id, 'approve', {by:'desktop', strong:false})
   const stored = await waitFor(() => {
     const m = w.app.conversations.message(previous.id)
     return m && publicMessage(m).researchSources?.some(s => s.url === url) ? m : undefined
   }, {ms:6000})
   assert.match(stored.content, /three sampling sites/)
-  assert.equal(requests, 2)
+  assert.equal(requests, 4)
 })
 
 const glacier = 'https://survey.example/alto-glacier'
 const thread = 'https://www.reddit.com/r/glaciers/comments/abc123/field_notes/'
-const listing = (url: string, title = 'Alto Glacier', text = 'Field notes.') => ({ url, title, text, kind: 'listing' as const })
+const listing = (url: string, title = 'Alto Glacier', text = 'Field notes.') => ({ url, title, text })
 const query = (args: Record<string, unknown>): ToolCall => ({ id: 'find', name: 'web_search', arguments: JSON.stringify({query:'Alto Glacier', ...args}) })
 
 test('one ordinary search starts both channels before either resolves and stores only the distinct, budgeted listings from the requested channels', async t => {
   const w = chatWorld(t, (_, n) => n === 1 ? [query({limit:3})] : undefined)
-  const started: AgentReachRequest[] = []
+  const started: Ask[] = []
   const allStarted = Promise.withResolvers<void>()
   const withheld = 'https://unrelated.example/brioche'
   const alias = thread.replace('www.', 'old.').replace('field_notes/', 'another_title/')
   const discarded = 'https://survey.example/discarded'
-  t.mock.method(reach, 'run', async (req: AgentReachRequest): Promise<AgentReachResult> => {
-    started.push(req)
+  publicIndex(t, async ask => {
+    started.push(ask)
     if (started.length === 2) allStarted.resolve()
     await allStarted.promise
-    const items = req.channel === 'web'
+    return ask.channel === 'web'
       ? [listing(alias), { ...listing(glacier), published: '2026-03-10T08:00:00.000Z' }, listing('https://survey.example/second'), listing('https://survey.example/third'), listing(discarded)]
       : [listing(withheld, 'Baking brioche', 'How to weigh flour.'), listing(thread, 'Alto Glacier', 'An unverified pointer: https://unsafe.example/unconfirmed')]
-    return { channel:req.channel, action:req.action, status:'ok', items }
   })
   await w.turn('¿Qué se sabe sobre Alto Glacier?')
-  assert.deepEqual(started.map(q => [q.channel, q.query, q.limit]), [['web', 'Alto Glacier', 25], ['reddit', 'Alto Glacier', 15]])
+  assert.deepEqual(started, [{ channel: 'web', query: 'Alto Glacier' }, { channel: 'reddit', query: 'Alto Glacier' }])
   const [receipt] = w.replies()
   assert.equal(w.replies().length, 1)
   const urls = [glacier, 'https://survey.example/second', 'https://survey.example/third', thread]
   assert.deepEqual(receipt!.meta?.searchUrls, urls)
-  assert.deepEqual(publicMessage(receipt!).researchSources?.map(s => s.url), urls)
-  assert.match(receipt!.content, /Resultado del índice · 2026-03-10\n/)
+  assert.deepEqual(publicMessage(receipt!).researchSources, urls.map(url => ({ url, title: 'Alto Glacier', listing: true })))
+  assert.match(receipt!.content, /\nSin leer: el sitio no respondió\. Texto del índice · survey\.example · 2026-03-10\n/)
   assert(!receipt!.content.includes(withheld) && !receipt!.content.includes(discarded))
   assert.match(receipt!.content, /Reddit: 1 hilo\./)
+})
+
+test('other ways of asking leave together, and one that may not leave does not stop the others', async t => {
+  const w = chatWorld(t, (_, n) => n === 1 ? [query({ also: ['alto glacier', 'glaciar Alto', 'password: demo-test-mySecret321', '', 7, 'ice survey'] })] : undefined)
+  const asked: string[] = []
+  publicIndex(t, ({ channel, query }) => {
+    if (channel === 'web') asked.push(query)
+    return []
+  })
+  await w.turn('¿Qué se sabe sobre Alto Glacier?')
+  assert.deepEqual(asked, ['Alto Glacier', 'glaciar Alto', 'ice survey'])
+})
+
+test('a rule about a site holds for the pages that a search opens by itself', async t => {
+  const w = chatWorld(t, (_, n) => n === 1 ? [query({})] : undefined)
+  w.app.policy.addRule({ agentId: w.agent.id, category: 'web', tool: 'web_fetch', effect: 'deny', conditions: { domain: 'survey.example' }, note: '', expiresAt: null })
+  publicIndex(t, ({ channel }) => channel === 'web' ? [listing(glacier), listing('https://notes.example/ice', 'Notes on the ice')] : [])
+  const web = publicWeb(t, () => ({ body: articleHtml('Notes on the ice', Array(4).fill('Three stations measured the ice every hour of the night. '.repeat(5)).join('</p><p>')) }))
+  await w.turn('¿Qué se sabe sobre Alto Glacier?')
+  assert.deepEqual(web.urls(), ['https://notes.example/ice'])
+  assert.deepEqual(publicMessage(w.replies()[0]!).researchSources, [{ url: 'https://notes.example/ice', title: 'Notes on the ice' }, { url: glacier, title: 'Alto Glacier', listing: true }])
+  // What was read opens from the answer without asking for it again.
+  assert.equal((await w.app.previews.article('https://notes.example/ice'))?.doc?.title, 'Notes on the ice')
+  assert.equal(web.urls().length, 1)
 })
 
 test('every search asks Reddit or says why it did not, whoever is asking', async t => {
@@ -251,10 +284,9 @@ test('every search asks Reddit or says why it did not, whoever is asking', async
   const human = w.app.conversations.lastDirectHumanId(w.chat.id)
   const asked: string[] = []
   let threads = [listing(thread)]
-  t.mock.method(reach, 'run', async (r: AgentReachRequest): Promise<AgentReachResult> => {
-    asked.push(r.channel)
-    const items = r.channel === 'web' ? [listing(glacier)] : threads
-    return { channel: r.channel, action: r.action, status: items.length ? 'ok' : 'empty', items }
+  publicIndex(t, ({ channel }) => {
+    asked.push(channel)
+    return channel === 'web' ? [listing(glacier)] : threads
   })
   const previous = { restsUntil: duck.restsUntil, gapMs: duck.gapMs }
   t.after(() => { Object.assign(duck, previous) })
@@ -298,13 +330,11 @@ test('every search asks Reddit or says why it did not, whoever is asking', async
 test('a failed channel contributes no links and leaves any evidence from the other channel available, even at limit one', async t => {
   const w = chatWorld(t, (_, n) => n % 2 ? [query({limit:1})] : undefined)
   let mode: 'blocked' | 'throw' | 'offsite' | 'both' = 'blocked'
-  t.mock.method(reach, 'run', async (req: AgentReachRequest): Promise<AgentReachResult> => {
-    const base = {channel:req.channel, action:req.action, items:[]}
-    if (req.channel === 'web' && mode === 'throw') throw Error('transport failed')
-    if (req.channel === 'web' && mode === 'both') return { ...base, status:'timeout' }
-    if (req.channel === 'reddit' && (mode === 'blocked' || mode === 'both')) return { ...base, status:'blocked' }
-    return { ...base, status:'ok', items:[req.channel === 'web' ? listing(glacier) :
-      mode === 'offsite' ? listing('https://baking.example/', 'Baking', 'A brioche recipe') : listing(thread)] }
+  publicIndex(t, ({ channel }) => {
+    if (channel === 'web' && mode === 'throw') throw Error('transport failed')
+    if (channel === 'web' && mode === 'both') return 'timeout'
+    if (channel === 'reddit' && (mode === 'blocked' || mode === 'both')) return 'blocked'
+    return [channel === 'web' ? listing(glacier) : mode === 'offsite' ? listing('https://baking.example/', 'Baking', 'A brioche recipe') : listing(thread)]
   })
   for (const sample of ['blocked', 'throw', 'offsite', 'both'] as const) {
     mode = sample
@@ -320,14 +350,13 @@ test('a failed channel contributes no links and leaves any evidence from the oth
 test('a scoped site operator or single-source request issues only one query', async t => {
   let args: Record<string, unknown> = {}
   const w = chatWorld(t, (_, n) => n % 2 ? [query(args)] : undefined)
-  const run = t.mock.method(reach, 'run', async (req: AgentReachRequest): Promise<AgentReachResult> => ({
-    channel:req.channel, action:req.action, status:'ok', items:[listing(thread), listing(glacier)],
-  }))
+  const asked: string[] = []
+  publicIndex(t, ({ query }) => { asked.push(query); return [listing(thread), listing(glacier)] })
+  t.mock.method(reach, 'run', async ({ channel, action, query }: Parameters<typeof reach.run>[0]) => { asked.push(query!); return { channel, action, status: 'empty' as const, items: [] } })
   for (args of [{source:'web_only'}, {query:'site:survey.example glacier'}, {query:'Glacier -site:reddit.com'}, {source:'reddit'}, {source:'youtube'}]) {
-    const before = run.mock.callCount()
+    asked.length = 0
     await w.turn('Busca este tema público en la fuente elegida.')
-    assert.equal(run.mock.callCount(), before + 1)
-    assert.equal(run.mock.calls.at(-1)!.arguments[0].query, args.query ?? 'Alto Glacier')
+    assert.deepEqual(asked, [args.query ?? 'Alto Glacier'])
     if (args.source === 'web_only' || args.query) assert.deepEqual(w.replies().at(-1)?.meta?.searchUrls, [glacier])
   }
 })
@@ -337,7 +366,7 @@ for (const privacy of ['private', 'incognito'] as const) {
     const w = chatWorld(t, (_, n) => n === 1 ? [query({})] : undefined)
     if (privacy === 'incognito') w.app.db.run('UPDATE conversations SET incognito=1 WHERE id=?', w.chat.id)
     else w.app.db.setSetting('web.privateSearchOnly', true)
-    t.mock.method(reach, 'run', () => assert.fail('private terms sent to a hosted provider'))
+    unasked(t, 'private terms sent to a hosted provider')
     const seen: string[] = []
     t.mock.method(globalThis, 'fetch', async (raw: string) => {
       const u = new URL(raw)
@@ -357,7 +386,7 @@ for (const privacy of ['private', 'incognito'] as const) {
 
 test('the configured SearXNG instance remains pinned between the two same-origin requests', async t => {
   const w = chatWorld(t)
-  t.mock.method(reach, 'run', () => assert.fail('SearXNG terms escaped the instance'))
+  unasked(t, 'SearXNG terms escaped the instance')
   const requests: string[] = []
   const service = createServer((req, res) => {
     const q = new URL(req.url!, 'http://localhost').searchParams.get('q')!
@@ -389,20 +418,17 @@ test('the public projection of a historical Reddit receipt exposes only index-co
 
 test('a discussion found in another language stays a listing the model can decide to read', async t => {
   const w = chatWorld(t, (_, n) => n === 1 ? [query({query:'cachalotes'})] : undefined)
-  t.mock.method(reach, 'run', async (req: AgentReachRequest): Promise<AgentReachResult> => ({
-    channel:req.channel, action:req.action, status:req.channel === 'web' ? 'empty' : 'ok',
-    items:req.channel === 'web' ? [] : [listing(thread, 'Sperm whales', 'A discussion of deep dives.')],
-  }))
+  publicIndex(t, ({ channel }) => channel === 'web' ? [] : [listing(thread, 'Sperm whales', 'A discussion of deep dives.')])
   await w.turn('¿Qué se sabe de los cachalotes?')
   const r = w.replies()[0]!
-  assert.deepEqual(publicMessage(r).researchSources, [{url:thread, title:'Sperm whales'}])
-  assert.match(r.content, /Resultado del índice/)
+  assert.deepEqual(publicMessage(r).researchSources, [{url:thread, title:'Sperm whales', listing: true}])
+  assert.match(r.content, /Sin leer\. Texto del índice/)
   assert.equal(publicMessage(r).sourceComments, undefined)
 })
 
 test('Exa quota keeps web and Reddit available in a live chat, with separate public indexes and no invented sources', async t => {
   const w = chatWorld(t, (_, n) => n === 1 ? [query({})] : undefined)
-  t.mock.method(reach, 'run', async (r: AgentReachRequest) => ({ channel:r.channel, action:r.action, status:'rate-limited', items:[] }))
+  silentIndex(t)
   const sent: string[] = []
   t.mock.method(globalThis, 'fetch', async (raw: string | URL, init?: RequestInit) => {
     const u = new URL(raw)
@@ -424,19 +450,33 @@ test('Exa quota keeps web and Reddit available in a live chat, with separate pub
   assert.doesNotMatch(receipt.content,/localhost|token=|duplicate/)
 })
 
-test('only a live public quota failure can reach another index and a scoped result stays on site', async t => {
-  let status = 'rate-limited'
-  const w = chatWorld(t, (_, n) => n % 2 ? [query({source:'web_only',query:'site:survey.example ice'})] : undefined)
+test('another index stands in whenever the first one does not answer, for scheduled work too, and a scoped result stays on site', async t => {
+  let status: SourceStatus = 'rate-limited'
+  const w = chatWorld(t)
   const sent: string[] = []
-  t.mock.method(reach, 'run', async (r: AgentReachRequest) => ({channel:r.channel, action:r.action, status, items:[]}))
+  silentIndex(t, () => status)
   t.mock.method(globalThis, 'fetch', async (url: URL) => {
     sent.push(new URL(url).hostname)
     return Response.json({results:[{url:'https://not-survey.example/ice',title:'wrong'},{url:glacier,title:'Alto'}]})
   })
-  await w.turn('Busca las notas en survey.example')
-  assert.deepEqual(w.replies()[0]?.meta?.searchUrls,[glacier])
-  for(status of ['empty','blocked','timeout','invalid','unavailable']) await w.turn('Busca otra vez las notas en survey.example')
-  assert.deepEqual(sent, ['api.mwmbl.org'])
+  const agent = w.app.agents.create({ template: 'researcher', role: 'specialist', provider: 'deepseek', model: 'fixture' })
+  const search = webTools.find(tool => tool.name === 'web_search')!
+  const run = async (over: object) => {
+    const ctx = { app: w.app, agent, conversationId: w.chat.id, runId: 'run', tainted: false, signal: new AbortController().signal, depth: 0, ...over } as any
+    const args = { source: 'web_only', query: 'site:survey.example ice' } as any
+    return search.run(args, { ...ctx, action: await search.describe(args, ctx) })
+  }
+  w.app.conversations.add(w.chat.id, { role: 'user', content: 'Busca las notas en survey.example', source: 'mac' })
+  const attended = { humanMessageId: w.app.conversations.lastDirectHumanId(w.chat.id) }
+  for (const [answer, over] of [['rate-limited', attended], ['timeout', { background: true }]] as const) {
+    status = answer
+    assert.deepEqual((await run(over)).searchUrls, [glacier], answer)
+  }
+  assert.deepEqual(sent, ['api.mwmbl.org', 'api.mwmbl.org'])
+  // Nothing found is an answer too.
+  status = 'empty'
+  assert.match((await run(attended)).content, /Sin resultados/)
+  assert.equal(sent.length, 2)
 })
 
 test('when Exa and the Reddit backup are limited together, keep web results and let the same turn search YouTube', async t => {
@@ -450,10 +490,8 @@ test('when Exa and the Reddit backup are limited together, keep web results and 
     if (n === 3) return [{ ...query({ source: 'youtube' }), id: 'video' }]
   })
   const sent: string[] = []
-  t.mock.method(reach, 'run', async (r: AgentReachRequest): Promise<AgentReachResult> => {
-    if (r.channel === 'youtube') return { channel: r.channel, action: r.action, status: 'ok', items: [listing(video)] }
-    return { channel: r.channel, action: r.action, status: 'rate-limited', items: [] }
-  })
+  silentIndex(t)
+  t.mock.method(reach, 'run', async ({ channel, action }: Parameters<typeof reach.run>[0]) => ({ channel, action, status: 'ok' as const, items: [{ ...listing(video), kind: 'listing' as const }] }))
   t.mock.method(globalThis, 'fetch', async (raw: string | URL) => {
     const host = new URL(raw).hostname
     sent.push(host)
@@ -467,22 +505,22 @@ test('when Exa and the Reddit backup are limited together, keep web results and 
   assert.match(replies[0]!.content, /Mwmbl/)
   assert.match(replies[0]!.content, /Reddit no respondió\. .*limit/i)
   assert.deepEqual(replies[0]!.meta?.searchUrls, [glacier])
-  assert.deepEqual(publicMessage(replies[0]!).researchSources, [{ url: glacier, title: 'Alto' }])
+  assert.deepEqual(publicMessage(replies[0]!).researchSources, [{ url: glacier, title: 'Alto', listing: true }])
   assert.equal(replies[1]!.meta?.outcome, 'unverified')
   assert.deepEqual(replies[2]!.meta?.searchUrls, [video])
 })
 
 test('a late quota error cannot widen the search after the person switched to private search', async t => {
   const w = chatWorld(t, (_, n) => n === 1 ? [query({source:'web_only'})] : undefined)
-  t.mock.method(reach, 'run', async (r: AgentReachRequest) => {
+  silentIndex(t, () => {
     w.app.db.setSetting('web.privateSearchOnly',true)
-    return {channel:r.channel,action:r.action,status:'rate-limited',items:[]}
+    return 'rate-limited'
   })
   let sent = false
   t.mock.method(globalThis, 'fetch', async () => { sent=true; throw Error('unexpected network request') })
   await w.turn('Busca Alto Glacier')
   assert.equal(sent,false)
-  assert.equal(w.replies()[0]?.meta?.outcome,'unverified')
+  assert.match(w.replies()[0]!.content, /ámbito de búsqueda/)
 })
 
 test('concurrent helpers respect the same backup Retry-After, without hiding a working sibling', async t => {
@@ -492,7 +530,7 @@ test('concurrent helpers respect the same backup Retry-After, without hiding a w
     calls++
     return new Response(null,{status:429,headers:{'Retry-After':'180'}})
   })
-  const attempts = await Promise.allSettled(['ice','rock','river'].map(q=>backupSearch('web',q,5,()=>{})))
+  const attempts = await Promise.allSettled(['ice','rock','river'].map(q=>backupSearch({ channel: 'web', query: q }, { check() {} })))
   assert.deepEqual(attempts.map(r=>r.status),['rejected','rejected','rejected'])
   assert.equal(calls,1)
 })
@@ -514,9 +552,9 @@ test('a base can choose its own Reddit backup. Only discussion URLs from that in
   const url='http://127.0.0.1:'+(service.address() as AddressInfo).port
   w.app.db.setSetting('web.searxngUrl',url)
   let changed=false
-  t.mock.method(reach,'run',async (req:AgentReachRequest)=>{
+  silentIndex(t, () => {
     if(changed) w.app.db.setSetting('web.searxngUrl',url+'/other')
-    return {channel:req.channel,action:req.action,status:'rate-limited',items:[]}
+    return 'rate-limited'
   })
   await w.turn('Busca Alto Glacier en Reddit.')
   assert.deepEqual(w.replies()[0]!.meta?.searchUrls,[thread])
@@ -540,7 +578,8 @@ test('Store pairing limits the entire shared base to approved discovery, without
   auth.revoke(first.id)
   assert.equal(w.app.storeWeb, true)
   const sent: string[] = []
-  const remote = t.mock.method(reach, 'run', async () => { throw Error('Unexpected hosted request') })
+  unasked(t, 'Unexpected hosted request')
+  const web = publicWeb(t, () => undefined)
   t.mock.method(globalThis, 'fetch', async (url: URL, init?: RequestInit) => {
     sent.push(new URL(url).hostname)
     assert.equal(init?.redirect, 'error')
@@ -557,7 +596,7 @@ test('Store pairing limits the entire shared base to approved discovery, without
   const [rows, why] = receipt.content.split('\n\n')
   assert.doesNotMatch(rows!, /Original body|Unlicensed|Reddit|External discussion|Subtitles|youtu\.be/i)
   assert.match(why!, /Reddit no se consultó\. .*App Store/)
-  assert.equal(remote.mock.callCount(), 0)
+  assert.deepEqual(web.urls(), [])
   auth.revoke(second.id)
   assert.equal(w.app.storeWeb, false)
 })
@@ -569,7 +608,7 @@ test('Store restrictions apply to redirects, previews, full reads and private se
   const auth = new Auth(w.app.db, { admin: 'a'.repeat(32), strong: 's'.repeat(32), bridge: 'b'.repeat(32) })
   auth.completePairing({ ...auth.startPairing(), name: 'iPad', platform: 'ios-store' }, 'test')
   const fetch = t.mock.method(globalThis, 'fetch', async () => { throw Error('Unexpected request') })
-  const remote = t.mock.method(reach, 'run', async () => { throw Error('Unexpected request') })
+  unasked(t, 'Unexpected request')
   for (const url of ['https://WWW.Reddit.COM./', 'https://www.youtube.com/watch?v=20SHvU2PKsM',
     'https://r.jina.ai/https://example.org/', 'https://developer.apple.com/', 'https://user@redd.it/123']) {
     assert.equal(directLinkOnly(url), true)
@@ -584,7 +623,6 @@ test('Store restrictions apply to redirects, previews, full reads and private se
   w.app.db.setSetting('web.privateSearchOnly', true)
   assert.equal((await search.run({query:'Test'}, ctx)).outcome, 'blocked')
   assert.equal(fetch.mock.callCount(), 0)
-  assert.equal(remote.mock.callCount(), 0)
 })
 
 test('private search enforces both requested and excluded domains when the index ignores site operators', async t => {

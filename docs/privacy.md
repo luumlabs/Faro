@@ -24,17 +24,17 @@
     your balance with OpenRouter (`/key` and, if needed, `/credits`) or DeepSeek (`/user/balance`).
     The request contains no messages or memories. The base caches the result for about 90 seconds unless
     the client requests a refresh. Opening the Faro chat does not trigger this lookup.
-  - In ordinary chats, Faro can search the public web, Reddit or YouTube through Agent Reach on your base. Web and Reddit searches send the search terms to Exa. YouTube searches send them to YouTube. This also applies when you ask a local model to search in a regular chat.
-    If Exa rate limits a search in a live chat, the base may send the public web search terms to Mwmbl
-    and Reddit search terms to DuckDuckGo. This includes helpers working on that chat. Backup search stays
-    off in incognito, in *Use DuckDuckGo only* mode and in unattended tasks.
+  - In ordinary chats, Faro can search the public web, Reddit or YouTube. Web and Reddit searches send the search terms to Exa, including the other ways of asking the same thing that the model adds. YouTube searches send them to YouTube. This also applies when you ask a local model to search in a regular chat.
+    If Exa reaches its limit or does not answer, the base may send those public terms to Mwmbl, for the web, and to
+    DuckDuckGo, for Reddit. This is the same in a chat, in delegated work and in scheduled work. Backup search stays
+    off in incognito and in *Use DuckDuckGo only* mode.
     To use your own instance for Reddit backup instead of DuckDuckGo, set `FARO_REDDIT_BACKUP=searxng`
     and `SEARXNG_URL` on the base and enable JSON responses on that instance. Configuring an address for
     the `/searxng` command alone does not enable backup search.
-    To read a web page or Reddit thread found by this search, the base checks the URL with the publisher and can send it to Jina Reader. Links you paste that were not found by this search open directly with the publisher. YouTube receives the video identifier when Faro asks for its description or publicly available subtitles.
+    A search opens the best pages it finds by itself and requests them directly from their publishers. If a page needs a browser to draw itself, or does not answer, the base can send its address to Jina Reader. If the publisher refuses it, Faro does not ask for it elsewhere. Links you paste that were not found by this search open only with the publisher. The base keeps the articles it read for a week so they open from the answer, except in incognito. YouTube receives the video identifier when Faro asks for its description or publicly available subtitles.
     These readers use a temporary workspace on the base and operate without your browser sessions or accounts. A description comes from the video publisher. Subtitles, when available, provide evidence of what was said.
     To show a source's own icon under an answer, the base asks that publisher's site for it when the source comes into view. Six common publishers' icons ship with Faro and need no request. Faro makes no icon request in incognito or with *Use DuckDuckGo only*.
-    In incognito, search terms go only to DuckDuckGo. Choose *Use DuckDuckGo only* in Settings for the same behavior in ordinary chats. Opening a result still sends the page request to its publisher. If you configure SearXNG, `/searxng terms` sends that search to your instance.
+    In incognito, search terms go only to DuckDuckGo. Choose *Use DuckDuckGo only* in Settings for the same behavior in ordinary chats. The publishers of the pages Faro opens receive the page request, not your terms. If you configure SearXNG, `/searxng terms` sends that search to your instance.
   - your memories (to index them) and memory searches, through Venice or OpenAI **only when that is the provider of
     Faro's own model** (never through another provider you did not choose for Faro, never for incognito chats, and never
     when you use a model on your Mac or turn on *Search by meaning on this Mac*);

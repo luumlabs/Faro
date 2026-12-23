@@ -1,12 +1,11 @@
 import { setTimeout as wait } from 'node:timers/promises'
 import { untilAborted } from '../util.ts'
-import { matchesSiteQuery } from './search-domains.ts'
 import { readTextBounded } from '../providers/http.ts'
-import { backupListings, type AgentReachResult } from './agent-reach.ts'
 import type { App } from '../app.ts'
-import { language } from '../i18n/index.ts'
-import { duckSearch, searxngBaseUrl, searxngSearch } from './private-index.ts'
+import { FARO_AGENT } from './page-reader.ts'
+import { searxngBaseUrl } from './private-index.ts'
 import { checkSearchPause, rememberSearchPause } from './search-budget.ts'
+import { answerOf, askDuck, askSearxng, type Ask, type Found } from './search-index.ts'
 
 const origin = 'https://api.mwmbl.org'
 // Mwmbl's anonymous API admits one request per second, shared by every chat
@@ -16,19 +15,19 @@ let nextStart = 0
 
 async function webRows(query: string, check: () => void, signal?: AbortSignal) {
   signal?.throwIfAborted()
-  const deadline = AbortSignal.any([AbortSignal.timeout(10_000), ...(signal ? [signal] : [])])
   const job = queue.then(async () => {
-    deadline.throwIfAborted()
+    signal?.throwIfAborted()
     checkSearchPause(origin)
     const delay = nextStart - Date.now()
-    if (delay > 0) await wait(delay, undefined, { signal: deadline })
+    if (delay > 0) await wait(delay, undefined, { signal })
     check()
-    deadline.throwIfAborted()
     nextStart = Date.now() + 1050
+    // Its time starts with its turn: waiting in the queue is not the index being slow.
+    const deadline = AbortSignal.any([AbortSignal.timeout(10_000), ...(signal ? [signal] : [])])
     const url = new URL('/api/v2/search/', origin)
     url.searchParams.set('q', query)
     const res = await fetch(url, {
-      redirect: 'error', signal: deadline, headers: { accept: 'application/json', 'user-agent': 'Faro/1.0 (+https://github.com/luumlabs/faro)' },
+      redirect: 'error', signal: deadline, headers: { accept: 'application/json', 'user-agent': FARO_AGENT },
     })
     rememberSearchPause(origin, res)
     if (!res.ok) {
@@ -44,7 +43,7 @@ async function webRows(query: string, check: () => void, signal?: AbortSignal) {
   })
   queue = job.then(() => undefined, () => undefined)
   // Keep the slot until the preceding job finishes, but release the cancelled caller now.
-  return untilAborted(job, deadline)
+  return signal ? untilAborted(job, signal) : job
 }
 
 // An existing /searxng command is always private to that command. Only
@@ -53,38 +52,24 @@ export function redditBackup(app: App) {
   return process.env.FARO_REDDIT_BACKUP === 'searxng' ? { app, url: searxngBaseUrl(app) } : undefined
 }
 
-export async function backupSearch(channel: 'web' | 'reddit', query: string, count: number, check: () => void,
-  signal?: AbortSignal, instance?: ReturnType<typeof redditBackup>, products = false): Promise<AgentReachResult> {
-  const base = { channel, action: 'search' as const, backend: channel === 'web' ? 'Mwmbl' : instance ? 'SearXNG' : 'DuckDuckGo' }
-  let rows: unknown[]
-  if (channel === 'web') {
+/** Answers in place of the first index: Mwmbl for pages and, for threads, DuckDuckGo or the chosen SearXNG. */
+export async function backupSearch(ask: Ask, { check, signal, instance, products = false }: {
+  check: () => void
+  signal?: AbortSignal
+  instance?: ReturnType<typeof redditBackup>
+  products?: boolean
+}): Promise<Found> {
+  if (ask.channel === 'web') {
     try {
-      rows = await webRows(query, check, signal)
-    } catch (e) {
-      if (!products || signal?.aborted) throw e
-      rows = []
+      const found = answerOf(ask, await webRows(ask.query, check, signal), 'Mwmbl')
+      if (!products || found.status === 'ok') return found
+    } catch (error) {
+      if (!products || signal?.aborted) throw error
     }
-    if (products && !backupListings(rows, channel, 100).items.some(item => matchesSiteQuery(item.url, query))) {
-      check()
-      const found = await duckSearch(query, signal, check)
-      base.backend = 'DuckDuckGo'
-      if (found.limited) return { ...base, items: [], status: 'rate-limited' }
-      rows = found.hits.map(h => ({ ...h, text: h.snippet }))
-    }
-  } else {
-    const terms = /(?:^|\s)site:reddit\.com(?:\s|$)/i.test(query) ? query : 'site:reddit.com ' + query
-    if (instance) {
-      if (!instance.url || instance.url !== searxngBaseUrl(instance.app)) return { ...base, items: [], status: 'unavailable' }
-      const hits = await searxngSearch(instance.app, { query: terms, lang: language().lang, signal })
-      if (!hits) return { ...base, items: [], status: 'unavailable' }
-      rows = hits.map(h => ({ ...h, text: h.snippet }))
-    } else {
-      const found = await duckSearch(terms, signal, check)
-      if (found.limited) return { ...base, items: [], status: 'rate-limited' }
-      rows = found.hits.map(h => ({ ...h, text: h.snippet }))
-    }
+    check()
+  } else if (instance) {
+    if (!instance.url || instance.url !== searxngBaseUrl(instance.app)) return { ...ask, status: 'unavailable', items: [] }
+    return askSearxng(instance.app, ask, signal, 'SearXNG')
   }
-  const hits = backupListings(rows, channel, 100)
-  const items = hits.items.filter(item => matchesSiteQuery(item.url, query)).slice(0, count)
-  return { ...base, items, status: items.length || hits.status !== 'ok' ? hits.status : 'empty' }
+  return askDuck(ask, check, signal, 'DuckDuckGo')
 }

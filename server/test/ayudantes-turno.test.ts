@@ -7,6 +7,7 @@ import type { ToolResult } from '../src/tools/types.ts'
 import { publicMessage } from '../src/agents/conversations.ts'
 import { ResearchReads } from '../src/tools/research-reads.ts'
 import { reach, webTools } from '../src/tools/web.ts'
+import { publicIndex, silentIndex } from './support/public-index.ts'
 import { cleanupVisualApps, visualApp } from './support/visual-app.ts'
 
 afterEach(cleanupVisualApps)
@@ -238,13 +239,14 @@ test('the actual search and reading tools deliver evidence to the main chat thro
     } else yield done('')
   })
   const main = app.conversations.current(agent.id)
+  const found = publicIndex(t, () => [{ title: 'Viaje a Valencia', url, text: 'Índice' }])
   const run = t.mock.method(reach, 'run', async (request: Parameters<typeof reach.run>[0]) => ({
     action: request.action, channel: request.channel, status: 'ok',
-    items: [{ title: 'Viaje a Valencia', url, kind: request.action === 'search' ? 'listing' : 'subtitle',
-      text: request.action === 'search' ? 'Índice' : 'Estudio de movilidad' }],
+    items: [{ title: 'Viaje a Valencia', url, kind: 'subtitle', text: 'Estudio de movilidad' }],
   }))
   const result = await app.runtime.turn(main.id, { ...input, source: 'iphone' }, { depth: 0 })
-  assert.deepEqual(run.mock.calls.map(c => c.arguments[0].channel + '/' + c.arguments[0].action), ['web/search', 'reddit/search', 'youtube/subtitle'])
+  assert.deepEqual(found.mock.calls.map(c => c.arguments[0].channel), ['web', 'reddit'])
+  assert.deepEqual(run.mock.calls.map(c => c.arguments[0].channel + '/' + c.arguments[0].action), ['youtube/subtitle'])
   assert.equal(result, 'Revisado.')
   const receipt = app.conversations.messages(main.id).find(m => m.toolCallId === 'start')!
   assert.match(receipt.content, /Reddit: ningún hilo sobre esto\./, 'the supervisor knows what the helper has from Reddit')
@@ -716,11 +718,10 @@ test('two live helpers keep reading after Exa returns 429 and only the pages rea
     })
     else yield done('Revisado.')
   })
+  silentIndex(t)
   t.mock.method(reach, 'run', async (r: Parameters<typeof reach.run>[0]) => {
-    const base = { action: r.action, channel: r.channel }
-    if (r.action === 'search') return { ...base, status: 'rate-limited', items: [] }
     read.push(r.url!)
-    return { ...base, status: 'ok', items: [{ title: 'Valencia', url: r.url!, kind: 'subtitle', text: 'Estudio de movilidad' }] }
+    return { action: r.action, channel: r.channel, status: 'ok', items: [{ title: 'Valencia', url: r.url!, kind: 'subtitle', text: 'Estudio de movilidad' }] }
   })
   t.mock.method(globalThis, 'fetch', async (raw: URL) => {
     const u = new URL(raw)
@@ -754,10 +755,14 @@ test('the same question reaches independent indexes and only exact listings go t
     })
     else yield done('Resumen.')
   })
+  publicIndex(t, async ({ channel }) => {
+    calls.push(channel + '/search')
+    await Promise.race([videoStarted.promise, delay(500)])
+    return [{ url: forum, title: 'Valencia', text: 'Solo índice' }]
+  })
   t.mock.method(reach, 'run', async (r: Parameters<typeof reach.run>[0]) => {
     calls.push(r.channel + '/' + r.action)
-    if (r.action === 'search' && r.channel === 'reddit') await Promise.race([videoStarted.promise, delay(500)])
-    if (r.action === 'search' && r.channel === 'youtube') videoStarted.resolve()
+    if (r.action === 'search') videoStarted.resolve()
     const url = r.channel === 'youtube' ? video : forum
     return { channel: r.channel, action: r.action, status: 'ok',
       items: [{ url, title: 'Valencia', text: r.action === 'search' ? 'Solo índice' : 'Horario confirmado',
@@ -767,8 +772,7 @@ test('the same question reaches independent indexes and only exact listings go t
   await app.runtime.turn(main.id, input, { depth: 0 })
   assert.deepEqual(calls.slice(0, 2).sort(), ['reddit/search', 'youtube/search'])
   assert.deepEqual(calls.slice(2).sort(), ['reddit/read', 'youtube/subtitle'])
-  assert.equal(passages.length, 2)
-  assert(passages.every(text => text.includes('Horario confirmado')))
+  assert.equal(passages.filter(text => text.includes('Horario confirmado')).length, 2)
   const receipt = publicMessage(app.conversations.messages(main.id).find(m => m.toolCallId === 'start')!)
   assert.deepEqual(receipt.helpers?.map(h => h.channel), ['reddit', 'youtube'])
   assert.deepEqual(receipt.researchSources?.map(s => s.url), [forum, video])

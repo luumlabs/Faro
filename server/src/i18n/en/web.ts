@@ -13,7 +13,7 @@ export default {
   linksOnly: 'Automatic reading is unavailable for this source or search mode. Use an external link or text you can share.',
   reachBlocked: 'The site restricted access.',
   reachTimeout: 'The source took too long to respond.',
-  backup: 'Exa reached its limit. Backup results from {names}.',
+  backup: 'Exa did not answer. Results from {names}.',
   reachLimited: 'The source is limiting requests.',
   retiredCommand: 'Ask Faro directly to search the web, YouTube or Reddit.',
   privateTerms: 'Faro does not send credentials in a search.',

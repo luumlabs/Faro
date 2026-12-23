@@ -1,17 +1,15 @@
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
-import { isIP } from 'node:net'
 import { dirname, join } from 'node:path'
 import { detectStoredSecret } from '../memory/memory.ts'
 import { resolveAgentReachExecutable } from '../services/agent-reach-runtime.ts'
-import { isPrivateAddress, safeFetch } from './netguard.ts'
+import { safeFetch } from './netguard.ts'
+import { cleanText, isRecord, publicUrl, type Channel, type SourceStatus } from './public-rows.ts'
 import { checkLocalSandbox, sandboxed } from './seatbelt.ts'
 
-export type AgentReachChannel = 'web' | 'youtube' | 'reddit'
 export type AgentReachAction = 'search' | 'read' | 'subtitle'
-export type AgentReachStatus = 'ok' | 'empty' | 'blocked' | 'rate-limited' | 'unavailable' | 'timeout' | 'invalid'
 export interface AgentReachRequest {
-  channel: AgentReachChannel
+  channel: Channel
   action: AgentReachAction
   query?: string
   url?: string
@@ -34,9 +32,9 @@ export interface AgentReachItem {
   lang?: string
 }
 export interface AgentReachResult {
-  channel: AgentReachChannel
+  channel: Channel
   action: AgentReachAction
-  status: AgentReachStatus
+  status: SourceStatus
   items: AgentReachItem[]
   backend?: string
   retryAfterSeconds?: number
@@ -54,75 +52,13 @@ const channels = new Set(['web', 'youtube', 'reddit'])
 const actions = new Set(['search', 'read', 'subtitle'])
 const maxItems = 25
 const pauses = new Map<string, number>()
-const searchProvider = (channel: AgentReachChannel) => channel === 'youtube' ? 'yt-dlp' : 'exa'
-export function searchCoolingDown(channel: AgentReachChannel) {
+const searchProvider = (channel: Channel) => channel === 'youtube' ? 'yt-dlp' : 'exa'
+export function searchCoolingDown(channel: Channel) {
   return (pauses.get(searchProvider(channel)) ?? 0) > Date.now()
 }
 const controls = /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u
-const secretParam =
-  /(^|[_-])(token|key|signature|sig|pass(word)?|secret|session(id)?|credential|authorization|auth|code)($|[_-])/i
-
-/** The address as another service may be told it, or nothing when it is private, has a credential or is not of that channel. */
-export function publicUrl(raw: unknown, channel: AgentReachChannel): string | undefined {
-  if (typeof raw !== 'string' || raw.length > 2048 || controls.test(raw) || /[\\\s]/.test(raw)) return
-  try {
-    const u = new URL(raw)
-    const decoded = decodeURIComponent(raw)
-    const host = u.hostname
-      .toLowerCase()
-      .replace(/^\[|\]$/g, '')
-      .replace(/\.$/, '')
-    if (
-      !['https:', 'http:'].includes(u.protocol) ||
-      u.port ||
-      u.username ||
-      u.password ||
-      controls.test(decoded) ||
-      detectStoredSecret(decoded)
-    )
-      return
-    if ([...u.searchParams.keys()].some((key) => secretParam.test(key)) || (u.hash && /[=&]/.test(u.hash))) return
-    if (
-      isIP(host)
-        ? isPrivateAddress(host)
-        : !host.includes('.') || /(?:^|\.)(?:local|localhost|internal|test|invalid|onion|home\.arpa|ts\.net)$/.test(host)
-    )
-      return
-    u.hash = ''
-    if (channel === 'youtube') {
-      const id =
-        host === 'youtu.be'
-          ? u.pathname.slice(1)
-          : ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(host)
-            ? u.pathname === '/watch'
-              ? u.searchParams.get('v')
-              : /^\/(?:shorts|live|embed)\/([^/]+)\/?$/.exec(u.pathname)?.[1]
-            : undefined
-      return id && /^[\w-]{11}$/.test(id) ? 'https://www.youtube.com/watch?v=' + id : undefined
-    }
-    if (channel === 'reddit') {
-      if (!['www.reddit.com', 'old.reddit.com', 'reddit.com', 'np.reddit.com', 'redd.it'].includes(host)) return
-      if (
-        host === 'redd.it'
-          ? !/^\/[a-z0-9]+\/?$/i.test(u.pathname)
-          : !/^\/r\/[A-Za-z0-9_]+\/comments\/[a-z0-9]+(?:\/|$)/i.test(u.pathname)
-      )
-        return
-    }
-    return u.href
-  } catch {
-    return
-  }
-}
-
 const wall =
   /^(?:#{1,6}\s*)?(?:you(?:['’]ve| have) been blocked by network security|access denied|403 forbidden|client challenge|just a moment|security verification|(?:please )?(?:log|sign) in to continue|verify (?:that )?you(?: are|['’]re) (?:a )?human)(?:[\s.!…:|–-]|$)/i
-const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-function limited(v: unknown, size: number, single = false): string {
-  if (typeof v !== 'string') return ''
-  const text = v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu, '').trim()
-  return (single ? text.replace(/\s+/g, ' ') : text).slice(0, size)
-}
 
 /** A long public page can start with site navigation. Keep the window on its own Markdown H1 when identifiable. */
 function articleWindow(raw: string, title: string, prefix: string): string {
@@ -143,8 +79,8 @@ function articleWindow(raw: string, title: string, prefix: string): string {
     }
     if (fence) continue
     const heading = /^ {0,3}#[ \t]+(.+)/u.exec(line)?.[1]?.replace(/[ \t]+#+[ \t]*$/u, '')
-    if (heading && matches(heading)) return limited(raw.slice(index), 16000)
-    if (previousTitle >= 0 && /^ {0,3}=+$/u.test(line)) return limited(raw.slice(previousTitle), 16000)
+    if (heading && matches(heading)) return cleanText(raw.slice(index), 16000)
+    if (previousTitle >= 0 && /^ {0,3}=+$/u.test(line)) return cleanText(raw.slice(previousTitle), 16000)
     previousTitle = !/^(?: {4}|\t)/u.test(line) && matches(line) ? index : -1
   }
   return prefix
@@ -176,29 +112,29 @@ function parseEnvelope(
 ): Partial<AgentReachResult> {
   const v: unknown = JSON.parse(raw)
   if (
-    !record(v) ||
+    !isRecord(v) ||
     v.schema_version !== 1 ||
     typeof v.ok !== 'boolean' ||
     v.channel !== (req.channel === 'reddit' && req.action === 'read' ? 'web' : req.channel) ||
     v.action !== req.action ||
     !Array.isArray(v.items) ||
-    !record(v.meta)
+    !isRecord(v.meta)
   )
     return { status: 'unavailable' }
   if (!v.ok) {
-    if (!code || !record(v.error) || typeof v.error.code !== 'string') return { status: 'unavailable' }
+    if (!code || !isRecord(v.error) || typeof v.error.code !== 'string') return { status: 'unavailable' }
     const reason = String(v.error.code)
-    const msg = limited(v.error.message, 900)
+    const msg = cleanText(v.error.message, 900)
     if (reason === 'RATE_LIMITED' || reason === 'QUOTA_EXCEEDED' || /\b429\b/.test(msg)) {
       const seconds =
         pauseSeconds(v.meta.retry_after_seconds ?? v.error.retry_after_seconds) ??
         (Array.isArray(v.meta.attempts)
           ? v.meta.attempts.reduce<number | undefined>(
-              (n, row) => Math.max(n ?? 0, record(row) ? (pauseSeconds(row.retry_after_seconds) ?? 0) : 0) || undefined,
+              (n, row) => Math.max(n ?? 0, isRecord(row) ? (pauseSeconds(row.retry_after_seconds) ?? 0) : 0) || undefined,
               undefined,
             )
           : undefined) ??
-        pauseSeconds(/(?:retry|wait)[^\d]{0,14}(\d+)\s*s/i.exec(msg + ' ' + limited(v.error.hint, 200))?.[1])
+        pauseSeconds(/(?:retry|wait)[^\d]{0,14}(\d+)\s*s/i.exec(msg + ' ' + cleanText(v.error.hint, 200))?.[1])
       return { status: 'rate-limited', retryAfterSeconds: seconds ?? 60 }
     }
     if (
@@ -215,22 +151,17 @@ function parseEnvelope(
   return validatedItems(v.items, req, target, limit, allow)
 }
 
-/** The backup indexes get exactly the same public URL, credential, wall and size checks as Agent Reach. */
-export function backupListings(rows: unknown[], channel: 'web' | 'reddit', limit: number) {
-  return validatedItems(rows, { channel, action: 'search' }, '', limit, () => true)
-}
-
 function validatedItems(rows: unknown[], req: AgentReachRequest, target: string, limit: number,
   allow: (address: string) => boolean): Pick<AgentReachResult, 'items' | 'status'> {
   const items: AgentReachItem[] = []
   const seen = new Set<string>()
   let blocked = false
   for (const row of rows.slice(0, 100)) {
-    if (!record(row)) continue
+    if (!isRecord(row)) continue
     const url = publicUrl(row.url, req.channel)
     if (!url || !allow(url) || seen.has(url) || (req.action !== 'search' && url !== target)) continue
-    const title = limited(row.title, 240, true)
-    const prefix = limited(row.text, req.action === 'search' ? 1200 : 16000)
+    const title = cleanText(row.title, 240, true)
+    const prefix = cleanText(row.text, req.action === 'search' ? 1200 : 16000)
     if (wall.test(title) || wall.test(prefix)) {
       blocked = true
       continue
@@ -253,11 +184,11 @@ function validatedItems(rows: unknown[], req: AgentReachRequest, target: string,
           : req.channel === 'youtube'
             ? 'description'
             : 'page'
-    const author = limited(row.author, 140, true)
-    const published = limited(row.published_at, 60, true)
+    const author = cleanText(row.author, 140, true)
+    const published = cleanText(row.published_at, 60, true)
     const lang =
       req.action === 'subtitle' &&
-      record(row.raw) &&
+      isRecord(row.raw) &&
       typeof row.raw.lang === 'string' &&
       /^[a-zA-Z0-9-]{1,24}$/.test(row.raw.lang)
         ? row.raw.lang

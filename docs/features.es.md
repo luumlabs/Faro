@@ -228,7 +228,7 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
 - **Códigos de acceso en Mac.** Con acceso a Mail o Mensajes, Faro puede completar el código que corresponda
   a ese inicio de sesión. Si te ofrece buscarlo esta vez, toca *Sí, búscalo* o responde *sí* con la tarjeta
   a la vista. Ese permiso solo vale para esa solicitud. Los códigos de pago los introduces tú.
-- **Búsqueda de respaldo.** Si Exa alcanza su límite en un chat, Faro puede seguir buscando en la web
+- **Búsqueda de respaldo.** Si Exa llega a su límite o no contesta, Faro puede seguir buscando en la web
   con Mwmbl y en Reddit con DuckDuckGo. Si solo responde una fuente, conserva sus enlaces. Las búsquedas
   de YouTube siguen con Agent Reach. [Destinos y opciones de privacidad](privacy.es.md).
 - **Pasar el control.** Cuando coges el navegador o la Mac, o Faro te los pasa (un CAPTCHA, un código), un control que

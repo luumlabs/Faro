@@ -1,9 +1,9 @@
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { publicIndex, silentIndex } from './support/public-index.ts'
 import { cleanupVisualApps, visualApp } from './support/visual-app.ts'
 import { readRefs, refsBlock } from '../src/services/refs.ts'
 import { extractArticle } from '../src/services/article.ts'
-import { reach } from '../src/tools/web.ts'
 import { linkCardsOf } from '../src/tools/visual-schema.ts'
 import { checkLocalSandbox } from '../src/tools/seatbelt.ts'
 
@@ -16,7 +16,7 @@ const ld = (value: unknown) => ({ body: '<html><head><script type="application/l
 const product = { '@context': 'https://schema.org', '@type': 'Product', name: 'Botella azul', description: '<b>Vidrio</b> de 500 ml',
   offers: { '@type': 'Offer', price: '14.99', priceCurrency: 'USD', availability: 'https://schema.org/InStock' } }
 const items = [store, listing, amazon, amazon + '?ref=duplicate', 'https://www.amazon.com.example.org/dp/B000000001']
-  .map(url => ({ url, title: 'Botella', kind: 'listing' as const, text: 'Buy now, only $1.00' }))
+  .map(url => ({ url, title: 'Botella', text: 'Buy now, only $1.00' }))
 
 function shop() {
   const v = visualApp({ [store]: ld(product), [listing]: ld([product, { ...product, name: 'Otro producto' }]) })
@@ -33,7 +33,7 @@ function shop() {
 test('product search displays only direct listings, deduplicates Amazon links and uses the store price', async t => {
   const { app, chat, run, tool, calls } = shop()
   assert.ok((tool('web_search').parameters.properties as any).products)
-  t.mock.method(reach, 'run', async () => ({ channel: 'web', action: 'search', status: 'ok', items }))
+  publicIndex(t, () => items)
   const result = await run()
   const cards = linkCardsOf(result.visual)
   assert.equal(result.tainted, true)
@@ -55,7 +55,7 @@ test('disabling the product plugin drops its schema and keeps ordinary search wi
   const { app, run, tool, calls } = shop()
   app.plugins.setEnabled('productos', false)
   assert.equal((tool('web_search').parameters.properties as any).products, undefined)
-  t.mock.method(reach, 'run', async () => ({ channel: 'web', action: 'search', status: 'ok', items }))
+  publicIndex(t, () => items)
   const result = await run()
   assert.ok(result.searchUrls?.includes(store))
   assert.equal(result.visual, undefined)
@@ -66,7 +66,7 @@ test('product search honors the visual connection and cannot be activated by a r
   const { app, run, tool, calls } = shop()
   app.db.setSetting('capabilities.disabled', ['visuals'])
   assert.equal((tool('web_search').parameters.properties as any).products, undefined)
-  t.mock.method(reach, 'run', async () => ({ channel: 'web', action: 'search', status: 'ok', items }))
+  publicIndex(t, () => items)
   assert.equal((await run()).visual, undefined)
   assert.deepEqual(calls, [])
 })
@@ -81,7 +81,7 @@ test('a product offer may omit www but never switch variant or shop', () => {
 
 test('a product search falls back again after an exhausted index and an empty backup', async t => {
   const { run } = shop()
-  t.mock.method(reach, 'run', async () => ({ channel: 'web', action: 'search', status: 'rate-limited', items: [] }))
+  silentIndex(t)
   const sent: string[] = []
   t.mock.method(globalThis, 'fetch', async (raw: string | URL) => {
     const host = new URL(raw).hostname

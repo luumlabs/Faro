@@ -31,7 +31,7 @@ test('a page that is sent and never closed gives what it sent, and one that send
   t.after(() => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())) })
   const address = server.address()
   assert.ok(address && typeof address !== 'string')
-  const read = (path: string) => fetchOnce(new URL(`http://127.0.0.1:${address.port}${path}`), { softMs: 60, signal: AbortSignal.timeout(400) }, 100_000, lookup, false)
+  const read = (path: string) => fetchOnce(new URL(`http://127.0.0.1:${address.port}${path}`), { enough: AbortSignal.timeout(60), signal: AbortSignal.timeout(400) }, 100_000, lookup, false)
   for (const path of ['/', '/gzip']) {
     const page = await read(path)
     assert.equal(page.partial, true)

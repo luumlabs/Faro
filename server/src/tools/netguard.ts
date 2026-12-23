@@ -84,8 +84,8 @@ const DEFAULT_FETCH_TIMEOUT_MS = 30_000
 const WORTH_KEEPING = 2048
 
 export interface GuardedInit extends RequestInit {
-  /** From here on, what has arrived is enough, if it is worth keeping: some sites send the page and never close. */
-  softMs?: number
+  /** Once it fires, what has arrived is enough, if it is worth keeping: some sites send the page and never close. */
+  enough?: AbortSignal
 }
 
 export interface Fetched {
@@ -105,9 +105,9 @@ export function fetchOnce(url: URL, init: GuardedInit, maxBytes: number, lookupF
   new Headers(init.headers).forEach((v, k) => (headers[k] = v))
   const request = url.protocol === 'https:' ? httpsRequest : httpRequest
   const signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(DEFAULT_FETCH_TIMEOUT_MS)]) : AbortSignal.timeout(DEFAULT_FETCH_TIMEOUT_MS)
-  let late = init.softMs === 0
-  let enough = () => {}
-  const soft = init.softMs ? setTimeout(() => { late = true; enough() }, init.softMs) : undefined
+  let settle = () => {}
+  const enough = () => settle()
+  init.enough?.addEventListener('abort', enough, { once: true })
   return new Promise<Fetched>((resolvePromise, reject) => {
     const req = request(url, { method: init.method ?? 'GET', headers, lookup: lookupFn, signal, agent }, (res: IncomingMessage) => {
       // HEAD describes the GET representation, including its encoding, but carries no compressed body.
@@ -146,14 +146,14 @@ export function fetchOnce(url: URL, init: GuardedInit, maxBytes: number, lookupF
         decompressor?.destroy()
         res.destroy()
       }
-      enough = () => { if (late && total >= WORTH_KEEPING) cut() }
+      settle = () => { if (init.enough?.aborted && total >= WORTH_KEEPING) cut() }
       stream.on('data', (c: Buffer) => {
         if (done) return
         const piece = c.subarray(0, maxBytes - total)
         total += piece.length
         chunks.push(piece)
         if (total >= maxBytes) cut()
-        else enough()
+        else settle()
       })
       stream.on('end', () => finish())
       stream.on('error', (e: any) => {
@@ -166,7 +166,7 @@ export function fetchOnce(url: URL, init: GuardedInit, maxBytes: number, lookupF
     req.on('error', (e: any) => reject(e?.code === 'EFARONET' || e instanceof ToolError ? new ToolError('No accedo a direcciones de tu red local') : e))
     if (init.body !== undefined && init.body !== null) req.end(typeof init.body === 'string' ? init.body : Buffer.from(init.body as ArrayBuffer))
     else req.end()
-  }).finally(() => clearTimeout(soft))
+  }).finally(() => init.enough?.removeEventListener('abort', enough))
 }
 
 /** Check caller scope before DNS at every hop, connect only to checked public addresses and cap the body size. */
@@ -176,14 +176,11 @@ export async function safeFetch(raw: string, init: GuardedInit = {}, maxBytes = 
     if (allowUrl && !allowUrl(target)) throw new ToolError('La URL está fuera de los dominios solicitados')
     return assertPublicUrl(target)
   }
-  const began = Date.now()
   let url = await permitted(raw)
   let nextInit: GuardedInit = init
   const lookupFn = guardedLookup()
   for (let hop = 0; hop < 6; hop++) {
     init.signal?.throwIfAborted()
-    // The hops of a redirect share one clock.
-    if (init.softMs !== undefined) nextInit = { ...nextInit, softMs: Math.max(0, init.softMs - (Date.now() - began)) }
     const { res, ...answer } = await fetchOnce(url, nextInit, maxBytes, lookupFn)
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
       if (nextInit.redirect === 'error') throw new ToolError('La fuente no permite seguir redirecciones')
@@ -213,8 +210,9 @@ export async function safeFetch(raw: string, init: GuardedInit = {}, maxBytes = 
  * and the readers that stand in for a site. One door, so that a base with its search turned off (health.ts) asks nobody.
  */
 export const openWeb = {
+  get off() { return process.env.FARO_DISABLE_CLI_SEARCH === '1' },
   fetch: ((raw, init, maxBytes, allowUrl) => {
-    if (process.env.FARO_DISABLE_CLI_SEARCH === '1') return Promise.reject(new ToolError('La búsqueda está apagada en esta base'))
+    if (openWeb.off) return Promise.reject(new ToolError('La búsqueda está apagada en esta base'))
     return safeFetch(raw, init, maxBytes, allowUrl)
   }) as typeof safeFetch,
 }

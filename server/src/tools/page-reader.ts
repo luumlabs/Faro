@@ -1,10 +1,10 @@
 import type { ArticleDoc, ArticleFacts } from '../services/article.ts'
 import { decodePage, extractPageMarkdown } from '../services/html-text.ts'
-import { publicUrl } from './agent-reach.ts'
 import { appleGuidePassage, appleGuideTarget } from './apple-guide.ts'
 import { articleHeaders, openWeb, safeFetch, type Fetched } from './netguard.ts'
 import { appleGuideHeaders } from './official-docs.ts'
 import { pageGate, type PageGate } from './page-gate.ts'
+import { publicUrl } from './public-rows.ts'
 import { checkSearchPause, rememberSearchPause } from './search-budget.ts'
 import { publisherOf } from './search-rank.ts'
 
@@ -40,9 +40,9 @@ export interface PageReading {
 
 export interface ReadOptions {
   signal?: AbortSignal
-  /** When to stop waiting for the page, and when what has arrived is enough. */
+  /** When to stop waiting for the page, and when what has arrived of it is enough. */
   timeoutMs?: number
-  softMs?: number
+  enough?: AbortSignal
   maxBytes?: number
   /** The text of the original page, with its menus. */
   full?: boolean
@@ -97,7 +97,7 @@ export async function readPage(asked: string, o: ReadOptions = {}): Promise<Page
   try {
     const timeout = AbortSignal.timeout(o.timeoutMs ?? 25_000)
     got = await (o.fetch ?? safeFetch)(asked, {
-      headers: { ...articleHeaders, ...appleGuideHeaders(asked) }, softMs: o.softMs ?? 10_000,
+      headers: { ...articleHeaders, ...appleGuideHeaders(asked) }, enough: o.enough ?? AbortSignal.timeout(10_000),
       signal: o.signal ? AbortSignal.any([o.signal, timeout]) : timeout,
     }, o.maxBytes ?? DOCUMENT_BYTES, url => (!o.allow || o.allow(url)) && (!edition || edition.accepts(url)))
   } catch (error) {
@@ -177,7 +177,7 @@ export async function readThroughJina(asked: string, { signal, timeoutMs = 12_00
     checkSearchPause(READER)
     const timeout = AbortSignal.timeout(timeoutMs)
     const { res, body, partial } = await openWeb.fetch(READER + '/' + url, {
-      headers: { accept: 'text/plain', 'user-agent': FARO_AGENT }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout, softMs: timeoutMs - 1000,
+      headers: { accept: 'text/plain', 'user-agent': FARO_AGENT }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout, enough: AbortSignal.timeout(timeoutMs - 1000),
     }, PAGE_CHARS)
     rememberSearchPause(READER, res)
     const start = body.indexOf('Markdown Content:')

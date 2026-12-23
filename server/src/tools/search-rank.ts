@@ -27,7 +27,7 @@ export function isRedditUrl(raw: string): boolean {
 }
 
 /** Threads that come on top of a number of pages. */
-export const threadPlaces = (pages: number) => Math.max(2, Math.ceil(pages / 2))
+export const threadPlaces = (pages: number) => Math.max(2, Math.ceil(pages * 0.6))
 
 const TRACKING = /^(?:utm_\w+|mc_[ce]id|fbclid|gclid|dclid|msclkid|yclid|igshid|ref_src|ref_url|cmpid|ocid|smid|spm|amp|outputtype)$/i
 
