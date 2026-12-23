@@ -442,5 +442,4 @@ export const mattersSection = (list: readonly Matter[], outside: boolean): strin
   list.length ? `## Asuntos entre manos\n${list.map((m) => `[${m.id}] ${m.title}${m.state && (!m.tainted || outside) ? `: ${m.state}` : ''} (${{ person: 'le toca a PERSONA', faro: 'le toca al agente', other: 'depende de otro' }[m.turn]}${m.dueAt ? `; para ${m.dueAt}` : ''})`).join('\n')}` : ''
 
 /** What the app shows. */
-export const matterView = (m: Matter) => ({ id: m.id, title: m.title, state: m.state, turn: m.turn, dueAt: m.dueAt, status: m.status, conversationId: m.conversationId, seq: m.seq, newsAt: m.newsAt, resting: resting(m) })
-export type MatterView = ReturnType<typeof matterView>
+export const matterView = (m: Matter) => ({ id: m.id, title: m.title, state: m.state, turn: m.turn, dueAt: m.dueAt, status: m.status, newsAt: m.newsAt, resting: resting(m) })

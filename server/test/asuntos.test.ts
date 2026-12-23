@@ -2,12 +2,15 @@
 // conversation, and how it is closed. Real App, a model that answers what the test says, fictitious data.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import { boot, model, sent } from './support/faro.ts'
 
 const { MIGRATIONS } = await import('../src/db.ts')
 const { dueTime, dueWords, planMatters, resting } = await import('../src/memory/matters.ts')
 const { coreTools } = await import('../src/tools/core.ts')
+const { Auth } = await import('../src/api/auth.ts')
+const { createApi } = await import('../src/api/http.ts')
 import type { Matter, MatterContext, MatterNews } from '../src/memory/matters.ts'
 
 type Faro = Awaited<ReturnType<typeof boot>>
@@ -192,6 +195,32 @@ test('memory_search without a question brings what is in hand; memory_open its t
   assert.doesNotMatch(f.app.conversations.messages(chat)[0]!.context, /barco/)
   const other = f.app.agents.create({ template: 'research', provider: 'fake-faro', model: 'm' } as any)
   await assert.rejects(coreTools.find((x) => x.name === 'memory_update')!.run({ id: m.id, expired: true } as any, { app: f.app, agent: other, conversationId: f.app.conversations.create(other.id).id, depth: 0 } as any) as Promise<unknown>, /No encontré/)
+})
+
+// ── In her hands ──
+
+test('the Bitácora shows them with the way to their chat, and there she closes one and opens it again', async (t) => {
+  const f = await boot(t)
+  const admin = 'a'.repeat(32)
+  const handler = createApi(f.app, new Auth(f.app.db, { admin, strong: 's'.repeat(32), bridge: 'b'.repeat(32) }), { get: () => null, set() {} })
+  const server = createServer((req, res) => void handler(req, res))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => (server.closeAllConnections(), new Promise<void>((resolve) => server.close(() => resolve()))))
+  const call = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(`http://127.0.0.1:${(server.address() as any).port}${path}`, { method, headers: { authorization: `Bearer ${admin}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+    return { status: r.status, body: (await r.json()) as any }
+  }
+  const c = f.chat('Baño', ['Hay que elegir los azulejos del baño', 'Te busco opciones.'], { daysAgo: 1 })
+  const m = keep(f, c, 'Azulejos del baño', { state: 'Falta elegir', dueAt: day(2) })
+  keep(f, f.chat('Barco', ['Tengo que vender el barco', 'Vale.'], { daysAgo: 40 }), 'Vender el barco')
+  const listed = async () => (await call('GET', '/api/today')).body.matters.map((x: any) => [x.title, x.turn, x.dueAt, x.resting, x.conversationId === c])
+  assert.deepEqual(await listed(), [['Azulejos del baño', 'person', day(2), false, true], ['Vender el barco', 'person', null, true, false]])
+  assert.equal((await call('POST', `/api/matters/${m.id}`, { status: 'done' })).body.status, 'done')
+  assert.deepEqual((await listed()).map((x: any) => x[0]), ['Vender el barco'])
+  assert.equal((await call('POST', `/api/matters/${m.id}`, { status: 'open', turn: 'faro', dueAt: null })).body.turn, 'faro')
+  assert.deepEqual((await listed())[0], ['Azulejos del baño', 'faro', null, false, true])
+  for (const bad of [{ status: 'otro' }, { turn: 'nadie' }, { dueAt: 'el viernes' }]) assert.equal((await call('POST', `/api/matters/${m.id}`, bad)).status, 400, JSON.stringify(bad))
+  assert.equal((await call('POST', '/api/matters/mat_nope', { status: 'done' })).status, 404)
 })
 
 // ── Learned from what is said ──

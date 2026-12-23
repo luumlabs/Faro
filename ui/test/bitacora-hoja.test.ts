@@ -122,6 +122,8 @@ function bitacora(today: unknown, store: Record<string, unknown>, nowMs = Date.p
     '../fmt.ts': { clock: () => '12:00', dayMonth: () => '23 nov', weekday: () => 'lunes' },
     '../i18n/index.ts': { t: (k: string, v?: Record<string, unknown>) => (v ? `${k}(${Object.values(v).join('|')})` : k) },
     '../ui/Icon.tsx': { Icon: stub('Icon') },
+    '../components/hands.ts': { dueWords: () => undefined, TURN_WORDS: { person: 'ui.teTocaATi' } },
+    '../ui/Hands.tsx': { Hands: stub('Hands') },
     '../ui/Learned.tsx': { Learned: stub('Learned') },
     '../ui/AskCard.tsx': { AskCard: stub('AskCard') },
     '../ui/Away.tsx': { AwayActions: stub('AwayActions') },
@@ -153,6 +155,8 @@ function bitacoraWith(today: unknown, lines: unknown[], nowMs = Date.parse('2026
     '../fmt.ts': { clock: () => '12:00', dayMonth: () => '23 nov', weekday: () => 'lunes' },
     '../i18n/index.ts': { t: (k: string) => k },
     '../ui/Icon.tsx': { Icon: stub('Icon') },
+    '../components/hands.ts': { dueWords: () => undefined, TURN_WORDS: { person: 'ui.teTocaATi' } },
+    '../ui/Hands.tsx': { Hands: stub('Hands') },
     '../ui/Learned.tsx': { Learned: stub('Learned') },
     '../ui/AskCard.tsx': { AskCard: stub('AskCard') },
     '../ui/Notices.tsx': { Standing: () => null, Told: stub('Told') },
@@ -186,7 +190,13 @@ test('the phone cover keeps four places fixed and shows real activity, the next 
   assert.match(textOf(cards[2]), /12:00Comida con Lucía/)
   assert.match(textOf(cards[3]), /12:00Revisó el correo/)
   assert.doesNotMatch(textOf(cover(true)), /PRIVATE APPROVAL TEXT/)
-  assert.doesNotMatch(textOf(cover(false)), /Preparar el itinerario|Comida con Lucía|Revisó el correo|ui.sinTareasBreveBitacora/)
+  assert.doesNotMatch(textOf(cover(false)), /Preparar el itinerario|Comida con Lucía|Revisó el correo|ui.nadaEntreManosBreve/)
+  // Nothing at work: what is in hand, the most pressing, and how many more there are.
+  const hand = (id: string, resting = false) => ({ id, title: `Asunto ${id}`, state: '', turn: 'person', dueAt: null, status: 'open', newsAt: '', resting })
+  const live = (over: object, s: Record<string, unknown> = {}) => textOf(byClass(byClass(bitacora({ ...aDay, ...over }, store(s), undefined, { phone: true }).tree, 'bt-index')[0], 'bt-overview-live')[0])
+  assert.match(live({ matters: [hand('a'), hand('b'), hand('c', true)] }), /Asunto a.*ui\.teTocaATi · ui\.yNMas\(1\)/)
+  assert.match(live({ matters: [hand('c', true)] }), /ui\.nadaEntreManosBreve/)
+  assert.match(live({ matters: [hand('a')] }, { settings: { paused: true } }), /ajustes\.enPausa/)
 })
 
 test('Logbook keeps attention and current work before the agenda and folds history independently', () => {
@@ -308,7 +318,7 @@ test('a watch waiting between checks opens its own result from the Logbook witho
   ] }
   const view = bitacora(today, {})
   const section = byClass(view.tree, 'bt-live')[0]
-  assert.match(textOf(section), /ui.sinTareasActivasBitacora.*Check flights.*Every 10 min/)
+  assert.match(textOf(section), /ui.nadaEntreManos.*Check flights.*Every 10 min/)
   assert.doesNotMatch(textOf(section), /PRIVATE_FIXTURE/)
   assert.deepEqual(view.opened, [])
   byClass(section, 'bt-check')[0].props.onClick()
@@ -321,7 +331,7 @@ test('an empty day distinguishes attention, live tasks and calendar permission',
   const quiet = { agenda: [], done: [{ id: 'd1', at: '2026-11-23T09:00:00Z', kind: 'memory', text: 'Aprendí 2 cosas sobre ti', parts: ['m1'] }], running: [], agendaPending: false }
   const tree = bitacoraWith(quiet, [])
   assert.match(textOf(byClass(tree, 'bt-attention')[0]), /ui\.sinPendientesBitacora/)
-  assert.match(textOf(byClass(tree, 'bt-live')[0]), /ui\.sinTareasActivasBitacora/)
+  assert.match(textOf(byClass(tree, 'bt-live')[0]), /ui\.nadaEntreManos/)
   assert.match(textOf(byClass(tree, 'bt-side')[0]), /ui\.diaLibre/)
   assert.doesNotMatch(textOf(tree), /Aprendí 2 cosas/, 'history is not rendered until opened')
   const unread = bitacoraWith({ ...quiet, calendarPermission: 'off' }, [])

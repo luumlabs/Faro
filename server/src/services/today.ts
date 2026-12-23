@@ -1,5 +1,6 @@
 import { isCompanion } from '../agents/companion.ts'
 import { saysRoot, subjectRoots, wordsOf } from '../memory/roots.ts'
+import { matterView } from '../memory/matters.ts'
 import { tellable } from '../memory/tellable.ts'
 import { visibleMargin } from './margin-watch.ts'
 import { execFile } from 'node:child_process'
@@ -973,6 +974,8 @@ export async function todayView(app: App, opts: { refresh?: boolean; desktop?: b
           return { conversationId: c }
         }
       }),
+    // What she and Faro have in hand, the most pressing first; what nobody has spoken of for long, at the end.
+    matters: app.matters.open(undefined, { all: true }).map((m) => ({ ...matterView(m), ...opens(m.conversationId) })).sort((a, b) => Number(a.resting) - Number(b.resting)),
     upcoming: tasks.filter((t) => t.enabled && t.nextRunAt).sort((a, b) => (a.nextRunAt! < b.nextRunAt! ? -1 : 1)).slice(0, 6),
     suggested,
     activity: activity.slice(0, 15),

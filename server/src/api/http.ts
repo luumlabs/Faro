@@ -37,6 +37,7 @@ import { macAccessStatus, nativeComputerEngine } from '../tools/computer.ts'
 import { guestSocket } from '../headless/desktop.ts'
 import { guestDesktopRoutes } from './guest-desktop.ts'
 import { CATEGORIES } from '../gate/policy.ts'
+import { matterView } from '../memory/matters.ts'
 import { taskView } from '../services/basics.ts'
 import { comingView, learnedIn, todayView } from '../services/today.ts'
 import { answerAsk, assertSafeAskChatReply, getAsk, laterAsk, listAsks } from '../services/attention.ts'
@@ -305,6 +306,10 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   on('GET', '/api/today/coming', () => comingView(app))
   // What the reflections behind a line of «Aprendí…» learned: read when she rests on that line or touches it.
   on('GET', '/api/today/learned', ({ query }) => learnedIn(app, (query.get('ids') ?? '').split(',').filter(Boolean)))
+
+  // One of the things in hand, from where she sees them: done, open again, somebody else's move, another date.
+  on('POST', '/api/matters/:id', ({ params, body }) =>
+    matterView(app.matters.set(params.id!, { ...(body.status !== undefined ? { status: body.status } : {}), ...(body.turn !== undefined ? { turn: body.turn } : {}), ...(body.dueAt !== undefined ? { dueAt: body.dueAt } : {}) })))
 
   // The person agreed to show their agenda in Hoy (this read is what makes macOS ask once).
   on('POST', '/api/today/calendar', ({ who }) => {

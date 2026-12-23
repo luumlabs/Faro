@@ -7,6 +7,7 @@ import { openTarget, useTold } from '../api/notifications.ts'
 import { takeBook, useStore, type ActiveHandoff, type TaskProgress } from '../api/store.ts'
 import { healthHeading, useComing, useToday, type AgendaItem, type DoneItem, type Today } from '../api/today.ts'
 import { plainStep } from '../components/chat/steps.ts'
+import { dueWords, TURN_WORDS } from '../components/hands.ts'
 import { scheduleWords } from '../ajustes/concedido.ts'
 import { dayDate, dayLines, isTomorrow } from '../components/coming.ts'
 import { CoastFilm } from '../art/CoastFilm.tsx'
@@ -15,6 +16,7 @@ import { keyedApproval } from '../components/approval-model.ts'
 import { clock, dayMonth, weekday } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
 import { Icon } from '../ui/Icon.tsx'
+import { Hands } from '../ui/Hands.tsx'
 import { Learned } from '../ui/Learned.tsx'
 import { AskCard } from '../ui/AskCard.tsx'
 import { AwayActions } from '../ui/Away.tsx'
@@ -28,7 +30,7 @@ export const TIMELINE_COLLAPSE = 5
 
 const BOOK_PANELS = [
   ['attention', 'ui.porRevisarBitacora', 'bell'],
-  ['live', 'ui.enMarcha', 'nib'],
+  ['live', 'ui.entreManos', 'nib'],
   ['day', 'ui.agendaBitacora', 'calendar'],
   ['history', 'ui.historialBitacora', 'book'],
 ] as const
@@ -328,6 +330,9 @@ export function Bitacora() {
     (task.schedule.type === 'watch' || task.schedule.type === 'interval') &&
     !(task.conversationId in storeRunning) && !runs.some(run => run.conversationId === task.conversationId)
   ) : []
+  const hands = today?.matters ?? []
+  const pressing = current ? hands.filter((h) => !h.resting) : []
+  const next = pressing[0]
   const margin = current && online && today.margin && Date.parse(today.margin.deadline) > +now ? today.margin : undefined
   const fits = !!margin?.latestStart && Date.parse(margin.latestStart) >= +now
   const marginLine = margin && (fits ? t('ui.inicioLimite', { n: margin.minutes, time: clock(margin.latestStart!) }) : t('ui.sinHueco', { n: margin.minutes }))
@@ -349,9 +354,13 @@ export function Bitacora() {
     attention: { value: attention[0] ?? (current ? t('ui.sinPendientesBreveBitacora') : undefined), detail: attention.slice(1).join(' · ') },
     live: {
       value: run ? run.title || t('ui.tareasActivasBitacora', { n: runs.length })
-        : !cut && (liveReady || current) ? t(paused ? 'ajustes.enPausa' : 'ui.sinTareasBreveBitacora') : undefined,
+        : !cut && paused ? t('ajustes.enPausa')
+        : next ? next.title
+        : !cut && (liveReady || current) ? t('ui.nadaEntreManosBreve') : undefined,
       detail: run ? (runs.length > 1 && run.title ? t('ui.tareasActivasBitacora', { n: runs.length }) : run.step)
-        : checks.length && !paused ? t('ui.revisionesBitacora') : undefined,
+        : paused ? undefined
+        : next ? [t(TURN_WORDS[next.turn]), dueWords(next.dueAt, now)?.text, pressing.length > 1 && t('ui.yNMas', { n: pressing.length - 1 })].filter(Boolean).join(' · ')
+        : checks.length ? t('ui.revisionesBitacora') : undefined,
     },
     day: { value: margin?.title || event?.title || dayState, detail: marginLine, time: !margin && event ? when(event, now).time : undefined },
     history: { value: last?.text || (current ? t('ui.sinHistorialBreveBitacora') : undefined), time: last ? clock(last.at) : undefined },
@@ -460,7 +469,7 @@ export function Bitacora() {
           </section>}
 
           {showLive && <section className="bt-section bt-live" aria-labelledby="bt-live">
-            <h2 id="bt-live" className="bt-label" tabIndex={panel ? -1 : undefined} ref={detailFocus}>{t('ui.enMarcha')}</h2>
+            <h2 id="bt-live" className="bt-label" tabIndex={panel ? -1 : undefined} ref={detailFocus}>{t('ui.entreManos')}</h2>
             <Standing part="pause" />
             {cut ? <p className="bt-quiet">{t('ui.actividadSinConexionBitacora')}</p>
               : runs.length > 0 ? (
@@ -488,7 +497,8 @@ export function Bitacora() {
                     )
                   })}
                 </ul>
-              ) : (liveReady || today) && <p className="bt-quiet">{t('ui.sinTareasActivasBitacora')}</p>}
+              ) : !hands.length && (liveReady || today) && <p className="bt-quiet">{t('ui.nadaEntreManos')}</p>}
+            {hands.length > 0 && <Hands list={hands} now={now} />}
             {!!checks.length && !paused && <>
               <h3 className="bt-check-heading">{t('ui.revisionesBitacora')}</h3>
               <ul className="bt-running">

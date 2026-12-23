@@ -369,6 +369,25 @@ server.listen(PORT, '127.0.0.1', async () => {
     keep(L('Va a clase de cerámica los martes por la tarde.', 'Goes to pottery class on Tuesday evenings.'))
     keep(L('No toma café después de las cinco.', 'No coffee after five.'), 'preference')
   } catch (e) { say('memoria', e) }
+  // Lo que Marta y Faro tienen entre manos, cada cosa con la charla de la que salió (memory/matters.ts).
+  try {
+    const day = (ahead: number) => { const d = new Date(); d.setDate(d.getDate() + ahead); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+    const hand = (chat: string, lines: string[], hoursAgo: number, matter: { title: string; state: string; turn: 'person' | 'faro' | 'other'; dueAt: string | null }) => {
+      const c = app.conversations.create(main.id, 'chat', chat)
+      const at = new Date(Date.now() - hoursAgo * 3_600_000).toISOString()
+      for (const [i, content] of lines.entries()) app.conversations.add(c.id, i % 2 ? { role: 'assistant', source: 'agent', content } : { role: 'user', source: 'mac', content })
+      app.db.run('UPDATE messages SET created_at = ? WHERE conversation_id = ?', at, c.id)
+      app.db.run('UPDATE conversations SET created_at = ?, updated_at = ? WHERE id = ?', at, at, c.id)
+      const first = app.conversations.messages(c.id)[0]!
+      app.matters.keep({ news: [{ id: null, status: 'open', evidence: lines[0]!, seq: first.seq, newsAt: at, category: null, ...matter }], gone: [], dropped: [] }, { agentId: main.id, conversationId: c.id, tainted: false, bank: 0 })
+    }
+    hand(L('Regalo de mamá', "Mum's present"), [L('Hay que pensar el regalo de mamá: peonías o la clase de cerámica para dos', "We need to think about Mum's present: peonies or the pottery class for two"), L('Las dos le van a gustar. La clase hay que reservarla con unos días.', 'She would love either. The class needs booking a few days ahead.')], 20,
+      { title: L('Regalo de mamá', "Mum's present"), state: L('Peonías o la clase de cerámica para dos; falta elegir', 'Peonies or the pottery class for two; still to choose'), turn: 'person', dueAt: day(4) })
+    hand(L('Coche en Tenerife', 'Car in Tenerife'), [L('Búscame un coche pequeño para Tenerife, con recogida en el aeropuerto', 'Find me a small car for Tenerife, picked up at the airport'), L('Voy a comparar tres y te enseño el mejor.', 'I’ll compare three and show you the best one.')], 3,
+      { title: L('Coche en Tenerife', 'Car in Tenerife'), state: L('Compara tres con recogida en el aeropuerto', 'Comparing three with airport pick-up'), turn: 'faro', dueAt: day(1) })
+    hand(L('Fontanero', 'Plumber'), [L('¿Ha mandado el fontanero el presupuesto del baño?', 'Has the plumber sent the bathroom quote?'), L('Todavía no. Te aviso en cuanto llegue.', 'Not yet. I’ll tell you as soon as it arrives.')], 46,
+      { title: L('Presupuesto del baño', 'Bathroom quote'), state: L('El fontanero quedó en mandarlo esta semana', 'The plumber said he would send it this week'), turn: 'other', dueAt: null })
+  } catch (e) { say('entre manos', e) }
   // Un iPhone ya vinculado (solo la fila: nadie puede entrar con él).
   try {
     const { randomUUID, createHash } = await import('node:crypto')

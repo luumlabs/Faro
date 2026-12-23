@@ -1597,6 +1597,9 @@ function onEvent(e: any) {
     case 'calendar.changed':
       bump('calendar')
       break
+    case 'matters.updated':
+      bump('matters')
+      break
     case 'memory.updated':
     case 'task.updated':
     case 'rule.updated':

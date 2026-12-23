@@ -25,6 +25,23 @@ export interface DoneItem {
   /** For «Aprendí…»: the reflections it stands for (its bubble says what they learned). */
   parts?: string[]
 }
+/** Something she and Faro have in hand (server/src/memory/matters.ts matterView). */
+export interface Hand {
+  id: string
+  title: string
+  /** How it stands and what is missing. */
+  state: string
+  /** Whose move it is; `other`: somebody else's, whom both wait for. */
+  turn: 'person' | 'faro' | 'other'
+  /** A day (2026-12-26) or an instant. */
+  dueAt: string | null
+  status: 'open' | 'done' | 'dropped'
+  newsAt: string
+  /** Nobody has spoken of it for long: it is told only to whoever asks for everything. */
+  resting: boolean
+  agentId?: string
+  conversationId?: string
+}
 export interface Today {
   /** `conversationId`: where it was written (the headline opens it: there she reads it whole and answers). */
   brief: { id: string; headline: string; weather?: string; needsYou: { index: number; text: string }[]; agentId?: string | null; conversationId?: string } | null
@@ -35,6 +52,8 @@ export interface Today {
   calendarPermission?: 'granted' | 'off'
   done: DoneItem[]
   running: { conversationId: string; agentId?: string; title?: string; incognito?: boolean }[]
+  /** What is open between the two, the most pressing first (an older base does not send it). */
+  matters?: Hand[]
   /** A preview of upcoming work, already ordered by the base. The UI never
    * needs instructions, the watch command or the text of a result here. */
   upcoming?: (Routine & { conversationId: string | null; originConversationId?: string | null; incognito?: boolean; bank?: number; own?: boolean })[]
@@ -143,7 +162,7 @@ export function useToday() {
   const online = useStore((s) => s.conn === 'online')
   // After a gap the state and the chat on screen are read first (store.ts `syncing`): the day once they are in.
   const quiet = useStore((s) => s.conn === 'online' && !s.syncing)
-  const stamp = useStore((s) => `${s.versions.activity ?? 0}:${s.versions.notifications ?? 0}:${s.versions.health ?? 0}:${s.versions.calendar ?? 0}:${s.versions.conversation ?? 0}:${s.versions.check ?? 0}:${s.approvals.length}:${Object.keys(s.running).length}`)
+  const stamp = useStore((s) => `${s.versions.activity ?? 0}:${s.versions.notifications ?? 0}:${s.versions.health ?? 0}:${s.versions.calendar ?? 0}:${s.versions.conversation ?? 0}:${s.versions.check ?? 0}:${s.versions.matters ?? 0}:${s.approvals.length}:${Object.keys(s.running).length}`)
   const epoch = useStore((s) => s.connectionEpoch)
   const [today, setToday] = useState<Today | null>(null)
   const [failing, setFailing] = useState<HealthPart[]>([])

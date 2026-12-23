@@ -302,7 +302,8 @@ purchase when scheduling it. [How your limits work](security-model.md)
    no words behind in the rest.
 4. **What you have in hand**: one ledger of what is still open between the two of you: what it is, how it stands, whose
    turn it is and for when. Only your own words open something; it moves on and closes wherever you next talk about it.
-   A new conversation begins knowing it, and “what do we have pending?” is answered from it.
+   A new conversation begins knowing it, and “what do we have pending?” is answered from it. The Logbook shows it under
+   *In progress*: a tap takes you to where it was last talked about, and the circle beside it marks it done.
 5. **Reflection**: a while after a conversation goes quiet, or at once when it moves on something in hand, a background
    pass turns what is new into memories, matters in hand, lessons for Faro's notebook and follow-ups. Only your own
    words are recorded as your statements; observations and inferences are distinguished from them.

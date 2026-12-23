@@ -563,6 +563,79 @@
   display: grid;
   gap: 8px;
 }
+/* Entre manos: lo que sigue abierto entre los dos. El aro, dibujado a mano, lo da por hecho; la línea lleva a donde se habló. */
+.bt-hands {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.bt-hands li {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  column-gap: 4px;
+  align-items: start;
+}
+.bt-hand-tick {
+  display: grid;
+  place-items: center;
+  min-height: 42px;
+  margin-inline-start: -7px;
+  border-radius: 999px;
+}
+.bt-hand-tick .ex-glyph {
+  width: 22px;
+  height: 22px;
+  opacity: .62;
+  transition: opacity var(--quick) var(--ease);
+}
+.bt-hands :is(.bt-hand-tick:hover, [data-done] .bt-hand-tick) .ex-glyph {
+  opacity: 1;
+}
+.bt-hand-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px .9em;
+  align-items: baseline;
+  padding: 9px 0 10px;
+  text-align: start;
+}
+.bt-hand-line .bt-run-step {
+  grid-column: 1 / -1;
+}
+.bt-run-step b {
+  font-weight: 560;
+  color: var(--ink);
+}
+.bt-hand-due {
+  font: var(--t-small);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.bt-hand-due:first-letter {
+  text-transform: uppercase;
+}
+.bt-hand-due:is(.near, .late) {
+  color: var(--lamp-ink);
+  font-weight: 500;
+}
+button.bt-hand-line:hover .bt-run-title {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: .2em;
+}
+.bt-hands [data-done] .bt-hand-line {
+  opacity: .55;
+}
+.bt-hands [data-done] .bt-run-title {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.bitacora :is(.bt-hand-tick, .bt-hand-line):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
 .bt-check-heading {
   margin: 14px 0 8px;
   font: 600 .875rem/1.35 var(--sans);

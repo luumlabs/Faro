@@ -310,7 +310,8 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
    borras no deja palabras en el resto.
 4. **Lo que tenéis entre manos**: una sola libreta de lo que sigue abierto entre los dos: qué es, en qué quedó, a quién
    le toca y para cuándo. Solo tus palabras abren un asunto; avanza y se cierra dondequiera que volváis a hablar de él.
-   Una conversación nueva empieza sabiéndolo, y «¿qué tenemos pendiente?» se responde desde ahí.
+   Una conversación nueva empieza sabiéndolo, y «¿qué tenemos pendiente?» se responde desde ahí. La Bitácora la enseña
+   en *Entre manos*: un toque te lleva a donde lo hablasteis, y el círculo de al lado lo da por hecho.
 5. **Reflexión**: un rato después de que una conversación queda en silencio, o enseguida si mueve algo que tenéis entre
    manos, una pasada en segundo plano convierte lo nuevo en recuerdos, asuntos entre manos, lecciones para el cuaderno
    de Faro y seguimientos. Solo tus propias palabras se registran como afirmaciones tuyas; las observaciones y las
