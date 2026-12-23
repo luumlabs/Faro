@@ -146,6 +146,24 @@ test('a refusal for another reason is told as it came, and asked once', async ()
   assert.equal(seen.length - from, 1)
 })
 
+test('what the newest models tell the person between two steps is part of the reply; what they think is not', async () => {
+  const step = [{ type: 'thinking', thinking: 'Ya tengo las cajas; miro ahora los pedidos.', signature: 'aviso' }, { type: 'tool_use', id: 'toolu_9', name: 'leer', input: {} }]
+  replies = [step]
+  const { message, sent } = await ask(request({ model: 'claude-sonnet-5-6' }))
+  assert.equal(sent[0]!.body.thinking.display, 'updates')
+  assert.match(sent[0]!.beta!, /thinking-display-updates-2026-08-18/)
+  assert.deepEqual([message.content, message.reasoning, message.toolCalls?.length], ['Ya tengo las cajas; miro ahora los pedidos.', undefined, 1])
+  // It goes back as it came, in its own block.
+  const next = await ask(request({ model: 'claude-sonnet-5-6', messages: [{ role: 'user', content: 'Mira el inventario' }, message, { role: 'tool', toolCallId: 'toolu_9', content: '12 pedidos' }] }))
+  assert.deepEqual(next.sent[0]!.body.messages[1].content.map((b: any) => [b.type, b.thinking]), [['thinking', ''], ['thinking', step[0]!.thinking], ['tool_use', undefined]])
+  // A last block no step follows is not an announcement, and an older model was not asked for them: that is its reasoning.
+  replies = [[step[0]!], step]
+  assert.deepEqual([(await ask(request({ model: 'claude-sonnet-5-6' }))).message].map((m) => [m.content, m.reasoning]), [['', step[0]!.thinking]])
+  const older = await ask(request({ model: 'claude-opus-4-6' }))
+  assert.equal(older.sent[0]!.body.thinking.display, undefined)
+  assert.deepEqual([older.message.content, older.message.reasoning], ['', step[0]!.thinking])
+})
+
 test('each Claude is offered the levels it takes, and is asked for the one chosen', async () => {
   const five = ['low', 'medium', 'high', 'xhigh', 'max']
   const table: Record<string, string[]> = {

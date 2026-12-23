@@ -12,6 +12,7 @@ import { REASONING_LEVELS, claudeThinking } from '../../../shared/model-policy.t
 const BUDGET: Record<string, number> = { minimal: 1024, low: 2048, medium: 4096, high: 8000, xhigh: 16000, max: 24000 }
 const EPHEMERAL = { type: 'ephemeral' }
 const THINKING = new Set(['thinking', 'redacted_thinking'])
+const SONNET_5_5 = /sonnet-5-5/
 // How a reply ends when the prompt plus its room to answer filled the model's window (newer models answer up to it).
 const WINDOW_FULL = 'model_context_window_exceeded'
 
@@ -111,16 +112,22 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
     if (thinks) payload.thinking = { type: 'enabled', budget_tokens: BUDGET[req.reasoning] ?? 8000 }
   } else if (!thinks) {
     // Said outright: left out, the ones that can go without thinking think all the same. Sonnet 5.5 has its own word for it.
-    payload.thinking = { type: /sonnet-5-5/.test(req.model) ? 'between_tools' : 'disabled' }
+    payload.thinking = { type: SONNET_5_5.test(req.model) ? 'between_tools' : 'disabled' }
   } else {
     payload.thinking = { type: 'adaptive' }
     payload.output_config = { effort: req.reasoning }
-    // The newest models take back what they thought only while everything before it stands as it was, and a chat's past
-    // changes: it is summed up, old window readings are cut. What no longer fits is dropped instead of refused. Asked
-    // only of Anthropic itself: a gateway may not know the option.
+    // Both are asked only of Anthropic itself: a gateway may not know them.
     if (!opts.headers) {
+      // The newest models take back what they thought only while everything before it stands as it was, and a chat's past
+      // changes: it is summed up, old window readings are cut. What no longer fits is dropped instead of refused.
       payload.thinking.block_binding = { prefix_mismatch_behavior: 'drop_block' }
       headers['anthropic-beta'] = 'thinking-binding-controls-2026-08-01'
+      // From Opus and Sonnet 5.5 on, what they tell the person between two steps comes as a thinking block too, empty
+      // unless it is asked for. Their reasoning stays out either way.
+      if (claudeThinking(req.model) === 'always' || SONNET_5_5.test(req.model)) {
+        payload.thinking.display = 'updates'
+        headers['anthropic-beta'] += ',thinking-display-updates-2026-08-18'
+      }
     }
   }
 
@@ -227,7 +234,9 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
   const raw: any[] = []
   let text = ''
   let reasoning = ''
-  for (const b of blocks.filter(Boolean)) {
+  const tells = payload.thinking?.display === 'updates' || payload.thinking?.type === 'between_tools'
+  const written = blocks.filter(Boolean)
+  for (const [i, b] of written.entries()) {
     if (b.type === 'tool_use') {
       // A call the full window or max_tokens cut off half way never finished its arguments: let go, not sent on to fail again.
       const cut = stop === WINDOW_FULL || stop === 'max_tokens'
@@ -246,7 +255,9 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
       text += b.text ?? ''
       raw.push({ type: 'text', text: b.text ?? '' })
     } else if (b.type === 'thinking') {
-      reasoning += b.thinking ?? ''
+      // The words that announce a step are part of the reply, as in the models that send them as text.
+      if (tells && b.thinking && written[i + 1]?.type === 'tool_use') text += `${text ? '\n\n' : ''}${b.thinking}`
+      else reasoning += b.thinking ?? ''
       raw.push({ type: 'thinking', thinking: b.thinking ?? '', signature: b.signature ?? '' })
     } else if (b.type === 'redacted_thinking') raw.push(b)
   }
