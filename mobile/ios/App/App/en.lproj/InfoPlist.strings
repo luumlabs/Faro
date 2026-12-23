@@ -1,5 +1,5 @@
 /* Faro, iPhone: iOS permission texts in English (shown in the iPhone's language). */
-"NSCameraUsageDescription" = "To scan your base’s code.";
+"NSCameraUsageDescription" = "To scan your base’s code and to take the photos you send to Faro.";
 "NSFaceIDUsageDescription" = "Faro uses Face ID so you can approve payments and passwords.";
 "NSLocalNetworkUsageDescription" = "Faro connects straight to your base on this network to be faster and private.";
 "NSMicrophoneUsageDescription" = "Faro uses the microphone for dictation. Tap again or release the button to finish and review your text.";
