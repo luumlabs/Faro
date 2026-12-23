@@ -201,12 +201,14 @@ test('a glance is given what it takes to judge what is new', async (t) => {
   app.preferences.add({ kind: 'note', text: 'Del colegio, avísame siempre', quote: '' })
   const notice = deliverNotice(app, { agentId: agent.id, conversationId: chat.id, origin: 'background', title: 'Hay rebajas en la tienda de muebles', body: 'Hasta el domingo.', nivel: 'ahora', porQueAhora: 'Acaban pronto' }).notification!
   reacted(app, [notice.id], 'put_away')
+  const left = deliverNotice(app, { agentId: agent.id, conversationId: chat.id, origin: 'background', title: 'Mañana cierra la biblioteca', body: 'Por obras.', nivel: 'ahora', porQueAhora: 'Es mañana' }).notification!
+  app.db.update('notifications', left.id, { created_at: new Date(Date.now() - 25 * HOUR).toISOString() })
   mail('Re: la mudanza', 'Irene <irene@ejemplo.es>')
   await go(5 * MINUTE)
   const { system, told } = model.glances[0]!
   assert.match(told[0]!, /Lo que tenéis entre manos:\n- .*«Mudanza»: «Falta elegir el camión»/)
   assert.match(told[0]!, /Lo que te apuntaste para mirar:\n- Si contestó Irene \(llegará por correo\)/)
-  assert.match(told[0]!, /Qué hizo con lo último que le contaste:\n- Hay rebajas en la tienda de muebles: lo apartó sin abrirlo/)
+  assert.match(told[0]!, /Qué hizo con lo último que le contaste:\n- Hay rebajas en la tienda de muebles: lo apartó sin abrirlo\n- Mañana cierra la biblioteca: lo dejó sin tocar/)
   assert.match(told[0]!, /Lo nuevo:\n1\. .*Irene <irene@ejemplo\.es> · «Re: la mudanza»/)
   assert.doesNotMatch(told[0]!, /Toca revisión/)
   assert.match(system, /Del colegio, avísame siempre/)

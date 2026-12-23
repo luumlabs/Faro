@@ -22,7 +22,7 @@ import { Briefs } from './today.ts'
 import { containedIn, hashedTerms, hashedWords, normalize, terms } from '../memory/memory.ts'
 import { inHand } from '../memory/recollect.ts'
 import { memorySection } from '../memory/snapshot.ts'
-import { id, localHour, localNow, log, now, parseJson, sha256, spanWords, UserError } from '../util.ts'
+import { id, jsonObjectIn, localHour, localNow, log, now, parseJson, sha256, spanWords, UserError } from '../util.ts'
 import { language, languageLine, say } from '../i18n/index.ts'
 import { noteBackgroundPass } from './health.ts'
 import { reactions } from './reactions.ts'
@@ -1795,7 +1795,7 @@ export async function maybeVigia(app: App, at = new Date()): Promise<{ run: Prom
 }
 
 /** What she did with something she was told (services/reactions.ts), as a glance reads it. */
-const DID = { opened: 'lo abrió', answered: 'respondió', put_away: 'lo apartó sin abrirlo', ignored: 'no le hizo caso' }
+const DID = { opened: 'lo abrió', answered: 'respondió', put_away: 'lo apartó sin abrirlo', ignored: 'lo dejó sin tocar' }
 
 /**
  * What it takes to judge what is new: what is open between the two, what she was told and what she did with it. With
@@ -2193,18 +2193,6 @@ export function routineTitle(example: string): string {
   return t.length <= 80 ? t : `${t.slice(0, 79).replace(/\s+\S*$/, '')}…`
 }
 
-/** The model's answer, when it wraps its JSON in prose or code fences: the outermost object, or null. */
-function looseJson(text: string): any {
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  if (start < 0 || end < start) return null
-  try {
-    return JSON.parse(text.slice(start, end + 1))
-  } catch {
-    return null
-  }
-}
-
 /**
  * After at least three days of a similar request, anticipate the next occurrence with a private check.
  * Existing observe profiles keep the proposal card. The weekly budget and previous refusals apply to both.
@@ -2248,7 +2236,10 @@ export async function proposeAfterTurn(app: App, conversationId: string, at = ne
   const stats = { steps: 1, input_tokens: r.usage?.input ?? 0, output_tokens: r.usage?.output ?? 0, cost_usd: r.costUsd }
   // What may have changed while it answered (her pause, another proposal, the chat gone) holds the card.
   const then = new Date(at.getTime() + Math.max(0, Date.now() - started))
-  const out = looseJson(r.text)
+  let out: any
+  try {
+    out = jsonObjectIn(r.text)
+  } catch {}
   if (app.runtime.isPaused() || proactivityMode(app.db) === 'off' || waiting() || !app.db.get('SELECT 1 FROM conversations WHERE id = ?', conversationId) || !proposableFor(app, c.lastAt, then) || !out || out.nada === true) {
     end('quiet', stats)
     return null
