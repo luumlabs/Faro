@@ -56,9 +56,9 @@ runs entirely in userspace inside the app process.
 * Every request reaching the Faro server carries `X-Faro-Tailnet-User`, `X-Faro-Tailnet-Node`, `X-Faro-Tailnet-Addr`
   and `X-Faro-Via: tailscale` (set by the base's sidecar). The WebView's origin is `capacitor://localhost`, so the Faro
   server allows that origin for CORS (REST) and accepts it as the `Origin` of WebSocket upgrades.
-* The node identity persists in `Application Support/FaroTailscale` (excluded from iCloud/iTunes backup so the node key
-  is never cloned to another device). `logout()` resets the node's auth (best effort), stops it and deletes that
-  directory (the phone was removed from Faro).
+* The node identity persists in `Application Support/FaroTailscale`, with the name it joined under (excluded from
+  iCloud/iTunes backup so the node key is never cloned to another device). `logout()` resets the node's auth (best
+  effort), stops it and deletes that directory (the phone was removed from Faro).
 * Rejections carry `code`: `NOT_STARTED`, `TIMEOUT`, `TAILSCALE_ERROR`,
   `STOPPED`, `INVALID_ARGUMENT`.
 

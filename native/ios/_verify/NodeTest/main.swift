@@ -24,6 +24,7 @@ private func wokeKind() -> Int32
         try checkJournal(in: tempHome)
         let dir = try TailnetController.stateDirectory().resolvingSymlinksInPath()
         precondition(dir.path.hasPrefix(tempHome.path + "/"), "The test needs an isolated state directory")
+        try checkName(in: dir)
         let stage = NodeBarrier.shared
         let first = StartOptions(hostname: "first", verbose: false)
         let second = StartOptions(hostname: "second", verbose: false)
@@ -278,6 +279,17 @@ private func wokeKind() -> Int32
             if n == 0 { return true }
             if n < 0 { return errno == ECONNRESET }
         }
+    }
+
+    private static func checkName(in dir: URL) throws {
+        precondition(TailnetController.nodeName(joining: "faro-ipad") == "faro-ipad")
+        precondition(TailnetController.nodeName(joining: "faro-iphone") == "faro-ipad", "The name did not stay with the identity")
+        try FileManager.default.removeItem(at: dir)
+        try Data().write(to: TailnetController.stateDirectory().appendingPathComponent("tailscaled.state"))
+        precondition(TailnetController.nodeName(joining: "faro-ipad") == "faro-iphone",
+                     "A device that had joined changed its name, and the base would take it for another one")
+        try FileManager.default.removeItem(at: dir)
+        print("PASS name: an iPad joins as one, and keeps the name it joined with")
     }
 
     private static func checkJournal(in home: URL) throws {

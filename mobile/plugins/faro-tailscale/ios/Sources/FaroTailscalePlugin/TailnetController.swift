@@ -1146,4 +1146,18 @@ actor TailnetController {
         try? dir.setResourceValues(values)
         return dir
     }
+
+    /// What this device is called in the person's private network: the name it joined with, for as long as it keeps
+    /// that identity, or `new` when it has none yet. The base takes a paired device that comes under another name for
+    /// another device, and warns about it.
+    static func nodeName(joining new: String) -> String {
+        guard let dir = try? stateDirectory() else { return new }
+        let kept = dir.appendingPathComponent("hostname")
+        if let name = try? String(contentsOf: kept, encoding: .utf8), !name.isEmpty { return name }
+        // An identity with no name beside it is from when every device joined as an iPhone.
+        let joined = FileManager.default.fileExists(atPath: dir.appendingPathComponent("tailscaled.state").path)
+        let name = joined ? "faro-iphone" : new
+        try? Data(name.utf8).write(to: kept, options: .atomic)
+        return name
+    }
 }

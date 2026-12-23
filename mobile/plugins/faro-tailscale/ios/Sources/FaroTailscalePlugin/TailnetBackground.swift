@@ -9,8 +9,13 @@ import UIKit
 import os
 
 public enum FaroTailnet {
-    /// What this device calls itself in the person's private network, among the other devices they see there.
-    @MainActor static var hostname: String { UIDevice.current.userInterfaceIdiom == .pad ? "faro-ipad" : "faro-iphone" }
+    /// The name this device goes by in the person's private network, among the other devices they see there.
+    static var hostname: String {
+        get async {
+            let new = await MainActor.run { UIDevice.current.userInterfaceIdiom == .pad ? "faro-ipad" : "faro-iphone" }
+            return TailnetController.nodeName(joining: new)
+        }
+    }
 
     /// Starts the node if it is not running, waits for it at most `timeout` seconds, and returns the loopback
     /// forwarder to host:port. Every connection to 127.0.0.1:`port` must send `secret` as the `_ft` query parameter
