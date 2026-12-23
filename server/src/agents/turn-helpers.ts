@@ -441,7 +441,7 @@ export class TurnHelpers {
       // The first analyst can leave before the actual request settles.
       if (usesIndex) this.firstSearch ??= { key, settled: pending.then(() => undefined, () => undefined) }
       return pending
-    })
+    }, result => !result.outcome && !!result.researchSources?.length)
   }
 
   // One shared page budget in flight, independent of model concurrency. A redirect

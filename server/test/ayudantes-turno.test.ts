@@ -3,6 +3,7 @@ import { afterEach, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { PROVIDERS } from '../src/providers/catalog.ts'
 import type { ChatMessage, ChatRequest, StreamEvent } from '../src/providers/types.ts'
+import type { ToolResult } from '../src/tools/types.ts'
 import { publicMessage } from '../src/agents/conversations.ts'
 import { ResearchReads } from '../src/tools/research-reads.ts'
 import { reach, webTools } from '../src/tools/web.ts'
@@ -432,34 +433,43 @@ test('a helper compares several supplied pages and publishes only pages actually
   assert.deepEqual(publicMessage(receipt).researchSources?.map(s => s.url), urls.slice(0, 2))
 })
 
-test('a shared page survives one reader stopping, releases the last reader, and never retains failures', async () => {
+test('a shared page survives one reader stopping, releases the last reader, and never retains failures', async t => {
   const pages = new ResearchReads()
+  const read = (key: string, signal: AbortSignal, load: (signal: AbortSignal) => Promise<ToolResult>, refresh = false) =>
+    pages.share(key, signal, load, result => !!result.researchSources?.length, refresh)
   let calls = 0
   const result = { content: 'Leído', researchSources: [{ url: 'https://example.org/', title: 'Ruta' }] }
   const ready = Promise.withResolvers<void>()
   let shared: AbortSignal | undefined
-  const read = async (signal: AbortSignal) => {
+  const load = async (signal: AbortSignal) => {
     calls++
     shared = signal
     await ready.promise
     return result
   }
   const first = new AbortController(), second = new AbortController()
-  const a = pages.share('page', first.signal, read)
-  const b = pages.share('page', second.signal, read)
+  const a = read('page', first.signal, load)
+  const b = read('page', second.signal, load)
   first.abort()
   await assert.rejects(a, { name: 'AbortError' })
   assert.equal(shared!.aborted, false)
   ready.resolve()
   assert.equal(await b, result)
-  assert.equal(await pages.share('page', second.signal, read), result)
+  assert.equal(await read('page', second.signal, load), result)
   assert.equal(calls, 1)
-  await pages.share('retry', second.signal, async () => ({ content: 'Sin datos', researchSources: [] }))
-  assert.equal(await pages.share('retry', second.signal, read), result)
+  await read('retry', second.signal, async () => ({ content: 'Sin datos', researchSources: [] }))
+  assert.equal(await read('retry', second.signal, load), result)
   assert.equal(calls, 2)
-  await pages.share('page', second.signal, read, true)
+  await read('page', second.signal, load, true)
   assert.equal(calls, 3)
-  const canceled = pages.share('pending', second.signal, async signal => {
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now + 16 * 60_000)
+  await read('page', second.signal, load)
+  assert.equal(calls, 4, 'a reading of long ago is asked again')
+  pages.clear()
+  await read('page', second.signal, load)
+  assert.equal(calls, 5, 'and so is any after a pause')
+  const canceled = read('pending', second.signal, async signal => {
     shared = signal
     await delay(1000, undefined, { signal })
     return result

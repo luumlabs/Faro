@@ -31,7 +31,7 @@ export function questionCoverage(phrasings: readonly string[]) {
 export function searchPassage(text: string, query: string, limit: number, chapterTitle?: string): string {
   if (text.length <= limit) return text
   let terms = queryTerms(query)
-  if (!terms.length) return text.slice(0, limit - 1) + '…'
+  if (!terms.length) return text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…'
 
   // Preserve original offsets. Removing links per window would allow the tail of a long URL to count as prose.
   const masked = text.replace(/\[([^\]\r\n]{1,512})\]\([^()\r\n]{1,1800}\)|https?:\/\/[^\s)]+/gi, (match, label?: string) => {
@@ -74,5 +74,16 @@ export function searchPassage(text: string, query: string, limit: number, chapte
     const before = text.slice(tail, end).match(/\s\S*$/u)
     if (before?.index !== undefined) end = tail + before.index
   }
-  return (start ? '… ' : '') + text.slice(start, end).trim() + (end < text.length ? ' …' : '')
+  return (start ? '… ' : '') + text.slice(start, end).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '').trim() + (end < text.length ? ' …' : '')
+}
+
+/** The room of each text when several share it: what the short ones leave goes to the long ones. */
+export function roomEach(lengths: readonly number[], total: number): number {
+  let share = total
+  for (const [i, length] of lengths.toSorted((a, b) => a - b).entries()) {
+    share = Math.floor(total / (lengths.length - i))
+    if (length > share) break
+    total -= length
+  }
+  return share
 }

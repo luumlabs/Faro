@@ -594,6 +594,8 @@ const wait = defineTool<{ minutos: number; motivo?: string }>({
       await sleep(Math.min(WAIT_TICK_MS, asked - (Date.now() - began)), ctx.signal)
     }
     const waited = spanWords(Date.now() - began)
+    // What it looks at again after waiting is asked again, not remembered.
+    ctx.researchReads?.clear()
     if (!behind) return { content: `Esperaste ${waited}. Son las ${localHour()}.` }
     if (behind === 'helpers') return { content: `Los ayudantes ya terminaron. Esperaste ${waited}. Revisa sus resultados antes de continuar.` }
     const why = behind === 'her' ? 'tu persona escribió' : 'en esta conversación espera su turno otro trabajo (una tarea a su hora o un paso que tu persona aprobó)'

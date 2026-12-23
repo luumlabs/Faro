@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { articleHtml, publicWeb } from './support/public-web.ts'
 import { waitFor } from './support/wait.ts'
 import { PROVIDERS } from '../src/providers/catalog.ts'
 import type { ChatRequest, ToolCall } from '../src/providers/types.ts'
@@ -44,6 +45,7 @@ for (const channel of ['web', 'youtube', 'reddit'] as const) {
     const search = {id:'find', name:'web_search', arguments:JSON.stringify({source:channel, query:'W3C accessibility'})}
     const read = {id:'open', name:'web_fetch', arguments:JSON.stringify({url})}
     const w = chatWorld(t, (_, n) => n === 1 ? [search] : n === 2 ? [read] : undefined)
+    const web = publicWeb(t, () => ({ body: articleHtml('Accessibility') }))
     const run = t.mock.method(reach, 'run', async (request: Parameters<typeof reach.run>[0]) => ({
       channel, action:request.action, status:'ok', items:[{url, title:'Accessibility', text:'Verified information.',
         kind:request.action === 'search' ? 'listing' : request.action === 'subtitle' ? 'subtitle' : 'page'}],
@@ -51,8 +53,9 @@ for (const channel of ['web', 'youtube', 'reddit'] as const) {
     await w.turn('¿Qué dice el W3C sobre accesibilidad?')
     const tools = w.app.conversations.messages(w.chat.id).filter(m => m.role === 'tool')
     assert.deepEqual(run.mock.calls.map(c => [c.arguments[0]?.channel, c.arguments[0]?.action]), [
-      [channel, 'search'], ...(channel === 'web' ? [['reddit', 'search']] : []), [channel, channel === 'youtube' ? 'subtitle' : 'read'],
+      [channel, 'search'], channel === 'web' ? ['reddit', 'search'] : [channel, channel === 'youtube' ? 'subtitle' : 'read'],
     ])
+    assert.deepEqual(web.urls(), channel === 'web' ? [url] : [])
     assert.equal(!!run.mock.calls.at(-1)?.arguments[0]?.lang, channel === 'youtube')
     assert.equal(tools.length, 2)
     assert.deepEqual(publicMessage(tools[1]!).researchSources, [{url,title:'Accessibility'}])

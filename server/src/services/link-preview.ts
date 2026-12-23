@@ -6,9 +6,9 @@ import { crc32 } from 'node:zlib'
 import { language } from '../i18n/index.ts'
 import { articleHeaders, safeFetch } from '../tools/netguard.ts'
 import { appleGuideHeaders } from '../tools/official-docs.ts'
-import { decodeEntities, lowerAscii } from '../tools/web.ts'
 import { rasterKind } from './model-images.ts'
 import { factsOf, NOT_WORDS, type ArticleDoc, type ArticleFacts } from './article.ts'
+import { decodeEntities, decodePage, lowerAscii } from './html-text.ts'
 import { readArticleOffThread, type ArticleRead } from './article-reader.ts'
 
 /*
@@ -536,19 +536,6 @@ export function readPage(html: string, base: string): PageWords {
     description: line(first('og:description', 'twitter:description', 'description'), DESCRIPTION_MAX),
     images: [...new Set(images)].slice(0, 4),
   }
-}
-
-/** A page's bytes as text, in the encoding it declares (its header, or a `charset` in its first lines); UTF-8 otherwise. */
-export function decodePage(bytes: Buffer, contentType: string): string {
-  const declared = /charset\s*=\s*["']?([\w-]+)/i.exec(contentType)?.[1] ?? /charset\s*=\s*["']?([\w-]+)/i.exec(ascii(bytes, 0, Math.min(bytes.length, 2048)))?.[1]
-  if (declared && !/^utf-?8$/i.test(declared)) {
-    try {
-      return new TextDecoder(declared).decode(bytes)
-    } catch {
-      // An encoding nobody knows: read as UTF-8.
-    }
-  }
-  return new TextDecoder().decode(bytes)
 }
 
 // ── Fetching and keeping ──────────────────────────────────────────────────────────────────────────────────

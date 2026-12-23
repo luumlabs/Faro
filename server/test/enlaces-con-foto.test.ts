@@ -17,7 +17,8 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 const { readBoard } = await import('../src/tools/visual-schema.ts')
-const { LinkPreviews, cleanImage, rasterKind, readPage, plainLine, siteName, decodePage, IMAGE_MAX_BYTES } = await import('../src/services/link-preview.ts')
+const { LinkPreviews, cleanImage, rasterKind, readPage, plainLine, siteName, IMAGE_MAX_BYTES } = await import('../src/services/link-preview.ts')
+const { decodePage } = await import('../src/services/html-text.ts')
 const { herHosts, knownSite } = await import('../src/tools/provenance.ts')
 
 import type { Fetcher } from '../src/services/link-preview.ts'

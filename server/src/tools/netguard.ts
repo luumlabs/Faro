@@ -80,17 +80,35 @@ export function guardedLookup(resolve: Resolver = systemResolver, inside: Addres
 
 const SENSITIVE_REDIRECT_HEADERS = new Set(['authorization', 'cookie', 'proxy-authorization', 'x-api-key', 'x-subscription-token', 'x-goog-api-key'])
 const DEFAULT_FETCH_TIMEOUT_MS = 30_000
+/** Less than this of a page is its head, not its text. */
+const WORTH_KEEPING = 2048
+
+export interface GuardedInit extends RequestInit {
+  /** From here on, what has arrived is enough, if it is worth keeping: some sites send the page and never close. */
+  softMs?: number
+}
+
+export interface Fetched {
+  res: Response
+  body: string
+  bytes: Buffer
+  /** The body goes on after these bytes: time or the size limit cut it. */
+  partial?: true
+}
 
 /**
  * One HTTP(S) request (no redirects followed) whose socket connects through `lookup`. Answers with a standard
  * Response so callers read it like fetch(). A caller with a different lookup policy can disable the shared socket pool.
  */
-export function fetchOnce(url: URL, init: RequestInit, maxBytes: number, lookupFn: LookupFunction, agent?: false): Promise<{ res: Response; body: string; bytes: Buffer }> {
+export function fetchOnce(url: URL, init: GuardedInit, maxBytes: number, lookupFn: LookupFunction, agent?: false): Promise<Fetched> {
   const headers: Record<string, string> = { 'accept-encoding': 'gzip, deflate, br' }
   new Headers(init.headers).forEach((v, k) => (headers[k] = v))
   const request = url.protocol === 'https:' ? httpsRequest : httpRequest
   const signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(DEFAULT_FETCH_TIMEOUT_MS)]) : AbortSignal.timeout(DEFAULT_FETCH_TIMEOUT_MS)
-  return new Promise((resolvePromise, reject) => {
+  let late = init.softMs === 0
+  let enough = () => {}
+  const soft = init.softMs ? setTimeout(() => { late = true; enough() }, init.softMs) : undefined
+  return new Promise<Fetched>((resolvePromise, reject) => {
     const req = request(url, { method: init.method ?? 'GET', headers, lookup: lookupFn, signal, agent }, (res: IncomingMessage) => {
       // HEAD describes the GET representation, including its encoding, but carries no compressed body.
       const noBody = req.method === 'HEAD' || res.statusCode === 204 || res.statusCode === 304
@@ -108,7 +126,7 @@ export function fetchOnce(url: URL, init: RequestInit, maxBytes: number, lookupF
       const chunks: Buffer[] = []
       let total = 0
       let done = false
-      const finish = () => {
+      const finish = (partial?: true) => {
         if (done) return
         done = true
         const out = new Headers()
@@ -121,35 +139,26 @@ export function fetchOnce(url: URL, init: RequestInit, maxBytes: number, lookupF
         const status = res.statusCode ?? 502
         const response = new Response(null, { status: status >= 200 && status <= 599 ? status : 502, statusText: res.statusMessage ?? '', headers: out })
         const bytes = Buffer.concat(chunks)
-        resolvePromise({ res: response, body: new TextDecoder().decode(bytes), bytes })
+        resolvePromise({ res: response, body: new TextDecoder().decode(bytes), bytes, ...(partial ? { partial } : {}) })
       }
+      const cut = () => {
+        finish(true)
+        decompressor?.destroy()
+        res.destroy()
+      }
+      enough = () => { if (late && total >= WORTH_KEEPING) cut() }
       stream.on('data', (c: Buffer) => {
         if (done) return
-        const remaining = maxBytes - total
-        if (remaining <= 0) {
-          finish()
-          decompressor?.destroy()
-          res.destroy()
-          return
-        }
-        const piece = c.length > remaining ? c.subarray(0, remaining) : c
+        const piece = c.subarray(0, maxBytes - total)
         total += piece.length
         chunks.push(piece)
-        if (total >= maxBytes) {
-          finish()
-          decompressor?.destroy()
-          res.destroy()
-        }
+        if (total >= maxBytes) cut()
+        else enough()
       })
-      stream.on('end', finish)
+      stream.on('end', () => finish())
       stream.on('error', (e: any) => {
         if (done) return
-        if (e?.code === 'ERR_BUFFER_TOO_LARGE' || e?.code === 'ERR_OUT_OF_RANGE' || /maxOutputLength/i.test(String(e?.message))) {
-          finish()
-          decompressor?.destroy()
-          res.destroy()
-          return
-        }
+        if (e?.code === 'ERR_BUFFER_TOO_LARGE' || e?.code === 'ERR_OUT_OF_RANGE' || /maxOutputLength/i.test(String(e?.message))) return cut()
         reject(e)
       })
       res.on('error', (e) => (done ? undefined : reject(e)))
@@ -157,22 +166,25 @@ export function fetchOnce(url: URL, init: RequestInit, maxBytes: number, lookupF
     req.on('error', (e: any) => reject(e?.code === 'EFARONET' || e instanceof ToolError ? new ToolError('No accedo a direcciones de tu red local') : e))
     if (init.body !== undefined && init.body !== null) req.end(typeof init.body === 'string' ? init.body : Buffer.from(init.body as ArrayBuffer))
     else req.end()
-  })
+  }).finally(() => clearTimeout(soft))
 }
 
 /** Check caller scope before DNS at every hop, connect only to checked public addresses and cap the body size. */
-export async function safeFetch(raw: string, init: RequestInit = {}, maxBytes = 3_000_000, allowUrl?: (url: string) => boolean): Promise<{ res: Response; body: string; bytes: Buffer; url: string }> {
+export async function safeFetch(raw: string, init: GuardedInit = {}, maxBytes = 3_000_000, allowUrl?: (url: string) => boolean): Promise<Fetched & { url: string }> {
   const permitted = (target: string) => {
     init.signal?.throwIfAborted()
     if (allowUrl && !allowUrl(target)) throw new ToolError('La URL está fuera de los dominios solicitados')
     return assertPublicUrl(target)
   }
+  const began = Date.now()
   let url = await permitted(raw)
-  let nextInit: RequestInit = init
+  let nextInit: GuardedInit = init
   const lookupFn = guardedLookup()
   for (let hop = 0; hop < 6; hop++) {
     init.signal?.throwIfAborted()
-    const { res, body, bytes } = await fetchOnce(url, nextInit, maxBytes, lookupFn)
+    // The hops of a redirect share one clock.
+    if (init.softMs !== undefined) nextInit = { ...nextInit, softMs: Math.max(0, init.softMs - (Date.now() - began)) }
+    const { res, ...answer } = await fetchOnce(url, nextInit, maxBytes, lookupFn)
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
       if (nextInit.redirect === 'error') throw new ToolError('La fuente no permite seguir redirecciones')
       const nextUrl = await permitted(new URL(res.headers.get('location')!, url).toString())
@@ -191,7 +203,18 @@ export async function safeFetch(raw: string, init: RequestInit = {}, maxBytes = 
       url = nextUrl
       continue
     }
-    return { res, body, bytes, url: url.toString() }
+    return { res, ...answer, url: url.toString() }
   }
   throw new ToolError('Demasiadas redirecciones')
+}
+
+/**
+ * The web that Faro asks by itself when it searches: the index, the pages and threads it opens to choose between them,
+ * and the readers that stand in for a site. One door, so that a base with its search turned off (health.ts) asks nobody.
+ */
+export const openWeb = {
+  fetch: ((raw, init, maxBytes, allowUrl) => {
+    if (process.env.FARO_DISABLE_CLI_SEARCH === '1') return Promise.reject(new ToolError('La búsqueda está apagada en esta base'))
+    return safeFetch(raw, init, maxBytes, allowUrl)
+  }) as typeof safeFetch,
 }

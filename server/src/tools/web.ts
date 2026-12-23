@@ -12,12 +12,10 @@ import { isRedditUrl, rankCandidates, threadPlaces, type Candidate } from './sea
 import { ordinarySearchChat, webSearchScope } from './search-profile.ts'
 import { saveResearchCheckpoint } from '../services/research-checkpoints.ts'
 import { sha256, truncate } from '../util.ts'
-import { articleHeaders, safeFetch } from './netguard.ts'
-import { appleGuideHeaders } from './official-docs.ts'
-import { appleGuidePassage, appleGuideTarget } from './apple-guide.ts'
-import { newsAccessGate } from './news-attribution.ts'
+import { canFill, readPage, readThroughJina, type PageReading } from './page-reader.ts'
 import { checkOutboundUrl, checkSearchQuery, rememberOpened, urlOrigin } from './provenance.ts'
-import { extractPageMarkdown } from '../services/html-text.ts'
+import { ResearchReads } from './research-reads.ts'
+import { roomEach, searchPassage } from './search-passage.ts'
 import { detectStoredSecret } from '../memory/memory.ts'
 import { say, language } from '../i18n/index.ts'
 export { decodeEntities, htmlToText, lowerAscii, extractPageMarkdown } from '../services/html-text.ts'
@@ -284,11 +282,15 @@ const webSearch = defineTool<SearchArgs>({
 interface WebFetchArgs {
   url?: string
   urls?: string[]
+  find?: string
   mode?: 'article' | 'full'
 }
 
-// A local provider may ignore maxItems. Never report a truncated batch as complete.
 export const FETCH_CONCURRENCY = 5
+/** What a reading returns to the model, for one page and for several together. */
+const PAGE_ROOM = 14_000
+const BATCH_ROOM = 20_000
+
 function fetchTargetList(a: WebFetchArgs): string[] {
   const out: string[] = []
   const seen = new Set<string>()
@@ -296,6 +298,7 @@ function fetchTargetList(a: WebFetchArgs): string[] {
     if (typeof u !== 'string') return
     const s = u.trim()
     if (!s || seen.has(s)) return
+    // A local provider may ignore maxItems. Never report a truncated batch as complete.
     if (out.length >= PAGE_BATCH_LIMIT) throw new ToolError(`Divide los enlaces en grupos de hasta ${PAGE_BATCH_LIMIT}. No se ha leído esta lista.`)
     seen.add(s)
     out.push(s)
@@ -307,58 +310,6 @@ function fetchTargetList(a: WebFetchArgs): string[] {
   return out
 }
 
-async function fetchOnePage(rawUrl: string, mode: 'article' | 'full', maxChars: number, ctx: ToolContext | undefined): Promise<{ text: string; read: boolean; pageRedirect?: ToolResult['pageRedirect'] }> {
-  if (ctx) rememberOpened(ctx, rawUrl, !ctx.tainted || urlOrigin(ctx, rawUrl) === 'person')
-  const guide = appleGuideTarget(rawUrl, '', 'direct')
-  const historical = guide?.original.platform ? guide : undefined
-  const { res, body: raw, url } = await safeFetch(
-    rawUrl,
-    {
-      headers: { ...articleHeaders, ...appleGuideHeaders(rawUrl) },
-      signal: ctx?.signal ? AbortSignal.any([ctx.signal, AbortSignal.timeout(25_000)]) : AbortSignal.timeout(25_000),
-    },
-    3_000_000,
-    target => (!ctx?.app.storeWeb || !directLinkOnly(target)) && (!historical || historical.accepts(target)),
-  )
-  const type = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
-  const html = type === 'text/html' || type === 'application/xhtml+xml'
-  if (!res.ok) return { text: `HTTP ${res.status} al leer ${url}`, read: false }
-  if (historical) {
-    const page = html ? appleGuidePassage(raw, url, historical, '', maxChars) : undefined
-    if (!page) return { text: `Falta un pasaje comprobado de la edición solicitada en ${url}`, read: false }
-    if (mode === 'article') return { text: truncate(`# ${page.title}\n${page.url}\n\n${page.excerpt}`, maxChars), read: Boolean(page.excerpt.trim()) }
-  }
-  if (html) {
-    const parsed = extractPageMarkdown(raw, url, mode)
-    const restricted = parsed.restricted || newsAccessGate(parsed.title, parsed.text)
-    const text = truncate(`# ${parsed.title}\n${url}\n\n${parsed.text}`, maxChars)
-    if (restricted) return { text: `El sitio limita el acceso a la página en ${url}.\n\n${text}`, read: false }
-    if (!parsed.text.trim()) return { text: `La página no devolvió texto en ${url}.`, read: false }
-    // Cite the article actually read when the publisher canonicalizes a public path.
-    // Never promote a credential, a query string or a different publisher's address.
-    const requested = new URL(rawUrl)
-    const final = new URL(url)
-    const canonical = url !== rawUrl && final.protocol === 'https:' && final.origin === requested.origin &&
-      !final.username && !final.password && !final.search && !final.hash && url.length <= 2000 &&
-      !requested.search && !requested.hash && !historical
-    return { text, read: true, ...(canonical ? { pageRedirect: { from: rawUrl, to: url } } : {}) }
-  }
-  if (!raw.trim()) return { text: `La página no devolvió texto en ${url}.`, read: false }
-  if (type === 'text/vtt' || (new URL(url).pathname.endsWith('.vtt') && type === 'application/octet-stream')) {
-    const captions = raw.trimStart()
-    const readable = /^WEBVTT(?:[ \t]|\r?\n)/.test(captions) && /^\d[\d:.]*[ \t]+-->[ \t]+\d[\d:.]*[^\n]*\n[^\s]/m.test(captions)
-    return readable ? { text: truncate(captions, maxChars), read: true } : { text: 'Sin subtítulos legibles en ' + url, read: false }
-  }
-  const textual = /^text\/(?:plain|markdown|csv|tab-separated-values|xml)$/.test(type) ||
-    /^application\/(?:json|xml|[\w.+-]+\+(?:json|xml))$/.test(type)
-  if (!textual) return { text: `El sitio devolvió un formato sin texto legible con web_fetch en ${url}.`, read: false }
-  if (/(?:^|[+/])json$/.test(type)) {
-    try { JSON.parse(raw.replace(/^\uFEFF/, '')) }
-    catch { return { text: `El sitio devolvió JSON inválido en ${url}.`, read: false } }
-  }
-  return { text: truncate(raw, maxChars), read: true }
-}
-
 /** Only URLs already returned by the hosted index can be sent to its reader. Personal or private links open directly. */
 function indexedInChat(ctx: ToolContext, url: string) {
   return !!ctx.app.db.get(`SELECT 1 FROM messages m, json_each(m.meta, '$.searchUrls') s
@@ -366,6 +317,7 @@ function indexedInChat(ctx: ToolContext, url: string) {
     AND json_extract(m.meta, '$.reachResult') = 1 AND s.value = ? LIMIT 1`, ctx.conversationId, url)
 }
 
+/** Who else may be asked for an address besides its own site: YouTube and Reddit have their readers, and a page of the index has one that stands in for it. */
 function publicReading(url: string, ctx: ToolContext, mode: WebFetchArgs['mode']): Channel | undefined {
   if (ctx.app.storeWeb || mode === 'full' || scopeOf(ctx) === 'private') return
   const address = new URL(url)
@@ -380,79 +332,96 @@ function publicReading(url: string, ctx: ToolContext, mode: WebFetchArgs['mode']
   return 'web'
 }
 
+const readersOf = (url: string, channel: Channel | undefined) =>
+  channel === 'youtube' ? 'YouTube' : channel === 'reddit' ? 'Reddit / Jina' : new URL(url).hostname + (channel ? ' / Jina' : '')
+
+/** A video or a thread, through the reader that knows how. */
+async function readChannel(url: string, channel: 'youtube' | 'reddit', ctx: ToolContext, signal: AbortSignal): Promise<PageReading> {
+  const options = { dataDir: ctx.app.options.dataDir, signal }
+  let result = channel === 'youtube'
+    ? await reach.run({ channel, action: 'subtitle', url, lang: language().lang }, options)
+    : await reach.run({ channel, action: 'read', url }, options)
+  if (channel === 'youtube' && result.status === 'empty') result = await reach.run({ channel, action: 'read', url }, options)
+  const item = result.status === 'ok' ? result.items[0] : undefined
+  if (!item) return { url, title: new URL(url).hostname, text: '', at: Date.now(), gap: result.status === 'blocked' ? 'refused' : result.status === 'timeout' ? 'late' : result.status === 'empty' ? 'empty' : 'failed', note: reasonOf(result.status) }
+  const about = [item.kind === 'subtitle' ? 'Subtítulos' : item.kind === 'description' ? 'Descripción del vídeo' : '', item.author, dayOf(item.published)].filter(Boolean).join(' · ')
+  return { url: item.url, title: item.title, text: item.text, at: Date.now(), ...(item.published ? { published: item.published } : {}), ...(about ? { about } : {}) }
+}
+
+/** What the model reads of a page: whole when it fits, and otherwise the part about what is being looked for. */
+function pageText(page: PageReading, words: string | undefined, room: number): string {
+  const minutes = Math.floor((Date.now() - page.at) / 60_000)
+  const head = [`# ${page.title}`, page.arrived ?? page.url, page.about, minutes && `Copia de hace ${minutes} min. Con mode full se pide de nuevo.`].filter(Boolean).join('\n')
+  const text = page.text.length <= room ? page.text : words ? searchPassage(page.text, words, room) : truncate(page.text, room)
+  return [page.note, (text || !page.gap) && head + '\n\n' + text, page.partial && 'La página no llegó entera.'].filter(Boolean).join('\n\n')
+}
+
 const webFetch = defineTool<WebFetchArgs>({
   name: 'web_fetch', group: 'web',
   description: 'Lee una página, un hilo público o los subtítulos de un vídeo encontrado con web_search. Puedes enviar una lista de enlaces.',
   parameters: obj({
     url: str('URL de la fuente.'),
     urls: { type: 'array', items: { type: 'string' }, maxItems: PAGE_BATCH_LIMIT, description: 'Enlaces que quieres leer.' },
-    mode: str('article para leer, full para el texto de la página original.', { enum: ['article', 'full'] }),
+    find: str('Qué buscas en una página larga.'),
+    mode: str('article para leer, full para el texto original.', { enum: ['article', 'full'] }),
   }),
   describe(a, ctx): Action {
     const targets = fetchTargetList(a)
     if (!targets.length) throw new ToolError('Indica la URL de la fuente.')
     for (const url of targets) checkOutboundUrl(ctx, url, 'web_fetch')
-    const hosted = targets.some(url => publicReading(url, ctx, a.mode))
+    const channels = targets.map(url => publicReading(url, ctx, a.mode))
+    const hosted = channels.some(Boolean)
     const title = targets.length === 1 ? say('web.leerUrl', { url: targets[0]! }) : say('web.leerVariasUrls', { n: targets.length })
     return { tool: 'web_fetch', category: 'web', tier: 0, title,
-      details: hosted ? { Sitio: [...new Set(targets.map(url => { const channel = publicReading(url, ctx, a.mode); return channel ? endpoint(channel) : new URL(url).hostname }))].join(', ') } : {},
+      details: hosted ? { Sitio: [...new Set(targets.map((url, i) => readersOf(url, channels[i])))].join(', ') } : {},
       ...(hosted ? { searchScope: 'agent-reach' as const } : {}), ...(targets.length === 1 ? { domain: new URL(targets[0]!).hostname } : {}) }
   },
   async run(a, ctx) {
     const targets = fetchTargetList(a)
-    const maxChars = targets.length === 1 ? 14_000 : Math.floor(20_000 / Math.max(1, targets.length))
-    const readTarget = async (url: string): Promise<ToolResult> => {
+    const full = a.mode === 'full'
+    const reads = ctx.researchReads ?? new ResearchReads()
+    const hosted = ctx.action?.searchScope === 'agent-reach'
+    const closed = (url: string) => ctx.app.storeWeb && directLinkOnly(url) ? say('web.linksOnly')
+      : hosted && scopeOf(ctx) !== 'agent-reach' ? say('web.scopeChanged') : undefined
+    const refusal = targets.length === 1 && closed(targets[0]!)
+    if (refusal) return { content: refusal, outcome: 'blocked' }
+    const read = async (url: string): Promise<PageReading> => {
+      const missed = (note: string): PageReading => ({ url, title: '', text: '', at: Date.now(), gap: 'failed', note })
       try {
-        if (ctx?.app.storeWeb && directLinkOnly(url)) return { content: say('web.linksOnly'), outcome: 'blocked' }
-        if (ctx?.tainted) checkOutboundUrl(ctx, url, 'web_fetch')
-        const hosted = ctx?.action?.searchScope === 'agent-reach'
-        if (hosted && scopeOf(ctx) !== 'agent-reach') return { content: say('web.scopeChanged'), outcome: 'blocked' }
+        const why = closed(url)
+        if (why) return missed(why)
+        checkOutboundUrl(ctx, url, 'web_fetch')
         const channel = hosted ? publicReading(url, ctx, a.mode) : undefined
-        const mode = a.mode === 'full' ? 'full' : 'article'
-        const shared = ctx && !ctx.incognito ? ctx.researchReads : undefined
-        const read = async (signal: AbortSignal): Promise<ToolResult> => {
-          if (channel) {
-            const options = { dataDir: ctx.app.options.dataDir, signal }
-            const action = channel === 'youtube' ? 'subtitle' : 'read'
-            let result = await reach.run({ channel, action, url, ...(action === 'subtitle' ? { lang: language().lang } : {}) }, options)
-            if (action === 'subtitle' && result.status === 'empty') result = await reach.run({ channel, action: 'read', url }, options)
-            return resultOf(result)
-          }
-          const page = await fetchOnePage(url, mode, shared ? 14_000 : maxChars, ctx && { ...ctx, signal })
-          const title = /^# ([^\n]+)/.exec(page.text)?.[1] || new URL(url).hostname
-          return { content: page.text, pageRedirect: page.pageRedirect,
-            researchSources: page.read ? [{ url: page.pageRedirect?.to ?? url, title }] : [],
-            progressObserved: page.read ? 'read-page' : undefined }
-        }
-        // A batched read by the supervisor and a single read by a helper share
-        // the full page. Only the returned excerpt depends on the batch size.
-        // Preserve refreshes by a lone reader before a group has started.
-        const page = shared ? await shared.share(JSON.stringify([url, mode, channel]), ctx.signal, read,
-          !!ctx.parallelWork && !ctx.researchHumanId) : await read(ctx?.signal)
-        return { ...page, content: truncate(page.content, maxChars) }
+        if (!channel || channel === 'web') rememberOpened(ctx, url, !ctx.tainted || urlOrigin(ctx, url) === 'person')
+        return await reads.share(JSON.stringify([url, full]), ctx.signal, async signal => {
+          if (channel === 'youtube' || channel === 'reddit') return readChannel(url, channel, ctx, signal)
+          const page = await readPage(url, { signal, full, allow: target => !ctx.app.storeWeb || !directLinkOnly(target) })
+          return channel && canFill(page) ? await readThroughJina(url, { signal }) ?? page : page
+        }, page => !page.gap && !page.partial, full)
       } catch (error) {
-        ctx?.signal?.throwIfAborted()
-        return { content: String(error instanceof Error ? error.message : error).slice(0, 250), outcome: 'unverified' }
+        ctx.signal.throwIfAborted()
+        return missed(String(error instanceof Error ? error.message : error).slice(0, 250))
       }
     }
     // Return results in request order even if the last URL finishes first.
-    const pages = new Array<ToolResult>(targets.length)
+    const pages = new Array<PageReading>(targets.length)
     let next = 0
     await Promise.all(Array.from({ length: Math.min(targets.length, FETCH_CONCURRENCY) }, async () => {
       while (next < targets.length) {
-        ctx?.signal?.throwIfAborted()
+        ctx.signal.throwIfAborted()
         const index = next++
-        pages[index] = await readTarget(targets[index]!)
+        pages[index] = await read(targets[index]!)
       }
     }))
-    ctx?.signal?.throwIfAborted()
-    if (pages.length === 1 && pages[0]?.outcome === 'blocked') return pages[0]
-    const sources = pages.flatMap(page => page.researchSources ?? [])
-    const allRead = targets.length > 0 && pages.every(page => page.progressObserved === 'read-page')
-    return { content: pages.map(p => p.content).join('\n\n---\n\n'), tainted: true, searchUrls: sources.map(s => s.url),
-      ...(pages.length === 1 && pages[0]?.pageRedirect ? { pageRedirect: pages[0].pageRedirect } : {}),
-      researchSources: sources, ...(pages.some(p => p.reachResult) ? { reachResult: true } : {}),
-      ...(allRead ? { progressObserved: 'read-page' } : { outcome: 'unverified' }) }
+    ctx.signal.throwIfAborted()
+    const found = pages.filter(page => !page.gap)
+    const room = pages.length === 1 ? PAGE_ROOM : roomEach(pages.map(page => page.text.length), BATCH_ROOM)
+    const words = a.find?.trim() || (pages.length > 1 ? reads.asked : undefined)
+    const moved = pages.length === 1 && found[0] && found[0].url !== targets[0] ? { pageRedirect: { from: targets[0]!, to: found[0].url } } : {}
+    return { content: pages.map(page => pageText(page, words, room)).join('\n\n---\n\n'), tainted: true, ...moved,
+      searchUrls: found.map(page => page.url), researchSources: found.map(({ url, title }) => ({ url, title })),
+      ...(found.some(page => new URL(page.url).hostname === 'www.youtube.com') ? { reachResult: true } : {}),
+      ...(found.length === pages.length ? { progressObserved: 'read-page' } : { outcome: 'unverified' }) }
   },
 })
 

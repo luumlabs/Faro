@@ -111,8 +111,7 @@ test('a long web read validates every slot, preserves order and limits simultane
         peak = Math.max(peak, ++active)
         await new Promise(resolve => setTimeout(resolve, url === urls[0] ? 20 : 1))
         active--
-        const content = url === urls[0] ? 'a'.repeat(1999) + '🌅' : 'Ficha ' + url
-        return { content, researchSources: [{ url, title: 'Ficha' }] }
+        return { url, title: 'Ficha', text: url === urls[0] ? '🌅'.repeat(9000) + 'a' : 'Ficha ' + url, at: Date.now() }
       },
     }
     const report = await reader.run(request, scope)
@@ -131,7 +130,7 @@ test('a long web read validates every slot, preserves order and limits simultane
     let started = 0
     scope.researchReads.share = async () => {
       if (++started === peak) stop.abort(new Error('reading cancelled'))
-      return { content: 'Ficha' }
+      return { url: '', title: '', text: 'Ficha', at: Date.now() }
     }
     await assert.rejects(reader.run(request, scope), /reading cancelled/)
     assert.equal(started, peak, 'cancellation stops the waiting reads')

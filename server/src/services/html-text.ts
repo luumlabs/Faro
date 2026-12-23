@@ -1,16 +1,21 @@
-import { newsAccessGate } from '../tools/news-attribution.ts'
-import { extractArticle, type ArticleDoc, type ArticleFacts, type Block } from './article.ts'
+import { pageGate } from '../tools/page-gate.ts'
+import { decodeEntities, extractArticle, type ArticleDoc, type ArticleFacts, type Block } from './article.ts'
 import type { Run } from '../../../shared/articles.ts'
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" }
+export { decodeEntities }
 
-function codePoint(ref: string): string | undefined {
-  const n = /^x[0-9a-f]+$/i.test(ref) ? parseInt(ref.slice(1), 16) : /^\d+$/.test(ref) ? Number(ref) : NaN
-  return Number.isInteger(n) && n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : undefined
+/** A page's bytes as text, in the encoding it declares (its header, or a `charset` in its first lines); UTF-8 otherwise. */
+export function decodePage(bytes: Buffer, contentType: string): string {
+  const declared = /charset\s*=\s*["']?([\w-]+)/i.exec(contentType)?.[1] ?? /charset\s*=\s*["']?([\w-]+)/i.exec(bytes.toString('latin1', 0, 2048))?.[1]
+  if (declared && !/^utf-?8$/i.test(declared)) {
+    try {
+      return new TextDecoder(declared).decode(bytes)
+    } catch {
+      // An encoding nobody knows: read as UTF-8.
+    }
+  }
+  return new TextDecoder().decode(bytes)
 }
-
-/** `&amp;`, `&#233;`, `&#xe9;` as the characters they stand for; an unknown one stays as written. */
-export const decodeEntities = (s: string) => s.replace(/&(#?\w+);/g, (m, e: string) => ENTITIES[e] ?? (e.startsWith('#') ? codePoint(e.slice(1)) ?? m : m))
 
 /*
  * Reading a page is one walk over its HTML. The page is whatever a site chose to send (up to 3 MB), and a pattern
@@ -93,7 +98,7 @@ export function htmlToText(html: string, base?: string, onLink?: (label: string,
   const titleAt = lowerAll.indexOf('<title')
   const titleOpen = titleAt === -1 ? -1 : lowerAll.indexOf('>', titleAt + 6)
   const titleClose = titleOpen === -1 ? -1 : lowerAll.indexOf('</title>', titleOpen + 1)
-  const title = (titleClose === -1 ? '' : html.slice(titleOpen + 1, titleClose)).replace(/\s+/g, ' ').trim()
+  const title = decodeEntities(titleClose === -1 ? '' : html.slice(titleOpen + 1, titleClose)).replace(/\s+/g, ' ').trim()
   const bodyAt = lowerAll.indexOf('<body')
   const bodyEnd = lowerAll.lastIndexOf('</body>')
   let body = bodyAt !== -1 && bodyEnd >= bodyAt + 5 ? html.slice(bodyAt, bodyEnd + 7) : html
@@ -141,7 +146,7 @@ export function htmlToText(html: string, base?: string, onLink?: (label: string,
     return { text: ' ' }
   })
   const text = cleanBody(body)
-  if (!ambiguous && start >= 0 && endMain > start && !newsAccessGate(title, text)) {
+  if (!ambiguous && start >= 0 && endMain > start && !pageGate(title, text)) {
     const primary = cleanBody(body.slice(start, endMain))
     if (primary) return { title, text: primary }
   }
@@ -151,7 +156,7 @@ export function htmlToText(html: string, base?: string, onLink?: (label: string,
 function cleanBody(body: string): string {
   return decodeEntities(body)
     .split('\n')
-    .map((l) => l.replace(/[ \t\f\v]+/g, ' ').trim())
+    .map((l) => l.replace(/\s+/g, ' ').trim())
     .filter((l, i, arr) => l || (arr[i - 1] ?? '') !== '')
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
@@ -198,6 +203,8 @@ export interface ExtractedPage {
   restricted?: true
   edition?: { published?: string; lang?: string }
   facts?: ArticleFacts
+  /** Its body as blocks, when it reads as an article. */
+  doc?: ArticleDoc
 }
 
 /**
@@ -228,7 +235,7 @@ export function extractPageMarkdown(html: string, base: string, mode: 'article' 
         const body = doc.blocks.map(block => renderBlock(block, markLinks)).filter(Boolean).join('\n\n')
         const header = meta.length ? `${meta.join(' · ')}\n\n` : ''
         if (body.length >= 240 || shortNews) {
-          return { title: doc.title, text: `${header}${body}`.trim(), article: facts.readable, facts, ...(restricted ? { restricted } : {}), ...(edition ? { edition } : {}) }
+          return { title: doc.title, text: `${header}${body}`.trim(), article: facts.readable, facts, doc, ...(restricted ? { restricted } : {}), ...(edition ? { edition } : {}) }
         }
       }
     } catch {}

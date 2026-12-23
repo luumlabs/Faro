@@ -1,0 +1,73 @@
+import dns from 'node:dns/promises'
+import { EventEmitter } from 'node:events'
+import https from 'node:https'
+import { syncBuiltinESMExports } from 'node:module'
+import { Readable } from 'node:stream'
+import type { TestContext } from 'node:test'
+
+export interface Reply {
+  status?: number
+  body?: string | Buffer
+  to?: string
+  /** `null` for a server that does not say what it sends. */
+  type?: string | null
+  headers?: Record<string, string>
+  delay?: number
+  /** It never answers, or sends its body and never closes. */
+  stalls?: boolean
+  open?: boolean
+}
+export interface Asked { url: string; host: string; body: string; headers: Record<string, string> }
+
+/**
+ * The public web of a test: every https request of the process is answered here and nothing leaves it. An address
+ * nobody answers for is a 404. The search of the base is on while the test lasts.
+ */
+export function publicWeb(t: TestContext, answer: (asked: Asked) => Reply | undefined) {
+  const asked: Asked[] = []
+  let active = 0, peak = 0
+  const env = process.env.FARO_DISABLE_CLI_SEARCH
+  process.env.FARO_DISABLE_CLI_SEARCH = '0'
+  const lookup = t.mock.method(dns, 'lookup', async () => [{ address: '203.0.113.1', family: 4 }])
+  const request = t.mock.method(https, 'request', (url: URL, options: { headers?: Record<string, string>; signal?: AbortSignal }, done: (response: Readable) => void) => {
+    const req = new EventEmitter()
+    let over = false
+    const settle = () => { if (!over) { over = true; active--; options.signal?.removeEventListener('abort', stop) } }
+    const stop = () => { settle(); req.emit('error', Object.assign(new Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR' })) }
+    const end = (sent?: string | Buffer) => {
+      const call: Asked = { url: url.href, host: url.hostname, body: sent?.toString() ?? '', headers: options.headers ?? {} }
+      asked.push(call)
+      peak = Math.max(peak, ++active)
+      options.signal?.addEventListener('abort', stop, { once: true })
+      if (options.signal?.aborted) return stop()
+      const reply = answer(call) ?? { status: 404 }
+      if (reply.stalls) return
+      const deliver = () => {
+        if (over) return
+        const body = Buffer.from(reply.body ?? '')
+        const stream = new Readable({ read() {} })
+        stream.push(body)
+        if (!reply.open) { settle(); stream.push(null) }
+        else stream.once('close', settle)
+        done(Object.assign(stream, { statusCode: reply.status ?? (reply.to ? 302 : 200),
+          headers: { ...(reply.type === null ? {} : { 'content-type': reply.type ?? 'text/html' }), ...(reply.to && { location: reply.to }), ...reply.headers } }))
+      }
+      if (reply.delay) setTimeout(deliver, reply.delay)
+      else queueMicrotask(deliver)
+    }
+    return Object.assign(req, { end })
+  })
+  syncBuiltinESMExports()
+  t.after(() => {
+    request.mock.restore()
+    lookup.mock.restore()
+    syncBuiltinESMExports()
+    if (env === undefined) delete process.env.FARO_DISABLE_CLI_SEARCH
+    else process.env.FARO_DISABLE_CLI_SEARCH = env
+  })
+  return { asked, urls: () => asked.map(call => call.url), peak: () => peak }
+}
+
+/** An article of a page, long enough to be read as one. */
+export const articleHtml = (title: string, body = `${title} documents the operating conditions and observed materials. `.repeat(5)) =>
+  `<html><head><title>${title}</title></head><body><article><h1>${title}</h1><p>${body}</p></article></body></html>`

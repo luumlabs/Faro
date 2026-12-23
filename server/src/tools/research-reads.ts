@@ -1,31 +1,44 @@
-import type { ToolResult } from './types.ts'
-
 interface Reading {
   controller: AbortController
   readers: number
-  finished: boolean
-  result: Promise<ToolResult>
+  at: number
+  /** Known once it has finished. */
+  value?: { result: unknown }
+  result: Promise<unknown>
 }
 
-/** One live research group. Each caller passes its own policy checks first.
- * Keep only successful reads, never across turns or on disk. A stopped job
- * releases its interest without interrupting the other readers. */
+const KEPT = 150
+/** Work that lasts hours must not decide on a page from the morning. */
+const FRESH_MS = 15 * 60_000
+
+/**
+ * What a turn has opened, so that opening it again costs nothing: the search that read a page, the model that wants
+ * the rest of it and the helpers share one reading. Each caller passes its own policy checks first. In memory, for as
+ * long as the turn lasts: never across turns nor on disk. A caller that stops releases its interest without
+ * interrupting the others.
+ */
 export class ResearchReads {
+  /** The last thing searched for in the turn: what a long page is being read for, unless its reader says. */
+  asked?: string
   private readonly entries = new Map<string, Reading>()
 
-  async share(key: string, signal: AbortSignal, load: (signal: AbortSignal) => Promise<ToolResult>, refresh = false): Promise<ToolResult> {
+  /** `keeps` says whether a result is worth keeping: a page that did not come is asked again. */
+  async share<T>(key: string, signal: AbortSignal, load: (signal: AbortSignal) => Promise<T>, keeps: (result: T) => boolean, refresh = false): Promise<T> {
     signal.throwIfAborted()
     let entry = this.entries.get(key)
-    if (!entry || refresh && entry.finished) {
+    if (!entry || entry.value && (refresh || Date.now() - entry.at > FRESH_MS)) {
       const controller = new AbortController()
-      const reading: Reading = { controller, readers: 0, finished: false, result: load(controller.signal) }
+      const work = load(controller.signal)
+      const reading: Reading = { controller, readers: 0, at: Date.now(), result: work }
+      this.entries.delete(key)
       this.entries.set(key, reading)
+      if (this.entries.size > KEPT) for (const [old, { value }] of this.entries) if (value) { this.entries.delete(old); break }
       const discard = () => {
         if (this.entries.get(key) === reading) this.entries.delete(key)
       }
-      reading.result.then(result => {
-        reading.finished = true
-        if (result.outcome || !result.researchSources?.length) discard()
+      work.then(result => {
+        reading.value = { result }
+        if (!keeps(result)) discard()
       }, discard)
       entry = reading
     }
@@ -39,13 +52,16 @@ export class ResearchReads {
     try {
       const result = await Promise.race([current.result, stopped])
       signal.throwIfAborted()
-      return result
+      return result as T
     } finally {
       signal.removeEventListener('abort', cancel)
-      if (--current.readers === 0 && !current.finished) {
+      if (--current.readers === 0 && !current.value) {
         if (this.entries.get(key) === current) this.entries.delete(key)
         current.controller.abort()
       }
     }
   }
+
+  /** After a pause, a page may say something else. */
+  clear() { this.entries.clear() }
 }

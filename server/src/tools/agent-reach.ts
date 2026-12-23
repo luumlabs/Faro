@@ -62,7 +62,8 @@ const controls = /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u
 const secretParam =
   /(^|[_-])(token|key|signature|sig|pass(word)?|secret|session(id)?|credential|authorization|auth|code)($|[_-])/i
 
-function publicUrl(raw: unknown, channel: AgentReachChannel): string | undefined {
+/** The address as another service may be told it, or nothing when it is private, has a credential or is not of that channel. */
+export function publicUrl(raw: unknown, channel: AgentReachChannel): string | undefined {
   if (typeof raw !== 'string' || raw.length > 2048 || controls.test(raw) || /[\\\s]/.test(raw)) return
   try {
     const u = new URL(raw)
