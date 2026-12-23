@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { formatValue } from '../../components/chat/visual/format.ts'
 import { endpointPosition } from '../../components/chat/visual/geometry.ts'
+import { given } from '../../components/chat/visual/layout.ts'
 import { lineTone, shapeTone } from '../../components/chat/visual/tones.ts'
 import type { SpatialChart } from '../../components/chat/visual/types.ts'
 import { t } from '../../i18n/index.ts'
@@ -14,7 +15,7 @@ type Projection = '3D' | 'XY' | 'XZ' | 'YZ'
 
 /** Equal screen lengths for each axis's full range; the key gives their separate units and domains.
  * A projection can reveal points hidden behind each other in the oblique view. */
-export function SpatialPlot({ chart, width, locale, label }: { chart: SpatialChart; width: number; locale: string; label: string }) {
+export function SpatialPlot({ chart, width, locale, label, tall }: { chart: SpatialChart; width: number; locale: string; label: string; tall?: number }) {
   const [view, setView] = useState<Projection>('3D')
   const [solo, setSolo] = useState<number>()
   const bars = chart.type === 'bar3d'
@@ -31,7 +32,7 @@ export function SpatialPlot({ chart, width, locale, label }: { chart: SpatialCha
   }
   const domain = { x: axis('x'), y: axis('y'), z: axis('z') }
   const normal = (v: number, a: Axis) => endpointPosition(v, domain[a].min, domain[a].max)
-  const height = Math.min(320, Math.max(140, width * .54))
+  const height = tall ? given(tall, 140, width * .7) : Math.min(320, Math.max(140, width * .54))
   const pad = 18, w = width - pad * 2, h = height - pad * 2
   const project = ({ x, y, z }: XYZ) => {
     if (view === '3D') return [pad + (.22 + .78 * x - .22 * y) * w, pad + (1 - .72 * z - .16 * x - .12 * y) * h] as const

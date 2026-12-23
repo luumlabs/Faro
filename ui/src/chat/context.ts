@@ -11,6 +11,8 @@ export interface VisualMessage {
   id: string
   /** When it arrived (ISO 8601). */
   createdAt: string
+  /** The conversation it is in: where a question answered on a slide is answered. */
+  conversationId?: string
 }
 
 /** Outside a conversation (a page of samples) there is none. */

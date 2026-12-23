@@ -376,7 +376,8 @@
 }
 
 /* ── Antes y después: la misma vista, una sobre otra, y la línea que se arrastra ───────────────────────────── */
-@property --at {
+/* Registrada para que se pueda mover; su nombre es solo de aquí: una propiedad registrada vale lo mismo en toda la página. */
+@property --split {
   syntax: '<percentage>';
   inherits: true;
   initial-value: 50%;
@@ -389,14 +390,14 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-  transition: --at var(--fluid) var(--ease-out);
+  transition: --split var(--fluid) var(--ease-out);
 }
 /* Con la mano encima, la línea va con ella; al cogerla lejos de donde estaba, llega enseguida. */
 .al-frame:active {
   transition: none;
 }
 .al-frame[data-goes] {
-  transition: --at var(--quick) var(--ease-out);
+  transition: --split var(--quick) var(--ease-out);
 }
 .al-frame .pic {
   position: absolute;
@@ -405,13 +406,13 @@
   border-radius: var(--r-m);
 }
 .al-frame .pic + .pic {
-  clip-path: inset(0 calc(100% - var(--at)) 0 0);
+  clip-path: inset(0 calc(100% - var(--split)) 0 0);
 }
 .al-line {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--at) - 19px);
+  left: calc(var(--split) - 19px);
   display: grid;
   place-items: center;
   width: 38px;
@@ -459,9 +460,9 @@
 }
 @keyframes al-hint {
   30% {
-    --at: 60%;
+    --split: 60%;
   }
   68% {
-    --at: 43%;
+    --split: 43%;
   }
 }

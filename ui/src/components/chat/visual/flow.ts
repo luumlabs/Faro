@@ -1,4 +1,5 @@
 import { addReadings } from './geometry.ts'
+import { given } from './layout.ts'
 import { finite, list } from './plot.ts'
 import type { FlowChart } from './types.ts'
 
@@ -174,9 +175,10 @@ export function ribbonAt(r: Pick<FlowRibbon, 'x0' | 'x1'>, x: number): number | 
 
 /**
  * A flow laid out at width `W`. `words(i)`: how wide the words written beside name `i` are, in pixels (its name and
- * its value); they decide the room kept on the left of the first column and on the right of the last.
+ * its value); they decide the room kept on the left of the first column and on the right of the last. `tall`: the
+ * height it is given, where its place has one.
  */
-export function layoutFlow(m: FlowModel, W: number, words: (i: number) => number): FlowLayout {
+export function layoutFlow(m: FlowModel, W: number, words: (i: number) => number, tall?: number): FlowLayout {
   const n = m.names.length
   const cols = Math.max(2, m.cols)
   const { nodeW, line, pad } = FLOW
@@ -193,8 +195,8 @@ export function layoutFlow(m: FlowModel, W: number, words: (i: number) => number
   const order: number[][] = Array.from({ length: cols }, () => [])
   for (let i = 0; i < n; i++) order[Math.min(cols - 1, m.col[i]!)]!.push(i)
   const crowd = Math.max(1, ...order.map((o) => o.length))
-  const base = Math.round(Math.min(W > 720 ? 460 : 300, Math.max(FLOW.minH, W * 0.5)))
-  const gap = crowd * line + (crowd - 1) * FLOW.gap + 2 * pad <= Math.max(base, 300) ? FLOW.gap : FLOW.tight
+  const base = tall ? given(tall, FLOW.minH, W * 0.8) : Math.round(Math.min(W > 720 ? 460 : 300, Math.max(FLOW.minH, W * 0.5)))
+  const gap = crowd * line + (crowd - 1) * FLOW.gap + 2 * pad <= (tall ? base : Math.max(base, 300)) ? FLOW.gap : FLOW.tight
   const H = Math.max(base, crowd * line + (crowd - 1) * gap + 2 * pad)
   // How many pixels a unit of value is: the most that lets every column fit, each name keeping its line.
   const fits = (k: number) => order.every((o) => o.reduce((s, i) => s + Math.max(m.value[i]! * k, line), 0) + (o.length - 1) * gap <= H - 2 * pad)

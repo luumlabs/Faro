@@ -4,9 +4,10 @@ import { ControlArt } from '../art/ControlArt.tsx'
 import { Mark } from '../art/Marks.tsx'
 import { brandOfAddress } from '../art/marks.ts'
 import { StepArt } from '../art/StepArt.tsx'
-import { cleanPageDescription, opensHere, publisherName, readMinutesOf, shelve, splitEditorialNote, storyPhoto, type Placed, type StoryPhoto } from '../components/chat/articles.ts'
+import { cleanPageDescription, isProduct, opensHere, publisherName, readMinutesOf, shelve, splitEditorialNote, storyPhoto, type Placed, type StoryPhoto } from '../components/chat/articles.ts'
 import type { LinkCard } from '../components/chat/visual/types.ts'
 import { fresh } from '../components/explore/motion.ts'
+import { shopPriceParts } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
 import { useArticleMeta } from './article-meta.ts'
 import { asPick, CardTitle, Ring, useCard, type CardPlace } from './Card.tsx'
@@ -111,16 +112,24 @@ function Story({ item, place, photo, compact }: { item: LinkCard; place: CardPla
 /**
  * A plain link: one line that opens outside. Its mark (its small picture when the page gave one, the house's own
  * drawing, or a small globe), its name, where it is, and what Faro says of it; one whose page could not be read says
- * so instead of pretending a preview.
+ * so instead of pretending a preview. `sheet`: a line of a slide, which may also be a story, read here, or a thing.
  */
-function PlainLink({ item, place }: { item: LinkCard; place: CardPlace }) {
+function PlainLink({ item, place, sheet = false }: { item: LinkCard; place: CardPlace; sheet?: boolean }) {
   const picture = useMedia(item.image, 480)
   const pictured = !!item.image && !picture.failed
   const reader = useReader()
-  const card = useCard(item, place, () => {
-    reader?.reserve()
-    openExternal(item.url)
-  })
+  // A deck seen large is over the reader, which could not be seen behind it: from there the page opens outside.
+  const reads = sheet && !!reader && opensHere(item, place.message)
+  const card = useCard(
+    item,
+    place,
+    () => {
+      if (reads && !card.button.current?.closest('[data-modal]')) return reader!.open({ message: place.message!, ref: item.ref!, card: item, from: card.button.current })
+      reader?.reserve()
+      openExternal(item.url)
+    },
+    reads,
+  )
   const said = useSaid(item)
   const brand = brandOfAddress(item.url)
   const unread = item.kind === undefined && !item.description && !item.image
@@ -132,19 +141,46 @@ function PlainLink({ item, place }: { item: LinkCard; place: CardPlace }) {
           {pictured ? picture.url && <img className="ac-img" src={picture.url} alt="" draggable={false} /> : brand ? <Mark mark={{ kind: 'brand', id: brand }} className="ac-brand" /> : <StepArt kind="web" />}
         </span>
         <div className="ac-words">
-          <CardTitle card={card} about={[said.ids.meta]}>
+          <CardTitle card={card} here={reads} about={[said.ids.meta]}>
             {item.title}
           </CardTitle>
           <p className="ac-meta" id={said.ids.meta}>
+            {sheet && item.price && <span className="ac-price">{shopPriceParts(item.price, !!item.offerReadAt).join('')}</span>}
             <span className="ac-site">{publisherName(item.site)}</span>
             {unread && <span className="ac-fact">{t('articulos.sinVistaPrevia')}</span>}
             {words && <span className="ac-fact ac-said">{words}</span>}
           </p>
         </div>
-        <Ring card={card} title={item.title} />
-        <ControlArt name="web" className="ac-out" />
+        {!sheet && <Ring card={card} title={item.title} />}
+        {!reads && <ControlArt name="web" className="ac-out" />}
       </article>
     </li>
+  )
+}
+
+/** The most things that stand side by side on a sheet. */
+const SIDE_BY_SIDE = 4
+
+/**
+ * What a slide holds of what Faro found: a few things, side by side as in the conversation; anything else, a line each.
+ * Nothing here slides across: that is how a sheet is turned.
+ */
+export function SheetLinks({ items, label }: { items: LinkCard[]; label: string }) {
+  const message = useVisualMessage()
+  const things = items.length <= SIDE_BY_SIDE && items.every(isProduct)
+  const place = (i: number): CardPlace => ({ order: i, at: i, of: items.length, message: message?.id, onRange: () => {} })
+  return (
+    <div className="ac">
+      {things ? (
+        <Products things={items.map((item, index) => ({ item, index }))} place={(_, i) => place(i)} hidden={false} label={label} />
+      ) : (
+        <ul className="ac-list ac-links" data-n={items.length} aria-label={label}>
+          {items.map((item, i) => (
+            <PlainLink key={i} item={item} place={place(i)} sheet />
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 

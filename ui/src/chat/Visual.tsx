@@ -23,7 +23,7 @@ import { FileCards } from './Files.tsx'
 import { Compare, Track } from './Outline.tsx'
 import { Controls } from './plot/Controls.tsx'
 import { Large } from './plot/Large.tsx'
-import { IN_CHAT, PlotContext } from './plot/context.ts'
+import { IN_CHAT, PlotContext, usePlotEnv } from './plot/context.ts'
 import { keptHidden, Numbers } from './plot/Numbers.tsx'
 import { Route } from './Route.tsx'
 import { sharesAnswers, SlideBlock } from './Slides.tsx'
@@ -60,8 +60,8 @@ function readTable(chart: Chart, locale: string) {
 }
 
 /**
- * A chart seen large, over the whole window (diseno-visuales.md §1.7): its title in the large serif, the same chart
- * at the width it is given, explorable as in the conversation, and its numbers one touch away. Esc, or the cross,
+ * A chart seen large, over the whole window: its title in the large serif, the same chart at the width it is given,
+ * explorable as in the conversation, and its numbers one touch away. Esc, or the cross,
  * puts it away and the focus goes back to the drawing that opened it (chat/plot/Large.tsx).
  */
 function ChartLarge({ chart, locale, mode, table, open, onChange, onClose }: { chart: Chart; locale: string; mode: AxesMode; table: DataTable; open: boolean; onChange: (open: boolean) => void; onClose: () => void }) {
@@ -72,8 +72,8 @@ function ChartLarge({ chart, locale, mode, table, open, onChange, onClose }: { c
     <Large label={name} className="pl-large" focus=".pl-large-close" onClose={onClose}>
       <div className="pl-large-sheet" data-ex-scope="">
         <header className="pl-large-head">
-          {/* Its own watercolour behind the title alone, the same for the same title, faded out before the chart; by night it
-              gives light (the large view is the light's showcase at night: diseno-visuales.md §1.7). */}
+          {/* Its own watercolour behind the title alone, the same for the same title, faded out before the chart; by night
+              it gives light. */}
           <Wash scene="still" seed={seedOf(`large:${name}`)} size="large" glow className="pp-large-wash" />
           <div className="pl-large-words">
             {chart.title && <h2 className="pl-large-title">{chart.title}</h2>}
@@ -97,12 +97,14 @@ function ChartLarge({ chart, locale, mode, table, open, onChange, onClose }: { c
  * One chart with what goes with it: its title, the drawing (explorable: chat/Chart.tsx), and two drawn controls
  * beside the title, the ledger (its numbers, which sort and copy: chat/plot/Numbers.tsx) and the open window (seen
  * large). What is not a picture (a table, a calendar, a tree…) is its numbers, open. While they are few, the numbers
- * of a drawing are in the page even closed, for a screen reader.
+ * of a drawing are in the page even closed, for a screen reader. On a slide it has no controls of its own: the deck is
+ * what is seen large.
  */
 function ChartBlock({ chart: given, locale }: { chart: Chart; locale: string }) {
   const id = useId()
   const plotId = useId()
   const follow = useContext(FollowContext)
+  const onSlide = usePlotEnv().where === 'deck'
   const [open, setOpen] = useState(false)
   const [large, setLarge] = useState(false)
   const [axes, setAxes] = useState(false)
@@ -128,13 +130,13 @@ function ChartBlock({ chart: given, locale }: { chart: Chart; locale: string }) 
     // A table is made of words in order like a plan or a set of options: its title has their lettering (styles/outline.css).
     <figure className={chart.type === 'table' ? 'vis-chart vis-ledger' : 'vis-chart'} data-ex-scope={picture ? '' : undefined}
       aria-label={chart.title || chart.subtitle || t(picture ? 'chat.grafica' : 'visual.datos')}>
-      {(chart.title || chart.subtitle || picture) && (
+      {(chart.title || chart.subtitle || (picture && !onSlide)) && (
         <figcaption className={picture ? 'pl-cap' : undefined}>
           {(chart.title || chart.subtitle) && <span className="pl-titleblock">
             {chart.title && <span className="vis-chart-title">{chart.title}</span>}
             {chart.subtitle && <span className="vis-sub">{chart.subtitle}</span>}
           </span>}
-          {picture && (
+          {picture && !onSlide && (
             <Controls
               numbers={{
                 open,

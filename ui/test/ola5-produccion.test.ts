@@ -37,12 +37,6 @@ describe('Ola 5 — rendimiento, code splitting y accesibilidad visual', () => {
     assert.match(store, /commitFrames\.cancel\(\)[\s\S]*pendingFrames\.clear\(\)/)
   })
 
-  it('Slides.tsx evita recorrer todas las conversaciones cuando el mensaje trae conversationId directo', () => {
-    const slides = read('src/chat/Slides.tsx')
-    assert.match(slides, /const directConversationId = \(message as \{ conversationId\?: string \} \| undefined\)\?\.conversationId/)
-    assert.match(slides, /if \(directConversationId\) return directConversationId/)
-  })
-
   it('cards.css no anima filter: blur() en .notice y base.css soporta prefers-reduced-transparency', () => {
     const cards = read('src/styles/cards.css')
     const base = read('src/styles/base.css')

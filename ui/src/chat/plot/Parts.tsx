@@ -27,9 +27,9 @@ export function partsLegend(c: PieChart, locale: string): LegendItem[] {
 const r1 = (v: number) => Math.round(v * 10) / 10
 
 /** The picture alone: the ring (or the pie), or the one bar split in its parts when they are many. */
-export function PartsSvg({ c, W, locale, label, seed = 0, fresh }: { c: PieChart; W: number; locale: string; label: string; seed?: number; fresh?: boolean }) {
+export function PartsSvg({ c, W, locale, label, seed = 0, fresh, room }: { c: PieChart; W: number; locale: string; label: string; seed?: number; fresh?: boolean; room?: number }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
-  const { parts, total, split, bar, D, R, arcs } = layoutParts(c, W)
+  const { parts, total, split, bar, D, R, arcs } = layoutParts(c, W, room)
   const tones = seriesStyles(c).map((x) => x.tone)
   const by = (i: number) => (fresh ? ({ '--i': i } as CSSProperties) : undefined)
   // A seventh part is the first one's colour again, under the pen hatch (tones.ts).
@@ -62,6 +62,8 @@ export function PartsSvg({ c, W, locale, label, seed = 0, fresh }: { c: PieChart
   const cx = D / 2
   const cy = D / 2
   const r0 = ringInner(c, R)
+  // The total grows with a ring that is given room (19 px in the conversation).
+  const figure = Math.round(Math.min(34, Math.max(19, R * 0.24)))
   const slices = arcs.map((arc, i) => ({ i, arc, d: sectorPath(cx, cy, r0, R, arc.from, arc.to) }))
   // A slice is painted when it is wide enough where it is narrowest (at the hole, or half way in on a pie).
   const narrow = (a: { from: number; to: number }) => (a.to - a.from) * Math.max(r0, R * 0.5)
@@ -84,7 +86,7 @@ export function PartsSvg({ c, W, locale, label, seed = 0, fresh }: { c: PieChart
         })}
       {r0 > 0 && (
         <>
-          <text x={cx} y={cy + (c.centerLabel ? 0 : 5)} textAnchor="middle" className="total">
+          <text x={cx} y={cy + (c.centerLabel ? 0 : figure * 0.27)} textAnchor="middle" className="total" style={figure > 19 ? { fontSize: figure } : undefined}>
             {formatValue(total, c, locale, { compact: true })}
           </text>
           {c.centerLabel && (

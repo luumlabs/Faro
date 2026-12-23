@@ -275,7 +275,7 @@ test('the gauge is a dial: zones washed outside, the value one stroke of a brush
     assert.ok(height <= (W <= 400 ? 175 : 24 + 1.5 * radius(W) + 24), `${W}: ${height} px tall`)
     for (const m of out.matchAll(/ x="(-?[\d.]+)"/g)) assert.ok(Number(m[1]) >= 0 && Number(m[1]) <= W, `${W}: a word at ${m[1]} leaves the piece`)
   }
-  assert.deepEqual([320, 375, 400].map(radius), [84, 84, 84], 'a phone: small on purpose')
+  assert.deepEqual([320, 375, 400].map((W) => radius(W)), [84, 84, 84], 'a phone: small on purpose')
   assert.ok(radius(1000) > 140 && radius(720) > 130, 'seen large, or in a wide column, it grows')
   // Without a goal there are no words for one.
   assert.doesNotMatch(html(createElement(DialPlot as never, { c: { ...g, target: undefined }, W: 320, locale: 'es', label: 'x' })), /pp-goal/)
@@ -314,20 +314,20 @@ test('the goal is a tick of ink in a notch of paper that crosses the stroke, the
   assert.ok(p0 < R * ARC && p1 > R * ARC && p1 < R)
 })
 
-test('seen large the dial takes the window\'s height, as wide as its words allow; in a column it stays as small as it was', async () => {
+test('given a height of its own the dial takes it, as wide as its words allow; in a column it stays as small as it was', async () => {
   const { DialPlot, radius } = await load<{ DialPlot: Comp; radius: (W: number, room?: number) => number }>('src/chat/plot/Dial.tsx')
-  // 737 px of chart (a large view on a Mac) and 462 px of height left under the title: half of it.
-  assert.equal(radius(737, 462), 231)
+  // 737 px of chart (a large view on a Mac) and 462 px of height left under the title: all of it, with its two ends.
+  assert.equal(radius(737, 462), 278)
   assert.equal(radius(737), radius(737, undefined), 'in the column, nothing changes')
   assert.ok(radius(737, 462) > radius(737), 'large, it grows')
-  // Never wider than its words let it, and never smaller than the dial of a column.
+  // Never wider than its words let it, and never too small to be read.
   assert.equal(radius(400, 2000), 400 / 2 - 64, 'by the width')
-  assert.equal(radius(400, 50), radius(400), 'a tiny window does not shrink it')
+  assert.deepEqual([radius(400, 150), radius(400, 50)], [70, 48])
   // The piece is as tall as the dial is, and fits the room it was given; its figure grows with it.
   const g: C<'gauge'> = { type: 'gauge', value: 96, min: 0, max: 150, target: 120, label: '96 de 150 €' }
   const big = html(createElement(DialPlot as never, { c: g, W: 737, locale: 'es', label: 'x', room: 462 }))
   const height = Number(/height="(\d+)"/.exec(big)![1])
-  assert.ok(height <= 462 && height > 462 * 0.6, `${height} px tall in 462`)
+  assert.ok(height <= 462 && height > 462 * 0.9, `${height} px tall in 462`)
   assert.match(big, /class="total pp-figure" style="font-size:44px"/)
   // Its brush and its goal grow with it, a little: the same on a phone as before (3.6 to 7 px), 11 px at R 370.
   assert.deepEqual([48, 84, 93].map(brushWidth).map((v) => Math.round(v * 100) / 100), [3.6, 6.3, 6.98])
@@ -755,14 +755,14 @@ test('a web names each series at its outermost vertex, never over another name, 
       assert.ok(mine.x0 >= 0 && mine.x1 <= L.W + 0.5 && mine.y0 >= 0 && mine.y1 <= L.H, `${W}: «${w.text}» stays in the picture`)
     }
   }
-  // Seen large it takes the window's height, as wide as its names allow, and stays centred; in a column it is as small as ever.
+  // Given a height of its own it takes it, as wide as its names allow, and stays centred; in a column it is as small as ever.
   const small = layoutWeb(radar, 592)
   assert.deepEqual([small.W, small.R, small.H], [440, 110, 272])
   assert.deepEqual([layoutWeb(radar, 592, undefined).R, layoutWeb(radar, 358).R, layoutWeb(radar, 288).R], [110, 110, 78], 'a phone: as before')
   const big = layoutWeb(radar, 718, 740)
   assert.ok(big.R > 250 && big.R <= (740 - 92) / 2, `${big.R}`)
   assert.ok(big.H <= 740 - 40 && big.W <= 718 && big.W >= 2 * (big.R + 66) - 1, 'in the window and as wide as its names need')
-  assert.equal(layoutWeb(radar, 718, 100).R, 110, 'a tiny window does not shrink it')
+  assert.deepEqual([layoutWeb(radar, 718, 200).R < 110, layoutWeb(radar, 718, 100).R], [true, 40], 'smaller where there is less, down to what can be read')
   assert.equal(layoutWeb(radar, 300, 900).R, 300 / 2 - 66, 'never wider than its names allow')
   for (const w of big.words) assert.ok(w.x > 0 && w.x < big.W && w.y > 0 && w.y < big.H, 'its names stay inside it')
   const { Plot } = await load<{ Plot: Comp }>('src/chat/Chart.tsx')

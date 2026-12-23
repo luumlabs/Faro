@@ -193,8 +193,8 @@ function Listen({ text, id, conversationId }: { text: string; id: string; conver
  * A visual a tool showed, and the message it came in (chat/context.ts). One object per message: what reads it is not
  * drawn again while the rest of the turn is written.
  */
-const ShownVisual = memo(function ShownVisual({ id, createdAt, visual }: { id: string; createdAt: string; visual: unknown }) {
-  const message = useMemo<VisualMessage>(() => ({ id, createdAt }), [id, createdAt])
+const ShownVisual = memo(function ShownVisual({ id, createdAt, conversationId, visual }: { id: string; createdAt: string; conversationId: string; visual: unknown }) {
+  const message = useMemo<VisualMessage>(() => ({ id, createdAt, conversationId }), [id, createdAt, conversationId])
   return (
     <VisualContext.Provider value={message}>
       <Visual visual={visual} />
@@ -233,7 +233,7 @@ const StretchBlock = memo(function StretchBlock({ stretch, conversationId, live,
         <Prose key={m.id} text={m.content} className="said his" />
       ))}
       {view.visuals.map((m) => (
-        <ShownVisual key={m.id} id={m.id} createdAt={m.createdAt} visual={m.visual} />
+        <ShownVisual key={m.id} id={m.id} createdAt={m.createdAt} conversationId={m.conversationId} visual={m.visual} />
       ))}
       <Album images={view.pictures} label={t('chat.galeria')} />
       {/* The answer names its first stored reply; while it is still being written it names none (it is not kept yet). */}

@@ -1,10 +1,11 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { ControlArt } from '../art/ControlArt.tsx'
-import { albumLayout, labelOf, placeOf, ratioOf } from '../components/chat/visual/album.ts'
+import { albumLayout, labelOf, placeOf, ratioOf, wordsUnder } from '../components/chat/visual/album.ts'
 import type { GalleryImage, GalleryMode } from '../components/chat/visual/types.ts'
 import { useWidth } from '../explore/useWidth.ts'
 import { t } from '../i18n/index.ts'
 import { Picture, usePicture, type PictureRef } from './Picture.tsx'
+import { usePlotEnv } from './plot/context.ts'
 import { Shelf } from './Shelf.tsx'
 import { Minis, Turner } from './Turner.tsx'
 import { PictureViewer } from './Viewer.tsx'
@@ -77,7 +78,9 @@ interface AlbumWays {
 /** Pictures with their own shapes, however many they are. */
 export function Album({ images, label, numbered = false, sheet = false, foot }: AlbumWays) {
   const [open, setOpen] = useState<number>()
-  const [box, width] = useWidth()
+  // A wide sheet gives them a height too: they take what there is, and their words fit under them.
+  const { fill, scale } = usePlotEnv()
+  const [box, width, height] = useWidth(sheet && fill)
   const [shapes, learn] = useShapes(images)
   if (!images.length) return null
   const says = !!foot || numbered || images.some(worded)
@@ -115,7 +118,8 @@ export function Album({ images, label, numbered = false, sheet = false, foot }: 
     const across = width || 640
     const narrow = across < 480
     const gap = says ? 14 : narrow ? 4 : 6
-    const { rows, lead, ...size } = albumLayout(shapes, { width: across, gap, tallest: narrow ? across * 1.4 : 440, worded: says })
+    const room = height ? { tallest: height, under: says ? wordsUnder(images) * scale : 0 } : { tallest: narrow ? across * 1.4 : 440 }
+    const { rows, lead, ...size } = albumLayout(shapes, { width: across, gap, worded: says, ...room })
     const place = (i: number, style: CSSProperties) => (
       <li key={i} style={style}>
         {figure(i)}
@@ -225,7 +229,7 @@ function Over({ images, label }: { images: PictureRef[]; label: string }) {
     }
     const { left, width } = el.getBoundingClientRect()
     held.at = Math.max(0, Math.min(100, ((e.clientX - left) / width) * 100))
-    el.style.setProperty('--at', `${held.at.toFixed(2)}%`)
+    el.style.setProperty('--split', `${held.at.toFixed(2)}%`)
   }
   const up = () => {
     if (hand.current?.at !== undefined) setAt(hand.current.at)
@@ -243,7 +247,7 @@ function Over({ images, label }: { images: PictureRef[]; label: string }) {
       <div
         ref={frame}
         className="al-frame"
-        style={{ '--shape': placeOf(ratioOf(images[1]!.px)).toFixed(3), '--own': `${Math.max(...images.map((image) => image.px?.[0] ?? 0)) || 4000}px`, '--at': `${at.toFixed(2)}%` } as CSSProperties}
+        style={{ '--shape': placeOf(ratioOf(images[1]!.px)).toFixed(3), '--own': `${Math.max(...images.map((image) => image.px?.[0] ?? 0)) || 4000}px`, '--split': `${at.toFixed(2)}%` } as CSSProperties}
         onPointerDown={(e) => {
           dragged.current = false
           if (e.button === 0) hand.current = { x: e.clientX }

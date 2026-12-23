@@ -1,5 +1,5 @@
 import { fit, textWidth, wrapTwo } from './geometry.ts'
-import { plotHeight } from './layout.ts'
+import { given, plotHeight } from './layout.ts'
 import { finite } from './plot.ts'
 import type { QuadrantChart, Tone } from './types.ts'
 
@@ -191,7 +191,9 @@ function leaderCrosses(d: { px: number; py: number; r: number }, b: Box, taken: 
   return false
 }
 
-export function layoutQuadrant(c: QuadrantChart, W: number): QuadrantLayout {
+/** `tall`: the height it is given, where its place has one. */
+export function layoutQuadrant(c: QuadrantChart, W: number, tall?: number): QuadrantLayout {
+  if (tall) return build(c, W, given(tall, 180, W * 0.9))
   const raw = Array.isArray(c.points) ? c.points.filter((p) => p && typeof p.label === 'string' && finite(p.x) && finite(p.y)) : []
   // A sheet with many points starts taller: there are more names to stand beside their points. And it grows, a little at
   // a time, while a name has still no place: better a taller sheet than a point nobody can name.
