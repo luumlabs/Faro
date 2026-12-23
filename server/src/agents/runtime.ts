@@ -2490,7 +2490,11 @@ export class Runtime {
       ctx.researchReads ??= new ResearchReads()
       ctx.parallelWork = async command => {
         helpers ??= new TurnHelpers({
-          ctx, humanId, origins, request, correction, briefOnly, provider, cfg, reasoning, interrupted: newerInputWaits,
+          ctx, humanId, origins, request, correction, briefOnly, interrupted: newerInputWaits,
+          // The turn's own at each moment: another model may take over while they work (thinkWith).
+          get provider() { return provider },
+          get cfg() { return cfg },
+          get reasoning() { return reasoning },
         })
         return helpers.command(command)
       }
@@ -2559,7 +2563,8 @@ export class Runtime {
     signal.addEventListener('abort', releaseProtection, { once: true })
     try {
       milestones.advance()
-      steps: for (let step = 0; step < maxSteps; step++) {
+      // A step that ends the turn (a hand-off, a card) still has its closing words after it, also when it was the last.
+      steps: for (let step = 0; step < maxSteps || ending; step++) {
         if (signal.aborted) throw stopped()
         if (question) {
           ask()
@@ -3346,7 +3351,7 @@ export class Runtime {
             updatedAt: new Date().toISOString(),
           })
         }
-      } else if (!givingWay && canTakeIn && !ending && this.hasPendingTakeIn(conversationId)) {
+      } else if (!givingWay && canTakeIn && this.hasPendingTakeIn(conversationId)) {
         // User steered on the final step of this round: hand straight off to the waiting user turn in drain() without
         // queueing a stale «continue» behind it.
         if (progress && progressPersisted) {
@@ -4938,8 +4943,10 @@ export class Runtime {
         app.db.run('DELETE FROM run_queue WHERE id = ?', row.id)
       })
     }
-    // The helpers of a turn that was cut ended with Faro: what goes on from it must not wait for them.
+    // The helpers of a turn that was cut ended with Faro, and so did its wait for a model that did not answer: what goes
+    // on from it must not wait for them, nor does its chat go on saying that it does.
     for (const conversationId of new Set(rows.filter((r) => r.state === 'running').map((r) => r.conversationId))) {
+      for (const { id } of app.db.all<{ id: string }>("SELECT id FROM messages WHERE conversation_id = ? AND source = 'relief' AND hidden = 0 AND json_valid(meta) AND json_extract(meta, '$.modelWaits')", conversationId)) app.conversations.updateMessage(id, { hidden: true })
       const receipt = app.db.get<{ id: string }>("SELECT id FROM messages WHERE conversation_id = ? AND tool_name = 'parallel_work' ORDER BY seq DESC LIMIT 1", conversationId)
       const ended = receipt && endedWithFaro(app.conversations.message(receipt.id)!)
       if (ended) app.conversations.updateMessage(receipt.id, ended)

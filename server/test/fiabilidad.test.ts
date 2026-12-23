@@ -454,6 +454,28 @@ test('quit: an answer that was complete when Faro quit is finished work', async 
   app.db.close()
 })
 
+test('crash: while it waited for a model that did not answer, the work goes on and its chat stops saying that it waits', async () => {
+  const dir = tmp()
+  const first = setup(dir)
+  const c = first.app.conversations.create(first.agent.id)
+  script = (req) => {
+    if (req.messages.at(-1)?.role === 'tool') throw Object.assign(new Error('fetch failed'), { retryable: true })
+    return { calls: [{ name: 'task_list', args: {} }] }
+  }
+  first.app.runtime.send(c.id, { text: 'Prepara el informe', source: 'mac' })
+  await until(() => said(first.app, c.id).some((m) => /Sigo intentándolo/.test(m)))
+  first.app.db.close()
+
+  const { app } = setup(dir)
+  script = () => ({ text: 'Informe terminado' })
+  app.runtime.recover()
+  await until(() => !app.runtime.running().length)
+  const lines = said(app, c.id)
+  assert.equal(lines.at(-1), 'Informe terminado')
+  assert.ok(!lines.some((m) => /Sigo intentándolo/.test(m)))
+  app.db.close()
+})
+
 test('crash: a turn that brings Faro down three times in a row waits for her word instead of starting a fourth time', async () => {
   const dir = tmp()
   let { app, agent } = setup(dir)

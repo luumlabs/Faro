@@ -180,6 +180,33 @@ test('her model runs out: the turn goes on with the one that last answered her, 
   }
 })
 
+test('the helpers of a turn whose model runs out think with the stand-in too', async (t) => {
+  const { app, say, warm, use } = await fresh()
+  const helped: string[] = []
+  const done = (content: string, args?: object): StreamEvent => ({ type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content, toolCalls: args && [{ id: `p${JSON.stringify(args).length}`, name: 'parallel_work', arguments: JSON.stringify(args) }] } })
+  const answers = (id: string, work: () => StreamEvent | Promise<StreamEvent>) => t.mock.method(PROVIDERS.find((p) => p.id === id)!, 'chat', async function* (req: ChatRequest): AsyncGenerator<StreamEvent> {
+    if (req.auxiliaryRead) helped.push(id)
+    yield req.auxiliaryRead ? done('Hallazgo.') : await work()
+  })
+  const start = (title: string, brief: string) => done('', { action: 'start', jobs: [{ title, brief }] })
+  try {
+    await warm('fake-relevo')
+    use('fake-suyo')
+    let mine = 0
+    answers('fake-suyo', async () => {
+      if (++mine === 1) return start('Tren', 'Compara las rutas en tren.')
+      await until(() => helped.length === 1)
+      throw noBalance()
+    })
+    let its = 0
+    answers('fake-relevo', () => ++its === 1 ? start('Coche', 'Compara las rutas en coche.') : its === 2 ? done('', { action: 'review' }) : done('Comparadas.'))
+    assert.equal((await say('Compara las formas de ir a Valencia con sus diferencias.')).content, 'Comparadas.')
+    assert.deepEqual(helped, ['fake-suyo', 'fake-relevo'])
+  } finally {
+    await app.stop().catch(() => undefined)
+  }
+})
+
 test('later her own model is asked again: still out, the stand-in goes on without telling her twice; back, it stays, and next time she is told', async () => {
   const { app, say, now, relief, timeUp, lines, warm, use } = await fresh()
   try {

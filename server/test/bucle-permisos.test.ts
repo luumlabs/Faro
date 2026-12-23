@@ -483,6 +483,21 @@ test('H5: a long task reaches the ceiling and goes on in the same conversation, 
   e.app.db.close()
 })
 
+test('H5: a step that ends the turn has its closing words also when it was the last one of a round', async () => {
+  const e = setup()
+  e.app.db.setSetting('turn.maxSteps', 4)
+  let step = 0
+  ;(e.app.runtime as any).execute = async () => (++step === 4 ? { content: 'Tu persona tiene el control del navegador. Termina el turno.', endTurn: true } : { content: 'Nada nuevo.' })
+  script = (_q, n) => (n <= 4 ? { calls: [{ name: 'task_list', args: { n } }] } : { text: 'Te espero en la ventana.' })
+  e.app.runtime.send(e.c.id, { text: 'Entra tú y luego sigo yo', source: 'mac' })
+  await until(() => !e.app.runtime.running().length)
+  assert.equal(requests.length, 5)
+  assert.equal((requests[4] as any).toolChoice, 'none', 'words only')
+  assert.equal(e.visible().at(-1), 'Te espero en la ventana.')
+  assert.ok(!e.visible().some((m) => /^Sigo con ello/.test(m)))
+  e.app.db.close()
+})
+
 test('H5: «Detener» while a result queued ahead of the continuation runs ends the long task too', async () => {
   const e = setup()
   e.app.db.setSetting('turn.maxSteps', 4)
