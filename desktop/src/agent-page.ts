@@ -846,7 +846,6 @@ export function pageLib() {
     const name = (e: Element) => norm(e.getAttribute('aria-label') || e.getAttribute('title') || (e.tagName === 'INPUT' ? [...((e as HTMLInputElement).labels ?? [])].map(l => l.textContent || '').join(' ') || e.getAttribute('placeholder') || e.getAttribute('name') || '' : e.textContent || '')).slice(0, 120)
     const submits = form ? [...form.querySelectorAll('button:not([type]),button[type=submit],input[type=submit]')] : []
     return { tag, type, role: el.getAttribute('role') || tag, label: name(el),
-      formLogin: !!form?.querySelector('input[type=password],input[autocomplete=username],input[autocomplete=current-password]'),
       submitLabel: submits.map(e => e.tagName === 'INPUT' ? e.getAttribute('value') || name(e) : name(e)).join(' · ').slice(0, 400),
       // Every name it and the button Enter presses in its form can be read by (pressNames), for the server's purchase check.
       names: pressNames(el), submitNames: submits[0] ? pressNames(submits[0]) : [] }
@@ -1681,17 +1680,10 @@ export async function scrollStill(L: Lib, a: { cap: number; still: number; obser
   return { moved: n !== first, ms: Math.round(performance.now() - start), routeView, confirmedRoute, anchorRoute: a.observeFor && visibleAnchor() ? location.href : undefined }
 }
 
-/** Fresh control observation at the transport boundary, including shadow DOM and the actual focused form. */
-export function connectionProbe(L: Lib, a: { ref?: string; x?: number; y?: number }) {
-  let el: Element | null
-  if (a.ref) el = L.findRef(a.ref)
-  else if (a.x !== undefined && a.y !== undefined) {
-    el = L.deepHit(a.x, a.y)
-    while (el && !el.matches(L.ACT)) el = L.parentOf(el)
-  } else {
-    el = document.activeElement
-    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
-  }
+/** What has the focus, read afresh from the page, inside shadow DOM too, and the form it is in. */
+export function connectionProbe(L: Lib) {
+  let el = document.activeElement
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
   // `sensitive`, `code`: what the focused field is, for a key that would type into it (the server refuses a
   // character typed a key at a time into a password's, a code's or a card's field: tools/browser.ts keyVerification).
   return el && !['BODY', 'HTML'].includes(el.tagName) ? { ...L.connectionControl(el), sensitive: L.isSecret(el), code: L.isCode(el) } : null
