@@ -64,7 +64,6 @@ struct ForwarderInfo: Sendable {
 
 struct StartOptions: Sendable {
     var hostname: String
-    var authKey: String?
     var controlURL: String?
     var verbose: Bool
 }
@@ -884,7 +883,7 @@ actor TailnetController {
         let config = Configuration(
             hostName: opts.hostname,
             path: dir.path,
-            authKey: opts.authKey,
+            authKey: nil,
             controlURL: opts.controlURL ?? kDefaultControlURL,
             ephemeral: false)
         update(TailnetSnapshot(state: .starting, hostname: opts.hostname))
@@ -912,9 +911,7 @@ actor TailnetController {
         foregroundGate.noteReset(wall: lastWallBeat)
         foregroundGate.notePath(online: pathOnline, changedWhileAway: false)
         logSink = sink
-        // The SDK consumes an enrollment key only on first start. A recovery must
-        // use the identity on disk and must never keep or replay that enrollment key.
-        options = StartOptions(hostname: opts.hostname, authKey: nil, controlURL: opts.controlURL, verbose: opts.verbose)
+        options = opts
         signIn = SignInWatch(patience: signIn.patience)
         startMonitor(generation: gen)
 

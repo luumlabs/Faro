@@ -62,20 +62,18 @@ public class FaroTailscalePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// start({ hostname?: string = "faro-iphone", authKey?: string, controlURL?: string, verbose?: boolean })
+    /// start(). The page gives no options: `hostname`, `controlURL` and `verbose` are for the test against a private
+    /// network of its own (StoreTests/LinuxBaseTests.swift).
     @objc func start(_ call: CAPPluginCall) {
-        var hostname = (call.getString("hostname") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if hostname.isEmpty { hostname = "faro-iphone" }
-        let authKey = call.getString("authKey").flatMap { $0.isEmpty ? nil : $0 }
-        let controlURL = call.getString("controlURL").flatMap { $0.isEmpty ? nil : $0 }
+        let given = call.getString("hostname")
+        let controlURL = call.getString("controlURL")
         let verbose = call.getBool("verbose") ?? false
-        let opts = StartOptions(hostname: hostname, authKey: authKey, controlURL: controlURL, verbose: verbose)
-
         let pending = PendingCall(call)
         let controller = self.controller
         Task {
             do {
-                let snap = try await controller.start(opts)
+                let hostname = if let given { given } else { await FaroTailnet.hostname }
+                let snap = try await controller.start(StartOptions(hostname: hostname, controlURL: controlURL, verbose: verbose))
                 pending.resolve(snap.jsObject)
             } catch {
                 pending.reject(error)

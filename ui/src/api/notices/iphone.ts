@@ -30,7 +30,7 @@ interface FaroNoticesPlugin {
   /** The background refresh now, to prove the path works without waiting for iOS. */
   checkNow(): Promise<{ ok: boolean }>
   forget(): Promise<void>
-  configure(o: { mode: string; host: string; port: number; url?: string; fetchToken: string; key?: string; hostname?: string }): Promise<void>
+  configure(o: { mode: string; host: string; port: number; url?: string; fetchToken: string; key?: string }): Promise<void>
   registerPush(): Promise<{ token: string }>
   registerCategories(o: { types: ActionType[] }): Promise<void>
   clear(o: { ids: string[] }): Promise<void>
@@ -337,7 +337,7 @@ export function setupLockScreen(): Promise<void> {
         if (!active()) return
         const r = await api().post<{ fetchToken: string; key: string }>('/api/push/register', { apnsToken, environment: st.environment, topic: st.topic })
         if (!active()) return
-        await FaroNotices.configure({ mode: pairing.mode, host: pairing.host, port: pairing.port, url: pairing.url, fetchToken: r.fetchToken, key: r.key, hostname: 'faro-iphone' })
+        await FaroNotices.configure({ mode: pairing.mode, host: pairing.host, port: pairing.port, url: pairing.url, fetchToken: r.fetchToken, key: r.key })
         if (!active()) return
         localStorage.setItem(SETUP_KEY, JSON.stringify({ at: Date.now(), host: pairing.host, apnsToken, device } satisfies LockScreenMark))
       }

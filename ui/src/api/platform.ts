@@ -192,7 +192,7 @@ interface FaroSecurePlugin {
 }
 
 interface FaroTailscalePlugin {
-  start(options: { hostname?: string; authKey?: string }): Promise<{ state: string; authURL?: string; ips?: string[] }>
+  start(): Promise<{ state: string; authURL?: string; ips?: string[] }>
   /** The forwarder to host:port: its current port and secret (a fresh pair after the app may have been suspended). */
   connect(options: { host: string; port?: number } & EndpointOptions): Promise<{ localPort: number; url?: string; secret?: string }>
   status(): Promise<{ state: string; authURL?: string; ips?: string[] }>
@@ -220,7 +220,6 @@ export const platform: PlatformKind = window.faroDesktop ? 'desktop' : window.fa
 export function mobileOS(): 'ios' | 'android' {
   return Capacitor.getPlatform?.() === 'android' ? 'android' : 'ios'
 }
-export function mobileNodeName(): string { return mobileOS() === 'android' ? 'faro-android' : 'faro-iphone' }
 
 /** Use the mobile shell in native clients and browser previews. */
 export const mobileLayout = platform === 'mobile' || /[?&]mobile\b/.test(location.search)
@@ -468,7 +467,7 @@ export async function resolveConnection(): Promise<Connection | null> {
     await approvalKey
     return { baseUrl: pairing.url ?? `http://${pairing.host}:${pairing.port}`, token }
   }
-  const [status] = await Promise.all([FaroTailscale.start({ hostname: mobileNodeName() }), approvalKey])
+  const [status] = await Promise.all([FaroTailscale.start(), approvalKey])
   if (status.state !== 'running') throw Object.assign(new Error('tailnet'), { tailnet: status })
   const endpoint = (opts?: EndpointOptions) => tailnetEndpoint(pairing.host, pairing.port, opts?.reset === true, opts?.checkTunnel === true, opts?.replacePort, opts?.refreshSignal)
   return { baseUrl: (await endpoint()).baseUrl, token, endpoint }

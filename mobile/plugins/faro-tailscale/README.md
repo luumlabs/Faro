@@ -39,7 +39,7 @@ runs entirely in userspace inside the app process.
 
 ## The page's side
 
-* `start({ hostname })` resolves once the node is `running`, `needsLogin` (with `authURL`) or `needsMachineAuth`; it
+* `start()` resolves once the node is `running`, `needsLogin` (with `authURL`) or `needsMachineAuth`; it
   rejects on an error or after 60 s (the node keeps trying and `status` events go on).
 * `connect({ host, port })`: `host` is the base's MagicDNS name or tailnet IP — the `faro-tsnet` sidecar reports both in
   its `running` event (`dnsName`, `ips`). Prefer the full MagicDNS name or the 100.x address.

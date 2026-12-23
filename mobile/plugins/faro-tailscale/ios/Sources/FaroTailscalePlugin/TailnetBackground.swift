@@ -5,15 +5,19 @@
 // short budget, and talks through a loopback forwarder like the page does.
 
 import Foundation
+import UIKit
 import os
 
 public enum FaroTailnet {
-    /// Starts the node if it is not running (with the app's hostname), waits for it at most `timeout` seconds, and
-    /// returns the loopback forwarder to host:port. Every connection to 127.0.0.1:`port` must send `secret` as the
-    /// `_ft` query parameter of its first request line.
-    public static func endpoint(hostname: String, host: String, port: UInt16, timeout: TimeInterval) async throws -> (port: UInt16, secret: String) {
+    /// What this device calls itself in the person's private network, among the other devices they see there.
+    @MainActor static var hostname: String { UIDevice.current.userInterfaceIdiom == .pad ? "faro-ipad" : "faro-iphone" }
+
+    /// Starts the node if it is not running, waits for it at most `timeout` seconds, and returns the loopback
+    /// forwarder to host:port. Every connection to 127.0.0.1:`port` must send `secret` as the `_ft` query parameter
+    /// of its first request line.
+    public static func endpoint(host: String, port: UInt16, timeout: TimeInterval) async throws -> (port: UInt16, secret: String) {
         let controller = await TailnetController.shared
-        let options = StartOptions(hostname: hostname, authKey: nil, controlURL: nil, verbose: false)
+        let options = StartOptions(hostname: await hostname, controlURL: nil, verbose: false)
         let snap = try await firstOf(seconds: timeout) {
             try await controller.start(options)
         } late: {

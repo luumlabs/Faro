@@ -34,7 +34,6 @@ struct FaroNoticeConfig: Codable {
     var port: Int
     var url: String?
     var fetchToken: String
-    var hostname: String?
 
     static let account = "config"
     static let keyAccount = "key"
@@ -42,7 +41,7 @@ struct FaroNoticeConfig: Codable {
     // A registration rotates both credentials. A previous request can finish, even with a 401,
     // while a new registration is already installed. Keep the revision in this process only.
     private static let serial = OSAllocatedUnfairLock(initialState: UInt64(0))
-    private enum CodingKeys: String, CodingKey { case mode, host, port, url, fetchToken, hostname }
+    private enum CodingKeys: String, CodingKey { case mode, host, port, url, fetchToken }
     var revision = FaroNoticeConfig.serial.withLock { $0 }
     var isCurrent: Bool { Self.serial.withLock { $0 == revision } }
 
@@ -133,7 +132,7 @@ enum FaroMac {
         guard config.isCurrent else { throw FaroNoticeError.notConfigured }
         var url: URL
         if config.mode == "tailscale" {
-            let ep = try await FaroTailnet.endpoint(hostname: config.hostname ?? "faro-iphone", host: config.host, port: UInt16(clamping: config.port), timeout: max(5, timeout - 6))
+            let ep = try await FaroTailnet.endpoint(host: config.host, port: UInt16(clamping: config.port), timeout: max(5, timeout - 6))
             guard let u = URL(string: "http://127.0.0.1:\(ep.port)\(path)?_ft=\(ep.secret.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")") else { throw FaroNoticeError.notConfigured }
             url = u
         } else {
@@ -711,7 +710,7 @@ public class FaroNoticesPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let token = call.getString("fetchToken"), !token.isEmpty, let host = call.getString("host") else {
             return call.reject("Faltan datos", "INVALID_ARGUMENT")
         }
-        let config = FaroNoticeConfig(mode: call.getString("mode") ?? "tailscale", host: host, port: call.getInt("port") ?? 80, url: call.getString("url"), fetchToken: token, hostname: call.getString("hostname"))
+        let config = FaroNoticeConfig(mode: call.getString("mode") ?? "tailscale", host: host, port: call.getInt("port") ?? 80, url: call.getString("url"), fetchToken: token)
         guard let key = call.getString("key").flatMap({ Data(base64Encoded: $0) }), key.count == 32 else {
             return call.reject("Faltan datos", "INVALID_ARGUMENT")
         }
