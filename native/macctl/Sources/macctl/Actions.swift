@@ -1196,20 +1196,23 @@ enum Act {
         }
         let pictured = try Engine.pictured(c, s)
         cursor(a, c)
+        func drag() throws {
+            guard Input.preservingPointer({ Input.drag(from: a, to: b) }) else {
+                throw MacCtlError(ErrorCode.cancelled, "the person stopped the agent; what was being dragged was let go where it was")
+            }
+        }
         if fg, Engine.routeAllowed(.foreground, explicit: true) {
             try await Engine.inForeground(c) {
                 try Safety.checkPoint(a, action: "drag", targetPID: c.pid)
                 try Safety.checkPoint(b, action: "drag", targetPID: c.pid)
-                Input.preservingPointer { Input.drag(from: a, to: b) }
+                try drag()
             }
             cursor(b, c)
             return StepResult(action: "drag", route: .foreground)
         }
         try Engine.requireRoute(.pid, explicit: false)
         try Perm.requireEventPosting()
-        Input.preservingPointer {
-            Input.toProcess(c.pid, window: (pictured ?? Engine.window(c, at: a))?.id) { Input.drag(from: a, to: b) }
-        }
+        try Input.toProcess(c.pid, window: (pictured ?? Engine.window(c, at: a))?.id, drag)
         cursor(b, c)
         return StepResult(action: "drag", route: .pid, note: "dragging inside a background app works for most content; moving windows or Finder drags may need foreground: true")
     }
