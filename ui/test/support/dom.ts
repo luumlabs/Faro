@@ -319,13 +319,18 @@ export class FakeElement extends FakeNode {
   set innerHTML(html: string) {
     this.textContent = html.replace(/&#(\d+);/g, (_, c: string) => String.fromCharCode(Number(c)))
   }
+  /** A `<dialog>`: closed while it is on the page, it gives the focus back to what had it when it opened. */
+  private opener: FakeElement | null = null
   showModal() {
+    this.opener = this.ownerDocument.activeElement
     this.setAttribute('open', '')
     this.focus()
   }
   close() {
+    if (!this.hasAttribute('open')) return
     this.removeAttribute('open')
-    this.blur()
+    if (this.isConnected) this.opener?.focus()
+    queueMicrotask(() => this.dispatchEvent(new FakeEvent('close', { bubbles: false, cancelable: false })))
   }
   focus() {
     this.ownerDocument.focusOn(this)
