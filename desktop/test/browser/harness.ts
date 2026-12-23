@@ -13,6 +13,7 @@ import { urlOrigin } from '../../../server/src/tools/provenance'
 import { fillMedia } from '../../../server/src/tools/visual-media'
 import { readBoard } from '../../../server/src/tools/visual-schema'
 import { noteHerCodes } from '../../../server/src/tools/her-codes'
+import { finalTotalMatches } from '../../../server/src/gate/payment-total'
 import { siteCovers, siteNear } from '../../../server/src/services/sites'
 import { startSite } from './site'
 import { bus } from '../../../server/src/bus'
@@ -696,6 +697,26 @@ async function main() {
       const drawn = await type(/textbox "Lienzo"/, 'hola')
       expect((await state()).lienzo === 'hola' && /Escribí el texto, pero el campo no lo muestra/.test(drawn), `lienzo: ${JSON.stringify((await state()).lienzo)} · ${drawn}`)
       expect(last.pieces === before.pieces, 'la página perdió piezas al escribir')
+    })
+    await scenario('el texto de los componentes web se lee, se busca, se espera y vale para el total, en su sitio de la página', async () => {
+      await open(`${H}/componentes`)
+      const s = await snap()
+      const at = ['Tu pedido', 'Entrega el jueves', 'Total:\t129,99 €', 'Atención al cliente'].map((x) => s.indexOf(x))
+      expect(at.every((x, i) => x > (i ? at[i - 1]! : -1)), `el texto no sale, o no en su sitio (${at.join(', ')}):\n${s.slice(0, 900)}`)
+      const page = await call('text')
+      expect(finalTotalMatches(page.text, 12999, 'EUR') && !finalTotalMatches(page.text, 499, 'EUR'), `el total de la página no vale para pagar: ${JSON.stringify(page.text)}`)
+      expect(page.password === true, 'no ve el campo de contraseña que hay dentro de un componente')
+      const found = await tool('browser_find', { texto: 'jueves' })
+      expect(/texto: «Entrega el jueves/.test(found), `no lo encuentra: ${found}`)
+      const waited = await tool('browser_wait', { texto: '129,99 €', segundos: 3 })
+      expect(!/no apareció|sigue sin/i.test(waited), waited)
+      // What is not drawn is not said: a piece with no slot of its own, a closed fold, a hidden one.
+      expect(!/Sin ranura|Plegado|Invisible/.test(page.text + s), `dice lo que no se ve: ${JSON.stringify(page.text)}`)
+      // What the person typed by hand inside a component is theirs until they give the window back.
+      await front().webContents.executeJavaScript(`(() => { const n = document.createElement('div'); n.contentEditable = 'true'; n.setAttribute('data-faro-person', ''); n.textContent = 'Nota a mano'; document.querySelector('x-resumen').shadowRoot.append(n) })()`)
+      const after = (await snap()) + (await tool('browser_find', { texto: 'Nota a mano' })).replace(/«Nota a mano»/g, '')
+      expect(/lo escribió tu persona/.test(after) && !/Nota a mano/.test(after), `lee lo que escribió la persona: ${after}`)
+      return page.text.replace(/\n+/g, ' / ')
     })
     await scenario('desplazar la página y un panel interior (apps cuyo documento no se desplaza)', async () => {
       await open(`${H}/panel`)

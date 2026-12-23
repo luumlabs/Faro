@@ -312,6 +312,18 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
           </script>`,
         ),
       )
+    case '/componentes':
+      // A cart built with web components, one inside another, with slots and a table, as some shops are.
+      return html(
+        page(
+          'Pedido',
+          `<h1>Tu pedido</h1><x-resumen><b>Entrega el jueves</b><i slot="nada">Sin ranura</i></x-resumen><p>Atención al cliente</p><script>
+          const define = (name, inside) => customElements.define(name, class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = inside } })
+          define('x-precio', '<span><slot></slot> €</span>')
+          define('x-resumen', '<style>p{margin:0}</style><p><slot></slot> en casa</p><table><tr><td>Envío:</td><td><x-precio>4,99</x-precio></td></tr><tr><td>Total:</td><td><x-precio>129,99</x-precio></td></tr></table><details><summary>Más</summary><p>Plegado</p></details><p style="visibility:hidden">Invisible</p><input type="password" aria-label="Clave"><button>Pagar</button>')
+          </script>`,
+        ),
+      )
     case '/covered':
       return html(
         page(

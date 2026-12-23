@@ -2821,7 +2821,16 @@ export class AgentBrowser {
         let password = false
         for (const f of this.frames(wc).slice(0, 12)) {
           try {
-            const r = await this.exec<{ text: string; password: boolean }>(f, `(() => ({ text: (document.body?.innerText || '').slice(0, 40000), password: [...document.querySelectorAll('input')].some((el) => { const t = (el.getAttribute('type') || el.type || '').toLowerCase(); const ac = (el.getAttribute('autocomplete') || '').toLowerCase(); if (t !== 'password' && !((!t || t === 'text') && /(^|\\s)(current-password|new-password)(\\s|$)/.test(ac))) return false; const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 }) }))()`)
+            const r = await this.exec<{ text: string; password: boolean }>(
+              f,
+              pageScript((L) => {
+                const drawn = (el: Element) => {
+                  const r = el.getBoundingClientRect()
+                  return r.width > 1 && r.height > 1
+                }
+                return { text: L.pageText().slice(0, 40000), password: L.deepAll('input').some((el) => L.isPasswordField(el) && drawn(el)) }
+              }, null),
+            )
             parts.push(String(r?.text ?? ''))
             password ||= !!r?.password
           } catch {}
@@ -3137,7 +3146,7 @@ export class AgentBrowser {
         let measured = this.where(wc)
         // A text that is only inside what the Cofre wrote never «shows»: the wait must not say what a secret is made of.
         const kept = this.cofre(String(p.sessionKey))
-        const shows = async (f: WebFrameMain) => (kept.length ? saysText(withoutValues(await this.exec<string>(f, `document.body?.innerText || ''`), kept, ' '), text) : this.exec<boolean>(f, pageScript(textShown, { text })))
+        const shows = async (f: WebFrameMain) => (kept.length ? saysText(withoutValues(await this.exec<string>(f, pageScript((L) => L.pageText(), null)), kept, ' '), text) : this.exec<boolean>(f, pageScript(textShown, { text })))
         while (!wc.isDestroyed()) {
           measured = this.where(wc)
           let shown = false

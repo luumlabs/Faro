@@ -342,6 +342,14 @@ export function pageLib() {
     for (let x: Element | null = inner; x; x = flatParent(x)) if (x === outer) return true
     return false
   }
+  /** What is drawn inside a node, in order: a web component's own content, and in a slot what was put in it. */
+  const drawnIn = (n: Node): Node[] => {
+    const slotted = n.nodeName === 'SLOT' ? (n as HTMLSlotElement).assignedNodes() : []
+    if (slotted.length) return slotted
+    const out: Node[] = []
+    for (let x = ((n as Element).shadowRoot ?? n).firstChild; x; x = x.nextSibling) out.push(x)
+    return out
+  }
   /**
    * A click that lands on `hit` is a click on `el`: `el` itself, something inside it (in its shadow tree, or a child
    * drawn in one of its slots: a web component's button whose label is its light-DOM text), what it is inside of, or
@@ -447,10 +455,9 @@ export function pageLib() {
       const words = n.nodeType === 3 ? norm(n.nodeValue) : ''
       if (words) out += (out ? ' ' : '') + words
       if (n.nodeType !== 1 || (n !== box && (n as Element).matches(UNSAID))) return
-      const slotted = n.nodeName === 'SLOT' ? (n as HTMLSlotElement).assignedNodes() : []
-      for (const inside of slotted.length ? slotted : ((n as Element).shadowRoot ?? n).childNodes) {
+      for (const x of drawnIn(n)) {
         if (out.length >= RECORD_TEXT) return
-        visit(inside)
+        visit(x)
       }
     }
     visit(box)
@@ -652,6 +659,40 @@ export function pageLib() {
     return refs as string[]
   }
 
+  // ── What the page says ──
+  /** What is in the page and not on it. */
+  const UNREAD = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/
+  /**
+   * The words of `from` as the page shows them. `innerText` says it all but what web components draw: what has one
+   * inside is read piece by piece, each in its place, with the same line breaks.
+   */
+  const pageText = (from: HTMLElement | null = document.body): string => {
+    if (!from) return ''
+    const through = new Set<Element>()
+    for (const el of deepAll('*', Infinity, from)) {
+      if (!el.shadowRoot && !(el.nodeName === 'SLOT' && (el as HTMLSlotElement).assignedNodes().length)) continue
+      for (let x: Element | null = el; x && !through.has(x); x = parentOf(x)) through.add(x)
+    }
+    const read = (n: Node): string => {
+      if (n.nodeType === 3) return String(n.nodeValue).replace(/\s+/g, ' ')
+      if (n.nodeType !== 1 || UNREAD.test(n.nodeName)) return ''
+      if (n.nodeName === 'BR') return '\n'
+      const { display, visibility } = getComputedStyle(n as Element)
+      if (display === 'none') return ''
+      const text = through.has(n as Element) ? [...drawnIn(n)].map((x) => (x.nodeType === 3 && visibility !== 'visible' ? '' : read(x))).join('') : ((n as HTMLElement).innerText ?? '')
+      return /^(inline|contents)/.test(display) ? text : display === 'table-cell' ? text + '\t' : '\n' + text + '\n'
+    }
+    return through.has(from) ? read(from).replace(/\n +/g, '\n') : (from.innerText ?? '')
+  }
+  /** Calls `visit` with each piece of text of the page and the element it is in, in the order they are drawn, inside web components too. */
+  const eachText = (visit: (t: Text, p: HTMLElement) => void) => {
+    const walk = (n: Node, p: HTMLElement) => {
+      if (n.nodeType === 3) return visit(n as Text, p)
+      if (n.nodeType === 1 && !UNREAD.test(n.nodeName)) for (const x of drawnIn(n)) walk(x, n as HTMLElement)
+    }
+    walk(document.body || document.documentElement, document.documentElement)
+  }
+
   /** The text around the view (from half a screen above to two below), a line to a block, in page order; what does not fit in `limit` is what is farthest from the view. */
   const visibleText = (limit: number) => {
     const BLOCK = 'p,div,li,td,th,tr,h1,h2,h3,h4,h5,h6,section,article,header,footer,nav,main,aside,form,ul,ol,table,blockquote,pre,dd,dt,figcaption,label,button,a'
@@ -667,19 +708,17 @@ export function pageLib() {
       }
       return dists.get(el)
     }
-    const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT)
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    eachText((n, p) => {
       const t = norm(n.nodeValue)
-      const p = n.parentElement
-      if (!t || !p || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName)) continue
-      const dist = distance(p)
-      if (dist === undefined) continue
-      const block = p.closest(BLOCK)
+      const dist = t ? distance(p) : undefined
+      if (dist === undefined) return
+      let block: Element | null = null
+      for (let x: Element | null = p; x && !block; x = (x.getRootNode() as ShadowRoot).host ?? null) block = x.closest(BLOCK)
       const line = lines.at(-1)
       if (line && block === lastBlock) Object.assign(line, { text: line.text + ' ' + t, dist: Math.min(line.dist, dist) })
       else lines.push({ text: t, dist })
       lastBlock = block
-    }
+    })
     const kept = new Map<object, string>()
     let room = limit
     for (const line of [...lines].sort((a, b) => a.dist - b.dist)) {
@@ -926,7 +965,7 @@ export function pageLib() {
     return inside.length || el.tagName === 'SELECT' || el.tagName === 'SUMMARY' || PRESSED.test(roleOf(el)) ? undefined : el
   }
 
-  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, giveRefs, findRef, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput, writable, fieldOf, held }
+  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, giveRefs, findRef, pageText, eachText, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput, writable, fieldOf, held }
 }
 
 export type Lib = ReturnType<typeof pageLib>
@@ -1053,12 +1092,12 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
     lines.push({ ref, depth, line, dist, dir })
   }
   w.__faroDoc = w.__faroDoc || Math.random().toString(36).slice(2)
-  const body = (document.body?.innerText || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+  const body = L.pageText().replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
   const limit = o.fullText ? 40000 : 6000
   const textWindow = !o.fullText && body.length > limit
   let text = textWindow ? L.visibleText(limit) : body.slice(0, limit)
   // What she typed by hand in a rich text field while she held the window is not read back to the agent until she gives it (L.HERS).
-  for (const el of document.querySelectorAll(L.HERS)) {
+  for (const el of L.deepAll(L.HERS)) {
     const typed = (el as HTMLElement).isContentEditable ? (el as HTMLElement).innerText.trim() : ''
     if (typed.length > 1) text = text.split(typed).join('(lo escribió tu persona)')
   }
@@ -1476,7 +1515,7 @@ export async function scrollStill(L: Lib, a: { cap: number; still: number; obser
   // content locally; neither the old text nor any form values are returned by this observation.
   const section = () => {
     const main = Array.from(document.querySelectorAll<HTMLElement>('main,[role="main"],[role="tabpanel"],article')).find((el) => el.getClientRects().length)
-    const text = ((main || document.body)?.innerText ?? '').slice(0, 16000).trim()
+    const text = L.pageText(main || document.body).slice(0, 16000).trim()
     if (!text) return undefined
     let hash = 2166136261
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619)
@@ -1806,7 +1845,7 @@ export function scrollPage(L: Lib, a: { ref?: string; horizontal: boolean; amoun
 /** Whether `text` shows in this frame now (case and spacing aside): what browser_wait polls. */
 export function textShown(L: Lib, a: { text: string }) {
   const want = L.norm(a.text).toLowerCase()
-  return !!want && L.norm(document.body?.innerText || '').toLowerCase().includes(want)
+  return !!want && L.norm(L.pageText()).toLowerCase().includes(want)
 }
 
 /** A text block found by browser_find is given whole up to this many characters; a longer one, this much of it around the match. */
@@ -1839,14 +1878,12 @@ export function findText(L: Lib, a: { text: string; prefix: string; base: number
   const used = found.map((x) => x.el)
   // Then text blocks that are not those elements: the block itself, with a ref.
   const BLOCKS = 'p,li,td,th,h1,h2,h3,h4,h5,h6,dd,dt,label,figcaption,blockquote,div'
-  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT)
   const seen = new Set<Element>()
-  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
-    const p = t.parentElement
+  L.eachText((t, p) => {
     // What she typed by hand in a rich text field is hers until she gives the window back: not quoted (outline says it the same way).
-    if (!p || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName) || seen.has(p) || p.closest(L.HERS)) continue
+    if (seen.has(p) || p.closest(L.HERS)) return
     const block = (p.closest(BLOCKS) ?? p) as HTMLElement
-    if (seen.has(block)) continue
+    if (seen.has(block)) return
     // Editors frequently split one paragraph into thousands of inline spans.
     // A miss on its visible text already ruled out that whole block. An empty
     // block falls back to this text node only, so keep checking its siblings.
@@ -1854,22 +1891,22 @@ export function findText(L: Lib, a: { text: string; prefix: string; base: number
     if (body) seen.add(block)
     const text = body || L.norm(t.nodeValue)
     const at = text.toLowerCase().indexOf(want)
-    if (at < 0 || used.some((u) => u.contains(block) || block.contains(u))) continue
+    if (at < 0 || used.some((u) => u.contains(block) || block.contains(u))) return
     seen.add(block)
     seen.add(p)
     // The innermost block that says it: the wrapper around that paragraph is not a second place where it is said.
-    if ([...block.querySelectorAll(BLOCKS)].some((inner) => !inner.closest(L.HERS) && L.textOf(inner as HTMLElement).toLowerCase().includes(want))) continue
+    if ([...block.querySelectorAll(BLOCKS)].some((inner) => !inner.closest(L.HERS) && L.textOf(inner as HTMLElement).toLowerCase().includes(want))) return
     const r = block.getBoundingClientRect()
-    if (r.width < 1 || r.height < 1) continue
+    if (r.width < 1 || r.height < 1) return
     total++
-    if (found.length >= a.max) continue
+    if (found.length >= a.max) return
     // The ref is of the smallest element that holds the match; the words are its whole block's.
     const own = L.textOf(p).toLowerCase().includes(want) ? p : block
     // All of it when it fits; else as much as fits, with the match inside.
     const from = text.length <= a.block ? 0 : Math.max(0, Math.min(at - Math.floor((a.block - want.length) / 3), text.length - a.block))
     const near = (from ? '…' : '') + text.slice(from, from + a.block) + (from + a.block < text.length ? '…' : '')
     found.push({ el: own, line: 'texto: «' + near + '»' })
-  }
+  })
   const refs = L.giveRefs(L.tellApart(found.map((x) => x.el), labels), { prefix: a.prefix, base: a.base, whole: false })
   if (a.scroll) found[0]?.el.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior })
   return { lines: found.map((x, i) => '[' + refs[i] + '] ' + x.line), n: w.__faroRefN as number, total }
