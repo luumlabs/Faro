@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { WebSocket } from 'ws'
 import type { ChatMessage, ChatRequest, ModelInfo } from '../src/providers/types.ts'
 import { until } from './support/wait.ts'
+import { describing } from './support/describing.ts'
 
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
@@ -55,7 +56,7 @@ async function fixture(t: TestContext, vision = true) {
           screenshot: { path: args.out, windowId: screen.shotId, width: 840, height: 600, scale: 2, scaleY: 1.5, origin: { x: -800, y: 100 } },
         } : {}) } as T
       }
-      if (cmd === 'describe') return { ...window, windowId: screen.describedId, id: args.app === String(window.app.pid) ? screen.liveId : '12', role: 'AXButton', window: screen.currentTitle, title: screen.title, label: 'Documento [35]', elementFrame: { x: -600, y: 200, w: 52, h: 24 } } as T
+      if (cmd === 'describe') return describing(() => ({ ...window, windowId: screen.describedId, id: args.app === String(window.app.pid) ? screen.liveId : '12', role: 'AXButton', window: screen.currentTitle, title: screen.title, label: 'Documento [35]', elementFrame: { x: -600, y: 200, w: 52, h: 24 } }))(args) as T
       if (cmd === 'act') return { ok: true, ...(screen.uncertain ? { stopped: 'missed' } : {}), steps: [{ action: 'click', route: 'ax', element: '[12] Button "Crear"' }], state: { ...window, text: '[12] Button "Crear"', ...screen.after } } as T
       if (cmd === 'open') return { ...window.app, active: true } as T
       if (cmd === 'config') return {} as T

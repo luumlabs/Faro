@@ -412,15 +412,34 @@ enum Engine {
     static func describe(_ a: Req) async throws -> JSON {
         try Guard.requireInteractiveSession()
         let c = try await context(a.string("app"), action: "read", launch: false)
-        try hold(c, a)
-        let el = try target(c, a)
         var o = JSONObject()
         o.set("app", Apps.info(c.app))
         if let f = focused(c) {
             let (v, _) = AXH.multi(f, [kAXRoleAttribute, kAXSubroleAttribute])
             o.set("focusedSecure", .bool(SecretText.isSecureRole(AXH.string(v[0]), subrole: AXH.string(v[1]))))
         }
-        guard let el else { return o.json }
+        guard let steps = a.steps() else {
+            o.merge(try control(c, a))
+            return o.json
+        }
+        o.set("steps", .array(try steps.enumerated().map { i, step in
+            do {
+                return try control(c, step)
+            } catch let e as MacCtlError {
+                // One that is gone or out of reach is told by its own step; what is not as it was read, or an app that
+                // does not answer, leaves the whole batch without a judgement.
+                guard [ErrorCode.refChanged, ErrorCode.appNotResponding].contains(e.code) else { return .null }
+                throw StepError(index: i, action: step.string("action") ?? "?", done: [], error: e)
+            }
+        }))
+        return o.json
+    }
+
+    /// What a step is on, as it is judged and told; null when that is nothing.
+    private static func control(_ c: Ctx, _ a: Req) throws -> JSON {
+        try hold(c, a)
+        guard let el = try target(c, a) else { return .null }
+        var o = JSONObject()
         let n = AXH.fetch(el, ref: String(c.reg.id(el)), withActions: true).node
         o.set("id", .string(n.ref))
         // A guide can point to an AX element without taking a screenshot or moving the mouse.

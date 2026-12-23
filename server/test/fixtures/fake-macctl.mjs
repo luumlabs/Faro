@@ -2,6 +2,7 @@
 // fake app, no access to the real Mac. Each reply echoes what it received so tests can check what Faro sent.
 import { createInterface } from 'node:readline'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { describing } from '../support/describing.ts'
 
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\n')
 const PASSWORD = { role: 'AXTextField', subrole: 'AXSecureTextField', title: 'Password', secure: true }
@@ -268,8 +269,8 @@ function handle(line) {
       const names = ['TextEdit', ...(process.env.FAKE_VISIBLE ? process.env.FAKE_VISIBLE.split(',') : [])]
       return ok({ source: 'cg', windows: names.map((n, i) => ({ windowId: 100 + i, app: appOf(n).name, bundleId: appOf(n).bundleId, pid: appOf(n).pid, title: 'Ventana', frame: { x: 0, y: 0, w: 800, h: 600 } })) })
     }
-    case 'describe': {
-      if (NO_FRONT && !args.app) return ok({})
+    case 'describe': return ok(describing((args) => {
+      if (NO_FRONT && !args.app) return {}
       const { movesTo, interrupts, web, ...el } = ELEMENTS[args.element] ?? (args.x !== undefined ? ELEMENTS[1] : {})
       const app = appOf(args.app)
       // Engine.describe: `browser` only for a browser whose signature it checked, `webContent` and `pages` for any app
@@ -277,8 +278,8 @@ function handle(line) {
       const known = ['com.google.Chrome', 'org.mozilla.firefox'].includes(app.bundleId)
       const page = known && web ? { webContent: true, pages: el.pages ?? (el.pageOrigin ? [el.pageOrigin] : ['about:blank']) } : {}
       if (app.bundleId !== 'com.google.Chrome') delete el.framedIn
-      return ok({ app, focusedSecure: false, ...(app.bundleId === 'com.google.Chrome' ? { browser: true } : {}), ...(el.role ? { ...el, ...page, line: `[${args.element ?? 1}] ${el.role.slice(2)} "${el.title}"${el.value ? ` value="${el.value}"` : ''}` } : {}) })
-    }
+      return { app, focusedSecure: false, ...(app.bundleId === 'com.google.Chrome' ? { browser: true } : {}), ...(el.role ? { ...el, ...page, line: `[${args.element ?? 1}] ${el.role.slice(2)} "${el.title}"${el.value ? ` value="${el.value}"` : ''}` } : {}) }
+    })(args))
     case 'state': {
       // An app still launching: the first read finds it busy, the next one answers.
       if (/lenta/i.test(args.app ?? '') && slowReads++ === 0) return fail('app_not_responding', 'Lenta did not answer accessibility requests within 1.5s')

@@ -9,6 +9,7 @@ import { Policy } from '../src/gate/policy.ts'
 import { ConversationService } from '../src/agents/conversations.ts'
 import { computerTools, setMacEngine } from '../src/tools/computer.ts'
 import type { Tool } from '../src/tools/types.ts'
+import { describing } from './support/describing.ts'
 
 /*
  * Several steps in one call: the helper goes through them by itself and says where it stopped and why. Invented data.
@@ -33,7 +34,7 @@ async function run(steps: object[], did: (args: any, call: number) => object) {
     refreshProtectedInstallation() { return true }, follow() {}, async configure() {}, cancel() {}, stop() {}, restartIfIdle() { return false },
     async call(cmd: string, args: any) {
       calls.push({ cmd, args: structuredClone(args) })
-      if (cmd === 'describe') return { app: APP, ...ROLES[args.element] }
+      if (cmd === 'describe') return describing(({ element }) => ({ app: APP, ...ROLES[element] }))(args)
       if (cmd !== 'act') return STATE
       const done = args.steps.map((s: any) => ({ action: s.action, route: 'ax' }))
       return { ok: true, steps: done, ...(args.state ? { state: STATE } : {}), ...did(args, calls.filter((c) => c.cmd === 'act').length) }
@@ -49,7 +50,8 @@ async function run(steps: object[], did: (args: any, call: number) => object) {
     const args = { app: APP.name, steps, efecto: 'organizar', para_que: 'Guardar la carta' }
     const action = await actions.describe(args, ctx)
     const { content } = await actions.run(args, { ...ctx, action })
-    return { said: String(content), acts: calls.filter((c) => c.cmd === 'act').map((c) => c.args) }
+    const sent = (cmd: string) => calls.filter((c) => c.cmd === cmd).map((c) => c.args)
+    return { said: String(content), acts: sent('act'), looks: sent('describe') }
   } finally {
     db.close()
     rmSync(dir, { recursive: true, force: true })
@@ -60,9 +62,10 @@ after(() => setMacEngine(undefined))
 const STEPS = [{ action: 'click', element: 11 }, { action: 'key', key: 'return' }, { action: 'click', element: 10 }]
 
 test('steps that all went are said done', async () => {
-  const { said, acts } = await run(STEPS, () => ({}))
+  const { said, acts, looks } = await run(STEPS, () => ({}))
   assert.match(said, /^Hecho:\n1\. click/)
   assert.equal(acts.length, 1)
+  assert.deepEqual(looks.map((l) => l.steps.map((s: any) => s.element)), [[11, undefined, 10]], 'judged in one look')
 })
 
 test('what opened under the next step is said with how far it went, and what it left', async () => {

@@ -906,7 +906,7 @@ function permissionMissing(code: string) {
 export function explain(e: unknown, db?: SettingsDb, auto = false): Error {
   if (!(e instanceof EngineError)) return e instanceof Error ? e : new Error(String(e))
   const step = e.step !== undefined ? `Paso ${e.step + 1}: ` : ''
-  const done = e.done?.length ? ` (los ${e.done.length} pasos anteriores sí se hicieron)` : ''
+  const done = e.done?.length ? ` (los ${e.done.length} pasos anteriores sí se hicieron)` : e.step ? ' No se hizo ninguno de los pasos.' : ''
   const say = (text: string, opts?: { restarted?: boolean; focusLost?: boolean }) => new MacToolError(`${step}${text}${done}`, e.code, e.step, opts)
   switch (e.code) {
     case 'no_accessibility':
@@ -1365,7 +1365,7 @@ async function callIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Reco
         return r
       } catch (err) {
         if (err instanceof EngineError && err.code === 'ref_changed' && err.info) {
-          const element = Number(cmd === 'act' ? (args.steps as Step[])[err.step ?? 0]?.element : args.element)
+          const element = Number(Array.isArray(args.steps) ? args.steps[err.step ?? 0]?.element : args.element)
           if (Number.isInteger(element)) toldChanged(ctx.conversationId, app, err.info.element = element)
           // The words of a password manager's page, or of her messages, only in a reading: it hides them, or keeps the codes in them.
           if (onVault(err.info.pages) || herChannel(err.info)) delete err.info.now
@@ -1403,7 +1403,7 @@ const ON_A_PLACE = ['scroll', 'focus', 'wait']
  * did, since they were read) name nothing: the next one starts again at 1, on whatever it reads first.
  */
 function withMarks(ctx: ToolContext, cmd: string, args: Record<string, unknown>, app: string | undefined, served: number): Record<string, unknown> {
-  const steps: any[] = cmd === 'describe' ? [args] : cmd === 'act' && Array.isArray(args.steps) ? args.steps : []
+  const steps: any[] = Array.isArray(args.steps) ? args.steps : cmd === 'describe' ? [args] : []
   const numberOf = (s: any) => (s?.element === undefined || s.element === null ? NaN : Number(s.element))
   const first = steps.findIndex((s) => Number.isInteger(numberOf(s)))
   if (first < 0) return args
@@ -1417,7 +1417,7 @@ function withMarks(ctx: ToolContext, cmd: string, args: Record<string, unknown>,
     const { again, ...step } = s
     return mark ? { ...step, mark } : step
   })
-  return cmd === 'describe' ? marked[0]! : { ...args, steps: marked }
+  return Array.isArray(args.steps) ? { ...args, steps: marked } : marked[0]!
 }
 
 /** A call that acts: registered as this run's while it lasts, and stopped if the run stops. */
@@ -2132,20 +2132,20 @@ function nameAction(s: Step) {
   delete s.axAction
 }
 
-/** What cannot be looked at is judged by what the agent says of it; a control that is another by now is not judged at all. */
-const unlessChanged = (e: unknown) => {
-  if (e instanceof MacToolError && e.code === 'ref_changed') throw e
-  return undefined
-}
-
 export async function judge(ctx: ToolContext, tool: string, appIn: string | undefined, steps: Step[], declared: { efecto?: unknown; para_que?: unknown } = {}): Promise<Action> {
   checkApp(appIn)
   const appArg = appIn || (declared && typeof declared === 'object' ? judgedApp.get(declared) : undefined)
-  const base = await reading<Described>(ctx, 'describe', appArg ? { app: appArg } : {}, 10_000).catch((e) => {
-    // A protected app, or no permission: nothing to ask the person about, it would not run.
-    if (e instanceof MacToolError && (e.code === 'denied' || PERMISSION_CODES.has(e.code))) throw e
+  // The app and what each step is on, in one look. What cannot be looked at is judged by what the agent says of it.
+  type Judged = Described & { steps?: (Described | null)[] }
+  const base = await reading<Judged>(ctx, 'describe', {
+    ...(appArg ? { app: appArg } : {}),
+    steps: steps.map(({ action, element, x, y, pictured }) => ({ action, element, x, y, pictured })),
+  }, 10_000).catch((e) => {
+    // Nothing to ask the person about, it would not run: a protected app, no permission, an app that does not answer,
+    // a control that is another by now, or of a helper that is gone.
+    if (e instanceof MacToolError && ['denied', 'app_not_responding', 'ref_changed', 'ref_not_found', ...PERMISSION_CODES].includes(e.code)) throw e
     if (e instanceof ToolError && /protegida/i.test(e.message)) throw e
-    return {} as Described
+    return {} as Judged
   })
   // A step is judged and run on the same app: without `app`, the one in front now, by its bundle id. If that
   // cannot be told, it is not guessed at run time.
@@ -2181,12 +2181,9 @@ export async function judge(ctx: ToolContext, tool: string, appIn: string | unde
         )
       }
     }
-    let d: Described | undefined
-    if (s.element !== undefined || (s.x !== undefined && s.y !== undefined)) {
-      d = await reading<Described>(ctx, 'describe', { ...(appArg ? { app: appArg } : {}), element: s.element, x: s.x, y: s.y, pictured: s.pictured }, 10_000).catch(unlessChanged)
-      // A second description after approval must not overwrite the original coordinate target.
-      if (d && steps.length === 1 && isCompanion(ctx.conversationId) && !judgedElement.has(declared)) judgedElement.set(declared, d)
-    }
+    const d = base.steps?.[stepIndex] ?? undefined
+    // A second description after approval must not overwrite the original coordinate target.
+    if (d && steps.length === 1 && isCompanion(ctx.conversationId) && !judgedElement.has(declared)) judgedElement.set(declared, d)
     const { label, line } = saidOf(ctx, d)
     const offered = Array.isArray(d?.actions) ? d.actions.filter((x) => typeof x === 'string') : undefined
     if (s.action === 'click' || isPressingSecondary(s)) {

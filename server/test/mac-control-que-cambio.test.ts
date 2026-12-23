@@ -9,6 +9,7 @@ import { Policy } from '../src/gate/policy.ts'
 import { ConversationService } from '../src/agents/conversations.ts'
 import { computerTools, EngineError, setMacEngine } from '../src/tools/computer.ts'
 import type { Tool } from '../src/tools/types.ts'
+import { describing } from './support/describing.ts'
 
 /*
  * A step on an [N] whose control is not what the agent read any more: gone, with a same-named one in a state of the app
@@ -66,8 +67,10 @@ function changingApp(now: string, refusal: () => EngineError, app: Record<string
   fakeEngine((cmd, args) => {
     if (cmd === 'state') return { app, ...WIN, text: changed ? now : LIST, marks: changed ? {} : MARKS }
     if (cmd === 'describe') {
-      looks.push(args)
-      return { app, ...WIN, id: String(args.element), role: 'AXButton', title: 'Eliminar', line: `[${args.element}] Button "Eliminar"` }
+      return describing((look) => {
+        looks.push(look)
+        return { app, ...WIN, id: String(look.element), role: 'AXButton', title: 'Eliminar', line: `[${look.element}] Button "Eliminar"` }
+      })(args)
     }
     if (cmd === 'act') {
       changed = true
@@ -126,14 +129,18 @@ test('a step on a row that says something else by now is not taken: what it says
 
 test('what a step was judged on is what was read: a control that changed before that is not judged as another', async () => {
   const w = makeWorld()
-  fakeEngine((cmd) => {
+  fakeEngine((cmd, args) => {
     if (cmd === 'state') return { app: APP, ...WIN, text: LIST, marks: MARKS }
-    if (cmd === 'describe') throw new EngineError('element 10 is not what was read any more', 'ref_changed', undefined, undefined, { now: 'Contrato firmado' })
+    if (cmd === 'describe') throw new EngineError('element 10 is not what was read any more', 'ref_changed', args.steps.length - 1, [], { now: 'Contrato firmado' })
     return {}
   })
   try {
     await mac('mac_ui').run({ app: 'Correo Web' }, w.ctx)
-    await assert.rejects(async () => mac('mac_click').describe({ app: 'Correo Web', element: 10, efecto: 'abrir', para_que: 'Abrir la factura' }, w.ctx), /ahora ahí está «Contrato firmado»/)
+    const asked = { app: 'Correo Web', efecto: 'abrir', para_que: 'Abrir la factura' }
+    await assert.rejects(async () => mac('mac_click').describe({ ...asked, element: 10 }, w.ctx), /ahora ahí está «Contrato firmado»/)
+    await mac('mac_ui').run({ app: 'Correo Web' }, w.ctx)
+    await assert.rejects(async () => mac('mac_actions').describe({ ...asked, steps: [{ action: 'click', element: 11 }, { action: 'click', element: 10 }] }, w.ctx),
+      /Paso 2: \[10\] ya no es lo que leíste: ahora ahí está «Contrato firmado»\. Ese paso no se hizo.* No se hizo ninguno de los pasos\.$/)
   } finally {
     w.cleanup()
   }
@@ -158,7 +165,7 @@ test('of an element used twice in a batch, only the first time is held to what w
   const steps: any[][] = []
   fakeEngine((cmd, args) => {
     if (cmd === 'state') return { app: APP, ...WIN, text: LIST, marks: MARKS }
-    if (cmd === 'describe') return { app: APP, ...WIN, id: String(args.element), role: 'AXRow' }
+    if (cmd === 'describe') return describing(({ element }) => ({ app: APP, ...WIN, id: String(element), role: 'AXRow' }))(args)
     if (cmd === 'act') { steps.push(args.steps); return { ok: true, steps: args.steps.map((s: any) => ({ action: s.action, route: 'ax' })), state: { app: APP, ...WIN, text: LIST, marks: MARKS } } }
     return {}
   })
@@ -180,7 +187,7 @@ test('a click on a point goes with the mark of what was judged there: what anoth
   const shot = { origin: { x: 100, y: 50 }, scale: 1, scaleY: 1, width: 400, height: 300, windowId: 700, frame: { x: 100, y: 50, w: 400, h: 300 } }
   fakeEngine((cmd, args) => {
     if (cmd === 'state') return { app: APP, ...WIN, text: LIST, marks: MARKS, screenshot: shot }
-    if (cmd === 'describe') return args.x === undefined ? { app: APP } : { app: APP, ...WIN, role: 'AXButton', title: args.x < 200 ? 'Siguiente' : 'Atrás', mark: args.x < 200 ? '/AXButton/1/s' : '/AXButton/1/t' }
+    if (cmd === 'describe') return describing(({ x }) => (x === undefined ? { app: APP } : { app: APP, ...WIN, role: 'AXButton', title: x < 200 ? 'Siguiente' : 'Atrás', mark: x < 200 ? '/AXButton/1/s' : '/AXButton/1/t' }))(args)
     if (cmd === 'act') {
       steps.push(args.steps)
       throw new EngineError('what is at that point is not what was read any more', 'ref_changed', 1, undefined, { now: 'Suscribirme' })
