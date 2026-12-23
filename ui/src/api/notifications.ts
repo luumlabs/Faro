@@ -197,10 +197,12 @@ let badgeNow = -1
 
 /** The number on the iPhone's icon and on the Mac's: what waits for her permission plus what nobody saw. */
 function setBadge(n: number) {
+  // The phone's icon is also written while this page sleeps (a push, the background refresh): what this page wrote last
+  // says nothing of the number there now.
+  if (platform === 'mobile') return phone.setBadge(n)
   if (n === badgeNow) return
   badgeNow = n
   if (platform === 'desktop') window.faroDesktop?.setBadge?.(n)
-  else if (platform === 'mobile') phone.setBadge(n)
 }
 
 interface Summary {
