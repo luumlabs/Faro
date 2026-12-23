@@ -11,13 +11,13 @@ import { ChatGPTAuth, friendly } from './chatgpt-oauth.ts'
 import { GoogleAuth } from './google-oauth.ts'
 import { PREFERRED_GEMINI } from './gemini.ts'
 import { clearCommandCodeCache } from './commandcode.ts'
-import { maxCost, type Price } from './prices.ts'
+import { cutCost, maxCost, type Price } from './prices.ts'
 import { readingSpelledCalls } from './spelled-calls.ts'
 import { Budget } from '../services/budget.ts'
 import { embedPause, type EmbedPause } from './embed-pause.ts'
 import { noteProviderCall } from '../services/health.ts'
 import { clearModelUsageCache, noteProviderSuccess, noteProviderUsageError } from '../services/model-usage-state.ts'
-import type { ChatRequest, ModelInfo, Provider, ProviderConfig, StreamEvent } from './types.ts'
+import type { ChatRequest, ModelInfo, Provider, ProviderConfig, StreamEvent, Usage } from './types.ts'
 import { say } from '../i18n/index.ts'
 import { OPENROUTER_FREE, isQwen4, supportedEfforts, resolveEffort, type ModelEffort } from '../../../shared/model-policy.ts'
 
@@ -514,11 +514,18 @@ export class ProviderService {
     let started = false
     let closed = false
     const began = performance.now()
+    let counted: { usage: Usage; at: number } | undefined
+    const keep = () => this.budget.keep(ticket, price && ticket.estimateUsd ? cutCost(p.id, req, price, performance.now() - (counted?.at ?? began), counted?.usage) : 0)
     const live = !!req.interactive && !req.auxiliaryRead
     let sample = live
     let reason: ReturnType<typeof finishReason> = 'error'
     try {
       for await (const ev of p.chat(req, cfg)) {
+        if (ev.type === 'usage') {
+          // Some gateways only fill in the input at the end: until then there is no count.
+          if (ev.usage.input) counted = { usage: ev.usage, at: performance.now() }
+          continue
+        }
         if (sample && ((ev.type === 'text' && ev.delta.trim()) || ev.type === 'done')) {
           const ms = performance.now() - began
           this.readingPressure.note(p.id + '/' + req.model, ms)
@@ -544,7 +551,7 @@ export class ProviderService {
         // Refused with an HTTP error before any output, or never connected (offline, no DNS: providers/http.ts): not billed.
         // Anything else (including aborts) may have been billed and is retained conservatively.
         if ((scopeRejected && !sendAttempts) || (!started && !req.signal?.aborted && !e?.possiblyBilled && ((typeof e?.status === 'number' && e.status >= 400) || e?.code === 'no_connection'))) this.budget.release(ticket)
-        else this.budget.keep(ticket)
+        else keep()
         closed = true
       }
       // A call she stopped, or one this Faro refused to send, says nothing about the provider (services/health.ts).
@@ -556,7 +563,7 @@ export class ProviderService {
       }
       throw e
     } finally {
-      if (!closed) this.budget.keep(ticket)
+      if (!closed) keep()
       if (live) recordTurn({ stage: 'model', ms: performance.now() - began, reason: req.signal?.aborted ? 'cancelled' : reason })
     }
   }

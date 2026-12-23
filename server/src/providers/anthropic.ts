@@ -189,6 +189,7 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
     switch (ev.type) {
       case 'message_start':
         readUsage(ev.message?.usage)
+        yield { type: 'usage', usage: { ...usage } }
         break
       case 'content_block_start': {
         const b = { ...ev.content_block }

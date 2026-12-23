@@ -380,7 +380,7 @@ test('an agent\'s monthly cap stops that agent only', async () => {
   cleanup()
 })
 
-test('failures: refused by the provider releases; failed mid-stream or abandoned keeps the reservation', async () => {
+test('failures: refused by the provider releases; failed mid-stream or abandoned stays reserved', async () => {
   const { db, providers, cleanup } = setup()
   behaviour = 'reject'
   await assert.rejects(run(providers, 'fake-priced'), /bad request/)
@@ -392,11 +392,52 @@ test('failures: refused by the provider releases; failed mid-stream or abandoned
   for await (const ev of providers.get('fake-priced').chat(req(), await providers.config('fake-priced'))) if (ev.type === 'text') break
   const rows = ledger(db)
   assert.deepEqual(rows.map((r) => r.state), ['kept', 'kept'])
-  assert.ok(Math.abs(providers.budget.status().today.committedUsd - rows[0].reserved_usd * 2) < 1e-12, 'kept reservations count')
+  assert.ok(Math.abs(providers.budget.status().today.committedUsd - rows[0].reserved_usd - rows[1].reserved_usd) < 1e-12, 'kept reservations count')
   behaviour = 'nousage'
   const done = await run(providers, 'fake-priced')
   assert.equal(done.usage.costUnknown, true, 'a paid call that reported no tokens is unknown, not free')
   cleanup()
+})
+
+test('a call that is stopped stays reserved for what it can have cost by then, not for all it could have cost', async (t) => {
+  const { db, providers, cleanup } = setup()
+  // The start of a reply to a long chat that was nearly all in the cache; then the provider goes on in silence.
+  const starts = {
+    anthropic: [
+      { type: 'message_start', message: { usage: { input_tokens: 2_000, cache_read_input_tokens: 100_000, output_tokens: 1 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Empiezo' } },
+    ],
+    google: [{ candidates: [{ content: { parts: [{ text: 'Empiezo' }] } }], usageMetadata: { promptTokenCount: 102_000, cachedContentTokenCount: 100_000, candidatesTokenCount: 1 } }],
+  }
+  const real = globalThis.fetch
+  globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+    if (init.method !== 'POST') return Response.json({ data: [], models: [] })
+    const events = new URL(url).hostname === 'api.anthropic.com' ? starts.anthropic : starts.google
+    return new Response(new ReadableStream({
+      start(body) {
+        for (const event of events) body.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`))
+        init.signal!.addEventListener('abort', () => body.error(init.signal!.reason))
+      },
+    }), { headers: { 'content-type': 'text/event-stream' } })
+  }) as typeof fetch
+  t.after(() => { globalThis.fetch = real; cleanup() })
+  const messages = [{ role: 'user' as const, content: 'palabra corriente '.repeat(18_000) }]
+  for (const [id, model] of [['anthropic', 'claude-opus-5-6'], ['google', 'gemini-3.8-flash']] as const) {
+    await providers.configure(id, { apiKey: 'K' })
+    const stop = new AbortController()
+    await assert.rejects(async () => {
+      for await (const ev of providers.get(id).chat(req({ model, messages, signal: stop.signal }), await providers.config(id))) if (ev.type === 'text') stop.abort()
+    })
+    const row = ledger(db).at(-1)!
+    const cost = costOf({ input: 102_000, cachedInput: 100_000, output: 1 }, seedPrice(id, model)!)
+    assert.equal(row.state, 'kept')
+    assert.ok(row.reserved_usd >= cost && row.reserved_usd < cost * 2, `${id}: ${row.reserved_usd} for a call of ${cost}`)
+  }
+  // One that counts nothing until its end: the input is what was reserved, and the output what fits in the time it took.
+  behaviour = 'midstream'
+  await assert.rejects(run(providers, 'fake-priced'), /connection reset/)
+  assert.ok(ledger(db).at(-1)!.reserved_usd < 0.01, 'of the 0,04 $ it was reserved for')
 })
 
 test('restarting keeps what was spent; a reservation left by a crash still counts', async () => {

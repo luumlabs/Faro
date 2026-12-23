@@ -220,12 +220,26 @@ export function outputTokensBound(provider: string, req: Pick<ChatRequest, 'mode
   return Math.min(provider === 'anthropic' ? replyTokens(req) : req.maxTokens ?? DEFAULT_MAX_OUTPUT, DEFAULT_MAX_OUTPUT)
 }
 
+type Priced = Pick<ChatRequest, 'model' | 'system' | 'messages' | 'tools' | 'maxTokens' | 'maxOutput' | 'reasoning'>
+
 /** What a call is reserved at: the estimated input uncached at the dearest input rate, and the output it is reserved for. */
-export function maxCost(provider: string, req: Pick<ChatRequest, 'model' | 'system' | 'messages' | 'tools' | 'maxTokens' | 'maxOutput' | 'reasoning'>, price: Price): number {
+export function maxCost(provider: string, req: Priced, price: Price, output = outputTokensBound(provider, req)): number {
   const input = inputTokensBound(req)
   const rates = ratesFor(price, input)
   const dearestInput = Math.max(rates.input * (provider === 'anthropic' ? HOUR_WRITE : 1), rates.cacheWrite ?? 0, rates.cachedInput ?? 0)
-  return (input * dearestInput + outputTokensBound(provider, req) * rates.output) / 1_000_000
+  return (input * dearestInput + output * rates.output) / 1_000_000
+}
+
+/** Tokens a model writes in a second at most, those of its thinking included. The few that are faster cost cents. */
+const OUTPUT_PER_SECOND = 200
+
+/**
+ * The most a call that was cut can have cost: what the provider had counted when it last said (`counted`), or else the
+ * input it was reserved for, and what a model can write in the `ms` since.
+ */
+export function cutCost(provider: string, req: Priced, price: Price, ms: number, counted?: Usage): number {
+  const output = (counted?.output ?? 0) + (ms / 1000) * OUTPUT_PER_SECOND
+  return counted ? costOf({ ...counted, output }, price) : maxCost(provider, req, price, output)
 }
 
 /** «0,05 $», «0,0012 $»: what the person reads in messages and notices. */

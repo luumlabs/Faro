@@ -226,6 +226,7 @@ async function* chat(req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<Stre
       if (thoughts || usage.reasoningTokens !== undefined) usage.reasoningTokens = thoughts
       candidateTokens = count(u.candidatesTokenCount, candidateTokens)
       usage.output = candidateTokens + thoughts
+      yield { type: 'usage', usage: { ...usage } }
     }
     const candidate = Array.isArray(ev.candidates) ? ev.candidates[0] : undefined
     const incoming = Array.isArray(candidate?.content?.parts) ? (candidate.content.parts as unknown[]).filter((p): p is Part => !!p && typeof p === 'object') : []

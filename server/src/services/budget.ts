@@ -10,8 +10,9 @@ import type { PromptCacheStats, SpendAgent, SpendCell, SpendCounts, SpendHistory
  * The spending cap. Every model call passes here (ProviderService.get wraps each adapter's chat): before it is
  * sent, its most expensive possible cost is reserved against the person's caps (per day and/or month, overall
  * and per agent) in one SQLite transaction, so parallel agents cannot overshoot together. When it finishes,
- * the reservation is settled with the real cost. A call that failed after it was sent keeps its reservation
- * (it may have been billed). The ledger lives in SQLite, so restarting Faro does not reset what was spent.
+ * the reservation is settled with the real cost. A call that failed after it was sent stays reserved for the most
+ * it can have cost by then (it may have been billed). The ledger lives in SQLite, so restarting Faro does not reset
+ * what was spent.
  *
  * Unknown prices are never zero: without a cap the call goes through and is marked unknown; with a cap it is
  * refused, because nothing could be reserved for it. A plan (ChatGPT) and a local model cost 0 and never
@@ -357,9 +358,9 @@ export class Budget {
     return { costUsd: cost ?? undefined, source, unknown }
   }
 
-  /** The call failed or was stopped after it was sent: it may have been billed, so the reservation stays. */
-  keep(ticket: Ticket) {
-    this.db.run("UPDATE model_spend SET state = 'kept', settled_at = ? WHERE id = ? AND state = 'reserved'", now(), ticket.id)
+  /** The call failed or was stopped after it was sent: it may have been billed, so the most it can have cost by then stays reserved. */
+  keep(ticket: Ticket, atMostUsd: number) {
+    this.db.run("UPDATE model_spend SET state = 'kept', reserved_usd = MIN(reserved_usd, ?), settled_at = ? WHERE id = ? AND state = 'reserved'", atMostUsd, now(), ticket.id)
   }
 
   /** The provider refused the request outright (an HTTP error before any output): nothing was billed. */

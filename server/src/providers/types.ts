@@ -141,6 +141,8 @@ export type StreamEvent =
   | { type: 'reasoning'; delta: string }
   | { type: 'tool_call'; id: string; name: string }
   | { type: 'retry'; attempt: number; waitMs: number; reason: string; status?: number; attempts?: number }
+  /** What the provider has counted so far, for a reply that is cut before its end. The ledger keeps it to itself (providers/service.ts). */
+  | { type: 'usage'; usage: Usage }
   | {
       type: 'done'
       message: ChatMessage
