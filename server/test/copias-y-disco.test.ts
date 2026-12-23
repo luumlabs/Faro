@@ -1,8 +1,10 @@
 import { test, after, mock } from 'node:test'
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Worker } from 'node:worker_threads'
 
 /*
  * A full disk and a damaged page (fourth audit, front «copias-y-base»): a refused write never freezes the server's
@@ -48,6 +50,22 @@ test('a write refused by a full disk never blocks the thread: it is retried once
 })
 
 // ── C112: a recovery cut between its two renames still reads the payments back ───────────────────────────────────
+
+test('faro.db opened while another program still has it for a moment waits its turn instead of failing the start', async () => {
+  const dir = tmp()
+  new Db(dir).close()
+  const other = new Worker(`const { DatabaseSync } = require('node:sqlite')
+    const { parentPort, workerData } = require('node:worker_threads')
+    const db = new DatabaseSync(workerData)
+    db.exec('PRAGMA journal_mode = DELETE; BEGIN EXCLUSIVE')
+    parentPort.postMessage('has it')
+    setTimeout(() => db.close(), 200)`, { eval: true, workerData: join(dir, 'faro.db') })
+  await once(other, 'message')
+  const db = new Db(dir)
+  assert.equal(db.get<{ journal_mode: string }>('PRAGMA journal_mode')!.journal_mode, 'wal')
+  db.close()
+  await other.terminate()
+})
 
 test('faro.db missing after a recovery was cut: the payments made after the copy are read back from the damaged file already set aside', async () => {
   const { App } = await import('../src/app.ts')

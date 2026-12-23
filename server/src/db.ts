@@ -1621,13 +1621,14 @@ export class Db {
 
   /** Opens faro.db and checks it (PRAGMA quick_check). */
   private static open(file: string): DatabaseSync {
-    const raw = new DatabaseSync(file)
+    // Waits for a lock from the first statement on: turning WAL on is one.
+    const raw = new DatabaseSync(file, { timeout: 5000 })
     try {
       // secure_delete: what is deleted (a forgotten memory, an erased chat) is overwritten in the file, not left in
       // free pages for anyone who copies faro.db later.
       // checkpoint_fullfsync: on macOS a plain fsync does not flush the drive's cache, so a power cut right after a
       // checkpoint could leave the file out of order (damaged). The checkpoint, which is rare, flushes for real.
-      raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON; PRAGMA checkpoint_fullfsync = ON; PRAGMA journal_size_limit = 67108864; PRAGMA cache_size = -16384;')
+      raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA checkpoint_fullfsync = ON; PRAGMA journal_size_limit = 67108864; PRAGMA cache_size = -16384;')
       assertHealthy(raw)
       // Text as one searches it: without accents nor case («José» is «jose», «Ñandú» is «nandu»).
       raw.function('fold', { deterministic: true }, (s) => (s == null ? s : foldText(String(s))))
