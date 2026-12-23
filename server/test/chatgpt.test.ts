@@ -502,6 +502,43 @@ test('responses: ChatGPT saturated inside the stream is a reply that broke (aske
   })
 })
 
+test('responses: a chat that thought in one account goes on in another, without the reasoning it cannot open', async () => {
+  // OpenAI's rule: sealed reasoning opens only in the account that made it.
+  let n = 0
+  const account = (name: string) => {
+    routes['https://api.openai.com/v1/responses'] = (c) => {
+      const foreign = c.json.input.find((i: any) => i.type === 'reasoning' && !i.encrypted_content.startsWith(name))
+      if (foreign) return json({ error: { type: 'invalid_request_error', code: 'invalid_encrypted_content', message: `The encrypted content for item ${foreign.id} could not be verified.` } }, 400)
+      const item = { type: 'reasoning', id: `rs_${name}_${++n}`, summary: [], encrypted_content: `${name}-sealed` }
+      return sse([{ type: 'response.output_text.delta', delta: `Con ${name}.` }, { type: 'response.completed', response: { output: [item, { type: 'message', content: [{ type: 'output_text', text: `Con ${name}.` }] }], usage: {} } }])
+    }
+    calls = []
+  }
+  const messages: ChatRequest['messages'] = []
+  const ask = async (extra = {}) => {
+    messages.push({ role: 'user', content: 'Sigue' })
+    const reply = (await collect(chatgpt.chat(baseReq({ messages }), { ...cfg, extra }))).at(-1) as Extract<StreamEvent, { type: 'done' }>
+    messages.push(reply.message)
+    return reply.message.content
+  }
+  const sent = () => calls.map((c) => c.json.input.filter((i: any) => i.type === 'reasoning').map((i: any) => i.encrypted_content))
+  account('plan')
+  await ask()
+  await ask()
+  assert.deepEqual(sent(), [[], ['plan-sealed']], 'its own goes back')
+  account('key')
+  assert.equal(await ask({ faroApiKey: true }), 'Con key.')
+  assert.equal(await ask({ faroApiKey: true }), 'Con key.')
+  assert.deepEqual(sent(), [['plan-sealed', 'plan-sealed'], [], ['key-sealed']], 'refused once, and not sent again')
+  account('plan')
+  assert.equal(await ask(), 'Con plan.')
+  // Any other fault of the request is still told at once.
+  routes['https://api.openai.com/v1/responses'] = () => json({ error: { code: 'invalid_request', message: 'bad input' } }, 400)
+  calls = []
+  await assert.rejects(ask(), /bad input/)
+  assert.equal(calls.length, 1)
+})
+
 test('models: the account catalog, only entries listed for display', async () => {
   routes['https://api.openai.com/v1/models'] = () => json({ models: [{ slug: 'gpt-6.1-sol', display_name: 'GPT-6.1 Sol', visibility: 'list' }, { slug: 'internal', display_name: 'x', visibility: 'hide' }] })
   const list = await chatgpt.models(cfg)

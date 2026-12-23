@@ -21,6 +21,12 @@ import { resolveEffort, supportedEfforts } from '../../../shared/model-policy.ts
 const NAMESPACE = 'faro'
 const RETRIES = 3
 
+/**
+ * Reasoning OpenAI refused to open, by its id: it opens only in the account that made it, and a chat can go on in
+ * another one (from the plan to a key and back, or after signing in with another account). It is not sent again.
+ */
+const unopened = new Set<string>()
+
 /** Plan errors, in the person's words. Codes from …/token-sharing-open-source/errors-and-recovery. */
 const PLAN_ERRORS: Record<string, { text: string; retry?: boolean }> = {
   subscription_sharing_usage_limit_exceeded: { text: 'Llegaste al límite de uso de tu plan de ChatGPT por ahora. Puedes ver tu uso en ChatGPT › Configuración › Uso, o elegir otro modelo para seguir.' },
@@ -92,7 +98,7 @@ export function toInput(messages: ChatMessage[]): any[] {
     if (m.role === 'user') out.push({ role: 'user', content: userContent(m) })
     else if (m.role === 'assistant') {
       const reasoning = m.meta?.openai_reasoning
-      if (Array.isArray(reasoning)) out.push(...reasoning)
+      if (Array.isArray(reasoning)) out.push(...reasoning.filter((item) => !unopened.has(item?.id)))
       if (m.content) out.push({ role: 'assistant', content: m.content })
       const raw = (m.meta?.openai_calls ?? {}) as Record<string, { name?: string; namespace?: string }>
       for (const c of m.toolCalls ?? []) {
@@ -193,6 +199,13 @@ async function send(req: ChatRequest, cfg: ProviderConfig): Promise<Response> {
       try {
         noteProviderUsageError(providerId, { status: res.status, code: last.code, message: last.message, headers: res.headers })
       } catch {}
+      const input = body.input as any[]
+      const sealed = input.filter((item) => item.type === 'reasoning' && !unopened.has(item.id))
+      if (res.status === 400 && sealed.length && /encrypted/i.test(last.message)) {
+        for (const item of sealed) unopened.add(item.id)
+        init.body = JSON.stringify({ ...body, input: input.filter((item) => !sealed.includes(item)) })
+        continue
+      }
       if (!last.retryable) throw last
     }
     if (attempt === RETRIES) break
