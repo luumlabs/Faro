@@ -93,7 +93,7 @@ const TOUCHES = ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const
  * may ring for it (server/src/services/push.ts). A phone in front is in her hand. `what`: newer words of the same
  * place take the place of the ones nobody saw.
  */
-function whenTouched(what: string, go: () => void) {
+export function whenTouched(what: string, go: () => void) {
   if (platform === 'mobile') return go()
   if (!untouched.size) for (const type of TOUCHES) window.addEventListener(type, touched, { capture: true, passive: true })
   untouched.set(what, go)
