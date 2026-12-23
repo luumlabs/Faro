@@ -18,7 +18,6 @@ public class FaroTailscalePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "connect", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "logout", returnType: CAPPluginReturnPromise),
     ]
 
@@ -116,23 +115,12 @@ public class FaroTailscalePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// status() -> current state (+ active forwarders)
+    /// status() -> current state
     @objc func status(_ call: CAPPluginCall) {
         let pending = PendingCall(call)
         let controller = self.controller
         Task {
-            let snap = await controller.current
-            let fwds = await controller.forwarderInfo
-            var result = snap.jsObject
-            result["forwarders"] = fwds.map {
-                [
-                    "host": $0.host,
-                    "port": Int($0.port),
-                    "localPort": Int($0.localPort),
-                    "activeConnections": $0.activeConnections,
-                ] as [String: Any]
-            }
-            pending.resolve(result)
+            pending.resolve(await controller.current.jsObject)
         }
     }
 
@@ -143,16 +131,6 @@ public class FaroTailscalePlugin: CAPPlugin, CAPBridgedPlugin {
         let controller = self.controller
         Task {
             await controller.logout()
-            pending.resolve([:])
-        }
-    }
-
-    /// stop() — closes all forwarders and shuts the node down.
-    @objc func stop(_ call: CAPPluginCall) {
-        let pending = PendingCall(call)
-        let controller = self.controller
-        Task {
-            await controller.stop()
             pending.resolve([:])
         }
     }

@@ -194,11 +194,11 @@ public final class FaroTailscalePlugin extends Plugin {
         });
     }
 
-    private void stop(PluginCall call, boolean logout) {
+    @PluginMethod public void logout(PluginCall call) {
         interruptCheck();
         submit(() -> {
             try {
-                request(logout ? "logout" : "stop", new JSObject());
+                request("logout", new JSObject());
                 started = false;
                 wakeChecks.resumed(0);
                 for (PluginCall pending : starting) pending.reject("Private network stopped.", "STOPPED");
@@ -208,9 +208,6 @@ public final class FaroTailscalePlugin extends Plugin {
             } catch (Exception e) { call.reject("Could not close the private network.", "TUNNEL_UNAVAILABLE"); }
         });
     }
-
-    @PluginMethod public void stop(PluginCall call) { stop(call, false); }
-    @PluginMethod public void logout(PluginCall call) { stop(call, true); }
 
     private void invalidate() {
         if (!started) return;

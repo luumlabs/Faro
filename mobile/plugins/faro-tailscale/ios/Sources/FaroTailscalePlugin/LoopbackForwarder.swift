@@ -357,15 +357,16 @@ final class LoopbackForwarder: @unchecked Sendable {
         }
     }
 
-    var activeConnections: Int { queue.sync { connections.count } }
-
     var hasBusyConnection: Bool {
         let pipes = queue.sync { Array(connections.values) }
         return pipes.contains { $0.movedRecently(within: limits.busyGrace) }
     }
 
-    /// Tunnel ends waiting for the wake to be done (tests).
+    #if FARO_TUNNEL_TESTS
+    var activeConnections: Int { queue.sync { connections.count } }
+    /// Tunnel ends waiting for the wake to be done.
     var parkedCount: Int { queue.sync { parked.count } }
+    #endif
 
     deinit {
         // Nothing else can reach this state any more: an end still parked or spare is let go with its forwarder.

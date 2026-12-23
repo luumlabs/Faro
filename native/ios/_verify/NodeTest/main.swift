@@ -120,7 +120,7 @@ private func wokeKind() -> Int32
         // Hold the close to put both a regular lookup and another check behind it.
         controller.noteDidEnterBackground()
         await controller.applicationDidEnterBackground()
-        await controller.applicationWillEnterForeground()
+        await comeBack(controller)
         setEngineClosed(1)
         await stage.hold("close-second")
         let renewing = Task { try await controller.connect(host: "192.0.2.1", port: 80, checkTunnel: true) }
@@ -203,7 +203,7 @@ private func wokeKind() -> Int32
         holdWoke(1)
         gate.enterBackground(wall: CFAbsoluteTimeGetCurrent() - 75)
         await controller.applicationDidEnterBackground()
-        let wake = Task { await controller.applicationWillEnterForeground() }
+        let wake = Task { await comeBack(controller) }
         try await waitFor { wokeCount() == told + 1 }
         // The beat may have told the node of this sleep a moment ago: the node is the one to say whether it did.
         precondition(wokeKind() == 2, "The return to the front, over the same path, did not say it may be a sleep the node heard of")
@@ -479,7 +479,14 @@ private func wokeKind() -> Int32
     private static func wake(_ controller: TailnetController, _ gate: ForegroundGate, away: CFAbsoluteTime) async {
         gate.enterBackground(wall: CFAbsoluteTimeGetCurrent() - away)
         await controller.applicationDidEnterBackground()
-        await controller.applicationWillEnterForeground()
+        await comeBack(controller)
+    }
+
+    /// What the app does as it comes back to the front (FaroTailscalePlugin.load).
+    private static func comeBack(_ controller: TailnetController) async {
+        let prep = controller.prepareWillEnterForeground()
+        guard prep.handled else { return }
+        await controller.finishWillEnterForeground(suspended: prep.suspended, online: prep.online, cycle: prep.cycle)
     }
 
     private static func waitFor(_ condition: () -> Bool) async throws {

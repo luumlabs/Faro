@@ -10,6 +10,38 @@ import Foundation
 import Security
 import XCTest
 
+/// A store of this process alone, so nothing here needs the Keychain.
+private final class InMemorySecretStore: SecretStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String: Data] = [:]
+
+    private func key(_ service: String, _ account: String) -> String { "\(service)\u{0}\(account)" }
+
+    func read(service: String, account: String) throws -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return items[key(service, account)]
+    }
+
+    func write(_ data: Data, service: String, account: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        items[key(service, account)] = data
+    }
+
+    func delete(service: String, account: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        items[key(service, account)] = nil
+    }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return items.count
+    }
+}
+
 final class FaroSecureCoreTests: XCTestCase {
     private let message = "faro-approval:v1:apr_123:approve:4b1d7a0c9e"
 
@@ -113,17 +145,15 @@ final class FaroSecureCoreTests: XCTestCase {
         let stillSigns = try await keys.sign(message: message, reason: "test")
         try assertVerifies(publicKeyB64: current.publicKey, signature: stillSigns, message: message)
         try keys.discardPendingKey()
-        XCTAssertNil(try keys.pendingPublicKey())
+        XCTAssertEqual(store.count, 1, "the key of the pairing that failed is gone")
         XCTAssertEqual(try keys.publicKey(), current)
 
         // A pairing that works: committed only with the key the Mac registered.
         let next = try keys.createKey(pending: true)
-        XCTAssertEqual(try keys.pendingPublicKey(), next)
         XCTAssertFalse(try keys.commitPendingKey(publicKey: failed.publicKey), "another key is not promoted")
         XCTAssertEqual(try keys.publicKey(), current)
         XCTAssertTrue(try keys.commitPendingKey(publicKey: next.publicKey))
         XCTAssertEqual(try keys.publicKey(), next)
-        XCTAssertNil(try keys.pendingPublicKey())
         XCTAssertTrue(try keys.commitPendingKey(publicKey: next.publicKey), "committing again is fine")
         let signed = try await keys.sign(message: message, reason: "test")
         try assertVerifies(publicKeyB64: next.publicKey, signature: signed, message: message)
@@ -139,24 +169,6 @@ final class FaroSecureCoreTests: XCTestCase {
             XCTAssertEqual(error, .noKey)
             XCTAssertEqual(error.code, "NO_KEY")
         }
-        try keys.deleteKey() // deleting a missing key is fine
-    }
-
-    func testStoreRequiresACompleteDeviceSession() throws {
-        let items = SecureItems(store: InMemorySecretStore())
-        XCTAssertFalse(try items.hasDeviceSession())
-        try items.set("deviceToken", "old-fixture")
-        XCTAssertFalse(try items.hasDeviceSession())
-        try items.set("pairing", #"{"host":"faro-mac"}"#)
-        XCTAssertTrue(try items.hasDeviceSession())
-        try items.set("pairedDevice.v1", #"{"pairing":{"mode":"tailscale","host":"faro-linux","port":80},"token":""}"#)
-        XCTAssertFalse(try items.hasDeviceSession())
-        try items.remove("deviceToken")
-        try items.remove("pairing")
-        try items.set("pairedDevice.v1", #"{"pairing":{"mode":"tailscale","host":"faro-linux","port":80},"token":"new-fixture"}"#)
-        XCTAssertTrue(try items.hasDeviceSession())
-        try items.set("pairedDevice.v1", #"{"token":"direct-fixture","pairing":{"mode":"direct","url":"http://127.0.0.1:47820","host":"","port":0}}"#)
-        XCTAssertTrue(try items.hasDeviceSession())
     }
 
     /// The page says «Touch ID» on an iPad or an iPhone SE: each kind reaches it under its own word.

@@ -181,7 +181,7 @@ func (node *Node) open(directory, hostname, control string) *serverChange {
 	})
 }
 
-// A destroy request carries the Activity's owner. Explicit stop and logout use zero.
+// A destroy request carries the Activity's owner; a logout uses zero.
 func (node *Node) Stop(directory string, logout bool, destroyOwner int64) error {
 	node.mu.Lock()
 	defer node.mu.Unlock()

@@ -8,9 +8,7 @@
 //   createKey({ pending? })     -> { publicKey, secureEnclave }   (pending: beside the current key)
 //   commitKey({ publicKey })    -> { committed }    (the pending key becomes the approval key)
 //   discardKey()                                    (drops the pending key)
-//   publicKey()                 -> { publicKey | null, secureEnclave }
 //   sign({ message, reason, lang? }) -> { signature }   (Face ID; the sentence shown is SigningReason's)
-//   authenticate({ reason })    -> { ok }
 //   setItem({ key, value }) / getItem({ key }) -> { value | null } / removeItem({ key })
 //   deviceName()                -> { name, simulator }
 //   biometry()                  -> { kind }   ("faceID", "touchID", "opticID" or "none": what the page names)
@@ -30,9 +28,7 @@ public class FaroSecurePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "createKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "commitKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "discardKey", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "publicKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "sign", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "authenticate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setItem", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getItem", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeItem", returnType: CAPPluginReturnPromise),
@@ -73,18 +69,6 @@ public class FaroSecurePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    @objc func publicKey(_ call: CAPPluginCall) {
-        do {
-            if let key = try keys.publicKey() {
-                call.resolve(["publicKey": key.publicKey, "secureEnclave": key.secureEnclave])
-            } else {
-                call.resolve(["publicKey": NSNull(), "secureEnclave": keys.usesSecureEnclave])
-            }
-        } catch {
-            Self.reject(call, error)
-        }
-    }
-
     @objc func sign(_ call: CAPPluginCall) {
         guard let message = call.getString("message") else {
             Self.reject(call, FaroSecureError.invalidArgument("message es obligatorio"))
@@ -108,20 +92,6 @@ public class FaroSecurePlugin: CAPPlugin, CAPBridgedPlugin {
             do {
                 let signature = try await keys.sign(message: message, reason: reason)
                 pending.resolve(["signature": signature.base64EncodedString()])
-            } catch {
-                pending.reject(error)
-            }
-        }
-    }
-
-    @objc func authenticate(_ call: CAPPluginCall) {
-        var reason = (call.getString("reason") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if reason.isEmpty { reason = "Confirma que eres tú" }
-        let pending = PendingCall(call)
-        Task {
-            do {
-                let ok = try await DeviceOwnerAuth.authenticate(reason: reason)
-                pending.resolve(["ok": ok])
             } catch {
                 pending.reject(error)
             }

@@ -1,7 +1,7 @@
 // SecretStore.swift — small-secret storage for FaroSecure.
 //
 // Production uses the iOS Keychain (generic passwords, WhenUnlockedThisDeviceOnly).
-// Tests use InMemorySecretStore so they run on macOS without Keychain entitlements.
+// The tests bring one in memory, so they run on macOS without Keychain entitlements.
 
 import Foundation
 import Security
@@ -71,40 +71,6 @@ public struct KeychainSecretStore: SecretStore {
     }
 }
 
-/// Process-local store for tests and previews.
-public final class InMemorySecretStore: SecretStore, @unchecked Sendable {
-    private let lock = NSLock()
-    private var items: [String: Data] = [:]
-
-    public init() {}
-
-    private func key(_ service: String, _ account: String) -> String { "\(service)\u{0}\(account)" }
-
-    public func read(service: String, account: String) throws -> Data? {
-        lock.lock()
-        defer { lock.unlock() }
-        return items[key(service, account)]
-    }
-
-    public func write(_ data: Data, service: String, account: String) throws {
-        lock.lock()
-        defer { lock.unlock() }
-        items[key(service, account)] = data
-    }
-
-    public func delete(service: String, account: String) throws {
-        lock.lock()
-        defer { lock.unlock() }
-        items[key(service, account)] = nil
-    }
-
-    public var count: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return items.count
-    }
-}
-
 /// Generic secrets for the web side (`setItem/getItem/removeItem`), e.g. the device token.
 public struct SecureItems: Sendable {
     public static let service = "faro.secure.items"
@@ -117,24 +83,6 @@ public struct SecureItems: Sendable {
     public func get(_ key: String) throws -> String? {
         guard let data = try store.read(service: Self.service, account: key) else { return nil }
         return String(decoding: data, as: UTF8.self)
-    }
-
-    /// The web client commits the base and bearer together. Older installations used two items.
-    public func hasDeviceSession() throws -> Bool {
-        struct Base: Decodable { let mode: String; let host: String; let port: Int; let url: String? }
-        struct Session: Decodable { let token: String; let pairing: Base }
-        if let data = try store.read(service: Self.service, account: "pairedDevice.v1") {
-            guard let session = try? JSONDecoder().decode(Session.self, from: data), !session.token.isEmpty else { return false }
-            let base = session.pairing
-            if base.mode == "direct" {
-                let address = base.url ?? "http://\(base.host):\(base.port)"
-                guard let url = URLComponents(string: address), let scheme = url.scheme else { return false }
-                return ["https", "http"].contains(scheme) && url.host?.isEmpty == false
-            }
-            return base.mode == "tailscale" && !base.host.isEmpty && (1...65535).contains(base.port)
-        }
-        guard try get("deviceToken")?.isEmpty == false else { return false }
-        return try get("pairing")?.isEmpty == false
     }
 
     public func set(_ key: String, _ value: String) throws {

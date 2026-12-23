@@ -31,7 +31,7 @@ filter() {
 }
 
 echo "=== LoopbackForwarder runtime test (macOS) ==="
-xcrun swiftc -swift-version 6 -O -target arm64-apple-macos15.0 \
+xcrun swiftc -swift-version 6 -O -target arm64-apple-macos15.0 -D FARO_TUNNEL_TESTS \
   "$TUNNEL/LoopbackForwarder.swift" ForwarderTest/main.swift \
   -o "$DERIVED/forwarder-test"
 "$DERIVED/forwarder-test"

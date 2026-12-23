@@ -50,11 +50,6 @@ public final class FaroSecurePlugin extends Plugin {
         catch (Exception e) { call.reject("A device lock or enrolled biometric is required.", "BIOMETRY_UNAVAILABLE"); }
     }
 
-    @PluginMethod public void publicKey(PluginCall call) {
-        try { call.resolve(publicResult(keys.current())); }
-        catch (Exception e) { call.reject("Cannot read the approval key.", "KEYCHAIN_ERROR"); }
-    }
-
     @PluginMethod public void commitKey(PluginCall call) {
         String value = call.getString("publicKey");
         if (value == null || value.isEmpty()) { call.reject("Missing public key.", "INVALID_ARGUMENT"); return; }
@@ -155,10 +150,6 @@ public final class FaroSecurePlugin extends Plugin {
         } catch (Exception e) { call.reject("Signature could not be completed.", "SIGN_FAILED"); }
     }
 
-    @PluginMethod public void authenticate(PluginCall call) {
-        confirm(call, getContext().getString(R.string.faro_authenticate), null, null, new ApprovalMethods(true, Build.VERSION.SDK_INT >= 30));
-    }
-
     private void confirm(PluginCall call, String title, Signature signing, String message, ApprovalMethods methods) {
         getActivity().runOnUiThread(() -> {
             if (confirmationOpen(call)) return;
@@ -174,13 +165,11 @@ public final class FaroSecurePlugin extends Plugin {
                 prompt = new BiometricPrompt(getActivity(), ContextCompat.getMainExecutor(getContext()), new BiometricPrompt.AuthenticationCallback() {
                     @Override public void onAuthenticationError(int code, CharSequence detail) {
                         prompt = null;
-                        if (signing == null) { call.resolve(response("ok", false)); return; }
                         boolean cancelled = code == BiometricPrompt.ERROR_USER_CANCELED || code == BiometricPrompt.ERROR_NEGATIVE_BUTTON || code == BiometricPrompt.ERROR_CANCELED;
                         call.reject("Confirmation did not finish.", cancelled ? "USER_CANCEL" : "AUTH_FAILED");
                     }
                     @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult auth) {
                         prompt = null;
-                        if (signing == null) { call.resolve(response("ok", true)); return; }
                         try {
                             Signature confirmed = auth.getCryptoObject() == null ? null : auth.getCryptoObject().getSignature();
                             if (confirmed == null || confirmed != signing) throw new IllegalStateException();
@@ -189,8 +178,7 @@ public final class FaroSecurePlugin extends Plugin {
                         } catch (Exception e) { call.reject("Signature could not be completed.", "SIGN_FAILED"); }
                     }
                 });
-                if (signing == null) prompt.authenticate(builder.build());
-                else prompt.authenticate(builder.build(), new BiometricPrompt.CryptoObject(signing));
+                prompt.authenticate(builder.build(), new BiometricPrompt.CryptoObject(signing));
             } catch (RuntimeException e) { prompt = null; call.reject("Device authentication unavailable.", "BIOMETRY_UNAVAILABLE"); }
         });
     }

@@ -12,10 +12,10 @@
 //   signature = base64(ECDSA-Sig-Value DER)         (signature.derRepresentation, ~70-72 bytes)
 //   over SHA-256 of the UTF-8 bytes of the message.
 //
-// Re-pairing (docs/jueces/20-auditoria-seguridad.md): the new key is created as *pending*,
-// next to the current one, and becomes the approval key only once the Mac has accepted
-// it (`commitPendingKey`). A pairing that fails (the Mac asleep, an expired code) never
-// breaks the Face ID approvals of the pairing that still works.
+// Re-pairing: the new key is created as *pending*, next to the current one, and becomes
+// the approval key only once the Mac has accepted it (`commitPendingKey`). A pairing that
+// fails (the Mac asleep, an expired code) never breaks the Face ID approvals of the
+// pairing that still works.
 
 import CryptoKit
 import Foundation
@@ -134,21 +134,10 @@ public final class ApprovalKeyManager: Sendable {
         try store.delete(service: Self.service, account: Self.pendingAccount)
     }
 
-    /// The pending key's public half, or nil.
-    public func pendingPublicKey() throws -> ApprovalPublicKey? {
-        guard let blob = try store.read(service: Self.service, account: Self.pendingAccount) else { return nil }
-        let loaded = try Self.loaded(from: blob, context: nil)
-        return ApprovalPublicKey(publicKey: loaded.publicKey.derRepresentation.base64EncodedString(), secureEnclave: loaded.isEnclave)
-    }
-
     /// The current key's public half, or nil when there is none.
     public func publicKey() throws -> ApprovalPublicKey? {
         guard let loaded = try load(context: nil) else { return nil }
         return ApprovalPublicKey(publicKey: loaded.publicKey.derRepresentation.base64EncodedString(), secureEnclave: loaded.isEnclave)
-    }
-
-    public func deleteKey() throws {
-        try store.delete(service: Self.service, account: Self.account)
     }
 
     // MARK: - Signing
@@ -263,27 +252,6 @@ public final class ApprovalKeyManager: Sendable {
                 _ = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
             } catch {
                 throw FaroSecureError.from(authError: error)
-            }
-        }
-    }
-}
-
-/// Plain device-owner check (`authenticate({ reason })`).
-public enum DeviceOwnerAuth {
-    /// true on success, false if the user cancelled or was not recognized.
-    /// Throws `.biometryUnavailable` when neither Face ID nor a passcode can be used.
-    public static func authenticate(reason: String) async throws -> Bool {
-        let context = LAContext()
-        var canError: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &canError) else {
-            throw FaroSecureError.from(canError, fallback: "sin código ni Face ID")
-        }
-        do {
-            return try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
-        } catch {
-            switch FaroSecureError.from(authError: error) {
-            case .userCancel, .authFailed: return false
-            case let other: throw other
             }
         }
     }

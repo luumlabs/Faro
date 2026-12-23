@@ -55,13 +55,6 @@ enum ControllerEvent: Sendable {
     case foreground(suspended: Bool, online: Bool, awayMs: Int, returnedAt: Double)
 }
 
-struct ForwarderInfo: Sendable {
-    let host: String
-    let port: UInt16
-    let localPort: UInt16
-    let activeConnections: Int
-}
-
 struct StartOptions: Sendable {
     var hostname: String
     var controlURL: String?
@@ -353,12 +346,6 @@ actor TailnetController {
     }
 
     var current: TailnetSnapshot { snapshot }
-
-    var forwarderInfo: [ForwarderInfo] {
-        forwarders.values.map {
-            ForwarderInfo(host: $0.remoteHost, port: $0.remotePort, localPort: $0.localPort, activeConnections: $0.activeConnections)
-        }
-    }
 
     /// Starts the node (or returns the current state if already started) and
     /// waits until it is running or needs login.
@@ -733,7 +720,10 @@ actor TailnetController {
         return was
     }
 
-    /// Completes the foreground transition started synchronously by `prepareWillEnterForeground()`.
+    /// Completes the foreground transition started synchronously by `prepareWillEnterForeground()`. A process that
+    /// went on running behind (AppDelegate's grace task) over the same live path keeps its forwarders and sockets;
+    /// after a suspension or a change of path the sockets from before are closed, and the node is woken before
+    /// anything dials through it.
     /// `online` is what the page was told then. A path update that reached this actor in between
     /// was taken as one seen while away, and sent nothing: the path as it is now decides here,
     /// and the page hears it when it differs (else it waited on «offline» with nothing to end it).
@@ -772,17 +762,6 @@ actor TailnetController {
         if gen == generation, revision == pathRevision, foregroundGate.activeCycle == cycle, end != online {
             emit(.networkChanged(online: end, changed: true))
         }
-    }
-
-    /// Call when the app returns to the foreground: if the process stayed running
-    /// in the background (AppDelegate's grace task) on the same live network, keep
-    /// the forwarders and sockets intact; if iOS suspended it or the network path
-    /// changed while away, rotate forwarders, close stale piped sockets, and wake
-    /// the tailnet node before anything dials through it.
-    func applicationWillEnterForeground() async {
-        let prep = prepareWillEnterForeground()
-        guard prep.handled else { return }
-        await finishWillEnterForeground(suspended: prep.suspended, online: prep.online, cycle: prep.cycle)
     }
 
     /// The process runs again, or the network path switched. On iOS the node

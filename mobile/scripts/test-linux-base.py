@@ -156,9 +156,9 @@ def diagnose_path(remote, owner, node, code, original, document, test, local_gue
             samples[target] = {k: sample[k] for k in ("stage", "status", "faro", "ms")}
         status = raw["native"]
         if (status["state"] not in ("stopped", "starting", "running", "needsLogin", "needsMachineAuth", "error", "unavailable")
-                or type(status["forwarders"]) is not int or type(status["hasAddress"]) is not bool):
+                or type(status["hasAddress"]) is not bool):
             raise ValueError("Invalid diagnostic native state")
-        safe_status = {k: status[k] for k in ("state", "forwarders", "hasAddress")}
+        safe_status = {k: status[k] for k in ("state", "hasAddress")}
         if isinstance(raw.get("pathMetrics"), dict):
             metrics = raw["pathMetrics"]
             safe_status["path"] = {k: metrics[k] for k in ("inMap", "inEngine", "inMagicSock", "peerOnline", "usesNetstack", "disco", "tsmp", "directTCP") if type(metrics.get(k)) is bool}
