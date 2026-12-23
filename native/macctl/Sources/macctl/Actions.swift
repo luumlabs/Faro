@@ -224,12 +224,6 @@ enum Act {
         if s.string("pageOrigin") != nil, !["set_value", "setvalue"].contains(action) {
             throw MacCtlError(ErrorCode.invalidArgument, "pageOrigin goes with set_value only")
         }
-        // x/y the server read off a window's capture: only while that window is where it was pictured.
-        if let w = s.raw["pictured"] as? [String: Any], let id = (w["id"] as? NSNumber)?.uint32Value,
-           let x = (w["x"] as? NSNumber)?.doubleValue, let y = (w["y"] as? NSNumber)?.doubleValue,
-           let why = PicturedWindow.stale(at: CGPoint(x: x, y: y), now: Windows.all().first { $0.id == CGWindowID(id) }?.bounds) {
-            throw MacCtlError(ErrorCode.actionFailed, "\(why): nothing was done; capture the app again (or use the element's number)")
-        }
         switch action {
         case "click": return try await click(s, c, fg)
         case "secondary", "perform_secondary_action", "press": return try secondary(s, c)
@@ -301,7 +295,8 @@ enum Act {
             return r
         }
         guard let p = s.point() else { throw MacCtlError(ErrorCode.usage, "click needs 'element' or 'x' and 'y'") }
-        let hit = AXH.hit(c.appEl, at: p)
+        let pictured = try Engine.pictured(c, s)
+        let hit = Engine.hit(c, at: p, in: pictured)
         // A point on a context menu's Copy is that item too.
         if let hit, PrivateInput.shared.anySecret(pid: c.pid) {
             try refuseCopyItem(hit, c)
@@ -312,7 +307,7 @@ enum Act {
            let r = try press(hit, way, c, at: p, summary: Engine.summary(c, hit)) {
             return r
         }
-        return try await clickPoint(p, c, button: button, count: count, mods: mods, fg: fg, on: hit)
+        return try await clickPoint(p, c, button: button, count: count, mods: mods, fg: fg, on: hit, in: pictured)
     }
 
     static func shortButton(_ b: String) -> String {
@@ -343,22 +338,22 @@ enum Act {
         return StepResult(action: "click", route: .ax, element: summary, note: err == .success ? note : AXH.slowAckWarning)
     }
 
-    /// A click by pointer on an element, or on whatever is at the point. The target app was checked when the step began;
-    /// events for its process reach only it, whatever other app covers that point on screen. In front, the app that
-    /// really is in front is checked again.
-    static func clickPoint(_ p: CGPoint, _ c: Engine.Ctx, button: Input.Button, count: Int, mods: KeyModifiers, fg: Bool, on el: AXUIElement?) async throws -> StepResult {
+    /// A click by pointer on an element, or on whatever is at the point (of the window it was `pictured` from). The
+    /// target app was checked when the step began; events for its process reach only it, whatever other app covers that
+    /// point on screen. In front, the app that really is in front is checked again.
+    static func clickPoint(_ p: CGPoint, _ c: Engine.Ctx, button: Input.Button, count: Int, mods: KeyModifiers, fg: Bool, on el: AXUIElement?, in pictured: CGWindowInfo? = nil) async throws -> StepResult {
         let visit = cursor(p, c, of: el)
-        let result = try await deliverClick(p, c, button: button, count: count, mods: mods, fg: fg, on: el)
+        let result = try await deliverClick(p, c, button: button, count: count, mods: mods, fg: fg, on: el, in: pictured)
         Overlay.pressed(visit)
         return result
     }
 
-    private static func deliverClick(_ p: CGPoint, _ c: Engine.Ctx, button: Input.Button, count: Int, mods: KeyModifiers, fg: Bool, on el: AXUIElement?) async throws -> StepResult {
+    private static func deliverClick(_ p: CGPoint, _ c: Engine.Ctx, button: Input.Button, count: Int, mods: KeyModifiers, fg: Bool, on el: AXUIElement?, in pictured: CGWindowInfo?) async throws -> StepResult {
         let press = { Input.click(at: p, button: button, count: count, modifiers: mods) }
-        if fg, Engine.routeAllowed(.foreground, explicit: true) { return try await inFront(c, "click", at: p, on: el, press) }
+        if fg, Engine.routeAllowed(.foreground, explicit: true) { return try await inFront(c, "click", at: p, on: el, in: pictured, press) }
         try Engine.requireRoute(.pid, explicit: false)
         try Perm.requireEventPosting()
-        let target = try receiver(c, at: p, of: el)
+        let target = try receiver(c, at: p, of: el, in: pictured)
         // Faro's own cursor shows the action; the engine delivering it is Cua when Faro has it, whose click reaches a
         // window that is not in front without moving the person's pointer. Our synthesis stays as the fallback.
         if let target {
@@ -367,7 +362,7 @@ enum Act {
                     return delivered("click", delivery)
                 }
             } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused && shouldForegroundRecover(explicitFg: fg) {
-                return try await inFront(c, "click", at: p, on: el, note: recovered, press)
+                return try await inFront(c, "click", at: p, on: el, in: pictured, note: recovered, press)
             }
         }
         try Cua.checkCancellation()
@@ -378,21 +373,21 @@ enum Act {
     private static let recovered = "recovered in foreground after cua refusal"
 
     /// Pointer input at a point with the app in front for a moment.
-    private static func inFront(_ c: Engine.Ctx, _ action: String, at p: CGPoint, on el: AXUIElement?, note: String? = nil, _ input: () -> Void) async throws -> StepResult {
+    private static func inFront(_ c: Engine.Ctx, _ action: String, at p: CGPoint, on el: AXUIElement?, in pictured: CGWindowInfo?, note: String? = nil, _ input: () -> Void) async throws -> StepResult {
         let win = el.flatMap(AXH.window) ?? Engine.windowElement(c, at: p)
         try await Engine.inForeground(c, window: win, point: p) {
-            let target = try receiver(c, at: p, of: el)
-            guard el == nil || target?.id == Engine.window(c, at: p)?.id else { throw covered(c) }
+            let target = try receiver(c, at: p, of: el, in: pictured)
+            guard el == nil && pictured == nil || target?.id == Engine.window(c, at: p)?.id else { throw covered(c) }
             try Safety.checkPoint(p, action: action, targetPID: c.pid, targetWindow: win, targetWindowId: target?.id)
             Input.preservingPointer(input)
         }
         return StepResult(action: action, route: .foreground, note: note)
     }
 
-    /// The window an event at a point goes to (Engine.window). One meant for an element that would land in another
-    /// window is not sent.
-    private static func receiver(_ c: Engine.Ctx, at p: CGPoint, of el: AXUIElement?) throws -> CGWindowInfo? {
-        let window = Engine.window(c, at: p, showing: el)
+    /// The window an event at a point goes to: the one the point was read from, or Engine.window. One meant for an
+    /// element that would land in another window is not sent.
+    private static func receiver(_ c: Engine.Ctx, at p: CGPoint, of el: AXUIElement?, in pictured: CGWindowInfo?) throws -> CGWindowInfo? {
+        let window = pictured ?? Engine.window(c, at: p, showing: el)
         if el != nil, window == nil { throw covered(c) }
         return window
     }
@@ -1091,7 +1086,8 @@ enum Act {
         let sign: Double = ["down", "d", "right", "r"].contains(dir) ? 1 : -1
         var el = try Engine.element(c, s)
         var point = s.point()
-        if el == nil, let p = point { el = AXH.hit(c.appEl, at: p) }
+        let pictured = try Engine.pictured(c, s)
+        if el == nil, let p = point { el = Engine.hit(c, at: p, in: pictured) }
         let area = el.flatMap { ancestor($0, role: "AXScrollArea") }
         // The scroll bar's value, through accessibility.
         if let area {
@@ -1124,8 +1120,8 @@ enum Act {
             Input.move(to: p)
             Input.scroll(dx: vertical ? 0 : px, dy: vertical ? px : 0, pixels: true)
         }
-        if fg, Engine.routeAllowed(.foreground, explicit: true) { return try await inFront(c, "scroll", at: p, on: on, wheel) }
-        let target = try receiver(c, at: p, of: on)
+        if fg, Engine.routeAllowed(.foreground, explicit: true) { return try await inFront(c, "scroll", at: p, on: on, in: pictured, wheel) }
+        let target = try receiver(c, at: p, of: on, in: pictured)
         // With the app behind: the wheel macctl posts to its process is ignored by many (Safari), and a page may scroll
         // in a box of its own (a chat thread) with no scroll bar to set. The driver sends a real wheel at the point:
         // about 0.7 of what scrolls there per page (the scroll area under the point, else the window), never more than
@@ -1140,7 +1136,7 @@ enum Act {
                     return delivered("scroll", d)
                 }
             } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused && shouldForegroundRecover(explicitFg: fg) {
-                return try await inFront(c, "scroll", at: p, on: on, note: recovered, wheel)
+                return try await inFront(c, "scroll", at: p, on: on, in: pictured, note: recovered, wheel)
             }
         }
         try Engine.requireRoute(.pid, explicit: false)
@@ -1164,6 +1160,7 @@ enum Act {
         guard let a = s.point("from_x", "from_y"), let b = s.point("to_x", "to_y") else {
             throw MacCtlError(ErrorCode.usage, "drag needs from_x, from_y, to_x, to_y")
         }
+        let pictured = try Engine.pictured(c, s)
         cursor(a, c)
         if fg, Engine.routeAllowed(.foreground, explicit: true) {
             try await Engine.inForeground(c) {
@@ -1177,7 +1174,7 @@ enum Act {
         try Engine.requireRoute(.pid, explicit: false)
         try Perm.requireEventPosting()
         Input.preservingPointer {
-            Input.toProcess(c.pid, window: Engine.window(c, at: a)?.id) { Input.drag(from: a, to: b) }
+            Input.toProcess(c.pid, window: (pictured ?? Engine.window(c, at: a))?.id) { Input.drag(from: a, to: b) }
         }
         cursor(b, c)
         return StepResult(action: "drag", route: .pid, note: "dragging inside a background app works for most content; moving windows or Finder drags may need foreground: true")

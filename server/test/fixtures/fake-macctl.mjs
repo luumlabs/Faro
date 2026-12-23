@@ -301,7 +301,7 @@ function handle(line) {
       if (args.screenshot) {
         writeFileSync(args.out, PNG)
         // Engine.state → Snap.window: the window captured, by its number, at its origin.
-        result.screenshot = { path: args.out, width: 840, height: 600, scale: 2, origin: { x: 100, y: 200 }, windowId: 77 }
+        result.screenshot = { path: args.out, width: 840, height: 600, scale: 2, origin: { x: 100, y: 200 }, frame: { x: 100, y: 200, w: 420, h: 300 }, windowId: 77 }
       }
       // FAKE_SLOW_BANNER_MS: reading the words of Centro de notificaciones takes that long, or the reading's budget
       // (Engine.state: 6 s unless asked) and a moment more: its crawl stops there. Meanwhile the helper answers nothing else.

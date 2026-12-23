@@ -1014,6 +1014,8 @@ export function explain(e: unknown, db?: SettingsDb, auto = false): Error {
       const diag = formatCuaDiagnostics(e.info)
       return say(diag ? `${base} ${diag}` : base)
     }
+    case 'picture_stale':
+      return say('No hice nada: la ventana de esa captura se movió, cambió de tamaño o se cerró después. Vuelve a capturarla, o usa el [N] del elemento.')
     case 'window_covered':
       return say('No envié nada: en ese punto está delante otra ventana de la misma app. Pon delante la del elemento (mac_actions con focus en el [N] de su ventana) y repite el paso.')
     case 'no_window':
@@ -1148,9 +1150,10 @@ interface Shot {
   screen: boolean
   /** What it pictured, as said to the model. */
   name?: string
-  /** The window captured, where it was: a step from its pixels is not clicked once it moved (native/macctl Act.run). */
-  window?: { id: number; x: number; y: number }
+  /** The window captured, as it was: a step from its pixels presses that one, and nothing once it moved or changed (native/macctl Engine.pictured). */
+  window?: Pictured
 }
+interface Pictured { id: number; x: number; y: number; w: number; h: number }
 /** Last screenshot of each app per conversation: x/y given by the model are pixels of that image. */
 const shots = new Map<string, Shot>()
 /** The last image of the Mac each conversation was given, whatever it pictured. */
@@ -1162,7 +1165,7 @@ function rememberShot(ctx: ToolContext, app: string | undefined, info: any, scre
   const scale = Number(info.scale)
   const origin = { x: Number(info.origin.x), y: Number(info.origin.y) }
   const name = app ?? (typeof info.name === 'string' ? info.name : undefined)
-  const shot: Shot = { origin, scale, scaleY: Number(info.scaleY) > 0 ? Number(info.scaleY) : scale, screen, name, ...(!screen && Number.isInteger(info.windowId) ? { window: { id: info.windowId, ...origin } } : {}) }
+  const shot: Shot = { origin, scale, scaleY: Number(info.scaleY) > 0 ? Number(info.scaleY) : scale, screen, name, ...(!screen && Number.isInteger(info.windowId) && info.frame ? { window: { id: info.windowId, ...info.frame } } : {}) }
   shots.set(shotKey(ctx, app), shot)
   if (typeof info.bundleId === 'string') shots.set(shotKey(ctx, info.bundleId), shot)
   if (!app && typeof info.name === 'string') shots.set(shotKey(ctx, info.name), shot)
@@ -1176,7 +1179,7 @@ function rememberShot(ctx: ToolContext, app: string | undefined, info: any, scre
  * Image pixels → screen points, through the image they were read from: the app's last capture, unless the
  * conversation has been given a later picture of the whole screen since (screen pixels are screen points for any
  * app). A later picture of another app's window does not change it: the step names this app, and its own capture
- * still places them (macctl presses nothing if that window moved since: `pictured`).
+ * still places them (macctl presses nothing if that window moved or changed since: `pictured`).
  */
 export function toScreen(ctx: ToolContext, app: string | undefined, x: number, y: number) {
   const own = shots.get(shotKey(ctx, app))
@@ -1874,8 +1877,8 @@ export interface Step {
   element?: number
   x?: number
   y?: number
-  /** Set by Faro, never by the model: the window x/y were read from, where it was (toScreen). */
-  pictured?: { id: number; x: number; y: number }
+  /** Set by Faro, never by the model: the window x/y were read from, as it was (toScreen). */
+  pictured?: Pictured
   from_x?: number
   from_y?: number
   to_x?: number
@@ -2384,7 +2387,7 @@ export async function judge(ctx: ToolContext, tool: string, appIn: string | unde
     }
     let d: Described | undefined
     if (s.element !== undefined || (s.x !== undefined && s.y !== undefined)) {
-      d = await reading<Described>(ctx, 'describe', { ...(appArg ? { app: appArg } : {}), element: s.element, x: s.x, y: s.y }, 10_000).catch(() => undefined)
+      d = await reading<Described>(ctx, 'describe', { ...(appArg ? { app: appArg } : {}), element: s.element, x: s.x, y: s.y, pictured: s.pictured }, 10_000).catch(() => undefined)
       if (d && s.element !== undefined) rememberAxDescribed(ctx, d, s.element, appKey)
       if (d && steps.length === 1 && declared && typeof declared === 'object') {
         // A second description after approval must not overwrite the original coordinate target.
@@ -2562,7 +2565,7 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
   )
   const verifyLiveStep = async (s: Step, requireSelection: boolean) => {
     if (s.element === undefined && (s.x === undefined || s.y === undefined)) return
-    const live = await reading<Described>(ctx, 'describe', { ...(target ? { app: target } : {}), element: s.element, x: s.x, y: s.y }, 10_000).catch(() => undefined)
+    const live = await reading<Described>(ctx, 'describe', { ...(target ? { app: target } : {}), element: s.element, x: s.x, y: s.y, pictured: s.pictured }, 10_000).catch(() => undefined)
     if (requireSelection && (!live || !isMacSelectionControl(live))) {
       throw new ToolError('El control cambió antes de pulsarlo (ya no es una casilla de selección): vuelve a mirar la app antes de continuar.')
     }

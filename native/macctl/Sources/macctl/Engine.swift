@@ -398,7 +398,7 @@ enum Engine {
         try Guard.requireInteractiveSession()
         let c = try await context(a.string("app"), action: "read", launch: false)
         var el = try element(c, a)
-        if el == nil, let p = a.point() { el = AXH.hit(c.appEl, at: p) }
+        if el == nil, let p = a.point() { el = hit(c, at: p, in: try pictured(c, a)) }
         var o = JSONObject()
         o.set("app", Apps.info(c.app))
         if let f = focused(c) {
@@ -493,6 +493,24 @@ enum Engine {
         Input.frontGuard = { Apps.isFrontmost(c.pid) }
         defer { Input.frontGuard = outer }
         return try body()
+    }
+
+    /// The window a step's x/y were read from, while it is as it was pictured. Nil: they are of the whole screen.
+    static func pictured(_ c: Ctx, _ step: Req) throws -> CGWindowInfo? {
+        guard let w = (step.raw["pictured"] as? [String: Any]).map(Req.init), let id = w.int("id"), let at = w.point(),
+              let width = w.double("w"), let height = w.double("h") else { return nil }
+        let now = Windows.all(pid: c.pid).first { Int($0.id) == id }
+        if let why = PicturedWindow.stale(then: CGRect(origin: at, size: CGSize(width: width, height: height)), now: now?.bounds) {
+            throw MacCtlError(ErrorCode.pictureStale, "\(why); nothing was done")
+        }
+        return now
+    }
+
+    /// What a click at a point presses: in the window it was read from, though another of the app's covers it by now.
+    static func hit(_ c: Ctx, at p: CGPoint, in pictured: CGWindowInfo?) -> AXUIElement? {
+        guard let pictured, window(c, at: p)?.id != pictured.id else { return AXH.hit(c.appEl, at: p) }
+        let behind = (try? windows(c))?.first { surface(c, of: $0)?.id == pictured.id }
+        return behind.map { PicturedWindow.innermost(of: $0, at: p) { AXH.children($0).map { ($0, AXH.frame($0)) } } }
     }
 
     /// The window an element is in, as the window server knows it. Of two that cannot be told apart, the one in front

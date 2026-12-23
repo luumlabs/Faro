@@ -39,6 +39,8 @@ public enum ErrorCode {
     public static let actionUnsupported = "action_unsupported"
     public static let denied = "denied"
     public static let noWindow = "no_window"
+    /// The window x/y were captured from is not as it was pictured.
+    public static let pictureStale = "picture_stale"
     /// Another window of the same app is in front of the one the step is meant for, at the point it would click.
     public static let windowCovered = "window_covered"
     public static let menuNotFound = "menu_not_found"

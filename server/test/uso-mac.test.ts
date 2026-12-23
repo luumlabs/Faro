@@ -248,8 +248,8 @@ test('x/y go through the last image the conversation was given: a later screen c
   try {
     await tool('mac_ui').run({ app: 'TextEdit', screenshot: true }, ctx) // its window: origin (100, 200), scale 2
     await tool('mac_click').run({ app: 'TextEdit', x: 40, y: 60 }, ctx)
-    // Pixels of that window's capture: the helper is told which window, where it was, to press nothing once it moved.
-    assert.deepEqual(engine.last('act').steps[0].pictured, { id: 77, x: 100, y: 200 })
+    // Pixels of that window's capture: the helper is told which window, as it was, to press nothing once it moved or changed.
+    assert.deepEqual(engine.last('act').steps[0].pictured, { id: 77, x: 100, y: 200, w: 420, h: 300 })
     await tool('mac_screenshot').run({}, ctx) // the whole screen, scale 1
     await tool('mac_click').run({ app: 'TextEdit', x: 700, y: 400 }, ctx)
     const step = engine.last('act').steps[0]
@@ -262,10 +262,10 @@ test('x/y go through the last image the conversation was given: a later screen c
     await tool('mac_click').run({ app: 'TextEdit', x: 40, y: 60 }, ctx)
     const placed = engine.last('act').steps[0]
     assert.deepEqual([placed.x, placed.y], [120, 230])
-    assert.deepEqual(placed.pictured, { id: 77, x: 100, y: 200 })
+    assert.deepEqual(placed.pictured, { id: 77, x: 100, y: 200, w: 420, h: 300 })
     // The model cannot say which window its pixels are of: only Faro does.
     await tool('mac_actions').run({ app: 'Safari', steps: [{ action: 'click', x: 10, y: 10, pictured: { id: 1, x: 0, y: 0 } }] }, ctx)
-    assert.deepEqual(engine.last('act').steps[0].pictured, { id: 77, x: 100, y: 200 })
+    assert.deepEqual(engine.last('act').steps[0].pictured, { id: 77, x: 100, y: 200, w: 420, h: 300 })
   } finally { done() }
 })
 
