@@ -235,7 +235,6 @@ export class App {
     this.skills = new SkillService(this)
     this.readings = new Readings(this)
     this.backups = new Backups(this.db, options.dataDir)
-    this.mcp.afterPrivateChange = () => this.backups.refreshSoon()
     // The running faro.db has a damaged page: the copy of it was thrown away and the good ones kept; she hears it once.
     this.backups.onDamaged = () => {
       this.notifications.send({ agentId: null, title: say('app.copiaNoHechaTitulo'), body: say('app.copiaNoHechaCuerpo'), urgency: 'high' })

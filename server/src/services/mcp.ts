@@ -443,9 +443,6 @@ export class McpHub {
   /** Identity invalidates every await of a superseded connection, including its cleanup. */
   private connecting = new Map<string, { client: Client; done: Promise<void> }>()
   private closed = false
-  /** Existing clear-text connection details move once; removal waits for their secret write. */
-  private moving = new Map<string, Promise<{ cfg: McpServerConfig; secret: ConnectionSecret }>>()
-  afterPrivateChange?: () => void
   /** One install owns each box until its child has exited, including when superseded. */
   private installing = new Map<string, { controller: AbortController; done: Promise<unknown> }>()
   /**
@@ -470,38 +467,18 @@ export class McpHub {
     this.protonEnvironment = protonEnvironment
   }
 
-  private privateConfig(serverId: string): Promise<{ cfg: McpServerConfig; secret: ConnectionSecret }> {
-    const existing = this.moving.get(serverId)
-    if (existing) return existing
-    const moving = (async () => {
-      const row = this.db.get('SELECT * FROM mcp_servers WHERE id = ?', serverId)
-      if (!row) throw new UserError(say('mcp.conexionMcpNoEncontrada'), 404)
-      const secret = parseJson<ConnectionSecret>(await this.secrets.get(`mcp:${serverId}`), {})
-      const cfg = toConfig(row)
-      const rawUrl = typeof row.url === 'string' ? row.url : undefined
-      const rawArgs = parseJson<string[]>(row.args as string, [])
-      cfg.url = secret.url ?? rawUrl ?? null
-      cfg.args = secret.args ?? rawArgs
-      // With the whole command line at hand (its arguments live in the secret store): whether its answers carry her
-      // bank data, for servers() to tell without them.
-      const bank = bankConnector(cfg)
-      if (bank !== this.db.setting<boolean | null>(`mcp.bank.${serverId}`, null) && this.db.get('SELECT 1 FROM mcp_servers WHERE id = ?', serverId)) this.db.setSetting(`mcp.bank.${serverId}`, bank)
-      // The command arguments may contain arbitrary tokens, not only recognizable provider-key prefixes.
-      // Store the whole argument vector privately; restoring it does not change the launched command or box.
-      if ((rawUrl && rawUrl !== originOnly(rawUrl)) || rawArgs.length) {
-        if (!this.db.get('SELECT 1 FROM mcp_servers WHERE id = ?', serverId)) return { cfg, secret }
-        this.db.setSetting(`mcp.money.${serverId}`, moneyConnector(cfg))
-        Object.assign(secret, { ...(cfg.url ? { url: cfg.url } : {}), args: cfg.args })
-        await this.secrets.set(`mcp:${serverId}`, JSON.stringify(secret))
-        this.db.run('UPDATE mcp_servers SET url = ?, args = ? WHERE id = ?', originOnly(cfg.url), '[]', serverId)
-        this.db.shrinkWal()
-        this.afterPrivateChange?.()
-      }
-      return { cfg, secret }
-    })()
-    this.moving.set(serverId, moving)
-    void moving.finally(() => { if (this.moving.get(serverId) === moving) this.moving.delete(serverId) }).catch(() => undefined)
-    return moving
+  /** A connector whole: its address, its arguments, its keys and its headers are in the secret store; faro.db has its origin. */
+  private async privateConfig(serverId: string): Promise<{ cfg: McpServerConfig; secret: ConnectionSecret }> {
+    const row = this.db.get('SELECT * FROM mcp_servers WHERE id = ?', serverId)
+    if (!row) throw new UserError(say('mcp.conexionMcpNoEncontrada'), 404)
+    const secret = parseJson<ConnectionSecret>(await this.secrets.get(`mcp:${serverId}`), {})
+    const cfg = toConfig(row)
+    cfg.url = secret.url ?? cfg.url
+    cfg.args = secret.args ?? []
+    // With the whole command line at hand: whether its answers carry her bank data, for servers() to tell without it.
+    const bank = bankConnector(cfg)
+    if (bank !== this.db.setting<boolean | null>(`mcp.bank.${serverId}`, null) && this.db.get('SELECT 1 FROM mcp_servers WHERE id = ?', serverId)) this.db.setSetting(`mcp.bank.${serverId}`, bank)
+    return { cfg, secret }
   }
 
   servers(): (McpServerConfig & { connected: boolean; connecting: boolean; toolCount: number; error: string | null; authUrl: string | null; state: McpServerState })[] {
@@ -618,7 +595,6 @@ export class McpHub {
     ERASE.mcp_servers(this.db, serverId)
     this.afterDelete?.(serverId)
     await closing
-    await this.moving.get(serverId)?.catch(() => undefined)
     this.retryCount.delete(serverId)
     if (/^[A-Za-z0-9_-]+$/.test(serverId)) rmSync(this.box(serverId), { recursive: true, force: true })
     await this.secrets.delete(`mcp:${serverId}`)
