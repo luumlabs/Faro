@@ -26,13 +26,13 @@ function fixture(t: any) {
   const app: any = { db, conversations, runtime: { isRunning: () => false, enqueue: (...args: any[]) => resumed.push(args), stop() {} } }
   class Helper extends EventEmitter {
     calls: { cmd: string; args: any }[] = []
-    fail = ''; holder = 'agent'; lease = ''; n = 0; locked = false; mime: string | undefined
+    fail = ''; holder = 'agent'; lease = ''; n = 0; locked = false; mime: string | undefined; points: unknown
     async call<T = any>(cmd: string, args: any): Promise<T> {
       this.calls.push({ cmd, args })
       if (cmd === this.fail) throw new Error('FakeOnlySecretMustNotEscape')
       if (cmd === 'live_take') { this.holder = 'person'; this.lease = args.handoffId }
       if (cmd === 'live_return') { this.holder = 'agent'; this.emit('event', { event: 'handback', handoffId: args.handoffId }) }
-      return (cmd === 'live_capture' ? { frameId: `frame_${++this.n}`, data: 'ZmFrZQ==', ...(this.mime ? { mime: this.mime } : {}), width: 800, height: 600, holder: this.holder, locked: this.locked, app: 'Fixture', pid: 123, windowId: 456 } : { ok: true }) as T
+      return (cmd === 'live_capture' ? { frameId: `frame_${++this.n}`, data: 'ZmFrZQ==', ...(this.mime ? { mime: this.mime } : {}), width: 800, height: 600, points: this.points, holder: this.holder, locked: this.locked, app: 'Fixture', pid: 123, windowId: 456 } : { ok: true }) as T
     }
   }
   const helper = new Helper()
@@ -463,6 +463,21 @@ test('the live frame carries the picture\'s type: a JPEG from the helper is publ
   assert.equal(refused.mime, undefined)
   assert.equal(refused.data, undefined)
   assert.ok(refused.error)
+})
+
+test('the live frame says how wide the window is on the Mac, whatever the pixels of its picture; what is no width is left out', async (t) => {
+  const e = fixture(t)
+  const published = () => new Promise<any>((resolve) => {
+    const off = bus.subscribe((event) => {
+      if (event.type !== 'computer.frame' || event.sessionKey !== e.c.id) return
+      off(); e.live.watch(e.c.id, false); resolve(event)
+    })
+    e.live.watch(e.c.id, true)
+  })
+  for (const [said, told] of [[1180, 1180], [undefined, undefined], [0, undefined], [-3, undefined], [1180.5, undefined], ['1180', undefined]]) {
+    e.helper.points = said
+    assert.equal((await published()).points, told, String(said))
+  }
 })
 
 test('a long hold keeps working past 2000 inputs: receipts are a bounded ring, oldest first', async (t) => {

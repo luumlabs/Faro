@@ -44,6 +44,17 @@ export function useConnectorNames(): Map<string, ToolName> {
   return names
 }
 
+/** True once `on` has lasted `ms`: what is over in a moment is never drawn as waiting. */
+export function useLasting(on: boolean, ms: number): boolean {
+  const [lasting, setLasting] = useState(on && ms <= 0)
+  useEffect(() => {
+    if (!on) return setLasting(false)
+    const timer = setTimeout(() => setLasting(true), ms)
+    return () => clearTimeout(timer)
+  }, [on, ms])
+  return on && lasting
+}
+
 /** A clock that ticks every `every` ms while `on`. */
 export function useNow(on: boolean, every = 1000): number {
   const [now, setNow] = useState(() => Date.now())

@@ -191,7 +191,7 @@ test('the names the server reads a piece by are the names the line reads it by, 
   assert.equal(refused[1]!.visual, undefined)
   assert.equal(said(refused), 'Un paso no salió')
   const fixed = drawn('show_chart', { charts: [PIECES[0]![0]] }, 'k2')
-  assert.equal(said([...refused, ...fixed.map((m) => ({ ...m, seq: m.seq + 2 }))]), 'Te mostré un calendario y un paso no salió')
+  assert.equal(said([...refused, ...fixed.map((m) => ({ ...m, seq: m.seq + 2 }))]), 'Te mostré un calendario')
 })
 
 test('a piece of things is so many «opciones», never «unos enlaces»: by the name the agent gave it while it is on its way, and by what its cards are once shown', () => {

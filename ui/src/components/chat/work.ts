@@ -215,9 +215,9 @@ const STEP_STAYS_MS = 6000
  * What the line says while the turn is at work: the step under way («Leyendo kitco.com»); between two steps, that same
  * one for a moment more, as a person goes on with what they have just opened, and then that it thinks; «Espera tu
  * permiso» while a card waits; the provider's retry as the line itself. `thinkingMs`: how long since the last step
- * ended, or since the run began when there has been none.
+ * ended, or since the run began when there has been none. `later`: it had already done something before these steps.
  */
-export function liveLine(rows: readonly StepRow[], { retries = 0, waiting = false, thinkingMs = 0, progress }: { retries?: number; waiting?: boolean; thinkingMs?: number; progress?: TaskProgress } = {}): LineNow {
+export function liveLine(rows: readonly StepRow[], { retries = 0, waiting = false, thinkingMs = 0, progress, later = false }: { retries?: number; waiting?: boolean; thinkingMs?: number; progress?: TaskProgress; later?: boolean } = {}): LineNow {
   // In a batch of calls the first one without a receipt is the one the base is on.
   const on = rows.findIndex((r) => r.state === 'waiting' || (!waiting && r.state === 'running'))
   if (on >= 0) return { key: `s${on}`, text: rowLine(rows[on]!), state: rows[on]!.state, note: rowNote(rows[on]!), row: rows[on] }
@@ -234,7 +234,7 @@ export function liveLine(rows: readonly StepRow[], { retries = 0, waiting = fals
   // The base has begun a step whose call has not reached this screen yet.
   if (!last && progress?.status === 'running' && progress.currentStep) return { key: `p:${progress.round}:${progress.currentStep}`, text: plainStep(progress.currentStep), state: 'running' }
   if (last?.doing && thinkingMs < STEP_STAYS_MS) return { key: `s${rows.length - 1}`, text: last.doing, state: 'thinking', row: last }
-  return { key: 't', text: thinkingWords(thinkingMs, !!last), state: 'thinking' }
+  return { key: 't', text: thinkingWords(thinkingMs, later || !!last), state: 'thinking' }
 }
 
 /** A kind of work, done `n` times, in the agent's own voice and without a capital: «busqué en la web», «leí 3 páginas». */
@@ -287,11 +287,17 @@ export interface WorkSummary {
   counted: boolean
 }
 
+/** Steps that only look at something, or show it: when one does not come out Faro looks elsewhere, and nothing is left undone. */
+const LOOKS = /^(web_|show_|read_sections$|find_files$|memory_(search|open)$|browser_(open|snapshot|find|scroll|wait|back|screenshot)$|mac_(ui|apps|screenshot|scroll)$|(\w+_)?(search|read|list|recent|events|processes|accounts|status|observe)$|contacts_find$|wait$)/
+/** Steps on the way to something, tried again in another way when one does not come out. */
+const TRIES = /^(browser|mac|guest_desktop|shell|image)_/
+
 /**
  * The sentence over an answer once the turn is over. Only what happened is said as done: a step that only asked her
  * permission, that she refused, that failed, or that the server marked `blocked` / `unverified` is named as what it
  * was («pedí permiso», «un paso no salió», «un paso quedó bloqueado»), never as «usé…». Nor is a call that never
- * got its result, once the run is over: it «quedó sin terminar».
+ * got its result, once the run is over: it «quedó sin terminar». What did not come out at first and was got round is
+ * not told here, as nobody would tell it: the steps themselves do.
  */
 export function workSummary(messages: Message[], { live = false, liveTools = [] }: { live?: boolean; liveTools?: string[] } = {}): WorkSummary {
   const outcome = new Map(messages.filter((m) => m.role === 'tool').map((m) => [m.toolCallId, m]))
@@ -302,7 +308,9 @@ export function workSummary(messages: Message[], { live = false, liveTools = [] 
   }
   const all = messages.flatMap((m) => m.toolCalls ?? [])
   const states = new Map(all.map((c) => [c.id, stateOf(c)]))
-  const count = (state: StepState) => all.filter((c) => states.get(c.id) === state).length
+  const cameOut = (from: number, kind = '') => all.slice(from).some((c) => c.name.startsWith(kind) && states.get(c.id) === 'done')
+  const gotRound = (name: string, i: number) => (LOOKS.test(name) ? cameOut(0) : !!TRIES.exec(name) && cameOut(i + 1, TRIES.exec(name)![0]))
+  const count = (state: StepState) => all.filter((c, i) => states.get(c.id) === state && !((state === 'failed' || state === 'unverified') && gotRound(c.name, i))).length
   const calls = all.filter((c) => states.get(c.id) === 'done' || states.get(c.id) === 'running')
   const kinds = new Map<string, { w: Words; n: number }>()
   for (const [name, args, visual] of [...calls.map((c) => [c.name, c.arguments, outcome.get(c.id)?.visual] as const), ...liveTools.map((name) => [name, undefined, undefined] as const)]) {

@@ -23,6 +23,8 @@ const asks = {
 const timers = {
   setTimeout: (...asked: Parameters<typeof setTimeout>) => globalThis.setTimeout(...asked),
   clearTimeout: (id?: ReturnType<typeof setTimeout>) => globalThis.clearTimeout(id),
+  setInterval: (...asked: Parameters<typeof setInterval>) => globalThis.setInterval(...asked),
+  clearInterval: (id?: ReturnType<typeof setInterval>) => globalThis.clearInterval(id),
 }
 
 /** The window of the fake page (and the global scope, where the interface also asks) answers those. */

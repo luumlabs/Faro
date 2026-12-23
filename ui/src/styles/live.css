@@ -1,10 +1,8 @@
 /*
  * En vivo: lo que Faro hace en su navegador o en la Mac, visto desde la conversación (chat/Live.tsx, chat/Handoff.tsx).
- *
- * Nada de esto es un panel: es una imagen quieta sobre el papel, con un borde de un pelo, y unas pocas palabras.
  */
 
-/* ── Bajo la línea de lo que hace: la imagen de su navegador (o de la app), sola, del ancho de la columna ── */
+/* ── Bajo la línea de lo que hace: la ventana de su navegador (o de la app), del ancho de la columna ── */
 .work-open {
   display: grid;
   gap: 8px;
@@ -19,13 +17,9 @@
   gap: 10px;
   width: 100%;
   min-width: 0;
-  margin: 4px 0 6px;
-  animation: appear var(--calm) var(--ease) both;
-}
-/* Abierta otra vez enseguida (una marca bajó la línea del turno, Faro volvió a su navegador): es la misma ventana,
-   no vuelve a aparecer. */
-.live-turn.kept {
-  animation: none;
+  /* Where the picture of how it left it stands later (chat.css `.vis`): one takes the other's place without moving. */
+  margin: 8px 0;
+  transition: margin var(--calm) var(--ease);
 }
 /* La otra superficie, lista y fuera de la vista en la misma caja: Faro acaba de pasar a ella y su primera imagen viene
    de camino, o acaba de dejarla y puede volver enseguida (chat/Live.tsx LiveView). No ocupa sitio, no se ve, no se
@@ -36,9 +30,16 @@
   visibility: hidden;
   pointer-events: none;
 }
-/* Cuando Faro deja de usar su navegador o la app, la imagen se pliega despacio sobre sí misma y se va: lo de abajo
-   sube con ella, sin salto (el hilo guarda su sitio: chat/follow.ts). Solo mientras se pliega se recorta: entera,
-   su cabecera sigue pudiendo pegarse arriba. */
+/* Its place: under the line, or over the picture Faro took of it. Its box is taken from one to the other as it is
+   (chat/Live.tsx LiveView). */
+.live-home,
+.live-host,
+.win-live {
+  display: contents;
+}
+/* The window opens once, when there is something in it to see, and folds away when Faro leaves it: what is under it goes
+   down and up with it, never at a jump (the thread keeps its place: chat/follow.ts). Shut it takes no room: the one pixel
+   it keeps tells the app that it is on screen, and with it to ask for its picture. */
 .live-fold {
   display: grid;
   grid-template-rows: 1fr;
@@ -46,16 +47,23 @@
   min-width: 0;
   transition:
     grid-template-rows var(--calm) var(--ease),
+    margin var(--calm) var(--ease),
     opacity var(--calm) var(--ease);
 }
-.live-fold.away {
+.live-fold:is(.shut, .away) {
   grid-template-rows: 0fr;
+  min-height: 1px;
+  /* …and the gap of `.work` over it. */
+  margin-bottom: -5px;
   opacity: 0;
   pointer-events: none;
 }
-.live-fold.away > .live-turn {
-  min-height: 0;
+.live-fold:is(.shut, .away) > .live-turn {
   margin-block: 0;
+}
+/* Cut to its growing or shrinking height, and only then: whole, its bar has to be able to stay at the top of the thread. */
+.live-fold:is(.away, [data-opens]) > .live-turn {
+  min-height: 0;
   overflow: hidden;
 }
 /* Dentro del turno la imagen ya está: al tomar el control no vuelve a aparecer, se queda. */
@@ -63,17 +71,14 @@
   margin-top: 0;
   animation: none;
 }
-/* Sobre el papel del hilo (no el de una tarjeta), la cabecera se pega con el color del papel, y tapa también la
-   franja que queda entre ella y el borde de arriba del hilo: la página no asoma por encima de su nombre. */
+/* While she has it, the bar stays in sight at the top of the thread, and goes on up to its edge: the page never shows
+   over its own name. */
 .live-turn .live-head.stuck {
+  position: sticky;
+  z-index: 2;
   margin: 0;
-  padding: 4px 0 6px;
-  background: var(--paper);
-}
-/* …y la línea de lo que hace, que está justo encima cuando nada se ha movido, se pinta sobre esa franja. */
-.work > .work-line {
-  position: relative;
-  z-index: 3;
+  padding: 4px 6px 4px 12px;
+  background: var(--paper-raised);
 }
 .live-turn .live-head.stuck::before {
   content: '';
@@ -82,9 +87,9 @@
   right: 0;
   bottom: 100%;
   height: 28px;
-  background: var(--paper);
+  background: inherit;
 }
-/* Lo único que se pulsa bajo la imagen: tomar el control, o devolverlo. */
+/* While she has it, the one thing to press under the window: to give it back. */
 .live-acts {
   display: flex;
   flex-wrap: wrap;
@@ -140,47 +145,58 @@
   background: var(--paper-raised);
   box-shadow: 0 1px 0 var(--line);
 }
-/* Dónde está la mano de Faro: un aro de luz sobre la imagen, nunca parte de la página. */
-/* El puntero de Faro sobre la imagen: una flecha en su luz, con la punta justo en el punto. */
+/* Faro's hand over the picture, never part of the page: an arrow in ink with its tip on the point, and under it a little
+   of the lamp's light, which opens where it presses. Its layer is as large as the picture and it is moved whole, so that
+   the hand goes from one place to the next without the page being laid out again. The page is a page by day and by night:
+   the ink and the light over it do not change with the theme. */
 .live-hand {
+  --hand-light: #f0a63c;
   position: absolute;
-  width: 0;
-  height: 0;
+  inset: 0;
   pointer-events: none;
-  transition:
-    left var(--quick) var(--ease),
-    top var(--quick) var(--ease);
+  transition: transform var(--fluid) var(--ease);
+}
+.live-hand > span {
+  position: absolute;
+  transition: transform var(--follow) var(--ease);
 }
 .live-hand svg {
   position: absolute;
   left: -2px;
   top: -1.5px;
   overflow: visible;
-  fill: var(--lamp);
-  stroke: var(--paper-raised);
-  stroke-width: 1.4;
+  fill: #1d1b19;
+  stroke: #fffdf8;
+  stroke-width: 1.5;
   stroke-linejoin: round;
-  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.3));
+  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.28));
 }
-/* Donde pulsa se abre un anillo: tan deprisa como va la mano, que un modelo rápido pulsa varias veces por segundo. */
-.live-hand::before {
-  content: '';
+.live-hand-light,
+.live-hand-press {
   position: absolute;
-  left: -11px;
-  top: -11px;
-  width: 22px;
-  height: 22px;
   border-radius: 50%;
-  box-shadow: 0 0 0 1.5px var(--lamp);
-  opacity: 0;
-  transform: scale(0.4);
-  transition:
-    opacity var(--quick) var(--ease),
-    transform var(--quick) var(--ease);
 }
-.live-hand.down::before {
-  opacity: 0.7;
-  transform: scale(1);
+.live-hand-light {
+  inset: -17px;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--hand-light) 58%, transparent), color-mix(in srgb, var(--hand-light) 26%, transparent) 52%, transparent);
+}
+/* As quick as the hand is: a fast model presses several times a second. */
+.live-hand-press {
+  inset: -14px;
+  box-shadow:
+    0 0 0 2px var(--hand-light),
+    inset 0 0 0 1px rgb(255 253 248 / 0.7);
+  animation: hand-press 420ms var(--ease-out) both;
+}
+@keyframes hand-press {
+  from {
+    opacity: 0.95;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
 }
 
 /* ── El escenario: la página (o la ventana de la Mac), vista mientras Faro trabaja y en sus manos cuando la toma ── */
@@ -200,6 +216,7 @@
   border-radius: var(--r-s);
   background: var(--paper-sunk);
   box-shadow: 0 0 0 1px var(--line-strong);
+  --follow: 640ms;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -212,6 +229,9 @@
   display: block;
   max-width: 100%;
   min-width: 0;
+  /* Followed close (components/chat/live-camera.ts), it comes nearer and draws back from its corner, as slowly as an eye. */
+  transform-origin: 0 0;
+  transition: transform var(--follow) var(--ease);
 }
 .live-stage img {
   display: block;
@@ -321,13 +341,6 @@
 .live-stage:not(.phone) .live-pic {
   align-self: center;
 }
-/* Bajo el turno, mientras la primera imagen de su página viene de camino, la caja ya tiene la forma de una página:
-   la imagen llega a ella, en vez de empujar la conversación hacia abajo. (Una página que no se abre, o sin conexión,
-   sigue siendo una línea tranquila.) */
-.live-turn .live-stage[data-opening]:not(.phone) {
-  aspect-ratio: 1280 / 900;
-  max-height: 76svh;
-}
 .live-stage-wait {
   place-self: center;
   max-width: 24rem;
@@ -336,13 +349,6 @@
   color: var(--ink-faint);
   text-align: center;
   text-wrap: balance;
-}
-/* En el hilo, la espera de una imagen del Mac ocupa una línea y deja a la vista la acción. */
-.live-stage.mac[data-awaiting-frame] {
-  min-height: 44px;
-}
-.live-stage.mac[data-awaiting-frame] > .live-stage-wait {
-  padding: 8px 12px;
 }
 /* El campo que recibe el teclado: está, pero no se ve; se coloca donde ella tocó. 16 px: iOS no amplía la página. */
 .live-keys {
@@ -449,9 +455,132 @@
   }
 }
 
-:root[data-still] .live-hand,
-:root[data-still] .live-hand::before {
-  transition: none;
+/* ── The window (chat/Window.tsx): one frame, whose page or app it is along its top, and what is in it below ──
+   Live under the line of what Faro does, and still, with the picture of how it left it, where that one stood. */
+.live.win,
+.win-still {
+  overflow: clip;
+  border-radius: var(--r-m);
+  background: var(--paper-raised);
+  box-shadow:
+    0 0 0 1px var(--line-strong),
+    var(--lift-1);
+}
+.live.win {
+  gap: 0;
+}
+.win-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 4px 6px 4px 12px;
+  box-shadow: 0 1px 0 var(--line);
+}
+.win-bar > .live-site {
+  flex: 1 1 auto;
+}
+.win-mark {
+  --mk-size: 1.25rem;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+/* «Tomar el control»: words at the end of the bar, as quiet as the bar. */
+.live-take {
+  flex: none;
+  min-height: 32px;
+  padding: 0 11px 1px;
+  border-radius: 999px;
+  font: 500 0.8125rem/1 var(--sans);
+  color: var(--ink-soft);
+  transition:
+    color var(--quick) var(--ease),
+    background var(--quick) var(--ease);
+}
+.live-take:disabled {
+  opacity: 0.45;
+}
+@media (hover: hover) {
+  .live-take:hover:not(:disabled) {
+    color: var(--ink);
+    background: var(--line);
+  }
+}
+@media (pointer: coarse) {
+  .win-bar {
+    min-height: 46px;
+  }
+  .live-take {
+    min-height: 44px;
+  }
+}
+.live.win > .live-stage {
+  min-height: 92px;
+  border-radius: 0;
+  box-shadow: none;
+}
+.live.win > .live-stage:not(:has(> .live-pic)) {
+  background: none;
+}
+/* With no picture, what there is to do goes under the words that say why, and in their middle. */
+.live.win > .live-note:not(.over) {
+  justify-content: center;
+  padding: 0 14px 16px;
+}
+.live.win:has(> .live-note:not(.over)) > .live-stage > .live-stage-wait {
+  padding-bottom: 6px;
+}
+.win-still {
+  display: grid;
+  grid-template: auto auto / minmax(0, 1fr);
+}
+.win-still > .win-bar {
+  grid-area: 1 / 1;
+}
+.win-still > :is(.pic, .turner) {
+  grid-area: 2 / 1;
+}
+/* Faro goes on in the window it has shown: the live one opens over that picture, in its frame, and the picture is there
+   again if Faro leaves. */
+.win-still .live-fold {
+  z-index: 2;
+  grid-area: 1 / 1 / 3 / 2;
+  display: block;
+  margin: 0;
+  transition: opacity var(--fluid) var(--ease);
+}
+.win-still .live-fold > .live-turn {
+  margin: 0;
+  overflow: visible;
+}
+.win-still:has([data-in-sight]) {
+  overflow: visible;
+  background: none;
+  box-shadow: none;
+}
+.win-still:has([data-in-sight]) > :is(.win-bar, .pic, .turner) {
+  visibility: hidden;
+  transition: visibility 0s var(--fluid);
+}
+.win-still .pic {
+  border-radius: 0;
+}
+.win-still .pic::after {
+  content: none;
+}
+/* It takes the live one's place: nothing of it comes in again, and its picture draws back from its corner. */
+.win-still[data-arrived] .pic img {
+  animation: none;
+  transform-origin: 0 0;
+}
+.vis:has(.win-still[data-arrived]) {
+  animation: none;
 }
 
 /* ── Franja discreta de control retenido (C2: navegador o Mac en sus manos) ── */

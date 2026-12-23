@@ -204,8 +204,9 @@ test('the compact activity row gives its secondary copy less weight without shri
   // What follows the phrase is told apart by a small drawn dot, and no row begins with one.
   assert.match(css, /\.work-text \{[^}]*margin-inline-start: calc\(-1 \* var\(--work-gap\)\);\s*clip-path: inset\(-14px -100vw -14px var\(--work-gap\)\);/)
   assert.match(css, /\.work-meta > span:not\(\.sr\)::before \{\s*content: '';/)
-  // With a live picture under it, the line keeps the room of two lines of words: the picture never moves as they change.
-  assert.match(css, /\.work\[data-live\] > \.work-line,\s*\.work\[data-live\] > \.work-static \{\s*min-height: calc\(44px \+ var\(--work-row\)\);/)
+  // With Faro's window open under it on the phone, where its words may take two lines, the line keeps the room of both:
+  // the window never moves as they change.
+  assert.match(css, /@media \(max-width: 720px\) \{\s*\.work:has\(> \.live-home \[data-in-sight\]\) > :is\(\.work-line, \.work-static\),\s*\.row\[data-live\] \.work:not\(\[data-activity-state='done'\]\):has\(~ \.vis \.win-still\) > :is\(\.work-line, \.work-static\) \{[^}]*align-content: end;\s*min-height: calc\(44px \+ var\(--work-row\)\);/)
 })
 
 test('a step the Mac names by its address is said by its site, wherever it is shown', () => {

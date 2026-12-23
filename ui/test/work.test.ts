@@ -79,6 +79,25 @@ test('a step that was blocked, unconfirmed, failed, refused or only asked is nev
   assert.match(many.text, /y un paso quedó bloqueado$/)
 })
 
+test('what did not come out at first and was got round is told by the steps, not over the answer', () => {
+  const says = (...of: [name: string, content: string, more?: object][]) => workSummary(of.flatMap(([name, content, more]) => {
+    const c = call(name, name === 'web_fetch' ? { url: 'https://kitco.example' } : {})
+    return [c, result(c, content, more)]
+  }))
+  const page = '# Oro\nhttps://kitco.example/\n\nTexto'
+  // A page that did not open, when others did, whichever came first.
+  assert.equal(says(['web_fetch', page], ['web_fetch', 'Error: 403']).text, 'Leí kitco.example')
+  assert.equal(says(['web_fetch', 'Error: 403'], ['web_fetch', page]).trouble, false)
+  assert.equal(says(['web_fetch', 'Error: 403'], ['web_fetch', 'Error: 500']).text, '2 pasos no salieron', 'when none did, that is what there is to tell')
+  // A press that missed and was tried again; not one that was the last thing it tried.
+  assert.equal(says(['browser_click', 'Error: no está'], ['browser_click', 'Hecho']).text, 'Usé el navegador')
+  assert.equal(says(['browser_click', 'Hecho'], ['browser_click', 'Error: no está']).text, 'Usé el navegador y un paso no salió')
+  assert.equal(says(['shell_run', 'Error: no existe'], ['web_fetch', page]).text, 'Leí kitco.example y un paso no salió', 'another thing that did come out does not make up for it')
+  // What goes out to someone is always told: another message that did go is not this one.
+  assert.equal(says(['mail_send', 'Error: sin red'], ['mail_send', 'Enviado']).trouble, true)
+  assert.equal(says(['mail_send', 'Enviado.', { outcome: 'unverified' }], ['mail_send', 'Enviado']).trouble, true)
+})
+
 test('a file search is said as one on every base, and so is one an older chat kept under its Mac name', () => {
   for (const name of ['find_files', 'mac_find_files']) {
     const f = call(name, { query: 'playa', kind: 'video' })

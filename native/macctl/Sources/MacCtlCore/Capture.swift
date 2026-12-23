@@ -9,6 +9,7 @@ public enum CaptureSize {
     public static let maxLongEdge = 1280
     public static let maxShortEdge = 768
     public static let maxPixels = 1_150_000
+    public static let maxLivePixels = 2_400_000
 
     /// Pixel size for a capture of `width`×`height` points at `pixelScale` pixels per point. `maxWidth` 0 means full
     /// resolution (a file for a person, not for a model); any other value also caps the width.
@@ -21,6 +22,16 @@ public enum CaptureSize {
         let short = min(w, h)
         let f = min(1, Double(maxWidth) / w, Double(maxLongEdge) / long, Double(maxShortEdge) / short, (Double(maxPixels) / (w * h)).squareRoot())
         // Rounded down: never a pixel over a limit.
+        return (max(1, Int((w * f).rounded(.down))), max(1, Int((h * f).rounded(.down))))
+    }
+
+    /// For a person's eyes, as it happens: as sharp as its display has it, up to `maxWidth` wide. No model reads it, so
+    /// only its weight on the way to the apps that watch it is a limit.
+    public static func live(width: Double, height: Double, pixelScale: Double, maxWidth: Int) -> (width: Int, height: Int) {
+        let s = max(1, pixelScale.isFinite ? pixelScale : 1)
+        let w = max(1, width * s)
+        let h = max(1, height * s)
+        let f = min(1, Double(maxWidth) / w, (Double(maxLivePixels) / (w * h)).squareRoot())
         return (max(1, Int((w * f).rounded(.down))), max(1, Int((h * f).rounded(.down))))
     }
 }

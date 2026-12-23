@@ -1,6 +1,8 @@
 import { ChatIcon } from '../ui/ChatIcon.tsx'
 import { listenSeen, unlistenSeen, unseen } from '../api/front.ts'
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode, type RefObject } from 'react'
+import type { LiveCursor } from '../../../shared/live-cursor.ts'
 import { fieldFor, heldWhy, onTextField, pointOn, zoomOffset, SENTINEL, typedDiff } from '../api/browser-control.ts'
 import { keyboardHeight, onKeyboard, revealFocused } from '../api/keyboard.ts'
 import { useLink, type Link } from '../api/link.ts'
@@ -10,20 +12,26 @@ import { watching } from '../api/screen-on.ts'
 import { api, getState, useStore } from '../api/store.ts'
 import { visible } from '../components/approval-words.ts'
 import { computerSrc, FrameFence, liveStages, liveStagesWait, livePlace, liveRoom, liveSite, lowersKeyboard, NativeSession, ownSentence, pageMoved, RemoteInput, resetKeys, returnBrowser, stageFloor, takeBrowser, turnFloor, viewportSize, type FenceFrame, type InputScope, type LiveStages, type LiveSurface, type NativeEvent, type NativeView, type RemoteEvent, type TurnFloor } from '../components/chat/live.ts'
+import { closeUp, follow, shotTransform, WHOLE } from '../components/chat/live-camera.ts'
+import { stillNow } from '../components/explore/motion.ts'
 import { holdInertOutside, topModal } from '../components/inert.ts'
-import { siteLabel, siteParts } from '../components/site.ts'
+import { siteLabel } from '../components/site.ts'
 import { t } from '../i18n/index.ts'
 import { FollowContext } from './follow.ts'
-import { useNow } from './hooks.ts'
+import { useLasting, useNow } from './hooks.ts'
+import { SiteName, windowGone, WindowMark, windowTaken } from './Window.tsx'
 import '../styles/live.css'
 
 /*
  * What Faro is doing in its browser or on the Mac, seen from the conversation — and the same picture as something
  * she can touch. The Mac can also show that same window directly when she explicitly opens it from a held view.
  *
- *  - Under the line of the turn that is running (`LiveView`): the picture shows by itself from the first step in
- *    which Faro uses its browser or an app, as wide as the column, with «Tomar el control» under it. Taking it turns
- *    that picture, in place, into a stage; «Devolver el control» lets Faro go on from where she left the page.
+ *  - Under the line of the turn that is running (`LiveView`): a window as wide as the column that opens by itself, with
+ *    its picture in it, from the first step in which Faro uses its browser or an app. Its bar says whose page it is and
+ *    ends in «Tomar el control». Taking it turns that window, in place, into a stage; «Devolver el control» lets Faro go
+ *    on from where she left the page. The picture is followed close, so that it can be read (`useClose`). When Faro
+ *    shows how it left something, that window is what becomes the picture (chat/Window.tsx); and when it goes on in it
+ *    after that, it opens again over that picture.
  *  - Inside «Te toca» (chat/Handoff.tsx): the same stage, when Faro asked for her hand.
  *  - A stage (`BrowserStage`, `MacStage`): while she holds the window, her taps, typing and scrolling go to it over
  *    the live channel, within the rules of components/chat/live.ts (who holds it, which picture she touched). While
@@ -123,34 +131,61 @@ function usePreview(sessionKey: string, received: number | undefined, on: boolea
 }
 
 /**
- * Where Faro's own pointer is, drawn over the picture (never part of the page): an arrow in Faro's light, its tip on
- * the point, with a ring that opens where it presses. The same pointer the Mac's screen shows (native/macctl Overlay).
+ * Where Faro's own pointer is, drawn over the picture (never part of the page): an arrow in ink with its tip on the
+ * point, and round it a little of the lamp's light, which opens where it presses. As large however close the picture is
+ * seen (`k`).
  */
-function Hand({ at }: { at: { x: number; y: number; pressed: boolean } | undefined }) {
+function Hand({ at, k }: { at: LiveCursor | undefined; k: number }) {
+  // The last press it made: its light opens once, also when the next picture already shows the hand lifted.
+  const [press, setPress] = useState(0)
+  if (at?.pressed && at.sequence !== press) setPress(at.sequence)
   if (!at) return null
   return (
-    <span className={`live-hand${at.pressed ? ' down' : ''}`} aria-hidden="true" style={{ left: `${at.x * 100}%`, top: `${at.y * 100}%` }}>
-      <svg viewBox="0 0 18 23" width="18" height="23">
-        <path d="M2 1.5 L2 18.5 L6.3 14.7 L9.4 21.6 L12.5 20.2 L9.4 13.4 L15 13.4 Z" />
-      </svg>
+    <span className="live-hand" aria-hidden="true" style={{ transform: `translate(${at.x * 100}%, ${at.y * 100}%)` }}>
+      <span style={{ transform: `scale(${(1 / k).toFixed(4)})` }}>
+        <i className="live-hand-light" />
+        {press > 0 && <i key={press} className="live-hand-press" />}
+        <svg viewBox="0 0 18 23" width="18" height="23">
+          <path d="M2 1.5 L2 18.5 L6.3 14.7 L9.4 21.6 L12.5 20.2 L9.4 13.4 L15 13.4 Z" />
+        </svg>
+      </span>
     </span>
   )
 }
 
+/** How long the picture stays close to Faro's hand after the last thing it did. */
+const CLOSE_MS = 5000
+
 /**
- * Whose page this is: the host of the window's address, cut on the left when it is long so the part that decides
- * (the registrable domain, in strong ink) is always there. A page with no address says so.
+ * The picture, followed close while Faro works in it (components/chat/live-camera.ts): where its hand goes, as near as it
+ * takes to read it, and all of it again on another page (`where`) or once the hand has rested. She sees it as she likes
+ * with a touch (`turn`): close where she touches, or all of it, and then it stays so until she touches again. `page`: how
+ * wide the page is in its own pixels. Not while she has it (`on`), nor if she asks for less motion.
  */
-function SiteName({ at }: { at: { site?: string; blank?: true } }) {
-  if (at.blank) return <strong>{t('chat.paginaSinDireccion')}</strong>
-  if (!at.site) return <>{t('chat.enElNavegador')}</>
-  const { lead, own } = siteParts(at.site)
-  return (
-    <>
-      {lead && <span>{visible(lead)}</span>}
-      <strong>{visible(own)}</strong>
-    </>
-  )
+function useClose(img: RefObject<HTMLImageElement | null>, hand: LiveCursor | undefined, where: string | undefined, page: number | undefined, on: boolean) {
+  const [shot, setShot] = useState(WHOLE)
+  const whole = useRef(false)
+  const rests = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const near = () => (on && !stillNow() ? closeUp(img.current?.offsetWidth ?? 0, page ?? 0) : 1)
+  // Another page is seen whole first, until Faro does something in it.
+  useEffect(() => setShot(WHOLE), [where, on])
+  const does = on ? hand?.sequence : undefined
+  useEffect(() => {
+    if (does === undefined || !hand || whole.current) return
+    clearTimeout(rests.current)
+    setShot((shot) => follow(shot, hand, near()))
+    rests.current = setTimeout(() => setShot(WHOLE), CLOSE_MS)
+  }, [does])
+  useEffect(() => () => clearTimeout(rests.current), [])
+  const turn = (e: { clientX: number; clientY: number }) => {
+    const k = near()
+    const r = img.current?.getBoundingClientRect()
+    if (k <= 1 || !r?.width || !r.height) return
+    clearTimeout(rests.current)
+    whole.current = shot !== WHOLE
+    setShot(whole.current ? WHOLE : follow(WHOLE, { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }, k))
+  }
+  return { shot: on ? shot : WHOLE, turn }
 }
 
 function nativeEnv(link: () => Link) {
@@ -676,23 +711,33 @@ export interface StageHandle {
 }
 
 /**
- * What a stage is told by the turn's box it is in (LiveView): whether the box is on screen, that it waits out of sight
- * (`rest`: made ready, or resting, while the other surface is shown), the height it keeps (`least`), and each picture
- * it draws.
+ * What a stage is told by the turn's box it is in (LiveView): that it is one (`turn`: a window of its own, with `act` at
+ * the end of its bar), whether the box is on screen, that it waits out of sight (`rest`: made ready, or resting, while
+ * the other surface is shown), the height it keeps (`least`), each picture it draws, and whether it has words to say in
+ * the place of one.
  */
 interface InTurn {
+  turn?: boolean
+  act?: ReactNode
   onScreen?: boolean
   rest?: boolean
   least?: number
   onPicture?: (img: HTMLImageElement) => void
+  onTells?: (tells: boolean) => void
 }
+
+/** A page still on its way is said to be only when it takes longer than this: most are there before it could be read. */
+const LOADS_MS = 800
+/** What is said in the place of a picture is said once it has lasted this long; a window not there yet, after longer. */
+const TELLS_MS = 400
+const MISSING_MS = 3000
 
 /**
  * The agent's page in the conversation: only seen while Faro drives it (with Faro's pointer over it), hers to use
  * while she holds its window. `controlId` is the hold the view was drawn with; `busy` while the window is being taken
  * or given back.
  */
-export function BrowserStage({ conversationId, controlId, busy, handle, onScreen, rest = false, least, onPicture }: { conversationId: string; controlId: string | undefined; busy: boolean; handle: RefObject<StageHandle | null> } & InTurn) {
+export function BrowserStage({ conversationId, controlId, busy, handle, turn = false, act, onScreen, rest = false, least, onPicture, onTells }: { conversationId: string; controlId: string | undefined; busy: boolean; handle: RefObject<StageHandle | null> } & InTurn) {
   const phone = mobileLayout
   const box = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
@@ -839,11 +884,19 @@ export function BrowserStage({ conversationId, controlId, busy, handle, onScreen
   // or that page asked for one Faro did not open (one line, until the next thing she or Faro does there).
   const popupOf = frame?.popup && 'opener' in frame.popup ? frame.popup.opener : undefined
   const popupRefused = !!frame?.popup && 'refused' in frame.popup ? t('chat.vivoEmergenteNoAbierta') : ''
-  // No picture yet, and one is coming: the box already has a page's shape.
+  // No picture yet, and one is coming: under the turn there is nothing to see until it does (LiveView opens the window
+  // with its picture in it), unless it takes so long that it has to be said.
   const opening = !frame && (preview.state === 'opening' || preview.state === 'loading' || preview.state === 'delayed')
+  const missing = preview.state === 'unavailable' || preview.state === 'offline'
+  const missed = useLasting(!frame && missing, MISSING_MS)
+  const tells = useLasting(!frame && !missing && preview.state !== 'opening' && preview.state !== 'loading', TELLS_MS) || missed
+  useEffect(() => onTells?.(tells), [tells, onTells])
+  const close = useClose(img, frame?.cursor, frame?.url?.split('#')[0], frame?.w, turn && !held)
+  // While Faro drives, a page that loads is said only if it takes its time; while she does, at once: her hands wait for it.
+  const loads = useLasting(preview.state === 'loading', LOADS_MS) || (held && preview.state === 'loading')
   const status = !frame
     ? ''
-    : preview.state === 'loading' || preview.state === 'delayed'
+    : loads || preview.state === 'delayed'
       ? preview.words
       : !held
         ? popupRefused
@@ -871,14 +924,16 @@ export function BrowserStage({ conversationId, controlId, busy, handle, onScreen
   return (
     // `fill`: on the phone, while she drives it, the stage takes the room the thread has (styles/live.css). Out of
     // sight (`rest`) nothing in it can be reached, by a finger, the keys or a screen reader.
-    <div ref={box} className={`live${phone && held ? ' fill' : ''}${rest ? ' rest' : ''}`} inert={rest} aria-hidden={rest || undefined}>
+    <div ref={box} className={`live${turn ? ' win' : ''}${phone && held ? ' fill' : ''}${rest ? ' rest' : ''}`} inert={rest} aria-hidden={rest || undefined}>
       {/* Above the page, like a browser's own bar: whose page it is and, while she drives it, the few things she can
           do to it. It stays in view while the thread moves under the keyboard, so «Ocultar teclado» is always there. */}
-      <div className={`live-head${held ? ' stuck' : ''}`}>
+      <div className={`live-head${turn ? ' win-bar' : ''}${held ? ' stuck' : ''}`}>
+        {turn && <WindowMark site={at.site} secure={at.secure} />}
         <p className="live-site" role="note" aria-label={t('chat.vivoSitio')}>
           <SiteName at={at} />
           {popupOf !== undefined && <span className="live-popup">{popupOf ? t('chat.vivoEmergente', { site: visible(siteLabel(popupOf)) }) : t('chat.vivoEmergenteSinSitio')}</span>}
         </p>
+        {act}
         {held && (
           <div className="live-tools browser-tools" role="group" aria-label={t('chat.vivoHerramientas')}>
             {!phone && window.faroDesktop?.presentBrowser && (
@@ -921,10 +976,10 @@ export function BrowserStage({ conversationId, controlId, busy, handle, onScreen
         ref={stage}
         // On the phone the page takes this box's own size once she drives it; until then the picture keeps its shape.
         className={`live-stage${phone && held ? ' phone' : ''}${ready ? ' driving' : ''}${typing ? ' typing' : ''}`}
-        // The turn's box keeps its height (LiveView): a picture lower than the tallest it showed sits in its middle;
-        // and while a page is coming, the box already has a page's shape (styles/live.css).
+        // The turn's box keeps its height (LiveView): a picture lower than the tallest it showed sits in its middle.
         style={least && !(phone && held) ? { minHeight: least } : undefined}
-        data-opening={opening ? '' : undefined}
+        // Faro's, and followed close (useClose): a touch shows all of the page, and another comes near again.
+        onClick={held ? undefined : close.turn}
         {...gestures.handlers}
         onPointerDown={(e) => {
           gestures.handlers.onPointerDown(e)
@@ -933,19 +988,22 @@ export function BrowserStage({ conversationId, controlId, busy, handle, onScreen
         }}
       >
         {frame ? (
-          <span className="live-pic">
+          <span className="live-pic" style={close.shot === WHOLE ? undefined : { transform: shotTransform(close.shot) }}>
             <img
               ref={img}
               src={`data:${frame.mime};base64,${frame.data}`}
+              // One picture gives way to the next whole, never through a blank while it is decoded.
+              decoding="sync"
               alt={t('chat.vivoPagina')}
               data-pagew={frame.w ?? ''}
+              data-hers={frame.viewportId ? '' : undefined}
               onLoad={(e) => {
                 fence.onLoad()
                 onPicture?.(e.currentTarget)
               }}
               draggable={false}
             />
-            {!held && <Hand at={frame.cursor} />}
+            {!held && <Hand at={frame.cursor} k={close.shot.k} />}
           </span>
         ) : (
           <p className="live-stage-wait" role="status">
@@ -960,8 +1018,9 @@ export function BrowserStage({ conversationId, controlId, busy, handle, onScreen
       {/* A page withheld for her card has its one line where the picture would be: nothing to retry. */}
       {(status || (!frame && preview.state !== 'opening' && preview.state !== 'withheld')) && (
         // Over the foot of the picture when there is one (it loads, it is late), or of the page-shaped box waiting for
-        // it: a line that comes and goes does not move the page, nor the conversation under it.
-        <p className={`live-note${frame || opening ? ' over' : ''}`} role="status">
+        // it: a line that comes and goes does not move the page, nor the conversation under it. In the turn's window,
+        // which is shut until there is something to see, it goes under the words in its middle.
+        <p className={`live-note${frame || (opening && !turn) ? ' over' : ''}`} role="status">
           {status}
           {(!frame || (!ready && enabled) || preview.state === 'delayed') && (
             <button type="button" className="link" disabled={!preview.online} onClick={again}>
@@ -982,7 +1041,7 @@ const MAC_KEYS = new Set(['Enter', 'Tab', 'Escape', 'ArrowUp', 'ArrowDown', 'Arr
  * One window of the Mac in the conversation: seen at once (with Faro's pointer while it works); hers to use once she
  * takes it. A tap clicks, a long press is the other button, a drag scrolls, the keyboard types.
  */
-export function MacStage({ session, view, preview = false, rest = false, least, onPicture }: { session: NativeSession; view: NativeView; preview?: boolean } & Omit<InTurn, 'onScreen'>) {
+export function MacStage({ session, view, turn = false, act, rest = false, least, onPicture, onTells }: { session: NativeSession; view: NativeView } & Omit<InTurn, 'onScreen'>) {
   const stage = useRef<HTMLDivElement>(null)
   const img = useRef<HTMLImageElement>(null)
   const keys = useRef<HTMLInputElement>(null)
@@ -994,10 +1053,12 @@ export function MacStage({ session, view, preview = false, rest = false, least, 
   const { status, frame, held, elsewhere, drive, busy, online } = view
   const { warning, empty } = macWords(view)
   const phone = mobileLayout
-  // Under the turn, the wait for the Mac's picture takes one line, only until the first one: after it, the box keeps
-  // its size while the next is on its way (or comes back from a moment without one).
-  const pictured = useRef(false)
-  if (frame) pictured.current = true
+  // Under the turn there is nothing to see until its first picture comes (LiveView), unless there is something to say.
+  const missing = !online || status?.available === false
+  const missed = useLasting(!frame && missing, MISSING_MS)
+  const tells = useLasting(!frame && !missing && (!!warning || view.privateView), TELLS_MS) || missed
+  useEffect(() => onTells?.(tells), [tells, onTells])
+  const close = useClose(img, view.fresh && !view.error && frame?.holder !== 'person' ? frame?.cursor : undefined, `${frame?.app ?? ''}:${frame?.width ?? 0}:${frame?.height ?? 0}`, frame?.points ?? frame?.width, turn && !held)
 
   // The box keeps the tallest window it has shown at this width (components/chat/live.ts stageFloor): a window of
   // another shape sits in its middle instead of moving the conversation up and down.
@@ -1117,35 +1178,41 @@ export function MacStage({ session, view, preview = false, rest = false, least, 
   const app = frame?.app ?? status?.app
   const tallest = Math.max(floor?.height ?? 0, least ?? 0)
   return (
-    <div className={`live${rest ? ' rest' : ''}`} inert={rest} aria-hidden={rest || undefined}>
-      <div className={`live-head${held ? ' stuck' : ''}`}>
+    <div className={`live${turn ? ' win' : ''}${rest ? ' rest' : ''}`} inert={rest} aria-hidden={rest || undefined}>
+      <div className={`live-head${turn ? ' win-bar' : ''}${held ? ' stuck' : ''}`}>
+        {turn && <WindowMark app />}
         <p className="live-site" role="note">
           {app ? <strong>{visible(app)}</strong> : t('chat.enTuMac')}
         </p>
-        <div className="live-tools" role="group" aria-label={t('chat.vivoHerramientas')}>
-          <button type="button" className="link" disabled={!drive} onPointerDown={keep} onClick={() => session.send({ t: 'key', key: 'Enter' })}>
-            {t('chat.macIntro')}
-          </button>
-          <button type="button" className="link" disabled={!drive} onPointerDown={keep} onClick={() => session.send({ t: 'key', key: 'Tab' })}>
-            {t('chat.macSiguiente')}
-          </button>
-          {phone && (
-            <button type="button" className="link" disabled={!drive} onPointerDown={keep} onClick={paste}>
-              {t('chat.vivoPegar')}
+        {act}
+        {/* Under the turn, while Faro has it, there is nothing here for her hands. */}
+        {(held || !turn) && (
+          <div className="live-tools" role="group" aria-label={t('chat.vivoHerramientas')}>
+            <button type="button" className="link" disabled={!drive} onPointerDown={keep} onClick={() => session.send({ t: 'key', key: 'Enter' })}>
+              {t('chat.macIntro')}
             </button>
-          )}
-          <button type="button" className="link" disabled={!drive} aria-pressed={typing} onPointerDown={keep} onClick={() => (typing ? keys.current?.blur() : keys.current?.focus({ preventScroll: true }))}>
-            {typing ? t('chat.vivoOcultarTeclado') : t('chat.vivoTeclado')}
-          </button>
-        </div>
+            <button type="button" className="link" disabled={!drive} onPointerDown={keep} onClick={() => session.send({ t: 'key', key: 'Tab' })}>
+              {t('chat.macSiguiente')}
+            </button>
+            {phone && (
+              <button type="button" className="link" disabled={!drive} onPointerDown={keep} onClick={paste}>
+                {t('chat.vivoPegar')}
+              </button>
+            )}
+            <button type="button" className="link" disabled={!drive} aria-pressed={typing} onPointerDown={keep} onClick={() => (typing ? keys.current?.blur() : keys.current?.focus({ preventScroll: true }))}>
+              {typing ? t('chat.vivoOcultarTeclado') : t('chat.vivoTeclado')}
+            </button>
+          </div>
+        )}
       </div>
-      <p className="live-note" role="status">
-        {drive ? t('chat.macTecladoListo') : held ? t('chat.macTecladoEspera') : t('chat.macTecladoControl')}
-      </p>
+      {(held || !turn) && (
+        <p className="live-note" role="status">
+          {drive ? t('chat.macTecladoListo') : held ? t('chat.macTecladoEspera') : t('chat.macTecladoControl')}
+        </p>
+      )}
       <div
         ref={stage}
         className={`live-stage mac${drive ? ' driving' : ''}${held ? ' held' : ''}${typing ? ' typing' : ''}`}
-        data-awaiting-frame={preview && !frame && !held && !pictured.current && !least ? '' : undefined}
         // The last picture, kept while the next could not be made (components/chat/live.ts passingFailure).
         data-stale={frame && view.error ? '' : undefined}
         style={tallest ? { minHeight: tallest } : undefined}
@@ -1155,11 +1222,12 @@ export function MacStage({ session, view, preview = false, rest = false, least, 
           gesture.current = null
         }}
         onContextMenu={keep}
+        onClick={held ? undefined : close.turn}
       >
         {frame ? (
-          <span className="live-pic">
-            <img ref={img} src={computerSrc(frame)} alt={t('chat.vivoVentana')} draggable={false} onLoad={measure} />
-            {view.fresh && !view.error && frame.holder !== 'person' && <Hand at={frame.cursor} />}
+          <span className="live-pic" style={close.shot === WHOLE ? undefined : { transform: shotTransform(close.shot) }}>
+            <img ref={img} src={computerSrc(frame)} decoding="sync" alt={t('chat.vivoVentana')} draggable={false} onLoad={measure} />
+            {view.fresh && !view.error && frame.holder !== 'person' && <Hand at={frame.cursor} k={close.shot.k} />}
           </span>
         ) : (
           <p className="live-stage-wait" role="status">
@@ -1218,52 +1286,44 @@ export const canTakeMac = (v: NativeView) => v.online && !v.busy && !!v.status?.
 // ── Under the turn that is running ────────────────────────────────────────────────────────────────────────
 
 /**
- * The one control under the live picture: «Tomar el control» while Faro works, «Devolver el control» while she holds
- * it (with the words that say Faro is waiting).
+ * The one thing to do with the live window: «Tomar el control», at the end of its bar, while Faro works; «Devolver el
+ * control» while she holds it, under the picture, with the words that say Faro is waiting.
  */
-function LiveActs({ held, busy, canTake, onTake, onReturn, error }: { held: boolean; busy: boolean; canTake: boolean; onTake: () => void; onReturn: () => void; error?: string }) {
+function LiveActs({ held, busy, canTake, onTake, onReturn }: { held: boolean; busy: boolean; canTake: boolean; onTake: () => void; onReturn: () => void }) {
   // Both act on the Mac: only on a link that is confirmed (api/link.ts). From a screen still coming back from the
   // cache, the hold «Devolver el control» would give back may already be gone.
   const live = useLink() === 'live'
+  if (!held)
+    return (
+      <button type="button" className="live-take" aria-busy={busy} disabled={busy || !canTake || !live} onClick={onTake}>
+        {t('chat.tomarElControl')}
+      </button>
+    )
   return (
-    <>
-      <div className="live-acts" aria-busy={busy}>
-        {held ? (
-          <>
-            <button type="button" className="btn primary" disabled={busy || !live} onClick={onReturn}>
-              {t('chat.devolverElControl')}
-            </button>
-            <span className="live-acts-say" role="status">
-              {t('chat.tienesElControl')}
-            </span>
-          </>
-        ) : (
-          <button type="button" className="btn" disabled={busy || !canTake || !live} onClick={onTake}>
-            {t('chat.tomarElControl')}
-          </button>
-        )}
-      </div>
-      {error && (
-        <p className="ask-error" role="alert">
-          {error}
-        </p>
-      )}
-    </>
+    <div className="live-acts" aria-busy={busy}>
+      <button type="button" className="btn primary" disabled={busy || !live} onClick={onReturn}>
+        {t('chat.devolverElControl')}
+      </button>
+      <span className="live-acts-say" role="status">
+        {t('chat.tienesElControl')}
+      </span>
+    </div>
   )
 }
 
-/** One surface in the turn's box (LiveView): its stage and, while it is the one in sight, the act under it. */
+/** One surface in the turn's box (LiveView): its stage and, while it is the one in sight, what can be done to it. */
 interface Body {
   conversationId: string
   /** The box is on screen and the app in front. */
   seen: boolean
-  /** In sight; else made ready (or resting) out of sight, with nothing under it. */
+  /** In sight; else made ready (or resting) out of sight, with nothing to press. */
   shown: boolean
   least?: number
   onPicture: (surface: LiveSurface, img: HTMLImageElement) => void
+  onTells: (surface: LiveSurface, tells: boolean) => void
 }
 
-function BrowserLive({ conversationId, seen, shown, least, onPicture }: Body) {
+function BrowserLive({ conversationId, seen, shown, least, onPicture, onTells }: Body) {
   // The hold as this view shows it: «Devolver el control» answers for this one, never for a newer one.
   const controlId = useStore((s) => s.control[conversationId]?.controlId)
   const held = useStore((s) => !!heldWhy(s.control, conversationId))
@@ -1292,24 +1352,30 @@ function BrowserLive({ conversationId, seen, shown, least, onPicture }: Body) {
     }
   }
   const pictured = useCallback((img: HTMLImageElement) => onPicture('browser', img), [onPicture])
+  const tells = useCallback((said: boolean) => onTells('browser', said), [onTells])
+  const acts = shown && (held || !refused) && (
+    <LiveActs
+      held={held}
+      busy={busy}
+      canTake={reachable}
+      onTake={() => void act(() => takeBrowser(api().post, conversationId), t('chat.noPudeTomarla'))}
+      onReturn={() => void act(() => returnBrowser(api().post, conversationId, controlId), t('chat.noPudeDevolverla'))}
+    />
+  )
   return (
     <>
-      <BrowserStage conversationId={conversationId} controlId={controlId} busy={busy} handle={stage} onScreen={seen} rest={!shown} least={least} onPicture={pictured} />
-      {shown && (held || !refused) && (
-        <LiveActs
-          held={held}
-          busy={busy}
-          canTake={reachable}
-          onTake={() => void act(() => takeBrowser(api().post, conversationId), t('chat.noPudeTomarla'))}
-          onReturn={() => void act(() => returnBrowser(api().post, conversationId, controlId), t('chat.noPudeDevolverla'))}
-          error={error}
-        />
+      <BrowserStage conversationId={conversationId} controlId={controlId} busy={busy} handle={stage} turn act={!held && acts} onScreen={seen} rest={!shown} least={least} onPicture={pictured} onTells={tells} />
+      {held && acts}
+      {shown && error && (
+        <p className="ask-error" role="alert">
+          {error}
+        </p>
       )}
     </>
   )
 }
 
-function MacLive({ conversationId, seen, shown, least, onPicture }: Body) {
+function MacLive({ conversationId, seen, shown, least, onPicture, onTells }: Body) {
   const { session, view } = useMacSession(conversationId, seen, true)
   // Only on a confirmed link (api/link.ts), as LiveActs draws it. A refusal is said beside the picture, in the Mac's
   // own sentence (NativeSession.action).
@@ -1319,10 +1385,12 @@ function MacLive({ conversationId, seen, shown, least, onPicture }: Body) {
     void session.action(name).then((ok) => void haptic(ok ? 'success' : 'warning'))
   }
   const pictured = useCallback((img: HTMLImageElement) => onPicture('computer', img), [onPicture])
+  const tells = useCallback((said: boolean) => onTells('computer', said), [onTells])
+  const acts = shown && <LiveActs held={view.held} busy={view.busy} canTake={canTakeMac(view)} onTake={() => act('take')} onReturn={() => act('return')} />
   return (
     <>
-      <MacStage session={session} view={view} preview rest={!shown} least={least} onPicture={pictured} />
-      {shown && <LiveActs held={view.held} busy={view.busy} canTake={canTakeMac(view)} onTake={() => act('take')} onReturn={() => act('return')} />}
+      <MacStage session={session} view={view} turn act={!view.held && acts} rest={!shown} least={least} onPicture={pictured} onTells={tells} />
+      {view.held && acts}
     </>
   )
 }
@@ -1363,29 +1431,47 @@ function useLiveStages(wanted: LiveSurface, drawn: Partial<Record<LiveSurface, t
   return stages
 }
 
+/** How long the box takes to open (styles/live.css `.live-fold`): it is cut to its growing height only meanwhile. */
+const OPENS_MS = 560
+
 /**
  * What Faro is doing in its browser or in an app of the Mac, under the line of the turn that is running (WorkLine
- * decides when: components/chat/live.ts turnLive). One box for the turn, opened once: Faro going from one surface to
- * the other changes what is in it (the one it went to is made ready out of sight and shown once its picture is drawn),
- * never the box, its entrance or its height. Memoised: the answer being written redraws the line sixty times a second,
- * never this.
+ * decides when: components/chat/live.ts turnLive). One box for the turn, opened once, when its first picture is ready to
+ * be seen in it: Faro going from one surface to the other changes what is in it (the one it went to is made ready out of
+ * sight and shown once its picture is drawn), never the box, its entrance or its height. `away`: it is folding away.
+ * `into`: its place once Faro has shown how it left it (chat/Window.tsx). It is taken there as it is, with what it is
+ * showing: drawn in a box of its own, which is what changes place.
+ * Memoised: the answer being written redraws the line sixty times a second, never this.
  */
-export const LiveView = memo(function LiveView({ conversationId, surface }: { conversationId: string; surface: LiveSurface }) {
+export const LiveView = memo(function LiveView({ conversationId, surface, away = false, into }: { conversationId: string; surface: LiveSurface; away?: boolean; into?: HTMLElement | null }) {
+  const [host] = useState(() => Object.assign(document.createElement('div'), { className: 'live-host' }))
+  const home = useRef<HTMLDivElement>(null)
+  // First of all that measures it: it is in the page by then.
+  useLayoutEffect(() => void (into ?? home.current)?.appendChild(host), [into, host])
   // The picture just appeared: the phone's keyboard, still up from the message she sent, would cover half of it.
   useEffect(() => {
     const field = document.activeElement
     if (field instanceof HTMLTextAreaElement && lowersKeyboard({ touch: mobileLayout, inComposer: !!field.closest('.composer'), draft: field.value })) field.blur()
   }, [])
   const box = useRef<HTMLElement>(null)
-  const seen = useOnScreen(box)
+  const fold = useRef<HTMLDivElement>(null)
+  const seen = useOnScreen(fold)
   const [mine] = useState(() => {
     const before = boxes.get(conversationId)
-    const kept = !!before && (before.left === undefined || Date.now() - before.left < LIVE_KEPT_MS)
+    const kept = !!before && !windowTaken(conversationId) && (before.left === undefined || Date.now() - before.left < LIVE_KEPT_MS)
     return { owner: ++boxCount, kept, floor: kept ? before!.floor : undefined }
   })
   const newest = useSyncExternalStore(watchBoxes, () => boxes.get(conversationId)?.owner ?? 0)
   const [drawn, setDrawn] = useState<Partial<Record<LiveSurface, true>>>({})
   const stages = useLiveStages(surface, drawn)
+  // Shut until there is something in it to see, or to say. Then it stays open, whatever comes.
+  const [tells, setTells] = useState<Partial<Record<LiveSurface, boolean>>>({})
+  const [open, setOpen] = useState(mine.kept)
+  if (!open && (drawn[stages.shown] || tells[stages.shown])) setOpen(true)
+  const opens = !useLasting(open, mine.kept ? 0 : OPENS_MS)
+  const there = useRef(open)
+  there.current = open && !away
+  const onTells = useCallback((surface: LiveSurface, said: boolean) => setTells((was) => (!!was[surface] === said ? was : { ...was, [surface]: said })), [])
   const [floor, setFloor] = useState(mine.floor)
   const held = useStore((s) => !!heldWhy(s.control, conversationId))
   // On the phone, the page she drives takes the room the thread has (styles/live.css), not the turn's kept height.
@@ -1398,9 +1484,12 @@ export const LiveView = memo(function LiveView({ conversationId, surface }: { co
     for (const [key, entry] of boxes) if (entry.left !== undefined && now - entry.left >= LIVE_KEPT_MS) boxes.delete(key)
     boxes.set(conversationId, { owner: mine.owner, floor: boxes.get(conversationId)?.floor })
     for (const fn of [...boxWatchers]) fn()
+    const section = box.current
     return () => {
       const entry = boxes.get(conversationId)
       if (entry?.owner === mine.owner) boxes.set(conversationId, { ...entry, left: Date.now() })
+      // If what takes its place is Faro's picture of how it left it, that one begins where this was.
+      if (there.current) windowGone(conversationId, section?.querySelector(':scope > .live:not(.rest)'))
     }
   }, [conversationId, mine])
   useEffect(() => {
@@ -1414,6 +1503,8 @@ export const LiveView = memo(function LiveView({ conversationId, surface }: { co
     // Not while the page she drives fills the thread's room or the whole screen: those sizes are not the turn's.
     if (!section || !stage || section.classList.contains('fill') || section.hasAttribute('data-modal')) return
     const img = stage.querySelector<HTMLImageElement>(':scope > .live-pic > img')
+    // …nor is that of a page still laid out for her phone, a moment after she gave it back.
+    if (img?.hasAttribute('data-hers')) return
     const picture = img?.naturalWidth ? img.offsetHeight : 0
     const top = Math.round(stage.getBoundingClientRect().top - section.getBoundingClientRect().top)
     setFloor((kept) => turnFloor(kept, { width: stage.clientWidth, top, picture }))
@@ -1450,11 +1541,18 @@ export const LiveView = memo(function LiveView({ conversationId, surface }: { co
 
   if (newest > mine.owner) return null
   const least = floor && !fill ? floor.reach - floor.top : undefined
-  const body = (s: LiveSurface) => ({ conversationId, seen, shown: stages.shown === s, least: stages.shown === s ? least : undefined, onPicture })
+  const body = (s: LiveSurface) => ({ conversationId, seen, shown: stages.shown === s, least: stages.shown === s ? least : undefined, onPicture, onTells })
   return (
-    <section ref={box} className={`live-turn${fill ? ' fill' : ''}${mine.kept ? ' kept' : ''}`} style={room} aria-label={t('chat.vivoEnVivo')}>
-      {present('browser') && <BrowserLive {...body('browser')} />}
-      {present('computer') && <MacLive {...body('computer')} />}
-    </section>
+    <div ref={home} className="live-home">
+      {createPortal(
+        <div ref={fold} className={`live-fold${away ? ' away' : open ? '' : ' shut'}`} data-opens={opens ? '' : undefined} data-in-sight={open && !away ? '' : undefined}>
+          <section ref={box} className={`live-turn${fill ? ' fill' : ''}`} style={room} inert={!open} aria-label={t('chat.vivoEnVivo')}>
+            {present('browser') && <BrowserLive {...body('browser')} />}
+            {present('computer') && <MacLive {...body('computer')} />}
+          </section>
+        </div>,
+        host,
+      )}
+    </div>
   )
 })

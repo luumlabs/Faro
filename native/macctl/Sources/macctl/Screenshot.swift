@@ -60,11 +60,11 @@ enum Screenshot {
     /// somewhere else, or of another size, is asked for again.
     @MainActor private static var known: [CGWindowID: (window: SCWindow, bounds: CGRect)] = [:]
 
-    /// The pixels of a window. `pixelScale`: pixels per point, its display's if none is said.
+    /// The pixels of a window. `live`: for a person who watches it, not for a model.
     @MainActor
-    static func image(of window: CGWindowInfo, maxWidth: Int, pixelScale: Double? = nil) async throws -> CGImage {
+    static func image(of window: CGWindowInfo, maxWidth: Int, live: Bool = false) async throws -> CGImage {
         func picture(_ w: SCWindow) async throws -> CGImage {
-            try await self.picture(SCContentFilter(desktopIndependentWindow: w), rect: window.bounds, maxWidth: maxWidth, pixelScale: pixelScale)
+            try await self.picture(SCContentFilter(desktopIndependentWindow: w), rect: window.bounds, maxWidth: maxWidth, live: live)
         }
         if let kept = known[window.id], kept.bounds == window.bounds, kept.window.owningApplication?.processID == window.pid,
            let image = try? await picture(kept.window) { return image }
@@ -83,12 +83,13 @@ enum Screenshot {
         }
     }
 
-    private static func picture(_ filter: SCContentFilter, rect: CGRect, maxWidth: Int, pixelScale: Double? = nil) async throws -> CGImage {
+    private static func picture(_ filter: SCContentFilter, rect: CGRect, maxWidth: Int, live: Bool = false) async throws -> CGImage {
         guard rect.width >= 1, rect.height >= 1 else {
             throw MacCtlError(ErrorCode.noWindow, "capture target has an empty frame")
         }
         // Small enough that no model provider resizes it (MacCtlCore/Capture.swift): its x/y stay true.
-        let size = CaptureSize.fit(width: Double(rect.width), height: Double(rect.height), pixelScale: pixelScale ?? Double(filter.pointPixelScale), maxWidth: maxWidth)
+        let fitted = live ? CaptureSize.live : CaptureSize.fit
+        let size = fitted(Double(rect.width), Double(rect.height), Double(filter.pointPixelScale), maxWidth)
         let cfg = SCStreamConfiguration()
         cfg.width = size.width
         cfg.height = size.height

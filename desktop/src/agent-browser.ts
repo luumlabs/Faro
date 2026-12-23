@@ -4026,11 +4026,12 @@ export class AgentBrowser {
         this.stream(key, s, 'loading')
         return
       }
-      // Sharp enough for a phone's screen (up to 2× the page) while she drives; the width of the conversation's
-      // column while she only watches.
-      const width = fast ? Math.min(img.getSize().width, Math.round(w! * 2), 1440) : Math.min(img.getSize().width, 1100)
+      // Sharp enough for a phone's screen (up to 2× the page) while she drives, and for the conversation's column while
+      // she only watches, which follows Faro's hand from close by (ui live-camera.ts). Words read better in more pixels
+      // at a lower quality than in fewer at a higher one, for the same weight.
+      const width = Math.min(img.getSize().width, fast ? Math.min(Math.round(w! * 2), 1440) : 1600)
       if (img.getSize().width > width) img = img.resize({ width, quality: fast ? 'good' : 'better' })
-      const data = img.toJPEG(fast ? 74 : 60).toString('base64')
+      const data = img.toJPEG(fast ? 74 : 50).toString('base64')
       const cursor = !pass && s.control === 'agent' && s.cursor?.documentId === this.where(wc).documentId ? s.cursor : undefined
       // Under the picture, in her apps: this is a pop-up and which site opened it; or the page asked for one Faro refused.
       const popup = pass ? undefined : s.opener ? { opener: s.opener.host } : s.popupRefused ? { refused: true } : undefined
@@ -4540,6 +4541,7 @@ export class AgentBrowser {
     this.invalidateView(s)
     if (!await this.endPointer(s) || request !== s.viewportRevision || this.sessions.get(key) !== s || (s as Session & { controlId?: string }).controlId !== controlId || s.win.isDestroyed()) return
     s.restore = undefined
+    s.viewportId = undefined
     for (const win of this.windows(s)) win.setContentSize(was[0], was[1])
   }
 

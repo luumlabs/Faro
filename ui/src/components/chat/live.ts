@@ -519,6 +519,8 @@ export interface ComputerFrame extends ComputerStatus {
   mime: string
   width: number
   height: number
+  /** How wide the window itself is, in points: its picture may have more pixels than that. */
+  points?: number
   received: number
   cursor?: LiveCursor
 }
@@ -794,7 +796,7 @@ export class NativeSession {
       }
       return
     }
-    this.publish({ ...previous, status: next, frame: { ...next, frameId: e.frameId, data: e.data, mime: computerMime(e.mime), width: e.width, height: e.height, cursor: liveCursor(e.cursor), received: this.env.now() }, error: '', privateView: false })
+    this.publish({ ...previous, status: next, frame: { ...next, frameId: e.frameId, data: e.data, mime: computerMime(e.mime), width: e.width, height: e.height, points: e.points > 0 ? e.points : undefined, cursor: liveCursor(e.cursor), received: this.env.now() }, error: '', privateView: false })
   }
 
   private clock: unknown

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { load } from './support/isolated.ts'
 import * as live from '../src/components/chat/live.ts'
+import * as camera from '../src/components/chat/live-camera.ts'
 import * as browser from '../src/api/browser-control.ts'
 import { readTarget, targetOf } from '../src/api/notices/rules.ts'
 import { targetOf as pushTarget } from '../../server/src/services/push.ts'
@@ -184,30 +185,40 @@ test('finishing while the handoff view opens cannot take control again after giv
 
 function macStage() {
   const stage = hooks()
-  const mod = load('chat/Live.tsx', { react: stage.react, '../i18n/index.ts': { t: (k: string) => k }, '../components/approval-words.ts': { visible: (x: string) => x }, '../components/chat/live.ts': live, '../api/browser-control.ts': browser }, {})
+  const mod = load('chat/Live.tsx', { react: stage.react, '../i18n/index.ts': { t: (k: string) => k }, '../components/approval-words.ts': { visible: (x: string) => x }, '../components/chat/live.ts': live, '../components/chat/live-camera.ts': camera, '../components/explore/motion.ts': { stillNow: () => false }, '../api/browser-control.ts': browser, './hooks.ts': { useLasting: (on: boolean) => on } }, {})
   return { ...stage, render: (props: any) => stage.draw(() => mod.MacStage(props)) }
 }
 
-test('only a passive inline Mac preview without a picture takes up a single line', () => {
+test('under the turn, the Mac has words to say only when no picture is coming; and tools for her hands once it is hers', () => {
   const stage = macStage()
   const status = { available: true, holder: 'agent' as const }
   const blank: live.NativeView = { status, frame: null, error: '', privateView: false, online: true, waiting: false, fresh: false, held: false, elsewhere: false, drive: false, busy: false }
-  const draw = (view: live.NativeView, preview?: boolean) => nodes(stage.render({ session: {}, view, preview }))
-  const compact = (tree: any[]) => tree.find((n) => n.props?.className?.startsWith('live-stage mac')).props['data-awaiting-frame'] === ''
+  let tells: boolean | undefined
+  const onTells = (now: boolean) => { tells = now }
+  const draw = (view: Partial<live.NativeView> = {}, turn = true) => nodes(stage.render({ session: {}, view: { ...blank, ...view }, turn, onTells }))
+  const tools = (tree: any[]) => tree.some((n) => n.props?.className === 'live-tools')
+  const words = (tree: any[]) => tree.find((n) => n.props?.className === 'live-stage-wait')?.props.children
   try {
-    const preview = draw(blank, true)
-    assert.equal(compact(preview), true)
-    assert.ok(preview.some((n) => n.props?.role === 'status' && n.props.children === 'chat.vivoAbriendo'))
-    assert.equal(compact(draw({ ...blank, waiting: true }, true)), true)
-    assert.equal(compact(draw({ ...blank, held: true }, true)), false, 'held while a first frame is coming')
-    assert.equal(compact(draw(blank)), false, 'the handoff stage keeps its size')
-    // Under a turn that already showed a picture (its box keeps a height: chat/Live.tsx LiveView), never one line.
-    assert.equal(compact(nodes(stage.render({ session: {}, view: blank, preview: true, least: 320 }))), false, 'the turn keeps its height')
-    const frame = { ...status, frameId: 'frame', data: 'SYNTHETIC', mime: 'image/png', width: 300, height: 180, received: 1 }
-    const pictured = draw({ ...blank, frame }, true)
-    assert.equal(compact(pictured), false)
-    assert.ok(pictured.some((n) => n.type === 'img'), 'the previous picture keeps its size while waiting for a fresh one')
-    assert.equal(compact(draw(blank, true)), false, 'after its first picture, the box keeps its size while the next one is on its way')
+    assert.equal(tools(draw()), false)
+    assert.equal(tells, false, 'its first picture is on its way: the window stays shut until it comes')
+    for (const [view, says] of [
+      [{ waiting: true }, 'chat.vivoTarda'],
+      [{ status: { ...status, available: false } }, 'chat.macSinVentana'],
+      [{ status: { ...status, locked: true } }, 'chat.macBloqueada'],
+      [{ privateView: true }, 'chat.vivoPrivada'],
+      [{ online: false }, 'chat.vivoSinConexion'],
+    ] as const) {
+      const tree = draw(view)
+      assert.equal(words(tree), says)
+      assert.equal(tells, true, says)
+    }
+    const frame = { ...status, frameId: 'frame', data: 'SYNTHETIC', mime: 'image/jpeg', width: 1600, height: 1000, points: 1000, received: 1 }
+    const pictured = draw({ frame, fresh: true })
+    assert.ok(pictured.some((n) => n.type === 'img'))
+    assert.equal(tells, false, 'what there is to see is the picture')
+    assert.equal(tools(pictured), false)
+    assert.equal(tools(draw({ frame, fresh: true, held: true })), true)
+    assert.equal(tools(draw({}, false)), true, 'on her own card, the keyboard is in sight before she takes it')
   } finally { stage.unmount() }
 })
 

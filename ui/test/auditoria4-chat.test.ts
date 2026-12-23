@@ -149,7 +149,7 @@ test('C043: streaming hundreds of answer frames does not reparse the saved steps
     '../components/chat/work.ts': { ...work, stepRows: (o: any) => { rows++; return work.stepRows(o) }, workSummary: (...a: any[]) => { summaries++; return (work.workSummary as any)(...a) }, lineEvents: (...a: any[]) => { events++; return (work.lineEvents as any)(...a) } },
     '../components/chat/steps.ts': { pendingHandoff: () => undefined },
     '../components/chat/live.ts': { takenSurface: () => undefined, turnLive: () => undefined },
-    '../api/live-preview.ts': { turnSurface: () => undefined },
+    '../api/live-preview.ts': { turnSurface: () => undefined, windowShown: () => false },
     '../components/chat/action-art.ts': { actionKind: () => undefined },
     '../components/chat/turn.ts': {},
     './hooks.ts': { useNow: () => 0, useSteady: (x: unknown) => x, useLiveShown: () => undefined },

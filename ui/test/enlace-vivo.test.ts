@@ -51,7 +51,7 @@ function hooks() {
 function nodes(tree: any): any[] {
   if (!tree || typeof tree !== 'object') return []
   if (Array.isArray(tree)) return tree.flatMap(nodes)
-  return [tree, ...nodes(tree.props?.children)]
+  return [tree, ...nodes(tree.props?.children), ...nodes(tree.props?.act)]
 }
 const button = (tree: any, key: string) => nodes(tree).find((n) => n.type === 'button' && n.props.children === key)
 const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
@@ -93,10 +93,10 @@ function rig() {
   const jsx = (type: unknown, props: unknown) => ({ type, props })
   runInNewContext(code, { module, exports: module.exports, Date, require: (name: string) => (name === 'react/jsx-runtime' ? { jsx, jsxs: jsx } : dependencies[name] ?? {}), ...globals })
   const screen = module.exports
-  /** The view drawn again under `link`, in sight in the turn's box on screen, and the acts under its picture with it. */
+  /** The view drawn again under `link`, in sight in the turn's box on screen, and what can be done to it. */
   const draw = (view: 'BrowserLive' | 'MacLive', link: Link) => {
     shown.link = link
-    const tree = h.draw(() => screen[view]({ conversationId: CID, seen: true, shown: true, onPicture: () => {} }))
+    const tree = h.draw(() => screen[view]({ conversationId: CID, seen: true, shown: true, onPicture: () => {}, onTells: () => {} }))
     const acts = nodes(tree).find((n) => n.type === screen.LiveActs)
     return { tree, acts: acts ? screen.LiveActs(acts.props) : null }
   }

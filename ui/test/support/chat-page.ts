@@ -23,8 +23,9 @@ export const LINE = 44
 
 export interface Said {
   id: string; seq: number; role: 'user' | 'assistant' | 'tool'; content: string; createdAt: string
-  /** Something Faro showed her (a deck, a board): what a tool's own row carries. */
-  toolName?: string; visual?: unknown
+  /** What Faro did: its call of a tool, and the row with what came of it; and something it showed her (a deck, a board). */
+  toolCalls?: { id: string; name: string; arguments: string }[]
+  toolCallId?: string; toolName?: string; visual?: unknown
   /** Hers, waiting for Faro to finish what it is doing. */
   queued?: boolean
   /** Where it came from, if not her Mac or Faro; and what the mark of a question carries: the question, and her answer. */
@@ -139,6 +140,7 @@ function asInABrowser(el: FakeElement) {
       },
     },
     offsetHeight: { configurable: true, get: () => (el.matches('.thread-in') ? laid(el.closest('.thread')!).all : 0) },
+    offsetTop: { configurable: true, get: () => (el.matches('.thread .row') ? (laid(el.closest('.thread')!).at.get(el) ?? 0) : 0) },
     clientHeight: { configurable: true, get: () => (el.matches('.thread') ? VIEW - begins(el) : 0) },
     scrollHeight: { configurable: true, get: () => (el.matches('.thread') ? Math.max(VIEW - begins(el), laid(el).all + (parseFloat(el.querySelector('.thread-tail')?.style.height ?? '0') || 0)) : 0) },
   })
@@ -148,7 +150,7 @@ function asInABrowser(el: FakeElement) {
 ;(FakeElement.prototype as any).scrollIntoView = () => {}
 /** What moved by itself, and from where. */
 const glides: string[] = []
-;(FakeElement.prototype as any).animate = (frames: { translate: string[] }) => void glides.push(frames.translate[0]!)
+;(FakeElement.prototype as any).animate = (frames: { translate?: string[] }) => void (frames.translate && glides.push(frames.translate[0]!))
 // The birds over the chat are not drawn: nothing here has a sky.
 ;(FakeElement.prototype as any).getClientRects = () => []
 FakeElement.prototype.getBoundingClientRect = function (this: FakeElement) {
@@ -157,11 +159,12 @@ FakeElement.prototype.getBoundingClientRect = function (this: FakeElement) {
   if (!thread) return box(this.box.top, this.box.height)
   const top = begins(thread)
   if (thread === this) return box(top, VIEW - top)
+  if (this.matches('.thread-in')) return box(top - thread.scrollTop, laid(thread).all)
   const row = this.closest('.row')
   return row ? box(top + laid(thread).at.get(row)! - thread.scrollTop, heightOf(row)) : box(top - thread.scrollTop, 0)
 }
 
-/** What is watched for coming near (chat/Edge.tsx): the test says when she does. */
+/** What is watched for coming near (chat/Edge.tsx) or into view (chat/Live.tsx): the test says when it does. */
 const watched = new Map<FakeElement, () => void>()
 Object.assign(globalThis, {
   IntersectionObserver: class {
@@ -307,6 +310,7 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
       return at ? { agentId: AGENT.id, conversationId: at.id, messageId: at.said.find((m) => `r${m.seq}` === id)!.id } : gone()
     }
     if (kind === 'matters') return matters
+    if (kind === 'computer') return { available: true, holder: 'agent' }
     if (kind === 'notifications') return { unseen: [], approvals: [], badge: 0 }
     if (kind === 'asks') return id ? questions.get(id) ?? gone() : [...questions.values()].filter((a) => a.status === 'open')
     return id === 'create-requests' ? [] : null
@@ -319,6 +323,7 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
   }
   const get = ask('GET')
   const client = {
+    get status() { return up ? 'online' : 'connecting' },
     get: (path: string) => get(path), post: ask('POST'), put: ask('PUT'), patch: ask('PATCH'), del: ask('DELETE'), signed: (method: string, path: string, body: unknown) => ask(method, true)(path, body),
     on: (f: (e: unknown) => void) => (hears.add(f), () => hears.delete(f)),
     onStatus: (f: (s: string) => void) => (links.add(f), f('online'), () => links.delete(f)),
@@ -413,6 +418,11 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
       watched.get(el)?.()
       await settle(40)
       return true
+    },
+    /** Something of the thread is in view. */
+    sees: async (el: FakeElement) => {
+      watched.get(el)?.()
+      await settle(20)
     },
     /** From her list: by its name, or found by what was said in it. */
     choose: async (name: string) => {
