@@ -504,12 +504,11 @@ test('bajos: delivery receipts are dated and the old ones go at the next start; 
   const once = queued()
   assert.equal(e.app.runtime.resume(e.c.id, 'resultado', 'agent:X', false, false, undefined, 'agent-result:tsk_1:msg_1'), true)
   assert.equal(queued(), once)
-  // One written before receipts were dated, and one from last month.
-  e.app.db.setSetting(`resume.receipt:${e.c.id}:legacy`, true)
+  // One from last month.
   e.app.db.setSetting(`resume.receipt:${e.c.id}:old`, new Date(Date.now() - 30 * 86_400_000).toISOString())
   assert.equal(e.app.runtime.pruneReceipts(), 1)
-  assert.deepEqual(receipts().map((r) => r.key.split(':').at(-1)).sort(), ['legacy', 'msg_1'])
-  assert.equal(e.app.runtime.pruneReceipts(Date.now() + 8 * 86_400_000), 2, 'the undated one counts from the first prune')
+  assert.deepEqual(receipts().map((r) => r.key.split(':').at(-1)), ['msg_1'])
+  assert.equal(e.app.runtime.pruneReceipts(Date.now() + 8 * 86_400_000), 1)
   assert.equal(receipts().length, 0)
   // The result's own turn ran once.
   await e.idle()

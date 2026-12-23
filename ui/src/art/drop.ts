@@ -1,9 +1,9 @@
 import { draw, O, seedOf, shake, w } from './marks-data.ts'
 
 /*
- * The drop of paint that stands for a series wherever the series is named: the legend of a chart and the rows of its
- * ficha (chat/plot/Legend.tsx, explore/Ficha.tsx). One shape, shaken once, so a series is the same drop everywhere; and,
- * for a colour that comes round again past the sixth, the pen hatch across it (the bars' hatch, in three strokes at 45°).
+ * The drop of ink that stands for a shape of a chart wherever its series is named (Sample.tsx). One shape, shaken once,
+ * so a series is the same drop everywhere; and, for a tone that comes round again, the pen's hatch across it (the
+ * bars' hatch, in three strokes at 45°).
  * Pure paths: the colour is the class of whatever draws them.
  */
 

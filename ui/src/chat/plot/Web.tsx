@@ -2,20 +2,16 @@ import { linePath } from '../../components/chat/visual/geometry.ts'
 import { layoutWeb, type WebLayout } from '../../components/chat/visual/layout.ts'
 import type { RadarChart } from '../../components/chat/visual/types.ts'
 import type { Exploring } from '../../components/explore/state.ts'
-import { paintsAll, shapeSeed, WashShape } from './Paint.tsx'
 import { tone } from './tone.ts'
 
 /**
- * Several measures of the same things: a web, its names around it. Each series a polygon washed in its tone (painted,
- * sea first: tones.ts), thin enough for the washes to keep their own hues where they overlap, inside an outline in its
- * own water edge (its tone with a little ink: never the near-ink of an area's, or three series are three browns), and its
- * name written at its outermost vertex, so the colours are not the only key. `seed`: the chart's own tremor; `fresh`:
- * it has just arrived; `room`: seen large, the window's height it may take.
+ * Several measures of the same things: a web, its names around it. Each series is a line, ink first and each with its
+ * own stroke (tones.ts), over a breath of its tone, so where two overlap both are still read. `focus`: the series in
+ * front (the rest step back); `fresh`: it has just arrived; `room`: the height it is given, where its place has one.
  */
-export function WebPlot({ c, W, label, seed = 0, fresh, room }: { c: RadarChart; W: number; label: string; seed?: number; fresh?: boolean; room?: number }) {
-  const { W: Wd, H, axes, series, tones, cx, cy, R, at, reach, labels, words } = layoutWeb(c, W, room)
+export function WebPlot({ c, W, label, focus, fresh, room }: { c: RadarChart; W: number; label: string; focus?: number; fresh?: boolean; room?: number }) {
+  const { W: Wd, H, axes, series, tones, cx, cy, at, reach, labels } = layoutWeb(c, W, room)
   const ring = (k: number) => `${linePath(axes.map((_, i) => at(i, k)), 'straight')}Z`
-  const paint = paintsAll(series.map(() => ({ w: R, perimeter: 2 * Math.PI * R })))
   return (
     <svg className="plot" width={Wd} height={H} viewBox={`0 0 ${Wd} ${H}`} role="img" aria-label={label} data-fresh={fresh ? '' : undefined}>
       {[0.25, 0.5, 0.75, 1].map((k) => (
@@ -33,25 +29,19 @@ export function WebPlot({ c, W, label, seed = 0, fresh, room }: { c: RadarChart;
         const pts = axes.map((_, i) => at(i, reach(x.values[i])))
         const d = `${linePath(pts, 'straight')}Z`
         return (
-          <g key={j} className={fresh ? 'pp-part' : undefined}>
-            {paint ? <WashShape d={d} seed={shapeSeed(seed, j)} n={tones[j]!} paint className={series.length > 2 ? 'pp-web many' : 'pp-web'} /> : <path d={d} className={`area ${tone(tones[j]!)}`} />}
-            <path d={d} className={`line rim ${tone(tones[j]!)}`} pathLength={fresh ? 100 : undefined} />
+          <g key={j} className={`${focus !== undefined && focus !== j ? 'dim' : ''}${fresh ? ' pp-part' : ''}`.trim() || undefined}>
+            <path d={d} className={`pp-web ${tone(tones[j]!)}`} />
+            <path d={d} className={`line ${tone(tones[j]!)}`} />
           </g>
         )
       })}
-      {/* Each series named where it reaches furthest: over the paper's edge, so a wash or a line behind never crosses it. */}
-      {words.map((w) => (
-        <text key={w.j} x={w.x} y={w.y} textAnchor={w.anchor} className={`value pp-web-name${fresh ? ' pp-late' : ''}`}>
-          {w.text}
-        </text>
-      ))}
     </svg>
   )
 }
 
 /**
  * The spoke under the light (or the one picked), in ink from the middle to the outer ring, and each series' point on
- * it with its paper edge (diseno-visuales.md §1.6); the light itself comes from the middle (explore/Light.tsx).
+ * it with its paper edge; the light itself comes from the middle (explore/Light.tsx).
  */
 export function WebSpoke({ L, seen }: { L: WebLayout; seen: Exploring }) {
   const spot = seen.lit?.spot ?? seen.picked.at(-1)

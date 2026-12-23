@@ -5,6 +5,7 @@ import { fromBrowser, neverArrived, ownWords, timedOut } from '../src/api/failed
 import { sentence } from '../src/ajustes/logic.ts'
 import es from '../src/i18n/es/index.ts'
 import en from '../src/i18n/en/index.ts'
+import { exchange, openChat } from './support/chat-page.ts'
 
 // An ApiError is an Error with a status; client.ts itself needs the browser to load.
 class ApiError extends Error {
@@ -31,6 +32,8 @@ test('what the browser throws is not shown; what is written for her is', () => {
   // The server's sentence, and the app's own errors, stay.
   assert.equal(ownWords(new ApiError('Esa sesión ya no existe.', 404), 'chat.noPudeBorrarla'), 'Esa sesión ya no existe.')
   assert.equal(ownWords(new Error('Responde con los botones.'), 'chat.noPudeResponder'), 'Responde con los botones.')
+  // Those of the Mac app's own process, without what Electron writes before them.
+  assert.equal(ownWords(new Error("Error invoking remote method 'x': Error: No hay llavero."), 'chat.noPudeResponder'), 'No hay llavero.')
   assert.ok(fromBrowser(new TypeError('x')) && !fromBrowser(new ApiError('x', 500)) && !fromBrowser(new Error('x')))
 })
 
@@ -72,11 +75,34 @@ test('Ajustes does not show the browser\'s words either', () => {
 
 const src = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8')
 
+test('a message that could not be taken out of the queue is still there, and says so until it is', async (t) => {
+  let reached = false
+  const said = exchange('a', 3)
+  Object.assign(said[2]!, { content: 'Y mira también el tiempo', queued: true })
+  const chat = await openChat(t, [{ id: 'cnv_faro', title: 'Faro', main: true, said }], {
+    answer: (method) => {
+      if (method === 'DELETE' && !reached) throw new TypeError('Load failed')
+      return undefined
+    },
+  })
+  const row = () => chat.$$('[data-row]').find((r) => r.getAttribute('data-row') === 'a_2')!
+  const takeOut = () => chat.press(row().querySelectorAll('button').find((b) => chat.words(b) === es.chat.quitar)!)
+  const alert = () => chat.words(row().querySelector('[role="alert"]'))
+  assert.equal(alert(), '')
+  await takeOut()
+  assert.equal(alert(), es.chat.noPudeQuitarlo)
+  reached = true
+  await takeOut()
+  assert.equal(alert(), '')
+  assert.deepEqual(chat.calls.filter((c) => c.method === 'DELETE').map((c) => c.path), Array(2).fill('/api/conversations/cnv_faro/queue/a_2'))
+})
+
 test('every screen that showed an error\'s message goes through the one rule', () => {
   for (const [file, key] of [
     ['chat/Sessions.tsx', 'chat.noPudeLasSesiones'],
     ['chat/Sessions.tsx', 'chat.noPudeBorrarla'],
     ['ui/AskCard.tsx', 'chat.noPudeResponder'],
+    ['ui/PermissionCard.tsx', 'chat.noPudeResponder'],
     ['chat/Slides.tsx', 'chat.noPudeResponder'],
     ['chat/Handoff.tsx', 'chat.noPudeDevolverla'],
     ['chat/Composer.tsx', 'chat.noPudeEscribirLoQueDijiste'],

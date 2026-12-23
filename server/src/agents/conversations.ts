@@ -28,7 +28,7 @@ import { herWord } from '../../../shared/her-words.ts'
 import { stillInView } from './in-view.ts'
 import { IS_MAIN } from './sheet.ts'
 import { withoutPictures, type VisualPayload } from '../tools/visual-schema.ts'
-import { unsay } from '../memory/told.ts'
+import { ERASE } from '../services/erase.ts'
 
 type HistoryPurpose = 'work' | 'learning' | 'interlude'
 
@@ -44,10 +44,6 @@ export interface Conversation {
   tainted: boolean
   /** Nothing from this conversation is learned. */
   incognito: boolean
-  /** A thread between two agents (kind 'delegation'): its agent_threads id. */
-  threadId: string | null
-  /** Opened by agent_handoff from this conversation (the app offers to go back). */
-  handoffFrom: string | null
   /** Compact persistent progress of a multi-step task in this conversation. */
   taskProgress?: TaskProgress
   createdAt: string
@@ -55,6 +51,8 @@ export interface Conversation {
   lastMessage?: string
   /** Faro's own conversation: always there to come back to, first in her list, where what it says unprompted goes. */
   main?: true
+  /** In her list: Faro said something in it that she has not had before her on any of her devices (seen()). */
+  news?: true
   /**
    * In her list, a task's conversation that will run again: when (never a watch's command). The list draws it with a
    * clock and these words («Cada día a las 8:00»).
@@ -141,14 +139,13 @@ export function toConversation(r: any): Conversation {
     reflectedUntil: r.reflected_until,
     tainted: !!r.tainted,
     incognito: !!r.incognito,
-    threadId: r.thread_id ?? null,
-    handoffFrom: r.handoff_from ?? null,
     ...(taskProgress ? { taskProgress } : {}),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     // Shown as the chat's name while it has no title (the sessions list): an agent's words, without their Markdown.
     lastMessage: r.last_message ? plainTitle(r.last_message) : undefined,
     ...(r.main ? { main: true as const } : {}),
+    ...(r.news ? { news: true as const } : {}),
     ...(r.task_schedule ? { schedule: listedSchedule(r.task_schedule) } : {}),
   }
 }
@@ -334,8 +331,6 @@ function withoutSecret(v: unknown, value: string, mask: string): unknown {
 export const publicPage = (messages: Message[]) => messages.map((m) => (m.hidden ? publicMark(m) : publicMessage(m)))
 
 const MAIN_TITLE = 'Faro'
-/** Per agent, once its «Faro» was made or adopted: from then on a missing one comes back blank (ensureMain). */
-const MAIN_MADE = 'conversations.mainMade.'
 
 /** A message as it will be stored, with the secrets hidden from its conversation replaced by their masks. */
 function hiding<M extends { content: string; reasoning?: string; context?: string; toolCalls?: unknown; meta?: unknown }>(m: M, hid: { value: string; mask: string }[]): M {
@@ -463,19 +458,15 @@ export class ConversationService {
 
   /**
    * Faro's own conversation, made if it is not there yet: the one it opens on, first in her list, where what it says
-   * unprompted goes. A Faro that never had one goes on in its latest chat, once. Any other gets a blank one: a «Faro»
-   * she deleted comes back as a blank page and never takes over another conversation of hers. Returns its id.
+   * unprompted goes. One she deleted comes back as a blank page and never takes over another conversation of hers.
+   * Returns its id.
    */
   ensureMain(agentId: string): string {
     const existing = this.mainId(agentId)
     if (existing) return existing
     if (this.db.get<{ role: string }>('SELECT role FROM agents WHERE id = ?', agentId)?.role !== 'main') throw new Error('only the main agent has a conversation of its own')
     return this.db.tx(() => {
-      const latest = this.db.setting(`${MAIN_MADE}${agentId}`, false) ? undefined : this.db.get<{ id: string }>(
-        "SELECT id FROM conversations WHERE agent_id = ? AND kind = 'chat' AND incognito = 0 ORDER BY updated_at DESC, id LIMIT 1", agentId)
-      const own = latest?.id ?? this.create(agentId, 'chat', MAIN_TITLE).id
-      this.db.setSetting(`${MAIN_MADE}${agentId}`, true)
-      this.db.run('UPDATE conversations SET is_main = 0 WHERE agent_id = ? AND is_main = 1', agentId)
+      const own = this.create(agentId, 'chat', MAIN_TITLE).id
       this.db.run('UPDATE conversations SET is_main = 1 WHERE id = ?', own)
       return own
     })
@@ -505,6 +496,11 @@ export class ConversationService {
     if (!r.changes) return false
     bus.publish({ type: 'conversation.updated', conversation: this.get(conversationId) })
     return true
+  }
+
+  /** She has it before her on one of her devices: what has been said in it is no news on the others either. */
+  seen(conversationId: string) {
+    this.db.run('UPDATE conversations SET seen_seq = (SELECT COALESCE(MAX(seq), 0) FROM messages WHERE conversation_id = ?) WHERE id = ?', conversationId, conversationId)
   }
 
   /** Applies any secrets already redacted in `conversationId` across all text fields of `TaskProgress`. */
@@ -620,8 +616,8 @@ export class ConversationService {
 
   /**
    * Deletes a conversation and its images, screenshots and attached files in media/ (unless another conversation
-   * still shows the same one). Rows are overwritten in the file (secure_delete); backups are refreshed by whoever
-   * listens.
+   * still shows the same one). Rows are overwritten in the file (secure_delete); whoever listens takes it out of the
+   * copies too.
    */
   delete(conversationId: string) {
     this.db.setSetting('memory.continuity.revision', this.db.setting('memory.continuity.revision', 0) + 1)
@@ -629,21 +625,7 @@ export class ConversationService {
     const agentId = this.db.get<{ agent_id: string }>('SELECT agent_id FROM conversations WHERE id = ?', conversationId)?.agent_id
     const attached: Pick<StoredFile, 'id' | 'name'>[] = this.db.all<{ files: string }>('SELECT files FROM messages WHERE conversation_id = ? AND files IS NOT NULL', conversationId).flatMap((r) => parseJson<StoredFile[]>(r.files, []))
     for (const r of this.db.all(`SELECT id, tool_name FROM messages WHERE ${LONG_ANSWER}`, conversationId)) attached.push({ id: r.id, name: answerName(r.tool_name) })
-    // Standing instructions remain until she removes them; the deleted chat's quote and references do not. What they
-    // carry of her bank data was kept on each when it was said (gate/preferences.ts).
-    this.db.run("UPDATE standing_instructions SET quote = '', conversation_id = NULL, message_id = NULL WHERE conversation_id = ?", conversationId)
-    // A payment made from an incognito chat is never told afterwards (services/own-activity.ts): its row keeps that the
-    // chat was incognito once the chat is gone.
-    this.db.run('UPDATE ledger SET incognito = 1 WHERE conversation_id = ? AND EXISTS (SELECT 1 FROM conversations WHERE id = ? AND incognito = 1)', conversationId, conversationId)
-    let steps: string[] = []
-    this.db.tx(() => {
-      // What the other conversations were told of this one (memory/told.ts).
-      steps = unsay(this.db, conversationId)
-      // A private handoff can originate in a kept chat whose current turn saw incognito content. Its message
-      // belongs to the private destination too, whether it expires or she deletes that destination herself.
-      this.db.run("DELETE FROM agent_messages WHERE incognito = 1 AND type = 'handoff' AND json_valid(data) AND json_extract(data, '$.handoffConversationId') = ?", conversationId)
-      this.db.run('DELETE FROM conversations WHERE id = ?', conversationId)
-    })
+    const steps = this.db.tx(() => ERASE.conversations(this.db, conversationId))
     // What the other conversations still show, read once (not one scan of the table per picture).
     const used = images.size || attached.length ? this.mediaReferenced() : new Set<string>()
     for (const mediaId of images) if (!used.has(mediaId)) this.removeMedia(mediaId)

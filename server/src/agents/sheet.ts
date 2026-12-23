@@ -32,7 +32,8 @@ const seenText = (text: string) => `CASE WHEN role = 'assistant' AND
 
 /** A row of the list. Nothing heavy: neither its summary nor its history. */
 const ROW = `c.id, c.agent_id, c.title, c.kind, '' AS summary, c.summary_until, c.reflected_until, c.tainted, c.bank,
-  c.incognito, c.thread_id, c.handoff_from, c.task_progress, c.created_at, c.updated_at, ${IS_MAIN} AS main,
+  c.incognito, c.task_progress, c.created_at, c.updated_at, ${IS_MAIN} AS main,
+  EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.seq > c.seen_seq AND m.role = 'assistant' AND m.hidden = 0 AND m.content != '') AS news,
   CASE WHEN c.incognito = 0 AND c.kind = 'task' THEN
     (SELECT t.schedule FROM tasks t WHERE t.conversation_id = c.id AND t.agent_id = c.agent_id
        AND t.enabled = 1 AND t.next_run_at IS NOT NULL ORDER BY t.next_run_at LIMIT 1) END AS task_schedule`

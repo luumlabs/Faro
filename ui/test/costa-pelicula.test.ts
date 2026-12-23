@@ -47,6 +47,16 @@ test('the pieces are on their sheet: seven strokes from the horizon to our feet,
   assert.doesNotMatch(script, /fotogramas/)
 })
 
+test('a sheet that fills the screen prints the same pieces from plates three times as large', () => {
+  /** A lossy WebP with transparency says its canvas in its extended header. */
+  const canvas = (file: Buffer): [number, number] => {
+    assert.equal(file.toString('ascii', 8, 16), 'WEBPVP8X')
+    return [file.readUIntLE(24, 3) + 1, file.readUIntLE(27, 3) + 1]
+  }
+  assert.deepEqual(canvas(bytes('art/costa-firme-fina.webp')), [PLATE.width * 3, PLATE.height * 3])
+  assert.deepEqual(canvas(bytes('art/costa-piezas-fina.webp')), sizeOf(bytes('art/costa-piezas.webp')).map((side) => side * 3))
+})
+
 test('the light is painted on a sheet of its own: each beam a few times over, its flare, the lit glass', () => {
   const [sheetW, sheetH] = sizeOf(bytes('art/costa-luz.webp'))
   const { sea, land, flare, glass } = PLATE.light

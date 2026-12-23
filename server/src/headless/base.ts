@@ -1,10 +1,10 @@
 import { say } from '../i18n/index.ts'
 import { randomUUID } from 'node:crypto'
-import { constants, accessSync, closeSync, lstatSync, openSync, statSync, unlinkSync } from 'node:fs'
+import { constants, accessSync, lstatSync, statSync, unlinkSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { connect, Socket } from 'node:net'
 import { basename, dirname, isAbsolute, join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { holdData } from '../data-lock.ts'
 import type { App } from '../app.ts'
 import type { Auth } from '../api/auth.ts'
 import { noteTailnet } from '../services/health.ts'
@@ -57,10 +57,9 @@ export function attachLocalChat(owner: Server, api: Server, auth: Auth, baseId: 
   })
 }
 
-/** A kernel-held SQLite lock also protects a data volume shared by two containers. */
 export class HeadlessBase {
   readonly secrets: ServerCredentials
-  private lock: DatabaseSync
+  private lock: { close(): void }
   private socket: string
   private owner?: Server
   private tunnel?: Tailnet
@@ -70,17 +69,11 @@ export class HeadlessBase {
     this.data = privateDirectory(dataDir)
     this.socket = ownerSocket(this.data)
     privateDirectory(dirname(this.socket))
-    const lockPath = join(this.data, 'server-instance.sqlite')
-    const stat = lstatSync(lockPath, { throwIfNoEntry: false })
-    if (stat && (!stat.isFile() || stat.nlink !== 1)) throw new Error('Invalid server lock file.')
-    closeSync(openSync(lockPath, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW, 0o600))
-    this.lock = new DatabaseSync(lockPath)
+    this.lock = holdData(this.data)
     try {
-      this.lock.exec('BEGIN EXCLUSIVE')
       this.secrets = new ServerCredentials(this.data)
     } catch (err) {
       this.lock.close()
-      if ((err as { errcode?: number }).errcode === 5) throw new Error('A Faro Server already owns this data directory.')
       throw err
     }
   }
@@ -136,7 +129,7 @@ export class HeadlessBase {
         if (req.method === 'DELETE' && id) {
           if (!auth.devices().some(device => device.id === id)) return reply(404, { error: 'Unknown device.' })
           auth.revoke(id)
-          app.backups.refreshSoon()
+          app.backups.erased('devices', id)
           return reply(200, { revoked: id })
         }
         return reply(404, { error: 'Unknown owner command.' })

@@ -33,6 +33,7 @@ const STANDS = {
     export const api = () => ({ holdMedia: () => new Promise(() => {}), releaseMedia: () => {}, get: async () => null, post: async () => ({}), on: () => () => {} })
     export const store = { get: () => S, set: () => {}, subscribe: () => () => {} }
     export const sendMessage = async () => true
+    export const dropLocal = () => {}
     export const bump = () => {}
     export const toast = () => {}
   `,
@@ -40,6 +41,7 @@ const STANDS = {
     export class LooksSecret extends Error {}
     export const answerAsk = async () => undefined
     export const pendingNow = () => false
+    export const loadAsks = async () => {}
     export const ask = async () => undefined
   `,
 }
@@ -239,7 +241,7 @@ test('the weather: each day said in words for a screen reader, its drawing and i
   assert.doesNotMatch(days[0]![2]!, /pn-day-short/)
   // The stretch of degrees: a painted wash on its hairline, only for a day with both numbers.
   assert.equal([...sheet.matchAll(/<svg class="pn-band"/g)].length, 3)
-  assert.match(sheet, /<path class="pn-band-body" d="M[\d. MLQCZ]+" fill="url\(#pn-b[^"]+\)"/)
+  assert.match(sheet, /<path d="M[\d. MLQCZ]+" fill="url\(#pn-b[^"]+\)"/)
 })
 
 test('in Fahrenheit the drawing writes the unit once, on the first figure, and every sentence says it whole', () => {

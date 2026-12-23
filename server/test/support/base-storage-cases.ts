@@ -8,21 +8,11 @@ import { test } from 'node:test'
 import { defaultDataDir, serverDataDir, validUnixSocket } from '../../src/host-paths.ts'
 import { ServerCredentials } from '../../src/headless/credentials.ts'
 
-test('Linux chooses its XDG database without stranding an existing standalone installation', t => {
-  const home = mkdtempSync(join(tmpdir(), 'faro-xdg-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
-  const env = { XDG_DATA_HOME: join(home, 'xdg') }
-  const legacy = join(home, 'Library', 'Application Support', 'Faro')
-  const target = join(env.XDG_DATA_HOME, 'faro')
-  assert.equal(defaultDataDir('darwin', env, home), legacy)
-  assert.equal(defaultDataDir('linux', env, home), target)
-  assert.equal(defaultDataDir('linux', { XDG_DATA_HOME: 'relative' }, home), join(home, '.local/share/faro'))
-  mkdirSync(legacy, { recursive: true })
-  writeFileSync(join(legacy, 'faro.db'), '')
-  assert.equal(defaultDataDir('linux', env, home), legacy)
-  mkdirSync(target, { recursive: true })
-  writeFileSync(join(target, 'faro.db'), '')
-  assert.equal(defaultDataDir('linux', env, home), target)
+test('Linux keeps its data under XDG and a Mac in its own library', () => {
+  const home = '/home/nadie', env = { XDG_DATA_HOME: '/mnt/xdg' }
+  assert.equal(defaultDataDir('darwin', env, home), '/home/nadie/Library/Application Support/Faro')
+  assert.equal(defaultDataDir('linux', env, home), '/mnt/xdg/faro')
+  assert.equal(defaultDataDir('linux', { XDG_DATA_HOME: 'relative' }, home), '/home/nadie/.local/share/faro')
 })
 
 test('standalone Mac bases and their owner commands cannot select the desktop database through an alias', t => {

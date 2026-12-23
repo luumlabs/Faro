@@ -1,112 +1,30 @@
 /*
- * Las gráficas, dibujadas (chat/Chart.tsx y cada dibujo en chat/plot/): tinta sobre papel.
+ * The charts, drawn (chat/Chart.tsx and each drawing in chat/plot/): ink on paper, and one light.
  *
- * Una forma de datos (barra, parte, burbuja, polígono, el área bajo una línea) es una aguada: el mar primero, luego la
- * luz, el rosa y la arena, y al final la tinta rebajada y la tinta tenue; del séptimo en adelante los colores vuelven a
- * salir, con la trama de pluma. Una línea y un punto son tinta: la tinta primero, y después los demás tonos. Quién lleva
- * qué tono lo decide components/chat/visual/tones.ts.
- * Los ejes son líneas de un pelo, los números van tabulados y nada se mueve. Los datos siguen a un toque
- * («Ver los números»).
+ * A shape of data (a bar, a part, a bubble, a band) is a body of ink, in one scale of five depths; a line is ink, and
+ * from the second on each has a tone and, where that is not enough, a dash of its own. The only warm thing in a chart is
+ * the lighthouse's light: what the chart highlights, and where a line on its own has got to. Who wears what is decided
+ * by components/chat/visual/tones.ts. The axes are hairlines, the figures are tabular and nothing moves; the numbers
+ * are one touch away.
  *
- * Va antes que visual.css y deck.css, en el orden en que se escribieron (chat/Visual.tsx).
+ * It goes before visual.css and deck.css, in the order they were written (chat/Visual.tsx). How the ink is laid on, and
+ * how a chart arrives, is plot-paint.css.
  */
 .plot-box {
   display: grid;
   gap: 10px;
   min-width: 0;
-  /* Antes de medirse no ocupa: la gráfica llega ya a su ancho. */
+  /* Before it is measured it takes no room: the chart arrives at its own width. */
   min-height: 1px;
-}
-.pl-category-mode {
-  justify-self: end;
-  min-height: 2.25em;
-  padding: .15em .35em;
-  border: 0;
-  background: transparent;
-  color: var(--ink-soft);
-  font: inherit;
-  font-size: .875em;
-  cursor: pointer;
-}
-.pl-category-mode[aria-pressed='true'] {
-  text-decoration: underline;
-  text-underline-offset: .25em;
-}
-.pl-category-chart {
-  min-width: 0;
-  font-family: var(--sans);
-}
-.pl-category-scroll {
-  max-height: min(32em, 65dvh);
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
-}
-.pl-large .pl-category-scroll {
-  max-height: none;
-  overflow: visible;
-}
-/* The rows already expose every figure. Keep the reader's fallback table for the axes. */
-.pl-plot-panel:has(> .plot-box > .pl-category-chart) + .pl-numbers.sr {
-  display: none;
-}
-.pl-category-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.pl-category-list > li {
-  padding: .55em .35em .55em 0;
-  border-top: 1px solid var(--line);
-}
-.pl-category-name {
-  display: block;
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--paper);
-  font: 500 1em/1.3 var(--serif);
-  overflow-wrap: anywhere;
-}
-.pl-category-list > [data-highlight] .pl-category-name {
-  text-decoration: underline;
-  text-underline-offset: .2em;
-}
-.pl-category-series {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5em), 1fr));
-  gap: .35em 1.1em;
-  margin: .15em 0 0;
-}
-.pl-category-reading {
-  min-width: 0;
-}
-.pl-category-reading dt,
-.pl-category-key {
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: .86em;
-  overflow-wrap: anywhere;
-}
-.pl-category-reading dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-.pl-category-reading .pl-category-ink {
-  display: block;
-  width: 100%;
-  height: .6em;
-  animation: none;
-}
-@media (pointer: coarse) {
-  .pl-category-mode { min-height: 44px; }
-}
-@supports (font: -apple-system-body) {
-  :root[data-phone] .pl-category-chart {
-    font: -apple-system-body;
-    font-family: var(--sans);
-  }
+  /* A chart's inks: one scale over whatever paper it is on, in steps that are even to the eye by day and by night. The
+     plot, its legend and the ficha read the same ones. */
+  --wash-rose: color-mix(in oklab, var(--ink) 92%, var(--paper));
+  --wash-sea: color-mix(in oklab, var(--ink) 72%, var(--paper));
+  --wash-sand: color-mix(in oklab, var(--ink) 52%, var(--paper));
+  --wash-light: color-mix(in oklab, var(--ink) 32%, var(--paper));
+  /* The fifth is ink at its thinnest, for a shape: so pale that it needs an edge to stand on the paper. */
+  --ink-thin: color-mix(in oklab, var(--ink) 15%, var(--paper));
+  --ink-rim: color-mix(in oklab, var(--ink) 38%, var(--paper));
 }
 .plot {
   display: block;
@@ -119,7 +37,7 @@
   font-variant-numeric: tabular-nums;
   fill: var(--ink-faint);
 }
-/* Una cifra sobre la gráfica lleva un filo de papel: una línea que pase por detrás no la tacha. */
+/* A figure over the drawing has an edge of paper: a line that runs behind it does not strike it out. */
 .plot text.value {
   fill: var(--ink-soft);
   paint-order: stroke;
@@ -139,7 +57,7 @@
   fill: var(--ink);
 }
 
-/* Los seis tonos: la tinta, cuatro aguadas y la tinta tenue. */
+/* The six tones, by the class their marks carry: the ink, the four of the scale and the faint ink. */
 .plot .s0 {
   --c: var(--ink);
 }
@@ -158,63 +76,53 @@
 .plot .s5 {
   --c: var(--ink-faint);
 }
+/* A plain shape of a scheme (a node, a drop), when there are too many to paint. */
 .plot .fill {
   fill: var(--c);
 }
-/* Una aguada sobre el papel necesita su borde de agua para verse como forma. */
-.plot .fill:not(.s0):not(.s5):not(.bare) {
+.plot .fill:not(.s0):not(.s5) {
   stroke: color-mix(in srgb, var(--c) 62%, var(--ink));
   stroke-width: 0.75;
 }
 .plot .fill.dot {
   fill-opacity: 0.72;
 }
-.plot .line {
+
+/*
+ * A line: two pixels of ink. The first two are told apart by their depth alone; from the third on each has its own
+ * stroke as well, the same in the drawing, in its legend and in the dots the light puts on it, so they can be read
+ * without telling greys apart.
+ */
+.plot .line,
+.pl-stroke .line {
   fill: none;
-  stroke: var(--c);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.plot .line:not(.s0) {
-  stroke: color-mix(in srgb, var(--c) 70%, var(--ink));
-}
-/* El borde de un área (y de una telaraña) es tinta con un punto de su aguada: casi tinta, pero se sabe de quién es. */
-.plot .line.brim {
-  stroke: color-mix(in srgb, var(--c) 30%, var(--ink));
-}
-.plot .fill.bare.brim {
-  fill: color-mix(in srgb, var(--c) 30%, var(--ink));
-}
-/* A series can be read in grayscale from its line and the matching sample in the legend. */
-:is(.plot .s0, .pl-stroke.s0) { --series-share: 100%; --series-dash: none; }
-:is(.plot .s1, .pl-stroke.s1) { --series-share: 76%; --series-dash: 7 4; }
-:is(.plot .s2, .pl-stroke.s2) { --series-share: 70%; --series-dash: 1 4; }
-:is(.plot .s3, .pl-stroke.s3) { --series-share: 82%; --series-dash: 8 4 1 4; }
-:is(.plot .s4, .pl-stroke.s4) { --series-share: 74%; --series-dash: 4 3; }
-:is(.plot .s5, .pl-stroke.s5) { --series-share: 87%; --series-dash: 6 3 2 3 2 3; }
-.plot .line.series-line, .plot .line.series-line.brim, .pl-stroke path {
-  fill: none;
-  stroke: color-mix(in srgb, var(--ink) var(--series-share, 100%), var(--paper));
+  stroke: var(--line-ink, var(--ink));
   stroke-width: 2;
   stroke-linecap: round;
-  stroke-dasharray: var(--series-dash, none);
+  stroke-linejoin: round;
+  stroke-dasharray: var(--line-dash, none);
 }
-.pl-stroke {
-  width: 1.75rem;
-  height: 1rem;
-  flex: none;
+:is(.plot, .pl-stroke, .pl-dots) .s1 {
+  --line-ink: var(--wash-sea);
+  --line-dash: 7 5;
 }
-.plot .area {
-  fill: var(--c);
-  fill-opacity: 0.1;
-  stroke: none;
+/* As a line the palest is a little deeper than as a shape: it has less body to be seen by. */
+:is(.plot, .pl-stroke, .pl-dots) .s2 {
+  --line-ink: color-mix(in oklab, var(--ink) 42%, var(--paper));
 }
-.plot .area:not(.s0) {
-  fill-opacity: 0.42;
+:is(.plot, .pl-stroke, .pl-dots) .s3 {
+  --line-ink: var(--wash-rose);
+  --line-dash: 0.5 5;
+}
+:is(.plot, .pl-stroke, .pl-dots) .s4 {
+  --line-ink: var(--wash-sand);
+}
+:is(.plot, .pl-stroke, .pl-dots) .s5 {
+  --line-ink: var(--ink-faint);
+  --line-dash: 9 5 0.5 5;
 }
 .plot .dim {
-  opacity: 0.38;
+  opacity: 0.32;
 }
 .plot .grid {
   stroke: var(--line);
@@ -241,7 +149,7 @@
   stroke-linecap: round;
 }
 
-/* La leyenda: palabras con su mancha delante. */
+/* The legend: the names of the series, each after the mark it is drawn with. */
 .plot-legend {
   display: flex;
   flex-wrap: wrap;
@@ -263,26 +171,8 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* Una serie que es una forma y cae en la tinta (la quinta, el total de una cascada) es tinta rebajada, como su aguada. */
-.pl-drop.pl-shape.s0 {
-  fill-opacity: var(--ink-drop, 0.3);
-  stroke: color-mix(in srgb, var(--ink) 55%, var(--paper));
-  stroke-opacity: 1;
-}
-.pl-drop.pl-shape.s5 {
-  fill-opacity: var(--faint-drop, 0.4);
-  stroke: color-mix(in srgb, var(--ink-faint) 75%, var(--paper));
-}
-/* La trama de pluma de un tono que vuelve a salir: los mismos trazos que la de las barras, dentro de la gota. */
-.pl-drop .pl-pen {
-  fill: none;
-  stroke: var(--ink);
-  stroke-opacity: 0.5;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-}
 
-/* Las partes de un todo: el anillo y, a su lado, cada parte con lo que pesa. */
+/* The parts of a whole: the ring and, beside it, each part with what it weighs. */
 .plot-ring {
   display: flex;
   flex-wrap: wrap;
@@ -303,32 +193,34 @@
 }
 
 /*
- * Las cifras que importan, en voz baja: la cifra en serif, su nombre, cómo cambió dicho con palabras (el color de un
- * texto, nunca una insignia) y, a su derecha, cómo viene: un área de mar bajo un trazo de tinta.
+ * The figures that matter, in a low voice: the figure in serif, how it has been coming beside it, its name, and how it
+ * changed told in words, in the colour of text and never as a badge.
  */
 .plot-kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9.75rem, 1fr));
-  gap: 18px 20px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.25rem), 1fr));
+  gap: 20px 24px;
 }
 .plot-kpis > div {
   display: flex;
   flex-wrap: wrap;
-  /* Las filas no se estiran: la cifra de cada una queda a la misma altura aunque el nombre de la vecina ocupe dos líneas. */
+  /* The rows do not stretch: every figure stays at the same height though its neighbour's name takes two lines. */
   align-items: flex-end;
   align-content: flex-start;
   column-gap: 14px;
-  row-gap: 2px;
+  row-gap: 3px;
 }
-/* En el papel van la cifra, el trazo y el nombre; si el trazo no cabe a su lado, baja bajo la cifra. */
+/* On the paper go the figure, its trend and its name; a trend with no room beside its figure goes under it. */
 .plot-kpis dd {
   order: 1;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-.plot-kpis .spark {
+.plot-kpis .pl-trend {
   order: 2;
-  margin-bottom: 4px;
+  width: 80px;
+  height: 25px;
+  margin-bottom: 3px;
 }
 .plot-kpis dt {
   order: 3;
@@ -346,10 +238,27 @@
 .plot-kpis .plot-delta.bad {
   color: var(--warn);
 }
-/* Una cifra sola (o el único día de una línea: plot.ts `asFigures`) tiene la página para ella: más grande. */
+/* A figure on its own (or the only day of a line: plot.ts `asFigures`) has the page to itself: larger. */
 .plot-kpis > div:only-child dd {
   font-size: 2.25rem;
   line-height: 1.1;
+}
+.plot-kpis > div:only-child .pl-trend {
+  width: 128px;
+  height: 40px;
+}
+.pl-trend {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+.pl-trend-line {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.6px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
 }
 
 :root[data-still] .plot {
@@ -366,9 +275,8 @@
 .pl-pair-key { margin-bottom: .25em; }
 .pl-pair-axis { padding: .38em 0; }
 .pl-pair-key span { display: inline-flex; align-items: baseline; gap: .4em; }
-.pl-pair-key i { width: 2px; height: .7em; background: var(--ink-soft); }
-.pl-pairs[data-kind='dumbbell'] .pl-pair-key i { width: .65em; height: .65em; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--paper); }
-.pl-pairs[data-kind='dumbbell'] .pl-pair-key span:last-child i { background: var(--ink); }
+.pl-pair-key i { width: .65em; height: .65em; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--paper); }
+.pl-pair-key span:last-child i { background: var(--ink); }
 .pl-pair-track { stroke: var(--line-strong); }
 .pl-pair-zero { stroke: var(--ink-faint); stroke-dasharray: 2 2; }
 .pl-pair-span { stroke: var(--ink-soft); stroke-width: 3; }
@@ -377,15 +285,134 @@
 .pl-pair-end { fill: var(--ink); }
 .pl-expected-key { display: inline-flex; align-items: center; gap: .45em; color: var(--ink-soft); font: var(--t-small); }
 .pl-expected-key::before { content: ''; height: .9em; border-left: 2px solid var(--ink); }
-.plot text.pl-cell-value { fill: var(--ink); stroke-width: 2.5; pointer-events: none; }
-.pl-spatial { display: grid; gap: .55em; }
-.pl-spatial-views { display: inline-flex; flex-wrap: wrap; gap: .3em; justify-self: end; }
-.pl-spatial-views button { padding: .25em .65em; font: var(--t-small); background: transparent; border: 1px solid transparent; border-radius: .5em; color: var(--ink-soft); cursor: pointer; }
-.pl-spatial-views button[aria-pressed='true'] { border-color: var(--line-strong); color: var(--ink); }
-.pl-spatial-axes { display: flex; flex-wrap: wrap; gap: .5em 1.4em; margin: 0; font: var(--t-small); }
-.pl-spatial-axes dt { color: var(--ink-soft); overflow-wrap: anywhere; }
-.pl-spatial-axes dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.pl-spatial-bar { stroke: var(--c); stroke-width: 7; stroke-linecap: butt; }
-@media (pointer: coarse) { .pl-spatial-views button { min-height: 44px; } }
-
-.pl-spatial-grid { fill: none; stroke: var(--line-strong); stroke-width: .75; }
+/* Three measures, in a box of hairlines that turns (chat/plot/Spatial.tsx). */
+.pl-box {
+  display: grid;
+}
+/* Its series at the left, as in any chart, and at the right from where it is looked at. */
+.pl-box-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 20px;
+}
+.plot.pb {
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.plot.pb:active {
+  cursor: grabbing;
+}
+.pb-net {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.pb-axes {
+  fill: none;
+  stroke: var(--ink);
+  stroke-opacity: 0.62;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.plot text.pb-axis,
+.pl-box-names i {
+  font: italic 400 13px/1 var(--serif);
+}
+.plot text.pb-axis {
+  fill: var(--ink);
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 3px;
+}
+/* What stands on the floor: the hairline that holds a point up, and what a line or a point leaves under it. */
+.pb-feet line {
+  stroke: var(--ink);
+  stroke-opacity: 0.22;
+}
+.pb-feet ellipse {
+  fill: var(--ink);
+  fill-opacity: 0.2;
+}
+.plot .pb-shadow {
+  fill: none;
+  stroke: var(--ink);
+  stroke-opacity: 0.16;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.pb-side {
+  fill: var(--c);
+}
+.pb-front {
+  fill: color-mix(in oklab, var(--c) 80%, var(--paper));
+}
+.pb-lid {
+  fill: color-mix(in oklab, var(--c) 46%, var(--paper));
+}
+.pb-lit circle {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.2;
+}
+.pl-box-looks {
+  display: flex;
+  gap: 2px;
+  margin: 0 -8px 0 auto;
+}
+.pl-box-looks button {
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--ink-faint);
+  font: 400 12px/16px var(--sans);
+  cursor: pointer;
+  transition: color var(--tap) var(--ease);
+}
+.pl-box-looks button:hover,
+.pl-box-looks button[aria-pressed='true'] {
+  color: var(--ink);
+}
+.pl-box-looks button[aria-pressed='true'] {
+  font-weight: 500;
+}
+.pl-box-looks button:focus-visible {
+  outline: 2px solid var(--lamp);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+/* The three measures by their names, each with its ends, or the value of the point that is pointed at. */
+.pl-box-names {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 20px;
+  margin: 6px 0 0;
+  font: 400 12px/1.4 var(--sans);
+}
+.pl-box-names dt {
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.pl-box-names i {
+  margin-right: 3px;
+  color: var(--ink);
+}
+.pl-box-names dd {
+  margin: 0;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.pl-box-names dd[data-lit] {
+  color: var(--ink);
+  font-weight: 500;
+}
+@media (pointer: coarse) {
+  .pl-box-looks button {
+    min-height: 44px;
+  }
+}

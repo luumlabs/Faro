@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts'
+import { ERASE } from './erase.ts'
 import type { SecretStore } from '../secrets.ts'
 import { bus } from '../bus.ts'
 import { id, now, parseJson, UserError , log } from '../util.ts'
@@ -148,8 +149,8 @@ export class Vault {
 
   private db: Db
   private secrets: SecretStore
-  /** An item was removed on purpose: the copies of faro.db that still hold its label, sites and grants are replaced (app.ts). */
-  afterDelete?: () => void
+  /** An item was removed on purpose: its label, sites and grants leave the copies of faro.db too (app.ts). */
+  afterDelete?: (id: string) => void
 
   constructor(db: Db, secrets: SecretStore) {
     this.db = db
@@ -461,25 +462,21 @@ export class Vault {
   async remove(itemId: string) {
     this.get(itemId)
     await this.secrets.delete(`vault:${itemId}`)
-    this.db.run('DELETE FROM vault_use WHERE item_id = ?', itemId)
-    this.db.run('DELETE FROM vault_items WHERE id = ?', itemId)
+    ERASE.vault_items(this.db, itemId)
     this.changed()
-    this.afterDelete?.()
+    this.afterDelete?.(itemId)
   }
 
   /**
    * Deletes entries for good inside the caller's transaction (the card she answered: services/vault-edit-proposals.ts):
    * their rows, grants and uses at once, so nothing can use them from that moment; their secrets (a password, a card, a
    * Proton Pass reference) right after, with purge(). The ids wait in `vault.purge` until their secret is gone, so a
-   * store that failed is tried again at the next start. The caller calls afterDelete once its transaction is over.
+   * store that failed is tried again at the next start. The caller calls afterDelete for each once its transaction is over.
    */
   forget(itemIds: string[]) {
     for (const itemId of itemIds) this.get(itemId)
     this.db.setSetting(PURGE, [...new Set([...this.db.setting<string[]>(PURGE, []), ...itemIds])])
-    for (const itemId of itemIds) {
-      this.db.run('DELETE FROM vault_use WHERE item_id = ?', itemId)
-      this.db.run('DELETE FROM vault_items WHERE id = ?', itemId)
-    }
+    for (const itemId of itemIds) ERASE.vault_items(this.db, itemId)
     this.changed()
   }
 

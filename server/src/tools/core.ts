@@ -9,6 +9,7 @@ import { ownActivity } from '../services/own-activity.ts'
 import { isQuiet, rhythm } from '../services/rhythm.ts'
 import { MATERIAL_CHANGE, scheduleReceipt } from '../services/routine-receipt.ts'
 import { reminderStandIn, willNotify } from '../services/notices.ts'
+import { source } from '../services/sources.ts'
 import { deliverCheckAlert, followUpClash } from '../services/vigia.ts'
 import { askPerson, askResolve, herTurn, originOf, planCheckTool } from './proactive.ts'
 import { language, say } from '../i18n/index.ts'
@@ -304,7 +305,10 @@ function taskState(app: ToolContext['app'], t: Task, open = true): string {
   }
   const last = t.lastRunAt ? `${t.watch?.once?.completed ? 'aviso entregado' : t.lastOutcome && t.lastOutcome !== 'completed' ? outcomeWords[t.lastOutcome] : t.schedule.type === 'once' ? 'hecha' : 'última vez'} el ${moment(t.lastRunAt)}${open ? `: ${oneLine(t.lastResult, 300) || 'sin resultado'}` : ''}` : ''
   // A watch has no «next time»: what it looks with, and why it cannot look if it cannot.
-  if (t.schedule.type === 'watch') return [last, open ? `mira con: ${oneLine(t.schedule.command, 300)}` : '', open && t.watch?.failures ? `no consigue mirar (${t.watch.error ?? 'falló'})` : ''].filter(Boolean).join(' — ')
+  if (t.schedule.type === 'watch') {
+    const blind = open ? source(app.db, `watch:${t.id}`)?.blind : undefined
+    return [last, open ? `mira con: ${oneLine(t.schedule.command, 300)}` : '', blind ? `no consigue mirar desde el ${moment(blind.since)} (${blind.why})` : ''].filter(Boolean).join(' — ')
+  }
   const next = t.nextRunAt && t.enabled ? `próxima: ${moment(t.nextRunAt)}` : ''
   return [last, next].filter(Boolean).join(' — ') || (t.enabled ? 'sin fecha' : 'inactiva')
 }

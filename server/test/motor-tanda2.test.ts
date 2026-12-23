@@ -242,7 +242,7 @@ test('a pass its step ceiling cut after it told her and planned a check, as its 
   const vigia = await started!.run
   assert.deepEqual([vigia.status, vigia.cut], ['acted', true])
   assert.equal(app.db.setting('vigia.lastRunAt', ''), last)
-  assert.equal(app.db.setting('vigia.retryAt', ''), new Date(now.getTime() + R.vigiaConfig(app.db).everyHours * 3_600_000).toISOString())
+  assert.equal(R.reviewSchedule(app.db, now).due, now.getTime() + R.vigiaConfig(app.db).everyHours * 3_600_000)
 
   // Only planning the next look, the warning's other way out, is also what it was asked to do.
   app.db.run('DELETE FROM messages WHERE conversation_id = ?', conv.id)
@@ -282,7 +282,7 @@ test('a vigía pass its step ceiling cut after a notice about something else lea
   assert.ok(check.retry_at && Date.parse(check.retry_at) > Date.now(), 'tried again later')
   // The vigía's window stays where it was, and it waits its usual interval before looking again.
   assert.equal(app.db.setting('vigia.lastRunAt', ''), last)
-  assert.equal(app.db.setting('vigia.retryAt', ''), new Date(now.getTime() + R.vigiaConfig(app.db).everyHours * 3_600_000).toISOString())
+  assert.equal(R.reviewSchedule(app.db, now).due, now.getTime() + R.vigiaConfig(app.db).everyHours * 3_600_000)
   await cleanup()
 })
 

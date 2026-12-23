@@ -24,13 +24,21 @@
 !ui/src/**/*.ts
 !ui/src/**/*.tsx
 !ui/src/**/*.css
-!ui/src/styles/navigation-lens.png
+!ui/src/**/*.js
+!ui/src/**/*.png
+!ui/src/**/*.svg
+!ui/src/**/*.webp
+!ui/src/**/*.woff2
+!ui/src/styles/fonts/OFL-Inter.txt
+!ui/public/*.webp
 !shared/*.ts
 !scripts/licenses.mjs
 
 # Linux tunnel and its reviewed build inputs
 !native/tsnet/*.go
+!native/tsnet/signin/*.go
 !native/tsnet/sandbox-net/**/*.go
+native/tsnet/signin/*_test.go
 native/tsnet/sandbox-net/**/*_test.go
 native/tsnet/*_test.go
 !native/tsnet/go.mod

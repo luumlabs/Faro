@@ -2,31 +2,29 @@ import { Children, useContext, useEffect, useId, useImperativeHandle, useLayoutE
 import { ControlArt } from '../art/ControlArt.tsx'
 import type { ControlName } from '../art/controls.ts'
 import { DOTS_MAX, pageAt, pageForKey } from '../components/chat/carousel.ts'
-import { deckOwnsKey, largeScale, mountedSlides, overviewKey, presenterKey, rulerAt, shiftOf, slideLayoutKey, slideNotes, slideTitle, type KeyHop } from '../components/chat/visual/deck.ts'
+import { deckOwnsKey, mountedSlides, overviewKey, presenterKey, rulerAt, shiftOf, slideLayoutKey, slideNotes, slideTitle, type KeyHop } from '../components/chat/visual/deck.ts'
 import { fresh, stillNow } from '../components/explore/motion.ts'
 import { t } from '../i18n/index.ts'
 import '../styles/deck.css'
 import { VisualContext } from './context.ts'
 import { FollowContext } from './follow.ts'
-import { IN_DECK, PlotContext, type PlotEnv } from './plot/context.ts'
 import { Large, openFromButton } from './plot/Large.tsx'
 import { SlideMark } from './SlideArt.tsx'
 
 /*
- * A presentation in the conversation (docs/visual/diseno-visuales.md §1.11; critica.md §5, §11.3 V3): one slide at a
- * time, on a sheet of paper. A finger slides to the next one (the browser's own scrolling: its inertia, its snap, one
- * slide at a time); on the Mac, the drawn arrows of the bar or the keyboard's, wherever the focus is in the deck.
- * Under it, where she is: a button for each slide while they are few, and beyond ten the ruler (a hair with a brush
- * of ink where she is, and her number beside it). A polite voice says which slide she has come to.
+ * A presentation in the conversation: one slide at a time, on a sheet of paper. A finger slides to the next one (the
+ * browser's own scrolling: its inertia, its snap, one slide at a time); on the Mac, the drawn arrows of the bar or the
+ * keyboard's, wherever the focus is in the deck. Under it, where she is: a button for each slide while they are few,
+ * and beyond ten the ruler (a hair with a brush of ink where she is, and her number beside it). A polite voice says
+ * which slide she has come to.
  *
  * Only the slide on screen and its neighbours are mounted (deck.ts mountedSlides): forty slides are three sheets
- * drawn, the rest empty sheets of the same width. While she slides, each wash goes at 70 % of the ink. The first slide
- * of a deck that has just arrived rises; the history is already drawn.
+ * drawn, the rest empty sheets of the same width. While she slides, what is painted behind the words goes at 70 % of
+ * the ink. The first slide of a deck that has just arrived rises; the history is already drawn.
  *
- * Seen large (chat/plot/Large.tsx) it is the presenter's: each slide a 16:9 sheet whose letter grows with it (deck.css,
- * container units), its points arriving one by one the first time she comes to it, the speaker notes under it (N or
- * the folded card; never in the conversation) and the whole screen where there is one (F or the four corners). On the
- * iPhone, standing, the same 16:9 sheet across the width; turning it is a native matter, decided apart (critica §5.11).
+ * Seen large (chat/plot/Large.tsx) it is the presenter's: the same sheets, as large as the window lets them be, their
+ * points arriving one by one the first time she comes to each, the speaker notes under them (N, or their drawing in the
+ * bar; never in the conversation) and the whole screen where there is one (F, or the four corners).
  *
  * It knows nothing of what a slide holds (chat/Slides.tsx draws them): only what each says aloud and to the presenter.
  */
@@ -147,7 +145,7 @@ function Strip({ slides, label, start, large, fresh: isFresh = false, onIndex, o
     if (el && start) el.scrollLeft = start * el.clientWidth
   }, [])
 
-  // While she slides, each wash lags behind its ink (at 70 %): one frame at a time, never with reduced motion.
+  // While she slides, what is painted lags behind the words (at 70 %): one frame at a time, never with reduced motion.
   const frame = useRef(0)
   const drift = () => {
     frame.current = 0
@@ -216,21 +214,8 @@ function Strip({ slides, label, start, large, fresh: isFresh = false, onIndex, o
     else void root.current?.closest<HTMLElement>('[data-modal]')?.requestFullscreen().catch(() => undefined)
   }
 
-  // A chart on a slide seen large is drawn larger with it (its letter and its ink: diseno-visuales.md §1.7).
-  const [wide, setWide] = useState(0)
-  useLayoutEffect(() => {
-    const el = strip.current
-    if (!large || !el || typeof ResizeObserver !== 'function') return
-    const measure = () => setWide(Math.min(el.clientWidth, (el.clientHeight * 16) / 9))
-    measure()
-    const seen = new ResizeObserver(measure)
-    seen.observe(el)
-    return () => seen.disconnect()
-  }, [large])
-  const env = useMemo<PlotEnv>(() => (large ? { ...IN_DECK, scale: largeScale(wide) } : IN_DECK), [large, wide])
-
   // Any key nobody used, from anywhere in the deck but a field or something that scrolls that way by itself: from a
-  // drawn arrow of the bar too (it never moved before: diseno-visuales.md §1.11).
+  // drawn arrow of the bar too.
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
     const hops = hopsOf(e.target, e.currentTarget)
@@ -322,7 +307,7 @@ function Strip({ slides, label, start, large, fresh: isFresh = false, onIndex, o
           const on = i >= mounted.from && i <= mounted.to
           return (
             <li key={i} className="deck-page" aria-label={t('chat.diapositivaDe', { n: i + 1, total: count })} inert={i !== index} aria-hidden={i !== index || undefined} data-fresh={isFresh && i === 0 ? '' : undefined} data-arrive={large && i === arrived ? '' : undefined}>
-              {on && <PlotContext value={env}>{slide}</PlotContext>}
+              {on && slide}
             </li>
           )
         })}

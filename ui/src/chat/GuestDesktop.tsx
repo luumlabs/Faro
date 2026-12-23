@@ -134,10 +134,11 @@ function GuestDesktopPanel({ conversation, connected, close }: { conversation: s
   if (!connected) return null
   const mac = status?.platform === 'macos'
   const shared = status?.platform === 'wayland'
-  return <dialog ref={dialog} className="guest-desk" aria-labelledby="guest-heading" onCancel={close} onClose={close}>
+  // It is the dialog itself that closes, with Esc or with its button: that is what gives the focus back to what opened it.
+  return <dialog ref={dialog} className="guest-desk" aria-labelledby="guest-heading" onClose={close}>
     <header>
       <h2 id="guest-heading">{t(shared ? 'chat.sharedScreen' : 'chat.guestDesktop')}</h2>
-      <button type="button" className="btn quiet" onClick={close} aria-label={t('chat.guestClose')}><Icon name="close" size={18} /></button>
+      <button type="button" className="btn quiet" onClick={() => dialog.current?.close()} aria-label={t('chat.guestClose')}><Icon name="close" size={18} /></button>
     </header>
     <p aria-live="polite">{permissionHint ? t(permissionHint) : feedback ? t('chat.guestRecheck') : status && (online || busy) ? t(labels[status.mode]) : t('chat.guestConnecting')}</p>
     {frame && <div className="guest-caption">

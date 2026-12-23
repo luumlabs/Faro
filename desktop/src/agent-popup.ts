@@ -40,7 +40,7 @@ export interface OpeningRequest {
   fromPopup: boolean
   /** She is solving a human verification in this window: its geometry and document are held for her. */
   frozen: boolean
-  /** A collaboration's lease lets the agent go there (always true without one, or while she drives). */
+  /** False for a site the App Store's edition leaves to her own browser. */
   allowed: boolean
   /** Windows Chromium was let make for this conversation in the last minute. */
   recent: number

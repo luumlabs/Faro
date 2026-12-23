@@ -23,7 +23,7 @@ const EXTRACT = join(ROOT, 'scripts', 'i18n-extract.mjs')
 // string there is an SVG path, a brand's own name or a keyword to match) are not words for her.
 const SKIP = /\/i18n\/|\.test\.|\.d\.ts$|^ui\/src\/art\/(brands|marks|marks-data|wash-paint|controls|lamp|skies|ways|blot)\.ts$|^ui\/src\/ui\/Icon\.tsx$|^ui\/src\/components\/chat\/visual\/geometry\.ts$/
 /** Server files whose errors the model reads (tool results), not her: only their notices and titles count. */
-const MODEL_ERRORS = /^server\/src\/(tools\/|skills\/|agents\/(dispatch|boards|tasks|broker|step-guards|cards)|services\/(attention|vigia|rhythm|automations|proactivity|bridge|handoff|remote-input|sleep|activity-signal)|memory\/)/
+const MODEL_ERRORS = /^server\/src\/(tools\/|skills\/|agents\/step-guards|services\/(attention|vigia|rhythm|automations|proactivity|bridge|handoff|remote-input|sleep|activity-signal)|memory\/)/
 /** Formatting with a fixed locale (a date, a number) instead of hers. */
 const OWN_LOCALE = /\.toLocale(Date|Time)?String\(\s*'es|\.toLocale(Upper|Lower)Case\(\s*'es|localeCompare\([^)]*,\s*'es|new Intl\.\w+\(\s*'es/
 const FORMAT_HOME = /(^ui\/src\/fmt\.ts$|\/i18n\/)/

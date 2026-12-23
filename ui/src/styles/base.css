@@ -169,7 +169,6 @@ a {
 }
 @media (prefers-reduced-transparency: reduce) {
   :root .places,
-  :root .bt-ask,
   :root .notice,
   :root .composer,
   :root .aj-sheet,
@@ -211,7 +210,6 @@ a {
   }
   :root .who,
   :root .coming-toggle,
-  :root .bt-jump,
   :root .told-dismiss {
     min-height: 44px;
   }

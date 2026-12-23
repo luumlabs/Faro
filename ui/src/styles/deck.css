@@ -1,12 +1,20 @@
 /*
- * A presentation (chat/Deck.tsx; its slides, chat/Slides.tsx): one slide at a time, on paper. A finger or the arrows pass
- * from one to the next, and under it is where she is. The slide's letter is in `em`: seen large (chat/plot/Large.tsx) the
- * same slide reads larger.
+ * A presentation (chat/Deck.tsx; its slides, chat/Slides.tsx): one sheet at a time, on paper. A finger or the arrows pass
+ * from one to the next, and under it is where she is.
  *
- * A slide is a sheet of the notebook, not a template: paper, a wash that belongs to what it says, the title in serif, a
- * hairline or a brush where a box would be, and marks by hand (art/slide-art.ts) where a badge would be.
+ * Every sheet of a deck has one size, and its title in one place. Where the deck is wide enough it is a 16:9 sheet whose
+ * letter grows with it: the same composition in the conversation, seen large and on a projector. Where it is narrow it is
+ * a page of the phone's, one thing under another, at the letter of the conversation. How a slide is composed is its form
+ * (`data-form`: components/chat/visual/deck.ts), and what does not fit is written a little smaller before the sheet grows
+ * (chat/sheet.ts reads `--wide`, `--ceil` and `--floor`).
+ *
+ * It is a sheet of the notebook, not a template: the title in serif, a hairline or a brush where a template puts a box,
+ * marks by hand (art/slide-art.ts), Faro's own coast on the covers (art/SheetCoast.tsx), and one warm light, the lamp's,
+ * only where something asks for a look.
  */
 .deck {
+  /* The ground of a sheet at night, by day and by night: nearly black, and never the same as the page's. */
+  --night: color-mix(in srgb, var(--paper) 6%, #101010);
   display: grid;
   container: deck / inline-size;
   /*
@@ -21,10 +29,10 @@
 }
 .deck-strip {
   display: flex;
-  /* Cada lámina tiene su alto; la tira toma el de la que está a la vista, despacio (chat/Deck.tsx). */
+  /* The strip takes the height of the slide in view, slowly (chat/Deck.tsx). */
   align-items: flex-start;
   transition: height var(--slow) var(--ease);
-  /* Cada lámina lleva un margen propio a los lados: al deslizar se ve dónde acaba una y empieza la otra. */
+  /* Each slide has a margin of its own at its sides: sliding, she sees where one ends and the next begins. */
   margin: 0 -6px;
   padding: 0;
   list-style: none;
@@ -46,112 +54,492 @@
   scroll-snap-align: start;
   scroll-snap-stop: always;
 }
+
+/* ── The sheet ─────────────────────────────────────────────────────────────────────────────────────────────── */
+
 .slide {
-  /*
-   * The brush of wash that goes under a title or a word: one stroke by hand, painted in whatever colour asks for it
-   * (`--brush-c`). The same stroke as the Bitácora's section titles (.bt-label), so a mask is all it takes.
-   */
+  --wide: 0;
+  --ceil: 1;
+  --floor: 1;
+  --pad-x: 1.35em;
+  --pad-y: 1.5em;
+  /* On a sheet, the paper is the sheet: what is drawn on it (a halo, a dot's rim) takes its ground from here. */
+  --paper: var(--paper-raised);
+  /* One stroke of a brush, by hand: under a word that is lit or chosen, in whatever colour it is asked for. */
   --slide-stroke: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M1.5 5.6C14 3.2 38 2.4 62 2.6C78 2.7 92 3.4 98.6 4.6C99.6 5.4 98.8 6.6 97 6.9C84 7.6 70 7.4 56 8C38 8.8 18 9.2 3.4 8.6C0.8 8.2 0.2 6.6 1.5 5.6Z'/%3E%3C/svg%3E");
   position: relative;
+  isolation: isolate;
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 0.5em;
   min-width: 0;
-  min-height: 22.5em;
-  --px: 2.25em;
-  --pb: 2.1em;
-  padding: 2em var(--px) var(--pb);
+  min-height: min(125cqw, 27em);
   overflow: hidden;
   font-size: 1rem;
+  color: var(--ink);
   background: var(--paper-raised);
   border: 1px solid var(--line);
   border-radius: var(--r-l);
 }
-.slide[data-layout='title'],
-.slide[data-layout='section'],
-.slide[data-layout='quote'],
-.slide[data-layout='metric'],
-.slide[data-layout='closing'],
-.slide[data-layout='choice'],
-.slide[data-layout='callout'] {
-  justify-content: safe center;
-}
-/* The wash of a cover stays behind the words. */
-.slide > :not(.wash) {
-  position: relative;
-}
-.slide .wash {
-  inset: 0 0 30% 0;
-  /* Its mask isolates it from the paper: the blend with the sheet is made here, so that by night it shows as well. */
-  mix-blend-mode: multiply;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .slide .wash {
-    mix-blend-mode: screen;
+@container deck (min-width: 560px) {
+  .slide {
+    --wide: 1;
+    --floor: 0.76;
+    --sheet: 100cqw;
+    --pad-x: 2.25em;
+    --pad-y: 2em;
+    min-height: calc(var(--sheet) * 9 / 16);
+    font-size: calc(var(--sheet) / 39);
   }
 }
-:root[data-theme='dark'] .slide .wash {
-  mix-blend-mode: screen;
+/* A few words in small pieces may be written a little larger than the sheet's letter, when there is room. */
+@container deck (min-width: 560px) {
+  .slide:is([data-layout='cards'], [data-layout='columns'], [data-layout='versus'], [data-layout='table'], [data-layout='comparison'], [data-layout='timeline'], [data-layout='steps'], [data-layout='choice']) {
+    --ceil: 1.16;
+  }
 }
-/*
- * Two pigments that meet on wet paper go to mud: a cover's sea under its rose was a grey-mauve and under its sand a
- * khaki, right behind the title. A painter keeps them apart, and so does the sheet (deck.ts skyClass): the sea (the
- * scene's first layer) only in the lower part of its sky, the light and the rose (the second) only in the upper, and
- * bare paper between them, where the words are.
- */
-.slide > .wash.slide-apart > .wash-layer-0 {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 46%, #000 82%);
-  mask-image: linear-gradient(to bottom, transparent 46%, #000 82%);
+/* At night: a chapter, and a picture that fills the sheet. Light on dark in both themes. */
+.slide[data-night] {
+  --paper-raised: var(--night);
+  --paper-sunk: #2b2b2a;
+  --ink: #f4f3f1;
+  --ink-soft: #cbc9c5;
+  --ink-faint: #a5a39e;
+  --line: rgb(255 255 255 / 0.12);
+  --line-strong: rgb(255 255 255 / 0.24);
+  --light-blend: screen;
+  --mark-wash-light: #5e4c27;
+  --mark-beam: #ee9a6b;
+  color-scheme: dark;
 }
-.slide > .wash.slide-apart > .wash-layer-1 {
-  -webkit-mask-image: linear-gradient(to bottom, #000 34%, transparent 66%);
-  mask-image: linear-gradient(to bottom, #000 34%, transparent 66%);
-}
-/* A cover's sky reaches nearly to the foot, so that its sea has paper of its own under the byline. */
-.slide > .wash.slide-cover-wash.slide-apart {
-  inset: 0 0 6% 0;
-  -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent);
-  mask-image: linear-gradient(to bottom, #000 72%, transparent);
-}
-.slide-words {
+.slide > .slide-body {
+  position: relative;
   display: flex;
+  flex: 1 0 auto;
   flex-direction: column;
-  gap: 0.5em;
+  gap: 0;
+  min-width: 0;
+  padding: var(--pad-y) var(--pad-x);
+}
+
+/* What a slide says it is: in the same place on every sheet, and never written smaller to make room. */
+.slide-head {
   min-width: 0;
 }
 .slide-title {
   margin: 0;
-  font: 400 1.75em/1.18 var(--serif);
+  font: 400 1.9em/1.14 var(--serif);
+  letter-spacing: -0.014em;
   text-wrap: balance;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+.slide-title[data-size='m'] {
+  font-size: 1.7em;
+}
+.slide-title[data-size='l'] {
+  font-size: 1.42em;
+}
+.slide-title[data-size='xl'] {
+  font-size: 1.2em;
 }
 .slide-sub {
-  font: 400 1em/1.45 var(--sans);
+  max-width: 40em;
+  margin: 0.5em 0 0;
+  font: 400 1.05em/1.45 var(--sans);
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+/* Above a title, a word of Faro's in italics (never in capitals). */
+.slide-kicker {
+  margin: 0 0 0.45em;
+  font: italic 400 1.0625em/1.3 var(--serif);
   color: var(--ink-soft);
 }
+
+/* What it holds, at the foot of the sheet: it is what is written smaller when there is no room (chat/sheet.ts). */
+.slide-rest,
+.slide-aside {
+  min-width: 0;
+  font-size: calc(1em * var(--fit, 1));
+}
+.slide-rest {
+  margin-top: auto;
+}
+.slide-head + .slide-rest {
+  padding-top: 1.35em;
+}
+.slide-aside {
+  display: grid;
+  gap: 0.9em;
+  padding-top: 0.9em;
+}
+.slide-text,
+.slide-body-text {
+  margin: 0;
+  font: 400 1em/1.5 var(--sans);
+  text-wrap: pretty;
+}
+/* What it comes to: Faro's sentence, in serif, set apart by a short stroke. */
+.slide-take {
+  margin: 0;
+  padding-top: 1em;
+  font: 400 1.16em/1.34 var(--serif);
+  text-wrap: pretty;
+}
+.slide-take::before {
+  content: '';
+  display: block;
+  width: 2.2em;
+  height: 2px;
+  margin-bottom: 0.5em;
+  background: var(--ink);
+  opacity: 0.6;
+  mask-image: var(--brush);
+}
+/* The last line: whose it is, or where it comes from. */
 .slide-by {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 0.8em;
-  font: 400 0.8125em/1.45 var(--sans);
+  gap: 0 0.7em;
+  margin: 0;
+  padding-top: 0.9em;
+  font: 400 0.875em/1.45 var(--sans);
   color: var(--ink-faint);
+  text-wrap: pretty;
 }
-/* What stands above a title is a word of Faro's, in italics (never in capitals), and, when it asks for a look, on its wash. */
-.slide-kicker {
-  margin: 0 0 0.25em;
-  font: italic 400 1.0625em/1.3 var(--serif);
+
+/* ── How it is composed ────────────────────────────────────────────────────────────────────────────────────── */
+
+/* A picture to the edges: narrow, across the top of the sheet; wide, half of it. */
+.slide-photo {
+  flex: none;
+  height: 12.5em;
+  min-width: 0;
+}
+.slide-photo .pic {
+  height: 100%;
+  border-radius: 0;
+}
+.slide-photo .pic::after {
+  content: none;
+}
+/* Whole: the picture is the sheet, and the words go over its foot, on a shade that is as tall as they are. */
+.slide[data-form='whole'] .slide-photo {
+  position: absolute;
+  inset: 0;
+  height: auto;
+}
+.slide[data-form='whole'] > .slide-body {
+  flex: none;
+  margin-top: auto;
+  padding-top: 5.5em;
+  pointer-events: none;
+  background: linear-gradient(to top, rgb(14 14 13 / 0.86), rgb(14 14 13 / 0.62) 46%, rgb(14 14 13 / 0.26) 74%, transparent);
+}
+.slide[data-form='whole'] > .slide-body > * {
+  pointer-events: auto;
+}
+.slide[data-form='whole'] > .slide-body > :first-child {
+  padding-top: 0;
+}
+.slide[data-form='whole'] :is(.slide-sub, .slide-by, .slide-kicker) {
+  color: color-mix(in srgb, var(--ink) 84%, transparent);
+}
+
+@container deck (min-width: 560px) {
+  /* Words at one side and what they are about at the other, as tall as the sheet. */
+  .slide[data-form='beside'] > .slide-body {
+    display: grid;
+    grid-template: 'head rest' auto 'aside rest' auto 'space rest' 1fr 'take rest' auto 'by rest' auto / 37% minmax(0, 1fr);
+    column-gap: 2.4em;
+  }
+  .slide[data-form='beside'][data-side='left'] > .slide-body {
+    grid-template: 'rest head' auto 'rest aside' auto 'rest space' 1fr 'rest take' auto 'rest by' auto / minmax(0, 1fr) 37%;
+  }
+  .slide[data-form='beside'] .slide-head {
+    grid-area: head;
+  }
+  .slide[data-form='beside'] .slide-aside {
+    grid-area: aside;
+  }
+  .slide[data-form='beside'] .slide-take {
+    grid-area: take;
+  }
+  .slide[data-form='beside'] .slide-by {
+    grid-area: by;
+  }
+  .slide[data-form='beside'] .slide-rest {
+    grid-area: rest;
+    align-self: center;
+    margin-top: 0;
+    padding-top: 0;
+  }
+  .slide[data-form='half'] .slide-photo {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 44%;
+    height: auto;
+  }
+  .slide[data-form='half'] > .slide-body {
+    width: 56%;
+  }
+  .slide[data-form='half'][data-side='left'] .slide-photo {
+    inset: 0 auto 0 0;
+  }
+  .slide[data-form='half'][data-side='left'] > .slide-body {
+    margin-left: 44%;
+  }
+  /* In half of a sheet a title breaks into more lines: a long one is written smaller, sooner. */
+  .slide:is([data-form='beside'], [data-form='half']) .slide-title {
+    font-size: 1.7em;
+  }
+  .slide:is([data-form='beside'], [data-form='half']) .slide-title[data-size='m'] {
+    font-size: 1.5em;
+  }
+  .slide:is([data-form='beside'], [data-form='half']) .slide-title[data-size='l'] {
+    font-size: 1.24em;
+  }
+  .slide:is([data-form='beside'], [data-form='half']) .slide-title[data-size='xl'] {
+    font-size: 1.06em;
+  }
+
+  /*
+   * A chart, a picture or a gallery takes the room the words leave and is drawn to it (chat/sheet.ts `fill`): a box of
+   * its own whose size nothing in it can change, and inside it a chain of boxes that each take all of it.
+   */
+  .slide-rest[data-fills] {
+    container-type: size;
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 12em;
+    margin-top: 0;
+  }
+  .slide-head + .slide-rest[data-fills] {
+    margin-top: 1.1em;
+    padding-top: 0;
+  }
+  .slide[data-form='beside'] .slide-rest[data-fills] {
+    align-self: stretch;
+    margin-top: 0;
+  }
+  .slide-rest[data-fills] :is(.vis-chart, .pl-views, .pl-plot-panel, .plot-box, .album) {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 0;
+  }
+}
+
+/* Words, figures and points that go together, one under another. */
+.slide[data-layout='split'] .slide-rest:not([data-fills]) {
+  display: grid;
+  gap: 0.9em;
+}
+
+/* ── Words by themselves: a cover, a chapter, a quotation, a statement, the end ───────────────────────────────── */
+
+/*
+ * The coast behind them (art/SheetCoast.tsx), placed from its lantern. It has the sheet's ground under it, since that is
+ * what its light is blended with, and it lags behind the words while she slides (chat/Deck.tsx puts `--shift` on the
+ * page).
+ */
+.slide-sky {
+  --lantern-x: 76%;
+  --lantern-y: calc(100% - 9.2em);
+  --u: 0.037em;
+  --coast-light: var(--mark-wash-light);
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background: var(--paper-raised);
+  pointer-events: none;
+  transform: translateX(calc(var(--shift, 0) * -30%));
+}
+.slide[data-layout='section'] .slide-sky {
+  --lantern-x: 72%;
+  --lantern-y: calc(100% - 13em);
+  --u: 0.062em;
   color: var(--ink-soft);
 }
-/*
- * A word set apart: a badge, a kicker, a step's state. In italics, with the wash its tone asks for behind it, and
- * nothing else: no pill, no chip, no capitals. The word is the ink; the wash only says how to take it.
- */
+.slide[data-form='alone'] .slide-rest {
+  margin-top: 0;
+}
+.slide[data-layout='title'] .slide-title {
+  font-size: 2.5em;
+  line-height: 1.06;
+  letter-spacing: -0.022em;
+}
+.slide[data-layout='title'] .slide-title[data-size='m'] {
+  font-size: 2.1em;
+}
+.slide[data-layout='title'] .slide-title:is([data-size='l'], [data-size='xl']) {
+  font-size: 1.6em;
+}
+.slide:is([data-layout='section'], [data-layout='closing']) .slide-title {
+  font-size: 2.3em;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+.slide:is([data-layout='section'], [data-layout='closing']) .slide-title:is([data-size='m'], [data-size='l'], [data-size='xl']) {
+  font-size: 1.7em;
+}
+.slide[data-layout='callout'] .slide-title {
+  font-size: 2em;
+  line-height: 1.1;
+}
+.slide[data-layout='callout'] .slide-title:is([data-size='m'], [data-size='l'], [data-size='xl']) {
+  font-size: 1.6em;
+}
+.slide[data-layout='callout'] .slide-body-text {
+  font: 400 1.2em/1.42 var(--serif);
+}
+.slide:is([data-layout='callout'], [data-layout='closing']) .slide-rest {
+  display: grid;
+  gap: 1.1em;
+}
+/* A quotation and a statement stand in the middle of their sheet, with whose they are at its foot. */
+.slide[data-layout='quote'] .slide-rest,
+.slide[data-layout='callout'] .slide-head {
+  margin-top: auto;
+}
+.slide:is([data-layout='quote'], [data-layout='callout']) .slide-rest {
+  margin-bottom: auto;
+}
+/* A chapter's number: large and light over its title or, when it is a word («Parte II»), written like one. */
+.slide-number {
+  margin: 0 0 0.12em;
+  font: 300 4em/1 var(--serif);
+  font-variant-numeric: lining-nums;
+  letter-spacing: -0.03em;
+  color: var(--ink-faint);
+}
+.slide-number.word {
+  margin: 0 0 0.45em;
+  font: italic 400 1.0625em/1.3 var(--serif);
+  letter-spacing: 0;
+  color: var(--ink-soft);
+}
+.slide-quote {
+  margin: 0;
+  font: 400 1.7em/1.3 var(--serif);
+  letter-spacing: -0.008em;
+  text-wrap: pretty;
+}
+.slide-quote[data-size='l'] {
+  font-size: 1.35em;
+  line-height: 1.38;
+}
+.slide-quote[data-size='xl'] {
+  font-size: 1.1em;
+  line-height: 1.45;
+}
+/* Her quotation marks are drawn, not typed: the one that opens stands over the words, the one that closes ends them. */
+.slide-qmark.ex-glyph {
+  color: var(--ink);
+}
+.slide-qopen.ex-glyph {
+  display: block;
+  width: 1.7em;
+  height: 1.7em;
+  margin: 0 0 0.12em -0.3em;
+}
+.slide-qclose.ex-glyph {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-left: 0.18em;
+  vertical-align: -0.18em;
+}
+.slide-author {
+  font: 400 1.14em/1.4 var(--serif);
+  color: var(--ink);
+}
+@container deck (min-width: 560px) {
+  .slide-sky {
+    --lantern-x: 80%;
+    --lantern-y: 12.5em;
+    --u: 0.04em;
+  }
+  .slide[data-layout='section'] .slide-sky {
+    --lantern-x: 76%;
+    --lantern-y: 7.6em;
+    --u: 0.088em;
+  }
+  .slide[data-layout='closing'] .slide-sky {
+    --lantern-y: 13.2em;
+    --u: 0.036em;
+  }
+  .slide[data-layout='title'] .slide-title {
+    max-width: 8.4em;
+    font-size: 3.2em;
+    line-height: 1.03;
+  }
+  .slide[data-layout='title'] .slide-title[data-size='m'] {
+    max-width: 10.4em;
+    font-size: 2.6em;
+  }
+  .slide[data-layout='title'] .slide-title:is([data-size='l'], [data-size='xl']) {
+    max-width: 14em;
+    font-size: 1.9em;
+  }
+  .slide[data-layout='title'] .slide-sub {
+    max-width: 24em;
+  }
+  .slide:is([data-layout='section'], [data-layout='closing']) .slide-title {
+    max-width: 8.4em;
+    font-size: 2.9em;
+  }
+  .slide:is([data-layout='section'], [data-layout='closing']) .slide-title:is([data-size='m'], [data-size='l'], [data-size='xl']) {
+    max-width: 12em;
+    font-size: 2em;
+  }
+  .slide:is([data-layout='section'], [data-layout='closing']) :is(.slide-sub, .slide-rest) {
+    max-width: 23em;
+  }
+  .slide[data-layout='callout'] .slide-title {
+    max-width: 12.5em;
+    font-size: 2.6em;
+  }
+  .slide[data-layout='callout'] .slide-title:is([data-size='m'], [data-size='l'], [data-size='xl']) {
+    max-width: 16em;
+    font-size: 2em;
+  }
+  .slide[data-layout='callout'] .slide-body-text {
+    max-width: 25em;
+    font-size: 1.28em;
+  }
+  .slide-number {
+    font-size: 5.6em;
+  }
+  .slide-quote {
+    max-width: 15em;
+    font-size: 2.2em;
+    line-height: 1.24;
+  }
+  .slide-quote[data-size='l'] {
+    max-width: 20em;
+    font-size: 1.7em;
+    line-height: 1.32;
+  }
+  .slide-quote[data-size='xl'] {
+    max-width: 26em;
+    font-size: 1.32em;
+    line-height: 1.42;
+  }
+}
+
+/* ── What a slide holds ────────────────────────────────────────────────────────────────────────────────────── */
+
+/* A word set apart: a badge, a kicker, a card's state. In italics, on the lamp's light when it asks for a look. */
 .slide-tag {
   position: relative;
   display: inline-block;
   isolation: isolate;
-  padding: 0 0.12em;
 }
 .slide-tag-word {
   position: relative;
@@ -159,38 +547,42 @@
 }
 .slide-blot {
   position: absolute;
-  inset: -0.26em -0.4em;
-  width: calc(100% + 0.8em);
-  height: calc(100% + 0.52em);
+  inset: -0.26em -0.5em;
   z-index: -1;
+  width: calc(100% + 1em);
+  height: calc(100% + 0.52em);
   overflow: visible;
   pointer-events: none;
-  --c: var(--wash-sand);
 }
-.slide-blot[data-wash='sea'] {
-  --c: var(--wash-sea);
+.slide-blot path {
+  fill: var(--mark-wash-light);
+  fill-opacity: 0.8;
 }
-.slide-blot[data-wash='light'] {
-  --c: var(--wash-light);
+/* The same light as a stroke under a name: what is advised, where she is, what a card asks her to look at. */
+.slide-versus-side.highlight .slide-versus-head,
+.slide-card-title[data-lit],
+.slide-choice-opt.is-recommended .slide-choice-label,
+.slide-agenda [data-where='here'] > .slide-agenda-text {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  isolation: isolate;
 }
-.slide-blot[data-wash='rose'] {
-  --c: var(--wash-rose);
+.slide-versus-side.highlight .slide-versus-head::after,
+.slide-card-title[data-lit]::after,
+.slide-choice-opt.is-recommended .slide-choice-label::after,
+.slide-agenda [data-where='here'] > .slide-agenda-text::after {
+  content: '';
+  position: absolute;
+  left: -0.2em;
+  right: -0.45em;
+  bottom: -0.04em;
+  z-index: -1;
+  height: 0.46em;
+  background: var(--mark-wash-light);
+  mask: var(--slide-stroke) 0 0 / 100% 100% no-repeat;
 }
-/* The water with its rim, where the pigment dried, and what settled inside it: the same two layers as a chart's wash. */
-.slide-blot .b-body {
-  fill: var(--c);
-  fill-opacity: 0.55;
-  stroke: color-mix(in srgb, var(--c) 62%, var(--ink));
-  stroke-opacity: 0.42;
-  stroke-width: 0.8px;
-  vector-effect: non-scaling-stroke;
-  stroke-linejoin: round;
-}
-.slide-blot .b-pool {
-  fill: var(--c);
-  fill-opacity: 0.4;
-}
-/* A small mark by hand (art/slide-art.ts): ink with the pulse of a hand over a loose wash, sized with the slide's letter. */
+/* A small mark by hand (art/slide-art.ts): ink with the pulse of a hand over a loose wash, sized with the letter. */
 .slide-mark {
   display: inline-block;
   flex: none;
@@ -208,322 +600,128 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-/* The brush under a word or a title, in the wash it is asked for (sea unless it says); shared by every place that has one. */
-.slide [data-wash='sea'] {
-  --brush-c: var(--wash-sea);
+.slide-mark[data-mark='here'] {
+  --wash-light: var(--mark-wash-light);
 }
-.slide [data-wash='light'] {
-  --brush-c: var(--wash-light);
-}
-.slide [data-wash='rose'] {
-  --brush-c: var(--wash-rose);
-}
-.slide[data-layout='section'] .slide-title::after,
-.slide-card-title[data-wash]::after,
-.slide-heading::after,
-.slide-agenda [aria-current] > .slide-agenda-text::after,
-.slide-versus-side.highlight .slide-versus-head::after,
-.slide-choice-opt.is-recommended .slide-choice-label::after {
-  content: '';
-  position: absolute;
-  left: -0.12em;
-  right: -0.35em;
-  bottom: -0.04em;
-  height: 0.3em;
-  background: var(--brush-c, var(--wash-light));
-  opacity: 0.6;
-  pointer-events: none;
-  -webkit-mask: var(--slide-stroke) 0 0 / 100% 100% no-repeat;
-  mask: var(--slide-stroke) 0 0 / 100% 100% no-repeat;
-}
-.slide[data-layout='title'] .slide-title {
-  font-size: 2.375em;
-  line-height: 1.1;
-}
-.slide[data-layout='title'] .slide-sub {
-  font: 400 1.125em/1.45 var(--serif);
-}
-.slide[data-layout='title'] .slide-by {
-  margin-top: 1.4em;
-}
-/* A section: the number in serif, tall and quiet, and under the title the brush of light (the Bitácora's own). */
-.slide-number {
-  margin-bottom: 0.05em;
-  font: 400 3.4em/1 var(--serif);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-faint);
-}
-/* A number that is a word («Parte II», «Capítulo 3»; deck.ts chapterWord) is the chapter's name above its title: italics, whole. */
-.slide-number.word {
-  margin-bottom: 0.2em;
-  font: italic 400 1.4em/1.2 var(--serif);
-  font-variant-numeric: normal;
-  color: var(--ink-faint);
-}
-.slide[data-layout='section'] .slide-title {
-  position: relative;
-  width: fit-content;
-  max-width: 100%;
-  padding-bottom: 0.32em;
-}
-.slide[data-layout='section'] .slide-title::after {
-  left: -0.1em;
-  right: -0.35em;
-  bottom: 0;
-  opacity: 0.6;
-}
-/* Its own wash, softly, behind and to the side: the page of a chapter has a sky, like the cover. */
-.slide > .wash.slide-chapter-wash {
-  inset: 12% -30% -28% 28%;
-  opacity: 0.6;
-  -webkit-mask-image: radial-gradient(70% 78% at 58% 55%, #000 30%, transparent 82%);
-  mask-image: radial-gradient(70% 78% at 58% 55%, #000 30%, transparent 82%);
-}
-/* With its sea below its sky (deck.ts skyClass) the cloud stays inside the sheet: the sea would fall below it otherwise. */
-.slide > .wash.slide-chapter-wash.slide-apart {
-  inset: 2% -30% -4% 28%;
-  opacity: 0.8;
-}
-/* The points: each with its stroke in front, the one that marks a place. */
+
+/* Points: beside something else, each with its stroke in front. */
 .slide .vis-bullets {
-  gap: 0.55em;
-  margin-top: 0.7em;
+  display: grid;
+  gap: 0.5em;
+  margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 1.0625em;
-  line-height: 1.42;
+  font: 400 1em/1.42 var(--sans);
 }
-.slide .vis-bullets li {
+.slide .vis-bullets > li {
   position: relative;
-  padding-left: 1.25em;
+  min-width: 0;
+  padding-left: 1.2em;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
-.slide .vis-bullets li::before {
+.slide .vis-bullets > li::before {
   content: '';
   position: absolute;
   left: 0;
-  top: 0.64em;
-  width: 0.62em;
+  top: 0.66em;
+  width: 0.6em;
   height: 2px;
-  border-radius: 2px;
   background: var(--ink-soft);
-  -webkit-mask-image: var(--brush);
   mask-image: var(--brush);
 }
-.slide .vis-bullets .sub {
-  margin-left: 1.25em;
-  font-size: 0.9em;
+.slide .vis-bullets > .sub {
+  margin-left: 1.2em;
+  font-size: 0.92em;
+  color: var(--ink-soft);
 }
-.slide .vis-bullets .sub::before {
+.slide .vis-bullets > .sub::before {
   width: 0.4em;
   background: var(--ink-faint);
 }
-.slide .vis-bullets strong {
+.slide strong {
   font-weight: 600;
 }
-.slide .vis-columns {
-  gap: 1em 2.4em;
-  margin-top: 0.9em;
+/* When the points are the slide, they are lines of the notebook: a hair between them and no mark, the fewer the larger. */
+.slide:is([data-layout='bullets'], [data-layout='image']) .slide-rest > .vis-bullets {
+  gap: 0;
 }
-.slide .vis-columns > div + div {
-  padding-left: 2.4em;
-  border-left: 1px solid var(--line);
+.slide:is([data-layout='bullets'], [data-layout='image']) .slide-rest > .vis-bullets > li {
+  padding: 0.5em 0;
+  border-top: 1px solid var(--line);
 }
-.slide .vis-columns .vis-bullets {
-  margin-top: 0.3em;
+.slide:is([data-layout='bullets'], [data-layout='image']) .slide-rest > .vis-bullets > li::before {
+  content: none;
 }
-/* A column's heading: Faro's serif with a brush of sea under it, as a section of the Bitácora has. */
-.slide-heading {
-  position: relative;
-  width: fit-content;
-  max-width: 100%;
-  margin: 0 0 0.35em;
-  padding-bottom: 0.3em;
-  font: 600 1.0625em/1.3 var(--serif);
-  color: var(--ink);
+.slide:is([data-layout='bullets'], [data-layout='image']) .slide-rest > .vis-bullets > li:last-child {
+  padding-bottom: 0;
 }
-.slide-heading::after {
-  --brush-c: var(--wash-sea);
-  opacity: 0.75;
-}
-.slide .vis-chart {
-  margin-top: 0.6em;
-}
-.slide .vis-take {
-  padding-top: 0.5em;
-  font: 400 1.125em/1.45 var(--serif);
-}
-/* The closing's contact line: a word of Faro's, in italics. */
-.slide-contact {
-  margin-top: 0.4em;
-  font: italic 400 1.0625em/1.4 var(--serif);
-  color: var(--ink-soft);
-}
-/*
- * A picture is a print: laid on the sheet with its margin of paper round it, a hair of line and a long soft shadow, as
- * an article's card mounts its photo (articulos.css). Its corners follow the mount's (the radius less its margin).
- */
-.slide-photo {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  padding: 0.42em;
-  background: var(--paper);
-  border-radius: var(--r-m);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 18px 34px -28px rgb(var(--shade) / 0.5);
-}
-.slide-photo .pic {
-  position: relative;
-  flex: 1;
-  width: auto;
-  height: auto;
-  min-width: 0;
-  border-radius: calc(var(--r-m) - 0.42em);
-}
-.slide-photo .pic img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.slide[data-layout='image'] .slide-photo {
-  flex: 1 1 13em;
-  /* On a tall sheet (a phone seen large) the print does not stretch to fill it: it stays a print, its caption under it. */
-  max-height: 26em;
-  margin-top: 0.4em;
-}
-.slide[data-layout='image'] .slide-by {
-  justify-content: center;
-  font-style: normal;
-}
-/*
- * A picture shown whole (`fit: contain`) is a print of its own shape, not a picture letterboxed in a full-width print with
- * a flat band above and below it (or at its sides): the print takes the picture's ratio (`--shape`, once it is loaded)
- * and no more height than `--tall` (about three fifths of a sheet seen large), and stands in the middle. The margin of
- * paper is the only frame.
- */
-.slide[data-layout='image'][data-fit='contain'] .slide-photo {
-  --tall: 17em;
-  flex: none;
-  align-self: center;
-  width: min(100%, calc(var(--tall) * var(--shape, 1.5)));
-  aspect-ratio: var(--shape, 3 / 2);
-  max-height: none;
-}
-.slide[data-layout='image'][data-fit='contain'] .slide-photo .pic {
-  background: none;
-}
-/* The print has the picture's own shape, so nothing is cut (the paper margin takes a hair of it). */
-.slide[data-fit='contain'] .slide-photo .pic img {
-  object-fit: cover;
-}
-.deck-large .slide[data-layout='image'][data-fit='contain'] {
-  --tall: 13.5em;
-}
-/* With a picture: the words on one side and the print on the other. */
-.slide.pictured {
-  flex-direction: row;
-  align-items: stretch;
-  gap: 2em;
-}
-.slide.pictured .slide-words {
-  flex: 1 1 0;
-  justify-content: center;
-}
-.slide.pictured .slide-photo {
-  flex: 0 0 44%;
-}
-
-/* A quote: large, in Faro's serif, between her own quotation marks, drawn by hand. */
-.slide-quote {
-  position: relative;
+.slide:is([data-layout='bullets'], [data-layout='image']) .slide-rest > .vis-bullets > .sub {
   margin: 0;
-  font: 400 1.6em/1.3 var(--serif);
-  text-wrap: balance;
+  padding: 0 0 0.5em 1.2em;
+  border-top: 0;
+  font-size: 0.84em;
 }
-.slide-quote[data-size='l'] {
-  font-size: 1.2em;
-  line-height: 1.38;
+.slide:is([data-layout='bullets'], [data-layout='image']) .slide-rest > .vis-bullets > li:not(.sub):has(+ .sub) {
+  padding-bottom: 0.2em;
 }
-.slide-quote[data-size='xl'] {
-  font-size: 1.04em;
-  line-height: 1.42;
+.slide .vis-bullets[data-size='l'] {
+  font: 400 1.2em/1.34 var(--serif);
 }
-.slide-qmark.ex-glyph {
-  color: var(--ink);
+.slide .vis-bullets[data-size='m'] {
+  font-size: 1.06em;
 }
-.slide-qopen.ex-glyph {
-  display: block;
-  width: 1.8em;
-  height: 1.8em;
-  margin: 0 0 0.1em -0.35em;
+
+/* Two columns of words, each under its name, with a hair over each. */
+.slide-columns {
+  display: grid;
+  gap: 1.2em 2.4em;
 }
-.slide-qclose.ex-glyph {
-  display: inline-block;
-  width: 0.95em;
-  height: 0.95em;
-  margin-left: 0.18em;
-  vertical-align: -0.2em;
+.slide-column {
+  display: grid;
+  align-content: start;
+  gap: 0.6em;
+  min-width: 0;
+  padding-top: 0.75em;
+  border-top: 1px solid var(--line-strong);
 }
-.slide-author {
-  align-items: center;
-  gap: 0 0.65em;
-  margin-top: 0.9em;
-  font-size: 0.9375em;
-  color: var(--ink-soft);
+.slide-column > p {
+  margin: 0;
+  line-height: 1.5;
+  text-wrap: pretty;
 }
-/* The author is signed with a dash of brush before it. */
-.slide-author > span:first-child::before {
-  content: '';
-  display: inline-block;
-  width: 1.7em;
-  height: 2px;
-  margin-right: 0.6em;
-  vertical-align: middle;
-  border-radius: 2px;
-  background: var(--ink-soft);
-  -webkit-mask-image: var(--brush);
-  mask-image: var(--brush);
-}
-.slide-role {
-  font: italic 400 1.0625em/1.4 var(--serif);
-  color: var(--ink-faint);
+.slide-heading {
+  font: 400 1.24em/1.25 var(--serif);
 }
 
 /*
- * Figures: large numbers in serif with their label under them and, after the label, their change and their painted
- * trend. No boxes. Side by side on a wide sheet, with air between; one under another on a narrow one, with a hairline.
- * Every figure of a line has the same rows (value, label, change, trend: a subgrid of the list), so a change that one has
- * and another does not is room under the label and never a label pushed down; the labels stand level under their
- * numbers and the trends begin at the same height. Four are two by two: three and one left a figure alone.
+ * Figures: the number in serif, its name under it, how it changed and its small painted line. Narrow, one under another
+ * with a hair between them and the line at the side; wide, side by side, as large and as many to a row as the longest of
+ * them lets them be (deck.ts `figureSize`), on the same lines (a subgrid): a figure without a change leaves its room, and
+ * nothing is pushed out of place.
  */
 .slide-figures {
-  /* The air above each figure (it begins every line) and the lead of the whole from what is above it. */
-  --air: 1.4em;
-  --lead: 0.9em;
+  --apart: 1.3em;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(8.5em, 1fr));
-  gap: 0 2.6em;
-  margin: calc(var(--lead) - var(--air)) 0 0;
-  padding: 0;
-}
-.slide-figures[data-n='1'] {
   grid-template-columns: minmax(0, 1fr);
-}
-.slide-figures[data-n='4'] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 2.2em;
+  margin: 0;
 }
 .slide-figure {
   display: grid;
-  grid-row: span 4;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: subgrid;
-  justify-items: start;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 1em;
+  align-content: start;
   min-width: 0;
-  margin: 0;
-  padding-top: var(--air);
+  padding: 0.75em 0;
+  border-top: 1px solid var(--line);
+}
+.slide-figure:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.slide-figure:last-child {
+  padding-bottom: 0;
 }
 .slide-figure dd {
   margin: 0;
@@ -531,27 +729,30 @@
 .slide-figure-v {
   grid-row: 1;
   grid-column: 1;
-  font: 400 2.75em/1.05 var(--serif);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  align-self: end;
+  font: 400 min(var(--figure), 2.7em)/1.04 var(--serif);
+  font-variant-numeric: lining-nums proportional-nums;
+  letter-spacing: -0.022em;
+  white-space: nowrap;
 }
 .slide-figure dt {
   grid-row: 2;
   grid-column: 1;
   margin-top: 0.3em;
-  font: 400 0.875em/1.35 var(--sans);
+  font: 400 1em/1.35 var(--sans);
   color: var(--ink-soft);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
-/* Its change: a small word in italics under the label, in the good or the bad of it (as text only, never a colour of its own). */
 .slide-figure-change {
   grid-row: 3;
   grid-column: 1;
-  margin-top: 0.12em;
+  margin-top: 0.15em;
 }
 .slide-figure-change small {
-  font: italic 400 0.95em/1.3 var(--serif);
-  color: var(--ink-soft);
-  white-space: nowrap;
+  font: 400 0.92em/1.4 var(--sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-faint);
 }
 .slide-figure-change small.good {
   color: var(--ok);
@@ -559,693 +760,456 @@
 .slide-figure-change small.bad {
   color: var(--warn);
 }
-/* The trend: the water under the line with its rim and its pigment, the line in ink, the dot where it ends. The box is 3.2 to 1: it never stretches. */
-.slide-trend {
-  grid-row: 4;
-  grid-column: 1;
-  display: block;
-  width: 6.4em;
-  height: 2em;
-  margin-top: 0.45em;
-  overflow: visible;
+.slide .pl-trend {
+  grid-row: 1 / 4;
+  grid-column: 2;
+  align-self: center;
+  width: 6em;
+  height: 1.875em;
 }
-.slide-trend .t-body,
-.slide-trend .t-area {
-  fill: var(--wash-sea);
-  fill-opacity: 0.58;
-  /* Where the water dried there is more pigment: the rim of every wash of the house (art/paint-data.ts). */
-  stroke: color-mix(in srgb, var(--wash-sea) 62%, var(--ink));
-  stroke-opacity: 0.42;
-  stroke-width: 0.9;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-.slide-trend .t-area {
-  stroke: none;
-}
-.slide-trend .t-pool {
-  fill: var(--wash-sea);
-  fill-opacity: 0.34;
-  stroke: none;
-}
-.slide-trend .t-line {
-  fill: none;
-  stroke: var(--ink);
-  stroke-opacity: 0.86;
-  stroke-width: 1.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-.slide-trend .t-end {
-  fill: var(--ink);
-}
-/* Figures in a smaller space (beside a chart, under a statement). */
+/* Beside a chart or under a statement: side by side on any sheet, and smaller. */
 .slide-figures.compact {
-  --air: 0.9em;
-  --lead: 0.45em;
-  grid-template-columns: repeat(auto-fit, minmax(6.5em, 1fr));
-  gap: 0 1.8em;
+  --apart: 0.9em;
+  grid-template-columns: repeat(var(--across), minmax(0, 1fr));
+  gap: var(--apart) 1.8em;
+}
+.slide-figures.compact .slide-figure {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  border: 0;
 }
 .slide-figures.compact .slide-figure-v {
-  font-size: 1.9em;
+  font-size: min(var(--figure), 2em);
 }
-/* Its change stays at 13 points or more, whatever the figure's size. */
-.slide-figures.compact .slide-figure-change small {
-  font-size: 0.9em;
+.slide-figures.compact .slide-figure dt {
+  margin-top: 0.25em;
+  font-size: 0.92em;
 }
-.slide-figures.compact dt {
-  font-size: 0.8125em;
-}
-.slide-figures.compact .slide-trend {
-  width: 4.8em;
-  height: 1.5em;
+.slide-figures.compact .pl-trend {
+  grid-row: 4;
+  grid-column: 1;
+  width: 5em;
+  height: 1.5625em;
+  margin-top: 0.4em;
 }
 
-/*
- * The agenda, a thread of dots as the Bitácora's day is a line of hours: one for each point, the one she is at lit
- * (a dot of ink on a patch of light, with a brush of light under its words) and the ones behind her quiet.
- */
+/* The agenda: a thread with a mark for each point; the one she is at has the light, and the ones behind her are quiet. */
 .slide-agenda {
   position: relative;
   display: grid;
-  margin: 0.8em 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 .slide-agenda::before {
   content: '';
   position: absolute;
-  top: 1.2em;
-  bottom: 1.2em;
-  left: calc(0.8em - 0.5px);
+  top: 1.3em;
+  bottom: 1.3em;
+  left: calc(0.92em - 0.5px);
   width: 1px;
   background: var(--line-strong);
 }
-.slide-agenda li {
+.slide-agenda > li {
   display: grid;
   grid-template-columns: 1.6em minmax(0, 1fr);
-  column-gap: 0.8em;
+  column-gap: 0.7em;
   align-items: center;
-  padding: 0.42em 0;
-  font: 400 1.15em/1.35 var(--serif);
+  padding: 0.36em 0;
+  font: 400 1.15em/1.3 var(--serif);
   color: var(--ink-soft);
+}
+.slide-agenda[data-many] > li {
+  padding: 0.2em 0;
+  font-size: 1.02em;
 }
 /* A mark has the paper behind it, so that the thread passes behind it and not through it. */
 .slide-agenda .slide-mark {
   position: relative;
   background: radial-gradient(circle at 50% 50%, var(--paper-raised) 0 38%, transparent 40%);
 }
-.slide-agenda-text {
-  position: relative;
-  width: fit-content;
-  max-width: 100%;
-}
 .slide-agenda [data-where='past'] {
   color: var(--ink-faint);
 }
-.slide-agenda [aria-current] {
+.slide-agenda [data-where='here'] {
   color: var(--ink);
 }
-.slide-agenda [aria-current] > .slide-agenda-text::after {
-  --brush-c: var(--wash-light);
-  opacity: 0.75;
-  bottom: -0.12em;
-}
 
-/*
- * A plan on a slide is the board's (chat/Outline.tsx, styles/outline.css): the same thread, marks and words, in the
- * slide's letter. A «track» runs across, left to right, the thread passing through its marks, only when all of its
- * stops fit in one line: from two to five, each column eight em wide at least. Otherwise it is the thread of the other
- * plans, one stop under another: a track that wrapped three and one left the thread running into nothing and the last
- * stop alone. The room is measured in the box the plan stands in (`container-type: inline-size`: a sheet seen large has
- * more em across than one in the conversation), so it never depends on the screen. Across, each stop is its mark on the
- * thread, then its date, then its words (and «ahora» under them, where a narrow column has no room beside them); what is
- * walked is painted from one mark to the next, as down the page.
- */
-.slide-steps-box {
-  container: steps / inline-size;
-  min-width: 0;
-  --walked-across: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M0 4 C3 5.5 13 2.9 25 3.2 C38 3.6 50 2.6 63 3 C75 3.4 87 2.5 100 3.8 L100 6.3 C88 7.5 76 7.2 64 6.9 C51 6.5 39 7.6 27 7.1 C15 6.7 5 7.4 0 6 Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
-}
-.slide-steps-box .track {
-  margin-top: 0.9em;
-}
-@media (min-width: 721px) {
-  @container steps (min-width: 15.4em) {
-    .track[data-across][data-n='2'] {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: 1.2em;
-      margin-top: 1.15em;
-    }
-    .track[data-across][data-n='2'] > li {
-      grid-column: auto;
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: var(--m);
-      grid-auto-rows: auto;
-      align-items: start;
-      row-gap: 0.45em;
-      padding-bottom: 0;
-    }
-    .track[data-across][data-n='2'] .track-spine {
-      grid-row: 1;
-    }
-    .track[data-across][data-n='2'] .track-spine .ol-mark {
-      left: 0;
-      translate: 0 0;
-    }
-    .track[data-across][data-n='2'] .track-side {
-      text-align: start;
-    }
-    .track[data-across][data-n='2'] .track-now {
-      display: block;
-      margin: 0.15em 0 0;
-    }
-    .track[data-across][data-n='2'] > li:not(:last-child) .track-spine::after {
-      left: calc(var(--m) - var(--pad) + var(--air));
-      right: calc(-1 * (1.2em + var(--pad) - var(--air)));
-      top: calc(var(--m) / 2);
-      bottom: auto;
-      width: auto;
-      height: 1px;
-      translate: 0 -0.5px;
-    }
-    .track[data-across][data-n='2'] > li[data-walked]:has(+ li[data-walked], + li[data-state='doing']) .track-spine::before {
-      left: calc(var(--m) / 2);
-      right: calc(-1 * (1.2em + var(--m) / 2));
-      top: calc(var(--m) / 2);
-      bottom: auto;
-      width: auto;
-      height: 1.15em;
-      translate: 0 -50%;
-      -webkit-mask: var(--walked-across);
-      mask: var(--walked-across);
-    }
-  }
-  @container steps (min-width: 23.4em) {
-    .track[data-across][data-n='3'] {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      column-gap: 1.2em;
-      margin-top: 1.15em;
-    }
-    .track[data-across][data-n='3'] > li {
-      grid-column: auto;
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: var(--m);
-      grid-auto-rows: auto;
-      align-items: start;
-      row-gap: 0.45em;
-      padding-bottom: 0;
-    }
-    .track[data-across][data-n='3'] .track-spine {
-      grid-row: 1;
-    }
-    .track[data-across][data-n='3'] .track-spine .ol-mark {
-      left: 0;
-      translate: 0 0;
-    }
-    .track[data-across][data-n='3'] .track-side {
-      text-align: start;
-    }
-    .track[data-across][data-n='3'] .track-now {
-      display: block;
-      margin: 0.15em 0 0;
-    }
-    .track[data-across][data-n='3'] > li:not(:last-child) .track-spine::after {
-      left: calc(var(--m) - var(--pad) + var(--air));
-      right: calc(-1 * (1.2em + var(--pad) - var(--air)));
-      top: calc(var(--m) / 2);
-      bottom: auto;
-      width: auto;
-      height: 1px;
-      translate: 0 -0.5px;
-    }
-    .track[data-across][data-n='3'] > li[data-walked]:has(+ li[data-walked], + li[data-state='doing']) .track-spine::before {
-      left: calc(var(--m) / 2);
-      right: calc(-1 * (1.2em + var(--m) / 2));
-      top: calc(var(--m) / 2);
-      bottom: auto;
-      width: auto;
-      height: 1.15em;
-      translate: 0 -50%;
-      -webkit-mask: var(--walked-across);
-      mask: var(--walked-across);
-    }
-  }
-  @container steps (min-width: 31.6em) {
-    .track[data-across][data-n='4'] {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      column-gap: 1.2em;
-      margin-top: 1.15em;
-    }
-    .track[data-across][data-n='4'] > li {
-      grid-column: auto;
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: var(--m);
-      grid-auto-rows: auto;
-      align-items: start;
-      row-gap: 0.45em;
-      padding-bottom: 0;
-    }
-    .track[data-across][data-n='4'] .track-spine {
-      grid-row: 1;
-    }
-    .track[data-across][data-n='4'] .track-spine .ol-mark {
-      left: 0;
-      translate: 0 0;
-    }
-    .track[data-across][data-n='4'] .track-side {
-      text-align: start;
-    }
-    .track[data-across][data-n='4'] .track-now {
-      display: block;
-      margin: 0.15em 0 0;
-    }
-    .track[data-across][data-n='4'] > li:not(:last-child) .track-spine::after {
-      left: calc(var(--m) - var(--pad) + var(--air));
-      right: calc(-1 * (1.2em + var(--pad) - var(--air)));
-      top: calc(var(--m) / 2);
-      bottom: auto;
-      width: auto;
-      height: 1px;
-      translate: 0 -0.5px;
-    }
-    .track[data-across][data-n='4'] > li[data-walked]:has(+ li[data-walked], + li[data-state='doing']) .track-spine::before {
-      left: calc(var(--m) / 2);
-      right: calc(-1 * (1.2em + var(--m) / 2));
-      top: calc(var(--m) / 2);
-      bottom: auto;
-      width: auto;
-      height: 1.15em;
-      translate: 0 -50%;
-      -webkit-mask: var(--walked-across);
-      mask: var(--walked-across);
-    }
-  }
-  @container steps (min-width: 39.8em) {
-    .track[data-across][data-n='5'] {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      column-gap: 1.2em;
-      margin-top: 1.15em;
-    }
-    .track[data-across][data-n='5'] > li {
-      grid-column: auto;
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: var(--m);
-      grid-auto-rows: auto;
-      align-items: start;
-      row-gap: 0.45em;
-      padding-bottom: 0;
-    }
-    .track[data-across][data-n='5'] .track-spine {
-      grid-row: 1;
-    }
-    .track[data-across][data-n='5'] .track-spine .ol-mark {
-      left: 0;
-      translate: 0 0;
-    }
-    .track[data-across][data-n='5'] .track-side {
-      text-align: start;
-    }
-    .track[data-across][data-n='5'] .track-now {
-      display: block;
-      margin: 0.15em 0 0;
-    }
-    .track[data-across][data-n='5'] > li:not(:last-child) .track-spine::after {
-      left: calc(var(--m) - var(--pad) + var(--air));
-      right: calc(-1 * (1.2em + var(--pad) - var(--air)));
-      top: calc(var(--m) / 2);
-      bottom: auto;
-      width: auto;
-      height: 1px;
-      translate: 0 -0.5px;
-    }
-    .track[data-across][data-n='5'] > li[data-walked]:has(+ li[data-walked], + li[data-state='doing']) .track-spine::before {
-      left: calc(var(--m) / 2);
-      right: calc(-1 * (1.2em + var(--m) / 2));
-      top: calc(var(--m) / 2);
-      bottom: auto;
-      width: auto;
-      height: 1.15em;
-      translate: 0 -50%;
-      -webkit-mask: var(--walked-across);
-      mask: var(--walked-across);
-    }
-  }
-}
-
-/* A split panel, as in a magazine: words and figures on one side, the chart or the print on the other. */
-.slide-split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  gap: 1.4em 2em;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-}
-.slide-split[data-side='left'] {
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-}
-.slide-split[data-side='left'] .slide-split-media {
-  order: -1;
-}
-.slide-split-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55em;
-  min-width: 0;
-}
-.slide-split-text {
-  margin: 0.25em 0 0;
-  font: 400 1.02em/1.48 var(--sans);
-  color: var(--ink-soft);
-  text-wrap: pretty;
-}
-.slide-split-media {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5em;
-  min-width: 0;
-}
-.slide-split-media .slide-photo {
-  min-height: 13em;
-}
-.slide-split-media .vis-chart {
-  margin-top: 0;
-}
-
-/*
- * Cards, as the cards of a menu: no box, only a hairline over each. A name and its figure on one line, what it is under
- * it, and, if it has a badge, the badge above in italics on the wash of its tone. A tone without a badge is the brush of
- * its wash under the name.
- */
+/* Cards of a menu: a hair over each, its name and its figure on one line, and what it is under them. */
 .slide-cards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0 2em;
-  margin: 0.8em 0 0;
+  gap: 1.1em 2em;
+  margin: 0;
   padding: 0;
   list-style: none;
-  min-width: 0;
-}
-.slide-cards[data-n='1'] {
-  grid-template-columns: minmax(0, 1fr);
-}
-.slide-cards[data-n='2'],
-.slide-cards[data-n='4'] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .slide-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3em;
+  display: grid;
+  align-content: start;
+  gap: 0.22em;
   min-width: 0;
-  padding: 1.1em 0 1.3em;
+  padding-top: 0.7em;
   border-top: 1px solid var(--line-strong);
 }
-/* The badge sits on the hairline, which it interrupts, so that the cards of a row stay level whether they have one or not. */
-.slide-card-badge {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 1;
+.slide-card p {
   margin: 0;
-  padding: 0 0.7em 0 0;
-  transform: translateY(-50%);
-  background: var(--paper-raised);
-  font: italic 400 0.9375em/1.3 var(--serif);
+}
+.slide-card-badge,
+.slide-versus-badge {
+  margin: 0;
+  font: 400 0.94em/1.3 var(--serif);
   color: var(--ink-soft);
 }
 .slide-card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.7em;
-  min-width: 0;
+  gap: 0 0.8em;
 }
 .slide-card-title {
-  position: relative;
-  width: fit-content;
   max-width: 100%;
   margin: 0;
-  padding-bottom: 0.1em;
-  font: 400 1.2em/1.25 var(--serif);
-  color: var(--ink);
-  text-wrap: balance;
+  font: 400 1.18em/1.25 var(--serif);
+  overflow-wrap: anywhere;
 }
 .slide-card-val {
-  flex: none;
-  font: 400 1.45em/1.05 var(--serif);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
+  font: 400 1.18em/1.25 var(--serif);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .slide-card-sub {
-  margin: 0;
-  font: 400 0.875em/1.35 var(--sans);
+  font: 400 0.94em/1.4 var(--sans);
   color: var(--ink-soft);
 }
 .slide-card-detail {
-  margin: 0.15em 0 0;
-  font: 400 0.9em/1.44 var(--sans);
+  font: 400 0.94em/1.45 var(--sans);
   color: var(--ink-soft);
   text-wrap: pretty;
 }
 .slide-card .vis-bullets {
-  margin-top: 0.35em;
-  font-size: 0.9em;
-  gap: 0.35em;
+  margin-top: 0.3em;
+  font-size: 0.94em;
 }
 
-/*
- * Two sides, as a comparison reads in a notebook: the one beside the other with a hairline between them and a «vs» in
- * italics on it. The one that is recommended sits on a cloud of light and has the brush of light under its name.
- */
+/* Two sides of a comparison, with the word that parts them on a hair between them. */
 .slide-versus {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: 0 0.9em;
-  align-items: stretch;
-  margin-top: 0.9em;
-  min-width: 0;
+  gap: 0.9em 0;
 }
 .slide-versus-side {
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  flex-direction: column;
-  gap: 0.38em;
+  display: grid;
+  align-content: start;
   min-width: 0;
-  padding: 0.9em 1em 1em;
 }
-/* The side that is recommended sits on its own wash of light, fading out into the paper: no edge, no frame. */
-.slide-versus-side > :not(.wash) {
-  position: relative;
-}
-.slide-versus-side > .wash.slide-versus-wash {
-  inset: -16% -10% -12% -10%;
-  opacity: 0.7;
-  -webkit-mask-image: radial-gradient(closest-side, #000 30%, transparent 98%);
-  mask-image: radial-gradient(closest-side, #000 30%, transparent 98%);
-}
-.slide-versus-badge {
-  margin: 0;
-  font: italic 400 0.9375em/1.3 var(--serif);
-  color: var(--ink-soft);
+.slide-versus-side > .slide-versus-badge {
+  margin: 0 0 0.2em;
 }
 .slide-versus-head {
-  position: relative;
-  width: fit-content;
-  max-width: 100%;
   margin: 0;
-  padding-bottom: 0.12em;
-  font: 400 1.3em/1.2 var(--serif);
-  color: var(--ink);
-}
-.slide-versus-side.highlight .slide-versus-head::after {
-  --brush-c: var(--wash-light);
-  opacity: 0.8;
+  font: 400 1.4em/1.2 var(--serif);
+  overflow-wrap: anywhere;
 }
 .slide-versus-metric {
-  margin: 0.1em 0 0;
-  font: 400 2em/1.05 var(--serif);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
+  margin: 0.12em 0 0;
+  font: 400 2.1em/1.1 var(--serif);
+  font-variant-numeric: lining-nums;
+  letter-spacing: -0.02em;
 }
 .slide-versus-text {
-  margin: 0.15em 0 0;
-  font: 400 0.92em/1.44 var(--sans);
+  margin: 0.4em 0 0;
+  line-height: 1.48;
   color: var(--ink-soft);
-}
-.slide-versus-side .vis-bullets {
-  margin-top: 0.45em;
-  font-size: 0.95em;
-}
-.slide-versus-mid {
-  position: relative;
-  display: grid;
-  place-items: center;
-}
-.slide-versus-mid::before {
-  content: '';
-  position: absolute;
-  top: 0.5em;
-  bottom: 0.5em;
-  left: calc(50% - 0.5px);
-  width: 1px;
-  background: var(--line-strong);
-}
-/* The word sits on the hairline, which it interrupts: a patch of the sheet's own paper behind it. */
-.slide-versus-mid span {
-  position: relative;
-  padding: 0.5em 0.15em;
-  font: italic 400 1.05em/1 var(--serif);
-  color: var(--ink-soft);
-  background: var(--paper-raised);
-}
-.slide-versus-verdict {
-  margin-top: 0.6em;
-  padding-top: 0.65em;
-  border-top: 1px solid var(--line);
-}
-
-/*
- * A statement that needs to be seen: its wash is the tone's sky behind it (the light for a warning, the rose of dusk
- * for what is bad, the calm sea for what is good), its kicker a word in italics on that wash, and the words in ink.
- * No bar and no frame: the colour is the page's, not an alert's.
- */
-.slide > .wash.slide-callout-wash {
-  inset: 0;
-  opacity: 0.52;
-  -webkit-mask-image: radial-gradient(85% 90% at 70% 25%, #000 35%, transparent 88%);
-  mask-image: radial-gradient(85% 90% at 70% 25%, #000 35%, transparent 88%);
-}
-.slide-callout-frame {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0.55em;
-  min-width: 0;
-}
-.slide-callout-frame .slide-title {
-  font-size: 2em;
-  line-height: 1.12;
-}
-.slide-callout-body {
-  margin: 0.15em 0 0;
-  max-width: 44ch;
-  font: 400 1.18em/1.46 var(--serif);
-  color: var(--ink);
   text-wrap: pretty;
 }
-.slide-source {
-  width: fit-content;
-  max-width: 100%;
+.slide .slide-versus-side > .vis-bullets {
   margin-top: 0.6em;
-  padding-top: 0.55em;
-  border-top: 1px solid var(--line-strong);
-  color: var(--ink-soft);
 }
-
-/* «ahora» beside what is being done in a plan: on a sheet, no smaller than a slide's smallest words. */
-.slide .track-now {
-  font-size: 0.8em;
-}
-/*
- * The small words of an article's card, on a sheet, are as small as a slide's words go (13 px): who wrote it and when in
- * the card's sans, the genre («Crónica») set apart as a slide sets a word apart, in serif italics, never in capitals.
- */
-.slide .ac-meta {
-  font-size: 0.8125rem;
-}
-.slide .ac-rubric {
-  font: italic 400 0.8125rem/1 var(--serif);
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-/* Pictures and links inside a deck: their own breath, without overflowing the sheet. */
-.slide .album,
-.slide[data-layout='links'] .ac-list {
-  margin-top: 0.75em;
-}
-/* The words under a picture grow with the sheet, as all of its words do. */
-.slide .al-words {
-  font-size: 0.8125em;
-}
-
-/*
- * The closing: its title a little larger, and under the words the horizon, a line of ink with the sea fading below it. A
- * quiet wash still rises from the bottom behind it (the cover's own sky).
- */
-.slide[data-layout='closing'] .slide-title {
-  font-size: 2.1em;
-}
-.slide > .wash.slide-low {
-  inset: 55% 0 0 0;
-  opacity: 0.5;
-  -webkit-mask-image: linear-gradient(to top, #000 45%, transparent);
-  mask-image: linear-gradient(to top, #000 45%, transparent);
-}
-.slide > .slide-horizon {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  width: 100%;
-  height: 4.4em;
-  pointer-events: none;
-  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
-  mask-image: linear-gradient(to bottom, #000 45%, transparent);
-}
-.slide-horizon .h-sea {
-  fill: var(--wash-sea);
-  fill-opacity: 0.6;
-  stroke: none;
-}
-.slide-horizon .h-pool {
-  fill: var(--wash-sea);
-  fill-opacity: 0.4;
-  stroke: none;
-}
-.slide-horizon .h-line {
-  fill: none;
-  stroke: var(--ink);
-  stroke-opacity: 0.8;
-  stroke-width: 1.1;
-  stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
-}
-
-/*
- * A question she answers in place (layout: 'choice'): the options are rows with a hairline between them, each with
- * its ring drawn by hand (and, when chosen, the ring over the sea with a tick that writes itself), not boxes with a
- * radio. What she is advised (the recommended) has the brush of light under it and a word in italics: the light is
- * the one thing that asks for her hand.
- */
-.slide > .wash.slide-choice-wash {
-  inset: 0 0 42% 0;
-  opacity: 0.45;
-  -webkit-mask-image: radial-gradient(80% 100% at 80% 0%, #000 28%, transparent 86%);
-  mask-image: radial-gradient(80% 100% at 80% 0%, #000 28%, transparent 86%);
-}
-.slide-choice {
+.slide-versus-mid {
   display: flex;
-  flex-direction: column;
-  gap: 0.45em;
-  min-width: 0;
+  align-items: center;
+  gap: 0.7em;
+  font: italic 400 1em/1 var(--serif);
+  color: var(--ink-faint);
+}
+.slide-versus-mid::before,
+.slide-versus-mid::after {
+  content: '';
+  flex: 1;
+  background: var(--line-strong);
+  min-width: 1px;
+  min-height: 1px;
+}
+
+/* A plan is the board's (chat/Outline.tsx, styles/outline.css), in the slide's letter. */
+.slide .track {
+  margin-top: 0;
+}
+
+/* A picture shown whole, as a print on the sheet. */
+.slide-print {
+  width: min(100%, 20em * var(--shape, 1.5));
+  margin-inline: auto;
+  aspect-ratio: var(--shape, 1.5);
+}
+.slide-print .pic {
+  height: 100%;
+  border-radius: 0.5em;
+}
+
+/* One picture, or a before and an after in one frame, in a room of its own: as large as it holds with their words under. */
+.slide-rest[data-fills] {
+  --tall: 20em;
+}
+.slide .al-one {
+  --tallest: var(--tall);
+}
+.slide .al-frame {
+  width: min(100%, var(--tall) * var(--shape), var(--own, 100%));
+}
+
+/* Links to read: a line each with a hair over it, like the points of a slide, and their picture larger when they are few. */
+.slide .ac-links {
+  padding: 0;
+  background: none;
+  border-radius: 0;
+}
+.slide .ac-links .ac-item {
+  border-top: 1px solid var(--line);
+}
+.slide .ac-link {
+  gap: 14px;
+  padding: 10px 0;
+}
+.slide .ac-link .ac-title {
+  font: 400 1.0625rem/1.3 var(--serif);
+}
+.slide .ac-link .ac-open {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.slide .ac-links:is([data-n='1'], [data-n='2'], [data-n='3']) .ac-link-mark[data-pictured] {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--r-xs);
+}
+
+/* What a board writes in the conversation's letter, in the sheet's. */
+.slide .vis-chart {
+  gap: 0.7em;
+}
+.slide .vis-chart-title {
+  font: 400 1.14em/1.3 var(--serif);
+}
+.slide .vis-sub {
+  margin: 0;
+  font: 400 0.875em/1.45 var(--sans);
+}
+.slide :is(.al-words, .al-label, .al-n) {
+  font-size: 0.875em;
+}
+/* Cards, facts, the weather, a journey: drawn as in the conversation and as much larger as the sheet's letter is. */
+.slide :is(.ac, .pn-wrap, .plot-kpis) {
+  zoom: var(--zoom, 1);
+}
+
+@container deck (min-width: 560px) {
+  .slide .vis-bullets[data-size='l'] {
+    font-size: 1.42em;
+  }
+  .slide .vis-bullets[data-size='m'] {
+    font-size: 1.2em;
+  }
+  .slide[data-form='half'] .vis-bullets[data-size='l'] {
+    font-size: 1.22em;
+  }
+  .slide[data-form='half'] .vis-bullets[data-size='m'] {
+    font-size: 1.06em;
+  }
+  .slide-columns,
+  .slide-cards[data-n='2'],
+  .slide-cards[data-n='4'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .slide-cards:is([data-n='3'], [data-n='5'], [data-n='6']) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  /* The air between two rows of figures is over each figure: a gap would also come between the lines of one. */
+  .slide-figures,
+  .slide-figures.compact {
+    grid-template-columns: repeat(var(--across), minmax(0, 1fr));
+    row-gap: 0;
+    margin-top: calc(var(--apart) * -1);
+  }
+  .slide-figure,
+  .slide-figures.compact .slide-figure {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: subgrid;
+    grid-row: span 4;
+    row-gap: 0;
+    padding: var(--apart) 0 0;
+    border: 0;
+  }
+  .slide-figure-v {
+    font-size: var(--figure);
+  }
+  .slide-figure dt {
+    margin-top: 0.45em;
+  }
+  .slide .pl-trend {
+    grid-row: 4;
+    grid-column: 1;
+    width: 7em;
+    height: 2.1875em;
+    margin-top: 0.7em;
+  }
+  .slide-figures.compact .slide-figure-v {
+    font-size: var(--figure);
+  }
+  /* One by itself, or four two and two: the line at the side, as long as there is room for. */
+  .slide-figures[data-lines] .slide-figure[data-trend] {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 2em;
+  }
+  .slide-figures[data-lines] .pl-trend {
+    grid-row: 1 / 4;
+    grid-column: 2;
+    align-self: end;
+    width: min(100%, 7em);
+    height: auto;
+    aspect-ratio: 3.2;
+    margin: 0 0 0.35em;
+  }
+  .slide-figures[data-n='1'][data-lines] .pl-trend {
+    width: min(100%, 14em);
+  }
+  /* The two sides are written on the same lines: a badge over one of them does not push its name down. */
+  .slide-versus {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-rows: repeat(5, auto);
+    gap: 0 1.7em;
+  }
+  .slide-versus-side,
+  .slide-versus-mid {
+    grid-row: 1 / -1;
+  }
+  .slide-versus-side {
+    grid-template-rows: subgrid;
+  }
+  .slide-versus-badge {
+    grid-row: 1;
+  }
+  .slide-versus-head {
+    grid-row: 2;
+  }
+  .slide-versus-metric {
+    grid-row: 3;
+  }
+  .slide-versus-text {
+    grid-row: 4;
+  }
+  .slide-versus-side > .vis-bullets {
+    grid-row: 5;
+  }
+  .slide-versus-mid {
+    flex-direction: column;
+  }
+  .slide-print {
+    width: min(100cqw, 100cqh * var(--shape, 1.5));
+    margin: auto;
+  }
+  .slide-rest[data-fills] > .album {
+    --tall: calc(100cqh - 2.4em);
+  }
+  .slide[data-form='beside'] .slide-agenda > li {
+    padding: 0.42em 0;
+    font-size: 1.3em;
+  }
+  .slide[data-form='beside'] .slide-agenda[data-many] > li {
+    padding: 0.2em 0;
+    font-size: 1.1em;
+  }
+
+  /*
+   * A plan that runs across: a mark on the thread for each stop, then its date, then its words, all of them on the same
+   * lines. The thread and what is walked of it go from one mark to the next, as they do down a page.
+   */
+  .slide .track[data-across] {
+    --between: 1.3em;
+    grid-template-columns: none;
+    grid-template-rows: var(--m) auto auto;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    column-gap: var(--between);
+  }
+  .slide .track[data-across] > li {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: subgrid;
+    grid-row: 1 / -1;
+    grid-column: auto;
+    align-items: start;
+    padding-bottom: 0;
+  }
+  .slide .track[data-across] .track-spine {
+    grid-row: 1;
+  }
+  .slide .track[data-across] .track-spine .ol-mark {
+    left: calc(var(--pad) * -1);
+    translate: 0 0;
+  }
+  .slide .track[data-across] .track-side {
+    grid-row: 2;
+    margin-top: 0.6em;
+    text-align: start;
+  }
+  .slide .track[data-across] .track-words {
+    grid-row: 3;
+    margin-top: 0.5em;
+  }
+  .slide .track[data-across] .track-side ~ .track-words {
+    margin-top: 0.2em;
+  }
+  .slide .track[data-across] .track-now {
+    display: block;
+    margin: 0.3em 0 0;
+  }
+  .slide .track[data-across] > li:not(:last-child) .track-spine::after {
+    top: calc(var(--m) / 2);
+    right: calc(-1 * (var(--between) - var(--air)));
+    bottom: auto;
+    left: calc(var(--m) - var(--pad) * 2 + var(--air));
+    width: auto;
+    height: 1px;
+    translate: 0 -0.5px;
+  }
+  .slide .track[data-across] > li[data-walked]:has(+ li[data-walked], + li[data-state='doing']) .track-spine::before {
+    top: calc(var(--m) / 2);
+    right: calc(-1 * (var(--between) + var(--m) / 2 - var(--pad)));
+    bottom: auto;
+    left: calc(var(--m) / 2 - var(--pad));
+    width: auto;
+    height: 1.15em;
+    translate: 0 -50%;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M0 4 C3 5.5 13 2.9 25 3.2 C38 3.6 50 2.6 63 3 C75 3.4 87 2.5 100 3.8 L100 6.3 C88 7.5 76 7.2 64 6.9 C51 6.5 39 7.6 27 7.1 C15 6.7 5 7.4 0 6 Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  }
+}
+
+/*
+ * A question she answers in place: the options are lines with a hair between them, each with its ring drawn by hand
+ * (and, when chosen, the ring with a tick that writes itself), not boxes with a radio. What she is advised has the
+ * lamp's light under it and a word in italics.
+ */
+.slide .slide-choice {
+  gap: 0;
+}
+.slide .slide-choice:focus-visible {
+  outline-offset: -6px;
 }
 .slide-choice-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0 2em;
-  margin-top: 0.7em;
   min-width: 0;
   border-top: 1px solid var(--line);
-}
-.slide-choice-grid[data-n='2'],
-.slide-choice-grid[data-n='4'] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .slide-choice-opt {
   position: relative;
@@ -1255,7 +1219,7 @@
   width: 100%;
   min-width: 0;
   min-height: 44px;
-  padding: 0.85em 0.3em 0.85em 0;
+  padding: 0.75em 0.3em 0.75em 0;
   text-align: left;
   color: var(--ink);
   background: transparent;
@@ -1298,29 +1262,23 @@ button.slide-choice-opt:active:not(:disabled) {
 }
 .slide-choice-body {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 0.22em;
   min-width: 0;
-  flex: 1;
 }
 .slide-choice-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.25em 0.7em;
+  gap: 0.25em 0.8em;
 }
 .slide-choice-label {
   position: relative;
-  font: 400 1.1em/1.28 var(--serif);
-  color: var(--ink);
-}
-.slide-choice-opt.is-recommended .slide-choice-label::after {
-  --brush-c: var(--wash-light);
-  opacity: 0.8;
+  font: 400 1.16em/1.28 var(--serif);
 }
 /* What she picked is underlined in ink, by the same brush. */
-.slide-choice-opt.is-chosen .slide-choice-label::after,
-.slide-choice-opt.is-picking .slide-choice-label::after {
+.slide-choice-opt:is(.is-chosen, .is-picking) .slide-choice-label::after {
   content: '';
   position: absolute;
   left: -0.1em;
@@ -1330,15 +1288,14 @@ button.slide-choice-opt:active:not(:disabled) {
   background: var(--ink);
   opacity: 0.5;
   pointer-events: none;
-  -webkit-mask: var(--slide-stroke) 0 0 / 100% 100% no-repeat;
   mask: var(--slide-stroke) 0 0 / 100% 100% no-repeat;
 }
 .slide-choice-rec {
-  font: italic 400 0.9em/1.3 var(--serif);
-  color: var(--lamp-ink);
+  font: italic 400 0.94em/1.3 var(--serif);
+  color: var(--ink-soft);
 }
 .slide-choice-detail {
-  font: 400 0.875em/1.42 var(--sans);
+  font: 400 0.92em/1.42 var(--sans);
   color: var(--ink-soft);
   text-wrap: pretty;
 }
@@ -1347,8 +1304,8 @@ button.slide-choice-opt:active:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 0.4em;
-  margin-top: 0.7em;
   min-width: 0;
+  margin-top: 0.5em;
 }
 .slide-choice-input {
   flex: 1;
@@ -1356,9 +1313,8 @@ button.slide-choice-opt:active:not(:disabled) {
   /* A field she taps: 44 points, like everything else that is pressed. */
   min-height: 44px;
   padding: 0.48em 0 0.42em;
-  font: 400 0.95em/1.4 var(--sans);
-  /* A field under 16 px makes iOS zoom the page when it is touched (the iPad, and the iPhone on its side). */
-  font-size: max(16px, 0.95em);
+  /* A field under 16 px makes iOS zoom the page when it is touched. */
+  font: 400 max(16px, 0.95em)/1.4 var(--sans);
   color: var(--ink);
   background: transparent;
   border: 0;
@@ -1405,12 +1361,12 @@ button.slide-choice-opt:active:not(:disabled) {
 .slide-choice-send:active:not(:disabled) {
   transform: scale(0.94);
 }
-.slide-choice-done {
-  display: inline-flex;
+.slide .slide-choice-done {
+  display: flex;
   align-items: center;
   gap: 0.5em;
-  margin-top: 0.75em;
-  font: 400 0.9em/1.4 var(--sans);
+  margin: 0.75em 0 0;
+  font: 400 0.92em/1.4 var(--sans);
   color: var(--ink-soft);
 }
 .slide-choice-done-mark {
@@ -1418,10 +1374,11 @@ button.slide-choice-opt:active:not(:disabled) {
   height: 1.5em;
 }
 
+/* ── The bar under it ───────────────────────────────────────────────────────────────────────────────────────── */
+
 /*
- * La barra: los dibujos de la mano de Faro (art/controls.ts: anterior, siguiente, verla grande, notas, toda la
- * pantalla, cerrar), un botón por lámina mientras son pocas y, pasadas diez, la regla: un pelo con una pincelada de
- * tinta donde está ella y su número al lado.
+ * Faro's own drawings (art/controls.ts: before, next, see it large, notes, the whole screen, close), a button for each
+ * slide while they are few and, past ten, the ruler: a hair with a brush of ink where she is and her number beside it.
  */
 .deck-bar {
   position: relative;
@@ -1452,7 +1409,7 @@ button.slide-choice-opt:active:not(:disabled) {
     background: var(--line);
   }
 }
-/* Lo que está puesto (las notas, la pantalla entera) lleva su pincelada de tinta debajo, no una caja. */
+/* What is on (the notes, the whole screen) has its brush of ink under it, not a box. */
 .deck-act[aria-pressed='true']::after,
 .deck-act-index[aria-expanded='true']::after {
   content: '';
@@ -1464,7 +1421,6 @@ button.slide-choice-opt:active:not(:disabled) {
   border-radius: 2px;
   background: var(--ink);
   opacity: 0.55;
-  -webkit-mask-image: var(--brush);
   mask-image: var(--brush);
 }
 .deck-tools {
@@ -1504,7 +1460,7 @@ button.slide-choice-opt:active:not(:disabled) {
 .deck-dots button:hover i {
   background: var(--ink-faint);
 }
-/* Por dónde va: la pincelada que marca un lugar, aquí entre puntos. */
+/* Where she is: the brush that marks a place, here among dots. */
 .deck-dots [aria-current] {
   width: 28px;
 }
@@ -1512,7 +1468,6 @@ button.slide-choice-opt:active:not(:disabled) {
   width: 18px;
   height: 3px;
   background: var(--ink);
-  -webkit-mask-image: var(--brush);
   mask-image: var(--brush);
 }
 .deck-where {
@@ -1544,7 +1499,6 @@ button.slide-choice-opt:active:not(:disabled) {
   height: 3px;
   border-radius: 2px;
   background: var(--ink);
-  -webkit-mask-image: var(--brush);
   mask-image: var(--brush);
   transition: left var(--calm) var(--ease);
 }
@@ -1578,7 +1532,7 @@ button.slide-choice-opt:active:not(:disabled) {
     width: 44px;
     height: 44px;
   }
-  /* La regla, igual: 44 de alto aunque mida 30. */
+  /* The ruler too: 44 tall to touch, though it measures 30. */
   .deck-ruler::before {
     content: '';
     position: absolute;
@@ -1586,29 +1540,24 @@ button.slide-choice-opt:active:not(:disabled) {
   }
 }
 
-/* Lo que acaba de llegar: su primera lámina sube, una vez. El historial ya está en su sitio. */
+/* What has just arrived: its first slide rises, once. The history is already in its place. */
 .deck-page[data-fresh] > .slide {
   animation: rise var(--slow) var(--ease-out) both;
 }
-/* Al deslizar, la aguada va al 70 % de la tinta (chat/Deck.tsx pone --shift en cada página). */
-.deck-page .slide > .wash {
-  transform: translateX(calc(var(--shift, 0) * -30%));
-}
 
-/* ── Vista en grande: la del presentador ──────────────────────────────────────────────────────────────────── */
+/* ── Seen large: the presenter's ───────────────────────────────────────────────────────────────────────────── */
 
 /*
- * Cada lámina es una hoja 16:9 en medio del papel, y su letra crece con ella (unidades del contenedor: la página es
- * el contenedor y la lámina mide lo que cabe de ancho o de alto). Debajo, las notas del orador cuando las pide, y la
- * barra. Arriba, la luz del faro sobre el papel: de día tiñe y de noche alumbra. Con el teclado arriba la hoja cabe en
- * lo que queda encima, con lo que ella escribe en su sitio.
+ * The same sheet in the middle of the paper, as large as the window lets it be (chat/plot/Large.tsx). Under it, the
+ * speaker notes when they are asked for, and the bar; above it, the lamp's light on the paper: by day it tints, by night
+ * it gives light. With the keyboard up the sheet takes what is left over it, with what she writes in its place.
  */
 .deck-large {
   position: fixed;
   inset: 0 0 var(--kb, 0px);
   z-index: 60;
   display: grid;
-  padding: calc(18px + var(--safe-top)) clamp(14px, 4vw, 64px) calc(12px + max(0px, var(--safe-bottom) - var(--kb, 0px)));
+  padding: calc(18px + var(--safe-top)) clamp(12px, 4vw, 64px) calc(12px + max(0px, var(--safe-bottom) - var(--kb, 0px)));
   background: var(--paper);
   animation: appear var(--calm) var(--ease) both;
 }
@@ -1617,19 +1566,19 @@ button.slide-choice-opt:active:not(:disabled) {
   position: absolute;
   inset: 0 0 auto;
   height: 46%;
-  background: radial-gradient(60% 100% at 50% 0, color-mix(in srgb, var(--wash-light) 30%, transparent), transparent 72%);
+  background: radial-gradient(60% 100% at 50% 0, color-mix(in srgb, var(--mark-wash-light) 26%, transparent), transparent 72%);
   mix-blend-mode: var(--light-blend);
   pointer-events: none;
 }
 .deck-large .deck {
   position: relative;
-  /* Una sola columna, tan ancha como la capa: lo que mida la barra nunca la ensancha ni descentra la hoja. */
+  /* One column as wide as the layer: whatever the bar measures, it never widens it nor puts the sheet off centre. */
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   grid-auto-rows: auto;
   min-height: 0;
 }
-/* Seen large, the deck is the whole layer: the focus is on it by opening, and a ring round the screen says nothing. */
+/* The deck is the whole layer: the focus is on it by opening, and a ring round the screen says nothing. */
 .deck-presenting:focus-visible {
   outline: none;
 }
@@ -1643,25 +1592,32 @@ button.slide-choice-opt:active:not(:disabled) {
   overflow: hidden;
   container-type: size;
 }
+/* Narrow, the sheet is the whole stage; wide, the largest 16:9 there is room for. What is still too long scrolls. */
 .deck-large .slide {
   flex: none;
-  width: min(100cqw, calc(100cqh * 16 / 9));
-  aspect-ratio: 16 / 9;
+  width: 100cqw;
+  height: 100cqh;
   min-height: 0;
-  max-height: 100cqh;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  font-size: clamp(7px, min(2.1cqw, 3.73cqh), 34px);
   box-shadow: 0 30px 70px -48px rgb(var(--shade) / 0.55);
 }
-/* La primera vez que llega a una lámina, sus puntos entran uno a uno. */
-.deck-large .deck-page[data-arrive] :is(.vis-bullets li, .slide-agenda li, .slide-figure, .slide-card, .slide-steps-box .track > li, .slide-versus-side, .slide-choice-opt) {
+@container deck (min-width: 560px) {
+  .deck-large .slide {
+    --sheet: min(100cqw, 100cqh * 16 / 9);
+    width: var(--sheet);
+    height: calc(var(--sheet) * 9 / 16);
+    min-height: calc(var(--sheet) * 9 / 16);
+  }
+}
+/* The first time she comes to a slide, what it holds arrives piece by piece. */
+.deck-large .deck-page[data-arrive] :is(.vis-bullets > li, .slide-agenda > li, .slide-figure, .slide-card, .slide-rest > .track > li, .slide-versus-side, .slide-choice-opt) {
   animation: rise var(--calm) var(--ease-out) both;
   animation-delay: calc(var(--i, 0) * var(--calm) * 0.17);
 }
-/* Las notas del orador: solo en grande, abajo, en letra pequeña sobre papel hundido; se desplazan solas. */
+/* The speaker notes: only here, at the foot, small on sunk paper; they scroll by themselves. */
 .deck-notes {
   width: min(100%, 64rem);
   height: 22dvh;
@@ -1683,9 +1639,32 @@ button.slide-choice-opt:active:not(:disabled) {
 .deck-large .deck-bar {
   margin-top: 6px;
 }
+/* A phone lying down: all its height is the sheet's, and the bar stands at its side. */
+@media (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
+  .deck-large {
+    padding: calc(8px + var(--safe-top)) calc(8px + env(safe-area-inset-right, 0px)) calc(8px + max(0px, var(--safe-bottom) - var(--kb, 0px))) calc(8px + env(safe-area-inset-left, 0px));
+  }
+  .deck-large .deck {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .deck-large .deck > :not(.deck-bar) {
+    grid-column: 1;
+  }
+  .deck-large .deck-bar,
+  .deck-large .deck-bar .deck-tools {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    justify-content: center;
+    margin: 0;
+  }
+  .deck-large .deck-bar {
+    grid-row: 1 / -1;
+    grid-column: 2;
+  }
+}
 /*
- * Estrecho (el iPhone de pie): la regla a un lado y los dibujos del presentador al otro, sin pisarse. A 320 (el iPad
- * en Slide Over, el iPhone más pequeño) la regla cede su ancho antes que los dibujos y los puntos se juntan un poco.
+ * Narrow (a phone standing up): the ruler at one side and the presenter's drawings at the other. At 320 points (an iPad
+ * in Slide Over, the smallest iPhone) the ruler gives up its width before the drawings do.
  */
 @media (max-width: 600px) {
   .deck-presenting .deck-bar {
@@ -1702,212 +1681,7 @@ button.slide-choice-opt:active:not(:disabled) {
   }
 }
 
-/* ── A narrow sheet (the phone standing up): the same slides, one thing under another ─────────────────────────── */
-
-@media (max-width: 720px) {
-  .slide {
-    --px: 1.35em;
-    --pb: 1.6em;
-    min-height: 21em;
-    padding: 1.5em var(--px) var(--pb);
-  }
-  .slide-title {
-    font-size: 1.5em;
-  }
-  .slide[data-layout='title'] .slide-title {
-    font-size: 1.95em;
-  }
-  .slide[data-layout='closing'] .slide-title {
-    font-size: 1.85em;
-  }
-  .slide-callout-frame .slide-title {
-    font-size: 1.75em;
-  }
-  .slide-quote {
-    font-size: 1.5em;
-  }
-  .slide-quote[data-size='l'] {
-    font-size: 1.2em;
-  }
-  .slide-quote[data-size='xl'] {
-    font-size: 1.04em;
-  }
-  .slide-number {
-    font-size: 3em;
-  }
-  .slide .vis-columns > div + div {
-    padding: 0.9em 0 0;
-    border-left: 0;
-    border-top: 1px solid var(--line);
-  }
-  /* The print on top; the words under it. */
-  .slide.pictured {
-    flex-direction: column-reverse;
-    justify-content: flex-end;
-    gap: 1.1em;
-  }
-  .slide.pictured .slide-words {
-    flex: 0 1 auto;
-    justify-content: flex-start;
-  }
-  .slide.pictured .slide-photo {
-    flex: 0 0 11.5em;
-  }
-  /*
-   * Figures, one under another with a hairline: the number and, beside it if there is room, its change; its label under
-   * them; and its trend at the side, which takes its room from the words (so a change that does not fit beside the
-   * number goes under it, and never over the trend). Each is its own line, so nothing here is a subgrid.
-   */
-  .slide-figures:not(.compact) {
-    grid-template-columns: minmax(0, 1fr);
-    margin: 0.9em 0 0;
-  }
-  .slide-figures:not(.compact) .slide-figure {
-    position: relative;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    grid-row: auto;
-    grid-template-rows: none;
-    gap: 0 0.7em;
-    padding: 0.7em 0;
-    border-top: 1px solid var(--line);
-  }
-  .slide-figures:not(.compact) .slide-figure[data-trend] {
-    padding-right: 6.4em;
-  }
-  .slide-figures:not(.compact) .slide-figure:first-child {
-    padding-top: 0;
-    border-top: 0;
-  }
-  .slide-figures:not(.compact) .slide-figure-v {
-    order: 1;
-    font-size: 2.4em;
-  }
-  .slide-figures:not(.compact) .slide-figure-change {
-    order: 2;
-    margin: 0;
-  }
-  .slide-figures:not(.compact) .slide-figure dt {
-    order: 3;
-    flex: 1 0 100%;
-    margin-top: 0.15em;
-  }
-  .slide-figures:not(.compact) .slide-trend {
-    position: absolute;
-    right: 0;
-    top: 50%;
-    margin: 0;
-    width: 5.6em;
-    height: 1.75em;
-    transform: translateY(-50%);
-  }
-  .slide-figures:not(.compact) .slide-figure:first-child .slide-trend {
-    top: calc(50% - 0.35em);
-  }
-  .slide-split,
-  .slide-split[data-side='left'] {
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
-    gap: 1.1em;
-  }
-  .slide-split[data-side='left'] .slide-split-media {
-    order: 0;
-  }
-  .slide-cards,
-  .slide-cards[data-n='2'],
-  .slide-cards[data-n='4'] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .slide-versus {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.2em 0;
-  }
-  .slide-versus-side {
-    padding: 0.8em 0.9em 0.9em;
-  }
-  .slide-versus-mid {
-    padding: 0.15em 0;
-  }
-  .slide-versus-mid::before {
-    top: 50%;
-    bottom: auto;
-    left: 0;
-    right: 0;
-    width: auto;
-    height: 1px;
-  }
-  .slide-versus-mid span {
-    padding: 0.1em 0.7em;
-  }
-  .slide-choice-grid[data-n='2'],
-  .slide-choice-grid[data-n='4'] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .deck-index-list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .deck-large {
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-  /*
-   * Seen large on a phone standing up the sheet is the whole stage, at the letter of the conversation: a 16:9 sheet
-   * across 360 points would shrink the words to seven or eight, and cut what does not fit.
-   */
-  .deck-large .slide {
-    width: 100cqw;
-    height: 100cqh;
-    max-height: none;
-    aspect-ratio: auto;
-    font-size: 1rem;
-    padding: 1.5em var(--px) var(--pb);
-  }
-  /* A wash is the sky of the top of a sheet: on a sheet this tall it stays as tall as it is in the conversation. */
-  .deck-large .slide > .wash:not(.slide-low) {
-    max-height: 24em;
-  }
-}
-
-/*
- * A cover with its picture: full bleed. The picture fills the sheet and the words go over it, at the bottom, on a veil
- * of paper that is theirs: it takes the shape of however much there is to read, and no more, so that nothing is ever
- * read over the picture itself. It comes last, to rule over the split of a picture beside its words (or above them, when
- * narrow).
- */
-.slide[data-layout='title'].pictured {
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: stretch;
-  gap: 0;
-}
-.slide[data-layout='title'].pictured > .slide-photo {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  flex: none;
-  max-height: none;
-  margin: 0;
-  /* Not a print here: the picture is the sheet's own. */
-  padding: 0;
-  background: none;
-  border-radius: 0;
-  box-shadow: none;
-}
-.slide[data-layout='title'].pictured > .slide-photo .pic {
-  border-radius: 0;
-}
-.slide[data-layout='title'].pictured > .slide-words {
-  z-index: 1;
-  flex: none;
-  justify-content: flex-end;
-  margin: 0 calc(-1 * var(--px)) calc(-1 * var(--pb));
-  padding: 3.4em var(--px) var(--pb);
-  background: linear-gradient(to top, color-mix(in srgb, var(--paper-raised) 94%, transparent) 0 72%, transparent);
-}
-
-/* ── El índice desplegable del mazo (atajo G). Dónde está ella lo dice la pincelada entre los puntos, o la de la regla:
-   no hay otra barra de progreso. ─────────────────────────────────────────────────────────────────────────────── */
+/* ── The index of its slides (the G key). Where she is is said by the brush among the dots, or on the ruler ────── */
 
 /* The index's drawing in the bar: 24 points, like the other drawings of it. */
 .deck-act .slide-mark {
@@ -1931,15 +1705,12 @@ button.slide-choice-opt:active:not(:disabled) {
   animation: rise var(--calm) var(--ease-out) both;
 }
 .deck-index[data-below] {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
 }
 .deck-index[data-above] {
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 32px);
   mask-image: linear-gradient(to bottom, transparent, #000 32px);
 }
 .deck-index[data-above][data-below] {
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 32px, #000 calc(100% - 40px), transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 32px, #000 calc(100% - 40px), transparent);
 }
 .deck-large .deck-index {
@@ -2009,7 +1780,6 @@ button.slide-choice-opt:active:not(:disabled) {
   color: var(--ink-faint);
 }
 
-
 @media (max-width: 600px) {
   .deck:not(.deck-presenting) .deck-bar {
     justify-content: space-between;
@@ -2059,29 +1829,9 @@ button.slide-choice-opt:active:not(:disabled) {
     white-space: nowrap;
   }
 }
-
-@media (max-height: 540px) and (pointer: coarse) {
-  .deck-large .slide {
-    width: 100cqw;
-    height: 100cqh;
-    max-height: none;
-    aspect-ratio: auto;
-    font-size: 1rem;
-    padding: 1em min(5cqw, 2em);
-  }
-}
-@supports (font: -apple-system-body) {
-  @media (any-pointer: coarse) {
-    .deck .deck-index-item,
-    .deck .deck-act-index,
-    .deck .slide,
-    .deck-large .slide {
-      font: -apple-system-body;
-      font-family: var(--sans);
-    }
-    .deck .slide {
-      --px: min(7vw, 2.25em);
-    }
+@media (max-width: 720px) {
+  .deck-index-list {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -2093,16 +1843,19 @@ button.slide-choice-opt:active:not(:disabled) {
     animation: none;
   }
 }
-:root[data-still] .slide-choice-opt,
-:root[data-still] .slide-choice-send,
-:root[data-still] .deck-index,
-:root[data-away] .slide-choice-opt,
-:root[data-away] .slide-choice-send,
-:root[data-away] .deck-index {
+:root:is([data-still], [data-away]) :is(.slide-choice-opt, .slide-choice-send, .deck-index) {
   transition: none;
   animation: none;
 }
 
-.pl-deck-head { display: grid; gap: .2em; padding-bottom: .55em; border-bottom: 1px solid var(--line); }
-.pl-deck-head p { margin: 0; overflow-wrap: anywhere; }
-.slide .vis-take { margin-top: .6em; padding: .55em 0 .1em .8em; border-inline-start: 2px solid var(--ink-soft); }
+/* The deck's own title, over it, when it is not its first slide's. */
+.pl-deck-head {
+  display: grid;
+  gap: 0.2em;
+  padding-bottom: 0.55em;
+  border-bottom: 1px solid var(--line);
+}
+.pl-deck-head p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

@@ -24,8 +24,8 @@ import { say } from '../i18n/index.ts'
  * Only a chat that carries words of an incognito one is named from what she said after them, once the work ends.
  * Once she renames a chat herself, Faro leaves its name alone.
  *
- * Not in an incognito chat, a task's or one between agents, nor in one Faro named itself (a handoff): only where her
- * first words named it, and «Bienvenida», where she lands after the first run (services/onboarding.ts).
+ * Not in an incognito chat, a task's or one between agents, nor in one Faro named itself (its own «Faro», where the
+ * first run lands): only where her first words named it.
  *
  * What a title is made from: her own words, and Faro's replies there from before the chat read anything from outside
  * (a page, an e-mail, a tool's result, a document: conversations.tainted_from_seq), from her first words on. From then
@@ -183,7 +183,7 @@ export class Titles {
     if (!this.ours(row) || row.title_by !== 'words' || row.titled_seq !== null) return false
     // Faro asking for a name meanwhile is answered by this one.
     this.asked.delete(conversationId)
-    // The start of the chat, from her first words on: what Faro said before she spoke («Bienvenida») is not its topic.
+    // The start of the chat, from her first words on: what Faro said before she spoke is not its topic.
     const start = app.conversations.messages(row.id, { limit: 40, beforeSeq: firstSeqs(app, row.id) })
     const from = start.findIndex(herWord)
     if (from < 0) return false

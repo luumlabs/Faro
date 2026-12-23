@@ -674,15 +674,8 @@ test('the appointment a look followed is deleted: the look that change starts is
   }
 })
 
-test('a source she revoked, its agenda full, or a row that is not what it should be: nothing is planned that should not be', async () => {
+test('its agenda full, or a row that is not what it should be: nothing is planned that should not be', async () => {
   const { app, agent, chat, cleanup } = setup()
-  // A source whose permission she took away (nothing calls this yet: the one source there is, Faro's own calendar,
-  // has no permission to take away): skipped with its reason, and it does not come back.
-  const followed = daily(app, agent.id, chat.id, { what: 'Si cambió la cita con la notaría Ficticia', source: { tipo: 'calendar', id: 'evt_notaria' }, revision: 3 })
-  assert.equal(V.skipChecksForSource(app, 'calendar', 'evt_notaria', 'retiró el permiso de ese calendario'), 1)
-  assert.deepEqual([row(app, followed.id).status, row(app, followed.id).repeat], ['skipped', null])
-  assert.equal(V.repeatChecks(app, past(followed.dueAt, 5)), 0)
-
   // One that follows a source Faro has no record of (not «gone») and ended keeps following it in its next look.
   const src = daily(app, agent.id, chat.id, { what: 'Si cambió la cita con el dentista Ficticio', source: { tipo: 'calendar', id: 'evt_dentista' }, revision: 1, strict: true })
   app.db.update('checks', src.id, { status: 'done', ran_at: new Date().toISOString(), bank: 2, tainted: 1 })

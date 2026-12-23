@@ -51,8 +51,8 @@
   border-radius: 50%;
   background: var(--lamp);
 }
-.base-link[data-state='live']::before { background: #369674; }
-.base-link[data-state='away']::before { background: #d46a53; }
+.base-link[data-state='live']::before { background: var(--ink); }
+.base-link[data-state='away']::before { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-soft); }
 .base-link:enabled { text-decoration: underline; text-underline-offset: 3px; }
 /*
  * Los dos lados. Cada uno lleva lo suyo (`.top-slot`, que pone el lugar de delante: ui/TopSlots.tsx) y un tramo vacío

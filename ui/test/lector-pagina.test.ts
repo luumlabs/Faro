@@ -309,6 +309,17 @@ test('the sources button opens all links before starting a reader request', asyn
   assert.equal(host.querySelector('.rd-title')?.textContent, view.title)
 })
 
+test('an address the device did not let copy says so where it was asked for', async (t) => {
+  const { host, open } = await mount(t)
+  await open()
+  // Nothing here has a clipboard, and the page cannot copy by itself either.
+  const copy = host.querySelector('.rd-actions-list')!.querySelectorAll('button').find((b) => b.textContent === 'Copiar el enlace')!
+  copy.dispatchEvent(new FakeEvent('click', { bubbles: true, cancelable: true }))
+  await settle(20)
+  assert.equal(copy.textContent, 'No pude copiarlo.')
+  assert.ok(host.querySelectorAll('[role="status"]').some((s) => s.textContent === 'No pude copiarlo.'), 'and a screen reader hears it')
+})
+
 test('a failed source read retries the same URL without leaving the article', async (t) => {
   let attempts = 0
   const paths: string[] = []
@@ -346,9 +357,9 @@ test('a thing Faro shows opens its details also when its page could be read here
   thing.dispatchEvent(new FakeEvent('click', { bubbles: true, detail: 1 }))
   await settle()
   assert.equal(host.querySelector('.rd-panel'), null, 'a thing does not open the reader')
-  const sheet = () => dom.document.body.querySelector('.pd-layer')
+  const sheet = () => dom.document.body.querySelector('.ps-layer')
   assert.ok(sheet() !== null)
-  sheet()!.querySelector('.pd-close')!.dispatchEvent(new FakeEvent('click', { bubbles: true, detail: 1 }))
+  sheet()!.querySelector('.ps-close')!.dispatchEvent(new FakeEvent('click', { bubbles: true, detail: 1 }))
   await new Promise((done) => setTimeout(done, 220))
   await settle()
   assert.ok(sheet() === null)

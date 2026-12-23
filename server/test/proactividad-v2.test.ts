@@ -278,6 +278,71 @@ test('one live notice per subject: a newer one replaces the unread older one; ne
   cleanup()
 })
 
+test('a quiet notice never takes away an alert nobody has seen: both stay until she sees it; what rings, or comes after she saw it, takes its place', () => {
+  const { app, agent, chat, cleanup } = setup()
+  quietNow(app, false)
+  const live = () => app.notifications.list().filter((n) => !n.read).map((n) => n.title).sort()
+  const tell = (title: string, body: string, nivel: 'ahora' | 'resumen', asunto?: string) => A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, origin: 'background', title, body, nivel, asunto }).notification!
+  const cancelled = tell('Vuelo IB3166 cancelado', 'Sale otro a las 21:10.', 'ahora', 'vuelo')
+  tell('Vuelo IB3166: sin cambios', 'Sigue cancelado.', 'resumen', 'vuelo')
+  assert.deepEqual(live(), ['Vuelo IB3166 cancelado', 'Vuelo IB3166: sin cambios'])
+  assert.deepEqual(app.notifications.unseen().map((n) => n.id), [cancelled.id], 'a phone that comes back still finds it')
+  // A quiet question on it does not take it away either.
+  const card = A.createAsk(app, { agentId: agent.id, originConversationId: chat.id, conversationId: chat.id, question: '¿Pido el reembolso del vuelo IB3166?', options: twoOptions, asunto: 'vuelo', tainted: false, origin: 'background', foreground: false })
+  assert.equal(card.delivered, 'resumen')
+  assert.deepEqual(app.notifications.unseen().map((n) => n.id), [cancelled.id])
+  A.withdrawAsk(app, card.ask.id)
+  // Once she saw it, the newest one stands for the subject, however quiet it is.
+  app.notifications.markSeen([cancelled.id])
+  tell('Vuelo IB3166: nuevo horario', 'Sale mañana a las 9:00.', 'resumen', 'vuelo')
+  assert.deepEqual(live(), ['Vuelo IB3166: nuevo horario'])
+  // And what rings takes the place of what was there, seen or not.
+  tell('Vuelo IB3166: embarca ya', 'Puerta K12.', 'ahora', 'vuelo')
+  tell('Vuelo IB3166: última llamada', 'Puerta K14.', 'ahora', 'vuelo')
+  assert.deepEqual(live(), ['Vuelo IB3166: última llamada'])
+  cleanup()
+})
+
+test('a held alert that rings at last takes the place of the older one on its subject', () => {
+  const { app, agent, chat, cleanup } = setup()
+  quietNow(app, false)
+  app.db.setSetting('rhythm.lastWakeDay', R.wakeDay(R.rhythm(app.db).quiet, new Date()))
+  const tell = (title: string) => A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, origin: 'background', tainted: true, title, body: 'Míralo.', nivel: 'ahora', asunto: 'vuelo' }).notification!
+  const first = tell('Vuelo IB3166 cancelado')
+  const second = tell('Vuelo IB3166: te dan plaza a las 21:10')
+  assert.equal(second.held, 'ya hubo un aviso en la última hora')
+  assert.equal(app.notifications.get(first.id)!.read, false, 'what rang stays while the news waits')
+  app.db.run('UPDATE notifications SET created_at = ? WHERE id = ?', new Date(Date.now() - 61 * 60_000).toISOString(), first.id)
+  const [rang] = A.redeliverHeld(app).rang
+  assert.deepEqual(app.notifications.list().filter((n) => !n.read).map((n) => n.id), [rang])
+  cleanup()
+})
+
+test('a question that waits in silence rings when it takes the place of one that rang and nobody saw', () => {
+  const { app, agent, chat, cleanup } = setup()
+  quietNow(app, false)
+  const ask = (question: string, nivel: 'ahora' | 'resumen') => A.createAsk(app, { agentId: agent.id, originConversationId: chat.id, conversationId: chat.id, question, options: twoOptions, asunto: 'hotel', nivel, tainted: false, origin: 'background', foreground: false })
+  const first = ask('¿Reservo el hotel de la plaza?', 'ahora')
+  const second = ask('El de la plaza ya no tiene sitio: ¿reservo el del puerto?', 'resumen')
+  assert.equal(A.getAsk(app.db, first.ask.id).status, 'withdrawn')
+  assert.equal(second.delivered, 'ahora')
+  assert.deepEqual(app.notifications.unseen().map((n) => n.ask?.id), [second.ask.id])
+  // One she saw leaves its place to a quiet one.
+  app.notifications.markSeen(app.notifications.unseen().map((n) => n.id))
+  assert.equal(ask('¿Reservo mejor el de la estación?', 'resumen').delivered, 'resumen')
+  cleanup()
+})
+
+test('two notices with no subject of their own and a title that says little are two subjects', () => {
+  const { app, agent, chat, cleanup } = setup()
+  const tell = (title: string, body: string) => A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, origin: 'background', title, body })
+  tell('Es hoy', 'La cita con el dentista, a las 17:30.')
+  assert.deepEqual(tell('Para hoy', 'Llega el paquete de la librería.').replaced, [])
+  assert.equal(tell('Tu paquete de la librería', 'Está en el portal.').replaced.length, 0)
+  assert.equal(tell('Tu paquete de la librería', 'Lo recogió la vecina.').replaced.length, 1)
+  cleanup()
+})
+
 // ── Questions with options ────────────────────────────────────────────────────────────────────────────────
 
 test('questions: answered once (the agent resumes once, in the card’s chat), «Más tarde», expiry, superseded, never asked twice', () => {
@@ -351,6 +416,31 @@ test('questions: answered once (the agent resumes once, in the card’s chat), �
   assert.ok(events.some(([t, id, s]) => t === 'ask.created' && id === ask.id && s === 'open'))
   assert.ok(events.some(([t, id, s]) => t === 'ask.updated' && id === short.ask.id && s === 'expired'))
   off()
+  cleanup()
+})
+
+test('a routine of hers asks each night, whether she answered or let the last one pass; the same day it does not insist, and Faro’s own question is still asked once', () => {
+  const { app, agent, chat, stubResume, cleanup } = setup()
+  stubResume()
+  quietNow(app, false)
+  const gas = app.tasks.create({ agentId: agent.id, title: 'El gas', instructions: 'Pregúntale si cerró el gas.', schedule: { type: 'daily', time: '22:00' }, createdBy: 'user' })
+  const night = (n: number, hours = 0) => new Date(Date.now() + n * 24 * 3_600_000 + hours * 3_600_000)
+  const ask = (at: Date, over: Record<string, unknown> = {}) =>
+    A.createAsk(app, { agentId: agent.id, originConversationId: gas.conversationId, conversationId: gas.conversationId, question: '¿Cerraste el gas?', options: [{ etiqueta: 'Sí' }, { etiqueta: 'Todavía no' }], nivel: 'ahora', tainted: false, origin: 'task', hers: true, foreground: false, at, ...over }).ask
+  A.answerAsk(app, ask(night(0)).id, { option: 'o1' })
+  assert.throws(() => ask(night(0, 0.01)), /Ya te respondió «Sí»/, 'the same day it is the same question')
+  const second = ask(night(1))
+  app.notifications.markSeen(app.notifications.unseen().map((n) => n.id))
+  A.expireAsks(app, night(1, 13))
+  assert.equal(A.getAsk(app.db, second.id).status, 'expired')
+  A.answerAsk(app, ask(night(2)).id, { option: 'o1' })
+  // Her reminder asks as often as she said, also twice in a day.
+  app.tasks.update(gas.id, { reminder: true })
+  assert.equal(ask(night(2, 0.01)).status, 'open')
+  // A question of Faro's own is asked once: another day it is still the same one.
+  const own = { originConversationId: V.backgroundConversation(app, agent.id), conversationId: chat.id, question: '¿Contesto a la invitación de Marta?', options: twoOptions, origin: 'background', hers: false }
+  A.answerAsk(app, ask(night(3), own).id, { option: 'o1' })
+  assert.throws(() => ask(night(4), own), /Ya te respondió/)
   cleanup()
 })
 
@@ -652,7 +742,7 @@ test('waking up: the first heartbeat sends one free digest with what waited; not
   const seen = A.deliverNotice(app, { ...base, title: 'Boletín', body: 'x', nivel: 'resumen' })
   app.notifications.markRead([seen.notification!.id])
   const ask = A.createAsk(app, { agentId: agent.id, originConversationId: chat.id, conversationId: chat.id, question: '¿Renuevo el seguro del coche?', options: twoOptions, tainted: false, origin: 'background', foreground: false })
-  const spent = app.notifications.sentToday()
+  const spent = app.notifications.rangToday().count
 
   assert.equal(V.notePresence(app, { device: 'iphone' }, tomorrowAt(5, 0)).wake, false, 'too early in the quiet hours')
   const r = V.notePresence(app, { device: 'iphone' }, tomorrowAt(7, 45))
@@ -663,7 +753,7 @@ test('waking up: the first heartbeat sends one free digest with what waited; not
   assert.equal(digest.title, 'Mientras dormías')
   assert.deepEqual(digest.items!.map((i) => [i.kind, i.id]), [['ask', ask.ask.id], ['notice', held.notification!.id]])
   assert.match(digest.body, /1 pregunta y 1 aviso te esperan/)
-  assert.equal(app.notifications.sentToday(), spent, 'the digest spends no budget')
+  assert.equal(app.notifications.rangToday().count, spent, 'the digest spends no budget')
   assert.equal(app.db.get('SELECT digest_id FROM notifications WHERE id = ?', held.notification!.id)!.digest_id, digest.id)
   assert.equal(V.notePresence(app, { device: 'mac' }, tomorrowAt(7, 50)).wake, false, 'once a day')
   assert.equal(R.netDue(app.db, tomorrowAt(8, 30)), false)
@@ -679,6 +769,42 @@ test('waking up: the first heartbeat sends one free digest with what waited; not
   quiet.app.db.setSetting('paused', true)
   assert.equal(V.notePresence(quiet.app, { device: 'mac' }, tomorrowAt(8, 10)).wake, false, 'paused')
   quiet.cleanup()
+})
+
+test('what she had already is not told again: a notice read in Faro is in no digest, and a pass knows of it and of the alarm of an appointment', () => {
+  const { app, agent, chat, cleanup } = setup()
+  const noon = todayAtNoon()
+  const read = A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, origin: 'background', title: 'Llegó la factura de la luz', body: '64 €', nivel: 'resumen' })
+  const waits = A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, origin: 'background', title: 'Cambió el horario del gimnasio', body: 'Abre a las 7.', nivel: 'resumen' })
+  app.notifications.markSeen([read.notification!.id])
+  assert.deepEqual(A.pendingDigest(app.db).notices.map((n) => n.id), [waits.notification!.id])
+  A.deliverNotice(app, { agentId: null, conversationId: null, origin: 'chat', hers: true, deterministic: true, title: 'Dentista', body: 'A las 17:30.', nivel: 'ahora' })
+  app.notifications.send({ agentId: null, title: 'No puedo mirar tu correo', body: 'Mail no responde.' })
+  app.db.run('UPDATE notifications SET created_at = ?', noon.toISOString())
+  const told = () => V.vigiaPrompt(app, agent.id, noon).split('\n\n').find((p) => p.startsWith('Hoy ya le contaste')) ?? ''
+  assert.match(told(), /Llegó la factura de la luz/)
+  assert.match(told(), /Dentista/)
+  assert.doesNotMatch(told(), /gimnasio|No puedo mirar/, 'one waits still; the other is about Faro')
+  app.agents.update(agent.id, { tools: agent.tools.filter((t) => t !== 'apps') })
+  assert.doesNotMatch(told(), /Dentista/, 'one that does not read her calendar is not told of it')
+  cleanup()
+})
+
+test('a day that begins late: the brief is told the hour it is, and its line is not a morning’s', async () => {
+  const { app, cleanup } = setup()
+  app.setMorningBrief(true, undefined, 'wake')
+  let said = ''
+  script.plan = (text) => {
+    if (!text.startsWith('[Tarea programada «Resumen de la mañana»]')) return { text: 'NADA' }
+    said = text
+    return { calls: [{ name: 'brief_publish', args: { headline: 'Te queda una cita hoy' } }] }
+  }
+  app.db.setSetting('rhythm.lastWakeDay', R.dayOf(new Date()))
+  const digest = await V.notePresence(app, { device: 'iphone' }, tomorrowAt(18, 30)).delivery
+  assert.match(said, /empieza a las 18:30/)
+  assert.doesNotMatch(said, /acaba de despertarse/)
+  assert.deepEqual([digest!.title, digest!.body], ['Tu día', 'Te queda una cita hoy'])
+  cleanup()
 })
 
 for (const source of ['own headline', 'other headline', 'other notice']) {
@@ -738,14 +864,6 @@ test('the morning brief «al despertar»: it runs when she wakes up and its line
   assert.equal(morningBriefState(app).mode, 'fixed', 'the same time keeps it')
   app.setMorningBrief(false, undefined, 'wake')
   assert.deepEqual(morningBriefState(app), { enabled: false, time: '08:00', mode: 'wake' })
-
-  // The update: her 08:00 one becomes «al despertar»; a time she chose stays.
-  for (const [time, mode] of [['08:00', 'wake'], ['07:15', 'fixed']] as const) {
-    app.db.update('tasks', task.id, { schedule: JSON.stringify({ type: 'daily', time }) })
-    app.db.run("DELETE FROM settings WHERE key IN ('upgrade.brief.v2', 'morningBrief.mode')")
-    app.seed()
-    assert.equal(app.db.setting('morningBrief.mode', ''), mode, time)
-  }
   cleanup()
 })
 
@@ -852,6 +970,24 @@ test('routines Faro proposes: only after ≥ 3 days at a similar hour, one a wee
   cleanup()
 })
 
+test('what she asked to be told every day is never paused for not being opened: her reminder and her «avísame si…», which she reads on her lock screen', () => {
+  const { app, agent, cleanup } = setup()
+  const old = (title: string, over: Record<string, unknown>) => {
+    const t = app.tasks.create({ agentId: agent.id, title, instructions: title, schedule: { type: 'daily', time: '22:00' }, createdBy: 'user', ...over } as any)
+    app.db.update('tasks', t.id, { created_at: daysAgo(30, 9).toISOString() })
+    for (let i = 0; i < 6; i++) A.deliverNotice(app, { agentId: agent.id, conversationId: t.conversationId, title: `${title}, día ${i}`, body: 'Ya toca.', nivel: 'ahora', origin: 'task', hers: true, asunto: `dia-${i}` })
+    return t.id
+  }
+  const watch = { type: 'watch', command: 'echo 1', minutes: 30 }
+  const pill = old('Tomar la pastilla', { reminder: true })
+  const price = old('El precio del tren a Valdemar', { schedule: watch })
+  const news = old('Noticias de tecnología', {})
+  const own = old('Lo que Faro vigila por su cuenta', { schedule: watch, createdBy: 'agent', own: true })
+  assert.deepEqual(Auto.pauseUnwatchedRoutines(app).map((p) => p.id).sort(), [news, own].sort())
+  assert.deepEqual([pill, price].map((t) => app.tasks.get(t).enabled), [true, true])
+  cleanup()
+})
+
 test('a routine the agent proposes keeps its own buttons: each says what it schedules, one at least schedules it, and a button that schedules nothing is the agent’s own «entonces»', async () => {
   const { app, chat, ctx, resumed, stubResume, cleanup } = setup()
   stubResume()
@@ -944,7 +1080,7 @@ function listen(server: Server): Promise<number> {
   return new Promise((r) => server.listen(0, '127.0.0.1', () => r((server.address() as any).port)))
 }
 
-test('API: presence, rhythm, checks, asks and the brief’s mode over HTTP; «Borrar todo» takes them too', async () => {
+test('API: presence, rhythm, checks, asks and the brief’s mode over HTTP', async () => {
   const { app, agent, chat, stubResume, resumed, cleanup } = setup()
   stubResume()
   app.db.setSetting('rhythm.lastWakeDay', R.wakeDay(R.rhythm(app.db).quiet, todayAtNoon())) // she woke up today (at night «today's wake» would be tomorrow's)
@@ -993,9 +1129,6 @@ test('API: presence, rhythm, checks, asks and the brief’s mode over HTTP; «Bo
   assert.ok(Array.isArray(today.json.asks))
   assert.ok('digest' in today.json)
 
-  V.eraseProactive(app.db)
-  for (const table of ['presence', 'asks', 'checks', 'automation_proposals']) assert.equal(app.db.get(`SELECT COUNT(*) AS n FROM ${table}`)!.n, 0, table)
-  assert.equal(app.db.setting('rhythm.quiet', null), null)
   server.close()
   cleanup()
 })
@@ -1023,69 +1156,4 @@ test('las rutinas se detectan sobre sus últimos 3000 mensajes, no sobre los má
   said(app, chat.id, 'qué tiempo hace hoy', daysAgo(1, 7, 55))
   assert.ok(Auto.repeatedRequests(app.db).some((c) => c.signature.startsWith('tiempo')), 'lo último que pidió cuenta aunque haya más de 3000 mensajes')
   cleanup()
-})
-
-test('an agenda change brings one automatic review forward, with no extra pass in observe mode or during retry', async () => {
-  const { app, cleanup } = setup()
-  try {
-    const d = new Date(2026, 10, 12, 12)
-    const after = (minutes: number) => new Date(d.getTime() + minutes * 60_000)
-    app.db.setSetting('rhythm.quiet', { start: '22:00', end: '06:30' })
-    R.markWoke(app.db, d)
-    app.db.setSetting('vigia.lastRunAt', d.toISOString())
-    app.db.setSetting('proactivity', 'observe')
-    R.calendarHint(app.db, after(5))
-    assert.equal(R.rhythmView(app.db, after(10)).vigia.nextAt, after(180).toISOString())
-    app.db.setSetting('proactivity', 'auto')
-    R.calendarHint(app.db, after(10))
-    R.calendarHint(app.db, after(11))
-    assert.equal(R.rhythmView(app.db, after(12)).vigia.nextAt, after(45).toISOString())
-    assert.equal(await V.maybeVigia(app, after(44)), null)
-    app.db.setSetting('vigia.retryAt', after(60).toISOString())
-    assert.equal(R.rhythmView(app.db, after(45)).vigia.nextAt, after(60).toISOString())
-    assert.equal(await V.maybeVigia(app, after(45)), null)
-    const started = await V.maybeVigia(app, after(60))
-    assert.equal((await started!.run).status, 'quiet')
-    assert.equal(R.rhythmView(app.db, after(61)).vigia.nextAt, after(240).toISOString())
-    app.db.setSetting('proactivity', 'off')
-    assert.equal(R.rhythmView(app.db, after(61)).vigia.nextAt, null)
-  } finally {
-    cleanup()
-  }
-})
-
-test('Mail hints require access, merge bursts, respect off and expire on a successful review', async () => {
-  const { noteMailAccess, pollMail } = await import('../src/services/mail-pulse.ts')
-  const { app, agent, cleanup } = setup()
-  try {
-    const d = new Date(2026, 10, 12, 12)
-    const after = (min: number) => new Date(d.getTime() + min * 60_000)
-    const since = d.toISOString()
-    app.db.setSetting('vigia.lastRunAt', since)
-    const calls: string[] = []
-    const read = async (s: string) => { calls.push(s); return true }
-    const local = Object.create(app)
-    Object.defineProperty(local, 'realMac', { value: true })
-    if (!agent.tools.includes('mail')) app.agents.update(agent.id, { tools: [...agent.tools, 'mail'] })
-    const check = (min: number) => pollMail(local, since, after(min), read)
-    await check(1)
-    noteMailAccess(local, agent.id)
-    app.db.setSetting('capabilities.disabled', ['mail'])
-    await check(2)
-    app.db.setSetting('capabilities.disabled', [])
-    app.db.setSetting('proactivity', 'off')
-    await check(18)
-    app.db.setSetting('proactivity', 'auto')
-    assert.deepEqual(calls, [])
-    await Promise.all([check(35), check(35)])
-    assert.deepEqual(calls, [since])
-    R.mailHint(app.db, after(36))
-    R.calendarHint(app.db, after(36))
-    assert.equal(R.reviewSchedule(app.db, after(36)).due, after(36).getTime())
-    assert.equal(R.reviewSchedule(app.db, after(36)).source, 'mail')
-    app.db.setSetting('vigia.lastRunAt', after(37).toISOString())
-    assert.equal(R.reviewSchedule(app.db, after(38)).earlier, false)
-    R.mailHint(app.db, after(39))
-    assert.equal(R.reviewSchedule(app.db, after(40)).due, after(52).getTime())
-  } finally { cleanup() }
 })

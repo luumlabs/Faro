@@ -16,7 +16,6 @@ import { coreTools } from '../src/tools/core.ts'
 import { moneyConnector, toolsFor } from '../src/tools/registry.ts'
 import { knownSite, nameFitsEnding, rememberOpened, urlOrigin } from '../src/tools/provenance.ts'
 import { sandboxAvailable, sandboxProfile } from '../src/tools/seatbelt.ts'
-import { App } from '../src/app.ts'
 import type { Tool } from '../src/tools/types.ts'
 
 /*
@@ -541,22 +540,6 @@ test('connectors: a payments connector added by address or command is money too 
   assert.deepEqual([pay.tier, pay.money], [3, true])
   assert.equal(policy.evaluate('agt_1', pay, false).effect, 'ask', 'the «*» rule never covers money')
   cleanup()
-})
-
-// ── Low · «Nunca» for one agent is not bypassed by moving its work ──
-
-test('«Nunca» for one agent still binds its work once it has moved to Faro', async () => {
-  const mail: Action = { tool: 'mail_send', category: 'messages', tier: 2, title: 'Enviar', details: {} }
-  const dir = mkdtempSync(join(tmpdir(), 'faro-audit-app-'))
-  const app = new App({ dataDir: dir })
-  const inv = app.agents.create({ template: 'research', provider: 'deepseek', model: 'm', reasoning: 'off', name: 'Investigador' } as any)
-  app.policy.addRule({ agentId: inv.id, category: 'messages', tool: '*', conditions: {}, effect: 'deny', note: '' })
-  const main = app.agents.create({ template: 'main', role: 'main', provider: 'deepseek', model: 'm' })
-  const { migrateSoloFaro } = await import('../src/agents/solo-faro.ts')
-  migrateSoloFaro(app)
-  assert.equal(app.policy.evaluate(main.id, mail, false).effect, 'deny')
-  app.db.close()
-  rmSync(dir, { recursive: true, force: true })
 })
 
 // ── Low · the plugin card says what runs without asking ──

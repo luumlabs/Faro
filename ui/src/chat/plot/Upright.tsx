@@ -1,11 +1,9 @@
 import { useId, type CSSProperties } from 'react'
-import { formatValue } from '../../components/chat/visual/format.ts'
 import { areaPath, barPath, edgePath, fit, linePath, runs, textWidth, type Pt } from '../../components/chat/visual/geometry.ts'
-import { endLabels, namesAtEnd, runUnder } from '../../components/chat/visual/labels.ts'
-import { FS, layoutUpright, markY, NAME_ROW } from '../../components/chat/visual/layout.ts'
-import { finite, type Upright } from '../../components/chat/visual/plot.ts'
-import { hatched, hue } from '../../components/chat/visual/tones.ts'
-import { AreaFade, DryEdge, Edge, Hatch, painted, paintsAll, shapeSeed, WashShape } from './Paint.tsx'
+import { barAt, FS, layoutUpright, markY, NAME_ROW } from '../../components/chat/visual/layout.ts'
+import type { Rect, Upright } from '../../components/chat/visual/plot.ts'
+import { hatched, ONE } from '../../components/chat/visual/tones.ts'
+import { Edge, Fade, gradeId, Grades, hatchId, Hatches, Now, paintsAll, Shape, shapeSeed, type Dress, type Grade } from './Paint.tsx'
 import { tone } from './tone.ts'
 
 /** The order a bar comes in when the chart has just arrived (one every 40 ms, at most 450: styles/plot-paint.css). */
@@ -13,149 +11,111 @@ const order = (i: number): CSSProperties => ({ '--i': i }) as CSSProperties
 
 /**
  * Categories across, values up: bars, lines, areas, both; a histogram; a waterfall. `focus`: the series in front
- * (chosen or previewed from the legend); the others retire. `names`: each series' name, for the end of its line.
- * `seed`: the chart's own tremor. `fresh`: it has just arrived and draws itself in. `window`: the categories she
- * zoomed to (only they are drawn, the lines reaching on to the edges of the plot), and `left` the room its values axis
- * keeps at that zoom.
+ * (chosen or previewed from the legend); the others retire. `seed`: the chart's own tremor. `fresh`: it has just
+ * arrived and draws itself in. `window`: the categories she zoomed to (only they are drawn, the lines reaching on to
+ * the edges of the plot), and `left` the room its values axis keeps at that zoom.
  *
- * Bars are painted washes (sea first, tones.ts) with their exact edge of ink at the value. A single area is a painted
- * wash that thins towards its base under its line, with the pigment gathered along that line where the water dried; each
- * band of a stack is an even wash of its own (a band that faded would leave the one under it looking like paper). A line
- * is ink. A milestone is a dashed hairline of ink at its category, top to bottom, with its words in serif over the plot.
- * The names under the axis are the layout's (layout.ts `axisNames`): every so often, the edges of a histogram's bins, or
- * every step of a waterfall.
+ * A bar is a body of ink, deep at its value and paler at its foot, with the exact edge of the value on it (Paint.tsx);
+ * the parts of a stack are even, a hair of paper apart, and only the end of the stack has that edge. When a chart
+ * measures one thing and one of its bars is highlighted, that one is in the lighthouse's light and the others step
+ * back. A line is ink, over a thin wash when it is an area; on its own, the light is where it has got to. The bars say
+ * their values themselves when they all fit, and then there is no axis; the names of a few lines are at their ends
+ * (layout.ts decides both; Legend.tsx `EndNames` writes the names, which can be touched).
  */
-export function UprightPlot({ m, W, locale, label, focus, names, seed = 0, fresh, window, left, tall }: { m: Upright; W: number; locale: string; label: string; focus?: number; names?: string[]; seed?: number; fresh?: boolean; window?: { from: number; to: number }; left?: number; tall?: number }) {
+export function UprightPlot({ m, W, locale, label, focus, seed = 0, fresh, window, left, tall }: { m: Upright; W: number; locale: string; label: string; focus?: number; seed?: number; fresh?: boolean; window?: { from: number; to: number }; left?: number; tall?: number }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
   const L = layoutUpright(m, W, locale, { window, left, tall })
-  const { H, f, y, fmt, band, x, base, say, from, to, names: axis } = L
+  const { H, f, y, fmt, band, x, base, from, to, names: axis } = L
   const zoomed = from > 0 || to < m.labels.length - 1
   const seen = (i: number) => i >= from && i <= to
   // A line reaches on to the point just past each edge of what is in view (the plot cuts it there).
   const near = <T,>(values: T[]): (T | null)[] => (zoomed ? values.map((v, i) => (i >= from - 1 && i <= to + 1 ? v : null)) : values)
   // The series in front (the legend's) is a place among the series, not a tone: a bar is behind when it is another's.
   const back = (series: number) => focus !== undefined && series !== focus
-  // The bars, placed; whether their washes are painted is decided for the chart as a whole.
+
+  // ── The bars ──
+  const stacked = m.rects.some((r) => r.inner !== undefined)
+  const one = m.rects.every((r) => r.tone === ONE)
+  const some = m.rects.some((r) => r.dim)
+  const dress = (r: Rect): Dress => (one ? (!some ? 'one' : r.dim ? 'onerest' : 'lit') : r.dim ? 'rest' : '')
+  // Placed; whether their edges are drawn by hand is decided for the chart as a whole.
   const bars = m.rects.filter((r) => seen(r.i)).map((r) => {
-    const w = Math.max(1, band.width / r.slots - (r.slots > 1 ? 1 : 0))
-    const x0 = band.start(r.i) + (band.width / r.slots) * r.slot
+    const { x0, w } = barAt(band, r)
     const [a, b] = [y(r.from), y(r.to)]
     const up = r.to >= r.from
-    return { r, w, x0, top: Math.min(a, b), h: Math.abs(a - b), up, d: barPath(x0, Math.min(a, b), w, Math.abs(a - b), up ? 'up' : 'down', r.square ? 0 : 2) }
+    // A part another one stands on ends a hair before it: the paper between them tells them apart.
+    const cut = r.inner && Math.abs(a - b) > 4 ? 2 : 0
+    const [top, h] = [Math.min(a, b) + (up ? cut : 0), Math.abs(a - b) - cut]
+    const path = (more: number) => barPath(x0, up ? top : top - more, w, h + more, up ? 'up' : 'down', r.square ? 0 : 3)
+    const d = path(0)
+    // Which side of the zero it is on (a step of a waterfall may cross it).
+    const side = r.from >= 0 && r.to >= 0 ? 'u' : r.from <= 0 && r.to <= 0 ? 'd' : undefined
+    return { r, w, x0, top, h, up, side, dress: dress(r), d, long: d && r.from === 0 ? path(2) : d }
   })
-  const paintBars = paintsAll(bars.filter((b) => b.d).map((b) => ({ w: b.w, perimeter: 2 * (b.w + b.h) })))
-  // What the model highlighted is said as what she picks is: a brush of ink under its name, its name and its figure in
-  // ink. The bar itself stays as it is; the others step back.
-  const lit = new Set(m.rects.some((r) => r.dim) ? m.rects.filter((r) => !r.dim).map((r) => r.i) : [])
-  // The pen hatch: on the sand once there are four colours to tell apart, and on every tone of a later lap (the seventh
-  // series is the first one's colour again, and not quietly).
-  const sandHatch = new Set(m.rects.map((r) => hue(r.tone))).size >= 4
-  const hatch = (n: number) => hatched(n) || (hue(n) === 4 && sandHatch)
-  // Separate grouped bars tile horizontally. Once dense, a single SVG path per tone
-  // draws the same subpaths and keeps the DOM small when reading or zooming history.
-  const batchBars = !paintBars && !fresh && bars.length > 96 &&
-    bars.every(({ r }) => r.slots > 1 && band.width / r.slots >= 1)
-  const batches = new Map<string, { n: number; state: string; shapes: string[]; edges: string[] }>()
-  if (batchBars) {
+  const paint = paintsAll(bars.filter((b) => b.d).map((b) => ({ w: b.w, perimeter: 2 * (b.w + b.h) })))
+  const graded = (b: (typeof bars)[number]): Grade => ({ n: b.r.tone, dress: b.dress, way: b.up ? 'up' : 'down' })
+  // Many grouped bars tile across. Once dense, a single path per tone draws the same shapes and keeps the drawing small
+  // while she reads or zooms a long history.
+  const batched = !paint && !fresh && bars.length > 96 && bars.every(({ r }) => r.slots > 1 && band.width / r.slots >= 1)
+  const batches = new Map<string, { n: number; back: boolean; dress: Dress; shapes: string[]; edges: string[] }>()
+  if (batched) {
     for (const b of bars) {
-      const n = b.r.tone
-      const state = back(b.r.series) ? 'dim' : b.r.dim ? 'rest' : ''
-      const key = `${n}:${state}`
+      const key = `${b.r.tone}:${back(b.r.series)}:${b.dress}`
       let group = batches.get(key)
-      if (!group) {
-        group = { n, state, shapes: [], edges: [] }
-        batches.set(key, group)
-      }
+      if (!group) batches.set(key, (group = { n: b.r.tone, back: back(b.r.series), dress: b.dress, shapes: [], edges: [] }))
       if (b.d) group.shapes.push(b.d)
-      if (b.h >= 1) {
-        const edge = b.up ? b.top : b.top + b.h
-        group.edges.push(edgePath(b.x0, edge, b.x0 + b.w, edge))
-      }
+      if (b.h >= 1) group.edges.push(edgePath(b.x0, b.up ? b.top : b.top + b.h, b.x0 + b.w, b.up ? b.top : b.top + b.h))
     }
   }
-  const pen = bars.some((b) => b.d && hatch(b.r.tone)) || m.layers.some((l) => hatched(l.tone)) || m.lines.some((l) => l.fill && hatched(l.tone))
-  // Areas: under a line filled to its base (one wash that thins towards it), or a layer of a stack between its own sums
-  // (an even wash). `dry` is the line the water dried along; `line` is the edge of ink a band draws for itself (a single
-  // area's edge is its line, drawn with its dot further on).
+
+  // ── The areas: a thin wash under a line, or the bands of a stack, each between two sums ──
   const keep = (i: number) => !zoomed || (i >= from - 1 && i <= to + 1)
-  const areas = [
-    ...m.layers.map((l, j) => {
-      const pts = l.to.flatMap((v, i): Pt[] => (keep(i) ? [[x(i), y(v)]] : []))
-      const lower = l.from.flatMap((v, i): Pt[] => (keep(i) ? [[x(i), y(v)]] : []))
-      const line = linePath(pts, m.curve)
-      return { key: `a${j}`, n: l.tone, series: l.series, d: areaPath(pts, lower, m.curve), toward: undefined, line, dry: line, band: true }
-    }),
-    ...m.lines.flatMap((l, j) =>
-      l.fill
-        ? runs(near(l.values), x, y)
-            .filter((run) => run.pts.length > 1)
-            .map((run, k) => ({ key: `f${j}:${k}`, n: l.tone, series: l.series, d: areaPath(run.pts, base, m.curve), toward: { to: 'base' as const, y: base }, line: '', dry: linePath(run.pts, m.curve), band: false }))
-        : [],
-    ),
-  ]
-  const paintAreas = paintsAll(areas.map(() => ({ w: W - f.l - f.r, perimeter: 2 * (W - f.l - f.r) + 2 * (H - f.t - f.b) })))
-  const fades = [...new Map(areas.map((a) => [`${a.n}${a.band ? 'b' : ''}`, a] as const)).values()]
-  const clip = `url(#${uid}c)`
+  const under = m.lines.flatMap((l, j) =>
+    l.fill
+      ? runs(near(l.values), x, y)
+          .filter((run) => run.pts.length > 1)
+          .map((run, k) => ({ key: `f${j}:${k}`, series: l.series, d: areaPath(run.pts, base, m.curve) }))
+      : [],
+  )
+  const layers = m.layers.map((l, j) => {
+    const pts = (values: number[]) => values.flatMap((v, i): Pt[] => (keep(i) ? [[x(i), y(v)]] : []))
+    const top = pts(l.to)
+    return { key: `a${j}`, n: l.tone, series: l.series, d: areaPath(top, pts(l.from), m.curve), line: linePath(top, m.curve), last: j === m.layers.length - 1 }
+  })
+  const tones = [...m.rects.map((r) => r.tone), ...m.layers.map((l) => l.tone)]
   // Zoomed, nothing of the data leaves the plot: the lines and areas reach its edges and stop there.
   const frame = zoomed ? `url(#${uid}z)` : undefined
-  // Each line's name where it ends, when there are a few lines and room for them: over or under its own last
-  // stretch, never on it.
-  const lineEnds = [...m.lines.map((l) => ({ n: l.series, at: l.values })), ...m.layers.map((l) => ({ n: l.series, at: l.to as (number | null)[] }))]
-  const nameRoom = Math.min(160, (W - f.l - f.r) / 2)
-  const ends =
-    names && namesAtEnd(lineEnds.length, W)
-      ? endLabels(
-          lineEnds.flatMap((l, li) => {
-            const i = l.at.findLastIndex((v, k) => finite(v) && seen(k))
-            if (i < 0) return []
-            const name = names[l.n] ?? ''
-            // As wide as the letters really are: the count of geometry.ts falls short with the system's font.
-            const x0 = x(i) - 6 - textWidth(fit(name, FS, nameRoom), FS) * 1.25
-            // Its last stretch, back from its end as far as its name reaches (and one point past it).
-            const run: Pt[] = []
-            for (let k = i; k >= 0 && seen(k) && finite(l.at[k]); k--) {
-              run.unshift([x(k), y(l.at[k]!)])
-              if (x(k) < x0) break
-            }
-            // And the other lines there: the name is never written over any of them either.
-            const others = lineEnds.flatMap((o, oi) => {
-              if (oi === li) return []
-              const there = runUnder(o.at.flatMap((v, k): Pt[] => (finite(v) && seen(k) ? [[x(k), y(v)]] : [])), x0, x(i))
-              return there ? [there] : []
-            })
-            // (An end's `tone` is only what tells it from the others: here, the series.)
-            return [{ x: x(i), y: y(l.at[i]!), name, tone: l.n, under: runUnder(run, x0, x(i)), others }]
-          }),
-          { top: f.t + FS, bottom: H - f.b - 4 },
-        )
-      : []
+  // A line on its own is in the light where it has got to: the one thing of it that is new.
+  const now = m.lines.length === 1 && !m.rects.length && !m.layers.length
   return (
     <svg className="plot" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} data-fresh={fresh ? '' : undefined}>
-      {(fades.length > 0 || pen || paintBars || zoomed) && (
-        <defs>
-          {zoomed && (
-            <clipPath id={`${uid}z`}>
-              <rect x={f.l} y={0} width={Math.max(0, W - f.l - f.r)} height={H - f.b + 1} />
+      <defs>
+        {zoomed && (
+          <clipPath id={`${uid}z`}>
+            <rect x={f.l} y={0} width={Math.max(0, W - f.l - f.r)} height={H - f.b + 1} />
+          </clipPath>
+        )}
+        {/* The hand trembles; the zero the bars stand on does not: they go a little past it, and are cut there. */}
+        {paint && (
+          <>
+            <clipPath id={`${uid}cu`}>
+              <rect x={-3} y={-3} width={W + 6} height={Math.max(0, base + 3)} />
             </clipPath>
-          )}
-          {fades.map((a) => (
-            <AreaFade key={`${a.n}${a.band ? 'b' : ''}`} id={`${uid}f${a.n}${a.band ? 'b' : ''}`} n={a.n} even={a.band} />
-          ))}
-          {pen && <Hatch id={`${uid}h`} />}
-          {/* The paint trembles; the plot's edges do not: no wash crosses the axis or leaves the plot. */}
-          {(paintBars || paintAreas) && (
-            <clipPath id={`${uid}c`}>
-              <rect x={f.l - 3} y={0} width={W - f.l - f.r + 6} height={H - f.b} />
+            <clipPath id={`${uid}cd`}>
+              <rect x={-3} y={base} width={W + 6} height={Math.max(0, H - base)} />
             </clipPath>
-          )}
-        </defs>
-      )}
-      {m.yLabel && (
+          </>
+        )}
+        {!stacked && !batched && <Grades uid={uid} of={bars.map(graded)} />}
+        <Hatches uid={uid} of={tones} />
+        {under.length > 0 && <Fade id={`${uid}f`} many={m.lines.length > 1} />}
+      </defs>
+      {L.heading && (
         <text x={0} y={FS} className="axis-name">
-          {fit(m.yLabel, FS, W)}
+          {fit(L.heading, FS, W)}
         </text>
       )}
-      {y.ticks.map((v) => (
+      {L.ticks.map((v) => (
         <g key={v}>
           <line x1={f.l} x2={W - f.r} y1={y(v)} y2={y(v)} className={v === 0 ? 'base' : 'grid'} />
           <text x={f.l - 8} y={y(v) + 3.5} textAnchor="end">
@@ -165,67 +125,64 @@ export function UprightPlot({ m, W, locale, label, focus, names, seed = 0, fresh
       ))}
       {(m.marks?.length ?? 0) > 0 && <Marks L={L} H={H} />}
       <g clipPath={frame}>
-      {areas.map((a, k) => {
-        // Painted, its edge trembles; a wash (never the ink) keeps the pigment that settled along the bottom of an area
-        // that reaches its base. A stack's band is the same wash all through; a single area thins towards its base.
-        const p = paintAreas && a.d ? painted(a.d, shapeSeed(seed, 500 + k), a.toward) : undefined
-        return (
-          <g key={a.key} className={back(a.series) ? 'dim' : undefined}>
-            <g className={`pp-area ${tone(a.n)}${fresh ? ' pp-reveal' : ''}`} clipPath={p ? `url(#${uid}c)` : undefined}>
-              <path d={p ? p.body : a.d} fill={`url(#${uid}f${a.n}${a.band ? 'b' : ''})`} />
-              {p && a.toward && <path d={p.pool} className="pp-pool" />}
-              <DryEdge id={`${uid}e${k}`} d={a.dry} n={a.n} />
-              {hatched(a.n) && a.d && <path d={a.d} className="pp-hatch" fill={`url(#${uid}h)`} />}
-            </g>
-            {a.line && <path d={a.line} className={`line brim ${tone(a.n)} series-line`} />}
-          </g>
-        )
-      })}
-      {batchBars && [...batches].map(([key, group]) => {
-        const d = group.shapes.join('')
-        return (
-          <g key={key} className={group.state || undefined}>
-            <path d={d} className={`fill ${tone(group.n)} pp-shape`} />
-            {d && hatch(group.n) && <path d={d} className="pp-hatch" fill={`url(#${uid}h)`} />}
-            {group.edges.length > 0 && <path className="pp-edge" d={group.edges.join('')} />}
-          </g>
-        )
-      })}
-      {!batchBars && bars.map((b, k) => {
-        const n = b.r.tone
-        // Behind (the legend's solo) is dimmer than the rest of a chart with one bar highlighted.
-        const cls = `${back(b.r.series) ? 'dim' : b.r.dim ? 'rest' : ''}${fresh ? ` ${b.up ? 'pp-rise' : 'pp-fall'}` : ''}`.trim() || undefined
-        const edge = b.up ? b.top : b.top + b.h
-        return (
-          <g key={`r${k}`} className={cls} style={fresh ? order(b.r.i) : undefined}>
-            <g clipPath={paintBars ? clip : undefined}>
-              <WashShape d={b.d} seed={shapeSeed(seed, k)} n={n} paint={paintBars} className="pp-shape" />
-            </g>
-            {b.d && hatch(n) && <path d={b.d} className="pp-hatch" fill={`url(#${uid}h)`} />}
-            {b.h >= 1 && <Edge x0={b.x0} y0={edge} x1={b.x0 + b.w} y1={edge} />}
-          </g>
-        )
-      })}
-      {m.links.filter((l) => seen(l.i) && seen(l.i + 1)).map((l) => (
-        <line key={`k${l.i}`} x1={band.start(l.i) + band.width} x2={band.start(l.i + 1)} y1={y(l.level)} y2={y(l.level)} className="grid" />
-      ))}
-      {say &&
-        m.rects.map((r, k) => (
-          <text key={`v${k}`} x={x(r.i)} y={r.to >= 0 ? y(r.to) - 5 : y(r.to) + FS + 3} textAnchor="middle" className={`value${r.dim ? ' back' : lit.has(r.i) ? ' hi' : ''}${fresh ? ' pp-late' : ''}`}>
-            {formatValue(r.to, m.format, locale, { compact: true })}
-          </text>
+        {under.map((a) => (
+          <path key={a.key} d={a.d} className={`pp-under${back(a.series) ? ' dim' : ''}${fresh ? ' pp-reveal' : ''}`} style={{ fill: `url(#${uid}f)` }} />
         ))}
-      {m.lines.map((l, j) =>
-        runs(near(l.values), x, y).map((run, k) => (
-          <g key={`l${j}:${k}`} className={back(l.series) || l.dim ? 'dim' : undefined}>
-            {run.pts.length > 1 ? <path d={linePath(run.pts, m.curve)} className={`line${l.fill ? ' brim' : ''} ${tone(l.tone)} series-line`} /> : null}
-            {/* Where the line ends (or a value that stands alone): a small full dot; after a value that is missing, also
-                where it starts again, so a gap reads as two shores and not as a line cut short. */}
-            {k > 0 && run.pts.length > 1 && <circle cx={run.pts[0]![0]} cy={run.pts[0]![1]} r={2.5} className={`fill bare${l.fill ? ' brim' : ''} ${tone(l.tone)}${fresh ? ' pp-late' : ''}`} />}
-            <circle cx={run.pts[run.pts.length - 1]![0]} cy={run.pts[run.pts.length - 1]![1]} r={2.5} className={`fill bare${l.fill ? ' brim' : ''} ${tone(l.tone)}${fresh ? ' pp-late' : ''}`} />
+        {layers.map((a) => (
+          <g key={a.key} className={`${back(a.series) ? 'dim' : ''}${fresh ? ' pp-reveal' : ''}`.trim() || undefined}>
+            <path d={a.d} className={`pp-ink ${tone(a.n)}`} />
+            {hatched(a.n) && a.d && <path d={a.d} className="pp-hatch" style={{ fill: `url(#${hatchId(uid, a.n)})` }} />}
+            <path d={a.line} className={a.last ? 'line' : 'pp-between'} />
           </g>
-        )),
-      )}
+        ))}
+        {batched &&
+          [...batches].map(([key, group]) => {
+            const d = group.shapes.join('')
+            return (
+              <g key={key} className={group.back ? 'dim' : undefined}>
+                <path d={d} className={`pp-ink ${tone(group.n)}`} data-dress={group.dress || undefined} />
+                {d && hatched(group.n) && <path d={d} className="pp-hatch" style={{ fill: `url(#${hatchId(uid, group.n)})` }} />}
+                {group.edges.length > 0 && <path className="pp-edge" data-dress={group.dress || undefined} d={group.edges.join('')} />}
+              </g>
+            )
+          })}
+        {!batched &&
+          bars.map((b, k) => {
+            // Behind (the legend's solo) is dimmer than the rest of a chart with one bar highlighted.
+            const cls = `${back(b.r.series) ? 'dim' : ''}${fresh ? ` ${b.up ? 'pp-rise' : 'pp-fall'}` : ''}`.trim() || undefined
+            const edge = b.up ? b.top : b.top + b.h
+            return (
+              <g key={`r${k}`} className={cls} style={fresh ? order(b.r.i) : undefined}>
+                <g clipPath={paint && b.side ? `url(#${uid}c${b.side})` : undefined}>
+                  <Shape d={paint ? b.long : b.d} seed={shapeSeed(seed, k)} n={b.r.tone} paint={paint} dress={b.dress} grade={stacked ? undefined : gradeId(uid, graded(b))} />
+                </g>
+                {b.d && hatched(b.r.tone) && <path d={b.d} className="pp-hatch" style={{ fill: `url(#${hatchId(uid, b.r.tone)})` }} />}
+                {b.h >= 1 && !b.r.inner && <Edge x0={b.x0} y0={edge} x1={b.x0 + b.w} y1={edge} dress={b.dress} />}
+              </g>
+            )
+          })}
+        {m.links.filter((l) => seen(l.i) && seen(l.i + 1)).map((l) => (
+          <line key={`k${l.i}`} x1={band.start(l.i) + band.width} x2={band.start(l.i + 1)} y1={y(l.level)} y2={y(l.level)} className="grid" />
+        ))}
+        {/* With no axis to draw it, the bars still stand on their zero. */}
+        {!L.ticks.length && <line x1={f.l} x2={W - f.r} y1={base} y2={base} className="base" />}
+        {m.lines.map((l, j) =>
+          runs(near(l.values), x, y).map((run, k, all) => {
+            const [first, last] = [run.pts[0]!, run.pts[run.pts.length - 1]!]
+            const cls = `${tone(l.tone)}${fresh ? ' pp-late' : ''}`
+            return (
+              <g key={`l${j}:${k}`} className={back(l.series) || l.dim ? 'dim' : undefined}>
+                {run.pts.length > 1 && m.rects.length > 0 && <path d={linePath(run.pts, m.curve)} className="pp-casing" />}
+                {run.pts.length > 1 && <path d={linePath(run.pts, m.curve)} className={`line ${tone(l.tone)}${fresh ? ' pp-reveal' : ''}`} />}
+                {now && k === all.length - 1 && <Now x={last[0]} y={last[1]} id={`${uid}n`} fresh={fresh} />}
+                {/* Where the line ends (or a value that stands alone): a full dot; after a value that is missing, also
+                    where it starts again, so a gap reads as two shores and not as a line cut short. */}
+                {k > 0 && run.pts.length > 1 && <circle cx={first[0]} cy={first[1]} r={3} className={`pp-point ${cls}`} />}
+                <circle cx={last[0]} cy={last[1]} r={k === all.length - 1 ? 4 : 3} className={`pp-point ${cls}`} />
+              </g>
+            )
+          }),
+        )}
       </g>
       {m.target && L.target && (
         <g>
@@ -237,30 +194,16 @@ export function UprightPlot({ m, W, locale, label, focus, names, seed = 0, fresh
           </text>
         </g>
       )}
-      {ends.map((e) => (
-        <text key={`n${e.tone}`} x={e.x - 6} y={e.at} textAnchor="end" className={`value pp-name${back(e.tone) ? ' dim' : ''}`}>
-          {fit(e.name, FS, nameRoom)}
+      {L.says.map((s, k) => (
+        <text key={`v${k}`} x={s.x} y={s.y} textAnchor={s.anchor} className={`value${s.dim ? ' back' : some || now ? ' hi' : ''}${fresh ? ' pp-late' : ''}`}>
+          {s.text}
         </text>
       ))}
-      {axis.some((n) => lit.has(n.key)) && (
-        <defs>
-          <HighlightBrush id={`${uid}b`} />
-        </defs>
-      )}
-      {axis.map((n) => {
-        const at = H - f.b + 15 + n.row * NAME_ROW
-        // As wide as the letters really are: the count of geometry.ts falls short with the system's font.
-        const w = textWidth(n.text, FS) * 1.2 + 6
-        const x0 = n.anchor === 'start' ? n.x - 3 : n.anchor === 'end' ? n.x - w + 3 : n.x - w / 2
-        return (
-          <g key={`x${n.key}`}>
-            {lit.has(n.key) && <rect className="pp-hi-brush" x={r1(x0)} y={at + 3} width={r1(w)} height={2.5} rx={1.25} fill={`url(#${uid}b)`} />}
-            <text x={n.x} y={at} textAnchor={n.anchor} className={lit.has(n.key) ? 'hi' : undefined}>
-              {n.text}
-            </text>
-          </g>
-        )
-      })}
+      {axis.map((n) => (
+        <text key={`x${n.key}`} x={n.x} y={H - f.b + 15 + n.row * NAME_ROW} textAnchor={n.anchor} className={some && m.rects.some((r) => r.i === n.key && !r.dim) ? 'hi' : undefined}>
+          {n.text}
+        </text>
+      ))}
       {m.xLabel && (
         <text x={f.l + (W - f.l - f.r) / 2} y={H - 2} textAnchor="middle" className="axis-name">
           {fit(m.xLabel, FS, W - f.l - f.r)}
@@ -280,9 +223,12 @@ function Marks({ L, H }: { L: ReturnType<typeof layoutUpright>; H: number }) {
     <g className="pp-marks">
       {L.marks.map((k) => {
         const ty = markY(top, L.marks, k)
+        // Down to the plot's foot, or as far as the figure that stands on its bar.
+        const figure = L.says.filter((s) => s.anchor === 'middle' && Math.abs(s.x - k.x) < textWidth(s.text, FS) / 2 + 4)
+        const foot = Math.max(ty + 6, Math.min(H - L.f.b, ...figure.map((s) => s.y - 11)))
         return (
           <g key={k.i}>
-            <line className="pp-mark-line" x1={Math.round(k.x) + 0.5} x2={Math.round(k.x) + 0.5} y1={ty + 4} y2={H - L.f.b} />
+            <line className="pp-mark-line" x1={Math.round(k.x) + 0.5} x2={Math.round(k.x) + 0.5} y1={ty + 4} y2={foot} />
             {k.text && (
               <text className="pp-mark" x={k.tx} y={ty} textAnchor={k.anchor}>
                 {k.text}
@@ -292,19 +238,5 @@ function Marks({ L, H }: { L: ReturnType<typeof layoutUpright>; H: number }) {
         )
       })}
     </g>
-  )
-}
-
-const r1 = (v: number) => Math.round(v * 10) / 10
-
-/** The house's brush, in ink: a stroke that begins and ends in nothing (tokens.css `--brush`), as what she picks has. */
-export function HighlightBrush({ id }: { id: string }) {
-  return (
-    <linearGradient id={id} x1="0" x2="1" y1="0" y2="0">
-      <stop offset="0" stopColor="var(--ink)" stopOpacity="0" />
-      <stop offset="0.12" stopColor="var(--ink)" stopOpacity="1" />
-      <stop offset="0.8" stopColor="var(--ink)" stopOpacity="1" />
-      <stop offset="1" stopColor="var(--ink)" stopOpacity="0" />
-    </linearGradient>
   )
 }

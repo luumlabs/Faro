@@ -195,7 +195,7 @@ export function answerVaultEdit(app: App, askId: string, body: unknown, who: Pri
     recordAuthenticatedAskDecision(app.db, askId, who!)
   })
   if (removed.length) {
-    app.vault.afterDelete?.()
+    for (const s of removed) app.vault.afterDelete?.(s.id)
     void app.vault.purge().catch(() => undefined)
   }
   bus.publish({ type: 'ask.updated', ask: getAsk(app.db, askId) })

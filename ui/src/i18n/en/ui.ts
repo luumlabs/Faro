@@ -50,7 +50,6 @@ export default {
   responder: 'Answer',
   otraCosa: 'Something else',
   masTarde: 'Later',
-  tePregunto: 'I’m asking you',
   hoy: 'Today',
   manana: 'Tomorrow',
   loHaceFaro: 'Faro does it',

@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite'
 /*
  * Reliability (docs/jueces/20): work cut by Stop, a quit or a crash is told truthfully and never replayed as if it
  * had not happened; what waits in a queue survives a restart; a full disk never wedges a routine or an approval;
- * faro.db has rotating copies, a startup check and a way back; sleep does not count as «sin progreso».
+ * faro.db has rotating copies, a startup check and a way back; what the Mac slept is told apart from time awake.
  * Every database lives in a temp folder; nothing here touches the person's data.
  */
 
@@ -1276,27 +1276,77 @@ test('disk full: «Siempre» writes the rule and the decision together, or neith
   app.db.close()
 })
 
+// ── The heartbeat and who listens ───────────────────────────────────────────────────────────────────────────────
+
+test('a beat: what one step cannot do never keeps a start, nor what is due, from going on', async () => {
+  const { app, agent } = setup()
+  const soon = { type: 'once' as const, at: new Date(Date.now() + 60_000).toISOString() }
+  const due = app.tasks.create({ agentId: agent.id, title: 'Regar el limonero', instructions: 'Riega el limonero', schedule: soon, createdBy: 'user' })
+  app.db.run('UPDATE tasks SET next_run_at = ? WHERE id = ?', past(1000), due.id)
+  const unanswered = app.tasks.create({ agentId: agent.id, title: 'Podar el rosal', instructions: 'x', schedule: soon, createdBy: 'suggested', enabled: false })
+  app.db.run('UPDATE tasks SET next_run_at = ? WHERE id = ?', past(3 * 86_400_000), unanswered.id)
+  const refuse = () => {
+    throw diskFull()
+  }
+  app.approvals.expireDue = refuse
+  app.approvals.retryWrites = refuse
+  app.runtime.pruneExpired = refuse
+  app.runtime.settle = refuse
+  app.challenge.expireDue = refuse
+  app.tasks.delete = refuse
+  await app.start()
+  await until(() => requests.some((r) => lastUser(r).includes('Regar el limonero')))
+  await app.stop()
+})
+
+test('the bus: a listener that fails leaves the others hearing, and whoever told goes on', () => {
+  const heard: string[] = []
+  const off = [
+    bus.subscribe(() => heard.push('before')),
+    bus.subscribe(() => {
+      throw new Error('its socket is closed')
+    }),
+    bus.subscribe(() => heard.push('after')),
+  ]
+  try {
+    bus.publish({ type: 'activity' })
+    assert.deepEqual(heard, ['before', 'after'])
+  } finally {
+    for (const stop of off) stop()
+  }
+})
+
 // ── Sleep ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('sleep: a jump of the wall clock is a sleep, and only time awake counts as «sin progreso»', () => {
+test('sleep: hours without a beat are a sleep, and only time awake counts; a clock put right or a busy process is none', () => {
   let wall = 1_000_000
-  let mono = 0
-  const clock = new SleepClock(() => wall, () => mono)
-  wall += 20_000
-  mono += 20_000
+  let up = 0
+  let busy = 0
+  const clock = new SleepClock(() => wall, () => up, () => busy)
+  const pass = (ms: number) => { wall += ms; up += ms }
+  pass(20_000)
   assert.equal(clock.check(), undefined)
   const before = wall
-  wall += 2 * 3_600_000 // two hours asleep: the monotonic clock did not move
-  mono += 1_000
+  pass(2 * 3_600_000) // two hours asleep: on a Mac every clock goes on through them
+  busy += 300
   const slept = clock.check()!
-  assert.ok(slept && slept.to - slept.from > 3_590_000)
-  assert.ok(clock.awakeBetween(before - 60_000, wall) < 5 * 60_000, 'a task last updated before the sleep has not stalled')
-  // Awake again: eleven quiet minutes after waking are a stall.
+  assert.deepEqual(slept, { from: before, to: wall })
+  assert.ok(clock.awakeBetween(before - 60_000, wall) <= 60_000)
+  // Awake again: the time counts.
   const woke = wall
-  wall += 11 * 60_000
-  mono += 11 * 60_000
+  for (let beats = 0; beats < 33; beats++) {
+    pass(20_000)
+    assert.equal(clock.check(), undefined)
+  }
+  assert.equal(clock.awakeBetween(woke, wall), 11 * 60_000)
+  // The clock of the Mac is put right: nobody slept.
+  wall += 3 * 3_600_000
+  up += 20_000
   assert.equal(clock.check(), undefined)
-  assert.ok(clock.awakeBetween(woke, wall) > 10 * 60_000)
+  // Three minutes of work without a beat.
+  pass(180_000)
+  busy += 170_000
+  assert.equal(clock.check(), undefined)
 })
 
 test('sleep: approvals expire by their stored time, and a late yes runs nothing', async () => {

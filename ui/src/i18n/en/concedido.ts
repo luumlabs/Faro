@@ -3,7 +3,6 @@ export default {
   siguienteRevision: 'Next review expected {cuando}',
   ultimaRevision: 'Last review {cuando}',
   reintento: 'Review incomplete. Next attempt expected {cuando}',
-  cambioAgenda: 'Moved up after a change',
   vigilancias: 'Watches',
   detener: 'Stop',
   falloVigilancia: { one: 'Last check failed', other: '{n} checks failed in a row' },

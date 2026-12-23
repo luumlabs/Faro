@@ -93,7 +93,7 @@ const TOUCHES = ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const
  * may ring for it (server/src/services/push.ts). A phone in front is in her hand. `what`: newer words of the same
  * place take the place of the ones nobody saw.
  */
-function whenTouched(what: string, go: () => void) {
+export function whenTouched(what: string, go: () => void) {
   if (platform === 'mobile') return go()
   if (!untouched.size) for (const type of TOUCHES) window.addEventListener(type, touched, { capture: true, passive: true })
   untouched.set(what, go)
@@ -202,25 +202,27 @@ function tell(ids: string[]) {
   markSeen(ids)
 }
 
-let pendingSeen: { ids: string[]; read: boolean }[] = []
+/** What she did with it besides having it in front: open it, or put it away. */
+type Did = 'opened' | 'away'
+let pendingSeen: { ids: string[]; did?: Did }[] = []
 
-/** Shown here (`read`: opened here): the other device drops it and does not say it again. */
-function markSeen(ids: string[], read = false) {
+/** Shown here: the other device drops it and does not say it again. */
+function markSeen(ids: string[], did?: Did) {
   if (!ids.length) return
   const { clientEpoch } = getState()
   const retry = () => {
     if (clientEpoch !== getState().clientEpoch) return
-    pendingSeen.push({ ids, read })
+    pendingSeen.push({ ids, did })
     if (pendingSeen.length > 50) pendingSeen.shift()
   }
   if (!hasClient()) return retry()
-  void api().post('/api/notifications/seen', { ids, read }).catch(retry)
+  void api().post('/api/notifications/seen', { ids, read: !!did, away: did === 'away' }).catch(retry)
 }
 
 function flushSeen() {
   const waiting = pendingSeen
   pendingSeen = []
-  for (const w of waiting) markSeen(w.ids, w.read)
+  for (const w of waiting) markSeen(w.ids, w.did)
 }
 
 let badgeTimer: number | undefined
@@ -461,7 +463,6 @@ function onAskUpdated(raw: unknown) {
   void phone.askLeft(a.id, a.status !== 'open')
 }
 
-/** Every event from the server passes through here (api/store.ts). */
 /** El panel de ⌥Espacio oye los mismos eventos que la ventana: solo la ventana avisa (si no, un aviso llegado con el
  * panel delante se marcaría como visto sin que nadie lo dibujara). */
 const isPanel = typeof location !== 'undefined' && (location.hash === '#quick' || location.hash === '#companion')
@@ -475,6 +476,7 @@ function listenForAsks() {
   if (platform === 'mobile') onAsksLoaded(() => void phone.registerAskTypes())
 }
 
+/** Every event from the server passes through here (api/store.ts). */
 export function handleNoticeEvent(e: any) {
   if (isPanel) return
   if (!e || typeof e.type !== 'string') return
@@ -668,7 +670,7 @@ export function openTap(raw: unknown) {
   dismissLine()
   if (tap.noticeId) {
     remember(tap.noticeId)
-    markSeen([tap.noticeId], true)
+    markSeen([tap.noticeId], 'opened')
   }
   goTo(tap)
 }
@@ -677,7 +679,7 @@ export function openTap(raw: unknown) {
 function answered(result: 'sent' | 'queued' | 'gone' | 'review', askId: string, tap: Tap) {
   if (tap.noticeId) {
     remember(tap.noticeId)
-    markSeen([tap.noticeId], true)
+    markSeen([tap.noticeId], 'opened')
     void phone.clear([tap.noticeId])
   }
   if (result === 'sent') return
@@ -763,7 +765,7 @@ export function dismissNotices(ids: readonly string[]) {
     if (line?.tap.noticeId === id) dismissLine()
   }
   dismissedVersion++
-  markSeen(mine, true)
+  markSeen(mine, 'away')
   bump('notifications')
   dismissSubs.forEach((s) => s())
 }

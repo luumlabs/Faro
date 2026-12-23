@@ -1,9 +1,10 @@
-import { DatabaseSync, backup as sqliteBackup } from 'node:sqlite'
-import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { DatabaseSync, backup as sqliteBackup, type DatabaseSyncOptions, type SQLOutputValue } from 'node:sqlite'
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, statfsSync, utimesSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { Db } from '../db.ts'
 import { log } from '../util.ts'
-import { checkFile, scrub } from './backup-scrub.ts'
+import { checkFile, scrub, type CopyJob } from './backup-scrub.ts'
+import { ERASE, INCOGNITO_IDLE_MS, type Erased } from './erase.ts'
 export { checkFile }
 import { Worker } from 'node:worker_threads'
 
@@ -13,33 +14,38 @@ import { Worker } from 'node:worker_threads'
  * - A rotating online copy (SQLite's backup API, page by page while Faro keeps working) at most once a day, one
  *   right after migrations ran, and one before migrations touch the only copy (VACUUM INTO, synchronous).
  * - Only the newest KEEP copies stay, in <data>/backups (0700, like the data folder). faro.db is a few MB.
- * - A copy never keeps what Faro promised not to keep: incognito chats are taken out of it, and after something is
- *   deleted on purpose (a forgotten memory, a deleted conversation) the copies are replaced by a fresh one.
+ * - A copy never keeps what Faro promised not to keep: incognito chats are taken out of it, and what is deleted on
+ *   purpose (a conversation, a routine, a Cofre item) leaves the copies of other days too. A forgotten memory was told
+ *   in many places: a fresh copy takes the place of them all.
  * - «Borrar todo» deletes every copy.
- * - A damaged file set aside when a copy replaced it is erased by itself once a newer good copy exists (she is told,
- *   app.ts). One set aside because no copy was good (Faro started empty) stays until «Borrar todo»: a newer copy of an
- *   empty base replaces nothing.
+ * - A damaged file set aside is erased by itself once a newer good copy exists (she is told, app.ts). One set aside when
+ *   no copy was good stays until «Borrar todo»: what could not be read of it is nowhere else.
  * - A copy is checked (quick_check) before it takes any place: one that is not good, because a page of the running
  *   faro.db went bad, is thrown away and the older copies stay (and she is told). What a quit or a crash left half
  *   made (a `.tmp` copy, a half-finished recovery) is swept at the next start.
- * - At startup, a file that fails `PRAGMA quick_check` (or is not a database at all) is moved aside and the newest
- *   copy that passes is put in its place; the person is told what was restored and from when (app.ts).
+ * - At startup, a file that fails `PRAGMA quick_check` is made again from all that can be read of it, with the newest copy
+ *   that passes for the rest; one of which nothing can be read gives its place to that copy. The damaged file is moved
+ *   aside and the person is told (app.ts). Damage only in its indexes, plain or full-text, is put right in the file
+ *   itself, at startup or when a copy finds it.
  */
 
 export const BACKUP_DIR = 'backups'
+/** What SQLite may leave beside a file. */
+const SIDECARS = ['-wal', '-shm', '-journal']
 const KEEP = 4
 const DAY_MS = 24 * 3_600_000
-/** Written inside a damaged folder when no copy replaced it: no newer copy erases it, only «Borrar todo». */
+/** Written inside a damaged folder when there was no good copy: no newer one erases it, only «Borrar todo». */
 const NO_COPY_MARK = '.sin-copia'
-/** After a deletion the copies are refreshed, at most this often (a burst of deletions makes one copy). */
+/** After a deletion the copies are put right, at most this often (a burst of deletions is one pass). */
 const REFRESH_DELAY_MS = 30_000
 /** A refresh that failed (disk full, a write error) is tried again after this. */
 const REFRESH_RETRY_MS = 5 * 60_000
 /**
- * Kept in faro.db: a deletion was made on purpose and the copies that still hold it have not been replaced yet. It
- * survives a quit; the next start, a retry or the hourly check pays it.
+ * Kept in faro.db: what the copies are owed. OWED, a fresh one in the place of them all; ERASED, the rows deleted that
+ * they may still have (Erased[]). It survives a quit; the next start, a retry or the hourly check pays it.
  */
 const OWED = 'backups.refreshOwed'
+const ERASED = 'backups.erased'
 
 export interface BackupFile {
   file: string
@@ -52,25 +58,13 @@ export interface BackupFile {
 
 /** What the startup check did with a damaged faro.db. */
 export interface Recovery {
-  /** When the copy that replaced it was taken; null when no copy was good and Faro starts empty. */
+  /** When the copy that gave what could not be read was taken; null when no copy was good. */
   restoredFrom: string | null
   /** Where the damaged file was moved (kept for the person, erased with «Borrar todo»). */
   damagedAt: string
   reason: string
-  /** What was read back from the damaged file after the copy (or the blank database) took its place: payments and model spend, see rescueSpending. */
-  rescued?: Rescued
-  /** Completed checks and answered questions recovered as facts, never inferred from their due date. */
-  progress?: RecoveredProgress
-}
-
-/** What rescueSpending brought back, and whether it could read everything. */
-export interface Rescued {
-  /** Payments (ledger rows) that the restored database did not have. */
-  payments: number
-  /** Rows of any of the three tables, payments included. */
-  rows: number
-  /** Something in the damaged file could not be read: payments after the copy may still be missing. */
-  incomplete: boolean
+  /** The tables with something that could not be read, which is as the copy has it. Null when nothing could: all is as in the copy, or faro.db starts empty. */
+  partly: string[] | null
 }
 
 function stamp(d = new Date()) {
@@ -96,6 +90,9 @@ export function isTransientWrite(e: unknown): boolean {
   if (code === 13 || code === 10) return true
   return /database or disk is full|disk I\/O error/i.test(String((e as Error | null)?.message ?? ''))
 }
+
+/** The bytes of a file; none when it is not there. */
+const sizeOf = (file: string) => statSync(file, { throwIfNoEntry: false })?.size ?? 0
 
 export function backupDir(dataDir: string) {
   const dir = join(dataDir, BACKUP_DIR)
@@ -130,185 +127,270 @@ export function listBackups(dataDir: string, now = Date.now()): BackupFile[] {
   return out.sort((a, b) => Number(a.future) - Number(b.future) || b.at.getTime() - a.at.getTime() || b.name.localeCompare(a.name))
 }
 
-/** Throws when the open database fails quick_check (after one REINDEX, which repairs a damaged index). */
-export function assertHealthy(raw: DatabaseSync) {
-  const check = () => {
+/** Whether quick_check finds the open database whole. A damaged page can also make the check itself throw. */
+function whole(raw: DatabaseSync): boolean {
+  try {
     const rows = raw.prepare('PRAGMA quick_check').all() as { quick_check?: string }[]
     return rows.length === 1 && rows[0]?.quick_check === 'ok'
+  } catch (e) {
+    if (isCorruption(e)) return false
+    throw e
   }
-  if (check()) return
+}
+
+/** The tables FTS5 keeps for a full-text index, after its name. */
+const FULL_TEXT_PARTS = ['_data', '_idx', '_content', '_docsize', '_config']
+
+/** Something of faro.db as its schema has it: a table, an index, a view or a trigger. */
+interface Made {
+  type: string
+  name: string
+  sql: string
+}
+
+const schemaOf = (raw: DatabaseSync) => raw.prepare("SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'").all() as unknown as Made[]
+const isFullText = (m: Made) => /^CREATE VIRTUAL TABLE.*USING fts5\(/is.test(m.sql)
+
+/** Makes indexes, plain and full-text, from the tables that are there. */
+function makeIndexes(raw: DatabaseSync, indexes: Made[]) {
+  for (const { sql } of indexes) raw.exec(sql)
+  // What is deleted leaves a full-text index for good, as in db.ts.
+  for (const { name } of indexes.filter(isFullText)) raw.exec(`INSERT INTO ${name}(${name}) VALUES ('rebuild'); INSERT INTO ${name}(${name}, rank) VALUES ('secure-delete', 1);`)
+}
+
+/**
+ * Makes again, from the tables, what faro.db has only to find things sooner: its indexes and the full-text ones. The
+ * old ones leave the schema unread (dropping one walks all its pages, the damaged one too) and VACUUM takes the pages
+ * they filled. If the tables are damaged as well, the indexes stay as they were.
+ */
+function remakeIndexes(raw: DatabaseSync) {
+  const made = schemaOf(raw).filter((m) => m.type === 'index' || isFullText(m))
+  raw.enableDefensive(false)
   try {
-    raw.exec('REINDEX')
-  } catch {}
-  if (check()) return
+    raw.exec('PRAGMA writable_schema = ON; BEGIN IMMEDIATE')
+    const leave = raw.prepare('DELETE FROM sqlite_schema WHERE name = ?')
+    for (const { name } of made) for (const part of ['', ...FULL_TEXT_PARTS]) leave.run(name + part)
+    raw.exec('PRAGMA writable_schema = RESET')
+    makeIndexes(raw, made)
+    raw.exec('COMMIT')
+  } catch (e) {
+    if (raw.isTransaction) raw.exec('ROLLBACK')
+    throw e
+  } finally {
+    raw.exec('PRAGMA writable_schema = RESET')
+    raw.enableDefensive(true)
+  }
+  raw.exec('VACUUM')
+}
+
+/** Throws when the open database is damaged beyond its indexes, which are put right here. */
+export function assertHealthy(raw: DatabaseSync) {
+  if (whole(raw)) return
+  // A REINDEX puts back the rows an index lost; one with a page that cannot be read has to be made from nothing.
+  for (const repair of [() => raw.exec('REINDEX'), () => remakeIndexes(raw)]) {
+    try {
+      repair()
+    } catch (e) {
+      // No room to do it, or another process has the file: it is not given up as damaged for that.
+      if (isTransientWrite(e) || sqliteCode(e) === 5) throw e
+    }
+    if (whole(raw)) return log.warn('faro.db tenía un índice dañado: rehecho desde sus tablas')
+  }
   throw Object.assign(new Error('faro.db no pasó la comprobación de integridad'), { errcode: 11 })
 }
 
 /**
- * A damaged faro.db (and its -wal/-shm) moves aside into backups/dañada-<fecha>, and the newest copy that passes
- * quick_check takes its place. Without a good copy Faro starts empty; the damaged file stays for the person.
+ * A damaged faro.db gives its place to one made again from all that can be read of it, with the newest copy that passes
+ * quick_check for the rest (remake); or to that copy, when nothing can. With neither, Faro starts empty. The damaged file
+ * (and its -wal/-shm) moves aside into backups/dañada-<fecha> and stays for the person.
  */
 export function recoverDatabase(dataDir: string, reason: string): Recovery {
   const file = join(dataDir, 'faro.db')
   const pending = `${file}.restoring`
-  const aside = join(backupDir(dataDir), `dañada-${stamp()}`)
-  // The good copy is made ready beside faro.db first (and flushed to the disk), while the damaged file is still in
-  // place: a full disk or a quit here leaves things as they were and the next start tries again. Only then does the
-  // damaged file move aside and the copy take its name, with one rename.
-  const ready = (from: string) => {
-    try {
-      rmSync(pending, { force: true })
-      copyFileSync(from, pending)
-      syncPath(pending)
-    } catch (e) {
-      rmSync(pending, { force: true })
-      throw e
-    }
-  }
+  const copy = listBackups(dataDir).find((b) => checkFile(b.file))
+  // An earlier recovery may have been cut just after moving it aside.
+  const moved = sizeOf(file) ? undefined : movedAside(dataDir, copy)
+  const aside = moved ? dirname(moved) : join(backupDir(dataDir), `dañada-${stamp()}`)
   const moveAside = () => {
     mkdirSync(aside, { recursive: true, mode: 0o700 })
-    for (const suffix of ['', '-wal', '-shm', '-journal']) {
-      if (existsSync(file + suffix)) renameSync(file + suffix, join(aside, `faro.db${suffix}`))
-    }
-    // Incognito chats never stay in a copy: not in this one either. Best effort, and without compacting a file that is
-    // already damaged (secure_delete overwrites what is deleted); if it cannot be opened, it stays as it was.
-    try {
-      if (existsSync(join(aside, 'faro.db'))) scrub(join(aside, 'faro.db'), false)
-    } catch {}
+    for (const suffix of ['', ...SIDECARS]) if (sizeOf(file + suffix)) renameSync(file + suffix, join(aside, `faro.db${suffix}`))
   }
-  for (const b of listBackups(dataDir)) {
-    if (!checkFile(b.file)) continue
-    ready(b.file)
-    moveAside()
-    renameSync(pending, file)
-    syncPath(dataDir)
-    log.warn(`faro.db estaba dañada (${reason}): recuperada de la copia ${b.name}`)
-    return { restoredFrom: b.at.toISOString(), damagedAt: aside, reason }
+  if (moved) moveAside()
+  // The new file is made ready beside faro.db first (and flushed to the disk), while the damaged one is still in place: a
+  // full disk or a quit here leaves things as they were and the next start tries again. Only then does the damaged file
+  // move aside and the new one take its name, with one rename.
+  let partly: string[] | undefined
+  try {
+    partly = sizeOf(moved ?? file) ? remake(moved ?? file, copy?.file, pending) : undefined
+    if (!partly && copy) copyFileSync(copy.file, pending)
+    syncPath(pending)
+  } catch (e) {
+    rmSync(pending, { force: true })
+    throw e
   }
   moveAside()
+  if (partly || copy) renameSync(pending, file)
+  else rmSync(pending, { force: true })
+  syncPath(dataDir)
+  // Incognito chats never stay in a copy: not in this one either. Best effort, and without compacting a file that is
+  // already damaged (secure_delete overwrites what is deleted); if it cannot be opened, it stays as it was.
   try {
-    writeFileSync(join(aside, NO_COPY_MARK), '')
+    if (existsSync(join(aside, 'faro.db'))) scrub(join(aside, 'faro.db'), false)
   } catch {}
-  log.warn(`faro.db estaba dañada (${reason}) y no había una copia buena: empiezo con una base nueva`)
-  return { restoredFrom: null, damagedAt: aside, reason }
-}
-
-/** What her limits are counted from and a repeated payment is recognised by: what a restored copy forgets when it is older than the damaged file. */
-const SPENDING_TABLES = ['ledger', 'payment_attempts', 'model_spend']
-
-/**
- * The damaged file to read the payments back from, after `recoverDatabase` put a copy in place. Normally the one it
- * just moved aside; when faro.db was already missing (a recovery cut between the two renames, the damaged file already
- * set aside by that one), that folder is empty and the file is in the newest earlier `dañada-*` folder.
- */
-export function damagedFileToRescue(dataDir: string, damagedAt: string): string {
-  const own = join(damagedAt, 'faro.db')
-  if (existsSync(own)) return own
-  try {
-    const earlier = readdirSync(join(dataDir, BACKUP_DIR))
-      .filter((n) => n.startsWith('dañada-') && join(dataDir, BACKUP_DIR, n) !== damagedAt && existsSync(join(dataDir, BACKUP_DIR, n, 'faro.db')))
-      .sort()
-      .at(-1)
-    if (earlier) return join(dataDir, BACKUP_DIR, earlier, 'faro.db')
-  } catch {}
-  return own
-}
-
-/**
- * After a copy (or a blank database) took the place of a damaged faro.db: the payments and the model spend written
- * after that copy are read back from the damaged file (read-only; a damaged page rarely takes the whole table) and
- * added to the new database. Without them the day, week and month limits and the guard against paying the same thing
- * twice would start from zero. Rows already there are left as they are. `incomplete` when something could not be read.
- */
-export function rescueSpending(raw: DatabaseSync, damagedFile: string): Rescued {
-  const out: Rescued = { payments: 0, rows: 0, incomplete: false }
-  if (!existsSync(damagedFile)) return out
-  let old: DatabaseSync | undefined
-  try {
-    old = new DatabaseSync(damagedFile, { readOnly: true })
-    const columns = (db: DatabaseSync, table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name)
-    raw.exec('BEGIN')
+  if (!copy) {
     try {
-      for (const table of SPENDING_TABLES) {
-        try {
-          const there = new Set(columns(old, table))
-          const cols = columns(raw, table).filter((c) => there.has(c))
-          if (!cols.length) continue
-          const insert = raw.prepare(`INSERT OR IGNORE INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
-          // Row by row: a damaged page ends the reading there, and what was read stays.
-          for (const row of old.prepare(`SELECT ${cols.join(', ')} FROM ${table}`).iterate() as Iterable<Record<string, any>>) {
-            try {
-              const r = insert.run(...cols.map((c) => row[c]))
-              if (Number(r.changes)) {
-                out.rows++
-                if (table === 'ledger') out.payments++
-              }
-            } catch {
-              out.incomplete = true
-            }
-          }
-        } catch {
-          out.incomplete = true
-        }
-      }
-      raw.exec('COMMIT')
-    } catch (e) {
-      try {
-        raw.exec('ROLLBACK')
-      } catch {}
-      throw e
-    }
-  } catch {
-    out.incomplete = true
-  } finally {
-    try {
-      old?.close()
+      writeFileSync(join(aside, NO_COPY_MARK), '')
     } catch {}
   }
-  return out
+  const from = copy ? `la copia ${copy.name}` : 'ninguna copia buena'
+  log.warn(`faro.db estaba dañada (${reason}). ${partly ? `Rehecha con lo que se lee de ella y ${from}; tablas que no se leen enteras: ${partly.join(', ') || 'ninguna'}` : copy ? `Recuperada de ${from}` : `No se lee nada de ella y no hay ${from}: empiezo con una base nueva`}`)
+  return { restoredFrom: copy?.at.toISOString() ?? null, damagedAt: aside, reason, partly: partly ?? null }
 }
 
-export interface RecoveredProgress { checks: number; asks: number; incomplete: boolean }
+type RowId = number | bigint
 
-/** A copy may still call completed checks pending and answered questions open. Restore only matching rows
- * whose terminal state can actually be read from the damaged file; an unreadable row is never guessed done. */
-export function rescueProgress(raw: DatabaseSync, damagedFile: string): RecoveredProgress {
-  const result: RecoveredProgress = { checks: 0, asks: 0, incomplete: false }
-  let old: DatabaseSync | undefined
-  try {
-    if (!existsSync(damagedFile)) return { ...result, incomplete: true }
-    old = new DatabaseSync(damagedFile, { readOnly: true })
-    const groups = [
-      { table: 'checks' as const, active: "('pending','running')", terminal: "('done','skipped','failed')", fields: ['status', 'result', 'ran_at', 'attempts', 'last_attempt_at', 'notified', 'asked', 'retry_at'] },
-      { table: 'asks' as const, active: "('open')", terminal: "('answered','expired','withdrawn')", fields: ['status', 'answer', 'later_at', 'updated_at'] },
-    ]
-    for (const { table, active, terminal, fields } of groups) {
-      try {
-        const columns = (db: DatabaseSync) => new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(c => c.name))
-        const source = columns(old), target = columns(raw)
-        const common = fields.filter(c => source.has(c) && target.has(c))
-        const update = raw.prepare(`UPDATE ${table} SET ${common.map(c => `${c} = ?`).join(', ')} WHERE id = ? AND created_at = ? AND status IN ${active}`)
-        for (const row of old.prepare(`SELECT id, created_at, ${common.join(', ')} FROM ${table} WHERE status IN ${terminal}`).iterate() as Iterable<Record<string, any>>) {
-          try { result[table] += Number(update.run(...common.map(c => row[c]), row.id, row.created_at).changes) }
-          catch { result.incomplete = true }
-        }
-      } catch { result.incomplete = true }
+/** The rows a query gives of a damaged file, one by one: false when it comes to a page that cannot be read, and ends there. */
+function readable(from: DatabaseSync, sql: string, each: (row: SQLOutputValue[]) => void, ...params: RowId[]): boolean {
+  const attempt = <T>(step: () => T): T | undefined => {
+    try {
+      return step()
+    } catch {
+      return undefined
     }
-  } catch { result.incomplete = true }
-  finally { try { old?.close() } catch {} }
-  return result
+  }
+  const rows = attempt(() => {
+    const query = from.prepare(sql)
+    query.setReturnArrays(true)
+    query.setReadBigInts(true)
+    return query.iterate(...params) as unknown as Iterator<SQLOutputValue[]>
+  })
+  while (rows) {
+    const next = attempt(() => rows.next())
+    if (!next) break
+    if (next.done) return true
+    each(next.value)
+  }
+  return false
 }
 
 /**
- * faro.db is missing (or empty) while copies exist: a recovery that a quit or a crash cut between moving the damaged
- * file aside and putting the copy in place. Opening would create a blank database next to good copies.
+ * Fills an empty table of `db` with what the damaged file has of it. Where a page cannot be read, the rows on each side
+ * of it, and between them those of the copy. False when that was needed.
+ */
+function fill(db: DatabaseSync, table: string, damaged: DatabaseSync, copy?: DatabaseSync): boolean {
+  const columnsOf = (base: DatabaseSync) => (base.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name)
+  const read = (from: DatabaseSync, side: 'ASC' | 'DESC', after: RowId, before: RowId, each?: (row: bigint, fits: boolean) => void) => {
+    const there = new Set(columnsOf(from))
+    const columns = ['rowid', ...columnsOf(db).filter((c) => there.has(c))]
+    const put = db.prepare(`INSERT OR IGNORE INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
+    return readable(from, `SELECT ${columns.join(', ')} FROM ${table} WHERE rowid > ? AND rowid < ? ORDER BY rowid ${side}`, (row) => {
+      const { changes } = put.run(...row)
+      each?.(row[0] as bigint, changes === 1)
+    }, after, before)
+  }
+  const missing: [after: RowId, before: RowId][] = []
+  let last: RowId = -Infinity
+  let next: RowId = Infinity
+  // A row that its own table does not admit was not read well.
+  const unfit = (row: bigint) => missing.push([row - 1n, row + 1n])
+  const whole = read(damaged, 'ASC', last, next, (row, fits) => {
+    last = row
+    if (!fits) unfit(row)
+  })
+  if (!whole) {
+    read(damaged, 'DESC', last, next, (row, fits) => {
+      next = row
+      if (!fits) unfit(row)
+    })
+    missing.push([last, next])
+  }
+  if (copy) for (const [after, before] of missing) read(copy, 'ASC', after, before)
+  return !missing.length
+}
+
+/**
+ * Makes at `to` a whole faro.db from a damaged one, as it was at the last moment but for what cannot be read, which is as
+ * in the copy. Returns the tables where that was needed, or undefined when nothing can be made of the damaged file.
+ */
+function remake(damaged: string, copy: string | undefined, to: string): string[] | undefined {
+  const opened: DatabaseSync[] = []
+  const open = (path: string, options: DatabaseSyncOptions) => {
+    opened.push(new DatabaseSync(path, options))
+    return opened.at(-1)!
+  }
+  const close = () => opened.splice(0).forEach((base) => base.close())
+  try {
+    const old = open(damaged, { readOnly: true })
+    const good = copy === undefined ? undefined : open(copy, { readOnly: true })
+    old.exec('PRAGMA cell_size_check = ON')
+    // Its version says what is still to migrate: nothing can be made without it.
+    if (!old.prepare('SELECT version FROM schema_version').get()) return undefined
+    const made = schemaOf(old)
+    const indexes = made.filter((m) => m.type === 'index' || isFullText(m))
+    const ofIndexes = new Set(indexes.flatMap((m) => ['', ...FULL_TEXT_PARTS].map((part) => m.name + part)))
+    const db = open(to, { enableForeignKeyConstraints: false })
+    db.exec('PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; BEGIN')
+    const partly: string[] = []
+    for (const { name, sql } of made.filter((m) => m.type === 'table' && !ofIndexes.has(m.name))) {
+      db.exec(sql)
+      if (!fill(db, name, old, good)) partly.push(name)
+    }
+    // A number that was given is not given again.
+    readable(old, 'SELECT name, seq FROM sqlite_sequence', ([name, seq]) => {
+      db.prepare('DELETE FROM sqlite_sequence WHERE name = ?').run(name!)
+      db.prepare('INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)').run(name!, seq!)
+    })
+    // Everything hangs from an agent: with none to be read, nor in the copy, nothing would stay.
+    if (partly.includes('agents') && !db.prepare('SELECT 1 FROM agents').get()) return undefined
+    // Messages of a conversation that is nowhere get one again. One in use until the end may have been an incognito chat,
+    // and ends as those do.
+    if (partly.includes('conversations')) {
+      db.prepare(
+        `INSERT INTO conversations (id, agent_id, kind, created_at, updated_at, incognito)
+         SELECT conversation_id, (SELECT id FROM agents ORDER BY role = 'main' DESC LIMIT 1), 'chat', MIN(created_at), MAX(created_at),
+           julianday(MAX(created_at)) > julianday((SELECT MAX(created_at) FROM messages)) - ?
+         FROM messages WHERE conversation_id NOT IN (SELECT id FROM conversations) GROUP BY conversation_id`,
+      ).run(INCOGNITO_IDLE_MS / DAY_MS)
+    }
+    for (const { sql } of made.filter((m) => m.type === 'view')) db.exec(sql)
+    makeIndexes(db, indexes)
+    for (const { sql } of made.filter((m) => m.type === 'trigger')) db.exec(sql)
+    db.exec('COMMIT; PRAGMA foreign_keys = ON; BEGIN')
+    // What belonged to a row that is nowhere goes, as when that row is deleted.
+    for (const { table, rowid, fkid } of db.prepare('PRAGMA foreign_key_check').all() as { table: string; rowid: number; fkid: number }[]) {
+      const key = (db.prepare(`PRAGMA foreign_key_list(${table})`).all() as { id: number; from: string; on_delete: string }[]).find((k) => k.id === fkid)!
+      db.prepare(key.on_delete === 'SET NULL' ? `UPDATE ${table} SET ${key.from} = NULL WHERE rowid = ?` : `DELETE FROM ${table} WHERE rowid = ?`).run(rowid)
+    }
+    db.exec('COMMIT')
+    close()
+    return checkFile(to) ? partly : undefined
+  } catch (e: any) {
+    // No room to make it: nothing is given up for that.
+    if (isTransientWrite(e)) throw e
+    log.warn(`no pude rehacer faro.db con lo que se lee de ella: ${e?.message ?? e}`)
+    return undefined
+  } finally {
+    close()
+  }
+}
+
+/** The damaged file that a recovery had moved aside when it was cut, before the new one took its name: written later than the copy. */
+function movedAside(dataDir: string, copy?: BackupFile): string | undefined {
+  const dir = join(dataDir, BACKUP_DIR)
+  let names: string[] = []
+  try {
+    names = readdirSync(dir)
+  } catch {}
+  const last = names.filter((name) => name.startsWith('dañada-')).sort().map((name) => join(dir, name, 'faro.db')).filter(sizeOf).at(-1)
+  return last && statSync(last).mtimeMs > (copy?.at.getTime() ?? 0) ? last : undefined
+}
+
+/**
+ * faro.db is missing (or empty) while there are copies, or a damaged file moved aside: a recovery that a quit or a crash
+ * cut before the new file took its place. Opening would create a blank database next to them.
  */
 export function lostDatabase(dataDir: string): boolean {
-  const file = join(dataDir, 'faro.db')
-  try {
-    if (existsSync(file) && statSync(file).size > 0) return false
-  } catch {}
-  return listBackups(dataDir).length > 0
+  return !sizeOf(join(dataDir, 'faro.db')) && (listBackups(dataDir).length > 0 || !!movedAside(dataDir))
 }
 
 /** Flushes a file (or a folder) to the disk: on macOS a plain fsync does not reach it, F_FULLFSYNC does and Node has no call for it, so this is the strongest it can ask. */
@@ -323,8 +405,6 @@ export function syncPath(path: string) {
     if (fd !== undefined) closeSync(fd)
   }
 }
-
-const SIDECARS = ['-wal', '-shm', '-journal']
 
 /**
  * A synchronous copy before migrations change the only one (the database is not in use yet). Made under a dot name and
@@ -342,6 +422,8 @@ export function snapshotSync(raw: DatabaseSync, dataDir: string, label: string):
     syncPath(tmp)
     renameSync(tmp, dest)
     syncPath(dir)
+    // An update that does not go through makes this copy at every start: the last one is enough, and the other days stay.
+    for (const b of listBackups(dataDir)) if (b.file !== dest && b.name.endsWith(`-${label}.db`)) rmSync(b.file, { force: true })
     prune(dataDir, KEEP, dest)
     return dest
   } catch (e: any) {
@@ -378,15 +460,15 @@ const SCRUB_WORKER = new URL(import.meta.url.endsWith('.ts') ? './backup-scrub.t
 /** The copy was made, but it does not pass quick_check: a page of the running faro.db went bad before it was copied. */
 class DamagedCopy extends Error {}
 
-/** The same scrub (and the check of the copy) on a worker thread: the server keeps answering while a large copy is compacted. */
-function scrubOffThread(path: string, onWorker?: (w: Worker) => void): Promise<void> {
+/** A job on a copy, and the check of what it made, on a worker thread: the server keeps answering meanwhile. False when there was nothing to do. */
+function offThread(copyJob: CopyJob, onWorker?: (w: Worker) => void): Promise<boolean> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(SCRUB_WORKER, { workerData: { scrubBackup: path } })
+    const worker = new Worker(SCRUB_WORKER, { workerData: { copyJob } })
     onWorker?.(worker)
     let answered = false
-    worker.once('message', (m: { ok: boolean; error?: string; damaged?: boolean; errcode?: number }) => {
+    worker.once('message', (m: { ok: boolean; changed?: boolean; error?: string; damaged?: boolean; errcode?: number }) => {
       answered = true
-      if (m.ok) resolve()
+      if (m.ok) resolve(!!m.changed)
       else if (m.damaged) reject(new DamagedCopy(m.error))
       else reject(Object.assign(new Error(m.error ?? 'no se pudo limpiar la copia'), { errcode: m.errcode }))
     })
@@ -422,13 +504,15 @@ export class Backups {
   private db: Db
   private dataDir: string
   private running?: Promise<string | undefined>
+  /** What was deleted is being taken out of the copies: no copy is made meanwhile. */
+  private clearing?: Promise<BackupFile[]>
   private refreshTimer?: NodeJS.Timeout
   private stopped = false
   /** Bumped by «Borrar todo»: a copy that was being made of what was just erased is thrown away. */
   private generation = 0
   /** Makes each debt written down distinct: a refresh clears it only if no deletion was owed while it ran. */
   private owedCount = 0
-  /** The copy being made: its temporary file and the worker that scrubs it, for a quit that cannot wait for it. */
+  /** The copy being made or put right: its temporary file and its worker, for a quit that cannot wait for it. */
   private current?: { tmp: string; worker?: Worker }
   /** A quit cut the copy being made: it goes no further. */
   private aborted = false
@@ -490,6 +574,7 @@ export class Backups {
   backup(label = 'diaria'): Promise<string | undefined> {
     if (this.running) return this.running
     const run = (async () => {
+      if (this.clearing) await this.clearing
       if (this.stopped || !this.db.raw.isOpen) return undefined
       const generation = this.generation
       const dir = backupDir(this.dataDir)
@@ -501,15 +586,27 @@ export class Backups {
         const need = this.spaceNeeded()
         const free = this.freeSpace(dir)
         if (free !== undefined && free < need) throw new LowSpace(`falta espacio en el disco: hacen falta unos ${Math.ceil(need / 1e6)} MB libres y hay ${Math.floor(free / 1e6)} MB`)
-        await sqliteBackup(this.db.raw, tmp)
-        if (generation !== this.generation) throw new Error('se borró todo mientras se copiaba')
-        if (this.aborted) throw new Error('Faro se cerró mientras se copiaba')
-        // Scrubbed and checked off the server's thread. A copy that is not good never takes a place: the older ones stay.
-        await scrubOffThread(tmp, (worker) => {
-          if (this.current) this.current.worker = worker
-        })
-        if (generation !== this.generation) throw new Error('se borró todo mientras se copiaba')
-        if (this.aborted) throw new Error('Faro se cerró mientras se copiaba')
+        const copy = async () => {
+          await sqliteBackup(this.db.raw, tmp)
+          if (generation !== this.generation) throw new Error('se borró todo mientras se copiaba')
+          if (this.aborted) throw new Error('Faro se cerró mientras se copiaba')
+          // Scrubbed and checked off the server's thread. A copy that is not good never takes a place: the older ones stay.
+          await offThread({ scrub: tmp }, (worker) => {
+            if (this.current) this.current.worker = worker
+          })
+          if (generation !== this.generation) throw new Error('se borró todo mientras se copiaba')
+          if (this.aborted) throw new Error('Faro se cerró mientras se copiaba')
+        }
+        try {
+          await copy()
+        } catch (e) {
+          // Only an index damaged: it is made again and so is the copy. Tried once until a copy is good.
+          if (!(e instanceof DamagedCopy || isCorruption(e)) || this.damagedSaid || !this.db.raw.isOpen) throw e
+          assertHealthy(this.db.raw)
+          this.db.shrinkWal()
+          for (const suffix of ['', ...SIDECARS]) rmSync(tmp + suffix, { force: true })
+          await copy()
+        }
         // Flushed before the older copies can go: the new one is on the disk, not in its cache.
         syncPath(tmp)
         renameSync(tmp, join(dir, name))
@@ -551,13 +648,13 @@ export class Backups {
 
   /** The daily copy: only if the newest is older than a day (or `force`, right after migrations). */
   async maybeDaily(force = false, at = Date.now()): Promise<string | undefined> {
-    // The running faro.db is damaged and a copy of it was just thrown away: not another full copy before its wait ends.
-    if (!force && this.damagedUntil > at) return undefined
     // A deletion whose refresh was lost (a quit, a failed copy) is paid here, once an hour at most.
     if (this.owes()) {
       await this.refresh()
       if (this.owes()) return undefined
     }
+    // The running faro.db is damaged and a copy of it was just thrown away: not another full copy before its wait ends.
+    if (!force && this.damagedUntil > at) return undefined
     // A copy dated in the future (a clock that was ahead) is not the newest: the daily copy does not wait for its date.
     const newest = listBackups(this.dataDir, at)[0]
     if (!force && newest && !newest.future && at - newest.at.getTime() < DAY_MS) return undefined
@@ -566,17 +663,27 @@ export class Backups {
 
   /** Whether a deletion is still owed to the copies (kept in faro.db, so a quit does not forget it). */
   owes(): boolean {
-    return this.owed() !== undefined
+    return this.owed() !== undefined || this.toErase().length > 0
   }
 
   /**
-   * Something was deleted or revoked on purpose: the copies that still hold it are replaced by one fresh copy (made
-   * first, so there is always one good copy), shortly after, once per burst. The debt is written down first and
-   * cleared only when that copy is made.
+   * Words were taken out of many places of faro.db (a forgotten memory), or an agent was let go: one fresh copy takes
+   * the place of the copies (made first, so there is always a good one), shortly after, once per burst. The debt is
+   * written down first and cleared only when that copy is made.
    */
-  refreshSoon(delayMs = REFRESH_DELAY_MS) {
-    // Written down first: a quit, an update or a crash inside the delay must not let the copies keep what she deleted.
-    this.owe()
+  refreshSoon(delayMs?: number) {
+    this.note(() => this.db.setSetting(OWED, `${new Date().toISOString()}.${++this.owedCount}`))
+    this.soon(delayMs)
+  }
+
+  /** One thing was deleted (erase.ts): it leaves the log of faro.db now, and the copies of other days shortly after. */
+  erased(...what: Erased) {
+    this.note(() => this.db.setSetting(ERASED, [...this.toErase(), what]))
+    this.db.shrinkWal()
+    this.soon()
+  }
+
+  private soon(delayMs = REFRESH_DELAY_MS) {
     if (this.stopped) return
     clearTimeout(this.refreshTimer)
     this.refreshTimer = setTimeout(() => void this.refresh(), delayMs)
@@ -588,27 +695,73 @@ export class Backups {
     this.refreshTimer = undefined
     await this.running?.catch(() => undefined)
     const owed = this.owed()
+    const erased = this.toErase()
     const generation = this.generation
-    // A damaged page made the last copy fail: it stays owed, and is tried again when the wait for it is over.
-    const wait = this.damagedUntil - Date.now()
-    if (wait > 0) {
-      if (owed !== undefined && !this.stopped) this.refreshSoon(wait)
-      return
+    const over = () => this.stopped || generation !== this.generation
+    // Those a fresh copy replaces: all of them, or the ones that what was deleted could not be taken out of.
+    const stale = owed !== undefined ? this.list() : await this.takeOut(erased)
+    if (over()) return
+    if (owed !== undefined || stale.length) {
+      // A damaged page made the last copy fail: it stays owed, and is tried again when the wait for it is over.
+      const fresh = this.damagedUntil > Date.now() ? undefined : await this.backup('al-dia')
+      if (over()) return
+      if (!fresh) return this.soon(this.damagedUntil > Date.now() ? this.damagedUntil - Date.now() : REFRESH_RETRY_MS)
+      for (const old of stale) if (old.file !== fresh) rmSync(old.file, { force: true })
     }
-    const fresh = await this.backup('al-dia')
-    if (!fresh) {
-      // Not made: it stays owed, and it is tried again (not when Faro stopped, or «Borrar todo» erased the copies).
-      if (owed !== undefined && !this.stopped && generation === this.generation) this.refreshSoon(Math.max(REFRESH_RETRY_MS, this.damagedUntil - Date.now()))
-      return
-    }
-    for (const old of this.list()) if (old.file !== fresh) rmSync(old.file, { force: true })
-    // Only what was owed when this copy began: a deletion made while it was being taken is still owed.
-    if (this.owed() === owed) this.settle()
+    // Only what was owed when this began: a deletion made meanwhile is still owed.
+    this.note(() => {
+      if (this.owed() === owed) this.db.run('DELETE FROM settings WHERE key = ?', OWED)
+      const since = this.toErase().slice(erased.length)
+      if (since.length) this.db.setSetting(ERASED, since)
+      else this.db.run('DELETE FROM settings WHERE key = ?', ERASED)
+    })
+  }
+
+  /**
+   * What was deleted leaves each copy that still has it, which stays the copy of its day; the others are not touched.
+   * Returns the ones that would not let it go: damaged, or made by a Faro too old.
+   */
+  private takeOut(erased: Erased[]): Promise<BackupFile[]> {
+    const generation = this.generation
+    const over = () => this.stopped || generation !== this.generation
+    const run = (async () => {
+      const stale: BackupFile[] = []
+      for (const copy of erased.length ? this.list() : []) {
+        if (over()) break
+        const tmp = join(this.dataDir, BACKUP_DIR, `.${copy.name}.tmp`)
+        this.current = { tmp }
+        try {
+          const changed = await offThread({ takeOut: copy.file, to: tmp, erased }, (worker) => {
+            if (this.current) this.current.worker = worker
+          })
+          if (over()) break
+          if (!changed) continue
+          utimesSync(tmp, copy.at, copy.at)
+          syncPath(tmp)
+          renameSync(tmp, copy.file)
+        } catch (e: any) {
+          if (over()) break
+          log.warn(`no pude quitar de la copia ${copy.name} lo que se borró; la sustituye una nueva: ${e?.message ?? e}`)
+          stale.push(copy)
+        } finally {
+          for (const suffix of ['', ...SIDECARS]) rmSync(tmp + suffix, { force: true })
+          this.current = undefined
+        }
+      }
+      return stale
+    })()
+    this.clearing = run.finally(() => (this.clearing = undefined))
+    return this.clearing
+  }
+
+  /** faro.db took from a copy what could not be read of it: what was deleted after that copy goes again. */
+  eraseAgain() {
+    for (const [table, id] of this.toErase()) ERASE[table](this.db, id)
   }
 
   /** At startup: a refresh that Faro was stopped before making is made now. */
   resumeOwed(delayMs = 5_000) {
-    if (this.owed() !== undefined) this.refreshSoon(delayMs)
+    if (this.owes()) this.soon(delayMs)
   }
 
   private owed(): string | undefined {
@@ -619,19 +772,20 @@ export class Backups {
     }
   }
 
-  private owe() {
+  private toErase(): Erased[] {
     try {
-      if (!this.db.raw.isOpen) return
-      this.db.setSetting(OWED, `${new Date().toISOString()}.${++this.owedCount}`)
-    } catch (e: any) {
-      log.warn(`no pude anotar que faltan copias por renovar: ${e?.message ?? e}`)
+      return this.db.setting<Erased[]>(ERASED, [])
+    } catch {
+      return []
     }
   }
 
-  private settle() {
+  private note(write: () => void) {
     try {
-      this.db.run('DELETE FROM settings WHERE key = ?', OWED)
-    } catch {}
+      if (this.db.raw.isOpen) write()
+    } catch (e: any) {
+      log.warn(`no pude anotar qué les falta a las copias: ${e?.message ?? e}`)
+    }
   }
 
   /**
@@ -666,7 +820,7 @@ export class Backups {
   /** «Borrar todo»: every copy and every damaged file kept aside. */
   eraseAll() {
     this.generation++
-    this.settle()
+    this.note(() => this.db.run('DELETE FROM settings WHERE key IN (?, ?)', OWED, ERASED))
     clearTimeout(this.refreshTimer)
     this.refreshTimer = undefined
     const dir = join(this.dataDir, BACKUP_DIR)
@@ -684,7 +838,7 @@ export class Backups {
   async stop(waitMs = STOP_WAIT_MS) {
     this.stopped = true
     clearTimeout(this.refreshTimer)
-    const running = this.running
+    const running = this.running ?? this.clearing
     if (!running) return
     let timer: NodeJS.Timeout | undefined
     const ended = await Promise.race([running.then(() => true, () => true), new Promise<boolean>((r) => (timer = setTimeout(() => r(false), waitMs)))])

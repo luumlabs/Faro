@@ -9,8 +9,9 @@ import { forgetConversationDrafts, isDraftBlocked, keepUnsent, releaseUnsent } f
 import { cameSince, newestStored, pictureOf } from '../api/held.ts'
 import { useLink } from '../api/link.ts'
 import { chatDevice, forgetMobileChat, readMobileChat, rememberMobileChat } from '../api/mobile-chat.ts'
-import { goToMoment, leaveMoment, left, meetTheLatest, readBeyond } from '../api/moment.ts'
-import { api, consumeComposerFocus, dropLocal, getState, loadEarlier, loadMessages, lookForCodeOnce, rememberUnsent, sendCode, sendMessage, setTaskProgress, takeComposerText, takeRequest, unsentPayload, useStore, type Agent, type SendHow, type State } from '../api/store.ts'
+import { goToMoment, leaveMoment, left, meetTheLatest, readBeyond, readingIn } from '../api/moment.ts'
+import { isStopping, stopTurn } from '../api/stop.ts'
+import { api, consumeComposerFocus, dropLocal, getState, loadEarlier, loadMessages, lookForCodeOnce, readBehind, rememberUnsent, sendCode, sendMessage, setTaskProgress, takeComposerText, takeRequest, unsentPayload, useStore, type Agent, type SendHow, type State } from '../api/store.ts'
 import { speak, stopSpeaking } from '../api/voice.ts'
 import { PlaceArt } from '../art/PlaceArt.tsx'
 import { SkyBirds } from '../art/SkyBirds.tsx'
@@ -25,9 +26,11 @@ import { HeldControlBar } from '../chat/Handoff.tsx'
 import { GuestDesktopButton } from '../chat/GuestDesktop.tsx'
 import { clearPicks } from '../chat/picks.ts'
 import { readingAt, useStandAt } from '../chat/place.ts'
+import { AsideContext, type Aside } from '../chat/say.ts'
+import { useSeen } from '../chat/seen.ts'
 import { atEndOf, leaving, without, writingIn, type Place, type Trail } from '../chat/trail.ts'
 import { ReaderHost } from '../chat/Reader.tsx'
-import { readSheetAhead, sessionStatus, Sessions, type Conversation } from '../chat/Sessions.tsx'
+import { readSheetAhead, sessionStatus, Sessions, sheetShownLast, type Conversation } from '../chat/Sessions.tsx'
 import { Thread } from '../chat/Thread.tsx'
 import { ActivityAnnouncements } from '../chat/ActivityAnnouncements.tsx'
 import { Tray, TrayContext, type TrayActions } from '../chat/Tray.tsx'
@@ -266,20 +269,23 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   }
   const trailNow = useRef(trail)
   trailNow.current = trail
+  /** Which conversation the last opening read, and as of when. */
+  const readAs = useRef('')
   /**
-   * What is known of where she goes is on screen at once (a row of her list, the line of another one at work) with
-   * whatever of it was read before, never a blank page first; it is read again behind, and what was missing goes in as
-   * it lands. With no conversation named, the agent's current one: for her main agent, «Faro».
+   * What is known of where she goes is on screen at once (the row she tapped, or the one her list had when it was last
+   * read) with whatever of it was read before, never a blank page first; it is read again behind, and what was missing
+   * goes in as it lands. With no conversation named, the agent's current one: for her main agent, «Faro».
    */
-  const open = useCallback(async (toAgent: string, conversationId?: string, how: Going = {}) => {
-    const { shown } = how
+  const open = useCallback(async (toAgent: string, named?: string, how: Going = {}) => {
+    const ahead = how.shown ?? sheetShownLast(toAgent)?.list.find((c) => (named ? c.id === named : c.main)) ?? null
+    const conversationId = named ?? ahead?.id
     const mine = ++attempt.current
-    const { clientEpoch } = getState()
+    const { clientEpoch, connectionEpoch, versions } = getState()
+    const asOf = `${versions.conversation ?? 0}:${connectionEpoch}`
     const deviceId = platform === 'mobile' ? chatDevice(getState().me) : undefined
     const saved = readMobileChat(deviceId)
     const restoring = saved && saved.agentId === toAgent && saved.conversationId === conversationId
     const stillOpening = () => mine === attempt.current && getState().clientEpoch === clientEpoch && (!deviceId || deviceId === chatDevice(getState().me))
-    const ahead = !restoring && shown && shown.id === conversationId && (shown.agentId || toAgent) === toAgent ? shown : null
     const here = !!conversationId && shownId.current === conversationId
     const was = trailNow.current
     const from = how.aside && (!here || how.moment) ? place.current() : undefined
@@ -291,7 +297,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     setAgentId(toAgent)
     setConversation((c) => (conversationId && c?.id === conversationId ? c : ahead))
     // Its words start on their way with it, not after it (an incognito one's only once the base has said it is hers to open).
-    const words = conversationId && !ahead?.incognito && !getState().messages[conversationId] ? loadMessages(conversationId) : undefined
+    const words = conversationId && !ahead?.incognito ? loadMessages(conversationId) : undefined
     words?.catch(() => undefined)
     // So does the moment she goes to. Its end is not shown first, unless it is what she already has in front.
     const going = conversationId && how.moment ? goToMoment(conversationId, how.moment, how) : undefined
@@ -304,6 +310,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
         if (here) setTrail(was)
       })
       .finally(() => stillOpening() && setOnWay(false))
+    readAs.current = `${conversationId}:${asOf}`
     try {
       let found: Conversation | undefined
       // A conversation that is gone (deleted on the other device: the server says 404) falls back to the agent's
@@ -331,6 +338,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
         asked.current = { id: found.id, how: { trail: back } }
         setTrail(back)
         leaveMoment(found.id)
+        readAs.current = `${found.id}:${asOf}`
       }
       const openedAgent = found.agentId || targetAgent
       setAgentId(openedAgent)
@@ -339,12 +347,23 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       rememberChat(deviceId, openedAgent, found)
       await (words && found.id === conversationId ? words : loadMessages(found.id))
     } catch (e) {
-      if (stillOpening()) setProblem(failedWords(e, 'chat.noPudeAbrirla'))
+      if (!stillOpening()) return
+      const { messages, moment } = getState()
+      // What this screen has of it stays hers to read, and is brought up to date behind.
+      if (conversationId && shownId.current === conversationId && (messages[conversationId] || moment?.conversationId === conversationId)) void readBehind(conversationId)
+      else setProblem(failedWords(e, 'chat.noPudeAbrirla'))
     }
   }, [])
 
-  // Of a conversation she leaves, her place in it goes, and what she had gone back to read.
-  useEffect(() => () => { if (id) left(id) }, [id])
+  // Where she is reading in it is asked of the page itself; of one she leaves, her place goes, and what she had gone back to read.
+  useEffect(() => {
+    if (!id) return
+    const done = readingIn(id, () => place.current()?.at)
+    return () => {
+      done()
+      left(id)
+    }
+  }, [id])
 
   // Back at the end of the conversation she had jumped within, or at a moment of it that is in view from there: she is
   // where she was. Asked of the page itself, which going to the moment has just moved.
@@ -437,6 +456,8 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   const quiet = useStore((s) => s.conn === 'online' && !s.syncing)
   useEffect(() => {
     if (!id || !version || !quiet) return
+    // Its opening is reading it already.
+    if (readAs.current === `${id}:${version}:${epoch}`) return
     let alive = true
     api()
       .get<Conversation>(`/api/conversations/${id}`)
@@ -491,22 +512,20 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   /**
    * How a message goes. Written while the link is not confirmed (api/link.ts, `hold`), it waits for the link and the
    * fresh picture (store.ts heldToSend), then goes with what she saw as she pressed; so does any whose try did not get
-   * there (`patient`: it waits for the link and goes again). Not if something she had not seen is in front by then
-   * (api/held.ts), nor if she has left the conversation it was written in: nothing there can vouch for the picture.
+   * there (`patient`: it waits for the link and goes again), whichever conversation she is in by then. Not if something
+   * she had not seen came meanwhile in the one it was written in (api/held.ts).
    */
   const heldHow = useCallback((origin: string, hold = true): SendHow => {
-    const scope = scopeNow.current
     const inFront = new Set([origin])
     // What there is to read: the newest stored row she did not write. Not `seen`: her own words (another device's, one
     // held just before) are no news to her.
     const top = () => newestStored(getState().messages[origin])
     const before = pictureOf(getState(), inFront, top())
-    const left = () => scopeNow.current !== scope
     return {
       hold,
       patient: true,
       allowed: () => !lockedHere(getState(), origin),
-      changed: () => left() || cameSince(before, pictureOf(getState(), inFront, top())),
+      changed: () => cameSince(before, pictureOf(getState(), inFront, top())),
     }
   }, [])
 
@@ -536,20 +555,101 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     return (await saveSetting({ useCodes: true }))?.useCodes === true
   }, [id])
 
-  const post = useCallback(
-    async (payload: Outgoing, spoken: boolean) => {
-      if (!id) return false
-      spokenTo.delete(id)
-      stopSpeaking()
-      // What she says is said now, at its end.
-      leaveMoment(id)
-      setTrail((way) => writingIn(way, id))
-      // What she says next ends the offer under a whole login the Cofre took: that message is no longer her last one.
-      if (loginNow.current?.saved) setLogin(null)
+  const saying = useCallback(() => {
+    if (!id) return
+    spokenTo.delete(id)
+    stopSpeaking()
+    // What she says is said now, at its end.
+    leaveMoment(id)
+    setTrail((way) => writingIn(way, id))
+    // What she says next ends the offer under a whole login the Cofre took: that message is no longer her last one.
+    if (loginNow.current?.saved) setLogin(null)
+  }, [id, spokenTo])
+
+  /**
+   * What is private in her words goes where only it goes, whatever field of the conversation she wrote them in (the
+   * one below, or a card's: chat/say.ts): never into a bubble, a draft or a copy to try again. Nothing, for ordinary
+   * words.
+   */
+  const aside = useCallback(
+    async (payload: Outgoing, spoken: boolean): Promise<Aside | undefined> => {
+      if (!id) return undefined
       // A page or an app waits for a verification code and this can be nothing but one: it goes straight there, never
       // to Faro's words, and the thread shows her bubble masked. To the wait the composer named when she sent it (one
       // that took its place meanwhile refuses it, in the Mac's words). Under «Te toca» the control goes back with it,
       // as «Listo, sigue» would (if that fails, the card is still there to press).
+      const wait = payload.codeWait ?? getState().codes[id]?.id
+      const code = wait && !payload.images.length && !payload.files?.length ? codeInChat(payload.text) : undefined
+      const secret = isVaultSecretText(payload.text)
+      if (code || secret) saying()
+      if (wait && code) {
+        try {
+          const went = await sendCode(id, code, wait)
+          void haptic('success')
+          if (went.kind === 'handoff') await (went.surface === 'mac' ? returnMac(api(), id) : returnBrowser(api().post, id, getState().control[id]?.controlId)).catch(() => undefined)
+          return 'code'
+        } catch (e) {
+          composer.current?.say(failedWords(e, 'chat.codigoNoLlego'))
+          return 'held'
+        } finally {
+          follow.toEnd()
+        }
+      }
+      // A one-time code belongs in the page that asked for it: it is not sent, kept, or shown. When that page is in
+      // her hands right now, the sentence says where it is.
+      if (isOneTimeCodeText(payload.text)) {
+        composer.current?.say(t(heldWhy(getState().control, id) ? 'chat.codigoEnTeToca' : 'chat.codigoPrivado'))
+        return 'held'
+      }
+      // A model provider's key is not the Cofre's: the Mac keeps her words with the key masked and opens that
+      // provider's private form in the thread. No bubble with it, no draft, no retry copy.
+      if (providerKeyIn(payload.text)) {
+        const went = await sendMessage(id, { text: payload.text, images: [] }).catch(() => false)
+        if (!went) composer.current?.say(t('chat.noSeEnvio'))
+        follow.toEnd()
+        return went ? 'private' : 'held'
+      }
+      // A password or a key goes to the Cofre, never into the conversation: no bubble, no draft, no retry copy. A
+      // whole login goes by the store's private path (the server answers with its receipts); anything less, or one
+      // the server would not take, gets a private form in the thread, so she is never left without a way.
+      if (secret) {
+        // The same key for the private form: if the first try did reach the Mac and only its answer was lost, the
+        // form's save is that same login, not a second one.
+        const requestId = crypto.randomUUID()
+        // If these words are no password after all, «Enviar tal cual» sends them as she wrote them; never what is
+        // private by its shape alone (a key's token), which the Mac would not take that way either.
+        const held = privateAsWritten(payload.text) ? undefined : { payload, spoken }
+        const form = (sent = false) => {
+          setLogin({ key: Date.now(), prefill: loginPrefill(payload.text), ...(sent ? { requestId } : {}), ...(held ? { held: { ...held, ...(sent ? { requestId } : {}) } } : {}) })
+          follow.toEnd()
+        }
+        if (!loginComplete(payload.text)) {
+          form()
+          return 'held'
+        }
+        try {
+          await sendMessage(id, { text: payload.text, images: [], requestId })
+          // A whole login the Cofre took: its receipts say so, and a line under them can still send it as she wrote it.
+          if (held) setLogin({ key: Date.now(), prefill: {}, saved: true, held: { ...held, requestId } })
+          return 'private'
+        } catch (e) {
+          // A fixed sentence chosen by the server's status, never its text: that could repeat what she typed.
+          composer.current?.say(t(NOT_SAVED[saveProblem((e as { status?: number } | null)?.status, (e as { name?: string } | null)?.name)]))
+          form(true)
+          return 'held'
+        }
+      }
+      return undefined
+    },
+    [id, follow, saying],
+  )
+  const asideFromCard = useCallback((text: string) => aside({ text, images: [], files: [] }, false), [aside])
+
+  const post = useCallback(
+    async (payload: Outgoing, spoken: boolean) => {
+      if (!id) return false
+      if (await aside(payload, spoken)) return true
+      saying()
       if (payload.codeLookupWait) {
         const s = getState()
         const offered = s.codes[id]
@@ -571,61 +671,6 @@ export function Faro({ selected = true }: { selected?: boolean }) {
           composer.current?.say(failedWords(e, 'chat.codigoSolicitudCambio'))
           return false
         }
-      }
-      const wait = payload.codeWait ?? getState().codes[id]?.id
-      const code = wait && !payload.images.length && !payload.files?.length ? codeInChat(payload.text) : undefined
-      if (wait && code) {
-        try {
-          const went = await sendCode(id, code, wait)
-          void haptic('success')
-          if (went.kind === 'handoff') await (went.surface === 'mac' ? returnMac(api(), id) : returnBrowser(api().post, id, getState().control[id]?.controlId)).catch(() => undefined)
-        } catch (e) {
-          composer.current?.say(failedWords(e, 'chat.codigoNoLlego'))
-        }
-        follow.toEnd()
-        return true
-      }
-      // A one-time code belongs in the page that asked for it: it is not sent, kept, or shown. When that page is in
-      // her hands right now, the sentence says where it is.
-      if (isOneTimeCodeText(payload.text)) {
-        composer.current?.say(t(heldWhy(getState().control, id) ? 'chat.codigoEnTeToca' : 'chat.codigoPrivado'))
-        return true
-      }
-      // A model provider's key is not the Cofre's: the Mac keeps her words with the key masked and opens that
-      // provider's private form in the thread. No bubble with it, no draft, no retry copy.
-      if (providerKeyIn(payload.text)) {
-        await sendMessage(id, { text: payload.text, images: [] }).catch(() => composer.current?.say(t('chat.noSeEnvio')))
-        follow.toEnd()
-        return true
-      }
-      // A password or a key goes to the Cofre, never into the conversation: no bubble, no draft, no retry copy. A
-      // whole login goes by the store's private path (the server answers with its receipts); anything less, or one
-      // the server would not take, gets a private form in the thread, so she is never left without a way.
-      if (isVaultSecretText(payload.text)) {
-        // The same key for the private form: if the first try did reach the Mac and only its answer was lost, the
-        // form's save is that same login, not a second one.
-        const requestId = crypto.randomUUID()
-        // If these words are no password after all, «Enviar tal cual» sends them as she wrote them; never what is
-        // private by its shape alone (a key's token), which the Mac would not take that way either.
-        const held = privateAsWritten(payload.text) ? undefined : { payload, spoken }
-        const form = (sent = false) => {
-          setLogin({ key: Date.now(), prefill: loginPrefill(payload.text), ...(sent ? { requestId } : {}), ...(held ? { held: { ...held, ...(sent ? { requestId } : {}) } } : {}) })
-          follow.toEnd()
-        }
-        if (!loginComplete(payload.text)) {
-          form()
-          return true
-        }
-        try {
-          await sendMessage(id, { text: payload.text, images: [], requestId })
-          // A whole login the Cofre took: its receipts say so, and a line under them can still send it as she wrote it.
-          if (held) setLogin({ key: Date.now(), prefill: {}, saved: true, held: { ...held, requestId } })
-        } catch (e) {
-          // A fixed sentence chosen by the server's status, never its text: that could repeat what she typed.
-          composer.current?.say(t(NOT_SAVED[saveProblem((e as { status?: number } | null)?.status, (e as { name?: string } | null)?.name)]))
-          form(true)
-        }
-        return true
       }
       follow.toEnd()
       void haptic('light')
@@ -684,7 +729,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       }
       return true
     },
-    [id, conversation?.incognito, follow, heldHow, selected, spokenTo],
+    [id, conversation?.incognito, follow, heldHow, selected, spokenTo, aside, saying],
   )
 
   /**
@@ -733,14 +778,13 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   )
 
   /** «Detener»: this conversation's turn, and nothing else. */
+  const stopping = useStore((s) => isStopping(s, id))
   const stop = useCallback(() => {
-    if (!id) return
+    if (!id || isStopping(getState(), id)) return
     void haptic('medium')
     spokenTo.delete(id)
     stopSpeaking()
-    void api()
-      .post(`/api/conversations/${id}/stop`)
-      .catch(() => undefined)
+    stopTurn(id).catch((e) => shownId.current === id && composer.current?.say(failedWords(e, 'chat.noPudeDetenerlo')))
   }, [id, spokenTo])
 
   /** «Reintentar» under a turn that broke. */
@@ -824,12 +868,13 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   const sheetAgent = agent?.id
   useEffect(() => {
     if (!live || running || !sheetAgent) return
-    const ahead = window.setTimeout(() => readSheetAhead({ id: sheetAgent }, getState().versions.conversation ?? 0), 450)
+    const ahead = window.setTimeout(() => readSheetAhead({ id: sheetAgent }), 450)
     return () => window.clearTimeout(ahead)
   }, [sheetAgent, live, running, id, version])
 
   // La conversación que está mirando no le manda avisos de sí misma («Tu respuesta está lista»).
   useEffect(() => (id && agent ? showingConversation(agent.id, id) : undefined), [agent?.id, id])
+  useSeen(id, active && atItsEnd)
 
   // What the thread draws of it: never her words, only whether they can go as she wrote them.
   const loginView = useMemo(() => login && { key: login.key, prefill: login.prefill, requestId: login.requestId, asWritten: !!login.held, saved: login.saved }, [login])
@@ -848,13 +893,13 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       {/* An article she opens from a card is read here (chat/Reader.tsx): beside the chat on a wide window, over it on a narrow one. */}
       <TrayContext.Provider value={tray}>
         <ReaderHost scope={chatEl} reset={id} foot={<Tray inReader />}>
-          <div ref={chatEl} className="chat">
+          <div ref={chatEl} className="chat" data-stopping={stopping || undefined}>
             <SkyBirds variant="chat" />
             {/* The current conversation goes up in the app's one bar while Faro is the place in front
                 (ui/TopSlots.tsx): the thread starts right under it. The model has its one place, by the field she
                 writes in (chat/ThinkWith.tsx). */}
             <TopSlot where="context" shown={selected}>
-              <button ref={who} type="button" className="who" aria-haspopup="dialog" aria-expanded={sheet} aria-label={`${title}${after ? ` · ${after}` : ''}. ${t('chat.conversaciones')}`} onPointerDown={() => !sheet && readSheetAhead(agent, getState().versions.conversation ?? 0)} onClick={() => { void haptic('soft'); setSheet(!sheet) }}>
+              <button ref={who} type="button" className="who" aria-haspopup="dialog" aria-expanded={sheet} aria-label={`${title}${after ? ` · ${after}` : ''}. ${t('chat.conversaciones')}`} onPointerDown={() => !sheet && readSheetAhead(agent)} onClick={() => { void haptic('soft'); setSheet(!sheet) }}>
                 <span className="who-brand" aria-hidden="true"><PlaceArt place="faro" size={24} /></span>
                 <b>{title}</b>
                 {after && <span className="who-title">· {after}</span>}
@@ -917,7 +962,9 @@ export function Faro({ selected = true }: { selected?: boolean }) {
                   <div ref={content} className="thread-in">
                     {before && live && <Edge scroller={scroller} from={firstId} onNear={readEarlier} />}
                     <ActivityAnnouncements key={id} visible={active}>
-                      <Thread conversationId={id} agentId={conversation?.agentId || agent?.id || ''} login={loginView} onLoginClose={() => setLogin(null)} onLoginAsWritten={() => void asWritten()} onRetry={retry} onRetryBubble={retryBubble} />
+                      <AsideContext.Provider value={asideFromCard}>
+                        <Thread conversationId={id} agentId={conversation?.agentId || agent?.id || ''} login={loginView} onLoginClose={() => setLogin(null)} onLoginAsWritten={() => void asWritten()} onRetry={retry} onRetryBubble={retryBubble} />
+                      </AsideContext.Provider>
                     </ActivityAnnouncements>
                     {past && !past.end && live && <Edge scroller={scroller} from={past.rows.at(-1)?.id} onNear={readLater} />}
                   </div>
@@ -932,7 +979,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
               )}
             </div>
 
-            <Composer ref={composer} viewKey={id} olderDraft={conversation?.main && agent ? `trunk:${agent.id}` : undefined} conversationId={loaded ? id : undefined} incognito={!!conversation?.incognito} agentName={agentName} running={running} locked={locked} selected={selected} reconnecting={!live} saveCodes={saveCodes} onSend={post} onStop={stop} onVoiceStart={() => spokenTo.clear()} tray={<>
+            <Composer ref={composer} viewKey={id} olderDraft={conversation?.main && agent ? `trunk:${agent.id}` : undefined} conversationId={loaded ? id : undefined} incognito={!!conversation?.incognito} agentName={agentName} running={running} stopping={stopping} locked={locked} selected={selected} reconnecting={!live} saveCodes={saveCodes} onSend={post} onStop={stop} onVoiceStart={() => spokenTo.clear()} tray={<>
               <Needs scroller={scroller} namedAbove={namedAbove} />
               <Tray />
             </>} />

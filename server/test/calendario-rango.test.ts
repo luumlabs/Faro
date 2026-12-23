@@ -1,10 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Db, MIGRATIONS } from '../src/db.ts'
+import { Db } from '../src/db.ts'
 import { InternalCalendar } from '../src/services/internal-calendar.ts'
 import { calendarAlarms } from '../src/services/calendar-alarms.ts'
 import { FARO_CALENDAR_ID, type CalendarRecord } from '../../shared/calendar.ts'
@@ -229,121 +228,6 @@ test('the alarms of a range are those of every record with an alarm', () => {
   }
 })
 
-test('a calendar from before spans were kept is upgraded once: nothing is lost, a copy is taken, every record reads as before', () => {
-  const anchor = Date.parse('2025-06-15T00:00:00.000Z')
-  const source = mkdtempSync(join(tmpdir(), 'faro-rango-'))
-  const old = mkdtempSync(join(tmpdir(), 'faro-rango-'))
-  const made = store(source)
-  fixture(made.calendar, 5, 250, anchor)
-  const payloads = made.db.all<{ id: string; payload: string; revision: number }>('SELECT id, payload, revision FROM faro_calendar_records ORDER BY revision')
-  made.close()
-  try {
-    // faro.db as the version before made it: the table with three columns, the migrations done.
-    const raw = new DatabaseSync(join(old, 'faro.db'))
-    raw.exec('CREATE TABLE schema_version (version INTEGER NOT NULL)')
-    for (const m of MIGRATIONS) raw.exec(m)
-    raw.prepare('INSERT INTO schema_version (version) VALUES (?)').run(MIGRATIONS.length)
-    raw.exec('CREATE TABLE faro_calendar_records (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL); CREATE INDEX faro_calendar_revision ON faro_calendar_records(revision);')
-    const insert = raw.prepare('INSERT INTO faro_calendar_records(id, payload, revision) VALUES (?, ?, ?)')
-    for (const p of payloads) insert.run(p.id, p.payload, p.revision)
-    insert.run('broken', '{no es json', 999_999)
-    raw.close()
-
-    const world = store(old)
-    assert.equal(world.db.migrated, true, 'a copy is taken once the app is up')
-    assert.ok(readdirSync(join(old, 'backups')).some((f) => f.endsWith('-antes-calendario.db')), 'and one before')
-    const columns = world.db.all<{ name: string }>('PRAGMA table_info(faro_calendar_records)').map((c) => c.name)
-    assert.ok(columns.includes('start_ms') && columns.includes('end_ms'))
-    assert.ok(world.db.get("SELECT 1 FROM sqlite_master WHERE name = 'faro_calendar_span'"))
-    // Nothing lost or rewritten.
-    assert.deepEqual(world.db.all<{ id: string; payload: string }>("SELECT id, payload FROM faro_calendar_records WHERE id != 'broken' ORDER BY revision").map((x) => [x.id, x.payload]), payloads.map((p) => [p.id, p.payload]))
-    // Every span is the record's own; the one that cannot be read keeps the open span.
-    for (const row of world.db.all<{ id: string; payload: string; start_ms: number; end_ms: number }>('SELECT id, payload, start_ms, end_ms FROM faro_calendar_records')) {
-      const span = row.id === 'broken' ? OPEN_SPAN : calendarRecordSpan(JSON.parse(row.payload))
-      assert.deepEqual([row.start_ms, row.end_ms], [span.start, span.end], row.id)
-    }
-    // A second start copies nothing more; a record the version before saved meanwhile (the open span: read for every
-    // range until then) gets its own.
-    const late = { ...JSON.parse(payloads[0]!.payload), id: 'late' }
-    world.db.run("INSERT INTO faro_calendar_records(id, payload, revision) VALUES ('late', ?, 1000000)", JSON.stringify(late))
-    assert.deepEqual({ ...world.db.get<any>("SELECT start_ms, end_ms FROM faro_calendar_records WHERE id = 'late'") }, { start_ms: OPEN_SPAN.start, end_ms: OPEN_SPAN.end })
-    world.close()
-    const again = store(old)
-    assert.equal(again.db.migrated, false)
-    assert.equal(again.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM faro_calendar_records WHERE id = 'late'")!.n, 1)
-    const span = calendarRecordSpan(late)
-    assert.deepEqual({ ...again.db.get<any>("SELECT start_ms, end_ms FROM faro_calendar_records WHERE id = 'late'") }, { start_ms: span.start, end_ms: span.end })
-    // Reads: the broken record is never in the way of the others only if it is not read; it is read for every range, as before it was.
-    again.db.run("DELETE FROM faro_calendar_records WHERE id = 'broken'")
-    const r = random(3)
-    for (const [from, to] of ranges(r, anchor, 25)) assert.deepEqual(events(again.calendar, from, to), wholeEvents(again.calendar, from, to), `${from} → ${to}`)
-    again.close()
-  } finally {
-    rmSync(source, { recursive: true, force: true })
-    rmSync(old, { recursive: true, force: true })
-  }
-})
-
-test('a new database has the columns and the index from the start, and nothing is copied for it', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'faro-rango-'))
-  const world = store(dir)
-  try {
-    assert.ok(world.db.all<{ name: string }>('PRAGMA table_info(faro_calendar_records)').some((c) => c.name === 'end_ms'))
-    assert.ok(world.db.get("SELECT 1 FROM sqlite_master WHERE name = 'faro_calendar_span'"))
-    assert.equal(world.db.migrated, false)
-    assert.equal(existsSync(join(dir, 'backups')) && readdirSync(join(dir, 'backups')).some((f) => f.includes('antes-calendario')), false)
-  } finally {
-    world.close()
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('a record that a build without spans moved is read at its new dates once Faro starts again', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'faro-rango-'))
-  let world = store(dir)
-  // How a build from before spans saves a record: it rewrites the payload and the revision, and leaves the span it had.
-  const before = (db: Db, record: CalendarRecord) => {
-    const revision = Number(db.get<{ n: number }>('SELECT COALESCE(MAX(revision),0)+1 AS n FROM faro_calendar_records')!.n)
-    db.run('INSERT INTO faro_calendar_records(id,payload,revision) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,revision=excluded.revision', record.id, JSON.stringify({ ...record, revision }), revision)
-  }
-  const moved = (record: CalendarRecord, day: string): CalendarRecord => ({ ...record, draft: { ...record.draft, start: `${day}T10:00:00.000Z`, end: `${day}T11:00:00.000Z` } })
-  const starts = (from: string, to: string) => events(world.calendar, from, to).map((e) => e.start)
-  const november: [string, string] = ['2026-11-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z']
-  const december: [string, string] = ['2026-12-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z']
-  try {
-    const draft = { title: 'Cita', calendarId: FARO_CALENDAR_ID, start: '2026-11-20T10:00:00.000Z', end: '2026-11-20T11:00:00.000Z', allDay: false, timeZone: 'UTC', location: '', notes: '', repeat: 'none' as const, reminderMinutes: 15 }
-    const saved = (world.calendar as any).save({ id: 'faro:x', version: '', revision: 0, deleted: false, exclusions: [], modified: true, draft }) as CalendarRecord
-    ;(world.calendar as any).save({ id: 'faro:y', version: '', revision: 0, deleted: false, exclusions: [], modified: true, draft: { ...draft, title: 'Otra' } })
-    assert.deepEqual(starts(...november), ['2026-11-20T10:00:00.000Z', '2026-11-20T10:00:00.000Z'])
-    world.close()
-    // An older Faro on the same data folder moves it to December.
-    world = store(dir)
-    before(world.db, moved(saved, '2026-12-15'))
-    world.close()
-    world = store(dir)
-    assert.deepEqual(starts(...december), ['2026-12-15T10:00:00.000Z'])
-    assert.deepEqual(starts(...november), ['2026-11-20T10:00:00.000Z'])
-    for (const range of [november, december]) assert.deepEqual(events(world.calendar, ...range), wholeEvents(world.calendar, ...range))
-    // Its alarm too (fifteen minutes before), and only there.
-    assert.deepEqual(calendarAlarms(world.app, Date.parse('2026-12-15T09:40:00.000Z'), Date.parse('2026-12-15T09:50:00.000Z')).length, 1)
-    // The span is its own again, not the open one: it is not read for every range.
-    const row = world.db.get<{ payload: string; start_ms: number; end_ms: number }>("SELECT payload, start_ms, end_ms FROM faro_calendar_records WHERE id = 'faro:x'")!
-    const span = calendarRecordSpan(JSON.parse(row.payload))
-    assert.deepEqual([row.start_ms, row.end_ms], [span.start, span.end])
-    // Records taken out and written again with lower revisions than the last start saw: they are spanned again all the same.
-    world.db.run("DELETE FROM faro_calendar_records WHERE id = 'faro:y'")
-    world.db.run("UPDATE faro_calendar_records SET revision = 1 WHERE id = 'faro:x'")
-    before(world.db, moved({ ...saved, revision: 1 }, '2026-11-25'))
-    world.close()
-    world = store(dir)
-    assert.deepEqual(starts(...november), ['2026-11-25T10:00:00.000Z'])
-    assert.deepEqual(starts(...december), [])
-  } finally {
-    world.close()
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
 test('a range parses only the records its span meets: Hoy, the pass after an Apple import and the alarms read a small part of the calendar', async () => {
   const anchor = Date.parse('2025-06-15T00:00:00.000Z')
   const dir = mkdtempSync(join(tmpdir(), 'faro-rango-'))
@@ -377,6 +261,7 @@ test('a range parses only the records its span meets: Hoy, the pass after an App
     const alarmed = world.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM faro_calendar_records WHERE payload LIKE '%"reminderMinutes":%' AND payload NOT LIKE '%"reminderMinutes":null%' AND payload NOT LIKE '%"deleted":true%'`)!.n
     const alarms = await reads(() => calendarAlarms(world.app, anchor, anchor + 12 * 3600000))
     assert.ok(alarms > 0 && alarms < alarmed / 3, `${alarms} of ${alarmed} records with an alarm`)
+    assert.ok(world.db.get("SELECT 1 FROM sqlite_schema WHERE name = 'faro_calendar_span'"), 'the index they are read by')
   } finally {
     world.close()
     rmSync(dir, { recursive: true, force: true })

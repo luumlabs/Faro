@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyControl, browserHandoff, controlFrom, fieldFor, heldWhy, isTap, onTextField, pointOn, zoomOffset, SENTINEL, siteOf, typedDiff } from '../src/api/browser-control.ts'
+import { applyControl, browserHandoff, controlFrom, fieldFor, heldWhy, onTextField, pointOn, zoomOffset, SENTINEL, siteOf, typedDiff } from '../src/api/browser-control.ts'
 
 /*
  * «Te toca» in the agent's browser, as the apps read it (src/api/browser-control.ts): from the server's picture only,
@@ -45,13 +45,6 @@ test('a window she took herself from the live picture: hers, never «te toca»',
 test('a site new to Faro is carried to the card, and only as that flag', () => {
   assert.equal(controlFrom([held({ newSite: true })]).cnv_1!.newSite, true)
   assert.equal('newSite' in controlFrom([held({ newSite: 'yes' })]).cnv_1!, false)
-})
-
-test('the phone: a tap takes the page; a pan or a long press does not', () => {
-  assert.equal(isTap(0, 120), true)
-  assert.equal(isTap(8, 300), true)
-  assert.equal(isTap(9, 120), false, 'a pan')
-  assert.equal(isTap(2, 650), false, 'a long press')
 })
 
 test('events: she takes it, the agent waits, she gives it back', () => {

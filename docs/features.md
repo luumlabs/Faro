@@ -39,7 +39,9 @@
   what its own work costs and paces itself with that: nothing with a model on your Mac, dollars against your daily
   cap for what it does by itself with a model paid per use, tokens with a plan. A call whose price Faro does not know
   is not in those dollars and the cap does not hold it; Faro is told how many there were. Ask it in the chat to lower
-  that cap; raising or removing it is yours to confirm. Asking Faro to forget something also ends a look about it.
+  that cap; raising or removing it is yours to confirm. A look it promised you has a small reserve besides the cap (a
+  quarter of it): it is done on a day that spent the rest, tried again when it fails, and never dropped without telling
+  you. Asking Faro to forget something also ends a look about it.
 - **Short chat titles.** Faro gives each chat a short title after its first answer and changes it only when the topic
   really changes. Rename a chat in the conversations menu, on the Mac, the iPhone or the iPad, and Faro leaves the name
   alone. What you asked it to forget, and anything from an incognito chat, never reaches a title.
@@ -140,10 +142,15 @@ purchase when scheduling it. [How your limits work](security-model.md)
 - **Tell Faro what to follow in chat.** With the base running, Faro reviews open items and connected sources.
   Upcoming commitments can trigger private preparation. A request made on three different days at similar
   times can lead to a single check ahead of the next occurrence. Dismiss or inspect a watch in *Settings › Rules and routines*.
-- **Changes can bring a review forward.** Calendar sync and new Apple Mail can trigger an earlier review.
-  During a run of the Mac app, a successful authorized search arms an inbox check while Mail is open.
-  It checks for new arrivals without fetching message bodies. Other sources depend on scheduled reviews
-  and the tools available. Quiet hours, spending limits and retries still apply.
+- **What is new is seen within minutes.** Every five minutes Faro looks, without a model, for new mail in Apple Mail and
+  for changes in your connected calendar. It never fetches message bodies for this, and only starts once an authorized
+  search in Mail has worked. When something is new, your model gets one short question: what of it cannot wait? That
+  starts a full look at once, and the rest stays for the next review. With a model paid per use, a review with nothing
+  new is one short question too. Other sources depend on the reviews and the tools available. Quiet hours, spending
+  limits and retries still apply.
+- **It says when it cannot look.** If your mail, your calendar, a connector it reads, its model or one of your watches
+  stops answering, Faro tells you once, in plain words, and tells you again when it can. What came meanwhile still counts
+  as new, however long ago that was.
 - **Set boundaries in chat.** Try “Keep Paris updates quiet between 19:00 and 08:00.” Matching alerts stay in
   your summary. You can change the hours in chat or remove the preference. Explicit alarms still ring.
 

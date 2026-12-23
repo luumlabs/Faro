@@ -140,7 +140,7 @@ test('the store reconciles on reload (with what it held when it asked) instead o
   assert.ok(load.indexOf('const before = state.messages[conversationId]') < load.indexOf('await api().get('), 'the baseline is taken before the request')
   // What changed meanwhile goes over a reload's page; a first load takes all that arrived.
   assert.match(load, /const loaded = before \? overPage\(list, wait\.got, wait\.gone, wait\.changed\) : withArrivals\(list, \[\.\.\.wait\.got\.values\(\)\], wait\.gone, wait\.changed\)/)
-  assert.match(load, /mergeLoaded\(loaded, s\.messages\[conversationId\], before, reach\?\.from \? Infinity : PAGE, list\)/)
+  assert.match(load, /mergeLoaded\(loaded, s\.messages\[conversationId\], before, reach\?\.from \|\| alone \? Infinity : PAGE, list\)/)
   assert.ok(src.includes('localFor(list, m)') && src.includes('acceptLocal('))
 })
 
@@ -249,6 +249,12 @@ test('a long conversation opens on its last page and says there is more; what ca
   assert.equal(reloadQuery(none.reach), `after=0&limit=${RELOAD_MAX}`)
   assert.equal(reloadQuery({ more: true, from: 41 }), `after=40&limit=${RELOAD_MAX}`)
   assert.deepEqual(reachAfterLoad({ more: true, from: 41 }, 3), { more: true, from: 41 })
+  // Read again, a full page changes nothing of where what is held began (a day of messages may be before it); one that
+  // is not full is all there is.
+  assert.deepEqual(reachAfterLoad(undefined, PAGE, 1001), { more: true, cursor: 1001 })
+  assert.deepEqual(reachAfterLoad({ more: true, cursor: 1001 }, PAGE, 1900), { more: true, cursor: 1001 })
+  assert.deepEqual(reachAfterLoad({ more: false }, PAGE, 1900), { more: false }, 'held from the very first')
+  assert.deepEqual(reachAfterLoad({ more: true, cursor: 1001 }, 120, 1001), { more: false })
   // recargas-solapadas.test.ts verifies these requests through the live store.
 })
 
@@ -276,7 +282,7 @@ test('a reload of more than one page after where she went back to asks for the p
 
 // ── A reconnect ──────────────────────────────────────────────────────────────────────────────────────────
 
-import { joined, onlyLatest, readAgain } from '../src/api/messages-merge.ts'
+import { apart, joined, onlyLatest, readAgain } from '../src/api/messages-merge.ts'
 
 test('a reconnect reads again the conversation on screen, one at work and one with a bubble of hers unsettled; the rest wait to be shown', () => {
   const lists = {
@@ -298,6 +304,16 @@ test('a reconnect reads again the conversation on screen, one at work and one wi
   assert.match(store, /if \(s\.connectionEpoch === epoch\) stale\.delete\(conversationId\)/)
   assert.match(store, /case 'conversation\.updated':[\s\S]*?if \(typeof e\.deleted === 'string'\) forgetConversation\(e\.deleted\)/)
   assert.match(readFileSync(new URL('../src/views/Quick.tsx', import.meta.url), 'utf8'), /if \(needsLoad\(c\.id\)\) await loadMessages\(c\.id\)/)
+})
+
+test('a page that does not reach back to what was held may leave something out between them; one that is not full never does', () => {
+  const page = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ seq: from + i }))
+  assert.equal(apart(page(601, PAGE), 300), true)
+  assert.equal(apart(page(301, PAGE), 300), false, 'the very next one')
+  assert.equal(apart(page(120, PAGE), 300), false)
+  assert.equal(apart(page(601, PAGE - 1), 300), false, 'all there is')
+  assert.equal(apart(page(601, PAGE), undefined), false, 'nothing was missed')
+  assert.equal(apart([], 300), false)
 })
 
 test('same words and attachments on another device cannot acknowledge our request', () => {

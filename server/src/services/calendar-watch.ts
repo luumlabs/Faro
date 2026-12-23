@@ -49,6 +49,18 @@ export function calendarWatchOccurrences(series: string, field: WatchField, sinc
   return recent(changes(series), field).filter(c => c.revision > since).reverse()
 }
 
+/**
+ * An appointment of Apple's that moved is another record (its hour is part of its id): the looks that follow it go
+ * with it, and the next one is told both hours.
+ */
+export function followMoved(db: Db, before: CalendarRecord, after: CalendarRecord): void {
+  const looks = db.all<{ id: string; source: string }>("SELECT id, source FROM checks WHERE (status IN ('pending', 'running') OR repeat IS NOT NULL) AND json_extract(CASE WHEN json_valid(source) THEN source END, '$.id') = ?", before.id)
+  for (const look of looks) {
+    const source = JSON.parse(look.source)
+    db.update('checks', look.id, { source: JSON.stringify({ ...source, id: after.id, moved: { from: source.moved?.from ?? before.draft.start, to: after.draft.start } }) })
+  }
+}
+
 /** Remember which field of a series changed, including edits to previously detached occurrences.
  * The original mutation receipt links old detached records to their series too. No appointment text is copied. */
 export function recordOccurrenceChange(db: Db, before: CalendarEvent, after: CalendarDraft | undefined, saved: CalendarRecord) {

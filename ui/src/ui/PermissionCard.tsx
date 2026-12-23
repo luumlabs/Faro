@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { decideApproval, endOfToday, letter, LETTER_CHARS, LETTER_LINES, MODAL_SELECTOR, moneyHeader, needsCard, needsStrong, typingIn, yesWords, type AlwaysRule, type Decision } from '../api/approvals.ts'
+import { fromBrowser, ownWords } from '../api/failed.ts'
 import { approvalProof, haptic, parseMoney } from '../api/platform.ts'
 import { useLink } from '../api/link.ts'
 import { refreshState, toast, useStore, type Approval } from '../api/store.ts'
@@ -103,8 +104,9 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
       void refreshState().catch(() => undefined)
     } catch (e) {
       const status = (e as { status?: number } | null)?.status
-      if (status === 404 || status === 409) void refreshState().catch(() => undefined)
-      fail(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e))
+      // Ya no está como la muestra la tarjeta, o puede que su respuesta sí llegara y se perdiera la vuelta.
+      if (status === 404 || status === 409 || fromBrowser(e)) void refreshState().catch(() => undefined)
+      fail(ownWords(e, 'chat.noPudeResponder'))
     }
   }
   const alwaysRule = (today: boolean): AlwaysRule | null => {
@@ -246,7 +248,7 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
                     setAlways(false)
                   }
                 }}
-                placeholder={(money.amountCents / 100).toFixed(2)}
+                placeholder={amount}
               />
             </label>
           )}

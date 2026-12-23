@@ -8,10 +8,10 @@ import { language } from '../i18n/index.ts'
 
 /*
  * «Olvidar» for real (docs/profundidad/03-memoria-independencia.md A2). What Faro learned is repeated in many places:
- * the context stored with each turn, tool results and the arguments of tool calls, what one agent passed another (the
- * request it received, its result, messages, artifacts, boards, the broker's audit), what is in hand, summaries and frozen
- * prompts, notebooks, notices, questions, checks, proposals, approvals, the Bitácora, people cards and briefs. One list
- * names every column (SCRUBBED), so a new place that keeps text is added here once and forgetting covers it.
+ * the context stored with each turn, tool results and the arguments of tool calls, what one agent passed another when
+ * there was a team, what is in hand, summaries and frozen prompts, notebooks, notices, questions, checks, proposals,
+ * approvals, the Bitácora, people cards and briefs. One list names every column (SCRUBBED), so a new place that keeps
+ * text is added here once and forgetting covers it.
  *
  * Her own messages, and her agents' replies in her own chats, stay: they are her conversations, which she deletes
  * herself. The report says so instead of pretending they are gone.
@@ -177,7 +177,7 @@ type Mode =
   | 'json'
   /** A one-line label (a title): replaced whole by a neutral one. */
   | 'title'
-  /** Append-only rows (the broker's audit): a row that quoted it goes. */
+  /** A rule in her words: cut, it would say something else, so the whole row goes. */
   | 'delete-row'
   /** A frozen prompt: emptied, rebuilt on the next turn. */
   | 'snapshot'
@@ -191,7 +191,7 @@ interface Column {
   where?: string
   /** For `lines` and `json`: what replaces a line; null drops it. For `title`: the neutral label. */
   replacement?: string | null
-  /** For `json`: only these top-level keys are cleaned; the rest is structure other code checks (a permission's digest). */
+  /** For `json`: only these top-level keys are cleaned; the rest is structure other code reads. */
   keys?: string[]
   /** The report's name for this place. */
   place: string
@@ -230,20 +230,6 @@ export const SCRUBBED: Column[] = [
   { table: 'run_queue', key: 'id', column: 'input', mode: 'json', replacement: FORGOTTEN, place: 'queue' },
   // Each agent's notebook.
   { table: 'agents', key: 'id', column: 'notes', mode: 'lines', where: "notes != ''", replacement: null, place: 'notebooks' },
-  // Between agents: messages, tasks (request, title, result), artifacts, boards and the broker's audit.
-  { table: 'agent_messages', key: 'seq', column: 'body', mode: 'lines', replacement: FORGOTTEN, place: 'betweenAgents' },
-  { table: 'agent_messages', key: 'seq', column: 'data', mode: 'json', where: 'data IS NOT NULL', replacement: FORGOTTEN, place: 'betweenAgents' },
-  { table: 'agent_tasks', key: 'id', column: 'instructions', mode: 'lines', replacement: FORGOTTEN, place: 'betweenAgents' },
-  { table: 'agent_tasks', key: 'id', column: 'title', mode: 'title', replacement: 'Encargo', place: 'betweenAgents' },
-  { table: 'agent_tasks', key: 'id', column: 'result', mode: 'lines', where: 'result IS NOT NULL', replacement: FORGOTTEN, place: 'betweenAgents' },
-  { table: 'agent_tasks', key: 'id', column: 'result_data', mode: 'json', where: 'result_data IS NOT NULL', replacement: FORGOTTEN, place: 'betweenAgents' },
-  { table: 'agent_artifacts', key: 'id', column: 'content', mode: 'lines', where: 'content IS NOT NULL', replacement: FORGOTTEN, place: 'betweenAgents' },
-  { table: 'board_posts', key: 'seq', column: 'body', mode: 'lines', replacement: FORGOTTEN, place: 'betweenAgents' },
-  { table: 'boards', key: 'id', column: 'title', mode: 'title', replacement: 'Tablero', place: 'betweenAgents' },
-  { table: 'boards', key: 'id', column: 'goal', mode: 'lines', where: "goal != ''", replacement: FORGOTTEN, place: 'betweenAgents' },
-  // What one agent asked another and what came back (the permission she approved is left whole: its digest is checked).
-  { table: 'collaboration_requests', key: 'id', column: 'payload', mode: 'json', keys: ['question', 'result', 'reason'], replacement: FORGOTTEN, place: 'betweenAgents' },
-  { table: 'agent_audit', key: 'seq', column: 'preview', mode: 'delete-row', where: 'preview IS NOT NULL', place: 'audit' },
   // What she was told or asked: notices, questions, checks, proposals, approvals, briefs and the Bitácora.
   { table: 'notifications', key: 'id', column: 'title', mode: 'title', replacement: 'Aviso', place: 'notices' },
   { table: 'notifications', key: 'id', column: 'body', mode: 'lines', replacement: FORGOTTEN, place: 'notices' },
@@ -622,7 +608,6 @@ export function forgetSummary(r: ForgetReport, opts: { topic?: boolean } = {}): 
     frozenPrompts: 'memorias congeladas de conversaciones',
     queue: 'mensajes en cola',
     notebooks: 'cuadernos',
-    audit: 'registros de auditoría',
     notices: 'avisos',
     questions: 'preguntas',
     checks: 'revisiones',

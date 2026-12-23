@@ -1,7 +1,7 @@
 /*
  * Who should know a new memory, decided in code (pure: no database, no imports from memory.ts).
  *
- * Every memory has one of three scopes (memory/scope.ts reads them):
+ * Every memory has one of three scopes (memory.ts canSee reads them):
  *  - Compartido: hers, for all her agents — who she is (name, where she lives, language), her people, general tastes
  *    and routines. Stored as the person's memory (agent_id NULL) with no audience.
  *  - Solo de un agente: what an agent learns doing its own job («que los pedidos lleguen los sábados» for Compras).
@@ -409,10 +409,4 @@ export function decideScope(input: ScopeInput): ScopeDecision {
   if (input.shareAsked || hint === 'todos') return hers()
   if (hint === 'agente') return its()
   return PEOPLE_AND_PLACES.has(input.kind ?? '') || isIdentity(input.content) ? hers() : its()
-}
-
-/** Migration: which of her existing memories are clearly about who she is: her people, places, tastes, routines, work and goals (instructions and the rest stay with the main agent). */
-const PROFILE_KINDS = new Set(['person', 'place', 'preference', 'routine', 'work', 'goal'])
-export function clearlyProfile(content: string, kind: string): boolean {
-  return PROFILE_KINDS.has(kind) || isIdentity(content)
 }

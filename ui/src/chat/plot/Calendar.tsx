@@ -1,24 +1,20 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { O, ring, rot, seedOf, shake } from '../../art/marks-data.ts'
-import { HAND, paintShape, paints } from '../../art/paint-data.ts'
-import { calTone, dayLines, RING_AIR, type AgendaCalendarLayout, type CalendarLayout, type CalendarRow, type DayHead, type MonthCalendarLayout, type WeekCalendarLayout } from '../../components/chat/visual/calendar.ts'
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { ring, seedOf, shake } from '../../art/marks-data.ts'
+import { dayLines, RING_AIR, type AgendaCalendarLayout, type CalendarLayout, type CalendarRow, type DayHead, type MonthCalendarLayout, type WeekCalendarLayout } from '../../components/chat/visual/calendar.ts'
 import { textWidth } from '../../components/chat/visual/geometry.ts'
 import type { Exploring } from '../../components/explore/state.ts'
-import { tone } from './tone.ts'
+import { Now } from './Paint.tsx'
 
 /*
  * The calendar, drawn (`month`, `week`, `agenda`: components/chat/visual/calendar.ts): paper and ink, almost no boxes.
  *
  * A day is a line of hours, as in the Bitácora: the hour on the right of a narrow column, a thread of ink going down
- * (where a day has several things for it to join) and a small drop of paint for each thing, in the tone of the thing;
- * the title in sans, the place in small under it. Days are headed by their name in serif and separated by air; a day
- * with nothing keeps its name, faint. Today is marked by the light, and only today, the same way in the month, the week
- * and the agenda: a hand-drawn ring in the light round its number, over a small wash of it (the ring a line of time and
- * a plan give what is now). The month is a sheet with a hairline between its weeks, and a blot of paint for each
- * thing, set right after its day's number.
- *
- * The blots and the ring have the hand in the path, like every small drawing of Faro (art/paint-data.ts, art/marks-data.ts):
- * plain paths, no filter, the same on every device. Every word in it is a text node.
+ * (where a day has several things for it to join) and a dot of ink for each thing, full when it was marked; the title in
+ * sans, the place in small under it. Days are headed by their name in serif and separated by air; a day with nothing
+ * keeps its name, faint. Today is marked by the light, and only today, the same way in the month, the week and the
+ * agenda: a hand-drawn ring in the light round its number, over its glow (the ring a line of time and a plan give what
+ * is now). The month is a sheet with a hairline between its weeks, and a dot for each thing, set right after its day's
+ * number. Every word in it is a text node.
  */
 
 const r1 = (v: number) => Math.round(v * 10) / 10
@@ -48,25 +44,6 @@ function Brush({ at, className, height = 8 }: { at: { x: number; y: number; w: n
 
 // ── What is painted ───────────────────────────────────────────────────────────────────────────────────────
 
-/** Blots kept by their size and tremor: the same few shapes serve every day of every calendar. */
-const blots = new Map<string, { body: string; pool: string }>()
-const VARIANTS = 24
-
-/** A blot of radius `r` at the origin, with its own hand: the water, with its rim, and the pigment that settled in it. */
-function blotOf(r: number, seed: number) {
-  const key = `${r}|${seed % VARIANTS}`
-  let hit = blots.get(key)
-  if (!hit) {
-    const s = seed % VARIANTS
-    // Not a circle: a little longer one way, turned a little, as a drop of water is.
-    const d = rot(O(0, 0, r, r * (0.86 + (s % 7) * 0.03)), (s * 37) % 180, 0, 0)
-    hit = paintShape(d, seedOf(`blot:${s}`), HAND.blot)
-    blots.set(key, hit)
-    if (blots.size > 300) blots.delete(blots.keys().next().value!)
-  }
-  return hit
-}
-
 /** The ring round today's number: a circle by hand, drawn once and kept. */
 const rings = new Map<string, string>()
 function ringOf(cx: number, cy: number, r: number, seed: number) {
@@ -80,16 +57,18 @@ function ringOf(cx: number, cy: number, r: number, seed: number) {
   return d
 }
 
-/** One drop of paint: washed, with the hand in its path, or (a calendar with very many) a plain wash with its edge. */
-function Blot({ x, y, r, n, seed, paint, i, also }: { x: number; y: number; r: number; n: number; seed: number; paint: boolean; i?: number; also?: string }) {
-  const cls = `pc-blot ${tone(n)}${also ? ` ${also}` : ''}`
-  if (!paint) return <circle className={`fill ${cls}`} cx={x} cy={y} r={r} />
-  const p = blotOf(r, seed)
+/** A thing's dot. `i`: its turn when the sheet has just arrived. */
+function Dot({ x, y, r, marked, i }: { x: number; y: number; r: number; marked: boolean; i: number }) {
+  return <circle className={marked ? 'pc-dot marked' : 'pc-dot'} cx={x} cy={y} r={r} style={{ '--i': i } as CSSProperties} />
+}
+
+/** Today's number: the ring by hand, over its glow. `id`: the glow's own, in its drawing. */
+function Today({ at, seed, id }: { at: { cx: number; cy: number; r: number }; seed: string; id: string }) {
   return (
-    <g className={`pp-wash ${cls}`} transform={`translate(${x} ${y})`} style={i === undefined ? undefined : ({ '--i': i } as CSSProperties)}>
-      <path className="pp-body" d={p.body} />
-      <path className="pp-pool" d={p.pool} />
-    </g>
+    <>
+      <Now x={at.cx} y={at.cy} r={r1(at.r + 5)} id={id} />
+      <path className="pc-ring" d={ringOf(at.cx, at.cy, at.r, seedOf(`ring:${seed}`))} pathLength={100} />
+    </>
   )
 }
 
@@ -117,12 +96,12 @@ function useRingOn(ring: DayHead['ring']) {
   return { when, at: ring && cx !== undefined ? { ...ring, cx } : ring }
 }
 
-function Head({ h, paint = true }: { h: DayHead; paint?: boolean }) {
+function Head({ h }: { h: DayHead }) {
   const { when, at } = useRingOn(h.ring)
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
   return (
     <g className={`pc-head${h.today ? ' pc-today' : ''}${h.empty ? ' pc-quiet' : ''}`}>
-      {at && <Blot x={at.cx} y={at.cy} r={r1(at.r - 1.4)} n={2} seed={seedOf(`sun:${h.date}`)} paint={paint} also="pc-sun" />}
-      {at && <path className="pc-ring" d={ringOf(at.cx, at.cy, at.r, seedOf(`ring:${h.date}`))} pathLength={100} />}
+      {at && <Today at={at} seed={h.date} id={`${uid}now`} />}
       <text className="pc-name" x={h.x} y={h.base}>
         {h.name}
         {at ? (
@@ -171,12 +150,11 @@ function Head({ h, paint = true }: { h: DayHead; paint?: boolean }) {
   )
 }
 
-function Row({ row, paint }: { row: CalendarRow; paint: boolean }) {
-  const ev = row.event
+function Row({ row }: { row: CalendarRow }) {
   const hour = row.hour
   return (
     <g className="pc-row">
-      <Blot x={row.dot.x} y={row.dot.y} r={4.5} n={calTone(ev.tone)} seed={seedOf(`${ev.date}|${ev.i}`)} paint={paint} i={row.dayIndex} />
+      <Dot {...row.dot} r={3.8} i={row.dayIndex} />
       {hour && (
         <text className="pc-hour" x={hour.x} y={hour.base} textAnchor={hour.anchor === 'end' ? 'end' : 'start'}>
           {hour.anchor === 'end' ? hour.start : (hour.label ?? hour.start)}
@@ -203,8 +181,6 @@ function Row({ row, paint }: { row: CalendarRow; paint: boolean }) {
 
 /** A week as a list and an agenda: the days one under another. */
 function Lines({ heads, rows, W, H, className, label, fresh, title, empty }: { heads: DayHead[]; rows: CalendarRow[]; W: number; H: number; className: string; label?: string; fresh?: boolean; title?: { text: string; base: number }; empty?: { words: string; base: number } }) {
-  // One blot for each thing: painted while the sheet has few, so a calendar of hundreds stays light (`paints`).
-  const paint = paints(8, rows.length, rows.length * 27, HAND.blot)
   return (
     <svg className={`plot pc ${className}`} width={W} height={H} viewBox={`0 0 ${W} ${H}`} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} focusable="false" data-fresh={fresh ? '' : undefined}>
       {title && (
@@ -218,10 +194,10 @@ function Lines({ heads, rows, W, H, className, label, fresh, title, empty }: { h
         </text>
       )}
       {heads.map((h) => (
-        <Head key={h.date} h={h} paint={paint} />
+        <Head key={h.date} h={h} />
       ))}
       {rows.map((row) => (
-        <Row key={row.i} row={row} paint={paint} />
+        <Row key={row.i} row={row} />
       ))}
     </svg>
   )
@@ -230,7 +206,6 @@ function Lines({ heads, rows, W, H, className, label, fresh, title, empty }: { h
 // ── The week in seven columns (a wide sheet) ─────────────────────────────────────────────────────────────
 
 function Columns({ L, label, fresh }: { L: WeekCalendarLayout; label: string; fresh?: boolean }) {
-  const paint = paints(8, L.blocks.length, L.blocks.length * 27, HAND.blot)
   return (
     <svg className="plot pc pc-week pc-cols" width={L.W} height={L.H} viewBox={`0 0 ${L.W} ${L.H}`} role="img" aria-label={label} data-fresh={fresh ? '' : undefined} style={L.type ? ({ '--pc-title': `${L.type.title}px`, '--pc-sub': `${L.type.sub}px`, '--pc-hour': `${L.type.hour}px` } as CSSProperties) : undefined}>
       {L.title && (
@@ -239,10 +214,10 @@ function Columns({ L, label, fresh }: { L: WeekCalendarLayout; label: string; fr
         </text>
       )}
       {L.days.map((h) => (
-        <Head key={h.date} h={h} paint={paint} />
+        <Head key={h.date} h={h} />
       ))}
       {L.blocks.map((row) => (
-        <Row key={row.i} row={row} paint={paint} />
+        <Row key={row.i} row={row} />
       ))}
     </svg>
   )
@@ -252,9 +227,8 @@ function Columns({ L, label, fresh }: { L: WeekCalendarLayout; label: string; fr
 
 function MonthView({ L, label, fresh }: { L: MonthCalendarLayout; label: string; fresh?: boolean }) {
   const { W, H, grid, cells, compact } = L
-  const all = cells.flatMap((c) => c.blots)
-  const paint = paints(Math.min(8, ...all.map((b) => 2 * b.r)), all.length, all.reduce((n, b) => n + 2 * Math.PI * b.r, 0), HAND.blot)
-  let blot = 0
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
+  let dot = 0
   return (
     <svg className="plot pc pc-month" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} data-fresh={fresh ? '' : undefined}>
       {L.title && (
@@ -275,13 +249,12 @@ function MonthView({ L, label, fresh }: { L: MonthCalendarLayout; label: string;
         const num = cell.num
         return (
           <g key={`${cell.r}:${cell.c}`} className="pc-day">
-            {cell.ring && <Blot x={cell.ring.cx} y={cell.ring.cy} r={r1(cell.ring.r - 1.4)} n={2} seed={seedOf(`sun:${cell.date}`)} paint={paint} also="pc-sun" />}
-            {cell.ring && <path className="pc-ring" d={ringOf(cell.ring.cx, cell.ring.cy, cell.ring.r, seedOf(`ring:${cell.date}`))} pathLength={100} />}
+            {cell.ring && <Today at={cell.ring} seed={cell.date!} id={`${uid}now`} />}
             <text className={`pc-num${cell.events.length ? ' pc-num-busy' : ''}`} x={num.x} y={num.base} textAnchor={num.anchor}>
               {cell.day}
             </text>
-            {cell.blots.map((b, k) => (
-              <Blot key={k} x={b.x} y={b.y} r={b.r} n={b.tone} seed={seedOf(`${cell.date}|${k}`)} paint={paint} i={blot++} />
+            {cell.dots.map((d, k) => (
+              <Dot key={k} {...d} i={dot++} />
             ))}
             {cell.more > 0 && cell.moreAt && (
               <text className="pc-count" x={cell.moreAt.x} y={cell.moreAt.base}>
@@ -340,11 +313,11 @@ export function CalendarLight({ L, seen }: { L: CalendarLayout; seen: Exploring 
       const n = it.num
       if (!n) return
       if (ink) brush = { x: r1(n.cx - n.w / 2 - 5), y: r1(n.base + 4), w: r1(n.w + 10) }
-      // On a phone the number has the room of its day; in a wide month its blots and its first thing are right beside it and under it, so the ring hugs the number.
+      // On a phone the number has the room of its day; in a wide month its dots and its first thing are right beside it and under it, so the ring hugs the number.
       else focus = { cx: n.cx, cy: n.cy, r: L.kind === 'month' && !L.compact ? (it.ring?.r ?? Math.max(10, n.w / 2 + 3.5)) + 1 : (it.ring?.r ?? Math.max(10.5, n.w / 2 + 6)) + 4 }
       return
     }
-    // A thing: underline its title, or round its drop of paint.
+    // A thing: underline its title, or round its dot.
     if (ink) {
       const column = L.kind === 'week' && !L.stacked
       // Under the last line of the title, as wide as that line: a longer one above does not make the stroke longer than the words it is under.

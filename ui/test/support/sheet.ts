@@ -25,6 +25,7 @@ export interface Row {
   lastMessage?: string
   schedule?: Schedule
   taskProgress?: TaskProgress
+  news?: boolean
 }
 
 /** What the app knows of who works and what waits for her. */
@@ -33,6 +34,7 @@ export interface Pulse {
   approvals?: { conversationId?: string | null; agentId?: string | null }[]
   taskProgress?: Record<string, TaskProgress>
   codes?: Record<string, unknown>
+  messages?: Record<string, { id: string; failed?: boolean; pending?: boolean }[]>
 }
 
 export interface Base {
@@ -96,13 +98,13 @@ export const listing = (rows: readonly Row[]): Base => ({ get: async () => rows.
 export const stored = (r: Row) => ({ agentId: AGENT.id, updatedAt: new Date().toISOString(), ...r })
 
 export async function openSheet(t: TestContext, base: Base, { pulse = {}, current, link = 'live' }: { pulse?: Pulse; current?: string; link?: string } = {}) {
-  const { Sessions, sessionStatus, agentStatus, sheetShownLast } = await sheetModule()
+  const { Sessions, sessionStatus, sheetShownLast } = await sheetModule()
   const { createRoot } = await import('react-dom/client')
   const { flushSync } = await import('react-dom')
   const s = said.__sheet
   s.client = base
   s.link = link
-  s.state = { agents: [AGENT], clientEpoch: 1, versions: { conversation: 0 }, approvals: [], asks: [], handoffs: [], control: {}, macHeld: null, running: {}, taskProgress: {}, codes: {}, ...pulse }
+  s.state = { agents: [AGENT], clientEpoch: 1, versions: { conversation: 0 }, approvals: [], asks: [], handoffs: [], running: {}, taskProgress: {}, codes: {}, messages: {}, ...pulse }
   const opened: { id: string; found?: { moment: string; words: readonly string[] } }[] = []
   const heard: string[] = []
   const deleted: string[] = []
@@ -138,6 +140,8 @@ export async function openSheet(t: TestContext, base: Base, { pulse = {}, curren
   return {
     $, $$, open, close, opened, heard, deleted, sheetShownLast,
     names: () => $$('.sheet-row').map((r) => words(r.querySelector('.sheet-name'))),
+    /** Those whose name has the light of something she has not seen. */
+    news: () => $$('.sheet-row').filter((r) => r.querySelector('.sheet-news')).map((r) => words(r.querySelector('.sheet-name'))),
     /** What a conversation says of itself: the line under its name, when it was, its state, and the mark before it. */
     row: (name: string) => {
       const r = rowOf(name)
@@ -185,12 +189,11 @@ export async function openSheet(t: TestContext, base: Base, { pulse = {}, curren
       for (const f of [...s.heard]) f()
       await settle()
     },
-    changed: async () => {
-      s.state = { ...s.state, versions: { conversation: s.state.versions.conversation + 1 } }
+    changed: async (what = 'conversation') => {
+      s.state = { ...s.state, versions: { ...s.state.versions, [what]: (s.state.versions[what] ?? 0) + 1 } }
       for (const f of [...s.heard]) f()
       await settle()
     },
     sessionStatus: (id: string) => sessionStatus(id, s.state),
-    agentStatus: (rows: readonly Row[]) => agentStatus(AGENT.id, s.state, rows.map(stored)),
   }
 }

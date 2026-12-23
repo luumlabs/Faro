@@ -370,6 +370,8 @@ test('a number [N] read before the helper restarted is not sent to the new one: 
     assert.equal(acts(), 3)
     // A conversation that never read the app has no numbers of an older helper to be told about.
     const other = { ...ctx, conversationId: `cnv_${Math.random().toString(36).slice(2)}`, runId: `run_${Math.random().toString(36).slice(2)}` }
+    // The first one's run is over, so the Mac is free at once instead of after its idle time.
+    ctx.app.runtime.isRunning = () => false
     await tool('mac_click').run({ app: 'TextEdit', element: 1 }, other)
     assert.equal(acts(), 4)
   } finally { done() }

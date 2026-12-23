@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { quickRetries } from './support/wait.ts'
 
 /*
  * A base in the container image (server/deploy/Dockerfile sets FARO_CONTAINER=1): its local models are served on the
@@ -170,6 +171,7 @@ test('from the container, a paired phone finds the host’s models, chooses one 
 })
 
 test('the host’s model server not answering says where Faro looked and what to check on the host', async (t) => {
+  quickRetries(t)
   const actualFetch = globalThis.fetch
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input)
@@ -180,7 +182,7 @@ test('the host’s model server not answering says where Faro looked and what to
   const app = new App({ dataDir: dir, realMac: false })
   try {
     const line = () => health(app.db).parts('en').find((p) => p.id === 'provider:local')
-    // Through the provider service: the call is retried, then never connected (about 7 s of backoff).
+    // Through the provider service: the call is retried, then never connected.
     await app.providers.configure('local', { enabled: true })
     const chat = app.providers.get('local').chat({ model, system: '', messages: [{ role: 'user', content: 'hola' }], tools: [], reasoning: 'off', cacheKey: 'fixture', userId: 'fixture' }, await app.providers.config('local'))
     await assert.rejects(async () => {

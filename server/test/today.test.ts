@@ -73,17 +73,10 @@ test('agenda times: one format', () => {
   assert.equal(agendaTime('Por la tarde'), 'Por la tarde')
 })
 
-test('notifications: 12 alerts a day by default, levels, and the brief never spends the budget', () => {
+test('notifications: 12 alerts a day by default, levels, and an exact number over them', () => {
   const { db, app, cleanup } = fresh()
   const n = app.notifications
   assert.equal(n.budget(), 12)
-  // An agent's notice is triaged (it has a level): only what rang that way spends the budget.
-  const send = (kind?: 'brief') => n.send({ agentId: null, title: 't', body: 'b', kind, nivel: kind ? undefined : 'ahora' }).alert
-  assert.equal(send('brief'), true)
-  for (let i = 0; i < 12; i++) assert.equal(send(), true)
-  assert.equal(send(), false)
-  assert.equal(send('brief'), true)
-  assert.equal(n.send({ agentId: null, title: 't', body: 'b', urgency: 'high' }).alert, true)
   db.setSetting('notifications.level', 'muchos')
   assert.equal(n.budget(), 30)
   db.setSetting('notifications.level', 'raro')

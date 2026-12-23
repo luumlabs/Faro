@@ -66,7 +66,6 @@ for (const panel of ['closed', 'open']) test(`restarting Faro with the panel ${p
       t.mock.method(app.mcp, 'connectAll', async () => {})
       t.mock.method(internalCalendar(app), 'warmApple', async () => {})
       if (first) {
-        app.db.setSetting('upgrade.financeFarewell', { done: new Date().toISOString() })
         await app.providers.configure(provider, { enabled: true })
         app.agents.create({ template: 'main', provider, model: 'fixture' })
       }

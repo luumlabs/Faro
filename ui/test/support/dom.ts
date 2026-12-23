@@ -200,6 +200,15 @@ export class FakeNode extends FakeTarget {
     this.ownerDocument.letGoInside(child)
     return child
   }
+  /** The same words in the same tags, with the same attributes. */
+  isEqualNode(other: FakeNode): boolean {
+    const names = this instanceof FakeElement ? this.getAttributeNames() : []
+    return this.nodeName === other.nodeName && this.childNodes.length === other.childNodes.length &&
+      (this instanceof FakeElement && other instanceof FakeElement
+        ? names.length === other.getAttributeNames().length && names.every((n) => this.getAttribute(n) === other.getAttribute(n))
+        : this.textContent === other.textContent) &&
+      this.childNodes.every((c, i) => c.isEqualNode(other.childNodes[i]!))
+  }
   contains(node: FakeNode | null): boolean {
     for (let n = node; n; n = n.parentNode) if (n === this) return true
     return false
@@ -238,6 +247,9 @@ export class FakeText extends FakeNode {
   }
   override set textContent(v: string) {
     this.data = String(v)
+  }
+  replaceData(at: number, count: number, data: string) {
+    this.data = this.data.slice(0, at) + data + this.data.slice(at + count)
   }
 }
 
@@ -281,6 +293,9 @@ export class FakeElement extends FakeNode {
   hasAttribute(name: string) {
     return this.attributes.has(name)
   }
+  getAttributeNames() {
+    return [...this.attributes.keys()]
+  }
   removeAttribute(name: string) {
     this.attributes.delete(name)
   }
@@ -304,13 +319,25 @@ export class FakeElement extends FakeNode {
   get id() {
     return this.getAttribute('id') ?? ''
   }
+  /** Its words: with no real page the sanitizer lets nothing else through, and gives them escaped (components/markdown.ts). */
+  get innerHTML() {
+    return this.textContent
+  }
+  set innerHTML(html: string) {
+    this.textContent = html.replace(/&#(\d+);/g, (_, c: string) => String.fromCharCode(Number(c)))
+  }
+  /** A `<dialog>`: closed while it is on the page, it gives the focus back to what had it when it opened. */
+  private opener: FakeElement | null = null
   showModal() {
+    this.opener = this.ownerDocument.activeElement
     this.setAttribute('open', '')
     this.focus()
   }
   close() {
+    if (!this.hasAttribute('open')) return
     this.removeAttribute('open')
-    this.blur()
+    if (this.isConnected) this.opener?.focus()
+    queueMicrotask(() => this.dispatchEvent(new FakeEvent('close', { bubbles: false, cancelable: false })))
   }
   focus() {
     this.ownerDocument.focusOn(this)

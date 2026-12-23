@@ -213,9 +213,6 @@ export function unparkTake(view: string, now = Date.now()): { take: Take; until:
   return held.until > now ? { take: held.take, until: held.until } : null
 }
 
-/** Whether a take is set aside for this view. */
-export const takeParked = (view: string): boolean => parked.has(view)
-
 const WAV_HEAD = 44
 const bytesOf = (audio: string): Uint8Array => {
   const raw = atob(audio)

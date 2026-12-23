@@ -157,7 +157,7 @@ test('her quiet hours: Faro’s own notice waits for her waking up and is told s
   const alarm = await tool('notify_user').run({ title: 'Tu pastilla', body: 'Son las 23:30.', nivel: 'ahora', por_que_ahora: 'Es la hora que me dijiste' }, ctx({ conversationId: conv.id, background: true, alone: 'routine' }))
   assert.match(alarm.content, /^Aviso enviado\./)
   assert.equal(latest(app).alert, true)
-  assert.equal(app.notifications.sentToday(), 0, 'what she asked for is not Faro’s own count')
+  assert.equal(app.notifications.rangToday().count, 0, 'what she asked for is not Faro’s own count')
   cleanup()
 })
 
@@ -183,7 +183,7 @@ test('her «avísame si…»: asked in her chat (one that read outside content, 
   const n = app.notifications.list().find((x) => x.title === 'Laura te escribió')!
   assert.equal(n.alert, true, 'it rang, in her quiet hours')
   assert.equal(n.why, 'Me pediste que te avisara si escribía')
-  assert.equal(app.notifications.sentToday(), 0, 'hers: not counted as Faro’s own')
+  assert.equal(app.notifications.rangToday().count, 0, 'hers: not counted as Faro’s own')
   await until(() => app.runningSince(task.id) === undefined)
   cleanup()
 })
@@ -244,6 +244,18 @@ test('a turn that read outside content cannot ring by itself where it could not 
   const trip = await tool('notify_user').run({ title: 'Tu tren sale en 40 min', body: 'Andén 4.', nivel: 'ahora', por_que_ahora: 'viaje_hoy', asunto: 'tren' }, pass({ tainted: true }))
   assert.match(trip.content, /no sonó: horas tranquilas/)
   assert.equal(latest(app).alert, false)
+  cleanup()
+})
+
+test('what she asked to be told spends none of Faro’s hour: after her reminder and her calendar’s alarm, what Faro found in her mail still rings; its next one waits', async () => {
+  const { app, agent, ctx, pass, cleanup } = setup()
+  quietNow(app, false)
+  const notify = (title: string, asunto: string, where: unknown) => tool('notify_user').run({ title, body: 'Míralo cuando puedas.', nivel: 'ahora', por_que_ahora: 'Es hoy', asunto }, where)
+  const pill = app.tasks.create({ agentId: agent.id, title: 'Tomar la pastilla', instructions: 'Recuérdale la pastilla.', schedule: { type: 'daily', time: '09:55' }, reminder: true, createdBy: 'user' })
+  assert.match((await notify('Tu pastilla', 'pastilla', ctx({ conversationId: pill.conversationId, background: true, alone: 'routine' }))).content, /^Aviso enviado\./)
+  assert.equal(A.deliverNotice(app, { agentId: null, conversationId: null, title: 'Dentista', body: 'Empieza a las 10:30.', nivel: 'ahora', origin: 'chat', hers: true, deterministic: true }).nivel, 'ahora')
+  assert.match((await notify('Cancelaron tu vuelo de las 18:00', 'vuelo', pass({ tainted: true }))).content, /^Aviso enviado\. Con este, hoy han sonado 1 por iniciativa de Faro;/)
+  assert.match((await notify('La aerolínea propone otro vuelo', 'otro-vuelo', pass({ tainted: true }))).content, /no sonó: ya hubo un aviso en la última hora/)
   cleanup()
 })
 
@@ -325,7 +337,7 @@ test('tainted turns of hers (periodic routine or tainted chat) cannot flood her 
   // …and another of her tasks has its own count: the same hour, it rings.
   const other = await tool('notify_user').run({ title: 'Paquete en el portal', body: 'Lo dejaron en el portal.', nivel: 'ahora', por_que_ahora: 'Me pediste vigilarlo', asunto: 'paquete' }, routine('Paquete de Leo'))
   assert.match(other.content, /^Aviso enviado\./)
-  assert.equal(app.notifications.sentToday(), 0, 'none of it is Faro’s own count')
+  assert.equal(app.notifications.rangToday().count, 0, 'none of it is Faro’s own count')
   // B: Her tainted chat at night: the same bound, its own count.
   app.db.run('DELETE FROM notifications')
   const resultsB = []
@@ -395,7 +407,7 @@ test('tainted background pass cannot bypass daily alert budget by passing free-t
   }
   const rang = app.notifications.list().filter((n) => n.alert)
   assert.equal(rang.length, 1, 'only 1 tainted background alert should ring within maxAlertsPerDay = 1')
-  assert.equal(app.notifications.sentToday(), 1, 'sentToday counts background pass even when por_que_ahora is lo_pidio')
+  assert.equal(app.notifications.rangToday().count, 1, 'a background pass counts even when por_que_ahora is lo_pidio')
   assert.match(results[0]!.content, /Con este, hoy han sonado 1 por iniciativa de Faro/)
   assert.match(results[1]!.content, /no sonó: presupuesto de hoy agotado/)
   assert.match(results[1]!.content, /Hoy han sonado 1 por iniciativa de Faro/)
@@ -665,7 +677,7 @@ test('held tainted hers asks (and merged security notify_user) cannot bypass the
   // Ring 1 tainted hers alert: it spends the day's count of its task (1).
   const first = await tool('notify_user').run({ title: 'Correo inicial', body: 'Primer aviso.', nivel: 'ahora', por_que_ahora: 'Lo pediste', asunto: 'inicial' }, reviewCtx)
   assert.match(first.content, /^Aviso enviado\./)
-  assert.equal(app.notifications.sentToday(), 0)
+  assert.equal(app.notifications.rangToday().count, 0)
 
   // (A) Two held tainted hers asks with security words.
   for (const i of [1, 2]) {
@@ -719,14 +731,14 @@ test('held tainted hers asks (and merged security notify_user) cannot bypass the
   assert.deepEqual(A.redeliverHeld(app).rang, [], 'tick 1: neither the merged question nor the review task’s held asks ring while its day’s count is spent')
   assert.deepEqual(A.redeliverHeld(app).rang, [], 'tick 2: still held')
   assert.equal(app.notifications.list().some((n) => n.urgency === 'high'), false, 'never escalates to urgency high')
-  assert.equal(app.notifications.sentToday(), 0)
+  assert.equal(app.notifications.rangToday().count, 0)
 
   // 65 minutes later, the day's count (1) is still spent: still held.
   anHourLater(65)
   assert.deepEqual(A.redeliverHeld(app).rang, [], 'the count still holds held tainted hers security asks after 65 min')
-  assert.equal(app.notifications.sentToday(), 0)
+  assert.equal(app.notifications.rangToday().count, 0)
 
-  // Raise the count to 2: the task has room for one more, and one of its held asks rings (urgency normal, $.hers = 1, never polluting sentToday).
+  // Raise the count to 2: the task has room for one more, and one of its held asks rings (urgency normal, $.hers = 1, never counted as Faro’s own).
   app.db.setSetting('attention.maxAlertsPerDay', 2)
   const r1 = A.redeliverHeld(app)
   assert.equal(r1.rang.length, 1, 'one held ask rings once the count allows')
@@ -735,12 +747,12 @@ test('held tainted hers asks (and merged security notify_user) cannot bypass the
   const d1 = JSON.parse(app.db.get<{ data: string }>('SELECT data FROM notifications WHERE id = ?', n1.id)!.data)
   assert.equal(d1.hers, true, 'redelivered ask records $.hers = true')
   assert.equal(d1.tainted, true, 'redelivered ask records $.tainted = true')
-  assert.equal(app.notifications.sentToday(), 0, 'redelivered hers ask does not pollute sentToday')
+  assert.equal(app.notifications.rangToday().count, 0, 'a question of hers that rings later is not Faro’s own')
   assert.deepEqual(A.redeliverHeld(app).rang, [], 'the second held ask stays held: its task’s day is spent again')
   cleanup()
 })
 
-test('held tainted hers asks keep hers in redeliverHeld: they ring when their task’s count has room, do not pollute sentToday, and count in the task’s day', async () => {
+test('held tainted hers asks keep hers in redeliverHeld: they ring when their task’s count has room, are not counted as Faro’s own, and count in the task’s day', async () => {
   const { app, agent, ctx, pass, cleanup } = setup()
   awakeNow(app)
   const routine = (title: string) => {
@@ -766,7 +778,7 @@ test('held tainted hers asks keep hers in redeliverHeld: they ring when their ta
   assert.equal(redel1.rang.length, 1, 'with room for one more, the held question rings')
   const d1 = JSON.parse(app.db.get<{ data: string }>('SELECT data FROM notifications WHERE id = ?', redel1.rang[0]!)!.data)
   assert.equal(d1.hers, true, 'redelivered ask stores $.hers = true')
-  assert.equal(app.notifications.sentToday(), 0, 'redelivered hers ask does not increment sentToday')
+  assert.equal(app.notifications.rangToday().count, 0, 'a question of hers that rings later is not Faro’s own')
   // It counts in its task’s day: the task is at 2 now.
   const sameTask = await tool('notify_user').run({ title: 'Segundo aviso del día', body: 'No debería sonar.', nivel: 'ahora', por_que_ahora: 'Insiste', asunto: 'paquete-2' }, paquetes)
   assert.match(sameTask.content, /no sonó: presupuesto de hoy agotado/)
@@ -777,11 +789,11 @@ test('held tainted hers asks keep hers in redeliverHeld: they ring when their ta
   app.db.run('DELETE FROM asks')
   app.db.setSetting('attention.maxAlertsPerDay', 4)
   await tool('notify_user').run({ title: 'Aviso de Faro', body: 'Iniciativa propia.', nivel: 'ahora', por_que_ahora: 'Importante', asunto: 'faro-propio' }, pass())
-  assert.equal(app.notifications.sentToday(), 1)
+  assert.equal(app.notifications.rangToday().count, 1)
   const citas = routine('Revisar citas')
   for (let i = 1; i <= 3; i++) await tool('notify_user').run({ title: `Aviso suyo ${i}`, body: 'Contenido de fuera.', nivel: 'ahora', por_que_ahora: 'Lo pediste', asunto: `suyo-${i}` }, citas)
   assert.match((await ask('la cita del jueves', citas)).content, /enviada ya/, 'the fourth of the day still rings, as a question')
-  assert.equal(app.notifications.sentToday(), 1, 'none of hers is counted as Faro’s own')
+  assert.equal(app.notifications.rangToday().count, 1, 'none of hers is counted as Faro’s own')
   assert.match((await tool('notify_user').run({ title: 'Aviso suyo 5', body: 'Mismo día.', nivel: 'ahora', por_que_ahora: 'Insiste', asunto: 'suyo-5' }, citas)).content, /no sonó: presupuesto de hoy agotado/)
 
   // (3) When Faro has already spent its own daily count (2 of 2), what she asked for still rings, up to its task’s count.
@@ -790,11 +802,11 @@ test('held tainted hers asks keep hers in redeliverHeld: they ring when their ta
   app.db.setSetting('attention.maxAlertsPerDay', 2)
   await tool('notify_user').run({ title: 'Faro 1', body: 'b', nivel: 'ahora', por_que_ahora: 'x', asunto: 'f1' }, pass())
   await tool('notify_user').run({ title: 'Faro 2', body: 'b', nivel: 'ahora', por_que_ahora: 'x', asunto: 'f2' }, pass())
-  assert.equal(app.notifications.sentToday(), 2)
+  assert.equal(app.notifications.rangToday().count, 2)
   const reservas = routine('Revisar reservas')
   await tool('notify_user').run({ title: 'Suyo A', body: 'b', nivel: 'ahora', por_que_ahora: 'x', asunto: 'sa' }, reservas)
   assert.match((await ask('el sábado', reservas)).content, /enviada ya/, 'hers rings although Faro spent its own count')
-  assert.equal(app.notifications.sentToday(), 2, 'sentToday remains 2')
+  assert.equal(app.notifications.rangToday().count, 2, 'still two')
   cleanup()
 })
 

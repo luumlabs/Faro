@@ -279,11 +279,17 @@ func TestPendingUpstreamDialCannotVetoRecovery(t *testing.T) {
 			addr := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 41001}
 			ln := &fixtureListener{memnet.Listen(addr.String()), addr}
 			waiting := make(chan struct{})
-			wait := sync.OnceFunc(func() { close(waiting) })
 			release := make(chan struct{})
-			var dials atomic.Int32
+			// The dial of the request that waits: the only one, or the one after the first request's and those it
+			// brings to have connections ready.
+			var dials, its atomic.Int32
+			its.Store(1)
+			if reuse {
+				its.Store(1 + spareConns + 1)
+			}
 			dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
-				if dials.Add(1) == 1 && reuse {
+				n := dials.Add(1)
+				if n == 1 && reuse {
 					client, peer := net.Pipe()
 					go func() {
 						defer peer.Close()
@@ -294,7 +300,9 @@ func TestPendingUpstreamDialCannotVetoRecovery(t *testing.T) {
 					}()
 					return client, nil
 				}
-				wait()
+				if n == its.Load() {
+					close(waiting)
+				}
 				select {
 				case <-release:
 				case <-ctx.Done():

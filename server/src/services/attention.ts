@@ -6,7 +6,7 @@ import { isVaultSecretText } from '../../../shared/vault-chat.ts'
 import { privateAsWritten } from '../../../shared/as-written.ts'
 import { credentialSolicitation, hasCredentialSubject, secretShapedReply, type AskPrivacyContext } from '../../../shared/ask-privacy.ts'
 import { bus } from '../bus.ts'
-import { ALERT_LEVELS, alertBudget, BUDGET_HELD, lockScreenText, retiredReason, type DigestItem, type HeldRetry, type Notification, type NoticeAsk } from './basics.ts'
+import { ALERT_LEVELS, alertBudget, BUDGET_HELD, lockScreenText, rangSince, retiredReason, type DigestItem, type HeldRetry, type Notification, type NoticeAsk } from './basics.ts'
 import { answerRoutine, closeProposal, routineChoice, type RoutineSpec } from './automations.ts'
 import { dayOf, DEFAULT_QUIET, isQuiet, lastPresence, lastWakeDay, nextAt, rhythm, toMinutes, wakeDay, type QuietHours } from './rhythm.ts'
 import { containedIn, detectSecret, normalize, terms } from '../memory/memory.ts'
@@ -40,11 +40,13 @@ import { questionOrder } from '../tools/request-scope.ts'
  *  - What wanted to ring and was held is not lost until tomorrow: when the hour passes it rings (redeliverHeld);
  *    what the budget held goes into a free catch-up digest («Lo que te esperaba») when she is back or by a net; what
  *    the quiet hours held goes into the digest at her waking up. A notice with a deadline that passed stops trying.
- *  - One live item per subject (thread): a newer notice replaces the unread older notices; a question is the live
- *    item of its subject, so news on it go into the question's card (and may make it ring) instead of withdrawing it.
+ *  - One live item per subject (thread): a newer notice replaces the unread older notices, but one that waits in
+ *    silence leaves an alert nobody has seen where it is; a question is the live item of its subject, so news on it
+ *    go into the question's card (and may make it ring) instead of withdrawing it.
  *  - Questions (asks) have 2–4 options plus «Más tarde». One she answered lately is never asked again; one she let
- *    expire only if a device showed it to her (or she wrote in its chat). One she never saw does not expire before
- *    the digest after her next waking up carried it, and neither does an unanswered one about money or security.
+ *    expire only if a device showed it to her (or she wrote in its chat); what a routine of hers asks, it asks each time
+ *    it is due. One she never saw does not expire before the digest after her next waking up carried it, and neither
+ *    does an unanswered one about money or security.
  *    Answering resumes the agent once, in a hidden turn, in the chat where the card is; what came of it (done, or
  *    what failed) is kept on the card, and a failure is told to her even if she answered from a lock screen.
  *  - The digest bundles what waited (resumen notices, open questions, paused routines) into one free notice that
@@ -62,10 +64,13 @@ export type NightReason = (typeof NIGHT_REASONS)[number]
 /** The held reasons. */
 export const QUIET_HELD = 'horas tranquilas'
 export const HOUR_HELD = 'ya hubo un aviso en la última hora'
+const TOPIC_HELD = 'ella pidió silencio sobre ese tema a estas horas'
 const HOUR_MS = 3_600_000
 /** A question she ignored (shown, unanswered, expired) is not asked again for this long; one she answered, for ANSWERED_DAYS. */
 const IGNORED_DAYS = 14
 const ANSWERED_DAYS = 7
+/** What a routine of hers asks, it may ask again when it is next due: this long after, or whenever it is for her own reminder. */
+const ROUTINE_AGAIN_MS = 12 * HOUR_MS
 /** After her next waking up, an unseen (or money/security) question still lives this long: the digest carried it. */
 const AFTER_WAKE_MS = 2 * HOUR_MS
 /** A held «ahora» keeps trying to ring for this long; then it simply waits in the inbox for the next digest. */
@@ -129,32 +134,25 @@ export function weightOf(...texts: (string | null | undefined)[]): Weight | null
 
 const weightRank = (w: Weight | null) => (w === 'seguridad' ? 0 : w === 'dinero' ? 1 : 2)
 
-/** A subject's key: what the agent named it, or the key words of the title or question. */
-export function threadKey(asunto: unknown, fallback: string): string {
+/** A subject's key: what the agent named it, or the key words of the title or question (of its text too when it says little: «Es hoy»). */
+export function threadKey(asunto: unknown, title: string, text = ''): string {
   const named = typeof asunto === 'string' ? normalize(asunto) : ''
-  const base = named || terms(fallback).slice(0, 6).join(' ')
+  const words = terms(title)
+  const base = named || (words.length > 1 ? words : terms(`${title} ${text}`)).slice(0, 6).join(' ')
   return base.replace(/ /g, '-').slice(0, 60) || 'general'
 }
 
 // A task can mention the same subject as an unrelated decision in Main. Scope both the
 // question and subsequent notices to its room so they only replace one another there.
 // threadKey normalizes punctuation away, so a model-provided subject cannot select this prefix.
-function attentionThread(db: Db, room: string | null, subject: unknown, fallback: string) {
-  const key = threadKey(subject, fallback)
+function attentionThread(db: Db, room: string | null, subject: unknown, title: string, text: string) {
+  const key = threadKey(subject, title, text)
   const task = room && db.get(`SELECT t.origin_conversation_id, t.mandate, d.task_id AS detached FROM tasks t
     LEFT JOIN detached_task_origins d ON d.task_id = t.id
     JOIN conversations c ON c.id = t.conversation_id AND c.agent_id = t.agent_id
     WHERE c.id = ? AND c.kind = 'task'`, room)
   if (!task) return key
   return `${task.origin_conversation_id || task.detached || task.mandate ? 'routine' : 'monitor'}:${room}:${key}`
-}
-
-/**
- * Alerts an agent's triage let ring since then (what counts for «at most one an hour»): not a handoff («Te toca…»,
- * no level), not a system notice, not what was held.
- */
-export function alertsSince(db: Db, since: Date): number {
-  return Number(db.get("SELECT COUNT(*) AS n FROM notifications WHERE alert = 1 AND nivel IS NOT NULL AND kind IN ('notice', 'ask') AND created_at >= ?", since.toISOString())?.n ?? 0)
 }
 
 /**
@@ -241,7 +239,11 @@ export interface TriageInput {
   night?: unknown
 }
 
-/** The level a notice really gets. `urgency` is the old parameter: high meant «ahora». */
+/**
+ * The one place that decides whether something is told to her now («ahora»), later («resumen»: her inbox and the next
+ * digest, or ringing by itself when what holds it passes) or never («silencio»: only the Bitácora). It writes nothing,
+ * so it can be asked before preparing anything. `urgency` is the old parameter: high meant «ahora».
+ */
 export function triage(db: Db, input: TriageInput): Triage {
   const at = input.at ?? new Date()
   const asked = input.nivel === 'silencio' || input.nivel === 'resumen' || input.nivel === 'ahora' ? input.nivel : input.urgency === 'high' ? 'ahora' : 'resumen'
@@ -253,31 +255,25 @@ export function triage(db: Db, input: TriageInput): Triage {
   const quiet = isQuiet(rhythm(db, at).quiet, at)
   const nightEmergency = quiet && NIGHT_REASONS.includes(input.night as NightReason)
   if (!input.hers && !input.deterministic && !nightEmergency && topicMuted(db, input.subject ?? '', at)) {
-    return { nivel: 'resumen', why: null, held: null, asked: null }
+    // Not kept to ring later: she wants it when she looks for it.
+    return { nivel: 'resumen', why: null, held: TOPIC_HELD, asked: null }
   }
   if (quiet && !input.hers && !nightEmergency) return wait(QUIET_HELD)
   // Outside content cannot flood her phone by what it makes a notice say. Faro's own initiative from such a turn rings at
-  // most once an hour, and within the day's count (notifications.send). What she asked for is not held by the hour (the
+  // most once an hour, and within the day's count she chose. What she asked for is not held by the hour (the
   // mail that woke a watch of hers is what she asked to hear about): each of her tasks has the day's count of its own,
   // her chat too, and with Faro's own initiative off (a count of 0) the normal count, so her watches and reminders still
   // ring. A night emergency that checked out (ask_person urgente_de_noche) passes both, each one: no count bounds those.
   if (input.tainted && !nightEmergency) {
+    const start = new Date(at)
+    start.setHours(0, 0, 0, 0)
     if (input.hers) {
-      const start = new Date(at)
-      start.setHours(0, 0, 0, 0)
       if (taintedHersSince(db, start, input.conversationId) >= taskDayCap(db)) return wait(BUDGET_HELD)
-    } else if (alertsSince(db, new Date(at.getTime() - HOUR_MS)) >= 1) {
-      return wait(HOUR_HELD)
-    }
+    } else if (rangSince(db, new Date(at.getTime() - HOUR_MS)).count) return wait(HOUR_HELD)
+    else if (rangSince(db, start).count >= alertBudget(db)) return wait(BUDGET_HELD)
   }
   return { nivel: 'ahora', why, held: null, asked: null }
 }
-
-/**
- * Rings whatever Faro's own day's count: what she asked for (a tainted turn of hers keeps the count of its own task in
- * triage), and what an agent chose with nothing from outside in its turn.
- */
-const freeRing = (hers?: boolean, tainted?: boolean) => !!hers || !tainted
 
 /**
  * Urgency of what rings. Only a night emergency that checked out may break through a Focus: what decides is the
@@ -300,15 +296,16 @@ export function ringFacts(prior: RangToday, perDay: number, rang: boolean): stri
 
 /**
  * Older live notices on a subject (unread, not replaced, from an agent, this week) leave every device. `by` is what
- * replaced them (a notice, or a question that has none). Questions are not touched here: only a newer question on
- * a subject withdraws the older one (createAsk).
+ * replaced them (a notice, or a question that has none); `inFront`, that it rang or is on her screen: one that waits in
+ * silence never takes away an alert nobody has seen. Questions are not touched here: only a newer question on a subject
+ * withdraws the older one (createAsk).
  */
-export function supersede(app: AttentionApp, thread: string, by: string, before?: string): string[] {
+export function supersede(app: AttentionApp, thread: string, by: string, inFront: boolean, before?: string): string[] {
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString()
   // `before`: only what is older than the replacing notice. A fact repeated returns its old notice, which must not
   // withdraw the newer ones that already replaced it.
   const ids = app.db
-    .all<{ id: string }>("SELECT id FROM notifications WHERE thread = ? AND id != ? AND read = 0 AND replaced_by IS NULL AND kind IN ('notice', 'ask') AND created_at >= ? AND created_at <= ?", thread, by, since, before ?? '9999')
+    .all<{ id: string }>(`SELECT id FROM notifications WHERE thread = ? AND id != ? AND read = 0 AND replaced_by IS NULL AND kind IN ('notice', 'ask') AND created_at >= ? AND created_at <= ?${inFront ? '' : ' AND (alert = 0 OR seen_at IS NOT NULL)'}`, thread, by, since, before ?? '9999')
     .map((r) => r.id)
   return app.notifications.replace(ids, by)
 }
@@ -362,8 +359,7 @@ export function deliverNotice(
   const at = input.at ?? new Date()
   const deterministic = input.deterministic ?? input.agentId === null
   const t = triage(app.db, { subject: [input.asunto, input.title, input.body].join(' '), nivel: input.nivel, porQueAhora: input.porQueAhora, urgency: input.urgency, origin: input.origin, at, hers: input.hers, tainted: input.tainted, deterministic, conversationId: input.conversationId })
-  const free = freeRing(input.hers, input.tainted)
-  const thread = attentionThread(app.db, input.conversationId, input.asunto, input.title)
+  const thread = attentionThread(app.db, input.conversationId, input.asunto, input.title, input.body)
   if (t.nivel === 'silencio') {
     // «Lo que vi y no te conté»: only the Bitácora.
     app.activity.add(input.agentId, 'quiet', say('attention.viLockscreentextYNoTeLoConte', { lockScreenText: lockScreenText(input.title, 80) }), { body: input.body.slice(0, 500), conversationId: input.conversationId, thread })
@@ -393,7 +389,8 @@ export function deliverNotice(
     const held = t.nivel === 'ahora' && input.hers && input.tainted && !deterministic && rangFromOutside(app.db, open, at) ? HOUR_HELD : t.held
     // The ring is the news' own: it is counted in the conversation that sent it, not in the question's, and in none when
     // that turn read nothing from outside (whatever the question's words carry).
-    const rang = t.nivel === 'ahora' && !held && !!ringAsk(app, askRow(app.db, open.id)!, t.why ?? '', { free, hers: input.hers, tainted: input.tainted, deterministic, by: input.conversationId, byClean: !input.tainted })
+    const rang = t.nivel === 'ahora' && !held
+    if (rang) ringAsk(app, askRow(app.db, open.id)!, t.why ?? '', { hers: input.hers, tainted: input.tainted, deterministic, by: input.conversationId, byClean: !input.tainted })
     // Held for now (the hour, her quiet hours, the day's count): the question itself keeps the reason, and rings when it may.
     // The wish is the news': what the day's count of the task of hers that sent it held rings when that task has room
     // again, counted there, never on another conversation's count; or, as that task's own held notices, in the catch-up.
@@ -402,7 +399,7 @@ export function deliverNotice(
       const spent = held === BUDGET_HELD && !!input.hers && !!input.tainted
       app.db.run('UPDATE asks SET why_now = ?, origin = ?, hers = ?, news_by = ?, reason = CASE WHEN ? AND reason IS NOT ? THEN ? ELSE reason END WHERE id = ?', wanted, input.origin, input.hers ? 1 : 0, input.conversationId, spent ? 1 : 0, IN_DIGEST, NEWS_HELD, open.id)
     }
-    return { nivel: rang ? 'ahora' : 'resumen', held: rang ? null : (held ?? BUDGET_HELD), replaced: [], mergedInto: open.id, rang }
+    return { nivel: rang ? 'ahora' : 'resumen', held, replaced: [], mergedInto: open.id, rang }
   }
   // What it asked to ring for: kept to ring later if it is held now ('' when it gave no reason).
   const why = t.nivel === 'ahora' ? (t.why ?? '') : t.asked
@@ -421,13 +418,12 @@ export function deliverNotice(
     why: t.why,
     thread,
     held: t.held,
-    free,
     hers: input.hers,
     deterministic,
     retry: why !== null ? { why, origin: input.origin, hers: input.hers || undefined, tainted: input.tainted || undefined, until: untilOf(input.until, at) } : undefined,
     ...(input.standIn ? { standIn: input.standIn } : {}),
   })
-  const replaced = supersede(app, thread, n.id, n.createdAt)
+  const replaced = supersede(app, thread, n.id, n.alert, n.createdAt)
   return { nivel: n.nivel ?? t.nivel, held: n.held, notification: n, replaced, ...(before ? { repeatedOf: before.createdAt } : {}) }
 }
 
@@ -958,10 +954,14 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
 
   // Never the same question again: not one she answered lately, not one she saw (or wrote about) and let expire.
   // One she never saw was not ignored: it may be asked again.
-  const thread = attentionThread(app.db, input.conversationId, input.asunto, question)
+  const thread = attentionThread(app.db, input.conversationId, input.asunto, question, why)
   const since = new Date(at.getTime() - IGNORED_DAYS * 86_400_000).toISOString()
+  // «Cada noche pregúntame si cerré el gas»: what she answered (or let pass) was for that night.
+  const room = input.hers && input.origin === 'task' ? input.originConversationId : null
+  const dueAgain = room && at.getTime() - (app.db.get('SELECT 1 FROM tasks WHERE conversation_id = ? AND reminder = 1', room) ? 0 : ROUTINE_AGAIN_MS)
   for (const r of app.db.all<AskRow>("SELECT * FROM asks WHERE created_at >= ? AND status IN ('expired', 'answered') ORDER BY created_at DESC", since)) {
     if (!sameSubject(r, { thread, question })) continue
+    if (dueAgain && r.origin_conversation_id === room && Date.parse(r.created_at) <= dueAgain) continue
     if (r.status === 'expired') {
       // She wrote in that chat while it was open: not ignored (read what she wrote there before asking again).
       if (r.seen_at && !r.replied_at) throw new UserError(`Ya se lo preguntaste el ${shortDay(r.created_at)}, lo vio y no respondió: no lo repitas. Decide tú lo prudente, o déjalo para el resumen con notify_user.`)
@@ -970,6 +970,11 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
     const answered = parseJson<Ask['answer']>(r.answer, null)
     if (answered && Date.parse(answered.at) >= at.getTime() - ANSWERED_DAYS * 86_400_000) throw new UserError(`Ya te respondió «${answered.label}» el ${shortDay(answered.at)}: actúa según eso, no se lo vuelvas a preguntar.`)
   }
+
+  // One live question per subject: this one takes the place of those open on it. If one of them rang and nobody has
+  // seen it, this one rings too: she would never know there was something to decide.
+  const older = app.db.all<AskRow>("SELECT * FROM asks WHERE status = 'open'").filter((r) => sameSubject(r, { thread, question }))
+  const nivel = input.nivel === 'ahora' || older.some((r) => r.nivel === 'ahora' && !r.seen_at) ? 'ahora' : 'resumen'
 
   // In her quiet hours a reason to wake her counts only if the question itself bears it out (nightJustified): what
   // defers to the morning, does nothing now or is about something else waits for her waking up.
@@ -989,7 +994,7 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
   let notification: Notification | undefined
   if (input.foreground) delivered = 'chat'
   else {
-    const t = triage(app.db, { subject: [input.asunto, question, why].join(' '), nivel: input.nivel === 'ahora' ? 'ahora' : 'resumen', porQueAhora: input.porQueAhora, origin: input.origin, at, night: nightEmergency ? night : undefined, hers: nightHeld ? false : input.hers, tainted: input.tainted, conversationId: input.originConversationId })
+    const t = triage(app.db, { subject: [input.asunto, question, why].join(' '), nivel, porQueAhora: input.porQueAhora, origin: input.origin, at, night: nightEmergency ? night : undefined, hers: nightHeld ? false : input.hers, tainted: input.tainted, conversationId: input.originConversationId })
     held = t.held
     wanted = t.nivel === 'ahora' ? (t.why ?? '') : t.asked
     if (t.nivel === 'ahora') {
@@ -1005,12 +1010,10 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
         nivel: 'ahora',
         why: t.why,
         thread,
-        free: freeRing(input.hers, input.tainted) || nightEmergency,
         hers: input.hers,
         ask: noticeButtons(askId, withIds),
       })
-      delivered = notification.alert ? 'ahora' : 'resumen'
-      held = notification.held
+      delivered = 'ahora'
     }
   }
   const hours = Number(input.expiresInHours)
@@ -1041,10 +1044,9 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
     created_at: ts,
     updated_at: ts,
   })
-  // One live question per subject: the older ones on it (same thread, or nearly the same question) are withdrawn,
-  // and so are the notices on it.
-  supersede(app, thread, notification?.id ?? askId)
-  for (const r of app.db.all<AskRow>("SELECT * FROM asks WHERE status = 'open' AND id != ?", askId)) if (sameSubject(r, { thread, question })) withdrawAsk(app, r.id)
+  // The older questions on its subject are withdrawn, and so are the notices on it.
+  supersede(app, thread, notification?.id ?? askId, delivered !== 'resumen')
+  for (const r of older) withdrawAsk(app, r.id)
   return { ask: publish(app.db, askId, 'ask.created'), delivered, held, ...(nightHeld ? { nightHeld } : {}) }
 }
 
@@ -1064,14 +1066,11 @@ function addNews(app: AttentionApp, r: AskRow, title: string, body: string, at: 
 
 /**
  * Makes an open question ring now (a held one whose moment came, or news that cannot wait): a notice with its
- * buttons replaces its earlier one. `why`: the reason it rings for, in the agent's words ('' for none). Null when the
- * day's count held it at the last moment (only what is not `free`: a turn that read outside content). `by`: the
+ * buttons replaces its earlier one. `why`: the reason it rings for, in the agent's words ('' for none). `by`: the
  * conversation whose news made it ring, whose day's count it spends (none: the one that asked); `byClean`: that news
  * came from a turn that read nothing from outside, and spends no day's count.
  */
-function ringAsk(app: AttentionApp, r: AskRow, why: string, opts: { redelivered?: boolean; free?: boolean; hers?: boolean; tainted?: boolean; deterministic?: boolean; by?: string | null; byClean?: boolean } = {}): Notification | null {
-  if (r.status !== 'open') return null
-  if (!opts.free && app.notifications.sentToday() >= app.notifications.budget()) return null
+function ringAsk(app: AttentionApp, r: AskRow, why: string, opts: { redelivered?: boolean; hers?: boolean; tainted?: boolean; deterministic?: boolean; by?: string | null; byClean?: boolean } = {}): Notification {
   const options = parseJson<AskOption[]>(r.options, [])
   const n = app.notifications.send({
     agentId: r.agent_id,
@@ -1087,19 +1086,12 @@ function ringAsk(app: AttentionApp, r: AskRow, why: string, opts: { redelivered?
     nivel: 'ahora',
     why: why || null,
     thread: r.thread,
-    free: opts.free,
     hers: opts.hers,
     deterministic: opts.deterministic,
     // A scoped vault change needs its full review. A short notification must only open that review.
     ...(!hasVaultEditProposal(app.db, r.id) ? { ask: noticeButtons(r.id, options, replyPolicy(app.db, r.id) ? 'choice_only' : 'text_or_choice') } : {}),
     redelivered: opts.redelivered,
   })
-  if (!n.alert) {
-    // Held at the last moment: this copy stays out of the way (the question itself still waits).
-    app.db.run('UPDATE notifications SET read = 1, replaced_by = ? WHERE id = ?', r.notification_id ?? r.id, n.id)
-    bus.publish({ type: 'notification.read', ids: [n.id] })
-    return null
-  }
   if (r.notification_id) app.notifications.replace([r.notification_id], n.id)
   app.db.run("UPDATE asks SET notification_id = ?, nivel = 'ahora', reason = NULL, updated_at = ? WHERE id = ?", n.id, now(), r.id)
   publish(app.db, r.id, 'ask.updated')
@@ -1240,7 +1232,7 @@ export function answerAsk(app: AttentionApp & Pick<App, 'runtime' | 'tasks' | 'c
   // An answer asked without a note needs none where it was asked (the agent has its question there); one that lands in
   // another chat (hers was deleted meanwhile) is told to ask if it lacks something.
   const then = routine
-    ? answerRoutine(app, { agentId: fresh.agent_id, routine, optionId: chosen?.id, label: chosen?.label ?? null, then: chosen?.then, legacy: !options.some((o) => o.id.startsWith('routine-')) })
+    ? answerRoutine(app, { agentId: fresh.agent_id, routine, optionId: chosen?.id, then: chosen?.then })
     : chosen
       ? chosen.then || (conversationId! === fresh.origin_conversation_id ? '' : HER_WORDS)
       : HER_WORDS
@@ -1316,7 +1308,8 @@ export function openAsksNote(db: Db, conversationId: string): string[] {
 // ── What came of her answer ───────────────────────────────────────────────────────────────────────────────
 
 const OUTCOME_WAIT_MS = 30 * 60_000
-const FAILED = /^(Error\b|Bloqueado\b|No usé\b|En una pasada de fondo\b|\(prueba\))/
+/** What a tool's answer begins with when it did not do or see what it was asked. */
+export const FAILED = /^(Error\b|Bloqueado\b|No usé\b|En una pasada de fondo\b|\(prueba\))/
 
 /**
  * Watches the turn her answer started: when it ends, the card says «Hecho: …» or what failed, and a failure becomes
@@ -1454,15 +1447,9 @@ export function redeliverHeld(app: AttentionApp & Pick<App, 'agents'>, at = new 
       if (t.held === BUDGET_HELD) budgetHeld.push(item)
       continue
     }
-    const free = freeRing(item.hers, item.tainted)
-    if (!free && app.notifications.sentToday(at) >= app.notifications.budget()) {
-      budgetHeld.push(item)
-      continue
-    }
     if (out.rang.length) continue
     if (item.kind === 'ask') {
-      const n = ringAsk(app, item.row as AskRow, item.why, { redelivered: true, free, hers: item.hers, tainted: item.tainted, by: (item.row as AskRow).news_by })
-      if (n) out.rang.push(n.id)
+      out.rang.push(ringAsk(app, item.row as AskRow, item.why, { redelivered: true, hers: item.hers, tainted: item.tainted, by: (item.row as AskRow).news_by }).id)
     } else {
       const r = item.row
       // What the held row recorded of its writer: a notice from a run that read outside content keeps that when it
@@ -1477,18 +1464,15 @@ export function redeliverHeld(app: AttentionApp & Pick<App, 'agents'>, at = new 
         nivel: 'ahora',
         why: item.why || null,
         thread: r.thread,
-        free,
         hers: item.hers,
         redelivered: true,
         ...(kept.tainted ? { tainted: true } : {}),
         ...(kept.from ? { from: kept.from } : {}),
         ...(kept.standIn ? { standIn: kept.standIn } : {}),
       })
-      if (n.alert) {
-        app.notifications.replace([r.id], n.id)
-        stopRetry(app.db, r.id, 'sonó')
-        out.rang.push(n.id)
-      } else app.notifications.replace([n.id], r.id)
+      supersede(app, r.thread, n.id, true, n.createdAt)
+      stopRetry(app.db, r.id, 'sonó')
+      out.rang.push(n.id)
     }
   }
   if (!budgetHeld.length) return out
@@ -1523,10 +1507,10 @@ export interface PendingNotice extends Notification {
   weight: Weight | null
 }
 
-/** What waits for her: resumen notices not yet bundled and still unread, and the open questions (money and security first, both). */
+/** What waits for her: resumen notices not yet bundled nor seen in Faro, and the open questions (money and security first, both). */
 export function pendingDigest(db: Db, at = new Date()): { notices: PendingNotice[]; asks: Ask[] } {
   const since = new Date(at.getTime() - 72 * HOUR_MS).toISOString()
-  const rows = db.all<any>("SELECT * FROM notifications WHERE kind = 'notice' AND nivel = 'resumen' AND digest_id IS NULL AND read = 0 AND replaced_by IS NULL AND created_at >= ? ORDER BY created_at", since)
+  const rows = db.all<any>("SELECT * FROM notifications WHERE kind = 'notice' AND nivel = 'resumen' AND digest_id IS NULL AND read = 0 AND seen_at IS NULL AND replaced_by IS NULL AND created_at >= ? ORDER BY created_at", since)
   const notices = rows
     .map((r) => {
       const weight = noticeWeight(r)
