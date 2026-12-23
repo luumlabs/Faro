@@ -865,7 +865,8 @@ export function pageLib() {
     if (na.length && ne.length) return ne.length === 1 && na.includes(ne[0]!)
     if (act.includes(exp) || act.toLowerCase().includes(exp.toLowerCase())) return true
     if (phoneLike && expDigits.length >= 2 && digits(act) === expDigits) return true
-    const stripFmt = (s: string) => s.toLowerCase().replace(/[\s\-_/.()]+/g, '')
+    // Quotes, dashes and dots too: an editor draws its own.
+    const stripFmt = (s: string) => s.toLowerCase().replace(/[\s\-_/.()"'“”‘’«»–—…]+/g, '')
     const se = stripFmt(exp)
     const sa = stripFmt(act)
     if (se.length >= 3 && /[a-z0-9]/i.test(se) && !/^\d+$/.test(se) && sa.includes(se)) return true
@@ -1645,8 +1646,9 @@ export function typePrep(L: Lib, a: { ref: string; append: boolean; main: boolea
 
 /**
  * Whether the field now holds the typed text, plus empty/unchanged state for safe controlled retries. When it does
- * not, what it holds instead (`holds`, as much as a reading shows), for the agent to be told; never from a secret's
- * field, nor from one she typed in by hand, which a reading never shows either (outline).
+ * not, what it holds instead (`holds`, as much as a reading shows, and `kept` characters of the `of` it should have
+ * when that is not all), for the agent to be told; never from a secret's field, nor from one the person typed in
+ * by hand, which a reading never shows either (outline).
  */
 export function typedCheck(L: Lib, a: { ref: string; text: string; before?: string; append?: boolean }) {
   const at = L.findRef(a.ref, 'written')
@@ -1673,7 +1675,8 @@ export function typedCheck(L: Lib, a: { ref: string; text: string; before?: stri
       return true
     }
   })()
-  return { ok, empty, unchanged, ...(ok || unsaid ? {} : { holds: clean(v).slice(0, 60) }) }
+  const holds = clean(v)
+  return { ok, empty, unchanged, ...(ok || unsaid ? {} : { holds: holds.slice(0, 60), ...(holds.length > 60 ? { kept: holds.length, of: clean(expected).length } : {}) }) }
 }
 
 /** Sets the field's value the way React/Vue/contenteditable frameworks notice. */

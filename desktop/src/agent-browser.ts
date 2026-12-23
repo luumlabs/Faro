@@ -3241,7 +3241,6 @@ export class AgentBrowser {
         const text = String(p.text ?? '')
         const append = !!p.append
         const before = pointer?.value
-        const checkSample = text.slice(0, 200)
         assertExpectedDomain(wc.getURL(), p.expectedDomain)
         this.assertDocument(wc, p.expectedDocumentId)
         const prep = await this.exec<string>(t.frame, pageScript(typePrep, { ref: t.ref, append, main: t.frame === wc.mainFrame }))
@@ -3253,12 +3252,12 @@ export class AgentBrowser {
         // answer says so, as the page may ignore what was typed or put its own value back.
         const marked = pointer?.marked ? { marked: pointer.marked } : {}
         // Not what was typed: what the field holds instead goes with the answer (never a password manager's page).
-        const unconfirmed = (holds?: string) => ({ ...this.here(s), ...marked, unconfirmed: true, ...(holds !== undefined && !vaultHost(wc.getURL()) ? { holds } : {}) })
-        const readCheck = async () => {
-          const raw = await this.exec<boolean | { ok: boolean; empty?: boolean; unchanged?: boolean; holds?: string } | null>(t.frame, pageScript(typedCheck, { ref: t.ref, text: checkSample, before, append }))
-          if (raw === true) return { ok: true, empty: false, unchanged: false, detailed: false }
-          if (raw && typeof raw === 'object') return { ok: !!raw.ok, empty: !!raw.empty, unchanged: !!raw.unchanged, detailed: true, holds: typeof raw.holds === 'string' ? raw.holds : undefined }
-          return { ok: false, empty: false, unchanged: false, detailed: false }
+        type Check = { ok: boolean; empty: boolean; unchanged: boolean; detailed: boolean; holds?: string; kept?: number; of?: number }
+        const unconfirmed = (c?: Check) => ({ ...this.here(s), ...marked, unconfirmed: true, ...(typeof c?.holds === 'string' && !vaultHost(wc.getURL()) ? { holds: c.holds, kept: c.kept, of: c.of } : {}) })
+        const readCheck = async (): Promise<Check> => {
+          const raw = await this.exec<boolean | Omit<Check, 'detailed'> | null>(t.frame, pageScript(typedCheck, { ref: t.ref, text, before, append }))
+          if (raw && typeof raw === 'object') return { ...raw, detailed: true }
+          return { ok: raw === true, empty: false, unchanged: false, detailed: false }
         }
         const applyControlled = async () => {
           if (this.typeStopped(String(p.sessionKey), startedAt)) throw new Error(tx('agentBrowser.typingStopped', { i: 0, n: Array.from(text).length }))
@@ -3269,7 +3268,7 @@ export class AgentBrowser {
         }
         let typed = false
         let keysSent = false
-        let holds: string | undefined
+        let kept: Check | undefined
         if (prep === 'focused' && text) {
           this.assertDocument(wc, p.expectedDocumentId)
           // A key at a time, at a typing pace (text that appears at once reads as pasted).
@@ -3278,23 +3277,23 @@ export class AgentBrowser {
           await this.typeKeys(String(p.sessionKey), s, wc, text, p.expectedDocumentId, !!lines, startedAt)
           let check = await readCheck()
           typed = check.ok
-          holds = check.holds
+          kept = check
           // Safe single controlled retry ONLY when keystrokes left the field completely empty or untouched
           // (React/Vue controlled inputs or contenteditable that ignore raw events). Never duplicates partial input.
           if (!typed && check.detailed && (check.empty || check.unchanged)) {
             // An editor that draws what it is typed has no field to read it back from: only the page shows it.
-            if (!(await applyControlled())) return unconfirmed(holds)
+            if (!(await applyControlled())) return unconfirmed(kept)
             await pause(50)
             check = await readCheck()
             typed = check.ok
             if (!typed) {
               if (check.empty || check.unchanged) throw new Error(tx('agentBrowser.typeRejected', { ref: t.ref }))
-              return unconfirmed(check.holds)
+              return unconfirmed(check)
             }
           }
         }
         // Keys went in and the field changed to something unexpected: written again it could go twice.
-        if (!typed && keysSent) return unconfirmed(holds)
+        if (!typed && keysSent) return unconfirmed(kept)
         if (!typed) {
           if (!(await applyControlled())) throw new Error(tx('agentBrowser.typeNoField', { ref: t.ref }))
           if (text) {
@@ -3307,7 +3306,7 @@ export class AgentBrowser {
             }
             if (!check.ok && check.detailed) {
               if (check.empty || check.unchanged) throw new Error(tx('agentBrowser.typeRejected', { ref: t.ref }))
-              return unconfirmed(check.holds)
+              return unconfirmed(check)
             }
           }
         }

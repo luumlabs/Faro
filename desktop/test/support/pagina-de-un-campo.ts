@@ -24,6 +24,8 @@ export class Field {
   private root: { activeElement: unknown } = { activeElement: null }
   /** Every value the field held, in order. */
   held: string[] = []
+  /** Every key pressed on it. */
+  keys: string[] = []
   /** What the page does with what it holds after each change (a field that reads an amount its own way). */
   format: (value: string) => string = (v) => v
   get value() {
@@ -81,6 +83,7 @@ export class Field {
   }
   /** A key down that edits or moves (no modifiers): what a one-line field does with it. */
   press(key: string) {
+    this.keys.push(key)
     const [s, e] = [this.selectionStart, this.selectionEnd]
     const caret = (at: number) => this.setSelectionRange(at, at)
     if (key === 'Home') caret(0)
