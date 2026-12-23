@@ -156,7 +156,8 @@ export function pageLib() {
   // ── Visibility, names and roles ──
   const isVisible = (el: Element) => {
     const r = el.getBoundingClientRect()
-    if (r.width < 2 || r.height < 2) return false
+    // Inside a closed `<details>`, a box still has its size.
+    if (r.width < 2 || r.height < 2 || !el.checkVisibility()) return false
     const s = getComputedStyle(el)
     return s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05
   }
@@ -1098,7 +1099,8 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
     if (type === 'file') line += h2.files?.length ? ' (' + h2.files.length + ' archivo(s))' : ' (subir archivo)'
     if (type === 'checkbox' || type === 'radio' || el.hasAttribute('aria-checked')) line += h2.checked || el.getAttribute('aria-checked') === 'true' ? ' ✓' : ' ☐'
     const st: string[] = []
-    if (el.getAttribute('aria-expanded')) st.push(el.getAttribute('aria-expanded') === 'true' ? 'abierto' : 'cerrado')
+    const expanded = tag === 'SUMMARY' ? String(!!el.parentElement?.hasAttribute('open')) : el.getAttribute('aria-expanded')
+    if (expanded) st.push(expanded === 'true' ? 'abierto' : 'cerrado')
     if (el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current')) st.push('actual')
     if (h2.required || el.getAttribute('aria-required') === 'true') st.push('obligatorio')
     if (el.getAttribute('aria-invalid') === 'true') st.push('con error')

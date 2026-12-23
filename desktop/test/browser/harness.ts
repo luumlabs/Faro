@@ -746,6 +746,14 @@ async function main() {
       const boxes = await front().webContents.executeJavaScript('[...fecha.children].map((x) => x.value).join("/")')
       expect(boxes === '24/12/2026' && /pasó a otro campo \(textbox «Año»\)/.test(r), `fecha: ${boxes} · ${r}`)
     })
+    await scenario('lo plegado (<details>) no se da por disponible: se dice que está cerrado, y al abrirlo sale lo de dentro', async () => {
+      await openPage(`${S}/plegado`)
+      const s = await snap()
+      expect(/button "Envío" \(cerrado\)/.test(s) && /button "Pago" \(abierto\)/.test(s) && /button "Cambiar tarjeta"/.test(s), s)
+      expect(!/Cambiar dirección|sin nombre/.test(s), `lo de dentro sale como si se viera: ${s}`)
+      const r = await tool('browser_click', { ref: ref(s, /button "Envío"/), efecto: 'navegar', para_que: 'abrir' })
+      expect(/button "Cambiar dirección"/.test(r) && /button "Envío" \(abierto/.test(r), r)
+    })
     await scenario('listas: se elige la opción pedida, sin fijarse en tildes, y ninguna cuando no está, está desactivada o hay varias así', async () => {
       await openPage(`${S}/listas`)
       const s = await snap()

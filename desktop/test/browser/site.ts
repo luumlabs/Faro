@@ -140,6 +140,8 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
       )
     case '/foco-marco':
       return html(page('Ayuda', `<input aria-label="Pregunta" id="p"><script>addEventListener('message', () => p.focus())</script>`))
+    case '/plegado':
+      return html(page('Plegado', `<details><summary>Envío</summary><button>Cambiar dirección</button></details><details open><summary>Pago</summary><button>Cambiar tarjeta</button></details>`))
     case '/listas':
       return html(
         page(
