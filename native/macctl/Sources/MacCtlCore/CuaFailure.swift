@@ -67,18 +67,6 @@ public enum CuaFailure {
         return code == "lane_busy" || code == "px_frame_mismatch"
     }
 
-    /// Pre-dispatch refusals where an element-bound AX action (`AXPress` on a verified `AXUIElement`) stays safe.
-    public static func canFallbackToAXElement(_ code: String?) -> Bool {
-        guard let code else { return false }
-        return [
-            "off_space_or_ax_unresolved",
-            "target_focus_unconfirmed",
-            "lane_busy",
-            "px_frame_mismatch",
-            "minimized_or_hidden_window",
-        ].contains(code)
-    }
-
     /// Automatic foreground recovery after CUA refusal stops immediately if the user returns mid-typing.
     public static func shouldStopRecoveredTyping(explicitFg: Bool, foreground: Bool, sent: Int, userActive: Bool) -> Bool {
         foreground && !explicitFg && sent > 0 && userActive

@@ -2460,7 +2460,7 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
     : r?.stopped === 'opened'
     ? `Hecho hasta el paso ${did.length}: se abrió algo con lo que el siguiente no contaba.${left}`
     : r?.stopped === 'missed'
-    ? `Hecho hasta el paso ${did.length}: después de escribir, su campo se leyó igual que antes.${left}`
+    ? `Hecho hasta el paso ${did.length}, que no quedó como se pedía.${left}`
     : 'Hecho:'
   // The input was already delivered. A missing or incomplete observation must
   // never turn this into a failed action, or authorize a blind retry.

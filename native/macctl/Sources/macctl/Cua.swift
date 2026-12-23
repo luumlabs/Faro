@@ -219,10 +219,7 @@ enum Cua {
         return false
     }
 
-    /// `pace`: milliseconds between characters, one key each (a page's field: Act.typeOnPage); 0, the driver's fastest.
-    /// `foreground`: the window is brought in front for the typing and the front is given back (Chromium drops keys
-    /// sent to a window that is behind).
-    static func text(_ text: String, at point: CGPoint, replace: Bool, window: CGWindowInfo, element: AXUIElement, pace: Int = 0, foreground: Bool = false) async throws -> Delivery? {
+    static func text(_ text: String, at point: CGPoint, replace: Bool, window: CGWindowInfo, element: AXUIElement) async throws -> Delivery? {
         if replace, NSRunningApplication(processIdentifier: window.pid)?.bundleIdentifier == "com.apple.finder" { return nil }
         guard let bounds = AXH.frame(element), let role = AXH.string(AXH.get(element, kAXRoleAttribute)) else { return nil }
         let elements = try await read(window)
@@ -233,7 +230,7 @@ enum Cua {
         guard let token = CuaTarget.token(elements: fields, role: role, frame: bounds) else { return nil }
         var args: [String: Any] = ["element_token": token, "pid": Int(window.pid), "window_id": Int(window.id), "post_action_wait": "none"]
         args[replace ? "value" : "text"] = text
-        if !replace { args["delivery_mode"] = foreground ? "foreground" : "background"; args["delay_ms"] = max(0, min(200, pace)) }
+        if !replace { args["delivery_mode"] = "background"; args["delay_ms"] = 0 }
         return try await deliver(replace ? "set_value" : "type_text", args, point: point)
     }
 

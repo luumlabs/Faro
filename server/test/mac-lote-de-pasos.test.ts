@@ -71,9 +71,10 @@ test('what opened under the next step is said with how far it went, and what it 
   assert.match(said, /ventana «Carta»/, 'and what there is now')
 })
 
-test('a field that reads the same after writing in it is said, not passed over', async () => {
-  const { said } = await run([{ action: 'type', element: 10, text: 'Hola' }], () => ({ stopped: 'missed' }))
-  assert.match(said, /^Hecho hasta el paso 1: después de escribir, su campo se leyó igual que antes\.\n1\. type/)
+test('a step known not to have done its work is said, with why, and is not passed over', async () => {
+  const steps = [{ action: 'type', route: 'pid', note: 'its field still reads as it did' }]
+  const { said } = await run([{ action: 'type', element: 10, text: 'Hola' }, { action: 'click', element: 11 }], () => ({ ok: false, stopped: 'missed', remainingSteps: 1, steps }))
+  assert.match(said, /^Hecho hasta el paso 1, que no quedó como se pedía\. Quedan 1 pasos SIN ejecutar\.\n1\. type.*its field still reads as it did/)
 })
 
 test('steps sent one by one, to look again before a way to pay, stop as those of a batch do', async () => {

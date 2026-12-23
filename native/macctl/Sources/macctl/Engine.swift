@@ -41,6 +41,8 @@ final class Registry {
     private var next = 1
     /// The last window read and how it was, whoever asked: whether a step changed anything in it.
     var seen: (window: String, lines: [StateLine])?
+    /// What the app is made with, read once from its bundle.
+    var make: AppMake?
     /// Cached menu shortcuts (key equivalents → menu item).
     var shortcuts: (at: Date, items: [(char: String, mods: Int, el: AXUIElement)])?
 
@@ -75,6 +77,18 @@ enum Engine {
         /// This call found the app closed and started it: said in what it returns, so the server can put it away after.
         var launched = false
         var pid: pid_t { app.processIdentifier }
+
+        @MainActor var make: AppMake {
+            if let known = reg.make { return known }
+            let bundle = app.bundleURL.flatMap(Bundle.init(url:))
+            let frameworks = bundle?.privateFrameworksURL.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) } ?? []
+            // An iPad app as it comes keeps its own Info.plist beside its executable, inside another bundle.
+            let beside = app.executableURL.map { $0.deletingLastPathComponent().appendingPathComponent("Info.plist") }
+            let info = bundle?.infoDictionary.flatMap { $0.isEmpty ? nil : $0 } ?? beside.flatMap { NSDictionary(contentsOf: $0) as? [String: Any] } ?? [:]
+            let make = AppMake.of(bundleId: app.bundleIdentifier, info: info, frameworks: frameworks)
+            reg.make = make
+            return make
+        }
     }
 
     // MARK: Apps

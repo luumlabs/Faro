@@ -54,7 +54,7 @@ struct StepResult {
     var note: String?
     /// What it did was read back: the app is not waited for.
     var seen = false
-    /// The field it wrote in reads as it did before.
+    /// It is known not to have done what it was for: its field does not hold the text, or did not take the focus.
     var missed = false
     var observationError: String?
 
@@ -326,7 +326,7 @@ enum Act {
         case .perform(let action):
             err = AXUIElementPerformAction(el, action as CFString)
             if action == "AXShowMenu" { note = "context menu" }
-        case .focus: (err, note) = (AXH.set(el, kAXFocusedAttribute, kCFBooleanTrue), "focused")
+        case .focus: (err, note) = (takesFocus(el, c) ? .success : .failure, "focused")
         case .select: (err, note) = (AXH.set(el, kAXSelectedAttribute, kCFBooleanTrue), "selected")
         }
         guard err == .success || err == .cannotComplete else { return nil }
@@ -435,15 +435,22 @@ enum Act {
 
     static func focus(_ s: Req, _ c: Engine.Ctx) throws -> StepResult {
         guard let el = try Engine.element(c, s) else { throw MacCtlError(ErrorCode.usage, "focus needs 'element'") }
+        cursor(Engine.center(el), c, of: el)
+        let there: Bool
         if AXH.string(AXH.get(el, kAXRoleAttribute)) == "AXWindow" {
             AXH.set(el, kAXMainAttribute, kCFBooleanTrue)
             AXUIElementPerformAction(el, kAXRaiseAction as CFString)
+            there = Apps.wait(timeout: 0.35, interval: 0.02) {
+                AXH.bool(AXH.get(el, kAXMainAttribute)) == true || AXH.element(AXH.get(c.appEl, kAXFocusedWindowAttribute)).map { CFEqual($0, el) } == true
+            }
         } else {
-            AXH.set(el, kAXFocusedAttribute, kCFBooleanTrue)
+            // A group, a list, a cell: the focus may end up in something of it, or in what holds it.
+            there = takesFocus(el, c, holds: { keysReach(el, c) != false })
         }
-        cursor(Engine.center(el), c, of: el)
-        return StepResult(action: "focus", route: .ax, element: Engine.summary(c, el))
+        return StepResult(action: "focus", route: .ax, element: Engine.summary(c, el), note: there ? nil : elsewhere, seen: there, missed: !there)
     }
+
+    private static let elsewhere = "it did not take the app's focus: what is typed without an element goes elsewhere"
 
     static func menu(_ s: Req, _ c: Engine.Ctx) throws -> StepResult {
         let path = try MenuPath.parse(try s.requireString("path"))
@@ -473,44 +480,9 @@ enum Act {
         try Engine.requirePage(el, s, c)
         cursor(Engine.center(el), c, of: el)
         let role = AXH.string(AXH.get(el, kAXRoleAttribute)) ?? ""
-        // A field of a page that is no password field: typed as a person types (typeOnPage), whether the text is marked
-        // secret or not (TypingRoute: the field decides).
         let secureField = SecretText.isSecureRole(role, subrole: AXH.string(AXH.get(el, kAXSubroleAttribute)))
-        let ordinary = TypingRoute.ordinaryField(secureField: secureField, pinnedToPage: s.string("pageOrigin") != nil)
-        if ordinary, textRoles.contains(role), ancestor(el, role: "AXWebArea", maxUp: 256) != nil,
-           let typed = try await typeOnPage(value, into: el, c, fg: fg, replace: true, action: "set_value") {
-            return typed
-        }
-        // Pop-up buttons: open the menu and pick the item by its title.
-        var cuaTextFailure: MacCtlError?
-        if !fg, ordinary, textRoles.contains(role), let point = Engine.center(el), let window = Engine.surface(c, of: el) {
-            do {
-                let before = AXH.stringify(AXH.get(el, kAXValueAttribute))
-                if let delivery = try await tryCua({ try await Cua.text(value, at: point, replace: true, window: window, element: el) }) {
-                    var r = delivered("set_value", delivery, element: Engine.summary(c, el))
-                    r.missed = !r.seen && before != value && unchanged(el, from: before, by: value)
-                    return r
-                }
-            } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused {
-                cuaTextFailure = e
-            }
-        }
-        if role == "AXPopUpButton" || role == "AXMenuButton" {
-            AXUIElementPerformAction(el, kAXPressAction as CFString)
-            Apps.pause(0.25)
-            let menus = AXH.children(el).filter { AXH.string(AXH.get($0, kAXRoleAttribute)) == "AXMenu" }
-            let items = menus.flatMap { AXH.children($0) }
-            let titles = items.map { AXH.string(AXH.get($0, kAXTitleAttribute)) }
-            if let i = MenuPath.match(value, in: titles) {
-                AXUIElementPerformAction(items[i], kAXPressAction as CFString)
-                Apps.pause(0.08)
-                return StepResult(action: "set_value", route: .ax, element: Engine.summary(c, el))
-            }
-            Input.toProcess(c.pid) { Input.pressKeyCode(53) }
-            let avail = titles.compactMap { TextUtil.nonEmpty($0) }.joined(separator: ", ")
-            throw MacCtlError(ErrorCode.actionFailed, "no option '\(value)'; options: \(avail.isEmpty ? "(none)" : avail)")
-        }
-        if s.string("pageOrigin") != nil || secureField {
+        // The field decides, whether the text is marked secret or not (TypingRoute).
+        guard TypingRoute.ordinaryField(secureField: secureField, pinnedToPage: s.string("pageOrigin") != nil) else {
             // What Faro writes into a password field is hers alone from here on: the field is not read back and
             // its app is not pictured, whatever the app does with the field next (PrivateInput). Marked before the
             // write, and nothing is written if it cannot be.
@@ -519,146 +491,251 @@ enum Act {
             // as bullets, so a write that landed cannot be told from one that did not by comparing text, and typing
             // «to make sure» doubles the password wherever the select-all before it does not reach the field (a
             // browser window that is not in front).
-            // On a page, only Chromium hands the page a value written through accessibility; WebKit sets it without
-            // the page hearing of it (a form that listens for input would take the field for empty), so a field on a
-            // page of any other app is typed. A field that is on no page is the app's own, written like any other.
-            let heard = WebPage.isChromium(c.app.bundleIdentifier) || ancestor(el, role: "AXWebArea", maxUp: 256) == nil
-            if heard, AXH.isSettable(el, kAXValueAttribute), try setSecret(el, value, s, c) {
+            if hears(el, c), AXH.isSettable(el, kAXValueAttribute), try setSecret(el, value, s, c) {
                 return StepResult(action: "set_value", route: .ax, element: Engine.summary(c, el))
             }
             let route = try await typeSecret(value, into: el, s, c, fg: fg, replace: true)
             return StepResult(action: "set_value", route: route, element: Engine.summary(c, el))
         }
-        if let cuaTextFailure {
-            let axFallback = CuaFailure.canFallbackToAXElement(cuaTextFailure.info?["refusalCode"]?.stringValue)
-            if !axFallback {
-                if shouldForegroundRecover(explicitFg: fg) {
-                    return try await recoverTextForeground(value, into: el, c, fg: fg, replace: true, action: "set_value")
-                }
-                throw cuaTextFailure
-            }
+        if role == "AXPopUpButton" || role == "AXMenuButton" { return try choose(value, from: el, c) }
+        if !textRoles.contains(role), let set = try setControl(el, role: role, to: value, c) { return set }
+        return try await write(value, into: el, c, fg: fg, replace: true, action: "set_value")
+    }
+
+    /// Opens a pop-up's menu and picks the option by its title.
+    private static func choose(_ value: String, from el: AXUIElement, _ c: Engine.Ctx) throws -> StepResult {
+        func options() -> [AXUIElement] {
+            AXH.children(el).filter { AXH.string(AXH.get($0, kAXRoleAttribute)) == "AXMenu" }.flatMap(AXH.children)
         }
-        if AXH.isSettable(el, kAXValueAttribute) {
-            let numeric = ["AXSlider", "AXIncrementor", "AXValueIndicator", "AXLevelIndicator"].contains(role)
-            var wanted: Double?
-            if numeric {
-                let lo = (AXH.get(el, kAXMinValueAttribute) as? NSNumber)?.doubleValue
-                let hi = (AXH.get(el, kAXMaxValueAttribute) as? NSNumber)?.doubleValue
-                // Never a guess: a text that is no number would otherwise become 0 (a volume slider mutes) and be reported as set.
-                guard let n = NumericValue.parse(value, min: lo, max: hi) else {
-                    let range = lo.flatMap { l in hi.map { " (from \(l) to \($0))" } } ?? ""
-                    throw MacCtlError(ErrorCode.invalidArgument, "'\(value)' is not a number for this \(role)\(range); give its value as a number")
-                }
-                wanted = n
+        AXUIElementPerformAction(el, kAXPressAction as CFString)
+        var items: [AXUIElement] = []
+        Apps.wait(timeout: 1, interval: 0.03) { items = options(); return !items.isEmpty }
+        let titles = items.map { AXH.string(AXH.get($0, kAXTitleAttribute)) }
+        guard let i = MenuPath.match(value, in: titles) else {
+            Input.toProcess(c.pid) { Input.pressKeyCode(53) }
+            if items.isEmpty { throw MacCtlError(ErrorCode.actionFailed, "its menu did not open; nothing was chosen") }
+            throw MacCtlError(ErrorCode.actionFailed, "no option '\(value)'; options: \(titles.compactMap { TextUtil.nonEmpty($0) }.joined(separator: ", "))")
+        }
+        AXUIElementPerformAction(items[i], kAXPressAction as CFString)
+        // The menu blinks and goes before a pop-up shows the option; a button with a menu never shows it.
+        let commands = AXH.string(AXH.get(el, kAXRoleAttribute)) == "AXMenuButton"
+        let chosen = Apps.wait(timeout: 0.8, interval: 0.03) { commands ? options().isEmpty : Self.text(of: el) == titles[i] }
+        return StepResult(action: "set_value", route: .ax, element: Engine.summary(c, el), seen: chosen && !commands)
+    }
+
+    /// The value of a control that is no text field, through accessibility. Nil: it did not take it.
+    private static func setControl(_ el: AXUIElement, role: String, to value: String, _ c: Engine.Ctx) throws -> StepResult? {
+        guard AXH.isSettable(el, kAXValueAttribute) else { return nil }
+        let numeric = ["AXSlider", "AXIncrementor", "AXValueIndicator", "AXLevelIndicator"].contains(role)
+        var wanted: Double?
+        if numeric {
+            let lo = (AXH.get(el, kAXMinValueAttribute) as? NSNumber)?.doubleValue
+            let hi = (AXH.get(el, kAXMaxValueAttribute) as? NSNumber)?.doubleValue
+            // Never a guess: a text that is no number would otherwise become 0 (a volume slider mutes) and be reported as set.
+            guard let n = NumericValue.parse(value, min: lo, max: hi) else {
+                let range = lo.flatMap { l in hi.map { " (from \(l) to \($0))" } } ?? ""
+                throw MacCtlError(ErrorCode.invalidArgument, "'\(value)' is not a number for this \(role)\(range); give its value as a number")
             }
-            let v: AnyObject = wanted.map { NSNumber(value: $0) } ?? (value as CFString)
-            let err = AXH.set(el, kAXValueAttribute, v)
-            if err == .success || err == .cannotComplete {
-                let back = AXH.stringify(AXH.get(el, kAXValueAttribute))
-                if numeric || back == value || err == .cannotComplete {
-                    var r = StepResult(action: "set_value", route: .ax, element: Engine.summary(c, el))
-                    // What the control holds now, when it is not what was asked (it keeps to its range and steps).
-                    if let wanted, let now = (AXH.get(el, kAXValueAttribute) as? NSNumber)?.doubleValue, abs(now - wanted) > 1e-9 {
-                        r.note = "the control now holds \(AXH.stringify(AXH.get(el, kAXValueAttribute)) ?? String(now))"
+            wanted = n
+        }
+        let err = AXH.set(el, kAXValueAttribute, wanted.map { NSNumber(value: $0) } ?? (value as CFString))
+        guard err == .success || err == .cannotComplete else { return nil }
+        guard numeric || err == .cannotComplete || AXH.stringify(AXH.get(el, kAXValueAttribute)) == value else { return nil }
+        var r = StepResult(action: "set_value", route: .ax, element: Engine.summary(c, el))
+        // What the control holds now, when it is not what was asked (it keeps to its range and steps).
+        if let wanted, let now = (AXH.get(el, kAXValueAttribute) as? NSNumber)?.doubleValue, abs(now - wanted) > 1e-9 {
+            r.note = "the control now holds \(AXH.stringify(AXH.get(el, kAXValueAttribute)) ?? String(now))"
+        }
+        return r
+    }
+
+    private static func onPage(_ el: AXUIElement) -> Bool { ancestor(el, role: "AXWebArea", maxUp: 256) != nil }
+
+    /// Whether what is written through accessibility, by macctl or by the driver, gets out of the field. On a page, only
+    /// Chromium hands it over; WebKit writes it without the page hearing of it (a form that listens for input would take
+    /// the field for empty). A field that is on no page is the app's own.
+    private static func hears(_ el: AXUIElement, _ c: Engine.Ctx) -> Bool { WebPage.isChromium(c.app.bundleIdentifier) || !onPage(el) }
+
+    /// What a field reads; some with nothing in them have no value at all.
+    private static func text(of el: AXUIElement) -> String? {
+        let (value, err) = AXH.copy(el, kAXValueAttribute)
+        return err == .noValue ? "" : AXH.stringify(value)
+    }
+
+    /// Writes in an ordinary field: a page's as a person types it (typeOnPage), an app's by the quickest way that gets to
+    /// it. What was sent and cannot be told to have landed is never sent again another way.
+    private static func write(_ text: String, into el: AXUIElement?, _ c: Engine.Ctx, fg: Bool, replace: Bool, action: String) async throws -> StepResult {
+        guard let el else { return try await typeKeys(text, into: nil, c, fg: fg, replace: replace, action: action) }
+        let page = onPage(el)
+        if page, let typed = try await typeOnPage(text, into: el, c, fg: fg, replace: replace, action: action) { return typed }
+        if !fg, !page, c.make == .native, let written = try insert(text, into: el, c, replace: replace, action: action) { return written }
+        if !fg, hears(el, c), let point = Engine.center(el), let window = Engine.surface(c, of: el) {
+            let before = Self.text(of: el)
+            do {
+                if let delivery = try await tryCua({ try await Cua.text(text, at: point, replace: replace, window: window, element: el) }) {
+                    var r = delivered(action, delivery, element: Engine.summary(c, el))
+                    if !r.seen {
+                        let (now, still) = settled(el, from: before, by: text, replace: replace)
+                        r.missed = still
+                        if still { r.note = unchanged } else if c.make == .native { r.seen = now != nil } else { r.note = echo }
                     }
                     return r
                 }
+            } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused && shouldForegroundRecover(explicitFg: fg) {
+                if let typed = try await typeOnPage(text, into: el, c, fg: fg, recovered: true, replace: replace, action: action) { return typed }
+                return try await typeKeys(text, into: el, c, fg: fg, recovered: true, replace: replace, action: action)
             }
         }
-        if let cuaTextFailure {
-            if shouldForegroundRecover(explicitFg: fg) {
-                return try await recoverTextForeground(value, into: el, c, fg: fg, replace: true, action: "set_value")
-            }
-            throw cuaTextFailure
-        }
-        // Type it: focus, select everything, type (to the process, else in front). Only once the keys reach the
-        // field: sent to whatever else holds the app's focus, cmd+A and the text would replace her draft.
-        AXH.set(el, kAXFocusedAttribute, kCFBooleanTrue)
-        try requireKeysReach(el, c)
-        let route = try await keyboard(c, fg: fg) {
-            try Input.press(KeyCombo(modifiers: .command, key: .character("a")))
-            Input.pause(30)
-            if value.isEmpty { Input.pressKeyCode(51) } else { Input.type(value, chunk: 1, delayMs: 2) }
-        }
-        return StepResult(action: "set_value", route: route, element: Engine.summary(c, el))
+        return try await typeKeys(text, into: el, c, fg: fg, replace: replace, action: action)
     }
 
-    /// Milliseconds between characters typed into a page (a long text goes faster, still a key at a time).
-    static func pace(_ text: String) -> Int { text.count > 400 ? 12 : 30 }
+    private static let echo = "not confirmed: this app can show here a text it has not taken. A picture of its window tells; foreground: true types it"
+    private static let unchanged = "its field still reads as it did; look before writing it again"
 
-    /// A page's field gets the text as a person types it (text that appears at once reads as
-    /// pasted, and the page raises its guard): a key at a time at a typing pace, with macctl's own keys (the driver's
-    /// typing writes some of it at once through accessibility). To replace, what is there is selected first. A line
-    /// break is never a bare Return (a chat would send what is written so far): Shift+Return in a field of several
-    /// lines, a space in a field of one. The keys go to the field's window as the app's main one, with the field
-    /// holding the focus when typing starts: Esc, or her coming back while
-    /// Chromium is typed in front (it drops keys sent to a window behind, so there it is typed in front only while she
-    /// is away, or when asked) stop it there. Nil: nothing was sent (the caller writes it as before).
-    static func typeOnPage(_ text: String, into el: AXUIElement, _ c: Engine.Ctx, fg: Bool, recovered: Bool = false, replace: Bool, action: String) async throws -> StepResult? {
+    /// Through accessibility, with the app where it is: at once, however long the text (a line break is a character of it
+    /// here, not a Return). Only into the field that holds the app's focus: any other reads back as written and the app
+    /// never hears of it. Nil: nothing was written.
+    private static func insert(_ text: String, into el: AXUIElement, _ c: Engine.Ctx, replace: Bool, action: String) throws -> StepResult? {
+        let attribute = replace ? kAXValueAttribute : kAXSelectedTextAttribute
+        guard AXH.isSettable(el, attribute), takesFocus(el, c) else { return nil }
+        try Cua.checkCancellation()
+        let before = Self.text(of: el)
+        let err = AXH.set(el, attribute, text as CFString)
+        guard err == .success || err == .cannotComplete else { return nil }
+        // An app may show it a moment later: writing it again by another way would put it there twice.
+        let shown = text.isEmpty && !replace || Apps.wait(timeout: err == .success ? 0.3 : 3, interval: 0.01) {
+            let now = Self.text(of: el)
+            return replace ? now == text : now != before
+        }
+        let now = Self.text(of: el)
+        if !shown, now == before, before != nil, err == .success { return nil }
+        var r = StepResult(action: action, route: .ax, element: Engine.summary(c, el), seen: shown)
+        if !shown {
+            r.missed = before != nil && now == before
+            r.note = r.missed ? unchanged : "the field took something else than what was written; read it"
+        }
+        return r
+    }
+
+    /// Gives a field the app's focus, in its own window, which is where the app's keys go: made the main one without
+    /// bringing the app forward, unless she is in it. An app behind may say nothing of its focus; the field itself says
+    /// then whether it holds it.
+    private static func takesFocus(_ el: AXUIElement, _ c: Engine.Ctx, fg: Bool = false) -> Bool {
+        takesFocus(el, c, fg: fg) { Engine.focused(c).map { CFEqual($0, el) } ?? (AXH.bool(AXH.get(el, kAXFocusedAttribute)) == true) }
+    }
+
+    private static func takesFocus(_ el: AXUIElement, _ c: Engine.Ctx, fg: Bool = false, holds: () -> Bool) -> Bool {
+        if let win = AXH.element(AXH.get(el, kAXWindowAttribute)), AXH.bool(AXH.get(win, kAXMainAttribute)) != true {
+            if Apps.frontmost()?.processIdentifier == c.pid, !Engine.routeAllowed(.foreground, explicit: fg) { return false }
+            AXH.set(win, kAXMainAttribute, kCFBooleanTrue)
+            guard Apps.wait(timeout: 1, interval: 0.02, { AXH.bool(AXH.get(win, kAXMainAttribute)) == true }) else { return false }
+        }
+        if holds() { return true }
+        AXH.set(el, kAXFocusedAttribute, kCFBooleanTrue)
+        return Apps.wait(timeout: 0.5, interval: 0.02, holds)
+    }
+
+    /// A page's field gets the text as a person types it (text that appears at once reads as pasted, and the page raises
+    /// its guard): a key at a time at a typing pace, with macctl's own keys (the driver's typing writes some of it at once
+    /// through accessibility). To replace, what is there is selected first. A line break is never a bare Return (a chat
+    /// would send what is written so far): Shift+Return in a field of several lines, a space in a field of one. Chromium
+    /// drops keys sent to a window behind, so there it is typed in front, only while she is away or when asked. Nil:
+    /// nothing was sent (the caller writes it another way).
+    private static func typeOnPage(_ text: String, into el: AXUIElement, _ c: Engine.Ctx, fg: Bool, recovered: Bool = false, replace: Bool, action: String) async throws -> StepResult? {
         guard !text.isEmpty, let win = AXH.element(AXH.get(el, kAXWindowAttribute)) else { return nil }
         let chromium = WebPage.isChromium(c.app.bundleIdentifier)
         let front = fg || recovered || (chromium && Engine.routeAllowed(.foreground, explicit: false))
         if chromium, !front { return nil }
-        // Its window is where the app's keys go: made so without bringing the app forward, unless she is in it.
-        if AXH.bool(AXH.get(win, kAXMainAttribute)) != true {
-            if Apps.frontmost()?.processIdentifier == c.pid, !Engine.routeAllowed(.foreground, explicit: fg) { return nil }
-            AXH.set(win, kAXMainAttribute, kCFBooleanTrue)
-            _ = Apps.wait(timeout: 1, interval: 0.05) { AXH.bool(AXH.get(win, kAXMainAttribute)) == true }
-            guard AXH.bool(AXH.get(win, kAXMainAttribute)) == true else { return nil }
-        }
-        AXH.set(el, kAXFocusedAttribute, kCFBooleanTrue)
-        // An app behind may say nothing of its focus; the field itself says whether it holds it.
-        func holdsFocus() -> Bool {
-            if let f = AXH.element(AXH.get(c.appEl, kAXFocusedUIElementAttribute)) { return CFEqual(f, el) }
-            return AXH.bool(AXH.get(el, kAXFocusedAttribute)) == true
-        }
-        _ = Apps.wait(timeout: 0.5, interval: 0.05) { holdsFocus() }
-        guard holdsFocus() else { return nil }
-        if replace {
-            let length = (AXH.stringify(AXH.get(el, kAXValueAttribute)) ?? "").utf16.count
+        guard takesFocus(el, c, fg: fg) else { return nil }
+        let before = Self.text(of: el)
+        var selected = !replace || before?.isEmpty == true
+        if !selected, let length = before?.utf16.count {
             var range = CFRange(location: 0, length: length)
-            if length > 0, let all = AXValueCreate(.cfRange, &range) { AXH.set(el, kAXSelectedTextRangeAttribute, all) }
+            if let all = AXValueCreate(.cfRange, &range) { AXH.set(el, kAXSelectedTextRangeAttribute, all) }
+            selected = Apps.wait(timeout: 0.3, interval: 0.02) { AXH.stringify(AXH.get(el, kAXSelectedTextRangeAttribute)) == "0+\(length)" }
         }
-        let before = AXH.stringify(AXH.get(el, kAXValueAttribute))
         let severalLines = AXH.string(AXH.get(el, kAXRoleAttribute)) == "AXTextArea"
-        let lines = AgentText.lines(text)
-        let pace = pace(text)
-        var sent = 0
-        var route: InputRoute = .pid
-        func stopped(_ why: String) -> MacCtlError {
-            MacCtlError(ErrorCode.actionFailed, "typing stopped after \(sent) of \(text.count) characters: \(why); read the field before going on (do not type it all again)")
+        let pace = AgentText.pace(text)
+        let route = try await typeRuns(AgentText.lines(text), c, fg: fg, recovered: front && !fg, window: win, selectAll: !selected, pace: pace) {
+            if severalLines { try Input.press(KeyCombo(modifiers: .shift, key: .keyCode(36))) } else { Input.type(" ", chunk: 1, delayMs: pace) }
         }
+        return typed(action, route, text, into: el, from: before, replace: replace, c)
+    }
+
+    /// Typed key by key into the field, once it holds the app's focus, or into whatever does.
+    private static func typeKeys(_ text: String, into el: AXUIElement?, _ c: Engine.Ctx, fg: Bool, recovered: Bool = false, replace: Bool, action: String) async throws -> StepResult {
+        if let el { try requireKeysReach(el, c) }
+        let before = el.flatMap(Self.text)
+        let route = try await typeRuns([text], c, fg: fg, recovered: recovered, window: windowFor(el, c), selectAll: replace, pace: 3)
+        return typed(action, route, text, into: el, from: before, replace: replace, c)
+    }
+
+    /// What came of the keys typed for a field, read only in it: some may have landed elsewhere, so they are never typed
+    /// again to make sure.
+    private static func typed(_ action: String, _ route: InputRoute, _ text: String, into el: AXUIElement?, from before: String?, replace: Bool, _ c: Engine.Ctx) -> StepResult {
+        guard let el else { return StepResult(action: action, route: route) }
+        let (now, still) = settled(el, from: before, by: text, replace: replace)
+        let beside = replace && AgentText.beside(text, before, gives: now), readable = before != nil && now != nil
+        return StepResult(action: action, route: route, element: Engine.summary(c, el),
+                          note: AgentText.typingNote(still: still, beside: beside, readable: readable, background: route == .pid),
+                          seen: readable && !still && !beside, missed: still || beside)
+    }
+
+    /// What a field reads once a text written in it has had time to show, and whether it is `still` what it read before.
+    /// A page takes a moment, and the focus is not to go to the next field while keys for this one are on their way. Not
+    /// told of what is no text field (a cell's text is in an editor of its own until it is left), nor after a line break,
+    /// which may have sent the text and left the field as it was.
+    private static func settled(_ el: AXUIElement, from before: String?, by text: String, replace: Bool) -> (now: String?, still: Bool) {
+        guard let before, !text.isEmpty, AXH.string(AXH.get(el, kAXRoleAttribute)).map(textRoles.contains) == true else { return (Self.text(of: el), false) }
+        let breaks = text.contains(where: \.isNewline)
+        var now: String? = before, moved: TimeInterval?
+        Apps.wait(timeout: breaks ? 0.4 : 0.8, interval: 0.02) {
+            let next = Self.text(of: el)
+            if next != now { (now, moved) = (next, Presence.now) }
+            if replace ? now == text : now?.count == before.count + text.count { return true }
+            // It writes it its own way: done when it stops changing.
+            return moved.map { Presence.now - $0 > 0.15 } == true
+        }
+        return (now, moved == nil && !breaks && !(replace && before == text))
+    }
+
+    /// Keys for a text, with the app in front only once for all of it when it is typed there. Between two short runs Esc
+    /// stops it, and so does her coming back to a Mac where the app was brought in front for it: how far it got is said.
+    private static func typeRuns(_ lines: [String], _ c: Engine.Ctx, fg: Bool, recovered: Bool, window: AXUIElement?, selectAll: Bool, pace: Int,
+                                 lineBreak: () throws -> Void = {}) async throws -> InputRoute {
+        let total = lines.reduce(lines.count - 1) { $0 + $1.count }
+        // Keys sent before the text itself.
+        var lead = 0
         func check() throws {
+            let sent = Input.keysSent - lead
+            func stopped(_ why: String) -> MacCtlError {
+                MacCtlError(ErrorCode.actionFailed, "typing stopped after \(sent) of \(total) characters: \(why); read the field before going on (do not type it all again)")
+            }
+            if Input.frontLost { throw stopped("another app came to the front") }
             do { try Cua.checkCancellation() } catch { if sent == 0 { throw error }; throw stopped("she stopped it") }
-            if CuaFailure.shouldStopRecoveredTyping(explicitFg: fg, foreground: front, sent: sent, userActive: !Engine.routeAllowed(.foreground, explicit: false)) {
+            if CuaFailure.shouldStopRecoveredTyping(explicitFg: fg, foreground: recovered, sent: sent, userActive: !Engine.routeAllowed(.foreground, explicit: false)) {
                 throw stopped("she came back to the Mac")
             }
-            // Ordinary typing follows the app's current field, including one she selects meanwhile.
-            // Secret typing has its own per-character destination checks below.
         }
-        for (n, line) in lines.enumerated() {
-            if n > 0 {
-                try check()
-                route = try await keyboard(c, fg: fg, recovered: front && !fg, window: win, own: true) {
-                    if severalLines { try Input.press(KeyCombo(modifiers: .shift, key: .keyCode(36))) } else { Input.type(" ", chunk: 1, delayMs: pace) }
+        return try await keyboard(c, fg: fg, recovered: recovered, window: window, own: true) {
+            if selectAll {
+                try Input.press(KeyCombo(modifiers: .command, key: .character("a")))
+                Input.pause(30)
+                if total == 0 { Input.pressKeyCode(51) }
+            }
+            lead = Input.keysSent
+            for (n, line) in lines.enumerated() {
+                if n > 0 { try check(); try lineBreak() }
+                var rest = Substring(line)
+                while !rest.isEmpty {
+                    try check()
+                    let run = String(rest.prefix(24))
+                    rest = rest.dropFirst(run.count)
+                    Input.type(run, chunk: 1, delayMs: pace)
                 }
-                if Input.frontLost { throw stopped("another app came to the front") }
-                sent += 1
             }
-            var rest = Substring(line)
-            while !rest.isEmpty {
-                try check()
-                let piece = String(rest.prefix(60))
-                rest = rest.dropFirst(piece.count)
-                route = try await keyboard(c, fg: fg, recovered: front && !fg, window: win, own: true) { Input.type(piece, chunk: 1, delayMs: pace) }
-                if Input.frontLost { sent += Input.keysSent; throw stopped("another app came to the front") }
-                sent += piece.count
-            }
+            if Input.frontLost { try check() }
         }
-        // Read only the original, ordinary field. No automatic retry: some keys may have landed elsewhere.
-        let missed = before != text && unchanged(el, from: before, by: text)
-        let note = AgentText.typingNote(before: before, after: AXH.stringify(AXH.get(el, kAXValueAttribute)), background: route == .pid)
-        return StepResult(action: action, route: route, element: Engine.summary(c, el), note: note, missed: missed)
     }
 
     /// A secret typed key by key into its password field (SecretTyping: the focus before each character, the field
@@ -739,73 +816,26 @@ enum Act {
         return false
     }
 
-    static func typeText(_ s: Req, _ c: Engine.Ctx, _ fg: Bool) async throws -> StepResult {
-        let text = s.string("text") ?? ""
-        let named = try Engine.element(c, s)
-        var target = named
-        if let t = target { AXH.set(t, kAXFocusedAttribute, kCFBooleanTrue) }
-        target = target ?? Engine.focused(c)
-        try Engine.refuseSecure(target, marked: s.bool("secret") == true)
-        // Into a password field (only a step Faro marked gets this far): hers alone from here on, as in setValue.
-        let password = target.flatMap { Engine.isPassword($0) ? $0 : nil }
-        if let password { try PrivateInput.shared.markSecret(password, pid: c.pid) }
-        cursor(target.flatMap(Engine.center), c, of: target)
-        // Into a page's field that is no password field: as a person types (typeOnPage).
-        let ordinary = TypingRoute.ordinaryField(secureField: password != nil, pinnedToPage: s.string("pageOrigin") != nil)
-        if ordinary, let target, ancestor(target, role: "AXWebArea", maxUp: 256) != nil,
-           let typed = try await typeOnPage(text, into: target, c, fg: fg, replace: false, action: "type") {
-            return typed
-        }
-        var cuaTypeFailure: MacCtlError?
-        if !fg, ordinary, let target, let point = Engine.center(target), let window = Engine.surface(c, of: target) {
-            do {
-                let before = AXH.stringify(AXH.get(target, kAXValueAttribute))
-                if let delivery = try await tryCua({ try await Cua.text(text, at: point, replace: false, window: window, element: target) }) {
-                    var r = delivered("type", delivery, element: Engine.summary(c, target))
-                    r.missed = !r.seen && unchanged(target, from: before, by: text)
-                    return r
-                }
-            } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused {
-                cuaTypeFailure = e
-            }
-        }
-        // Inserted at the caret through accessibility: the app can stay in the background. A newline is inserted
-        // as text here, not pressed as Return, so a form is not submitted by accident.
-        let axTypeAllowed = cuaTypeFailure.map { CuaFailure.canFallbackToAXElement($0.info?["refusalCode"]?.stringValue) } ?? true
-        if axTypeAllowed, let t = target, AXH.isSettable(t, kAXSelectedTextAttribute) {
-            let before = AXH.stringify(AXH.get(t, kAXValueAttribute))
-            let err = AXH.set(t, kAXSelectedTextAttribute, text as CFString)
-            let after = AXH.stringify(AXH.get(t, kAXValueAttribute))
-            if err == .success, after != before || text.isEmpty {
-                return StepResult(action: "type", route: .ax, element: Engine.summary(c, t))
-            }
-        }
-        if let cuaTypeFailure {
-            if shouldForegroundRecover(explicitFg: fg) {
-                return try await recoverTextForeground(text, into: target, c, fg: fg, replace: false, action: "type", requireEl: named)
-            }
-            throw cuaTypeFailure
-        }
-        if let password {
-            let route = try await typeSecret(text, into: password, s, c, fg: fg, replace: false)
-            return StepResult(action: "type", route: route, element: Engine.summary(c, password))
-        }
-        let before = target.flatMap { AXH.stringify(AXH.get($0, kAXValueAttribute)) }
-        // A field the step named takes the keys only once it holds the focus (else they land in another one).
-        if let named { try requireKeysReach(named, c) }
-        let route = try await keyboard(c, fg: fg) { Input.type(text, chunk: 1, delayMs: 3) }
-        var r = StepResult(action: "type", route: route, element: target.map { Engine.summary(c, $0) })
-        r.missed = target.map { unchanged($0, from: before, by: text) } == true
-        return r
+    /// A secret at the caret of a password field through accessibility alone, known by its length as in setSecret.
+    private static func insertSecret(_ text: String, into el: AXUIElement, _ c: Engine.Ctx) -> Bool {
+        func length() -> Int? { Self.text(of: el)?.count }
+        guard hears(el, c), AXH.isSettable(el, kAXSelectedTextAttribute), takesFocus(el, c), let before = length() else { return false }
+        let err = AXH.set(el, kAXSelectedTextAttribute, text as CFString)
+        return (err == .success || err == .cannotComplete) && Apps.wait(timeout: 0.6, interval: 0.03) { length() != before }
     }
 
-    /// Whether a field still reads, a moment after `text` was written in it, as it did before. Not told of what is no text
-    /// field (a cell's text is in an editor of its own until it is left), nor after a line break: it may have sent the
-    /// text, and the field is as it was.
-    private static func unchanged(_ el: AXUIElement, from before: String?, by text: String) -> Bool {
-        guard let before, !text.isEmpty, !text.contains(where: \.isNewline),
-              AXH.string(AXH.get(el, kAXRoleAttribute)).map(textRoles.contains) == true else { return false }
-        return !Apps.wait(timeout: 0.5, interval: 0.03) { AXH.stringify(AXH.get(el, kAXValueAttribute)) != before }
+    static func typeText(_ s: Req, _ c: Engine.Ctx, _ fg: Bool) async throws -> StepResult {
+        let text = s.string("text") ?? ""
+        let target = try Engine.element(c, s) ?? Engine.focused(c)
+        try Engine.refuseSecure(target, marked: s.bool("secret") == true)
+        cursor(target.flatMap(Engine.center), c, of: target)
+        // Into a password field (only a step Faro marked gets this far): hers alone from here on, as in setValue.
+        if let password = target.flatMap({ Engine.isPassword($0) ? $0 : nil }) {
+            try PrivateInput.shared.markSecret(password, pid: c.pid)
+            let route = insertSecret(text, into: password, c) ? .ax : try await typeSecret(text, into: password, s, c, fg: fg, replace: false)
+            return StepResult(action: "type", route: route, element: Engine.summary(c, password))
+        }
+        return try await write(text, into: target, c, fg: fg, replace: false, action: "type")
     }
 
     static func selectText(_ s: Req, _ c: Engine.Ctx) throws -> StepResult {
@@ -826,11 +856,11 @@ enum Act {
         default: r = CFRange(location: range.location, length: range.length)
         }
         cursor(Engine.center(el), c, of: el)
-        AXH.set(el, kAXFocusedAttribute, kCFBooleanTrue)
+        let there = takesFocus(el, c)
         guard let v = AXValueCreate(.cfRange, &r), AXH.set(el, kAXSelectedTextRangeAttribute, v) == .success else {
             throw MacCtlError(ErrorCode.actionFailed, "the app did not accept the selection")
         }
-        return StepResult(action: "select_text", route: .ax, element: Engine.summary(c, el))
+        return StepResult(action: "select_text", route: .ax, element: Engine.summary(c, el), note: there ? nil : elsewhere, missed: !there)
     }
 
     static func paste(_ s: Req, _ c: Engine.Ctx, _ fg: Bool) async throws -> StepResult {
@@ -838,7 +868,6 @@ enum Act {
         let format = (s.string("format") ?? "text").lowercased()
         let secret = s.bool("secret") == true
         let named = try Engine.element(c, s)
-        if let t = named { AXH.set(t, kAXFocusedAttribute, kCFBooleanTrue) }
         let target = named ?? Engine.focused(c)
         try Engine.refuseSecure(target, marked: secret)
         let password = target.map(Engine.isPassword) == true
@@ -883,10 +912,7 @@ enum Act {
         _ = try Input.resolve(combo)
         let times = min(50, max(1, s.int("repeat") ?? 1))
         let named = try Engine.element(c, s)
-        if let el = named {
-            AXH.set(el, kAXFocusedAttribute, kCFBooleanTrue)
-            try requireKeysReach(el, c)
-        }
+        if let named { try requireKeysReach(named, c) }
         // A character typed into a password field is typing a password.
         if combo.modifiers.subtracting(.shift).isEmpty, case .character = combo.key { try Engine.refuseSecure(Engine.focused(c)) }
         // Copy takes what holds the focus, read after the step's element took it (naming a field's group or window
@@ -959,13 +985,13 @@ enum Act {
     /// Keys for a named element go only once it holds the focus: the app's focus elsewhere (her document in its main
     /// window, another field) would get them instead. Nothing is sent when it does not take it.
     static func requireKeysReach(_ el: AXUIElement, _ c: Engine.Ctx) throws {
-        if !Apps.wait(timeout: 0.35, interval: 0.05, { keysReach(el, c) != false }) {
+        // One that has it, or has what does, keeps its caret and its selection.
+        if AXH.bool(AXH.get(el, kAXFocusedAttribute)) == true || Engine.focused(c).map({ AXH.within($0, el) }) == true { return }
+        for _ in 0..<2 {
             AXH.set(el, kAXFocusedAttribute, kCFBooleanTrue)
-            _ = Apps.wait(timeout: 0.35, interval: 0.05) { keysReach(el, c) != false }
+            if Apps.wait(timeout: 0.35, interval: 0.02, { keysReach(el, c) != false }) { return }
         }
-        if keysReach(el, c) == false {
-            throw MacCtlError(ErrorCode.actionFailed, "the element did not take the focus, so nothing was sent (another element of the app holds it); click the element first, or use foreground: true")
-        }
+        throw MacCtlError(ErrorCode.actionFailed, "the element did not take the focus, so nothing was sent (another element of the app holds it); click the element first, or use foreground: true")
     }
 
     /// The keys of a step sent with the app in front stopped because another app came to the front.
@@ -1003,65 +1029,6 @@ enum Act {
 
     private static func windowFor(_ el: AXUIElement?, _ c: Engine.Ctx) -> AXUIElement? {
         el.flatMap(AXH.window) ?? Engine.windowElement(c, at: el.flatMap(Engine.center))
-    }
-
-    private static func recoverTextForeground(
-        _ value: String,
-        into el: AXUIElement?,
-        _ c: Engine.Ctx,
-        fg: Bool,
-        replace: Bool,
-        action: String,
-        requireEl: AXUIElement? = nil
-    ) async throws -> StepResult {
-        if let el, let typed = try await typeOnPage(value, into: el, c, fg: fg, recovered: true, replace: replace, action: action) {
-            return typed
-        }
-        if let focusEl = requireEl ?? (action == "set_value" ? el : nil) {
-            AXH.set(focusEl, kAXFocusedAttribute, kCFBooleanTrue)
-            try requireKeysReach(focusEl, c)
-        }
-        let win = windowFor(el ?? requireEl, c)
-        var sent = 0
-        var route: InputRoute = .pid
-        func stopped(_ why: String) -> MacCtlError {
-            MacCtlError(ErrorCode.actionFailed, "typing stopped after \(sent) of \(value.count) characters: \(why); read the field before going on (do not type it all again)")
-        }
-        if value.isEmpty {
-            route = try await keyboard(c, fg: fg, recovered: true, window: win) {
-                if replace {
-                    try Input.press(KeyCombo(modifiers: .command, key: .character("a")))
-                    Input.pause(30)
-                    Input.pressKeyCode(51)
-                }
-            }
-        } else {
-            var rest = Substring(value)
-            var first = true
-            while !rest.isEmpty {
-                try Cua.checkCancellation()
-                if CuaFailure.shouldStopRecoveredTyping(explicitFg: fg, foreground: true, sent: sent, userActive: !Engine.routeAllowed(.foreground, explicit: false)) {
-                    throw stopped("she came back to the Mac")
-                }
-                let piece = String(rest.prefix(24))
-                rest = rest.dropFirst(piece.count)
-                let doSelectAll = replace && first
-                first = false
-                route = try await keyboard(c, fg: fg, recovered: true, window: win, own: true) {
-                    if doSelectAll {
-                        try Input.press(KeyCombo(modifiers: .command, key: .character("a")))
-                        Input.pause(30)
-                    }
-                    Input.type(piece, chunk: 1, delayMs: 2)
-                }
-                if Input.frontLost {
-                    sent += Input.keysSent
-                    throw stopped("another app came to the front")
-                }
-                sent += piece.count
-            }
-        }
-        return StepResult(action: action, route: route, element: el.map { Engine.summary(c, $0) }, note: recovered)
     }
 
     /// Keyboard input to the app's process, or with the app in front when asked (or the Mac is idle). In front, the
