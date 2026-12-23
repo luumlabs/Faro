@@ -82,7 +82,8 @@ test('C070: the real Bitacora component derives labels from its minute clock', (
   const dates: number[] = []
   const state = { settings: {}, approvals: [], asks: [], running: {} }
   const render = load('views/Bitacora.tsx', {
-    react: { useState: (v: unknown) => [v, () => {}], useEffect: () => {} },
+    react: { useState: (v: unknown) => [v, () => {}], useEffect: () => {}, useContext: () => true },
+    '../api/back.ts': { useBack: () => {} },
     '../chat/hooks.ts': { useNow: (on: boolean, every: number) => { assert.equal(on, true); assert.equal(every, 60_000); return time } },
     '../api/store.ts': { useStore: (f: any) => f(state) },
     '../api/asks.ts': { pendingNow: () => true },

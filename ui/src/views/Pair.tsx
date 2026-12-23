@@ -1,5 +1,6 @@
 import { Writing } from './Writing.tsx'
 import { useEffect, useRef, useState } from 'react'
+import { useBack } from '../api/back.ts'
 import { FaroSecure, haptic, openExternal, platform } from '../api/platform.ts'
 import { PrivacyNotice } from '../ajustes/PrivacyNotice.tsx'
 import { Lighthouse } from '../art/Lighthouse.tsx'
@@ -201,6 +202,15 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
     setNote('')
     setStep(next)
   }
+  const leavable = stage === 'network' || stage === 'login' || stage === 'approve'
+  // Android's back does what the last button of each step does.
+  useBack(() => {
+    if (step === 'start' || (step === 'working' && !ask && !leavable)) return false
+    if (ask) ask.answer(false)
+    else if (step === 'working') leave()
+    else go('start')
+    return true
+  })
 
   return (
     <div className={`wl wl-pair${step === 'paste' ? ' typing' : ''}`}>
@@ -298,7 +308,7 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
                     {t('bienvenida.iniciarSesion')}
                   </button>
                 ) : null}
-                {stage === 'network' || stage === 'login' || stage === 'approve' ? (
+                {leavable ? (
                   <button type="button" className="btn quiet" onClick={leave}>
                     {t('bienvenida.cancelar')}
                   </button>

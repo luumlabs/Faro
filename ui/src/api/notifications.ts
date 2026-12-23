@@ -9,7 +9,7 @@ import * as phone from './notices/iphone.ts'
 import { approvalLine, approvalWords, askChoice, catchUp as catchUpPlan, destinationOf, inbox, keptInBitacora, lockWords, macContext, noticeLine, offers, readDelivered, readNotice, readNotices, onItsBar, readTap, saysApproval, saysNotice, tapOf, toldLine, toldOrder, toldShown, type Destination, type Known, type Line, type Moment, type Notice, type NoticeAsk, type Permission, type Screen, type Tap, type Target, type ToldLine } from './notices/rules.ts'
 import { FaroTailscale, phoneProof, platform, resetTailnetPort } from './platform.ts'
 import { onPresenceReady } from './presence.ts'
-import { api, bump, getState, hasClient, onStateChange, requestBook, requestConversation, useStore, whenSynced, type Approval } from './store.ts'
+import { api, bump, forgetRequests, getState, hasClient, onStateChange, requestBook, requestConversation, useStore, whenSynced, type Approval } from './store.ts'
 import { watchMacUpdates } from './updates.ts'
 
 export type { Line, Target } from './notices/rules.ts'
@@ -512,8 +512,10 @@ export function handleNoticeEvent(e: any) {
 type Opener = (place: Place) => void
 let opener: Opener | undefined
 
-/** To the chat as she left it (no conversation is asked for): where she writes to Faro. */
+/** To the chat as she left it, by her own choice: where an earlier tap asked to go is not followed any more. */
 export function openChat() {
+  forgetTap()
+  forgetRequests()
   opener?.('faro')
 }
 

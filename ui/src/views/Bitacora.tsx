@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { useNow } from '../chat/hooks.ts'
 import { HeldControlBar } from '../chat/Handoff.tsx'
 import { pendingNow } from '../api/asks.ts'
+import { useBack } from '../api/back.ts'
 import { cutOff, useLink } from '../api/link.ts'
-import { openTarget, useTold } from '../api/notifications.ts'
+import { openChat, openTarget, useTold } from '../api/notifications.ts'
 import { takeBook, useStore, type ActiveHandoff, type TaskProgress } from '../api/store.ts'
 import { healthHeading, useComing, useToday, type AgendaItem, type DoneItem, type Today } from '../api/today.ts'
 import { plainStep } from '../components/chat/steps.ts'
@@ -12,6 +13,7 @@ import { scheduleWords } from '../ajustes/concedido.ts'
 import { dayDate, dayLines, isTomorrow } from '../components/coming.ts'
 import { CoastFilm } from '../art/CoastFilm.tsx'
 import { InkStamp } from '../art/InkStamp.tsx'
+import { ViewActiveContext } from '../art/sky-motion.ts'
 import { keyedApproval } from '../components/approval-model.ts'
 import { clock, dayMonth, weekday } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
@@ -374,6 +376,12 @@ export function Bitacora() {
       button?.focus({ preventScroll: true })
     })
   }
+  // From a section to the page's index, and from there to the chat.
+  useBack(() => {
+    if (panel) back()
+    else openChat()
+    return true
+  }, useContext(ViewActiveContext))
   const detailFocus = panel ? focusBookPanel : undefined
   const changeAgenda = () => { setDayPage(0); setAgendaExpanded(!agendaExpanded) }
   const agendaToggle = agenda.length > preview.shown.length && (

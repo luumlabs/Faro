@@ -663,7 +663,9 @@ test('Bitácora editorial view protects incognito progress, filters stale runs, 
         slots[i] ??= { v: init }
         return [slots[i].v, (val: unknown) => { slots[i].v = typeof val === 'function' ? (val as any)(slots[i].v) : val }]
       },
+      useContext: () => true,
     },
+    '../api/back.ts': { useBack: () => {} },
     '../chat/hooks.ts': { useNow: () => Date.parse('2026-11-22T12:00:00.000Z') },
     '../chat/Handoff.tsx': { HeldControlBar: HeldControlBarStub },
     '../api/asks.ts': { pendingNow: () => true },

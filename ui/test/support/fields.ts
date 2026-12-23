@@ -18,11 +18,12 @@ const FIELDS = 'input, textarea, select'
 export function withFields(page: { document: FakeDocument; window: FakeWindow }): void {
   Object.assign(page.document, { oninput: null })
   Object.assign(page.window, { getSelection: () => ({ anchorNode: null, anchorOffset: 0, focusNode: null, focusOffset: 0 }) })
-  // `name` and `type` are properties of a field that show as attributes (react-dom sets the property).
+  // `name` and `type` are properties of a field that show as attributes (react-dom sets the property). An input that
+  // says no type is of text.
   const reflect = (name: string) => ({
     configurable: true,
     get(this: FakeElement) {
-      return this.getAttribute(name) ?? ''
+      return this.getAttribute(name) ?? (name === 'type' && this.tagName === 'INPUT' ? 'text' : '')
     },
     set(this: FakeElement, value: unknown) {
       this.setAttribute(name, value)
