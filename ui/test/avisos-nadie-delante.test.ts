@@ -9,14 +9,17 @@ import { Base, loadApp, net, until, wait } from './support/fake-base.ts'
 
 class Notices extends Base {
   seen: string[] = []
+  /** How many times the phone asked what to keep scheduled. */
+  synced = 0
   override async http(method: string, url: URL, body: any) {
     if (method === 'POST' && url.pathname === '/api/notifications/seen') this.seen.push(...body.ids)
+    if (method === 'GET' && url.pathname === '/api/push/sync') return this.synced++, { status: 200, json: { upcoming: [], clear: [] } }
     if (method === 'GET' && url.pathname === '/api/notifications/summary') return { status: 200, json: { unseen: [], approvals: [], badge: 0 } }
     return super.http(method, url, body)
   }
   /** A notice of a conversation is a line over the page; one of none is kept in the Bitácora, the page in front here. */
-  rings(id: string, conversationId: string | null) {
-    this.emit({ type: 'notification', notification: { id, title: 'Tómate la pastilla', body: 'Con agua.', agentId: conversationId && 'agt_faro', conversationId, read: false, seen: false, kind: 'notice', alert: true } })
+  rings(id: string, conversationId: string | null, standIn?: string) {
+    this.emit({ type: 'notification', notification: { id, title: 'Tómate la pastilla', body: 'Con agua.', agentId: conversationId && 'agt_faro', conversationId, read: false, seen: false, kind: 'notice', alert: true, standIn } })
   }
 }
 
@@ -52,4 +55,16 @@ test('on a phone in front it is seen as it shows', async (t) => {
   base.rings('ntf_one', 'cnv_one')
   await until(() => base.seen.length > 0, 1000, 'seen')
   assert.deepEqual(base.seen, ['ntf_one'])
+})
+
+test('the real notice of a reminder on a phone in front leaves its stand-in nothing to ring for', async (t) => {
+  ;(globalThis as any).__notices = 'granted'
+  t.after(() => delete (globalThis as any).__notices)
+  const base = await inFront(t, true)
+  await until(() => base.synced === 1, 3000, 'the schedule it starts with')
+  base.rings('ntf_other', null)
+  await wait(1700)
+  assert.equal(base.synced, 1)
+  base.rings('ntf_pill', null, 'calendar:pill:2027-03-05:1')
+  await until(() => base.synced === 2, 3000, 'the schedule without it')
 })

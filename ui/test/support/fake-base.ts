@@ -351,7 +351,7 @@ export async function loadApp(opts: { mobile: boolean; linux?: boolean }): Promi
               contents: `
                 export const StatusBar = { setStyle: async () => {} }; export const Style = {};
                 export const Keyboard = { addListener: async () => ({ remove: async () => {} }) };
-                export const LocalNotifications = { checkPermissions: async () => ({ display: 'denied' }), addListener: async () => ({ remove: async () => {} }), getPending: async () => ({ notifications: [] }), removeAllDeliveredNotifications: async () => {} };
+                export const LocalNotifications = { checkPermissions: async () => ({ display: globalThis.__notices ?? 'denied' }), addListener: async () => ({ remove: async () => {} }), getPending: async () => ({ notifications: [] }), removeAllDeliveredNotifications: async () => {} };
                 export const Haptics = { impact: async () => {}, notification: async () => {}, selectionStart: async () => {}, selectionChanged: async () => {}, selectionEnd: async () => {} };
                 export const ImpactStyle = {}; export const NotificationType = {}; export const Browser = { open: async () => {} };`,
             }

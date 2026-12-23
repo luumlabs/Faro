@@ -500,6 +500,8 @@ export function handleNoticeEvent(e: any) {
     case 'notification': {
       const n = readNotice(e.notification)
       if (n) onNotice(n)
+      // The phone keeps a stand-in of this one for a minute later, and there is nothing left for it to say.
+      if (e.notification?.standIn) syncScheduleSoon()
       return
     }
     case 'notification.read':
