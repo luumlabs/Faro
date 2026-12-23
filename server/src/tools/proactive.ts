@@ -7,7 +7,7 @@ import { isHers } from '../services/basics.ts'
 import { assertSafeAsk, createAsk, NIGHT_REASONS, resolveAsk, weightOf, type Origin } from '../services/attention.ts'
 import { ownActivity } from '../services/own-activity.ts'
 import { checkRoutine, recordProposal, ROUTINE_CHOICES } from '../services/automations.ts'
-import { cancelCheck, deliverCheckAlert, everyWords, isBackgroundConversation, isHerLook, ownAgenda, planCheck } from '../services/vigia.ts'
+import { cancelCheck, deliverCheckAlert, everyWords, isBackgroundConversation, isHerLook, ownAgenda, planCheck, wakesBy } from '../services/vigia.ts'
 import { ownPace, repeatCost } from '../services/own-pace.ts'
 import { lastPresence, validTime } from '../services/rhythm.ts'
 import { id, sha256 } from '../util.ts'
@@ -354,7 +354,7 @@ export const planCheckTool = defineTool<{
     const at = new Date(check.dueAt).toLocaleString(language().locale, { weekday: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })
     const follows = check.source?.kind === 'margin'
       ? ` La hora se ajusta al último hueco de ${check.source.minutes} min antes de ${check.source.id} en la agenda local. No reservaste nada.`
-      : check.source ? ` Sigue ${check.source.kind}/${check.source.id}: me despierta si cambia; la hora (${at}) queda como recuperación.` : ''
+      : check.source ? ` Sigue ${check.source.kind}/${check.source.id}: ${{ now: `me despierta si cambia; la hora (${at}) queda como recuperación`, mail: 'cuando entre correo nuevo la tendré delante; si no llega, miro a su hora', none: 'Faro no sabe cuándo cambia, así que no miro antes de su hora' }[wakesBy(ctx.app, check) ?? 'none']}.` : ''
     const again = check.repeat ? `, y después ${everyWords(check.repeat.everyMinutes)}` : ''
     // How a person would say it: the hour is hers to ask for (it stays in the agent's notes at every turn).
     const said = check.private ? ' No hace falta que se lo digas.' : ' Díselo como lo diría una persona («mañana te vuelvo a avisar»); la hora, solo si te la pregunta.'

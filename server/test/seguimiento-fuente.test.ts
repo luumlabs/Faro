@@ -252,3 +252,25 @@ test('P0.1 · the doctor counts attempts when a source check starts, so a repeat
   assert.equal(checkOf(app, check.id).attempts, 1)
   assert.ok(checkOf(app, check.id).lastAttemptAt)
 })
+
+test('a change long before its hour is one more look: the one planned is still done at its hour, and an appointment cancelled ends it', async t => {
+  const { app, agent } = setup(t)
+  const { calendar, event, revision } = appointment(app)
+  t.after(V.watchCheckSources(app))
+  const plan = () => V.planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 5 * 1440, reason: 'Para decirle cuándo salir', what: 'El tráfico hasta el dentista', source: { tipo: 'calendar', id: event.id }, revision }).check
+  const check = plan()
+  const done = () => V.listChecks(app, { all: true }).filter((c) => c.status === 'done')
+  const edited = calendar.update({ ...event, notes: 'Llevar la tarjeta y el informe' })
+  await until(() => done().length === 1)
+  assert.match(script.said.at(-1)!, new RegExp(`Miras antes de tiempo porque cambió lo que sigue\\. La revisión del .+ \\(${check.id}\\) sigue apuntada`))
+  assert.deepEqual([checkOf(app, check.id).status, checkOf(app, check.id).dueAt], ['pending', check.dueAt])
+  assert.equal(V.runChecksForSource(app, 'calendar', event.id, checkOf(app, check.id).source!.revision), 0, 'the same change is not looked at twice')
+  assert.equal(V.runDueChecks(app, new Date(Date.parse(check.dueAt) + 60_000)), 1)
+  await until(() => checkOf(app, check.id).status === 'done')
+  assert.doesNotMatch(script.said.at(-1)!, /Miras antes de tiempo/)
+  // Cancelled, there is nothing left to look at on the day.
+  const next = plan()
+  calendar.remove(edited)
+  await until(() => checkOf(app, next.id).status === 'done')
+  assert.equal(V.listChecks(app).length, 0)
+})

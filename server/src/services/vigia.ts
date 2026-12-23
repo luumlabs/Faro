@@ -101,6 +101,8 @@ export interface CheckSource {
   fingerprint?: string
   /** She asked for it in her own words (tools/proactive.ts): what it finds is hers, like a reminder. */
   asked?: true
+  /** The appointment moved since it was last looked at: from which hour to which (calendar-watch.ts followMoved). */
+  moved?: { from: string; to: string }
 }
 
 /** A look that repeats: every how many minutes, counted from its first hour (a daily one keeps its hour). */
@@ -241,6 +243,8 @@ export function parseCheckSource(raw: unknown): CheckSource | null {
       if (condition && typeof v.fingerprint === 'string') { source.condition = condition; source.fingerprint = v.fingerprint }
       if (v.asked === true) source.asked = true
     }
+    const moved = v.moved as Partial<NonNullable<CheckSource['moved']>> | undefined
+    if (typeof moved?.from === 'string' && typeof moved.to === 'string') source.moved = { from: moved.from, to: moved.to }
     return source
   } catch {
     return null
@@ -1153,7 +1157,10 @@ function knownToday(app: Pick<App, 'db'>, agentId: string, at: Date, quotes: Quo
 export function vigiaPrompt(app: Pick<App, 'db' | 'agents' | 'tasks'> & Partial<Pick<App, 'providers' | 'mcp'>>, agentId: string, at = new Date(), folded: CheckRow[] = [], quotes: Quote[] = [], mail: NewMail | null = null): string {
   const last = app.db.setting<string | null>('vigia.lastRunAt', null)
   const asks = listAsks(app.db, 'open').filter((a) => a.agentId === agentId).slice(0, 5)
-  const checks = listChecks(app, { agentId }).filter((c) => c.status === 'pending' && !c.source?.changesOnly).slice(0, 5)
+  const pending = listChecks(app, { agentId }).filter((c) => c.status === 'pending' && !c.source?.changesOnly)
+  // New mail puts before it the looks that follow her mail, whatever their hour.
+  const byMail = mail?.rows.length ? pending.filter((c) => c.source?.kind === 'mail').slice(0, 10) : []
+  const checks = pending.filter((c) => !byMail.includes(c)).slice(0, 5)
   const held = pendingDigest(app.db, at).notices
   const lines = [
     `[Vigía · pasada de fondo] ${localNow()}. Tu persona está despierta.`,
@@ -1167,13 +1174,14 @@ export function vigiaPrompt(app: Pick<App, 'db' | 'agents' | 'tasks'> & Partial<
     `Mira también su agenda de hoy y mañana, y lo pendiente. ${CHEAP_FIRST}`,
   ]
   for (const c of folded) quotes.push({ text: `${c.what}\n${c.reason}`, check: c.id })
-  for (const c of checks) quotes.push({ text: c.what, check: c.id })
+  for (const c of [...byMail, ...checks]) quotes.push({ text: c.what, check: c.id })
   for (const a of asks) quotes.push({ text: a.question, ask: a.id })
   for (const n of held.slice(0, 6)) quotes.push({ text: n.title, notice: n.id })
   if (folded.length)
     lines.push(
       `En esta misma pasada, mira también lo que te apuntaste para ahora:\n${folded.map((c) => `- ${c.what} (motivo: ${c.reason}${((rep) => (rep ? `; se repite ${everyWords(rep.every)}: la siguiente queda apuntada sola` : ''))(parseRepeat(c.repeat))})`).join('\n')}`,
     )
+  if (byMail.length) lines.push(`Estas revisiones siguen su correo: mira si lo nuevo las resuelve. La que quede resuelta, quítala con plan_check cancelar; las demás esperan a su hora:\n${byMail.map((c) => `- (${c.id}) ${c.what} (motivo: ${c.reason})`).join('\n')}`)
   if (asks.length) lines.push(`Preguntas suyas aún abiertas (no las repitas; una novedad sobre su asunto, con el mismo asunto, Faro la añade a su tarjeta):\n${asks.map((a) => `- «${a.question}»`).join('\n')}`)
   lines.push(...knownToday(app, agentId, at, quotes))
   const improductive = checks.filter((c) => c.improductive)
@@ -1188,6 +1196,9 @@ export function vigiaPrompt(app: Pick<App, 'db' | 'agents' | 'tasks'> & Partial<
   return lines.join('\n\n')
 }
 
+/** The start of an appointment: a whole day has no hour. */
+const whenOf = (start: string) => (start.length > 10 ? `el ${when(start)}` : `el día ${start}`)
+
 /** A check's hidden input. `quotes`: what it quotes of what agents wrote is added there (quotedWords). */
 function checkPrompt(app: Pick<App, 'db'>, r: CheckRow, at: Date, quotes: Quote[] = [], previous?: CheckSource | null, margin?: string): string {
   quotes.push({ text: [r.what, r.reason, r.done_when ?? ''].filter(Boolean).join('\n'), check: r.id })
@@ -1196,6 +1207,8 @@ function checkPrompt(app: Pick<App, 'db'>, r: CheckRow, at: Date, quotes: Quote[
   for (const a of asks) quotes.push({ text: a.question, ask: a.id })
   const source = parseCheckSource(r.source)
   const again = parseRepeat(r.repeat)
+  // One started by its source long before its hour (runChecksForSource): the one planned still waits.
+  const planned = app.db.all<CheckRow>("SELECT * FROM checks WHERE agent_id = ? AND id <> ? AND status = 'pending' AND source IS NOT NULL", r.agent_id, r.id).find((p) => sameLook(p, r))
   const condition = source?.condition
   const series = previous?.changesOnly ? app.db.get<{ value: string }>('SELECT value FROM faro_calendar_meta WHERE key = ?', `watch:${previous.id}`) : undefined
   const occurrences = series ? calendarWatchOccurrences(series.value, condition ?? 'latest', Number(previous?.revision)) : []
@@ -1225,10 +1238,10 @@ function checkPrompt(app: Pick<App, 'db'>, r: CheckRow, at: Date, quotes: Quote[
     `Qué mirar: ${r.what}`,
     ...(source?.changesOnly && sourceGone(app.db, source) ? ['La cita que seguías se ha cancelado.'] : condition ? [`La base ha comprobado un cambio en ${watchChange} desde la referencia. Lee la cita actual antes de avisar.`] : []),
     ...occurrences.map(o => `La aparición del ${new Date(o.occurrence).toISOString()} tiene id ${o.id}${o.deleted ? ' y se ha cancelado' : ''}.`),
-    ...(margin ? [`Margen verificado en la agenda local, excluido el descanso: ${margin}. Solo si sigue pendiente, avisa una vez de la última hora de inicio o del déficit de tiempo seguido. No asumas que sigue sin hacer, no reserves nada ni repitas el aviso.`] : source ? [`Sigue esta fuente: ${source.kind}/${source.id}${source.revision !== undefined ? ` (revisión ${source.revision})` : ''}. Faro te despierta cuando cambia; si el cambio se perdió con Faro cerrado, esto es la recuperación.`] : []),
+    ...(margin ? [`Margen verificado en la agenda local, excluido el descanso: ${margin}. Solo si sigue pendiente, avisa una vez de la última hora de inicio o del déficit de tiempo seguido. No asumas que sigue sin hacer, no reserves nada ni repitas el aviso.`] : source ? [`Sigue esta fuente: ${source.kind}/${source.id}${source.revision !== undefined ? ` (revisión ${source.revision})` : ''}.${source.kind === 'calendar' ? ' Faro te despierta cuando cambia; si el cambio se perdió con Faro cerrado, esto es la recuperación.' : ''}${source.moved ? ` La cita se movió: era ${whenOf(source.moved.from)} y ahora es ${whenOf(source.moved.to)}.` : ''}`] : []),
     ...(r.private ? [] : ['Le dijiste que lo mirarías.']),
     ...(r.done_when ? [`Terminado cuando: ${r.done_when}. Si ya se cumple, no hay nada que avisar: ${again ? `quítala (plan_check cancelar: ${r.id}) y no volverá` : 'cierra esta revisión y no te apuntes otra'}.`] : []),
-    `Míralo ahora. ${CHEAP_FIRST} Si cambió algo que tu persona pueda revisar, usar, decidir o desbloquear, díselo con notify_user (con su nivel) o pregúntale con ask_person. ${again ? `Se repite ${everyWords(again.every)}: la siguiente queda apuntada sola. Si ya no hace falta, quítala (plan_check cancelar: ${r.id}).` : source?.changesOnly && !r.private ? 'La vigilancia sigue activa hasta que le llegue un aviso o pregunta o se cancele la cita.' : 'Si hace falta volver a mirar, apúntate la siguiente con plan_check y su motivo.'}`,
+    `Míralo ahora. ${CHEAP_FIRST} Si cambió algo que tu persona pueda revisar, usar, decidir o desbloquear, díselo con notify_user (con su nivel) o pregúntale con ask_person. ${again ? `Se repite ${everyWords(again.every)}: la siguiente queda apuntada sola. Si ya no hace falta, quítala (plan_check cancelar: ${r.id}).` : source?.changesOnly && !r.private ? 'La vigilancia sigue activa hasta que le llegue un aviso o pregunta o se cancele la cita.' : planned ? `Miras antes de tiempo porque cambió lo que sigue. La revisión del ${when(planned.due_at)} (${planned.id}) sigue apuntada: con plan_check la mueves o la quitas si ya no hace falta.` : 'Si hace falta volver a mirar, apúntate la siguiente con plan_check y su motivo.'}`,
     ...(asks.length ? [`Preguntas suyas aún abiertas (no las repitas):\n${asks.map((a) => `- «${a.question}»`).join('\n')}`] : []),
     ...knownToday(app, r.agent_id, at, quotes),
     FINAL_RULE,
@@ -1505,7 +1518,10 @@ function finishCheck(app: Pick<App, 'db'>, r: Pick<CheckRow, 'id'>, res: Pick<Ba
     cost === undefined ? 0 : 1,
     r.id,
   )
-  if (status === 'done') carryChain(app, r.id)
+  if (status === 'done') {
+    app.db.run("UPDATE checks SET source = json_remove(source, '$.moved') WHERE id = ? AND json_valid(source)", r.id)
+    carryChain(app, r.id)
+  }
   // Paused before its turn: due again now, not at the time it was planned for.
   else dueAgain(app, r.id, new Date())
 }
@@ -1589,6 +1605,28 @@ function changedAppointmentSource(db: Db, row: CheckRow, source: CheckSource, re
   return next
 }
 
+/**
+ * How Faro hears that what a look follows changed: the look starts by itself (`now`), it is before the pass that new
+ * mail starts (`mail`), or it does not (null) and the look waits for its hour.
+ */
+export function wakesBy(app: App, check: Pick<Check, 'agentId' | 'source'>): 'now' | 'mail' | null {
+  if (check.source?.kind === 'calendar') return 'now'
+  const looks = vigiaConfig(app.db).enabled && proactivityMode(app.db) === 'auto' && readsMail(app)
+  return check.source?.kind === 'mail' && looks && check.agentId === app.agents.main()?.id ? 'mail' : null
+}
+
+/** Further than this from its hour, a look its source starts does not take the place of the one planned. */
+const EARLY_MS = 60 * 60_000
+
+/** One more look at the same thing, due now. */
+function moreOf(db: Db, r: CheckRow, at: Date): CheckRow {
+  const ts = at.toISOString()
+  const more = { id: id('chk'), agent_id: r.agent_id, conversation_id: r.conversation_id, due_at: ts, reason: r.reason, what: r.what, private: r.private, tainted: r.tainted, bank: Number(r.bank ?? 0) || 0, strict: r.strict, status: 'pending', created_at: r.created_at, source: r.source, done_when: r.done_when }
+  db.insert('checks', more)
+  db.run("UPDATE checks SET source = json_remove(source, '$.moved') WHERE id = ?", r.id)
+  return db.get<CheckRow>('SELECT * FROM checks WHERE id = ?', more.id)!
+}
+
 export function runChecksForSource(app: App, kind: CheckSourceKind, id: string, revision: unknown, at = new Date()): number {
   const observed = upsertNumber(revision)
   if (observed === undefined) return 0
@@ -1613,8 +1651,11 @@ export function runChecksForSource(app: App, kind: CheckSourceKind, id: string, 
     // Same revision already seen (the same calendar sync arriving five times): nothing changed for this check.
     if (source.revision !== undefined && sameRevision(source.revision, observed)) continue
     const next = JSON.stringify({ ...source, revision: observed })
+    // Its hour is far off, and what it was planned for then is not this change: one more look now, and that one waits.
+    const early = !r.repeat && Date.parse(r.due_at) - at.getTime() > EARLY_MS && !sourceGone(app.db, source)
+    if (early && app.db.all<CheckRow>("SELECT * FROM checks WHERE agent_id = ? AND id <> ? AND status IN ('pending', 'running')", r.agent_id, r.id).some((o) => sameLook(o, r))) continue
     if (app.db.run("UPDATE checks SET source = ? WHERE id = ? AND status = 'pending'", next, r.id).changes === 0) continue
-    if (startCheck(app, { ...r, source: next }, at)) started++
+    if (startCheck(app, early ? moreOf(app.db, { ...r, source: next }, at) : { ...r, source: next }, at)) started++
   }
   if (started) bus.publish({ type: 'check.updated' })
   return started
@@ -1778,30 +1819,17 @@ export async function maybeVigia(app: App, at = new Date()): Promise<{ run: Prom
         try {
           // Cut by its step ceiling, the pass may never have reached them (what it told her may be about something
           // else): they are tried again, like after a failed pass.
-          const status = res.status === 'failed' || res.status === 'incomplete' || res.cut ? 'failed' : res.status === 'skipped' ? 'pending' : 'done'
-          // The pass spoke to her (or asked): a folded check inherits that as productive; the counts are per pass.
-          const told = (res.notified ?? 0) > 0 ? 1 : 0
-          const asked = (res.asked ?? 0) > 0 ? 1 : 0
+          const failed = res.status === 'failed' || res.status === 'incomplete' || res.cut
           for (const c of fold) {
-            // A failed pass gives its checks another try, like a check that ran alone (finishCheck).
-            if (status === 'failed') failedCheck(app, c.id, res.text.slice(0, 260), 'en la pasada del vigía: ')
-            // Something did not answer, and the pass does not say which of its looks that was: one she was promised is
-            // done by itself.
-            else if (status === 'done' && res.missed && !c.private) finishCheck(app, c, { status: 'skipped', text: `en la pasada del vigía: ${res.missed}` })
+            if (failed) failedCheck(app, c.id, res.text.slice(0, 260), 'en la pasada del vigía: ')
             else {
-              app.db.run(
-                'UPDATE checks SET status = ?, result = ?, ran_at = ?, looks = looks + ?, notified = notified + ?, asked = asked + ? WHERE id = ?',
-                status,
-                `en la pasada del vigía: ${res.text.slice(0, 260)}`,
-                status === 'pending' ? null : now(),
-                status === 'done' ? 1 : 0,
-                told,
-                asked,
-                c.id,
-              )
+              // Something did not answer, and the pass does not say which of its looks that was: one she was promised
+              // is done by itself.
+              const missed = c.private ? undefined : res.missed
+              // The pass spoke to her (or asked): a folded check inherits that as productive; the counts are per pass.
+              finishCheck(app, c, { status: missed ? 'skipped' : res.status, text: `en la pasada del vigía: ${missed ?? res.text.slice(0, 260)}`, notified: Math.min(1, res.notified ?? 0), asked: Math.min(1, res.asked ?? 0) })
             }
           }
-          if (status === 'done') for (const c of fold) carryChain(app, c.id)
           bus.publish({ type: 'check.updated', agentId: main.id })
         } catch (e: any) {
           log.warn('vigía: its checks were not written down:', e?.message ?? e)

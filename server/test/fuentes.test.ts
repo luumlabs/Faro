@@ -13,7 +13,8 @@ import { join } from 'node:path'
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { agendaTick, looker } = await import('../src/services/agenda.ts')
-const { notePresence, planCheck, proactiveTick, vigiaPrompt } = await import('../src/services/vigia.ts')
+const { notePresence, planCheck, proactiveTick, vigiaPrompt, watchCheckSources } = await import('../src/services/vigia.ts')
+const { planCheckTool } = await import('../src/tools/proactive.ts')
 const { looksIn, noteLooks, unseenNote } = await import('../src/services/run-looks.ts')
 const { webTools } = await import('../src/tools/web.ts')
 const { looked, source, sources } = await import('../src/services/sources.ts')
@@ -514,6 +515,54 @@ test('her calendar that cannot be read is told once, by its cause, and once when
   await go(HOUR)
   assert.equal(source(app.db, 'calendar'), undefined, 'disconnected by her: not a trouble, nor news when it is over')
   assert.equal(notices().length, 3)
+})
+
+test('an appointment moved in her calendar takes the looks that follow it along, told both hours; deleted, it ends them', async (t) => {
+  const { app, agent, go, order } = withMail(t)
+  const calendar = internalCalendar(app)
+  const event = (id: string, day: number, hour: number) => {
+    const start = new Date(2027, 1, day, hour).toISOString()
+    return { id, key: `${id}@${start}`, occurrence: start, version: `${id}-${day}-${hour}`, calendarId: 'c', title: 'Reunión con la notaría', start, end: new Date(2027, 1, day, hour + 1).toISOString(), allDay: false, timeZone: 'America/New_York', location: '', notes: '', reminderMinutes: null, recurring: false, editable: false }
+  }
+  // One of every week, and another meeting.
+  const answer = { events: [event('semanal', 11, 10), event('semanal', 18, 10), event('otra', 11, 17)] }
+  ;(calendar as any).native = { snapshot: async () => ({ permission: 'granted', calendars: [{ id: 'c', title: 'Personal' }], events: answer.events, defaultCalendarId: 'c', timeZone: 'America/New_York', updatedAt: new Date().toISOString() }) }
+  app.db.setSetting('calendar.apple.enabled', true)
+  t.after(watchCheckSources(app))
+  const read = async () => { await calendar.importApple(new Date(2027, 1, 1).toISOString(), new Date(2027, 2, 1).toISOString(), true); await settle() }
+  await read()
+  const record = calendar.records().find((r) => r.source?.key === answer.events[0]!.key)!
+  const { check } = planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 60, everyMinutes: 1440, reason: 'Quiere llegar con todo', what: 'Preparar la reunión', source: { tipo: 'calendar', id: record.id }, revision: record.revision })
+  const next = () => app.db.get<{ source: string } | undefined>("SELECT source FROM checks WHERE status = 'pending' AND what = ?", check.what)
+  // The whole series an hour later.
+  answer.events = [event('semanal', 11, 11), event('semanal', 18, 11), event('otra', 11, 17)]
+  await read()
+  await go(5 * MINUTE)
+  assert.match(order(), /La cita se movió: era el jue 11, 10:00 y ahora es el jue 11, 11:00\./)
+  assert.equal(JSON.parse(next()!.source).id, calendar.records().find((r) => r.source?.key === answer.events[0]!.key)!.id)
+  await go(24 * HOUR, 20 * MINUTE)
+  assert.doesNotMatch(order(), /se movió/, 'said once')
+  answer.events = [event('semanal', 18, 11), event('otra', 11, 17)]
+  await read()
+  await go(5 * MINUTE)
+  assert.equal(next(), undefined)
+})
+
+test('a look that follows her mail is before the pass new mail starts; of what Faro cannot hear it says so', async (t) => {
+  const { app, agent, go, mail, order } = withMail(t)
+  const chat = app.conversations.create(agent.id)
+  const plan = async (what: string, tipo: string) => (await planCheckTool.run({ que_mirar: what, motivo: 'Lo espera', en_minutos: 5 * 1440, privado: false, fuente: { tipo, id: 'bandeja' } } as any, { app, agent, conversationId: chat.id, depth: 0, signal: new AbortController().signal } as any)).content
+  assert.match(await plan('Si contestó Irene', 'mail'), /Sigue mail\/bandeja: cuando entre correo nuevo la tendré delante; si no llega, miro a su hora\./)
+  assert.match(await plan('Si cambió el tablero de la mudanza', 'connector'), /Sigue connector\/bandeja: Faro no sabe cuándo cambia, así que no miro antes de su hora\./)
+  const id = app.db.get<{ id: string }>("SELECT id FROM checks WHERE what = 'Si contestó Irene'")!.id
+  await go(5 * MINUTE)
+  mail('Re: la mudanza', 'Irene <irene@ejemplo.es>')
+  model.answer = () => ({ calls: [{ name: 'plan_check', args: { cancelar: id } }] })
+  await go(30 * MINUTE)
+  assert.match(order(), new RegExp(`siguen su correo: mira si lo nuevo las resuelve[^]*- \\(${id}\\) Si contestó Irene`))
+  assert.equal(app.db.get('SELECT 1 FROM checks WHERE id = ?', id), undefined, 'resolved, the pass takes it away')
+  app.db.setSetting('vigia.enabled', false)
+  assert.match(await plan('Si contestó Marcos', 'mail'), /Faro no sabe cuándo cambia/)
 })
 
 test('a code in a subject keeps its protection when Faro reads the inbox by itself', async (t) => {

@@ -1,4 +1,4 @@
-import { recordOccurrenceChange } from './calendar-watch.ts'
+import { followMoved, recordOccurrenceChange } from './calendar-watch.ts'
 import { forgetSource, looked, type Look } from './sources.ts'
 import { randomUUID } from 'node:crypto'
 import type { App } from '../app.ts'
@@ -225,6 +225,8 @@ export class InternalCalendar {
         }
         if (source.truncated) this.coverage = this.coverage.filter(r => r.to <= low || r.from >= high)
         const seen = new Set<string>()
+        // The records this read adds, by the event of Apple's they are of: where one that moved went.
+        const born = new Map<string, CalendarRecord[]>()
         let changed = false
         this.app.db.tx(() => {
           for (const e of source.events) {
@@ -237,8 +239,9 @@ export class InternalCalendar {
             // The same Apple version read differently is read again: an all-day copy the helper once gave with its
             // last day as the end (one-day events lost, trips a day short) is put right on the next read.
             if (!old?.deleted && old?.source?.version === e.version && old.draft.start === draft.start && old.draft.end === draft.end && old.draft.allDay === draft.allDay) continue
-            this.save({ id, draft, version: '', revision: 0, deleted: false, exclusions: [], modified: false,
+            const saved = this.save({ id, draft, version: '', revision: 0, deleted: false, exclusions: [], modified: false,
               source: { kind: 'apple', calendar: source.calendars.find((c) => c.id === e.calendarId)?.title ?? 'Apple', key: sourceKey, version: e.version } })
+            if (!old || old.deleted) born.set(e.id, [...(born.get(e.id) ?? []), saved])
             changed = true
           }
           // Only a complete successful read proves an imported occurrence disappeared. User edits stay local.
@@ -247,6 +250,9 @@ export class InternalCalendar {
           if (!source.truncated) for (const old of this.recordsIn(Date.parse(from) - 2 * 86400000, Date.parse(to) + 2 * 86400000)) if (old.source && !old.modified && !old.deleted && !seen.has(old.id)) {
             const bounds = calendarDraftBounds(old.draft)
             if (bounds.start >= Date.parse(from) && bounds.end <= Date.parse(to)) {
+              const away = (r: CalendarRecord) => Math.abs(calendarDraftBounds(r.draft).start - bounds.start)
+              const moved = born.get(old.source.key.slice(0, old.source.key.lastIndexOf('@')))?.sort((a, b) => away(a) - away(b))[0]
+              if (moved) followMoved(this.app.db, old, moved)
               this.save({ ...old, deleted: true, draft: { ...old.draft, title: '', location: '', notes: '' } })
               changed = true
             }
