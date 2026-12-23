@@ -203,10 +203,6 @@ a {
     background: var(--paper-sunk);
     box-shadow: inset 0 0 0 1px var(--line-strong);
   }
-  :root .aj-layer,
-  :root .sheet-layer,
-  :root .sheet-veil {
-  }
 }
 
 /*
@@ -228,9 +224,7 @@ a {
   :root .round-gap {
     width: 44px;
   }
-  :root .who,
-  :root .coming-toggle,
-  :root .told-dismiss {
+  :root .who {
     min-height: 44px;
   }
   :root .sheet-close {

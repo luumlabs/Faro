@@ -395,7 +395,7 @@
   transform: translateX(-50%);
   display: grid;
   gap: 8px;
-  width: min(92vw, 30rem);
+  width: min(100% - 2 * var(--gutter), 30rem);
   pointer-events: none;
 }
 .notices > * {
