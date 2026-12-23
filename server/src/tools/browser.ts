@@ -227,6 +227,8 @@ export interface Snapshot {
   title: string
   text?: string
   elements?: string
+  /** Which record each of these controls is in, by reference, where others read the same (twelve «Borrar» in a table): never the control's own words. */
+  records?: Record<string, string>
   diff?: string
   unchanged?: boolean
   /** With `diff`: only the elements were compared (there may be no change in them); the text is given again whole. */
@@ -672,6 +674,9 @@ function readable(raw: Snapshot, conversationId?: string): Snapshot {
   return { ...raw, text, elements: hide(raw.elements), diff: hide(raw.diff), title: hide(raw.title ?? ''), dialogs: raw.dialogs?.map((d) => ({ ...d, text: hide(String(d.text ?? '')) })) }
 }
 
+/** The elements of a reading, or what changed in them, with the record of each control that has one. */
+const withRecords = (lines = '', records: Snapshot['records'] = {}) => lines.replace(/^(?:[+~] )?\s*\[(\S+)\] .*$/gm, (line, ref) => (Object.hasOwn(records, ref) ? `${line} · ${records[ref]}` : line))
+
 /** The page as the model reads it: changes since the last read when there are few, else the whole outline. */
 export function snapshotText(raw: Snapshot, fullText = false, conversationId?: string): string {
   // Her mail as a web page: a code it shows is hers, and with no sender a page could be told by, nobody's to ask for.
@@ -687,7 +692,7 @@ export function snapshotText(raw: Snapshot, fullText = false, conversationId?: s
   const notes = r.scroll ? [position(r.scroll)] : []
   const told = (...parts: string[]) => `${page(r)}${pageNotes(r)}${notes.length ? `\n${notes.join(' ')}` : ''}\n\n${parts.join('\n\n')}`
   if (r.unchanged) return told('Sin cambios desde la última lectura.')
-  const changes = r.diff ? `## Cambios (+ nuevo, ~ cambió, - ya no está)\n${truncate(r.diff, 9000)}` : ''
+  const changes = r.diff ? `## Cambios (+ nuevo, ~ cambió, - ya no está)\n${truncate(withRecords(r.diff, r.records), 9000)}` : ''
   if (changes && !r.textWhole) return told(changes)
   if (r.loading) notes.push('La página aún no muestra nada (está cargando). Espera un momento y vuelve a leerla; si sigue vacía, haz browser_screenshot.')
   if (r.textWindow) notes.push('El texto es el de la zona visible; full_text: true da todo el de la página.')
@@ -695,7 +700,7 @@ export function snapshotText(raw: Snapshot, fullText = false, conversationId?: s
   if (r.textWhole) return told(text, changes || '## Elementos\nLos mismos que en la última lectura.')
   const om = r.omitted
   const more = om && (om.up || om.down) ? `\n… y ${[om.up ? `${om.up} más arriba` : '', om.down ? `${om.down} más abajo` : ''].filter(Boolean).join(' y ')} (fuera de la vista: desplázate con browser_scroll y vuelve a leer para verlos)` : ''
-  return told(text, `## Elementos\n${truncate(r.elements ?? '', 12_000)}${more}`)
+  return told(text, `## Elementos\n${truncate(withRecords(r.elements, r.records), 12_000)}${more}`)
 }
 
 /**

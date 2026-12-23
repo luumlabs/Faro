@@ -177,6 +177,8 @@ test('a long page: what is on screen first, then the nearest; page order kept; w
   assert.deepEqual(refs, [...refs].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))), 'page order')
   assert.ok(fit.up > 0 && fit.down > 0)
   assert.equal(fit.shown.length + fit.up + fit.down, 270)
+  // The record told beside a line takes its room too.
+  assert.equal(fitOutline(lines.map((l) => ({ ...l, of: 'Factura de enero' })), 3000).shown.length < fit.shown.length, true)
   // Nearest first: the line just below the view is in before one far below.
   assert.ok(refs.includes('e71') && !refs.includes('e270'))
   assert.ok(fit.shown.reduce((s, l) => s + l.line.length + 1, 0) <= 3000)

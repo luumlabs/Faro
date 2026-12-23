@@ -2364,6 +2364,11 @@ export class AgentBrowser {
     return s ? this.pages(s).flatMap((page) => page.cofre) : []
   }
 
+  /** Whether the words of the page could be a secret, or a part of one: a password manager, a page the Cofre wrote into. */
+  private mayTellSecret(s: Session): boolean {
+    return vaultHost(s.win.webContents.getURL()) || this.pages(s).some((page) => page.cofre.length > 0)
+  }
+
   /**
    * What an operation gives the agent, without the secrets the Cofre wrote into the page: wherever the page says one
    * (a field that lost its tag, a copy of it in the text, a title, what covers an element), whatever it calls it.
@@ -2574,7 +2579,8 @@ export class AgentBrowser {
   private async readOutline(s: Session, fullText: boolean, peek = false): Promise<{ main: OutlineResult; lines: OutlineLine[] }> {
     const wc = s.win.webContents
     const frames = this.frames(wc)
-    const main = await this.whileThere(wc, this.exec<OutlineResult>(wc.mainFrame, pageScript(outline, { prefix: '', fullText, base: s.refN, peek })))
+    const records = !this.mayTellSecret(s)
+    const main = await this.whileThere(wc, this.exec<OutlineResult>(wc.mainFrame, pageScript(outline, { prefix: '', fullText, base: s.refN, peek, records })))
     s.refN = Math.max(s.refN, Number(main.n) || 0)
     s.dialogs.push(...(main.dialogs ?? []))
     const lines: OutlineLine[] = [...(main.lines ?? [])]
@@ -2582,7 +2588,7 @@ export class AgentBrowser {
     const inner = frames.slice(1, AgentBrowser.MAX_FRAMES)
     // The same first number for all: each has its own prefix.
     const base = s.refN
-    const answers = await Promise.all(this.inFrames<OutlineResult>(s, inner, (n) => pageScript(outline, { prefix: `f${n + 1}:`, fullText: false, base, peek })))
+    const answers = await Promise.all(this.inFrames<OutlineResult>(s, inner, (n) => pageScript(outline, { prefix: `f${n + 1}:`, fullText: false, base, peek, records })))
     const said = new Set<string>()
     const texts: string[] = []
     for (const [n, r] of answers.entries()) {
@@ -3132,6 +3138,8 @@ export class AgentBrowser {
         const omitted = { up: fit.up + main.left.up, down: fit.down + main.left.down }
         const partial = !!(omitted.up || omitted.down)
         const out: any = { url: main.url, documentId, title: main.title, text: main.text, elements: fit.shown.map((l) => '  '.repeat(l.depth) + l.line).join('\n'), ...this.popupSaid(s) }
+        const records = fit.shown.filter((l) => l.of).map((l) => [l.ref, l.of])
+        if (records.length) out.records = Object.fromEntries(records)
         if (main.textWindow) out.textWindow = true
         if (partial) out.omitted = omitted
         if (main.scroll.height > main.scroll.view * 1.2) out.scroll = main.scroll
@@ -3374,7 +3382,7 @@ export class AgentBrowser {
         // Where a search could say what a secret is made of (a password manager, a page the Cofre wrote into), the
         // page is not moved to what it found, and a line that only has the text inside the Cofre's value is not a find.
         const kept = this.cofre(String(p.sessionKey))
-        const guarded = kept.length > 0 || vaultHost(wc.getURL())
+        const guarded = this.mayTellSecret(s)
         for (const [i, f] of frames.entries()) {
           let num = f === wc.mainFrame ? 0 : -1
           if (num < 0) for (const [k, v] of s.frameIds) if (k && v.processId === f.processId && v.frameToken === f.frameToken) num = k
@@ -3385,7 +3393,7 @@ export class AgentBrowser {
           asked.push({ f, num })
         }
         type Found = { lines: string[]; n: number; total: number }
-        const search = (num: number) => pageScript(findText, { text, prefix: num ? `f${num}:` : '', base: s.refN, max: 15 - lines.length, block: FIND_BLOCK })
+        const search = (num: number) => pageScript(findText, { text, prefix: num ? `f${num}:` : '', base: s.refN, max: 15 - lines.length, block: FIND_BLOCK, records: !guarded })
         const add = (r: Found | typeof AgentBrowser.SILENT | undefined, of = '') => {
           if (!r || r === AgentBrowser.SILENT) return
           s.refN = Math.max(s.refN, Number(r.n) || 0)

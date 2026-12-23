@@ -253,6 +253,16 @@ test('the Mac line goes in the turn context only when there is one', () => {
   assert.doesNotMatch(contextBlock({ ...base, macNote: '  ' }), /\n\n/)
 })
 
+test('controls that read the same are told with the record each is in, whose words are never taken for theirs', async () => {
+  const elements = '[e1] heading 1 "Hilo"\n[e2] button "Responder"\n  [f1:e3] button "Responder"\n[e4] link "Más" → /mas'
+  const records = { e2: 'Ana: me salió un captcha', 'f1:e3': 'Luis: a mí también' }
+  const whole = await run('browser_snapshot', { full: true }, fake({ snapshot: { url: PAGE, title: 'Hilo', text: 'Hilo', elements, records } }).ctx)
+  assert.match(whole.content, /\[e1\] heading 1 "Hilo"\n\[e2\] button "Responder" · Ana: me salió un captcha\n {2}\[f1:e3\] button "Responder" · Luis: a mí también\n\[e4\] link "Más" → \/mas$/)
+  assert.equal(whole.outcome, undefined, 'somebody writing about captchas is not a human verification')
+  const changed = await run('browser_snapshot', {}, fake({ snapshot: { url: PAGE, title: 'Hilo', text: 'Hilo', elements, records, diff: '+ [e2] button "Responder"\n- [e9] button "Responder"\n+ texto: «Ana: me salió un captcha»' } }).ctx)
+  assert.match(changed.content, /\+ \[e2\] button "Responder" · Ana: me salió un captcha\n- \[e9\] button "Responder"\n\+ texto/)
+})
+
 test('a dialog the page showed, or a window opened again, is said with the reading', async () => {
   const { ctx } = fake({ snapshot: { url: PAGE, title: 'Carrito', unchanged: true, dialogs: [{ kind: 'confirm', text: '¿Vaciar el carrito?' }, { kind: 'alert', text: 'Fecha inválida' }, { kind: 'prompt', text: '¿Tu nombre?' }] } })
   const r = await run('browser_click', { ref: 'e4', efecto: 'borrar', para_que: 'Vaciar el carrito' }, ctx)

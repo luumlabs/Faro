@@ -1761,6 +1761,27 @@ async function main() {
       expect(!(await wc.executeJavaScript(pageScript(clickProbe, { ref: fresh }))), 'una eliminación dejó el botón de otra fila como único candidato')
       expect(!(await wc.executeJavaScript(probe)), 'se eligió el botón de la única otra fila restante')
     })
+    await scenario('controles que se leen igual: se dice en qué registro está cada uno, una vez por registro y solo donde nada lo dice antes; no cuenta como cambio, ni se dice en un gestor de contraseñas', async () => {
+      await open(`${H}/repetidos`)
+      const read = await snap()
+      const lines = read.split('\n').filter((l) => /^\s*\[e\d+\] (checkbox|button|link)/.test(l)).map((l) => l.replace(/^\s*\[e\d+\] /, ''))
+      expect(
+        lines.slice(0, 6).join('\n') ===
+          ['checkbox ☐ · Factura de enero hace 3 min Descargar', 'link "Descargar" → /factura/8701', 'button "Borrar"', 'checkbox ☐ · Factura de febrero hace 3 min Descargar', 'link "Descargar" → /factura/8702', 'button "Borrar"'].join('\n'),
+        `las facturas no se distinguen:\n${lines.join('\n')}`,
+      )
+      // The name of each product is a line of its own, right before its button.
+      expect(lines.slice(6).join('\n') === ['link "Taza" → /p/1', 'button "Añadir"', 'link "Plato" → /p/2', 'button "Añadir"'].join('\n'), `se repite lo que ya decía la línea de antes:\n${lines.join('\n')}`)
+      const found = await tool('browser_find', { texto: 'borrar' })
+      expect(/button "Borrar" · Factura de enero.*\n.*button "Borrar" · Factura de febrero/.test(found), found)
+      // What a record says of itself changes by itself: its controls are the same.
+      await front().webContents.executeJavaScript('document.querySelectorAll("time").forEach((t) => (t.textContent = "hace 4 min"))')
+      const later = await snap({})
+      expect(/\+ texto: «Factura de enero hace 4 min/.test(later) && !/^~/m.test(later), `la hora de cada fila cuenta como un cambio de sus controles:\n${later}`)
+      await open(`https://pass.proton.me:${site.https}/repetidos`)
+      const vault = await snap()
+      expect(/button "Borrar"$/m.test(vault) && !/ · Factura/.test(vault), `en un gestor de contraseñas se dicen palabras sueltas de la página:\n${vault}`)
+    })
     await scenario('referencias de registros: una lista da el nodo de uno a otro, y se pulsa el que se leyó, esté donde esté, o ninguno', async () => {
       await open(`${H}/`)
       const wc = front().webContents

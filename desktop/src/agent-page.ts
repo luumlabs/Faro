@@ -451,13 +451,17 @@ export function pageLib() {
   const UNSAID = 'button,[role=button],select,textarea,script,style,noscript,template,[contenteditable]:not([contenteditable=false])'
   /** How much of what a record says is kept to know it again. */
   const RECORD_TEXT = 400
-  /** What `box` says, in page order and inside web components too, up to RECORD_TEXT characters. */
-  const saidIn = (box: Element): string => {
+  /** What `box` says, in page order and inside web components too, up to RECORD_TEXT characters; `shown`: only what is seen of it, and nothing the person wrote. */
+  const saidIn = (box: Element, shown = false): string => {
     let out = ''
+    const hidden = (el: Element) => {
+      const { display, visibility } = getComputedStyle(el)
+      return display === 'none' || visibility !== 'visible' || el.matches(HERS)
+    }
     const visit = (n: Node) => {
       const words = n.nodeType === 3 ? norm(n.nodeValue) : ''
       if (words) out += (out ? ' ' : '') + words
-      if (n.nodeType !== 1 || (n !== box && (n as Element).matches(UNSAID))) return
+      if (n.nodeType !== 1 || (n !== box && (n as Element).matches(UNSAID)) || (shown && hidden(n as Element))) return
       for (const x of drawnIn(n)) {
         if (out.length >= RECORD_TEXT) return
         visit(x)
@@ -543,6 +547,46 @@ export function pageLib() {
       }
     }
     return known
+  }
+  /**
+   * How the record of each of these starts, for the ones that read the same as others (the «Borrar» of every row): what
+   * tells which is which. Once a record, and not where the lines before it in its record tell it already.
+   */
+  const recordNames = (known: Pick<Known, 'el' | 'caption' | 'to'>[]): string[] => {
+    const alike = new Map<string, number[]>()
+    for (const [i, x] of known.entries()) {
+      if (x.el.matches(STRUCT)) continue
+      const reads = roleOf(x.el) + '\n' + (norm(x.caption) || iconHint(x.el))
+      const same = alike.get(reads)
+      if (same) same.push(i)
+      else alike.set(reads, [i])
+    }
+    const count = (all: string[]) => all.reduce((n, x) => n.set(x, (n.get(x) ?? 0) + 1), new Map<string, number>())
+    const cut = (t: string, most: number) => (t.length > most ? t.slice(0, most).replace(/\s+\S*$/, '') + '…' : t)
+    const records = new Map<number, { box: Element; name: string }>()
+    for (const same of alike.values()) {
+      // Links to one page are one thing, however many there are.
+      if (new Set(same.map((i) => known[i]!.to || i)).size < 2) continue
+      const boxes = recordsOf(same.map((i) => known[i]!.el))
+      if (new Set(boxes).size < same.length) continue
+      const before = same.map((i, k) => {
+        let said = ''
+        for (let j = i - 1; j >= 0 && i - j <= 12 && composedContains(boxes[k]!, known[j]!.el); j--) said += norm(known[j]!.caption) + '\n'
+        return said.trim()
+      })
+      const told = count(before)
+      const says = boxes.map((box, k) => (before[k] && told.get(before[k]!) === 1 ? '' : saidIn(box, true)))
+      const starts = says.map((t) => cut(t, 40))
+      const times = count(starts)
+      for (const [k, i] of same.entries()) if (says[k]) records.set(i, { box: boxes[k]!, name: times.get(starts[k]!)! > 1 ? cut(says[k]!, 90) : starts[k]! })
+    }
+    const named = new Set<Element>()
+    return known.map((_, i) => {
+      const record = records.get(i)
+      if (!record || named.has(record.box)) return ''
+      named.add(record.box)
+      return record.name
+    })
   }
   /** What tells `x` from others of its kind: how its record starts, numbers aside, or (`exact`) all that is known of it. */
   const mark = (x: Pick<Known, 'full'>, says: string, exact: boolean) => (exact ? x.full + '\n' + says : numbersAside(says.slice(0, 80)))
@@ -993,7 +1037,7 @@ export function pageLib() {
     return inside.length || el.tagName === 'SELECT' || el.tagName === 'SUMMARY' || PRESSED.test(roleOf(el)) ? undefined : el
   }
 
-  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, away, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, composedContains, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, giveRefs, findRef, pageText, eachText, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput, writable, fieldOf, held, shapeOf }
+  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, away, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, composedContains, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, recordNames, giveRefs, findRef, pageText, eachText, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput, writable, fieldOf, held, shapeOf }
 }
 
 export type Lib = ReturnType<typeof pageLib>
@@ -1009,6 +1053,8 @@ export interface OutlineLine {
   ref: string
   depth: number
   line: string
+  /** The record it is in, where others read the same (pageLib recordNames): told beside the line, whose words are only the element's. */
+  of?: string
   /** Distance in pixels from the visible part of the page (0: on screen). */
   dist: number
   /** Where it is when off screen. */
@@ -1038,8 +1084,9 @@ export interface OutlineResult {
  * the page lives (`data-faro-ref`). Indentation follows landmarks, dialogs and forms. Secrets are never reported.
  * Refs keep counting from `base` across pages of the same window: a ref from an earlier page never names an element
  * of this one. `peek`: a look the agent is not given, so it names nothing: its refs stay as it last read them.
+ * `records`: controls that read the same say the record they are in.
  */
-export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: number; peek?: boolean }): OutlineResult {
+export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: number; peek?: boolean; records?: boolean }): OutlineResult {
   const w = window as any
   const dialogs: [string, string][] = o.peek ? [] : (w.__faroDialogs ?? []).splice(0)
   // A frame with no room of its own (a pixel, one kept hidden) shows nothing, whatever is written in it.
@@ -1060,6 +1107,7 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
   const containers = new Set(all.filter((el) => el.matches(L.CONTAINER)))
   const known = L.tellApart(all)
   const refs = o.peek ? [] : L.giveRefs(known, { prefix: o.prefix, base: o.base, whole: complete })
+  const records = o.records ? L.recordNames(known) : []
   const lines: OutlineLine[] = []
   const q = (t: unknown) => '"' + L.norm(t).slice(0, 90).replace(/"/g, "'") + '"'
   for (const [i, { el, region, caption }] of known.entries()) {
@@ -1128,7 +1176,7 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
     if (h2.disabled || el.getAttribute('aria-disabled') === 'true') st.push('desactivado')
     if ((el.getRootNode() as Document | ShadowRoot).activeElement === el) st.push('con foco')
     if (st.length) line += ' (' + st.join(', ') + ')'
-    lines.push({ ref, depth, line, dist: at[i]!.dist, dir: at[i]!.dir })
+    lines.push({ ref, depth, line, ...(records[i] ? { of: records[i] } : {}), dist: at[i]!.dist, dir: at[i]!.dir })
   }
   w.__faroDoc = w.__faroDoc || Math.random().toString(36).slice(2)
   const body = L.pageText().replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
@@ -1149,7 +1197,7 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
  * order, with how many were left out on each side.
  */
 export function fitOutline(lines: OutlineLine[], budget: number): { shown: OutlineLine[]; up: number; down: number } {
-  const cost = (l: OutlineLine) => l.line.length + l.depth * 2 + 1
+  const cost = (l: OutlineLine) => l.line.length + (l.of ? l.of.length + 3 : 0) + l.depth * 2 + 1
   const total = lines.reduce((s, l) => s + cost(l), 0)
   if (total <= budget) return { shown: lines, up: 0, down: 0 }
   const order = [...lines.keys()].sort((a, b) => lines[a]!.dist - lines[b]!.dist || a - b)
@@ -1987,7 +2035,7 @@ export const FIND_BLOCK = 300
  * blocks come whole (up to FIND_BLOCK characters) with a ref of their own, so the agent can act on what it found
  * without reading the page again. The first match is scrolled into view.
  */
-export function findText(L: Lib, a: { text: string; prefix: string; base: number; max: number; block: number }) {
+export function findText(L: Lib, a: { text: string; prefix: string; base: number; max: number; block: number; records?: boolean }) {
   const w = window as any
   const want = L.norm(a.text).toLowerCase()
   if (!want) return { lines: [], n: 0, total: 0 }
@@ -2037,8 +2085,10 @@ export function findText(L: Lib, a: { text: string; prefix: string; base: number
     const near = (from ? '…' : '') + text.slice(from, from + a.block) + (from + a.block < text.length ? '…' : '')
     found.push({ el: own, line: 'texto: «' + near + '»' })
   })
-  const refs = L.giveRefs(L.tellApart(found.map((x) => x.el), labels), { prefix: a.prefix, base: a.base, whole: false })
-  return { lines: found.map((x, i) => '[' + refs[i] + '] ' + x.line), n: w.__faroRefN as number, total }
+  const known = L.tellApart(found.map((x) => x.el), labels)
+  const refs = L.giveRefs(known, { prefix: a.prefix, base: a.base, whole: false })
+  const records = a.records ? L.recordNames(known) : []
+  return { lines: found.map((x, i) => '[' + refs[i] + '] ' + x.line + (records[i] ? ' · ' + records[i] : '')), n: w.__faroRefN as number, total }
 }
 
 /** Whether the page is still: DOM untouched for a while, and the document parsed. */

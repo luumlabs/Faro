@@ -177,6 +177,14 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
            </script>`,
         ),
       )
+    case '/repetidos':
+      return html(
+        page(
+          'Facturas',
+          `<table>${['enero', 'febrero'].map((mes, i) => `<tr><td><input type="checkbox"></td><td><span style="display:none">Ficha interna</span>Factura de ${mes} <time>hace 3 min</time></td><td><a href="/factura/870${i + 1}">Descargar</a> <button>Borrar</button></td></tr>`).join('')}</table>
+           <ul>${['Taza', 'Plato'].map((name, i) => `<li><a href="/p/${i + 1}">${name}</a> 12,50 € <button>Añadir</button></li>`).join('')}</ul>`,
+        ),
+      )
     case '/listas':
       return html(
         page(
