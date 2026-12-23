@@ -6,7 +6,7 @@ import { installDom } from './support/dom.ts'
 import { load } from './support/render.ts'
 
 /*
- * Her pictures in her bubble while her message is on its way (chat/Media.tsx Picture, chat/Thread.tsx HerBubble):
+ * Her pictures in her bubble while her message is on its way (chat/Picture.tsx, chat/Thread.tsx HerBubble):
  *  - a message that only names its pictures crosses in a moment: nothing is drawn for it, so nothing flashes;
  *  - one that takes longer has them waiting in ink, the light going round each, until the Mac has the message;
  *  - only hers on their way: not Faro's, not one that waits for Faro's turn, not one that did not go.
@@ -16,14 +16,14 @@ import { load } from './support/render.ts'
 const dom = installDom()
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, location: new URL('http://localhost/') })
 const { createRoot } = await import('react-dom/client')
-const { Pictures } = await load<{ Pictures: ElementType }>('src/chat/Media.tsx', {
+const { HerPictures } = await load<{ HerPictures: ElementType }>('src/chat/Picture.tsx', {
   'api/platform.ts': "export const platform = 'mobile', mobileLayout = true, haptic = async () => {}",
   'api/store.ts': 'export const api = () => ({}), getState = () => ({}), useStore = (pick) => pick({})',
 })
 
 const hers = [
-  { id: 'local:0', mime: 'image/jpeg', preview: 'data:image/jpeg;base64,UNO' },
-  { id: 'local:1', mime: 'image/jpeg', preview: 'data:image/jpeg;base64,DOS' },
+  { id: 'local:0', preview: 'data:image/jpeg;base64,UNO' },
+  { id: 'local:1', preview: 'data:image/jpeg;base64,DOS' },
 ]
 
 test('her pictures wait in ink with the light going round them only once her message has taken a moment', async () => {
@@ -31,7 +31,7 @@ test('her pictures wait in ink with the light going round them only once her mes
   const host = dom.document.createElement('div')
   dom.document.body.appendChild(host)
   const root = createRoot(host as unknown as Element)
-  const show = (props: Record<string, unknown>) => act(async () => root.render(createElement(Pictures, { images: hers, hers: true, ...props })))
+  const show = (props: Record<string, unknown>) => act(async () => root.render(createElement(HerPictures, { images: hers, ...props })))
   const pass = (ms: number) => act(async () => mock.timers.tick(ms))
   const drawn = () => host.querySelectorAll('.pic').map((el) => [el.getAttribute('class')?.includes('travels') ?? false, !!el.querySelector('.pic-way'), el.getAttribute('aria-busy')])
   const still = [[false, false, null], [false, false, null]]
@@ -73,11 +73,6 @@ test('her pictures wait in ink with the light going round them only once her mes
     await pass(319)
     assert.deepEqual(drawn(), still)
     await show({ travelling: false })
-
-    // Faro's pictures are never on their way.
-    await show({ hers: false })
-    await pass(2_000)
-    assert.deepEqual(drawn(), still)
   } finally {
     await act(async () => root.unmount())
     dom.document.body.removeChild(host)
@@ -95,7 +90,7 @@ test('the moment the Mac has her message its pictures are drawn as arrived, in t
   const frames: boolean[] = []
   const Message = ({ travelling }: { travelling: boolean }) => {
     useLayoutEffect(() => void frames.push(travels()))
-    return createElement(Pictures, { images: hers, hers: true, travelling })
+    return createElement(HerPictures, { images: hers, travelling })
   }
   try {
     await act(async () => root.render(createElement(Message, { travelling: true })))
@@ -115,15 +110,15 @@ test('the moment the Mac has her message its pictures are drawn as arrived, in t
 test('only a message on its way to the Mac says so: not one that waits for Faro, nor one that did not go', () => {
   const thread = readFileSync(new URL('../src/chat/Thread.tsx', import.meta.url), 'utf8')
   // …nor one the Mac has taken and named, while its stored copy has not replaced the bubble yet (api/store.ts acceptLocal).
-  assert.match(thread, /<Pictures images=\{images\} hers travelling=\{!!m\.pending && !m\.failed && !m\.storedId\} \/>/)
-  const media = readFileSync(new URL('../src/chat/Media.tsx', import.meta.url), 'utf8')
+  assert.match(thread, /<HerPictures images=\{images\} travelling=\{!!m\.pending && !m\.failed && !m\.storedId\} \/>/)
+  const media = readFileSync(new URL('../src/chat/Picture.tsx', import.meta.url), 'utf8')
   // Its corners follow the picture's, and the wake's strokes and the light share one path.
   assert.match(media, /<svg className="pic-way" viewBox="0 0 100 100" aria-hidden="true">/)
   assert.equal(media.match(/className="pic-way-(?:far|wake|near|light)" d=\{edge\} pathLength=\{100\}/g)?.length, 4)
 })
 
 test('the light is the lamp\'s, goes round once in a calm time, rests when she asks for less motion or the app is away', () => {
-  const css = readFileSync(new URL('../src/styles/chat.css', import.meta.url), 'utf8')
+  const css = ['pictures', 'chat'].map((name) => readFileSync(new URL(`../src/styles/${name}.css`, import.meta.url), 'utf8')).join('\n')
   // The only colour is the lamp's warm light; the picture under it is in ink.
   assert.match(css, /\.pic-way \{[^}]*stroke: var\(--mark-beam\)/)
   assert.match(css, /\.pic\.hers\.travels img \{[^}]*filter: grayscale\(1\)/)

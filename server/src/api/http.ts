@@ -17,6 +17,7 @@ import { pipeline } from 'node:stream/promises'
 import type { App } from '../app.ts'
 import { isOneTimeCodeText, isVaultSecretText } from '../../../shared/vault-chat.ts'
 import { DICTATION_MS } from '../../../shared/dictation.ts'
+import { PICTURE_SIDES } from '../../../shared/picture-sides.ts'
 import { privateAsWritten } from '../../../shared/as-written.ts'
 import { vaultApplies } from '../../../shared/vault-edit-review.ts'
 import { saveChatLogin, saveChatLoginText } from '../services/vault-chat.ts'
@@ -1572,7 +1573,9 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
           throw new UserError(say('computer.companionUnsupported'), 409)
       }
       if (url.pathname.startsWith('/api/media/')) {
-        const file = app.conversations.readImage(found.params.id!)
+        // As large as the page shows it (PICTURE_SIDES), or the picture itself.
+        const side = PICTURE_SIDES.find((n) => String(n) === url.searchParams.get('side'))
+        const file = side ? await app.conversations.smallImage(found.params.id!, side) : app.conversations.readImage(found.params.id!)
         if (!file) return send(404, { error: 'No encontrado' })
         // Bytes of a picture and nothing else: never read as another kind than the one kept with it, and, opened as a
         // page of its own, nothing in it runs or loads. Never kept in the window's disk cache: deleting the chat, the

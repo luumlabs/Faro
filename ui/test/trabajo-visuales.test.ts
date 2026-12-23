@@ -43,6 +43,16 @@ test('a comparison or a step by step keeps its own words, whatever its pictures'
   assert.equal(workSummary(turn([call('k1', 'show_image', { mode: 'proof', images: pictures(3) })])).text, 'Te mostré el paso a paso')
 })
 
+test('what is in sight is not told again: the line is left for the work behind it', () => {
+  const only = workSummary(turn([call('k1', 'show_image', { images: pictures(3) }), call('k2', 'show_table', { title: 'Precios' })]))
+  assert.deepEqual([only.inSight, only.count], [true, 2])
+  const both = workSummary(turn([call('k0', 'web_search', { query: 'miradores' }), call('k1', 'show_image', { images: pictures(3) })]))
+  assert.deepEqual([both.text, both.inSight], ['Busqué «miradores»', false])
+  // A picture that did not come out is not in sight.
+  const failed = turn([call('k1', 'show_image', { image: 'last' })], 'Error: no encuentro esa imagen.')
+  assert.equal(workSummary(failed.map((m) => (m.role === 'tool' ? { ...m, outcome: 'failed' } : m)) as Message[]).inSight, false)
+})
+
 test('the step of a gallery says how many pictures it showed, and the burst of finished steps adds them up', () => {
   const messages = turn([call('k1', 'show_image', { images: pictures(3) }), call('k2', 'show_image', { images: pictures(2) })])
   const rows = stepRows({ conversationId: 'c', messages })

@@ -444,9 +444,9 @@ test('a picture shown whole is a print of its own shape: none before it is loade
   await settle()
   assert.equal(whole.querySelector('.slide-photo')!.style.getPropertyValue('--shape'), '', 'before it is loaded the print has no shape of its own')
   assert.equal(await loaded(whole, 1600, 1000), '1.6', 'then the picture\'s own')
-  // The longest panorama and the tallest portrait keep to the limits of the gallery's prints (0.5 to 2.4): never a hair of a print.
-  assert.equal(await loaded(await draw(t, { layout: 'image', title: 'Panorama', image: 'img_pano', fit: 'contain' } as Slide), 6000, 1000), '2.4')
-  assert.equal(await loaded(await draw(t, { layout: 'image', title: 'Retrato', image: 'img_retrato', fit: 'contain' } as Slide), 1000, 4000), '0.5')
+  // The longest panorama and the tallest portrait keep to the limits of the album's places (0.45 to 3): never a hair of a print.
+  assert.equal(await loaded(await draw(t, { layout: 'image', title: 'Panorama', image: 'img_pano', fit: 'contain' } as Slide), 6000, 1000), '3')
+  assert.equal(await loaded(await draw(t, { layout: 'image', title: 'Retrato', image: 'img_retrato', fit: 'contain' } as Slide), 1000, 4000), '0.45')
   // A picture that fills its print (the default) is cut to it: it has no use for its own shape.
   assert.equal(await loaded(await draw(t, { layout: 'image', title: 'El camino', image: 'img_foto4', fit: 'cover' } as Slide), 1600, 1000), '')
   assert.equal(await loaded(await draw(t, { layout: 'image', title: 'El camino', image: 'img_foto4' } as Slide), 1600, 1000), '')

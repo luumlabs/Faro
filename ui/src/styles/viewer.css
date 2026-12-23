@@ -1,0 +1,264 @@
+/*
+ * Lo que se ve en grande sobre la conversación: las imágenes (chat/Viewer.tsx) y los videos (chat/Files.tsx). La imagen
+ * sale de su sitio y vuelve a él; alrededor, papel, y los controles dibujados.
+ */
+.pic-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+.pv-ground {
+  position: absolute;
+  inset: 0;
+  background: var(--paper);
+  opacity: calc(1 - var(--gone, 0));
+  animation: appear var(--fluid) var(--ease) both;
+  animation-fill-mode: backwards;
+}
+.pv-strip {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.pv-strip::-webkit-scrollbar {
+  display: none;
+}
+/* Ampliada, la imagen es lo que se mueve: la tira se queda quieta. */
+.pv-strip.locked {
+  overflow-x: hidden;
+}
+.pv-page {
+  --side: 16px;
+  flex: 0 0 100%;
+  display: grid;
+  min-width: 0;
+  padding: calc(60px + var(--safe-top)) var(--side) calc(var(--foot, 0px) + 16px);
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  cursor: zoom-out;
+}
+.pv-box {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  touch-action: pan-x;
+}
+.pv-strip.locked .pv-box {
+  touch-action: none;
+}
+.pv-box img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  border-radius: var(--r-xs);
+  cursor: zoom-in;
+}
+/* Con su tamaño sabido, la copia ligera y la imagen entera ocupan lo mismo: una releva a la otra sin que se note. */
+.pv-box[data-shaped] {
+  container-type: size;
+}
+.pv-box[data-shaped] img {
+  width: min(100cqw, 100cqh * var(--shape), var(--own));
+  height: auto;
+  aspect-ratio: var(--shape);
+}
+.pv-strip.locked img {
+  cursor: grab;
+}
+/* Hasta que ha salido de su sitio no se la ve en este. */
+.pic-viewer:not([data-come]) .pv-box img {
+  opacity: 0;
+}
+/* Suelta antes de irse, vuelve a su sitio; acercarla o devolverla también va despacio. Bajo los dedos, sigue a los dedos. */
+.pv-box img {
+  transition:
+    translate var(--fluid) var(--ease-out),
+    scale var(--fluid) var(--ease-out);
+}
+.pv-box img.gently {
+  transition: transform var(--calm) var(--ease);
+}
+.pv-top {
+  position: absolute;
+  top: calc(12px + var(--safe-top));
+  right: 14px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.pv-top > button {
+  pointer-events: auto;
+}
+.pv-count {
+  padding-left: 6px;
+  font: var(--t-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+.pv-unsent {
+  flex: 1;
+  min-width: 0;
+  text-align: end;
+  font: var(--t-small);
+  color: var(--ink);
+}
+.pv-act {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--paper-raised) 88%, transparent);
+  box-shadow: var(--edge);
+  transition:
+    background var(--quick) var(--ease),
+    opacity var(--quick) var(--ease),
+    transform var(--fluid) var(--spring);
+}
+.pv-act:hover:not(:disabled) {
+  background: var(--paper-raised);
+}
+.pv-act:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.pv-act:disabled {
+  opacity: 0.35;
+}
+.pv-send[aria-busy='true'] {
+  cursor: progress;
+}
+.pv-turn {
+  position: absolute;
+  top: calc((100% - var(--foot, 0px)) / 2 + 22px);
+  margin-top: -20px;
+}
+.pv-prev {
+  left: 14px;
+}
+.pv-next {
+  right: 14px;
+}
+.pv-foot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  padding: 0 20px calc(16px + var(--safe-bottom));
+  pointer-events: none;
+}
+.pv-foot > * {
+  pointer-events: auto;
+}
+.pv-said {
+  display: grid;
+  max-height: 26vh;
+  overflow-y: auto;
+}
+.pv-words {
+  grid-area: 1 / 1;
+  display: grid;
+  gap: 1px;
+  justify-items: center;
+  align-content: end;
+  max-width: 40rem;
+  margin: 0;
+  text-align: center;
+  text-wrap: balance;
+  font: var(--t-small);
+  color: var(--ink-soft);
+  transition: opacity var(--fluid) var(--ease);
+}
+.pv-words[aria-hidden] {
+  opacity: 0;
+  visibility: hidden;
+}
+.pv-label {
+  font: italic 400 1rem/1.3 var(--serif);
+}
+.pv-caption {
+  color: var(--ink);
+}
+.pv-minis {
+  display: flex;
+  gap: 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pv-minis::-webkit-scrollbar {
+  display: none;
+}
+.pv-minis button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  background: var(--paper-sunk);
+  border-radius: 10px;
+  opacity: 0.5;
+  transition: opacity var(--quick) var(--ease);
+}
+.pv-minis button:hover,
+.pv-minis button[aria-pressed='true'] {
+  opacity: 1;
+}
+.pv-minis img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Mientras se la lleva el dedo, y al irse, lo que la rodea se aparta. */
+.pic-viewer :is(.pv-top, .pv-turn, .pv-foot) {
+  transition: opacity var(--quick) var(--ease);
+  animation: appear var(--fluid) var(--ease) backwards;
+}
+.pic-viewer[data-pulled] :is(.pv-top, .pv-turn, .pv-foot),
+.pic-viewer[data-leaving] :is(.pv-top, .pv-turn, .pv-foot) {
+  opacity: 0;
+}
+.pic-viewer[data-leaving] .pv-ground {
+  opacity: 0;
+  transition: opacity 230ms var(--ease);
+}
+@media (min-width: 721px) {
+  .pv-page {
+    --side: 76px;
+  }
+}
+/* Con el dedo se desliza: las flechas son para el puntero. */
+@media (pointer: coarse) {
+  .pv-turn {
+    display: none;
+  }
+}
+
+/* Un video en grande, como una imagen. */
+.film-viewer .pv-page {
+  position: absolute;
+  inset: 0;
+}
+.film-viewer .pv-box video {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  border-radius: var(--r-xs);
+  box-shadow: 0 30px 80px -40px rgb(var(--shade) / 0.6);
+  cursor: default;
+}

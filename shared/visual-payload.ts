@@ -516,14 +516,20 @@ export interface GalleryImage {
   caption?: string
   /** Brief editorial explanation under the caption: ≤ 280 characters. */
   detail?: string
-  /** A picture from the web: the site it came from. */
+  /** Where it comes from: the site of a picture of the web or of a page the agent pictured, or the app of its window. */
   site?: string
+  /** The agent took it of what it had in front of it. */
+  shot?: boolean
+  /** Its width and height in pixels, as it is seen: its place is kept before it arrives. */
+  px?: [width: number, height: number]
 }
 
 export interface GalleryChart extends Base {
   type: 'gallery'
   mode?: GalleryMode
   images: GalleryImage[]
+  /** `compare`: both are the same view, so one is laid over the other. */
+  over?: boolean
 }
 
 /** A file of the agent's handed to her: what its card says, and where its bytes are kept. */
@@ -537,6 +543,8 @@ export interface FileCard {
   image?: string
   /** A video's picture for its card (img_…), when the Mac could make one. */
   poster?: string
+  /** The width and height in pixels of its picture, or of a video's: its place is kept before it arrives. */
+  px?: [width: number, height: number]
   /** How long a video or a sound lasts, in seconds, when its headers say it. */
   duration?: number
 }
@@ -652,7 +660,7 @@ export type Slide<C extends Chart = Chart, Q extends ChoiceSlide = ChoiceSlide> 
   | (SlideBase & { layout: 'steps'; style?: SlideStepsStyle; items: StepItem[]; takeaway?: string })
   | (SlideBase & { layout: 'versus'; left: VersusSide; right: VersusSide; verdict?: string })
   | (SlideBase & { layout: 'callout'; kicker?: string; title: string; body?: string; tone?: Tone; metrics?: SlideMetric[]; bullets?: Bullet[]; source?: string })
-  | (SlideBase & { layout: 'gallery'; mode?: GalleryMode; images: GalleryImage[]; caption?: string; takeaway?: string })
+  | (SlideBase & { layout: 'gallery'; mode?: GalleryMode; images: GalleryImage[]; over?: boolean; caption?: string; takeaway?: string })
   | (SlideBase & { layout: 'links'; items: LinkCard[]; caption?: string; takeaway?: string })
   /**
    * A question with 2–4 options. With `ask` (the id of an open `ask_person` question, or the one show_slides made

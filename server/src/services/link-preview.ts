@@ -54,7 +54,7 @@ const ascii = (b: Buffer, from: number, to: number) => b.toString('latin1', from
 export { rasterKind }
 
 /** The EXIF orientation (1–8) of a JPEG's APP1 payload, or 0: the one thing in it that changes how the picture is drawn. */
-function exifOrientation(p: Buffer): number {
+export function exifOrientation(p: Buffer): number {
   if (p.length < 20 || ascii(p, 0, 6) !== 'Exif\0\0') return 0
   const tiff = p.subarray(6)
   const little = ascii(tiff, 0, 2) === 'II'

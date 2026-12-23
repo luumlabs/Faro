@@ -17,6 +17,7 @@ import type { RedditCommentCitation } from '../../../shared/reddit-comment.ts'
 import { localSwiftCitations } from '../tools/swift-local.ts'
 import { forModel, rasterKind } from '../services/model-images.ts'
 import type { Picture } from '../services/picture-fit.ts'
+import { picturePx, SmallPictures } from '../services/small-pictures.ts'
 import { MEDIA_TYPES } from '../services/shared-media.ts'
 import { refsBlock, refsTaint, storedRefs } from '../services/refs.ts'
 import type { ResearchSource, SourceSection, StoredRef } from '../../../shared/articles.ts'
@@ -98,6 +99,8 @@ const KEY_CAPTURES = 'keys.captureSince:'
 export interface StoredImage {
   id: string
   mime: string
+  /** Its width and height in pixels, as it is seen. Pictures kept before 23 Dec 2026 do not say it. */
+  px?: [width: number, height: number]
 }
 
 export interface Message {
@@ -363,6 +366,7 @@ const CHAT_ATTACHMENT = `conversation_id = ? AND files IS NOT NULL AND (
 
 export class ConversationService {
   private mediaDir: string
+  private small = new SmallPictures()
   /** media/ where it really is, found once at start: what is read back is opened from there (OPEN_KEPT). */
   private mediaReal: string
   /**
@@ -707,6 +711,7 @@ export class ConversationService {
   /** A picture (with its .mime) or an attached file (with the text read out of it, .txt). */
   private removeMedia(mediaId: string) {
     if (!MEDIA_ID.test(mediaId)) return
+    this.small.forget(mediaId)
     for (const suffix of ['', '.mime', '.txt']) rmSync(join(this.mediaDir, `${mediaId}${suffix}`), { force: true })
   }
 
@@ -1016,7 +1021,17 @@ export class ConversationService {
     const imageId = id('img')
     writeFileSync(join(this.mediaDir, imageId), data)
     writeFileSync(join(this.mediaDir, `${imageId}.mime`), mime)
-    return { id: imageId, mime }
+    const px = picturePx(data)
+    return { id: imageId, mime, ...(px ? { px } : {}) }
+  }
+
+  /** A picture for a screen that shows it at most `side` px long: a lighter copy of it when there is one to make. */
+  smallImage(imageId: string, side: number): Promise<Picture | undefined> {
+    // Asked of what is kept now: a picture that was deleted is not shown from a copy of it.
+    const kept = this.openKept(imageId)
+    if (!kept) return Promise.resolve(undefined)
+    closeSync(kept.fd)
+    return this.small.of(imageId, side, () => this.readImage(imageId))
   }
 
   readImage(imageId: string): { data: Buffer; mime: string } | undefined {

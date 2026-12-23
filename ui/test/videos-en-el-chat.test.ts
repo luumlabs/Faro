@@ -8,7 +8,7 @@ import esChat from '../src/i18n/es/chat.ts'
 import enChat from '../src/i18n/en/chat.ts'
 
 /*
- * Videos and sounds Faro hands her in the chat (chat/Media.tsx VideoCard, SoundRow, VideoViewer): what of a card may
+ * Videos and sounds Faro hands her in the chat (chat/Files.tsx VideoCard, SoundRow, VideoViewer): what of a card may
  * reach the screen, that they play right here from an address the Mac made for that one file, and that keeping one
  * is fetched with her token, with how much has come, and leaves by her hand.
  */
@@ -52,7 +52,7 @@ test('a length reads as a player says it, and a big video’s size in GB', () =>
 })
 
 test('a video plays here, inline, from the address the Mac made for it; a sound with its own player; nothing becomes a page', () => {
-  const media = read('src/chat/Media.tsx')
+  const media = read('src/chat/Files.tsx')
   // The system's own player, inline, loading only what it needs to show its length and first frame.
   assert.match(media, /<video\s+ref=\{video\}\s+src=\{player\.url\}\s+poster=\{poster\.url\}\s+controls\s+playsInline\s+preload="metadata"/)
   assert.match(media, /<audio\s+ref=\{audio\}\s+src=\{player\.url\}\s+preload="metadata"/)
@@ -100,7 +100,7 @@ test('a download hears how much has come, to the end, and the bytes pass through
 })
 
 test('on the iPhone and the iPad a file is kept by the system itself: downloaded straight to a file, then the share sheet on that file', () => {
-  const media = read('src/chat/Media.tsx')
+  const media = read('src/chat/Files.tsx')
   // Not through the page: navigator.share reads a whole video into the web view's memory, twice, which a long one
   // does not survive; and its ~5 s window after a tap is long gone by the time a big file is here.
   assert.match(media, /if \(nativeKeep\(\)\) \{/)
@@ -122,7 +122,7 @@ test('on the iPhone and the iPad a file is kept by the system itself: downloaded
 })
 
 test('under a video, one line as a file’s row has it: its name, length and size on the left; «Verlo en grande» and «Guardar» on the right', () => {
-  const media = read('src/chat/Media.tsx')
+  const media = read('src/chat/Files.tsx')
   const card = media.slice(media.indexOf('function VideoCard('), media.indexOf('function VideoViewer('))
   assert.match(
     card,
@@ -139,14 +139,15 @@ test('under a video, one line as a file’s row has it: its name, length and siz
 })
 
 test('the large video says how keeping it goes, as its card does: how much has come, and that a second tap shares it', () => {
-  const media = read('src/chat/Media.tsx')
+  const media = read('src/chat/Files.tsx')
   assert.match(media, /<VideoViewer item=\{item\} url=\{player\.url\} from=\{large\} leaves=\{leaves\} shares=\{shares\} keeping=\{\{ state, part, keep \}\}/)
-  assert.match(media, /className=\{`btn pv-send\$\{keeping\.state === 'busy' \? ' busy' : ''\}`\}/)
-  assert.match(media, /\{keepingWords\(keeping\.state, keeping\.part, t\('chat\.archivoNoDisponible'\)\) \?\? t\(shares \? 'chat\.compartirImagen' : 'chat\.guardarImagen'\)\}/)
+  const large = media.slice(media.indexOf('function VideoViewer('), media.indexOf('function SoundRow('))
+  assert.match(large, /<span className="pv-unsent" role="status">\s*\{keepingWords\(keeping\.state, keeping\.part, t\('chat\.archivoNoDisponible'\)\)\}/)
+  assert.match(large, /<button type="button" className="pv-act pv-send" aria-busy=\{keeping\.state === 'busy'\} aria-label=\{keeps\}/)
 })
 
 test('back in front, a player never asks the iPhone’s old port: going away lets its address go, and coming back asks for a new one', () => {
-  const media = read('src/chat/Media.tsx')
+  const media = read('src/chat/Files.tsx')
   assert.match(media, /document\.addEventListener\('visibilitychange', moved\)/)
   assert.match(media, /if \(document\.visibilityState === 'hidden'\) \{/)
   assert.match(media, /setLink\(\(l\) => \(l\.url \? \{ failed: false, stale: true \} : l\)\)/)

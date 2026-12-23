@@ -28,7 +28,7 @@ test('done, the line says what was done, in Faro’s own voice, as one sentence'
   assert.equal(sum.text, 'Busqué «Sony WH-1000XM5 precio» y leí tienda-x.example y 1 más')
   assert.equal(sum.count, 3)
   assert.equal(sum.trouble, false)
-  assert.deepEqual(workSummary([]), { text: '', count: 0, trouble: false, told: false, counted: false })
+  assert.deepEqual(workSummary([]), { text: '', count: 0, inSight: false, trouble: false, told: false, counted: false })
 })
 
 test('a step that was blocked, unconfirmed, failed, refused or only asked is never said as done', () => {

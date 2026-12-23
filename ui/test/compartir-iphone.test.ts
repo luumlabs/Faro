@@ -37,14 +37,13 @@ test('Exportar prepares the copy and «Compartir» opens the sheet inside its ow
 })
 
 test('a document refused by the share sheet after a slow download is shared by the next tap, from the kept bytes', () => {
-  const media = read('src/chat/Media.tsx')
-  assert.match(media, /if \(\(e as \{ name\?: string \}\)\?\.name !== 'AbortError'\) throw e/)
-  // (A photo on screen has its bytes here already: they go in the very tap, as kept ones do.)
-  assert.match(media, /const ready = state === 'ready' \? kept\.current : held \? api\(\)\.mediaBlob\(held\) : undefined/)
-  assert.match(media, /const sent = ready\n\s+\? sendOut\(ready, name\)/)
-  assert.match(media, /setState\(kept\.current && \(e as \{ name\?: string \}\)\?\.name === 'NotAllowedError' \? 'ready' : 'failed'\)/)
-  // A picture of the viewer goes in the very tap from the bytes on screen; one that could not leave says so on its button.
-  assert.match(media, /return blob \? sendOut\(blob, name \? keptName\(name, blob\.type\) : fileName\(blob\.type\)\) : Promise\.reject\(/)
+  assert.match(read('src/chat/send-out.ts'), /if \(\(e as \{ name\?: string \}\)\?\.name !== 'AbortError'\) throw e/)
+  const files = read('src/chat/Files.tsx')
+  assert.match(files, /const ready = state === 'ready' \? kept\.current : undefined/)
+  assert.match(files, /const sent = ready\n\s+\? sendOut\(ready, name\)/)
+  assert.match(files, /setState\(kept\.current && \(e as \{ name\?: string \}\)\?\.name === 'NotAllowedError' \? 'ready' : 'failed'\)/)
+  // A picture of the viewer goes in the very tap from the bytes on screen; one that could not leave says so beside its button.
+  assert.match(read('src/chat/Viewer.tsx'), /return blob \? sendOut\(blob, name \? keptName\(name, blob\.type\) : fileName\(blob\.type\)\) : Promise\.reject\(/)
 })
 
 test('the new words exist in both languages', () => {

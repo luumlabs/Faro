@@ -18,6 +18,7 @@ import { fileExt, safeFileName, sharedDocumentMime, SHARED_MAX_BYTES, SHARED_MED
 import { cleanImage, IMAGE_MAX_BYTES, IMAGE_MAX_PIXELS, rasterKind, siteName, type Preview, type Raster } from '../services/link-preview.ts'
 import { convertedPicture, headOf, mediaByExt, mediaDuration } from '../services/shared-media.ts'
 import { pictureAsJpeg, type Convert } from '../services/picture-fit.ts'
+import { picturePx, sameView } from '../services/small-pictures.ts'
 import { photoId, photosLibrary, PHOTOS_PREFIX } from './photos.ts'
 import { amazonItem } from '../services/amazon-page.ts'
 import { docText, quoteIn } from '../services/article.ts'
@@ -69,29 +70,38 @@ const screenTargetOf = (ref: string): ScreenTarget | undefined => (ref === SCREE
 
 /**
  * What the agent has in front of it in this conversation, pictured now: the page of its browser (`screen:browser`),
- * the window of the app it is using on the Mac (`screen:mac`), or whichever its last step there was in (`screen`).
+ * the window of the app it is using on the Mac (`screen:mac`), or whichever its last step there was in (`screen`). With
+ * the picture, where it was taken: the page's site or the app's name.
  */
-async function screenPicture(ctx: ToolContext, target: ScreenTarget = 'auto'): Promise<ImagePart> {
+async function screenPicture(ctx: ToolContext, target: ScreenTarget = 'auto'): Promise<ImagePart & { site?: string }> {
   const msgs = ctx.app.conversations.messages(ctx.conversationId, { includeHidden: true })
   // A group this base has, on for the agent: a Faro Server base has neither a browser nor a Mac to picture, whatever
   // steps the conversation holds (one refused there is a step too).
   const lacks = baseLacks(ctx.app)
   const open = (group: ToolGroup) => !lacks.has(group) && has(ctx, group)
+  const page = async () => {
+    const shot = await pagePicture(ctx)
+    return { mime: shot.mime, data: shot.data, site: siteName(shot.url) }
+  }
+  const window = async () => {
+    const { app, ...image } = await windowPicture(ctx)
+    return { ...image, site: app }
+  }
   if (target === 'browser') {
     const used = msgs.some((m) => m.role === 'tool' && /^browser_/.test(m.toolName ?? ''))
     if (!used || !open('browser')) throw new ToolError('No tienes ninguna página abierta en el navegador en esta conversación.')
-    return pagePicture(ctx)
+    return page()
   }
   // Older chats kept searches as mac_find_files. Neither name opens a window the person can see.
   const usedMac = (name = '') => name.startsWith('mac_') && name !== 'mac_find_files'
   if (target === 'mac') {
     const used = msgs.some((m) => m.role === 'tool' && usedMac(m.toolName))
     if (!used || !open('mac')) throw new ToolError('No tienes ninguna app de la Mac abierta en esta conversación.')
-    return windowPicture(ctx)
+    return window()
   }
   const last = msgs.findLast((m) => m.role === 'tool' && (m.toolName?.startsWith('browser_') || usedMac(m.toolName)))?.toolName
   if (!last || !open(last.startsWith('browser_') ? 'browser' : 'mac')) throw new ToolError('No tienes ninguna página ni app abierta en esta conversación.')
-  return last.startsWith('browser_') ? pagePicture(ctx) : windowPicture(ctx)
+  return last.startsWith('browser_') ? page() : window()
 }
 
 /** «20 MB», «1 GB»: a limit as the model says it to her. */
@@ -708,12 +718,13 @@ async function filled(ctx: ToolContext, visual: VisualPayload, tool: string, kep
   }
   // One picture of each target («screen», «screen:browser», «screen:mac») per call, however many pieces name it; why
   // not, in its own sentence. It is small by how it is taken (the page at 1280 px wide at most, a window of the Mac at 1440).
-  const shots = new Map<ScreenTarget, Promise<string | undefined>>()
+  type Taken = { id: string; site?: string; shot: true }
+  const shots = new Map<ScreenTarget, Promise<Taken | undefined>>()
   const noScreens = new Set<string>()
   const screen = (target: ScreenTarget = 'auto') => {
     let pending = shots.get(target)
     if (!pending) {
-      pending = (async () => {
+      pending = (async (): Promise<Taken | undefined> => {
         try {
           const image = await screenPicture(ctx, target)
           const raw = Buffer.from(image.data, 'base64')
@@ -727,8 +738,9 @@ async function filled(ctx: ToolContext, visual: VisualPayload, tool: string, kep
             return undefined
           }
           const kept = fromWeb(cleaned)
-          if (kept) captures.push(kept)
-          return kept
+          if (!kept) return undefined
+          captures.push(kept)
+          return { id: kept, shot: true, ...(image.site ? { site: image.site.slice(0, 80) } : {}) }
         } catch (e: unknown) {
           if (ctx.signal.aborted) throw e
           noScreens.add(String((e as { message?: unknown })?.message ?? e))
@@ -765,12 +777,9 @@ async function filled(ctx: ToolContext, visual: VisualPayload, tool: string, kep
     }
     chart.items = out
   }
-  const resolveImageRef = async (ref: string): Promise<{ id: string; site?: string } | undefined> => {
+  const resolveImageRef = async (ref: string): Promise<{ id: string; site?: string; shot?: true } | undefined> => {
     const target = screenTargetOf(ref)
-    if (target) {
-      const id = await screen(target)
-      return id ? { id } : undefined
-    }
+    if (target) return screen(target)
     if (ref.startsWith(LOCAL_IMAGE_PREFIX)) {
       const id = await fromLocal(ref.slice(LOCAL_IMAGE_PREFIX.length))
       return id ? { id } : undefined
@@ -786,13 +795,18 @@ async function filled(ctx: ToolContext, visual: VisualPayload, tool: string, kep
       items.map(async (g) => {
         const resolved = await resolveImageRef(g.image)
         if (!resolved) return undefined
-        return { ...g, image: resolved.id, ...(resolved.site ? { site: resolved.site } : {}) }
+        const { id, ...from } = resolved
+        return { ...g, image: id, ...from }
       }),
     )
     return images.flatMap((g) => g ?? [])
   }
-  const gallery = async (chart: GalleryChart) => {
-    chart.images = await fillGalleryItems(chart.images)
+  /** The two pictures of a comparison that are the same view are laid one over the other; two that are not, side by side. */
+  const gallery = async (at: Pick<GalleryChart, 'mode' | 'images' | 'over'>) => {
+    at.images = await fillGalleryItems(at.images)
+    if (at.mode !== 'compare' || at.images.length !== 2) return
+    const [was, is] = at.images.map((g) => ctx.app.conversations.readImage(g.image))
+    if (was && is && (await sameView(was, is, macMedia.convert && (() => macMedia.convert)))) at.over = true
   }
   // A ficha's picture is had as a gallery's; one that cannot be had leaves the ficha with its painted wash instead.
   const facts = async (chart: FactsChart) => {
@@ -811,7 +825,7 @@ async function filled(ctx: ToolContext, visual: VisualPayload, tool: string, kep
     const slide = async (s: Slide) => {
       if ('chart' in s && s.chart) await chart(s.chart)
       if (s.layout === 'links') s.items = await fillLinkItems(s.items)
-      if (s.layout === 'gallery') s.images = await fillGalleryItems(s.images)
+      if (s.layout === 'gallery') await gallery(s)
       if ('image' in s && s.image && (screenTargetOf(s.image) || s.image.startsWith(LOCAL_IMAGE_PREFIX) || webAddress(s.image))) {
         const resolved = await resolveImageRef(s.image)
         if (resolved) s.image = resolved.id
@@ -825,6 +839,10 @@ async function filled(ctx: ToolContext, visual: VisualPayload, tool: string, kep
   }
   numberLinks(visual)
   if (albums.length) await fillAlbums()
+  sized(visual, (id) => {
+    const image = ctx.app.conversations.readImage(id)
+    return image && picturePx(image.data)
+  })
 
   const notes: string[] = []
   if (online === false) notes.push('Sin fotos ni títulos de las páginas: no tienes la web entre tus herramientas.')
@@ -836,6 +854,23 @@ async function filled(ctx: ToolContext, visual: VisualPayload, tool: string, kep
   if (unshared.length) notes.push(`No adjunté ${unshared.length === 1 ? 'un archivo' : `${unshared.length} archivos`}: ${unshared.join(' ')}`)
   notes.push(...unquoted)
   return { notes, empty: visual.kind === 'board' ? !visual.charts.length : !visual.deck.slides.length, captures, kept }
+}
+
+/** The pictures shown with their own shape say it, so that the page keeps their place while they come. */
+function sized(visual: VisualPayload, px: (id: string) => [number, number] | undefined): void {
+  const say = (at: { px?: [number, number] }, id: string | undefined) => {
+    const size = id ? px(id) : undefined
+    if (size) at.px = size
+  }
+  const piece = (c: Chart) => {
+    if (c.type === 'gallery') for (const g of c.images) say(g, g.image)
+    if (c.type === 'files') for (const f of c.items) say(f, f.image ?? f.poster)
+  }
+  if (visual.kind === 'board') return visual.charts.forEach(piece)
+  for (const s of visual.deck.slides) {
+    if ('chart' in s && s.chart) piece(s.chart)
+    if (s.layout === 'gallery') for (const g of s.images) say(g, g.image)
+  }
 }
 
 /**

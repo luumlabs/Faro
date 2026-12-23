@@ -296,7 +296,8 @@ export const WorkLine = memo(function WorkLine({
   // For a screen reader: while the run is under way the region says the step; when it ends it says so, with the first
   // words of the answer. The region stays in the page between the two, so that what it says is heard.
   const wasLive = useRef(false)
-  if (live) wasLive.current = true
+  const atWork = useRef(false)
+  if (live) atWork.current = wasLive.current = true
   const [heard, setHeard] = useState('')
   const stopped = view.stopped
   const answer = view.reading.answer
@@ -404,6 +405,10 @@ export const WorkLine = memo(function WorkLine({
   // like the words (the Faro of thinking does not flash between two steps).
   const art = useSteady({ key: mark ? actionKind({ name: mark.step.name, icon: mark.view.icon }) : working ? 'think' : '', text: '' }, working ? 700 : 0).key as ActionKind | ''
   if (!working && !line.text && !surface && !canOpen) return null
+  // With what it showed in sight there is nothing to tell: no line over it. The one that was at work folds away.
+  const plain = !working && !stopped && !surface && summary.inSight && view.visuals.length > 0 && !view.reading.notes.length && !pv?.hasDetails
+    && notes.every((note) => note.kind === 'started' || note.kind === 'still-working' || note.kind === 'waiting')
+  if (plain && !atWork.current) return null
   // «En curso» and «Completado» go without saying: the words and their wave (or their rest) already do. So do
   // «Detenido» under «Lo paraste», «Reintentando» beside the number of the attempt, and «Con incidencias» after words
   // that already say what did not come out. A screen reader still hears them. Any other state is said in sight: it
@@ -438,10 +443,10 @@ export const WorkLine = memo(function WorkLine({
       : pv.lastVerified || pv.pending.length > 0 || (!hasSteps && (pv.goal || pv.done.length > 0))
   )
   return (
-    <div className="work" data-activity-state={state} data-live={surface ? '' : undefined}>
+    <div className="work" data-activity-state={state} data-live={surface ? '' : undefined} data-over={plain ? '' : undefined}>
       {visible && <p className="work-comment selectable" aria-hidden="true">{visible}</p>}
       {(working || !!line.text || canOpen) && (canOpen ? (
-        <button type="button" className="work-line" data-work-toggle="" onClick={toggle} aria-expanded={shown} aria-controls={id}>
+        <button type="button" className="work-line" data-work-toggle="" onClick={toggle} aria-expanded={shown} aria-controls={id} inert={plain}>
           {lineBody}
         </button>
       ) : <div className="work-static">{lineBody}</div>)}

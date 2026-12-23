@@ -18,7 +18,8 @@ import { useVisualMessage } from './context.ts'
 import { Facts } from './Facts.tsx'
 import { FollowContext } from './follow.ts'
 import { LinkCards } from './Links.tsx'
-import { FileCards, Gallery } from './Media.tsx'
+import { Gallery } from './Album.tsx'
+import { FileCards } from './Files.tsx'
 import { Compare, Track } from './Outline.tsx'
 import { Controls } from './plot/Controls.tsx'
 import { Large } from './plot/Large.tsx'
@@ -40,8 +41,8 @@ import '../styles/piezas-nuevas.css'
  *  - a board is its title and its pieces. A chart is drawn (chat/Chart.tsx: bars, lines, a ring…) and explored, with
  *    its numbers one touch away (the drawing of a ledger beside its title) and a way to see it large; what is not a
  *    picture — a table, a timeline, a comparison — is its table, which sorts and copies;
- *    links are cards with their picture (chat/Links.tsx), pictures a gallery and files of Faro's their cards
- *    (chat/Media.tsx);
+ *    links are cards with their picture (chat/Links.tsx), pictures an album (chat/Album.tsx) and files of Faro's
+ *    their cards (chat/Files.tsx);
  *  - a deck is its slides (chat/Slides.tsx), one at a time on a sheet she slides through and can see large
  *    (chat/Deck.tsx), with a question slide answerable in place.
  *
@@ -185,7 +186,7 @@ function Showcase({ chart }: { chart: LinksChart | GalleryChart | FilesChart }) 
           {chart.subtitle && <span className="vis-sub">{chart.subtitle}</span>}
         </figcaption>
       )}
-      {cards.length ? <LinkCards items={cards} label={label} /> : files.length ? <FileCards items={files} label={label} /> : <Gallery images={pictures} mode={chart.type === 'gallery' ? galleryMode(chart.mode) : undefined} label={label} />}
+      {cards.length ? <LinkCards items={cards} label={label} /> : files.length ? <FileCards items={files} label={label} /> : <Gallery images={pictures} mode={chart.type === 'gallery' ? galleryMode(chart.mode) : undefined} over={chart.type === 'gallery' && chart.over === true} label={label} />}
       {chart.caption && <p className="vis-sub">{chart.caption}</p>}
     </figure>
   )

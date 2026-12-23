@@ -35,7 +35,7 @@ test('Ola 3: state-overlay covers computer.control and code.waiting without clob
 test('Ola 3: clientEpoch rebinds media, live and private hooks', () => {
   const store = read('api/store.ts')
   assert.match(store, /clientEpoch: number/)
-  assert.match(read('chat/hooks.ts'), /\[id, again, clientEpoch\]/)
+  assert.match(read('chat/hooks.ts'), /\[id, side, again, clientEpoch\]/)
   assert.match(read('chat/Live.tsx'), /\[sessionKey, clientEpoch\]/)
   assert.match(read('chat/Private.tsx'), /\[conversationId, clientEpoch\]/)
 })

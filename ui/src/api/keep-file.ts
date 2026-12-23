@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
 /*
- * Keeping a file Faro handed over on the phone and the tablet (chat/Media.tsx useKeep), done by the app itself:
+ * Keeping a file Faro handed over on the phone and the tablet (chat/Files.tsx useKeep), done by the app itself:
  *
  *   - On the iPhone and the iPad (mobile/ios/App/App/FaroFiles.swift) the app downloads it straight to a file, telling
  *     the page how much has come, and opens the system's share sheet on that file (Save Video, Save to Files…). The

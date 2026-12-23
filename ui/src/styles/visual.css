@@ -1,20 +1,8 @@
 /*
- * Lo que un tablero muestra además de las gráficas (chat/Visual.tsx): fotos en galería, archivos, opciones lado a lado
- * y planes. Las gráficas están en plot.css, las presentaciones en deck.css y los artículos en articulos.css.
+ * Lo que un tablero muestra además de las gráficas (chat/Visual.tsx): el título de lo que enseña y los archivos que Faro
+ * pasa. Las imágenes están en pictures.css; las gráficas, en plot.css; las presentaciones, en deck.css; los artículos,
+ * en articulos.css; las opciones, los planes y las líneas de tiempo, en outline.css.
  */
-
-/*
- * Fotos en galería (chat/Media.tsx).
- *
- * Las fotos del chat usan photo-strip.css en todos los tamaños. Las comparaciones y las instrucciones
- * ilustradas conservan su composición editorial.
- */
-.source {
-  font: var(--t-label);
-  letter-spacing: var(--track);
-  text-transform: uppercase;
-  color: var(--ink-faint);
-}
 .vis-show {
   gap: 12px;
 }
@@ -33,227 +21,41 @@
   display: grid;
   gap: 3px;
 }
-.rail {
-  display: grid;
-  gap: 14px;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-  list-style: none;
-}
-.rail > li {
-  display: flex;
-  min-width: 0;
-  animation: rise var(--slow) var(--ease-out) both;
-  animation-delay: calc(var(--i, 0) * 90ms);
-}
-
-.gallery {
-  display: grid;
-  gap: 14px;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-  list-style: none;
-}
-.gallery > li {
-  display: flex;
-  min-width: 0;
-  animation: rise var(--slow) var(--ease-out) both;
-  animation-delay: calc(var(--i, 0) * 90ms);
-}
-.gallery figure {
-  --tall: min(62vh, 28rem);
-  display: grid;
-  flex: 1;
-  align-content: start;
-  gap: 7px;
-  margin: 0;
-  min-width: 0;
-}
-.gal-label {
-  justify-self: start;
-  max-width: 100%;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font: var(--t-label);
-  letter-spacing: var(--track);
-  text-transform: uppercase;
-  color: var(--ink-soft);
-  background: var(--paper-raised);
-  box-shadow: 0 0 0 1px var(--line-strong);
-  overflow-wrap: anywhere;
-}
-.gallery .pic {
-  width: 100%;
-  height: auto;
-  min-width: 0;
-  aspect-ratio: 4 / 3;
-  padding: 5px;
-  background: var(--paper-raised);
-  border-radius: var(--r-m);
-  box-shadow: 0 0 0 1px var(--line);
-  transition:
-    box-shadow var(--calm) var(--ease),
-    transform var(--calm) var(--ease);
-}
-.gallery .pic:hover:not(:disabled) {
-  box-shadow:
-    0 0 0 1px var(--line-strong),
-    0 18px 34px -28px rgb(var(--shade) / 0.5);
-}
-.gallery .pic img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: calc(var(--r-m) - 5px);
-}
-.gallery[data-n='1'] .gal-card {
-  flex: none;
-  width: min(100%, calc(var(--tall) * var(--shape, 1.5) + 10px));
-}
-.gallery[data-n='1'] .pic {
-  aspect-ratio: var(--shape, 3 / 2);
-}
-.gallery[data-n='1'] .pic img {
-  object-fit: contain;
-}
-.gallery figcaption {
-  display: grid;
-  gap: 3px;
-  padding: 0 5px;
-  font: var(--t-small);
-  color: var(--ink-soft);
-}
-.gal-caption {
-  font-weight: 500;
-  color: var(--ink);
-  text-wrap: pretty;
-}
-.gal-detail {
-  font: var(--t-small);
-  color: var(--ink-soft);
-  text-wrap: pretty;
-}
-/* Modo paso a paso (`proof`): secuencia vertical editorial, cada captura entera con su proporción real. */
-.gallery[data-mode='proof'] {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
-}
-.gallery[data-mode='proof'] > li {
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
-.gallery[data-mode='proof'] > li:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-.gallery[data-mode='proof'] .gal-card {
-  flex: 1;
-  width: 100%;
-  gap: 8px;
-}
-.gallery[data-mode='proof'] .pic {
-  width: min(100%, calc(var(--tall) * var(--shape, 1.5) + 10px));
-  aspect-ratio: var(--shape, 16 / 10);
-}
-.gallery[data-mode='proof'] .pic img {
-  object-fit: contain;
-}
-/* Modo comparativa (`compare`): apilado limpio en móvil (320px+) y dos láminas lado a lado desde 721px. */
-.gallery[data-mode='compare'] {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-}
-.gallery[data-mode='compare'] .gal-card {
-  --tall: min(50vh, 22rem);
-  flex: 1;
-  width: 100%;
-  gap: 8px;
-}
-.gallery[data-mode='compare'] .pic {
-  aspect-ratio: var(--shape, 4 / 3);
-  max-height: var(--tall);
-}
-.gallery[data-mode='compare'] .pic img {
-  object-fit: contain;
-}
-/* Pie editorial en el visor ampliado (PictureViewer): pastilla de papel para garantizar contraste WCAG AA >= 4.5:1 sobre cualquier foto. */
-.pv-words {
-  left: 14px;
-  right: 14px;
-  display: grid;
-  gap: 4px;
-  justify-items: center;
-  width: fit-content;
-  max-width: min(40rem, calc(100vw - 28px));
-  padding: 8px 14px;
-  border-radius: var(--r-m);
-  background: var(--paper-raised);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 12px 32px -18px rgb(var(--shade) / 0.45);
-}
-.pv-label {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font: var(--t-label);
-  letter-spacing: var(--track);
-  text-transform: uppercase;
-  color: var(--ink-soft);
-  background: var(--paper-raised);
-  box-shadow: 0 0 0 1px var(--line-strong);
-}
-.pv-caption {
-  font: var(--t-small);
-  font-weight: 500;
-  color: var(--ink);
-}
-.pv-detail {
-  font: var(--t-small);
-  color: var(--ink-soft);
-}
 
 /*
- * Una foto que Faro le pasa entre sus archivos: la foto misma, montada en papel como un video, con su nombre y lo que
- * pesa debajo y lo que se hace con ella a la derecha. Sola se ve entera, con su forma (`--shape`, la de la foto) y
- * nunca más alta que `--tall`; varias, en la rejilla de la galería y recortadas a la misma forma (se ven enteras al
- * tocarlas).
+ * Lo que va debajo de una foto que Faro le pasa entre sus archivos: cómo se llama, lo que pesa y el control que la
+ * guarda, dibujado.
  */
-.photo {
-  --tall: min(55vh, 24rem);
+.photo-foot {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  padding-top: 7px;
+}
+.photo-keep {
+  position: relative;
   display: grid;
-  flex: 1;
-  align-content: start;
-  gap: 4px;
-  margin: 0;
-  padding: 5px;
-  min-width: 0;
-  background: var(--paper-raised);
-  border-radius: var(--r-m);
-  box-shadow: 0 0 0 1px var(--line);
-}
-.photo .pic {
-  width: 100%;
-  height: auto;
-  min-width: 0;
-  aspect-ratio: 4 / 3;
-  border-radius: calc(var(--r-m) - 5px);
-}
-.photo .pic img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.photos[data-n='1'] .photo {
   flex: none;
-  width: min(100%, calc(var(--tall) * var(--shape, 1.3333) + 10px));
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  transition: background var(--quick) var(--ease);
 }
-.photos[data-n='1'] .photo .pic {
-  aspect-ratio: var(--shape, 4 / 3);
+.photo-keep:hover {
+  background: var(--paper-sunk);
 }
-.photos[data-n='1'] .photo .pic img {
-  object-fit: contain;
+.photo-keep[aria-busy='true'] {
+  opacity: 0.45;
+  cursor: progress;
+}
+@media (pointer: coarse) {
+  .photo-keep::before {
+    content: '';
+    position: absolute;
+    inset: -5px;
+  }
 }
 
 /* Los archivos que Faro le pasa: una ficha cada uno, con lo único que se hace con ella a la derecha. */
@@ -475,42 +277,4 @@ button.file-act.busy {
   outline: 2px solid var(--line-strong);
   outline-offset: 2px;
   border-radius: 4px;
-}
-
-/* El video en grande: sobre la conversación, como una foto. */
-.film-viewer .pv-page {
-  position: absolute;
-  inset: 0;
-}
-.film-viewer .pv-box video {
-  max-width: 100%;
-  max-height: 100%;
-  min-height: 0;
-  border-radius: var(--r-s);
-  box-shadow: 0 30px 80px -40px rgb(var(--shade) / 0.6);
-  cursor: default;
-}
-
-/* Opciones lado a lado, planes y líneas de tiempo: styles/outline.css (chat/Outline.tsx). */
-
-@media (min-width: 721px) {
-  .gallery[data-mode='compare'] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-  }
-}
-
-:root[data-still] .gallery > li,
-:root[data-still] .gallery .pic,
-:root[data-away] .gallery > li,
-:root[data-away] .gallery .pic {
-  animation: none;
-  transition: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .gallery > li,
-  .gallery .pic {
-    animation: none;
-    transition: none;
-  }
 }

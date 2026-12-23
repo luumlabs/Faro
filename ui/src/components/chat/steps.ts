@@ -79,6 +79,7 @@ export const WORDS: Record<string, Words> = {
   route: { did: tx('chat.mostroElTrayecto'), many: tx('chat.mostroNTrayectos'), doing: tx('chat.dibujandoElTrayecto'), icon: 'globe' },
   showcompare: { did: tx('chat.mostroUnaComparativa'), many: tx('chat.mostroNComparativas'), doing: tx('chat.mostrandoUnaComparativa'), icon: 'camera' },
   showproof: { did: tx('chat.mostroUnPasoAPaso'), doing: tx('chat.mostrandoUnPasoAPaso'), icon: 'camera' },
+  showdone: { did: tx('chat.mostroComoQuedo'), doing: tx('chat.mostrandoComoQuedo'), icon: 'camera' },
   showcalendar: { did: tx('chat.mostroUnCalendario'), many: tx('chat.mostroNCalendarios'), doing: tx('chat.dibujandoUnCalendario'), icon: 'tasks' },
   showsteps: { did: tx('chat.preparoLosPasos'), many: tx('chat.preparoNPlanes'), doing: tx('chat.preparandoLosPasos'), icon: 'tasks' },
   showchecklist: { did: tx('chat.preparoUnaLista'), many: tx('chat.preparoNListas'), doing: tx('chat.preparandoUnaLista'), icon: 'tasks' },
@@ -287,10 +288,10 @@ export function shownOf(name: string, args: unknown, visual?: unknown): { kind: 
 /** One piece and what it counts: a picture is counted as a picture, anything else as one piece. */
 type Piece = { kind: string; n: number }
 
-/** A gallery's pictures: compared, step by step, or so many shown. */
+/** A gallery's pictures: compared, how something ended up, step by step, or so many shown. */
 const pictureKind = (mode: string | undefined, n: number): Piece => {
   const m = mode?.toLowerCase()
-  return m === 'compare' ? { kind: 'showcompare', n: 1 } : m === 'proof' ? { kind: 'showproof', n: 1 } : { kind: 'showimage', n: Math.max(1, n) }
+  return m === 'compare' ? { kind: 'showcompare', n: 1 } : m === 'proof' ? { kind: n > 1 ? 'showproof' : 'showdone', n: 1 } : { kind: 'showimage', n: Math.max(1, n) }
 }
 
 /** The pieces of one call: one kind for all of them (and they add up), or a board. */
@@ -1009,16 +1010,9 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
     case 'show_image': {
       // Its mode and its pictures as the result shows them: a gallery of four is four, whatever its list was called.
       const shown = shownOf('show_image', a, s.result?.visual)
-      const mode = shown?.kind === 'showcompare' ? 'compare' : shown?.kind === 'showproof' ? 'proof' : ''
+      const w = shown && shown.kind !== 'showimage' ? WORDS[shown.kind] : undefined
       const n = picturesOf(s)
-      const title =
-        mode === 'compare'
-          ? vt(tx('chat.mostrandoUnaComparativa'), tx('chat.mostroUnaComparativa'))
-          : mode === 'proof'
-            ? vt(tx('chat.mostrandoUnPasoAPaso'), tx('chat.mostroUnPasoAPaso'))
-            : n > 1
-              ? vt(tx('chat.mostrandoUnasImagenes'), tx('chat.mostroNImagenes', { n }))
-              : vt(tx('chat.mostrandoUnaImagen2'), tx('chat.mostroUnaImagen'))
+      const title = w ? vt(w.doing, w.did) : n > 1 ? vt(tx('chat.mostrandoUnasImagenes'), tx('chat.mostroNImagenes', { n })) : vt(tx('chat.mostrandoUnaImagen2'), tx('chat.mostroUnaImagen'))
       return { icon: 'camera', title, detail: quoted(a.title ?? a.caption, 50) }
     }
     case 'agent_directory':

@@ -19,7 +19,9 @@ import { Safe } from '../ui/Safe.tsx'
 import { Handoff } from './Handoff.tsx'
 import { QueueSteering, queuedActionLabel } from './QueueSteering.tsx'
 import { useConnectorNames } from './hooks.ts'
-import { Docs, Pictures, type PictureRef } from './Media.tsx'
+import { Album } from './Album.tsx'
+import { Docs } from './Files.tsx'
+import { HerPictures, type PictureRef } from './Picture.tsx'
 import { AccountRequests, ChatLogin, ProtonKey, ProviderKey, TakenWhole } from './Private.tsx'
 import { VisualContext, type VisualMessage } from './context.ts'
 import { Prose } from './Prose.tsx'
@@ -93,7 +95,7 @@ const HerBubble = memo(function HerBubble({ m, waits, there, found, conversation
       <div className="said hers">
         {/* On its way to the Mac: its pictures say so. Not one that waits for Faro, nor one the Mac has already named
             (`storedId`): those are there, also while the stored message has not taken this bubble's place yet. */}
-        <Pictures images={images} hers travelling={!!m.pending && !m.failed && !m.storedId} />
+        <HerPictures images={images} travelling={!!m.pending && !m.failed && !m.storedId} />
         <Docs docs={docRefs(m.files)} />
         {m.content && <span className="selectable">{m.content}</span>}
         {/* What she pointed to with it: the cards, the passages, Faro's words; a touch opens each one again. */}
@@ -220,7 +222,7 @@ const StretchBlock = memo(function StretchBlock({ stretch, conversationId, live,
       {view.visuals.map((m) => (
         <ShownVisual key={m.id} id={m.id} createdAt={m.createdAt} visual={m.visual} />
       ))}
-      <Pictures images={view.pictures} />
+      <Album images={view.pictures} label={t('chat.galeria')} />
       {/* The answer names its first stored reply; while it is still being written it names none (it is not kept yet). */}
       {said && <Prose text={sources && !live ? foldSourceLinks(answer, sources) : answer} writing={view.writing} className="said his" messageId={view.writing ? undefined : view.reading.answerIds[0]} />}
       {said && !live && sources && sources.length > 0 && <Sources sources={sources} />}

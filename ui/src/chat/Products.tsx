@@ -8,7 +8,7 @@ import { Mark } from '../art/Marks.tsx'
 import { brandOfAddress } from '../art/marks.ts'
 import { Sketch } from '../art/Sketch.tsx'
 import { cleanPageDescription, splitEditorialNote, type Placed } from '../components/chat/articles.ts'
-import { pageAt, pageForKey } from '../components/chat/carousel.ts'
+import { pageForKey } from '../components/chat/carousel.ts'
 import type { LinkCard } from '../components/chat/visual/types.ts'
 import { stillNow } from '../components/explore/motion.ts'
 import { dayShort, daysAgo, num, pct, shopPriceParts } from '../fmt.ts'
@@ -16,10 +16,10 @@ import { t } from '../i18n/index.ts'
 import { CardTitle, Ring, useCard, type CardPlace, type CardWays } from './Card.tsx'
 import { useMedia } from './hooks.ts'
 import { useLayer, useSheetDrag } from './layer.ts'
-import { PictureViewer } from './Media.tsx'
 import { useGround, useNear } from './print.ts'
 import { Shelf } from './Shelf.tsx'
-import { dragSideways } from './sideways.ts'
+import { Minis, Turner } from './Turner.tsx'
+import { PictureViewer } from './Viewer.tsx'
 import '../styles/productos.css'
 
 /*
@@ -36,12 +36,13 @@ import '../styles/productos.css'
 
 /**
  * A picture of a thing, printed as its ground asks (chat/print.ts). Without one, a drawing of Faro's: the box of a thing
- * that is sold, or the wash painted from the name (art/blot.ts) of what is not (a place, a book).
+ * that is sold, or the wash painted from the name (art/blot.ts) of what is not (a place, a book). `small`: one of those
+ * under the picture.
  */
-function Print({ id, row, name }: { id?: string; row?: string; name?: string }) {
+function Print({ id, row, name, small = false }: { id?: string; row?: string; name?: string; small?: boolean }) {
   const frame = useRef<HTMLSpanElement>(null)
   const near = useNear(frame, row)
-  const { url, failed } = useMedia(near ? id : undefined)
+  const { url, failed } = useMedia(near ? id : undefined, small ? 480 : 1440)
   const [cut, read] = useGround(id)
   const none = !id || failed
   return (
@@ -51,45 +52,17 @@ function Print({ id, row, name }: { id?: string; row?: string; name?: string }) 
   )
 }
 
-/** A thing's pictures, one at a time: turned with a finger, the trackpad or the mouse, or by touching a small one. */
+/** A thing's pictures, one at a time, and the small ones that say there are more (chat/Turner.tsx). */
 function Photos({ ids, at, onTurn, onOpen }: { ids: string[]; at: number; onTurn: (i: number) => void; onOpen?: () => void }) {
-  const strip = useRef<HTMLOListElement>(null)
-  useEffect(() => (strip.current ? dragSideways(strip.current) : undefined), [])
-  // Turned from outside (a small picture, an arrow key): the strip goes there. While it slides by itself it is there already.
-  const seen = useRef(at)
-  useEffect(() => {
-    const el = strip.current
-    if (!el || seen.current === at) return
-    seen.current = at
-    el.scrollTo({ left: at * el.clientWidth, behavior: stillNow() ? 'instant' : 'smooth' })
-  }, [at])
   return (
     <div className="pr-photos">
-      <ol
-        ref={strip}
-        className="pr-strip"
-        onScroll={(e) => {
-          const now = pageAt(e.currentTarget.scrollLeft, e.currentTarget.clientWidth, ids.length)
-          // On its way to where it was sent, it passes over others: they are not where she is.
-          if (now === seen.current || (seen.current === at && Math.abs(now * e.currentTarget.clientWidth - e.currentTarget.scrollLeft) > 2)) return
-          seen.current = now
-          onTurn(now)
-        }}
-      >
-        {ids.map((id, i) => (
-          <li key={id} aria-hidden={i !== at || undefined} onClick={onOpen}>
-            <Print id={id} row=".pr-strip" />
-          </li>
-        ))}
-      </ol>
+      <Turner n={ids.length} at={at} onTurn={onTurn} onOpen={onOpen}>
+        {(i) => <Print id={ids[i]} row=".turner" />}
+      </Turner>
       {ids.length > 1 && (
-        <div className="pr-minis">
-          {ids.map((id, i) => (
-            <button key={id} type="button" aria-label={t('chat.imagenDe', { n: i + 1, total: ids.length })} aria-pressed={i === at} onClick={() => onTurn(i)}>
-              <Print id={id} />
-            </button>
-          ))}
-        </div>
+        <Minis n={ids.length} at={at} onTurn={onTurn}>
+          {(i) => <Print id={ids[i]} small />}
+        </Minis>
       )}
     </div>
   )
@@ -307,7 +280,15 @@ function Detail({ item, card, onClose }: { item: LinkCard; card: CardWays; onClo
           <Ring card={{ ...card, toggle: card.toggle && then(card.toggle) }} title={item.title} />
         </div>
       </div>
-      {large && <PictureViewer images={photos.map((id) => ({ id, mime: '', caption: item.title, site: item.site }))} start={at} onClose={() => setLarge(false)} />}
+      {large && (
+        <PictureViewer
+          images={photos.map((id) => ({ id, caption: item.title, site: item.site }))}
+          start={at}
+          onTurn={setAt}
+          tile={(i) => held.current?.querySelectorAll('.turner .pr-print')[i]}
+          onClose={() => setLarge(false)}
+        />
+      )}
     </div>,
     document.body,
   )

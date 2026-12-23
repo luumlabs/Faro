@@ -258,7 +258,7 @@ function said(kind: string, w: Words, n: number): string {
 }
 
 /** The kinds of work that show her something (a visual tool's, steps.ts `shownOf`): one after another, they share a verb. */
-const SHOWN = new Set(['chart', 'table', 'slides', 'links', 'things', 'showimage', 'files', 'facts', 'weather', 'route', 'showcompare', 'showproof', 'showcalendar', 'showsteps', 'showchecklist', 'showtimeline', 'showcomparison', 'showtree', 'showdiagram', 'showquadrant', 'showfigures', 'mixed'])
+const SHOWN = new Set(['chart', 'table', 'slides', 'links', 'things', 'showimage', 'files', 'facts', 'weather', 'route', 'showcompare', 'showproof', 'showdone', 'showcalendar', 'showsteps', 'showchecklist', 'showtimeline', 'showcomparison', 'showtree', 'showdiagram', 'showquadrant', 'showfigures', 'mixed'])
 
 /** A phrase of showing as its verb and its thing: «te preparé» and «un tablero», «showed you» and «a calendar». */
 const VERB_THING = /^(.*?)\s((?:un|una|unos|unas|el|la|los|las|a|an|the|some|\d+)\s.+)$/u
@@ -291,6 +291,8 @@ export interface WorkSummary {
   text: string
   /** How many steps the turn took, whatever became of them. */
   count: number
+  /** All it did was show her things, and it did: with them in sight there is nothing to tell. */
+  inSight: boolean
   /** Something did not simply work out (failed, blocked, unconfirmed, only asked). */
   trouble: boolean
   /** The words already say what did not come out («6 pasos no salieron»), so no state word needs to repeat it. */
@@ -335,8 +337,10 @@ export function workSummary(messages: Message[], { live = false, liveTools = [] 
   const searchCall = calls.find((c) => c.name === 'web_search' || c.name === 'web_reddit' || c.name === 'web_youtube')
   const searchArgs = parseArgs(searchCall?.arguments ?? '')
   const query = clip(searchArgs.query ?? (searchArgs.subreddit ? `r/${String(searchArgs.subreddit).replace(/^r\//i, '')}` : undefined), 32)
+  // What was shown is in sight: it is only told when there is no other work to tell.
+  const work = [...kinds].filter(([k]) => !SHOWN.has(k))
   const done = shareVerb(
-    [...kinds.entries()].map(([k, { w, n }]) => ({
+    (work.length ? work : [...kinds]).map(([k, { w, n }]) => ({
       kind: k,
       text: k === 'read' && hosts.size ? tx('chat.sumLei', { site: [...hosts][0]!, more: hosts.size > 1 ? tx('chat.sumYMas', { n: hosts.size - 1 }) : '' }) : k === 'search' && n === 1 && query ? tx('chat.sumBusque', { query }) : said(k, w, n),
     })),
@@ -356,6 +360,7 @@ export function workSummary(messages: Message[], { live = false, liveTools = [] 
   return {
     text: capitalize(list(parts)),
     count: total,
+    inSight: total > 0 && calls.length === total && !work.length,
     trouble: notDone.length > 0 || count('declined') > 0,
     told: notDone.length > 0,
     counted: total > 1 && (failed === total || unfinished === total),

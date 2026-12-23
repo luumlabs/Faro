@@ -181,9 +181,16 @@ export function galleryImages(images: unknown): GalleryImage[] {
     if (detail) picture.detail = detail.slice(0, 280)
     const site = words(raw.site)
     if (site) picture.site = site
+    if (raw.shot === true) picture.shot = true
+    const px = pixels(raw.px)
+    if (px) picture.px = px
     return [picture]
   })
 }
+
+/** A picture's width and height as the Mac read them: two whole numbers, or nothing. */
+export const pixels = (raw: unknown): [number, number] | undefined =>
+  Array.isArray(raw) && raw.length === 2 && raw.every((n) => Number.isInteger(n) && n > 0 && n < 100_000) ? [raw[0], raw[1]] : undefined
 
 /** A type her system may be told a saved or shared file is: a plain one, never a page's or a drawing's that runs. */
 const FILE_TYPE = /^(?:application\/(?:pdf|json|rtf|msword|xml|yaml|vnd\.[a-z0-9.-]+)|text\/(?:plain|csv|markdown|tab-separated-values|calendar|vcard)|image\/(?:png|jpeg|gif|webp)|video\/(?:mp4|quicktime|webm)|audio\/(?:mp4|mpeg|wav|aac))$/
@@ -203,6 +210,8 @@ export function fileCards(items: unknown): FileCard[] {
     const card: FileCard = { name, mime: typeof raw.mime === 'string' && FILE_TYPE.test(raw.mime) ? raw.mime : 'application/octet-stream', size: Number(raw.size) > 0 ? Number(raw.size) : 0, ...kept }
     if ('file' in kept && isImageId(raw.poster)) card.poster = raw.poster
     if ('file' in kept && typeof raw.duration === 'number' && raw.duration > 0 && raw.duration < 1e7) card.duration = raw.duration
+    const px = pixels(raw.px)
+    if (px) card.px = px
     return [card]
   })
 }

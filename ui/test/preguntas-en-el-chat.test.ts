@@ -412,6 +412,44 @@ test('an answer finishing without a tool receipt can hide its activity line with
   }
 })
 
+test('an answer that only showed something says nothing over it, and the line it had at work folds away', async (t) => {
+  const host = dom.document.body.appendChild(dom.document.createElement('div'))
+  const root = createRoot(host as unknown as Element)
+  t.after(() => {
+    root.unmount()
+    host.parentNode?.removeChild(host)
+  })
+  const createdAt = new Date().toISOString()
+  const shows = (extra: object[] = []) => [
+    { id: 'm_ask', role: 'assistant', content: '', toolCalls: [{ id: 'k1', name: 'show_image', arguments: '{"image":"last"}' }, ...extra] },
+    { id: 'm_shown', role: 'tool', content: 'Mostré a tu persona una imagen.', toolCallId: 'k1', toolName: 'show_image', visual: { v: 1, kind: 'board', charts: [{ type: 'gallery', images: [{ image: 'img_a' }] }] } },
+  ]
+  const words = { id: 'm_said', role: 'assistant', content: 'Esta es la del mirador.', progressNotes: [{ id: 'prn_1', group: 'work', kind: 'started', at: createdAt }] }
+  const draw = async (messages: object[], live: boolean) => {
+    const stretch = { messages: messages.map((m, i) => ({ seq: i + 1, conversationId: CNV, source: 'agent', hidden: false, createdAt, ...m })) }
+    const activity = readStretch(stretch as Parameters<typeof readStretch>[0], CNV, { live })
+    flushSync(() => root.render(createElement(view.WorkLine, { conversationId: CNV, view: activity, names: new Map(), live })))
+    await settle(30)
+    return host.querySelector('.work')
+  }
+  // Read again later: the picture is there, and nothing over it.
+  assert.equal(await draw([...shows(), words], false) === null, true)
+  // At work it says what it is doing; once it is done, its line goes, and is out of reach while it does.
+  const line = (await draw(shows().slice(0, 1), true))!
+  assert.equal(line.getAttribute('data-over'), null)
+  await draw([...shows(), words], false)
+  assert.equal(host.querySelector('.work')!.getAttribute('data-over'), '')
+  assert.equal(host.querySelector('.work-line')!.hasAttribute('inert'), true)
+  // With a page read on the way, that is what is told.
+  const read = [{ id: 'k0', name: 'web_fetch', arguments: '{"url":"https://miradores.example/norte"}' }]
+  const page = { id: 'm_page', role: 'tool', content: '# El norte\nhttps://miradores.example/norte\n\nTexto', toolCallId: 'k0', toolName: 'web_fetch' }
+  root.render(null)
+  await settle(30)
+  const told = (await draw([...shows(read), page, words], false))!.textContent
+  assert.match(told, /Leí miradores\.example/)
+  assert.doesNotMatch(told, /mostré/)
+})
+
 test('Ten requests take one card, preserve the notification targets and keep the oldest first', async (t) => {
   const c = await chat(t)
   const approvals = Array.from({ length: 10 }, (_, i) => ({

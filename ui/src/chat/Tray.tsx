@@ -74,7 +74,7 @@ const isField = (el: Element | null) => !!el && (el instanceof HTMLTextAreaEleme
 
 /** A picked card in the hand: its picture (or its watercolour), mounted, a little turned. */
 function Thumb({ p, i }: { p: Pick; i: number }) {
-  const picture = useMedia(p.image)
+  const picture = useMedia(p.image, 480)
   return (
     <span className="tr-thumb" style={{ rotate: `${[-3, 2, -1][i % 3]}deg` }}>
       {p.image && !picture.failed ? picture.url && <img src={picture.url} alt="" draggable={false} /> : <Wash scene="still" seed={cardSeed(p.url)} size="card" />}

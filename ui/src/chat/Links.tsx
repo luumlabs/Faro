@@ -42,7 +42,7 @@ function useSaid(item: LinkCard) {
  * what a touch does, asking about it, picking it. `compact` is its headline alone.
  */
 function Story({ item, place, photo, compact }: { item: LinkCard; place: CardPlace; photo: StoryPhoto; compact: boolean }) {
-  const picture = useMedia(compact ? undefined : item.image)
+  const picture = useMedia(compact ? undefined : item.image, 1440)
   const pictured = !compact && !!item.image && !picture.failed
   const reader = useReader()
   const here = !!reader && opensHere(item, place.message)
@@ -114,7 +114,7 @@ function Story({ item, place, photo, compact }: { item: LinkCard; place: CardPla
  * so instead of pretending a preview.
  */
 function PlainLink({ item, place }: { item: LinkCard; place: CardPlace }) {
-  const picture = useMedia(item.image)
+  const picture = useMedia(item.image, 480)
   const pictured = !!item.image && !picture.failed
   const reader = useReader()
   const card = useCard(item, place, () => {

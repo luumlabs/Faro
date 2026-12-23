@@ -1,5 +1,5 @@
 /*
- * A picture seen large: how it is magnified and moved under her fingers (ui/test/zoom.test.ts). Pure: chat/Media.tsx
+ * A picture seen large: how it is magnified and moved under her fingers (ui/test/zoom.test.ts). Pure: chat/Viewer.tsx
  * only turns touches into these numbers and these numbers into a transform.
  *
  * A view is `translate(x, y) scale(scale)` around the centre of its box. Points are measured from that centre.

@@ -639,6 +639,31 @@
   min-height: calc(44px + var(--work-row));
 }
 
+/* Lo único que hizo fue enseñar algo, y ya está a la vista: la frase se recoge, y con ella su hueco en el turno. */
+.work[data-over] {
+  animation: work-over var(--calm) var(--ease) both;
+}
+.work[data-over] > .work-line,
+.work[data-over] > .work-static {
+  animation: work-over-line var(--calm) var(--ease) both;
+}
+@keyframes work-over {
+  to {
+    margin-bottom: -12px;
+    opacity: 0;
+  }
+}
+@keyframes work-over-line {
+  from {
+    max-height: 5rem;
+  }
+  to {
+    min-height: 0;
+    max-height: 0;
+    padding-block: 0;
+  }
+}
+
 @media (hover: hover) {
   button.work-line:hover,
   .work-burst > summary:hover {
@@ -1143,254 +1168,9 @@ button.work-line:focus-visible,
   overflow-wrap: anywhere;
 }
 
-/* Imágenes: su caja tiene el alto desde el principio; la que llega tarde no mueve nada. */
-.pics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.pic {
-  display: block;
-  height: 220px;
-  min-width: 120px;
-  max-width: 100%;
-  overflow: hidden;
-  background: var(--paper-sunk);
-  border-radius: var(--r-s);
-}
-.pic img {
-  display: block;
-  height: 100%;
-  width: auto;
-  max-width: 100%;
-  object-fit: contain;
-  animation: appear var(--calm) var(--ease) both;
-}
-.pic.hers {
-  position: relative;
-  width: 96px;
-  height: 96px;
-  min-width: 0;
-  background: var(--line);
-}
-.pic.hers img {
-  width: 100%;
-  object-fit: cover;
-  transition:
-    filter calc(var(--calm) * 1.3) var(--ease),
-    opacity calc(var(--calm) * 1.3) var(--ease);
-}
-/* Lo suyo aún de camino a la Mac: la foto espera en tinta, con la luz dando la vuelta, y toma sus colores al llegar. */
-.pic.hers.travels img {
-  filter: grayscale(1) contrast(0.9);
-  opacity: 0.72;
-}
-.pic.hers .pic-way {
-  --way: 2.2;
-  animation: appear var(--calm) var(--ease) both;
-}
-/* Una foto de camino: un punto de la luz del faro recorre su borde, con una estela que se apaga detrás. Es el único
-   color; quieta (sin movimiento), la luz espera en su esquina. */
-.pic-way {
-  --turn: 1.7s;
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
-  fill: none;
-  stroke: var(--mark-beam);
-  stroke-linecap: round;
-  stroke-width: var(--way, 3);
-}
-/* Cada trazo descansa donde entra en la vuelta (--at, en centésimas del borde): la estela, de lo más tenue a lo más
-   vivo, y la luz en su punta. */
-.pic-way path {
-  stroke-dashoffset: var(--at);
-}
-.pic-way-far {
-  --at: 0;
-  stroke-dasharray: 34 66;
-  opacity: 0.12;
-}
-.pic-way-wake {
-  --at: -12;
-  stroke-dasharray: 22 78;
-  opacity: 0.2;
-}
-.pic-way-near {
-  --at: -23;
-  stroke-dasharray: 11 89;
-  opacity: 0.34;
-}
-.pic-way-light {
-  --at: -34;
-  stroke-dasharray: 0.01 99.99;
-  stroke-width: calc(var(--way, 3) * 1.6);
-  filter: drop-shadow(0 0 2px var(--mark-beam));
-}
-/* La vuelta va en números llanos, de 0 a −100: con un calc() sobre la variable Chromium no la interpola y la luz no
-   se movía. Cada trazo entra en ella por donde descansa, con su retraso. */
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-still]) .pic-way path {
-    animation: pic-way var(--turn) linear infinite;
-    animation-delay: calc(var(--turn) * var(--at) / 100);
-  }
-}
-:root[data-away] .pic-way path {
-  animation-play-state: paused;
-}
-@keyframes pic-way {
-  from {
-    stroke-dashoffset: 0;
-  }
-  to {
-    stroke-dashoffset: -100;
-  }
-}
-.pic.ready {
-  cursor: zoom-in;
-}
-.pic-none {
-  display: grid;
-  place-items: center;
-  height: 100%;
-  padding: 0 14px;
-  font: var(--t-small);
-  color: var(--ink-faint);
-}
-/* Las imágenes, en grande, sobre la conversación: una cada vez, y el dedo (o las flechas) pasa a la siguiente. */
-.pic-viewer {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  background: var(--paper-sunk);
-  animation: appear var(--calm) var(--ease) both;
-}
-.pv-strip {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior: contain;
-  scroll-snap-type: x mandatory;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-}
-.pv-strip::-webkit-scrollbar {
-  display: none;
-}
-/* Ampliada, la imagen es lo que se mueve: la tira se queda quieta. */
-.pv-strip.locked {
-  overflow-x: hidden;
-}
-.pv-page {
-  flex: 0 0 100%;
-  display: grid;
-  min-width: 0;
-  padding: calc(62px + var(--safe-top)) 20px calc(62px + var(--safe-bottom));
-  scroll-snap-align: center;
-  scroll-snap-stop: always;
-  cursor: zoom-out;
-}
-.pv-box {
-  display: grid;
-  place-items: center;
-  min-width: 0;
-  min-height: 0;
-  touch-action: pan-x;
-}
-.pv-strip.locked .pv-box {
-  touch-action: none;
-}
-.pv-box img {
-  max-width: 100%;
-  max-height: 100%;
-  min-height: 0;
-  object-fit: contain;
-  border-radius: var(--r-s);
-  box-shadow: 0 30px 80px -40px rgb(var(--shade) / 0.6);
-  cursor: zoom-in;
-}
-.pv-strip.locked img {
-  cursor: grab;
-}
-/* Acercarla o devolverla a su sitio va despacio; bajo los dedos, sigue a los dedos. */
-.pv-box img.gently {
-  transition: transform var(--calm) var(--ease);
-}
-.pv-top {
-  position: absolute;
-  top: calc(12px + var(--safe-top));
-  left: 14px;
-  right: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  pointer-events: none;
-}
-.pv-top > * {
-  pointer-events: auto;
-}
-.pv-count {
-  margin-right: auto;
-  padding-left: 6px;
-  font: var(--t-small);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-soft);
-}
-.pv-send,
-.pv-close,
-.pv-turn {
-  background: var(--paper-raised);
-  box-shadow: 0 0 0 1px var(--line);
-}
-/* Lo que lleva guardar un video grande lo dice el botón mismo: cifras que no bailan, y la tinta más suave mientras trae. */
-.pv-send {
-  max-width: calc(100vw - 96px);
-  font-variant-numeric: tabular-nums;
-}
-.pv-send.busy {
-  color: var(--ink-soft);
-  cursor: progress;
-}
-.pv-turn {
-  position: absolute;
-  top: 50%;
-  margin-top: -19px;
-}
-.pv-prev {
-  left: 14px;
-}
-.pv-next {
-  right: 14px;
-}
-/* Con el dedo se desliza: las flechas son para el puntero. */
-@media (pointer: coarse) {
-  .pv-turn {
-    display: none;
-  }
-}
-.pv-words {
-  position: absolute;
-  left: 20px;
-  right: 20px;
-  bottom: calc(18px + var(--safe-bottom));
-  margin: 0 auto;
-  max-width: 40rem;
-  text-align: center;
-  text-wrap: balance;
-  font: var(--t-small);
-  color: var(--ink-soft);
-}
+/* Las imágenes, en pictures.css; en grande, en viewer.css. */
 
-/* Lo que te muestra: gráficas y tablas (chat/Visual.tsx). Las tarjetas, la galería y las láminas, en visual.css. */
+/* Lo que te muestra: gráficas y tablas (chat/Visual.tsx). Los archivos que Faro pasa, en visual.css. */
 .vis {
   display: grid;
   gap: 14px;
@@ -2398,9 +2178,6 @@ button.work-line:focus-visible,
   }
   .vis-columns {
     grid-template-columns: 1fr;
-  }
-  .pic {
-    height: 180px;
   }
 }
 /* El iPhone: la vista no se encoge con el teclado (api/keyboard.ts dice cuánto tapa). Mientras el teclado se mueve,

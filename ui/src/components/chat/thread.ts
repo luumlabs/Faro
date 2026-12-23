@@ -1,7 +1,7 @@
 import { redditCommentIdentity } from '../../../../shared/reddit-comment.ts'
 import type { Message } from '../../api/store.ts'
 import { answeredMark, arrange, group, NOTE_TOOLS, readTurn, shownStretches, type ChatMessage, type Reading, type Stretch } from './turn.ts'
-import type { GalleryChart, FilesChart } from './visual/types.ts'
+import type { FileCard, FilesChart, GalleryChart, GalleryImage, GalleryMode } from './visual/types.ts'
 import { fileCards, galleryImages, readVisual, visualImages } from './visual/read.ts'
 import { cleanUrl, turnSources } from './steps.ts'
 import { vaultHost } from '../../../../shared/vault-hosts.ts'
@@ -220,7 +220,7 @@ export interface StretchView {
   /** Charts, tables and decks a tool showed. */
   visuals: Message[]
   /** Pictures a tool showed or made, but for the ones a gallery or a slide of the same stretch already shows in its place. */
-  pictures: { id: string; mime: string }[]
+  pictures: NonNullable<Message['images']>
   /** She stopped it. */
   stopped: boolean
 }
@@ -298,52 +298,59 @@ export function foldSourceLinks(text: string, sources: readonly Source[]): strin
   return links && /^(?:[\s.,·*•-]|\b(?:and|y)\b)*$/i.test(rest) ? text.slice(0, match.index).trimEnd() : text
 }
 
-// Some providers show one photo per call. Coalesce adjacent photo-only boards in this stretch
-// without changing the saved messages, comparison layouts, slides or file actions.
+interface PhotoGroup {
+  first: Message
+  type: 'gallery' | 'files'
+  mode: GalleryMode
+  locale: string
+  /** What each message showed: its pictures, and what it said of all of them. */
+  parts: { title?: string; more: (string | undefined)[]; images: GalleryImage[]; files: FileCard[] }[]
+}
+
+const joined = (...parts: unknown[]) => [...new Set(parts.filter((p) => typeof p === 'string' && p.trim()))].join(' · ') || undefined
+
+/** The pictures of one message, when it shows nothing else and they may go with the ones beside it; a before and an after stand alone. */
+function photosOf(message: Message): PhotoGroup | undefined {
+  const board = readVisual(message.visual)
+  const c = board?.kind === 'board' && board.charts.length === 1 ? board.charts[0]! : undefined
+  if (board?.kind !== 'board' || !c) return undefined
+  const group = { first: message, locale: board.locale }
+  if (c.type === 'gallery' && c.mode !== 'compare') {
+    const images = galleryImages(c.images)
+    return images.length ? { ...group, type: 'gallery', mode: c.mode ?? 'resource', parts: [{ title: joined(board.title, c.title), more: [c.subtitle, c.caption], images, files: [] }] } : undefined
+  }
+  if (c.type === 'files' && !board.title && !c.title && !c.caption && !c.subtitle) {
+    const files = fileCards(c.items)
+    return files.length && files.every((f) => f.image) ? { ...group, type: 'files', mode: 'resource', parts: [{ more: [], images: [], files }] } : undefined
+  }
+  return undefined
+}
+
+/** What a group of messages shows, as one: an album, the steps of what was done, or her photos. */
+function together({ type, mode, parts }: PhotoGroup): GalleryChart | FilesChart {
+  if (type === 'files') return { type, items: parts.flatMap((p) => p.files) }
+  // One name said of all of them (or said once, of what is done step by step) names them all; else, each has its own.
+  const names = new Set(parts.map((p) => p.title))
+  if (mode === 'proof') names.delete(undefined)
+  const title = names.size === 1 ? [...names][0] : undefined
+  const images = parts.flatMap((p) => p.images.map((g) => ({ ...g, caption: joined(!title && p.title, g.caption), detail: joined(p.more[0], g.detail, p.more[1]) })))
+  return { type, mode, ...(title ? { title } : {}), images }
+}
+
+/**
+ * Some providers show one photo per call, and what is being done is shown as it goes, a picture at each step: messages
+ * next to each other that only show pictures of one kind are drawn as one. The saved messages do not change.
+ */
 function photoGroups(visuals: Message[]): Message[] {
   if (visuals.length < 2) return visuals
-  const result: Message[] = []
-  let group: { first: Message; chart: GalleryChart | FilesChart; locale: string; size: number } | undefined
-  const flush = () => {
-    if (!group) return
-    const { first, chart, locale, size } = group
-    result.push(size === 1 ? first : { ...first, visual: { v: 1, kind: 'board', locale, charts: [chart] } })
-    group = undefined
-  }
+  const out: (Message | PhotoGroup)[] = []
   for (const message of visuals) {
-    const board = readVisual(message.visual)
-    if (board?.kind === 'board' && board.charts.length === 1) {
-      const c = board.charts[0]!
-      if (group && (c.type !== group.chart.type || board.locale !== group.locale)) flush()
-      if (c.type === 'gallery' && (!c.mode || c.mode === 'resource')) {
-        const images = galleryImages(c.images)
-        if (images.length) {
-          group ??= { first: message, chart: { type: 'gallery', mode: 'resource', images: [] }, locale: board.locale, size: 0 }
-          const join = (...parts: unknown[]) => [...new Set(parts.filter(p => typeof p === 'string' && p.trim()))].join(' · ') || undefined
-          if (group.chart.type === 'gallery') {
-            for (const g of images) group.chart.images.push({ ...g, caption: join(board.title, c.title, g.caption), detail: join(c.subtitle, g.detail, c.caption) })
-            group.size++
-            continue
-          }
-        }
-      }
-      if (c.type === 'files' && !board.title && !c.title && !c.caption && !c.subtitle) {
-        const items = fileCards(c.items)
-        if (items.length && items.every(f => f.image)) {
-          group ??= { first: message, chart: { type: 'files', items: [] }, locale: board.locale, size: 0 }
-          if (group.chart.type === 'files') {
-            for (const item of items) group.chart.items.push(item)
-            group.size++
-            continue
-          }
-        }
-      }
-    }
-    flush()
-    result.push(message)
+    const photos = photosOf(message)
+    const last = out.at(-1)
+    if (photos && last && 'parts' in last && last.type === photos.type && last.mode === photos.mode && last.locale === photos.locale) last.parts.push(...photos.parts)
+    else out.push(photos ?? message)
   }
-  flush()
-  return result
+  return out.map((g) => (!('parts' in g) ? g : g.parts.length === 1 ? g.first : { ...g.first, visual: { v: 1, kind: 'board', locale: g.locale, charts: [together(g)] } }))
 }
 
 /**

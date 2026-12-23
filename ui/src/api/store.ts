@@ -87,7 +87,7 @@ export interface Message {
   toolCalls?: { id: string; name: string; arguments: string }[]
   toolCallId?: string
   toolName?: string
-  images?: { id: string; mime: string }[]
+  images?: { id: string; mime: string; px?: [width: number, height: number] }[]
   /** Documents she attached (their chips: name, size, kind); the text the Mac read out of them is never sent here. */
   files?: { id: string; name: string; size: number; kind: string }[]
   /** Hers: what she pointed to with it (cards, words of a page or of an answer), as the Mac resolved it; her chips. */

@@ -1164,61 +1164,14 @@
   text-transform: none;
 }
 
-/* A gallery and links inside a deck: their own breath, without overflowing the sheet. */
-.slide[data-layout='gallery'] .gallery,
+/* Pictures and links inside a deck: their own breath, without overflowing the sheet. */
+.slide .album,
 .slide[data-layout='links'] .ac-list {
   margin-top: 0.75em;
 }
-/*
- * The pictures of a gallery on a sheet are prints, like the single picture: laid on the paper with their margin, and the
- * name of each is a caption in small sans under it (not a pill above it, and not in capitals).
- */
-.slide .gallery .pic {
-  background: var(--paper);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 18px 34px -28px rgb(var(--shade) / 0.5);
-}
-.slide .gal-label {
-  order: 1;
-  padding: 0 0.35em;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  font: 400 0.8125em/1.35 var(--sans);
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--ink-soft);
-}
-.slide .gal-meta {
-  order: 2;
-}
-
-/*
- * On a narrow sheet the gallery is not the conversation's rail (visual.css: a row that slides sideways, its second print
- * cut at the margin, its caption cut mid-word). A sheet is one page of a deck, and a finger on it moves the deck, so
- * nothing in it may slide across: the prints stand two by two (the first across both when they are odd), each with its
- * name under it, and the sheet grows taller instead.
- */
-@media (max-width: 720px) {
-  .slide .gallery.rail:not([data-n='1']) {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1em 0.9em;
-    margin: 0.75em 0 0;
-    padding: 0;
-    overflow: visible;
-    overscroll-behavior-x: auto;
-    scroll-snap-type: none;
-    scroll-padding: 0;
-  }
-  .slide .gallery.rail:not([data-n='1']) > li {
-    flex: none;
-    scroll-snap-align: none;
-  }
-  .slide .gallery.rail:not([data-n='1']) > li:first-child:nth-last-child(odd) {
-    grid-column: 1 / -1;
-  }
+/* The words under a picture grow with the sheet, as all of its words do. */
+.slide .al-words {
+  font-size: 0.8125em;
 }
 
 /*

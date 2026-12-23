@@ -1,4 +1,5 @@
 import { biometricError, endpointUrl, FaroSecure, platform, resetTailnetPort, type Connection, type EndpointOptions, type Endpoint } from './platform'
+import type { PictureSide } from '../../../shared/picture-sides.ts'
 import { plainRequest, proofMessage, proofPlan, proofRequest } from '../../../shared/proof.ts'
 import { lang, t } from '../i18n/index.ts'
 import { LiveWatches } from './live-watch'
@@ -27,6 +28,8 @@ export { GET_MS, EXPORT_MS, readLimit }
 
 /** What Face ID says when the caller has no sentence of its own (the live views carry no words: components/chat/live.ts). */
 const proofReason = (_path: string) => t('ajustes.motivoPrueba')
+/** What a picture is asked for by: its id, and how large a copy of it. */
+const sized = (image: string, side?: PictureSide) => (side ? `${image}?side=${side}` : image)
 const monoNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
 /**
@@ -113,8 +116,8 @@ export class FaroClient {
   /** Her messages that did not go (store.ts noteUnsent), told to the Mac's log once the socket is ready: a few at most. */
   private unsentNotes: { ms: number; tries: number; why: string }[] = []
   /** Images need the auth header, so they are fetched and turned into object URLs (held and released: api/media-cache.ts). */
-  private media = new MediaCache((imageId) =>
-    this.url(`/api/media/${imageId}`)
+  private media = new MediaCache((image) =>
+    this.url(`/api/media/${image}`)
       // Never into the browser's disk cache: a deleted picture must not stay there.
       .then((url) => fetch(url, { headers: { authorization: `Bearer ${this.conn.token}` }, cache: 'no-store' }))
       .then((r) => {
@@ -352,9 +355,12 @@ export class FaroClient {
   patch = <T = any>(path: string, body: unknown) => this.request<T>('PATCH', path, body)
   del = <T = any>(path: string) => this.request<T>('DELETE', path)
 
-  /** An image's object URL while the caller shows it: pair every call with `releaseMedia` when it leaves the screen. */
-  holdMedia(imageId: string): Promise<string> {
-    return this.media.hold(imageId)
+  /**
+   * An image's object URL while the caller shows it: pair every call with `releaseMedia` when it leaves the screen.
+   * `side`: a copy as large as it is shown, which arrives much sooner; without it, the picture itself.
+   */
+  holdMedia(imageId: string, side?: PictureSide): Promise<string> {
+    return this.media.hold(sized(imageId, side))
   }
 
   /** The bytes of a picture held on screen, by the address holdMedia gave: what keeping or sharing it hands on. */
@@ -363,8 +369,8 @@ export class FaroClient {
   }
 
   /** The caller no longer shows it; its blob is released a little after the last one lets go. */
-  releaseMedia(imageId: string, held?: Promise<string>) {
-    this.media.release(imageId, held)
+  releaseMedia(imageId: string, held?: Promise<string>, side?: PictureSide) {
+    this.media.release(sized(imageId, side), held)
   }
 
   on(listener: Listener) {

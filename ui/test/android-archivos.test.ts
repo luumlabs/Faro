@@ -141,14 +141,15 @@ test('on the iPhone and the iPad keeping still opens the share sheet on the down
 })
 
 test('the chat, the picture viewer and Ajustes keep through it on Android, and the app has the plugin', () => {
-  const media = read('../src/chat/Media.tsx')
-  assert.match(media, /if \(nativeSaves\(\)\) return keepBytesNatively\(blob, name\)/)
-  assert.match(media, /\{\(shares \|\| platform !== 'mobile' \|\| nativeSaves\(\)\) && \(/)
-  // A picture that could not be kept (another «save as» open, a place that cannot be written) says so on its button.
-  assert.doesNotMatch(media, /sendOut\([^)]*\)\.catch\(\(\) => undefined\)/, 'a failure is never swallowed')
-  assert.match(media, /sendPicture\(url, shown\?\.name\)\.then\(\(\) => setUnsent\(undefined\), \(\) => setUnsent\(index\)\)/)
-  assert.match(media, /\{unsent === index \? t\(shares \? 'chat\.imagenNoCompartida' : 'chat\.imagenNoGuardada'\) : t\(shares \? 'chat\.compartirImagen' : 'chat\.guardarImagen'\)\}/)
-  assert.match(media, /if \(unsent !== undefined && unsent !== index\) setUnsent\(undefined\)/, 'and only for the picture it was')
+  assert.match(read('../src/chat/send-out.ts'), /if \(nativeSaves\(\)\) return keepBytesNatively\(blob, name\)/)
+  const viewer = read('../src/chat/Viewer.tsx')
+  assert.match(viewer, /\{\(shares \|\| platform !== 'mobile' \|\| nativeSaves\(\)\) && \(/)
+  // A picture that could not be kept (another «save as» open, a place that cannot be written) says so, and only for the picture it was.
+  assert.match(viewer, /sendPicture\(url, images\[index\]\?\.name\)\.then\(\(\) => setUnsent\(undefined\), \(\) => setUnsent\(index\)\)/)
+  assert.match(viewer, /\{unsent === index && t\(shares \? 'chat\.imagenNoCompartida' : 'chat\.imagenNoGuardada'\)\}/)
+  assert.match(viewer, /if \(unsent !== undefined && unsent !== index\) setUnsent\(undefined\)/)
+  const media = read('../src/chat/Files.tsx')
+  assert.doesNotMatch(media + viewer, /sendOut\([^)]*\)\.catch\(\(\) => undefined\)/, 'a failure is never swallowed')
   assert.match(media, /const shares = \(nativeKeep\(\) && !nativeSaves\(\)\) \|\| sharesFiles\(\)\n\s*const leaves = shares \|\| nativeKeep\(\) \|\| platform !== 'mobile'/)
   assert.match(read('../src/ajustes/acts.ts'), /if \(nativeSaves\(\)\) \{\n\s*await keepSignedNatively\(\(\) => api\(\)\.signedFileRequest\('\/api\/export', t\('ajustes\.motivoExportar'\)\), name, 'application\/json'\)\.catch\(\(e\) => \{\n\s*throw keptCopyError\(e\)/)
   assert.match(read('../../mobile/android/app/src/main/java/com/faro/mobile/MainActivity.java'), /registerPlugin\(FaroFilesPlugin\.class\);/)

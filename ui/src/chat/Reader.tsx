@@ -22,7 +22,8 @@ import { brandOfAddress } from '../art/marks.ts'
 import { t } from '../i18n/index.ts'
 import type { ReaderBlock, ReaderView, Run } from '../../../shared/articles.ts'
 import { useMedia } from './hooks.ts'
-import { PictureViewer, type PictureRef } from './Media.tsx'
+import type { PictureRef } from './Picture.tsx'
+import { PictureViewer } from './Viewer.tsx'
 import { TrayContext } from './Tray.tsx'
 import '../styles/articulos.css'
 
@@ -450,7 +451,7 @@ function Reading({ req, form, at, place, foot, onClose, suspended }: { req: Read
   const movedToSite = answer && answer !== 'failed' && !answer.readable ? answer.movedToSite : undefined
   const url = view?.url ?? req.card.url
   const quote = req.find ?? req.card.quote
-  const figures = useMemo<PictureRef[]>(() => (view ? view.blocks.flatMap((b) => (b.t === 'figure' ? [{ id: b.image, mime: 'image/jpeg', ...(b.caption ? { caption: b.caption } : {}) }] : [])) : []), [view])
+  const figures = useMemo<PictureRef[]>(() => (view ? view.blocks.flatMap((b) => (b.t === 'figure' ? [{ id: b.image, ...(b.caption ? { caption: b.caption } : {}) }] : [])) : []), [view])
   const card: LinkCard = { ...req.card, ...(view ? { title: view.title, site: view.site, published: view.datesVerified ? view.published : view.published ?? req.card.published, modified: view.datesVerified ? view.modified : req.card.modified, datesVerified: view.datesVerified ?? req.card.datesVerified, minutes: view.minutes ?? view.readMinutes, readable: true } : {}) }
   const brand = brandOfAddress(url)
   // An article that opens with a picture: that one is its leading plate (in its own size, with its caption), not the
@@ -639,7 +640,7 @@ function Reading({ req, form, at, place, foot, onClose, suspended }: { req: Read
         </article>
       </div>
       {modal && foot && <div className="rd-foot">{foot}</div>}
-      {!suspended && viewing !== null && figures.length > 0 && <PictureViewer images={figures} start={viewing} onClose={() => setViewing(null)} />}
+      {!suspended && viewing !== null && figures.length > 0 && <PictureViewer images={figures} start={viewing} tile={(i) => layer.current?.querySelectorAll('button.rd-plate')[i]} onClose={() => setViewing(null)} />}
     </>
   )
   const rememberFocus = (event: React.FocusEvent<HTMLElement>) => {
@@ -664,7 +665,7 @@ function Reading({ req, form, at, place, foot, onClose, suspended }: { req: Read
  * card's own watercolour (the same one, from its address).
  */
 function Lead({ image, url, onOpen }: { image?: string; url: string; onOpen?: () => void }) {
-  const picture = useMedia(image)
+  const picture = useMedia(image, 1440)
   if (!image || picture.failed)
     return (
       <span className="rd-plate painted">
@@ -682,7 +683,7 @@ function Lead({ image, url, onOpen }: { image?: string; url: string; onOpen?: ()
 
 /** A picture of the body, mounted; a touch shows it large. */
 function Figure({ image, caption, onOpen }: { image: string; caption?: string; onOpen: () => void }) {
-  const picture = useMedia(image)
+  const picture = useMedia(image, 1440)
   if (picture.failed) return null
   return (
     <figure className="rd-figure">

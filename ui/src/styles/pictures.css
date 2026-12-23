@@ -1,0 +1,467 @@
+/*
+ * Las imágenes en la conversación: la imagen misma en su sitio (chat/Picture.tsx) y cómo se colocan varias
+ * (chat/Album.tsx). Enteras, con su forma, sobre el papel y sin marco: solo un filo que separa una clara del papel.
+ * Su hueco es el suyo desde el principio; la que llega tarde no mueve nada. En grande, viewer.css.
+ */
+.pic {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--paper-sunk);
+  border-radius: var(--r-s);
+}
+.pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: appear var(--calm) var(--ease) both;
+}
+.pic::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--edge);
+  pointer-events: none;
+}
+.pic.ready {
+  cursor: zoom-in;
+}
+.pic-none {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 0 14px;
+  text-align: center;
+  font: var(--t-small);
+  color: var(--ink-faint);
+}
+/* La que se está viendo en grande ha salido de su sitio: allí queda su hueco hasta que vuelve. */
+[data-lifted] img {
+  visibility: hidden;
+}
+
+/* ── Las suyas: pequeñas; una sola, entera y con su forma ──────────────────────────────────────────────────── */
+.pics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pic.hers {
+  width: 96px;
+  height: 96px;
+  background: var(--line);
+}
+.pics[data-alone] .pic.hers {
+  --tall: min(15rem, 40vh);
+  width: min(100%, calc(var(--tall) * var(--shape)), 20rem);
+  height: auto;
+  aspect-ratio: var(--shape);
+  border-radius: var(--r-m);
+}
+.pic.hers img {
+  transition:
+    filter calc(var(--calm) * 1.3) var(--ease),
+    opacity calc(var(--calm) * 1.3) var(--ease);
+}
+/* Lo suyo aún de camino a la Mac: la foto espera en tinta, con la luz dando la vuelta, y toma sus colores al llegar. */
+.pic.hers.travels img {
+  filter: grayscale(1) contrast(0.9);
+  opacity: 0.72;
+}
+.pic.hers .pic-way {
+  --way: 2.2;
+  animation: appear var(--calm) var(--ease) both;
+}
+/* Una foto de camino: un punto de la luz del faro recorre su borde, con una estela que se apaga detrás. Es el único
+   color; quieta (sin movimiento), la luz espera en su esquina. */
+.pic-way {
+  --turn: 1.7s;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--mark-beam);
+  stroke-linecap: round;
+  stroke-width: var(--way, 3);
+}
+/* Cada trazo descansa donde entra en la vuelta (--at, en centésimas del borde): la estela, de lo más tenue a lo más
+   vivo, y la luz en su punta. */
+.pic-way path {
+  stroke-dashoffset: var(--at);
+}
+.pic-way-far {
+  --at: 0;
+  stroke-dasharray: 34 66;
+  opacity: 0.12;
+}
+.pic-way-wake {
+  --at: -12;
+  stroke-dasharray: 22 78;
+  opacity: 0.2;
+}
+.pic-way-near {
+  --at: -23;
+  stroke-dasharray: 11 89;
+  opacity: 0.34;
+}
+.pic-way-light {
+  --at: -34;
+  stroke-dasharray: 0.01 99.99;
+  stroke-width: calc(var(--way, 3) * 1.6);
+  filter: drop-shadow(0 0 2px var(--mark-beam));
+}
+/* La vuelta va en números llanos, de 0 a −100: con un calc() sobre la variable Chromium no la interpola y la luz no
+   se movía. Cada trazo entra en ella por donde descansa, con su retraso. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-still]) .pic-way path {
+    animation: pic-way var(--turn) linear infinite;
+    animation-delay: calc(var(--turn) * var(--at) / 100);
+  }
+}
+:root[data-away] .pic-way path {
+  animation-play-state: paused;
+}
+@keyframes pic-way {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+/* ── Las que enseña Faro ───────────────────────────────────────────────────────────────────────────────────── */
+.album {
+  container-type: inline-size;
+  min-width: 0;
+  margin: 0;
+}
+.album figure {
+  margin: 0;
+  min-width: 0;
+}
+.album figcaption {
+  display: flex;
+  gap: 9px;
+  padding-top: 8px;
+}
+.al-words {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  font: var(--t-small);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.al-caption {
+  color: var(--ink);
+  text-wrap: pretty;
+}
+.al-detail {
+  text-wrap: pretty;
+}
+/* La palabra que la nombra («Antes», «Planta baja»): en la cursiva con que Faro aparta una palabra, nunca un sello. */
+.al-label {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 1.04em;
+  color: var(--ink-soft);
+}
+.al-label:last-child {
+  color: var(--ink);
+}
+/* El número de un paso. */
+.al-n {
+  flex: none;
+  min-width: 0.7em;
+  font: 400 1.0625rem/1.15 var(--serif);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-faint);
+}
+
+/* Una: tan ancha como deja la columna y nunca mayor que ella misma. */
+.al-one {
+  --tallest: min(60vh, 27rem);
+  --wide: min(100%, var(--tallest) * var(--shape), var(--own, 100%));
+}
+.al-one .pic {
+  width: var(--wide);
+  aspect-ratio: var(--shape);
+  border-radius: var(--r-m);
+}
+/* De pie, con palabras y sitio al lado: van a su pie, como en una revista. */
+@container (min-width: 30rem) {
+  .al-one[data-tall][data-says] > figure {
+    display: grid;
+    grid-template: 1fr auto / var(--wide) minmax(0, 1fr);
+    column-gap: 20px;
+    align-items: end;
+  }
+  .al-one[data-tall][data-says] .pic {
+    grid-row: 1 / span 2;
+    width: 100%;
+  }
+}
+
+/* De dos a cuatro: en filas, o la primera grande y las otras a su lado. Sin palabras son una sola pieza, con sus cuatro
+   esquinas redondas y una rendija entre ellas. */
+.al-rows,
+.al-lead {
+  gap: var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.al-rows {
+  display: flex;
+  flex-wrap: wrap;
+}
+.al-rows > li {
+  min-width: 0;
+}
+.al-rows .pic {
+  aspect-ratio: var(--shape);
+}
+.al-lead {
+  display: grid;
+}
+.al-lead > li {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+.al-lead > li:first-child {
+  grid-row: 1 / -1;
+}
+.al-lead .pic {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+.al-rows:not([data-says]),
+.al-lead {
+  overflow: hidden;
+  border-radius: var(--r-m);
+}
+.al-rows:not([data-says]) .pic,
+.al-lead .pic {
+  border-radius: 3px;
+}
+.al-rows:not([data-says]) .pic:focus-visible,
+.al-lead .pic:focus-visible {
+  outline-offset: -4px;
+}
+/* Más: en la fila que se desliza (shelf.css), todas a una altura y cada una con su ancho. */
+.al-shelf {
+  --strip: clamp(10rem, 34cqi, 14.5rem);
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.shelf:has(> .al-shelf) {
+  --shelf-turn-at: calc(clamp(10rem, 34cqi, 14.5rem) / 2);
+}
+.al-shelf > li {
+  flex: none;
+  width: calc(var(--strip) * max(var(--shape), 0.62));
+  scroll-snap-align: start;
+}
+.al-shelf .pic {
+  height: var(--strip);
+}
+.al-shelf .al-caption,
+.al-shelf .al-detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+/* ── Cómo se hizo algo: una imagen cada vez, y las palabras de cada paso ───────────────────────────────────── */
+.al-steps .turner {
+  aspect-ratio: var(--shape);
+  max-height: min(60vh, 27rem);
+  background: var(--paper-sunk);
+  border-radius: var(--r-m);
+}
+.al-steps .turner .pic {
+  height: 100%;
+  background: none;
+  border-radius: 0;
+}
+.al-steps .turner .pic img {
+  object-fit: contain;
+}
+.al-steps .minis img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Las palabras de todos en el mismo sitio, y se leen las del que se ve: pasar de uno a otro no mueve nada. */
+.al-said {
+  display: grid;
+  margin: 0;
+  padding: 10px 0 0;
+  list-style: none;
+}
+.al-said > li {
+  grid-area: 1 / 1;
+  min-width: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--fluid) var(--ease),
+    visibility var(--fluid);
+}
+.al-said > li[data-at] {
+  opacity: 1;
+  visibility: visible;
+}
+.al-said button {
+  display: flex;
+  gap: 9px;
+  width: 100%;
+  padding: 0;
+  text-align: start;
+  pointer-events: none;
+}
+/* Pocos y con sitio: se leen todos a la vez, cada uno bajo su raya, y el que se ve está en tinta. */
+@container (min-width: 34rem) {
+  .al-steps[data-few] .minis {
+    display: none;
+  }
+  .al-steps[data-few] .al-said {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .al-steps[data-few] .al-said > li {
+    grid-area: auto;
+    opacity: 1;
+    visibility: visible;
+  }
+  .al-steps[data-few] .al-said button {
+    height: 100%;
+    padding: 9px 0 4px;
+    align-items: start;
+    pointer-events: auto;
+    border-top: 1.5px solid var(--line);
+    transition: border-color var(--fluid) var(--ease);
+  }
+  .al-steps[data-few] .al-said .al-words,
+  .al-steps[data-few] .al-said .al-n {
+    opacity: 0.62;
+    transition: opacity var(--fluid) var(--ease);
+  }
+  .al-steps[data-few] .al-said button:hover .al-words,
+  .al-steps[data-few] .al-said [data-at] .al-words,
+  .al-steps[data-few] .al-said [data-at] .al-n {
+    opacity: 1;
+  }
+  .al-steps[data-few] .al-said [data-at] button {
+    border-color: var(--ink);
+  }
+}
+
+/* ── Antes y después: la misma vista, una sobre otra, y la línea que se arrastra ───────────────────────────── */
+@property --at {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 50%;
+}
+.al-frame {
+  position: relative;
+  width: min(100%, min(64vh, 29rem) * var(--shape), var(--own, 100%));
+  aspect-ratio: var(--shape);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: --at var(--fluid) var(--ease-out);
+}
+/* Con la mano encima, la línea va con ella; al cogerla lejos de donde estaba, llega enseguida. */
+.al-frame:active {
+  transition: none;
+}
+.al-frame[data-goes] {
+  transition: --at var(--quick) var(--ease-out);
+}
+.al-frame .pic {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  border-radius: var(--r-m);
+}
+.al-frame .pic + .pic {
+  clip-path: inset(0 calc(100% - var(--at)) 0 0);
+}
+.al-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--at) - 19px);
+  display: grid;
+  place-items: center;
+  width: 38px;
+  padding: 0;
+  outline: none;
+  cursor: ew-resize;
+}
+.al-line::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 18px;
+  width: 2px;
+  background: #fff;
+  box-shadow: 0 0 10px rgb(0 0 0 / 0.35);
+}
+.al-knob {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--paper-raised);
+  box-shadow: var(--edge), var(--lift-2);
+}
+.al-line:focus-visible .al-knob {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+/* Lo que se dice de cada lado, bajo el suyo. */
+.album.al-over figcaption {
+  justify-content: space-between;
+  gap: 24px;
+}
+.al-over .al-words:last-child {
+  text-align: end;
+}
+/* Al llegar, la línea se mueve un poco: se ve que se puede arrastrar. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-still]) .al-frame:has(.pic.ready + .pic.ready) {
+    animation: al-hint 1.5s var(--ease) 0.5s 1;
+  }
+}
+@keyframes al-hint {
+  30% {
+    --at: 60%;
+  }
+  68% {
+    --at: 43%;
+  }
+}

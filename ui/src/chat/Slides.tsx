@@ -7,17 +7,20 @@ import { haptic } from '../api/platform.ts'
 import { sendMessage, useStore, type Message } from '../api/store.ts'
 import { ControlArt } from '../art/ControlArt.tsx'
 import { Wash } from '../art/Wash.tsx'
+import { placeOf } from '../components/chat/visual/album.ts'
 import { chapterWord, coverScene, quoteSize, skyClass, type CoverScene } from '../components/chat/visual/deck.ts'
 import { choiceState, galleryImages, galleryMode, isImageId, linkCards } from '../components/chat/visual/read.ts'
 import type { Chart, Slide, StepsChart, Tone } from '../components/chat/visual/types.ts'
 import { t } from '../i18n/index.ts'
 import { Safe } from '../ui/Safe.tsx'
 import { useVisualMessage } from './context.ts'
+import { Gallery } from './Album.tsx'
 import { LinkCards } from './Links.tsx'
-import { Gallery, Picture, PictureViewer } from './Media.tsx'
 import { Track } from './Outline.tsx'
+import { Picture } from './Picture.tsx'
 import { Horizon, SlideMark } from './SlideArt.tsx'
 import { Agenda, Bullets, Cards, Column, Figures, Kicker, Line, VersusPanel } from './SlideParts.tsx'
+import { PictureViewer } from './Viewer.tsx'
 
 /*
  * The slides of a deck (show_slides), each on its sheet: a cover, a section, points, two columns, a picture, a quote,
@@ -50,12 +53,13 @@ function calloutScene(tone: Tone | undefined): CoverScene {
 function Photo({ image, caption, natural = false }: { image: unknown; caption?: string; natural?: boolean }) {
   const [open, setOpen] = useState(false)
   const [shape, setShape] = useState<number>()
+  const place = useRef<HTMLDivElement>(null)
   if (!isImageId(image)) return null
-  const picture = { id: image, mime: '', caption }
+  const picture = { id: image, caption }
   return (
-    <div className="slide-photo" style={natural && shape ? ({ '--shape': String(shape) } as CSSProperties) : undefined}>
+    <div ref={place} className="slide-photo" style={natural && shape ? ({ '--shape': String(placeOf(shape)) } as CSSProperties) : undefined}>
       <Picture image={picture} onOpen={() => setOpen(true)} onShape={natural ? setShape : undefined} />
-      {open && <PictureViewer images={[picture]} onClose={() => setOpen(false)} />}
+      {open && <PictureViewer images={[picture]} tile={() => place.current?.querySelector('.pic')} onClose={() => setOpen(false)} />}
     </div>
   )
 }
@@ -648,7 +652,7 @@ export function SlideBlock({ slide, locale, piece, twin = false }: { slide: Slid
       body = (
         <>
           {head}
-          {imgs.length > 0 && <Gallery images={imgs} mode={mode} label={title || t('chat.galeria')} />}
+          {imgs.length > 0 && <Gallery images={imgs} mode={mode} over={slide.over === true} label={title || t('chat.galeria')} sheet />}
           {slide.caption && <p className="slide-by">{slide.caption}</p>}
           {slide.takeaway && <p className="vis-take">{slide.takeaway}</p>}
         </>

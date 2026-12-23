@@ -228,7 +228,7 @@ test('show_image is registered in visuals group and supports resource, proof, an
   const gSingle = single.visual.charts[0]!
   assert.equal(gSingle.type, 'gallery')
   assert.equal(gSingle.mode, 'resource')
-  assert.deepEqual(gSingle.images, [{ image: img2.id, label: 'Recurso', caption: 'Vista completa', detail: 'Relación natural intacta.' }])
+  assert.deepEqual(gSingle.images, [{ image: img2.id, label: 'Recurso', caption: 'Vista completa', detail: 'Relación natural intacta.', px: [120, 90] }])
 
   // Proof mode (step-by-step)
   const proof = await tool('show_image').run(
@@ -339,6 +339,7 @@ test('show_image resolves screen:browser and screen:mac independently and enforc
   const bChart = onlyBrowser.visual.charts[0]!
   assert.equal(bChart.type, 'gallery')
   assert.match(bChart.images[0]!.image, /^img_[a-z0-9]+$/)
+  assert.deepEqual([bChart.images[0]!.shot, bChart.images[0]!.site], [true, 'example.org'], 'it says it is a capture, and of which page')
   assert.deepEqual(shots, [ctx.conversationId])
 
   const noMacYet = await tool('show_image').run({ image: 'screen:mac' }, ctx)
@@ -362,6 +363,7 @@ test('show_image resolves screen:browser and screen:mac independently and enforc
   assert.equal(cmpChart.type, 'gallery')
   assert.equal(cmpChart.images.length, 2)
   assert.notEqual(cmpChart.images[0]!.image, cmpChart.images[1]!.image, 'browser and mac captures are distinct images')
+  assert.deepEqual([cmpChart.images[1]!.shot, cmpChart.images[1]!.site], [true, 'Calculadora'], 'and of which app')
 })
 
 // ── 5. Verified http(s) URLs & provenance/tainted ───────────────────────────────────────────────────────

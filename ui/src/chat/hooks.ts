@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { PictureSide } from '../../../shared/picture-sides.ts'
 import { api, getState, useStore } from '../api/store.ts'
 import { retryMedia } from '../api/media-cache.ts'
 import { liveShown, liveShownWait, type LiveShown, type LiveSurface } from '../components/chat/live.ts'
@@ -57,10 +58,11 @@ export function useNow(on: boolean, every = 1000): number {
 
 /**
  * One of the Mac's images as an object URL, for as long as this is on screen. They need the auth header, so they are
- * fetched and handed to <img> as blobs (api/media-cache.ts): every hold is paired with its release.
+ * fetched and handed to <img> as blobs (api/media-cache.ts): every hold is paired with its release. `side`: a copy as
+ * large as it is shown here (shared/picture-sides.ts); without it, the picture itself.
  */
-export function useMedia(id: string | undefined): { url?: string; failed: boolean } {
-  const [state, setState] = useState<{ id?: string; url?: string; failed: boolean; failedAt?: number }>({ failed: false })
+export function useMedia(id: string | undefined, side?: PictureSide): { url?: string; failed: boolean } {
+  const [state, setState] = useState<{ id?: string; side?: PictureSide; url?: string; failed: boolean; failedAt?: number }>({ failed: false })
   const [again, setAgain] = useState(0)
   const epoch = useStore((s) => s.connectionEpoch)
   const clientEpoch = useStore((s) => s.clientEpoch)
@@ -81,17 +83,17 @@ export function useMedia(id: string | undefined): { url?: string; failed: boolea
       return
     }
     const client = found
-    const held = client.holdMedia(id)
+    const held = client.holdMedia(id, side)
     held.then(
-      (url) => alive && setState({ id, url, failed: false }),
-      () => alive && setState({ id, failed: true, failedAt }),
+      (url) => alive && setState({ id, side, url, failed: false }),
+      () => alive && setState({ id, side, failed: true, failedAt }),
     )
     return () => {
       alive = false
-      client.releaseMedia(id, held)
+      client.releaseMedia(id, held, side)
     }
-  }, [id, again, clientEpoch])
-  return state.id === id ? { url: state.url, failed: state.failed } : { failed: false }
+  }, [id, side, again, clientEpoch])
+  return state.id === id && state.side === side ? { url: state.url, failed: state.failed } : { failed: false }
 }
 
 /**

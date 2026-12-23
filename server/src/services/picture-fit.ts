@@ -17,16 +17,18 @@ export const PICTURE_MAX_BYTES = MODEL_IMAGE_MAX_BYTES
 export type Picture = { data: Buffer; mime: string }
 export type Convert = (input: string, output: string, side: number | undefined) => Promise<void>
 
-function systemConverter(data: Buffer): Convert | undefined {
+/** The base's own converter for a picture: what `output` is called says what it writes, a JPEG or a PNG. */
+export function systemConverter(data: Buffer): Convert | undefined {
   const linux = process.platform === 'linux'
   if (!linux && process.platform !== 'darwin') return undefined
   // libvips also has document loaders. Only pass recognized raster images to the Linux decoder.
   if (linux && !rasterKind(data) && !['heic', 'tiff', 'bmp'].some(ext => convertedPicture(ext, data))) return undefined
   return (input, output, side) => new Promise((resolve, reject) => {
     const size = side ?? MODEL_IMAGE_MAX_SIDE
+    const png = output.endsWith('.png')
     const args = linux
-      ? ['--size', `${size}x${size}>`, '--output', `${output}[Q=85,strip]`, input]
-      : ['-s', 'format', 'jpeg', '-s', 'formatOptions', '85', ...(side ? ['-Z', String(side)] : []), input, '--out', output]
+      ? ['--size', `${size}x${size}>`, '--output', `${output}[${png ? '' : 'Q=85,'}strip]`, input]
+      : ['-s', 'format', ...(png ? ['png'] : ['jpeg', '-s', 'formatOptions', '85']), ...(side ? ['-Z', String(side)] : []), input, '--out', output]
     execFile(linux ? '/usr/bin/vipsthumbnail' : '/usr/bin/sips', args, {
       timeout: 30_000, env: { PATH: '/usr/bin:/bin', TMPDIR: dirname(input), VIPS_CONCURRENCY: '2' },
     }, error => error ? reject(error) : resolve())

@@ -149,5 +149,6 @@ export default {
   layoutGallery: 'Gallery',
   layoutLinks: 'Links',
   pasoN: 'Step {n}',
+  cuantoAntes: 'How much of the before is seen',
   tendencia: 'Trend: from {first} to {last}',
 }

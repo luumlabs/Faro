@@ -641,7 +641,7 @@ test('a gallery takes the conversation’s pictures and pictures by their addres
     const chart = r.visual?.kind === 'board' ? r.visual.charts[0]! : undefined
     assert.ok(chart?.type === 'gallery')
     assert.equal(chart.images.length, 2)
-    assert.deepEqual(chart.images[0], { image: own.id, caption: 'La mía' })
+    assert.deepEqual(chart.images[0], { image: own.id, caption: 'La mía', px: [10, 10] })
     assert.match(chart.images[1]!.image, /^img_[a-z0-9]+$/)
     assert.equal(chart.images[1]!.site, 'fotos.example')
     assert.equal(app.conversations.readImage(chart.images[1]!.image)!.mime, 'image/webp')

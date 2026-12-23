@@ -2833,15 +2833,15 @@ async function windowShot(ctx: ToolContext, app: string): Promise<{ st: any; ima
 
 /**
  * The window of the app this conversation is working in, for a visual that names «screen» to show her
- * (tools/visual-media.ts): the same picture, under the same rules, as mac_screenshot.
+ * (tools/visual-media.ts): the same picture, under the same rules, as mac_screenshot; with it, the app's name.
  */
-export async function windowPicture(ctx: ToolContext): Promise<{ mime: string; data: string }> {
+export async function windowPicture(ctx: ToolContext): Promise<{ mime: string; data: string; app?: string }> {
   const app = lastApps.get(ctx.conversationId)
   if (!app) throw new ToolError('No has usado ninguna app de la Mac en esta conversación.')
   try {
     const { st, image } = await windowShot(ctx, app)
     if (!image) throw new ToolError(st?.locked ? 'La sesión de la Mac está bloqueada: ahora no hay nada que capturar.' : 'La app no tiene ninguna ventana que se pueda capturar ahora.')
-    return image
+    return typeof st.app?.name === 'string' && st.app.name ? { ...image, app: st.app.name } : image
   } catch (e) {
     // What the Cofre wrote there is taken out of a refusal's words, as in every mac_* tool.
     if (e instanceof Error) e.message = cofreless(ctx.conversationId, e.message)

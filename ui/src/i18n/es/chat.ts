@@ -463,6 +463,8 @@ export default {
   mostroNComparativas: 'Te mostró {n} comparativas',
   mostrandoUnaComparativa: 'Mostrándote una comparativa',
   mostroUnPasoAPaso: 'Te mostró el paso a paso',
+  mostroComoQuedo: 'Te mostró cómo quedó',
+  mostrandoComoQuedo: 'Mostrándote cómo quedó',
   mostrandoUnPasoAPaso: 'Mostrándote el paso a paso',
   preparoUnosArchivos: 'Te pasó unos archivos',
   preparandoUnosArchivos: 'Preparando unos archivos…',

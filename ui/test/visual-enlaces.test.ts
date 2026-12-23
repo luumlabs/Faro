@@ -11,7 +11,7 @@ import { atRest, bound, pinched, REST, zoomAt, ZOOM_MAX } from '../src/component
 import type { Message } from '../src/api/store.ts'
 
 /*
- * Links as cards, galleries and a deck's slides (chat/Links.tsx, chat/Media.tsx, chat/Deck.tsx): what of a visual
+ * Links as cards, galleries and a deck's slides (chat/Links.tsx, chat/Album.tsx, chat/Files.tsx, chat/Deck.tsx): what of a visual
  * may reach the screen, and the small arithmetic of sliding and magnifying.
  */
 
@@ -37,14 +37,14 @@ test('a card is words, an http(s) address to open and, at most, one of the conve
 })
 
 test('no picture of the conversation is ever an address: every <img> shows what the media cache or her own attachment gave', () => {
-  for (const file of ['Links.tsx', 'Media.tsx', 'Visual.tsx', 'Slides.tsx', 'Deck.tsx', 'plot/Large.tsx', 'Outline.tsx']) {
+  for (const file of ['Links.tsx', 'Products.tsx', 'Album.tsx', 'Picture.tsx', 'Viewer.tsx', 'Files.tsx', 'Visual.tsx', 'Slides.tsx', 'Deck.tsx', 'plot/Large.tsx', 'Outline.tsx']) {
     const source = readFileSync(new URL(`../src/chat/${file}`, import.meta.url), 'utf8')
     for (const tag of source.match(/<img\b[^>]*\/>/g) ?? []) assert.match(tag, /src=\{(url|picture\.url)\}/, `${file}: ${tag}`)
     assert.doesNotMatch(source, /dangerouslySetInnerHTML|background(Image)?:\s*[`'"]?url\(/, file)
   }
   // …and those two names are the media cache's object URL (or the data of what she has just attached), nothing else.
-  assert.match(readFileSync(new URL('../src/chat/Links.tsx', import.meta.url), 'utf8'), /const picture = useMedia\((?:compact \? undefined : )?item\.image\)/)
-  assert.match(readFileSync(new URL('../src/chat/Media.tsx', import.meta.url), 'utf8'), /return \{ url: media\.url \?\? image\.preview, failed: media\.failed \}/)
+  assert.match(readFileSync(new URL('../src/chat/Links.tsx', import.meta.url), 'utf8'), /const picture = useMedia\((?:compact \? undefined : )?item\.image, \d+\)/)
+  assert.match(readFileSync(new URL('../src/chat/Picture.tsx', import.meta.url), 'utf8'), /return \{ url: media\.url \?\? image\?\.preview, failed: media\.failed \}/)
 })
 
 test('a picture a gallery or a slide shows in its place is not shown again, loose, under the same turn', () => {
@@ -174,7 +174,7 @@ test('a picture seen large: it grows around her fingers and never leaves its box
   assert.equal(atRest({ scale: 1.2, x: 0, y: 0 }), false)
 })
 
-test('one photo per call becomes one strip per run, keeping titles, sources and intentional layouts', () => {
+test('one photo per call becomes one album per run, keeping titles, sources and intentional layouts', () => {
   const show = (id: string, c: object) => ({ id, source: 'tool', role: 'tool', content: '', visual: { v: 1, kind: 'board', locale: 'es', charts: [c] } } as Message)
   const image = (id: string) => show(id, { type: 'gallery', images: [{ image: 'img_' + id, site: 'example.org' }], title: id })
   const a = image('a')
@@ -191,14 +191,14 @@ test('one photo per call becomes one strip per run, keeping titles, sources and 
   assert.deepEqual(images.map((x: any) => [x.caption, x.site]), [['a', 'example.org'], ['b', 'example.org']])
 })
 
-test('a single photo needs no controls, multiple photos have a position and two labeled buttons', async () => {
-  const { load, html } = await import('./support/render.ts')
-  const { createElement: h } = await import('react')
-  const { PhotoStrip } = await load<typeof import('../src/chat/PhotoStrip.tsx')>('src/chat/PhotoStrip.tsx')
-  const draw = (count: number) => html(h(PhotoStrip, { count, label: 'Fotos', children: h('ul') }))
-  assert.equal(draw(1), '<ul></ul>')
-  const markup = draw(3)
-  assert.match(markup, /role="group" aria-label="Fotos"/)
-  assert.match(markup, /1 \/ 3/)
-  assert.equal(markup.match(/<button type="button" aria-label=/g)?.length, 2)
+test('a capture at each step of a job is one run of steps, named once', () => {
+  const step = (id: string, c: object) => ({ id, source: 'tool', role: 'tool', content: '', visual: { v: 1, kind: 'board', locale: 'es', charts: [{ type: 'gallery', mode: 'proof', images: [{ image: 'img_' + id, shot: true, site: 'reservas.example', px: [1280, 800], caption: 'Hice ' + id }], ...c }] } } as Message)
+  const shown = (...messages: Message[]) => readStretch({ messages }, 'c').visuals.map((v) => (v.visual as { charts: { title?: string; images: { caption?: string; shot?: boolean; px?: number[] }[] }[] }).charts[0]!)
+  // The name is said with the first and the rest go on with it.
+  const [job, ...none] = shown(step('uno', { title: 'La reserva' }), step('dos', {}), step('tres', { title: 'La reserva' }))
+  assert.deepEqual([job!.title, job!.images.map((x) => [x.caption, x.shot, x.px]), none.length], ['La reserva', ['uno', 'dos', 'tres'].map((id) => ['Hice ' + id, true, [1280, 800]]), 0])
+  // Two names are two things, each with its own.
+  assert.deepEqual(shown(step('uno', { title: 'El vuelo' }), step('dos', { title: 'El hotel' }))[0]!.images.map((x) => x.caption), ['El vuelo · Hice uno', 'El hotel · Hice dos'])
+  // A before and an after are never mixed with anything.
+  assert.equal(shown(step('uno', { mode: 'compare', images: [{ image: 'img_x' }, { image: 'img_y' }] }), step('dos', { mode: 'compare', images: [{ image: 'img_z' }, { image: 'img_w' }] })).length, 2)
 })

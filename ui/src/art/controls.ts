@@ -154,6 +154,24 @@ export const CONTROLS = {
     ink(rot(R(12.2, 9.6, 7, 5.8, 0.8), -24)),
     ink(rot('M19.2 9.6Q20.6 12.5 19.2 15.4', -24)),
   ],
+  /** Keep it: a stroke of the brush that comes down into an open box. */
+  keep: [
+    w('sand', 'M4.8 13.8L19.2 13.8L18.6 19.8L5.4 19.8Z', 0.6),
+    f('ink', brush(12, 3.4, 12.1, 14.8, 0.75, 0.2), 0.86),
+    k('M8 10.8Q10.3 12.5 12.1 15', 1.15, 0.86),
+    k('M16 10.6Q13.9 12.5 12.1 15', 1.15, 0.86),
+    ink('M4.4 13.4L4.8 18.6Q4.9 20 6.4 20L17.6 20Q19.1 20 19.2 18.6L19.6 13.4'),
+  ],
+  /** Hand it on: the box, and the stroke going up out of it. */
+  share: [
+    w('sea', 'M5.8 10.8L18.2 10.8L18 19.8L6 19.8Z', 0.45),
+    f('ink', brush(12.1, 15.4, 12, 3.4, 0.75, 0.2), 0.86),
+    k('M8 7.4Q10.3 5.7 12 3.2', 1.15, 0.86),
+    k('M16 7.6Q13.8 5.7 12 3.2', 1.15, 0.86),
+    ink('M8.4 10.4L6.8 10.4Q5.4 10.4 5.4 11.8L5.4 18.6Q5.4 20 6.8 20L17.2 20Q18.6 20 18.6 18.6L18.6 11.8Q18.6 10.4 17.2 10.4L15.6 10.4'),
+  ],
+  /** Drag it to one side or the other: two points of the brush, back to back. */
+  slide: [k('M8.8 7.2Q6.3 9.4 4.2 12Q6.3 14.5 9 16.8', 1.3, 0.86), k('M15.2 7.2Q17.7 9.4 19.8 12Q17.7 14.5 15 16.8', 1.3, 0.86)],
   /** A thing with no picture of its own: a small box seen from its corner, a sand wash on the side that faces her. */
   thing: [
     w('sand', 'M5.2 9.8L11.6 13L11.6 19.8L5.2 16.4Z', 0.55),

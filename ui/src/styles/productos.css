@@ -344,7 +344,7 @@
   aspect-ratio: auto;
 }
 .pr-list[data-n='1'] .pr-photo > .pr-print,
-.pr-list[data-n='1'] .pr-strip {
+.pr-list[data-n='1'] .turner {
   aspect-ratio: 5 / 4;
 }
 .pr-list[data-n='1'] .pr-words {
@@ -382,84 +382,46 @@
     align-items: center;
   }
   .pr-list[data-n='1'] .pr-photo > .pr-print,
-  .pr-list[data-n='1'] .pr-strip {
+  .pr-list[data-n='1'] .turner {
     aspect-ratio: 1;
   }
 }
 
-/* ── Sus otras fotos: se pasan con el dedo, y las pequeñas dicen que están ─────────────────────────────────── */
+/* ── Sus otras fotos (turner.css): se pasan con el dedo, y las pequeñas dicen que están ───────────────────── */
 .pr-photos {
   min-width: 0;
   border-radius: inherit;
 }
-.pr-strip {
-  display: flex;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  border-radius: inherit;
-}
-.pr-strip::-webkit-scrollbar {
-  display: none;
-}
-.pr-strip[data-dragging] {
-  scroll-snap-type: none;
-}
-.pr-strip > li {
-  flex: 0 0 100%;
-  min-width: 0;
-  scroll-snap-align: center;
-  scroll-snap-stop: always;
-}
-.pr-strip .pr-print {
+.pr-photos .pr-print {
   border-radius: 0;
 }
-.pr-minis {
-  display: flex;
-  gap: 8px;
-  padding-top: 10px;
+/* El filo de las pequeñas es el de su botón. */
+.minis .pr-print::after {
+  content: none;
 }
-.pr-minis button {
-  flex: none;
-  width: 46px;
-  height: 46px;
-  border-radius: 11px;
-  opacity: 0.62;
-  transition: opacity var(--quick) var(--ease);
-}
-.pr-minis button:hover,
-.pr-minis button[aria-pressed='true'] {
-  opacity: 1;
-}
-.pr-minis button[aria-pressed='true'] .pr-print::after {
-  box-shadow: inset 0 0 0 1.5px var(--ink);
-}
-.pr-minis .pr-print[data-cut] img {
+.pr-photos .minis .pr-print[data-cut] img {
   padding: 4%;
 }
 /* En la conversación del teléfono bastan unos puntos bajo la foto. */
 @container (max-width: 34rem) {
-  .pr-list .pr-minis {
+  .pr-list .minis {
     justify-content: center;
     gap: 7px;
     padding-top: 9px;
     pointer-events: none;
   }
-  .pr-list .pr-minis button {
+  .pr-list .minis button {
     width: 6px;
     height: 6px;
     border-radius: 50%;
     background: var(--ink);
     opacity: 0.24;
   }
-  .pr-list .pr-minis button[aria-pressed='true'] {
+  .pr-list .minis button[aria-pressed='true'] {
     opacity: 0.86;
   }
-  .pr-list .pr-minis .pr-print {
+  .pr-list .minis button::after,
+  .pr-list .minis .pr-print {
     display: none;
   }
 }
@@ -545,21 +507,21 @@
 .pd .pr-photos:has([data-cut]) {
   background: var(--paper-print);
 }
-.pd .pr-strip {
+.pd .turner {
   min-height: 0;
   cursor: zoom-in;
 }
 .pd .pr-print::after {
   box-shadow: none;
 }
-.pd .pr-minis {
+.pd .minis {
   justify-content: center;
   padding: 10px 16px 16px;
 }
-.pd .pr-minis .pr-print::after {
+.pd .minis button::after {
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
 }
-.pd .pr-minis button[aria-pressed='true'] .pr-print::after {
+.pd .minis button[aria-pressed='true']::after {
   box-shadow: inset 0 0 0 1.5px #181818;
 }
 .pd-words {
@@ -739,10 +701,10 @@
     height: 44px;
     margin-top: -14px;
   }
-  .pd .pr-strip {
+  .pd .turner {
     height: min(44dvh, 23rem);
   }
-  .pd .pr-minis {
+  .pd .minis {
     padding: 8px 16px 12px;
   }
   .pd-words {

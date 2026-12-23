@@ -4,9 +4,10 @@ import { Sketch } from '../art/Sketch.tsx'
 import { fichaOf, saysMore, valueParts } from '../components/chat/visual/facts.ts'
 import type { FactsChart } from '../components/chat/visual/types.ts'
 import { t } from '../i18n/index.ts'
-import { Picture, PictureViewer } from './Media.tsx'
+import { Picture } from './Picture.tsx'
 import { usePlotEnv } from './plot/context.ts'
 import { useGround } from './print.ts'
+import { PictureViewer } from './Viewer.tsx'
 
 /*
  * A ficha: a subject and what is known of it, drawn as a page of a field notebook (styles/piezas-nuevas.css). Its
@@ -35,11 +36,12 @@ export function Facts({ chart }: { chart: FactsChart }) {
   const [cut, read] = useGround(f.image)
   const print = useRef<HTMLDivElement>(null)
   const env = usePlotEnv()
-  const picture = f.image ? { id: f.image, mime: '', caption: f.title } : undefined
+  const picture = f.image ? { id: f.image, caption: f.title } : undefined
   const more = saysMore(f)
   if (!f.title && !f.facts.length) return null
-  const shaped = (r: number) => {
+  const shaped = (its: number) => {
     if (!f.image) return
+    const r = Math.min(2.4, Math.max(0.5, its))
     if (shapes.size > 200) shapes.delete(shapes.keys().next().value!)
     shapes.set(f.image, r)
     setRatio(r)
@@ -57,7 +59,7 @@ export function Facts({ chart }: { chart: FactsChart }) {
         {picture ? (
           <div ref={print} className="pn-print" {...cut} style={{ ...cut.style, ...(ratio ? { '--pn-ratio': ratio.toFixed(3) } : {}) } as CSSProperties}>
             {/* The button says what it opens; seen large, the name goes under the picture. */}
-            <Picture image={{ id: picture.id, mime: '', label: t('visual.verFoto', { name: f.title }) }} onOpen={() => setOpen(true)} onShape={shaped} />
+            <Picture image={{ id: picture.id, label: t('visual.verFoto', { name: f.title }) }} onOpen={() => setOpen(true)} onShape={shaped} />
           </div>
         ) : (
           <Sketch strokes={blotStrokes(f.title)} className="pn-blot" />
@@ -86,7 +88,7 @@ export function Facts({ chart }: { chart: FactsChart }) {
         )}
         {f.note && <p className="pn-facts-note">{f.note}</p>}
         {f.caption && <p className="vis-sub pn-facts-caption">{f.caption}</p>}
-        {open && picture && <PictureViewer images={[picture]} onClose={() => setOpen(false)} />}
+        {open && picture && <PictureViewer images={[picture]} tile={() => print.current?.querySelector('.pic')} onClose={() => setOpen(false)} />}
       </figure>
     </div>
   )

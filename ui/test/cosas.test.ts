@@ -207,13 +207,13 @@ test('one alone is told whole: its pictures turn, the shop is one touch away, an
   const page = await draw(t, [LAMP], true)
   assert.equal(page.querySelector('.pr-list')?.getAttribute('data-n'), '1')
   assert.deepEqual(texts(page, '.ac-foot button'), ['Ver en la tienda', 'Preguntar', ''])
-  const minis = () => page.querySelectorAll('.pr-minis button').map((b) => b.getAttribute('aria-pressed'))
+  const minis = () => page.querySelectorAll('.minis button').map((b) => b.getAttribute('aria-pressed'))
   assert.deepEqual(minis(), ['true', 'false', 'false'])
-  assert.deepEqual(page.querySelectorAll('.pr-minis button').map((b) => b.getAttribute('aria-label')), ['Imagen 1 de 3', 'Imagen 2 de 3', 'Imagen 3 de 3'])
-  const strip = page.querySelector('.pr-strip')!
+  assert.deepEqual(page.querySelectorAll('.minis button').map((b) => b.getAttribute('aria-label')), ['Imagen 1 de 3', 'Imagen 2 de 3', 'Imagen 3 de 3'])
+  const strip = page.querySelector('.turner')!
   const went: number[] = []
   Object.assign(strip, { clientWidth: 300, scrollTo: (o: { left: number }) => went.push(o.left) })
-  await click(page.querySelectorAll('.pr-minis button')[2]!)
+  await click(page.querySelectorAll('.minis button')[2]!)
   assert.deepEqual([minis(), went], [['false', 'false', 'true'], [600]])
   // Turned with a finger, the small one follows; turning them opens nothing.
   strip.scrollLeft = 300
@@ -244,8 +244,8 @@ test('its sheet holds everything that is known, keeps what is behind out of reac
   assert.equal(open.querySelector('.pd-whole')?.textContent, 'Lámpara Ola de mesa con luz cálida regulable')
   // The arrows turn its pictures; seen large, its picture is above the sheet and Esc puts away only that.
   await key('ArrowRight')
-  assert.deepEqual(open.querySelectorAll('.pr-minis button').map((b) => b.getAttribute('aria-pressed')), ['false', 'true', 'false'])
-  await click(open.querySelectorAll('.pr-strip li')[1]!)
+  assert.deepEqual(open.querySelectorAll('.minis button').map((b) => b.getAttribute('aria-pressed')), ['false', 'true', 'false'])
+  await click(open.querySelectorAll('.turner li')[1]!)
   assert.ok(dom.document.body.querySelector('.pic-viewer') !== null)
   await key('Escape')
   assert.deepEqual([dom.document.body.querySelector('.pic-viewer') === null, sheet() !== null], [true, true])
