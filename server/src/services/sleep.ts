@@ -1,45 +1,49 @@
+import { uptime } from 'node:os'
+
 /*
- * The Mac sleeps (docs/jueces/20): timers stop, the wall clock does not. Comparing the two at every tick tells when
- * it slept and for how long, so «10 minutos sin progreso» counts only time awake, approvals expire by their stored
- * time (gate/approvals.ts expireDue), and after a long sleep the person is told what ran late (app.ts).
+ * The Mac sleeps (docs/jueces/20): the heartbeat stops with it. A beat that comes this late, and not because the
+ * process was busy, tells that it slept and for how long: what counts time awake leaves it out, and after a long sleep
+ * the person is told what ran late (app.ts). The time is the computer's own since it started, which goes on through
+ * sleep and which no correction of the clock moves.
  */
 
-/** A jump of the wall clock this much beyond the monotonic one is a sleep (ticks run every 20 s). */
-const SLEEP_GAP_MS = 60_000
+/** Without a beat for this long (they come every 20 s). */
+const SLEEP_GAP_MS = 80_000
 
 export interface Sleep {
   from: number
   to: number
 }
 
+const processBusy = () => {
+  const { user, system } = process.cpuUsage()
+  return (user + system) / 1000
+}
+
 export class SleepClock {
-  private lastWall: number
-  private lastMono: number
+  private last: { up: number; busy: number }
   private sleeps: Sleep[] = []
   private now: () => number
-  private mono: () => number
+  private up: () => number
+  private busy: () => number
 
-  constructor(now: () => number = Date.now, mono: () => number = () => performance.now()) {
+  constructor(now: () => number = Date.now, up: () => number = () => uptime() * 1000, busy: () => number = processBusy) {
     this.now = now
-    this.mono = mono
-    this.lastWall = now()
-    this.lastMono = mono()
+    this.up = up
+    this.busy = busy
+    this.last = { up: up(), busy: busy() }
   }
 
-  /** Called every tick: the sleep that just ended, if the Mac slept since the last call. */
+  /** Called every beat: the sleep that just ended, if the Mac slept since the last one. */
   check(): Sleep | undefined {
-    const wall = this.now()
-    const mono = this.mono()
-    const awake = Math.max(0, mono - this.lastMono)
-    const gap = wall - this.lastWall - awake
-    let slept: Sleep | undefined
-    if (gap > SLEEP_GAP_MS) {
-      slept = { from: this.lastWall + awake, to: wall }
-      this.sleeps.push(slept)
-      if (this.sleeps.length > 50) this.sleeps.shift()
-    }
-    this.lastWall = wall
-    this.lastMono = mono
+    const before = this.last
+    this.last = { up: this.up(), busy: this.busy() }
+    const gone = this.last.up - before.up
+    if (gone < SLEEP_GAP_MS || this.last.busy - before.busy > gone / 2) return
+    const to = this.now()
+    const slept = { from: to - gone, to }
+    this.sleeps.push(slept)
+    if (this.sleeps.length > 50) this.sleeps.shift()
     return slept
   }
 
