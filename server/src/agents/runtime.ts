@@ -67,6 +67,7 @@ import { fewWords } from './few-words.ts'
 import { parseToolArgs } from '../tools/args.ts'
 import { companionMacTools, forgetCompanionSession, forgetCompanionView, macContextLine, tidyMac } from '../tools/computer.ts'
 import { openJar, withPageNow } from '../tools/browser.ts'
+import { INTERNAL_CALENDAR_TOOLS } from '../tools/calendar.ts'
 import { readOutsideThisTurn } from '../tools/self.ts'
 import { language, languageSection, say } from '../i18n/index.ts'
 import { ResearchReads } from '../tools/research-reads.ts'
@@ -667,10 +668,11 @@ const PROMPTED_GROUPS: Record<string, string> = {
 }
 
 /**
- * The agreement a tool waits for before a routine may use it: none where no Mac asks. A base that drives no Mac
- * (App.realMac: Faro Server) keeps only Faro's own calendar of these groups, and nothing there asks for permission.
+ * The agreement a tool waits for before a routine may use it: none where macOS asks for nothing, which is Faro's own
+ * calendar anywhere, and all there is of these groups on a base that drives no Mac (App.realMac: Faro Server).
  */
-const consentFor = (app: App, tool: Pick<Tool, 'group'>): string | undefined => (app.realMac === false ? undefined : PROMPTED_GROUPS[tool.group])
+const consentFor = (app: App, tool: Pick<Tool, 'group' | 'name'>): string | undefined =>
+  app.realMac === false || INTERNAL_CALENDAR_TOOLS.has(tool.name) ? undefined : PROMPTED_GROUPS[tool.group]
 
 /** Its look woke it (services/agenda.ts): what it found is the message before its order, or before its going on. */
 const FOUND_BEFORE = ' Lo que apareció al mirar está en el mensaje anterior.'
