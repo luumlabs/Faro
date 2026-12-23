@@ -2,17 +2,14 @@ import type { App } from '../app.ts'
 import type { Agent } from '../agents/agents.ts'
 import { Seen } from '../agents/companion.ts'
 import { createConversation } from '../agents/conversations.ts'
-import { systemPrompt } from '../agents/prompt.ts'
 import { bus } from '../bus.ts'
 import { isMoney } from '../gate/policy.ts'
 import { say } from '../i18n/index.ts'
-import { freezeMemory, memorySection, skillsSection } from '../memory/snapshot.ts'
 import type { ChatMessage, ModelInfo, ReasoningLevel } from '../providers/types.ts'
-import { chatSpecs } from '../tools/chat-specs.ts'
 import { AtHand } from '../tools/at-hand.ts'
 import { MacToolError, macContextLine, nativeComputerEngine, panelTools, readPanel, type LightAt, type PanelView } from '../tools/computer.ts'
 import { toolsFor } from '../tools/registry.ts'
-import { specs, ToolError, type Tool, type ToolContext, type ToolResult } from '../tools/types.ts'
+import { ToolError, type Tool, type ToolContext, type ToolResult } from '../tools/types.ts'
 import { id, log, sleep, UserError } from '../util.ts'
 import { looksLikeCard, privateAsWritten } from '../../../shared/as-written.ts'
 import { asksHer, asksToStop, atIt, onlyNod } from '../../../shared/companion-words.ts'
@@ -22,6 +19,7 @@ import { chatCode, herCode } from './codes.ts'
 import { assertScreen, latestFrame, stopEyes } from './companion-media.ts'
 import { stopCompanionSpeech } from './companion-speech.ts'
 import { panelClosed, panelOpened, type There } from './companion-there.ts'
+import { read } from './read-ahead.ts'
 
 /**
  * Faro beside her: the panel she calls with a key over whatever she has in front (⌃Space). What is said in it is a
@@ -341,29 +339,15 @@ function look(app: App, panel: Panel): Look {
   return { at: performance.now(), view, read }
 }
 
-/** The beginning every request of the panel shares, sent while she still speaks: her words find it read, and the line open. */
+/** What every request of the panel begins with, read while she still speaks: her words find it read, and the line open. */
 async function prime(app: App, panel: Panel) {
-  if (performance.now() - (warmed.get(app) ?? -Infinity) < WARM_MS || app.runtime.isRunning(panel.chat)) return
-  warmed.set(app, performance.now())
   const agent = app.agents.main()
-  if (!agent) return
+  if (!agent || app.runtime.isRunning(panel.chat)) return
   const [cfg, info] = await Promise.all([app.providers.config(agent.provider), app.providers.modelInfo(agent.provider, agent.model).catch(() => undefined)])
-  const tools = new Beside(app, panel).tools(toolsFor(app, agent), info?.vision ?? false)
-  const chat = panel.born ? app.conversations.get(panel.chat) : undefined
-  const memory = chat ? freezeMemory(app, chat, agent, tools, app.conversations.lastActivity(chat.id)) : { text: memorySection(app, agent).text, skills: skillsSection(app, agent, tools) }
-  const history: ChatMessage[] = chat ? await app.conversations.providerHistory(chat, false, Infinity, agent.provider, 'work', new Map()) : []
-  const request = {
-    model: agent.model,
-    system: systemPrompt(app, agent, tools, memory.text, memory.skills, { conversationId: panel.chat, bank: 0, hand: 'beside' }),
-    messages: [...history, { role: 'user' as const, content: '…' }],
-    tools: chatSpecs(specs(tools, app.host), { storeWeb: app.storeWeb, attachments: false, incognito: false, privateSearch: app.db.setting('web.privateSearchOnly', false), parallelWork: false }),
-    reasoning: quick(agent, app.runtime.reasoningFor(agent, info, false), info),
-    cacheKey: `agent:${agent.id}`, agentId: agent.id, userId: app.installId, host: app.host,
-    signal: AbortSignal.any([panel.gone.signal, AbortSignal.timeout(30_000)]),
-  }
-  if (panel.gone.signal.aborted) return
-  // Only its beginning is wanted: the answer is let go of at its first word.
-  for await (const _ of app.providers.get(agent.provider).chat(request, cfg)) break
+  const turns = app.providers.turnsOf(agent.provider, cfg, info)
+  if (turns ? !turns.hasToRead(panel.chat, true) : performance.now() - (warmed.get(app) ?? -Infinity) < WARM_MS) return
+  warmed.set(app, performance.now())
+  await read(app, { agent, cfg, info, conversationId: panel.chat, hand: new Beside(app, panel), reasoning: quick(agent, app.runtime.reasoningFor(agent, info, false), info), signal: panel.gone.signal })
 }
 
 // ── One turn beside her ──

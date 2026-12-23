@@ -28,6 +28,7 @@ import { clearPicks } from '../chat/picks.ts'
 import { readingAt, useStandAt } from '../chat/place.ts'
 import { AsideContext, type Aside } from '../chat/say.ts'
 import { useSeen } from '../chat/seen.ts'
+import { useWriting } from '../chat/writing.ts'
 import { atEndOf, leaving, without, writingIn, type Place, type Trail } from '../chat/trail.ts'
 import { ReaderHost } from '../chat/Reader.tsx'
 import { readSheetAhead, sessionStatus, Sessions, sheetShownLast, type Conversation } from '../chat/Sessions.tsx'
@@ -875,6 +876,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   // La conversación que está mirando no le manda avisos de sí misma («Tu respuesta está lista»).
   useEffect(() => (id && agent ? showingConversation(agent.id, id) : undefined), [agent?.id, id])
   useSeen(id, active && atItsEnd)
+  const writing = useWriting(loaded ? id : undefined, active)
 
   // What the thread draws of it: never her words, only whether they can go as she wrote them.
   const loginView = useMemo(() => login && { key: login.key, prefill: login.prefill, requestId: login.requestId, asWritten: !!login.held, saved: login.saved }, [login])
@@ -979,7 +981,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
               )}
             </div>
 
-            <Composer ref={composer} viewKey={id} olderDraft={conversation?.main && agent ? `trunk:${agent.id}` : undefined} conversationId={loaded ? id : undefined} incognito={!!conversation?.incognito} agentName={agentName} running={running} stopping={stopping} locked={locked} selected={selected} reconnecting={!live} saveCodes={saveCodes} onSend={post} onStop={stop} onVoiceStart={() => spokenTo.clear()} tray={<>
+            <Composer ref={composer} viewKey={id} olderDraft={conversation?.main && agent ? `trunk:${agent.id}` : undefined} conversationId={loaded ? id : undefined} incognito={!!conversation?.incognito} agentName={agentName} running={running} stopping={stopping} locked={locked} selected={selected} reconnecting={!live} saveCodes={saveCodes} onSend={post} onStop={stop} onVoiceStart={() => spokenTo.clear()} onWriting={writing} tray={<>
               <Needs scroller={scroller} namedAbove={namedAbove} />
               <Tray />
             </>} />

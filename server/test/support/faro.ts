@@ -70,7 +70,7 @@ export async function boot(t: { after: (f: () => Promise<void>) => void }) {
     age(conversationId: string, days: number) {
       const at = new Date(Date.now() - days * 86_400_000).toISOString()
       app.db.run('UPDATE messages SET created_at = ? WHERE conversation_id = ?', at, conversationId)
-      app.db.run('UPDATE conversations SET created_at = ?, updated_at = ? WHERE id = ?', at, at, conversationId)
+      app.db.run("UPDATE conversations SET created_at = ?, updated_at = ?, memory_snapshot = CASE memory_snapshot WHEN '' THEN '' ELSE json_set(memory_snapshot, '$.at', ?) END WHERE id = ?", at, at, at, conversationId)
     },
     /** She writes, and Faro answers. What her message was read with is returned. */
     async say(conversationId: string, text: string) {

@@ -10,6 +10,7 @@ import { nativeLive } from '../services/native-live.ts'
 import { availabilityMode, displayAwakeEnabled, forgetAvailability, reportAvailability } from '../services/availability.ts'
 import { LiveDrafts } from './live-drafts.ts'
 import { noticeEvent } from '../services/push.ts'
+import { readAhead } from '../services/read-ahead.ts'
 import { log } from '../util.ts'
 import { LatestFrames } from './live-wire.ts'
 
@@ -287,6 +288,8 @@ export function attachSockets(server: Server, app: App, auth: Auth, opts: { auth
                 app.bridge.viewport(key, size, m)
               } else if (!size && client.sized.delete(key) && !drivers(key)) app.bridge.viewport(key, null, m)
             } else if (m?.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }))
+            // She has a chat before her, or is writing in it: a model of hers reads it meanwhile (services/read-ahead.ts).
+            else if (m?.type === 'ahead' && typeof m.conversationId === 'string') void readAhead(app, m.conversationId, m.writing === true).catch(() => undefined)
             // An app back from a suspension says how long coming back took: the log is where a slow return shows.
             // (Once per socket: a return is one line.)
             else if (m?.type === 'resumed' && !client.resumed) {

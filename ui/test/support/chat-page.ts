@@ -244,6 +244,7 @@ const words = (el: FakeElement | null | undefined) => (el?.textContent ?? '').re
 export async function openChat(t: TestContext, talks: Talk[], { answer, matters = [], asks = [] }: { answer?: (method: string, path: string, body: any) => unknown; matters?: unknown[]; asks?: ReturnType<typeof question>[] } = {}) {
   /** What it was asked for, and whether with her proof (Face ID, Touch ID). */
   const calls: { method: string; path: string; body: any; signed?: true }[] = []
+  const notes: any[] = []
   const hears = new Set<(e: unknown) => void>()
   const links = new Set<(s: string) => void>()
   const hear = (e: unknown) => { for (const f of [...hears]) f(e) }
@@ -327,7 +328,7 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
     get: (path: string) => get(path), post: ask('POST'), put: ask('PUT'), patch: ask('PATCH'), del: ask('DELETE'), signed: (method: string, path: string, body: unknown) => ask(method, true)(path, body),
     on: (f: (e: unknown) => void) => (hears.add(f), () => hears.delete(f)),
     onStatus: (f: (s: string) => void) => (links.add(f), f('online'), () => links.delete(f)),
-    connect() {}, close() {}, send() {}, watch() {}, watchComputer() {}, wake() {}, holdMedia: async () => '', releaseMedia() {}, mediaBlob: () => undefined,
+    connect() {}, close() {}, send: (note: unknown) => up && !!notes.push(note), watch() {}, watchComputer() {}, wake() {}, holdMedia: async () => '', releaseMedia() {}, mediaBlob: () => undefined,
   }
   stored.clear()
   glides.length = 0
@@ -389,6 +390,8 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
   }
   return {
     $, $$, press, calls, words,
+    /** What this screen told the base over its socket. */
+    notes,
     state: view.getState,
     /** The name at the top, the way back beside it (none: ''), and what the thread says. */
     title: () => words(header.querySelector('b')),

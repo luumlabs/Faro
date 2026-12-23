@@ -10,10 +10,10 @@ import { withWindowAsks } from './support/window.ts'
 /*
  * The ⌥Space panel (views/Quick.tsx) while something of Faro's waits for her. A question that only its buttons answer:
  * what is typed there cannot go in, so it stays in the line; known before sending, or told by the base after it. And a
- * permission: the panel says it needs one only for what was just asked of it.
+ * permission: the panel says it needs one only for what was just asked of it. And what her model reads meanwhile.
  */
 
-const base = { asks: [] as unknown[], approvals: [] as unknown[], sent: [] as string[], messages: [] as object[], running: {} as Record<string, string>, takes: false }
+const base = { asks: [] as unknown[], approvals: [] as unknown[], sent: [] as string[], notes: [] as unknown[], messages: [] as object[], running: {} as Record<string, string>, takes: false }
 ;(globalThis as unknown as { __panel: typeof base }).__panel = base
 
 const dom = installDom()
@@ -40,7 +40,7 @@ const { Quick } = await load<{ Quick: ElementType }>('src/views/Quick.tsx', {
     export const getState = () => S
     export const useStore = (pick) => pick(S)
     export const hasClient = () => true, needsLoad = () => false
-    export const api = () => ({ get: async () => ({ id: 'chat' }) })
+    export const api = () => ({ get: async () => ({ id: 'chat' }), send: (note) => !!B.notes.push(note) })
     export const sendMessage = async (id, m) => {
       B.sent.push(m.text)
       B.messages = [B.takes ? { id: 'msg', seq: B.sent.length, role: 'user', content: m.text, requestId: m.requestId } : { id: 'local:1', content: m.text, failed: true, refused: true }]
@@ -66,6 +66,14 @@ async function send(words: string) {
   here = false
   return seen
 }
+
+test('where what she asks here goes is read by her model while she writes it, and nothing of what she writes is said', async () => {
+  const words = '¿Llueve mañana en Oviedo?'
+  base.notes = []
+  await send(words)
+  assert.deepEqual(base.notes, [{ type: 'ahead', conversationId: 'chat' }, { type: 'ahead', conversationId: 'chat', writing: true }])
+  base.sent = []
+})
 
 test('what is typed while a question waits for its buttons stays in the line, and the panel says why', async () => {
   base.asks = [{ id: 'q', status: 'open', replyPolicy: 'choice_only', conversationId: 'chat', options: [{ id: 'yes' }] }]

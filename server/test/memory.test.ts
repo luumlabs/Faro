@@ -94,7 +94,9 @@ test('frozen memory: system prompt and history are byte-identical across turns w
   assert.doesNotMatch(third.messages.at(-1)!.content, /Cambió lo que sabes|- Ahora:|Recuerdos relacionados/, 'corrections are sent once; "gracias" recalls nothing')
 
   // Past the provider's cache lifetime the cache is cold anyway: the snapshot refreshes for free.
-  app.db.run('UPDATE messages SET created_at = ? WHERE conversation_id = ?', new Date(Date.now() - 3 * 3_600_000).toISOString(), c.id)
+  const before = new Date(Date.now() - 3 * 3_600_000).toISOString()
+  app.db.run('UPDATE messages SET created_at = ? WHERE conversation_id = ?', before, c.id)
+  app.db.run("UPDATE conversations SET memory_snapshot = json_set(memory_snapshot, '$.at', ?) WHERE id = ?", before, c.id)
   await turn(app, c.id, '¿Cómo me llamo?')
   const fourth = fake.requests[3]!
   assert.notEqual(fourth.system, a!.system)

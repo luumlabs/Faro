@@ -420,8 +420,11 @@ export class FaroClient {
     for (const l of this.pathListeners) l()
   }
 
-  send(message: unknown) {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(message))
+  /** Whether it left: without a link there is nobody to tell. */
+  send(message: unknown): boolean {
+    if (this.ws?.readyState !== WebSocket.OPEN) return false
+    this.ws.send(JSON.stringify(message))
+    return true
   }
 
   /**

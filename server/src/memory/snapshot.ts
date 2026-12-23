@@ -173,7 +173,8 @@ export function corrections(before: string, after: string, stillTrue: (line: str
 /**
  * The memory section this turn's system prompt uses, plus corrections to append to the new message once.
  * `lastActivity` is when the conversation last had a message (before this turn). `skills` is the frozen skills section
- * and `skillsNote`, when set, goes once into this turn's <contexto>.
+ * and `skillsNote`, when set, goes once into this turn's <contexto>. `ahead`: her words have not come yet, and what
+ * changed is left for the turn that answers them (services/read-ahead.ts).
  */
 export function freezeMemory(
   app: App,
@@ -181,13 +182,15 @@ export function freezeMemory(
   agent: Agent,
   tools: Tool[],
   lastActivity?: string,
+  ahead = false,
 ): { text: string; ids: string[]; corrections: string[]; refreshed: boolean; skills: string; skillsNote?: string } {
   const bank = bankCarried(app.db, conversation.id)
   const live = memorySection(app, agent, { bank })
   const liveSkills = skillsSection(app, agent, tools, bank)
   const key = toolsKey(tools)
   const stored = readSnapshot(app, conversation.id)
-  const idle = lastActivity ? Date.now() - Date.parse(lastActivity) : Infinity
+  // Asked for since when: by a turn, or by what was read ahead of it (services/read-ahead.ts).
+  const idle = Date.now() - Math.max(Date.parse(lastActivity ?? '') || 0, Date.parse(stored?.at ?? '') || 0)
   const stale = !stored || stored.skills === undefined || stored.tools !== key || stored.summaryUntil !== conversation.summaryUntil || idle > cacheTtlMs(agent.provider)
   const refresh = () => {
     const s: Snapshot = { v: 1, text: live.text, live: live.text, ids: live.ids, tools: key, summaryUntil: conversation.summaryUntil, at: now(), skills: liveSkills }
@@ -200,7 +203,7 @@ export function freezeMemory(
   if (skillsNote && skillsNote.length > MAX_CORRECTIONS_CHARS) return refresh()
   const lastNote = skillsNote ?? stored.skillsNote
   if (stored.live === live.text) {
-    if (skillsNote) writeSnapshot(app, conversation.id, { ...stored, skillsNote })
+    if (skillsNote && !ahead) writeSnapshot(app, conversation.id, { ...stored, skillsNote })
     return { text: stored.text, ids: [...new Set([...stored.ids, ...live.ids])], corrections: [], refreshed: false, skills: frozenSkills, skillsNote }
   }
   const known = app.memory.saidLines(agent.id)
@@ -209,6 +212,6 @@ export function freezeMemory(
     // Too much changed to patch in a note: start over (the cache is lost once).
     return refresh()
   }
-  writeSnapshot(app, conversation.id, { ...stored, live: live.text, ids: [...new Set([...stored.ids, ...live.ids])], skillsNote: lastNote })
+  if (!ahead) writeSnapshot(app, conversation.id, { ...stored, live: live.text, ids: [...new Set([...stored.ids, ...live.ids])], skillsNote: lastNote })
   return { text: stored.text, ids: [...new Set([...stored.ids, ...live.ids])], corrections: changes, refreshed: false, skills: frozenSkills, skillsNote }
 }

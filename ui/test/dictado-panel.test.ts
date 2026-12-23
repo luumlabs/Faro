@@ -40,7 +40,7 @@ test('explicit cancellation restores the Quick field and Escape rejects a pendin
         export const useStore = pick => pick(getState())
         export const hasClient = () => false
         const unused = () => { throw Error('Unexpected connection during local dictation') }
-        export const api = () => ({ get: async () => ({ id: 'test-chat' }) })
+        export const api = () => ({ get: async () => ({ id: 'test-chat' }), send: () => true })
         export { unused as attachClient, unused as dropLocal, unused as loadMessages,
           unused as onStateChange, unused as refreshProviders, unused as needsLoad, unused as sendMessage, unused as steerQueuedMessage, unused as setState }
       `,

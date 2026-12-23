@@ -188,10 +188,12 @@ export const Composer = forwardRef<
     onSend: (payload: Outgoing, spoken: boolean) => Promise<boolean>
     onStop: () => void
     onVoiceStart?: () => void
+    /** She is writing, or has begun to dictate (chat/writing.ts). */
+    onWriting?: () => void
     /** Over the field: the tray of what she picked or selected (chat/Tray.tsx). */
     tray?: ReactNode
   }
->(function Composer({ conversationId, viewKey = conversationId, olderDraft, incognito, agentName, running, stopping, locked, selected = true, reconnecting = false, saveCodes, onSend, onStop, onVoiceStart, tray }, ref) {
+>(function Composer({ conversationId, viewKey = conversationId, olderDraft, incognito, agentName, running, stopping, locked, selected = true, reconnecting = false, saveCodes, onSend, onStop, onVoiceStart, onWriting, tray }, ref) {
   const viewActive = useContext(ViewActiveContext)
   const [text, setText] = useState('')
   const [images, setImages] = useState<Picked[]>([])
@@ -567,6 +569,7 @@ export const Composer = forwardRef<
     draftText.current = value
     setText(value)
     clearNote()
+    if (value) onWriting?.()
     // (A password or a key is never kept: writeDraft drops it by itself. Nor is a code something waits for.)
     if (conversationId && getState().codes[conversationId] && codeInChat(value)) clearDraft(viewKey)
     else writeDraft(viewKey, incognito, value, conversationId)
@@ -979,6 +982,7 @@ export const Composer = forwardRef<
     voiceRequest.current++
     returnToField.current = !mobileLayout || document.activeElement === field.current
     onVoiceStart?.()
+    onWriting?.()
     stopSpeaking()
     if (waitsForLink.current && kept.current.heldIn(conversationId)) {
       // A take that waits for the link stays, with its time begun again: this one will follow it (withWaiting).
