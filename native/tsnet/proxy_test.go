@@ -17,8 +17,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"faro/tsnet/signin"
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
@@ -441,17 +443,24 @@ func TestMonitorEvents(t *testing.T) {
 		t.Errorf("events:\n got %s\nwant %s", gotJSON, wantJSON)
 	}
 
-	// Logged out later without an auth URL: monitor kicks interactive login.
 	fs.st = ipnstate.Status{BackendState: "NeedsLogin"}
 	m.refresh(ctx)
 	if id, _ := owner.get(); id != 0 {
 		t.Errorf("owner still set after logout: %v", id)
 	}
-	m.needsLoginSince = time.Now().Add(-kickAfter - time.Second)
-	m.refresh(ctx)
-	if fs.kicked != 1 {
-		t.Errorf("StartLoginInteractive calls = %d, want 1", fs.kicked)
-	}
+}
+
+func TestMonitorAsksForALoginNobodyOffers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fs := &fakeStatus{st: ipnstate.Status{BackendState: "NeedsLogin"}}
+		m := &monitor{lc: fs, emit: func(Event) {}, logf: t.Logf}
+		m.refresh(t.Context())
+		time.Sleep(signin.Patience)
+		m.refresh(t.Context())
+		if fs.kicked != 1 {
+			t.Errorf("StartLoginInteractive calls = %d, want 1", fs.kicked)
+		}
+	})
 }
 
 func TestEmitterOneJSONObjectPerLine(t *testing.T) {

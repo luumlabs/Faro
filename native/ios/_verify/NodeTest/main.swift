@@ -137,8 +137,45 @@ private func wokeKind() -> Int32
                      "A terminal local engine needs one reopen with the saved identity and no control refresh")
         await controller.stop()
         print("PASS node lifecycle: serialized close/restart, interrupted handle acquisition, logout and fresh pairing")
+        try await exerciseSignIn(first: first)
         try await exerciseLongWake(first: first, second: second)
         try await exerciseWakeHold(first: first)
+    }
+
+    /// The page the person completes goes away a moment before the node runs: asking for another login then would leave
+    /// this one unsaved. One is asked for when the node comes to need it later and nobody offers a page.
+    private static func exerciseSignIn(first: StartOptions) async throws {
+        let stage = NodeBarrier.shared
+        let patience = Duration.milliseconds(40)
+        let gate = ForegroundGate(initialForeground: true)
+        let controller = TailnetController(signInPatience: patience, foregroundGate: gate, emit: { _ in })
+        /// The status read again, twice, once the node has needed a login for long enough.
+        func readAgain() async throws {
+            await wake(controller, gate, away: 1)
+            try await Task.sleep(for: patience * 2)
+            await wake(controller, gate, away: 1)
+        }
+        await stage.hold("up-first")
+        await stage.report(#"{"BackendState":"NeedsLogin","AuthURL":"https://login.invalid/a/1"}"#)
+        let offered = try await controller.start(first)
+        precondition(offered.state == .needsLogin && offered.authURL != nil, "The page to sign in did not reach the app")
+        await stage.report(#"{"BackendState":"NeedsLogin"}"#)
+        try await readAgain()
+        let whileEnding = await stage.logins
+        precondition(whileEnding == 0, "Another login was asked for while one was ending")
+        await stage.report(#"{"BackendState":"Running","TailscaleIPs":["192.0.2.1"]}"#)
+        await wake(controller, gate, away: 1)
+        let signedIn = await controller.current
+        precondition(signedIn.state == .running)
+        await stage.report(#"{"BackendState":"NeedsLogin"}"#)
+        try await readAgain()
+        await wake(controller, gate, away: 1)
+        let expired = await stage.logins
+        precondition(expired == 1, "An expired key asks for one login, and only one")
+        await controller.stop()
+        await stage.release("up-first")
+        await stage.report(nil)
+        print("PASS sign-in: the page just completed is left alone, and an expired key asks for one login")
     }
 
     /// Back from a suspension with the page's socket from before still open. Until the node has been told it woke

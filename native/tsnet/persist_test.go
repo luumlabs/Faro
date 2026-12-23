@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"faro/tsnet/internal/tailnettest"
+	"faro/tsnet/signin"
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
 )
@@ -141,8 +142,7 @@ func TestInteractiveLoginSurvivesARestart(t *testing.T) {
 	if login.AuthURL == "" {
 		t.Fatal("needs_login without an auth URL")
 	}
-	// A person takes longer than kickAfter to sign in.
-	time.Sleep(kickAfter + time.Second)
+	time.Sleep(signin.Patience + time.Second) // a person takes longer than that
 	if !control.CompleteAuth(login.AuthURL) {
 		t.Fatalf("control does not know %q", login.AuthURL)
 	}
@@ -189,28 +189,6 @@ func TestUnsavedSignInIsReported(t *testing.T) {
 	s.stop()
 	if keys := stateKeys(t, stateDir); keys["_current-profile"] {
 		t.Errorf("the profile reached the disk after all (keys: %v): the test proves nothing", keys)
-	}
-}
-
-// The moment the login page is completed looks like a node that needs a
-// login and has no auth URL. That is not the time to ask for a login.
-func TestMonitorLeavesAFinishedLoginAlone(t *testing.T) {
-	fs := &fakeStatus{}
-	m := &monitor{lc: fs, emit: func(Event) {}, logf: t.Logf, hostname: "faro-mac", port: 80}
-	ctx := context.Background()
-
-	// Start: no auth URL yet (the control server has not answered).
-	fs.st = ipnstate.Status{BackendState: "NeedsLogin"}
-	m.refresh(ctx)
-	fs.st = ipnstate.Status{BackendState: "NeedsLogin", AuthURL: "https://login.tailscale.com/a/abc"}
-	m.refresh(ctx)
-	// Minutes later she completes the page: the URL is gone, the netmap is on its way.
-	m.needsLoginSince = time.Now().Add(-kickAfter - time.Minute)
-	fs.st = ipnstate.Status{BackendState: "NeedsLogin"}
-	m.refresh(ctx)
-	m.refresh(ctx)
-	if fs.kicked != 0 {
-		t.Errorf("StartLoginInteractive calls = %d after a completed login, want 0", fs.kicked)
 	}
 }
 

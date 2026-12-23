@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"faro/tsnet/signin"
 	"faro/tsnet/wake"
 	"tailscale.com/client/local"
 	"tailscale.com/ipn"
@@ -40,8 +41,8 @@ type Node struct {
 	forwards  map[string]*forward
 	base      netip.Addr // what the last forward leads to: whom a wake readies first
 	wakes     *wake.Node // one for each server
+	login     signin.Watch
 	directory string
-	lastLogin time.Time
 
 	// A newer Activity can inherit this pending open if only destroys have queued behind it.
 	openForNextOwner *serverChange
@@ -68,6 +69,9 @@ func (node *Node) Status() (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
+	if node.login.Overdue(info.BackendState, info.AuthURL) {
+		_ = node.local.StartLoginInteractive(ctx)
+	}
 	switch info.BackendState {
 	case ipn.Running.String():
 		s := Status{State: "running", IPs: info.TailscaleIPs}
@@ -84,10 +88,6 @@ func (node *Node) Status() (Status, error) {
 	case ipn.NeedsLogin.String():
 		if info.AuthURL != "" {
 			return Status{State: "needsLogin", AuthURL: info.AuthURL}, nil
-		}
-		if time.Since(node.lastLogin) > 10*time.Second {
-			node.lastLogin = time.Now()
-			_ = node.local.StartLoginInteractive(ctx)
 		}
 	}
 	return Status{State: "starting"}, nil

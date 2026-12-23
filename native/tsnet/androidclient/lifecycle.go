@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"faro/tsnet/signin"
 	"faro/tsnet/wake"
 	"tailscale.com/client/local"
 	"tailscale.com/envknob"
@@ -57,7 +58,7 @@ func (node *Node) changeServer(directory string, opening bool, destroyOwner int6
 			if server != nil {
 				node.forwards = make(map[string]*forward)
 				node.base, node.wakes = netip.Addr{}, new(wake.Node)
-				node.lastLogin = time.Time{}
+				node.login = signin.Watch{}
 			}
 		}
 		if node.openForNextOwner == change {

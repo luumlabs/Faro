@@ -25,6 +25,12 @@ public actor NodeBarrier {
     private var armed = Set<String>()
     private var blocked = [String: CheckedContinuation<Void, Never>]()
     private var observers = [String: CheckedContinuation<Void, Never>]()
+    /// What every node's status says instead of its own, and the logins asked for by hand.
+    public var status: String?
+    public private(set) var logins = 0
+
+    public func report(_ json: String?) { status = json }
+    func askForLogin() { logins += 1 }
 
     public func hold(_ key: String) { armed.insert(key) }
 
@@ -62,6 +68,7 @@ public actor TailscaleNode {
     public func close() async throws { await NodeBarrier.shared.arrive("close-" + hostname) }
     public func up() async throws { await NodeBarrier.shared.arrive("up-" + hostname) }
     public func statusJSON() async throws -> Data {
+        if let status = await NodeBarrier.shared.status { return Data(status.utf8) }
         if await NodeBarrier.shared.isHeld("up-" + hostname) { return Data(#"{"BackendState":"Starting"}"#.utf8) }
         return Data(#"{"BackendState":"Running","TailscaleIPs":["192.0.2.1"]}"#.utf8)
     }
@@ -70,7 +77,7 @@ public actor TailscaleNode {
 public struct LocalAPIClient: Sendable {
     public init(localNode: TailscaleNode, logger: (any LogSink)?) {}
     public func resetAuth() async throws {}
-    public func startLoginInteractive() async throws {}
+    public func startLoginInteractive() async throws { await NodeBarrier.shared.askForLogin() }
 }
 
 public func tailscale_errmsg(_ handle: Int32, _ buffer: UnsafeMutablePointer<CChar>, _ size: Int) -> Int32 { -1 }

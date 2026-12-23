@@ -223,6 +223,30 @@ private struct IPNStatus: Decodable {
     var `Self`: PeerStatus?
 }
 
+/// When a node that needs a login has to be asked for one: native/tsnet/signin, which the base and Android's app use, in
+/// Swift. Its comments say why a page that is gone is no reason to ask for another.
+struct SignInWatch {
+    let patience: Duration
+    private var since: ContinuousClock.Instant?
+    private var offered = false
+    private var asked = false
+
+    init(patience: Duration) { self.patience = patience }
+
+    mutating func overdue(state: String, authURL: String?) -> Bool {
+        guard state == "NeedsLogin" else {
+            self = SignInWatch(patience: patience)
+            return false
+        }
+        let began = since ?? .now
+        since = began
+        if authURL?.isEmpty == false { offered = true }
+        guard !offered, !asked, .now - began >= patience else { return false }
+        asked = true
+        return true
+    }
+}
+
 /// Where the node's events go: the JS plugin once it is loaded. A background launch (the notices' background refresh,
 /// FaroTailnet) runs the same node with nobody listening yet.
 final class TailnetEvents: @unchecked Sendable {
@@ -277,8 +301,7 @@ actor TailnetController {
     private var upTask: Task<Void, Never>?
     private var waiters: [UUID: CheckedContinuation<TailnetSnapshot, Error>] = [:]
     private var forwarders: [String: LoopbackForwarder] = [:]
-    private var needsLoginSince: Date?
-    private var kickedLogin = false
+    private var signIn: SignInWatch
     /// When this process last ran for sure: the poll beats every few seconds
     /// while it runs, so a longer gap is a suspension.
     private var lastAlive = ContinuousClock.now
@@ -321,8 +344,9 @@ actor TailnetController {
     static let suspendGap: Duration = .milliseconds(2500)
     static let suspendWallGap: CFAbsoluteTime = 2.5
 
-    init(startTimeout: Duration = .seconds(60), foregroundGate: ForegroundGate = ForegroundGate(), emit: @escaping @Sendable (ControllerEvent) -> Void) {
+    init(startTimeout: Duration = .seconds(60), signInPatience: Duration = .seconds(8), foregroundGate: ForegroundGate = ForegroundGate(), emit: @escaping @Sendable (ControllerEvent) -> Void) {
         self.startTimeout = startTimeout
+        self.signIn = SignInWatch(patience: signInPatience)
         self.foregroundGate = foregroundGate
         self.emit = emit
         self.inForeground = foregroundGate.activeCycle != nil
@@ -642,8 +666,6 @@ actor TailnetController {
         foregroundGate.finishWake(for: nil)
         logSink = nil
         options = nil
-        needsLoginSince = nil
-        kickedLogin = false
         sawSuspension = false
         pathChangedWhileAway = false
         failWaiters(FaroTailscaleError.stopped)
@@ -892,8 +914,7 @@ actor TailnetController {
         // The SDK consumes an enrollment key only on first start. A recovery must
         // use the identity on disk and must never keep or replay that enrollment key.
         options = StartOptions(hostname: opts.hostname, authKey: nil, controlURL: opts.controlURL, verbose: opts.verbose)
-        needsLoginSince = nil
-        kickedLogin = false
+        signIn = SignInWatch(patience: signIn.patience)
         startMonitor(generation: gen)
 
         // up() blocks (in a detached task inside TailscaleKit) until the node
@@ -1029,6 +1050,14 @@ actor TailnetController {
         if snapshot.state == .error && st.BackendState != "Running" {
             return // keep the error visible until a stop()/start()
         }
+        if signIn.overdue(state: st.BackendState, authURL: st.AuthURL) {
+            log.info("no auth URL yet; requesting interactive login")
+            do {
+                try await LocalAPIClient(localNode: node, logger: logSink).startLoginInteractive()
+            } catch {
+                log.error("startLoginInteractive: \(describeTailscaleError(error), privacy: .private)")
+            }
+        }
         let requested = options?.hostname
         var next = TailnetSnapshot(state: .starting, hostname: requested)
         switch st.BackendState {
@@ -1047,7 +1076,6 @@ actor TailnetController {
             if let url = st.AuthURL, !url.isEmpty {
                 next = TailnetSnapshot(state: .needsLogin, authURL: url, hostname: requested)
             }
-            await kickLoginIfStuck(hasURL: !(st.AuthURL ?? "").isEmpty)
         case "NeedsMachineAuth":
             next = TailnetSnapshot(state: .needsMachineAuth, hostname: requested,
                                    message: "this device must be approved in the Tailscale admin console")
@@ -1056,30 +1084,8 @@ actor TailnetController {
         default:
             break // NoState, Starting, Stopped: transitional
         }
-        if st.BackendState != "NeedsLogin" {
-            needsLoginSince = nil
-            kickedLogin = false
-        }
         guard gen == generation else { return }
         update(next)
-    }
-
-    /// tsnet requests an auth URL itself at startup; after a later logout or
-    /// key expiry nobody does, so ask for one if none shows up.
-    private func kickLoginIfStuck(hasURL: Bool) async {
-        guard !hasURL, !kickedLogin, let node else { return }
-        guard let since = needsLoginSince else {
-            needsLoginSince = Date()
-            return
-        }
-        guard Date().timeIntervalSince(since) > 8 else { return }
-        kickedLogin = true
-        log.info("no auth URL yet; requesting interactive login")
-        do {
-            try await LocalAPIClient(localNode: node, logger: logSink).startLoginInteractive()
-        } catch {
-            log.error("startLoginInteractive: \(describeTailscaleError(error), privacy: .private)")
-        }
     }
 
     private func update(_ next: TailnetSnapshot) {
