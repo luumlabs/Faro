@@ -205,6 +205,38 @@ test('cancelling the form, or a save that fails, leaves no secret in the page', 
   assert.doesNotMatch(host.textContent ?? '', new RegExp(typed))
 })
 
+test('a card that cannot be sent yet says what is wrong and keeps what was typed; once sent, none of it stays', async (t) => {
+  const host = await open(t, OnTheMac, [])
+  fire(button(host, text('ajustes.anadirTarjeta'))!, 'click')
+  await settle()
+  const form = host.querySelector('form')!
+  const field = (name: string) => form.querySelector(`[name="${name}"]`)!
+  const card = { number: '4242 4242 4242 4242', expiry: '9', cvc: '123', name: 'Ana Prueba' }
+  for (const [name, value] of Object.entries(card)) typeInto(field(name), value)
+  fire(form, 'submit')
+  await settle()
+  assert.equal(rig.calls.length, 0, 'nothing is sent')
+  assert.ok(words(host).includes(text('ajustes.fechaNoValida')), 'it says what is wrong')
+  assert.deepEqual(['number', 'cvc', 'name'].map((name) => valueOf(field(name))), [card.number, card.cvc, card.name], 'and only the date has to be typed again')
+
+  typeInto(field('expiry'), '08/31')
+  fire(form, 'submit')
+  assert.deepEqual(['number', 'expiry', 'cvc'].map((name) => valueOf(field(name))), ['', '', ''], 'sent: gone at once')
+  await settle()
+  assert.deepEqual(rig.calls.map((c) => [c.method, c.path, c.body.number, c.body.cvc]), [['POST', '/api/vault/cards', card.number, card.cvc]])
+  assert.equal(host.querySelector('form'), null, 'the form closed')
+})
+
+test('a form left without cancelling takes the secret with it', async (t) => {
+  const host = await open(t, OnTheMac, [row('a', 'login', 'Sitio uno'), row('b', 'login', 'Sitio dos')])
+  const field = secretField(await editing(host, 'Sitio uno'))
+  typeInto(field, typed)
+  fire(buttons(host).find((b) => b.getAttribute('aria-expanded') === 'true')!, 'click')
+  await settle()
+  assert.equal(host.querySelector('form'), null, 'its row was closed')
+  assert.equal(valueOf(field), '')
+})
+
 test('on the Mac she says who may use the account; the iPhone never widens it', async (t) => {
   const agents = [{ id: 'ag1', name: 'Marta' }, { id: 'ag2', name: 'Leo' }]
   const account = row('a', 'login', 'Sitio uno', { agents: ['ag1'] })

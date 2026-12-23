@@ -1,20 +1,19 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { platform } from '../api/platform.ts'
 import { api, useStore } from '../api/store.ts'
 import { t } from '../i18n/index.ts'
-import { CredentialMethod } from '../ui/CredentialMethod.tsx'
 import { readSessions, saveSetting, signed, useLoad } from './acts.ts'
-import { useAct } from './doing.ts'
 import { browserProfilesToClear, expiryNote, lastUseWords, openSessions, parseExpiry, sentence, vaultBadges, vaultFilter, vaultWords, whereWords, whoWords, type BrowserProfile, type LedgerEntry, type VaultItem, type VaultKindFilter, type VaultUse } from './logic.ts'
-import { Fail, Faint, Line, Remove, Retry, Says, Section, SureWords, Switch, useSure, Word } from './parts.tsx'
+import { Faint, Line, Remove, Retry, Says, Section, SureWords, Switch, useSure, Word, Words } from './parts.tsx'
+import { Field, PrivateForm } from './PrivateForm.tsx'
 
 /*
  * Contraseñas y tarjetas: lo que hay guardado (su nombre, dónde sirve, los cuatro últimos números; nunca el secreto),
  * con un toque más adentro para cada cosa (dónde sirve, cuándo la usé por última vez y para qué, y quitarla); dos
  * formularios privados para añadir; y los sitios donde mi navegador tiene la sesión iniciada, para cerrarla.
  *
- * Los campos no pasan por el estado de React: se leen del formulario al enviarlo, van derechos a su ruta y el
- * formulario se vacía, haya ido bien o mal. Nada se repite en pantalla, ni en un aviso, ni en un registro.
+ * Lo que se escribe no pasa por el estado de React y sale de la página con la petición (PrivateForm.tsx). Nada se repite
+ * en pantalla, ni en un aviso, ni en un registro.
  *
  * Guardar algo que Faro podrá usar es darle más mano: desde el iPhone lo firma ella con Face ID (acts.ts `signed`).
  * La firma cubre una huella del cuerpo, no el secreto, que sigue yendo una sola vez y derecho a su ruta.
@@ -26,93 +25,44 @@ import { Fail, Faint, Line, Remove, Retry, Says, Section, SureWords, Switch, use
 
 type Adding = 'card' | 'login' | null
 
-function PrivateForm({ children, send, onDone, onCancel, action }: { children: React.ReactNode; send: (fields: Record<string, string>) => Promise<unknown>; onDone: () => void; onCancel?: () => void; action: string }) {
-  const { busy, failed, run } = useAct()
-  const formRef = useRef<HTMLFormElement>(null)
-  const clearSecrets = () => {
-    const form = formRef.current
-    if (!form) return
-    for (const el of Array.from(form.elements)) if (el instanceof HTMLInputElement && el.dataset.secret !== undefined) el.value = ''
-  }
-  useEffect(() => () => clearSecrets(), [])
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const form = e.currentTarget
-    const fields = Object.fromEntries([...new FormData(form).entries()].map(([k, v]) => [k, typeof v === 'string' ? v : '']))
-    // Lo secreto se borra del DOM al instante, incluso mientras firma Face ID o viaja la petición.
-    clearSecrets()
-    void run(() => send(fields))
-      .then((ok) => {
-        if (ok) {
-          form.reset()
-          onDone()
-        }
-      })
-      .finally(clearSecrets)
-  }
-  return (
-    <form ref={formRef} className="aj-form credential-settings-form" autoComplete="off" noValidate onSubmit={submit}>
-      <fieldset disabled={busy}>{children}</fieldset>
-      <div className="aj-form-do">
-        <button type="submit" className="btn primary" disabled={busy}>
-          {busy ? t('ajustes.guardando') : action}
-        </button>
-        <button
-          type="button"
-          className="btn quiet"
-          onClick={() => {
-            clearSecrets()
-            ;(onCancel ?? onDone)()
-          }}
-        >
-          {t('ajustes.cancelar')}
-        </button>
-      </div>
-      <Fail>{failed}</Fail>
-    </form>
-  )
-}
-
-/** Un campo privado: sin autocompletar, sin corrector, sin mayúsculas automáticas. */
-function Field({ name, label, secret, hidden, numeric, wide, defaultValue, placeholder }: { name: string; label: string; secret?: boolean; hidden?: boolean; numeric?: boolean; wide?: boolean; defaultValue?: string; placeholder?: string }) {
-  return (
-    <label className={`aj-field${wide ? ' wide' : ''}`}>
-      <span>{label}</span>
-      <input
-        name={name}
-        type={hidden ? 'password' : 'text'}
-        defaultValue={secret ? undefined : defaultValue}
-        placeholder={placeholder}
-        inputMode={numeric ? 'numeric' : undefined}
-        autoComplete="off"
-        autoCapitalize="off"
-        autoCorrect="off"
-        spellCheck={false}
-        data-secret={secret ? '' : undefined}
-        data-1p-ignore=""
-        data-lpignore="true"
-      />
-    </label>
-  )
-}
-
-function CardForm({ onDone }: { onDone: () => void }) {
+function CardForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   return (
     <PrivateForm
       action={t('ajustes.guardarTarjeta')}
       onDone={onDone}
-      send={async (f) => {
+      onCancel={onCancel}
+      send={(f) => {
         const expiry = parseExpiry(f.expiry ?? '')
-        if (!expiry) throw new Error(t('ajustes.fechaNoValida'))
-        if (!(f.name ?? '').trim()) throw new Error(t('ajustes.faltaNombre'))
-        await signed('POST', '/api/vault/cards', { number: f.number ?? '', ...expiry, cvc: (f.cvc ?? '').trim(), name: (f.name ?? '').trim() })
+        if (!expiry) return t('ajustes.fechaNoValida')
+        if (!(f.name ?? '').trim()) return t('ajustes.faltaNombre')
+        return signed('POST', '/api/vault/cards', { number: f.number ?? '', ...expiry, cvc: (f.cvc ?? '').trim(), name: (f.name ?? '').trim() })
       }}
     >
-      <Field name="number" label={t('ajustes.numeroTarjeta')} secret numeric wide />
-      <Field name="expiry" label={t('ajustes.caduca')} secret numeric />
-      <Field name="cvc" label={t('ajustes.cvc')} secret hidden numeric />
-      <Field name="name" label={t('ajustes.nombreTarjeta')} wide />
+      <Field name="number" label={t('ajustes.numeroTarjeta')} secret inputMode="numeric" />
+      <Field name="expiry" label={t('ajustes.caduca')} secret inputMode="numeric" half />
+      <Field name="cvc" label={t('ajustes.cvc')} secret hidden inputMode="numeric" half />
+      <Field name="name" label={t('ajustes.nombreTarjeta')} />
     </PrivateForm>
+  )
+}
+
+type Method = 'password' | 'email_code'
+
+/** How a site lets its people in: with a password, or with a code it sends by email. */
+function HowItEnters({ method, choose }: { method: Method; choose: (method: Method) => void }) {
+  return (
+    <div className="aj-field wide">
+      <span>{t('chat.cuentaComoSeEntra')}</span>
+      <Words
+        label={t('chat.cuentaComoSeEntra')}
+        value={method}
+        options={[
+          { value: 'password', label: t('chat.cuentaConContrasena') },
+          { value: 'email_code', label: t('chat.cuentaConCodigo') },
+        ]}
+        onChange={choose}
+      />
+    </div>
   )
 }
 
@@ -121,20 +71,21 @@ function CardForm({ onDone }: { onDone: () => void }) {
  * it (the same two ways the form in the chat offers: chat/Private.tsx). With the email alone there is no secret to
  * keep: Faro writes the email and she types the code on the page each time.
  */
-function LoginForm({ onDone }: { onDone: () => void }) {
-  const [method, setMethod] = useState<'password' | 'email_code'>('password')
+function LoginForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+  const [method, setMethod] = useState<Method>('password')
   return (
     <PrivateForm
       action={method === 'email_code' ? t('chat.cuentaGuardar') : t('ajustes.guardarContrasena')}
       onDone={onDone}
+      onCancel={onCancel}
       // With the email alone no password travels at all (an undefined field is left out of what is sent and signed).
       send={(f) => signed('POST', '/api/vault/logins', { domain: (f.domain ?? '').trim(), username: (f.username ?? '').trim(), authMethod: method, password: method === 'password' ? (f.password ?? '') : undefined })}
     >
-      <Field name="domain" label={t('ajustes.sitio')} wide />
-      <CredentialMethod method={method} choose={setMethod} />
-      <Field name="username" label={method === 'email_code' ? t('chat.cuentaCorreo') : t('ajustes.usuario')} wide />
+      <Field name="domain" label={t('ajustes.sitio')} />
+      <HowItEnters method={method} choose={setMethod} />
+      <Field name="username" label={method === 'email_code' ? t('chat.cuentaCorreo') : t('ajustes.usuario')} />
       {/* Leaving the password way takes its field out of the page, and what it held with it. */}
-      {method === 'password' && <Field name="password" label={t('ajustes.contrasena')} secret hidden wide />}
+      {method === 'password' && <Field name="password" label={t('ajustes.contrasena')} secret hidden />}
       {method === 'email_code' && <Faint>{t('chat.cuentaCodigoLuego')}</Faint>}
     </PrivateForm>
   )
@@ -148,8 +99,8 @@ function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: 
   const agents = useStore((s) => s.agents)
   const canEditAgents = platform !== 'mobile' && agents.length > 0
   const isPass = item.brand === 'Proton Pass'
-  const prevMethod: 'password' | 'email_code' = item.authMethod === 'email_code' ? 'email_code' : 'password'
-  const [method, setMethod] = useState<'password' | 'email_code'>(prevMethod)
+  const prevMethod: Method = item.authMethod === 'email_code' ? 'email_code' : 'password'
+  const [method, setMethod] = useState<Method>(prevMethod)
   const [selectedAgents, setSelectedAgents] = useState<string[]>(() => item.agents ?? [])
   const toggleAgent = (agentId: string) =>
     setSelectedAgents((cur) => (cur.includes(agentId) ? cur.filter((id) => id !== agentId) : [...cur, agentId]))
@@ -158,9 +109,9 @@ function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: 
       action={t('ajustes.guardarCambios')}
       onDone={onSaved}
       onCancel={onCancel}
-      send={async (f) => {
+      send={(f) => {
         const rotated = method === 'password' && !isPass ? (f.password ?? '') : ''
-        await signed(
+        return signed(
           'PATCH',
           `/api/vault/${encodeURIComponent(item.id)}`,
           {
@@ -174,10 +125,10 @@ function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: 
         )
       }}
     >
-      <Field name="label" label={t('ajustes.nombreCuenta')} defaultValue={item.label} wide />
-      <Field name="domain" label={t('ajustes.sitiosCuenta')} defaultValue={item.domains.join(', ')} wide />
-      {!isPass && <CredentialMethod method={method} choose={setMethod} />}
-      <Field name="username" label={method === 'email_code' ? t('chat.cuentaCorreo') : t('ajustes.usuario')} defaultValue={item.username ?? ''} wide />
+      <Field name="label" label={t('ajustes.nombreCuenta')} value={item.label} />
+      <Field name="domain" label={t('ajustes.sitiosCuenta')} value={item.domains.join(', ')} />
+      {!isPass && <HowItEnters method={method} choose={setMethod} />}
+      <Field name="username" label={method === 'email_code' ? t('chat.cuentaCorreo') : t('ajustes.usuario')} value={item.username ?? ''} />
       {!isPass && method === 'password' && (
         <Field
           name="password"
@@ -185,7 +136,6 @@ function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: 
           placeholder={prevMethod === 'email_code' ? t('ajustes.contrasenaNueva') : t('ajustes.contrasenaDejarVacia')}
           secret
           hidden
-          wide
         />
       )}
       {isPass && <Faint>{t('ajustes.protonPassNotaEditar')}</Faint>}
@@ -437,9 +387,9 @@ export function Cofre() {
       </Section>
       <Section label={t('ajustes.anadir')}>
         {adding === 'card' ? (
-          <CardForm onDone={done} />
+          <CardForm onDone={done} onCancel={() => setAdding(null)} />
         ) : adding === 'login' ? (
-          <LoginForm onDone={done} />
+          <LoginForm onDone={done} onCancel={() => setAdding(null)} />
         ) : (
           <div className="aj-form-do">
             <button type="button" className="btn" onClick={() => setAdding('card')}>

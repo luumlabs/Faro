@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { forgetPairing, mobileOS, openExternal, platform, savedPairing } from '../api/platform.ts'
 import { api, useStore } from '../api/store.ts'
 import { checkLockScreenNow, lockScreenHealth } from '../api/notices/iphone.ts'
@@ -9,6 +9,7 @@ import { useLoad } from './acts.ts'
 import { useAct } from './doing.ts'
 import { baseLoginUrl, deviceNoticeNote, deviceSeen, expiryWords, noticeHealthLine, offerApplePushKey, pushKeyLine, tailnetHasSession, tailnetWords, type Device, type NoticeHealth, type PushDevice, type PushKey, type Tailnet } from './logic.ts'
 import { Fail, Faint, Go, Line, Remove, Retry, SureWords, useSure, Word } from './parts.tsx'
+import { Field, PrivateForm, UNKEPT } from './PrivateForm.tsx'
 
 /*
  * Tu iPhone o iPad, desde la Mac: qué aparatos están unidos, cómo está la red privada por la que llegan (y cómo
@@ -80,24 +81,12 @@ export function Devices({ onPair }: { onPair: () => void }) {
 
 /**
  * Avisos con el iPhone cerrado: la llave de avisos de su cuenta de desarrollador de Apple (un archivo .p8, con su
- * Team ID y su Key ID). Solo en la Mac, y solo cuando ya hay un iPhone unido. La llave es un secreto: sus campos no
- * pasan por el estado de React, van una sola vez a su ruta y se vacían al terminar el envío, salga bien o no.
+ * Team ID y su Key ID). Solo en la Mac, y solo cuando ya hay un iPhone unido. La llave es un secreto: va en el
+ * formulario privado (PrivateForm.tsx).
  */
 function PushKeyLine({ apns, reload }: { apns?: PushKey; reload: () => Promise<void> }) {
   const [open, setOpen] = useState(false)
-  const save = useAct()
   const line = pushKeyLine(apns)
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const form = e.currentTarget
-    const f = Object.fromEntries([...new FormData(form).entries()].map(([k, v]) => [k, typeof v === 'string' ? v : '']))
-    void save.run(() => api().put('/api/push/apns', { teamId: (f.teamId ?? '').trim(), keyId: (f.keyId ?? '').trim(), p8: f.p8 ?? '' })).then((ok) => {
-      for (const el of Array.from(form.elements)) if (el instanceof HTMLTextAreaElement) el.value = ''
-      if (!ok) return
-      setOpen(false)
-      void reload()
-    })
-  }
   return (
     <>
       <Line label={t('ajustes.pushTitulo')} detail={line.words}>
@@ -105,31 +94,22 @@ function PushKeyLine({ apns, reload }: { apns?: PushKey; reload: () => Promise<v
         {line.removable && !open && <Remove onRemove={() => api().del('/api/push/apns').finally(reload)} />}
       </Line>
       {open && (
-        <form className="aj-form" autoComplete="off" noValidate onSubmit={submit}>
-          <fieldset disabled={save.busy}>
-            <label className="aj-field">
-              <span>{t('ajustes.pushEquipo')}</span>
-              <input name="teamId" type="text" maxLength={10} defaultValue={apns?.teamId ?? ''} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} data-1p-ignore="" data-lpignore="true" />
-            </label>
-            <label className="aj-field">
-              <span>{t('ajustes.pushClave')}</span>
-              <input name="keyId" type="text" maxLength={10} defaultValue={apns?.keyId ?? ''} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} data-1p-ignore="" data-lpignore="true" />
-            </label>
-            <label className="aj-field wide">
-              <span>{t('ajustes.pushArchivo')}</span>
-              <textarea name="p8" rows={4} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} data-1p-ignore="" data-lpignore="true" />
-            </label>
-          </fieldset>
-          <div className="aj-form-do">
-            <button type="submit" className="btn primary" disabled={save.busy}>
-              {save.busy ? t('ajustes.guardando') : t('ajustes.pushGuardar')}
-            </button>
-            <button type="button" className="btn quiet" onClick={() => setOpen(false)}>
-              {t('ajustes.cancelar')}
-            </button>
-          </div>
-          <Fail>{save.failed}</Fail>
-        </form>
+        <PrivateForm
+          action={t('ajustes.pushGuardar')}
+          send={(f) => api().put('/api/push/apns', { teamId: (f.teamId ?? '').trim(), keyId: (f.keyId ?? '').trim(), p8: f.p8 ?? '' })}
+          onDone={() => {
+            setOpen(false)
+            void reload()
+          }}
+          onCancel={() => setOpen(false)}
+        >
+          <Field name="teamId" label={t('ajustes.pushEquipo')} value={apns?.teamId ?? ''} maxLength={10} autoCapitalize="characters" half />
+          <Field name="keyId" label={t('ajustes.pushClave')} value={apns?.keyId ?? ''} maxLength={10} autoCapitalize="characters" half />
+          <label className="aj-field wide">
+            <span>{t('ajustes.pushArchivo')}</span>
+            <textarea name="p8" rows={4} data-secret="" {...UNKEPT} />
+          </label>
+        </PrivateForm>
       )}
     </>
   )

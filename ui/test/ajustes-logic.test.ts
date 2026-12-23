@@ -221,11 +221,10 @@ test('the notification key in one line: what is true of it, and never what Apple
   assert.doesNotMatch(rejected.words, /evil|InvalidProviderToken/)
   // A team id that is not one is shown as plain, short text.
   assert.ok(pushKeyLine({ configured: true, enabled: true, teamId: 'x'.repeat(200) }).words.length < 60)
-  // The key is a secret: its field is never a controlled one and is emptied when the request ends.
+  // The key is a secret: its field is never a controlled one, and is among those the form empties (PrivateForm.tsx).
   const screen = readFileSync(new URL('../src/ajustes/Iphone.tsx', import.meta.url), 'utf8')
-  assert.match(screen, /<textarea name="p8"/)
+  assert.match(screen, /<textarea name="p8"[^>]* data-secret=""/)
   assert.doesNotMatch(screen, /<textarea[^>]*\bvalue=/)
-  assert.match(screen, /el instanceof HTMLTextAreaElement\) el\.value = ''/)
   assert.doesNotMatch(screen, /localStorage|sessionStorage/)
 })
 

@@ -211,7 +211,8 @@
   justify-items: stretch;
   text-align: left;
 }
-.wl-key .aj-form input {
+.wl-key .aj-form input,
+.wl-key .aj-field > span {
   text-align: center;
 }
 .wl-key .aj-form-do {

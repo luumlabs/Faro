@@ -33,6 +33,7 @@ import {
   type ModelInfo,
 } from './logic.ts'
 import { Fail, Faint, Line, Remove, Retry, Says, Section, SureWords, Switch, TextLine, useSure, Word, Words } from './parts.tsx'
+import { Field, PrivateForm } from './PrivateForm.tsx'
 import { Icon } from '../ui/Icon.tsx'
 import { Significado } from './Significado.tsx'
 
@@ -49,41 +50,25 @@ import { Significado } from './Significado.tsx'
 /** Entrar con una cuenta se empieza en la app de la Mac (el servidor no le da esa dirección a nadie más). */
 const canSignIn = platform !== 'mobile'
 
-/** La llave se escribe aquí y va derecha a su ruta: no pasa por el estado, no se repite en pantalla y no se guarda. */
+/** The key a cloud service gives, typed here and sent straight to its route. */
 export function KeyForm({ provider, onDone, action = t('ajustes.conectar') }: { provider: Provider; onDone: () => void; action?: string }) {
-  const disclosure = useId()
-  const field = useRef<HTMLInputElement>(null)
-  const [typed, setTyped] = useState(false)
-  const { busy, failed, run } = useAct()
   return (
-    <form
-      className="aj-form"
-      autoComplete="off"
-      onSubmit={(e) => {
-        e.preventDefault()
-        const key = field.current?.value.trim() ?? ''
-        if (!key) return
-        void run(() => connectKey(provider.id, key)).then((ok) => {
-          if (field.current) field.current.value = ''
-          setTyped(false)
-          if (ok) onDone()
-        })
-      }}
-    >
-      <p className="provider-use" id={disclosure}>{t('ajustes.alConectarIA', { name: provider.label })}</p>
-      <input ref={field} type="password" name="faro-key" aria-label={t('ajustes.llaveDe', { name: provider.label })} placeholder={t('ajustes.pegaLaLlave')} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} disabled={busy} onChange={(e) => setTyped(!!e.target.value.trim())} />
-      <div className="aj-form-do">
-        <button type="submit" className="btn primary" aria-describedby={disclosure} disabled={!typed || busy}>
-          {busy ? t('ajustes.comprobando') : action}
-        </button>
-        {provider.keyUrl ? (
+    <PrivateForm
+      action={action}
+      doing={t('ajustes.comprobando')}
+      note={t('ajustes.alConectarIA', { name: provider.label })}
+      send={(f) => (f.key?.trim() ? connectKey(provider.id, f.key.trim()) : t('ajustes.pegaLaLlave'))}
+      onDone={onDone}
+      beside={
+        provider.keyUrl ? (
           <button type="button" className="link" onClick={() => openExternal(provider.keyUrl!)}>
             {t('ajustes.dondeLaLlave')}
           </button>
-        ) : null}
-      </div>
-      <Fail>{failed}</Fail>
-    </form>
+        ) : null
+      }
+    >
+      <Field name="key" label={t('ajustes.llaveDe', { name: provider.label })} secret hidden />
+    </PrivateForm>
   )
 }
 
@@ -163,19 +148,13 @@ export function SignIn({ provider, label, otherAccount, onConnected, onKey }: { 
 }
 
 /**
- * Gemini entrando con Google, por la vía oficial: con el cliente que ella creó en su propio proyecto de Google Cloud.
- * Dos campos privados (no pasan por el estado, no se repiten, se vacían al enviar) y se termina fuera, en Google.
+ * Gemini with a Google account, the official way: through a client created in the owner's own Google Cloud project. It
+ * ends outside, at Google.
  */
 function GoogleSignIn({ provider, onBack }: { provider: Provider; onBack: () => void }) {
-  const disclosure = useId()
-  const id = useRef<HTMLInputElement>(null)
-  const secret = useRef<HTMLInputElement>(null)
-  const [typed, setTyped] = useState(false)
   const [waiting, setWaiting] = useState(false)
-  const { busy, failed, run } = useAct()
   const wait = useRef<AbortController | null>(null)
   useEffect(() => () => wait.current?.abort(), [])
-  const filled = () => setTyped(!!id.current?.value.trim() && !!secret.current?.value.trim())
   if (waiting)
     return (
       <div className="aj-signin">
@@ -195,41 +174,36 @@ function GoogleSignIn({ provider, onBack }: { provider: Provider; onBack: () => 
       </div>
     )
   return (
-    <form
-      className="aj-form"
-      autoComplete="off"
-      onSubmit={(e) => {
-        e.preventDefault()
-        const clientId = id.current?.value.trim() ?? ''
-        const clientSecret = secret.current?.value.trim() ?? ''
-        if (!clientId || !clientSecret) return
-        void run(() => startGoogleSignIn(clientId, clientSecret)).then((ok) => {
-          if (secret.current) secret.current.value = ''
-          setTyped(false)
-          if (!ok) return
+    <>
+      <p className="aj-say">{t('ajustes.googleQue')}</p>
+      <PrivateForm
+        action={t('ajustes.entrarConGoogle')}
+        doing={t('ajustes.comprobando')}
+        note={t('ajustes.alConectarIA', { name: provider.label })}
+        send={(f) => {
+          const [id, secret] = [f.id?.trim(), f.secret?.trim()]
+          return id && secret ? startGoogleSignIn(id, secret) : t('ajustes.googleFaltan')
+        }}
+        onDone={() => {
           const mine = (wait.current = new AbortController())
           setWaiting(true)
           void untilConnected(provider.id, mine.signal).then(() => setWaiting(false))
-        })
-      }}
-    >
-      <p className="aj-say">{t('ajustes.googleQue')}</p>
-      <p className="provider-use" id={disclosure}>{t('ajustes.alConectarIA', { name: provider.label })}</p>
-      <input ref={id} type="text" name="faro-google-client" aria-label={t('ajustes.googleCliente')} placeholder={t('ajustes.googleCliente')} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} disabled={busy} onChange={filled} />
-      <input ref={secret} type="password" name="faro-google-secret" aria-label={t('ajustes.googleSecreto')} placeholder={t('ajustes.googleSecreto')} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} disabled={busy} onChange={filled} />
-      <div className="aj-form-do">
-        <button type="submit" className="btn primary" aria-describedby={disclosure} disabled={!typed || busy}>
-          {busy ? t('ajustes.comprobando') : t('ajustes.entrarConGoogle')}
-        </button>
-        <button type="button" className="link" onClick={() => openExternal('https://ai.google.dev/gemini-api/docs/oauth')}>
-          {t('ajustes.googleComo')}
-        </button>
-        <button type="button" className="link" onClick={onBack}>
-          {t('ajustes.prefieroLlave')}
-        </button>
-      </div>
-      <Fail>{failed}</Fail>
-    </form>
+        }}
+        beside={
+          <>
+            <button type="button" className="link" onClick={() => openExternal('https://ai.google.dev/gemini-api/docs/oauth')}>
+              {t('ajustes.googleComo')}
+            </button>
+            <button type="button" className="link" onClick={onBack}>
+              {t('ajustes.prefieroLlave')}
+            </button>
+          </>
+        }
+      >
+        <Field name="id" label={t('ajustes.googleCliente')} />
+        <Field name="secret" label={t('ajustes.googleSecreto')} secret hidden />
+      </PrivateForm>
+    </>
   )
 }
 

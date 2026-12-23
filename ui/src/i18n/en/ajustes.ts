@@ -353,6 +353,7 @@ export default {
   googleQue: 'You sign in with your Google account and I use Gemini in your own Google Cloud project. It needs a “Desktop app” client created there.',
   googleCliente: 'Client ID',
   googleSecreto: 'Client secret',
+  googleFaltan: 'Enter your client’s ID and secret.',
   googleComo: 'How to create it',
   googleCuenta: 'With your Google account: {email}',
   googleCuentaSin: 'With your Google account.',

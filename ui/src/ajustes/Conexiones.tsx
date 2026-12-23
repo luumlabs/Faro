@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useState } from 'react'
 import { openExternal, platform } from '../api/platform.ts'
 import { api, useStore } from '../api/store.ts'
 import { Named } from '../art/Marks.tsx'
@@ -39,6 +39,7 @@ import {
 } from './conexiones.ts'
 import { useAct } from './doing.ts'
 import { Fail, Faint, Line, Remove, Retry, Section, Switch, Word } from './parts.tsx'
+import { Field, PrivateForm } from './PrivateForm.tsx'
 import '../styles/conexiones.css'
 
 /*
@@ -49,8 +50,8 @@ import '../styles/conexiones.css'
  * Tres reglas que valen para todo el archivo:
  *  · Lo que un servicio dice de sí mismo (nombre, descripción, error) es texto de fuera: pasa por `outside()` y se
  *    pinta como texto. Aquí no se enseña ninguna de sus herramientas.
- *  · Una llave se escribe en un campo que no pasa por el estado: se lee del formulario al enviarlo, va derecha a su
- *    ruta y el campo se vacía. Si el servidor dice que no, se enseña una frase fija, nunca la suya.
+ *  · Una llave se escribe en el formulario privado de Ajustes (PrivateForm.tsx). Si el servidor dice que no, se enseña
+ *    una frase fija, nunca la suya, que podría repetir lo escrito.
  *  · Una línea dice lo que el servidor acaba de decir: tras cada cambio se vuelve a leer antes de soltar.
  */
 
@@ -59,76 +60,6 @@ const SERVICE_EVENTS = ['mcp.updated', 'mcp.auth']
 
 /** Conectar, entrar y quitar solo se pueden hacer en la Mac (el servidor se lo niega al iPhone). */
 const onMac = platform !== 'mobile'
-
-// ── Los formularios privados ──
-
-/** Un tropiezo que ocurre aquí, antes de enviar nada: su frase es nuestra y se puede enseñar. */
-class Problem extends Error {}
-
-/**
- * Los campos no pasan por el estado de React: se leen al enviar y van derechos a su ruta. Si el servidor dice que
- * no, lo secreto se borra del campo y se enseña una frase fija (la del servidor podría repetir lo escrito).
- */
-function PrivateForm({ children, send, onCancel }: { children: ReactNode; send: (fields: Record<string, string>) => Promise<unknown>; onCancel: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState('')
-  const alive = useRef(true)
-  useEffect(() => {
-    alive.current = true
-    return () => {
-      alive.current = false
-    }
-  }, [])
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    if (busy) return
-    const form = e.currentTarget
-    const fields = Object.fromEntries([...new FormData(form).entries()].map(([k, v]) => [k, typeof v === 'string' ? v : '']))
-    const forget = () => {
-      for (const el of Array.from(form.elements)) if (el instanceof HTMLInputElement && el.dataset.secret !== undefined) el.value = ''
-    }
-    setBusy(true)
-    setFailed('')
-    send(fields).then(
-      () => {
-        forget()
-        if (alive.current) setBusy(false)
-      },
-      (err: unknown) => {
-        const ours = err instanceof Problem
-        // Lo que no llegó a salir de aquí se puede corregir sin volver a escribir la llave.
-        if (!ours) forget()
-        if (!alive.current) return
-        setFailed(ours ? err.message : t('conexiones.noSeConecto'))
-        setBusy(false)
-      },
-    )
-  }
-  return (
-    <form className="aj-form" autoComplete="off" noValidate onSubmit={submit}>
-      <fieldset disabled={busy}>{children}</fieldset>
-      <div className="aj-form-do">
-        <button type="submit" className="btn primary" disabled={busy}>
-          {busy ? t('conexiones.conectando') : t('conexiones.conectar')}
-        </button>
-        <button type="button" className="btn quiet" onClick={onCancel}>
-          {t('conexiones.cancelar')}
-        </button>
-      </div>
-      <Fail>{failed}</Fail>
-    </form>
-  )
-}
-
-/** Un campo privado: sin autocompletar, sin corrector, sin mayúsculas automáticas; el secreto, además, sin verse. */
-function Field({ name, label, secret, value, placeholder, focus }: { name: string; label: string; secret?: boolean; value?: string; placeholder?: string; focus?: boolean }) {
-  return (
-    <label className="aj-field wide">
-      <span>{label}</span>
-      <input name={name} type={secret ? 'password' : 'text'} defaultValue={secret ? undefined : value} placeholder={placeholder} autoFocus={focus} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} data-secret={secret ? '' : undefined} data-1p-ignore="" data-lpignore="true" />
-    </label>
-  )
-}
 
 // ── 1. Apps y servicios ──
 
@@ -162,6 +93,9 @@ function howSentence(e: CatalogEntry, server: boolean): string {
   }
 }
 
+/** What the form says of itself here. */
+const CONNECTING = { action: t('conexiones.conectar'), doing: t('conexiones.conectando'), refused: t('conexiones.noSeConecto') }
+
 /** Una entrada que pide algo escrito (una llave, una carpeta, los datos de su propia app): su formulario privado. */
 function EntrySetup({ entry, onStarted, onBack }: { entry: CatalogEntry; onStarted: (s: Service | undefined) => void; onBack: () => void }) {
   // Dónde se consigue lo que pide: una página del catálogo, abierta fuera con la misma regla que la de entrar.
@@ -177,15 +111,16 @@ function EntrySetup({ entry, onStarted, onBack }: { entry: CatalogEntry; onStart
         </Faint>
       ) : null}
       <PrivateForm
+        {...CONNECTING}
         onCancel={onBack}
-        send={async (fields) => {
+        send={(fields) => {
           const filled = catalogValues(entry, fields)
-          if ('missing' in filled) throw new Problem(t('conexiones.falta', { label: outside(filled.missing, 90) }))
-          onStarted(await api().post<Service>(`/api/mcp/catalog/${encodeURIComponent(entry.id)}`, filled))
+          if ('missing' in filled) return t('conexiones.falta', { label: outside(filled.missing, 90) })
+          return api().post<Service>(`/api/mcp/catalog/${encodeURIComponent(entry.id)}`, filled).then(onStarted)
         }}
       >
         {entry.fields.map((f, i) => (
-          <Field key={f.key} name={f.key} label={f.optional ? t('conexiones.opcional', { label: outside(f.label, 160) }) : outside(f.label, 160)} secret={f.secret} value={f.default} focus={i === 0} />
+          <Field key={f.key} name={f.key} label={f.optional ? t('conexiones.opcional', { label: outside(f.label, 160) }) : outside(f.label, 160)} secret={f.secret} hidden={f.secret} value={f.default} focus={i === 0} />
         ))}
       </PrivateForm>
       {help ? (
@@ -263,15 +198,16 @@ function ByAddress({ onStarted, onClose }: { onStarted: (s: Service | undefined)
     <div className="cx-setup rise">
       <Faint>{t('conexiones.porDireccionDice')}</Faint>
       <PrivateForm
+        {...CONNECTING}
         onCancel={onClose}
-        send={async (fields) => {
+        send={(fields) => {
           const filled = byAddress(fields)
-          if ('problem' in filled) throw new Problem(t(filled.problem))
-          onStarted(await api().post<Service>('/api/mcp', filled.body))
+          if ('problem' in filled) return t(filled.problem)
+          return api().post<Service>('/api/mcp', filled.body).then(onStarted)
         }}
       >
         <Field name="url" label={t('conexiones.direccion')} placeholder="https://" focus />
-        <Field name="key" label={t('conexiones.llaveSiPide')} secret />
+        <Field name="key" label={t('conexiones.llaveSiPide')} secret hidden />
         <Field name="name" label={t('conexiones.nombreSiQuieres')} />
       </PrivateForm>
     </div>

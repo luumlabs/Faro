@@ -353,6 +353,7 @@ export default {
   googleQue: 'Entras con tu cuenta de Google y uso Gemini en tu propio proyecto de Google Cloud. Hace falta un cliente de tipo «App de escritorio» creado ahí.',
   googleCliente: 'ID de cliente',
   googleSecreto: 'Secreto de cliente',
+  googleFaltan: 'Escribe el ID y el secreto de tu cliente.',
   googleComo: 'Cómo se crea',
   googleCuenta: 'Con tu cuenta de Google: {email}',
   googleCuentaSin: 'Con tu cuenta de Google.',
