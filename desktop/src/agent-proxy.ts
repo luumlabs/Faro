@@ -3,6 +3,7 @@ import { createServer, request, type IncomingMessage, type RequestOptions, type 
 import { connect, isIP, type LookupFunction, type Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { usableAnswers, type AddressCheck } from '../../shared/inside-address.ts'
+import { t } from './i18n/index.ts'
 
 /*
  * The agents' browser connects only to addresses Faro checked. Chromium resolves names on its own, so a check made
@@ -183,7 +184,7 @@ function forward(req: IncomingMessage, res: ServerResponse, opts: ProxyOptions) 
   for (const [k, v] of Object.entries(req.headers)) if (v !== undefined && !HOP.has(k)) headers[k] = v
   void check(u.hostname, opts).then((addrs) => {
     if (typeof addrs === 'string') {
-      res.writeHead(Number(STATUS[addrs].slice(0, 3)), { 'content-type': 'text/plain; charset=utf-8' }).end(addrs === 'inside' ? 'Faro: esta dirección está en este Mac o en la red local.' : 'Faro: ese nombre no existe.')
+      res.writeHead(Number(STATUS[addrs].slice(0, 3)), { 'content-type': 'text/plain; charset=utf-8' }).end(t(addrs === 'inside' ? 'agentBrowser.addressInside' : 'agentBrowser.addressUnknown'))
       return
     }
     const r = route(u.hostname, addrs, opts)

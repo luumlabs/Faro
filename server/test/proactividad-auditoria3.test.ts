@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 /*
- * Third audit, proactivity (B029-B126 of this front): what the vigía, the attention rules, the push service and the
- * time zone follow carry through, each on the path the running app takes.
+ * What the vigía, the attention rules, the push service and the time zone follow carry through, each on the path the
+ * running app takes.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -60,7 +60,7 @@ function awake(app: AppType) {
 }
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 
-test('B030 · a held «ahora» notice from an untrusted run keeps its tainted flag when it rings later: its preview names no site', () => {
+test('a held «ahora» notice from an untrusted run keeps its tainted flag when it rings later: its preview names no site', () => {
   const { app, agent, chat, cleanup } = setup()
   awake(app)
   const base = { agentId: agent.id, conversationId: chat.id, origin: 'background' as const }
@@ -78,7 +78,7 @@ test('B030 · a held «ahora» notice from an untrusted run keeps its tainted fl
   cleanup()
 })
 
-test('B031 · a calendar alarm that merges into the open question about it leaves its receipt: the beat does not tell it again every 20 s', () => {
+test('a calendar alarm that merges into the open question about it leaves its receipt: the beat does not tell it again every 20 s', () => {
   const { app, agent, chat, cleanup } = setup()
   awake(app)
   const t0 = Date.now()
@@ -100,7 +100,7 @@ test('B031 · a calendar alarm that merges into the open question about it leave
   cleanup()
 })
 
-test('B083 · a quiet background pass takes its screenshots out of media/ with its messages', async () => {
+test('a quiet background pass takes its screenshots out of media/ with its messages', async () => {
   const { app, agent, dir, cleanup } = setup()
   const media = join(dir, 'media')
   const images = () => readdirSync(media).filter((n) => /^img_[a-z0-9]+$/.test(n))
@@ -141,7 +141,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   return new MacEngine(() => process.execPath, () => ({}), [script])
 }
 
-test('B059 · the helper tells her idle time from the system\'s, which counts the keys Faro itself posts', async (t) => {
+test('the helper tells her idle time from the system\'s, which counts the keys Faro itself posts', async (t) => {
   const { dir, cleanup } = setup()
   t.after(() => {
     setHerIdleSource(undefined)
@@ -165,7 +165,7 @@ test('B059 · the helper tells her idle time from the system\'s, which counts th
   assert.equal(await userIdleSeconds(async () => null), null)
 })
 
-test('B059 · the Mac\'s «she is using it» is not kept when the helper says the last input was not hers', async (t) => {
+test('the Mac\'s «she is using it» is not kept when the helper says the last input was not hers', async (t) => {
   const { app, cleanup } = setup()
   t.after(() => {
     setHerIdleSource(undefined)

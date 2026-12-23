@@ -28,7 +28,7 @@ const GITHUB = ['ghp', 'FakeToken0123456789abTalCual'].join('_')
 const PROXY = 'k'.repeat(43)
 const viaTsnet = () => ({ 'x-faro-proxy-key': PROXY, 'x-faro-tailnet-user': 'marta@example.com', 'x-faro-tailnet-node': 'faro-iphone.tail1234.ts.net', 'x-faro-tailnet-addr': '100.64.0.7', 'x-faro-via': 'tailscale' })
 
-/** Ordinary sentences about a password (lead's D1): whatever the reading says of them, sent as written they are hers. */
+/** Ordinary sentences about a password: whatever the reading says of them, sent as written they are hers. */
 const ORDINARY = [
   'No me acuerdo de la contraseña de Netflix en el iPhone15',
   'mi contraseña de Gmail no funciona desde el iPhone15',

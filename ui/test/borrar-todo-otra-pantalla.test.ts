@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createDrafts } from '../src/api/drafts.ts'
 
-/* «Borrar todo» on one device: the others do not keep the erased chats, cards and notes on screen (audit of 13 Nov 2026). */
+/* «Borrar todo» on one device: the others do not keep the erased chats, cards and notes on screen. */
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 

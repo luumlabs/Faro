@@ -8,8 +8,8 @@ import { guardScreenStep, editsForm, repeatKey } from '../src/agents/step-guards
 import type { Tool } from '../src/tools/types.ts'
 
 /*
- * Browser use, Codex-style (docs/jueces/17-computer-use-codex.md §3): accessibility outlines with diffs, batches
- * judged step by step, uploads, human checks and secrets. The desktop is a fake bridge.
+ * Browser use, Codex-style: accessibility outlines with diffs, batches judged step by step, uploads, human checks and
+ * secrets. The desktop is a fake bridge.
  */
 
 const tool = (name: string) => browserTools.find((t) => t.name === name) as Tool<any>

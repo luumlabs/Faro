@@ -7,11 +7,11 @@ import { load } from './support/render.ts'
 import { withWindowAsks } from './support/window.ts'
 
 /*
- * The deck in a page with react-dom's client (diseno-visuales.md §1.11): the slide index (G, or its button) takes the
- * keys it needs and gives the focus back when it goes; typing in a field of a slide is never a key of the deck; a jump
- * from the index lands on the slide; and seen large, the speaker's notes are there when asked for and never in the
- * conversation. What a hand-written React cannot show: the index is taken out of the page while the focus is in it, and
- * the focus must not end on <body> (the arrows stop working there, and the next Esc closes the whole presentation).
+ * The deck in a page with react-dom's client: the slide index (G, or its button) takes the keys it needs and gives
+ * the focus back when it goes; typing in a field of a slide is never a key of the deck; a jump from the index lands
+ * on the slide; and seen large, the speaker's notes are there when asked for and never in the conversation. What a
+ * hand-written React cannot show: the index is taken out of the page while the focus is in it, and the focus must not
+ * end on <body> (the arrows stop working there, and the next Esc closes the whole presentation).
  */
 
 type Comp = (p: Record<string, unknown> & { children?: ReactNode }) => unknown

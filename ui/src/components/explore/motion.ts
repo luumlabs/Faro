@@ -1,6 +1,6 @@
 /*
- * What moves on its own, and when (critica.md §3.1: one «just arrived» for every design). Only what has just
- * arrived draws itself in; the history is already drawn. Kept in memory for as long as the app is open, never stored.
+ * What moves on its own, and when (one «just arrived» for every design). Only what has just arrived draws itself in;
+ * the history is already drawn. Kept in memory for as long as the app is open, never stored.
  */
 
 /** A visual draws itself in only if its message is younger than this when it mounts. */

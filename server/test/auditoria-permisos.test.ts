@@ -19,9 +19,9 @@ import { sandboxAvailable, sandboxProfile } from '../src/tools/seatbelt.ts'
 import type { Tool } from '../src/tools/types.ts'
 
 /*
- * The agent-permission findings of docs/jueces/20-auditoria-seguridad.md, fixed the way the person asked: automatic
- * mode asks only about money and secrets, so exfiltration and injection are stopped by refusals the agent can work
- * around honestly, exact matches, and the truth on cards, bars and notices — never by a new question.
+ * What keeps an agent honest without asking more: automatic mode asks only about money and secrets, so exfiltration
+ * and injection are stopped by refusals the agent can work around honestly, exact matches, and the truth on cards,
+ * bars and notices — never by a new question.
  */
 
 process.env.FARO_SECRETS = 'file'

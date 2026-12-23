@@ -8,10 +8,10 @@ import { FakeElement, FakeEvent, installDom, settle, type EventInit } from './su
 import { load } from './support/render.ts'
 
 /*
- * The chat's charts running in a page, with react-dom's client (diseno-visuales.md §1.5–§1.8): what a static render
- * cannot show. Seen large, Esc lets go of what the chart holds before it closes the view; what has just arrived draws
- * itself in once, not again when she zooms back out; touching the legend keeps what she picked; and a double click
- * that zooms says what is now in view. Invented figures only.
+ * The chat's charts running in a page, with react-dom's client: what a static render cannot show. Seen large, Esc
+ * lets go of what the chart holds before it closes the view; what has just arrived draws itself in once, not again
+ * when she zooms back out; touching the legend keeps what she picked; and a double click that zooms says what is now
+ * in view. Invented figures only.
  */
 
 type Props = Record<string, unknown> & { children?: ReactNode }

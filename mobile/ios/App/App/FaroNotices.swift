@@ -761,7 +761,7 @@ public class FaroNoticesPlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
-    /// The background refresh, now (Ajustes › Avisos: proves the path works without waiting for iOS).
+    /// The background refresh, now (Ajustes › Esta conexión: proves the path works without waiting for iOS).
     @objc func checkNow(_ call: CAPPluginCall) {
         Task {
             let ok = await FaroBackground.shared.run(budget: 20, counted: false)

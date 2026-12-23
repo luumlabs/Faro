@@ -1,12 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import { transformSync } from 'esbuild'
 
 /*
  * main.ts needs Electron and no test loads it, so what stands between the page and the main process is checked in its
  * text: every IPC door asks who is calling before it acts, the windows keep their sandbox, and a window never leaves
- * Faro's own page. trustedSender itself is tested (bootstrap.test.ts); this is that it is used (audit 3, B095).
- * Removing a sender check, setting `sandbox: false` or widening a permission handler turns this red.
+ * Faro's own page. trustedSender itself is tested (launch-guard.test.ts); this is that it is used. Removing a sender
+ * check, setting `sandbox: false` or widening a permission handler turns this red.
  */
 
 const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
@@ -38,7 +40,7 @@ test('every IPC door of main.ts asks who is calling in its first lines', () => {
 })
 
 test('the doors that change Faro or the Mac take only the main window, the page doors may also take the panel', () => {
-  const mainWindowOnly = ['faro:decideStrong', 'faro:setAutonomyStrong', 'faro:deleteRulesStrong', 'faro:tailnetLogin', 'faro:tailnetLogout', 'faro:macAccess', 'faro:protectedSetup', 'faro:openPrivacyPane', 'faro:repairPrivacyPane', 'faro:confirm', 'faro:updates:check', 'faro:updates:install', 'faro:updates:rollback', 'faro:setLoginItem', 'faro:getLoginItem']
+  const mainWindowOnly = ['faro:decideStrong', 'faro:setAutonomyStrong', 'faro:deleteRulesStrong', 'faro:tailnetLogin', 'faro:tailnetLogout', 'faro:macAccess', 'faro:protectedSetup', 'faro:openPrivacyPane', 'faro:repairPrivacyPane', 'faro:updates:check', 'faro:updates:install', 'faro:updates:rollback', 'faro:setLoginItem', 'faro:getLoginItem']
   const byChannel = new Map(doors().map((d) => [d.channel, d.code.slice(0, 3).join('\n')]))
   for (const channel of mainWindowOnly) {
     const first = byChannel.get(channel)
@@ -81,24 +83,39 @@ test('the windows may use the microphone and nothing else; the Tailscale sign-in
   assert.doesNotMatch(main, /loginWin/)
 })
 
-test('a refusal records the executable Faro opened with, not whatever is at the path then (B024)', () => {
+test('a refusal records the executable Faro opened with, not whatever is at the path then', () => {
   assert.match(main, /const launchedExec = \(app\.isPackaged \? inodeOf\(process\.execPath\) : undefined\) \?\? null/)
   assert.match(main, /markRefused\(paths\.data\(\), r\.mismatches\.length, process\.pid, launchedExec\)/)
 })
 
-test('pages open before the first start finished are loaded again, and a restart loads them again too (B038)', () => {
-  const reloads = [...main.matchAll(/reloadPages\(\[win, quick, companion\?\.window\], afterFilesChecked\)/g)]
-  assert.equal(reloads.length, 2, 'once when the first start is ready, once on every restart')
-  const onRestart = main.indexOf('server.onRestart(')
-  const start = main.indexOf('server.start().then(')
-  const ready = main.indexOf('await ready')
-  const firstReload = reloads[1].index!
-  const showWindowAt = main.indexOf('    showWindow()\n')
-  assert.ok(onRestart > 0 && onRestart < reloads[0].index! && reloads[0].index! < start, 'the restart listener is registered before the first start begins')
-  assert.ok(ready < firstReload && firstReload < showWindowAt, 'the pages are loaded again once the server is up, before the window is shown')
+test('the window opens before the server starts, once the app\'s files are checked', () => {
+  const launch = main.slice(main.indexOf('app.whenReady().then('))
+  const at = (what: string) => {
+    const found = launch.indexOf(what)
+    assert.ok(found > 0, what)
+    return found
+  }
+  assert.ok(at('filesIntact = true') < at('    showWindow()\n'))
+  assert.ok(at('    showWindow()\n') < at('server.start()') && at('server.start()') < at('await ready'))
+  assert.ok(at('server.onRestart(') < at('server.start()'), 'a restart while the rest of starting goes on is not missed')
 })
 
-test('every helper main launches from the bundle asks whether the bundle is still the one Faro opened from (X3)', () => {
+test('a page of Faro gets the address and the token once the server is up, whenever it asked; nothing else gets them', async () => {
+  const door = main.match(/ipcMain\.handle\('faro:connection', (async \(e\) => \{[\s\S]*?\n  \})\)/)![1]!
+  const server = { url: 'http://127.0.0.1:47820', adminToken: 'of the start before', up: () => {}, whenUp: () => new Promise<void>((resolve) => (server.up = resolve)) }
+  const ask = runInNewContext(transformSync(`(${door})`, { loader: 'ts' }).code, { server, isFaroPage: (e: { own: boolean }) => e.own }) as (e: { own: boolean }) => Promise<unknown>
+  assert.equal(await ask({ own: false }), null)
+  const asked = ask({ own: true })
+  let answered = false
+  void asked.then(() => (answered = true))
+  await new Promise((r) => setImmediate(r))
+  assert.equal(answered, false, 'nothing while the port may be anybody\'s')
+  server.adminToken = 'of this one'
+  server.up()
+  assert.deepEqual({ ...(await asked as object) }, { baseUrl: 'http://127.0.0.1:47820', token: 'of this one' })
+})
+
+test('every helper main launches from the bundle asks whether the bundle is still the one Faro opened from', () => {
   const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')
   assert.match(main, /watchPlaceForLaunches\(\(\) => place\.same\(\), \(\) => files\.changedNow\(\)\)/)
   // macctl in Ajustes › Estado: the status and the request for Screen Recording.

@@ -73,10 +73,10 @@ const PER: Record<string, Key> = { day: 'ajustes.porDia', week: 'ajustes.porSema
 const EFFECT: Record<Rule['effect'], Key> = { allow: 'ajustes.reglaPermite', ask: 'ajustes.reglaPregunta', deny: 'ajustes.reglaNunca' }
 
 /**
- * Una regla, en una frase: qué (la herramienta si la nombra, si no su clase), dónde, hasta cuánto, quién y hasta
- * cuándo. «Sin preguntarte: pagar en amazon.com, hasta 30,00 € cada vez, solo hoy.»
+ * A rule, in one sentence: what (the tool if it names one, else its kind), where, up to how much and until when.
+ * «No te pregunto para pagar en amazon.com, hasta 30,00 € cada vez, solo hoy.»
  */
-export function ruleSentence(r: Rule, agents: { id: string; name: string }[] = [], now = new Date(), host: 'app' | 'server' = 'app'): string {
+export function ruleSentence(r: Rule, host: 'app' | 'server' = 'app', now = new Date()): string {
   const c = r.conditions ?? {}
   const money = (cents: number) => currency(cents / 100, c.currency || 'USD')
   const tool = r.tool && r.tool !== '*' ? TOOL.find(([re]) => re.test(r.tool))?.[1] : undefined
@@ -88,8 +88,6 @@ export function ruleSentence(r: Rule, agents: { id: string; name: string }[] = [
   if (c.maxAmountCents) parts.push(t('ajustes.hastaCadaVez', { money: money(c.maxAmountCents) }))
   if (c.budget?.amountCents) parts.push(t('ajustes.comoMucho', { money: money(c.budget.amountCents), per: t(PER[c.budget.period] ?? 'ajustes.porMes') }))
   if (c.maxPayments?.count) parts.push(t('ajustes.pagosComoMucho', { n: c.maxPayments.count, per: t(PER[c.maxPayments.period] ?? 'ajustes.porMes') }))
-  const agent = r.agentId ? agents.find((a) => a.id === r.agentId)?.name : undefined
-  if (agent) parts.push(t('ajustes.soloAgente', { name: agent }))
   if (r.expiresAt) {
     const until = new Date(r.expiresAt)
     parts.push(until.toDateString() === now.toDateString() ? t('ajustes.soloHoy') : t('ajustes.hastaElDia', { day: dayMonth(until) }))
@@ -602,15 +600,10 @@ export function whereWords(item: VaultItem): string {
 }
 
 /**
- * Quién puede usarla, solo cuando no es lo de siempre (el agente principal): algo guardado en la interfaz de antes
- * para otro agente, o para ninguno, no lo usa Faro, y la pantalla no debe dar a entender otra cosa.
+ * Whether Faro (`main`, its id) cannot use a saved thing: it was kept for an agent that is no longer there. Until both
+ * are known, nothing is claimed.
  */
-export function whoWords(item: VaultItem, agents: { id: string; name: string; role?: string }[]): string {
-  const main = agents.find((a) => a.role === 'main')
-  if (!item.agents || !main || item.agents.includes(main.id)) return ''
-  const names = item.agents.map((id) => agents.find((a) => a.id === id)?.name).filter((n): n is string => !!n)
-  return names.length ? t('ajustes.soloLaUsa', { names: list(names.map((n) => clip(n, 40))) }) : t('ajustes.nadieLaUsa')
-}
+export const outOfReach = (item: VaultItem, main: string | undefined): boolean => !!item.agents && !!main && !item.agents.includes(main)
 
 /**
  * Si se le puso una fecha de caducidad en la interfaz de antes (la nueva no las ofrece): pasada, Faro ya no la usa, y
@@ -673,37 +666,14 @@ export interface BrowserProfile {
   /** El navegador vive en la app de la Mac: sin ella no hay nada que leer. */
   connected: boolean
   sites: { site: string; signedIn: boolean }[]
-  storageCoverage?: 'known-origins'
 }
 
-/** Empty cookie lists can still contain storage-only sign-ins. Include every connected profile. */
-export function browserProfilesToClear(profiles: { agentId: string; profile: BrowserProfile }[]): string[] {
-  return [...new Set(profiles.filter(p => p.profile.connected).map(p => p.agentId))]
-}
-
-export interface OpenSession {
-  key: string
-  agentId: string
-  /** El sitio tal como lo da el servidor: es lo que se le devuelve para cerrar la sesión. */
-  site: string
-  /** El sitio como se enseña. */
-  label: string
-  /** De quién es ese navegador, cuando no es el del agente principal. */
-  who: string
-}
-
-/** Las sesiones iniciadas, las del agente principal primero; de otro agente se dice el nombre. */
-export function openSessions(profiles: { agentId: string; profile: BrowserProfile }[], agents: { id: string; name: string; role?: string }[]): { connected: boolean; list: OpenSession[] } {
-  const rank = (id: string) => (agents.find((a) => a.id === id)?.role === 'main' ? 0 : 1)
-  const sessions = profiles
-    .flatMap(({ agentId, profile }) => {
-      const agent = agents.find((a) => a.id === agentId)
-      const who = agent && agent.role !== 'main' ? clip(agent.name, 40) : ''
-      return (profile.sites ?? []).filter((s) => s.signedIn && typeof s.site === 'string' && s.site).map((s) => ({ key: `${agentId}:${s.site}`, agentId, site: s.site, label: clip(s.site, 80), who }))
-    })
-    .sort((a, b) => rank(a.agentId) - rank(b.agentId) || a.site.localeCompare(b.site))
-  return { connected: profiles.some((p) => p.profile.connected), list: sessions }
-}
+/** The sites it is signed in to, by name and as the server writes them: that is what it takes back to close one. */
+export const signedInSites = (p: BrowserProfile): string[] =>
+  (p.sites ?? [])
+    .filter((s) => s.signedIn && typeof s.site === 'string' && s.site)
+    .map((s) => s.site)
+    .sort((a, b) => a.localeCompare(b))
 
 /** «08/27», «8 / 2027», «0827» → el mes y el año como los pide el servidor; null si no es una fecha de tarjeta. */
 export function parseExpiry(text: string): { expMonth: string; expYear: string } | null {
@@ -722,47 +692,88 @@ export interface UpdateState {
   available?: { version: string; build?: number; notes?: string; size?: number; publishedAt?: string }
   progress?: { received: number; total: number }
   error?: { code?: string; message: string; version?: string }
+  /** Por qué esta copia no puede instalarla sola (desktop/src/updater.ts). */
   blocked?: string
   checkedAt?: string
   updatedFrom?: string
-  failedBefore?: boolean
-  previous?: { version: string; build: number; until: string }
+  /** Una versión nueva que no se quedó en esta Mac, y por qué (`rollback`: quien usa Faro volvió a la de antes). */
+  failedBefore?: { version: string; reason: string }
+  /** La versión que esta reemplazó, a la que se puede volver; `dataMoved`: ya no, porque no sabría leer los datos. */
+  previous?: { version: string; build: number; until: string; dataMoved?: boolean }
 }
 
-/** La línea de «Esta Mac» en la primera hoja de Ajustes: falta acceso, hay versión nueva, o el resumen habitual. */
+/** La línea de «Esta Mac» en la primera hoja de Ajustes: falta acceso, la versión nueva que espera, o el resumen habitual. */
 export function macEntryWords(macFails: boolean, update?: UpdateState | null): string {
   if (macFails) return t('ajustes.macFaltaAcceso')
-  if (update?.status === 'available' && update.available?.version) return t('ajustes.hayVersion', { version: update.available.version })
-  return t('ajustes.macQue')
+  const { line, action } = updateWords(update)
+  // Una versión que se dejó a propósito no se recuerda aquí: está en su página.
+  const left = update?.failedBefore?.reason === 'rollback'
+  return action === 'again' || (update?.status === 'available' && !left) ? line : t('ajustes.macQue')
 }
 
-/** Las actualizaciones en una línea, y lo único que se puede hacer ahora (buscar, instalar o nada). */
-export function updateWords(s: UpdateState | null | undefined): { line: string; action?: 'check' | 'install' } {
+/** Lo que fue de una versión que no se quedó. `again`: probar otra vez con ella; la que se dejó a propósito se ofrece sin más. */
+function didNotStay({ version, reason }: NonNullable<UpdateState['failedBefore']>, here: string): { line: string; action: 'install' | 'again' } {
+  if (reason === 'rollback') return { line: t('ajustes.versionDejada', { here, version }), action: 'install' }
+  return { line: t(reason === 'start' || reason === 'hung' ? 'ajustes.versionNoAbrio' : 'ajustes.versionNoInstalada', { here, version }), action: 'again' }
+}
+
+/** Una copia que no puede instalar sola la versión nueva: qué hacer para tenerla. Las demás razones son de una compilada a mano. */
+function byHand(blocked: string): string {
+  if (blocked === 'translocated') return t('ajustes.instalarDesdeAplicaciones')
+  return t(blocked === 'readOnly' ? 'ajustes.instalarEnCarpetaAjena' : 'ajustes.instalarCompilando')
+}
+
+/** Ya se está poniendo la versión nueva. */
+const underWay = (s: UpdateState) => s.status === 'downloading' || s.status === 'verifying' || s.status === 'restarting'
+
+/** La versión a la que se puede volver ahora: la anterior, mientras se guarda, si aún sabría leer los datos. */
+export function wayBack(s: UpdateState | null | undefined): string | undefined {
+  if (!s?.previous || s.previous.dataMoved || underWay(s)) return undefined
+  return s.previous.version
+}
+
+/** La actualización de la Mac vista desde otro aparato: la que se puede pedir desde ahí o ya está en marcha. Lo demás se cuenta en la Mac. */
+export function updateFromAfar(s: UpdateState | null | undefined): UpdateState | null {
+  if (!s) return null
+  const { action } = updateWords(s)
+  const asks = (action === 'install' || action === 'again') && s.failedBefore?.reason !== 'rollback'
+  return asks || underWay(s) ? s : null
+}
+
+/** Las actualizaciones en una línea, lo que haya que saber debajo, y lo único que se puede hacer ahora (buscar, instalar o nada). */
+export function updateWords(s: UpdateState | null | undefined): { line: string; detail?: string; action?: 'check' | 'install' | 'again' } {
   const version = s?.current?.version ?? ''
   if (!s) return { line: '' }
+  if (s.failedBefore && !s.blocked && (s.status === 'available' || s.status === 'idle' || s.status === 'current')) return didNotStay(s.failedBefore, version)
   switch (s.status) {
     case 'checking':
       return { line: t('ajustes.buscandoVersion') }
-    case 'available':
-      // Una copia que no puede instalarse sola (en desarrollo, sin firmar…) lo dice y no ofrece el botón.
-      return s.blocked ? { line: t('ajustes.hayVersionSinInstalar', { version: s.available?.version ?? '' }) } : { line: t('ajustes.hayVersion', { version: s.available?.version ?? '' }), action: 'install' }
+    case 'available': {
+      const line = t('ajustes.hayVersion', { version: s.available?.version ?? '' })
+      return s.blocked ? { line, detail: byHand(s.blocked) } : { line, action: 'install' }
+    }
     case 'downloading':
       return { line: s.progress?.total ? t('ajustes.descargandoPct', { pct: pct(s.progress.received / s.progress.total) }) : t('ajustes.descargando') }
     case 'verifying':
       return { line: t('ajustes.comprobandoVersion') }
     case 'restarting':
       return { line: t('ajustes.reiniciando') }
-    case 'error':
-      return { line: s.error?.message || t('ajustes.noSePudo'), action: 'check' }
+    case 'error': {
+      const line = s.error?.message || t('ajustes.noSePudo')
+      // Lo que falló fue instalar la que se ofrece: se prueba otra vez con ella, sin volver a buscarla.
+      if (s.available && s.error?.version && !s.blocked) return { line, action: 'again' }
+      return { line, ...(s.error?.code === 'noKey' ? {} : { action: 'check' }) }
+    }
     default:
-      return { line: t('ajustes.versionAlDia', { version }), action: 'check' }
+      return { line: t('ajustes.versionAlDia', { version }), action: 'check', ...(s.previous?.dataMoved ? { detail: t('ajustes.sinVueltaAtras', { version: s.previous.version }) } : {}) }
   }
 }
 
 /** Lo que instalar ahora interrumpe (`goals`: a qué va cada trabajo en marcha), y que sigue solo al volver. */
 export function updateInterrupts(s: UpdateState | null | undefined, goals: string[]): string {
-  const closes = s?.status === 'available' ? !s.blocked : s?.status === 'downloading' || s?.status === 'verifying' || s?.status === 'restarting'
-  if (!closes || !goals.length) return ''
+  if (!s) return ''
+  const { action } = updateWords(s)
+  if (!(action === 'install' || action === 'again' || underWay(s)) || !goals.length) return ''
   const goal = goals.length === 1 ? clip(goals[0]!, 60) : ''
   return goal ? t('ajustes.alActualizarSigueCon', { goal }) : t('ajustes.alActualizarSigue')
 }

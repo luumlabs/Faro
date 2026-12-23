@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Her 3 a.m. scenario (docs/profundidad, second round): a security mail at night must lead the one notice at her
- * waking up, as the agent told it, or as the question it asked with its own options; the brief's line never contradicts
- * what waited; and the night gate judges what a question says, not only the reason the model picked. Each test is one
- * of the runs the judges saw fail.
+ * Her 3 a.m. scenario: a security mail at night must lead the one notice at her waking up, as the agent told it, or
+ * as the question it asked with its own options; the brief's line never contradicts what waited; and the night gate
+ * judges what a question says, not only the reason the model picked. Each test is one of the runs the judges saw
+ * fail.
  */
 
 process.env.FARO_SECRETS = 'file'

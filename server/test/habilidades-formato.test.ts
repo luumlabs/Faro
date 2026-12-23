@@ -2,9 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 /*
- * Habilidades, the pieces without a database (docs/hermes/04-diseno.md §13.1): the SKILL.md format and its lint, the
- * index, the injection scanner, the contact and address checks, the fuzzy patch and the signature that tells two
- * skills apart.
+ * Habilidades, the pieces without a database: the SKILL.md format and its lint, the index, the injection scanner, the
+ * contact and address checks, the fuzzy patch and the signature that tells two skills apart.
  */
 
 const { parseSkill, descriptionError, lintSkill, renderIndex, indexDescriptions, truncateWords, signatureTerms, jaccard, deslug } = await import('../src/skills/format.ts')

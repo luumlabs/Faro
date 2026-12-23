@@ -719,9 +719,9 @@ test('a provider’s key she writes in the chat never becomes a message: her wor
     assert.equal(f.app.runtime.isRunning(c.conversation.id), false)
     for (const key of [KEY, XAI, CLAUDE, OPENAI, GEMINI]) nowhere(f, key)
   }
-  // A password beside the key (the second review: the key was masked and the password stayed in the chat): none of her
-  // words is kept, masked or not. The form still opens for the key, and what is left goes the Cofre's way: saved as
-  // the login it is when it is whole, refused whole when it is not; a receipt, never the text.
+  // A password beside the key (the key alone masked would leave the password in the chat): none of her words is kept,
+  // masked or not. The form still opens for the key, and what is left goes the Cofre's way: saved as the login it is
+  // when it is whole, refused whole when it is not; a receipt, never the text.
   const PASSWORD = 'Fake.0000!'
   const loose = f.chat()
   const refused = await post(`/api/conversations/${loose.conversation.id}/messages`, { text: `Conecta Groq. Mi cuenta es lupe@ejemplo.com, contraseña: ${PASSWORD}, y la llave es ${KEY}` })
@@ -971,7 +971,7 @@ function keptShot(f: ReturnType<typeof fresh>, conversationId: string) {
 }
 const stored = (f: ReturnType<typeof fresh>, conversationId: string) => f.app.conversations.messages(conversationId, { includeHidden: true }).filter((m) => m.source === 'tool-image').flatMap((m) => m.images ?? [])
 
-test('a screenshot taken while the page showed the key is not kept in the history (A206)', async (t) => {
+test('a screenshot taken while the page showed the key is not kept in the history', async (t) => {
   groq(t)
   const f = fresh()
   const c = f.chat()
@@ -997,7 +997,7 @@ test('a screenshot taken while the page showed the key is not kept in the histor
   assert.equal(media(elsewhere), true)
 })
 
-test('a screenshot a step takes together with the call that offers the key is not kept either (A206)', async (t) => {
+test('a screenshot a step takes together with the call that offers the key is not kept either', async (t) => {
   groq(t)
   const f = fresh({ agent: { provider: 'fake-config', model: 'm' } })
   const { app } = f
@@ -1039,7 +1039,7 @@ function shotTool() {
 }
 const picturesSent = () => requests.map((r) => r.messages.reduce((n, m) => n + (m.images?.length ?? 0), 0))
 
-test('the screenshots of a turn that saw the key stay in front of the model until the turn ends, the later ones too (A206)', async (t) => {
+test('the screenshots of a turn that saw the key stay in front of the model until the turn ends, the later ones too', async (t) => {
   groq(t)
   const f = fresh({ agent: { provider: 'fake-config', model: 'm' } })
   const { app } = f
@@ -1069,7 +1069,7 @@ test('the screenshots of a turn that saw the key stay in front of the model unti
   }
 })
 
-test('a turn stopped after the key was seen leaves no mark behind: the next turn keeps its screenshots (A206)', async (t) => {
+test('a turn stopped after the key was seen leaves no mark behind: the next turn keeps its screenshots', async (t) => {
   groq(t)
   const f = fresh({ agent: { provider: 'fake-config', model: 'm' } })
   const { app } = f

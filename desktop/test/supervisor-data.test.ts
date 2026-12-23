@@ -8,7 +8,7 @@ import { join } from 'node:path'
 const script = readFileSync(new URL('../../scripts/faro-supervisor.sh', import.meta.url), 'utf8')
 const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
 
-test('C052: the installed supervisor reads shell-looking config and state as data, never runs them', () => {
+test('the installed supervisor reads shell-looking config and state as data, never runs them', () => {
   const root = mkdtempSync(join(tmpdir(), 'faro-supervisor-data-'))
   const sup = join(root, 'supervisor')
   mkdirSync(sup)
@@ -31,7 +31,7 @@ test('C052: the installed supervisor reads shell-looking config and state as dat
 })
 
 
-test('C052: installer-quoted paths retain embedded newlines, including next to escaped apostrophes, without executing substitutions', () => {
+test('installer-quoted paths retain embedded newlines, including next to escaped apostrophes, without executing substitutions', () => {
   const root = mkdtempSync(join(tmpdir(), 'faro-supervisor-lines-'))
   const sup = join(root, 'supervisor'); mkdirSync(sup)
   try {

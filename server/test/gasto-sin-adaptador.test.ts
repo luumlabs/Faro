@@ -88,7 +88,7 @@ test('Media anota lo que costó una imagen, una voz y un dictado de la nube', as
   assert.ok(by.voice!.cost_usd > 0)
 })
 
-test('la imagen de OpenAI pide solo tamaños que OpenAI admite; Venice y los servidores locales siguen con los suyos (B049)', async (t) => {
+test('la imagen de OpenAI pide solo tamaños que OpenAI admite; Venice y los servidores locales siguen con los suyos', async (t) => {
   const { budget } = fresh(t)
   const media = new Media({ setting: (_k: string, d: unknown) => d } as any, {
     budget,

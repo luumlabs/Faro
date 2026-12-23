@@ -37,7 +37,7 @@ function nodeFixture(env: Record<string, string>, versions: Record<string, strin
   return { ...result.exports, calls }
 }
 
-test('C032: npm’s nvm/fnm Node wins over a login shell, and old candidates are skipped', () => {
+test('npm’s nvm/fnm Node wins over a login shell, and old candidates are skipped', () => {
   const npm = nodeFixture({ npm_node_execpath: '/nvm/node', PATH: '/old:/current' }, { '/nvm/node': '26.13.0', '/old/node': '22.0.0', '/current/node': '26.13.0' })
   assert.equal(npm.findNode(), '/nvm/node')
   assert.deepEqual(npm.calls, ['/nvm/node'])
@@ -52,8 +52,8 @@ test('C032: npm’s nvm/fnm Node wins over a login shell, and old candidates are
   assert.deepEqual(packaged.calls, [], 'the packaged app never executes an outside candidate')
 })
 
-test('C118: all update error codes have localized public text, with raw diagnostics kept out', () => {
-  const codes: UpdateErrorCode[] = ['private', 'offline', 'rateLimited', 'http', 'noKey', 'signature', 'manifest', 'downgrade', 'system', 'corrupt', 'verify', 'signer', 'unsigned', 'disk', 'readOnly', 'translocated', 'install', 'start', 'dev', 'unknown']
+test('all update error codes have localized public text, with raw diagnostics kept out', () => {
+  const codes: UpdateErrorCode[] = ['private', 'offline', 'cut', 'rateLimited', 'http', 'noKey', 'signature', 'manifest', 'downgrade', 'system', 'corrupt', 'verify', 'signer', 'unsigned', 'disk', 'install', 'unknown']
   for (const code of codes) {
     setLanguage('en')
     const english = updateFailure(new UpdateError(code, 'FAKE_RAW_DIAGNOSTIC'), '0.2.0')
@@ -68,7 +68,7 @@ test('C118: all update error codes have localized public text, with raw diagnost
   assert.doesNotMatch(updateFailure(new Error('FAKE_RAW_DIAGNOSTIC')).message, /FAKE_RAW/)
 })
 
-test('C096/C137: the real tray handlers track external login changes and keep the Dock’s combined count', () => {
+test('the real tray handlers track external login changes and keep the Dock’s combined count', () => {
   const main = source('main.ts')
   const handler = main.match(/function refreshTray\(\) \{[\s\S]*?\n\}/)![0]
   let login = false, badge = '', menu: any[] = []
@@ -136,7 +136,7 @@ test('a late window cannot restore an obsolete Dock or menu-bar count after the 
   const counts: number[] = []
   let reads = 0
   let current = { approvals: [] as object[], badge: 0 }
-  const context: any = { attentionPoll: 0, attentionTimer: undefined, attention: 0, unseen: 104, shellState: {},
+  const context: any = { attentionPoll: 0, attentionTimer: undefined, attention: 0, unseen: 104, shellState: { loaded: true, inChat: true }, sayItWorks() {},
     buildMenu() {}, isAppWindow: (sender: unknown) => sender === 'main',
     ipcMain: { on: (key: string, cb: (sender: unknown, data: unknown) => void) => handlers.set(key, cb) },
     setTimeout: (cb: () => void) => { timers.push(cb); return 1 },
@@ -172,7 +172,7 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
 const { MacNotices } = await import('../src/notifications.ts')
 after(() => { hooks.deregister(); setLanguage('es') })
 
-test('C136: stopping notices while a socket is dialing consumes its late connection error', async () => {
+test('stopping notices while a socket is dialing consumes its late connection error', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-notices-dial-'))
   let deliver!: (value: any) => void
   const socket = Object.assign(new EventEmitter(), { terminated: 0, terminate(this: EventEmitter & { terminated: number }) { this.terminated++; this.emit('error', new Error('closed before connection established')) } })

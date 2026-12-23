@@ -8,9 +8,9 @@ import esChat from '../src/i18n/es/chat.ts'
 import enChat from '../src/i18n/en/chat.ts'
 
 /*
- * Sharing on the iPhone (audit of 13 Nov 2026): the share sheet opens only within ~5 s of a tap, and Face ID plus a
- * download take longer. The copy of her data is prepared first and shared by a second tap; a document that was
- * downloaded and refused keeps its bytes for the next tap; the export's download is not cut at 20 s.
+ * Sharing on the iPhone: the share sheet opens only within ~5 s of a tap, and Face ID plus a download take longer.
+ * The copy of her data is prepared first and shared by a second tap; a document that was downloaded and refused keeps
+ * its bytes for the next tap; the export's download is not cut at 20 s.
  */
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
@@ -32,8 +32,9 @@ test('Exportar prepares the copy and «Compartir» opens the sheet inside its ow
   assert.match(acts, /export function shareExport\(copy: ExportFile\): Promise<void> \{\n[^\n]*\n\s+return navigator\.share\(\{ files: \[copy\.file\] \}\)/)
   assert.match(acts, /throw name === 'NotAllowedError' \? new Error\(t\('ajustes\.compartirNoSalio'\)\) : e/)
   const view = read('src/views/Ajustes.tsx')
-  assert.match(view, /exporting\.run\(\(\) => shareExport\(copy\)\)/)
-  assert.match(view, /exporting\.run\(async \(\) => setCopy\(await exportEverything\(\)\)\)/)
+  // (A word of Settings does its thing inside the tap: ajustes-al-dedo.test.ts.)
+  assert.match(view, /<Word onClick=\{\(\) => shareExport\(copy\)\}>/)
+  assert.match(view, /<Word onClick=\{async \(\) => setCopy\(await exportEverything\(\)\)\}>/)
 })
 
 test('a document refused by the share sheet after a slow download is shared by the next tap, from the kept bytes', () => {

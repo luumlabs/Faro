@@ -1,8 +1,8 @@
 /*
- * The page's own context menu on the Mac (docs/visual/diseno-articulos.md §1.6, §3.3): Faro's page asks for a menu
- * over a card or words she selected («Leer», «Elegir», «Preguntar sobre esto», «Copiar»…) and the system draws it.
- * The main process only draws it and answers which line she chose: it never does anything by itself, and the page
- * decides what each id means. What the page sends is checked here first (pure, tested in menu-de-la-pagina.test.ts):
+ * The page's own context menu on the Mac: Faro's page asks for a menu over a card or words she selected («Leer»,
+ * «Elegir», «Preguntar sobre esto», «Copiar»…) and the system draws it. The main process only draws it and answers
+ * which line she chose: it never does anything by itself, and the page decides what each id means. What the page
+ * sends is checked here first (pure, tested in menu-de-la-pagina.test.ts):
  * a short list, each line an id of plain letters and a short label, or a separator.
  */
 

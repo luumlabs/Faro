@@ -114,7 +114,7 @@ test('the folder with the release signing key is closed like the other protected
   }
 })
 
-test('a third-party connector cannot read her tools\' token files nor the copies of what was uploaded to a page; the agents\' terminal keeps them (audit 3, B002 and B014)', live, async () => {
+test('a third-party connector cannot read her tools\' token files nor the copies of what was uploaded to a page; the agents\' terminal keeps them', live, async () => {
   const { dataDir, home, work, cleanup } = scene()
   const files: Record<string, string> = {
     '.npmrc': 'token-de-npm',
@@ -353,7 +353,7 @@ test('plugins: a plugin with network cannot reach this Mac (Faro, its browser br
   }
 })
 
-test('C052: the home terminal reads Faro’s supervisor but cannot replace its code, config or state', live, async () => {
+test('the home terminal reads Faro’s supervisor but cannot replace its code, config or state', live, async () => {
   const { dataDir, home, work, cleanup } = scene()
   const supervisor = join(dataDir, 'supervisor')
   const launchAgents = join(home, 'Library/LaunchAgents')
@@ -372,7 +372,7 @@ test('C052: the home terminal reads Faro’s supervisor but cannot replace its c
   } finally { cleanup() }
 })
 
-test('C11 profile: no rule makes the system root CAs writable, and /Library/Keychains and SecurityServer stay closed', () => {
+test('profile: no rule makes the system root CAs writable, and /Library/Keychains and SecurityServer stay closed', () => {
   const { dataDir, home, work, cleanup } = scene()
   try {
     for (const expected of ['/System/Library/Keychains', '/System/Library/Security', '/private/etc/ssl', '/etc/ssl']) {
@@ -401,7 +401,7 @@ test('C11 profile: no rule makes the system root CAs writable, and /Library/Keyc
   }
 })
 
-test('C11 live TLS: sandbox reads system CAs read-only, keeps user/System keychains sealed, and verifies TLS with curl, node, python3 and git', live, async () => {
+test('live TLS: sandbox reads system CAs read-only, keeps user/System keychains sealed, and verifies TLS with curl, node, python3 and git', live, async () => {
   const { dataDir, home, work, cleanup } = scene()
   const userKeychain = join(home, 'Library/Keychains')
   mkdirSync(userKeychain, { recursive: true })

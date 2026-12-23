@@ -275,7 +275,7 @@ test('refresh: the superseded generation is deleted as superseded (no tombstone 
   cleanup()
 })
 
-test('refresh: the rotated token is kept when the id token keys cannot be fetched or the secret store fails, and the next refresh uses it (A150)', async () => {
+test('refresh: the rotated token is kept when the id token keys cannot be fetched or the secret store fails, and the next refresh uses it', async () => {
   const { db, auth, secrets, cleanup } = setup()
   tokenExpiresIn = 60
   await signIn(auth)
@@ -380,7 +380,7 @@ function holdRefresh() {
   return { release, seen }
 }
 
-test('sign out while a refresh is in flight: she stays signed out, and the token OpenAI rotated is the one revoked (B042)', async () => {
+test('sign out while a refresh is in flight: she stays signed out, and the token OpenAI rotated is the one revoked', async () => {
   const { db, auth, secrets, cleanup } = setup()
   tokenExpiresIn = 60
   await signIn(auth)
@@ -398,7 +398,7 @@ test('sign out while a refresh is in flight: she stays signed out, and the token
   cleanup()
 })
 
-test('signing in again while the old session refreshes: the new login is not overwritten by the old tokens (B042)', async () => {
+test('signing in again while the old session refreshes: the new login is not overwritten by the old tokens', async () => {
   const { auth, cleanup } = setup()
   tokenExpiresIn = 60
   await signIn(auth)

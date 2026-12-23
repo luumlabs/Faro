@@ -17,7 +17,7 @@ function fixture(t: TestContext) {
  return {root,home,dataDir,dev,other,workDir}
 }
 function run(argv:string[],policy:SandboxPolicy){const spec=sandboxed(argv,policy);return new Promise<{code:number,out:string}>(resolve=>execFile(spec.command,spec.args,{timeout:10000},(error,stdout,stderr)=>resolve({code:Number(error?.code??0),out:stdout+stderr})))}
-test('C033: packaged sandbox profiles protect the sibling development data and its default port',t=>{
+test('packaged sandbox profiles protect the sibling development data and its default port',t=>{
  const f=fixture(t)
  assert.ok(protectedPaths(f.dataDir,f.home).includes(f.dev))
  const closed=faroClosed(f.dataDir,f.home)
@@ -27,7 +27,7 @@ test('C033: packaged sandbox profiles protect the sibling development data and i
  for(const scope of ['home','box'] as const){const p=sandboxProfile({...f,scope,network:'local'});for(const port of [47820,47821,47822])assert.ok(p.includes(`(deny network-outbound (remote ip "localhost:${port}"))`),String(port))}
  assert.ok(faroPorts().includes(47822))
 })
-for(const mode of ['automatic','MCP'] as const)test(`C033: real Seatbelt ${mode} blocks development secrets and DB while another app remains usable`,live,async t=>{
+for(const mode of ['automatic','MCP'] as const)test(`real Seatbelt ${mode} blocks development secrets and DB while another app remains usable`,live,async t=>{
  const f=fixture(t),policy:SandboxPolicy={...f,network:'none',...(mode==='automatic'?{scope:'home' as const}:{thirdParty:true,writable:[f.home]})}
  for(const name of ['secrets.dev.json','faro.db','faro.db-wal','secrets.enc','secrets.enc.deleted']){
   const path=join(f.dev,name),read=await run(['/bin/cat',path],policy)
@@ -39,7 +39,7 @@ for(const mode of ['automatic','MCP'] as const)test(`C033: real Seatbelt ${mode}
  assert.equal(other.code,0,other.out);assert.equal(other.out,'updated')
  if(mode==='automatic'){const actual=await run(['/bin/cat',join(f.dev,'actual-server/note.txt')],policy);assert.equal(actual.code,0,actual.out);assert.equal(actual.out,'actual-state')}
 })
-test('C033: real Seatbelt still reaches another local service on an ephemeral port',live,async t=>{
+test('real Seatbelt still reaches another local service on an ephemeral port',live,async t=>{
  const f=fixture(t),server=createServer((_,res)=>res.end('other-local-service'))
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
  t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())))

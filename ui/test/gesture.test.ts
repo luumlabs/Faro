@@ -3,9 +3,8 @@ import assert from 'node:assert/strict'
 import { GESTURE, gesture, hapticGate, IDLE, type GestureEvent, type GestureOut, type GestureState, type Where } from '../src/components/explore/gesture.ts'
 
 /*
- * One vocabulary of gestures for every chart (docs/visual/critica.md §3.2). What a finger means decides whether the
- * page scrolls under her thumb or the chart reads, so it is proved here sample by sample, as the browser would send
- * them.
+ * One vocabulary of gestures for every chart. What a finger means decides whether the page scrolls under her thumb or
+ * the chart reads, so it is proved here sample by sample, as the browser would send them.
  */
 
 type Ev = Partial<GestureEvent> & Pick<GestureEvent, 'type' | 'x' | 'y' | 't'>

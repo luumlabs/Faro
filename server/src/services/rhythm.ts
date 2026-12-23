@@ -2,11 +2,11 @@ import type { Db } from '../db.ts'
 import { ALONE_DAILY_USD } from './budget.ts'
 
 /*
- * The person's rhythm (docs/proactividad-v2.md §1), learned locally from her presence: every time she uses Faro
- * (the app comes to the front, a message, an approval, an answer) a heartbeat is stored, and so does her using the
- * Mac at all (keyboard or trackpad, read from the system's idle time: services/activity-signal.ts), because her
- * quiet hours are when she sleeps, not when she happens not to open Faro. From the last 21 days Faro reads when she
- * usually wakes (her first activity after ≥ 5 h without any, across the night) and when she goes quiet.
+ * The person's rhythm, learned locally from her presence: every time she uses Faro (the app comes to the front, a
+ * message, an approval, an answer) a heartbeat is stored, and so does her using the Mac at all (keyboard or trackpad,
+ * read from the system's idle time: services/activity-signal.ts), because her quiet hours are when she sleeps, not
+ * when she happens not to open Faro. From the last 21 days Faro reads when she usually wakes (her first activity
+ * after ≥ 5 h without any, across the night) and when she goes quiet.
  *
  * What it learns is applied only within bounds (each edge at most 2 h from 23:00–07:30, at most 9 h long): an
  * evening without Faro must not silence her mornings. Anything else is a proposal she confirms
@@ -323,7 +323,7 @@ export function reviewSchedule(db: Db, at: Date, cfg = vigiaConfig(db)) {
  * is in the ledger (agents/runtime.ts unattended), and all of them are in the cost; a time it looked is one that
  * began something: not the turns that went on with it (`more`), the work it handed another agent (`task`), nor the
  * glance that says whether a pass is worth it (`glance`). One cut by a quit or a crash is `abandoned`: it did happen
- * and its cost, if any, is counted, but it is never one still in progress (docs/proactividad-v3.md §3).
+ * and its cost, if any, is counted, but it is never one still in progress.
  */
 export function passesToday(db: Db, at = new Date()) {
   const start = new Date(at)

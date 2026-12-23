@@ -9,7 +9,7 @@ export { checkFile }
 import { Worker } from 'node:worker_threads'
 
 /*
- * Copies of faro.db, so a damaged file is never the end of her memory and history (docs/jueces/20).
+ * Copies of faro.db, so a damaged file is never the end of her memory and history.
  *
  * - A rotating online copy (SQLite's backup API, page by page while Faro keeps working) at most once a day, one
  *   right after migrations ran, and one before migrations touch the only copy (VACUUM INTO, synchronous).

@@ -8,6 +8,7 @@ export default {
   noPudeGuardarLaSesionDe: 'No pude guardar la sesión de la red privada: cuando Faro se reinicie habrá que iniciar sesión otra vez.',
   noSePudoCerrarLaSesionDe: 'No se pudo cerrar la sesión de Tailscale',
   tailscaleNoEstaEnMarcha: 'Tailscale no está en marcha',
+  tailscaleNoRespondio: 'Tailscale no respondió',
   laAppYaNoEsLaQueSeAbrio: 'la app ya no es la que se abrió',
   yaSeEstaCerrandoLaSesion: 'Ya se está cerrando la sesión',
 }

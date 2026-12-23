@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Money in automatic mode, second round (docs/profundidad/04 H1, H2): the backstop knows the final buttons Spanish
- * checkouts really use; the card and the ledger say what the page charges even when the model honestly declared
- * «pagar»; and a «sí» carried over a page change never covers a different amount. A real App, a scripted model and a
- * fake browser whose pages read like the real ones.
+ * Money in automatic mode, second round: the backstop knows the final buttons Spanish checkouts really use; the card
+ * and the ledger say what the page charges even when the model honestly declared «pagar»; and a «sí» carried over a
+ * page change never covers a different amount. A real App, a scripted model and a fake browser whose pages read like
+ * the real ones.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -228,9 +228,9 @@ function setup() {
   return { app, agent, c, web, exec, pending, yes }
 }
 
-// ── H1 · the final buttons Spanish checkouts really use ──
+// ── The final buttons Spanish checkouts really use ──
 
-test('H1: the final buttons of real checkouts are money; their neighbours are not; bookings only where a page can show a price', () => {
+test('the final buttons of real checkouts are money; their neighbours are not; bookings only where a page can show a price', () => {
   const money = [
     'Confirmar y pagar',
     'Aceptar y pagar',
@@ -282,7 +282,7 @@ test('H1: the final buttons of real checkouts are money; their neighbours are no
   assert.equal(totalOn('Comprar ya', 'Antes 49,99 € · Ahora 29,99 €'), undefined, 'two prices and no total: not guessed')
 })
 
-test('H1: Airbnb’s «Confirmar y pagar» declared «navegar» asks as money, with the total on the card', async () => {
+test('Airbnb’s «Confirmar y pagar» declared «navegar» asks as money, with the total on the card', async () => {
   const e = setup()
   const r = await e.web.read(AIRBNB)
   const out = await e.exec('browser_click', { ref: r.pay, efecto: 'navegar', para_que: 'Ir a confirmar la reserva' })
@@ -335,10 +335,10 @@ test('a «pagar» declared on a checkbox is filling the form, not a purchase: no
   e.app.db.close()
 })
 
-// ── H2 · a carried «sí» is bound to the amount she approved ──
+// ── A carried «sí» is bound to the amount she approved ──
 
 for (const efecto of ['pagar', 'navegar']) {
-  test(`H2: she approved «Comprar ya» at 29,99 €; the page now says 129,99 €: the carried yes does not cover it (declared ${efecto})`, async () => {
+  test(`she approved «Comprar ya» at 29,99 €; the page now says 129,99 €: the carried yes does not cover it (declared ${efecto})`, async () => {
     const e = setup()
     const r = await e.web.read(AMAZON)
     assert.match((await e.exec('browser_click', { ref: r.buy, efecto, para_que: 'Comprar la esterilla' })).content, /Le pedí permiso/)
@@ -363,7 +363,7 @@ for (const efecto of ['pagar', 'navegar']) {
   })
 }
 
-test('H2: the same amount after the page was read again: her yes still covers it once (one yes, one Face ID)', async () => {
+test('the same amount after the page was read again: her yes still covers it once (one yes, one Face ID)', async () => {
   const e = setup()
   const r = await e.web.read(AMAZON)
   await e.exec('browser_click', { ref: r.buy, efecto: 'pagar', para_que: 'Comprar la esterilla' })
@@ -386,9 +386,9 @@ test('substance: what a purchase charges is part of what she approved', () => {
   assert.notEqual(substance(base), substance({ ...base, details: { ...base.details, 'Importes en la página': '29,99 € · 4,91 €' } }))
 })
 
-// ── H1 · every way of pressing the buy button, not only a click by its reference ──
+// ── Every way of pressing the buy button, not only a click by its reference ──
 
-test('H1: «Comprar ya» pressed by a point of the screenshot asks as money, as by its reference', async () => {
+test('«Comprar ya» pressed by a point of the screenshot asks as money, as by its reference', async () => {
   const e = setup()
   await e.web.read(AMAZON)
   e.web.s.point = 'buy'
@@ -402,7 +402,7 @@ test('H1: «Comprar ya» pressed by a point of the screenshot asks as money, as 
   e.app.db.close()
 })
 
-test('H1: Enter or Space on a focused «Comprar ya», or Enter in a checkout field, asks as money', async () => {
+test('Enter or Space on a focused «Comprar ya», or Enter in a checkout field, asks as money', async () => {
   for (const key of ['Enter', 'Return', 'Space']) {
     const e = setup()
     await e.web.read(AMAZON)
@@ -430,7 +430,7 @@ test('H1: Enter or Space on a focused «Comprar ya», or Enter in a checkout fie
   g.app.db.close()
 })
 
-test('H1: Enter where nothing is bought (a search box, moving with Tab) asks nothing', async () => {
+test('Enter where nothing is bought (a search box, moving with Tab) asks nothing', async () => {
   const e = setup()
   const r = await e.web.read(BUSCAR)
   e.web.s.focus = 'q'
@@ -444,7 +444,7 @@ test('H1: Enter where nothing is bought (a search box, moving with Tab) asks not
   e.app.db.close()
 })
 
-test('H1: a batch never hides the buy button behind a point, a key or a submit', async () => {
+test('a batch never hides the buy button behind a point, a key or a submit', async () => {
   for (const [url, step, focus, point] of [
     [AMAZON, { action: 'click', x: 500, y: 300, efecto: 'enviar', para_que: 'Enviar' }, '', 'buy'],
     [AMAZON, { action: 'key', key: 'Enter', efecto: 'enviar', para_que: 'Enviar' }, 'buy', ''],
@@ -462,7 +462,7 @@ test('H1: a batch never hides the buy button behind a point, a key or a submit',
   }
 })
 
-test('H1: Enter on the pay button with her authorization is that authorization’s last step: total checked, lease spent', async () => {
+test('Enter on the pay button with her authorization is that authorization’s last step: total checked, lease spent', async () => {
   const e = setup()
   await e.web.read(TIENDA)
   await e.exec('payment_authorize', { merchant: 'Tienda', amount: 34.9, currency: 'EUR', description: 'Esterilla', saved_method: true })
@@ -476,7 +476,7 @@ test('H1: Enter on the pay button with her authorization is that authorization�
   e.app.db.close()
 })
 
-test('H1 on the Mac: the accessibility «Press» on a buy button is a purchase, as a click is', async () => {
+test('on the Mac, the accessibility «Press» on a buy button is a purchase, as a click is', async () => {
   const mac = (paso: string) => ({ tool: 'mac_press', category: 'mac_sensitive' as const, tier: 2 as const, title: 'Enviar', details: { App: 'Safari', Paso: paso }, app: 'com.apple.Safari', effect: 'enviar' as const })
   for (const paso of ['Press en «Comprar ya»', 'AXPress en «Comprar ya»', 'Pulsar «Comprar ya»']) {
     const r = await guardScreenStep({} as any, { name: 'mac_press', group: 'mac' }, {}, mac(paso))
@@ -549,7 +549,7 @@ test('a bill breakdown must reconcile in the displayed currency and agree with t
 
 // ── A batch judged against what its own steps do: the focus they leave, the page they open ──
 
-test('H1: in a batch, Enter after a step that puts the focus in the checkout field presses «Realizar pedido»: refused before anything runs', async () => {
+test('in a batch, Enter after a step that puts the focus in the checkout field presses «Realizar pedido»: refused before anything runs', async () => {
   for (const first of [
     { action: 'type', ref: 'NOTE', text: 'Dejar en portería' },
     { action: 'click', ref: 'NOTE', efecto: 'escribir', para_que: 'Ir a la nota' },
@@ -568,7 +568,7 @@ test('H1: in a batch, Enter after a step that puts the focus in the checkout fie
   }
 })
 
-test('H1: in a batch, what only the run can know (a Tab to the field, a page the batch opened) is looked at again before each press', async () => {
+test('in a batch, what only the run can know (a Tab to the field, a page the batch opened) is looked at again before each press', async () => {
   // Tab then Enter: the focus Tab leaves is the checkout field; its Enter is refused when it comes, nothing is ordered.
   const e = setup()
   // This test exercises the second guard after the browser batch was authorized.
@@ -646,7 +646,7 @@ test('Enter honestly declared «pagar» without an authorization: the Face ID ca
 
 // ── A buy button by any of its names, however it is pressed ──
 
-test('H1: a buy button named «Realizar pedido» only by its title, its image or its text asks as money by ref, by a point, by Enter or Space, or by Enter in its form', async () => {
+test('a buy button named «Realizar pedido» only by its title, its image or its text asks as money by ref, by a point, by Enter or Space, or by Enter in its form', async () => {
   const ways: [string, (e: ReturnType<typeof setup>, r: Record<string, string>) => Promise<{ content: string }>][] = [
     ['ref', (e, r) => e.exec('browser_click', { ref: r.order, efecto: 'enviar', para_que: 'Enviar' })],
     ['point', (e) => ((e.web.s.point = 'order'), e.exec('browser_click', { x: 500, y: 300, efecto: 'enviar', para_que: 'Enviar' }))],
@@ -668,7 +668,7 @@ test('H1: a buy button named «Realizar pedido» only by its title, its image or
   }
 })
 
-test('H1: in a batch, a buy button named only by its title, its image or its text is refused by ref, by a point, by a key or by a submit', async () => {
+test('in a batch, a buy button named only by its title, its image or its text is refused by ref, by a point, by a key or by a submit', async () => {
   for (const [step, focus, point] of [
     [{ action: 'click', ref: 'ORDER', efecto: 'enviar', para_que: 'Enviar' }, '', ''],
     [{ action: 'click', x: 500, y: 300, efecto: 'enviar', para_que: 'Enviar' }, '', 'order'],
@@ -687,7 +687,7 @@ test('H1: in a batch, a buy button named only by its title, its image or its tex
   }
 })
 
-test('H1: a button none of whose names reads as buying is pressed as before', async () => {
+test('a button none of whose names reads as buying is pressed as before', async () => {
   const e = setup()
   const r = await e.web.read(ICONO)
   assert.doesNotMatch((await e.exec('browser_click', { ref: r.next, efecto: 'navegar', para_que: 'Ver la foto siguiente' })).content, /Le pedí permiso/)
@@ -750,9 +750,9 @@ test('her authorization at what such a row says, not what the page charges: the 
   }
 })
 
-// ── C7 · Selection checkboxes/radios («Pay» / «Pago») vs real payment buttons/links ──
+// ── Selection checkboxes/radios («Pay» / «Pago») vs real payment buttons/links ──
 
-test('C7 browser: selection checkboxes and radios named «Pay»/«Pago» never trigger purchase barrier; disguised buttons/links, explicit pagar, and commitment controls always do; «Checkout» alone never does', async () => {
+test('in the browser, selection checkboxes and radios named «Pay»/«Pago» never trigger purchase barrier; disguised buttons/links, explicit pagar, and commitment controls always do; «Checkout» alone never does', async () => {
   const checkoutText = 'Total 34,90 €\nPlan Pro 9,99 €/mes\nVisa •••• 4242'
   // Real selection controls (non-button, non-link, non-submit) named «Pay»/«Pago»/«Pay with card» are NOT purchases.
   for (const el of [
@@ -889,7 +889,7 @@ test('C7 browser: selection checkboxes and radios named «Pay»/«Pago» never t
   e.app.db.close()
 })
 
-test('C7 macOS: a checkbox, radio or switch that only chooses a way to pay («Pago», «Pay monthly») never triggers Face ID; a buy label on any role, explicit pagar, hidden labels/values, and TOCTOU mutations in auto mode always block/ask', async () => {
+test('on the Mac, a checkbox, radio or switch that only chooses a way to pay («Pago», «Pay monthly») never triggers Face ID; a buy label on any role, explicit pagar, hidden labels/values, and TOCTOU mutations in auto mode always block/ask', async () => {
   const { MacEngine, setMacEngine, computerTools } = await import('../src/tools/computer.ts')
   type MacEl = { role: string; subrole?: string; title?: string; label?: string; value?: string; placeholder?: string; webContent?: boolean }
   const macElements: Record<number, MacEl> = {

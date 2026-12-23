@@ -5,10 +5,10 @@ import { Mark, Named } from '../art/Marks.tsx'
 import { modelMark, providerMark } from '../art/marks.ts'
 import { api, getState, useStore, type Provider } from '../api/store.ts'
 import { t } from '../i18n/index.ts'
-import { connectKey, disconnectProvider, selectLocalModel, setEffort, signed, startGoogleSignIn, startSignIn, thinkWith, untilConnected, useAct, useLoad } from './acts.ts'
+import { connectKey, disconnectProvider, selectLocalModel, setEffort, signed, startGoogleSignIn, startSignIn, thinkWith, untilConnected, useLoad } from './acts.ts'
+import { useAct, useChoice } from './doing.ts'
 import type { HostModelCatalog } from '../../../shared/host-models.ts'
 import { capRaised } from '../../../shared/widening.ts'
-import { Retry, SureWords, useSure } from './extra.tsx'
 import {
   capText,
   chatgptWords,
@@ -32,7 +32,8 @@ import {
   type ChatgptStatus,
   type ModelInfo,
 } from './logic.ts'
-import { Fail, Faint, Line, Remove, Section, Switch, TextLine, Word, Words } from './parts.tsx'
+import { Fail, Faint, Line, Remove, Retry, Says, Section, SureWords, Switch, TextLine, useSure, Word, Words } from './parts.tsx'
+import { Field, PrivateForm } from './PrivateForm.tsx'
 import { Icon } from '../ui/Icon.tsx'
 import { Significado } from './Significado.tsx'
 
@@ -49,41 +50,26 @@ import { Significado } from './Significado.tsx'
 /** Entrar con una cuenta se empieza en la app de la Mac (el servidor no le da esa dirección a nadie más). */
 const canSignIn = platform !== 'mobile'
 
-/** La llave se escribe aquí y va derecha a su ruta: no pasa por el estado, no se repite en pantalla y no se guarda. */
-export function KeyForm({ provider, onDone, action = t('ajustes.conectar') }: { provider: Provider; onDone: () => void; action?: string }) {
-  const disclosure = useId()
-  const field = useRef<HTMLInputElement>(null)
-  const [typed, setTyped] = useState(false)
-  const { busy, failed, run } = useAct()
+/** The key a cloud service gives, typed here and sent straight to its route. */
+export function KeyForm({ provider, onDone, action = t('ajustes.conectar') }: { provider: Provider; onDone: () => unknown; action?: string }) {
   return (
-    <form
-      className="aj-form"
-      autoComplete="off"
-      onSubmit={(e) => {
-        e.preventDefault()
-        const key = field.current?.value.trim() ?? ''
-        if (!key) return
-        void run(() => connectKey(provider.id, key)).then((ok) => {
-          if (field.current) field.current.value = ''
-          setTyped(false)
-          if (ok) onDone()
-        })
-      }}
-    >
-      <p className="provider-use" id={disclosure}>{t('ajustes.alConectarIA', { name: provider.label })}</p>
-      <input ref={field} type="password" name="faro-key" aria-label={t('ajustes.llaveDe', { name: provider.label })} placeholder={t('ajustes.pegaLaLlave')} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} disabled={busy} onChange={(e) => setTyped(!!e.target.value.trim())} />
-      <div className="aj-form-do">
-        <button type="submit" className="btn primary" aria-describedby={disclosure} disabled={!typed || busy}>
-          {busy ? t('ajustes.comprobando') : action}
-        </button>
-        {provider.keyUrl ? (
+    <PrivateForm
+      action={action}
+      doing={t('ajustes.comprobando')}
+      note={t('ajustes.alConectarIA', { name: provider.label })}
+      send={(f) => (f.key?.trim() ? connectKey(provider.id, f.key.trim()) : t('ajustes.pegaLaLlave'))}
+      onDone={onDone}
+      beside={
+        provider.keyUrl ? (
           <button type="button" className="link" onClick={() => openExternal(provider.keyUrl!)}>
             {t('ajustes.dondeLaLlave')}
           </button>
-        ) : null}
-      </div>
-      <Fail>{failed}</Fail>
-    </form>
+        ) : null
+      }
+    >
+      {/* On a phone the keyboard comes when the field is touched, not by itself. */}
+      <Field name="key" label={t('ajustes.llaveDe', { name: provider.label })} secret hidden focus={platform !== 'mobile'} />
+    </PrivateForm>
   )
 }
 
@@ -92,38 +78,33 @@ export function KeyForm({ provider, onDone, action = t('ajustes.conectar') }: { 
  * página no ve nada de lo que pasa allí. «Abrir otra vez» empieza de nuevo (un intento a medias ya no sirve).
  * `onConnected` se llama aunque esta pieza ya no esté en pantalla: quien la puso sigue teniendo algo que hacer.
  */
-export function SignIn({ provider, label, otherAccount, onConnected, onKey }: { provider: Provider; label: string; otherAccount?: boolean; onConnected?: () => void; onKey?: () => void }) {
+export function SignIn({ provider, label, otherAccount, onConnected, onKey }: { provider: Provider; label: string; otherAccount?: boolean; onConnected?: () => unknown; onKey?: () => void }) {
   const disclosure = useId()
   const kind = signInKind(provider)
   const [waiting, setWaiting] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState('')
+  const { busy, failed, run } = useAct()
   const wait = useRef<AbortController | null>(null)
   useEffect(() => () => wait.current?.abort(), [])
   if (!kind) return null
 
-  const begin = async (fresh = false) => {
-    wait.current?.abort()
-    const mine = (wait.current = new AbortController())
-    setBusy(true)
-    setFailed('')
-    try {
-      await startSignIn(kind, fresh)
-    } catch (e) {
+  const begin = (fresh = false) =>
+    run(async () => {
+      wait.current?.abort()
+      const mine = (wait.current = new AbortController())
+      try {
+        await startSignIn(kind, fresh)
+      } catch (e) {
+        setWaiting(false)
+        throw e
+      }
       if (mine.signal.aborted) return
-      setFailed(sentence(e))
-      setBusy(false)
-      setWaiting(false)
-      return
-    }
-    if (mine.signal.aborted) return
-    setBusy(false)
-    setWaiting(true)
-    if (await untilConnected(provider.id, mine.signal)) {
-      setWaiting(false)
-      onConnected?.()
-    }
-  }
+      setWaiting(true)
+      void untilConnected(provider.id, mine.signal).then(async (connected) => {
+        if (!connected) return
+        await onConnected?.()
+        setWaiting(false)
+      })
+    })
 
   return (
     <div className="aj-signin">
@@ -134,9 +115,7 @@ export function SignIn({ provider, label, otherAccount, onConnected, onKey }: { 
             {t('ajustes.terminaFuera')}
           </p>
           <div className="aj-form-do">
-            <Word disabled={busy} onClick={() => void begin()}>
-              {t('ajustes.abrirOtraVez')}
-            </Word>
+            <Word onClick={() => begin()}>{t('ajustes.abrirOtraVez')}</Word>
             <Word
               onClick={() => {
                 wait.current?.abort()
@@ -170,19 +149,13 @@ export function SignIn({ provider, label, otherAccount, onConnected, onKey }: { 
 }
 
 /**
- * Gemini entrando con Google, por la vía oficial: con el cliente que ella creó en su propio proyecto de Google Cloud.
- * Dos campos privados (no pasan por el estado, no se repiten, se vacían al enviar) y se termina fuera, en Google.
+ * Gemini with a Google account, the official way: through a client created in the owner's own Google Cloud project. It
+ * ends outside, at Google.
  */
 function GoogleSignIn({ provider, onBack }: { provider: Provider; onBack: () => void }) {
-  const disclosure = useId()
-  const id = useRef<HTMLInputElement>(null)
-  const secret = useRef<HTMLInputElement>(null)
-  const [typed, setTyped] = useState(false)
   const [waiting, setWaiting] = useState(false)
-  const { busy, failed, run } = useAct()
   const wait = useRef<AbortController | null>(null)
   useEffect(() => () => wait.current?.abort(), [])
-  const filled = () => setTyped(!!id.current?.value.trim() && !!secret.current?.value.trim())
   if (waiting)
     return (
       <div className="aj-signin">
@@ -202,41 +175,36 @@ function GoogleSignIn({ provider, onBack }: { provider: Provider; onBack: () => 
       </div>
     )
   return (
-    <form
-      className="aj-form"
-      autoComplete="off"
-      onSubmit={(e) => {
-        e.preventDefault()
-        const clientId = id.current?.value.trim() ?? ''
-        const clientSecret = secret.current?.value.trim() ?? ''
-        if (!clientId || !clientSecret) return
-        void run(() => startGoogleSignIn(clientId, clientSecret)).then((ok) => {
-          if (secret.current) secret.current.value = ''
-          setTyped(false)
-          if (!ok) return
+    <>
+      <p className="aj-say">{t('ajustes.googleQue')}</p>
+      <PrivateForm
+        action={t('ajustes.entrarConGoogle')}
+        doing={t('ajustes.comprobando')}
+        note={t('ajustes.alConectarIA', { name: provider.label })}
+        send={(f) => {
+          const [id, secret] = [f.id?.trim(), f.secret?.trim()]
+          return id && secret ? startGoogleSignIn(id, secret) : t('ajustes.googleFaltan')
+        }}
+        onDone={() => {
           const mine = (wait.current = new AbortController())
           setWaiting(true)
           void untilConnected(provider.id, mine.signal).then(() => setWaiting(false))
-        })
-      }}
-    >
-      <p className="aj-say">{t('ajustes.googleQue')}</p>
-      <p className="provider-use" id={disclosure}>{t('ajustes.alConectarIA', { name: provider.label })}</p>
-      <input ref={id} type="text" name="faro-google-client" aria-label={t('ajustes.googleCliente')} placeholder={t('ajustes.googleCliente')} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} disabled={busy} onChange={filled} />
-      <input ref={secret} type="password" name="faro-google-secret" aria-label={t('ajustes.googleSecreto')} placeholder={t('ajustes.googleSecreto')} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} disabled={busy} onChange={filled} />
-      <div className="aj-form-do">
-        <button type="submit" className="btn primary" aria-describedby={disclosure} disabled={!typed || busy}>
-          {busy ? t('ajustes.comprobando') : t('ajustes.entrarConGoogle')}
-        </button>
-        <button type="button" className="link" onClick={() => openExternal('https://ai.google.dev/gemini-api/docs/oauth')}>
-          {t('ajustes.googleComo')}
-        </button>
-        <button type="button" className="link" onClick={onBack}>
-          {t('ajustes.prefieroLlave')}
-        </button>
-      </div>
-      <Fail>{failed}</Fail>
-    </form>
+        }}
+        beside={
+          <>
+            <button type="button" className="link" onClick={() => openExternal('https://ai.google.dev/gemini-api/docs/oauth')}>
+              {t('ajustes.googleComo')}
+            </button>
+            <button type="button" className="link" onClick={onBack}>
+              {t('ajustes.prefieroLlave')}
+            </button>
+          </>
+        }
+      >
+        <Field name="id" label={t('ajustes.googleCliente')} />
+        <Field name="secret" label={t('ajustes.googleSecreto')} secret hidden />
+      </PrivateForm>
+    </>
   )
 }
 
@@ -251,7 +219,7 @@ function Models({ provider, label, list, current, onChoose }: {
   provider: string; label: string; list: ModelInfo[]; current: string | undefined; onChoose?: (model: string) => Promise<void>
 }) {
   const [filter, setFilter] = useState('')
-  const { busy, failed, run } = useAct()
+  const { value: chosen, failed, choose } = useChoice(current, (model) => (onChoose ? onChoose(model!) : thinkWith(provider, model!)))
   const shown = modelChoices(provider, list, current, filter)
   const house = providerMark(provider, label)
   return (
@@ -260,8 +228,7 @@ function Models({ provider, label, list, current, onChoose }: {
       {provider !== 'local' && !current && <p className="provider-use">{t('ajustes.alElegirIA', { label })}</p>}
       <div className="aj-model-list" role="radiogroup" aria-label={t('ajustes.modelos')}>
         {shown.map((m) => (
-          <button key={m.id} type="button" role="radio" aria-checked={m.id === current} className="aj-model" disabled={busy}
-            onClick={() => m.id !== current && void run(() => onChoose ? onChoose(m.id) : thinkWith(provider, m.id))}>
+          <button key={m.id} type="button" role="radio" aria-checked={m.id === chosen} className="aj-model" onClick={() => m.id !== chosen && void choose(m.id)}>
             <Mark mark={modelMark(provider, m.id) ?? house} className="aj-model-mark" />
             {/* El nombre y, si es de la Mac, lo que distingue esta versión en letra pequeña. El id entero, al pasar el puntero. */}
             <span className="aj-model-what" title={m.label && m.label !== m.id ? m.id : undefined}>
@@ -324,16 +291,12 @@ function ProviderModels({ provider, current, shared }: { provider: Provider; cur
  */
 function Effort({ provider, model, info }: { provider: string; model: string; info?: ModelInfo }) {
   const wanted = useStore((s) => s.agents.find((a) => a.role === 'main')?.reasoning)
-  const { busy, failed, run } = useAct()
   const { options, chosen } = effortChoices(provider, model, wanted, info)
   if (!options.length) return null
   return (
-    <>
-      <Line label={t('ajustes.esfuerzo')} detail={t(provider === 'local' ? 'ajustes.esfuerzoLocal' : 'ajustes.esfuerzoQue')}>
-        <Words label={t('ajustes.esfuerzo')} value={chosen} options={options} disabled={busy} onChange={(v) => void run(() => setEffort(v))} />
-      </Line>
-      <Fail>{failed}</Fail>
-    </>
+    <Line label={t('ajustes.esfuerzo')} detail={t(provider === 'local' ? 'ajustes.esfuerzoLocal' : 'ajustes.esfuerzoQue')}>
+      <Words label={t('ajustes.esfuerzo')} value={chosen} options={options} onChange={setEffort} />
+    </Line>
   )
 }
 
@@ -345,22 +308,24 @@ function Effort({ provider, model, info }: { provider: string; model: string; in
 function Leave({ provider, mainProvider, onGone, children }: { provider: Provider; mainProvider: string | undefined; onGone: () => void; children?: ReactNode }) {
   const providers = useStore((s) => s.providers)
   const sure = useSure()
-  const { busy, failed, run } = useAct()
   return (
-    <>
+    <Says>
       <div className="aj-acts">
         {sure.asking ? <span className="aj-acts-say">{disconnectWords(provider, mainProvider, providers)}</span> : <span>{children}</span>}
-        <SureWords sure={sure} label={t('ajustes.desconectarlo')} yes={t('ajustes.siDesconectar')} busy={busy} onYes={() => void run(() => disconnectProvider(provider.id)).then((ok) => ok && onGone())} />
+        <SureWords
+          sure={sure}
+          label={t('ajustes.desconectarlo')}
+          yes={t('ajustes.siDesconectar')}
+          onYes={() => disconnectProvider(provider.id).then(onGone)}
+        />
       </div>
-      <Fail>{failed}</Fail>
-    </>
+    </Says>
   )
 }
 
 /** El plan de ChatGPT: se entra con su cuenta. Conectado, además de sus modelos, si las tareas programadas pueden usarlo. */
 function Chatgpt({ provider, main, shared, onGone }: { provider: Provider; main: { provider: string; model: string } | undefined; shared?: ModelsOf; onGone: () => void }) {
   const status = useLoad<ChatgptStatus>('/api/providers/chatgpt/status', ['providers.updated'])
-  const background = useAct()
   const host = useStore((s) => s.host)
   if (!status.data) return status.failed ? <Retry onRetry={status.reload}>{status.failed}</Retry> : <Faint>{t('ajustes.leyendo')}</Faint>
   const s = status.data
@@ -375,10 +340,9 @@ function Chatgpt({ provider, main, shared, onGone }: { provider: Provider; main:
       ) : null}
       {on ? (
         <Line label={t('ajustes.chatgptTareas')}>
-          <Switch label={t('ajustes.chatgptTareas')} on={!!s.allowBackground} disabled={background.busy} onChange={(v) => void background.run(() => api().patch('/api/providers/chatgpt', { allowBackground: v })).then(status.reload)} />
+          <Switch label={t('ajustes.chatgptTareas')} on={!!s.allowBackground} onChange={(on) => api().patch('/api/providers/chatgpt', { allowBackground: on }).finally(status.reload)} />
         </Line>
       ) : null}
-      <Fail>{background.failed}</Fail>
       {s.signedIn ? <Leave provider={provider} mainProvider={main?.provider} onGone={onGone} /> : null}
     </>
   )
@@ -398,7 +362,7 @@ function ClaudeSubscription() {
       ) : platform === 'linux' && window.faroLinux?.claudeLogin ? (
         <a className="link" href="faro-action:claude-login">{t('ajustes.claudeLogin')}</a>
       ) : desktopLogin && !fallback ? (
-        <Word onClick={() => void desktopLogin().then(ok => setFallback(!ok)).catch(() => setFallback(true))}>{t('ajustes.claudeLogin')}</Word>
+        <Word onClick={() => desktopLogin().then(ok => setFallback(!ok)).catch(() => setFallback(true))}>{t('ajustes.claudeLogin')}</Word>
       ) : <p className="aj-say">{t('ajustes.claudeTerminal')} <code>faro-server claude login</code></p>}
       <Word onClick={() => openExternal('https://code.claude.com/docs/en/setup')}>{t('ajustes.claudeInstall')}</Word>
     </div>
@@ -469,41 +433,28 @@ function CloudProvider({ provider: p, main, shared, open, onToggle, onGone }: { 
  */
 function Gasto() {
   const budget = useLoad<BudgetStatus>('/api/budget')
-  const { busy, failed, run } = useAct()
-  const [wrong, setWrong] = useState(false)
-  /** Tras guardar, la línea vuelve a enseñar lo que dice el servidor, no lo que ella tecleó. */
-  const [shown, setShown] = useState(0)
   if (!budget.data) return <Section label={t('ajustes.gasto')}>{budget.failed ? <Retry onRetry={budget.reload}>{budget.failed}</Retry> : <Faint>{t('ajustes.leyendo')}</Faint>}</Section>
   const b = budget.data
   const words = spendWords(b)
   const others = otherCaps(b)
-  const save = (typed: string) => {
+  const save = async (typed: string) => {
     const cap = parseCap(typed)
-    setWrong(!cap.ok)
     // Lo que no es una cantidad no se envía: ni un NaN (que quitaría el tope) ni un número adivinado.
-    if (!cap.ok) return
-    if (cap.usd === b.monthlyUsd) return setShown((n) => n + 1)
+    if (!cap.ok) throw new Error(t('ajustes.topeNoValido'))
+    if (cap.usd === b.monthlyUsd) return
     // Bajarlo no pide nada; subirlo o quitarlo, desde el iPhone, Face ID.
-    void run(() => signed('PUT', '/api/budget', { monthlyUsd: cap.usd }, capRaised(b.monthlyUsd, cap.usd))).then((ok) => {
-      budget.reload()
-      if (ok) setShown((n) => n + 1)
-    })
+    await signed('PUT', '/api/budget', { monthlyUsd: cap.usd }, capRaised(b.monthlyUsd, cap.usd)).finally(budget.reload)
   }
   return (
     <Section label={t('ajustes.gasto')}>
       <Line label={words.line} detail={words.detail || undefined} />
-      {/* Al volver al campo, la frase de «eso no es una cantidad» se retira: lo que se ve es lo guardado o lo que teclea. */}
-      <div onFocus={() => setWrong(false)}>
-        <TextLine key={shown} label={t('ajustes.topeAlMes')} value={capText(b.monthlyUsd)} placeholder={t('ajustes.sinTope')} maxLength={16} onSave={save} />
-      </div>
-      {wrong ? <Fail>{t('ajustes.topeNoValido')}</Fail> : null}
+      <TextLine label={t('ajustes.topeAlMes')} value={capText(b.monthlyUsd)} placeholder={t('ajustes.sinTope')} maxLength={16} onSave={save} />
       {others.map((c) => (
         <Line key={c.key} label={<span className="aj-quiet">{c.words}</span>}>
-          <Remove busy={busy} onRemove={() => void run(() => signed('PUT', '/api/budget', c.clear)).then(budget.reload)} />
+          <Remove onRemove={() => signed('PUT', '/api/budget', c.clear).finally(budget.reload)} />
         </Line>
       ))}
       {b.monthlyUsd !== null || others.length ? <Faint>{t('ajustes.topeSinPrecio')}</Faint> : null}
-      <Fail>{failed}</Fail>
     </Section>
   )
 }
@@ -615,7 +566,9 @@ export function Modelo() {
         {others.length ? (
           <div className={`aj-more${showOthers ? ' open' : ''}`}>
             <button type="button" className="aj-line aj-go" aria-expanded={showOthers} onClick={() => setMore(!showOthers)}>
-              <span className="aj-line-what">{t(connected.length ? 'ajustes.conectarOtro' : 'ajustes.conectarServicio')}</span>
+              <span className="aj-line-what">
+                <span>{t(connected.length ? 'ajustes.conectarOtro' : 'ajustes.conectarServicio')}</span>
+              </span>
               <Icon name="chevron" size={16} className="aj-chevron" />
             </button>
             {showOthers ? <div className="aj-more-list rise">{others.map(row)}</div> : null}

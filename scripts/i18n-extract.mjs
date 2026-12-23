@@ -6,7 +6,7 @@
 // (not visible: an id, a CSS value). Keys come from the Spanish text, so a dry run and an apply agree.
 // UI and Mac: JSX text (sentences with {expr} and inline <b>… become one message), visible attributes, and string
 // literals that read as words. Server: only what she reads (UserError, notices, lines Faro writes in a chat, Bitácora titles, approval titles).
-// Plurals, sentences built from pieces and grammar in code are left for a person (see 06-idiomas.md §6 M3–M5).
+// Plurals, sentences built from pieces and grammar in code are left for a person.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join, relative, dirname, basename } from 'node:path'
 import { createRequire } from 'node:module'
@@ -375,7 +375,7 @@ function process1(file, en, out) {
       // `const TXT = { … }`: the tables of this round hold what she reads, on the server too
       if ((n.type === 'Literal' || n.type === 'TemplateLiteral') && hints.has(n)) return void addLiteral(n)
       // UserError('…'), notifications.send({ title, body }), activity.add(…, …, '…'), describe → { title }
-      // --no-errors: a file whose errors the model reads (tool results), not her; those stay in Spanish (06 §6 M7)
+      // --no-errors: a file whose errors the model reads (tool results), not her; those stay in Spanish
       if (n.type === 'NewExpression' && n.callee.name === 'UserError' && n.arguments[0] && !NO_ERRORS) addLiteral(n.arguments[0])
       if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression') {
         const name = S(n.callee.object).split('.').pop() + '.' + (n.callee.property.name ?? '')
@@ -426,8 +426,12 @@ function process1(file, en, out) {
       }
       if (n.type === 'CallExpression') {
         const cal = n.callee.type === 'MemberExpression' ? `${S(n.callee.object).split('.').pop()}.${n.callee.property.name ?? ''}` : n.callee.name ?? ''
-        // an ignored call's arguments are data (a selector, a key, a separator); what it is called on is not
-        if (IGNORE_CALLS.test(cal)) return void (n.callee.type === 'MemberExpression' && walk(n.callee.object, n))
+        // an ignored call's arguments are data (a selector, a key, a separator); what it is called on is not, nor a function given to it
+        if (IGNORE_CALLS.test(cal)) {
+          if (n.callee.type === 'MemberExpression') walk(n.callee.object, n)
+          for (const a of n.arguments) if (/^(Arrow)?FunctionExpression$/.test(a.type)) walk(a, n)
+          return
+        }
       }
       if (n.type === 'NewExpression' && /^(RegExp|URL|URLSearchParams|Intl\.\w+|Date|Map|Set|WebSocket|Worker|Blob|File|Request|Headers|Response|Event|CustomEvent|KeyboardEvent|MouseEvent|ResizeObserver|MutationObserver|IntersectionObserver)$/.test(S(n.callee))) return
       if (n.type === 'BinaryExpression' && /^([!=]==?|in|instanceof)$/.test(n.operator)) return

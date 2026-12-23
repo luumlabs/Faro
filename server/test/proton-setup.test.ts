@@ -575,7 +575,7 @@ esac`,
   }
 })
 
-// ── Its secrets on stdin, never in its environment (audit 2, A001) ──
+// ── Its secrets on stdin, never in its environment ──
 
 test('connector configuration: the first stdin line, and only one that is the configuration, is taken', async () => {
   const { readConfiguration, configurationFrom, CONFIGURE } = await import('../mcp/proton/src/configuration.ts')

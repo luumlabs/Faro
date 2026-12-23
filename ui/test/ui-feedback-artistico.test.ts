@@ -21,8 +21,8 @@ import type { ActiveHandoff } from '../../shared/handoffs.ts'
 import type { TaskProgress } from '../../shared/task-progress.ts'
 
 /*
- * TDD contract for C6 (Rounds 1 + 2):
- *   1. Live progress & pulse in chat (C3 TaskProgress in store, refreshState stale-running cleanup, run.finished
+ * What the page tells her while Faro works, and how it answers her hand:
+ *   1. Live progress & pulse in chat (TaskProgress in the store, refreshState stale-running cleanup, run.finished
  *      without payload, defensive overlay normalization, WorkLine, work.ts)
  *   2. Tactile feedback & burst queue clarity (Composer, AnswerArt, InkConfirm)
  *   3. Actionable held-control strip with controlId fencing, double-click ref guard, awaited 409 resync,
@@ -110,9 +110,9 @@ const sampleHandoff = (patch: Partial<ActiveHandoff> = {}): ActiveHandoff => ({
   ...patch,
 })
 
-// ── 1. Store C2/C3 events, stale-running cleanup & defensive overlay normalization ────────────────────────
+// ── 1. The store's events, stale-running cleanup & defensive overlay normalization ────────────────────────
 
-test('store handles C2/C3 events, settles running progress on payloadless run.finished & refreshState, and normalizes overlay', async () => {
+test('the store takes the holds and the progress, settles running progress on payloadless run.finished & refreshState, and normalizes overlay', async () => {
   let emit: (e: any) => void = () => {}
   const noop = () => {}
   let nextStateSnapshot: any = {
@@ -366,7 +366,7 @@ test('AnswerArt confirm acts draw ink-and-wash confirmation and Composer shows b
   assert.match(composerCode, /setSentPulse\(true\)/)
 })
 
-// ── 4. Held-control strip (C2 fencing, double-click guard, awaited 409 resync, stale error clear) ────────
+// ── 4. Held-control strip (fencing, double-click guard, awaited 409 resync, stale error clear) ────────
 
 test('HeldControlBar blocks concurrent double-clicks, awaits 409 resync before unlock, clears stale errors, and signals onConfirming', async () => {
   const parsed = parseHandoffs([
@@ -571,6 +571,7 @@ test('splitHealthNotices handles dismiss & restore overrides, burst-dismiss reco
           return [v, () => {}]
         },
       },
+      '../api/front.ts': { useReturn: () => {} },
       '../api/platform.ts': { platform: 'desktop' },
       '../api/store.ts': { api: () => ({}), useStore: () => undefined },
       './mac.ts': {
@@ -579,8 +580,9 @@ test('splitHealthNotices handles dismiss & restore overrides, burst-dismiss reco
         paneLine: () => ({ line: 'Falta accesibilidad.', detail: '', act: 'grant' }),
       },
       '../i18n/index.ts': { t: (k: string) => k },
-      './acts.ts': { saveSetting: async () => {}, useAct: () => ({ busy: false, failed: '', run: async () => {} }), useLoad: () => ({ data: null, reload: () => {} }) },
-      './parts.tsx': { Fail: () => null, Faint: () => null, Line: () => null, Remove: () => null, Switch: () => null, Word: () => null, Words: () => null },
+      './acts.ts': { saveSetting: async () => {}, useLoad: () => ({ data: null, reload: () => {} }) },
+      './doing.ts': { useAct: () => ({ busy: false, failed: '', run: async () => {} }) },
+      './parts.tsx': { Faint: () => null, Line: () => null, Remove: () => null, Switch: () => null, Word: () => null },
     },
     { window: { faroDesktop: { openPrivacyPane: async () => {} } } },
   )
@@ -589,7 +591,7 @@ test('splitHealthNotices handles dismiss & restore overrides, burst-dismiss reco
     {
       '../api/link.ts': { useLink: () => 'live' },
       '../api/platform.ts': { platform: 'desktop' },
-      '../ajustes/acts.ts': { useAct: () => ({ busy: false, failed: '', run: async () => {} }) },
+      '../ajustes/doing.ts': { useAct: () => ({ busy: false, failed: '', run: async () => {} }) },
       '../ajustes/Mac.tsx': { MacGuide: RealMacGuide },
       '../components/health.ts': { healthAct },
       '../i18n/index.ts': { t: (k: string) => k },
@@ -683,7 +685,6 @@ test('Bitácora editorial view protects incognito progress, filters stale runs, 
     '../ui/Notices.tsx': { Standing: () => null, Told: () => null },
     '../ui/SafePermission.tsx': { SafePermission: (p: any) => ({ type: 'SafePermission', props: p }) },
     '../ui/Trouble.tsx': { Trouble: () => null },
-    '../words.ts': { greeting: () => 'Buenos días', hora: () => 'dia' },
   })
 
   // activeRunsView drops stale finished runs and keeps incognito subject/step completely private.
@@ -775,7 +776,7 @@ test('Told renders Faro’s why reason and allows dismissing a notice without op
   })
   const tree = Told({
     lines: [{ ...line, id: 'ntf_1', at: '2026-11-22T10:00:00.000Z' }],
-    onDismiss: (id: string) => dismissed.push(id),
+    all: false,
   })
   assert.match(textOf(byClass(tree, 'told-why')[0]), /Me pediste avisarte si bajaba de 500 €/)
   byClass(tree, 'told-dismiss')[0].props.onClick()

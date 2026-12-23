@@ -83,7 +83,7 @@ test('the stylesheet: no sheet, pills all alike, the lamp only as the point of t
     return css.slice(at, css.indexOf('}', at))
   }
   const sheet = rule('.ask.talk')
-  for (const line of ['padding: 0;', 'background: none;', 'backdrop-filter: none;', 'box-shadow: none;']) assert.ok(sheet.includes(line), line)
+  for (const line of ['padding: 0;', 'background: none;', 'box-shadow: none;']) assert.ok(sheet.includes(line), line)
   assert.match(rule('.ask.talk .ask-what'), /font: var\(--t-voice\)/)
   const recommended = rule('.ask.talk .btn.primary')
   assert.match(recommended, /background: none;/)

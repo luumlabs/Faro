@@ -147,12 +147,13 @@ export function Companion() {
   const settings = useStore(s => s.settings)
   const messages = useStore(s => s.messages[p.chat]) as ChatMessage[] | undefined
   const { turn, need, approval, ask, hand, running, latest, asked } = useTurn(p.chat, floor?.seq ?? Infinity)
-  const connect = () => {
+  /** A base that stopped is back with other keys, and refuses the ones it gave before (`refused`). */
+  const connect = (refused?: string) => {
     const mine = ++line.current
     resolveConnection().then(c => {
-      if (!c || mine !== line.current) return
+      if (!c || c.token === refused || mine !== line.current) return
       const client = new FaroClient(c)
-      attachClient(client)
+      attachClient(client, () => connect(c.token))
       client.on(e => {
         if (e.type !== 'companion.light' || mine !== line.current) return
         setLight(e.at && { at: e.at, passing: e.passing === true })
@@ -523,7 +524,7 @@ function Shown({ glass, chat, approval, ask, hand, more }: {
       const { lead, run: runs, body, technical } = cardRows(approval.details), rows = [...lead, ...runs]
       const outside = outsideSource(approval.tainted, messages)
       return <Says text={visible(approval.title)} detail={rows.length || body || outside ? <>
-        {rows.map(([key, value]) => <p key={key}><span>{fieldLabel(key, approval.tool)}</span> {visible(humanValue(key, value))}</p>)}
+        {rows.map(([key, value]) => <p key={key}><span>{fieldLabel(key)}</span> {visible(humanValue(key, value))}</p>)}
         {body && <p>{visible(letter(body[1]))}</p>}
         {outside && <p><span>{t('approvalCard.estaConversacionIncluyeTexto', { outside: t(`approvalCard.${outside}`) })}</span></p>}
       </> : undefined}>

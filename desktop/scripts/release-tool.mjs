@@ -255,7 +255,7 @@ async function verify() {
 /**
  * What an installed Faro sees, for real: GitHub's API anonymously (no gh session, no token), the manifest and its
  * signature through their public download links, verified with the keys of desktop/package.json, and the zip behind
- * GitHub's redirect (its size; with --download, its SHA-256 too). The step nobody had walked (docs/profundidad/05 · U4).
+ * GitHub's redirect (its size; with --download, its SHA-256 too).
  */
 async function checkFeed() {
   const asked = value('--repo')

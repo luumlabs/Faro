@@ -4,9 +4,8 @@ import { readFileSync } from 'node:fs'
 import { dragCloses, findQuote, litRuns, pinchScale, plainOf, readerForm, readerView, remainingMinutes, SCALES, snapScale, stepScale, textFragment } from '../src/components/chat/reader.ts'
 
 /*
- * Faro's reader (chat/Reader.tsx, components/chat/reader.ts; docs/visual/diseno-articulos.md §1.5 and §5.2): what of
- * the Mac's answer is drawn, where the sentence Faro quoted is lit, the letter's sizes, the passage the web opens on,
- * and where the reader stands on each screen.
+ * Faro's reader (chat/Reader.tsx, components/chat/reader.ts): what of the Mac's answer is drawn, where the sentence
+ * Faro quoted is lit, the letter's sizes, the passage the web opens on, and where the reader stands on each screen.
  */
 
 const view = (more: Record<string, unknown> = {}) => ({

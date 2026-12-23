@@ -29,7 +29,7 @@ const cfg = { apiKey: 'fake-key', baseUrl: 'https://fixture.invalid', extra: {} 
 async function collect(stream: AsyncGenerator<StreamEvent>) { const all: StreamEvent[] = []; for await (const e of stream) all.push(e); return all }
 const sse = (events: unknown[]) => new Response(events.map(e => `data: ${JSON.stringify(e)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
 
-for (const char of ['"', '*', '_', '[']) test(`C002: a pasted key beside 100k ${char} characters does not stall`, () => {
+for (const char of ['"', '*', '_', '[']) test(`a pasted key beside 100k ${char} characters does not stall`, () => {
   const start = performance.now()
   const rest = textBesideKeys(`gsk_${'K'.repeat(40)} ${char.repeat(100_000)} fin`)
   assert.doesNotMatch(rest, /gsk_/)
@@ -37,11 +37,11 @@ for (const char of ['"', '*', '_', '[']) test(`C002: a pasted key beside 100k ${
   assert.ok(performance.now() - start < 1500)
 })
 
-test('C002: ordinary key labels and decorations still disappear', () => {
+test('ordinary key labels and decorations still disappear', () => {
   assert.equal(textBesideKeys(`mi api key de groq es "gsk_${'K'.repeat(40)}"`), 'mi ')
 })
 
-test('C034: malformed Markdown is scanned once; speech still cleans before its existing length limit', async t => {
+test('malformed Markdown is scanned once; speech still cleans before its existing length limit', async t => {
   const input = '['.repeat(1_000_000)
   const start = performance.now()
   assert.equal(linkLabels(input), input)
@@ -56,14 +56,14 @@ test('C034: malformed Markdown is scanned once; speech still cleans before its e
   assert.equal(sent[1].input, '['.repeat(3500))
 })
 
-test('C010: fenced/prefaced objects parse, while malformed and non-object replies fail', () => {
+test('fenced/prefaced objects parse, while malformed and non-object replies fail', () => {
   assert.deepEqual(jsonObjectIn('Here it is:\n```json\n{"decision":"none"}\n```'), { decision: 'none' })
   assert.deepEqual(jsonObjectIn('{"value":"braces } in strings"}'), { value: 'braces } in strings' })
   assert.throws(() => jsonObjectIn('not JSON'))
   assert.throws(() => jsonObjectIn('{"unfinished":'))
 })
 
-test('C067: full-window text and complete calls survive, unfinished tool JSON is not executed or replayed', async t => {
+test('full-window text and complete calls survive, unfinished tool JSON is not executed or replayed', async t => {
   t.mock.method(globalThis, 'fetch', async () => sse([
     { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
     { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'La primera parte' } },
@@ -83,7 +83,7 @@ test('C067: full-window text and complete calls survive, unfinished tool JSON is
   assert.doesNotMatch(JSON.stringify(result.message.meta), /unfinished|not-stopped/)
 })
 
-test('C067: runtime compacts before continuing a full window below its configured estimate; stored results remain whole', async t => {
+test('runtime compacts before continuing a full window below its configured estimate; stored results remain whole', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-a4-window-'))
   const requests: ChatRequest[] = []
   const fake = { id: 'fake-a4-window', label: 'Fixture', auth: 'none' as const, defaultBaseUrl: 'https://fixture.invalid', description: '', cacheStrategy: '', models: async () => [{ id: 'm', tools: true }], async *chat(r: ChatRequest): AsyncGenerator<StreamEvent> {
@@ -115,7 +115,7 @@ test('C067: runtime compacts before continuing a full window below its configure
   assert.equal(app.conversations.messages(c.id).at(-1)?.content, 'y segunda.')
 })
 
-test('C025: known connect failures release a metered call; ambiguous resets, midstream failures and aborts retain it', async t => {
+test('known connect failures release a metered call; ambiguous resets, midstream failures and aborts retain it', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-a4-spend-')), db = new Db(dir), providers = new ProviderService(db, createSecretStore(dir))
   let code = 'ENOTFOUND', started = false, abort: AbortController | undefined
   const fake = { id: 'fake-a4-spend', label: 'Fixture', auth: 'none' as const, defaultBaseUrl: cfg.baseUrl, description: '', cacheStrategy: '', models: async () => [{ id: 'm', pricing: { input: 1, output: 10 } }], async *chat(r: ChatRequest): AsyncGenerator<StreamEvent> {
@@ -141,13 +141,13 @@ test('C025: known connect failures release a metered call; ambiguous resets, mid
   assert.equal(connectFailed(new AggregateError([Object.assign(new Error(), { code: 'ECONNREFUSED' }), Object.assign(new Error(), { code: 'ECONNRESET' })])), false)
 })
 
-test('C025: a later HTTP refusal does not clear uncertainty about a previous attempt', async t => {
+test('a later HTTP refusal does not clear uncertainty about a previous attempt', async t => {
   let calls = 0
   t.mock.method(globalThis, 'fetch', async () => { if (++calls === 1) throw Object.assign(new Error('sent then reset'), { code: 'ECONNRESET' }); return new Response('bad', { status: 400 }) })
   await assert.rejects(postWithRetry(cfg.baseUrl, { headers: {}, body: '{}' }, undefined, 2), (e: any) => e.status === 400 && e.possiblyBilled === true)
 })
 
-test('C129: API-key Responses errors name OpenAI in both UI languages; quota is not retried and plan errors retain their wording', async t => {
+test('API-key Responses errors name OpenAI in both UI languages; quota is not retried and plan errors retain their wording', async t => {
   for (const language of ['es', 'en']) {
     setLanguage(language)
     const error = chatgptError(401, { error: { code: 'invalid_api_key', message: 'Incorrect API key' } }, true)
@@ -200,7 +200,7 @@ test('nothing left to spend, or a wait longer than a minute, is asked once; a sh
   assert.equal(calls, 1)
 })
 
-test('C091: a 4.4 MB photo is resized before base64; the unchanged boundary itself fits 5 MiB', async () => {
+test('a 4.4 MB photo is resized before base64; the unchanged boundary itself fits 5 MiB', async () => {
   assert.equal(PICTURE_MAX_BYTES, MODEL_IMAGE_MAX_BYTES)
   assert.ok(Buffer.alloc(MODEL_IMAGE_MAX_BYTES).toString('base64').length <= 5_242_880)
   assert.ok(Buffer.alloc(MODEL_IMAGE_MAX_BYTES + 1).toString('base64').length > 5_242_880)
@@ -217,7 +217,7 @@ test('C091: a 4.4 MB photo is resized before base64; the unchanged boundary itse
 })
 
 
-test('C025: the Responses adapter marks an offline API-key request as never connected after its retries', async t => {
+test('the Responses adapter marks an offline API-key request as never connected after its retries', async t => {
   quickRetries(t)
   let calls = 0
   t.mock.method(globalThis, 'fetch', async () => { calls++; throw new TypeError('fetch failed', { cause: Object.assign(new Error(), { code: 'ENOTFOUND' }) }) })
@@ -225,12 +225,12 @@ test('C025: the Responses adapter marks an offline API-key request as never conn
   assert.equal(calls, 4)
 })
 
-test('C129: a quota failure inside a Responses stream also keeps the API-key diagnosis', async t => {
+test('a quota failure inside a Responses stream also keeps the API-key diagnosis', async t => {
   t.mock.method(globalThis, 'fetch', async () => sse([{ type: 'response.failed', response: { error: { code: 'insufficient_quota', message: 'No credit' } } }]))
   await assert.rejects(collect(chatgpt.chat(req(), { ...cfg, baseUrl: 'https://api.openai.com/v1', extra: { faroApiKey: true } })), (e: any) => e.code === 'insufficient_quota' && !e.retryable && !e.friendly)
 })
 
-test('C002: unlimited spacing, label length and decorations keep their original key-only classification', async () => {
+test('unlimited spacing, label length and decorations keep their original key-only classification', async () => {
   const { keyHasCredentialBeside } = await import('../src/services/provider-key.ts')
   const key = `gsk_${'K'.repeat(40)}`
   const original = (text: string) => maskProviderKeys(text, () => '\u0000').replace(/(?:\b(?:api[ _-]?key|llave|clave|token|key)(?:\s+de\s+[\p{L}\p{N}._-]+)?["'`*_]*\s*(?:\bes\b|\bis\b|:|=)?\s*)?["'`«“*_]*\u0000["'`»”*_]*/giu, '')

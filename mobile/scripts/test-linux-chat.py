@@ -159,9 +159,9 @@ def exercise(root):
         click(".wl-step .wl-go")
         enter(".wl-name", "Faro QA", "HTMLInputElement")
         click(".wl-form .wl-go")
-        wait(lambda: evaluate("'faroLinux' in window && document.querySelector('.wl-step')?.textContent.includes('faro-desktop-test')"),
+        wait(lambda: evaluate("'faroLinux' in window && document.querySelector('.wl-ways .aj-go')?.textContent.includes('Faro desktop test')"),
              "Local model did not appear during onboarding")
-        click(".wl-step .wl-go")
+        click(".wl-ways .aj-go")
         click("button.place:nth-of-type(2)")
         wait(lambda: evaluate("!!document.querySelector('form.composer')"), "The welcome did not open the chat")
         db_path = root / "data/faro/faro.db"

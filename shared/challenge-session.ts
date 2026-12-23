@@ -1,5 +1,5 @@
 /**
- * v2 of the human verification lease (audit 2026-11-08 §B.3, "ChallengeSession/lease v2").
+ * The lease of a human verification.
  *
  * What it is: ONE human solving ONE verification challenge (Cloudflare/Turnstile/hCaptcha/…) on ONE document while
  * the agent's turn is suspended. It is issued by the SERVER, holds the document and step it belongs to, expires, is

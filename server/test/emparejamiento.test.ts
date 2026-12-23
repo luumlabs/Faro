@@ -9,7 +9,7 @@ import WebSocket from 'ws'
 import { waitFor } from './support/wait.ts'
 
 /*
- * Pairing and device tokens after the security audit (docs/jueces/20-auditoria-seguridad.md):
+ * Pairing and device tokens:
  *  - a socket that is slow to authenticate is closed with 4408, never with the 4401 that means «refused»;
  *  - a 401 says why ('revoked', 'expired', 'unknown'), so a phone only forgets its pairing when it must;
  *  - Host and Origin: a rebound web page or a sandboxed iframe cannot drive the open routes;
@@ -24,6 +24,7 @@ const { Auth, DEVICE_IDLE_DAYS } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
 const { attachSockets } = await import('../src/api/ws.ts')
 const { bus } = await import('../src/bus.ts')
+const { targetOf } = await import('../../shared/notice-target.ts')
 
 const ADMIN = 'a'.repeat(32)
 const KEY = 'k'.repeat(43)
@@ -238,7 +239,7 @@ test('health: the server proves it holds the keys, so faro-tsnet and the Mac app
 })
 
 test('pairing notices describe both connection routes in the language selected on the Mac', async () => {
-  const { app, pair, cleanup } = await setup()
+  const { app, call, pair, cleanup } = await setup()
   const { language, setLanguage } = await import('../src/i18n/index.ts')
   const previous = language().choice
   try {
@@ -250,6 +251,12 @@ test('pairing notices describe both connection routes in the language selected o
       const source = mode === 'direct' ? 'Paired from this Mac.' : 'Paired from faro-iphone.tail1234.ts.net over your private network.'
       assert.equal(notice?.body, source + ' If it wasn’t you, revoke it in Settings › Mobile devices.')
     }
+    // A code of the private network tried from here, and a device that later comes in from another node.
+    assert.match((await pair('tailscale', {}, { name: 'Audit' })).json.error, /^This code only works/)
+    const { token } = (await pair('tailscale', viaTsnet('faro-old.tail1234.ts.net'), { name: 'Audit moved' })).json
+    for (const node of ['faro-old', 'faro-new']) assert.equal((await call('GET', '/api/state', { token, headers: viaTsnet(node + '.tail1234.ts.net') })).status, 200)
+    const moved = app.notifications.list(5).find(n => n.title === 'Audit moved connected from another machine')
+    assert.match(moved?.body ?? '', /^It now comes in from faro-new\.tail1234\.ts\.net\. If it wasn’t you/)
   } finally { setLanguage(previous); cleanup() }
 })
 
@@ -266,7 +273,7 @@ test('pairing: a tailscale code works only through faro-tsnet; the Mac hears abo
   assert.equal(phone.json.device.node, 'faro-iphone.tail1234.ts.net')
   const notice = app.notifications.list(5).find((n) => n.title === 'Nuevo dispositivo: iPhone de Lupe')
   assert.ok(notice, 'a notice on the Mac')
-  assert.equal(notice!.kind, 'connector') // its tap opens Ajustes › Conexiones, where «Revocar» is
+  assert.deepEqual(targetOf(notice!), { kind: 'settings', level: 'iphone' }, 'its tap opens the page where it is removed')
   assert.match(notice!.body, /faro-iphone\.tail1234\.ts\.net/)
 
   // A phone paired through the tailnet is useless from the Mac itself.
@@ -332,7 +339,7 @@ test('a phone paired before Faro kept how each one connects keeps its token, thr
   assert.equal((await call('GET', '/api/state', { token })).json.code, 'unknown')
   // Seen from another node later (reinstalled): still works, and the Mac says so.
   assert.equal((await call('GET', '/api/state', { token, headers: viaTsnet('faro-iphone-1.tail1234.ts.net', '100.64.0.9') })).status, 200)
-  assert.equal(app.notifications.list(10).filter((n) => n.title.includes('otro equipo')).length, 1)
+  assert.deepEqual(app.notifications.list(10).filter((n) => n.title.includes('otro equipo')).map(targetOf), [{ kind: 'settings', level: 'iphone' }])
   assert.equal((await call('GET', '/api/state', { token: direct })).status, 200)
   assert.equal((await call('GET', '/api/state', { token: direct })).status, 200)
   cleanup()

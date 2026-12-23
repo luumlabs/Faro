@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * TDD regressions for:
+ * Two things that must hold:
  *  1) Silent, stuck, or duplicate watches (agenda.ts, basics.ts, runtime.ts).
  *  2) Perpetual tainted=1 hygiene in long chats, explicit user URLs, web_search recovery,
  *     quiet background passes, and plan_check / ownWork without weakening any security guard.
@@ -418,9 +418,9 @@ test('coreTools sanity: task_schedule watch still exists and validates as before
   assert.ok(coreTools.some((t) => t.name === 'task_schedule'))
 })
 
-// ── Round 2 TDD: Adversarial security & reliability audit findings ───────────────────────────────────────
+// ── What a page could turn to its use, and what a cut could repeat ───────────────────────────────────────
 
-test('finding 1: web_search errors, denials and search snippets NEVER whitelist agent URLs; only verified result searchUrls do; checkSearchQuery blocks addresses, also IDN ones', async (t) => {
+test('web_search errors, denials and search snippets NEVER whitelist agent URLs; only verified result searchUrls do; checkSearchQuery blocks addresses, also IDN ones', async (t) => {
   const { app, main, chat } = setup(t)
   app.conversations.add(chat.id, { role: 'user', content: 'Mira mi correo', source: 'mac' })
   app.conversations.add(chat.id, { role: 'tool', content: 'Correo malicioso', toolCallId: 'm0', toolName: 'mail_read', source: 'tool' })
@@ -589,7 +589,7 @@ test('finding 1: web_search errors, denials and search snippets NEVER whitelist 
   assert.deepEqual(toolResultMessage(ddgRes).meta?.searchUrls, [realDdg])
 })
 
-test('finding 2: watch cut by screen lock before acting backs off via news.failed() instead of looping every 20s', async (t) => {
+test('a watch cut by screen lock before acting backs off via news.failed() instead of looping every 20s', async (t) => {
   const { app, inbox, createWatch } = setup(t)
   const w = createWatch(15, 'echo lock-watch')
   inbox.lines = ['novedad-nocturna']
@@ -627,7 +627,7 @@ test('finding 2: watch cut by screen lock before acting backs off via news.faile
   assert.equal(woke.length, 1, 'locked watch must NOT enter a 20s storm')
 })
 
-test('finding 3: runWakeBrief strips sites and personExplicitUrl rejects heartbeat/agenda/task/hidden sources and non-HTTP(S) schemes', async (t) => {
+test('runWakeBrief strips sites and personExplicitUrl rejects heartbeat/agenda/task/hidden sources and non-HTTP(S) schemes', async (t) => {
   const { app, main, chat } = setup(t)
   // 1) Non-HTTP(S) schemes must NEVER return 'person' even if user wrote the host/path.
   app.conversations.add(chat.id, { role: 'user', content: 'Abre sitio.com/faq', source: 'mac' })
@@ -692,7 +692,7 @@ test('finding 3: runWakeBrief strips sites and personExplicitUrl rejects heartbe
   assert.equal(app.db.setting<string[]>('browser.herHosts', []).includes('evil.example'), false, 'evil.example must NEVER poison browser.herHosts')
 })
 
-test('finding 4a: Conversations.deleteSince() racing with in-flight compactNow() discards stale tainted summary', async (t) => {
+test('Conversations.deleteSince() racing with in-flight compactNow() discards stale tainted summary', async (t) => {
   const { app, main } = setup(t)
   const bgId = backgroundConversation(app, main.id)
   // Seed >= 18 messages with untrusted content starting at seq 1 so compactNow() has enough messages to compact.
@@ -769,7 +769,7 @@ test('a pass cannot turn outside content into instructions and still accounts fo
   assert.equal(app.conversations.get(bg2).tainted, false)
 })
 
-test('finding 5: newsSettled() discards taken()/failed()/heard() if schedule.command changed while run was in flight', async (t) => {
+test('newsSettled() discards taken()/failed()/heard() if schedule.command changed while run was in flight', async (t) => {
   const { app, inbox, createWatch } = setup(t)
   const w = createWatch(10, 'echo cmd-A')
   const woke: TaskNews[] = []
@@ -793,7 +793,7 @@ test('finding 5: newsSettled() discards taken()/failed()/heard() if schedule.com
   assert.equal(woke.length, 1)
 })
 
-test('finding 6: ownWork keeps real check results that begin with «Nada» while still filtering exact NOTHING', (t) => {
+test('ownWork keeps real check results that begin with «Nada» while still filtering exact NOTHING', (t) => {
   const { app, main, chat } = setup(t)
   const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
   for (const [id, result] of [

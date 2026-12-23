@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Proactivity after DeepSeek's dsh-superagent design (docs/jueces/16): rules, literal evidence, mandates that are
- * checked again, proposals that expire, follow-ups that later words drop or move, and a decision for each step.
+ * Proactivity after DeepSeek's dsh-superagent design: rules, literal evidence, mandates that are checked again,
+ * proposals that expire, follow-ups that later words drop or move, and a decision for each step.
  */
 
 process.env.FARO_SECRETS = 'file'

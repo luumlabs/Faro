@@ -3,9 +3,9 @@ import { api, getState, hasClient } from './store'
 import { mobileLayout, platform } from './platform'
 
 /*
- * Presence (docs/proactividad-v2.md §1): a heartbeat each time the person brings Faro to the front, and at most
- * every 5 minutes while she uses it. From these the server learns when she wakes and sleeps, and knows when to
- * hand her what waited overnight. Nothing about what she does: only that this device is in use now.
+ * Presence: a heartbeat each time the person brings Faro to the front, and at most every 5 minutes while she uses it.
+ * From these the server learns when she wakes and sleeps, and knows when to hand her what waited overnight. Nothing
+ * about what she does: only that this device is in use now.
  */
 
 const EVERY_MS = 5 * 60_000

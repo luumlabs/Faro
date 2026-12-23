@@ -34,7 +34,7 @@ wav.write('data', 36)
 
 // ── The base ──
 
-const f = { state: undefined, messages: [], seq: 0, replies: [], answers: [], sockets: 0, commands: [], pcm: 0, voiced: 0, claims: 0, main: [] }
+const f = { state: undefined, token: 'fixture', messages: [], seq: 0, replies: [], answers: [], sockets: 0, commands: [], pcm: 0, voiced: 0, claims: 0, main: [] }
 const base = createServer((req, res) => {
   let body = ''
   req.on('data', bytes => { body += bytes })
@@ -42,6 +42,7 @@ const base = createServer((req, res) => {
     const head = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': '*' }
     const path = req.url.split('?')[0]
     if (req.method === 'OPTIONS') return res.writeHead(204, head).end()
+    if (req.headers.authorization !== `Bearer ${f.token}`) return res.writeHead(401, head).end()
     if (path === '/api/voice/speak') {
       f.replies.push(JSON.parse(body))
       return res.writeHead(200, { ...head, 'content-type': 'audio/wav' }).end(wav)
@@ -56,7 +57,12 @@ new WebSocketServer({ server: base }).on('connection', socket => {
   ws = socket
   f.sockets++
   socket.on('close', () => { f.sockets-- })
-  socket.on('message', raw => { if (JSON.parse(raw).type === 'auth') emit({ type: 'ready', running: [] }) })
+  socket.on('message', raw => {
+    const { type, token } = JSON.parse(raw)
+    if (type !== 'auth') return
+    if (token === f.token) emit({ type: 'ready', running: [] })
+    else socket.close(4401, 'unknown')
+  })
 })
 const emit = event => ws.send(JSON.stringify(event))
 const message = (role, content, more = {}) => {
@@ -68,7 +74,6 @@ const message = (role, content, more = {}) => {
 async function run() {
   await new Promise(done => base.listen(0, '127.0.0.1', done))
   const serverUrl = 'http://127.0.0.1:' + base.address().port
-  ipcMain.on('faro:bootstrap', e => { e.returnValue = { serverUrl, token: 'fixture', locale: 'en-US' } })
   ipcMain.handle('faro:claimVoice', (_e, ...data) => {
     assert.deepEqual(data, [], 'nothing of what is said goes with it')
     f.claims++
@@ -76,6 +81,8 @@ async function run() {
   })
   ipcMain.handle('faro:askMicrophone', () => true)
   ipcMain.on('faro:openMain', (_e, target) => { f.main.push(target) })
+  ipcMain.on('faro:bootstrap', e => { e.returnValue = { locale: 'en-US' } })
+  ipcMain.handle('faro:connection', () => ({ baseUrl: serverUrl, token: f.token }))
   ipcMain.handle('faro:companion', (_e, name, data) => {
     if (name === 'ready') return { open: false, write: false }
     if (name !== 'pcm') return void f.commands.push([name, data])
@@ -333,12 +340,20 @@ async function run() {
   await js("window.track.dispatchEvent(new Event('ended'))")
   await until('one that goes is opened again', async () => await mic() === 'live' && f.pcm)
   assert.equal(last('listen'), key, 'in the same sentence')
+  f.token = 'another'
+  ws.close()
+  await until('its line has gone', () => f.sockets === 0)
+  said('Is it sorted?', false)
+  message('assistant', 'It is sorted.')
+  ends()
+  await until('a base that starts again is reached with its new keys', () => f.sockets === 1)
+  await says('It is sorted.')
   tell({ said: 'Sort the list', id: 'x', spoken: true })
   tell({ away: true, text: 'Sort the list' })
   await until('words that did not get there are hers again', async () => await js('document.querySelector("textarea").value') === 'Sort the list')
   wc.send('faro:voiceTaken')
   await until('another window of Faro takes the microphone', async () => await mic() === 'ended' && times('mute') > 0)
-  console.log('PASS: no microphone, one that goes, a base that is not there, and another window that listens')
+  console.log('PASS: no microphone, one that goes, a base that is not there or starts again, and another window that listens')
 
   // ── Its going ──
   await load()

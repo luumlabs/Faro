@@ -122,7 +122,7 @@ function conversationAgentId(app: App, conversationId: string): string | undefin
   }
 }
 
-/** Lists every currently held Browser or Mac handoff for `/api/state`, `/api/handoffs`, and Wave 2 UI C6 banners. */
+/** Lists every currently held Browser or Mac handoff for `/api/state`, `/api/handoffs` and the banners. */
 export function listActiveHandoffs(app: App, now = Date.now()): ActiveHandoff[] {
   const out: ActiveHandoff[] = []
   const browserControls = app.bridge?.controls?.(now) ?? []

@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 
 /*
- * The sources under an answer, that she can touch (docs/visual/diseno-articulos.md §1.8, §2.5; api/reader.ts):
+ * The sources under an answer, that she can touch (api/reader.ts):
  *  - GET /api/reader/source/:messageId?u=… opens a page a step of the turn read or found (web_fetch, a page of the
  *    browser, web_search) in the reader, by that step's message: never another address, never another message;
  *  - GET /api/reader/peek/:messageId?u=… says what the slip says (title, line, site, date, whether it reads here):

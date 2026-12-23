@@ -5,10 +5,10 @@ import { resolveObjectURL } from 'node:buffer'
 import { registerHooks } from 'node:module'
 
 /*
- * «Exportar todo» of a history of several hundred MB (audit B065). The server streams the file; the window (Mac) and
- * the web view (iPhone, iPad) used to read the whole body as a string, parse it and write it again with indentation,
- * which holds it several times over and stops at the longest string the engine can build. Now the bytes the server
- * streamed go to the file as they are: `signedBlob` (api/client.ts) hands back a Blob and nothing parses it.
+ * «Exportar todo» of a history of several hundred MB. The server streams the file; the window (Mac) and the web view
+ * (iPhone, iPad) used to read the whole body as a string, parse it and write it again with indentation, which holds
+ * it several times over and stops at the longest string the engine can build. Now the bytes the server streamed go to
+ * the file as they are: `signedBlob` (api/client.ts) hands back a Blob and nothing parses it.
  *
  * There is no Electron IPC or Capacitor plugin in this path: the Mac window and the phone's web view both fetch from
  * the server themselves (desktop: its address and token; iPhone: the tunnel and a Face ID proof), so the one place

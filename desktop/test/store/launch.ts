@@ -101,11 +101,12 @@ async function check() {
 
   assert.ok(await win.webContents.executeJavaScript(`(async () => {
     const b = window.faroDesktop
-    if (!document.querySelector('.wl-title')?.textContent || !b?.token || b.updates ||
+    const c = await b?.connection()
+    if (!document.querySelector('.wl-title')?.textContent || !c?.token || b.updates ||
         b.macAccess || b.protectedSetup || b.openPrivacyPane || b.repairPrivacyPane ||
         b.getLoginItem || b.setLoginItem || b.claudeLogin ||
-        new URL(b.serverUrl).port !== '47822') return false
-    const r = await fetch(b.serverUrl + '/api/state', { headers: { Authorization: 'Bearer ' + b.token } })
+        new URL(c.baseUrl).port !== '47822') return false
+    const r = await fetch(c.baseUrl + '/api/state', { headers: { Authorization: 'Bearer ' + c.token } })
     return r.ok && (await r.json()).me?.kind === 'desktop'
   })()`), 'Main window lacks its authenticated connection')
   const quickReady = async () => {

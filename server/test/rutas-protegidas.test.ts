@@ -7,10 +7,10 @@ import { protectedPaths, realPath, within } from '../src/tools/seatbelt.ts'
 import { uploadable } from '../src/tools/browser.ts'
 
 /*
- * Protected folders are protected however their name is written (audit 2026-11-10, A3): the Mac's volumes ignore
- * letter case, so `~/.SSH/id` is `~/.ssh/id`. The checks compare text, so the path must first be the one the disk
- * gives (tools/seatbelt.ts realPath). What uses it: browser_upload (uploadable), shell_run's folder (tools/mac.ts)
- * and vault_import_file (which resolves with fs.promises.realpath, the same realpath(3)).
+ * Protected folders are protected however their name is written: the Mac's volumes ignore letter case, so `~/.SSH/id`
+ * is `~/.ssh/id`. The checks compare text, so the path must first be the one the disk gives (tools/seatbelt.ts
+ * realPath). What uses it: browser_upload (uploadable), shell_run's folder (tools/mac.ts) and vault_import_file
+ * (which resolves with fs.promises.realpath, the same realpath(3)).
  */
 
 function scene() {

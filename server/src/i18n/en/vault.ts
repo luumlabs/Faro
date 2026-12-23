@@ -36,7 +36,7 @@ export default {
   pickNone: "None",
   removeReady: "The vault card shows exactly what would be deleted. End the turn: only its button deletes it; do not say it is already deleted.",
   pickReady: "The vault card lets the person choose which one to delete. End the turn: its button decides, not you.",
-  removeApplied: { one: "Deleted {names} from the vault: it is no longer in Faro and no agent can use it.", other: "Deleted {names} from the vault: they are no longer in Faro and no agent can use them." },
+  removeApplied: { one: "Deleted {names} from the vault: it is no longer in Faro and I can’t use it again.", other: "Deleted {names} from the vault: they are no longer in Faro and I can’t use them again." },
   removePassKept: "Nothing was deleted in Proton Pass.",
 
   consultarCuentas: 'Look up Vault accounts',
@@ -48,7 +48,7 @@ export default {
   chatSolicitudInvalida: 'The save request is not valid.',
   chatNoSeGuardo: 'I could not save the credential in the Vault. The message was not saved or sent to the model; you can try again.',
   chatEntrega: 'Credential delivered to the Vault · private content removed from chat',
-  chatGuardado: 'Saved “{label}” in the Vault for this agent. The password was not kept in history or sent to the model.',
+  chatGuardado: 'Saved “{label}” in the Vault. The password was not kept in history or sent to the model.',
   pagoYaEnviado: 'A payment attempt was already sent for this instruction and site. Its outcome needs checking: another charge will not be sent, even with a different amount or description. A new attempt needs a new instruction from you.',
   permisoPagoCambio: 'The trust or its limit changed before reserving the payment. No money was reserved.',
   noSePudoLeer: 'The Vault credential could not be read. Check its connection before trying again.',

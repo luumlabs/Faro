@@ -370,9 +370,9 @@ const ROOMY_IDLE_MS = 2 * 3_600_000
 const REST_MS = 5 * 60_000
 /**
  * JavaScript dialogs in a hidden window would hold the page (a bank's «Fecha inválida» alert) until the bridge times
- * out (docs/auditoria-ui/05 M3). In every frame: an alert is noted, a confirm is accepted (the step already passed the
- * gate with its declared effect), a prompt is declined; the next reading says what the page said. Dialogs this does
- * not reach are switched off (`disableDialogs`), so none ever shows on her screen.
+ * out. In every frame: an alert is noted, a confirm is accepted (the step already passed the gate with its declared
+ * effect), a prompt is declined; the next reading says what the page said. Dialogs this does not reach are switched
+ * off (`disableDialogs`), so none ever shows on her screen.
  */
 const DIALOGS = `(() => { if (window.__faroDialogs) return; const said = (window.__faroDialogs = []); const note = (kind, m) => { if (said.length < 10) said.push([kind, String(m ?? '').slice(0, 300)]) };
   window.alert = function (m) { note('alert', m) }; window.confirm = function (m) { note('confirm', m); return true }; window.prompt = function (m) { note('prompt', m); return null } })()`
@@ -386,7 +386,7 @@ const DIALOGS = `(() => { if (window.__faroDialogs) return; const said = (window
  * the real one: closing itself is how it ends.
  */
 const STAYS = `(() => { if (window.__faroStays) return; window.__faroStays = true; window.close = function close() {} })()`
-/** Ops that need the page: a window closed for being idle comes back on its last page first (M6). */
+/** Ops that need the page: a window closed for being idle comes back on its last page first. */
 const NEEDS_PAGE = new Set(['snapshot', 'describe', 'focused', 'click', 'describeAt', 'clickAt', 'hover', 'type', 'select', 'key', 'scroll', 'back', 'screenshot', 'text', 'location', 'wait', 'find'])
 const MAX_WINDOWS = 6
 
@@ -394,10 +394,10 @@ const MAX_WINDOWS = 6
 const OUTLINE_BUDGET = 10_000
 
 /**
- * A human is resolving a verification challenge in this window (audit 2026-11-08 §B.3(3.a)). The page's geometry is
- * frozen for as long as the server-issued lease lives: the phone letterboxes its stream instead of re-laying out the
- * page, so a tap taken from one frame is always applied to the same geometry. Issued by the server
- * (shared/challenge-session.ts), never inferred here.
+ * A human is resolving a verification challenge in this window. The page's geometry is frozen for as long as the
+ * server-issued lease lives: the phone letterboxes its stream instead of re-laying out the page, so a tap taken from
+ * one frame is always applied to the same geometry. Issued by the server (shared/challenge-session.ts), never
+ * inferred here.
  */
 export interface ChallengeHold {
   /** The server's lease id. */
@@ -682,14 +682,14 @@ export class AgentBrowser {
   private ws?: WebSocket
   private stopped = false
   private reaper: NodeJS.Timeout
+  /** Conversations whose pages are traced (incognito chats, from their first open). */
+  private traced = new Set<string>()
+  private privateSync = 0
   /**
    * Windows closed for being idle (or to make room), with the page they were on: the agent is told where it was.
    * `closes`: its own page closed it instead (how many did since the agent last opened an address itself), and
    * `stays`: it did so right after being opened again, so it is not opened again (closedByPage).
    */
-  /** Conversations whose pages are traced (incognito chats, from their first open). */
-  private traced = new Set<string>()
-  private privateSync = 0
   private closed = new Map<string, { url: string; partition: string; closes?: number; stays?: boolean }>()
   /** Text budget of one reading, in characters (where the server cuts it): the visible part, or all of it when asked whole. */
   private static readonly TEXT_BUDGET = { window: 6000, full: 20_000 }
@@ -1318,8 +1318,8 @@ export class AgentBrowser {
     })
     win.on('resize', () => {
       if (!front()) return
-      // A challenge freezes the page's geometry (audit 2026-11-08 §B.3(3.a)): a native resize while she solves it is
-      // put back at once, so the page never re-lays out under her finger and the frame she is looking at stays valid.
+      // A challenge freezes the page's geometry: a native resize while she solves it is put back at once, so the page
+      // never re-lays out under her finger and the frame she is looking at stays valid.
       const hold = s.challenge
       if (hold) {
         const [w, h] = win.getContentSize()
@@ -3307,8 +3307,8 @@ export class AgentBrowser {
       case 'describeAt':
       case 'clickAt': {
         // A point of the last screenshot (its pixels), for what the reading gives no ref: what is there, or a real
-        // click on it (docs/auditoria-ui/05 A4, the way out when the tree has no handle). Only while that screenshot
-        // is still a picture of the page: the same document and address, scrolled as it was.
+        // click on it (the way out when the tree has no handle). Only while that screenshot is still a picture of the
+        // page: the same document and address, scrolled as it was.
         const s = this.live(String(p.sessionKey))
         const wc = s.win.webContents
         // No picture is taken of a password manager's page: there are no pixels of it to point at.
@@ -4070,9 +4070,11 @@ export class AgentBrowser {
     }
   }
 
-  /** Changing geometry revokes images already on the wire, including A → B → A. */
-  /** `sameView`: what was known of the page goes, but the view keeps its identity (the document did not change). */
-  /** `keepPicture`: only a frame inside the page moved; the picture being taken is still one of this view. */
+  /**
+   * Changing geometry revokes images already on the wire, including A → B → A.
+   * `sameView`: what was known of the page goes, but the view keeps its identity (the document did not change).
+   * `keepPicture`: only a frame inside the page moved; the picture being taken is still one of this view.
+   */
   private invalidateView(s: Session, sameView = false, keepPicture = false) {
     void this.endPointer(s)
     if (!keepPicture) s.frameRevision = (s.frameRevision ?? 0) + 1
@@ -4491,9 +4493,9 @@ export class AgentBrowser {
     if (!s || s.localWindow || s.win.isDestroyed() || !this.matchesSurface(key, scope) || (size && !liveViewToken(scope.viewportId))) return
     const controlId = (s as Session & { controlId?: string }).controlId
     if (scope.controlId && scope.controlId !== (s as Session & { controlId?: string }).controlId) return
-    // Frozen by a human challenge (audit 2026-11-08 §B.3(3.a)): the page keeps its geometry. The phone's display
-    // generation IS acknowledged so its stream keeps flowing (letterboxed on the phone), but the real window is not
-    // resized, the captured view is not invalidated and a gesture in progress is not cancelled.
+    // Frozen by a human challenge: the page keeps its geometry. The phone's display generation IS acknowledged so its
+    // stream keeps flowing (letterboxed on the phone), but the real window is not resized, the captured view is not
+    // invalidated and a gesture in progress is not cancelled.
     const hold = s.challenge
     if (hold) {
       if (size) {
@@ -4548,7 +4550,7 @@ export class AgentBrowser {
   /**
    * The server opened a challenge lease: freeze this window's geometry until it ends. No `setContentSize`, no view
    * invalidation and no pointer cancellation while she works on it; the phone letterboxes its stream instead of
-   * re-laying out the page (audit 2026-11-08 §B.3(3.a)).
+   * re-laying out the page.
    */
   private beginChallenge(key: string, p: any): { ok: true; challengeId: string; w: number; h: number; viewportId?: string } {
     const s = this.sessions.get(key)

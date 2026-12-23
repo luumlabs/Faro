@@ -8,6 +8,7 @@ export default {
   noPudeGuardarLaSesionDe: 'I couldn’t save the private network sign-in: when Faro restarts you’ll have to sign in again.',
   noSePudoCerrarLaSesionDe: 'Couldn’t sign out of Tailscale',
   tailscaleNoEstaEnMarcha: 'Tailscale isn’t running',
+  tailscaleNoRespondio: 'Tailscale didn’t answer',
   laAppYaNoEsLaQueSeAbrio: 'the app is no longer the one that was opened',
   yaSeEstaCerrandoLaSesion: 'Already signing out',
 }

@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { portableSchema } from '../src/tools/portable-schema.ts'
 
-// Audit 3, B013: a connector's schema is sent to the model providers in the dialect they check (JSON Schema 2020-12).
-// The same text, said the way 2020-12 says it; nothing a tool could be called with goes away.
+// A connector's schema is sent to the model providers in the dialect they check (JSON Schema 2020-12). The same text,
+// said the way 2020-12 says it; nothing a tool could be called with goes away.
 
 const object = (properties: Record<string, unknown>, rest: Record<string, unknown> = {}) => ({ type: 'object', properties, ...rest })
 

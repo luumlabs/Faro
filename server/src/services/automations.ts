@@ -7,7 +7,7 @@ import { id, now, sha256, UserError } from '../util.ts'
 import { say } from '../i18n/index.ts'
 
 /*
- * Routines Faro proposes on its own (docs/proactividad-v2.md §5; docs/profundidad/02-proactividad.md A8). Proposing
+ * Routines Faro proposes on its own. Proposing
  * is cheap and annoying, so the guardrails live here, in code: Faro only proposes what the person asked for herself on
  * ≥ 3 different days at a similar hour (read from her own messages, not from what a model claims), at most one
  * proposal a week, and a subject proposed once is never proposed again — a «No» is final, and so is a question she

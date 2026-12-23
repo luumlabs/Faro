@@ -1,3 +1,4 @@
+import { isHere } from '../api/loopback.ts'
 import { visible } from '../components/approval-words.ts'
 import { sameSite } from '../components/site.ts'
 import { list } from '../fmt.ts'
@@ -96,7 +97,7 @@ export const ACTION: Record<ServiceAction, Key> = {
   pause: 'conexiones.pausar',
   resume: 'conexiones.reanudar',
   signin: 'conexiones.volverAEntrar',
-  retry: 'conexiones.reintentar',
+  retry: 'ajustes.reintentar',
 }
 
 /** Una línea de la lista: su nombre, su estado en una palabra y, si no responde, lo que dice (texto de fuera). */
@@ -105,8 +106,6 @@ export function serviceLine(s: Service): { name: string; state: ServiceState; wo
   const says = state === 'down' && s.error && s.error !== SIGN_IN ? outside(s.error.replace(KEY_LIKE, '…'), 120) : ''
   return { name: outside(s.name, 40) || t('conexiones.sinNombre'), state, words: t(STATE[state]), says }
 }
-
-const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/
 
 /**
  * La página para entrar la da el servicio: es una dirección de fuera. Solo se abre si es una página cifrada (o de
@@ -121,7 +120,7 @@ export function signInUrl(raw: unknown): string | null {
     return null
   }
   if (url.username || url.password) return null
-  return url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK.test(url.hostname)) ? url.href : null
+  return url.protocol === 'https:' || isHere(url.href) ? url.href : null
 }
 
 /** El sitio de una dirección, para decirle a dónde se le abrió el navegador. */
@@ -158,10 +157,9 @@ export function signInPlan(authUrl: unknown, own: readonly unknown[]): SignIn | 
   const url = signInUrl(authUrl)
   if (!url) return null
   const host = hostOf(url)
-  const here = LOOPBACK.test(new URL(url).hostname)
   const sites = own.map(siteOfAddress).filter(Boolean)
   const theirs = sites.some((o) => sameSite(o, host)) || SIGN_IN_DOORS.some((d) => d.doors.includes(host) && sites.some((o) => d.houses.some((h) => sameSite(o, h))))
-  return { url, host, foreign: !here && !theirs }
+  return { url, host, foreign: !isHere(url) && !theirs }
 }
 
 /**
@@ -228,7 +226,7 @@ export function entryHow(e: CatalogEntry): How {
   if (e.auth === 'api-key') return 'key'
   if (e.auth === 'oauth-manual') return 'ownApp'
   if (e.transport === 'stdio') return 'mac'
-  return /^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(e.url ?? '') ? 'macApp' : 'open'
+  return isHere(e.url ?? '') ? 'macApp' : 'open'
 }
 
 /**

@@ -9,9 +9,9 @@ import { Budget } from '../src/services/budget.ts'
 import { finalTotalMatches } from '../src/gate/payment-total.ts'
 
 /*
- * Edges of the gate that no other test pins: where a weekly and a monthly payment window start (B070), that a rule
- * bound to a site never covers an action with no site (B085), the budget's exact edge, the half of each model cap kept
- * for her own work, and a checkout total line that names two amounts.
+ * Edges of the gate that no other test pins: where a weekly and a monthly payment window start, that a rule bound to
+ * a site never covers an action with no site, the budget's exact edge, the half of each model cap kept for her own
+ * work, and a checkout total line that names two amounts.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -40,7 +40,7 @@ function ledgerRow(db: Db, ruleId: string, at: Date, cents: number, n: number) {
   db.insert('ledger', { id: `led_${n}`, agent_id: 'agt_1', rule_id: ruleId, merchant: 'shop.example', domain: 'shop.example', amount_cents: cents, currency: 'EUR', status: 'submitted', created_at: at.toISOString() })
 }
 
-test('B070: a weekly window starts last Monday 00:00 and a monthly one on the 1st, in her own zone, also across a DST change', (t) => {
+test('a weekly window starts last Monday 00:00 and a monthly one on the 1st, in her own zone, also across a DST change', (t) => {
   for (const tz of ['Europe/Madrid', 'America/New_York', 'Pacific/Auckland']) {
     const { db, cleanup } = fresh()
     try {
@@ -77,7 +77,7 @@ test('B070: a weekly window starts last Monday 00:00 and a monthly one on the 1s
   }
 })
 
-test('B070: the week that starts on a Monday 26 Oct holds Sunday 1 Nov noon and not Sunday 25 Oct night (a DST week)', (t) => {
+test('the week that starts on a Monday 26 Oct holds Sunday 1 Nov noon and not Sunday 25 Oct night (a DST week)', (t) => {
   const { db, cleanup } = fresh()
   const p = new Policy(db)
   const rule = p.addRule({ agentId: null, category: 'payments', tool: '*', conditions: { domain: 'shop.example', maxAmountCents: 9000, budget: { amountCents: 90000, period: 'week' } }, effect: 'allow', note: '' })
@@ -97,7 +97,7 @@ test('B070: the week that starts on a Monday 26 Oct holds Sunday 1 Nov noon and 
   }
 })
 
-test('B070: the budget edge is inclusive (spending exactly the budget is allowed, one cent more asks)', () => {
+test('the budget edge is inclusive (spending exactly the budget is allowed, one cent more asks)', () => {
   const { db, cleanup } = fresh()
   db.setSetting('autonomy', 'ask')
   const p = new Policy(db)
@@ -109,7 +109,7 @@ test('B070: the budget edge is inclusive (spending exactly the budget is allowed
   cleanup()
 })
 
-test('B070: roomFor keeps half of every model cap for her own work', () => {
+test('roomFor keeps half of every model cap for her own work', () => {
   const { db, cleanup } = fresh()
   const budget = new Budget(db)
   budget.configure({ dailyUsd: 10 })
@@ -122,12 +122,12 @@ test('B070: roomFor keeps half of every model cap for her own work', () => {
   cleanup()
 })
 
-test('B070: a total line that names two amounts is not a total', () => {
+test('a total line that names two amounts is not a total', () => {
   assert.equal(finalTotalMatches('Total 10,00 € 12,00 €', 1000, 'EUR'), false)
   assert.equal(finalTotalMatches('Total 10,00 €', 1000, 'EUR'), true)
 })
 
-test('B085: a rule bound to a site never covers an action that has no site', () => {
+test('a rule bound to a site never covers an action that has no site', () => {
   assert.equal(domainMatches(undefined, 'shop.example'), false)
   assert.equal(domainMatches('', 'shop.example'), false)
   assert.equal(domainMatches('shop.example', ''), false)

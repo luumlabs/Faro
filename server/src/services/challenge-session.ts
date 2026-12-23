@@ -9,7 +9,7 @@ import type { Db } from '../db.ts'
 import { log } from '../util.ts'
 
 /*
- * ChallengeSession / lease v2 (audit 2026-11-08 §B.3(2) and (5)). Issued HERE, by the server, not by the desktop:
+ * The lease of a human verification (shared/challenge-session.ts). Issued HERE, by the server, not by the desktop:
  *   - one live lease per conversation, bound to the document the challenge was offered on and to the human step
  *     (`stepId`), so the resumption is exact instead of «continue wherever the page is»;
  *   - the capability the phone presents is the desktop-minted `controlId` (already delivered only through the control

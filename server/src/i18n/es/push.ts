@@ -3,6 +3,8 @@ export default {
   permissionTitle: "{name} necesita tu permiso",
   atSite: " en {where}",
   pay: "Pagar{amount}{where}",
+  buyAhead: "Comprar algo por ti{where}",
+  payAhead: "Pagar{where} sin volver a preguntarte",
   password: "Usar tu contraseña{where}",
   submit: "Enviar un formulario{where}",
   browser: "Usar el navegador{where}",

@@ -29,7 +29,7 @@ function fixture(t: any) {
 }
 const tool = (name: string): any => coreTools.find(t => t.name === name)!
 
-for (const acted of [true, false]) test(`C007: a locked routine stays due or resumes in place, acted=${acted}`, async t => {
+for (const acted of [true, false]) test(`a locked routine stays due or resumes in place, acted=${acted}`, async t => {
   const { app, agent, rt } = fixture(t); const task = app.tasks.create({ agentId: agent.id, title: 'Synthetic routine', instructions: 'Fake', schedule: { type: 'once', at: new Date().toISOString() } })
   let runs = 0
   respond = async (req: any) => { runs++; if (runs > 1) return { content: 'Continued' }; return new Promise((_resolve, reject) => req.signal.addEventListener('abort', () => reject(new Error('Synthetic transport abort')), { once: true })) }
@@ -50,7 +50,7 @@ for (const acted of [true, false]) test(`C007: a locked routine stays due or res
   }
 })
 
-test('B066: task_list reads live tasks by default and retains every completed task for hechas', async t => {
+test('task_list reads live tasks by default and retains every completed task for hechas', async t => {
   const { app, agent, ctx } = fixture(t)
   const make = (title: string, extra: any = {}) => app.tasks.create({ agentId: agent.id, title, instructions: 'Synthetic', schedule: { type: 'once', at: new Date().toISOString() }, ...extra })
   const complete = make('Finished synthetic')
@@ -70,7 +70,7 @@ test('B066: task_list reads live tasks by default and retains every completed ta
   assert.ok(app.conversations.get(ctx.conversationId))
 })
 
-test('C007: a locked routine with prior effects resumes once from its durable continuation after restart', async t => {
+test('a locked routine with prior effects resumes once from its durable continuation after restart', async t => {
   const { app: before, agent, rt, reopen } = fixture(t)
   const task = before.tasks.create({ agentId: agent.id, title: 'Synthetic routine', instructions: 'Synthetic work', schedule: { type: 'once', at: new Date().toISOString() } })
   let effects = 0

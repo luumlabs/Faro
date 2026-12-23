@@ -63,10 +63,10 @@ import { join, resolve } from 'node:path'
 import { language, say, setLanguage } from './i18n/index.ts'
 
 /**
- * Whether a server may drive the Mac it runs on (docs/profundidad/03 A6): her app's own server (started by the desktop,
- * or on Faro's own data folder) may; a copy on another FARO_DATA_DIR (a script, a real-model test, a development server
- * on .faro-dev) may not, so its agents never read her calendar, search her mail or click in her apps. FARO_ALLOW_REAL_MAC=1
- * opens it on purpose; FARO_DEV=1 or FARO_ALLOW_REAL_MAC=0 closes it. Under `node --test` each test stubs the Mac itself.
+ * Whether a server may drive the Mac it runs on: her app's own server (started by the desktop, or on Faro's own data
+ * folder) may; a copy on another FARO_DATA_DIR (a script, a real-model test, a development server on .faro-dev) may
+ * not, so its agents never read her calendar, search her mail or click in her apps. FARO_ALLOW_REAL_MAC=1 opens it on
+ * purpose; FARO_DEV=1 or FARO_ALLOW_REAL_MAC=0 closes it. Under `node --test` each test stubs the Mac itself.
  */
 export function realMacAllowed(dataDir: string, env: NodeJS.ProcessEnv = process.env): boolean {
   if (inMacAppSandbox(env)) return false
@@ -159,7 +159,7 @@ export class App {
   readonly reflection: Reflection
   /** Short titles for her chats, and her own names for them (agents/titles.ts). */
   readonly titles: Titles
-  /** Each agent's own skills, learned and tidied on their own (docs/hermes/04-diseno.md). */
+  /** Each agent's own skills, learned and tidied on their own. */
   readonly skills: SkillService
   /** The places for the short readers of a turn, shared by every conversation (agents/readings.ts). */
   readonly readings: Readings

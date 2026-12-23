@@ -158,7 +158,7 @@ test('«Entrar» says where it leads before anything opens, and says so when tha
   assert.equal(signInPlan('https://evil.example/login', [null, undefined, '', 7, 'no es una dirección'])?.foreign, true)
   assert.equal(signInPlan('http://127.0.0.1:8080/authorize', [])?.foreign, false)
   // What may not be opened gives no plan at all: nothing is offered.
-  for (const bad of ['http://auth.example.com/authorize', 'javascript:alert(1)', 'file:///Applications/Calculator.app', 'https://user:pass@mcp.notion.com/', '', null, undefined]) assert.equal(signInPlan(bad, notion), null)
+  for (const bad of ['http://auth.example.com/authorize', 'http://localhost.evil.example/authorize', 'javascript:alert(1)', 'file:///Applications/Calculator.app', 'https://user:pass@mcp.notion.com/', '', null, undefined]) assert.equal(signInPlan(bad, notion), null)
   // The screen opens nothing by itself: the only call that opens the page is the word she taps.
   const screen = readFileSync(new URL('../src/ajustes/Conexiones.tsx', import.meta.url), 'utf8')
   const started = screen.slice(screen.indexOf('const started = async'), screen.indexOf('const go = () =>'))
@@ -186,7 +186,7 @@ test('how an entry connects, and which can be offered at all', () => {
   assert.equal(entryHow(entry({ auth: 'api-key' })), 'key')
   assert.equal(entryHow(entry({ auth: 'oauth-manual' })), 'ownApp')
   assert.equal(entryHow(entry({ auth: 'none', transport: 'stdio' })), 'mac')
-  assert.equal(entryHow(entry({ auth: 'none', url: 'http://127.0.0.1:3845/mcp' })), 'macApp')
+  for (const url of ['http://127.0.0.1:3845/mcp', 'http://localhost:3845/mcp', 'http://[::1]:3845/mcp']) assert.equal(entryHow(entry({ auth: 'none', url })), 'macApp', url)
   assert.equal(entryHow(entry({ auth: 'none', url: 'https://mcp.exa.ai/mcp' })), 'open')
   assert.equal(entryHow(entry({ auth: 'none', url: 'https://127.0.0.1.evil.example/mcp' })), 'open')
 
@@ -299,7 +299,7 @@ test('something Faro installed: its name and what it is, as outside text', () =>
   assert.ok(long.what.startsWith('Hace cosas␣.'))
 })
 
-test('a bundled plugin she removed is offered back with its name and what it is, and restored through its own route (A203)', () => {
+test('a bundled plugin she removed is offered back with its name and what it is, and restored through its own route', () => {
   assert.equal(RECOVERABLE_PLUGINS, '/api/plugins/recoverable')
   assert.equal(restorePath('el clima'), '/api/plugins/el%20clima/restore')
   assert.deepEqual(recoverableWords({ slug: 'clima', name: 'Clima', description: 'Dice el tiempo de tu ciudad.' }), { name: 'Clima', what: 'Dice el tiempo de tu ciudad.' })

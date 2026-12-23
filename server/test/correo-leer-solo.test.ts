@@ -373,7 +373,7 @@ test('Proton: reading a mail AND marking it read is organizing (tier 1): it runs
     let uid = 100
     for (const [where, over] of Object.entries(SITUATIONS)) {
       const label = `${mode} · ${where}`
-      // A new message each time: the same change twice within minutes is checked first (H11), which is not the point here.
+      // A new message each time: the same change twice within minutes is checked first, which is not the point here.
       const args = { uid: ++uid, mark_read: true }
       const { action, verdict, inPass } = await w.judge('proton_mail_read', args, over)
       assert.equal(action.tier, 1, `${label}: marking read changes her mailbox`)

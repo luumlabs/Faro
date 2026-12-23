@@ -13,9 +13,8 @@ import { html, load } from './support/render.ts'
 import { cpuNow } from '../../server/test/support/wait.ts'
 
 /*
- * V5 · Acercar (docs/visual/critica.md §11.4, diseno-visuales.md §1.5–1.6, §4.3, §5.2–5.3): a long series zoomed, its
- * layout and its light only for what is in view, moved by its ruler through the kit's own wheel; and the light on
- * dots, cells and webs. Invented figures only.
+ * Acercar: a long series zoomed, its layout and its light only for what is in view, moved by its ruler through the
+ * kit's own wheel; and the light on dots, cells and webs. Invented figures only.
  */
 
 type C<T extends Chart['type']> = Extract<Chart, { type: T }>

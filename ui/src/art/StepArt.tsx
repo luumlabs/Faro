@@ -10,10 +10,10 @@ import { stepStrokes } from './step-art.ts'
  */
 const stamps: Partial<Record<StepKind, StampName>> = { ask: 'conversation', read: 'book', write: 'nib' }
 
-export const StepArt = memo(function StepArt({ kind, className }: { kind: StepKind; className?: string }) {
+export const StepArt = memo(function StepArt({ kind }: { kind: StepKind }) {
   const stamp = stamps[kind]
   return (
-    <span className={className ? `step-art ${className}` : 'step-art'} aria-hidden="true">
+    <span className="step-art" aria-hidden="true">
       {stamp ? <InkStamp name={stamp} /> : <svg viewBox="0 0 24 24" focusable="false">
         {stepStrokes(kind).map((s, i) => (
           <path

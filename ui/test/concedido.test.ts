@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  askedRows,
   reviewLine,
   brief,
   grantedRows,
@@ -117,6 +118,50 @@ test('a preference says what kind it is only when that changes something', () =>
   assert.equal(preferenceKind({ kind: 'no_ask' }), 'No te pregunto.')
   assert.equal(preferenceKind({ kind: 'note' }), '')
   assert.equal(preferenceKind({}), '')
+})
+
+// ── What was changed by asking ─────────────────────────────────────────────────────────────────────────
+
+const DEFAULTS = { proactivity: 'auto', reviewHours: 3, attentionMaxPerDay: 12, aloneDailyUsd: 2, quietHours: 'auto', voiceEngine: 'auto', voiceName: '', voiceModel: '', memoryModel: null }
+const PROVIDERS = [
+  { id: 'openai', label: 'OpenAI', configured: true, enabled: true },
+  { id: 'deepseek', label: 'DeepSeek', configured: true, enabled: true },
+]
+const asked = (changed: Record<string, unknown>) => askedRows({ ...DEFAULTS, ...changed, defaults: DEFAULTS }, PROVIDERS as never)
+
+test('what was changed by asking is one sentence each while it is not as it comes, with what «Quitar» leaves it at', () => {
+  assert.deepEqual(asked({}), [])
+  const said = (changed: Record<string, unknown>) => asked(changed).map((r) => (r.detail ? [r.line, r.detail] : r.line))
+  assert.deepEqual(said({ proactivity: 'off' }), ['Solo trabajo cuando me lo pides.'])
+  assert.deepEqual(said({ proactivity: 'observe' }), ['Antes de hacer algo por mi cuenta te lo propongo.'])
+  assert.deepEqual(said({ reviewHours: 0 }), ['No reviso tu correo ni tu agenda por mi cuenta.'])
+  assert.deepEqual(said({ reviewHours: 6 }), ['Reviso tu correo y tu agenda cada 6 horas.'])
+  assert.deepEqual(said({ attentionMaxPerDay: 0 }), ['No te aviso por mi cuenta: lo dejo en la Bitácora.'])
+  assert.deepEqual(said({ attentionMaxPerDay: 1 }), ['Te aviso por mi cuenta una vez al día como mucho.'])
+  assert.deepEqual(said({ attentionMaxPerDay: 4 }), ['Te aviso por mi cuenta 4 veces al día como mucho.'])
+  assert.deepEqual(said({ quietHours: '23:00-07:30' }), [`De ${at(23)} a ${at(7, 30)} no te aviso por mi cuenta.`])
+  assert.deepEqual(said({ aloneDailyUsd: 0.5 }), ['Lo que hago por mi cuenta cuesta 0,50\u00a0$ al día como mucho.'])
+  assert.deepEqual(said({ aloneDailyUsd: 0 }), ['Lo que hago por mi cuenta no tiene tope de gasto.'])
+  // A voice is one engine's, and one row for the three settings.
+  assert.deepEqual(said({ voiceEngine: 'mac' }), ['Te hablo con la voz de la Mac.'])
+  assert.deepEqual(said({ voiceEngine: 'openai', voiceName: 'coral', voiceModel: 'voz-1' }), [['Te hablo con «coral», una voz de OpenAI.', 'voz-1']])
+  assert.deepEqual(said({ memoryModel: { provider: 'deepseek', model: 'uno' } }), [['Para recordar uso otro modelo.', 'DeepSeek · uno']])
+
+  const all = asked({ proactivity: 'off', reviewHours: 1, attentionMaxPerDay: 30, quietHours: '22:00-08:00', aloneDailyUsd: 1, voiceEngine: 'openai', memoryModel: { provider: 'deepseek', model: 'uno' } })
+  assert.deepEqual(Object.assign({}, ...all.map((r) => r.back)), { proactivity: 'auto', reviewHours: 3, attentionMaxPerDay: 12, quietHours: 'auto', aloneDailyUsd: 2, voiceEngine: 'auto', memoryModel: null })
+})
+
+test('only going back to a higher cap on what it spends by itself is signed on a phone', () => {
+  const widens = (changed: Record<string, unknown>) => asked(changed).map((r) => r.widens)
+  assert.deepEqual(widens({ aloneDailyUsd: 0.5 }), [true])
+  assert.deepEqual([...widens({ aloneDailyUsd: 5 }), ...widens({ aloneDailyUsd: 0 })], [false, false])
+  assert.deepEqual(widens({ proactivity: 'off', attentionMaxPerDay: 0, reviewHours: 0 }), [false, false, false])
+})
+
+test('a base that does not say how things come, or not that one, shows none of it', () => {
+  assert.deepEqual(askedRows(undefined, []), [])
+  assert.deepEqual(askedRows({ proactivity: 'off' }, []), [])
+  assert.deepEqual(askedRows({ proactivity: 'off', defaults: { reviewHours: 3 } }, []), [])
 })
 
 // ── What it did by itself today ─────────────────────────────────────────────────────────────────────────

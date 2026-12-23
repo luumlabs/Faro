@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * A Go or libtailscale update reaches the native parts that ship (audit 2, A154): faro-tsnet is rebuilt when the Go
- * that built it is not the toolchain's, and the iPhone's TailscaleKit (built apart, not in git) says what it was built
- * from, so a build of the app is told when it is older than what is pinned.
+ * A Go or libtailscale update reaches the native parts that ship: faro-tsnet is rebuilt when the Go that built it is
+ * not the toolchain's, and the iPhone's TailscaleKit (built apart, not in git) says what it was built from, so a
+ * build of the app is told when it is older than what is pinned.
  */
 
 const script = (path: string) => new URL(`../../${path}`, import.meta.url)

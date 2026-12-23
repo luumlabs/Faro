@@ -2,14 +2,13 @@
  * What she may write about a password, put together from parts: who has it, the frame that gives or does not give its
  * value, the value (a word, a name, a phrase, a key's look, a number), an aside of up to thirty words, a device named on
  * the way, Spanish or English, punctuation and line breaks. Each sentence says whether it must be held out of the
- * conversation, and that answer comes from how the sentence is built, by the decisions of 23 Nov (D2–D6), never from
- * the code that reads it:
+ * conversation, and that answer comes from how the sentence is built, never from the code that reads it:
  *
- *   held  a label with a frame that gives it a value, whatever the value looks like (D2); a bare «la clave» only with a
- *         key's look or a number, or when a verb puts it to use or hands it over (D3); a key's look anywhere in a message
- *         that names a credential (D4).
- *   hers  a question, a complaint, a device or an app named on the way (D4), a description of the password (D2), «la
- *         clave» as the crux (D3), an order to keep something that names no value (D5), a change said with no value.
+ *   held  a label with a frame that gives it a value, whatever the value looks like; a bare «la clave» only with a
+ *         key's look or a number, or when a verb puts it to use or hands it over; a key's look anywhere in a message
+ *         that names a credential.
+ *   hers  a question, a complaint, a device or an app named on the way, a description of the password, «la
+ *         clave» as the crux, an order to keep something that names no value, a change said with no value.
  *
  * The test takes a fixed sample (one seed); the report reads a larger one against the older versions. Every person,
  * service and password here is invented.
@@ -24,9 +23,9 @@
 export interface Built { text: string; held: boolean; family: string; pin?: boolean; ambiguous?: boolean; gate?: boolean }
 
 /*
- * `gate`: a sentence of hers with no value that the last gate of the reading holds all the same (D7, 23 Nov), because a
- * word around its label could be a value: a device or a name, «por seguridad», «as a precaution», «kilométrica». Marked
- * by the part it is built from, never by what the code answers: one tap of «Enviar tal cual» sends it as written.
+ * `gate`: a sentence of hers with no value that the last gate of the reading holds all the same, because a word
+ * around its label could be a value: a device or a name, «por seguridad», «as a precaution», «kilométrica». Marked by
+ * the part it is built from, never by what the code answers: one tap of «Enviar tal cual» sends it as written.
  */
 const GATE_PARTS = new Set(['me pide {L} cada dos por tres{D}', '{L} is case sensitive', 'cambié {L} por seguridad', 'cambié {L} por teléfono',
   'cambié {L} al llegar a casa', 'cambié {L} a principios de mes', 'I changed {L} as a precaution', 'I reset {L} as soon as I got home',
@@ -142,7 +141,7 @@ const KEEP_NOTHING: Record<Lang, string[]> = {
   es: ['guárdalo en el Cofre', 'sí, y guárdala en el Cofre', 'guarda {L} en el Cofre', 'añade {L} al Cofre cuando puedas', 'guarda la cuenta de Cuadernia en el Cofre'],
   en: ['save {L} in the vault', 'yes, and keep it in the vault', 'add {L} to the vault when you can'],
 }
-/** Changes that say when, why, how or for whom, not to what (a bare word after «a» or «to» is a value: D2). */
+/** Changes that say when, why, how or for whom, not to what (a bare word after «a» or «to» is a value). */
 const CHANGE_NOTHING: Record<Lang, string[]> = {
   es: ['cambié {L} a última hora', 'recuérdame cambiar {L} a las 18:30', 'cambia {L} cuando puedas', 'cambié {L} por seguridad', 'cambié {L} por teléfono',
     'le cambié {L} a la cuenta de Cuadernia', 'cambié {L} al llegar a casa', 'cambié {L} a principios de mes'],
@@ -156,9 +155,9 @@ const ANYWHERE: Record<Lang, string[]> = {
 }
 
 /**
- * The families the second review found (23 Nov), as frames of their own: several passwords at once, the credentials like
- * a password, a PIN with its article, a value in the next sentence or in brackets (held); a judgment, a device named in
- * a question, a change said with whom or when (hers). {P} several labels, {O} another credential, {V}/{W} values.
+ * More families, as frames of their own: several passwords at once, the credentials like a password, a PIN with its
+ * article, a value in the next sentence or in brackets (held); a judgment, a device named in a question, a change
+ * said with whom or when (hers). {P} several labels, {O} another credential, {V}/{W} values.
  */
 const SEVERAL: Record<Lang, string[]> = { es: ['mis contraseñas', 'las contraseñas del trabajo', 'los PINs', 'las claves de las taquillas'], en: ['my passwords', 'the wifi passwords', 'our PINs'] }
 const LIKE: Record<Lang, string[]> = {
@@ -208,7 +207,7 @@ export function buildSentences(seed: number, count: number): Built[] {
     const lang: Lang = r() < 0.55 ? 'es' : 'en'
     const roll = r()
     if (r() < 0.12) {
-      // The second review's families: a value in its frame, or her words about one.
+      // The other families: a value in its frame, or her words about one.
       const plainWords = VALUES.plain.slice(0, 13).filter((v) => v !== 'hola')
       const value = pick([...plainWords, ...VALUES.key]), other = pick(plainWords)
       const fields = { V: value, W: other, N: pick(['7391', '0482', '915273']), P: pick(SEVERAL[lang]), O: pick(LIKE[lang]), J: pick(JUDGED[lang]), D: pick(NAMED), U: pick(USERS) }
@@ -234,7 +233,7 @@ export function buildSentences(seed: number, count: number): Built[] {
       if (frame.text.includes('{A}:')) aside = aside.replace(/,$/u, '')
       const value = pick(VALUES[kind])
       const text = finish(lang, fill(frame.text, label, { A: aside, V: value }))
-      // D3: a bare «la clave» is the crux before a plain word or phrase, unless a verb puts it to use or hands it over, or
+      // A bare «la clave» is the crux before a plain word or phrase, unless a verb puts it to use or hands it over, or
       // an aside says whose it is or who gave it («la clave, que me dio Leo ayer, es…»).
       const crux = label.bare && !frame.verb && (kind === 'plain' || kind === 'phrase') && (aside === '' || aside === ', por cierto' || aside === ', por cierto,')
       // So is a phrase that opens with a verb and its object after «to» («I changed my password to let me in»): it reads as

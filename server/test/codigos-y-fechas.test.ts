@@ -467,7 +467,7 @@ test('realistic >400-char verification emails and HH:MM -0500 timezone offsets d
   t.mock.timers.tick(HER_CODE_KEPT_MS)
 })
 
-test('Round 4 findings 1-2: single-email metadata/link footers and indirect OTP phrasings suppress footer years, phones, amounts, and shortcodes', (t) => {
+test('single-email metadata/link footers and indirect OTP phrasings suppress footer years, phones, amounts, and shortcodes', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: DAY })
   const texts = [
     'Tu código de verificación es:\n\n482913\n\nUbicación: Madrid, España\nDispositivo: MacBook Pro\n\nSi no solicitaste este código, llama al 01 1234567 · Equipo ACME 2026',
@@ -498,7 +498,7 @@ test('Round 4 findings 1-2: single-email metadata/link footers and indirect OTP 
   t.mock.timers.tick(HER_CODE_KEPT_MS)
 })
 
-test('Round 4 finding 3: English word "set" never blanks real 4-digit PINs in WHEN[3] or WHEN[5]', (t) => {
+test('the English word "set" never blanks real 4-digit PINs in WHEN[3] or WHEN[5]', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: DAY })
   for (const text of [
     'Step 2 set 2048 as your verification PIN',
@@ -514,7 +514,7 @@ test('Round 4 finding 3: English word "set" never blanks real 4-digit PINs in WH
   }
 })
 
-test('Round 4 finding 4: prevLine OTPs, order/ref/invoice IDs, and parenthesized es (1987) work accurately in codesIn, codeLeaves, and codeFor', (t) => {
+test('prevLine OTPs, order/ref/invoice IDs, and parenthesized es (1987) work accurately in codesIn, codeLeaves, and codeFor', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: DAY })
   const noPromote: [string, string[], string][] = [
     ['Your verification code is X7K9Q2\n2026', ['X7K9Q2'], 'X7K9Q2'],
@@ -544,7 +544,7 @@ test('Round 4 finding 4: prevLine OTPs, order/ref/invoice IDs, and parenthesized
   t.mock.timers.tick(HER_CODE_KEPT_MS)
 })
 
-test('Round 4 findings 5-6: inbox boundaries (Hoy HH:MM, Banco de España, BANCO (SMS)) and BESIDE_ID/TIME AM-PM/phone/quoted opt-out edges', (t) => {
+test('inbox boundaries (Hoy HH:MM, Banco de España, BANCO (SMS)) and BESIDE_ID/TIME AM-PM/phone/quoted opt-out edges', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: DAY })
   for (const [text, expected] of [
     ['ACME\nTu código de verificación es 482913\nHoy 10:41\nCódigo de verificación para tu pedido 731846', ['482913', '731846']],
@@ -579,7 +579,7 @@ test('Round 4 findings 5-6: inbox boundaries (Hoy HH:MM, Banco de España, BANCO
   }
 })
 
-test('Round 5 findings F1-F11: flattened EUR+OTP, phone/cuenta labels, prevLine BESIDE, ORD-IDs, ZIP all-caps, set., wrappers, and masks', (t) => {
+test('flattened EUR+OTP, phone/cuenta labels, prevLine BESIDE, ORD-IDs, ZIP all-caps, set., wrappers, and masks', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: DAY })
   for (const [text, expected, forCode, sender] of [
     ['BANCO: Tu código de verificación para pagar 1500 EUR 482913', ['482913'], '482913', { sms: 'BANCO' }],

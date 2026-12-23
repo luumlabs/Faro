@@ -3,6 +3,7 @@ import type { PictureSide } from '../../../shared/picture-sides.ts'
 import { plainRequest, proofMessage, proofPlan, proofRequest } from '../../../shared/proof.ts'
 import { lang, t } from '../i18n/index.ts'
 import { LiveWatches } from './live-watch'
+import { isHere } from './loopback.ts'
 import { MediaCache } from './media-cache'
 import { tailnetErrorKey } from './tailnet-error.ts'
 import { GET_MS, EXPORT_MS, TUNNEL_CHECK_MS, readBlobIdle, readLimit } from './read-limit'
@@ -535,7 +536,13 @@ export class FaroClient {
     }, NATIVE_PATH_TRUST_MS)
   }
 
+  /** The base is this same machine: with the Wi-Fi off it is still there, and so are the models it runs itself. */
+  private here() {
+    return !this.conn.endpoint && isHere(this.conn.baseUrl)
+  }
+
   private offlinePath() {
+    if (this.here()) return false
     return this.nativePathOnline === undefined
       ? typeof navigator !== 'undefined' && navigator.onLine === false
       : !this.nativePathOnline
@@ -557,7 +564,7 @@ export class FaroClient {
 
   /** The device lost its network: drop any half-open socket now so the connecting screen shows at once. */
   noteOffline() {
-    if (this.closed) return
+    if (this.closed || this.here()) return
     this.clearProbe(false)
     clearTimeout(this.reconnectTimer)
     clearTimeout(this.watchdog)
@@ -620,7 +627,9 @@ export class FaroClient {
     clearTimeout(this.reconnectTimer)
     if (this.offlinePath()) return
     const step = this.retry++
-    const wait = immediate && step === 0 ? 0 : Math.min(15_000, 300 * 2 ** step)
+    // The Mac's server runs beside its window: one that stopped is back in seconds, and asking costs nothing.
+    const most = platform === 'desktop' ? 1000 : 15_000
+    const wait = immediate && step === 0 ? 0 : Math.min(most, 300 * 2 ** step)
     this.reconnectTimer = setTimeout(() => !this.closed && this.connect(), wait)
   }
 

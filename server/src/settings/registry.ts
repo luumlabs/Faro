@@ -19,12 +19,11 @@ import { ALONE_DAILY_USD } from '../services/budget.ts'
 import { aloneCapRaised } from '../../../shared/widening.ts'
 import { CODES_SETTING } from '../services/codes.ts'
 import { onlyAtTheBase } from '../api/proof.ts'
-import { CONTEXT_BUDGET_TOKENS } from '../providers/types.ts'
 
 /*
- * One registry for the settings a person or the agent may read or change (docs/roadmap.md, Fase 4): what each one
- * is, where it is kept, which values it takes, and WHO may change it. Ajustes (PATCH /api/settings) and the agent's
- * faro_configure both go through applySetting, so a setting has one rule and one history whoever changes it.
+ * One registry for the settings a person or the agent may read or change: what each one is, where it is kept, which
+ * values it takes, and WHO may change it. Ajustes (PATCH /api/settings) and the agent's faro_configure both go
+ * through applySetting, so a setting has one rule and one history whoever changes it.
  *
  * Who may change a setting:
  *   'chat'    — the agent may, when she asks for it in conversation.
@@ -176,10 +175,7 @@ function thinkable(app: App): string[] {
   return app.providers.list().filter((p) => p.enabled && p.configured).map((p) => p.id)
 }
 
-/**
- * In the order PATCH applied them: a later key can undo an earlier one (choosing a level drops the exact number of
- * alerts sent in the same request).
- */
+/** In the order PATCH applies them: a later key can undo an earlier one (an engine starts with its own voice). */
 export const SETTINGS: readonly SettingEntry[] = [
   entry<string>({
     name: 'proactivity',
@@ -217,7 +213,7 @@ export const SETTINGS: readonly SettingEntry[] = [
     keys: ['attention.maxAlertsPerDay'],
     type: 'number',
     default: ALERT_LEVELS.normal,
-    description: 'Avisos por iniciativa propia al día (número exacto; gana a notificationsLevel).',
+    description: `Avisos por iniciativa propia al día. De serie, ${ALERT_LEVELS.normal}; con 0, ninguno.`,
     who: 'chat',
     read: (app) => app.notifications.budget(),
     normalize: atLeast(0, true),
@@ -235,23 +231,6 @@ export const SETTINGS: readonly SettingEntry[] = [
     read: (app) => app.db.setting('proactivity.dailyUsd', ALONE_DAILY_USD),
     normalize: atLeast(0),
     write: (app, v) => app.db.setSetting('proactivity.dailyUsd', v),
-  }),
-  entry<string>({
-    name: 'notificationsLevel',
-    keys: ['notifications.level'],
-    type: 'enum',
-    options: Object.keys(ALERT_LEVELS),
-    default: 'normal',
-    description: 'Avisos por iniciativa propia al día: pocos (2), normal (4) o muchos (8).',
-    who: 'chat',
-    affects: ['attentionMaxPerDay'],
-    read: (app) => app.notifications.level(),
-    normalize: (v) => (Object.hasOwn(ALERT_LEVELS, v as PropertyKey) ? (v as string) : INVALID),
-    write: (app, v) => {
-      app.db.setSetting('notifications.level', v)
-      // Choosing "Pocos / Normal / Muchos" replaces any exact number set before.
-      app.db.run("DELETE FROM settings WHERE key = 'attention.maxAlertsPerDay'")
-    },
   }),
   entry<string>({
     name: 'quietHours',
@@ -321,29 +300,6 @@ export const SETTINGS: readonly SettingEntry[] = [
       app.db.setSetting(LOCAL_EMBEDDINGS_SETTING, v)
       localEmbeddings(app).follow(v)
     },
-  }),
-  entry<number>({
-    name: 'reflectDelayMs',
-    keys: ['memory.reflectDelayMs'],
-    type: 'number',
-    default: 120_000,
-    description: 'Espera tras una conversación antes de reflexionar sobre ella, en ms (mínimo 10000).',
-    who: 'confirm',
-    read: (app) => app.db.setting('memory.reflectDelayMs', 120_000),
-    normalize: atLeast(10_000),
-    write: (app, v) => app.db.setSetting('memory.reflectDelayMs', v),
-  }),
-  entry<number>({
-    name: 'contextBudgetTokens',
-    keys: ['context.budgetTokens'],
-    type: 'number',
-    default: CONTEXT_BUDGET_TOKENS,
-    description: 'Tokens antes de resumir (mínimo 8000), limitados por la ventana del modelo.',
-    // More context is more of her conversation sent, and more cost, on every call.
-    who: 'confirm',
-    read: (app) => app.db.setting('context.budgetTokens', CONTEXT_BUDGET_TOKENS),
-    normalize: atLeast(8000),
-    write: (app, v) => app.db.setSetting('context.budgetTokens', v),
   }),
   entry<string>({
     name: 'userName',
@@ -501,28 +457,6 @@ export const SETTINGS: readonly SettingEntry[] = [
     read: (app) => app.runtime.isPaused(),
     normalize: readOnly,
     write: never,
-  }),
-  entry<boolean>({
-    name: 'showReasoning',
-    keys: ['ui.showReasoning'],
-    type: 'boolean',
-    default: false,
-    description: 'Mostrar en el chat el razonamiento del modelo.',
-    who: 'chat',
-    read: (app) => app.db.setting('ui.showReasoning', false),
-    normalize: bool,
-    write: (app, v) => app.db.setSetting('ui.showReasoning', v),
-  }),
-  entry<boolean>({
-    name: 'showToolData',
-    keys: ['ui.showToolData'],
-    type: 'boolean',
-    default: false,
-    description: 'Mostrar en el chat los datos en bruto de cada herramienta.',
-    who: 'chat',
-    read: (app) => app.db.setting('ui.showToolData', false),
-    normalize: bool,
-    write: (app, v) => app.db.setSetting('ui.showToolData', v),
   }),
   entry<boolean>({
     name: 'privateSearchOnly',
@@ -704,6 +638,9 @@ export function readSettings(app: App): Record<string, unknown> {
   const entries = inMacAppSandbox() ? SETTINGS.filter(e => !e.macApp) : SETTINGS
   return Object.fromEntries(entries.map((e) => [e.name, e.read(app)]))
 }
+
+/** What each one is until somebody chooses: Ajustes tells what was changed by asking for it where it differs. */
+export const settingDefaults = (): Record<string, unknown> => Object.fromEntries(SETTINGS.map((e) => [e.name, e.default]))
 
 export interface SettingView {
   name: string

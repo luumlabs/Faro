@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { dictationAbout, dictationLabel, dictationLine as lineOf, dictationPatch, dictationProgress, type DictationModel, type LocalDictation } from '../src/ajustes/dictado.ts'
+import { choosesLanguage, dictationAbout, dictationLabel, dictationLine as lineOf, dictationPatch, dictationProgress, type DictationModel, type LocalDictation } from '../src/ajustes/dictado.ts'
 
 /*
  * «Dictado en esta Mac» in Ajustes › Cómo trabajo (in Spanish), before it is drawn and as it is written:
@@ -62,8 +62,8 @@ test('the percentage: in her language, never the hundred before it is whole, nev
 })
 
 test('on the Mac it is «esta Mac»; on the iPhone or iPad, «tu Mac»; an explicit opt-out survives automatic selection', () => {
-  assert.equal(dictationLabel(true, 'parakeet'), 'Dictado en esta Mac · Parakeet')
-  assert.equal(dictationLabel(false, 'parakeet'), 'Dictado en tu Mac · Parakeet')
+  assert.equal(dictationLabel(true, 'parakeet'), 'Dictado en esta Mac')
+  assert.equal(dictationLabel(false, 'parakeet'), 'Dictado en tu Mac')
   assert.deepEqual(dictationPatch(true, 'parakeet'), { dictationEngine: 'parakeet' })
   assert.deepEqual(dictationPatch(false, 'parakeet'), { dictationEngine: 'mac' })
   assert.deepEqual(dictationPatch(false, 'parakeet', 'server'), { dictationEngine: 'auto' })
@@ -73,14 +73,14 @@ test('on the Mac it is «esta Mac»; on the iPhone or iPad, «tu Mac»; an expli
 })
 
 test('on a Faro Server base it is «tu base», her words are transcribed there, and no line waits while it is being read', () => {
-  assert.equal(dictationLabel(true, 'parakeet', 'server'), 'Dictado en tu base · Parakeet')
-  assert.equal(dictationLabel(false, 'parakeet', 'server'), 'Dictado en tu base · Parakeet')
+  assert.equal(dictationLabel(true, 'parakeet', 'server'), 'Dictado en tu base')
+  assert.equal(dictationLabel(false, 'parakeet', 'server'), 'Dictado en tu base')
   assert.equal(dictationLabel(false, 'sensevoice', 'server'), 'Dictado en tu base · SenseVoice')
   assert.equal(dictationAbout('parakeet', 'server'), 'Parakeet (670 MB) muestra el texto mientras dictas. Tu base procesa el audio sin enviarlo a un servicio externo. Reconoce español, inglés y otros idiomas automáticamente.')
   assert.equal(dictationAbout('sensevoice', 'server'), dictationAbout('sensevoice'))
   // The Mac app's words, as they were.
-  assert.equal(dictationLabel(true, 'parakeet', 'app'), 'Dictado en esta Mac · Parakeet')
-  assert.equal(dictationLabel(false, 'parakeet', 'app'), 'Dictado en tu Mac · Parakeet')
+  assert.equal(dictationLabel(true, 'parakeet', 'app'), 'Dictado en esta Mac')
+  assert.equal(dictationLabel(false, 'parakeet', 'app'), 'Dictado en tu Mac')
   assert.equal(dictationAbout('parakeet', 'app'), dictationAbout('parakeet'))
   assert.equal(dictationAbout('parakeet'), 'Parakeet (670 MB) transcribe en tiempo real en el chat de la Mac y en Faro en pantalla. El audio del dictado no sale de la Mac. Reconoce español, inglés y otros idiomas automáticamente.')
   // Most bases cannot run it (Debian, Docker): nothing is kept for it while the answer comes, on the Mac app a line is.
@@ -112,6 +112,20 @@ test('the older model is not offered: its line is there only while it is install
   assert.equal(dictationLine(status({ installing: { received: 1, total: 2 } }), {}, 'sensevoice')?.state, 'installing')
 })
 
+test('the language is chosen only where the model does not hear it by itself', () => {
+  const hears = (parakeet: LocalDictation | null | undefined, sensevoice: LocalDictation | null, dictationEngine: string) =>
+    choosesLanguage(dictationLine(parakeet, { dictationEngine }), dictationLine(sensevoice, { dictationEngine }, 'sensevoice'))
+  const [here, gone] = [status({ installed: true }), status()]
+  assert.equal(hears(here, gone, 'auto'), false, 'Parakeet, by itself')
+  assert.equal(hears(here, gone, 'parakeet'), false)
+  assert.equal(hears(gone, here, 'sensevoice'), false)
+  assert.equal(hears(here, gone, 'mac'), true, 'the Mac\'s own dictation listens in one language')
+  assert.equal(hears(here, gone, 'groq'), true)
+  assert.equal(hears(gone, gone, 'auto'), true)
+  assert.equal(hears(null, null, 'auto'), true)
+  assert.equal(hears(undefined, null, 'auto'), false, 'not known yet: no line that would leave')
+})
+
 test('one sentence says what it is: the model, its size, that her words stay on her Mac, what it understands, and that Spanish is not among it', () => {
   const es = read('i18n/es/ajustes.ts')
   const en = read('i18n/en/ajustes.ts')
@@ -137,7 +151,7 @@ test('one sentence says what it is: the model, its size, that her words stay on 
 test('it sits under «Contestar en voz alta», and is read with the first page so no line moves when «Cómo trabajo» opens', () => {
   const ajustes = read('views/Ajustes.tsx')
   // Right after the voice switch, before how much Faro may interrupt.
-  assert.match(ajustes, /<Section label=\{t\('ajustes\.voz'\)\}>[\s\S]*?saveSetting\(\{ voiceAutoSpeak: on \}\)\)\} \/>\n        <\/Line>\n        <Dictado dictation=\{dictation\} model="parakeet" \/>\n        <Dictado dictation=\{older\} model="sensevoice" \/>\n        <Line label=\{t\('ajustes\.idiomaDictado'\)\}[\s\S]*?<\/Line>\n      <\/Section>/)
+  assert.match(ajustes, /<Section label=\{t\('ajustes\.voz'\)\}>[\s\S]*?saveSetting\(\{ voiceAutoSpeak: on \}\)\} \/>\n        <\/Line>\n        <Dictado dictation=\{dictation\} model="parakeet" \/>\n        <Dictado dictation=\{older\} model="sensevoice" \/>\n        \{choosesLanguage\([\s\S]*?<Line label=\{t\('ajustes\.idiomaDictado'\)\}[\s\S]*?<\/Line>\n        \)\}\n      <\/Section>/)
   // Read once, by the sheet itself, and handed to the page: the page asks for nothing when it opens.
   const sheet = ajustes.slice(ajustes.indexOf('export function Ajustes('))
   assert.match(sheet, /const dictation = useLocalDictation\('parakeet'\)\n  const older = useLocalDictation\('sensevoice'\)/)
@@ -153,16 +167,16 @@ test('the line as written: the pieces Ajustes already has, the four routes, and 
   assert.match(dictado, /e\?\.type === 'voice\.local' && e\.status && \(e\.model \?\? 'sensevoice'\) === model\) set\(e\.status\)/)
   assert.doesNotMatch(dictado, /setInterval|useLoad/)
   // Each word does its one thing.
-  assert.match(dictado, /line\.state === 'absent' \? \(\s*<Word disabled=\{busy\} onClick=\{\(\) => ask\(\(\) => api\(\)\.post<LocalDictation>\('\/api\/voice\/local\/install', \{ model \}\)\)\}>\s*\{t\('concedido\.instalar'\)\}/)
-  assert.match(dictado, /<span className="aj-state">\{line\.progress\}<\/span>\s*<Word disabled=\{busy\} onClick=\{\(\) => ask\(\(\) => api\(\)\.post<LocalDictation>\('\/api\/voice\/local\/cancel', \{ model \}\)\)\}>\s*\{t\('ajustes\.cancelar'\)\}/)
-  assert.match(dictado, /<Switch label=\{label\} on=\{line\.on\} disabled=\{busy\} onChange=\{\(on\) => void run\(\(\) => saveSetting\(dictationPatch\(on, model, host\)\)\)\} \/>\s*<Remove busy=\{busy\} onRemove=\{\(\) => ask\(\(\) => api\(\)\.del<LocalDictation>\(`\/api\/voice\/local\?model=\$\{model\}`\)\)\} \/>/)
+  assert.match(dictado, /line\.state === 'absent' \? \(\s*<Word onClick=\{\(\) => ask\(api\(\)\.post<LocalDictation>\('\/api\/voice\/local\/install', \{ model \}\)\)\}>\s*\{t\('concedido\.instalar'\)\}/)
+  assert.match(dictado, /<span className="aj-state">\{line\.progress\}<\/span>\s*<Word onClick=\{\(\) => ask\(api\(\)\.post<LocalDictation>\('\/api\/voice\/local\/cancel', \{ model \}\)\)\}>\{t\('ajustes\.cancelar'\)\}/)
+  assert.match(dictado, /<Switch label=\{label\} on=\{line\.on\} onChange=\{\(on\) => saveSetting\(dictationPatch\(on, model, host\)\)\} \/>\s*<Remove onRemove=\{\(\) => ask\(api\(\)\.del<LocalDictation>\(`\/api\/voice\/local\?model=\$\{model\}`\)\)\} \/>/)
   // Nothing is drawn where there is nothing to show; «esta Mac» only on the Mac.
   assert.match(dictado, /if \(!line\) return null/)
   assert.match(dictado, /dictationLabel\(platform === 'desktop', model, host\)/)
   // …and on a Faro Server base, its own words (the store's host).
   assert.match(dictado, /const host = useStore\(\(s\) => s\.host\)\n  const line = dictationLine\(dictation\.status, settings, model, host\)/)
   // The sentence is not at the side of the control (where its wrapping would change with it): it goes under the line.
-  assert.match(dictado, /<\/Line>\n      <details className="aj-explain">[\s\S]*?<summary>.*masParakeet.*masSenseVoice.*<\/summary>\s*<Faint>\{dictationAbout\(model, host\)\}<\/Faint>\s*<\/details>\s*<Fail>\{failed \|\| dictation\.status\?\.error\}<\/Fail>/)
+  assert.match(dictado, /<\/Line>\n      <details className="aj-explain">[\s\S]*?<summary>[^<]*masParakeet[^<]*masSenseVoice[^<]*<Icon name="chevron" [^<]*<\/summary>\s*<Faint>\{dictationAbout\(model, host\)\}<\/Faint>\s*<\/details>\s*<Fail>\{dictation\.status\?\.error\}<\/Fail>/)
   assert.doesNotMatch(dictado, /detail=/)
   // No piece of its own: only the ones Ajustes already has.
   assert.match(dictado, /import \{ Fail, Faint, Line, Remove, Switch, Word \} from '\.\/parts\.tsx'/)

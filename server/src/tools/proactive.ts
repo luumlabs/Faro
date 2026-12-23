@@ -15,10 +15,10 @@ import { rememberForOrder } from './request-scope.ts'
 import { language, say, sayIn, type Lang } from '../i18n/index.ts'
 
 /*
- * The agent's side of proactivity v2 (docs/proactividad-v2.md): asking with options (ask_person), closing a question
- * she answered by typing (ask_resolve) and planning its own next look (plan_check, or taking one back). None needs an
- * approval: asking only shows buttons, and a check only makes the agent look again later; whatever they lead to goes
- * through the gate as always.
+ * The agent's side of proactivity: asking with options (ask_person), closing a question she answered by typing
+ * (ask_resolve) and planning its own next look (plan_check, or taking one back). None needs an approval: asking only
+ * shows buttons, and a check only makes the agent look again later; whatever they lead to goes through the gate as
+ * always.
  */
 
 const clip = (text: unknown, max = 90) => {

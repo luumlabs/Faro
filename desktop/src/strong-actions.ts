@@ -13,7 +13,7 @@ export interface StrongDeps {
   confirm(reason: string): Promise<void>
   /** The server call: `strong` is the strong token. */
   call(method: string, path: string, body?: unknown, strong?: boolean): Promise<any>
-  /** Plain words for what a rule lets agents do. */
+  /** Plain words for what a rule lets Faro do. */
   describeRule(rule: any, fallbackCurrency?: string): string
   /** The locale for the dates in the prompt. */
   locale(): string
@@ -34,17 +34,15 @@ export function strongActions(d: StrongDeps) {
       // from the page, and the prompt states them.
       const a = approval.action ?? {}
       const limits = rule?.conditions ?? {}
-      // What she signs is what is created: a budget only as the server keeps one (a day, a week or a month, above zero),
-      // and a rule for every agent said as such.
+      // What she signs is what is created: a budget only as the server keeps one (a day, a week or a month, above zero).
       const b = limits.budget
       const budget = b && ['day', 'week', 'month'].includes(b.period) && Number.isInteger(b.amountCents) && b.amountCents > 0 ? { amountCents: b.amountCents, period: b.period } : undefined
-      const everyAgent = rule?.agentWide === false
-      const always = decision === 'always' ? d.describeRule({ category: a.category, conditions: { domain: a.domain, app: a.app, currency: a.currency, maxAmountCents: limits.maxAmountCents ?? a.amountCents, budget } }, a.currency) + (everyAgent ? t('strongActions.paraTodosTusAgentes') : '') : ''
+      const always = decision === 'always' ? d.describeRule({ category: a.category, conditions: { domain: a.domain, app: a.app, currency: a.currency, maxAmountCents: limits.maxAmountCents ?? a.amountCents, budget } }, a.currency) : ''
       // "Hoy": the rule ends when the person's day does; the server validates the date, the prompt states it.
       const until = decision === 'always' && typeof rule?.expiresAt === 'string' ? rule.expiresAt : undefined
       const span = until ? t('strongActions.hasta', { v: new Date(until).toLocaleString(d.locale(), { dateStyle: 'short', timeStyle: 'short' }) }) : t('strongActions.siempre')
       await d.confirm(decision === 'always' ? t('strongActions.aprobarYPermitir', { title: approval.title, span, always }) : t('strongActions.aprobar', { title: approval.title }))
-      const safeRule = decision === 'always' ? { conditions: { maxAmountCents: limits.maxAmountCents, budget }, ...(everyAgent ? { agentWide: false } : {}), expiresAt: until } : undefined
+      const safeRule = decision === 'always' ? { conditions: { maxAmountCents: limits.maxAmountCents, budget }, expiresAt: until } : undefined
       return d.call('POST', `/api/approvals/${approvalId}/decide`, { decision, rule: safeRule }, true)
     },
 
@@ -55,7 +53,7 @@ export function strongActions(d: StrongDeps) {
       return d.call('POST', '/api/autonomy', { mode }, mode === 'auto')
     },
 
-    // Removing «Preguntar» or «Nunca» rules lets agents do more: one Touch ID for the rules named, then they go.
+    // Removing «Preguntar» or «Nunca» rules lets Faro do more: one Touch ID for the rules named, then they go.
     async deleteRules(ids: unknown) {
       if (!Array.isArray(ids) || !ids.length || !ids.every((x) => typeof x === 'string')) throw new Error(t('strongActions.reglasInvalidas'))
       const chosen = ((await d.call('GET', '/api/rules')) as any[]).filter((r) => ids.includes(r.id))

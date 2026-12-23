@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 /*
  * The shapes the interactive charts, the slides and the articles add to a visual, laid down before anyone reads or
- * draws them: every new field is optional (a visual kept today still reads the same); a flow became a chart with V4.
+ * draws them: every new field is optional (a visual kept without them still reads the same).
  */
 
 process.env.FARO_SECRETS = 'file'

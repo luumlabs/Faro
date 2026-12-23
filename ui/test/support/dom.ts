@@ -1,11 +1,11 @@
 /*
- * A small document for running a real component in node with react-dom's client (critica.md §10: the kit's test
- * harness), for what a static render cannot show: effects, state that changes, focus, and events going through
- * React's own listeners. It does only what React and the kit ask of a page: elements and text, attributes and
- * style, listeners in the three phases (capture, target, bubble) with `passive`, `preventDefault` and
- * `stopPropagation`, focus as a browser keeps it (taking a focused element out of the page leaves focus on <body>,
- * without an event), and what a layer over the page asks (`children`, `document.querySelectorAll`). Nothing is laid
- * out: a box measures what the test says it does. No dependency is added.
+ * A small document for running a real component in node with react-dom's client, for what a static render cannot
+ * show: effects, state that changes, focus, and events going through React's own listeners. It does only what React
+ * and the kit ask of a page: elements and text, attributes and style, listeners in the three phases (capture, target,
+ * bubble) with `passive`, `preventDefault` and `stopPropagation`, focus as a browser keeps it (taking a focused
+ * element out of the page leaves focus on <body>, without an event), and what a layer over the page asks (`children`,
+ * `document.querySelectorAll`). Nothing is laid out: a box measures what the test says it does. No dependency is
+ * added.
  *
  * Install it before react-dom/client is first imported (react-dom decides at import whether there is a page), and
  * after the component's own modules (so the interface's language stays the one of node, Spanish).

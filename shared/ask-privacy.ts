@@ -53,7 +53,7 @@ export function credentialSolicitation(input: AskPrivacyContext): 'manual_unlock
 }
 
 /*
- * The value itself asked for in words the clauses above do not take (D7: «which or what password, PIN or code to use or
+ * The value itself asked for in words the clauses above do not take («which or what password, PIN or code to use or
  * she uses, in any wording»), read with its accents: «qué» asks, «que» only links («avisa de que la contraseña…»). A
  * clause that names a credential asks for its value when:
  * - «which» or «what», with up to five words before the credential, has a verb of hers that uses, sets, wants, has,
@@ -134,12 +134,12 @@ const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const MONEY = /[$€£]\s?\d[\d.,']*|\d[\d.,']*\s?(?:[$€£]|usd|eur|euros?|d[oó]lares|pesos?)(?![\p{L}])/giu
 
 /**
- * A reply that may be a secret, on a card about one (D7): it goes to the private field unless it is plainly value-less
- * by the same reading as the chat's final gate (vault-chat.ts replyGivesValue): every word a word of a sentence, a
+ * A reply that may be a secret, on a card about one: it goes to the private field unless it is plainly value-less by
+ * the same reading as the chat's final gate (vault-chat.ts replyGivesValue): every word a word of a sentence, a
  * courtesy, a time, a verb that acts on a credential, a word that describes one, what says whose or which one it is,
- * or a word the card itself shows, which she may write back. So «sí, cámbiala mañana», «la del banco», «make it longer»
- * answer the card; «girasol», «sí, la nueva es girasol», «4821», «Laura» go to the private field, where one tap sends
- * them as written. Never what the card itself shows, an amount, a time, a page or an address alone.
+ * or a word the card itself shows, which she may write back. So «sí, cámbiala mañana», «la del banco», «make it
+ * longer» answer the card; «girasol», «sí, la nueva es girasol», «4821», «Laura» go to the private field, where one
+ * tap sends them as written. Never what the card itself shows, an amount, a time, a page or an address alone.
  */
 export function secretShapedReply(text: string, card: AskPrivacyContext = {}): boolean {
   const s = String(text ?? '').trim()

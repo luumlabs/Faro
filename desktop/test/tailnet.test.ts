@@ -38,6 +38,26 @@ test('what the node says of itself while it runs is its status, the day its plac
   }
 })
 
+test('a sign-out nobody answers ends by itself, and says so in the language of the app', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'faro-tailnet-'))
+  const sidecar = join(dir, 'faro-tsnet')
+  writeFileSync(sidecar, `#!/bin/sh\necho '{"type":"starting"}'\ncat > /dev/null\n`, { mode: 0o700 })
+  const node = new Tailnet(1, 'k'.repeat(43), { binary: () => sidecar, data: () => dir, hostname: () => 'faro-mac', allowed: () => true, message: (key) => en[key] })
+  try {
+    const status = new Promise((resolve) => node.onChange(resolve))
+    node.start()
+    await status
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const out = node.logout()
+    t.mock.timers.tick(20_000)
+    t.mock.timers.reset()
+    await assert.rejects(out, /^Error: Tailscale didn’t answer$/)
+  } finally {
+    await node.stop()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('she is told in her language that the next start will ask for the sign-in again', () => {
   assert.match(es.noPudeGuardarLaSesionDe, /^No pude guardar la sesión de la red privada/)
   assert.match(en.noPudeGuardarLaSesionDe, /sign in again/)

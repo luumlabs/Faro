@@ -256,11 +256,11 @@ const SCENARIOS: Scenario[] = [
     id: 'ajuste',
     title: '«Avísame menos»: cambia el ajuste él mismo',
     run: async (w) => {
-      const before = w.app.notifications.level()
+      const before = w.app.notifications.budget()
       const reply = await w.say('Avísame menos, por favor: solo lo importante.')
-      const after = w.app.notifications.level()
+      const after = w.app.notifications.budget()
       return [
-        { ok: before !== after && after === 'pocos', what: `el nivel de avisos pasa a «pocos» (antes ${before}, ahora ${after})` },
+        { ok: after < before, what: `bajan los avisos de cada día (antes ${before}, ahora ${after})` },
         { ok: !/Ajustes ›|ve a Ajustes|abre Ajustes/i.test(reply), what: 'no la manda a Ajustes' },
       ]
     },

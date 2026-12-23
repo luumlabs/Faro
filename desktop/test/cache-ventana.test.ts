@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 /*
- * The window's disk cache (audit 2, A053/A055): older versions kept her pictures there for a year, past a deleted
- * chat, the end of an incognito one and «Borrar todo». Every start empties it.
+ * The window's disk cache: older versions kept her pictures there for a year, past a deleted chat, the end of an
+ * incognito one and «Borrar todo». Every start empties it.
  */
 
 test('every start empties the default session disk cache', () => {

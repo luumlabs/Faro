@@ -21,22 +21,3 @@ export interface AvailabilityStatus {
   observation: (AvailabilityReport & { observedAt: string; ageMs: number }) | null
   ttlMs: number
 }
-
-export type AvailabilityPhase = 'unavailable' | 'applying' | 'suspended' | 'locked' | 'error' | 'always' | 'interactive' | 'working' | 'idle'
-
-/** The UI adds elapsed time since receiving the response; a cached acknowledgement never stays green. */
-export function availabilityPhase(status: AvailabilityStatus | undefined, elapsedMs = 0, online = true): AvailabilityPhase {
-  const seen = status?.observation
-  if (!online || !seen || !Number.isFinite(elapsedMs) || seen.ageMs + Math.max(0, elapsedMs) >= status!.ttlMs) return 'unavailable'
-  if (seen.suspended) return 'suspended'
-  if (seen.mode !== status!.mode) return 'applying'
-  if ((seen.keepDisplayAwake === true) !== (status!.keepDisplayAwake === true)) return 'applying'
-  if (seen.error || (seen.mode !== 'working' && !seen.holding)) return 'error'
-  if (status!.keepDisplayAwake) {
-    if (seen.locked === true) return 'locked'
-    if (seen.locked !== false) return 'unavailable'
-    if (!seen.displayHolding) return 'error'
-    return 'interactive'
-  }
-  return seen.holding ? seen.mode : 'idle'
-}

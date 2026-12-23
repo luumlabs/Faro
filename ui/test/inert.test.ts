@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { InertLedger } from '../src/components/inert.ts'
 
 /*
- * One `inert` for the whole app (C10): layers open and close in any order and never leave something inert, nor
- * take away an `inert` that was there before them. The ledger is pure; the page applies what it returns.
+ * One `inert` for the whole app: layers open and close in any order and never leave something inert, nor take away an
+ * `inert` that was there before them. The ledger is pure; the page applies what it returns.
  */
 
 /** A tiny page: elements are names, `inert` is a set, and each layer applies what the ledger says. */

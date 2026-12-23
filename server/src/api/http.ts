@@ -18,6 +18,7 @@ import { isOneTimeCodeText, isVaultSecretText } from '../../../shared/vault-chat
 import { DICTATION_MS } from '../../../shared/dictation.ts'
 import { PICTURE_SIDES } from '../../../shared/picture-sides.ts'
 import { privateAsWritten } from '../../../shared/as-written.ts'
+import { deviceThread } from '../../../shared/notice-target.ts'
 import { vaultApplies } from '../../../shared/vault-edit-review.ts'
 import { saveChatLogin, saveChatLoginText } from '../services/vault-chat.ts'
 import { REFUSAL_TEXT, hostAllowed, Auth, type Principal } from './auth.ts'
@@ -120,7 +121,7 @@ const CAPABILITIES: { group: string; name: string; description: string; glyph: s
 import { UserError, log, now, token } from '../util.ts'
 import { listVaultCreates, saveVaultCreate, cancelVaultCreate } from '../services/vault-create.ts'
 import { language, LANGS, say, type Key } from '../i18n/index.ts'
-import { applySetting, patchSettings, readSettings } from '../settings/registry.ts'
+import { applySetting, patchSettings, readSettings, settingDefaults } from '../settings/registry.ts'
 import { health, healthView, noteTailnet } from '../services/health.ts'
 import { forgetRelief } from '../agents/relief.ts'
 
@@ -257,7 +258,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     browser: { connected: app.bridge.connected, control: app.bridge.controls() },
     // …and the conversation she holds the Mac in, if any (services/native-live.ts).
     computer: { held: nativeViewState(app).held ?? null, control: nativeControlView(app), ...(guestSocket() ? { guestDesktop: true } : {}) },
-    // Unified list of active Browser & Mac holds for UI C6 «Devolver control» banners.
+    // Unified list of active Browser & Mac holds, for the «Devolver control» banners.
     handoffs: listActiveHandoffs(app),
     // Pages and apps waiting for a verification code (services/codes.ts): where, never a code.
     codes: codeWaits(),
@@ -271,6 +272,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // The settings themselves come from the registry (settings/registry.ts); the rest is what the language resolves to.
   const settings = () => ({
     ...readSettings(app),
+    defaults: settingDefaults(),
     ...(inMacAppSandbox() ? { macAppSandbox: true } : {}),
     /** Ajustes › Tú › Idioma: `language` is what she chose ('auto' follows the Mac); these, what it resolves to. */
     lang: language().lang,
@@ -326,7 +328,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     return { ok: true }
   })
 
-  // ── Proactivity v2 (docs/proactividad-v2.md, «Contrato de la API (final)») ──
+  // ── What Faro does on its own ──
   // A heartbeat: the app came to the front or is in use. Who it is comes from the token.
   on('POST', '/api/presence', ({ body, who }) => {
     const { ok, quiet, wake } = notePresence(app, { device: who.kind === 'desktop' ? 'mac' : who.deviceId, at: body.at, reason: body.reason })
@@ -340,7 +342,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   })
   on('GET', '/api/rhythm', () => rhythmView(app.db))
   // A check carries what it follows (source), what would end it (doneWhen), how many times it ran, what it told and
-  // whether it is stuck/improductive (docs/proactividad-v3.md §1, §3). Additive fields: old clients ignore them.
+  // whether it is stuck/improductive. Additive fields: old clients ignore them.
   on('GET', '/api/checks', ({ query }) => listChecks(app, { all: query.get('all') === '1' }))
   // Removing a check also stops a pass already looking at it (deleteCheck).
   on('DELETE', '/api/checks/:id', ({ params }) => {
@@ -493,6 +495,19 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // «Acceso a tu Mac» (tools/computer.ts): where Accessibility and Screen Recording stand, read fresh, for every
   // device (the iPhone says it is done on the Mac).
   on('GET', '/api/mac/access', () => macAccessStatus())
+  // The Mac app's own update (desktop/src/updater.ts): how it stands, as the app tells it, so any of the person's devices
+  // sees it and may ask for it. Only the app brings it, checks who signed it and installs it.
+  let macUpdate: unknown = null
+  on('GET', '/api/mac/update', () => macUpdate)
+  on('PUT', '/api/mac/update', ({ body }) => {
+    macUpdate = body
+    bus.publish({ type: 'mac.update' })
+    return { ok: true }
+  }, { desktopOnly: true })
+  on('POST', '/api/mac/update', () => {
+    bus.publish({ type: 'mac.update.asked' })
+    return { ok: true }
+  })
   // The full diagnostic (other vendors' authorization plugins, what blocks it, versions, the session) is for the Mac
   // app, which walks her through the setup. A paired phone only says whether it works: that is all it gets.
   on('GET', '/api/mac/protected-access', async ({ who }) => {
@@ -1248,6 +1263,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     app.notifications.send({
       agentId: null,
       kind: 'connector',
+      thread: deviceThread(d.id),
       // Always rings: a device she did not pair is the one notice that must not wait for the day's budget.
       urgency: 'high',
       title: say('http.nuevoDispositivoName', { name: d.name }),
@@ -1412,7 +1428,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     return undefined
   }
 
-  auth.onNotice = (title, body) => void app.notifications.send({ agentId: null, kind: 'connector', urgency: 'high', title, body })
+  auth.onNotice = (deviceId, title, body) => void app.notifications.send({ agentId: null, kind: 'connector', thread: deviceThread(deviceId), urgency: 'high', title, body })
 
   /**
    * Writes JSON text as it is produced, waiting for the client to take what was sent. When the text fails half way the

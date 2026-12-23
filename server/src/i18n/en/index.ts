@@ -62,7 +62,7 @@ import visuals from './visuals.ts'
 import web from './web.ts'
 import type es from '../es/index.ts'
 import type { Mirror } from '../../../../shared/i18n.ts'
-// Fase 4 (docs/roadmap.md): the settings registry, the health board and Faro's tools about itself.
+// The settings registry, the health board and Faro's tools about itself.
 import health from './health.ts'
 import selfTools from './selfTools.ts'
 import settings from './settings.ts'

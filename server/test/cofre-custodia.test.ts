@@ -8,9 +8,9 @@ import { Vault } from '../src/services/vault.ts'
 import { setLanguage } from '../src/i18n/index.ts'
 
 /*
- * Custodia de credenciales (docs/arquitectura/01-roadmap.md F1): una contraseña guardada deja de ofrecerse sola
- * cuando caduca o cuando un agente ya no tiene permiso, y las de Proton Pass se guardan como referencia sin copiar
- * el valor. Un elemento caducado se comporta como revocado, no como un error genérico.
+ * Custodia de credenciales: una contraseña guardada deja de ofrecerse sola cuando caduca o cuando un agente ya no
+ * tiene permiso, y las de Proton Pass se guardan como referencia sin copiar el valor. Un elemento caducado se
+ * comporta como revocado, no como un error genérico.
  */
 
 setLanguage('es')

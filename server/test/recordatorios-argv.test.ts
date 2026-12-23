@@ -4,9 +4,9 @@ import { appTools, REMINDER_SCRIPT, reminderArgv, reminders } from '../src/tools
 import type { Tool } from '../src/tools/types.ts'
 
 /*
- * reminder_create (audit 2026-11-10): its title, notes and list used to be spliced, escaped, into the AppleScript it
- * ran. They travel as argv now, like everything in tools/apple.ts: the script is one constant, whatever is written.
- * No test here talks to the real Reminders: the runner is swapped.
+ * reminder_create: its title, notes and list used to be spliced, escaped, into the AppleScript it ran. They travel as
+ * argv now, like everything in tools/apple.ts: the script is one constant, whatever is written. No test here talks to
+ * the real Reminders: the runner is swapped.
  */
 
 const tool = appTools.find((t) => t.name === 'reminder_create') as Tool<any>
@@ -61,7 +61,7 @@ test('a date without a time is that civil day, all day, whatever the zone; the c
   assert.doesNotMatch(card.details['Cuándo'], /\d:\d\d/)
 })
 
-test('A102 · a reminder whose Reminders run was cut short by the timeout is an unknown outcome, never «try again»', async () => {
+test('a reminder whose Reminders run was cut short by the timeout is an unknown outcome, never «try again»', async () => {
   const { AppleTimeout } = await import('../src/tools/apple.ts')
   const real = reminders.run
   reminders.run = async () => { throw new AppleTimeout('timeout') }

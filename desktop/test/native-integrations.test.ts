@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 // Exercise the orchestration only: these stand-ins cannot sign code, launch a helper or touch any app.
-test('C076: native checks run when available, list missing coverage, and propagate either failure', () => {
+test('native checks run when available, list missing coverage, and propagate either failure', () => {
   const root = mkdtempSync(join(tmpdir(), 'faro-native-check-'))
   const script = (file: string, body: string) => {
     const path = join(root, file)

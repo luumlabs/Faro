@@ -149,6 +149,7 @@ final class LinuxBaseTests: XCTestCase {
         try await waitFor("!!document.querySelector('.wl-setup')", "The pairing screen did not open.")
         // Exercise local work on a fresh install, before creating any network identity.
         if Bundle.main.object(forInfoDictionaryKey: "FaroDistribution") as? String == "app-store" {
+            try await waitFor("!!document.querySelector('.writing-entry')", "No way in to the local workspace")
             _ = try await web.evaluateJavaScript("document.querySelector('.writing-entry').click()")
             try await waitFor("!!document.querySelector('dialog.writing-pad textarea')", "No local workspace")
             try await typeIn("dialog.writing-pad textarea", "Paper tickets\nPack water")

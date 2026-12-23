@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * docs/visual/diseno-visuales.md §2.2–2.3 and §5.1, what the server reads of the new visuals:
+ * What the server reads of speaker notes, trends and decks with a slide that cannot be shown:
  *   - a slide's speaker notes, on every layout, never inside its chart, cut at 600 with a warning;
  *   - `trend` under a metric slide's figure, as on a KPI card (2 to 60 points);
  *   - a deck with a slide that cannot be shown is shown without it (at most one in four, two left at least), and the

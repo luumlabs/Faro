@@ -120,7 +120,7 @@ export class Briefs {
     const headline = clip(input.headline, 160)
     if (!headline) throw new UserError(say('today.elResumenNecesitaUnTitular'))
     const list = (v: unknown): any[] => (Array.isArray(v) ? v : [])
-    // What she already has as a card with buttons is not repeated as a line or a proposal (docs/profundidad M8).
+    // What she already has as a card with buttons is not repeated as a line or a proposal.
     const open = listAsks(this.db, 'open').map((a) => terms(`${a.question} ${a.why}`))
     const asked = (text: string) => {
       const t = terms(text)

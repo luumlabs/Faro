@@ -11,7 +11,7 @@ const input = require('../src/remote-input.ts')
 const esbuild = require('esbuild')
 
 /*
- * The geometry fix (audit 2026-11-08 §B.3(3)), inside the real AgentBrowser class with Electron stand-ins:
+ * The geometry fix, inside the real AgentBrowser class with Electron stand-ins:
  *  - while a challenge lease is alive the real window is NOT resized, the captured view is not invalidated and a
  *    gesture in progress is not cancelled; the phone's display generation is acknowledged so its letterboxed stream
  *    keeps flowing;

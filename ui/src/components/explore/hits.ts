@@ -1,7 +1,7 @@
 /*
- * What light can fall on in a chart, and where (docs/visual/diseno-visuales.md §2.8, critica.md §3.3). Built once
- * per layout; every lookup is arithmetic (a band by division, a point by binary search, a cell by its grid, a slice by
- * its angle), never a DOM query, so a finger can be followed at 60 frames a second. Pure: no DOM, no React.
+ * What light can fall on in a chart, and where. Built once per layout; every lookup is arithmetic (a band by
+ * division, a point by binary search, a cell by its grid, a slice by its angle), never a DOM query, so a finger can
+ * be followed at 60 frames a second. Pure: no DOM, no React.
  */
 
 /** A place in one chart that light can fall on. */

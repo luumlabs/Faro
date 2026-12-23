@@ -127,23 +127,22 @@ function rule(css: string, selector: string): Record<string, string> {
   return Object.fromEntries([...body.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]))
 }
 
-test('one blend for the light, which tints by day and lights by night in both dark modes', () => {
+test('one blend for the light, which tints by day and lights by night', () => {
   const css = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8')
   const day = rule(css, ':root')
   assert.equal(day['--light-blend'], 'multiply')
   assert.equal(day['--retire'], '0.38')
   assert.equal(day['--reader-w'], 'clamp(400px, 38vw, 560px)')
-  // The system's dark mode, unless she chose day…
-  const system = css.slice(css.indexOf('@media (prefers-color-scheme: dark)'))
-  assert.equal(rule(system, ":root:not([data-theme='light'])")['--light-blend'], 'screen')
-  // …and the night she chose herself.
-  assert.equal(rule(css, ":root[data-theme='dark']")['--light-blend'], 'screen')
+  const night = rule(css, ":root[data-theme='dark']")
+  assert.equal(night['--light-blend'], 'screen')
+  // Before the page's own code says which it is, only its ground is needed: the night's own.
+  assert.deepEqual(rule(css, ':root:not([data-theme])'), { '--paper': night['--paper'] })
 })
 
 // ── Every word the two designs say, in both languages ────────────────────────────────────────────────────────────
 
 const WORDS: Record<string, string[]> = {
-  explorar: ['grafica', 'comoRecorrer', 'comoAcercar', 'elegido', 'nadaElegido', 'tramo', 'acercar', 'verTodo', 'dejarDeMirar'],
+  explorar: ['grafica', 'comoRecorrer', 'comoAcercar', 'nadaElegido', 'tramo', 'acercar', 'verTodo', 'dejarDeMirar'],
   visual: ['suma', 'cambio', 'media', 'total', 'acumulado', 'sinDato', 'hito', 'delTotal', 'deOrigen', 'soloSerie', 'todasLasSeries', 'categorias', 'puntos', 'resumenMaxMin', 'resumenDeA', 'resumenPartes', 'resumenFlujo', 'resumenIndicador', 'ordenarPor', 'copiarTabla', 'tablaCopiada', 'vDe', 'vA', 'vDelOrigen', 'vHito', 'notas', 'pantallaCompleta', 'irADiapositiva', 'diapositivaActual', 'laminas'],
   articulos: ['articulos', 'min', 'por', 'seAbreFuera', 'elegir', 'quitarDeLoElegido', 'leer', 'elegidos', 'elegidosVivo', 'hastaN', 'loElegido', 'loSeleccionado', 'preguntar', 'preguntarSobreEsto', 'preguntarSobreEste', 'comparar', 'resumir', 'dejarDeElegir', 'comparaEstos', 'resumeEste', 'resumeEstos', 'lector', 'cerrarLector', 'abrirEnLaWeb', 'abrirEnNavegador', 'copiarEnlace', 'letra', 'letraMayor', 'letraMenor', 'letraAl', 'enEstaPagina', 'quedan', 'citaDeFaro', 'loQueDiceFaro', 'trayendo', 'noPudeTraerlo', 'senalado', 'quitarSenalado', 'deLaRespuesta', 'listaFuentes', 'abrirFuentes', 'abrirLectorFuente', 'verEnTienda', 'miEleccion', 'desde', 'antes', 'precioEnLaTienda', 'estrellas', 'estrellasSolas', 'opiniones', 'diceLaTienda', 'diceSuPagina'],
 }

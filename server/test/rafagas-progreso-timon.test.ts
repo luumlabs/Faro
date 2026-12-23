@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import WebSocket from 'ws'
 
 /*
- * C3 (burst coalescing + persistent TaskProgress) and C9 (live mid-batch steering via takeIn):
+ * Several messages at once, the progress of a long task, and what she writes while Faro works (takeIn):
  *  - Rapid bursts of user messages (when idle, while busy, or on restart) coalesce into one coherent pass without
  *    double replies or dropped content, while preserving security boundaries (secrets, codes, incognito, files/refs).
  *  - Mid-turn steering messages are inspected between tool calls (and before starting a tool batch) so Faro pivots
@@ -120,9 +120,9 @@ function assertPaired(messages: { role: string; toolCalls?: { id: string }[]; to
   }
 }
 
-// ── C3: Coalescing de ráfagas ───────────────────────────────────────────────────────────────────────────────
+// ── Coalescing de ráfagas ───────────────────────────────────────────────────────────────────────────────────
 
-test('C3 burst when idle: rapid succession of messages coalesces into one coherent pass without double reply', async (t) => {
+test('burst when idle: rapid succession of messages coalesces into one coherent pass without double reply', async (t) => {
   const { app, agent } = setup(200)
   const c = app.conversations.create(agent.id)
   const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
@@ -167,7 +167,7 @@ test('C3 burst when idle: rapid succession of messages coalesces into one cohere
   }
 })
 
-test('C3 burst while busy: multiple queued messages coalesce into one turn after current reply finishes', async () => {
+test('burst while busy: multiple queued messages coalesce into one turn after current reply finishes', async () => {
   const { app, agent } = setup(20)
   const c = app.conversations.create(agent.id)
   const hold = gate()
@@ -193,7 +193,7 @@ test('C3 burst while busy: multiple queued messages coalesce into one turn after
   }
 })
 
-test('C3 burst security: mixed burst with attachment taints before memory recall; unqueue removes only one; incognito stays isolated', async () => {
+test('burst security: mixed burst with attachment taints before memory recall; unqueue removes only one; incognito stays isolated', async () => {
   const { app, agent } = setup(50)
   const c = app.conversations.create(agent.id)
   const recalledOpts: boolean[] = []
@@ -233,7 +233,7 @@ test('C3 burst security: mixed burst with attachment taints before memory recall
   }
 })
 
-test('C3 burst recovery across restart: multiple queued person rows recover into one coherent pass', async () => {
+test('burst recovery across restart: multiple queued person rows recover into one coherent pass', async () => {
   const { app, agent } = setup(20)
   try {
     const c = app.conversations.create(agent.id)
@@ -254,9 +254,9 @@ test('C3 burst recovery across restart: multiple queued person rows recover into
   }
 })
 
-// ── C9: Timón en vivo (takeIn entre herramientas y antes de tandas pesadas) ────────────────────────────────
+// ── Timón en vivo (takeIn entre herramientas y antes de tandas pesadas) ────────────────────────────────────
 
-test('C9 live steering between tool calls: steps that change something wait in the batch and her message is injected cleanly', async () => {
+test('live steering between tool calls: steps that change something wait in the batch and her message is injected cleanly', async () => {
   const { app, agent } = setup(0)
   const c = app.conversations.create(agent.id)
   const hold = gate()
@@ -308,7 +308,7 @@ test('C9 live steering between tool calls: steps that change something wait in t
   }
 })
 
-test('C9 live steering before first tool call when user writes while model is thinking about a heavy tool', async () => {
+test('live steering before first tool call when user writes while model is thinking about a heavy tool', async () => {
   const { app, agent } = setup(0)
   const c = app.conversations.create(agent.id)
   const holdModel = gate()
@@ -340,7 +340,7 @@ test('C9 live steering before first tool call when user writes while model is th
   }
 })
 
-test('C9 tainted boundaries and ceiling: mid-batch takeIn with attachment marks turn tainted; clean message preserves tainted; ceiling yields to pending steer', async () => {
+test('tainted boundaries and ceiling: mid-batch takeIn with attachment marks turn tainted; clean message preserves tainted; ceiling yields to pending steer', async () => {
   const { app, agent } = setup(0)
   const c = app.conversations.create(agent.id)
   app.db.setSetting('turn.maxSteps', 4)
@@ -384,9 +384,9 @@ test('C9 tainted boundaries and ceiling: mid-batch takeIn with attachment marks 
   }
 })
 
-// ── C3: TaskProgress persistente (compactación, reinicios, UI events/state, privacidad) ────────────────────
+// ── TaskProgress persistente (compactación, reinicios, UI events/state, privacidad) ────────────────────────
 
-test('C3 TaskProgress: tracks done/pending/lastVerified/currentStep, emits UI events & state, survives compaction and restarts', async () => {
+test('TaskProgress: tracks done/pending/lastVerified/currentStep, emits UI events & state, survives compaction and restarts', async () => {
   const { app, agent } = setup(0)
   const c = app.conversations.create(agent.id)
   const hold = gate()
@@ -493,7 +493,7 @@ test('C3 TaskProgress: tracks done/pending/lastVerified/currentStep, emits UI ev
   }
 })
 
-test('C3 TaskProgress & compactionCut safety: readAfter messages are never stranded by compaction; forget & redact scrub TaskProgress', async () => {
+test('TaskProgress & compactionCut safety: readAfter messages are never stranded by compaction; forget & redact scrub TaskProgress', async () => {
   const { app, agent } = setup(0)
   try {
     const c = app.conversations.create(agent.id)
@@ -545,7 +545,7 @@ test('C3 TaskProgress & compactionCut safety: readAfter messages are never stran
   }
 })
 
-test('C3 restart recovery & C9 final-step ceiling steering: progress survives restart and ceiling yields to pending steer', async () => {
+test('restart recovery & steering at the last step before the ceiling: progress survives restart and ceiling yields to pending steer', async () => {
   const { app, agent, dir } = setup(0)
   const holdRestart = gate()
   let runs = 0
@@ -625,9 +625,9 @@ test('C3 restart recovery & C9 final-step ceiling steering: progress survives re
   }
 })
 
-// ── Auditoría Ronda 1 (F1–F6) TDD ───────────────────────────────────────────────────────────────────────────
+// ── Races, and what is erased while a turn runs ─────────────────────────────────────────────────────────────
 
-test('F1 race: stop() during waitBurst between item1 completion and queued burst cancels burst & clears stale active pointers', async t => {
+test('race: stop() during waitBurst between item1 completion and queued burst cancels burst & clears stale active pointers', async t => {
   const { app, agent } = setup(200)
   const c = app.conversations.create(agent.id)
   const hold = gate()
@@ -671,7 +671,7 @@ test('F1 race: stop() during waitBurst between item1 completion and queued burst
   }
 })
 
-test('F2 resurrection: redact(), forget(), and forgetAsked() scrubbing TaskProgress mid-turn cannot be overwritten back by later steps', async () => {
+test('resurrection: redact(), forget(), and forgetAsked() scrubbing TaskProgress mid-turn cannot be overwritten back by later steps', async () => {
   const { app, agent } = setup(0)
   const c = app.conversations.create(agent.id)
   const hold1 = gate()
@@ -754,7 +754,7 @@ test('F2 resurrection: redact(), forget(), and forgetAsked() scrubbing TaskProgr
   }
 })
 
-test('F3 coalesced burst recovery & attachments: preserves files/images/refs, taint, and clears queued on ALL messages across crash before keep()', async () => {
+test('coalesced burst recovery & attachments: preserves files/images/refs, taint, and clears queued on ALL messages across crash before keep()', async () => {
   const { app, agent, dir } = setup(0)
   const c = app.conversations.create(agent.id)
   try {
@@ -797,7 +797,7 @@ test('F3 coalesced burst recovery & attachments: preserves files/images/refs, ta
   }
 })
 
-test('F4 TaskProgress lifecycle: pure-text closing turn closes open running progress to done; provider failure marks failed; runningProgress excludes done', async () => {
+test('TaskProgress lifecycle: pure-text closing turn closes open running progress to done; provider failure marks failed; runningProgress excludes done', async () => {
   const { app, agent } = setup(0)
   const c = app.conversations.create(agent.id)
   const events: any[] = []
@@ -882,7 +882,7 @@ test('F4 TaskProgress lifecycle: pure-text closing turn closes open running prog
   }
 })
 
-test('F5 endTurn steering: message arriving after endTurn:true tool runs in fresh next turn with tools available, not under toolChoice:none', async () => {
+test('endTurn steering: message arriving after endTurn:true tool runs in fresh next turn with tools available, not under toolChoice:none', async () => {
   const { app, agent } = setup(0)
   const c = app.conversations.create(agent.id)
   const holdEnd = gate()
@@ -917,7 +917,7 @@ test('F5 endTurn steering: message arriving after endTurn:true tool runs in fres
   }
 })
 
-test('F6 routine isolation: scheduled/background turns in user chat do NOT adopt or overwrite user paused TaskProgress', async () => {
+test('routine isolation: scheduled/background turns in user chat do NOT adopt or overwrite user paused TaskProgress', async () => {
   const { app, agent } = setup(0)
   const c = app.conversations.create(agent.id)
   const restore = patchCoreTool('task_list', async () => ({ content: 'ok' }))

@@ -1,6 +1,6 @@
 // An app that comes back after a gap learns when each turn at work began, and whose it is, from what it reads on its
 // return (GET /api/state) and from the socket's first word (`ready`): its clock counts from there, also for a turn that
-// began while it was away (audit of 1 Dec 2026, «cliente» #5: it counted from the turn before, or showed no clock).
+// began while it was away.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'

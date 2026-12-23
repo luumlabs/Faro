@@ -13,7 +13,7 @@ import { movedSource, trustedJournal, type InstallJournal, type Release } from '
  * terminal's in «Automático» included) can read but never write (server/src/tools/seatbelt.ts faroClosed). In the data
  * folder itself, where versions before kept it (updates/), a command left running there could ask a waiting helper to
  * go back, tell it the new version had started when it had not (so nothing went back), or keep a version from being
- * announced (audit 2 A082). No Electron here: the tests use it as is.
+ * announced. No Electron here: the tests use it as is.
  */
 
 export const updateStateDir = (dataDir: string) => join(dataDir, 'runtimes', 'updates')

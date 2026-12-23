@@ -17,11 +17,11 @@ import {
   installHelperScript,
   isNewer,
   isUpdateError,
-  NOT_PUBLISHED,
   publicKeysFrom,
   rollbackHelperScript,
   recoverableApp,
   recoveryHelperScript,
+  run,
   siblings,
   signerOf,
   stageUpdate,
@@ -37,7 +37,6 @@ import {
   type Release,
   type UpdateErrorCode,
 } from './update-core'
-import { t } from './i18n/index.ts'
 
 /*
  * Faro for Mac keeps itself up to date from GitHub Releases (update-core.ts has the checks; this file runs them).
@@ -46,15 +45,18 @@ import { t } from './i18n/index.ts'
  *     latest-mac.json, whose Ed25519 signature is checked with the key this build carries before anything in it is
  *     believed. Automatic checks are quiet: the page announces a new version once (api/updates.ts), errors only
  *     show in Ajustes › Estado.
- *   - «Actualizar ahora»: the zip is downloaded (progress to the page), its size and SHA-256 checked, unzipped next
- *     to the app with ditto and the app verified (code signature, same signer, bundle id, newer version).
+ *   - «Actualizar ahora»: the zip is downloaded (progress to the page; what a cut leaves of it, the next try goes on
+ *     with), its size and SHA-256 checked, unzipped next to the app with ditto and the app verified (code signature,
+ *     same signer, bundle id, newer version).
  *   - Then a detached helper (/bin/sh) is started and Faro quits through main.ts's clean quit. The helper waits for
  *     it, swaps the app (the old one stays beside it as a backup), opens the new one and waits for it to confirm
- *     (confirmStarted, once its window loads). If it quits, asks to go back, or never confirms (hung, or stuck in
+ *     (confirmStarted, once its window shows what the base holds). If it quits, asks to go back, or never confirms (hung, or stuck in
  *     «Faro no pudo arrancar»), it is closed, the backup goes back and the old one reopens.
- *   - Once confirmed, the previous version stays beside it for KEEP_PREVIOUS_MS: Ajustes can go back to it.
+ *   - Once confirmed, the previous version stays beside it for KEEP_PREVIOUS_MS: Ajustes can go back to it. Not when
+ *     the update brought the data to a new format (dataMoved): that version could not open it, so its copy goes and
+ *     Ajustes says why.
  *   - Where releases come from: a new home a signed manifest announced (movedTo, remembered in source.json), then
- *     the repos this build carries (faro.updates.repos), in order (docs/profundidad/05 · U1, U2).
+ *     the repos this build carries (faro.updates.repos), in order.
  *   - What it keeps (install.json, failed.json, source.json, and what the helper and the new version tell each other)
  *     is in <data>/runtimes/updates, where no box writes (update-state.ts).
  *
@@ -80,15 +82,18 @@ export interface UpdateState {
   available?: { version: string; build: number; notes: string; size: number; publishedAt: string }
   progress?: { received: number; total: number }
   error?: { code: UpdateErrorCode; message: string; version?: string }
-  /** Why this copy cannot install by itself (checking still works). */
+  /** Why this copy cannot install by itself (checking still works): Ajustes says it, and what to do. */
   blocked?: UpdateBlock
   checkedAt?: string
   /** This launch is a new version: the one it replaced. */
   updatedFrom?: string
-  /** This version failed to install or start before: it is not announced again on its own. */
-  failedBefore?: boolean
-  /** The version this one replaced, still beside it: «Volver a la versión anterior» works until `until`. */
-  previous?: { version: string; build: number; until: string }
+  /** A newer version that did not stay on this Mac, and why (`rollback`: the person left it). It is not announced again on its own. */
+  failedBefore?: { version: string; reason: string }
+  /**
+   * The version this one replaced, still beside it: «Volver a la versión anterior» works until `until`. `dataMoved`:
+   * the data has this version's format since, so there is no way back, and that is what is said meanwhile.
+   */
+  previous?: { version: string; build: number; until: string; dataMoved?: boolean }
 }
 
 type Journal = InstallJournal
@@ -230,10 +235,12 @@ function readFailed(): Failed | null {
   return f && typeof f.version === 'string' && typeof f.reason === 'string' ? { ...f, build: Number(f.build) || 0 } : null
 }
 
-function rememberFailed(m: Manifest, reason: string) {
+/** Notes a version that will not be announced again, and gives what the page says of it. */
+function rememberFailed(m: Manifest, reason: string): UpdateState['failedBefore'] {
   try {
     writeJson(failedFile(), { version: m.version, build: m.build, reason, at: new Date().toISOString() })
   } catch {}
+  return { version: m.version, reason }
 }
 
 // ── Checking ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -252,8 +259,6 @@ async function doCheck(manual: boolean): Promise<UpdateState> {
   lastCheckAt = Date.now()
   const checkedAt = new Date().toISOString()
   try {
-    if (!cfg.keys.length) throw new UpdateError('noKey', t('updater.esteFaroNoLlevaLaClave'))
-    if (!cfg.repos.length) throw new UpdateError('private', NOT_PUBLISHED)
     const feed = await fetchFromSources(cfg.repos, { fetch: fetcher, userAgent: userAgent(), keys: cfg.keys, ...devBases() })
     retryAt = undefined
     if (feed.repo !== state.repo) set({ repo: feed.repo })
@@ -271,32 +276,30 @@ async function doCheck(manual: boolean): Promise<UpdateState> {
       set({ status: 'current', available: undefined, error: undefined, failedBefore: undefined, checkedAt })
       return state
     }
+    let otherSigner = false
     try {
       checkOffer(m, { ...current(), bundleId: BUNDLE_ID, systemVersion: systemVersion(), arch: process.arch, team: m.team ? await runningTeam() : undefined })
     } catch (e) {
-      offer = null
-      if (isUpdateError(e) && e.code === 'downgrade') {
+      const code = isUpdateError(e) ? e.code : undefined
+      if (code !== 'signer') offer = null
+      if (code === 'downgrade') {
         set({ status: 'current', available: undefined, error: undefined, failedBefore: undefined, checkedAt })
         return state
       }
-      // A copy built from source (its own certificate) reads the owner's release: said once, in plain words, before any download.
-      if (isUpdateError(e) && e.code === 'signer') {
-        set({ blocked: 'otherSigner' })
-        throw Object.assign(new UpdateError('signer', blockText('otherSigner')), { version: m.version })
-      }
-      throw Object.assign(e as Error, { version: m.version })
+      if (code !== 'signer') throw Object.assign(e as Error, { version: m.version })
+      // A copy built from source, with a certificate of its own: there is a new version, and it is not for this copy to install.
+      otherSigner = true
     }
-    if (state.blocked === 'otherSigner') set({ blocked: blockedNow() })
     offer = m
     const failed = readFailed()
-    const failedBefore = !!failed && failed.version === m.version && failed.build === m.build
+    const failedBefore = failed && failed.version === m.version && failed.build === m.build ? { version: failed.version, reason: failed.reason } : undefined
     log(`check: ${m.version} (${m.build}) available${failedBefore ? ' (failed before)' : ''}`)
-    set({ status: 'available', available: { version: m.version, build: m.build, notes: m.notes, size: m.size, publishedAt: m.publishedAt }, error: undefined, failedBefore, checkedAt })
+    set({ status: 'available', available: { version: m.version, build: m.build, notes: m.notes, size: m.size, publishedAt: m.publishedAt }, error: undefined, blocked: otherSigner ? 'otherSigner' : blockedNow(), failedBefore, checkedAt })
   } catch (e) {
     const error = asError(e, (e as any)?.version)
     log(`check failed: ${error.code} ${String((e as Error)?.message ?? e).slice(0, 1000)}`)
-    // A quiet check that fails keeps what was already known (a version on offer stays on offer).
-    if (!manual && before.status === 'available' && offer) set({ ...before, checkedAt })
+    // A quiet check that fails keeps what was already known: the version on offer, or the one that did not stay.
+    if (!manual && (before.failedBefore || (before.status === 'available' && offer))) set({ ...before, checkedAt })
     // Without a verified offer there is nothing to install: no stale card with a button that cannot work.
     else set({ status: 'error', error, checkedAt, ...(offer ? {} : { available: undefined, failedBefore: undefined }) })
     retryAt = isUpdateError(e) && e.code === 'rateLimited' ? (e.retryAt ?? Date.now() + RETRY_MS) : isUpdateError(e) && (e.code === 'offline' || e.code === 'http') ? Date.now() + RETRY_MS : undefined
@@ -313,6 +316,9 @@ function schedule(ms: number) {
 async function tick() {
   await checkForUpdates(false)
   schedule(retryAt ? Math.min(EVERY_MS, Math.max(60_000, retryAt - Date.now() + 5_000)) : EVERY_MS)
+  // Faro may stay open for weeks: the version before goes when its time ends, not at some later launch.
+  const j = readJournal()
+  if (j?.confirmedAt) keepPrevious(j)
 }
 
 // ── Installing ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -326,17 +332,6 @@ function blockedNow(): UpdateBlock | undefined {
   return installBlocker(target) ?? (state.blocked === 'unsigned' ? 'unsigned' : undefined)
 }
 
-/** Said when it is needed, in the language of that moment (the Mac app's language can change while it runs). */
-const BLOCK_KEY = {
-  dev: 'updater.enDesarrolloNoSeInstalaNada',
-  noKey: 'updater.esteFaroNoLlevaLaClaveDeLas',
-  unsigned: 'updater.estaCopiaDeFaroEstaFirmadaAd',
-  readOnly: 'updater.faroNoPuedeEscribirEnLa',
-  translocated: 'updater.macosAbrioFaroDesdeUnaCopia',
-  otherSigner: 'updater.laVersionNuevaLaFirmaOtro',
-} as const satisfies Record<UpdateBlock, string>
-const blockText = (b: UpdateBlock) => t(BLOCK_KEY[b])
-
 /**
  * «Actualizar ahora»: download, verify, hand over to the helper and quit. Resolves with the state (on success,
  * 'restarting': the app quits a moment later). Never throws.
@@ -347,22 +342,23 @@ export const updateNow = singleInstall(async (): Promise<UpdateState> => {
   if (checking || !offer) await checkForUpdates(true)
   const m = offer
   if (!m) return state
-  const blocked = blockedNow()
+  const blocked = state.blocked === 'otherSigner' ? state.blocked : blockedNow()
   if (blocked) {
-    set({ status: 'error', blocked, error: { code: blocked === 'otherSigner' ? 'signer' : blocked, message: blockText(blocked), version: m.version } })
+    set({ blocked })
     return state
   }
   const target = appBundleOf(process.execPath)!
   const here = current()
   const dir = downloadDir()
-  const zip = join(dir, m.name)
+  const zip = join(dir, `${m.sha256}.zip`)
   const { stageDir, backup, failed } = siblings(target)
   let lastEmit = 0
   set({ status: 'downloading', progress: { received: 0, total: m.size }, error: undefined })
   log(`install: downloading ${m.version} (${m.build}) from ${m.url}`)
   try {
-    rmSync(dir, { recursive: true, force: true })
     mkdirSync(dir, { recursive: true, mode: 0o700 })
+    // Only what a cut left of this same zip is of any use.
+    for (const f of readdirSync(dir)) if (f !== basename(zip)) rmSync(join(dir, f), { recursive: true, force: true })
     await downloadVerified({
       url: m.url,
       dest: zip,
@@ -379,20 +375,19 @@ export const updateNow = singleInstall(async (): Promise<UpdateState> => {
     })
     set({ status: 'verifying', progress: undefined })
     const staged = await stageUpdate({ zip, stageDir, manifest: m, current: { app: target, bundleId: BUNDLE_ID, ...here }, systemVersion: systemVersion() })
-    rmSync(dir, { recursive: true, force: true })
+      .finally(() => rmSync(dir, { recursive: true, force: true }))
     startHelper({ target, staged, stageDir, backup, failedApp: failed, from: here, to: { version: m.version, build: m.build } })
     log(`install: ${m.version} verified; quitting to install`)
     set({ status: 'restarting' })
     // A moment for the page to say so, then main.ts's clean quit (the helper waits for it).
     setTimeout(() => app.quit(), 1500)
   } catch (e) {
-    rmSync(dir, { recursive: true, force: true })
     const error = asError(e, m.version)
     log(`install failed: ${error.code} ${String((e as Error)?.message ?? e).slice(0, 1000)}`)
     if (error.code === 'unsigned') set({ blocked: 'unsigned' })
     // A bad download may be the network: it can be tried again. A bad signature or signer is not offered again on its own.
-    if (error.code === 'verify' || error.code === 'signer' || error.code === 'install') rememberFailed(m, error.code)
-    set({ status: 'error', error, progress: undefined, failedBefore: error.code === 'verify' || error.code === 'signer' || error.code === 'install' || state.failedBefore })
+    const failedBefore = error.code === 'verify' || error.code === 'signer' || error.code === 'install' ? rememberFailed(m, error.code) : state.failedBefore
+    set({ status: 'error', error, progress: undefined, failedBefore })
   }
   return state
 })
@@ -433,17 +428,11 @@ function startHelper(o: { target: string; staged: string; stageDir: string; back
   } catch (e) {
     rmSync(journalFile(), { force: true })
     rmSync(o.stageDir, { recursive: true, force: true })
-    throw new UpdateError('install', t('updater.noSePudoPrepararLa', { message: (e as Error).message }))
+    throw new UpdateError('install', `the installation could not be prepared: ${(e as Error).message}`)
   }
 }
 
 // ── After an update ────────────────────────────────────────────────────────────────────────────────────────
-
-const FAILED_TEXT: Record<string, (to: string, here: string) => string> = {
-  start: (to, here) => t('updater.laToNoLlegoAAbrirseSiguesCon', { to, here }),
-  hung: (to, here) => t('updater.laToSeQuedoSinArrancarYFaro', { to, here }),
-  rollback: (to, here) => t('updater.volvisteALaHereLaToNoSe', { here, to }),
-}
 
 /** The backup beside the app, when it is ours (hidden, «.Faro-previous.app») and still there as a folder, not a link. */
 const backupOf = (j: Journal | null): string | null => {
@@ -456,7 +445,8 @@ const backupOf = (j: Journal | null): string | null => {
 function settle() {
   const here = current()
   const failed = readFailed()
-  if (failed && !isNewer(failed, here)) rmSync(failedFile(), { force: true })
+  if (failed && isNewer(failed, here)) state = { ...state, failedBefore: { version: failed.version, reason: failed.reason } }
+  else if (failed) rmSync(failedFile(), { force: true })
   const raw = readJson<unknown>(journalFile())
   const target = appBundleOf(process.execPath)
   const j = trustedJournal(raw, target)
@@ -483,18 +473,7 @@ function settle() {
     return
   }
   if (j.to.version === here.version && j.to.build === here.build) {
-    const backup = backupOf(j)
-    if (j.confirmedAt) {
-      // An update that started well: its previous version stays a while for «Volver a la versión anterior».
-      const until = Date.parse(j.confirmedAt) + KEEP_PREVIOUS_MS
-      if (backup && Date.now() < until) state = { ...state, previous: { version: j.from.version, build: j.from.build, until: new Date(until).toISOString() } }
-      else {
-        if (backup) rmSync(backup, { recursive: true, force: true })
-        rmSync(journalFile(), { force: true })
-        log(`previous version ${j.from.version} removed`)
-      }
-      return
-    }
+    if (j.confirmedAt) return keepPrevious(j)
     confirmPending = j
     state = { ...state, updatedFrom: j.from.version }
     log(`started as ${here.version} (${here.build}), updated from ${j.from.version}`)
@@ -504,30 +483,63 @@ function settle() {
   // (j.stageDir is this app's own staging folder: trustedJournal checked it.)
   // Or she replaced Faro.app by hand: the backup of the version before is then no use to anyone (retireUpdate).
   if (retireUpdate(j, { journal: journalFile(), backup: backupOf(j), here, helperWaiting: installHelperAlive(j) }).backupRemoved) log(`previous version ${j.from.version} removed: this copy was replaced by hand`)
-  const f = readFailed()
-  if (f && f.version === j.to.version) {
-    const text = (FAILED_TEXT[f.reason] ?? FAILED_TEXT.start!)(j.to.version, here.version)
-    state = { ...state, status: 'error', failedBefore: true, error: { code: 'start', message: text, version: j.to.version } }
-    log(`the ${j.to.version} did not stay (${f.reason}); back on ${here.version}`)
-  }
+  if (failed?.version === j.to.version) log(`the ${j.to.version} did not stay (${failed.reason}); back on ${here.version}`)
 }
 
-/** main.ts, once the server is up and the window has loaded: this version works. The previous one is kept a while. */
+/**
+ * The version this one replaced, once this one is known to work: what Ajustes says of it while its time lasts, and
+ * its copy beside the app (~600 MB), which goes when that ends or when it could no longer open the data.
+ */
+function keepPrevious(j: Journal) {
+  const until = Date.parse(j.confirmedAt!) + KEEP_PREVIOUS_MS
+  const backup = backupOf(j)
+  const over = Date.now() >= until || !(backup || j.dataMoved)
+  set({ previous: over ? undefined : { version: j.from.version, build: j.from.build, until: new Date(until).toISOString(), ...(j.dataMoved ? { dataMoved: true } : {}) } })
+  // The journal is what remembers that copy: it goes after it, unless another update has written its own meanwhile.
+  const forget = () => { if (over && readJournal()?.at === j.at) rmSync(journalFile(), { force: true }) }
+  if (!backup || !(over || j.dataMoved)) return forget()
+  // Another process removes it: thousands of files, and Electron's own fs would do it on the thread of the windows.
+  void run('/bin/rm', ['-rf', backup]).then(() => (log(`previous version ${j.from.version} removed`), forget())).catch((e) => log(`previous version not removed: ${(e as Error).message}`))
+}
+
+/** Tells the helper of the update in `j` that its new version stays; one the version before started looks in that version's folder. */
+function tellHelper(j: Journal) {
+  const helper = helperOf(j)
+  mkdirSync(helper.dir, { recursive: true })
+  writeFileReplacing(helper.marker(j.to), new Date().toISOString())
+  return helper
+}
+
+/** main.ts, each time the window shows what the base holds: this version works. The previous one is kept a while. */
 export function confirmStarted() {
   const j = confirmPending
   if (!j) return
   confirmPending = null
   try {
-    // Where its helper looks: one the version before started waits in that version's folder.
-    const helper = helperOf(j)
-    mkdirSync(helper.dir, { recursive: true })
-    writeFileReplacing(helper.marker(j.to), new Date().toISOString())
+    const helper = tellHelper(j)
     // That version's journal has done its part: taken once (update-state.ts), never again.
     if (j.legacy) rmSync(helper.journal, { force: true })
     const confirmed: Journal = { ...j, confirmedAt: new Date().toISOString() }
     writeJson(journalFile(), confirmed)
-    if (backupOf(confirmed)) set({ previous: { version: j.from.version, build: j.from.build, until: new Date(Date.now() + KEEP_PREVIOUS_MS).toISOString() } })
+    keepPrevious(confirmed)
   } catch {}
+}
+
+/**
+ * main.ts, when the server has just brought the data to this version's format. The version before cannot open it:
+ * from here on nothing goes back to it, neither its helper if this one fails later nor «Volver a la versión anterior».
+ */
+export function dataMoved() {
+  const j = readJournal()
+  const here = current()
+  if (!j || j.dataMoved || j.to.version !== here.version || j.to.build !== here.build) return
+  try {
+    writeJson(journalFile(), { ...j, dataMoved: true })
+    tellHelper(j)
+    log(`the data is in the format of ${here.version}: no way back to ${j.from.version}`)
+  } catch (e) {
+    log(`the data moved, but it could not be noted: ${(e as Error).message}`)
+  }
 }
 
 /**
@@ -555,7 +567,8 @@ export async function recoverFailedUpdate(expected: Release): Promise<boolean> {
     const here = current(), recovered = await recoverableApp({ ...here, app: target, bundleId: BUNDLE_ID })
     if (!recovered || recovered.version !== expected.version || recovered.build !== expected.build) return false
     const side = siblings(target)
-    const journal: Journal = { from: here, to: { version: recovered.version, build: recovered.build }, target, backup: side.backup, stageDir: side.stageDir, at: new Date().toISOString() }
+    // It is recovered because this version could not open the data, so there is no way back from it.
+    const journal: Journal = { from: here, to: { version: recovered.version, build: recovered.build }, target, backup: side.backup, stageDir: side.stageDir, at: new Date().toISOString(), dataMoved: true }
     writeJson(journalFile(), journal)
     spawnHelper(recoveryHelperScript({ target, candidate: recovered.app, backup: side.backup, pid: process.pid, executable: basename(process.execPath) }), { log: updatesLog() }).unref()
     set({ status: 'restarting' })
@@ -575,7 +588,7 @@ export function rollBack(): boolean {
   const j = readJournal()
   const target = appBundleOf(process.execPath)
   const backup = backupOf(j)
-  if (!j || !target || !backup || !app.isPackaged) return false
+  if (!j || j.dataMoved || !target || !backup || !app.isPackaged) return false
   const here = current()
   try {
     const helper = helperOf(j)

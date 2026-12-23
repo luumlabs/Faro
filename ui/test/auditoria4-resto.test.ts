@@ -39,11 +39,13 @@ function todayFixture() {
   const asked: { path: string; answer: ReturnType<typeof later<any>> }[] = []
   const listeners = new Map<string, () => void>()
   const events = { addEventListener: (name: string, cb: () => void) => { listeners.set(name, cb) }, removeEventListener: (name: string) => { listeners.delete(name) } }
-  const useToday = load('api/today.ts', { react: h.react, './quiet.ts': quiet, './store.ts': { useStore: (f: any) => f(state), api: () => ({ get: (path: string) => { const answer = later<any>(); asked.push({ path, answer }); return answer.promise } }) } }, { window: events, document: { ...events, visibilityState: 'visible' } }).useToday
+  const page = { window: events, document: { ...events, visibilityState: 'visible' } }
+  const front = load('api/front.ts', { react: h.react }, page)
+  const useToday = load('api/today.ts', { react: h.react, './front.ts': front, './quiet.ts': quiet, './store.ts': { useStore: (f: any) => f(state), api: () => ({ get: (path: string) => { const answer = later<any>(); asked.push({ path, answer }); return answer.promise } }) } }, page).useToday
   return { ...h, state, asked, listeners, draw: () => h.render(useToday) }
 }
 
-test('C080: a max-wait Today read applies even if another activity event arrives mid-flight', async (t) => {
+test('a max-wait Today read applies even if another activity event arrives mid-flight', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] })
   const f = todayFixture()
   try {
@@ -64,7 +66,7 @@ test('C080: a max-wait Today read applies even if another activity event arrives
   } finally { f.unmount() }
 })
 
-test('C070: midnight and returning to the front refresh Today without an unrelated server event', async (t) => {
+test('midnight and returning to the front refresh Today without an unrelated server event', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: new Date(2026, 10, 14, 23, 59, 30).getTime() })
   const f = todayFixture()
   try {
@@ -77,7 +79,7 @@ test('C070: midnight and returning to the front refresh Today without an unrelat
   } finally { f.unmount() }
 })
 
-test('C070: the real Bitacora component derives labels from its minute clock', () => {
+test('the real Bitacora component derives labels from its minute clock', () => {
   let time = new Date(2026, 10, 14, 23, 0).getTime()
   const dates: number[] = []
   const state = { settings: {}, approvals: [], asks: [], running: {} }
@@ -101,7 +103,7 @@ test('C070: the real Bitacora component derives labels from its minute clock', (
   assert.deepEqual(dates, [14, 15])
 })
 
-test('C020: first Quick dictation resolves its current conversation before transcribing', async () => {
+test('first Quick dictation resolves its current conversation before transcribing', async () => {
   const calls: string[] = []
   const current = async (agent: string) => { calls.push('current:' + agent); return { id: 'private-chat' } }
   const transcribe = async (_audio: string, id: string) => { assert.equal(id, 'private-chat'); calls.push('transcribe:' + id); return 'words' }
@@ -116,7 +118,7 @@ test('C020: first Quick dictation resolves its current conversation before trans
   assert.deepEqual(calls, ['transcribe:private-chat', 'current:main'], 'leaving during context lookup does not upload the take')
 })
 
-test('C051: stable native codes always show the interface language, independent of the native message', () => {
+test('stable native codes always show the interface language, independent of the native message', () => {
   let language: 'en' | 'es' = 'en'
   const platform = load('api/platform.ts', { '@capacitor/core': { Capacitor: { isNativePlatform: () => false }, registerPlugin: () => ({}) }, '../i18n/index.ts': { ...i18n, t: (key: any) => i18n.tIn(language, key) } }, { window: {}, location: { search: '' } })
   const codes = ['AUTH_FAILED', 'BIOMETRY_UNAVAILABLE', 'KEYCHAIN_ERROR', 'CRYPTO_ERROR', 'INVALID_ARGUMENT', 'USER_CANCEL', 'SIGN_FAILED', 'NO_KEY', 'UNKNOWN']
@@ -135,7 +137,7 @@ test('C051: stable native codes always show the interface language, independent 
   } finally { language = 'en' }
 })
 
-test('C072: a ready mobile session recovers a lost sign-in, while transient states and leaving do not reboot', async (t) => {
+test('a ready mobile session recovers a lost sign-in, while transient states and leaving do not reboot', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const h = hooks()
   let requests = 0
@@ -182,7 +184,7 @@ test('C072: a ready mobile session recovers a lost sign-in, while transient stat
   } finally { h.unmount() }
 })
 
-test('C138: the viewport allows magnification in the native web view', () => {
+test('the viewport allows magnification in the native web view', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
   const viewport = /<meta name="viewport" content="([^"]+)"/.exec(html)![1]!
   assert.doesNotMatch(viewport, /user-scalable=no|maximum-scale=1(?:,|$)/)

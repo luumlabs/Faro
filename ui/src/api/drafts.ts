@@ -1,7 +1,7 @@
 /*
- * «Donde lo dejaste»: what she was writing waits for her (plan §4, mac → motion). Each conversation keeps its
- * half-written words on this device (`faro.draft.<conversationId>`), so going to Hoy and back, ⌘[, a reload or
- * a relaunch never loses them. The Composer reads (and fits) on mount, writes on change and clears after a send.
+ * «Donde lo dejaste»: what she was writing waits for her. Each conversation keeps its half-written words on this
+ * device (`faro.draft.<conversationId>`), so going to Hoy and back, ⌘[, a reload or a relaunch never loses them. The
+ * Composer reads (and fits) on mount, writes on change and clears after a send.
  *
  * Rules: at most 50 drafts (the oldest go first), none older than 30 days, and never anything from an incognito
  * chat. On Android, each edit initiates a durable IndexedDB write. Elsewhere writes are debounced (300 ms),
@@ -311,9 +311,9 @@ export function createDrafts(opts: {
   }
 
   /**
-   * Her words from a message that did not go (A210): the bubble and its payload live only on this screen, and a
-   * relaunch would lose them, so they wait in the field's draft. Written at once (the page may be about to go),
-   * only when the field has nothing of hers, never for a secret, an incognito or a private conversation.
+   * Her words from a message that did not go: the bubble and its payload live only on this screen, and a relaunch
+   * would lose them, so they wait in the field's draft. Written at once (the page may be about to go), only when the
+   * field has nothing of hers, never for a secret, an incognito or a private conversation.
    */
   function keepUnsent(id: string | null | undefined, incognito: boolean, text: string, owner = id, requestId?: string) {
     if (!id || !owner || incognito || isDraftBlocked(owner) || isDraftBlocked(id) || isVaultSecretText(text) || !text.trim() || readDraft(id)) return

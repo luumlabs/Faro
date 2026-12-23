@@ -8,9 +8,9 @@ import { Vault } from '../src/services/vault.ts'
 import { setLanguage } from '../src/i18n/index.ts'
 
 /*
- * Fourth audit, Cofre leftovers: a card or a Pass login whose row could not be written leaves no secret behind (C088),
- * a login used from an incognito chat does not record which site or account (C124), and the card authorization is
- * only valid for its own site, conversation and agent, for the 20 minutes it lasts (C031).
+ * A card or a Pass login whose row could not be written leaves no secret behind, a login used from an incognito chat
+ * does not record which site or account, and the card authorization is only valid for its own site, conversation and
+ * agent, for the 20 minutes it lasts.
  */
 
 setLanguage('es')
@@ -33,7 +33,7 @@ function vault() {
 
 const CARD = { number: '4242424242424242', expMonth: '12', expYear: '2031', cvc: '123', name: 'Ana Pérez' }
 
-test('a card whose row cannot be written leaves nothing in the secret store (C088)', async () => {
+test('a card whose row cannot be written leaves nothing in the secret store', async () => {
   const { v, db, store, cleanup } = vault()
   try {
     // The row fails to write (full disk, I/O error): a trigger makes the insert throw the same way.
@@ -50,7 +50,7 @@ test('a card whose row cannot be written leaves nothing in the secret store (C08
   }
 })
 
-test('a login used from an incognito chat does not record which site or account (C124)', async () => {
+test('a login used from an incognito chat does not record which site or account', async () => {
   const { v, db, cleanup } = vault()
   try {
     const item = await v.addLogin({ domain: 'clinica.example', username: 'ana@example.com', password: 'secreto', agents: ['agt_1'] })
@@ -65,7 +65,7 @@ test('a login used from an incognito chat does not record which site or account 
   }
 })
 
-test('a card authorization is only good on its own site, in its conversation, for its agent and for its 20 minutes (C031)', async () => {
+test('a card authorization is only good on its own site, in its conversation, for its agent and for its 20 minutes', async () => {
   const { v, db, cleanup } = vault()
   try {
     const entry = v.authorize({ agentId: 'agt_1', conversationId: 'cnv_a', approvalId: null, ruleId: null, merchant: 'Tienda', domain: 'tienda.example', amountCents: 1500, currency: 'eur', description: 'Zapatos', vaultItem: null })
@@ -90,7 +90,7 @@ test('a card authorization is only good on its own site, in its conversation, fo
   }
 })
 
-test('card fill uses the real ledger guard before any secret or browser fill (C031)', async () => {
+test('card fill uses the real ledger guard before any secret or browser fill', async () => {
   const { browserTools } = await import('../src/tools/browser.ts')
   const fill = browserTools.find(t => t.name === 'browser_fill_card') as import('../src/tools/types.ts').Tool<{ authorization: string; number_ref: string }>
   const { v, db, cleanup } = vault()

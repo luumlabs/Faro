@@ -352,7 +352,7 @@ class FaroBridgeViewController: CAPBridgeViewController {
     }
 
     /// Tells the page synchronously as the scene enters background or foreground so
-    /// unsent drafts flush immediately and «Faro conectándose…» paints before frame 1.
+    /// unsent drafts flush immediately and «Volviendo a conectar…» paints before frame 1.
     private func watchSceneLifecycle() {
         let center = NotificationCenter.default
         keyboardWatch.append(center.addObserver(forName: UIScene.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in

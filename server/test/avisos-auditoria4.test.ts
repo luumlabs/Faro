@@ -25,7 +25,7 @@ function fixture(t: any, host: 'app' | 'server' = 'app') {
 }
 const allDay = (day: string, zone = 'America/New_York') => ({ title: 'All-day appointment', start: day, end: new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10), timeZone: zone, allDay: true, calendarId: 'faro', location: '', notes: '', repeat: 'none', reminderMinutes: 0 })
 
-test('C008: all-day alarm wakes in its event zone across DST; late Mac and phone agree', t => {
+test('all-day alarm wakes in its event zone across DST; late Mac and phone agree', t => {
   const { app } = fixture(t)
   app.db.setSetting('rhythm.quiet', { start: '23:00', end: '09:15' })
   internalCalendar(app).create(allDay('2030-03-10'), randomUUID()) // New York changes to daylight time
@@ -38,7 +38,7 @@ test('C008: all-day alarm wakes in its event zone across DST; late Mac and phone
   assert.equal(fireCalendarAlarms(app, Date.parse('2030-03-10T22:01:00Z')), 0)
 })
 
-test('C008: an unhandled all-day alarm expires at its civil end, not five minutes after midnight', t => {
+test('an unhandled all-day alarm expires at its civil end, not five minutes after midnight', t => {
   const { app } = fixture(t)
   internalCalendar(app).create({ ...allDay('2030-11-03'), reminderMinutes: 30 }, randomUUID())
   const [alarm] = calendarAlarms(app, Date.parse('2030-11-03T00:00:00Z'), Date.parse('2030-11-04T00:00:00Z'))
@@ -47,7 +47,7 @@ test('C008: an unhandled all-day alarm expires at its civil end, not five minute
   assert.equal(fireCalendarAlarms(app, alarm!.expires), 0)
 })
 
-test('C086: note/location edits do not repeat a received alarm; moving its alarm does', t => {
+test('note/location edits do not repeat a received alarm; moving its alarm does', t => {
   const { app } = fixture(t)
   const cal = internalCalendar(app)
   const start = new Date(Date.now() + 3600000)
@@ -65,7 +65,7 @@ test('C086: note/location edits do not repeat a received alarm; moving its alarm
   assert.equal(fireCalendarAlarms(app, moved.at + 1000), 1)
 })
 
-test('C024: only explicit reminders have stand-ins in either language; conditional and legacy tasks still run', t => {
+test('only explicit reminders have stand-ins in either language; conditional and legacy tasks still run', t => {
   const { app, agent } = fixture(t)
   const from = new Date(), at = new Date(+from + 3600000).toISOString()
   const texts = ['Mira el precio y avísame solo si baja de 100', 'Revisa el correo; notifica solo si es importante', 'Comprueba la copia; notifica solo si falla', 'Resume noticias; dime lo importante', 'Check the price and notify me only if it drops', 'Remind me to call mom']
@@ -79,7 +79,7 @@ test('C024: only explicit reminders have stand-ins in either language; condition
   assert.equal(app.tasks.get(explicit.id).reminder, true)
 })
 
-test('C106=C111: a delayed active report cannot overwrite a newer lock or acquire a new timestamp', async t => {
+test('a delayed active report cannot overwrite a newer lock or acquire a new timestamp', async t => {
   const { app } = fixture(t)
   let resolve!: (idle: number | null) => void, clock = Date.now()
   const push = new PushService(app, { clock: () => clock, herIdle: () => new Promise(r => { resolve = r }) })
@@ -114,7 +114,7 @@ test('an approval on a phone\'s lock screen names the workspace desktop on a Far
   }
 })
 
-test('C048: travel discards old-zone learning immediately and manual hours survive', t => {
+test('travel discards old-zone learning immediately and manual hours survive', t => {
   const { app } = fixture(t)
   const saved = process.env.TZ
   t.after(() => { if (saved === undefined) delete process.env.TZ; else process.env.TZ = saved; resetZone() })
@@ -133,7 +133,7 @@ test('C048: travel discards old-zone learning immediately and manual hours survi
   assert.equal(rhythm(app.db).wakeTypical, '08:10')
 })
 
-test('C065/C071: English digest counts, approval text and stand-ins are fully localized; a security notice leads without buttons written by code', t => {
+test('English digest counts, approval text and stand-ins are fully localized; a security notice leads without buttons written by code', t => {
   const { app, agent } = fixture(t); setLanguage('en')
   const chat = app.conversations.create(agent.id)
   deliverNotice(app, { agentId: agent.id, conversationId: chat.id, title: 'Security alert: unusual activity', body: 'A new sign in attempt.', nivel: 'resumen', porQueAhora: 'seguridad', origin: 'background' })
@@ -157,7 +157,7 @@ test('C065/C071: English digest counts, approval text and stand-ins are fully lo
   assert.match(approvalLockText({ category: 'shell', tier: 1, action: {} as any }, 'Faro').body, /Ejecutar/)
 })
 
-test('C065: routine buttons keep their action after the interface language changes', t => {
+test('routine buttons keep their action after the interface language changes', t => {
   const { app, agent } = fixture(t)
   setLanguage('en')
   const chat = app.conversations.create(agent.id)
@@ -178,7 +178,7 @@ test('C065: routine buttons keep their action after the interface language chang
   assert.deepEqual(scheduled.schedule, { type: 'daily', time: '09:00', days: [1, 2, 3, 4, 5] })
 })
 
-test('C024: task_schedule persists the explicit flag, defaults to false, and changes no task execution', async t => {
+test('task_schedule persists the explicit flag, defaults to false, and changes no task execution', async t => {
   const { app, agent } = fixture(t)
   const { coreTools } = await import('../src/tools/core.ts')
   const tool = coreTools.find(t => t.name === 'task_schedule')!
@@ -194,7 +194,7 @@ test('C024: task_schedule persists the explicit flag, defaults to false, and cha
   assert.ok(tasks.every(t => t.enabled && t.nextRunAt))
 })
 
-test('C084: a watch storage failure logs only its ID, never its private title, in both scheduling paths', async t => {
+test('a watch storage failure logs only its ID, never its private title, in both scheduling paths', async t => {
   const { app, agent } = fixture(t)
   const { log } = await import('../src/util.ts')
   const { agendaTick } = await import('../src/services/agenda.ts')
@@ -216,7 +216,7 @@ test('C084: a watch storage failure logs only its ID, never its private title, i
   assert.ok(logs.every(s => !s.includes(privateTitle)))
 })
 
-test('C065: an English digest without a brief localizes plurals, conjunctions and overflow', t => {
+test('an English digest without a brief localizes plurals, conjunctions and overflow', t => {
   const { app, agent } = fixture(t); setLanguage('en')
   const chat = app.conversations.create(agent.id)
   for (const question of ['What time should the walk start?', 'Which color would you like for the room?']) createAsk(app, { agentId: agent.id, conversationId: chat.id, originConversationId: chat.id, tainted: false, question, why: 'A choice', options: [{ label: 'First', then: 'One' }, { label: 'Second', then: 'Two' }], nivel: 'resumen', origin: 'background', foreground: false })
@@ -227,7 +227,7 @@ test('C065: an English digest without a brief localizes plurals, conjunctions an
   assert.doesNotMatch(digest.body, /pregunta|aviso|rutina|espera|más/)
 })
 
-test('C065: the digest item for a paused routine is English too', async t => {
+test('the digest item for a paused routine is English too', async t => {
   const { app, agent } = fixture(t); setLanguage('en')
   const { pauseUnwatchedRoutines } = await import('../src/services/automations.ts')
   const chat = app.conversations.create(agent.id)
@@ -238,7 +238,7 @@ test('C065: the digest item for a paused routine is English too', async t => {
   assert.equal(item!.title, 'I paused “Synthetic routine”: its notifications went unseen for 2 weeks')
 })
 
-test('C008: a late scan and the phone use the same current learned waking time', t => {
+test('a late scan and the phone use the same current learned waking time', t => {
   const { app } = fixture(t)
   const now = new Date()
   for (let i = 21; i >= 2; i--) {

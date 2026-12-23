@@ -99,10 +99,10 @@ const MENTIONS = [
 ]
 
 /**
- * Her words that the last gate of the reading holds (D7, 23 Nov), from every list of hers in this file: some carry no
- * value, but a word around their label could be one («GitHub», «Leo», «ajustes», «web»), and some are values the rules
- * read as her sentence («la contraseña del wifi perro»). They go to the private form, and one tap of «Enviar tal cual»
- * sends the ones that are hers as she wrote them; the rest of each list still reaches Faro.
+ * Her words that the last gate of the reading holds, from every list of hers in this file: some carry no value, but a
+ * word around their label could be one («GitHub», «Leo», «ajustes», «web»), and some are values the rules read as her
+ * sentence («la contraseña del wifi perro»). They go to the private form, and one tap of «Enviar tal cual» sends the
+ * ones that are hers as she wrote them; the rest of each list still reaches Faro.
  */
 const GATE_HOLDS = new Set<string>([
   'Si GitHub pide contraseña o un código, pídeselo a Leo.', 'Mira mi API key de OpenAI en ajustes', 'What is the wifi password at home?',
@@ -253,8 +253,8 @@ const VALUE_ANY_WAY: Record<string, string[]> = {
 
 /**
  * Ten labels, sixteen ways to write one beside its value and twenty-three values. A password, a passphrase, an API key
- * or a «clave» that says whose is held with any of them (D2, D3); a token, and a bare «clave» where nothing says whose,
- * only with a key's look or a number (a token is a machine's string or a model's piece of text; «la clave» is also «the
+ * or a «clave» that says whose is held with any of them; a token, and a bare «clave» where nothing says whose, only
+ * with a key's look or a number (a token is a machine's string or a model's piece of text; «la clave» is also «the
  * crux»).
  */
 const LABELS = ['contraseña', 'Contraseña', 'password', 'Password', 'clave', 'clave del wifi', 'API key', 'api key', 'token', 'passphrase']
@@ -287,8 +287,8 @@ const SAID_ABOUT = [
 ]
 
 /**
- * What the rules of shared/vault-chat.ts leave to her, though a version before held it. Each group says why it is hers
- * under the decisions of 23 Nov (D2–D6).
+ * What the rules of shared/vault-chat.ts leave to her, though a version before held it. Each group says why it is
+ * hers.
  */
 const BY_THE_RULES_HERS: Record<string, string[]> = {
   'with an article and no verb before it, a word after the label and what tells which one may be her sentence going on («la contraseña del banco caducó»)': [
@@ -336,9 +336,9 @@ const BY_THE_RULES_HELD: Record<string, string[]> = {
 }
 
 /**
- * What the decisions of 23 Nov hold, though the rules before them (3f845cfa) let it through: a frame gives its label a
- * value whatever the value looks like (D2), and a «clave» that says whose takes any value (D3). Where a human reads a
- * description, the sentence is held too: by its shape it is a value, and «Enviar tal cual» sends it with one tap.
+ * What is held though it could look like hers: a frame gives its label a value whatever the value looks like, and a
+ * «clave» that says whose takes any value. Where a human reads a description, the sentence is held too: by its shape
+ * it is a value, and «Enviar tal cual» sends it with one tap.
  */
 const DECIDED_HELD: Record<string, string[]> = {
   'a verb that uses, hands over or changes it gives the word after it, or after its «a» or «to» (D2)': [
@@ -414,7 +414,7 @@ test('a draft keeps her words about a password, never a value nor one still bein
     drafts.flushDrafts()
     assert.equal(drafts.readDraft('borrador'), text)
   }
-  // What the last gate holds is not kept as a draft either: a word around its label may be a value (D7).
+  // What the last gate holds is not kept as a draft either: a word around its label may be a value.
   for (const text of LONG_HELD) assert.equal(draftMayHoldSecret(text), true, text.slice(0, 40))
   // Each step of a value being typed after its label, before it has a value's shape.
   for (const typed of ['password hunte', 'mi contraseña es hunte', 'contraseña: G', 'la clave del wifi de casa es ca', 'Mi contraseña de Cuadernia\nGat', 'mi contraseña es ']) {
@@ -631,7 +631,7 @@ const ROUND2_MENTIONS = [
   "I don't want to add this to the vault",
 ]
 
-test("round 2 secrets: every proven shape, separator, clause, recovery key, passphrase, and Cofre delivery is held", () => {
+test("every proven shape, separator, clause, recovery key, passphrase, and Cofre delivery is held", () => {
   const missed: string[] = []
   for (const [group, texts] of Object.entries(ROUND2_SECRETS)) {
     for (const text of texts) {
@@ -641,7 +641,7 @@ test("round 2 secrets: every proven shape, separator, clause, recovery key, pass
   assert.deepEqual(missed, [])
 })
 
-test("round 2 mentions: ordinary Spanish and English mentions stay in the conversation", () => {
+test("ordinary Spanish and English mentions stay in the conversation", () => {
   const held: string[] = []
   for (const text of ROUND2_MENTIONS) {
     if (isVaultSecretText(text) !== GATE_HOLDS.has(text)) held.push(text)
@@ -649,7 +649,7 @@ test("round 2 mentions: ordinary Spanish and English mentions stay in the conver
   assert.deepEqual(held, [])
 })
 
-test("round 2 end-to-end: secrets stay out of model, asks, messages DB (keyWrittenInChat), and localStorage drafts", async t => {
+test("end to end, those secrets stay out of model, asks, messages DB (keyWrittenInChat), and localStorage drafts", async t => {
   const f = await mac(t)
   const { createAsk, answerAsk } = await import("../src/services/attention.ts")
   const { keyWrittenInChat } = await import("../src/services/provider-key.ts")
@@ -802,11 +802,11 @@ const ROUND3_SECRETS: Record<string, string[]> = {
 }
 
 const ROUND3_MENTIONS = [
-  // Finding 1: hyphenated COMPOUND_STRICT plain mentions
+  // Hyphenated COMPOUND_STRICT plain mentions
   "password-manager: Bitwarden",
   "token-limit: 4096",
   "token-budget: 8000",
-  // Finding 2(1): descriptive clauses after es/is
+  // Descriptive clauses after es/is
   "La contraseña es de cuatro dígitos",
   "La contraseña es de 12 caracteres",
   "La clave es de tipo numérico",
@@ -818,7 +818,7 @@ const ROUND3_MENTIONS = [
   "The password is written on paper",
   "My password is under the keyboard",
   "The password is managed by 1Password",
-  // Finding 2(2): COMPOUND_VALUE non-value predicates
+  // COMPOUND_VALUE non-value predicates
   "Password recovery works via SMS",
   "Password recovery is available in settings",
   "Password reset is sent by email",
@@ -829,16 +829,16 @@ const ROUND3_MENTIONS = [
   "The token header is sent automatically",
   "The API key file is stored locally",
   "The token id is logged for debugging",
-  // Finding 2(3): TOKEN_ORDINAL_BEFORE LLM prose
+  // TOKEN_ORDINAL_BEFORE LLM prose
   "The first token is always BOS",
   "The last token is EOS",
   "El último token es el punto final",
   "The first token latency is 120ms",
-  // Finding 2(4): 3+ word quoted errors
+  // 3+ word quoted errors
   "La web dice que la contraseña es \"no es válida\"",
   "The error says the password is \"not strong enough\"",
   "The site says password \"must contain a number\"",
-  // Finding 9: keepIntent + somethingToKeep false positives
+  // keepIntent + somethingToKeep false positives
   "¿Se puede guardar esto en el Cofre?",
   "¿Puedo guardar credenciales en el Cofre?",
   "Can I save this in the vault?",
@@ -850,7 +850,7 @@ const ROUND3_MENTIONS = [
   "No sé por qué me pide guardar esto en el Cofre",
 ]
 
-test("round 3 secrets: every proven secret across all 9 findings is held in chat and drafts", () => {
+test("secrets among compounds, clauses and quoted errors are held in chat and drafts", () => {
   const missed: string[] = []
   const draftMissed: string[] = []
   for (const [group, texts] of Object.entries(ROUND3_SECRETS)) {
@@ -863,7 +863,7 @@ test("round 3 secrets: every proven secret across all 9 findings is held in chat
   assert.deepEqual(draftMissed, [])
 })
 
-test("round 3 mentions: every proven plain mention stays in the conversation", () => {
+test("plain mentions beside them stay in the conversation", () => {
   const held: string[] = []
   for (const text of ROUND3_MENTIONS) {
     if (isVaultSecretText(text) !== GATE_HOLDS.has(text)) held.push(text)
@@ -871,7 +871,7 @@ test("round 3 mentions: every proven plain mention stays in the conversation", (
   assert.deepEqual(held, [])
 })
 
-test("round 3 end-to-end: secrets stay out of model/asks/DB/drafts and plain mentions reach the conversation", async t => {
+test("end to end, those secrets stay out of model, asks, DB and drafts, and plain mentions reach the conversation", async t => {
   const f = await mac(t)
   const { createAsk, answerAsk } = await import("../src/services/attention.ts")
   const { keyWrittenInChat } = await import("../src/services/provider-key.ts")
@@ -1072,7 +1072,7 @@ const ROUND4_MENTIONS = [
   "Constancia: la clave",
 ]
 
-test("round 4 secrets: all Judge 4 leaks are held in chat and drafts", () => {
+test("what gives a value in a roundabout way is held in chat and drafts", () => {
   const missed: string[] = []
   const draftMissed: string[] = []
   for (const [group, texts] of Object.entries(ROUND4_SECRETS)) {
@@ -1085,7 +1085,7 @@ test("round 4 secrets: all Judge 4 leaks are held in chat and drafts", () => {
   assert.deepEqual(draftMissed, [])
 })
 
-test("round 4 mentions: all Judge 4 false-positive regressions stay in the conversation", () => {
+test("what only sounds like it stays in the conversation", () => {
   const held: string[] = []
   for (const text of ROUND4_MENTIONS) {
     if (isVaultSecretText(text) !== GATE_HOLDS.has(text)) held.push(text)
@@ -1093,7 +1093,7 @@ test("round 4 mentions: all Judge 4 false-positive regressions stay in the conve
   assert.deepEqual(held, [])
 })
 
-test("round 4 end-to-end: leaks stay blocked and plain mentions pass with HTTP 200", async t => {
+test("end to end, those stay blocked and plain mentions pass with HTTP 200", async t => {
   const f = await mac(t)
   const { createAsk, answerAsk } = await import("../src/services/attention.ts")
   const { keyWrittenInChat } = await import("../src/services/provider-key.ts")
@@ -1234,7 +1234,7 @@ const ROUND5_MENTIONS = [
   "Guarda la cuenta en el Cofre este fin de semana",
 ]
 
-test("round 5 secrets, drafts and mentions: all Judge 5 F1-F9 findings fixed", () => {
+test("secrets, drafts and mentions written in rarer ways are each read right", () => {
   const missed: string[] = []
   const keyMissed: string[] = []
   for (const [group, texts] of Object.entries(ROUND5_SECRETS)) {
@@ -1267,14 +1267,14 @@ test("round 5 secrets, drafts and mentions: all Judge 5 F1-F9 findings fixed", (
   assert.ok(dt < 250, `Expected linear table scan <250ms, got ${dt.toFixed(1)}ms`)
   const bigCleanTable = `${'| Servicio '.repeat(4000)}| Contraseña |\n${'| a |\n'.repeat(16666)}`
   const t1 = cpuNow()
-  // Its header beside the label («Servicio») could be a value: the last gate holds it, as fast (D7).
+  // Its header beside the label («Servicio») could be a value: the last gate holds it, as fast.
   assert.equal(isVaultSecretText(bigCleanTable), true)
   draftMayHoldSecret(bigCleanTable)
   const dt1 = cpuNow() - t1
   assert.ok(dt1 < 250, `Expected clean pipe table scan <250ms, got ${dt1.toFixed(1)}ms`)
 })
 
-test("round 5 end-to-end: F1-F9 secrets stay blocked, mentions pass with HTTP 200, drafts stay clean", async (t) => {
+test("end to end, those secrets stay blocked, mentions pass with HTTP 200, drafts stay clean", async (t) => {
   const f = await mac(t)
   for (const [n, text] of [
     "contraseña: - Gato2024",
@@ -1364,7 +1364,7 @@ const ROUND6_DRAFTS = [
   "Contraseña:\n\n\n\n12",
 ]
 
-test("round 6 findings R6-1..R6-3: linear comma-keep, false positives, and remaining secrets/drafts", async (t) => {
+test("linear comma-keep, false positives, and remaining secrets/drafts", async (t) => {
   for (const text of [
     `guarda mis credenciales en el cofre ${"a".repeat(49980)},${"b".repeat(49980)}`,
     `guarda mis credenciales en el cofre ${"a".repeat(99950)}`,
@@ -1429,7 +1429,7 @@ const ROUND7_SECRETS = [
   "Guarda en el Cofre mis datos de acceso, ana / perro",
 ]
 
-test("round 7 findings R7-1..R7-3: linear gerund keepIntent, false positives, and valor/slash/cuando parity", async (t) => {
+test("linear gerund keepIntent, false positives, and valor/slash/cuando parity", async (t) => {
   for (const text of [
     "saving vault ".repeat(7690),
     "saving x vault ".repeat(6250),

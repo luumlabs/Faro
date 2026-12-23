@@ -103,7 +103,7 @@ test('plugins: a copy installed before hashes were kept becomes updatable once i
   cleanup()
 })
 
-test('plugins: a bundled plugin is made ready where no box writes, so links a command left running puts in the copy lead nowhere closed (audit 2 R4)', async (t) => {
+test('plugins: a bundled plugin is made ready where no box writes, so links a command left running puts in the copy lead nowhere closed', async (t) => {
   const { SANDBOX_EXEC, sandboxProfile } = await import('../src/tools/seatbelt.ts')
   if (!existsSync(SANDBOX_EXEC)) return t.skip('no sandbox-exec on this Mac')
   const home = mkdtempSync(join(tmpdir(), 'faro-plug-box-'))

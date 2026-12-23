@@ -106,7 +106,7 @@ test('registry exposes shell_run, shell_processes and shell_stop in shell group 
   }
 })
 
-test('C11 lifecycle: launch background process, list it, stop it cleanly, verify OS exit and reap', live, async () => {
+test('lifecycle: launch background process, list it, stop it cleanly, verify OS exit and reap', live, async () => {
   const { app, main, ctxFor, restoreEnv } = setupWorld('ask')
   const ctx = ctxFor(main)
   try {
@@ -148,7 +148,7 @@ test('C11 lifecycle: launch background process, list it, stop it cleanly, verify
   }
 })
 
-test('C11 reap: naturally exited background process is reaped and no longer blocks session reuse', live, async () => {
+test('reap: naturally exited background process is reaped and no longer blocks session reuse', live, async () => {
   const { app, main, ctxFor, restoreEnv } = setupWorld('ask')
   const ctx = ctxFor(main)
   // The job lives until the test says so (a stopwatch would make the test a race against the machine's load).
@@ -177,7 +177,7 @@ test('C11 reap: naturally exited background process is reaped and no longer bloc
   }
 })
 
-test('C11 a second launch of the same session or command runs, and its result says an earlier run is alive; replace: true ends the earlier one first', live, async () => {
+test('a second launch of the same session or command runs, and its result says an earlier run is alive; replace: true ends the earlier one first', live, async () => {
   const { app, main, ctxFor, restoreEnv } = setupWorld('ask')
   const ctx = ctxFor(main)
   try {
@@ -229,7 +229,7 @@ test('C11 a second launch of the same session or command runs, and its result sa
   }
 })
 
-test('C11 isolation & cleanup: isolated per App and per agent; cleaned on retireAgentWork and eraseAll without touching peers', live, async () => {
+test('isolation & cleanup: isolated per App and per agent; cleaned on retireAgentWork and eraseAll without touching peers', live, async () => {
   const wA = setupWorld('ask')
   const wB = setupWorld('ask')
   try {
@@ -275,7 +275,7 @@ test('C11 isolation & cleanup: isolated per App and per agent; cleaned on retire
   }
 })
 
-test('C11 safety guards: never lists, signals, or kills external processes, Faro itself, its parent, what started it or its own group', live, async () => {
+test('safety guards: never lists, signals, or kills external processes, Faro itself, its parent, what started it or its own group', live, async () => {
   const { app, main, ctxFor, restoreEnv } = setupWorld('ask')
   const ctx = ctxFor(main)
   const external = spawn('/bin/sleep', ['120'], { detached: true, stdio: 'ignore' })
@@ -330,7 +330,7 @@ test('C11 safety guards: never lists, signals, or kills external processes, Faro
   }
 })
 
-test('C11 Stop abort: aborting shell_run stops foreground and & children and reaps cleanly', live, async () => {
+test('Stop abort: aborting shell_run stops foreground and & children and reaps cleanly', live, async () => {
   const { app, main, ctxFor, restoreEnv } = setupWorld('ask')
   const ac = new AbortController()
   const mark = `faro-c11-abort-${process.pid}-${Date.now()}`
@@ -353,7 +353,7 @@ test('C11 Stop abort: aborting shell_run stops foreground and & children and rea
   }
 })
 
-test('C11 Faro quitting ends what a command still runs in the foreground and leaves running what it left in the background on purpose', live, async () => {
+test('Faro quitting ends what a command still runs in the foreground and leaves running what it left in the background on purpose', live, async () => {
   const wA = setupWorld('ask')
   const wB = setupWorld('ask')
   let pidA = 0
@@ -383,7 +383,7 @@ test('C11 Faro quitting ends what a command still runs in the foreground and lea
   }
 })
 
-test('C11 closedToShell: allows read-only system root CA inspection while keeping user/System keychains and writes closed', () => {
+test('closedToShell: allows read-only system root CA inspection while keeping user/System keychains and writes closed', () => {
   for (const mode of ['ask', 'auto'] as const) {
     assert.equal(closedToShell('head -c 32 /System/Library/Keychains/SystemRootCertificates.keychain', mode), false)
     assert.equal(closedToShell('head -c 32 /System/Library/Keychains/SystemRootCertificates.keychain >/dev/null', mode), false)
@@ -397,7 +397,7 @@ test('C11 closedToShell: allows read-only system root CA inspection while keepin
   }
 })
 
-test('C11 R2-1 incognito isolation & cleanup: normal and incognito chats never see, collide with, or stop each other; endIncognito stops and purges them', live, async () => {
+test('incognito isolation & cleanup: normal and incognito chats never see, collide with, or stop each other; endIncognito stops and purges them', live, async () => {
   const { app, main, restoreEnv } = setupWorld('ask')
   const normalConv = app.conversations.create(main.id)
   const inc1Conv = app.conversations.create(main.id, 'chat', '', true)
@@ -449,7 +449,7 @@ test('C11 R2-1 incognito isolation & cleanup: normal and incognito chats never s
   }
 })
 
-test('C11 R2-2 tainted gate: shell_stop raises tier to 2 when tainted; shell_processes is tainted only by jobs of its own conversation', live, async () => {
+test('tainted gate: shell_stop raises tier to 2 when tainted; shell_processes is tainted only by jobs of its own conversation', live, async () => {
   const { app, main, ctxFor, restoreEnv } = setupWorld('ask')
   const cleanCtx = ctxFor(main)
   const taintedCtx = { ...ctxFor(main), tainted: true }
@@ -481,7 +481,7 @@ test('C11 R2-2 tainted gate: shell_stop raises tier to 2 when tainted; shell_pro
   }
 })
 
-test('C11 R2-3 PID/PGID recycling: rejects recycled leader, mismatched lstartMs, and unrelated PIDs while keeping observed children and grandchildren', () => {
+test('PID/PGID recycling: rejects recycled leader, mismatched lstartMs, and unrelated PIDs while keeping observed children and grandchildren', () => {
   const t0 = Date.now()
   const observed = new Map<number, number>([[44451, t0]])
   const res = filterSafeGroupMembers(
@@ -509,7 +509,7 @@ test('C11 R2-3 PID/PGID recycling: rejects recycled leader, mismatched lstartMs,
   assert.deepEqual(resValid.safe.map((m) => m.pid), [44451, 44452])
 })
 
-test('C11 R2-4 safe stop on ps failure: a failed re-check before the SIGKILL leaves the job tracked and alive; a running command is stopped with no ps at all', live, async () => {
+test('safe stop on ps failure: a failed re-check before the SIGKILL leaves the job tracked and alive; a running command is stopped with no ps at all', live, async () => {
   const { app, main, ctxFor, restoreEnv } = setupWorld('ask')
   const ctx = ctxFor(main)
   const termLog = join(realpathSync(mkdtempSync(join(tmpdir(), 'faro-shell-term-'))), 'term.log')
@@ -561,7 +561,7 @@ test('C11 R2-4 safe stop on ps failure: a failed re-check before the SIGKILL lea
   }
 })
 
-test('C11 R2-5 bounded history & TTL: evicts old finished entries while keeping active entries intact', live, async () => {
+test('bounded history & TTL: evicts old finished entries while keeping active entries intact', live, async () => {
   const { app, main, ctxFor, restoreEnv } = setupWorld('ask')
   const ctx = ctxFor(main)
   try {
@@ -588,7 +588,7 @@ test('C11 R2-5 bounded history & TTL: evicts old finished entries while keeping 
   }
 })
 
-test('C11 R2-6 two simultaneous shell_run calls with the same session both run: nothing in the code refuses a second launch', live, async () => {
+test('two simultaneous shell_run calls with the same session both run: nothing in the code refuses a second launch', live, async () => {
   const { app, main, ctxFor, restoreEnv } = setupWorld('ask')
   try {
     const [r1, r2] = await Promise.all([
@@ -608,7 +608,7 @@ test('C11 R2-6 two simultaneous shell_run calls with the same session both run: 
   }
 })
 
-test('C11 R2-6 a run that ends while a second run of its session reads the process table stays tracked: both are listed and both are stopped', live, async () => {
+test('a run that ends while a second run of its session reads the process table stays tracked: both are listed and both are stopped', live, async () => {
   const { app, main, ctxFor, restoreEnv } = setupWorld('ask')
   const real = processTable.read
   const pids: number[] = []
@@ -668,7 +668,7 @@ test('C11 R2-6 a run that ends while a second run of its session reads the proce
   }
 })
 
-test('C11 a stop that ends a job while its run is still ending is not undone by that end: the job stays stopped, unlisted and without pids', live, async () => {
+test('a stop that ends a job while its run is still ending is not undone by that end: the job stays stopped, unlisted and without pids', live, async () => {
   const { app, main, ctxFor, restoreEnv } = setupWorld('ask')
   const ctx = ctxFor(main)
   const real = processTable.read

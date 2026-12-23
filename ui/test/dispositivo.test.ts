@@ -1,6 +1,6 @@
 /*
  * Faro's iOS app runs on the iPhone and on the iPad. What it says about the device in her hands names that one
- * («Conecta este iPad con tu base Faro»), and what the Mac, the server and the app say about the devices she connects
+ * («Conecta este iPad con Faro»), and what the Mac, the server and the app say about the devices she connects
  * names both («Tu iPhone o iPad»): she set Faro up on an iPad and Ajustes only spoke of connecting an iPhone.
  */
 import { test } from 'node:test'
@@ -36,11 +36,11 @@ test('outside the iOS app nothing says «este {device}»: the Mac and a browser 
 })
 
 test('every message has {device} without being handed it', () => {
-  assert.equal(t('bienvenida.conecta'), 'Conecta este iPhone con tu base Faro')
-  assert.equal(t('ajustes.unidoA', { mac: 'faro-mac' }), 'Este iPhone está conectado con tu base Faro (faro-mac).', 'beside the holes a caller fills')
+  assert.equal(t('bienvenida.conecta'), 'Conecta este iPhone con Faro')
+  assert.equal(t('ajustes.unidoA', { mac: 'faro-mac' }), 'Este iPhone está conectado con Faro en faro-mac.', 'beside the holes a caller fills')
   assert.equal(tIn('en', 'ajustes.desconectar'), 'Disconnect this iPhone')
   // What an iPad reads: the same messages with its name in the hole.
-  assert.equal(t('bienvenida.conecta', { device: 'iPad' }), 'Conecta este iPad con tu base Faro')
+  assert.equal(t('bienvenida.conecta', { device: 'iPad' }), 'Conecta este iPad con Faro')
   assert.equal(tIn('en', 'bienvenida.etapaLlave', { device: 'iPad' }), 'Making this iPad’s key…')
   assert.equal(t('platform.faceIdNoDisponible', { device: 'iPad', proof: 'Touch ID' }), 'Touch ID no está disponible. Desbloquea el iPad con tu código, comprueba Touch ID en Ajustes y vuelve a intentarlo.')
 })

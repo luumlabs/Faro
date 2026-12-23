@@ -218,7 +218,7 @@ const showSlides = defineTool<{ title?: string; subtitle?: string; slides?: unkn
   },
 })
 
-// ── Choice slides and their questions (docs/profundidad/05 · V1, V5) ─────────────────────────────────────────
+// ── Choice slides and their questions ─────────────────────────────────────────
 //
 // A tap on a choice slide answers an `ask_person` question by the question's option id. The slide's options are
 // therefore never the model's own copy: they are rewritten from the question (ids, labels, which is recommended),
@@ -358,8 +358,8 @@ function linkChoices(ctx: ToolContext, deck: Deck, at: (s: Slide, shown: number)
 }
 
 /**
- * Served messages: a deck's choice slides carry where their question stands (docs/profundidad/05 · V6), so a deck
- * opened again tomorrow still says what she chose, after the question left the app's live list.
+ * Served messages: a deck's choice slides carry where their question stands, so a deck opened again tomorrow still
+ * says what she chose, after the question left the app's live list.
  */
 export function withChoiceState<T extends object>(db: Db, m: T): T {
   const { visual: v, conversationId } = m as { visual?: VisualPayload; conversationId?: string }

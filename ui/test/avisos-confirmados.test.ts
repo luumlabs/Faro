@@ -5,7 +5,7 @@ import { readDelivered } from '../src/api/notices/rules.ts'
 
 /*
  * A push Apple took is not yet a notice the iPhone showed (APNs keeps one notification for a phone that is offline):
- * the phone confirms what it really showed, and the Mac counts the rest as shown only provisionally (A114).
+ * the phone confirms what it really showed, and the Mac counts the rest as shown only provisionally.
  */
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')

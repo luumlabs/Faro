@@ -41,7 +41,7 @@ function component(file: string, dependencies: Record<string, unknown>, globals:
   return { exports: module.exports, effects, render: (f: () => any) => { slot = 0; return f() } }
 }
 
-test('C061: CRLF fences open, close and split exactly as LF fences', () => {
+test('CRLF fences open, close and split exactly as LF fences', () => {
   assert.deepEqual(fenceStep(null, '```js\r'), { mark: '`', len: 3 })
   assert.equal(fenceStep({ mark: '`', len: 3 }, '```\r'), null)
   const text = '```js\r\nconst a = 1\r\n\r\nconst b = 2\r\n```\r\n\r\nEnd\n'
@@ -49,12 +49,12 @@ test('C061: CRLF fences open, close and split exactly as LF fences', () => {
   assert.equal(closeMarkdown('Mira:\r\n```js\r\nconst a = 1'), 'Mira:\r\n```js\r\nconst a = 1\n```')
 })
 
-test('C117: escaping a long answer preserves nested code and escapes marks after its real closing fence', () => {
+test('escaping a long answer preserves nested code and escapes marks after its real closing fence', () => {
   const code = '````md\r\n```js\r\na*b\r\n```\r\n````\r\n'
   assert.equal(calm(code + '_'.repeat(2101)), code + '\\_'.repeat(2101))
 })
 
-test('C062/C100: compound credentials go, ordinary qualified key/code values keep their destination', () => {
+test('compound credentials go, ordinary qualified key/code values keep their destination', () => {
   for (const name of ['authorization', 'passcode', 'secretkey', 'clientsecret', 'sessiontoken', 'refreshtoken', 'idtoken', 'authkey', 'passphrase', 'oauth_verifier', 'Key-Pair-Id', 'x-credential', 'hmac', 'digest']) {
     assert.equal(cleanUrl('https://example.com/?' + name + '=private&q=lamp'), 'https://example.com/?q=lamp', name)
   }
@@ -63,7 +63,7 @@ test('C062/C100: compound credentials go, ordinary qualified key/code values kee
   }
 })
 
-test('C069: a full newest page keeps older held rows, while deletions inside the answered window still go', () => {
+test('a full newest page keeps older held rows, while deletions inside the answered window still go', () => {
   const held = Array.from({ length: 700 }, (_, i) => ({ id: 'm' + (i + 1), seq: i + 1, role: 'assistant', content: '' }))
   const loaded = held.slice(400)
   assert.equal(mergeLoaded(loaded, held, held).length, 700)
@@ -74,7 +74,7 @@ test('C069: a full newest page keeps older held rows, while deletions inside the
   assert.equal(mergeLoaded(held.slice(401), held, held).length, 299, 'a short answer remains authoritative')
 })
 
-test('C139: old failed holds cannot release a new entry held by two views', async (t) => {
+test('old failed holds cannot release a new entry held by two views', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let fails = true
   const revoked: string[] = []
@@ -97,7 +97,7 @@ test('C139: old failed holds cannot release a new entry held by two views', asyn
   assert.deepEqual(revoked, ['blob:picture'])
 })
 
-test('C097: real deck keyboard handler leaves a nested scroll region alone', async () => {
+test('real deck keyboard handler leaves a nested scroll region alone', async () => {
   const deckMath = await import('../src/components/chat/visual/deck.ts')
   // A wide table that scrolls across and down by itself, inside a slide; a drawn arrow of the deck's bar.
   const deck = {} as any
@@ -123,14 +123,14 @@ test('C097: real deck keyboard handler leaves a nested scroll region alone', asy
   for (const key of ['ArrowRight', 'Home', 'End', 'PageDown', 'PageUp']) assert.equal(press(key, region), false, key)
   assert.equal(press('ArrowRight', field), false, 'a field keeps its keys')
   assert.equal(press('ArrowRight', deck), true, 'the deck itself still handles navigation')
-  // From a drawn arrow of its bar, too (it never moved before: diseno-visuales.md §1.11); never a key already used.
+  // From a drawn arrow of its bar, too; never a key already used.
   assert.equal(press('ArrowRight', button), true)
   let moved = false
   drawn.props.onKeyDown({ key: 'ArrowRight', target: deck, currentTarget: deck, defaultPrevented: true, preventDefault: () => { moved = true } })
   assert.equal(moved, false, 'a chart on the slide used that arrow')
 })
 
-test('C098: only the foremost modal owns global keys', () => {
+test('only the foremost modal owns global keys', () => {
   const deck = {} as Element, viewer = {} as Element
   const old = globalThis.document
   try {
@@ -142,7 +142,7 @@ test('C098: only the foremost modal owns global keys', () => {
   } finally { (globalThis as any).document = old }
 })
 
-test('C043: streaming hundreds of answer frames does not reparse the saved steps', () => {
+test('streaming hundreds of answer frames does not reparse the saved steps', () => {
   let rows = 0, summaries = 0, events = 0
   const c = component('chat/WorkLine.tsx', {
     '../api/store.ts': { useStore: (f: any) => f({ approvals: [], runStarts: {} }) },
@@ -166,7 +166,7 @@ test('C043: streaming hundreds of answer frames does not reparse the saved steps
 })
 
 
-test('C099: successful retries, reconciled bubbles and deleted conversations release attachment payloads', async () => {
+test('successful retries, reconciled bubbles and deleted conversations release attachment payloads', async () => {
   let event: (e: any) => void = () => {}
   const noop = () => {}
   const c = component('api/store.ts', {

@@ -7,8 +7,8 @@ import { language } from '../i18n/index.ts'
 import { passesToday } from './rhythm.ts'
 
 /*
- * What Faro's own work costs, as the agent reads it (docs/proactividad-v2.md §7): when it plans a look that repeats,
- * when it asks for its agenda (plan_check with no fields) and at each pass of the vigía.
+ * What Faro's own work costs, as the agent reads it: when it plans a look that repeats, when it asks for its agenda
+ * (plan_check with no fields) and at each pass of the vigía.
  *
  * Facts only, a few lines: the kind of model it runs on (one that costs nothing per use, her plan, or paid by use),
  * what Faro has spent by itself today against her daily cap (all its agents: the cap is on all of it), the days

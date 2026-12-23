@@ -3,7 +3,7 @@ import type { ChallengeEvidence, ChallengeLease, ChallengeVerdict } from '../../
 import { knownChallengeMark } from '../../../shared/verification-providers.ts'
 
 /*
- * The honest question after a human interaction (audit 2026-11-08 §B.3(4)): is the challenge actually solved?
+ * The honest question after a human interaction: is the challenge actually solved?
  *
  * Four independent signals, never a boolean and never «she pressed something so it must be done»:
  *   1. the site's clearance cookie (`cf_clearance`) and its expiry;

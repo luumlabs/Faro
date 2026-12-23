@@ -35,7 +35,7 @@ import type { ToolContext } from '../tools/types.ts'
 import { BANK_NOT_HERE, bankCarried, carryBank } from './bank-context.ts'
 
 /*
- * Faro plans itself (docs/proactividad-v2.md §2, §6):
+ * Faro plans itself:
  *
  *  - Checks: an agent writes down when to look at something again and why (plan_check, 15 min – 7 days, at most
  *    20 pending each). When one is due, the agent gets what to look at and the reason, and decides whether to plan
@@ -50,7 +50,7 @@ import { BANK_NOT_HERE, bankCarried, carryBank } from './bank-context.ts'
  *  - Waking up: the first heartbeat after her quiet hours (or her usual time + 30 min, as a net) delivers what waited
  *    all night in one free notice; with the morning brief in «al despertar» mode, the brief runs then and its own
  *    notice becomes that one.
- *  - A background pass only looks (docs/profundidad/02-proactividad.md A5): it reads, tells or asks; deleting,
+ *  - A background pass only looks: it reads, tells or asks; deleting,
  *    sending, paying, organizing her things or creating anything in her apps is refused in code (gate/background.ts)
  *    unless a rule of hers allows it, and becomes a question she answers in her chat. Passes are short and cheap:
  *    low reasoning, a dozen steps, a token ceiling (agents/runtime.ts), cheap sources first, and checks due around
@@ -92,7 +92,7 @@ export type CheckStatus = 'pending' | 'running' | 'done' | 'skipped' | 'failed'
 /** `stuck`: running past its lease (the pass never started or never finished, services/vigia.ts sweepCheckLeases). */
 export type CheckState = CheckStatus | 'stuck'
 
-/** What a check follows (docs/proactividad-v3.md §1): the source and the revision it already saw. */
+/** What a check follows: the source and the revision it already saw. */
 export const CHECK_SOURCE_KINDS = ['calendar', 'mail', 'connector'] as const
 export type CheckSourceKind = (typeof CHECK_SOURCE_KINDS)[number]
 export interface CheckSource {
@@ -454,7 +454,7 @@ export const sameThing = (a: string, b: string) => {
 /**
  * Another follow-up of this agent at the same moment (± 15 min) about the same thing: a pending check, or a one-off
  * task (a reminder she asked for). One follow-up per thing and moment: never a check, a task and a Reminders alarm
- * for the same 9:00 (docs/profundidad A M6).
+ * for the same 9:00.
  */
 export function followUpClash(app: Pick<App, 'db' | 'tasks'>, input: { agentId: string; at: Date; text: string; skipCheck?: string; skipTask?: string; source?: CheckSource | null }): string | null {
   const from = new Date(input.at.getTime() - CLASH_MS).toISOString()
@@ -1263,10 +1263,10 @@ function checkPrompt(app: Pick<App, 'db' | 'agents'>, r: CheckRow, at: Date, quo
 }
 
 /**
- * What an agent has in front of it in a chat turn (docs/profundidad M1, M5): the questions still open in this chat
- * (an answer typed in the composer closes its card) and the checks it planned (one no longer needed is cancelled
- * instead of running after she already decided). A check that carries more of her bank data than this chat does is
- * named, not told: it enters every chat, and would keep each one from handing work to anyone (services/bank-context.ts).
+ * What an agent has in front of it in a chat turn: the questions still open in this chat (an answer typed in the
+ * composer closes its card) and the checks it planned (one no longer needed is cancelled instead of running after she
+ * already decided). A check that carries more of her bank data than this chat does is named, not told: it enters
+ * every chat, and would keep each one from handing work to anyone (services/bank-context.ts).
  */
 export function turnNotes(app: Pick<App, 'db'> & Partial<Pick<App, 'tasks'>>, conversationId: string, agentId: string, at = new Date()): string[] {
   const lines = openAsksNote(app.db, conversationId)
@@ -1549,7 +1549,7 @@ export function runDueChecks(app: App, at = new Date()): number {
   const ts = at.toISOString()
   // What will not run is settled all at once: with proactivity off, none; and none whose moment passed for good.
   expireChecks(app, at)
-  // A check whose pass never started or never ended is freed before deciding what is due (docs/proactividad-v3.md §3).
+  // A check whose pass never started or never ended is freed before deciding what is due.
   sweepCheckLeases(app, at)
   // And a look that repeats and has ended, however it ended, gets its next one.
   repeatChecks(app, at)
@@ -1596,10 +1596,10 @@ export function runDueChecks(app: App, at = new Date()): number {
 }
 
 /**
- * A check that follows a source runs as soon as that source changes (docs/proactividad-v3.md §1): only the pending
- * checks whose stored revision differs from the observed one, and only the first five. The revision is written before
- * the pass starts (a restart between revisions does not narrate the same change again); the tick stays as recovery.
- * Quiet hours do not stop the pass: it only looks, and the triage holds any notice until she wakes up.
+ * A check that follows a source runs as soon as that source changes: only the pending checks whose stored revision
+ * differs from the observed one, and only the first five. The revision is written before the pass starts (a restart
+ * between revisions does not narrate the same change again); the tick stays as recovery. Quiet hours do not stop the
+ * pass: it only looks, and the triage holds any notice until she wakes up.
  */
 function changedAppointmentSource(db: Db, row: CheckRow, source: CheckSource, revision: number, payload: string, series: string | null): string | null {
   const fingerprint = source.condition ? calendarWatchFingerprint(payload, source.condition, series) : undefined
@@ -1695,9 +1695,9 @@ export function watchCheckSources(app: App): () => void {
 }
 
 /**
- * The doctor (docs/proactividad-v3.md §3): a check running past CHECK_LEASE_MS with no pass waiting in its agent's
- * background conversation never started or never finished. It goes back to pending once; the second time it fails
- * (one she was promised and that does not repeat goes on, like after a failed pass). Returns how many it settled.
+ * A check that got stuck: one running past CHECK_LEASE_MS with no pass waiting in its agent's background conversation
+ * never started or never finished. It goes back to pending once; the second time it fails (one she was promised and
+ * that does not repeat goes on, like after a failed pass). Returns how many it settled.
  */
 export function sweepCheckLeases(app: Pick<App, 'db' | 'runtime'>, at = new Date()): number {
   const cutoff = new Date(at.getTime() - CHECK_LEASE_MS).toISOString()
@@ -2386,7 +2386,7 @@ export async function proactiveTick(app: App, at = new Date()): Promise<void> {
 export function initProactive(app: App, at = new Date()) {
   removedByHer(app.db, at)
   // A pass cut by a quit or a crash is closed: an 'abandoned' row is a past pass with unknown cost, never one in
-  // progress forever (docs/proactividad-v3.md §3; rhythm.passesToday counts it as looked, not as running).
+  // progress forever (rhythm.passesToday counts it as looked, not as running).
   app.db.run("UPDATE background_runs SET status = 'abandoned', ended_at = ? WHERE status = 'running'", at.toISOString())
   // A hard stop between durable delivery and pass completion must not resend the single requested alert.
   app.db.run(`UPDATE checks SET status = 'done', ran_at = ?, looks = looks + 1,

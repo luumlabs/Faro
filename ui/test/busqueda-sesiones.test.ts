@@ -11,7 +11,7 @@ function later<T>() {
   return { promise, resolve }
 }
 
-test('C105: the actual client forwards caller cancellation and releases its listener after a complete read', async (t) => {
+test('the actual client forwards caller cancellation and releases its listener after a complete read', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const started = later<AbortSignal>()
   let pending = true

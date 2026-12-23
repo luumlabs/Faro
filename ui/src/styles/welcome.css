@@ -12,6 +12,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
+  /* What reads better wider than the column (a question, the ways to think) goes out this much on each side. */
+  --wl-out: clamp(-5rem, calc((28rem - 100vw) / 2), 0rem);
 }
 .wl::-webkit-scrollbar {
   display: none;
@@ -47,16 +49,38 @@
   padding: 40px var(--gutter) 56px;
   text-align: center;
 }
-.wl-light {
+.wl-lamp {
+  position: relative;
+  display: grid;
+  justify-items: center;
   margin-bottom: 20px;
   animation: rise calc(var(--slow) * 2) var(--ease-out) both;
+  transition: margin var(--slow) var(--ease);
+}
+.wl-light {
   transition:
     width var(--slow) var(--ease),
     height var(--slow) var(--ease);
 }
+/* At the end it goes up to its place in the Mac's menu bar, drawn around it once it has arrived. */
+.wl-lamp.home {
+  margin: 28px 0 64px;
+}
+.wl-bar {
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 272px;
+  translate: -50% 0;
+  color: var(--ink-soft);
+  -webkit-mask-image: linear-gradient(#000 45%, transparent);
+  mask-image: linear-gradient(#000 45%, transparent);
+  animation: appear var(--slow) var(--ease) calc(var(--slow) * 0.7) both;
+}
 /* Cada paso llega por partes: la pregunta, luego lo que la acompaña, luego el botón. */
 .wl-step,
-.wl-form {
+.wl-form,
+.wl-part {
   display: grid;
   justify-items: center;
   gap: 16px;
@@ -90,6 +114,7 @@
   animation-delay: calc(var(--slow) * 0.3);
 }
 .wl-title {
+  margin-inline: var(--wl-out);
   font: var(--t-display);
   letter-spacing: -0.012em;
   text-wrap: balance;
@@ -105,27 +130,13 @@
   text-wrap: pretty;
 }
 .wl-setup {
-  margin: auto;
   width: min(calc(100% - 2.5rem), 27rem);
-  max-height: calc(100% - var(--safe-top) - var(--safe-bottom) - 2rem);
-  overflow-y: auto;
   padding: clamp(1.4rem, 6vw, 2.25rem);
-  border: 1px solid var(--line);
-  border-radius: 1rem;
-  background: var(--paper);
-  color: var(--ink);
-  text-align: start;
-}
-.wl-step > .wl-setup {
-  animation: none;
 }
 .wl-setup[open] {
   display: grid;
   justify-items: start;
   gap: 1.25rem;
-}
-.wl-setup::backdrop {
-  background: color-mix(in srgb, var(--ink) 28%, transparent);
 }
 .wl-base-steps {
   display: grid;
@@ -140,6 +151,10 @@
 .wl-base-steps li::marker {
   color: var(--ink);
   font-variant-numeric: oldstyle-nums;
+}
+.wl-setup > p {
+  font: var(--t-small);
+  color: var(--ink-soft);
 }
 .wl-fail {
   max-width: 26em;
@@ -165,9 +180,9 @@
   margin-top: 0;
 }
 
-/* Lo que aparece porque ella tocó algo (un fallo, las otras opciones) no espera su turno. */
+/* Lo que aparece porque ella tocó algo (un fallo, otra manera de pensar) no espera su turno. */
 .wl .wl-fail,
-.wl .wl-others {
+.wl .wl-part.now {
   animation-delay: 0s;
   animation-duration: var(--calm);
 }
@@ -211,8 +226,17 @@
   justify-items: stretch;
   text-align: left;
 }
-.wl-key .aj-form input {
+.wl-key .aj-form input,
+.wl-key .provider-use {
   text-align: center;
+}
+.wl-key .provider-use {
+  justify-self: center;
+}
+/* The question above already says whose key it is. */
+.wl-key .aj-field > span {
+  position: absolute;
+  clip-path: inset(50%);
 }
 .wl-key .aj-form-do {
   justify-content: center;
@@ -222,24 +246,17 @@
 .wl-key .aj-fail {
   text-align: center;
 }
-.wl-others {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px 18px;
-  max-width: 24rem;
+/* Lines to choose from or to set, on a sheet of their own like those of Settings. */
+.wl-ways {
+  justify-self: stretch;
+  padding: 2px 16px;
+  text-align: left;
+  background: var(--paper-raised);
+  border-radius: var(--r-m);
+  box-shadow: var(--instrument-rim), var(--lift-1);
 }
-.wl-other {
-  padding: 4px 0;
-  font: var(--t-body);
-  color: var(--ink-soft);
-  text-decoration: underline;
-  text-decoration-color: var(--line-strong);
-  text-underline-offset: 3px;
-  transition: color var(--quick) var(--ease);
-}
-.wl-other:hover {
-  color: var(--ink);
+.wl-part > .wl-ways {
+  margin-inline: var(--wl-out);
 }
 
 /* El iPhone: la cámara en un marco, y el campo para pegar el código. */
@@ -258,7 +275,7 @@
   object-fit: cover;
 }
 .wl-code {
-  width: min(100%, 21rem);
+  width: min(100%, 20rem);
   min-height: 5.5rem;
   padding: 10px 12px;
   font: 0.8125rem/1.5 var(--mono);
@@ -278,10 +295,8 @@
   box-shadow: inset 0 0 0 1.5px var(--lamp);
 }
 /* Con el teclado arriba la página no se encoge: lo que se escribe queda en la parte alta. */
-.wl-pair.typing {
-  place-items: start center;
-}
 .wl-pair.typing .wl-column {
+  margin-block: 0 auto;
   padding-top: 64px;
 }
 
@@ -321,7 +336,8 @@
 /* Keep both pairing actions and help within reach on short displays. */
 @media (max-height: 680px) {
   .wl-pair .wl-column { padding-block: 20px; }
-  .wl-pair .wl-light { width: 84px; height: 84px; margin-bottom: 12px; }
+  .wl-pair .wl-lamp { margin-bottom: 12px; }
+  .wl-pair .wl-light { width: 84px; height: 84px; }
   .wl-pair .wl-step { gap: 10px; }
   .wl-pair .wl-say { font-size: 1rem; }
 }

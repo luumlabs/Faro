@@ -14,8 +14,8 @@ import { npxPackage, PRELOAD_DIR, splitEnvironment, STAYS_IN_ENVIRONMENT, uvxToo
 import researched from '../src/services/connectors.json' with { type: 'json' }
 import { psShowsEnvironments, startedWith } from './support/ps.ts'
 
-// Audit 2, A001: the keys she types for a gallery connector are not in the environment its process is started with
-// (any process of the same user reads that with sysctl KERN_PROCARGS2), and the connector gets the same values.
+// The keys she types for a gallery connector are not in the environment its process is started with (any process of
+// the same user reads that with sysctl KERN_PROCARGS2), and the connector gets the same values.
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -182,7 +182,7 @@ test('an npx connector of the gallery is run with Node from its installed packag
   }
 })
 
-test('X4 · an npx connector added by hand (no gallery entry) gets its keys the same way: off its environment', { skip: process.platform !== 'darwin' }, async (t) => {
+test('an npx connector added by hand (no gallery entry) gets its keys the same way: off its environment', { skip: process.platform !== 'darwin' }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-keys-hand-'))
   const { registry, installs } = await trelloRegistry(dir, NODE_SERVER)
   const data = join(dir, 'data')
@@ -214,7 +214,7 @@ test('X4 · an npx connector added by hand (no gallery entry) gets its keys the 
   }
 })
 
-test('X4 · a connector added by hand that is not an npx or uvx package keeps its keys in its environment, as it always did', { skip: process.platform !== 'darwin' }, async () => {
+test('a connector added by hand that is not an npx or uvx package keeps its keys in its environment, as it always did', { skip: process.platform !== 'darwin' }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-keys-hand-node-'))
   const data = join(dir, 'data')
   mkdirSync(data)

@@ -9,11 +9,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { testAttachment } from './attachment.ts'
 import { testMobile } from './mobile.ts'
 import { ServerProcess, systemLocale } from '../../src/server'
-import { bootstrapPayload } from '../../src/bootstrap'
 import { paths } from '../../src/paths'
 import { permissionFrom, type MacSettings } from '../../src/notifications-core'
 
@@ -139,9 +138,14 @@ async function run() {
       if (e.sender !== window.webContents || e.senderFrame !== window.webContents.mainFrame || e.senderFrame.url !== url) throw new Error('Wrong frame')
       return status
     })
+    const local = (e: IpcMainEvent | IpcMainInvokeEvent) => e.sender === window.webContents && e.senderFrame === window.webContents.mainFrame && e.senderFrame.url === url
     ipcMain.on('faro:bootstrap', e => {
-      const local = e.sender === window.webContents && e.senderFrame === window.webContents.mainFrame && e.senderFrame.url === url
-      e.returnValue = local ? bootstrapPayload({ url: server.url, token: server.adminToken, up: server.isUp, strongProof: 'password', locale: systemLocale() }) : null
+      e.returnValue = local(e) ? { managedByStore: true, strongProof: 'password', locale: systemLocale() } : null
+    })
+    ipcMain.handle('faro:connection', async e => {
+      if (!local(e)) throw new Error('Wrong frame')
+      await server.whenUp()
+      return { baseUrl: server.url, token: server.adminToken }
     })
     try {
       await window.loadURL(url)
@@ -158,6 +162,7 @@ async function run() {
       }
     } finally {
       ipcMain.removeAllListeners('faro:bootstrap')
+      ipcMain.removeHandler('faro:connection')
       ipcMain.removeHandler('faro:notifyStatus')
       window.destroy()
     }

@@ -18,6 +18,8 @@
   gap: 8px 20px;
   padding-top: calc(var(--top) + clamp(1.15rem, 5vw, 3.75rem));
   padding-bottom: clamp(.7rem, 2.8vw, 1.6rem);
+  position: relative;
+  isolation: isolate;
 }
 .bt-mast-copy {
   min-width: 0;
@@ -93,6 +95,9 @@
 .bt-trouble {
   margin-block: 10px 0;
 }
+.bt-priority + .bt-trouble {
+  margin-block-start: 20px;
+}
 .bt-trouble h3,
 .bt-brief h3,
 .bt-attention #bt-told {
@@ -107,7 +112,7 @@
   content: none;
 }
 .bt-attention #bt-told-sec {
-  margin-block-start: 18px;
+  margin-block-start: 20px;
 }
 .bt-archive {
   padding-block-start: 0;
@@ -140,7 +145,6 @@
   display: inline-flex;
   align-items: center;
   min-height: 40px;
-  padding-inline: 2px;
   font: 550 .865em/1.3 var(--sans);
   text-decoration: underline;
   text-decoration-color: var(--line-strong);
@@ -169,10 +173,12 @@
   min-height: 44px;
   padding-block: 4px;
   font: 400 1.05em/1.35 var(--serif);
+  text-align: left;
   overflow-wrap: anywhere;
 }
 .bt-sum-open .chev {
   flex: none;
+  margin-left: 6px;
 }
 .bitacora :is(.bt-text-action, .bt-history-toggle, .coming-toggle):focus-visible {
   outline: 2px solid var(--ink);
@@ -189,8 +195,14 @@
   .bt-status, .bt-rest { grid-column: 1 / -1; }
 }
 @media (pointer: coarse) {
-  .bitacora :is(.bt-text-action, .coming-toggle, .day-task, .done-line, .learned-line, .bt-run-line) {
+  .bitacora :is(.bt-text-action, .coming-toggle, .bt-run-line) {
     min-height: 44px;
+  }
+  /* A finger's height over the line, which stays as tall as the others. */
+  .day-task::after {
+    content: '';
+    position: absolute;
+    inset: calc(.5lh - 22px) -4px;
   }
 }
 @media (pointer: coarse) {
@@ -212,7 +224,6 @@
 }
 .bitacora[data-phone-book] .bt-body { grid-template-columns: minmax(0, 1fr); }
 .bitacora[data-phone-book] .bt-body > :is(.bt-top, .bt-side) { grid-column: 1; }
-.bt-mast { position: relative; isolation: isolate; }
 /*
  * La costa de la Bitácora es una película pequeña (art/CoastFilm.tsx): la lámina a tinta, el oleaje, la hierba, la
  * gaviota y la luz del faro, pintados en su lienzo fotograma a fotograma. Este hueco dice dónde va la lámina (a su
@@ -233,9 +244,6 @@
   width: 48%;
   height: min(15.5vw, 176px);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .bt-coast { --coast-light: #ffb45c; }
-}
 :root[data-theme='dark'] .bt-coast { --coast-light: #ffb45c; }
 .bt-coast-film {
   display: block;
@@ -248,9 +256,6 @@
 /* Mientras la película no tiene sus piezas (o donde no hay lienzo), la lámina impresa tal cual. */
 .bt-coast:not([data-film]) {
   background: url('../art/bitacora-costa.png') right bottom / var(--coast-size) no-repeat;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .bt-coast:not([data-film]) { filter: grayscale(1) invert(1); }
 }
 :root[data-theme='dark'] .bt-coast:not([data-film]) { filter: grayscale(1) invert(1); }
 .bitacora[data-phone-book='index'] .bt-mast {
@@ -289,6 +294,9 @@
 .bitacora[data-phone-book='index'] .bt-body {
   gap: 6px;
   padding-block-end: calc(72px + var(--safe-bottom));
+}
+.bitacora[data-phone-book='index'] .bt-status {
+  margin-block-start: 12px;
 }
 .bt-index {
   display: grid;
@@ -346,6 +354,8 @@
   align-items: center;
   gap: .25em;
   min-block-size: 44px;
+  /* The arrow stands on the edge of the column; the finger has room around it. */
+  margin-inline-start: -.6em;
   padding-inline: .3em .65em;
   color: var(--ink);
   font: 550 1em/1.25 var(--sans);
@@ -365,7 +375,7 @@
   align-items: center;
   gap: .45em;
   min-inline-size: 0;
-  margin-block: .2em .45em;
+  margin-block: .2em .9em;
   font: 450 .9em/1.25 var(--sans);
 }
 .bt-pages > span { flex: 1; text-align: center; }
@@ -452,7 +462,7 @@
 
 /*
  * Cada parte de la hoja tiene su aguada bajo el título: la de la luz es de lo que pide su mano (lo que le pregunta,
- * lo que falla); su día lleva la del mar, lo que le avisó la de la arena y lo que hizo la del rosa del faro.
+ * lo que falla); su día lleva la del mar y lo que le avisó la de la arena.
  */
 #bt-day,
 #bt-morrow {
@@ -462,10 +472,6 @@
 #bt-told {
   --bt-wash: var(--wash-sand);
   --bt-wash-strength: 0.95;
-}
-#bt-done {
-  --bt-wash: var(--wash-rose);
-  --bt-wash-strength: 0.7;
 }
 
 /* He hecho: frases, con la hora al margen (la misma columna de horas que «Hoy»). */
@@ -481,23 +487,25 @@
   display: grid;
   grid-template-columns: var(--bt-hour) minmax(0, 1fr);
   column-gap: var(--bt-thread);
+  align-items: baseline;
   font: var(--t-body);
   text-wrap: pretty;
 }
 .done-when {
+  grid-area: 1 / 1;
   font: var(--t-small);
   font-variant-numeric: tabular-nums;
   color: var(--ink-faint);
-  padding-top: 3px;
   text-align: end;
   white-space: nowrap;
 }
 /* Una línea que pasó en una conversación se toca entera y lleva allí: la flecha lo dice sin una palabra más. */
 .done-line {
-  grid-column: 1 / -1;
+  grid-area: 1 / 1 / auto / -1;
   display: grid;
   grid-template-columns: var(--bt-hour) minmax(0, 1fr) auto;
   column-gap: var(--bt-thread);
+  align-items: baseline;
   margin: -7px 0;
   padding: 7px 0;
   text-align: left;
@@ -509,6 +517,7 @@
   transition: color var(--calm) var(--ease);
 }
 .done-line .chev {
+  align-self: start;
   margin-top: 5px;
 }
 .done-line:hover .chev,
@@ -530,20 +539,15 @@
   background: linear-gradient(to bottom, var(--line-strong), var(--line) 85%, transparent);
   pointer-events: none;
 }
-.done.bt-timeline > li {
-  position: relative;
-}
-.done.bt-timeline > li::before {
-  content: '';
-  position: absolute;
-  left: calc(var(--bt-hour) + var(--bt-thread) / 2 - 2.5px);
-  top: 0.62em;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--paper);
-  box-shadow: inset 0 0 0 1.5px var(--ink-faint);
-  pointer-events: none;
+/* Under a finger the lines are 44 px apart, and one that leads somewhere is touched in all of its own. */
+@media (pointer: coarse) {
+  .done.bt-timeline {
+    gap: 22px;
+  }
+  .done.bt-timeline :is(.done-line, .learned-line) {
+    margin-block: -11px;
+    padding-block: 11px;
+  }
 }
 .done.bt-timeline > li.is-memory::before {
   background: var(--ink-faint);
@@ -698,12 +702,13 @@ button.bt-hand-line:hover .bt-run-title {
   display: block;
 }
 .done .learned {
-  grid-column: 1 / -1;
+  grid-area: 1 / 1 / auto / -1;
 }
 .done .learned-line {
   display: grid;
   grid-template-columns: var(--bt-hour) minmax(0, 1fr) auto;
   column-gap: var(--bt-thread);
+  align-items: baseline;
   width: 100%;
   margin: -7px 0;
   padding: 7px 0;
@@ -711,6 +716,7 @@ button.bt-hand-line:hover .bt-run-title {
   text-wrap: pretty;
 }
 .learned-line .chev {
+  align-self: start;
   margin-top: 5px;
   color: var(--ink-faint);
   transition:
@@ -733,11 +739,13 @@ button.bt-hand-line:hover .bt-run-title {
   position: absolute;
   z-index: 20;
   top: calc(100% + 10px);
-  left: calc(3.4rem + 6px);
-  width: min(26rem, calc(100% - 3.4rem - 6px));
+  /* Beside the points of the lines under it, never over them. */
+  --start: calc(var(--bt-hour) + var(--bt-thread) / 2 + 6px);
+  left: var(--start);
+  width: min(26rem, calc(100% - var(--start)));
   max-height: min(60vh, 26rem);
   overflow-y: auto;
-  padding: 14px 16px 12px;
+  padding: 14px 16px;
   font: var(--t-small);
   color: var(--ink);
   text-align: left;
@@ -762,9 +770,12 @@ button.bt-hand-line:hover .bt-run-title {
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
-.learned-profile {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.learned-part + .learned-part {
+  margin-top: 14px;
+}
+.learned-part h4 {
+  margin: 0 0 7px;
+  font: 600 .8125rem/1.35 var(--sans);
 }
 .learned-quiet {
   color: var(--ink-faint);
@@ -790,56 +801,56 @@ button.bt-hand-line:hover .bt-run-title {
   top: calc(100% + 8px);
 }
 
-/* El titular del resumen de la mañana, cuando hay dónde leerlo entero. */
-.bt-sum-open {
-  text-align: left;
-}
-.bt-sum-open .chev {
-  margin-left: 6px;
-  vertical-align: -1px;
-}
-
 /*
- * Hoy: el día como una línea de horas. Un hilo de tinta baja junto a las horas y cada cosa cuelga de él por un punto;
- * lo que toca ya (o se pasó) lleva el punto de la luz, que es lo único que brilla. Nada de cajas ni franjas.
+ * The day as a line of hours. A thread of ink goes down from each point to the next, and each thing hangs from its own;
+ * what is due now (or is late) has the point of light, the only thing that shines. No boxes and no bands.
  */
 .day {
-  position: relative;
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
   align-content: start;
 }
-.day::before {
-  content: '';
-  position: absolute;
-  top: 14px;
-  bottom: 14px;
-  left: calc(var(--bt-hour) + var(--bt-thread) / 2);
-  width: 1px;
-  background: var(--line-strong);
-}
 .day li {
+  --above: 9px;
   position: relative;
+  z-index: 0;
   display: grid;
   grid-template-columns: var(--bt-hour) minmax(0, 1fr);
   column-gap: var(--bt-thread);
   align-items: baseline;
-  padding: 9px 0;
+  padding: var(--above) 0;
 }
-.day li::before {
+/* The points, here and in the history. Each stands on its line's baseline, raised to the middle of the figures: it is at the
+   height of its hour whatever the size of the words beside it. */
+.day li::before,
+.bt-timeline > li::before {
   content: '';
-  position: absolute;
+  grid-area: 1 / 1;
+  position: relative;
   left: calc(var(--bt-hour) + var(--bt-thread) / 2 - 2.5px);
-  top: 1.02rem;
+  top: -1.7px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--paper);
   box-shadow: inset 0 0 0 1.5px var(--ink-faint);
+  pointer-events: none;
+}
+/* Behind both points, from the middle of one line to the middle of the next. */
+.day li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: calc(var(--above) + .5lh);
+  bottom: calc(var(--above) * -1 - .5lh);
+  left: calc(var(--bt-hour) + var(--bt-thread) / 2);
+  width: 1px;
+  background: var(--line-strong);
 }
 .day time {
+  grid-area: 1 / 1;
   font: var(--t-small);
   font-variant-numeric: tabular-nums;
   color: var(--ink-soft);
@@ -883,6 +894,7 @@ button.bt-hand-line:hover .bt-run-title {
 .day-resume:hover span { text-decoration: underline; text-underline-offset: .18em; }
 @media (pointer: coarse) { .day-resume { min-height: 44px; } }
 .day-task {
+  position: relative;
   color: inherit;
   font: inherit;
   text-align: start;
@@ -981,7 +993,7 @@ button.bt-hand-line:hover .bt-run-title {
   min-height: 28px;
 }
 
-/* Mientras llega al servidor, o mientras reconecta en el iPhone sin desmontar el lugar abierto debajo. */
+/* Mientras llega al servidor. Cuando ya está, la app se dibuja debajo y esto se desvanece encima (ui/Waiting.tsx). */
 .waiting {
   position: fixed;
   inset: 0;
@@ -991,6 +1003,20 @@ button.bt-hand-line:hover .bt-run-title {
   overscroll-behavior: contain;
   z-index: 90;
   background: var(--paper);
+}
+.waiting[data-leaving] {
+  overflow: hidden;
+  pointer-events: none;
+  animation: waiting-leave var(--slow) var(--ease) forwards;
+}
+@keyframes waiting-leave { 25% { opacity: 1; } to { opacity: 0; } }
+:root[data-still] .waiting[data-leaving] { display: none; }
+/* La ventana de la Mac ya se puede mover mientras espera. */
+.waiting-drag {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 52px;
+  -webkit-app-region: drag;
 }
 .waiting-in {
   position: relative;
@@ -1046,6 +1072,10 @@ button.bt-hand-line:hover .bt-run-title {
   display: grid;
   gap: 10px;
 }
+/* Over what I have in hand. */
+.bt-live > .bt-standing {
+  margin-block-end: 10px;
+}
 .bt-stand {
   font: var(--t-lead);
   color: var(--ink-soft);
@@ -1081,6 +1111,8 @@ button.bt-hand-line:hover .bt-run-title {
   display: grid;
   grid-template-columns: var(--bt-hour) minmax(0, 1fr);
   column-gap: var(--bt-thread);
+  align-items: baseline;
+  align-content: start;
   min-height: 44px;
   padding: 11px 0;
   font: var(--t-body);
@@ -1207,9 +1239,15 @@ button.bt-hand-line:hover .bt-run-title {
   width: 18px;
   height: 18px;
 }
+/* A finger's height around the tick, which stays on its line. */
 @media (pointer: coarse) {
   .told-dismiss {
-    min-height: 44px;
+    position: relative;
+  }
+  .told-dismiss::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
 }
 
@@ -1249,7 +1287,7 @@ button.bt-hand-line:hover .bt-run-title {
   margin-bottom: 4px;
 }
 .coming-day.bt-morrow .day li {
-  padding: 9px 0;
+  --above: 9px;
   font: var(--t-body);
   color: var(--ink);
 }
@@ -1262,7 +1300,7 @@ button.bt-hand-line:hover .bt-run-title {
   text-transform: uppercase;
 }
 .coming-day .day li {
-  padding: 8px 0;
+  --above: 8px;
   font: var(--t-small);
   color: var(--ink-soft);
 }

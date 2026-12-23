@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { waveAt } from '../src/art/coast-water.ts'
 import { COAST_PLATE as PLATE } from '../src/art/coast-plate.ts'
-import { COAST_AT_REST, coastPose, EXPOSURE_MS, LIGHT_AT_REST, LIGHT_STEPS, STROKE_REACH, TURN_HOLD, TURN_WORKING_HOLD } from '../src/art/coast-motion.ts'
+import { COAST_AT_REST, coastPose, EXPOSURE_MS, LIGHT_AT_REST, LIGHT_STEPS, TURN_HOLD, TURN_WORKING_HOLD } from '../src/art/coast-motion.ts'
 
 const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')
 const bytes = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url))
@@ -140,7 +140,8 @@ test('every drawing is held for its exposure, and between one and the next nothi
     assert.ok(Math.abs(pose.beams[0].reach + pose.beams[1].reach) < 1e-9 && Math.abs(pose.beams[0].facing + pose.beams[1].facing) < 1e-9)
     before = pose
   }
-  assert.ok(widest <= STROKE_REACH.x && highest <= STROKE_REACH.y, 'the swell stays by where it was painted')
+  // In the plate's own units: it is 1000 wide.
+  assert.ok(widest <= 11.3 && highest <= 3.3, 'the swell stays by where it was painted')
   assert.ok(widest > 6, 'and the near water does travel')
   assert.equal(poses.size, PLATE.gull.poses, 'a wingbeat goes through every pose')
   assert.ok(glides > (minutes / EXPOSURE_MS) * 0.6, 'and most of the time the gull glides')
@@ -178,7 +179,11 @@ test('the film paints on a canvas, on whole device pixels, and rests when nobody
   assert.match(film, /const n = Math\.floor\(t \/ EXPOSURE_MS\)\n\s+if \(n !== exposure\)/)
   assert.match(film, /const still = \(\) => less\.matches \|\| root\.hasAttribute\('data-still'\)/)
   assert.match(film, /const inFront = \(\) => !document\.hidden && !root\.hasAttribute\('data-away'\) && slot\.closest<HTMLElement>\('\.view'\)\?\.dataset\.viewState !== 'hidden'/)
-  assert.match(film, /paint\(still\(\) \? COAST_AT_REST : coastPose\(elapsed, drawing\), read\(\)\.lit\)/)
+  assert.match(film, /paint\(still\(\) \? COAST_AT_REST : coastPose\(elapsed, drawing\), lamp\)/)
+  // The lantern comes on over a few exposures, at once in a still, and goes out at once.
+  assert.match(film, /let lamp = read\(\)\.lit \? 1 : 0\n\s+const warm = \(by: number\) => \(lamp = read\(\)\.lit \? Math\.min\(1, lamp \+ by\) : 0\)/)
+  assert.match(film, /warm\(1 \/ WARM_STEPS\)\n/)
+  assert.match(film, /warm\(still\(\) \? 1 : 0\)\n/)
   // The lantern moves to its next drawing once this one has had its exposures, counted by the film itself.
   assert.match(film, /if \(\+\+shown >= \(working \? TURN_WORKING_HOLD : TURN_HOLD\)\) \{\n\s+shown = 0\n\s+drawing = \(drawing \+ 1\) % LIGHT_STEPS/)
   // The pieces are ink alone, printed in the page's ink: one film for the day and the night; the light's sheet is

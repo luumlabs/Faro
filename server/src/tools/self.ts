@@ -8,9 +8,9 @@ import { say } from '../i18n/index.ts'
 import { bool, defineTool, obj, str, type Tool, type ToolContext, type ToolResult } from './types.ts'
 
 /*
- * Faro's tools about itself (docs/roadmap.md, Fase 4): faro_status is how an agent knows where it is — what Faro
- * is, how it is set up, what is connected and what fails, with the fix — and faro_configure changes one setting when
- * she asks for it in conversation («avísame menos», «háblame en inglés»).
+ * Faro's tools about itself: faro_status is how an agent knows where it is — what Faro is, how it is set up, what is
+ * connected and what fails, with the fix — and faro_configure changes one setting when she asks for it in
+ * conversation («avísame menos», «háblame en inglés»).
  *
  * The limits are the registry's (settings/registry.ts): the agent changes only what is marked 'chat'. Whatever
  * loosens security or privacy stays hers, in Ajustes, at the Mac or with her fingerprint, and the tool answers with

@@ -62,7 +62,7 @@ test('FCR001: another chat or a forged quote cannot supply a source; private lea
   await assert.rejects(tool('memory_remember').run({ content: 'Prefiere carpetas verdes.' }, ctx), /incógnito/)
 })
 
-test('MQ06: a fabricated quote is not retained; repeated inference has stable evidence identity', t => {
+test('a fabricated quote is not retained; repeated inference has stable evidence identity', t => {
   const { app, chat } = fixture(t)
   const ctx = { conversationId: chat.id, kind: 'chat' as const, tainted: false, personTexts: ['Ayer leí un libro.'], existing: new Map(), taskTitles: [] }
   const out = { facts: [{ content: 'Prefiere bibliotecas tranquilas.', kind: 'preference', evidence: 'Siempre prefiero bibliotecas tranquilas.' }] }
@@ -263,7 +263,7 @@ test('FCR003/004: a real runtime routine receives scoped decisions and its own p
   assert.doesNotMatch(text, /FORBIDDEN_MODEL_CONTINUATION/)
 })
 
-test('MQ06: repeating an unsupported inference in other chats or through memory tools is not corroboration', async t => {
+test('repeating an unsupported inference in other chats or through memory tools is not corroboration', async t => {
   const { app, agent, chat, ctx } = fixture(t)
   const content = 'Prefiere carpetas violetas para proyectos.'
   for (let i = 0; i < 3; i++) {

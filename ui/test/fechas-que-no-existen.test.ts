@@ -11,7 +11,7 @@ const fmt = await import('../src/fmt.ts')
 
 test('a date that is not one is written as nothing, never thrown', () => {
   const bad = new Date(Number.NaN)
-  for (const f of [fmt.day, fmt.dayShort, fmt.weekday, fmt.dayMonth, fmt.clock, fmt.stamp]) {
+  for (const f of [fmt.dayShort, fmt.weekday, fmt.dayMonth, fmt.clock, fmt.stamp]) {
     assert.equal(f(bad), '', f.name)
   }
   assert.doesNotThrow(() => fmt.dayShort('no es una fecha'))

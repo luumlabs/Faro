@@ -33,7 +33,7 @@ function verification(target: string, options: { team?: string; identifier?: str
   return { exec, calls }
 }
 
-test('C016: preserved app must be newer, signed by the same team for this bundle, intact and hardened as before', async t => {
+test('preserved app must be newer, signed by the same team for this bundle, intact and hardened as before', async t => {
   const p = fixture(t), good = verification(p.target)
   assert.deepEqual(await recoverableApp(current(p.target), good.exec), { app: p.failed, version: '0.2.0', build: 2 })
   assert.ok(good.calls.some(args => args.includes('--verify') && args.some(a => a.includes('certificate leaf[subject.OU] = "TEAMID1234"'))))
@@ -49,7 +49,7 @@ function shell(script: string): Promise<{ code: number; text: string }> {
   return new Promise(resolve => execFile('/bin/sh', ['-c', script], { timeout: 15000 }, (error, stdout, stderr) => resolve({ code: Number(error?.code ?? 0), text: stdout + stderr })))
 }
 
-test('C016: real helper rollback after a migration preserves the compatible app and a recovery reopens it with post-update data', async t => {
+test('real helper rollback after a migration preserves the compatible app and a recovery reopens it with post-update data', async t => {
   const p = fixture(t)
   rmSync(p.failed, { recursive: true, force: true })
   const staged = join(p.stageDir, 'Faro.app')
@@ -88,7 +88,7 @@ if (readFileSync(join(process.argv[2], 'which'),'utf8') === 'new') { const db = 
   try { assert.equal(restored.prepare('SELECT version FROM schema_version').get()!.version, originalVersion + 1) } finally { restored.close() }
 })
 
-test('C016: NewerDatabase startup dialog reaches verified recovery before the regular updater or server can start', async () => {
+test('NewerDatabase startup dialog reaches verified recovery before the regular updater or server can start', async () => {
   const text = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
   const start = text.indexOf('async function startupFailed('), end = text.indexOf('\n/**', start)
   const calls: string[] = []
@@ -118,7 +118,7 @@ test('C016: NewerDatabase startup dialog reaches verified recovery before the re
   assert.deepEqual(calls, ['dialog', 'exit'])
 })
 
-test('C016: the action revalidates the exact offered release before writing a journal or starting its helper', async () => {
+test('the action revalidates the exact offered release before writing a journal or starting its helper', async () => {
   const source = readFileSync(new URL('../src/updater.ts', import.meta.url), 'utf8')
   const start = source.indexOf('export async function recoverFailedUpdate('), end = source.indexOf('\n/**', start)
   const calls: string[] = []
@@ -126,7 +126,7 @@ test('C016: the action revalidates the exact offered release before writing a jo
   const context: any = { app: { isPackaged: true }, process: { execPath: '/fake/Faro.app/Contents/MacOS/Faro', pid: 123 },
     appBundleOf: () => '/fake/Faro.app', current: () => ({ version: '0.1.0', build: 1 }), BUNDLE_ID: 'com.faro.desktop',
     recoverableApp: async () => { calls.push('verify'); return candidate }, siblings,
-    writeJson: () => calls.push('journal'), journalFile: () => '/fake-journal', updatesLog: () => '/fake-log',
+    writeJson: (_file: string, journal: { dataMoved?: boolean }) => { calls.push('journal'); assert.equal(journal.dataMoved, true, 'this version could not open the data: no way back to it is offered later') }, journalFile: () => '/fake-journal', updatesLog: () => '/fake-log',
     recoveryHelperScript: () => 'fake-helper', basename: () => 'Faro', set: () => calls.push('state'), log() {},
     spawnHelper: () => { calls.push('spawn'); return { unref() {} } },
   }
@@ -139,7 +139,7 @@ test('C016: the action revalidates the exact offered release before writing a jo
   assert.deepEqual(calls, ['verify', 'journal', 'spawn', 'state'])
 })
 
-test('C016: a disappeared recovery candidate leaves the current app and its prior backup intact', async t => {
+test('a disappeared recovery candidate leaves the current app and its prior backup intact', async t => {
   const p = fixture(t)
   writeFileSync(join(p.target, 'which'), 'current')
   mkdirSync(p.backup); writeFileSync(join(p.backup, 'which'), 'prior')

@@ -1,10 +1,10 @@
 import { uptime } from 'node:os'
 
 /*
- * The Mac sleeps (docs/jueces/20): the heartbeat stops with it. A beat that comes this late, and not because the
- * process was busy, tells that it slept and for how long: what counts time awake leaves it out, and after a long sleep
- * the person is told what ran late (app.ts). The time is the computer's own since it started, which goes on through
- * sleep and which no correction of the clock moves.
+ * The Mac sleeps: the heartbeat stops with it. A beat that comes this late, and not because the process was busy,
+ * tells that it slept and for how long: what counts time awake leaves it out, and after a long sleep the person is
+ * told what ran late (app.ts). The time is the computer's own since it started, which goes on through sleep and which
+ * no correction of the clock moves.
  */
 
 /** Without a beat for this long (they come every 20 s). */
