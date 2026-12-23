@@ -8,7 +8,7 @@ import { assertSafeAskChatReply } from '../services/attention.ts'
 import { isQwen4, resolveEffort, supportedEfforts, type ModelPolicyInfo } from '../../../shared/model-policy.ts'
 import { herWord } from '../../../shared/her-words.ts'
 import type { Agent } from './agents.ts'
-import { publicMessage, type Conversation, type Message, type StoredImage } from './conversations.ts'
+import { answerFile, publicMessage, type Conversation, type Message, type StoredImage } from './conversations.ts'
 import { inViewRoom } from './in-view.ts'
 import { clockLine, workingBeside, type Working } from './at-work.ts'
 import { readRhythm, rhythmFacts, rhythmStep, writeRhythm } from './work-rhythm.ts'
@@ -3099,6 +3099,7 @@ export class Runtime {
             const receipt = toolResultMessage(r)
             const content = shown.length ? `${receipt.content} (${shown.length === 1 ? 'id de la imagen' : 'ids de las imágenes'}: ${shown.map((s) => s.id).join(', ')})` : receipt.content
             const saved = app.conversations.add(conversationId, { role: 'tool', content, toolCallId: call.id, toolName: call.name, source: 'tool', images: shown.length ? shown : undefined, meta: receipt.meta })
+            if (answerFile(saved)) attachmentsHere = true
             if (call.name === 'parallel_work' && r.helpers?.length && helpers) {
               ctx.researchHumanId = opened.id
               helpers.bind(saved.id)

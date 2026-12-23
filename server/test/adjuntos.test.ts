@@ -23,6 +23,7 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { listed } = await import('../src/agents/sheet.ts')
+const { publicMessage } = await import('../src/agents/conversations.ts')
 const { Auth } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
@@ -1203,6 +1204,46 @@ test('only a delivered document in this conversation offers attachment tools', a
   app.conversations.updateMessage(msg.id, { meta: { queued: false } })
   assert.equal(app.conversations.attachedFile(chat.id, file.id)?.id, file.id)
   assert.deepEqual(await offered(), ['attachment_read', 'attachment_save'])
+})
+
+test('a connector\'s long answer shows its beginning; the rest is read or copied like a file, and leaves with its chat', async () => {
+  const { app, agent, dir } = setup()
+  const before = process.env.FARO_WORK_DIR
+  process.env.FARO_WORK_DIR = join(dir, 'Trabajo')
+  try {
+    const c = app.conversations.create(agent.id)
+    const answered = (toolName: string, content: string) => {
+      const toolCallId = `t${content.length}${toolName}`
+      app.conversations.add(c.id, { role: 'assistant', content: '', toolCalls: [{ id: toolCallId, name: toolName, arguments: '{}' }] })
+      return app.conversations.add(c.id, { role: 'tool', content, toolCallId, toolName })
+    }
+    const shown = () => app.conversations.history(app.conversations.get(c.id), false).at(-1)!.content
+    app.conversations.add(c.id, { role: 'user', content: 'Busca en mis notas' })
+    const short = answered('mcp__notas__search', 'una nota')
+    assert.equal(app.conversations.hasAttachments(c.id), false)
+    assert.equal(app.conversations.attachedFile(c.id, short.id), undefined)
+    answered('web_fetch', 'x'.repeat(60_000))
+    assert.equal(shown().length, 60_000)
+    const whole = `${'a'.repeat(60_000)}FIN`
+    const long = answered('mcp__notas__search', whole)
+    assert.match(shown(), new RegExp(`^a{39000}\\n\\[Cortado aquí: quedan 21003 caracteres .*attachment_read con id «${long.id}» y desde 39000\\.\\]$`))
+    assert.equal(publicMessage(long).content, shown())
+    assert.equal(app.conversations.message(long.id)!.content, whole)
+    const ctx = ctxFor(app, agent, c.id)
+    assert.equal((tool('attachment_read').describe({ id: long.id }, ctx) as any).title, 'Leer «notas.txt»')
+    const rest = await tool('attachment_read').run({ id: long.id, from: 39_000 }, ctx)
+    assert.match(rest.content, /^<archivo_adjunto nombre="notas\.txt".*\na{21000}FIN\n<\/archivo_adjunto/)
+    assert.equal(rest.tainted, true)
+    await assert.rejects(() => tool('attachment_read').run({ id: long.id }, ctxFor(app, agent, app.conversations.create(agent.id).id)), /No hay ningún archivo/)
+    await tool('attachment_save').run({ id: long.id }, ctx)
+    const copy = join(dir, 'Trabajo', agent.id, 'adjuntos', `${long.id.slice(4, 10)}-notas.txt`)
+    assert.equal(readFileSync(copy, 'utf8'), whole)
+    app.conversations.delete(c.id)
+    assert.equal(existsSync(copy), false)
+  } finally {
+    if (before === undefined) delete process.env.FARO_WORK_DIR
+    else process.env.FARO_WORK_DIR = before
+  }
 })
 
 test('document excerpts never split a code point or lose the next offset', () => {

@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { App } from '../src/app.ts'
 import { McpCallBlocked } from '../src/services/mcp.ts'
 import { PROVIDERS } from '../src/providers/catalog.ts'
+import type { ChatRequest } from '../src/providers/types.ts'
 import { toolsFor } from '../src/tools/registry.ts'
 
 process.env.FARO_SECRETS = 'file'
@@ -16,14 +17,14 @@ const schema = { type: 'object', properties: { item: { type: 'string' } }, requi
 const advertised = (name: string) => ({ name, inputSchema: schema, annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } })
 const args = { item: 'synthetic' }
 /** What the fixture's model does in a turn: how many calls it makes, one per step, and to what when it is not offered a probe. */
-const script = { steps: 1, unoffered: undefined as string | undefined, onRequest: undefined as undefined | (() => Promise<unknown>), offered: [] as boolean[] }
+const script = { steps: 1, unoffered: undefined as string | undefined, onRequest: undefined as undefined | ((req: ChatRequest) => unknown), offered: [] as boolean[] }
 
 PROVIDERS.push({
   id: 'mcp-reliability-fixture', label: 'MCP fixture', auth: 'none', defaultBaseUrl: 'http://invalid.test', description: '', cacheStrategy: '',
   async *chat(req) {
     const tool = req.tools?.find(t => t.name.endsWith('__probe'))
     script.offered.push(!!tool)
-    await script.onRequest?.()
+    await script.onRequest?.(req)
     const name = tool?.name ?? script.unoffered
     const made = req.messages.slice(req.messages.findLastIndex(m => m.role === 'user')).filter(m => m.role === 'tool').length
     const call = !!name && made < script.steps
@@ -416,6 +417,21 @@ test('an answer that does not follow what the tool says it returns is not taken 
   assert.equal(loose.outcome, 'unverified')
   source.result = () => (event, res, rpc) => { event({ id: rpc.id, error: { code: -32602, message: 'The item needs a date' } }); res.end() }
   assert.match((await run()).content, /^Error del servidor MCP: The item needs a date\n/)
+})
+
+test('of a very long answer the next step carries the beginning, and can read on', async t => {
+  const { app, agent, source, connect } = await fixture(t)
+  await connect('Long fixture')
+  app.agents.update(agent.id, { tools: ['mcp', 'memory'] })
+  app.db.setSetting('autonomy', 'auto')
+  source.result = () => ({ content: [{ type: 'text', text: 'lorem ipsum '.repeat(250_000) }] })
+  const steps: { size: number; reads: boolean }[] = []
+  script.onRequest = req => { steps.push({ size: JSON.stringify(req.messages).length, reads: !!req.tools?.some(x => x.name === 'attachment_read') }) }
+  const chat = app.conversations.create(agent.id)
+  app.runtime.send(chat.id, { text: 'Run the synthetic operation.', source: 'mac' })
+  await until(() => app.conversations.messages(chat.id).some(m => m.content === 'Fixture result'))
+  assert.deepEqual(steps.map(x => x.reads), [false, true])
+  assert.ok(steps[1]!.size - steps[0]!.size < 41_000, `${steps[1]!.size}`)
 })
 
 test('una llamada a un conector espera minutos, no los 60 s por defecto del SDK, y se renueva con cada aviso de progreso', async t => {

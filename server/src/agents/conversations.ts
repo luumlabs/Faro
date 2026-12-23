@@ -9,7 +9,7 @@ import { id, now, OPEN_NO_LINKS, parseJson, UserError } from '../util.ts'
 import { visibleReply } from '../providers/spelled-calls.ts'
 import type { ChatMessage, ImagePart, ToolCall, Usage } from '../providers/types.ts'
 import { say } from '../i18n/index.ts'
-import { FILE_MAX_BYTES, FILE_TEXT_KEPT, FILE_TEXT_PER_WINDOW, filesBlock, filesStub, fitsFileText, type StoredFile } from '../services/attachments.ts'
+import { FILE_MAX_BYTES, FILE_TEXT_KEPT, FILE_TEXT_PER_WINDOW, filesBlock, filesStub, fitsFileText, textStretch, type StoredFile } from '../services/attachments.ts'
 import { toolEffect, toolNext, toolOutcome, type ToolEffect, type ToolNext, type ToolOutcome } from '../../../shared/tool-outcome.ts'
 import { plainTitle } from '../../../shared/plain-title.ts'
 import { commentCitations } from '../tools/reddit-citations.ts'
@@ -174,10 +174,31 @@ export function toMessage(r: any): Message {
   }
 }
 
+/**
+ * A connector or a plugin may answer with megabytes, which would go out again at every later step and to every screen.
+ * The answer stays whole in its message, where what forgets, masks or deletes finds it. Past this many characters
+ * (≈ 10 000 tokens) only its beginning is shown, and the rest is read by its message's id, like a file of the chat.
+ */
+const ANSWER_SHOWN = 39_000
+// In bytes, which are never fewer than the characters.
+const LONG_ANSWER = `conversation_id = ? AND role = 'tool' AND (tool_name GLOB 'mcp__*' OR tool_name GLOB 'plugin__*') AND octet_length(content) > ${ANSWER_SHOWN}`
+const answerName = (toolName = '') => `${toolName.split('__')[1]}.txt`
+
+/** A long answer as a file of its chat (attachment_read, attachment_save); undefined for any other message. */
+export function answerFile(m: Message): StoredFile | undefined {
+  if (m.role !== 'tool' || !/^(?:mcp|plugin)__/.test(m.toolName ?? '') || m.content.length <= ANSWER_SHOWN) return undefined
+  return { id: m.id, name: answerName(m.toolName), mime: 'text/plain', size: Buffer.byteLength(m.content), kind: 'text', read: 'ok', chars: m.content.length }
+}
+
+function shownContent(m: Message): string {
+  const file = answerFile(m)
+  return file ? textStretch(file, m.content, 0, ANSWER_SHOWN) : m.content
+}
+
 /** What clients receive: provider replay data (meta) and per-turn context stay on the server; a visual is drawn. */
 export function publicMessage(m: Message) {
   const { meta, context: _context, ...rest } = m
-  const out: Record<string, unknown> = meta?.visual ? { ...rest, visual: meta.visual } : { ...rest }
+  const out: Record<string, unknown> = { ...rest, content: shownContent(m), ...(meta?.visual ? { visual: meta.visual } : {}) }
   if (m.role === 'assistant' && m.source === 'watch-confirmation') {
     out.source = 'note' // Older clients already display Faro's own notes.
     out.watchConfirmation = true
@@ -355,7 +376,7 @@ export class ConversationService {
   /** Notifies runtime when `redact()` scrubs secrets so live in-memory `TaskProgress` stays masked. */
   onProgressScrubbed?: (conversationId: string, progress?: TaskProgress) => void
   /** Attached files that left with their conversation: whoever keeps copies of them elsewhere removes those too. */
-  filesGone?: (agentId: string, files: StoredFile[]) => void
+  filesGone?: (agentId: string, files: Pick<StoredFile, 'id' | 'name'>[]) => void
 
   private db: Db
 
@@ -599,7 +620,8 @@ export class ConversationService {
     this.db.setSetting('memory.continuity.revision', this.db.setting('memory.continuity.revision', 0) + 1)
     const images = this.mediaOf(conversationId)
     const agentId = this.db.get<{ agent_id: string }>('SELECT agent_id FROM conversations WHERE id = ?', conversationId)?.agent_id
-    const attached = this.db.all<{ files: string }>('SELECT files FROM messages WHERE conversation_id = ? AND files IS NOT NULL', conversationId).flatMap((r) => parseJson<StoredFile[]>(r.files, []))
+    const attached: Pick<StoredFile, 'id' | 'name'>[] = this.db.all<{ files: string }>('SELECT files FROM messages WHERE conversation_id = ? AND files IS NOT NULL', conversationId).flatMap((r) => parseJson<StoredFile[]>(r.files, []))
+    for (const r of this.db.all(`SELECT id, tool_name FROM messages WHERE ${LONG_ANSWER}`, conversationId)) attached.push({ id: r.id, name: answerName(r.tool_name) })
     // Standing instructions remain until she removes them; the deleted chat's quote and references do not. What they
     // carry of her bank data was kept on each when it was said (gate/preferences.ts).
     this.db.run("UPDATE standing_instructions SET quote = '', conversation_id = NULL, message_id = NULL WHERE conversation_id = ?", conversationId)
@@ -1117,8 +1139,9 @@ export class ConversationService {
     return { ...kept, ...(media && MEDIA_TYPES.has(media) ? { media } : {}) }
   }
 
-  /** The text read out of an attached file, if it had any. */
+  /** The text read out of an attached file, if it had any; or a long answer whole. */
   fileText(fileId: string): string | undefined {
+    if (fileId.startsWith('msg_')) return this.message(fileId)?.content
     if (!/^fil_[a-z0-9]+$/.test(fileId)) return undefined
     // A UTF-16 code unit needs at most three UTF-8 bytes.
     return this.readKept(`${fileId}.txt`, FILE_TEXT_KEPT * 3)?.toString('utf8')
@@ -1126,6 +1149,7 @@ export class ConversationService {
 
   /** Original bytes for a document already resolved against this chat. */
   attachmentBytes(file: StoredFile): Buffer | undefined {
+    if (file.id.startsWith('msg_')) return Buffer.from(this.fileText(file.id) ?? '')
     if (!/^fil_[a-z0-9]+$/.test(file.id)) return undefined
     const data = this.readKept(file.id, Math.min(FILE_MAX_BYTES, file.size))
     return data?.length === file.size ? data : undefined
@@ -1133,11 +1157,13 @@ export class ConversationService {
 
   /** A queued file belongs to a later turn until its message is taken in. */
   hasAttachments(conversationId: string): boolean {
-    return !!this.db.get(`SELECT 1 FROM messages WHERE ${CHAT_ATTACHMENT} LIMIT 1`, conversationId)
+    return !!this.db.get(`SELECT 1 FROM messages WHERE ${CHAT_ATTACHMENT} UNION ALL SELECT 1 FROM messages WHERE ${LONG_ANSWER} LIMIT 1`, conversationId, conversationId)
   }
 
-  /** A file attached in this conversation (one of its messages names it), as stored. */
+  /** A file attached in this conversation (one of its messages names it), as stored; or a long answer, by its message. */
   attachedFile(conversationId: string, fileId: string): StoredFile | undefined {
+    const answer = fileId.startsWith('msg_') ? this.message(fileId) : undefined
+    if (answer?.conversationId === conversationId) return answerFile(answer)
     if (!/^fil_[a-z0-9]+$/.test(fileId)) return undefined
     for (const r of this.db.all(`SELECT files FROM messages WHERE ${CHAT_ATTACHMENT} AND files LIKE ?`, conversationId, `%${fileId}%`)) {
       const found = parseJson<StoredFile[]>(r.files, []).find((f) => f.id === fileId)
@@ -1271,7 +1297,7 @@ export class ConversationService {
           if (file && pictures && /^image\/hei[cf]$/i.test(file.mime)) pictures.pending.set(img.id, file)
         }
       }
-      const body = m.role === 'tool' && ['memory_search', 'memory_open', 'skill_view'].includes(m.toolName ?? '') ? withoutAuthenticationAnswers(m.content) : m.content
+      const body = m.role === 'tool' && ['memory_search', 'memory_open', 'skill_view'].includes(m.toolName ?? '') ? withoutAuthenticationAnswers(m.content) : shownContent(m)
       // A task that was done when this message was written says nothing about the turns after it (shared/task-progress.ts).
       const context = m.context ? withoutClosedProgress(m.context) : ''
       let content = context ? `${body}\n\n${withoutAuthenticationAnswers(context)}` : body

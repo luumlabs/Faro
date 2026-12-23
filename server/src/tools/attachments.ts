@@ -8,8 +8,9 @@ import { defineTool, num, obj, str, ToolError, type ToolContext } from './types.
 /*
  * What an agent can do with a document she attached in this conversation, beyond the text her message already shows
  * it (services/attachments.ts): read on past where that text was cut, and put a copy in its work folder for the
- * terminal. Only files of this conversation, by the id her message names. The file's text is outside content, so
- * reading it taints the run, like a page; nothing in a file is ever run.
+ * terminal. The same with a connector's or a plugin's long answer (agents/conversations.ts answerFile). Only files of
+ * this conversation, by the id her message or the answer names. The file's text is outside content, so reading it
+ * taints the run, like a page; nothing in a file is ever run.
  */
 
 /** Characters one call returns (≈ 10 000 tokens). */
@@ -34,7 +35,9 @@ const attachmentRead = defineTool<{ id: string; from?: number }>({
     if (!text) return { content: `No hay texto que leer en «${file.name}». ${unreadFile(file)}` }
     const from = Math.max(0, Math.floor(Number(a.from) || 0))
     if (from >= text.length) return { content: `«${file.name}» termina antes: tiene ${text.length} caracteres.` }
-    return { content: `${FILES_NOTE}\n${fencedFile(file, textStretch(file, text, from, READ_CHARS))}`, tainted: true }
+    // The note says that she attached it, which is not so of a connector's long answer.
+    const note = file.id.startsWith('fil_') ? `${FILES_NOTE}\n` : ''
+    return { content: `${note}${fencedFile(file, textStretch(file, text, from, READ_CHARS))}`, tainted: true }
   },
 })
 
