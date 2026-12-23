@@ -19,3 +19,9 @@ export interface VisualMessage {
 export const VisualContext = createContext<VisualMessage | undefined>(undefined)
 
 export const useVisualMessage = (): VisualMessage | undefined => useContext(VisualContext)
+
+/**
+ * Set around the last thing a turn at work has shown (chat/Thread.tsx): if it is a window Faro works in, that window says
+ * here where in it the live one goes (chat/Window.tsx).
+ */
+export const WindowPlace = createContext<((el: HTMLElement | null) => void) | undefined>(undefined)

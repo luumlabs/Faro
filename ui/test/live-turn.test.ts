@@ -97,7 +97,7 @@ test('the window opens and folds in its own box, cut only meanwhile, and tells t
   assert.match(line, /useLiveShown\(turnLive\(\{ live, surface: live \? turnSurface\(rows, !working\) : undefined, handoff, taken \}\), live \|\| moved, handoff \|\| windowShown\(rows\)\)/)
   // A stretch the run went on below (a mark) keeps its picture its moment, and gives it up to «Te toca» as the live one does.
   assert.match(line, /const handoff = useStore\(\(s\) => \(live \|\| moved\) && !!pendingHandoff\(s, conversationId\)\)/)
-  assert.match(line, /<LiveView conversationId=\{conversationId\} surface=\{surface\.surface\} away=\{surface\.foldSince !== undefined\} \/>/)
+  assert.match(line, /<LiveView conversationId=\{conversationId\} surface=\{surface\.surface\} away=\{surface\.foldSince !== undefined\} into=\{place\} \/>/)
   const css = src('styles/live.css')
   const fold = css.slice(css.indexOf('.live-fold {'), css.indexOf('/* Dentro del turno la imagen ya está'))
   assert.match(fold, /\.live-fold \{[^}]*grid-template-rows: 1fr;[^}]*transition:\s*grid-template-rows var\(--calm\) var\(--ease\),\s*margin var\(--calm\) var\(--ease\),\s*opacity var\(--calm\) var\(--ease\);/)
@@ -118,8 +118,9 @@ test('the line draws it outside the opened steps: she does not open anything to 
   assert.ok(view > 0 && steps > 0)
   assert.ok(view < steps, 'before the steps, not inside them')
   assert.equal(/\{open && canOpen && \([^]*<LiveView /.test(line), false)
-  // …and only the live stretch of the running turn is `live` (chat/Thread.tsx): one picture per conversation.
+  // …and only the last piece of the running turn is `live` (chat/Thread.tsx): one picture per conversation.
   assert.match(src('chat/Thread.tsx'), /live=\{live && i === last\} moved=\{live && i !== last\}/)
+  assert.match(src('chat/Thread.tsx'), /live=\{live && last\} moved=\{moved \|\| \(live && !last\)\}/)
 })
 
 test('«Te toca» has the picture while Faro asked for her hand; a window she took stays under its turn', () => {
@@ -273,7 +274,7 @@ test('the phone: the page she drives takes the room the thread has, and keeps it
   // While she only watches too: what it says of the picture (it loads, it is late) goes over its foot, never under it.
   const stage = readFileSync(new URL('../src/chat/Live.tsx', import.meta.url), 'utf8')
   assert.equal(stage.match(/className=\{`live-note\$\{frame \? ' over' : ''\}`\}/g)?.length, 1, 'the Mac window')
-  assert.equal(stage.match(/className=\{`live-note\$\{frame \|\| opening \? ' over' : ''\}`\}/g)?.length, 1, 'the page, and the box waiting for it')
+  assert.equal(stage.match(/className=\{`live-note\$\{frame \|\| \(opening && !turn\) \? ' over' : ''\}`\}/g)?.length, 1, 'the page, and the box waiting for it')
 })
 
 test('the touch toolbar fits every tap target inside its own button, including the links next to zoom', () => {

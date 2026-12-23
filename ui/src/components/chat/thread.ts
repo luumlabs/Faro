@@ -1,6 +1,7 @@
 import { redditCommentIdentity } from '../../../../shared/reddit-comment.ts'
 import type { Message } from '../../api/store.ts'
 import { answeredMark, arrange, group, NOTE_TOOLS, readTurn, shownStretches, type ChatMessage, type Reading, type Stretch } from './turn.ts'
+import { ofWindow } from './visual/album.ts'
 import type { FileCard, FilesChart, GalleryChart, GalleryImage, GalleryMode } from './visual/types.ts'
 import { fileCards, galleryImages, readVisual, visualImages } from './visual/read.ts'
 import { linkText } from '../markdown.ts'
@@ -210,15 +211,18 @@ export function draftMessage(conversationId: string, draft: DraftLike, after: nu
   }
 }
 
-export interface StretchView {
+/**
+ * Some of Faro's work, and what it showed of it. When it goes on after having shown something, that is another piece,
+ * under it: what Faro says and does now is always at the end of the page, where she is looking, and the turn reads
+ * afterwards in the order in which it was done.
+ */
+export interface Piece {
   /** Stable while only the draft's words change. */
   saved: Message[]
   inFlight?: Message
-  /** The stretch's messages, with the reply in flight last while it is being written. */
+  /** Its messages, with the reply in flight last while it is being written. */
   messages: Message[]
   reading: Reading
-  /** The answer is still being written (its last words are the draft's). */
-  writing: boolean
   /** Saved lines that are not the agent's own voice (an introduction, a receipt of the Cofre): shown as they are. */
   plain: Message[]
   /** Charts, tables and decks a tool showed. */
@@ -227,6 +231,20 @@ export interface StretchView {
   pictures: NonNullable<Message['images']>
   /** She stopped it. */
   stopped: boolean
+  /** When what stands over it was shown, if it is not the first of its stretch. */
+  after?: string
+  /** Faro had begun before it: what it thinks about there is what comes next, not what she has written. */
+  later?: boolean
+  /** Faro went on in another one, under it. */
+  goesOn?: boolean
+}
+
+/** A whole stretch, read, and the pieces it is drawn in. */
+export interface StretchView extends Piece {
+  /** The answer is still being written (its last words are the draft's). */
+  writing: boolean
+  /** The last has the reply in flight and the answer; the others are the same objects from one word to the next. */
+  pieces: Piece[]
 }
 
 export interface Source {
@@ -378,12 +396,19 @@ function boardOf(group: PhotoGroup): Message {
   return known.board
 }
 
+/** What is drawn as one: the messages it came in, and the one that stands for them. */
+interface Shown {
+  of: Message[]
+  drawn: Message
+  /** It is Faro's own window, as it was left: if it goes on, it goes on in it (chat/Window.tsx). */
+  window?: boolean
+}
+
 /**
  * Some providers show one photo per call, and what is being done is shown as it goes, a picture at each step: messages
  * next to each other that only show pictures of one kind are drawn as one. The saved messages do not change.
  */
-function photoGroups(visuals: Message[]): Message[] {
-  if (visuals.length < 2) return visuals
+function photoGroups(visuals: Message[]): Shown[] {
   const out: (Message | PhotoGroup)[] = []
   for (const message of visuals) {
     const photos = photosOf(message)
@@ -393,7 +418,81 @@ function photoGroups(visuals: Message[]): Message[] {
       last.parts.push(...photos.parts)
     } else out.push(photos ?? message)
   }
-  return out.map((g) => ('parts' in g ? boardOf(g) : g))
+  return out.map((g) => {
+    if (!('parts' in g)) return { of: [g], drawn: g }
+    const images = g.parts.flatMap((p) => p.images)
+    return { of: g.of, drawn: boardOf(g), window: images.length > 0 && images.every(ofWindow) && (images.length === 1 || g.mode === 'proof') }
+  })
+}
+
+/** It does more than show something or take a note of it. */
+const works = (m: Message) => m.source === 'stop' || !!m.toolCalls?.some((c) => !NOTE_TOOLS.has(c.name) && !c.name.startsWith('show_'))
+
+/**
+ * Where a stretch is divided in pieces: after each thing shown, with the other steps of its reply, when Faro went on
+ * working. While it is at work what comes after the last thing shown is a piece already, before there is anything in it:
+ * it says that Faro is thinking. A picture of its own window divides nothing, since it is there that it goes on.
+ */
+function divide(saved: Message[], live: boolean, loose: (m: Message) => readonly unknown[]): Message[][] {
+  const at = new Map(saved.map((m, i) => [m, i]))
+  const spans: { from: number; to: number; window?: boolean }[] = photoGroups(saved.filter((m) => m.visual != null))
+    .map(({ of, window }) => ({ from: at.get(of[0]!)!, to: at.get(of.at(-1)!)!, window }))
+  // Pictures that came by themselves are one album, until something else is shown.
+  let album: (typeof spans)[number] | undefined
+  saved.forEach((m, i) => {
+    if (m.visual != null) album = undefined
+    else if (!loose(m).length) return
+    else if (album) album.to = i
+    else spans.push((album = { from: i, to: i }))
+  })
+  const ends = new Set<number>()
+  for (const { to, window } of spans) {
+    let end = to + 1
+    while (saved[end]?.role === 'tool') end++
+    // What is drawn as one is never divided.
+    if (!window && !spans.some((s) => s.from < end && s.to >= end)) ends.add(end)
+  }
+  const answered = new Set(saved.map((m) => m.toolCallId))
+  const waits = saved.some((m) => m.toolCalls?.some((c) => !answered.has(c.id)))
+  const pieces: Message[][] = [[]]
+  let from = 0
+  for (const end of [...[...ends].sort((a, b) => a - b), undefined]) {
+    const piece = saved.slice(from, end)
+    if (from && (piece.some(works) || (live && end === undefined && (piece.length > 0 || !waits)))) pieces.push(piece)
+    else pieces.at(-1)!.push(...piece)
+    from = end ?? from
+  }
+  return pieces
+}
+
+const divided = new WeakMap<Stretch, { live: boolean; pieces: Piece[] }>()
+
+/** What is saved of a stretch, in pieces: the same ones while only the words in flight change. */
+function piecesOf(stretch: Stretch, live: boolean): Piece[] {
+  const known = divided.get(stretch)
+  if (known?.live === live) return known.pieces
+  const all = stretch.messages as Message[]
+  const placed = new Set(all.flatMap((m) => (m.visual ? visualImages(m.visual) : [])))
+  const loose = (m: Message) => (m.role === 'user' ? [] : (m.images ?? []).filter((image) => !placed.has(image.id)))
+  const { notes } = readTurn(all, { live })
+  const parts = divide(all, live, loose)
+  const pieces = parts.map((saved, i): Piece => {
+    const ids = new Set(saved.map((m) => m.id))
+    return {
+      saved,
+      messages: saved,
+      reading: { answer: '', answerIds: [], notes: notes.filter((n) => ids.has(n.id)) },
+      plain: saved.filter((m) => m.role === 'assistant' && !SPOKEN.has(m.source) && m.source !== 'stop' && m.source !== 'error' && !!m.content.trim()),
+      visuals: photoGroups(saved.filter((m) => m.visual != null)).map((g) => g.drawn),
+      pictures: saved.flatMap(loose),
+      stopped: saved.some((m) => m.source === 'stop'),
+      after: parts[i - 1]?.at(-1)?.createdAt,
+      later: i > 0 || (!!stretch.mark && stretch.mark.source !== 'retry'),
+      goesOn: i < parts.length - 1 || undefined,
+    }
+  })
+  divided.set(stretch, { live, pieces })
+  return pieces
 }
 
 /**
@@ -413,16 +512,20 @@ export function readStretch(stretch: Stretch, conversationId: string, { live = f
   const shown = passing ? { ...inFlight!, content: stepped ? wholeSentence(inFlight!.content) : '' } : inFlight
   const messages = shown ? [...saved, shown] : saved
   const reading = readTurn(messages, { live, onTheWay: passing ? inFlight!.id : undefined })
-  const placed = new Set(saved.flatMap((m) => (m.visual ? visualImages(m.visual) : [])))
+  const pieces = piecesOf(stretch, live)
+  const before = pieces.slice(0, -1)
+  const last = pieces.at(-1)!
+  const told = new Set(before.flatMap((p) => p.reading.notes.map((n) => n.id)))
   return {
     saved,
     inFlight,
     messages,
     reading,
     writing: !!inFlight && reading.answerIds.includes(inFlight.id),
-    plain: saved.filter((m) => m.role === 'assistant' && !SPOKEN.has(m.source) && m.source !== 'stop' && m.source !== 'error' && !!m.content.trim()),
-    visuals: photoGroups(saved.filter(m => m.visual != null)),
-    pictures: saved.filter((m) => m.role !== 'user').flatMap((m) => m.images ?? []).filter((image) => !placed.has(image.id)),
-    stopped: saved.some((m) => m.source === 'stop'),
+    plain: pieces.flatMap((p) => p.plain),
+    visuals: pieces.flatMap((p) => p.visuals),
+    pictures: pieces.flatMap((p) => p.pictures),
+    stopped: pieces.some((p) => p.stopped),
+    pieces: [...before, { ...last, inFlight, messages: shown ? [...last.saved, shown] : last.saved, reading: { ...reading, notes: reading.notes.filter((n) => !told.has(n.id)) } }],
   }
 }

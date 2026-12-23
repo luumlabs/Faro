@@ -161,8 +161,8 @@ test('a long task is still one line: the words alone while it works, how many st
 
 test('completed work with a failed step names the issue on the closed line', () => {
   const search = call('web_search', { query: 'faros visitables' })
-  const page = call('web_fetch', { url: 'https://faro.example/caido' })
-  const tree = draw([search, result(search, '- Faros — https://revistaatlas.example/faros'), page, result(page, 'Error: Falta «efecto»: di qué hace de verdad este paso.')], false)
+  const save = call('shell_run', { command: 'cp faros.md ~/Documentos' })
+  const tree = draw([search, result(search, '- Faros — https://revistaatlas.example/faros'), save, result(save, 'Error: Falta «efecto»: di qué hace de verdad este paso.')], false)
   assert.equal(every(tree, cls('ws')).length, 0, 'no step under the line')
   const [line] = lineOf(tree)
   assert.equal(every(line, n => n.type === 'StepArt').length, 1)

@@ -390,6 +390,17 @@
   }
 }
 
+/* Faro is at work in that window again (live.css): the words of what it had shown step back until it shows more. */
+.album :is(figcaption, .al-said) {
+  transition: opacity var(--fluid) var(--ease);
+}
+.album:has([data-in-sight]) :is(figcaption, .al-said) {
+  opacity: 0.62;
+}
+.al-steps:has([data-in-sight]) .al-said [data-at] button {
+  border-color: var(--line);
+}
+
 /* ── Antes y después: la misma vista, una sobre otra, y la línea que se arrastra ───────────────────────────── */
 /* Registrada para que se pueda mover; su nombre es solo de aquí: una propiedad registrada vale lo mismo en toda la página. */
 @property --split {

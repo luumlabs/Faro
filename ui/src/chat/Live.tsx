@@ -1,5 +1,6 @@
 import { ChatIcon } from '../ui/ChatIcon.tsx'
 import { listenSeen, unlistenSeen, unseen } from '../api/front.ts'
+import { createPortal } from 'react-dom'
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode, type RefObject } from 'react'
 import type { LiveCursor } from '../../../shared/live-cursor.ts'
 import { fieldFor, heldWhy, onTextField, pointOn, zoomOffset, SENTINEL, typedDiff } from '../api/browser-control.ts'
@@ -29,7 +30,8 @@ import '../styles/live.css'
  *    its picture in it, from the first step in which Faro uses its browser or an app. Its bar says whose page it is and
  *    ends in «Tomar el control». Taking it turns that window, in place, into a stage; «Devolver el control» lets Faro go
  *    on from where she left the page. The picture is followed close, so that it can be read (`useClose`). When Faro
- *    shows how it left something, that window is what becomes the picture (chat/Window.tsx).
+ *    shows how it left something, that window is what becomes the picture (chat/Window.tsx); and when it goes on in it
+ *    after that, it opens again over that picture.
  *  - Inside «Te toca» (chat/Handoff.tsx): the same stage, when Faro asked for her hand.
  *  - A stage (`BrowserStage`, `MacStage`): while she holds the window, her taps, typing and scrolling go to it over
  *    the live channel, within the rules of components/chat/live.ts (who holds it, which picture she touched). While
@@ -1016,8 +1018,9 @@ export function BrowserStage({ conversationId, controlId, busy, handle, turn = f
       {/* A page withheld for her card has its one line where the picture would be: nothing to retry. */}
       {(status || (!frame && preview.state !== 'opening' && preview.state !== 'withheld')) && (
         // Over the foot of the picture when there is one (it loads, it is late), or of the page-shaped box waiting for
-        // it: a line that comes and goes does not move the page, nor the conversation under it.
-        <p className={`live-note${frame || opening ? ' over' : ''}`} role="status">
+        // it: a line that comes and goes does not move the page, nor the conversation under it. In the turn's window,
+        // which is shut until there is something to see, it goes under the words in its middle.
+        <p className={`live-note${frame || (opening && !turn) ? ' over' : ''}`} role="status">
           {status}
           {(!frame || (!ready && enabled) || preview.state === 'delayed') && (
             <button type="button" className="link" disabled={!preview.online} onClick={again}>
@@ -1436,9 +1439,15 @@ const OPENS_MS = 560
  * decides when: components/chat/live.ts turnLive). One box for the turn, opened once, when its first picture is ready to
  * be seen in it: Faro going from one surface to the other changes what is in it (the one it went to is made ready out of
  * sight and shown once its picture is drawn), never the box, its entrance or its height. `away`: it is folding away.
+ * `into`: its place once Faro has shown how it left it (chat/Window.tsx). It is taken there as it is, with what it is
+ * showing: drawn in a box of its own, which is what changes place.
  * Memoised: the answer being written redraws the line sixty times a second, never this.
  */
-export const LiveView = memo(function LiveView({ conversationId, surface, away = false }: { conversationId: string; surface: LiveSurface; away?: boolean }) {
+export const LiveView = memo(function LiveView({ conversationId, surface, away = false, into }: { conversationId: string; surface: LiveSurface; away?: boolean; into?: HTMLElement | null }) {
+  const [host] = useState(() => Object.assign(document.createElement('div'), { className: 'live-host' }))
+  const home = useRef<HTMLDivElement>(null)
+  // First of all that measures it: it is in the page by then.
+  useLayoutEffect(() => void (into ?? home.current)?.appendChild(host), [into, host])
   // The picture just appeared: the phone's keyboard, still up from the message she sent, would cover half of it.
   useEffect(() => {
     const field = document.activeElement
@@ -1534,11 +1543,16 @@ export const LiveView = memo(function LiveView({ conversationId, surface, away =
   const least = floor && !fill ? floor.reach - floor.top : undefined
   const body = (s: LiveSurface) => ({ conversationId, seen, shown: stages.shown === s, least: stages.shown === s ? least : undefined, onPicture, onTells })
   return (
-    <div ref={fold} className={`live-fold${away ? ' away' : open ? '' : ' shut'}`} data-opens={opens ? '' : undefined}>
-      <section ref={box} className={`live-turn${fill ? ' fill' : ''}`} style={room} inert={!open} aria-label={t('chat.vivoEnVivo')}>
-        {present('browser') && <BrowserLive {...body('browser')} />}
-        {present('computer') && <MacLive {...body('computer')} />}
-      </section>
+    <div ref={home} className="live-home">
+      {createPortal(
+        <div ref={fold} className={`live-fold${away ? ' away' : open ? '' : ' shut'}`} data-opens={opens ? '' : undefined} data-in-sight={open && !away ? '' : undefined}>
+          <section ref={box} className={`live-turn${fill ? ' fill' : ''}`} style={room} inert={!open} aria-label={t('chat.vivoEnVivo')}>
+            {present('browser') && <BrowserLive {...body('browser')} />}
+            {present('computer') && <MacLive {...body('computer')} />}
+          </section>
+        </div>,
+        host,
+      )}
     </div>
   )
 })

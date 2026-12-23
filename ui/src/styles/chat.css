@@ -665,10 +665,12 @@
     min-height var(--calm) var(--ease);
 }
 
-/* On the phone the words take now one row, now two. With Faro's window open under them the room of two is kept, and they
-   stand at its foot: the window never moves as they change, and what they say is always right over it. */
+/* On the phone the words take now one row, now two. With Faro's window open under them, or the picture of it, the room of
+   two is kept, and they stand at its foot: the window never moves as they change, and what they say is always right over
+   it. */
 @media (max-width: 720px) {
-  .work:has(> .live-fold:not(.shut):not(.away)) > :is(.work-line, .work-static) {
+  .work:has(> .live-home [data-in-sight]) > :is(.work-line, .work-static),
+  .row[data-live] .work:not([data-activity-state='done']):has(~ .vis .win-still) > :is(.work-line, .work-static) {
     display: grid;
     grid-template-columns: auto minmax(0, auto) auto;
     align-content: end;

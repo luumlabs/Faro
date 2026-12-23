@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { ControlArt } from '../art/ControlArt.tsx'
-import { albumLayout, labelOf, placeOf, ratioOf, wordsUnder } from '../components/chat/visual/album.ts'
+import { albumLayout, labelOf, ofWindow, placeOf, ratioOf, wordsUnder } from '../components/chat/visual/album.ts'
 import type { GalleryImage, GalleryMode } from '../components/chat/visual/types.ts'
 import { useWidth } from '../explore/useWidth.ts'
 import { t } from '../i18n/index.ts'
@@ -65,8 +65,6 @@ function Words({ image, n }: { image: PictureRef; n?: number }) {
   )
 }
 const worded = (image: PictureRef) => !!(image.label || image.caption || image.detail)
-/** Faro took it of its own window, and it is known whose page or which app was there. */
-const ofWindow = (image: PictureRef) => !!image.shot && !!image.site
 /** The same picture, with what its window was last showing until it comes. */
 const after = (image: PictureRef, last?: string): PictureRef => (last ? { ...image, preview: last } : image)
 
@@ -182,38 +180,41 @@ function Steps({ images, label }: { images: PictureRef[]; label: string }) {
     setKnown(images.length)
     if (at >= known - 1) setAt(images.length - 1)
   }
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState<number>()
   const box = useRef<HTMLDivElement>(null)
+  /** Faro is at work in that window, over them: a step is then looked at large, and stays where it was here. */
+  const covered = () => !!box.current?.querySelector('[data-in-sight]')
   const [shapes, learn] = useShapes(images)
   // One place for all of them, so that turning them moves nothing: as wide as the widest of them asks for.
   const shape = Math.max(1.2, Math.min(1.9, Math.max(...shapes)))
+  const turn = (i: number) => (covered() ? setOpen(i) : setAt(i))
   const turner = (last?: string) => (
     <Turner n={images.length} at={at} onTurn={setAt}>
-      {(i) => <Picture image={after(images[i]!, i === images.length - 1 ? last : undefined)} row=".turner" onOpen={() => setOpen(true)} onShape={learn(images[i]!)} />}
+      {(i) => <Picture image={after(images[i]!, i === images.length - 1 ? last : undefined)} row=".turner" onOpen={() => setOpen(i)} onShape={learn(images[i]!)} />}
     </Turner>
   )
   return (
     <div ref={box} className="album al-steps" role="group" aria-label={label} data-few={images.length <= FEW && images.some(worded) ? images.length : undefined} style={{ '--shape': shape.toFixed(3) } as CSSProperties}>
       {images.every(ofWindow) ? (
-        <FaroWindow site={images[at]!.site!} shape={shapes.at(-1)!}>
+        <FaroWindow site={images[at]!.site!} shape={shapes.at(-1)!} n={images.length}>
           {turner}
         </FaroWindow>
       ) : (
         turner()
       )}
-      <Minis n={images.length} at={at} onTurn={setAt}>
+      <Minis n={images.length} at={at} onTurn={turn}>
         {(i) => <Small image={images[i]!} />}
       </Minis>
       <ol className="al-said">
         {images.map((image, i) => (
           <li key={i} data-at={i === at || undefined}>
-            <button type="button" aria-current={i === at ? 'step' : undefined} onClick={() => setAt(i)}>
+            <button type="button" aria-current={i === at ? 'step' : undefined} onClick={() => turn(i)}>
               <Words image={image} n={i + 1} />
             </button>
           </li>
         ))}
       </ol>
-      {open && <PictureViewer images={images} start={at} onTurn={setAt} tile={(i) => box.current?.querySelectorAll('.turner .pic')[i]} onClose={() => setOpen(false)} />}
+      {open !== undefined && <PictureViewer images={images} start={open} onTurn={covered() ? undefined : setAt} tile={(i) => box.current?.querySelectorAll('.turner .pic')[i]} onClose={() => setOpen(undefined)} />}
     </div>
   )
 }

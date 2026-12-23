@@ -30,6 +30,13 @@
   visibility: hidden;
   pointer-events: none;
 }
+/* Its place: under the line, or over the picture Faro took of it. Its box is taken from one to the other as it is
+   (chat/Live.tsx LiveView). */
+.live-home,
+.live-host,
+.win-live {
+  display: contents;
+}
 /* The window opens once, when there is something in it to see, and folds away when Faro leaves it: what is under it goes
    down and up with it, never at a jump (the thread keeps its place: chat/follow.ts). Shut it takes no room: the one pixel
    it keeps tells the app that it is on screen, and with it to ask for its picture. */
@@ -528,6 +535,38 @@
 }
 .live.win:has(> .live-note:not(.over)) > .live-stage > .live-stage-wait {
   padding-bottom: 6px;
+}
+.win-still {
+  display: grid;
+  grid-template: auto auto / minmax(0, 1fr);
+}
+.win-still > .win-bar {
+  grid-area: 1 / 1;
+}
+.win-still > :is(.pic, .turner) {
+  grid-area: 2 / 1;
+}
+/* Faro goes on in the window it has shown: the live one opens over that picture, in its frame, and the picture is there
+   again if Faro leaves. */
+.win-still .live-fold {
+  z-index: 2;
+  grid-area: 1 / 1 / 3 / 2;
+  display: block;
+  margin: 0;
+  transition: opacity var(--fluid) var(--ease);
+}
+.win-still .live-fold > .live-turn {
+  margin: 0;
+  overflow: visible;
+}
+.win-still:has([data-in-sight]) {
+  overflow: visible;
+  background: none;
+  box-shadow: none;
+}
+.win-still:has([data-in-sight]) > :is(.win-bar, .pic, .turner) {
+  visibility: hidden;
+  transition: visibility 0s var(--fluid);
 }
 .win-still .pic {
   border-radius: 0;

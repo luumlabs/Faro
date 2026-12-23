@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ControlArt } from '../art/ControlArt.tsx'
 import { Mark } from '../art/Marks.tsx'
 import { brandOfAddress } from '../art/marks.ts'
@@ -6,13 +6,14 @@ import { visible } from '../components/approval-words.ts'
 import { stillNow } from '../components/explore/motion.ts'
 import { siteParts } from '../components/site.ts'
 import { t } from '../i18n/index.ts'
-import { useVisualMessage } from './context.ts'
+import { useVisualMessage, WindowPlace } from './context.ts'
 import '../styles/live.css'
 
 /*
  * The window Faro works in, as the conversation draws it: one frame, with whose page it is (or which app) on a bar along
  * its top and what is in it below. Live while Faro works (chat/Live.tsx); and once Faro shows how it left it, the same
- * window with that picture in it (chat/Album.tsx), which takes the live one's place where it stood.
+ * window with that picture in it (chat/Album.tsx), which takes the live one's place where it stood. If Faro goes on in it,
+ * the live one opens again over that picture: one window for the whole turn, however many times it shows it.
  */
 
 /** Before the name: the site's own mark if it is one Faro draws, else the web; for an app, the Mac's screen. */
@@ -81,12 +82,14 @@ function settle(frame: HTMLElement, was: Gone, alike: boolean) {
 
 /**
  * The window with a picture Faro took of it: `site`, whose page it is or which app; `shape`, its picture's width over its
- * height. If the live one has just gone from the same conversation, this one begins where that was and with what it was
- * showing (`children` is given it, to show until the picture itself has come), and settles in its own place.
+ * height; `n`, how many it has. If the live one has just gone from the same conversation, the newest begins where that was
+ * and with what it was showing (`children` is given it, to show until the picture itself has come), and settles in its own
+ * place.
  */
-export function FaroWindow({ site, shape, children }: { site: string; shape: number; children: (last?: string) => ReactNode }) {
+export function FaroWindow({ site, shape, n = 1, children }: { site: string; shape: number; n?: number; children: (last?: string) => ReactNode }) {
   const frame = useRef<HTMLDivElement>(null)
   const id = useVisualMessage()?.conversationId
+  const place = useContext(WindowPlace)
   const [arrived, setArrived] = useState<{ last?: string }>()
   useLayoutEffect(() => {
     const el = frame.current
@@ -96,6 +99,9 @@ export function FaroWindow({ site, shape, children }: { site: string; shape: num
     taken = { id: was.id, at: Date.now() }
     const alike = Math.abs(was.shape / shape - 1) < ALIKE
     setArrived(alike ? { last: was.src } : {})
+    // In a row of steps it is the last one, and she was already looking at it: nothing slides by.
+    const strip = el.querySelector('.turner')
+    if (strip) strip.scrollLeft = strip.scrollWidth
     if (stillNow() || typeof ResizeObserver === 'undefined') return
     // Where it stands is known once the thread has gone to its end (chat/follow.ts), which is still before it is seen.
     const placed = new ResizeObserver(() => {
@@ -104,7 +110,7 @@ export function FaroWindow({ site, shape, children }: { site: string; shape: num
     })
     placed.observe(el)
     return () => placed.disconnect()
-  }, [])
+  }, [n])
   // An app's name, or a host: one word with a dot in it.
   const app = !/^[^\s/]+\.[^\s/]+$/.test(site)
   return (
@@ -114,6 +120,7 @@ export function FaroWindow({ site, shape, children }: { site: string; shape: num
         <p className="live-site">{app ? <strong>{visible(site)}</strong> : <SiteName at={{ site }} />}</p>
       </div>
       {children(arrived?.last)}
+      {place && <div ref={place} className="win-live" />}
     </div>
   )
 }

@@ -33,7 +33,7 @@ const uses = (name: string, args: object = {}) => {
   }
 }
 /** What show_image keeps of a picture Faro took of its own window. */
-const taken = (site: string) => ({ v: 1, kind: 'board', locale: 'es', charts: [{ type: 'gallery', mode: 'proof', images: [{ image: 'img_final', caption: 'La reserva', shot: true, site, px: [1280, 868] }] }] })
+const taken = (site: string, image = 'img_final') => ({ v: 1, kind: 'board', locale: 'es', charts: [{ type: 'gallery', mode: 'proof', images: [{ image, caption: 'La reserva', shot: true, site, px: [1280, 868] }] }] })
 
 async function working(t: TestContext) {
   const c = await openChat(t, [talk()])
@@ -104,13 +104,41 @@ test('Faro’s picture of how it left it takes the window’s place: one frame, 
   assert.equal(c.words(still.querySelector('.win-bar')), 'reservas.example')
   assert.equal(still.querySelector('.win-bar button'), null)
 
-  // Faro goes back to work in it: it is a window at work again, over what it showed.
-  await c.arrives(CHAT, uses('browser_click', { ref: 'e9' }).calls)
+  // Faro goes back to work in it: it is a window at work again, in the same place.
+  const click = uses('browser_click', { ref: 'e9' })
+  await c.arrives(CHAT, click.calls)
   await seen(c.fold)
-  assert.equal(c.shut(), true, 'another window: it opens with its own picture')
+  assert.equal(c.shut(), true, 'it is seen once it has a picture of its own')
   await c.pictured('TRES')
   assert.equal(c.shut(), false)
-  assert.equal(c.$$('.win-still').length, 1, 'what it showed stays shown')
+  assert.equal(c.$('.win-still .live-fold') === c.fold(), true, 'over the picture of it, in its frame')
+  assert.equal(c.$$('.work').length, 1, 'and under the same line')
+
+  // …and shows how it is now: one more step in the same window, and she is looking at the last.
+  const again = uses('show_image', { images: [{ source: 'screen:browser' }] })
+  await c.arrives(CHAT, click.done())
+  await c.arrives(CHAT, again.calls)
+  await c.arrives(CHAT, again.done({ visual: taken('reservas.example', 'img_later') }))
+  await until(() => !c.$$('.live.win').length)
+  assert.equal(c.$$('.win-still').length, 1)
+  assert.equal(c.$$('.al-steps .turner .pic').length, 2)
+  assert.equal(c.$$('.al-said li').findIndex((li) => li.hasAttribute('data-at')), 1)
+})
+
+test('what Faro does after having shown something goes under it, with a line of its own', async (t) => {
+  const c = await working(t)
+  const order = () => c.$$('.row.his').at(-1)!.children.map((el) => (el.matches('.work') ? `work:${el.querySelector('.work-static, .work-line')?.hasAttribute('inert') ? 'folded' : c.words(el.querySelector('.work-title') ?? el)}` : el.matches('.vis') ? 'vis' : 'prose'))
+  const shows = uses('show_chart', { title: 'Mareas' })
+  await c.arrives(CHAT, shows.calls)
+  assert.equal(order().length, 1)
+  await c.arrives(CHAT, shows.done({ visual: { v: 1, kind: 'board', locale: 'es', charts: [{ type: 'figures', items: [{ label: 'Pleamar', value: '04:12' }] }] } }))
+  assert.deepEqual(order(), ['work:folded', 'vis', `work:${words.pensandoQueSigue}`], 'it says at once, under it, that it goes on')
+
+  await c.arrives(CHAT, uses('browser_open', { url: 'https://www.reservas.example/ferris' }).calls)
+  await seen(c.fold)
+  await c.pictured()
+  assert.equal(order().length, 3)
+  assert.equal(c.$$('.row.his').at(-1)!.children[2]!.contains(c.fold()!), true, 'and its window opens under that line')
 })
 
 test('the app of the Mac: its own name over it, and nothing for her hands until it is hers', async (t) => {

@@ -206,7 +206,7 @@ test('the compact activity row gives its secondary copy less weight without shri
   assert.match(css, /\.work-meta > span:not\(\.sr\)::before \{\s*content: '';/)
   // With Faro's window open under it on the phone, where its words may take two lines, the line keeps the room of both:
   // the window never moves as they change.
-  assert.match(css, /@media \(max-width: 720px\) \{\s*\.work:has\(> \.live-fold:not\(\.shut\):not\(\.away\)\) > :is\(\.work-line, \.work-static\) \{[^}]*align-content: end;\s*min-height: calc\(44px \+ var\(--work-row\)\);/)
+  assert.match(css, /@media \(max-width: 720px\) \{\s*\.work:has\(> \.live-home \[data-in-sight\]\) > :is\(\.work-line, \.work-static\),\s*\.row\[data-live\] \.work:not\(\[data-activity-state='done'\]\):has\(~ \.vis \.win-still\) > :is\(\.work-line, \.work-static\) \{[^}]*align-content: end;\s*min-height: calc\(44px \+ var\(--work-row\)\);/)
 })
 
 test('a step the Mac names by its address is said by its site, wherever it is shown', () => {

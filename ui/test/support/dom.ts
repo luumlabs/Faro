@@ -306,6 +306,9 @@ export class FakeElement extends FakeNode {
   get className() {
     return this.getAttribute('class') ?? ''
   }
+  set className(name: string) {
+    this.setAttribute('class', name)
+  }
   get classList() {
     const has = () => this.className.split(/\s+/).filter(Boolean)
     return {

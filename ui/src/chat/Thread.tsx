@@ -8,7 +8,7 @@ import { keyedApproval } from '../components/approval-model.ts'
 import type { ToolName } from '../components/chat/steps.ts'
 import type { LoginPrefill } from '../components/chat/vault-create.ts'
 import { docRefs } from '../components/chat/attach.ts'
-import { answerKey, dayMarks, foldSourceLinks, linkQuotes, quotedSource, readStretch, rowHas, sourcesOf, threadRows, type Row, type Source } from '../components/chat/thread.ts'
+import { answerKey, dayMarks, foldSourceLinks, linkQuotes, quotedSource, readStretch, rowHas, sourcesOf, threadRows, type Piece, type Row, type Source } from '../components/chat/thread.ts'
 import { stretchLabel, type ChatMessage, type Stretch } from '../components/chat/turn.ts'
 import { visualAsks } from '../components/chat/visual/read.ts'
 import { clock, stamp } from '../fmt.ts'
@@ -23,7 +23,7 @@ import { Album } from './Album.tsx'
 import { Docs } from './Files.tsx'
 import { HerPictures, type PictureRef } from './Picture.tsx'
 import { AccountRequests, ChatLogin, ProtonKey, ProviderKey, TakenWhole } from './Private.tsx'
-import { VisualContext, type VisualMessage } from './context.ts'
+import { VisualContext, WindowPlace, type VisualMessage } from './context.ts'
 import { Prose } from './Prose.tsx'
 import { RefChips } from './RefChips.tsx'
 import { canShare, copyText, plainAnswer, shareText } from '../components/take.ts'
@@ -193,12 +193,14 @@ function Listen({ text, id, conversationId }: { text: string; id: string; conver
  * A visual a tool showed, and the message it came in (chat/context.ts). One object per message: what reads it is not
  * drawn again while the rest of the turn is written.
  */
-const ShownVisual = memo(function ShownVisual({ id, createdAt, conversationId, visual }: { id: string; createdAt: string; conversationId: string; visual: unknown }) {
+const ShownVisual = memo(function ShownVisual({ id, createdAt, conversationId, visual, place }: { id: string; createdAt: string; conversationId: string; visual: unknown; place?: (el: HTMLElement | null) => void }) {
   const message = useMemo<VisualMessage>(() => ({ id, createdAt, conversationId }), [id, createdAt, conversationId])
   return (
-    <VisualContext.Provider value={message}>
-      <Visual visual={visual} />
-    </VisualContext.Provider>
+    <WindowPlace.Provider value={place}>
+      <VisualContext.Provider value={message}>
+        <Visual visual={visual} />
+      </VisualContext.Provider>
+    </WindowPlace.Provider>
   )
 })
 
@@ -208,12 +210,34 @@ function HelperActivity({ receipt, live }: { receipt: Message; live: boolean }) 
   return <Helpers items={receipt.helpers!} live={live || (!!started && Date.parse(receipt.createdAt) >= started)} />
 }
 
+/** Faro's line and, under it, what it showed (components/chat/thread.ts `Piece`). `moved`: the run goes on under it. */
+const PieceBlock = memo(function PieceBlock({ piece, conversationId, live, moved, isLast, waiting, retries, names }: { piece: Piece; conversationId: string; live: boolean; moved: boolean; isLast: boolean; waiting: boolean; retries?: number; names: Map<string, ToolName> }) {
+  const helpers = piece.saved.find(m => m.helpers?.length)
+  // If the last thing it showed is its own window, that is where it goes on (chat/Window.tsx says where).
+  const [over, setOver] = useState<HTMLElement | null>(null)
+  const [worked, setWorked] = useState(false)
+  if (!worked && (live || moved)) setWorked(true)
+  const newest = worked && !piece.pictures.length ? piece.visuals.at(-1) : undefined
+  return (
+    <>
+      <WorkLine conversationId={conversationId} view={piece} live={live} moved={moved} isLast={isLast} waiting={waiting} retries={retries} names={names} place={over} />
+      {helpers && <HelperActivity receipt={helpers} live={live || moved} />}
+      {piece.plain.map((m) => (
+        <Prose key={m.id} text={m.content} className="said his" />
+      ))}
+      {piece.visuals.map((m) => (
+        <ShownVisual key={m.id} id={m.id} createdAt={m.createdAt} conversationId={m.conversationId} visual={m.visual} place={m === newest ? setOver : undefined} />
+      ))}
+      <Album images={piece.pictures} label={t('chat.galeria')} />
+    </>
+  )
+})
+
 const StretchBlock = memo(function StretchBlock({ stretch, conversationId, live, moved = false, isLast = false, draft, waiting, names, sources }: { stretch: Stretch; conversationId: string; live: boolean; moved?: boolean; isLast?: boolean; draft?: Draft; waiting: boolean; names: Map<string, ToolName>; sources?: Source[] }) {
   const view = useMemo(() => readStretch(stretch, conversationId, { live, draft }), [stretch, conversationId, live, draft])
   const label = stretchLabel(stretch.mark, stretch.mark?.createdAt ? clock(stretch.mark.createdAt) : '')
   const answer = view.reading.answer
   const said = !!answer.trim()
-  const helpers = view.saved.find(m => m.helpers?.length)
   const reader = useReader()
   const text = useMemo(() => sources && !live ? linkQuotes(foldSourceLinks(answer, sources), stretch.messages.flatMap(m => m.quotes ?? [])) : answer, [answer, sources, live, stretch])
   // Words that Faro quotes open at their place in what it read. With a modifier, the page itself, as any other link.
@@ -227,15 +251,10 @@ const StretchBlock = memo(function StretchBlock({ stretch, conversationId, live,
   return (
     <>
       {label && <p className="mark">{label}</p>}
-      <WorkLine conversationId={conversationId} view={view} live={live} moved={moved} isLast={isLast} waiting={waiting} retries={draft?.retries} names={names} />
-      {helpers && <HelperActivity receipt={helpers} live={live || moved} />}
-      {view.plain.map((m) => (
-        <Prose key={m.id} text={m.content} className="said his" />
-      ))}
-      {view.visuals.map((m) => (
-        <ShownVisual key={m.id} id={m.id} createdAt={m.createdAt} conversationId={m.conversationId} visual={m.visual} />
-      ))}
-      <Album images={view.pictures} label={t('chat.galeria')} />
+      {view.pieces.map((piece, i) => {
+        const last = i === view.pieces.length - 1
+        return <PieceBlock key={i} piece={piece} conversationId={conversationId} live={live && last} moved={moved || (live && !last)} isLast={isLast && last} waiting={waiting && last} retries={last ? draft?.retries : undefined} names={names} />
+      })}
       {/* The answer names its first stored reply; while it is still being written it names none (it is not kept yet). */}
       {said && <Prose text={text} writing={view.writing} className="said his" messageId={view.writing ? undefined : view.reading.answerIds[0]} onClick={openQuote} />}
       {said && !live && sources && sources.length > 0 && <Sources sources={sources} />}

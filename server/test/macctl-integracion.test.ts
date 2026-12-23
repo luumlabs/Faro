@@ -187,7 +187,9 @@ describe('macctl helper, privacy code against a real app', { skip: ENABLED ? fal
     const read = await helper.state()
     assert.equal(read.ok, true)
     assert.ok(!read.result.text?.includes('hunter2-zz'), 'its text is never read back')
-    assert.match(read.result.focused ?? read.result.text, /\[private input\]/, 'the field reads as private')
+    // In its own line: writing in it does not take the focus from where it was.
+    const line = read.result.text.split('\n').find((l: string) => l.includes(`[${secret}] `))
+    assert.match(line ?? read.result.text, /\[private input\]/, 'the field reads as private')
     const saved = JSON.parse(readFileSync(helper.stateFile, 'utf8'))
     assert.equal(saved.length, 1, 'the window was written to the private-state file before it could outlive a restart')
     assert.ok(!JSON.stringify(saved).includes('hunter2-zz'), 'the file holds a digest of the page, never the text')

@@ -3,7 +3,7 @@ import { progressSource, type ProgressNote } from '../../../shared/task-progress
 import { turnSurface, windowShown } from '../api/live-preview.ts'
 import { useStore } from '../api/store.ts'
 import { takenSurface, turnLive } from '../components/chat/live.ts'
-import type { StretchView } from '../components/chat/thread.ts'
+import type { Piece } from '../components/chat/thread.ts'
 import { heardDone, noteLine } from '../components/chat/turn.ts'
 import { burstLine, entryState, lineEvents, liveLine, OWED, progressView, rowLine, rowNote, rowWhy, stepRows, stepTook, TROUBLED, UNSURE, workEntries, workGlance, workSummary, type LineNow, type ProgressView, type StepRow, type WorkEntry } from '../components/chat/work.ts'
 import { pendingHandoff, type StepState, type ToolName } from '../components/chat/steps.ts'
@@ -260,12 +260,13 @@ export const WorkLine = memo(function WorkLine({
   waiting = false,
   retries = 0,
   names,
+  place,
 }: {
   conversationId: string
-  view: StretchView
-  /** The run is under way and this is its stretch. */
+  view: Piece
+  /** The run is under way and this is where it is. */
   live: boolean
-  /** The run is under way and went on below a mark: this stretch's picture stays its moment, as if Faro had only looked elsewhere. */
+  /** The run is under way and went on below: this one's picture stays its moment, as if Faro had only looked elsewhere. */
   moved?: boolean
   /** The last turn in the conversation: keeps its persisted TaskProgress inspectable once the run ends. */
   isLast?: boolean
@@ -274,6 +275,8 @@ export const WorkLine = memo(function WorkLine({
   /** How many times in a row the model was asked again. */
   retries?: number
   names: Map<string, ToolName>
+  /** Where Faro's window goes once it has shown how it left it: over that picture. Until then, under the line. */
+  place?: HTMLElement | null
 }) {
   const id = useId()
   const follow = useContext(FollowContext)
@@ -285,7 +288,9 @@ export const WorkLine = memo(function WorkLine({
   const storedProgress = useStore((s) => (live || isLast ? s.taskProgress?.[conversationId] : undefined))
   const server = useStore((s) => s.host === 'server')
   const progressMatches = !!storedProgress?.notesMessageId && view.saved.some(m => m.id === storedProgress.notesMessageId)
-  const progress = live || !storedProgress?.notesMessageId || progressMatches ? storedProgress : undefined
+  // What is known of the whole turn says nothing of a piece in which nothing has been done yet.
+  const begun = !view.after || view.messages.some((m) => m.toolCalls?.length)
+  const progress = begun && (live || !storedProgress?.notesMessageId || progressMatches) ? storedProgress : undefined
   // Streaming answer text does not change any saved step. Keys reflect only the draft's actual tool names and
   // interleaved notes, so a long turn's arguments are not parsed again on every animation frame.
   const toolsKey = (view.inFlight?.toolCalls ?? []).map((c) => c.name).join('\0')
@@ -321,23 +326,24 @@ export const WorkLine = memo(function WorkLine({
       setHeard('')
       return
     }
-    if (!wasLive.current) return
+    // While it goes on below there is nothing to say yet; under a mark, the line there will.
+    if (!wasLive.current || view.goesOn) return
     wasLive.current = false
-    setHeard(heardDone(stopped ? t('chat.lineStopped') : t('chat.faroRespondio'), answer))
-  }, [live])
+    if (!moved) setHeard(heardDone(stopped ? t('chat.lineStopped') : t('chat.faroRespondio'), answer))
+  }, [live, view.goesOn])
   // How long it has been thinking: since its last step ended, by this screen's own clock (the base's may be another), or
   // since the run began. What it says between steps follows it.
   const settled = rows.reduce((n, r) => n + (r.state === 'running' || r.state === 'waiting' ? 0 : 1), 0)
-  const [ended, setEnded] = useState({ n: settled, at: settled ? Date.now() : 0 })
+  const [ended, setEnded] = useState({ n: settled, at: settled || view.after ? Date.now() : 0 })
   if (ended.n !== settled) setEnded({ n: settled, at: Date.now() })
   const from = Math.max(ended.at, since ?? 0)
   const thinkingMs = from ? Math.max(0, now - from) : 0
   const wanted = useMemo<LineNow>(() => {
-    if (working) return liveLine(rows, { retries, waiting, thinkingMs, progress })
+    if (working) return liveLine(rows, { retries, waiting, thinkingMs, progress, later: view.later })
     if (view.stopped) return { key: 'stopped', text: `${t('chat.lineStopped')}${summary.count ? ` · ${t('chat.nPasos', { n: summary.count })}` : ''}`, state: 'stopped' }
     if (!summary.text && pv?.hasDetails && pv.lastVerified) return { key: 'verified', text: pv.lastVerified, state: 'done' }
     return { key: 'sum', text: summary.text, state: 'done' }
-  }, [working, rows, retries, waiting, thinkingMs, progress, view.stopped, summary, pv])
+  }, [working, rows, retries, waiting, thinkingMs, progress, view.later, view.stopped, summary, pv])
   const line = useSteady(wanted, working ? 700 : 0)
 
   // The picture going away (its browser closed, it left the Mac) is not kept a place for either: the page comes
@@ -348,8 +354,10 @@ export const WorkLine = memo(function WorkLine({
   const notesSource = live || progressMatches ? progress?.notes : undefined
   const notes = useMemo(() => visibleNotes([
     ...(notesSource ?? []), ...view.saved.flatMap(message => message.progressNotes ?? []),
-  ]), [notesSource, view.saved])
+  ].filter(note => !view.after || Date.parse(note.at) > Date.parse(view.after))), [notesSource, view.saved, view.after])
   const hasNotes = notes.length > 0
+  // That it began, that it goes on: beside its steps, not by themselves.
+  const tells = notes.some(note => !provisionalNote(note) && note.kind !== 'waiting')
   // The base executes a batch in order. Later calls may be visible before they begin.
   const next = working ? rows.find((row) => row.state === 'running' || row.state === 'waiting') : undefined
   const current = next?.state === 'running' ? next : undefined
@@ -360,7 +368,8 @@ export const WorkLine = memo(function WorkLine({
   const quietStep = useMemo(() => !!current && !!source && notes.some(note => note.kind === 'still-working'
     && note.group === source.group && note.operation === source.operation
     && Date.parse(note.at) >= Math.max(current.start ?? 0, lastReceipt)), [current, source, notes, lastReceipt])
-  const canOpen = events.length > 0 || !!pv?.hasDetails || hasNotes
+  // Words still in flight may be the answer: they are nothing to open yet.
+  const canOpen = events.some((e) => 'row' in e || e.note.id !== view.inFlight?.id) || !!pv?.hasDetails || tells
   const shown = open && canOpen
   const held = line.state === 'waiting'
   const words = line.text
@@ -410,8 +419,7 @@ export const WorkLine = memo(function WorkLine({
   const art: ActionKind | '' = line.row ? actionKind({ name: line.row.step.name, icon: line.row.view.icon }) : working ? 'think' : ''
   if (!working && !line.text && !surface && !canOpen) return null
   // With what it showed in sight there is nothing to tell: no line over it. The one that was at work folds away.
-  const plain = !working && !stopped && !surface && summary.inSight && view.visuals.length > 0 && !view.reading.notes.length && !pv?.hasDetails
-    && notes.every((note) => note.kind === 'started' || note.kind === 'still-working' || note.kind === 'waiting')
+  const plain = !working && !stopped && !surface && summary.inSight && view.visuals.length > 0 && !view.reading.notes.length && !pv?.hasDetails && !tells
   if (plain && !atWork.current) return null
   // «En curso» and «Completado» go without saying: the words and their wave (or their rest) already do. So do
   // «Detenido» under «Lo paraste», «Reintentando» beside the number of the attempt, and «Con incidencias» after words
@@ -458,7 +466,7 @@ export const WorkLine = memo(function WorkLine({
         <span className="sr" role="status">{spoken}</span>
       )}
       {surface && (
-        <LiveView conversationId={conversationId} surface={surface.surface} away={surface.foldSince !== undefined} />
+        <LiveView conversationId={conversationId} surface={surface.surface} away={surface.foldSince !== undefined} into={place} />
       )}
       {canOpen && (
         <div id={id} className="work-open" hidden={!shown}>
