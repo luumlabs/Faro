@@ -853,17 +853,18 @@ function unregisterQuickShortcut() {
   quickRegistered = null
 }
 
-/**
- * Tailscale sign-in: the node's one-time login link opens in her own browser (tailnet-login.ts: Google refuses a
- * sign-in inside an app's window), and she is told once the node is running. The person never has to install or
- * open the Tailscale app.
- */
-/** Where earlier versions kept that sign-in on disk, in plain text: removed at startup, before anything opens it. */
+/** Where earlier versions kept the Tailscale sign-in on disk, in plain text: removed at startup, before anything opens it. */
 function forgetOldTailnetLogin() {
   try {
     rmSync(join(paths.data(), 'Partitions', 'faro-tailscale'), { recursive: true, force: true })
   } catch {}
 }
+
+/**
+ * Tailscale sign-in: the node's one-time login link opens in her own browser (tailnet-login.ts: Google refuses a
+ * sign-in inside an app's window), and she is told once the node is running. The person never has to install or
+ * open the Tailscale app.
+ */
 const openTailnetLogin = tailnetSignIn({
   authURL: () => tailnet.status.authURL,
   openExternal: (url) => (opensOutside(url) ? shell.openExternal(url) : undefined),
@@ -1238,11 +1239,6 @@ async function encryptAgentCookies() {
 }
 
 /**
- * Faro cannot work without its server: say what happened instead of leaving an empty window. Right after an update
- * whose previous version is still beside it, going back is offered first; if nobody answers, the update helper goes
- * back by itself once its time is up (update-core.ts).
- */
-/**
  * First launch straight from the download: she is asked whether Faro may move itself to Applications (macOS runs it
  * from a temporary copy otherwise; update-core.ts), unless it is a relaunch nobody asked for or she already said «Ahora no»
  * to this version (move-prompt.ts). True = it moved and is relaunching.
@@ -1305,6 +1301,11 @@ function appMoved() {
   void dialog.showMessageBox({ type: 'warning', message: tx('main.faroCambioDeSitio'), detail: tx('main.abreFaroDeNuevoDesdeDonde'), buttons: [tx('main.salir')] }).finally(leaveMoved)
 }
 
+/**
+ * Faro cannot work without its server: say what happened instead of leaving an empty window. Right after an update
+ * whose previous version is still beside it, going back is offered first; if nobody answers, the update helper goes
+ * back by itself once its time is up (update-core.ts).
+ */
 async function startupFailed(e: any) {
   const detail = [e?.message ?? String(e), e?.log ? tx('main.ultimasLineasDelRegistroLog', { log: e.log }) : '', tx('main.registroCompletoJoin', { join: join(paths.data(), 'logs', 'server.log') })].join('\n')
   // After a rollback, only the preserved newer app may understand these data. Verify it before offering it.

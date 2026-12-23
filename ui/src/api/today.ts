@@ -243,10 +243,10 @@ export function useToday() {
 }
 
 /**
- * «Lo que viene»: read only once she opens it (retrying while reminders are pending), and
- * again when she comes back online. `coming` is null until the first answer.
+ * «Lo que viene»: read only once she opens it (retrying while reminders are pending), and again when she comes back
+ * online. `coming` is null until the first answer. `day`: the day it is read on; when it changes (midnight, a device
+ * that slept) the days ahead are read again.
  */
-/** `day`: the day it is read on; when it changes (midnight, a device that slept) the days ahead are read again. */
 export function useComing(open: boolean, day = '') {
   // Read once a return's own reads are in (store.ts `syncing`), as the day is.
   const online = useStore((s) => s.conn === 'online' && !s.syncing)

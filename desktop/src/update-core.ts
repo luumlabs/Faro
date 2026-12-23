@@ -816,7 +816,6 @@ export function appBundleOf(execPath: string): string | null {
   return i < 0 ? null : execPath.slice(0, i + 4)
 }
 
-/** The working copies, beside the app (same folder: the swap is a rename). Hidden, so Finder does not show them. */
 /**
  * Where a release's zip is downloaded, hashed and unzipped from: inside <data>/runtimes, which every box (the terminal's
  * in «Automático» included) can read but never write. In the shared temporary folder a boxed process could swap the zip
@@ -826,6 +825,7 @@ export function updateDownloadDir(dataDir: string): string {
   return join(dataDir, 'runtimes', 'update-download')
 }
 
+/** The working copies, beside the app (same folder: the swap is a rename). Hidden, so Finder does not show them. */
 export function siblings(target: string): { backup: string; stageDir: string; failed: string } {
   const name = basename(target, '.app')
   const dir = dirname(target)

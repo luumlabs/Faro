@@ -4,10 +4,10 @@ import type { Travel } from '../components/chat/visual/types.ts'
 
 /*
  * How one goes from one stop of a journey to the next (chat/Route.tsx draws them beside its line): the car, the plane
- * and the train are the ones the house already draws for what a movement of money was spent on (marks-data.ts
- * GLYPHS: the same drawing, the same tremor); the rest are drawn here in their hand, on the canvas of 24: ink with
- * the pulse of a hand over a loose wash. A walk is two footprints; a bus, its side with its windows; a boat, a sail
- * over its hull and a wave; a bike, its two wheels and its frame. Only paths here: nothing she reads.
+ * and the train are small marks of the house (marks-data.ts GLYPHS: the same drawing, the same tremor); the rest are
+ * drawn here in their hand, on the canvas of 24: ink with the pulse of a hand over a loose wash. A walk is two
+ * footprints; a bus, its side with its windows; a boat, a sail over its hull and a wave; a bike, its two wheels and its
+ * frame. Only paths here: nothing she reads.
  */
 
 /** A footprint, toe up, round (12, 12): a sole that narrows at its waist and a round heel. */

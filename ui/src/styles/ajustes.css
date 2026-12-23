@@ -856,7 +856,7 @@ button.aj-line:active {
 
 /*
  * ── Desconectar, entrar con una cuenta, lo que gasto, cada cosa del Cofre por dentro y las sesiones abiertas ──
- * (ajustes/Modelo.tsx, Cofre.tsx, Iphone.tsx, extra.tsx). Solo frases y filas de palabras: ninguna caja nueva.
+ * (ajustes/Modelo.tsx, Cofre.tsx, Iphone.tsx). Solo frases y filas de palabras: ninguna caja nueva.
  * Los botones son los de siempre (.aj-do, .link, .btn), con su zona de toque de base.css.
  */
 /* Una frase dentro de un nivel: dónde sirve, cuándo se usó, qué falta. */

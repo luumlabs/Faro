@@ -436,8 +436,7 @@ function Capabilities() {
 
 // ── En Ajustes ──
 
-/** La línea de fuera: «Calendario y 2 servicios». */
-/** How the connections stand, in one line, for the first page of Ajustes. */
+/** How the connections stand, in one line, for the first page of Ajustes: «Calendario y 2 servicios». */
 export function useConexionesLine(): string {
   const services = useLoad<Service[]>('/api/mcp', SERVICE_EVENTS)
   const calendar = useLoad<{ apple?: AppleCalendar }>(CALENDAR_STATE)

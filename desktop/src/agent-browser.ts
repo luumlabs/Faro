@@ -690,14 +690,14 @@ export class AgentBrowser {
   private ws?: WebSocket
   private stopped = false
   private reaper: NodeJS.Timeout
+  /** Conversations whose pages are traced (incognito chats, from their first open). */
+  private traced = new Set<string>()
+  private privateSync = 0
   /**
    * Windows closed for being idle (or to make room), with the page they were on: the agent is told where it was.
    * `closes`: its own page closed it instead (how many did since the agent last opened an address itself), and
    * `stays`: it did so right after being opened again, so it is not opened again (closedByPage).
    */
-  /** Conversations whose pages are traced (incognito chats, from their first open). */
-  private traced = new Set<string>()
-  private privateSync = 0
   private closed = new Map<string, { url: string; partition: string; closes?: number; stays?: boolean }>()
   /** Text budget of one reading, in characters (where the server cuts it): the visible part, or all of it when asked whole. */
   private static readonly TEXT_BUDGET = { window: 6000, full: 20_000 }
@@ -4113,9 +4113,11 @@ export class AgentBrowser {
     }
   }
 
-  /** Changing geometry revokes images already on the wire, including A → B → A. */
-  /** `sameView`: what was known of the page goes, but the view keeps its identity (the document did not change). */
-  /** `keepPicture`: only a frame inside the page moved; the picture being taken is still one of this view. */
+  /**
+   * Changing geometry revokes images already on the wire, including A → B → A.
+   * `sameView`: what was known of the page goes, but the view keeps its identity (the document did not change).
+   * `keepPicture`: only a frame inside the page moved; the picture being taken is still one of this view.
+   */
   private invalidateView(s: Session, sameView = false, keepPicture = false) {
     void this.endPointer(s)
     if (!keepPicture) s.frameRevision = (s.frameRevision ?? 0) + 1

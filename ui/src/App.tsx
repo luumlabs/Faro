@@ -30,9 +30,9 @@ const Pair = apart(() => import('./views/Pair.tsx').then((m) => m.Pair), <Waitin
 const Welcome = apart(() => import('./views/Welcome.tsx').then((m) => m.Welcome), <Waiting line={t('ui.conectando')} />)
 
 /*
- * Faro tiene dos lugares y un botón pequeño:
- *   Bitácora — lo primero al abrir: lo que te pregunta, lo que hizo, tu día.
- *   Faro     — hablar con él (y, desde ahí, con otro agente o en otra sesión).
+ * Faro has two places, and one small button for its settings:
+ *   Faro     — the conversation; what is seen on opening.
+ *   Bitácora — what it asks, what it did, the person's day.
  */
 export type Place = 'bitacora' | 'faro'
 const PLACES: Place[] = ['bitacora', 'faro']

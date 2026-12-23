@@ -6,7 +6,7 @@ import { grantedRows, removal, type Check, type Routine, type Row } from './conc
 import { Line, Remove, Retry } from './parts.tsx'
 
 /*
- * Lo que ella concedió y sigue en pie, como más líneas de «Cómo lo quieres»: lo que Faro hace con horario y lo que se
+ * Lo que ella concedió y sigue en pie, como líneas de «Reglas y rutinas»: lo que Faro hace con horario y lo que se
  * apuntó para volver a mirar. Cada línea es una frase con su «Quitar»; se va de la lista cuando el servidor dice que ya
  * no está. Qué se enseña y con qué palabras se decide en concedido.ts.
  */
