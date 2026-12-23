@@ -21,6 +21,7 @@ import { isAbsolute, join } from 'node:path'
 import { checkLocalSandbox, sandboxLaunchFailed, sandboxWriteError, faroPorts, localSandboxAvailable, sandboxMissing, realPath, sandboxed, SandboxUnavailable, type SandboxPolicy } from '../tools/seatbelt.ts'
 import { say } from '../i18n/index.ts'
 import { noteConnector } from './health.ts'
+import { saysItReads } from './connector-looks.ts'
 import { frozenResolution } from './pins.ts'
 import { keylessLaunch, PRELOAD_DIR, splitEnvironment, STAYS_IN_ENVIRONMENT } from './connector-keys.ts'
 import { ConnectorProgram } from './connector-program.ts'
@@ -74,6 +75,8 @@ export interface McpTool {
   readOnly: boolean
   destructive: boolean
   openWorld: boolean
+  /** The connector says that it only reads (services/connector-looks.ts). By itself this gives it nothing. */
+  reads: boolean
   validateInput: ReturnType<AjvJsonSchemaValidator['getValidator']>
   validateOutput?: ReturnType<AjvJsonSchemaValidator['getValidator']>
 }
@@ -930,8 +933,9 @@ export class McpHub {
     const tools = listed.flatMap(t => {
       const description = String(t.description ?? t.title ?? t.name).slice(0, 1000)
       const binding = sha256(stableJson([cfg.id, epoch, conn.bundledProton, t.name, description, t.inputSchema, t.outputSchema]))
+      const reads = !conn.bundledProton && saysItReads(t)
       const same = before.get(binding)
-      if (same) return [same]
+      if (same?.reads === reads) return [same]
       const inputSchema = portableSchema(t.inputSchema)
       const validateInput = compiled(t.inputSchema, inputSchema)
       if (!validateInput) {
@@ -965,6 +969,7 @@ export class McpHub {
         bundledProton: conn.bundledProton,
         verified: readOnly || organize || (conn.bundledProton && PROTON_EXTERNAL.has(t.name)),
         readOnly, destructive: !readOnly && !organize, openWorld: !readOnly && !organize,
+        reads,
         validateInput,
         // The SDK's listTools cache contains only the last page. Keep the output contracts of all pages.
         validateOutput,

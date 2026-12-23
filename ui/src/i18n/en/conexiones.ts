@@ -34,6 +34,10 @@ export default {
   conectarAlgo: 'Connect something',
   anadirPorDireccion: 'Add by address',
 
+  // Where Faro looks when it works on its own
+  miroPorMiCuenta: 'Where I look on my own',
+  soloParaLeer: 'When I work on my own, and only to read.',
+
   // The catalog
   buscar: 'Find an app',
   noEsta: 'It is not on my list. If you were given an address to connect it, use “Add by address”.',

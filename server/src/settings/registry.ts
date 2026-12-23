@@ -11,13 +11,14 @@ import { REASONING_LEVELS } from '../../../shared/model-policy.ts'
 import type { Reasoning } from '../agents/agents.ts'
 import { availabilityMode, displayAwakeEnabled } from '../services/availability.ts'
 import { validTime, type QuietHours } from '../services/rhythm.ts'
+import { lookable, mayLook, noteLooks } from '../services/connector-looks.ts'
 import { isLang, LANGS, language, say, setLanguage } from '../i18n/index.ts'
 import { UserError, now, parseJson } from '../util.ts'
 import { forgetRelief } from '../agents/relief.ts'
 import { ALONE_DAILY_USD } from '../services/budget.ts'
 import { aloneCapRaised } from '../../../shared/widening.ts'
 import { CODES_SETTING } from '../services/codes.ts'
-import { onlyAtTheBase } from '../api/proof.ts'
+import { notProven, onlyAtTheBase } from '../api/proof.ts'
 
 /*
  * One registry for the settings a person or the agent may read or change: what each one is, where it is kept, which
@@ -26,12 +27,13 @@ import { onlyAtTheBase } from '../api/proof.ts'
  *
  * Who may change a setting:
  *   'chat'    — the agent may, when she asks for it in conversation.
- *   'confirm' — hers to change in Ajustes (Mac or iPhone). The agent may only propose it: until there is a
- *               confirmation step, the agent cannot change it and says so.
+ *   'confirm' — hers to change. The agent may only propose it: she is asked in the code's words (`asks`) and her tap
+ *               makes the change, as if she had made it in Ajustes from that device (services/setting-asks.ts).
  *   'mac'     — only the Mac app (never a phone, never the agent).
  *   'proof'   — needs the strong proof (Touch ID / Face ID); never through the agent.
  * What a paired phone may change is a second, narrower question (`fromPhone`): the Mac's own switches (working
- * while locked, a screen that never sleeps, who reads her memory) are switched on at the Mac.
+ * while locked, a screen that never sleeps, who reads her memory) are switched on at the Mac, and more money for Faro
+ * to spend by itself is proven with her Face ID.
  * Anything that loosens security or privacy is not 'chat'. A setting that is harmless one way and loosening the
  * other says so with `whoFor`.
  *
@@ -42,7 +44,8 @@ import { onlyAtTheBase } from '../api/proof.ts'
 export type Who = 'chat' | 'confirm' | 'mac' | 'proof'
 
 export type SettingOrigin =
-  | { by: 'api'; who: Principal }
+  /** `prove`: that this request carries her Face ID (api/proof.ts); it throws when it does not. */
+  | { by: 'api'; who: Principal; prove?: () => void }
   | { by: 'agent'; agentId: string; conversationId: string; messageId: string }
 
 export type RefusalReason = 'unknown' | 'invalid' | 'who' | 'route'
@@ -82,11 +85,14 @@ export interface SettingEntry<T = any> {
   /** A change to `next` that needs more than `who` (it loosens something). */
   whoFor?: (next: T, old: T) => Who
   /**
-   * What a change to `next` needs when it comes from a paired phone: nothing, or the Mac app (the Mac's own
-   * switches). Face ID is for her money and her Cofre, which are not settings. The Mac app is never asked; the agent
-   * has `who` and `whoFor`.
+   * What a change to `next` needs when it comes from a paired phone: nothing, the Mac app (the Mac's own switches) or
+   * her Face ID (money). The Mac app is never asked; the agent has `who` and `whoFor`.
    */
-  fromPhone?: (next: T, old: T) => 'free' | 'mac'
+  fromPhone?: (next: T, old: T) => 'free' | 'mac' | 'proof'
+  /** What she is asked when the agent proposes a change that is hers ('confirm'); undefined when it cannot be put as a question now. */
+  asks?: (next: T, old: T, app: App) => string | undefined
+  /** She was asked, and said no: what is remembered of it. */
+  declined?: (app: App, value: T) => void
   /** It has its own route with its own proof: read here, never changed here. */
   route?: string
   /**
@@ -131,6 +137,14 @@ const atLeast = (min: number, round = false) => (value: unknown): number | Inval
 const readOnly = (): Invalid => INVALID
 const never = () => undefined
 
+/** Dollars as she reads them in a question: «5 $», «2,50 $». */
+const dollars = (n: number) =>
+  new Intl.NumberFormat(language().locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n)
+const listed = (names: string[]) => new Intl.ListFormat(language().lang, { style: 'long', type: 'conjunction' }).format(names)
+
+/** The names said in one setting, separated by commas. */
+const namesIn = (said: string) => said.split(',').map((n) => n.trim()).filter(Boolean)
+
 /**
  * Staying awake and keeping the display on are one decision for the Mac app (it follows `power.config`): saved
  * together and announced once, and the display only ever stays on in «always».
@@ -174,6 +188,24 @@ function thinkable(app: App): string[] {
   return app.providers.list().filter((p) => p.enabled && p.configured).map((p) => p.id)
 }
 
+/** Why that provider cannot give that model, as the agent is told; undefined when it can. */
+async function hasModel(app: App, v: unknown): Promise<string | undefined> {
+  const chosen = typeof v === 'string' ? modelChoice(v) : undefined
+  const connected = thinkable(app)
+  if (!chosen || !connected.includes(chosen.provider)) return `Se escribe proveedor/modelo, con un proveedor conectado (${connected.join(', ') || 'ninguno todavía'}).`
+  let models: string[]
+  try {
+    // Names a provider's list could carry are data: only what reads as a model's id is repeated to the agent.
+    models = (await app.providers.models(chosen.provider)).filter((m) => m.tools !== false && /^[\w.:/@+-]{1,120}$/.test(m.id)).map((m) => m.id)
+  } catch {
+    return `No pude leer los modelos de ${chosen.provider} ahora. Prueba otra vez en un momento.`
+  }
+  if (models.includes(chosen.model)) return undefined
+  const near = chosen.model ? models.filter((id) => id.toLowerCase().includes(chosen.model.toLowerCase())) : []
+  const shown = (near.length ? near : models).slice(0, 40)
+  return `${chosen.model ? `${chosen.provider} no tiene «${chosen.model.slice(0, 80)}» entre los modelos que usan herramientas. ` : ''}Modelos de ${chosen.provider}: ${shown.join(', ') || 'ninguno'}${models.length > shown.length && !near.length ? ` y ${models.length - shown.length} más` : ''}. Elige con model = ${chosen.provider}/<modelo>.`
+}
+
 /** In the order PATCH applies them: a later key can undo an earlier one (an engine starts with its own voice). */
 export const SETTINGS: readonly SettingEntry[] = [
   entry<string>({
@@ -193,9 +225,10 @@ export const SETTINGS: readonly SettingEntry[] = [
     keys: ['vigia.everyHours', 'vigia.enabled'],
     type: 'number',
     default: 3,
-    description: 'Correo, agenda y pendientes cada 1–12 h. 0 apaga. Si estaba apagado, 3 restaura el ritmo habitual cuando lo pida.',
+    description: 'Correo, agenda y pendientes cada 1–12 h. 0 apaga. Más a menudo, con su sí.',
     who: 'chat',
     whoFor: (next, old) => next && next < (old || 3) ? 'confirm' : 'chat',
+    asks: (next, old) => (old ? say('settings.preguntaRepaso', { n: next, antes: old }) : say('settings.preguntaRepasoApagado', { n: next })),
     read: app => app.db.setting<boolean>('vigia.enabled', true) ? app.db.setting<number>('vigia.everyHours', 3) : 0,
     normalize: v => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 12 ? v : INVALID,
     write: (app, v) => {
@@ -219,10 +252,12 @@ export const SETTINGS: readonly SettingEntry[] = [
     keys: ['proactivity.dailyUsd'],
     type: 'number',
     default: ALONE_DAILY_USD,
-    description: 'Tope diario en USD para trabajo autónomo. 0 sin tope. Solo ella lo sube o elimina.',
+    description: 'Tope diario en USD para trabajo autónomo. 0 sin tope. Subirlo o quitarlo, con su sí.',
     // Money: raising it lets Faro spend more without her; she says yes to that change. Lowering it only holds Faro back.
     who: 'chat',
     whoFor: (next, old) => (aloneCapRaised(old, next) ? 'confirm' : 'chat'),
+    fromPhone: (next, old) => (aloneCapRaised(old, next) ? 'proof' : 'free'),
+    asks: (next, old) => (next ? say('settings.preguntaTope', { cuanto: dollars(next), antes: dollars(old) }) : say('settings.preguntaSinTope', { antes: dollars(old) })),
     read: (app) => app.db.setting('proactivity.dailyUsd', ALONE_DAILY_USD),
     normalize: atLeast(0),
     write: (app, v) => app.db.setSetting('proactivity.dailyUsd', v),
@@ -259,14 +294,22 @@ export const SETTINGS: readonly SettingEntry[] = [
     keys: ['memory.model'],
     type: 'json',
     default: null,
-    description: 'Modelo que hace el trabajo de memoria ({provider, model}; null = el del agente principal).',
-    // Which provider reads her conversations to remember them: privacy, hers to choose.
-    who: 'confirm',
-    // Chosen at the Mac. Going back to the main agent's model (null) sends them nowhere new: free.
+    description: 'Modelo que hace el trabajo de memoria, como proveedor/modelo; null, el tuyo. Uno propio, con su sí.',
+    // Which provider reads her conversations to remember them: privacy, hers to choose. Going back to the main agent's
+    // model (null) sends them nowhere new.
+    who: 'chat',
+    whoFor: (next) => (next === null ? 'chat' : 'confirm'),
+    // Chosen at the Mac.
     fromPhone: (next) => (next === null ? 'free' : 'mac'),
+    asks: (next, _old, app) => {
+      const { provider, model } = next as { provider: string; model: string }
+      return say('settings.preguntaMemoria', { model, provider: app.providers.list().find((p) => p.id === provider)?.label ?? provider })
+    },
+    verify: (app, v) => (typeof v === 'string' ? hasModel(app, v) : Promise.resolve(undefined)),
     read: (app) => app.db.setting('memory.model', null),
-    normalize: (v) => {
-      if (v === null) return null
+    normalize: (said) => {
+      if (said === null) return null
+      const v = typeof said === 'string' ? modelChoice(said) : said
       if (!v || typeof v !== 'object' || Array.isArray(v)) return INVALID
       const o = v as Record<string, unknown>
       const provider = typeof o.provider === 'string' ? o.provider.trim() : ''
@@ -458,12 +501,41 @@ export const SETTINGS: readonly SettingEntry[] = [
     keys: ['web.privateSearchOnly'],
     type: 'boolean',
     default: false,
-    description: 'Buscar solo con DuckDuckGo.',
+    description: 'Buscar solo con DuckDuckGo. Quitarlo, con su sí.',
     who: 'chat',
     whoFor: (next) => next ? 'chat' : 'confirm',
+    asks: () => say('settings.preguntaBuscadores'),
     read: (app) => app.db.setting('web.privateSearchOnly', false),
     normalize: bool,
     write: (app, v) => app.db.setSetting('web.privateSearchOnly', v),
+  }),
+  entry<string>({
+    name: 'looksAt',
+    keys: ['mcp.looks'],
+    type: 'string',
+    default: '',
+    description: 'Conectores en los que miras tú cuando trabajas por tu cuenta, solo para leer, separados por comas. Quitar es libre; añadir, con su sí.',
+    who: 'chat',
+    whoFor: (next, old) => (namesIn(next).some((n) => !namesIn(old).includes(n)) ? 'confirm' : 'chat'),
+    asks: (next, old) => say('settings.preguntaMirar', { names: listed(namesIn(next).filter((n) => !namesIn(old).includes(n))) }),
+    // Asked about each one once: a no is kept, and what she has not been asked about stays so.
+    declined: (app, value) => noteLooks(app.db, Object.fromEntries(lookable(app).filter((c) => !c.looks && namesIn(value).includes(c.name)).map((c) => [c.id, false]))),
+    read: (app) => lookable(app).filter((c) => c.looks).map((c) => c.name).join(', '),
+    normalize: (v, app) => {
+      if (typeof v !== 'string') return INVALID
+      const said = namesIn(v).map((n) => n.toLowerCase())
+      const known = lookable(app).filter((c) => said.includes(c.name.toLowerCase()))
+      return said.length && !known.length ? INVALID : known.map((c) => c.name).join(', ')
+    },
+    now: (app) => {
+      const all = lookable(app).map((c) => c.name)
+      return all.length ? `Los que hay: ${all.join(', ')}.` : 'Ahora no hay ninguno en el que mirar.'
+    },
+    // One nobody has asked her about stays so.
+    write: (app, v) => {
+      noteLooks(app.db, Object.fromEntries(lookable(app).map((c) => [c.id, namesIn(v).includes(c.name)] as const).filter(([id, yes]) => yes || mayLook(app.db, id))))
+      bus.publish({ type: 'mcp.updated' })
+    },
   }),
   entry<string>({
     name: 'autonomy',
@@ -485,12 +557,13 @@ export const SETTINGS: readonly SettingEntry[] = [
     type: 'enum',
     options: ['background', 'stop'],
     default: 'background',
-    description: 'Con la pantalla bloqueada: background (sigue usando apps en segundo plano; volver a background lo decide ella en Ajustes) o stop (para).',
+    description: 'Con la pantalla bloqueada: background (sigue usando apps en segundo plano; volver a él, con su sí) o stop (para).',
     macApp: true,
     who: 'chat',
     where: () => say('selfTools.dondeMacBloqueada'),
     // Working in her apps while the Mac is locked is the looser of the two.
     whoFor: (next) => (next === 'background' ? 'confirm' : 'chat'),
+    asks: () => say('settings.preguntaBloqueada'),
     // …and it is switched back on at the Mac itself.
     fromPhone: (next) => (next === 'background' ? 'mac' : 'free'),
     read: (app) => (app.db.setting<string>('mac.whileLocked', 'background') === 'stop' ? 'stop' : 'background'),
@@ -517,10 +590,13 @@ export const SETTINGS: readonly SettingEntry[] = [
     keys: ['power.keepDisplayAwake'],
     type: 'boolean',
     default: false,
-    description: 'Con keepAwake=always, dejar también la pantalla encendida: así la Mac no se bloquea sola.',
+    description: 'Con keepAwake=always, dejar también la pantalla encendida, con su sí: así la Mac no se bloquea sola.',
     // A screen that never sleeps never locks itself: anyone near the Mac can read it.
     macApp: true,
-    who: 'confirm',
+    who: 'chat',
+    whoFor: (next) => (next ? 'confirm' : 'chat'),
+    // It only stays on in a Mac that is always awake: otherwise there is nothing to say yes to.
+    asks: (_next, _old, app) => (availabilityMode(app) === 'always' ? say('settings.preguntaPantalla') : undefined),
     where: () => say('selfTools.dondePantallaEncendida'),
     // Switched on at the Mac only; off from anywhere.
     fromPhone: (next) => (next ? 'mac' : 'free'),
@@ -533,11 +609,12 @@ export const SETTINGS: readonly SettingEntry[] = [
     keys: [CODES_SETTING],
     type: 'boolean',
     default: false,
-    description: 'Leer en Mensajes y correo los códigos 2FA que le lleguen.',
-    // Reading her messages for codes is hers to switch on (Ajustes › Cofre, from any of her devices); off, from anywhere.
+    description: 'Leer en Mensajes y correo los códigos 2FA que le lleguen. Activarlo, con su sí.',
+    // Reading her messages for codes is hers to switch on, from any of her devices; off, from anywhere.
     macApp: true,
     who: 'chat',
     whoFor: (next) => (next ? 'confirm' : 'chat'),
+    asks: () => say('settings.preguntaCodigos'),
     where: () => say('selfTools.dondeCodigos'),
     read: (app) => app.db.setting<boolean>(CODES_SETTING, false) === true,
     now: (app) => {
@@ -586,22 +663,7 @@ export const SETTINGS: readonly SettingEntry[] = [
       return chosen?.model && app.agents.main() && thinkable(app).includes(chosen.provider) ? `${chosen.provider}/${chosen.model}` : INVALID
     },
     now: (app) => `Proveedores conectados: ${thinkable(app).join(', ') || 'ninguno'}.`,
-    verify: async (app, v) => {
-      const chosen = typeof v === 'string' ? modelChoice(v) : undefined
-      const connected = thinkable(app)
-      if (!chosen || !connected.includes(chosen.provider)) return `Se escribe proveedor/modelo, con un proveedor conectado (${connected.join(', ') || 'ninguno todavía'}).`
-      let models: string[]
-      try {
-        // Names a provider's list could carry are data: only what reads as a model's id is repeated to the agent.
-        models = (await app.providers.models(chosen.provider)).filter((m) => m.tools !== false && /^[\w.:/@+-]{1,120}$/.test(m.id)).map((m) => m.id)
-      } catch {
-        return `No pude leer los modelos de ${chosen.provider} ahora. Prueba otra vez en un momento.`
-      }
-      if (models.includes(chosen.model)) return undefined
-      const near = chosen.model ? models.filter((id) => id.toLowerCase().includes(chosen.model.toLowerCase())) : []
-      const shown = (near.length ? near : models).slice(0, 40)
-      return `${chosen.model ? `${chosen.provider} no tiene «${chosen.model.slice(0, 80)}» entre los modelos que usan herramientas. ` : ''}Modelos de ${chosen.provider}: ${shown.join(', ') || 'ninguno'}${models.length > shown.length && !near.length ? ` y ${models.length - shown.length} más` : ''}. Elige con model = ${chosen.provider}/<modelo>.`
-    },
+    verify: hasModel,
     // The team thinks with it too (agents.ts teamFollowsMain).
     write: (app, v) => {
       const { provider, model } = modelChoice(v)!
@@ -718,11 +780,14 @@ function permit(e: SettingEntry, origin: SettingOrigin, who: Who, host: App['hos
   if (who !== 'chat') throw new SettingRefused('who', e.name, say('settings.notFromChat', { name: e.name }), 403, who)
 }
 
-/** A paired phone asking for a change that only the Mac makes (`fromPhone`). */
+/** A paired phone asking for a change that only the Mac makes, or that she proves (`fromPhone`). */
 function permitPhone(e: SettingEntry, origin: SettingOrigin, next: unknown, old: unknown, host: App['host']) {
   if (origin.by !== 'api' || origin.who.kind === 'desktop' || !e.fromPhone || same(next, old)) return
   const needs = e.fromPhone(next, old)
   if (needs === 'mac') throw new SettingRefused('who', e.name, onlyAtTheBase(host), 403, 'mac')
+  if (needs === 'free') return
+  if (!origin.prove) throw new SettingRefused('who', e.name, notProven(host), 403, 'proof')
+  origin.prove()
 }
 
 function applyEntry(app: App, e: SettingEntry, value: unknown, origin: SettingOrigin, joined?: { entry: SettingEntry; value: unknown }): Applied[] {
@@ -765,6 +830,23 @@ function planEntry(app: App, e: SettingEntry, value: unknown, origin: SettingOri
     if (origin.by === 'agent' && out.some((a) => a.changed || a.retried)) bus.publish({ type: 'settings.updated' })
     return out
   }
+}
+
+/**
+ * A change that is hers and that the agent may put to her as a question: the value as it would be saved, the words, and
+ * whether her tap on a phone goes with her Face ID. Undefined when there is nothing to ask (it is the chat's, it is so
+ * already, it is not changed `from` there); throws SettingRefused when the value will not do.
+ */
+export function herQuestion(app: App, name: string, value: unknown, from: Principal['kind']): { value: unknown; question: string; proof: boolean } | undefined {
+  const e = BY_NAME.get(name)
+  if (!e?.asks || e.route || (e.macApp && inMacAppSandbox())) return undefined
+  const next = e.normalize(value, app)
+  if (next === INVALID) throw new SettingRefused('invalid', e.name, say('settings.invalid', { name: e.name }), 400)
+  const old = e.read(app)
+  if (same(next, old) || (e.whoFor?.(next, old) ?? e.who) !== 'confirm') return undefined
+  const phone = e.fromPhone?.(next, old) ?? 'free'
+  const question = from === 'device' && phone === 'mac' ? undefined : e.asks(next, old, app)
+  return question ? { value: next, question, proof: phone === 'proof' } : undefined
 }
 
 /**

@@ -266,70 +266,88 @@ function Services() {
     return api().post<Service>(`${path}/connect`).then(started).finally(reload)
   }
 
+  // Those that can be read: Faro looks there by itself only where she wants it to.
+  const looked = data?.filter((s) => s.looks !== undefined) ?? []
+
   return (
-    <Section label={t('conexiones.apps')}>
-      {data?.map((s) => {
-        const line = serviceLine(s)
-        const action = serviceAction(line.state, onMac)
-        const toGo = line.state === 'signin' && going?.id === s.id ? going : null
-        const detail = toGo ? (
-          <span aria-live="polite">{toGo.foreign ? t('conexiones.seAbriraAjeno', { host: siteLabel(toGo.host), name: line.name }) : t('conexiones.seAbrira', { host: siteLabel(toGo.host) })}</span>
-        ) : line.state === 'signin' && opened?.id === s.id ? (
-            <span aria-live="polite">{t('conexiones.abierto', { host: siteLabel(opened.host) })}</span>
-          ) : line.says ? (
-            <>
-              {line.words}
-              <br />
-              {t('conexiones.dice', { text: line.says })}
-            </>
-          ) : (
-            line.words
-          )
-        return (
-          <Line key={s.id} label={<Named mark={connectionMark({ catalogId: s.catalogId, url: s.url, name: s.name })}>{line.name}</Named>} detail={detail}>
-            {action || onMac ? (
+    <>
+      <Section label={t('conexiones.apps')}>
+        {data?.map((s) => {
+          const line = serviceLine(s)
+          const action = serviceAction(line.state, onMac)
+          const toGo = line.state === 'signin' && going?.id === s.id ? going : null
+          const detail = toGo ? (
+            <span aria-live="polite">{toGo.foreign ? t('conexiones.seAbriraAjeno', { host: siteLabel(toGo.host), name: line.name }) : t('conexiones.seAbrira', { host: siteLabel(toGo.host) })}</span>
+          ) : line.state === 'signin' && opened?.id === s.id ? (
+              <span aria-live="polite">{t('conexiones.abierto', { host: siteLabel(opened.host) })}</span>
+            ) : line.says ? (
               <>
-                {toGo ? <Word onClick={go}>{t('conexiones.ir')}</Word> : action ? <Word onClick={() => does(s, action)}>{t(ACTION[action])}</Word> : null}
-                {/* Solo deja de verse cuando el servidor lo ha quitado y la lista se ha vuelto a leer. */}
-                {onMac ? <Remove onRemove={() => api().del(`/api/mcp/${encodeURIComponent(s.id)}`).finally(reload)} /> : null}
+                {line.words}
+                <br />
+                {t('conexiones.dice', { text: line.says })}
               </>
-            ) : undefined}
-          </Line>
-        )
-      })}
-      {data && !data.length ? <Faint>{t('conexiones.sinApps')}</Faint> : null}
-      {failed ? <Retry onRetry={reload}>{failed}</Retry> : !data ? <Faint>{t('conexiones.unMomento')}</Faint> : null}
-      <Fail>{unsafe ? t('conexiones.paginaInsegura') : ''}</Fail>
-      {!onMac ? (
-        <Faint>{t(server ? 'conexiones.noSeHaceDesdeUnMovil' : 'conexiones.desdeLaMac')}</Faint>
-      ) : (
-        <div
-          className="cx-add"
-          // Esc cierra primero lo que se abrió aquí; la hoja, después.
-          onKeyDown={(e) => {
-            if (e.key !== 'Escape' || !adding) return
-            e.preventDefault()
-            e.stopPropagation()
-            setAdding(null)
-          }}
-        >
-          {adding === 'catalog' ? (
-            <Catalog onStarted={added} onClose={() => setAdding(null)} />
-          ) : adding === 'address' ? (
-            <ByAddress onStarted={added} onClose={() => setAdding(null)} />
-          ) : (
-            <div className="aj-form-do">
-              <button type="button" className="btn" onClick={() => setAdding('catalog')}>
-                {t('conexiones.conectarAlgo')}
-              </button>
-              <button type="button" className="btn" onClick={() => setAdding('address')}>
-                {t('conexiones.anadirPorDireccion')}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-    </Section>
+            ) : (
+              line.words
+            )
+          return (
+            <Line key={s.id} label={<Named mark={connectionMark({ catalogId: s.catalogId, url: s.url, name: s.name })}>{line.name}</Named>} detail={detail}>
+              {action || onMac ? (
+                <>
+                  {toGo ? <Word onClick={go}>{t('conexiones.ir')}</Word> : action ? <Word onClick={() => does(s, action)}>{t(ACTION[action])}</Word> : null}
+                  {/* Solo deja de verse cuando el servidor lo ha quitado y la lista se ha vuelto a leer. */}
+                  {onMac ? <Remove onRemove={() => api().del(`/api/mcp/${encodeURIComponent(s.id)}`).finally(reload)} /> : null}
+                </>
+              ) : undefined}
+            </Line>
+          )
+        })}
+        {data && !data.length ? <Faint>{t('conexiones.sinApps')}</Faint> : null}
+        {failed ? <Retry onRetry={reload}>{failed}</Retry> : !data ? <Faint>{t('conexiones.unMomento')}</Faint> : null}
+        <Fail>{unsafe ? t('conexiones.paginaInsegura') : ''}</Fail>
+        {!onMac ? (
+          <Faint>{t(server ? 'conexiones.noSeHaceDesdeUnMovil' : 'conexiones.desdeLaMac')}</Faint>
+        ) : (
+          <div
+            className="cx-add"
+            // Esc cierra primero lo que se abrió aquí; la hoja, después.
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape' || !adding) return
+              e.preventDefault()
+              e.stopPropagation()
+              setAdding(null)
+            }}
+          >
+            {adding === 'catalog' ? (
+              <Catalog onStarted={added} onClose={() => setAdding(null)} />
+            ) : adding === 'address' ? (
+              <ByAddress onStarted={added} onClose={() => setAdding(null)} />
+            ) : (
+              <div className="aj-form-do">
+                <button type="button" className="btn" onClick={() => setAdding('catalog')}>
+                  {t('conexiones.conectarAlgo')}
+                </button>
+                <button type="button" className="btn" onClick={() => setAdding('address')}>
+                  {t('conexiones.anadirPorDireccion')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </Section>
+      {looked.length ? (
+        <Section label={t('conexiones.miroPorMiCuenta')}>
+          {looked.map((s) => {
+            const { name } = serviceLine(s)
+            return (
+              <Line key={s.id} label={name}>
+                <Switch label={name} on={!!s.looks} onChange={(on) => api().patch(`/api/mcp/${encodeURIComponent(s.id)}`, { looks: on }).finally(reload)} />
+              </Line>
+            )
+          })}
+          <Faint>{t('conexiones.soloParaLeer')}</Faint>
+        </Section>
+      ) : null}
+    </>
   )
 }
 

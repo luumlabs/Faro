@@ -17,6 +17,8 @@ import type { VaultEditReview } from '../../../shared/vault-edit-review.ts'
 import { answerVaultEdit, hasVaultEditProposal, vaultEditReview } from './vault-edit-proposals.ts'
 import { recordAuthenticatedAskDecision, verifiedAskDecision } from './ask-decisions.ts'
 import { questionOrder } from '../tools/request-scope.ts'
+import { inWords, saidInChat, settle, writtenAt, type HerChange } from './setting-asks.ts'
+import type { Message } from '../agents/conversations.ts'
 
 /*
  * Triage, enforced here whatever the model says:
@@ -449,6 +451,10 @@ export interface AskOption {
   label: string
   then: string
   recommended: boolean
+  /** What this answer does, done by the code (services/setting-asks.ts). */
+  set?: HerChange
+  /** From a phone, it goes with her Face ID. */
+  proof?: true
 }
 
 export type AskStatus = 'open' | 'answered' | 'expired' | 'withdrawn'
@@ -901,6 +907,8 @@ export interface NewAsk {
   question: unknown
   why?: unknown
   options: unknown
+  /** What each answer does, in their order: only Faro's code says it, never the agent. */
+  does?: readonly Pick<AskOption, 'set' | 'proof'>[]
   /** 1 = the first option. */
   recommended?: unknown
   expiresInHours?: unknown
@@ -942,7 +950,7 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
     const label = clip(o?.etiqueta ?? o?.label, 40)
     const then = clip(o?.entonces ?? o?.then, 1000)
     if (!label) throw new UserError(`La opción ${n + 1} no tiene etiqueta`)
-    if (!then && !here) throw new UserError(`Di qué harás si elige «${label}» (entonces): su respuesta te llegará en otra conversación`)
+    if (!then && !here && !input.does) throw new UserError(`Di qué harás si elige «${label}» (entonces): su respuesta te llegará en otra conversación`)
     if (sayAll('attention.later').some((l) => normalize(label) === normalize(l))) throw new UserError('«Más tarde» lo añade Faro: no lo pongas tú')
     if (seen.has(normalize(label))) throw new UserError(`Hay dos opciones «${label}»`)
     seen.add(normalize(label))
@@ -953,7 +961,7 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
     const schedule = input.routine ? routineChoice(o?.rutina) : undefined
     if (schedule && schedules.has(schedule)) throw new UserError(`Dos opciones programan lo mismo (rutina ${o.rutina}): deja una.`)
     if (schedule) schedules.add(schedule)
-    return { label, then, recommended: false, ...(schedule ? { id: `routine-${schedule}` } : {}) }
+    return { label, then, recommended: false, ...(schedule ? { id: `routine-${schedule}` } : {}), ...input.does?.[n] }
   })
   if (input.routine && !schedules.has('daily') && !schedules.has('weekdays')) throw new UserError('Ninguna opción programa la rutina: una al menos lleva rutina cada_dia o entre_semana.')
   // The reason rings with the notice and is kept with the question and shown as «Por qué sonó»: no secret in it either.
@@ -973,9 +981,11 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
   const since = new Date(at.getTime() - IGNORED_DAYS * 86_400_000).toISOString()
   // «Cada noche pregúntame si cerré el gas»: what she answered (or let pass) was for that night.
   const room = input.hers && input.origin === 'task' ? input.originConversationId : null
+  // One of the code's own is the same only word for word, and she has it again whenever she asks for that change.
+  const repeats = (r: AskRow) => (input.does ? !input.foreground && r.question === question : sameSubject(r, { thread, question }))
   const dueAgain = room && at.getTime() - (app.db.get('SELECT 1 FROM tasks WHERE conversation_id = ? AND reminder = 1', room) ? 0 : ROUTINE_AGAIN_MS)
   for (const r of app.db.all<AskRow>("SELECT * FROM asks WHERE created_at >= ? AND status IN ('expired', 'answered') ORDER BY created_at DESC", since)) {
-    if (!sameSubject(r, { thread, question })) continue
+    if (!repeats(r)) continue
     if (dueAgain && r.origin_conversation_id === room && Date.parse(r.created_at) <= dueAgain) continue
     if (r.status === 'expired') {
       // She wrote in that chat while it was open: not ignored (read what she wrote there before asking again).
@@ -1197,7 +1207,7 @@ export function laterAsk(app: AttentionApp, askId: string, at = new Date()): Ask
  * once, in a hidden turn of the chat where the card is, and acts (through the gate, as always). What came of it is
  * kept on the card (watchOutcome).
  */
-export function answerAsk(app: AttentionApp & Pick<App, 'runtime' | 'tasks' | 'conversations' | 'agents' | 'policy' | 'introduce'>, askId: string, body: any, at = new Date(), who?: Principal): Ask {
+export function answerAsk(app: AttentionApp & Pick<App, 'runtime' | 'tasks' | 'conversations' | 'agents' | 'policy' | 'introduce'>, askId: string, body: any, at = new Date(), who?: Principal, prove?: () => void): Ask {
   // Validate the original input before clipping, closing the card, logging or queueing a continuation. `plain: true`:
   // she sends her words as she wrote them (a boolean from her own app; any other value is no choice of hers).
   const asWritten = body?.plain === true
@@ -1219,10 +1229,12 @@ export function answerAsk(app: AttentionApp & Pick<App, 'runtime' | 'tasks' | 'c
   const fresh = askRow(app.db, askId)!
   if (fresh.status !== 'open') throw new UserError(say('attention.questionClosed'), 409)
   const options = parseJson<AskOption[]>(fresh.options, [])
-  const chosen = typeof body?.option === 'string' ? options.find((o) => o.id === body.option) : undefined
   const text = clip(body?.text, 1000)
+  const chosen = typeof body?.option === 'string' ? options.find((o) => o.id === body.option) : inWords(options, text)
   if (!chosen && !text) throw new UserError(say(typeof body?.option === 'string' ? 'attention.optionUnavailable' : 'attention.chooseAnswer'))
   const answer = { option: chosen?.id ?? null, label: chosen?.label ?? text.slice(0, 80), text: chosen ? null : text, at: at.toISOString() }
+  // Before the card is closed: what cannot be changed from where she is leaves it open, and she is told why.
+  const settled = chosen?.set && settle(app as App, chosen.set, who, prove)
   let conversationId: string
   app.db.tx(() => {
     // Legacy ordinary cards may have no surviving chat. Bind their existing fallback before sealing the
@@ -1241,21 +1253,23 @@ export function answerAsk(app: AttentionApp & Pick<App, 'runtime' | 'tasks' | 'c
   app.db.run('UPDATE asks SET seen_at = COALESCE(seen_at, ?) WHERE id = ?', at.toISOString(), askId)
   const ask = publish(app.db, askId, 'ask.updated')
   app.activity.add(fresh.agent_id, 'ask', say('attention.respondisteLabelAQuestion', { label: answer.label, question: fresh.question }), { askId, conversationId: fresh.conversation_id })
+  // Done, and not asked in a chat: there is nobody there to tell.
+  if (settled && fresh.origin !== 'chat') return ask
 
   // The repaired buttons confirm access only; they cannot accept a former routine proposal.
   const routine = replyPolicy(app.db, fresh.id) ? null : routineOf(fresh)
   // An answer asked without a note needs none where it was asked (the agent has its question there); one that lands in
   // another chat (hers was deleted meanwhile) is told to ask if it lacks something.
-  const then = routine
+  const then = settled ?? (routine
     ? answerRoutine(app, { agentId: fresh.agent_id, routine, optionId: chosen?.id, then: chosen?.then })
     : chosen
       ? chosen.then || (conversationId! === fresh.origin_conversation_id ? '' : HER_WORDS)
-      : HER_WORDS
+      : HER_WORDS)
   const said = `${chosen ? `[Tu persona eligió: «${chosen.label}»]` : `[Tu persona respondió con sus palabras: «${text}»]`}${then ? ` ${then}` : ''}`
   const marker = `[Respuesta a tu pregunta «${fresh.question}»]`
   const startSeq = Number(app.db.get('SELECT MAX(seq) AS s FROM messages WHERE conversation_id = ?', conversationId!)?.s ?? 0)
   // A routine accepted or declined needs nothing more from the agent than a word: nothing to watch.
-  if (!routine) watchOutcome(app, { askId, conversationId: conversationId!, marker, startSeq, question: fresh.question, label: answer.label })
+  if (!routine && !settled) watchOutcome(app, { askId, conversationId: conversationId!, marker, startSeq, question: fresh.question, label: answer.label })
   // What she answered stays written where the turn goes on: the question and her answer as the card showed them
   // (conversations.ts publicMark), never the note the agent wrote for itself.
   // An authenticated answer may finish its own instruction. A reassigned card, a proposal
@@ -1275,7 +1289,7 @@ const HER_WORDS = 'Haz lo que pide; si algo no está claro, pregúntale en una f
  * the question is answered with them, without another turn (the agent is already acting on them). Or it withdraws a
  * question that no longer makes sense.
  */
-export function resolveAsk(app: AttentionApp, askId: string, input: { text?: unknown; withdraw?: boolean; agentId?: string }, at = new Date()): Ask {
+export function resolveAsk(app: AttentionApp, askId: string, input: { text?: unknown; withdraw?: boolean; agentId?: string; message?: Message }, at = new Date()): Ask & { did?: string } {
   const r = askRow(app.db, askId)
   if (!r) throw new UserError('No encontré esa pregunta')
   if (input.agentId && r.agent_id !== input.agentId) throw new UserError('Esa pregunta no es tuya')
@@ -1290,13 +1304,18 @@ export function resolveAsk(app: AttentionApp, askId: string, input: { text?: unk
   }
   const text = clip(input.text, 1000)
   if (!text) throw new UserError('Di con qué palabras te respondió (respuesta), o retírala (retirar: true)')
-  const answer = { option: null, label: text.slice(0, 80), text, at: at.toISOString() }
+  // What her yes changes is done by the code, with her own words as she wrote them and never those the agent passes.
+  const options = parseJson<AskOption[]>(r.options, [])
+  const chosen = saidInChat(app, { conversationId: r.conversation_id ?? '', createdAt: r.created_at, options }, input.message)
+  if (!chosen && options.some((o) => o.set)) throw new UserError('Esa solo se cierra con un sí o un no suyo, claro y dicho después de la pregunta. Si pide otra cosa, hazla y retírala (retirar: true).')
+  const did = chosen?.set && settle(app as App, chosen.set, writtenAt(input.message!))
+  const answer = { option: chosen?.id ?? null, label: chosen?.label ?? text.slice(0, 80), text: chosen ? null : text, at: at.toISOString() }
   close(app, r, 'answered', answer)
   app.db.run('UPDATE asks SET seen_at = COALESCE(seen_at, ?), replied_at = COALESCE(replied_at, ?) WHERE id = ?', at.toISOString(), at.toISOString(), askId)
   const routine = routineOf(r)
   if (routine) closeProposal(app.db, routine.proposalId, 'answered')
   app.activity.add(r.agent_id, 'ask', say('attention.respondisteLabelAQuestion', { label: answer.label, question: r.question }), { askId, conversationId: r.conversation_id, typed: true })
-  return publish(app.db, askId, 'ask.updated')
+  return { ...publish(app.db, askId, 'ask.updated'), ...(did ? { did } : {}) }
 }
 
 /** She wrote in a chat: the questions open there were in front of her (seen), and she may have answered by typing. */

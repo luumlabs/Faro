@@ -34,6 +34,10 @@ export default {
   conectarAlgo: 'Conectar algo',
   anadirPorDireccion: 'Añadir por dirección',
 
+  // Dónde mira Faro cuando trabaja por su cuenta
+  miroPorMiCuenta: 'Dónde miro por mi cuenta',
+  soloParaLeer: 'Cuando trabajo por mi cuenta, y solo para leer.',
+
   // El catálogo
   buscar: 'Buscar una app',
   noEsta: 'No la tengo en la lista. Si te dieron una dirección para conectarla, usa «Añadir por dirección».',

@@ -29,10 +29,13 @@ const { toolsFor, mcpTier } = await import('../src/tools/registry.ts')
 const { passRefusal, PASS_REFUSAL } = await import('../src/gate/background.ts')
 const { appleTools, runner, resetAppleCaches } = await import('../src/tools/apple.ts')
 const { MacEngine, setMacEngine } = await import('../src/tools/computer.ts')
+const { connectTo } = await import('./support/connector.ts')
+const { applySetting } = await import('../src/settings/registry.ts')
 
 import type { App as AppT } from '../src/app.ts'
 import type { Action, Verdict } from '../src/gate/policy.ts'
 import type { Tool, ToolContext } from '../src/tools/types.ts'
+import type { Listed, Row } from './support/connector.ts'
 
 // Agents need a provider to exist; no turn is ever run here, so it is never called.
 PROVIDERS.push({
@@ -244,21 +247,8 @@ async function world(mode: Mode, opts: { mailUsed?: boolean } = {}) {
   const page = { price: false }
   ;(app.bridge as any).call = fakeBridge(page)
 
-  /** A connection the hub believes in: listed by a fake client, classified by the hub's real code. */
-  const connect = async (row: { id: string; name: string; transport: string; command: string | null; url: string | null; catalog: string | null }, bundledProton: boolean, listed: unknown[]) => {
-    app.db.insert('mcp_servers', { id: row.id, name: row.name, transport: row.transport, command: row.command, args: '[]', env_keys: '[]', url: row.url, enabled: 1, catalog_id: row.catalog, created_at: new Date().toISOString() })
-    const hub = app.mcp as any
-    assert.equal(typeof hub.discoverCatalog, 'function', 'McpHub.discoverCatalog moved: this test builds the connector catalog through it')
-    assert.ok(hub.connections instanceof Map, 'McpHub.connections moved: this test registers a fake connection in it')
-    const client = {
-      listTools: async () => ({ tools: listed }),
-      request: async (r: { params: { name: string } }) => (reached.push(`mcp:${r.params.name}`), { content: [{ type: 'text', text: 'De: Ana\nAsunto: Cena el jueves\n\n¿Te va bien el jueves?' }] }),
-      close: async () => undefined,
-    }
-    const conn = { client, refreshing: false, changed: false, bundledProton, remote: row.transport !== 'stdio', drop: () => undefined }
-    hub.connections.set(row.id, conn)
-    hub.lists.set(row.id, await hub.discoverCatalog(app.mcp.servers().find((s) => s.id === row.id), conn))
-  }
+  const connect = (row: Row, bundled: boolean, listed: Listed[]) =>
+    connectTo(app, row, listed, { bundled, onCall: (name) => (reached.push(`mcp:${name}`), 'De: Ana\nAsunto: Cena el jueves\n\n¿Te va bien el jueves?') })
   // Exactly what the bundled connector lists when every part of Proton is connected, annotations included.
   await connect(
     { id: 'mcp_proton_fixture', name: 'Proton', transport: 'stdio', command: 'faro:proton', url: null, catalog: 'proton' },
@@ -434,6 +424,22 @@ test('exception: a mail connector that is not Faro\'s own (one she added by addr
       assert.equal(action.askAlways, true, `${mode} · ${where}`)
       assert.equal(verdict.effect, 'ask', `${mode} · ${where}`)
       if (over.pass) assert.match(inPass ?? '', /^En una pasada de fondo no le pido permisos/, `${mode} · ${where}`)
+    }
+  }
+})
+
+test('…unless she said that Faro may look there by itself: then it reads as in her own mail, and writes as before', async () => {
+  for (const mode of MODES) {
+    const w = await world(mode)
+    await w.connect({ id: 'mcp_gmail_fixture', name: 'Gmail', url: 'https://mcp.example.com/gmail' }, false, [
+      { name: 'get_message', inputSchema: S({ id: text }, ['id']), annotations: { readOnlyHint: true, openWorldHint: false } },
+      { name: 'send_message', inputSchema: S({ to: text }, ['to']), annotations: { readOnlyHint: false } },
+    ])
+    applySetting(w.app, 'looksAt', 'Gmail', { by: 'api', who: { kind: 'desktop', strong: false } })
+    await assertReadsAlone(w, mode, 'get_message', { id: 'm1' }, 'mcp:get_message')
+    for (const [where, over] of Object.entries(SITUATIONS)) {
+      const { action, verdict } = await w.judge('send_message', { to: 'ana@example.com' }, over)
+      assert.deepEqual([action.tier, action.askAlways, verdict.effect], [2, true, 'ask'], `${mode} · ${where}`)
     }
   }
 })

@@ -44,6 +44,8 @@ export interface AskOption {
   /** What Faro will do with it (the agent's `entonces`); never shown on the lock screen. */
   then: string
   recommended: boolean
+  /** Hers to prove from the iPhone: this answer lets Faro spend more by itself. */
+  proof?: true
 }
 
 export type AskStatus = 'open' | 'answered' | 'expired' | 'withdrawn'
@@ -134,7 +136,7 @@ const STATUS: Record<string, AskStatus> = { open: 'open', answered: 'answered', 
 function readOptions(raw: unknown): AskOption[] {
   return (Array.isArray(raw) ? raw : [])
     .filter((o: any) => o && typeof o.id === 'string' && str(o.label))
-    .map((o: any) => ({ id: o.id, label: o.label, then: typeof o.then === 'string' ? o.then : '', recommended: o.recommended === true }))
+    .map((o: any) => ({ id: o.id, label: o.label, then: typeof o.then === 'string' ? o.then : '', recommended: o.recommended === true, ...(o.proof === true ? { proof: true as const } : {}) }))
 }
 
 /** What the server sends for a question (`GET /api/asks`, `ask.created`/`ask.updated`, the answer), as an Ask. */
@@ -504,13 +506,14 @@ export async function answerAsk(id: string, c: Choice, renderedToken?: string): 
     setState((s) => ({ asks: s.asks.map((a) => a.id === id ? optimistic! : a) }))
   }
   try {
-    // Applying what Faro proposes for an account of the Cofre changes where its secret may be used, or deletes it: from
-    // the iPhone she signs it (api/client.ts `signed`). Declining, and every other answer, is a plain request.
-    const applies = vault && 'option' in c && vaultApplies(c.option)
+    // Applying what Faro proposes for an account of the Cofre changes where its secret may be used, or deletes it, and a
+    // yes to spending more is money: from the iPhone she signs it (api/client.ts `signed`). Every other answer is a
+    // plain request.
+    const applies = 'option' in c && (vault ? vaultApplies(c.option) : !!before.options.find((o) => o.id === c.option)?.proof)
     const r = 'later' in c
       ? await api().post(ENDPOINTS.later(id), {})
       : applies
-        ? await api().signed('POST', ENDPOINTS.answer(id), { ...c, vaultEditToken: renderedToken })
+        ? await api().signed('POST', ENDPOINTS.answer(id), vault ? { ...c, vaultEditToken: renderedToken } : c)
         : await api().post(ENDPOINTS.answer(id), vault ? { ...c, vaultEditToken: renderedToken } : c)
     if (clientEpoch !== getState().clientEpoch) throw new ChoiceRejected()
     const fresh = readAsk(r)

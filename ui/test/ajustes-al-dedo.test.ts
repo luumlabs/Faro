@@ -79,6 +79,7 @@ const stands = {
       signed: (method, path, body, widens) => B().change(method, path, body, widens),
       post: (path, body) => B().change('POST', path, body),
       put: (path, body) => B().change('PUT', path, body),
+      patch: (path, body) => B().change('PATCH', path, body),
       del: (path) => B().change('DELETE', path, {}),
     }
     export const api = () => client
@@ -245,6 +246,25 @@ test('what was changed by asking is taken back in its place, and more money for 
     ['PATCH', '/api/settings', { attentionMaxPerDay: 12 }, false],
     ['PATCH', '/api/settings', { aloneDailyUsd: 2 }, true],
   ])
+})
+
+test('where Faro may look by itself is a switch of each connector it can read, apart from the connection', async (t) => {
+  const of = (id: string, name: string, more: Record<string, unknown>) => ({ id, name, enabled: true, connected: true, connecting: false, toolCount: 3, error: null, authUrl: null, state: 'ready', ...more })
+  const reads = { '/api/mcp': [of('mcp_1', 'Notion', { looks: true }), of('mcp_2', 'Linear', { looks: false }), of('mcp_3', 'YNAB', {})] }
+  const page = await open(t, 'conexiones', {}, reads)
+  const part = () => page.host.querySelectorAll('section').find((s) => words(s).startsWith(text('conexiones.miroPorMiCuenta')))
+  const levers = () => part()!.querySelectorAll('[role="switch"]').map((l) => [l.getAttribute('aria-label'), on(l)])
+  assert.deepEqual(levers(), [['Notion', true], ['Linear', false]], 'nothing about the one it never looks at')
+  assert.ok(words(part()!).includes(text('conexiones.soloParaLeer')))
+  fire(part()!.querySelectorAll('[role="switch"]')[1]!, 'click')
+  assert.deepEqual(levers(), [['Notion', true], ['Linear', true]])
+  await settle()
+  assert.deepEqual(base.asked.map((a) => [a.method, a.path, a.body]), [['PATCH', '/api/mcp/mcp_2', { looks: true }]])
+})
+
+test('with no connector it can read there is nothing to say about where it looks', async (t) => {
+  const page = await open(t, 'conexiones', {}, { '/api/mcp': [{ id: 'mcp_3', name: 'YNAB', enabled: true, connected: true, connecting: false, toolCount: 3, error: null, authUrl: null, state: 'ready' }] })
+  assert.ok(!words(page.host).includes(text('conexiones.miroPorMiCuenta')))
 })
 
 test('of several words chosen in a row, the last one stays and those in between are not sent', async (t) => {

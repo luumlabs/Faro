@@ -122,7 +122,8 @@ test('faro_status: the mode, the model, what is connected, what fails with its f
     for (const name of Object.keys(readSettings(app))) assert.match(out, new RegExp(`^- ${name} = .+ · (chat|ella en Ajustes|ella, con su botón|solo en la Mac|con su huella) — `, 'm'), name)
     assert.match(out, /^- attentionMaxPerDay = 12 · chat — /m)
     assert.match(out, /^- autonomy = "auto" · con su huella — /m)
-    assert.match(out, /^- memoryModel = null · ella en Ajustes — /m)
+    assert.match(out, /^- onboarding = .* · ella en Ajustes — /m)
+    assert.match(out, /^- memoryModel = null · chat — .*con su sí/m)
     assert.match(out, /^- paused = false · ella, con su botón — /m)
     assert.match(out, /^- userName = "Ana" · chat — /m)
 
@@ -335,9 +336,9 @@ test('faro_configure shows the settings there are, so «que la Mac no se duerma�
   assert.ok(faroConfigure.description.length < 340, `the description is ${faroConfigure.description.length} characters`)
   const { app, ctx, says } = fresh()
   try {
-    says('Deja la Mac siempre despierta y con la pantalla siempre encendida.')
+    says('Deja la Mac siempre despierta y con la pantalla siempre encendida.', 'iphone')
     assert.equal((await faroConfigure.run({ name: 'keepAwake', value: 'always' }, ctx)).content, 'Hecho: «keepAwake» pasó de "working" a "always".')
-    // The display is a switch of the Mac's own: she is told where it is, in the words of her app.
+    // The display is a switch of the Mac's own: from her iPhone she is told where it is, in the words of her app.
     setLanguage('en')
     assert.match((await faroConfigure.run({ name: 'keepDisplayAwake', value: 'true' }, ctx)).content, /en Settings › This Mac › “Keep your Mac awake” › “Always, with the display on”/)
     setLanguage('es')
@@ -356,14 +357,13 @@ test('faro_configure shows the settings there are, so «que la Mac no se duerma�
 test('faro_configure refuses what is not the chat\'s, each with the sentence to tell her', async () => {
   const { app, ctx, says } = fresh()
   try {
-    says('Ponte en automático, cambia el modelo de memoria y deja la pantalla encendida.')
+    // From her iPhone, where the Mac's own switches are not asked about (test/con-tu-si.test.ts for what is).
+    says('Ponte en automático, cambia el modelo de memoria y deja la pantalla encendida.', 'iphone')
     const before = readSettings(app)
     const cases: [string, string, RegExp][] = [
       // Needs her own confirmation on her device: never through the agent.
       ['autonomy', 'auto', /«autonomy» pide que confirme que es ella en su dispositivo: lo cambia ella en Ajustes, nunca tú/],
       ['autonomy', 'ask', /«autonomy» pide que confirme que es ella/],
-      // Hers in Ajustes: the agent may only propose it.
-      ['memoryModel', '{"provider":"x","model":"y"}', /«memoryModel» lo cambia ella en Ajustes: desde el chat todavía no se puede\. Dile qué valor pondrías/],
       // A switch of the Mac's own: the exact place, as the app writes it, instead of «look in Ajustes».
       ['keepDisplayAwake', 'true', /«keepDisplayAwake» lo cambia ella en la Mac, en Ajustes › Esta Mac › «Dejar tu Mac despierta» › «Siempre, con la pantalla encendida»: desde el chat no se puede\. Dile ese sitio tal cual\./],
       ['onboarding', 'done', /«onboarding» lo cambia ella en Ajustes/],
@@ -385,6 +385,9 @@ test('faro_configure refuses what is not the chat\'s, each with the sentence to 
     // Never asked about either (a card for something that will not happen): only the two that depend on the value are.
     assert.equal((await faroConfigure.describe({ name: 'autonomy', value: 'auto' }, ctx)).tier, 0)
     assert.equal((await faroConfigure.describe({ name: 'nope', value: 'x' }, ctx)).tier, 0)
+    // Of the ones that need her yes, what cannot be is said before she is asked anything.
+    assert.match((await faroConfigure.run({ name: 'memoryModel', value: 'x/y' }, ctx)).content, /Se escribe proveedor\/modelo, con un proveedor conectado/)
+    assert.equal(app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM asks')!.n, 0)
     // What it already is, is not a change: nothing to refuse.
     assert.equal((await faroConfigure.run({ name: 'macWhileLocked', value: 'background' }, ctx)).content, '«macWhileLocked» ya estaba en "background": no cambió nada.')
     // Stopping when the Mac locks is the stricter way, so that one is the chat's; back again is hers.

@@ -42,6 +42,7 @@ import type { Approval, AskInput } from '../gate/approvals.ts'
 import { notInAPass, passRefusal } from '../gate/background.ts'
 import { noNewsResult, PASS_CEILING, passStats, runMark, type UnattendedKind } from '../services/pass.ts'
 import { PassHand } from '../services/pass-tools.ts'
+import { askToLook } from '../services/setting-asks.ts'
 import type { AtHand } from '../tools/at-hand.ts'
 import { ownWork, reminderClash, turnNotes } from '../services/vigia.ts'
 import { followUpDone, leftHalfway, waitsOnHer } from '../services/notices.ts'
@@ -3450,6 +3451,8 @@ export class Runtime {
       app.activity.add(ctx.agent.id, 'blocked', say('runtime.bloqueadoTitle', { title: action.title }), { reason: verdict.reason, conversationId: ctx.conversationId })
       return { content: `Bloqueado por una regla de tu persona (${verdict.reason}). No lo intentes por otra vía.` }
     }
+    // Working alone it wanted to look in a connector nobody has asked her about: she is, once, and it goes on without it.
+    if (verdict.effect === 'ask' && tool.connector?.looks === 'ask' && (ctx.pass || ctx.background)) return { content: askToLook(app, ctx, tool.connector.name) }
     // A background pass only looks: what would change something, or ask her, is not run (gate/background.ts).
     if (ctx.pass && !quiet) {
       const refusal = passRefusal(tool, args, action, verdict, ctx)

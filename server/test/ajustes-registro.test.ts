@@ -72,6 +72,8 @@ function legacySettings(app: AppType) {
     voiceModel: app.media.voice().tts.model ?? '',
     paused: app.runtime.isPaused(),
     privateSearchOnly: app.db.setting('web.privateSearchOnly', false),
+    // (Not in the handler as it was: the connectors Faro may look at by itself came on 23 Dec 2026.)
+    looksAt: '',
     autonomy: app.policy.autonomy(),
     macWhileLocked: app.db.setting<string>('mac.whileLocked', 'background') === 'stop' ? 'stop' : 'background',
     keepAwake: availabilityMode(app),
@@ -232,7 +234,8 @@ test('who may change each setting: what loosens security or privacy is never the
     // proactividad-repite.test.ts).
     aloneDailyUsd: 'chat',
     quietHours: 'chat',
-    memoryModel: 'confirm',
+    // Which provider reads her conversations: another one, she confirms; back to the agent's own, the chat's.
+    memoryModel: 'chat',
     // A free model on her Mac that keeps her text there: she says yes to it in the chat or in Ajustes.
     localEmbeddings: 'chat',
     userName: 'chat',
@@ -246,10 +249,13 @@ test('who may change each setting: what loosens security or privacy is never the
     voiceModel: 'chat',
     paused: 'confirm',
     privateSearchOnly: 'chat',
+    // Where Faro may look by itself: one more, she confirms; one less, the chat's.
+    looksAt: 'chat',
     autonomy: 'proof',
     macWhileLocked: 'chat',
     keepAwake: 'chat',
-    keepDisplayAwake: 'confirm',
+    // A screen that never locks by itself: on, she confirms; off, the chat's.
+    keepDisplayAwake: 'chat',
     // Faro reading her messages for codes: hers to switch on (whoFor); off, the chat's.
     useCodes: 'chat',
     language: 'chat',
@@ -372,9 +378,8 @@ test('every change leaves a row in the history: what, from what to what, who and
     // A screen that never sleeps is switched on at the Mac.
     patchSettings(app, { keepDisplayAwake: true }, fromMac)
     applySetting(app, 'userName', 'Ana', fromAgent)
-    try {
-      applySetting(app, 'keepDisplayAwake', false, fromAgent)
-    } catch {}
+    // …and off, from anywhere.
+    applySetting(app, 'keepDisplayAwake', false, fromAgent)
     const rows = settingsHistory(app).reverse()
     assert.deepEqual(
       rows.map((r) => [r.name, r.old, r.value]),
@@ -386,6 +391,7 @@ test('every change leaves a row in the history: what, from what to what, who and
         ['keepDisplayAwake', false, true],
         // Her name says something about her: the history says that it changed, not to what.
         ['userName', null, null],
+        ['keepDisplayAwake', true, false],
       ],
     )
     assert.deepEqual(rows[0]!.origin, { by: 'agent', agentId: 'agt_1', conversationId: 'cnv_1', messageId: 'msg_1' })

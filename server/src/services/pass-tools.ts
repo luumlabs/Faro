@@ -39,6 +39,7 @@ export class PassHand extends AtHand {
   }
 
   protected far(all: Tool[]): Tool[] {
-    return all.filter((t) => !NOT_ALONE.has(t.group) && !NOT_ALONE_EITHER.has(t.name))
+    // Of the connectors, what reads where she lets it look, or where she has yet to be asked (services/connector-looks.ts).
+    return all.filter((t) => !NOT_ALONE.has(t.group) && !NOT_ALONE_EITHER.has(t.name) && (t.group !== 'mcp' || !!t.connector?.looks))
   }
 }

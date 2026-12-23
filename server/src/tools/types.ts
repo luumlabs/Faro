@@ -229,6 +229,8 @@ export interface Tool<A = any> {
    * in their place (specs): there the agent is told of the base it runs on.
    */
   onBase?: readonly (readonly [mac: string, base: string])[]
+  /** The connector it is of; `looks`: Faro may look with it when it works by itself, or has yet to ask her (services/connector-looks.ts). */
+  connector?: { name: string; looks?: 'yes' | 'ask' }
   /**
    * How long one call may take, in ms, when that is not every tool's limit (tools.timeoutMs): a pause lasts what was
    * asked, a connector what its hub waits (services/mcp.ts). Always Faro's own number: nothing a plugin or an MCP

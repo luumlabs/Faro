@@ -110,14 +110,13 @@ test('the screens that can widen something go through the one function that sign
   assert.doesNotMatch(client, /console\.|localStorage|sessionStorage/)
   assert.match(acts, /export function signed<T = unknown>\(method: 'GET' \| 'POST' \| 'PUT' \| 'PATCH' \| 'DELETE', path: string, body: unknown, widens = true\): Promise<T> \{\n\s*return api\(\)\.signed<T>\(method, path, body, widens\)/)
 
-  // Each caller, with what makes it a widening.
+  // Each caller, with what makes it a widening. (The answers she signs are sent for real in cofre-borrar.test.ts.)
   const callers: [string, RegExp][] = [
     ['../src/ajustes/acts.ts', /signedBlob\('GET', '\/api\/export', undefined\)/],
     // On Android the app itself fetches it where she picks, with the same proof (api/keep-file.ts).
     ['../src/ajustes/acts.ts', /keepSignedNatively\(\(\) => api\(\)\.signedFileRequest\('\/api\/export'\), name, 'application\/json'\)/],
     ['../src/api/client.ts', /const sent = await this\.proof\('GET', path, undefined, true\)\n\s*return \{ url: await this\.url\(path\), headers: \{ authorization: `Bearer \$\{this\.conn\.token\}`, \.\.\.sent\.headers \} \}/],
     ['../src/ajustes/acts.ts', /signed<Provider>\('POST', `\/api\/providers\/\$\{id\}\/connect`, \{ apiKey \}\)/],
-    ['../src/api/asks.ts', /api\(\)\.signed\('POST', ENDPOINTS\.answer\(id\), \{ \.\.\.c, vaultEditToken: renderedToken \}\)/],
     ['../src/ajustes/Cofre.tsx', /signed\('POST', '\/api\/vault\/cards', \{[^}]*\}\)/],
     ['../src/ajustes/Cofre.tsx', /signed\('POST', '\/api\/vault\/logins', \{[^}]*\}\)/],
     ['../src/ajustes/Modelo.tsx', /signed\('PUT', '\/api\/budget', \{ monthlyUsd: cap\.usd \}, capRaised\(b\.monthlyUsd, cap\.usd\)\)/],

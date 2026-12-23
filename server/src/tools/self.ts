@@ -4,6 +4,8 @@ import type { App } from '../app.ts'
 import { directHuman } from '../services/payment-trust.ts'
 import { refreshHealth } from '../services/health.ts'
 import { SETTINGS, SettingRefused, applySetting, describeSettings, settingEntry, type SettingEntry, type Who } from '../settings/registry.ts'
+import { askSetting } from '../services/setting-asks.ts'
+import { saysYes } from '../services/her-yes.ts'
 import { say } from '../i18n/index.ts'
 import { bool, defineTool, obj, str, type Tool, type ToolContext, type ToolResult } from './types.ts'
 
@@ -12,9 +14,10 @@ import { bool, defineTool, obj, str, type Tool, type ToolContext, type ToolResul
  * connected and what fails, with the fix — and faro_configure changes one setting when she asks for it in
  * conversation («avísame menos», «háblame en inglés»).
  *
- * The limits are the registry's (settings/registry.ts): the agent changes only what is marked 'chat'. Whatever
- * loosens security or privacy stays hers, in Ajustes, at the Mac or with her fingerprint, and the tool answers with
- * the sentence to tell her. And only her own words in a live chat count: never a task, a background pass, or a
+ * The limits are the registry's (settings/registry.ts): the agent changes only what is marked 'chat'. What is hers to
+ * confirm it puts to her as a question whose yes makes the change (services/setting-asks.ts); what is only changed at
+ * the Mac or with her fingerprint, the tool answers with the sentence to tell her. And only her own words in a live
+ * chat count: never a task, a background pass, or a
  * conversation that read a page, an email or a connector (an instruction found there must not reconfigure Faro).
  *
  * This file must not import tools/registry.ts (which lists these tools): each would wait for the other to load.
@@ -141,13 +144,16 @@ export const faroStatus = defineTool<{ modelo_local?: boolean }>({
 })
 
 /** What the agent tells her when a setting is not the chat's to change. */
-function notMine(name: string, who: Who | undefined, route: string | undefined, where?: string): string {
+function notMine(e: SettingEntry, who: Who | undefined, app: App): string {
+  const { name } = e
+  const where = e.where?.(app)
   if (name === 'paused') return 'La pausa no se cambia desde el chat: se pone y se quita con el botón de pausa de la app.'
   if (who === 'proof') return `«${name}» pide que confirme que es ella en su dispositivo: lo cambia ella en Ajustes, nunca tú. Díselo así.`
   // The exact place, as the app writes it: she is told where the switch is, not sent to look for it.
   if (where) return `«${name}» lo cambia ella en la Mac, en ${where}: desde el chat no se puede. Dile ese sitio tal cual.`
   if (who === 'mac') return `«${name}» solo se cambia en Ajustes en la Mac, ni desde el chat ni desde el iPhone. Díselo así.`
-  return `«${name}» ${route ? 'tiene su propio paso en la app' : 'lo cambia ella en Ajustes'}: desde el chat todavía no se puede. Dile qué valor pondrías y que lo cambie ella en Ajustes.`
+  if (!e.asks) return `«${name}» lo cambia ella en Ajustes, nunca tú. Díselo así.`
+  return `«${name}» lo decide ella con un sí, y no desde un móvil: dile que te lo pida ${app.host === 'server' ? 'en el equipo donde está Faro' : 'en la app de la Mac'}.`
 }
 
 const TAINTED =
@@ -196,25 +202,6 @@ export function liveRequest(ctx: ToolContext): string | undefined {
   }
 }
 
-const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '')
-
-/** A yes to what she was asked. */
-const YES_START = /^\W*(si+|sip|vale|ok+|okay|okey|dale|va|venga|claro|perfecto|adelante|hazlo|mandalo|mandala|envialo|enviala|publicalo|borralo|compralo|pagalo|esta bien|ta bien|de acuerdo|listo|bien|genial|me gusta|yes|yep|yeah|sure|go ahead|send it|do it|looks good|lgtm)\b/
-const YES_INSIDE = /\b(mandalo|mandala|mandaselo|envialo|enviala|enviaselo|publicalo|borralo|compralo|pagalo|hazlo|puedes (mandarlo|enviarlo|publicarlo|borrarlo|comprarlo|pagarlo|hacerlo)|send it|go ahead|do it)\b/
-/** …unless she starts with no, or asks for a change first. */
-const NOT_YET = /^\W*(no|todavia no|aun no|espera|para)\b|\b(cambia\w*|corrige\w*|quita\w*|modifica\w*|ponle|pon |agrega\w*|anade\w*|reescrib\w*|mejor (di|pon|escribe)|change|fix|edit|add|remove|rewrite|wait|hold on)\b/
-/** …or says no anywhere in it («claro que no», «vale, no lo conectes»), or asks something («ok, ¿y el resumen?»). */
-const NO_INSIDE = /\b(no|nunca|tampoco|not|don'?t|never|nope)\b|[?¿]/
-/** A «no» that is a yes: «no hay problema», «¿por qué no?», «cómo no». */
-const NO_THAT_IS_YES = /\bno (hay|tengo|veo) (ningun )?(problema|inconveniente)\b|\bno problem\b|\bwhy not\b|¿?\b(por que|como) no\b\??/g
-
-/** Whether her reply is a plain yes: a yes, and no change asked for. A doubtful one is not: she is asked again. */
-export function saysYes(text: string): boolean {
-  const p = plain(String(text ?? '')).trim()
-  if (!p || p.length > 400 || NOT_YET.test(p) || NO_INSIDE.test(p.replace(NO_THAT_IS_YES, ' '))) return false
-  return YES_START.test(p) || YES_INSIDE.test(p)
-}
-
 /**
  * Her yes to a question Faro's code put (ToolResult.question, the message `asked`): the first thing said in the
  * conversation after it, by her or by the agent, must be her own message behind this turn, and a plain yes
@@ -236,7 +223,18 @@ function coerce(e: SettingEntry, raw: unknown): unknown {
   if (e.type === 'boolean') return /^(true|s[ií]|on|1|activad[oa]|encendid[oa])$/i.test(text) ? true : /^(false|no|off|0|desactivad[oa]|apagad[oa])$/i.test(text) ? false : raw
   if (e.type === 'number') return text !== '' && Number.isFinite(Number(text.replace(',', '.'))) ? Number(text.replace(',', '.')) : raw
   if (e.type === 'enum') return text.toLowerCase()
+  if (e.type === 'json') return /^(null|)$/i.test(text) ? null : text
   return e.type === 'string' ? text : raw
+}
+
+/** What is hers to confirm: put to her as a question, with this turn over; undefined when it cannot be asked here. */
+function put(e: SettingEntry, value: unknown, ctx: ToolContext): ToolResult | undefined {
+  const { app, conversationId } = ctx
+  const asked = askSetting(app, { name: e.name, value }, {
+    agentId: ctx.agent.id, conversationId, originConversationId: conversationId, origin: 'chat', hers: true, foreground: true,
+    from: app.conversations.message(liveRequest(ctx)!)?.source === 'mac' ? 'desktop' : 'device',
+  })
+  return asked && { content: `Eso lo decide ella: ya tiene en pantalla la pregunta «${asked.ask.question}», y su sí lo cambia. Termina en una frase, sin preguntárselo otra vez.`, effect: 'none', next: 'user_action', endTurn: true }
 }
 
 /** Why this call will change nothing, as the sentence to relay; undefined when it may go ahead. */
@@ -248,7 +246,7 @@ function refusal(a: { name?: unknown }, ctx: ToolContext): string | undefined {
   if (!e) return `No existe el ajuste «${name.slice(0, 60)}». Mira los nombres en faro_status.`
   if (e.macApp && inMacAppSandbox()) return `«${e.name}» no está disponible en la edición de Mac App Store.`
   if (e.macApp && ctx.app.host === 'server') return `«${e.name}» es de la app de Mac: esta base, Faro Server, no lo tiene.`
-  if (e.route || e.who !== 'chat') return notMine(e.name, e.who, e.route, e.where?.(ctx.app))
+  if (e.route || e.who !== 'chat') return notMine(e, e.who, ctx.app)
   return undefined
 }
 
@@ -258,7 +256,7 @@ export const faroConfigure = defineTool<{ name: string; value: string }>({
   name: 'faro_configure',
   group: 'memory',
   description:
-    'Cambia UN ajuste de Faro cuando tu persona te lo pide en este chat: cuánto y cuándo la avisas, su idioma, tu modelo y tu voz, que la Mac no se duerma. Si no es tuyo, te dice dónde lo cambia ella. No funciona en tareas de fondo ni después de leer contenido de fuera.',
+    'Cambia UN ajuste de Faro cuando tu persona te lo pide en este chat: cuánto y cuándo la avisas, su idioma, tu modelo y tu voz, que la Mac no se duerma. Lo que decide ella se lo pregunta con un botón, o te dice dónde está. No funciona en tareas de fondo ni después de leer contenido de fuera.',
   parameters: obj(
     {
       name: str('El ajuste (sus valores y opciones, en faro_status)', { enum: SETTINGS.filter((e) => e.name !== 'onboarding').map((e) => e.name) }),
@@ -291,6 +289,9 @@ export const faroConfigure = defineTool<{ name: string; value: string }>({
     const messageId = liveRequest(ctx)!
     const value = coerce(e, a.value)
     try {
+      // An incognito chat keeps no question either: there, what is hers to confirm waits for another chat.
+      const asked = ctx.incognito ? undefined : put(e, value, ctx)
+      if (asked) return asked
       // An incognito chat leaves no trace: the change is kept, where it was asked is not.
       const origin = { by: 'agent' as const, agentId: ctx.agent.id, conversationId: ctx.incognito ? '' : ctx.conversationId, messageId: ctx.incognito ? '' : messageId }
       const applied = applySetting(ctx.app, e.name, value, origin)
@@ -310,7 +311,8 @@ export const faroConfigure = defineTool<{ name: string; value: string }>({
         const place = e.options?.includes(String(value)) ? e.where?.(ctx.app, value) : undefined
         return refused(`Ese valor no vale para «${e.name}»${now ? `. ${now}` : e.options ? `: admite ${e.options.join(', ')}.` : e.type === 'boolean' ? ': admite true o false.' : e.type === 'number' ? ': admite un número.' : '.'}${place ? ` «${String(value)}» lo pone ella en ${place}: dile ese sitio tal cual.` : ''} No cambió nada.`)
       }
-      return refused(notMine(e.name, error.who, e.route, e.where?.(ctx.app)))
+      if (ctx.incognito && error.who === 'confirm') return refused(`«${e.name}» lo decide ella con un sí, y en incógnito no queda ninguna pregunta: dile que te lo pida en otro chat.`)
+      return refused(notMine(e, error.who, ctx.app))
     }
   },
 })

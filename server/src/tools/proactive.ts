@@ -13,6 +13,7 @@ import { ownPace, repeatCost } from '../services/own-pace.ts'
 import { lastPresence, validTime } from '../services/rhythm.ts'
 import { id, sha256 } from '../util.ts'
 import { rememberForOrder } from './request-scope.ts'
+import { liveRequest } from './self.ts'
 import { language, say, sayIn, type Lang } from '../i18n/index.ts'
 
 /*
@@ -199,7 +200,9 @@ export const askResolve = defineTool<{ id: string; respuesta?: string; retirar?:
   parameters: obj({ id: str('id de la pregunta (ask_…)'), respuesta: str('Lo que te respondió, con sus palabras'), retirar: bool('true para retirarla sin respuesta') }, ['id']),
   describe: (a) => ({ tool: 'ask_resolve', category: 'notify', tier: 0, title: a.retirar ? 'Retirar una pregunta' : 'Dar por respondida una pregunta', details: {} }),
   async run(a, ctx) {
-    const ask = resolveAsk(ctx.app, String(a.id ?? ''), { text: a.respuesta, withdraw: a.retirar === true, agentId: ctx.agent.id })
+    const heard = liveRequest(ctx)
+    const ask = resolveAsk(ctx.app, String(a.id ?? ''), { text: a.respuesta, withdraw: a.retirar === true, agentId: ctx.agent.id, message: heard ? ctx.app.conversations.message(heard) : undefined })
+    if (ask.did) return { content: ask.did }
     return { content: ask.status === 'withdrawn' ? `Retirada: «${ask.question}».` : `Cerrada con su respuesta: «${ask.answer?.label ?? ''}». Actúa según eso.` }
   },
 })

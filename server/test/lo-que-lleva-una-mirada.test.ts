@@ -3,6 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { boot, model, sent, type Reply } from './support/faro.ts'
+import { until } from './support/wait.ts'
 import type { ChatRequest } from '../src/providers/types.ts'
 
 const { backgroundRun, ONLY_LOOKS } = await import('../src/services/pass.ts')
@@ -13,13 +14,20 @@ type Faro = Awaited<ReturnType<typeof boot>>
 const names = (r: ChatRequest) => r.tools.map((t) => t.name)
 const weight = (r: ChatRequest) => r.system.length + JSON.stringify(r.tools).length
 /** One look, whose model uses these tools one after another and then says this. */
-async function look(f: Faro, calls: { name: string; args?: unknown }[], more: { kind?: 'vigia' | 'check' | 'look'; tainted?: boolean } = {}) {
+async function look(f: Faro, calls: { name: string; args?: unknown }[], more: { kind?: 'vigia' | 'check' | 'look'; tainted?: boolean; folderId?: string } = {}) {
   let step = 0
   model.calls.length = 0
   model.reply = (r: ChatRequest): Reply => (!/\[Prueba\]/.test(sent(r)) ? '{}' : step < calls.length ? { calls: [calls[step++]!] } : 'NADA')
   await backgroundRun(f.app, { agentId: f.agent.id, text: `[Prueba]\n${ONLY_LOOKS}`, kind: 'look', ...more })
   await f.idle()
   return model.calls.filter((r) => /\[Prueba\]/.test(sent(r)))
+}
+/** Something they have in hand: a budget they wait for. */
+function bathroom(f: Faro) {
+  const chat = f.chat('El baño', ['El fontanero me manda el presupuesto del baño esta semana', 'Vale.'])
+  const hers = f.app.conversations.messages(chat)[0]!
+  f.app.matters.keep({ news: [{ id: null, title: 'Presupuesto del baño', state: 'El fontanero quedó en mandarlo', turn: 'other', dueAt: null, status: 'open', evidence: hers.content, seq: hers.seq, newsAt: hers.createdAt, category: null }], gone: [], dropped: [] }, { agentId: f.agent.id, conversationId: chat, tainted: false, bank: 0 })
+  return f.app.matters.all(f.agent.id)[0]!
 }
 /** What its tools answered, in order. */
 const said = (r: ChatRequest) => r.messages.filter((m) => m.role === 'tool').map((m) => String(m.content))
@@ -79,17 +87,119 @@ test('it reads the skills there are and writes none', async (t) => {
 
 test('a look brings what they have in hand up to date; that it is over is hers to say once it has read outside', async (t) => {
   const f = await boot(t)
-  const chat = f.chat('El baño', ['El fontanero me manda el presupuesto del baño esta semana', 'Vale.'])
-  const hers = f.app.conversations.messages(chat)[0]!
-  f.app.matters.keep({ news: [{ id: null, title: 'Presupuesto del baño', state: 'El fontanero quedó en mandarlo', turn: 'other', dueAt: null, status: 'open', evidence: hers.content, seq: hers.seq, newsAt: hers.createdAt, category: null }], gone: [], dropped: [] }, { agentId: f.agent.id, conversationId: chat, tainted: false, bank: 0 })
-  const [m] = f.app.matters.all(f.agent.id)
+  const m = bathroom(f)
   const steps = await look(f, [
-    { name: 'memory_update', args: { id: m!.id, content: 'Llegó: 4.200 € con la mampara; falta que digas si sí', toca: 'persona' } },
-    { name: 'memory_update', args: { id: m!.id, expired: true } },
+    { name: 'memory_update', args: { id: m.id, content: 'Llegó: 4.200 € con la mampara; falta que digas si sí', toca: 'persona' } },
+    { name: 'memory_update', args: { id: m.id, expired: true } },
   ], { tainted: true })
-  const now = f.app.matters.get(m!.id)
+  const now = f.app.matters.get(m.id)
   assert.deepEqual([now.state, now.turn, now.status], ['Llegó: 4.200 € con la mampara; falta que digas si sí', 'person', 'open'])
   assert.match(said(steps.at(-1)!).at(-1)!, /Se cierra cuando ella lo diga/)
-  await look(f, [{ name: 'memory_update', args: { id: m!.id, expired: true } }])
-  assert.equal(f.app.matters.get(m!.id).status, 'done')
+  await look(f, [{ name: 'memory_update', args: { id: m.id, expired: true } }])
+  assert.equal(f.app.matters.get(m.id).status, 'done')
+})
+
+// ── Her connectors ──
+
+const { connectTo } = await import('./support/connector.ts')
+const { answerAsk, listAsks } = await import('../src/services/attention.ts')
+const { readSettings, applySetting } = await import('../src/settings/registry.ts')
+const { mayLook } = await import('../src/services/connector-looks.ts')
+
+const text = { type: 'string' }
+const NOTION = [
+  { name: 'search', inputSchema: { type: 'object', properties: { query: text }, required: ['query'] }, annotations: { readOnlyHint: true } },
+  { name: 'open_link', inputSchema: { type: 'object', properties: { page_url: text } }, annotations: { readOnlyHint: true } },
+  { name: 'create_page', inputSchema: { type: 'object', properties: { title: text } }, annotations: { readOnlyHint: false } },
+  { name: 'tidy_up', inputSchema: { type: 'object', properties: {} } },
+]
+const SEARCH = { name: 'mcp__notion__search', args: { query: 'reforma del baño' } }
+const MAC = { kind: 'desktop' as const, strong: false }
+/** Faro with two connectors it was never let look at, a shop's (money) and a bank's. */
+async function connected(t: Parameters<typeof boot>[0]) {
+  const f = await boot(t)
+  const reached: string[] = []
+  const add = (id: string, name: string, url: string, tools: Parameters<typeof connectTo>[2]) => connectTo(f.app, { id, name, url }, tools, { onCall: (tool, args) => (reached.push(`${name} ${tool} ${JSON.stringify(args)}`), 'El presupuesto llegó el martes.') })
+  await add('mcp_notion', 'Notion', 'https://mcp.notion.example/mcp', NOTION)
+  await add('mcp_linear', 'Linear', 'https://mcp.linear.example/mcp', [{ name: 'list_issues', annotations: { readOnlyHint: true } }])
+  await add('mcp_ynab', 'YNAB', 'https://mcp.ynab.com/mcp', [{ name: 'list_accounts', annotations: { readOnlyHint: true } }])
+  return { f, reached, asks: () => listAsks(f.app.db, 'open') }
+}
+
+test('it knows which connectors there are, and only what reads in them; none with her money', async (t) => {
+  const { f } = await connected(t)
+  const [first, second] = await look(f, [{ name: 'more_tools', args: { groups: ['mcp'] } }])
+  const more = first!.tools.find((x) => x.name === 'more_tools')!
+  assert.match(more.description, /mcp \([^)]*Linear, Notion\)/)
+  assert.doesNotMatch(more.description, /YNAB/)
+  assert.deepEqual(names(second!).filter((n) => n.startsWith('mcp__')).sort(), ['mcp__linear__list_issues', 'mcp__notion__search'])
+})
+
+test('the first time it wants to look in one, she is asked once for all of them, without ringing, and it goes on without them', async (t) => {
+  const { f, reached, asks } = await connected(t)
+  const chat = f.chat('El baño', ['El fontanero me manda el presupuesto del baño', 'Vale.'])
+  const steps = await look(f, [SEARCH, { name: 'mcp__linear__list_issues' }])
+  assert.deepEqual(reached, [])
+  for (const words of said(steps.at(-1)!)) assert.match(words, /^Por tu cuenta no miras en (Notion|Linear) mientras tu persona no lo diga/)
+  const [ask] = asks()
+  assert.equal(asks().length, 1)
+  assert.deepEqual([ask!.question, ask!.nivel, ask!.conversationId], ['¿Miro en Linear y Notion cuando trabajo por mi cuenta? Solo para leer.', 'resumen', f.app.conversations.current(f.agent.id).id])
+  assert.equal(f.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM notifications')!.n, 0)
+  await look(f, [SEARCH])
+  assert.equal(asks().length, 1)
+
+  // One tap, from any of her devices, and it looks there from then on. Nobody has to be told: no turn in her chat.
+  const turnsBefore = f.app.conversations.messages(chat).length
+  answerAsk(f.app, ask!.id, { option: ask!.options[0]!.id }, new Date(), { kind: 'device', deviceId: 'dev_1', name: 'iPhone', publicKey: 'k' })
+  assert.equal(readSettings(f.app).looksAt, 'Linear, Notion')
+  const after = await look(f, [SEARCH, { name: 'more_tools', args: { groups: ['mcp'] } }], { tainted: true })
+  assert.match(said(after.at(-1)!)[0]!, /El presupuesto llegó el martes/)
+  assert.deepEqual(reached, ['Notion search {"query":"reforma del baño"}'])
+  assert.equal(asks().length, 0)
+  assert.equal(f.app.conversations.messages(chat).length, turnsBefore)
+  // What writes there, what says nothing of itself and what opens any address are never its own to use.
+  for (const name of ['create_page', 'tidy_up', 'open_link']) assert.ok(!names(after.at(-1)!).includes(`mcp__notion__${name}`), name)
+})
+
+test('a no is kept: that connector is not offered again, and a new one is asked about by itself', async (t) => {
+  const { f, reached, asks } = await connected(t)
+  await look(f, [SEARCH])
+  answerAsk(f.app, asks()[0]!.id, { option: asks()[0]!.options[1]!.id }, new Date(), MAC)
+  assert.deepEqual([mayLook(f.app.db, 'mcp_notion'), mayLook(f.app.db, 'mcp_linear')], [false, false])
+  const again = await look(f, [SEARCH])
+  assert.ok(!/mcp/.test(again[0]!.tools.find((x) => x.name === 'more_tools')!.description))
+  assert.equal(asks().length, 0)
+  assert.deepEqual(reached, [])
+  await connectTo(f.app, { id: 'mcp_todo', name: 'Todoist', url: 'https://mcp.todoist.example/mcp' }, [{ name: 'list_tasks', annotations: { readOnlyHint: true } }])
+  await look(f, [{ name: 'mcp__todoist__list_tasks' }])
+  assert.equal(asks()[0]?.question, '¿Miro en Todoist cuando trabajo por mi cuenta? Solo para leer.')
+})
+
+test('taking the yes back works at once, and what it looks for never carries a secret', async (t) => {
+  const { f, reached, asks } = await connected(t)
+  applySetting(f.app, 'looksAt', 'notion', { by: 'api', who: MAC })
+  assert.equal(readSettings(f.app).looksAt, 'Notion')
+  assert.equal(mayLook(f.app.db, 'mcp_linear'), undefined, 'the one she was not asked about stays so')
+  const secret = await look(f, [{ name: 'mcp__notion__search', args: { query: 'la clave es: Tr3s-Tristes!Tigres' } }, { name: 'mcp__notion__search', args: { query: '4111111111111111' } }])
+  assert.match(said(secret.at(-1)!)[0]!, /No miré en Notion: lo que buscabas lleva una contraseña/)
+  assert.deepEqual(reached, ['Notion search {"query":"4111111111111111"}'], 'a number of digits alone is an id of its own')
+  applySetting(f.app, 'looksAt', '', { by: 'api', who: MAC })
+  assert.equal(mayLook(f.app.db, 'mcp_notion'), false)
+  await look(f, [SEARCH])
+  assert.equal(reached.length, 1)
+  assert.equal(asks().length, 0)
+  await f.app.mcp.remove('mcp_notion')
+  assert.equal(mayLook(f.app.db, 'mcp_notion'), undefined)
+})
+
+test('what it was on when it missed that connector is looked at again as soon as she says yes', async (t) => {
+  const { f, reached, asks } = await connected(t)
+  const folder = f.app.folders.begin(bathroom(f))
+  await look(f, [SEARCH], { folderId: folder.id })
+  let step = 0
+  model.calls.length = 0
+  model.reply = (r) => (!/\[Ronda/.test(sent(r)) ? '{}' : step++ ? 'APUNTE: Llegó el presupuesto\nVOLVER: mañana' : { calls: [SEARCH] })
+  answerAsk(f.app, asks()[0]!.id, { option: asks()[0]!.options[0]!.id }, new Date(), MAC)
+  await until(() => f.app.folders.notes(folder.id).some((n) => /Llegó el presupuesto/.test(n.text)))
+  assert.deepEqual(reached, ['Notion search {"query":"reforma del baño"}'])
 })

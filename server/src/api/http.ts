@@ -25,8 +25,7 @@ import { REFUSAL_TEXT, hostAllowed, Auth, type Principal } from './auth.ts'
 import { macOnly, onlyAtTheBase, proverFor, spendProof } from './proof.ts'
 import { proofBody } from '../../../shared/proof.ts'
 import { PROOF_NONCE_HEADER, PROOF_SIGNATURE_HEADER, proofOf } from '../../../shared/proof.ts'
-import { agentPatchWidens, aloneCapRaised } from '../../../shared/widening.ts'
-import { ALONE_DAILY_USD } from '../services/budget.ts'
+import { agentPatchWidens } from '../../../shared/widening.ts'
 import { publicPage } from '../agents/conversations.ts'
 import { alike, found, listed, momentAt } from '../agents/sheet.ts'
 import { approvalMessage, autonomyMessage, ruleDeleteMessage, ruleMessage, STRONG_RULE_CATEGORIES, verifyDeviceSignature, type Decision } from '../gate/approvals.ts'
@@ -124,6 +123,7 @@ import { UserError, log, now, token } from '../util.ts'
 import { listVaultCreates, saveVaultCreate, cancelVaultCreate } from '../services/vault-create.ts'
 import { language, LANGS, say, type Key } from '../i18n/index.ts'
 import { applySetting, patchSettings, readSettings, settingDefaults } from '../settings/registry.ts'
+import { lookable } from '../services/connector-looks.ts'
 import { health, healthView, noteTailnet } from '../services/health.ts'
 import { forgetRelief } from '../agents/relief.ts'
 
@@ -288,11 +288,10 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   on('GET', '/api/settings', () => settings())
   // Every key goes through the registry: one rule per setting, whoever changes it, and a row in its history.
   // The Mac's own switches (working while locked, a screen that never sleeps, who reads her memory) are not a
-  // phone's to switch on: only the Mac app. The rest is a plain request from any of her apps.
+  // phone's to switch on: only the Mac app. More money for what Faro does by itself is hers to prove. The rest is a
+  // plain request from any of her apps.
   on('PATCH', '/api/settings', ({ body, who, prove }) => {
-    // What Faro spends by itself is money like the other caps: from a phone, raising it or taking it away is hers to prove.
-    if (body?.aloneDailyUsd !== undefined && aloneCapRaised(app.db.setting('proactivity.dailyUsd', ALONE_DAILY_USD), body.aloneDailyUsd)) prove()
-    patchSettings(app, body, { by: 'api', who })
+    patchSettings(app, body, { by: 'api', who, prove })
     return settings()
   })
   // The health board (services/health.ts): each part of Faro with its state, and for what fails, the fix. The open
@@ -368,7 +367,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     // (and a phone can bring that card about by chatting): from a phone, hers to prove. Declining and every other
     // answer are free.
     if (vaultApplies(body?.option)) prove()
-    const ask = answerAsk(app, params.id!, proofBody(body), new Date(), who)
+    const ask = answerAsk(app, params.id!, proofBody(body), new Date(), who, prove)
     notePresence(app, { device: who.kind === 'desktop' ? 'mac' : who.deviceId })
     return ask
   })
@@ -1293,10 +1292,15 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
       .map((t) => ({ qualified: t.qualified, name: t.name, readOnly: t.readOnly && t.name !== 'proton_mail_read' }))
   // …and never the sign-in address: it carries the one-time `state` that ties the provider's answer to this Mac,
   // and signing in to a connection is done at the Mac.
+  // `looks`: whether Faro looks there when it works by itself; absent where it never could (services/connector-looks.ts).
+  const connectors = () => {
+    const can = new Map(lookable(app).map((c) => [c.id, c.looks === true]))
+    return app.mcp.servers().map((s) => ({ ...s, looks: can.get(s.id) }))
+  }
   const mcpServers = (who: Principal) =>
     who.kind === 'desktop'
-      ? app.mcp.servers()
-      : app.mcp.servers().map((s) => {
+      ? connectors()
+      : connectors().map((s) => {
           let url = s.url
           try {
             url = s.url ? new URL(s.url).origin : null
@@ -1392,6 +1396,13 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     return app.mcp.add(body)
   }, { desktopOnly: true })
   on('PATCH', '/api/mcp/:id', async ({ params, body, who }) => {
+    if (typeof body.looks === 'boolean') {
+      const all = lookable(app)
+      const name = all.find((c) => c.id === params.id)?.name
+      if (!name) throw new UserError(say('mcp.conexionMcpNoEncontrada'), 404)
+      applySetting(app, 'looksAt', all.filter((c) => (c.name === name ? body.looks : c.looks)).map((c) => c.name).join(', '), { by: 'api', who })
+      return mcpServers(who)
+    }
     // Pausing is hers from anywhere; resuming a connection, only from the Mac (like connecting it).
     if (body.enabled && who.kind !== 'desktop') throw new UserError(onlyAtTheBase(app.host), 403)
     await app.mcp.setEnabled(params.id!, !!body.enabled)

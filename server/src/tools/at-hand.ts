@@ -38,7 +38,7 @@ export abstract class AtHand {
     const near = this.near(all, vision)
     this.rest = this.far(all).filter((t) => !near.includes(t))
     const closed = [...new Set(this.rest.map((t) => t.group))].filter((g) => !this.open.has(g))
-    return [...near, ...this.rest.filter((t) => this.open.has(t.group)), ...(closed.length ? [moreTools(this.open, closed)] : [])]
+    return [...near, ...this.rest.filter((t) => this.open.has(t.group)), ...(closed.length ? [moreTools(this.open, closed, this.rest)] : [])]
   }
 
   named(tools: Tool[], name: string): Tool[] {
@@ -49,9 +49,15 @@ export abstract class AtHand {
   }
 }
 
-const moreTools = (open: Set<ToolGroup>, closed: ToolGroup[]) => defineTool<{ groups: ToolGroup[] }>({
+/** What a group is for; of the connectors, which ones there are. */
+function forWhat(group: ToolGroup, rest: Tool[]): string {
+  const names = group === 'mcp' ? [...new Set(rest.flatMap((t) => t.connector?.name ?? []))] : []
+  return `${FOR[group] ?? group}${names.length ? `: ${names.slice(0, 12).join(', ')}` : ''}`
+}
+
+const moreTools = (open: Set<ToolGroup>, closed: ToolGroup[], rest: Tool[]) => defineTool<{ groups: ToolGroup[] }>({
   name: 'more_tools', group: 'memory',
-  description: `Trae otras herramientas tuyas, cuando no te bastan las que tienes a mano: ${closed.map((g) => `${g} (${FOR[g] ?? g})`).join(', ')}.`,
+  description: `Trae otras herramientas tuyas, cuando no te bastan las que tienes a mano: ${closed.map((g) => `${g} (${forWhat(g, rest)})`).join(', ')}.`,
   parameters: obj({ groups: { type: 'array', minItems: 1, items: { type: 'string', enum: closed } } }, ['groups']),
   describe: () => ({ tool: 'more_tools', category: 'memory', tier: 0, title: say('agentTools.traerMas'), details: {} }),
   async run({ groups }) {

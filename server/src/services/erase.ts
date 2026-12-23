@@ -39,6 +39,7 @@ export const ERASE = {
   },
   mcp_servers(db: Base, id: string) {
     db.run('DELETE FROM settings WHERE key IN (?, ?, ?)', `mcp.toolAliases.${id}`, `mcp.money.${id}`, `mcp.bank.${id}`)
+    db.run("UPDATE settings SET value = json_remove(value, '$.\"' || ? || '\"') WHERE key = 'mcp.looks'", id)
     return db.run('DELETE FROM mcp_servers WHERE id = ?', id)
   },
   /** A phone is no longer trusted; its row says since when and why. */

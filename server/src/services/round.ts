@@ -100,8 +100,8 @@ export function waiting(app: App, agentId: string, at = new Date()): Subject[] {
   }
   for (const matter of app.matters.open(agentId, { all: true, at: t })) {
     const folder = of.get(matter.id)
-    if (hersAlone(matter) || (folder && folder.status !== 'on') || talking(app, matter.conversationId, t)) continue
-    if (resting(matter, t) && !asked?.has(folder?.id ?? '')) continue
+    if (hersAlone(matter) || (folder && folder.status !== 'on')) continue
+    if (!asked?.has(folder?.id ?? '') && (resting(matter, t) || talking(app, matter.conversationId, t))) continue
     const soon = !!matter.dueAt && dueTime(matter.dueAt) - t < 2 * DAY
     const news = !folder?.lastAt || matter.newsAt > folder.lastAt
     add({ kind: 'matter', matter, folder }, retries(folder, waitsSince(matter, folder, night)), TURN[matter.turn] + (soon ? 40 : 0) + (news ? 15 : 0) - 5 * Math.min(4, folder?.empty ?? 0))
@@ -297,7 +297,8 @@ export function noteWhetherReady(app: App, conversationId: string, at = new Date
   if (!hers?.content.trim() || bankCarried(db, conversationId) > 0 || sensitiveCategory(hers.content)) return
   const calls = db.all<{ tool_calls: string }>("SELECT tool_calls FROM messages WHERE conversation_id = ? AND seq > ? AND tool_calls IS NOT NULL", conversationId, hers.seq)
     .flatMap((r) => parseJson<{ name: string; arguments: string }[]>(r.tool_calls, []))
-  if (calls.some((t) => !READS.test(t.name))) return
+  const reading = new Set((app.mcp?.tools?.() ?? []).filter((t) => t.reads || t.readOnly).map((t) => t.qualified))
+  if (calls.some((t) => !READS.test(t.name) && !reading.has(t.name))) return
   const words = wordsOf(hers.content)
   const about = [
     ...app.matters.about(c.agent_id, [hers.content]).filter((m) => !m.category && !m.bank).map((m) => ({ ref: m.id, folder: app.folders.of(m.id) ?? m })),

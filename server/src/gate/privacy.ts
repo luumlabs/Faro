@@ -389,6 +389,7 @@ export const KEPT_SETTINGS: Record<string, string> = {
   'mcp.money.': 'whether a connector operates on money: a gate classification, not bank data; removing its connector deletes it',
   'mcp.bank.': 'whether what a connector answers carries her bank data, so that it marks the chat that reads it (services/mcp-money.ts): a classification, not bank data; removing its connector deletes it',
   'mcp.signins': 'how many times each connector signed in',
+  'mcp.looks': 'her setting: the connectors Faro may look at by itself',
   'memory.dailyBudgetUsd': 'her setting', 'memory.model': 'her setting',
   'memory.localEmbeddings': 'her setting: search by meaning with the model on her Mac (the model, public data, stays in models/ like dictation\'s)',
   'memory.profileDirty': 'a flag for the profile (the profile is erased)',

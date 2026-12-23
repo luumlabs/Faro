@@ -56,7 +56,7 @@ test('each «Borrar esta» is a decision of the card alone, and every button tha
 
 /** asks.ts with its neighbours replaced: the server answers what it is told and keeps what it got, plain or signed. */
 function asksModule(server: { ask: any; answered?: any; posted: { path: string; body: any }[]; signed: { path: string; body: any }[] }) {
-  let state: any = { asks: [], agents: [] }
+  let state: any = { asks: [], agents: [], running: {} }
   const module = { exports: {} as any }
   const code = transformSync(readFileSync(new URL('../src/api/asks.ts', import.meta.url), 'utf8'), { loader: 'ts', format: 'cjs' }).code
   class ApiError extends Error {
@@ -123,6 +123,19 @@ test('what the server sends of a deletion reaches the card whole, and «Borrar e
   await asks.answerAsk('ask_1', { option: 'vault-pick-1' }, rendered.vaultEdit.token)
   assert.deepEqual(plain(server.signed), [{ path: '/api/asks/ask_1/answer', body: { option: 'vault-pick-1', vaultEditToken: TOKEN } }])
   assert.equal(server.posted.length, 0)
+})
+
+test('an answer that lets Faro spend more goes signed too; the other one of that question is plain', async () => {
+  const ask = { ...rawPick(), vaultEdit: undefined, question: '¿Subo a 5 $ al día lo que puedo gastar trabajando por mi cuenta?', why: '', options: [{ id: 'o1', label: 'Sí', then: '', recommended: false, proof: true }, { id: 'o2', label: 'No', then: '', recommended: false }] }
+  const server: Parameters<typeof asksModule>[0] = { ask, posted: [], signed: [] }
+  const { asks } = asksModule(server)
+  assert.deepEqual(plain(asks.readAsk(ask).options.map((o: any) => o.proof ?? false)), [true, false])
+  asks.upsertAsk(asks.readAsk(ask))
+  await asks.answerAsk('ask_1', { option: 'o1' })
+  assert.deepEqual([plain(server.signed), server.posted.length], [[{ path: '/api/asks/ask_1/answer', body: { option: 'o1' } }], 0])
+  asks.upsertAsk(asks.readAsk({ ...ask, updatedAt: new Date().toISOString() }))
+  await asks.answerAsk('ask_1', { option: 'o2' })
+  assert.deepEqual([plain(server.posted), server.signed.length], [[{ path: '/api/asks/ask_1/answer', body: { option: 'o2' } }], 1])
 })
 
 test('the card draws each entry to delete with its own button when she has to pick, and says what Proton Pass keeps', () => {

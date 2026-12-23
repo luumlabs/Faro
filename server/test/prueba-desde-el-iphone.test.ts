@@ -35,6 +35,8 @@ const { MCP_CATALOG } = await import('../src/services/mcp-catalog.ts')
 const { eraseMessage, erasePhrase } = await import('../src/gate/privacy.ts')
 const proof = await import('../../shared/proof.ts')
 const widening = await import('../../shared/widening.ts')
+const { askSetting } = await import('../src/services/setting-asks.ts')
+const { connectTo } = await import('./support/connector.ts')
 
 const ADMIN = 'a'.repeat(32)
 const STRONG = 's'.repeat(32)
@@ -596,6 +598,46 @@ test('9b · what Faro spends by itself (aloneDailyUsd): lowering is free, raisin
   assert.equal(cap(), 0)
   ok(await p.as('PATCH', '/api/settings', { aloneDailyUsd: 2 }), 'a cap where there was none is lower')
   ok(await mac('PATCH', '/api/settings', { aloneDailyUsd: 0 }))
+  cleanup()
+})
+
+test('9c · her yes to a question that lets it spend more is proven as the change itself is; her no is a plain request', async () => {
+  const { app, main, mac, phone, cleanup } = await setup()
+  app.runtime.resume = () => null as any
+  const p = await phone()
+  const chat = app.conversations.create(main.id).id
+  const put = (value: number) => askSetting(app, { name: 'aloneDailyUsd', value }, { agentId: main.id, conversationId: chat, originConversationId: chat, origin: 'chat', hers: true, foreground: true, from: 'device' })!.ask
+  const cap = () => app.db.setting('proactivity.dailyUsd', 2)
+  const [first, path] = [put(5), (id: string) => `/api/asks/${id}/answer`]
+  assert.deepEqual((await p.as('GET', '/api/asks?status=open')).json[0].options.map((o: any) => o.proof ?? false), [true, false])
+  needsProof(await p.as('POST', path(first.id), { option: 'o1' }))
+  needsProof(await p.as('POST', path(first.id), { text: 'sí', plain: true }))
+  assert.equal(cap(), 2)
+  ok(await p.as('POST', path(first.id), { option: 'o2' }), 'her no')
+  assert.equal(cap(), 2)
+  const second = put(5)
+  ok(await p.proved('POST', path(second.id), { option: 'o1' }))
+  assert.equal(cap(), 5)
+  // The Mac app asks for nothing more, as for the change itself.
+  ok(await mac('POST', path(put(9).id), { option: 'o1' }))
+  assert.equal(cap(), 9)
+  cleanup()
+})
+
+test('9d · where Faro may look by itself is hers from any of her devices; it does not touch the connection', async () => {
+  const { app, mac, phone, cleanup } = await setup()
+  const p = await phone()
+  await connectTo(app, { id: 'mcp_notion', name: 'Notion', url: 'https://mcp.notion.example/mcp' }, [{ name: 'search', annotations: { readOnlyHint: true } }])
+  await connectTo(app, { id: 'mcp_ynab', name: 'YNAB', url: 'https://mcp.ynab.com/mcp' }, [{ name: 'list_accounts', annotations: { readOnlyHint: true } }])
+  const shown = async () => Object.fromEntries((await p.as('GET', '/api/mcp')).json.map((s: any) => [s.name, s.looks ?? 'never']))
+  assert.deepEqual(await shown(), { Notion: false, YNAB: 'never' })
+  ok(await p.as('PATCH', '/api/mcp/mcp_notion', { looks: true }))
+  assert.deepEqual(await shown(), { Notion: true, YNAB: 'never' })
+  assert.equal(app.mcp.servers().find((s: any) => s.id === 'mcp_notion')!.enabled, true, 'it goes on connected')
+  ok(await mac('PATCH', '/api/mcp/mcp_notion', { looks: false }))
+  assert.deepEqual(await shown(), { Notion: false, YNAB: 'never' })
+  assert.equal((await mac('PATCH', '/api/mcp/mcp_ynab', { looks: true })).status, 404)
+  assert.deepEqual(app.db.setting('mcp.looks', {}), { mcp_notion: false })
   cleanup()
 })
 

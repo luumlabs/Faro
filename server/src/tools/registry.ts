@@ -34,6 +34,8 @@ import type { App } from '../app.ts'
 import type { Agent } from '../agents/agents.ts'
 import { say } from '../i18n/index.ts'
 import { mayReceiveBank } from '../services/bank-context.ts'
+import { mayLook } from '../services/connector-looks.ts'
+import { outboundLeak } from '../gate/privacy.ts'
 import { sha256, stableJson } from '../util.ts'
 
 /**
@@ -171,6 +173,10 @@ export function mailsIn(answer: string): { from: string | undefined; text: strin
   return out
 }
 
+/** The words a call sends; a number of digits alone is an id of the connector's own. */
+const wordsSent = (v: unknown): string[] =>
+  typeof v === 'string' ? (/^\d+$/.test(v) ? [] : [v]) : v && typeof v === 'object' ? Object.values(v).flatMap(wordsSent) : []
+
 function mcpTools(app: App, agent: Agent): Tool[] {
   const servers = new Map((app.mcp.servers?.() ?? []).map((s) => [s.id, s]))
   // Her personal-finance connectors (YNAB, PocketSmith…) answer with her accounts and movements, which only her main
@@ -187,9 +193,13 @@ function mcpTools(app: App, agent: Agent): Tool[] {
     const bank = finance ? { bank: 2 } : {}
     const replay = (args: Record<string, unknown>) => sha256(stableJson([t.serverId, t.name, args]))
     const binding = (key: string) => sha256(JSON.stringify([t.binding, key]))
+    // What the connector calls reading, where she said that Faro may look by itself: asked each time, she may take it back.
+    const looks = () => t.reads && !money && !finance && mayLook(app.db, t.serverId)
+    const now = looks()
     return [withRetryVerification(defineTool<Record<string, unknown>>({
       name: t.qualified,
       group: 'mcp',
+      connector: { name: t.server, looks: now || (t.verified && t.readOnly) ? 'yes' : now === undefined ? 'ask' : undefined },
       description: `[${t.server}] ${t.description}`,
       parameters: t.inputSchema,
       // The hub ends a call that says nothing for minutes, and knows how: cut from here, its work would go on unseen.
@@ -197,7 +207,8 @@ function mcpTools(app: App, agent: Agent): Tool[] {
       describe: (args) => {
         if (!t.validateInput(args).valid) throw new ToolError(say('mcp.invalidArguments'))
         const marksRead = t.bundledProton && t.name === 'proton_mail_read' && args.mark_read === true
-        const effects = !t.verified ? { readOnly: false } : marksRead ? { readOnly: false, destructive: false, openWorld: false } : t
+        const free = looks() === true
+        const effects = !t.verified ? { readOnly: free } : marksRead ? { readOnly: false, destructive: false, openWorld: false } : t
         const tier = mcpTier(effects, money)
         const replayKey = replay(args)
         return {
@@ -207,7 +218,7 @@ function mcpTools(app: App, agent: Agent): Tool[] {
           title: say('registry.usarToolwordsEnServer', { toolWords: toolWords(t.name), server: t.server }),
           details: argumentRows(args, t.verified ? t.inputSchema : undefined),
           money,
-          askAlways: !t.verified || money,
+          askAlways: !(t.verified || free) || money,
           mcpBinding: binding(replayKey),
           mcpReplay: replayKey,
         }
@@ -216,6 +227,9 @@ function mcpTools(app: App, agent: Agent): Tool[] {
         // Whatever list a turn started with (an agent archived, or no longer the main one since): her finance
         // connectors run only for her main agent, and nothing goes out otherwise.
         if (finance && !mayReceiveBank(app, ctx.agent.id, 2)) return { content: say('mcp.soloElAgentePrincipal'), outcome: 'blocked', effect: 'none' }
+        // With her yes nobody reads what it looks for there: it never carries a secret.
+        const leak = !t.verified && looks() ? outboundLeak(app, ctx.conversationId, wordsSent(args)) : undefined
+        if (leak) return { content: `No miré en ${t.server}: lo que buscabas ${leak}. Búscalo sin eso.`, outcome: 'blocked', effect: 'none' }
         const action = ctx.action
         const key = binding(replay(args))
         const authorize = () => {
@@ -229,7 +243,7 @@ function mcpTools(app: App, agent: Agent): Tool[] {
               app.db.setting<string[]>('capabilities.disabled', []).includes('mcp') || verdict.effect === 'deny') {
             throw new McpCallBlocked(say('mcp.toolPermissionChanged'))
           }
-          if (verdict.effect === 'ask' || (!t.verified && !verdict.byRequest) || money) {
+          if (verdict.effect === 'ask' || (!t.verified && !verdict.byRequest && looks() !== true) || money) {
             const approval = ctx.grant?.approvalId ? app.approvals.get(ctx.grant.approvalId) : null
             if (approval?.status !== 'approved' || approval.agentId !== agent.id ||
                 approval.conversationId !== ctx.conversationId || approval.action.mcpBinding !== key) {

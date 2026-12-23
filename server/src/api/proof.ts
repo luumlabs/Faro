@@ -42,10 +42,12 @@ export function requireProof(db: Db, who: Principal, request: ProofRequest, host
   // One use, whatever comes next: a nonce that was presented is gone.
   if (nonce) db.run('DELETE FROM nonces WHERE nonce = ?', nonce)
   if (!fresh || !signature || !who.publicKey || !verifyDeviceSignature(who.publicKey, proofMessage(request.method, request.path, nonce, request.body, sha256), signature)) {
-    // A Faro Server base has no Mac app to do it from instead.
-    throw new UserError(say(host === 'server' ? 'http.confirmaloEnUnMovilVinculado' : 'http.pruebaDeFaceId'), 403)
+    throw new UserError(notProven(host), 403)
   }
 }
+
+/** What a paired phone hears when a change is hers to prove and it was not. A Faro Server base has no Mac app to do it from instead. */
+export const notProven = (host: App['host']) => say(host === 'server' ? 'http.confirmaloEnUnMovilVinculado' : 'http.pruebaDeFaceId')
 
 /** The one-use number a request carries, if any, is used up by having been sent (api/http.ts, after every handler). */
 export function spendProof(db: Db, body: unknown, headers: Record<string, unknown> = {}): void {

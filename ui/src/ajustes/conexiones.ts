@@ -42,6 +42,8 @@ export interface Service {
   catalogId?: string | null
   /** `ready | connecting | needs_sign_in | connected_without_tools | error | disabled` (server/src/services/mcp.ts). */
   state?: string
+  /** Whether Faro looks there when it works by itself; absent where it never could. */
+  looks?: boolean
 }
 
 export type ServiceState = 'ready' | 'paused' | 'signin' | 'connecting' | 'empty' | 'down'

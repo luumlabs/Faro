@@ -23,7 +23,7 @@ const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { coreTools } = await import('../src/tools/core.ts')
 const { preferenceTools } = await import('../src/tools/preferences.ts')
-const { saysYes } = await import('../src/tools/self.ts')
+const { saysYes } = await import('../src/services/her-yes.ts')
 const { systemPrompt } = await import('../src/agents/prompt.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 
