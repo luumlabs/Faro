@@ -73,9 +73,6 @@ export class CompanionEyes {
 
   constructor(host: Host) { this.host = host }
 
-  /** It asks whether her screen may be seen, and nothing has been answered. */
-  get asking(): boolean { return !!this.asked }
-
   /** The panel opened. Closed eyes stay closed until she opens them. */
   open() {
     if (this.host.sight.get().on) void this.begin()

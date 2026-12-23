@@ -238,6 +238,8 @@ export async function panelFixture(t: Pick<TestContext, 'after'>, opts: { vision
     },
     listen: (on: boolean) => http('companion/listen', { n: ++n, on }),
     say: (text: string, requestId: string = crypto.randomUUID(), status = 200) => http('companion/say', { n: ++n, text, requestId }, { status }),
+    /** Her yes or no to a request the panel shows her. */
+    answer: (text: string, approval: string, yes: boolean, requestId: string = crypto.randomUUID()) => http('companion/say', { n: ++n, text, requestId, answers: { approval, yes } }),
     stop: () => http('companion/stop', {}),
     leave: () => http('companion/leave', {}),
     done: () => until(() => !app.runtime.isRunning(panel.id)),

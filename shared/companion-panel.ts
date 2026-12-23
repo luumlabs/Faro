@@ -33,6 +33,9 @@ export type PanelEvent = TalkEvent
   /** The shortcut she chose belongs to another app. */
   | { occupied: true }
 
+/** `yes`: what the button for it says, which is also what she may say. */
+export type Asked = 'eyes' | { approval: string; yes: string }
+
 /** What the page asks for: what it sends, and what comes back. */
 export interface PanelCommands {
   /** It has just been drawn, for the first time or again. */
@@ -45,6 +48,8 @@ export interface PanelCommands {
   typing: [boolean, void]
   /** Faro is saying something out loud that asks her nothing: an «ajá» is no answer to it. */
   telling: [boolean, void]
+  /** What the glass asks her, and a yes or a no out loud answers: whether it may see her screen, or leave for a step. */
+  asks: [Asked | undefined, void]
   say: [string, void]
   /** The keyboard, for her to write; and back to her app. */
   write: [undefined, void]

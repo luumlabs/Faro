@@ -242,8 +242,24 @@ test('words say whether a sentence is finished, whether anything was said, and w
   for (const text of ['Mm.', 'eeeh', 'Uh…', '…', '']) assert.ok(nothingSaid(text), text)
   for (const text of ['Ajá.', 'Vale, Faro.', 'Sí, sí', 'uh-huh', 'Perfecto.', 'sigue']) assert.ok(onlyNod(text), text)
   for (const text of ['Para.', '¡Para, para!', 'Faro, para.', 'stop it', 'Déjalo.']) assert.ok(asksToStop(text), text)
-  for (const [text, answer] of [['Sí.', true], ['Claro que sí', true], ['Yes, please.', true], ['No, gracias.', false], ['Not now', false], ['Gracias', undefined], ['Sí, y abre el correo', undefined]] as const) assert.equal(yesOrNo(text), answer, text)
   for (const text of ['No, la otra', 'Para abrir el correo', 'stop the music in the other window', 'Sí, pero la otra']) {
     assert.ok(!onlyNod(text) && !asksToStop(text) && !nothingSaid(text), text)
   }
+})
+
+test('a yes or a no is all of what she says, in her words or in those of the button', () => {
+  const yes = (button: string, ...said: string[]) => { for (const text of said) assert.equal(yesOrNo(text, button), true, text) }
+  const no = (button: string, ...said: string[]) => { for (const text of said) assert.equal(yesOrNo(text, button), false, text) }
+  const neither = (button: string, ...said: string[]) => { for (const text of said) assert.equal(yesOrNo(text, button), undefined, text) }
+  yes('', 'Sí.', 'Claro que sí', 'Vale, sí, adelante', 'Venga, dale', 'Sí, por favor', 'Hazlo ya', 'Oye, Faro, sí', 'Yes, please.', 'Sure, go ahead')
+  no('', 'No, gracias.', 'Ahora no', 'Mejor no', 'Claro que no', 'No lo hagas', 'Not now', 'Don’t', 'No, don\'t do it')
+  neither('', 'Gracias', '¿Sí?', 'Vale, no', 'Envíalo', 'Sí, y abre el correo', 'No lo entiendo', 'Por favor', '')
+  yes('Sí, envíalo', 'Sí, envíalo.', 'Envíalo', 'Vale, mándaselo ya', 'Sí, sí, mándalo')
+  no('Sí, envíalo', 'No lo envíes', 'No, no se lo mandes')
+  neither('Sí, envíalo', 'Sí, mándalo a Luis', 'Sí, pero cambia el saludo', 'Guárdalo', '¿Envíalo?')
+  yes('Sí, páralo', 'Páralo')
+  neither('Sí, páralo', 'Para')
+  yes('Sí, entra', 'Sí, entra')
+  yes('Yes, send it', 'Send it, please')
+  no('Yes, send it', 'No, don’t send it')
 })

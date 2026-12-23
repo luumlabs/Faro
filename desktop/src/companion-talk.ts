@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { TalkEvent } from '../../shared/companion-panel.ts'
+import type { Asked, TalkEvent } from '../../shared/companion-panel.ts'
 import { onlyNod, yesOrNo } from '../../shared/companion-words.ts'
 import { spoken } from '../../shared/dictation.ts'
 import { CompanionEyes, type Sight } from './companion-eyes.ts'
@@ -47,6 +47,8 @@ export class CompanionTalk {
   chat?: string
   /** Faro is telling her something out loud, and it is no question. */
   telling = false
+  /** What the glass asks her. A yes or a no is only ever to what she has in front of her. */
+  asks?: Asked
   private readonly host: Host
   private tail: Promise<unknown> = Promise.resolve()
   /** The base has this panel open. One that started again knows nothing of it. */
@@ -138,11 +140,8 @@ export class CompanionTalk {
       return partial ? emit({ partial }) : undefined
     }
     const text = 'final' in event ? spoken(event.final).replace(/\s+/g, ' ') : ''
-    // Faro asked whether it may see her screen. A yes or a no by itself is the answer to that.
-    const answer = this.eyes.asking ? yesOrNo(text) : undefined
-    if (text && answer === undefined && !(this.telling && onlyNod(text))) return void this.say(text, true)
+    if (text && !(this.telling && onlyNod(text))) return void this.say(text, true)
     this.quiet()
-    if (answer !== undefined) this.eyes.look(answer)
     if ('voice' in event) emit({ deaf: event.voice, ...('why' in event && event.why && { why: event.why }) })
     else emit('lost' in event ? event : { hearing: false })
   }
@@ -161,14 +160,23 @@ export class CompanionTalk {
     this.busy(false)
   }
 
-  /** Her words, whole. They reach a Faro at work as a correction. */
+  /** Her words, whole. They reach a Faro at work as a correction, or answer what it asks her. */
   say(text: string, bySpeaking = false): Promise<unknown> {
+    const { asks } = this, yes = asks && yesOrNo(text, asks === 'eyes' ? '' : asks.yes)
+    this.asks = undefined
+    if (asks === 'eyes' && yes !== undefined) {
+      this.quiet()
+      this.eyes.look(yes)
+      this.host.emit({ hearing: false })
+      return this.tail
+    }
+    const answers = asks !== 'eyes' && yes !== undefined ? { approval: asks!.approval, yes } : undefined
     const id = randomUUID(), n = next(), stops = this.stops
     clearInterval(this.speaking)
     this.told = -Infinity
     this.host.emit({ said: text, id, spoken: bySpeaking })
     return this.tail = this.tail.then(async () => {
-      const r = await this.insist(() => stops !== this.stops, () => this.host.call('POST', PANEL + 'say', { n, text, requestId: id }), text)
+      const r = await this.insist(() => stops !== this.stops, () => this.host.call('POST', PANEL + 'say', { n, text, requestId: id, answers }), text)
       if (!r) return
       this.state(r)
       if (typeof r.review === 'string') this.host.review(r.review)

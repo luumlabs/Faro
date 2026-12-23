@@ -14,7 +14,7 @@ import { toolsFor } from '../tools/registry.ts'
 import { defineTool, obj, specs, ToolError, type Tool, type ToolContext, type ToolResult } from '../tools/types.ts'
 import { id, log, sleep, UserError } from '../util.ts'
 import { looksLikeCard, privateAsWritten } from '../../../shared/as-written.ts'
-import { asksToStop, onlyNod, yesOrNo } from '../../../shared/companion-words.ts'
+import { asksToStop, onlyNod } from '../../../shared/companion-words.ts'
 import { supportedEfforts } from '../../../shared/model-policy.ts'
 import { isVaultSecretText } from '../../../shared/vault-chat.ts'
 import { chatCode, herCode } from './codes.ts'
@@ -176,8 +176,8 @@ export function sayPanel(app: App, body: Record<string, unknown>) {
   panel.speaking = 0
   panel.her = performance.now()
   wake(panel)
-  const answered = answersAsk(app, panel, text, requestId)
-  if (answered) return answered
+  const decided = decideAsked(app, panel, body.answers, text, requestId)
+  if (decided) return decided
   const running = app.runtime.isRunning(panel.chat)
   if (!text || (running && onlyNod(text))) return { ...state(app, panel), sent: false }
   if (asksToStop(text)) return { ...stopPanel(app, body), sent: false }
@@ -202,17 +202,15 @@ export function sayPanel(app: App, body: Record<string, unknown>) {
 }
 
 /**
- * A yes or a no by itself, right after the one thing Faro asks leave for in this chat, is the answer to it. Money and
- * what needs her finger are not a word: the panel takes her to where that is given.
+ * Her yes or her no to what the panel shows her that Faro asks leave for. Money and what needs her finger are not a
+ * word: the panel takes her to where that is given.
  */
-function answersAsk(app: App, panel: Panel, text: string, requestId?: string) {
-  const yes = yesOrNo(text)
-  if (yes === undefined || !panel.born) return undefined
-  const [asked, another] = app.db.all<{ id: string }>("SELECT id FROM approvals WHERE conversation_id = ? AND status = 'pending'", panel.chat)
-  if (!asked || another) return undefined
-  const approval = app.approvals.get(asked.id)
-  const last = app.db.get<{ created_at: string }>("SELECT created_at FROM messages WHERE conversation_id = ? AND role = 'user' AND hidden = 0 AND source IN ('mac', 'iphone') ORDER BY seq DESC LIMIT 1", panel.chat)
-  if (last && last.created_at > approval.createdAt) return undefined
+function decideAsked(app: App, panel: Panel, answers: unknown, text: string, requestId?: string) {
+  const { approval: asked, yes } = (answers ?? {}) as { approval?: unknown; yes?: unknown }
+  if (typeof asked !== 'string' || typeof yes !== 'boolean') return undefined
+  // Decided meanwhile from another of her screens: these are words like any other.
+  if (!app.db.get("SELECT 1 FROM approvals WHERE id = ? AND conversation_id = ? AND status = 'pending'", asked, panel.chat)) return undefined
+  const approval = app.approvals.get(asked)
   if (yes && (approval.tier >= 3 || isMoney(approval.action))) return { ...state(app, panel), sent: false, review: approval.id }
   app.approvals.decide(approval.id, yes ? 'approve' : 'deny', { by: 'desktop', strong: false })
   const message = app.conversations.add(panel.chat, { role: 'user', source: 'mac', content: text, meta: { verificationReply: approval.id, ...(requestId ? { requestId } : {}) } })

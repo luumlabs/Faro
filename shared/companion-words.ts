@@ -13,8 +13,6 @@ const GOES_ON = /(?:^|\s)(?:y|e|pero|and|but)\s+(?:luego|después|entonces|tambi
 const FILLER = /^(?:e+h*m*|m+|h+m+|[aou]+h+m*|u+m+|e+r+)$/
 
 const NODS = set('aja|mhm|mm hm|uh huh|si|si si|vale|ok|okay|okey|bien|muy bien|perfecto|genial|claro|claro que si|eso|eso es|venga|dale|sigue|continua|gracias|de acuerdo|entiendo|yes|yeah|yep|right|sure|go on|go ahead|keep going|good|great|nice|thanks|thank you|i see|got it|all right|alright'.replaceAll(' ', '_').replaceAll('|', ' '))
-const YES = set('si|si claro|claro|claro que si|vale|ok|okay|okey|de acuerdo|dale|venga|adelante|yes|yes please|yeah|yep|sure|go ahead|all right|alright'.replaceAll(' ', '_').replaceAll('|', ' '))
-const NO = set('no|no no|no gracias|ahora no|mejor no|que no|nope|no thanks|no thank you|not now'.replaceAll(' ', '_').replaceAll('|', ' '))
 const HALTS = set('para|para ya|para para|para todo|detente|quieto|alto|basta|basta ya|cancela|cancelalo|dejalo|dejalo ya|dejalo estar|olvidalo|no sigas|stop|stop it|stop stop|stop now|stop that|stop everything|cancel|cancel that|cancel it|never mind|forget it'.replaceAll(' ', '_').replaceAll('|', ' '))
 
 const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []
@@ -45,8 +43,30 @@ export const nothingSaid = (text: string) => words(text).every(word => FILLER.te
 /** An «ajá» while Faro works: she is with it, not correcting it. */
 export const onlyNod = (text: string) => NODS.has(phrase(text))
 
-/** Her answer to something Faro asked her to choose, when that is all she said. */
-export const yesOrNo = (text: string): boolean | undefined => YES.has(phrase(text)) ? true : NO.has(phrase(text)) ? false : undefined
+const GO = 'si|claro(?:_que_si)?|por_supuesto|vale|ok|okay|okey|de_acuerdo|dale|venga|adelante|hazlo(?:_ya)?|yes|yeah|yep|sure|of_course|go_ahead|go_for_it|all_right|alright|do_it'
+const STAY = "no|nope|(?:claro_)?que_no|(?:todavia|aun)_no|no_lo_hagas|not_(?:now|yet)|don['_]?t(?:_do_it)?|do_not_do_it"
+const POLITE = 'por_favor|gracias|pues|mejor|ahora|please|thanks|thank_you|now'
+/** Nothing but these, as often as she likes. */
+const only = (words: string[]) => new RegExp(`^(?:(?:${POLITE})_)*(?:${words.join('|')})(?:_(?:${words.join('|')}|${POLITE}))*$`)
+
+/**
+ * Her yes or her no to what the glass asks, when that is all she says. She may say back the words of its button: for
+ * «Sí, envíalo» also «mándaselo ya», or «no lo mandes». With any other word in it, it is something to be read.
+ */
+export function yesOrNo(text: string, button = ''): boolean | undefined {
+  if (text.includes('?')) return
+  const said = phrase(text), act = phrase(button).replace(/^(?:si|yes)_/, ''), go = [GO], stay = [STAY]
+  if (act) {
+    go.push(act)
+    stay.push(`don['_]?t_${act}`)
+  }
+  const verb = /^(\w+a)l[oa]$/.exec(act)?.[1]
+  for (const v of verb === 'envia' ? [verb, 'manda'] : verb ? [verb] : []) {
+    go.push(`${v}(?:se)?l[oa]s?(?:_ya)?`)
+    stay.push(`no_(?:se_)?l[oa]s?_${v.slice(0, -1)}es`)
+  }
+  return only(go).test(said) ? true : only(stay).test(said) ? false : undefined
+}
 
 /** «Para»: understood here, so that stopping never waits for a model. */
 export const asksToStop = (text: string) => HALTS.has(phrase(text))

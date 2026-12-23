@@ -331,6 +331,16 @@ export function Companion() {
     since: thought ? THINKS_MS : read ? READ_MS : 0, silent: silent && !p.hearing && !writing,
   })
   const glass: Glass | undefined = p.open ? now : going === 'goodbye' ? { kind: 'say', say: 'goodbye' } : undefined
+  const card = glass?.kind === 'permission' ? approval : undefined
+
+  // A yes or a no is to what the glass asks her, if it was there to be read before she began to say it.
+  const asking = glass?.kind === 'eyes' ? glass.kind : card?.id
+  const [front, setFront] = useState<string>()
+  if (!p.hearing && front !== asking) setFront(asking)
+  const legible = useLater(KEYS_ARM_MS, front)
+  useEffect(() => {
+    if (!p.hearing) void command('asks', !legible ? undefined : card ? { approval: card.id, yes: yesWords(card) } : front === 'eyes' ? front : undefined)
+  }, [p.hearing, legible, front])
 
   // ── Its voice ──
 
@@ -499,7 +509,7 @@ function Shown({ glass, chat, approval, ask, hand, more }: {
   hand?: { mac: boolean; reason: string }; more: boolean
 }) {
   // A click meant for something else does not answer what has just come up under it.
-  const armed = useLater(KEYS_ARM_MS, 'shown')
+  const armed = useLater(KEYS_ARM_MS, glass.kind === 'question' ? ask?.id : approval?.id)
   const [busy, setBusy] = useState(false)
   const agent = useStore(s => s.agents.find(a => a.role === 'main')?.id)
   const messages = useStore(s => s.messages[chat])

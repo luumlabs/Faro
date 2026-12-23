@@ -164,11 +164,11 @@ test('Faro is held while she speaks, for as long as she does, and let go when it
   assert.ok(events.some(e => 'partial' in e))
 })
 
-test('a yes or a no answers whether her screen may be seen, and is not a request', async t => {
+test('a yes or a no answers what she has in front of her, and is a request like any other when nothing there asks', async t => {
   const { f, panel } = base(t)
   const { talk, events, sight } = panel({ on: true })
   await talk.open()
-  await came(() => talk.eyes.asking)
+  await came(() => events.at(-1) && 'eyes' in events.at(-1)!)
   assert.deepEqual(events.at(-1), { eyes: 'ask', to: 'Cloud' })
   talk.listen(KEY)
   await wait(10)
@@ -176,17 +176,35 @@ test('a yes or a no answers whether her screen may be seen, and is not a request
     f.heard = words
     for (let i = 0; i < 24; i++) { talk.hearing.audio(KEY, noise(i < words.split(' ').length * 8 + 1 ? 2400 : 0)); await wait(0) }
   }
+  // Something else is on the glass: whether her screen may be seen waits for its turn, and this yes is not to that.
   await say('Vale.')
-  await came(() => !talk.eyes.asking)
+  await came(() => f.said().length === 1)
+  assert.equal(sight().to, undefined)
+  talk.asks = 'eyes'
+  await say('Vale.')
+  await came(() => sight().to)
   assert.deepEqual(sight(), { on: true, to: 'cloud' })
-  assert.deepEqual(f.said(), [])
+  assert.deepEqual(events.at(-1), { hearing: false })
+  talk.asks = 'eyes'
+  await talk.say('¿Para qué quieres verla?')
+  talk.asks = 'eyes'
+  await talk.say('no')
+  assert.equal(sight().on, false, 'written too')
+  assert.deepEqual(f.said(), ['Vale.', '¿Para qué quieres verla?'])
+
+  talk.asks = { approval: 'apr_1', yes: 'Sí, envíalo' }
+  await talk.say('Sí, mándalo')
+  await talk.say('Pero cambia el saludo')
+  talk.asks = undefined
+  await talk.say('Sí')
+  assert.deepEqual(f.bodies.slice(-3).map(b => b.body.answers), [{ approval: 'apr_1', yes: true }, undefined, undefined])
 
   // While Faro tells her something, an «ajá» lets it go on. With nothing being told, it is her answer.
   talk.telling = true
   await say('Ajá.')
   await came(() => events.at(-1) && 'hearing' in events.at(-1)! && !(events.at(-1) as { hearing: boolean }).hearing)
-  assert.deepEqual(f.said(), [])
+  const before = f.said().length
   talk.telling = false
   await say('Ajá.')
-  await came(() => f.said().length)
+  await came(() => f.said().length === before + 1)
 })

@@ -128,8 +128,8 @@ async function run() {
   const load = async (more = {}) => {
     f.state = { settings: { lang: 'en', locale: 'en-US' }, agents: [{ id: agentId, role: 'main', name: 'Faro' }], running: [], approvals: [], providers: [], asks: [], ...more }
     f.messages = []
-    f.commands = []
     await wc.loadURL('about:blank')
+    f.commands = []
     await pane.loadFile(page, { hash: 'companion' })
     await js(`{
       const tone = new AudioContext(), oscillator = tone.createOscillator(), gain = tone.createGain(), output = tone.createMediaStreamDestination()
@@ -265,13 +265,21 @@ async function run() {
   await says('Send an email to Marta')
   await press('Yes, send it')
   assert.equal(f.answers.length, 0, 'a click meant for something else answers nothing')
+  assert.equal(last('asks'), undefined, 'and neither does a yes she had begun to say')
   await until('its answers can be pressed', () => js('!!document.querySelector(".os-word[data-main]:enabled")'))
+  await until('and said', () => last('asks')?.approval === 'ap1')
+  assert.equal(last('asks').yes, 'Yes, send it')
+  tell({ hearing: true })
+  tell({ hearing: false })
+  await says('Send an email to Marta')
+  assert.equal(last('asks').approval, 'ap1', 'a cough does not take it away')
   await whole()
   await press('Yes, send it')
   await until('her yes gets there', () => f.answers.length === 1)
   assert.equal(f.answers[0][0], '/api/approvals/ap1/decide')
   assert.equal(f.answers[0][1].decision, 'approve')
   emit({ type: 'approval.decided', approval: { ...approval, status: 'approved' } })
+  await until('a yes is to nothing now', () => last('asks') === undefined)
   emit({ type: 'approval.created', approval: { ...approval, id: 'ap2', tool: 'purchase', category: 'purchase', tier: 3, title: 'Buy 2 tickets', action: { amountCents: 4800, currency: 'EUR', merchant: 'Theatre' } } })
   await says('Buy 2 tickets')
   await whole()
