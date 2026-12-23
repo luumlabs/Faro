@@ -332,7 +332,7 @@ export function Quick() {
     wipe()
     setSaid(null)
     const before = turn
-    const back = (say: 'unsent' | 'noResume', why?: Why) => {
+    const back = (say: 'unsent' | 'noResume' | 'locked', why?: Why) => {
       setTurn(before)
       // Vuelven a la línea solo si ella sigue aquí y no ha empezado a escribir otra cosa; si no, no se guardan.
       const here = document.hasFocus() && !el.value
@@ -340,7 +340,7 @@ export function Quick() {
         el.value = words
         setFilled(true)
       }
-      tell(say === 'unsent' && !here ? 'lost' : say, why)
+      tell(here ? say : 'lost', why)
     }
     try {
       // En pausa, ↩ es «Reanudar y enviar» (lo dice la línea de debajo): ella lo pidió.
@@ -355,7 +355,7 @@ export function Quick() {
       // Cargada antes de enviar: lo que responda cae en el almacén según llega.
       if (needsLoad(c.id)) await loadMessages(c.id)
       // Una pregunta de Faro que solo admite sus botones está abierta ahí: nada escrito entra hasta responderla.
-      if (getState().asks.some((a) => protectsConversation(a, c.id))) return tell('locked')
+      if (getState().asks.some((a) => protectsConversation(a, c.id))) return back('locked')
       const list = getState().messages[c.id] ?? []
       quiet.current = Date.now()
       const after = list[list.length - 1]?.seq ?? 0
@@ -368,8 +368,7 @@ export function Quick() {
       if (failed) dropLocal(c.id, failed.id)
       if (!failed?.refused) return back('unsent')
       // La Mac rechazó estas palabras: hay una pregunta que solo admite sus botones, y este panel aún no lo sabía.
-      setTurn(before)
-      tell('locked')
+      back('locked')
       void loadAsks()
     } catch (e) {
       // El porqué sale del código del servidor, nunca de su texto (puede repetir lo que ella escribió).
