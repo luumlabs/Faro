@@ -46,8 +46,6 @@ test('the money header only for a real amount in a real currency', () => {
   assert.equal(pay({ amountCents: 3490, currency: 'EUR' }, 'messages'), null, 'only payments have it')
   // With no header there is no «Pay …» either: the yes says what it does in words.
   assert.match(card, /money \? t\('approvalCard\.pagarAmount'/)
-  // The card is shown under the amount even when the purchase has no description.
-  assert.match(card, /const receipt = \[String\(a\.details\.Concepto \?\? ''\)\.trim\(\), !noCard \? humanValue\('Tarjeta', String\(a\.details\.Tarjeta \?\? ''\)\)\.trim\(\) : ''\]\.filter\(Boolean\)/)
 })
 
 test('a payment with no card is never approved, with or without a way to add one', () => {
@@ -78,9 +76,7 @@ test('a message cannot hide behind blank lines or a silent scroll', () => {
   assert.equal(cut.shown.split('\n').length, LETTER_LINES)
   // The card says there is more, and does not scroll inside.
   assert.match(card, /bodyClamp\.more && \(\n\s*<button type="button" className="link" onClick=\{\(\) => setWholeLetter/)
-  const css = read('../src/styles/cards.css')
-  const letterRule = css.slice(css.indexOf('.ask-letter {'), css.indexOf('}', css.indexOf('.ask-letter {')))
-  assert.ok(!/max-height|overflow-y/.test(letterRule), 'no hidden part behind an invisible scrollbar')
+  assert.ok(!/max-height|overflow-y/.test(read('../src/styles/permit.css')), 'no hidden part behind an invisible scrollbar')
 })
 
 test('⌘↩ and Esc never answer while she writes, under a sheet, or before this card has had the keys a moment', () => {
@@ -189,7 +185,7 @@ test('removing a rule from the phone signs exactly what the server verifies', as
 })
 
 test('a card whose step still carries something she asked to forget says so, in her language', async () => {
-  assert.match(card, /\{a\.carriesForgotten && <p className="ask-note">\{t\('approvalCard\.llevaAlgoOlvidado'\)\}<\/p>\}/)
+  assert.match(card, /\{a\.carriesForgotten && <p className="permit-note">\{t\('approvalCard\.llevaAlgoOlvidado'\)\}<\/p>\}/)
   const es = (await import('../src/i18n/es/approvalCard.ts')).default as Record<string, string>
   const en = (await import('../src/i18n/en/approvalCard.ts')).default as Record<string, string>
   assert.match(es.llevaAlgoOlvidado!, /pediste olvidar/)

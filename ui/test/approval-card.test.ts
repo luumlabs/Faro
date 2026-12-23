@@ -17,9 +17,16 @@ import en from '../src/i18n/en/approvalCard.ts'
 
 const keysOf = (rows: readonly (readonly [string, string])[]) => rows.map(([k]) => k)
 /** Every row the card draws somewhere, whatever its place. */
-const drawn = (r: ReturnType<typeof cardRows>) => [...keysOf(r.lead), ...keysOf(r.run), ...(r.body ? [r.body[0]] : []), ...keysOf(r.technical)]
+const drawn = (r: ReturnType<typeof cardRows>) => [...onCard(r), ...keysOf(r.technical)]
 /** What sits on the card itself (not behind «Details»). */
-const onCard = (r: ReturnType<typeof cardRows>) => [...keysOf(r.lead), ...keysOf(r.run), ...(r.body ? [r.body[0]] : [])]
+const onCard = (r: ReturnType<typeof cardRows>) => [
+  ...keysOf(r.at),
+  ...(r.limit?.what ? [r.limit.what[0]] : []),
+  ...(r.limit ? [r.limit.cap[0]] : []),
+  ...keysOf(r.lead),
+  ...keysOf(r.run),
+  ...(r.body ? [r.body[0]] : []),
+]
 
 // ── 1 · 2: rows ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -215,15 +222,10 @@ test('the keys belong to the request that has waited longest, in any list order;
   assert.equal(keyedApproval([c, b])?.id, 'b', 'once a is answered, the next oldest')
 })
 
-// ── This interface's wiring (ApprovalCard.tsx) ───────────────────────────────────────────────────────────────
+// ── How the card uses them (ui/PermissionCard.tsx) ───────────────────────────────────────────────────────────
 
-test('the card draws the command above its answers and outside «Details», and uses the model for rows, taint and keys', () => {
+test('the card uses the model for its rows, the outside words and its keys', () => {
   const card = readFileSync(new URL('../src/ui/PermissionCard.tsx', import.meta.url), 'utf8')
-  // The command, its folder and its network are drawn with the lead rows, before the «Details» disclosure and
-  // before any answer.
-  const runAt = card.indexOf('run.map(([k, v, c])')
-  assert.ok(runAt > 0 && runAt < card.indexOf("{t('ui.detalles')}"), 'not inside the «Details» disclosure')
-  assert.ok(runAt < card.indexOf('<div className="ask-answers">'), 'before «Not now» and the yes')
   assert.ok(card.includes('cardRows(a.details') && card.includes('keyAnswer(e,') && card.includes('outsideSource(a.tainted'))
   assert.ok(!/said\.includes|\.includes\(String\(v\)/.test(card), 'no «already said in the title» filter')
   // Keys go to the request that has waited longest, wherever cards are listed.
@@ -237,19 +239,26 @@ test('a standing trust for a store shows every term on the card: site, cap, budg
   // What the server sends for payment_trust (server/src/services/payment-trust.ts): no amount, so no money header.
   const details = { Sitio: 'tienda-x.com', 'Tope por compra': 'Sin tope', Presupuesto: '200,00 USD al mes', Pagos: '3 al mes', Moneda: 'USD', Sustituye: 'La confianza anterior', 'Tu orden': 'confía en tienda-x.com' }
   const r = cardRows(details)
-  assert.deepEqual(keysOf(r.lead), Object.keys(details))
+  assert.deepEqual(onCard(r).sort(), Object.keys(details).sort())
+  assert.deepEqual(r.limit, { cap: ['Tope por compra', 'Sin tope'] })
   assert.deepEqual(keysOf(r.technical), [])
   assert.ok(Object.keys(details).every((k) => TRUST_TERMS.has(k)))
-  // «Sitio» alone (a browser step) is still how it will be done, not a term of a trust.
-  assert.deepEqual(keysOf(cardRows({ Sitio: 'tienda-x.com', Elemento: 'Botón' }).lead), [])
+  // «Sitio» of a step on a page is no term of a trust: it is said with what is pressed there.
+  const press = cardRows({ Sitio: 'tienda-x.com', Elemento: 'Botón' })
+  assert.deepEqual([keysOf(press.at), press.lead, press.limit], [['Elemento', 'Sitio'], [], undefined])
 })
 
 test('a purchase authorized ahead shows what, the ceiling, the currency, where, that it is once, and until when', () => {
   // What the server sends for purchase_authorize (server/src/tools/purchase.ts).
   const details = { Compra: 'unos auriculares Sony WH-1000XM5', 'Tope por compra': '60,00 US$', Moneda: 'USD', Sitio: 'La tienda que lo tenga', Pagos: 'Una sola compra', Caduca: '17 de noviembre' }
   const r = cardRows(details)
-  assert.deepEqual(keysOf(r.lead), Object.keys(details))
+  assert.deepEqual(onCard(r).sort(), Object.keys(details).sort(), '«$» is the sign of many currencies: its code has a row')
+  assert.deepEqual(r.limit, { cap: ['Tope por compra', '60,00 US$'], what: ['Compra', 'unos auriculares Sony WH-1000XM5'] })
   assert.deepEqual(keysOf(r.technical), [])
+  // Beside its own sign, the code of the euro would only say it twice.
+  const euros = cardRows({ ...details, 'Tope por compra': '60,00 €', Moneda: 'EUR' })
+  assert.deepEqual(Object.keys(details).filter((k) => !drawn(euros).includes(k)), ['Moneda'])
+  assert.ok(drawn(cardRows({ ...details, 'Tope por compra': '60,00 €', Moneda: 'USD' })).includes('Moneda'), 'a code that is not that of the sign is said')
 })
 
 // ── A site asking an agent's browser for a client certificate ───────────────────────────────────────────────

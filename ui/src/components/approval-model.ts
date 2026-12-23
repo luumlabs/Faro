@@ -1,7 +1,6 @@
 /*
- * What a permission card must show and when its keys answer, decided without React or the catalog so the rules can
- * be tested as they are (ui/test/approval-card.test.ts) and carried to another interface. ApprovalCard.tsx only
- * draws what this file returns.
+ * What a permission must show and when its keys answer, decided without React or the catalog so the rules can be tested
+ * as they are (ui/test/approval-card.test.ts). ui/PermissionCard.tsx only draws what this file returns.
  *
  * The rules:
  *  - No row is ever dropped because its words also appear in the title: a model writes the title's subject, so «CC»
@@ -64,6 +63,11 @@ export const RUN = new Set(['Comando', 'Carpeta', 'Red', 'Internet', 'Proceso', 
  */
 export const TRUST_TERMS = new Set(['Compra', 'Sitio', 'Tope por compra', 'Presupuesto', 'Pagos', 'Moneda', 'Caduca', 'Sustituye', 'Tu orden'])
 const TRUST_MARK = 'Tope por compra'
+/** The signs that are one currency's alone: beside them its code says nothing more («$» is many countries'). */
+const SIGN: Record<string, string> = { EUR: '€', GBP: '£' }
+
+/** On a page: the element it presses, as the page names it, and the site it is on. */
+const PLACE = new Set(['Elemento', 'Sitio'])
 
 /**
  * What the request is about, in her words, stays on the card: when and where an event is, what a note will say…
@@ -73,6 +77,13 @@ const TRUST_MARK = 'Tope por compra'
 export const LEAD = new Set(['En respuesta a', 'Cuándo', 'Lugar', 'Título', 'Queda así', 'Recuerdo', 'Atajo', 'Cuenta'])
 
 export interface CardRows {
+  /** What is really pressed and where, for a step on a page: said under the question, whatever its words are. */
+  at: Row[]
+  /**
+   * The most a purchase authorized ahead, or each one at a trusted shop, may cost, and what is bought: said as an amount
+   * and not as rows. The currency has its own row unless the amount already says which it is.
+   */
+  limit?: { cap: Row; what?: Row }
   /** Envelope first (never trimmed), then what it is about. */
   lead: Row[]
   /** The command, its folder, its network. */
@@ -107,9 +118,14 @@ export function cardRows(details: Record<string, unknown>, o: { money?: boolean;
   // A row that is already among the terms of a trust («Sustituye») is drawn there, not a second time here.
   const run = rest.filter((r) => RUN.has(r[0]) && !envelope.includes(r))
   const about = rest.filter(([k]) => LEAD.has(k)).slice(0, Math.max(0, 3 - envelope.length))
-  const lead = [...envelope, ...about]
-  const technical = rest.filter((r) => !lead.includes(r) && !run.includes(r))
-  return { lead, run, body, why, technical }
+  const cap = trust ? envelope.find(([k]) => k === TRUST_MARK) : undefined
+  const what = cap && envelope.find(([k]) => k === 'Compra')
+  const told = (r: Row) => !!cap && (r === cap || r === what || (r[0] === 'Moneda' && SIGN[r[1].trim().toUpperCase()] !== undefined && cap[1].includes(SIGN[r[1].trim().toUpperCase()]!)))
+  const lead = [...envelope, ...about].filter((r) => !told(r))
+  // The page's own word for what is pressed, and its site: the question over them is the agent's sentence.
+  const at = o.money || trust ? [] : [...PLACE].flatMap((k) => rest.filter((r) => r[0] === k))
+  const technical = rest.filter((r) => !lead.includes(r) && !run.includes(r) && !at.includes(r) && !told(r))
+  return { ...(cap ? { limit: what ? { cap, what } : { cap } } : {}), at, lead, run, body, why, technical }
 }
 
 export const CLAMP_LINES = 6

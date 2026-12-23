@@ -1,4 +1,11 @@
 export default {
+  puedo: '¿Puedo {hazlo}?',
+  puedoCorreo: '¿Puedo enviar este correo?',
+  puedoMensaje: '¿Puedo enviar este mensaje?',
+  puedoComando: '¿Puedo ejecutar este comando?',
+  puedoPagar: '¿Puedo pagarlo?',
+  puedoComprar: '¿Puedo comprarlo sin volver a preguntarte?',
+  verConversacion: 'Ver la conversación',
   pairedApproval: 'Abre esta solicitud en un móvil vinculado para confirmar tu identidad y aprobarla.',
   enUnMovilVinculado: 'En un móvil vinculado',
   hastaHoyALasTime: 'hasta hoy a las {time}',

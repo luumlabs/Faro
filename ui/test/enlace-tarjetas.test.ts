@@ -55,7 +55,7 @@ test('a permission whose card broke keeps its «Ahora no», greyed until the lin
   const c = await chat(t, (method, path) => { if (!there && method === 'POST' && path.endsWith('/decide')) throw new TypeError('Load failed') })
   // A title that is no text: the card cannot be drawn, and only what it says and «Ahora no» are left (ui/Safe.tsx).
   await c.hears({ type: 'approval.created', approval: permission('apr_1', CNV, { title: ['Enviar correo a Inés'] }) })
-  assert.equal(c.$('article.ask.permit').getAttribute('aria-label'), 'Enviar correo a Inés', 'what is left of the card')
+  assert.equal(c.$('article.permit').getAttribute('aria-label'), 'Enviar correo a Inés', 'what is left of the card')
   const no = () => c.button(text('approvalCard.ahoraNo'))
   for (const link of NOT_LIVE) {
     await c.link(link)
@@ -71,6 +71,8 @@ test('a permission whose card broke keeps its «Ahora no», greyed until the lin
   await c.press(no())
   const denied = ['/api/approvals/apr_1/decide', 'deny']
   assert.deepEqual(c.decided(), [denied, denied], 'the one that did not get there, and the one that did')
+  // It folds away (ui/SafePermission.tsx).
+  for (let i = 0; i < 60 && c.$$('.permit').length; i++) await settle(20)
   assert.equal(c.$$('.permit').length, 0)
 })
 

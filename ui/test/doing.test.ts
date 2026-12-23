@@ -1,7 +1,7 @@
 // What a step was for, said as something under way (src/components/chat/doing.ts).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { underWay } from '../src/components/chat/doing.ts'
+import { deed, underWay } from '../src/components/chat/doing.ts'
 
 const all = (pairs: Record<string, string | undefined>) => {
   for (const [said, under] of Object.entries(pairs)) assert.equal(underWay(said), under, said)
@@ -75,4 +75,13 @@ test('in English too', () => {
 test('what is not a verb it knows is left as it is: nothing is made up', () => {
   for (const said of ['Pedido', 'Lugar de recogida', 'Mar en calma', 'Par de zapatos', 'Parte del jueves', 'Charla del viernes', 'Suerte', 'Alquiler del coche', 'Primer viernes', 'Cualquier hora', 'Líder', 'User menu', 'Her profile', 'Calendar view', 'Their page', 'Choisir une date', 'Réserver la table', '', 'x', '…', '確定'])
     assert.equal(underWay(said), undefined, said)
+})
+
+test('a deed to ask for: the sentence without what comes before its verb, and in which language', () => {
+  assert.deepEqual(deed('Crear el evento «Cena»'), { words: 'crear el evento «Cena»', lang: 'es' })
+  assert.deepEqual(deed('Primero: para enviar la reserva.'), { words: 'enviar la reserva', lang: 'es' })
+  assert.deepEqual(deed('Pasarte el control del navegador'), { words: 'pasarte el control del navegador', lang: 'es' })
+  assert.deepEqual(deed('Run the shortcut “Lights”'), { words: 'run the shortcut “Lights”', lang: 'en' })
+  assert.deepEqual(deed('to forget a memory'), { words: 'forget a memory', lang: 'en' })
+  for (const said of ['Tu día está listo', 'Comentario de Reddit', '3 pasos en la tienda', 'Réserver la table', '']) assert.equal(deed(said), undefined, said)
 })

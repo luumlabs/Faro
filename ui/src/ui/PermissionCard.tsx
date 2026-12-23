@@ -1,26 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AnswerArt } from '../art/AnswerArt.tsx'
+import { StepArt } from '../art/StepArt.tsx'
 import { decideApproval, endOfToday, letter, LETTER_CHARS, LETTER_LINES, MODAL_SELECTOR, moneyHeader, needsCard, needsStrong, typingIn, yesWords, type AlwaysRule, type Decision } from '../api/approvals.ts'
 import { fromBrowser, ownWords } from '../api/failed.ts'
 import { approvalProof, haptic, parseMoney } from '../api/platform.ts'
 import { useLink } from '../api/link.ts'
 import { refreshState, toast, useStore, type Approval } from '../api/store.ts'
 import { cardRows, clampText, keyAnswer, outsideSource } from '../components/approval-model.ts'
-import { fieldLabel, humanValue, visible } from '../components/approval-words.ts'
+import { asking, fieldLabel, humanValue, visible } from '../components/approval-words.ts'
+import { words } from '../components/chat/steps.ts'
+import { stepKind } from '../components/chat/step-kind.ts'
 import { currency } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
+import { Icon } from './Icon.tsx'
 
 /*
- * Un permiso. Solo aparece para lo que de verdad lo pide (dinero, sobre todo), así que cuando aparece dice todo lo
- * que hace falta para decidir sin abrir nada: qué se va a hacer, a quién va, cuánto, dónde, y por qué pregunta.
+ * A permission. It comes only for what really needs one (money above all), so it says everything it takes to decide
+ * without opening anything. Faro stops and asks, in its own voice, and under the question lies the thing itself: the
+ * letter as it will leave, the message, the amount and who takes it, the command. What she sees is what she approves.
  *
- * Qué filas van en la tarjeta y cuáles detrás de «Detalles», el aviso de texto de fuera, cuándo responden las
- * teclas y qué se puede aprobar son reglas probadas aparte (components/approval-model.ts, api/approvals.ts): aquí
- * solo se dibujan. Lo que ella ve es lo que aprueba.
+ * Which rows it shows and which stay behind «Detalles», the warning about outside words, when the keys answer and what
+ * can be approved are rules tested apart (components/approval-model.ts, api/approvals.ts): here they are only drawn.
  */
 
-const MONO = new Set(['Comando', 'Carpeta'])
+const MONO = new Set(['Carpeta'])
 
-/** Lo que queda cuando el permiso está a punto de caducar (los dos últimos minutos); null antes. */
+/** What is left when it is about to lapse (its last two minutes); null before. */
 function useLastMinutes(until: string, windowMs = 120_000): number | null {
   const end = Date.parse(until)
   const [now, setNow] = useState(() => Date.now())
@@ -40,7 +45,7 @@ function useLastMinutes(until: string, windowMs = 120_000): number | null {
 /** A row: its name in the language on screen, and its whole value, with what cannot be seen made visible. */
 function Row({ name, value, mono }: { name: string; value: string; mono?: boolean }) {
   return (
-    <div className="ask-row">
+    <div className="permit-row">
       <dt>{fieldLabel(name)}</dt>
       <dd className={mono ? 'mono' : undefined}>
         <bdi>{visible(humanValue(name, value))}</bdi>
@@ -84,7 +89,7 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
   const name = agent?.name ?? 'Faro'
 
   const fail = (message: string) => {
-    // Su tarjeta puede haberse ido mientras decidía (caducó, se decidió en otro sitio): el resultado se dice igual.
+    // Its card may have gone while she decided (it lapsed, it was decided elsewhere): the outcome is told all the same.
     if (alive.current) {
       setError(message)
       setBusy(null)
@@ -100,11 +105,11 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
     try {
       await decideApproval(a, decision, rule)
       void haptic(decision === 'deny' ? 'light' : 'success')
-      // El aviso del servidor quita la tarjeta; si se perdió por el camino, el estado se vuelve a leer.
+      // The server's word takes the card away; if it was lost on the way, the state is read again.
       void refreshState().catch(() => undefined)
     } catch (e) {
       const status = (e as { status?: number } | null)?.status
-      // Ya no está como la muestra la tarjeta, o puede que su respuesta sí llegara y se perdiera la vuelta.
+      // It is no longer as the card shows it, or her answer did arrive and the way back was lost.
       if (status === 404 || status === 409 || fromBrowser(e)) void refreshState().catch(() => undefined)
       fail(ownWords(e, 'chat.noPudeResponder'))
     }
@@ -122,13 +127,13 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
     return today ? { conditions, expiresAt: endOfToday() } : { conditions }
   }
 
-  // Las teclas cuentan desde que esta tarjeta las recibe, no desde que apareció: la pulsación que respondió a la
-  // anterior nunca responde a esta.
+  // The keys count from when this card gets them, not from when it came: the press that answered the last one never
+  // answers this one.
   useEffect(() => {
     if (keys) armedAt.current = Date.now()
   }, [keys, a.id])
-  // ⌘↩ y Esc: solo la tarjeta que más lleva esperando, solo cuando se ha podido leer, nunca mientras escribe en un
-  // campo ni con una hoja abierta encima.
+  // ⌘↩ and Esc: only the card that has waited longest, only once it could be read, never while she writes in a field
+  // nor with a sheet open over it.
   useEffect(() => {
     if (!keys) return
     const onKey = (e: KeyboardEvent) => {
@@ -144,92 +149,141 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
   })
 
   const run = rows.run.map(([k, v]) => [k, v.trim(), clampText(v)] as const)
+  // The command is the thing itself; its folder and its network are said under it.
+  const command = run.find(([k]) => k === 'Comando')
+  const about = run.filter((r) => r !== command)
   const cut = run.some(([, , c]) => c.more)
   const body = rows.body ? letter(rows.body[1]) : ''
   const bodyClamp = clampText(body, LETTER_LINES, LETTER_CHARS)
-  const receipt = [String(a.details.Concepto ?? '').trim(), !noCard ? humanValue('Tarjeta', String(a.details.Tarjeta ?? '')).trim() : ''].filter(Boolean).join(' · ')
+  // What is bought and with which card, whose number is never parted from its name.
+  const receipt = [String(a.details.Concepto ?? '').trim(), noCard ? '' : humanValue('Tarjeta', String(a.details.Tarjeta ?? '')).trim().replace(/ /g, '\u00a0')].filter(Boolean).join(' · ')
   const yes = noCard ? t('ui.anadirTarjeta') : money ? t('approvalCard.pagarAmount', { amount }) : yesWords(a)
+  const { limit } = rows
+  const hidden = rows.technical.length > 0 || !!rows.why
+  const shows = !!money || !!limit || rows.lead.length > 0 || run.length > 0 || !!body
+  const details = hidden && (
+    <button type="button" className="permit-more" onClick={() => setMore(!more)} aria-expanded={more}>
+      {t('ui.detalles')}
+      <Icon name="chevron" size={11} className="chev" />
+    </button>
+  )
+
+  const notes = (
+    <>
+      {noCard && <p className="permit-note">{t('ui.sinTarjeta')}</p>}
+      {a.carriesForgotten && <p className="permit-note">{t('approvalCard.llevaAlgoOlvidado')}</p>}
+      {outside && <p className="permit-note">{t('approvalCard.estaConversacionIncluyeTexto', { outside: t(`approvalCard.${outside}`) })}</p>}
+    </>
+  )
 
   return (
-    <article className={`ask permit${busy ? ' busy' : ''}`} role="group" aria-busy={!!busy} aria-label={`${t('ui.necesitaTuPermiso', { name })}: ${a.title}`}>
-      <p className="ask-who">
-        {t('ui.necesitaTuPermiso', { name })}
-        {/* Solo las palabras: una frase quieta hasta el último medio minuto, y entonces los segundos. Cuándo caduca no cambia. */}
-        {left !== null && <span className="ask-left">{left > 30_000 ? t('approvalCard.caducaEnseguida') : t('approvalCard.quedanCeilS', { ceil: Math.ceil(left / 1000) })}</span>}
-      </p>
-      {money ? (
-        <p className="ask-what selectable">
-          {/* The amount alone on its line; under it, who is paid and where: the name she knows first, then the site. */}
-          <span className="permit-amount">{amount}</span>
-          {store || site ? (
-            <span className="permit-where">
-              {store ? <bdi>{visible(store)}</bdi> : null}
-              {store && site ? ' · ' : null}
-              {site ? (
-                <b className="permit-site">
-                  <bdi>{visible(String(site))}</bdi>
-                </b>
-              ) : null}
-            </span>
-          ) : null}
-        </p>
-      ) : (
-        <p className="ask-what selectable">
-          <bdi>{visible(a.title)}</bdi>
-        </p>
-      )}
-      {money && receipt && (
-        <p className="ask-why selectable">
-          <bdi>{visible(receipt)}</bdi>
-        </p>
-      )}
-      {noCard && <p className="ask-note">{t('ui.sinTarjeta')}</p>}
-      {a.carriesForgotten && <p className="ask-note">{t('approvalCard.llevaAlgoOlvidado')}</p>}
-
-      {(rows.lead.length > 0 || run.length > 0) && (
-        <dl className="ask-rows selectable">
-          {rows.lead.map(([k, v]) => (
-            <Row key={k} name={k} value={v} />
-          ))}
-          {run.map(([k, v, c]) => (
-            <Row key={k} name={k} value={whole || !c.more ? v : `${c.shown}…`} mono={MONO.has(k)} />
-          ))}
-        </dl>
-      )}
-      {cut && (
-        <button type="button" className="link" onClick={() => setWhole(!whole)} aria-expanded={whole}>
-          {whole ? t('approvalCard.verMenos') : t('approvalCard.verEntero')}
-        </button>
-      )}
-      {body && (
-        <>
-          <p className="ask-letter selectable">
-            <bdi>{visible(wholeLetter || !bodyClamp.more ? body : `${bodyClamp.shown}…`)}</bdi>
+    <article className="permit" role="group" aria-busy={!!busy} data-answered={busy ?? undefined} aria-label={`${t('ui.necesitaTuPermiso', { name })}: ${a.title}`}>
+      <header className="permit-asks">
+        <StepArt kind={stepKind({ name: a.tool, icon: words(a.tool)[1].icon })} drawn />
+        <div className="permit-asked selectable">
+          <p className="permit-question">
+            <bdi>{visible(asking(a, rows, !!money))}</bdi>
           </p>
-          {bodyClamp.more && (
-            <button type="button" className="link" onClick={() => setWholeLetter(!wholeLetter)} aria-expanded={wholeLetter}>
-              {wholeLetter ? t('approvalCard.verMenos') : t('approvalCard.verEntero')}
+          {/* What is pressed, as the page itself names it, and where. */}
+          {rows.at.length > 0 && (
+            <p className="permit-of">
+              {rows.at.map(([k, v], i) => (
+                <span key={k}>
+                  {i > 0 && ' · '}
+                  <bdi>{visible(v.trim())}</bdi>
+                </span>
+              ))}
+            </p>
+          )}
+          {/* Words only: one quiet sentence until the last half minute, and then the seconds. When it lapses never changes. */}
+          {left !== null && <p className="permit-of">{left > 30_000 ? t('approvalCard.caducaEnseguida') : t('approvalCard.quedanCeilS', { ceil: Math.ceil(left / 1000) })}</p>}
+        </div>
+      </header>
+
+      {!shows && notes}
+      {(shows || hidden) && (
+        <div className="permit-thing selectable" data-bare={shows ? undefined : ''}>
+          {money && (
+            <p className="permit-sum">
+              {/* The amount alone on its line; under it, who is paid and where: the name she knows first, then the site. */}
+              <span className="permit-amount">{amount}</span>
+              {store || site ? (
+                <span className="permit-where">
+                  {store ? <bdi>{visible(store)}</bdi> : null}
+                  {store && site ? ' · ' : null}
+                  {site ? (
+                    <b className="permit-site">
+                      <bdi>{visible(String(site))}</bdi>
+                    </b>
+                  ) : null}
+                </span>
+              ) : null}
+              {receipt && (
+                <span className="permit-of">
+                  <bdi>{visible(receipt)}</bdi>
+                </span>
+              )}
+            </p>
+          )}
+          {limit && (
+            <p className="permit-sum">
+              <span className="permit-of">{fieldLabel(limit.cap[0])}</span>
+              <span className="permit-amount">
+                <bdi>{visible(limit.cap[1])}</bdi>
+              </span>
+              {limit.what && (
+                <span className="permit-where">
+                  <bdi>{visible(limit.what[1])}</bdi>
+                </span>
+              )}
+            </p>
+          )}
+          {command && (
+            <p className="permit-command">
+              <span className="sr">{fieldLabel(command[0])}: </span>
+              <bdi>{visible(whole || !command[2].more ? command[1] : `${command[2].shown}…`)}</bdi>
+            </p>
+          )}
+          {(rows.lead.length > 0 || about.length > 0) && (
+            <dl className="permit-rows">
+              {rows.lead.map(([k, v]) => (
+                <Row key={k} name={k} value={v} />
+              ))}
+              {about.map(([k, v, c]) => (
+                <Row key={k} name={k} value={whole || !c.more ? v : `${c.shown}…`} mono={MONO.has(k)} />
+              ))}
+            </dl>
+          )}
+          {cut && (
+            <button type="button" className="link" onClick={() => setWhole(!whole)} aria-expanded={whole}>
+              {whole ? t('approvalCard.verMenos') : t('approvalCard.verEntero')}
             </button>
           )}
-        </>
-      )}
-      {outside && <p className="ask-note">{t('approvalCard.estaConversacionIncluyeTexto', { outside: t(`approvalCard.${outside}`) })}</p>}
-
-      {(rows.technical.length > 0 || rows.why) && (
-        <>
-          <button type="button" className="link" onClick={() => setMore(!more)} aria-expanded={more}>
-            {t('ui.detalles')}
-          </button>
+          {body && (
+            <div className="permit-letter">
+              <p>
+                <bdi>{visible(wholeLetter || !bodyClamp.more ? body : `${bodyClamp.shown}…`)}</bdi>
+              </p>
+              {bodyClamp.more && (
+                <button type="button" className="link" onClick={() => setWholeLetter(!wholeLetter)} aria-expanded={wholeLetter}>
+                  {wholeLetter ? t('approvalCard.verMenos') : t('approvalCard.verEntero')}
+                </button>
+              )}
+            </div>
+          )}
+          {details}
           {more && (
-            <dl className="ask-rows selectable rise">
+            <dl className="permit-rows permit-how">
               {rows.technical.map(([k, v]) => (
                 <Row key={k} name={k} value={v} />
               ))}
               {rows.why && <Row name={t('ui.porQue')} value={rows.why} />}
             </dl>
           )}
-        </>
+        </div>
       )}
+
+      {shows && notes}
 
       {always && offered ? (
         <div className="permit-always rise">
@@ -252,7 +306,7 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
               />
             </label>
           )}
-          <div className="ask-answers">
+          <div className="permit-answers">
             <button type="button" className="btn primary" autoFocus disabled={!!busy || !live} aria-label={proof ? `${t('approvalCard.siempre')} · ${proof}` : undefined} onClick={() => { const r = alwaysRule(false); if (r) void decide('always', r) }}>
               {t('approvalCard.siempre')}
             </button>
@@ -265,8 +319,9 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
           </div>
         </div>
       ) : (
-        <div className="ask-answers">
+        <div className="permit-answers">
           <button type="button" className="btn primary" disabled={!!busy || (!noCard && !live)} aria-label={proof && !noCard ? `${yes} · ${proof}` : undefined} onClick={() => void decide('approve')}>
+            {busy === 'approve' && <AnswerArt act="chosen" size={16} />}
             {yes}
           </button>
           <button type="button" className="btn" disabled={!!busy || !live} onClick={() => void decide('deny')}>
@@ -278,7 +333,7 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
             </button>
           )}
           {proof && !noCard && (
-            <span className="ask-proof">{proof}</span>
+            <span className="permit-proof">{proof}</span>
           )}
         </div>
       )}
