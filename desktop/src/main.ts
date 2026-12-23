@@ -25,6 +25,7 @@ import { closeProtectedSetup, protectedSetup } from './protected-setup'
 import { paths } from './paths'
 import { bootstrapPayload, reloadPages } from './bootstrap'
 import { rememberNotNow, shouldAskToMove } from './move-prompt'
+import { once } from './once'
 import { opensOutside } from './external-link'
 import { pageMenu } from './page-menu'
 import { watchPlaceForLaunches } from './place-guard'
@@ -385,9 +386,20 @@ function createWindow() {
       e.preventDefault()
       closed = true
       win?.hide()
-      if (process.platform === 'darwin') app.dock?.hide()
+      if (process.platform === 'darwin') {
+        app.dock?.hide()
+        once(paths.data(), 'still-here', sayStillHere)
+      }
     }
   })
+}
+
+/** The first time its window is closed Faro says that it goes on, and where: it leaves the Dock too. */
+function sayStillHere() {
+  const key = quickPreferred?.replace('Control+', '⌃').replace('Alt+', '⌥ ').replace('Space', tx('main.espacio'))
+  const notice = new Notification({ title: tx('main.sigoAqui'), body: key ? tx('main.sigoAquiConTecla', { key }) : tx('main.sigoAquiDonde') })
+  notice.on('click', () => showWindow())
+  notice.show()
 }
 
 /** Faro's own page. FARO_UI_DEV (a Vite dev server) is for development only: the app never loads another page. */
