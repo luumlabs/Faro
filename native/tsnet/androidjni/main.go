@@ -55,8 +55,8 @@ func dispatch(r request) (any, error) {
 	case "wake":
 		node.Wake()
 		return struct{}{}, nil
-	case "stop", "logout":
-		return struct{}{}, node.Stop(r.Directory, r.Op == "logout", 0)
+	case "logout":
+		return struct{}{}, node.Stop(r.Directory, true, 0)
 	case "destroy":
 		if r.Owner <= 0 {
 			return nil, errors.New("missing Activity owner")

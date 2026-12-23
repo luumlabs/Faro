@@ -11,9 +11,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"faro/tsnet/signin"
+	"faro/tsnet/wake"
 	"tailscale.com/client/local"
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/tsd"
 	"tailscale.com/tsnet"
 )
 
@@ -36,8 +39,10 @@ type Node struct {
 	server    *tsnet.Server
 	local     *local.Client
 	forwards  map[string]*forward
+	base      netip.Addr // what the last forward leads to: whom a wake readies first
+	wakes     *wake.Node // one for each server
+	login     signin.Watch
 	directory string
-	lastLogin time.Time
 
 	// A newer Activity can inherit this pending open if only destroys have queued behind it.
 	openForNextOwner *serverChange
@@ -64,6 +69,9 @@ func (node *Node) Status() (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
+	if node.login.Overdue(info.BackendState, info.AuthURL) {
+		_ = node.local.StartLoginInteractive(ctx)
+	}
 	switch info.BackendState {
 	case ipn.Running.String():
 		s := Status{State: "running", IPs: info.TailscaleIPs}
@@ -80,10 +88,6 @@ func (node *Node) Status() (Status, error) {
 	case ipn.NeedsLogin.String():
 		if info.AuthURL != "" {
 			return Status{State: "needsLogin", AuthURL: info.AuthURL}, nil
-		}
-		if time.Since(node.lastLogin) > 10*time.Second {
-			node.lastLogin = time.Now()
-			_ = node.local.StartLoginInteractive(ctx)
 		}
 	}
 	return Status{State: "starting"}, nil
@@ -179,7 +183,10 @@ func (node *Node) Connect(opts ConnectOptions) (map[string]any, error) {
 		}
 	} else if opts.Reset {
 		f.reset()
-		node.rebind(ctx)
+		// Binding again right behind a wake that left the base answering would throw away the path it found.
+		if !node.wakes.WarmedLately() {
+			node.ready(ctx)
+		}
 	}
 	endpoint, err := f.endpoint(opts.ReplacePort)
 	if err == nil && opts.LongWake && !opts.CheckTunnel && opts.ReplacePort == 0 && node.early == nil {
@@ -222,7 +229,7 @@ func (node *Node) forwardFor(parent context.Context, host string, port int, chec
 	if err != nil {
 		return nil, err
 	}
-	node.forwards[key] = f
+	node.forwards[key], node.base = f, addr
 	return f, nil
 }
 
@@ -240,7 +247,7 @@ func (node *Node) refreshControl(parent context.Context) {
 	defer cancel()
 	status, err := node.local.StatusWithoutPeers(ctx)
 	if err == nil && status.BackendState == ipn.Running.String() && node.local.Start(ctx, ipn.Options{}) == nil {
-		node.rebind(parent)
+		node.ready(parent)
 	}
 }
 
@@ -292,16 +299,17 @@ func (node *Node) Wake() {
 		}
 		f.reset()
 	}
-	node.rebind(context.Background())
+	node.ready(context.Background())
 }
 
-func (node *Node) rebind(parent context.Context) {
+// ready has the node find its way to the base anew (package wake).
+func (node *Node) ready(ctx context.Context) {
 	if node.local == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
-	defer cancel()
-	for _, action := range []string{"rebind", "restun"} {
-		_ = node.local.DebugAction(ctx, action)
+	var sys *tsd.System
+	if node.server != nil {
+		sys = node.server.Sys()
 	}
+	_ = node.wakes.Wake(ctx, node.local, sys, node.base, true)
 }

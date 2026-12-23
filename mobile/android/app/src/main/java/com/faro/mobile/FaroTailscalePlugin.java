@@ -48,6 +48,7 @@ public final class FaroTailscalePlugin extends Plugin {
     private boolean active = true;
     private boolean started;
     private boolean running;
+    private int looks;
     private final WakeChecks wakeChecks = new WakeChecks();
     private long deadline;
     private long leftAt;
@@ -84,10 +85,16 @@ public final class FaroTailscalePlugin extends Plugin {
         };
         connectivity.registerDefaultNetworkCallback(callback);
         worker.scheduleWithFixedDelay(() -> {
-            if (started && (active || !starting.isEmpty())) {
-                try { observe(); } catch (Exception e) { expireStarts(); }
-            }
+            if (!lookNow()) return;
+            try { observe(); } catch (Exception e) { expireStarts(); }
         }, 1, 2, TimeUnit.SECONDS);
+    }
+
+    /** At every turn while something is waited for. Once connected only the end of its sign-in is left to see: one in eight. */
+    private boolean lookNow() {
+        if (!started) return false;
+        if (!starting.isEmpty()) return true;
+        return active && (!running || ++looks % 8 == 0);
     }
 
     private JSObject request(String operation, JSObject options) throws Exception {
@@ -187,11 +194,11 @@ public final class FaroTailscalePlugin extends Plugin {
         });
     }
 
-    private void stop(PluginCall call, boolean logout) {
+    @PluginMethod public void logout(PluginCall call) {
         interruptCheck();
         submit(() -> {
             try {
-                request(logout ? "logout" : "stop", new JSObject());
+                request("logout", new JSObject());
                 started = false;
                 wakeChecks.resumed(0);
                 for (PluginCall pending : starting) pending.reject("Private network stopped.", "STOPPED");
@@ -201,9 +208,6 @@ public final class FaroTailscalePlugin extends Plugin {
             } catch (Exception e) { call.reject("Could not close the private network.", "TUNNEL_UNAVAILABLE"); }
         });
     }
-
-    @PluginMethod public void stop(PluginCall call) { stop(call, false); }
-    @PluginMethod public void logout(PluginCall call) { stop(call, true); }
 
     private void invalidate() {
         if (!started) return;

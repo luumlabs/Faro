@@ -59,9 +59,6 @@ xcbuild() { # <label> <log> <xcodebuild args...>
   fi
 }
 
-# Verify that the simulator and installed app use exactly the source tested in native/ios.
-bash "$MOBILE/scripts/check-tailscale-sources.sh"
-
 # The tailnet framework is built apart (not in git): say so when it is older than the pinned libtailscale or the Go.
 if ! "$ROOT/native/ios/check-tailscalekit.sh"; then
   if [ "$SIDELOAD" = 1 ]; then exit 1; fi

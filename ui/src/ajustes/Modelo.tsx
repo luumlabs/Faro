@@ -484,7 +484,7 @@ function Gasto() {
     if (!cap.ok) return
     if (cap.usd === b.monthlyUsd) return setShown((n) => n + 1)
     // Bajarlo no pide nada; subirlo o quitarlo, desde el iPhone, Face ID.
-    void run(() => signed('PUT', '/api/budget', { monthlyUsd: cap.usd }, t('ajustes.motivoTope'), capRaised(b.monthlyUsd, cap.usd))).then((ok) => {
+    void run(() => signed('PUT', '/api/budget', { monthlyUsd: cap.usd }, capRaised(b.monthlyUsd, cap.usd))).then((ok) => {
       budget.reload()
       if (ok) setShown((n) => n + 1)
     })
@@ -499,7 +499,7 @@ function Gasto() {
       {wrong ? <Fail>{t('ajustes.topeNoValido')}</Fail> : null}
       {others.map((c) => (
         <Line key={c.key} label={<span className="aj-quiet">{c.words}</span>}>
-          <Remove busy={busy} onRemove={() => void run(() => signed('PUT', '/api/budget', c.clear, t('ajustes.motivoTope'))).then(budget.reload)} />
+          <Remove busy={busy} onRemove={() => void run(() => signed('PUT', '/api/budget', c.clear)).then(budget.reload)} />
         </Line>
       ))}
       {b.monthlyUsd !== null || others.length ? <Faint>{t('ajustes.topeSinPrecio')}</Faint> : null}

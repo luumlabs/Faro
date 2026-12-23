@@ -80,7 +80,7 @@ test('the form on screen: one private route, signed from the iPhone or the iPad,
   assert.ok(form.length > 500)
   // Her key goes by the signed call (Face ID on the phone, plain on the Mac), to the form's own route, with the
   // sentence a key in Ajustes shows.
-  assert.match(form, /api\(\)\.signed\('POST', `\/api\/provider-key\/\$\{encodeURIComponent\(request\.id\)\}\/save`, \{ token: request\.token, \.\.\.providerKeyField\(values\) \}, t\('ajustes\.motivoLlave'\)\)/)
+  assert.match(form, /api\(\)\.signed\('POST', `\/api\/provider-key\/\$\{encodeURIComponent\(request\.id\)\}\/save`, \{ token: request\.token, \.\.\.providerKeyField\(values\) \}\)/)
   // It never passes through React state, a draft or the conversation's store.
   assert.match(form, /<Field name="apiKey" label=\{t\('chat\.llaveCampo', \{ name: request\.label \}\)\} secret \/>/)
   assert.doesNotMatch(form, /useState<string>|localStorage|setDraft|sendMessage/)
@@ -136,7 +136,7 @@ test('the card on screen: no field, two buttons; «Conectar» sends the token al
   const card = form.slice(form.indexOf('if (offer) {'), form.indexOf('return (\n    <CredentialCard title={t(\'chat.llaveTitulo\', { name: request.label })}'))
   assert.ok(card.length > 500)
   // Her button: the same private route as the form, signed from the iPhone or the iPad, with the request's token and no key.
-  assert.match(card, /api\(\)\.signed\('POST', `\/api\/provider-key\/\$\{encodeURIComponent\(request\.id\)\}\/save`, \{ token: request\.token \}, t\('ajustes\.motivoLlave'\)\)/)
+  assert.match(card, /api\(\)\.signed\('POST', `\/api\/provider-key\/\$\{encodeURIComponent\(request\.id\)\}\/save`, \{ token: request\.token \}\)/)
   assert.doesNotMatch(card, /apiKey|<Field|<input|<form/)
   assert.match(card, /onClick=\{accept\}>\s*\{busy \? t\('chat\.protonClaveComprobando'\) : t\('chat\.llaveOfertaConectar', \{ name: request\.label \}\)\}/)
   assert.match(card, /onClick=\{cancel\}>\s*\{t\('chat\.llaveOfertaNo'\)\}/)

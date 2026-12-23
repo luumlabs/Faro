@@ -87,6 +87,9 @@ test('TailscaleKit: the build of the app is told when it is older than the pinne
     mkdirSync(verify)
     writeFileSync(join(verify, 'wake_fixture.go'), 'simulator wake fixture')
     entries.push(`${sha('simulator wake fixture')}  wake_fixture.go\n`)
+    mkdirSync(join(dir, 'native/tsnet/wake'))
+    writeFileSync(join(dir, 'native/tsnet/wake/wake.go'), 'wake')
+    entries.push(`${sha('wake')}  wake/wake.go\n`)
     entries.push(`${sha('test build overlay')}  buildtools/wireguard-init.go\n`)
     for (const name of ['go.mod', 'go.sum']) {
       writeFileSync(join(dir, 'native/tsnet', name), name)
@@ -100,6 +103,7 @@ test('TailscaleKit: the build of the app is told when it is older than the pinne
     assert.equal(checkMoved().status, 0, checkMoved().stderr)
     for (const [file, content] of [
       [join(moved, '_verify/wake_fixture.go'), 'simulator wake fixture'],
+      [join(dir, 'native/tsnet/wake/wake.go'), 'wake'],
       [join(dir, 'native/tsnet/go.mod'), 'go.mod'],
       [join(dir, 'native/tsnet/go.sum'), 'go.sum'],
     ]) {

@@ -1,4 +1,4 @@
-// Runtime test for FaroTailscale/LoopbackForwarder.swift, run on macOS.
+// Runtime test for the iPhone's LoopbackForwarder.swift, run on macOS.
 //
 // The tailnet dial is replaced by a fake that returns one end of an
 // AF_UNIX socketpair (exactly what libtailscale's tailscale_dial returns)
@@ -7,10 +7,10 @@
 // concurrent connections, dial failure, loopback-only binding, cleanup;
 // and the defenses: no dial without the listener's secret in the first
 // request line, the auth deadline, the pending cap, idle timeout, and moving
-// to a fresh port and secret after a (simulated) suspension.
+// to a fresh port and secret after a (simulated) suspension; and the trips it
+// spares: the page's permission questions, and connections dialed ahead.
 //
-// Built and run by ../verify.sh:
-//   swiftc -swift-version 6 ../FaroTailscale/LoopbackForwarder.swift main.swift -o forwarder-test
+// Built and run by ../verify.sh.
 
 import Darwin
 import Foundation
@@ -209,6 +209,7 @@ func canConnect(_ port: UInt16) -> Bool {
 
 // 1. echo forwarder (roomy limits: this part is about piping at scale)
 var roomy = ForwarderLimits()
+roomy.spares = 0
 roomy.maxPending = 128
 roomy.maxConnections = 128
 let echoFwd = LoopbackForwarder(remoteHost: "faro-mac", remotePort: 80, dial: makeDialer(.echo), limits: roomy)
@@ -304,6 +305,7 @@ check(await background { closedByForwarder(port: rep.port, bytes: head(rep.secre
 
 // 5. deadlines and caps
 var tight = ForwarderLimits()
+tight.spares = 0
 tight.authTimeout = 0.3
 tight.maxPending = 4
 tight.idleTimeout = 0.4
@@ -355,6 +357,7 @@ check(waitUntil(3) { !canConnect(oldPort) }, "the old port stops listening after
 
 // A real suspension (SIGSTOP, then SIGCONT from a helper): the heartbeat sees the gap.
 var hb = ForwarderLimits()
+hb.spares = 0
 hb.heartbeat = 0.1
 hb.suspendGap = 0.5
 hb.busyGrace = 0.3
@@ -478,6 +481,7 @@ struct Holding {
 /// A forwarder whose wake, and whose path, this fixture turns on and off (`busyGrace` 0.3 s).
 func holding(limit: TimeInterval = 4, dialTakes: TimeInterval = 0) async throws -> Holding {
     var l = ForwarderLimits()
+    l.spares = 0
     l.busyGrace = 0.3
     l.holdLimit = limit
     let tunnel = Tunnel(dialTakes: dialTakes), wake = Wake(), noPath = Wake()
@@ -725,7 +729,120 @@ do {
     close(live)
 }
 
-// 8. stop() refuses new connections
+// 8. whether the page may send a request (OPTIONS): the app's own is answered here, whatever it asks
+do {
+    let tunnel = Tunnel()
+    var l = ForwarderLimits()
+    l.spares = 0
+    let fwd = LoopbackForwarder(remoteHost: "faro-mac", remotePort: 80, dial: { _, _ in try tunnel.dial() }, limits: l)
+    let ep = try await fwd.endpoint()
+    func question(_ origin: String, secret: String, rest: String = "Access-Control-Request-Method: PATCH\r\nAccess-Control-Request-Headers: authorization, x-new\r\n") -> Data {
+        Data("OPTIONS /api/state?a=1&_ft=\(secret) HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: \(origin)\r\n\(rest)\r\n".utf8)
+    }
+    let mine = question("capacitor://localhost", secret: ep.secret), unknown = question("capacitor://localhost", secret: String(repeating: "0", count: 64))
+    let yes = Data("HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: capacitor://localhost\r\nAccess-Control-Allow-Methods: PATCH\r\nAccess-Control-Allow-Headers: authorization, x-new\r\nAccess-Control-Max-Age: 600\r\n\r\n".utf8)
+    let s = connectLoopback(ep.port)
+    say(s, mine.prefix(90)) // in two pieces
+    usleep(50_000)
+    say(s, mine.dropFirst(90))
+    check(answer(s) == yes && tunnel.dials == 0, "the app's page asks whether it may send a request: yes, with nothing dialed through the tunnel")
+    say(s, head(ep.secret))
+    check(answer(s) == head(ep.secret) && tunnel.dials == 1, "…and the request itself follows on the same connection")
+    let sent = tunnel.bytes
+    say(s, mine)
+    check(answer(s) == yes && tunnel.bytes == sent, "…where the next question is answered here too")
+    say(s, head(ep.secret, path: "/api/asks"))
+    check(answer(s) == head(ep.secret, path: "/api/asks") && tunnel.dials == 1, "…and the next request goes to the base")
+    say(s, mine + head(ep.secret))
+    check(answer(s) == mine + head(ep.secret), "one with something behind it is for the base, in its order")
+    close(s)
+    check(await background { closedByForwarder(port: ep.port, bytes: unknown) } && tunnel.dials == 1, "without the secret nobody is answered")
+    var passed = 0
+    for other in [question("null", secret: ep.secret), question("http://evil.example", secret: ep.secret), question("capacitor://localhost", secret: ep.secret, rest: "")]
+    where await background({ echoRoundTrip(port: ep.port, payload: other) }) { passed += 1 }
+    check(passed == 3 && tunnel.dials == 4, "any other page, or an OPTIONS that asks for nothing, is for the base to answer")
+    fwd.stop()
+}
+
+// 9. connections dialed ahead of what the page asks for next
+func ahead(dialTakes: TimeInterval = 0.2, spareTime: TimeInterval = 10) async throws -> Holding {
+    var l = ForwarderLimits()
+    l.spares = 3
+    l.spareTime = spareTime
+    l.heartbeat = 0.1
+    let tunnel = Tunnel(dialTakes: dialTakes), wake = Wake(), noPath = Wake()
+    let fwd = LoopbackForwarder(remoteHost: "faro-mac", remotePort: 80, dial: { _, _ in try tunnel.dial() }, limits: l, hold: { wake.under })
+    let ep = try await fwd.endpoint()
+    return Holding(fwd: fwd, tunnel: tunnel, wake: wake, noPath: noPath, port: ep.port, secret: ep.secret)
+}
+do {
+    let h = try await ahead()
+    let first = identified(h.port, h.secret)
+    check(waitUntil(2) { h.tunnel.dials == 4 }, "the first connection that gets through brings three more along")
+    usleep(400_000) // they are open
+    let began = Date()
+    let next = await withTaskGroup(of: Bool.self) { group in
+        for _ in 0..<3 { group.addTask { await background { echoRoundTrip(port: h.port, payload: head(h.secret)) } } }
+        var ok = true
+        for await one in group where !one { ok = false }
+        return ok
+    }
+    let took = Date().timeIntervalSince(began)
+    check(next && took < 0.15 && h.tunnel.dials == 4, "…and the next three requests wait for no dial (\(Int(took * 1000)) ms)")
+    check(await background { echoRoundTrip(port: h.port, payload: head(h.secret)) } && h.tunnel.dials == 5, "…the one after them dials its own, and brings no more")
+    close(first)
+    h.fwd.stop()
+}
+do {
+    let h = try await ahead(dialTakes: 0, spareTime: 0.5)
+    let first = identified(h.port, h.secret)
+    check(waitUntil(2) { h.tunnel.dials == 4 } && waitUntil(3) { h.tunnel.ends == 3 }, "those nobody asks for are closed in a while")
+    close(first)
+    h.fwd.stop()
+}
+do {
+    let h = try await ahead(dialTakes: 0)
+    let first = identified(h.port, h.secret)
+    _ = waitUntil(2) { h.tunnel.dials == 4 }
+    usleep(100_000)
+    h.wake.set(true)
+    h.fwd.resetConnections()
+    check(waitUntil(2) { h.fwd.parkedCount == 3 } && h.tunnel.ends == 0, "a reset takes them too, and their tunnel ends wait for the wake like any other")
+    h.wake.set(false)
+    check(waitUntil(2) { h.tunnel.ends == 3 }, "…until it is done")
+    let moved = try await h.fwd.endpoint()
+    let fresh = identified(moved.port, moved.secret)
+    check(waitUntil(2) { h.tunnel.dials == 8 }, "…and the new port has its own")
+    h.fwd.stop()
+    check(waitUntil(2) { h.tunnel.ends == 8 }, "stop() lets go of them")
+    close(first)
+    close(fresh)
+}
+do {
+    // The base closed them meanwhile (it was started again).
+    let tunnel = Tunnel(), peers = OSAllocatedUnfairLock(initialState: [Int32]())
+    var l = ForwarderLimits()
+    l.spares = 3
+    let fwd = LoopbackForwarder(remoteHost: "faro-mac", remotePort: 80, dial: { _, _ in
+        guard tunnel.dials > 0, tunnel.dials < 4 else { return try tunnel.dial() }
+        _ = try tunnel.dial()
+        var fds: [Int32] = [0, 0]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else { throw POSIXError(.EIO) }
+        let peer = fds[1]
+        peers.withLock { $0.append(peer) }
+        return fds[0]
+    }, limits: l)
+    let ep = try await fwd.endpoint()
+    let first = identified(ep.port, ep.secret)
+    _ = waitUntil(2) { peers.withLock { $0.count } == 3 }
+    usleep(100_000)
+    peers.withLock { $0.forEach { close($0) } }
+    check(await background { echoRoundTrip(port: ep.port, payload: head(ep.secret)) }, "one that the base closed meanwhile is given to nobody")
+    close(first)
+    fwd.stop()
+}
+
+// 10. stop() refuses new connections
 echoFwd.stop()
 check(waitUntil(3) { !canConnect(port) }, "stopped forwarder refuses connections")
 do {

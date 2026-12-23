@@ -1,12 +1,12 @@
 import Foundation
 import os
 
-/// A bounded record of local state transitions, elapsed times and numeric result codes.
+/// A bounded record of local state transitions, elapsed times and numeric result codes, one dated line for each: a
+/// return is found by its hour, here and in the base's own log (its «resumed» line, with the socket's share).
 /// Neither the SDK nor Go writes to this file. A return to the foreground needs no timer.
 final class TailnetJournal: Sendable {
     static let shared = TailnetJournal()
     private static let limit = 512 * 1024
-    private let started = ContinuousClock.now
     private let fd: Int32
     private let written: OSAllocatedUnfairLock<Int>
 
@@ -46,6 +46,7 @@ final class TailnetJournal: Sendable {
         }
         fd = file
         written = OSAllocatedUnfairLock(initialState: bytes)
+        mark("launch")
     }
 
     deinit {
@@ -55,7 +56,7 @@ final class TailnetJournal: Sendable {
     func mark(_ line: String) {
         guard fd >= 0 else { return }
         written.withLock { bytes in
-            let text = "\(Self.ms(since: started)) faro: \(line)\n"
+            let text = "\(Date.now.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))) faro: \(line)\n"
             let count = text.utf8.count
             guard count <= Self.limit else { return }
             if bytes > Self.limit - count {

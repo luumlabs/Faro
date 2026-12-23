@@ -1,5 +1,4 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name" translatable="false">Faro</string>
-    <string name="faro_authenticate">Confirm your identity to continue in Faro</string>
 </resources>

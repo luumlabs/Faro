@@ -21,13 +21,13 @@ test('the app says why it adds pictures to Photos, in the plist and in both lang
 
 test('the camera and local network reasons name her base: the phone cannot know whether it is a Mac app or a Faro Server base', () => {
   const plist = read(`${app}/Info.plist`)
-  assert.match(plist, /<key>NSCameraUsageDescription<\/key>\s*<string>Para escanear el código de tu base\.<\/string>/)
+  assert.match(plist, /<key>NSCameraUsageDescription<\/key>\s*<string>Para escanear el código de tu base y para tomar las fotos que le mandas a Faro\.<\/string>/)
   assert.match(plist, /<key>NSLocalNetworkUsageDescription<\/key>\s*<string>Faro se conecta directamente con tu base en esta red para ir más rápido y en privado\.<\/string>/)
   const es = read(`${app}/es.lproj/InfoPlist.strings`)
-  assert.ok(es.includes('"NSCameraUsageDescription" = "Para escanear el código de tu base.";'))
+  assert.ok(es.includes('"NSCameraUsageDescription" = "Para escanear el código de tu base y para tomar las fotos que le mandas a Faro.";'))
   assert.ok(es.includes('"NSLocalNetworkUsageDescription" = "Faro se conecta directamente con tu base en esta red para ir más rápido y en privado.";'))
   const en = read(`${app}/en.lproj/InfoPlist.strings`)
-  assert.ok(en.includes('"NSCameraUsageDescription" = "To scan your base’s code.";'))
+  assert.ok(en.includes('"NSCameraUsageDescription" = "To scan your base’s code and to take the photos you send to Faro.";'))
   assert.ok(en.includes('"NSLocalNetworkUsageDescription" = "Faro connects straight to your base on this network to be faster and private.";'))
   for (const text of [plist, es, en]) assert.doesNotMatch(text, /\bMac\b/)
 })

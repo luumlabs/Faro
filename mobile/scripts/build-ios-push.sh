@@ -35,7 +35,6 @@
 set -euo pipefail
 MOBILE="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(cd "$MOBILE/.." && pwd)"
-bash "$MOBILE/scripts/check-tailscale-sources.sh"
 XCCONFIG="$MOBILE/ios/App/Signing.local.xcconfig"
 ENV=development
 CHECK_ONLY=0

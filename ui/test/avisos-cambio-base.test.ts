@@ -49,6 +49,8 @@ test('a summary in flight cannot report an old notice to another base', async t 
   second.unread = false
   await connect(second)
   await wait(380)
+  window.dispatchEvent(new Event('keydown'))
+  await wait(20)
   assert.deepEqual(second.seen, [])
   assert.equal(localStorage.getItem('faro.notices.shown')?.includes('ntf_fixture') ?? false, false)
 })
@@ -62,6 +64,8 @@ test('a summary read before another device cleared everything cannot re-announce
   b.unread = false
   b.emit({ type: 'notification.read', ids: 'all' })
   await wait(270)
+  window.dispatchEvent(new Event('keydown'))
+  await wait(20)
   assert.deepEqual(b.seen, [])
   assert.equal(localStorage.getItem('faro.notices.shown')?.includes('ntf_all') ?? false, false)
 })

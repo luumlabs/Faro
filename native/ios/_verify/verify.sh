@@ -1,5 +1,5 @@
 #!/bin/bash
-# Verifies native/ios/FaroTailscale:
+# Verifies the iPhone's tunnel (mobile/plugins/faro-tailscale/ios/Sources):
 #   1. runtime test of LoopbackForwarder.swift on macOS (fake tailnet dialer)
 #   2. compile + link the plugin against TailscaleKit.xcframework and
 #      Capacitor (capacitor-swift-pm) with xcodebuild for:
@@ -16,7 +16,7 @@ if [ $# -gt 1 ] || { [ $# -eq 1 ] && [ "$1" != --forwarder-only ]; }; then
   echo "Usage: $0 [--forwarder-only]" >&2
   exit 2
 fi
-bash ../../../mobile/scripts/check-tailscale-sources.sh
+TUNNEL=../../../mobile/plugins/faro-tailscale/ios/Sources/FaroTailscalePlugin
 
 CAP="${FARO_CAPACITOR:-8}"
 export FARO_CAPACITOR="$CAP"
@@ -27,17 +27,17 @@ mkdir -p "$DERIVED"
 filter() {
   grep -E 'error:|warning:|BUILD (SUCCEEDED|FAILED)|capacitor-swift-pm[:@]' \
     | grep -v -E 'DVT|CoreSimulator|IDERunDestination|DTDKRemoteDeviceConnection|appintentsmetadataprocessor' \
-    | sed -E 's#^.*/(FaroTailscale/[^:]+:)#\1#' | sort -u || true
+    | sed -E 's#^.*/(FaroTailscale(Plugin)?/[^:]+:)#\1#' | sort -u || true
 }
 
 echo "=== LoopbackForwarder runtime test (macOS) ==="
-xcrun swiftc -swift-version 6 -O -target arm64-apple-macos15.0 \
-  ../FaroTailscale/LoopbackForwarder.swift ForwarderTest/main.swift \
+xcrun swiftc -swift-version 6 -O -target arm64-apple-macos15.0 -D FARO_TUNNEL_TESTS \
+  "$TUNNEL/LoopbackForwarder.swift" ForwarderTest/main.swift \
   -o "$DERIVED/forwarder-test"
 "$DERIVED/forwarder-test"
 echo "=== ForegroundGate runtime test (macOS) ==="
 xcrun swiftc -swift-version 6 -O -target arm64-apple-macos15.0 \
-  ../FaroTailscale/ForegroundGate.swift ForegroundTest/main.swift \
+  "$TUNNEL/ForegroundGate.swift" ForegroundTest/main.swift \
   -o "$DERIVED/foreground-test"
 "$DERIVED/foreground-test"
 echo "=== TailnetController node lifecycle test (macOS) ==="
@@ -47,7 +47,7 @@ xcrun swiftc -swift-version 6 -target arm64-apple-macos15.0 -emit-module -emit-m
   -emit-library -static -module-name TailscaleKit NodeTest/TailscaleKit.swift -o "$NODE_TEST/libTailscaleKit.a"
 xcrun clang -target arm64-apple-macos15.0 -c NodeTest/shim.c -o "$NODE_TEST/shim.o"
 xcrun swiftc -swift-version 6 -target arm64-apple-macos15.0 -parse-as-library -D FARO_TUNNEL_TESTS -I "$NODE_TEST" -L "$NODE_TEST" -lTailscaleKit \
-  ../FaroTailscale/{ForegroundGate,LoopbackForwarder,TailnetController,TailnetJournal}.swift NodeTest/{main,WakePeer}.swift "$NODE_TEST/shim.o" -o "$NODE_TEST/run"
+  "$TUNNEL"/{ForegroundGate,LoopbackForwarder,TailnetController,TailnetJournal}.swift NodeTest/{main,WakePeer}.swift "$NODE_TEST/shim.o" -o "$NODE_TEST/run"
 CFFIXED_USER_HOME="$PWD/$NODE_TEST/home" "$NODE_TEST/run" "$PWD/$NODE_TEST/home"
 [ "${1:-}" != --forwarder-only ] || exit 0
 

@@ -14,6 +14,8 @@ import { mobileOrigins } from './mobile-origins.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { closeSync, createReadStream } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
 import type { App } from '../app.ts'
 import { isOneTimeCodeText, isVaultSecretText } from '../../../shared/vault-chat.ts'
 import { DICTATION_MS } from '../../../shared/dictation.ts'
@@ -68,7 +70,7 @@ import { listActiveHandoffs } from '../services/handoff.ts'
 import { nativeControlView, nativeViewState } from '../services/native-view-state.ts'
 import { passExtensionRoutes } from './pass-extension.ts'
 import { browserRoutes } from './browser.ts'
-import { pushRoutes, pushService } from '../services/push.ts'
+import { pushRoutes } from '../services/push.ts'
 import { internalCalendar } from '../services/internal-calendar.ts'
 import { fitPicture } from '../services/picture-fit.ts'
 import { STAGED_MAX_BYTES, STAGED_NAME, StagedPictures, stagedOwner } from '../services/staged-pictures.ts'
@@ -76,7 +78,10 @@ import { ATTACHED_MAX_BYTES, checkFiles, type StoredFile } from '../services/att
 import { extractText } from '../services/attachment-text.ts'
 import { allowCodeOnce, chatCode, codeWaits, herCode } from '../services/codes.ts'
 
-/** A handler result sent as raw bytes (audio) instead of JSON. */
+const pack = promisify(gzip)
+/** Shorter than this, compressing an answer saves nothing that is noticed. */
+const SHORT_ANSWER = 1024
+
 /** A handler result sent as JSON text in pieces, with no length up front (the export of a long history). */
 class Streamed {
   chunks: AsyncIterable<string>
@@ -85,6 +90,7 @@ class Streamed {
   }
 }
 
+/** A handler result sent as raw bytes (audio) instead of JSON. */
 class Raw {
   data: Buffer
   mime: string
@@ -1238,10 +1244,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   const markable = (ids: string[], who: Principal) => (who.kind === 'desktop' ? ids : ids.filter((n) => !app.db.get(`SELECT 1 FROM notifications WHERE id = ? AND ${SYSTEM_NOTICE}`, n)))
   // Shown in the app on one device (or opened there): the others drop it and do not show it again.
   on('POST', '/api/notifications/seen', ({ body, who }) => {
-    // A notice that arrived while she was away from the Mac was not seen there, whatever its window shows (Faro left in
-    // front, a conversation left open): her phone keeps it until she opens it somewhere. Opening it (`read`) always counts.
-    const away = who.kind === 'desktop' && body.read !== true && !pushService(app).macInUse()
-    const ids = away ? [] : markable(noticeIds(body.ids), who)
+    const ids = markable(noticeIds(body.ids), who)
     app.notifications.markSeen(ids)
     if (body.read === true && ids.length) app.notifications.markRead(ids)
     return { ok: true }
@@ -1503,9 +1506,14 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
-    const send = (status: number, body: unknown) => {
-      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-      res.end(JSON.stringify(body ?? null))
+    // A phone's answer crosses the private network, often over mobile data: a long one goes compressed. The window of
+    // this same machine would gain nothing.
+    const send = async (status: number, body: unknown) => {
+      const text = JSON.stringify(body ?? null)
+      const packed = text.length > SHORT_ANSWER && /\bgzip\b/.test(String(req.headers['accept-encoding'])) && auth.via(req).kind === 'tailnet'
+      const data = packed ? await pack(text) : text
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(packed ? { 'content-encoding': 'gzip' } : {}) })
+      res.end(data)
     }
     // A request target that is not a URL («//», «http://[») is answered, like any other bad request: thrown from
     // here it would reject this handler, and the socket would wait for an answer that never comes.
@@ -1526,7 +1534,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
       res.setHeader('access-control-allow-headers', `authorization, content-type, x-faro-strong, ${PROOF_NONCE_HEADER}, ${PROOF_SIGNATURE_HEADER}`)
       res.setHeader('access-control-allow-methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
       // Every call of the apps carries Authorization, so each is preflighted; the browsers' default of 5 s makes most of
-      // them pay a second round trip (over the tailnet on the phone). WebKit honours up to 10 minutes.
+      // them pay a second round trip. WebKit honours up to 10 minutes. (On a phone its own tunnel answers these.)
       res.setHeader('access-control-max-age', '600')
     }
     if (req.method === 'OPTIONS') return res.writeHead(allowedOrigin ? 204 : 403).end()
@@ -1538,7 +1546,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
       // Any web page the person visits can send a "simple" cross-origin POST to 127.0.0.1 (text/plain, no
       // preflight). Open routes that take a body only accept JSON, which needs a preflight that CORS refuses.
       if (found.route.open && req.method !== 'GET' && !/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) return send(415, { error: 'Solo JSON' })
-      // …and a sandboxed iframe (Origin "null") does pass that preflight: only the iPhone app redeems codes.
+      // …and a sandboxed iframe (Origin "null") does pass that preflight: only the phones' apps redeem codes.
       if (found.route.open && req.method !== 'GET' && origin !== undefined && !mobileOrigins.has(origin)) return send(403, { error: 'Origen no permitido' })
       // A video or a sound played in the chat comes with the address made for it instead of the header (Auth.mediaToken).
       const fileRoute = (req.method === 'GET' || req.method === 'HEAD') && found.route.parts.join('/') === 'api/files/:id'
@@ -1597,13 +1605,13 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
         res.writeHead(200, { 'content-type': result.mime, 'content-length': result.data.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
         return res.end(result.data)
       }
-      send(200, result ?? { ok: true })
+      await send(200, result ?? { ok: true })
     } catch (e: any) {
       const status = e instanceof UserError ? e.status : e?.name === 'ProviderError' || e?.retryable !== undefined ? 502 : 500
       if (status >= 500) log.error(req.method, url.pathname, e)
       // Validation errors belong to the client. An unexpected exception remains a server failure, with its
       // details in the local log rather than an internal property name (or secret) sent back to the app.
-      send(status, { error: status === 500 ? say('http.errorInterno') : (e?.message ?? 'Error'),
+      await send(status, { error: status === 500 ? say('http.errorInterno') : (e?.message ?? 'Error'),
         ...(e instanceof UserError && e.code ? { code: e.code } : {}) })
     }
   }

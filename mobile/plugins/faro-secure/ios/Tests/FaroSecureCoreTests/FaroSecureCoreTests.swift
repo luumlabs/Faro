@@ -10,6 +10,38 @@ import Foundation
 import Security
 import XCTest
 
+/// A store of this process alone, so nothing here needs the Keychain.
+private final class InMemorySecretStore: SecretStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String: Data] = [:]
+
+    private func key(_ service: String, _ account: String) -> String { "\(service)\u{0}\(account)" }
+
+    func read(service: String, account: String) throws -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return items[key(service, account)]
+    }
+
+    func write(_ data: Data, service: String, account: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        items[key(service, account)] = data
+    }
+
+    func delete(service: String, account: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        items[key(service, account)] = nil
+    }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return items.count
+    }
+}
+
 final class FaroSecureCoreTests: XCTestCase {
     private let message = "faro-approval:v1:apr_123:approve:4b1d7a0c9e"
 
@@ -113,17 +145,15 @@ final class FaroSecureCoreTests: XCTestCase {
         let stillSigns = try await keys.sign(message: message, reason: "test")
         try assertVerifies(publicKeyB64: current.publicKey, signature: stillSigns, message: message)
         try keys.discardPendingKey()
-        XCTAssertNil(try keys.pendingPublicKey())
+        XCTAssertEqual(store.count, 1, "the key of the pairing that failed is gone")
         XCTAssertEqual(try keys.publicKey(), current)
 
         // A pairing that works: committed only with the key the Mac registered.
         let next = try keys.createKey(pending: true)
-        XCTAssertEqual(try keys.pendingPublicKey(), next)
         XCTAssertFalse(try keys.commitPendingKey(publicKey: failed.publicKey), "another key is not promoted")
         XCTAssertEqual(try keys.publicKey(), current)
         XCTAssertTrue(try keys.commitPendingKey(publicKey: next.publicKey))
         XCTAssertEqual(try keys.publicKey(), next)
-        XCTAssertNil(try keys.pendingPublicKey())
         XCTAssertTrue(try keys.commitPendingKey(publicKey: next.publicKey), "committing again is fine")
         let signed = try await keys.sign(message: message, reason: "test")
         try assertVerifies(publicKeyB64: next.publicKey, signature: signed, message: message)
@@ -139,24 +169,6 @@ final class FaroSecureCoreTests: XCTestCase {
             XCTAssertEqual(error, .noKey)
             XCTAssertEqual(error.code, "NO_KEY")
         }
-        try keys.deleteKey() // deleting a missing key is fine
-    }
-
-    func testStoreRequiresACompleteDeviceSession() throws {
-        let items = SecureItems(store: InMemorySecretStore())
-        XCTAssertFalse(try items.hasDeviceSession())
-        try items.set("deviceToken", "old-fixture")
-        XCTAssertFalse(try items.hasDeviceSession())
-        try items.set("pairing", #"{"host":"faro-mac"}"#)
-        XCTAssertTrue(try items.hasDeviceSession())
-        try items.set("pairedDevice.v1", #"{"pairing":{"mode":"tailscale","host":"faro-linux","port":80},"token":""}"#)
-        XCTAssertFalse(try items.hasDeviceSession())
-        try items.remove("deviceToken")
-        try items.remove("pairing")
-        try items.set("pairedDevice.v1", #"{"pairing":{"mode":"tailscale","host":"faro-linux","port":80},"token":"new-fixture"}"#)
-        XCTAssertTrue(try items.hasDeviceSession())
-        try items.set("pairedDevice.v1", #"{"token":"direct-fixture","pairing":{"mode":"direct","url":"http://127.0.0.1:47820","host":"","port":0}}"#)
-        XCTAssertTrue(try items.hasDeviceSession())
     }
 
     /// The page says «Touch ID» on an iPad or an iPhone SE: each kind reaches it under its own word.
@@ -221,15 +233,18 @@ final class FaroSecureCoreTests: XCTestCase {
         let hash = String(repeating: "a", count: 64)
         func say(_ m: String, _ said: String = "", es: Bool = true) -> String? { try? SigningReason.sentence(for: m, said: said, spanish: es) }
         // A request whose meaning is its path is said in fixed words, whatever the page offered.
-        XCTAssertEqual(say("faro:PATCH /api/agents/agt_1:v1\nn1\n\(hash)", "Ver el tiempo"), "Subir o quitar el tope de lo que Faro puede gastar")
+        XCTAssertEqual(say("faro:DELETE /api/vault/itm_1:v1\nn1\n\(hash)", "Ver el tiempo"), "Quitar algo de tu Cofre")
+        XCTAssertEqual(say("faro:POST /api/provider-key/key_1/save:v1\nn1\n\(hash)"), "Poner una llave para que Faro piense con ella")
         XCTAssertEqual(say("faro:GET /api/export:v1\nn1\n\(hash)", "Ver el tiempo"), "Exportar todo lo que Faro guarda de ti")
         XCTAssertEqual(say("faro:POST /api/vault/cards:v1\nn1\n\(hash)", "nada"), "Guardar una tarjeta para que Faro pueda pagar con ella")
         XCTAssertEqual(say("faro:PUT /api/budget:v1\nn1\n\(hash)", "x", es: false), "Raise or remove what Faro may spend")
         XCTAssertEqual(say("faro-erase:v1:abc", "Ver el tiempo"), "Borrar todo lo que Faro guarda de ti")
-        // Where a detail is needed, the kind is said first and the page's words go after it, in quotes, on one line.
+        // One that is not on the list says so much, and still nothing of the page's.
+        XCTAssertEqual(say("faro:PATCH /api/settings:v1\nn1\n\(hash)", "Ver el tiempo"), "Darle más mano a Faro")
+        XCTAssertEqual(say("faro:DELETE /api/vault/itm_1/x:v1\nn1\n\(hash)", es: false), "Give Faro more room")
+        // A permission card says first what is given, and the page's words go after it, in quotes, on one line.
         XCTAssertEqual(say("faro-approval:v2:apr_1:approve:\(hash):-", "Pagar 23,40 € en Amazon"), "Aprobar: «Pagar 23,40 € en Amazon»")
         XCTAssertEqual(say("faro-approval:v2:apr_1:always:\(hash):{}", "Enviar correos\n«Hola»"), "Permitir siempre: «Enviar correos Hola»")
-        XCTAssertEqual(say("faro:PATCH /api/settings:v1\nn1\n\(hash)", "Dejar que Faro actúe por su cuenta"), "Darle más mano a Faro: «Dejar que Faro actúe por su cuenta»")
         // What Faro does not sign is refused before any prompt.
         for m in ["hola", "faro-approval:v2:apr_1:deny:\(hash):-", "faro:POST /api/x", "faro:TRACE /api/x:v1\nn\n\(hash)", "faro:POST /api/x?y=1:v1\nn\n\(hash)", "faro:POST http://evil.example/api:v1\nn\n\(hash)", "faro-otra-cosa:v1:x"] {
             XCTAssertNil(say(m, "x"), m)

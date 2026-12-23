@@ -4,8 +4,7 @@
 // Tailscale VPN app needed) and exposes loopback forwarders so the WebView
 // can reach the Faro Mac server over the tailnet at http://127.0.0.1:<port>.
 //
-// JS API: see definitions.ts. Register from your CAPBridgeViewController
-// subclass: bridge?.registerPluginInstance(FaroTailscalePlugin())
+// The page's side of it: ui/src/api/platform.ts.
 
 import Foundation
 import Capacitor
@@ -19,7 +18,6 @@ public class FaroTailscalePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "connect", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "logout", returnType: CAPPluginReturnPromise),
     ]
 
@@ -31,7 +29,7 @@ public class FaroTailscalePlugin: CAPPlugin, CAPBridgedPlugin {
         let relay = EventRelay()
         self.relay = relay
         // The app's one node (TailnetController.shared): a background refresh may already have started it.
-        self.controller = TailnetController.shared
+        self.controller = MainActor.assumeIsolated { TailnetController.shared }
         TailnetEvents.shared.set { event in relay.deliver(event) }
         super.init()
         relay.plugin = self
@@ -63,20 +61,18 @@ public class FaroTailscalePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// start({ hostname?: string = "faro-iphone", authKey?: string, controlURL?: string, verbose?: boolean })
+    /// start(). The page gives no options: `hostname`, `controlURL` and `verbose` are for the test against a private
+    /// network of its own (StoreTests/LinuxBaseTests.swift).
     @objc func start(_ call: CAPPluginCall) {
-        var hostname = (call.getString("hostname") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if hostname.isEmpty { hostname = "faro-iphone" }
-        let authKey = call.getString("authKey").flatMap { $0.isEmpty ? nil : $0 }
-        let controlURL = call.getString("controlURL").flatMap { $0.isEmpty ? nil : $0 }
+        let given = call.getString("hostname")
+        let controlURL = call.getString("controlURL")
         let verbose = call.getBool("verbose") ?? false
-        let opts = StartOptions(hostname: hostname, authKey: authKey, controlURL: controlURL, verbose: verbose)
-
         let pending = PendingCall(call)
         let controller = self.controller
         Task {
             do {
-                let snap = try await controller.start(opts)
+                let hostname = if let given { given } else { await FaroTailnet.hostname }
+                let snap = try await controller.start(StartOptions(hostname: hostname, controlURL: controlURL, verbose: verbose))
                 pending.resolve(snap.jsObject)
             } catch {
                 pending.reject(error)
@@ -119,23 +115,12 @@ public class FaroTailscalePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// status() -> current state (+ active forwarders)
+    /// status() -> current state
     @objc func status(_ call: CAPPluginCall) {
         let pending = PendingCall(call)
         let controller = self.controller
         Task {
-            let snap = await controller.current
-            let fwds = await controller.forwarderInfo
-            var result = snap.jsObject
-            result["forwarders"] = fwds.map {
-                [
-                    "host": $0.host,
-                    "port": Int($0.port),
-                    "localPort": Int($0.localPort),
-                    "activeConnections": $0.activeConnections,
-                ] as [String: Any]
-            }
-            pending.resolve(result)
+            pending.resolve(await controller.current.jsObject)
         }
     }
 
@@ -146,16 +131,6 @@ public class FaroTailscalePlugin: CAPPlugin, CAPBridgedPlugin {
         let controller = self.controller
         Task {
             await controller.logout()
-            pending.resolve([:])
-        }
-    }
-
-    /// stop() — closes all forwarders and shuts the node down.
-    @objc func stop(_ call: CAPPluginCall) {
-        let pending = PendingCall(call)
-        let controller = self.controller
-        Task {
-            await controller.stop()
             pending.resolve([:])
         }
     }

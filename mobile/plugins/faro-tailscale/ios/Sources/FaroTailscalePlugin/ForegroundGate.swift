@@ -25,20 +25,16 @@ final class ForegroundGate: Sendable {
 
     private let lock: OSAllocatedUnfairLock<State>
 
-    init(initialForeground: Bool = ForegroundGate.currentForeground()) {
+    init(initialForeground: Bool) {
         self.lock = OSAllocatedUnfairLock(initialState: State(inForeground: initialForeground))
     }
 
-    static func currentForeground() -> Bool {
+    /// Whether the app is in front, as it is now.
+    @MainActor static var appInFront: Bool {
         #if canImport(UIKit)
-        if Thread.isMainThread {
-            return MainActor.assumeIsolated { UIApplication.shared.applicationState != .background }
-        }
-        return DispatchQueue.main.sync {
-            MainActor.assumeIsolated { UIApplication.shared.applicationState != .background }
-        }
+        UIApplication.shared.applicationState != .background
         #else
-        return true
+        true
         #endif
     }
 

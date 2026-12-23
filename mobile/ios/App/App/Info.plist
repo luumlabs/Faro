@@ -47,7 +47,7 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Para escanear el código de tu base.</string>
+	<string>Para escanear el código de tu base y para tomar las fotos que le mandas a Faro.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Para guardar en Fotos las imágenes y los videos que guardas desde Faro.</string>
 	<key>NSFaceIDUsageDescription</key>

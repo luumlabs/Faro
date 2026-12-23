@@ -1,4 +1,4 @@
-import { endpointUrl, mobileNodeName, mobileOS, FaroWriting, FaroSecure, FaroTailscale, savePairing, storedDeviceToken, waitForPairingChanges, tailnetEndpoint, tokenHash, type Endpoint } from '../api/platform.ts'
+import { endpointUrl, mobileOS, FaroWriting, FaroSecure, FaroTailscale, savePairing, storedDeviceToken, waitForPairingChanges, tailnetEndpoint, tokenHash, type Endpoint } from '../api/platform.ts'
 import { pairingFor, pairRequest, tailnetStage, type PairingCode, type TailnetStage } from './code.ts'
 import { tailnetErrorKey } from '../api/tailnet-error.ts'
 import { t } from '../i18n/index.ts'
@@ -61,7 +61,7 @@ export async function pairWithMac(code: PairingCode, hooks: PairHooks): Promise<
     try {
       let status: { state: string; authURL?: string }
       try {
-        status = await FaroTailscale.start({ hostname: mobileNodeName() })
+        status = await FaroTailscale.start()
       } catch {
         throw new PairError('network')
       }

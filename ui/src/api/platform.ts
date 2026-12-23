@@ -178,9 +178,8 @@ interface FaroSecurePlugin {
   commitKey(options: { publicKey: string }): Promise<{ committed: boolean }>
   /** Drops the pending key (the pairing it was made for failed). */
   discardKey(): Promise<void>
-  publicKey(): Promise<{ publicKey: string | null; secureEnclave: boolean }>
-  sign(options: { message: string; reason: string; lang?: string }): Promise<{ signature: string }>
-  authenticate(options: { reason: string }): Promise<{ ok: boolean }>
+  /** `reason`: what a permission card approves; the phone itself says the rest, from the message. */
+  sign(options: { message: string; reason?: string; lang?: string }): Promise<{ signature: string }>
   setItem(options: { key: string; value: string }): Promise<void>
   getItem(options: { key: string }): Promise<{ value: string | null }>
   removeItem(options: { key: string }): Promise<void>
@@ -191,11 +190,10 @@ interface FaroSecurePlugin {
 }
 
 interface FaroTailscalePlugin {
-  start(options: { hostname?: string; authKey?: string }): Promise<{ state: string; authURL?: string; ips?: string[] }>
+  start(): Promise<{ state: string; authURL?: string; ips?: string[] }>
   /** The forwarder to host:port: its current port and secret (a fresh pair after the app may have been suspended). */
   connect(options: { host: string; port?: number } & EndpointOptions): Promise<{ localPort: number; url?: string; secret?: string }>
   status(): Promise<{ state: string; authURL?: string; ips?: string[] }>
-  stop(): Promise<void>
   /** Signs this iPhone's node out of Tailscale and forgets its state (after it was removed from the Mac). */
   logout?(): Promise<void>
   addListener(event: 'status', cb: (s: { state: string; authURL?: string; ips?: string[]; message?: string }) => void): Promise<{ remove: () => void }>
@@ -219,7 +217,6 @@ export const platform: PlatformKind = window.faroDesktop ? 'desktop' : window.fa
 export function mobileOS(): 'ios' | 'android' {
   return Capacitor.getPlatform?.() === 'android' ? 'android' : 'ios'
 }
-export function mobileNodeName(): string { return mobileOS() === 'android' ? 'faro-android' : 'faro-iphone' }
 
 /** Use the mobile shell in native clients and browser previews. */
 export const mobileLayout = platform === 'mobile' || /[?&]mobile\b/.test(location.search)
@@ -293,7 +290,6 @@ export function savedPairing(): Pairing | null {
  */
 export function savePairing(p: Pairing, token: string) {
   return changePairing(async () => {
-    await import('./calendar').then(m => m.prepareCalendarPairing(p.calendarStoreId))
     await writeDeviceSession(FaroSecure, { pairing: p, token })
     bindAndroidDrafts(p.calendarStoreId ?? p.publicKey, true)
     forgetMobileChat()
@@ -314,16 +310,13 @@ async function clearPairing(opts: { tailnet?: 'keep' | 'logout' }, onSessionClea
   await clearDeviceSession(FaroSecure)
   bindAndroidDrafts(undefined, true)
   forgetMobileChat()
-  const calendar = await import('./calendar')
-  const eraseCalendar = calendar.forgetCalendar().then(() => undefined, error => error)
   try {
     localStorage.removeItem(PAIRING_KEY)
     localStorage.removeItem('faro.mobile.place')
     sessionStorage.removeItem('faro.mobile.place')
   } catch {}
   onSessionCleared?.()
-  const calendarError = await eraseCalendar
-  if (platform !== 'mobile') { if (calendarError) throw calendarError; return }
+  if (platform !== 'mobile') return
   // On iOS the native forget call clears this app's notices without waiting to enumerate them.
   if (mobileOS() !== 'ios') {
     try {
@@ -337,7 +330,6 @@ async function clearPairing(opts: { tailnet?: 'keep' | 'logout' }, onSessionClea
   // here, not imported at the top: iphone.ts imports this module (Vite says it does not split it off; that is fine).
   await import('./notices/iphone.ts').then((m) => m.forgetLockScreen()).catch(() => undefined)
   if (opts.tailnet !== 'keep') await FaroTailscale.logout?.().catch(() => undefined)
-  if (calendarError) throw calendarError
 }
 
 const loadDeviceSession = async () => {
@@ -467,7 +459,7 @@ export async function resolveConnection(): Promise<Connection | null> {
     await approvalKey
     return { baseUrl: pairing.url ?? `http://${pairing.host}:${pairing.port}`, token }
   }
-  const [status] = await Promise.all([FaroTailscale.start({ hostname: mobileNodeName() }), approvalKey])
+  const [status] = await Promise.all([FaroTailscale.start(), approvalKey])
   if (status.state !== 'running') throw Object.assign(new Error('tailnet'), { tailnet: status })
   const endpoint = (opts?: EndpointOptions) => tailnetEndpoint(pairing.host, pairing.port, opts?.reset === true, opts?.checkTunnel === true, opts?.replacePort, opts?.refreshSignal)
   return { baseUrl: (await endpoint()).baseUrl, token, endpoint }

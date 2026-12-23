@@ -12,7 +12,7 @@ export default {
   tailnetOtherUser: 'Este dispositivo usa otra cuenta de Tailscale. Inicia sesión en Tailscale con la misma cuenta que en tu base.',
   tailnetTagged: 'Los dispositivos con etiqueta de Tailscale no pueden conectarse a Faro.',
   tailnetNotConnected: 'Faro todavía se está conectando a tu red privada. Prueba de nuevo en un momento.',
-  tailnetThisMac: 'En esta misma Mac, Faro se abre en su ventana, no a través de Tailscale.',
+  tailnetThisMac: 'En este mismo equipo, Faro se abre en su ventana, no a través de Tailscale.',
   tailnetUnknownPeer: 'No se pudo identificar este dispositivo en tu red privada.',
   tailnetUnreachable: 'Faro no responde en tu base.',
 

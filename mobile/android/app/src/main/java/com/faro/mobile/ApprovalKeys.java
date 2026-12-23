@@ -44,14 +44,8 @@ final class ApprovalKeys {
     }
 
     private static Public inspect(KeyStore ks, String alias) throws Exception {
-        String value = publicValue(ks, alias);
-        if (value == null) return new Public(null, false);
         PrivateKey key = (PrivateKey) ks.getKey(alias, null);
-        return new Public(value, info(key).isInsideSecureHardware());
-    }
-
-    synchronized Public current() throws Exception {
-        return inspect(SecureItems.keyStore(), slots.getString("active", null));
+        return new Public(publicValue(ks, alias), info(key).isInsideSecureHardware());
     }
 
     synchronized Public create(boolean pending) throws Exception {

@@ -9,7 +9,7 @@ import * as phone from './notices/iphone.ts'
 import { approvalLine, approvalWords, askChoice, catchUp as catchUpPlan, destinationOf, inbox, keptInBitacora, lockWords, macContext, noticeLine, offers, readDelivered, readNotice, readNotices, onItsBar, readTap, saysApproval, saysNotice, tapOf, toldLine, toldOrder, toldShown, type Destination, type Known, type Line, type Moment, type Notice, type NoticeAsk, type Permission, type Screen, type Tap, type Target, type ToldLine } from './notices/rules.ts'
 import { FaroTailscale, phoneProof, platform, resetTailnetPort } from './platform.ts'
 import { onPresenceReady } from './presence.ts'
-import { api, bump, getState, hasClient, onStateChange, requestBook, requestConversation, useStore, whenSynced, type Approval } from './store.ts'
+import { api, bump, forgetRequests, getState, hasClient, onStateChange, requestBook, requestConversation, useStore, whenSynced, type Approval } from './store.ts'
 import { watchMacUpdates } from './updates.ts'
 
 export type { Line, Target } from './notices/rules.ts'
@@ -82,6 +82,32 @@ function tellMac() {
   macTimer = window.setTimeout(() => mac.noticeContext!(macContext(screen, { visible: document.visibilityState === 'visible', focused: document.hasFocus() })), 50)
 }
 
+// ── Somebody at the window ───────────────────────────────────────────────────────────────────────────────
+
+/** What this window shows and nobody has seen yet, for all it knows. */
+const untouched = new Map<string, () => void>()
+const TOUCHES = ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const
+
+/**
+ * A window left in front may be in an empty room: what it shows is seen once she touches it, and until then her phone
+ * may ring for it (server/src/services/push.ts). A phone in front is in her hand. `what`: newer words of the same
+ * place take the place of the ones nobody saw.
+ */
+function whenTouched(what: string, go: () => void) {
+  if (platform === 'mobile') return go()
+  if (!untouched.size) for (const type of TOUCHES) window.addEventListener(type, touched, { capture: true, passive: true })
+  untouched.set(what, go)
+}
+
+function touched(e: Event) {
+  // The page moved under a pointer that is still.
+  if (e.type === 'pointermove' && !(e as PointerEvent).movementX && !(e as PointerEvent).movementY) return
+  for (const type of TOUCHES) window.removeEventListener(type, touched, { capture: true })
+  const seen = [...untouched.values()]
+  untouched.clear()
+  for (const go of seen) go()
+}
+
 // ── The quiet line ───────────────────────────────────────────────────────────────────────────────────────
 
 let line: (Line & { key: number }) | null = null
@@ -89,15 +115,20 @@ let lineTimer: number | undefined
 let lineKey = 0
 const lineSubs = new Set<() => void>()
 
-function showLine(l: Line) {
+/** `notice`: the one whose own words the line says, so she has been told. */
+function showLine(l: Line, notice?: string) {
   line = { ...l, key: ++lineKey }
   clearTimeout(lineTimer)
-  lineTimer = window.setTimeout(dismissLine, l.urgent ? 10_000 : 6000)
+  whenTouched('line', () => {
+    lineTimer = window.setTimeout(dismissLine, l.urgent ? 10_000 : 6000)
+    if (notice) tell([notice])
+  })
   lineSubs.forEach((s) => s())
 }
 
 function dismissLine() {
   clearTimeout(lineTimer)
+  untouched.delete('line')
   if (!line) return
   line = null
   lineSubs.forEach((s) => s())
@@ -197,10 +228,12 @@ let badgeNow = -1
 
 /** The number on the iPhone's icon and on the Mac's: what waits for her permission plus what nobody saw. */
 function setBadge(n: number) {
+  // The phone's icon is also written while this page sleeps (a push, the background refresh): what this page wrote last
+  // says nothing of the number there now.
+  if (platform === 'mobile') return phone.setBadge(n)
   if (n === badgeNow) return
   badgeNow = n
   if (platform === 'desktop') window.faroDesktop?.setBadge?.(n)
-  else if (platform === 'mobile') phone.setBadge(n)
 }
 
 interface Summary {
@@ -385,15 +418,11 @@ async function catchUp() {
   for (const id of plan.remember) remember(id)
   // What this page itself counts as said now was shown here: the Mac does not offer it to the lock screen later.
   if (platform === 'mobile' && plan.remember.length) void phone.confirmShown(plan.remember)
-  markSeen(plan.seen)
-  tell(plan.told)
-  if (plan.line) say(plan.line)
-}
-
-/** A line in the window; when it is a notice's own words, she has now been told. */
-function say(l: Line) {
-  if (l.tap.noticeId) tell([l.tap.noticeId])
-  showLine(l)
+  whenTouched('catch-up', () => {
+    markSeen(plan.seen)
+    tell(plan.told)
+  })
+  if (plan.line) showLine(plan.line, plan.line.tap.noticeId)
 }
 
 // ── Events from the server ───────────────────────────────────────────────────────────────────────────────
@@ -405,9 +434,9 @@ function onNotice(n: Notice) {
   if (platform === 'mobile' && (n.kind === 'brief' || n.kind === 'digest')) void phone.dropScheduledBrief()
   if (says === 'lock') return void onLockScreen(n.id, lockWords(n, lockSafe), tapOf(n), { urgent: n.urgent, ask: n.ask })
   remember(n.id)
-  if (says === 'line') say(noticeLine(n))
+  if (says === 'line') showLine(noticeLine(n), n.id)
   // Quiet because the Bitácora is in front: it is read there, so it is told (kept there), not just marked seen.
-  else if (says === 'seen') keptInBitacora(n, screen) ? tell([n.id]) : markSeen([n.id])
+  else if (says === 'seen') whenTouched(n.id, () => (keptInBitacora(n, screen) ? tell([n.id]) : markSeen([n.id])))
 }
 
 function onApproval(a: Approval) {
@@ -471,6 +500,8 @@ export function handleNoticeEvent(e: any) {
     case 'notification': {
       const n = readNotice(e.notification)
       if (n) onNotice(n)
+      // The phone keeps a stand-in of this one for a minute later, and there is nothing left for it to say.
+      if (e.notification?.standIn) syncScheduleSoon()
       return
     }
     case 'notification.read':
@@ -512,8 +543,10 @@ export function handleNoticeEvent(e: any) {
 type Opener = (place: Place) => void
 let opener: Opener | undefined
 
-/** To the chat as she left it (no conversation is asked for): where she writes to Faro. */
+/** To the chat as she left it, by her own choice: where an earlier tap asked to go is not followed any more. */
 export function openChat() {
+  forgetTap()
+  forgetRequests()
   opener?.('faro')
 }
 
@@ -701,6 +734,7 @@ export function resetNotices() {
   badgeRead++
   pendingSeen = []
   awaitingConfirmation.clear()
+  untouched.clear()
   told.clear()
   dismissed.clear()
   dismissedVersion++
@@ -776,7 +810,7 @@ export function useTold(today: unknown, all = false, visible = true): LogbookNot
     .map((n) => n.id)
     .join(' ')
   useEffect(() => {
-    if (facing && visible && unseen) tell(unseen.split(' '))
+    if (facing && visible && unseen) whenTouched('bitacora', () => tell(unseen.split(' ')))
   }, [facing, visible, unseen])
   return ordered
 }

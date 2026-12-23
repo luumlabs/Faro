@@ -229,7 +229,8 @@ struct FaroRouter: Router {
 
 /// The bridge with Faro's own small native pieces: the app badge, notices outside the app (FaroNotices.swift), the
 /// launch tap handed to the router, the file router above, the keyboard told to the page, the status-bar tap, the
-/// haptics (FaroHapticsPlugin below) and keeping the files Faro hands her (FaroFiles.swift).
+/// haptics (FaroHapticsPlugin below), the screen kept on (FaroScreenPlugin below) and keeping the files Faro hands her
+/// (FaroFiles.swift).
 class FaroBridgeViewController: CAPBridgeViewController {
     private var bootCookies = false
     private var bootHTTP = false
@@ -327,6 +328,7 @@ class FaroBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(FaroBadgePlugin())
         bridge?.registerPluginInstance(FaroNoticesPlugin())
         bridge?.registerPluginInstance(FaroHapticsPlugin())
+        bridge?.registerPluginInstance(FaroScreenPlugin())
         bridge?.registerPluginInstance(FaroFilesPlugin())
         bridge?.registerPluginInstance(FaroWritingPlugin())
         // Faro's delegate stays in front of Capacitor's router and hands it what waited (FaroNotices.swift).
@@ -553,6 +555,24 @@ public class FaroHapticsPlugin: CAPPlugin, CAPBridgedPlugin {
                 generator.impactOccurred(intensity: 0.35)
                 generator.prepare()
             }
+            call.resolve()
+        }
+    }
+}
+
+/// `FaroScreen.stayOn({ on })`: the screen does not go out by itself while Faro is in front (ui/src/api/screen-on.ts).
+@objc(FaroScreenPlugin)
+public class FaroScreenPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "FaroScreenPlugin"
+    public let jsName = "FaroScreen"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "stayOn", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func stayOn(_ call: CAPPluginCall) {
+        let on = call.getBool("on") ?? false
+        DispatchQueue.main.async {
+            UIApplication.shared.isIdleTimerDisabled = on
             call.resolve()
         }
     }

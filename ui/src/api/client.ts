@@ -26,8 +26,6 @@ export const RESUME_PING_MS = 850
 export const NATIVE_PATH_TRUST_MS = 5000
 export { GET_MS, EXPORT_MS, readLimit }
 
-/** What Face ID says when the caller has no sentence of its own (the live views carry no words: components/chat/live.ts). */
-const proofReason = (_path: string) => t('ajustes.motivoPrueba')
 /** What a picture is asked for by: its id, and how large a copy of it. */
 const sized = (image: string, side?: PictureSide) => (side ? `${image}?side=${side}` : image)
 const monoNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
@@ -298,8 +296,8 @@ export class FaroClient {
    * api/keep-file.ts): its address and every header it goes with, the fingerprint's proof among them (`proof`, as
    * `signedBlob` sends it). Never kept: asked again, and signed again, for every download.
    */
-  async signedFileRequest(path: string, reason?: string): Promise<{ url: string; headers: Record<string, string> }> {
-    const sent = await this.proof('GET', path, undefined, reason, true)
+  async signedFileRequest(path: string): Promise<{ url: string; headers: Record<string, string> }> {
+    const sent = await this.proof('GET', path, undefined, true)
     return { url: await this.url(path), headers: { authorization: `Bearer ${this.conn.token}`, ...sent.headers } }
   }
 
@@ -318,12 +316,12 @@ export class FaroClient {
    * A request that may give Faro more hand (shared/widening.ts). On the Mac, and in a development tab, it is a plain
    * request: the server decides. On the iPhone, when it `widens`, it carries her proof: a one-use number from the
    * Mac and a Face ID signature over exactly this method, this path and this body (shared/proof.ts), so the phone's
-   * token alone never does it. `reason` is the sentence Face ID shows (without one, the sentence of that kind of
-   * request). The body is hashed for the signature and goes straight to the request: it is never kept, logged or
-   * repeated. Screens call it through ajustes/acts.ts `signed`.
+   * token alone never does it. What Face ID says is the phone's own (SigningReason.swift and .java). The body is hashed
+   * for the signature and goes straight to the request: it is never kept, logged or repeated. Screens call it through
+   * ajustes/acts.ts `signed`.
    */
-  signed = async <T = any>(method: string, path: string, body: unknown, reason?: string, widens = true): Promise<T> => {
-    const sent = await this.proof(method, path, body, reason, widens)
+  signed = async <T = any>(method: string, path: string, body: unknown, widens = true): Promise<T> => {
+    const sent = await this.proof(method, path, body, widens)
     return this.request<T>(method, path, sent.body, sent.headers)
   }
 
@@ -331,18 +329,18 @@ export class FaroClient {
    * `signed` for an answer that is a file: the same proof, and the good answer comes back as a Blob of the bytes the
    * server streamed, never turned into a string or parsed (the export of her whole history is hundreds of MB).
    */
-  signedBlob = async (method: string, path: string, body: unknown, reason?: string, widens = true): Promise<Blob> => {
-    const sent = await this.proof(method, path, body, reason, widens)
+  signedBlob = async (method: string, path: string, body: unknown, widens = true): Promise<Blob> => {
+    const sent = await this.proof(method, path, body, widens)
     return this.request<Blob>(method, path, sent.body, sent.headers, 'blob')
   }
 
   /** What a request carries: as it was (the Mac, a change that widens nothing), or with her Face ID proof (the iPhone). */
-  private async proof(method: string, path: string, body: unknown, reason: string | undefined, widens: boolean): Promise<{ body?: Record<string, unknown>; headers: Record<string, string> }> {
+  private async proof(method: string, path: string, body: unknown, widens: boolean): Promise<{ body?: Record<string, unknown>; headers: Record<string, string> }> {
     if (proofPlan(platform, widens) === 'plain') return plainRequest(method, body)
     const nonce = String((await this.post<{ nonce: string }>('/api/rules/nonce')).nonce)
     let signature: string
     try {
-      signature = (await FaroSecure.sign({ message: proofMessage(method, path, nonce, body), reason: reason || proofReason(path), lang })).signature
+      signature = (await FaroSecure.sign({ message: proofMessage(method, path, nonce, body), lang })).signature
     } catch (e) {
       throw biometricError(e, this.baseHost?.())
     }

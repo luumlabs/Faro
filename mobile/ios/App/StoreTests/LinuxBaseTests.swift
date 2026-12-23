@@ -34,7 +34,7 @@ final class LinuxBaseTests: XCTestCase {
         let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: input))
         try FileManager.default.removeItem(at: input)
         let items = SecureItems()
-        guard try !items.hasDeviceSession() else {
+        guard try !paired(items) else {
             throw TestError.invalidFixture
         }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -85,8 +85,8 @@ final class LinuxBaseTests: XCTestCase {
                 let timer;
                 try {
                   const s = await Promise.race([plugin.status(), new Promise((_, reject) => { timer = setTimeout(reject, 1500); })]);
-                  return {state: s.state, forwarders: s.forwarders.length, hasAddress: !!s.ips?.length};
-                } catch { return {state: 'unavailable', forwarders: 0, hasAddress: false}; }
+                  return {state: s.state, hasAddress: !!s.ips?.length};
+                } catch { return {state: 'unavailable', hasAddress: false}; }
                 finally { clearTimeout(timer); }
               })();
               const [named, numeric, native] = await Promise.all([probe(paired), probe(ip), status]);
@@ -163,7 +163,7 @@ final class LinuxBaseTests: XCTestCase {
             try await waitFor("!!document.querySelector('.writing-pad [role=alert] button:last-child')", "Missing erase confirmation")
             _ = try await web.evaluateJavaScript("document.querySelector('.writing-pad [role=alert] button:last-child').click()")
             try await waitFor("!document.querySelector('.writing-pad')", "Failed to close local workspace")
-            XCTAssertFalse(try items.hasDeviceSession())
+            XCTAssertFalse(try paired(items))
         }
         // The only test-specific transport setting is the coordinator. The app performs the actual pairing.
         let running = try await web.callAsyncJavaScript("""
@@ -442,8 +442,13 @@ final class LinuxBaseTests: XCTestCase {
             try Data().write(to: documents.appendingPathComponent("faro-passage-verified"), options: .atomic)
         }
         try await waitFor("!!document.querySelector('.wl-setup')", "The revoked device did not return to pairing.", seconds: 30)
-        XCTAssertFalse(try items.hasDeviceSession())
+        XCTAssertFalse(try paired(items))
         #endif
+    }
+
+    /// Whether this simulator's app keeps a pairing, in either way one has been kept (ui/src/api/device-session.ts).
+    private func paired(_ items: SecureItems) throws -> Bool {
+        try items.get("pairedDevice.v1") != nil || items.get("deviceToken") != nil
     }
 
     @MainActor private func verifyVisibleNavigation(in web: WKWebView) async throws -> Data {

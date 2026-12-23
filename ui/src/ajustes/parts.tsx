@@ -165,7 +165,7 @@ export function TextLine({ label, value, placeholder, maxLength, onSave }: { lab
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
             // Esc deja el texto como estaba, sin cerrar la hoja.
-            if (e.key === 'Escape') {
+            if (e.key === 'Escape' && editing.current) {
               e.preventDefault()
               e.stopPropagation()
               setText(value)

@@ -513,7 +513,7 @@ export async function answerAsk(id: string, c: Choice, renderedToken?: string): 
     const r = 'later' in c
       ? await api().post(ENDPOINTS.later(id), {})
       : applies
-        ? await api().signed('POST', ENDPOINTS.answer(id), { ...c, vaultEditToken: renderedToken }, tx('ajustes.motivoCofre'))
+        ? await api().signed('POST', ENDPOINTS.answer(id), { ...c, vaultEditToken: renderedToken })
         : await api().post(ENDPOINTS.answer(id), vault ? { ...c, vaultEditToken: renderedToken } : c)
     if (clientEpoch !== getState().clientEpoch) throw new ChoiceRejected()
     const fresh = readAsk(r)

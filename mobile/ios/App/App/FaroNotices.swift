@@ -34,7 +34,6 @@ struct FaroNoticeConfig: Codable {
     var port: Int
     var url: String?
     var fetchToken: String
-    var hostname: String?
 
     static let account = "config"
     static let keyAccount = "key"
@@ -42,7 +41,7 @@ struct FaroNoticeConfig: Codable {
     // A registration rotates both credentials. A previous request can finish, even with a 401,
     // while a new registration is already installed. Keep the revision in this process only.
     private static let serial = OSAllocatedUnfairLock(initialState: UInt64(0))
-    private enum CodingKeys: String, CodingKey { case mode, host, port, url, fetchToken, hostname }
+    private enum CodingKeys: String, CodingKey { case mode, host, port, url, fetchToken }
     var revision = FaroNoticeConfig.serial.withLock { $0 }
     var isCurrent: Bool { Self.serial.withLock { $0 == revision } }
 
@@ -133,7 +132,7 @@ enum FaroMac {
         guard config.isCurrent else { throw FaroNoticeError.notConfigured }
         var url: URL
         if config.mode == "tailscale" {
-            let ep = try await FaroTailnet.endpoint(hostname: config.hostname ?? "faro-iphone", host: config.host, port: UInt16(clamping: config.port), timeout: max(5, timeout - 6))
+            let ep = try await FaroTailnet.endpoint(host: config.host, port: UInt16(clamping: config.port), timeout: max(5, timeout - 6))
             guard let u = URL(string: "http://127.0.0.1:\(ep.port)\(path)?_ft=\(ep.secret.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")") else { throw FaroNoticeError.notConfigured }
             url = u
         } else {
@@ -211,15 +210,15 @@ enum FaroLockScreen {
             } catch {
                 log.error("post: \(noticeFailure(error), privacy: .public)")
             }
-            // The real brief or digest arrived: its stand-in for today is not needed.
-            if item.kind == "brief" || item.kind == "digest" { await dropTodaysStandIn(config) }
         }
         return posted
     }
 
-    private static func day(_ d: Date) -> String {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
-        return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+    /// An instant as the base writes it.
+    private static func instant(_ text: String) -> Date? {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return iso.date(from: text)
     }
 
     private static func scheduled(_ r: UNNotificationRequest) -> [String: Any]? {
@@ -227,22 +226,12 @@ enum FaroLockScreen {
         return faro
     }
 
-    static func dropTodaysStandIn(_ config: FaroNoticeConfig) async {
-        let center = UNUserNotificationCenter.current()
-        let today = day(Date())
-        let pending = await center.pendingNotificationRequests().filter { r in scheduled(r).map { $0["scheduled"] as? String == "brief" && $0["day"] as? String == today } == true }
-        guard config.isCurrent, !Task.isCancelled else { return }
-        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier))
-    }
-
     /// Keeps the phone's own schedule equal to the Mac's list (the web view's syncSchedule, natively).
     static func schedule(_ upcoming: [FetchAnswer.Upcoming], config: FaroNoticeConfig? = nil) async {
         let center = UNUserNotificationCenter.current()
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         var want: [String: (FetchAnswer.Upcoming, Date)] = [:]
         for u in upcoming {
-            guard let at = iso.date(from: u.at), at > Date() else { continue }
+            guard let at = instant(u.at), at > Date() else { continue }
             want[String(FaroNotice.numericId("sched:\(u.key)"))] = (u, at)
         }
         let pending = await center.pendingNotificationRequests()
@@ -253,7 +242,7 @@ enum FaroLockScreen {
         for (id, (u, at)) in want {
             guard config?.isCurrent != false, !Task.isCancelled else { return }
             let target = u.target.mapValues { $0.any }
-            let metadata: [String: Any] = ["target": target, "scheduled": u.kind, "at": u.at, "day": day(at)]
+            let metadata: [String: Any] = ["target": target, "scheduled": u.kind, "at": u.at]
             if let existing = byID[id] {
                 guard let previous = scheduled(existing) else { continue }
                 if existing.content.title == u.title, existing.content.body == u.body,
@@ -275,6 +264,7 @@ enum FaroLockScreen {
     fileprivate static func apply(_ a: FetchAnswer, config: FaroNoticeConfig) async -> Int {
         let posted = await post(a.notices, config: config)
         guard config.isCurrent, !Task.isCancelled else { return posted }
+        // What is over, and the stand-ins of what was just posted: the real one came, so they do not ring again.
         await FaroNotice.clear(a.clear)
         guard config.isCurrent, !Task.isCancelled else { return posted }
         try? await UNUserNotificationCenter.current().setBadgeCount(max(0, min(a.badge, 999)))
@@ -499,9 +489,8 @@ final class FaroNotificationDelegate: NSObject, UNUserNotificationCenterDelegate
         if notification.request.trigger is UNPushNotificationTrigger {
             guard let id = FaroNotice.noticeId(of: notification.request) else { return completionHandler([]) }
             Task {
-                // The web view's own event may be a moment behind the push.
-                let live = await FaroHandled.shared.wait(for: id, timeout: 1.5)
-                completionHandler(live ? [] : [.banner, .list, .sound])
+                let said = await FaroHandled.shared.says(id, timeout: 1.5) { UIApplication.shared.applicationState == .active }
+                completionHandler(said ? [] : [.banner, .list, .sound])
             }
             return
         }
@@ -670,6 +659,10 @@ public class FaroNoticesPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func status(_ call: CAPPluginCall) {
+        Task { await answerStatus(call) }
+    }
+
+    private func answerStatus(_ call: CAPPluginCall) async {
         let config = FaroNoticeConfig.load()
         let stats = FaroBackgroundStats.load()
         let iso = ISO8601DateFormatter()
@@ -680,7 +673,8 @@ public class FaroNoticesPlugin: CAPPlugin, CAPBridgedPlugin {
         if let v = stats.lastPosted { background["lastPosted"] = v }
         if let v = stats.lastError { background["lastError"] = v }
         let refresh: String
-        switch UIApplication.shared.backgroundRefreshStatus {
+        // UIKit is only asked on the main thread, and a plugin's call comes on Capacitor's own.
+        switch await MainActor.run(body: { UIApplication.shared.backgroundRefreshStatus }) {
         case .available: refresh = "available"
         case .denied: refresh = "denied"
         case .restricted: refresh = "restricted"
@@ -705,7 +699,7 @@ public class FaroNoticesPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let token = call.getString("fetchToken"), !token.isEmpty, let host = call.getString("host") else {
             return call.reject("Faltan datos", "INVALID_ARGUMENT")
         }
-        let config = FaroNoticeConfig(mode: call.getString("mode") ?? "tailscale", host: host, port: call.getInt("port") ?? 80, url: call.getString("url"), fetchToken: token, hostname: call.getString("hostname"))
+        let config = FaroNoticeConfig(mode: call.getString("mode") ?? "tailscale", host: host, port: call.getInt("port") ?? 80, url: call.getString("url"), fetchToken: token)
         guard let key = call.getString("key").flatMap({ Data(base64Encoded: $0) }), key.count == 32 else {
             return call.reject("Faltan datos", "INVALID_ARGUMENT")
         }

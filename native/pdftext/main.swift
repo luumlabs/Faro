@@ -27,20 +27,22 @@ guard let doc = PDFDocument(url: URL(fileURLWithPath: args[1])) else { emit(["er
 if doc.isLocked && !doc.unlock(withPassword: "") { emit(["error": "locked"]) }
 
 var text = ""
+var length = 0 // of `text`: Swift counts characters one by one, and doing it afresh at every page weighs on a long PDF
 var read = 0
 var cut = false
 for i in 0..<doc.pageCount {
-  if text.count >= maxChars {
+  if length >= maxChars {
     cut = true
     break
   }
   if let page = doc.page(at: i)?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !page.isEmpty {
-    if !text.isEmpty { text += "\n\n" }
-    text += page
+    let words = text.isEmpty ? page : "\n\n" + page
+    text += words
+    length += words.count
   }
   read += 1
 }
-if text.count > maxChars {
+if length > maxChars {
   text = String(text.prefix(maxChars))
   cut = true
 }

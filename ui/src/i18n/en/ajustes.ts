@@ -9,7 +9,6 @@ export default {
   cuidadoso: 'Careful',
   autonomoDetalle: 'I carry out your requests from start to finish. You authorize payments at checkout or in advance.',
   cuidadosoDetalle: 'I work independently and check with you before sensitive actions like sending messages, deleting files or paying.',
-  activarAutonomo: 'Enable autonomous mode in Faro',
   modoSinCambio: 'Could not change the mode.',
   seguimiento: 'Follow-up',
   resumenTrabajo: 'Follow-up, search and voice',
@@ -95,7 +94,6 @@ export default {
   dictadoQue: 'With the SenseVoice model (240 MB), what you say is transcribed on your Mac and never leaves it: it understands English, Chinese, Japanese, Korean and Cantonese, but not Spanish.',
 
   // 3. How you like it
-  motivoRegla: 'Remove this rule: Faro will be able to do more without asking you',
   reglaPermite: 'I don’t ask before {que}.',
   reglaPregunta: 'I always ask before {que}.',
   reglaNunca: 'Never: {que}.',
@@ -189,6 +187,7 @@ export default {
   visto: 'seen {when}',
   sinVer: 'not connected yet',
   redEncendida: 'The private network is on.',
+  redEncendidaHasta: 'The private network is on, allowed until {day}.',
   redEncendiendo: 'Turning on the private network…',
   redSinSesion: 'The private network needs you to sign in.',
   redSinAprobar: 'This Mac still needs approving in Tailscale.',
@@ -276,7 +275,6 @@ export default {
   escribeFrase: 'Type <b>{frase}</b> to confirm.',
   fraseBorrar: 'erase everything',
   fraseLabel: 'Phrase to confirm',
-  motivoBorrar: 'Erase everything Faro keeps about you',
 
   // What I think with: disconnecting, signing in with an account, what I spend
   modeloSinConectar: '{label} is disconnected',
@@ -383,12 +381,6 @@ export default {
   pushClave: 'Key ID',
   pushArchivo: 'The contents of the .p8 file',
   pushGuardar: 'Save key',
-  motivoPrueba: 'Confirm it’s you: this gives Faro more room to act',
-  motivoLlave: 'Connect this key so Faro thinks with it',
-  motivoCofre: 'Change this saved account as Faro proposes',
-  motivoTope: 'Raise or remove the cap on what Faro can spend',
-  motivoGuardarContrasena: 'Save this password so Faro can use it',
-  motivoGuardarTarjeta: 'Save this card so Faro can pay with it',
   avisosApagadosIos: 'Notices are off in the Settings of this {device}: turn them on there to receive them.',
   avisosSinSegundoPlano: 'Background App Refresh is off on this {device}: without it, notices only arrive while Faro is open.',
   avisosBajoConsumo: 'In Low Power Mode, iOS does not let Faro look in the background.',
@@ -426,7 +418,4 @@ export default {
   contrasenaNueva: 'Enter a new password',
   quienLaUsa: 'Who can use it',
   protonPassNotaEditar: 'Its password lives in Proton Pass; only its details and access change here.',
-  motivoEditarCofre: 'Update this saved account in your Vault',
-  motivoBorrarCofre: 'Remove this item from your Vault',
-  motivoExportar: 'Export everything Faro keeps about you',
 }

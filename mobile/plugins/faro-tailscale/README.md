@@ -1,15 +1,9 @@
 # FaroTailscale (Capacitor plugin, iOS)
 
-> **Note.** This folder is the reference copy of the plugin's Swift sources. The Faro app does not need the manual
-> wiring described below: it builds the plugin from `mobile/plugins/faro-tailscale`, a Swift package that
-> Capacitor adds by itself on `npx cap sync ios`, with `TailscaleKit.xcframework` built by
-> `native/ios/build-tailscalekit.sh`. The steps below are for a Capacitor project that does not use that package.
-
-Embeds a Tailscale node in the Faro iPhone app with **TailscaleKit** (Tailscale's
-official `libtailscale` Swift wrapper). The Tailscale VPN app is **not** needed.
-The plugin then exposes **loopback forwarders**: the WebView talks plain
-HTTP/WebSocket to `http://127.0.0.1:<localPort>`, and each TCP connection is
-piped through the tailnet to the Faro base (the `faro-tsnet` sidecar, port 80).
+Embeds a Tailscale node in Faro's iPhone and iPad app with **TailscaleKit** (Tailscale's official `libtailscale` Swift
+wrapper). The Tailscale VPN app is **not** needed. The plugin then exposes **loopback forwarders**: the WebView talks
+plain HTTP/WebSocket to `http://127.0.0.1:<localPort>`, and each TCP connection is piped through the tailnet to the
+Faro base (the `faro-tsnet` sidecar, port 80).
 
 ```
 WKWebView ──http/ws──▶ 127.0.0.1:<localPort> (NWListener)
@@ -18,124 +12,37 @@ WKWebView ──http/ws──▶ 127.0.0.1:<localPort> (NWListener)
                  tailnet (WireGuard, userspace) ──▶ <base>:80 (faro-tsnet) ──▶ Faro server
 ```
 
+Android's app has a plugin of the same name and contract (`FaroTailscalePlugin.java`, over `native/tsnet/androidclient`).
+
 | File | Purpose |
 |---|---|
 | `FaroTailscalePlugin.swift` | Capacitor glue (`CAPPlugin` + `CAPBridgedPlugin`, jsName `FaroTailscale`) |
 | `TailnetController.swift` | Owns the `TailscaleNode`, state tracking, dialing |
+| `ForegroundGate.swift` | What holds everything back while the node is being told it woke |
 | `LoopbackForwarder.swift` | `NWListener` on 127.0.0.1 + bidirectional piping (Foundation/Network only) |
-| `TailnetJournal.swift` | Local state transitions, elapsed milliseconds and numeric results in `Library/Caches/Faro/tailnet-timing.log`. The file resets at 512 KiB. Initialization removes the two legacy raw logs from this cache. |
-| `definitions.ts` | TypeScript interface + `registerPlugin<FaroTailscalePlugin>('FaroTailscale')` |
-| `../Frameworks/TailscaleKit.xcframework` | iOS device arm64 + iOS Simulator arm64, built by `../build-tailscalekit.sh` |
+| `TailnetBackground.swift` | The way to the base for the app's own native code, with no WebView |
+| `TailnetJournal.swift` | Local state transitions, elapsed milliseconds and numeric results, a dated line for each, in `Library/Caches/Faro/tailnet-timing.log`. The file resets at 512 KiB. Initialization removes the two legacy raw logs from this cache. |
+| `ui/src/api/platform.ts` | The page's side: the interface and `registerPlugin('FaroTailscale')` |
+| `ios/Frameworks/TailscaleKit.xcframework` | A link to `native/ios/Frameworks`: iOS device arm64 + iOS Simulator arm64, built by `native/ios/build-tailscalekit.sh` |
 
 ## Requirements
 
-* **iOS deployment target ≥ 18.1** — that is TailscaleKit's minimum (set by the
-  official Xcode project). With a lower target, `import TailscaleKit` fails to compile.
-* **Simulator: arm64 only** (Apple Silicon Macs). The xcframework has no x86_64
-  simulator slice. Normal Run builds only the active arch, which is fine; for
-  generic/CI simulator builds add `EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64`
-  to the App target.
-* Capacitor 7 or 8 with Swift Package Manager (verified against
-  capacitor-swift-pm 7.6.10 and 8.6.0, in both Swift 5 and Swift 6 language modes).
+* **iOS deployment target ≥ 18.1** — that is TailscaleKit's minimum (set by the official Xcode project). With a lower
+  target, `import TailscaleKit` fails to compile.
+* **Simulator: arm64 only** (Apple Silicon Macs). The xcframework has no x86_64 simulator slice.
+* `NSAllowsLocalNetworking` in the app's Info.plist (the page loads `http://127.0.0.1:<port>`, with no TLS on loopback)
+  and `NSLocalNetworkUsageDescription`: on the same Wi-Fi the node talks straight to the base, and iOS asks for it once.
+  If denied, traffic still works through NAT traversal and the relays, just slower.
 
-## Wiring it into the Capacitor iOS app (`mobile/ios/App`)
+`npx cap sync ios` adds the package to the app by itself. No entitlements or Network Extension are needed: TailscaleKit
+runs entirely in userspace inside the app process.
 
-### 1. Add TailscaleKit.xcframework — Embed & Sign
+## The page's side
 
-1. Open `App.xcworkspace` (or `App.xcodeproj`) in Xcode and select the **App** target.
-2. General → **Frameworks, Libraries, and Embedded Content** → `+` → *Add Other…* →
-   *Add Files…* → choose `native/ios/Frameworks/TailscaleKit.xcframework`
-   (leave "Copy items if needed" **off** to keep referencing the repo copy).
-3. Set its Embed column to **Embed & Sign**. (The framework is unsigned; Xcode
-   signs it with your team when embedding. It is a dynamic framework, so it must be embedded.)
-
-Xcode adds it to *Link Binary With Libraries* and *Embed Frameworks*
-(Code Sign On Copy) and sets the framework search path automatically.
-
-### 2. Add the plugin sources to the App target
-
-Add all six Swift files in this folder to the **App** target, including
-`ForegroundGate.swift`, `TailnetBackground.swift` and `TailnetJournal.swift`.
-Do not add `README.md` / `definitions.ts` to the target. The App target
-already depends on Capacitor through SPM (`CapApp-SPM`), so `import Capacitor`
-resolves; `import TailscaleKit` resolves via step 1.
-
-### 3. Register the plugin instance
-
-Local (non-npm) plugins must be registered by hand. Create
-`App/MainViewController.swift`:
-
-```swift
-import UIKit
-import Capacitor
-
-class MainViewController: CAPBridgeViewController {
-    override open func capacitorDidLoad() {
-        bridge?.registerPluginInstance(FaroTailscalePlugin())
-    }
-}
-```
-
-Then in `Main.storyboard` select the *Bridge View Controller* scene and set
-Identity inspector → **Custom Class** to `MainViewController` (Module: `App`,
-"Inherit Module From Target" checked).
-
-### 4. Info.plist
-
-```xml
-<!-- Lets the WebView/URLSession load http://127.0.0.1:<port> (no TLS on loopback). -->
-<key>NSAppTransportSecurity</key>
-<dict>
-    <key>NSAllowsLocalNetworking</key>
-    <true/>
-</dict>
-
-<!-- Recommended: lets Tailscale talk peer-to-peer to the base on the same Wi-Fi
-     (direct LAN UDP triggers iOS's Local Network prompt). If denied, traffic
-     still works via NAT traversal/DERP relays, just slower. -->
-<key>NSLocalNetworkUsageDescription</key>
-<string>Faro connects directly to your base on this network for faster, private access.</string>
-```
-
-No entitlements or Network Extension are needed (TailscaleKit runs entirely in
-userspace inside the app process). TailscaleKit uses WireGuard encryption, so
-answer App Store export-compliance questions accordingly.
-
-## Using it from the web side
-
-Copy `definitions.ts` into the UI (or import it from here), then:
-
-```ts
-import { FaroTailscale } from './definitions';
-import { Browser } from '@capacitor/browser'; // or window.open
-
-await FaroTailscale.addListener('status', async (s) => {
-  if (s.state === 'needsLogin' && s.authURL) await Browser.open({ url: s.authURL });
-});
-
-await FaroTailscale.start({ hostname: 'faro-iphone' });
-
-// Call once the node is running. Use the actual paired base's DNS name.
-async function endpoint(host: string, path: '/api/health' | '/api/events') {
-  const { url, secret } = await FaroTailscale.connect({ host, port: 80 });
-  const target = new URL(path, url);
-  target.searchParams.set('_ft', secret);
-  if (path === '/api/events') target.protocol = 'ws:';
-  return target.href;
-}
-
-async function openEvents(host: string, token: string) {
-  const health = await fetch(await endpoint(host, '/api/health'));
-  if (!health.ok) throw new Error('Faro base unavailable');
-  const ws = new WebSocket(await endpoint(host, '/api/events'));
-  ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token }));
-  return ws;
-}
-```
-
-* `host` is the base's MagicDNS name or tailnet IP — the `faro-tsnet` sidecar
-  reports both in its `running` event (`dnsName`, `ips`). Prefer the full
-  MagicDNS name or the 100.x address.
+* `start()` resolves once the node is `running`, `needsLogin` (with `authURL`) or `needsMachineAuth`; it
+  rejects on an error or after 60 s (the node keeps trying and `status` events go on).
+* `connect({ host, port })`: `host` is the base's MagicDNS name or tailnet IP — the `faro-tsnet` sidecar reports both in
+  its `running` event (`dnsName`, `ips`). Prefer the full MagicDNS name or the 100.x address.
 * `connect()` returns `{localPort, url, secret}`. Every connection must send
   `secret` as the `_ft` query parameter of its **first request line**
   (`GET /api/state?_ft=<secret> HTTP/1.1`; the UI adds it to every URL, so CORS
@@ -146,16 +53,12 @@ async function openEvents(host: string, token: string) {
   closed immediately (the dial is never left blocking while waiting for login).
 * Caps: 16 connections may wait for their first request line (the oldest is
   dropped first), 80 in all; 10 s to identify, 5 min idle.
-* Every request reaching the Faro server carries `X-Faro-Tailnet-User`,
-  `X-Faro-Tailnet-Node`, `X-Faro-Tailnet-Addr` and `X-Faro-Via: tailscale`
-  (set by the base's sidecar). The WebView's origin is `capacitor://localhost`,
-  so the Faro server must allow that origin for CORS (REST) and accept it as
-  the `Origin` of WebSocket upgrades.
-* `stop()` closes all forwarders and the node. The node identity persists in
-  `Application Support/FaroTailscale` (excluded from iCloud/iTunes backup so the
-  node key is never cloned to another device). `logout()` resets the node's
-  auth (best effort), stops it and deletes that directory (the phone was
-  removed from Faro).
+* Every request reaching the Faro server carries `X-Faro-Tailnet-User`, `X-Faro-Tailnet-Node`, `X-Faro-Tailnet-Addr`
+  and `X-Faro-Via: tailscale` (set by the base's sidecar). The WebView's origin is `capacitor://localhost`, so the Faro
+  server allows that origin for CORS (REST) and accepts it as the `Origin` of WebSocket upgrades.
+* The node identity persists in `Application Support/FaroTailscale`, with the name it joined under (excluded from
+  iCloud/iTunes backup so the node key is never cloned to another device). `logout()` resets the node's auth (best
+  effort), stops it and deletes that directory (the phone was removed from Faro).
 * Rejections carry `code`: `NOT_STARTED`, `TIMEOUT`, `TAILSCALE_ERROR`,
   `STOPPED`, `INVALID_ARGUMENT`.
 
@@ -216,7 +119,7 @@ takes, a return took 5 s (the devices' journals, 11 Dec 2026). The wake does
 not wait for it. Once Disco shows that the path answers, a peer whose last
 handshake is two minutes old by the wall clock begins it anew before the first
 ping, and so does one whose session stays silent behind a ping
-(`restartHandshake` in `tailscalekit/faro_rebind.go`, through wireguard-go's
+(`restartHandshake` in `native/tsnet/wake`, through wireguard-go's
 own `ExpireCurrentKeypairs`; once in 2 s for a peer).
 
 One sleep is told twice: by the beat, as the process runs again, and by the
@@ -267,9 +170,8 @@ did, `server/src/api/ws.ts`):
   `OutgoingConnection` actor only exposes `send()`, so the raw fd (an AF_UNIX
   socketpair that libtailscale pipes to the tailnet TCP connection, with
   half-close support) is used for the bidirectional pipe.
-* `LogSink` passes the discard descriptor to the Go runtime. With
-  `start({verbose:true})`, the Swift SDK's messages use private system log
-  fields. The timing journal excludes addresses, ports and SDK messages.
+* `LogSink` passes the discard descriptor to the Go runtime. The timing journal excludes addresses, ports and SDK
+  messages.
 
 ## Verification harness
 
@@ -289,7 +191,7 @@ Simulator (Swift 6 and Swift 5 modes) and iOS device SDKs.
 
 Rebuild the framework with `native/ios/build-tailscalekit.sh` (uses the Go
 toolchain in `<root>/.toolchain`). It builds nothing unless the Go tests of
-Faro's additions pass (`_verify/stream_test.go`): the stream's half-close, what
+Faro's additions pass (`native/ios/_verify/stream_test.go` and `native/tsnet/wake`): the stream's half-close, what
 a wake decides (which peers, which relays, when a second wake is none), the
 control refresh, local engine termination, identity preservation, and the handshake begun anew between two devices of the
 pinned WireGuard, inside one `RekeyTimeout`.

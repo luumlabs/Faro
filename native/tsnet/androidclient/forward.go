@@ -19,7 +19,12 @@ import (
 
 type dialer func(context.Context, string, string) (net.Conn, error)
 
+// The origin of the app's own page (mobile/scripts/android-origin.mjs).
+const page = "https://faro-mobile.invalid"
+
 type forward struct {
+	dial        func(context.Context) (net.Conn, error)
+	ahead       *spares
 	listen      func(string, string) (net.Listener, error)
 	listener    net.Listener
 	http        *http.Server
@@ -34,8 +39,10 @@ type forward struct {
 }
 
 func openForward(address string, dial dialer, listen func(string, string) (net.Listener, error)) (*forward, error) {
-	transport := &http.Transport{
-		DialContext:         func(ctx context.Context, network, _ string) (net.Conn, error) { return dial(ctx, network, address) },
+	f := &forward{listen: listen, connections: make(map[*trackedConn]bool), activityNow: activityNanos}
+	f.dial = func(ctx context.Context) (net.Conn, error) { return dial(ctx, "tcp", address) }
+	f.transport = &http.Transport{
+		DialContext:         func(ctx context.Context, _, _ string) (net.Conn, error) { return f.connect(ctx) },
 		MaxIdleConnsPerHost: 8, IdleConnTimeout: 70 * time.Second,
 	}
 	target := &url.URL{Scheme: "http", Host: address}
@@ -45,12 +52,12 @@ func openForward(address string, dial dialer, listen func(string, string) (net.L
 			query := p.Out.URL.Query()
 			query.Del("_ft")
 			p.Out.URL.RawQuery = query.Encode()
-		}, Transport: transport, FlushInterval: -1,
+		}, Transport: f.transport, FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
 			http.Error(w, "Base unavailable", http.StatusBadGateway)
 		},
 	}
-	f := &forward{listen: listen, target: target, transport: transport, connections: make(map[*trackedConn]bool), activityNow: activityNanos}
+	f.target = target
 	f.http = &http.Server{
 		ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 32 << 10,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
@@ -71,6 +78,16 @@ func openForward(address string, dial dialer, listen func(string, string) (net.L
 			// Wake can leave a transfer running. New requests wait for connect to revalidate its peer.
 			if f.stale.Load() {
 				http.Error(w, "Base unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			// The WebView asks for permission before the first request to each address, and after a return every
+			// address is new. The app's own page is told yes here: the base judges the request that follows.
+			if asked := r.Header.Get("Access-Control-Request-Method"); r.Method == http.MethodOptions && asked != "" && r.Header.Get("Origin") == page {
+				w.Header().Set("Access-Control-Allow-Origin", page)
+				w.Header().Set("Access-Control-Allow-Methods", asked)
+				w.Header().Set("Access-Control-Allow-Headers", r.Header.Get("Access-Control-Request-Headers"))
+				w.Header().Set("Access-Control-Max-Age", "600")
+				w.WriteHeader(http.StatusNoContent)
 				return
 			}
 			// Reading WebView headers proves nothing about the path to the base, even on a keep-alive.
@@ -104,6 +121,10 @@ func (f *forward) rotate() error {
 	}
 	old := f.listener
 	f.listener, f.secret = listener, hex.EncodeToString(secret)
+	f.mu.Lock()
+	f.ahead.close()
+	f.ahead = &spares{}
+	f.mu.Unlock()
 	f.stale.Store(false)
 	slot := &trackedListener{Listener: listener, owner: f, secret: f.secret}
 	go func() { _ = f.http.Serve(slot) }()
@@ -112,6 +133,85 @@ func (f *forward) rotate() error {
 		time.AfterFunc(3*time.Second, func() { _ = old.Close() })
 	}
 	return nil
+}
+
+// connect is how the proxy gets a connection to the base: one dialed ahead when there is one.
+func (f *forward) connect(ctx context.Context) (net.Conn, error) {
+	f.mu.Lock()
+	ahead := f.ahead
+	f.mu.Unlock()
+	if c := ahead.take(); c != nil {
+		return c, nil
+	}
+	c, err := f.dial(ctx)
+	if err == nil {
+		ahead.fill(f.dial)
+	}
+	return c, err
+}
+
+const (
+	spareConns = 4
+	spareTime  = 10 * time.Second // faro-tsnet closes a connection that says nothing after 30
+)
+
+// spares are connections to the base that nobody has asked for yet. The page asks for several things at once as soon
+// as its socket is ready, and each would wait one more trip for its own connection: the first one of a port that gets
+// through says the way is good, and brings these along.
+type spares struct {
+	mu            sync.Mutex
+	began, closed bool
+	conns         []net.Conn
+}
+
+func (s *spares) take() net.Conn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.conns) == 0 {
+		return nil
+	}
+	c := s.conns[0]
+	s.conns = s.conns[1:]
+	return c
+}
+
+func (s *spares) fill(dial func(context.Context) (net.Conn, error)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.began || s.closed {
+		return
+	}
+	s.began = true
+	ctx, cancel := context.WithTimeout(context.Background(), spareTime)
+	time.AfterFunc(spareTime, func() { cancel(); s.close() })
+	for range spareConns {
+		go func() {
+			c, err := dial(ctx)
+			if err != nil {
+				return
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.closed {
+				_ = c.Close()
+				return
+			}
+			s.conns = append(s.conns, c)
+		}()
+	}
+}
+
+func (s *spares) close() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	for _, c := range s.conns {
+		_ = c.Close()
+	}
+	s.conns = nil
 }
 
 type connectionKey struct{}
@@ -209,6 +309,7 @@ func (f *forward) reset() {
 			quiet = append(quiet, c)
 		}
 	}
+	f.ahead.close()
 	f.mu.Unlock()
 	for _, c := range quiet {
 		_ = c.Close()
@@ -223,6 +324,7 @@ func (f *forward) close() {
 	for c := range f.connections {
 		conns = append(conns, c)
 	}
+	f.ahead.close()
 	f.mu.Unlock()
 	_ = f.listener.Close()
 	for _, c := range conns {

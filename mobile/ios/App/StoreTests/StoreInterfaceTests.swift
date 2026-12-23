@@ -183,7 +183,6 @@ final class FreeAccessTests: XCTestCase {
             _ = try await web.evaluateJavaScript("localStorage.setItem('faro.draft.free-fixture', 'saved draft')")
             web.reload()
             await fulfillment(of: [base.socket], timeout: 20)
-            XCTAssertTrue(try items.hasDeviceSession())
             XCTAssertNotNil(try items.get("pairedDevice.v1"))
             XCTAssertNil(try items.get("deviceToken"))
             let draft = try await web.evaluateJavaScript("localStorage.getItem('faro.draft.free-fixture')") as? String

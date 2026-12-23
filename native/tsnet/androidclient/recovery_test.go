@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"faro/tsnet/wake"
 	"tailscale.com/client/local"
 )
 
@@ -23,7 +24,7 @@ func TestRefreshOnlyRestartsControlOnARunningNode(t *testing.T) {
 	for _, state := range []string{"Running", "Starting", "Stopped", "NeedsLogin", "status unavailable", "start failed"} {
 		t.Run(state, func(t *testing.T) {
 			var calls []string
-			node := &Node{local: &local.Client{OmitAuth: true, Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+			node := &Node{wakes: new(wake.Node), local: &local.Client{OmitAuth: true, Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 				path := r.URL.RequestURI()
 				calls = append(calls, path)
 				code, body := 200, ""
@@ -51,7 +52,7 @@ func TestRefreshOnlyRestartsControlOnARunningNode(t *testing.T) {
 				want = append(want, start)
 			}
 			if state == "Running" {
-				want = append(want, "/localapi/v0/debug?action=rebind", "/localapi/v0/debug?action=restun")
+				want = append(want, "/localapi/v0/debug?action=rebind", "/localapi/v0/debug?action=restun", "/localapi/v0/status")
 			}
 			if !reflect.DeepEqual(calls, want) {
 				t.Fatalf("got %v, want %v", calls, want)
@@ -119,12 +120,8 @@ func TestOnlyTwoSilentReadsOnAnIdleUnchangedPathReopenTheNode(t *testing.T) {
 }
 
 func TestProbeRequiresAnHTTPResponseFromThePeer(t *testing.T) {
-	target := &url.URL{Scheme: "http", Host: "fixture.test:80"}
-	f := &forward{target: target, transport: &http.Transport{}}
-	f.transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if addr != target.Host {
-			t.Errorf("unexpected peer %q", addr)
-		}
+	f := &forward{target: &url.URL{Scheme: "http", Host: "fixture.test:80"}}
+	f.dial = func(context.Context) (net.Conn, error) {
 		client, peer := net.Pipe()
 		go func() {
 			defer peer.Close()
@@ -143,7 +140,7 @@ func TestProbeRequiresAnHTTPResponseFromThePeer(t *testing.T) {
 	if !f.probe(context.Background(), time.Second) {
 		t.Fatal("a peer's HTTP error still proves the route")
 	}
-	f.transport.DialContext = func(context.Context, string, string) (net.Conn, error) { return nil, net.ErrClosed }
+	f.dial = func(context.Context) (net.Conn, error) { return nil, net.ErrClosed }
 	if f.probe(context.Background(), time.Second) {
 		t.Fatal("failed upstream dial counted as a response")
 	}

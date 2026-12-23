@@ -32,6 +32,7 @@ import { log, now } from '../util.ts'
  *       mac-protection       the protection for the locked screen  services/protected-access.ts (each step it is asked)
  *       push                 Apple's answer to the last push       refreshHealth, here
  *       tailnet              the private network                   noteTailnet (the Mac app reports it)
+ *       tailnet-key          its last day there, once it is near   noteTailnet
  *       background           the vigía and the other passes        services/vigia.ts (backgroundRun)
  *       reflection           memory's reflection                   memory/reflect.ts
  *       embeddings           search by meaning: paused, or none    providers/embed-pause.ts (noteEmbeddings…)
@@ -439,6 +440,17 @@ export function noteProtectedAccess(db: Db, outcome: 'through' | 'refused' | 'go
 
 // ── The private network ──
 
+/** From here on its last day is said: time to put it right from wherever she is. */
+const KEY_NEAR_DAYS = 14
+
+/** The last day of the base's place in the private network, once it is near (`keyEnds`: shared/tailnet.ts). */
+export function tailnetEnds(keyEnds: unknown): { day: string; left: number } | undefined {
+  const at = new Date(typeof keyEnds === 'string' ? keyEnds : NaN)
+  const left = Math.floor((at.getTime() - Date.now()) / 86_400_000)
+  if (!(left <= KEY_NEAR_DAYS)) return
+  return { day: at.toLocaleDateString(language().locale, { day: 'numeric', month: 'long' }), left }
+}
+
 /**
  * What the Mac app says of its Tailscale node (desktop/src/tailnet.ts, PUT /api/system/network). Each report is the
  * node's state after an attempt, so `error` counts as one; a network she never turned on is not a part at all.
@@ -451,6 +463,11 @@ export function noteTailnet(db: Db, status: unknown, host: App['host'] = 'app') 
     const board = health(db)
     const label: Said = { key: 'health.partTailnet' }
     const base = host === 'server'
+    const node = (status ?? {}) as { keyEnds?: unknown; hostname?: unknown }
+    const ends = state === 'running' ? tailnetEnds(node.keyEnds) : undefined
+    if (ends) board.degraded('tailnet-key', { label, detail: { key: base ? 'health.tailnetBaseEnds' : 'health.tailnetEnds', params: { day: ends.day } }, fix: { key: 'health.tailnetEndsFix', params: { name: String(node.hostname) } } })
+    // A node that starts again, or fails for a moment, says nothing of its last day.
+    else if (state !== 'starting' && state !== 'error') board.forget('tailnet-key')
     if (state === 'running') board.ok('tailnet', label)
     else if (state === 'needs_login' || state === 'logged_out') board.degraded('tailnet', { label, detail: { key: base ? 'health.tailnetBaseSignIn' : 'health.tailnetSignIn' }, fix: { key: base ? 'health.tailnetBaseSignInFix' : 'health.tailnetSignInFix' } })
     else if (state === 'needs_machine_auth') board.degraded('tailnet', { label, detail: { key: base ? 'health.tailnetBaseApproval' : 'health.tailnetApproval' }, fix: { key: 'health.tailnetApprovalFix' } })

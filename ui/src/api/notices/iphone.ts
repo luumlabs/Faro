@@ -6,7 +6,7 @@ import { mobileOS, savedPairing, storedDeviceToken, tokenHash } from '../platfor
 import { api, getState, hasClient } from '../store.ts'
 import { localNotifications as local } from './local.ts'
 import type { NoticeHealth } from '../../ajustes/logic.ts'
-import { askAsNotified, iosAskActions, lockScreenStale, lockText, numericId, readTarget, type LockScreenMark, type NoticeAsk, type Tap } from './rules.ts'
+import { askAsNotified, iosAskActions, lockScreenStale, numericId, readTarget, type LockScreenMark, type NoticeAsk, type Tap } from './rules.ts'
 
 /*
  * Mobile local notifications and actions. Apple-only features (badge, background refresh and APNs) use the
@@ -30,7 +30,7 @@ interface FaroNoticesPlugin {
   /** The background refresh now, to prove the path works without waiting for iOS. */
   checkNow(): Promise<{ ok: boolean }>
   forget(): Promise<void>
-  configure(o: { mode: string; host: string; port: number; url?: string; fetchToken: string; key?: string; hostname?: string }): Promise<void>
+  configure(o: { mode: string; host: string; port: number; url?: string; fetchToken: string; key?: string }): Promise<void>
   registerPush(): Promise<{ token: string }>
   registerCategories(o: { types: ActionType[] }): Promise<void>
   clear(o: { ids: string[] }): Promise<void>
@@ -144,7 +144,9 @@ export async function post(id: string, words: { title: string; body: string }, t
       if (clientEpoch !== getState().clientEpoch) return false
       await postAndroidNotice(ln, notice, ask, lockSafe)
     } else {
-      await ln.schedule({ notifications: [{ ...notice, ...(ask ? { actionTypeId: typeId(ask.id) } : {}) }] })
+      // `foreground`: under Control Center or the Face ID sheet this page draws no line of its own, and iOS still counts
+      // Faro as in front, where it shows nothing of what is scheduled (capacitor.config.ts).
+      await ln.schedule({ notifications: [{ ...notice, foreground: true, ...(ask ? { actionTypeId: typeId(ask.id) } : {}) }] })
     }
     return true
   } catch { return false }
@@ -214,11 +216,6 @@ interface Upcoming {
   target: unknown
 }
 
-const dayOf = (at: string | Date) => {
-  const d = new Date(at)
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
-}
-
 let syncing: Promise<void> | undefined
 let syncRequested = false
 
@@ -242,11 +239,12 @@ async function reconcileSchedule() {
     const previous = byId.get(id)
     const old = previous?.extra?.faro
     if (previous && !old?.scheduled) continue
-    const title = lockText(u.title, lockSafe, 120) || 'Faro'
-    const body = lockText(u.body, lockSafe, 140)
-    const faro = { target: u.target, scheduled: u.kind, at: u.at, day: dayOf(u.at) }
+    // Word for word as the base sends them, already fit for a lock screen: the iPhone's own refresh writes the same
+    // ones (FaroNotices.swift), and neither replaces the other's.
+    const { title, body } = u
+    const faro = { target: u.target, scheduled: u.kind, at: u.at }
     if (previous && previous.title === title && previous.body === body && old.scheduled === faro.scheduled &&
-        old.at === faro.at && old.day === faro.day && JSON.stringify(readTarget(old.target)) === JSON.stringify(readTarget(faro.target))) continue
+        old.at === faro.at && JSON.stringify(readTarget(old.target)) === JSON.stringify(readTarget(faro.target))) continue
     changed.push({ id, title, body, schedule: { at: new Date(u.at) }, extra: { faro }, threadIdentifier: 'faro', sound: 'default' })
   }
   if (!changed.length || !hasClient() || api() !== client) return
@@ -278,8 +276,8 @@ export async function dropScheduledBrief() {
   const { clientEpoch } = getState()
   try {
     const { ln } = await local()
-    const today = dayOf(new Date())
-    const standIn = (n: { extra?: any }) => n.extra?.faro?.scheduled === 'brief' && n.extra.faro.day === today
+    const today = new Date().toDateString()
+    const standIn = (n: { extra?: any }) => n.extra?.faro?.scheduled === 'brief' && new Date(n.extra.faro.at).toDateString() === today
     const pending = (await ln.getPending()).notifications.filter(standIn)
     if (getState().clientEpoch !== clientEpoch) return
     if (pending.length) await ln.cancel({ notifications: pending.map((p) => ({ id: p.id })) })
@@ -339,7 +337,7 @@ export function setupLockScreen(): Promise<void> {
         if (!active()) return
         const r = await api().post<{ fetchToken: string; key: string }>('/api/push/register', { apnsToken, environment: st.environment, topic: st.topic })
         if (!active()) return
-        await FaroNotices.configure({ mode: pairing.mode, host: pairing.host, port: pairing.port, url: pairing.url, fetchToken: r.fetchToken, key: r.key, hostname: 'faro-iphone' })
+        await FaroNotices.configure({ mode: pairing.mode, host: pairing.host, port: pairing.port, url: pairing.url, fetchToken: r.fetchToken, key: r.key })
         if (!active()) return
         localStorage.setItem(SETUP_KEY, JSON.stringify({ at: Date.now(), host: pairing.host, apnsToken, device } satisfies LockScreenMark))
       }

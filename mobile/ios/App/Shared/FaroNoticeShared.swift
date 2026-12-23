@@ -394,8 +394,10 @@ final class FaroHandled: @unchecked Sendable {
         return ids.contains(id)
     }
 
-    /// Whether the web view has this notice, waiting up to `timeout` for it (its own event may be a moment behind the push).
-    func wait(for id: String, timeout: TimeInterval) async -> Bool {
+    /// Whether the web view says this notice itself: it has it, waiting up to `timeout` for it (its own event may be a
+    /// moment behind the push), and Faro is the app in use. Under Control Center or the Face ID sheet it is not
+    /// (`active`): iOS still counts Faro as in front, and the web view draws nothing there.
+    func says(_ id: String, timeout: TimeInterval, active: @MainActor () -> Bool) async -> Bool {
         // Seconds, never `Date >= Date`: built with the iOS 27.2 SDK, that operator calls a Foundation function an
         // iPadOS 27.2 beta does not have, and Faro died here as a push arrived with it in front (10 Dec 2026).
         let end = ProcessInfo.processInfo.systemUptime + timeout
@@ -403,7 +405,7 @@ final class FaroHandled: @unchecked Sendable {
             if ProcessInfo.processInfo.systemUptime >= end { return false }
             do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return false }
         }
-        return true
+        return await active()
     }
 }
 
@@ -449,7 +451,7 @@ actor FaroNoticeCategories {
             await previous?.value
             categories.forEach(save)
             var desired = Self.merged(Array(await read()), categories, stored())
-            // Seconds, never `Date >= Date` (see FaroHandled.wait).
+            // Seconds, never `Date >= Date` (see FaroHandled.says).
             var deadline = ProcessInfo.processInfo.systemUptime + verificationWindow
             while !Task.isCancelled {
                 let sent = desired

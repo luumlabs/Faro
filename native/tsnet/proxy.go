@@ -10,6 +10,7 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -263,16 +264,32 @@ func sanitizeHeaderValue(s string) string {
 	}, s)
 }
 
-// jsonError answers like the Faro server does ({"error": "..."}), so the
-// iPhone app shows the sidecar's own refusals in plain words too.
-func jsonError(w http.ResponseWriter, status int, code, msg string) {
+// appOrigins are the pages the phone apps draw (server/src/api/mobile-origins.ts).
+var appOrigins = []string{"capacitor://localhost", "https://faro-mobile.invalid"}
+
+// refuse answers for the Faro server, in its own words ({"error", "code"}),
+// a request that is not going to reach it. The app's page may read why:
+// without these headers all it would know is that the request failed. The
+// question its browser asks first (OPTIONS) is let through for the same
+// reason, whatever it asks for, as the request that follows ends here too.
+func refuse(w http.ResponseWriter, r *http.Request, status int, code, msg string) {
+	if origin := r.Header.Get("Origin"); slices.Contains(appOrigins, origin) {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Vary", "Origin")
+		if r.Method == http.MethodOptions {
+			w.Header().Set("Access-Control-Allow-Methods", r.Header.Get("Access-Control-Request-Method"))
+			w.Header().Set("Access-Control-Allow-Headers", r.Header.Get("Access-Control-Request-Headers"))
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(map[string]string{"error": msg, "code": code})
 }
 
-// Stable names for the app's own language; error text remains for older installed clients.
+// Stable names for the app, which says each one in its own language.
 func refusalCode(why string) string {
 	switch why {
 	case refuseOtherUser:
@@ -288,17 +305,17 @@ func refusalCode(why string) string {
 	}
 }
 
-// refusalText is what the phone shows for each refusal reason.
+// refusalText is what whoever does not know the codes reads.
 func refusalText(why string) string {
 	switch why {
 	case refuseOtherUser:
-		return "Este dispositivo usa otra cuenta de Tailscale. Inicia sesión en Tailscale con la misma cuenta que en la Mac."
+		return "Este dispositivo usa otra cuenta de Tailscale. Inicia sesión en Tailscale con la misma cuenta que en tu base."
 	case refuseTagged:
 		return "Los dispositivos con etiqueta de Tailscale no pueden conectarse a Faro."
 	case refuseNotConnected:
 		return "Faro todavía se está conectando a tu red privada. Prueba de nuevo en un momento."
 	case refuseThisMac:
-		return "En esta misma Mac, Faro se abre en su ventana, no a través de Tailscale."
+		return "En este mismo equipo, Faro se abre en su ventana, no a través de Tailscale."
 	default:
 		return "No se pudo identificar este dispositivo en tu red privada."
 	}
@@ -337,7 +354,7 @@ func newProxyHandler(target *url.URL, proxyKey string, whois WhoIsFunc, allow Al
 				return // the client went away
 			}
 			logf("proxy: %s %s: %v", r.Method, r.URL.Path, err)
-			jsonError(w, http.StatusBadGateway, "tailnet_unreachable", "Faro no responde en la Mac.")
+			refuse(w, r, http.StatusBadGateway, "tailnet_unreachable", "Faro no responde en tu base.")
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -345,13 +362,13 @@ func newProxyHandler(target *url.URL, proxyKey string, whois WhoIsFunc, allow Al
 		if err != nil {
 			// Fail closed: never forward a request we could not attribute.
 			logf("whois %s: %v", r.RemoteAddr, err)
-			jsonError(w, http.StatusForbidden, refusalCode(refuseUnknownPeer), refusalText(refuseUnknownPeer))
+			refuse(w, r, http.StatusForbidden, refusalCode(refuseUnknownPeer), refusalText(refuseUnknownPeer))
 			return
 		}
 		if allow != nil {
 			if ok, why := allow(who); !ok {
 				logf("refused %s: %s", r.RemoteAddr, why)
-				jsonError(w, http.StatusForbidden, refusalCode(why), refusalText(why))
+				refuse(w, r, http.StatusForbidden, refusalCode(why), refusalText(why))
 				return
 			}
 		}

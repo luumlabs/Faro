@@ -14,11 +14,14 @@ import (
 	"net/netip"
 	"net/url"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"faro/tsnet/signin"
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
@@ -235,6 +238,55 @@ func TestProxyRefusalsHaveStableCodesForThePhoneLanguage(t *testing.T) {
 	}
 }
 
+// The phone's page is of another origin than the base: its browser asks first
+// with OPTIONS, and hands the page only an answer that names that origin.
+func TestProxyRefusalsCanBeReadByThePhonesPage(t *testing.T) {
+	backend := echoBackend(t, nil)
+	who := &fakeWhoIs{login: "bob@example.com", node: "bobs-phone.tail1234.ts.net."}
+	refused := newGatedFront(t, backend.URL, who.WhoIs, func(*apitype.WhoIsResponse) (bool, string) { return false, refuseOtherUser })
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	down := newFront(t, "http://"+ln.Addr().String(), who.WhoIs)
+	ln.Close() // nothing listening now
+	ask := func(front *httptest.Server, method, origin string) *http.Response {
+		req, _ := http.NewRequest(method, front.URL+"/api/pair/complete", nil)
+		req.Header.Set("Origin", origin)
+		if method == http.MethodOptions {
+			req.Header.Set("Access-Control-Request-Method", "POST")
+			req.Header.Set("Access-Control-Request-Headers", "content-type")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { resp.Body.Close() })
+		return resp
+	}
+	for _, origin := range appOrigins {
+		for _, front := range []*httptest.Server{refused, down} {
+			first := ask(front, http.MethodOptions, origin)
+			if h := first.Header; first.StatusCode != http.StatusNoContent || h.Get("Access-Control-Allow-Origin") != origin ||
+				h.Get("Access-Control-Allow-Methods") != "POST" || h.Get("Access-Control-Allow-Headers") != "content-type" {
+				t.Errorf("%s: the browser does not let the request through: %d %v", origin, first.StatusCode, h)
+			}
+			then := ask(front, http.MethodPost, origin)
+			var body struct{ Error, Code string }
+			json.NewDecoder(then.Body).Decode(&body)
+			if h := then.Header; then.StatusCode < 400 || body.Code == "" || h.Get("Access-Control-Allow-Origin") != origin || h.Get("Vary") != "Origin" {
+				t.Errorf("%s: the page cannot read the refusal: %d %v %+v", origin, then.StatusCode, h, body)
+			}
+		}
+	}
+	for _, method := range []string{http.MethodOptions, http.MethodPost} {
+		resp := ask(refused, method, "https://example.com")
+		if resp.StatusCode != http.StatusForbidden || resp.Header.Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("%s of another page: %d %v", method, resp.StatusCode, resp.Header)
+		}
+	}
+}
+
 func TestProxyStreamsWithoutBuffering(t *testing.T) {
 	release := make(chan struct{})
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -441,17 +493,50 @@ func TestMonitorEvents(t *testing.T) {
 		t.Errorf("events:\n got %s\nwant %s", gotJSON, wantJSON)
 	}
 
-	// Logged out later without an auth URL: monitor kicks interactive login.
 	fs.st = ipnstate.Status{BackendState: "NeedsLogin"}
 	m.refresh(ctx)
 	if id, _ := owner.get(); id != 0 {
 		t.Errorf("owner still set after logout: %v", id)
 	}
-	m.needsLoginSince = time.Now().Add(-kickAfter - time.Second)
-	m.refresh(ctx)
-	if fs.kicked != 1 {
-		t.Errorf("StartLoginInteractive calls = %d, want 1", fs.kicked)
-	}
+}
+
+func TestMonitorSaysWhenTheKeyEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var ends []string
+		self := &ipnstate.PeerStatus{HostName: "faro-mac"}
+		fs := &fakeStatus{st: ipnstate.Status{BackendState: "Running", Self: self, TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.1")}}}
+		m := &monitor{lc: fs, emit: func(e Event) { ends = append(ends, e.KeyEnds) }, logf: t.Logf}
+		renew := func(in time.Duration) string {
+			at := time.Now().Add(in)
+			self.KeyExpiry = &at
+			return at.UTC().Format(time.RFC3339)
+		}
+		first := renew(20*24*time.Hour + time.Hour)
+		m.refresh(t.Context())
+		m.refresh(t.Context()) // the same day: once
+		time.Sleep(24 * time.Hour)
+		m.refresh(t.Context()) // a day less
+		second := renew(180 * 24 * time.Hour)
+		m.refresh(t.Context())
+		self.KeyExpiry = nil // «Disable key expiry»
+		m.refresh(t.Context())
+		if want := []string{first, first, second, ""}; !slices.Equal(ends, want) {
+			t.Errorf("key ends said: %q, want %q", ends, want)
+		}
+	})
+}
+
+func TestMonitorAsksForALoginNobodyOffers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fs := &fakeStatus{st: ipnstate.Status{BackendState: "NeedsLogin"}}
+		m := &monitor{lc: fs, emit: func(Event) {}, logf: t.Logf}
+		m.refresh(t.Context())
+		time.Sleep(signin.Patience)
+		m.refresh(t.Context())
+		if fs.kicked != 1 {
+			t.Errorf("StartLoginInteractive calls = %d, want 1", fs.kicked)
+		}
+	})
 }
 
 func TestEmitterOneJSONObjectPerLine(t *testing.T) {
@@ -573,7 +658,7 @@ func TestOwnerGateRefusesThisMacsOwnTailscale(t *testing.T) {
 	if ok, why := g.allows(peer("100.64.0.7/32", "fd7a:115c:a1e0::7/128")); !ok {
 		t.Errorf("own iPhone refused: %s", why)
 	}
-	if !strings.Contains(refusalText(refuseThisMac), "esta misma Mac") {
+	if !strings.Contains(refusalText(refuseThisMac), "este mismo equipo") {
 		t.Errorf("refusal text = %q", refusalText(refuseThisMac))
 	}
 	// The real interface list works and never names faro-tsnet's own (userspace) node.

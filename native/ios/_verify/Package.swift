@@ -1,9 +1,9 @@
 // swift-tools-version: 6.0
 //
-// Throwaway compile/link harness for native/ios/FaroTailscale.
+// Throwaway compile/link harness for the iPhone's tunnel (mobile/plugins/faro-tailscale).
 // Not part of the app. Run ./verify.sh (xcodebuild, iOS Simulator + iOS device SDKs).
 //
-//   Sources/FaroTailscale    -> ../../FaroTailscale             (symlink: the real plugin sources)
+//   Sources/FaroTailscale    -> the plugin's Swift sources      (symlink)
 //   TailscaleKit.xcframework -> ../Frameworks/TailscaleKit.xcframework (symlink)
 //
 // The target defaults to Swift 6 language mode (strict concurrency); verify.sh
@@ -37,7 +37,6 @@ let package = Package(
                 "TailscaleKit",
             ],
             path: "Sources/FaroTailscale",
-            exclude: ["README.md", "definitions.ts"],
             swiftSettings: swift5 ? [.swiftLanguageMode(.v5)] : [.swiftLanguageMode(.v6)]
         ),
     ]

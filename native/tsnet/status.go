@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
 	"time"
 
+	"faro/tsnet/signin"
 	"tailscale.com/client/local"
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
@@ -21,8 +23,9 @@ type Event struct {
 	DNSName  string   `json:"dnsName,omitempty"`
 	IPs      []string `json:"ips,omitempty"`
 	Port     int      `json:"port,omitempty"`
-	User     string   `json:"user,omitempty"` // running: this node's owner; peer_refused: the peer's user
-	Node     string   `json:"node,omitempty"` // peer_refused: the peer's MagicDNS name
+	User     string   `json:"user,omitempty"`    // running: this node's owner; peer_refused: the peer's user
+	Node     string   `json:"node,omitempty"`    // peer_refused: the peer's MagicDNS name
+	KeyEnds  string   `json:"keyEnds,omitempty"` // running: when this node's key ends, if it does (RFC 3339)
 	Message  string   `json:"message,omitempty"`
 }
 
@@ -68,19 +71,12 @@ type monitor struct {
 	lastRunningKey  string
 	lastErr         string
 	machineAuthSent bool
-	needsLoginSince time.Time
-	kickedLogin     bool
-	offeredLogin    bool // an auth URL was there since the node last started needing a login
+	login           signin.Watch
 }
 
 // unsavedPrefix starts the message of the "error" event that says a running
 // node's sign-in is not in the state file (the Mac app looks for it).
 const unsavedPrefix = "unsaved: "
-
-// kickAfter is how long we wait in NeedsLogin without an AuthURL before
-// asking the backend to start an interactive login ourselves (tsnet only
-// does that at startup; this covers later logouts / key expiry).
-const kickAfter = 8 * time.Second
 
 func (m *monitor) run(ctx context.Context, bus func(ctx context.Context, poke chan<- struct{}, urls chan<- string, errs chan<- string)) {
 	poke := make(chan struct{}, 1)
@@ -149,10 +145,11 @@ func (m *monitor) refresh(ctx context.Context) {
 		m.owner.set(0, "")
 	}
 
-	if state != ipn.NeedsLogin.String() {
-		m.needsLoginSince = time.Time{}
-		m.kickedLogin = false
-		m.offeredLogin = false
+	if m.login.Overdue(state, st.AuthURL) {
+		m.logf("no auth URL yet; requesting interactive login")
+		if err := m.lc.StartLoginInteractive(cctx); err != nil {
+			m.logf("StartLoginInteractive: %v", err)
+		}
 	}
 	if state != ipn.NeedsMachineAuth.String() {
 		m.machineAuthSent = false
@@ -195,12 +192,19 @@ func (m *monitor) refresh(ctx context.Context) {
 				unsaved = err.Error()
 			}
 		}
-		key := strings.Join(ips, ",") + "|" + dnsName + "|" + hostname + "|" + user + "|" + unsaved
+		// The days its key has left are part of the key too: whoever warns of its
+		// end hears of it again as each of them goes by.
+		keyEnds, daysLeft := "", 0
+		if st.Self != nil && st.Self.KeyExpiry != nil {
+			keyEnds = st.Self.KeyExpiry.UTC().Format(time.RFC3339)
+			daysLeft = int(time.Until(*st.Self.KeyExpiry) / (24 * time.Hour))
+		}
+		key := fmt.Sprint(ips, "|", dnsName, "|", hostname, "|", user, "|", unsaved, "|", keyEnds, "|", daysLeft)
 		if key != m.lastRunningKey {
 			m.lastRunningKey = key
 			m.lastAuthURL = ""
 			m.lastErr = ""
-			m.emit(Event{Type: "running", Hostname: hostname, DNSName: dnsName, IPs: ips, Port: m.port, User: user})
+			m.emit(Event{Type: "running", Hostname: hostname, DNSName: dnsName, IPs: ips, Port: m.port, User: user, KeyEnds: keyEnds})
 			if unsaved != "" {
 				m.logf("the sign-in is not saved: %s", unsaved)
 				m.emit(Event{Type: "error", Message: unsavedPrefix + unsaved})
@@ -208,28 +212,7 @@ func (m *monitor) refresh(ctx context.Context) {
 		}
 	case ipn.NeedsLogin.String():
 		m.lastRunningKey = ""
-		if st.AuthURL != "" {
-			m.offeredLogin = true
-			m.onAuthURL(st.AuthURL)
-			return
-		}
-		// The login page we offered is gone and the node still needs a login:
-		// she just completed it, and the node is fetching its first netmap.
-		// Asking for another login now starts a second one with a new node
-		// key; the node then runs on the first, which tailscale never writes
-		// to the state file, so the next start would ask her to sign in again.
-		if m.offeredLogin {
-			return
-		}
-		if m.needsLoginSince.IsZero() {
-			m.needsLoginSince = time.Now()
-		} else if !m.kickedLogin && time.Since(m.needsLoginSince) > kickAfter {
-			m.kickedLogin = true
-			m.logf("no auth URL yet; requesting interactive login")
-			if err := m.lc.StartLoginInteractive(cctx); err != nil {
-				m.logf("StartLoginInteractive: %v", err)
-			}
-		}
+		m.onAuthURL(st.AuthURL)
 	case ipn.NeedsMachineAuth.String():
 		m.lastRunningKey = ""
 		if !m.machineAuthSent {

@@ -1,8 +1,8 @@
 import { useEffect } from 'react'
-import { Capacitor } from '@capacitor/core'
 import type { Place } from '../App.tsx'
 import type { Level } from '../views/Ajustes.tsx'
-import { followServerLanguage } from '../i18n/index.ts'
+import { device, followServerLanguage } from '../i18n/index.ts'
+import { startBack } from './back.ts'
 import { startKeyboard } from './keyboard.ts'
 import { openTap } from './notifications.ts'
 import { hapticIfQuiet, mobileLayout, openExternal, platform, warmHaptics } from './platform.ts'
@@ -29,7 +29,8 @@ export function startShell() {
 
   if (platform === 'mobile') {
     // Back from the background, the iPad's WebKit left layers unpainted: every one is painted anew (api/repaint.ts).
-    if (Capacitor.getPlatform() === 'ios') startRepaintOnReturn()
+    if (device === 'iPad') startRepaintOnReturn()
+    else if (device === 'Android') void import('@capacitor/app').then(({ App }) => startBack(App)).catch(() => undefined)
     // WebKit shows pressed states on touch only when a touch listener exists; the same touch wakes the haptics.
     document.addEventListener('touchstart', warmHaptics, { passive: true })
     // Subtle, native Taptic feedback across controls on iPhone when the handler did not already fire its own haptic.

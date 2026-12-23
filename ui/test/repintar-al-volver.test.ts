@@ -129,7 +129,7 @@ test('the styles hide everything but what has the focus, which stays in view', (
   assert.doesNotMatch(css, /transition[^;]*visibility/, 'a transition would show the hidden state')
 })
 
-test('only the iOS app repaints on return', () => {
+test('only the app on an iPad repaints on return', () => {
   const shell = readFileSync(new URL('../src/api/shell.ts', import.meta.url), 'utf8')
-  assert.match(shell, /if \(Capacitor\.getPlatform\(\) === 'ios'\) startRepaintOnReturn\(\)/)
+  assert.match(shell, /if \(device === 'iPad'\) startRepaintOnReturn\(\)/)
 })

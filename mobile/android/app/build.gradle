@@ -12,7 +12,7 @@ def signRelease = signingValues.values().every { it }
 if (!signRelease && signingValues.values().any { it }) throw new GradleException("The Faro release signing configuration is incomplete.")
 def tunnel = tasks.register("buildFaroTunnel", Exec) {
     workingDir repo
-    inputs.files(fileTree(new File(repo, "native/tsnet")) { include "go.mod", "go.sum", "module.seed", "module.sha256", "prepare-module.py", "androidclient/*.go", "androidjni/*", "check-no-webclient.sh", "buildtools/wireguard-init.go" })
+    inputs.files(fileTree(new File(repo, "native/tsnet")) { include "go.mod", "go.sum", "module.seed", "module.sha256", "prepare-module.py", "androidclient/*.go", "androidjni/*", "signin/*.go", "wake/*.go", "check-no-webclient.sh", "buildtools/wireguard-init.go" })
     inputs.file(new File(repo, "mobile/scripts/build-android-tunnel.sh"))
     inputs.property("abis", faroAbis.join(","))
     outputs.files(faroAbis.collect { layout.buildDirectory.file("generated/faroJni/${it}/libfaronet.so") })
@@ -84,7 +84,6 @@ dependencies {
     implementation "androidx.biometric:biometric:1.1.0"
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
-    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"

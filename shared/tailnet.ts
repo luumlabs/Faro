@@ -24,6 +24,8 @@ export interface TailnetStatus {
   port?: number
   /** Tailscale account that owns this Mac's node: only devices signed in with that same account get through. */
   user?: string
+  /** When this node's place in the tailnet ends, if Tailscale gave it a last day (ISO). Said again every day. */
+  keyEnds?: string
   /** The last device that reached the Mac and was turned away (another account, or a tagged device). */
   refused?: { user: string; node: string; reason: 'other_user' | 'tagged' | 'unknown'; at: string }
   message?: string
@@ -135,7 +137,7 @@ export class Tailnet {
       case 'running':
         this.failures = 0
         this.lastError = undefined
-        this.set({ state: 'running', hostname: str(ev.hostname), dnsName: str(ev.dnsName), ips: Array.isArray(ev.ips) ? ev.ips.filter((ip: unknown) => typeof ip === 'string') : undefined, port: typeof ev.port === 'number' ? ev.port : undefined, user: str(ev.user) })
+        this.set({ state: 'running', hostname: str(ev.hostname), dnsName: str(ev.dnsName), ips: Array.isArray(ev.ips) ? ev.ips.filter((ip: unknown) => typeof ip === 'string') : undefined, port: typeof ev.port === 'number' ? ev.port : undefined, user: str(ev.user), keyEnds: str(ev.keyEnds) })
         break
       case 'needs_login':
         this.set({ state: 'needs_login', authURL: str(ev.authURL) })

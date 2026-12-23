@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
-	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -15,107 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"faro/tsnet/internal/tailnettest"
+	"faro/tsnet/signin"
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
-	"tailscale.com/net/netns"
-	"tailscale.com/net/stun/stuntest"
-	"tailscale.com/tailcfg"
-	"tailscale.com/tstest/integration/testcontrol"
-	"tailscale.com/types/logger"
 )
-
-// startTestControl runs tailscale's in-process control server, which asks
-// every new node key for an interactive login like the real one does without
-// an auth key. Nothing leaves this machine: STUN is local and the only relay
-// is a closed local port (a node counts as running once it has picked its
-// relay; tailscale's test relay needs modules that are not vendored here).
-func startTestControl(t *testing.T) *testcontrol.Server {
-	t.Helper()
-	netns.SetEnabled(false) // loopback only: do not bind sockets to the default interface
-	t.Cleanup(func() { netns.SetEnabled(true) })
-	stunAddr, stunCleanup := stuntest.Serve(t)
-	t.Cleanup(stunCleanup)
-	derpLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	derpPort := derpLn.Addr().(*net.TCPAddr).Port
-	derpLn.Close()
-	control := &testcontrol.Server{
-		DERPMap: &tailcfg.DERPMap{Regions: map[tailcfg.DERPRegionID]*tailcfg.DERPRegion{1: {
-			RegionID:   1,
-			RegionCode: "test",
-			Nodes: []*tailcfg.DERPNode{{
-				Name: "t1", RegionID: 1, HostName: "127.0.0.1", IPv4: "127.0.0.1", IPv6: "none",
-				STUNPort: stunAddr.Port, DERPPort: derpPort, InsecureForTests: true, STUNTestIP: "127.0.0.1",
-			}},
-		}}},
-		DNSConfig:      &tailcfg.DNSConfig{Proxied: true},
-		MagicDNSDomain: "tail-scale.ts.net",
-		RequireAuth:    true,
-		Logf:           logger.Discard,
-	}
-	control.HTTPTestServer = httptest.NewUnstartedServer(control)
-	control.HTTPTestServer.Start()
-	t.Cleanup(control.HTTPTestServer.Close)
-	return control
-}
-
-// slowLink relays TCP to target and delivers every chunk lag later in each
-// direction: a control server that is somewhere on the internet, not on this
-// Mac. It returns the relay's address.
-func slowLink(t *testing.T, target string, lag time.Duration) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { ln.Close() })
-	type chunk struct {
-		due time.Time
-		b   []byte
-	}
-	relay := func(dst, src net.Conn) {
-		q := make(chan chunk, 1024)
-		go func() {
-			defer close(q)
-			for {
-				buf := make([]byte, 32<<10)
-				n, err := src.Read(buf)
-				if n > 0 {
-					q <- chunk{time.Now().Add(lag), buf[:n]}
-				}
-				if err != nil {
-					return
-				}
-			}
-		}()
-		for c := range q {
-			time.Sleep(time.Until(c.due))
-			if _, err := dst.Write(c.b); err != nil {
-				break
-			}
-		}
-		dst.Close()
-		src.Close()
-	}
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			up, err := net.Dial("tcp", target)
-			if err != nil {
-				c.Close()
-				continue
-			}
-			go relay(up, c)
-			go relay(c, up)
-		}
-	}()
-	return ln.Addr().String()
-}
 
 // testSidecar is one run() of the sidecar, driven like the Mac app drives it:
 // the config on stdin, status events on stdout.
@@ -229,10 +131,10 @@ func stateKeys(t *testing.T, stateDir string) map[string]bool {
 // and asked for a second one. tailscale then ran on the first login without
 // ever writing it to the state file.
 func TestInteractiveLoginSurvivesARestart(t *testing.T) {
-	control := startTestControl(t)
+	control := tailnettest.Control(t)
 	// The first status read must come before the login page exists, and the
 	// netmap after the login is known to be complete, as with the real server.
-	controlURL := "http://" + slowLink(t, control.HTTPTestServer.Listener.Addr().String(), 60*time.Millisecond)
+	controlURL := "http://" + tailnettest.SlowLink(t, control.HTTPTestServer.Listener.Addr().String(), 60*time.Millisecond)
 	stateDir := filepath.Join(t.TempDir(), "tailscale")
 
 	first := startTestSidecar(t, stateDir, controlURL)
@@ -240,8 +142,7 @@ func TestInteractiveLoginSurvivesARestart(t *testing.T) {
 	if login.AuthURL == "" {
 		t.Fatal("needs_login without an auth URL")
 	}
-	// A person takes longer than kickAfter to sign in.
-	time.Sleep(kickAfter + time.Second)
+	time.Sleep(signin.Patience + time.Second) // a person takes longer than that
 	if !control.CompleteAuth(login.AuthURL) {
 		t.Fatalf("control does not know %q", login.AuthURL)
 	}
@@ -266,7 +167,7 @@ func TestUnsavedSignInIsReported(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only folders")
 	}
-	control := startTestControl(t)
+	control := tailnettest.Control(t)
 	stateDir := filepath.Join(t.TempDir(), "tailscale")
 
 	s := startTestSidecar(t, stateDir, control.HTTPTestServer.URL)
@@ -288,28 +189,6 @@ func TestUnsavedSignInIsReported(t *testing.T) {
 	s.stop()
 	if keys := stateKeys(t, stateDir); keys["_current-profile"] {
 		t.Errorf("the profile reached the disk after all (keys: %v): the test proves nothing", keys)
-	}
-}
-
-// The moment the login page is completed looks like a node that needs a
-// login and has no auth URL. That is not the time to ask for a login.
-func TestMonitorLeavesAFinishedLoginAlone(t *testing.T) {
-	fs := &fakeStatus{}
-	m := &monitor{lc: fs, emit: func(Event) {}, logf: t.Logf, hostname: "faro-mac", port: 80}
-	ctx := context.Background()
-
-	// Start: no auth URL yet (the control server has not answered).
-	fs.st = ipnstate.Status{BackendState: "NeedsLogin"}
-	m.refresh(ctx)
-	fs.st = ipnstate.Status{BackendState: "NeedsLogin", AuthURL: "https://login.tailscale.com/a/abc"}
-	m.refresh(ctx)
-	// Minutes later she completes the page: the URL is gone, the netmap is on its way.
-	m.needsLoginSince = time.Now().Add(-kickAfter - time.Minute)
-	fs.st = ipnstate.Status{BackendState: "NeedsLogin"}
-	m.refresh(ctx)
-	m.refresh(ctx)
-	if fs.kicked != 0 {
-		t.Errorf("StartLoginInteractive calls = %d after a completed login, want 0", fs.kicked)
 	}
 }
 

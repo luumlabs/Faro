@@ -1,99 +1,82 @@
 // SigningReason.swift — the sentence Face ID shows is decided here, from the message itself.
 //
-// The page asks for a signature and offers a sentence for the Face ID sheet. A page that has been tampered with
-// could offer a harmless sentence over a message that does something else, so what KIND of thing is being signed
-// is read from the message (its prefix and, for a request, its method and path) and said first, in words that live
-// in this file. The page's own sentence only adds the detail (what is being paid, which permission), in quotes,
-// and only for the kinds where a detail is needed. A message of a kind this app does not know is not signed.
+// A page that has been tampered with could offer a harmless sentence over a message that does something else, so what
+// is being signed is read from the message (its prefix and, for a request, its method and path) and said in words that
+// live in this file. The page adds a detail, in quotes, only to a permission card: what is being approved. A message of
+// a kind this app does not know is not signed.
 //
 // The formats are the server's: server/src/api/proof.ts (`faro:<METHOD> <path>:v1…`), server/src/gate/approvals.ts
-// (`faro-approval:v2:`, `faro-autonomy:v1:`, `faro-rule:v2:`, `faro-rule-delete:v1:`) and server/src/gate/privacy.ts
+// (`faro-approval:v2:`, `faro-autonomy:v1:`, `faro-rule-delete:v1:`) and server/src/gate/privacy.ts
 // (`faro-erase:v1:`).
+//
+// SigningReason.java, in the Android app, holds the same two lists word for word: ui/test/prueba-firmada.test.ts
+// compares them, and looks in them for everything the page signs.
 
 import Foundation
 
-public enum SigningKind: Equatable, Sendable {
-    /// A request about her money or her Cofre: `faro:<METHOD> <path>:v1\n<nonce>\n<hash>`.
-    case request(method: String, path: String)
-    /// A permission card: approve once, or always.
-    case approval(always: Bool)
-    case autonomy
-    case rule
-    case ruleDelete
-    case erase
-}
-
 public enum SigningReason {
-    /// What this message is, or nil when it is none of the kinds Faro signs.
-    public static func kind(of message: String) -> SigningKind? {
-        if message.hasPrefix("faro-approval:v2:") {
-            // faro-approval:v2:<id>:<decision>:<hash>:<rule|->
-            let parts = message.dropFirst("faro-approval:v2:".count).split(separator: ":", maxSplits: 3, omittingEmptySubsequences: false)
-            guard parts.count >= 3 else { return nil }
-            switch parts[1] {
-            case "approve": return .approval(always: false)
-            case "always": return .approval(always: true)
-            default: return nil
-            }
-        }
-        if message.hasPrefix("faro-autonomy:v1:") { return .autonomy }
-        if message.hasPrefix("faro-rule:v2:") { return .rule }
-        if message.hasPrefix("faro-rule-delete:v1:") { return .ruleDelete }
-        if message.hasPrefix("faro-erase:v1:") { return .erase }
-        if message.hasPrefix("faro:") {
-            // faro:<METHOD> <path>:v1\n<nonce>\n<sha256 hex>
-            let lines = message.split(separator: "\n", omittingEmptySubsequences: false)
-            guard lines.count == 3, lines[0].hasSuffix(":v1"), !lines[1].isEmpty, lines[2].count == 64 else { return nil }
-            let action = lines[0].dropFirst("faro:".count).dropLast(":v1".count)
-            guard let space = action.firstIndex(of: " ") else { return nil }
-            let method = String(action[action.startIndex..<space])
-            let path = String(action[action.index(after: space)...])
-            guard ["GET", "POST", "PUT", "PATCH", "DELETE"].contains(method), path.hasPrefix("/api/"), !path.contains("?"), !path.contains(" ") else { return nil }
-            return .request(method: method, path: path)
-        }
-        return nil
-    }
+    private typealias Words = (what: String, es: String, en: String)
+
+    /// How the message begins of what is not a request.
+    private static let acts: [Words] = [
+        ("faro-erase:v1:", "Borrar todo lo que Faro guarda de ti", "Erase everything Faro keeps about you"),
+        ("faro-autonomy:v1:", "Dejar que Faro haga las cosas solo y solo pregunte por dinero", "Let Faro do things on its own and ask only about money"),
+        ("faro-rule-delete:v1:", "Quitar una regla: Faro podrá hacer más sin preguntarte", "Remove a rule: Faro will be able to do more without asking"),
+    ]
+
+    /// The requests, with `*` for a part of the path that changes.
+    private static let requests: [Words] = [
+        ("GET /api/export", "Exportar todo lo que Faro guarda de ti", "Export everything Faro keeps about you"),
+        ("POST /api/vault/cards", "Guardar una tarjeta para que Faro pueda pagar con ella", "Save a card so Faro can pay with it"),
+        ("POST /api/vault/logins", "Guardar una contraseña para que Faro pueda usarla", "Save a password so Faro can use it"),
+        ("POST /api/vault/create-requests/*/save", "Guardar una contraseña para que Faro pueda usarla", "Save a password so Faro can use it"),
+        ("POST /api/conversations/*/credentials", "Guardar una contraseña para que Faro pueda usarla", "Save a password so Faro can use it"),
+        ("POST /api/conversations/*/messages", "Guardar una contraseña para que Faro pueda usarla", "Save a password so Faro can use it"),
+        ("POST /api/connectors/proton/key-request/*/save", "Guardar una contraseña para que Faro pueda usarla", "Save a password so Faro can use it"),
+        ("PATCH /api/vault/*", "Cambiar una cuenta guardada en tu Cofre", "Update a saved account in your Vault"),
+        ("DELETE /api/vault/*", "Quitar algo de tu Cofre", "Remove something from your Vault"),
+        ("POST /api/asks/*/answer", "Cambiar una cuenta del Cofre como propone Faro", "Change a saved account as Faro proposes"),
+        ("PUT /api/budget", "Subir o quitar el tope de lo que Faro puede gastar", "Raise or remove what Faro may spend"),
+        ("POST /api/providers/*/connect", "Poner una llave para que Faro piense con ella", "Add a key for Faro to think with"),
+        ("POST /api/provider-key/*/save", "Poner una llave para que Faro piense con ella", "Add a key for Faro to think with"),
+    ]
 
     /// The sentence for the Face ID sheet. Throws for a message Faro does not sign.
     public static func sentence(for message: String, said: String, spanish: Bool) throws -> String {
-        guard let kind = kind(of: message) else {
+        func say(_ words: Words) -> String { spanish ? words.es : words.en }
+        if let act = acts.first(where: { message.hasPrefix($0.what) }) { return say(act) }
+        if let asked = request(in: message) {
+            if let known = requests.first(where: { asked.range(of: "^\($0.what.replacingOccurrences(of: "*", with: "[^/]+"))$", options: .regularExpression) != nil }) { return say(known) }
+            return spanish ? "Darle más mano a Faro" : "Give Faro more room"
+        }
+        guard let always = approval(in: message) else {
             throw FaroSecureError.invalidArgument("Esto no es algo que Faro firme.")
         }
+        let lead = always ? (spanish ? "Permitir siempre" : "Always allow") : (spanish ? "Aprobar" : "Approve")
         let detail = clean(said)
-        func with(_ lead: String) -> String { detail.isEmpty ? lead : "\(lead): «\(detail)»" }
-        switch kind {
-        case .erase:
-            return spanish ? "Borrar todo lo que Faro guarda de ti" : "Erase everything Faro keeps about you"
-        case .autonomy:
-            return spanish ? "Dejar que Faro haga las cosas solo y solo pregunte por dinero" : "Let Faro do things on its own and ask only about money"
-        case .ruleDelete:
-            return spanish ? "Quitar una regla: Faro podrá hacer más sin preguntarte" : "Remove a rule: Faro will be able to do more without asking"
-        case .rule:
-            return with(spanish ? "Permitir siempre" : "Always allow")
-        case .approval(let always):
-            return with(always ? (spanish ? "Permitir siempre" : "Always allow") : (spanish ? "Aprobar" : "Approve"))
-        case .request(let method, let path):
-            if let fixed = fixedRequest(method: method, path: path, spanish: spanish) { return fixed }
-            return with(spanish ? "Darle más mano a Faro" : "Give Faro more room")
-        }
+        return detail.isEmpty ? lead : "\(lead): «\(detail)»"
     }
 
-    /// The requests whose whole meaning is in their path: said in fixed words, whatever the page offered.
-    private static func fixedRequest(method: String, path: String, spanish: Bool) -> String? {
-        let parts = path.split(separator: "/").map(String.init)  // ["api", …]
-        func at(_ i: Int) -> String { i < parts.count ? parts[i] : "" }
-        if path == "/api/export" { return spanish ? "Exportar todo lo que Faro guarda de ti" : "Export everything Faro keeps about you" }
-        if path == "/api/vault/cards" { return spanish ? "Guardar una tarjeta para que Faro pueda pagar con ella" : "Save a card so Faro can pay with it" }
-        if path == "/api/vault/logins" || (at(1) == "vault" && at(2) == "create-requests") || (at(1) == "conversations" && (parts.last == "credentials" || parts.last == "messages")) {
-            return spanish ? "Guardar una contraseña para que Faro pueda usarla" : "Save a password so Faro can use it"
+    /// The request a message signs, `<METHOD> <path>`: faro:<METHOD> <path>:v1\n<nonce>\n<sha256 hex>
+    private static func request(in message: String) -> String? {
+        guard message.hasPrefix("faro:") else { return nil }
+        let lines = message.split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.count == 3, lines[0].hasSuffix(":v1"), !lines[1].isEmpty, lines[2].count == 64 else { return nil }
+        let asked = String(lines[0].dropFirst("faro:".count).dropLast(":v1".count))
+        return asked.range(of: "^(GET|POST|PUT|PATCH|DELETE) /api/[^? ]+$", options: .regularExpression) == nil ? nil : asked
+    }
+
+    /// Whether a permission card is approved for always, or only once; nil when the message approves none:
+    /// faro-approval:v2:<id>:<decision>:<hash>:<rule|->
+    private static func approval(in message: String) -> Bool? {
+        guard message.hasPrefix("faro-approval:v2:") else { return nil }
+        let parts = message.dropFirst("faro-approval:v2:".count).split(separator: ":", maxSplits: 3, omittingEmptySubsequences: false)
+        guard parts.count >= 3 else { return nil }
+        switch parts[1] {
+        case "approve": return false
+        case "always": return true
+        default: return nil
         }
-        if method == "PATCH", at(1) == "vault", parts.count == 3 {
-            return spanish ? "Cambiar una cuenta guardada en tu Cofre" : "Update a saved account in your Vault"
-        }
-        if at(1) == "asks", parts.last == "answer" { return spanish ? "Cambiar una cuenta del Cofre como propone Faro" : "Change a saved account as Faro proposes" }
-        if at(1) == "budget" || at(1) == "agents" { return spanish ? "Subir o quitar el tope de lo que Faro puede gastar" : "Raise or remove what Faro may spend" }
-        if at(1) == "providers" { return spanish ? "Poner una llave para que Faro piense con ella" : "Add a key for Faro to think with" }
-        return nil
     }
 
     /// The page's detail as one short line: no line breaks, no control characters, no guillemets of its own.

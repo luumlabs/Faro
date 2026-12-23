@@ -1207,7 +1207,8 @@ test('a connector\'s long answer shows its beginning; the rest is read or copied
     const whole = `${'a'.repeat(60_000)}FIN`
     const long = answered('mcp__notas__search', whole)
     assert.match(shown(), new RegExp(`^a{39000}\\n\\[Cortado aquí: quedan 21003 caracteres .*attachment_read con id «${long.id}» y desde 39000\\.\\]$`))
-    assert.equal(publicMessage(long).content, shown())
+    // The page is given how it begins: the rest is for the agent (shared/tool-shown.ts).
+    assert.equal(publicMessage(long).content, `${'a'.repeat(600)} …`)
     assert.equal(app.conversations.message(long.id)!.content, whole)
     const ctx = ctxFor(app, agent, c.id)
     assert.equal((tool('attachment_read').describe({ id: long.id }, ctx) as any).title, 'Leer «notas.txt»')

@@ -4,6 +4,7 @@ import argparse
 import base64
 import ipaddress
 import contextlib
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,10 @@ import time
 import uuid
 
 from linux_mobile_lab import ROOT, base_command, check_shared_fixture, mobile_controls, output, prepare_ios_client, report_resume, restart_base, start_base, valid_base_target, wait_for, wait_for_restart
+
+
+# When a line of the phone's journal was written.
+STAMP = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z"
 
 
 def wake_timings(lines):
@@ -37,9 +42,9 @@ def wake_timings(lines):
     result = {}
     for line in lines:
         stamp, sep, msg = line.partition(" faro: ")
-        if not sep or not re.fullmatch("[0-9]{1,18}", stamp):
+        if not sep or not re.fullmatch(STAMP, stamp):
             continue
-        at = int(stamp)
+        at = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
         for label, pattern in phases:
             if not re.fullmatch(pattern, msg.rstrip()):
                 continue
@@ -49,7 +54,7 @@ def wake_timings(lines):
             if label == "runningAfterReopen" and "starting" not in result:
                 break
             if started is not None:
-                ms = at - started
+                ms = round((at - started).total_seconds() * 1000)
                 if 0 <= ms <= 120_000:
                     result.setdefault(label, ms)
             break
@@ -64,7 +69,8 @@ def check_wake_journal(directory, code, message):
     if not 0 < path.stat().st_size <= 512 * 1024:
         raise RuntimeError("Unexpected mobile timing journal size.")
     journal = path.read_text(errors="replace")
-    if code in journal or message in journal or re.search(r"kit:|_ft|[./@?]|[0-9]:[0-9]|:[0-9a-fA-F]{1,4}:", journal):
+    said = re.sub(f"^{STAMP} ", "", journal, flags=re.MULTILINE)
+    if code in journal or message in journal or re.search(r"kit:|_ft|[./@?]|[0-9]:[0-9]|:[0-9a-fA-F]{1,4}:", said):
         raise RuntimeError("The timing journal contains unexpected network or message details.")
     times = wake_timings(journal.splitlines())
     if "foreground" not in times:
@@ -150,9 +156,9 @@ def diagnose_path(remote, owner, node, code, original, document, test, local_gue
             samples[target] = {k: sample[k] for k in ("stage", "status", "faro", "ms")}
         status = raw["native"]
         if (status["state"] not in ("stopped", "starting", "running", "needsLogin", "needsMachineAuth", "error", "unavailable")
-                or type(status["forwarders"]) is not int or type(status["hasAddress"]) is not bool):
+                or type(status["hasAddress"]) is not bool):
             raise ValueError("Invalid diagnostic native state")
-        safe_status = {k: status[k] for k in ("state", "forwarders", "hasAddress")}
+        safe_status = {k: status[k] for k in ("state", "hasAddress")}
         if isinstance(raw.get("pathMetrics"), dict):
             metrics = raw["pathMetrics"]
             safe_status["path"] = {k: metrics[k] for k in ("inMap", "inEngine", "inMagicSock", "peerOnline", "usesNetstack", "disco", "tsmp", "directTCP") if type(metrics.get(k)) is bool}

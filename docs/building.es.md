@@ -209,6 +209,7 @@ apunta a nada y Xcode no puede compilar la app.
 
 ```bash
 mobile/scripts/build-ios.sh                  # interfaz → cap sync → compilación para el simulador de iOS
+mobile/scripts/test-store-ios.sh <UDID>      # arranque, llavero y avisos en un simulador que crea y borra; el UDID da el modelo
 ```
 
 **En tu propio iPhone o iPad** (iOS 18.1 o posterior):

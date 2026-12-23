@@ -98,7 +98,9 @@ function bitacora(today: unknown, store: Record<string, unknown>, nowMs = Date.p
   const opened: string[] = []
   let state = 0
   const mod = load('views/Bitacora.tsx', {
-    react: { useState: (init: unknown) => [state++ === 1 ? o.history ?? init : init, () => {}], useEffect: () => {} },
+    react: { useState: (init: unknown) => [state++ === 1 ? o.history ?? init : init, () => {}], useEffect: () => {}, useContext: () => true },
+    '../api/back.ts': { useBack: () => {} },
+    '../art/sky-motion.ts': {},
     '../chat/hooks.ts': { useNow: () => nowMs },
     '../chat/Handoff.tsx': { HeldControlBar: stub('HeldControlBar') },
     '../api/asks.ts': { pendingNow: () => true },
@@ -139,7 +141,9 @@ function bitacora(today: unknown, store: Record<string, unknown>, nowMs = Date.p
 function bitacoraWith(today: unknown, lines: unknown[], nowMs = Date.parse('2026-11-23T12:00:00.000Z')) {
   const stub = (name: string) => (p: any) => ({ type: name, props: p })
   const mod = load('views/Bitacora.tsx', {
-    react: { useState: (init: unknown) => [init, () => {}], useEffect: () => {} },
+    react: { useState: (init: unknown) => [init, () => {}], useEffect: () => {}, useContext: () => true },
+    '../api/back.ts': { useBack: () => {} },
+    '../art/sky-motion.ts': {},
     '../chat/hooks.ts': { useNow: () => nowMs },
     '../chat/Handoff.tsx': { HeldControlBar: stub('HeldControlBar') },
     '../api/asks.ts': { pendingNow: () => true },
@@ -505,6 +509,7 @@ function notifications(o: { handoffs?: { conversationId: string }[] } = {}) {
   const bumps: string[] = []
   const effects: (() => void)[] = []
   const state = { asks: [], handoffs: o.handoffs ?? [], agents: [] }
+  const touches = new Set<(e: { type: string }) => void>()
   const mod = load('api/notifications.ts', {
     // The page is in front (the store of «is it facing her» answers with its own snapshot).
     react: { useEffect: (f: () => void) => void effects.push(f), useSyncExternalStore: (_sub: unknown, get: () => unknown) => get() },
@@ -521,13 +526,14 @@ function notifications(o: { handoffs?: { conversationId: string }[] } = {}) {
       hasClient: () => true,
       useStore: (f: any) => f(state),
     },
-  }, { document: { hasFocus: () => true, visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} }, window: { addEventListener: () => {}, removeEventListener: () => {} }, localStorage: { getItem: () => null, setItem: () => {} } })
-  /** The lines the page gets, and which notices that drawing marked as seen. */
+  }, { document: { hasFocus: () => true, visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} }, window: { addEventListener: (_type: string, f: (e: { type: string }) => void) => touches.add(f), removeEventListener: (_type: string, f: (e: { type: string }) => void) => touches.delete(f) }, localStorage: { getItem: () => null, setItem: () => {} } })
+  /** The lines the page gets, and which notices that drawing marked as seen, with her at the window. */
   const told = (today: unknown, all = false, visible = true) => {
     effects.length = 0
     posts.length = 0
     const lines = mod.useTold(today, all, visible)
     for (const run of effects) run()
+    for (const touch of touches) touch({ type: 'keydown' })
     return { lines, seen: posts.filter((x) => x.path === '/api/notifications/seen' && !x.body.read).flatMap((x) => plain(x.body.ids)) as string[] }
   }
   const go = (place: string) => {

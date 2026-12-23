@@ -20,7 +20,7 @@ const hooks = registerHooks({
     if (url === 'faro-tailnet-test:platform') return { format: 'module', source: `
       export const resetTailnetPort = () => {}
       export const platform = 'mobile'; export const biometricError = e => e;
-      export const mobileOS = () => 'ios'; export const mobileNodeName = () => 'faro-iphone';
+      export const mobileOS = () => 'ios';
       export const endpointUrl = (e, p) => e.baseUrl + p;
       export const FaroTailscale = { addListener: async () => ({ remove() {} }), start: async () => ({ state: 'running' }) };
       export const FaroWriting = { status: async () => ({ store:false, available:false }) };

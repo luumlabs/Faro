@@ -4,11 +4,9 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "description": "Faro iOS plugin: Secure Enclave approval key (Face ID) + Keychain storage.",
-  "types": "src/definitions.ts",
   "files": [
     "Package.swift",
-    "ios/Sources",
-    "src"
+    "ios/Sources"
   ],
   "capacitor": {
     "ios": {

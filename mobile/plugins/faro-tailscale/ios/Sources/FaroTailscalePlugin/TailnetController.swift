@@ -55,16 +55,8 @@ enum ControllerEvent: Sendable {
     case foreground(suspended: Bool, online: Bool, awayMs: Int, returnedAt: Double)
 }
 
-struct ForwarderInfo: Sendable {
-    let host: String
-    let port: UInt16
-    let localPort: UInt16
-    let activeConnections: Int
-}
-
 struct StartOptions: Sendable {
     var hostname: String
-    var authKey: String?
     var controlURL: String?
     var verbose: Bool
 }
@@ -223,6 +215,30 @@ private struct IPNStatus: Decodable {
     var `Self`: PeerStatus?
 }
 
+/// When a node that needs a login has to be asked for one: native/tsnet/signin, which the base and Android's app use, in
+/// Swift. Its comments say why a page that is gone is no reason to ask for another.
+struct SignInWatch {
+    let patience: Duration
+    private var since: ContinuousClock.Instant?
+    private var offered = false
+    private var asked = false
+
+    init(patience: Duration) { self.patience = patience }
+
+    mutating func overdue(state: String, authURL: String?) -> Bool {
+        guard state == "NeedsLogin" else {
+            self = SignInWatch(patience: patience)
+            return false
+        }
+        let began = since ?? .now
+        since = began
+        if authURL?.isEmpty == false { offered = true }
+        guard !offered, !asked, .now - began >= patience else { return false }
+        asked = true
+        return true
+    }
+}
+
 /// Where the node's events go: the JS plugin once it is loaded. A background launch (the notices' background refresh,
 /// FaroTailnet) runs the same node with nobody listening yet.
 final class TailnetEvents: @unchecked Sendable {
@@ -255,8 +271,9 @@ private final class KeepLocalProbe: NSObject, URLSessionTaskDelegate {
 
 actor TailnetController {
     /// The app's one node: the web view's plugin and the app's own native code (FaroTailnet) share it, so a background
-    /// launch never starts a second node on the same state.
-    static let shared = TailnetController(emit: { TailnetEvents.shared.deliver($0) })
+    /// launch never starts a second node on the same state. Made on the main thread, which knows whether the app is in
+    /// front: made anywhere else it would have to ask that thread, which may be waiting for it to be made.
+    @MainActor static let shared = TailnetController(foregroundGate: ForegroundGate(initialForeground: ForegroundGate.appInFront), emit: { TailnetEvents.shared.deliver($0) })
 
     private let emit: @Sendable (ControllerEvent) -> Void
     private let log = Logger(subsystem: "faro.tailscale", category: "controller")
@@ -277,8 +294,7 @@ actor TailnetController {
     private var upTask: Task<Void, Never>?
     private var waiters: [UUID: CheckedContinuation<TailnetSnapshot, Error>] = [:]
     private var forwarders: [String: LoopbackForwarder] = [:]
-    private var needsLoginSince: Date?
-    private var kickedLogin = false
+    private var signIn: SignInWatch
     /// When this process last ran for sure: the poll beats every few seconds
     /// while it runs, so a longer gap is a suspension.
     private var lastAlive = ContinuousClock.now
@@ -321,20 +337,15 @@ actor TailnetController {
     static let suspendGap: Duration = .milliseconds(2500)
     static let suspendWallGap: CFAbsoluteTime = 2.5
 
-    init(startTimeout: Duration = .seconds(60), foregroundGate: ForegroundGate = ForegroundGate(), emit: @escaping @Sendable (ControllerEvent) -> Void) {
+    init(startTimeout: Duration = .seconds(60), signInPatience: Duration = .seconds(8), foregroundGate: ForegroundGate, emit: @escaping @Sendable (ControllerEvent) -> Void) {
         self.startTimeout = startTimeout
+        self.signIn = SignInWatch(patience: signInPatience)
         self.foregroundGate = foregroundGate
         self.emit = emit
         self.inForeground = foregroundGate.activeCycle != nil
     }
 
     var current: TailnetSnapshot { snapshot }
-
-    var forwarderInfo: [ForwarderInfo] {
-        forwarders.values.map {
-            ForwarderInfo(host: $0.remoteHost, port: $0.remotePort, localPort: $0.localPort, activeConnections: $0.activeConnections)
-        }
-    }
 
     /// Starts the node (or returns the current state if already started) and
     /// waits until it is running or needs login.
@@ -642,8 +653,6 @@ actor TailnetController {
         foregroundGate.finishWake(for: nil)
         logSink = nil
         options = nil
-        needsLoginSince = nil
-        kickedLogin = false
         sawSuspension = false
         pathChangedWhileAway = false
         failWaiters(FaroTailscaleError.stopped)
@@ -711,7 +720,10 @@ actor TailnetController {
         return was
     }
 
-    /// Completes the foreground transition started synchronously by `prepareWillEnterForeground()`.
+    /// Completes the foreground transition started synchronously by `prepareWillEnterForeground()`. A process that
+    /// went on running behind (AppDelegate's grace task) over the same live path keeps its forwarders and sockets;
+    /// after a suspension or a change of path the sockets from before are closed, and the node is woken before
+    /// anything dials through it.
     /// `online` is what the page was told then. A path update that reached this actor in between
     /// was taken as one seen while away, and sent nothing: the path as it is now decides here,
     /// and the page hears it when it differs (else it waited on «offline» with nothing to end it).
@@ -750,17 +762,6 @@ actor TailnetController {
         if gen == generation, revision == pathRevision, foregroundGate.activeCycle == cycle, end != online {
             emit(.networkChanged(online: end, changed: true))
         }
-    }
-
-    /// Call when the app returns to the foreground: if the process stayed running
-    /// in the background (AppDelegate's grace task) on the same live network, keep
-    /// the forwarders and sockets intact; if iOS suspended it or the network path
-    /// changed while away, rotate forwarders, close stale piped sockets, and wake
-    /// the tailnet node before anything dials through it.
-    func applicationWillEnterForeground() async {
-        let prep = prepareWillEnterForeground()
-        guard prep.handled else { return }
-        await finishWillEnterForeground(suspended: prep.suspended, online: prep.online, cycle: prep.cycle)
     }
 
     /// The process runs again, or the network path switched. On iOS the node
@@ -861,7 +862,7 @@ actor TailnetController {
         let config = Configuration(
             hostName: opts.hostname,
             path: dir.path,
-            authKey: opts.authKey,
+            authKey: nil,
             controlURL: opts.controlURL ?? kDefaultControlURL,
             ephemeral: false)
         update(TailnetSnapshot(state: .starting, hostname: opts.hostname))
@@ -889,11 +890,8 @@ actor TailnetController {
         foregroundGate.noteReset(wall: lastWallBeat)
         foregroundGate.notePath(online: pathOnline, changedWhileAway: false)
         logSink = sink
-        // The SDK consumes an enrollment key only on first start. A recovery must
-        // use the identity on disk and must never keep or replay that enrollment key.
-        options = StartOptions(hostname: opts.hostname, authKey: nil, controlURL: opts.controlURL, verbose: opts.verbose)
-        needsLoginSince = nil
-        kickedLogin = false
+        options = opts
+        signIn = SignInWatch(patience: signIn.patience)
         startMonitor(generation: gen)
 
         // up() blocks (in a detached task inside TailscaleKit) until the node
@@ -1029,6 +1027,14 @@ actor TailnetController {
         if snapshot.state == .error && st.BackendState != "Running" {
             return // keep the error visible until a stop()/start()
         }
+        if signIn.overdue(state: st.BackendState, authURL: st.AuthURL) {
+            log.info("no auth URL yet; requesting interactive login")
+            do {
+                try await LocalAPIClient(localNode: node, logger: logSink).startLoginInteractive()
+            } catch {
+                log.error("startLoginInteractive: \(describeTailscaleError(error), privacy: .private)")
+            }
+        }
         let requested = options?.hostname
         var next = TailnetSnapshot(state: .starting, hostname: requested)
         switch st.BackendState {
@@ -1047,7 +1053,6 @@ actor TailnetController {
             if let url = st.AuthURL, !url.isEmpty {
                 next = TailnetSnapshot(state: .needsLogin, authURL: url, hostname: requested)
             }
-            await kickLoginIfStuck(hasURL: !(st.AuthURL ?? "").isEmpty)
         case "NeedsMachineAuth":
             next = TailnetSnapshot(state: .needsMachineAuth, hostname: requested,
                                    message: "this device must be approved in the Tailscale admin console")
@@ -1056,30 +1061,8 @@ actor TailnetController {
         default:
             break // NoState, Starting, Stopped: transitional
         }
-        if st.BackendState != "NeedsLogin" {
-            needsLoginSince = nil
-            kickedLogin = false
-        }
         guard gen == generation else { return }
         update(next)
-    }
-
-    /// tsnet requests an auth URL itself at startup; after a later logout or
-    /// key expiry nobody does, so ask for one if none shows up.
-    private func kickLoginIfStuck(hasURL: Bool) async {
-        guard !hasURL, !kickedLogin, let node else { return }
-        guard let since = needsLoginSince else {
-            needsLoginSince = Date()
-            return
-        }
-        guard Date().timeIntervalSince(since) > 8 else { return }
-        kickedLogin = true
-        log.info("no auth URL yet; requesting interactive login")
-        do {
-            try await LocalAPIClient(localNode: node, logger: logSink).startLoginInteractive()
-        } catch {
-            log.error("startLoginInteractive: \(describeTailscaleError(error), privacy: .private)")
-        }
     }
 
     private func update(_ next: TailnetSnapshot) {
@@ -1141,5 +1124,19 @@ actor TailnetController {
         values.isExcludedFromBackup = true
         try? dir.setResourceValues(values)
         return dir
+    }
+
+    /// What this device is called in the person's private network: the name it joined with, for as long as it keeps
+    /// that identity, or `new` when it has none yet. The base takes a paired device that comes under another name for
+    /// another device, and warns about it.
+    static func nodeName(joining new: String) -> String {
+        guard let dir = try? stateDirectory() else { return new }
+        let kept = dir.appendingPathComponent("hostname")
+        if let name = try? String(contentsOf: kept, encoding: .utf8), !name.isEmpty { return name }
+        // An identity with no name beside it is from when every device joined as an iPhone.
+        let joined = FileManager.default.fileExists(atPath: dir.appendingPathComponent("tailscaled.state").path)
+        let name = joined ? "faro-iphone" : new
+        try? Data(name.utf8).write(to: kept, options: .atomic)
+        return name
     }
 }

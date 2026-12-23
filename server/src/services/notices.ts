@@ -8,6 +8,7 @@ import { lockScreenText, nextRun, type Notification, type Task } from './basics.
 import { alarmDelivered, calendarAlarms } from './calendar-alarms.ts'
 import { signInEpoch } from './mcp.ts'
 import { handoffThread } from './handoff.ts'
+import { tailnetEnds } from './health.ts'
 import { pushService, noticeLevel, approvalLevel } from './push.ts'
 import { Briefs, localDate } from './today.ts'
 import { log, now } from '../util.ts'
@@ -31,6 +32,7 @@ const TXT = {
  *   - the answer to what she asked for, when it is ready and she is not there to see it (or it took long), and the
  *     work that stopped half-way and waits for a word of hers;
  *   - a connection that needs them to sign in again;
+ *   - the last day of the base in the private network: from then on her phone cannot reach it;
  *   - what the iPhone schedules as local notifications for times known in advance (the morning brief, a
  *     reminder), so they arrive with the app closed, since Faro has no push relay;
  *   - which device allows notices (each app reports its own permission), and the test notice.
@@ -90,6 +92,8 @@ export function watchNotices(app: App): () => void {
         answerReady(app, conversationId, String(e.agentId ?? ''), since, String(e.runId ?? ''))
       } else if (e.type === ('mcp.auth' as FaroEvent['type'])) {
         connectorNeedsSignIn(app, String(e.serverId ?? ''))
+      } else if (e.type === 'network.updated') {
+        networkEnds(app, e.keyEnds)
       }
     } catch (err: any) {
       log.warn('notice watcher:', err?.message ?? err)
@@ -239,6 +243,19 @@ function connectorNeedsSignIn(app: App, serverId: string) {
     title: say('notices.nameNecesitaQueIniciesSesion', { name: server.name }),
     body: TXT['avisos.conector.ruta'],
     idempotencyKey: `connector:${serverId}:${server.createdAt}${epoch ? `:${epoch}` : ''}`,
+  })
+}
+
+/** Said as the day comes near and again when it is upon her: past it, only somebody at the base can put it right. */
+function networkEnds(app: App, keyEnds: unknown) {
+  const ends = tailnetEnds(keyEnds)
+  if (!ends) return
+  app.notifications.send({
+    agentId: null,
+    free: true,
+    title: say('notices.redTermina', { day: ends.day }),
+    body: say('notices.redTerminaRuta'),
+    idempotencyKey: `tailnet-key:${keyEnds}:${ends.left <= 2 ? 'last' : 'near'}`,
   })
 }
 

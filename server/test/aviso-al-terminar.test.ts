@@ -299,7 +299,7 @@ test('a first sentence that says a secret, a code sent to her or something delic
   assert.equal(replies()[0]!.body, 'Listo. Reservé mesa para cuatro el viernes a las 21:00 en La Mar.')
 })
 
-test('ready while she was away from the Mac: the window left open on that chat does not take the notice from her phone', async () => {
+test('ready while she was away from the Mac: her phone keeps the notice until she sees it at the Mac, or opens it', async () => {
   const { app, push, phone, turn, replies, call } = await setup()
   const id = await phone()
   const seenFromMac = (ids: string[], read = false) => call('POST', '/api/notifications/seen', { token: ADMIN, body: { ids, read } })
@@ -308,27 +308,16 @@ test('ready while she was away from the Mac: the window left open on that chat d
   await turn('Pagado. Aquí tienes el recibo.')
   const notice = replies()[0]!
   assert.deepEqual(push.sync(id).notices.map((n) => n.id), [notice.id])
-  // The Mac's window, in front with that conversation, says it «saw» it: nobody was there to see it.
-  await seenFromMac([notice.id])
-  assert.equal(app.notifications.get(notice.id)!.seen, false)
   assert.deepEqual(push.sync(id, { claim: false }).clear, [], 'the phone keeps it')
-  // Back at the Mac, what its window shows is seen; and opening it anywhere always counts.
-  push.setMac(true)
+  // Back at the Mac, its window says what she sees as soon as she touches it (ui/test/avisos-nadie-delante.test.ts),
+  // which may be before the Mac says that she is there.
   await seenFromMac([notice.id])
   assert.equal(app.notifications.get(notice.id)!.seen, true)
   assert.deepEqual(push.sync(id, { claim: false }).clear, [notice.id])
-  push.setMac(false)
   await turn('Renovada hasta diciembre.')
   const next = replies()[0]!
   await seenFromMac([next.id], true)
   assert.equal(app.notifications.get(next.id)!.read, true)
-  // Any other notice too (B006): a window left in front while she is away saw nothing; with her at the Mac it did.
-  const other = app.notifications.send({ agentId: null, title: 'Tu vuelo sale a las 17:30', body: 'Puerta B12' })
-  await seenFromMac([other.id])
-  assert.equal(app.notifications.get(other.id)!.seen, false, 'away: not seen')
-  push.setMac(true)
-  await seenFromMac([other.id])
-  assert.equal(app.notifications.get(other.id)!.seen, true, 'at the Mac: seen')
 })
 
 test('lo que Faro cuenta de sí misma sin nivel propio (una rutina que falló, un conector sin sesión) no suena en sus horas tranquilas', async () => {

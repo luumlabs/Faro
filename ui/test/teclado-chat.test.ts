@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { chatLift, COMPOSER_OPEN_PAD, ridePlan } from '../src/api/keyboard.ts'
 
 /*
@@ -34,6 +34,24 @@ test('the chat is never laid out on every frame of the keyboard: only `translate
   assert.match(css, /:root\[data-phone\] \.chat \{\s*padding-bottom: var\(--kb-pad, 0px\);\s*\}/)
   assert.match(css, /translate: 0 calc\(-1 \* var\(--kb-shift, 0px\)\);\s*transition: translate var\(--kb-shift-dur, 0ms\) var\(--kb-ease, ease\);/)
   assert.match(css, /html\.kb-landed \.composer-wrap \{\s*padding-bottom: 8px;/)
+})
+
+test('what floats over the page and has something to write in ends where the keyboard begins', () => {
+  const src = new URL('../src/', import.meta.url)
+  const files = (end: string) => readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith(end)).map((f) => readFileSync(new URL(f, src), 'utf8'))
+  const css = files('.css').join('\n').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = (selector: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((r) => r[1]!.split(/,(?![^(]*\))/).some((s) => s.trim() === selector)).map((r) => r[2]!).join('\n')
+  const dialogs = files('.tsx').flatMap((code) => [...code.matchAll(/<dialog\b[^>]*?className="([\w-]+)"[\s\S]*?<\/dialog>/g)]).filter((m) => /<(input|textarea)\b/.test(m[0])).map((m) => `.${m[1]}`)
+  assert.deepEqual(dialogs.sort(), ['.guest-desk', '.writing-pad'])
+  for (const dialog of dialogs) {
+    assert.match(rules(dialog), /inset-block-end: var\(--kb, 0px\)/, dialog)
+    assert.match(rules(dialog), /max-height: calc\([^;]*max\(var\(--safe-bottom(, 0px)?\), var\(--kb, 0px\)\)/, dialog)
+  }
+  // A question's own answer, in a slide seen large.
+  assert.match(rules('.deck-large'), /inset: 0 0 var\(--kb, 0px\)/)
+  // A page she drives, seen large: it is not told another size; there is room to scroll what she tapped into view.
+  assert.match(rules(':is(.live-turn, .ask.handoff):popover-open::after'), /height: calc\(var\(--kb, 0px\)[^;]*;\s*margin-bottom: calc\(-1 \* \(var\(--kb, 0px\)/)
+  assert.doesNotMatch(rules(':is(.live-turn, .ask.handoff):popover-open'), /--kb/)
 })
 
 test('Cmd or Ctrl+Return sends on the phone and the iPad; Return alone writes a line there and sends on the Mac', async () => {

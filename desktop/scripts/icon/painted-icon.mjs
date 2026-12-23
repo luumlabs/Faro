@@ -144,7 +144,8 @@ async function prepare(ctx) {
   `)
 }
 
-async function smallMark(ctx, look, width, height, { template = false, webp = false } = {}) {
+/** With an `ink` (a grey, 0 to 255) only the silhouette is left, all of it in that grey: the system paints it. */
+async function smallMark(ctx, look, width, height, { ink = null, webp = false } = {}) {
   const data = bytes(await ctx.run(`
     const c = document.createElement('canvas')
     c.width = ${width}; c.height = ${height}
@@ -152,12 +153,12 @@ async function smallMark(ctx, look, width, height, { template = false, webp = fa
     const side = Math.min(c.width, c.height)
     g.imageSmoothingQuality = 'high'
     g.drawImage(A.plates[${J(look)}], (c.width - side) / 2, (c.height - side) / 2, side, side)
-    if (${template}) {
+    if (${ink} !== null) {
       const pixels = g.getImageData(0, 0, c.width, c.height)
       for (let i = 0; i < pixels.data.length; i += 4) {
         const y = .2126 * pixels.data[i] + .7152 * pixels.data[i + 1] + .0722 * pixels.data[i + 2]
         pixels.data[i + 3] *= Math.max(0, Math.min(1, (237 - y) / 130))
-        pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = 0
+        pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = ${ink}
       }
       g.putImageData(pixels, 0, 0)
     }
@@ -219,7 +220,7 @@ export async function buildPaintedIcon(ctx) {
   // Respaldo .icns para macOS < 26.
   ctx.write(at('desktop/build/icon.png'), await render(ctx, 'dark', { frame: 'mac' }))
   for (const [size, suffix] of [[18, ''], [36, '@2x']]) {
-    ctx.write(at(`desktop/build/FaroTrayTemplate${suffix}.png`), await smallMark(ctx, 'light', size, size, { template: true }))
+    ctx.write(at(`desktop/build/FaroTrayTemplate${suffix}.png`), await smallMark(ctx, 'light', size, size, { ink: 0 }))
   }
   for (const look of ['light', 'dark']) {
     ctx.write(at(`ui/public/faro-beacon-${look}.webp`), await smallMark(ctx, look, 288, 288, { webp: true }))
@@ -266,6 +267,8 @@ export async function buildPaintedIcon(ctx) {
     info: { author: 'xcode', version: 1 }
   }, null, 2) + '\n')
   ctx.write(at('mobile/android/art/faro-mark.png'), await smallMark(ctx, 'light', MARK.w * 3, MARK.h * 3))
+  // What stands for Faro in Android's status bar and beside its notices: 24 dp, white as Android asks for it.
+  ctx.write(at('mobile/android/app/src/main/res/drawable-xxxhdpi/ic_stat_faro.png'), await smallMark(ctx, 'light', 96, 96, { ink: 255 }))
   await buildLaunchCoast(ctx)
   console.log('✓ Faro: Mac (system-dark) e iPhone/iPad (oscuro nativo transparente), claro / oscuro / tintado')
 }

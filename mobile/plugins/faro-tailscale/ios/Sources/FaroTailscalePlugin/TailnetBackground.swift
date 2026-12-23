@@ -5,15 +5,24 @@
 // short budget, and talks through a loopback forwarder like the page does.
 
 import Foundation
+import UIKit
 import os
 
 public enum FaroTailnet {
-    /// Starts the node if it is not running (with the app's hostname), waits for it at most `timeout` seconds, and
-    /// returns the loopback forwarder to host:port. Every connection to 127.0.0.1:`port` must send `secret` as the
-    /// `_ft` query parameter of its first request line.
-    public static func endpoint(hostname: String, host: String, port: UInt16, timeout: TimeInterval) async throws -> (port: UInt16, secret: String) {
-        let controller = TailnetController.shared
-        let options = StartOptions(hostname: hostname, authKey: nil, controlURL: nil, verbose: false)
+    /// The name this device goes by in the person's private network, among the other devices they see there.
+    static var hostname: String {
+        get async {
+            let new = await MainActor.run { UIDevice.current.userInterfaceIdiom == .pad ? "faro-ipad" : "faro-iphone" }
+            return TailnetController.nodeName(joining: new)
+        }
+    }
+
+    /// Starts the node if it is not running, waits for it at most `timeout` seconds, and returns the loopback
+    /// forwarder to host:port. Every connection to 127.0.0.1:`port` must send `secret` as the `_ft` query parameter
+    /// of its first request line.
+    public static func endpoint(host: String, port: UInt16, timeout: TimeInterval) async throws -> (port: UInt16, secret: String) {
+        let controller = await TailnetController.shared
+        let options = StartOptions(hostname: await hostname, controlURL: nil, verbose: false)
         let snap = try await firstOf(seconds: timeout) {
             try await controller.start(options)
         } late: {
@@ -53,10 +62,5 @@ public enum FaroTailnet {
                 if first() { cont.resume(throwing: error) }
             }
         }
-    }
-
-    /// Whether the node is running now (the forwarders move to fresh ports after a suspension; see connect()).
-    public static func running() async -> Bool {
-        await TailnetController.shared.current.state == .running
     }
 }

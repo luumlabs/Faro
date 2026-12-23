@@ -24,12 +24,13 @@ private func wokeKind() -> Int32
         try checkJournal(in: tempHome)
         let dir = try TailnetController.stateDirectory().resolvingSymlinksInPath()
         precondition(dir.path.hasPrefix(tempHome.path + "/"), "The test needs an isolated state directory")
+        try checkName(in: dir)
         let stage = NodeBarrier.shared
         let first = StartOptions(hostname: "first", verbose: false)
         let second = StartOptions(hostname: "second", verbose: false)
-        let controller = TailnetController(emit: { _ in })
+        let controller = TailnetController(foregroundGate: ForegroundGate(initialForeground: true), emit: { _ in })
 
-        let slow = TailnetController(startTimeout: .milliseconds(600), emit: { _ in })
+        let slow = TailnetController(startTimeout: .milliseconds(600), foregroundGate: ForegroundGate(initialForeground: true), emit: { _ in })
         await stage.hold("up-first")
         let earliest = Task { try await slow.start(first) }
         await stage.waitForArrival("up-first")
@@ -119,7 +120,7 @@ private func wokeKind() -> Int32
         // Hold the close to put both a regular lookup and another check behind it.
         controller.noteDidEnterBackground()
         await controller.applicationDidEnterBackground()
-        await controller.applicationWillEnterForeground()
+        await comeBack(controller)
         setEngineClosed(1)
         await stage.hold("close-second")
         let renewing = Task { try await controller.connect(host: "192.0.2.1", port: 80, checkTunnel: true) }
@@ -137,8 +138,45 @@ private func wokeKind() -> Int32
                      "A terminal local engine needs one reopen with the saved identity and no control refresh")
         await controller.stop()
         print("PASS node lifecycle: serialized close/restart, interrupted handle acquisition, logout and fresh pairing")
+        try await exerciseSignIn(first: first)
         try await exerciseLongWake(first: first, second: second)
         try await exerciseWakeHold(first: first)
+    }
+
+    /// The page the person completes goes away a moment before the node runs: asking for another login then would leave
+    /// this one unsaved. One is asked for when the node comes to need it later and nobody offers a page.
+    private static func exerciseSignIn(first: StartOptions) async throws {
+        let stage = NodeBarrier.shared
+        let patience = Duration.milliseconds(40)
+        let gate = ForegroundGate(initialForeground: true)
+        let controller = TailnetController(signInPatience: patience, foregroundGate: gate, emit: { _ in })
+        /// The status read again, twice, once the node has needed a login for long enough.
+        func readAgain() async throws {
+            await wake(controller, gate, away: 1)
+            try await Task.sleep(for: patience * 2)
+            await wake(controller, gate, away: 1)
+        }
+        await stage.hold("up-first")
+        await stage.report(#"{"BackendState":"NeedsLogin","AuthURL":"https://login.invalid/a/1"}"#)
+        let offered = try await controller.start(first)
+        precondition(offered.state == .needsLogin && offered.authURL != nil, "The page to sign in did not reach the app")
+        await stage.report(#"{"BackendState":"NeedsLogin"}"#)
+        try await readAgain()
+        let whileEnding = await stage.logins
+        precondition(whileEnding == 0, "Another login was asked for while one was ending")
+        await stage.report(#"{"BackendState":"Running","TailscaleIPs":["192.0.2.1"]}"#)
+        await wake(controller, gate, away: 1)
+        let signedIn = await controller.current
+        precondition(signedIn.state == .running)
+        await stage.report(#"{"BackendState":"NeedsLogin"}"#)
+        try await readAgain()
+        await wake(controller, gate, away: 1)
+        let expired = await stage.logins
+        precondition(expired == 1, "An expired key asks for one login, and only one")
+        await controller.stop()
+        await stage.release("up-first")
+        await stage.report(nil)
+        print("PASS sign-in: the page just completed is left alone, and an expired key asks for one login")
     }
 
     /// Back from a suspension with the page's socket from before still open. Until the node has been told it woke
@@ -165,7 +203,7 @@ private func wokeKind() -> Int32
         holdWoke(1)
         gate.enterBackground(wall: CFAbsoluteTimeGetCurrent() - 75)
         await controller.applicationDidEnterBackground()
-        let wake = Task { await controller.applicationWillEnterForeground() }
+        let wake = Task { await comeBack(controller) }
         try await waitFor { wokeCount() == told + 1 }
         // The beat may have told the node of this sleep a moment ago: the node is the one to say whether it did.
         precondition(wokeKind() == 2, "The return to the front, over the same path, did not say it may be a sleep the node heard of")
@@ -243,6 +281,17 @@ private func wokeKind() -> Int32
         }
     }
 
+    private static func checkName(in dir: URL) throws {
+        precondition(TailnetController.nodeName(joining: "faro-ipad") == "faro-ipad")
+        precondition(TailnetController.nodeName(joining: "faro-iphone") == "faro-ipad", "The name did not stay with the identity")
+        try FileManager.default.removeItem(at: dir)
+        try Data().write(to: TailnetController.stateDirectory().appendingPathComponent("tailscaled.state"))
+        precondition(TailnetController.nodeName(joining: "faro-ipad") == "faro-iphone",
+                     "A device that had joined changed its name, and the base would take it for another one")
+        try FileManager.default.removeItem(at: dir)
+        print("PASS name: an iPad joins as one, and keeps the name it joined with")
+    }
+
     private static func checkJournal(in home: URL) throws {
         let dir = home.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
@@ -266,8 +315,16 @@ private func wokeKind() -> Int32
         journal.mark("done")
         let log = try Data(contentsOf: current)
         precondition(log.count <= 512 * 1024 && log.suffix(5) == Data("done\n".utf8))
+        try FileManager.default.removeItem(at: current)
+        TailnetJournal(directory: dir).mark("front away 5 ms")
+        let lines = try String(contentsOf: current, encoding: .utf8).split(separator: "\n").map { $0.components(separatedBy: " faro: ") }
+        precondition(lines.map(\.last) == ["launch", "front away 5 ms"])
+        for line in lines {
+            let at = try Date(line[0], strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+            precondition(abs(at.timeIntervalSinceNow) < 5, "A line of the journal does not say when it was")
+        }
         precondition(FaroLogSink(verbose: true).logFileHandle == -1 && FaroLogSink(verbose: false).logFileHandle == -1)
-        print("PASS journal: bounded timings, retired raw caches, no writes through links")
+        print("PASS journal: dated and bounded timings, retired raw caches, no writes through links")
     }
 
     private static func exerciseLongWake(first: StartOptions, second: StartOptions) async throws {
@@ -422,7 +479,14 @@ private func wokeKind() -> Int32
     private static func wake(_ controller: TailnetController, _ gate: ForegroundGate, away: CFAbsoluteTime) async {
         gate.enterBackground(wall: CFAbsoluteTimeGetCurrent() - away)
         await controller.applicationDidEnterBackground()
-        await controller.applicationWillEnterForeground()
+        await comeBack(controller)
+    }
+
+    /// What the app does as it comes back to the front (FaroTailscalePlugin.load).
+    private static func comeBack(_ controller: TailnetController) async {
+        let prep = controller.prepareWillEnterForeground()
+        guard prep.handled else { return }
+        await controller.finishWillEnterForeground(suspended: prep.suspended, online: prep.online, cycle: prep.cycle)
     }
 
     private static func waitFor(_ condition: () -> Bool) async throws {

@@ -30,7 +30,7 @@ done
 want_faro="$({
   (cd "$HERE/tailscalekit" && shasum -a 256 faro_nologs.go faro_rebind.go stream-overlay.py)
   (cd "$HERE/_verify" && shasum -a 256 wake_fixture.go)
-  (cd "$ROOT/native/tsnet" && shasum -a 256 buildtools/wireguard-init.go go.mod go.sum)
+  (cd "$ROOT/native/tsnet" && shasum -a 256 wake/wake.go buildtools/wireguard-init.go go.mod go.sum)
 } | shasum -a 256 | awk '{print $1}')"
 built_faro="$(sed -n 's/^faro //p' "$STAMP")"
 [ "$built_faro" = "$want_faro" ] || fail "Faro tunnel sources changed since TailscaleKit.xcframework was built"

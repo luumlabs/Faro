@@ -205,6 +205,7 @@ at nothing and Xcode cannot build the app.
 
 ```bash
 mobile/scripts/build-ios.sh                  # interface → cap sync → a build for the iOS Simulator
+mobile/scripts/test-store-ios.sh <UDID>      # launch, Keychain and notices on a simulator it creates and deletes; the UDID gives the model
 ```
 
 **On your own iPhone or iPad** (iOS 18.1 or later):

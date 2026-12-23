@@ -453,6 +453,8 @@ export interface Tailnet {
   dnsName?: string
   ips?: string[]
   message?: string
+  /** Su último día en la red privada, si Tailscale le puso uno (ISO). */
+  keyEnds?: string
   /** Encendida, pero con algo que ella debe saber ya (la sesión no se pudo guardar): lo dice la app de la Mac, en su idioma. */
   warning?: string
 }
@@ -473,7 +475,7 @@ export function baseLoginUrl(net: Tailnet | null | undefined): string | undefine
 export function tailnetWords(net: Tailnet | null | undefined, host: 'app' | 'server' = 'app'): { line: string; login: boolean } {
   switch (net?.state) {
     case 'running':
-      return { line: net.warning ? `${t('ajustes.redEncendida')} ${net.warning}` : t('ajustes.redEncendida'), login: false }
+      return { line: [net.keyEnds ? t('ajustes.redEncendidaHasta', { day: dayMonth(net.keyEnds) }) : t('ajustes.redEncendida'), net.warning].filter(Boolean).join(' '), login: false }
     case 'needs_login':
     case 'logged_out':
       return { line: t('ajustes.redSinSesion'), login: true }

@@ -3,10 +3,13 @@ package androidclient
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"time"
 
+	"faro/tsnet/signin"
+	"faro/tsnet/wake"
 	"tailscale.com/client/local"
 	"tailscale.com/envknob"
 	"tailscale.com/logtail"
@@ -54,7 +57,8 @@ func (node *Node) changeServer(directory string, opening bool, destroyOwner int6
 			change.err = err
 			if server != nil {
 				node.forwards = make(map[string]*forward)
-				node.lastLogin = time.Time{}
+				node.base, node.wakes = netip.Addr{}, new(wake.Node)
+				node.login = signin.Watch{}
 			}
 		}
 		if node.openForNextOwner == change {
@@ -177,7 +181,7 @@ func (node *Node) open(directory, hostname, control string) *serverChange {
 	})
 }
 
-// A destroy request carries the Activity's owner. Explicit stop and logout use zero.
+// A destroy request carries the Activity's owner; a logout uses zero.
 func (node *Node) Stop(directory string, logout bool, destroyOwner int64) error {
 	node.mu.Lock()
 	defer node.mu.Unlock()
