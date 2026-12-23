@@ -381,12 +381,12 @@ export function Companion() {
           <Control art="close" label={t('companion.closeTitle')} onClick={() => void command('close')} />
         </div>
       </header>
-      <Sheet empty={!glass && !fielded} fits={!fielded}>
+      <Sheet empty={!glass && !fielded}>
         {last.current && (glass || !fielded) && <div className="os-shown" aria-live={last.current.kind === 'hers' || turn?.writing ? 'off' : 'polite'}>
           <Shown key={last.current.kind === 'say' ? last.current.say : last.current.kind} glass={last.current} chat={p.chat}
             step={turn?.step} approval={approval} ask={ask} hand={hand} more={!!turn?.more} />
         </div>}
-        <form className="os-form" data-open={fielded || undefined} onSubmit={e => { e.preventDefault(); send() }}>
+        <form className="os-form" data-open={fielded || undefined} data-fit={fielded ? 'whole' : undefined} onSubmit={e => { e.preventDefault(); send() }}>
           <textarea ref={field} rows={1} autoFocus maxLength={8000} spellCheck={false} aria-label={t('companion.field')}
             placeholder={t(works ? 'companion.steer' : 'companion.field')}
             onPointerDown={() => { if (!writing) void command('write') }}
@@ -447,16 +447,17 @@ function Control({ art, label, on, disabled, submit, onClick }: {
  * The glass under the lighthouse, as big as what it holds, gliding from one size to the next. It also tells the Mac app
  * what is drawn: the pointer goes through the rest.
  */
-function Sheet({ empty, fits, children }: { empty: boolean; fits: boolean; children: ReactNode }) {
+function Sheet({ empty, children }: { empty: boolean; children: ReactNode }) {
   const inner = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [was, setWas] = useState(true)
   const measure = useEffectEvent(() => {
     const box = inner.current!
     if (empty) return setWas(true)
-    // A paragraph is as wide as its room, though its lines break before: what counts is how wide the words are.
+    // A paragraph is as wide as its room, though its lines break before: what counts is how wide the words are, when
+    // nothing beside them takes it whole.
     let spare = Infinity
-    if (fits) for (const words of box.querySelectorAll<HTMLElement>('[data-fit]')) {
+    if (!box.querySelector('[data-fit="whole"]')) for (const words of box.querySelectorAll<HTMLElement>('[data-fit]')) {
       const room = words.getBoundingClientRect(), range = document.createRange()
       const centred = words.dataset.fit === 'centred', lines = words.querySelectorAll('p, li, pre, table, h1, h2, h3, h4')
       for (const line of lines.length ? lines : [words]) {
@@ -556,7 +557,7 @@ function Word({ main, disabled, onClick, children }: { main?: boolean; disabled?
 /** A sentence of Faro's, with what it is about and what she can answer. */
 function Says({ text, detail, children }: { text: string; detail?: ReactNode; children?: ReactNode }) {
   return <div className="os-says">
-    <p className="os-say" data-fit={detail ? undefined : 'centred'} dir="auto">{text}</p>
+    <p className="os-say" data-fit={detail ? 'whole' : 'centred'} dir="auto">{text}</p>
     {detail && <div className="os-detail selectable" dir="auto">{detail}</div>}
     {Children.toArray(children).length > 0 && <div className="os-words" data-fit="centred">{children}</div>}
   </div>
@@ -571,7 +572,7 @@ function Hers({ text, said }: { text: string; said?: boolean }) {
   // What scrolled out of sight a while ago is not drawn over and over again.
   const from = Math.max(0, Math.floor((words.length - 90) / 40) * 40)
   return <div className="os-hers" ref={box} data-long={long || undefined} data-said={said || undefined}>
-    <p data-fit={said && 'start'} dir="auto">{words.slice(from).map((word, i) => <span key={`${from + i} ${word}`}>{word} </span>)}</p>
+    <p data-fit={said ? 'start' : 'whole'} dir="auto">{words.slice(from).map((word, i) => <span key={`${from + i} ${word}`}>{word} </span>)}</p>
   </div>
 }
 
@@ -589,7 +590,7 @@ function Answer({ text, writing, children }: { text: string; writing: boolean; c
   useLayoutEffect(() => { if (writing && follows.current) box.current!.scrollTop = box.current!.scrollHeight }, [text, writing])
   return <>
     <div className="os-answer selectable" ref={box} onScroll={({ currentTarget: b }) => { follows.current = b.scrollHeight - b.scrollTop - b.clientHeight < 18 }}>
-      <div className="os-text" data-fit={writing ? undefined : 'start'}><Prose text={text} writing={writing} className="os-prose" /></div>
+      <div className="os-text" data-fit={writing ? 'whole' : 'start'}><Prose text={text} writing={writing} className="os-prose" /></div>
     </div>
     {children && <div className="os-words" data-fit="centred">{children}</div>}
   </>

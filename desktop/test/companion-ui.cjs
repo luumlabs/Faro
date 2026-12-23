@@ -108,6 +108,16 @@ async function run() {
   }
   const glass = () => js('document.querySelector(".os-glass:not([data-empty])")?.innerText.replace(/\\s+/g, " ").trim() ?? ""')
   const says = words => until(`the glass says «${words}»`, async () => (await glass()).includes(words))
+  /** Nothing of what it says is cut by its sides. */
+  const whole = () => until('the glass is as wide as what it says', () => js(`(() => {
+    const glass = document.querySelector('.os-glass').getBoundingClientRect(), range = document.createRange()
+    const texts = document.createTreeWalker(document.querySelector('.os-shown'), NodeFilter.SHOW_TEXT)
+    while (texts.nextNode()) {
+      range.selectNodeContents(texts.currentNode)
+      if ([...range.getClientRects()].some(at => at.width && (at.left < glass.left || at.right > glass.right))) return false
+    }
+    return true
+  })()`))
   const press = words => js(`[...document.querySelectorAll('.os-word')].find(b => b.innerText === ${JSON.stringify(words)}).click()`)
   const sounds = () => js('!!window.player && !window.player.paused')
   const mic = () => js('window.track?.readyState ?? "none"')
@@ -249,12 +259,13 @@ async function run() {
 
   // ── What it needs from her ──
   message('user', 'Send it.', { requestId: 'req' + ++asked })
-  const approval = { id: 'ap1', agentId, conversationId: chat, tool: 'mail_send', category: 'mail', tier: 2, title: 'Send an email to Marta', details: { Para: 'marta@example.org' }, action: {}, actionHash: 'hash', tainted: false, status: 'pending', expiresAt: new Date(Date.now() + 9e5).toISOString(), createdAt: now() }
+  const approval = { id: 'ap1', agentId, conversationId: chat, tool: 'mail_send', category: 'mail', tier: 2, title: 'Send an email to Marta', details: { Para: 'marta@example.org', Cuerpo: 'Hi Marta, I booked the usual place by the river for Friday at nine.' }, action: {}, actionHash: 'hash', tainted: false, status: 'pending', expiresAt: new Date(Date.now() + 9e5).toISOString(), createdAt: now() }
   emit({ type: 'approval.created', approval })
   await says('Send an email to Marta')
   await press('Yes, send it')
   assert.equal(f.answers.length, 0, 'a click meant for something else answers nothing')
   await until('its answers can be pressed', () => js('!!document.querySelector(".os-word[data-main]:enabled")'))
+  await whole()
   await press('Yes, send it')
   await until('her yes gets there', () => f.answers.length === 1)
   assert.equal(f.answers[0][0], '/api/approvals/ap1/decide')
@@ -262,6 +273,7 @@ async function run() {
   emit({ type: 'approval.decided', approval: { ...approval, status: 'approved' } })
   emit({ type: 'approval.created', approval: { ...approval, id: 'ap2', tool: 'purchase', category: 'purchase', tier: 3, title: 'Buy 2 tickets', action: { amountCents: 4800, currency: 'EUR', merchant: 'Theatre' } } })
   await says('Buy 2 tickets')
+  await whole()
   assert.deepEqual(await js('[...document.querySelectorAll(".os-word")].map(b => b.innerText)'), ['See it in Faro'], 'money is not given from here')
   await press('See it in Faro')
   await until('Faro opens there', () => f.main.length === 1)
@@ -287,6 +299,7 @@ async function run() {
   message('assistant', 'Yes, a **tree**.')
   ends()
   await says('Yes, a tree.')
+  await whole()
   await wait(200)
   assert.equal(f.replies.length, replies, 'what she writes is answered in writing')
   // What it says can be selected and copied, and then the keyboard is hers to write again.

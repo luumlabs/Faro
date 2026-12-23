@@ -189,7 +189,7 @@
 
 /* What is still growing widens the glass by a few calm steps, and not at each word. */
 .os-hers:not([data-said]),
-.os-text:not([data-fit]) {
+.os-text[data-fit='whole'] {
   width: calc-size(max-content, min(310px, round(up, size + 6px, 62px)));
 }
 .os-hers,
