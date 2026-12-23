@@ -13,7 +13,9 @@ import { join } from 'node:path'
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { agendaTick, looker } = await import('../src/services/agenda.ts')
-const { notePresence, proactiveTick } = await import('../src/services/vigia.ts')
+const { notePresence, planCheck, proactiveTick, vigiaPrompt } = await import('../src/services/vigia.ts')
+const { looksIn, noteLooks, unseenNote } = await import('../src/services/run-looks.ts')
+const { webTools } = await import('../src/tools/web.ts')
 const { looked, source, sources } = await import('../src/services/sources.ts')
 const { health } = await import('../src/services/health.ts')
 const { internalCalendar } = await import('../src/services/internal-calendar.ts')
@@ -262,6 +264,11 @@ test('a plan she keeps out of what Faro does alone is no model that fails', asyn
   assert.equal(sources(app.db).find((s) => s.id.startsWith('model:'))?.blind, undefined)
 })
 
+function withRun(t: any) {
+  const x = setup(t)
+  return { ...x, chat: x.app.conversations.create(x.agent.id).id }
+}
+
 /** Her mail, read before from here, and the vigía looking at it. */
 function withMail(t: any, at = NOON) {
   const x = setup(t, at)
@@ -299,10 +306,82 @@ test('a search of its own that works moves her mail on; one that fails does not'
   mail('El contrato, para firmar mañana')
   await go(4 * HOUR)
   assert.equal(source(app.db, 'mail')?.upTo, new Date(NOON).toISOString())
-  // The look by code still fails; the agent's own search is the first that sees.
+  // The look by code still fails; the agent's own search is the first that sees. A pass that saw nothing at all is
+  // tried again in an hour, not at the next review.
   inbox.only = SCRIPTS.mailSearch
   await go(3 * HOUR)
-  assert.equal(source(app.db, 'mail')?.upTo, new Date(NOON + 6 * HOUR).toISOString())
+  assert.equal(source(app.db, 'mail')?.upTo, new Date(NOON + 5 * HOUR).toISOString())
+})
+
+/** The page the agent's looks read: it answers, or it does not. */
+function withPage(t: any) {
+  const tool = webTools.find((x) => x.name === 'web_fetch')!
+  const page = { answers: true, read: 0 }
+  t.mock.method(tool, 'run', async (a: any) => {
+    page.read++
+    if (!page.answers) return { content: 'No pude abrir la página.', outcome: 'unverified', tainted: true }
+    return { content: 'Pedido en reparto.', tainted: true, researchSources: [{ url: a.url, title: 'Pedidos' }] }
+  })
+  return page
+}
+const PAGE = 'https://www.tienda.example/pedidos'
+
+test('a planned look that could see nothing did not look: it is tried again, and never closed as done', async (t) => {
+  const { app, agent, go } = setup(t)
+  app.agents.update(agent.id, { tools: ['web', 'notify'] } as any)
+  const page = withPage(t)
+  page.answers = false
+  model.answer = () => ({ calls: [{ name: 'web_fetch', args: { url: PAGE } }] })
+  const { check: { id } } = planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 10, reason: 'El pedido', what: 'Si ya salió' })
+  await go(20 * MINUTE)
+  const row = () => app.db.get<{ status: string; result: string; looks: number }>('SELECT status, result, looks FROM checks WHERE id = ?', id)!
+  assert.deepEqual([row().status, row().looks], ['pending', 0])
+  assert.match(row().result, /No pude abrir la página/)
+  assert.equal(health(app.db).state('background'), 'ok', 'its model answered')
+  page.answers = true
+  await go(HOUR)
+  assert.deepEqual([row().status, row().looks], ['done', 1])
+  assert.ok(source(app.db, 'site:tienda.example')?.okAt)
+})
+
+test('a look she was promised is not closed by a pass in which something did not answer: it is done by itself', async (t) => {
+  const { app, agent, go } = withMail(t)
+  app.agents.update(agent.id, { tools: ['web', 'notify', 'mail'] } as any)
+  const page = withPage(t)
+  page.answers = false
+  model.answer = () => ({ calls: [{ name: 'web_fetch', args: { url: PAGE } }, { name: 'mail_search', args: { days: 1 } }] })
+  const at = { inMinutes: 185, reason: 'El pedido', what: 'Si ya salió' }
+  const { check: hers } = planCheck(app, { agentId: agent.id, conversationId: null, ...at, private: false })
+  const { check: own } = planCheck(app, { agentId: agent.id, conversationId: null, ...at, what: 'Si hay sitio en el taller' })
+  await go(3 * HOUR)
+  const status = (id: string) => app.db.get<{ status: string }>('SELECT status FROM checks WHERE id = ?', id)!.status
+  assert.equal(page.read, 1, 'both went with the pass')
+  assert.deepEqual([status(hers.id), status(own.id)], ['pending', 'done'])
+  page.answers = true
+  await go(10 * MINUTE)
+  assert.deepEqual([page.read, status(hers.id)], [2, 'done'])
+})
+
+test('the next look is told since when a connector or a site could not be seen', async (t) => {
+  const { app, chat } = withRun(t)
+  const say = (calls: { id: string; name: string; args: unknown }[], answers: Record<string, string>) => {
+    const after = app.conversations.lastSeq(chat)
+    app.conversations.add(chat, { role: 'assistant', content: '', source: 'agent', toolCalls: calls.map((c) => ({ id: c.id, name: c.name, arguments: JSON.stringify(c.args) })) })
+    for (const c of calls) app.conversations.add(chat, { role: 'tool', content: answers[c.id]!, toolCallId: c.id, toolName: c.name, source: 'tool' })
+    noteLooks(app, looksIn(app, chat, after))
+  }
+  t.mock.method(app.mcp, 'tools', () => [{ qualified: 'mcp__correo_trabajo__search', serverId: 'srv1' }] as any)
+  t.mock.method(app.mcp, 'servers', () => [{ id: 'srv1', name: 'Correo del trabajo', enabled: true, state: 'ready', error: null }] as any)
+  say([{ id: 'a', name: 'mcp__correo_trabajo__search', args: {} }, { id: 'b', name: 'browser_open', args: { url: PAGE } }], { a: '3 mensajes', b: 'Pedidos' })
+  assert.equal(unseenNote(app), '')
+  t.mock.timers.tick(5 * HOUR)
+  say([{ id: 'c', name: 'mcp__correo_trabajo__search', args: {} }, { id: 'd', name: 'browser_open', args: { url: PAGE } }], { c: 'Error: 503', d: 'Pedidos' })
+  // It answered another of its calls: it could see.
+  say([{ id: 'e', name: 'browser_open', args: { url: PAGE } }, { id: 'f', name: 'browser_open', args: { url: PAGE } }], { e: 'Error: no carga', f: 'Pedidos' })
+  assert.equal(unseenNote(app), 'No se ha podido ver: Correo del trabajo desde el 2027-02-10 12:00. Si ahora puedes, mira desde entonces.')
+  assert.match(vigiaPrompt(app, app.agents.main()!.id), /No se ha podido ver: Correo del trabajo/)
+  say([{ id: 'g', name: 'mcp__correo_trabajo__search', args: {} }], { g: '1 mensaje' })
+  assert.equal(unseenNote(app), '')
 })
 
 test('what she switched off is not looked at', async (t) => {

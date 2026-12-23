@@ -10,6 +10,7 @@ import { health } from './health.ts'
  *   calendar       her calendar in Apple's                 services/internal-calendar.ts
  *   model:<agent>  the model an agent's own looks run on   services/vigia.ts
  *   watch:<task>   what one of her watches looks at        services/agenda.ts
+ *   connector:<id>, site:<host>  what its own runs read    services/run-looks.ts
  *
  * A look that could not see never passes for one that did: it moves nothing but its own `blind`, so what came
  * meanwhile is still new to the next look that sees. Who is told of it, and when: services/notices.ts tellBlind.

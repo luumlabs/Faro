@@ -4,7 +4,7 @@ import { isHers, newsTaken, nextRun, WATCH_MINUTES, WATCH_SEEN, type Task, type 
 import { fireCalendarAlarms } from './calendar-alarms.ts'
 import { enforceMandate } from './proactivity.ts'
 import { readsMail } from './mail-pulse.ts'
-import { forgetSource, looked as noteLook, sources } from './sources.ts'
+import { forgetSource, looked as noteLook, sources, type Source } from './sources.ts'
 import { isWakeBrief } from './vigia.ts'
 import type { RoutineResume } from '../agents/runtime.ts'
 import { shellLook } from '../tools/mac.ts'
@@ -105,10 +105,15 @@ const lastLook = new Map<string, { at: number; due: string | null }>()
 /** How a watch looks: the terminal's box (tools/mac.ts). Held here so that tests look with a stand-in. */
 export const looker = { look: shellLook }
 
+/** A site no run of Faro's has opened in this long is one it no longer looks at. */
+const SITE_KEPT_MS = 30 * 86_400_000
+
 /** Not a watch that is gone or switched off, an agent that left, nor her mail once she took it back: those look at nothing. */
-function stillLooks(app: App, id: string): boolean {
+function stillLooks(app: App, { id, lookedAt }: Source): boolean {
   const [kind, ref = ''] = id.split(':')
   if (kind === 'mail') return readsMail(app)
+  if (kind === 'connector') return app.mcp.servers().some((s) => s.id === ref && s.enabled)
+  if (kind === 'site') return Date.now() - Date.parse(lookedAt) < SITE_KEPT_MS
   if (kind === 'model') return !!app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', ref)
   if (kind !== 'watch') return true
   const task = app.tasks.find(ref)
@@ -117,7 +122,7 @@ function stillLooks(app: App, id: string): boolean {
 
 /** The one beat of everything written down as a task: what is due runs, or looks. */
 export function agendaTick(app: App) {
-  for (const { id } of sources(app.db)) if (!stillLooks(app, id)) forgetSource(app.db, id)
+  for (const s of sources(app.db)) if (!stillLooks(app, s)) forgetSource(app.db, s.id)
   if (app.runtime.isPaused()) return
   // A routine «Pausar Faro» cut after it had acted goes on where it was, never started over as due below.
   try {
