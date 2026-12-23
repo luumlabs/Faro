@@ -5,7 +5,7 @@ import { commandcode } from './commandcode.ts'
 import { gemini } from './gemini.ts'
 import { getJson } from './http.ts'
 import type { ChatMessage, ModelInfo, Provider, ProviderConfig, ReasoningLevel } from './types.ts'
-import { cacheMode, isQwen4, supportedEfforts } from '../../../shared/model-policy.ts'
+import { cacheMode, isQwen4, isQwen4Itself, QWEN4_NAME, supportedEfforts } from '../../../shared/model-policy.ts'
 import { oneRowPerModel } from '../../../shared/host-models.ts'
 import { localModelHost } from '../host-paths.ts'
 import { say } from '../i18n/index.ts'
@@ -334,19 +334,21 @@ async function localModels(cfg: ProviderConfig): Promise<ModelInfo[]> {
     const siblings = [row, ...also.map(id => byId.get(id)!)]
     const card: ModelInfo = also.length ? { ...row, aliases: also } : { ...row }
     card.localEngine ??= siblings.find(m => m.localEngine)?.localEngine
-    const qwen = siblings.some(m => isQwen4(m.id)) || !!row.root && isQwen4(row.root)
-    if (qwen) {
-      if (!card.label || card.label === card.id) card.label = 'Qwen4 35B A3B'
+    card.context ??= siblings.find(m => m.context)?.context
+    card.vision ??= siblings.find(m => m.vision !== undefined)?.vision
+    const qwen = [...siblings.map(m => m.id), row.root ?? ''].filter(isQwen4)
+    if (qwen.length) {
+      if ((!card.label || card.label === card.id) && qwen.every(isQwen4Itself)) card.label = QWEN4_NAME
       card.context ??= 200_000
-      card.vision = true
-      card.tools = true
+      card.vision ??= true
+      card.tools ??= true
     }
     const declared = siblings.find(m => m.reasoningLevels !== undefined)
     if (declared) {
       card.reasoning = declared.reasoning
       card.reasoningLevels = declared.reasoningLevels
       card.reasoningDefault = declared.reasoningDefault
-    } else if (qwen) {
+    } else if (qwen.length) {
       card.reasoning = true
       card.reasoningLevels = supportedEfforts('local', 'qwen4')
       card.reasoningDefault = 'high'

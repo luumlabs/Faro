@@ -14,6 +14,9 @@ export const ownModelName = (id: string): string => id.slice(id.lastIndexOf('/')
 /** Qwen4, the local model Faro knows (its card: server/src/providers/catalog.ts), by its own name: a runtime may
  * list it as «qwen4-…» or under its publisher's full name. */
 export const isQwen4 = (id: string): boolean => /^qwen4/i.test(ownModelName(id))
+/** What Faro calls that one. A relative of its own name (another size, a coder) keeps the name it came with. */
+export const QWEN4_NAME = 'Qwen4 35B A3B'
+export const isQwen4Itself = (id: string): boolean => isQwen4(id) && !/coder|embed|rerank|[-_:](?!35b)\d+(\.\d+)?b(?![a-z])/i.test(ownModelName(id))
 /**
  * How a Claude thinks. Up to 4.5, with the budget of tokens it is given; from 4.6 on, by the effort it is asked for, and
  * from Opus 5.5, Sonnet 5.6 and Fable 5 on it always does, if only a little. A version nobody has written here is taken

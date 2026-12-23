@@ -2,7 +2,7 @@ import { visible } from '../components/approval-words.ts'
 import { ago, currency, dayMonth, list, money, num, pct } from '../fmt.ts'
 import { fromBrowser } from '../api/failed.ts'
 import { t, type Key } from '../i18n/index.ts'
-import { OPENROUTER_FREE, REASONING_LEVELS, isQwen4, resolveEffort, supportedEfforts, type ModelEffort } from '../../../shared/model-policy.ts'
+import { OPENROUTER_FREE, QWEN4_NAME, REASONING_LEVELS, isQwen4Itself, resolveEffort, supportedEfforts, type ModelEffort } from '../../../shared/model-policy.ts'
 
 /*
  * Lo que Ajustes dice, antes de dibujarlo: cada cosa del servidor (una regla, el estado de la red privada, una
@@ -224,7 +224,7 @@ export function localModelWords(id: string): { name: string; detail: string } {
   const capital = (s: string) => s.replace(/^\p{Ll}/u, (c) => c.toLocaleUpperCase())
   const detail = [owner ? t('ajustes.localDe', { owner }) : '', squeezed.length ? t('ajustes.localComprimido', { how: once(squeezed).join(' ') }) : '', ...once(packing)].filter(Boolean).join(' · ')
   // El que Faro conoce lleva el nombre que Faro le da; su letra pequeña, la que diga su id.
-  return { name: isQwen4(raw) ? 'Qwen4 35B A3B' : capital(words.join(' ')), detail: capital(detail) }
+  return { name: isQwen4Itself(raw) ? QWEN4_NAME : capital(words.join(' ')), detail: capital(detail) }
 }
 
 /** El nombre de un modelo local, solo. */

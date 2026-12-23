@@ -327,6 +327,10 @@ test('a local model reads by its name, and the small print tells one build of it
   assert.equal(localModelLabel('qwen4-oq4e'), 'Qwen4 35B A3B')
   // Under its publisher's full name it is the same model: Faro's name, and the build in small print.
   assert.deepEqual(localModelWords('acme/Qwen4-OQ4E-Build-4bit'), { name: 'Qwen4 35B A3B', detail: 'De acme · comprimido 4bit' })
+  assert.equal(localModelLabel('acme/Qwen4-35B-A3B-4bit'), 'Qwen4 35B A3B')
+  // Its relatives, by their own.
+  assert.deepEqual(localModelWords('acme/Qwen4-Coder-30B-4bit'), { name: 'Qwen4 Coder 30B', detail: 'De acme · comprimido 4bit' })
+  assert.equal(localModelLabel('qwen4:8b'), 'Qwen4 8B')
   assert.deepEqual(localModelWords('q4_k_m'), { name: 'q4_k_m', detail: '' })
   assert.deepEqual(localModelWords(''), { name: '', detail: '' })
 

@@ -67,6 +67,27 @@ test('the local provider gives Qwen4 its card and leaves other local models as t
   }
 })
 
+test('what the server says of a model counts, and only the Qwen4 Faro knows takes its name', async (t) => {
+  const s = await stub([
+    { id: 'qwen4-35b-text', input_modalities: ['text'] },
+    { id: 'qwen4-plain', model_type: 'llm' },
+    { id: 'writer', root: 'acme/Qwen4-35B-A3B-4bit' },
+    { id: 'acme/Qwen4-35B-A3B-4bit', input_modalities: ['text'], max_model_len: 64_000 },
+    { id: 'Qwen4-Coder-30B' },
+    { id: 'seer', model_type: 'vlm' },
+    { id: 'Qwen4-Embedding-4B' }, { id: 'Qwen4-Reranker-0.6B' }, { id: 'vectors', model_type: 'embedding' },
+  ])
+  t.after(s.close)
+  const models = await providerById('local')!.models({ baseUrl: s.url, extra: {} })
+  assert.deepEqual(models.map((m) => [m.id, m.label, m.vision, m.context]), [
+    ['qwen4-35b-text', 'Qwen4 35B A3B', false, 200_000],
+    ['qwen4-plain', 'Qwen4 35B A3B', false, 200_000],
+    ['writer', 'Qwen4 35B A3B', false, 64_000],
+    ['Qwen4-Coder-30B', 'Qwen4-Coder-30B', true, 200_000],
+    ['seer', 'seer', true, undefined],
+  ])
+})
+
 test('Qwen4 asks for its thinking level and the other local models are not sent one', async () => {
   const s = await stub([{ id: 'qwen4-oq4e', max_model_len: 200_000 }, { id: 'llama3' }])
   const local = providerById('local')!
