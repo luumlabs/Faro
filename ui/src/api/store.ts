@@ -118,6 +118,8 @@ export interface Message {
   askId?: string
   asked?: string
   answered?: string
+  /** Hers, a yes or a no to a permission in words: which one. */
+  verificationReply?: string
   /** Hers, sent from this screen and not stored yet (an optimistic bubble, id `local:…`). */
   pending?: boolean
   /** Hers, and it did not reach the Mac. */

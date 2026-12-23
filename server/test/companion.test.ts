@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { EngineError } from '../src/tools/computer.ts'
 import { call, click, panelFixture, pending, read, reply, textEdit, type Window } from './support/panel.ts'
 import { until } from './support/wait.ts'
+const { publicMessage } = await import('../src/agents/conversations.ts')
 const { listed } = await import('../src/agents/sheet.ts')
 const { Db, MIGRATIONS } = await import('../src/db.ts')
 const { reportAvailability } = await import('../src/services/availability.ts')
@@ -579,7 +580,7 @@ test('a yes or a no answers the request the panel shows her, and no other; what 
   assert.equal(f.mac.did('act').length, 1)
   assert.equal(status(first), 'approved')
   const said = f.app.conversations.messages(f.panel.id).find((m) => m.content === 'Sí, claro.')!
-  assert.equal(said.meta?.verificationReply, first.id, 'the chat keeps what she answered, and to what')
+  assert.equal(publicMessage(said).verificationReply, first.id, 'the chat keeps what she answered, and to what')
   // The answer got lost on the way back, and it is sent again.
   const before = f.requests.length
   assert.equal((await f.panel.answer('Sí, claro.', first.id, true, 'req_yes')).messageId, said.id)

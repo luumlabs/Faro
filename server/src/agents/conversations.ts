@@ -244,6 +244,8 @@ export function publicMessage(m: Message) {
   if (m.role === 'user' && typeof meta?.readAfter === 'number') out.readAfter = meta.readAfter
   // The key her screen sent it with: the bubble she saw fail is this message, if it reached the Mac after all.
   if (m.role === 'user' && typeof meta?.requestId === 'string') out.requestId = meta.requestId
+  // A yes or a no to a permission, said in words: it asks for nothing else.
+  if (m.role === 'user' && typeof meta?.verificationReply === 'string') out.verificationReply = meta.verificationReply
   // What she pointed to with it (services/refs.ts), as the Mac resolved it: her bubble shows them as chips.
   const refs = m.role === 'user' ? storedRefs(meta) : []
   if (refs.length) out.refs = refs
@@ -261,7 +263,7 @@ export function publicMessage(m: Message) {
   if (comments.length) out.sourceComments = comments.map(({ url, passage }) => ({ url, ...(passage?.author ? { author: passage.author } : {}) }))
   const sections = localSwiftCitations(m)
   if (sections.length) out.sourceSections = sections
-  return out as Omit<Message, 'meta' | 'context'> & { visual?: unknown; watchConfirmation?: true; progressNotes?: ProgressNote[]; helpers?: HelperView[]; researchSources?: ResearchSource[]; sourceSections?: SourceSection[]; sourceComments?: RedditCommentCitation[]; quotes?: Quotation[]; queued?: boolean; delivery?: 'queue'; steering?: 'available' | 'requested' | 'incorporated' | 'too_late'; readAfter?: number; requestId?: string; refs?: StoredRef[]; codePlace?: string; outcome?: ToolOutcome; effect?: ToolEffect; next?: ToolNext }
+  return out as Omit<Message, 'meta' | 'context'> & { visual?: unknown; watchConfirmation?: true; progressNotes?: ProgressNote[]; helpers?: HelperView[]; researchSources?: ResearchSource[]; sourceSections?: SourceSection[]; sourceComments?: RedditCommentCitation[]; quotes?: Quotation[]; queued?: boolean; delivery?: 'queue'; steering?: 'available' | 'requested' | 'incorporated' | 'too_late'; readAfter?: number; requestId?: string; verificationReply?: string; refs?: StoredRef[]; codePlace?: string; outcome?: ToolOutcome; effect?: ToolEffect; next?: ToolNext }
 }
 
 /** The most picture bytes a request carries (base64 adds a third) when the provider is not known: under the 20 MB the strictest one takes inline. */

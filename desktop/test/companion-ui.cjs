@@ -266,6 +266,8 @@ async function run() {
   await press('Yes, send it')
   assert.equal(f.answers.length, 0, 'a click meant for something else answers nothing')
   assert.equal(last('asks'), undefined, 'and neither does a yes she had begun to say')
+  const next = { ...approval, id: 'ap2', title: 'Send an email to Luis', createdAt: now() }
+  emit({ type: 'approval.created', approval: next })
   await until('its answers can be pressed', () => js('!!document.querySelector(".os-word[data-main]:enabled")'))
   await until('and said', () => last('asks')?.approval === 'ap1')
   assert.equal(last('asks').yes, 'Yes, send it')
@@ -279,8 +281,13 @@ async function run() {
   assert.equal(f.answers[0][0], '/api/approvals/ap1/decide')
   assert.equal(f.answers[0][1].decision, 'approve')
   emit({ type: 'approval.decided', approval: { ...approval, status: 'approved' } })
+  await says('Send an email to Luis')
+  await press('Yes, send it')
+  assert.equal(f.answers.length, 1, 'pressed twice, the second is not for the one after')
+  emit({ type: 'approval.decided', approval: { ...next, status: 'approved' } })
   await until('a yes is to nothing now', () => last('asks') === undefined)
-  emit({ type: 'approval.created', approval: { ...approval, id: 'ap2', tool: 'purchase', category: 'purchase', tier: 3, title: 'Buy 2 tickets', action: { amountCents: 4800, currency: 'EUR', merchant: 'Theatre' } } })
+  const money = { ...approval, id: 'ap3', tool: 'purchase', category: 'purchase', tier: 3, title: 'Buy 2 tickets', action: { amountCents: 4800, currency: 'EUR', merchant: 'Theatre' }, createdAt: now() }
+  emit({ type: 'approval.created', approval: money })
   await says('Buy 2 tickets')
   await whole()
   assert.deepEqual(await js('[...document.querySelectorAll(".os-word")].map(b => b.innerText)'), ['See it in Faro'], 'money is not given from here')
@@ -288,6 +295,30 @@ async function run() {
   await until('Faro opens there', () => f.main.length === 1)
   assert.deepEqual(f.main[0], { agentId, conversationId: chat })
   console.log('PASS: a yes on the panel, and money only in Faro’s own window')
+
+  // What still waits for a yes does not keep her from being answered, and comes back then.
+  said('Is it the early show?')
+  await until('a yes would be to something else', () => last('asks') === undefined)
+  message('assistant', 'No, the one at nine.')
+  ends()
+  await says('No, the one at nine.')
+  await until('it says so', sounds)
+  await until('and has said it', async () => !await sounds())
+  await says('Buy 2 tickets')
+  await until('out loud too', () => f.replies.at(-1).text === 'Buy 2 tickets.')
+  await until('a yes would be to it again', () => last('asks')?.approval === 'ap3')
+  // One it asks for afterwards takes its place for good.
+  said('Then make it three')
+  const three = { ...money, id: 'ap4', title: 'Buy 3 tickets', createdAt: now() }
+  emit({ type: 'approval.created', approval: three })
+  await says('Buy 3 tickets')
+  emit({ type: 'approval.decided', approval: { ...three, status: 'approved' } })
+  message('assistant', 'Bought.')
+  ends()
+  await says('Bought.')
+  await wait(2000)
+  assert.equal(await glass(), 'Bought.')
+  console.log('PASS: leave for a step gives way to what she says, and comes back unless it asked again')
 
   // ── Her keyboard ──
   await load()
