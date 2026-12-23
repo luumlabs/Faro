@@ -522,6 +522,7 @@ export interface Step {
   id: string
   name: string
   args: Record<string, any>
+  /** Of a long result only its start arrives, and what shared/tool-shown.ts keeps of the rest: words read here further down are named there. */
   result?: Message
   pending: boolean
 }

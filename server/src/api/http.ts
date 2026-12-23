@@ -14,6 +14,8 @@ import { mobileOrigins } from './mobile-origins.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { closeSync, createReadStream } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
 import type { App } from '../app.ts'
 import { isOneTimeCodeText, isVaultSecretText } from '../../../shared/vault-chat.ts'
 import { DICTATION_MS } from '../../../shared/dictation.ts'
@@ -75,7 +77,10 @@ import { ATTACHED_MAX_BYTES, checkFiles, type StoredFile } from '../services/att
 import { extractText } from '../services/attachment-text.ts'
 import { allowCodeOnce, chatCode, codeWaits, herCode } from '../services/codes.ts'
 
-/** A handler result sent as raw bytes (audio) instead of JSON. */
+const pack = promisify(gzip)
+/** Shorter than this, compressing an answer saves nothing that is noticed. */
+const SHORT_ANSWER = 1024
+
 /** A handler result sent as JSON text in pieces, with no length up front (the export of a long history). */
 class Streamed {
   chunks: AsyncIterable<string>
@@ -84,6 +89,7 @@ class Streamed {
   }
 }
 
+/** A handler result sent as raw bytes (audio) instead of JSON. */
 class Raw {
   data: Buffer
   mime: string
@@ -1501,9 +1507,14 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
-    const send = (status: number, body: unknown) => {
-      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-      res.end(JSON.stringify(body ?? null))
+    // A phone's answer crosses the private network, often over mobile data: a long one goes compressed. The window of
+    // this same machine would gain nothing.
+    const send = async (status: number, body: unknown) => {
+      const text = JSON.stringify(body ?? null)
+      const packed = text.length > SHORT_ANSWER && /\bgzip\b/.test(String(req.headers['accept-encoding'])) && auth.via(req).kind === 'tailnet'
+      const data = packed ? await pack(text) : text
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(packed ? { 'content-encoding': 'gzip' } : {}) })
+      res.end(data)
     }
     // A request target that is not a URL («//», «http://[») is answered, like any other bad request: thrown from
     // here it would reject this handler, and the socket would wait for an answer that never comes.
@@ -1593,13 +1604,13 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
         res.writeHead(200, { 'content-type': result.mime, 'content-length': result.data.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
         return res.end(result.data)
       }
-      send(200, result ?? { ok: true })
+      await send(200, result ?? { ok: true })
     } catch (e: any) {
       const status = e instanceof UserError ? e.status : e?.name === 'ProviderError' || e?.retryable !== undefined ? 502 : 500
       if (status >= 500) log.error(req.method, url.pathname, e)
       // Validation errors belong to the client. An unexpected exception remains a server failure, with its
       // details in the local log rather than an internal property name (or secret) sent back to the app.
-      send(status, { error: status === 500 ? say('http.errorInterno') : (e?.message ?? 'Error'),
+      await send(status, { error: status === 500 ? say('http.errorInterno') : (e?.message ?? 'Error'),
         ...(e instanceof UserError && e.code ? { code: e.code } : {}) })
     }
   }

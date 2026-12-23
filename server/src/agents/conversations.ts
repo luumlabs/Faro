@@ -11,6 +11,7 @@ import type { ChatMessage, ImagePart, ToolCall, Usage } from '../providers/types
 import { say } from '../i18n/index.ts'
 import { FILE_MAX_BYTES, FILE_TEXT_KEPT, FILE_TEXT_PER_WINDOW, filesBlock, filesStub, fitsFileText, type StoredFile } from '../services/attachments.ts'
 import { toolEffect, toolNext, toolOutcome, type ToolEffect, type ToolNext, type ToolOutcome } from '../../../shared/tool-outcome.ts'
+import { shownOfResult } from '../../../shared/tool-shown.ts'
 import { plainTitle } from '../../../shared/plain-title.ts'
 import { commentCitations } from '../tools/reddit-citations.ts'
 import type { RedditCommentCitation } from '../../../shared/reddit-comment.ts'
@@ -208,6 +209,7 @@ export function publicMessage(m: Message) {
     // Only display bounded status. The full working report is for the supervising model.
     if (!meta?.outcome) out.content = ''
   }
+  if (m.role === 'tool') out.content = shownOfResult(m.toolName, String(out.content))
   const progressNotes = m.role === 'assistant' ? readProgressNotes(meta?.progressNotes) : []
   if (progressNotes.length) out.progressNotes = progressNotes
   // A message of hers written while the agent worked: waiting for the agent to take it in (`queued`), or taken in
