@@ -7,7 +7,6 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { memoryText } = await import('../src/memory/view.ts')
 const { entityKind, memoryCategory, organizedProfile } = await import('../src/memory/organization.ts')
-const { migrateMemoryOrganization } = await import('../src/memory/organize-migration.ts')
 function fresh(t: any) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-organization-'))
   const app = new App({ dataDir: dir })
@@ -83,25 +82,6 @@ test('profile preserves third-party identity and excludes restricted, financial 
   assert.match(result, /Ana: Vive en Bosque Azul/)
   assert.match(result, /Beatriz: Vive en Bosque Azul/)
   assert.doesNotMatch(result, /Vives|saldo|Quito/)
-})
-
-test('organization migration is idempotent and retains memory IDs, evidence, scopes and written sections', t => {
-  const { app, category } = fresh(t)
-  const city = app.memory.remember({ content: 'Vive en Santa Clara', kind: 'place', subject: { name: 'Santa Clara', kind: 'place' }, evidence: 'Vivo en Santa Clara' })
-  const pet = app.memory.remember({ content: 'Lupe es su gata', kind: 'person', subject: { name: 'Lupe', relation: 'gata' } })
-  app.db.run("UPDATE entities SET kind = 'person'")
-  // A section she wrote herself: kept as it is, locked against rewriting.
-  app.memory.setProfile('## Tus personas\n- Vive en Santa Clara\n\n## Mis notas\nConserva este texto exactamente.')
-  app.db.setSetting('memory.profileLocked', ['Mis notas'])
-  const before = app.memory.list()
-  migrateMemoryOrganization(app)
-  assert.equal(category(city.id), 'places')
-  assert.equal(category(pet.id), 'pets')
-  assert.deepEqual(app.memory.list(), before)
-  assert.match(app.memory.profile().content, /Conserva este texto exactamente\./)
-  const version = app.memory.profile().version
-  migrateMemoryOrganization(app)
-  assert.equal(app.memory.profile().version, version)
 })
 
 test('forget removes the grammatical projection and snapshots without source IDs', t => {

@@ -781,23 +781,6 @@ test('C040: private URL components stay in secrets across connection, restart an
   assert.equal(app.backups.owes(), true)
 })
 
-
-test('C040: migrating a disabled legacy endpoint replaces old backups that contained its private path', async t => {
-  const { app } = await fixture(t)
-  const id = 'mcp_legacy_private'
-  app.db.insert('mcp_servers', { id, name: 'Legacy', transport: 'http', command: null, args: '[]', env_keys: '[]', url: 'https://fixture.invalid/FAKE-LEGACY-PRIVATE', enabled: 0, created_at: new Date().toISOString() })
-  const old = await app.backups.backup('manual')
-  assert.ok(old)
-  assert.match(readFileSync(old).toString('latin1'), /FAKE-LEGACY-PRIVATE/)
-  await app.mcp.connectAll()
-  assert.equal(app.backups.owes(), true)
-  await app.backups.refresh()
-  const copies = app.backups.list()
-  assert.ok(copies.length > 0)
-  for (const copy of copies) assert.doesNotMatch(readFileSync(copy.file).toString('latin1'), /FAKE-LEGACY-PRIVATE/)
-  assert.equal(app.backups.owes(), false)
-})
-
 test('anonymous-200 OAuth MCP servers (like Gmail/Google) trigger OAuth upfront, complete finishOAuth, and recover on retry', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-mcp-proactive-oauth-'))
   const app = new App({ dataDir: dir, realMac: false })

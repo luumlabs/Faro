@@ -105,8 +105,19 @@ function patchCoreTool(name: string, run: (args: any, ctx: any) => Promise<any>)
 const lastUserOf = (req: ChatRequest) => req.messages.filter((m) => m.role === 'user').at(-1)!.content
 const idle = (app: InstanceType<typeof App>, id: string) => !app.runtime.isRunning(id)
 
-test('interactive milestones reflect actual Browser and Mac work without creating chat messages', async () => {
+test('interactive milestones reflect actual Browser and Mac work without creating chat messages', async (t) => {
   const { app, agent } = setup()
+  // The quiet stretch is not waited out: its timer is kept here, and the clock moves on when the test ends it.
+  const { setTimeout: timer } = globalThis
+  const now = performance.now.bind(performance)
+  let passed = 0
+  let endOfQuiet: (() => void) | undefined
+  t.mock.method(performance, 'now', () => now() + passed)
+  t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms?: number, ...args: unknown[]) => {
+    if (ms !== PROGRESS_QUIET_MS) return timer(run, ms, ...args)
+    endOfQuiet = run
+    return timer(() => {}, 0)
+  }) as typeof setTimeout)
   const c = app.conversations.create(agent.id)
   let enteredBrowser = false
   const releaseBrowser = gate()
@@ -140,7 +151,8 @@ test('interactive milestones reflect actual Browser and Mac work without creatin
     app.runtime.send(c.id, { text: 'Revisa la información en ambas superficies', source: 'mac' })
     await until(() => enteredBrowser)
     assert.deepEqual(app.runtime.runningProgress()[c.id]?.notes?.map(note => note.kind), ['started'])
-    await until(() => app.runtime.runningProgress()[c.id]?.notes?.some(note => note.kind === 'still-working') === true, PROGRESS_QUIET_MS + 5000, 'one long-running Browser note')
+    passed = PROGRESS_QUIET_MS
+    endOfQuiet!()
     const live = app.runtime.runningProgress()[c.id]!
     assert.deepEqual(live.notes?.map(({ group, kind, operation }) => [group, kind, operation]), [
       ['browser', 'started', 'read-page'],

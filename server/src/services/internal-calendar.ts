@@ -66,9 +66,6 @@ export class InternalCalendar {
     this.app = app
     this.native = native
     this.storeId()
-    // Migrate the previous explicit opt-in once; internal tools cannot opt the person into Apple later.
-    if (app.db.setting('calendar.apple.enabled', null) === null) app.db.setSetting('calendar.apple.enabled', app.db.setting('calendar.consent', false))
-    if (app.db.setting('reminders.consent', null) === null) app.db.setSetting('reminders.consent', app.db.setting('calendar.consent', false))
   }
   private meta<T>(key: string, fallback: T): T {
     const row = this.app.db.get<{ value: string }>('SELECT value FROM faro_calendar_meta WHERE key = ?', key)
@@ -97,7 +94,7 @@ export class InternalCalendar {
   records() { return this.app.db.all<{ payload: string }>('SELECT payload FROM faro_calendar_records ORDER BY revision').map((r) => JSON.parse(r.payload) as CalendarRecord) }
   /**
    * The records whose events can fall between these instants (ms), in the order records() gives them: those whose span
-   * (start_ms, end_ms, kept with each record by save and filled for the old ones by the migration) meets the range.
+   * (start_ms, end_ms, kept with each record by save) meets the range.
    * A record left out has no event there, so what is made of these is what is made of all of them.
    */
   recordsIn(from: number, to: number): CalendarRecord[] {

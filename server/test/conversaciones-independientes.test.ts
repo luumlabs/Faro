@@ -54,7 +54,7 @@ function door() {
 const turns = () => R.calls.filter((r) => r.cacheKey.startsWith('agent:'))
 const said = (req: ChatRequest) => req.messages.map((m) => m.content).join('\n')
 
-async function boot(opts: { seed?: boolean } = {}) {
+async function boot() {
   const dir = mkdtempSync(join(tmpdir(), 'faro-conversaciones-'))
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.reflectDelayMs', 3_600_000)
@@ -63,7 +63,7 @@ async function boot(opts: { seed?: boolean } = {}) {
   const main = app.agents.main() ?? app.agents.create({ template: 'main', role: 'main', provider: 'fake-conversaciones', model: 'm', reasoning: 'off' } as any)
   app.agents.update(main.id, { provider: 'fake-conversaciones', model: 'm', reasoning: 'off' } as any)
   app.db.setSetting('memory.model', { provider: 'fake-conversaciones', model: 'm' })
-  if (opts.seed !== false) app.seed()
+  app.seed()
   const auth = new Auth(app.db, { admin: ADMIN, strong: 's'.repeat(32), bridge: 'b'.repeat(32), proxy: 'k'.repeat(43) })
   const handle = createApi(app, auth, { get: () => null, set() {} })
   const server = createServer((req, res) => void handle(req, res))
@@ -154,19 +154,15 @@ test('what Faro said and she has not seen is marked in her list, until she has i
   } finally { await h.cleanup() }
 })
 
-test('a Faro from before goes on in its latest chat; once it had one, a deleted «Faro» comes back as a blank page', async () => {
-  const h = await boot({ seed: false })
+test('a «Faro» she deletes comes back as a blank page, never another conversation of hers', async () => {
+  const h = await boot()
   try {
-    const older = h.app.conversations.create(h.main, 'chat', 'Viaje').id
-    h.app.conversations.add(older, { role: 'user', source: 'mac', content: 'Quiero ir a Kioto' })
-    await sleep(5)
-    const latest = h.app.conversations.create(h.main, 'chat', '').id
-    h.app.conversations.add(latest, { role: 'user', source: 'mac', content: '¿Qué tiempo hace?' })
-    assert.equal(h.app.conversations.ensureMain(h.main), latest)
-    assert.equal(h.app.conversations.messages(latest).length, 1, 'her latest chat goes on as it was')
-    assert.equal((await h.call('DELETE', `/api/conversations/${latest}`)).status, 200)
+    const faro = h.app.conversations.ensureMain(h.main)
+    const trip = h.app.conversations.create(h.main, 'chat', 'Viaje').id
+    h.app.conversations.add(trip, { role: 'user', source: 'mac', content: 'Quiero ir a Kioto' })
+    assert.equal((await h.call('DELETE', `/api/conversations/${faro}`)).status, 200)
     const blank = h.app.conversations.ensureMain(h.main)
-    assert.ok(blank !== latest && blank !== older)
+    assert.ok(blank !== faro && blank !== trip)
     assert.equal(h.app.conversations.get(blank).title, 'Faro')
     assert.equal(h.app.conversations.messages(blank).length, 0)
   } finally { await h.cleanup() }
@@ -391,35 +387,6 @@ const BESIDE = `
   WHEN OLD.topic_summary IS NOT NEW.topic_summary OR OLD.entities_json IS NOT NEW.entities_json BEGIN
     UPDATE branch_meta SET embedding = NULL, embedding_model = NULL WHERE conversation_id = NEW.conversation_id;
   END;`
-/** The tree's own index of conversations, as its last build made it: a parent, a status and open loops per topic. */
-const TREE = `
-  CREATE TABLE branch_meta (
-    conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
-    role TEXT NOT NULL DEFAULT 'branch' CHECK(role IN ('trunk', 'branch')),
-    parent_id TEXT,
-    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'dormant', 'archived')),
-    topic_summary TEXT NOT NULL DEFAULT '',
-    entities_json TEXT NOT NULL DEFAULT '[]',
-    open_loops_json TEXT NOT NULL DEFAULT '[]',
-    turn_count INTEGER NOT NULL DEFAULT 0,
-    embedding BLOB,
-    embedding_model TEXT,
-    last_routed_at TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-  CREATE INDEX branch_meta_status ON branch_meta(role, status, last_routed_at);
-  CREATE TRIGGER branch_removed AFTER DELETE ON branch_meta BEGIN
-    UPDATE branch_meta SET parent_id = OLD.parent_id WHERE parent_id = OLD.conversation_id;
-  END;
-  CREATE TABLE branch_bridges (
-    id TEXT PRIMARY KEY,
-    from_branch_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    to_branch_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    message_seq INTEGER,
-    reason TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL
-  );`
 const TS = '2026-12-01T09:00:00.000Z'
 
 /** faro.db as an older build left it: its first `at` migrations, what it made beside them, and these rows. */
@@ -443,32 +410,13 @@ function olderBase(t: TestContext, at: number, beside: string, rows: (raw: Datab
   const columns = (db: InstanceType<typeof Db>) => shape(db).map((table) => [table, db.all<{ name: string }>(`SELECT name FROM pragma_table_info('${table}') ORDER BY cid`).map((r) => r.name)])
   assert.equal(old.get<{ version: number }>('SELECT version FROM schema_version')!.version, MIGRATIONS.length)
   assert.deepEqual(columns(old), columns(made))
-  assert.ok(!shape(old).some((name) => /branch|dossier|user_research|task_followup|task_assignment|pending_task/.test(name)), 'nothing of what came before')
+  assert.ok(!shape(old).some((name) => /branch|dossier|user_research/.test(name)), 'nothing of what came before')
   assert.deepEqual(old.all('PRAGMA foreign_key_check'), [])
   assert.equal(old.get<{ integrity_check: string }>('PRAGMA integrity_check')?.integrity_check, 'ok')
   return old
 }
 const conversation = (raw: DatabaseSync, id: string, title: string, o: { kind?: string; incognito?: number } = {}) =>
   raw.prepare("INSERT INTO conversations(id,agent_id,title,kind,incognito,created_at,updated_at) VALUES(?,'a',?,?,?,?,?)").run(id, title, o.kind ?? 'chat', o.incognito ?? 0, TS, TS)
-
-test('a base from the time of the tree keeps her conversations and which one is «Faro», and loses what only the tree kept', (t) => {
-  const at = MIGRATIONS.findIndex((m) => m.includes('ALTER TABLE tasks DROP COLUMN assignment_state'))
-  assert.ok(at > 0)
-  const old = olderBase(t, at, TREE, (raw) => {
-    conversation(raw, 'main', 'Faro')
-    conversation(raw, 'garden', 'Huerto')
-    raw.prepare(`INSERT INTO branch_meta(conversation_id,role,parent_id,status,topic_summary,entities_json,open_loops_json,turn_count,embedding,embedding_model,last_routed_at,created_at,updated_at)
-      VALUES('main','trunk',NULL,'active','','[]','[]',3,NULL,NULL,?,?,?), ('garden','branch','main','dormant','Riego de los tomates','["tomates"]','["podar"]',5,x'00',  'e1',?,?,?)`).run(TS, TS, TS, TS, TS, TS)
-    raw.prepare("INSERT INTO branch_bridges(id,from_branch_id,to_branch_id,created_at) VALUES('b','garden','main',?)").run(TS)
-    raw.prepare("INSERT INTO settings(key,value) VALUES('tree.openBranch','\"garden\"')").run()
-    raw.prepare("INSERT INTO tasks(id,agent_id,title,instructions,schedule,next_run_at,enabled,conversation_id,assignment_state,result_branch_id,created_at,updated_at) VALUES('job','a','Inventario','Cuenta tubos',?,NULL,0,'garden','filed','garden',?,?)")
-      .run(JSON.stringify({ type: 'once', at: TS }), TS, TS)
-  })
-  assert.deepEqual(old.all('SELECT id, title, is_main FROM conversations ORDER BY id').map((r) => ({ ...r })), [{ id: 'garden', title: 'Huerto', is_main: 0 }, { id: 'main', title: 'Faro', is_main: 1 }])
-  assert.equal(old.setting('conversations.mainMade.a', false), true)
-  assert.equal(old.setting('tree.openBranch', null), null)
-  assert.equal(old.get<{ id: string }>("SELECT id FROM tasks WHERE id = 'job'")?.id, 'job')
-})
 
 test('a base from before her list told what is new: what was already said there is not', (t) => {
   const at = MIGRATIONS.findIndex((m) => m.includes('ADD COLUMN seen_seq'))

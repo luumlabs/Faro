@@ -15,7 +15,7 @@ import { paths, runner, resetAppleCaches } from '../src/tools/apple.ts'
 import { browserTools } from '../src/tools/browser.ts'
 import { MacEngine, computerTools, macctlEnv, setMacEngine } from '../src/tools/computer.ts'
 import { codeFor } from '../src/tools/her-codes.ts'
-import { FINDER_MAIL, lookForCode, noCodeYet } from '../src/tools/code-finder.ts'
+import { CODE_WAIT, FINDER_MAIL, lookForCode, noCodeYet } from '../src/tools/code-finder.ts'
 import { CODES_SETTING, MASK, allowCodeOnce, chatCode, clearCodeMemory, closeCodeWait, codeWaiting, codeWaits, codesAllowed, giveCode, herCode, openCodeWait, takeGivenCode } from '../src/services/codes.ts'
 import { CODE_GIVEN_NOTE } from '../src/services/handoff.ts'
 import { asksForCode, codeConsent, codeGiven, codeInChat } from '../../shared/code-given.ts'
@@ -70,6 +70,9 @@ function chatDb(dir: string, messages: { text: string; ago?: number; fromMe?: bo
   db.close()
   return path
 }
+
+// Some of these see the time run out: a second of it is enough here.
+CODE_WAIT.minS = 1
 
 const realRunner = { ...runner }
 const realMessages = paths.messagesDb
@@ -311,11 +314,11 @@ test('with her refusal or a mere description in the chat, browser_code reads not
       assert.equal(codesAllowed(w.app, w.ctx.conversationId), undefined, said)
       w.cofre('cuenta.ejemplo.com')
       paths.messagesDb = chatDb(dir, [{ text: SMS }])
-      const run = web('browser_code').run({ ref: 'e3', esperar: 5 }, w.ctx)
+      const run = web('browser_code').run({ ref: 'e3', esperar: 1 }, w.ctx)
       await waiting(w.ctx.conversationId)
       assert.equal(codeWaiting(w.ctx.conversationId)?.looking, false, said)
       const r = await run
-      assert.match(r.content, /^Tu persona no escribió el código en 5 s/, said)
+      assert.match(r.content, /^Tu persona no escribió el código en 1 s/, said)
       assert.equal(w.ops('fill').length, 0, said)
     } finally {
       w.cleanup()
@@ -421,7 +424,7 @@ test('browser_code with her leave: the newest code of this site in her Mensajes 
     assert.equal(w.notices.length, 0, 'Faro found it: nothing to ask her')
     assert.equal(codeWaiting(w.ctx.conversationId), undefined, 'the box closes')
     // The same code is never put twice.
-    const again = await web('browser_code').run({ ref: 'e3', esperar: 5 }, w.ctx)
+    const again = await web('browser_code').run({ ref: 'e3', esperar: 1 }, w.ctx)
     assert.match(again.content, /No ha llegado ningún código de cuenta\.ejemplo\.com/)
     assert.equal(w.ops('fill').length, 1)
   } finally {
@@ -533,8 +536,8 @@ test('browser_code: never a password, a card or the box a message is written in;
     await assert.rejects(async () => web('browser_code').describe({ ref: 'e2' }, w.ctx), /contraseña o de tarjeta: ahí no va un código/)
     await assert.rejects(async () => web('browser_code').describe({ ref: 'e5' }, w.ctx), /no es de código/)
     await assert.rejects(web('browser_code').run({ ref: 'e1' }, w.ctx), /no es de código/)
-    const r = await web('browser_code').run({ ref: 'e3', esperar: 5 }, w.ctx)
-    assert.match(r.content, /^Tu persona no escribió el código en 5 s\. Puedes esperar más con browser_code/)
+    const r = await web('browser_code').run({ ref: 'e3', esperar: 1 }, w.ctx)
+    assert.match(r.content, /^Tu persona no escribió el código en 1 s\. Puedes esperar más con browser_code/)
     assert.equal(r.outcome, 'unverified')
     assert.equal(w.ops('fill').length, 0)
     assert.equal(codeWaiting(w.ctx.conversationId), undefined)
@@ -557,7 +560,7 @@ test('browser_code: a code Faro reads never goes where money is confirmed, nor t
     w.cofre('cuenta.ejemplo.com')
     paths.messagesDb = chatDb(dir, [{ text: 'Ejemplo: Tu código de verificación es 771204' }])
     w.desktop.shown = 'Confirma la transferencia de 500,00 € a Marta con el código que te enviamos'
-    const run = web('browser_code').run({ ref: 'e3', esperar: 5 }, w.ctx)
+    const run = web('browser_code').run({ ref: 'e3', esperar: 1 }, w.ctx)
     await waiting(w.ctx.conversationId)
     assert.equal(codeWaiting(w.ctx.conversationId)?.looking, false)
     const money = await run
@@ -688,8 +691,8 @@ test('a code she gives under a Mac «Te toca» on a page of her browser is that 
     e.emit('event', { event: 'handback', handoffId: e.last('handoff').handoffId })
     assert.match((await handoff).content, /^Tu persona te dio el código \(no lo ves\): ponlo con mac_code/)
     // The page in her Chrome is now another site's: her GitHub code does not go there.
-    const elsewhere = await mac('mac_code').run({ app: 'Google Chrome', element: 24, esperar: 5 }, w.ctx)
-    assert.match(elsewhere.content, /^Tu persona no escribió el código en 5 s/)
+    const elsewhere = await mac('mac_code').run({ app: 'Google Chrome', element: 24, esperar: 1 }, w.ctx)
+    assert.match(elsewhere.content, /^Tu persona no escribió el código en 1 s/)
     assert.ok(!e.calls.some((c) => c.cmd === 'act' && JSON.stringify(c.args).includes(CODE)), 'never written on evil.example')
     // On GitHub's page it goes.
     const there = await mac('mac_code').run({ app: 'Google Chrome', element: 23 }, w.ctx)

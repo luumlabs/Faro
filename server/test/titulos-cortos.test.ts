@@ -451,20 +451,14 @@ test('a name she gives a new chat while its first turn starts stays, and Faro do
   app.db.close()
 })
 
-test('«Bienvenida», where she lands after the first run, gets a short title from her first exchange there', async () => {
-  const { app } = setup()
-  const { firstLook } = await import('../src/services/onboarding.ts')
-  chatReply = () => 'Buenas tardes. Hoy tu agenda está libre; ¿te preparo este resumen cada mañana?'
-  const { conversationId } = await firstLook(app, { calendar: false })
-  await until(() => chats.length === 1)
-  await idle(app, conversationId)
-  assert.equal(row(app, conversationId).title, 'Bienvenida')
-  await staysFalse(() => titles.length > 0, 100, 'a title before she says anything')
+test('what Faro said before she spoke is not what a chat is about', async () => {
+  const { app, agent } = setup()
+  const c = app.conversations.create(agent.id)
+  app.conversations.add(c.id, { role: 'assistant', content: 'Buenas tardes. Hoy tu agenda está libre; ¿te preparo este resumen cada mañana?', source: 'agent' })
   chatReply = () => 'Miro vuelos a Madrid para marzo.'
   titleReply = () => 'Vuelo a Madrid en marzo'
-  app.runtime.send(conversationId, { text: 'Quiero ir a Madrid en marzo, búscame un vuelo', source: 'mac' })
-  await until(() => row(app, conversationId).title === 'Vuelo a Madrid en marzo', 5000, 'its short title')
-  // From her words on: what Faro said before she spoke is not what the chat is about.
+  app.runtime.send(c.id, { text: 'Quiero ir a Madrid en marzo, búscame un vuelo', source: 'mac' })
+  await until(() => row(app, c.id).title === 'Vuelo a Madrid en marzo', 5000, 'its short title')
   assert.match(asked(titles[0]!), /^PERSONA: Quiero ir a Madrid/)
   assert.doesNotMatch(asked(titles[0]!), /agenda/)
   app.db.close()

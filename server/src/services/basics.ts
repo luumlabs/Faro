@@ -2,6 +2,7 @@ import { isCompanion } from '../agents/companion.ts'
 import { retryDelay, taskOutcome, type TaskOutcome } from './task-outcome.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Db } from '../db.ts'
+import { ERASE } from './erase.ts'
 import { createConversation } from '../agents/conversations.ts'
 import type { RoutineResume } from '../agents/runtime.ts'
 import { bus } from '../bus.ts'
@@ -718,8 +719,8 @@ function toTask(r: any): Task {
 
 export class Tasks {
   private db: Db
-  /** A routine was deleted on purpose: the copies of faro.db that still hold it (enabled) are replaced (app.ts). */
-  afterDelete?: () => void
+  /** A routine was deleted: it leaves the copies of faro.db too, where it is still enabled (app.ts). */
+  afterDelete?: (id: string) => void
 
   constructor(db: Db) {
     this.db = db
@@ -864,8 +865,8 @@ export class Tasks {
   }
 
   delete(taskId: string) {
-    this.db.run('DELETE FROM tasks WHERE id = ?', taskId)
-    this.afterDelete?.()
+    ERASE.tasks(this.db, taskId)
+    this.afterDelete?.(taskId)
     bus.publish({ type: 'task.updated' })
   }
 

@@ -1,12 +1,13 @@
 import type { App } from '../app.ts'
 import { bus } from '../bus.ts'
 import { language } from '../i18n/index.ts'
+import { ERASE } from '../services/erase.ts'
 import { id, now, parseJson, UserError } from '../util.ts'
 import { withoutAuthenticationAnswers } from './authentication.ts'
 import { containedIn, detectStoredSecret, quotedFrom, terms } from './memory.ts'
 import { normalize, saysRoot, subjectRoots, wordsOf } from './roots.ts'
 import { isCategory, sensitiveCategory, sensitiveCues, type SensitiveTopic } from './sensitive.ts'
-import { quote, unsayMatter } from './told.ts'
+import { quote } from './told.ts'
 
 /*
  * What she and Faro have in hand («Entre manos»): the hotel still to be chosen, the quote the plumber has not sent, the
@@ -416,13 +417,13 @@ export class Matters {
     return this.get(matterId)
   }
 
-  /** One she asked not to keep: it goes from everywhere it was told. */
+  /** One she asked not to keep: it goes from everywhere it was told, the copies of faro.db included. */
   drop(matterId: string): boolean {
-    const gone = this.app.db.tx(() => {
-      unsayMatter(this.app.db, matterId)
-      return Number(this.app.db.run('DELETE FROM matters WHERE id = ?', matterId).changes) > 0
-    })
-    if (gone) this.changed()
+    const gone = Number(this.app.db.tx(() => ERASE.matters(this.app.db, matterId)).changes) > 0
+    if (gone) {
+      this.app.backups.erased('matters', matterId)
+      this.changed()
+    }
     return gone
   }
 

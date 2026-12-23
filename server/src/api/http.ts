@@ -51,7 +51,7 @@ import { rhythmView } from '../services/rhythm.ts'
 import { deleteCheck, listChecks, notePresence } from '../services/vigia.ts'
 import { noticeSummary, reportNoticePermission } from '../services/notices.ts'
 import { reacted } from '../services/reactions.ts'
-import { detectLocal, firstLook, savePerson } from '../services/onboarding.ts'
+import { firstLook, savePerson } from '../services/onboarding.ts'
 import { hostModelCatalog, selectHostModel } from '../services/host-models.ts'
 import { TOOL_GROUPS } from '../agents/agents.ts'
 import { OPENROUTER_FREE } from '../../../shared/model-policy.ts'
@@ -368,9 +368,8 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     return ask
   })
 
-  // ── First run on the Mac: who you are, a model already here, and the first look at your day ──
+  // ── First run on the Mac: who you are and the first look at your day ──
   on('POST', '/api/onboarding/person', ({ body }) => savePerson(app, body))
-  on('GET', '/api/onboarding/local', () => detectLocal(), { desktopOnly: true })
   on('POST', '/api/onboarding/first-look', ({ body }) => firstLook(app, { calendar: body.calendar !== false }), { desktopOnly: true })
 
   // ── Voice & images ──
@@ -1267,15 +1266,15 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   on('GET', '/api/devices/me', ({ who }) => (who.kind === 'device' ? { kind: 'device', ...auth.devices().find((d) => d.id === who.deviceId) } : { kind: 'desktop' }))
   on('DELETE', '/api/devices/:id', ({ params }) => {
     auth.revoke(params.id!)
-    // The copies of faro.db still trust this phone: they are replaced, so a restore does not let it back in.
-    app.backups.refreshSoon()
+    // A restored copy of faro.db does not let this phone back in either.
+    app.backups.erased('devices', params.id!)
     return { ok: true }
   }, { desktopOnly: true })
   // A phone that disconnects itself also stops being trusted, so no forgotten token stays valid.
   on('POST', '/api/devices/me/forget', ({ who }) => {
     if (who.kind === 'device') {
       auth.revoke(who.deviceId)
-      app.backups.refreshSoon()
+      app.backups.erased('devices', who.deviceId)
     }
     return { ok: true }
   })

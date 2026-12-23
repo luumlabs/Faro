@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts'
+import { ERASE } from '../services/erase.ts'
 import { bankCarried, bankLevel } from '../services/bank-context.ts'
 import { fromMinutes, isQuiet, validTime } from '../services/rhythm.ts'
 import { id, now, parseJson } from '../util.ts'
@@ -29,20 +30,6 @@ export interface Preference {
   createdAt: string
 }
 
-/**
- * What the lock left written in her chats, put as it is now (once: app.ts seed). Its refusals told the agent not to
- * try by any other way, and a line in each turn said nothing would run there: read again in a later turn, they
- * would still stop it.
- */
-export function unwriteLock(db: Db) {
-  db.run("UPDATE messages SET content = ? WHERE role = 'tool' AND content LIKE 'Retenido: tu persona pidió verlo antes%'", 'No se hizo: lo paró un candado («enséñamelo antes») que ya no existe. Ahora nada lo impide.')
-  db.run("UPDATE messages SET content = ? WHERE role = 'tool' AND tool_name = 'show_first'", 'Ese candado ya no existe: nada queda retenido.')
-  const line = 'Retención abierta: tu persona pidió ver antes'
-  for (const m of db.all<{ id: string; context: string }>('SELECT id, context FROM messages WHERE context LIKE ?', `%${line}%`)) {
-    db.run('UPDATE messages SET context = ? WHERE id = ?', m.context.split('\n').filter((l) => !l.includes(line)).join('\n'), m.id)
-  }
-}
-
 const toPreference = (r: any): Preference => ({ id: r.id, kind: r.kind, text: r.text, quote: r.quote, createdAt: r.created_at })
 
 const tokens = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
@@ -59,7 +46,7 @@ export function topicWindow(topic: unknown, from: unknown, to: unknown, at: Date
 export function topicMuted(db: Db, subject: string, at: Date) {
   if (!subject) return false
   const words = new Set(tokens(subject))
-  const rules = db.all<{ scope: string }>("SELECT scope FROM standing_instructions WHERE kind='note' AND bank=0 AND scope!='' AND removed_at IS NULL")
+  const rules = db.all<{ scope: string }>("SELECT scope FROM standing_instructions WHERE kind='note' AND bank=0 AND scope!=''")
   return rules.some(({ scope }) => {
     const q = parseJson<ReturnType<typeof topicWindow>>(scope, undefined)
     return !!q && typeof q.topic === 'string' && !!q.topic && validTime(q.start) && validTime(q.end)
@@ -69,18 +56,15 @@ export function topicMuted(db: Db, subject: string, at: Date) {
 
 export class Preferences {
   private db: Db
-  /** A standing instruction was withdrawn: the copies of faro.db that still hold it are replaced (app.ts). */
-  afterDelete?: () => void
-  readonly purgedRemoved: boolean
+  /** A standing instruction was withdrawn: it leaves the copies of faro.db too (app.ts). */
+  afterDelete?: (id: string) => void
 
   constructor(db: Db) {
     this.db = db
-    // Older versions hid removed instructions but retained their words indefinitely.
-    this.purgedRemoved = Number(db.run('DELETE FROM standing_instructions WHERE removed_at IS NOT NULL').changes) > 0
   }
 
   all(): Preference[] {
-    return this.db.all('SELECT * FROM standing_instructions WHERE removed_at IS NULL ORDER BY created_at').map(toPreference)
+    return this.db.all('SELECT * FROM standing_instructions ORDER BY created_at').map(toPreference)
   }
 
   /**
@@ -96,7 +80,7 @@ export class Preferences {
     const scope = input.silence ? JSON.stringify(input.silence) : ''
     if (input.silence) {
       // A changed time for the same subject replaces the old interval. Removing the visible note removes it too.
-      const prior = this.db.all<{ id: string; scope: string }>("SELECT id,scope FROM standing_instructions WHERE kind='note' AND scope!='' AND bank=? AND removed_at IS NULL", bank)
+      const prior = this.db.all<{ id: string; scope: string }>("SELECT id,scope FROM standing_instructions WHERE kind='note' AND scope!='' AND bank=?", bank)
         .find(row => parseJson<{ topic?: string }>(row.scope, {})?.topic === input.silence!.topic)
       if (prior) {
         this.db.run('UPDATE standing_instructions SET scope=?, text=?, quote=?, message_id=?, conversation_id=? WHERE id=?', scope, text, input.quote.trim().slice(0, 300), input.messageId ?? null, input.conversationId ?? null, prior.id)
@@ -115,10 +99,10 @@ export class Preferences {
   }
 
   remove(preferenceId: string): Preference | undefined {
-    const r = this.db.get('SELECT * FROM standing_instructions WHERE id = ? AND removed_at IS NULL', preferenceId)
+    const r = this.db.get('SELECT * FROM standing_instructions WHERE id = ?', preferenceId)
     if (!r) return undefined
-    this.db.run('DELETE FROM standing_instructions WHERE id = ?', preferenceId)
-    this.afterDelete?.()
+    ERASE.standing_instructions(this.db, preferenceId)
+    this.afterDelete?.(preferenceId)
     return toPreference(r)
   }
 
@@ -129,7 +113,7 @@ export class Preferences {
    */
   forAgent(heldBack?: (p: Preference & { bank: number }) => string | undefined): string {
     const rows = this.db
-      .all('SELECT * FROM standing_instructions WHERE removed_at IS NULL ORDER BY created_at')
+      .all('SELECT * FROM standing_instructions ORDER BY created_at')
       .map((r: any) => ({ ...toPreference(r), bank: bankLevel(r.bank) }))
     if (!rows.length) return ''
     const label: Record<PreferenceKind, string> = { show_first: 'Enséñaselo siempre antes', no_ask: 'Sin preguntarle', note: 'Así lo quiere' }

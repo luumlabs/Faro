@@ -4,7 +4,7 @@ import { describeSchedule, isHers, type DigestItem, type Schedule } from './basi
 import { containedIn, terms } from '../memory/memory.ts'
 import { dayOf, fromMinutes } from './rhythm.ts'
 import { id, now, sha256, UserError } from '../util.ts'
-import { say, sayAll } from '../i18n/index.ts'
+import { say } from '../i18n/index.ts'
 
 /*
  * Routines Faro proposes on its own (docs/proactividad-v2.md §5; docs/profundidad/02-proactividad.md A8). Proposing
@@ -320,13 +320,12 @@ export function closeProposal(db: Db, proposalId: string, status: 'accepted' | '
 }
 
 /**
- * Her answer to a routine proposal (the button she tapped, or null for her own words); returns what the agent hears.
- * What a button schedules is its id (routine-daily…). Only a card from before those ids (`legacy`) is read by its
- * label, which Faro wrote then in one of its languages.
+ * Her answer to a routine proposal (the button she tapped, or none for her own words); returns what the agent hears.
+ * What a button schedules is its id (routine-daily…), never its words.
  */
-export function answerRoutine(app: Pick<App, 'db' | 'tasks' | 'activity'>, input: { agentId: string; routine: RoutineSpec; optionId?: string; label: string | null; then?: string; legacy?: boolean }): string {
+export function answerRoutine(app: Pick<App, 'db' | 'tasks' | 'activity'>, input: { agentId: string; routine: RoutineSpec; optionId?: string; then?: string }): string {
   const r = input.routine
-  const choice = input.optionId?.startsWith('routine-') ? input.optionId.slice('routine-'.length) : input.legacy ? (['daily', 'weekdays', 'no'] as const).find((k) => sayAll(`automations.${k}`).includes(input.label ?? '')) : undefined
+  const choice = input.optionId?.startsWith('routine-') ? input.optionId.slice('routine-'.length) : undefined
   if (choice === 'daily' || choice === 'weekdays') {
     const schedule: Schedule = { type: 'daily', time: r.time, ...(choice === 'weekdays' ? { days: [1, 2, 3, 4, 5] } : {}) }
     const task = app.tasks.create({ agentId: input.agentId, title: r.title, instructions: r.instructions, schedule, createdBy: 'user' })

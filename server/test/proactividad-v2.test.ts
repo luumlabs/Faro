@@ -864,14 +864,6 @@ test('the morning brief «al despertar»: it runs when she wakes up and its line
   assert.equal(morningBriefState(app).mode, 'fixed', 'the same time keeps it')
   app.setMorningBrief(false, undefined, 'wake')
   assert.deepEqual(morningBriefState(app), { enabled: false, time: '08:00', mode: 'wake' })
-
-  // The update: her 08:00 one becomes «al despertar»; a time she chose stays.
-  for (const [time, mode] of [['08:00', 'wake'], ['07:15', 'fixed']] as const) {
-    app.db.update('tasks', task.id, { schedule: JSON.stringify({ type: 'daily', time }) })
-    app.db.run("DELETE FROM settings WHERE key IN ('upgrade.brief.v2', 'morningBrief.mode')")
-    app.seed()
-    assert.equal(app.db.setting('morningBrief.mode', ''), mode, time)
-  }
   cleanup()
 })
 

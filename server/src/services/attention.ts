@@ -1232,7 +1232,7 @@ export function answerAsk(app: AttentionApp & Pick<App, 'runtime' | 'tasks' | 'c
   // An answer asked without a note needs none where it was asked (the agent has its question there); one that lands in
   // another chat (hers was deleted meanwhile) is told to ask if it lacks something.
   const then = routine
-    ? answerRoutine(app, { agentId: fresh.agent_id, routine, optionId: chosen?.id, label: chosen?.label ?? null, then: chosen?.then, legacy: !options.some((o) => o.id.startsWith('routine-')) })
+    ? answerRoutine(app, { agentId: fresh.agent_id, routine, optionId: chosen?.id, then: chosen?.then })
     : chosen
       ? chosen.then || (conversationId! === fresh.origin_conversation_id ? '' : HER_WORDS)
       : HER_WORDS

@@ -152,10 +152,7 @@ test('what a running turn can still use follows her switches and the agent\'s gr
   const worker = mk('research')
   const atStart = app.agents.get(worker.id)
   const web = { name: 'web_search', group: 'web' as const }
-  const talk = { name: 'agent_ask', group: 'memory' as const }
   assert.equal(switchedOffNote(app, atStart, web), undefined)
-  // Turns restored from a team-era database cannot revive a retired tool.
-  assert.match(switchedOffNote(app, atStart, talk) ?? '', /no está disponible/)
   app.db.setSetting('capabilities.disabled', ['web'])
   assert.match(switchedOffNote(app, atStart, web) ?? '', /apagada ahora/)
   app.db.setSetting('capabilities.disabled', [])

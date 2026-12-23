@@ -4937,13 +4937,10 @@ export class Runtime {
 
   /**
    * Delivery receipts (resume() with a deliveryKey) older than RECEIPT_KEEP_MS go: every producer marks its own
-   * delivery right after the receipt, so only a crash in between ever reads one again. Receipts written before they
-   * were dated count from now.
+   * delivery right after the receipt, so only a crash in between ever reads one again.
    */
   pruneReceipts(at = Date.now()): number {
-    const db = this.app.db
-    db.run("UPDATE settings SET value = ? WHERE key LIKE 'resume.receipt:%' AND value = 'true'", JSON.stringify(new Date(at).toISOString()))
-    return Number(db.run("DELETE FROM settings WHERE key LIKE 'resume.receipt:%' AND value < ?", JSON.stringify(new Date(at - RECEIPT_KEEP_MS).toISOString())).changes)
+    return Number(this.app.db.run("DELETE FROM settings WHERE key LIKE 'resume.receipt:%' AND value < ?", JSON.stringify(new Date(at - RECEIPT_KEEP_MS).toISOString())).changes)
   }
 
   /**

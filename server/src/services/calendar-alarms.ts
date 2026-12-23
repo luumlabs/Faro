@@ -17,8 +17,6 @@ export interface CalendarAlarm {
   key: string
   /** All-day delivery follows the date and reminder offset, even if her typical waking hour changes. */
   dayKey?: string
-  /** Receipt used by the previous build, while this record still has the same version. */
-  legacyKey: string
   /** When it rings (ms). */
   at: number
   /** When the event starts (ms). */
@@ -81,7 +79,6 @@ export function calendarAlarms(app: App, from: number, until: number): CalendarA
       out.push({
         key: `calendar:${record.id}:${e.occurrence}:${at}`,
         ...(e.allDay ? { dayKey: `calendar:${record.id}:${e.occurrence}:day:${start}:${minutes}` } : {}),
-        legacyKey: `calendar:${record.id}:${e.occurrence}:${record.version}`,
         at,
         start,
         allDay: e.allDay,
@@ -95,10 +92,9 @@ export function calendarAlarms(app: App, from: number, until: number): CalendarA
   return out.sort((a, b) => a.at - b.at)
 }
 
-// Keep the phone's stand-in bound to the real instant, including on upgrades from prior alarm keys.
+/** Told under its day (all day) or under its instant, which is the name the phone's stand-in has. */
 export function alarmDelivered(app: App, alarm: CalendarAlarm): boolean {
-  return !!((alarm.dayKey && app.notifications.sent(alarm.dayKey)) ||
-    app.notifications.sent(alarm.key) || app.notifications.sent(alarm.legacyKey))
+  return !!((alarm.dayKey && app.notifications.sent(alarm.dayKey)) || app.notifications.sent(alarm.key))
 }
 
 const LOOKED = new WeakMap<App, number>()

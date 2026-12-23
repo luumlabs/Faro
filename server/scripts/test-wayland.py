@@ -1,6 +1,7 @@
 """Wayland adapter regressions. Run with Debian's system Python and the desktop package dependencies."""
 import os
 from pathlib import Path
+import socket
 import sys
 import threading
 import unittest
@@ -54,6 +55,30 @@ class WaylandTests(unittest.TestCase):
                 share.changed.assert_called_once_with(share, expected)
                 self.assertTrue(share.stopped.is_set())
                 self.assertIsNone(share.picker)
+
+    def test_a_frame_that_comes_too_late_is_dropped_and_the_next_ones_arrive(self):
+        channel, helper = socket.socketpair()
+        self.addCleanup(channel.close)
+        self.addCleanup(helper.close)
+        with patch("wayland_monitor.socket.socketpair", return_value=(channel, Mock())), \
+                patch("wayland_monitor.subprocess.Popen"):
+            monitor = PortalMonitor(-1, 17)
+        channel.settimeout(.05)
+
+        def frame(blue, green, red):
+            return b"F 2 1 0 0 7\n" + bytes((blue, green, red, 0)) * 2
+
+        def ask(answer, op=b"F"):
+            helper.sendall(answer)
+            return monitor.read(op)
+        self.assertEqual(ask(frame(0, 0, 255)).tobytes(), bytes((255, 0, 0)) * 2)
+        late = frame(0, 255, 0)
+        for part in (b"", late[:3], late[3:15]):
+            with self.assertRaises(Refused):
+                ask(part)
+        self.assertEqual(ask(late[15:] + frame(255, 0, 0)).tobytes(), bytes((0, 0, 255)) * 2)
+        self.assertEqual(ask(b"P 2 1 1 0 8\n", b"P"), (2, 1, 1, 0, 8))
+        self.assertEqual(helper.recv(16), b"FFFP", "one question at a time")
 
     def test_pointer_confirmation_needs_a_new_sample_at_the_requested_pixel(self):
         monitor = PortalMonitor.__new__(PortalMonitor)

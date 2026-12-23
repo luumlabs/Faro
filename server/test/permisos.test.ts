@@ -10,12 +10,11 @@ test('neither Faro nor a legacy specialist can create a new agent or acquire its
   const dir = mkdtempSync(join(tmpdir(), 'faro-permisos-'))
   const app = new App({ dataDir: dir, realMac: false })
   try {
-    const { toolsFor, switchedOffNote } = await import('../src/tools/registry.ts')
+    const { toolsFor } = await import('../src/tools/registry.ts')
     const main = app.agents.create({ template: 'main', provider: 'deepseek', model: 'm', role: 'main' })
     const old = app.agents.create({ template: 'research', provider: 'deepseek', model: 'm', tools: ['memory', 'agents'] as any })
     for (const agent of [main, old]) {
       assert.ok(!toolsFor(app, agent).some(tool => tool.name === 'agent_create'))
-      assert.match(switchedOffNote(app, agent, { name: 'agent_create', group: 'memory' })!, /no está disponible/)
     }
     assert.ok(!coreTools.some(tool => tool.name === 'agent_create'))
     assert.deepEqual(app.agents.get(old.id).tools, ['memory', 'agents'])

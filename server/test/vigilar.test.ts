@@ -498,7 +498,7 @@ test('one beat for everything written down: what is due by the clock runs, what 
   app.db.setSetting('paused', false)
   // The app's beat is that loop and nothing beside it; and a watch is never called «not done» after a sleep.
   const beat = readFileSync(new URL('../src/app.ts', import.meta.url), 'utf8')
-  assert.match(beat, /\n    agendaTick\(this\)\n  \}\n/)
+  assert.match(beat, /\n    step\('agenda', \(\) => agendaTick\(this\)\)\n  \}\n/)
   assert.doesNotMatch(beat, /for \(const task of this\.tasks\.due\(\)\)/)
   assert.match(beat, /const late = this\.tasks\.due\(\)\.filter\(\(t\) => t\.schedule\.type !== 'watch' && /)
   // Her apps get whether it can look, never what it has seen or what it still owes a run: in the list and in Hoy.

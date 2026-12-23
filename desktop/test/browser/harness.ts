@@ -247,56 +247,16 @@ async function main() {
   }
 
   if (phase === 1) {
-    await scenario('colaboración: controles reales, Enter, cambio tardío, origen y revocación conservan cookies', async () => {
-      await open(`${S}/collaboration`)
-      const internal = browser as any
-      const session = internal.sessions.get(KEY)
-      const wc = session.win.webContents
-      // The synthetic HTTPS site uses an ephemeral port. Inject only the already-parsed lease here;
-      // production's wire parser rejects ports and has separate tests. All DOM/network gates are real.
-      const lease = { requestId: 'col_harness', origin: S, expiresAt: Date.now() + 30_000 }
-      session.collaboration = lease; internal.collaborationLeases.set(KEY, lease)
-      const rejected = async (operation: Promise<unknown>, label: string) => {
-        let blocked = false
-        try { await operation } catch { blocked = true }
-        expect(blocked, `la operación fuera de alcance no fue rechazada: ${label}`)
-      }
-      try {
-        let reading = await snap()
-        const login = ref(reading, /button "Sign in"/)
-        await call('click', { ref: login })
-        expect(await wc.executeJavaScript('window.logins') === 1, 'el clic real de inicio de sesión no se ejecutó')
-        await wc.executeJavaScript("document.getElementById('login-user').focus()")
-        const focused = await call('focused')
-        expect(focused.formLogin && focused.submitLabel === 'Sign in', 'Enter no recibió el contexto del formulario')
-        await call('key', { key: 'Enter' })
-        expect(await wc.executeJavaScript('window.logins') === 2, 'Enter no envió el formulario de acceso')
-        reading = await snap()
-        await rejected(call('click', { ref: ref(reading, /Send message/) }), 'Send message')
-        expect(await wc.executeJavaScript('window.sends') === 0, 'se envió un mensaje')
-        const mutable = ref(reading, /Continue/)
-        await wc.executeJavaScript("document.getElementById('mutable').disabled=true; setTimeout(()=>{const b=document.getElementById('mutable');b.textContent='Send message';b.disabled=false},150)")
-        await rejected(call('click', { ref: mutable }), 'botón cambiado')
-        expect(await wc.executeJavaScript('window.sends') === 0, 'un botón cambiado durante la espera ejecutó un envío')
-        reading = await snap()
-        await call('click', { ref: ref(reading, /Sign in externally/) }).catch(() => undefined)
-        expect(wc.getURL().startsWith(S + '/collaboration'), 'la navegación escapó al origen autorizado')
-        await wc.executeJavaScript("document.getElementById('mutable').textContent='Continue'")
-        reading = await snap()
-        await wc.executeJavaScript("document.getElementById('mutable').disabled=true;setTimeout(()=>document.getElementById('mutable').disabled=false,250)")
-        const inFlight = call('click', { ref: ref(reading, /Continue/) })
-        const rejection = rejected(inFlight, 'clic revocado')
-        await sleep(40); lease.expiresAt = 0
-        await call('collaboration_revoke')
-        await rejection
-        expect(await wc.executeJavaScript('window.sends') === 0, 'el clic pendiente sobrevivió a la revocación')
-        await rejected(call('snapshot', { full: true }), 'lectura revocada')
-        const cookies = await wc.session.cookies.get({ url: S })
-        expect(cookies.some((c: any) => c.name === 'collaboration_fixture' && c.value === 'retained'), 'revocar borró la sesión del destinatario')
-        writeFileSync(join(dir, 'collaboration.png'), (await wc.capturePage()).toPNG())
-        expect(!session.win.isVisible(), 'la prueba activó la ventana oculta')
-        return '2 inicios de sesión sintéticos; 0 envíos; origen exacto; permiso revocado; cookie conservada'
-      } finally { session.collaboration = undefined; internal.collaborationLeases.delete(KEY) }
+    await scenario('acceso: el clic en el botón y Enter en un campo envían el formulario, y Enter dice qué botón pulsa', async () => {
+      await open(`${S}/sign-in`)
+      const wc = (browser as any).sessions.get(KEY).win.webContents
+      await call('click', { ref: ref(await snap(), /button "Sign in"/) })
+      expect(await wc.executeJavaScript('window.logins') === 1, 'el clic real de inicio de sesión no se ejecutó')
+      await wc.executeJavaScript("document.getElementById('login-user').focus()")
+      expect((await call('focused')).submitLabel === 'Sign in', 'Enter no recibió el contexto del formulario')
+      await call('key', { key: 'Enter' })
+      expect(await wc.executeJavaScript('window.logins') === 2, 'Enter no envió el formulario de acceso')
+      return '2 inicios de sesión sintéticos'
     })
     await scenario('live stream: estados, heartbeat, reintento, desconexión y capturas tardías', async () => {
       const events: any[] = []

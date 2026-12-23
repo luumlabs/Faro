@@ -99,7 +99,7 @@ test('B001: a Gemini key pasted into the chat is a provider key (the composer op
 })
 
 test('B001 (owner\'s limit): the gates read her messages as her words the way they did: a Gemini key in one is no reason to stop counting it', () => {
-  // ask-decisions, credential-sources, vault-import and a collaboration's relay pass KEY_SHAPE (no new shape).
+  // ask-decisions, credential-sources and vault-import pass KEY_SHAPE (no new shape).
   assert.equal(isVaultSecretText(FAKE_KEYS.gemini!, KEY_SHAPE), false)
   for (const name of ['stripe', 'stripeRestricted', 'gitlab', 'huggingface', 'pem', 'jwt']) assert.equal(isVaultSecretText(FAKE_KEYS[name]!, KEY_SHAPE), false, name)
   // What counted before still does: a key of a known prefix, or one named as a token.

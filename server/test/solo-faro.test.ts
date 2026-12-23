@@ -8,7 +8,6 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
-const { migrateSoloFaro } = await import('../src/agents/solo-faro.ts')
 const { memorySection } = await import('../src/memory/snapshot.ts')
 
 function makeApp() {
@@ -41,77 +40,6 @@ test('Solo Faro: main agent has no multi-agent or agent-creation tools and no te
 
     const mem = memorySection(app, main).text
     assert.ok(!mem.includes('# Tu equipo'))
-  } finally {
-    cleanup()
-  }
-})
-
-test('Solo Faro: migration preserves memories, conversations and tasks while archiving specialists', () => {
-  const { app, cleanup } = makeApp()
-  try {
-    const main = app.agents.main()!
-    const spec = app.agents.create({
-      provider: main.provider,
-      model: main.model,
-      template: 'research',
-      name: 'Finanzas',
-      memoryAccess: 'own',
-      tools: ['web', 'notify'],
-    })
-    const specConv = app.conversations.create(spec.id, 'chat', 'Presupuesto noviembre')
-    app.conversations.add(specConv.id, { role: 'user', content: 'Revisa mis gastos del mes', source: 'mac' })
-    app.memory.remember({ agentId: spec.id, kind: 'preference', content: 'Prefiere ver totales en euros', importance: 4, evidence: 'en euros' })
-
-    const res = migrateSoloFaro(app)
-    assert.equal(res.archivedAgents, 1)
-    assert.equal(res.movedConversations, 1)
-    assert.equal(app.agents.list().length, 1)
-    assert.equal(app.agents.list()[0]!.id, main.id)
-
-    // Conversation & messages preserved under main
-    const movedConv = app.conversations.get(specConv.id)
-    assert.equal(movedConv.agentId, main.id)
-    const msgs = app.conversations.messages(specConv.id)
-    assert.equal(msgs.length, 1)
-    assert.equal(msgs[0]!.content, 'Revisa mis gastos del mes')
-
-    // Memory handed over and preserved
-    const mems = app.memory.list({ limit: 50, forModel: true })
-    assert.ok(mems.some((m) => m.content.includes('totales en euros')))
-  } finally {
-    cleanup()
-  }
-})
-
-test('Solo Faro: what she had decided about other agents decides nothing any more, and her other rules stay', () => {
-  const { app, cleanup } = makeApp()
-  try {
-    const main = app.agents.main()!
-    // As the time of the team left them.
-    app.db.update('agents', main.id, { tools: JSON.stringify([...main.tools, 'agents']) })
-    for (const category of ['agents', 'messages']) app.db.insert('rules', { id: `rul_${category}`, category, effect: 'ask', created_at: new Date().toISOString() })
-
-    migrateSoloFaro(app)
-    assert.deepEqual(app.agents.main()!.tools, main.tools)
-    assert.deepEqual(app.policy.rules().filter((r) => !r.expiresAt).map((r) => r.category), ['messages'])
-  } finally {
-    cleanup()
-  }
-})
-
-test('migration rolls back after an interruption', () => {
-  const { app, cleanup } = makeApp()
-  try {
-    const main = app.agents.main()!
-    const spec = app.agents.create({ name: 'Trabajo', template: 'research', provider: main.provider, model: main.model })
-    const chat = app.conversations.create(spec.id, 'chat', 'Informe')
-    app.db.run("CREATE TEMP TRIGGER interrupt_migration BEFORE UPDATE OF archived ON agents WHEN NEW.archived = 1 BEGIN SELECT RAISE(ABORT, 'interrupted'); END")
-    assert.throws(() => migrateSoloFaro(app), /interrupted/)
-    assert.equal(app.conversations.get(chat.id).agentId, spec.id)
-    app.db.run('DROP TRIGGER interrupt_migration')
-    migrateSoloFaro(app)
-    assert.equal(app.conversations.get(chat.id).agentId, main.id)
-    assert.equal(migrateSoloFaro(app).archivedAgents, 0)
   } finally {
     cleanup()
   }

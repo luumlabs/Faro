@@ -143,9 +143,9 @@ async function waitForCode(conversationId: string, place: CodePlace, signal: Abo
 
 // ── What browser_code and mac_code share ──
 
-/** How long browser_code and mac_code wait for a code, by default and at most (seconds). */
-export const CODE_WAIT = { defaultS: 60, maxS: 180 }
-export const waitSeconds = (s: unknown) => Math.min(CODE_WAIT.maxS, Math.max(5, Math.round(Number(s) || CODE_WAIT.defaultS)))
+/** How long browser_code and mac_code wait for a code, by default, at least and at most (seconds). */
+export const CODE_WAIT = { defaultS: 60, minS: 5, maxS: 180 }
+export const waitSeconds = (s: unknown) => Math.min(CODE_WAIT.maxS, Math.max(CODE_WAIT.minS, Math.round(Number(s) || CODE_WAIT.defaultS)))
 
 /** Where a code came from, as the model hears it (never the code). */
 export const CODE_FROM: Record<CodeSource | 'person', string> = { messages: 'de sus Mensajes', mail: 'de su correo', person: 'que te dio tu persona' }

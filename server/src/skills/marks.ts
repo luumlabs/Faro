@@ -3,12 +3,12 @@ import type { Conversation } from '../agents/conversations.ts'
 import type { Db } from '../db.ts'
 
 /*
- * The per-conversation marks of the skills migration and what they say about incognito content in the window. Kept
+ * The marks each conversation keeps for the skills and what they say about incognito content in the window. Kept
  * apart from review.ts so skills/tools.ts can read them without importing the tool registry (review.ts needs it; the
  * registry needs tools.ts).
  */
 
-/** The per-conversation columns of the skills migration (they are not on Conversation). */
+/** Those marks, columns of the conversation's row (they are not on Conversation). */
 export interface SkillMarks {
   nudgeSeq: number
   reviewedUntil: number

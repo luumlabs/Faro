@@ -1451,11 +1451,11 @@ function jsonVaultSecret(text: string): boolean {
  * gate). Held out of the conversation for the Cofre's private way (the composer, the panel, the server's intercept).
  * `shapes`: the providers' key shapes that count. What she writes now is held to every shape a pasted key can have, so a
  * Gemini key opens Google's private form; the gates that read her messages as her words once they are in (ask-decisions,
- * credential-sources, vault-import, a collaboration's relay) pass KEY_SHAPE and `gate: false`, so a message counts as it
- * did before: the gate is the door's, where «Enviar tal cual» is one tap away, and what she sent as written stays her
- * words for them. Access keys of no provider (a JWT, a Stripe or GitHub token, a PEM key) pasted alone are not here: they
- * reach the conversation, and only what Faro keeps leaves them out (memory.ts detectStoredSecret). Beside a label
- * («token de gitlab glpat-…») they are a value like any other.
+ * credential-sources, vault-import) pass KEY_SHAPE and `gate: false`, so a message counts as it did before: the gate is
+ * the door's, where «Enviar tal cual» is one tap away, and what she sent as written stays her words for them. Access keys
+ * of no provider (a JWT, a Stripe or GitHub token, a PEM key) pasted alone are not here: they reach the conversation,
+ * and only what Faro keeps leaves them out (memory.ts detectStoredSecret). Beside a label («token de gitlab glpat-…»)
+ * they are a value like any other.
  */
 export function isVaultSecretText(text: string, shapes: Record<string, RegExp> = PASTE_SHAPE, { gate = true }: { gate?: boolean } = {}): boolean {
   if (isOneTimeCodeText(text)) return true
