@@ -278,6 +278,16 @@ test('a legacy approval cannot authorize the new one-shot path or generic CAPTCH
   assert.equal(e.calls.filter(x => ['click', 'clickAt', 'key'].includes(x.op)).length, 0)
 })
 
+test('the look right before a step is Faro’s own: it is not the agent’s reading, and the step is for the document it saw', async t => {
+  const e = fixture(t)
+  e.move({ title: 'Oferta de trabajo', text: 'Puesto: ingeniería', elements: '[e3] button "Solicitar"' })
+  await e.run('browser_click', { ref: 'e3', efecto: 'navegar', para_que: 'Ver la oferta' })
+  const click = e.calls.findIndex(x => x.op === 'click')
+  assert.deepEqual(e.calls.slice(0, click).filter(x => x.op === 'snapshot').map(x => x.args.peek), [true])
+  assert.equal(e.calls[click]!.args.expectedDocumentId, 'page:1')
+  assert.deepEqual(e.calls.slice(click).filter(x => x.op === 'snapshot').map(x => x.args.peek), [undefined])
+})
+
 test('same barrier cannot loop through {}, done:false or direct captcha handoff', async t => {
   const e = fixture(t)
   await e.run()

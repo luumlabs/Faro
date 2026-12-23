@@ -8,7 +8,7 @@ import type { ToolNext, ToolOutcome } from '../../../shared/tool-outcome.ts'
 
 type Page = { url: string; documentId: string }
 /** A page as the desktop read it. `challenge`: its own site said the document is a challenge (it was not read). */
-type Reading = { url: string; title?: string; text?: string; elements?: string; diff?: string; unchanged?: boolean; loading?: boolean; challenge?: string }
+type Reading = { url: string; documentId?: string; title?: string; text?: string; elements?: string; diff?: string; unchanged?: boolean; loading?: boolean; challenge?: string }
 type VerificationReading = { url: string; blocked: boolean; rejection?: string }
 /** `retried`: the one retry a generic rejection allows her (on a reloaded page) is spent for this request and site. */
 type Attempt = { document: string; domain: string; instruction?: string; outcome: 'waiting' | 'blocked' | 'clear' | 'unknown' | 'closed'; retried?: boolean }
@@ -118,6 +118,9 @@ async function page(ctx: ToolContext): Promise<Page> {
   if (!p.documentId || !/^https?:\/\//.test(p.url)) throw new ToolError('Vuelve a abrir la página para identificar esta verificación.')
   return p
 }
+/** The page as it is now, for Faro's own check: no model is given it, and it spends nothing of what one is still to be told. */
+const look = (ctx: ToolContext) =>
+  ctx.app.bridge.call<Reading>('snapshot', { sessionKey: ctx.conversationId, peek: true, ...(ctx.browserNoReopen ? { noReopen: true } : {}) }, { signal: ctx.signal, unseen: true })
 const attemptSetting = (key: string) => `browser.verificationAttempt:${key}`
 function privateConversation(ctx: ToolContext) {
   if (ctx.incognito) return true
@@ -222,7 +225,7 @@ export function requireVerificationHandoff(ctx: ToolContext, s: Reading) {
  * is spent before the page reloads, so nothing can ask for it twice. Returns whether this call was that retry.
  */
 export async function retryRejectedVerification(ctx: ToolContext): Promise<boolean> {
-  const before = await ctx.app.bridge.call<Reading>('snapshot', { sessionKey: ctx.conversationId, full: true, noReopen: true }).catch(() => undefined)
+  const before = await look({ ...ctx, browserNoReopen: true }).catch(() => undefined)
   const rejection = before && verificationRejection(before)
   if (!before || !rejection) return false
   observeVerification(ctx, before)
@@ -236,15 +239,19 @@ export async function retryRejectedVerification(ctx: ToolContext): Promise<boole
   return true
 }
 
-/** Both element controls and a noninteractive interstitial are human-only, including old approved calls. */
-export async function requireVerification(ctx: ToolContext, d: { url?: string; frameUrl?: string; frameUrls?: string[]; label?: string }, consume = false): Promise<undefined> {
+/**
+ * Both element controls and a noninteractive interstitial are human-only, including old approved calls. With `consume`
+ * (right before input) the page is looked at now, and the document that was cleared is returned: the input is for it
+ * and no other.
+ */
+export async function requireVerification(ctx: ToolContext, d: { url?: string; frameUrl?: string; frameUrls?: string[]; label?: string }, consume = false): Promise<string | undefined> {
   const known = readings.get(ctx.app)?.get(scope(ctx))
   // While her retry is open the rejection is not the end of the turn: the agent is told what is left to do.
   const rejected = (code: string, url: string) => retryOpen(ctx, url) ? new ToolError(verificationRetryNote(code)) : new VerificationRejected(verificationRejectionNote(code))
   if (known?.url === d.url && known?.rejection && !consume) throw rejected(known.rejection, known.url)
   if (verificationElement(d)) throw new ToolError(VERIFICATION_HUMAN)
   // Immediately before input, read the page too: Cloudflare can block the first-party document without an iframe.
-  const s = consume ? await ctx.app.bridge.call<Reading>('snapshot', { sessionKey: ctx.conversationId, full: true, ...(ctx.browserNoReopen ? { noReopen: true } : {}) }, { signal: ctx.signal }) : undefined
+  const s = consume ? await look(ctx) : undefined
   const blocked = s ? observeVerification(ctx, s) : known?.url === d.url && known?.blocked
   if (blocked) {
     const rejection = readings.get(ctx.app)?.get(scope(ctx))?.rejection
@@ -252,7 +259,7 @@ export async function requireVerification(ctx: ToolContext, d: { url?: string; f
     throw new ToolError(VERIFICATION_HUMAN)
   }
   if (ctx.signal?.aborted) throw ctx.signal.reason ?? new ToolError('Detenido')
-  return undefined
+  return s?.documentId
 }
 
 /** Expire only this agent/conversation/document/instruction's old permission cards. */
@@ -300,7 +307,7 @@ export async function clearVerification(ctx: ToolContext): Promise<ToolResult> {
   if (document) expirePending(ctx, document, prior?.instruction ?? ctx.humanMessageId)
   if (prior) save(ctx, { ...prior, outcome: 'closed' })
   else if (p) save(ctx, { document: pageKey(p), domain: new URL(p.url).hostname, instruction: ctx.humanMessageId, outcome: 'closed' })
-  const s = await ctx.app.bridge.call<Reading>('snapshot', { sessionKey: ctx.conversationId, full: true, noReopen: true }).catch(() => undefined)
+  const s = await look(ctx).catch(() => undefined)
   const blocked = !!s && observeVerification(ctx, s)
   const note = s ? (blocked ? 'La página sigue bloqueada por la verificación humana.' : 'La última lectura no muestra la barrera; comprueba el resultado de la tarea antes de darla por terminada.') : 'No pude comprobar cómo quedó la página.'
   return { content: `Cerré este intento de verificación. ${note} Esto no significa que tu persona haya rechazado el permiso ni que la tarea se haya completado.`, outcome: blocked ? 'blocked' : 'unverified', ...(blocked ? { tainted: true, endTurn: true } : {}) }

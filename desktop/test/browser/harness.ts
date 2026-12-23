@@ -1602,6 +1602,17 @@ async function main() {
       expect(told.includes(`[${follow}] button "Siguiendo"`), `no es el mismo botón con otro nombre: ${follow} → ${told}`)
       return `${cases.length} casos`
     })
+    await scenario('lo que la página dijo entre la lectura y el paso se cuenta con el paso: un total, un aviso y un alert', async () => {
+      await open(`${H}/`)
+      const wc = front().webContents
+      await wc.executeJavaScript(`document.body.innerHTML = '<p>Total: 29,99 €</p><p></p><button>Continuar</button>${['Ayuda', 'Envíos', 'Tallas', 'Contacto'].map((x) => `<a href="/${x}">${x}</a>`).join(' ')}'; void 0`)
+      const at = ref(await snap(), /button "Continuar"/)
+      // By itself, while the model thinks; the button does nothing.
+      await wc.executeJavaScript(`(() => { const [total, note] = document.querySelectorAll('p'); total.textContent = 'Total: 129,99 €'; note.textContent = 'Tu sesión ha caducado'; alert('Cambió el precio de tu cesta') })()`)
+      const r = await tool('browser_click', { ref: at, efecto: 'navegar', para_que: 'seguir' })
+      const missing = ['129,99', 'Tu sesión ha caducado', 'Cambió el precio de tu cesta'].filter((said) => !r.includes(said))
+      expect(!missing.length, `no se contó ${missing.join(' · ')}:\n${r}`)
+    })
     await scenario('SPA: navegación sin recarga y lista que se vuelve a dibujar (la referencia sigue valiendo)', async () => {
       await open(`${H}/spa`)
       let s = await snap()

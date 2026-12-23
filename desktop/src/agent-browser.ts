@@ -2377,14 +2377,17 @@ export class AgentBrowser {
     return (await frame.executeJavaScript(code)) as T
   }
 
-  /** The outline of the page and its frames (`fN:` refs), numbering refs after the ones this window already used. */
-  private async readOutline(s: Session, fullText: boolean): Promise<{ main: OutlineResult; lines: OutlineLine[] }> {
+  /**
+   * The outline of the page and its frames (`fN:` refs), numbering refs after the ones this window already used. A
+   * `peek` numbers and names nothing.
+   */
+  private async readOutline(s: Session, fullText: boolean, peek = false): Promise<{ main: OutlineResult; lines: OutlineLine[] }> {
     const wc = s.win.webContents
     const frames = this.frames(wc)
-    const main = await this.exec<OutlineResult>(wc.mainFrame, pageScript(outline, { prefix: '', fullText, base: s.refN }))
+    const main = await this.exec<OutlineResult>(wc.mainFrame, pageScript(outline, { prefix: '', fullText, base: s.refN, peek }))
     s.refN = Math.max(s.refN, Number(main.n) || 0)
     const lines: OutlineLine[] = [...(main.lines ?? [])]
-    s.frameIds = new Map(frames.slice(0, 12).map((f, i) => [i, { processId: f.processId, frameToken: f.frameToken }]))
+    if (!peek) s.frameIds = new Map(frames.slice(0, 12).map((f, i) => [i, { processId: f.processId, frameToken: f.frameToken }]))
     const said = new Set<string>()
     const texts: string[] = []
     for (let i = 1; i < frames.length && i < 12; i++) {
@@ -2396,7 +2399,7 @@ export class AgentBrowser {
         continue
       }
       try {
-        const r = await this.exec<OutlineResult>(frames[i]!, pageScript(outline, { prefix: `f${i}:`, fullText: false, base: s.refN }))
+        const r = await this.exec<OutlineResult>(frames[i]!, pageScript(outline, { prefix: `f${i}:`, fullText: false, base: s.refN, peek }))
         s.refN = Math.max(s.refN, Number(r.n) || 0)
         const named = `(marco ${hostOf(r.url)})`
         // What the frame says, as the frame's own reading gives it (the same rules as the page's text: no field
@@ -2422,6 +2425,24 @@ export class AgentBrowser {
       main.text = `${main.text}\n\n${extra}`
     }
     return { main, lines }
+  }
+
+  /**
+   * Faro's own look at the page right before a step (the server: is a human verification in the way?). The agent is
+   * not given it, so nothing it has yet to be told is spent on it (a dialog, a pop-up), and what changed keeps
+   * counting from what it did read.
+   */
+  private async peek(s: Session) {
+    const { documentId } = this.here(s)
+    const read = s.verificationPage
+      ? undefined
+      : await this.readOutline(s, false, true).catch((e) => {
+          if (!s.verificationPage) throw e
+        })
+    const now = this.here(s)
+    if (s.verificationPage || !read) return now
+    if (now.documentId !== documentId) throw new Error(tx('agentBrowser.documentChanged'))
+    return { ...now, text: read.main.text, elements: read.lines.map((l) => l.line).join('\n') }
   }
 
   /**
@@ -2793,6 +2814,7 @@ export class AgentBrowser {
       }
       case 'snapshot': {
         const s = this.live(String(p.sessionKey))
+        if (p.peek) return this.peek(s)
         const wc = s.win.webContents
         const keyRoute = s.keyRoute
         s.keyRoute = undefined

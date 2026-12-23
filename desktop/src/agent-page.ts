@@ -928,9 +928,9 @@ export interface OutlineResult {
  * can act on, each with its role, accessible name and state, and a ref that stays the same for that element while
  * the page lives (`data-faro-ref`). Indentation follows landmarks, dialogs and forms. Secrets are never reported.
  * Refs keep counting from `base` across pages of the same window: a ref from an earlier page never names an element
- * of this one.
+ * of this one. `peek`: a look the agent is not given, so it names nothing: its refs stay as it last read them.
  */
-export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: number }): OutlineResult {
+export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: number; peek?: boolean }): OutlineResult {
   const w = window as any
   // Visible elements, labels standing in for their hidden inputs, then what only a pointer cursor marks.
   const candidates = L.deepAll(L.ACT + ',' + L.STRUCT + ',label', 6000)
@@ -943,13 +943,13 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
   const complete = candidates.length < 6000 && all.length === keep.size
   const containers = new Set(all.filter((el) => el.matches(L.CONTAINER)))
   const known = L.tellApart(all)
-  const refs = L.giveRefs(known, { prefix: o.prefix, base: o.base, whole: complete })
+  const refs = o.peek ? [] : L.giveRefs(known, { prefix: o.prefix, base: o.base, whole: complete })
   const lines: OutlineLine[] = []
   const vh = innerHeight
   const vw = innerWidth
   const q = (t: unknown) => '"' + L.norm(t).slice(0, 90).replace(/"/g, "'") + '"'
   for (const [i, { el, region, caption }] of known.entries()) {
-    const ref = refs[i]!
+    const ref = refs[i] ?? ''
     const h = el as HTMLInputElement
     let depth = 0
     for (let a = L.parentOf(el); a && depth < 6; a = L.parentOf(a)) if (containers.has(a)) depth++
