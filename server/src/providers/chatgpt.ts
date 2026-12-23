@@ -1,7 +1,7 @@
 import { connectFailed, errorMessage, fetchUntilHeaders, getJson, readErrorBody, readSSE } from './http.ts'
 import { friendly } from './chatgpt-oauth.ts'
 import { noteProviderResponse, noteProviderUsageError } from '../services/model-usage-state.ts'
-import { busyInStream, measuredCacheRead, ProviderError, refusedReply, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type StreamEvent, type ToolCall, type Usage } from './types.ts'
+import { measuredCacheRead, ProviderError, refusedReply, streamError, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type StreamEvent, type ToolCall, type Usage } from './types.ts'
 import { sleep } from '../util.ts'
 import { resolveEffort, supportedEfforts } from '../../../shared/model-policy.ts'
 
@@ -69,16 +69,13 @@ export function chatgptError(status: number | undefined, body: any, withKey = fa
 }
 
 /**
- * A failure ChatGPT reports inside the stream that is its own passing trouble (server_is_overloaded, server_error, a
- * 5xx): a reply that broke, as with the other providers (types.ts 'stream_busy'), so the turn asks again by itself and,
- * if it never recovers, she reads it in her language instead of «ChatGPT no pudo responder: Our servers are…». The
- * plan's own codes keep their words.
+ * A failure ChatGPT reports inside the stream (types.ts streamError). If a passing one never recovers, she reads it in
+ * her language instead of «ChatGPT no pudo responder: Our servers are…». The plan's own codes keep their words.
  */
 function midStream(e: ReturnType<typeof chatgptError>): ReturnType<typeof chatgptError> {
-  if ((e.code && PLAN_ERRORS[e.code]) || !busyInStream(e.code, e.status)) return e
-  e.code = 'stream_busy'
-  e.retryable = true
-  delete e.friendly
+  if (e.code && PLAN_ERRORS[e.code]) return e
+  streamError(e, e.code)
+  if (e.code === 'stream_busy') delete e.friendly
   return e
 }
 

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { getJson, postWithRetry, readSSE } from './http.ts'
-import { measuredCacheRead, ProviderError, busyInStream, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type ReasoningLevel, type StreamEvent, type ToolCall, type Usage } from './types.ts'
+import { measuredCacheRead, ProviderError, streamError, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type ReasoningLevel, type StreamEvent, type ToolCall, type Usage } from './types.ts'
 
 /*
  * Google Gemini, through its own API (generativelanguage.googleapis.com, `streamGenerateContent`), not the
@@ -219,10 +219,7 @@ async function* chat(req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<Stre
     // What is not an object is not an event (a hostile or broken stream): skipped, never dereferenced.
     if (!ev || typeof ev !== 'object') continue
     if (ev.error) {
-      const message = String(ev.error.message ?? 'Error de Gemini')
-      // UNAVAILABLE and INTERNAL inside the stream: the model is busy or failed, nothing of this reply has run.
-      if (busyInStream(ev.error.status, ev.error.code)) throw new ProviderError(message, Number(ev.error.code) || undefined, true, 'stream_busy')
-      throw new ProviderError(message, Number(ev.error.code) || undefined, ev.error.status === 'RESOURCE_EXHAUSTED')
+      throw streamError(new ProviderError(String(ev.error.message ?? 'Error de Gemini'), Number(ev.error.code) || undefined), ev.error.status)
     }
     const u = ev.usageMetadata
     if (u && typeof u === 'object') {

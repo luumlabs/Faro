@@ -11,7 +11,7 @@ const { anthropic } = await import('../src/providers/anthropic.ts')
 const { gemini } = await import('../src/providers/gemini.ts')
 const { chatgpt } = await import('../src/providers/chatgpt.ts')
 const { openAICompatChat } = await import('../src/providers/openai-compat.ts')
-const { refusedReply, streamBroke } = await import('../src/providers/types.ts')
+const { refusedReply, runsOut, streamBroke } = await import('../src/providers/types.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 
@@ -55,6 +55,43 @@ test('B032: an overload inside the stream carries a code the agent loop asks aga
   await assert.rejects(collect(openAICompatChat(req(), { baseUrl: o, extra: {} }, {})), (e: any) => streamBroke(e) && e.retryable)
   const quota = await sseServer(t, [{ data: { error: { message: 'You exceeded your current quota', type: 'insufficient_quota', code: 'insufficient_quota' } } }])
   await assert.rejects(collect(openAICompatChat(req(), { baseUrl: quota, extra: {} }, {})), (e: any) => !streamBroke(e) && !e.retryable && e.status === 'insufficient_quota')
+})
+
+test('too many requests, said inside the stream, is waited for like an HTTP 429; a limit that does not pass is not', async (t) => {
+  const real = globalThis.fetch
+  t.after(() => { globalThis.fetch = real })
+  const failure = async (adapter: 'anthropic' | 'compat' | 'chatgpt' | 'gemini', event: unknown): Promise<any> => {
+    const baseUrl = await sseServer(t, [{ data: event }])
+    const cfg = { apiKey: 'K', baseUrl, extra: {} }
+    if (adapter === 'chatgpt') globalThis.fetch = ((_url: string, init: RequestInit) => real(baseUrl, init)) as typeof fetch
+    try {
+      await collect(adapter === 'anthropic' ? anthropic.chat(req(), cfg) : adapter === 'compat' ? openAICompatChat(req(), cfg, {}) : adapter === 'gemini' ? gemini.chat(req(), cfg) : chatgpt.chat(req(), { ...cfg, baseUrl: 'https://api.openai.com/v1' }))
+    } catch (e) {
+      return e
+    } finally {
+      globalThis.fetch = real
+    }
+    assert.fail('it did not fail')
+  }
+  for (const [adapter, event] of [
+    ['anthropic', { type: 'error', error: { type: 'rate_limit_error', message: 'This request would exceed your rate limit' } }],
+    ['compat', { error: { message: 'Slow down', code: 429 } }],
+    ['compat', { error: { message: 'Limit reached for tokens per min', type: 'tokens', code: 'rate_limit_exceeded' } }],
+    ['chatgpt', { type: 'response.failed', response: { error: { code: 'rate_limit_exceeded', message: 'Slow down' } } }],
+    ['gemini', { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Too many requests per minute' } }],
+  ] as const) {
+    const e = await failure(adapter, event)
+    assert.deepEqual([e.code, e.retryable, e.status, runsOut(e), streamBroke(e)], ['stream_busy', true, 429, 'busy', true], `${adapter} ${JSON.stringify(event)}`)
+  }
+  assert.ok(streamBroke(await failure('anthropic', { type: 'error', error: { type: 'timeout_error', message: 'Timed out' } })))
+  for (const [adapter, event] of [
+    ['compat', { error: { message: 'You exceeded your current quota', type: 'insufficient_quota', code: 429 } }],
+    ['chatgpt', { type: 'response.failed', response: { error: { code: 'subscription_sharing_usage_limit_exceeded', message: 'x' } } }],
+    ['gemini', { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota, please check your plan' } }],
+  ] as const) {
+    const e = await failure(adapter, event)
+    assert.deepEqual([streamBroke(e), runsOut(e)], [false, 'out'], `${adapter} ${JSON.stringify(event)}`)
+  }
 })
 
 test('B033: Anthropic stop_reason refusal with nothing said is a reply that says so, not a blank one; real words are kept', async (t) => {

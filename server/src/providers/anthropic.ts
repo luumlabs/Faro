@@ -1,5 +1,5 @@
 import { getJson, postWithRetry, readSSE, errorMessage } from './http.ts'
-import { isTokenCount, measuredCacheRead, ProviderError, refusedReply, busyInStream, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type StreamEvent, type ToolCall, type Usage } from './types.ts'
+import { isTokenCount, measuredCacheRead, ProviderError, refusedReply, streamError, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type StreamEvent, type ToolCall, type Usage } from './types.ts'
 import { noteProviderResponse } from '../services/model-usage-state.ts'
 import { REASONING_LEVELS, claudeThinking } from '../../../shared/model-policy.ts'
 
@@ -223,9 +223,7 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
         readUsage(ev.usage)
         break
       case 'error':
-        // overloaded_error and api_error after a 200: the same transient trouble as a 529/500 before the stream opened.
-        if (busyInStream(ev.error?.type)) throw new ProviderError(errorMessage(ev, 'Error de Anthropic'), undefined, true, 'stream_busy')
-        throw new ProviderError(errorMessage(ev, 'Error de Anthropic'), undefined, false)
+        throw streamError(new ProviderError(errorMessage(ev, 'Error de Anthropic')), ev.error?.type)
     }
   }
   if (!ended) throw new ProviderError('La respuesta de Anthropic se cortó antes de terminar', undefined, true, 'stream_incomplete')

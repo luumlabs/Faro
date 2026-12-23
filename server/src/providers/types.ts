@@ -203,9 +203,9 @@ export interface Provider extends ProviderInfo {
  * - stream_cut: the connection dropped mid-reply (a reset, «terminated», a socket closed);
  * - stream_idle: nothing arrived for too long (a hung stream);
  * - stream_incomplete: the stream ended cleanly but without its end marker (`[DONE]`, a finish reason, message_stop);
- * - stream_busy: the provider answered 200 and then said, inside the stream, that it is overloaded or failed on its own
- *   side (Anthropic overloaded_error, Gemini UNAVAILABLE, an OpenAI-style server_error). The same failure as an HTTP
- *   503 or 529, which postWithRetry already survives before the stream opens.
+ * - stream_busy: the provider answered 200 and then said, inside the stream, that it is overloaded, that it failed on
+ *   its own side or that the requests come too fast (streamError). The same failure as an HTTP 503, 529 or 429, which
+ *   postWithRetry already survives before the stream opens.
  */
 export type StreamFailure = 'stream_cut' | 'stream_idle' | 'stream_incomplete' | 'stream_busy'
 
@@ -255,8 +255,17 @@ export function streamBroke(e: unknown): boolean {
  */
 export const refusedReply = () => say('runtime.providerRefused')
 
-/** Whether an error reported inside a stream is the provider's own transient trouble (see StreamFailure 'stream_busy'). */
-export function busyInStream(kind: unknown, status?: unknown): boolean {
-  const n = Number(status)
-  return /overloaded|unavailable|server_error|api_error|internal/i.test(String(kind ?? '')) || (Number.isFinite(n) && n >= 500 && n < 600)
+/**
+ * A failure the provider reports inside the stream, after its 200, by the name it gives it. One that passes (an
+ * overload, an error of its own, too many requests) is a reply that broke and is asked for again (StreamFailure
+ * 'stream_busy'), as it would be waited for before the stream. No balance or a plan's limit does not pass.
+ */
+export function streamError(error: ProviderError, kind: unknown): ProviderError {
+  const status = Number(error.status)
+  const tooMany = status === 429 || /rate_?limit|too_many_requests|resource_exhausted/i.test(String(kind))
+  if (runsOut(error) === 'out' || !(tooMany || status >= 500 || /overloaded|unavailable|server_error|api_error|internal|timeout/i.test(String(kind)))) return error
+  if (tooMany) error.status = 429
+  error.retryable = true
+  error.code = 'stream_busy'
+  return error
 }

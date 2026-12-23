@@ -3,7 +3,7 @@ import { noteProviderResponse, usageGeneration } from '../services/model-usage-s
 import {
   ProviderError,
   refusedReply,
-  busyInStream,
+  streamError,
   measuredCacheRead,
   type ChatMessage,
   type ChatRequest,
@@ -179,10 +179,8 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
     }
     // Some providers report failures inside an HTTP 200 stream.
     if (chunk.error) {
-      const status = chunk.error?.code ?? chunk.error?.status
-      // An overload or a server error after the 200 is the provider's own transient trouble: asked for again.
-      if (busyInStream(chunk.error?.type ?? status, typeof status === 'number' ? status : undefined)) throw new ProviderError(errorMessage(chunk, 'Error del proveedor'), status, true, 'stream_busy')
-      throw new ProviderError(errorMessage(chunk, 'Error del proveedor'), status, false)
+      const status = chunk.error.code ?? chunk.error.status
+      throw streamError(new ProviderError(errorMessage(chunk, 'Error del proveedor'), status), `${chunk.error.type} ${status}`)
     }
     if (chunk.usage || chunk.cost != null) {
       reported ??= {}
