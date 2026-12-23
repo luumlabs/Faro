@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { searchPassage } from '../src/tools/search-passage.ts'
+import { searchPassage, searchPassages } from '../src/tools/search-passage.ts'
 
 test('deep evidence can come from a late passage in a long manual and retains the original wording', () => {
   const original = 'Un checkpoint copia las páginas del WAL al archivo de la base de datos.'
@@ -46,4 +46,15 @@ test('a Spanish query selects an English explanatory passage with its original w
   const excerpt = searchPassage(doc, 'Git bisect búsqueda binaria de un cambio', 300)
   assert.ok(excerpt.includes(detail))
   assert.ok(doc.includes(excerpt.replace(/^… /, '').replace(/ …$/, '')))
+})
+
+test('of a text where many people write, several places are given, apart from each other and in its own order', () => {
+  const said = ['La batería me dura nueve horas en la sierra.', 'A mí la batería se me agotó a las dos horas.', 'Con frío, la batería no pasa de cinco horas.']
+  const greeting = 'Saludos a todos desde el foro de siempre. '.repeat(16)
+  const text = said.map(one => greeting + one + ' ').join('') + greeting
+  const pieces = searchPassages(text, '¿Cuántas horas dura la batería?', 3, 200).split('\n\n')
+  assert.deepEqual(pieces.map(piece => said.findIndex(one => piece.includes(one))), [0, 1, 2])
+  assert.ok(pieces.every(piece => piece.length <= 200))
+  assert.equal(searchPassages(said[0]!, 'batería', 3, 200), said[0])
+  assert.ok(searchPassages(greeting, 'otro asunto', 3, 100).startsWith('Saludos a todos'))
 })

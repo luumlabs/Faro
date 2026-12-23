@@ -84,7 +84,7 @@ export function availableSearchTools(tools: ToolSpec[]): ToolSpec[] {
   })
 }
 
-/** Who stands in for the first index. A delayed or restored approval may only use what it described, kept as a digest and not as a private address. */
+/** Who is asked besides the first index. A delayed or restored approval may only use what it described, kept as a digest and not as a private address. */
 function backupPlan(ctx: ToolContext, { source, also, query, products }: ReturnType<typeof searchArgs>) {
   if (ctx.app.storeWeb || source === 'youtube' || scopeOf(ctx) !== 'agent-reach') return
   const channels = new Set(asksOf({ query, also, source }).map(ask => ask.channel))
@@ -147,17 +147,17 @@ async function searchWeb(args: ReturnType<typeof searchArgs>, ctx: ToolContext, 
   const { signal } = ctx
   const ask = (asks: Ask[]) => index === 'private' ? askInOrder(asks, { signal, check, ask: one => askDuck(one, check, signal) })
     : index === 'searxng' ? askInOrder(asks, { signal, check, ask: one => askSearxng(ctx.app, one, signal) })
-    : askOnline(asks, { signal, check, standIn: plan && (!ctx.action || ctx.action.searchBackup === plan.key) ? async one => {
+    : askOnline(asks, { signal, check, others: plan && (!ctx.action || ctx.action.searchBackup === plan.key) ? async (one, turn) => {
       if (backupPlan(ctx, args)?.key !== plan.key) throw new ToolError(say('web.scopeChanged'))
-      return backupSearch(one, { check, signal, instance: plan.instance, products })
+      return backupSearch(one, { check, signal: turn, instance: plan.instance, products })
     } : undefined })
   const found = await research({ query, also, source, limit }, {
     signal, check, ask, alone: !hosted, reads: ctx.researchReads ?? new ResearchReads(),
     allow: url => ctx.app.policy.evaluate(ctx.agent.id, { tool: 'web_fetch', category: 'web', tier: 0, title: say('web.leerUrl', { url }), details: {}, domain: new URL(url).hostname }, true, [], ctx.task?.chain ?? []).effect === 'allow',
   })
-  const sources = [...found.pages, ...found.threads]
+  const sources = [...found.pages, ...found.threads, ...found.forums]
   const comments = found.threads.flatMap(one => citedComments(one.page, one.comments))
-  keepForReader(ctx, found.pages.map(one => one.page))
+  keepForReader(ctx, sources.map(one => one.page))
   return {
     content: researchText(found), tainted: true, redditNote: found.redditNote, ...(comments.length ? { redditComments: comments } : {}),
     searchUrls: [...sources, ...comments].map(one => one.url), researchSources: sources.map(({ url, title, page }) => ({ url, title, ...(page ? {} : { listing: true as const }) })),
@@ -195,9 +195,9 @@ const webSearch = defineTool<SearchArgs>({
       return { tool: 'web_search', category: 'web', tier: 0, title,
         details: scope === 'private' ? {} : { Sitio: 'Mwmbl' }, searchScope: scope, searchBackup: 'mwmbl-links' }
     }
-    const general = source === 'web' && asksOf({ query, also: search.also, source }).some(ask => ask.channel === 'reddit')
+    const reddit = source !== 'youtube' && asksOf({ query, also: search.also, source }).some(ask => ask.channel === 'reddit')
     const primary = args.commandSource === 'searxng' ? searxngBaseUrl(ctx.app) : args.commandSource ? '' : scope === 'private' ? 'DuckDuckGo' :
-      source === 'youtube' ? 'YouTube' : (general ? 'Web + Reddit' : source === 'reddit' ? 'Reddit' : 'Web') + ' · Exa / Jina'
+      source === 'youtube' ? 'YouTube' : (source === 'reddit' ? 'Reddit' : reddit ? 'Web + Reddit' : 'Web') + ' · Exa / Jina' + (reddit ? ' / Arctic Shift' : '')
     const plan = args.commandSource ? undefined : backupPlan(ctx, search)
     const target = plan ? primary + ' · ' + plan.label : primary
     return { tool: 'web_search', category: 'web', tier: 0, title,

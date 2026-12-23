@@ -4,6 +4,7 @@ import https from 'node:https'
 import { syncBuiltinESMExports } from 'node:module'
 import { Readable } from 'node:stream'
 import type { TestContext } from 'node:test'
+import { exa } from '../../src/tools/search-index.ts'
 
 export interface Reply {
   status?: number
@@ -20,14 +21,24 @@ export interface Reply {
 export interface Asked { url: string; host: string; body: string; headers: Record<string, string> }
 
 /**
- * The public web of a test: every https request of the process is answered here and nothing leaves it. An address
- * nobody answers for is a 404. The search of the base is on while the test lasts.
+ * The public web of a test: every request of the process to another machine is answered here and nothing leaves it. An
+ * address nobody answers for is a 404. The search of the base is on while the test lasts, and in no hurry to rest.
  */
 export function publicWeb(t: TestContext, answer: (asked: Asked) => Reply | undefined) {
   const asked: Asked[] = []
   let active = 0, peak = 0
-  const env = process.env.FARO_DISABLE_CLI_SEARCH
+  const env = process.env.FARO_DISABLE_CLI_SEARCH, { gapMs } = exa
   process.env.FARO_DISABLE_CLI_SEARCH = '0'
+  Object.assign(exa, { gapMs: 0, turns: [] })
+  const local = globalThis.fetch
+  t.mock.method(globalThis, 'fetch', async (address: string | URL, init?: RequestInit) => {
+    const url = new URL(address)
+    if (/^(?:127\.0\.0\.1|localhost|\[::1\])$/.test(url.hostname)) return local(address, init)
+    const call: Asked = { url: url.href, host: url.hostname, body: String(init?.body ?? ''), headers: Object.fromEntries(new Headers(init?.headers)) }
+    asked.push(call)
+    const reply = answer(call) ?? { status: 404 }
+    return new Response(typeof reply.body === 'object' ? new Uint8Array(reply.body) : reply.body ?? '', { status: reply.status ?? 200, headers: { 'content-type': reply.type ?? 'text/html', ...reply.headers } })
+  })
   const lookup = t.mock.method(dns, 'lookup', async () => [{ address: '203.0.113.1', family: 4 }])
   const request = t.mock.method(https, 'request', (url: URL, options: { headers?: Record<string, string>; signal?: AbortSignal }, done: (response: Readable) => void) => {
     const req = new EventEmitter()
@@ -62,6 +73,7 @@ export function publicWeb(t: TestContext, answer: (asked: Asked) => Reply | unde
     request.mock.restore()
     lookup.mock.restore()
     syncBuiltinESMExports()
+    Object.assign(exa, { gapMs, turns: [] })
     if (env === undefined) delete process.env.FARO_DISABLE_CLI_SEARCH
     else process.env.FARO_DISABLE_CLI_SEARCH = env
   })
@@ -78,8 +90,8 @@ export const exaReply = (rows: { url: string; title?: string; text?: string; pub
 export function exaAsk(call: Asked) {
   if (call.host !== 'mcp.exa.ai') return
   const { query, numResults } = JSON.parse(call.body).params.arguments as { query: string; numResults: number }
-  const thread = /^\(([\s\S]*)\) \(site:reddit\.com\/r\/\)$/.exec(query)
-  return { channel: thread ? 'reddit' as const : 'web' as const, query: thread?.[1] ?? query, rows: numResults }
+  const people = /^(?:hilo de foro|forum thread) .*?: ([\s\S]*)$/.exec(query)?.[1]
+  return { channel: people ? 'people' as const : 'web' as const, query: people ?? query, rows: numResults }
 }
 
 /** An article of a page, long enough to be read as one. */

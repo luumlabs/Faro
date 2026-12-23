@@ -4,7 +4,7 @@ import { test, type TestContext } from 'node:test'
 import { duck } from '../src/tools/private-index.ts'
 import { publicRows } from '../src/tools/public-rows.ts'
 import { checkSearchPause } from '../src/tools/search-budget.ts'
-import { askDuck, askOnline, type Ask } from '../src/tools/search-index.ts'
+import { askDuck, askOnline, exa, type Ask } from '../src/tools/search-index.ts'
 import { exaAsk, exaReply, publicWeb, type Reply } from './support/public-web.ts'
 
 const exaRests = () => { try { checkSearchPause('https://mcp.exa.ai'); return false } catch { return true } }
@@ -15,6 +15,7 @@ const free = { check() {} }
 /** The timers of the process in the hands of the test. */
 function clock(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.UTC(2030, 0, 1) })
+  t.mock.method(performance, 'now', () => Date.now())
   t.mock.method(AbortSignal, 'timeout', (ms: number) => {
     const late = new AbortController()
     setTimeout(() => late.abort(new DOMException('late', 'TimeoutError')), ms)
@@ -51,7 +52,7 @@ test('the public index is read as it answers, and says apart that it found nothi
   assert.deepEqual(web.asked.map(exaAsk), [{ channel: 'web', query: 'Vega', rows: 25 }])
   const said = (text: string, isError = false): Reply => ({ type: 'application/json', body: JSON.stringify({ jsonrpc: '2.0', id: 1, result: { isError, content: [{ type: 'text', text }] } }) })
   for (const [answer, status, rests] of [
-    [exaReply([]), 'empty', false], [said('You have exceeded your free daily limit.', true), 'rate-limited', true], [{ status: 429, headers: { 'retry-after': '120' } }, 'rate-limited', true],
+    [exaReply([]), 'empty', false], [said('You have exceeded your free daily limit.', true), 'rate-limited', true], [{ status: 429, headers: { 'retry-after': '1' } }, 'rate-limited', true], [{ status: 429, headers: { 'retry-after': '120' } }, 'rate-limited', true],
     [{ body: JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'Rate limit reached' } }) }, 'rate-limited', true],
     [said('Something broke', true), 'unavailable', false], [{ status: 502 }, 'unavailable', false], [{ body: '<html>Maintenance</html>' }, 'unavailable', false],
   ] as const) {
@@ -62,21 +63,69 @@ test('the public index is read as it answers, and says apart that it found nothi
   rested()
 })
 
-test('an index that leaves everybody waiting is left alone for a minute, and others stand in for it', async t => {
+test('the first index is asked three times a second, and a refusal that lasts a second is waited for', async t => {
+  rested()
+  const pass = clock(t)
+  const at: number[] = []
+  let refused = 0
+  publicWeb(t, call => {
+    at.push(Date.now())
+    const ask = exaAsk(call)!
+    if (ask.query !== 'q1' || refused === 2) return exaReply([{ url: 'https://one.example/' + ask.query, text: 'A row' }])
+    // It says so in two ways.
+    return refused++ ? { status: 429, headers: { 'retry-after': '1' } } : { type: 'application/json', body: JSON.stringify({ result: { isError: true, content: [{ type: 'text', text: "You've hit the free rate limit." }] } }) }
+  })
+  exa.gapMs = 1100
+  const all = askOnline(Array.from({ length: 8 }, (_, i) => ask('q' + i)), free)
+  await pass(9000)
+  assert.deepEqual((await all).map(one => one.items[0]?.url), Array.from({ length: 8 }, (_, i) => 'https://one.example/q' + i))
+  assert.equal(at.length, 10)
+  for (const [i, when] of at.entries()) if (i > 2) assert.ok(when - at[i - 3]! >= 1100, at.join(' '))
+  assert.equal(exaRests(), false)
+})
+
+test('where people talk is asked in the language of the question', async t => {
+  const web = publicWeb(t, () => exaReply([]))
+  for (const query of ['mejor robot aspirador', '¿Vega o Altair?', 'is the Vega worth it']) await askOnline([{ channel: 'people', query }], free)
+  const sent = web.asked.map(call => JSON.parse(call.body).params.arguments.query as string)
+  assert.deepEqual(sent.map(query => /^hilo de foro/.test(query)), [true, true, false])
+  assert.ok(sent[2]!.endsWith(': is the Vega worth it'))
+})
+
+test('an index that leaves everybody waiting is left alone for a minute, and another one stands in for it', async t => {
   rested()
   const pass = clock(t)
   const web = publicWeb(t, () => ({ stalls: true }))
-  const standIn = async (one: Ask) => ({ ...one, status: 'ok' as const, items: [{ url: 'https://other.example/', title: one.query, text: 'A row' }], by: 'Other' })
-  const first = askOnline([ask('Vega'), ask('Vega', 'reddit')], { ...free, standIn })
+  const others = async (one: Ask) => ({ ...one, status: 'ok' as const, items: [{ url: 'https://other.example/', title: one.query, text: 'A row' }], by: 'Other' })
+  const first = askOnline([ask('Vega')], { ...free, others })
   await pass(9000)
-  assert.deepEqual((await first).map(one => [one.status, one.by]), [['ok', 'Other'], ['ok', 'Other']])
-  assert.equal(web.asked.length, 2)
-  const second = askOnline([ask('Altair')], { ...free, standIn })
+  assert.deepEqual((await first).map(one => [one.status, one.by]), [['ok', 'Other']])
+  assert.equal(web.asked.length, 1)
+  const second = askOnline([ask('Altair')], { ...free, others })
   await pass(100)
   assert.equal((await second)[0]!.by, 'Other')
-  assert.equal(web.asked.length, 2)
+  assert.equal(web.asked.length, 1)
   await pass(60_000, 5000)
   assert.equal(exaRests(), false)
+})
+
+test('threads are asked of whoever has them, at the same time as the web, and never hold the search', async t => {
+  rested()
+  const pass = clock(t)
+  const web = publicWeb(t, () => exaReply([{ url: 'https://one.example/', text: 'A row' }]))
+  const asked: string[] = []
+  const asks = [ask('Vega'), ask('Vega', 'reddit'), ask('Altair', 'reddit'), ask('Deneb', 'reddit')]
+  const found = await askOnline(asks, { ...free, others: async one => {
+    asked.push(one.query)
+    return { ...one, status: one.query === 'Altair' ? 'rate-limited' : 'ok', items: [] }
+  } })
+  // Whoever has had enough is not asked the rest.
+  assert.deepEqual(asked, ['Vega', 'Altair'])
+  assert.deepEqual(found.map(one => one.status), ['ok', 'ok', 'rate-limited', undefined])
+  assert.deepEqual(web.asked.map(call => exaAsk(call)!.channel), ['web'])
+  const slow = askOnline(asks, { ...free, others: (_, signal) => new Promise((_, stop) => signal!.addEventListener('abort', () => stop(signal!.reason))) })
+  await pass(5200)
+  assert.deepEqual((await slow).map(one => one.status), ['ok', 'timeout', undefined, undefined])
 })
 
 test('questions that wait in line for the slow index all get their answer', async t => {

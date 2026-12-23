@@ -6,6 +6,7 @@ import { FARO_AGENT } from './page-reader.ts'
 import { searxngBaseUrl } from './private-index.ts'
 import { checkSearchPause, rememberSearchPause } from './search-budget.ts'
 import { answerOf, askDuck, askSearxng, type Ask, type Found } from './search-index.ts'
+import { openWeb } from './netguard.ts'
 
 const origin = 'https://api.mwmbl.org'
 // Mwmbl's anonymous API admits one request per second, shared by every chat
@@ -52,7 +53,17 @@ export function redditBackup(app: App) {
   return process.env.FARO_REDDIT_BACKUP === 'searxng' ? { app, url: searxngBaseUrl(app) } : undefined
 }
 
-/** Answers in place of the first index: Mwmbl for pages and, for threads, DuckDuckGo or the chosen SearXNG. */
+/** Who knows of threads: DuckDuckGo, or the SearXNG that the base was told to use for them. */
+async function askThreads(ask: Ask, { check, signal, instance }: { check: () => void; signal?: AbortSignal; instance?: ReturnType<typeof redditBackup> }): Promise<Found> {
+  if (openWeb.off || instance && (!instance.url || instance.url !== searxngBaseUrl(instance.app))) return { ...ask, status: 'unavailable', items: [] }
+  // What it says of its limits is for a chat that has no other index.
+  return instance ? askSearxng(instance.app, ask, signal) : { ...await askDuck(ask, check, signal), detail: undefined }
+}
+
+/** Replaceable in tests. */
+export const threads = { ask: askThreads }
+
+/** Asks whoever else there is: for threads always, and for pages when the first index does not answer. */
 export async function backupSearch(ask: Ask, { check, signal, instance, products = false }: {
   check: () => void
   signal?: AbortSignal
@@ -67,9 +78,6 @@ export async function backupSearch(ask: Ask, { check, signal, instance, products
       if (!products || signal?.aborted) throw error
     }
     check()
-  } else if (instance) {
-    if (!instance.url || instance.url !== searxngBaseUrl(instance.app)) return { ...ask, status: 'unavailable', items: [] }
-    return askSearxng(instance.app, ask, signal, 'SearXNG')
-  }
+  } else return threads.ask(ask, { check, signal, instance })
   return askDuck(ask, check, signal, 'DuckDuckGo')
 }

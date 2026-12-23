@@ -8,6 +8,7 @@ import { publicMessage } from '../src/agents/conversations.ts'
 import { ResearchReads } from '../src/tools/research-reads.ts'
 import { reach, webTools } from '../src/tools/web.ts'
 import { publicIndex, silentIndex } from './support/public-index.ts'
+import { publicWeb, threadReply } from './support/public-web.ts'
 import { cleanupVisualApps, visualApp } from './support/visual-app.ts'
 
 afterEach(cleanupVisualApps)
@@ -245,7 +246,7 @@ test('the actual search and reading tools deliver evidence to the main chat thro
     items: [{ title: 'Viaje a Valencia', url, kind: 'subtitle', text: 'Estudio de movilidad' }],
   }))
   const result = await app.runtime.turn(main.id, { ...input, source: 'iphone' }, { depth: 0 })
-  assert.deepEqual(found.mock.calls.map(c => c.arguments[0].channel), ['web', 'reddit'])
+  assert.deepEqual(found.mock.calls.map(c => c.arguments[0].channel), ['web', 'people', 'reddit'])
   assert.deepEqual(run.mock.calls.map(c => c.arguments[0].channel + '/' + c.arguments[0].action), ['youtube/subtitle'])
   assert.equal(result, 'Revisado.')
   const receipt = app.conversations.messages(main.id).find(m => m.toolCallId === 'start')!
@@ -756,22 +757,26 @@ test('the same question reaches independent indexes and only exact listings go t
     else yield done('Resumen.')
   })
   publicIndex(t, async ({ channel }) => {
-    calls.push(channel + '/search')
+    if (channel !== 'reddit') return []
+    calls.push('reddit/search')
     await Promise.race([videoStarted.promise, delay(500)])
     return [{ url: forum, title: 'Valencia', text: 'Solo índice' }]
+  })
+  publicWeb(t, call => {
+    calls.push(call.host)
+    return threadReply('abc123', [{ id: 'def456', text: 'Horario confirmado' }], { title: 'Valencia' })
   })
   t.mock.method(reach, 'run', async (r: Parameters<typeof reach.run>[0]) => {
     calls.push(r.channel + '/' + r.action)
     if (r.action === 'search') videoStarted.resolve()
-    const url = r.channel === 'youtube' ? video : forum
     return { channel: r.channel, action: r.action, status: 'ok',
-      items: [{ url, title: 'Valencia', text: r.action === 'search' ? 'Solo índice' : 'Horario confirmado',
-        kind: r.action === 'search' ? 'listing' : r.channel === 'youtube' ? 'subtitle' : 'page' }] }
+      items: [{ url: video, title: 'Valencia', text: r.action === 'search' ? 'Solo índice' : 'Horario confirmado', kind: r.action === 'search' ? 'listing' : 'subtitle' }] }
   })
   const main = app.conversations.current(agent.id)
   await app.runtime.turn(main.id, input, { depth: 0 })
   assert.deepEqual(calls.slice(0, 2).sort(), ['reddit/search', 'youtube/search'])
-  assert.deepEqual(calls.slice(2).sort(), ['reddit/read', 'youtube/subtitle'])
+  // The search opened the thread already: its reader asks nobody again.
+  assert.deepEqual(calls.slice(2).sort(), ['www.reddit.com', 'youtube/subtitle'])
   assert.equal(passages.filter(text => text.includes('Horario confirmado')).length, 2)
   const receipt = publicMessage(app.conversations.messages(main.id).find(m => m.toolCallId === 'start')!)
   assert.deepEqual(receipt.helpers?.map(h => h.channel), ['reddit', 'youtube'])

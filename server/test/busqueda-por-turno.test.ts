@@ -61,7 +61,7 @@ for (const channel of ['web', 'youtube', 'reddit'] as const) {
     }))
     await w.turn('¿Qué dice el W3C sobre accesibilidad?')
     const tools = w.app.conversations.messages(w.chat.id).filter(m => m.role === 'tool')
-    assert.deepEqual(found.mock.calls.map(c => c.arguments[0].channel), { web: ['web', 'reddit'], reddit: ['reddit'], youtube: [] }[channel])
+    assert.deepEqual(found.mock.calls.map(c => c.arguments[0].channel), { web: ['web', 'people', 'reddit'], reddit: ['people', 'reddit'], youtube: [] }[channel])
     assert.deepEqual(run.mock.calls.map(c => [c.arguments[0]?.channel, c.arguments[0]?.action]),
       { web: [], reddit: [], youtube: [['youtube', 'search'], ['youtube', 'subtitle']] }[channel])
     // The search opened it. Asking for it whole costs nothing more.
@@ -217,7 +217,8 @@ test('approving an ordinary model search attaches the evidence to the original t
     return m && publicMessage(m).researchSources?.some(s => s.url === url) ? m : undefined
   }, {ms:6000})
   assert.match(stored.content, /three sampling sites/)
-  assert.equal(requests, 4)
+  // Each way of asking for the web and for Reddit, and once for where else people talk.
+  assert.equal(requests, 5)
 })
 
 const glacier = 'https://survey.example/alto-glacier'
@@ -225,7 +226,7 @@ const thread = 'https://www.reddit.com/r/glaciers/comments/abc123/field_notes/'
 const listing = (url: string, title = 'Alto Glacier', text = 'Field notes.') => ({ url, title, text })
 const query = (args: Record<string, unknown>): ToolCall => ({ id: 'find', name: 'web_search', arguments: JSON.stringify({query:'Alto Glacier', ...args}) })
 
-test('one ordinary search starts both channels before either resolves and stores only the distinct, budgeted listings from the requested channels', async t => {
+test('one ordinary search starts every channel before any resolves and stores only the distinct, budgeted listings from the requested channels', async t => {
   const w = chatWorld(t, (_, n) => n === 1 ? [query({limit:3})] : undefined)
   const started: Ask[] = []
   const allStarted = Promise.withResolvers<void>()
@@ -234,14 +235,14 @@ test('one ordinary search starts both channels before either resolves and stores
   const discarded = 'https://survey.example/discarded'
   publicIndex(t, async ask => {
     started.push(ask)
-    if (started.length === 2) allStarted.resolve()
+    if (started.length === 3) allStarted.resolve()
     await allStarted.promise
-    return ask.channel === 'web'
+    return ask.channel === 'people' ? [] : ask.channel === 'web'
       ? [listing(alias), { ...listing(glacier), published: '2026-03-10T08:00:00.000Z' }, listing('https://survey.example/second'), listing('https://survey.example/third'), listing(discarded)]
       : [listing(withheld, 'Baking brioche', 'How to weigh flour.'), listing(thread, 'Alto Glacier', 'An unverified pointer: https://unsafe.example/unconfirmed')]
   })
   await w.turn('¿Qué se sabe sobre Alto Glacier?')
-  assert.deepEqual(started, [{ channel: 'web', query: 'Alto Glacier' }, { channel: 'reddit', query: 'Alto Glacier' }])
+  assert.deepEqual(started, ['web', 'people', 'reddit'].map(channel => ({ channel, query: 'Alto Glacier' })))
   const [receipt] = w.replies()
   assert.equal(w.replies().length, 1)
   const urls = [glacier, 'https://survey.example/second', 'https://survey.example/third', thread]
@@ -284,9 +285,10 @@ test('every search asks Reddit or says why it did not, whoever is asking', async
   const human = w.app.conversations.lastDirectHumanId(w.chat.id)
   const asked: string[] = []
   let threads = [listing(thread)]
+  const talk = 'https://forum.example/alto-glacier'
   publicIndex(t, ({ channel }) => {
     asked.push(channel)
-    return channel === 'web' ? [listing(glacier)] : threads
+    return channel === 'web' ? [listing(glacier)] : channel === 'people' ? [listing(talk)] : threads
   })
   const previous = { restsUntil: duck.restsUntil, gapMs: duck.gapMs }
   t.after(() => { Object.assign(duck, previous) })
@@ -308,13 +310,16 @@ test('every search asks Reddit or says why it did not, whoever is asking', async
     'live chat': live, 'scheduled work': { depth: 0, background: true }, 'delegated work': { ...live, depth: 1 }, 'on its own': { depth: 0, alone: 'routine' },
   })) {
     const r = await run(agent, over, {})
-    assert.deepEqual(asked, ['web', 'reddit'], agent.provider + ', ' + name)
-    assert.deepEqual(r.searchUrls, [glacier, thread], agent.provider + ', ' + name)
+    // Of a search that stays with one index, nobody else learns.
+    const forum = r.reachResult ? ['people'] : []
+    assert.equal(!!r.reachResult, agent === cloud || name === 'live chat')
+    assert.deepEqual(asked, ['web', ...forum, 'reddit'], agent.provider + ', ' + name)
+    assert.deepEqual(r.searchUrls, [glacier, thread, ...forum.map(() => talk)], agent.provider + ', ' + name)
     assert.match(r.redditNote!, /^Reddit: hilos encontrados 1, ninguno leído\. \S/)
   }
   for (const args of [{ limit: 1 }, { limit: 10 }, { query: 'Alto Glacier -site:shop.example' }, { products: true }]) {
     const r = await run(w.agent, live, args)
-    assert.deepEqual(asked, ['web', 'reddit'], JSON.stringify(args))
+    assert.deepEqual(asked, ['web', 'people', 'reddit'], JSON.stringify(args))
     assert.ok(r.searchUrls!.includes(thread), JSON.stringify(args))
   }
   assert.deepEqual((await run(w.agent, live, { query: 'site:reddit.com Alto Glacier' })).searchUrls, [thread])
@@ -331,6 +336,7 @@ test('a failed channel contributes no links and leaves any evidence from the oth
   const w = chatWorld(t, (_, n) => n % 2 ? [query({limit:1})] : undefined)
   let mode: 'blocked' | 'throw' | 'offsite' | 'both' = 'blocked'
   publicIndex(t, ({ channel }) => {
+    if (channel === 'people') return 'unavailable'
     if (channel === 'web' && mode === 'throw') throw Error('transport failed')
     if (channel === 'web' && mode === 'both') return 'timeout'
     if (channel === 'reddit' && (mode === 'blocked' || mode === 'both')) return 'blocked'
@@ -342,7 +348,7 @@ test('a failed channel contributes no links and leaves any evidence from the oth
     const r = w.replies().at(-1)!
     assert.deepEqual(publicMessage(r).researchSources?.map(s => s.url), mode === 'both' ? [] : [mode === 'throw' ? thread : glacier])
     assert.equal(r.meta?.outcome === 'unverified', mode === 'both')
-    if (mode === 'blocked' || mode === 'both') assert.match(r.content, /Reddit no respondió\. .*restringi/)
+    if (mode === 'blocked' || mode === 'both') assert.match(r.content, /Reddit: ahora no se pudieron buscar sus hilos\. .*restringi/)
     if (mode === 'offsite') assert.match(r.content, /Reddit: ningún hilo/)
   }
 })
@@ -351,7 +357,10 @@ test('a scoped site operator or single-source request issues only one query', as
   let args: Record<string, unknown> = {}
   const w = chatWorld(t, (_, n) => n % 2 ? [query(args)] : undefined)
   const asked: string[] = []
-  publicIndex(t, ({ query }) => { asked.push(query); return [listing(thread), listing(glacier)] })
+  publicIndex(t, ({ channel, query }) => {
+    if (channel !== 'people') asked.push(query)
+    return [listing(thread), listing(glacier)]
+  })
   t.mock.method(reach, 'run', async ({ channel, action, query }: Parameters<typeof reach.run>[0]) => { asked.push(query!); return { channel, action, status: 'empty' as const, items: [] } })
   for (args of [{source:'web_only'}, {query:'site:survey.example glacier'}, {query:'Glacier -site:reddit.com'}, {source:'reddit'}, {source:'youtube'}]) {
     asked.length = 0
@@ -426,7 +435,7 @@ test('a discussion found in another language stays a listing the model can decid
   assert.equal(publicMessage(r).sourceComments, undefined)
 })
 
-test('Exa quota keeps web and Reddit available in a live chat, with separate public indexes and no invented sources', async t => {
+test('Exa quota keeps web and Reddit available in a live chat, with a public index for each and no invented sources', async t => {
   const w = chatWorld(t, (_, n) => n === 1 ? [query({})] : undefined)
   silentIndex(t)
   const sent: string[] = []
@@ -445,8 +454,7 @@ test('Exa quota keeps web and Reddit available in a live chat, with separate pub
   assert.deepEqual(sent.sort(), ['api.mwmbl.org Alto Glacier','html.duckduckgo.com site:reddit.com Alto Glacier'])
   const receipt = w.replies()[0]!
   assert.deepEqual(receipt.meta?.searchUrls,[glacier,thread])
-  assert.match(receipt.content,/Mwmbl/)
-  assert.match(receipt.content,/DuckDuckGo/)
+  assert.match(receipt.content,/^Exa no contestó\. Resultados de Mwmbl\.\n/)
   assert.doesNotMatch(receipt.content,/localhost|token=|duplicate/)
 })
 
@@ -479,7 +487,7 @@ test('another index stands in whenever the first one does not answer, for schedu
   assert.equal(sent.length, 2)
 })
 
-test('when Exa and the Reddit backup are limited together, keep web results and let the same turn search YouTube', async t => {
+test('when Exa and the index of Reddit are limited together, keep web results and let the same turn search YouTube', async t => {
   const video = 'https://www.youtube.com/watch?v=20SHvU2PKsM'
   const previous = { restsUntil: duck.restsUntil, gapMs: duck.gapMs }
   t.after(() => { Object.assign(duck, previous) })
@@ -503,7 +511,7 @@ test('when Exa and the Reddit backup are limited together, keep web results and 
   assert.equal(replies.length, 3)
   assert.deepEqual(sent.sort(), ['api.mwmbl.org', 'html.duckduckgo.com'])
   assert.match(replies[0]!.content, /Mwmbl/)
-  assert.match(replies[0]!.content, /Reddit no respondió\. .*limit/i)
+  assert.match(replies[0]!.content, /Reddit: ahora no se pudieron buscar sus hilos\. .*limit/i)
   assert.deepEqual(replies[0]!.meta?.searchUrls, [glacier])
   assert.deepEqual(publicMessage(replies[0]!).researchSources, [{ url: glacier, title: 'Alto', listing: true }])
   assert.equal(replies[1]!.meta?.outcome, 'unverified')
@@ -535,7 +543,7 @@ test('concurrent helpers respect the same backup Retry-After, without hiding a w
   assert.equal(calls,1)
 })
 
-test('a base can choose its own Reddit backup. Only discussion URLs from that instance survive, and a changed destination receives nothing', async t => {
+test('a base can choose its own index of Reddit. Only discussion URLs from that instance survive, and a changed destination receives nothing', async t => {
   const before = process.env.FARO_REDDIT_BACKUP
   process.env.FARO_REDDIT_BACKUP = 'searxng'
   t.after(() => { if (before === undefined) delete process.env.FARO_REDDIT_BACKUP; else process.env.FARO_REDDIT_BACKUP = before })
@@ -558,7 +566,6 @@ test('a base can choose its own Reddit backup. Only discussion URLs from that in
   })
   await w.turn('Busca Alto Glacier en Reddit.')
   assert.deepEqual(w.replies()[0]!.meta?.searchUrls,[thread])
-  assert.match(w.replies()[0]!.content,/SearXNG/)
   changed=true
   await w.turn('Repite la búsqueda en Reddit.')
   assert.equal(w.replies()[1]!.meta?.outcome,'unverified')
