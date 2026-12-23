@@ -709,6 +709,26 @@ test('a change that fails after its sheet was closed is said over the field, not
   assert.ok(checked(page.model('DeepSeek Reasoner')))
 })
 
+test('so does the list in Settings: why a model could not be chosen is said until the one in use is another', async (t) => {
+  await fresh({ provider: 'local', model: 'acme/Ejemplo-7B-GGUF:Q4_K_M' })
+  mac.catalog.configuredServer = 'splash'
+  const c = await mount(t, 'live', createElement(view.Modelo))
+  await settle(1700)
+  const row = (name: RegExp) => c.host.querySelectorAll('.aj-model').find((m) => name.test(words(m)))
+  const failed = () => c.host.querySelectorAll('.aj-fail').map(words)
+  mac.holds = (method) => method === 'POST'
+  await click(row(/Nube Pequena/))
+  mac.held.shift()!.fail('Ese modelo ya no está en tu Mac.')
+  await settle(60)
+  assert.deepEqual(failed(), ['Ese modelo ya no está en tu Mac.'])
+  assert.ok(checked(row(/Ejemplo 7B/)), 'it goes back to the one in use')
+  // Chosen elsewhere meanwhile: what was said was about the change that did not go.
+  view.setState({ agents: [{ ...mac.agent, model: 'acme/Nube-Pequena-3B-GGUF:Q8_0' }] })
+  await settle(60)
+  assert.ok(checked(row(/Nube Pequena/)))
+  assert.deepEqual(failed(), [])
+})
+
 test('the focus goes back to the button in its place when the one that opened the sheet has left the page', async (t) => {
   await fresh()
   const c = await mount(t)

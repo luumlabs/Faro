@@ -40,11 +40,12 @@ export function useAct(say?: (why: string) => void) {
 /**
  * What is chosen shows at once and is saved behind it. Of several in a row the last one stays (those in between are not
  * sent), and one that cannot be saved goes back to `value`, what the base has. `choose` ends when the last one did, and
- * says whether it was saved.
+ * says whether it was saved. Why it was not is said while the base still has what it had then.
  */
 export function useChoice<T>(value: T, save: (value: T) => unknown, say?: (why: string) => void) {
   const { failed, run, clear } = useAct(say)
   const [chosen, setChosen] = useState<{ value: T }>()
+  const [had, setHad] = useState(value)
   const last = useRef<{ value: T; save: (value: T) => unknown }>(undefined)
   const saving = useRef<Promise<boolean>>(undefined)
   const saveLast = async (): Promise<void> => {
@@ -58,11 +59,12 @@ export function useChoice<T>(value: T, save: (value: T) => unknown, say?: (why: 
   }
   const choose = (next: T): Promise<boolean> => {
     last.current = { value: next, save }
+    setHad(value)
     setChosen({ value: next })
     return (saving.current ??= run(saveLast).finally(() => {
       saving.current = undefined
       setChosen(undefined)
     }))
   }
-  return { value: chosen ? chosen.value : value, failed, choose, clear }
+  return { value: chosen ? chosen.value : value, failed: Object.is(had, value) ? failed : '', choose, clear }
 }
