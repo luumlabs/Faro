@@ -100,7 +100,6 @@ test('classification: sensitive topics by words, identity is shared, a specialis
   assert.equal(decideScope({ content: 'Se llama Lupe', kind: 'fact', agent: shop, hint: 'agente' }).agentId, shop.id)
   assert.equal(decideScope({ content: 'Se llama Lupe', kind: 'fact', agent: shop, onlyMe: true }).agentId, shop.id)
   assert.equal(decideScope({ content: 'Le gusta el jazz', kind: 'preference', agent: shop, shareAsked: true }).agentId, null)
-  assert.equal(decideScope({ content: 'Vive en Valencia', kind: 'place', agent: shop, inTask: true }).agentId, shop.id, 'tasks never write about her')
   assert.equal(decideScope({ content: 'Le gusta el jazz', kind: 'preference', agent: main }).agentId, null)
   assert.equal(decideScope({ content: 'Quiere los resúmenes de Faro en viñetas', kind: 'instruction', agent: main, hint: 'agente' }).agentId, main.id)
   const debt = decideScope({ content: 'Tiene deudas con el banco', kind: 'fact', agent: shop })

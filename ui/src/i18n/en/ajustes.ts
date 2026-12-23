@@ -103,7 +103,6 @@ export default {
   queMemory: 'saving memories',
   queTasks: 'scheduling tasks',
   queNotify: 'notifying you',
-  queAgents: 'handing work to other agents',
   queWeb: 'searching the web',
   queBrowser: 'using the browser',
   queBrowserSubmit: 'submitting forms',

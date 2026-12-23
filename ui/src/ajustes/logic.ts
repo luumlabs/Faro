@@ -51,7 +51,6 @@ const WHAT: Record<string, Key> = {
   memory: 'ajustes.queMemory',
   tasks: 'ajustes.queTasks',
   notify: 'ajustes.queNotify',
-  agents: 'ajustes.queAgents',
   web: 'ajustes.queWeb',
   browser: 'ajustes.queBrowser',
   browser_submit: 'ajustes.queBrowserSubmit',

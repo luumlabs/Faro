@@ -29,7 +29,6 @@ export const CATEGORIES = [
   'memory',
   'tasks',
   'notify',
-  'agents',
   'web',
   'browser',
   'browser_submit',
@@ -291,7 +290,7 @@ function periodStart(period: 'day' | 'week' | 'month'): string {
 
 /** Category names as the person reads them (rules in the agent's prompt, cards). */
 const CATEGORY_WORDS: Record<string, string> = {
-  memory: 'tu memoria', tasks: 'tareas programadas', notify: 'avisos', agents: 'otros agentes', web: 'buscar y leer en la web',
+  memory: 'tu memoria', tasks: 'tareas programadas', notify: 'avisos', web: 'buscar y leer en la web',
   browser: 'navegar y rellenar en el navegador', browser_submit: 'enviar, confirmar o borrar en páginas web', credentials: 'iniciar sesión con contraseñas guardadas',
   payments: 'pagos y compras', mac: 'usar apps de la Mac', mac_sensitive: 'apps sensibles (Mail, Terminal, navegadores…)', apps: 'Calendario, Recordatorios, Notas y Contactos',
   messages: 'enviar mensajes y correos', images: 'crear imágenes', visuals: 'gráficas y tablas', plugins: 'plugins', shell: 'la terminal', mcp: 'conectores MCP',

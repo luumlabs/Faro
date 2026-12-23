@@ -9,7 +9,6 @@ export default {
   cat_memory: 'your memory',
   cat_tasks: 'scheduled tasks',
   cat_notify: 'notifications',
-  cat_agents: 'other agents',
   cat_web: 'searching and reading the web',
   cat_browser: 'browsing and filling in pages in the browser',
   cat_browser_submit: 'submitting, confirming or deleting on websites',

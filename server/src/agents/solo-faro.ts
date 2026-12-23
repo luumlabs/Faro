@@ -9,8 +9,10 @@ export function migrateSoloFaro(app: App) {
     const result = { archivedAgents: 0, movedConversations: 0, movedTasks: 0, withdrawnSuggestions: 0 }
     if (!main) return result
 
-    if (main.tools.includes('agents')) app.agents.update(main.id, { tools: main.tools.filter(g => g !== 'agents') })
     const ts = now()
+    // Nothing can be asked of another agent any more: update() drops that permission, and a rule about it has no use.
+    if ((main.tools as string[]).includes('agents')) app.agents.update(main.id, { tools: main.tools })
+    db.run("UPDATE rules SET expires_at = ? WHERE category = 'agents' AND (expires_at IS NULL OR expires_at > ?)", ts, ts)
     const specialists = app.agents.list().filter(a => a.id !== main.id)
 
     for (const spec of specialists) {

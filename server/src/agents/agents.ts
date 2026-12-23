@@ -13,7 +13,6 @@ export const TOOL_GROUPS = [
   'memory',
   'tasks',
   'notify',
-  'agents',
   'web',
   'browser',
   'credentials',

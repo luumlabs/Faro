@@ -53,7 +53,7 @@ import { questionOrder } from '../tools/request-scope.ts'
 
 export type Nivel = 'silencio' | 'resumen' | 'ahora' | 'preguntar'
 export const NIVELES: readonly Nivel[] = ['silencio', 'resumen', 'ahora', 'preguntar']
-/** Where a notice comes from: her chat, a scheduled task, or Faro's own background work (vigía, checks, delegations). */
+/** Where a notice comes from: her chat, a scheduled task, or Faro's own background work (vigía, checks). */
 export type Origin = 'chat' | 'task' | 'background'
 
 /** What may wake her at night, as a question (ask_person urgente_de_noche): an account or money under way, not a blocked attempt. */

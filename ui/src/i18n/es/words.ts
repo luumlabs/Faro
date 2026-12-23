@@ -15,7 +15,6 @@ export default {
   recordarCosasDeTi: 'Recordar cosas de ti',
   recordatoriosYTareas: 'Recordatorios y tareas',
   avisarte: 'Avisarte',
-  pedirAyudaAOtrosAgentes: 'Pedir ayuda a otros agentes',
   buscarEnInternet: 'Buscar en internet',
   usarUnNavegador: 'Usar un navegador',
   usarTuMac: 'Usar tu Mac',

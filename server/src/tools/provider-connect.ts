@@ -27,7 +27,7 @@ import { defineTool, obj, type Tool, type ToolContext, type ToolResult } from '.
  */
 
 const NOT_MAIN = 'Conectar un proveedor es cosa del agente principal de tu persona. Dile que se lo pida a él en su chat.'
-const NOT_LIVE = 'Un proveedor solo se conecta cuando tu persona te lo pide en un chat contigo: no en tareas programadas, pasadas de fondo, encargos de otros agentes ni continuaciones sin un mensaje suyo detrás.'
+const NOT_LIVE = 'Un proveedor solo se conecta cuando tu persona te lo pide en un chat contigo: no en tareas programadas, pasadas de fondo ni continuaciones sin un mensaje suyo detrás.'
 
 const blocked = (content: string, next: ToolResult['next'] = 'report'): ToolResult => ({ content, outcome: 'blocked', effect: 'none', next })
 

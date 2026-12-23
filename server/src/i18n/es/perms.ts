@@ -9,7 +9,6 @@ export default {
   cat_memory: 'tu memoria',
   cat_tasks: 'tareas programadas',
   cat_notify: 'avisos',
-  cat_agents: 'otros agentes',
   cat_web: 'buscar y leer en la web',
   cat_browser: 'navegar y rellenar en el navegador',
   cat_browser_submit: 'enviar, confirmar o borrar en páginas web',

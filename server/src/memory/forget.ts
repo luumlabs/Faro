@@ -760,14 +760,14 @@ export function topicSayer(topic: Topic, about: (line: string) => boolean = (lin
 
 /**
  * What the agent reads at the start of the turn where she asked to forget a delicate topic: Faro already did it, in
- * code, everywhere; what to tell her (the summary, never the datum); what not to do (search it, ask other agents to
- * delete it, plan a follow-up about it); and that she can delete the chat itself.
+ * code, everywhere; what to tell her (the summary, never the datum); what not to do (search it, plan a
+ * follow-up about it); and that she can delete the chat itself.
  */
 export function forgotNote(summary: string, before = 0): string[] {
   return [
-    'Tu persona acaba de pedir que olvides algo delicado que contó. Faro ya lo hizo en código, en todas partes (también en lo de tus otros agentes):',
+    'Tu persona acaba de pedir que olvides algo delicado que contó. Faro ya lo hizo en código, en todas partes:',
     `- ${summary}`,
     ...(before ? [`- De antes de hoy ya tenías ${before === 1 ? 'un recuerdo' : `${before} recuerdos`} sobre ese tema, y ${before === 1 ? 'sigue' : 'siguen'} ahí: solo se quitó lo que acaba de contar. Dilo, y si quiere que se ${before === 1 ? 'vaya también, bórralo' : 'vayan también, bórralos'} con memory_update.`] : []),
-    'Díselo así, en una o dos frases, sin repetir el dato y sin decir más de lo que pasó. No lo busques en la memoria, no se lo pidas a otros agentes y no te apuntes revisiones ni tareas sobre esto. Si quiere que tampoco quede en sus mensajes, dile que puede borrar esa conversación entera desde la lista de conversaciones.',
+    'Díselo así, en una o dos frases, sin repetir el dato y sin decir más de lo que pasó. No lo busques en la memoria ni te apuntes revisiones ni tareas sobre esto. Si quiere que tampoco quede en sus mensajes, dile que puede borrar esa conversación entera desde la lista de conversaciones.',
   ]
 }

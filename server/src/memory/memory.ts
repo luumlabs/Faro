@@ -1708,8 +1708,7 @@ export class MemoryService {
 
   /**
    * In the turn where she asked to forget a delicate topic, nothing of it is written down or passed on again: no check,
-   * task, reminder, memory or notice about it, no message or job for another agent (Faro already cleaned theirs), no
-   * search for it (it is gone). Returns why, for the agent, or undefined.
+   * task, reminder, memory or notice about it, no search for it (it is gone). Returns why, for the agent, or undefined.
    */
   forgottenClash(conversationId: string, toolName: string, args: unknown): string | undefined {
     const owed = this.owed.get(conversationId)
@@ -1718,8 +1717,7 @@ export class MemoryService {
     const about = sensitiveCues(text).some((c) => owed.cues.includes(c))
     const deleting = /\b(borr|olvid|elimin|suprim|delet|forget)\w*/i.test(text)
     if (/^memory_(search|open)$/.test(toolName) && about) return 'Ya está olvidado: Faro lo quitó en código de la memoria y de todas partes. No lo busques; díselo con lo que te dijo Faro.'
-    if (/^(plan_check|task_schedule|reminder_create|calendar_create_event|memory_remember|notify_user|ask_person)$/.test(toolName) && (about || deleting)) return 'No: tu persona acaba de pedir que esto se olvide. No te apuntes revisiones, tareas ni avisos sobre ello; Faro ya lo quitó de todas partes, también de tus otros agentes.'
-    if (/^(agent_|board_post)/.test(toolName) && (about || deleting)) return 'No hace falta: Faro ya lo quitó en código de la memoria de todos tus agentes, sin que nadie tenga que repetirlo. No se lo cuentes ni se lo pidas a otro agente.'
+    if (/^(plan_check|task_schedule|reminder_create|calendar_create_event|memory_remember|notify_user|ask_person)$/.test(toolName) && (about || deleting)) return 'No: tu persona acaba de pedir que esto se olvide. No te apuntes revisiones, tareas ni avisos sobre ello; Faro ya lo quitó de todas partes.'
     return undefined
   }
 

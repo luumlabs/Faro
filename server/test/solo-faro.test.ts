@@ -30,7 +30,6 @@ test('Solo Faro: main agent has no multi-agent or agent-creation tools and no te
     const agents = app.agents.list()
     assert.equal(agents.length, 1)
     const main = app.agents.main()!
-    assert.ok(!main.tools.includes('agents'))
 
     const tools = toolsFor(app, main).map((t) => t.name)
     assert.ok(!tools.includes('agent_create'))
@@ -79,6 +78,22 @@ test('Solo Faro: migration preserves memories, conversations and tasks while arc
     // Memory handed over and preserved
     const mems = app.memory.list({ limit: 50, forModel: true })
     assert.ok(mems.some((m) => m.content.includes('totales en euros')))
+  } finally {
+    cleanup()
+  }
+})
+
+test('Solo Faro: what she had decided about other agents decides nothing any more, and her other rules stay', () => {
+  const { app, cleanup } = makeApp()
+  try {
+    const main = app.agents.main()!
+    // As the time of the team left them.
+    app.db.update('agents', main.id, { tools: JSON.stringify([...main.tools, 'agents']) })
+    for (const category of ['agents', 'messages']) app.db.insert('rules', { id: `rul_${category}`, category, effect: 'ask', created_at: new Date().toISOString() })
+
+    migrateSoloFaro(app)
+    assert.deepEqual(app.agents.main()!.tools, main.tools)
+    assert.deepEqual(app.policy.rules().filter((r) => !r.expiresAt).map((r) => r.category), ['messages'])
   } finally {
     cleanup()
   }

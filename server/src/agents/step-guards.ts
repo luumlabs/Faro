@@ -54,7 +54,7 @@ export function declaredEffect(args: any): Effect | undefined {
  * may have happened). A step declared as only looking does not, whatever its tier.
  */
 export function changesOutside(action: Pick<Action, 'tier' | 'category' | 'effect'> & { tool?: string }): boolean {
-  if (action.tier < 1 || action.category === 'agents' || action.category === 'visuals') return false
+  if (action.tier < 1 || action.category === 'visuals') return false
   // Faro's own bookkeeping (a memory saved, a preference, a note, a picture made): redoing it harms nothing, and it is
   // not something that reached anyone. Tier 1-2 only because the run read content from outside (tainted).
   if (action.category === 'images' || (action.tool && OWN_STATE.has(action.tool))) return false

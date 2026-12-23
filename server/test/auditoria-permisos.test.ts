@@ -130,7 +130,6 @@ test('exfiltration: outside content cannot turn a broad allow rule into authorit
     { tool: 'browser_open', category: 'browser', tier: 0 },
     { tool: 'browser_actions', category: 'browser_submit', tier: 2 },
     { tool: 'mac_click', category: 'mac', tier: 1 },
-    { tool: 'agent_create', category: 'agents', tier: 2 },
   ] as Action[]) {
     for (const tainted of [false, true]) assert.equal(p.evaluate('agt_1', { ...a, title: '', details: {} }, tainted).effect, tainted && a.tier >= 2 ? 'ask' : 'allow', `${a.tool} tainted=${tainted}`)
   }

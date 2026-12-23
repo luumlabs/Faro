@@ -103,7 +103,6 @@ export default {
   queMemory: 'guardar recuerdos',
   queTasks: 'programar tareas',
   queNotify: 'avisarte',
-  queAgents: 'encargar cosas a otros agentes',
   queWeb: 'buscar en internet',
   queBrowser: 'usar el navegador',
   queBrowserSubmit: 'enviar formularios',

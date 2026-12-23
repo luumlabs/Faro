@@ -40,7 +40,6 @@ export const TOOL_NAME: Record<string, string> = {
   memory: t('words.recordarCosasDeTi'),
   tasks: t('words.recordatoriosYTareas'),
   notify: t('words.avisarte'),
-  agents: t('words.pedirAyudaAOtrosAgentes'),
   web: t('words.buscarEnInternet'),
   browser: t('words.usarUnNavegador'),
   mac: t('words.usarTuMac'),
