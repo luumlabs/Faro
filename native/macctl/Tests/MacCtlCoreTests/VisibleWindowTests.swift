@@ -29,6 +29,16 @@ final class VisibleWindowTests: XCTestCase {
         XCTAssertNil(VisibleWindow.own([frame.insetBy(dx: 30, dy: 30)], frame: frame, title: nil, bounds: { $0 }, name: { _ in nil }), "never another for want of it")
     }
 
+    func testWhatAStepOpenedIsWhatWasNotThere() {
+        XCTAssertEqual(VisibleWindow.opened(before: [1: true, 2: false], now: [1: true, 2: false]), [])
+        XCTAssertEqual(VisibleWindow.opened(before: [1: true], now: [1: true, 5: true]), [5])
+        // A menu or a popover the app made before and shows again; a window it keeps out of sight says nothing.
+        XCTAssertEqual(VisibleWindow.opened(before: [1: true, 2: false], now: [1: true, 2: true, 9: false]), [2])
+        XCTAssertEqual(VisibleWindow.opened(before: [1: true, 5: true], now: [1: true]), [])
+        // The app is on another Space.
+        XCTAssertEqual(VisibleWindow.opened(before: [1: false], now: [1: false, 5: false]), [5])
+    }
+
     func testPointAndBothDragEndpointsStayOnTheVerifiedWindow() {
         let bounds = CGRect(x: -1500, y: -40, width: 480, height: 310)
         let origin = bounds.origin

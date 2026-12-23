@@ -18,7 +18,6 @@ import MacCtlCore
 enum Cua {
     struct Delivery {
         let effect: CuaEffect
-        let milliseconds: Int
         var observationError: String? = nil
         /// How the driver says it reached the app: an accessibility action, or events posted to its process.
         var route: InputRoute = .ax
@@ -155,12 +154,11 @@ enum Cua {
     static func pixelClick(at point: CGPoint, button: String, count: Int, modifiers: KeyModifiers, window: CGWindowInfo) async throws -> Delivery? {
         try checkCancellation()
         guard modifiers.isEmpty else { return nil }
-        let start = Date()
         guard let capture = try await capture(window), let pixel = capture.pixel(for: point) else { return nil }
         return try await deliver("click", [
             "x": Double(pixel.x), "y": Double(pixel.y), "capture_id": capture.id, "pid": Int(window.pid), "window_id": Int(window.id),
             "button": button, "count": count, "delivery_mode": "background", "post_action_wait": "none",
-        ], start: start, point: point)
+        ], point: point)
     }
 
     /// A scroll at a point of a window that is not in front (12 Nov 2026: Safari ignores the wheel macctl posts to its
@@ -169,13 +167,12 @@ enum Cua {
     /// through accessibility. `notches`: wheel notches.
     static func scroll(at point: CGPoint, direction: String, notches: Int, window: CGWindowInfo) async throws -> Delivery? {
         try checkCancellation()
-        let start = Date()
         guard ["up", "down", "left", "right"].contains(direction),
               let capture = try await capture(window), let pixel = capture.pixel(for: point) else { return nil }
         return try await deliver("scroll", [
             "x": Double(pixel.x), "y": Double(pixel.y), "pid": Int(window.pid), "window_id": Int(window.id),
             "direction": direction, "amount": max(1, min(30, notches)), "delivery_mode": "background", "post_action_wait": "none",
-        ], start: start, point: point)
+        ], point: point)
     }
 
     /// The driver's own capture of the window, which a click by point is bound to (CuaCapture). The image comes back
@@ -198,9 +195,8 @@ enum Cua {
         }
     }
 
-    private static func deliver(_ tool: String, _ args: [String: Any], start: Date, point: CGPoint? = nil) async throws -> Delivery? {
+    private static func deliver(_ tool: String, _ args: [String: Any], point: CGPoint? = nil) async throws -> Delivery? {
         // Direct token delivery fails stale handles instead of run_steps re-finding a different control by name.
-        // Act.run supplies the bounded post-action observation before any uncertain input can continue.
         guard let reply = try await call(tool, args, input: true, point: point) else { return nil }
         let effect = CuaEffect.classify(reply)
         if effect == .refused {
@@ -209,8 +205,7 @@ enum Cua {
         }
         let structured = reply["structuredContent"] as? [String: Any]
         let observation = structured?["observationError"] as? [String: Any]
-        return Delivery(effect: effect, milliseconds: Int(Date().timeIntervalSince(start) * 1000),
-                        observationError: observation?["code"] as? String == ErrorCode.screenLocked ? ErrorCode.screenLocked : nil,
+        return Delivery(effect: effect, observationError: observation?["code"] as? String == ErrorCode.screenLocked ? ErrorCode.screenLocked : nil,
                         route: structured?["route"] as? String == "synthetic_events" ? .pid : .ax)
     }
 
@@ -230,7 +225,6 @@ enum Cua {
     static func text(_ text: String, at point: CGPoint, replace: Bool, window: CGWindowInfo, element: AXUIElement, pace: Int = 0, foreground: Bool = false) async throws -> Delivery? {
         if replace, NSRunningApplication(processIdentifier: window.pid)?.bundleIdentifier == "com.apple.finder" { return nil }
         guard let bounds = AXH.frame(element), let role = AXH.string(AXH.get(element, kAXRoleAttribute)) else { return nil }
-        let start = Date()
         let elements = try await read(window)
         let fields = elements.filter { element in
             let role = (element["role"] as? String ?? "").lowercased()
@@ -240,7 +234,7 @@ enum Cua {
         var args: [String: Any] = ["element_token": token, "pid": Int(window.pid), "window_id": Int(window.id), "post_action_wait": "none"]
         args[replace ? "value" : "text"] = text
         if !replace { args["delivery_mode"] = foreground ? "foreground" : "background"; args["delay_ms"] = max(0, min(200, pace)) }
-        return try await deliver(replace ? "set_value" : "type_text", args, start: start, point: point)
+        return try await deliver(replace ? "set_value" : "type_text", args, point: point)
     }
 
     static func key(_ combo: KeyCombo, window: CGWindowInfo) async throws -> Delivery? {
@@ -250,6 +244,6 @@ enum Cua {
         let key: String
         switch combo.key { case .character(let c): key = String(c); case .keyCode(let code): guard let name = names[code] else { return nil }; key = name }
         let modifiers = [(KeyModifiers.command,"cmd"),(.shift,"shift"),(.option,"option"),(.control,"ctrl"),(.function,"fn")].filter { combo.modifiers.contains($0.0) }.map { $0.1 }
-        return try await deliver("press_key", ["key": key, "modifiers": modifiers, "pid": Int(window.pid), "window_id": Int(window.id), "delivery_mode": "background", "post_action_wait": "none"], start: Date())
+        return try await deliver("press_key", ["key": key, "modifiers": modifiers, "pid": Int(window.pid), "window_id": Int(window.id), "delivery_mode": "background", "post_action_wait": "none"])
     }
 }

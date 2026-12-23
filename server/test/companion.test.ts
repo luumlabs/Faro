@@ -56,7 +56,7 @@ async function fixture(t: TestContext, vision = true) {
         } : {}) } as T
       }
       if (cmd === 'describe') return { ...window, windowId: screen.describedId, id: args.app === String(window.app.pid) ? screen.liveId : '12', role: 'AXButton', window: screen.currentTitle, title: screen.title, label: 'Documento [35]', elementFrame: { x: -600, y: 200, w: 52, h: 24 } } as T
-      if (cmd === 'act') return { ok: true, observationRequired: screen.uncertain, steps: [{ action: 'click', route: 'ax', element: '[12] Button "Crear"' }], state: { ...window, text: '[12] Button "Crear"', ...screen.after } } as T
+      if (cmd === 'act') return { ok: true, ...(screen.uncertain ? { stopped: 'missed' } : {}), steps: [{ action: 'click', route: 'ax', element: '[12] Button "Crear"' }], state: { ...window, text: '[12] Button "Crear"', ...screen.after } } as T
       if (cmd === 'open') return { ...window.app, active: true } as T
       if (cmd === 'config') return {} as T
       throw new Error('Unexpected request to helper ' + cmd)

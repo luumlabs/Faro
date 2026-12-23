@@ -2379,13 +2379,15 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
       throw new ToolError('El control cambió antes de pulsarlo y ahora parece un pago: vuelve a mirar la app para pedir permiso.')
     }
   }
-  const runBatch = async (batch: Step[], wantState: boolean, batchShot: boolean) =>
+  // `then`: the step that goes next in a call of its own, for the helper to say if something opened that takes it.
+  const runBatch = async (batch: Step[], wantState: boolean, batchShot: boolean, then?: Step) =>
     acting<any>(
       ctx,
       'act',
       {
         ...(target ? { app: target } : {}),
         steps: batch,
+        ...(then ? { then } : {}),
         foreground: !!opts.foreground,
         state: wantState,
         ...(batchShot ? { screenshot: true, out: path } : {}),
@@ -2411,7 +2413,7 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
       if (guardedIndices.has(i)) await verifyLiveStep(s, true)
       else if (i > 0 && (s.action === 'click' || isPressingSecondary(s))) await verifyLiveStep(s, false)
       const isLast = i === prepared.length - 1
-      const part = await runBatch([s], isLast ? opts.state !== false : false, wantShot && isLast).catch((e) => {
+      const part = await runBatch([s], isLast ? opts.state !== false : false, wantShot && isLast, prepared[i + 1]).catch((e) => {
         note(completed + (e instanceof MacToolError && e.step ? e.step : 0))
         if (e instanceof MacToolError && e.code === 'secret_interrupted') onlySheTypes(ctx.conversationId)
         throw e
@@ -2421,7 +2423,7 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
       if (Array.isArray(part?.pages)) allPages.push(...part.pages)
       if (Array.isArray(part?.state?.pages)) allPages.push(...part.state.pages)
       completed++
-      if (part?.observationError || part?.observationRequired || part?.ok === false || part?.state?.locked === true) {
+      if (part?.observationError || part?.stopped || part?.state?.locked === true) {
         if (!isLast) r = { ...part, remainingSteps: prepared.length - completed }
         break
       }
@@ -2450,18 +2452,21 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
     const img = takeImage(state.screenshot)
     if (img) images.push(img)
   } else dropImage(state?.screenshot)
+  const left = Number(r?.remainingSteps) > 0 ? ` Quedan ${r.remainingSteps} pasos SIN ejecutar.` : ''
   const outcome = lockedObservation
-    ? `La entrada ya se envió; la Mac se bloqueó antes de comprobar su resultado. ${Number(r?.remainingSteps) > 0 ? `Quedan ${r.remainingSteps} pasos SIN ejecutar. ` : ''}Conserva los pasos ejecutados y no los repitas automáticamente. ${LOCKED_MAC}`
+    ? `La entrada ya se envió; la Mac se bloqueó antes de comprobar su resultado.${left} Conserva los pasos ejecutados y no los repitas automáticamente. ${LOCKED_MAC}`
     : r?.observationError
-    ? `Entrada enviada, pero no pude comprobar su resultado. ${Number(r?.remainingSteps) > 0 ? `Quedan ${r.remainingSteps} pasos SIN ejecutar. ` : ''}Conserva los pasos registrados y vuelve a observar antes de decidir cómo seguir. No repitas automáticamente el último paso.`
-    : r?.observationRequired || r?.ok === false
-    ? `Entrada enviada; verifica el estado mostrado antes de continuar. ${Number(r?.remainingSteps) > 0 ? `Quedan ${r.remainingSteps} pasos SIN ejecutar. ` : ''}No repitas automáticamente el último paso: su efecto aún no está confirmado.`
+    ? `Entrada enviada, pero no pude comprobar su resultado.${left} Conserva los pasos registrados y vuelve a observar antes de decidir cómo seguir. No repitas automáticamente el último paso.`
+    : r?.stopped === 'opened'
+    ? `Hecho hasta el paso ${did.length}: se abrió algo con lo que el siguiente no contaba.${left}`
+    : r?.stopped === 'missed'
+    ? `Hecho hasta el paso ${did.length}: después de escribir, su campo se leyó igual que antes.${left}`
     : 'Hecho:'
   // The input was already delivered. A missing or incomplete observation must
   // never turn this into a failed action, or authorize a blind retry.
   const now = state && told(ctx, state, { asked: target, whole: isCompanion(ctx.conversationId), acted: true }).text
-  const next = state && r?.ok === true && !r.observationRequired && !r.observationError &&
-    !r.remainingSteps && !opts.secret && !opts.code && ctx.action?.category !== 'payments'
+  const next = state && r?.ok === true && !r.stopped && !r.observationError &&
+    !opts.secret && !opts.code && ctx.action?.category !== 'payments'
     ? ctx.companionTarget?.followup?.(state) : undefined
   const others = alongside(ctx, appIn(r))
   const content = `${outcome}\n${stepsText(did)}${others && `\n${others}`}${now ? `\n\n${next ?? now}` : ''}${images.length ? `\n\n${shotNote(state.screenshot)}` : ''}`

@@ -65,6 +65,13 @@ public enum VisibleWindow {
         return begun.count == 1 ? begun[0] : nil
     }
 
+    /// The windows that came up in an app between two looks at it: each one's number, and whether it is on screen. On
+    /// another Space nothing of it is, and they are the ones it did not have.
+    public static func opened(before: [UInt32: Bool], now: [UInt32: Bool]) -> Set<UInt32> {
+        let here = now.values.contains(true)
+        return Set(now.filter { here ? $0.value && before[$0.key] != true : before[$0.key] == nil }.keys)
+    }
+
     public static func match<T>(_ windows: [T], frame: CGRect, bounds: (T) -> CGRect,
                                 title: ((T) -> String?)? = nil, buttons: () -> [CGRect] = { [] }) -> T? {
         guard frame.width > 1, frame.height > 1, let front = windows.first else { return nil }

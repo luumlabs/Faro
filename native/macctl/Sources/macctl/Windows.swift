@@ -11,6 +11,8 @@ struct CGWindowInfo {
     var bounds: CGRect
     var layer: Int
     var alpha: Double
+    /// On a Space she is looking at, covered or not.
+    var onScreen: Bool
 
     var shows: Bool { alpha > 0.01 && bounds.width > 1 && bounds.height > 1 }
     /// Something to act in: a normal window or, over them, a floating panel or a dialog. Not a menu, nor what an app
@@ -45,7 +47,8 @@ enum Windows {
                 title: w[kCGWindowName as String] as? String,
                 bounds: rect,
                 layer: (w[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0,
-                alpha: (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1)
+                alpha: (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1,
+                onScreen: (w[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? false)
         }
     }
 

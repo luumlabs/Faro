@@ -52,19 +52,19 @@ struct StepResult {
     var route: InputRoute
     var element: JSON?
     var note: String?
-    var engine: String = "macctl"
-    var effect: String?
-    var durationMs: Int?
+    /// What it did was read back: the app is not waited for.
+    var seen = false
+    /// The field it wrote in reads as it did before.
+    var missed = false
     var observationError: String?
+
+    /// How long an app that says nothing of the step is given to show what it did (Pulse.wait).
+    var patience: TimeInterval { seen ? 0 : route == .ax ? 0.12 : 0.25 }
 
     var json: JSON {
         var o = JSONObject()
         o.set("action", .string(action))
         o.set("route", .string(route.rawValue))
-        o.set("engine", .string(engine))
-        if let effect { o.set("effect", .string(effect)) }
-        if let durationMs { o.set("durationMs", .int(durationMs)) }
-        if let observationError { o.set("observationError", ["code": .string(observationError)]) }
         if let element { o.set("element", element) }
         if let note { o.set("note", .string(note)) }
         return o.json
@@ -77,12 +77,7 @@ enum Act {
     private static var cursorConversation: String?
 
     static func delivered(_ action: String, _ result: Cua.Delivery, element: JSON? = nil) -> StepResult {
-        StepResult(action: action, route: result.route, element: element,
-                   note: result.effect == .confirmed ? "cua-driver confirmed the input effect"
-                       : result.route == .pid ? "cua-driver sent the \(action) to the app in the background; verify the window, and if nothing changed retry with foreground: true"
-                       : "cua-driver delivered input; verify the window before any further action",
-                   engine: "cua-driver", effect: result.effect.rawValue, durationMs: result.milliseconds,
-                   observationError: result.observationError)
+        StepResult(action: action, route: result.route, element: element, seen: result.effect == .confirmed, observationError: result.observationError)
     }
 
     @discardableResult
@@ -115,15 +110,21 @@ enum Act {
         let browser = WebPage.isBrowser(c.app.bundleIdentifier)
         var touched = browser ? window.map { Pages.top(of: $0) } ?? [] : []
         var results: [JSON] = []
-        var observationRequired = false
+        var stopped: String?
         var observationError: String?
         func takenOver(_ i: Int, _ step: Req) -> StepError? {
             guard Flags.shared.interruptions != interruptions else { return nil }
             return StepError(index: i, action: step.string("action") ?? "?", done: results,
                              error: MacCtlError(ErrorCode.personControl, "the person has taken control of the Mac; wait until she gives it back"))
         }
+        // `then`: the step that goes next in a request of its own, looked at as if it went in this one.
+        let coming = Array(steps.dropFirst()) + ((a.raw["then"] as? [String: Any]).map { [Req($0)] } ?? [])
+        let pulse = Pulse(c)
+        defer { pulse.end() }
+        var openings = Openings(c)
         for (i, step) in steps.enumerated() {
             if let e = takenOver(i, step) { throw e }
+            let r: StepResult
             do {
                 try Session.checkCanAct(session)
                 try Guard.requireInteractiveSession()
@@ -153,20 +154,24 @@ enum Act {
                 // With her at the app Faro works in, what a step opens is hers to see.
                 if !front { Front.hold() }
                 defer { Front.stepped() }
-                let r = try await perform(step, c, explicitForeground: explicitForeground || step.bool("foreground") == true)
-                results.append(r.json)
-                observationError = r.observationError
-                // A delivered input with an uncertain effect must be observed before continuing a batch.
-                if r.engine == "cua-driver", r.effect != "confirmed" || observationError != nil { observationRequired = true; break }
+                pulse.listen()
+                r = try await perform(step, c, explicitForeground: explicitForeground || step.bool("foreground") == true)
             } catch let e as MacCtlError {
                 throw StepError(index: i, action: step.string("action") ?? "?", done: results, error: e)
             }
+            results.append(r.json)
+            observationError = r.observationError
+            // What comes next counts on it.
+            if r.missed { stopped = "missed" }
+            if r.missed || observationError != nil { break }
             if let e = takenOver(i, step) { throw e }
             if Flags.shared.abortRequested {
                 throw StepError(index: i, action: step.string("action") ?? "?", done: results,
                                 error: MacCtlError(ErrorCode.cancelled, "the person stopped the agent"))
             }
-            if i < steps.count - 1 { Apps.pause(0.05) }
+            guard i < coming.count else { break }
+            pulse.wait(patience: r.patience, limit: 0.5)
+            if !openings.goesOn(coming[i], menuOpen: pulse.menuOpen) { stopped = "opened"; break }
         }
         var o = JSONObject()
         o.set("ok", .bool(results.count == steps.count))
@@ -176,7 +181,7 @@ enum Act {
             o.set("app", Apps.info(c.app))
         }
         if results.count < steps.count { o.set("remainingSteps", .int(steps.count - results.count)) }
-        if observationRequired { o.set("observationRequired", true) }
+        o.setIfPresent("stopped", stopped)
         o.set("steps", .array(results))
         let places = Pages.places(touched)
         if !places.isEmpty { o.set("pages", .array(places.map { .string($0) })) }
@@ -184,35 +189,25 @@ enum Act {
             o.set("observationError", ["code": .string(observationError)])
             return o.json
         }
-        if a.bool("state") != false || observationRequired {
-            // Let the app react (a sheet sliding in, a list loading) before reading it again.
-            let settle = min(3, max(0, a.double("wait") ?? 0.25))
-            Apps.pause(settle)
+        if a.bool("state") != false || stopped != nil {
             var st = a.raw
             st["app"] = String(c.pid)
-            var state: (json: JSON, still: Bool)
+            let pressed = steps.prefix(results.count).contains { StepKind.presses(action: $0.string("action") ?? "", text: $0.string("text"), key: $0.string("key")) }
             do {
-                state = try await Engine.state(c, Req(st), afterAction: true)
+                pulse.wait(patience: 0.25, limit: 1)
+                var state = try await Engine.state(c, Req(st), afterAction: true)
+                // A press that shows nothing yet usually shows it a moment later (a list loading, a message going out).
+                // Reporting no change now is how an agent ends up pressing twice: look once more.
+                if pressed, state.still, !Flags.shared.abortRequested {
+                    pulse.listen()
+                    pulse.wait(patience: 0.75, limit: 1.5)
+                    state = try await Engine.state(c, Req(st), afterAction: true)
+                }
+                o.set("state", state.json)
             } catch {
                 // Any observation failure (lock, capture, closed window) must preserve submitted inputs.
-                o.set("observationRequired", true)
                 o.set("observationError", ["code": .string(Guard.refresh() ? ErrorCode.screenLocked : (error as? MacCtlError)?.code ?? ErrorCode.actionFailed)])
-                return o.json
             }
-            // A press that shows nothing yet usually shows it a moment later (a sheet animating, a list loading, a
-            // message going out). Reporting no change now is how an agent ends up pressing twice: look once more.
-            let pressed = steps.contains { StepKind.presses(action: $0.string("action") ?? "", text: $0.string("text"), key: $0.string("key")) }
-            if pressed, state.still, settle < 1, !Flags.shared.abortRequested {
-                Apps.pause(0.75)
-                do {
-                    state = try await Engine.state(c, Req(st), afterAction: true)
-                } catch {
-                    o.set("observationRequired", true)
-                    o.set("observationError", ["code": .string(Guard.refresh() ? ErrorCode.screenLocked : (error as? MacCtlError)?.code ?? ErrorCode.actionFailed)])
-                    return o.json
-                }
-            }
-            o.set("state", state.json)
         }
         return o.json
     }
@@ -238,8 +233,8 @@ enum Act {
         case "focus": return try focus(s, c)
         case "menu": return try menu(s, c)
         case "wait":
-            Apps.pause(min(5, max(0, s.double("seconds") ?? 0.5)))
-            return StepResult(action: "wait", route: .ax)
+            Apps.wait(timeout: min(5, max(0, s.double("seconds") ?? 0.5))) { Flags.shared.abortRequested }
+            return StepResult(action: "wait", route: .ax, seen: true)
         default:
             throw MacCtlError(ErrorCode.invalidArgument, "unknown step action '\(action)' (click, secondary, set_value, type, key, scroll, drag, select_text, paste, focus, menu, wait)")
         }
@@ -490,8 +485,11 @@ enum Act {
         var cuaTextFailure: MacCtlError?
         if !fg, ordinary, textRoles.contains(role), let point = Engine.center(el), let window = Engine.surface(c, of: el) {
             do {
+                let before = AXH.stringify(AXH.get(el, kAXValueAttribute))
                 if let delivery = try await tryCua({ try await Cua.text(value, at: point, replace: true, window: window, element: el) }) {
-                    return delivered("set_value", delivery, element: Engine.summary(c, el))
+                    var r = delivered("set_value", delivery, element: Engine.summary(c, el))
+                    r.missed = !r.seen && before != value && unchanged(el, from: before, by: value)
+                    return r
                 }
             } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused {
                 cuaTextFailure = e
@@ -658,8 +656,9 @@ enum Act {
             }
         }
         // Read only the original, ordinary field. No automatic retry: some keys may have landed elsewhere.
+        let missed = before != text && unchanged(el, from: before, by: text)
         let note = AgentText.typingNote(before: before, after: AXH.stringify(AXH.get(el, kAXValueAttribute)), background: route == .pid)
-        return StepResult(action: action, route: route, element: Engine.summary(c, el), note: note)
+        return StepResult(action: action, route: route, element: Engine.summary(c, el), note: note, missed: missed)
     }
 
     /// A secret typed key by key into its password field (SecretTyping: the focus before each character, the field
@@ -760,8 +759,11 @@ enum Act {
         var cuaTypeFailure: MacCtlError?
         if !fg, ordinary, let target, let point = Engine.center(target), let window = Engine.surface(c, of: target) {
             do {
+                let before = AXH.stringify(AXH.get(target, kAXValueAttribute))
                 if let delivery = try await tryCua({ try await Cua.text(text, at: point, replace: false, window: window, element: target) }) {
-                    return delivered("type", delivery, element: Engine.summary(c, target))
+                    var r = delivered("type", delivery, element: Engine.summary(c, target))
+                    r.missed = !r.seen && unchanged(target, from: before, by: text)
+                    return r
                 }
             } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused {
                 cuaTypeFailure = e
@@ -793,10 +795,17 @@ enum Act {
         if let named { try requireKeysReach(named, c) }
         let route = try await keyboard(c, fg: fg) { Input.type(text, chunk: 1, delayMs: 3) }
         var r = StepResult(action: "type", route: route, element: target.map { Engine.summary(c, $0) })
-        if route == .pid, let t = target, let b = before, AXH.stringify(AXH.get(t, kAXValueAttribute)) == b, !text.isEmpty {
-            r.note = "the field did not change; retry with foreground: true"
-        }
+        r.missed = target.map { unchanged($0, from: before, by: text) } == true
         return r
+    }
+
+    /// Whether a field still reads, a moment after `text` was written in it, as it did before. Not told of what is no text
+    /// field (a cell's text is in an editor of its own until it is left), nor after a line break: it may have sent the
+    /// text, and the field is as it was.
+    private static func unchanged(_ el: AXUIElement, from before: String?, by text: String) -> Bool {
+        guard let before, !text.isEmpty, !text.contains(where: \.isNewline),
+              AXH.string(AXH.get(el, kAXRoleAttribute)).map(textRoles.contains) == true else { return false }
+        return !Apps.wait(timeout: 0.5, interval: 0.03) { AXH.stringify(AXH.get(el, kAXValueAttribute)) != before }
     }
 
     static func selectText(_ s: Req, _ c: Engine.Ctx) throws -> StepResult {
