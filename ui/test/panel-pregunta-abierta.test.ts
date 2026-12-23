@@ -5,17 +5,20 @@ import { t } from '../src/i18n/index.ts'
 import { FakeElement, FakeEvent, installDom, settle } from './support/dom.ts'
 import { typeInto, valueOf, withFields } from './support/fields.ts'
 import { load } from './support/render.ts'
+import { withWindowAsks } from './support/window.ts'
 
 /*
- * The ⌥Space panel (views/Quick.tsx) while Faro has a question open that only its buttons answer: what is typed there
- * cannot go in, so it stays in the line. Known before sending, or told by the base after it.
+ * The ⌥Space panel (views/Quick.tsx) while something of Faro's waits for her. A question that only its buttons answer:
+ * what is typed there cannot go in, so it stays in the line; known before sending, or told by the base after it. And a
+ * permission: the panel says it needs one only for what was just asked of it.
  */
 
-const base = { asks: [] as unknown[], sent: [] as string[], messages: [] as { id: string; content: string; failed: boolean; refused: boolean }[] }
+const base = { asks: [] as unknown[], approvals: [] as unknown[], sent: [] as string[], messages: [] as object[], running: {} as Record<string, string>, takes: false }
 ;(globalThis as unknown as { __panel: typeof base }).__panel = base
 
 const dom = installDom()
 withFields(dom)
+withWindowAsks(dom)
 let here = false
 Object.assign(dom.document, { hasFocus: () => here })
 Object.assign(FakeElement.prototype, { setSelectionRange() {} })
@@ -33,12 +36,17 @@ const { Quick } = await load<{ Quick: ElementType }>('src/views/Quick.tsx', {
   'api/voice.ts': 'export class Recorder {}\nexport const transcribe = () => {}',
   'api/store.ts': `
     const B = globalThis.__panel
-    const S = { agents: [{ id: 'main', name: 'Faro', role: 'main' }], ready: true, conn: 'online', settings: {}, running: {}, drafts: {}, runStarts: {}, errors: {}, sent: {}, approvals: [], handoffs: [], control: {}, codes: {}, versions: {}, get asks() { return B.asks }, get messages() { return { chat: B.messages } } }
+    const S = { agents: [{ id: 'main', name: 'Faro', role: 'main' }], ready: true, conn: 'online', settings: {}, get running() { return B.running }, drafts: {}, runStarts: {}, errors: {}, sent: {}, get approvals() { return B.approvals }, handoffs: [], control: {}, codes: {}, versions: {}, get asks() { return B.asks }, get messages() { return { chat: B.messages } } }
     export const getState = () => S
     export const useStore = (pick) => pick(S)
     export const hasClient = () => true, needsLoad = () => false
     export const api = () => ({ get: async () => ({ id: 'chat' }) })
-    export const sendMessage = async (id, m) => { B.sent.push(m.text); B.messages = [{ id: 'local:1', content: m.text, failed: true, refused: true }]; return false }
+    export const sendMessage = async (id, m) => {
+      B.sent.push(m.text)
+      B.messages = [B.takes ? { id: 'msg', seq: B.sent.length, role: 'user', content: m.text, requestId: m.requestId } : { id: 'local:1', content: m.text, failed: true, refused: true }]
+      if (B.takes) B.running = { chat: 'main' }
+      return B.takes
+    }
     export const attachClient = () => {}, dropLocal = () => {}, loadMessages = async () => {}, onStateChange = () => () => {}, refreshProviders = async () => {}, setState = () => {}, steerQueuedMessage = async () => {}
   `,
 })
@@ -75,4 +83,15 @@ test('the same when it is the base that says so, after the words left', async ()
   assert.deepEqual(base.sent, [words])
   assert.equal(seen.field, words)
   assert.ok(seen.said.includes(t('quick.bloqueada')))
+})
+
+test('a permission it asked for before is not why this answer waits: the panel says what Faro is doing', async () => {
+  base.takes = true
+  const waits = (at: number) => [{ id: 'apr', tool: 'browser_click', conversationId: 'chat', status: 'pending', createdAt: new Date(at).toISOString() }]
+  base.approvals = waits(Date.now() - 3_600_000)
+  const other = await send('¿Qué tengo mañana?')
+  assert.ok(other.said.includes('¿Qué tengo mañana?'))
+  assert.ok(!other.said.includes(t('quick.necesitoPermiso')))
+  base.approvals = waits(Date.now() + 1000)
+  assert.ok((await send('Cómprame unos auriculares')).said.includes(t('quick.necesitoPermiso')))
 })

@@ -54,7 +54,7 @@ export default {
   macProtectionRefusedFix: 'En la Mac: Faro › Ajustes › Esta Mac, quita la protección para la pantalla bloqueada y vuelve a instalarla.',
   partPush: 'Avisos push al iPhone o iPad',
   pushFailing: 'Apple rechazó el último aviso push ({reason}).',
-  pushFailingFix: 'Abre Faro en el dispositivo para que se registre otra vez; si sigue, revisa la clave en Ajustes › Dispositivos móviles.',
+  pushFailingFix: 'Abre Faro en el dispositivo para que se registre otra vez; si sigue, revisa la clave en Ajustes › Dispositivos móviles, en la Mac.',
   partTailnet: 'Red privada',
   tailnetSignIn: 'La Mac no ha iniciado sesión en la red privada: tu iPhone o iPad no llega a Faro fuera de casa.',
   tailnetBaseSignIn: 'Tu base no ha iniciado sesión en la red privada: tus dispositivos móviles no llegan a Faro.',

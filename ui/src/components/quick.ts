@@ -72,9 +72,9 @@ export interface QuickTurnInput {
   draft?: DraftLike & { retries?: number }
   /** What the run left behind when it failed (the store's `errors`). */
   error?: string
-  /** The tools of the permissions waiting in this conversation. */
+  /** The tools of the permissions Faro asked for in this turn that still wait (`askedInTurn`). */
   approvals?: string[]
-  /** How many questions with buttons Faro asked in this turn and still wait (`asksInTurn`). */
+  /** How many questions with buttons it asked in this turn and still wait (`askedInTurn`). */
   asks?: number
   /** «Te toca»: Faro handed her the Mac or its browser and waits. */
   handoff?: boolean
@@ -109,14 +109,14 @@ export interface QuickTurn {
 type AgentRow = Extract<Row, { kind: 'agent' }>
 
 /**
- * The questions with buttons that keep this turn: open in its conversation and asked since she sent hers (`sentAt`,
- * ms). One left open from an earlier day waits in the Bitácora; it is not why this answer stops, and the panel does
- * not say it is. A question whose time cannot be read counts: a need is never hidden on a doubt.
+ * The permissions, or the questions with buttons, that keep this turn: open in its conversation and asked since she
+ * sent hers (`sentAt`, ms). One left open from before waits in the Bitácora; it is not why this answer stops, and the
+ * panel does not say it is. One whose time cannot be read counts: a need is never hidden on a doubt.
  */
-export function asksInTurn(open: { conversationId: string | null; createdAt: string }[], conversationId: string, sentAt: number): number {
+export function askedInTurn<T extends { conversationId: string | null; createdAt: string }>(open: T[], conversationId: string, sentAt: number): T[] {
   // The server may keep its times to the second: hers is compared at the start of its own.
   const from = Math.floor(sentAt / 1000) * 1000
-  return open.filter((a) => a.conversationId === conversationId && !(Date.parse(a.createdAt) < from)).length
+  return open.filter((a) => a.conversationId === conversationId && !(Date.parse(a.createdAt) < from))
 }
 
 export function quickTurn({ conversationId, messages, after, requestId, running, draft, error = '', approvals = [], asks = 0, handoff = false, long = false, midTurn, names = new Map() }: QuickTurnInput): QuickTurn {
