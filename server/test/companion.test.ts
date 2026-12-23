@@ -10,6 +10,8 @@ import { until } from './support/wait.ts'
 const { listed } = await import('../src/agents/sheet.ts')
 const { Db, MIGRATIONS } = await import('../src/db.ts')
 const { reportAvailability } = await import('../src/services/availability.ts')
+const { watchNotices } = await import('../src/services/notices.ts')
+const { pushService } = await import('../src/services/push.ts')
 
 const settle = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms))
 const browser = (): Window => ({ id: 8, title: 'Tienda de lámparas', app: { pid: 21, name: 'Safari', bundleId: 'com.apple.Safari' }, pages: ['https://lamparas.invalid'],
@@ -283,6 +285,34 @@ test('closing the panel hands the work over: it goes on in its chat with everyth
   assert.ok(f.requests[1]!.tools.some((x) => x.name === 'task_schedule'))
   assert.doesNotMatch(f.requests[1]!.system, /Beside your person/)
   assert.equal(f.panel.last(), 'Hecho: ya está creado.')
+})
+
+test('how it ended is told to her once she has closed the panel on it, however soon, and not while she has it in front', async (t) => {
+  const f = await panelFixture(t)
+  const push = pushService(f.app), off = watchNotices(f.app)
+  t.after(() => { off(); push.stop() })
+  const told = () => f.app.notifications.list().map((n) => [n.kind, n.conversationId, n.body])
+  // No key of the Mac has been touched: that she talks to it is enough to know that she is there.
+  await f.panel.open()
+  assert.ok(push.present())
+  f.script.push(reply('Son las diez.'))
+  await f.panel.say('¿Qué hora es?')
+  await f.panel.done()
+  assert.deepEqual(told(), [])
+  let release!: () => void
+  const held = new Promise<void>((r) => (release = r))
+  f.script.push(async () => { await held; return reply('Ya está ordenada.') })
+  await f.panel.say('Ordena la lista')
+  await until(() => f.requests.length === 2)
+  await f.panel.leave()
+  await push.setMac(true)
+  release()
+  await f.panel.done()
+  assert.deepEqual(told(), [['reply', f.panel.id, 'Ya está ordenada.']])
+  // What she asks in the chat afterwards has nothing to do with it.
+  f.app.runtime.send(f.panel.id, { text: '¿Y la otra?', source: 'mac' })
+  await f.panel.done()
+  assert.equal(told().length, 1)
 })
 
 test('opened again while its work goes on, what she says reaches that work', async (t) => {

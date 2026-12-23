@@ -17,6 +17,7 @@ import { sensitiveCategory } from '../memory/sensitive.ts'
 import { herCodeIn } from '../tools/her-codes.ts'
 import { tellable } from '../memory/tellable.ts'
 import { bankCarried } from './bank-context.ts'
+import { isBeside, wasPromised } from './companion-there.ts'
 
 /** Where in Ajustes a notice sends her, as the app names it. */
 const TXT = {
@@ -84,9 +85,12 @@ export function watchNotices(app: App): () => void {
         // and its answer comes with the turn that ends it.
         if (!late && waitsOnHer(app, conversationId)) return
         waiting.delete(conversationId)
+        const promised = wasPromised(app, conversationId)
         if (late) return
-        // A quick answer with her at one of her devices is seen on screen.
-        if (Date.now() - since < LONG_RUN_MS && pushService(app).present()) return
+        // She has it in front of her, on the panel over her screen.
+        if (isBeside(app, conversationId) && pushService(app).macInUse()) return
+        // A quick answer with her at one of her devices is seen on screen, unless she closed the panel it was for.
+        if (Date.now() - since < LONG_RUN_MS && !promised && pushService(app).present()) return
         if (e.error || e.stopped) return leftHalfway(app, conversationId, since)
         answerReady(app, conversationId, String(e.agentId ?? ''), since, String(e.runId ?? ''))
       } else if (e.type === ('mcp.auth' as FaroEvent['type'])) {

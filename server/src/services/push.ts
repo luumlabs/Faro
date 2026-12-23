@@ -13,6 +13,7 @@ import { noticeSummary, upcomingNotices, type Upcoming } from './notices.ts'
 import { isQuiet, lastWakeDay, nextAt, rhythm, wakeDay } from './rhythm.ts'
 import { notePresence, wakeDigestKey } from './vigia.ts'
 import { herIdleNow } from './activity-signal.ts'
+import { atPanel } from './companion-there.ts'
 import { log, parseJson, sha256, token, UserError } from '../util.ts'
 import { language, say } from '../i18n/index.ts'
 
@@ -563,7 +564,7 @@ export class PushService {
         if (on) {
           this.mac = { active: true, at }
           this.runsOut('mac', MAC_FRESH_MS)
-        } else if (this.mac.active) this.leftMac()
+        } else if (this.mac.active && !atPanel(this.app)) this.leftMac()
       }
       return { ok: true as const }
     }
@@ -578,9 +579,9 @@ export class PushService {
     return mac?.permission !== 'denied' && mac?.permission !== 'unsupported'
   }
 
-  /** She is using the Mac: it said so (unlocked, a key or the trackpad in the last two minutes) and not long ago. */
+  /** She is using the Mac: it said so (unlocked, a key or the trackpad in the last two minutes) and not long ago, or she talks to it. */
   macInUse(): boolean {
-    return this.mac.active && this.clock() - this.mac.at <= MAC_FRESH_MS
+    return atPanel(this.app) || (this.mac.active && this.clock() - this.mac.at <= MAC_FRESH_MS)
   }
 
   /** She is at one of her devices now: using the Mac, or with Faro in front on an iPhone or an iPad. */

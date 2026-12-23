@@ -1,5 +1,6 @@
 import { ExpiredFrame } from '../services/companion-media.ts'
-import { beside, isBeside, leavePanel, quick, settled, type Beside } from '../services/companion-live.ts'
+import { beside, leavePanel, quick, settled, type Beside } from '../services/companion-live.ts'
+import { isBeside } from '../services/companion-there.ts'
 import { stopCompanionSpeech } from '../services/companion-speech.ts'
 import { activeOrder, continuationOrder } from '../tools/request-scope.ts'
 import { readingSections, readWithHelpers } from '../tools/read-sections.ts'

@@ -20,6 +20,7 @@ import { isVaultSecretText } from '../../../shared/vault-chat.ts'
 import { chatCode, herCode } from './codes.ts'
 import { assertScreen, latestFrame, stopEyes } from './companion-media.ts'
 import { stopCompanionSpeech } from './companion-speech.ts'
+import { panelClosed, panelOpened, type There } from './companion-there.ts'
 
 /**
  * Faro beside her: the panel she calls with a key over whatever she has in front (⌃Space). What is said in it is a
@@ -27,8 +28,7 @@ import { stopCompanionSpeech } from './companion-speech.ts'
  * what is true while it is open, in memory: that she is speaking, that her hands are on a window, what was read of it
  * before she finished, and where the light points.
  */
-interface Panel {
-  chat: string
+interface Panel extends There {
   /** Its chat is written with her first words: a panel that opened and closed leaves none behind. */
   born: boolean
   groups: Set<ToolGroup>
@@ -109,8 +109,9 @@ export function openPanel(app: App, body: Record<string, unknown> = {}) {
   const going = !!row && row.agentId === agent.id && (app.runtime.isRunning(row.id) || Date.now() - Date.parse(app.conversations.lastActivity(row.id) ?? '') < SAME_CHAT_MS)
   const lamp = body.lamp as { x?: unknown; y?: unknown } | undefined
   const at = Number.isInteger(body.window) && Number.isFinite(lamp?.x) && Number.isFinite(lamp?.y) ? { window: body.window as number, x: lamp!.x as number, y: lamp!.y as number } : {}
-  const panel: Panel = { chat: going ? row.id : id('cnv'), born: going, groups: new Set(), at, heard: 0, stopped: 0, speaking: 0, adrift: 0, wakes: new Set(), gone: new AbortController() }
+  const panel: Panel = { chat: going ? row.id : id('cnv'), born: going, groups: new Set(), at, heard: 0, stopped: 0, speaking: 0, her: performance.now(), adrift: 0, wakes: new Set(), gone: new AbortController() }
   panels.set(app, panel)
+  panelOpened(app, panel)
   watch(app, panel)
   panel.look = look(app, panel)
   void app.memory.warm().catch(() => undefined)
@@ -129,6 +130,7 @@ export function leavePanel(app: App) {
   const panel = panels.get(app)
   if (!panel) return
   panels.delete(app)
+  panelClosed(app)
   if (panel.born) lastChat.set(app, panel.chat)
   panel.gone.abort()
   stopEyes(app)
@@ -143,6 +145,7 @@ export function listenPanel(app: App, body: Record<string, unknown>) {
   if (!newer(panel, body.n)) return { ok: false }
   panel.speaking = body.on === true ? performance.now() + SPEAKING_MS : 0
   if (body.on === true) {
+    panel.her = performance.now()
     if (!fresh(panel)) panel.look = look(app, panel)
     void prime(app, panel).catch((e) => log.info('warming the model for the panel failed:', e?.message ?? e))
   }
@@ -167,6 +170,7 @@ export function sayPanel(app: App, body: Record<string, unknown>) {
   if (typeof body.n === 'number' && body.n < panel.stopped) return { ...state(app, panel), sent: false }
   newer(panel, body.n)
   panel.speaking = 0
+  panel.her = performance.now()
   wake(panel)
   const answered = answersAsk(app, panel, text, requestId)
   if (answered) return answered
@@ -242,7 +246,7 @@ function watch(app: App, panel: Panel) {
       if (e.event === 'ready' && open.watched !== engine.generation) watch(app, open)
       if (e.event !== 'companion') return
       if (e.touch && Number.isInteger(e.windowId)) {
-        open.hands = { window: e.windowId, at: performance.now() }
+        open.hands = { window: e.windowId, at: open.her = performance.now() }
         wake(open)
       } else if (typeof e.mark === 'string') {
         lit()
@@ -462,9 +466,6 @@ export function beside(app: App, conversationId: string): Beside | undefined {
   const panel = panels.get(app)
   return panel?.chat === conversationId ? new Beside(app, panel) : undefined
 }
-
-/** Whether she has the panel open on this chat, whatever its turn began with. */
-export const isBeside = (app: App, conversationId: string) => panels.get(app)?.chat === conversationId
 
 /** She is there and waits for each step: in «Automático», no more thought than that allows. A level she chose is hers. */
 export const quick = (agent: Agent, level: ReasoningLevel, info: ModelInfo | undefined): ReasoningLevel =>
