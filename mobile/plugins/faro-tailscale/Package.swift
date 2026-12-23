@@ -5,7 +5,7 @@
 // (Capacitor derives that name from the npm name "faro-tailscale"), so the package
 // and product names must stay "FaroTailscale".
 //
-// Sources: copied from native/ios/FaroTailscale (keep them in sync).
+// native/ios/_verify tests these sources and compiles them for the phone and the Simulator.
 // TailscaleKit.xcframework: ios/Frameworks/TailscaleKit.xcframework is a symlink to
 // native/ios/Frameworks/TailscaleKit.xcframework (rebuild it with
 // native/ios/build-tailscalekit.sh). It is a dynamic framework; Xcode embeds and

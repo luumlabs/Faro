@@ -4,8 +4,7 @@
 // Tailscale VPN app needed) and exposes loopback forwarders so the WebView
 // can reach the Faro Mac server over the tailnet at http://127.0.0.1:<port>.
 //
-// JS API: see definitions.ts. Register from your CAPBridgeViewController
-// subclass: bridge?.registerPluginInstance(FaroTailscalePlugin())
+// The page's side of it: ui/src/api/platform.ts.
 
 import Foundation
 import Capacitor

@@ -4,12 +4,10 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "description": "Faro iOS plugin: embedded Tailscale node (TailscaleKit) + loopback forwarders to the Faro base.",
-  "types": "src/definitions.ts",
   "files": [
     "Package.swift",
     "ios/Sources",
-    "ios/Frameworks",
-    "src"
+    "ios/Frameworks"
   ],
   "capacitor": {
     "ios": {

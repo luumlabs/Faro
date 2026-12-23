@@ -546,7 +546,7 @@ jobs:
       - name: iPhone push environment tests (Swift)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:aps -w mobile
-      - name: iPhone tunnel source consistency and runtime tests (Swift)
+      - name: iPhone tunnel runtime tests (Swift)
         if: ${{ !cancelled() }}
         run: bash native/ios/_verify/verify.sh --forwarder-only
       # The script that builds the TestFlight / App Store .ipa, with Xcode and Node stood in for.

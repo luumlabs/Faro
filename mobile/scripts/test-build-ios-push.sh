@@ -19,13 +19,7 @@ bad() { echo "FAIL $1"; failed=1; }
 new_tree() { # <name>: a tree the script runs in; prints its root
   local r="$TMP/$1"
   mkdir -p "$r/mobile/scripts" "$r/mobile/ios/App" "$r/native/ios" "$r/scripts" "$r/.toolchain/src/libtailscale" "$r/bin"
-  cp "$HERE/build-ios-push.sh" "$HERE/check-tailscale-sources.sh" "$r/mobile/scripts/"
-  mkdir -p "$r/native/ios/FaroTailscale" "$r/mobile/plugins/faro-tailscale/ios/Sources/FaroTailscalePlugin"
-  cp "$REAL_ROOT/native/ios/FaroTailscale/"*.swift "$r/native/ios/FaroTailscale/"
-  mkdir -p "$r/mobile/plugins/faro-tailscale/src"
-  cp "$REAL_ROOT/native/ios/FaroTailscale/definitions.ts" "$r/native/ios/FaroTailscale/"
-  cp "$REAL_ROOT/mobile/plugins/faro-tailscale/src/definitions.ts" "$r/mobile/plugins/faro-tailscale/src/"
-  cp "$REAL_ROOT/mobile/plugins/faro-tailscale/ios/Sources/FaroTailscalePlugin/"*.swift "$r/mobile/plugins/faro-tailscale/ios/Sources/FaroTailscalePlugin/"
+  cp "$HERE/build-ios-push.sh" "$r/mobile/scripts/"
   cp "$REAL_ROOT/scripts/public-tree-check.sh" "$REAL_ROOT/scripts/build-number.sh" "$r/scripts/"
   cp "$REAL_ROOT/native/ios/check-libtailscale-clean.sh" "$r/native/ios/"
   printf '#!/bin/bash\nexit 0\n' >"$r/mobile/scripts/ios-licenses.sh"
@@ -236,26 +230,6 @@ echo a >"$R/.toolchain/src/libtailscale/go.mod"
 echo extra >"$R/.toolchain/src/libtailscale/faro_nologs.go"
 run "$R" --production
 if grep -q '^xcodebuild' "$R/calls.log"; then ok "Faro's own untracked additions to libtailscale do not count"; else bad "untracked files in libtailscale must not stop the build"; fi
-
-# C108: even a committed public tree must not ship an older Capacitor copy of the native tunnel.
-R="$(new_tree drift)"
-echo '// drift fixture' >>"$R/mobile/plugins/faro-tailscale/ios/Sources/FaroTailscalePlugin/LoopbackForwarder.swift"
-git -C "$R" add -A
-git -C "$R" -c user.email=t@t -c user.name=t commit -qm drift
-public_copy "$R"
-for mode in production development; do
-  if [ "$mode" = production ]; then run "$R" --production; else run "$R"; fi
-  if [ "$(rc "$R")" = 2 ] && grep -q LoopbackForwarder.swift "$R/out.log" && ! grep -qE '^(node|xcodebuild|npm|npx)' "$R/calls.log"; then ok "$mode refuses drift before building"; else bad "$mode must refuse drift"; fi
-done
-
-R="$(new_tree definitions)"
-echo '// drift fixture' >>"$R/mobile/plugins/faro-tailscale/src/definitions.ts"
-run "$R"
-if [ "$(rc "$R")" = 2 ] && grep -q definitions.ts "$R/out.log" && ! grep -qE '^(node|xcodebuild|npm|npx)' "$R/calls.log"; then
-  ok "the TypeScript interface matches the reference plugin before building"
-else
-  bad "mismatched plugin types must stop the build"
-fi
 
 # 4. CI runs the iPhone's notice, push-environment and build-script tests, not only the signing core.
 for t in test:secure test:notices test:aps test:build-push; do

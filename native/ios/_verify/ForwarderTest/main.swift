@@ -1,4 +1,4 @@
-// Runtime test for FaroTailscale/LoopbackForwarder.swift, run on macOS.
+// Runtime test for the iPhone's LoopbackForwarder.swift, run on macOS.
 //
 // The tailnet dial is replaced by a fake that returns one end of an
 // AF_UNIX socketpair (exactly what libtailscale's tailscale_dial returns)
@@ -9,8 +9,7 @@
 // request line, the auth deadline, the pending cap, idle timeout, and moving
 // to a fresh port and secret after a (simulated) suspension.
 //
-// Built and run by ../verify.sh:
-//   swiftc -swift-version 6 ../FaroTailscale/LoopbackForwarder.swift main.swift -o forwarder-test
+// Built and run by ../verify.sh.
 
 import Darwin
 import Foundation
