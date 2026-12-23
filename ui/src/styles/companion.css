@@ -1,253 +1,379 @@
-/* A non-activating Mac panel. Only the header is draggable, so selection in the answer stays native. */
-.onscreen {
-  width: 100%;
-  background: var(--paper);
+/*
+ * The panel over her screen (views/Companion.tsx): a clear sheet of 440 × 400 that the Mac app keeps over her windows
+ * (desktop/src/companion-place.ts), with the lighthouse at the top and one glass under it. What is behind is not ours
+ * to blur: the glass is whole paper, and the lighthouse has its own, cut around the ink.
+ *
+ * Its window is narrower than the phone sheet's breakpoint, so the field and the prose out-rank its rules.
+ */
+.os {
+  --os-edge: inset 0 0 0 0.5px var(--line-strong), 0 1px 2px rgb(var(--shade) / 0.1), 0 6px 16px -4px rgb(var(--shade) / 0.24);
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 440px;
+  height: 400px;
+  overflow: hidden;
   color: var(--ink);
-  font: 400 13px/1.35 var(--sans);
-  padding: 3px 8px 8px;
+  opacity: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: opacity 240ms var(--ease);
 }
-/* Match companionBounds. Measuring relative to the current viewport here would prevent the
-   window from growing after a 40px start. Keep the controls reachable even in a long prompt. */
-.onscreen:not([data-compact]) {
+.os[data-open] {
+  opacity: 1;
+  transition-duration: 90ms;
+}
+/* It says that it is about to go by going a little already. */
+.os[data-dim] {
+  opacity: 0.5;
+  transition-duration: 1.6s;
+}
+
+/* ── The lighthouse, and what is beside it when she comes near ─────────────────────────────────────────── */
+
+.os-head {
+  position: absolute;
+  top: 0;
+  left: 138px;
+  width: 164px;
+  height: 78px;
+}
+/* The lantern is at 220, 26 of the sheet: the light over her screen leaves from there. */
+.os-coast-print,
+.os-coast-paper {
+  position: absolute;
+  top: 10px;
+  left: 20px;
+}
+.os-coast-paper {
+  overflow: visible;
+}
+.os-coast-paper feFlood {
+  flood-color: var(--paper-raised);
+}
+.os-coast-print svg {
+  overflow: hidden !important;
+}
+.os-print-ink {
+  filter: drop-shadow(0 0.6px 0.8px rgb(0 0 0 / 0.18));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .os-print-ink {
+    filter: invert(0.94) drop-shadow(0 1px 1px rgb(0 0 0 / 0.42));
+  }
+}
+:root[data-theme='dark'] .os-print-ink {
+  filter: invert(0.94) drop-shadow(0 1px 1px rgb(0 0 0 / 0.42));
+}
+/* Lit while it hears her, works or speaks. */
+.os-light {
+  opacity: 0;
+  transition: opacity var(--fluid) var(--ease);
+}
+.os-light[data-lit] {
+  opacity: 1;
+}
+
+.os-side {
+  position: absolute;
+  top: 32px;
+  left: 0;
+  display: flex;
+  padding: 2px;
+  border-radius: 16px;
+  background: var(--paper-raised);
+  box-shadow: var(--os-edge);
+  opacity: 0;
+  transition: opacity var(--quick) var(--ease);
+}
+.os-side[data-end] {
+  left: auto;
+  right: 0;
+}
+/* The shore on both sides of the tower leaves them its place (art/VoiceCoast.tsx draws it through this). */
+.os-far {
+  transition: opacity var(--quick) var(--ease);
+}
+.os[data-over] .os-side,
+.os-head:has(:focus-visible) .os-side {
+  opacity: 1;
+}
+.os[data-over] .os-far,
+.os-head:has(:focus-visible) .os-far {
+  opacity: 0;
+}
+
+.os-control {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  transition: background var(--quick) var(--ease), opacity var(--quick) var(--ease);
+}
+.os-control:hover {
+  background: var(--beam-soft);
+}
+.os-control:active {
+  background: var(--line-strong);
+}
+.os-control:focus-visible {
+  outline-offset: -1px;
+  border-radius: 50%;
+}
+.os-control:disabled {
+  opacity: 0.35;
+}
+
+/* ── The glass ─────────────────────────────────────────────────────────────────────────────────────────── */
+
+.os-glass {
+  position: absolute;
+  top: 86px;
+  left: 220px;
+  transform: translateX(-50%);
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--paper-raised);
+  box-shadow: var(--os-edge);
+  transition: width var(--fluid) var(--ease-out), height var(--fluid) var(--ease-out), opacity var(--quick) var(--ease);
+}
+/* It appears as big as what it holds, and goes with it still inside. */
+.os-glass[data-new] {
+  transition-property: opacity;
+}
+.os-glass[data-empty] {
+  opacity: 0;
+}
+.os-in {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 344px;
+}
+/* The glass opens around what it says. What is read from one side goes with its edge. */
+.os-in:has(.os-hers, .os-answer) {
+  left: 0;
+  transform: none;
+}
+.os-in:has(.os-form[data-open]) {
+  width: 344px;
+}
+.os-shown {
+  padding: 11px 17px 12px;
+  animation: appear var(--fluid) var(--ease) both;
+}
+
+/* Hers and Faro's are the letter of the activity line in the chat; an answer, the one she reads there. */
+.os-say,
+.os-hers p,
+.os .work-title {
+  margin: 0;
+  font: 400 1.0625rem/1.3 var(--serif);
+  letter-spacing: -0.003em;
+  overflow-wrap: anywhere;
+}
+.os-say {
+  display: block;
+  width: 100%;
+  text-align: center;
+  text-wrap: balance;
+}
+.os-hint {
+  color: var(--ink-soft);
+}
+
+/* What is still growing widens the glass by a few calm steps, and not at each word. */
+.os-hers:not([data-said]),
+.os-text:not([data-fit]) {
+  width: calc-size(max-content, min(310px, round(up, size + 6px, 62px)));
+}
+.os-hers,
+.os-text {
+  max-width: 310px;
+}
+.os-hers {
+  max-height: calc(3 * 1.3 * 1.0625rem);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  max-height: 352px;
+  justify-content: flex-end;
 }
-.onscreen:not([data-compact]) > div {
+.os-hers p {
+  color: var(--ink-soft);
+  transition: color var(--fluid) var(--ease);
+}
+.os-hers[data-said] p {
+  color: var(--ink);
+}
+/* What does not fit went up into the mist. */
+.os-hers[data-long] {
+  mask-image: linear-gradient(transparent, #000 1.3em);
+}
+.os-hers span {
+  animation: appear var(--fluid) var(--ease) both;
+}
+
+.os-work {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  --work-gap: 0px;
+}
+.os-work > .action-art {
+  margin: -2px 0 -2px -5px;
+}
+
+.os-answer {
+  max-height: 189px;
+  margin: 0 -17px;
+  padding: 0 17px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
-.onscreen header, .onscreen form, .onscreen footer, .onscreen .os-mode, .onscreen .os-wave {
-  display: flex;
-  align-items: center;
+.os .os-answer .os-prose {
+  font: 400 0.9063rem/1.45 var(--sans);
 }
-.onscreen header { gap: 2px; min-height: 36px; flex: none; -webkit-app-region: drag; }
-/* The shared .working row in Logbook has a bottom margin. A spinning beacon must stay centered. */
-.onscreen header > .lighthouse { margin: 0; }
-.onscreen .os-space { flex: 1; }
-.onscreen button, .onscreen select {
-  -webkit-app-region: no-drag;
-  border: 0;
-  border-radius: 18px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  font: 500 12px/1.25 var(--sans);
+/* What there is above or below is seen to go on. Without anything to scroll there is no such line of time, and no fade. */
+@property --os-above {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
 }
-.onscreen .os-icon { display: grid; place-items: center; width: 26px; height: 26px; flex: none; }
-.onscreen button:hover, .onscreen select:hover { background: var(--line); }
-.onscreen button:disabled { opacity: 0.45; cursor: default; }
-.onscreen button:focus-visible, .onscreen select:focus-visible { outline: 2px solid var(--beam); outline-offset: 1px; }
-.onscreen .os-mode { background: var(--paper-sunk); border-radius: 18px; padding: 2px; }
-.onscreen .os-mode button { padding: 4px 6px; white-space: nowrap; color: var(--ink-faint); }
-.onscreen .os-mode [aria-pressed=true] {
-  color: var(--ink);
-  background: var(--paper-raised);
-  box-shadow: 0 1px 3px rgb(var(--shade) / .12);
+@property --os-below {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
 }
-.onscreen select { padding: 5px 3px; color: var(--ink-soft); }
-.onscreen header select { field-sizing: content; font-size: 11.5px; }
-.onscreen form {
-  gap: 3px;
-  border-radius: 20px;
-  background: var(--composer-surface);
-  border: 1px solid var(--line);
-  padding: 4px 5px 4px 12px;
-  margin-top: 3px;
+@keyframes os-goes-on {
+  from {
+    --os-above: 0px;
+    --os-below: 26px;
+  }
+  10%,
+  90% {
+    --os-above: 18px;
+    --os-below: 26px;
+  }
+  to {
+    --os-above: 18px;
+    --os-below: 0px;
+  }
 }
-.onscreen form:has(.os-history-toggle) { padding-inline-start: 5px; }
-.onscreen .os-history-toggle { color: var(--ink-faint); }
-.onscreen .os-history-toggle[aria-expanded=true] { color: var(--ink); background: var(--paper-sunk); }
-.onscreen form:focus-within { border-color: var(--line-strong); }
-.onscreen form input {
-  flex: 1; width: 0; min-width: 0; color: var(--ink); background: transparent; padding: 0; border: 0;
-  font: 400 14px/1.4 var(--sans); outline: none; box-shadow: none;
+.os-answer,
+.os-detail {
+  mask-image: linear-gradient(transparent, #000 var(--os-above), #000 calc(100% - var(--os-below)), transparent);
+  animation: os-goes-on linear both;
+  animation-timeline: scroll(self);
 }
-.onscreen form input::placeholder { color: var(--ink-faint); }
-.onscreen .os-stop, .onscreen .os-send, .onscreen .os-mic[aria-pressed=true] { background: var(--ink); color: var(--paper); }
-.onscreen .os-stop:hover, .onscreen .os-send:hover, .onscreen .os-mic[aria-pressed=true]:hover { background: var(--ink-soft); }
-.onscreen .os-wave { gap: 2px; height: 24px; }
-.onscreen .os-wave i { width: 2px; border-radius: 3px; background: currentColor; transition: height 60ms linear; }
-.onscreen .os-summary { display: flex; align-items: center; justify-content: space-between; flex: 1; min-width: 0; gap: 3px; padding: 5px 4px; }
-.onscreen .os-caption {
-  margin: 2px 0 4px;
-  padding-inline: 7px;
-  color: var(--ink-soft);
-  overflow-wrap: anywhere;
-  max-height: 2lh;
-  overflow: auto;
-}
-.onscreen .os-answer {
-  margin: 5px 0 8px;
-  padding-inline: 7px;
-  font: 400 14px/20px var(--sans);
-  max-height: 8lh;
-  overflow: auto;
-  overflow-wrap: anywhere;
-}
-.onscreen .os-answer .prose { font: inherit; }
-.onscreen:has(.os-caption) .os-answer { max-height: 6lh; }
-.onscreen .os-history {
-  margin: 1px 5px 7px;
-  font-size: 12px;
-  color: var(--ink-soft);
-}
-.onscreen .os-history-actions { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
-.onscreen .os-history-actions span { flex: 1; margin-inline-start: 2px; font-weight: 500; }
-.onscreen .os-history button { padding: 4px 7px; color: var(--ink); }
-/* A second click in the same place can only cancel, never confirm deletion. */
-.onscreen .os-history .os-forget { order: -1; color: var(--paper); background: var(--mark-warn); }
-.onscreen .os-history [role=alert] { color: var(--mark-warn); }
-.onscreen .os-transcript {
-  font: 400 13px/19px var(--sans);
-  color: var(--ink);
-  overflow-wrap: anywhere;
-  padding-inline: 2px;
-  max-height: 9lh;
-  overflow: auto;
+
+.os-detail {
+  max-height: 96px;
+  margin: 7px -17px 0;
+  padding: 0 17px;
+  overflow-y: auto;
   overscroll-behavior: contain;
-}
-.onscreen .os-transcript article + article { margin-top: 8px; }
-.onscreen .os-transcript [data-role=user] {
-  background: var(--paper-sunk);
-  margin-left: auto;
-  width: fit-content;
-  max-width: 88%;
-  padding: 5px 10px;
-  border-radius: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+  font: var(--t-small);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.onscreen .os-transcript .prose { font: inherit; }
-.onscreen :is(.os-caption, .os-answer, .os-consent, .os-transcript) { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-.onscreen footer { padding: 6px 5px 0; flex-wrap: wrap; gap: 4px; color: var(--ink-faint); font-size: 12px; }
-.onscreen footer > span { flex: 1 1 90px; min-width: 0; overflow-wrap: anywhere; max-height: 64px; overflow: auto; }
-.onscreen footer button { flex: none; color: var(--ink); padding: 2px 4px; }
-.onscreen .os-live { display: flex; align-items: center; gap: 4px; padding: 5px; white-space: nowrap; color: var(--ink-soft); }
-.onscreen .os-live[aria-pressed=true], .onscreen .os-indicator { background: var(--paper-sunk); color: var(--ink); }
-.onscreen .os-indicator { display: flex; gap: 5px; max-width: 46%; font-size: 11px; padding: 4px 8px; }
-.onscreen .os-indicator span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.onscreen .os-consent { max-height: 220px; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 7px; font-size: 13px; color: var(--ink-soft); }
-.onscreen .os-consent strong { color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
-.onscreen .os-consent div { display: flex; gap: 5px; flex-wrap: wrap; margin-block: 3px; }
-.onscreen .os-consent .os-destination {
-  align-items: center; justify-content: space-between; font-size: 12px; overflow-wrap: anywhere;
+.os-detail p {
+  margin: 0;
 }
-.onscreen .os-destination select { border-radius: 8px; max-width: 100%; background: var(--paper-sunk); color: var(--ink); }
-.onscreen .os-consent button { padding: 7px 11px; }
-.onscreen .os-consent button:first-child { background: var(--ink); color: var(--paper); }
-/* Keep the display button and all controls visible in action mode. */
-.onscreen header:has(select) .os-live span { display: none; }
-@media (max-width: 392px) {
-  .onscreen header { gap: 1px; }
-  .onscreen .os-live span { display: none; }
-  .onscreen .os-mode button { padding-inline: 5px; font-size: 11.5px; }
-  .onscreen header .os-icon { width: 24px; }
-}
-@media (max-width: 374px) {
-  .onscreen header:has(select) .lighthouse { display: none; }
-}
-@media (max-width: 346px) {
-  .onscreen:not([data-compact]) header { gap: 0; flex-wrap: wrap; padding-block: 3px; }
-  .onscreen header select { padding-inline: 0; font-size: 11px; }
-  .onscreen .os-mode button { padding-inline: 3px; font-size: 11px; }
-  .onscreen header > :last-child { margin-left: auto; }
+.os-detail span {
+  color: var(--ink-faint);
 }
 
-.onscreen[data-compact] { padding: 2px 5px; position: relative; }
-.onscreen .os-summary span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.onscreen .os-summary svg { flex: none; color: var(--ink-faint); }
-.onscreen[data-entry] form {
-  position: absolute; inset: 3px 32px 3px 53px; margin: 0; padding: 0;
-  background: transparent; border: 0; -webkit-app-region: no-drag;
-}
-.onscreen[data-entry] form input { height: 100%; font-size: 12.5px; }
-.onscreen[data-entry] form .os-mic { background: var(--paper-sunk); }
-.onscreen[data-entry] form .os-mic:hover { background: var(--line-strong); }
-.onscreen .os-coast { position: relative; width: 46px; height: 32px; flex: none; }
-.os-coast .lighthouse { position: absolute; top: 0; left: 6px; }
-@media (max-width: 185px) {
-  .onscreen[data-compact] .lighthouse, .onscreen[data-compact] .os-coast { display: none; }
-  .onscreen[data-entry] form { left: 10px; }
-}
-.os-coast > svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke-width: 1.05; }
-@media (prefers-reduced-motion: no-preference) {
-  .os-coast .lighthouse { animation: os-paint .56s steps(1) both; }
-  .os-coast > svg path { stroke-dasharray: 1; animation: os-sketch .52s steps(6) both; }
-  .os-coast > svg path:nth-child(2) { animation-delay: .12s; }
-  .os-coast > svg path:nth-child(3) { animation-delay: .34s; }
-  .onscreen:not([data-compact]) { animation: os-open .14s cubic-bezier(.18,.7,.32,1); }
-}
-@keyframes os-paint {
-  0% { clip-path: polygon(0 98%, 100% 90%, 100% 100%, 0 100%); }
-  15% { clip-path: polygon(0 84%, 100% 71%, 100% 100%, 0 100%); }
-  30% { clip-path: polygon(0 52%, 100% 73%, 100% 100%, 0 100%); }
-  45% { clip-path: polygon(0 54%, 100% 30%, 100% 100%, 0 100%); }
-  60% { clip-path: polygon(0 24%, 100% 37%, 100% 100%, 0 100%); }
-  75% { clip-path: polygon(0 22%, 100% 4%, 100% 100%, 0 100%); }
-  90%, 100% { clip-path: inset(-10%); }
-}
-@keyframes os-sketch { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes os-open {
-  from { transform: translateY(-3px); opacity: .8; }
-  to { transform: translateY(0); opacity: 1; }
-}
-
-.onscreen .os-talkback[aria-pressed=false] { position: relative; color: var(--ink-faint); }
-.onscreen .os-talkback[aria-pressed=false]::after {
-  content: ''; position: absolute; height: 1.5px; width: 20px; background: currentColor;
-  transform: rotate(-45deg); box-shadow: 0 1px var(--paper);
-}
-.onscreen .os-models button { max-width: 100%; overflow-wrap: anywhere; }
-
-/* Let the illustration stand directly over the app under the panel. */
-.onscreen[data-beacon] { height: 66px; padding: 0; background: transparent; }
-.onscreen[data-beacon][data-caption] { height: 122px; }
-.onscreen .os-voice {
-  position: relative; margin: auto; width: 124px; max-width: 100%; height: 66px;
+.os-words {
+  display: flex;
+  flex-wrap: wrap;
   justify-content: center;
+  gap: 4px;
+  margin: 9px -6px -2px;
 }
-.onscreen .os-voice .os-beacon {
-  position: relative; flex: none; width: 64px; height: 64px; padding: 0;
-  display: grid; place-items: center; background: transparent;
+.os-word {
+  min-height: 28px;
+  padding: 4px 13px;
+  border-radius: 14px;
+  font: 500 0.8125rem/1.3 var(--sans);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+  transition: background var(--quick) var(--ease), color var(--quick) var(--ease), opacity var(--quick) var(--ease);
 }
-.onscreen .os-beacon:focus-visible { outline-offset: -3px; }
-.os-coast-print svg { overflow: hidden !important; }
-.os-beacon .os-coast-print { position: absolute; top: -1px; left: -30px; display: block; pointer-events: none; }
-.os-print-ink { filter: drop-shadow(0 .6px .8px rgb(0 0 0 / .18)); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .os-print-ink { filter: invert(.94) drop-shadow(0 1px 1px rgb(0 0 0 / .42)); }
+.os-word:hover {
+  color: var(--ink);
+  background: var(--beam-soft);
 }
-:root[data-theme="dark"] .os-print-ink { filter: invert(.94) drop-shadow(0 1px 1px rgb(0 0 0 / .42)); }
-.os-voice .os-left, .os-voice .os-right {
-  position: absolute; top: 5px; display: flex; flex-direction: column; gap: 1px; align-items: center;
-  background: var(--paper); border-radius: 14px; padding: 2px;
-  box-shadow: inset 0 0 0 1px var(--line), 0 2px 6px rgb(0 0 0 / .18);
-  transition: opacity .14s, transform .16s; opacity: 0; pointer-events: none;
+.os-word[data-main] {
+  color: var(--ink);
+  background: var(--beam-soft);
 }
-.os-voice .os-left { left: 1px; transform: translateX(5px); }
-.os-voice .os-right { right: 1px; transform: translateX(-5px); }
-.onscreen .os-voice .os-icon {
-  width: 23px; height: 25px; padding: 0; border-radius: 50%;
-  color: var(--ink); background: transparent;
+.os-word[data-main]:hover {
+  background: var(--line-strong);
 }
-.onscreen .os-voice .os-icon:is(:hover, :focus-visible) { color: var(--paper); background: var(--ink); }
-.onscreen .os-voice .os-icon svg { width: 14px; height: 14px; }
-.onscreen .os-voice .os-mic[aria-pressed=true] { color: var(--paper); background: var(--ink); }
-.os-voice:is(:hover, :focus-within) .os-coast-print {
-  mask-image: linear-gradient(to right, transparent 17%, black 33%, black 67%, transparent 83%);
+.os-word:disabled {
+  opacity: 0.6;
 }
-.os-voice:is(:hover, :focus-within) :is(.os-left, .os-right) { opacity: 1; transform: none; pointer-events: auto; }
-.onscreen .os-typeahead { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; top: 20px; left: 50%; }
-.onscreen .os-dictation {
-  margin: 0 auto; padding: 7px 14px; width: fit-content; max-width: calc(100% - 16px);
-  max-height: 52px; overflow: hidden; overflow-wrap: anywhere; text-align: center;
-  background: color-mix(in srgb, var(--paper) 96%, transparent); color: var(--ink); border-radius: 16px;
-  box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / .09), 0 3px 7px rgb(0 0 0 / .11);
-  font: 500 14px/19px var(--sans); letter-spacing: -.01em; -webkit-app-region: drag;
+
+/* ── Her keyboard ──────────────────────────────────────────────────────────────────────────────────────── */
+
+/* Always there, so that the first key she presses is already in it. */
+.os-form {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
 }
-.os-dictation > span { display: block; overflow: hidden; max-height: 38px; }
-@media (prefers-reduced-motion: no-preference) {
-  .os-beacon .os-coast-print { animation: os-paint .4s steps(1) both; }
-  .onscreen .os-dictation { animation: os-open .14s ease-out; }
+.os-form[data-open] {
+  position: relative;
+  width: auto;
+  height: auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 8px 7px 8px 17px;
+  opacity: 1;
+}
+/* A fine stroke between what Faro says and what she does. */
+.os-shown + .os-form[data-open]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 17px;
+  right: 17px;
+  height: 1px;
+  background: var(--line-strong);
+  mask-image: var(--brush);
+}
+.os .os-form textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: calc(4 * 1.35 * 1rem + 6px);
+  margin: 0;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  resize: none;
+  field-sizing: content;
+  font: 400 1rem/1.35 var(--sans);
+  color: var(--ink);
+  outline: none;
+  cursor: text;
+  scrollbar-width: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.os-form textarea::placeholder {
+  color: var(--ink-faint);
+  opacity: 1;
 }

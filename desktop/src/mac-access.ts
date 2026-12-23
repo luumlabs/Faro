@@ -79,6 +79,9 @@ export async function openPane(which: unknown): Promise<void> {
   await shell.openExternal(PANES[which])
 }
 
+/** Nothing puts Faro on this list but using the microphone, which macOS asks about by itself. */
+export const openMicrophonePane = () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone')
+
 /**
  * «Reparar»: the switch is on in System Settings but macOS still says no, because that row belongs to an older
  * build of Faro. Takes only Faro's own row out of that one list (`tccutil reset <list> com.faro.desktop`, the «−»

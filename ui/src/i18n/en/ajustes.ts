@@ -1,7 +1,7 @@
 // Settings: one sheet. Few words, said plainly.
 export default {
   openScreen: 'Open',
-  screenDetail: 'Get guidance or control your Mac by voice or text. Choose a shortcut in the File menu.',
+  screenDetail: 'Talk to me about whatever is in front of you: I show you where it is, or do it. Choose the shortcut in the File menu.',
   masSenseVoice: 'SenseVoice · 240 MB · Languages and privacy',
   masParakeet: 'Parakeet · 670 MB · Languages and privacy',
   modoTrabajo: 'Work mode',

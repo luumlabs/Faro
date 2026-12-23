@@ -20,7 +20,7 @@ import { Tailnet } from './tailnet'
 import { tailnetSignIn } from './tailnet-login'
 import { AgentBrowser } from './agent-browser'
 import { KeepAwake, startAtLoginByDefault } from './awake'
-import { macAccess, openPane, repairPane } from './mac-access'
+import { macAccess, openMicrophonePane, openPane, repairPane } from './mac-access'
 import { closeProtectedSetup, protectedSetup } from './protected-setup'
 import { paths } from './paths'
 import { bootstrapPayload, reloadPages } from './bootstrap'
@@ -793,18 +793,33 @@ function toggleQuick() {
 }
 
 const screenKeyFile = () => join(paths.data(), 'screen-shortcut.txt')
+/** What she said about Faro seeing her screen in the panel: whether, and by which provider. */
+const screenSightFile = () => join(paths.data(), 'screen-sight.json')
 const companion = process.platform !== 'darwin' || process.mas ? undefined : new CompanionWindow({
-  ready: () => filesIntact && place.same() && server.isUp && !quitting,
+  ready: () => filesIntact && place.same() && !quitting,
   call: (method, path, body) => server.call(method, path, body),
-  bind: (wc) => {
-    lockToUi(wc, 'companion')
-    return uiUrl().split('#')[0] + '#companion'
+  load: (w) => {
+    logRenderer(w.webContents, 'companion')
+    recoverRenderer(w)
+    lockToUi(w.webContents, 'companion')
+    afterFilesChecked(() => {
+      if (!w.isDestroyed()) void w.loadURL(`${uiUrl().split('#')[0]}#companion`)
+    })
   },
   menus: () => { if (!quitting) { buildMenu(); refreshTray() } },
   save: (key) => { try { writeFileReplacing(screenKeyFile(), key) } catch {} },
+  sight: {
+    get: () => {
+      try {
+        const { on, to } = JSON.parse(readPlainFile(screenSightFile()) ?? '{}')
+        return { on: on !== false, ...(typeof to === 'string' && { to }) }
+      } catch { return { on: true } }
+    },
+    set: (sight) => { try { writeFileReplacing(screenSightFile(), JSON.stringify(sight)) } catch {} },
+  },
+  still: reducedMotion,
   review: (approvalId) => toMain('notification', { approvalId, target: { kind: 'today' } }),
-  access: () => toMain('go', 'settings:mac'),
-  cleanupFailed: () => serverLog('companion_cleanup_failed'),
+  settings: (which) => void (which === 'microphone' ? openMicrophonePane() : openPane(which)).catch(() => toMain('go', 'settings:mac')),
 })
 
 function registerQuickShortcut() {
@@ -1361,7 +1376,7 @@ if (primary) {
     void Promise.allSettled([
       browser ? Promise.resolve(browser.stop()).catch((e) => quitLog(`browser stop failed: ${String(e)}`)) : Promise.resolve(),
       Promise.resolve(tailnet.stop()).catch((e) => quitLog(`tailnet stop failed: ${String(e)}`)),
-      Promise.resolve(companion?.close()).then(() => server.stop()).catch((e) => quitLog(`server stop failed: ${String(e)}`)),
+      Promise.resolve(companion?.close(true)).then(() => server.stop()).catch((e) => quitLog(`server stop failed: ${String(e)}`)),
     ]).finally(() => {
       serverStopped = true
       app.quit()
@@ -1411,7 +1426,7 @@ if (primary) {
     const took: string[] = []
     const mark = (what: string) => took.push(`${what} ${Date.now() - began} ms`)
     // Logging out, restarting or shutting down: macOS says so before it asks the apps to quit (stay-running.ts).
-    const stopMedia = () => { dictation?.close(); quick?.hide(); void companion?.close() }
+    const stopMedia = () => { dictation?.close(); quick?.hide(); void companion?.close(true) }
     powerMonitor.on('lock-screen', stopMedia)
     powerMonitor.on('suspend', stopMedia)
     powerMonitor.on('shutdown', () => quitIntent.poweringOff())
@@ -1453,8 +1468,10 @@ if (primary) {
     // A server that died comes back with new tokens: the page reloads to get its own, and hears the network again.
     // Registered before the first start ends: a restart while the rest of starting goes on must not be missed.
     server.onRestart(() => {
-      stopMedia()
-      reloadPages([win, quick], afterFilesChecked)
+      dictation?.close()
+      quick?.hide()
+      // The panel over her screen goes on with what she was saying as soon as its page is back.
+      reloadPages([win, quick, companion?.window], afterFilesChecked)
       void server.call('PUT', '/api/system/network', tailnet.status).catch(() => undefined)
     })
     server.onFailure((error) => { if (!quitting) void startupFailed(error) })
@@ -1468,7 +1485,7 @@ if (primary) {
     }
     // A window or the ⌥Space panel she opened during that wait loaded with no token (the server was not up): it gets
     // one by loading again, not by staying on «Sin conexión» until Faro is quit.
-    reloadPages([win, quick], afterFilesChecked)
+    reloadPages([win, quick, companion?.window], afterFilesChecked)
     // Whatever changed under the files while the server started is checked before the page loads from them.
     if (!(await files.settled())) return void (files.gone && appMoved())
     showWindow()
@@ -1491,6 +1508,8 @@ if (primary) {
       let saved: string | undefined
       try { saved = readPlainFile(screenKeyFile()) ?? undefined } catch {}
       companion.register(saved)
+      // Its window too, once what she sees first is done: the key then only has to show it.
+      setTimeout(() => { if (!quitting) companion.prepare() }, 3000)
     }
     tailnet.onChange((s) => {
       // The window may be gone (closed, or between two): the network state still reaches the server.

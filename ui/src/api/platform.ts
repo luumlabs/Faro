@@ -1,6 +1,7 @@
 import { bindAndroidDrafts } from './drafts.ts'
 import { TUNNEL_CHECK_MS } from './read-limit.ts'
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import type { PanelCommands, PanelEvent } from '../../../shared/companion-panel.ts'
 import type { MacUpdatesBridge } from './updates.ts'
 import { device, t as tx } from '../i18n/index.ts'
 import { externalStyle } from './device.ts'
@@ -52,10 +53,6 @@ export function endpointUrl(e: Endpoint, path: string, ws = false): string {
   let url = `${e.baseUrl}${path}`
   if (e.tunnel) url += `${url.includes('?') ? '&' : '?'}_ft=${encodeURIComponent(e.tunnel)}`
   return ws ? url.replace(/^http/, 'ws') : url
-}
-
-export interface CompanionHistory {
-  messages: Array<{ role: 'user' | 'assistant'; text: string; at: string }>
 }
 
 export interface DesktopBridge {
@@ -139,13 +136,9 @@ export interface DesktopBridge {
   /** Pauses or resumes every agent; resolves to the new state. */
   setPaused?(paused: boolean): Promise<boolean>
   openCompanion?(): void
-  // Only in the temporary screen panel on the direct Mac build.
-  companion?(command: 'voiceEntry'): Promise<boolean>
-  companion?(command: 'history'): Promise<CompanionHistory>
-  companion?(command: 'forgetHistory'): Promise<void>
-  companion?(command: 'models' | 'mediaOffer' | 'mediaEnd' | 'mute' | 'interrupt' | 'video' | 'voice' | 'pcm' | 'start' | 'send' | 'stop' | 'close' | 'resize' | 'point' | 'clear' | 'access' | 'review' | 'settings', data?: unknown): Promise<unknown>
-  onCompanionMedia?(cb: (event: unknown) => void): () => void
-  onCompanion?(cb: (event: string) => void): () => void
+  /** The panel over her screen (views/Companion.tsx), only on the direct Mac build: what its page asks for, and what it is told. */
+  companion?<C extends keyof PanelCommands>(command: C, ...data: PanelCommands[C][0] extends undefined ? [] : [PanelCommands[C][0]]): Promise<PanelCommands[C][1]>
+  onCompanion?(cb: (event: PanelEvent) => void): () => void
   // Quick panel (⌥Space) only.
   quickHide?(): void
   quickWorking?(working: boolean): void

@@ -334,10 +334,5 @@ forgetActual	Network
 forgetActual	Cookies
 # The canvas operation that adds light to the dark (ui/src/art/CoastFilm.tsx): a keyword, not a word.
 coastFilm	lighter
-# Screen panel IPC verb, SVG paths and CSS alignment.
-companion	clear
-companionMarker	clear
-companionMarker	center
-companionMarker	M 40 29 Q 37 10 9 6 M 18 2 L 8 6 L 14 15
-companionMarker	M 24 -23 C -4 -36 -42 -20 -42 3 C -42 32 37 37 42 2 C 45 -15 24 -29 5 -27
-companionMarker	M 4 4 L 11 11 H 34 V 25 L 27 32 H 11 V 11 M 27 32 V 25 H 34 M 17 17 H 28 M 17 22 H 23
+# What the close picture of the screen is around (desktop/src/companion-eyes.ts).
+companionEyes	pointer

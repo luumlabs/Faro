@@ -477,7 +477,7 @@ jobs:
       - name: Build desktop
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run build -w desktop
-      - name: Exercise the on-screen panel with a synthetic microphone and two displays
+      - name: Exercise the on-screen panel with a synthetic microphone
         run: npm run test:companion -w desktop
       - name: Prepare Go for the tailnet sidecar
         id: sidecar-go

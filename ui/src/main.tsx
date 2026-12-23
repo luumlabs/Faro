@@ -40,17 +40,20 @@ if (new URLSearchParams(location.search).has('still')) document.documentElement.
 // Con la ventana detrás de otra, minimizada u oculta (el panel de ⌥Espacio guardado), lo que se mueve solo se queda
 // quieto: nadie lo mira y repintarlo gasta batería (art.css `data-away`).
 // (Solo en la Mac se mira también el foco: en el iPhone la página no siempre dice tenerlo aunque esté delante.)
-// The floating companion stays visible over the app receiving the keystrokes.
-const companion = location.hash === '#companion' && !!window.faroDesktop?.companion && !Capacitor.isNativePlatform()
-if (companion) document.documentElement.dataset.companion = ''
 const inMac = 'faroDesktop' in window
 const away = () => {
-  if (document.hidden || (inMac && !companion && !document.hasFocus())) document.documentElement.dataset.away = ''
+  if (document.hidden || (inMac && !document.hasFocus())) document.documentElement.dataset.away = ''
   else delete document.documentElement.dataset.away
 }
-for (const event of ['focus', 'blur']) window.addEventListener(event, away)
-document.addEventListener('visibilitychange', away)
-away()
+// The panel over her screen is looked at while another app has the keyboard, and kept awake while nobody sees it: it is
+// the page itself that knows (views/Companion.tsx).
+const companion = location.hash === '#companion' && !!window.faroDesktop?.companion && !Capacitor.isNativePlatform()
+if (companion) document.documentElement.dataset.companion = ''
+else {
+  for (const event of ['focus', 'blur']) window.addEventListener(event, away)
+  document.addEventListener('visibilitychange', away)
+  away()
+}
 
 // «#quick»: el panel de ⌥Espacio, en su propia ventana de la Mac. Se conecta solo y no arranca el armazón.
 const quick = location.hash === '#quick' && !Capacitor.isNativePlatform()

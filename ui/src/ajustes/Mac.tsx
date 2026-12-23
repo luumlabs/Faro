@@ -165,7 +165,7 @@ export function MacAcceso({ children }: { children?: ReactNode }) {
   return (
     <>
       {bridge?.openCompanion && (
-        <Line label={t('quick.screen')} detail={t('ajustes.screenDetail')}>
+        <Line label={t('companion.title')} detail={t('ajustes.screenDetail')}>
           <Word onClick={bridge.openCompanion}>{t('ajustes.openScreen')}</Word>
         </Line>
       )}

@@ -93,8 +93,7 @@ contextBridge.exposeInMainWorld('faroDesktop', {
   } : {}),
   ...(location.hash === '#companion' && !boot.managedByStore ? {
     companion: (name: string, data?: unknown) => ipcRenderer.invoke('faro:companion', name, data),
-    onCompanionMedia: (cb: (event: unknown) => void) => listen('faro:companionMedia', cb),
-    onCompanion: (cb: (event: string) => void) => listen('faro:companion', cb),
+    onCompanion: (cb: (event: unknown) => void) => listen('faro:companion', cb),
   } : {}),
   quickHide: () => ipcRenderer.send('faro:quickHide'),
   ...(location.hash === '#quick' ? { quickWorking: (working: boolean) => ipcRenderer.send('faro:quickWorking', working) } : {}),

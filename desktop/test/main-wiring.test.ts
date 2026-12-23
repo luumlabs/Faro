@@ -87,7 +87,7 @@ test('a refusal records the executable Faro opened with, not whatever is at the 
 })
 
 test('pages open before the first start finished are loaded again, and a restart loads them again too (B038)', () => {
-  const reloads = [...main.matchAll(/reloadPages\(\[win, quick\], afterFilesChecked\)/g)]
+  const reloads = [...main.matchAll(/reloadPages\(\[win, quick, companion\?\.window\], afterFilesChecked\)/g)]
   assert.equal(reloads.length, 2, 'once when the first start is ready, once on every restart')
   const onRestart = main.indexOf('server.onRestart(')
   const start = main.indexOf('server.start().then(')

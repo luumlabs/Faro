@@ -440,9 +440,8 @@ test('main.tsx draws the panel on #quick instead of the app, without the shell, 
 
 test('the panel’s words exist in both languages, key for key', () => {
   assert.deepEqual(Object.keys(en).sort(), Object.keys(es).sort())
-  const panels = view + read('../src/views/Companion.tsx') + read('../src/components/useScreenMedia.ts')
-  for (const k of panels.matchAll(/'quick\.([A-Za-z]+)'/g)) assert.ok(k[1]! in es, `quick.${k[1]}`)
-  for (const k of Object.keys(es)) assert.match(panels, new RegExp(`'quick\\.${k}'`), `quick.${k} is not used`)
+  for (const k of view.matchAll(/'quick\.([A-Za-z]+)'/g)) assert.ok(k[1]! in es, `quick.${k[1]}`)
+  for (const k of Object.keys(es)) assert.match(view, new RegExp(`'quick\\.${k}'`), `quick.${k} is not used`)
 })
 
 test('why something did not go is read from the status code, never from the server\'s words', () => {

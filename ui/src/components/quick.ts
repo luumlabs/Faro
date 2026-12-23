@@ -98,6 +98,8 @@ export interface QuickTurn {
   working: boolean
   /** What it is doing now, or what it did — only what happened is said as done (chat/work.ts). */
   line?: LineNow
+  /** The step that line is about, for its drawing (chat/action-art.ts). */
+  step?: { name: string; icon: string }
   /** It cannot go on without her; the cards are in the app. */
   needs?: 'permission' | 'question' | 'handoff'
   /** The turn has something the panel does not draw (a chart, a picture, a receipt). */
@@ -155,6 +157,7 @@ export function quickTurn({ conversationId, messages, after, requestId, running,
   const rows = stepRows({ conversationId, messages: now.messages, live: live, waiting: live && approvals.length > 0, asked: approvals, names })
   const working = live && (approvals.length > 0 || rows.some((r) => r.state === 'running' || r.state === 'waiting') || !now.reading.answer.trim())
 
+  const at = working ? rows.findLast((r) => r.state === 'running' || r.state === 'waiting') ?? rows.at(-1) : undefined
   let line: LineNow | undefined
   // While it waits on her the sentence that says so is the line: «Espera tu permiso» is not said twice.
   if (working) line = needs ? undefined : liveLine(lineEvents(now.messages, rows, now.reading.notes), { retries: draft?.retries, long })
@@ -171,6 +174,7 @@ export function quickTurn({ conversationId, messages, after, requestId, running,
     writing: now.writing,
     working,
     line,
+    step: at && { name: at.step.name, icon: at.view.icon },
     needs,
     more: stretches.some((s) => s.plain.length > 0 || s.visuals.length > 0 || s.pictures.length > 0),
     failed,

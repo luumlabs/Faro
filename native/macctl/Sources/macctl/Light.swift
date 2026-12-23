@@ -35,11 +35,13 @@ enum Light {
         case "watch":
             chat = a.string("conversationId")
             panel = a.int("window").flatMap { id in CGWindowID(exactly: id).flatMap { id in a.point().map { (id, $0) } } }
+            Overlay.panelShown(on: panel?.window)
             listen()
             answer()
         case "unwatch":
             clear()
             chat = nil
+            Overlay.panelShown(on: nil)
             monitor.map(NSEvent.removeMonitor)
             monitor = nil
             answer()
@@ -167,7 +169,8 @@ enum Light {
         let now = ProcessInfo.processInfo.systemUptime
         // She can write or scroll for a while on one window: saying so a few times a second is enough.
         if let touched, now - touched.at < 0.25, event.type == .keyDown || event.type == .scrollWheel { return }
-        guard let window = event.type == .keyDown ? writing() : LightTarget.top(at: at), window.layer == 0 else { return }
+        // Through the panel, which is clear but for what it draws: a press on that holds Faro a moment for nothing.
+        guard let window = event.type == .keyDown ? writing() : LightTarget.top(at: at, through: panel?.window), window.layer == 0 else { return }
         touched = (window.id, now)
         Writer.event("companion", [("touch", true), ("pid", .int(Int(window.pid))), ("windowId", .int(Int(window.id)))])
     }

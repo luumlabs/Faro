@@ -8,6 +8,7 @@ import bienvenida from './bienvenida.ts'
 import chat from './chat.ts'
 import chatTurn from './chatTurn.ts'
 import choiceCard from './choiceCard.ts'
+import companion from './companion.ts'
 import concedido from './concedido.ts'
 import conexiones from './conexiones.ts'
 import explorar from './explorar.ts'
@@ -30,6 +31,7 @@ export default {
   chat,
   chatTurn,
   choiceCard,
+  companion,
   concedido,
   conexiones,
   explorar,

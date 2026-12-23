@@ -1,9 +1,7 @@
+import type { EyesEvent } from '../../shared/companion-panel.ts'
 import type { Helper, StartHelper } from './companion-helper.ts'
 
 type Call = (method: string, path: string, body?: unknown) => Promise<any>
-
-/** `ask`: may what is on her screen go to `to`? `shut`: she closed them. `denied`: this Mac does not let Faro see it. */
-export type EyesEvent = { eyes: 'open' | 'shut' | 'denied' | 'away' } | { eyes: 'ask'; to: string }
 
 /** What she said about her screen, kept between openings: open or not, and the last provider she let see it. */
 export interface Sight { on: boolean; to?: string }

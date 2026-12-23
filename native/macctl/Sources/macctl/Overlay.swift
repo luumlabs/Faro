@@ -235,6 +235,7 @@ enum Overlay {
     private nonisolated static let cursorLock = NSLock()
     private nonisolated(unsafe) static var cursorWindowNumber: UInt32?
     private nonisolated(unsafe) static var lightWindowNumber: UInt32?
+    private nonisolated(unsafe) static var panelWindowNumber: UInt32?
     static var handoffPanel: OverlayPanel?
     static var onHandback: (() -> Void)?
     /// Which fade of the pill is the current one (see PillFade).
@@ -393,10 +394,17 @@ enum Overlay {
         cursorLock.unlock()
     }
 
+    /// The panel she has Faro in, while it is open: it lets a click through where it draws nothing, and steps aside where it does.
+    nonisolated static func panelShown(on window: CGWindowID?) {
+        cursorLock.lock()
+        panelWindowNumber = window
+        cursorLock.unlock()
+    }
+
     nonisolated static func ownWindowIds() -> Set<UInt32> {
         cursorLock.lock()
         defer { cursorLock.unlock() }
-        return Set([cursorWindowNumber, lightWindowNumber].compactMap { $0 })
+        return Set([cursorWindowNumber, lightWindowNumber, panelWindowNumber].compactMap { $0 })
     }
 
     // MARK: «Tomar el control»
