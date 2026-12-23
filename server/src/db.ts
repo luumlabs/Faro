@@ -1,7 +1,7 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { assertHealthy, damagedFileToRescue, isCorruption, isTransientWrite, lostDatabase, recoverDatabase, rescueSpending, rescueProgress, snapshotSync, sweepLeftovers, type Recovery } from './services/backups.ts'
+import { assertHealthy, isCorruption, isTransientWrite, lostDatabase, recoverDatabase, snapshotSync, sweepLeftovers, type Recovery } from './services/backups.ts'
 import { OPEN_SPAN, calendarRecordSpan } from '../../shared/calendar-model.ts'
 
 type Row = Record<string, any>
@@ -1518,7 +1518,7 @@ export class Db {
     try {
       raw = Db.open(file)
     } catch (e: any) {
-      // A damaged file (not one that is busy, full or unreadable) is set aside and the newest good copy restored.
+      // A damaged file (not one that is busy, full or unreadable) gives its place to a good one.
       if (!isCorruption(e)) throw e
       try {
         raw?.close()
@@ -1553,12 +1553,6 @@ export class Db {
       if (!indexed) this.raw.exec("INSERT INTO said_fts(said_fts) VALUES ('rebuild')")
     })
     this.ensureStandingBank()
-    // What a restored copy does not know (payments and model spend since it was made) comes back from the damaged file.
-    if (this.recovered) {
-      const damaged = damagedFileToRescue(dataDir, this.recovered.damagedAt)
-      this.recovered.rescued = rescueSpending(this.raw, damaged)
-      this.recovered.progress = rescueProgress(this.raw, damaged)
-    }
     this.spanCalendar(dataDir)
   }
 

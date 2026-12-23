@@ -89,7 +89,7 @@ test('faro.db missing after a recovery was cut: the payments made after the copy
   try {
     assert.equal(app.db.recovered?.reason, 'faltaba el archivo de datos')
     assert.ok(app.db.recovered?.restoredFrom, 'restored from the copy')
-    assert.equal(app.db.recovered?.rescued?.payments, 1, 'the payment was read back from the earlier folder')
+    assert.deepEqual(app.db.recovered?.partly, [], 'everything was read from the earlier folder')
     assert.equal(app.policy.spentCents('rule_pay', 'day'), 9000)
     assert.throws(() => app.vault.authorize(input), /Ya se envió un intento de pago/, 'the same order is not paid twice')
   } finally {

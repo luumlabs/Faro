@@ -56,7 +56,8 @@ import { Backups } from './services/backups.ts'
 import { embedPolicy, isOnDevice, mainProvider, staysOnMac } from './services/side-providers.ts'
 import { sleepClock, type Sleep } from './services/sleep.ts'
 import { followZone } from './services/zone.ts'
-import { endIncognito, INCOGNITO_IDLE_MS } from './gate/privacy.ts'
+import { endIncognito } from './gate/privacy.ts'
+import { INCOGNITO_IDLE_MS } from './services/erase.ts'
 import { bus } from './bus.ts'
 import { removeSavedCopies } from './tools/attachments.ts'
 import { killShellGroups } from './tools/mac.ts'
@@ -354,32 +355,32 @@ export class App {
     const when = r.restoredFrom ? new Date(r.restoredFrom).toLocaleString(language().locale, { dateStyle: 'long', timeStyle: 'short' }) : null
     try {
       this.db.setSetting('backup.recovered', { ...r, at: now() })
-      const late = r.restoredFrom ? this.settleRecovered(Date.parse(r.restoredFrom)) : []
-      const back = r.restoredFrom ? this.backFromCopy() : { pending: [], watches: [] }
-      // What the restored database does not know of her payments (limits, repeated-payment check) was read back from the damaged file.
-      const paid = [r.rescued?.payments ? say('app.pagosDeLaCopia', { n: r.rescued.payments }) : '', r.rescued?.incomplete ? say('app.pagosPorRevisar') : ''].filter(Boolean).join(' ')
+      // What could be read whole of the damaged file is as it was at the last moment, not as in the copy.
+      const missing = (...tables: string[]) => !r.partly || tables.some((t) => r.partly!.includes(t))
+      this.backups.eraseAgain()
+      if (missing('memories')) this.memory.forgetAgain()
+      const late = r.restoredFrom && missing('tasks') ? this.settleRecovered(Date.parse(r.restoredFrom)) : []
+      const back = r.restoredFrom && missing('tasks', 'run_queue', 'approvals') ? this.backFromCopy() : { pending: [], watches: [] }
       const named = (titles: string[]) => {
         const shown = titles.slice(0, NAMED_BACK).map((t) => `«${t}»`)
         return titles.length > NAMED_BACK ? `${shown.join(', ')} ${say('app.yNMas', { n: titles.length - NAMED_BACK })}` : shown.join(', ')
       }
-      const body = when
-        ? [
-            say('app.recupereDeLaCopia', { when }),
-            late.length ? say('app.lasHagoComprobando', { join: named(late) }) : '',
-            back.pending.length ? say('app.vuelveDeLaCopia', { join: named(back.pending) }) : '',
-            back.watches.length ? say('app.vigilanciasDeLaCopia', { join: named(back.watches) }) : '',
-            paid,
-            r.progress && (r.progress.checks || r.progress.asks) ? say('app.progresoRecuperado', { checks: r.progress.checks, asks: r.progress.asks }) : '',
-            r.progress?.incomplete ? say('app.progresoPorRevisar') : '',
-          ].filter(Boolean).join(' ')
-        : [say('app.empeceDeCero'), paid].filter(Boolean).join(' ')
+      const body = [
+        r.partly ? (when ? say('app.rehechaConCopia', { when }) : say('app.rehechaSinCopia')) : when ? say('app.recupereDeLaCopia', { when }) : say('app.empeceDeCero'),
+        late.length ? say('app.lasHagoComprobando', { join: named(late) }) : '',
+        back.pending.length ? say('app.vuelveDeLaCopia', { join: named(back.pending) }) : '',
+        back.watches.length ? say('app.vigilanciasDeLaCopia', { join: named(back.watches) }) : '',
+        // Her limits and the repeated-payment check count from these.
+        missing('ledger', 'payment_attempts') ? say('app.pagosPorRevisar') : '',
+        when && missing('checks', 'asks') ? say('app.progresoPorRevisar') : '',
+      ].filter(Boolean).join(' ')
       this.notifications.send({
         agentId: null,
-        title: when ? say('app.recupereTusDatos') : say('app.empezoEnBlanco'),
+        title: r.partly ? say('app.rehechaTitulo') : when ? say('app.recupereTusDatos') : say('app.empezoEnBlanco'),
         body,
         urgency: 'high',
       })
-      this.activity.add(null, 'backup', when ? say('app.recupereLinea', { when }) : say('app.empeceDeCeroLinea'), { restoredFrom: r.restoredFrom })
+      this.activity.add(null, 'backup', r.partly ? say('app.rehechaLinea') : when ? say('app.recupereLinea', { when }) : say('app.empeceDeCeroLinea'), { restoredFrom: r.restoredFrom })
     } catch (e: any) {
       log.warn('recovery notice:', e?.message ?? e)
     }

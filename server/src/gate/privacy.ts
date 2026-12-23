@@ -555,12 +555,9 @@ export async function eraseAll(app: App, opts: { workDir?: string } = { workDir:
   return erased
 }
 
-/** An incognito chat that sat unused this long has ended. */
-export const INCOGNITO_IDLE_MS = 12 * 3_600_000
-
 /**
  * An incognito chat is not kept: it is deleted when it ends — she starts another conversation with that agent
- * (`agentId`), Faro starts again (`all`), or it sat unused for INCOGNITO_IDLE_MS (`idleMs`) — with its images and
+ * (`agentId`), Faro starts again (`all`), or it sat unused for `idleMs` — with its images and
  * screenshots, what it asked her and what it announced. Returns how many ended.
  */
 export function endIncognito(app: App, which: { agentId?: string; idleMs?: number; all?: boolean }): number {

@@ -45,5 +45,8 @@ export const ERASE = {
     db.run('UPDATE devices SET revoked = 1, revoked_at = ?, revoked_reason = ? WHERE id = ? AND revoked = 0', new Date().toISOString(), reason, id),
 }
 
+/** An incognito chat that sat unused this long has ended (gate/privacy.ts). */
+export const INCOGNITO_IDLE_MS = 12 * 3_600_000
+
 /** One thing deleted: its table and its id. */
 export type Erased = [table: keyof typeof ERASE, id: string]

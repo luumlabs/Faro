@@ -1530,6 +1530,15 @@ export class MemoryService {
     return { ...report, scrubbed: report.places }
   }
 
+  /** faro.db took from a copy what could not be read of it (services/backups.ts): what was forgotten after that copy goes again. */
+  forgetAgain() {
+    for (const m of this.db.all<{ id: string; content: string; created_at: string }>('SELECT id, content, created_at FROM memories')) {
+      const forgotten = this.db.get('SELECT 1 FROM memory_tombstones WHERE hash = ? AND created_at > ?', sha256(normalize(m.content)), m.created_at)
+      // The history it replaced went with the one before.
+      if (forgotten && this.db.get('SELECT 1 FROM memories WHERE id = ?', m.id)) this.forget(m.id)
+    }
+  }
+
   /** A tombstone (hashed words, and hashed delicate cues): a reflection already running does not write it back. */
   private tombstone(content: string, delicate: boolean) {
     this.db.run(
