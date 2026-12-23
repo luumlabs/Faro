@@ -47,7 +47,7 @@ export interface Plugin {
 const RUNNER = `import { pathToFileURL } from 'node:url'
 const [file] = process.argv.slice(2)
 let input = ''
-for await (const chunk of process.stdin) input += chunk
+for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk
 const args = input ? JSON.parse(input) : {}
 try {
   const mod = await import(pathToFileURL(file).href)
@@ -405,11 +405,11 @@ export class Plugins {
       let out = ''
       let err = ''
       const timer = setTimeout(() => child.kill('SIGKILL'), 60_000)
-      child.stdout.on('data', (d) => {
+      child.stdout.setEncoding('utf8').on('data', (d) => {
         out += d
         if (out.length > MAX_OUTPUT) child.kill('SIGKILL')
       })
-      child.stderr.on('data', (d) => {
+      child.stderr.setEncoding('utf8').on('data', (d) => {
         if (err.length < 20_000) err += d
       })
       child.on('error', (e) => { sandboxLaunchFailed(e); reject(e) })

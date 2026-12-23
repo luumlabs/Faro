@@ -38,6 +38,15 @@ test('plugins: an agent-written tool runs, keeps its data, and cannot escape the
   cleanup()
 })
 
+test('plugins: a long text keeps every accent on its way in', async () => {
+  const { db, dir, cleanup } = fresh()
+  const plugins = new Plugins(db, dir)
+  const p = await plugins.write({ name: 'Contar roturas', description: 'x', createdBy: 'agent', tools: [{ name: 'rotas', description: 'x', code: "return args.text.split('\\uFFFD').length - 1" }] })
+  // Wherever the pipe cuts it: between two letters in one of them, inside one in the other.
+  for (const head of ['', 'a']) assert.equal((await plugins.run(p.slug, p.tools[0]!, { text: head + 'ñ'.repeat(100_000) })).text, '0')
+  cleanup()
+})
+
 test('plugins: invalid code is rejected before anything is installed', async () => {
   const { db, dir, cleanup } = fresh()
   const plugins = new Plugins(db, dir)
