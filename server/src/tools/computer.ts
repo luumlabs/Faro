@@ -2607,13 +2607,13 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
 }
 
 /**
- * An app's front window, pictured (even when covered) under the rules every picture of the Mac has: none of a
- * password manager's page nor of a window that holds what the Cofre or she wrote (said as a refusal), none while
- * the Mac is locked (`st` says so, without a picture).
+ * An app's front window, or `windowId` while it is open, pictured (even when covered) under the rules every picture of
+ * the Mac has: none of a password manager's page nor of a window that holds what the Cofre or she wrote (said as a
+ * refusal), none while the Mac is locked (`st` says so, without a picture).
  */
-async function windowShot(ctx: ToolContext, app: string): Promise<{ st: any; image?: { mime: string; data: string } }> {
+async function windowShot(ctx: ToolContext, app: string, windowId?: number): Promise<{ st: any; image?: { mime: string; data: string } }> {
   const out = shotPath()
-  const read = await reading<any>(ctx, 'state', { app, screenshot: true, out, max: 60 }, 40_000).catch(async (e) => {
+  const read = await reading<any>(ctx, 'state', { app, ...(windowId && { windowId }), screenshot: true, out, max: 60 }, 40_000).catch(async (e) => {
     // Without Accessibility the window can still be captured (Screen Recording alone): the app's front window.
     if (!(e instanceof MacToolError) || e.code !== 'no_accessibility') throw e
     const info = await reading<any>(ctx, 'screenshot', { out, app, 'max-width': 1440 }, 40_000)
@@ -2635,7 +2635,7 @@ async function windowShot(ctx: ToolContext, app: string): Promise<{ st: any; ima
     const words = await codesRead(ctx, NOTIFICATION_CENTER).catch(() => undefined)
     if (words !== TOO_SLOW) noteChannelCodes(ctx, words)
   } else if (herChannel(st)) {
-    noteChannelCodes(ctx, await reading<any>(ctx, 'state', { app }, 40_000).catch((e) => {
+    noteChannelCodes(ctx, await reading<any>(ctx, 'state', { app, ...(windowId && { windowId }) }, 40_000).catch((e) => {
       dropImage(st.screenshot)
       throw e
     }))
@@ -2652,7 +2652,7 @@ export async function windowPicture(ctx: ToolContext): Promise<{ mime: string; d
   const app = lastApps.get(ctx.conversationId)
   if (!app) throw new ToolError('No has usado ninguna app de la Mac en esta conversación.')
   try {
-    const { st, image } = await windowShot(ctx, app)
+    const { st, image } = await windowShot(ctx, app, nativeViewState(ctx.app).targets.get(ctx.conversationId)?.windowId)
     if (!image) throw new ToolError(st?.locked ? 'La sesión de la Mac está bloqueada: ahora no hay nada que capturar.' : 'La app no tiene ninguna ventana que se pueda capturar ahora.')
     return typeof st.app?.name === 'string' && st.app.name ? { ...image, app: st.app.name } : image
   } catch (e) {

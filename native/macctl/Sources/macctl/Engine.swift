@@ -221,23 +221,47 @@ enum Engine {
             }
             return (wins[index], index)
         }
-        if let f = AXH.element(AXH.get(c.appEl, kAXFocusedWindowAttribute)) ?? AXH.element(AXH.get(c.appEl, kAXMainWindowAttribute)),
-           let i = wins.firstIndex(where: { CFEqual($0, f) })
-        {
+        if let f = keyWindow(c) ?? AXH.element(AXH.get(c.appEl, kAXMainWindowAttribute)), let i = wins.firstIndex(where: { CFEqual($0, f) }) {
             return (wins[i], i)
         }
         return wins.first.map { ($0, 0) }
     }
 
+    /// The window an element is in as the app lists them: for a sheet, and what is in it, the one the sheet is on.
+    private static func whole(_ el: AXUIElement) -> AXUIElement { AXH.element(AXH.get(el, kAXWindowAttribute)) ?? el }
+
+    /// The app's window that has the keyboard.
+    static func keyWindow(_ c: Ctx) -> AXUIElement? { AXH.element(AXH.get(c.appEl, kAXFocusedWindowAttribute)).map(whole) }
+
+    /// The window of the app that the window server calls `id`.
+    private static func window(_ c: Ctx, id: CGWindowID?) -> AXUIElement? {
+        guard let id else { return nil }
+        return (try? windows(c))?.first { surface(c, of: $0)?.id == id }
+    }
+
+    /// Where a step worked: the window of its control or its point (nil: the keyboard and the menus go to the app's
+    /// own), and the one that had the keyboard before it.
+    struct Worked { var window: AXUIElement?, keyboard: AXUIElement? }
+
+    /// Looked at before the step: a control may be gone once it is pressed.
+    static func works(_ c: Ctx, _ step: Req) -> Worked {
+        var own = step.int("element").flatMap(c.reg.element).map(whole)
+        if own == nil, let p = step.point() ?? step.point("from_x", "from_y") {
+            own = window(c, id: ((try? pictured(c, step)) ?? window(c, at: p))?.id)
+        }
+        return Worked(window: own, keyboard: keyWindow(c))
+    }
+
     /// The companion follows the foreground app, never an arbitrary fallback window of the same process.
     static func requireFront(_ c: Ctx, window: AXUIElement?) throws -> CGWindowInfo? {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == c.pid,
-              let window, let focused = AXH.element(AXH.get(c.appEl, kAXFocusedWindowAttribute)),
-              CFEqual(window, focused) else {
+              let window, let focused = AXH.element(AXH.get(c.appEl, kAXFocusedWindowAttribute)), CFEqual(window, whole(focused)) else {
             throw MacCtlError(ErrorCode.noWindow, "the active window changed; read it again")
         }
         guard let frame = AXH.frame(window) else { return nil }
-        let list = Windows.onScreen(pid: c.pid).filter { $0.layer == 0 && $0.alpha > 0.01 && $0.bounds.width > 1 && $0.bounds.height > 1 }
+        // A sheet is a surface of its own, over the window it is on.
+        let sheet = CFEqual(window, focused) ? nil : AXH.frame(focused)
+        let list = Windows.onScreen(pid: c.pid).filter { w in w.ordinary && w.shows && sheet.map { VisibleWindow.sameFrame(w.bounds, $0) } != true }
         return VisibleWindow.match(list, frame: frame, bounds: { $0.bounds }, title: { $0.title }) {
             AXH.titleButtonFrames(window)
         }
@@ -265,23 +289,24 @@ enum Engine {
         return try await state(c, a).json
     }
 
-    /// `still`: the window reads as it did the last time it was read.
-    static func state(_ c: Ctx, _ a: Req, afterAction: Bool = false) async throws -> (json: JSON, still: Bool) {
+    /// `after`: the reading that answers some steps, by where the last of them worked. `still`: the window reads as it
+    /// did the last time it was read.
+    static func state(_ c: Ctx, _ a: Req, after: Worked? = nil) async throws -> (json: JSON, still: Bool) {
         let maxNodes = min(3000, max(20, a.int("max") ?? 450))
         // How many characters of outline whoever asked can take; a search is given all that was read.
         let room = a.int("room") ?? .max, search = a.bool("search") == true
         let front = a.bool("frontOnly") == true
         // Only a standalone checkFront probe may omit the tree. A post-action
         // observation must always read the controls again before it can be reused.
-        let identityOnly = !afterAction && a.bool("identityOnly") == true
-        let followup = afterAction && front && a.bool("panelFollowup") == true
+        let identityOnly = after == nil && a.bool("identityOnly") == true
+        let followup = after != nil && front && a.bool("panelFollowup") == true
         if identityOnly || followup {
             guard front, a.int("frontPid") == Int(c.pid), !c.app.isTerminated else {
                 throw MacCtlError(ErrorCode.noWindow, "the foreground app changed")
             }
         }
         // targetWindow → windows validates the interactive session before any AX request.
-        let target = try targetWindow(c, index: front ? nil : a.int("window"))
+        let target = try front ? targetWindow(c, index: nil) : shown(c, a, after: after)
         let initial = front ? try requireFront(c, window: target?.el) : nil
         if identityOnly || followup {
             guard let initial, initial.id != 0, !followup || a.int("frontWindowId") == Int(initial.id) else {
@@ -409,6 +434,17 @@ enum Engine {
         let still = !front && reg.seen.map { $0 == (window, lines) } == true
         reg.seen = front ? nil : (window, lines)
         return (o.json, still)
+    }
+
+    /// The window to read: the one that shows what the steps before it did; the one that was read last (`windowId`) while
+    /// it is open; or as targetWindow says.
+    private static func shown(_ c: Ctx, _ a: Req, after: Worked?) throws -> (el: AXUIElement, index: Int)? {
+        let open = try windows(c).map(ElementKey.init)
+        let known = after.map {
+            Batch.shows(worked: $0.window.map(ElementKey.init), keyboard: $0.keyboard.map(ElementKey.init), now: keyWindow(c).map(ElementKey.init), open: open)
+        } ?? window(c, id: a.int("windowId").flatMap(CGWindowID.init(exactly:))).map(ElementKey.init)
+        if let known, let i = open.firstIndex(of: known) { return (known.el, i) }
+        return try targetWindow(c, index: a.int("window"))
     }
 
     /// What an element is (for the server's approval gate, which judges the element, not the model's words).

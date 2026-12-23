@@ -36,6 +36,13 @@ public enum Batch {
         }
     }
 
+    /// The window that shows what a step did: the one it worked in, unless another took the keyboard with it. Nil: the
+    /// app's own shows it, because the step was on none, or it closed.
+    public static func shows<W: Equatable>(worked: W?, keyboard before: W?, now: W?, open: [W]) -> W? {
+        guard let worked, open.contains(worked), now == nil || now == before else { return nil }
+        return worked
+    }
+
     public static func goesOn(_ next: Next, after opened: Opened) -> Bool {
         switch next {
         case .nowhere: return true

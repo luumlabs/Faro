@@ -1,11 +1,13 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { setMacEngine } from '../src/tools/computer.ts'
+import { writeFileSync } from 'node:fs'
+import { setMacEngine, windowPicture } from '../src/tools/computer.ts'
+import { describing } from './support/describing.ts'
 import { fakeEngine, mac, makeWorld } from './support/mac-tools.ts'
 
 /*
- * A window with a long list: what is in view is read, the rest is counted, and it is looked through only for a text that
- * is not in view. Invented data.
+ * What is seen of an app. Of a window with a long list, what is in view is read, the rest is counted, and it is looked
+ * through only for a text that is not in view; and what she is shown is the window Faro worked in. Invented data.
  */
 
 after(() => setMacEngine(undefined))
@@ -51,4 +53,24 @@ test('one that is not is looked for in the rows out of view, and what there was 
 test('waiting for a text to appear is about what is in view', async () => {
   const { asked } = await look({ find: ['factura de mayo'], wait_ms: 30 })
   assert.ok(asked.length > 1 && asked.every((a) => !a.search))
+})
+
+test('the picture she is shown is of the window the last step worked in, though the app has another in front', async () => {
+  const { ctx, cleanup } = makeWorld()
+  const pictured: number[] = []
+  fakeEngine((cmd, args) => {
+    if (cmd === 'describe') return describing(() => ({ app: STATE.app, role: 'AXButton', title: 'Archivar' }))(args)
+    if (cmd === 'act') return { ok: true, steps: [{ action: 'click', route: 'ax' }], state: { ...STATE, window: 'Factura', windowId: 901, text: '[9] Button "Archivar"' } }
+    if (cmd !== 'state') return {}
+    if (!args.screenshot) return { ...STATE, text: SEEN }
+    pictured.push(args.windowId)
+    writeFileSync(args.out, 'png')
+    return { ...STATE, window: 'Factura', windowId: args.windowId, text: '', screenshot: { path: args.out, width: 10, height: 10, scale: 1, origin: { x: 0, y: 0 } } }
+  })
+  try {
+    const args = { app: 'Correo de prueba', element: 9, efecto: 'organizar', para_que: 'Archivar la factura' }
+    await mac('mac_click').run(args, { ...ctx, action: await mac('mac_click').describe(args, ctx) })
+    const { data, app } = await windowPicture(ctx)
+    assert.deepEqual([pictured, app, Buffer.from(data, 'base64').toString()], [[901], 'Correo de prueba', 'png'])
+  } finally { cleanup() }
 })

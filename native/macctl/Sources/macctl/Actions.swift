@@ -125,6 +125,7 @@ enum Act {
         defer { pulse.end() }
         var openings = Openings(c)
         var last: StepResult?
+        var worked = Engine.Worked()
         for (i, step) in steps.enumerated() {
             if let e = takenOver(i, step) { throw e }
             let r: StepResult
@@ -157,6 +158,7 @@ enum Act {
                 // With her at the app Faro works in, what a step opens is hers to see.
                 if !front { Front.hold() }
                 defer { Front.stepped() }
+                if step.string("action") != "wait" { worked = Engine.works(c, step) }
                 pulse.listen()
                 r = try await perform(step, c, explicitForeground: explicitForeground || step.bool("foreground") == true)
             } catch let e as MacCtlError {
@@ -200,13 +202,13 @@ enum Act {
             let pressed = steps.prefix(results.count).contains { StepKind.presses(action: $0.string("action") ?? "", text: $0.string("text"), key: $0.string("key")) }
             do {
                 pulse.wait(patience: 0.25, limit: 1)
-                var state = try await Engine.state(c, Req(st), afterAction: true)
+                var state = try await Engine.state(c, Req(st), after: worked)
                 // A press that shows nothing yet usually shows it a moment later (a list loading, a message going out).
                 // Reporting no change now is how an agent ends up pressing twice: look once more.
                 if pressed, state.still, !Flags.shared.abortRequested {
                     pulse.listen()
                     pulse.wait(patience: 0.75, limit: 1.5)
-                    state = try await Engine.state(c, Req(st), afterAction: true)
+                    state = try await Engine.state(c, Req(st), after: worked)
                 }
                 // Of a window she is looking at it is not known whether it reads as before.
                 if let last, pulse.answered || !front { learned(last, answered: pulse.answered || !state.still) }

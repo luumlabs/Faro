@@ -53,4 +53,21 @@ final class BatchTests: XCTestCase {
         XCTAssertEqual(next("menu"), .menuBar)
         XCTAssertEqual(next("wait"), .nowhere)
     }
+
+    func testAStepIsAnsweredWithTheWindowItWorkedIn() {
+        let open = ["en primer plano", "detrás"]
+        // The app goes on writing in the one in front: it would seem that nothing changed.
+        XCTAssertEqual(Batch.shows(worked: "detrás", keyboard: open[0], now: open[0], open: open), "detrás")
+        XCTAssertEqual(Batch.shows(worked: "detrás", keyboard: nil, now: nil, open: open), "detrás")
+    }
+
+    func testAWindowThatTookTheKeyboardIsWhatTheStepDid() {
+        XCTAssertNil(Batch.shows(worked: "detrás", keyboard: "en primer plano", now: "recién abierta", open: ["recién abierta", "en primer plano", "detrás"]))
+        XCTAssertNil(Batch.shows(worked: "detrás", keyboard: nil, now: "recién abierta", open: ["recién abierta", "detrás"]))
+    }
+
+    func testWithoutAWindowOfItsOwnTheAppsIsRead() {
+        XCTAssertNil(Batch.shows(worked: nil, keyboard: "carta", now: "carta", open: ["carta"]), "keys, or a menu")
+        XCTAssertNil(Batch.shows(worked: "cerrada", keyboard: "carta", now: "carta", open: ["carta"]))
+    }
 }
