@@ -193,7 +193,7 @@ const browserOpen = defineTool<{ url: string }>({
   describe: (a, ctx) => {
     // After untrusted content, only an address that came from outside as it is (tools/provenance.ts): one the agent
     // puts together could carry the person's data to that site. Refused with what to do instead, never asked.
-    if (!ctx.app.collaboration?.authorizesBrowserUrl(ctx, a.url, true)) checkOutboundUrl(ctx, a.url, 'browser_open')
+    checkOutboundUrl(ctx, a.url, 'browser_open')
     return { tool: 'browser_open', category: 'browser', tier: 0, title: say('browserTools.abrirUrl', { url: a.url }), details: {}, domain: domainOf(a.url) }
   },
   async run(a, ctx) {
@@ -904,7 +904,6 @@ async function clickAction(ctx: ToolContext, ref: unknown, effect: unknown, purp
   const domain = domainOf(d.url)
   const label = d.label || d.tag
   await requireVerification(ctx, d)
-  ctx.app.collaboration?.requireConnectionControl(ctx, d)
   await assertCodeSend(ctx, domain, effect)
   return declaredAction(ctx, tool, readEffect(effect), readPurpose(purpose, `Pulsar «${label}» en ${domain}`), domain, { Sitio: domain ?? d.url, Elemento: label })
 }
@@ -927,7 +926,6 @@ async function pointAction(ctx: ToolContext, x: unknown, y: unknown, effect: unk
   const domain = domainOf(d.url)
   const label = d.label || d.tag || 'un punto de la página'
   await requireVerification(ctx, d)
-  ctx.app.collaboration?.requireConnectionControl(ctx, d)
   if (d.sensitive) throw new ToolError('Ahí hay un campo de contraseña, código o tarjeta: no lo pulses por coordenadas. Usa su referencia [eN] (browser_type, browser_fill_login, browser_fill_card).')
   await assertCodeSend(ctx, domain, effect)
   return declaredAction(ctx, 'browser_click', readEffect(effect), readPurpose(purpose, `Pulsar «${label}» en ${domain}`), domain, { Sitio: domain ?? d.url, Elemento: label, Punto: `${at.x}, ${at.y}` })
@@ -1000,7 +998,7 @@ async function assertCodePlace(ctx: ToolContext, url: string, text: unknown, eff
   const domain = domainOf(url)
   await assertNoMoney(ctx, domain, effect, text)
   const from = domain && codeIsFrom(ctx.conversationId, text, { site: domain })
-  if (domain && ((from && await codeHost(ctx, domain, from)) || ctx.app.collaboration?.authorizesBrowserUrl(ctx, url))) return
+  if (domain && from && await codeHost(ctx, domain, from)) return
   try {
     ctx.app.activity?.add(ctx.agent.id, 'blocked', say('browserTools.noEscribiElCodigoEnDomain', { domain: domain ?? url }))
   } catch {}
@@ -1150,7 +1148,6 @@ function sensitiveKeyVerdict(rawKey: string): 'allow' | 'typing' | 'shortcut' {
  */
 async function keyVerification(ctx: ToolContext, key: string, consume = false) {
   const d = await ctx.app.bridge.call<Described>('focused', { sessionKey: ctx.conversationId }, { signal: ctx.signal })
-  if (/^(?:Enter|Return|Space|Spacebar)$/i.test(key)) ctx.app.collaboration?.requireConnectionControl(ctx, d)
   if (d?.sensitive) {
     const verdict = sensitiveKeyVerdict(key)
     if (verdict === 'shortcut') {
@@ -1209,7 +1206,6 @@ const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: 
       if (ctx.action?.domain && here !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a mirarla')
       const described = await ctx.app.bridge.call<Described>('describeAt', { sessionKey: ctx.conversationId, ...at }, { signal: ctx.signal })
       const verificationDocumentId = await requireVerification(ctx, described, true)
-      ctx.app.collaboration?.requireConnectionControl(ctx, described)
       await spendAuthorization(ctx, here)
       clickedOn(ctx, url)
       const r = await ctx.app.bridge.call<{ url: string; title: string; under?: string }>('clickAt', { sessionKey: ctx.conversationId, ...at, count, button, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }, { signal: ctx.signal })
@@ -1220,7 +1216,6 @@ const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: 
     if (ctx.action?.domain && domain !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a leerla')
     if (before.file) return { content: `Ese botón abre el selector de archivos del sistema, que no puedo usar. Usa browser_upload con ${a.ref} y la ruta de los archivos.` }
     const verificationDocumentId = await requireVerification(ctx, before, true)
-    ctx.app.collaboration?.requireConnectionControl(ctx, before)
     await spendAuthorization(ctx, domain)
     clickedOn(ctx, before.url)
     const r = await ctx.app.bridge.call<{ url: string; title: string; trusted?: boolean; marked?: 'disabled' | 'readonly' }>('click', { sessionKey: ctx.conversationId, ref: checkRef(a.ref), count, button, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }, { signal: ctx.signal })
@@ -1495,7 +1490,7 @@ export async function sealUploads(agentId: string, dataDir: string, files: strin
 // local search results from its direct instruction. Bind both to this document.
 function workUpload(ctx: ToolContext, paths: string[], page: Described): string | undefined {
   if (!page.documentId || !page.url.startsWith('https://') || !autoMode(ctx) ||
-      ctx.signal.aborted || ctx.depth !== 0 || ctx.task || ctx.pass) return
+      ctx.signal.aborted || ctx.depth !== 0 || ctx.pass) return
   const order = activeOrder(ctx)
   const ref = ctx.background && (ctx.alone === 'routine' || ctx.alone === 'more') ? ctx.routineRef : undefined
   const task = ref && ctx.app.runtime.routineIn(ctx.conversationId) === ref.id ? ctx.app.tasks.find(ref.id) : undefined
@@ -1558,7 +1553,6 @@ const browserUpload = defineTool<{ ref: string; files: string[]; efecto?: Effect
     if (!d.file) {
       if (!ctx.action?.browserUploadClick) throw new ToolError('La página cambió desde que se aprobó; vuelve a leerla')
       await requireVerification(ctx, d, true)
-      ctx.app.collaboration?.requireConnectionControl(ctx, d)
       await assertCodeSend(ctx, domainOf(d.url), a.efecto)
       readEffect(a.efecto)
       readPurpose(a.para_que, `Pulsar «${d.label || d.tag}»`)
@@ -1908,9 +1902,8 @@ function sentence(text: string): string {
 
 /**
  * How long browser_handoff waits within the turn: what a CAPTCHA or a quick code takes. Past it the turn ends and
- * her «Listo, sigue» continues the agent in a turn of its own (services/handoff.ts), or inside its delegated task,
- * which stays open meanwhile (agents/dispatch.ts windowBack): no run held for minutes, no second «Te toca»
- * (docs/auditoria-ui/05 A5).
+ * her «Listo, sigue» continues the agent in a turn of its own (services/handoff.ts): no run held for minutes, no
+ * second «Te toca» (docs/auditoria-ui/05 A5).
  */
 export const HANDOFF_WAIT_MS = 75_000
 
@@ -1971,11 +1964,10 @@ const browserHandoff = defineTool<{ reason: string; motivo?: string }>({
     // untrusted content, on a site she never named nor used with Faro (tools/provenance.ts knownSite): a page asking
     // for a password there is refused (a lookalike sign-in reached from an email or a page), never asked; anything
     // else (a CAPTCHA, a code) is handed over with the real site and «sitio nuevo» in the notice and on the card.
-    const authorized = !!(url && ctx.app.collaboration?.authorizesBrowserUrl(ctx, url))
-    const unknown = !!(ctx.tainted && domain && !knownSite(ctx, domain) && !authorized)
+    const unknown = !!(ctx.tainted && domain && !knownSite(ctx, domain))
     // Her naming a brand as a word does not make a site hers where the name sits under a new ending anyone can
     // register (paypal.support, bbva.app): «sitio nuevo» shows there, and a password page there is refused too.
-    const warn = !!(ctx.tainted && domain && !knownSite(ctx, domain, undefined, nameFitsEnding(domain)) && !authorized)
+    const warn = !!(ctx.tainted && domain && !knownSite(ctx, domain, undefined, nameFitsEnding(domain)))
     if (warn) {
       const shown = await ctx.app.bridge.call<{ password?: boolean }>('text', { sessionKey: ctx.conversationId, noReopen: true }).catch(() => ({ password: true }))
       if (shown?.password) {

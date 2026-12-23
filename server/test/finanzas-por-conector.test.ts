@@ -17,7 +17,7 @@ const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { bankConnector } = await import('../src/services/mcp-money.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
-const { bankAccess, bankCarried, bankCeiling, bankRefusal, carryBank, mayReceiveBank, notebookFor, saveNotebook } = await import('../src/services/bank-context.ts')
+const { bankAccess, bankCarried, carryBank, mayReceiveBank, notebookFor, saveNotebook } = await import('../src/services/bank-context.ts')
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 
 type Call = { name: string; args: unknown }
@@ -260,16 +260,6 @@ test('what carries her bank data reaches only the main agent: no setting opens i
   // The old grants of Finanzas, if any were left, open nothing.
   app.db.setSetting('banking.grants', { [other.id]: 'transactions' })
   assert.equal(mayReceiveBank(app, other.id, 2), false)
-  assert.match(bankRefusal(app, 2, other)!, /Taller no tiene acceso/)
-  assert.match(bankRefusal(app, 2, other, true)!, /El resultado lleva datos del banco/)
-  assert.equal(bankRefusal(app, 2, main), undefined)
-  assert.equal(bankCeiling(app, [main.id]), 2)
-  assert.equal(bankCeiling(app, [main.id, other.id]), 0)
-  // Handing work on: from a chat that read her movements, never to another agent; to the main agent, yes.
-  assert.equal(app.broker.route(main, other, 'task', 2).ok, false)
-  assert.equal(app.broker.route(main, other, 'task', 2).bank, true)
-  assert.equal(app.broker.route(main, other, 'task', 0).ok, true)
-  assert.equal(app.broker.route(other, main, 'ask', 2).ok, true)
   // A memory learned where her movements were read: the main agent may know it, another agent may not (its learner may).
   const m = app.memory.remember({ content: 'Gasta unos 40 € a la semana en la panadería inventada.', kind: 'fact', agentId: main.id })
   app.db.run('UPDATE memories SET bank = 2 WHERE id = ?', m.id)

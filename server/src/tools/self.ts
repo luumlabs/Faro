@@ -68,7 +68,7 @@ async function toolLines(ctx: ToolContext): Promise<string[]> {
   // the registry loads this file.
   const { baseGroups } = await import('./registry.ts')
   const here = baseGroups(app)
-  // A delegated task may carry fewer groups than the agent has (its capability).
+  // A routine may carry fewer groups than the agent has (tasks.cap).
   const mine = agent.tools.filter((g) => here.has(g) && (!ctx.cap || ctx.cap.includes(g)))
   const on = mine.filter((g) => !disabled.has(g))
   const off = mine.filter((g) => disabled.has(g))
@@ -182,11 +182,11 @@ export function readOutsideThisTurn(ctx: ToolContext): boolean {
   }
 }
 const NOT_LIVE =
-  'Los ajustes solo se cambian cuando tu persona te lo pide en un chat contigo: no en tareas programadas, pasadas de fondo, encargos de otros agentes ni continuaciones automáticas. Si crees que conviene, propónselo y que lo decida ella.'
+  'Los ajustes solo se cambian cuando tu persona te lo pide en un chat contigo: no en tareas programadas, pasadas de fondo ni continuaciones automáticas. Si crees que conviene, propónselo y que lo decida ella.'
 
 /** Her own message behind this turn, in a normal chat with her at the top level; undefined for anything else. */
 export function liveRequest(ctx: ToolContext): string | undefined {
-  if (ctx.depth !== 0 || ctx.background || ctx.pass || ctx.task) return undefined
+  if (ctx.depth !== 0 || ctx.background || ctx.pass) return undefined
   try {
     const conversation = ctx.app.conversations.get(ctx.conversationId)
     const message = ctx.humanMessageId ? ctx.app.conversations.message(ctx.humanMessageId) : undefined

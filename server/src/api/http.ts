@@ -62,7 +62,6 @@ import { cancelProviderKey, keyHasCredentialBeside, keyWrittenInChat, providerKe
 import { readerRoutes } from './reader.ts'
 import { readRefs } from '../services/refs.ts'
 import { moneyRoutes } from './money.ts'
-import { agentRoutes } from './agents.ts'
 import { computerRoutes } from './computer.ts'
 import { handoffRoutes } from './handoffs.ts'
 import { listActiveHandoffs } from '../services/handoff.ts'
@@ -240,7 +239,6 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     agents: app.agents.list(),
     providers: app.providers.list(),
     approvals: app.approvals.list('pending').filter(a => who.kind === 'desktop' || !isCompanion(a.conversationId)).map((a) => app.runtime.marked(a)),
-    collaborations: app.collaboration.list(),
     vaultCreates: listVaultCreates(app),
     running: app.runtime.running().filter(id => who.kind === 'desktop' || !isCompanion(id)),
     taskProgress: visibleRuns(who.kind === 'desktop', app.runtime.runningProgress()),
@@ -595,8 +593,8 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     const agent = app.agents.get(params.id!)
     if (agent.role === 'main') throw new UserError(say('http.elAgentePrincipalNoSePuede'))
     const memories = app.memory.handOver(agent.id, query.get('memories') === 'forget' ? 'forget' : 'pass', app.agents.main()?.id ?? null)
-    // Archiving also takes back everything that acted for it: its grants in both directions, its collaboration
-    // permissions and open requests, its routines and planned checks, and what it is doing now (agent-retirement.ts).
+    // Archiving also takes back everything that acted for it: its routines and planned checks, and what it is doing now
+    // (agent-retirement.ts).
     let failed: unknown
     try {
       app.agents.archive(params.id!)
@@ -985,7 +983,6 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     if (!['approve', 'always', 'deny'].includes(decision)) throw new UserError(say('http.decisionInvalida'))
     const approval = app.approvals.get(params.id!)
     if (isCompanion(approval.conversationId)) macOnly(who, app.host)
-    if (approval.action.collaboration) app.collaboration.validateDecision(approval.id, body.fingerprint, decision)
     let strong = false
     let by = 'desktop'
     if (who.kind === 'desktop') strong = who.strong
@@ -1001,10 +998,6 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   })
 
   // ── Rules ──
-  on('POST', '/api/collaborations/:id/cancel', ({ params }) => app.collaboration.cancel(params.id!))
-  on('GET', '/api/collaboration-grants', () => app.collaboration.grants())
-  on('POST', '/api/collaboration-grants/:id/revoke', ({ params }) => { app.collaboration.revoke(params.id!); return { ok: true } })
-
   on('GET', '/api/rules', () => app.policy.rules())
   // A phone signs a new rule together with a one-time nonce, so a captured signature cannot be replayed.
   // Automatic mode: agents act without asking except for money. Turning it on is as strong as an allow-everything
@@ -1424,7 +1417,6 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   for (const r of protonRoutes(app)) on(r.method, r.path, r.handler, r) // Proton setup sheet: /api/connectors/proton/*
 
   for (const r of readerRoutes(app)) on(r.method, r.path, r.handler as Handler) // Faro's reader: /api/reader/…
-  for (const r of agentRoutes(app)) on(r.method, r.path, r.handler as Handler) // Grants between agents: /api/grants
   for (const r of computerRoutes(app)) on(r.method, r.path, r.handler as Handler)
   if (guestSocket()) for (const r of guestDesktopRoutes(app)) on(r.method, r.path, r.handler as Handler)
   for (const r of passExtensionRoutes(app)) on(r.method, r.path, r.handler as Handler)

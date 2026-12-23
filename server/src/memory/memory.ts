@@ -577,8 +577,8 @@ export class MemoryService {
   /**
    * What an agent sees of memory on its own (recall, search, pinned, cards), by scope (memory/sensitive.ts): what it
    * learned itself; hers kept for all agents (Compartido), if its memory_access lets it see hers; and hers she kept
-   * for a set that names it. Another agent's own memory never: crossing goes through the broker (agents/broker.ts),
-   * which checks both keys and audits it. Sensitive memories are filtered on top of this (mayKnowSensitive).
+   * for a set that names it. Another agent's own memory never. Sensitive memories are filtered on top of this
+   * (mayKnowSensitive).
    */
   visibleTo(agentId: string, alias = ''): { sql: string; params: string[] } {
     const p = alias ? `${alias}.` : ''
@@ -667,7 +667,7 @@ export class MemoryService {
 
   /**
    * She asked, in her words, that these agents know one of hers (memory_remember share): they are added to who knows
-   * it, keeping everyone who knew it already. Only hers; an agent's own is shared through the broker.
+   * it, keeping everyone who knew it already. Only hers: an agent's own stays its own.
    */
   shareWith(memoryId: string, agentIds: string[]): Memory {
     const m = this.get(memoryId)

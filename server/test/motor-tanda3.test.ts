@@ -66,7 +66,6 @@ function setup(dir = mkdtempSync(join(tmpdir(), 'faro-mt3-'))) {
   return { app, faro, chat, mk, dir, cleanup }
 }
 
-const threadOf = (app: any, taskId: string) => app.db.get('SELECT h.conversation_id AS c FROM agent_tasks t JOIN agent_threads h ON h.id = t.thread_id WHERE t.id = ?', taskId)?.c as string
 const track = () => ({ retryKey: 'k', personal: false, failed() {} })
 const ctxFor = (app: any, agent: any, conversationId: string, signal = new AbortController().signal) => ({ app, agent, conversationId, runId: 'run_x', signal, depth: 0, tainted: false })
 const pendingIn = (app: any, conversationId: string) => app.approvals.list('pending').filter((a: any) => a.conversationId === conversationId)
@@ -128,33 +127,6 @@ test('a timed-out Mac step is reported as uncertain, warns once and then permits
   await cleanup()
 })
 
-test('a key she gives after the task that waited for it has ended still gets its answer to whoever asked (B022)', async () => {
-  const { app, faro, chat, mk, cleanup } = setup()
-  const worker = mk('research')
-  script = (req) => {
-    const said = JSON.stringify(req.messages)
-    if (said.includes('Resultado anterior')) return { text: 'Otra cosa.' }
-    if (said.includes('Clave guardada')) return { text: 'Conectado.' }
-    return { text: said.includes('Conecta la cuenta') ? 'Espero la clave.' : 'Vale' }
-  }
-  const { task } = app.dispatch.submit({ requester: faro, worker, title: 'Conectar', instructions: 'Conecta la cuenta', originConversationId: chat.id, originRunId: 'x', tainted: false, cap: faro.tools, waitSeconds: 0 })
-  await until(() => app.agentTasks.get(task.id).state === 'completed')
-  await until(() => !app.runtime.running().length)
-  assert.equal(app.agentTasks.get(task.id).result, 'Espero la clave.')
-  const thread = threadOf(app, task.id)
-  // services/provider-key.ts, once she saved the key: keyed, after the task ended.
-  assert.equal(app.runtime.resume(thread, '[Clave guardada]', 'provider-key', false, false, undefined, 'provider-key:r1'), true)
-  await until(() => app.agentTasks.get(task.id).result === 'Conectado.', 5000, 'the thread\'s answer as the task\'s result')
-  await until(() => !app.runtime.running().length)
-  assert.ok(app.conversations.messages(chat.id, { includeHidden: true }).some((m: any) => /Conectado\./.test(m.content)), 'in the requester\'s chat')
-  // A result the dispatcher delivers to the thread is already an answer to someone: it is not passed on again.
-  assert.equal(app.runtime.resume(thread, 'Resultado anterior', 'agent:otro', false, false, undefined, 'agent-result:t_x:m_x'), true)
-  await until(() => app.conversations.messages(thread).some((m: any) => m.role === 'assistant' && m.content === 'Otra cosa.'))
-  await until(() => !app.runtime.running().length)
-  assert.equal(app.agentTasks.get(task.id).result, 'Conectado.')
-  await cleanup()
-})
-
 test('a group she switches off in Ajustes while a turn runs is off from its next step on (B027)', async () => {
   const { app, chat, cleanup } = setup()
   let first = true
@@ -176,12 +148,11 @@ test('a group she switches off in Ajustes while a turn runs is off from its next
 
 test('what a running turn can still use follows her switches and the agent\'s groups as they are now (B027)', async () => {
   const { switchedOffNote } = await import('../src/tools/registry.ts')
-  const { agentTools } = await import('./support/legacy-team.ts')
   const { app, mk, cleanup } = setup()
   const worker = mk('research')
   const atStart = app.agents.get(worker.id)
   const web = { name: 'web_search', group: 'web' as const }
-  const talk = agentTools[0]!
+  const talk = { name: 'agent_ask', group: 'agents' as const }
   assert.equal(switchedOffNote(app, atStart, web), undefined)
   // Turns restored from a team-era database cannot revive a retired tool.
   assert.match(switchedOffNote(app, atStart, talk) ?? '', /no está disponible/)

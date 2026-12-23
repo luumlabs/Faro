@@ -162,12 +162,11 @@ export class SkillService {
     // A successful foreground write covers her previous request. A recoverable failure leaves it here for review.
     const since = Math.max(marks.nudgeSeq, marks.reviewedUntil)
     const sig = signalsSince(app.db, conversationId, since)
-    const hers = conversation.kind !== 'delegation'
-    const explicit = hers && (sig.learn || sig.correction || (conversation.kind === 'task' && sig.corrected))
+    const explicit = sig.learn || sig.correction || (conversation.kind === 'task' && sig.corrected)
     // In a routine's conversation, her answer is about the routine's work even if this stretch used no tool.
-    const asked = hers && (explicit || sig.noted)
+    const asked = explicit || sig.noted
     if (asked && !marks.reviewDue) app.db.run('UPDATE conversations SET skill_review_due = 1 WHERE id = ?', conversationId)
-    const due = hers && (marks.reviewDue || asked)
+    const due = marks.reviewDue || asked
     // A routine's conversation is reviewed only for what she said there (reviewBlocked), never for its own work.
     if (conversation.kind === 'task' && !due) return false
     const work = sig.workCalls >= WORK_CALLS || sig.workTools >= WORK_TOOLS
@@ -213,10 +212,10 @@ export class SkillService {
       if (!interval) return
       // Candidates: owed by her words, or by the count, or with tool work since the mark (afterQueue decides the rest).
       const rows = app.db.all<{ id: string }>(
-        `SELECT c.id FROM conversations c WHERE c.kind IN ('chat', 'delegation', 'task') AND c.incognito = 0 AND (c.skill_review_due = 1 OR c.updated_at >= ?)
-           AND ((c.kind != 'delegation' AND c.skill_review_due = 1)
-             OR (c.kind != 'task' AND (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.role = 'assistant' AND m.source = 'agent' AND m.seq > c.skill_nudge_seq) >= ?)
-             OR (c.kind != 'task' AND (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.role = 'tool' AND m.seq > c.skill_nudge_seq) >= ?))
+        `SELECT c.id FROM conversations c WHERE c.kind IN ('chat', 'task') AND c.incognito = 0 AND (c.skill_review_due = 1 OR c.updated_at >= ?)
+           AND (c.skill_review_due = 1
+             OR (c.kind = 'chat' AND (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.role = 'assistant' AND m.source = 'agent' AND m.seq > c.skill_nudge_seq) >= ?)
+             OR (c.kind = 'chat' AND (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.role = 'tool' AND m.seq > c.skill_nudge_seq) >= ?))
          ORDER BY c.updated_at DESC LIMIT 50`,
         new Date(at - SWEEP_DAYS * 86_400_000).toISOString(),
         interval,
@@ -236,7 +235,6 @@ export class SkillService {
   private isExplicitRequest(conversationId: string): boolean {
     try {
       const conversation = this.app.conversations.get(conversationId)
-      if (conversation.kind === 'delegation') return false
       const marks = marksOf(this.app.db, conversationId)
       if (!marks) return false
       const since = Math.max(marks.nudgeSeq, marks.reviewedUntil)
@@ -418,7 +416,7 @@ export class SkillService {
       const snap = readSnapshot(app, conversationId)
       const chatBank = bankCarried(app.db, conversationId)
       const system = systemPrompt(app, agent, tools, snap?.text ?? memorySection(app, agent, { bank: chatBank }).text, snap?.skills ?? skillsSection(app, agent, tools, chatBank), { bank: chatBank })
-      const reasoning = app.runtime.lastReasoning(conversationId) ?? app.runtime.reasoningFor(agent, info, conversation.kind === 'delegation')
+      const reasoning = app.runtime.lastReasoning(conversationId) ?? app.runtime.reasoningFor(agent, info, false)
       // memory_remember is allowed in a review (loop.ts): the allow-list says so when the agent has it.
       const allowed = tools.some((t) => t.name === 'memory_remember') ? REVIEW_TOOLS : ONLY_SKILL_TOOLS
       const ask = REVIEW_PROMPT + reviewCursor(app, conversationId, cursor) + (taught ? TAUGHT_LINE : '') + `\n\n${languageLine()}` + allowed
@@ -839,7 +837,6 @@ function resolvedError(messages: { role: string; toolName?: string; content: str
 function evidenceOf(app: App, conversationId: string, window: { id?: string; createdAt?: string; seq: number; role: string; source: string; hidden: boolean; content: string; toolName?: string; toolCalls?: { name: string }[] }[], guarded: boolean, observations: Observation[]): EvidenceSource {
   const own = window.filter(herWord).map((m) => ({ seq: m.seq, text: m.content, id: m.id, at: m.createdAt }))
   const ownTexts = new Set(own.map((m) => m.text))
-  // A delegation asked from a chat of hers: her words there count too.
   const others = personWords(app, conversationId)
     .filter((t) => !ownTexts.has(t))
     .map((text) => ({ seq: 0, text }))

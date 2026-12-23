@@ -278,24 +278,21 @@ test('a reload transfers a delivery receipt to the stored id and releases the te
   }
 })
 
-test('a snapshot in transit never revives a deleted session or undoes agent and collaboration events', async () => {
+test('a snapshot in transit never revives a deleted session or undoes what changed in the agent', async () => {
   const stale = pendingRead()
   const { store, emit } = openStore(() => stale.promise)
   try {
     const pending = store.refreshState()
     emit({ type: 'agent.updated', agent: { id: 'main', role: 'main', model: 'new' } })
     emit({ type: 'agent.deleted', id: 'old' })
-    emit({ type: 'collaboration.updated', collaboration: { id: 'c', status: 'closed' } })
     emit({ type: 'conversation.updated', deleted: 'removed' })
     stale.resolve({ running: ['removed', 'open'], runningAgents: { removed: 'old', open: 'other' },
       taskProgress: { removed: progress('Anterior', 5) },
-      agents: [{ id: 'old' }, { id: 'main', role: 'main', model: 'old' }, { id: 'other' }],
-      collaborations: [{ id: 'c', status: 'active' }] })
+      agents: [{ id: 'old' }, { id: 'main', role: 'main', model: 'old' }, { id: 'other' }] })
     await pending
     const state = store.getState()
     assert.equal(state.agents[0].model, 'new')
     assert.deepEqual(Array.from(state.agents, (a: any) => a.id), ['main', 'other'])
-    assert.equal(state.collaborations[0].status, 'closed')
     for (const field of ['running', 'taskProgress', 'runStarts']) assert(!('removed' in state[field]), field)
     assert.equal(state.running.open, 'other')
   } finally { store.detachClient() }

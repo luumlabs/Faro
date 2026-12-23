@@ -315,8 +315,8 @@ test('only the main agent, only on her own message, and only a provider that tak
   const h = f.chat(helper)
   h.says('conéctate a Groq')
   assert.match((await h.connect({ proveedor: 'groq' })).content, /agente principal/)
-  // A task, a background run, a pass, a delegation: no message of hers behind it.
-  for (const extra of [{ background: true }, { pass: true }, { depth: 1 }, { task: { id: 't' } as any }, { humanMessageId: undefined }]) {
+  // A background run, a pass, a continuation: no message of hers behind it.
+  for (const extra of [{ background: true }, { pass: true }, { depth: 1 }, { humanMessageId: undefined }]) {
     const r = await providerConnect.run({ proveedor: 'groq', llave: KEY }, { ...c.ctx, ...extra })
     assert.equal(r.outcome, 'blocked', JSON.stringify(extra))
     assert.match(r.content, /solo se conecta cuando tu persona te lo pide en un chat contigo/)

@@ -251,10 +251,6 @@ const KEEP_ASK =
 const ACTIONABLE =
   /\b(alergi\w*|alergic[oa]s?|intoleran\w*|celiac[oa]s?|sin gluten|sin azucar|sin lactosa|no (puede|puedo|debe|debo) (comer|tomar|beber)|dieta|presupuesto|no (gastar|gaste|gastes|comprar|compres)|nada de mas de|no mas de \d+|maximo \d+|limite de \d+|gastar poco|gasta poco|poco gasto|gastar menos|ahorrar|ahorro|va just[oa]|voy just[oa]|no (me|se) (lo )?(puedo|puede) permitir|opcion mas barata|lo mas barato|allerg\w*|celiac|coeliac|gluten free|sugar free|lactose free|dairy free|cannot (eat|drink|take)|can t (eat|drink|take)|diet|budget|don t spend|do not spend|no more than \d+|max \d+|limit of \d+|spend less|cheapest option|can t afford|cannot afford)\b/
 
-/** «Díselo a Compras», «compártelo con Compras», «que Compras lo sepa», «pásale a Compras…». */
-const SHARE_VERB =
-  /\b(dile|diles|diselo|diselos|cuentale|cuentales|cuentaselo|comparte(lo|la|los|las)?|compartelo|compartela|pasale|pasales|pasaselo|avisale|avisales|que (lo |la )?sepa|que (lo |la )?sepan|que (lo |la )?tenga en cuenta|que (lo |la )?tengan en cuenta|puedes decirle|puedes contarle|se lo puedes decir|se lo puedes contar|se lo dices|se lo cuentas)\b/
-
 /** Whether her words ask to keep something delicate. */
 export function asksToKeep(texts: string[]): boolean {
   return texts.some((t) => KEEP_ASK.test(plain(t)))
@@ -281,21 +277,6 @@ export function mayKeepSensitive(personTexts: string[], content: string): boolea
 export function retracts(text: string): 'asked' | 'maybe' | undefined {
   if (asksToForget(text)) return 'asked'
   return clauses(text).some((c) => NEVER_MIND.test(c)) ? 'maybe' : undefined
-}
-
-/**
- * Whether her words ask that `agentName` know something: a sharing verb and its name in one message («sí,
- * compártelo con Compras»), or the agent named in a message that is itself about the delicate thing («pídele a Compras
- * que me compre la metformina»). `all`: «compártelo con todos».
- */
-export function asksToShareWith(text: string, agentName: string, topics?: readonly string[]): boolean {
-  const t = plain(text)
-  const name = plain(agentName)
-  if (!name) return false
-  const named = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(t) || /\b(todos|todas|los demas|el resto) (tus|mis|los) agentes\b|\bcon todos\b/.test(t)
-  if (!named) return false
-  if (SHARE_VERB.test(t)) return true
-  return !!topics?.length && sensitiveTopics(text).some((c) => topics.includes(c))
 }
 
 /**

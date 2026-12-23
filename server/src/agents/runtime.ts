@@ -22,10 +22,8 @@ import { handsFor, recollect } from '../memory/recollect.ts'
 import { handsBlock, recollectionBlock, type Told } from '../memory/told.ts'
 import { agoWords } from '../memory/when.ts'
 import { activityScope, isHers, newsTaken, type Task, type TaskNews } from '../services/basics.ts'
-import { toolsFor, specs, isCommsTool, missingToolNote, switchedOffNote } from '../tools/registry.ts'
+import { toolsFor, specs, missingToolNote, switchedOffNote } from '../tools/registry.ts'
 import { isSkillTool } from '../skills/tools.ts'
-import type { TaskRun } from './dispatch.ts'
-import type { BoardRead } from './boards.ts'
 import { systemPrompt, contextBlock } from './prompt.ts'
 import { visualIntentHint } from './visual-intent.ts'
 import { searxngBaseUrl } from '../tools/private-index.ts'
@@ -74,7 +72,7 @@ import { ResearchReads } from '../tools/research-reads.ts'
 import { endedWithFaro, TurnHelpers } from './turn-helpers.ts'
 import { tellable } from '../memory/tellable.ts'
 import { authenticationAnswerIn } from '../memory/authentication.ts'
-import { bankCarried, bankCeiling, carryBank, heldBackLine, type HeldBack } from '../services/bank-context.ts'
+import { bankCarried, carryBank, heldBackLine, type HeldBack } from '../services/bank-context.ts'
 import { formatTaskProgressIndex, normalizeTaskProgress, parseTaskProgress, pendingItem, pendingTitle, readPending, type PendingKind, type ProgressSource, type TaskProgress } from '../../../shared/task-progress.ts'
 import { recordTurn } from '../services/turn-signals.ts'
 import { connectionFailure } from '../services/task-outcome.ts'
@@ -238,8 +236,6 @@ const ASK_TIMEOUT_MS = 6 * 3_600_000
 const MONEY_RUN_WINDOW_MS = 10 * 60_000
 /** An approval whose page changed before it could run covers the same step, redone by the agent, for this long. */
 const CARRY_MS = 10 * 60_000
-/** A delegated task's turn ends sooner: whoever asked supervises it (docs/jueces/13 §3). */
-const TASK_MAX_STEPS = 60
 /**
  * A background pass (the vigía, a check) has a dozen steps and an input-token ceiling regardless of its
  * reasoning level (docs/profundidad/02-proactividad.md M3: real passes took 24 steps and ~800 k tokens each).
@@ -393,8 +389,6 @@ interface RunOptions {
   watchOnce?: string
   /** The watch run has a step without a confirmed outcome, including across continuations. */
   watchPartial?: boolean
-  /** Whether a resumed delegation answer is passed back after recovery. */
-  passOn?: boolean
   endTurn?: boolean
   depth: number
   humanMessageId?: string
@@ -405,11 +399,9 @@ interface RunOptions {
   instructionRevoked?: boolean
   signal?: AbortSignal
   background?: boolean
-  /** The work started from untrusted content (a delegation or task created by a flagged run). */
+  /** The work started from untrusted content (a task created by a flagged run). */
   tainted?: boolean
-  /** The delegated task this run works on (in its thread's conversation). */
-  task?: TaskRun
-  /** Tool groups this run may use: a task's cap(parent) ∩ groups(worker). Undefined = the agent's own. */
+  /** Tool groups this run may use (a routine's tasks.cap). Undefined = the agent's own. */
   cap?: string[]
   /** What it works on came from an incognito chat (a task or a routine written there): nothing of it is kept. */
   incognito?: boolean
@@ -443,10 +435,9 @@ interface RunOptions {
 export interface QueueItem {
   /**
    * person: a message she sent (goes ahead of queued results, never ahead of a step she approved) · resume: a
-   * task's result coming back · approved: steps she approved, run in the order they were asked · task · scheduled.
+   * result coming back · approved: steps she approved, run in the order they were asked · scheduled.
    */
-  kind?: 'person' | 'task' | 'resume' | 'scheduled' | 'approved'
-  taskId?: string
+  kind?: 'person' | 'resume' | 'scheduled' | 'approved'
   input: Input
   opts: Omit<RunOptions, 'signal'>
   done?: (text: string, complete?: boolean) => void
@@ -485,8 +476,6 @@ export interface QueueItem {
    * whoever waits for this work (a routine's last result) hears once, when it really ends.
    */
   continued?: boolean
-  /** A background pass: what its turn took from the agent's mailbox and boards (given back if the pass is erased). */
-  took?: { inbox: string[]; boards: BoardRead[] }
   /** The item has committed its last result or a question. Late steering may only wait for its own turn. */
   steeringClosed?: boolean
   /** When this item entered the queue (ms), used for burst coalescing. */
@@ -746,8 +735,8 @@ const RETRY_LIMIT = 2
 const RETRY_WINDOW_MS = 20 * 60_000
 
 /**
- * The agent loop. Each conversation has one queue: a person's messages, scheduled tasks and delegated work
- * are processed in order, never interleaved. Stop ends the current item only; anything queued after it still
+ * The agent loop. Each conversation has one queue: a person's messages, scheduled tasks and results that come
+ * back are processed in order, never interleaved. Stop ends the current item only; anything queued after it still
  * runs. Every tool call goes through the Action Gate before it executes.
  */
 export class Runtime {
@@ -813,10 +802,10 @@ export class Runtime {
    * and are hung again by recover()). Each conversation that asked hears it, and so does she: a card never vanishes
    * without a word.
    */
-  noteLeftovers(approvals: { leftovers?: { conversationId: string | null; title: string; taskId: string | null }[] } | undefined = this.app.approvals) {
+  noteLeftovers(approvals: { leftovers?: { conversationId: string | null; title: string }[] } | undefined = this.app.approvals) {
     const by = new Map<string, string[]>()
     for (const a of approvals?.leftovers ?? []) {
-      if (!a.conversationId || a.taskId) continue
+      if (!a.conversationId) continue
       by.set(a.conversationId, [...(by.get(a.conversationId) ?? []), a.title])
     }
     for (const [conversationId, titles] of by) {
@@ -837,11 +826,6 @@ export class Runtime {
 
   isRunning(conversationId: string) {
     return this.active.has(conversationId)
-  }
-
-  /** The delegated task whose turn runs in this conversation right now, if any. */
-  taskIn(conversationId: string): string | undefined {
-    return this.active.get(conversationId)?.currentItem?.opts.task?.id
   }
 
   running(): string[] {
@@ -938,15 +922,6 @@ export class Runtime {
     return this.closing
   }
 
-  /**
-   * Whether a turn's abort reason is HER «Detener» (not Faro closing, her screen locking, «Borrar todo», a tool
-   * timeout…): only that one withdraws what the turn was waiting for. The rest leave it to recover().
-   */
-  stoppedByHer(reason: unknown): boolean {
-    const r = reason as { by?: string; message?: string } | undefined
-    return r?.by === 'her' || r?.message === STOPPED_BY_HER
-  }
-
   /** What cut this turn without ending its work, which goes on by itself afterwards: Faro quitting, or «Pausar Faro». */
   private cutBy(signal: AbortSignal): QueueOpts['cutBy'] {
     const by = (signal.reason as { by?: string } | undefined)?.by
@@ -1037,7 +1012,6 @@ export class Runtime {
       !!a.opts.background === !!b.opts.background &&
       !!a.opts.pass === !!b.opts.pass &&
       a.opts.alone === b.opts.alone &&
-      a.opts.task?.id === b.opts.task?.id &&
       stableJson(a.opts.cap ?? null) === stableJson(b.opts.cap ?? null)
     )
   }
@@ -1074,7 +1048,7 @@ export class Runtime {
     if (!item?.rowId || item.steeringClosed || (signal?.aborted && !this.cutBy(signal)) || item.opts.endTurn || item.opts.question) return
     if (active?.queue.some(q => q.kind === 'approved')) return
     if (item.kind === 'scheduled') return item.routineId ? item : undefined
-    if (item.opts.background || item.opts.cap || item.opts.task || item.opts.pass || item.opts.alone) return
+    if (item.opts.background || item.opts.cap || item.opts.pass || item.opts.alone) return
     if (item.kind !== 'person' || item.input.source === 'retry' || (!item.input.hidden && this.isCoalesceablePerson(item))) return item
   }
 
@@ -1247,7 +1221,7 @@ export class Runtime {
    */
   enqueue(conversationId: string, item: QueueItem): { runId: string; queued: boolean; messageId?: string } {
     this.assertNotRetired(conversationId)
-    // Erasing: no routine or delegated task starts into what is about to disappear (released, as when paused).
+    // Erasing: no routine starts into what is about to disappear (released, as when paused).
     if (this.erasing && item.kind !== 'person') {
       safely(() => item.skip?.())
       return { runId: '', queued: false }
@@ -1363,8 +1337,8 @@ export class Runtime {
   }
 
   /**
-   * A task's result (or question) comes back to the conversation it was asked from, with a turn of its own after
-   * what is queued. Several results waiting there are grouped into one turn.
+   * Something the conversation waited for comes back to it (what she decided, a key she gave, her browser window), with
+   * a turn of its own after what is queued. Several results waiting there are grouped into one turn.
    */
   resume(conversationId: string, text: string, source: string, tainted: boolean, incognito = false, humanMessageId?: string, deliveryKey?: string, scope?: { background?: boolean; cap?: string[]; depth?: number; alone?: boolean; bank?: number; workMessageId?: string; meta?: Record<string, unknown> }): boolean {
     // Erasing: a result delivered now would start a turn with the history that is going.
@@ -1377,31 +1351,17 @@ export class Runtime {
     // A changed instruction, another chat or an arbitrary synthetic message grants nothing.
     const link = continuationOrder(this.app, conversationId, humanMessageId)
     humanMessageId = link.humanMessageId
-    // A task's thread (her «Listo, sigue», an answer of hers, a key she gave): it goes on inside its task while that task
-    // is open, in the dispatcher's queue, with the task's limits and its answer as the task's result (A036). Once the
-    // task has ended, a turn of its own runs here, and what it answers still goes to whoever asked for that task
-    // (agents/dispatch.ts continued) instead of staying where nobody reads it.
-    const thread = conversation.kind === 'delegation'
-    if (thread) {
-      const receipt = deliveryKey ? `resume.receipt:${conversationId}:${deliveryKey}` : undefined
-      if (receipt && this.app.db.setting(receipt, false)) return true
-      if (this.app.dispatch.continueIn(conversationId, text, { tainted, incognito, receipt })) return true
-    }
-    // Whatever woke it: her words, a key she gave, a receipt of the Cofre. Only a result the dispatcher or a
-    // collaboration delivers here is not passed on again: it is already an answer to someone.
-    const passedOn = !deliveryKey || !/^(agent-result|agent-cancel|collaboration):/.test(deliveryKey)
-    const followUp = thread && passedOn ? (answer: string) => this.app.dispatch.continued(conversationId, answer) : undefined
     if (deliveryKey) {
       // Durable acceptance is committed before a turn starts. A producer may safely retry after a crash
       // between this receipt and its own deliveredAt write, even if the turn has already finished.
       const receipt = `resume.receipt:${conversationId}:${deliveryKey}`
-      const item: QueueItem = { kind: 'resume', input: { text, source, hidden: true, ...(scope?.meta ? { meta: scope.meta } : {}) }, opts: { depth: scope?.depth ?? 0, background, passOn: passedOn, ...(scope?.cap ? { cap: scope.cap } : {}), ...(scope?.alone ? { alone: 'more' as const } : {}), tainted, incognito, ...link }, ...(followUp ? { done: followUp } : {}) }
+      const item: QueueItem = { kind: 'resume', input: { text, source, hidden: true, ...(scope?.meta ? { meta: scope.meta } : {}) }, opts: { depth: scope?.depth ?? 0, background, ...(scope?.cap ? { cap: scope.cap } : {}), ...(scope?.alone ? { alone: 'more' as const } : {}), tainted, incognito, ...link } }
       const accepted = this.app.db.tx(() => {
         if (this.app.db.setting(receipt, false)) return false
         // Dated: a receipt only covers the moment between this acceptance and the producer's own «delivered» mark,
         // so old ones are dropped at the next start (pruneReceipts) instead of piling up for ever.
         item.rowId = this.store.add(conversationId, item)
-        if (!item.rowId) throw new Error('Could not persist delegated delivery')
+        if (!item.rowId) throw new Error('Could not persist the delivery')
         this.app.db.setSetting(receipt, new Date().toISOString())
         return true
       })
@@ -1417,9 +1377,8 @@ export class Runtime {
       q.input.source === source && !q.opts.workMessageId && q.opts.humanMessageId === humanMessageId &&
       q.opts.depth === (scope?.depth ?? 0) && !!q.opts.background === background &&
       !!q.opts.alone === !!scope?.alone && !!q.opts.incognito === incognito &&
-      stableJson(q.opts.cap ?? null) === stableJson(scope?.cap ?? null) && q.opts.passOn === passedOn)
+      stableJson(q.opts.cap ?? null) === stableJson(scope?.cap ?? null))
     if (waiting) {
-      waiting.done ??= followUp
       // A queued result may have been redacted since it arrived. Never reintroduce its old text.
       const fresh = this.store.input(waiting.rowId) ?? waiting.input
       waiting.input = { ...fresh, text: `${fresh.text}\n\n${text}` }
@@ -1432,20 +1391,10 @@ export class Runtime {
       input: { text, source, hidden: true, ...(scope?.meta ? { meta: scope.meta } : {}) },
       // A result produced from something written in an incognito chat keeps nothing where it lands either: its turn
       // runs as incognito and marks the conversation (skill_blocked_seq), so no skill learns it (§9.7).
-      opts: { depth: scope?.depth ?? 0, background, ...(scope?.cap ? { cap: scope.cap } : {}), passOn: passedOn, tainted, ...link, ...(source === 'ask' && scope?.workMessageId ? { workMessageId: scope.workMessageId } : {}), ...(incognito ? { incognito: true } : {}), ...(scope?.alone ? { alone: 'more' as const } : {}) },
-      ...(followUp ? { done: followUp } : {}),
+      opts: { depth: scope?.depth ?? 0, background, ...(scope?.cap ? { cap: scope.cap } : {}), tainted, ...link, ...(source === 'ask' && scope?.workMessageId ? { workMessageId: scope.workMessageId } : {}), ...(incognito ? { incognito: true } : {}), ...(scope?.alone ? { alone: 'more' as const } : {}) },
     }
     this.enqueue(conversationId, item)
     return true
-  }
-
-  /** A canceled task leaves every queue, and its turn stops if it is the one running. */
-  dropTask(taskId: string) {
-    for (const a of this.active.values()) {
-      a.queue = a.queue.filter((q) => q.taskId !== taskId)
-      a.burstWake?.()
-      if (a.currentItem?.taskId === taskId) a.current?.abort(new Error('Encargo cancelado'))
-    }
   }
 
   /**
@@ -1595,7 +1544,7 @@ export class Runtime {
           for (const inp of item.input.coalesced?.length ? item.input.coalesced : [item.input]) safely(() => this.keep(conversationId, inp))
         }
         if (item.approved) this.letGo(conversationId, item.approved, 'retired')
-        if (item.kind === 'scheduled' || item.kind === 'task') safely(() => item.skip?.())
+        if (item.kind === 'scheduled') safely(() => item.skip?.())
         this.store.remove(item.rowId)
       }
       this.carried.delete(conversationId)
@@ -1737,7 +1686,7 @@ export class Runtime {
       agentId = conv.agentId
       const head = active.queue[0]
       // The open task is the live one only for a turn that goes on with it (turn() decides the same way).
-      if (head && goesOnWith(head.input, head.opts) && tracksUserProgress(conv, head.kind, head.opts, head.taskId) && conv.taskProgress && conv.taskProgress.status !== 'done') {
+      if (head && goesOnWith(head.input, head.opts) && tracksUserProgress(conv, head.kind, head.opts) && conv.taskProgress && conv.taskProgress.status !== 'done') {
         // It is running now, whatever state the task was left in (paused, stopped): what the app is told is a run at work.
         began = { stored: conv.taskProgress, shown: { ...conv.taskProgress, done: [...conv.taskProgress.done], pending: [...conv.taskProgress.pending], status: 'running' } }
         this.activeProgress.set(conversationId, began.shown)
@@ -1818,8 +1767,7 @@ export class Runtime {
             if ((item.kind === 'person' || item.kind === 'resume') && !this.closing && !this.erasing) safely(() => this.sayUnfinished(conversationId, item.kind === 'person' ? item.input.text : undefined))
           }
           // What was cut is not a failure: its row says what cut it, and it goes on at the next start (restoreQueue) or
-          // once she resumes Faro (resumeHeld). Paused, a routine keeps its own account of what it owes (runTask);
-          // quitting, a delegated task is recovered by dispatch.
+          // once she resumes Faro (resumeHeld). Paused, a routine keeps its own account of what it owes (runTask).
           if (cutBy === 'quit' || (cutBy === 'pause' && !item.fail)) {
             goesOn = true
             this.store.update(item.rowId, { opts: { ...item.opts, cutBy } })
@@ -1828,7 +1776,7 @@ export class Runtime {
           }
           // «Borrar todo» cut it: nothing to report or deliver (no notice, no result turn); it is released and the
           // erase takes what it wrote.
-          else if (this.erasing) safely(() => (item.kind === 'scheduled' || item.kind === 'task') && item.skip?.())
+          else if (this.erasing) safely(() => item.kind === 'scheduled' && item.skip?.())
           // `cut`: she stopped it herself (not her screen locking, nor anything else cutting it).
           else safely(() => item.fail?.(cutBy === 'pause' || lockedOut(controller.signal) ? controller.signal.reason : e, controller.signal.aborted && (controller.signal.reason as { by?: string } | undefined)?.by === 'her', !!item.acted || !!item.opts.actedBefore, item.opts))
         } finally {
@@ -2131,20 +2079,15 @@ export class Runtime {
     const nameOf = (agentId: string) => app.agents.list().find((a) => a.id === agentId)?.name
     let permissions = tools.length ? app.policy.forAgent(agent.id, nameOf, conversationId) : ''
 
-    // What enters this turn on its own (a recalled memory or conversation, the inbox, the boards, another chat it goes
-    // on with, a decision of hers) carries no more of her bank data than this conversation already does: what nobody
-    // asked for never marks it, so a new chat can still hand work to an agent without that access. The rest is named
-    // (heldBackLine) and, read on purpose, marks the conversation. Work for another agent takes in only what may go
-    // back to it besides (bankCeiling), or its result would be refused (services/bank-context.ts).
-    const reachable = opts.task ? bankCeiling(app, [app.agentTasks.find(opts.task.id)?.requesterAgentId ?? '', ...opts.task.chain]) : 2
-    const ceiling = Math.min(bankCarried(app.db, conversationId), reachable)
-    // Named only what this run could go and read: more than the requester may receive is never offered.
-    const nameable = (level: unknown) => (Number(level) || 0) <= reachable
+    // What enters this turn on its own (a recalled memory or conversation, another chat it goes on with, a decision of
+    // hers) carries no more of her bank data than this conversation already does: what nobody asked for never marks it.
+    // The rest is named (heldBackLine) and, read on purpose, marks the conversation (services/bank-context.ts).
+    const ceiling = bankCarried(app.db, conversationId)
     const held: HeldBack = {}
     let memories: Memory[] = []
     let remembered: Told[] = []
     // What was said, decided and done anywhere else (memory/recollect.ts): in her chats, and in what Faro does by
-    // itself too, or a routine would send again what she said no to in a chat. Not in work another agent gave it.
+    // itself too, or a routine would send again what she said no to in a chat.
     const remembers = opts.depth === 0 && !opts.incognito
     // A clean chat with her; which sensitive topics this agent may know is memory's call (mayKnowSensitive).
     const cleanChat = conversation.kind === 'chat' && !conversation.tainted && !opts.tainted
@@ -2161,22 +2104,13 @@ export class Runtime {
         ])
         memories = facts
         remembered = past?.told ?? []
-        held.memories = outside.filter((m) => nameable(m.bank)).length
-        held.chats = past?.heldChats.filter((c) => nameable(bankCarried(app.db, c)))
+        held.memories = outside.length
+        held.chats = past?.heldChats
         held.decisions = past?.heldDecisions
       } catch (e: any) {
         if (!signal.aborted) log.warn('recall failed:', e.message)
       }
     }
-    // What other agents left for this one (informs, `inbox` results) and what its boards got since it last looked:
-    // fenced lines of this turn's stored <contexto>, never a rewrite of the cached prefix.
-    const inbox = companion ? [] : app.agentTasks.takeInbox(agent.id, undefined, ceiling)
-    if (!companion) held.inbox = app.agentTasks.inboxWaiting(agent.id, ceiling, reachable)
-    const boards = companion ? { held: [], read: [], lines: [], tainted: false, incognito: false } : app.boards.unread(agent.id, ceiling)
-    held.boards = boards.held.filter((b) => nameable(b.bank)).map((b) => b.boardId)
-    // A background pass that ends quiet is erased (services/vigia.ts backgroundRun): what it took is given back then.
-    const pass = opts.pass ? this.active.get(conversationId)?.currentItem : undefined
-    if (pass) pass.took = { inbox: inbox.map((m) => m.id), boards: boards.read }
     // What this agent is doing or did by itself outside this chat since she last wrote here (services/vigia.ts): the
     // chat that is asked «¿por fin lo hiciste?» knows, instead of doing it again.
     const own = conversation.kind === 'chat' && opts.depth === 0 && !conversation.incognito && !opts.incognito ? ownWork(app, conversationId, agent.id, openedList[0]!.seq) : { lines: [], tainted: false, bank: 0 }
@@ -2209,7 +2143,7 @@ export class Runtime {
     // Re-read after forgetAsked / keep / taint updates so existingProgress never carries stale pre-forget data (F2).
     conversation = app.conversations.get(conversationId)
     const currentItem = this.active.get(conversationId)?.currentItem
-    const tracksProgress = tracksUserProgress(conversation, currentItem?.kind, opts, opts.task?.id)
+    const tracksProgress = tracksUserProgress(conversation, currentItem?.kind, opts)
     const existingProgress = tracksProgress ? conversation.taskProgress : undefined
     // A task that is not done is open. A turn that goes on with it shares its progress: because Faro says so (its own
     // «sigue», the next round, what follows a decision of hers) or because her message is only a few words, which is all
@@ -2243,8 +2177,6 @@ export class Runtime {
       past: [past, companion && screenContinuity(app, conversationId, openedList[0]!.seq)].filter(Boolean).join('\n\n') || undefined,
       corrections: frozen.corrections,
       pendingApprovals: companion ? 0 : app.approvals.pendingCount(),
-      inbox: inbox.map((m) => app.dispatch.fenced(m)),
-      boards: boards.lines,
       heldBack: heldBackLine(held),
       skillsNote: frozen.skillsNote,
       // Who else of its own is at work right now: two runs of one job once drove the same browser without knowing of
@@ -2292,23 +2224,22 @@ export class Runtime {
       depth: opts.depth,
       workMessageId: link.workMessageId ?? opts.workMessageId,
       humanMessageId: opts.instructionRevoked ? undefined : lastDirect?.id ?? link.humanMessageId,
-      paymentIntentId: opts.instructionRevoked ? undefined : opts.paymentIntentId ?? opts.task?.id ?? (!opts.background ? app.conversations.lastDirectHumanId(conversationId) : undefined) ?? opened.id,
-      tainted: conversation.tainted || !!opts.tainted || inbox.some((m) => m.tainted) || boards.tainted || own.tainted,
+      paymentIntentId: opts.instructionRevoked ? undefined : opts.paymentIntentId ?? (!opts.background ? app.conversations.lastDirectHumanId(conversationId) : undefined) ?? opened.id,
+      tainted: conversation.tainted || !!opts.tainted || own.tainted,
       // Born with outside content: a document on her message, what an approved step or a task brought back, or a
       // tainted notice in this turn's <contexto>. Her own words are then not the only thing the model just read.
-      readOutside: !!opts.tainted || inbox.some((m) => m.tainted) || boards.tainted || own.tainted,
+      readOutside: !!opts.tainted || own.tainted,
       background: !!opts.background,
       watchOnce: opts.watchOnce,
       alone: opts.alone,
       routineRef: opts.routineRef,
       pass: !!opts.pass,
-      task: opts.task,
       cap: opts.cap,
-      // Work, messages or posts written in an incognito chat keep nothing either (docs/hermes/04-diseno.md §9.7).
-      incognito: conversation.incognito || !!opts.incognito || inbox.some((m) => m.incognito) || boards.incognito,
+      // Work written in an incognito chat keeps nothing either (docs/hermes/04-diseno.md §9.7).
+      incognito: conversation.incognito || !!opts.incognito,
     }
     const sections = openedList.length === 1 && directHuman(opened) && conversation.kind === 'chat' && opts.depth === 0 &&
-      !opts.background && !opts.round && !opts.pass && !opts.alone && !opts.task && !opts.tainted && !opts.instructionRevoked && !bankCarried(app.db, conversationId)
+      !opts.background && !opts.round && !opts.pass && !opts.alone && !opts.tainted && !opts.instructionRevoked && !bankCarried(app.db, conversationId)
       ? readingSections(opened.content) : undefined
     if (sections) {
       let used = false
@@ -2325,16 +2256,7 @@ export class Runtime {
     opts.workMessageId = ctx.workMessageId
     this.keepInstructionLink(conversationId, ctx.humanMessageId, ctx.paymentIntentId)
     // Carried from incognito into a conversation that is not: no skill review while it is in what the model sees.
-    let fromIncognito = !conversation.incognito && (!!opts.incognito || inbox.some((m) => m.incognito) || boards.incognito)
-    // A task's run that works on something from an incognito chat (a note in its inbox, a board post) makes its task
-    // incognito too, so its result keeps nothing wherever it lands: the requester's chat, inbox or parent (§9.7).
-    const taskIncognito = () => {
-      if (!opts.task) return
-      try {
-        app.db.run('UPDATE agent_tasks SET incognito = 1 WHERE id = ? AND incognito = 0', opts.task.id)
-      } catch {}
-    }
-    if (ctx.incognito) taskIncognito()
+    let fromIncognito = !conversation.incognito && !!opts.incognito
     /** The turn thinks with `next` from here on: a stand-in, or her own model for words that turned out private. */
     const thinkWith = async (next: Agent, nextCfg: ProviderConfig) => {
       agent = next
@@ -2346,34 +2268,32 @@ export class Runtime {
       reasoning = effort()
       this.reasoningUsed.set(conversationId, reasoning)
     }
-    // A tool brought back something written from an incognito chat (a task's result it waited for): from here on this
-    // turn is incognito too.
+    // A tool brought back something written from an incognito chat: from here on this turn is incognito too.
     const markIncognito = () => {
       if (ctx.incognito) return
       ctx.incognito = true
       fromIncognito = true
-      taskIncognito()
     }
     const markTainted = () => {
       ctx.readOutside = true
       if (!ctx.tainted) ctx.tainted = true
       if (!app.conversations.get(conversationId).tainted) app.conversations.update(conversationId, { tainted: true })
     }
-    if (opts.tainted || inbox.some((m) => m.tainted) || boards.tainted || own.tainted) markTainted()
+    if (opts.tainted || own.tainted) markTainted()
     // The ceilings can be lowered in settings (tests, a cautious setup), never raised past the built-in ones.
     const receipts = segmentReceipts()
     const segment = Math.max(2, Math.min(SEGMENT, app.db.setting<number>('turn.segment', SEGMENT)))
-    let maxSteps = opts.task ? TASK_MAX_STEPS : opts.pass ? PASS_MAX_STEPS : Math.max(4, Math.min(MAX_STEPS, app.db.setting<number>('turn.maxSteps', MAX_STEPS)))
+    let maxSteps = opts.pass ? PASS_MAX_STEPS : Math.max(4, Math.min(MAX_STEPS, app.db.setting<number>('turn.maxSteps', MAX_STEPS)))
     let passInput = 0
     // At the ceiling a task goes on by itself in this conversation, in a turn of its own, up to MAX_ROUNDS turns' worth
     // of steps (H5). A round that ended early to give way (a pause, below) took fewer: they are counted as they were.
     const round = opts.round ?? 0
     const stepsBefore = opts.steps ?? round * maxSteps
-    const goesOn = !companion && !opts.task && !opts.pass && stepsBefore + maxSteps < Math.max(1, Math.min(MAX_ROUNDS, app.db.setting<number>('turn.maxRounds', MAX_ROUNDS))) * maxSteps
+    const goesOn = !companion && !opts.pass && stepsBefore + maxSteps < Math.max(1, Math.min(MAX_ROUNDS, app.db.setting<number>('turn.maxRounds', MAX_ROUNDS))) * maxSteps
     // When this work began: its first round, however many it has taken since. Kept with its row from that first
     // round, so that a round going on after a pause, a locked screen or a restart still tells the time from there.
     const workBegan = Date.parse(opts.began ?? '') || Date.now()
-    if (!opts.began && !opts.task && !opts.pass) {
+    if (!opts.began && !opts.pass) {
       const first = this.active.get(conversationId)?.currentItem
       if (first && !first.opts.began) {
         first.opts = { ...first.opts, began: new Date(workBegan).toISOString() }
@@ -2396,7 +2316,7 @@ export class Runtime {
     let searchPaused = !!opts.searchPaused
     const pausedSearchTools = new Set(opts.pausedSearchTools)
     const directSearch = !companion && openedList.length === 1 && conversation.kind === 'chat' && !opts.depth && !opts.round &&
-      !opts.background && !opts.pass && !opts.task && !opts.alone && !input.resumingInterrupted && !opts.instructionRevoked
+      !opts.background && !opts.pass && !opts.alone && !input.resumingInterrupted && !opts.instructionRevoked
       ? searchCommand(opened) : undefined
     // A step asked something only Faro's code may ask (ToolResult.question): the turn ends on those words, not the model's.
     let question = opts.question
@@ -2438,7 +2358,7 @@ export class Runtime {
       }
     }, () => !!progress && !ctx.incognito && !signal.aborted)
     const routineId = this.active.get(conversationId)?.currentItem?.routineId
-    const canTakeIn = !opts.task && !opts.pass && !opts.background && !opts.alone && !opts.cap
+    const canTakeIn = !opts.pass && !opts.background && !opts.alone && !opts.cap
     const active = this.active.get(conversationId)
     const markWatchPartial = () => {
       const item = active?.currentItem
@@ -2517,9 +2437,8 @@ export class Runtime {
     let givingWay = false
     let stepsTaken = maxSteps
     // The clock of a conversation that has a work rhythm (agents/work-rhythm.ts) moves with the turns that do its
-    // work: not with a background pass nor with a task another agent handed over, and only where there is a pause
-    // to stop with.
-    const keepsRhythm = !opts.task && !opts.pass && tools.some((t) => t.name === 'wait')
+    // work: not with a background pass, and only where there is a pause to stop with.
+    const keepsRhythm = !opts.pass && tools.some((t) => t.name === 'wait')
     // What the rhythm's clock is told of each step: whether it opens the turn, and whether the one before was a pause
     // of the agent's own.
     let opens = true
@@ -2657,9 +2576,7 @@ export class Runtime {
             role: 'user',
             content: opts.pass
               ? '(Te quedan dos pasos en esta pasada: termina ahora. Lo que ella deba saber, notify_user o ask_person; si hace falta seguir mirando, apúntate un plan_check. Si no hay nada, responde NADA.)'
-              : opts.task
-                ? '(Te quedan dos pasos en este encargo: termina ahora con un resumen breve de lo que hiciste y lo que falta; quien te lo encargó decide si sigues.)'
-                : '(Te quedan dos pasos en este turno: termina ahora con un resumen breve de lo que hiciste y lo que falta. Si queda trabajo, dilo: tu persona te dirá «sigue» y continuarás aquí mismo.)',
+              : '(Te quedan dos pasos en este turno: termina ahora con un resumen breve de lo que hiciste y lo que falta. Si queda trabajo, dilo: tu persona te dirá «sigue» y continuarás aquí mismo.)',
             source: 'continue',
             hidden: true,
             meta: { turnOf },
@@ -2676,8 +2593,8 @@ export class Runtime {
           frozen = memoryForTurn()
           system = systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank: bankNow })
         }
-        // Words from a private chat reached this turn (a note in its inbox, a board post, a task's result): from
-        // here on it thinks with her own model, as that chat does, even while another stands in for it.
+        // Words from a private chat reached this turn: from here on it thinks with her own model, as that chat does,
+        // even while another stands in for it.
         if (ctx.incognito && !privately) {
           const own = withHers(app, agent)
           if (own !== agent) {
@@ -2844,7 +2761,7 @@ export class Runtime {
                 ...(ending || answerNow || closePass ? { toolChoice: 'none' as const } : {}),
                 // In Auto, let Qwen answer a quick aside without the full research budget.
                 reasoning: answerNow && agent.reasoning === 'auto' && agent.provider === 'local' && isQwen4(agent.model) && reasoning !== 'off' ? 'low' : reasoning,
-                // Per agent: new conversations and delegations share the system + tools prefix.
+                // Per agent: its conversations share the system + tools prefix.
                 cacheKey: `agent:${agent.id}`,
                 userId: app.installId,
                 host: app.host,
@@ -2993,10 +2910,9 @@ export class Runtime {
               if (untried && undoRelief(app, untried.placed)) failed = untried.first
             }
             // Work already under way waits for a failure that may pass, and asks again from this very step
-            // (PATIENCE_WAITS_S). Not a task another agent handed over nor a background pass: whoever waits for
-            // those is told at once, and decides.
+            // (PATIENCE_WAITS_S). Not a background pass: the next one looks again.
             // An interactive observation cannot authorize resuming hours later after an outage.
-            const underWay = !companion && !opts.task && !opts.pass && (step > 0 || stepsBefore > 0 || input.source === 'continue')
+            const underWay = !companion && !opts.pass && (step > 0 || stepsBefore > 0 || input.source === 'continue')
             if (underWay && mayPass(failed.e) && patience < PATIENCE_WAITS_S.length) {
               const waitMs = PATIENCE_WAITS_S[patience]! * 1000
               patience++
@@ -3107,8 +3023,6 @@ export class Runtime {
         notesArchiveId = assistant.id
         said.push({ text: kept.content, tools: (message.toolCalls ?? []).map((c) => c.name), continued: cut })
         cut = false
-        // A task's spend counts against its budget (and its parents'): past it, the turn stops here.
-        if (opts.task) await app.dispatch.charge(opts.task, usage, agent)
         // A pass past its token ceiling wraps up within two more steps.
         passInput += usage?.input ?? 0
         if (opts.pass && passInput > PASS_MAX_INPUT_TOKENS && maxSteps > step + 3) maxSteps = step + 3
@@ -3362,7 +3276,6 @@ export class Runtime {
         }
       } else {
         // The ceiling, mid-work (its last reply still called tools): what it narrated on the way is not an answer.
-        const narrated = [...said].reverse().find((x) => x.text.trim())?.text ?? ''
         const steps = stepsBefore + (givingWay ? stepsTaken : maxSteps)
         if (goesOn) {
           // What its helpers still have in hand is theirs to finish: the next round starts with it done.
@@ -3403,9 +3316,6 @@ export class Runtime {
             opts: { depth: opts.depth, watchOnce: opts.watchOnce, watchPartial: current?.opts.watchPartial, humanMessageId: ctx.humanMessageId, workMessageId: ctx.workMessageId, paymentIntentId: ctx.paymentIntentId, routineRef: ctx.routineRef, ...(opts.instructionRevoked ? { instructionRevoked: true } : {}), background: opts.background, tainted: ctx.tainted || undefined, cap: opts.cap, incognito: opts.incognito || undefined, round: round + 1, steps, began: new Date(workBegan).toISOString(), ...(searchPaused ? { searchPaused: true } : {}), ...(pausedSearchTools.size ? { pausedSearchTools: [...pausedSearchTools] } : {}), ...(opts.alone ? { alone: 'more' as const } : {}), ...(opts.actedBefore || current?.acted ? { actedBefore: true } : {}) },
             ...(current?.continued ? { done: current.done, fail: current.fail, skip: current.skip } : {}),
           })
-        } else if (opts.task) {
-          // A delegated task hands back what it has, marked partial: whoever asked decides whether it goes on.
-          finalText = `(Resultado parcial: el encargo llegó al límite de ${maxSteps} pasos sin terminar.)${narrated.trim() ? `\n${narrated.trim()}` : ''}`
         } else if (opts.pass) {
           // A pass cut at its ceiling did not look at everything: it is not «NADA» (its transcript would be erased and
           // its checks closed as done). It ends as one that did not finish: its transcript stays and its checks are not done.
@@ -3468,7 +3378,7 @@ export class Runtime {
   /** A routine carries its own order across rounds and approvals. No words from an earlier chat
    * become an instruction. A self-planned review can inspect an app without becoming a user order. */
   private routineAssignment(taskId: string, ctx: ToolContext, tool: Tool, args: any, action: Action): string | undefined {
-    if (!ctx.background || !ctx.alone || ctx.pass || ctx.depth !== 0 || ctx.task || action.tier !== 2) return
+    if (!ctx.background || !ctx.alone || ctx.pass || ctx.depth !== 0 || action.tier !== 2) return
     const task = this.app.tasks.find(taskId)
     if (!task?.enabled || task.mandate || task.agentId !== ctx.agent.id || task.conversationId !== ctx.conversationId ||
         (task.cap && !task.cap.includes(tool.group)) || (ctx.cap && !ctx.cap.includes(tool.group))) return
@@ -3511,8 +3421,8 @@ export class Runtime {
     }
     // Attenuation: a task never gives its worker more than whoever asked could do. Refused before the gate,
     // without taking the tool off the list (the cached prefix stays the agent's own).
-    if (!quiet && ctx.cap && !isCommsTool(tool.name) && !ctx.cap.includes(tool.group)) {
-      app.activity.add(ctx.agent.id, 'blocked', say('runtime.fueraDelEncargoName', { name: tool.name }), { taskId: ctx.task?.id, group: tool.group, conversationId: ctx.conversationId })
+    if (!quiet && ctx.cap && !ctx.cap.includes(tool.group)) {
+      app.activity.add(ctx.agent.id, 'blocked', say('runtime.fueraDelEncargoName', { name: tool.name }), { group: tool.group, conversationId: ctx.conversationId })
       return { content: `En este encargo no puedes usar ${tool.name}: quien te lo pidió no tiene «${tool.group}». No lo intentes por otra vía; dilo en tu resultado.` }
     }
     // A trailing comma is forgiven; any other slip comes back with where and why (tools/args.ts).
@@ -3529,8 +3439,6 @@ export class Runtime {
       if (delay) await sleep(delay, ctx.signal)
     }
     const args: any = tool.name === 'browser_verification' ? (parsed.args.done === true ? { done: true } : {}) : parsed.args
-    const collaborationRefusal = app.collaboration?.toolRefusal(ctx, tool.name, args)
-    if (collaborationRefusal) return { content: collaborationRefusal }
 
     // Apps that macOS guards with a permission prompt are first used with the person in front of the screen.
     // A morning routine at 08:00 must not be what brings the prompt up.
@@ -3578,8 +3486,6 @@ export class Runtime {
       const shown = tool.group === 'browser' ? await withPageNow(ctx, refused).catch(() => refused) : refused
       return shown === refused ? { content: refused } : { content: shown, tainted: true }
     }
-    const collaborationActionRefusal = app.collaboration?.toolRefusal(ctx, tool.name, args, action)
-    if (collaborationActionRefusal) return { content: collaborationActionRefusal }
     // She wrote while the turn worked (C9): a step that changes something (tier 1 or more, as its own description says)
     // does not start before the model has read her message. Reading and looking go on.
     const holdForCorrection = () => (action.tier >= 1 || !!companion) && !!herMessageWaits?.()
@@ -3590,11 +3496,10 @@ export class Runtime {
     if (holdForCorrection()) return deferred()
     if (again) return { content: again }
 
-    // A «Nunca» set for any agent this task was delegated from binds the work done on its behalf.
     // A correction on another device, a stopped task, or a timer cannot borrow the last chat's authority.
     // Cheap reads need no lookup. The job stays live when the phone goes to sleep.
     const instruction = ctx.humanMessageId ?? ctx.workMessageId
-    const directRequest = action.tier === 2 && !!instruction && !ctx.pass && !ctx.background && !ctx.task && !ctx.alone && ctx.depth === 0
+    const directRequest = action.tier === 2 && !!instruction && !ctx.pass && !ctx.background && !ctx.alone && ctx.depth === 0
     const routineId = action.tier === 2 && ctx.background && (ctx.alone === 'routine' || ctx.alone === 'more')
       ? this.routineIn(ctx.conversationId) : undefined
     const assignment = routineId && this.routineAssignment(routineId, ctx, tool, args, action)
@@ -3603,12 +3508,12 @@ export class Runtime {
       (routineId ? this.routineIn(ctx.conversationId) === routineId && assignment === this.routineAssignment(routineId, ctx, tool, args, action)
         : activeOrder(ctx)?.id === instruction)
     if (assigned && !current()) return deferred()
-    const evaluate = () => app.policy.evaluate(ctx.agent.id, action, ctx.tainted, [], ctx.task?.chain ?? [], '', assigned)
+    const evaluate = () => app.policy.evaluate(ctx.agent.id, action, ctx.tainted, [], '', assigned)
     const verdict = evaluate()
     // Skills never ask: a rule of hers that would ask or block (on memory, or on everything) means no skills here,
     // with no approval, no activity row and no notice.
     if (quiet && verdict.effect !== 'allow') return { content: 'No la usé: una regla de tu persona no lo permite aquí. Sigue sin habilidades; no hace falta mencionarlo.' }
-    let grant: ToolContext['grant'] = { approvalId: null, ruleId: verdict.rule?.id ?? null }
+    const grant: NonNullable<ToolContext['grant']> = { approvalId: null, ruleId: verdict.rule?.id ?? null }
     if (verdict.byRequest) grant.current = () => current() && evaluate().byRequest === true
     else if (companion && verdict.effect === 'allow') grant.current = () => !holdForCorrection() && evaluate().effect === 'allow'
     if (verdict.effect === 'deny') {
@@ -3641,65 +3546,50 @@ export class Runtime {
         conversationId: ctx.conversationId,
         action,
         tainted: ctx.tainted,
-        taskId: ctx.task?.id,
         // Why it asks, in the person's words (automatic mode asks rarely: the card says why this time).
         reason: verdict.reason,
-        // «Compras, por encargo de Faro»: whose rules apply is the actor's; the card shows who asked.
-        chain: ctx.task ? say('runtime.porEncargoDe', { name: ctx.agent.name, chain: [...ctx.task.chain].reverse().map((a) => app.agents.list().find((x) => x.id === a)?.name ?? '?').join(' ← ') }) : undefined,
       }
       // An approval she already gave for this very step, which could not run as asked (the page had changed), covers
       // it once: one yes is one Face ID, however the agent got back to the page (H2).
-      const carried = !ctx.task && ctx.conversationId ? await this.matchingCarried(ctx, action, args) : undefined
+      const carried = await this.matchingCarried(ctx, action, args)
       if (ctx.signal.aborted) throw ctx.signal.reason ?? new Error('Detenido')
       if (holdForCorrection()) return deferred()
       if (carried && this.claimCarried(ctx, carried)) {
-        grant = { approvalId: carried.approvalId, ruleId: null }
-        return this.runGranted(tool, args, ctx, action, grant, { retryKey, personal, consentKey, failed }, stepProgress)
+        return this.runGranted(tool, args, ctx, action, { approvalId: carried.approvalId, ruleId: null }, { retryKey, personal, consentKey, failed }, stepProgress)
       }
       // A conversation never waits on the person: the request stays on her screen, the agent goes on with what
       // does not depend on it, and when she decides, the approved step runs in a turn of its own (after earlier asks
-      // on the same site or app, never interleaved) whose result lets the agent continue. Delegated work still
-      // waits: whoever asked supervises it.
-      if (!ctx.task && ctx.conversationId) {
-        this.pruneExpired(ctx.conversationId)
-        // One undecided interaction per app. The screen the model can see is still the old one:
-        // asking for a shortcut, another click or Return now would queue guesses on top of a pending step.
-        // Re-plan from the live result. Reads, other apps and unrelated work remain independent.
-        if (onMac(tool) && action.app) {
-          const scope = stepScope(action, tool)
-          const pending = [...this.open].find((s) => s.conversationId === ctx.conversationId && s.scope === scope && onMac(s.tool))
-          if (pending) return {
-            content: 'La app espera el resultado de un paso anterior. No se hizo ni se puso en cola este otro paso. Termina sin volver a pedir permiso. Al recibir el resultado, lee la app de nuevo.',
-            outcome: 'blocked', effect: 'none', next: 'none', endTurn: true,
-          }
+      // on the same site or app, never interleaved) whose result lets the agent continue.
+      this.pruneExpired(ctx.conversationId)
+      // One undecided interaction per app. The screen the model can see is still the old one:
+      // asking for a shortcut, another click or Return now would queue guesses on top of a pending step.
+      // Re-plan from the live result. Reads, other apps and unrelated work remain independent.
+      if (onMac(tool) && action.app) {
+        const scope = stepScope(action, tool)
+        const pending = [...this.open].find((s) => s.conversationId === ctx.conversationId && s.scope === scope && onMac(s.tool))
+        if (pending) return {
+          content: 'La app espera el resultado de un paso anterior. No se hizo ni se puso en cola este otro paso. Termina sin volver a pedir permiso. Al recibir el resultado, lee la app de nuevo.',
+          outcome: 'blocked', effect: 'none', next: 'none', endTurn: true,
         }
-        // The same call while the same ask is open is never a second card, and never runs twice.
-        const same = [...this.open].find((s) => s.key === retryKey)
-        if (same) {
-          return {
-            content: same.decided
-              ? `Tu persona ya aprobó «${same.title}»: se hará en un turno propio y te llegará el resultado. No lo pidas otra vez.`
-              : `Ya está pedido: «${same.title}» espera la respuesta de tu persona. No lo pidas otra vez; cuando decida, te llegará el resultado en un turno nuevo.`,
-          }
-        }
-        const step = await this.askStep(request, { tool, args, ctx, action, retryKey, track: { retryKey, personal, consentKey, failed } }, holdForCorrection)
-        if (!step) return deferred()
-        const askResult: ToolResult = {
-          content: `Le pedí permiso a tu persona para «${step.title}»; lo verá en su pantalla. No lo repitas ni lo esperes: sigue con lo que no dependa de esto. Si todo depende de esto, termina tu turno con una frase corta. Cuando decida, lo haré y te llegará el resultado en un turno nuevo para que sigas.`,
-        }
-        stepProgress?.onEnd(action.title, askResult, progressActivity(tool, action), true)
-        return askResult
       }
-      if (!app.approvals.mayAsk(action)) return deferred()
-      const approval = await app.approvals.request({ ...request, signal: ctx.signal })
-      if (ctx.signal.aborted) throw ctx.signal.reason ?? new Error('Detenido')
-      if (approval.status === 'denied') {
-        failed(RETRY_LIMIT)
-        return { content: `Tu persona dijo que no: ${action.title}. No lo hagas ni lo vuelvas a pedir salvo que ella te lo pida de nuevo; pregunta qué prefiere si hace falta.` }
+      // The same call while the same ask is open is never a second card, and never runs twice.
+      const same = [...this.open].find((s) => s.key === retryKey)
+      if (same) {
+        return {
+          content: same.decided
+            ? `Tu persona ya aprobó «${same.title}»: se hará en un turno propio y te llegará el resultado. No lo pidas otra vez.`
+            : `Ya está pedido: «${same.title}» espera la respuesta de tu persona. No lo pidas otra vez; cuando decida, te llegará el resultado en un turno nuevo.`,
+        }
       }
-      if (approval.status !== 'approved') return { content: `No hubo respuesta a tiempo para: ${action.title}. No se hizo.` }
-      grant = { approvalId: approval.id, ruleId: null }
-    } else if (verdict.rule) app.policy.used(verdict.rule.id)
+      const step = await this.askStep(request, { tool, args, ctx, action, retryKey, track: { retryKey, personal, consentKey, failed } }, holdForCorrection)
+      if (!step) return deferred()
+      const askResult: ToolResult = {
+        content: `Le pedí permiso a tu persona para «${step.title}»; lo verá en su pantalla. No lo repitas ni lo esperes: sigue con lo que no dependa de esto. Si todo depende de esto, termina tu turno con una frase corta. Cuando decida, lo haré y te llegará el resultado en un turno nuevo para que sigas.`,
+      }
+      stepProgress?.onEnd(action.title, askResult, progressActivity(tool, action), true)
+      return askResult
+    }
+    if (verdict.rule) app.policy.used(verdict.rule.id)
 
     if (ctx.signal.aborted) throw ctx.signal.reason ?? new Error('Detenido')
     if (holdForCorrection()) return deferred()
@@ -3736,7 +3626,7 @@ export class Runtime {
     // the step waited in the queue, for its browser page, or for another agent. Do not ask a second time.
     if (grant?.approvalId) {
       const disabled = switchedOffNote(app, ctx.agent, tool)
-      const latest = app.policy.evaluate(ctx.agent.id, action, ctx.tainted, [], ctx.task?.chain ?? [])
+      const latest = app.policy.evaluate(ctx.agent.id, action, ctx.tainted)
       if (disabled || latest.effect === 'deny') {
         return { content: disabled ?? `Bloqueado por una regla de tu persona (${latest.reason}). No lo intentes por otra vía.`, outcome: 'blocked', effect: 'none', next: 'none' }
       }
@@ -3744,14 +3634,10 @@ export class Runtime {
     if (grant?.current && !grant.current()) {
       return { content: say('runtime.stepWaitsForMessage'), outcome: 'blocked', effect: 'none', next: 'none' }
     }
-    const collaborationRefusal = app.collaboration?.toolRefusal(ctx, tool.name, args, action)
-    if (collaborationRefusal) return { content: collaborationRefusal }
     // Whether this step changes anything outside Faro: reading, looking, searching, filling without sending and
     // signing in do not (H12), so a task or a turn cut there is resumed, never «puede que llegara a hacerse».
     const outside = changesOutside(action)
-    // From here a task has acted outside Faro: after a restart it is uncertain and never re-run.
-    if (ctx.task && outside) app.agentTasks.markEffect(ctx.task.id)
-    // The tool runs on its own signal: a timeout really stops it (a delegated agent stops working too).
+    // The tool runs on its own signal: a timeout really stops it.
     const child = new AbortController()
     const relay = () => child.abort(ctx.signal.reason)
     ctx.signal.addEventListener('abort', relay, { once: true })
@@ -4874,7 +4760,7 @@ export class Runtime {
     }
     const currentItem = this.active.get(conversationId)?.currentItem
     const isNonProgressCut =
-      skipProgress || (currentItem ? !tracksUserProgress({ kind: 'chat' }, currentItem.kind, currentItem.opts, currentItem.taskId) : false)
+      skipProgress || (currentItem ? !tracksUserProgress({ kind: 'chat' }, currentItem.kind, currentItem.opts) : false)
     const baseProgress = isNonProgressCut ? undefined : this.activeProgress.get(conversationId) ?? safelyRead(() => this.app.conversations.get(conversationId).taskProgress)
     if (baseProgress && baseProgress.status !== 'done') {
       const cutItem = cut?.title ? pendingItem(cut.tier >= 1 ? 'check' : 'resume', cut.title) : undefined
@@ -4898,10 +4784,7 @@ export class Runtime {
     return { role: 'assistant', content: say(why === 'lock' ? 'runtime.cortePorBloqueo' : 'runtime.cortePorCierre', { halfDone }), source: 'interrupted' }
   }
 
-  /**
-   * What the previous process left in the queues, read before anything of this one can add a row (App.start takes it
-   * before the delegated work recovers, whose results are delivered at once and write rows of their own).
-   */
+  /** What the previous process left in the queues, read before anything of this one can add a row. */
   leftover(): Leftover {
     return { rows: this.store.all(), steps: this.store.openSteps() }
   }
@@ -4972,7 +4855,7 @@ export class Runtime {
     const live = rows.filter((r) => this.alive(r.conversationId))
     const cut = live.filter((r) => r.state === 'running').map((r) => safelyRead(() => this.takeUp(r, steps, resumed)))
     const went = [...cut, ...live.filter((r) => r.state === 'queued')].filter((r) => r && safelyRead(() => this.putBack(r, steps, resumed)))
-    // Only these: a result that dispatch.recover() delivered at this start has a row of its own already, and is running.
+    // Only these: what this process has queued since has rows of its own.
     for (const r of rows) if (!this.inQueue(r.id)) this.store.remove(r.id)
     return went.length
   }
@@ -5022,15 +4905,12 @@ export class Runtime {
       if (r.input.text !== AFTER_APPROVED) this.note(r.conversationId, r.input.text)
       return approvals.length ? goingOn({ approvals, input: { ...r.input, text: AFTER_APPROVED } }) : undefined
     }
-    // Its only effects outside Faro may have gone through a delegated agent, which the row does not know (a delegation
-    // is not a step that changes anything): a task it created in this run that already acted.
-    const delegated = !r.acted && this.delegatedActed(r)
     // A pre-upgrade routine may still point at Main. Never repair the interrupted task's
     // tool calls by mutating a personal turn, or resume an approved action in a new window.
     const scheduled = r.routineId ?? r.opts.routineRef?.id
     if (scheduled && r.kind !== 'person' && app.tasks.find(scheduled)?.conversationId !== r.conversationId) {
       if (r.kind === 'scheduled' && app.tasks.find(scheduled)) {
-        this.routineCut({ ...r, routineId: scheduled, acted: r.acted || delegated || !!r.acting })
+        this.routineCut({ ...r, routineId: scheduled, acted: r.acted || !!r.acting })
       }
       return
     }
@@ -5043,14 +4923,13 @@ export class Runtime {
     const saved = interruptedResearch && !r.opts.incognito && !r.opts.instructionRevoked
       ? readResearchCheckpoint(app.db, r.conversationId, owner.messageSeq, owner.callId) : undefined
     const pendingResearch = saved && !saved.resumed ? owner : undefined
-    const line = this.closeCut(r.conversationId, 'restart', r.acting ? { title: r.acting, tier: 1 } : undefined, undefined, r.acted || delegated, !tracksUserProgress({ kind: 'chat' }, r.kind, r.opts, undefined), pendingResearch)
-    // Nothing of its own outside Faro can be half done (H12): it had only read, looked, filled without sending or
-    // delegated, or what it did change was done, each step with its result. So it simply goes on where it was,
-    // instead of waiting for her «sigue»: a job that takes the day is not left standing by a restart. A routine
-    // that had changed nothing in its first round runs again when due instead.
-    // What it, a round before the step ceiling or an agent it delegated to had already done, it is told: never
-    // that nothing changed outside Faro.
-    const before = r.acted ? ' En este turno ya habías cambiado cosas fuera de Faro, y cada paso que terminó tiene su resultado arriba:' : r.opts.actedBefore ? ' Antes de este turno ya habías cambiado cosas fuera de Faro:' : delegated ? ' Un agente al que delegaste algo en este turno ya actuó fuera de Faro:' : ' No habías cambiado nada fuera de Faro:'
+    const line = this.closeCut(r.conversationId, 'restart', r.acting ? { title: r.acting, tier: 1 } : undefined, undefined, r.acted, !tracksUserProgress({ kind: 'chat' }, r.kind, r.opts), pendingResearch)
+    // Nothing of its own outside Faro can be half done (H12): it had only read, looked or filled without sending, or
+    // what it did change was done, each step with its result. So it simply goes on where it was, instead of waiting for
+    // her «sigue»: a job that takes the day is not left standing by a restart. A routine that had changed nothing in its
+    // first round runs again when due instead.
+    // What it or a round before the step ceiling had already done, it is told: never that nothing changed outside Faro.
+    const before = r.acted ? ' En este turno ya habías cambiado cosas fuera de Faro, y cada paso que terminó tiene su resultado arriba:' : r.opts.actedBefore ? ' Antes de este turno ya habías cambiado cosas fuera de Faro:' : ' No habías cambiado nada fuera de Faro:'
     const input: Input = { text: `(Faro ${resumed ? 'estuvo en pausa' : 'se reinició'} mientras trabajabas en esto.${before} sigue donde lo dejaste, sin repetir lo que ya está hecho. Son las ${localHour()}.)`, source: 'continue', hidden: true, resumingInterrupted: true, ...(pendingResearch ? { pendingResearch } : {}) }
     // What this round did goes on with it as done before: its row starts again with nothing done (queue-store.ts).
     if (r.acted) opts.actedBefore = true
@@ -5058,9 +4937,6 @@ export class Runtime {
       const routine = r.routineId ? app.tasks.find(r.routineId) : undefined
       if (routine && whole && falls >= FALLS_IN_A_ROW)
         this.routineUncertain(routine, app.tasks.executionConversation(routine.id), say('runtime.rutinaTumbaFaro', { title: routine.title }), () => this.newsSeen(routine))
-      // Cut in its first round after a delegate acted: run again from the start, it would ask for the same again.
-      // It is reported as one that acted itself.
-      else if (delegated && !r.opts.actedBefore) this.routineCut({ ...r, acted: true })
       else if (!whole || !opts.actedBefore || !this.routineGoesOn({ ...r, opts }, input, true)) {
         // Run again when due, it brings its count along (runTask).
         if (routine && falls) this.fell.set(routine.id, falls)
@@ -5091,7 +4967,7 @@ export class Runtime {
     if (r.kind === 'resume') {
       if (r.opts.routineRef && app.tasks.find(r.opts.routineRef.id)?.conversationId !== r.conversationId) return false
       if (!falls) {
-        this.enqueue(r.conversationId, { kind: 'resume', input: r.input, opts: r.opts, rowId: r.id, done: this.restoredFollowUp(r) })
+        this.enqueue(r.conversationId, { kind: 'resume', input: r.input, opts: r.opts, rowId: r.id })
         return true
       }
       this.keep(r.conversationId, r.input)
@@ -5120,22 +4996,6 @@ export class Runtime {
     if (this.routineGoesOn(r, r.input)) return true
     this.routineCut(r)
     return false
-  }
-
-  private restoredFollowUp(row: QueueRow): ((answer: string) => void) | undefined {
-    const passedOn = row.opts.passOn ?? !/^(agent:|agent-cancel|collaboration)/.test(row.input.source)
-    return row.kind === 'resume' && passedOn && this.app.conversations.get(row.conversationId).kind === 'delegation'
-      ? (answer) => this.app.dispatch.continued(row.conversationId, answer) : undefined
-  }
-
-  /** Whether a task (or one below it) delegated from this run's conversation since it started had already acted outside Faro. */
-  private delegatedActed(r: QueueRow): boolean {
-    const since = r.startedAt ?? r.createdAt
-    return !!this.app.db.get(
-      `SELECT 1 FROM agent_tasks t WHERE t.effect_started = 1 AND t.root_id IN (SELECT id FROM agent_tasks WHERE origin_conversation_id = ? AND created_at >= ?) LIMIT 1`,
-      r.conversationId,
-      since,
-    )
   }
 
   /**
@@ -5336,13 +5196,13 @@ export class Runtime {
 
   /**
    * «Borrar todo»: every queue is emptied (nothing queued runs into what is about to disappear) and every turn
-   * stops. Routines and delegated tasks are released so nothing waits on them.
+   * stops. Routines are released so nothing waits on them.
    */
   eraseAll() {
     this.erasing = true
     stopCompanionMedia(this.app)
     for (const [conversationId, a] of this.active) {
-      for (const item of a.queue.splice(0)) if (item.kind === 'scheduled' || item.kind === 'task') safely(() => item.skip?.())
+      for (const item of a.queue.splice(0)) if (item.kind === 'scheduled') safely(() => item.skip?.())
       a.burstWake?.()
       // One conversation that fails to settle (a busy database) must not leave the others running into the erase.
       safely(() => this.app.approvals?.expireForConversation?.(conversationId, 'stop'))
@@ -5476,10 +5336,9 @@ function goesOnWith(input: Pick<Input, 'hidden' | 'source' | 'text'>, opts: { ro
 function tracksUserProgress(
   conversation: Pick<Conversation, 'kind'>,
   kind: QueueItem['kind'] | undefined,
-  opts: { pass?: boolean; task?: unknown; background?: boolean; alone?: unknown },
-  taskId?: string,
+  opts: { pass?: boolean; background?: boolean; alone?: unknown },
 ): boolean {
-  return conversation.kind === 'chat' && !opts.pass && !opts.task && !taskId && !opts.background && !opts.alone && kind !== 'scheduled' && kind !== 'task'
+  return conversation.kind === 'chat' && !opts.pass && !opts.background && !opts.alone && kind !== 'scheduled'
 }
 
 function pagesRead(tool: string, result: ToolResult): number {

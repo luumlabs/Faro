@@ -31,20 +31,13 @@ const clip = (text: unknown, max = 90) => {
  * her chat): its reminders are her alarms. One Faro scheduled on its own initiative (a proactive mandate, a suggestion,
  * one set from a routine's run or a pass) is not.
  */
-/** Whether a delegated task this run works on belongs to Faro's unattended work (not a direct request of hers). */
-export function delegatedUnattended(ctx: Pick<ToolContext, 'app'> & Partial<Pick<ToolContext, 'alone' | 'pass' | 'task'>>): boolean {
-  if (ctx.alone || ctx.pass) return true
-  if (!ctx.task) return false
-  return !!ctx.app.agentTasks?.find(ctx.task.id)?.unattended
-}
-
 export function herRoutine(ctx: Pick<ToolContext, 'app' | 'conversationId'> & Partial<Pick<ToolContext, 'alone'>>): boolean {
   const db = ctx.app.db
   // The run working in this conversation names its routine exactly (also in her chat, or on a resumed round).
   const running = ctx.app.runtime?.routineIn?.(ctx.conversationId)
   if (running) return isHers(ctx.app.tasks.find(running))
   // Outside an active scheduled run: never fall back to unrelated tasks of a chat conversation, nor for non-routine
-  // unattended work (e.g. a delegated resume alone:'more', vigía pass, check).
+  // unattended work (a resumed one alone:'more', vigía pass, check).
   if (ctx.alone && ctx.alone !== 'routine') return false
   if (originOf(ctx) !== 'task') return false
   type Row = { created_by: 'user' | 'agent' | 'suggested'; mandate: string | null; own: number }
@@ -54,14 +47,11 @@ export function herRoutine(ctx: Pick<ToolContext, 'app' | 'conversationId'> & Pa
 
 /**
  * Whether what this turn says to her is something she asked for, decided from where the turn runs (never from the
- * model's words): a turn of hers in her chat (her message, her answer to a card), a specialist working on her direct
- * delegated request (not unattended work), or the run of a reminder, routine or «avísame si…» of hers. Faro's own
- * initiative is not: a pass, a check, a follow-up it set itself, or unattended delegated work.
+ * model's words): a turn of hers in her chat (her message, her answer to a card), or the run of a reminder, routine or
+ * «avísame si…» of hers. Faro's own initiative is not: a pass, a check, or a follow-up it set itself.
  */
-export function herTurn(ctx: Pick<ToolContext, 'app' | 'conversationId' | 'depth'> & Partial<Pick<ToolContext, 'background' | 'pass' | 'alone' | 'task'>>): boolean {
-  if (ctx.pass) return false
-  if (ctx.task) return !delegatedUnattended(ctx)
-  if (ctx.depth > 0) return false
+export function herTurn(ctx: Pick<ToolContext, 'app' | 'conversationId' | 'depth'> & Partial<Pick<ToolContext, 'background' | 'pass' | 'alone'>>): boolean {
+  if (ctx.pass || ctx.depth > 0) return false
   if (ctx.background || ctx.alone || ctx.app.runtime?.routineIn?.(ctx.conversationId)) return herRoutine(ctx)
   return originOf(ctx) === 'chat'
 }
@@ -221,7 +211,7 @@ const mixedAlert = /\b(?:y|o|pero|aunque|salvo|excepto|luego|despues|hasta|que|s
 
 function requestedWatchFrequency(ctx: ToolContext, condition: string | undefined): { continuous: boolean; lang: Lang } | undefined {
   const { conversations } = ctx.app
-  if (!ctx.humanMessageId || ctx.depth || ctx.background || ctx.pass || ctx.task || ctx.alone || ctx.signal.aborted ||
+  if (!ctx.humanMessageId || ctx.depth || ctx.background || ctx.pass || ctx.alone || ctx.signal.aborted ||
       conversations.lastDirectHumanId(ctx.conversationId) !== ctx.humanMessageId || conversations.get(ctx.conversationId).kind !== 'chat') return
   const m = conversations.message(ctx.humanMessageId)
   if (!m || !directHuman(m) || m.conversationId !== ctx.conversationId || m.files?.length || m.images?.length || storedRefs(m.meta).length ||

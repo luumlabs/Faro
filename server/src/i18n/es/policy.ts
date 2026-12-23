@@ -13,7 +13,7 @@ export default {
   razonTePregunto: 'Te pregunto: tiene efectos fuera de Faro',
   razonSubida: 'Confirma que quieres compartir estos archivos con el sitio indicado.',
   razonBiometria: 'Te pido que confirmes que eres tú: hay dinero o contraseñas',
-  razonEntreAgentes: 'Cada permiso entre agentes lo decides tú, cada vez',
+  razonCadaVez: 'Esto lo decides tú, cada vez',
   razonAccionMcp: 'Confirma esta acción del conector para continuar',
   razonContenidoExterno: 'Hay contenido externo en esta tarea: confirmo contigo aunque tu regla lo permite',
   razonTuRegla: 'Tu regla pide preguntar',

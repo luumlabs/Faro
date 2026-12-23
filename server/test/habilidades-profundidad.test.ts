@@ -552,30 +552,7 @@ test('H6: an existing review skill created where she said «acuérdate» is mark
   await cleanup()
 })
 
-// ── H7 · delegations and routines ──────────────────────────────────────────────────────────────────────────────
-
-test('H7: a delegation that read the web, asked from her chat, gets a guarded review from her words there', async () => {
-  const { app, faro, compras, cleanup } = setup()
-  const chat = app.conversations.create(faro.id)
-  app.conversations.add(chat.id, { role: 'user', content: 'Que Compras me pida la compra semanal en compra.ejemplo.test, siempre marca blanca.', source: 'mac' })
-  const thread = app.agentTasks.threadFor(faro.id, compras.id)
-  app.agentTasks.create({ thread, parentId: null, requesterAgentId: faro.id, workerAgentId: compras.id, originConversationId: chat.id, originRunId: null, title: 'Compra', instructions: 'Pide la compra semanal en compra.ejemplo.test con marca blanca', mode: 'notify', onDone: 'inbox', priority: 1, depth: 1, chain: [faro.id], cap: ['memory', 'web', 'browser'], tainted: false, incognito: false, budgetUsd: 0.25, dedupeKey: 'k1' } as any)
-  app.db.run('UPDATE agent_tasks SET created_at = ? WHERE thread_id = ?', new Date(Date.now() + 1000).toISOString(), thread.id)
-  const d = app.conversations.get(thread.conversationId!)
-  app.conversations.add(d.id, { role: 'user', content: 'Pide la compra semanal en compra.ejemplo.test con marca blanca', source: `agent:${faro.name}` })
-  app.conversations.update(d.id, { tainted: true })
-  app.conversations.add(d.id, { role: 'assistant', content: 'Pedido en el carrito.', source: 'agent' })
-  let k = 0
-  fake.review = () =>
-    k++ === 0
-      ? { calls: [{ name: 'skill_manage', args: { operations: [{ action: 'create', name: 'compra-semanal', content: md('compra-semanal', 'Cuando encarguen la compra semanal.', '## Lo que pidió ella\n- Siempre marca blanca.'), evidence: ['siempre marca blanca'] }] } }] }
-      : { content: 'Listo.' }
-  const r = await app.skills.review(d.id)
-  assert.equal(r.completed, true, String(r.reason))
-  assert.match(lastUser(reviews()[0]!), /PERSONA \(en su chat, al pedirlo\): Que Compras me pida la compra semanal/)
-  assert.equal(app.skills.store.live(compras.id, 'compra-semanal')?.origin, 'review')
-  await cleanup()
-})
+// ── H7 · routines ──────────────────────────────────────────────────────────────────────────────────────────────
 
 test('H7: a routine learns when she corrects its result in its conversation, never from its own runs', async () => {
   const { app, faro, cleanup } = setup()

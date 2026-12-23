@@ -1,9 +1,8 @@
-import { readableCollaborationPermission } from '../components/collaboration-model.ts'
 import { clock, dayMonth } from '../fmt.ts'
 import { lang, t } from '../i18n/index.ts'
 import { api, getState, type Approval } from './store.ts'
 import { approvalSigningMessage, biometricError, FaroSecure, platform } from './platform.ts'
-import { approvable, needsCard, needsStrong, type AlwaysRule, type Decision } from '../components/permission-model.ts'
+import { needsCard, needsStrong, type AlwaysRule, type Decision } from '../components/permission-model.ts'
 
 export * from '../components/permission-model.ts'
 
@@ -15,7 +14,7 @@ export * from '../components/permission-model.ts'
  *  - Money and credentials (tier 3), and «Siempre»/«Hoy» for anything that would then act unasked, need the strong
  *    proof: Touch ID through the Mac app's main process (the window never holds that token), or a Face ID signature
  *    over the exact decision on the iPhone.
- *  - A permission between agents is only approved when it can be read, never «always».
+ *  - A payment with no card to pay with is never approved: she adds one first.
  */
 
 const until = (expiresAt: string) => {
@@ -25,10 +24,8 @@ const until = (expiresAt: string) => {
 
 export async function decideApproval(a: Approval, decision: Decision, rule?: AlwaysRule) {
   // Defence in depth: whatever a card drew, these never leave this function.
-  if (decision !== 'deny' && !approvable(a)) throw new Error(needsCard(a) ? t('ui.sinTarjeta') : t('collaboration.invalid'))
+  if (decision !== 'deny' && needsCard(a)) throw new Error(t('ui.sinTarjeta'))
   if (decision === 'always' && a.always?.offered !== true) throw new Error(t('ui.noSePuedeSiempre'))
-  if (a.tool === 'agent_collaborate' && !readableCollaborationPermission(a.action.collaboration)) throw new Error(t('collaboration.invalid'))
-  if (a.action.collaboration && (decision === 'always' || rule)) throw new Error(t('collaboration.invalid'))
   const strong = needsStrong(a, decision)
   if (platform === 'desktop' && strong) return window.faroDesktop!.decideStrong(a.id, decision, rule)
   if (platform === 'linux' && strong) throw new Error(t('approvalCard.pairedApproval'))
@@ -43,7 +40,6 @@ export async function decideApproval(a: Approval, decision: Decision, rule?: Alw
   }
   return api().post(`/api/approvals/${a.id}/decide`, {
     decision,
-    ...(a.action.collaboration ? { fingerprint: a.action.collaboration.fingerprint } : {}),
     signature,
     rule,
   })

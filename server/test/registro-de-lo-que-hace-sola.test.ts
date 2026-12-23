@@ -13,10 +13,10 @@ import { join } from 'node:path'
  * itself.
  *   - every turn of something Faro started by itself leaves one row: what it was, its steps, its cost, whether it
  *     told her; no content;
- *   - whoever starts such work says so, and it travels with the work (a later turn of it, what it hands another
- *     agent). Where a turn runs says nothing: what she writes in a routine's conversation or in the finance
- *     review's chat is hers, and so is what follows a step she approved;
- *   - a turn of hers leaves none, and neither does work she asked for that one agent hands another;
+ *   - whoever starts such work says so, and it travels with the work (a later turn of it). Where a turn runs says
+ *     nothing: what she writes in a routine's conversation or in the finance review's chat is hers, and so is what
+ *     follows a step she approved;
+ *   - a turn of hers leaves none;
  *   - a pass still leaves exactly one (its own);
  *   - a time Faro looked is one that began something: what goes on with it later is its cost, not another look.
  */
@@ -27,7 +27,6 @@ const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const R = await import('../src/services/rhythm.ts')
 const V = await import('../src/services/vigia.ts')
-const { agentTools } = await import('./support/legacy-team.ts')
 
 import type { App as AppT } from '../src/app.ts'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
@@ -196,40 +195,6 @@ test('where a turn runs says nothing: a result coming back to Faro’s own work 
   await idle(app)
   assert.deepEqual(kinds(), ['routine', 'more', 'more'])
   assert.equal(R.passesToday(app.db).runs, 1)
-})
-
-test('work one agent hands another is in the ledger only when what asked for it was not her', async (t) => {
-  const { app, faro, chat, mk } = setup(t)
-  const inv = mk('research')
-  const compras = mk('shopping')
-  app.broker.addGrant({ ownerAgentId: compras.id, peerAgentId: inv.id, scope: 'task', mode: 'write', createdBy: 'person' })
-  const tasks = () => app.agentTasks.list({}).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))
-  // Reconstruct standing legacy assignments at the dispatcher. The model no longer offers a team tool.
-  const submit = (unattended: boolean, suffix: number) => {
-    const origin = { originConversationId: chat.id, originRunId: null, tainted: false, waitSeconds: 0, unattended }
-    const parent = app.dispatch.submit({ ...origin, requester: faro, worker: inv, title: `Dato ${suffix}`, instructions: 'Busca el dato', cap: faro.tools }).task
-    const child = app.dispatch.submit({ ...origin, requester: inv, worker: compras, title: `Precio ${suffix}`, instructions: 'Mira el precio', cap: parent.cap, parent }).task
-    return [parent, child]
-  }
-  script = () => ({ text: 'Hecho.' })
-  submit(false, 1)
-  await until(() => tasks().every(x => x.state === 'completed') && !app.runtime.running().length)
-  assert.deepEqual(tasks().map(x => x.unattended), [false, false])
-  assert.deepEqual(ledger(app), [])
-  await app.runtime.runTask(routine(app, faro.id, 'Dato de cada lunes'))
-  submit(true, 2)
-  await until(() => tasks().every(x => x.state === 'completed') && !app.runtime.running().length)
-  assert.deepEqual(tasks().slice(2).map(x => x.unattended), [true, true])
-  const rows = ledger(app)
-  assert.ok(rows.some(r => r.kind === 'routine' && r.agent_id === faro.id))
-  assert.deepEqual(rows.filter(r => r.kind === 'task').map(r => r.agent_id).sort(), [inv.id, compras.id].sort())
-  // The tool takes it from the turn that asks, never from the model.
-  const create = agentTools.find((x) => x.name === 'agent_task_create')!
-  assert.equal(JSON.stringify(create.parameters).includes('unattended'), false)
-  // A day's count: one time Faro started something; handed work and what came back are its cost.
-  const today = R.passesToday(app.db)
-  assert.equal(today.runs, 1)
-  assert.equal(today.costUsd, Math.round(rows.reduce((sum, r) => sum + (r.cost_usd ?? 0), 0) * 10000) / 10000)
 })
 
 test('what it told her counts even when it left no notice of its own (the summary’s line, kept for her digest)', async (t) => {

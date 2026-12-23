@@ -825,25 +825,6 @@ test('an uneventful check stays quiet in both languages, and a mixed report rema
   }
 })
 
-test('M4 · a quiet pass, erased, gives back what it took from the mailbox and the boards: her next chat turn gets them', async () => {
-  const { app, agent, chat, cleanup } = setup()
-  const other = app.agents.create({ template: 'shopping', provider: 'fake-pd', model: 'm', reasoning: 'off' } as any)
-  app.agentTasks.message({ from: other.id, to: agent.id, type: 'inform', body: 'MARCA-INBOX: el vuelo a Lima cuesta 230 EUR', tainted: false })
-  const board = app.boards.create(other, { title: 'Viaje', members: [{ agent, role: 'writer' }] })
-  app.boards.post(other, board.id, { kind: 'note', text: 'MARCA-TABLERO: hotel reservado', tainted: false })
-  const quiet = await V.backgroundRun(app, { agentId: agent.id, text: '[Vigía · pasada de fondo] prueba' })
-  assert.equal(quiet.status, 'quiet')
-  assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM agent_messages WHERE body LIKE '%MARCA-INBOX%' AND delivered_at IS NULL")!.n, 1, 'waiting again in the mailbox')
-  script.said = []
-  script.plan = () => ({ text: 'Sí: 230 EUR, y el hotel ya está.' })
-  app.runtime.send(chat.id, { text: '¿Cuánto costaba el vuelo?', source: 'mac' })
-  await until(() => !app.runtime.isRunning(chat.id) && script.said.length > 0)
-  const read = script.said.join('\n')
-  assert.match(read, /MARCA-INBOX/, 'her chat gets the note')
-  assert.match(read, /MARCA-TABLERO/, 'and the board post')
-  cleanup()
-})
-
 // ── M5: late checks, checks bound to their hour, taking one back ─────────────────────────────────────────
 
 test('M5 · a late check runs once told it is late; one bound to its hour is skipped with the reason; the agent can take one back; its chats list them', async () => {

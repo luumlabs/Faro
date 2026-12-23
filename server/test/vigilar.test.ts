@@ -161,16 +161,13 @@ test('a command that fails, prints too much or changes by itself sets nothing up
 test('a watch is set up in her chat, by an agent that has the terminal, and nowhere the terminal may not run: refused before anyone is asked', async (t) => {
   const { app, main, hers, ctx, ask } = fresh(t)
   const m = hers('Si llega un correo de Marco avísame')
-  // Not from a task, a background pass or another agent; not without a message of hers behind the turn.
-  for (const elsewhere of [{ task: { id: 't', rootId: 't', chain: [], depth: 1 } }, { background: true }, { pass: true }, { depth: 1 }]) await assert.rejects(async () => tool.describe(ask, ctx(m, elsewhere)), /cuando tu persona te la pide en su chat/)
+  // Not from a routine or a background pass; not without a message of hers behind the turn.
+  for (const elsewhere of [{ background: true }, { pass: true }, { depth: 1 }]) await assert.rejects(async () => tool.describe(ask, ctx(m, elsewhere)), /cuando tu persona te la pide en su chat/)
   await assert.rejects(async () => tool.describe(ask, ctx(undefined)), /cuando tu persona te la pide en su chat/)
-  // An agent without the terminal cannot set one, for itself or in the folder of one that has it.
+  // An agent without the terminal cannot set one.
   const noShell = app.agents.create({ name: 'Compras', provider: 'deepseek', model: 'deepseek-flash', tools: ['web', 'tasks'] } as any)
   await assert.rejects(async () => tool.describe(ask, ctx(m, { agent: noShell })), /No tienes la terminal/)
-  await assert.rejects(async () => tool.describe({ ...ask, agent: main.name }, ctx(m, { agent: noShell })), /No tienes la terminal/)
   await assert.rejects(async () => tool.describe(ask, ctx(m, { cap: ['web', 'tasks'] })), /No tienes la terminal/)
-  // Nor for an agent that does not have it.
-  await assert.rejects(async () => tool.describe({ ...ask, agent: noShell.name }, ctx(m)), /No puedo poner una vigilancia: Compras no tiene la terminal\./)
   // Nor while she has the terminal switched off, a rule of hers forbids it, or this server does not drive the Mac.
   app.db.setSetting('capabilities.disabled', ['shell'])
   await assert.rejects(async () => tool.describe(ask, ctx(m)), /la terminal está apagada en Ajustes/)
@@ -598,7 +595,7 @@ test('her screen locking under a run is not her stopping it: what its look found
   const run = (by?: 'her' | 'lock') =>
     new Promise<boolean | undefined>((resolve) => {
       app.runtime.enqueue(c.id, {
-        kind: 'task',
+        kind: 'scheduled',
         input: { text: 'x', source: 'heartbeat', hidden: true },
         opts: { depth: 0, background: true },
         prelude: (signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),

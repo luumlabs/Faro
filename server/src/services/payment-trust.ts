@@ -82,7 +82,7 @@ export function directHuman(m: Pick<Message, 'role' | 'source' | 'hidden'>): boo
 function humanInstruction(ctx: ToolContext): Message {
   const c = ctx.app.conversations.get(ctx.conversationId)
   const m = ctx.humanMessageId ? ctx.app.conversations.message(ctx.humanMessageId) : undefined
-  if (ctx.depth !== 0 || ctx.background || ctx.pass || ctx.task || ctx.incognito || c.incognito || c.kind !== 'chat' ||
+  if (ctx.depth !== 0 || ctx.background || ctx.pass || ctx.incognito || c.incognito || c.kind !== 'chat' ||
       !m || m.conversationId !== ctx.conversationId || !directHuman(m)) {
     throw new ToolError('La confianza se configura con una orden tuya en un chat normal, no desde tareas, páginas, otros agentes ni continuaciones automáticas.')
   }

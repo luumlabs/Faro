@@ -8,9 +8,7 @@ import { t, type Key } from '../i18n/index.ts'
  */
 
 const FIELD: Record<string, Key> = {
-  Agente: 'approvalCard.campoAgente',
   Ajuste: 'approvalCard.campoAjuste',
-  'Al frente': 'approvalCard.campoAlFrente',
   Alcance: 'approvalCard.campoAlcance',
   App: 'approvalCard.campoApp',
   Archivo: 'approvalCard.campoArchivo',
@@ -40,7 +38,6 @@ const FIELD: Record<string, Key> = {
   Elemento: 'approvalCard.campoElemento',
   'En respuesta a': 'approvalCard.campoEnRespuestaA',
   Entrada: 'approvalCard.campoEntrada',
-  Etiquetas: 'approvalCard.campoEtiquetas',
   Fuente: 'approvalCard.campoFuente',
   Gastos: 'approvalCard.campoGastos',
   Herramientas: 'approvalCard.campoHerramientas',
@@ -53,8 +50,6 @@ const FIELD: Record<string, Key> = {
   Lugar: 'approvalCard.campoLugar',
   Memoria: 'approvalCard.campoMemoria',
   Mensaje: 'approvalCard.campoMensaje',
-  Miembros: 'approvalCard.campoMiembros',
-  Modo: 'approvalCard.campoModo',
   Moneda: 'approvalCard.campoMoneda',
   Motivo: 'approvalCard.campoMotivo',
   Pagos: 'approvalCard.campoPagos',
@@ -62,7 +57,6 @@ const FIELD: Record<string, Key> = {
   'Para qué (según el agente)': 'approvalCard.campoParaQue',
   Paso: 'approvalCard.campoPaso',
   Pasos: 'approvalCard.campoPasos',
-  'Por encargo de': 'approvalCard.campoPorEncargo',
   'Por qué': 'approvalCard.campoPorQue',
   'Por qué te pregunto': 'approvalCard.campoPorQue',
   Presupuesto: 'approvalCard.campoPresupuesto',
@@ -82,7 +76,6 @@ const FIELD: Record<string, Key> = {
   Termina: 'approvalCard.campoTermina',
   Texto: 'approvalCard.campoTexto',
   Tienda: 'approvalCard.campoTienda',
-  Tipos: 'approvalCard.campoTipos',
   Título: 'approvalCard.campoTitulo',
   'Tope por compra': 'approvalCard.campoTopePorCompra',
   Total: 'approvalCard.campoTotal',
@@ -95,7 +88,6 @@ const FIELD: Record<string, Key> = {
 /** Rows whose name depends on the request: «Para» is who a message goes to, and what a new agent is for. */
 const FIELD_OF: Record<string, Record<string, Key>> = {
   agent_create: { Para: 'approvalCard.campoParaQueEs' },
-  agent_grant_request: { Para: 'approvalCard.campoParaQueEs' },
 }
 
 /** The catalog key of a row's name (for the request's tool), or undefined when the row has none. */

@@ -85,7 +85,7 @@ export function watchRefused(app: App, task: Pick<Task, 'agentId' | 'cap'>): str
   if (!agent) return 'su agente ya no está'
   if (app.db.setting<string[]>('capabilities.disabled', []).includes('shell')) return 'la terminal está apagada en Ajustes'
   if (!agent.tools.includes('shell') || (task.cap && !task.cap.includes('shell'))) return `${agent.name} no tiene la terminal`
-  const verdict = app.policy.evaluate(agent.id, { tool: 'shell_run', category: 'shell', tier: 2, title: 'watch', details: {} }, false, [], [])
+  const verdict = app.policy.evaluate(agent.id, { tool: 'shell_run', category: 'shell', tier: 2, title: 'watch', details: {} }, false)
   return verdict.effect === 'deny' ? 'una regla tuya no deja usar la terminal' : undefined
 }
 

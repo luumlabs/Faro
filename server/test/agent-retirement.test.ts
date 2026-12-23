@@ -165,35 +165,6 @@ test('retired routines are removed and released, and late running callbacks cann
   assert.deepEqual(app.tasks.list(worker.id), [])
 })
 
-function assignment(app: any, requester: any, worker: any, conversationId: string, name: string) {
-  const thread = app.agentTasks.threadFor(requester.id, worker.id)
-  return app.agentTasks.create({ thread, parentId: null, requesterAgentId: requester.id, workerAgentId: worker.id, originConversationId: conversationId, originRunId: null, title: name, instructions: 'Synthetic assignment', mode: 'notify', onDone: 'resume', priority: 1, depth: 1, chain: [requester.id], cap: [], tainted: false, budgetUsd: 1, dedupeKey: name })
-}
-
-test('assignment cancellation preserves its ledger and does not cancel independent work by another worker', async t => {
-  const { app, main, worker, other, chat, otherChat } = fixture(t)
-  const assigned = ['submitted', 'working', 'input-required'].map(state => {
-    const task = assignment(app, main, worker, chat.id, state)
-    app.agentTasks.update(task.id, { state }); return task
-  })
-  const independent = assignment(app, main, other, otherChat.id, 'independent')
-  app.agentTasks.update(independent.id, { state: 'working' })
-  const outbound = assignment(app, worker, other, chat.id, 'already delegated elsewhere')
-  app.agentTasks.update(outbound.id, { state: 'working' })
-  app.agents.archive(worker.id)
-  for (const task of assigned) {
-    assert.equal(app.agentTasks.get(task.id).state, 'canceled')
-    assert.ok(app.agentTasks.messages(task.id).some((m: any) => m.type === 'cancel'))
-  }
-  assert.equal(app.agentTasks.get(independent.id).state, 'working')
-  assert.equal(app.agentTasks.get(outbound.id).state, 'working')
-  // The other worker may finish. Its durable result becomes mailbox/history data, never a resurrection.
-  app.dispatch.finish(outbound.id, 'completed', { result: 'Preserved synthetic outcome' })
-  assert.ok(app.agentTasks.get(outbound.id).deliveredAt)
-  assert.equal(app.agentTasks.get(outbound.id).result, 'Preserved synthetic outcome')
-  assert.equal(app.runtime.isRunning(chat.id), false)
-})
-
 test('archived workers reject send/enqueue/resume and recovery cannot run stale durable work or a prelude', async t => {
   const { app, worker, chat, rows } = fixture(t)
   app.agents.archive(worker.id)

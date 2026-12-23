@@ -112,11 +112,10 @@ test('a standing trust for a store reads in English: budget, replaces, your inst
   assert.deepEqual([es.campoPresupuesto, es.campoSustituye, es.campoTuOrden], ['Presupuesto', 'Sustituye', 'Tu orden'])
 })
 
-test('«Para» is who a message goes to, and what a new agent or a way to another agent is for', () => {
+test('«Para» is who a message goes to, and what a new agent is for', () => {
   assert.equal(fieldLabel('Para', 'mail_send'), 'To')
   assert.equal(fieldLabel('Para'), 'To')
   assert.equal(fieldLabel('Para', 'agent_create'), 'For')
-  assert.equal(fieldLabel('Para', 'agent_grant_request'), 'For')
   assert.equal(es.campoParaQueEs, 'Para')
 })
 

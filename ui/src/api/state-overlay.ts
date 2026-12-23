@@ -8,7 +8,6 @@
 import { applyControl, type ControlEntry } from './browser-control.ts'
 import { applyCodeWait, type CodeWait } from './codes.ts'
 import type { Agent } from './store.ts'
-import type { CollaborationStatus } from '../../../shared/collaboration'
 import type { ActiveHandoff } from '../../../shared/handoffs.ts'
 import { readNotesMessageId, readProgressNotes, type TaskProgress, type TaskProgressStatus } from '../../../shared/task-progress.ts'
 
@@ -59,7 +58,6 @@ export function settleRunning(map: Record<string, TaskProgress>, conversationId:
 export const OVERLAID = new Set([
   'agent.updated',
   'agent.deleted',
-  'collaboration.updated',
   'approval.created',
   'approval.updated',
   'approval.decided',
@@ -81,13 +79,8 @@ export function updateAgents(agents: Agent[], event: { agent?: Agent; id?: strin
   return next.sort((a, b) => Number(b.role === 'main') - Number(a.role === 'main'))
 }
 
-export function updateCollaborations(items: CollaborationStatus[], entry: CollaborationStatus) {
-  return [entry, ...items.filter(c => c.id !== entry.id)]
-}
-
 export interface Overlaid<A extends { id: string }> {
   agents?: Agent[]
-  collaborations?: CollaborationStatus[]
   approvals: A[]
   running: Record<string, string>
   control: Record<string, ControlEntry>
@@ -98,15 +91,12 @@ export interface Overlaid<A extends { id: string }> {
 }
 
 export function overlayLive<A extends { id: string }>(base: Overlaid<A>, events: readonly any[], plain: (a: any) => A, isBackground: (conversationId: string) => boolean): Overlaid<A> {
-  let { agents, collaborations, approvals, running, control, macHeld, codes, handoffs, taskProgress } = base
+  let { agents, approvals, running, control, macHeld, codes, handoffs, taskProgress } = base
   for (const e of events) {
     switch (e?.type) {
       case 'agent.updated':
       case 'agent.deleted':
         if (agents) agents = updateAgents(agents, e)
-        break
-      case 'collaboration.updated':
-        if (collaborations && e.collaboration) collaborations = updateCollaborations(collaborations, e.collaboration)
         break
       case 'conversation.deleted':
         running = { ...running }
@@ -181,7 +171,6 @@ export function overlayLive<A extends { id: string }>(base: Overlaid<A>, events:
   }
   return {
     ...(agents && { agents }),
-    ...(collaborations && { collaborations }),
     approvals,
     running,
     control,

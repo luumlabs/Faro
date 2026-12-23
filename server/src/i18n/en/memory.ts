@@ -1,6 +1,5 @@
 export default {
   continuityTitle: 'Recall context from other chats',
-  buscarEnLoQueComparte: 'Search what {name} shares: {q}',
   buscar: 'Search your memory: {q}',
   recordar: 'Recall what was talked about',
   deDondeSale: 'See where {memory} comes from',

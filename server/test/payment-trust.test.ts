@@ -253,14 +253,14 @@ test('una orden nueva sobre el mismo sitio retira la tarjeta anterior; otra tien
   assert.match(second.details['Tope por compra']!, /20/)
 })
 
-test('fuentes artificiales, fondo, incógnito, delegaciones y mensajes obsoletos no crean confianza', async (t) => {
+test('fuentes artificiales, fondo, incógnito y mensajes obsoletos no crean confianza', async (t) => {
   const e = fresh(t)
   for (const source of ['app', 'heartbeat', 'retry', 'continue', 'ask', 'agent:main', 'approval', 'automation']) {
     e.say(words, source)
     await assert.rejects(configurePaymentTrust(e.ctx), /orden tuya/)
   }
   e.say(words, 'iphone')
-  for (const patch of [{ depth: 1 }, { background: true }, { pass: true }, { task: {} }, { incognito: true }, { humanMessageId: undefined }]) {
+  for (const patch of [{ depth: 1 }, { background: true }, { pass: true }, { incognito: true }, { humanMessageId: undefined }]) {
     await assert.rejects(configurePaymentTrust({ ...e.ctx, ...patch } as ToolContext), /orden tuya/)
   }
   const previous = e.ctx.humanMessageId

@@ -119,17 +119,6 @@ for (const cut of [false, true]) test(`C085: routine failure after an effect rep
   assert.ok(app.db.get("SELECT 1 FROM activity WHERE kind = 'uncertain'"))
 })
 
-for (const state of ['queued', 'running']) for (const passOn of [true, false]) test(`C143: restored ${state} delegation continuation forwards only passOn=${passOn}`, async t => {
-  const { app, agent, rt } = fixture(t); const thread = app.conversations.create(agent.id, 'delegation'); const forwarded: string[] = []
-  app.dispatch.continued = ((_id: string, answer: string) => forwarded.push(answer)) as any
-  const store = new QueueStore(app.db)
-  const row = store.add(thread.id, { kind: 'resume', input: { text: 'Private receipt', source: 'provider-key', hidden: true }, opts: { depth: 0, passOn } })!
-  if (state === 'running') { store.started(row); app.conversations.add(thread.id, { role: 'user', content: 'Private receipt', source: 'provider-key', hidden: true }) }
-  rt.recover({ rows: store.all(), steps: [] })
-  await until(() => !app.runtime.isRunning(thread.id))
-  assert.deepEqual(forwarded, passOn ? ['Done'] : [])
-})
-
 for (const group of ['mac', 'mail', 'payments', 'mcp', 'browser']) test(`B005: timed-out ${group} call is stopped once and then identical retry passes`, async t => {
   const { app, rt, ctx } = fixture(t); app.db.setSetting('tools.timeoutMs', 5); let calls = 0
   const tool: any = { name: `synthetic_${group}`, group, run: async (_args: any, c: any) => { calls++; return new Promise((_resolve, reject) => c.signal.addEventListener('abort', () => reject(c.signal.reason), { once: true })) } }

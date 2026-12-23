@@ -98,7 +98,6 @@ export class Base {
       agents: [{ id: 'agt_faro', name: 'Faro', role: 'main', glyph: 'faro', color: '', tagline: '', persona: '', provider: 'local', model: 'm', reasoning: 'auto', tools: [], notes: '' }],
       providers: [{ id: 'local', label: 'L', description: '', cacheStrategy: 'none', auth: 'none', experimental: false, enabled: true, configured: true, baseUrl: '', defaultBaseUrl: '' }],
       approvals: [...this.approvals.values()],
-      collaborations: [],
       running: [...this.running.keys()],
       taskProgress: {},
       runningAgents: Object.fromEntries([...this.running].map(([c, r]) => [c, r.agentId])),

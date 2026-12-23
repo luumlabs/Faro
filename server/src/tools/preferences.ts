@@ -24,8 +24,8 @@ function shown(text: unknown): string {
 function herMessage(ctx: ToolContext) {
   const c = ctx.app.conversations.get(ctx.conversationId)
   const m = ctx.humanMessageId ? ctx.app.conversations.message(ctx.humanMessageId) : undefined
-  if (ctx.depth !== 0 || ctx.background || ctx.pass || ctx.task || c.kind !== 'chat' || !m || m.conversationId !== ctx.conversationId || !directHuman(m)) {
-    throw new ToolError('Esto solo se guarda cuando tu persona te lo dice en su chat, no desde tareas, pasadas de fondo, otros agentes ni contenido de fuera.')
+  if (ctx.depth !== 0 || ctx.background || ctx.pass || c.kind !== 'chat' || !m || m.conversationId !== ctx.conversationId || !directHuman(m)) {
+    throw new ToolError('Esto solo se guarda cuando tu persona te lo dice en su chat, no desde tareas, pasadas de fondo ni contenido de fuera.')
   }
   return m
 }

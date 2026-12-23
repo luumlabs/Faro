@@ -173,7 +173,7 @@ interface Preference {
 function useWishes() {
   const prefs = useLoad<Preference[]>('/api/preferences')
   const rules = useLoad<Rule[]>('/api/rules', ['rule.updated'])
-  // Lo demás que concedió y puede quitar: permisos entre agentes, lo que hago con horario, sus otros agentes.
+  // Lo demás que concedió y puede quitar: lo que hago con horario y lo que tengo apuntado para volver a mirar.
   const granted = useGranted()
   const live = (rules.data ?? []).filter((r) => isLive(r))
   return { prefs, rules, granted, live, count: (prefs.data?.length ?? 0) + live.length + granted.rows.length, failed: prefs.failed || rules.failed }

@@ -211,11 +211,11 @@ test('a live local foreground stream delays the first helper without taking its 
   assert.match(answer.content,/Texto 3/)
 })
 
-test('the shared dispatcher bounds all simultaneous readers, per-agent and across independent callers', async () => {
+test('the shared reading slots bound all simultaneous readers, per-agent and across independent callers', async () => {
   const { app } = visualApp()
   const signal = AbortSignal.timeout(2000), active = new Map<string,number>()
   let peak = 0, perAgent = 0
-  const work = ['a','a','a','b','b','b'].map(owner => app.dispatch.queueReading(owner, signal, async () => {
+  const work = ['a','a','a','b','b','b'].map(owner => app.readings.read(owner, signal, async () => {
     active.set(owner,(active.get(owner) ?? 0)+1)
     peak = Math.max(peak,[...active.values()].reduce((n,v)=>n+v,0))
     perAgent = Math.max(perAgent,active.get(owner)!)
@@ -241,7 +241,7 @@ test('a helper cannot turn an invented qualification, a truncated JSON reply or 
   assert.equal((result.content.match(/sin notas confirmadas/g) ?? []).length,3)
 })
 
-test('two chats sharing one busy local agent finish or stop independently and release every dispatcher slot', async t => {
+test('two chats sharing one busy local agent finish or stop independently and release every reading slot', async t => {
   const started = Promise.withResolvers<void>()
   const otherParts = parts.map(p => 'Segundo encargo. ' + p)
   const read: string[] = []
@@ -266,7 +266,7 @@ test('two chats sharing one busy local agent finish or stop independently and re
   assert.equal(await response,'Las lecturas de la segunda conversación han terminado.')
   assert.equal(read.filter(s=>parts.includes(s)).length,1)
   assert.deepEqual(read.filter(s=>otherParts.includes(s)),otherParts)
-  const post = await app.dispatch.queueReading(agent.id,AbortSignal.timeout(500),async ()=>'free')
+  const post = await app.readings.read(agent.id,AbortSignal.timeout(500),async ()=>'free')
   assert.equal(post,'free')
 })
 

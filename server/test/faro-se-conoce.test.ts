@@ -283,21 +283,20 @@ test('faro_configure refuses once the turn read a page or an email: an instructi
   }
 })
 
-test('faro_configure refuses outside a live conversation with her: tasks, background passes, other agents, automatic continuations', async () => {
+test('faro_configure refuses outside a live conversation with her: tasks, background passes, automatic continuations', async () => {
   const { app, agent, ctx, says } = fresh()
   try {
     const hers = says('Avísame menos.')
     const before = readSettings(app)
-    const sentence = /Los ajustes solo se cambian cuando tu persona te lo pide en un chat contigo: no en tareas programadas, pasadas de fondo, encargos de otros agentes ni continuaciones automáticas/
+    const sentence = /Los ajustes solo se cambian cuando tu persona te lo pide en un chat contigo: no en tareas programadas, pasadas de fondo ni continuaciones automáticas/
     const task = app.conversations.create(agent.id, 'task')
     const inTask = app.conversations.add(task.id, { role: 'user', content: 'Avísame menos.', source: 'mac' })
     const heartbeat = app.conversations.add(ctx.conversationId, { role: 'user', content: 'Mira si hay algo nuevo.', source: 'heartbeat', hidden: true })
     const hidden = app.conversations.add(ctx.conversationId, { role: 'user', content: 'Cambia los avisos.', source: 'mac', hidden: true })
     const scheduled = app.conversations.add(ctx.conversationId, { role: 'user', content: 'Cambia los avisos.', source: 'task' })
     const runs: [string, ToolContext][] = [
-      ['a scheduled task or delegation', { ...ctx, background: true }],
+      ['a scheduled task', { ...ctx, background: true }],
       ['a background pass', { ...ctx, pass: true, background: true }],
-      ['a delegated task', { ...ctx, task: { id: 'tsk_1' } as any }],
       ['an errand one hop down', { ...ctx, depth: 1 }],
       ['no message of hers behind the turn', { ...ctx, humanMessageId: undefined }],
       ['a message that does not exist', { ...ctx, humanMessageId: 'msg_nope' }],

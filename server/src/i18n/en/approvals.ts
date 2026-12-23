@@ -4,7 +4,6 @@ export default {
   estaAprobacionYaSeResolvio: 'This approval was already settled',
   estaAprobacionYaVencioSi: 'This approval has expired: if it’s still needed, the agent will ask you again',
   estaAccionNecesitaFaceIdO: 'Approving this action requires confirming it’s you',
-  noSiempreEntreAgentes: 'You decide every permission between agents, each time.',
   noSiempreVerificacion: 'This permission is for this verification only.',
   noSiempreAutorizarCompra: 'Each purchase is authorized one at a time.',
   siempreNoDisponible: '{which} is not available here. {why} You can approve it just this once.',

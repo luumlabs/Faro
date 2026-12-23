@@ -18,9 +18,6 @@ export { listActiveHandoffs }
  *    asked for, or one she took and kept until a step of its run gave up waiting for it (she is told then, once, that
  *    Faro waits: a phone in her pocket). One she took while nothing waited has nothing to continue, and neither has
  *    a run she stopped;
- *  - a delegated task whose turn handed the window over (or was kept from it) waited for it, open: it goes on inside
- *    itself, in the dispatcher's queue, and if the window ends any other way it ends as its turn did
- *    (agents/dispatch.ts windowBack);
  *  - a verification she passed while she still held the window returns it by itself (`verified`: the challenge lease
  *    was watched from the outside, services/challenge-session.ts), and the agent goes on exactly as after her press.
  */
@@ -59,10 +56,6 @@ export async function sweepStaleHandoffs(
 }
 
 export function wireHandoffs(app: App) {
-  // A window a task's turn hands over, or is kept from, is that task's (a thread is shared by several tasks). Tests and
-  // older embeddings wire this without delegated tasks: nothing waits for a window there.
-  const dispatch = (app as Partial<Pick<App, 'dispatch'>>).dispatch
-  app.bridge.taskOf = (sessionKey) => app.runtime.taskIn?.(sessionKey)
   app.bridge.onControlChange?.(() => {
     publishHandoffsUpdated(app)
   })
@@ -87,26 +80,19 @@ export function wireHandoffs(app: App) {
     // Tests and older embeddings wire this without the challenge service: the ordinary handoff must keep working.
     const challenge = (app as Partial<Pick<App, 'challenge'>>).challenge
     if (how !== 'done' && how !== 'verified') {
-      // The hold ended without «Listo, sigue» and without a passed verification: its lease closes unverified, and the
-      // tasks that waited for it end as their turns did.
+      // The hold ended without «Listo, sigue» and without a passed verification: its lease closes unverified.
       void challenge?.cancel(state.sessionKey, how === 'released' ? 'stopped' : 'control_changed').catch(() => undefined)
-      dispatch?.windowBack(state.sessionKey)
       return
     }
-    // A run she stopped continues nothing, a task that waited for it neither: it ends as its turn did.
-    if (!state.resumable) return void dispatch?.windowBack(state.sessionKey)
-    // Tasks that waited for it go on in their own queue, whatever else runs in their thread meanwhile.
-    const tasks = (state.tasks ?? []).length > 0
-    if (!tasks && (waited || app.runtime.isRunning(state.sessionKey))) return
+    // A run she stopped continues nothing, and the turn that heard it waiting goes on by itself.
+    if (!state.resumable || waited || app.runtime.isRunning(state.sessionKey)) return
     try {
       app.conversations.get(state.sessionKey)
     } catch {
       return
     }
     const resume = (note: string) => {
-      // Not the turn that heard it waiting: it goes on by itself.
-      if (dispatch?.windowBack(state.sessionKey, note, waited ? [] : state.tasks)) return
-      if (!waited && !app.runtime.isRunning(state.sessionKey)) app.runtime.resume(state.sessionKey, note, 'browser', false)
+      if (!app.runtime.isRunning(state.sessionKey)) app.runtime.resume(state.sessionKey, note, 'browser', false)
     }
     // A code she gave under the card waits for its field: the turn that goes on is told where it is (never the code).
     const code = givenFor(state.sessionKey)?.surface === 'browser' ? `\n${CODE_GIVEN_NOTE}` : ''

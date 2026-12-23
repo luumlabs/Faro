@@ -2,7 +2,6 @@ export default {
   cualquierAccion: 'any action',
   noCubrePagos: 'does not cover payments: they need explicit site trust or a store rule with a limit',
   noCubreClaves: 'doesn’t cover anything that touches your keys or Faro’s data',
-  noCubreAgentes: 'doesn’t cover permissions between agents',
   siLeyoFuera: 'if the task read a website or an email, it asks you anyway',
   dia: 'day',
   semana: 'week',

@@ -403,7 +403,7 @@ export class TurnHelpers {
     const signal = AbortSignal.any([ctx.signal, job.abort.signal])
     const run = async () => {
       try {
-        await ctx.app.dispatch.queueReading(ctx.agent.id, signal, () =>
+        await ctx.app.readings.read(ctx.agent.id, signal, () =>
           this.work(job, AbortSignal.any([signal, AbortSignal.timeout(timeout)])))
       } catch {
         this.phase(job, ctx.signal.aborted || job.abort.signal.aborted ? 'stopped' : 'failed')

@@ -10,8 +10,7 @@ import { isQuiet, rhythm } from '../services/rhythm.ts'
 import { MATERIAL_CHANGE, scheduleReceipt } from '../services/routine-receipt.ts'
 import { reminderStandIn, willNotify } from '../services/notices.ts'
 import { deliverCheckAlert, followUpClash } from '../services/vigia.ts'
-import { askPerson, askResolve, delegatedUnattended, herTurn, originOf, planCheckTool } from './proactive.ts'
-import type { Agent } from '../agents/agents.ts'
+import { askPerson, askResolve, herTurn, originOf, planCheckTool } from './proactive.ts'
 import { language, say } from '../i18n/index.ts'
 import { currentHumanInstruction } from '../services/payment-trust.ts'
 import { activeOrder } from './request-scope.ts'
@@ -91,24 +90,24 @@ export const TOLD_AS = 'Díselo en una línea, como lo diría una persona; la ho
 
 /**
  * A watch is a command that keeps running by itself: it is set up in her own chat, in a turn she started, by an agent
- * that has the terminal (and for one that has it), and never where the terminal itself may not run. What the gate
- * does with it is what it does with the terminal: in «Pregúntame antes» she sees the command and says yes.
+ * that has the terminal, and never where the terminal itself may not run. What the gate does with it is what it does
+ * with the terminal: in «Pregúntame antes» she sees the command and says yes.
  */
-function herWatch(ctx: ToolContext, target: Agent, cap: string[] | null) {
-  if (conversationKind(ctx) !== 'chat' || !activeOrder(ctx)) throw new ToolError('Una vigilancia se pone cuando tu persona te la pide en su chat, no desde una tarea, una pasada de fondo ni otro agente.')
+function herWatch(ctx: ToolContext) {
+  if (conversationKind(ctx) !== 'chat' || !activeOrder(ctx)) throw new ToolError('Una vigilancia se pone cuando tu persona te la pide en su chat, no desde una tarea ni una pasada de fondo.')
   if (!ctx.agent.tools.includes('shell') || (ctx.cap && !ctx.cap.includes('shell'))) throw new ToolError('No tienes la terminal: una vigilancia mira con un comando, así que no puedes poner una.')
-  const refused = watchRefused(ctx.app, { agentId: target.id, cap })
+  const refused = watchRefused(ctx.app, { agentId: ctx.agent.id, cap: ctx.cap ?? null })
   if (refused) throw new ToolError(`No puedo poner una vigilancia: ${refused}.`)
   // It is asked as the terminal is, and it is still a task: a rule of hers against scheduling holds for it too.
-  if (ctx.app.policy.evaluate(ctx.agent.id, { tool: 'task_schedule', category: 'tasks', tier: 1, title: 'watch', details: {} }, false, [], []).effect === 'deny') throw new ToolError('No puedo poner una vigilancia: una regla tuya no deja programar tareas.')
+  if (ctx.app.policy.evaluate(ctx.agent.id, { tool: 'task_schedule', category: 'tasks', tier: 1, title: 'watch', details: {} }, false).effect === 'deny') throw new ToolError('No puedo poner una vigilancia: una regla tuya no deja programar tareas.')
 }
 
-const taskSchedule = defineTool<{ title: string; instructions: string; when?: string; every_minutes?: number; daily_at?: string; days?: number[]; watch?: string; watch_once?: boolean; agent?: string; recordatorio?: boolean; avisar_al_terminar?: boolean }>({
+const taskSchedule = defineTool<{ title: string; instructions: string; when?: string; every_minutes?: number; daily_at?: string; days?: number[]; watch?: string; watch_once?: boolean; recordatorio?: boolean; avisar_al_terminar?: boolean }>({
   name: 'task_schedule',
   group: 'tasks',
   onBase: [['también con el Mac apagado', 'también con la base apagada']],
   description:
-    'Programa trabajo futuro para ti (o para otro agente): recordatorios, seguimientos, revisiones periódicas; se ejecuta aparte, con su propio historial. Incluye en las instrucciones el contexto necesario para hacerla sin este chat. ' +
+    'Programa trabajo futuro: recordatorios, seguimientos, revisiones periódicas; se ejecuta aparte, con su propio historial. Incluye en las instrucciones el contexto necesario para hacerla sin este chat. ' +
     'Usa su zona horaria. Avisos de órdenes distintas pueden coexistir aunque se parezcan.',
   parameters: obj(
     {
@@ -121,64 +120,49 @@ const taskSchedule = defineTool<{ title: string; instructions: string; when?: st
       days: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 7 }, description: 'Con daily_at: días ISO (1 = lunes … 7 = domingo); vacío = todos' },
       watch: str('Para hacerlo cuando algo cambie en vez de a una hora (llega correo de alguien, cambia una página): comando de terminal que solo mira e imprime una línea por cosa, con su id o fecha, siempre igual mientras nada cambie. Faro lo ejecuta cada every_minutes (10 por defecto) sin gastar modelo, y te despierta con las líneas nuevas'),
       watch_once: bool('Con watch: si pide solo el próximo aviso, deja de mirar después de entregárselo. Omítelo para seguir vigilando.'),
-      agent: str('Otro agente que debe hacerlo'),
       avisar_al_terminar: bool('Avisarle cuando termine, con lo que salió (por defecto: sí si es una vez)'),
     },
     ['title', 'instructions'],
   ),
-  // Scheduling another agent's work is having it act later, unattended: the person approves it (tier 2), and it
-  // keeps the capability of whoever scheduled it (tasks.cap).
   describe: (a, ctx) => {
     const schedule = parseSchedule(a)
     const title = say('core.programarCliptitle', { clipTitle: clipTitle(a.title, 80) })
     // In the person's words and clock ("una vez, 3 nov 2026, 9:00"), not the model's ISO string; a schedule
     // that cannot run fails here, before anyone is asked.
-    const details = { Cuándo: describeSchedule(schedule), Instrucciones: a.instructions, ...(a.agent ? { Agente: a.agent } : {}) }
+    const details = { Cuándo: describeSchedule(schedule), Instrucciones: a.instructions }
     // A watch is the terminal, running by itself from now on: judged and shown as the terminal is (its command and
     // that it has the network; no «Siempre» for it), and refused before anyone is asked where it cannot be.
     if (schedule.type === 'watch') {
-      const target = a.agent ? ctx.app.agents.findByName(a.agent) : ctx.agent
-      if (!target) throw new ToolError(`No existe el agente ${a.agent}`)
-      herWatch(ctx, target, target.id !== ctx.agent.id || ctx.cap ? ctx.app.dispatch.capFor(ctx.cap ?? ctx.app.dispatch.groupsOf(ctx.agent), target) : null)
+      herWatch(ctx)
       // A «Preguntar» rule of hers on tasks holds for this way of scheduling too (also in automatic mode): then it
       // is judged as the task it is, which asks; otherwise as the terminal it runs.
-      const asTask = ctx.app.policy.evaluate(ctx.agent.id, { tool: 'task_schedule', category: 'tasks', tier: 1, title, details: {} }, false, [], [])
+      const asTask = ctx.app.policy.evaluate(ctx.agent.id, { tool: 'task_schedule', category: 'tasks', tier: 1, title, details: {} }, false)
       return { tool: 'task_schedule', category: asTask.effect === 'ask' && asTask.rule ? 'tasks' : 'shell', tier: 2, title, details: { ...details, Comando: schedule.command, Red: say('macTools.redInternet') } }
     }
-    return { tool: 'task_schedule', category: 'tasks', tier: ctx.tainted || (a.agent && ctx.app.agents.findByName(a.agent)?.id !== ctx.agent.id) ? 2 : 1, title, details }
+    return { tool: 'task_schedule', category: 'tasks', tier: ctx.tainted ? 2 : 1, title, details }
   },
   async run(a, ctx) {
-    const target = a.agent ? ctx.app.agents.findByName(a.agent) : ctx.agent
-    if (!target) throw new ToolError(`No existe el agente ${a.agent}`)
-    const other = target.id !== ctx.agent.id
-    if (other) {
-      const route = ctx.app.broker.route(ctx.agent, target, 'task', bankCarried(ctx.app.db, ctx.conversationId))
-      if (!route.ok) throw new ToolError(route.reason)
-      if (ctx.task?.chain.includes(target.id)) throw new ToolError('Ese agente ya está en la cadena de este encargo')
-    }
-    // cap(target) = cap(who schedules) ∩ groups(target): «Compras» cannot have «Manos» use the Terminal later.
-    const cap = other || ctx.cap ? ctx.app.dispatch.capFor(ctx.cap ?? ctx.app.dispatch.groupsOf(ctx.agent), target) : null
     const schedule = parseSchedule(a)
-    if (schedule.type === 'watch') herWatch(ctx, target, cap)
+    if (schedule.type === 'watch') herWatch(ctx)
     // A clean foreground instruction has a durable identity. This is provenance, not a language-based claim
     // that every schedule the model proposes was explicitly requested. Autonomous/tainted turns keep the
     // conservative follow-up guard; an independent human turn must not replace her earlier reminder merely
     // because its title shares words and its time is within fifteen minutes.
-    const human = ctx.humanMessageId && !ctx.tainted && !ctx.background && !ctx.pass && !ctx.task && !ctx.incognito && ctx.depth === 0 && !ctx.app.conversations.get(ctx.conversationId).tainted
+    const human = ctx.humanMessageId && !ctx.tainted && !ctx.background && !ctx.pass && !ctx.incognito && ctx.depth === 0 && !ctx.app.conversations.get(ctx.conversationId).tainted
       ? currentHumanInstruction(ctx)
       : undefined
     // Keep the original parameter and receipt key for retries from older clients. It now requests a completion notice.
     const inChat = ctx.depth === 0 && conversationKind(ctx) === 'chat'
     // The originating chat can check progress without sharing its transcript with the task.
-    const here = !other && inChat && !fromIncognito(ctx)
-    const notify = (a.avisar_al_terminar ?? (schedule.type === 'once' && inChat)) === true && !other && !ctx.task && !fromIncognito(ctx)
+    const here = inChat && !fromIncognito(ctx)
+    const notify = (a.avisar_al_terminar ?? (schedule.type === 'once' && inChat)) === true && !fromIncognito(ctx)
     // Keep only a content hash and task ID on the owning message. A rename during retry does not create another
     // task; two times/content items in one request can coexist. Deleting that message also deletes its receipts.
-    const receiptKey = scheduleReceipt(target.id, schedule, a.instructions, notify)
+    const receiptKey = scheduleReceipt(ctx.agent.id, schedule, a.instructions, notify)
     const receiptsOf = (m: typeof human) => (m?.meta?.taskScheduleReceipts ?? {}) as Record<string, string>
     const replay = (receipt: string) => {
       const existing = ctx.app.tasks.find(receipt)
-      if (!existing || existing.agentId !== target.id) throw new ToolError('Ese aviso de esta misma petición ya fue retirado. No lo volví a crear; una petición nueva puede programarlo otra vez.')
+      if (!existing || existing.agentId !== ctx.agent.id) throw new ToolError('Ese aviso de esta misma petición ya fue retirado. No lo volví a crear; una petición nueva puede programarlo otra vez.')
       let state = readBack(existing.schedule, existing.title, willNotify(existing), existing.notifyOnCompletion, existing.originConversationId === ctx.conversationId)
       if (existing.watch?.once?.completed) state = 'Entregó el aviso y dejó de mirar.'
       else if (existing.lastOutcome && existing.lastOutcome !== 'completed') state = taskState(ctx.app, existing, true)
@@ -196,7 +180,7 @@ const taskSchedule = defineTool<{ title: string; instructions: string; when?: st
     if (schedule.type === 'watch') {
       const tooMany = (n: number) => `el comando imprime ${n} líneas y una vigilancia admite ${WATCH_LINES} como mucho al ponerla: acótalo (un límite, un filtro).`
       const no = (why: string, said?: string): ToolResult => ({ content: `No programé nada: ${why} Pruébalo antes con shell_run, corrígelo y vuelve a programarla.${said ? `\n\nLo que dijo el comando:\n${said}` : ''}`, outcome: 'blocked', effect: 'none', tainted: true })
-      const first = await looker.look(ctx.app, target.id, schedule.command, ctx.signal)
+      const first = await looker.look(ctx.app, ctx.agent.id, schedule.command, ctx.signal)
       if (!first.ok) return no(`el comando de la vigilancia no funcionó (${first.error}).`, first.said)
       const lines = linesOf(first.out)
       if (lines.length > WATCH_LINES) return no(tooMany(lines.length))
@@ -204,7 +188,7 @@ const taskSchedule = defineTool<{ title: string; instructions: string; when?: st
       let before = lines
       let settled: string[] | undefined
       for (let look = 2; look <= 3 && !settled; look++) {
-        const again = await looker.look(ctx.app, target.id, schedule.command, ctx.signal)
+        const again = await looker.look(ctx.app, ctx.agent.id, schedule.command, ctx.signal)
         if (!again.ok) return no(`el comando de la vigilancia falló a la ${look === 2 ? 'segunda' : 'tercera'} (${again.error}).`, again.said)
         const now = linesOf(again.out)
         if (same(before, now)) settled = now
@@ -217,25 +201,24 @@ const taskSchedule = defineTool<{ title: string; instructions: string; when?: st
     // One autonomous follow-up per thing and moment. Human requests are deduplicated by their own receipt,
     // never by fuzzy similarity with a different instruction.
     if (!human && schedule.type === 'once') {
-      const clash = followUpClash(ctx.app, { agentId: target.id, at: new Date(schedule.at), text: a.title })
+      const clash = followUpClash(ctx.app, { agentId: ctx.agent.id, at: new Date(schedule.at), text: a.title })
       if (clash) throw new ToolError(`Ya tienes ${clash} para ese momento: un solo seguimiento por cosa. Conservé el existente. Este conflicto no autoriza a cancelar ni sustituir otro aviso; sigue con lo que no dependa de duplicarlo.`)
     }
     const reminder = a.recordatorio === true
-    // Set in a turn of hers (her chat, her answer to a card) or by a specialist on her direct delegated request, also
-    // when it had read outside content: hers. Anywhere else (a routine's run, a pass, unattended delegated work) it is
-    // Faro's own: its notices never pass as her alarms (basics.ts isHers).
-    const own = !((ctx.depth === 0 && !ctx.background && !ctx.pass && !ctx.task && !ctx.alone && inChat) || (!!ctx.task && !delegatedUnattended(ctx)))
+    // Set in a turn of hers (her chat, her answer to a card), also when it had read outside content: hers. Anywhere
+    // else (a routine's run, a pass) it is Faro's own: its notices never pass as her alarms (basics.ts isHers).
+    const own = !(ctx.depth === 0 && !ctx.background && !ctx.pass && !ctx.alone && inChat)
     // By default a routine speaks only when something really changed; a reminder she asked for does ring.
     const instructions = a.instructions.includes(MATERIAL_CHANGE) ? a.instructions : `${a.instructions.trimEnd()}\n\n${MATERIAL_CHANGE}`
     // Origin is a reference only. Instructions carry the context the task needs.
     const task = ctx.app.db.tx(() => {
-      if (schedule.type === 'watch') herWatch(ctx, target, cap)
+      if (schedule.type === 'watch') herWatch(ctx)
       if (ctx.grant?.current && !ctx.grant.current()) throw new ToolError('Cambió el encargo antes de programarlo.')
       const current = human ? currentHumanInstruction(ctx) : undefined
       const receipts = receiptsOf(current)
       const previous = receipts[receiptKey]
       if (previous) return replay(previous)
-      const task = ctx.app.tasks.create({ agentId: target.id, title: a.title, instructions, schedule, reminder, ...(seen ? { watch: { seen } } : {}), createdBy: human ? 'user' : 'agent', own, tainted: ctx.tainted, incognito: fromIncognito(ctx), bank: bankCarried(ctx.app.db, ctx.conversationId), cap, ...(here ? { originConversationId: ctx.conversationId } : {}), notifyOnCompletion: notify })
+      const task = ctx.app.tasks.create({ agentId: ctx.agent.id, title: a.title, instructions, schedule, reminder, ...(seen ? { watch: { seen } } : {}), createdBy: human ? 'user' : 'agent', own, tainted: ctx.tainted, incognito: fromIncognito(ctx), bank: bankCarried(ctx.app.db, ctx.conversationId), cap: ctx.cap ?? null, ...(here ? { originConversationId: ctx.conversationId } : {}), notifyOnCompletion: notify })
       if (current) {
         ctx.app.conversations.updateMessage(current.id, { meta: { ...current.meta, taskScheduleReceipts: { ...receipts, [receiptKey]: task.id } } })
       }
@@ -437,7 +420,7 @@ const notifyUser = defineTool<{ title: string; body: string; nivel?: string; por
     const hers = herTurn(ctx)
     // A notice that asks her something leaves her without buttons: a decision is a question with options. Her own
     // reminder, running by itself, may ask («¿Tomaste la pastilla?»).
-    if (!(hers && !ctx.task && (ctx.background || ctx.alone)) && /\?/.test(`${a.title}\n${a.body}`.replace(/https?:\/\/\S+/g, ''))) {
+    if (!(hers && (ctx.background || ctx.alone)) && /\?/.test(`${a.title}\n${a.body}`.replace(/https?:\/\/\S+/g, ''))) {
       throw new ToolError('Eso es una pregunta: para que decida, usa ask_person con 2–4 opciones (y lo que harás con cada una). Si solo quieres informarle, escríbelo sin pregunta.')
     }
     const briefs = new Briefs(ctx.app.db)
@@ -540,11 +523,6 @@ const notifyUser = defineTool<{ title: string; body: string; nivel?: string; por
  * restart of Faro does not lose it, as it loses a turn that was waiting.
  */
 export const WAIT_MAX_MINUTES = 180
-/**
- * In a task another agent handed over, a pause stays well under the ten minutes without progress after which that
- * task is stopped as stalled (agents/dispatch.ts): whoever handed it over is waiting for it.
- */
-export const WAIT_MAX_MINUTES_IN_TASK = 5
 /** How often a pause looks at her clock and at whether she wrote. */
 const WAIT_TICK_MS = 500
 const waitMs = (minutes: unknown) => {
@@ -585,8 +563,6 @@ const wait = defineTool<{ minutos: number; motivo?: string }>({
       return { content: `Una espera dura entre unos segundos y ${WAIT_MAX_MINUTES} minutos, y se pide con su número de minutos. Lo que toca más tarde va con task_schedule, que sigue ahí aunque Faro se reinicie.`, outcome: 'blocked', effect: 'none', next: 'fix_request' }
     // A background pass only looks, and whoever waits for it waits with it.
     if (ctx.pass) return { content: 'Una pasada de fondo no espera. Lo que haya que volver a mirar se apunta con plan_check.', outcome: 'blocked', effect: 'none', next: 'report' }
-    if (ctx.task && asked > WAIT_MAX_MINUTES_IN_TASK * 60_000)
-      return { content: `En un encargo que te pasó otro agente una espera dura como mucho ${WAIT_MAX_MINUTES_IN_TASK} minutos: a los diez sin avance el encargo se da por parado. Lo que tarde más se le dice a quien lo encargó, que sabrá cuándo volver a mirar.`, outcome: 'blocked', effect: 'none', next: 'report' }
     const began = Date.now()
     let behind: 'her' | 'work' | 'helpers' | undefined
     // By her clock, not by counting ticks: a Mac that slept through part of it wakes with that time already gone.
@@ -643,8 +619,8 @@ const workRhythm = defineTool<{ trabajo?: number; descanso?: number; pausas?: { 
     return { tool: 'work_rhythm', category: 'tasks', tier: 0, title, details: {} }
   },
   async run(a, ctx) {
-    if (ctx.pass || ctx.task)
-      return { content: 'El ritmo de trabajo es de una conversación en la que trabajas con tu persona: ni una pasada de fondo ni un encargo que te pasó otro agente llevan uno.', outcome: 'blocked', effect: 'none', next: 'report' }
+    if (ctx.pass)
+      return { content: 'El ritmo de trabajo es de una conversación en la que trabajas con tu persona: una pasada de fondo no lleva uno.', outcome: 'blocked', effect: 'none', next: 'report' }
     const { db } = ctx.app
     const had = readRhythm(db, ctx.conversationId)
     if (a.quitar === true) {

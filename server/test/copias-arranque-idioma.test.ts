@@ -22,19 +22,6 @@ test('C053: failed queue recovery arms no heartbeat and leaves no connector and 
   await assert.rejects(app.start(), /synthetic full disk/)
   assert.equal(closed, true); assert.equal(ticks, 0); assert.equal(app.db.raw.isOpen, false)
 })
-test('C053: malformed persisted collaboration does not abort the remaining recovery', async t => {
-  const app = fixture(t)
-  const at = new Date().toISOString()
-  const from = app.agents.create({ template: 'main', name: 'Fixture A', role: 'main', provider: 'ollama', model: 'fixture' })
-  const to = app.agents.create({ template: 'research', name: 'Fixture B', provider: 'ollama', model: 'fixture' })
-  const conversation = app.conversations.current(from.id)
-  for (const [i, payload] of ['{}', 'null', '[]', '{"permission":{}}'].entries()) app.db.insert('collaboration_requests', { id: 'bad'+i, requester_id: from.id, recipient_id: to.id, conversation_id: conversation.id, state: 'running', payload, created_at: at, updated_at: at })
-  let dispatch = false, runtime = false
-  app.dispatch.recover = () => { dispatch = true }
-  app.runtime.recover = () => { runtime = true }
-  assert.doesNotThrow(() => app.recoverCut())
-  assert.equal(dispatch, true); assert.equal(runtime, true)
-})
 test('C128: full disk and write errors reach the live notification in English', async t => {
   const app = fixture(t), seen: any[] = []
   setLanguage('en')

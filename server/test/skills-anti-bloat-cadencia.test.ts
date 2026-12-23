@@ -495,7 +495,7 @@ test('C10: long ~160-step multi-turn active conversation avoids 16 consecutive r
   assert.equal(app.db.setting(`skills.cooldown:${c.id}`, null), null)
 })
 
-test('C10: quiescence/idle gate defers reviews while approval/ask/task is pending or chat recently active, and yieldTo cancels pending timer on run.started', async (t) => {
+test('C10: quiescence/idle gate defers reviews while approval/ask is pending or chat recently active, and yieldTo cancels pending timer on run.started', async (t) => {
   const { app, agent } = setup(t)
   const c = app.conversations.create(agent.id)
   app.conversations.add(c.id, { role: 'user', content: 'Haz la compra', source: 'mac' })
@@ -515,13 +515,6 @@ test('C10: quiescence/idle gate defers reviews while approval/ask/task is pendin
   assert.equal((reviewMod as any).reviewIdleBlock(app, c.id), 'pending_ask')
   assert.equal(app.skills.afterQueue(c.id), false)
   app.db.run("UPDATE asks SET status = 'answered' WHERE id = 'ask_1'")
-
-  // Active delegated task blocks automatic review.
-  const thread = app.agentTasks.threadFor(agent.id, agent.id)
-  app.db.insert('agent_tasks', { id: 'tsk_1', thread_id: thread.id, root_id: 'tsk_1', requester_agent_id: agent.id, worker_agent_id: agent.id, origin_conversation_id: c.id, title: 'x', instructions: 'y', state: 'working', mode: 'notify', on_done: 'inbox', priority: 1, depth: 1, chain: '[]', cap: '[]', budget_usd: 0.25, dedupe_key: 'k_idle', created_at: ts, updated_at: ts })
-  assert.equal((reviewMod as any).reviewIdleBlock(app, c.id), 'pending_task')
-  assert.equal(app.skills.afterQueue(c.id), false)
-  app.db.run("UPDATE agent_tasks SET state = 'completed' WHERE id = 'tsk_1'")
 
   // yieldTo cancels scheduled timer when a new run starts.
   app.db.setSetting('skills.reviewDelayMs', 500)

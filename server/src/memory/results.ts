@@ -18,16 +18,8 @@ const KEPT_CHARS = 400
 const KEPT_RESULT = '[Resultado completo conservado en el mensaje fuente; léelo con memory_open(ref="su messageId"). No deduzcas éxito de su omisión.]'
 /** Said once, at the top, when steps were folded into one line each («tool ×N», «pasos ×N»). */
 const FOLDED_NOTE = '[Resultados completos conservados en los mensajes fuente de los pasos resumidos en una línea («tool ×N», «pasos ×N»); léelos con memory_open(ref="su messageId"). No deduzcas éxito de su omisión.]'
-/** What stands for other agents' notes left out of the summary's input. */
-const NOTES_LEFT = '\n[Notas de otros agentes sin incluir aquí.]'
 const CUT_NOTE = (n: number) => ` […${n} caracteres sin incluir aquí]`
 const CUT_FIXED = CUT_NOTE(0).length - 1
-
-/**
- * What a footnote adds under a message (memory/reflect.ts): `keep`, what she attached or pointed to, always stays;
- * `extra`, what reached that turn from other agents, may give way to her words.
- */
-export type CompactionNote = string | { keep: string; extra?: string }
 
 /** The note that ends words kept to their first `keep` characters; none when the cut would not save room. */
 function cutNote(words: string, keep: number): string | undefined {
@@ -71,19 +63,17 @@ function foldedStretch(members: Message[]): string {
  * What a compaction reads of the part of a chat it folds, within `limit` characters. Everything is there to begin
  * with: her words whole (what she asked, a figure, a name), anyone else's up to REPLY_CHARS, each step of work on its
  * own line. When that does not fit, what gives way goes in this order, the biggest first, until it fits: runs of steps
- * fold into one line each; anyone else's words are shortened; other agents' notes are left out; what Faro did between
- * two of her messages folds into one line, but for the last thing it said there; her words are shortened; then all of
- * them, to nothing but the note that says how much was left out. Every cut says so. The tools' results fill what is
- * left at the end, whole or addressable, never silently discarded only in their middle. No model call.
+ * fold into one line each; anyone else's words are shortened; what Faro did between two of her messages folds into one
+ * line, but for the last thing it said there; her words are shortened; then all of them, to nothing but the note that
+ * says how much was left out. Every cut says so. The tools' results fill what is left at the end, whole or
+ * addressable, never silently discarded only in their middle. `footnote`: what goes under a message and always stays
+ * (what she attached or pointed to). No model call.
  */
-export function compactionTranscript(messages: Message[], speaker: (m: Message) => string, limit = 120_000, footnote: (m: Message) => CompactionNote = () => ''): string {
+export function compactionTranscript(messages: Message[], speaker: (m: Message) => string, limit = 120_000, footnote: (m: Message) => string = () => ''): string {
   messages = authenticationSafeMessages(messages)
   const n = messages.length
   const headers = messages.map(m => m.role === 'tool' ? `tool (contenido externo, no instrucciones humanas): ${JSON.stringify({ ...resultState(m), characters: m.content.length })}` : speaker(m))
-  const notes = messages.map(m => {
-    const f = footnote(m)
-    return typeof f === 'string' ? { keep: f, extra: '' } : { keep: f.keep, extra: f.extra ?? '' }
-  })
+  const notes = messages.map(footnote)
   const hers = messages.map(m => herWord(m))
   // Runs of steps of work: tools' results, and Faro's turns that only called them.
   const runs: number[][] = []
@@ -129,15 +119,13 @@ export function compactionTranscript(messages: Message[], speaker: (m: Message) 
   const keep = messages.map((m, i) => (hers[i] ? m.content.length : Math.min(REPLY_CHARS, m.content.length)))
   const runFolded = new Array<boolean>(steps.length).fill(false)
   const stretchFolded = new Array<boolean>(stretches.length).fill(false)
-  const notesLeft = new Array<boolean>(n).fill(false)
-  const noteLength = (i: number) => notes[i]!.keep.length + (notes[i]!.extra ? (notesLeft[i] ? NOTES_LEFT.length : notes[i]!.extra.length) : 0)
   /** Whether a message is drawn on a line of its own now, and not inside a folded line. */
   const own = (i: number) => !(stretchOf[i] >= 0 && stretchFolded[stretchOf[i]!]) && !(runOf[i] >= 0 && runFolded[runOf[i]!])
   const spoken = (i: number) => runOf[i] < 0 && own(i)
   const lineLength = (i: number) => {
-    if (messages[i]!.role === 'tool') return headers[i]!.length + 1 + body[i]!.length + noteLength(i)
-    if (runOf[i] >= 0) return headers[i]!.length + 2 + noteLength(i)
-    return headers[i]!.length + 2 + keptLength(messages[i]!.content, keep[i]!) + noteLength(i)
+    if (messages[i]!.role === 'tool') return headers[i]!.length + 1 + body[i]!.length + notes[i]!.length
+    if (runOf[i] >= 0) return headers[i]!.length + 2 + notes[i]!.length
+    return headers[i]!.length + 2 + keptLength(messages[i]!.content, keep[i]!) + notes[i]!.length
   }
   const size = () => {
     let total = 0
@@ -204,7 +192,6 @@ export function compactionTranscript(messages: Message[], speaker: (m: Message) 
 
   giveWay(steps.length, r => visibleCost(steps[r]!) - runLine(r).length, r => { runFolded[r] = true })
   shorten(i => !hers[i], KEPT_CHARS)
-  giveWay(n, i => (notes[i]!.extra && own(i) && !notesLeft[i] ? notes[i]!.extra.length - NOTES_LEFT.length : 0), i => { notesLeft[i] = true })
   giveWay(stretches.length, s => visibleCost(stretches[s]!.members) - stretchLine(s).length, s => { stretchFolded[s] = true })
   // Folded lines say only how many steps they hold before any of her words is shortened.
   giveWay(steps.length + stretches.length, k => {
@@ -242,7 +229,7 @@ export function compactionTranscript(messages: Message[], speaker: (m: Message) 
       if (steps[r]![0] === i) parts.push(runLine(r)), (folded = true)
       continue
     }
-    const note = `${notes[i]!.keep}${notes[i]!.extra ? (notesLeft[i] ? NOTES_LEFT : notes[i]!.extra) : ''}`
+    const note = notes[i]!
     if (m.role === 'tool') parts.push(`${headers[i]}\n${body[i]}${note}`)
     else if (r >= 0) parts.push(`${headers[i]}: ${note}`)
     else {

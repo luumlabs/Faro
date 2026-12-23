@@ -98,8 +98,6 @@ export interface Action {
   mcpBinding?: string
   /** Identifies the same connector operation and arguments across catalog refreshes. */
   mcpReplay?: string
-  /** Exact internal collaboration scope constructed by the server; included in actionHash. */
-  collaboration?: import('../../../shared/collaboration.ts').CollaborationPermission
   /** The native step only types ordinary text. No Return, shortcuts or submission. */
   macDraft?: true
   /** Observed macOS accessibility targets pressed by this action (server-observed via macctl describe). */
@@ -332,7 +330,6 @@ export function ruleLimits(r: Pick<Rule, 'effect' | 'category' | 'conditions'>, 
   const moneyKinds = ['*', 'payments', 'mcp']
   if (moneyKinds.includes(r.category) && !((c.domain || c.merchant) && (c.maxAmountCents !== undefined || c.budget || c.paymentTrust))) out.push(sayIn(lang, 'perms.noCubrePagos'))
   if (r.category === '*' || r.category === 'shell') out.push(sayIn(lang, 'perms.noCubreClaves'))
-  if (r.category === '*' || r.category === 'agents') out.push(sayIn(lang, 'perms.noCubreAgentes'))
   const bounded = c.maxAmountCents !== undefined || c.budget || ((c.domain || c.merchant) && (r.category === 'payments' || r.category === 'credentials'))
   if (mode === 'ask' && (!bounded || r.category === '*')) out.push(sayIn(lang, 'perms.siLeyoFuera'))
   return out
@@ -616,17 +613,15 @@ export class Policy {
 
   /**
    * What the gate does with this action. `extra`: rules judged as if they existed (what a «Siempre» would really
-   * do, before the person presses it). `chain`: the agents a delegated task came from (root first): a «Nunca» she
-   * set for any of them binds the work done on their behalf, so asking another agent to do it does not get around it.
+   * do, before the person presses it).
    */
-  evaluate(agentId: string, action: Action, tainted: boolean, extra: Rule[] = [], chain: string[] = [], reservation = '', directRequest = false): Verdict {
+  evaluate(agentId: string, action: Action, tainted: boolean, extra: Rule[] = [], reservation = '', directRequest = false): Verdict {
     const fallback: Effect = action.tier >= 2 ? 'ask' : 'allow'
     let best: { rule: Rule; score: number } | undefined
     let never: { rule: Rule; score: number } | undefined
     const misses: string[] = []
     for (const rule of [...this.rules(), ...extra]) {
-      let m = this.matches(rule, agentId, action, reservation)
-      if (!m.ok && rule.effect === 'deny' && rule.agentId && rule.agentId !== agentId && chain.includes(rule.agentId)) m = this.matches(rule, rule.agentId, action)
+      const m = this.matches(rule, agentId, action, reservation)
       if (!m.ok) {
         if (m.why) misses.push(m.why)
         continue
@@ -654,12 +649,12 @@ export class Policy {
         action.category !== 'credentials' && best?.rule.effect !== 'ask' && (preparation || this.autonomy() === 'auto')) {
       return { effect: 'allow', byRequest: true, rule: best?.rule, reason: 'Encargo directo' }
     }
-    // Hers alone, every time (a grant between agents): no mode and no allow rule decide it for her.
+    // Hers alone, every time: no mode and no allow rule decide it for her.
     if (action.askAlways) {
       if (action.category === 'mcp') return { effect: 'ask', reason: say('policy.razonAccionMcp') }
       // Paying at a store without asking again is a standing rule: hers to approve once, with the strong proof.
       if (action.paymentTrustPlan) return { effect: 'ask', reason: say('policy.razonConfianzaPago') }
-      return { effect: 'ask', reason: action.tool === 'browser_verification' ? 'Sólo para esta verificación y esta página.' : say('policy.razonEntreAgentes') }
+      return { effect: 'ask', reason: say('policy.razonCadaVez') }
     }
     // A vault fill is bound to the actual origin and item by browser_fill_login. A model-supplied
     // label like "read" on an arbitrary command or click cannot lower its tier.

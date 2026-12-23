@@ -407,12 +407,11 @@ test('what she asked to forget never reaches a title, even when the title she se
 
 test('words carried into her chat from an incognito one never reach its title', async () => {
   const { app, agent } = setup()
-  // A result written from an incognito chat waits in her agent's inbox (agents/tasks.ts, incognito).
-  app.agentTasks.message({ from: null, to: agent.id, type: 'inform', body: 'Resultado del encargo del chat de incógnito: cita en la clínica de fertilidad el martes 18 a las 9', tainted: false, incognito: true })
   chatReply = () => 'Por cierto: tu cita en la clínica de fertilidad es el martes 18 a las 9.'
   titleReply = (req) => (/fertilidad/.test(asked(req)) ? 'Cita en la clínica de fertilidad' : 'Comprar pan')
   const c = app.conversations.create(agent.id)
-  app.runtime.send(c.id, { text: '¿Algo nuevo para hoy?', source: 'mac' })
+  // Her turn also works on something written in an incognito chat (agents/runtime.ts, opts.incognito).
+  app.runtime.enqueue(c.id, { kind: 'person', input: { text: '¿Algo nuevo para hoy?', source: 'mac' }, opts: { depth: 0, incognito: true } })
   await until(() => chats.length === 1)
   await idle(app, c.id)
   assert.ok(Number(app.db.get<{ s: number }>('SELECT skill_blocked_seq AS s FROM conversations WHERE id = ?', c.id)!.s) > 0, 'the turn carried incognito words')

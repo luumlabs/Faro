@@ -233,7 +233,7 @@ function mcpTools(app: App, agent: Agent): Tool[] {
           // Connection and catalog refresh can yield. Recheck the original order as well as the exact binding.
           const live = ctx.grant?.current?.()
           if (live === false) throw new McpCallBlocked(say('mcp.toolPermissionChanged'))
-          const verdict = app.policy.evaluate(agent.id, action, ctx.tainted, [], ctx.task?.chain ?? [], '', live === true)
+          const verdict = app.policy.evaluate(agent.id, action, ctx.tainted, [], '', live === true)
           if (!agent.tools.includes('mcp') || (ctx.cap && !ctx.cap.includes('mcp')) ||
               app.db.setting<string[]>('capabilities.disabled', []).includes('mcp') || verdict.effect === 'deny') {
             throw new McpCallBlocked(say('mcp.toolPermissionChanged'))

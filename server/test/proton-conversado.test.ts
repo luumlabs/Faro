@@ -455,8 +455,8 @@ test('her yes is hers, and to Faro’s question: not from before, not a change o
   assert.equal((await c.step('instalar')).outcome, 'blocked')
   c.says('sí, adelante')
 
-  // …and even then: never from a task, a background pass, a delegation or a turn without her message behind.
-  for (const [name, patch] of Object.entries({ background: { background: true }, pass: { pass: true }, delegated: { depth: 1 }, task: { task: { id: 't' } }, nobody: { humanMessageId: undefined } }) as [string, Partial<ToolContext>][]) {
+  // …and even then: never from a background run, a pass or a turn without her message behind.
+  for (const [name, patch] of Object.entries({ background: { background: true }, pass: { pass: true }, deeper: { depth: 1 }, nobody: { humanMessageId: undefined } }) as [string, Partial<ToolContext>][]) {
     const r = await protonConnect.run({ paso: 'instalar' }, { ...c.ctx, ...patch })
     assert.equal(r.outcome, 'blocked', name)
     assert.match(r.content, /solo se conecta cuando tu persona te lo pide en un chat contigo/, name)

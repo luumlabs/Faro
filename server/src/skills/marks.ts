@@ -28,37 +28,10 @@ export function marksOf(db: Db, conversationId: string): SkillMarks | undefined 
 }
 
 /**
- * Whether a task asked from an incognito chat is behind what a delegation's model sees: those created since its
- * first message in the window, and the one that opened it (created a moment before its request reaches the
- * conversation). An incognito chat is deleted when it ends, so an origin that is gone counts as incognito.
- */
-export function incognitoTaskInWindow(db: Db, conversation: Conversation): boolean {
-  if (conversation.kind !== 'delegation' || !conversation.threadId) return false
-  const since = db.get<{ created_at: string }>('SELECT created_at FROM messages WHERE conversation_id = ? AND seq > ? ORDER BY seq LIMIT 1', conversation.id, conversation.summaryUntil)?.created_at ?? conversation.createdAt
-  const tasks = db.all<{ incognito: number; origin_conversation_id: string | null }>(
-    `SELECT incognito, origin_conversation_id FROM agent_tasks WHERE thread_id = ? AND (created_at >= ?
-       OR id = (SELECT id FROM agent_tasks WHERE thread_id = ? AND created_at < ? ORDER BY created_at DESC LIMIT 1))`,
-    conversation.threadId,
-    since,
-    conversation.threadId,
-    since,
-  )
-  for (const t of tasks) {
-    if (t.incognito || !t.origin_conversation_id) return true
-    const origin = db.get<{ incognito: number }>('SELECT incognito FROM conversations WHERE id = ?', t.origin_conversation_id)
-    if (!origin || origin.incognito) return true
-  }
-  return false
-}
-
-/**
  * Whether something carried from an incognito chat is still in what this conversation's model sees: the
- * stretch a turn marked (skill_blocked_seq, a note or a result from incognito) not yet summarized away, or, in a
- * delegation, a task asked from incognito. skill_manage refuses there as in the incognito chat itself, and no review
- * runs.
+ * stretch a turn marked (skill_blocked_seq, a result from incognito) not yet summarized away. skill_manage refuses
+ * there as in the incognito chat itself, and no review runs.
  */
 export function incognitoInWindow(app: App, conversation: Conversation): boolean {
-  const marks = marksOf(app.db, conversation.id)
-  if (marks && marks.blockedSeq > conversation.summaryUntil) return true
-  return incognitoTaskInWindow(app.db, conversation)
+  return (marksOf(app.db, conversation.id)?.blockedSeq ?? 0) > conversation.summaryUntil
 }

@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { approvable, decideApproval, endOfToday, letter, LETTER_CHARS, LETTER_LINES, MODAL_SELECTOR, moneyHeader, needsCard, needsStrong, typingIn, yesWords, type AlwaysRule, type Decision } from '../api/approvals.ts'
+import { decideApproval, endOfToday, letter, LETTER_CHARS, LETTER_LINES, MODAL_SELECTOR, moneyHeader, needsCard, needsStrong, typingIn, yesWords, type AlwaysRule, type Decision } from '../api/approvals.ts'
 import { approvalProof, haptic, parseMoney } from '../api/platform.ts'
 import { useLink } from '../api/link.ts'
 import { refreshState, toast, useStore, type Approval } from '../api/store.ts'
 import { cardRows, clampText, keyAnswer, outsideSource } from '../components/approval-model.ts'
 import { fieldLabel, humanValue, visible } from '../components/approval-words.ts'
-import { readableCollaborationPermission } from '../components/collaboration-model.ts'
-import { clock, currency, dayMonth } from '../fmt.ts'
+import { currency } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
-import type { CollaborationPermission } from '../../../shared/collaboration.ts'
 
 /*
  * Un permiso. Solo aparece para lo que de verdad lo pide (dinero, sobre todo), así que cuando aparece dice todo lo
@@ -50,55 +48,6 @@ function Row({ name, value, mono, tool }: { name: string; value: string; mono?: 
   )
 }
 
-/** Un permiso entre agentes: quién le pide a quién, para qué, y exactamente qué se comparte, se usa y dura. */
-function Scope({ permission: p }: { permission: CollaborationPermission }) {
-  const field = (f: string) => (f === 'text' ? t('collaboration.requestText') : f === 'non_private_context' ? t('collaboration.shareableContext') : f.replaceAll('_', ' '))
-  const duration = p.duration.kind === 'once' ? t('collaboration.once') : p.duration.kind === 'until_revoked' ? t('collaboration.untilRevoked') : t('collaboration.until', { date: `${dayMonth(p.duration.expiresAt)}, ${clock(p.duration.expiresAt)}` })
-  const list = (title: string, items: string[]) =>
-    items.length > 0 && (
-      <div className="ask-row">
-        <dt>{title}</dt>
-        <dd>
-          {items.map((x, i) => (
-            <div key={i}>
-              <bdi>{visible(x)}</bdi>
-            </div>
-          ))}
-        </dd>
-      </div>
-    )
-  return (
-    <>
-      <p className="ask-why selectable">
-        <bdi>{visible(p.purpose)}</bdi>
-      </p>
-      <dl className="ask-rows selectable">
-        <div className="ask-row">
-          <dt>{t('collaboration.data')}</dt>
-          <dd>
-            {p.sharedData.length
-              ? p.sharedData.map((d, i) => (
-                  <div key={i}>
-                    <bdi>{visible(d.preview)}</bdi>
-                    {d.fields.length > 0 && <div className="faint">{t('collaboration.fields', { fields: d.fields.map(field).join(', ') })}</div>}
-                  </div>
-                ))
-              : t('collaboration.noData')}
-          </dd>
-        </div>
-        {list(t('collaboration.capabilities'), p.capabilities)}
-        {list(t('collaboration.resources'), p.resources.map((r) => `${r.origin}${r.accountLabel ? ` · ${r.accountLabel}` : ''}`))}
-        {list(t('collaboration.allowed'), p.allowedActions)}
-        {list(t('collaboration.forbidden'), p.forbiddenActions)}
-        <div className="ask-row">
-          <dt>{t('collaboration.duration')}</dt>
-          <dd>{duration}</dd>
-        </div>
-      </dl>
-    </>
-  )
-}
-
 export function PermissionCard({ approval: a, keys = false }: { approval: Approval; keys?: boolean }) {
   const agent = useStore((s) => s.agents.find((x) => x.id === a.agentId))
   const messages = useStore((s) => (a.conversationId ? s.messages[a.conversationId] : undefined))
@@ -127,12 +76,9 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
   const site = a.action.domain ?? a.action.merchant ?? a.details.Sitio
   const store = a.details.Tienda && String(a.details.Tienda).toLowerCase() !== String(site ?? '').toLowerCase() ? a.details.Tienda : undefined
   const noCard = needsCard(a)
-  const between = a.tool === 'agent_collaborate' || !!a.action.collaboration
-  const scope = between && readableCollaborationPermission(a.action.collaboration) ? (a.action.collaboration as CollaborationPermission) : null
-  const can = approvable(a)
   const rows = useMemo(() => cardRows(a.details, { money: !!money, site, store, noCard }), [a.details, money?.amountCents, site, store, noCard])
   const outside = outsideSource(a.tainted, messages)
-  const offered = !!a.always?.offered && can && !between
+  const offered = !!a.always?.offered && !noCard
   const proof = needsStrong(a, 'approve') ? approvalProof() : ''
   const name = agent?.name ?? 'Faro'
 
@@ -145,10 +91,7 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
   }
   const decide = async (decision: Decision, rule?: AlwaysRule) => {
     if (busy) return
-    if (decision !== 'deny' && !can) {
-      if (noCard) window.dispatchEvent(new Event('faro:open-settings'))
-      return
-    }
+    if (decision !== 'deny' && noCard) return void window.dispatchEvent(new Event('faro:open-settings'))
     if (decision === 'always' && !offered) return
     if (!live) return
     setBusy(decision)
@@ -203,7 +146,7 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
   const body = rows.body ? letter(rows.body[1]) : ''
   const bodyClamp = clampText(body, LETTER_LINES, LETTER_CHARS)
   const receipt = [String(a.details.Concepto ?? '').trim(), !noCard ? humanValue('Tarjeta', String(a.details.Tarjeta ?? '')).trim() : ''].filter(Boolean).join(' · ')
-  const yes = noCard ? t('ui.anadirTarjeta') : scope ? t('collaboration.approve') : money ? t('approvalCard.pagarAmount', { amount }) : yesWords(a)
+  const yes = noCard ? t('ui.anadirTarjeta') : money ? t('approvalCard.pagarAmount', { amount }) : yesWords(a)
 
   return (
     <article className={`ask permit${busy ? ' busy' : ''}`} role="group" aria-busy={!!busy} aria-label={`${t('ui.necesitaTuPermiso', { name })}: ${a.title}`}>
@@ -228,10 +171,6 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
             </span>
           ) : null}
         </p>
-      ) : scope ? (
-        <p className="ask-what selectable">
-          <bdi>{visible(scope.requester.name)}</bdi> → <bdi>{visible(scope.recipient.name)}</bdi>: {t(scope.operation === 'knowledge' ? 'collaboration.knowledgeTitle' : 'collaboration.taskTitle', { name: scope.recipient.name })}
-        </p>
       ) : (
         <p className="ask-what selectable">
           <bdi>{visible(a.title)}</bdi>
@@ -244,10 +183,8 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
       )}
       {noCard && <p className="ask-note">{t('ui.sinTarjeta')}</p>}
       {a.carriesForgotten && <p className="ask-note">{t('approvalCard.llevaAlgoOlvidado')}</p>}
-      {between && !scope && <p className="ask-note">{t('collaboration.invalid')}</p>}
-      {scope && <Scope permission={scope} />}
 
-      {!scope && (rows.lead.length > 0 || run.length > 0) && (
+      {(rows.lead.length > 0 || run.length > 0) && (
         <dl className="ask-rows selectable">
           {rows.lead.map(([k, v]) => (
             <Row key={k} name={k} value={v} tool={a.tool} />
@@ -276,7 +213,7 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
       )}
       {outside && <p className="ask-note">{t('approvalCard.estaConversacionIncluyeTexto', { outside: t(`approvalCard.${outside}`) })}</p>}
 
-      {!scope && (rows.technical.length > 0 || rows.why) && (
+      {(rows.technical.length > 0 || rows.why) && (
         <>
           <button type="button" className="link" onClick={() => setMore(!more)} aria-expanded={more}>
             {t('ui.detalles')}
@@ -327,18 +264,18 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
         </div>
       ) : (
         <div className="ask-answers">
-          <button type="button" className="btn primary" disabled={!!busy || (!can && !noCard) || (can && !live)} aria-label={proof && can ? `${yes} · ${proof}` : undefined} onClick={() => void decide('approve')}>
+          <button type="button" className="btn primary" disabled={!!busy || (!noCard && !live)} aria-label={proof && !noCard ? `${yes} · ${proof}` : undefined} onClick={() => void decide('approve')}>
             {yes}
           </button>
           <button type="button" className="btn" disabled={!!busy || !live} onClick={() => void decide('deny')}>
-            {scope ? t('collaboration.deny') : t('approvalCard.ahoraNo')}
+            {t('approvalCard.ahoraNo')}
           </button>
           {offered && (
             <button type="button" className="btn quiet" disabled={!!busy} onClick={() => setAlways(true)}>
               {t('ui.noPreguntesMas')}
             </button>
           )}
-          {proof && can && (
+          {proof && !noCard && (
             <span className="ask-proof">{proof}</span>
           )}
         </div>

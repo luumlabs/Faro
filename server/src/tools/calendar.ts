@@ -95,7 +95,7 @@ const appleEvents = defineTool<{ from?: string; to?: string; days?: number }>({
 })
 type AppleWrite = Partial<CalendarDraft> & { operation: 'create' | 'update' | 'delete'; id?: string; occurrence?: string; version?: string }
 function appleAction(a: AppleWrite, ctx: ToolContext) {
-  if (ctx.background || ctx.pass || ctx.depth > 0 || ctx.task) throw new ToolError(say('calendar.appleExplicit'))
+  if (ctx.background || ctx.pass || ctx.depth > 0) throw new ToolError(say('calendar.appleExplicit'))
   if (!['create', 'update', 'delete'].includes(a.operation)) throw new ToolError(say('calendar.invalid_event'))
   if (a.operation !== 'delete' && (!a.calendarId || a.calendarId === FARO_CALENDAR_ID)) throw new ToolError(say('calendar.invalid_event'))
   const payload = { operation: a.operation, ...(a.operation === 'delete' ? {} : draft(a, a.calendarId)), ...(a.operation === 'create' ? {} : calendarIdentity(a)) }

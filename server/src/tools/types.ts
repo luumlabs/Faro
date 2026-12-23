@@ -33,7 +33,7 @@ export interface ToolContext {
   /** Host-owned assistant message and tool call. Only the chat runtime can resume its pending research. */
   researchCall?: { messageSeq: number; callId: string; restoring?: true; checkpointOpened?: true }
   signal: AbortSignal
-  /** Delegation depth: 0 for a person's request, +1 per task hop (agent_task_create). */
+  /** 0 for a turn of the agent's own; more for a run inside another one. */
   depth: number
   /** Last authenticated mac/iphone message actually consumed by this turn. Never supplied by a tool/model. */
   humanMessageId?: string
@@ -53,8 +53,8 @@ export interface ToolContext {
   tainted: boolean
   /**
    * Outside content reached this turn with her words or after them: a document on her message (or on one taken in
-   * while it worked), a tainted notice from another agent or a board in its <contexto>, the result of an approved
-   * step, or a tool of this turn that returned some. `tainted` says it of the whole conversation, for good; this is
+   * while it worked), a tainted notice in its <contexto>, the result of an approved step, or a tool of this turn that
+   * returned some. `tainted` says it of the whole conversation, for good; this is
    * what a guard that acts only on her own untainted request reads (tools/self.ts readOutsideThisTurn). Set by the
    * runtime (agents/runtime.ts), never from a tool's arguments.
    */
@@ -67,23 +67,20 @@ export interface ToolContext {
   browserNoReopen?: boolean
   /** This handoff is her one retry of a rejected verification (browser_verification reloaded the page). Never read from model arguments. */
   verificationRetry?: boolean
-  /** A scheduled task or delegation, with nobody watching the screen. */
+  /** A scheduled task, with nobody watching the screen. */
   background?: boolean
   /**
-   * This turn is part of something Faro started by itself (a routine, a look, work handed on
-   * from one of those), not of a message or a decision of hers: what started it. It travels with the work: what
-   * this turn hands another agent is Faro's own too (agents/runtime.ts unattended).
+   * This turn is part of something Faro started by itself (a routine, a look, what followed one of those), not of a
+   * message or a decision of hers: what started it (agents/runtime.ts unattended).
    */
   alone?: import('../services/vigia.ts').UnattendedKind
   /** A proactive background pass (the vigía, a check): it only looks (gate/background.ts). */
   pass?: boolean
-  /** The delegated task this run works on (agents/dispatch.ts): its id, root and the chain above it. */
-  task?: import('../agents/dispatch.ts').TaskRun
-  /** Tool groups this run may use (a task's attenuated capability); undefined = the agent's own. */
+  /** Tool groups this run may use (a routine's tasks.cap); undefined = the agent's own. */
   cap?: string[]
   /**
-   * What this run works on came from an incognito chat (a task, a routine, a message or a board post written there):
-   * nothing of it is kept, as in the incognito chat itself (docs/hermes/04-diseno.md §9.7).
+   * What this run works on came from an incognito chat (a routine set there): nothing of it is kept, as in the
+   * incognito chat itself (docs/hermes/04-diseno.md §9.7).
    */
   incognito?: boolean
   /**
@@ -142,7 +139,7 @@ export interface ToolResult {
   images?: ImagePart[]
   /** Marks the run as having read untrusted content. */
   tainted?: boolean
-  /** What it returns was written from an incognito chat (a task's result): the rest of the run keeps nothing. */
+  /** What it returns was written from an incognito chat: the rest of the run keeps nothing. */
   incognito?: boolean
   /**
    * What it returns carries of her bank data (1 balances, 2 movements): the conversation carries it from then on, and

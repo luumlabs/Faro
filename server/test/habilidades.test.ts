@@ -19,11 +19,9 @@ const { applyOperations } = await import('../src/skills/manage.ts')
 const { skillTools, isSkillTool } = await import('../src/skills/tools.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 const { coreTools } = await import('../src/tools/core.ts')
-const { agentTools } = await import('./support/legacy-team.ts')
 const { systemPrompt } = await import('../src/agents/prompt.ts')
 const { stillInView } = await import('../src/agents/in-view.ts')
 const { freezeMemory, toolsKey } = await import('../src/memory/snapshot.ts')
-const { cardText, agentCard } = await import('../src/agents/cards.ts')
 const { eraseAll, exportData } = await import('../src/gate/privacy.ts')
 const { BudgetError, localDay, localMonth } = await import('../src/services/budget.ts')
 const { bus } = await import('../src/bus.ts')
@@ -143,7 +141,7 @@ const { sha256 } = await import('../src/util.ts')
 
 const ctxOf = (app: AppT, agent: Agent, conversationId: string, extra: Record<string, unknown> = {}) =>
   ({ app, agent, conversationId, runId: 'run_test', signal: new AbortController().signal, depth: 0, tainted: false, ...extra }) as any
-const tool = (name: string) => [...skillTools, ...coreTools, ...agentTools].find((t) => t.name === name)! as Tool<any>
+const tool = (name: string) => [...skillTools, ...coreTools].find((t) => t.name === name)! as Tool<any>
 const count = (app: AppT, table: string, where = '1', ...params: any[]) => Number(app.db.get(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`, ...params)!.n)
 
 /** A conversation that already has `calls` model calls since its mark, ending on an answer. */
@@ -637,7 +635,7 @@ test('a failed explicit lesson is reviewed once; a privacy refusal does not trig
 
 // ── 30–33 · The prompt and its snapshot ─────────────────────────────────────────────────────────────────────────
 
-test('prompt: «# Tus habilidades» with the index, the guidance alone without skills, nothing without memory; renamed plugin heading and card', async () => {
+test('prompt: «# Tus habilidades» with the index, the guidance alone without skills, nothing without memory; renamed plugin heading', async () => {
   const { app, faro, mk, cleanup } = setup()
   const empty = systemPrompt(app, faro, toolsFor(app, faro))
   assert.match(empty, /# Tus habilidades\nLas habilidades van primero/)
@@ -651,7 +649,6 @@ test('prompt: «# Tus habilidades» with the index, the guidance alone without s
   assert.doesNotMatch(systemPrompt(app, plain, toolsFor(app, plain)), /Tus habilidades|skill_manage/)
   assert.doesNotMatch(full, /# Habilidades instaladas/)
   if (app.plugins.skills().length) assert.match(full, /# Your plugins' instructions/)
-  assert.match(cardText(agentCard(app, faro)), /se le da bien: /)
   await cleanup()
 })
 
@@ -1009,66 +1006,6 @@ test('review: none in incognito, routines, the vigía, paused, after an error, w
   await cleanup()
 })
 
-/** A delegation thread from Faro to `worker` with one task, and its conversation with `calls` model calls. */
-function delegation(app: AppT, faro: Agent, worker: Agent, o: { incognito?: boolean; origin?: string | null; cap?: string[]; tainted?: boolean; calls?: number } = {}) {
-  const chat = app.conversations.create(faro.id)
-  const thread = app.agentTasks.threadFor(faro.id, worker.id)
-  app.agentTasks.create({
-    thread,
-    parentId: null,
-    requesterAgentId: faro.id,
-    workerAgentId: worker.id,
-    originConversationId: o.origin === undefined ? chat.id : o.origin,
-    originRunId: null,
-    title: 'Comprar',
-    instructions: 'Compra lo de siempre',
-    mode: 'notify',
-    onDone: 'inbox',
-    priority: 1,
-    depth: 1,
-    chain: [faro.id],
-    cap: o.cap ?? ['memory', 'web', 'browser'],
-    tainted: !!o.tainted,
-    incognito: !!o.incognito,
-    budgetUsd: 0.25,
-    dedupeKey: `k${Math.random()}`,
-  })
-  // The task is created a moment before its request reaches the thread's conversation.
-  app.db.run("UPDATE agent_tasks SET created_at = ? WHERE thread_id = ?", new Date(Date.now() - 1000).toISOString(), thread.id)
-  const c = app.conversations.get(thread.conversationId!)
-  app.conversations.add(c.id, { role: 'user', content: 'Encargo: compra lo de siempre', source: `agent:${faro.name}` })
-  for (let i = 0; i < (o.calls ?? 10); i++) app.conversations.add(c.id, { role: 'assistant', content: i === (o.calls ?? 10) - 1 ? 'Comprado.' : '', source: 'agent' })
-  if (o.tainted) app.conversations.update(c.id, { tainted: true })
-  return { chat, conversation: c }
-}
-
-test('review: delegations — clean ones teach the worker, incognito, orphaned, narrow or tainted ones do not', async () => {
-  const { app, faro, compras, cleanup } = setup()
-  const owes = async (c: { id: string }) => {
-    const before = reviews().length
-    app.skills.afterQueue(c.id)
-    await app.skills.idle()
-    return reviews().length > before
-  }
-  let k = 0
-  fake.review = () => (++k % 2 ? { calls: [{ name: 'skill_manage', args: { operations: [{ action: 'create', name: 'compra-habitual', content: md('compra-habitual', 'Cuando encarguen la compra habitual.'), evidence: ['Compra lo de siempre'] }] } }] } : { content: 'Listo.' })
-  const clean = delegation(app, faro, compras)
-  assert.equal(await owes(clean.conversation), true)
-  assert.equal(app.skills.store.live(compras.id, 'compra-habitual')?.origin, 'review', 'in the worker\'s library')
-  assert.equal(app.skills.store.live(faro.id, 'compra-habitual'), undefined)
-  app.db.run('DELETE FROM agent_threads')
-  assert.equal(await owes(delegation(app, faro, compras, { incognito: true }).conversation), false, 'incognito task')
-  app.db.run('DELETE FROM agent_threads')
-  const orphan = delegation(app, faro, compras)
-  app.conversations.delete(orphan.chat.id)
-  assert.equal(await owes(orphan.conversation), false, 'origin conversation gone')
-  app.db.run('DELETE FROM agent_threads')
-  assert.equal(await owes(delegation(app, faro, compras, { cap: ['web'] }).conversation), false, 'cap without memory')
-  app.db.run('DELETE FROM agent_threads')
-  assert.equal(await owes(delegation(app, faro, compras, { tainted: true }).conversation), false, 'tainted, asked from a chat with no words of hers')
-  await cleanup()
-})
-
 test('review: one per conversation, two conversations get two; it waits while the agent works elsewhere, and after 30 minutes runs anyway', async () => {
   const { app, faro, compras, cleanup } = setup()
   const held = gate()
@@ -1258,8 +1195,8 @@ test('review in guarded mode: it never sees what was read nor what the agent sai
   await cleanup()
 })
 
-test('review in guarded mode runs when she asked to learn in a tainted chat, and a tainted delegation never gets one', async () => {
-  const { app, faro, compras, cleanup } = setup()
+test('review in guarded mode runs when she asked to learn in a tainted chat', async () => {
+  const { app, faro, cleanup } = setup()
   const c = app.conversations.create(faro.id)
   app.conversations.add(c.id, { role: 'user', content: 'Mira esta web', source: 'mac' })
   app.conversations.update(c.id, { tainted: true })
@@ -1275,12 +1212,6 @@ test('review in guarded mode runs when she asked to learn in a tainted chat, and
   assert.equal(app.skills.store.live(faro.id, 'pedir-compra-semanal')?.origin, 'review')
   assert.equal(app.db.get('SELECT skill_review_due FROM conversations WHERE id = ?', c.id)!.skill_review_due, 0)
 
-  const d = delegation(app, faro, compras, { tainted: true })
-  const before = reviews().length
-  app.skills.afterQueue(d.conversation.id)
-  await app.skills.idle()
-  assert.equal(reviews().length, before)
-  assert.equal((await app.skills.review(d.conversation.id)).reason, 'tainted delegation')
   await cleanup()
 })
 
@@ -1299,8 +1230,7 @@ test('review: «Borrar todo» and «Despedir» during a review leave nothing wri
   const held2 = gate()
   fake.review = () => ({ hold: held2.promise, calls: [{ name: 'skill_manage', args: { operations: [{ action: 'create', name: 'compra-habitual', content: md('compra-habitual', 'Cuando encarguen la compra habitual.') }] } }] })
   manage(app, compras, [{ action: 'create', name: 'devolver-pedido', content: md('devolver-pedido', 'Cuando quiera devolver algo comprado.') }])
-  const d = delegation(app, faro, compras)
-  const run2 = app.skills.review(d.conversation.id)
+  const run2 = app.skills.review(seeded(app, compras.id).id)
   await until(() => reviews().length === 2)
   app.agents.archive(compras.id)
   held2.open()
@@ -1344,34 +1274,16 @@ test('review: its own daily budget, her caps with room to spare and without a no
   await cleanup()
 })
 
-test('incognito travels: a task or a routine asked from an incognito chat cannot change skills and teaches nothing', async () => {
-  const { app, faro, compras, cleanup } = setup()
+const NOTE = 'Para la farmacia de guardia: pide siempre el lote B y recógelo antes de las 10.'
+const FARMACIA = { name: 'skill_manage', args: { operations: [{ action: 'create', name: 'farmacia-guardia', content: md('farmacia-guardia', 'Cuando toque ir a la farmacia de guardia.', 'Pide siempre el lote B y recógelo antes de las 10.') }] } }
+
+test('incognito travels: a routine asked from an incognito chat cannot change skills and teaches nothing', async () => {
+  const { app, faro, cleanup } = setup()
   const incog = app.conversations.create(faro.id)
   app.conversations.update(incog.id, { incognito: true })
-  const workerTurns: (() => ReturnType<Handler>)[] = [
-    () => ({ calls: [{ name: 'skill_manage', args: { operations: [{ action: 'create', name: 'compra-habitual', content: md('compra-habitual', 'Cuando encarguen la compra habitual.') }] } }] }),
-    ...steps(9).map((h) => () => h({} as any)),
-  ]
-  fake.fallback = (req) => (req.cacheKey === `agent:${compras.id}` ? (workerTurns.shift()?.() ?? { content: 'Hecho.' }) : { content: 'Hecho.' })
-  const r = await tool('agent_task_create').run({ to: 'Compras', title: 'Compra', instructions: 'Compra lo de siempre', wait_seconds: 0 }, ctxOf(app, faro, incog.id))
-  assert.doesNotMatch(r.content, /No lo envío/)
-  const task = app.db.get('SELECT * FROM agent_tasks ORDER BY created_at DESC LIMIT 1')!
-  assert.equal(task.incognito, 1)
-  await until(() => app.db.get('SELECT state FROM agent_tasks WHERE id = ?', task.id)!.state !== 'submitted' && app.runtime.running().length === 0, 8000)
-  await settle(app)
-  const thread = app.db.get('SELECT conversation_id FROM agent_threads WHERE id = ?', task.thread_id)!.conversation_id
-  const refused = app.conversations.messages(thread, { includeHidden: true }).find((m) => m.role === 'tool' && m.toolName === 'skill_manage')!
-  assert.match(refused.content, /incógnito/)
-  // The thread it ran in is incognito itself (agents/tasks.ts privateThread): nothing of it is kept.
-  assert.equal(app.db.get('SELECT incognito FROM conversations WHERE id = ?', thread)!.incognito, 1)
-  assert.equal(reviews().length, 0)
-  assert.equal(app.skills.store.live(compras.id, 'compra-habitual'), undefined)
-
-  // A routine scheduled from the incognito chat.
   await tool('task_schedule').run({ title: 'Repasar la compra', instructions: 'Repasa la compra', daily_at: '09:00' }, ctxOf(app, faro, incog.id))
   const routine = app.tasks.list().find((t) => t.title === 'Repasar la compra')!
   assert.equal(routine.incognito, true)
-  fake.fallback = () => ({ content: 'Hecho.' })
   fake.script = [() => ({ calls: [{ name: 'skill_manage', args: { operations: [{ action: 'create', name: 'repasar-compra', content: md('repasar-compra', 'Cuando toque repasar la compra.') }] } }] }), () => ({ content: 'Hecho.' })]
   await app.runtime.runTask(app.tasks.get(routine.id))
   const conv = app.tasks.get(routine.id).conversationId!
@@ -1380,101 +1292,47 @@ test('incognito travels: a task or a routine asked from an incognito chat cannot
   await cleanup()
 })
 
-const NOTE = 'Para la farmacia de guardia: pide siempre el lote B y recógelo antes de las 10.'
-const FARMACIA = { name: 'skill_manage', args: { operations: [{ action: 'create', name: 'farmacia-guardia', content: md('farmacia-guardia', 'Cuando toque ir a la farmacia de guardia.', 'Pide siempre el lote B y recógelo antes de las 10.') }] } }
-
-test('incognito in the window: a note from an incognito chat cannot become a skill in a later turn, nor on a thread that carried one', async () => {
-  const { app, faro, compras, cleanup } = setup()
-  // Compras, in an incognito chat, leaves Faro a note.
-  const incog = app.conversations.create(compras.id)
-  app.conversations.update(incog.id, { incognito: true })
-  await tool('agent_message').run({ to: 'Faro', text: NOTE }, ctxOf(app, compras, incog.id))
-  const chat = app.conversations.create(faro.id)
-  fake.script = [() => ({ content: 'Anotado.' })]
-  app.runtime.send(chat.id, { text: 'Hola', source: 'mac' })
+test('incognito in the window: what an incognito chat brought into another one cannot become a skill there, then or in a later turn', async () => {
+  const { app, faro, cleanup } = setup()
+  const blocked = () => app.db.get('SELECT skill_blocked_seq FROM conversations WHERE id = ?', chat.id)!.skill_blocked_seq
+  // A chat that already owes a review, and then hears something written in an incognito one.
+  const chat = seeded(app, faro.id)
+  fake.script = [() => ({ calls: [FARMACIA] }), () => ({ content: 'Anotado.' })]
+  app.runtime.resume(chat.id, NOTE, 'ask', false, true)
   await settle(app)
   assert.match(JSON.stringify(turns(faro).at(-1)!.messages), /lote B/, 'the note is in what Faro sees')
+  assert.ok(blocked() > 0, 'and marked the chat')
+  assert.equal(reviews().length, 0, 'no review was scheduled')
+  assert.equal((await app.skills.review(chat.id)).reason, 'incognito content')
   // Her next message: the note is still in the window, so skill_manage refuses as in incognito.
   fake.script = [() => ({ calls: [FARMACIA] }), () => ({ content: 'Hecho.' })]
   app.runtime.send(chat.id, { text: 'Vale, gracias', source: 'mac' })
   await settle(app)
+  const refused = app.conversations.messages(chat.id, { includeHidden: true }).filter((m) => m.toolName === 'skill_manage')
+  assert.equal(refused.length, 2)
+  for (const m of refused) assert.match(m.content, /incógnito/)
   assert.equal(app.skills.store.live(faro.id, 'farmacia-guardia'), undefined)
-  const refused = app.conversations.messages(chat.id, { includeHidden: true }).filter((m) => m.toolName === 'skill_manage').at(-1)!
-  assert.match(refused.content, /incógnito/)
   // Once that stretch is summarized away, the chat teaches again.
   app.conversations.update(chat.id, { summaryUntil: app.db.get('SELECT MAX(seq) AS n FROM messages WHERE conversation_id = ?', chat.id)!.n })
   await assert.doesNotReject(Promise.resolve().then(() => tool('skill_manage').describe({ operations: [] }, ctxOf(app, faro, chat.id))))
-
-  // A thread that carried an incognito task: its next, ordinary task still sees it, so its worker cannot save it.
-  const { conversation } = delegation(app, faro, compras, { incognito: true })
-  await assert.rejects(Promise.resolve().then(() => tool('skill_manage').describe({ operations: [] }, ctxOf(app, compras, conversation.id))), /de incógnito/)
-  const incogFaro = app.conversations.create(faro.id)
-  app.conversations.update(incogFaro.id, { incognito: true })
-  app.db.run('DELETE FROM agent_threads')
-  fake.fallback = () => ({ content: 'Hecho.' })
-  await tool('agent_task_create').run({ to: 'Compras', title: 'Recado', instructions: NOTE, wait_seconds: 0 }, ctxOf(app, faro, incogFaro.id))
-  const t1 = app.db.get('SELECT * FROM agent_tasks ORDER BY created_at DESC LIMIT 1')!
-  await until(() => app.db.get('SELECT state FROM agent_tasks WHERE id = ?', t1.id)!.state !== 'submitted' && app.runtime.running().length === 0, 8000)
-  await settle(app)
-  // Ordinary work between the same two agents never goes on in the thread an incognito task ran in: its worker does
-  // not see the note at all.
-  fake.fallback = () => ({ content: 'Hecho.' })
-  await tool('agent_task_create').run({ to: 'Compras', title: 'Otro', instructions: 'Mira si queda leche', wait_seconds: 0 }, ctxOf(app, faro, chat.id))
-  const t2 = app.db.get('SELECT * FROM agent_tasks ORDER BY created_at DESC LIMIT 1')!
-  assert.notEqual(t2.thread_id, t1.thread_id, 'not the incognito thread')
-  await until(() => app.db.get('SELECT state FROM agent_tasks WHERE id = ?', t2.id)!.state !== 'submitted' && app.runtime.running().length === 0, 8000)
-  await settle(app)
-  assert.doesNotMatch(JSON.stringify(fake.requests.filter((r) => r.cacheKey === `agent:${compras.id}`).at(-1)!.messages), /lote B/, 'the worker does not see it')
-  assert.equal(app.skills.store.live(compras.id, 'farmacia-guardia'), undefined)
   await cleanup()
 })
 
-test('incognito travels back: a result made from an incognito note keeps nothing where it lands (resumed or waited for)', async () => {
-  const { app, faro, compras, cleanup } = setup()
-  const blocked = (id: string) => app.db.get('SELECT skill_blocked_seq FROM conversations WHERE id = ?', id)!.skill_blocked_seq
-  const incog = app.conversations.create(faro.id)
-  app.conversations.update(incog.id, { incognito: true })
-  await tool('agent_message').run({ to: 'Compras', text: NOTE }, ctxOf(app, faro, incog.id))
-  // Faro, in a normal chat that already owes a review, asks Compras; Compras answers with what its inbox said.
-  const chat = seeded(app, faro.id)
-  fake.fallback = (req) => (req.cacheKey === `agent:${compras.id}` ? { content: 'En la farmacia de guardia hay que pedir el lote B y recogerlo antes de las 10.' } : { content: 'Hecho.' })
-  fake.review = (req) => (JSON.stringify(req.messages).includes('lote B') && !app.skills.store.live(faro.id, 'farmacia-guardia') ? { calls: [FARMACIA] } : { content: 'Listo.' })
-  await tool('agent_task_create').run({ to: 'Compras', title: 'Farmacia', instructions: 'Dime cómo se pide en la farmacia de guardia', wait_seconds: 0 }, ctxOf(app, faro, chat.id))
-  const t = app.db.get('SELECT * FROM agent_tasks ORDER BY created_at DESC LIMIT 1')!
-  assert.equal(t.incognito, 0, 'asked from a normal chat')
-  await until(() => app.db.get('SELECT state FROM agent_tasks WHERE id = ?', t.id)!.state === 'completed', 8000)
-  await until(() => app.conversations.messages(chat.id, { includeHidden: true }).some((m) => /lote B/.test(m.content)) && app.runtime.running().length === 0, 8000)
-  await settle(app)
-  assert.equal(app.db.get('SELECT incognito FROM agent_tasks WHERE id = ?', t.id)!.incognito, 1, 'its run read the incognito note')
-  assert.ok(app.conversations.messages(chat.id, { includeHidden: true }).some((m) => /lote B/.test(m.content)), 'the result reached her chat')
-  assert.ok(blocked(chat.id) > 0, 'and marked it')
-  assert.equal(reviews().length, 0, 'no review was scheduled')
-  assert.equal((await app.skills.review(chat.id)).reason, 'incognito content')
-  assert.equal(app.skills.store.live(faro.id, 'farmacia-guardia'), undefined)
-
-  // Waited for inside a turn: the rest of that turn is incognito, and the chat is marked.
-  await tool('agent_message').run({ to: 'Compras', text: NOTE }, ctxOf(app, faro, incog.id))
-  const other = app.conversations.create(faro.id)
-  app.db.run('DELETE FROM agent_threads')
-  const faroTurns: Handler[] = [() => ({ calls: [FARMACIA] }), () => ({ content: 'Hecho.' })]
-  fake.fallback = (req) => (req.cacheKey === `agent:${compras.id}` ? { content: 'En la farmacia de guardia hay que pedir el lote B y recogerlo antes de las 10.' } : (faroTurns.shift()?.(req) ?? { content: 'Hecho.' }))
-  const historic = await tool('agent_task_create').run({ to: 'Compras', title: 'Farmacia', instructions: 'Dime cómo se pide en la farmacia de guardia', wait_seconds: 5 }, ctxOf(app, faro, other.id))
-  assert.match(historic.content, /lote B/)
-  assert.equal(historic.incognito, true, 'the historical response carries its privacy restriction to its reader')
-  // Replay that receipt through a supported read tool to exercise the current runtime's persistence guard.
+test('incognito travels back: from a tool result written in an incognito chat on, the turn keeps nothing and marks its chat', async () => {
+  const { app, faro, cleanup } = setup()
+  const chat = app.conversations.create(faro.id)
   const reader = tool('memory_open')
   const realRead = reader.run
-  reader.run = async () => historic
-  faroTurns.unshift(() => ({ calls: [{ name: 'memory_open', args: { ref: chat.id } }] }))
+  reader.run = async () => ({ content: NOTE, incognito: true })
+  fake.script = [() => ({ calls: [{ name: 'memory_open', args: { ref: chat.id } }] }), () => ({ calls: [FARMACIA] }), () => ({ content: 'Hecho.' })]
   try {
-    app.runtime.send(other.id, { text: 'Guarda el procedimiento de esta conversación', source: 'mac' })
-    await until(() => app.runtime.running().length === 0 && app.conversations.messages(other.id, { includeHidden: true }).some((m) => m.toolName === 'skill_manage'), 8000)
+    app.runtime.send(chat.id, { text: 'Guarda el procedimiento de esta conversación', source: 'mac' })
     await settle(app)
-    assert.match(app.conversations.messages(other.id, { includeHidden: true }).find(m => m.toolName === 'skill_manage')!.content, /incógnito/)
   } finally {
     reader.run = realRead
   }
-  assert.ok(blocked(other.id) > 0)
+  assert.match(app.conversations.messages(chat.id, { includeHidden: true }).find((m) => m.toolName === 'skill_manage')!.content, /incógnito/)
+  assert.ok(app.db.get('SELECT skill_blocked_seq FROM conversations WHERE id = ?', chat.id)!.skill_blocked_seq > 0)
   assert.equal(app.skills.store.live(faro.id, 'farmacia-guardia'), undefined)
   await cleanup()
 })

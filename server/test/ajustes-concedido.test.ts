@@ -5,16 +5,13 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
-import type { Tool } from '../src/tools/types.ts'
 
 /*
  * What the new settings screen («Lo que concediste», ui/src/ajustes) leans on at the server's edge. Her rule: what
  * WIDENS what Faro or a paired device can do is hers to decide, on the Mac; what she removes really stops.
- *  - a closing grant between two agents is removed only from the Mac app; an opening is taken away from anywhere;
  *  - removing a routine or a planned check stops the run that belongs to it, and that run writes nothing back;
- *  - removing an agent revokes or removes everything that acted for it;
- *  - the list of standing collaboration permissions carries only live ones and only what a line says; the full
- *    diagnostic of the Mac's protected access is the Mac app's, a phone gets whether it works.
+ *  - removing an agent removes everything that acted for it;
+ *  - the full diagnostic of the Mac's protected access is the Mac app's, a phone gets whether it works.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -24,14 +21,11 @@ const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { Auth } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
 const { QueueStore } = await import('../src/agents/queue-store.ts')
-const { agentTools } = await import('./support/legacy-team.ts')
 const { MacEngine, setMacEngine } = await import('../src/tools/computer.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
 const V = await import('../src/services/vigia.ts')
 const R = await import('../src/services/rhythm.ts')
 const { health } = await import('../src/services/health.ts')
-// The check ui's list runs before it draws a standing permission (ui/src/ajustes/concedido.ts collabRow).
-const { readableCollaborationPermission } = await import('../../ui/src/components/collaboration-model.ts')
 
 // ── A model that waits until the test lets it answer, and stops when its turn is stopped ──
 
@@ -122,7 +116,6 @@ async function fixture(t: any, opts: { paused?: boolean } = {}) {
       holds.get(a.id)?.release()
       holds.delete(a.id)
     }
-    app.collaboration.stop()
     for (const approval of app.approvals.list('pending')) app.approvals.expire(approval.id, 'stop')
     server.closeAllConnections()
     server.close()
@@ -132,54 +125,7 @@ async function fixture(t: any, opts: { paused?: boolean } = {}) {
   return { app, faro, ana, luis, mac, phone, block, queued, told }
 }
 
-const ctxOf = (app: any, agent: any, conversationId: string, extra: Record<string, unknown> = {}) =>
-  ({ app, agent, conversationId, runId: 'run_test', signal: new AbortController().signal, depth: 0, tainted: false, ...extra }) as any
-
-// ── 1. Grants between agents ──
-
-test('a closing grant between agents is removed only from the Mac app; a paired phone may only take an opening away', async (t) => {
-  const { app, faro, ana, luis, mac, phone } = await fixture(t)
-  const iphone = await phone()
-  // What she granted when an agent asked her (agent_grant_request, through its card): written here as that writes it.
-  const grant = (owner: { id: string }, peer: { id: string }, scope: string, mode: string) => app.broker.addGrant({ ownerAgentId: owner.id, peerAgentId: peer.id, scope, mode, createdBy: 'person' })
-
-  // A closed route (a `none` grant): Faro can no longer consult Ana.
-  assert.equal(app.broker.route(faro, ana, 'ask').ok, true)
-  const closed = grant(ana, faro, 'ask', 'none')
-  assert.equal(closed.mode, 'none')
-  assert.equal(app.broker.route(faro, ana, 'ask').ok, false)
-
-  // An opening…
-  const opened = grant(ana, luis, 'task', 'write')
-  assert.equal(app.broker.route(luis, ana, 'task').ok, true)
-  // …and the phone may take it away.
-  assert.equal((await iphone('DELETE', `/api/grants/${opened.id}`)).status, 200)
-  assert.equal(app.broker.route(luis, ana, 'task').ok, false)
-
-  // Removing the closing grant would open the route she closed: not from the phone. It stays closed.
-  const reopen = await iphone('DELETE', `/api/grants/${closed.id}`)
-  assert.equal(reopen.status, 403)
-  assert.deepEqual(app.broker.grants().map((g) => g.id), [closed.id])
-  assert.equal(app.broker.route(faro, ana, 'ask').ok, false)
-  // From the Mac app she opens it again.
-  assert.equal((await mac('DELETE', `/api/grants/${closed.id}`)).status, 200)
-  assert.equal(app.broker.route(faro, ana, 'ask').ok, true)
-  assert.equal((await iphone('DELETE', '/api/grants/grt_nadie')).status, 404)
-})
-
-test('an agent still gets a grant by asking her: agent_grant_request goes through its card, whatever device she answers on', async (t) => {
-  const { app, ana, luis } = await fixture(t)
-  const c = app.conversations.create(luis.id)
-  const tool = agentTools.find((x) => x.name === 'agent_grant_request')! as Tool<any>
-  const pending = tool.run({ agent: ana.name, scope: 'ask', mode: 'read', reason: 'Para saber qué tienda prefiere' }, ctxOf(app, luis, c.id))
-  await until(() => app.approvals.list('pending').length === 1)
-  assert.deepEqual(app.broker.grants(), [], 'nothing before her yes')
-  app.approvals.decide(app.approvals.list('pending')[0]!.id, 'approve', { by: 'dev_iphone', strong: false })
-  assert.match((await pending).content, /Concedido/)
-  assert.equal(app.broker.route(luis, ana, 'ask').ok, true)
-})
-
-// ── 2. Removing a routine or a planned check stops its run ──
+// ── 1. Removing a routine or a planned check stops its run ──
 
 test('a follow-up she asked for in a chat runs separately: its last line is written to her, and its order stays out of her sight', async (t) => {
   // The case: a scheduled follow-up runs in the chat where she is talking with Faro about something else, and ends
@@ -361,31 +307,10 @@ test('a routine removed while it works in a conversation of its own stops as «D
   assert.deepEqual(app.tasks.list(), [])
 })
 
-// ── 3. Removing an agent ──
+// ── 2. Removing an agent ──
 
-test('removing an agent revokes its grants both ways and its collaboration permissions, cancels what was open with it and removes its routines and planned checks', async (t) => {
-  const { app, faro, ana, luis, mac } = await fixture(t, { paused: true })
-  t.mock.method(app.runtime, 'resume', () => true)
-  // Grants between agents, in both directions, and one that has nothing to do with Ana.
-  app.broker.addGrant({ ownerAgentId: ana.id, peerAgentId: luis.id, scope: 'task', mode: 'write', createdBy: 'person' })
-  app.broker.addGrant({ ownerAgentId: luis.id, peerAgentId: ana.id, scope: 'memory', mode: 'read', createdBy: 'person' })
-  const unrelated = app.broker.addGrant({ ownerAgentId: luis.id, peerAgentId: faro.id, scope: 'ask', mode: 'none', createdBy: 'person' })
-  // A standing collaboration permission she approved for Ana («hasta que lo quites»)…
-  app.memory.remember({ content: 'La entrega Lirioverde llega los martes.', kind: 'fact', agentId: faro.id })
-  const anaChat = app.conversations.create(ana.id)
-  const asked = await app.collaboration.request(ctxOf(app, ana, anaChat.id), { question: '¿Cuándo llega la entrega Lirioverde?' })
-  assert.equal(asked.state, 'pending_permission')
-  const standing = app.collaboration.changeDuration(asked.id, app.approvals.get(asked.approvalId!).action.collaboration!.fingerprint, { kind: 'until_revoked' })
-  app.approvals.decide(standing.approval.id, 'approve', { by: 'desktop', strong: false })
-  await until(() => app.collaboration.grants().length === 1)
-  await until(() => !['pending_permission', 'queued', 'running'].includes(app.collaboration.status(asked.id).state))
-  // …and a request from Luis to Ana still waiting for her answer.
-  const luisChat = app.conversations.create(luis.id)
-  const open = await app.collaboration.request(ctxOf(app, luis, luisChat.id), { to: ana.name, question: '¿Qué sabe Ana de la mudanza?' })
-  assert.equal(open.state, 'pending_permission')
-  // …and one the other way round: Ana asking Luis, also waiting for her.
-  const asking = await app.collaboration.request(ctxOf(app, ana, anaChat.id, { runId: 'run_other' }), { to: luis.name, question: '¿Qué sabe Luis de la mudanza?' })
-  assert.equal(asking.state, 'pending_permission')
+test('removing an agent removes its routines and planned checks; what already ran, what it learned and her password stay', async (t) => {
+  const { app, ana, luis, mac } = await fixture(t, { paused: true })
   // Its routines (one switched off), what it planned to look at, and a check that already ran.
   const every = { type: 'interval', minutes: 60 } as const
   app.tasks.create({ agentId: ana.id, title: 'Mirar ofertas', instructions: 'x', schedule: every })
@@ -403,14 +328,6 @@ test('removing an agent revokes its grants both ways and its collaboration permi
   assert.equal(gone.status, 200)
   assert.deepEqual(gone.json, { ok: true, removed: 0, memories: 1 })
 
-  assert.deepEqual(app.broker.grants().map((g) => g.id), [unrelated.id], 'its grants, given and received, are revoked')
-  assert.equal(app.db.all("SELECT seq FROM agent_audit WHERE event = 'grant.revoked' AND (from_agent_id = ? OR to_agent_id = ?)", ana.id, ana.id).length, 2, 'and the audit says so')
-  assert.equal(app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM collaboration_grants WHERE revoked_at IS NULL')!.n, 0)
-  assert.deepEqual((await mac('GET', '/api/collaboration-grants')).json, [])
-  assert.equal(app.collaboration.status(open.id).state, 'cancelled')
-  assert.equal(app.approvals.get(open.approvalId!).status, 'expired', 'its card is withdrawn: a yes afterwards opens nothing')
-  assert.equal(app.collaboration.status(asking.id).state, 'cancelled', 'as requester too')
-  assert.equal(app.approvals.get(asking.approvalId!).status, 'expired')
   assert.deepEqual(app.tasks.list().map((x) => x.id), [others.id], 'its routines are removed, not switched off and kept')
   assert.deepEqual((await mac('GET', '/api/checks')).json.map((c: any) => c.id), [othersCheck.id])
   assert.equal(app.db.get('SELECT 1 FROM checks WHERE id = ?', planned.id), undefined)
@@ -420,81 +337,31 @@ test('removing an agent revokes its grants both ways and its collaboration permi
 })
 
 test('removing an agent: a step that fails while its work is taken back does not keep the rest from being taken back', async (t) => {
-  const { app, ana, luis, mac } = await fixture(t)
-  app.broker.addGrant({ ownerAgentId: ana.id, peerAgentId: luis.id, scope: 'task', mode: 'write', createdBy: 'person' })
-  app.broker.addGrant({ ownerAgentId: luis.id, peerAgentId: ana.id, scope: 'memory', mode: 'read', createdBy: 'person' })
-  app.tasks.create({ agentId: ana.id, title: 'Mirar ofertas', instructions: 'x', schedule: { type: 'interval', minutes: 60 } })
+  const { app, ana, mac } = await fixture(t)
+  const every = { type: 'interval', minutes: 60 } as const
+  app.tasks.create({ agentId: ana.id, title: 'Mirar ofertas', instructions: 'x', schedule: every })
+  app.tasks.create({ agentId: ana.id, title: 'Mirar precios', instructions: 'x', schedule: every })
   V.planCheck(app, { agentId: ana.id, conversationId: null, inMinutes: 30, reason: 'r', what: 'Si llegó el paquete de la esterilla' })
   const login = await app.vault.addLogin({ domain: 'tienda.example', username: 'lupe', password: 'x', agents: [ana.id] })
-  // The first grant cannot be revoked and the collaboration permissions cannot be gone through (a full disk).
-  const revoke = app.broker.revokeGrant.bind(app.broker)
+  // The first routine cannot be removed (a full disk).
+  const remove = app.tasks.delete.bind(app.tasks)
   let refused = 0
-  t.mock.method(app.broker, 'revokeGrant', (id: string) => {
+  t.mock.method(app.tasks, 'delete', (id: string) => {
     if (!refused++) throw new Error('Synthetic storage refusal')
-    revoke(id)
-  })
-  t.mock.method(app.collaboration, 'retireAgent', () => {
-    throw new Error('Synthetic storage refusal')
+    remove(id)
   })
   t.mock.method(console, 'error', () => {})
 
   const gone = await mac('DELETE', `/api/agents/${ana.id}`)
   assert.equal(gone.status, 500, 'she is told something went wrong')
   assert.equal(app.agents.list().some((a) => a.id === ana.id), false)
-  // Everything else was still taken back: the other grant, its routine, its check, and what it could use in the Cofre.
-  assert.equal(app.broker.grants().length, 1)
-  assert.deepEqual(app.tasks.list(), [])
+  // Everything else was still taken back: the other routine, its check, and what it could use in the Cofre.
+  assert.equal(app.tasks.list().length, 1)
   assert.equal(app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM checks')!.n, 0)
   assert.deepEqual(app.vault.get(login.id).agents, [])
 })
 
-// ── 4. Two routes that answered with more than their screen needs ──
-
-test('GET /api/collaboration-grants: only what still stands, with what one line says; who decided, digests and previews stay on the server', async (t) => {
-  const { app, faro, ana, mac, phone } = await fixture(t, { paused: true })
-  t.mock.method(app.runtime, 'resume', () => true)
-  app.memory.remember({ content: 'La entrega Lirioverde llega los martes.', kind: 'fact', agentId: faro.id })
-  const chat = app.conversations.create(ana.id)
-  const question = '¿Cuándo llega la entrega Lirioverde?'
-  const grant = async (duration: { kind: 'until_revoked' } | { kind: 'until'; expiresAt: string }, q = question) => {
-    const asked = await app.collaboration.request(ctxOf(app, ana, chat.id, { runId: `run_${Math.random()}` }), { question: q })
-    assert.equal(asked.state, 'pending_permission')
-    const changed = app.collaboration.changeDuration(asked.id, app.approvals.get(asked.approvalId!).action.collaboration!.fingerprint, duration)
-    app.approvals.decide(changed.approval.id, 'approve', { by: 'desktop', strong: false })
-    await until(() => !!app.db.get('SELECT 1 FROM collaboration_grants WHERE request_id = ?', asked.id))
-    await until(() => !['pending_permission', 'queued', 'running'].includes(app.collaboration.status(asked.id).state))
-    return app.db.get<{ id: string; created_at: string }>('SELECT id, created_at FROM collaboration_grants WHERE request_id = ?', asked.id)!
-  }
-  const standing = await grant({ kind: 'until_revoked' })
-  const revoked = await grant({ kind: 'until_revoked' }, '¿Qué día llega la entrega Lirioverde?')
-  const expired = await grant({ kind: 'until', expiresAt: new Date(Date.now() + 3_600_000).toISOString() }, '¿A qué hora llega la entrega Lirioverde?')
-  assert.equal((await mac('POST', `/api/collaboration-grants/${revoked.id}/revoke`)).status, 200)
-  app.db.run("UPDATE collaboration_grants SET payload = json_set(payload, '$.duration.expiresAt', ?) WHERE id = ?", new Date(Date.now() - 1000).toISOString(), expired.id)
-
-  const iphone = await phone()
-  for (const from of [mac, iphone]) {
-    const list = (await from('GET', '/api/collaboration-grants')).json
-    assert.equal(list.length, 1, 'the revoked and the expired ones are not listed')
-    const g = list[0]
-    assert.deepEqual(
-      { id: g.id, requester: g.requester, recipient: g.recipient, operation: g.operation, origin: g.origin, duration: g.duration, createdAt: g.createdAt },
-      { id: standing.id, requester: { id: ana.id, name: 'Ana' }, recipient: { id: faro.id, name: 'Faro' }, operation: 'knowledge', origin: null, duration: { kind: 'until_revoked' }, createdAt: standing.created_at },
-    )
-    assert.deepEqual(Object.keys(g).sort(), ['createdAt', 'duration', 'id', 'operation', 'origin', 'permission', 'recipient', 'requester'])
-    // Not who decided it, not its digest at the top, and nothing of what was shared.
-    const text = JSON.stringify(list)
-    assert.equal(text.includes('Lirioverde'), false, 'no preview of the shared data')
-    assert.equal(text.includes('desktop'), false, 'not who approved it')
-    assert.deepEqual([g.permission.sharedData, g.permission.capabilities, g.permission.allowedActions, g.permission.forbiddenActions], [[], [], [], []])
-    // ui's list still reads it: it draws a row only from a permission card it can read.
-    assert.equal(readableCollaborationPermission(g.permission), true)
-    assert.equal(g.permission.requester.id, ana.id)
-    assert.equal(g.permission.duration.kind, 'until_revoked')
-  }
-  // «Quitar» still works on what is listed, from the phone too, and then nothing is listed.
-  assert.equal((await iphone('POST', `/api/collaboration-grants/${standing.id}/revoke`)).status, 200)
-  assert.deepEqual((await mac('GET', '/api/collaboration-grants')).json, [])
-})
+// ── 3. A route that answers with no more than its screen needs ──
 
 test('GET /api/mac/protected-access: the Mac app gets the full diagnostic; a paired phone only whether it works', async (t) => {
   const { mac, phone } = await fixture(t)

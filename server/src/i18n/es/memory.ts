@@ -1,6 +1,5 @@
 export default {
   continuityTitle: 'Recuperar el hilo de otros chats',
-  buscarEnLoQueComparte: 'Buscar en lo que comparte {name}: {q}',
   buscar: 'Buscar en la memoria: {q}',
   recordar: 'Recordar de qué se habló',
   deDondeSale: 'Mirar de dónde sale {memory}',

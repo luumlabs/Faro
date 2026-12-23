@@ -250,7 +250,7 @@ test('watch: a watch run cut by pause before acting resets next_run_at to now so
   let release!: () => void
   const blocker = new Promise<void>((r) => (release = r))
   app.runtime.enqueue(conv.id, {
-    kind: 'task',
+    kind: 'scheduled',
     input: { text: 'hold', source: 'heartbeat', hidden: true },
     opts: { depth: 0, background: true },
     prelude: async () => {

@@ -38,8 +38,6 @@ export interface Approval {
   decidedAt: string | null
   expiresAt: string
   createdAt: string
-  /** The delegated task the acting agent was working on, if any. */
-  taskId: string | null
   /** Pending approvals: what «Siempre» / «Hoy» would do (see AlwaysScope). */
   always?: AlwaysScope
   /**
@@ -53,10 +51,10 @@ export interface Approval {
   carriesForgotten?: true
 }
 
-/** Tools whose approval can never become a standing rule («Siempre»): each grant between agents is the person's. */
+/** Tools whose approval can never become a standing rule («Siempre»). */
 // payment_trust: its approval is itself the standing rule she chose in her own words; a second one made from the card
 // (another scope, other limits) would be a rule nobody ordered.
-const NEVER_ALWAYS = new Set(['agent_grant_request', 'agent_collaborate', 'browser_verification', 'browser_client_certificate', 'payment_trust', 'purchase_authorize'])
+const NEVER_ALWAYS = new Set(['browser_verification', 'browser_client_certificate', 'payment_trust', 'purchase_authorize'])
 
 /** What a «Siempre» lets an agent do, by tool, in the person's words and language (the kind of action otherwise). */
 const ALWAYS_VERB: Record<string, Key> = {
@@ -110,7 +108,6 @@ function toApproval(r: any): Approval {
     decidedAt: r.decided_at,
     expiresAt: r.expires_at,
     createdAt: r.created_at,
-    taskId: r.task_id ?? null,
     stepState: r.step_state ?? null,
   }
 }
@@ -136,8 +133,6 @@ export interface AskInput {
   tainted: boolean
   timeoutMs?: number
   signal?: AbortSignal
-  taskId?: string | null
-  chain?: string
   reason?: string
 }
 
@@ -191,9 +186,9 @@ export class Approvals {
     this.policy = policy
     // An ask in a conversation that the agent did not wait for keeps its step on disk: it outlives an update or a crash
     // (the runtime hangs it again at start, recover()), so her yes still runs it. Anything else pending was waited for
-    // by a run that is gone (a delegated task's ask), and expires.
+    // by a run that is gone, and expires.
     const ts = Date.now()
-    const kept = (r: any) => !!r.step && r.step_state === 'asked' && !!r.conversation_id && !r.task_id && Date.parse(r.expires_at) > ts
+    const kept = (r: any) => !!r.step && r.step_state === 'asked' && !!r.conversation_id && Date.parse(r.expires_at) > ts
     const pending = this.db.all("SELECT * FROM approvals WHERE status = 'pending'")
     this.leftovers = pending.filter((r) => !kept(r)).map(toApproval)
     for (const r of pending) if (!kept(r)) this.db.run("UPDATE approvals SET status = 'expired', decided_by = 'restart', decided_at = ? WHERE id = ? AND status = 'pending'", now(), r.id)
@@ -227,8 +222,8 @@ export class Approvals {
 
   /**
    * Whether «Siempre» / «Hoy» make sense here and what they would really allow, judged by the gate with the would-be
-   * rule. Never offered for grants between agents, for the terminal (it would cover any command), for Faro's own
-   * secrets, for money without an amount and a site, or when a rule of hers would ask (or block) anyway.
+   * rule. Never offered for the terminal (it would cover any command), for Faro's own secrets, for money without an
+   * amount and a site, or when a rule of hers would ask (or block) anyway.
    */
   alwaysScope(approval: Approval, override?: { conditions?: RuleConditions; agentWide?: boolean }): AlwaysScope {
     const a = approval.action
@@ -241,9 +236,7 @@ export class Approvals {
             ? say('approvals.noSiempreVerificacion')
             : approval.tool === 'purchase_authorize'
               ? say('approvals.noSiempreAutorizarCompra')
-              : approval.tool === 'browser_client_certificate'
-                ? say('approvals.noSiempreCertificado')
-                : say('approvals.noSiempreEntreAgentes'),
+              : say('approvals.noSiempreCertificado'),
       }
     }
     if (a.category === 'shell' || touchesSecrets(a)) return { offered: false, why: say('approvals.noSiempreTerminal') }
@@ -295,10 +288,6 @@ export class Approvals {
   }
 
   /** Creates a pending approval and resolves when a person decides it, it expires, or the run is aborted. */
-  /**
-   * `taskId` and `chain`: the acting agent works on a task for others; the card says so («Compras, por encargo de
-   * Faro») in a details row, and canceling the task expires the approval.
-   */
   async request(input: AskInput): Promise<Approval> {
     return this.ask(input).decided
   }
@@ -319,14 +308,13 @@ export class Approvals {
       category: input.action.category,
       tier: approvalTier(input.action, input.action.tier),
       title: input.action.title,
-      details: JSON.stringify({ ...input.action.details, ...(input.chain ? { 'Por encargo de': input.chain } : {}), ...(input.reason ? { 'Por qué te pregunto': input.reason } : {}) }),
+      details: JSON.stringify({ ...input.action.details, ...(input.reason ? { 'Por qué te pregunto': input.reason } : {}) }),
       action: actionJson,
       action_hash: sha256(actionJson),
       tainted: input.tainted ? 1 : 0,
       status: 'pending',
       expires_at: expiresAt,
       created_at: ts,
-      task_id: input.taskId ?? null,
     })
     const stored = this.get(approvalId)
     const approval = { ...stored, always: this.alwaysScope(stored) }
@@ -458,14 +446,6 @@ export class Approvals {
     if (this.db.get("SELECT 1 FROM approvals WHERE id = ? AND status = 'pending'", approvalId)) {
       const closed = this.settle(approvalId, 'expired', by)
       this.waiters.get(approvalId)?.(closed)
-    }
-  }
-
-  /** A canceled task's pending approvals expire: nobody is left to act on them. */
-  expireForTask(taskId: string) {
-    for (const r of this.db.all("SELECT id FROM approvals WHERE task_id = ? AND status = 'pending'", taskId)) {
-      const closed = this.settle(r.id, 'expired', 'system')
-      this.waiters.get(r.id)?.(closed)
     }
   }
 

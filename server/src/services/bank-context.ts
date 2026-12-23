@@ -1,27 +1,23 @@
 import type { App } from '../app.ts'
 import type { Db } from '../db.ts'
-import type { Agent } from '../agents/agents.ts'
-import { say } from '../i18n/index.ts'
 import { parseJson, sha256 } from '../util.ts'
 
 /*
  * Her bank data follows what read it, not the agent that once did. A conversation that took in her balances (1) or
  * her movements (2) — from one of her personal-finance connectors (tools/registry.ts mcpTools, services/mcp-money.ts
- * bankConnector), a task's result, another agent's message, a board post or a memory that carried them — keeps that
- * mark for good (what it read stays in its model's context), and so does everything written from it: a memory, a
- * standing instruction, a line of an agent's notebook, a skill, a task, a message, a post, an artifact, a routine, a
- * check. What carries the mark reaches only the main agent (mayReceiveBank).
+ * bankConnector) or a memory that carried them — keeps that mark for good (what it read stays in its model's context),
+ * and so does everything written from it: a memory, a standing instruction, a line of an agent's notebook, a skill, a
+ * routine, a check. What carries the mark reaches only the main agent (mayReceiveBank).
  *
  * Whether something carries it is decided by where it was written, never by its words. A list of words read most of
  * her figures as clean («Le entran 1.850 cada día 1», «No toques los 4.300 del viaje»), and those went to agents
  * without access, to the profile every agent reads and to the remote embedder.
  *
- * What enters a conversation on its own (recall, the inbox, the boards, another chat it goes on with, her decisions,
- * the rules, the notebook and the skills in the prompt) enters only when it carries no more than that conversation
- * already does; the rest is named, not told (heldBackLine). Read on purpose (memory_search, memory_open, board_read,
- * skill_view), it marks the conversation that reads it. So a new chat of Faro stays clean whatever its long chat read,
- * and can hand work to another agent; a chat whose work needs her money reads it, and from then on keeps it from
- * whoever may not see it.
+ * What enters a conversation on its own (recall, another chat it goes on with, her decisions, the rules, the notebook
+ * and the skills in the prompt) enters only when it carries no more than that conversation already does; the rest is
+ * named, not told (heldBackLine). Read on purpose (memory_search, memory_open, skill_view), it marks the conversation
+ * that reads it. So a new chat of Faro stays clean whatever its long chat read; a chat whose work needs her money
+ * reads it, and from then on keeps it from whoever may not see it.
  */
 
 /** 0 nothing, 1 balances, 2 movements. */
@@ -69,31 +65,11 @@ export function mayReceiveBank(app: Pick<App, 'db'>, agentId: string, level: unk
 }
 
 /**
- * The most of her bank data every one of these agents may receive: what work done for them (a requester and the chain
- * above it) may take in and still go back up.
- */
-export function bankCeiling(app: Pick<App, 'db'>, agentIds: Iterable<string>): BankLevel {
-  let n: BankLevel = 2
-  for (const id of agentIds) n = Math.min(n, mayReceiveBank(app, id, 2) ? 2 : mayReceiveBank(app, id, 1) ? 1 : 0) as BankLevel
-  return n
-}
-
-/**
  * What stands in for words that carry her bank data where they may not go: for an agent without that access, or in a
- * conversation that has none of it and did not ask for them (what enters on its own), so that one can still hand its
- * work to anyone.
+ * conversation that has none of it and did not ask for them (what enters on its own).
  */
 export const BANK_NOT_YOURS = 'lleva datos del banco y no tienes acceso a ellos'
 export const BANK_NOT_HERE = 'lleva datos del banco, que este chat no tiene'
-
-/**
- * Why `to` may not receive what carries `level`; undefined when it may. `result`: it is what a worker hands back to
- * whoever asked.
- */
-export function bankRefusal(app: Pick<App, 'db'>, level: number, to: Pick<Agent, 'id' | 'name'>, result = false): string | undefined {
-  if (mayReceiveBank(app, to.id, level)) return undefined
-  return say(result ? 'dispatch.resultadoConDatosDelBanco' : 'dispatch.llevaDatosDelBanco', { name: to.name })
-}
 
 // ── What stays out of a turn ──
 
@@ -103,10 +79,6 @@ export interface HeldBack {
   /** Other chats where it was talked about (their ids: memory_open reads them). */
   chats?: string[]
   decisions?: number
-  /** Notes waiting in its inbox, and the agents that left them. */
-  inbox?: { count: number; from: string[] }
-  /** Boards with posts it did not take (their ids: board_read reads them). */
-  boards?: string[]
 }
 
 /**
@@ -119,10 +91,8 @@ export function heldBackLine(h: HeldBack): string | undefined {
   if (h.memories) parts.push(`${count(h.memories, 'recuerdo relacionado', 'recuerdos relacionados')} (memory_search)`)
   if (h.chats?.length) parts.push(`lo que dijo en ${h.chats.length === 1 ? 'el chat' : 'los chats'} ${h.chats.join(', ')} (memory_open)`)
   if (h.decisions) parts.push(count(h.decisions, 'decisión suya sobre esto', 'decisiones suyas sobre esto'))
-  if (h.inbox?.count) parts.push(`${count(h.inbox.count, 'nota', 'notas')} en tu buzón${h.inbox.from.length ? `, de ${h.inbox.from.join(', ')}` : ''} (llegan a un chat que ya los lleve)`)
-  if (h.boards?.length) parts.push(`entradas nuevas en ${h.boards.length === 1 ? 'el tablero' : 'los tableros'} ${[...new Set(h.boards)].join(', ')} (board_read)`)
   if (!parts.length) return undefined
-  return `Fuera de este turno, porque ${BANK_NOT_HERE}: ${parts.join('; ')}. Lo que leas a propósito pasa a llevarlo este chat, y desde entonces solo puede pasarle trabajo al agente principal.`
+  return `Fuera de este turno, porque ${BANK_NOT_HERE}: ${parts.join('; ')}. Lo que leas a propósito pasa a llevarlo este chat.`
 }
 
 // ── An agent's notebook, line by line ──

@@ -6,7 +6,6 @@ import type { App } from '../app.ts'
 import { bus } from '../bus.ts'
 import { containedIn, detectSecret, terms } from '../memory/memory.ts'
 import { sensitiveCategory } from '../memory/sensitive.ts'
-import { delicateLeak } from '../memory/scope.ts'
 import { loadedSkills } from '../skills/leak.ts'
 import { exportSkills } from '../skills/store.ts'
 import { BACKUP_DIR } from '../services/backups.ts'
@@ -440,7 +439,6 @@ export const ERASED_SETTING_PREFIXES = [
  * stands for the whole family.
  */
 export const KEPT_SETTINGS: Record<string, string> = {
-  'agents.rootBudgetUsd': 'her spending cap',
   'attention.maxAlertsPerDay': 'her setting',
   'autonomy': 'her setting',
   'backups.refreshOwed': 'a flag for the backup scheduler',
@@ -609,7 +607,7 @@ export async function eraseAll(app: App, opts: { workDir?: string } = { workDir:
     bus.publish({ type: 'notification.read', ids: 'all' })
     erased = eraseData(app.db, app.options.dataDir, opts)
   } finally {
-    // Until here nothing starts (a result, a routine, a delegated task): what was cut by this erase reports nothing.
+    // Until here nothing starts (a result, a routine): what was cut by this erase reports nothing.
     app.runtime.erased()
   }
   app.backups.eraseAll()
@@ -642,10 +640,8 @@ export function endIncognito(app: App, which: { agentId?: string; idleMs?: numbe
     if (which.agentId && (work || isCompanion(r.id) || r.agent_id !== which.agentId)) continue
     if (!app.db.get('SELECT 1 FROM conversations WHERE id = ?', r.id)) continue
     if (work) {
-      const orphan = !askedFromLiveChat(app, r.id)
-      if (orphan) cancelUnanswerable(app, r.id)
       if (openWorkIn(app, r.id)) continue
-      if (which.idleMs !== undefined && (app.runtime.isRunning(r.id) || (!orphan && Date.now() - Date.parse(r.updated_at) < which.idleMs))) continue
+      if (which.idleMs !== undefined && (app.runtime.isRunning(r.id) || (askedFromLiveChat(app, r.id) && Date.now() - Date.parse(r.updated_at) < which.idleMs))) continue
     } else if (which.idleMs !== undefined && (Date.now() - Date.parse(r.updated_at) < which.idleMs || app.runtime.isRunning(r.id))) continue
     try {
       forgetWorkFrom(app, r)
@@ -688,19 +684,6 @@ function askedFromLiveChat(app: App, room: string): boolean {
      JOIN conversations o ON o.id = COALESCE(root.origin_conversation_id, k.origin_conversation_id) WHERE t.conversation_id = ? LIMIT 1`,
     room,
   )
-}
-
-/**
- * Work waiting for an answer from a chat that ended (and from no task still open above it) can never get one: it is
- * cancelled, so its thread can go. Work that runs on is left to finish.
- */
-function cancelUnanswerable(app: App, room: string) {
-  const stuck = app.db.all<{ id: string }>(
-    `SELECT k.id FROM agent_tasks k JOIN agent_threads t ON t.id = k.thread_id WHERE t.conversation_id = ? AND k.state = 'input-required'
-     AND (k.parent_id IS NULL OR NOT EXISTS (SELECT 1 FROM agent_tasks p WHERE p.id = k.parent_id AND p.state IN ${OPEN_TASK}))`,
-    room,
-  )
-  for (const t of stuck) app.dispatch.cancel(t.id, say('privacy.incognitoEnded'), 'system')
 }
 
 /** Deletes one incognito conversation with what it asked her, announced and left in the Bitácora. */
@@ -760,28 +743,15 @@ function forgetWorkFrom(app: App, c: { id: string; agent_id: string; created_at:
 }
 
 /**
- * What one agent passes another (a task's instructions or result, a message, a question, a board post, a handoff)
- * never carries a secret, nor a sensitive memory recalled in this conversation's window (health, debts…): those
- * reach the main agent in a clean chat and stop there. Returns why it is blocked, or undefined.
+ * What a turn gives its helpers to look up (a search, addresses) never carries a secret, nor a delicate line of a skill
+ * loaded in this conversation (docs/hermes/04-diseno.md §9.8). Returns why it is blocked, or undefined.
  */
-export function outboundLeak(app: App, conversationId: string | null, texts: string[], receivers: string[] | null = null): string | undefined {
+export function outboundLeak(app: App, conversationId: string | null, texts: string[]): string | undefined {
   const text = texts.filter(Boolean).join('\n')
   if (!text.trim()) return undefined
   const secret = detectSecret(text)
   if (secret) return `lleva ${secret}`
-  if (!conversationId) return undefined
-  let conversation
-  try {
-    conversation = app.conversations.get(conversationId)
-  } catch {
-    return undefined
-  }
   const said = terms(text)
-  // Something delicate of hers — remembered, or only said in this conversation — unless she asked that the receiver
-  // know it (memory/scope.ts delicateLeak, docs/profundidad/03 A3).
-  const delicate = delicateLeak(app, conversation, text, receivers)
-  if (delicate) return delicate
-  // A skill loaded here on a sensitive topic: its sensitive lines stay with this agent (docs/hermes/04-diseno.md §9.8).
   for (const { skill, text: body } of loadedSkills(app, conversationId)) {
     if (!skill.sensitiveCategory) continue
     for (const line of body.split('\n')) {

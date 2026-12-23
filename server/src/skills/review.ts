@@ -1,4 +1,4 @@
-import { authenticationSafeWindow, withoutAuthenticationAnswers } from '../memory/authentication.ts'
+import { authenticationSafeWindow } from '../memory/authentication.ts'
 import type { App } from '../app.ts'
 import type { Agent } from '../agents/agents.ts'
 import type { Conversation, Message } from '../agents/conversations.ts'
@@ -9,7 +9,7 @@ import { normalize } from '../memory/memory.ts'
 import { toolsFor } from '../tools/registry.ts'
 import { parseJson } from '../util.ts'
 import { contactCheck, credentialIn, scanInjection } from './guard.ts'
-import { incognitoTaskInWindow, marksOf } from './marks.ts'
+import { marksOf } from './marks.ts'
 import { observationsBlock, type Observation } from './observe.ts'
 import { cursorLine } from './prompts.ts'
 import { herWord } from './signals.ts'
@@ -66,7 +66,7 @@ export function reviewCooldownRemaining(db: Db, conversationId: string, now = Da
   return Math.max(0, last + ms - now)
 }
 
-export type ReviewIdleBlockReason = 'running' | 'pending_approval' | 'pending_ask' | 'pending_task' | 'active_recent'
+export type ReviewIdleBlockReason = 'running' | 'pending_approval' | 'pending_ask' | 'active_recent'
 
 /** Last conversation activity timestamp (conversation row or newest message) and elapsed quiescence info. */
 export function quiescenceRemainingMs(app: App, conversationId: string, now = Date.now()): number {
@@ -83,9 +83,9 @@ export function quiescenceRemainingMs(app: App, conversationId: string, now = Da
 
 /**
  * Checks whether an automatic background review must defer because the conversation is still active:
- * currently running, waiting on an approval/ask/delegated task, or within its quiet-settle window. `explicit`: she
- * asked for it («aprende esto», a correction): only a turn still running holds it back; an ask, an approval or a task
- * of the chat that is still open does not (the daily budget still applies, in review()).
+ * currently running, waiting on an approval or an ask, or within its quiet-settle window. `explicit`: she asked for it
+ * («aprende esto», a correction): only a turn still running holds it back; an ask or an approval of the chat that is
+ * still open does not (the daily budget still applies, in review()).
  */
 export function reviewIdleBlock(
   app: App,
@@ -96,7 +96,6 @@ export function reviewIdleBlock(
   if (opts.explicit) return !opts.bypassQuiescence && !opts.aged && quiescenceRemainingMs(app, conversationId, opts.now) > 0 ? 'active_recent' : undefined
   if (app.db.get("SELECT 1 FROM approvals WHERE conversation_id = ? AND status = 'pending' LIMIT 1", conversationId)) return 'pending_approval'
   if (app.db.get("SELECT 1 FROM asks WHERE (conversation_id = ? OR origin_conversation_id = ?) AND status = 'open' LIMIT 1", conversationId, conversationId)) return 'pending_ask'
-  if (app.db.get("SELECT 1 FROM agent_tasks WHERE origin_conversation_id = ? AND state IN ('submitted','working','input-required') LIMIT 1", conversationId)) return 'pending_task'
   if (!opts.bypassQuiescence && !opts.aged && quiescenceRemainingMs(app, conversationId, opts.now) > 0) return 'active_recent'
   return undefined
 }
@@ -118,37 +117,6 @@ export function callsSince(db: Db, conversationId: string, seq: number): number 
   return Number(db.get("SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND role = 'assistant' AND source = 'agent' AND seq > ?", conversationId, seq)?.n ?? 0)
 }
 
-interface TaskRow {
-  chain: string[]
-  cap: string[]
-  /** The chat it was asked from, if any (her words live there). */
-  origin: string | null
-  /** Whether the task itself already carried untrusted content when it was asked. */
-  tainted: boolean
-  depth: number
-  instructions: string
-  createdAt: string
-}
-
-/** The capability and chain a delegation's last task carries (the person's «Nunca» on whoever asked binds it too). */
-function lastTask(db: Db, conversation: Conversation): TaskRow | undefined {
-  if (!conversation.threadId) return undefined
-  const r = db.get('SELECT chain, cap, origin_conversation_id, tainted, depth, instructions, created_at FROM agent_tasks WHERE thread_id = ? ORDER BY created_at DESC LIMIT 1', conversation.threadId)
-  return r
-    ? { chain: parseJson<string[]>(r.chain, []), cap: parseJson<string[]>(r.cap, []), origin: r.origin_conversation_id ?? null, tainted: !!r.tainted, depth: Number(r.depth ?? 1), instructions: String(r.instructions ?? ''), createdAt: String(r.created_at) }
-    : undefined
-}
-
-/**
- * The chat of hers a delegation was asked from: a non-incognito chat of hers that still exists. A delegation
- * asked by another agent's work, or from a routine, has none.
- */
-function originChat(db: Db, task: TaskRow | undefined): { id: string; summaryUntil: number } | undefined {
-  if (!task?.origin) return undefined
-  const c = db.get<{ id: string; kind: string; incognito: number; summary_until: number }>('SELECT id, kind, incognito, summary_until FROM conversations WHERE id = ?', task.origin)
-  return c && c.kind === 'chat' && !c.incognito ? { id: c.id, summaryUntil: c.summary_until } : undefined
-}
-
 /** Whether she wrote in a routine's conversation after `seq`: she answered or corrected its result. */
 export function herReplyInRoutine(app: App, conversationId: string, seq: number): boolean {
   return app.conversations.someAfter(conversationId, seq, herWord)
@@ -156,8 +124,8 @@ export function herReplyInRoutine(app: App, conversationId: string, seq: number)
 
 /**
  * Whether this conversation may teach its agent's library at all (every condition but the count): enabled,
- * a good ending, not incognito, a chat or a clean delegation, an agent with skill_manage whose rules allow it, and
- * nothing that came from an incognito chat still in what the model sees. Returns why not, or undefined.
+ * a good ending, not incognito, an agent with skill_manage whose rules allow it, and nothing that came from an
+ * incognito chat still in what the model sees. Returns why not, or undefined.
  */
 export function reviewBlocked(app: App, conversation: Conversation, error?: string): string | undefined {
   const db = app.db
@@ -168,7 +136,7 @@ export function reviewBlocked(app: App, conversation: Conversation, error?: stri
   if (conversation.incognito) return 'incognito'
   // A routine's own conversation teaches only once she answered or corrected its result there.
   if (conversation.kind === 'task' && !herReplyInRoutine(app, conversation.id, Math.max(marksOf(db, conversation.id)?.blockedSeq ?? 0, marksOf(db, conversation.id)?.reviewedUntil ?? 0))) return 'kind'
-  if (conversation.kind !== 'chat' && conversation.kind !== 'delegation' && conversation.kind !== 'task') return 'kind'
+  if (conversation.kind !== 'chat' && conversation.kind !== 'task') return 'kind'
   if (isBackgroundConversation(db, conversation.id)) return 'vigía'
   let agent: Agent
   try {
@@ -177,49 +145,19 @@ export function reviewBlocked(app: App, conversation: Conversation, error?: stri
     return 'agent'
   }
   if (!toolsFor(app, agent).some((t) => t.name === 'skill_manage')) return 'no skills'
-  const task = conversation.kind === 'delegation' ? lastTask(db, conversation) : undefined
   // Her «Nunca» or «Preguntar» on memory (or on everything) turns background learning off too, without asking.
-  if (app.policy.evaluate(agent.id, SKILL_MANAGE_ACTION, conversation.tainted, [], task?.chain ?? []).effect !== 'allow') return 'rules'
+  if (app.policy.evaluate(agent.id, SKILL_MANAGE_ACTION, conversation.tainted).effect !== 'allow') return 'rules'
   const marks = marksOf(db, conversation.id)
   if (!marks) return 'gone'
   if (marks.blockedSeq > conversation.summaryUntil) return 'incognito content'
-  if (conversation.kind === 'delegation') {
-    if (!task || !task.cap.includes('memory')) return 'cap'
-    if (incognitoTaskInWindow(db, conversation)) return 'incognito task'
-    // A tainted delegation is reviewed in guarded mode only when it was asked from a chat of hers: her words
-    // there are what it may learn from. One asked by another agent's work has no words of hers to trust.
-    if (conversation.tainted) {
-      const origin = originChat(db, task)
-      if (!origin || !app.conversations.messages(origin.id, { afterSeq: origin.summaryUntil, includeHidden: true }).some(herWord)) return 'tainted delegation'
-    }
-  }
   return undefined
 }
 
-/**
- * Her words for this conversation (guarded mode checks addresses and evidence against them): what she wrote in it;
- * for a delegation asked from a chat of hers, what she wrote in that chat up to the request, and the request
- * itself when it was asked from a clean chat at the first level (the main agent passing on what she asked).
- */
+/** Her words in this conversation: guarded mode checks addresses and evidence against them. */
 export function personWords(app: App, conversationId: string): string[] {
-  const own = authenticationSafeWindow(app.db, conversationId, app.conversations.messages(conversationId, { includeHidden: true }))
+  return authenticationSafeWindow(app.db, conversationId, app.conversations.messages(conversationId, { includeHidden: true }))
     .filter(herWord)
     .map((m) => m.content)
-  let conversation: Conversation
-  try {
-    conversation = app.conversations.get(conversationId)
-  } catch {
-    return own
-  }
-  if (conversation.kind !== 'delegation') return own
-  const task = lastTask(app.db, conversation)
-  const origin = originChat(app.db, task)
-  if (!task || !origin) return own
-  const hers = authenticationSafeWindow(app.db, origin.id, app.conversations.messages(origin.id, { afterSeq: origin.summaryUntil, includeHidden: true }))
-    .filter((m) => herWord(m) && m.createdAt <= task.createdAt)
-    .slice(-12)
-    .map((m) => m.content)
-  return [...hers, ...(!task.tainted && task.depth <= 1 && task.instructions.trim() ? [withoutAuthenticationAnswers(task.instructions)] : []), ...own]
 }
 
 /** «La revisión anterior llegó hasta el mensaje de tu persona que empieza «…»» (Hermes #136931); empty the first time. */
@@ -287,9 +225,8 @@ function readableFinal(text: string, hosts: Set<string>, seen: Set<string>): str
  *    the rest: what the agent did with what she asked;
  *  - the agent's final answer of each turn, marked as what she read (it may echo the page, so it is never a source of
  *    her preferences), when it carries no injection pattern, secret or contact;
- *  - never tool results, nor the agent's other text, nor another agent's messages, nor Faro's notes;
+ *  - never tool results, nor the agent's other text, nor Faro's notes;
  *  - and, apart, the observations Faro verified (observe.ts), as data.
- * For a delegation asked from a chat of hers, her words there come first.
  */
 export function redactedTranscript(app: App, conversation: Conversation, agent: Agent, taintedFrom: number | null, observations: Observation[] = [], throughSeq = Infinity): string {
   const t0 = taintedFrom ?? 0
@@ -309,11 +246,6 @@ export function redactedTranscript(app: App, conversation: Conversation, agent: 
       return `${toolName(c.name)}(${shown.join(', ')})`
     })
     return `[usó: ${calls.join(', ')}]`
-  }
-  if (conversation.kind === 'delegation') {
-    const own = new Set(app.conversations.messages(conversation.id, { includeHidden: true }).filter(herWord).map((m) => m.content))
-    const before = hersAll.filter((t) => !own.has(t))
-    if (before.length) lines.push(...before.map((t) => `PERSONA (en su chat, al pedirlo): ${escape(clip(t, 1500))}`))
   }
   const messages = authenticationSafeWindow(app.db, conversation.id, app.conversations.messages(conversation.id, { afterSeq: conversation.summaryUntil, includeHidden: true }).filter(m => m.seq <= throughSeq))
   // The last assistant message with text before each of her messages (or the end): what she read as the answer.

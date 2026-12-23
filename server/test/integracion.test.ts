@@ -112,19 +112,13 @@ test('loop: a provider without a key keeps the message and answers what to do', 
   cleanup()
 })
 
-test('titles: a long first message and a delegation get a clean title, without the note meant for models', async () => {
+test('titles: a long first message gets a clean title, without the note meant for models', async () => {
   const { app, agent, cleanup } = setup()
   const c = app.conversations.create(agent.id)
   await app.runtime.turn(c.id, { text: 'Escribe un poema largo, de unas cuarenta líneas, sobre los faros del Cantábrico', source: 'mac' }, { depth: 0 })
   const title = app.conversations.get(c.id).title
   assert.ok(title.endsWith('…') && title.length <= 61, title)
   assert.doesNotMatch(title, /caracteres más/)
-  const other = app.agents.create({ name: 'Otro', provider: 'fake-qa', model: 'm', reasoning: 'off' } as any)
-  // delegate() is gone: delegated work is a durable task, run on its own queue in the pair's thread.
-  const { task } = app.dispatch.submit({ requester: agent, worker: other, title: 'Averigua cuál es la capital de Australia y su población aproximada, con fuentes', instructions: 'Con fuentes y en una línea.', originConversationId: c.id, originRunId: null, tainted: false, cap: agent.tools })
-  assert.equal((await app.dispatch.wait(task.id, 5000))?.state, 'completed')
-  const delegation = app.db.get("SELECT title FROM conversations WHERE kind = 'delegation'")!.title as string
-  assert.doesNotMatch(delegation, /caracteres más/)
   assert.doesNotMatch(app.activity.list(10).map((a) => a.title).join('\n'), /caracteres más/)
   cleanup()
 })

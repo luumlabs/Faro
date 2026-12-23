@@ -113,16 +113,16 @@ function personTexts(ctx: { app: any; conversationId: string }): string[] {
 }
 
 /**
- * Whether this run may know delicate things: a chat with her that read nothing untrusted (not a delegated task, not a
- * routine). The same rule recall uses (agents/runtime.ts).
+ * Whether this run may know delicate things: a chat with her that read nothing untrusted (not a routine). The same rule
+ * recall uses (agents/runtime.ts).
  */
-function cleanRun(ctx: { app: any; conversationId: string; tainted?: boolean; task?: unknown }): boolean {
-  if (ctx.tainted || ctx.task) return false
+function cleanRun(ctx: { app: any; conversationId: string; tainted?: boolean }): boolean {
+  if (ctx.tainted) return false
   let kind: string | undefined
   try {
     kind = ctx.app.conversations?.get(ctx.conversationId)?.kind
   } catch {
-    // No such conversation (a run with no stored chat): only its taint and its task decide.
+    // No such conversation (a run with no stored chat): only its taint decides.
   }
   return kind === undefined || kind === 'chat'
 }
@@ -187,16 +187,12 @@ const memoryRemember = defineTool<{ content: string; kind?: string; importance?:
       agent: ctx.agent,
       onlyMe: !!mine,
       shareAsked: !!a.share,
-      inTask: !!ctx.task,
       hint: a.para === 'todos' ? 'todos' : mine ? 'agente' : undefined,
       sensitive: label ? true : undefined,
       category: label,
     })
     let audience: string[] | null = null
     if (scope.sensitive) {
-      const topic = CATEGORY_LABEL[scope.category ?? 'otro'].toLowerCase()
-      // In a task the words are another agent's, not hers: nothing delicate is kept from there (A4).
-      if (ctx.task) throw new ToolError(`Es un dato delicado (${topic}) y estás en un encargo: no se guarda. Úsalo solo para este trabajo; lo que se recuerda de ella lo decide ella en sus conversaciones.`)
       // One rule for delicate things (M6), the same the constitution and the reflection follow.
       if (!mayKeepSensitive(theirWords.slice(-6), a.content)) throw new ToolError('Lo delicado (salud, dinero, creencias…) solo se guarda si tu persona te pide que lo recuerdes o si cambia cómo ayudarla. No lo guardes ni digas que lo guardaste.')
       // She asked that other agents know it: exactly those (and you, and her main agent).
@@ -242,7 +238,7 @@ const memoryRemember = defineTool<{ content: string; kind?: string; importance?:
   },
 })
 
-const memorySearch = defineTool<{ query?: string; since?: string; until?: string; chat?: string; agent?: string }>({
+const memorySearch = defineTool<{ query?: string; since?: string; until?: string; chat?: string }>({
   name: 'memory_search',
   group: 'memory',
   description:
@@ -253,9 +249,8 @@ const memorySearch = defineTool<{ query?: string; since?: string; until?: string
     since: str('Desde qué día (AAAA-MM-DD)'),
     until: str('Hasta qué día, incluido (AAAA-MM-DD)'),
     chat: str('Solo en esa conversación (cnv_…)'),
-    agent: str('Lo que otro agente comparte contigo'),
   }),
-  describe: (a) => ({ tool: 'memory_search', category: 'memory', tier: 0, title: a.agent ? say('memory.buscarEnLoQueComparte', { name: a.agent, q: a.query ?? '' }) : a.query ? say('memory.buscar', { q: a.query }) : say('memory.recordar'), details: {} }),
+  describe: (a) => ({ tool: 'memory_search', category: 'memory', tier: 0, title: a.query ? say('memory.buscar', { q: a.query }) : say('memory.recordar'), details: {} }),
   async run(a, ctx) {
     const { app } = ctx
     // What she writes in an incognito chat (or a run born there), or in one that read her bank data, is searched by
@@ -263,17 +258,6 @@ const memorySearch = defineTool<{ query?: string; since?: string; until?: string
     const privately = fromIncognito(ctx)
     const remote = !privately && !bankCarried(app.db, ctx.conversationId)
     const query = a.query?.trim() ?? ''
-    if (a.agent) {
-      const owner = app.agents.findByName(a.agent)
-      if (!owner) throw new ToolError(`No existe el agente ${a.agent}`)
-      if (owner.id !== ctx.agent.id) {
-        // Another agent's memory only through the broker: both keys, audited, and what stays back only counted.
-        const r = await app.broker.readMemories({ peer: ctx.agent, owner, query, taskId: ctx.task?.id, chain: ctx.task?.chain, remote })
-        if (!r.allowed) return { content: r.reason }
-        const held = r.withheld ? ` (${r.withheld} recuerdo(s) retenido(s))` : ''
-        return { content: r.memories.length ? `${owner.name} comparte contigo${held}:\n${r.text}` : `${owner.name} no comparte nada sobre eso contigo${held}.`, bank: banked(r.memories) }
-      }
-    }
     const span = daySpan(a.since, a.until)
     const clean = cleanRun(ctx)
     const parts: string[] = []
@@ -417,7 +401,7 @@ const memoryUpdate = defineTool<{ id: string; content?: string; supersede?: bool
     if (a.share && !a.content && !a.expired) {
       validateMemoryShare(ctx, a.share)
       const m = ctx.app.memory.get(a.id)
-      if (m.agentId) throw new ToolError('Es un recuerdo tuyo, no de ella: se comparte con una concesión de tu persona (agent_grant_request).')
+      if (m.agentId) throw new ToolError('Es un recuerdo tuyo, no de ella: no se comparte.')
       const named = (Array.isArray(a.con) ? a.con : []).map((x) => ctx.app.agents.findByName(String(x))).filter(Boolean)
       const next = ctx.app.memory.shareWith(a.id, (named.length ? named : ctx.app.agents.list()).map((x: any) => x.id))
       return { content: `Hecho: ${youAndWho(ctx, next)}${next.sensitive ? ', solo en conversaciones con ella que no hayan leído nada de fuera' : ''}. Ya puedes decírselo así.` }

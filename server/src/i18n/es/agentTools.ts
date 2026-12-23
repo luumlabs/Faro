@@ -1,18 +1,4 @@
 export default {
   parallelWork: 'Coordinar ayudantes',
   readSections: 'Analizar los textos por separado',
-  preguntarleAAgentClip: 'Preguntarle a {agent}: {clip}',
-  lePidioANameSlice: 'Le pidió a {name}: {slice}',
-  encargarleAToClip: 'Encargarle a {to}: «{clip}»',
-  escribirleVClip: 'Escribirle{v}: {clip}',
-  verEncargos: 'Ver encargos',
-  cancelarElEncargoTitle: 'Cancelar el encargo {title}',
-  informarDelEncargoV: 'Informar del encargo: {v}',
-  leerElArtefactoId: 'Leer el artefacto {id}',
-  pasarleLaConversacionATo: 'Pasarle la conversación a {to}',
-  lePasoLaConversacionAName: 'Le pasó la conversación a {name}',
-  dejarQueNameVV2: '¿Dejar que {name} {v} {v2}?',
-  crearElTableroClip: 'Crear el tablero «{clip}»',
-  publicarEnElTableroClip: 'Publicar en el tablero: {clip}',
-  leerElTableroBoard: 'Leer el tablero {board}',
 }

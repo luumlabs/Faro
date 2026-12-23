@@ -3,9 +3,8 @@ import type { Skill } from './store.ts'
 import { skillsInView } from '../agents/in-view.ts'
 
 /*
- * What a conversation loaded of its agent's skills, for the checks on what one agent passes another (gate/privacy.ts
- * outboundLeak, memory/scope.ts scopeLeak): a loaded skill may carry a sensitive line or a preference she kept for this
- * agent only, and the agent could hand it on.
+ * What a conversation loaded of its agent's skills, for the check on what a turn gives its helpers to look up
+ * (gate/privacy.ts outboundLeak): a loaded skill may carry a delicate line, and the turn could hand it on.
  */
 
 /**

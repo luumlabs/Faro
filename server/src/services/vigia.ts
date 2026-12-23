@@ -2,7 +2,6 @@ import { marginSource, measureMargin, refreshMargins } from './margin-watch.ts'
 import { calendarWatchCondition, calendarWatchFingerprint, calendarWatchOccurrences, calendarWatchRecords, type CalendarWatchCondition } from './calendar-watch.ts'
 import type { App } from '../app.ts'
 import type { Db } from '../db.ts'
-import type { QueueItem } from '../agents/runtime.ts'
 import { bus } from '../bus.ts'
 import { lockScreenText, nextRun, type DigestItem, type Notification, type Task } from './basics.ts'
 import { createAsk, digestedToday, expireAsks, listAsks, noteReply, openAsksNote, ownWhy, pendingDigest, redeliverHeld, sendDigest, toldToday, type WakeCapture } from './attention.ts'
@@ -953,7 +952,7 @@ export function deliverCheckAlert<T>(db: Db, conversationId: string, kind: 'noti
   })
 }
 
-export function backgroundRun(app: Pick<App, 'db' | 'agents' | 'conversations' | 'runtime' | 'activity' | 'agentTasks' | 'boards'>, input: { agentId: string; text: string; tainted?: boolean; kind?: PassKind; checkIds?: string[]; changeAlertId?: string; written?: Written }): Promise<BackgroundResult> {
+export function backgroundRun(app: Pick<App, 'db' | 'agents' | 'conversations' | 'runtime' | 'activity'>, input: { agentId: string; text: string; tainted?: boolean; kind?: PassKind; checkIds?: string[]; changeAlertId?: string; written?: Written }): Promise<BackgroundResult> {
   const conversationId = backgroundConversation(app, input.agentId)
   // Where this pass begins. Several passes of one agent wait in the same conversation (up to five checks a beat):
   // each one's window opens when its own turn starts (`started` below), not when it was queued, or a quiet pass
@@ -980,7 +979,7 @@ export function backgroundRun(app: Pick<App, 'db' | 'agents' | 'conversations' |
     } catch {}
   }
   return new Promise((resolve) => {
-    const item: QueueItem = {
+    app.runtime.enqueue(conversationId, {
       kind: 'scheduled',
       // The checks it looks at: removing one of them stops this pass (deleteCheck → Runtime.dropScheduled).
       checkIds: input.checkIds,
@@ -1015,16 +1014,8 @@ export function backgroundRun(app: Pick<App, 'db' | 'agents' | 'conversations' |
           if (!nothing && !told) {
             app.activity.add(input.agentId, 'quiet', say('vigia.mireYNoTeEscribi', { lockScreenText: lockScreenText(text, 140) }), { conversationId, body: text.slice(0, 600), pass: runId })
           }
-          if (quiet) {
-            // The screenshots and files it took go with its messages (a quiet pass leaves no trace in media/ either).
-            app.conversations.deleteSince(conversationId, mark.startSeq)
-            // What it took from the agent's mailbox and boards lived only in what was just erased: it waits again for
-            // the agent's next turn (a result, another agent's note, a board post) instead of being lost.
-            if (item.took) {
-              app.agentTasks.undelivered(item.took.inbox)
-              app.boards.unreadAgain(input.agentId, item.took.boards)
-            }
-          }
+          // The screenshots and files it took go with its messages (a quiet pass leaves no trace in media/ either).
+          if (quiet) app.conversations.deleteSince(conversationId, mark.startSeq)
         } finally {
           record(result.status, stats)
           resolve(result)
@@ -1050,8 +1041,7 @@ export function backgroundRun(app: Pick<App, 'db' | 'agents' | 'conversations' |
           resolve(result)
         }
       },
-    }
-    app.runtime.enqueue(conversationId, item)
+    })
   })
 }
 

@@ -13,7 +13,7 @@ export default {
   razonTePregunto: 'I’m asking because it has effects outside Faro',
   razonSubida: 'Confirm that you want to share these files with this site.',
   razonBiometria: 'I ask you to confirm it’s you: money or passwords are involved',
-  razonEntreAgentes: 'You decide every permission between agents, each time',
+  razonCadaVez: 'You decide this one, each time',
   razonAccionMcp: 'Confirm this connector action to continue',
   razonContenidoExterno: 'This task read something from outside: I’m checking with you even though your rule allows it',
   razonTuRegla: 'Your rule says to ask',

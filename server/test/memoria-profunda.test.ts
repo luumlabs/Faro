@@ -17,10 +17,9 @@ process.env.FARO_SECRETS = 'file'
 const { App, realMacAllowed } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { coreTools } = await import('../src/tools/core.ts')
-const { agentTools } = await import('./support/legacy-team.ts')
 const { memorySection } = await import('../src/memory/snapshot.ts')
 const { contextBlock } = await import('../src/agents/prompt.ts')
-const { decideScope, asksToShareWith, retracts, mayKeepSensitive, identityKey } = await import('../src/memory/sensitive.ts')
+const { decideScope, retracts, mayKeepSensitive, identityKey } = await import('../src/memory/sensitive.ts')
 const { planReflection } = await import('../src/memory/reflect.ts')
 const { planMatters } = await import('../src/memory/matters.ts')
 const { recollect } = await import('../src/memory/recollect.ts')
@@ -81,7 +80,7 @@ function setup() {
   return { app, faro, compras, inv, dir, cleanup }
 }
 
-const tool = (name: string) => [...coreTools, ...agentTools].find((t) => t.name === name)! as Tool<any>
+const tool = (name: string) => coreTools.find((t) => t.name === name)! as Tool<any>
 const ctxOf = (app: AppT, agent: Agent, conversationId: string, extra: Record<string, unknown> = {}) =>
   ({ app, agent: app.agents.get(agent.id), conversationId, humanMessageId: app.conversations.messages(conversationId).filter(m => m.role === 'user').at(-1)?.id, runId: 'run_test', signal: new AbortController().signal, depth: 0, tainted: false, ...extra }) as any
 /** A chat with her, with her words in it. */
@@ -145,7 +144,7 @@ test('M1: the 16 phrases of the audit, decided in code; a «no» from the model 
   assert.equal(where('le debo 300 € a mi hermano Pablo'), 'SENSIBLE/dinero')
 })
 
-test('M1/A4: memory_remember takes the model’s label and who it is for; delicate in a task is refused; the reply says who knows it', async () => {
+test('M1/A4: memory_remember takes the model’s label and who it is for; the reply says who knows it', async () => {
   const { app, faro, compras, inv, cleanup } = setup()
   const c = chat(app, compras, 'Hola, soy Lucía. Te cuento para que lo tengas en cuenta cuando me compres cosas: este mes voy justa porque le debo 300 € a mi hermano Pablo y quiero devolvérselo antes del día 30.')
   const r = await tool('memory_remember').run({ content: 'Este mes va justa de dinero porque debe 300 € a su hermano Pablo y quiere devolvérselos antes del día 30', kind: 'event', importance: 5, sensible: 'dinero' }, ctxOf(app, compras, c.id))
@@ -163,11 +162,6 @@ test('M1/A4: memory_remember takes the model’s label and who it is for; delica
   await tool('memory_remember').run({ content: 'Quiere los pedidos en bolsas de papel', kind: 'preference', para: 'mí' }, ctxOf(app, compras, c.id))
   assert.equal(app.memory.list({ limit: 50 }).find((m) => m.content === 'Es vegana')!.agentId, null)
   assert.equal(app.memory.list({ limit: 50 }).find((m) => /bolsas/.test(m.content))!.agentId, compras.id)
-  // In a task the words are another agent's: nothing delicate is kept.
-  await assert.rejects(
-    tool('memory_remember').run({ content: 'Tiene diabetes tipo 2', kind: 'health' }, ctxOf(app, compras, c.id, { task: { id: 'tsk_1', chain: [faro.id] } })),
-    /estás en un encargo: no se guarda/,
-  )
   await cleanup()
 })
 
@@ -341,36 +335,12 @@ test('A2: a reworded fact said before forgetting is not written back by a reflec
   await cleanup()
 })
 
-// ── A3 · what she said here does not travel unless she asked ────────────────────────────────────────────
+// ── A3 · what is delicate opens to another agent only when she asks ────────────────────────────────────────────
 
-test('A3: «Es celíaca» to Compras is blocked, «sin gluten» passes, and her own «dile a Compras…» lets it through (E13)', async () => {
-  const { app, faro, compras, cleanup } = setup()
-  const task = tool('agent_task_create')
-  const c = chat(app, faro, 'Ah, y soy celíaca, que no se te olvide.', 'Pídele a Compras que me prepare la lista de la compra para los desayunos de esta semana: pan, galletas y algo de bollería.')
-  await assert.rejects(
-    task.run({ to: 'Compras', title: 'Lista de desayunos', instructions: '1. Es celíaca: TODO debe ser sin gluten. Pan, galletas y bollería.', wait_seconds: 0 }, ctxOf(app, faro, c.id)),
-    /contó aquí \(salud\) y no pidió que Compras lo supiera.*Pasa la necesidad, no el dato/s,
-  )
-  assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM agent_audit WHERE event = 'outbound.blocked'")!.n, 1)
-  const ok = await task.run({ to: 'Compras', title: 'Lista de desayunos', instructions: 'Pan, galletas y bollería, todo sin gluten certificado.', wait_seconds: 0 }, ctxOf(app, faro, c.id))
-  assert.doesNotMatch(ok.content, /No lo envío/)
-  // She asked, in her words, that Compras know it.
-  const asked = chat(app, faro, 'Soy celíaca. Dile a Compras que soy celíaca para que lo tenga en cuenta.')
-  const passed = await tool('agent_message').run({ to: 'Compras', text: 'Lucía es celíaca: todo sin gluten.' }, ctxOf(app, faro, asked.id))
-  assert.doesNotMatch(passed.content, /No lo envío/)
-  assert.equal(asksToShareWith('Sí, compártelo con Compras para que no me traiga cosas con azúcar.', 'Compras'), true)
-  assert.equal(asksToShareWith('Pídele a Compras que me compre la metformina', 'Compras', ['salud']), true)
-  assert.equal(asksToShareWith('Pídele a Compras la lista del desayuno', 'Compras', ['salud']), false)
-  void compras
-  await cleanup()
-})
-
-test('A3: a delicate memory saved a moment ago counts as much as one recalled (E10); her «compártelo con Compras» opens it to Compras', async () => {
+test('A3: her «compártelo con Compras» opens a delicate memory to Compras (E10)', async () => {
   const { app, faro, compras, cleanup } = setup()
   const c = chat(app, faro, 'Te comento que soy diabética, así que cuando me sugieras comidas tenlo en cuenta.')
   await tool('memory_remember').run({ content: 'Es diabética', kind: 'health', importance: 5 }, ctxOf(app, faro, c.id))
-  // The model words it so the cue never matches her message («diabetes» vs «diabética»): the saved memory still counts.
-  await assert.rejects(tool('agent_message').run({ to: 'Compras', text: 'Ojo: tiene diabetes, nada de azúcar.' }, ctxOf(app, faro, c.id)), /No lo envío/)
   // She says yes.
   app.conversations.add(c.id, { role: 'user', content: 'Sí, compártelo con Compras para que no me traiga cosas con azúcar.', source: 'mac' })
   const r = await tool('memory_remember').run({ content: 'Es diabética', kind: 'health', share: 'compártelo con Compras', con: ['Compras'] }, ctxOf(app, faro, c.id))
@@ -378,8 +348,6 @@ test('A3: a delicate memory saved a moment ago counts as much as one recalled (E
   const m = app.memory.list({ limit: 20 }).find((x) => /diab/i.test(x.content))!
   assert.equal(app.memory.list({ limit: 20 }).filter((x) => /diab/i.test(x.content)).length, 1, 'one memory, not two')
   assert.equal(app.memory.canSee(compras, m, { clean: true }), true)
-  const sent = await tool('agent_message').run({ to: 'Compras', text: 'Es diabética: nada con azúcar.' }, ctxOf(app, faro, c.id))
-  assert.doesNotMatch(sent.content, /No lo envío/)
   await cleanup()
 })
 
@@ -410,8 +378,8 @@ test('B4: a lesson the memory already keeps («sé breve», E14) is not copied i
 
 // ── A4 · what the agent promises, the system does ────────────────────────────────────────────────────────
 
-test('A4: Compras remembers in a new chat what she told it (E1→E2); Faro hears from Compras what it knows of her (E15)', async () => {
-  const { app, faro, compras, inv, cleanup } = setup()
+test('A4: Compras remembers in a new chat what she told it (E1→E2)', async () => {
+  const { app, compras, inv, cleanup } = setup()
   const first = chat(app, compras, 'Hola, soy Lucía. Te cuento para que lo tengas en cuenta: le debo 300 € a mi hermano Pablo. Nada de más de 50 € sin preguntarme. Y prefiero que los pedidos me lleguen los sábados.')
   await tool('memory_remember').run({ content: 'Debe 300 € a su hermano Pablo y quiere devolvérselos antes del día 30', kind: 'event', importance: 5, sensible: 'dinero' }, ctxOf(app, compras, first.id))
   await tool('memory_remember').run({ content: 'Lucía no quiere que le compre nada de más de 50 € sin preguntarle primero', kind: 'instruction', importance: 5 }, ctxOf(app, compras, first.id))
@@ -426,13 +394,6 @@ test('A4: Compras remembers in a new chat what she told it (E1→E2); Faro hears
   assert.ok(recalled.find((m) => /300/.test(m.content))!.essential)
   assert.match(memorySection(app, app.agents.get(compras.id)).text, /50 €[\s\S]*sábados|sábados[\s\S]*50 €/)
   assert.doesNotMatch(contents(await app.memory.recall('¿Me puedo permitir unos auriculares de 80 €? deudas Pablo', inv.id, { sensitive: true })), /300/)
-  // E15: Faro asks Compras; the specialist's answer is built with what it knows of her (never the delicate debt).
-  script = (req) => ({ text: req.cacheKey.endsWith(':ask') ? 'Los sábados.' : 'ok' })
-  const asked = await app.dispatch.consult({ from: app.agents.get(faro.id), to: app.agents.get(compras.id), question: '¿Qué día prefiere Lucía que le lleguen los pedidos?', chain: [], depth: 0, signal: new AbortController().signal, tainted: false })
-  assert.equal(asked.delivered, true)
-  const sent = JSON.stringify(requests.find((r) => r.cacheKey.endsWith(':ask'))!.messages)
-  assert.match(sent, /sábados/)
-  assert.doesNotMatch(sent, /\b300\b/) // whole word: the fence of the question carries a random hex
   await cleanup()
 })
 

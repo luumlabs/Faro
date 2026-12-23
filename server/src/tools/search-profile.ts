@@ -8,7 +8,7 @@ export type WebSearchScope = 'private' | 'agent-reach' | 'public-indexes' | 'con
 export function ordinarySearchChat(ctx: ToolContext): boolean {
   // Steering revokes action grants without turning a live research chat into a background run.
   const id = ctx.humanMessageId ?? ctx.researchHumanId
-  if (!id || ctx.depth !== 0 || ctx.pass || ctx.alone || ctx.task || ctx.background) return false
+  if (!id || ctx.depth !== 0 || ctx.pass || ctx.alone || ctx.background) return false
   const user = ctx.app.conversations.message(id)
   return !!user && user.conversationId === ctx.conversationId && directHuman(user) && ctx.app.conversations.get(ctx.conversationId).kind === 'chat'
 }

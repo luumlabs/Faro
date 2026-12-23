@@ -72,31 +72,6 @@ function setup() {
   return { app, faro, chat, mk, cleanup }
 }
 
-test('arranque (A003, A016): lo que entrega dispatch.recover() no se lee otra vez como turno cortado', async () => {
-  const { app, faro, chat, mk, cleanup } = setup()
-  const worker = mk('research')
-  const h = gate()
-  script = async () => ({ text: 'Vale', hold: h.p })
-  app.db.setSetting('paused', true)
-  const make = (s: string) => app.dispatch.submit({ requester: faro, worker, title: `T${s}`, instructions: `Haz ${s}`, originConversationId: chat.id, originRunId: 'x', tainted: false, cap: faro.tools, waitSeconds: 0 }).task
-  const a = make('A'), b = make('B')
-  for (const tk of [a, b]) {
-    app.agentTasks.update(tk.id, { state: 'working' })
-    app.agentTasks.markEffect(tk.id)
-  }
-  app.db.setSetting('paused', false)
-  // What App.start() runs: the leftovers are read first, then the delegated work recovers (its results are delivered at once).
-  app.recoverCut()
-  h.open()
-  await until(() => !app.runtime.isRunning(chat.id))
-  const msgs = app.conversations.messages(chat.id, { includeHidden: true })
-  assert.equal(msgs.filter((m: any) => /Faro se reinició mientras trabajaba en esto/.test(m.content)).length, 0, 'no false restart note')
-  assert.equal(msgs.filter((m: any) => m.role === 'user' && m.content.includes('«TB»')).length, 1, 'a result is read once')
-  assert.equal(msgs.filter((m: any) => m.role === 'user' && m.content.includes('«TA»')).length, 1)
-  assert.equal(msgs.filter((m: any) => /No habías cambiado nada fuera de Faro/.test(m.content)).length, 0, 'no «continue» turn')
-  await cleanup()
-})
-
 test('arranque (A003): lo que dejó el proceso anterior se sigue recuperando', async () => {
   const { app, faro, chat, cleanup } = setup()
   app.db.setSetting('paused', false)
@@ -177,18 +152,21 @@ test('what she writes while her own turn works is still read at its next step (A
   await cleanup()
 })
 
-test('«Borrar todo» no arranca un turno nuevo ni avisa por lo que cortó: un encargo delegado en marcha (A094)', async () => {
+test('«Borrar todo» no arranca un turno nuevo ni avisa por lo que cortó (A094)', async () => {
   const { eraseAll } = await import('../src/gate/privacy.ts')
-  const { app, faro, chat, mk, cleanup } = setup()
-  const worker = mk('research')
+  const { app, faro, chat, cleanup } = setup()
   const h = gate()
   script = async () => ({ text: 'Hoteles', hold: h.p })
-  app.dispatch.submit({ requester: faro, worker, title: 'Hoteles en Lima', instructions: 'Busca hoteles', originConversationId: chat.id, originRunId: 'x', tainted: false, cap: faro.tools, waitSeconds: 0 })
+  const task = app.tasks.create({ agentId: faro.id, title: 'Hoteles en Lima', instructions: 'Busca hoteles', schedule: { type: 'daily', time: '08:00' } })
+  const running = app.runtime.runTask(task)
   await until(() => requests.length === 1)
   const erasing = eraseAll(app, {})
+  // Something she was waiting for in her chat arrives meanwhile.
+  assert.equal(app.runtime.resume(chat.id, '[Clave guardada]', 'provider-key', false), false)
   await sleep(60)
   h.open()
   await erasing
+  await running
   await sleep(100)
   assert.equal(requests.length, 1, 'no turn started in her chat with the history that was being erased')
   assert.equal(app.notifications.list().filter((n: any) => /No salió|No pude hacer/.test(n.title)).length, 0, 'no notice about what the erase cut')
@@ -414,281 +392,6 @@ test('a routine the pause cut after it acted, with Faro restarted while still pa
   await until(() => app.tasks.get(task.id).lastResult === 'Publicado lo que faltaba')
   assert.match(String(requests[0]!.messages.filter((m) => m.role === 'user').at(-1)!.content), /Sigue exactamente donde lo dejaste/)
   await until(() => !app.runtime.running().length)
-  await cleanup()
-})
-
-test('after a browser handoff whose task had already ended, what the agent answers once she presses «Listo, sigue» reaches whoever asked, as the task\'s result (A036, a task that is gone)', async () => {
-  const { RESUME_NOTE } = await import('../src/services/handoff.ts')
-  const { app, faro, chat, mk, cleanup } = setup()
-  const worker = mk('research')
-  // The task's turn ends on the waiting sentence (browser_handoff ran out of time), as a completed task.
-  const lastUser = (req: ChatRequest) => String(req.messages.filter((m) => m.role === 'user').at(-1)?.content ?? '')
-  script = (req) => (lastUser(req).startsWith(RESUME_NOTE) ? { text: 'Compra hecha: el libro llega el martes.' } : lastUser(req).includes('Compra el libro') ? { text: 'Te pasé el navegador: pulsa «Listo, sigue» y seguiré.' } : { text: 'Vale' })
-  const { task } = app.dispatch.submit({ requester: faro, worker, title: 'Comprar', instructions: 'Compra el libro', originConversationId: chat.id, originRunId: 'x', tainted: false, cap: faro.tools, waitSeconds: 0 })
-  await until(() => app.agentTasks.get(task.id).state === 'completed')
-  await until(() => !app.runtime.running().length)
-  const thread = app.db.get<{ conversation_id: string }>('SELECT h.conversation_id FROM agent_tasks t JOIN agent_threads h ON h.id = t.thread_id WHERE t.id = ?', task.id)!.conversation_id
-  const asked = requests.length
-  // Her «Listo, sigue» (services/handoff.ts): a turn of its own in the task's thread.
-  app.runtime.resume(thread, RESUME_NOTE, 'browser', false)
-  await until(() => app.agentTasks.get(task.id).result === 'Compra hecha: el libro llega el martes.')
-  // Whoever asked hears it in the chat it asked from, as it heard the first result.
-  await until(() => requests.slice(asked).some((r) => r.messages.some((m) => m.role === 'user' && /llega el martes/.test(String(m.content)))))
-  await until(() => !app.runtime.running().length)
-  assert.ok(app.conversations.messages(chat.id, { includeHidden: true }).some((m: any) => /llega el martes/.test(m.content)), 'in the requester\'s chat')
-  assert.ok(app.agentTasks.get(task.id).deliveredAt, 'delivered')
-  // Checked as the first result was: what would leak a code does not go.
-  script = (req) => (lastUser(req).startsWith(RESUME_NOTE) ? { text: 'Listo: el código de verificación es 482913.' } : { text: 'Vale' })
-  app.runtime.resume(thread, RESUME_NOTE, 'browser', false)
-  await until(() => app.conversations.messages(thread).some((m: any) => /482913/.test(m.content)))
-  await until(() => !app.runtime.running().length)
-  assert.equal(app.agentTasks.get(task.id).result, 'Compra hecha: el libro llega el martes.')
-  assert.ok(!app.conversations.messages(chat.id, { includeHidden: true }).some((m: any) => /482913/.test(m.content)))
-  await cleanup()
-})
-
-/** A desktop that holds and gives back browser windows the way desktop/src/agent-browser.ts tells the bridge. */
-async function handoffDesk(app: any) {
-  const { EventEmitter } = await import('node:events')
-  const desktop: any = Object.assign(new EventEmitter(), {
-    readyState: 1,
-    send(raw: string) {
-      const m = JSON.parse(raw)
-      if (m.id) setImmediate(() => desktop.emit('message', JSON.stringify({ id: m.id, result: { ok: true } })))
-    },
-    close() {},
-  })
-  app.bridge.attach(desktop)
-  const say = (msg: unknown) => desktop.emit('message', JSON.stringify(msg))
-  return {
-    holds: (sessionKey: string, controlId: string, reason = 'handoff') => say({ type: 'control', sessionKey, holder: 'person', reason, controlId }),
-    givesBack: (sessionKey: string, controlId: string) => say({ type: 'control', sessionKey, holder: 'agent', how: 'done', controlId, source: 'live' }),
-    releases: (sessionKey: string, controlId: string) => say({ type: 'control', sessionKey, holder: 'agent', how: 'released', controlId, source: 'release' }),
-  }
-}
-
-const threadOf = (app: any, taskId: string) => app.db.get('SELECT h.conversation_id AS c FROM agent_tasks t JOIN agent_threads h ON h.id = t.thread_id WHERE t.id = ?', taskId)?.c as string
-
-test('a delegated task whose turn handed her the browser stays open while she holds it, and her «Listo, sigue» goes on inside it: its cap and budget still apply and what it answers is its result (A036, option A)', async () => {
-  const { RESUME_NOTE } = await import('../src/services/handoff.ts')
-  const { app, faro, chat, mk, cleanup } = setup()
-  const worker = mk('research')
-  const desk = await handoffDesk(app)
-  const controlId = 'ctl_handoff_000001'
-  const lastUser = (req: ChatRequest) => String(req.messages.filter((m) => m.role === 'user').at(-1)?.content ?? '')
-  let taskId = ''
-  script = (req) => {
-    const last = req.messages.at(-1)!
-    if (last.role === 'tool') return { text: 'Compra hecha: el libro llega el martes.' }
-    if (lastUser(req).includes(RESUME_NOTE)) return { calls: [{ name: 'memory_search', args: { query: 'libro' } }] }
-    if (lastUser(req).includes('Compra el libro')) {
-      // browser_handoff, as its run does it: she holds the window this task's turn handed her, and its wait runs out.
-      desk.holds(threadOf(app, taskId), controlId)
-      app.bridge.handoff(threadOf(app, taskId), { why: 'Resuelve el captcha' })
-      return { text: 'Te pasé el navegador: pulsa «Listo, sigue» y seguiré.' }
-    }
-    return { text: 'Vale' }
-  }
-  const { task } = app.dispatch.submit({ requester: faro, worker, title: 'Comprar', instructions: 'Compra el libro', originConversationId: chat.id, originRunId: 'x', tainted: false, cap: faro.tools.filter((g: string) => g !== 'memory'), waitSeconds: 0 })
-  taskId = task.id
-  await until(() => requests.length === 1)
-  await until(() => !app.runtime.running().length)
-  await sleep(30)
-  // Its turn ended while she holds the window: the task waits for her, and whoever asked has heard nothing yet.
-  assert.equal(app.agentTasks.get(task.id).state, 'working', 'still open')
-  assert.equal(app.agentTasks.get(task.id).result, null)
-  assert.ok(!app.conversations.messages(chat.id, { includeHidden: true }).some((m: any) => /seguiré/.test(m.content)), 'no «I will go on» as its result')
-  const steps = app.agentTasks.get(task.id).usage.steps
-  desk.givesBack(threadOf(app, task.id), controlId)
-  await until(() => app.agentTasks.get(task.id).state === 'completed')
-  await until(() => !app.runtime.running().length)
-  const done = app.agentTasks.get(task.id)
-  assert.equal(done.result, 'Compra hecha: el libro llega el martes.', 'what it answers is the task\'s result')
-  assert.ok(app.conversations.messages(threadOf(app, task.id)).some((m: any) => m.role === 'tool' && /En este encargo no puedes usar memory_search/.test(m.content)), 'the task\'s cap still applies')
-  assert.equal(done.usage.steps, steps + 2, 'its steps are charged to the task')
-  assert.ok(app.agentTasks.messages(task.id).some((m: any) => m.type === 'inform' && m.body === RESUME_NOTE), 'her note reached it as the task\'s own')
-  assert.ok(app.conversations.messages(chat.id, { includeHidden: true }).some((m: any) => /llega el martes/.test(m.content)), 'whoever asked hears the real result')
-  await cleanup()
-})
-
-test('a delegated task waiting for the browser she holds ends as its turn did when the window comes back without her «Listo, sigue» (A036, option A)', async () => {
-  const { app, faro, chat, mk, cleanup } = setup()
-  const worker = mk('research')
-  const desk = await handoffDesk(app)
-  const controlId = 'ctl_handoff_000002'
-  let taskId = ''
-  script = (req) => {
-    if (JSON.stringify(req.messages).includes('Compra el libro') && req.messages.at(-1)!.role === 'user') {
-      desk.holds(threadOf(app, taskId), controlId)
-      app.bridge.handoff(threadOf(app, taskId), { why: 'Resuelve el captcha' })
-      return { text: 'Te pasé el navegador: pulsa «Listo, sigue» y seguiré.' }
-    }
-    return { text: 'Vale' }
-  }
-  const { task } = app.dispatch.submit({ requester: faro, worker, title: 'Comprar', instructions: 'Compra el libro', originConversationId: chat.id, originRunId: 'x', tainted: false, cap: faro.tools, waitSeconds: 0 })
-  taskId = task.id
-  await until(() => requests.length === 1)
-  await until(() => !app.runtime.running().length)
-  await sleep(30)
-  assert.equal(app.agentTasks.get(task.id).state, 'working')
-  desk.releases(threadOf(app, task.id), controlId)
-  await until(() => app.agentTasks.get(task.id).state === 'completed')
-  assert.equal(app.agentTasks.get(task.id).result, 'Te pasé el navegador: pulsa «Listo, sigue» y seguiré.', 'what its turn said')
-  await until(() => !app.runtime.running().length)
-  await cleanup()
-})
-
-test('a thread shared by two tasks: the window she took and kept from one task\'s step waits for that task only, and giving it back goes on inside it while the other ends as usual (A036, option A)', async () => {
-  const { RESUME_NOTE } = await import('../src/services/handoff.ts')
-  const { app, faro, chat, mk, cleanup } = setup()
-  const worker = mk('research')
-  const desk = await handoffDesk(app)
-  app.bridge.holdWaitMs = 20
-  const controlId = 'ctl_handoff_000003'
-  const lastUser = (req: ChatRequest) => String(req.messages.filter((m) => m.role === 'user').at(-1)?.content ?? '')
-  let first = ''
-  script = async (req) => {
-    const said = lastUser(req)
-    if (said.includes(RESUME_NOTE)) return { text: 'Formulario enviado.' }
-    if (said.includes('Rellena el formulario')) {
-      // She took the window herself; a step of this task waits for it, past its wait, and is turned away.
-      const thread = threadOf(app, first)
-      desk.holds(thread, controlId, 'person')
-      await app.bridge.call('snapshot', { sessionKey: thread }).catch(() => undefined)
-      return { text: 'Tu persona tiene el navegador; seguiré cuando lo devuelva.' }
-    }
-    if (said.includes('Resume la página')) return { text: 'Resumen hecho.' }
-    return { text: 'Vale' }
-  }
-  const { task } = app.dispatch.submit({ requester: faro, worker, title: 'Formulario', instructions: 'Rellena el formulario', originConversationId: chat.id, originRunId: 'x', tainted: false, cap: faro.tools, waitSeconds: 0 })
-  first = task.id
-  await until(() => requests.length >= 1)
-  await until(() => !app.runtime.running().length)
-  await sleep(30)
-  assert.equal(app.agentTasks.get(task.id).state, 'working', 'the task kept from the window waits for it')
-  // Another task of the same pair runs in the same thread meanwhile, and ends as usual.
-  const other = app.dispatch.submit({ requester: faro, worker, title: 'Resumen', instructions: 'Resume la página', originConversationId: chat.id, originRunId: 'y', tainted: false, cap: faro.tools, waitSeconds: 0 }).task
-  await until(() => app.agentTasks.get(other.id).state === 'completed')
-  assert.equal(threadOf(app, other.id), threadOf(app, task.id), 'one thread')
-  assert.equal(app.agentTasks.get(other.id).result, 'Resumen hecho.')
-  assert.equal(app.agentTasks.get(task.id).state, 'working', 'still the first task\'s window')
-  await until(() => !app.runtime.running().length)
-  desk.givesBack(threadOf(app, task.id), controlId)
-  await until(() => app.agentTasks.get(task.id).state === 'completed')
-  assert.equal(app.agentTasks.get(task.id).result, 'Formulario enviado.')
-  await until(() => !app.runtime.running().length)
-  await cleanup()
-})
-
-test('what arrives for a task\'s thread while its task is open (an answer of hers) goes on inside that task, with its cap, instead of a turn of its own (A036, option A)', async () => {
-  const { app, faro, chat, mk, cleanup } = setup()
-  const worker = mk('research')
-  const h = gate()
-  let first = true
-  script = async (req) => {
-    const last = req.messages.at(-1)!
-    if (last.role === 'tool') return { text: 'Compro el azul.' }
-    if (String(last.content).includes('El azul')) return { calls: [{ name: 'memory_search', args: { query: 'azul' } }] }
-    if (first) {
-      first = false
-      await h.p
-      return { text: 'Le pregunté a tu persona qué color quiere.' }
-    }
-    return { text: 'Vale' }
-  }
-  const { task } = app.dispatch.submit({ requester: faro, worker, title: 'Comprar', instructions: 'Compra la funda', originConversationId: chat.id, originRunId: 'x', tainted: false, cap: faro.tools.filter((g: string) => g !== 'memory'), waitSeconds: 0 })
-  await until(() => requests.length === 1)
-  // Her answer to its question (services/attention.ts) lands on the thread while the task's turn still works.
-  app.runtime.resume(threadOf(app, task.id), '[Respuesta a tu pregunta «¿Qué color?»]\n[Tu persona respondió con sus palabras: «El azul»]', 'ask', false)
-  h.open()
-  await until(() => app.agentTasks.get(task.id).state === 'completed')
-  await until(() => !app.runtime.running().length)
-  assert.equal(app.agentTasks.get(task.id).result, 'Compro el azul.')
-  assert.ok(app.conversations.messages(threadOf(app, task.id)).some((m: any) => m.role === 'tool' && /En este encargo no puedes usar memory_search/.test(m.content)), 'inside the task: its cap applies')
-  await cleanup()
-})
-
-test('a keyed delivery for a task\'s open thread (a key she gave) reaches the task once, however often its producer retries it (A036, option A)', async () => {
-  const { app, faro, chat, mk, cleanup } = setup()
-  const worker = mk('research')
-  const h = gate()
-  let first = true
-  script = async (req) => {
-    if (first) {
-      first = false
-      await h.p
-      return { text: 'Espero la clave.' }
-    }
-    return { text: JSON.stringify(req.messages).includes('Clave guardada') ? 'Conectado.' : 'Vale' }
-  }
-  const { task } = app.dispatch.submit({ requester: faro, worker, title: 'Conectar', instructions: 'Conecta la cuenta', originConversationId: chat.id, originRunId: 'x', tainted: false, cap: faro.tools, waitSeconds: 0 })
-  await until(() => requests.length === 1)
-  const thread = threadOf(app, task.id)
-  assert.equal(app.runtime.resume(thread, '[Clave guardada]', 'provider-key', false, false, undefined, 'provider-key:r1'), true)
-  assert.equal(app.runtime.resume(thread, '[Clave guardada]', 'provider-key', false, false, undefined, 'provider-key:r1'), true, 'a retry is accepted')
-  h.open()
-  await until(() => app.agentTasks.get(task.id).state === 'completed')
-  await until(() => !app.runtime.running().length)
-  assert.equal(app.agentTasks.messages(task.id).filter((m: any) => m.type === 'inform' && m.body === '[Clave guardada]').length, 1, 'once')
-  assert.equal(app.agentTasks.get(task.id).result, 'Conectado.')
-  assert.equal(app.conversations.messages(thread, { includeHidden: true }).filter((m: any) => m.role === 'user' && m.content.includes('[Clave guardada]')).length, 1, 'one turn for it, inside the task')
-  await cleanup()
-})
-
-test('her «Listo, sigue» for a task that cannot take another message (its limit) still goes on: the thread runs it by itself and its answer reaches whoever asked (A036, option A)', async () => {
-  const { RESUME_NOTE } = await import('../src/services/handoff.ts')
-  const { MAX_TASK_MESSAGES } = await import('../src/agents/tasks.ts')
-  const { app, faro, chat, mk, cleanup } = setup()
-  const worker = mk('research')
-  const desk = await handoffDesk(app)
-  const controlId = 'ctl_handoff_000004'
-  const lastUser = (req: ChatRequest) => String(req.messages.filter((m) => m.role === 'user').at(-1)?.content ?? '')
-  let taskId = ''
-  script = (req) => {
-    if (lastUser(req).includes(RESUME_NOTE)) return { text: 'Compra hecha: el libro llega el martes.' }
-    if (lastUser(req).includes('Compra el libro')) {
-      desk.holds(threadOf(app, taskId), controlId)
-      app.bridge.handoff(threadOf(app, taskId), { why: 'Resuelve el captcha' })
-      return { text: 'Te pasé el navegador: pulsa «Listo, sigue» y seguiré.' }
-    }
-    return { text: 'Vale' }
-  }
-  const { task } = app.dispatch.submit({ requester: faro, worker, title: 'Comprar', instructions: 'Compra el libro', originConversationId: chat.id, originRunId: 'x', tainted: false, cap: faro.tools, waitSeconds: 0 })
-  taskId = task.id
-  await until(() => requests.length === 1)
-  await until(() => !app.runtime.running().length)
-  await sleep(30)
-  assert.equal(app.agentTasks.get(task.id).state, 'working')
-  // The task has used up its messages meanwhile.
-  while (app.agentTasks.messages(task.id).length < MAX_TASK_MESSAGES) app.agentTasks.message({ taskId: task.id, from: faro.id, to: worker.id, type: 'inform', body: 'nota', tainted: false })
-  desk.givesBack(threadOf(app, task.id), controlId)
-  await until(() => requests.some((r) => lastUser(r).includes(RESUME_NOTE)))
-  await until(() => app.agentTasks.get(task.id).result === 'Compra hecha: el libro llega el martes.')
-  await until(() => !app.runtime.running().length)
-  assert.ok(app.conversations.messages(chat.id, { includeHidden: true }).some((m: any) => /llega el martes/.test(m.content)), 'whoever asked hears what it answered')
-  await cleanup()
-})
-
-test('what arrives for a task\'s thread while its task waits for an answer from whoever asked (input-required) runs in the thread now, as before, instead of waiting for that answer (A036, option A)', async () => {
-  const { app, faro, chat, mk, cleanup } = setup()
-  const worker = mk('research')
-  script = (req) => {
-    const said = JSON.stringify(req.messages)
-    if (said.includes('Clave guardada')) return { text: 'Conectado.' }
-    if (said.includes('Conecta la cuenta') && req.messages.at(-1)!.role === 'user') {
-      app.dispatch.workerUpdate(worker, task.id, { state: 'input-required', message: '¿Qué cuenta?', tainted: false })
-    }
-    return { text: 'Pregunté qué cuenta.' }
-  }
-  const { task } = app.dispatch.submit({ requester: faro, worker, title: 'Conectar', instructions: 'Conecta la cuenta', originConversationId: chat.id, originRunId: 'x', tainted: false, cap: faro.tools, waitSeconds: 0 })
-  await until(() => app.agentTasks.get(task.id).state === 'input-required' && !app.dispatch.isRunning(task.id))
-  await until(() => !app.runtime.running().length)
-  const before = requests.length
-  assert.equal(app.runtime.resume(threadOf(app, task.id), '[Clave guardada]', 'provider-key', false, false, undefined, 'provider-key:r9'), true)
-  await until(() => requests.length > before && JSON.stringify(requests.at(-1)!.messages).includes('Clave guardada'))
-  await until(() => !app.runtime.running().length)
-  assert.ok(app.conversations.messages(threadOf(app, task.id)).some((m: any) => m.role === 'assistant' && m.content === 'Conectado.'), 'its thread answered it')
-  assert.equal(app.agentTasks.get(task.id).state, 'input-required', 'the task still waits for whoever asked')
   await cleanup()
 })
 

@@ -108,14 +108,9 @@ export interface ControlState {
   resumable: boolean
   /** She was told she still holds it and Faro waits: once per hold. */
   reminded?: true
-  /**
-   * The delegated tasks whose turn handed it over or was turned away from it (a thread is shared by several tasks):
-   * they stay open while she holds it, and giving it back goes on inside them (agents/dispatch.ts windowBack).
-   */
-  tasks?: string[]
 }
 
-export type ControlView = Omit<ControlState, 'resumable' | 'reminded' | 'tasks' | 'stale'> & {
+export type ControlView = Omit<ControlState, 'resumable' | 'reminded' | 'stale'> & {
   idleMs: number
   stale: boolean
 }
@@ -168,8 +163,6 @@ export class BrowserBridge {
   private syncHooks: ((held: string[]) => void)[] = []
   private keptHooks: ((state: ControlState) => void)[] = []
   private controlHooks: (() => void)[] = []
-  /** A scoped collaboration is checked again for every transport operation, including after credential reads. */
-  collaborationScope: (op: string, params: Record<string, unknown>) => import('../../../shared/collaboration-browser.ts').CollaborationBrowserLease | undefined = () => undefined
   /**
    * A site of the agents' browser asked for a client certificate (services/client-certificate.ts): whether she allowed
    * sending it. Nothing allows until the app sets this.
@@ -181,8 +174,6 @@ export class BrowserBridge {
   private unread = new Set<string>()
   /** How long an agent's operation waits for a window she took (tools/browser.ts HANDOFF_WAIT_MS: the same short wait). */
   holdWaitMs = 75_000
-  /** The delegated task whose turn runs in a conversation right now, if any (services/handoff.ts wires the runtime's). */
-  taskOf: (sessionKey: string) => string | undefined = () => undefined
 
   onConnect(hook: () => void) {
     this.connectHooks.push(hook)
@@ -291,7 +282,6 @@ export class BrowserBridge {
     s.reason = 'handoff'
     s.resumable = true
     this.touch(sessionKey, Date.now(), false)
-    this.own(s)
     s.why = info.why?.trim().slice(0, 300) || undefined
     s.site = info.site || undefined
     if (info.newSite) s.newSite = true
@@ -373,28 +363,10 @@ export class BrowserBridge {
     if (s.reason === 'handoff') void this.release(sessionKey)
   }
 
-  /**
-   * A turn begins in that conversation: what an earlier one left waiting for a window she took is not continued behind
-   * it. A task that waits for it is: its thread's queue is the dispatcher's, and it goes on in its turn there.
-   */
+  /** A turn begins in that conversation: what an earlier one left waiting for a window she took is not continued behind it. */
   turnStarted(sessionKey: string) {
     const s = this.held.get(sessionKey) ?? this.orphaned.get(sessionKey)
-    if (s?.reason === 'person' && !s.tasks?.length) s.resumable = false
-  }
-
-  /** The delegated tasks waiting for her to give this window back (agents/dispatch.ts). */
-  waitsFor(sessionKey: string): string[] {
-    const s = this.held.get(sessionKey) ?? this.orphaned.get(sessionKey)
-    return s?.resumable ? [...(s.tasks ?? [])] : []
-  }
-
-  /** The task whose turn hands this window over, or is turned away from it, is one that waits for it. */
-  private own(s: ControlState) {
-    let task: string | undefined
-    try {
-      task = this.taskOf(s.sessionKey)
-    } catch {}
-    if (task && !s.tasks?.includes(task)) s.tasks = [...(s.tasks ?? []), task]
+    if (s?.reason === 'person') s.resumable = false
   }
 
   /** Whoever waited for her to finish in a window she took goes on (or stops). */
@@ -452,7 +424,6 @@ export class BrowserBridge {
   /** She kept the window past a step's wait: giving it back continues that run, and she is told once that Faro waits. */
   private kept(s: ControlState) {
     s.resumable = true
-    this.own(s)
     if (s.reminded) return
     s.reminded = true
     for (const hook of this.keptHooks) {
@@ -705,12 +676,6 @@ export class BrowserBridge {
     // Stop (or the tool's time) ends the run: what its tool body still has to do (the rest of a batch of steps) reaches
     // the desktop no more. An operation already sent is not recalled.
     if (opts.signal?.aborted) return Promise.reject(opts.signal.reason ?? new Error('Detenido'))
-    try {
-      const collaboration = this.collaborationScope(op, params)
-      // Callers/model arguments never supply their own transport lease.
-      const { collaboration: _ignored, ...plain } = params
-      params = { ...plain, ...(collaboration ? { collaboration } : {}) }
-    } catch (error) { return Promise.reject(error) }
     if (!this.connected) {
       return Promise.reject(new Error('El navegador interno no está disponible: abre la app Faro en tu Mac.'))
     }
@@ -778,7 +743,7 @@ const FOCUS_KINDS = new Set(['text', 'password', 'otp', 'email', 'tel', 'number'
 const STREAM_STATES = new Set(['opening', 'ready', 'loading', 'withheld', 'unavailable', 'error', 'private'])
 
 function view(s: ControlState, now = Date.now()): ControlView {
-  const { resumable: _r, reminded: _m, tasks: _t, stale: _s, ...rest } = s
+  const { resumable: _r, reminded: _m, stale: _s, ...rest } = s
   const idleMs = handoffIdleMs(s.lastActivityAt, now)
   const stale = Boolean(s.stale || isHandoffStale(s.lastActivityAt, now))
   return { ...rest, idleMs, stale }

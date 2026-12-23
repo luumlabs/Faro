@@ -1,5 +1,3 @@
-import { readableCollaborationPermission } from './collaboration-model.ts'
-
 /*
  * What a permission card may draw and do, decided without React, the window or the catalog, so every rule can be
  * tested as it is (ui/test/permission-card.test.ts). The rules are the server's (server/src/gate/approvals.ts).
@@ -79,14 +77,3 @@ export function typingIn(target: unknown): boolean {
 
 /** A layer over the page (a sheet, a dialog): keys belong to it, not to a card underneath. */
 export const MODAL_SELECTOR = '[aria-modal="true"], dialog[open], [data-modal]'
-
-/**
- * Whether this request can be said yes to from its card at all.
- *  - A payment with no card to pay with cannot (she adds one first).
- *  - A permission between agents only when its scope can be read and shown; never as a generic request.
- */
-export function approvable(a: { tool: string; category: string; details: Record<string, string>; action: { collaboration?: unknown } }): boolean {
-  if (needsCard(a)) return false
-  if (a.tool === 'agent_collaborate' || a.action.collaboration) return readableCollaborationPermission(a.action.collaboration)
-  return true
-}

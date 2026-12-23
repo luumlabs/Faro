@@ -20,15 +20,14 @@ import { health } from './health.ts'
  * deleted, cancelled or rewritten. Only what is provably Finanzas' goes or becomes a note; the conversations where Faro
  * talked about her money stay, and her notice says so.
  *
- * At start, awaited (financeFarewell), before the queues and the delegated work recover (App.recoverCut): only what is
- * quick.
+ * At start, awaited (financeFarewell), before the queues recover (App.recoverCut): only what is quick.
  *   1. What there is is read and written down first: the banks she connected, how and where Faro's Actual ran (its
  *      engine, its ports), whether Finanzas used an Actual server of hers, the review's chat.
  *   2. secrets: the bank and Actual secrets leave the secret store (a few seconds at most).
  *   3. database: the review's own work that would run once the queues recover (its passes, their continuations, the
- *      steps it asked for, its consultations and what it handed on) and the cards of the finance tools; the finance
- *      group leaves every list of tools some work was allowed, which is all that changes of any other work; the settings
- *      of Finanzas, its switch, its group of tools, its rules, its part of the health board.
+ *      steps it asked for) and the cards of the finance tools; the finance group leaves every list of tools some work
+ *      was allowed, which is all that changes of any other work; the settings of Finanzas, its switch, its group of
+ *      tools, its rules, its part of the health board.
  *
  * Once Faro is up (financeFarewellLater, app.ts):
  *   4. sandbox: Faro's sandboxed Actual server stops: only a process `ps` shows running Faro's own Node with exactly
@@ -119,7 +118,7 @@ export interface FarewellDeps {
   budgetMs?: number
 }
 
-export type FarewellApp = Pick<App, 'db' | 'secrets' | 'options' | 'approvals' | 'runtime' | 'conversations' | 'notifications' | 'activity' | 'policy' | 'backups' | 'agentTasks' | 'host'>
+export type FarewellApp = Pick<App, 'db' | 'secrets' | 'options' | 'approvals' | 'runtime' | 'conversations' | 'notifications' | 'activity' | 'policy' | 'backups' | 'host'>
 
 export interface FarewellResult {
   /** Nothing is owed any more. */
@@ -167,34 +166,30 @@ const FINANCE_CALL = `(instr(tool_calls, '"name":"finance_') > 0 OR instr(tool_c
 const FINANCE_THREAD = "(thread >= 'finance-review-' AND thread < 'finance-review.')"
 const FINANCE_SETTING = "(substr(key, 1, 8) = 'banking.' OR substr(key, 1, 8) = 'finance.' OR substr(key, 1, 7) = 'actual.')"
 /**
- * A JSON column (or a list in it) that names the finance group: the tools some work was allowed. These tests are 0 or
- * 1, never NULL (a NULL would read as «not finance» under NOT as well). Naming it proves nothing on its own: while
- * Finanzas was on, the main agent's groups included it, and every list copied from them (a consultation's, the turn
- * that carries its result, a step asked in that turn) names it too.
+ * A JSON column whose `cap` names the finance group: the tools some work was allowed. These tests are 0 or 1, never
+ * NULL (a NULL would read as «not finance» under NOT as well). Naming it proves nothing on its own: while Finanzas was
+ * on, the main agent's groups included it, and every list copied from them (a continuation's, a step's) names it too.
  */
-const namesFinance = (column: string, path?: string) => `(IFNULL(json_valid(${column}), 0) AND EXISTS (SELECT 1 FROM json_each(${column}${path ? `, '${path}'` : ''}) WHERE value = 'finance'))`
+const namesFinance = (column: string) => `(IFNULL(json_valid(${column}), 0) AND EXISTS (SELECT 1 FROM json_each(${column}, '$.cap') WHERE value = 'finance'))`
 /**
  * The review's own tools, the way they mark what it did: its passes ran with exactly these groups (finance, web,
- * notify), and what they started inherits them or fewer (a continuation, a consultation, its result, a step, work
- * handed on). Her work, even started by Faro on its own (a follow-up she scheduled, its consultations, their results,
- * its steps: `alone`), carries the main agent's whole list of groups. So a list that names finance and nothing outside
- * the review's three is the review's. 0 or 1, never NULL.
+ * notify), and what they started inherits them or fewer (a continuation, a step). Her work, even started by Faro on
+ * its own (a follow-up she scheduled, its steps: `alone`), carries the main agent's whole list of groups. So a list
+ * that names finance and nothing outside the review's three is the review's. 0 or 1, never NULL.
  */
 const REVIEW_GROUPS = "('finance', 'web', 'notify')"
-const reviewTools = (column: string, path?: string) =>
-  `(${namesFinance(column, path)} AND NOT EXISTS (SELECT 1 FROM json_each(${column}${path ? `, '${path}'` : ''}) WHERE value NOT IN ${REVIEW_GROUPS}))`
+const reviewTools = (column: string) =>
+  `(${namesFinance(column)} AND NOT EXISTS (SELECT 1 FROM json_each(${column}, '$.cap') WHERE value NOT IN ${REVIEW_GROUPS}))`
 /**
  * What waits in a queue that is provably the review's (one `?`: its chat): its passes, their own turns (`alone`
- * 'finance'), and what waits in its chat with the review's tools (a continuation past the step ceiling, a result its
- * consultation sent back). A message of hers there has no tools of its own; work of hers has all of hers.
+ * 'finance'), and what waits in its chat with the review's tools (a continuation past the step ceiling). A message of
+ * hers there has no tools of its own; work of hers has all of hers.
  */
-const REVIEW_QUEUED = `((IFNULL(json_valid(input), 0) AND json_extract(input, '$.source') IS 'finance-review') OR (IFNULL(json_valid(opts), 0) AND json_extract(opts, '$.alone') IS 'finance') OR (conversation_id = ? AND ${reviewTools('opts', '$.cap')}))`
+const REVIEW_QUEUED = `((IFNULL(json_valid(input), 0) AND json_extract(input, '$.source') IS 'finance-review') OR (IFNULL(json_valid(opts), 0) AND json_extract(opts, '$.alone') IS 'finance') OR (conversation_id = ? AND ${reviewTools('opts')}))`
 /** A step kept on its card (agents/queue-store.ts) that the review asked for, in its chat (one `?`: its chat). */
-const REVIEW_STEP = `(conversation_id = ? AND ${reviewTools('step', '$.cap')})`
+const REVIEW_STEP = `(conversation_id = ? AND ${reviewTools('step')})`
 /** A card for a finance tool: it can never run now (the tool is gone). */
 const FINANCE_CARD = "(category = 'finance' OR substr(tool, 1, 8) = 'finance_' OR substr(tool, 1, 7) = 'actual_')"
-const OPEN_REQUESTS = "('pending_permission', 'pending_connection', 'queued', 'running')"
-const OPEN_TASKS = "('submitted', 'working', 'input-required')"
 const financeName = (name: unknown) => typeof name === 'string' && (name.startsWith('finance_') || name.startsWith('actual_'))
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 /** Messages are rewritten this many at a time (by their seq, the table's own key), with a pause between batches. */
@@ -420,53 +415,14 @@ async function forgetSecrets(app: FarewellApp, budget: Budget): Promise<boolean>
 // ── 3. What the database kept, quickly ──
 
 /**
- * The review's consultations and the work it handed on, still open: cancelled before the delegated work recovers
- * (App.recoverCut), so none of it runs again or comes back to its chat. Only those asked from its chat with the review's
- * tools (reviewTools: a consultation or a follow-up of hers there carries all of hers), and what they handed on in turn.
- * In the database, without telling anyone: nothing waits for them any more, and nothing runs yet. (Run before the
- * finance group leaves the lists: it is how they are told apart.)
- */
-function cancelReviewWork(app: FarewellApp, review: string | null | undefined) {
-  if (!review) return
-  const db = app.db
-  const reason = say('collaboration.cancelled')
-  const requests = db.all<{ id: string; approval_id: string | null; task_id: string | null; payload: string }>(
-    `SELECT id, approval_id, task_id, payload FROM collaboration_requests WHERE state IN ${OPEN_REQUESTS} AND conversation_id = ? AND ${reviewTools('payload', '$.cap')}`,
-    review,
-  )
-  const roots = [
-    ...requests.map((r) => r.task_id).filter((t): t is string => !!t),
-    ...db.all<{ id: string }>(`SELECT id FROM agent_tasks WHERE state IN ${OPEN_TASKS} AND origin_conversation_id = ? AND ${reviewTools('cap')}`, review).map((t) => t.id),
-  ]
-  const tasks = roots.length
-    ? db.all<{ id: string }>(
-        `WITH RECURSIVE below(id) AS (SELECT value FROM json_each(?) UNION SELECT t.id FROM agent_tasks t JOIN below b ON t.parent_id = b.id)
-         SELECT a.id FROM agent_tasks a JOIN below USING (id) WHERE a.state IN ${OPEN_TASKS}`,
-        JSON.stringify(roots),
-      )
-    : []
-  // Their cards expire as any card does (every screen hears it).
-  for (const r of requests) if (r.approval_id) app.approvals.expire(r.approval_id, 'deleted')
-  for (const t of tasks) app.approvals.expireForTask(t.id)
-  db.tx(() => {
-    for (const r of requests) {
-      const payload = parseJson<unknown>(r.payload, {})
-      db.run("UPDATE collaboration_requests SET state = 'cancelled', payload = ?, updated_at = ? WHERE id = ?", JSON.stringify({ ...(isRecord(payload) ? payload : {}), reason, notified: true }), now(), r.id)
-    }
-  })
-  for (const t of tasks) app.agentTasks.update(t.id, { state: 'canceled', error: reason })
-}
-
-/**
  * The finance group leaves a list of tools some work was allowed, and nothing else of it changes: it runs, waits or
- * asks as it did, with its other tools. `path`: where the list is in the column's JSON (none: the column is the list).
+ * asks as it did, with its other tools.
  */
-function withoutFinanceGroup(db: FarewellApp['db'], table: 'run_queue' | 'approvals' | 'collaboration_requests' | 'agent_tasks', column: string, path?: '$.cap') {
-  const drop = (cap: unknown) => (Array.isArray(cap) ? cap.filter((g) => g !== 'finance') : cap)
-  for (const r of db.all<{ id: string; value: string }>(`SELECT id, ${column} AS value FROM ${table} WHERE ${namesFinance(column, path)}`)) {
+function withoutFinanceGroup(db: FarewellApp['db'], table: 'run_queue' | 'approvals', column: string) {
+  for (const r of db.all<{ id: string; value: string }>(`SELECT id, ${column} AS value FROM ${table} WHERE ${namesFinance(column)}`)) {
     const value = parseJson<unknown>(r.value, null)
-    if (path ? !(isRecord(value) && Array.isArray(value.cap)) : !Array.isArray(value)) continue
-    db.run(`UPDATE ${table} SET ${column} = ? WHERE id = ?`, JSON.stringify(path ? { ...(value as Record<string, unknown>), cap: drop((value as Record<string, unknown>).cap) } : drop(value)), r.id)
+    if (!isRecord(value) || !Array.isArray(value.cap)) continue
+    db.run(`UPDATE ${table} SET ${column} = ? WHERE id = ?`, JSON.stringify({ ...value, cap: value.cap.filter((g) => g !== 'finance') }), r.id)
   }
 }
 
@@ -482,17 +438,14 @@ function forgetSettingsAndCards(app: FarewellApp, review: string | null | undefi
     // A card for a finance tool (it could never run now), or for a step the review asked for, expires as any card does
     // (every screen hears it). No other card changes.
     for (const r of db.all<{ id: string }>(`SELECT id FROM approvals WHERE status = 'pending' AND (${FINANCE_CARD} OR ${REVIEW_STEP})`, chat)) app.approvals.expire(r.id, 'deleted')
-    // The review's own work would run once the queues and the delegated work recover (runtime.ts, dispatch.ts recover).
-    cancelReviewWork(app, review)
+    // The review's own work would run once the queues recover (agents/runtime.ts recover).
     db.run(`DELETE FROM run_queue WHERE ${REVIEW_QUEUED}`, chat)
     // So do the steps kept on their cards to run after a restart, for a finance tool or for the review.
     db.run(`UPDATE approvals SET step_state = 'dropped' WHERE step IS NOT NULL AND step_state IN ('asked', 'queued', 'running') AND (${FINANCE_CARD} OR ${REVIEW_STEP})`, chat)
     // Every other piece of work keeps going as it was, without the finance group in its tools: what waits in a queue,
-    // the steps on their cards, consultations, work handed on, routines.
-    withoutFinanceGroup(db, 'run_queue', 'opts', '$.cap')
-    withoutFinanceGroup(db, 'approvals', 'step', '$.cap')
-    withoutFinanceGroup(db, 'collaboration_requests', 'payload', '$.cap')
-    withoutFinanceGroup(db, 'agent_tasks', 'cap')
+    // the steps on their cards, routines.
+    withoutFinanceGroup(db, 'run_queue', 'opts')
+    withoutFinanceGroup(db, 'approvals', 'step')
     // A routine allowed the finance tools keeps its other tools; the word would only show as «finance» in its card.
     for (const t of db.all<{ id: string; cap: string }>(`SELECT id, cap FROM tasks WHERE instr(cap, '"finance"') > 0`)) {
       const cap = parseJson<unknown[]>(t.cap, [])

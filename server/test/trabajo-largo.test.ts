@@ -32,7 +32,7 @@ const { skillTools } = await import('../src/skills/tools.ts')
 const { loadedSkills } = await import('../src/skills/leak.ts')
 const { CONTEXT_BUDGET_TOKENS } = await import('../src/providers/types.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
-const { coreTools, WAIT_MAX_MINUTES, WAIT_MAX_MINUTES_IN_TASK } = await import('../src/tools/core.ts')
+const { coreTools, WAIT_MAX_MINUTES } = await import('../src/tools/core.ts')
 const { workingBeside, clockLine } = await import('../src/agents/at-work.ts')
 const { carryBank } = await import('../src/services/bank-context.ts')
 
@@ -438,12 +438,6 @@ test('a pause lasts what was asked, not a tool\'s limit, says the hour as it end
   }
   // A background pass only looks.
   assert.match((await exec('wait', { minutos: 5 }, ctx(c.id, { pass: true, background: true }))).content, /^Una pasada de fondo no espera\./)
-  // In a task another agent handed over, a pause stays under the ten minutes without progress that stop such a task.
-  const handed = ctx(c.id, { task: { id: 'atk_1', rootId: 'atk_1', chain: [agent.id] } })
-  const tooLong = await wait.run({ minutos: WAIT_MAX_MINUTES_IN_TASK + 1 }, handed)
-  assert.match(tooLong.content, /^En un encargo que te pasó otro agente una espera dura como mucho 5 minutos: a los diez sin avance el encargo se da por parado\./)
-  assert.equal(tooLong.outcome, 'blocked')
-  assert.match((await wait.run({ minutos: 0.005 }, handed)).content, /^Esperaste /)
   // Her stop ends it at once.
   const stop = new AbortController()
   const t = Date.now()

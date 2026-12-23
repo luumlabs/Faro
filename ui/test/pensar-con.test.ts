@@ -98,9 +98,9 @@ test('how much it thinks: one bar per level the model takes, from a dot for noth
   const none = effortScale('deepseek', 'deepseek-flash', 'off')!
   assert.deepEqual(none.steps.map((s) => s.lit), [true, false, false, false], 'nothing: only the dot')
 
-  // A level this model does not take (chosen for another one) is automatic here, as in Ajustes.
+  // A level this model does not take (chosen for another one) shows the one it is sent instead, as in Ajustes.
   const other = effortScale('deepseek', 'deepseek-flash', 'medium')!
-  assert.deepEqual([other.chosen, other.now], ['auto', 'high'])
+  assert.deepEqual([other.chosen, other.now], ['low', 'low'])
   // What its service says of a model goes before what its id suggests.
   const told = effortScale('venice', 'ejemplo-grande', 'auto', { id: 'ejemplo-grande', reasoningLevels: ['low', 'medium', 'high'], reasoningDefault: 'low' })!
   assert.deepEqual(told.steps.map((s) => [s.value, Number(s.height.toFixed(3)), s.lit]), [['low', 0.333, true], ['medium', 0.667, false], ['high', 1, false]])

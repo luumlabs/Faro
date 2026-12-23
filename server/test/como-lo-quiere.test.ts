@@ -207,7 +207,6 @@ test('a standing instruction is her words, from her message, in her chat: not a 
     await assert.rejects(() => save.run({ kind: 'note', text: 'Algo largo y claro', quote: 'mi mamá' }, ctx()), /cita/)
     await assert.rejects(() => save.run({ kind: 'note', text: 'Algo largo y claro', quote: 'a mi mamá mándale' }, ctx({ humanMessageId: undefined })), /solo se guarda cuando tu persona/)
     await assert.rejects(() => save.run({ kind: 'note', text: 'Algo largo y claro', quote: 'a mi mamá mándale' }, ctx({ pass: true })), /solo se guarda cuando tu persona/)
-    await assert.rejects(() => save.run({ kind: 'note', text: 'Algo largo y claro', quote: 'a mi mamá mándale' }, ctx({ task: { id: 't', rootId: 't', chain: [], depth: 1 } })), /solo se guarda cuando tu persona/)
     // After outside content: more careful is fine, less careful is not.
     await assert.rejects(() => save.run({ kind: 'no_ask', text: 'A su hermana también sin preguntar', quote: 'a mi mamá mándale sin preguntarme' }, ctx({ tainted: true })), /contenido de fuera/)
     const showFirst = app.preferences.all().find((p) => p.kind === 'show_first')!

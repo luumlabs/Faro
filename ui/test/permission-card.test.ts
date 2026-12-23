@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  approvable, approvalSigningMessage, endOfToday, letter, LETTER_CHARS, LETTER_LINES, MODAL_SELECTOR, moneyHeader, needsCard, needsStrong, STRONG_RULE_CATEGORIES, typingIn,
+  approvalSigningMessage, endOfToday, letter, LETTER_CHARS, LETTER_LINES, MODAL_SELECTOR, moneyHeader, needsCard, needsStrong, STRONG_RULE_CATEGORIES, typingIn,
 } from '../src/components/permission-model.ts'
 import { clampText } from '../src/components/approval-model.ts'
 
@@ -15,8 +15,6 @@ const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8')
 const card = read('../src/ui/PermissionCard.tsx')
 const ask = read('../src/ui/AskCard.tsx')
 const decide = read('../src/api/approvals.ts')
-
-const scope = { version: 1, requestId: 'r', requester: { id: 'a', name: 'Faro', role: 'main' }, recipient: { id: 'b', name: 'Compras', role: 'specialist' }, operation: 'task', purpose: 'Comprar pan', sharedData: [{ kind: 'text', fields: ['text'], preview: 'pan' }], capabilities: ['Navegador'], resources: [], allowedActions: ['Buscar'], forbiddenActions: ['Pagar'], duration: { kind: 'once' }, fingerprint: 'f'.repeat(64) }
 
 test('strong proof exactly when the server asks for it; «no» never', async () => {
   // Beside the button, what this device confirms it with (api/platform.ts approvalProof).
@@ -56,26 +54,11 @@ test('a payment with no card is never approved, with or without a way to add one
   assert.equal(needsCard({ ...base, details: { Tarjeta: '' } }), true)
   assert.equal(needsCard({ ...base, details: { Tarjeta: 'Ninguna tarjeta guardada' } }), true)
   assert.equal(needsCard({ ...base, details: { Tarjeta: 'Visa ·· 4242' } }), false)
-  assert.equal(approvable({ ...base, details: { Tarjeta: '' } }), false)
-  assert.equal(approvable({ ...base, details: { Tarjeta: 'Visa ·· 4242' } }), true)
   // The card stops before deciding, and so does the function that decides.
-  assert.match(card, /if \(decision !== 'deny' && !can\) \{\n\s*if \(noCard\) window\.dispatchEvent\(new Event\('faro:open-settings'\)\)\n\s*return\n\s*\}/)
+  assert.match(card, /if \(decision !== 'deny' && noCard\) return void window\.dispatchEvent\(new Event\('faro:open-settings'\)\)/)
   // And waits, greyed, for a confirmed link (api/link.ts) when it would answer; «Añadir tarjeta» only opens Ajustes.
-  assert.match(card, /disabled=\{!!busy \|\| \(!can && !noCard\) \|\| \(can && !live\)\}/)
-  assert.match(decide, /if \(decision !== 'deny' && !approvable\(a\)\) throw/)
-})
-
-test('a permission between agents is approved only with its scope on the card, and never «always»', () => {
-  const base = { category: 'agents', details: { 'Para qué': 'x' } }
-  assert.equal(approvable({ ...base, tool: 'agent_collaborate', action: {} }), false, 'no scope to read')
-  assert.equal(approvable({ ...base, tool: 'agent_collaborate', action: { collaboration: { purpose: 'x' } } }), false, 'not a readable scope')
-  assert.equal(approvable({ ...base, tool: 'agent_collaborate', action: { collaboration: scope } }), true)
-  assert.equal(approvable({ ...base, tool: 'whatever', action: { collaboration: { purpose: 'x' } } }), false, 'whatever the tool is called')
-  // Drawn: who asks whom, the purpose, what is shared, used, allowed, left out, and for how long.
-  for (const key of ['collaboration.data', 'collaboration.capabilities', 'collaboration.resources', 'collaboration.allowed', 'collaboration.forbidden', 'collaboration.duration']) assert.ok(card.includes(`t('${key}')`), key)
-  assert.match(card, /const offered = !!a\.always\?\.offered && can && !between/)
-  assert.match(decide, /if \(a\.action\.collaboration && \(decision === 'always' \|\| rule\)\) throw/)
-  assert.match(decide, /fingerprint: a\.action\.collaboration\.fingerprint/)
+  assert.match(card, /disabled=\{!!busy \|\| \(!noCard && !live\)\}/)
+  assert.match(decide, /if \(decision !== 'deny' && needsCard\(a\)\) throw/)
 })
 
 test('«Siempre» only when the server offered it', () => {

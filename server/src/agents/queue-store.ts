@@ -16,7 +16,6 @@ import type { Input } from './runtime.ts'
  * While Faro is paused the rows wait the same way, and are taken up when it is resumed (Runtime.resumeHeld). What goes
  * on keeps its row: its id, which her corrections name, and its place among the others.
  *
- * Delegated tasks are not kept here: their own table already survives restarts (agents/dispatch.ts recover()).
  * Approved steps are kept on their approval row (`step`, `step_state`), since that is where her yes lives.
  */
 
@@ -37,8 +36,6 @@ export interface QueueOpts {
   watchOnce?: string
   /** The watch run has a step without a confirmed outcome, including across continuations. */
   watchPartial?: boolean
-  /** Whether a restored delegation-thread answer is forwarded to its requester. */
-  passOn?: boolean
   depth: number
   /** The original authenticated instruction; hidden continuation text never becomes authority. */
   humanMessageId?: string
@@ -323,5 +320,5 @@ function stepRow(r: any): StepRow {
 }
 
 function pickOpts(o: Partial<QueueOpts>): QueueOpts {
-  return { depth: o.depth ?? 0, ...(o.watchOnce ? { watchOnce: o.watchOnce, ...(o.watchPartial ? { watchPartial: true } : {}) } : {}), ...(o.passOn !== undefined ? { passOn: o.passOn } : {}), ...(o.humanMessageId ? { humanMessageId: o.humanMessageId } : {}), ...(o.workMessageId ? { workMessageId: o.workMessageId } : {}), ...(o.paymentIntentId ? { paymentIntentId: o.paymentIntentId } : {}), ...(o.routineRef ? { routineRef: o.routineRef } : {}), ...(o.instructionRevoked ? { instructionRevoked: true } : {}), ...(o.background ? { background: true } : {}), ...(o.tainted ? { tainted: true } : {}), ...(o.cap ? { cap: o.cap } : {}), ...(o.incognito ? { incognito: true } : {}), ...(o.round ? { round: o.round } : {}), ...(typeof o.steps === 'number' ? { steps: o.steps } : {}), ...(o.began ? { began: o.began } : {}), ...(o.actedBefore ? { actedBefore: true } : {}), ...(o.alone ? { alone: o.alone } : {}), ...(o.activeAt ? { activeAt: o.activeAt } : {}), ...(o.cutBy ? { cutBy: o.cutBy } : {}), ...(o.falls ? { falls: o.falls } : {}) }
+  return { depth: o.depth ?? 0, ...(o.watchOnce ? { watchOnce: o.watchOnce, ...(o.watchPartial ? { watchPartial: true } : {}) } : {}), ...(o.humanMessageId ? { humanMessageId: o.humanMessageId } : {}), ...(o.workMessageId ? { workMessageId: o.workMessageId } : {}), ...(o.paymentIntentId ? { paymentIntentId: o.paymentIntentId } : {}), ...(o.routineRef ? { routineRef: o.routineRef } : {}), ...(o.instructionRevoked ? { instructionRevoked: true } : {}), ...(o.background ? { background: true } : {}), ...(o.tainted ? { tainted: true } : {}), ...(o.cap ? { cap: o.cap } : {}), ...(o.incognito ? { incognito: true } : {}), ...(o.round ? { round: o.round } : {}), ...(typeof o.steps === 'number' ? { steps: o.steps } : {}), ...(o.began ? { began: o.began } : {}), ...(o.actedBefore ? { actedBefore: true } : {}), ...(o.alone ? { alone: o.alone } : {}), ...(o.activeAt ? { activeAt: o.activeAt } : {}), ...(o.cutBy ? { cutBy: o.cutBy } : {}), ...(o.falls ? { falls: o.falls } : {}) }
 }

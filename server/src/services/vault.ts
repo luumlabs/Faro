@@ -590,7 +590,7 @@ export class Vault {
     if (previous && previous.ruleId === input.ruleId && previous.approvalId === input.approvalId && previous.amountCents === input.amountCents && previous.currency === input.currency.toUpperCase() && previous.description === input.description && previous.vaultItem === input.vaultItem) return previous
     if (attempt && this.entry(attempt.ledger_id).status === 'filled') throw new UserError(say('vault.pagoYaEnviado'))
     if (input.ruleId) {
-      const verdict = policy.evaluate(input.agentId, { tool: 'payment_authorize', category: 'payments', tier: 3, title: '', details: {}, paymentContext: { conversationId: input.conversationId, requestId: input.intentId, routineId: input.routineId }, domain: input.domain, merchant: input.domain, amountCents: input.amountCents, currency: input.currency.toUpperCase() }, true, [], [], previous?.status === 'authorized' ? previous.id : '')
+      const verdict = policy.evaluate(input.agentId, { tool: 'payment_authorize', category: 'payments', tier: 3, title: '', details: {}, paymentContext: { conversationId: input.conversationId, requestId: input.intentId, routineId: input.routineId }, domain: input.domain, merchant: input.domain, amountCents: input.amountCents, currency: input.currency.toUpperCase() }, true, [], previous?.status === 'authorized' ? previous.id : '')
       if (verdict.effect !== 'allow' || verdict.rule?.id !== input.ruleId) throw new UserError(say('vault.permisoPagoCambio'))
     }
     // One live authorization per conversation: a new one replaces the previous one. Never filled, it is void; with
@@ -684,7 +684,7 @@ export class Vault {
     return rows.map(toLedger).find((e) => {
       if (!e.domain || normalizeDomain(domain) !== normalizeDomain(e.domain)) return false
       if (!e.ruleId) return true
-      const verdict = policy.evaluate(agentId, { tool: 'payment_authorize', category: 'payments', tier: 3, title: '', details: {}, paymentContext: { conversationId, requestId: scope?.paymentIntentId, routineId: scope?.routineRef?.id }, domain, merchant: domain, amountCents: e.amountCents, currency: e.currency }, true, [], [], e.id)
+      const verdict = policy.evaluate(agentId, { tool: 'payment_authorize', category: 'payments', tier: 3, title: '', details: {}, paymentContext: { conversationId, requestId: scope?.paymentIntentId, routineId: scope?.routineRef?.id }, domain, merchant: domain, amountCents: e.amountCents, currency: e.currency }, true, [], e.id)
       return verdict.effect === 'allow' && verdict.rule?.id === e.ruleId
     })
   }

@@ -93,15 +93,6 @@ test('steps narrated one call at a time fold before her words are cut, however m
   assert.doesNotMatch(compactionTranscript(narrated(20), speaker, 120_000), /tool ×|pasos ×/)
 })
 
-test('other agents\' notes give way to her words, and say they were left out', () => {
-  const messages = Array.from({ length: 30 }, (_, i) => msg('user', `Encargo ${i}: revisa el presupuesto ${i} y dime si cuadra.`))
-  const notes = (m: any) => ({ keep: '', extra: `\nLlegó con este mensaje, de otros agentes:\n${'nota larga de un agente. '.repeat(320)}${m.id}` })
-  const text = compactionTranscript(messages, speaker, 120_000, notes)
-  assert.ok(text.length <= 120_000)
-  for (let i = 0; i < 30; i++) assert.match(text, new RegExp(`Encargo ${i}: revisa el presupuesto ${i} y dime si cuadra\\.`))
-  assert.match(text, /Notas de otros agentes sin incluir aquí/)
-})
-
 test('whatever the mix, the summary\'s input never passes its limit and keeps her last words when they can fit', () => {
   let seed = 7
   const random = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31)
@@ -116,7 +107,7 @@ test('whatever the mix, the summary\'s input never passes its limit and keeps he
     }
     messages.push(msg('user', 'Última petición: guarda todo en la carpeta Facturas.'))
     const limit = 20_000 + Math.floor(random() * 100_000)
-    const text = compactionTranscript(messages, speaker, limit, () => ({ keep: '', extra: random() < 0.1 ? 'n'.repeat(5000) : '' }))
+    const text = compactionTranscript(messages, speaker, limit)
     assert.ok(text.length <= limit, `round ${round}: ${text.length} > ${limit}`)
     assert.match(text, /Última petición: guarda todo en la carpeta Facturas\./, `round ${round}`)
   }

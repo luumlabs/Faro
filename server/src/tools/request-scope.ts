@@ -19,7 +19,7 @@ export function continuationOrder(app: Pick<App, 'conversations'>, conversationI
  * A page, a background review or a different conversation cannot supply its id. */
 export function activeOrder(ctx: ToolContext) {
   const id = ctx.humanMessageId ?? ctx.workMessageId
-  if (!id || ctx.depth !== 0 || ctx.background || ctx.alone || ctx.task || ctx.pass || ctx.signal.aborted) return
+  if (!id || ctx.depth !== 0 || ctx.background || ctx.alone || ctx.pass || ctx.signal.aborted) return
   const conversations = ctx.app.conversations
   if (conversations?.consumedHumanId(ctx.conversationId, !ctx.humanMessageId) !== id) return
   const order = conversations.message(id)

@@ -54,7 +54,7 @@ export async function readWithHelpers(parts: readonly string[], ctx: ToolContext
   reasoning: ReasoningLevel): Promise<ToolResult> {
   const { app, agent } = ctx
   const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(90_000)])
-  const results = await Promise.allSettled(parts.map(text => app.dispatch.queueReading(agent.id, signal, async () => {
+  const results = await Promise.allSettled(parts.map(text => app.readings.read(agent.id, signal, async () => {
     const events = provider.chat({
       model: agent.model, reasoning, tools: [], toolChoice: 'none', json: true, maxTokens: 640,
       system, messages: [{ role: 'user', content: text }], cacheKey: 'faro-reading',

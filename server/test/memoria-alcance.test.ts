@@ -16,10 +16,9 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { coreTools } = await import('../src/tools/core.ts')
-const { agentTools } = await import('./support/legacy-team.ts')
 const { memorySection } = await import('../src/memory/snapshot.ts')
 const { decideScope, sensitiveCategory } = await import('../src/memory/sensitive.ts')
-const { migrateMemoryScopes, scopeLeak } = await import('../src/memory/scope.ts')
+const { migrateMemoryScopes } = await import('../src/memory/scope.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 import type { App as AppT } from '../src/app.ts'
@@ -54,11 +53,6 @@ PROVIDERS.push({
   },
 })
 
-const isAsk = (req: ChatRequest) => req.cacheKey.endsWith(':ask')
-
-/** The broker's audit as it is stored (append-only rows), newest first. */
-const auditRows = (app: AppT) => app.db.all('SELECT * FROM agent_audit ORDER BY seq DESC')
-
 function setup() {
   requests.length = 0
   script = () => ({ text: 'ok' })
@@ -82,7 +76,7 @@ function setup() {
 
 const ctxOf = (app: AppT, agent: Agent, conversationId: string, extra: Record<string, unknown> = {}) =>
   ({ app, agent: app.agents.get(agent.id), conversationId, humanMessageId: app.conversations.messages(conversationId).filter(m => m.role === 'user').at(-1)?.id, runId: 'run_test', signal: new AbortController().signal, depth: 0, tainted: false, ...extra }) as any
-const tool = (name: string) => [...coreTools, ...agentTools].find((t) => t.name === name)! as Tool<any>
+const tool = (name: string) => coreTools.find((t) => t.name === name)! as Tool<any>
 const contents = (ms: { content: string }[]) => ms.map((m) => m.content).join(' | ')
 
 // ── The rule ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -322,55 +316,6 @@ test('notebooks: an agent’s cuaderno is only in its own prompt, never in anoth
     const s = await tool('memory_search').run({ query: 'tres tiendas comparar' }, ctxOf(app, a, app.conversations.create(a.id).id))
     assert.match(s.content, /^No recuerdas nada/, a.name)
   }
-  await cleanup()
-})
-
-// ── Between agents ───────────────────────────────────────────────────────────────────────────────────────
-
-test('tasks: Faro never passes what is only his, nor a sensitive memory it found with memory_search; shared is fine', async () => {
-  const { app, faro, compras, cleanup } = setup()
-  const passport = app.memory.remember({ content: 'Quiere renovar el pasaporte antes de marzo en la comisaría de Ruzafa', kind: 'goal', audience: [faro.id] })
-  const debt = app.memory.remember({ content: 'Tiene una deuda de 20000 euros con el banco Santander', kind: 'fact' })
-  const city = app.memory.remember({ content: 'Vive en Valencia, en el barrio de Ruzafa', kind: 'place' })
-  const c = app.conversations.create(faro.id)
-  app.conversations.add(c.id, { role: 'user', content: '¿Qué tengo pendiente?', recalled: [passport.id, city.id] })
-  app.conversations.add(c.id, { role: 'tool', content: `[${debt.id}] (fact) ${debt.content}`, toolCallId: 't1', toolName: 'memory_search', source: 'tool' })
-  const task = (instructions: string) => tool('agent_task_create').run({ to: compras.name, title: 'Encargo', instructions, wait_seconds: 0 }, ctxOf(app, faro, c.id))
-  await assert.rejects(task('Busca fundas de pasaporte: lo renueva antes de marzo en la comisaría de Ruzafa'), /no puede saber.*solo para Faro/)
-  await assert.rejects(task('Busca ofertas: tiene una deuda de 20000 euros con el banco Santander'), /sensible/)
-  const ok = await task('Busca una frutería cerca: vive en Valencia, en el barrio de Ruzafa')
-  assert.match(ok.content, /Encargado/)
-  assert.equal(app.agentTasks.list().length, 1)
-  assert.ok(auditRows(app).filter((e) => e.event === 'outbound.blocked').length >= 2)
-  // The reason in the audit never quotes the memory.
-  assert.ok(auditRows(app).every((e) => !/pasaporte|20000/.test(e.reason ?? '')))
-  // Once she shares it with Compras, it may go.
-  app.memory.shareWith(passport.id, [compras.id])
-  assert.match((await task('Busca fundas de pasaporte: lo renueva antes de marzo en la comisaría de Ruzafa, urgente')).content, /Encargado/)
-  await cleanup()
-})
-
-test('results and messages: a worker’s own memory does not travel back to whoever asked', async () => {
-  const { app, faro, compras, cleanup } = setup()
-  const budget = app.memory.remember({ content: 'El presupuesto secreto de regalos es de 300 euros al mes', kind: 'preference', agentId: compras.id })
-  const c = app.conversations.create(compras.id)
-  app.conversations.add(c.id, { role: 'user', content: 'Revisa el presupuesto', recalled: [budget.id], source: `agent:${faro.name}` })
-  assert.match(scopeLeak(app, c.id, ['Tu presupuesto secreto de regalos es de 300 euros al mes'], [faro.id]) ?? '', /Faro no puede saber/)
-  assert.equal(scopeLeak(app, c.id, ['Encontré tres regalos bonitos'], [faro.id]), undefined)
-  await assert.rejects(tool('agent_message').run({ to: faro.name, text: 'El presupuesto secreto de regalos es de 300 euros al mes' }, ctxOf(app, compras, c.id)), /no puede saber/)
-  await cleanup()
-})
-
-test('agent_ask: the asker never gets, through the answer, one of hers kept for the one answering', async () => {
-  const { app, faro, compras, cleanup } = setup()
-  app.memory.remember({ content: 'Su talla de abrigo es la M y prefiere el color verde', kind: 'preference', audience: [compras.id] })
-  app.memory.remember({ content: 'Su color favorito para abrigos es el verde botella', kind: 'preference' })
-  script = (req) => ({ text: isAsk(req) ? 'Verde' : 'ok' })
-  const c = app.conversations.create(faro.id)
-  await tool('agent_ask').run({ agent: compras.name, question: '¿Qué talla y color de abrigo prefiere?' }, ctxOf(app, faro, c.id))
-  const askReq = requests.find(isAsk)!
-  assert.doesNotMatch(askReq.messages[0]!.content, /talla de abrigo es la M/, 'kept for Compras: not handed to Faro')
-  assert.match(askReq.messages[0]!.content, /verde botella/, 'shared with both: fine')
   await cleanup()
 })
 

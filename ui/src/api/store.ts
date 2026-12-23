@@ -12,7 +12,7 @@ import { forgetMobileChat } from './mobile-chat.ts'
 import { applyControl, controlFrom, type ControlEntry } from './browser-control'
 import { applyCodeWait, codesFrom, type CodeWait } from './codes.ts'
 import { parseHandoffs } from './handoffs.ts'
-import { OVERLAID, overlayLive, readProgress, settleRunning, updateAgents, updateCollaborations } from './state-overlay.ts'
+import { OVERLAID, overlayLive, readProgress, settleRunning, updateAgents } from './state-overlay.ts'
 import { rafCoalesce } from './motion'
 import { acceptLocal, insertBySeq, isLocal, localFor, mergeLoaded, overPage, PAGE, reachAfterLoad, readAgain, reloadBefore, reloadQuery, withArrivals, withChange, withEarlier, type Reach } from './messages-merge'
 import { t as tx } from '../i18n/index.ts'
@@ -26,7 +26,6 @@ import { isOneTimeCodeText, isVaultSecretText } from '../../../shared/vault-chat
 import { liveCursor, type LiveCursor } from '../../../shared/live-cursor'
 import { livePopup, type LivePopup } from '../../../shared/live-popup'
 import { KEEPS_PICTURE, STREAM_STATES, type BrowserStream } from './live-preview'
-import type { CollaborationPermission, CollaborationStatus } from '../../../shared/collaboration'
 import type { ActiveHandoff } from '../../../shared/handoffs.ts'
 import type { ProgressNote, TaskProgress } from '../../../shared/task-progress.ts'
 import type { ResearchSource, SourceSection, StoredRef } from '../../../shared/articles.ts'
@@ -154,14 +153,12 @@ export interface Approval {
   tier: 0 | 1 | 2 | 3
   title: string
   details: Record<string, string>
-  action: { amountCents?: number; currency?: string; merchant?: string; domain?: string; app?: string; collaboration?: CollaborationPermission }
+  action: { amountCents?: number; currency?: string; merchant?: string; domain?: string; app?: string }
   actionHash: string
   tainted: boolean
   status: string
   expiresAt: string
   createdAt: string
-  /** The delegated task that asked, if any. */
-  taskId?: string | null
   /** What «Siempre» / «Hoy» would really do (the server's gate says it); not offered when meaningless or unsafe. */
   always?: { offered: boolean; why?: string; scope?: string; caveat?: string }
   /** She asked to forget something after it was asked, and what it will do still carries it (the card says so). */
@@ -229,7 +226,6 @@ export interface State {
   agents: Agent[]
   providers: Provider[]
   approvals: Approval[]
-  collaborations: CollaborationStatus[]
   /** Questions with options (`ask_person`): the open ones, and for a minute the ones just closed (api/asks.ts). */
   asks: Ask[]
   running: Record<string, string>
@@ -298,7 +294,6 @@ const initial: State = {
   agents: [],
   providers: [],
   approvals: [],
-  collaborations: [],
   asks: [],
   running: {},
   runStarts: {},
@@ -609,7 +604,7 @@ export async function refreshState() {
   const codesBase = codesFrom(s.codes)
   // Who holds each agent's window, as the server says now: a handback this app missed while away is gone.
   const over = overlayLive({
-    agents: s.agents ?? [], collaborations: s.collaborations ?? [], approvals, running,
+    agents: s.agents ?? [], approvals, running,
     control: controlFrom(s.browser?.control), macHeld: macHeldBase, codes: codesBase, handoffs, taskProgress,
   }, journal, plain, isBackground)
   snapshotApplied = read
@@ -619,7 +614,6 @@ export async function refreshState() {
     agents: over.agents ?? [],
     providers: s.providers,
     approvals: over.approvals,
-    collaborations: over.collaborations ?? [],
     running: over.running,
     runStarts: startsOf(over.running, s.runStarts, state.runStarts),
     taskProgress: readProgressMap(over.taskProgress ?? taskProgress),
@@ -1536,10 +1530,6 @@ function onEvent(e: any) {
       // What a card says changed while it waits (a forget cleaned it, and says whether its step still carries it). What
       // the event does not carry (what «Siempre» would do) stays as the card had it.
       if (e.approval?.id && e.approval.status === 'pending') setState((s) => ({ approvals: s.approvals.map((a) => (a.id === e.approval.id ? { ...a, ...plain(e.approval) } : a)) }))
-      break
-    case 'collaboration.updated':
-      bump('collaboration')
-      if (e.collaboration) setState((s) => ({ collaborations: updateCollaborations(s.collaborations, e.collaboration) }))
       break
     case 'agent.updated':
     case 'agent.deleted':

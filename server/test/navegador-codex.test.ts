@@ -377,10 +377,9 @@ test('an upload on a button uses the existing click declarations, purchase guard
 for (const effect of ['pagar', 'enviar']) test(`a legitimate chooser button still uploads and consumes the same payment lease with effect ${effect}`, async t => {
   const { ctx, calls } = uploadFixture(t), upload = tool('browser_upload')
   const args = { ref: 'e2', files: ['invoice.txt'], efecto: effect, para_que: 'Pagar y adjuntar' }
-  let active = true; const marks: unknown[] = [], controls: unknown[] = []
+  let active = true; const marks: unknown[] = []
   ctx.app.vault.activeAuthorization = () => active ? { id: 'pay-test', amountCents: 2999, currency: 'EUR' } : undefined
   ctx.app.vault.mark = (...a: unknown[]) => { marks.push(a); active = false }
-  ctx.app.collaboration = { requireConnectionControl: (_ctx: any, d: any) => controls.push(d.label) }
   const original = ctx.app.bridge.call
   ctx.app.bridge.call = async (op: string, p: any) => op === 'text' ? { text: 'Total: 29,99 EUR' } : original(op, p)
   const action = await guardScreenStep(ctx, upload, args, await upload.describe(args, ctx))
@@ -388,7 +387,6 @@ for (const effect of ['pagar', 'enviar']) test(`a legitimate chooser button stil
   assert.equal(action.browserUploadClick, true)
   await upload.run(args, { ...ctx, action })
   assert.deepEqual(marks, [['pay-test', 'submitted']])
-  assert.deepEqual(controls, ['Pagar ahora', 'Pagar ahora'])
   assert.equal(calls.find(c => c.op === 'upload')?.params.allowClick, true)
   await assert.rejects(upload.run(args, { ...ctx, action }), /ya no está vigente/)
   assert.equal(calls.filter(c => c.op === 'upload').length, 1)

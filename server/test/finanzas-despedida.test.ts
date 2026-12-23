@@ -696,27 +696,25 @@ test('only the review\'s own work goes before the queues recover; her work stays
   const f = await install({ chat: 'mixed' })
   const { app, main, review, chat } = f
   const at = ts()
-  const helper = app.agents.create({ template: 'research', name: 'Viajes', provider: 'ollama', model: 'm' } as any)
-  // While Finanzas was on, the main agent's groups included it, and every list copied from them (dispatch.groupsOf)
-  // names it too.
+  // While Finanzas was on, the main agent's groups included it, and every list copied from them names it too.
   const groups: string[] = [...app.agents.get(main.id).tools]
   assert.ok(groups.includes('finance'))
   const opts = (o: object) => JSON.stringify({ depth: 0, ...o })
-  // Waiting in the queues. The review's: a continuation in its chat (a result its consultation sent back: `alone`
-  // 'more', its tools). Hers: the result of her flight consultation (her chat, her groups as its tools), a message of
-  // hers, a result of hers in the review's chat (no `alone`), and a routine's run allowed the finance tools.
-  app.db.insert('run_queue', { id: 'q_cont', conversation_id: review.id, kind: 'resume', input: JSON.stringify({ text: 'La colaboración col_rev tiene un resultado.', source: 'collaboration', hidden: true }), opts: opts({ background: true, alone: 'more', cap: ['finance', 'web', 'notify'] }), created_at: at })
-  app.db.insert('run_queue', { id: 'q_vuelos', conversation_id: chat.id, kind: 'resume', input: JSON.stringify({ text: 'La colaboración col_vuelos tiene un resultado.', source: 'collaboration', hidden: true }), opts: opts({ cap: groups, tainted: true }), created_at: at })
+  // Waiting in the queues. The review's: a continuation in its chat (`alone` 'more', its tools). Hers: the result of a
+  // step about her flights (her chat, her groups as its tools), a message of hers, a result of hers in the review's
+  // chat (no `alone`), and a routine's run allowed the finance tools.
+  app.db.insert('run_queue', { id: 'q_cont', conversation_id: review.id, kind: 'resume', input: JSON.stringify({ text: '(Sigue con la revisión.)', source: 'continue', hidden: true }), opts: opts({ background: true, alone: 'more', cap: ['finance', 'web', 'notify'] }), created_at: at })
+  app.db.insert('run_queue', { id: 'q_vuelos', conversation_id: chat.id, kind: 'resume', input: JSON.stringify({ text: '(Resultado de los vuelos inventados.)', source: 'approval', hidden: true }), opts: opts({ cap: groups, tainted: true }), created_at: at })
   app.db.insert('run_queue', { id: 'q_suya', conversation_id: chat.id, kind: 'person', input: JSON.stringify({ text: 'Otra pregunta inventada', source: 'mac' }), opts: opts({}), created_at: at })
-  app.db.insert('run_queue', { id: 'q_suya_alli', conversation_id: review.id, kind: 'resume', input: JSON.stringify({ text: 'La colaboración col_tren tiene un resultado.', source: 'collaboration', hidden: true }), opts: opts({ cap: groups }), created_at: at })
+  app.db.insert('run_queue', { id: 'q_suya_alli', conversation_id: review.id, kind: 'resume', input: JSON.stringify({ text: '(Resultado del tren inventado.)', source: 'approval', hidden: true }), opts: opts({ cap: groups }), created_at: at })
   app.db.insert('run_queue', { id: 'q_rutina', conversation_id: f.routine.id, kind: 'scheduled', input: JSON.stringify({ text: 'Resume mis gastos inventados', source: 'routine' }), opts: opts({ background: true, alone: 'routine', cap: ['finance', 'notify'] }), created_at: at })
-  // Her one-off follow-up, scheduled in the review's chat («mañana pregúntale a Viajes por vuelos y mándale el plan a
-  // Ana»): it ran there on its own (`alone`), so all it started carries `alone` too, with her groups as its tools: the
-  // result of its consultation, waiting its turn there.
-  app.db.insert('run_queue', { id: 'q_seguimiento', conversation_id: review.id, kind: 'resume', input: JSON.stringify({ text: 'La colaboración col_seguimiento tiene un resultado.', source: 'collaboration', hidden: true }), opts: opts({ alone: 'more', cap: groups, tainted: true }), created_at: at })
+  // Her one-off follow-up, scheduled in the review's chat («mañana mira los vuelos y mándale el plan a Ana»): it ran
+  // there on its own (`alone`), so all it started carries `alone` too, with her groups as its tools: the result of a
+  // step of it, waiting its turn there.
+  app.db.insert('run_queue', { id: 'q_seguimiento', conversation_id: review.id, kind: 'resume', input: JSON.stringify({ text: '(Resultado del seguimiento inventado.)', source: 'approval', hidden: true }), opts: opts({ alone: 'more', cap: groups, tainted: true }), created_at: at })
   // Steps kept on their cards to run after a restart. The review's, asked by a pass in its chat with its tools: one she
-  // approved, one still asked. Hers, asked in a turn that carried her consultation's result: her approved mail and a
-  // card still waiting for her; and the same two from her follow-up in the review's chat (`alone`, her groups).
+  // approved, one still asked. Hers, asked with her groups: her approved mail and a card still waiting for her; and the
+  // same two from her follow-up in the review's chat (`alone`, her groups).
   const step = (tool: string, cap: string[] | null, alone?: boolean) => JSON.stringify({ tool, args: {}, key: 'k', depth: 0, background: !!alone, tainted: true, cap, ...(alone ? { alone } : {}) })
   const card = (id: string, conversationId: string, tool: string, status: string, value: string, state: string) =>
     app.db.insert('approvals', { id, agent_id: main.id, conversation_id: conversationId, tool, category: tool === 'mail_send' ? 'mail' : 'web', tier: 1, title: 'Un paso inventado', details: '{}', action: '{}', action_hash: `h_${id}`, status, step: value, step_state: state, expires_at: later(), created_at: at })
@@ -726,27 +724,8 @@ test('only the review\'s own work goes before the queues recover; her work stays
   card('apr_luis', chat.id, 'mail_send', 'pending', step('mail_send', groups), 'asked')
   card('apr_seguimiento', review.id, 'mail_send', 'approved', step('mail_send', groups, true), 'queued')
   card('apr_seguimiento_luis', review.id, 'mail_send', 'pending', step('mail_send', groups, true), 'asked')
-  // Consultations: the review's, her flight one from her chat, one she asked for from the review's chat, and her
-  // follow-up's (`alone`, her groups), still running.
-  const request = (id: string, conversationId: string, extra: object, state = 'queued') =>
-    app.db.insert('collaboration_requests', { id, requester_id: main.id, recipient_id: helper.id, conversation_id: conversationId, state, payload: JSON.stringify({ version: 1, cap: groups, question: 'Una pregunta inventada', result: null, reason: null, notified: false, ...extra }), created_at: at, updated_at: at })
-  request('col_rev', review.id, { alone: true, cap: ['finance', 'web', 'notify'] })
-  request('col_vuelos', chat.id, {})
-  request('col_tren', review.id, {})
-  request('col_seguimiento', review.id, { alone: true }, 'running')
-  // Work handed on: by the review from its chat (and what that handed on in turn), hers, and her follow-up's from the
-  // review's chat (unattended, her groups), waiting for an answer.
-  app.db.insert('agent_threads', { id: 'thr_inventado', requester_agent_id: main.id, worker_agent_id: helper.id, conversation_id: null, created_at: at, updated_at: at })
-  const task = (id: string, parent: string | null, origin: string | null, cap: string[], unattended: number, state = parent ? 'working' : 'submitted') =>
-    app.db.insert('agent_tasks', { id, thread_id: 'thr_inventado', parent_id: parent, root_id: parent ?? id, requester_agent_id: main.id, worker_agent_id: helper.id, origin_conversation_id: origin, title: `Encargo ${id}`, instructions: 'x', state, cap: JSON.stringify(cap), unattended, budget_usd: 1, dedupe_key: id, created_at: at, updated_at: at })
-  task('tsk_rev', null, review.id, ['finance', 'web'], 1)
-  task('tsk_hija', 'tsk_rev', null, ['web'], 1)
-  task('tsk_suya', null, chat.id, groups, 0)
-  task('tsk_seguimiento', null, review.id, groups, 1, 'input-required')
-  const capOf = (table: string, column: string, id: string, path = true) => {
-    const value = JSON.parse(app.db.get<{ v: string }>(`SELECT ${column} AS v FROM ${table} WHERE id = ?`, id)!.v)
-    return path ? value.cap : value
-  }
+  const capOf = (table: string, column: string, id: string) =>
+    JSON.parse(app.db.get<{ v: string }>(`SELECT ${column} AS v FROM ${table} WHERE id = ?`, id)!.v).cap
 
   await financeFarewell(app, f.deps)
   // The queues: only the review's own went; hers wait as they were (her follow-up's too), the finance group gone from
@@ -765,15 +744,6 @@ test('only the review\'s own work goes before the queues recover; her work stays
   for (const id of ['apr_correo', 'apr_seguimiento', 'apr_seguimiento_luis']) assert.deepEqual(capOf('approvals', 'step', id), mine, id)
   assert.deepEqual(app.runtime.leftover().steps.map((s) => s.approvalId).sort(), ['apr_correo', 'apr_luis', 'apr_seguimiento', 'apr_seguimiento_luis'], 'her steps run (or wait for her) after the restart')
   assert.ok(app.db.get("SELECT 1 FROM approvals WHERE id = 'apr_suyo' AND status = 'pending'"), 'her card in the review\'s chat still waits')
-  // Consultations: only the review's is cancelled; hers wait or run on, without the finance group.
-  const requestOf = (id: string) => app.db.get<{ state: string; payload: string }>('SELECT state, payload FROM collaboration_requests WHERE id = ?', id)!
-  assert.deepEqual(['col_rev', 'col_vuelos', 'col_tren', 'col_seguimiento'].map((id) => requestOf(id).state), ['cancelled', 'queued', 'queued', 'running'])
-  assert.equal(JSON.parse(requestOf('col_rev').payload).notified, true, 'nothing comes back to its chat')
-  for (const id of ['col_vuelos', 'col_tren', 'col_seguimiento']) assert.deepEqual(capOf('collaboration_requests', 'payload', id), mine, id)
-  // Work handed on: the review's and what it handed on in turn are cancelled; hers waits, without the finance group.
-  const taskState = (id: string) => app.db.get<{ state: string }>('SELECT state FROM agent_tasks WHERE id = ?', id)!.state
-  assert.deepEqual(['tsk_rev', 'tsk_hija', 'tsk_suya', 'tsk_seguimiento'].map(taskState), ['canceled', 'canceled', 'submitted', 'input-required'])
-  for (const id of ['tsk_suya', 'tsk_seguimiento']) assert.deepEqual(capOf('agent_tasks', 'cap', id, false), mine, id)
   f.app.db.close()
 })
 
@@ -810,14 +780,12 @@ test('App.start runs the quick part before anything else, before the queues reco
   app.db.setSetting('banking.sealed', 'c29icmUtc2VsbGFkby1pbnZlbnRhZG8=')
   app.db.setSetting('finance.seen', { budget: 'Mi presupuesto', accounts: 1 })
   mkdirSync(join(dir, 'actual'), { recursive: true })
-  // The review was at work when Faro closed: a continuation of its pass, cut halfway, and a consultation it asked for.
+  // The review was at work when Faro closed: a continuation of its pass, cut halfway.
   const review = app.conversations.create(main.id, 'chat', 'Revisión de Finanzas')
   app.conversations.add(review.id, { role: 'user', content: '[Revisión]', source: 'finance-review', hidden: true })
   app.db.setSetting('banking.review.conversation', review.id)
   const at = ts()
   app.db.insert('run_queue', { id: 'q_corte', conversation_id: review.id, kind: 'resume', input: JSON.stringify({ text: '(Sigue con la revisión.)', source: 'continue', hidden: true }), opts: JSON.stringify({ depth: 0, background: true, alone: 'more', cap: ['finance', 'web', 'notify'] }), state: 'running', started_at: at, created_at: at })
-  const helper = app.agents.create({ template: 'research', name: 'Ayudante', provider: 'ollama', model: 'm' } as any)
-  app.db.insert('collaboration_requests', { id: 'col_corte', requester_id: main.id, recipient_id: helper.id, conversation_id: review.id, state: 'queued', payload: JSON.stringify({ version: 1, cap: ['finance', 'web', 'notify'], alone: true, question: 'Una pregunta inventada' }), created_at: at, updated_at: at })
   const rows = rowsOf(app, review.id).length
   try {
     await app.start()
@@ -827,7 +795,6 @@ test('App.start runs the quick part before anything else, before the queues reco
     assert.equal(app.db.get('SELECT 1 FROM run_queue WHERE conversation_id = ?', review.id), undefined)
     assert.equal(app.runtime.isRunning(review.id), false)
     assert.equal(rowsOf(app, review.id).length, rows)
-    assert.equal(app.db.get<{ state: string }>("SELECT state FROM collaboration_requests WHERE id = 'col_corte'")!.state, 'cancelled')
     assert.ok(existsSync(join(dir, 'actual')), 'the folders wait for the second part')
     const m = machine(dir, '/nada/docker', '/nada/container')
     assert.equal((await financeFarewellLater(app, { exec: m.exec, kill: m.kill, home: dir })).done, true)

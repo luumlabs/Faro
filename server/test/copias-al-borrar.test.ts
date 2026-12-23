@@ -112,29 +112,6 @@ test('withdrawing a standing instruction replaces the copies that held it as in 
   assert.equal(f.newest('SELECT id FROM standing_instructions WHERE id = ?', p.id).length, 0, 'the withdrawn instruction and its words are absent from the copy')
 })
 
-test('revoking an opening between two agents replaces the copies that held it', async (t) => {
-  const f = fixture(t)
-  const grant = f.app.broker.addGrant({ ownerAgentId: f.main.id, peerAgentId: f.other.id, scope: 'memory', mode: 'read', createdBy: 'user' })
-  await f.copy()
-  assert.equal(f.newest('SELECT id FROM agent_grants WHERE id = ?', grant.id).length, 1)
-  f.app.broker.revokeGrant(grant.id)
-  await f.refreshed()
-  assert.equal(f.newest('SELECT id FROM agent_grants WHERE id = ?', grant.id).length, 0)
-})
-
-test('revoking a collaboration grant replaces the copies that held it alive', async (t) => {
-  const f = fixture(t)
-  // The row alone (the request and the approval it points at are not what is under test).
-  f.app.db.raw.exec('PRAGMA foreign_keys = OFF')
-  f.app.db.insert('collaboration_grants', { id: 'cg_1', request_id: 'req_x', requester_id: f.main.id, recipient_id: f.other.id, approval_id: 'apr_x', scope_key: 'k', payload: '{}', created_at: new Date().toISOString() })
-  f.app.db.raw.exec('PRAGMA foreign_keys = ON')
-  await f.copy()
-  assert.equal(f.newest<any>("SELECT revoked_at FROM collaboration_grants WHERE id = 'cg_1'")[0].revoked_at, null)
-  f.app.collaboration.revoke('cg_1')
-  await f.refreshed()
-  assert.ok(f.newest<any>("SELECT revoked_at FROM collaboration_grants WHERE id = 'cg_1'")[0].revoked_at, 'the copy holds it revoked')
-})
-
 
 test('disconnecting Proton Pass replaces backup metadata through the existing vault deletion route', async t => {
   const f = fixture(t)

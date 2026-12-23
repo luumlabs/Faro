@@ -73,7 +73,7 @@ export function proposeVaultEdit(ctx: ToolContext, raw: unknown, remove?: unknow
   const { app } = ctx
   const c = app.conversations.get(ctx.conversationId)
   const human = app.conversations.messages(c.id, { includeHidden: true }).filter(directHuman).at(-1)
-  if (ctx.depth !== 0 || ctx.background || ctx.pass || ctx.task || ctx.incognito || c.incognito || c.kind !== 'chat' || c.agentId !== ctx.agent.id || !human || ctx.signal.aborted || (ctx.humanMessageId && ctx.humanMessageId !== human.id)) fail('proposalChat', 422)
+  if (ctx.depth !== 0 || ctx.background || ctx.pass || ctx.incognito || c.incognito || c.kind !== 'chat' || c.agentId !== ctx.agent.id || !human || ctx.signal.aborted || (ctx.humanMessageId && ctx.humanMessageId !== human.id)) fail('proposalChat', 422)
   const parsed = raw === undefined ? { success: true as const, data: [] } : inputSchema.safeParse(raw)
   const removing = remove === undefined ? { success: true as const, data: [] } : removeSchema.safeParse(remove)
   if (!parsed.success || !removing.success) fail('proposalInvalid', 422)

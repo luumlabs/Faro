@@ -285,7 +285,7 @@ test('A9: the agent’s prompt leaves expired rules out and the server protects 
   const text = p.forAgent('a', () => 'Faro')
   assert.doesNotMatch(text, /vieja/)
   assert.match(text, /rutinas/)
-  assert.equal(p.evaluate('a', keychain, false, [], [], '', true).effect, 'ask')
+  assert.equal(p.evaluate('a', keychain, false, [], '', true).effect, 'ask')
   cleanup()
 })
 
@@ -389,7 +389,6 @@ function conversationEnv(opts: { autonomy?: 'ask' | 'auto' } = {}) {
     vault: { activeAuthorization: () => undefined },
     activity: { add: (_a: string, kind: string, title: string) => kind === 'blocked' && blocked.push(title) },
     agents: { list: () => [{ id: 'agt_1', name: 'Faro' }] },
-    agentTasks: { markEffect() {}, message() {} },
     reflection: { schedule() {} },
   }
   const runtime = new Runtime(app)
@@ -546,19 +545,20 @@ test('B5: asks the agent did not wait for outlive a restart (their step is on di
   const t = fakeTool('mail_send', [])
   await e.exec(t, { x: 'ana' })
   await e.exec(t, { x: 'beto' })
-  // A blocking ask of a delegated task's run (no step on disk) cannot outlive its run.
-  e.approvals.ask({ agentId: 'agt_1', conversationId: e.conversation.id, action: { ...mail, title: 'Encargo: enviar' }, tainted: false, taskId: 'tsk_x' })
+  // One its run waited for (no step on disk) cannot outlive that run.
+  e.approvals.ask({ agentId: 'agt_1', conversationId: e.conversation.id, action: { ...mail, title: 'Usar tu certificado' }, tainted: false })
   const rebooted = new Approvals(e.db, e.policy)
   assert.equal(rebooted.leftovers.length, 1)
   assert.deepEqual(rebooted.list('pending').map((a) => a.title).sort(), ['mail_send ana', 'mail_send beto'])
   assert.equal(rebooted.list('expired')[0]!.decidedBy, 'restart')
-  // An ask in a conversation whose tool cannot be rebuilt (gone): the card is withdrawn and she reads why.
+  // Its conversation is told. So is that of an ask whose tool cannot be rebuilt (gone): the card is withdrawn and she
+  // reads why.
   const app: any = { db: e.db, conversations: e.conversations, approvals: rebooted, agents: { get: () => ({ id: 'agt_1', tools: [] }), main: () => undefined }, plugins: { list: () => [], skills: () => [] }, mcp: { tools: () => [], servers: () => [] } }
   const runtime = new Runtime(app)
   runtime.recover()
   assert.equal(rebooted.list('pending').length, 0)
   const said = visible(e).filter((m) => /se canceló porque Faro se reinició/.test(m))
-  assert.equal(said.length, 2, said.join(' | '))
+  assert.equal(said.length, 3, said.join(' | '))
   e.cleanup()
 })
 

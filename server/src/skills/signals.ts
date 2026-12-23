@@ -26,9 +26,6 @@ const BOOKKEEPING = new Set([
   'plan_check',
   'ask_person',
   'task_list',
-  'agent_directory',
-  'agent_task_status',
-  'board_read',
 ])
 
 export const isWorkTool = (name: string | null | undefined) => !!name && !BOOKKEEPING.has(name)

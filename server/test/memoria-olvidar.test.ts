@@ -203,7 +203,7 @@ test('a turn that ends after a forget owes the copies of faro.db a fresh one whe
 // ── Item 5: a delicate topic she told, with no memory at all ─────────────────────────────────────────────
 
 test('«Olvida lo del tiroides… en ningún sitio» with no memory: Faro does it in code, says the truth, renames the chat, and no follow-up or other agent is told', async () => {
-  const { app, faro, compras, cleanup } = setup()
+  const { app, faro, cleanup } = setup()
   // Monday: she tells it in one chat; Faro answers (no memory: she did not ask to keep it).
   const told = app.conversations.create(faro.id)
   script = () => ({ text: 'Gracias por contármelo. Tómala con agua y espera media hora; separa el café, el calcio y el hierro al menos cuatro horas y mantén la constancia horaria.' })
@@ -254,7 +254,6 @@ test('«Olvida lo del tiroides… en ningún sitio» with no memory: Faro does i
   assert.match(refused[2]!, /No: tu persona acaba de pedir que esto se olvide/)
   assert.equal(app.db.get("SELECT COUNT(*) AS n FROM checks WHERE status = 'pending'")!.n, 0)
   assert.equal(app.db.get('SELECT COUNT(*) AS n FROM agent_messages')!.n, 0)
-  assert.equal(app.agentTasks.takeInbox(compras.id).length, 0)
   // The chat title Faro wrote is neutral; what was in hand about it went, reworded or not, and only that.
   assert.match(app.conversations.get(told.id).title, /^Conversación del /)
   assert.deepEqual(app.matters.open(faro.id).map((m) => m.title), ['Persianas del salón'])

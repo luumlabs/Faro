@@ -763,21 +763,6 @@ test('H8: «cualquier acción» says what it does not cover, tool descriptions a
   e.app.db.close()
 })
 
-// ── H9 · a grant between agents is asked without freezing the turn ──
-
-test('H9: a retired grant request creates no approval or grant even in automatic mode', async () => {
-  const e = setup({ autonomy: 'auto' })
-  const other = e.app.agents.create({ template: 'specialist', role: 'specialist', name: 'Compras', provider: 'fake-bucle', model: 'm' } as any)
-  const t0 = Date.now()
-  // What it shares of its memory: between the main agent and a specialist, asking and tasks need no grant (the star).
-  const out = await e.exec('agent_grant_request', { agent: other.name, scope: 'memory', mode: 'read', reason: 'Saber qué tienda prefiere' })
-  assert.ok(Date.now() - t0 < 1000, 'the turn does not wait')
-  assert.match(out.content, /agent_grant_request no está disponible/)
-  assert.equal(e.pending().length, 0)
-  assert.equal(e.app.broker.grants().length, 0)
-  e.app.db.close()
-})
-
 // ── H10 · money stays asked for hours ──
 
 test('H10: a payment card lasts hours (checked again when it runs)', async () => {
@@ -1018,20 +1003,14 @@ test('a reply that quotes the markup she saw, or names its tag, runs nothing, is
 
 // ── H12 · reading is not acting ──
 
-test('H12: navigating or reading is not «acted»: a task is not marked uncertain, and Stop there is not «puede que llegara a hacerse»', async () => {
+test('H12: navigating or reading is not «acted»: Stop there is not «puede que llegara a hacerse»', async () => {
   assert.equal(changesOutside({ tier: 1, category: 'browser', effect: 'navegar' }), false)
   assert.equal(changesOutside({ tier: 1, category: 'browser', effect: 'organizar' }), true)
   assert.equal(changesOutside({ tier: 1, category: 'payments', effect: 'navegar' }), true)
   assert.equal(declaredEffect({ steps: [{ action: 'click', efecto: 'navegar' }, { action: 'type' }] }), 'escribir')
   assert.equal(batchTitle({ steps: [{ action: 'click', efecto: 'organizar', para_que: 'Marcar el boletín' }, { action: 'click', efecto: 'organizar', para_que: 'Archivar 3 boletines' }] }, '2 pasos en mail.google.com'), 'Marcar el boletín (2 pasos)')
   const e = setup({ autonomy: 'auto' })
-  const marked: string[] = []
-  ;(e.app.agentTasks as any).markEffect = (id: string) => marked.push(id)
   const r = await e.web.read(GMAIL)
-  await e.exec('browser_click', { ref: r.boletin, efecto: 'navegar', para_que: 'Abrir el correo' }, e.ctx({ task: { id: 'tsk_1', rootId: 'tsk_1', chain: [], depth: 1 } }))
-  assert.deepEqual(marked, [])
-  await e.exec('browser_click', { ref: r.archive, efecto: 'organizar', para_que: 'Archivar' }, e.ctx({ task: { id: 'tsk_1', rootId: 'tsk_1', chain: [], depth: 1 } }))
-  assert.deepEqual(marked, ['tsk_1'])
   // Stop while it only reads: «Detenido», nothing half done.
   const hold = new Promise<void>(() => {})
   ;(e.app.bridge as any).call = async (op: string, p: any) => (op === 'click' ? hold : e.web.call(op, p))
@@ -1390,7 +1369,7 @@ test('A live request covers the Mac and the requested delivery after research, n
     assert.equal(e.pending().length, 0)
     const decide = (category: string, extra = {}) => e.app.policy.evaluate(e.agent.id, {
       tool: 'test', tier: 2, category, title: 'test', details: {}, ...extra,
-    } as any, true, [], [], '', true).effect
+    } as any, true, [], '', true).effect
     assert.equal(decide('messages'), 'allow')
     assert.equal(decide('mcp'), 'allow')
     assert.equal(decide('mcp', { money: true }), 'ask')
@@ -1576,7 +1555,7 @@ test('same assignment in both modes: navigating is quiet, only careful checks a 
   ctx.agent = e.app.agents.get(e.agent.id)
   const pay = { tool: 'payment_authorize', tier: 3 as const, category: 'payments' as const, title: 'Pay', details: {} }
   assert.equal(e.app.policy.autonomy(), 'auto')
-  assert.equal(e.app.policy.evaluate(e.agent.id, pay, false, [], [], '', true).effect, 'ask')
+  assert.equal(e.app.policy.evaluate(e.agent.id, pay, false, [], '', true).effect, 'ask')
   await run('navegar', 1)
   await run('enviar', 2)
   assert.equal(e.pending().length, 0)
@@ -1589,7 +1568,7 @@ test('same assignment in both modes: navigating is quiet, only careful checks a 
   await run('enviar', 4)
   assert.deepEqual(delivered, ['navegar', 'enviar', 'navegar'])
   assert.deepEqual(e.pending().map(a => a.title), ['enviar'])
-  assert.equal(e.app.policy.evaluate(e.agent.id, pay, false, [], [], '', true).effect, 'ask')
+  assert.equal(e.app.policy.evaluate(e.agent.id, pay, false, [], '', true).effect, 'ask')
 })
 
 test('the same five work files reach a simulated site once in Autonomous, with one question in Careful', async () => {

@@ -1,4 +1,3 @@
-import collaboration from './collaboration.ts'
 import financeFarewell from './financeFarewell.ts'
 import calendar from './calendar.ts'
 import computerLive from './computerLive.ts'
@@ -24,7 +23,6 @@ import connectors from './connectors.ts'
 import conversations from './conversations.ts'
 import core from './core.ts'
 import create from './create.ts'
-import dispatch from './dispatch.ts'
 import forget from './forget.ts'
 import http from './http.ts'
 import macTools from './macTools.ts'
@@ -68,7 +66,6 @@ import selfTools from './selfTools.ts'
 import settings from './settings.ts'
 
 export default {
-  collaboration,
   financeFarewell,
   calendar,
   computerLive,
@@ -93,7 +90,6 @@ export default {
   conversations,
   core,
   create,
-  dispatch,
   forget,
   http,
   macTools,

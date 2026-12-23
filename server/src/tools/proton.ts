@@ -210,8 +210,8 @@ function herAddress(ctx: ToolContext, raw: unknown): string | undefined {
  * Where the person is, from her last message in this conversation: the Mac (desktop) or elsewhere (the iPhone).
  * A task or routine is nobody's screen.
  */
-export function personAtMac(ctx: Pick<ToolContext, 'app' | 'conversationId' | 'background' | 'pass' | 'task'>): boolean {
-  if (ctx.pass || ctx.background || ctx.task) return false
+export function personAtMac(ctx: Pick<ToolContext, 'app' | 'conversationId' | 'background' | 'pass'>): boolean {
+  if (ctx.pass || ctx.background) return false
   let msgs: { role: string; source: string; hidden: boolean }[] = []
   try {
     msgs = ctx.app.conversations.messages(ctx.conversationId, { limit: 60 })

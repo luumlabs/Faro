@@ -13,10 +13,7 @@ import { AgentService, templateOf } from './agents/agents.ts'
 import { migrateSoloFaro } from './agents/solo-faro.ts'
 import { ConversationService, publicMessage } from './agents/conversations.ts'
 import { CHECK_FIRST, Runtime, type RoutineResume } from './agents/runtime.ts'
-import { AgentTasks } from './agents/tasks.ts'
-import { Dispatcher } from './agents/dispatch.ts'
-import { Broker } from './agents/broker.ts'
-import { Boards } from './agents/boards.ts'
+import { Readings } from './agents/readings.ts'
 import { Matters } from './memory/matters.ts'
 import { MemoryService } from './memory/memory.ts'
 import { resolveEmbedder, type Embedder } from './memory/embeddings.ts'
@@ -36,7 +33,6 @@ import { ChallengeSessions } from './services/challenge-session.ts'
 import { retireVerificationClicks } from './services/browser-verification.ts'
 import { sweepStaleHandoffs, wireHandoffs } from './services/handoff.ts'
 import { BrowserProfiles } from './services/profiles.ts'
-import { Collaboration } from './services/collaboration.ts'
 import { financeFarewell, financeFarewellLater } from './services/finance-farewell.ts'
 import { McpHub } from './services/mcp.ts'
 import { passExpiryNotice, protonSetup } from './services/proton-setup.ts'
@@ -158,7 +154,6 @@ export class App {
   readonly challenge: ChallengeSessions
   /** Each agent's own browser profile: which one, what it is signed in to, wiping it. */
   readonly profiles: BrowserProfiles
-  readonly collaboration: Collaboration
   readonly mcp: McpHub
   readonly runtimes: Runtimes
   readonly media: Media
@@ -171,11 +166,8 @@ export class App {
   readonly titles: Titles
   /** Each agent's own skills, learned and tidied on their own (docs/hermes/04-diseno.md). */
   readonly skills: SkillService
-  /** Delegated work between agents (docs/jueces/13): durable tasks, the broker, the dispatcher and boards. */
-  readonly agentTasks: AgentTasks
-  readonly broker: Broker
-  readonly dispatch: Dispatcher
-  readonly boards: Boards
+  /** The places for the short readers of a turn, shared by every conversation (agents/readings.ts). */
+  readonly readings: Readings
   readonly installId: string
   /** Rotating copies of faro.db (services/backups.ts). */
   readonly backups: Backups
@@ -250,10 +242,7 @@ export class App {
     this.reflection = new Reflection(this)
     this.titles = new Titles(this)
     this.skills = new SkillService(this)
-    this.agentTasks = new AgentTasks(this)
-    this.broker = new Broker(this)
-    this.dispatch = new Dispatcher(this)
-    this.boards = new Boards(this)
+    this.readings = new Readings(this)
     this.backups = new Backups(this.db, options.dataDir)
     this.mcp.afterPrivateChange = () => this.backups.refreshSoon()
     // The running faro.db has a damaged page: the copy of it was thrown away and the good ones kept; she hears it once.
@@ -261,8 +250,6 @@ export class App {
       this.notifications.send({ agentId: null, title: say('app.copiaNoHechaTitulo'), body: say('app.copiaNoHechaCuerpo'), urgency: 'high' })
       this.activity.add(null, 'backup', say('app.copiaNoHechaLinea'))
     }
-    this.collaboration = new Collaboration(this)
-    this.bridge.collaborationScope = (op, params) => this.collaboration.browserScope(op, params)
     this.bridge.certificateAsk = (request) => askClientCertificate(this, request)
     // Her choice of provider holds for memory search too (services/side-providers.ts).
     this.memory.remoteFor = (agentId) => !this.mainOnDevice() && !(agentId && staysOnMac(this, { agentId }))
@@ -479,9 +466,9 @@ export class App {
 
   /**
    * What the restored copy brings back as it was when it was made, and goes on at this start as after a restart, though
-   * some of it may have been done after the copy: her messages and results waiting in a queue, steps she approved, tasks
-   * between agents still open; and the watches, which look again from where the copy left them and may wake on what
-   * was already handled. Named in her notice, never dropped.
+   * some of it may have been done after the copy: her messages and results waiting in a queue and steps she approved;
+   * and the watches, which look again from where the copy left them and may wake on what was already handled. Named in
+   * her notice, never dropped.
    */
   private backFromCopy(): { pending: string[]; watches: string[] } {
     const pending = new Set<string>()
@@ -498,7 +485,6 @@ export class App {
         titled(routine ?? this.db.get<{ title: string | null }>('SELECT title FROM conversations WHERE id = ?', row.conversationId)?.title ?? say('app.unaConversacion'))
       }
       for (const step of left.steps) if (step.status === 'approved') titled(step.title)
-      for (const task of this.db.all<{ title: string }>("SELECT title FROM agent_tasks WHERE state IN ('submitted','working','input-required') ORDER BY created_at")) titled(task.title)
       for (const check of this.db.all<{ reason: string }>("SELECT reason FROM checks WHERE status IN ('pending','running') ORDER BY due_at")) titled(check.reason)
       for (const ask of this.db.all<{ question: string }>("SELECT question FROM asks WHERE status = 'open' ORDER BY created_at")) titled(ask.question)
     } catch (e: any) {
@@ -718,9 +704,8 @@ export class App {
   }
 
   /**
-   * What a restart cut, in this order: what the previous process left in the conversation queues is read before
-   * delivering results at this start writes rows of its own (A003, A016); then delegated work recovers, a forget's
-   * cut turn settles and the conversation queues run.
+   * What a restart cut, in this order: what the previous process left in the conversation queues is read before this
+   * one writes rows of its own; then a forget's cut turn settles and the conversation queues run.
    */
   recoverCut(left = this.runtime.leftover()) {
     // Screenshots that showed a key, kept out by a turn the restart cut before it ended: they go before anything runs.
@@ -729,9 +714,6 @@ export class App {
     } catch (err: any) {
       log.warn('key captures: the sweep at start failed:', err?.message ?? err)
     }
-    // Delegated work cut by a restart: what had not acted yet resumes; what had is uncertain, never re-run.
-    this.collaboration.recover()
-    this.dispatch.recover()
     // Reasoning a forget left to a turn that a restart cut: it goes now.
     try {
       this.memory.settleTurn()
@@ -944,7 +926,6 @@ export class App {
     this.unwatchNotices?.()
     this.unwatchPresence?.()
     this.unwatchCheckSources?.()
-    this.collaboration.stop()
     this.runtime.stopAll(STEP_ENDS_MS)
     // The turns under way write down where they were, once the step each one is in has ended or been cut.
     for (let ms = 0; ms < STEP_ENDS_MS + 1_000 && this.runtime.running().length; ms += 50) await sleep(50)

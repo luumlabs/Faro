@@ -4,7 +4,6 @@ export default {
   estaAprobacionYaSeResolvio: 'Esta aprobación ya se resolvió',
   estaAprobacionYaVencioSi: 'Esta aprobación ya venció: si sigue haciendo falta, el agente te lo volverá a pedir',
   estaAccionNecesitaFaceIdO: 'Para aprobar esta acción tienes que confirmar que eres tú',
-  noSiempreEntreAgentes: 'Cada permiso entre agentes lo decides tú, cada vez.',
   noSiempreVerificacion: 'El permiso es sólo para esta verificación.',
   noSiempreAutorizarCompra: 'Cada compra se autoriza una por una.',
   siempreNoDisponible: '{which} no está disponible aquí. {why} Puedes aprobarlo solo esta vez.',

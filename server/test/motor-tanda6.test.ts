@@ -182,15 +182,13 @@ test('recovered from a copy: a one-off task due after it runs, told to check fir
   const at = new Date(Date.now() + 1_500).toISOString()
   const once = app.tasks.create({ agentId: faro.id, title: 'Mandar el informe', instructions: 'Manda el informe a Ana', schedule: { type: 'once', at } })
   app.tasks.create({ agentId: faro.id, title: 'Correos de Ana', instructions: 'Contesta a Ana', schedule: { type: 'watch', command: 'echo', minutes: 10 }, watch: { seen: ['k0'] } } as any)
-  // What waited when the copy was made: a message of hers in a queue, a step she approved, a task between agents.
+  // What waited when the copy was made: a message of hers in a queue and a step she approved.
   app.conversations.update(chat.id, { title: 'Cena del viernes' })
   app.db.run("INSERT INTO run_queue (id, conversation_id, kind, input, opts, state, created_at) VALUES ('q1', ?, 'person', ?, '{}', 'queued', ?)", chat.id, JSON.stringify({ text: 'Reserva para cuatro', source: 'mac' }), new Date().toISOString())
   app.db.run(
     "INSERT INTO approvals (id, agent_id, conversation_id, tool, category, tier, title, action_hash, status, decided_by, decided_at, expires_at, created_at, step, step_state) VALUES ('apr_copia', ?, ?, 'audit_send', 'messages', 2, 'Enviar a Luis', 'h', 'approved', 'mac', ?, ?, ?, ?, 'queued')",
     faro.id, chat.id, new Date().toISOString(), new Date(Date.now() + 3_600_000).toISOString(), new Date().toISOString(), JSON.stringify({ tool: 'audit_send', args: {}, key: 'k', depth: 0, background: false, tainted: false, cap: null }),
   )
-  const thread = app.agentTasks.threadFor(faro.id, faro.id)
-  app.agentTasks.create({ thread, parentId: null, requesterAgentId: faro.id, workerAgentId: faro.id, originConversationId: chat.id, originRunId: null, title: 'Buscar restaurante', instructions: 'Busca', mode: 'notify', onDone: 'resume', priority: 1, depth: 1, chain: [], cap: [], tainted: false, incognito: false, unattended: false, budgetUsd: 0.1, dedupeKey: 'k-copia' } as any)
   await app.backups.backup('antes')
   app.db.close()
   // Its time comes after the copy was made, and the file is damaged before Faro looks again.
@@ -202,7 +200,7 @@ test('recovered from a copy: a one-off task due after it runs, told to check fir
   assert.ok(again.app.db.recovered?.restoredFrom, 'restored from the copy')
   const notice = again.app.notifications.list().find((x) => x.title === 'Recuperé tus datos de una copia')!
   assert.match(notice.body, /comprobando antes si ya se hicieron: «Mandar el informe»/)
-  for (const name of ['Cena del viernes', 'Enviar a Luis', 'Buscar restaurante']) assert.ok(notice.body.includes(`«${name}»`), `the notice names what comes back: ${name}`)
+  for (const name of ['Cena del viernes', 'Enviar a Luis']) assert.ok(notice.body.includes(`«${name}»`), `the notice names what comes back: ${name}`)
   assert.match(notice.body, /vigilancias[^.]*«Correos de Ana»/)
   // Still due: the next beat runs it.
   const task = again.app.tasks.get(once.id)

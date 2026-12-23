@@ -23,6 +23,9 @@ const { App } = await import('../src/app.ts')
 const { found } = await import('../src/agents/sheet.ts')
 const { withoutOldOutlines, OLD_OUTLINE } = await import('../src/agents/conversations.ts')
 const { snapshotText } = await import('../src/tools/browser.ts')
+const { herReplyInRoutine } = await import('../src/skills/review.ts')
+const { herWord } = await import('../src/skills/signals.ts')
+const { boot } = await import('./support/faro.ts')
 
 import type { ChatMessage } from '../src/providers/types.ts'
 
@@ -188,4 +191,31 @@ test('her sessions can be searched: by what was said or the title, newest first,
   } finally {
     await app.stop().catch(() => undefined)
   }
+})
+
+test('a turn and a routine\'s review find her last message and her reply by asking the database, not by loading the whole conversation', async (t) => {
+  const { app, agent, idle } = await boot(t)
+  const c = app.conversations.create(agent.id)
+  const add = (role: 'user' | 'assistant', content: string, source: string, hidden = false) => app.conversations.add(c.id, { role, content, source, hidden })
+  const one = add('user', 'uno', 'mac')
+  add('assistant', 'respuesta', 'agent')
+  const two = add('user', 'dos', 'iphone')
+  add('user', 'nota de aprobación', 'approval')
+  add('user', 'visible pero de un agente', 'agent:agt_x')
+  add('user', 'oculto', 'mac', true)
+  assert.equal(app.conversations.lastDirectHumanId(c.id), two.id)
+  assert.equal(app.conversations.lastDirectHumanId(app.conversations.create(agent.id).id), undefined)
+  // Her words after a point: notes, an agent's words and what Faro asks of itself are not hers.
+  assert.equal(herReplyInRoutine(app, c.id, two.seq), false)
+  assert.equal(herReplyInRoutine(app, c.id, one.seq), true)
+  assert.equal(app.conversations.someAfter(c.id, 0, herWord), true)
+  // Neither a turn nor the review reads and parses every row of the conversation: the history is only what the model sees.
+  const real = app.conversations.messages.bind(app.conversations)
+  const wide: unknown[] = []
+  app.conversations.messages = ((id: string, o: any = {}) => (!o.afterSeq && !o.limit && !o.beforeSeq && o.includeHidden && !new Error().stack!.split('\n')[2]!.includes('ConversationService.history') && wide.push(new Error().stack!.split('\n').slice(2, 4).join(' | ')), real(id, o))) as any
+  herReplyInRoutine(app, c.id, one.seq)
+  app.runtime.send(c.id, { text: 'tercera', source: 'mac' })
+  await idle()
+  assert.equal(real(c.id).at(-1)!.content, 'Vale.')
+  assert.deepEqual(wide, [], 'no whole-conversation load with includeHidden, apart from the history the model is given')
 })

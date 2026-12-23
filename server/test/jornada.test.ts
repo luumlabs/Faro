@@ -318,10 +318,8 @@ test('work_rhythm notes, reads, changes and removes the rhythm of its conversati
   assert.equal(readRhythm(app.db, c.id)!.rhythm.every, 90, 'a rhythm that cannot be one changes nothing')
   // It is the conversation's: another one has none.
   assert.equal(readRhythm(app.db, app.conversations.create(agent.id).id), undefined)
-  for (const x of [ctx(c.id, { pass: true }), ctx(c.id, { task: { id: 'atk_1', rootId: 'atk_1', chain: [agent.id] } })]) {
-    const refused = await exec('work_rhythm', { trabajo: 30, descanso: 5 }, x)
-    assert.deepEqual([refused.outcome, /ni una pasada de fondo ni un encargo/.test(refused.content)], ['blocked', true])
-  }
+  const refused = await exec('work_rhythm', { trabajo: 30, descanso: 5 }, ctx(c.id, { pass: true }))
+  assert.deepEqual([refused.outcome, /una pasada de fondo no lleva uno/.test(refused.content)], ['blocked', true])
   assert.equal((await exec('work_rhythm', { quitar: true }, ctx(c.id))).content, 'Quitado: el trabajo de esta conversación vuelve a ir a tu paso.')
   assert.equal(readRhythm(app.db, c.id), undefined)
   assert.equal(app.db.get<{ work_rhythm: string | null }>('SELECT work_rhythm FROM conversations WHERE id = ?', c.id)!.work_rhythm, null)

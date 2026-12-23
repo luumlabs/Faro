@@ -2,7 +2,6 @@ export default {
   cualquierAccion: 'cualquier acción',
   noCubrePagos: 'no cubre pagos: necesitan una confianza de sitio explícita o una regla de tienda con límite',
   noCubreClaves: 'no cubre lo que toca tus claves o los datos de Faro',
-  noCubreAgentes: 'no cubre los permisos entre agentes',
   siLeyoFuera: 'si la tarea leyó una web o un correo, te pregunta igual',
   dia: 'día',
   semana: 'semana',
