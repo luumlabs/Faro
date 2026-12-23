@@ -81,6 +81,7 @@ export default {
   tareaDeFondo: 'a background task',
   pausasteRutina: 'You paused Faro while it was doing “{title}” and it had already started acting: it is not repeated, so nothing is done twice. Check what it got to do.',
   cierreRutina: 'Faro closed while it was doing “{title}” and it had already started acting: it is not repeated, so nothing is done twice.{halfDone} Check what it got to do.',
+  sinPalabras: 'The model finished without writing an answer. Ask me again or choose another one in Settings › AI model.',
   respuestaCortada: 'The answer was too long and got cut. Say “continue” and I’ll go on.',
   sigoConEllo: 'Still on it: {steps} steps so far.',
   pareAqui: 'I stopped here: it is a long task ({steps} steps). Say “continue” and I’ll pick up where I left off.',

@@ -178,6 +178,8 @@ const TRUNCATED = new Set(['length', 'max_tokens', 'model_context_window_exceede
  */
 const MAX_RESPELLED = 2
 const UNREAD_CALL = 'Escribiste una llamada a una herramienta como texto y no se pudo leer: no se ejecutó. Hazla otra vez como una llamada de herramienta de verdad.'
+/** A model that closed without a word, as small ones do after a tool or after thinking: she would be left with no answer. */
+const NO_WORDS = 'Cerraste sin escribir nada: tu persona no ve ninguna respuesta. Escríbesela ahora.'
 /**
  * Tools that only take a note on the way (remember, tell her, schedule…): a reply that calls only these can still
  * be the answer. The same closed list as the chat's (ui/src/components/chat/turn.ts NOTE_TOOLS).
@@ -2134,6 +2136,9 @@ export class Runtime {
     let windowFull = false
     let continuations = 0
     let respelled = 0
+    let askedForWords = false
+    // What the last step put before her (a chart, a picture), which can be the whole answer.
+    let inSight = false
     // A step asked to end the turn (ToolResult.endTurn): the next reply goes without tools and closes it.
     let ending = opts.endTurn === true
     let rejectedVisualSteps = 0
@@ -2882,6 +2887,12 @@ export class Runtime {
           step--
           continue
         }
+        const wordless = !message.toolCalls?.length && !message.content.trim() && !ending && !inSight && tracksProgress && !result.unread && !TRUNCATED.has(result.finishReason)
+        if (wordless && !askedForWords && step + 1 < maxSteps) {
+          askedForWords = true
+          app.conversations.add(conversationId, { role: 'user', content: NO_WORDS, source: 'continue', hidden: true, meta: { turnOf } })
+          continue
+        }
         if ((!message.toolCalls?.length || ending) && active?.currentItem) active.currentItem.steeringClosed = true
         // A call's secret arguments run but are not kept (tools/secret-args.ts): what is stored, sent to the apps and
         // replayed to the model holds their mask.
@@ -2925,6 +2936,7 @@ export class Runtime {
             markWatchPartial()
             app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.respuestaCortada'), source: 'error' })
           }
+          if (wordless) app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.sinPalabras'), source: 'error' })
           answered = true
           break
         }
@@ -3035,6 +3047,7 @@ export class Runtime {
         if (suppressedSearches === message.toolCalls.length && !newerInputWaits()) ending = true
         // A step that waited was a pause, and the rhythm's clock counts it as one (agents/work-rhythm.ts).
         waited = message.toolCalls.some((c) => c.name === 'wait')
+        inSight = visualShown
         if (visualShown) rejectedVisualSteps = 0
         else if (visualRejected && ++rejectedVisualSteps === VISUAL_RETRY_LIMIT) {
           app.conversations.add(conversationId, { role: 'user', content: VISUAL_TEXT_REPLY, source: 'continue', hidden: true, meta: { turnOf } })

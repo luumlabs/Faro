@@ -81,6 +81,7 @@ export default {
   tareaDeFondo: 'una tarea en segundo plano',
   pausasteRutina: 'Pausaste Faro mientras hacía «{title}» y ya había empezado a actuar: no la repito para no hacer nada dos veces. Revisa qué llegó a hacer.',
   cierreRutina: 'Faro se cerró mientras hacía «{title}» y ya había empezado a actuar: no la repito para no hacer nada dos veces.{halfDone} Revisa qué llegó a hacer.',
+  sinPalabras: 'El modelo terminó sin escribir ninguna respuesta. Pídemelo otra vez o elige otro en Ajustes › Modelo de IA.',
   respuestaCortada: 'La respuesta quedó cortada por su longitud. Dime «sigue» y continúo.',
   sigoConEllo: 'Sigo con ello: llevo {steps} pasos.',
   pareAqui: 'Paré aquí: es una tarea larga ({steps} pasos). Dime «sigue» y continúo donde lo dejé.',
