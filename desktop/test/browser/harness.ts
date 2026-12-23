@@ -2843,6 +2843,61 @@ async function main() {
       const back = await tool('browser_back', {})
       expect(/Tienda Faro/.test(back), back)
     })
+    await scenario('una página que no para de moverse: cada paso espera a lo suyo, no a que la página se pare', async () => {
+      const said: string[] = []
+      for (const mode of ['contador', 'tablero']) {
+        await open(`${H}/sin-parar?con=${mode}`)
+        const s = await snap()
+        const press = (name: RegExp) => tool('browser_click', { ref: ref(s, name), efecto: 'navegar', para_que: 'mirar' })
+        const started = Date.now()
+        for (let i = 0; i < 3; i++) await press(/button "Sumar uno"/)
+        const each = Math.round((Date.now() - started) / 3)
+        expect(each < 1500, `${mode}: cada clic tardó ${each} ms`)
+        said.push(`${mode}: ${each} ms por clic`)
+        expect(/Sumados: 3/.test(await text()), 'no llegaron los tres clics')
+        // What the step itself set off is waited for as on any other page: what comes from the network...
+        const list = await press(/button "Pedir lista"/)
+        expect(/Reserva de hotel/.test(list), `${mode}: se leyó antes de que llegara la lista: ${list.slice(0, 300)}`)
+        if (mode === 'tablero') continue
+        // ...and what the page goes on adding, bit by bit.
+        const rows = await press(/button "Cargar filas"/)
+        expect(/Fila 8/.test(rows), `se leyó a medias: ${rows.slice(-300)}`)
+        const reply = await press(/button "Responder"/)
+        expect(/palabra15/.test(reply), `la respuesta se leyó a medias: ${reply.slice(-300)}`)
+      }
+      return said.join(' · ')
+    })
+    await scenario('ritmo: pasos por segundo en una página quieta y en una que no para de moverse', async () => {
+      const rows = Array.from({ length: 120 }, (_, i) => `<li>Fila ${i + 1} <a href="/landing?fila=${i + 1}">Abrir fila ${i + 1}</a></li>`).join('')
+      const body = `<h1>Ritmo</h1><p id="n">0</p><button onclick="n.textContent = Number(n.textContent) + 1">Sumar uno</button><label>Nombre <input id="t"></label><label>Color <select><option>Rojo<option>Verde<option>Azul</select></label><p id="tick"></p><ul>${rows}</ul>`
+      const said: string[] = []
+      for (const [name, restless] of [['quieta', false], ['sin parar', true]] as const) {
+        await open(`${H}/landing`)
+        await front().webContents.executeJavaScript(`document.body.innerHTML = ${JSON.stringify(body)}; ${restless ? `setInterval(() => { tick.textContent = 'Quedan ' + (performance.now() | 0) }, 100)` : ''}; 1`)
+        const s = await snap()
+        const [sum, field, color] = [ref(s, /button "Sumar uno"/), ref(s, /textbox "Nombre/), ref(s, /combobox "Color/)]
+        const timed = async (n: number, fn: (i: number) => Promise<string>) => {
+          const t0 = Date.now()
+          for (let i = 0; i < n; i++) {
+            const r = await fn(i)
+            expect(!r.startsWith('Error'), r)
+          }
+          return Date.now() - t0
+        }
+        const clicks = await timed(5, () => tool('browser_click', { ref: sum, efecto: 'navegar', para_que: 'sumar' }))
+        const types = await timed(3, (i) => tool('browser_type', { ref: field, text: `Lupe ${i}` }))
+        const selects = await timed(3, (i) => tool('browser_select', { ref: color, option: ['Verde', 'Azul', 'Rojo'][i] }))
+        const reads = await timed(3, () => tool('browser_snapshot', {}))
+        const batch = await timed(1, () => tool('browser_actions', { steps: [
+          { action: 'type', ref: field, text: 'Ana' }, { action: 'select', ref: color, option: 'Verde' },
+          ...Array.from({ length: 6 }, () => ({ action: 'click', ref: sum, efecto: 'navegar', para_que: 'sumar' })),
+        ] }))
+        expect((await front().webContents.executeJavaScript('n.textContent')) === '11', 'no llegaron todos los clics')
+        const total = clicks + types + selects + reads + batch
+        said.push(`${name}: ${(22 / (total / 1000)).toFixed(2)} pasos/s (clic ${Math.round(clicks / 5)} ms, escribir ${Math.round(types / 3)}, elegir ${Math.round(selects / 3)}, leer ${Math.round(reads / 3)}, tanda de 8: ${batch} ms)`)
+      }
+      return said.join(' · ')
+    })
     await scenario('procedencia: tras leer contenido de fuera, solo se abren direcciones leídas tal cual', async () => {
       said.length = 0
       said.push({ role: 'user', content: 'Mira la tienda', source: 'app' })

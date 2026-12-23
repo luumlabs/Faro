@@ -142,6 +142,24 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
       return html(page('Ayuda', `<input aria-label="Pregunta" id="p"><script>addEventListener('message', () => p.focus())</script>`))
     case '/plegado':
       return html(page('Plegado', `<details><summary>Envío</summary><button>Cambiar dirección</button></details><details open><summary>Pago</summary><button>Cambiar tarjeta</button></details>`))
+    case '/sin-parar':
+      // Never still: a node that changes twenty times a second, or a board where some price or other always is.
+      return html(
+        page(
+          'Sin parar',
+          `<p>Sumados: <span id="sum">0</span></p><p id="tick"></p><table><tr id="board">${'<td>100</td>'.repeat(40)}</tr></table>
+           <button onclick="sum.textContent = Number(sum.textContent) + 1">Sumar uno</button>
+           <button onclick="fetch('/api/items').then((r) => r.json()).then((xs) => { reply.textContent = xs.join(', ') })">Pedir lista</button>
+           <button id="rows">Cargar filas</button><button id="answer">Responder</button><ul id="list"></ul><p id="reply"></p>
+           <script>
+             const times = (n, ms, each) => { let i = 0; const t = setInterval(() => { each(++i); if (i === n) clearInterval(t) }, ms) }
+             rows.onclick = () => times(8, 120, (i) => list.insertAdjacentHTML('beforeend', '<li>Fila ' + i + '</li>'))
+             answer.onclick = () => times(15, 80, (i) => { reply.textContent = (i > 1 ? reply.textContent : '') + ' palabra' + i })
+             if ('${u.searchParams.get('con')}' === 'contador') setInterval(() => { tick.textContent = 'Quedan ' + (1e6 - (performance.now() | 0)) }, 50)
+             else setInterval(() => { board.children[Math.random() * 40 | 0].textContent = 100 + (Math.random() * 900 | 0) }, 40)
+           </script>`,
+        ),
+      )
     case '/listas':
       return html(
         page(

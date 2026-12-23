@@ -732,17 +732,36 @@ export function pageLib() {
     return lines.flatMap((line) => kept.get(line) ?? []).join('\n')
   }
 
-  /** How long the page's DOM has been still (a MutationObserver installed on first use). */
+  /** A pause in the page's changes: with one this long (ms), it has finished what it was doing. */
+  const PAUSE = 250
+  /**
+   * How long the page's DOM has been still, and for how long it has been changing without a pause if it is not (a
+   * MutationObserver installed on first use). What a countdown or a ticker does says nothing of a step and is left
+   * out: a node that has gone a second without a pause, and is not growing (a list being filled, a reply being written).
+   */
   const quiet = () => {
     const w = window as any
     if (!w.__faroMO) {
-      w.__faroLast = performance.now()
-      w.__faroMO = new MutationObserver(() => {
-        w.__faroLast = performance.now()
-      })
-      w.__faroMO.observe(document, { subtree: true, childList: true, characterData: true })
+      const page = (w.__faroMO = { since: performance.now(), at: performance.now() })
+      const runs = new WeakMap<Node, { since: number; at: number; most: number }>()
+      new MutationObserver((records) => {
+        const now = performance.now()
+        const moved = (x: { since: number; at: number }) => {
+          if (now - x.at >= PAUSE) x.since = now
+          x.at = now
+        }
+        for (const node of new Set(records.map((r) => r.target))) {
+          let run = runs.get(node)
+          if (!run) runs.set(node, (run = { since: now, at: now, most: 0 }))
+          moved(run)
+          const size = node.nodeValue?.length ?? node.childNodes.length + (node.firstChild?.nodeValue?.length ?? 0)
+          if (size > run.most || now - run.since < 1000) moved(page)
+          run.most = run.since === now ? size : Math.max(run.most, size)
+        }
+      }).observe(document, { subtree: true, childList: true, characterData: true })
     }
-    return { still: performance.now() - w.__faroLast, ready: document.readyState }
+    const still = performance.now() - w.__faroMO.at
+    return { still, restless: still < PAUSE ? performance.now() - w.__faroMO.since : 0, ready: document.readyState }
   }
 
   /**

@@ -670,6 +670,8 @@ export class AgentBrowser {
   private driven = new Set<string>()
   /** The files its pages handed over (agent-downloads.ts), from the first one. */
   private handed?: Downloads
+  /** The document each window was on, and the inputs it had been sent, when it was last waited for (settle). */
+  private waited = new WeakMap<WebContents, string>()
   /** Handbacks said while the server was away, said again once it is back (resync). */
   private unsent: Record<string, unknown>[] = []
   private ws?: WebSocket
@@ -1190,6 +1192,8 @@ export class AgentBrowser {
       for (const f of loaded ? [loaded] : this.frames(wc)) if (!this.untouchable(f)) void f.executeJavaScript(DIALOGS).catch(() => undefined)
     }
     wc.on('dom-ready', () => quietDialogs())
+    // How long a document has been still is counted from here, not from the first time that a step asks (settle).
+    wc.on('dom-ready', () => { if (s.control === 'agent' && !this.untouchable(wc.mainFrame)) void wc.mainFrame.executeJavaScript(pageScript(quietProbe, null)).catch(() => undefined) })
     wc.on('did-frame-finish-load', (_e, main, pid, rid) => quietDialogs(main === false ? webFrameMain.fromId(pid, rid) : undefined))
     wc.on('will-redirect', (e, url) => refuse(url) && e.preventDefault())
     wc.on('will-frame-navigate', (e: any) => {
@@ -1704,29 +1708,40 @@ export class AgentBrowser {
   /**
    * Lets the page react to an action, up to `cap` ms: a navigation finishes loading, the requests it started end
    * (network idle, as Playwright waits for it) and its DOM stops changing for a moment (an app rendering after its
-   * scripts and data arrive). A page that never settles (a ticker, a clock) just takes the whole cap.
+   * scripts and data arrive), `least` ms after the action at the soonest. With nothing done since the last wait there
+   * is no reaction to give time to: a step and the reading after it wait once. Nor does a page that had gone without a
+   * pause for `cap` ms already (prices that change all the time) hold a step: it gets a moment to react.
    */
-  private async settle(wc: WebContents, cap = 4000) {
+  private async settle(wc: WebContents, cap = 4000, least = 250) {
     const start = Date.now()
-    await sleep(120)
+    const acted = [...this.sessions.values()].find((x) => x.win.webContents === wc)?.acted
+    const done = () => `${this.where(wc).documentId} ${acted}`
+    const again = !wc.isDestroyed() && this.waited.get(wc) === done()
+    const passed = () => (again ? Infinity : Date.now() - start)
+    if (!again) await sleep(120)
     while (Date.now() - start < cap && !wc.isDestroyed()) {
+      let left = 50
       // Not the load event: one slow image or ad must not hold the agent. The document parsed, nothing recent in
       // flight, the DOM still.
       if (!wc.isWaitingForResponse() && !netBusy(wc.id)) {
         // A human-verification page is not asked anything (the probe leaves an observer in the page): its network
         // being quiet for a moment is all Faro knows of it.
         if (this.untouchable(wc.mainFrame)) {
-          if (!wc.isLoading() && Date.now() - start >= 600) return
+          if (!wc.isLoading() && passed() >= 600) break
         } else {
           // A document replaced during the probe can disappear without answering.
           const remaining = Math.max(1, cap - (Date.now() - start))
           const probe = wc.mainFrame.executeJavaScript(pageScript(quietProbe, null))
-          const q = (await this.liveDeadline(probe, remaining).catch(() => null)) as { still: number; ready: string } | null
-          if (q && q.ready !== 'loading' && q.still >= 250) return
+          const q = (await this.liveDeadline(probe, remaining).catch(() => null)) as { still: number; restless: number; ready: string } | null
+          if (q && q.ready !== 'loading') {
+            left = q.restless >= cap ? 400 - passed() : Math.max(250 - q.still, least - passed())
+            if (left <= 0) break
+          }
         }
       }
-      await sleep(100)
+      await sleep(left)
     }
+    if (!wc.isDestroyed()) this.waited.set(wc, done())
   }
 
   /** Settles the window currently in front, and again if a pop-up opened or closed in front during that wait. */
@@ -1913,12 +1928,11 @@ export class AgentBrowser {
    */
   private async load(wc: WebContents, url: string, cap = 20_000): Promise<{ code: string; url: string } | undefined> {
     let failed: { code: string; url: string } | undefined
-    let ready = false
-    let ended = false
     const onFail = (_e: unknown, errno: number, desc: string, validated: string, isMain: boolean) => {
       if (isMain && errno !== -3) failed = { code: desc || String(errno), url: validated || url }
     }
-    const onReady = () => (ready = true)
+    let onReady!: () => void
+    const parsed = new Promise<void>((done) => (onReady = done))
     // Its page can close the window as it loads: nothing more is coming, and the wait ends there.
     let onGone!: () => void
     const gone = new Promise<void>((done) => (onGone = done))
@@ -1934,16 +1948,12 @@ export class AgentBrowser {
           },
         ),
         // Parsed and settled: enough to read it, even if a slow image still holds the load event.
-        (async () => {
-          while (!ready && !ended) await sleep(100)
-          if (!ended) await this.settle(wc, cap)
-        })(),
+        parsed.then(() => this.settle(wc, cap)),
         gone,
         sleep(cap),
       ])
       await sleep(50)
     } finally {
-      ended = true
       wc.off('did-fail-load', onFail)
       wc.off('dom-ready', onReady)
       wc.off('destroyed', onGone)
@@ -2969,7 +2979,7 @@ export class AgentBrowser {
         const keyRoute = s.keyRoute
         s.keyRoute = undefined
         // A reading right after an action or an open: let what the page started finish first.
-        await this.settle(wc, 1500)
+        await this.settle(wc, 1500, 120)
         await this.handed?.arrived(String(p.sessionKey), AgentBrowser.FILE_MS)
         // A human-verification page is not read: what is known of it from the outside is the whole reading.
         const unread = async () => {
@@ -3655,6 +3665,9 @@ export class AgentBrowser {
           : settling.then(() => this.scrollStill(s.win.webContents))
         const [navigated] = await Promise.all([observation, settling])
         if (navigated || s.win.webContents !== wc) await this.settleFront(s, 3000)
+        // What a command sets off can begin late (an app that goes to another section half a second after Escape): the
+        // reading that follows gives it its moment as well.
+        if (command) this.waited.delete(wc)
         const current = this.here(s)
         if (document && s.win.webContents === wc && current.documentId === document.documentId) {
           s.keyRoute = {
@@ -3683,6 +3696,7 @@ export class AgentBrowser {
       }
       case 'back': {
         const s = this.live(String(p.sessionKey))
+        this.sent(s)
         if (s.win.webContents.navigationHistory.canGoBack()) s.win.webContents.navigationHistory.goBack()
         // Nowhere to go back to inside a pop-up: back is out of it, to the page that opened it.
         else this.closePopup(String(p.sessionKey), s)
