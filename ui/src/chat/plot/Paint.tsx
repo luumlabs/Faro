@@ -1,49 +1,43 @@
 import type { CSSProperties } from 'react'
 import { seedOf, shake } from '../../art/marks-data.ts'
-import { HAND, paintShape, paints, type Hand, type Toward } from '../../art/paint-data.ts'
+import { bodyOf, HAND, paints, type Hand } from '../../art/paint-data.ts'
 import { edgePath } from '../../components/chat/visual/geometry.ts'
-import { hue } from '../../components/chat/visual/tones.ts'
+import { hatched, hue, INK, LIGHT } from '../../components/chat/visual/tones.ts'
 import { tone } from './tone.ts'
 
 /*
- * La pintura: the shapes of a chart as washes with the hand in the path (diseno-visuales.md §1.6, arte-de-faro.md
- * §3.3, art/paint-data.ts). A bar of sea, light, rose or sand, an area under a line, a slice, a web's polygon: the
- * water's body with its rim, the pigment that settled inside, and, drawn apart and precise, the edge of ink at the
- * value. Exactness over a soft paint. No filter anywhere: the tremor is in the path, so tens of them cost nothing to
- * draw, and the same chart is painted the same on every device.
+ * The paint of a chart: ink on paper, and one light. A shape of data (a bar, a slice, a band, a polygon) is ONE body of
+ * ink with the hand in its edge and nothing round it: no outline, no second coat inside. A bar runs from deep, where its
+ * value is, to paler at its foot, and the exact edge of ink of its value is drawn apart, precise: exactness over a soft
+ * paint. What the chart highlights is not ink but the lighthouse's light, and nothing else in it is warm.
  *
- * What is too thin or too many (`paints`) stays precise: never wrong, only plainer. Every tone is a wash when it is a
- * shape, the ink and the faint ink too: diluted, with the darker pool settled in it (styles/plot-paint.css), never a
- * flat slab. Lines and plain dots are the only things drawn as pure ink.
+ * How deep each tone is, is a colour of the style sheet (styles/plot-paint.css): one scale of ink, in even steps by day
+ * and by night. No filter anywhere: the tremor is in the path, so tens of shapes cost nothing to draw. What is too thin
+ * or too many (`paints`) stays precise: never wrong, only plainer.
  */
 
 /**
  * One stroke of a brush a few pixels wide (the gauge's value): a gentler hand than a bar's, so a stroke 6 px wide
- * wobbles and does not tear. (The hands of art/paint-data.ts are for shapes; this one is this family's own.)
+ * wobbles and does not tear.
  */
-const BRUSH: Hand = { amount: 0.55, wave: 10, settle: 0.8, drop: [0.2, 0.3], step: 1.4 }
-/**
- * A dab of water the size of a cell (24 × 14 px): its edge moves a little less than a bar's, over a shorter wave. Only
- * its water is drawn from this hand: a cell's pool is a blob of its own (components/chat/visual/dab.ts), painted with the
- * same hand, because the settled copy a shape would carry is the cell shrunk, and a smaller box inside a box is a keycap.
- * The points are as far apart as a chart's, so 144 cells stay within budget.
- */
-const CELL: Hand = { amount: 0.9, wave: 7, settle: 0.6, drop: [0.3, 0.55], step: 2 }
-const HANDS = { chart: HAND.chart, brush: BRUSH, cell: CELL } as const
+export const BRUSH: Hand = { amount: 0.55, wave: 10, step: 1.4 }
+/** A bar lying down, ten or fourteen pixels tall: the hand of a long stroke, slower and with less in it. */
+export const LYING: Hand = { amount: 0.5, wave: 22, step: 2 }
 
-/** Painted shapes kept by their path and seed (and where their pigment settles): back in a conversation, nothing is painted again. */
+/** Painted shapes kept by their path, seed and hand: back in a conversation, nothing is painted again. */
 const KEPT = 4000
-const kept = new Map<string, { body: string; pool: string }>()
+const kept = new Map<string, string>()
 
-export function painted(d: string, seed: number, toward?: Toward, hand: keyof typeof HANDS = 'chart'): { body: string; pool: string } {
-  const key = `${hand}|${seed}|${toward ? `${toward.to}${'y' in toward ? toward.y : ''}${'cx' in toward ? `${toward.cx},${toward.cy}` : ''}` : ''}|${d}`
+/** A shape with its edge by hand. */
+export function painted(d: string, seed: number, hand: Hand = HAND): string {
+  const key = `${hand.amount}|${hand.wave}|${seed}|${d}`
   const hit = kept.get(key)
-  if (hit) {
+  if (hit !== undefined) {
     kept.delete(key)
     kept.set(key, hit)
     return hit
   }
-  const out = paintShape(d, seed, HANDS[hand], toward)
+  const out = bodyOf(d, seed, hand)
   kept.set(key, out)
   if (kept.size > KEPT) kept.delete(kept.keys().next().value!)
   return out
@@ -53,90 +47,102 @@ export function painted(d: string, seed: number, toward?: Toward, hand: keyof ty
 export const seedFor = (name: string) => seedOf(`chart:${name}`)
 export const shapeSeed = (seed: number, k: number) => (seed + k * 7919) >>> 0
 
-/** Whether a chart's washed shapes are painted: each wide enough, few enough, and all their paths within budget. */
+/** Whether a chart's shapes are painted: each wide enough, few enough, and all their paths within budget. */
 export function paintsAll(shapes: readonly { w: number; perimeter: number }[]): boolean {
   if (!shapes.length) return false
   return paints(Math.min(...shapes.map((s) => s.w)), shapes.length, shapes.reduce((n, s) => n + s.perimeter, 0))
 }
 
 /**
- * One shape of data, in tone `n`: painted when `paint`, precise otherwise (the class `fill`: the same wash without the
- * hand in its edge). `className` and `style` go on what is drawn (its way in, when it has just arrived).
+ * How a shape is dressed: `one`, the bars of a chart that measures one thing; `rest`, the others when one is highlighted
+ * (`onerest`, both); `lit`, the highlighted one, in the lighthouse's light; or nothing, a series among several in its
+ * own tone.
  */
-export function WashShape({ d, seed, n, paint, toward, className, style, fill }: { d: string; seed: number; n: number; paint: boolean; toward?: Toward; className?: string; style?: CSSProperties; fill?: string }) {
-  const cls = `${tone(n)}${className ? ` ${className}` : ''}`
-  if (!paint || !d) return <path d={d} className={`fill ${cls}`} style={fill ? { ...style, fill } : style} />
-  const p = painted(d, seed, toward)
-  return (
-    <g className={`pp-wash ${cls}`} style={style}>
-      <path className="pp-body" d={p.body} style={fill ? { fill } : undefined} />
-      <path className="pp-pool" d={p.pool} />
-    </g>
-  )
-}
-
-/** Each tone's colour by name: a gradient's stops do not inherit the --c of the shape that uses it. */
-export const TONE_VAR = ['var(--ink)', 'var(--wash-sea)', 'var(--wash-light)', 'var(--wash-rose)', 'var(--wash-sand)', 'var(--ink-faint)'] as const
+export type Dress = '' | 'one' | 'rest' | 'onerest' | 'lit'
 
 /**
- * What an area is washed with, by its tone. A single area fades from its line down to its base, from .72 (as much
- * pigment as a bar has) to .25: a wash that thins out, never one that turns into paper. A band of a stack is even all
- * through (.55): each is a layer of its own between two lines, and a layer that fades would leave the one under it
- * looking like the bottom of the page. The ink and the faint ink, when a shape falls on them, are the same wash much
- * thinner (the ink is the darkest thing there is).
+ * One shape of data, in tone `n`: its edge by hand when `paint`, precise otherwise. Its colour is its tone's as it is
+ * dressed, or the gradient called `grade` (`Grades`). `className` and `style` go on it (its way in, when it has just
+ * arrived).
  */
-export function AreaFade({ id, n, even }: { id: string; n: number; even?: boolean }) {
-  const t = hue(n)
-  const ink = t === 0 || t === 5
-  const [top, foot] = even ? (ink ? [0.14, 0.14] : [0.55, 0.55]) : ink ? [0.16, 0.08] : [0.72, 0.25]
+export function Shape({ d, seed, n, paint, hand, dress, grade, className, style }: { d: string; seed: number; n: number; paint: boolean; hand?: Hand; dress?: Dress; grade?: string; className?: string; style?: CSSProperties }) {
+  if (!d) return null
+  // A colour of the style sheet beats an attribute of the drawing: the gradient goes in the style.
+  return <path d={paint ? painted(d, seed, hand) : d} className={`pp-ink ${tone(n)}${className ? ` ${className}` : ''}`} data-dress={dress || undefined} style={grade ? { ...style, fill: `url(#${grade})` } : style} />
+}
+
+/** Where a bar's value is, seen from its foot. */
+export type Way = 'up' | 'down' | 'right' | 'left'
+
+export interface Grade {
+  n: number
+  dress: Dress
+  way: Way
+}
+
+const RUN: Record<Way, [x1: number, y1: number, x2: number, y2: number]> = { up: [0, 0, 0, 1], down: [0, 1, 0, 0], right: [1, 0, 0, 0], left: [0, 0, 1, 0] }
+
+/** A gradient's own name inside its drawing (`uid`): one for each tone, dress and way, however many bars wear it. */
+export const gradeId = (uid: string, g: Grade) => `${uid}g${hue(g.n)}${g.dress}${g.way}`
+
+/** The gradients the bars of a chart wear: deep at the value, paler at the foot. */
+export function Grades({ uid, of }: { uid: string; of: readonly Grade[] }) {
+  return [...new Map(of.map((g) => [gradeId(uid, g), g])).entries()].map(([id, g]) => {
+    const [x1, y1, x2, y2] = RUN[g.way]
+    return (
+      <linearGradient key={id} id={id} className={`pp-grade ${tone(g.n)}`} data-dress={g.dress || undefined} x1={x1} y1={y1} x2={x2} y2={y2}>
+        <stop className="pp-deep" offset="0" />
+        <stop className="pp-pale" offset="1" />
+      </linearGradient>
+    )
+  })
+}
+
+/** The thin wash under a line: ink that begins at the line and is gone at the foot. */
+export function Fade({ id, many }: { id: string; many?: boolean }) {
   return (
     <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
-      <stop offset="0" stopColor={TONE_VAR[t]} stopOpacity={top} />
-      <stop offset="1" stopColor={TONE_VAR[t]} stopOpacity={foot} />
+      <stop offset="0" stopColor="var(--ink)" stopOpacity={many ? 0.14 : 0.24} />
+      <stop offset="1" stopColor="var(--ink)" stopOpacity={many ? 0.01 : 0.02} />
     </linearGradient>
   )
 }
 
-/**
- * The drying edge of a wash under its line: where the water dried, the pigment gathered. A band of the tone at about
- * .9 right under the line that thins out into the body over four or five pixels, in three steps too small to read as
- * stripes. It is the line's own path, drawn three times (a wide stroke at a low strength, then narrower and stronger)
- * from one copy of it, each moved down half its width so the band lies under the line and not across it: no filter, no
- * clip, and the bytes of one more line.
- */
-export function DryEdge({ id, d, n }: { id: string; d: string; n: number }) {
-  if (!d) return null
-  return (
-    <g className={`pp-dry ${tone(n)}`}>
-      <defs>
-        <path id={id} d={d} />
-      </defs>
-      {DRY.map((w, k) => (
-        <use key={k} href={`#${id}`} className={`pp-dry-${k}`} transform={`translate(0 ${w / 2})`} />
-      ))}
-    </g>
-  )
+/** The pen's strokes at 45°, shaken once (a tile of 12 px: two strokes). */
+export const HATCH = shake('M-3 3L3 -3M-3 15L15 -3M9 15L15 9', seedOf('chart:hatch'), { amount: 0.35, wave: 5, step: 1, digits: 1 })
+
+/** Whether a tone is pale enough for the pen's hatch to be ink on it; on the deep ones it is paper. */
+const pale = (n: number) => hue(n) === LIGHT || hue(n) === INK
+
+/** The hatch of a tone that comes round again, and of what a waterfall takes away. */
+export const hatchId = (uid: string, n: number) => `${uid}h${pale(n) ? 'i' : 'p'}`
+
+/** The hatches a chart needs: ink for its pale tones, paper for its deep ones. */
+export function Hatches({ uid, of }: { uid: string; of: readonly number[] }) {
+  const need = of.filter(hatched)
+  return [true, false]
+    .filter((ink) => need.some((n) => pale(n) === ink))
+    .map((ink) => (
+      <pattern key={String(ink)} id={`${uid}h${ink ? 'i' : 'p'}`} width="12" height="12" patternUnits="userSpaceOnUse">
+        <path className={ink ? 'pp-pen' : 'pp-pen paper'} d={HATCH} />
+      </pattern>
+    ))
 }
 
-/** How wide the strokes of a drying edge are, widest first, in px (styles/plot-paint.css `.pp-dry-0`…`.pp-dry-2`). */
-const DRY = [11, 6.5, 3] as const
-
-/** The pen strokes of the sand hatch, at 45°, shaken once (a tile of 12 px: two strokes). */
-const HATCH = shake('M-3 3L3 -3M-3 15L15 -3M9 15L15 9', seedOf('chart:hatch'), { amount: 0.35, wave: 5, step: 1, digits: 1 })
-
-/**
- * The sand's hatch, so it is not only a colour (with four series or more, sand and rose are close at night): a tile
- * of strokes already shaken by the hand, in ink at .16.
- */
-export function Hatch({ id }: { id: string }) {
-  return (
-    <pattern id={id} width="12" height="12" patternUnits="userSpaceOnUse">
-      <path d={HATCH} fill="none" stroke="var(--ink)" strokeOpacity="0.16" strokeWidth="0.8" strokeLinecap="round" />
-    </pattern>
-  )
+/** The exact edge of ink at a value: a short stroke across the end of a bar, dressed as the bar is. */
+export function Edge({ x0, y0, x1, y1, dress }: { x0: number; y0: number; x1: number; y1: number; dress?: Dress }) {
+  return <path className="pp-edge" data-dress={dress || undefined} d={edgePath(x0, y0, x1, y1)} />
 }
 
-/** The exact edge of ink at a value: a short stroke across the end of a washed bar. */
-export function Edge({ x0, y0, x1, y1, className, style }: { x0: number; y0: number; x1: number; y1: number; className?: string; style?: CSSProperties }) {
-  return <path className={`pp-edge${className ? ` ${className}` : ''}`} d={edgePath(x0, y0, x1, y1)} style={style} />
+/** The lighthouse's light where a line on its own has got to: a small warm halo under its last point. */
+export function Now({ x, y, r = 13, id, fresh }: { x: number; y: number; r?: number; id: string; fresh?: boolean }) {
+  return (
+    <>
+      <radialGradient id={id}>
+        <stop className="pp-now-in" offset="0" />
+        <stop className="pp-now-out" offset="1" />
+      </radialGradient>
+      <circle className={`pp-now${fresh ? ' pp-late' : ''}`} cx={x} cy={y} r={r} style={{ fill: `url(#${id})` }} />
+    </>
+  )
 }

@@ -58,18 +58,14 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
       res.writeHead(200, { 'content-type': 'text/javascript', 'service-worker-allowed': '/' })
       return res.end(`self.addEventListener('install',()=>self.skipWaiting()); self.addEventListener('activate',e=>e.waitUntil(self.clients.claim())); self.addEventListener('fetch',e=>{if(new URL(e.request.url).pathname==='/storage-sw-page')e.respondWith(new Response('<title>Desde worker</title><script>localStorage.setItem("from-worker", "synthetic")</script>',{headers:{'content-type':'text/html'}}))})`)
 
-    case '/collaboration':
-      return html(page('Acceso de colaboración', `<h1>Acceso de prueba</h1>
-        <form onsubmit="event.preventDefault(); window.logins++; document.getElementById('out').textContent='Sesión de prueba preparada'">
+    case '/sign-in':
+      return html(page('Acceso', `<h1>Acceso de prueba</h1>
+        <form onsubmit="event.preventDefault(); window.logins++">
           <label>Usuario <input id="login-user" autocomplete="username"></label>
           <label>Contraseña <input id="login-password" type="password" autocomplete="current-password"></label>
           <button id="login">Sign in</button>
         </form>
-        <button id="send" onclick="window.sends++">Send message</button>
-        <button id="mutable" onclick="window.sends++">Continue</button>
-        <a id="external" href="${pay}/landing?from=collaboration-escape">Sign in externally</a>
-        <p id="out">Sin acciones</p>
-        <script>window.logins=0;window.sends=0;document.cookie='collaboration_fixture=retained;Secure;SameSite=Lax'</script>`))
+        <script>window.logins=0</script>`))
     case '/':
       return html(
         page(

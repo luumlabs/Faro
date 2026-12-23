@@ -555,8 +555,6 @@ export interface Preview {
   doc?: ArticleDoc
   /** An HTML page whose article could not be read this time (its thread failed): kept for an hour, not a week. */
   unread?: true
-  /** An older cached date can be shown without assigning it to publication. Recheck on access. */
-  legacyArticleDates?: true
   /** A search read it: its words are here, and nobody has looked for its picture. */
   bare?: true
 }
@@ -582,7 +580,7 @@ const CARD_MIN = { width: 200, height: 120 }
 const ANY_SIZE = { width: 16, height: 16 }
 
 interface Kept {
-  v: 3 | 4
+  v: 4
   at: number
   ok: boolean
   final: string
@@ -636,7 +634,7 @@ export class LinkPreviews {
    */
   async article(url: string, o: { signal?: AbortSignal; keep?: boolean } = {}): Promise<ArticleRead | undefined> {
     const kept = this.kept(`page ${url}`)
-    if (kept?.ok && !kept.legacyArticleDates && kept.facts && (kept.doc || !kept.facts.readable)) return { finalUrl: kept.final, facts: kept.facts, ...(kept.doc ? { doc: kept.doc } : {}) }
+    if (kept?.ok && kept.facts && (kept.doc || !kept.facts.readable)) return { finalUrl: kept.final, facts: kept.facts, ...(kept.doc ? { doc: kept.doc } : {}) }
     const page = await this.once('page', url, { ...o, fresh: true }, (signal) => this.fetchPage(url, signal))
     return page.ok && page.facts ? { finalUrl: page.final, facts: page.facts, ...(page.doc ? { doc: page.doc } : {}) } : undefined
   }
@@ -662,7 +660,7 @@ export class LinkPreviews {
     const key = `${kind} ${url}`
     const led = kind === 'page' ? this.led.get(url) : undefined
     const kept = this.kept(key) ?? (led && this.now() - led.at < LED_MS ? this.kept(`page ${led.to}`) : undefined)
-    if (kept && !o.fresh && !kept.legacyArticleDates && (!kept.bare || o.words)) return kept
+    if (kept && !o.fresh && (!kept.bare || o.words)) return kept
     let flight = this.flying.get(key)
     if (!flight) {
       const era = this.era
@@ -670,8 +668,8 @@ export class LinkPreviews {
       flight = read(flightSignal)
         .catch((): Preview => ({ final: url, ok: false }))
         .then((preview) => {
-          // An unavailable publisher must not erase the only readable copy of an older article.
-          if ((kept?.legacyArticleDates || kept?.bare) && (!preview.ok || !preview.facts)) return kept
+          // An unavailable publisher must not erase the only readable copy of its article.
+          if (kept?.bare && (!preview.ok || !preview.facts)) return kept
           if (o.keep !== false && !flightSignal.aborted && era === this.era) {
             // A redirect can disappear on the next opening. Keep the destination at its own address.
             const canonical = kind === 'page' && preview.ok && !sameArticleAddress(url, preview.final)
@@ -747,16 +745,13 @@ export class LinkPreviews {
     try {
       const k = JSON.parse(readFileSync(this.file(key, '.json'), 'utf8')) as Kept
       if (typeof k.final !== 'string' || !URL.canParse(k.final) || !/^https?:\/\//i.test(k.final)) return undefined
-      // One kept before articles were read (v1) is read again, once.
-      if ((k.v !== 3 && k.v !== 4) || this.now() - k.at > (k.ok && !k.unread && k.facts?.kind !== 'product' ? KEEP_MS : KEEP_FAILED_MS)) return undefined
-      // Older releases could store a different publisher's page at the address of a temporary redirect.
-      if (key.startsWith('page ') && !sameArticleAddress(key.slice(5), k.final)) return undefined
+      // One kept in another form is read again, once.
+      if (k.v !== 4 || this.now() - k.at > (k.ok && !k.unread && k.facts?.kind !== 'product' ? KEEP_MS : KEEP_FAILED_MS)) return undefined
       // What is kept is checked again as it is read: a file changed on disk is never served as a picture.
       const image = k.image ? cleanImage(readFileSync(this.file(key, '.img'))) : undefined
       const preview: Preview = { final: k.final, ok: k.ok, title: k.title, description: k.description, image, ...(k.bare ? { bare: true } : {}) }
       const facts = factsOf(k.facts)
       if (facts) preview.facts = facts
-      if (k.v === 3 && (facts?.kind === 'article' || facts?.published)) preview.legacyArticleDates = true
       if (facts && k.doc) {
         const doc = JSON.parse(readFileSync(this.file(key, '.doc'), 'utf8')) as ArticleDoc
         if (doc?.v === 1 && Array.isArray(doc.blocks)) preview.doc = doc

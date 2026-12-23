@@ -117,7 +117,7 @@ test('calendar: renders month (wide & 320px compact), week (columns & stacked), 
   const { CalendarPlot, CalendarLight } = await load<{ CalendarPlot: (p: unknown) => unknown; CalendarLight: (p: unknown) => unknown }>('src/chat/plot/Calendar.tsx')
   for (const [L, cls] of [
     [mWide, 'pc-month'],
-    [mNarrow, 'pc-blot'],
+    [mNarrow, 'pc-dot'],
     [wWide, 'pc-week'],
     [ag, 'pc-agenda'],
   ] as const) {
@@ -351,8 +351,9 @@ test('the chart paint is quiet when she is away, and its small labels are not th
   const plotPaint = readFileSync(new URL('../src/styles/plot-paint.css', import.meta.url), 'utf8')
   assert.match(plotPaint, /:root\[data-away\] \.plot\[data-fresh\]/)
   // (The calendar's words are on bare paper, not over a wash: its place is --ink-faint on paper, 4.7:1.)
-  for (const sel of ['text\\.pt-sub', 'text\\.pd-sub', 'text\\.pq-field-name']) {
-    const m = plotPaint.match(new RegExp(`${sel}\\s*\\{[^}]*\\}`))
-    assert.ok(m && !m[0].includes('--ink-faint'), `${sel} must not use --ink-faint over tinted wash`)
+  const rules = [...plotPaint.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1]!, m[2]!] as const)
+  for (const name of ['text.pt-sub', 'text.pd-sub', 'text.pq-field-name']) {
+    const own = rules.filter(([sel, body]) => sel.includes(name) && /fill:/.test(body))
+    assert.ok(own.length > 0 && own.every(([, body]) => !body.includes('--ink-faint')), `${name} must not use --ink-faint over a wash`)
   }
 })

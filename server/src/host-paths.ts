@@ -27,13 +27,15 @@ export function localModelHost(env: NodeJS.ProcessEnv = process.env): string {
   return env.FARO_CONTAINER === '1' ? CONTAINER_HOST : '127.0.0.1'
 }
 
-/** Existing standalone installations keep their database when upgrading to XDG paths. */
+/** Where the data is when nobody says otherwise (server/deploy/debian/desktop/faro-base looks for it there too). */
 export function defaultDataDir(platform = process.platform, env = process.env, home = homedir()): string {
-  const legacy = join(home, 'Library', 'Application Support', 'Faro')
-  if (platform !== 'linux') return legacy
-  const target = join(xdgDirectory(env.XDG_DATA_HOME, join(home, '.local', 'share')), 'faro')
-  if (!existsSync(join(target, 'faro.db')) && existsSync(join(legacy, 'faro.db'))) return legacy
-  return target
+  if (platform === 'linux') return join(xdgDirectory(env.XDG_DATA_HOME, join(home, '.local', 'share')), 'faro')
+  return join(home, 'Library', 'Application Support', 'Faro')
+}
+
+/** The data of a Faro started by hand to work on it: the development app's own, beside the installed one's and never the same. */
+export function developmentDataDir(platform = process.platform, env = process.env, home = homedir()): string {
+  return join(dirname(defaultDataDir(platform, env, home)), 'Faro Dev')
 }
 
 // Resolve existing parents as well, since the final directory may be created on first start.

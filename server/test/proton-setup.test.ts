@@ -309,6 +309,41 @@ esac`,
   cleanup()
 })
 
+test('proton setup: connecting Pass again keeps the access Faro has until the new one exists', async () => {
+  const { app, dataDir, secrets, cleanup } = fakeApp()
+  const setup = new ProtonSetup(app, { appsDir: tmp('apps') })
+  const log = join(dataDir, 'pass-calls.log'), away = join(dataDir, 'away')
+  script(
+    join(dataDir, 'runtimes', 'proton', 'pass-cli'),
+    `echo "$1 $2 $3" >> "${log}"
+case "$1 $2" in
+  "login ") echo "Open https://account.proton.me/pass-cli?code=xyz to log in" ;;
+  "agent create") [ -e "${away}" ] && exit 1; echo "{\\"token\\":\\"pst_$3::KEY\\"}" ;;
+  "vault list") echo '[{"name":"Faro","share_id":"shr_F"}]' ;;
+esac`,
+  )
+  const connect = async () => {
+    await setup.passLogin()
+    await waitFor(async () => (await setup.status()).pass.ownerSignedIn, { what: 'Pass to read as signed in' })
+    return (await setup.createPassAgent(['Faro'])).agent
+  }
+  const deleted = () => readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('agent delete')).map((l) => l.split(' ')[2])
+  const kept = () => JSON.parse(secrets.map.get('proton:pass')!).token
+  const first = await connect()
+  writeFileSync(away, '')
+  await assert.rejects(connect(), /Proton Pass/)
+  assert.equal(kept(), `pst_${first}::KEY`)
+  assert.deepEqual(deleted(), [])
+  rmSync(away)
+  const second = await connect()
+  assert.notEqual(second, first)
+  assert.equal(kept(), `pst_${second}::KEY`)
+  assert.deepEqual(deleted(), [first])
+  assert.equal(await connect(), first, 'and back to the first name, free again')
+  assert.deepEqual(deleted(), [first, second])
+  cleanup()
+})
+
 test('proton setup: the Pass token that ran out needs reconnecting, and she is told before and after, once each', async () => {
   const { passExpiryNotice } = await import('../src/services/proton-setup.ts')
   const { app, secrets, dataDir, cleanup } = fakeApp()

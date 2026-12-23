@@ -54,6 +54,18 @@ test('the server process of an older build exits with the newer-data code and le
   const r = spawnSync(process.execPath, [new URL('../src/main.ts', import.meta.url).pathname], { env, encoding: 'utf8', timeout: 60_000 })
   assert.equal(r.status, 78, `exit code (stderr: ${r.stderr})`)
   assert.match(r.stdout + r.stderr, /los guardó una versión más nueva/)
+  assert.match(readFileSync(new URL('../deploy/debian/faro-server.service', import.meta.url), 'utf8'), /^RestartPreventExitStatus=.*\b78\b/m, 'a Linux base is not started again and again to say so')
+  assert.equal(sha(join(dir, 'faro.db')), before)
+  assert.deepEqual(backupsOf(dir), [])
+})
+
+test('a database from before the first public release is left as it was, with word of what opens it', () => {
+  const dir = tmp()
+  const db = new Db(dir)
+  db.run('UPDATE schema_version SET version = 40')
+  db.close()
+  const before = sha(join(dir, 'faro.db'))
+  assert.throws(() => new Db(dir), /ábrelos una vez con Faro 0\.3\.2/)
   assert.equal(sha(join(dir, 'faro.db')), before)
   assert.deepEqual(backupsOf(dir), [])
 })
@@ -100,7 +112,7 @@ test('a first launch interrupted during migrations or side-table creation leaves
   for (const failure of [
     'CREATE TABLE unfinished(id); SELECT * FROM missing_table',
     // Numbered migrations succeed. Creation of the first side index then fails.
-    'DROP TABLE IF EXISTS collaboration_requests; CREATE TABLE collaboration_requests(id TEXT)',
+    'DROP TABLE IF EXISTS matters; CREATE TABLE matters(id TEXT)',
   ]) {
     const dir = tmp()
     MIGRATIONS.push(failure)

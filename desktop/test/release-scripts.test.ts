@@ -375,6 +375,11 @@ test('check-app-runs.sh starts the app\'s own check, its Node and macctl, and fa
     standIn(join(app, 'Resources', 'node', 'bin', 'node'), 'kill -9 $$')
     assert.match(run().stderr, /el Node de la app no arranca/)
     good()
+    standIn(join(app, 'Resources', 'node', 'bin', 'node'), 'if [[ "$*" == *server-starts.mjs*Resources ]]; then echo "se cierra al arrancar (1)"; exit 1; fi; echo 26.0.0')
+    const server = run()
+    assert.equal(server.status, 1)
+    assert.match(server.stderr, /el servidor de la app no arranca o no responde \(código 1\): se cierra al arrancar/)
+    good()
     standIn(join(app, 'Resources', 'node', 'bin', 'node'), 'if [[ "$*" == *sherpa-onnx-node* ]]; then exit 1; fi; echo 26.0.0')
     assert.match(run().stderr, /el dictado de la app no carga sherpa-onnx-node/)
     // Search by meaning on the Mac: node-llama-cpp loads and starts its prebuilt llama.cpp from the bundled server.
@@ -400,6 +405,33 @@ test('check-app-runs.sh starts the app\'s own check, its Node and macctl, and fa
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('the server as the app carries it starts from its own files, answers and goes with the desktop; one that cannot start says why', { skip: process.platform !== 'darwin' }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'faro-server-starts-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const server = join(dir, 'Resources', 'server')
+  // Bundled by the build's own command, in a folder of its own.
+  const build = JSON.parse(readFileSync(join(ROOT, 'server/package.json'), 'utf8')).scripts.build.split(' && ')[0]
+  assert.match(build, /^esbuild src\/main\.ts .*--outdir=dist .*--metafile=\S+/)
+  const made = spawnSync('/bin/sh', ['-c', build.replace('--outdir=dist', `--outdir=${server}/dist`).replace(/--metafile=\S+/, '')], { cwd: join(ROOT, 'server'), encoding: 'utf8', env: { ...process.env, PATH: `${join(ROOT, 'node_modules/.bin')}:${process.env.PATH}` } })
+  assert.equal(made.status, 0, made.stderr)
+  copyFileSync(join(ROOT, 'server/package.json'), join(server, 'package.json'))
+  copyFileSync(join(ROOT, 'desktop/build/server-guard.cjs'), join(server, 'guard.cjs'))
+  const start = () => {
+    const home = mkdtempSync(join(dir, 'home-'))
+    return spawnSync(process.execPath, [join(ROOT, 'desktop/scripts/server-starts.mjs'), join(dir, 'Resources')], { encoding: 'utf8', env: { HOME: home, PATH: '/usr/bin:/bin' } })
+  }
+  const ok = start()
+  assert.equal(ok.status, 0, ok.stderr)
+  // A package left out of the bundle is found here, though this checkout has it.
+  writeFileSync(join(server, 'dist/main.js'), "import 'esbuild'\n")
+  const missing = start()
+  assert.equal(missing.status, 1)
+  assert.match(missing.stderr, /^.*se cierra al arrancar \(1\)/s)
+  assert.match(missing.stderr, /esbuild/)
+  writeFileSync(join(server, 'dist/main.js'), "import { createServer } from 'node:http'\ncreateServer((_, res) => res.writeHead(500).end()).listen(process.env.FARO_PORT, '127.0.0.1', () => process.send({ type: 'ready' }))\n")
+  assert.match(start().stderr, /responde 500/)
 })
 
 test('check-dylibs.sh refuses code that links a library from outside macOS and the app, and passes the rest', (t) => {

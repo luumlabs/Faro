@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http'
 import type { Socket } from 'node:net'
 import type { App } from '../app.ts'
 import type { Db } from '../db.ts'
+import { ERASE } from '../services/erase.ts'
 import { bus } from '../bus.ts'
 import { id, log, now, sha256, token, UserError } from '../util.ts'
 import { say } from '../i18n/index.ts'
@@ -344,7 +345,7 @@ export class Auth {
   }
 
   revoke(deviceId: string, reason: 'removed' | 'replaced' | 'expired' = 'removed') {
-    const changed = this.db.run('UPDATE devices SET revoked = 1, revoked_at = ?, revoked_reason = ? WHERE id = ? AND revoked = 0', now(), reason, deviceId).changes
+    const changed = ERASE.devices(this.db, deviceId, reason).changes
     if (changed) bus.publish({ type: 'devices.updated' })
   }
 

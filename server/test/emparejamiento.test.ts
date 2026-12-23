@@ -5,7 +5,6 @@ import { createServer, request, type Server } from 'node:http'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import WebSocket from 'ws'
 import { waitFor } from './support/wait.ts'
 
@@ -25,7 +24,6 @@ const { Auth, DEVICE_IDLE_DAYS } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
 const { attachSockets } = await import('../src/api/ws.ts')
 const { bus } = await import('../src/bus.ts')
-const { MIGRATIONS } = await import('../src/db.ts')
 const { targetOf } = await import('../../shared/notice-target.ts')
 
 const ADMIN = 'a'.repeat(32)
@@ -321,25 +319,15 @@ test('re-pairing revokes the token it replaces (by its hash, and older rows of t
   cleanup()
 })
 
-test('migration: a phone paired before the update keeps its token, through the tailnet only', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'faro-pair-mig-'))
-  // The database as it was before: every migration up to (not including) the devices one.
-  const mine = MIGRATIONS.findIndex((m) => m.includes('ADD COLUMN tailnet_node'))
-  assert.ok(mine > 0)
-  const raw = new DatabaseSync(join(dir, 'faro.db'))
-  raw.exec('PRAGMA foreign_keys = ON;')
-  raw.exec('CREATE TABLE schema_version (version INTEGER NOT NULL)')
-  for (let i = 0; i < mine; i++) raw.exec(MIGRATIONS[i]!)
-  raw.prepare('INSERT INTO schema_version (version) VALUES (?)').run(mine)
-  const token = 'phone-token-from-before-the-update'
+test('a phone paired before Faro kept how each one connects keeps its token, through the tailnet only', async () => {
+  const { call, auth, app, socket, cleanup } = await setup()
   const ts = new Date(Date.now() - 3_600_000).toISOString()
-  raw.prepare('INSERT INTO devices (id, name, platform, public_key, token_hash, secure_enclave, revoked, last_seen_at, created_at) VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)').run('dev_old', 'iPhone', 'ios', 'PK', sha(token), ts, ts)
+  const paired = (id: string, token: string) => app.db.insert('devices', { id, name: 'iPhone', platform: 'ios', public_key: `PK ${id}`, token_hash: sha(token), secure_enclave: 1, last_seen_at: ts, created_at: ts })
+  const token = 'phone-token-from-before-the-update'
+  paired('dev_old', token)
   // One paired some other way (a direct link): it keeps working where it comes from.
   const direct = 'direct-token-from-before-the-update'
-  raw.prepare('INSERT INTO devices (id, name, platform, public_key, token_hash, secure_enclave, revoked, last_seen_at, created_at) VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)').run('dev_direct', 'iPhone', 'ios', 'PK2', sha(direct), ts, ts)
-  raw.close()
-
-  const { call, auth, app, socket, cleanup } = await setup(dir)
+  paired('dev_direct', direct)
   // Same token, no new pairing: the HTTP API and the live socket accept it through faro-tsnet.
   assert.equal((await call('GET', '/api/state', { token, headers: viaTsnet() })).status, 200)
   const ws = await socket((w) => w.send(JSON.stringify({ type: 'auth', token })), viaTsnet())

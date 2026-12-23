@@ -446,7 +446,7 @@ test('a notice keeps the same number on iOS, the one the native code computes', 
 test('wiring: every server event reaches the notices, seen goes to the server, and the shell starts them once', () => {
   assert.match(read('../src/api/store.ts'), /import \{ (?:\w+, )*handleNoticeEvent \} from '\.\/notifications'[\s\S]*\n  handleNoticeEvent\(e\)\n/)
   const notices = read('../src/api/notifications.ts')
-  assert.match(notices, /\.post\('\/api\/notifications\/seen', \{ ids, read \}\)/)
+  assert.match(notices, /\.post\('\/api\/notifications\/seen', \{ ids, read: !!did, away: did === 'away' \}\)/)
   assert.match(notices, /lockWords\(n, lockSafe\)/)
   assert.match(read('../src/api/notices/iphone.ts'), /iosAskActions\(ask, lockSafe\)/)
   assert.match(read('../src/App.tsx'), /useNotices\(place, settings\)/)

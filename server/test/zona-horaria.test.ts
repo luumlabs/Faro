@@ -93,3 +93,34 @@ test('un servidor que arranca en otra zona que la de su última vez lleva las ru
   resetZone()
   assert.equal(followZone(db, tasks, () => '/var/db/timezone/zoneinfo/America/New_York'), null)
 })
+
+test('a look that comes back by days keeps its hour in the new zone; one every few hours, and one on its own, their instant', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'faro-zona-'))
+  const db = new Db(dir)
+  const saved = process.env.TZ
+  process.env.TZ = 'Europe/Madrid'
+  resetZone()
+  t.after(() => {
+    if (saved === undefined) delete process.env.TZ
+    else process.env.TZ = saved
+    resetZone()
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const ts = new Date().toISOString()
+  db.insert('agents', { id: 'agt_main', name: 'Faro', role: 'main', glyph: 'sun', color: '#000', provider: 'x', model: 'y', created_at: ts, updated_at: ts })
+  const tomorrow = new Date()
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  tomorrow.setHours(8, 0, 0, 0)
+  const look = (id: string, every?: number) => db.insert('checks', { id, agent_id: 'agt_main', due_at: tomorrow.toISOString(), reason: 'x', what: id, status: 'pending', created_at: ts, repeat: every ? JSON.stringify({ every, anchor: tomorrow.toISOString() }) : null })
+  look('daily', 1440); look('weekly', 10080); look('hours', 180); look('once')
+  followZone(db, new Tasks(db), () => '/zoneinfo/Europe/Madrid')
+  followZone(db, new Tasks(db), () => '/zoneinfo/America/New_York')
+  const at = (id: string) => db.get<{ due_at: string; repeat: string | null }>('SELECT due_at, repeat FROM checks WHERE id = ?', id)!
+  for (const id of ['daily', 'weekly']) {
+    assert.equal(new Date(at(id).due_at).getHours(), 8, id)
+    assert.equal(new Date(JSON.parse(at(id).repeat!).anchor).getHours(), 8, id)
+  }
+  assert.equal(at('hours').due_at, tomorrow.toISOString())
+  assert.equal(at('once').due_at, tomorrow.toISOString())
+})

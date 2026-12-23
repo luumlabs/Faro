@@ -1,72 +1,74 @@
 /*
- * La luz en las gráficas del chat (chat/Chart.tsx, chat/Visual.tsx, chat/plot/{Controls,Numbers,Legend}.tsx): lo que
- * el chat pone alrededor del kit de la luz (explore.css). Los dibujos de control junto al título, la leyenda que se
- * toca, los puntos de cada serie bajo la luz de una línea, la tabla que se ordena y se copia, y la gráfica en grande.
- * Todo con el prefijo `pl-`: un nombre de clase suelto ya vació la app una vez (ui/test/estilos-armazon.test.ts).
+ * The light over the charts of a conversation (chat/Chart.tsx, chat/Visual.tsx and chat/plot/{Controls,Numbers,Legend,
+ * Ruler}.tsx): what the chat puts round the kit of the light (explore.css). The two small drawings at the end of a
+ * title, the names that can be touched, the dots of each series of a line under the light, the table that sorts and
+ * copies, and a chart seen large. All with the prefix `pl-`: a loose class name once emptied the app
+ * (ui/test/estilos-armazon.test.ts).
  *
- * Va después de plot.css, visual.css y deck.css (chat/Visual.tsx), así que sus reglas ganan a las de la gráfica en
- * reposo sin subir la especificidad.
+ * It goes after plot.css, visual.css and deck.css (chat/Visual.tsx), so its rules win over those of the chart at rest
+ * without a heavier selector.
  */
 
-/* Acciones junto al título, con su etiqueta visible. */
+/* The title, and at its end two small drawings: its numbers and seeing it large. They never go down under it. */
 .vis-chart > figcaption.pl-cap {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 12px;
 }
 .pl-titleblock {
   display: grid;
   gap: 4px;
-  flex: 1 1 12rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .pl-controls {
   position: relative;
+  grid-column: 2;
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  max-width: 100%;
-}
-.pl-view-switch {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 2px;
-  padding: 2px;
-  border-radius: var(--r-s);
-  background: var(--paper-raised);
-  box-shadow: var(--edge);
+  /* Their boxes are wider than their drawings: the drawings line up with the edge of the page and with the title. */
+  margin: -4px -6px -4px 0;
 }
 .pl-ctl {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: .4em;
-  min-width: 36px;
-  min-height: 36px;
-  padding-inline: .6em;
-  border: 1px solid transparent;
-  border-radius: var(--r-s);
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
   color: var(--ink);
-  font: 550 .8125rem/1.25 var(--sans);
   cursor: pointer;
   transition: background-color var(--quick) var(--ease);
 }
-.pl-ctl:hover, .pl-ctl:focus-visible, .pl-ctl[aria-pressed='true'] {
+.pl-ctl .ex-glyph {
+  opacity: 0.68;
+  transition: opacity var(--quick) var(--ease);
+}
+.pl-ctl:is(:hover, :focus-visible, [aria-pressed='true']) .ex-glyph,
+.pl-ctl .ex-24 {
+  opacity: 1;
+}
+.pl-ctl:hover,
+.pl-ctl[aria-pressed='true'] {
   background: var(--paper-sunk);
-  border-color: var(--line);
 }
-.pl-view-switch .pl-ctl[aria-pressed='true'] {
-  background: var(--control-lens);
-  box-shadow: var(--control-lens-shadow);
+.pl-ctl:focus-visible {
+  outline: 2px solid var(--lamp);
+  outline-offset: 1px;
 }
-@media (pointer: coarse) {
-  .pl-ctl {
-    min-width: 44px;
-    min-height: 44px;
+/* With a finger each is touched in 44 points without looking any larger. */
+@media (hover: none), (pointer: coarse) {
+  .pl-controls {
+    gap: 12px;
+  }
+  .pl-ctl::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
 }
 
@@ -83,7 +85,7 @@
   visibility: hidden;
 }
 
-/* ── La gráfica con su luz, y los puntos de cada serie de una línea bajo la luz ── */
+/* ── The chart with its light, and the dot of each series of a line under it ── */
 
 .pl-stage {
   position: relative;
@@ -104,39 +106,10 @@
   transition: none;
 }
 .pl-dot {
-  fill: color-mix(in srgb, var(--c) 70%, var(--ink));
+  fill: var(--line-ink, var(--ink));
   stroke: var(--paper);
   stroke-width: 2;
   paint-order: stroke;
-}
-.pl-dot.s0 {
-  fill: var(--ink);
-}
-
-/* Los tonos de lo que el chat dibuja fuera de la gráfica: las gotas de la leyenda y esos puntos. */
-.pl-drop.s0,
-.pl-dot.s0 {
-  --c: var(--ink);
-}
-.pl-drop.s1,
-.pl-dot.s1 {
-  --c: var(--wash-sea);
-}
-.pl-drop.s2,
-.pl-dot.s2 {
-  --c: var(--wash-light);
-}
-.pl-drop.s3,
-.pl-dot.s3 {
-  --c: var(--wash-rose);
-}
-.pl-drop.s4,
-.pl-dot.s4 {
-  --c: var(--wash-sand);
-}
-.pl-drop.s5,
-.pl-dot.s5 {
-  --c: var(--ink-faint);
 }
 
 /* ── Un flujo tiene su propia luz, sobre el agua: las capas del kit se apartan (la ficha sigue siendo la suya) ── */
@@ -297,27 +270,73 @@
   stroke-linecap: round;
 }
 
-/* ── La leyenda: una gota pintada delante de cada nombre; con varias series, cada nombre se toca ── */
+/* ── The names of the series: in the legend, each after its mark, or where its line ends ── */
 
+/* The mark of a shape: a drop of its ink. It fills half its canvas, so at 16 px it measures 8. */
 .pl-drop {
   flex: none;
-  /* La gota ocupa la mitad de su lienzo: a 16 px mide 8, lo que se ve bien en un teléfono (el margen guarda el hueco de antes). */
   width: 16px;
   height: 16px;
   margin: 0 -2.5px;
   overflow: visible;
   transform: translateY(2.5px);
   fill: var(--c);
-  stroke: color-mix(in srgb, var(--c) 62%, var(--ink));
-  stroke-width: 1.1;
 }
-.pl-drop.s0,
+.pl-drop.s0 {
+  fill: var(--ink-thin);
+  stroke: var(--ink-rim);
+  stroke-width: 1.5;
+}
+.pl-drop.s1 {
+  --c: var(--wash-sea);
+}
+.pl-drop.s2 {
+  --c: var(--wash-light);
+}
+.pl-drop.s3 {
+  --c: var(--wash-rose);
+}
+.pl-drop.s4 {
+  --c: var(--wash-sand);
+}
 .pl-drop.s5 {
-  stroke: none;
+  --c: var(--ink-faint);
+}
+/* The hatch of a tone that comes round again: the bars' own strokes, inside the drop. */
+.pl-drop .pl-pen {
+  fill: none;
+  stroke: var(--ink);
+  stroke-opacity: 0.6;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+.pl-drop .pl-pen.paper {
+  stroke: var(--paper);
+  stroke-opacity: 0.8;
+}
+/* The mark of a line, a stroke of it; of a dot, the dot. */
+.pl-stroke {
+  flex: none;
+  align-self: center;
+  width: 26px;
+  height: 12px;
+  overflow: visible;
+}
+.pl-stroke.dot {
+  width: 12px;
 }
 .plot-legend .pl-name {
   position: relative;
   min-width: 0;
+}
+.pl-key,
+.pl-end {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  transition: opacity var(--calm) var(--ease);
 }
 .pl-key {
   position: relative;
@@ -326,19 +345,39 @@
   gap: 7px;
   min-width: 0;
   padding: 2px 0;
-  border: 0;
-  background: none;
   color: inherit;
   font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: opacity var(--calm) var(--ease);
 }
 .pl-key:hover .pl-name,
 .pl-key[aria-pressed='true'] .pl-name {
   color: var(--ink);
 }
-.pl-key:focus-visible {
+/* A name after the end of its line, on its edge of paper where it runs over the plot's hairlines. */
+.pl-end {
+  position: absolute;
+  z-index: 1;
+  color: var(--ink-soft);
+  font: 500 11px/18px var(--sans);
+  white-space: nowrap;
+  text-shadow:
+    0 0 2px var(--paper),
+    0 0 2px var(--paper),
+    0 0 3px var(--paper),
+    0 0 4px var(--paper);
+}
+.pl-end::before {
+  content: '';
+  position: absolute;
+  inset: -4px -8px;
+}
+.pl-end:hover,
+.pl-end[aria-pressed='true'] {
+  color: var(--ink);
+}
+.pl-end[data-off] {
+  opacity: 0.4;
+}
+:is(.pl-key, .pl-end):focus-visible {
   outline: 2px solid var(--lamp);
   outline-offset: 3px;
   border-radius: 4px;
@@ -349,13 +388,12 @@
     align-items: center;
   }
 }
-/* Las series que no están delante se retiran como en la gráfica. */
+/* The series that are not in front step back as in the chart. */
 .plot-legend li[data-off] {
   opacity: 0.38;
 }
-/* La que está sola, y la parte que alumbra la luz: una pincelada de tinta bajo su nombre, como lo elegido. */
-.pl-key[aria-pressed='true'] .pl-name::after,
-.plot-legend li[data-lit] .pl-name::after {
+/* The one on its own, and the part the light is on: a stroke of ink under its name, as under whatever is picked. */
+:is(.pl-key[aria-pressed='true'], .plot-legend li[data-lit]) .pl-name::after {
   content: '';
   position: absolute;
   left: -2px;

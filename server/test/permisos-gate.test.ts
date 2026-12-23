@@ -243,34 +243,13 @@ test('A4b: on a Faro Server base «Siempre» for the workspace desktop names it;
 
 // ── A7 · Duplicates ──
 
-test('A7: the same rule twice is one rule; the one-time cleanup merges exact copies (uses, budget) and nothing else', () => {
-  const { db, dir, cleanup } = fresh()
+test('A7: the same rule twice is one rule', () => {
+  const { db, cleanup } = fresh()
   const p = new Policy(db)
   const first = allow(p, { agentId: 'a', category: 'credentials', tool: 'browser_fill_login', conditions: { domain: 'accounts.google.com' }, note: 'Creada al aprobar: A' })
   const again = allow(p, { agentId: 'a', category: 'credentials', tool: 'browser_fill_login', conditions: { domain: 'https://www.accounts.google.com/' }, note: 'Creada al aprobar: B' })
   assert.equal(again.id, first.id)
   assert.equal(p.rules().length, 1)
-  // Copies left by older versions (inserted directly), plus rules that differ in one thing each.
-  const row = (id: string, extra: Record<string, unknown> = {}) =>
-    db.insert('rules', { id, agent_id: 'a', category: 'payments', tool: '*', conditions: JSON.stringify({ domain: 'shop.com', maxAmountCents: 5000, budget: { amountCents: 9000, period: 'month' } }), effect: 'allow', note: 'Tienda', uses: 0, created_at: new Date().toISOString(), ...extra })
-  row('rul_kept', { uses: 7 })
-  row('rul_copy1', { uses: 2 })
-  row('rul_copy2', { conditions: JSON.stringify({ budget: { period: 'month', amountCents: 9000 }, maxAmountCents: 5000, domain: 'shop.com' }) })
-  row('rul_note', { note: 'Otra nota' })
-  row('rul_agent', { agent_id: 'b' })
-  row('rul_effect', { effect: 'deny' })
-  db.insert('ledger', { id: 'pay_1', agent_id: 'a', rule_id: 'rul_copy1', merchant: 'shop.com', amount_cents: 4000, currency: 'USD', status: 'submitted', created_at: new Date().toISOString() })
-  db.setSetting('upgrade.rules.dedupe.v1', false)
-  const q = new Policy(db)
-  const ids = q.rules().map((r) => r.id).sort()
-  assert.deepEqual(ids, [first.id, 'rul_agent', 'rul_effect', 'rul_kept', 'rul_note'].sort())
-  assert.equal(q.rules().find((r) => r.id === 'rul_kept')!.uses, 9)
-  assert.equal(q.spentCents('rul_kept', 'month'), 4000, 'what was paid under a copy counts against the rule that stays')
-  // Once: a copy inserted later stays until addRule meets it (the cleanup does not run on every boot).
-  row('rul_late')
-  new Policy(db)
-  assert.ok(new Policy(db).rules().some((r) => r.id === 'rul_late'))
-  void dir
   cleanup()
 })
 

@@ -1,11 +1,12 @@
 import { fit, textWidth, wrapTwo } from './geometry.ts'
 import { given, plotHeight } from './layout.ts'
 import { finite } from './plot.ts'
-import type { QuadrantChart, Tone } from './types.ts'
+import { toldOf, type Told } from './tones.ts'
+import type { QuadrantChart } from './types.ts'
 
 /*
  * A 2×2 matrix laid out on a sheet (chat/plot/Quadrant.tsx): two axes of ink that cross, each with the name of its
- * measure at its end; four fields of faint wash that meet at them, each with its name in a corner; and the points,
+ * measure at its end; four fields that meet at them, each with its name in a corner; and the points,
  * each with its name beside it. Pure arithmetic: automatic 0–100 or symmetric data domains, a name for every point
  * placed where it touches no other and inside its own point's field (the axes are walls to a name: it goes to the
  * other side of its dot, in two lines, or off on a short line of ink, before it ever crosses one; and it is never
@@ -27,14 +28,10 @@ export interface PlacedQuadrantPoint {
   labelFit: string
   lines: string[]
   detail?: string
-  /** Its wash: 0 when it is ink (a dot, or a ring), else 1 sea, 2 light, 3 rose: only the tone she gave. */
-  tone: number
-  /** She gave it a tone: its blot is loaded. */
-  told: boolean
-  /** A blot of wash under its dot: only when she gave it a tone (a wash means a tone and nothing else). */
-  blot: boolean
-  /** A hollow ring of ink round its dot: the size of a point she gave no tone (its radius is `r`). */
-  ring: boolean
+  /** What the disc round its dot wears for the tone it was given. */
+  told?: Told
+  /** A disc of radius `r` round its dot: it has a tone, a size, or both. With neither it is only a dot of ink. */
+  disc: boolean
   /** Its name had no room in its own field and is written across an axis (never over the crossing). */
   crosses: boolean
   xVal: number
@@ -64,8 +61,6 @@ export interface QuadrantField {
   y: number
   w: number
   h: number
-  /** 1 sea (top left), 2 light (top right), 3 rose (bottom left), 4 sand (bottom right). */
-  tone: number
   name?: QuadrantName
 }
 
@@ -131,14 +126,6 @@ function safeAxis(values: readonly number[], in0100: boolean): { min: number; ma
       return Number.isFinite(u) ? Math.max(0, Math.min(1, u)) : 0.5
     },
   }
-}
-
-/** The wash a tone she gave means (good sea, warning and accent light, bad rose); 0 when it is none or only neutral. */
-function pointTone(tone: Tone | undefined): number {
-  if (tone === 'good') return 1
-  if (tone === 'warning' || tone === 'accent') return 2
-  if (tone === 'bad') return 3
-  return 0
 }
 
 interface Box {
@@ -230,7 +217,7 @@ function build(c: QuadrantChart, W: number, H: number): QuadrantLayout {
   const sizes = raw.map((p) => p.size).filter(finite)
   const maxSize = Math.max(1e-9, ...sizes)
   const sized = sizes.length > 0
-  /** A dot of ink; with a tone a blot of wash, with a size alone a ring of ink: as wide across as its size's root. */
+  /** A dot of ink; with a tone or a size, the disc round it: as wide across as its size's root. */
   const radius = (sz: number | undefined, round: boolean) => {
     if (!round) return 3.8
     if (!finite(sz) || !sizes.length) return sized ? 5 : 6.5
@@ -249,10 +236,10 @@ function build(c: QuadrantChart, W: number, H: number): QuadrantLayout {
   const half = Math.max(40, Math.min(mx - x0, x1 - mx) - 20)
   const fieldName = (text: string, at: Omit<QuadrantName, 'text'>): QuadrantName | undefined => (text ? { text: fit(text, QUAD.field, half), ...at } : undefined)
   const fields: QuadrantField[] = [
-    { x: x0, y: y0, w: mx - x0, h: my - y0, tone: 1, name: fieldName(quads[0], { x: r1(x0 + 10), y: r1(y0 + 17), anchor: 'start' }) },
-    { x: mx, y: y0, w: x1 - mx, h: my - y0, tone: 2, name: fieldName(quads[1], { x: r1(x1 - 10), y: r1(y0 + 17), anchor: 'end' }) },
-    { x: x0, y: my, w: mx - x0, h: y1 - my, tone: 3, name: fieldName(quads[2], { x: r1(x0 + 10), y: r1(y1 - 9), anchor: 'start' }) },
-    { x: mx, y: my, w: x1 - mx, h: y1 - my, tone: 4, name: fieldName(quads[3], { x: r1(x1 - 10), y: r1(y1 - 9), anchor: 'end' }) },
+    { x: x0, y: y0, w: mx - x0, h: my - y0, name: fieldName(quads[0], { x: r1(x0 + 10), y: r1(y0 + 17), anchor: 'start' }) },
+    { x: mx, y: y0, w: x1 - mx, h: my - y0, name: fieldName(quads[1], { x: r1(x1 - 10), y: r1(y0 + 17), anchor: 'end' }) },
+    { x: x0, y: my, w: mx - x0, h: y1 - my, name: fieldName(quads[2], { x: r1(x0 + 10), y: r1(y1 - 9), anchor: 'start' }) },
+    { x: mx, y: my, w: x1 - mx, h: y1 - my, name: fieldName(quads[3], { x: r1(x1 - 10), y: r1(y1 - 9), anchor: 'end' }) },
   ]
   // The axes: out to a little past the fields, so each ends in the margin with its arrow and its name beside it.
   const axes: QuadrantLayout['axes'] = {
@@ -269,22 +256,18 @@ function build(c: QuadrantChart, W: number, H: number): QuadrantLayout {
   const reserved: Box[] = fields.flatMap((q) => box(q.name, QUAD.field, NARROW))
 
   const dots = raw.map((p, i) => {
-    const told = pointTone(p.tone)
-    // A wash means a tone she gave, and nothing else: a size alone is a ring of ink, so no point wears the colour of its field.
-    const blot = told !== 0
-    const ring = !blot && sized && finite(p.size)
+    const told = toldOf(p.tone)
+    const disc = told !== undefined || (sized && finite(p.size))
     const quadIx = p.y >= midY ? (p.x < midX ? 0 : 1) : p.x < midX ? 2 : 3
     return {
       i,
       p,
       told,
-      blot,
-      ring,
+      disc,
       px: r1(x(p.x)),
       py: r1(y(p.y)),
-      r: r1(radius(p.size, blot || ring)),
+      r: r1(radius(p.size, disc)),
       quadIx,
-      tone: told,
     }
   })
   // The name of the horizontal axis is written at its right end, over the line, or under it, or a little further in,
@@ -384,10 +367,8 @@ function build(c: QuadrantChart, W: number, H: number): QuadrantLayout {
       labelFit: at ? at.lines.join(' ') : '',
       lines: at?.lines ?? [],
       detail: d.p.detail,
-      tone: d.tone,
-      told: d.told !== 0,
-      blot: d.blot,
-      ring: d.ring,
+      told: d.told,
+      disc: d.disc,
       crosses: at?.crosses ?? false,
       xVal: d.p.x,
       yVal: d.p.y,

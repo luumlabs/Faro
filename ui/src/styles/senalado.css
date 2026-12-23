@@ -225,7 +225,7 @@
 }
 /* Las palabras de Faro que ella señaló: la luz pasa una vez por encima, donde están. */
 .prose[data-pointed] {
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--wash-light) 45%, transparent) 30%, color-mix(in srgb, var(--wash-light) 45%, transparent) 70%, transparent) no-repeat;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--mark-wash-light) 45%, transparent) 30%, color-mix(in srgb, var(--mark-wash-light) 45%, transparent) 70%, transparent) no-repeat;
   background-size: 45% 100%;
   animation: rf-pass 1500ms var(--ease-out) both;
 }

@@ -24,25 +24,50 @@ class PortalMonitor:
             raise
         finally:
             peer.close()
-        self.reader = self.channel.makefile("rb")
+        self.buffer = bytearray()
+        self.late = False
         self.lock = threading.Lock()
         self.size = None
+
+    def receive(self, count):
+        while len(self.buffer) < count:
+            part = self.channel.recv(1 << 20)
+            require(part, "guest_unavailable")
+            self.buffer += part
+
+    def answer(self):
+        """The next answer of the helper, once it is whole: what arrived before a timeout waits in the buffer."""
+        while not self.buffer.count(b"\n", 0, 128):
+            require(len(self.buffer) < 128, "guest_unavailable")
+            self.receive(len(self.buffer) + 1)
+        start = self.buffer.index(b"\n") + 1
+        fields = self.buffer[:start].split()
+        require(len(fields) == 6, "guest_unavailable")
+        kind = fields[0]
+        w, h, x, y, sequence = map(int, fields[1:])
+        require(kind == b"N" or 0 < w <= 16384 and 0 < h <= 16384 and w * h <= 40 * 1024 * 1024, "guest_unavailable")
+        end = start + (w * h * 4 if kind == b"F" else 0)
+        self.receive(end)
+        pixels = self.buffer[start:end]
+        del self.buffer[:end]
+        return kind, w, h, x, y, sequence, pixels
 
     def read(self, op):
         with self.lock:
             try:
+                if self.late:
+                    # What the last question got too late is not the answer to this one.
+                    self.answer()
+                    self.late = False
                 self.channel.sendall(op)
-                fields = self.reader.readline(128).split()
-                require(len(fields) == 6 and fields[0] in (op, b"N"), "guest_unavailable")
-                w, h, x, y, sequence = map(int, fields[1:])
-                require(fields[0] != b"N", "observe_again")
-                require(0 < w <= 16384 and 0 < h <= 16384 and w * h <= 40 * 1024 * 1024, "guest_unavailable")
-                if op == b"P":
-                    return w, h, x, y, sequence
-                pixels = self.reader.read(w * h * 4)
-                require(len(pixels) == w * h * 4, "guest_unavailable")
+                self.late = True
+                kind, w, h, x, y, sequence, pixels = self.answer()
+                self.late = False
             except (OSError, ValueError) as error:
                 raise Refused("guest_unavailable") from error
+        require(kind != b"N", "observe_again")
+        if op == b"P":
+            return w, h, x, y, sequence
         image = Image.frombytes("RGB", (w, h), pixels, "raw", "BGRX")
         image.thumbnail((1920, 1080), Image.Resampling.BILINEAR)
         self.size = image.size
@@ -77,7 +102,6 @@ class PortalMonitor:
         raise Refused("observe_again")
 
     def close(self):
-        self.reader.close()
         self.channel.close()
         try:
             self.child.wait(timeout=.4)

@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { quickRetries } from './support/wait.ts'
 
 /*
  * The agent loop, permissions and approvals in depth: one test per finding, on a real App with a scripted model and a
@@ -442,11 +443,12 @@ test('an overload the provider reports inside the stream is asked for again, lik
   e.app.db.close()
 })
 
-test('H4: three broken replies in a row end with a clear message, not silence', async () => {
+test('H4: three broken replies in a row end with a clear message, not silence', async (t) => {
+  quickRetries(t)
   const e = setup()
   script = () => ({ error: new ProviderError('El modelo dejó de enviar la respuesta (90 s sin datos)', undefined, true, 'stream_idle') })
   e.app.runtime.send(e.c.id, { text: 'Hola', source: 'mac' })
-  await until(() => !e.app.runtime.running().length && requests.length >= 3, 15_000)
+  await until(() => !e.app.runtime.running().length && requests.length >= 3)
   assert.equal(requests.length, 3)
   const last = e.app.conversations.messages(e.c.id).at(-1)!
   assert.equal(last.source, 'error')

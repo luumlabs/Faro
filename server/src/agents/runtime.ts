@@ -18,7 +18,7 @@ import type { StoredRef } from '../../../shared/articles.ts'
 import type { ChatMessage, ImagePart, ModelInfo, ProviderConfig, ReasoningLevel, ToolCall, ToolSpec, Usage } from '../providers/types.ts'
 import type { Tool, ToolContext, ToolQuestion, ToolResult } from '../tools/types.ts'
 import { toolResultMessage } from '../tools/types.ts'
-import { handsFor, recollect } from '../memory/recollect.ts'
+import { handsFor, inHand, recollect } from '../memory/recollect.ts'
 import { handsBlock, recollectionBlock, type Told } from '../memory/told.ts'
 import { agoWords } from '../memory/when.ts'
 import { activityScope, isHers, newsTaken, type Task, type TaskNews } from '../services/basics.ts'
@@ -2126,11 +2126,12 @@ export class Runtime {
     // is told again.
     const toldHere = (text: string) => !!app.db.get('SELECT 1 FROM messages WHERE conversation_id = ? AND seq > ? AND id != ? AND instr(context, ?) > 0 LIMIT 1', conversationId, conversation.summaryUntil, opened.id, text)
     const toldBefore = remembered.filter((t) => toldHere(t.mark))
-    // What the two have in hand, as anyone who works with her would have it in mind (memory/recollect.ts handsFor). Of
-    // what the window already tells, only what has changed since.
-    const hands = hers && !companion && !input.hidden
-      ? handsFor(app, { agentId: agent.id, conversationId, text: recallQuery, seq: openedList[0]!.seq, clean: cleanChat, tainted: conversation.tainted || !!opts.tainted, bank: ceiling }).filter((t) => !remembered.some((r) => r.ref === t.ref) && !toldHere(t.mark))
-      : []
+    // What the two have in hand, as anyone who works with her would have it in mind (memory/recollect.ts handsFor): the
+    // vigía and the morning brief weigh what is new against it. Of what the window already tells, only what has changed
+    // since.
+    const reads = { agentId: agent.id, conversationId, clean: cleanChat, tainted: conversation.tainted || !!opts.tainted, bank: ceiling }
+    const hands = (opts.alone === 'vigia' || opts.alone === 'brief' ? inHand(app, reads) : hers && !companion && !input.hidden ? handsFor(app, { ...reads, text: recallQuery, seq: openedList[0]!.seq }) : [])
+      .filter((t) => !remembered.some((r) => r.ref === t.ref) && !toldHere(t.mark))
     const past = [recollectionBlock(remembered.filter((t) => !toldBefore.includes(t))), handsBlock(hands)].filter(Boolean).join('\n')
     // Those left out live in an earlier message of the window. A compaction during the turn (on the budget, one in
     // the background, or after a refusal as too long) can fold that message into the summary, which keeps only what was
@@ -4936,13 +4937,10 @@ export class Runtime {
 
   /**
    * Delivery receipts (resume() with a deliveryKey) older than RECEIPT_KEEP_MS go: every producer marks its own
-   * delivery right after the receipt, so only a crash in between ever reads one again. Receipts written before they
-   * were dated count from now.
+   * delivery right after the receipt, so only a crash in between ever reads one again.
    */
   pruneReceipts(at = Date.now()): number {
-    const db = this.app.db
-    db.run("UPDATE settings SET value = ? WHERE key LIKE 'resume.receipt:%' AND value = 'true'", JSON.stringify(new Date(at).toISOString()))
-    return Number(db.run("DELETE FROM settings WHERE key LIKE 'resume.receipt:%' AND value < ?", JSON.stringify(new Date(at - RECEIPT_KEEP_MS).toISOString())).changes)
+    return Number(this.app.db.run("DELETE FROM settings WHERE key LIKE 'resume.receipt:%' AND value < ?", JSON.stringify(new Date(at - RECEIPT_KEEP_MS).toISOString())).changes)
   }
 
   /**

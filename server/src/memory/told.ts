@@ -1,4 +1,4 @@
-import type { Db } from '../db.ts'
+import type { Base } from '../services/erase.ts'
 
 /*
  * What a conversation is told of another one: the lines a turn's <contexto> remembers (memory/recollect.ts) and what
@@ -57,7 +57,7 @@ const ROOMS: Record<string, [table: string, rooms: string]> = {
  * Takes out of every other conversation what it was told of this one, which is being erased. Called while its rows are
  * still there: the references are read against them. Returns the ids of the steps it changed (what the chat shows).
  */
-export function unsay(db: Db, conversationId: string): string[] {
+export function unsay(db: Base, conversationId: string): string[] {
   const known = new Map<string, boolean>()
   const from = (ref: string): boolean => {
     let mine = known.get(ref)
@@ -78,10 +78,10 @@ export function unsay(db: Db, conversationId: string): string[] {
 }
 
 /** The same for something in hand she asked not to keep. */
-export const unsayMatter = (db: Db, matterId: string): string[] => sweep(db, (line) => line.includes(`[${matterId}]`))
+export const unsayMatter = (db: Base, matterId: string): string[] => sweep(db, (line) => line.includes(`[${matterId}]`))
 
 /** Takes the lines that `names` says out of every context and every memory read but those of `except`. */
-function sweep(db: Db, names: (line: string) => boolean, except = ''): string[] {
+function sweep(db: Base, names: (line: string) => boolean, except = ''): string[] {
   /** A text without those lines, nor a heading left with nothing under it. */
   const without = (text: string): string | undefined => {
     const lines = text.split('\n')

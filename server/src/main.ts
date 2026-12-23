@@ -2,10 +2,12 @@
 // With the additional terms under section 7 of the license in NOTICE.md, at the root of the repository.
 import { createServer } from 'node:http'
 import { assertWorkRootApart, checkLocalSandbox } from './tools/seatbelt.ts'
-import { defaultDataDir } from './host-paths.ts'
+import { developmentDataDir, serverDataDir } from './host-paths.ts'
+import { DataInUse, holdData } from './data-lock.ts'
 import { HeadlessBase } from './headless/base.ts'
 import { App } from './app.ts'
 import { NewerDatabase } from './db.ts'
+import { isTransientWrite } from './services/backups.ts'
 import { NEWER_DATA_EXIT } from '../../shared/newer-data.ts'
 import { Auth } from './api/auth.ts'
 import { bus } from './bus.ts'
@@ -16,7 +18,7 @@ import { log, token } from './util.ts'
 
 /*
  * The Faro server ("agentd"). Normally started by the desktop app, which passes:
- *   FARO_DATA_DIR      where the database and media live
+ *   FARO_DATA_DIR      where the database and media live (by hand, without it: the development app's own)
  *   FARO_PORT          local port (bound to 127.0.0.1 only; the tailnet reaches it through faro-tsnet)
  *   FARO_TOKENS_VIA_IPC=1  then sends {type:'tokens', admin, strong, bridge, proxy} over IPC: the desktop's token,
  *                          the strong token Electron's main process sends only after Touch ID, the agents'
@@ -27,7 +29,8 @@ import { log, token } from './util.ts'
  */
 const headless = process.env.FARO_SERVER_ONLY === '1'
 if (headless) process.umask(0o077)
-const dataDir = process.env.FARO_DATA_DIR ?? defaultDataDir()
+// The desktop always says where its data is; a server started by hand keeps its own, never the installed app's.
+const dataDir = headless ? serverDataDir() : (process.env.FARO_DATA_DIR ?? developmentDataDir())
 // An agents' work folder inside another base's (FARO_WORK_DIR) is said before anything is opened.
 assertWorkRootApart()
 
@@ -56,26 +59,33 @@ async function receiveTokens(): Promise<{ admin: string; strong: string; bridge:
 const base = headless ? new HeadlessBase(dataDir) : undefined
 const tokens = base ? { admin: token(), strong: token(), bridge: token(), proxy: token() } : await receiveTokens()
 if (base) process.once('exit', () => base.close())
-/** Flush before synchronous SQLite checks/copies, so the desktop sees the phase even while Node is busy. */
-async function reportStarting(phase: 'database' | 'services') {
-  if (!process.send) return
-  await new Promise<void>((resolve) => process.send!({ type: 'starting', phase }, () => resolve()))
+/** Flushed before what follows (a synchronous check or copy of the database, an exit), so the desktop hears it in time. */
+async function tellDesktop(message: { type: 'starting'; phase: 'database' | 'services' } | { type: 'startup:error'; code: 'EADDRINUSE' | 'EBUSY' | 'ENOSPC' }) {
+  if (process.send) await new Promise<void>((resolve) => process.send!(message, () => resolve()))
 }
-await reportStarting('database')
-// Publish the first catalog and plugin state with the result already known.
-if (process.platform === 'linux') await checkLocalSandbox()
-let app: App
-try {
-  app = new App(base ? { dataDir, host: 'server', secrets: base.secrets } : { dataDir })
-} catch (e) {
-  // Data a newer Faro wrote (an update was undone): not opened, not changed; the desktop says so and does not try again.
+/** What another try would only find again (data in use, a disk with no room) goes to the desktop by name: it says so and waits. */
+async function cannotStart(e: unknown): Promise<never> {
+  // Data a newer Faro wrote (an update was undone): not opened, not changed.
   if (e instanceof NewerDatabase) {
     log.error(e.message)
-    process.exit(NEWER_DATA_EXIT)
+    return process.exit(NEWER_DATA_EXIT)
   }
-  throw e
+  log.error('Faro no pudo iniciar:', e)
+  if (e instanceof DataInUse) await tellDesktop({ type: 'startup:error', code: 'EBUSY' })
+  else if (isTransientWrite(e) || (e as NodeJS.ErrnoException)?.code === 'ENOSPC') await tellDesktop({ type: 'startup:error', code: 'ENOSPC' })
+  return process.exit(1)
 }
-await reportStarting('services')
+await tellDesktop({ type: 'starting', phase: 'database' })
+// Publish the first catalog and plugin state with the result already known.
+if (process.platform === 'linux') await checkLocalSandbox()
+async function openData(): Promise<App> {
+  if (base) return new App({ dataDir, host: 'server', secrets: base.secrets })
+  const held = holdData(dataDir)
+  process.once('exit', () => held.close())
+  return new App({ dataDir })
+}
+const app = await openData().catch(cannotStart)
+await tellDesktop({ type: 'starting', phase: 'services' })
 // A standalone Mac base coexists with Faro.app. Keep its OAuth redirect usable across restarts.
 const rememberPort = headless && process.platform === 'darwin' && process.env.FARO_PORT === undefined
 const savedPort = rememberPort ? app.db.setting<number>('server.callbackPort', 0) : 0
@@ -113,8 +123,7 @@ server.once('listening', async () => {
     if (!process.send && !base) log.info(`token de desarrollo: ${tokens.admin}`)
     process.send?.({ type: 'ready', port: address.port })
   } catch (error) {
-    log.error('Faro no pudo iniciar:', error)
-    process.exit(1)
+    await cannotStart(error)
   }
 })
 
@@ -128,7 +137,7 @@ server.on('error', async (e: NodeJS.ErrnoException) => {
   }
   if (e.code === 'EADDRINUSE') {
     log.error(say('app.puertoOcupado', { port }))
-    if (process.send) await new Promise<void>((resolve) => process.send!({ type: 'startup:error', code: 'EADDRINUSE' }, () => resolve()))
+    await tellDesktop({ type: 'startup:error', code: 'EADDRINUSE' })
     // The Debian unit stops retrying on status 98 (RestartPreventExitStatus): starting over would find the port as busy.
     return process.exit(process.platform === 'linux' ? 98 : 1)
   }

@@ -1,7 +1,7 @@
-import financeFarewell from './financeFarewell.ts'
 import calendar from './calendar.ts'
 import computerLive from './computerLive.ts'
 // English: the same keys as Spanish, checked by TypeScript (Mirror) and by test/i18n.test.ts.
+import agenda from './agenda.ts'
 import agentTools from './agentTools.ts'
 import agents from './agents.ts'
 import app from './app.ts'
@@ -41,6 +41,7 @@ import prices from './prices.ts'
 import privacy from './privacy.ts'
 import proactive from './proactive.ts'
 import proactivity from './proactivity.ts'
+import promises from './promises.ts'
 import profiles from './profiles.ts'
 import protonSetup from './protonSetup.ts'
 import provenance from './provenance.ts'
@@ -53,6 +54,7 @@ import runtimes from './runtimes.ts'
 import secrets from './secrets.ts'
 import service from './service.ts'
 import skillTools from './skillTools.ts'
+import sources from './sources.ts'
 import today from './today.ts'
 import vault from './vault.ts'
 import vigia from './vigia.ts'
@@ -66,9 +68,9 @@ import selfTools from './selfTools.ts'
 import settings from './settings.ts'
 
 export default {
-  financeFarewell,
   calendar,
   computerLive,
+  agenda,
   agentTools,
   agents,
   app,
@@ -109,6 +111,7 @@ export default {
   proactive,
   proactivity,
   profiles,
+  promises,
   protonSetup,
   provenance,
   push,
@@ -120,6 +123,7 @@ export default {
   secrets,
   service,
   skillTools,
+  sources,
   today,
   vault,
   vigia,

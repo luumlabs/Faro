@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { paintShape } from '../src/art/paint-data.ts'
+import { bodyOf } from '../src/art/paint-data.ts'
 import { chevronPath } from '../src/components/chat/visual/geometry.ts'
-import { blotted, brushPath, diamondOutline, glazePath, GLAZES, headPath, keptLines, looseShape, ovalPath, patchPath, pen, pooled, seedFor, shapePath, underline } from '../src/components/chat/visual/scheme.ts'
+import { brushPath, diamondOutline, glazePath, GLAZES, headPath, looseShape, ovalPath, patchPath, pen, seedFor, shapePath, underline } from '../src/components/chat/visual/scheme.ts'
 
 /*
  * The hand of the schemes (components/chat/visual/scheme.ts): what the tree, the diagram and the quadrant draw in ink.
- *   - the same path and seed are the same line on every device, and a line drawn once is kept (the light finds it again);
+ *   - the same path and seed are the same line on every device;
  *   - every outline is written in M L Q C Z only (a wash cannot read an arc) and closed, so it can be washed as it is;
  *   - the tremor is small (about a pixel), the wash is a little off its line, and an arrow's head is never a machine's.
  */
@@ -20,17 +20,13 @@ function points(d: string): [number, number][] {
 }
 const SHAPES = ['box', 'pill', 'diamond', 'circle', 'blot'] as const
 
-test('a line of the pen is the same for the same seed, another for another, and is kept once drawn', () => {
+test('a line of the pen is the same for the same seed, and another for another', () => {
   const d = 'M10 10L200 12'
   const once = pen(d, 42)
   assert.equal(pen(d, 42), once)
   assert.notEqual(pen(d, 43), once)
   assert.notEqual(pen(d, 42, { amount: 1.6 }), once, 'a looser hand is another line')
   assert.match(once, /^[MQLZ0-9 .-]+$/)
-  const before = keptLines()
-  pen(d, 42)
-  pen(d, 42, { amount: 1.6 })
-  assert.equal(keptLines(), before, 'drawn again, nothing new is kept')
   assert.equal(pen('', 1), '', 'nothing to draw')
   // Where two lines of one hand share a stretch they are one line: the same seed puts the same tremor on the same place.
   const a = points(pen('M20 0L20 100', 7)).filter(([, y]) => y > 30 && y < 70)
@@ -55,7 +51,7 @@ test('every outline is closed and written in M L Q C Z, so a wash can read it; t
       const d = shapePath(shape, 10, 20, w, h)
       assert.match(d, /^[MLQCZ0-9 .-]+$/, `${shape}: no arc, no relative command`)
       assert.ok(d.endsWith('Z') && d.startsWith('M'), shape)
-      assert.doesNotThrow(() => paintShape(d, 5), `${shape} ${w}×${h} can be washed`)
+      assert.doesNotThrow(() => bodyOf(d, 5), `${shape} ${w}×${h} can be washed`)
       const pts = points(d)
       for (const [x, y] of pts) assert.ok(x >= 10 - 0.1 && x <= 10 + w + 0.1 && y >= 20 - 0.1 && y <= 20 + h + 0.1, `${shape}: ${x},${y} is outside its box`)
       assert.doesNotMatch(d, /NaN|Infinity/)
@@ -106,65 +102,29 @@ test('a leaf\'s line, the brush under a toned name and the patch under an arrow\
   assert.deepEqual([rule[0], rule.at(-1)], [[10, 40], [110, 39.8]])
   const brush = brushPath(10, 30, 100, 12)
   assert.match(brush, /^M[\d. ]+(C[\d. -]+)+Z$/)
-  assert.doesNotThrow(() => paintShape(brush, 3))
+  assert.doesNotThrow(() => bodyOf(brush, 3))
   for (const [x, y] of points(brush)) assert.ok(x >= 10 - 0.5 && x <= 110.5 && y >= 30 - 0.1 && y <= 42.1, `${x},${y} is outside its box`)
   const patch = patchPath(5, 5, 60, 15)
   assert.match(patch, /^[MLQZ0-9 .-]+$/)
-  assert.doesNotThrow(() => paintShape(patch, 3))
+  assert.doesNotThrow(() => bodyOf(patch, 3))
 })
 
-test('a small blot is painted by the calendar\'s hand, the same each time, and kept', () => {
-  const d = ovalPath(40, 40, 16, 16)
-  const once = blotted(d, 5)
-  assert.deepEqual(blotted(d, 5), once)
-  assert.notDeepEqual(blotted(d, 6), once)
-  assert.match(once.body, /^[MQLZ0-9 .-]+$/)
-  assert.ok(once.pool.length > 0 && once.pool !== once.body)
-  // It trembles about a pixel, so a blot of 8 px keeps its roundness.
-  const centre = [48, 48]
-  for (const [x, y] of points(once.body)) assert.ok(Math.abs(Math.hypot(x - centre[0]!, y - centre[1]!) - 8) < 3, `${x},${y}`)
-})
-
-test('a glaze of a field starts at the crossing, reaches into its own field only, and no two glazes have the same edge', () => {
-  const [cx, cy, w, h] = [200, 150, 160, 120]
-  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-    const edges = GLAZES.map((g, k) => glazePath(cx, cy, w, h, sx, sy, g, 40 + k))
-    for (const d of edges) {
-      assert.match(d, /^[MLQCZ0-9 .-]+$/, 'a wash can read it')
-      assert.doesNotThrow(() => paintShape(d, 3))
-      for (const [x, y] of points(d)) {
-        // The tremor is a few pixels: never more than 6 over the axis into the next field, and never past the field's far sides.
-        assert.ok(sx * (x - cx) >= -6 && sx * (x - cx) <= w * 1.1 + 6, `x ${x} is outside the field at (${sx},${sy})`)
-        assert.ok(sy * (y - cy) >= -6 && sy * (y - cy) <= h * 1.1 + 6, `y ${y} is outside the field at (${sx},${sy})`)
-      }
-    }
-    assert.equal(new Set(edges).size, 3)
-    // They reach less and less far: the outer sides of the widest are bare paper, and the pigment is deepest at the crossing.
-    const reach = edges.map((d) => Math.max(...points(d).map(([x]) => Math.abs(x - cx))))
-    assert.ok(reach[0]! > reach[1]! && reach[1]! > reach[2]!, `${reach}`)
-    assert.ok(reach[0]! < w * 1.02 + 6, 'the widest stops short of the outer side')
+test('the glazes of a quadrant are blots round the crossing, each reaching less far than the last, none with the edge of a box nor of another', () => {
+  const [cx, cy] = [200, 150]
+  const room = { left: 160, right: 220, up: 120, down: 90 }
+  const edges = GLAZES.map((g, k) => glazePath(cx, cy, room, g, 40 + k))
+  for (const d of edges) {
+    assert.match(d, /^[MLQCZ0-9 .-]+$/)
+    assert.doesNotThrow(() => bodyOf(d, 3), 'a wash can read it')
+    // Never past the sheet's sides by more than the tremor.
+    for (const [x, y] of points(d)) assert.ok(x >= cx - room.left - 6 && x <= cx + room.right + 6 && y >= cy - room.up - 6 && y <= cy + room.down + 6, `${x},${y} is off the sheet`)
   }
+  assert.equal(new Set(edges).size, 3)
+  const reach = edges.map((d) => Math.max(...points(d).map(([x]) => x - cx)))
+  assert.ok(reach[0]! > reach[1]! && reach[1]! > reach[2]!, `${reach}`)
+  // It reaches as far as there is sheet on each side: the crossing is hardly ever in the middle.
+  const [left, right] = [cx - Math.min(...points(edges[0]!).map(([x]) => x)), reach[0]!]
+  assert.ok(Math.abs(right / left - room.right / room.left) < 0.12, `${left} and ${right}`)
   // The same field, the same glaze.
-  assert.equal(glazePath(cx, cy, w, h, 1, 1, GLAZES[0], 7), glazePath(cx, cy, w, h, 1, 1, GLAZES[0], 7))
-})
-
-test('the wash of a node pools: the pigment is the shape shrunk to about three quarters, fallen to the lower right, never a flat fill', () => {
-  for (const shape of SHAPES) {
-    const d = shapePath(shape, 10, 20, 120, 40)
-    const { body, pool } = pooled(d, 9)
-    assert.deepEqual(pooled(d, 9), { body, pool }, 'kept, and the same each time')
-    assert.notEqual(pooled(d, 10).body, body)
-    assert.match(body, /^[MLQCZ0-9 .-]+$/)
-    assert.match(pool, /^[MLQCZ0-9 .-]+$/)
-    const box = (s: string) => {
-      const p = points(s)
-      return [Math.min(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[0])), Math.max(...p.map((q) => q[1]))] as const
-    }
-    const [b, p] = [box(body), box(pool)]
-    // Inside the water, and a good deal smaller (about 74 % across, with its own tremor), and nearer the lower right than the upper left.
-    assert.ok(p[0] > b[0] + 6 && p[2] < b[2] - 4 && p[1] > b[1] && p[3] < b[3] + 1, `${shape}: ${b} ${p}`)
-    const [wb, wp] = [b[2] - b[0], p[2] - p[0]]
-    assert.ok(wp / wb > 0.66 && wp / wb < 0.82, `${shape}: the pool is ${Math.round((wp / wb) * 100)} % of the water`)
-    assert.ok(p[0] - b[0] > b[2] - p[2] - 1.5 && p[1] - b[1] > b[3] - p[3] - 0.5, `${shape}: it has fallen to the lower right`)
-  }
+  assert.equal(glazePath(cx, cy, room, GLAZES[0], 7), glazePath(cx, cy, room, GLAZES[0], 7))
 })

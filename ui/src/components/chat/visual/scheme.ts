@@ -1,5 +1,4 @@
 import { seedOf, shake, type Shake } from '../../../art/marks-data.ts'
-import { HAND, paintShape, type Hand } from '../../../art/paint-data.ts'
 import { roundedBoxPath } from './geometry.ts'
 import type { DiagramShape } from './types.ts'
 
@@ -19,9 +18,6 @@ export const PEN = { amount: 0.7, wave: 24, step: 3, digits: 1 } as const
 /** What is drawn once is kept: a scheme drawn again at the same width is not shaken again, and its light finds the same lines. */
 const KEPT = 4000
 const kept = new Map<string, string>()
-
-/** How many hand-drawn lines are kept now (for a test). */
-export const keptLines = () => kept.size
 
 /**
  * A line, an outline or a stroke of ink, written by the pen: the same path and seed, the same string. `o` is for what
@@ -188,64 +184,22 @@ export function patchPath(x: number, y: number, w: number, h: number): string {
   return roundedBoxPath(r1(x), r1(y), r1(w), r1(h), Math.min(6, h / 2))
 }
 
-// ── Washes that pool (a node, a branch) ──
-
-/**
- * The hand of the wash of a node (a box, a pill, a diamond, a branch: 30–60 px tall, up to 200 wide): the water is the shape
- * itself, loose, and the pigment that settled is the same shape shrunk to about three quarters, fallen to the lower right
- * and trembling more, so the inside is uneven (a darker patch, and an edge that is not a pale band round a flat fill) as a
- * brush leaves it. It is the hand of the small drawings (art/marks-data.ts draw()) at the scale of a node.
- */
-export const POOL = { amount: 1, wave: 13, settle: 0.74, drop: [1.6, 2.4], step: 1.6 } as const satisfies Hand
-
-const pools = new Map<string, { body: string; pool: string }>()
-
-/** The wash of a node painted by that hand, kept by its path and seed: drawn again at the same width, nothing is painted again. */
-export function pooled(d: string, seed: number): { body: string; pool: string } {
-  const key = `${seed}|${d}`
-  const hit = pools.get(key)
-  if (hit) {
-    pools.delete(key)
-    pools.set(key, hit)
-    return hit
-  }
-  const out = paintShape(d, seed, POOL)
-  pools.set(key, out)
-  if (pools.size > 3000) pools.delete(pools.keys().next().value!)
-  return out
-}
-
 // ── The field of a group of a diagram ──
 
-const fields = new Map<string, { body: string; pool: string }>()
-
 /**
- * The wash of a group's field: the water over every sheet of it (written as one path, so where two overlap the colour is not
- * laid twice), and the pigment that settled, a little under each member, fallen toward the lower right. A sheet that is only a
- * bridge between two members has none.
+ * The field of a group: a sheet behind each of its members and the bridges that join them, written as one path, so where
+ * two overlap the wash is not laid twice.
  */
-export function fieldWash(parts: readonly { x: number; y: number; w: number; h: number; member: boolean }[], seed: number): { body: string; pool: string } {
-  const key = `${seed}|${parts.map((p) => `${p.x},${p.y},${p.w},${p.h},${p.member ? 1 : 0}`).join(';')}`
-  const hit = fields.get(key)
-  if (hit) return hit
-  const sheet = (p: { x: number; y: number; w: number; h: number; member: boolean }) => roundedBoxPath(p.x, p.y, p.w, p.h, p.member ? 18 : 6)
-  const body = shake(parts.map(sheet).join(''), seed, { amount: 2.5, wave: 26, step: 2, digits: 1, salt: 40 })
-  const pool = parts
-    .filter((p) => p.member)
-    .map((p, k) => shake(sheet(p), seed + 31 * (k + 1), { amount: 3, wave: 26, step: 2, digits: 1, salt: 80, settle: { k: 0.8, dx: 2, dy: 3.4 } }))
-    .join('')
-  const out = { body, pool }
-  fields.set(key, out)
-  if (fields.size > 400) fields.delete(fields.keys().next().value!)
-  return out
+export function fieldPath(parts: readonly { x: number; y: number; w: number; h: number; member: boolean }[], seed: number): string {
+  return pen(parts.map((p) => roundedBoxPath(p.x, p.y, p.w, p.h, p.member ? 18 : 6)).join(''), seed, { amount: 2.5, wave: 26, step: 2 })
 }
 
-// ── The fields of a quadrant: glazes that pool where the axes cross ──
+// ── The sheet of a quadrant: glazes that pool where the axes cross ──
 
 /**
- * The glazes of a field, widest first: how far from the crossing each reaches (a share of the field), how much it spreads
- * along each side, and how square it is (`p`: 2 is a quarter of an ellipse, more is a rounder box). They differ on purpose,
- * so no glaze is the one before it made smaller: the edges of two never run parallel.
+ * The glazes of the sheet, widest first: how far from the crossing each reaches (a share of the room on each side), how
+ * much it spreads across and up, and how square it is (`p`: 2 is an ellipse, more is a rounder box). They differ on
+ * purpose, so no glaze is the one before it made smaller: the edges of two never run parallel.
  */
 export const GLAZES = [
   { share: 0.96, wide: 1, high: 0.9, p: 2.5 },
@@ -254,39 +208,20 @@ export const GLAZES = [
 ] as const
 
 /**
- * One glaze of a field: a quarter of a loose blot of wash that starts at the crossing of the axes (it is cut straight along
- * them, where it meets the other fields) and reaches out into the field. The colour that is laid in it (a gradient, in the
- * drawing) is deepest at the crossing and runs out to bare paper before the outer sides: no edge of a box anywhere, and the
- * pigment pools where the axes cross. `sx` and `sy` point from the crossing into the field (−1 left or up, 1 right or down).
+ * One glaze: a loose blot of wash round the crossing of the axes, reaching on each side as far as the sheet goes there
+ * (`room`: left, right, up and down of the crossing). The ink laid in it (a gradient, in the drawing) is deepest at the
+ * crossing and runs out to bare paper before the sheet's sides: the pigment pools where the axes meet, and no field has
+ * the edge of a box.
  */
-export function glazePath(cx: number, cy: number, w: number, h: number, sx: number, sy: number, g: (typeof GLAZES)[number], seed: number): string {
-  const [rw, rh] = [w * g.wide, h * g.high]
-  let d = `M${r1(cx - sx * 1.2)} ${r1(cy - sy * 1.2)}`
-  const N = 22
-  for (let i = 0; i <= N; i++) {
-    const th = (i / N) * (Math.PI / 2)
-    const [c, s] = [Math.cos(th) / rw, Math.sin(th) / rh]
-    const rho = g.share * Math.pow(Math.pow(Math.abs(c), g.p) + Math.pow(Math.abs(s), g.p), -1 / g.p)
-    d += `L${r1(cx + sx * rho * Math.cos(th))} ${r1(cy + sy * rho * Math.sin(th))}`
+export function glazePath(cx: number, cy: number, room: { left: number; right: number; up: number; down: number }, g: (typeof GLAZES)[number], seed: number): string {
+  const N = 72
+  let d = ''
+  for (let i = 0; i < N; i++) {
+    const th = (i / N) * Math.PI * 2
+    const [c, s] = [Math.cos(th), Math.sin(th)]
+    const [rw, rh] = [(c < 0 ? room.left : room.right) * g.wide, (s < 0 ? room.up : room.down) * g.high]
+    const rho = g.share * Math.pow(Math.pow(Math.abs(c) / rw, g.p) + Math.pow(Math.abs(s) / rh, g.p), -1 / g.p)
+    d += `${i ? 'L' : 'M'}${r1(cx + rho * c)} ${r1(cy + rho * s)}`
   }
   return pen(`${d}Z`, seed, { amount: 3.2, wave: 34, step: 2 })
-}
-
-// ── Small blots of wash (a point of a quadrant) ──
-
-const blots = new Map<string, { body: string; pool: string }>()
-
-/** A blot of 3–18 px painted: the hand of the calendar's blots (art/paint-data.ts HAND.blot), kept by its path and seed. */
-export function blotted(d: string, seed: number): { body: string; pool: string } {
-  const key = `${seed}|${d}`
-  const hit = blots.get(key)
-  if (hit) {
-    blots.delete(key)
-    blots.set(key, hit)
-    return hit
-  }
-  const out = paintShape(d, seed, HAND.blot)
-  blots.set(key, out)
-  if (blots.size > 2000) blots.delete(blots.keys().next().value!)
-  return out
 }

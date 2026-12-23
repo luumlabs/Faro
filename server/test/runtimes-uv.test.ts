@@ -251,8 +251,8 @@ test('a connector is started with its uv checked only when it gets keys of its o
   }
   const hub = new McpHub(db, secrets, runtimes as unknown as Runtimes)
   const row = (id: string, env: Record<string, string> | null) => {
-    db.insert('mcp_servers', { id, name: id, transport: 'stdio', command: 'uvx', args: '["mcp-server-fetch"]', env_keys: JSON.stringify(Object.keys(env ?? {})), url: null, enabled: 1, created_at: new Date().toISOString() })
-    if (env) values.set(`mcp:${id}`, JSON.stringify({ env, headers: {} }))
+    db.insert('mcp_servers', { id, name: id, transport: 'stdio', command: 'uvx', args: '[]', env_keys: JSON.stringify(Object.keys(env ?? {})), url: null, enabled: 1, created_at: new Date().toISOString() })
+    if (env) values.set(`mcp:${id}`, JSON.stringify({ env, headers: {}, args: ['mcp-server-fetch'] }))
   }
   try {
     row('mcp_nokeys', {})

@@ -1,9 +1,9 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, truncateSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { isFaroServer, newerDataFailure, pidFileText, readPidFile, RotatingLog, scrubOldLines } from '../src/server-files.ts'
+import { isFaroServer, newerDataFailure, pidFileText, readPidFile, RotatingLog } from '../src/server-files.ts'
 import { NEWER_DATA_EXIT } from '../../shared/newer-data.ts'
 
 /*
@@ -53,17 +53,6 @@ test('stale pid: signalled only when that pid still runs the Faro server', () =>
   const moved = '/Users/ana/Desktop/Faro.app/Contents/Resources/server/dist/main.js'
   assert.equal(isFaroServer({ pid: 7, entry: moved }, entry, ps({ 7: `node ${moved}` })), true)
   assert.equal(isFaroServer({ pid: 7, entry: '/usr/bin/vim' }, entry, ps({ 7: '/usr/bin/vim notas.txt' })), false, 'a forged pid file cannot name any process')
-})
-
-test('log: personal lines an older version left are rewritten once, the rest kept', () => {
-  const path = join(dir, 'old.log')
-  writeFileSync(path, '[faro] Faro escuchando\n[faro] reflection cnv_abc: dropped «vive en la calle X» (sin cita literal); «tiene asma» (sin cita literal)\n[faro] compacted cnv_abc up to seq 9\n')
-  assert.equal(scrubOldLines(path), 1)
-  const text = readFileSync(path, 'utf8')
-  assert.doesNotMatch(text, /calle X|asma/)
-  assert.match(text, /reflection cnv_abc: dropped \(borrado: contenía texto personal\)/)
-  assert.match(text, /compacted cnv_abc/)
-  assert.equal(scrubOldLines(join(dir, 'no-existe.log')), 0)
 })
 
 test('a server that exited because her data belongs to a newer Faro is a failure of its own, not a crash to retry', () => {

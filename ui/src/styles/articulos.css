@@ -525,7 +525,7 @@
 
 .rd {
   --rd-p: 0;
-  --rd-light: color-mix(in srgb, var(--wash-light) 70%, var(--paper-raised));
+  --rd-light: color-mix(in srgb, var(--mark-wash-light) 70%, var(--paper-raised));
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -534,11 +534,11 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .rd {
-    --rd-light: color-mix(in srgb, var(--wash-light) 60%, var(--paper-raised));
+    --rd-light: color-mix(in srgb, var(--mark-wash-light) 60%, var(--paper-raised));
   }
 }
 :root[data-theme='dark'] .rd {
-  --rd-light: color-mix(in srgb, var(--wash-light) 60%, var(--paper-raised));
+  --rd-light: color-mix(in srgb, var(--mark-wash-light) 60%, var(--paper-raised));
 }
 
 .rd-layer {

@@ -1048,12 +1048,10 @@ test('4 no «Listo»: the prompt gives the whole Mac in «Automático» and only
 
 // ── 5. This Mac, closed to the agents' browser ──
 
-test('5 this Mac: the agents\' browser opens nothing on it, in both modes, not even where Faro\'s Actual used to run', async () => {
+test('5 this Mac: the agents\' browser opens nothing on it, in both modes', async () => {
   for (const mode of ['ask', 'auto'] as Mode[]) {
     const w = browserWorld(mode)
     try {
-      // What an install with Faro's Actual left (the farewell deletes it at start): it opens nothing.
-      w.db.setSetting('actual.install', { runtime: 'sandbox', engine: null, port: 5006, installed: true, job: false, version: 'x', installedAt: null })
       for (const url of ['http://127.0.0.1:5006/', 'http://127.0.0.1:5007/', 'http://localhost:5006/']) await assert.rejects(web('browser_open').run({ url }, w.ctx), /red local/, url)
       assert.equal(w.ops('open').length, 0)
     } finally {

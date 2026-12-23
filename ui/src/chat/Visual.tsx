@@ -9,7 +9,7 @@ import type { Chart, FilesChart, GalleryChart, LinksChart } from '../components/
 import { fresh, stillNow } from '../components/explore/motion.ts'
 import { t } from '../i18n/index.ts'
 import { Safe } from '../ui/Safe.tsx'
-import { drawn, Plot, type AxesMode } from './Chart.tsx'
+import { drawn, Plot } from './Chart.tsx'
 // The three sheets of the visuals cascade in the order they were written: the charts' (Chart.tsx), this one (cards,
 // gallery, files, options and plans), the deck's (Deck.tsx). ui/test/cimientos-chat.test.ts keeps it so.
 import '../styles/visual.css'
@@ -64,7 +64,7 @@ function readTable(chart: Chart, locale: string) {
  * explorable as in the conversation, and its numbers one touch away. Esc, or the cross,
  * puts it away and the focus goes back to the drawing that opened it (chat/plot/Large.tsx).
  */
-function ChartLarge({ chart, locale, mode, table, open, onChange, onClose }: { chart: Chart; locale: string; mode: AxesMode; table: DataTable; open: boolean; onChange: (open: boolean) => void; onClose: () => void }) {
+function ChartLarge({ chart, locale, table, open, onChange, onClose }: { chart: Chart; locale: string; table: DataTable; open: boolean; onChange: (open: boolean) => void; onClose: () => void }) {
   const id = useId()
   const plotId = useId()
   const name = chart.title || t('chat.grafica')
@@ -83,7 +83,7 @@ function ChartLarge({ chart, locale, mode, table, open, onChange, onClose }: { c
         </header>
         <div className="pl-views">
           <div id={plotId} className="pl-plot-panel" inert={open || undefined}>
-            <Plot chart={chart} locale={locale} mode={mode} scopedByParent />
+            <Plot chart={chart} locale={locale} scopedByParent />
           </div>
           {(open || keptHidden(table)) && <Numbers chart={chart} table={table} locale={locale} id={id} open={open} />}
         </div>
@@ -94,9 +94,9 @@ function ChartLarge({ chart, locale, mode, table, open, onChange, onClose }: { c
 }
 
 /**
- * One chart with what goes with it: its title, the drawing (explorable: chat/Chart.tsx), and two drawn controls
- * beside the title, the ledger (its numbers, which sort and copy: chat/plot/Numbers.tsx) and the open window (seen
- * large). What is not a picture (a table, a calendar, a tree…) is its numbers, open. While they are few, the numbers
+ * One chart with what goes with it: its title, the drawing (explorable: chat/Chart.tsx), and two small drawn controls
+ * at the end of the title (chat/plot/Controls.tsx), the ledger (its numbers, which sort and copy: chat/plot/Numbers.tsx)
+ * and the open window (seen large). What is not a picture (a table, a calendar, a tree…) is its numbers, open. While they are few, the numbers
  * of a drawing are in the page even closed, for a screen reader. On a slide it has no controls of its own: the deck is
  * what is seen large.
  */
@@ -107,8 +107,6 @@ function ChartBlock({ chart: given, locale }: { chart: Chart; locale: string }) 
   const onSlide = usePlotEnv().where === 'deck'
   const [open, setOpen] = useState(false)
   const [large, setLarge] = useState(false)
-  const [axes, setAxes] = useState(false)
-  const mode = { axes, setAxes }
   // A line of a single moment (the first day of a month) is said as its figures, not as a lonely dot (plot.ts).
   const chart = useMemo(() => asFigures(given, locale) ?? given, [given, locale])
   const table = useMemo(() => readTable(chart, locale), [chart, locale])
@@ -120,6 +118,8 @@ function ChartBlock({ chart: given, locale }: { chart: Chart; locale: string }) 
     }
   }, [chart])
   if (!table) return null
+  // A row of figures is its own numbers, already large; on a slide the deck is what is seen large.
+  const controls = picture && !onSlide && chart.type !== 'kpi'
   const all = <Numbers chart={chart} table={table} locale={locale} open />
   const changeView = (next: boolean) => {
     if (next === open) return
@@ -130,13 +130,13 @@ function ChartBlock({ chart: given, locale }: { chart: Chart; locale: string }) 
     // A table is made of words in order like a plan or a set of options: its title has their lettering (styles/outline.css).
     <figure className={chart.type === 'table' ? 'vis-chart vis-ledger' : 'vis-chart'} data-ex-scope={picture ? '' : undefined}
       aria-label={chart.title || chart.subtitle || t(picture ? 'chat.grafica' : 'visual.datos')}>
-      {(chart.title || chart.subtitle || (picture && !onSlide)) && (
+      {(chart.title || chart.subtitle || controls) && (
         <figcaption className={picture ? 'pl-cap' : undefined}>
           {(chart.title || chart.subtitle) && <span className="pl-titleblock">
             {chart.title && <span className="vis-chart-title">{chart.title}</span>}
             {chart.subtitle && <span className="vis-sub">{chart.subtitle}</span>}
           </span>}
-          {picture && !onSlide && (
+          {controls && (
             <Controls
               numbers={{
                 open,
@@ -155,7 +155,7 @@ function ChartBlock({ chart: given, locale }: { chart: Chart; locale: string }) 
         <Safe fallback={all}>
           <div className="pl-views">
             <div id={plotId} className="pl-plot-panel" inert={open || undefined}>
-              <Plot chart={chart} locale={locale} mode={mode} scopedByParent />
+              <Plot chart={chart} locale={locale} scopedByParent />
             </div>
             {(open || keptHidden(table)) && <Numbers chart={chart} table={table} locale={locale} id={id} open={open} />}
           </div>
@@ -164,7 +164,7 @@ function ChartBlock({ chart: given, locale }: { chart: Chart; locale: string }) 
         all
       )}
       {chart.caption && <p className="vis-sub">{chart.caption}</p>}
-      {large && <ChartLarge chart={chart} locale={locale} mode={mode} table={table} open={open} onChange={changeView} onClose={() => setLarge(false)} />}
+      {large && <ChartLarge chart={chart} locale={locale} table={table} open={open} onChange={changeView} onClose={() => setLarge(false)} />}
     </figure>
   )
 }

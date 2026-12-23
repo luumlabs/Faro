@@ -85,19 +85,6 @@ export function verificationControl(s: Pick<Reading, 'elements'>): boolean {
 }
 
 /**
- * The automated «click once» on a verification checkbox is retired: she is the one who proves she is human, and the
- * only path is the handoff where she presses it herself. What that tool left in an existing installation goes at
- * start: its one-use receipts, and any card of it still waiting for an answer (a yes to it would run nothing).
- */
-const RETIRED_CLICK_TOOL = 'browser_verification_click_once'
-export function retireVerificationClicks(app: { db: Pick<ToolContext['app']['db'], 'run' | 'all'>; approvals: { expire(id: string, by: string): unknown } }): void {
-  try {
-    app.db.run("DELETE FROM settings WHERE key LIKE 'browser.verificationClick29:%'")
-    for (const row of app.db.all<{ id: string }>("SELECT id FROM approvals WHERE tool = ? AND status = 'pending'", RETIRED_CLICK_TOOL)) app.approvals.expire(row.id, VERIFICATION_CLOSED)
-  } catch { /* A fresh installation has nothing of it. */ }
-}
-
-/**
  * Canonical origin + pathname of a page URL, stripping in-place query/hash mutations (e.g., rotating WAF/CAPTCHA
  * checkpoint tokens via history.replaceState) while still detecting any origin or route change. Document identity is
  * separately enforced by `p.documentId`, which increments on every committed navigation.

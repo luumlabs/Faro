@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { createElement, type ReactNode } from 'react'
 import { seedOf } from '../src/art/marks-data.ts'
 import { COAST_PLATE } from '../src/art/coast-plate.ts'
-import { areaPaths, BLOT_SHAPES, blotPaths, litTone, SLIDE_MARKS, slideMarkStrokes } from '../src/art/slide-art.ts'
+import { BLOT_SHAPES, blotPath, litTone, SLIDE_MARKS, slideMarkStrokes } from '../src/art/slide-art.ts'
 import { deltaTone, kpiValue } from '../src/components/chat/visual/data.ts'
-import { slideSeed, trendArea } from '../src/components/chat/visual/deck.ts'
+import { slideSeed } from '../src/components/chat/visual/deck.ts'
+import { trendOf } from '../src/components/chat/visual/trend.ts'
 import type { Slide, StepItem } from '../src/components/chat/visual/types.ts'
 import { t as text } from '../src/i18n/index.ts'
 import { FakeElement, FakeEvent, installDom, settle } from './support/dom.ts'
@@ -16,8 +17,8 @@ import { withWindowAsks } from './support/window.ts'
 /*
  * What each design of a slide draws (chat/Slides.tsx, chat/SlideParts.tsx, art/slide-art.ts, art/SheetCoast.tsx), read
  * off the page: Faro's own coast at dusk on a cover, at night on a chapter and the morning after on the closing; the
- * lamp's light under what asks for a look, and only there; a plan is the board's own (chat/Outline.tsx); a figure has its
- * trend painted under its line of ink; the agenda is a thread with the place she is at lit. The hand is pure (the same
+ * lamp's light under what asks for a look, and only there; a plan is the board's own (chat/Outline.tsx); a figure has how
+ * it has been coming beside it, lit where it stands now; the agenda is a thread with the place she is at lit. The hand is pure (the same
  * slide, drawn the same on every device), has no filter, and every drawing is silent: the words beside it already say
  * what it says. Invented slides only.
  */
@@ -103,22 +104,13 @@ test('every mark is drawn once, through the hand, the same every time: water and
   assert.ok(seedOf('slide-mark:stepDone') !== seedOf('slide-mark:here'))
 })
 
-test('a blot is the same for the same words and one of a few shapes; its water and its pigment are plain paths', () => {
-  const a = blotPaths(slideSeed('Cerca'))
-  assert.deepEqual(blotPaths(slideSeed('  cerca ')), a, 'the same word, however it is written')
-  assert.deepEqual(blotPaths(slideSeed('Cerca') + BLOT_SHAPES), a, 'one of a few shapes: the seed goes round')
-  for (const p of [a.body, a.pool]) assert.ok(PLAIN.test(p) && p.endsWith('Z'), 'closed and plain')
-  assert.notEqual(a.body, a.pool, 'the pigment is a shape of its own, inside the water')
-  const seen = new Set(Array.from({ length: BLOT_SHAPES }, (_, i) => blotPaths(i).body))
+test('a blot is the same for the same words and one of a few shapes, a plain closed path', () => {
+  const a = blotPath(slideSeed('Cerca'))
+  assert.equal(blotPath(slideSeed('  cerca ')), a, 'the same word, however it is written')
+  assert.equal(blotPath(slideSeed('Cerca') + BLOT_SHAPES), a, 'one of a few shapes: the seed goes round')
+  assert.ok(PLAIN.test(a) && a.endsWith('Z'), 'closed and plain')
+  const seen = new Set(Array.from({ length: BLOT_SHAPES }, (_, i) => blotPath(i)))
   assert.equal(seen.size, BLOT_SHAPES, 'each shape is its own')
-})
-
-test('the area under a figure\'s line is painted only when it is wide enough, and kept', () => {
-  const area = trendArea([700, 690, 655, 640, 612], 96, 30)!
-  const painted = areaPaths(area.area, 7, area.base, 96)!
-  assert.ok(painted && PLAIN.test(painted.body) && PLAIN.test(painted.pool))
-  assert.equal(areaPaths(area.area, 7, area.base, 96), painted, 'kept: the same one again')
-  assert.equal(areaPaths(area.area, 7, area.base, 4), null, 'too thin to paint: the line of ink alone says it')
 })
 
 // ── What is drawn: steps and the agenda ─────────────────────────────────────────────────────────────────────────────
@@ -242,14 +234,6 @@ test('a statement\'s kicker is on the lamp\'s light when it asks for a look; the
 
 // ── What is drawn: figures ──────────────────────────────────────────────────────────────────────────────────────────
 
-/** The box a hand-written path covers, from its numbers (pairs of x y after every command M L Q C). */
-function box(d: string) {
-  const n = d.match(/-?\d*\.?\d+/g)!.map(Number)
-  const xs = n.filter((_, i) => i % 2 === 0)
-  const ys = n.filter((_, i) => i % 2 === 1)
-  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }
-}
-
 test('a figure is its number in serif, its label, its change as text, and, with a trend, the line painted under it and named for a screen reader', async (t) => {
   const spend = { value: 612, label: 'Coste total', format: 'currency', currency: 'EUR', delta: -8, deltaFormat: 'percent', goodWhen: 'down', trend: [700, 690, 655, 640, 612] } as const
   const host = await draw(t, { layout: 'metric', title: 'En cifras', metrics: [spend, { value: 5, label: 'Días' }, { value: 3555, label: 'Metros', format: 'integer', delta: 2 }] } as Slide)
@@ -267,38 +251,18 @@ test('a figure is its number in serif, its label, its change as text, and, with 
   // of them its own row, so a change that one has and another does not is room, never a label pushed down.
   const parts = (f: FakeElement) => f.children.map((c) => (c.tagName === 'svg' ? 'trend' : (attr(c, 'class') ?? c.tagName)))
   assert.deepEqual(figures.map(parts), [['DT', 'slide-figure-v', 'slide-figure-change', 'trend'], ['DT', 'slide-figure-v'], ['DT', 'slide-figure-v', 'slide-figure-change']], 'label, number, change, trend')
-  // Only the figure with a trend has its line: water and pigment under it, the line and its end in ink.
-  assert.deepEqual(figures.map((f) => f.querySelectorAll('.slide-trend').length), [1, 0, 0])
-  const trend = figures[0]!.querySelector('.slide-trend')!
-  const line = trendArea(spend.trend, 96, 30)!
+  // Only the figure with a trend has its line: in ink, over a thin wash, and lit where it stands now.
+  assert.deepEqual(figures.map((f) => f.querySelectorAll('.pl-trend').length), [1, 0, 0])
+  const trend = figures[0]!.querySelector('.pl-trend')!
+  const line = trendOf(spend.trend)!
   assert.equal(attr(trend, 'role'), 'img')
   assert.equal(attr(trend, 'aria-label'), text('visual.tendencia', { first: kpiValue({ ...spend, value: 700 }, 'es'), last: kpiValue(spend, 'es') }), 'where it began and where it is')
-  assert.equal(attr(trend.querySelector('.t-line')!, 'd'), line.d, 'the ink is the exact line')
-  const end = trend.querySelector('.t-end')!
-  assert.deepEqual([Number(attr(end, 'cx')), Number(attr(end, 'cy'))], [line.end.x, line.end.y], 'its dot where it ends')
-  assert.ok(PLAIN.test(attr(trend.querySelector('.t-body')!, 'd')!) && PLAIN.test(attr(trend.querySelector('.t-pool')!, 'd')!), 'the area is water and pigment, painted')
+  assert.equal(attr(trend.querySelector('.pl-trend-line')!, 'd'), line.d, 'the ink is the exact line')
+  for (const mark of ['.pp-now', '.pp-point']) {
+    const at = trend.querySelector(mark)!
+    assert.deepEqual([Number(attr(at, 'cx')), Number(attr(at, 'cy'))], [line.end.x, line.end.y], `${mark}: where it ends`)
+  }
   assert.equal(trend.querySelectorAll('filter').length, 0, 'no filter anywhere')
-})
-
-test('the water under a figure\'s line thins out at its ends, so it has no hard edge, and its pigment has settled low and small; the ink stays exact', async (t) => {
-  const host = await draw(t, { layout: 'metric', title: 'En cifras', metrics: [{ value: 612, label: 'Coste', trend: [700, 690, 655, 640, 612] }] } as Slide)
-  const trend = host.querySelector('.slide-trend')!
-  // The ends fade as a brush does (a gradient inside the drawing, in a mask: a CSS mask on an SVG element is not reliable in WebKit).
-  const mask = trend.querySelector('mask')!
-  const water = trend.querySelector('.t-wash')!
-  assert.equal(attr(water, 'mask'), `url(#${attr(mask, 'id')})`, 'the water, and only the water, is masked')
-  assert.equal(attr(trend.querySelector('.t-line')!, 'mask'), null, 'the ink is not')
-  const stops = trend.querySelectorAll('stop').map((st) => ({ at: Number(attr(st, 'offset')), opacity: Number(attr(st, 'stop-opacity') ?? 1) }))
-  assert.deepEqual([stops[0]!.at, stops[0]!.opacity], [0, 0], 'it begins as nothing')
-  assert.ok(stops.at(-1)!.at === 1 && stops.at(-1)!.opacity < 1, 'and ends lighter than it is')
-  assert.ok(stops.slice(1, -1).every((st) => st.opacity === 1) && stops.length >= 4, 'with the whole of it in between')
-  // Water, and inside it the pigment that settled: a smaller shape, lower, towards the base so that none rises above the line,
-  // and as wide as the water (it reaches both ends).
-  const body = box(attr(water.querySelector('.t-body')!, 'd')!)
-  const pool = box(attr(water.querySelector('.t-pool')!, 'd')!)
-  assert.ok(pool.y1 - pool.y0 < body.y1 - body.y0 && pool.y0 > body.y0, 'the pigment is a smaller shape, lower than the water')
-  assert.ok(pool.y1 <= body.y1 + 1.5 && pool.x0 >= body.x0 - 2 && pool.x1 <= body.x1 + 2, 'and within it, give or take the tremor')
-  assert.equal(trend.querySelectorAll('filter').length, 0)
 })
 
 test('none of the figures is left out, and how large they are is worked out from the longest; beside a chart or under a statement they are smaller', async (t) => {

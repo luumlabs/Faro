@@ -1,5 +1,5 @@
 import { PAINT } from '../art/marks-data.ts'
-import { BLOT, blotPaths, slideMarkStrokes, type SlideMarkName } from '../art/slide-art.ts'
+import { BLOT, blotPath, slideMarkStrokes, type SlideMarkName } from '../art/slide-art.ts'
 
 /*
  * What a slide is drawn with besides its words (art/slide-art.ts holds the drawings; styles/deck.css lays them out): a
@@ -22,15 +22,12 @@ export function SlideMark({ name, className }: { name: SlideMarkName; className?
 
 /**
  * The light under a word that asks for a look (a badge, a kicker). It fills its parent's box (the parent is `position:
- * relative`) and is stretched to it; its edge is drawn at a width that does not stretch. `seed` is what it sits under
- * (its words): the same words, the same light.
+ * relative`) and is stretched to it. `seed` is what it sits under (its words): the same words, the same light.
  */
 export function Blot({ seed = 0 }: { seed?: number }) {
-  const { body, pool } = blotPaths(seed)
   return (
     <svg className="slide-blot" viewBox={`0 0 ${BLOT.box.w} ${BLOT.box.h}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
-      <path className="b-body" d={body} />
-      <path className="b-pool" d={pool} />
+      <path d={blotPath(seed)} />
     </svg>
   )
 }

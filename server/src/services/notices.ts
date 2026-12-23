@@ -4,15 +4,20 @@ import type { App } from '../app.ts'
 import type { Principal } from '../api/auth.ts'
 import type { Approval } from '../gate/approvals.ts'
 import { bus, type FaroEvent } from '../bus.ts'
-import { lockScreenText, nextRun, type Notification, type Task } from './basics.ts'
-import { alarmDelivered, calendarAlarms } from './calendar-alarms.ts'
+import { isHers, lockScreenText, nextRun, type Notification, type Task } from './basics.ts'
+import { alarmBody, alarmDelivered, calendarAlarms } from './calendar-alarms.ts'
 import { signInEpoch } from './mcp.ts'
 import { handoffThread } from './handoff.ts'
 import { tailnetEnds } from './health.ts'
 import { pushService, noticeLevel, approvalLevel } from './push.ts'
+import { reacted } from './reactions.ts'
+import { isUp } from './rhythm.ts'
+import { sleepClock } from './sleep.ts'
+import { MISSES, sources, toldBack, toldBlind, type Source } from './sources.ts'
+import { providerById } from '../providers/catalog.ts'
 import { Briefs, localDate } from './today.ts'
-import { log, now } from '../util.ts'
-import { say } from '../i18n/index.ts'
+import { log, momentWords, now } from '../util.ts'
+import { language, say } from '../i18n/index.ts'
 import { detectSecret } from '../memory/memory.ts'
 import { sensitiveCategory } from '../memory/sensitive.ts'
 import { herCodeIn } from '../tools/her-codes.ts'
@@ -33,6 +38,7 @@ const TXT = {
  *     work that stopped half-way and waits for a word of hers;
  *   - a connection that needs them to sign in again;
  *   - the last day of the base in the private network: from then on her phone cannot reach it;
+ *   - what Faro looks at for her and cannot see, and when it sees again;
  *   - what the iPhone schedules as local notifications for times known in advance (the morning brief, a
  *     reminder), so they arrive with the app closed, since Faro has no push relay;
  *   - which device allows notices (each app reports its own permission).
@@ -66,8 +72,9 @@ export function watchNotices(app: App): () => void {
   return bus.subscribe((e: FaroEvent) => {
     try {
       if (e.type === 'activity') {
-        const { kind, detail } = e.item as { kind: string; detail: { paused?: boolean } }
-        if (kind === 'pause' && !detail.paused) goesOn()
+        // (Without an item, only the screens have something to look at again.)
+        const item = e.item as { kind: string; detail: { paused?: boolean } } | undefined
+        if (item?.kind === 'pause' && !item.detail.paused) goesOn()
       } else if (e.type === 'message.created') {
         const m = e.message as { role?: string; source?: string; conversationId?: string; createdAt?: string } | undefined
         if (m?.role !== 'user' || (m.source !== 'mac' && m.source !== 'iphone') || !m.conversationId || isCompanion(m.conversationId)) return
@@ -75,7 +82,7 @@ export function watchNotices(app: App): () => void {
         waiting.set(m.conversationId, Date.parse(m.createdAt ?? '') || Date.now())
         // She is in that chat, writing: the answer that waited there waits no more (it leaves every device).
         const read = app.db.all<{ id: string }>('SELECT id FROM notifications WHERE thread = ? AND read = 0', answerThread(m.conversationId)).map((r) => r.id)
-        if (read.length) app.notifications.markRead(read)
+        reacted(app, read, 'opened')
       } else if (e.type === 'run.finished') {
         const conversationId = String(e.conversationId ?? '')
         const since = waiting.get(conversationId)
@@ -133,9 +140,9 @@ export function firstSentence(text: string, max = 120): string {
  */
 const fitForNotice = (sentence: string) => !detectSecret(sentence) && !herCodeIn(sentence) && !sensitiveCategory(sentence)
 
-/** A task's title as a notice may show it: nothing secret or delicate, no address or phone number, nothing she had forgotten. */
-function visibleTaskTitle(app: App, title: string, createdAt: string): boolean {
-  if (!tellable(title) || /[^\s@]+@[^\s@]+\.[^\s@]+|\+?\d[\d ().-]{6,}\d/.test(title)) return false
+/** Whether a notice may show the title of a task, or of a look: nothing secret or delicate or of her bank, no address or phone number, nothing she had forgotten. */
+export function visibleTaskTitle(app: App, { title, createdAt, bank }: Pick<Task, 'title' | 'createdAt' | 'bank'>): boolean {
+  if (bank || !tellable(title) || !fitForNotice(title) || /[^\s@]+@[^\s@]+\.[^\s@]+|\+?\d[\d ().-]{6,}\d/.test(title)) return false
   return !app.memory.tombstoned(title, { saidAt: createdAt })
 }
 
@@ -194,8 +201,7 @@ function answerReady(app: App, conversationId: string, agentId: string, since: n
   let title = say('notices.nameTermino', { name: agent.name })
   let privateTask = false
   if (task) {
-    privateTask = !!(conversation.incognito || bankCarried(app.db, conversationId) || conversation.tainted || task.bank || task.tainted ||
-      !visibleTaskTitle(app, task.title, task.createdAt) || !fitForNotice(task.title))
+    privateTask = !!(conversation.incognito || bankCarried(app.db, conversationId) || conversation.tainted || task.tainted || !visibleTaskTitle(app, task))
     title = privateTask ? say('notices.tareaTerminada') : say('notices.terminoTarea', { title: task.title })
   }
   const answer = conversation.incognito || privateTask ? undefined : [...app.conversations.messages(conversationId, { limit: 40 })].reverse().find((m) => m.role === 'assistant' && m.source === 'agent' && m.content.trim() && Date.parse(m.createdAt) >= since)
@@ -252,12 +258,87 @@ function networkEnds(app: App, keyEnds: unknown) {
   if (!ends) return
   app.notifications.send({
     agentId: null,
-    free: true,
     title: say('notices.redTermina', { day: ends.day }),
     body: say('notices.redTerminaRuta'),
     idempotencyKey: `tailnet-key:${keyEnds}:${ends.left <= 2 ? 'last' : 'near'}`,
   })
 }
+
+/** A source that does not answer is a trouble after so long awake: one that is down for a while is no news. */
+const BLIND_MS = 3 * 3_600_000
+/** One that comes and goes is told once a day at most. */
+const BLIND_AGAIN_MS = 24 * 3_600_000
+
+/**
+ * What Faro looks at for her and cannot see (services/sources.ts), said once each time it happens: at once when the
+ * cause is known, otherwise once it lasts; all that is blind together in one notice, while she is up. When it sees
+ * again that is said too, without a sound, in the place of the other.
+ */
+export function tellBlind(app: App, at = new Date()): void {
+  const all = sources(app.db)
+  const back = all.filter((s) => s.back)
+  const again = back.flatMap((s) => forHer(app, s)?.name ?? [])
+  if (again.length) {
+    const n = app.notifications.send({
+      agentId: null,
+      urgency: 'low',
+      nivel: 'resumen',
+      title: say('notices.puedoMirar', { que: listed(again) }),
+      body: say('notices.noPodiaDesde', { cuando: momentWords(new Date(back.map((s) => s.back!.since).sort()[0]!), at) }),
+    })
+    const standing = new Set(all.map((s) => s.blind?.notice))
+    app.notifications.replace([...new Set(back.map((s) => s.back!.notice))].filter((x) => !standing.has(x)), n.id)
+    toldBack(app.db, back.map((s) => s.id))
+  }
+  if (!isUp(app.db, at)) return
+  const blind = all.flatMap(({ id, blind, toldAt, okAt }) => {
+    if (!blind || blind.notice || (toldAt && at.getTime() - Date.parse(toldAt) < BLIND_AGAIN_MS)) return []
+    const lasts = blind.sure || (blind.looks >= MISSES && sleepClock.awakeBetween(Date.parse(blind.since), at.getTime()) >= BLIND_MS)
+    const hers = lasts && forHer(app, { id, okAt })
+    return hers ? [{ id, ...blind, ...hers }] : []
+  })
+  if (!blind.length) return
+  const lines = blind.map(({ name, who, sure, why, since }) => {
+    const cuando = momentWords(new Date(since), at)
+    const cause = sure ? why : who ? say('notices.quienNoResponde', { quien: who, cuando }) : say('notices.noResponde', { cuando })
+    const line = blind.length > 1 ? `${name}: ${cause}` : cause
+    return `${line.charAt(0).toLocaleUpperCase(language().locale)}${line.slice(1)}.`
+  })
+  const n = app.notifications.send({
+    agentId: null,
+    title: say('notices.noPuedoMirar', { que: listed(blind.map((s) => s.name)) }),
+    body: [...lines, say('notices.cuandoPueda')].join(blind.length > 1 ? '\n' : ' '),
+    tainted: blind.some((s) => s.tainted),
+    idempotencyKey: `blind:${blind.map((s) => `${s.id}:${s.since}`).join()}`,
+  })
+  toldBlind(app.db, blind.map((s) => s.id), n.id, at)
+}
+
+/**
+ * A source as her notices name it, and who it is that does not answer where that name does not say it. Nothing for one
+ * she does not count on: a watch Faro set for itself (it is in the health board), a site one of its runs opened, or
+ * what never could be looked at.
+ */
+function forHer(app: App, s: Pick<Source, 'id' | 'okAt'>): { name: string; who?: string; tainted?: boolean } | undefined {
+  const [kind, ref = ''] = s.id.split(':')
+  if (kind === 'watch') {
+    const task = app.tasks.find(ref)
+    if (!task || !isHers(task)) return undefined
+    return { name: !task.incognito && visibleTaskTitle(app, task) ? say('runtime.entreComillas', { title: task.title }) : say('notices.unaVigilancia'), tainted: task.tainted }
+  }
+  if (!s.okAt) return undefined
+  if (kind === 'mail') return { name: say('notices.tuCorreo'), who: 'Mail' }
+  if (kind === 'calendar') return { name: say('notices.tuCalendario'), who: say('sources.calendarApp') }
+  if (kind === 'connector') {
+    const server = app.mcp.servers().find((x) => x.id === ref)
+    // One that waits for her sign-in has its own notice (connectorNeedsSignIn).
+    return server && server.state !== 'needs_sign_in' ? { name: server.name } : undefined
+  }
+  const agent = kind === 'model' ? app.agents.list().find((a) => a.id === ref) : undefined
+  return agent && { name: agent.role === 'main' ? say('notices.loQueVigilo') : say('notices.loQueVigila', { name: agent.name }), who: providerById(agent.provider)?.label }
+}
+
+const listed = (parts: string[]) => new Intl.ListFormat(language().lang, { style: 'long', type: 'conjunction' }).format(parts)
 
 /** What a device that comes back catches up on, and the number on its icon. */
 export function noticeSummary(app: App, desktop = true): { unseen: Notification[]; approvals: Approval[]; badge: number } {
@@ -362,7 +443,7 @@ export function upcomingNotices(app: App, from = new Date(), days = 7, limit = 4
     for (const a of calendarAlarms(app, from.getTime(), until.getTime())) {
       if (alarmDelivered(app, a)) continue
       const iso = new Date(a.at + 60_000).toISOString()
-      out.push({ key: a.key, kind: 'reminder', at: iso, title: a.tainted ? say('notices.reminderTitle') : a.title, body: a.body, target: { kind: 'today' } })
+      out.push({ key: a.key, kind: 'reminder', at: iso, title: a.tainted ? say('notices.reminderTitle') : a.title, body: alarmBody(a, a.at), target: { kind: 'today' } })
     }
   } catch (e: any) {
     log.warn('calendar alarms not listed:', e?.message ?? e)

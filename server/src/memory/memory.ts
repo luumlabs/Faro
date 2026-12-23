@@ -541,7 +541,6 @@ export class MemoryService {
   constructor(db: Db, embedder: () => Promise<Embedder | undefined> = async () => undefined) {
     this.db = db
     this.embedder = embedder
-    this.canonicalizeObservations()
   }
 
   private remoteOk(agentId?: string | null): boolean {
@@ -1235,48 +1234,6 @@ export class MemoryService {
     return row?.tool_name ? `observation:v1:${sha256(JSON.stringify([row.tool_name, row.content.normalize('NFC').replace(/\r\n/g, '\n').trim()]))}` : undefined
   }
 
-  /** Replace an old message receipt, not an alias. An already present result proves one duplicate was counted. */
-  private canonicalObservation(memoryId: string, previous: string, key: string) {
-    const inserted = Number(this.db.run('INSERT OR IGNORE INTO memory_evidence (memory_id, source_hash) VALUES (?, ?)', memoryId, key).changes)
-    this.db.run('DELETE FROM memory_evidence WHERE memory_id=? AND source_hash=?', memoryId, previous)
-    if (!inserted) {
-      const m = this.get(memoryId)
-      const baseline = { inferred: .4, observed: .6, stated: .8, user_ui: 1 }[m.origin]
-      const remaining = Number(this.db.get('SELECT COUNT(*) AS n FROM memory_evidence WHERE memory_id=?', memoryId)?.n ?? 0)
-      // An old alias may have been seeded without reinforcement. Never subtract a different, retained receipt.
-      const count = Math.min(m.evidenceCount, Math.max(1, remaining, m.evidenceCount - 1))
-      this.db.update('memories', memoryId, {
-        evidence_count: count,
-        // Undo only the demonstrably duplicated reinforcement; never increase a custom confidence or demote UI.
-        confidence: count < m.evidenceCount ? Math.min(m.confidence, Math.max(baseline, 1 - (1 - m.confidence) / .7)) : m.confidence,
-      })
-      this.db.setSetting('memory.profileDirty', true)
-    }
-  }
-
-  /** Recover old identities once on opening, and before merging legacy copies. Missing source text is not guessed.
-   * Read IDs first: large result bodies are loaded only for hashes actually present in the receipt ledger. */
-  private canonicalizeObservations(memoryIds?: string[]) {
-    if (!memoryIds && this.db.setting<boolean>('memory.observationsCanonicalized', false)) return
-    this.db.tx(() => {
-      const rows = this.db.all<{ memory_id: string; source_hash: string }>(`SELECT memory_id, source_hash FROM memory_evidence WHERE source_hash NOT LIKE 'observation:%'${memoryIds ? ` AND memory_id IN (${memoryIds.map(() => '?').join(',')})` : ''}`, ...(memoryIds ?? []))
-      if (!rows.length) {
-        if (!memoryIds) this.db.setSetting('memory.observationsCanonicalized', true)
-        return
-      }
-      const wanted = new Map<string, string[]>()
-      for (const row of rows) wanted.set(row.source_hash, [...(wanted.get(row.source_hash) ?? []), row.memory_id])
-      for (const row of this.db.all<{ id: string }>("SELECT id FROM messages WHERE role='tool' AND tool_name IS NOT NULL ORDER BY seq")) {
-        const previous = evidenceKey({ sourceMessageId: row.id })!
-        const memories = wanted.get(previous)
-        if (!memories) continue
-        const key = this.observationKey(row.id)
-        if (key) for (const memoryId of memories) this.canonicalObservation(memoryId, previous, key)
-      }
-      if (!memoryIds) this.db.setSetting('memory.observationsCanonicalized', true)
-    })
-  }
-
   /** Restore the original receipt lazily; an absent source message never invents an alias for an existing receipt. */
   private seedEvidence(memoryId: string) {
     const row = this.db.get<{ source: string | null; evidence: string | null; source_message_id: string | null; created_at: string; origin: Origin }>('SELECT source, evidence, source_message_id, created_at, origin FROM memories WHERE id = ?', memoryId)
@@ -1316,13 +1273,7 @@ export class MemoryService {
       )
       if (original && input.source.replace(/^reflection:/, '') === original.conversation_id && (!input.saidAt || input.saidAt === original.created_at) && quotedFrom(input.evidence, [original.content])) canonical = { ...input, sourceMessageId: original.id }
     }
-    const previous = evidenceKey(canonical)
-    const observation = canonical.sourceMessageId ? this.observationKey(canonical.sourceMessageId) : undefined
-    if (observation && previous && this.db.get('SELECT 1 FROM memory_evidence WHERE memory_id=? AND source_hash=?', memoryId, previous)) {
-      this.canonicalObservation(memoryId, previous, observation)
-      return false
-    }
-    const key = observation ?? previous
+    const key = (canonical.sourceMessageId && this.observationKey(canonical.sourceMessageId)) || evidenceKey(canonical)
     // A legacy explicit confirmation with no source keeps its existing meaning. Known source identities are durable.
     return !key || Number(this.db.run('INSERT OR IGNORE INTO memory_evidence (memory_id, source_hash) VALUES (?, ?)', memoryId, key).changes) > 0
   }
@@ -1330,7 +1281,6 @@ export class MemoryService {
   /** Carry receipts across consolidation; sources counted in both copies must not count twice in the survivor. */
   mergeEvidence(keepId: string, dropId: string): number {
     return this.db.tx(() => {
-      this.canonicalizeObservations([keepId, dropId])
       this.seedEvidence(keepId)
       this.seedEvidence(dropId)
       const overlap = Number(this.db.get('SELECT COUNT(*) AS n FROM memory_evidence a JOIN memory_evidence b ON a.source_hash = b.source_hash WHERE a.memory_id = ? AND b.memory_id = ?', keepId, dropId)?.n ?? 0)
@@ -1468,9 +1418,9 @@ export class MemoryService {
 
   /**
    * Forgetting for real (docs/profundidad/03 A2): the row and its history go, and every place that repeats it is
-   * cleaned — per-turn contexts, tool results and tool-call arguments, what agents passed each other (messages,
-   * delegated tasks, results, boards, the broker's audit), what is in hand, summaries, frozen prompts, notebooks, skills,
-   * notices, questions, checks, proposals, approvals, the Bitácora, people cards, briefs and the profile (one list:
+   * cleaned — per-turn contexts, tool results and tool-call arguments, what agents passed each other when there was a
+   * team, what is in hand, summaries, frozen prompts, notebooks, skills, notices, questions, checks, proposals,
+   * approvals, the Bitácora, people cards, briefs and the profile (one list:
    * memory/forget.ts). A delicate one also takes the lines that reword it. A tombstone (hashed words and delicate
    * cues) keeps a reflection already running from writing it back. Returns what was removed and what stays (her own
    * messages, which only she deletes): the agent and Memoria tell her exactly that, never more.
@@ -1528,6 +1478,15 @@ export class MemoryService {
       this.afterForget?.()
     } catch {}
     return { ...report, scrubbed: report.places }
+  }
+
+  /** faro.db took from a copy what could not be read of it (services/backups.ts): what was forgotten after that copy goes again. */
+  forgetAgain() {
+    for (const m of this.db.all<{ id: string; content: string; created_at: string }>('SELECT id, content, created_at FROM memories')) {
+      const forgotten = this.db.get('SELECT 1 FROM memory_tombstones WHERE hash = ? AND created_at > ?', sha256(normalize(m.content)), m.created_at)
+      // The history it replaced went with the one before.
+      if (forgotten && this.db.get('SELECT 1 FROM memories WHERE id = ?', m.id)) this.forget(m.id)
+    }
   }
 
   /** A tombstone (hashed words, and hashed delicate cues): a reflection already running does not write it back. */

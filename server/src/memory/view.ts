@@ -1,6 +1,4 @@
-import type { Db } from '../db.ts'
-import { log } from '../util.ts'
-import { joinSections, normalize, profileSections, type Entity, type MemoryService, type ProfileSection } from './memory.ts'
+import { joinSections, normalize, profileSections, type Entity, type ProfileSection } from './memory.ts'
 
 /*
  * How memory reads to the person. Facts are stored in the third person ("Vive en Austin"): that is how every
@@ -8,7 +6,6 @@ import { joinSections, normalize, profileSections, type Entity, type MemoryServi
  * so what she reads of a fact goes through `toSecondPerson`.
  *
  * The profile already speaks to the person, under «Sobre ti» (never «Quién eres», the agent's own heading).
- * `secondPersonProfile` rewrites a profile from before that rule once.
  */
 
 // ── Third person → second person ────────────────────────────────────────────────────────────────────────────
@@ -156,64 +153,8 @@ export interface Person {
   city: string
 }
 
-const HEADINGS: [RegExp, string][] = [
-  [/^qui[eé]n (es|eres)$/i, 'Sobre ti'],
-  [/^sobre (mi|tu|su|la) persona$/i, 'Sobre ti'],
-  [/^sobre (él|ella)$/i, 'Sobre ti'],
-  [/^sus personas$/i, 'Tus personas'],
-  [/^lo que prefiere$/i, 'Lo que prefieres'],
-  [/^c[oó]mo ayudarl[ea]$/i, 'Cómo ayudarte'],
-  [/^sus rutinas y metas$/i, 'Rutinas y metas'],
-  [/^sus (gustos|preferencias|metas|rutinas)$/i, 'Tus $1'],
-]
-
-const renameHeading = (title: string) => {
-  for (const [re, to] of HEADINGS) if (re.test(title.trim())) return title.trim().replace(re, to)
-  return title
-}
-
-const TIME_ZONE = /zona horaria|huso horario/i
-
-/** One profile line: the time zone goes (it is not about the person), the rest turns to «tú». */
-function voiceLine(line: string): string | null {
-  if (/^\s*(?:[-*•]\s+)?(?:(?:tu|su)\s+)?(?:zona horaria|huso horario)\b/i.test(line)) return null
-  let out = line
-    .replace(/\s*\((?:[^()]*(?:zona horaria|huso horario)[^()]*|\p{Lu}\p{L}+\/[\p{L}_]+(?:\/[\p{L}_]+)?)\)/giu, '')
-    .replace(/\s*[,;]?\s*(?:con |en (?:la )?|y )?(?:tu |su )?(?:zona horaria|huso horario)\s*:?\s*(?:es\s+)?[\p{L}_]+\/[\p{L}_/+-]+/giu, '')
-  if (TIME_ZONE.test(out) && out.replace(/[\s\-*•.]/g, '').length < 4) return null
-  out = toSecondPerson(out)
-  return out
-}
-
-/**
- * A profile written before «Sobre ti»: the old H1 goes, headings speak to the person, third-person lines
- * become second person and the time zone leaves. Sections the person wrote keep their words; only their
- * heading may be renamed, and `locked` follows the new name.
- */
-export function secondPersonProfile(content: string, locked: string[] = []): { content: string; locked: string[] } {
-  const out: ProfileSection[] = []
-  const nextLocked = new Set(locked)
-  for (const s of profileSections(content)) {
-    const title = s.title ? renameHeading(s.title) : ''
-    const mine = !!s.title && locked.includes(s.title)
-    if (mine && title !== s.title) (nextLocked.delete(s.title), nextLocked.add(title))
-    const body = mine
-      ? s.body
-      : s.body
-          .split('\n')
-          .map(voiceLine)
-          .filter((l): l is string => l !== null)
-          .join('\n')
-          .replace(/\n{3,}/g, '\n\n')
-          .trim()
-    const same = title ? out.find((o) => o.title === title) : undefined
-    if (same) {
-      const seen = new Set(same.body.split('\n').map(normalize))
-      same.body = [same.body, ...body.split('\n').filter((l) => !seen.has(normalize(l)))].join('\n').trim()
-    } else out.push({ title, body })
-  }
-  return { content: joinSections(out.filter((s) => s.title || s.body)), locked: [...nextLocked] }
-}
+/** A heading that says who the person is, however it was written. */
+const ABOUT = /^(?:qui[eé]n (?:es|eres)|sobre (?:él|ella|(?:mi|tu|su|la) persona))$/i
 
 /**
  * The name and the city go under «Sobre ti», in one sentence: «Te llamas Ana y vives en Madrid.» Older lines
@@ -224,7 +165,7 @@ export function withPerson(profile: { content: string; version: number }, p: Per
   if (!profile.version) return `## Sobre ti\n${line}`
   const sections: ProfileSection[] = []
   for (const s of profileSections(profile.content.replace(/^#\s+Sobre (?:mi|tu|su|la) persona\s*$/im, ''))) {
-    const title = s.title && renameHeading(s.title) === 'Sobre ti' ? 'Sobre ti' : s.title
+    const title = s.title && ABOUT.test(s.title.trim()) ? 'Sobre ti' : s.title
     let body = s.body.replace(/^(?:[-*]\s+)?(?:Se llama|Te llamas)\b.*(?:\n|$)/gm, '')
     if (p.city) body = body.replace(/^(?:[-*]\s+)?(?:Vive|Vives) en\b.*(?:\n|$)/gm, '')
     body = body.trim()
@@ -236,23 +177,4 @@ export function withPerson(profile: { content: string; version: number }, p: Per
   if (about) about.body = [line, about.body].filter(Boolean).join('\n')
   else sections.unshift({ title: 'Sobre ti', body: line })
   return joinSections(sections)
-}
-
-/**
- * Once per install: a profile written before «Sobre ti» (an H1 «Sobre mi persona», «Quién es», «Se llama…»,
- * the time zone) is rewritten in the second person. Sections the person wrote keep their words.
- */
-export function migrateProfileVoice(app: { db: Db; memory: MemoryService }) {
-  if (app.db.setting('upgrade.profile.v2', false)) return
-  try {
-    const profile = app.memory.profile()
-    if (profile.version) {
-      const next = secondPersonProfile(profile.content, profile.locked)
-      if (next.content.trim() && next.content !== profile.content) app.memory.setProfile(next.content)
-      if (next.locked.join('\n') !== profile.locked.join('\n')) app.db.setSetting('memory.profileLocked', next.locked)
-    }
-  } catch (e: any) {
-    log.warn('profile voice:', e.message)
-  }
-  app.db.setSetting('upgrade.profile.v2', true)
 }

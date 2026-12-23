@@ -390,7 +390,7 @@ export class SkillStore {
   }
 
   /** Withdraw old index descriptions from the frozen prompt and from the generated notes replayed by history(). */
-  restrictIndexHistory(agentId: string, name: string, bank: number) {
+  private restrictIndexHistory(agentId: string, name: string, bank: number) {
     const scope = 'SELECT id FROM conversations WHERE agent_id = ? AND bank < ?'
     this.db.run("UPDATE conversations SET memory_snapshot = '', snapshot_at = NULL WHERE agent_id = ? AND bank < ? AND instr(memory_snapshot, ?) > 0", agentId, bank, name)
     const prefix = `    - ${name}: `

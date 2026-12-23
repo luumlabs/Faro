@@ -19,6 +19,8 @@ export const LEGACY_JAR = 'browser.legacyJarAgent'
 const RETIRED = '-'
 const PENDING = 'browser.pendingWipes'
 const PRIVATE_PENDING = 'browser.privatePending'
+/** A wipe that failed is tried again this much later. */
+const RETRY_MS = 60_000
 type PrivatePending = Record<string, Jar & { token: string }>
 const SITE_RE = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
 
@@ -50,6 +52,7 @@ export class BrowserProfiles {
   private bridge: BrowserBridge
   private flushing?: Promise<void>
   private again = false
+  private retry?: NodeJS.Timeout
   private incompleteCleanup: () => void
   private privatePendingNotice: () => void
   private unsubBus?: () => void
@@ -74,6 +77,7 @@ export class BrowserProfiles {
   stop() {
     this.unsubBus?.()
     this.unsubBus = undefined
+    clearTimeout(this.retry)
   }
 
   private mainId(): string | undefined {
@@ -192,24 +196,34 @@ export class BrowserProfiles {
   }
 
   /**
-   * Runs the owed wipes, one at a time, while the desktop is there; what fails waits for the next connection. A wipe
-   * asked for while another run is ending gets its own run.
+   * Runs the owed wipes, one at a time, while the desktop is there. One that fails does not keep the others waiting: it
+   * is tried again a minute later, or as soon as the desktop connects. A wipe asked for while another run is ending gets
+   * its own run.
    */
   flush(): Promise<void> {
     this.again = true
     if (this.flushing) return this.flushing
+    clearTimeout(this.retry)
     const run = async () => {
       try {
         while (this.again && this.bridge.connected) {
           this.again = false
           for (const next of this.pending()) {
-            await this.bridge.call('forget', { agentId: next.agentId, legacy: next.legacy })
+            try {
+              await this.bridge.call('forget', { agentId: next.agentId, legacy: next.legacy })
+            } catch (e: any) {
+              log.warn(`no pude borrar el navegador de un agente: ${e?.message ?? e}`)
+              continue
+            }
             this.db.setSetting(PENDING, this.pending().filter((j) => !(j.agentId === next.agentId && j.legacy === next.legacy)))
           }
         }
-      } catch (e: any) {
-        this.again = false
-        log.warn(`no pude borrar el navegador de un agente borrado: ${e?.message ?? e}`)
+        if (this.unsubBus && this.bridge.connected && this.pending().length) {
+          this.retry = setTimeout(() => void this.flush(), RETRY_MS)
+          this.retry.unref()
+        }
+      } catch {
+        this.again = false // this Faro's database is already closed
       }
     }
     this.flushing = run().finally(() => {

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -180,6 +180,22 @@ function bridgeSystem(opts: { team?: string; notarized?: boolean } = {}) {
   }
   return { exec, calls }
 }
+
+test('proton installer: an installer left open by a Faro that closed does not stop the next try', async () => {
+  const dir = tmp('bridge')
+  const mount = join(dir, '.staging', 'mnt')
+  mkdirSync(join(mount, 'Proton Mail Bridge.app'), { recursive: true })
+  chmodSync(mount, 0o500) // As with a volume mounted there: what it holds cannot be deleted.
+  const dmg = Buffer.from('dmg bytes')
+  const sys = bridgeSystem()
+  const exec: Exec = (file, args, o) => {
+    if (args[0] === 'detach' && existsSync(mount)) chmodSync(mount, 0o700)
+    return sys.exec(file, args, o)
+  }
+  const inst = new ProtonInstaller({ dir, appsDir: dir, arch: 'arm64', manifest: manifestFor(dmg), fetch: fakeFetch(dmg, 'https://release-assets.githubusercontent.com/x'), exec })
+  assert.equal((await inst.install('bridge')).phase, 'ready')
+  rmSync(dir, { recursive: true, force: true })
+})
 
 test('proton installer: Bridge is verified, then copied to Applications only after the person confirms', async () => {
   const dir = tmp('bridge')

@@ -135,10 +135,9 @@ test('erase: every setting in the erased lists is gone after it, and the kept on
   for (const key of written) app.db.setSetting(key, 'dato privado')
   app.db.setSetting('mcp.money.test-connector', true)
   app.db.setSetting('ui.language', 'es')
-  app.db.setSetting('upgrade.financeFarewell', { done: '2026-12-01T00:00:00.000Z' })
   eraseData(app.db, app.options.dataDir)
   assert.deepEqual(written.filter((key) => count(app, 'settings', `key = '${key}'`)), [])
-  for (const key of ['mcp.money.test-connector', 'ui.language', 'upgrade.financeFarewell']) assert.equal(count(app, 'settings', `key = '${key}'`), 1, key)
+  for (const key of ['mcp.money.test-connector', 'ui.language']) assert.equal(count(app, 'settings', `key = '${key}'`), 1, key)
   app.db.close()
 })
 

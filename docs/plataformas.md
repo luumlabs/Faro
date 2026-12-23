@@ -189,7 +189,7 @@ node server/dist/faro-server.js serve
 
 From a second terminal under the same account, run `node server/dist/faro-server.js status` for the private network state and sign-in link. After connecting, `pair` displays a short-lived code for the phone. Use `devices` to list paired devices and `revoke <id>` to revoke one. These commands use a private Unix socket. The HTTP API listens on loopback.
 
-New installations keep their data in `$XDG_DATA_HOME/faro` (default `~/.local/share/faro`). The encrypted credential store uses a key in `$XDG_CONFIG_HOME/faro/server.key` (default `~/.config/faro/server.key`). Keep a private backup of the key separately from the data backup. An existing 32-byte key can be supplied through `FARO_SERVER_KEY_FILE`. If you already use the development server with plaintext credentials, choose another `FARO_DATA_DIR` for this service.
+The data is kept in `$XDG_DATA_HOME/faro` (default `~/.local/share/faro`). The encrypted credential store uses a key in `$XDG_CONFIG_HOME/faro/server.key` (default `~/.config/faro/server.key`). Keep a private backup of the key separately from the data backup. An existing 32-byte key can be supplied through `FARO_SERVER_KEY_FILE`. If you already use the development server with plaintext credentials, choose another `FARO_DATA_DIR` for this service.
 
 ### Start the base with Docker Compose
 

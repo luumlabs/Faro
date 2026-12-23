@@ -536,21 +536,6 @@ test('H10: a sister is archived into an umbrella only once her «Lo que pidió e
   await cleanup()
 })
 
-test('H6: an existing review skill created where she said «acuérdate» is marked as taught once, at startup', async () => {
-  const { app, faro, cleanup } = setup()
-  const c = app.conversations.create(faro.id)
-  app.conversations.add(c.id, { role: 'user', content: 'Resúmeme el correo y acuérdate de hacerlo siempre así.', source: 'mac' })
-  const s = app.skills.store.insert({ agentId: faro.id, name: 'resumir-correo', category: null, title: 't', description: 'Cuando pida el correo.', content: md('resumir-correo', 'Cuando pida el correo.'), origin: 'review', sensitiveCategory: 'dinero' })
-  app.skills.store.event({ skill: s, actor: 'review', action: 'create', conversationId: c.id, after: { content: s.content, files: {} } })
-  app.db.run("UPDATE skills SET content = content || '\nSin embargo, si no hay correo nuevo, dilo en una línea.' WHERE id = ?", s.id)
-  app.db.setSetting('skills.upgrade', 0)
-  ;(app.skills as any).upgrade()
-  const after = app.skills.store.get(s.id)!
-  assert.equal(after.taught, true)
-  assert.equal(after.sensitiveCategory, null, 'its topic recomputed: «Sin embargo» is not money (H2)')
-  await cleanup()
-})
-
 // ── H7 · routines ──────────────────────────────────────────────────────────────────────────────────────────────
 
 test('H7: a routine learns when she corrects its result in its conversation, never from its own runs', async () => {

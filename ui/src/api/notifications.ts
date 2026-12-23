@@ -199,25 +199,27 @@ function tell(ids: string[]) {
   markSeen(ids)
 }
 
-let pendingSeen: { ids: string[]; read: boolean }[] = []
+/** What she did with it besides having it in front: open it, or put it away. */
+type Did = 'opened' | 'away'
+let pendingSeen: { ids: string[]; did?: Did }[] = []
 
-/** Shown here (`read`: opened here): the other device drops it and does not say it again. */
-function markSeen(ids: string[], read = false) {
+/** Shown here: the other device drops it and does not say it again. */
+function markSeen(ids: string[], did?: Did) {
   if (!ids.length) return
   const { clientEpoch } = getState()
   const retry = () => {
     if (clientEpoch !== getState().clientEpoch) return
-    pendingSeen.push({ ids, read })
+    pendingSeen.push({ ids, did })
     if (pendingSeen.length > 50) pendingSeen.shift()
   }
   if (!hasClient()) return retry()
-  void api().post('/api/notifications/seen', { ids, read }).catch(retry)
+  void api().post('/api/notifications/seen', { ids, read: !!did, away: did === 'away' }).catch(retry)
 }
 
 function flushSeen() {
   const waiting = pendingSeen
   pendingSeen = []
-  for (const w of waiting) markSeen(w.ids, w.read)
+  for (const w of waiting) markSeen(w.ids, w.did)
 }
 
 let badgeTimer: number | undefined
@@ -669,7 +671,7 @@ export function openTap(raw: unknown) {
   dismissLine()
   if (tap.noticeId) {
     remember(tap.noticeId)
-    markSeen([tap.noticeId], true)
+    markSeen([tap.noticeId], 'opened')
   }
   goTo(tap)
 }
@@ -678,7 +680,7 @@ export function openTap(raw: unknown) {
 function answered(result: 'sent' | 'queued' | 'gone' | 'review', askId: string, tap: Tap) {
   if (tap.noticeId) {
     remember(tap.noticeId)
-    markSeen([tap.noticeId], true)
+    markSeen([tap.noticeId], 'opened')
     void phone.clear([tap.noticeId])
   }
   if (result === 'sent') return
@@ -764,7 +766,7 @@ export function dismissNotices(ids: readonly string[]) {
     if (line?.tap.noticeId === id) dismissLine()
   }
   dismissedVersion++
-  markSeen(mine, true)
+  markSeen(mine, 'away')
   bump('notifications')
   dismissSubs.forEach((s) => s())
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
-import { ACROSS, chapterWord, deckOwnsKey, figureSize, FITS, formOf, mountedSlides, pointSize, presenterKey, quoteSize, rulerAt, runsAcross, shiftOf, slideNotes, slideSeed, slideTitle, titleSize, trendArea, trendLine, type KeyHop } from '../src/components/chat/visual/deck.ts'
+import { ACROSS, chapterWord, deckOwnsKey, figureSize, FITS, formOf, mountedSlides, pointSize, presenterKey, quoteSize, rulerAt, runsAcross, shiftOf, slideNotes, slideSeed, slideTitle, titleSize, type KeyHop } from '../src/components/chat/visual/deck.ts'
 import type { Slide } from '../src/components/chat/visual/types.ts'
 import { html, load } from './support/render.ts'
 import { cpuNow } from '../../server/test/support/wait.ts'
@@ -92,25 +92,6 @@ test('what a slide says aloud, and its notes: text only, cut at 600, nothing whe
   assert.equal(slideTitle({ layout: 'metric', metrics: [{ label: 'Gasto', value: 3 }] }), 'Gasto')
   assert.equal(slideTitle({ layout: 'image', image: 'img_a' }), '')
   assert.equal(slideTitle(undefined), '')
-})
-
-test('a figure\'s small line of ink: straight segments across its box, its dot where it ends; nothing to draw, none', () => {
-  const line = trendLine([1, 3, 2, 5], 70, 16)!
-  assert.match(line.d, /^M[\d. ]+(L[\d. ]+){3}$/, 'only M and L')
-  assert.deepEqual(line.end, { x: 68, y: 2 }, 'the highest at the end, at the top right inside the box')
-  assert.equal(trendLine([4, 4, 4], 70, 16)!.end.y, 8, 'a flat line in the middle')
-  assert.equal(trendLine([1, Number.NaN, 'x', 3], 70, 16)!.d.split('L').length, 2, 'what is not a number is left out')
-  for (const bad of [[1], [], 'x', Array.from({ length: 61 }, (_, i) => i), null]) assert.equal(trendLine(bad, 70, 16), undefined)
-})
-
-test('the area under a figure\'s line: the same line, closed down to the base of its box, ready to be painted', () => {
-  const area = trendArea([1, 3, 2, 5], 70, 16)!
-  assert.equal(area.d, trendLine([1, 3, 2, 5], 70, 16)!.d, 'the line of ink is the same')
-  assert.deepEqual([area.from, area.to, area.base], [1, 5, 14], 'where it begins, where it ends and the base it stands on')
-  assert.match(area.area, /^M[\d. ]+(L[\d. ]+){3}L68 14L2 14Z$/, 'down from the end to the base, back along it to the start')
-  assert.match(area.area, /^[ML\d. Z]+$/, 'only the commands the paint can read')
-  assert.equal(trendArea([1, Number.NaN, 4], 70, 16)!.from, 1, 'what is not a number is left out here as well')
-  for (const bad of [[1], [], 'x', Array.from({ length: 61 }, (_, i) => i), null]) assert.equal(trendArea(bad, 70, 16), undefined)
 })
 
 test('a quote is set large for a phrase and smaller for a paragraph; the drawings of a slide have the seed of their words', () => {

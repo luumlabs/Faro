@@ -151,7 +151,7 @@ a {
   visibility: visible !important;
 }
 /* A dialog of the browser's own over the page: on the same sheet and veil as Settings, and it comes in as that does. */
-.over {
+.over-page {
   margin: auto;
   width: min(33rem, calc(100% - 2rem));
   max-height: min(42rem, calc(100dvh - var(--safe-top) - var(--safe-bottom) - 2rem));
@@ -167,10 +167,10 @@ a {
   box-shadow: var(--instrument-rim), var(--lift-3);
   text-align: start;
 }
-.over[open] {
+.over-page[open] {
   animation: rise var(--quick) var(--ease-out) both;
 }
-.over::backdrop {
+.over-page::backdrop {
   background: var(--veil);
   animation: appear var(--quick) var(--ease) both;
 }

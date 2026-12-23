@@ -1,17 +1,17 @@
 import { useId } from 'react'
 import { paints } from '../../art/paint-data.ts'
-import { FLOW, type FlowLayout, type FlowModel } from '../../components/chat/visual/flow.ts'
+import { FLOW, type FlowLayout, type FlowModel, type FlowWidth } from '../../components/chat/visual/flow.ts'
 import { formatValue } from '../../components/chat/visual/format.ts'
 import { fit, textWidth } from '../../components/chat/visual/geometry.ts'
 import type { FlowChart } from '../../components/chat/visual/types.ts'
 import type { Spot } from '../../components/explore/hits.ts'
 import type { Exploring } from '../../components/explore/state.ts'
-import { shapeSeed, WashShape } from './Paint.tsx'
+import { painted, shapeSeed } from './Paint.tsx'
 
 /*
- * A flow, drawn (diseno-visuales.md §1.6): its names in columns, each with a stroke of ink 3 px wide as tall as what
- * goes through it, and its flows as water between them, painted washes in the tone of the column they leave (sea,
- * light, rose, sand), so where water crosses water it runs deeper. Where everything goes is
+ * A flow, drawn: its names in columns, each with a stroke of ink 3 px wide as tall as what goes through it, and its
+ * flows as water between them, thin enough to read a name over it: it leaves with some ink and arrives with less, so
+ * which way it runs is seen, and where water crosses water it runs deeper. Where everything goes is
  * components/chat/visual/flow.ts; the names are text nodes beside their ink, with a paper edge over the water.
  *
  * Its light (FlowLight) is its own, because water is not a band nor a slice: the flow under the light (or every flow
@@ -33,34 +33,50 @@ export function flowWords(c: FlowChart, m: FlowModel, locale: string): FlowWords
   return m.names.map((name, i) => ({ name, value: formatValue(m.value[i]!, c, locale, { compact: true }) }))
 }
 
-/** How wide the words beside a name are, in pixels. */
-export const wordsWidth = (w: FlowWords) => textWidth(w.name, NAME) + textWidth(` ${w.value}`, VALUE)
+/** How wide the words beside a name are, in pixels: in one row, and with the value under the name. */
+export const wordsWidth = (w: FlowWords): FlowWidth => {
+  const [name, value] = [textWidth(w.name, NAME), textWidth(w.value, VALUE)]
+  return { one: name + textWidth(' ', VALUE) + value, two: Math.max(name, value) }
+}
 
-/** The words a name keeps in its room: all of them, its name alone, or its name cut. */
-function shown(w: FlowWords, room: number): { name: string; value?: string; width: number } {
-  if (wordsWidth(w) <= room) return { name: w.name, value: w.value, width: wordsWidth(w) }
-  const name = fit(w.name, NAME, room)
+/** The words a name keeps in its room: with its value, or its name alone, cut if need be. */
+function shown(L: FlowLayout, words: FlowWords[], i: number): { name: string; value?: string; width: number } {
+  const nd = L.nodes[i]!
+  const w = words[i]!
+  if (nd.valued) return { name: w.name, value: w.value, width: L.rows === 2 ? wordsWidth(w).two : wordsWidth(w).one }
+  const name = fit(w.name, NAME, nd.room)
   return { name, width: textWidth(name, NAME) }
 }
 
-/** Where a name's words stand: their left and right edges and their baseline. */
+/** The baseline of a name and that of its value under it, from the middle of its room. */
+const NAME_ROW = { one: 4, name: -2.5, value: 10.5 } as const
+
+/** Where a name's words stand: their left and right edges, their top and their last baseline. */
 function wordsBox(L: FlowLayout, words: FlowWords[], i: number) {
   const nd = L.nodes[i]!
-  const { width } = shown(words[i]!, nd.room)
+  const { width } = shown(L, words, i)
   const x0 = nd.side === 'left' ? nd.x - 5 - width : nd.x + FLOW.nodeW + 5
-  return { x0, x1: x0 + width, base: nd.mid + 4 }
+  const two = L.rows === 2 && nd.valued
+  return { x0, x1: x0 + width, top: nd.mid - (two ? 13 : 8), base: nd.mid + (two ? NAME_ROW.value : NAME_ROW.one) }
 }
 
 export function FlowPlot({ L, words, label, seed = 0, fresh }: { L: FlowLayout; words: FlowWords[]; label: string; seed?: number; fresh?: boolean }) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
   const { W, H, nodes, ribbons } = L
   // The water is painted where it is wide enough, as long as the whole flow stays within its budget of paths.
   const wide = ribbons.filter((r) => r.w >= 6)
   const paint = wide.length > 0 && paints(6, wide.length, wide.reduce((n, r) => n + 2.3 * (r.x1 - r.x0) + 2 * r.w, 0))
   return (
     <svg className="plot pf" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} data-fresh={fresh ? '' : undefined}>
+      <defs>
+        <linearGradient id={`${uid}w`}>
+          <stop className="pf-from" offset="0" />
+          <stop className="pf-to" offset="1" />
+        </linearGradient>
+      </defs>
       <g className={`pf-water${fresh ? ' pp-reveal' : ''}`}>
         {ribbons.map((r) => (
-          <WashShape key={r.link} d={r.d} seed={shapeSeed(seed, r.link)} n={r.tone} paint={paint && r.w >= 6} className="pf-ribbon" />
+          <path key={r.link} className="pf-ribbon" d={paint && r.w >= 6 ? painted(r.d, shapeSeed(seed, r.link)) : r.d} style={{ fill: `url(#${uid}w)` }} />
         ))}
       </g>
       {nodes.map((nd, i) => (
@@ -71,18 +87,26 @@ export function FlowPlot({ L, words, label, seed = 0, fresh }: { L: FlowLayout; 
   )
 }
 
-/** The names beside their ink, with their value when it fits: text nodes with a paper edge over the water. */
+/** The names beside their ink, with their value after or under them: text nodes with a paper edge over the water. */
 function Names({ L, words, fresh }: { L: FlowLayout; words: FlowWords[]; fresh?: boolean }) {
   return (
     <>
       {L.nodes.map((nd, i) => {
-        const w = shown(words[i]!, nd.room)
+        const w = shown(L, words, i)
         if (!w.name || w.name === '…') return null
         const left = nd.side === 'left'
+        const two = L.rows === 2 && w.value !== undefined
+        const x = left ? nd.x - 5 : nd.x + FLOW.nodeW + 5
         return (
-          <text key={`t${i}`} className={`value pf-name${fresh ? ' pp-late' : ''}`} x={left ? nd.x - 5 : nd.x + FLOW.nodeW + 5} y={nd.mid + 4} textAnchor={left ? 'end' : 'start'}>
+          <text key={`t${i}`} className={`value pf-name${fresh ? ' pp-late' : ''}`} x={x} y={nd.mid + (two ? NAME_ROW.name : NAME_ROW.one)} textAnchor={left ? 'end' : 'start'}>
             {w.name}
-            {w.value && <tspan className="pf-v">{` ${w.value}`}</tspan>}
+            {two ? (
+              <tspan className="pf-v" x={x} y={nd.mid + NAME_ROW.value}>
+                {w.value}
+              </tspan>
+            ) : (
+              w.value && <tspan className="pf-v">{` ${w.value}`}</tspan>
+            )}
           </text>
         )
       })}
@@ -149,7 +173,7 @@ export function FlowLight({ L, words, seen }: { L: FlowLayout; words: FlowWords[
   const box = (i: number) => {
     const nd = nodes[i]!
     const wb = wordsBox(L, words, i)
-    return { x0: Math.min(nd.x, wb.x0) - 4, x1: Math.max(nd.x + FLOW.nodeW, wb.x1) + 4, y0: Math.min(nd.y0, nd.mid - 8) - 3, y1: Math.max(nd.y1, nd.mid + 7) + 3 }
+    return { x0: Math.min(nd.x, wb.x0) - 4, x1: Math.max(nd.x + FLOW.nodeW, wb.x1) + 4, y0: Math.min(nd.y0, wb.top) - 3, y1: Math.max(nd.y1, wb.base + 3) + 3 }
   }
   const picked = seen.picked.filter((p): p is { k: 'link' | 'node'; i: number } => (p.k === 'link' && !!ribbons[p.i]) || (p.k === 'node' && !!nodes[p.i]))
   return (
@@ -172,14 +196,14 @@ export function FlowLight({ L, words, seen }: { L: FlowLayout; words: FlowWords[
         <svg className="pl-flow pl-flow-light" data-held={held ? '' : undefined} width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true" focusable="false">
           <defs>
             <radialGradient id={`${uid}b`} cx={r1(centre.x)} cy={r1(centre.y)} r={r1(centre.r)} gradientUnits="userSpaceOnUse">
-              <stop offset="0" stopColor="var(--wash-light)" stopOpacity="0.85" />
-              <stop offset="0.55" stopColor="var(--wash-light)" stopOpacity="0.22" />
-              <stop offset="1" stopColor="var(--wash-light)" stopOpacity="0" />
+              <stop offset="0" stopColor="var(--mark-wash-light)" stopOpacity="0.85" />
+              <stop offset="0.55" stopColor="var(--mark-wash-light)" stopOpacity="0.22" />
+              <stop offset="1" stopColor="var(--mark-wash-light)" stopOpacity="0" />
             </radialGradient>
             <radialGradient id={`${uid}g`} cx={r1(centre.x)} cy={r1(centre.y)} r={11} gradientUnits="userSpaceOnUse">
-              <stop offset="0" stopColor="var(--wash-light)" stopOpacity="0.85" />
-              <stop offset="0.55" stopColor="var(--wash-light)" stopOpacity="0.22" />
-              <stop offset="1" stopColor="var(--wash-light)" stopOpacity="0" />
+              <stop offset="0" stopColor="var(--mark-wash-light)" stopOpacity="0.85" />
+              <stop offset="0.55" stopColor="var(--mark-wash-light)" stopOpacity="0.22" />
+              <stop offset="1" stopColor="var(--mark-wash-light)" stopOpacity="0" />
             </radialGradient>
           </defs>
           <g className="pf-beam">

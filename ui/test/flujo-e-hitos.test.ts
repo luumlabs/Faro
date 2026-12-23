@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createElement, type ReactNode } from 'react'
 import { flowHits } from '../src/components/chat/visual/chart-hits.ts'
 import { chartTable } from '../src/components/chat/visual/data.ts'
-import { FLOW, flowModel, layoutFlow, ribbonAt, ribbonPath, type FlowLayout } from '../src/components/chat/visual/flow.ts'
+import { FLOW, flowModel, layoutFlow, ribbonAt, ribbonPath, type FlowLayout, type FlowWidth } from '../src/components/chat/visual/flow.ts'
 import { textWidth } from '../src/components/chat/visual/geometry.ts'
 import { layoutUpright, MARK, placeMarks } from '../src/components/chat/visual/layout.ts'
 import { drawn, upright } from '../src/components/chat/visual/plot.ts'
@@ -15,8 +15,8 @@ import es from '../src/i18n/es/index.ts'
 import { html, load } from './support/render.ts'
 
 /*
- * Flujo e hitos: a flow laid out, explored and drawn as water, with its own light; milestones on a category axis,
- * drawn, in the ficha and in the numbers. Invented figures only.
+ * A flow laid out, explored and drawn as water, with its own light; and milestones on a category axis, drawn, in the
+ * ficha and in the numbers. Invented figures only.
  */
 
 type C<T extends Chart['type']> = Extract<Chart, { type: T }>
@@ -41,7 +41,8 @@ const salary: FlowChart = {
     { from: 'Ahorro', to: 'Fondo', value: 830 },
   ],
 }
-const width = (m: ReturnType<typeof flowModel>) => (i: number) => textWidth(m.names[i]!, 12) + 30
+/** How wide each name is written with a value of 30 px: after it in one row, or under it in two. */
+const width = (m: ReturnType<typeof flowModel>) => (i: number) => ({ one: textWidth(m.names[i]!, 12) + 30, two: Math.max(30, textWidth(m.names[i]!, 12)) })
 
 // ── The flow, laid out ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -80,7 +81,7 @@ test('every flow is as wide at both ends as its value, they fill each name exact
       for (let k = 1; k < o.length; k++) {
         const [a, b] = [L.nodes[o[k - 1]!]!, L.nodes[o[k]!]!]
         assert.ok(b.y0 >= a.y1 + FLOW.tight - 1e-6, `${W}: ${a.name} and ${b.name} overlap`)
-        assert.ok(b.mid - a.mid >= FLOW.line - 1e-6, `${W}: their words would touch`)
+        assert.ok(b.mid - a.mid >= (L.rows === 2 ? FLOW.pair : FLOW.line) - 1e-6, `${W}: their words would touch`)
       }
       for (const i of o) assert.ok(L.nodes[i]!.y0 >= 0 && L.nodes[i]!.y1 <= L.H, 'inside the chart')
     }
@@ -114,6 +115,25 @@ test('where a flow is across: 0 at its source, 1 at its target, a half at its mi
     const y = (1 - t) ** 3 * 40 + 3 * (1 - t) ** 2 * t * 40 + 3 * (1 - t) * t * t * 140 + t ** 3 * 140
     assert.ok(near(40 + 100 * ribbonAt(r, x)!, y, 1e-6), `t ${t}`)
   }
+})
+
+test('a name and its value go in one row where every one fits, else the value under its name for all of them, else a column without room writes only its names', () => {
+  const m = flowModel(salary)
+  const L = (W: number, one: number, two: number) => layoutFlow(m, W, () => ({ one, two }))
+  const roomy = L(592, 90, 60)
+  assert.equal(roomy.rows, 1)
+  assert.ok(roomy.nodes.every((nd) => nd.valued))
+  // Too long for one row, and in two they fit: all of them so, never some one way and some the other.
+  const pairs = L(343, 120, 60)
+  assert.equal(pairs.rows, 2)
+  assert.ok(pairs.nodes.every((nd) => nd.valued && nd.room >= 60))
+  for (const o of pairs.order) for (let k = 1; k < o.length; k++) assert.ok(pairs.nodes[o[k]!]!.mid - pairs.nodes[o[k - 1]!]!.mid >= FLOW.pair - 1e-6, 'and each keeps its two rows')
+  // Too long for both: one row, and the value is left to the light and to the numbers where a column has no room for all of its own.
+  const tight = L(343, 400, 300)
+  assert.equal(tight.rows, 1)
+  assert.ok(tight.nodes.every((nd) => !nd.valued))
+  // In the place it is given, it is never taller than its place.
+  assert.ok(layoutFlow(m, 343, () => ({ one: 120, two: 60 }), 200).H <= 200)
 })
 
 test('twenty-four names are legible at 375 px: none touches another in its column and each keeps its words', () => {
@@ -212,20 +232,21 @@ test('a flow\'s numbers: from, to, how much and its share of the source; its sen
 })
 
 test('a flow is drawn as water: a painted band per flow, an ink stroke per name, the names as text, nothing from outside', async () => {
-  const { FlowPlot, FlowLight, flowWords, wordsWidth } = await load<{ FlowPlot: Comp; FlowLight: Comp; flowWords: (c: FlowChart, m: ReturnType<typeof flowModel>, l: string) => { name: string; value: string }[]; wordsWidth: (w: { name: string; value: string }) => number }>('src/chat/plot/Flow.tsx')
+  const { FlowPlot, FlowLight, flowWords, wordsWidth } = await load<{ FlowPlot: Comp; FlowLight: Comp; flowWords: (c: FlowChart, m: ReturnType<typeof flowModel>, l: string) => { name: string; value: string }[]; wordsWidth: (w: { name: string; value: string }) => FlowWidth }>('src/chat/plot/Flow.tsx')
   const m = flowModel(salary)
   const words = flowWords(salary, m, 'es')
   const L: FlowLayout = layoutFlow(m, 592, (i) => wordsWidth(words[i]!))
   const svg = html(createElement(FlowPlot as never, { L, words, label: 'x', seed: 3 }))
-  assert.equal((svg.match(/class="(pp-wash|fill) s[1-4] pf-ribbon"/g) ?? []).length, salary.links.length, 'a band of water per flow')
+  assert.equal((svg.match(/class="pf-ribbon"/g) ?? []).length, salary.links.length, 'a band of water per flow')
   assert.equal((svg.match(/class="pf-node"/g) ?? []).length, m.names.length)
   assert.match(plain(svg), /class="value pf-name"[^>]*>Nómina<tspan class="pf-v"> 2100 €<\/tspan><\/text>/)
   assert.ok([...svg.matchAll(/ d="([^"]*)"/g)].every((x) => !/[Aa]/.test(x[1]!)), 'no arc command')
   assert.doesNotMatch(svg, SAFE)
   assert.doesNotMatch(svg, /NaN|undefined/)
-  // The water of the first column is sea; the next, light.
-  assert.match(svg, /class="(pp-wash|fill) s1 pf-ribbon"/)
-  assert.match(svg, /class="(pp-wash|fill) s2 pf-ribbon"/)
+  // All of it is one water, that leaves with some ink and arrives with less: which way it runs is seen.
+  const [, from, to] = /<linearGradient id="[^"]+"><stop class="([^"]+)" offset="0"><\/stop><stop class="([^"]+)" offset="1">/.exec(svg)!
+  assert.deepEqual([from, to], ['pf-from', 'pf-to'])
+  assert.equal(new Set([...svg.matchAll(/class="pf-ribbon"[^>]*style="fill:(url\(#[^)]+\))"/g)].map((x) => x[1])).size, 1)
   // Under the light: the rest of the water under paper, the beam in its own blended layer, and the names over both.
   const casa = m.names.indexOf('Casa')
   const lit: Exploring = { lit: { spot: { k: 'node', i: casa }, by: 'key' }, picked: [] }

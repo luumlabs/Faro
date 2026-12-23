@@ -8,7 +8,7 @@ import * as layout from '../src/components/chat/visual/layout.ts'
 import * as labels from '../src/components/chat/visual/labels.ts'
 import * as plotModel from '../src/components/chat/visual/plot.ts'
 import * as toneModel from '../src/components/chat/visual/tones.ts'
-import { DOT, FS, layoutDots, layoutGrid, layoutLying, layoutParts, layoutUpright, layoutWeb, plotHeight } from '../src/components/chat/visual/layout.ts'
+import { DOT, FS, layoutDots, layoutGrid, layoutLying, layoutParts, layoutUpright, layoutWeb, plotHeight, ROW } from '../src/components/chat/visual/layout.ts'
 import { funnel, lying, upright } from '../src/components/chat/visual/plot.ts'
 import type { Chart, HeatmapChart, PieChart, RadarChart, ScatterChart } from '../src/components/chat/visual/types.ts'
 import { IN_CHAT, IN_DECK, IN_LARGE } from '../src/chat/plot/context.ts'
@@ -16,10 +16,10 @@ import * as deckMath from '../src/components/chat/visual/deck.ts'
 import * as tones from '../src/chat/plot/tone.ts'
 
 /*
- * The foundations the interactive charts of the chat stand on: each drawing in its own file of chat/plot/, drawing
- * from a pure layout; the slides apart from the board; the large view apart from the deck; what a chart knows of the
- * place it is in; the width measured in one place; and the three sheets of the visuals, which cascade in the order
- * they were written. None of it may change what she sees.
+ * The foundations the interactive charts of the chat stand on: each drawing in its
+ * own file of chat/plot/, drawing from a pure layout; the slides apart from the board; the large view apart from the
+ * deck; what a chart knows of the place it is in; the width measured in one place; and the three sheets of the
+ * visuals, which cascade in the order they were written. None of it may change what she sees.
  */
 
 type El = { type: unknown; props: Record<string, any> }
@@ -71,41 +71,49 @@ test('a chart across is a band in the column and grows on a wide sheet; its band
   for (const W of [120, 343, 640, 720]) assert.equal(layoutUpright(bars(), W, 'es').H, Math.round(Math.min(260, Math.max(168, W * 0.46))), `W ${W}`)
   assert.equal(layoutUpright(bars(), 1000, 'es').H, 442, 'past 720 px it takes the height its width asks for (up to 260 × 1.7)')
   const L = layoutUpright(bars(), 640, 'es')
-  // The left margin is the widest tick and 10 px; the four bands go from there to the right edge, each one centred.
-  assert.equal(L.f.l, Math.ceil(Math.max(...L.y.ticks.map((v) => geometry.textWidth(L.fmt(v), FS)))) + 10)
-  assert.equal(L.band.step * 4, 640 - L.f.l - L.f.r)
-  assert.equal(L.x(0), L.f.l + L.band.step / 2)
-  assert.ok(Math.abs(L.x(3) - (640 - L.f.r - L.band.step / 2)) < 1e-9)
+  // Every bar says its value, so no axis writes them again: the four bands take the whole width, each one centred.
+  assert.deepEqual(L.says.map((s) => [s.i, s.text, s.x]), [[0, '120', 80], [1, '80', 240], [2, '-40', 400], [3, '100', 560]])
+  assert.deepEqual([L.ticks, L.f.l, L.f.r, L.band.step], [[], 0, 0, 160])
+  assert.deepEqual([0, 1, 2, 3].map(L.x), [80, 240, 400, 560])
   // Bars stand on zero: the scale holds the lowest and the highest, and zero is inside it.
   assert.ok(L.y(-40) <= L.H - L.f.b && L.y(120) >= L.f.t)
   assert.equal(L.base, L.y(0))
-  assert.equal(L.say, true, 'one series of few bars, every value fitting its band: each says its own')
   const money = bars({ format: 'currency', currency: 'EUR', series: [{ name: 'Gasto', values: [123456, 80000, -40000, 100000] }] })
-  assert.equal(layoutUpright(money, 640, 'es').say, true)
-  assert.equal(layoutUpright(money, 160, 'es').say, false, 'in a narrow chart the values do not fit, and none is written')
+  assert.equal(layoutUpright(money, 640, 'es').says.length, 4)
+  // In a narrow chart they do not fit: none is written, and the axis says them. Its margin is its widest figure and 10 px.
+  const narrow = layoutUpright(money, 160, 'es')
+  assert.deepEqual(narrow.says, [])
+  assert.equal(narrow.ticks, narrow.y.ticks)
+  assert.equal(narrow.f.l, Math.ceil(Math.max(...narrow.ticks.map((v) => geometry.textWidth(narrow.fmt(v), FS)))) + 10)
+  assert.ok(Math.abs(narrow.band.step * 4 - (160 - narrow.f.l - narrow.f.r)) < 1e-9)
   assert.equal(L.stride, 1)
   const many = upright({ type: 'line', labels: Array.from({ length: 40 }, (_, i) => `semana ${i + 1}`), series: [{ name: 'x', values: Array.from({ length: 40 }, (_, i) => i) }] } as Extract<Chart, { type: 'line' }>, 'es')
   assert.ok(layoutUpright(many, 375, 'es').stride > 1, 'forty names do not fit under 375 px: every few is written')
 })
 
-test('long bar labels have their own line on a narrow chart and sit beside the bars on a wide chart', () => {
+test('long bar labels have their own line on a narrow chart, two beside the bars where that keeps their words, and no name is cut that could be whole', () => {
   const m = lying({ type: 'bar', horizontal: true, labels: ['Supermercado del barrio de siempre', 'Casa'], series: [{ name: 'a', values: [3, 1] }] } as Extract<Chart, { type: 'bar' }>, 'es')
   const L = layoutLying(m, 300)
-  assert.equal(L.names, 300)
-  assert.equal(L.namesAbove, true)
-  assert.equal(L.l, 0)
-  assert.ok(L.rows[0]!.at > 12)
+  assert.deepEqual([L.namesAbove, L.l], [true, 0])
+  assert.deepEqual(L.rows.map((r) => r.lines), [['Supermercado del barrio de siempre'], ['Casa']])
+  for (const r of L.rows) assert.ok(r.at >= r.name + 4, 'its bar is under its name')
   assert.ok(L.rows[1]!.at > L.rows[0]!.at + L.rows[0]!.h + 12)
+  // Beside the bars: whole on one line where there is room, and the bars start after the widest.
   const wide = layoutLying(m, 700)
-  assert.equal(wide.namesAbove, false)
-  assert.equal(wide.l, wide.names + 10)
-  assert.equal(wide.rows[1]!.at, 2 + wide.rows[0]!.h + 9)
-  assert.equal(L.H, L.rows[1]!.at + L.rows[1]!.h + 9 - 6)
-  assert.equal(L.x(m.domain[0]), L.l)
+  assert.deepEqual([wide.namesAbove, wide.rows[0]!.lines], [false, ['Supermercado del barrio de siempre']])
+  assert.ok(wide.l > geometry.textWidth('Supermercado del barrio de siempre', ROW.size) + 10)
+  // A middling chart: two lines, whole words, and the row as tall as they are.
+  const middle = layoutLying(m, 440)
+  assert.deepEqual([middle.namesAbove, middle.rows[0]!.lines.join(' ')], [false, 'Supermercado del barrio de siempre'])
+  assert.equal(middle.rows[0]!.lines.length, 2)
+  assert.ok(middle.rows[1]!.at - middle.rows[0]!.at > wide.rows[1]!.at - wide.rows[0]!.at)
+  for (const l of [L, wide, middle]) {
+    assert.ok(l.H >= l.rows[1]!.at + l.rows[1]!.h, 'the last bar is inside the drawing')
+    assert.deepEqual([l.x(m.domain[0]), l.after], [l.l, true], 'the figure right after its bar')
+  }
   assert.equal(L.x(m.domain[1]), 300 - L.r)
-  assert.deepEqual([L.thick(1), L.thick(2)], [12, 9])
-  const f = layoutLying(funnel({ type: 'funnel', stages: [{ label: '', value: 1 }] }, 'es'), 300)
-  assert.deepEqual([f.names, f.l], [0, 0], 'no names, no column for them')
+  assert.deepEqual([L.thick(1), L.thick(2)], [14, 10])
+  assert.equal(layoutLying(funnel({ type: 'funnel', stages: [{ label: '', value: 1 }] }, 'es'), 300).l, 0, 'no names, no column for them')
 })
 
 test('parts of a whole: a ring up to five, a split bar beyond; the parts of the ring are a hair apart and never cross', () => {
@@ -169,15 +177,18 @@ test('a web: never wider than 440 px, its outer ring on its radius, a value reac
 
 // ── Each drawing in its file, drawing from its layout: chat/plot/ ───────────────────────────────────────────────────
 
-/** The paint (chat/plot/Paint.tsx, V2) as plain shapes: every shape is a wash, none is painted by hand here. */
+/** The paint (chat/plot/Paint.tsx) as plain elements: every shape is a body of ink, none has its edge by hand here. */
 const paint = {
   paintsAll: () => false,
-  painted: () => undefined,
   shapeSeed: () => 0,
-  WashShape: 'WashShape',
-  AreaFade: 'AreaFade',
+  gradeId: () => 'g',
+  hatchId: () => 'h',
+  Shape: 'Shape',
+  Grades: 'Grades',
+  Fade: 'Fade',
+  Hatches: 'Hatches',
   Edge: 'Edge',
-  Hatch: 'Hatch',
+  Now: 'Now',
 }
 const plotDeps = (extra: Record<string, unknown> = {}) => ({
   '../../components/chat/visual/format.ts': { formatValue: (v: number) => String(v), formatShare: () => '' },
@@ -193,37 +204,49 @@ const plotDeps = (extra: Record<string, unknown> = {}) => ({
 
 test('bars are drawn where their layout puts them: as tall, the grid from its margin, each name under its band', () => {
   const { UprightPlot } = load('chat/plot/Upright.tsx', plotDeps()).exports
-  const m = bars()
-  const L = layoutUpright(m, 640, 'es')
-  const svg = UprightPlot({ m, W: 640, locale: 'es', label: 'Gráfica' }) as El
-  assert.deepEqual([svg.props.height, svg.props.viewBox, svg.props['aria-label']], [L.H, `0 0 640 ${L.H}`, 'Gráfica'])
+  // Two series: with their figures too wide to stand over them, the axis says the values.
+  const m = bars({ format: 'currency', currency: 'EUR', series: [{ name: 'Casa', values: [123456, 80000, -40000, 100000] }, { name: 'Ocio', values: [23456, 180000, 40000, 10000] }] })
+  const L = layoutUpright(m, 375, 'es')
+  const svg = UprightPlot({ m, W: 375, locale: 'es', label: 'Gráfica' }) as El
+  assert.deepEqual([svg.props.height, svg.props.viewBox, svg.props['aria-label']], [L.H, `0 0 375 ${L.H}`, 'Gráfica'])
   const els = all(svg)
   const grid = els.filter((e) => e.type === 'line' && (e.props.className === 'grid' || e.props.className === 'base'))
-  assert.equal(grid.length, L.y.ticks.length)
-  for (const g of grid) assert.deepEqual([g.props.x1, g.props.x2], [L.f.l, 640 - L.f.r])
+  assert.equal(grid.length, L.ticks.length)
+  assert.ok(grid.length > 2)
+  for (const g of grid) assert.deepEqual([g.props.x1, g.props.x2], [L.f.l, 375 - L.f.r])
   const names = els.filter((e) => e.type === 'text' && e.props.y === L.H - L.f.b + 15)
   assert.deepEqual(names.map((e) => e.props.x), [0, 1, 2, 3].map(L.x))
   assert.deepEqual(names.map((e) => e.props.children), m.labels)
-  // Every bar is a wash (the sea, the first tone of a shape: tones.ts), never a plain slab of ink.
-  assert.deepEqual(els.filter((e) => e.type === 'WashShape').map((e) => e.props.n), [1, 1, 1, 1])
+  // Every bar is a body in the tone of its series (tones.ts), with the exact edge of its value.
+  assert.deepEqual(els.filter((e) => e.type === 'Shape').map((e) => e.props.n), [1, 1, 1, 1, 2, 2, 2, 2])
+  assert.equal(els.filter((e) => e.type === 'Edge').length, 8)
+  // When every bar says its own value there is no grid: they stand on their zero, and each figure is over its bar.
+  const said = bars()
+  const S = layoutUpright(said, 640, 'es')
+  const alone = all(UprightPlot({ m: said, W: 640, locale: 'es', label: 'Gráfica' }))
+  assert.deepEqual(alone.filter((e) => e.type === 'line').map((e) => [e.props.className, e.props.y1]), [['base', S.base]])
+  const figures = alone.filter((e) => e.type === 'text' && String(e.props.className).startsWith('value'))
+  assert.deepEqual(figures.map((e) => [e.props.children, e.props.x]), S.says.map((q) => [q.text, q.x]))
+  for (const q of S.says) assert.ok(q.i === 2 ? q.y > S.y(-40) : q.y < S.y([120, 80, 0, 100][q.i]!), 'over it, or under it when it goes down')
 })
 
 test('the ring is drawn with its layout\'s arcs, and beyond five parts it is one split bar 14 px tall', () => {
   const arcs: unknown[][] = []
-  const deps = plotDeps({ '../../components/chat/visual/geometry.ts': { sectorPath: (...a: unknown[]) => (arcs.push(a), 'M0 0'), fit: (s: string) => s }, './Legend.tsx': { Legend: 'Legend' } })
-  const { PartsPlot, PartsSvg, ringInner } = load('chat/plot/Parts.tsx', deps).exports
+  const deps = plotDeps({ '../../components/chat/visual/geometry.ts': { sectorPath: (...a: unknown[]) => (arcs.push(a), 'M0 0'), fit: (s: string) => s } })
+  const { PartsSvg, partsLegend, ringInner } = load('chat/plot/Parts.tsx', deps).exports
   const c: PieChart = { type: 'donut', centerLabel: 'gastado', slices: [{ label: 'a', value: 2 }, { label: 'b', value: 1 }, { label: 'c', value: 1 }] }
   const L = layoutParts(c, 375)
-  const ring = PartsPlot({ c, W: 375, locale: 'es', label: 'x' }) as El
-  assert.equal(ring.props.className, 'plot-ring')
-  // The picture (chat/plot/Parts.tsx PartsSvg): each slice on its layout's arc, the ring's hole as the paint has it.
-  PartsSvg({ c, W: 375, locale: 'es', label: 'x' })
+  // Each slice on its layout's arc, with the hole of a ring; a hair of paper between two; the legend in the same order.
+  const ring = all(PartsSvg({ c, W: 375, locale: 'es', label: 'x' }))
   assert.deepEqual(arcs, L.arcs.map((a) => [L.D / 2, L.D / 2, ringInner(c, L.R), L.R, a.from, a.to]))
   const many: PieChart = { type: 'pie', slices: Array.from({ length: 7 }, (_, i) => ({ label: `p${i}`, value: 1 })) }
-  const split = [...all(PartsPlot({ c: many, W: 375, locale: 'es', label: 'x' })), ...all(PartsSvg({ c: many, W: 375, locale: 'es', label: 'x' }))]
+  assert.equal(ring.filter((e) => e.type === 'line' && e.props.className === 'pp-cut').length, 3)
+  assert.deepEqual(partsLegend(c, 'es').map((x: { label: string }) => x.label), ['a', 'b', 'c'])
+  assert.deepEqual([ringInner(c, 100), ringInner({ ...c, type: 'pie' }, 100)], [62, 0], 'a pie has no hole')
+  const split = all(PartsSvg({ c: many, W: 375, locale: 'es', label: 'x' }))
   assert.equal(split.find((e) => e.type === 'svg')!.props.height, 14)
-  assert.equal(split.filter((e) => e.type === 'WashShape').length, 7)
-  assert.equal(split.filter((e) => e.type === 'Legend').length, 1)
+  assert.equal(split.filter((e) => e.type === 'Shape').length, 7)
+  assert.equal(partsLegend(many, 'es').length, 7)
 })
 
 test('the web is drawn on its spokes: each series reaches as far as its layout says', () => {
@@ -232,9 +255,9 @@ test('the web is drawn on its spokes: each series reaches as far as its layout s
   const L = layoutWeb(c, 375)
   const svg = WebPlot({ c, W: 375, label: 'x' }) as El
   assert.equal(svg.props.width, L.W)
-  // The first series of a web is a shape, so a wash of sea (tones.ts); its line is ink with a hint of it.
-  const area = all(svg).find((e) => e.type === 'path' && e.props.className === 'area s1')!
-  assert.equal(area.props.d, `${JSON.stringify([L.at(0, 0.5), L.at(1, 1), L.at(2, 0)])}Z`)
+  // Each series is a line, ink first (tones.ts), over a breath of its tone: both run the same way round.
+  const round = `${JSON.stringify([L.at(0, 0.5), L.at(1, 1), L.at(2, 0)])}Z`
+  assert.deepEqual(all(svg).filter((e) => e.type === 'path' && /^(pp-web|line) /.test(String(e.props.className))).map((e) => [e.props.className, e.props.d]), [['pp-web s0', round], ['line s0', round]])
 })
 
 // ── What a chart knows of where it is: chat/plot/context.ts, chat/Deck.tsx, chat/plot/Large.tsx ──────────────────────

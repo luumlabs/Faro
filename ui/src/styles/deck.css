@@ -554,18 +554,9 @@
   overflow: visible;
   pointer-events: none;
 }
-.slide-blot .b-body {
+.slide-blot path {
   fill: var(--mark-wash-light);
-  fill-opacity: 0.6;
-  stroke: color-mix(in srgb, var(--mark-wash-light) 74%, var(--ink));
-  stroke-opacity: 0.4;
-  stroke-width: 0.8px;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-.slide-blot .b-pool {
-  fill: var(--mark-wash-light);
-  fill-opacity: 0.45;
+  fill-opacity: 0.8;
 }
 /* The same light as a stroke under a name: what is advised, where she is, what a card asks her to look at. */
 .slide-versus-side.highlight .slide-versus-head,
@@ -769,34 +760,12 @@
 .slide-figure-change small.bad {
   color: var(--warn);
 }
-.slide-trend {
+.slide .pl-trend {
   grid-row: 1 / 4;
   grid-column: 2;
   align-self: center;
-  display: block;
   width: 6em;
   height: 1.875em;
-  overflow: visible;
-}
-.slide-trend :is(.t-body, .t-area) {
-  fill: var(--wash-sea);
-  fill-opacity: 0.5;
-}
-.slide-trend .t-pool {
-  fill: var(--wash-sea);
-  fill-opacity: 0.34;
-}
-.slide-trend .t-line {
-  fill: none;
-  stroke: var(--ink);
-  stroke-opacity: 0.86;
-  stroke-width: 1.4px;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-.slide-trend .t-end {
-  fill: var(--mark-beam);
 }
 /* Beside a chart or under a statement: side by side on any sheet, and smaller. */
 .slide-figures.compact {
@@ -816,7 +785,7 @@
   margin-top: 0.25em;
   font-size: 0.92em;
 }
-.slide-figures.compact .slide-trend {
+.slide-figures.compact .pl-trend {
   grid-row: 4;
   grid-column: 1;
   width: 5em;
@@ -1088,7 +1057,7 @@
   .slide-figure dt {
     margin-top: 0.45em;
   }
-  .slide-trend {
+  .slide .pl-trend {
     grid-row: 4;
     grid-column: 1;
     width: 7em;
@@ -1103,7 +1072,7 @@
     grid-template-columns: auto minmax(0, 1fr);
     column-gap: 2em;
   }
-  .slide-figures[data-lines] .slide-trend {
+  .slide-figures[data-lines] .pl-trend {
     grid-row: 1 / 4;
     grid-column: 2;
     align-self: end;
@@ -1112,7 +1081,7 @@
     aspect-ratio: 3.2;
     margin: 0 0 0.35em;
   }
-  .slide-figures[data-n='1'][data-lines] .slide-trend {
+  .slide-figures[data-n='1'][data-lines] .pl-trend {
     width: min(100%, 14em);
   }
   /* The two sides are written on the same lines: a badge over one of them does not push its name down. */

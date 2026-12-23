@@ -735,13 +735,6 @@ test('one pop-up at a time and one deep; a page cannot open them without end', a
  // During a human verification nothing new comes in front and the window is not sent elsewhere: the challenge stays where it is.
  s.popups= [] as any[];s.win.close();s.challenge={id:'c',w:1280,h:900};const was=main.webContents.url;
  assert.equal(asks(main,'https://example.com/help').action,'deny');assert.equal(main.webContents.url,was);assert.equal(s.win,main);
- // Under a collaboration's lease the agent's page opens nothing outside it, pop-up or not; while she drives, it may.
- Object.assign(context,require('../../shared/collaboration-browser.ts'));
- s.challenge=undefined;s.collaboration={requestId:'col_1',origin:'https://example.com',expiresAt:Date.now()+30_000};
- assert.equal(asks(main,'https://accounts.example/login').action,'deny');assert.equal(main.webContents.url,was);
- assert.equal(asks(main,'about:blank').action,'deny');
- assert.equal(asks(main,'https://example.com/login').action,'allow');
- s.control='person';assert.equal(asks(main,'https://accounts.example/login').action,'allow');
 });
 
 test('a pop-up sent to an address Faro refuses is closed, and the page that opened it says so under its picture until the next thing happens', async () => {
@@ -1264,9 +1257,6 @@ test('direct window needs the current human view, hides on blur, and never gives
     const show = () => browser.presentWindow('fixture','owner',view)
     assert.equal(browser.presentWindow('fixture','other',view),false)
     assert.equal(browser.presentWindow('fixture','owner','stale'),false)
-    s.collaboration = {}
-    assert.equal(show(),false)
-    s.collaboration = undefined
     assert.equal(show(),true)
     assert(s.win.isVisible())
     assert.match(s.win.title,/example[.]com$/)

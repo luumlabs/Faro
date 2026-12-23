@@ -11,7 +11,7 @@ export function PrivacyNotice() {
       sheet.current?.showModal()
       sheet.current?.scrollTo(0, 0)
     }}>{t('ajustes.privacidadFaro')}</button>
-    <dialog ref={sheet} className="over privacy-sheet" aria-labelledby={title}
+    <dialog ref={sheet} className="over-page privacy-sheet" aria-labelledby={title}
       onKeyDown={e => { if (e.key === 'Escape') e.stopPropagation() }}>
       <header>
         <h2 id={title}>{t('ajustes.privacidadFaro')}</h2>

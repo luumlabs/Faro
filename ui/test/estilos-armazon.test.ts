@@ -65,6 +65,30 @@ test('a state of her bubble is never a class some stylesheet styles on its own',
   }
 })
 
+test('a class one sheet styles on its own is not worn beside another in a second sheet', () => {
+  // It happened: the sheet of a product was `.pd`, a diagram wore `plot pd`, and every diagram came out inside a white
+  // sheet over the chat. Every style sheet is loaded on every screen, so a short name belongs to one of them.
+  const alone = new Map<string, Set<string>>()
+  const worn = new Map<string, Map<string, string>>()
+  for (const file of readdirSync(dir).filter((f) => f.endsWith('.css'))) {
+    const css = readFileSync(new URL(file, dir), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const rule of css.matchAll(/(?:^|[}{;\n])\s*([^{}@;]+)\{/g)) {
+      for (const selector of rule[1]!.split(/,(?![^(]*\))/).map((s) => s.trim())) {
+        const own = /^\.([a-z][\w-]*)$/.exec(selector)?.[1]
+        if (own) alone.set(own, (alone.get(own) ?? new Set()).add(file))
+        for (const part of selector.split(/\s*[>+~]\s*|\s+/)) {
+          const names = [...part.replace(/:(?:not|has|is|where)\([^)]*\)/g, '').matchAll(/\.([a-z][\w-]*)/g)].map((m) => m[1]!)
+          if (names.length > 1) for (const name of names) worn.set(name, (worn.get(name) ?? new Map()).set(file, part))
+        }
+      }
+    }
+  }
+  // These are meant to be shared: a drawn control, the page's own words, a form and its parts, the chart as it is.
+  const shared = new Set(['aj-form', 'link', 'ask', 'btn', 'faint', 'prose', 'ex-glyph', 'pl-stroke', 'plot'])
+  const clashes = [...alone].flatMap(([name, files]) => (shared.has(name) ? [] : [...(worn.get(name) ?? [])].filter(([file]) => !files.has(file)).map(([file, part]) => `.${name} (${[...files].join(', ')}) is worn in ${file} as ${part}`)))
+  assert.deepEqual(clashes, [])
+})
+
 test('her words that did not go are dim, and still read well by day and by night', () => {
   // The two themes: without the ground the page opens on before it knows which.
   const tokens = readFileSync(new URL('tokens.css', dir), 'utf8').replace(/@media \(prefers-color-scheme: dark\) \{[\s\S]*?\n\}\n/, '')

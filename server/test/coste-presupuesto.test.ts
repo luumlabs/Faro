@@ -19,6 +19,8 @@ const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { Budget, BudgetError } = await import('../src/services/budget.ts')
 const { costOf, inputTokensBound, maxCost, resolvePrice, seedPrice, usd } = await import('../src/providers/prices.ts')
 const { ProviderError } = await import('../src/providers/types.ts')
+const { Notifications } = await import('../src/services/basics.ts')
+const { noticeLevel } = await import('../src/services/push.ts')
 
 import type { ChatRequest, StreamEvent, Usage } from '../src/providers/types.ts'
 
@@ -505,6 +507,24 @@ test('what Faro spends by itself is counted apart, and its day’s cap holds new
     db.setSetting('proactivity.dailyUsd', 0)
     assert.equal(budget.aloneHeld(), false)
     assert.equal(budget.aloneCap(), 0)
+  } finally {
+    cleanup()
+  }
+})
+
+test('what is said of the spending rings by day whatever else rang, and at night it waits on her lock screen without a sound', async () => {
+  const { db, providers, cleanup } = setup()
+  try {
+    // Faro's own notices for the day are spent: this is not one of them.
+    db.setSetting('attention.maxAlertsPerDay', 0)
+    db.setSetting('proactivity.dailyUsd', 0.01)
+    await run(providers, 'fake-priced', req({ alone: true }))
+    assert.equal(providers.budget.aloneHeld(), true)
+    const told = new Notifications(db).list()[0]!
+    assert.equal(told.alert, true)
+    db.setSetting('rhythm.quiet', { start: '23:00', end: '07:30' })
+    assert.equal(noticeLevel({ db }, told, new Date(2026, 11, 3, 12)), 'active')
+    assert.equal(noticeLevel({ db }, told, new Date(2026, 11, 3, 3)), 'passive')
   } finally {
     cleanup()
   }

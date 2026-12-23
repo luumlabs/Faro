@@ -3,8 +3,7 @@ import type { Anchor, Box, Hits, Spot } from '../components/explore/hits.ts'
 import type { Exploring } from '../components/explore/state.ts'
 
 /*
- * The three layers over a chart while she explores it, each in its own <svg> over the plot, which is never drawn
- * again:
+ * The three layers over a chart while she explores it, each in its own <svg> over the plot, which is never drawn again:
  *
  *   ink    (.ex-ink)    the hairline, the dot with its paper edge, the ink brush under what is picked, the stretch's
  *                       two edges, and the keyboard's ring of --lamp (the only place the lamp appears)
@@ -13,11 +12,11 @@ import type { Exploring } from '../components/explore/state.ts'
  *   veil   (.ex-veil)   paper over what is not being looked at, at 1 − --retire, with a soft hole where the light is;
  *                       only over the data area, never over the axes and their figures
  *
- * The beam is the lighthouse's own (Lighthouse.tsx:30-31): the main cone opens upwards from the datum (34 of 150)
- * and the one behind, narrower (22 of 150) and at .6, downwards; the same radial gradient, .85 → .22 → 0. It moves
- * with a transform, so a cursor slides from datum to datum and a finger is followed 1:1. On a ring the light comes
- * from the centre and falls on the slice: it starts just past the ring's inner edge (a painted rim trembles about
- * it), brightest there, and the hole stays paper.
+ * The beam is the lighthouse's own (art/Lighthouse.tsx): the main cone opens upwards from the datum (34 of 150) and the
+ * one behind, narrower (22 of 150) and at .6, downwards; the same radial gradient, .85 → .22 → 0. It moves with a
+ * transform, so a cursor slides from datum to datum and a finger is followed 1:1. On a ring the light comes from the
+ * centre and falls on the slice: it starts just past the ring's inner edge (a painted rim trembles about it), brightest
+ * there, and the hole stays paper.
  *
  * A beam never draws a line across a shape: both its sides are feathered (a gradient across its width, nothing at the
  * edge and all of it by a quarter of the way in), and over a bar it stands on the bar's top and rises from there, so the
@@ -48,8 +47,8 @@ const LANTERN = 11
 /** How far past a ring's outer edge its light reaches. */
 const RIM = 16
 /**
- * How far past a ring's inner edge its light starts: the rim of a slice painted by hand (art/paint-data.ts,
- * `HAND.chart`) moves up to 1.4 × 1.1 px either way, with its 0.9 px edge of water. Inside that the hole is paper.
+ * How far past a ring's inner edge its light starts: the rim of a slice painted by hand (art/paint-data.ts `HAND`) moves
+ * up to 1.4 × its tremor either way. Inside that the hole is paper.
  */
 const HOLE = 2.5
 
@@ -146,10 +145,10 @@ export function Light({ state, hits, size, plot, kind, drag, focus }: Props) {
           <Beam id={`${uid}b`} r={kind === 'free' ? GLOW : kind === 'radial' && beam?.arc ? beam.arc.r1 + RIM : kind === 'categorical' ? (beam ? beam.y - area.y0 : ph) : kind === 'lying' ? (beam ? area.x1 - beam.x : pw) : ph} from={kind === 'radial' && beam?.arc ? inner(beam.arc.r0) : 0} />
           <Beam id={`${uid}g`} r={LANTERN} />
           <linearGradient id={`${uid}s`} x1="0" x2="1" y1="0" y2="0">
-            <stop offset="0" stopColor="var(--wash-light)" stopOpacity="0" />
-            <stop offset="0.12" stopColor="var(--wash-light)" stopOpacity="0.35" />
-            <stop offset="0.8" stopColor="var(--wash-light)" stopOpacity="0.35" />
-            <stop offset="1" stopColor="var(--wash-light)" stopOpacity="0" />
+            <stop offset="0" stopColor="var(--mark-wash-light)" stopOpacity="0" />
+            <stop offset="0.12" stopColor="var(--mark-wash-light)" stopOpacity="0.35" />
+            <stop offset="0.8" stopColor="var(--mark-wash-light)" stopOpacity="0.35" />
+            <stop offset="1" stopColor="var(--mark-wash-light)" stopOpacity="0" />
           </linearGradient>
         </defs>
         <g clipPath={kind === 'radial' ? undefined : `url(#${uid}c)`}>
@@ -206,9 +205,9 @@ function Beam({ id, r, from = 0 }: { id: string; r: number; from?: number }) {
   const at = (f: number) => String(Math.round((o + (1 - o) * f) * 1000) / 1000)
   return (
     <radialGradient id={id} cx="0" cy="0" r={R} gradientUnits="userSpaceOnUse">
-      <stop offset={at(0)} stopColor="var(--wash-light)" stopOpacity="0.85" />
-      <stop offset={at(0.55)} stopColor="var(--wash-light)" stopOpacity="0.22" />
-      <stop offset="1" stopColor="var(--wash-light)" stopOpacity="0" />
+      <stop offset={at(0)} stopColor="var(--mark-wash-light)" stopOpacity="0.85" />
+      <stop offset={at(0.55)} stopColor="var(--mark-wash-light)" stopOpacity="0.22" />
+      <stop offset="1" stopColor="var(--mark-wash-light)" stopOpacity="0" />
     </radialGradient>
   )
 }

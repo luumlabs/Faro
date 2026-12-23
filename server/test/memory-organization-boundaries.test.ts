@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import { Db } from '../src/db.ts'
 import { MemoryService } from '../src/memory/memory.ts'
 import { organizedProfile } from '../src/memory/organization.ts'
-import { migrateMemoryOrganization } from '../src/memory/organize-migration.ts'
 import { memoryText } from '../src/memory/view.ts'
 import { Reflection } from '../src/memory/reflect.ts'
 import { freezeMemory, readSnapshot } from '../src/memory/snapshot.ts'
@@ -215,28 +214,6 @@ test('organization: replacing a person fact cannot reuse and relabel an owner fa
   assert.equal(memory.get(own.id).supersededBy, null)
   assert.equal(memory.categoryOverrides()[own.id], undefined)
   assert.equal(memory.categoryOverrides()[next.id], 'people')
-})
-
-test('organization: migration preserves human sections and excludes restricted facts even with a public category', t => {
-  const { db, memory, app } = fixture(t)
-  const open = memory.remember({ content: 'Prefiere caminar por parques tranquilos', origin: 'stated' })
-  const restricted = memory.remember({ content: 'Su destino reservado es Isla Violeta', audience: ['agt_fixture_a'] })
-  const health = memory.remember({ content: 'Tiene alergia al maní', kind: 'health' })
-  storeCategory(db, restricted.id, 'about')
-  storeCategory(db, health.id, 'about')
-  // A section she wrote herself next to one a model wrote: hers is locked against rewriting.
-  memory.setProfile('## Resumen anterior\nUna frase antigua del modelo.\n\n## Escrito por ti\nConserva esta frase humana exactamente.')
-  db.setSetting('memory.profileLocked', ['Escrito por ti'])
-  migrateMemoryOrganization(app)
-  const first = memory.profile()
-  assert.match(first.content, /parques tranquilos/)
-  assert.match(first.content, /## Escrito por ti\nConserva esta frase humana exactamente\./)
-  assert.doesNotMatch(first.content, /Isla Violeta|maní|frase antigua/)
-  assert.equal(memory.get(open.id).content, open.content)
-  assert.equal(memory.categoryOverrides()[restricted.id], 'about')
-  migrateMemoryOrganization(app)
-  assert.deepEqual(memory.profile(), first, 'the one-time migration does not reapply over later human edits')
-  assert.ok(db.setting('memory.organization.v1', false))
 })
 
 test('organization: consolidation revalidates a human correction made while embeddings are pending', async t => {

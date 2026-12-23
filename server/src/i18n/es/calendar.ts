@@ -27,7 +27,7 @@ export default {
   readApple: 'Ver el calendario de Apple', changeApple: 'Cambiar el calendario externo de Apple', appleEffect: 'Cambio en Apple, fuera de Faro',
   appleDisabled: 'Activa la importación de Apple en Calendario si quieres consultar esa fuente. El calendario de Faro ya está disponible.',
   appleExplicit: 'Cambiar Apple requiere que tu persona apruebe esta operación concreta. Los cambios habituales se hacen en el calendario de Faro.',
-  alarmStarts: 'Empieza a las {hour}.', alarmAllDay: 'Es un evento de todo el día.',
+  alarmStarts: 'Empieza {when}.', alarmStarted: 'Empezó {when}.', alarmAllDay: 'Es {day}, todo el día.',
   alarmWhy: 'Es el aviso que pusiste en tu calendario.',
   untitled: 'Evento sin título',
   unavailable: 'Conecta con tu Mac para ver y organizar sus calendarios.',

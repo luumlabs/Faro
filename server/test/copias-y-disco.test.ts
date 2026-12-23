@@ -1,8 +1,10 @@
 import { test, after, mock } from 'node:test'
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Worker } from 'node:worker_threads'
 
 /*
  * A full disk and a damaged page: a refused write never freezes the server's thread, and what the copies do when the
@@ -49,6 +51,22 @@ test('a write refused by a full disk never blocks the thread: it is retried once
 
 // ── A recovery cut between its two renames still reads the payments back ───────────────────────────────────
 
+test('faro.db opened while another program still has it for a moment waits its turn instead of failing the start', async () => {
+  const dir = tmp()
+  new Db(dir).close()
+  const other = new Worker(`const { DatabaseSync } = require('node:sqlite')
+    const { parentPort, workerData } = require('node:worker_threads')
+    const db = new DatabaseSync(workerData)
+    db.exec('PRAGMA journal_mode = DELETE; BEGIN EXCLUSIVE')
+    parentPort.postMessage('has it')
+    setTimeout(() => db.close(), 200)`, { eval: true, workerData: join(dir, 'faro.db') })
+  await once(other, 'message')
+  const db = new Db(dir)
+  assert.equal(db.get<{ journal_mode: string }>('PRAGMA journal_mode')!.journal_mode, 'wal')
+  db.close()
+  await other.terminate()
+})
+
 test('faro.db missing after a recovery was cut: the payments made after the copy are read back from the damaged file already set aside', async () => {
   const { App } = await import('../src/app.ts')
   const { mkdirSync, renameSync, rmSync: rm } = await import('node:fs')
@@ -71,7 +89,7 @@ test('faro.db missing after a recovery was cut: the payments made after the copy
   try {
     assert.equal(app.db.recovered?.reason, 'faltaba el archivo de datos')
     assert.ok(app.db.recovered?.restoredFrom, 'restored from the copy')
-    assert.equal(app.db.recovered?.rescued?.payments, 1, 'the payment was read back from the earlier folder')
+    assert.deepEqual(app.db.recovered?.partly, [], 'everything was read from the earlier folder')
     assert.equal(app.policy.spentCents('rule_pay', 'day'), 9000)
     assert.throws(() => app.vault.authorize(input), /Ya se envió un intento de pago/, 'the same order is not paid twice')
   } finally {

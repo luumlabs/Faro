@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { createTools } from '../src/tools/create.ts'
 import type { Tool, ToolContext } from '../src/tools/types.ts'
 import { tmpdir } from 'node:os'
@@ -51,26 +51,6 @@ test('plugins incluidos: uno que ella editó o borró no se toca', () => {
   p.remove('clima')
   t.open()
   assert.equal(existsSync(join(p.dir, 'clima')), false)
-  rmSync(t.dir, { recursive: true, force: true })
-})
-
-test('plugins incluidos: una actualización cortada entre sus dos renombrados no lo pierde, vuelve a su sitio al arrancar', () => {
-  const t = setup()
-  t.write('v1')
-  const p = t.open()
-  mkdirSync(join(p.dir, 'clima', 'data'), { recursive: true })
-  writeFileSync(join(p.dir, 'clima', 'data', 'cache.json'), '{"a":1}')
-  // Faro se cortó justo después de apartar la copia instalada.
-  renameSync(join(p.dir, 'clima'), join(t.dir, 'datos', '.plugin-old-clima'))
-  t.open()
-  assert.match(code(t.dir), /v1/)
-  assert.equal(readFileSync(join(p.dir, 'clima', 'data', 'cache.json'), 'utf8'), '{"a":1}')
-  assert.equal(existsSync(join(t.dir, 'datos', '.plugin-old-clima')), false)
-  assert.equal(p.list().filter((x) => x.slug === 'clima').length, 1)
-  // Y la siguiente versión se instala como siempre.
-  t.write('v2')
-  t.open()
-  assert.match(code(t.dir), /v2/)
   rmSync(t.dir, { recursive: true, force: true })
 })
 

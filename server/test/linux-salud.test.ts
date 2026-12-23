@@ -23,8 +23,7 @@ test('a busy Linux port logs one localized line and exits with the status system
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8').replace(/^import .*\n/gm, '')
   const source = `(async () => { ${stripTypeScriptTypes(main)}\n })()`
   const unit = read(join(debian, 'faro-server.service'))
-  const prevented = /^RestartPreventExitStatus=(\d+)$/m.exec(unit)?.[1]
-  assert.ok(prevented)
+  assert.match(unit, /^RestartPreventExitStatus=98 /m)
   async function bindError(lang: Lang, code: string, port?: string, platform = 'linux') {
     const errors: unknown[] = [], exits: number[] = [], attempts: number[] = []
     let sandboxChecked = false
@@ -33,7 +32,7 @@ test('a busy Linux port logs one localized line and exits with the status system
       process: { platform, env: { FARO_SERVER_ONLY: '1', FARO_DATA_DIR: '/fixture', FARO_PORT: port },
         umask() {}, on() {}, once() {}, exit: (status: number) => exits.push(status) },
       checkLocalSandbox: async () => { await Promise.resolve(); sandboxChecked = true; return true },
-      App: class { constructor() { assert.equal(sandboxChecked, platform === 'linux') } db = {} }, HeadlessBase: class {}, Auth: class {}, token: () => 'fixture', assertWorkRootApart() {},
+      App: class { constructor() { assert.equal(sandboxChecked, platform === 'linux') } db = {} }, HeadlessBase: class {}, Auth: class {}, token: () => 'fixture', assertWorkRootApart() {}, serverDataDir: () => '/fixture',
       createServer: () => listener, log: { error: (message: unknown) => errors.push(message) },
       say: (key: Key, params: Params) => sayIn(lang, key, params),
     })
@@ -42,13 +41,12 @@ test('a busy Linux port logs one localized line and exits with the status system
   }
   assert.deepEqual(await bindError('en', 'EADDRINUSE'), {
     errors: ['Port 47820 is already in use. Free the port or set FARO_PORT, then restart Faro.'],
-    exits: [Number(prevented)], attempts: [47820],
+    exits: [98], attempts: [47820],
   })
   assert.deepEqual(await bindError('es', 'EADDRINUSE', '49123'), {
     errors: ['El puerto 49123 ya está en uso. Libera el puerto o configura FARO_PORT y vuelve a iniciar Faro.'],
-    exits: [Number(prevented)], attempts: [49123],
+    exits: [98], attempts: [49123],
   })
-  assert.notEqual(prevented, '1')
   assert.deepEqual((await bindError('en', 'EACCES')).exits, [1])
   // A Mac's base with a port of its choosing says the same line; launchd and the Mac app read only its failure.
   assert.deepEqual(await bindError('es', 'EADDRINUSE', '49123', 'darwin'), {
@@ -65,7 +63,7 @@ test("an agents' work folder inside another base's stops the start before anythi
   const refused = new Error('FARO_WORK_DIR (/home/ana/Faro/Trabajo/servidor) is inside /home/ana/Faro/Trabajo')
   await assert.rejects(runInNewContext(source, {
     process: { platform: 'linux', env: { FARO_SERVER_ONLY: '1', FARO_DATA_DIR: '/fixture' }, umask() {}, on() {}, once() {}, exit() {} },
-    assertWorkRootApart() { throw refused },
+    assertWorkRootApart() { throw refused }, serverDataDir: () => '/fixture',
     App: class { constructor() { opened.push('App') } }, HeadlessBase: class { constructor() { opened.push('HeadlessBase') } },
     Auth: class {}, token: () => 'fixture', createServer: () => { opened.push('server') }, log: { error() {}, info() {} },
   }), (e: unknown) => e === refused)

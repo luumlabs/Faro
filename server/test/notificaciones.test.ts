@@ -14,6 +14,7 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { bus } = await import('../src/bus.ts')
+const { triage } = await import('../src/services/attention.ts')
 const { lockScreenText } = await import('../src/services/basics.ts')
 const { LONG_RUN_MS, noticeSummary, reportNoticePermission, upcomingNotices, watchNotices, willNotify } = await import('../src/services/notices.ts')
 const { pushService } = await import('../src/services/push.ts')
@@ -66,19 +67,26 @@ test('lock screen: a notice from a run that read an email or a page names no sit
   cleanup()
 })
 
-test('budget: notify_user spends it; brief, answers, connections and the test never do; urgency is sanitized', () => {
+test('budget: what Faro chose to tell after reading outside content spends it; a handoff, the brief, answers and connections neither spend it nor are held by it; urgency is sanitized', () => {
   const { app, cleanup } = setup()
   const n = app.notifications
-  // An agent's notice is triaged (it has a level); only what that triage let ring spends the budget.
-  const send = (kind?: any, urgency?: any) => n.send({ agentId: null, title: 't', body: 'b', kind, urgency, nivel: kind ? undefined : 'ahora' }).alert
+  const noon = new Date()
+  noon.setHours(12, 0, 0, 0)
+  // One an hour: what rang is dated before the last one.
+  const choose = () => {
+    app.db.run('UPDATE notifications SET created_at = ?', new Date(noon.getTime() - 3 * 3_600_000).toISOString())
+    return triage(app.db, { nivel: 'ahora', origin: 'background', tainted: true, at: noon })
+  }
+  const send = (kind?: any, urgency?: any, nivel?: any) => n.send({ agentId: null, title: 't', body: 'b', kind, urgency, nivel }).alert
   const daily = n.budget()
-  for (let i = 0; i < daily; i++) assert.equal(send(), true)
-  assert.equal(send(), false)
-  // A handoff («Te toca…», no level) and a held one never spend it (docs/profundidad/02-proactividad.md A1, M9).
-  assert.equal(n.sentToday(), daily)
-  n.send({ agentId: null, title: 'Te toca en accounts.google.com', body: 'b', urgency: 'high' })
-  assert.equal(n.sentToday(), daily)
-  assert.deepEqual([send('brief'), send('reply'), send('connector'), send('test')], [true, true, true, true])
+  for (let i = 0; i < daily; i++) {
+    assert.equal(choose().nivel, 'ahora')
+    assert.equal(send(undefined, undefined, 'ahora'), true)
+  }
+  assert.equal(choose().held, 'presupuesto de hoy agotado')
+  assert.equal(n.rangToday().count, daily)
+  assert.deepEqual([send(), send('brief'), send('reply'), send('connector'), send('test')], [true, true, true, true, true])
+  assert.equal(n.rangToday().count, daily)
   assert.equal(send(undefined, 'high'), true)
   assert.equal(send(undefined, 'low'), false)
   assert.equal(n.send({ agentId: null, title: 't', body: 'b', urgency: 'urgentísimo' as any }).urgency, 'normal')

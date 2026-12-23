@@ -206,36 +206,6 @@ export function slideLayoutKey(slide: unknown): SlideLayoutKey {
 }
 
 /**
- * The small ink line under a figure (a metric slide's `trend`): its path in a box `w` × `h` with `pad` inside, and
- * where it ends (its dot). Undefined with fewer than two numbers, or more than sixty.
- */
-export function trendLine(values: unknown, w: number, h: number, pad = 2): { d: string; end: { x: number; y: number } } | undefined {
-  if (!Array.isArray(values) || values.length > 60) return undefined
-  const v = values.filter((x): x is number => typeof x === 'number' && Number.isFinite(x))
-  if (v.length < 2) return undefined
-  const lo = Math.min(...v)
-  const hi = Math.max(...v)
-  const span = hi - lo || 1
-  const x = (i: number) => pad + ((w - 2 * pad) * i) / (v.length - 1)
-  const y = (n: number) => (hi === lo ? h / 2 : h - pad - ((h - 2 * pad) * (n - lo)) / span)
-  const r = (n: number) => Math.round(n * 100) / 100
-  const d = v.map((n, i) => `${i ? 'L' : 'M'}${r(x(i))} ${r(y(n))}`).join('')
-  return { d, end: { x: r(x(v.length - 1)), y: r(y(v.at(-1)!)) } }
-}
-
-/**
- * The same line with the area under it: from the line down to the base of its box (`h` less `pad`), written in absolute
- * M L Z so that it can be painted (art/paint-data.ts). `base` is where the area stands, for the pigment to settle towards.
- */
-export function trendArea(values: unknown, w: number, h: number, pad = 2): { d: string; end: { x: number; y: number }; area: string; base: number; from: number; to: number } | undefined {
-  const line = trendLine(values, w, h, pad)
-  if (!line) return undefined
-  const v = (values as unknown[]).filter((x): x is number => typeof x === 'number' && Number.isFinite(x))
-  const base = h - pad
-  return { ...line, area: `${line.d}L${line.end.x} ${base}L${pad} ${base}Z`, base, from: v[0]!, to: v.at(-1)! }
-}
-
-/**
  * How a quote is set: large for a phrase (undefined), `l` for a few lines and `xl` for a paragraph, each smaller than the
  * one before. A long quote at the size of a short one fills the sheet with seven lines and no air.
  */

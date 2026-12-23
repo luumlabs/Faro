@@ -1,12 +1,12 @@
 import { draw, f, k, O, poly, R, ring, seedOf, w, type Spec, type Stroke } from './marks-data.ts'
-import { paintShape, paints, type Hand } from './paint-data.ts'
+import { bodyOf, type Hand } from './paint-data.ts'
 import type { Tone } from '../components/chat/visual/types.ts'
 
 /*
- * The hand of the slides: the small marks, the light under a word and the area under a figure's line, in place of boxes,
- * badges and stock icons. Pure and filter-free, like the charts' paint (art/paint-data.ts): the tremor is in the path, so
- * a deck with tens of them costs nothing to draw, and the same slide is drawn the same on every device. The coast behind
- * a cover is art/SheetCoast.tsx; chat/SlideArt.tsx puts these on the page; ui/test/laminas-arte.test.ts proves them.
+ * The hand of the slides: the small marks and the light under a word, in place of boxes, badges and stock icons. Pure
+ * and filter-free, like the charts' paint (art/paint-data.ts): the tremor is in the path, so a deck with tens of them
+ * costs nothing to draw, and the same slide is drawn the same on every device. The coast behind a cover is
+ * art/SheetCoast.tsx; chat/SlideArt.tsx puts these on the page; ui/test/laminas-arte.test.ts proves them.
  */
 
 /**
@@ -60,55 +60,22 @@ export function slideMarkStrokes(name: SlideMarkName): Stroke[] {
 
 /**
  * The light under a word (a badge, a kicker): a box that CSS stretches to the word it sits under. Its edge moves more than
- * a chart's (the shape is larger in its own units than in pixels) and its pigment settles a little to one side.
+ * a chart's: the shape is larger in its own units than in pixels.
  */
-export const BLOT = { box: { w: 100, h: 34 }, shape: O(50, 17, 47, 13.5), hand: { amount: 2.4, wave: 12, settle: 0.82, drop: [1.4, 2.2], step: 1.3 } } as const satisfies { box: { w: number; h: number }; shape: string; hand: Hand }
+export const BLOT = { box: { w: 100, h: 34 }, shape: O(50, 17, 47, 13.5), hand: { amount: 2.4, wave: 12, step: 1.3 } } as const satisfies { box: { w: number; h: number }; shape: string; hand: Hand }
 
 /** A blot is one of a few shapes, by what it sits under: the same word is always blotted the same way. */
 export const BLOT_SHAPES = 8
 
-const blots = new Map<number, { body: string; pool: string }>()
+const blots = new Map<number, string>()
 
-/** The water of a blot, with its rim, and the pigment that settled in it (art/paint-data.ts: the same two layers as a chart's shape). */
-export function blotPaths(seed: number): { body: string; pool: string } {
+/** The outline of a blot, by hand (art/paint-data.ts). */
+export function blotPath(seed: number): string {
   const shape = ((seed % BLOT_SHAPES) + BLOT_SHAPES) % BLOT_SHAPES
   let hit = blots.get(shape)
   if (!hit) {
-    hit = paintShape(BLOT.shape, seedOf(`slide-blot:${shape}`), BLOT.hand)
+    hit = bodyOf(BLOT.shape, seedOf(`slide-blot:${shape}`), BLOT.hand)
     blots.set(shape, hit)
   }
   return hit
-}
-
-// ── The area under a figure's line ──────────────────────────────────────────────────────────────────────────────────
-
-/**
- * The hand of a figure's small area: a wash under a line of ink that is 96 units wide, so a little more tremor than a
- * chart's, and pigment that pools low and small (74 % of the water, as `draw()` settles a blot of the marks), towards
- * the base so that none rises above the line.
- */
-export const TREND_HAND = { amount: 1, wave: 11, settle: 0.74, drop: [0.4, 0.9], step: 1.4 } as const satisfies Hand
-
-const areas = new Map<string, { body: string; pool: string }>()
-/** Areas kept: a deck has a handful of figures, and each path is a few hundred bytes. */
-const AREAS_KEPT = 120
-
-/**
- * The area under a metric's line, painted: its water and its pigment, settled towards the base of its box so that none
- * rises above the line (the same as the charts' areas). Null when it is too small or too many to paint (`paints`): the
- * line of ink alone says it, plainer and never wrong.
- */
-export function areaPaths(d: string, seed: number, base: number, widthPx: number): { body: string; pool: string } | null {
-  if (!paints(widthPx, 1, 2 * (widthPx + base), TREND_HAND)) return null
-  const key = `${seed}|${base}|${d}`
-  const hit = areas.get(key)
-  if (hit) {
-    areas.delete(key)
-    areas.set(key, hit)
-    return hit
-  }
-  const out = paintShape(d, seed, TREND_HAND, { to: 'base', y: base })
-  areas.set(key, out)
-  if (areas.size > AREAS_KEPT) areas.delete(areas.keys().next().value!)
-  return out
 }

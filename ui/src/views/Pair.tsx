@@ -237,7 +237,7 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
               <button type="button" className="link" aria-haspopup="dialog" onClick={() => setup.current?.showModal()}>
                 {t('bienvenida.comoCodigo')}
               </button>
-              <dialog ref={setup} className="over wl-setup" aria-labelledby="pair-setup-title">
+              <dialog ref={setup} className="over-page wl-setup" aria-labelledby="pair-setup-title">
                 <h2 id="pair-setup-title" className="wl-title small">{t('bienvenida.comoCodigo')}</h2>
                 <ol className="wl-base-steps">
                   <li>{t('bienvenida.instalaFaro')}</li>

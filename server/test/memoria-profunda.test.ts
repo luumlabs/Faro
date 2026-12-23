@@ -258,16 +258,6 @@ test('A2: after forgetting, the text is nowhere but her own chats — every text
   app.db.run("UPDATE conversations SET kind = 'delegation' WHERE id = ?", thread.id)
   app.conversations.add(thread.id, { role: 'user', content: 'Lucía es diabética: busca snacks sin azúcar', source: `agent:${faro.id}` })
   app.conversations.add(thread.id, { role: 'assistant', content: 'Como es diabética, elegí frutos secos', source: 'agent' })
-  app.db.run('INSERT INTO agent_messages (id, from_agent_id, to_agent_id, type, body, created_at) VALUES (?, ?, ?, ?, ?, ?)', 'msg_1', faro.id, compras.id, 'inform', 'Ella es diabética y me pidió que lo sepas', ts)
-  app.db.run('INSERT INTO agent_threads (id, requester_agent_id, worker_agent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', 'thr_1', faro.id, compras.id, ts, ts)
-  app.db.run(
-    "INSERT INTO agent_tasks (id, thread_id, root_id, requester_agent_id, worker_agent_id, title, instructions, state, budget_usd, dedupe_key, result, created_at, updated_at) VALUES ('tsk_1', 'thr_1', 'tsk_1', ?, ?, 'Snacks para su diabetes', 'Es diabética (tipo 2, metformina): nada con azúcar', 'completed', 1, 'd1', 'Elegí snacks para su diabetes', ?, ?)",
-    faro.id,
-    compras.id,
-    ts,
-    ts,
-  )
-  app.db.run("INSERT INTO agent_audit (event, from_agent_id, to_agent_id, allowed, preview, created_at) VALUES ('ask', ?, ?, 1, 'Es diabética tipo 2', ?)", faro.id, compras.id, ts)
   app.activity.add(faro.id, 'action', 'Guardar en tu memoria «Le diagnosticaron diabetes tipo 2»', { conversationId: c.id })
   app.notifications.send({ agentId: faro.id, title: 'Tu control de la diabetes', body: 'Mañana toca la metformina nueva', urgency: 'normal' })
   app.db.run("INSERT INTO asks (id, agent_id, thread, question, why, options, expires_at, created_at, updated_at) VALUES ('ask_1', ?, 't', '¿Te recuerdo la metformina?', 'Por tu diabetes', '[\"Sí, cada mañana con la metformina\",\"No\"]', ?, ?, ?)", faro.id, ts, ts, ts)

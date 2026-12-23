@@ -91,7 +91,8 @@ LOG="$DATA/logs/supervisor.log"
 UPDATE_HELPERS=("$DATA/runtimes/updates/helper.pid" "$DATA/updates/helper.pid")
 FAIL_THRESHOLD=3
 LOG_MAX_BYTES=524288
-START_GRACE=180
+# Opening a big database takes minutes: the time the app itself gives it (desktop/src/server.ts).
+START_GRACE=600
 RESTART_WINDOW=1800
 RESTART_MAX=5
 
@@ -200,6 +201,12 @@ parent_of() {
   /bin/ps -o ppid= -p "$1" 2>/dev/null | /usr/bin/tr -d ' '
 }
 
+# Seconds since that process started (ps says [[days-]hours:]minutes:seconds); nothing when it is gone.
+age_of() {
+  /bin/ps -o etime= -p "$1" 2>/dev/null | /usr/bin/awk -F'[-:]' '
+    { s = $NF + 60 * $(NF - 1); if (NF > 2) s += 3600 * $(NF - 2); if (NF > 3) s += 86400 * $(NF - 3); print s }'
+}
+
 # The app's update helper is swapping the bundle: opening Faro now would race it (and can make it roll back).
 # UPDATE_PID: the helper's pid when it is. The pid file counts only for a process that is the helper (the app starts it
 # as `sh -c <script> faro-update-helper`): a helper killed without running its trap leaves the file, and after a reboot
@@ -291,9 +298,11 @@ launch_app() {
 failure() {
   FAILURES=$((FAILURES + 1))
   [ "$FAILURES" -eq 1 ] && log "fail: $*"
-  # Right after a relaunch the app is starting, not stuck: give it the startup grace before counting strikes.
-  if [ "$LAST_LAUNCH" -gt 0 ] && [ $((NOW - LAST_LAUNCH)) -lt "$START_GRACE" ]; then
-    set_status starting "app=${APP_PID:-none} health=$HEALTH; grace ${START_GRACE}s"
+  # An app that has not answered since it was opened, by whoever opened it, is starting, not stuck.
+  local age=''
+  [ -n "$APP_PID" ] && age="$(age_of "$APP_PID")"
+  if [ -n "$age" ] && [ "$age" -lt "$START_GRACE" ] && [ "$LAST_OK" -lt $((NOW - age)) ]; then
+    set_status starting "app=$APP_PID health=$HEALTH; opened ${age}s ago"
     write_state
     exit 0
   fi

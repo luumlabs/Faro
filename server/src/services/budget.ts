@@ -4,7 +4,6 @@ import { costOf, resolvePrice, usd, validPrice, type Price, type PriceOverride }
 import type { ModelInfo, Usage } from '../providers/types.ts'
 import { id, log, now, UserError } from '../util.ts'
 import { say } from '../i18n/index.ts'
-import type { PromptCacheStats, SpendAgent, SpendCell, SpendCounts, SpendHistory, SpendModel } from '../../../shared/spend-history.ts'
 
 /*
  * The spending cap. Every model call passes here (ProviderService.get wraps each adapter's chat): before it is
@@ -56,6 +55,8 @@ export class BudgetError extends UserError {
 
 /** What Faro may spend a day on what it does by itself, unless she says otherwise (proactivity.dailyUsd; 0: no cap). */
 export const ALONE_DAILY_USD = 2
+/** On top of it, only for the looks she was promised: a fourth of the cap. */
+const PROMISED_SHARE = 0.25
 
 const pad = (n: number) => String(n).padStart(2, '0')
 export function localDay(d = new Date()): string {
@@ -63,17 +64,6 @@ export function localDay(d = new Date()): string {
 }
 export function localMonth(d = new Date()): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`
-}
-
-/** The longest stretch `history` reads at once: a year and a bit, so that a year back from any day fits. */
-export const HISTORY_DAYS = 400
-
-/** AAAA-MM-DD as a count of days, only for a day that exists (no 2026-02-30); else undefined. */
-function dayNumber(s: string): number | undefined {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
-  if (!m) return undefined
-  const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-  return new Date(t).toISOString().slice(0, 10) === s ? t / 86_400_000 : undefined
 }
 
 function capValue(v: unknown): number | null {
@@ -192,12 +182,31 @@ export class Budget {
    * run that began finishes, nothing new starts, and she hears it once that day.
    */
   aloneHeld(agentId?: string): boolean {
-    const cap = this.aloneCap()
-    if (!cap) return false
-    const spent = this.aloneSpent()
-    if (spent < cap - 1e-9) return false
-    this.notifyOnce(`alone:${localDay()}`, agentId, say('budget.topeSola', { tope: usd(cap), lleva: usd(spent) }))
+    const reached = this.capReached()
+    if (reached === null) return false
+    this.notifyOnce(`alone:${localDay()}`, agentId, say('budget.topeSola', { tope: usd(this.aloneCap()), lleva: usd(reached) }))
     return true
+  }
+
+  /**
+   * The same for a look she was promised (plan_check privado: false): once the cap is reached it goes on, with a part
+   * of its own that starts there. What is said of one that cannot be done: services/promises.ts.
+   */
+  promisedHeld(): boolean {
+    const reached = this.capReached()
+    return reached !== null && this.aloneSpent() >= reached + this.aloneCap() * PROMISED_SHARE - 1e-9
+  }
+
+  /** What Faro had spent by itself when it was first seen at today's cap (its last pass may go well over it); null under it. */
+  private capReached(): number | null {
+    const cap = this.aloneCap()
+    const spent = this.aloneSpent()
+    if (!cap || spent < cap - 1e-9) return null
+    const day = localDay()
+    const seen = this.db.setting<{ day: string; cap: number; usd: number } | null>('rhythm.capReached', null)
+    if (seen?.day === day && seen.cap === cap) return seen.usd
+    this.db.setSetting('rhythm.capReached', { day, cap, usd: spent })
+    return spent
   }
 
   /**
@@ -386,68 +395,14 @@ export class Budget {
 
   private tell(agentId: string | undefined, body: string, title = say('budget.topeDeGastoAlcanzado')) {
     try {
-      this.notices.send({ agentId: agentId ?? null, title, body, urgency: 'high' })
+      // It is not Faro's initiative: it rings whatever else did today, though never through her sleep.
+      this.notices.send({ agentId: agentId ?? null, title, body })
     } catch (e: any) {
       log.warn('budget notice failed:', e?.message)
     }
   }
 
   // ── What the person sees ──
-
-  /**
-   * What her AIs cost from `from` to `to` (her local days, both included; by default this month up to today), by
-   * day and provider, by model and by agent: the sums the cap makes (totals), read with the ledger's day index.
-   * Only reads; at most HISTORY_DAYS days.
-   */
-  history(from?: string | null, to?: string | null): SpendHistory {
-    const today = localDay()
-    const start = from || `${localMonth()}-01`
-    const end = to || today
-    const a = dayNumber(start)
-    const b = dayNumber(end)
-    if (a === undefined || b === undefined) throw new UserError(say('budget.historialFechas'), 400)
-    if (a > b) throw new UserError(say('budget.historialAlReves'), 400)
-    if (b - a + 1 > HISTORY_DAYS) throw new UserError(say('budget.historialLargo', { dias: HISTORY_DAYS }), 400)
-    const sums = `COALESCE(SUM(CASE WHEN cost_usd IS NOT NULL THEN cost_usd ELSE 0 END), 0) AS spent,
-         COALESCE(SUM(CASE WHEN cost_usd IS NULL THEN reserved_usd ELSE 0 END), 0) AS held,
-         COUNT(*) AS calls,
-         COALESCE(SUM(unknown), 0) AS unknown,
-         COALESCE(SUM(CASE WHEN price_source = 'subscription' THEN 1 ELSE 0 END), 0) AS plan,
-         COALESCE(SUM(CASE WHEN price_source = 'free' THEN 1 ELSE 0 END), 0) AS local`
-    const counts = (r: Record<string, unknown>): SpendCounts => ({ spentUsd: Number(r.spent), heldUsd: Number(r.held), calls: Number(r.calls), unknownCalls: Number(r.unknown), planCalls: Number(r.plan), localCalls: Number(r.local) })
-    const cells = this.db
-      .all(
-        `SELECT day, provider, ${sums},
-           COALESCE(SUM(CASE WHEN alone = 1 AND cost_usd IS NOT NULL THEN cost_usd ELSE 0 END), 0) AS alone_spent,
-           COALESCE(SUM(alone), 0) AS alone_calls
-         FROM model_spend WHERE day BETWEEN ? AND ? GROUP BY day, provider ORDER BY day, provider`,
-        start,
-        end,
-      )
-      .map((r): SpendCell => ({ day: String(r.day), provider: String(r.provider), ...counts(r), aloneUsd: Number(r.alone_spent), aloneCalls: Number(r.alone_calls) }))
-    const models = this.db
-      .all(`SELECT provider, model, ${sums} FROM model_spend WHERE day BETWEEN ? AND ? GROUP BY provider, model ORDER BY spent + held DESC, calls DESC, provider, model`, start, end)
-      .map((r): SpendModel => ({ provider: String(r.provider), model: String(r.model), ...counts(r) }))
-    const agents = this.db
-      .all(`SELECT agent_id, ${sums} FROM model_spend WHERE day BETWEEN ? AND ? GROUP BY agent_id ORDER BY spent + held DESC, calls DESC, agent_id`, start, end)
-      .map((r): SpendAgent => {
-        const agentId = r.agent_id == null ? null : String(r.agent_id)
-        const name = agentId === null ? undefined : this.db.get('SELECT name FROM agents WHERE id = ?', agentId)?.name
-        return { agentId, name: typeof name === 'string' ? name : null, ...counts(r) }
-      })
-    // Before the reporting flag existed, a positive cached count was evidence; zero was ambiguous.
-    const measured = 'COALESCE(cache_read_reported, cached > 0) = 1 AND cached BETWEEN 0 AND input'
-    const promptCache = this.db.all<Omit<PromptCacheStats, 'hitRate'>>(
-      `SELECT provider, model, purpose, COUNT(*) AS callsWithInput, SUM(input) AS totalInputTokens,
-         SUM(CASE WHEN ${measured} THEN 1 ELSE 0 END) AS measuredCalls,
-         SUM(CASE WHEN ${measured} THEN input ELSE 0 END) AS measuredInputTokens,
-         SUM(CASE WHEN ${measured} THEN cached ELSE 0 END) AS cachedInputTokens
-       FROM model_spend WHERE day BETWEEN ? AND ? AND state = 'settled' AND input > 0
-       GROUP BY provider, model, purpose ORDER BY provider, model, purpose`, start, end,
-    ).map(row => ({ ...row, hitRate: row.measuredInputTokens ? row.cachedInputTokens / row.measuredInputTokens : null }))
-    const s = this.settings()
-    return { from: start, to: end, cells, models, agents, promptCache, caps: { dailyUsd: s.dailyUsd, monthlyUsd: s.monthlyUsd, aloneDailyUsd: this.aloneCap() || null } }
-  }
 
   status() {
     const day = localDay()

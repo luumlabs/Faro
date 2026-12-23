@@ -4,19 +4,20 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { transformSync } from 'esbuild'
 import { createElement, type ReactNode } from 'react'
-import { angleOf, ARC, arcStroke, brushArc, brushWidth, DIAL, dial, polar } from '../src/components/chat/visual/dial.ts'
-import { endLabels, NAMED, namesAtEnd, targetSpot } from '../src/components/chat/visual/labels.ts'
+import { angleOf, ARC, arcStroke, brushArc, brushWidth, DIAL, dial, dialPlace, polar } from '../src/components/chat/visual/dial.ts'
+import { apart, NAMED, targetSpot, valueAt } from '../src/components/chat/visual/labels.ts'
 import { layoutUpright, layoutWeb, NAME_ROW } from '../src/components/chat/visual/layout.ts'
+import { textWidth } from '../src/components/chat/visual/geometry.ts'
 import { falls, histogram, upright } from '../src/components/chat/visual/plot.ts'
 import type { Chart, PieChart } from '../src/components/chat/visual/types.ts'
 import { html, load } from './support/render.ts'
 import { cpuNow } from '../../server/test/support/wait.ts'
 
 /*
- * La pintura: the shapes of a chat chart painted with the hand in the path and their exact edge of ink, slices in
- * Béziers (never an arc command), the gauge as a dial, each line's name at its end, what has just arrived drawing
- * itself in, and two small pieces side by side on a wide board. Its limits: ≤ 12 ms and ≤ 150 KB of paths per chart.
- * Invented figures only.
+ * The paint of a chart in the chat: each shape one body of ink with the hand in its edge and the exact edge of its value on
+ * it, slices in Béziers (never an arc command), the gauge as a dial, each line's name after its end, what has just arrived
+ * drawing itself in, and two small pieces side by side on a wide board. Within a budget: ≤ 12 ms and ≤ 150 KB of paths per
+ * chart. Invented figures only.
  */
 
 type C<T extends Chart['type']> = Extract<Chart, { type: T }>
@@ -27,6 +28,11 @@ const SAFE = /<foreignObject|<image\b|dangerouslySetInnerHTML|<script|url\((?!#)
 /** Every path's data in a piece of SVG. */
 const paths = (svg: string) => [...svg.matchAll(/ d="([^"]*)"/g)].map((m) => m[1]!)
 const arcFree = (svg: string) => paths(svg).every((d) => !/[Aa]/.test(d))
+/** Whether the shapes of a drawing have their edges by hand: a precise bar or bubble has at most a handful of points. */
+const byHand = (svg: string) => {
+  const shapes = [...svg.matchAll(/<path d="([^"]*)" class="pp-ink/g)].flatMap((m) => m[1]!.match(/M[^M]+/g) ?? [])
+  return shapes.length > 0 && shapes.every((d) => (d.match(/[LQC]/g) ?? []).length > 12)
+}
 
 // ── The dial ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -53,7 +59,7 @@ test('the value is one stroke of a brush, thin where it touches down and cut squ
   const [cx, cy, R] = [100, 100, 60]
   const g: C<'gauge'> = { type: 'gauge', value: 72, min: 0, max: 100, target: 80 }
   const s = dial(g, cx, cy, R)
-  const arcR = R * ARC
+  const arcR = R * ARC.plain
   const radius = (q: readonly number[]) => Math.hypot(q[0]! - cx, q[1]! - cy)
   const degrees = (q: readonly number[]) => (Math.atan2(q[0]! - cx, cy - q[1]!) * 180) / Math.PI
   // A closed shape of straight stretches (the paint shakes it like any other shape), never an arc command.
@@ -77,7 +83,7 @@ test('the value is one stroke of a brush, thin where it touches down and cut squ
   // The goal sits ON the arc: its tick starts inside the arc and ends outside it, at the goal's angle; no stroke floats off it.
   const [a, b] = s.target!
   assert.ok(radius(a) < arcR - 1 && radius(b) > arcR + 1, 'across the arc')
-  assert.ok(radius(b) < R, 'and no further than the dial itself')
+  assert.ok(radius(b) <= arcR + brushWidth(R) / 2 + 6 + 1e-9, 'and just past the stroke, no further')
   assert.ok(Math.abs(degrees(a) - angleOf(80, 0, 100)) < 0.01 && Math.abs(degrees(b) - angleOf(80, 0, 100)) < 0.01)
   // Its words stand just past the tick, on the side it is on.
   assert.equal(s.words!.anchor, 'start')
@@ -90,51 +96,97 @@ test('the value is one stroke of a brush, thin where it touches down and cut squ
   assert.equal(brushArc(cx, cy, 0, -120, 0, 5), '')
 })
 
-// ── The names at the end of the lines ───────────────────────────────────────────────────────────────────────────────
-
-test('each line\'s name sits above its end, at least 13 px from the next, never outside the plot; only with 2 to 5 lines and 560 px', () => {
-  assert.deepEqual([namesAtEnd(1, 640), namesAtEnd(2, 640), namesAtEnd(5, 640), namesAtEnd(6, 640), namesAtEnd(3, 559)], [false, true, true, false, false])
-  const ends = [
-    { x: 600, y: 100, name: 'a', tone: 0 },
-    { x: 600, y: 104, name: 'b', tone: 1 },
-    { x: 600, y: 102, name: 'c', tone: 2 },
-    { x: 600, y: 30, name: 'd', tone: 3 },
-  ]
-  const out = endLabels(ends, { top: 20, bottom: 120 })
-  assert.deepEqual(out.map((e) => e.name), ['a', 'b', 'c', 'd'], 'in the order the lines were given')
-  const ys = out.map((e) => e.at).sort((a, b) => a - b)
-  for (let i = 1; i < ys.length; i++) assert.ok(ys[i]! - ys[i - 1]! >= NAMED.gap - 1e-9, `${ys}`)
-  assert.ok(ys.every((y) => y >= 20 && y <= 120))
-  assert.equal(out[3]!.at, 30 - NAMED.lift, 'one far from the rest stays just above its end')
-  // Crowded at the bottom: they go up together.
-  const low = endLabels([0, 1, 2].map((k) => ({ x: 1, y: 200, name: `${k}`, tone: k })), { top: 0, bottom: 120 })
-  assert.deepEqual(low.map((e) => e.at).sort((a, b) => a - b), [120 - 26, 120 - 13, 120])
+test('the dial takes the room of its words: beside it when the goal is at a side, a line over it when the goal is at the top; in a column, the size of its figure', () => {
+  const g: C<'gauge'> = { type: 'gauge', value: 72, min: 0, max: 100, target: 80 }
+  const none = { ...g, target: undefined }
+  // Small on purpose on a phone, a fifth of a wide column.
+  assert.deepEqual([320, 375, 400].map((W) => dialPlace(g, W, 60).R), [84, 84, 84])
+  assert.ok(dialPlace(none, 1000, 0).R > 140 && dialPlace(none, 720, 0).R > 130)
+  // Its goal's words are beside it: never wider than they let it.
+  assert.equal(dialPlace(g, 400, 60, 2000).R, 400 / 2 - 60 - 16)
+  assert.equal(dialPlace(none, 400, 0, 2000).R, 400 / 2 - 8, 'with no goal, almost the whole width')
+  // Over it, they take a line of their own and no width.
+  const top = dialPlace({ ...g, target: 50 }, 400, 60, 2000)
+  assert.equal(top.R, 400 / 2 - 8)
+  assert.ok(top.cy - top.R > dialPlace(none, 400, 0, 2000).cy - dialPlace(none, 400, 0, 2000).R, 'a line over the dial')
+  // Given a height, it takes it whole and never passes it; never too small to be read.
+  for (const [W, room] of [[737, 462], [400, 200], [900, 300]] as const) {
+    const at = dialPlace(g, W, 60, room)
+    assert.ok(at.H <= room + 1, `${W} × ${room}: ${at.H} px tall`)
+    assert.ok(at.H >= room - 3 || at.R >= W / 2 - 60 - 16 - 1, `${W} × ${room}: as tall as it may be`)
+  }
+  assert.equal(dialPlace(g, 400, 60, 50).R, 48)
 })
 
-test('a line\'s name never sits on its own last stretch: above its end when the line comes up to it, under it when it comes down', async () => {
-  const { UprightPlot } = await load<{ UprightPlot: Comp }>('src/chat/plot/Upright.tsx')
-  const { textWidth } = await import('../src/components/chat/visual/geometry.ts')
-  const temp: Extract<Chart, { type: 'line' | 'area' }> = { type: 'line', title: 'Temperatura', curve: 'smooth', labels: ['L', 'M', 'X', 'J', 'V', 'S', 'D'], series: [{ name: 'Máxima', values: [21, 23, 22, null, 26, 27, 25] }, { name: 'Mínima', values: [12, 13, 14, 15, 15, 16, 14] }], unit: '°C' }
-  const rising: typeof temp = { ...temp, series: [{ name: 'Máxima', values: [21, 23, 22, 24, 25, 26, 29] }, { name: 'Mínima', values: [12, 13, 14, 15, 15, 16, 19] }] }
-  const flat: typeof temp = { ...temp, series: [{ name: 'Máxima', values: [25, 25, 25, 25, 25, 25, 25] }, { name: 'Mínima', values: [14, 14, 14, 14, 14, 14, 14] }] }
-  for (const c of [temp, rising, flat]) {
-    for (const W of [560, 640, 1000]) {
-      const m = upright(c, 'es')
-      const L = layoutUpright(m, W, 'es')
-      const svg = html(createElement(UprightPlot as never, { m, W, locale: 'es', label: 'x', names: ['Máxima', 'Mínima'] }))
-      for (const [k, line] of m.lines.entries()) {
-        const name = ['Máxima', 'Mínima'][k]!
-        const [, x, y] = new RegExp(`<text x="([\\d.]+)" y="([\\d.]+)" text-anchor="end" class="value pp-name">${name}</text>`).exec(svg) ?? []
-        assert.ok(x && y, `${name} is written at the end of its line`)
-        // The words' box (11 px letters: 8 above the baseline, 3 under it) against the line's own straight steps.
-        const box = { x0: Number(x) - textWidth(name, 11), x1: Number(x), y0: Number(y) - 8, y1: Number(y) + 3 }
-        const pts = line.values.flatMap((v, i) => (v === null ? [] : [[L.x(i), L.y(v)] as const]))
+// ── The names at the end of the lines ───────────────────────────────────────────────────────────────────────────────
+
+test('names that would touch stand together, centred on where they all want to be, in the order of their lines and never outside the plot', () => {
+  const o = { top: 20, bottom: 120, gap: 16 }
+  assert.deepEqual(apart([100, 40, 70], o), [100, 40, 70], 'with room, each at its own end')
+  // Two that would touch give way to each other by halves; the third does not move.
+  assert.deepEqual(apart([60, 64, 100], o), [54, 70, 100])
+  const three = apart([100, 104, 102, 30], o)
+  assert.deepEqual(three, [86, 118, 102, 30], 'three close ones: one after another, as their lines end')
+  assert.deepEqual(apart([200, 200, 200], o), [88, 104, 120], 'crowded at the foot, they go up together')
+  assert.deepEqual(apart([0, 0], o), [20, 36], 'and down together from the top')
+  // Moving one run apart may bring it against the next: then they are one run.
+  const run = apart([50, 52, 74], o)
+  for (const [i, j] of [[0, 1], [1, 2]] as const) assert.ok(run[j]! - run[i]! >= o.gap - 1e-9, `${run}`)
+  assert.deepEqual(apart([], o), [])
+})
+
+test('a few lines are named after their ends, in a margin of the plot\'s own where no line runs; many, long names or ends too close go to a legend', () => {
+  const chart = (last: number[], names = last.map((_, k) => `Serie ${k + 1}`), n = 7): Extract<Chart, { type: 'line' | 'area' }> => ({ type: 'line', labels: Array.from({ length: n }, (_, i) => `d${i}`), series: last.map((v, k) => ({ name: names[k]!, values: Array.from({ length: n }, (_, i) => v * (0.6 + (0.4 * i) / (n - 1))) })) })
+  for (const W of [343, 560, 640, 1000]) {
+    const L = layoutUpright(upright(chart([20, 60, 95]), 'es'), W, 'es')
+    assert.deepEqual(L.ends.map((e) => e.name), ['Serie 1', 'Serie 2', 'Serie 3'], `${W}: all named`)
+    for (const e of L.ends) {
+      assert.ok(e.x >= L.x(6) + NAMED.air - 1e-9, `${W}: after the last point, clear of it`)
+      assert.ok(e.x + textWidth(e.name, 11) <= W, `${W}: whole inside the drawing`)
+    }
+    const at = L.ends.map((e) => e.at)
+    assert.ok(at[0]! > at[1]! && at[1]! > at[2]!, `${W}: as high as their lines`)
+    assert.ok(L.x(6) < W - L.f.r + 1, `${W}: the plot ends before the names`)
+  }
+  const ends = (c: Chart) => layoutUpright(upright(c as never, 'es'), 640, 'es').ends.length
+  assert.equal(ends(chart([20])), 0, 'one line needs no name')
+  assert.equal(ends(chart([10, 30, 50, 70, 90])), 5)
+  assert.equal(ends(chart([10, 25, 40, 55, 70, 90])), 0, 'six are a legend\'s')
+  assert.equal(ends(chart([20, 90], ['Temperatura media del agua en la costa norte', 'Aire'])), 0, 'a name longer than a quarter of the chart')
+  // A name may be moved a little from its line's end, and no more: then none is, and the legend says them.
+  assert.equal(ends(chart([89, 90, 91])), 3, 'three ends almost together still read')
+  assert.equal(ends(chart([89, 89.5, 90, 90.5])), 0, 'four do not')
+  // Lines that do not end together have no common margin.
+  const short = chart([20, 90])
+  short.series[0]!.values[6] = null
+  assert.equal(ends(short), 0)
+  // Zoomed, the chart keeps what the whole of it does.
+  assert.equal(layoutUpright(upright(chart([20, 60, 95]), 'es'), 640, 'es', { window: { from: 1, to: 4 } }).ends.length, 3)
+  assert.equal(layoutUpright(upright(chart([89, 89.5, 90, 90.5]), 'es'), 640, 'es', { window: { from: 1, to: 4 } }).ends.length, 0)
+})
+
+test('the value a line on its own has got to is never written over the line: above it when it comes up to its end, under it when it comes down', () => {
+  assert.equal(valueAt({ y: 100 }, { top: 0, bottom: 200 }), 93, 'over a point alone')
+  assert.equal(valueAt({ y: 100, under: { top: 100, bottom: 140 } }, { top: 0, bottom: 200 }), 93, 'the line comes up to it: over')
+  assert.equal(valueAt({ y: 100, under: { top: 60, bottom: 100 } }, { top: 0, bottom: 200 }), 112, 'it comes down to it: under, which is nearer')
+  assert.equal(valueAt({ y: 100, under: { top: 60, bottom: 100 } }, { top: 0, bottom: 105 }), 53, 'with no room under it, over the whole of it')
+  const labels = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
+  for (const values of [[21, 23, 22, null, 26, 27, 25], [21, 23, 22, 24, 25, 26, 29], [25, 25, 25, 25, 25, 25, 25], [29, 28, 22, 21, 19, 17, 12], [12, 28, 13, 27, 12, 29, 20]]) {
+    for (const curve of ['straight', 'smooth'] as const) {
+      for (const W of [343, 560, 1000]) {
+        const m = upright({ type: 'line', curve, labels, series: [{ name: 'Máxima', values }], unit: '°C' }, 'es')
+        const L = layoutUpright(m, W, 'es')
+        const [said] = L.says
+        assert.ok(said && L.says.length === 1 && said.anchor === 'end', `${W}: its last value, once`)
+        const box = { x0: said!.x - textWidth(said!.text, 11), x1: said!.x, y0: said!.y - 8, y1: said!.y + 3 }
+        assert.ok(box.y0 >= 0 && box.x1 <= W, `${W}: inside the drawing`)
+        const pts = values.flatMap((v, i) => (v === null ? [] : [[L.x(i), L.y(v)] as const]))
         for (let i = 1; i < pts.length; i++) {
           const [[ax, ay], [bx, by]] = [pts[i - 1]!, pts[i]!]
           for (let f = 0; f <= 1; f += 0.05) {
             const [px, py] = [ax + (bx - ax) * f, ay + (by - ay) * f]
             const inside = px > box.x0 && px < box.x1 && py > box.y0 - 1 && py < box.y1 + 1
-            assert.ok(!inside, `${c.series[0]!.values.join(',')} at ${W} px: «${name}» is written over its own line at (${px.toFixed(1)}, ${py.toFixed(1)})`)
+            assert.ok(!inside, `${values.join(',')} at ${W} px: «${said!.text}» is written over its line at (${px.toFixed(1)}, ${py.toFixed(1)})`)
           }
         }
       }
@@ -157,15 +209,17 @@ test('zoomed, a chart keeps its height: a target\'s words also look all along th
 
 const two: C<'bar'> = { type: 'bar', title: 'Gasto e ingresos', format: 'currency', currency: 'EUR', labels: months, series: [{ name: 'Gasto', values: [1100, 1320, 980, 1210, 1240, 840] }, { name: 'Ingresos', values: [2100, 2100, 2350, 2100, 2100, 2100] }] }
 
-test('every bar is a painted wash, the first series in sea and the second in light, each with its exact edge of ink at the value: no slab of ink, no filter, no arc', async () => {
+test('every bar is one body of ink with the hand in its edge, deep at its value and paler at its foot, and the exact edge of the value on it: no outline, no filter, no arc', async () => {
   const { UprightPlot } = await load<{ UprightPlot: Comp }>('src/chat/plot/Upright.tsx')
   const m = upright(two, 'es')
   const svg = html(createElement(UprightPlot as never, { m, W: 640, locale: 'es', label: 'x', seed: 7 }))
-  const wash = (tone: number) => new RegExp(`<g class="pp-wash s${tone} pp-shape"><path class="pp-body" d="M[^"]+"></path><path class="pp-pool" d="M[^"]+"></path></g>`, 'g')
-  assert.equal((svg.match(wash(1)) ?? []).length, 6, 'the first series: sea, painted, its water and its pigment')
-  assert.equal((svg.match(wash(2)) ?? []).length, 6, 'the second: light')
-  assert.doesNotMatch(svg, /class="fill s0/, 'the ink is no flat slab')
-  assert.equal((svg.match(/class="pp-edge"/g) ?? []).length, 12, 'each wash has its edge of ink')
+  const body = (tone: number) => new RegExp(`<path d="M[^"]+" class="pp-ink s${tone}" style="fill:url\\(#[^")]+\\)">`, 'g')
+  assert.equal((svg.match(body(1)) ?? []).length, 6, 'the first series: one path a bar')
+  assert.equal((svg.match(body(2)) ?? []).length, 6, 'the second, another depth of ink')
+  assert.ok(byHand(svg), 'their edges trembling')
+  assert.equal((svg.match(/<linearGradient /g) ?? []).length, 2, 'one gradient a tone, however many bars wear it')
+  assert.match(svg, /<linearGradient id="[^"]+" class="pp-grade s1" x1="0" y1="0" x2="0" y2="1"><stop class="pp-deep" offset="0"><\/stop><stop class="pp-pale" offset="1"><\/stop><\/linearGradient>/, 'from the value down to the foot')
+  assert.equal((svg.match(/class="pp-edge"/g) ?? []).length, 12, 'each bar has its edge of ink')
   // The edge of a bar is at its value, across its whole width.
   const L = layoutUpright(m, 640, 'es')
   const edge = svg.match(/class="pp-edge" d="M([\d.]+) ([\d.]+)L([\d.]+) ([\d.]+)"/)!
@@ -177,106 +231,95 @@ test('every bar is a painted wash, the first series in sea and the second in lig
   // The same chart, the same paint: on every device and every time.
   assert.equal(html(createElement(UprightPlot as never, { m, W: 640, locale: 'es', label: 'x', seed: 7 })), svg)
   assert.notEqual(html(createElement(UprightPlot as never, { m, W: 640, locale: 'es', label: 'x', seed: 8 })), svg, 'another chart, its own tremor')
-  // One bar highlighted stays in its wash at full strength; the rest step back (never in the colour of the lamp).
+  // One bar highlighted is in the lighthouse's light, its body and its edge; the rest step back.
   const lit = html(createElement(UprightPlot as never, { m: upright({ ...two, series: [two.series[0]!], highlight: 'ago' }, 'es'), W: 640, locale: 'es', label: 'x', seed: 7 }))
-  assert.equal((lit.match(/<g class="rest">/g) ?? []).length, 5, 'the others retire')
-  assert.equal((lit.match(/<g clip-path/g) ?? []).length, 6)
-  assert.doesNotMatch(lit, /lamp/)
+  const dressed = (name: string) => [(lit.match(new RegExp(`class="pp-ink s1" data-dress="${name}"`, 'g')) ?? []).length, (lit.match(new RegExp(`class="pp-edge" data-dress="${name}"`, 'g')) ?? []).length]
+  assert.deepEqual([dressed('lit'), dressed('onerest'), dressed('one')], [[1, 1], [5, 5], [0, 0]])
+  assert.match(lit, /<text [^>]*class="hi">ago<\/text>/, 'and its name is in ink')
 })
 
-test('the sand (the fourth series) carries its hatch, defined once; the fifth is the ink as a wash, never a slab; an area fades to its base under its line; names at the end of lines', async () => {
+test('five depths of ink tell five series apart; the sixth comes round again under the pen\'s hatch, defined once', async () => {
   const { UprightPlot } = await load<{ UprightPlot: Comp }>('src/chat/plot/Upright.tsx')
-  const five: C<'bar'> = { type: 'bar', labels: months, stacked: true, series: ['Casa', 'Comida', 'Ocio', 'Ropa', 'Libros'].map((name, j) => ({ name, values: months.map((_, i) => 100 + 10 * i + j * 30) })) }
+  const stack = (n: number): C<'bar'> => ({ type: 'bar', labels: months, stacked: true, series: ['Casa', 'Comida', 'Ocio', 'Ropa', 'Libros', 'Viajes'].slice(0, n).map((name, j) => ({ name, values: months.map((_, i) => 100 + 10 * i + j * 30) })) })
   const draw = (c: C<'bar'>) => html(createElement(UprightPlot as never, { m: upright(c, 'es'), W: 640, locale: 'es', label: 'x' }))
-  const s5 = draw(five)
-  assert.equal((s5.match(/<pattern /g) ?? []).length, 1, 'the hatch is defined once')
-  assert.equal((s5.match(/class="pp-hatch"/g) ?? []).length, 6, 'over each sand piece')
-  assert.equal((s5.match(/class="pp-wash s0 pp-shape"/g) ?? []).length, 6, 'the fifth series is the ink: painted like the rest, diluted')
-  assert.doesNotMatch(s5, /class="fill s0/, 'and never a flat slab')
-  assert.match(draw({ ...five, series: five.series.slice(0, 4) }), /<pattern/, 'with four series the sand is the fourth: it has its hatch')
-  assert.doesNotMatch(draw({ ...five, series: five.series.slice(0, 3) }), /<pattern|pp-hatch/, 'without sand, the edge and the name are enough')
-  const area: Extract<Chart, { type: 'line' | 'area' }> = { type: 'area', labels: months, series: [{ name: 'Cuenta', values: [800, 1200, 1900, 2300, 2800, 3500] }, { name: 'Fondo', values: [400, 450, 520, 600, 640, 700] }] }
-  const a = html(createElement(UprightPlot as never, { m: upright(area, 'es'), W: 640, locale: 'es', label: 'x', names: ['Cuenta', 'Fondo'] }))
-  // An area is a wash of its own tone (sea, then light) that fades from its line to its base, and only to a quarter of its
-  // strength, never to paper and never to grey.
-  assert.match(a, /<linearGradient id="[^"]+" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var\(--wash-sea\)" stop-opacity="0.72"><\/stop><stop offset="1" stop-color="var\(--wash-sea\)" stop-opacity="0.25"><\/stop><\/linearGradient>/)
-  assert.match(a, /stop-color="var\(--wash-light\)" stop-opacity="0.72"/)
-  assert.doesNotMatch(a, /stop-color="var\(--ink\)"/)
-  assert.equal((a.match(/<g class="pp-area s\d" clip-path="url\(#[^)]+\)"><path d="M[^"]+" fill="url\(#[^)]+\)"><\/path>/g) ?? []).length, 2, 'painted, inside the plot')
-  assert.equal((a.match(/class="pp-pool"/g) ?? []).length, 2, 'each wash keeps its pigment along the bottom')
-  assert.equal((a.match(/class="line brim s[12] series-line"/g) ?? []).length, 2, 'under an edge that is ink with a hint of its wash')
-  // Under its line, the drying edge: the line's own path, once, drawn three times by strokes moved down half their widths.
-  assert.equal((a.match(/<g class="pp-dry s[12]"><defs><path id="[^"]+" d="M[^"]+"><\/path><\/defs><use href="#[^"]+" class="pp-dry-0" transform="translate\(0 5.5\)"><\/use><use href="#[^"]+" class="pp-dry-1" transform="translate\(0 3.25\)"><\/use><use href="#[^"]+" class="pp-dry-2" transform="translate\(0 1.5\)"><\/use><\/g>/g) ?? []).length, 2, 'one under each line')
-  assert.match(a, /<clipPath id="[^"]+"><rect /, 'no wash crosses the axis')
-  assert.match(a, /class="value pp-name">Cuenta<\/text>/)
-  assert.match(a, /class="value pp-name">Fondo<\/text>/)
-  assert.doesNotMatch(html(createElement(UprightPlot as never, { m: upright(area, 'es'), W: 400, locale: 'es', label: 'x', names: ['Cuenta', 'Fondo'] })), /pp-name/, 'too narrow for them')
-  assert.ok(arcFree(s5 + a))
+  const s5 = draw(stack(5))
+  assert.deepEqual([1, 2, 3, 4, 0].map((n) => (s5.match(new RegExp(`class="pp-ink s${n}"`, 'g')) ?? []).length), [6, 6, 6, 6, 6], 'five tones, none twice')
+  assert.doesNotMatch(s5, /<pattern|pp-hatch/, 'told apart by their ink alone')
+  assert.doesNotMatch(s5, /<linearGradient/, 'the parts of a stack are even')
+  assert.equal((s5.match(/class="pp-edge"/g) ?? []).length, 6, 'and only the end of each stack has the edge of a value')
+  const s6 = draw(stack(6))
+  assert.equal((s6.match(/<pattern /g) ?? []).length, 1, 'the hatch is defined once')
+  assert.equal((s6.match(/class="pp-hatch"/g) ?? []).length, 6, 'over each piece of the sixth series')
+  assert.match(s6, /<path class="pp-pen paper"/, 'paper on a deep tone')
+  assert.ok(arcFree(s5 + s6))
 })
 
-test('a stack of areas is even bands, each with its own rim and its own drying edge, none fading to paper; a single area thins only to a quarter', async () => {
+test('a line is ink over a thin wash when it is an area, each with its own stroke; the bands of a stack are even, a hair of paper apart, with the total\'s edge on the last', async () => {
   const { UprightPlot } = await load<{ UprightPlot: Comp }>('src/chat/plot/Upright.tsx')
-  const stack: Extract<Chart, { type: 'line' | 'area' }> = { type: 'area', stacked: true, labels: months, series: [{ name: 'Corriente', values: [1800, 2000, 1700, 2300, 2700, 2800] }, { name: 'Ahorro', values: [7200, 7600, 7900, 8400, 8900, 9100] }, { name: 'Fondo', values: [900, 1000, 1100, 1200, 1300, 1450] }] }
-  const svg = html(createElement(UprightPlot as never, { m: upright(stack, 'es'), W: 640, locale: 'es', label: 'x' }))
-  // The wash of a band is one strength from its top line to its bottom one: the same stop at both ends, .55.
-  const gradients = [...svg.matchAll(/<linearGradient id="[^"]+" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var\(--wash-(\w+)\)" stop-opacity="([\d.]+)"><\/stop><stop offset="1" stop-color="var\(--wash-\w+\)" stop-opacity="([\d.]+)">/g)].map((m) => [m[1], m[2], m[3]])
-  assert.deepEqual(gradients, [['sea', '0.55', '0.55'], ['light', '0.55', '0.55'], ['rose', '0.55', '0.55']], 'no band fades inside itself, so the one under another never looks like the bottom of the page')
-  assert.equal((svg.match(/<g class="pp-dry s\d">/g) ?? []).length, 3, 'a drying edge under each band\'s top line')
-  assert.equal((svg.match(/class="line brim s\d series-line"/g) ?? []).length, 3, 'and its own edge of ink on it')
-  // The bottom of the stack is the base, as a line of its own is not drawn there: the first band's base is the axis.
-  assert.doesNotMatch(svg, /fill="url\(#[^)]+\)" style/)
-  // A single area still fades, but the foot of it is a quarter of its strength: the bottom half is washed, not paper.
-  const one = html(createElement(UprightPlot as never, { m: upright({ type: 'area', labels: months, series: [{ name: 'Cuenta', values: [800, 1200, 1900, 2300, 2800, 3500] }] }, 'es'), W: 640, locale: 'es', label: 'x' }))
-  assert.match(one, /stop-opacity="0.72"><\/stop><stop offset="1" stop-color="var\(--wash-sea\)" stop-opacity="0.25">/)
-  // Five bands: the fifth is the ink, and as a wash it is thinner than a pigment, which would be the darkest thing there.
-  const five = html(createElement(UprightPlot as never, { m: upright({ ...stack, series: ['a', 'b', 'c', 'd', 'e'].map((name, j) => ({ name, values: months.map((_, i) => 100 + 10 * i + 40 * j) })) }, 'es'), W: 640, locale: 'es', label: 'x' }))
-  assert.match(five, /stop-color="var\(--ink\)" stop-opacity="0.14"><\/stop><stop offset="1" stop-color="var\(--ink\)" stop-opacity="0.14"/)
-  assert.ok(arcFree(svg + one + five))
+  const area: Extract<Chart, { type: 'line' | 'area' }> = { type: 'area', labels: months, series: [{ name: 'Cuenta', values: [800, 1200, 1900, 2300, 2800, 3500] }, { name: 'Fondo', values: [400, 450, 520, 600, 640, 700] }] }
+  const draw = (c: typeof area) => html(createElement(UprightPlot as never, { m: upright(c, 'es'), W: 640, locale: 'es', label: 'x' }))
+  const a = draw(area)
+  assert.equal((a.match(/<linearGradient /g) ?? []).length, 1, 'one wash for both: ink that is gone at the foot')
+  assert.equal((a.match(/<path d="M[^"]+" class="pp-under" style="fill:url\(#[^")]+\)">/g) ?? []).length, 2)
+  assert.match(a, /<stop offset="0" stop-color="var\(--ink\)" stop-opacity="0.14"><\/stop><stop offset="1" stop-color="var\(--ink\)" stop-opacity="0.01">/)
+  assert.deepEqual([...a.matchAll(/class="line (s\d)"/g)].map((m) => m[1]), ['s0', 's4'], 'ink first')
+  // On its own it is a little deeper, and the light is where it has got to.
+  const one = draw({ ...area, series: [area.series[0]!] })
+  assert.match(one, /stop-opacity="0.24"/)
+  assert.equal((one.match(/class="pp-now"/g) ?? []).length, 1)
+  assert.doesNotMatch(a, /pp-now/, 'two lines have no light: neither is the news')
+  // A stack.
+  const s = draw({ ...area, stacked: true, series: [...area.series, { name: 'Oro', values: [90, 100, 110, 120, 130, 145] }] })
+  assert.deepEqual([...s.matchAll(/class="pp-ink (s\d)"/g)].map((m) => m[1]), ['s1', 's2', 's3'], 'each band its own depth, even from its top to its foot')
+  assert.doesNotMatch(s, /<linearGradient/)
+  assert.deepEqual([(s.match(/class="pp-between"/g) ?? []).length, (s.match(/class="line"/g) ?? []).length], [2, 1], 'paper between two bands; the edge of ink on the sum')
+  assert.ok(arcFree(a + one + s))
 })
 
-test('a pie is full sectors and a donut a ring with its total; both in Béziers, painted in sea, light, rose and sand, with paper between the parts', async () => {
+test('a pie is full sectors and a donut a ring with its total; both in Béziers, from the deepest ink to the palest, with paper between the parts', async () => {
   const { PartsSvg } = await load<{ PartsSvg: Comp }>('src/chat/plot/Parts.tsx')
   const slices = [{ label: 'Casa', value: 800 }, { label: 'Comida', value: 420 }, { label: 'Ocio', value: 180 }, { label: 'Ropa', value: 90 }]
-  const pie = html(createElement(PartsSvg as never, { c: { type: 'pie', slices }, W: 375, locale: 'es', label: 'x' }))
-  const donut = html(createElement(PartsSvg as never, { c: { type: 'donut', slices, centerLabel: 'gastado' }, W: 375, locale: 'es', label: 'x' }))
+  const draw = (c: PieChart) => html(createElement(PartsSvg as never, { c, W: 375, locale: 'es', label: 'x' }))
+  const tones = (svg: string) => [...svg.matchAll(/class="pp-ink (s\d)"/g)].map((m) => m[1])
+  const pie = draw({ type: 'pie', slices })
+  const donut = draw({ type: 'donut', slices, centerLabel: 'gastado' })
   for (const svg of [pie, donut]) {
     assert.ok(arcFree(svg), 'no arc command in any slice')
-    assert.deepEqual([...svg.matchAll(/class="pp-wash (s\d) pp-shape"/g)].map((m) => m[1]), ['s1', 's2', 's3', 's4'], 'every part a painted wash: the first is sea, no wedge of ink')
-    assert.doesNotMatch(svg, /class="fill s0/)
+    assert.deepEqual(tones(svg), ['s1', 's4', 's2', 's0'], 'one scale, as far apart as four can be')
     assert.equal((svg.match(/class="pp-cut"/g) ?? []).length, 4, 'paper between every two parts')
     assert.doesNotMatch(svg, SAFE)
   }
   assert.doesNotMatch(pie, /class="total"/, 'a pie has no hole to write in')
   assert.match(donut, /class="total">1490<\/text>/)
   assert.match(donut, />gastado<\/text>/)
-  // The fifth part is the ink, diluted; the sixth, the faint ink; both painted.
-  const six = { type: 'pie', slices: Array.from({ length: 5 }, (_, i) => ({ label: `p${i}`, value: 10 - i })) } as const
-  assert.deepEqual([...html(createElement(PartsSvg as never, { c: six, W: 375, locale: 'es', label: 'x' })).matchAll(/class="pp-wash (s\d) pp-shape"/g)].map((m) => m[1]), ['s1', 's2', 's3', 's4', 's0'])
+  const few = (n: number) => tones(draw({ type: 'pie', slices: Array.from({ length: n }, (_, i) => ({ label: `p${i}`, value: 10 - i })) }))
+  assert.deepEqual([1, 2, 3, 5].map(few), [['s1'], ['s1', 's2'], ['s1', 's4', 's0'], ['s3', 's1', 's4', 's2', 's0']])
 })
 
-test('the gauge is a dial: zones washed outside, the value one stroke of a brush with its edge, the goal on the arc with its words, the figure in serif; small, and never an arc command', async () => {
-  const { DialPlot, radius } = await load<{ DialPlot: Comp; radius: (W: number) => number }>('src/chat/plot/Dial.tsx')
+test('the gauge is a dial: zones outside the arc in three depths of ink, the value one stroke of a brush with its edge, the goal on the arc with its words, the figure in serif; small, and never an arc command', async () => {
+  const { DialPlot } = await load<{ DialPlot: Comp }>('src/chat/plot/Dial.tsx')
   const g: C<'gauge'> = { type: 'gauge', value: 72, min: 0, max: 100, target: 80, label: 'Noviembre', unit: '%', bands: [{ to: 60, tone: 'good' }, { to: 85, tone: 'warning' }, { to: 100, tone: 'bad' }] }
   const svg = html(createElement(DialPlot as never, { c: g, W: 320, locale: 'es', label: 'Presupuesto usado: 72 % de 100 %.' }))
   assert.match(svg, /<svg class="plot pp-dial" width="320" height="\d+" viewBox="0 0 320 \d+" role="img" aria-label="Presupuesto usado: 72 % de 100 %.">/)
-  assert.deepEqual([...svg.matchAll(/class="pp-wash (s\d)"/g)].map((m) => m[1]), ['s1', 's2', 's3'], 'good in sea, warning in light, bad in rose')
+  assert.deepEqual([...svg.matchAll(/class="pp-zone (\w+)"/g)].map((m) => m[1]), ['good', 'warning', 'bad'])
   for (const part of ['pp-track', 'pp-brush', 'pp-edge', 'pp-goal']) assert.ok(svg.includes(`class="${part}"`), part)
-  assert.doesNotMatch(svg, /pp-needle|pp-pivot|pp-arc/, 'the stroke says the value: there is no needle on top of it')
   const plain = svg.replace(/\u00a0|\u202f/g, ' ')
   assert.match(plain, /class="total pp-figure">72 %<\/text>/)
   assert.match(svg, />Noviembre<\/text>/)
   assert.match(plain, /class="value pp-goal-words">Meta 80 %<\/text>/, 'the goal says what it is, beside its tick')
   assert.ok(arcFree(svg))
   assert.doesNotMatch(svg, SAFE)
-  // It does not waste the screen: on a phone the whole piece, words and all, takes less than 175 px; wider, it grows with the room (a fifth of it).
+  // It does not waste the screen: on a phone the whole piece, words and all, takes less than 175 px; and no word leaves it.
   for (const W of [240, 320, 375, 400, 600, 1000]) {
     const out = html(createElement(DialPlot as never, { c: g, W, locale: 'es', label: 'x' }))
     const height = Number(/height="(\d+)"/.exec(out)![1])
-    assert.ok(height <= (W <= 400 ? 175 : 24 + 1.5 * radius(W) + 24), `${W}: ${height} px tall`)
-    for (const m of out.matchAll(/ x="(-?[\d.]+)"/g)) assert.ok(Number(m[1]) >= 0 && Number(m[1]) <= W, `${W}: a word at ${m[1]} leaves the piece`)
+    assert.ok(height <= (W <= 400 ? 175 : 0.2 * W * 1.5 + 48), `${W}: ${height} px tall`)
+    for (const [, x, anchor, words] of out.matchAll(/<text x="(-?[\d.]+)" y="[\d.]+" text-anchor="(\w+)"[^>]*>([^<]+)</g)) {
+      const w = textWidth(words!, 11)
+      const x0 = Number(x) - (anchor === 'end' ? w : anchor === 'middle' ? w / 2 : 0)
+      assert.ok(x0 >= 0 && x0 + w <= W, `${W}: «${words}» leaves the piece`)
+    }
   }
-  assert.deepEqual([320, 375, 400].map((W) => radius(W)), [84, 84, 84], 'a phone: small on purpose')
-  assert.ok(radius(1000) > 140 && radius(720) > 130, 'seen large, or in a wide column, it grows')
   // Without a goal there are no words for one.
   assert.doesNotMatch(html(createElement(DialPlot as never, { c: { ...g, target: undefined }, W: 320, locale: 'es', label: 'x' })), /pp-goal/)
 })
@@ -286,61 +329,49 @@ test('the goal is a tick of ink in a notch of paper that crosses the stroke, the
   // 138 of 150 with the goal at 100: the value has passed the goal, so the tick crosses the stroke itself.
   const g: C<'gauge'> = { type: 'gauge', value: 138, min: 0, max: 150, target: 100, label: 'GB', bands: [{ to: 100, tone: 'good' }, { to: 130, tone: 'warning' }, { to: 150, tone: 'bad' }] }
   const W = 320
+  const { R, cx, cy } = dialPlace(g, W, textWidth('Meta 100', 11) * 1.1)
   const svg = html(createElement(DialPlot as never, { c: g, W, locale: 'es', label: 'x' }))
-  const line = (cls: string) => {
-    const m = new RegExp(`<line class="${cls}" x1="([\\d.-]+)" y1="([\\d.-]+)" x2="([\\d.-]+)" y2="([\\d.-]+)"`).exec(svg)
+  const line = (markup: string, cls: string) => {
+    const m = new RegExp(`<line class="${cls}" x1="([\\d.-]+)" y1="([\\d.-]+)" x2="([\\d.-]+)" y2="([\\d.-]+)"`).exec(markup)
     assert.ok(m, cls)
     return m!.slice(1).map(Number) as [number, number, number, number]
   }
-  const cut = line('pp-goal-cut')
-  const tick = line('pp-goal')
+  const cut = line(svg, 'pp-goal-cut')
+  const tick = line(svg, 'pp-goal')
   assert.deepEqual(cut, tick, 'the notch lies exactly under the tick')
-  assert.ok(svg.indexOf('class="pp-goal-cut"') < svg.indexOf('class="pp-goal"') && svg.indexOf('class="pp-goal-cut"') > svg.indexOf('class="pp-brush'), 'over the stroke and the zones, the tick over its notch')
+  assert.ok(svg.indexOf('class="pp-goal-cut"') < svg.indexOf('class="pp-goal"') && svg.indexOf('class="pp-goal-cut"') > svg.indexOf('class="pp-brush"'), 'over the stroke and the zones, the tick over its notch')
   // From inside the stroke out to the zones' outer edge.
-  const R = Math.round(Math.max(48, Math.min(W / 2 - 64, Math.max(84, W * 0.2))))
-  const cx = W / 2
-  const cy = R + 20
-  const [r0, r1] = [Math.hypot(tick[0] - cx, tick[1] - cy), Math.hypot(tick[2] - cx, tick[3] - cy)]
-  assert.ok(r0 < R * ARC - brushWidth(R) / 2 - 3, `starts inside the stroke (${r0.toFixed(1)})`)
-  assert.ok(Math.abs(r1 - R) < 0.2, `ends at the outer edge of the zones (${r1.toFixed(1)} of ${R})`)
+  const far = (at: readonly number[], k: number) => Math.hypot(at[k]! - cx, at[k + 1]! - cy)
+  assert.ok(far(tick, 0) < R * ARC.zoned - brushWidth(R) / 2 - 3, `starts inside the stroke (${far(tick, 0).toFixed(1)})`)
+  assert.ok(Math.abs(far(tick, 2) - R) < 0.2, `ends at the outer edge of the zones (${far(tick, 2).toFixed(1)} of ${R})`)
   // Its words stand just past that end.
   const words = /<text x="([\d.-]+)" y="([\d.-]+)" text-anchor="(\w+)" class="value pp-goal-words">Meta 100<\/text>/.exec(svg)
   assert.ok(words)
   assert.ok(Math.hypot(Number(words![1]) - cx, Number(words![2]) - cy) > R)
-  // No zones: the tick goes just past the stroke, as before, and still crosses it and the track.
-  const plain = html(createElement(DialPlot as never, { c: { ...g, bands: undefined }, W, locale: 'es', label: 'x' }))
-  const m = /<line class="pp-goal" x1="([\d.-]+)" y1="([\d.-]+)" x2="([\d.-]+)" y2="([\d.-]+)"/.exec(plain)!
-  const [p0, p1] = [Math.hypot(Number(m[1]) - cx, Number(m[2]) - cy), Math.hypot(Number(m[3]) - cx, Number(m[4]) - cy)]
-  assert.ok(p0 < R * ARC && p1 > R * ARC && p1 < R)
+  // With no zones the arc is almost at the dial's edge, and the tick goes just past the stroke, still crossing it.
+  const plain = line(html(createElement(DialPlot as never, { c: { ...g, bands: undefined }, W, locale: 'es', label: 'x' })), 'pp-goal')
+  const arc = R * ARC.plain
+  assert.ok(far(plain, 0) < arc && far(plain, 2) > arc && far(plain, 2) <= arc + brushWidth(R) / 2 + 6.2)
 })
 
-test('given a height of its own the dial takes it, as wide as its words allow; in a column it stays as small as it was', async () => {
-  const { DialPlot, radius } = await load<{ DialPlot: Comp; radius: (W: number, room?: number) => number }>('src/chat/plot/Dial.tsx')
-  // 737 px of chart (a large view on a Mac) and 462 px of height left under the title: all of it, with its two ends.
-  assert.equal(radius(737, 462), 278)
-  assert.equal(radius(737), radius(737, undefined), 'in the column, nothing changes')
-  assert.ok(radius(737, 462) > radius(737), 'large, it grows')
-  // Never wider than its words let it, and never too small to be read.
-  assert.equal(radius(400, 2000), 400 / 2 - 64, 'by the width')
-  assert.deepEqual([radius(400, 150), radius(400, 50)], [70, 48])
-  // The piece is as tall as the dial is, and fits the room it was given; its figure grows with it.
+test('given a height of its own the dial takes it, and its figure, its brush and its goal grow with it, a little', async () => {
+  const { DialPlot } = await load<{ DialPlot: Comp }>('src/chat/plot/Dial.tsx')
+  // 737 px of chart (a large view on a Mac) and 462 px of height left under the title.
   const g: C<'gauge'> = { type: 'gauge', value: 96, min: 0, max: 150, target: 120, label: '96 de 150 €' }
   const big = html(createElement(DialPlot as never, { c: g, W: 737, locale: 'es', label: 'x', room: 462 }))
   const height = Number(/height="(\d+)"/.exec(big)![1])
   assert.ok(height <= 462 && height > 462 * 0.9, `${height} px tall in 462`)
   assert.match(big, /class="total pp-figure" style="font-size:44px"/)
-  // Its brush and its goal grow with it, a little: the same on a phone as before (3.6 to 7 px), 11 px at R 370.
+  // The brush: 3.6 to 7 px on a phone, 11 px at R 370.
   assert.deepEqual([48, 84, 93].map(brushWidth).map((v) => Math.round(v * 100) / 100), [3.6, 6.3, 6.98])
   assert.equal(Math.round(brushWidth(370) * 10) / 10, 11.2)
   assert.match(big, /class="pp-goal-cut" [^>]*style="stroke-width:\d+(\.\d)?"/)
   const bold = Number(/class="pp-goal" [^>]*style="stroke-width:([\d.]+)"/.exec(big)![1])
   assert.ok(bold > 2 && bold < 4, `${bold} px: more than on a phone (1.5) and well under the brush`)
-  assert.doesNotMatch(html(createElement(DialPlot as never, { c: g, W: 320, locale: 'es', label: 'x' })), /class="pp-goal[^"]*" [^>]*style=/, 'on a phone, the sheet\'s own widths')
   const small = html(createElement(DialPlot as never, { c: g, W: 320, locale: 'es', label: 'x' }))
-  assert.doesNotMatch(small, /style="font-size/, 'on a phone the figure is the sheet\'s own')
+  assert.doesNotMatch(small, /class="pp-goal[^"]*" [^>]*style=/, 'on a phone, the sheet\'s own widths')
+  assert.doesNotMatch(small, /style="font-size/, 'and the sheet\'s own figure')
 })
-
-
 
 test('what has just arrived draws itself in (bars one after another, lines appear, slices one by one); the history is already drawn', async () => {
   const { UprightPlot } = await load<{ UprightPlot: Comp }>('src/chat/plot/Upright.tsx')
@@ -352,9 +383,10 @@ test('what has just arrived draws itself in (bars one after another, lines appea
   const before = html(createElement(UprightPlot as never, { m, W: 640, locale: 'es', label: 'x' }))
   assert.doesNotMatch(before, /data-fresh|pp-rise|--i/)
   const line = html(createElement(UprightPlot as never, { m: upright({ type: 'line', labels: months, series: [{ name: 'a', values: [1, 2, 3, 2, 1, 2] }] }, 'es'), W: 640, locale: 'es', label: 'x', fresh: true }))
-  assert.match(line, /class="line s0 series-line"/)
+  assert.match(line, /class="line s0 pp-reveal"/, 'a line is drawn from its start')
+  assert.match(line, /class="pp-now pp-late"/, 'and its light comes on when the line gets there')
   const ring = html(createElement(PartsSvg as never, { c: { type: 'donut', slices: [{ label: 'a', value: 2 }, { label: 'b', value: 1 }] }, W: 375, locale: 'es', label: 'x', fresh: true }))
-  assert.match(ring, /<g class="pp-part" style="--i:1"><g class="pp-wash s2 pp-shape">/)
+  assert.match(ring, /<g class="pp-part" style="--i:1"><path d="M[^"]+" class="pp-ink s2">/)
 })
 
 test('within budget: a chart paints in ≤ 12 ms and ≤ 150 KB of paths; past what paints() allows it stays precise and fast', async () => {
@@ -391,7 +423,7 @@ test('within budget: a chart paints in ≤ 12 ms and ≤ 150 KB of paths; past w
   const many = Array.from({ length: 240 }, (_, i) => `d${i}`)
   const dense = time({ m: upright({ type: 'bar', labels: many, series: [0, 1].map((j) => ({ name: `s${j}`, values: many.map((_, i) => 10 + ((i * 13 + j * 7) % 40)) })) }, 'es'), W: 1180, locale: 'es', label: 'x', seed: 5 })
   out.push(`480 bars: ${dense.ms.toFixed(1)} ms, ${dense.kb.toFixed(1)} KB`)
-  assert.doesNotMatch(dense.svg, /pp-body/, 'too many to paint: precise')
+  assert.ok(!byHand(dense.svg), 'too many to paint: precise')
   assert.ok(dense.ms <= 30 && dense.kb <= 150, out.join(' · '))
   console.log(`# ${out.join(' · ')}`)
 })
@@ -407,7 +439,7 @@ test('dense grouped bars keep every outline, hatch and exact edge when batched b
   const pathsByStyle = (markup: string) => {
     const paths = [...markup.matchAll(/<path [^>]+>/g)].flatMap(([path]) => {
       const cls = path.match(/ class="([^"]+)"/)?.[1]
-      if (!cls || !/pp-(shape|edge|hatch)/.test(cls)) return []
+      if (!cls || !/pp-(ink|edge|hatch)/.test(cls)) return []
       return (path.match(/ d="([^"]*)"/)?.[1].match(/M[^M]+/g) ?? []).map(part => cls + '|' + part)
     })
     return paths.sort()
@@ -418,10 +450,10 @@ test('dense grouped bars keep every outline, hatch and exact edge when batched b
   assert.deepEqual(pathsByStyle(history), original)
   assert.ok((history.match(/<path /g) ?? []).length < (arrived.match(/<path /g) ?? []).length / 4)
   assert.match(history, /class="dim"/)
-  assert.match(history, /class="rest"/)
+  assert.match(history, /class="pp-ink s1" data-dress="rest"/)
 })
 
-test('within budget: a grid of 144 cells and sixty bubbles paint in ≤ 150 KB of paths and a few ms; past what paints() allows they stay precise', async () => {
+test('within budget: a grid of 1600 cells is precise and light, and sixty bubbles are painted; past what paints() allows they stay precise', async () => {
   const { GridPlot } = await load<{ GridPlot: Comp }>('src/chat/plot/Grid.tsx')
   const { DotsPlot } = await load<{ DotsPlot: Comp }>('src/chat/plot/Dots.tsx')
   const bytes = (svg: string) => paths(svg).reduce((n, d) => n + d.length, 0)
@@ -437,23 +469,22 @@ test('within budget: a grid of 144 cells and sixty bubbles paint in ≤ 150 KB o
     return best
   }
   const side = (n: number) => Array.from({ length: n }, (_, i) => `c${i}`)
-  const grid = (n: number): Extract<Chart, { type: 'heatmap' }> => ({ type: 'heatmap', x: side(12), y: side(n), values: side(n).map((_, i) => side(12).map((__, j) => ((i * 7 + j * 3) % 23) + 1)) })
+  const grid = (n: number): Extract<Chart, { type: 'heatmap' }> => ({ type: 'heatmap', x: side(n), y: side(n), values: side(n).map((_, i) => side(n).map((__, j) => ((i * 7 + j * 3) % 23) + 1)) })
+  time(() => html(createElement(GridPlot as never, { c: grid(2), W: 340, label: 'x' })))
+  const cells = time(() => html(createElement(GridPlot as never, { c: grid(12), W: 340, label: 'x' })))
+  assert.equal((cells.svg.match(/class="pp-cell/g) ?? []).length, 144)
+  assert.ok(cells.kb <= 40 && cells.ms <= 20, `144 cells: ${cells.ms.toFixed(1)} ms, ${cells.kb.toFixed(1)} KB`)
+  const most = time(() => html(createElement(GridPlot as never, { c: grid(40), W: 1180, label: 'x' })))
+  assert.ok(most.kb <= 320 && most.ms <= 60, `1600 cells: ${most.ms.toFixed(1)} ms, ${most.kb.toFixed(1)} KB`)
   // Each try with its own seed: painted for the first time, not served from what an earlier try kept.
-  time((k) => html(createElement(GridPlot as never, { c: grid(2), W: 340, label: 'x', seed: 900 + k })))
-  const cells = time((k) => html(createElement(GridPlot as never, { c: grid(12), W: 340, label: 'x', seed: 100 + k })))
-  assert.ok(cells.svg.includes('pp-body'), '144 cells are painted')
-  assert.ok(cells.kb <= 150 && cells.ms <= 20, `144 cells: ${cells.ms.toFixed(1)} ms, ${cells.kb.toFixed(1)} KB`)
-  const past = time((k) => html(createElement(GridPlot as never, { c: grid(14), W: 340, label: 'x', seed: 200 + k })))
-  assert.doesNotMatch(past.svg, /pp-body/, '168 cells: more than paints() allows, precise')
-  assert.ok(past.kb <= 150 && past.ms <= 20, `168 cells, precise: ${past.ms.toFixed(1)} ms, ${past.kb.toFixed(1)} KB`)
   const bubbles = (n: number, k: number) => html(createElement(DotsPlot as never, { c: { type: 'bubble', series: [{ name: 'a', points: Array.from({ length: n }, (_, i) => ({ x: (i * 37) % 100, y: (i * 53) % 90, size: 5 + ((i * 11) % 40) })) }] }, W: 358, locale: 'es', label: 'x', seed: 300 + k }))
   const crowd = time((k) => bubbles(60, k))
-  assert.ok(crowd.svg.includes('pp-body'), 'sixty bubbles are painted')
+  assert.ok(byHand(crowd.svg), 'sixty bubbles are painted')
   assert.ok(crowd.kb <= 150 && crowd.ms <= 20, `60 bubbles: ${crowd.ms.toFixed(1)} ms, ${crowd.kb.toFixed(1)} KB`)
   const many = time((k) => bubbles(150, k))
-  assert.doesNotMatch(many.svg, /pp-body/, 'a hundred and fifty: precise')
+  assert.ok(!byHand(many.svg), 'a hundred and fifty: precise')
   assert.ok(many.kb <= 150 && many.ms <= 20, `150 bubbles, precise: ${many.ms.toFixed(1)} ms, ${many.kb.toFixed(1)} KB`)
-  console.log(`# 144 cells: ${cells.ms.toFixed(1)} ms, ${cells.kb.toFixed(1)} KB · 168 cells precise: ${past.ms.toFixed(1)} ms · 60 bubbles: ${crowd.ms.toFixed(1)} ms, ${crowd.kb.toFixed(1)} KB`)
+  console.log(`# 144 cells: ${cells.ms.toFixed(1)} ms, ${cells.kb.toFixed(1)} KB · 1600 cells: ${most.ms.toFixed(1)} ms, ${most.kb.toFixed(1)} KB · 60 bubbles: ${crowd.ms.toFixed(1)} ms, ${crowd.kb.toFixed(1)} KB`)
 })
 
 test('a board puts two small pieces side by side from 721 px: what the model said, else parts, dials, webs and two figures', () => {
@@ -494,20 +525,7 @@ test('a board puts two small pieces side by side from 721 px: what the model sai
   for (const board of [592, 611]) assert.ok(board >= Number(from), `a board of ${board} px has two columns`)
 })
 
-// ── Round R: words that sat on other things ─────────────────────────────────────────────────────────────────────────
-
-test('a name is never written over another line either: in a stack, the lower one goes under its own line, inside its wash', () => {
-  // «Cuenta» comes up to its end, but «Fondo» runs just over it there: over its line it would sit on Fondo's.
-  const [cuenta, fondo] = endLabels(
-    [
-      { x: 600, y: 140, name: 'Cuenta', tone: 0, under: { top: 140, bottom: 160 }, others: [{ top: 104, bottom: 128 }] },
-      { x: 600, y: 100, name: 'Fondo', tone: 1, under: { top: 100, bottom: 124 }, others: [{ top: 140, bottom: 160 }] },
-    ],
-    { top: 20, bottom: 300 },
-  )
-  assert.equal(fondo!.at, 100 - NAMED.lift, 'Fondo, over its own line, where nothing else runs')
-  assert.equal(cuenta!.at, 160 + NAMED.drop, 'Cuenta, under its own line')
-})
+// ── Words and the things they stand among ────────────────────────────────────────────────────────────────────────────
 
 test('the words of a target go where no bar or value stands: over its line at the right, else at the left, else under it, else over the plot', () => {
   const frame = { y: 100, width: 70, left: 40, right: 600, size: 11, top: 10, bottom: 200 }
@@ -521,9 +539,8 @@ test('the words of a target go where no bar or value stands: over its line at th
   assert.equal(targetSpot(frame, everywhere), undefined, 'nowhere free along the line: the layout gives the words a line over the plot')
 })
 
-test('rendered: «Meta 2000 €» never sits on a bar, and no line\'s name sits on another line', async () => {
+test('rendered: «Meta 2000 €» never sits on a bar', async () => {
   const { UprightPlot } = await load<{ UprightPlot: Comp }>('src/chat/plot/Upright.tsx')
-  const { textWidth } = await import('../src/components/chat/visual/geometry.ts')
   const goal: C<'bar'> = { ...two, target: { value: 2000, label: 'Meta' } }
   for (const W of [375, 560, 700, 1000]) {
     const m = upright(goal, 'es')
@@ -541,28 +558,6 @@ test('rendered: «Meta 2000 €» never sits on a bar, and no line\'s name sits 
       const crossX = box.x1 > bx && box.x0 < bx + bw
       const crossY = Number(y) + 3 > top && Number(y) - 8 < L.y(Math.min(r.from, r.to))
       assert.ok(!(crossX && crossY), `${W}: «Meta» over the bar of ${m.labels[r.i]} (${r.to})`)
-    }
-  }
-  const savings: Extract<Chart, { type: 'line' | 'area' }> = { type: 'area', stacked: true, labels: months, series: [{ name: 'Cuenta', values: [800, 1200, 1900, 2300, 2800, 3500] }, { name: 'Fondo', values: [400, 450, 520, 600, 640, 700] }] }
-  for (const W of [560, 608, 640, 700, 1000]) {
-    const m = upright(savings, 'es')
-    const L = layoutUpright(m, W, 'es')
-    const svg = html(createElement(UprightPlot as never, { m, W, locale: 'es', label: 'x', names: ['Cuenta', 'Fondo'] }))
-    for (const name of ['Cuenta', 'Fondo']) {
-      const [, x, y] = new RegExp(`<text x="([\\d.]+)" y="([\\d.]+)" text-anchor="end" class="value pp-name">${name}</text>`).exec(svg) ?? []
-      assert.ok(x && y, `${W}: ${name} is written`)
-      // The letters as the system's font draws them (a little wider than geometry.ts counts).
-      const box = { x0: Number(x) - textWidth(name, 11) * 1.2, x1: Number(x), y0: Number(y) - 8, y1: Number(y) + 3 }
-      for (const layer of m.layers) {
-        const pts = layer.to.map((v, i) => [L.x(i), L.y(v)] as const)
-        for (let i = 1; i < pts.length; i++) {
-          const [[ax, ay], [bx, by]] = [pts[i - 1]!, pts[i]!]
-          for (let f = 0; f <= 1; f += 0.05) {
-            const [px, py] = [ax + (bx - ax) * f, ay + (by - ay) * f]
-            assert.ok(!(px > box.x0 && px < box.x1 && py > box.y0 - 1 && py < box.y1 + 1), `${W}: «${name}» over a line at (${px.toFixed(1)}, ${py.toFixed(1)})`)
-          }
-        }
-      }
     }
   }
 })
@@ -584,7 +579,6 @@ const touch = (a: { x0: number; x1: number; y0: number; y1: number }, b: typeof 
 
 test('a target with a line of its own over the plot and the milestones: each on its own line, never words on words', async () => {
   const { UprightPlot } = await load<{ UprightPlot: Comp }>('src/chat/plot/Upright.tsx')
-  const { textWidth } = await import('../src/components/chat/visual/geometry.ts')
   // A year of spending against a monthly budget: over it at both ends of the year, so «Meta» has nowhere along its line.
   const year = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
   const gasto: C<'bar'> = { type: 'bar', format: 'currency', currency: 'EUR', labels: year, series: [{ name: 'Gasto', values: [2400, 2300, 2100, 1800, 1700, 1600, 1500, 1900, 1700, 2200, 2500, 2600] }], target: { value: 2000, label: 'Meta' }, marks: [{ at: 'Nov', label: 'Black Friday' }] }
@@ -602,7 +596,6 @@ test('a target with a line of its own over the plot and the milestones: each on 
 
 test('the words of a target moved to the left keep off the name of the values axis and the milestones', async () => {
   const { UprightPlot } = await load<{ UprightPlot: Comp }>('src/chat/plot/Upright.tsx')
-  const { textWidth } = await import('../src/components/chat/visual/geometry.ts')
   // Savings that cross the goal at the right end: its words go to the left, near the top of the plot.
   const ahorro: Extract<Chart, { type: 'line' | 'area' }> = { type: 'line', format: 'currency', currency: 'EUR', labels: months, series: [{ name: 'Ahorro', values: [600, 900, 1200, 1500, 1800, 2000] }], target: { value: 1950, label: 'Meta' }, yLabel: 'Ahorro acumulado' }
   for (const chart of [ahorro, { ...ahorro, yLabel: undefined, marks: [{ at: 'jun', label: 'Paga extra' }] }]) {
@@ -622,14 +615,13 @@ test('a value that is missing leaves a gap with two shores: the line ends with i
   const m = upright(temp, 'es')
   const L = layoutUpright(m, 640, 'es')
   const svg = html(createElement(UprightPlot as never, { m, W: 640, locale: 'es', label: 'x' }))
-  const dots = (tone: string) => [...svg.matchAll(new RegExp(`<circle cx="([\\d.]+)" cy="([\\d.]+)" r="2.5" class="fill bare ${tone}"`, 'g'))].map((d) => Math.round(Number(d[1])))
+  const dots = (tone: string) => [...svg.matchAll(new RegExp(`<circle cx="([\\d.]+)" cy="([\\d.]+)" r="[34]" class="pp-point ${tone}"`, 'g'))].map((d) => Math.round(Number(d[1])))
   assert.deepEqual(dots('s0'), [2, 4, 6].map((i) => Math.round(L.x(i))), 'Máxima: Wednesday, Friday and its end')
-  assert.deepEqual(dots('s1'), [Math.round(L.x(6))], 'Mínima, read every day: only its end')
+  assert.deepEqual(dots('s4'), [Math.round(L.x(6))], 'Mínima, read every day: only its end')
 })
 
 test('the names under a long series stay inside the chart: the last one is written up to the edge, or left out if it would touch the one before', async () => {
   const { UprightPlot } = await load<{ UprightPlot: Comp }>('src/chat/plot/Upright.tsx')
-  const { textWidth } = await import('../src/components/chat/visual/geometry.ts')
   const days = Array.from({ length: 400 }, (_, i) => new Date(Date.UTC(2025, 9, 13 + i)).toISOString().slice(0, 10))
   const steps: Extract<Chart, { type: 'line' | 'area' }> = { type: 'line', format: 'integer', labels: days, series: [{ name: 'Pasos', values: days.map((_, i) => 7000 + ((i * 37) % 3000)) }] }
   for (const W of [320, 343, 375, 600, 702, 720, 1000, 1180]) {
@@ -653,9 +645,8 @@ const steps: Extract<Chart, { type: 'waterfall' }> = { type: 'waterfall', title:
 
 test('a waterfall never skips a step: each name is whole in its band, or on one of two alternating rows, and the total is always named', async () => {
   const { UprightPlot } = await load<{ UprightPlot: Comp }>('src/chat/plot/Upright.tsx')
-  const { textWidth } = await import('../src/components/chat/visual/geometry.ts')
   const m = falls(steps)
-  for (const W of [288, 320, 343, 358, 390, 640]) {
+  for (const W of [240, 260, 288, 320, 343, 358, 390, 640]) {
     const L = layoutUpright(m, W, 'es')
     assert.deepEqual(L.names.map((n) => n.key), [0, 1, 2, 3, 4, 5], `${W}: every step is named`)
     assert.ok(L.names.every((n) => n.text.length > 0))
@@ -674,11 +665,11 @@ test('a waterfall never skips a step: each name is whole in its band, or on one 
   // Wide enough, they are whole on one row; narrow, on two, and the second row makes room under the axis.
   assert.equal(new Set(layoutUpright(m, 640, 'es').names.map((n) => n.row)).size, 1)
   assert.deepEqual(layoutUpright(m, 640, 'es').names.map((n) => n.text), ['Nómina', 'Alquiler', 'Comida', 'Viajes', 'Extra', 'Queda'])
-  const tight = layoutUpright(m, 288, 'es')
+  const tight = layoutUpright(m, 260, 'es')
   assert.deepEqual(tight.names.map((n) => n.row), [0, 1, 0, 1, 0, 1], 'alternating')
   assert.deepEqual(tight.names.map((n) => n.text), ['Nómina', 'Alquiler', 'Comida', 'Viajes', 'Extra', 'Queda'], 'whole: twice the room each')
   // The second row has its room under the axis, and the plot keeps the height it has with one row (short names).
-  const short = layoutUpright(falls({ ...steps, steps: steps.steps.map((x, i) => ({ ...x, label: `p${i}` })) }), 288, 'es')
+  const short = layoutUpright(falls({ ...steps, steps: steps.steps.map((x, i) => ({ ...x, label: `p${i}` })) }), 260, 'es')
   assert.equal(new Set(short.names.map((n) => n.row)).size, 1)
   assert.equal(tight.f.b, short.f.b + NAME_ROW)
   assert.equal(tight.H - tight.f.b, short.H - short.f.b, 'the same plot')
@@ -690,7 +681,6 @@ test('a waterfall never skips a step: each name is whole in its band, or on one 
 
 test('a histogram writes the edges of its bins at the boundaries they name, seven short numbers even at 320', async () => {
   const { UprightPlot } = await load<{ UprightPlot: Comp }>('src/chat/plot/Upright.tsx')
-  const { textWidth } = await import('../src/components/chat/visual/geometry.ts')
   const bins = [0, 10, 20, 30, 40, 50].map((from, i) => ({ from, to: from + 10, count: [2, 10, 4, 2, 1, 1][i]! }))
   const c: C<'histogram'> = { type: 'histogram', title: 'Lo que cuestan tus comidas', unit: '€', bins }
   const m = histogram(c, 'es')
@@ -723,38 +713,18 @@ test('a histogram writes the edges of its bins at the boundaries they name, seve
   assert.equal(dense.at(-1)!.key, 60, 'the last edge, where the bins end')
 })
 
-test('a web names each series at its outermost vertex, never over another name, another vertex or an axis name; the outline is its own water edge', async () => {
+test('a web is ink over a breath of its tone, each series with its own stroke, and its legend says which is which', async () => {
   const { WebPlot } = await load<{ WebPlot: Comp }>('src/chat/plot/Web.tsx')
-  const { placeWebNames, outermost } = await import('../src/components/chat/visual/web-words.ts')
-  const { textWidth } = await import('../src/components/chat/visual/geometry.ts')
+  const { Plot } = await load<{ Plot: Comp }>('src/chat/Chart.tsx')
   const radar: C<'radar'> = { type: 'radar', title: 'Tres hoteles', axes: ['Precio', 'Vistas', 'Cerca', 'Desayuno', 'Opiniones'], series: [{ name: 'Mirador', values: [6, 9, 7, 8, 9] }, { name: 'La Rambla', values: [8, 5, 9, 6, 7] }, { name: 'Plaza', values: [7, 6, 6, 9, 5] }], max: 10 }
-  assert.deepEqual(outermost([0.6, 0.9, 0.7]), { i: 1, k: 0.9 })
-  assert.deepEqual(outermost([0.9, 0.9, 0.7]), { i: 0, k: 0.9 }, 'the first of two that tie')
-  assert.equal(outermost([0, 0.01]), undefined, 'a series that reaches nothing has no vertex to name')
-  const box = (x: number, y: number, text: string, anchor: string, size = 11) => {
-    const w = textWidth(text, size) * 1.2
-    const x0 = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2
-    return { x0, x1: x0 + w, y0: y - 8, y1: y + 3 }
-  }
-  const touch = (a: { x0: number; x1: number; y0: number; y1: number }, b: typeof a) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0
-  for (const W of [288, 320, 358, 440, 640]) {
-    const L = layoutWeb(radar, W)
-    assert.equal(L.words.length, 3, `${W}: each of the three hotels is named`)
-    const axes = L.labels.map((l) => box(l.x, l.y, l.text, l.anchor))
-    const names = L.words.map((w) => box(w.x, w.y, w.text, w.anchor))
-    for (const [k, w] of L.words.entries()) {
-      // It stands beside its own series' outermost vertex.
-      const s = L.series[w.j]!
-      const top = outermost(s.values.map((v) => L.reach(v)))!
-      const [vx, vy] = L.at(top.i, top.k)
-      const mine = names[k]!
-      const nearest = Math.hypot(Math.max(mine.x0 - vx, 0, vx - mine.x1), Math.max(mine.y0 - vy, 0, vy - mine.y1))
-      assert.ok(nearest < 12, `${W}: «${w.text}» is ${nearest.toFixed(1)} px from its vertex`)
-      for (const a of axes) assert.ok(!touch(mine, a), `${W}: «${w.text}» over an axis name`)
-      for (const [j, o] of names.entries()) if (j !== k) assert.ok(!touch(mine, o), `${W}: «${w.text}» over «${L.words[j]!.text}»`)
-      assert.ok(mine.x0 >= 0 && mine.x1 <= L.W + 0.5 && mine.y0 >= 0 && mine.y1 <= L.H, `${W}: «${w.text}» stays in the picture`)
-    }
-  }
+  const svg = html(createElement(WebPlot as never, { c: radar, W: 358, label: 'x' }))
+  assert.deepEqual([...svg.matchAll(/class="pp-web (s\d)"/g)].map((m) => m[1]), ['s0', 's4', 's1'])
+  assert.deepEqual([...svg.matchAll(/class="line (s\d)"/g)].map((m) => m[1]), ['s0', 's4', 's1'], 'ink first, like any line')
+  assert.deepEqual([...svg.matchAll(/<text[^>]*>([^<]+)</g)].map((m) => m[1]), radar.axes, 'only its axes are named on it')
+  assert.doesNotMatch(svg, SAFE)
+  const page = html(createElement(Plot as never, { chart: radar, locale: 'es', width: 592 }))
+  assert.deepEqual([...page.matchAll(/<svg class="pl-stroke line"[^>]*><path class="line (s\d)" d="M2 6H24"><\/path><\/svg><span class="pl-name">([^<]+)</g)].map((m) => [m[2], m[1]]), [['Mirador', 's0'], ['La Rambla', 's4'], ['Plaza', 's1']], 'before each name, its stroke')
+  assert.match(page, /<div class="pl-stage" data-plot="web" style="width:440px">/, 'in the middle of the column')
   // Given a height of its own it takes it, as wide as its names allow, and stays centred; in a column it is as small as ever.
   const small = layoutWeb(radar, 592)
   assert.deepEqual([small.W, small.R, small.H], [440, 110, 272])
@@ -764,18 +734,4 @@ test('a web names each series at its outermost vertex, never over another name, 
   assert.ok(big.H <= 740 - 40 && big.W <= 718 && big.W >= 2 * (big.R + 66) - 1, 'in the window and as wide as its names need')
   assert.deepEqual([layoutWeb(radar, 718, 200).R < 110, layoutWeb(radar, 718, 100).R], [true, 40], 'smaller where there is less, down to what can be read')
   assert.equal(layoutWeb(radar, 300, 900).R, 300 / 2 - 66, 'never wider than its names allow')
-  for (const w of big.words) assert.ok(w.x > 0 && w.x < big.W && w.y > 0 && w.y < big.H, 'its names stay inside it')
-  const { Plot } = await load<{ Plot: Comp }>('src/chat/Chart.tsx')
-  assert.match(html(createElement(Plot as never, { chart: radar, locale: 'es', width: 592 })), /<div class="pl-stage" data-plot="web" style="width:440px">/, 'in the middle of the column')
-  const svg = html(createElement(WebPlot as never, { c: radar, W: 358, label: 'x', seed: 4 }))
-  assert.deepEqual([...svg.matchAll(/class="value pp-web-name">([^<]+)<\/text>/g)].map((m) => m[1]), ['Mirador', 'La Rambla', 'Plaza'])
-  // Each polygon is a light wash under an outline in its own tone's water edge; never the near-ink of an area's edge.
-  assert.deepEqual([...svg.matchAll(/class="line rim (s\d)"/g)].map((m) => m[1]), ['s1', 's2', 's3'])
-  assert.doesNotMatch(svg, /line brim/)
-  assert.equal((svg.match(/class="pp-wash s\d pp-web many"/g) ?? []).length, 3, 'three washes, each lighter where they overlap')
-  assert.doesNotMatch(svg, SAFE)
-  // A name too long for any place is cut, and one with none is left out: the legend still says it.
-  const cramped = layoutWeb({ ...radar, series: [{ name: 'x'.repeat(100), values: [1, 1, 1, 1, 1] }] }, 120)
-  assert.ok(cramped.words.length <= 1)
-  assert.deepEqual(placeWebNames({ W: 50, H: 50, cx: 25, cy: 25, at: () => [25, 25], series: [{ name: 'Sola', reach: [0.9] }], taken: [{ x0: 0, x1: 50, y0: 0, y1: 50 }] }), [], 'no place: unnamed')
 })

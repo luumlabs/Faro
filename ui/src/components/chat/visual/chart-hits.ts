@@ -1,7 +1,7 @@
 import { angleHits, bandHits, cellHits, pointHits, sameSpot, type Anchor, type Hits, type Spot } from '../../explore/hits.ts'
 import type { CalendarLayout } from './calendar.ts'
 import type { DiagramLayout } from './diagram.ts'
-import { ribbonAt, type FlowLayout } from './flow.ts'
+import { ribbonAt, type FlowLayout, type FlowWidth } from './flow.ts'
 import type { DotsLayout, GridLayout, LyingLayout, PartsLayout, UprightLayout, WebLayout } from './layout.ts'
 import { finite, type Upright } from './plot.ts'
 import type { QuadrantLayout } from './quadrant.ts'
@@ -172,14 +172,12 @@ export function lyingHits(L: LyingLayout, W: number): ChartFrame | undefined {
   const rows = L.rows
   const n = rows.length
   if (!n) return undefined
-  const skip = (i: number) => !rows[i]!.row.bars.length
-  // A row reaches half way to the next one; the bars of a row take its height but the room under them (a note).
-  const tall = (i: number) => rows[i]!.row.bars.length * (L.thick(rows[i]!.row.bars.length) + 3)
+  const skip = (i: number) => rows[i]!.row.bars.every((b) => b.none)
+  // A row reaches half way to the next one.
   const edge = (i: number) => (i === 0 ? -Infinity : (rows[i - 1]!.at + rows[i - 1]!.h + rows[i]!.at) / 2)
   const anchor = (i: number): Anchor => {
-    const { row, at } = rows[i] ?? rows[0]!
+    const { row, at, h } = rows[i] ?? rows[0]!
     const reach = Math.max(L.l, ...row.bars.flatMap((b) => b.segs.flatMap((s) => [L.x(s.from), L.x(s.to)])))
-    const h = tall(i)
     return { x: reach, y: at + h / 2, box: { x0: L.l, x1: Math.max(L.l + 1, reach), y0: at - 2, y1: at + h } }
   }
   const hits: Hits = {
@@ -246,17 +244,18 @@ const NAME_REACH = 8
  * follow the water: → from a name to its first flow out and from a flow to where it goes, ← back; ↑ ↓ the name
  * above or below, or the next flow of the same name.
  */
-export function flowHits(L: FlowLayout, words: (i: number) => number): ChartFrame | undefined {
+export function flowHits(L: FlowLayout, words: (i: number) => FlowWidth): ChartFrame | undefined {
   if (!L.nodes.length) return undefined
   const { nodes, ribbons } = L
-  // A name: its ink, from top to bottom; or the line of its words.
+  // A name: its ink, from top to bottom; or its words, in one row or in two.
+  const half = L.rows === 2 ? 14 : 9
   const nameAt = (x: number, y: number) =>
     nodes.findIndex((nd, i) => {
       const ink = x >= nd.x - NAME_REACH && x <= nd.x + 3 + NAME_REACH && y >= Math.min(nd.y0, nd.mid - 8) - 2 && y <= Math.max(nd.y1, nd.mid + 8) + 2
       if (ink) return true
-      const w = Math.min(nd.room, words(i))
+      const w = Math.min(nd.room, L.rows === 2 ? words(i).two : words(i).one)
       const [x0, x1] = nd.side === 'left' ? [nd.x - w - 6, nd.x] : [nd.x + 3, nd.x + 3 + 6 + w]
-      return x >= x0 && x <= x1 && Math.abs(y - nd.mid) <= 9
+      return x >= x0 && x <= x1 && Math.abs(y - nd.mid) <= half
     })
   const top = (r: (typeof ribbons)[number], x: number) => {
     const k = ribbonAt(r, x)

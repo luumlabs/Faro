@@ -9,8 +9,7 @@ import { Db } from './db.ts'
 import { internalCalendar } from './services/internal-calendar.ts'
 import { createSecretStore, type SecretStore } from './secrets.ts'
 import { ProviderService } from './providers/service.ts'
-import { AgentService, templateOf } from './agents/agents.ts'
-import { migrateSoloFaro } from './agents/solo-faro.ts'
+import { AgentService } from './agents/agents.ts'
 import { ConversationService, publicMessage } from './agents/conversations.ts'
 import { CHECK_FIRST, Runtime, type RoutineResume } from './agents/runtime.ts'
 import { Readings } from './agents/readings.ts'
@@ -22,7 +21,7 @@ import { embedSaid } from './memory/said.ts'
 import { Titles } from './agents/titles.ts'
 import { SkillService } from './skills/index.ts'
 import { Policy } from './gate/policy.ts'
-import { Preferences, unwriteLock } from './gate/preferences.ts'
+import { Preferences } from './gate/preferences.ts'
 import { Approvals } from './gate/approvals.ts'
 import { ActivityLog, Notifications, Tasks, nextRun, type Task, type TaskNews } from './services/basics.ts'
 import { agendaTick } from './services/agenda.ts'
@@ -30,10 +29,8 @@ import { announceAsk, repairCredentialAsks } from './services/attention.ts'
 import { Vault } from './services/vault.ts'
 import { BrowserBridge } from './services/bridge.ts'
 import { ChallengeSessions } from './services/challenge-session.ts'
-import { retireVerificationClicks } from './services/browser-verification.ts'
 import { sweepStaleHandoffs, wireHandoffs } from './services/handoff.ts'
 import { BrowserProfiles } from './services/profiles.ts'
-import { financeFarewell, financeFarewellLater } from './services/finance-farewell.ts'
 import { McpHub } from './services/mcp.ts'
 import { passExpiryNotice, protonSetup } from './services/proton-setup.ts'
 import { Runtimes } from './services/runtimes.ts'
@@ -48,15 +45,13 @@ import { briefMode, initProactive, isWakeBrief, proactiveTick, watchCheckSources
 import { rhythm } from './services/rhythm.ts'
 import { watchNotices } from './services/notices.ts'
 import { stopPushService } from './services/push.ts'
-import { migrateProfileVoice } from './memory/view.ts'
-import { migrateMemoryScopes } from './memory/scope.ts'
-import { migrateMemoryOrganization } from './memory/organize-migration.ts'
 import type { Agent } from './agents/agents.ts'
 import { Backups } from './services/backups.ts'
 import { embedPolicy, isOnDevice, mainProvider, staysOnMac } from './services/side-providers.ts'
 import { sleepClock, type Sleep } from './services/sleep.ts'
 import { followZone } from './services/zone.ts'
-import { endIncognito, INCOGNITO_IDLE_MS } from './gate/privacy.ts'
+import { endIncognito } from './gate/privacy.ts'
+import { INCOGNITO_IDLE_MS } from './services/erase.ts'
 import { bus } from './bus.ts'
 import { removeSavedCopies } from './tools/attachments.ts'
 import { killShellGroups } from './tools/mac.ts'
@@ -172,8 +167,6 @@ export class App {
   /** Rotating copies of faro.db (services/backups.ts). */
   readonly backups: Backups
   private storageNoticeAt = 0
-  /** The farewell to Finanzas' longer part, while it runs (services/finance-farewell.ts): stop() waits for it a moment. */
-  private farewell?: Promise<unknown>
   private timers: NodeJS.Timeout[] = []
   private unwatchNotices?: () => void
   private unwatchPresence?: () => void
@@ -214,8 +207,6 @@ export class App {
     this.activity = new ActivityLog(this.db)
     // Before any queue recovery or notification delivery, retire old credential solicitations in place.
     repairCredentialAsks(this)
-    // The automated «click once» on a verification is retired: what it left behind authorizes nothing and goes.
-    retireVerificationClicks(this)
     this.vault = new Vault(this.db, this.secrets)
     this.bridge = new BrowserBridge()
     this.bridge.storeWeb = () => this.storeWeb
@@ -244,7 +235,6 @@ export class App {
     this.skills = new SkillService(this)
     this.readings = new Readings(this)
     this.backups = new Backups(this.db, options.dataDir)
-    this.mcp.afterPrivateChange = () => this.backups.refreshSoon()
     // The running faro.db has a damaged page: the copy of it was thrown away and the good ones kept; she hears it once.
     this.backups.onDamaged = () => {
       this.notifications.send({ agentId: null, title: say('app.copiaNoHechaTitulo'), body: say('app.copiaNoHechaCuerpo'), urgency: 'high' })
@@ -254,7 +244,7 @@ export class App {
     // Her choice of provider holds for memory search too (services/side-providers.ts).
     this.memory.remoteFor = (agentId) => !this.mainOnDevice() && !(agentId && staysOnMac(this, { agentId }))
     this.memory.embedPolicy = (model, onDevice) => embedPolicy(this, model, onDevice)
-    // What she deleted on purpose does not live on in the copies (they are replaced by a fresh one), nor in a skill
+    // What she forgot on purpose does not live on in the copies (they are replaced by a fresh one), nor in a skill
     // review or curator pass that already read it (they stop).
     this.memory.afterForget = () => {
       this.db.shrinkWal()
@@ -321,22 +311,13 @@ export class App {
       if (active.length) bus.publish({ type: 'task.updated' })
       this.runtime.forgetCompanion(id)
       this.reflection.cancel(id)
-      this.db.shrinkWal()
-      this.backups.refreshSoon()
+      this.backups.erased('conversations', id)
     }
-    // What she revoked (a rule, a phone, an agent) does not come back with a restored copy either.
-    this.policy.afterDelete = () => this.backups.refreshSoon()
-    // The same for what she removes from the other places: a Cofre item, a connector, a routine, a standing
-    // instruction. The log of the database forgets it too, like for a conversation.
-    const removed = () => {
-      this.db.shrinkWal()
-      this.backups.refreshSoon()
-    }
-    this.vault.afterDelete = removed
-    this.mcp.afterDelete = removed
-    this.tasks.afterDelete = removed
-    this.preferences.afterDelete = removed
-    if (this.preferences.purgedRemoved) this.backups.refreshSoon()
+    this.policy.afterDelete = (id) => this.backups.erased('rules', id)
+    this.vault.afterDelete = (id) => this.backups.erased('vault_items', id)
+    this.mcp.afterDelete = (id) => this.backups.erased('mcp_servers', id)
+    this.tasks.afterDelete = (id) => this.backups.erased('tasks', id)
+    this.preferences.afterDelete = (id) => this.backups.erased('standing_instructions', id)
     this.conversations.filesGone = removeSavedCopies
     // A browser handoff that ends: its notice goes, and «Listo, sigue» lets the agent go on (services/handoff.ts).
     wireHandoffs(this)
@@ -362,32 +343,32 @@ export class App {
     const when = r.restoredFrom ? new Date(r.restoredFrom).toLocaleString(language().locale, { dateStyle: 'long', timeStyle: 'short' }) : null
     try {
       this.db.setSetting('backup.recovered', { ...r, at: now() })
-      const late = r.restoredFrom ? this.settleRecovered(Date.parse(r.restoredFrom)) : []
-      const back = r.restoredFrom ? this.backFromCopy() : { pending: [], watches: [] }
-      // What the restored database does not know of her payments (limits, repeated-payment check) was read back from the damaged file.
-      const paid = [r.rescued?.payments ? say('app.pagosDeLaCopia', { n: r.rescued.payments }) : '', r.rescued?.incomplete ? say('app.pagosPorRevisar') : ''].filter(Boolean).join(' ')
+      // What could be read whole of the damaged file is as it was at the last moment, not as in the copy.
+      const missing = (...tables: string[]) => !r.partly || tables.some((t) => r.partly!.includes(t))
+      this.backups.eraseAgain()
+      if (missing('memories')) this.memory.forgetAgain()
+      const late = r.restoredFrom && missing('tasks') ? this.settleRecovered(Date.parse(r.restoredFrom)) : []
+      const back = r.restoredFrom && missing('tasks', 'run_queue', 'approvals') ? this.backFromCopy() : { pending: [], watches: [] }
       const named = (titles: string[]) => {
         const shown = titles.slice(0, NAMED_BACK).map((t) => `«${t}»`)
         return titles.length > NAMED_BACK ? `${shown.join(', ')} ${say('app.yNMas', { n: titles.length - NAMED_BACK })}` : shown.join(', ')
       }
-      const body = when
-        ? [
-            say('app.recupereDeLaCopia', { when }),
-            late.length ? say('app.lasHagoComprobando', { join: named(late) }) : '',
-            back.pending.length ? say('app.vuelveDeLaCopia', { join: named(back.pending) }) : '',
-            back.watches.length ? say('app.vigilanciasDeLaCopia', { join: named(back.watches) }) : '',
-            paid,
-            r.progress && (r.progress.checks || r.progress.asks) ? say('app.progresoRecuperado', { checks: r.progress.checks, asks: r.progress.asks }) : '',
-            r.progress?.incomplete ? say('app.progresoPorRevisar') : '',
-          ].filter(Boolean).join(' ')
-        : [say('app.empeceDeCero'), paid].filter(Boolean).join(' ')
+      const body = [
+        r.partly ? (when ? say('app.rehechaConCopia', { when }) : say('app.rehechaSinCopia')) : when ? say('app.recupereDeLaCopia', { when }) : say('app.empeceDeCero'),
+        late.length ? say('app.lasHagoComprobando', { join: named(late) }) : '',
+        back.pending.length ? say('app.vuelveDeLaCopia', { join: named(back.pending) }) : '',
+        back.watches.length ? say('app.vigilanciasDeLaCopia', { join: named(back.watches) }) : '',
+        // Her limits and the repeated-payment check count from these.
+        missing('ledger', 'payment_attempts') ? say('app.pagosPorRevisar') : '',
+        when && missing('checks', 'asks') ? say('app.progresoPorRevisar') : '',
+      ].filter(Boolean).join(' ')
       this.notifications.send({
         agentId: null,
-        title: when ? say('app.recupereTusDatos') : say('app.empezoEnBlanco'),
+        title: r.partly ? say('app.rehechaTitulo') : when ? say('app.recupereTusDatos') : say('app.empezoEnBlanco'),
         body,
         urgency: 'high',
       })
-      this.activity.add(null, 'backup', when ? say('app.recupereLinea', { when }) : say('app.empeceDeCeroLinea'), { restoredFrom: r.restoredFrom })
+      this.activity.add(null, 'backup', r.partly ? say('app.rehechaLinea') : when ? say('app.recupereLinea', { when }) : say('app.empeceDeCeroLinea'), { restoredFrom: r.restoredFrom })
     } catch (e: any) {
       log.warn('recovery notice:', e?.message ?? e)
     }
@@ -572,87 +553,9 @@ export class App {
   }
 
   seed() {
-    // New capabilities reach the main agent of existing installs once.
-    if (!this.db.setting('upgrade.groups.v2', false)) {
-      for (const a of this.agents.list()) if (a.role === 'main') this.agents.update(a.id, { tools: [...new Set([...a.tools, 'images', 'plugins'])] as Agent['tools'] })
-      this.db.setSetting('upgrade.groups.v2', true)
-    }
-    // Apple apps (Mail, Contacts, Notes, Shortcuts, reading Messages) reach the existing main agent once.
-    if (!this.db.setting('upgrade.groups.v3', false)) {
-      for (const a of this.agents.list()) if (a.role === 'main') this.agents.update(a.id, { tools: [...new Set([...a.tools, 'mail', 'contacts', 'notes', 'shortcuts', 'messages'])] as Agent['tools'] })
-      this.db.setSetting('upgrade.groups.v3', true)
-    }
-    // Charts, tables and slide decks in the chat reach the existing main agent once.
-    if (!this.db.setting('upgrade.groups.v4', false)) {
-      for (const a of this.agents.list()) if (a.role === 'main') this.agents.update(a.id, { tools: [...new Set([...a.tools, 'visuals'])] as Agent['tools'] })
-      this.db.setSetting('upgrade.groups.v4', true)
-    }
-    // Shopping shows what it finds as cards and the agenda draws her week: their agents already made get it once.
-    if (!this.db.setting('upgrade.groups.v5', false)) {
-      for (const a of this.agents.list()) if (['shopping', 'agenda'].includes(templateOf(a) ?? '')) this.agents.update(a.id, { tools: [...new Set([...a.tools, 'visuals'])] as Agent['tools'] })
-      this.db.setSetting('upgrade.groups.v5', true)
-    }
-    // File search has its own group and switch now. In the Mac app it was part of controlling the Mac, so every list of
-    // tools that had the Mac keeps it (db.ts FILES_FROM_MAC) and a Mac switched off keeps it off, once. On Faro Server
-    // «mac» is the base's own desktop, which never held the search: as a new group, it reaches the existing main agent
-    // once, and nothing else changes there (no other agent, no narrower grant, no switch).
-    if (!this.db.setting('upgrade.files.v1', false)) {
-      if (this.host === 'app') {
-        this.db.carryFilesFromMac()
-        const disabled = this.db.setting<unknown>('capabilities.disabled', [])
-        if (Array.isArray(disabled) && disabled.includes('mac') && !disabled.includes('files')) this.db.setSetting('capabilities.disabled', [...disabled, 'files'])
-      } else {
-        for (const a of this.agents.list()) if (a.role === 'main') this.agents.update(a.id, { tools: [...new Set([...a.tools, 'files'])] as Agent['tools'] })
-      }
-      this.db.setSetting('upgrade.files.v1', true)
-    }
-    // The morning brief now publishes a structured brief for Hoy instead of a loose notification.
-    if (!this.db.setting('upgrade.brief.v1', false)) {
-      const briefTask = this.db.setting<string | null>('morningBrief.taskId', null)
-      if (briefTask && this.tasks.list().some((t) => t.id === briefTask)) this.tasks.update(briefTask, { instructions: MORNING_BRIEF })
-      this.db.setSetting('upgrade.brief.v1', true)
-    }
-    // Proactivity v2: the brief goes out when she wakes up, not at a fixed hour. The default 08:00 one becomes «al
-    // despertar» (08:00 stays its net until her rhythm is learned); a time she picked herself stays fixed.
-    if (!this.db.setting('upgrade.brief.v2', false)) {
-      const briefTask = this.db.setting<string | null>('morningBrief.taskId', null)
-      const task = briefTask ? this.tasks.list().find((t) => t.id === briefTask) : undefined
-      if (task) {
-        const fixed = task.schedule.type === 'daily' && task.schedule.time !== '08:00'
-        this.db.setSetting('morningBrief.mode', fixed ? 'fixed' : 'wake')
-        this.tasks.update(task.id, { instructions: MORNING_BRIEF })
-      }
-      this.db.setSetting('upgrade.brief.v2', true)
-    }
-    // What she must decide reaches her as a question with buttons in the morning notice, not as a line of text
-    // (docs/profundidad/02-proactividad.md A6): the brief's instructions say so once.
-    if (!this.db.setting('upgrade.brief.v3', false)) {
-      const briefTask = this.db.setting<string | null>('morningBrief.taskId', null)
-      if (briefTask && this.tasks.list().some((t) => t.id === briefTask)) this.tasks.update(briefTask, { instructions: MORNING_BRIEF })
-      this.db.setSetting('upgrade.brief.v3', true)
-    }
-    // The brief's last message is written to her: it is what she reads when she opens it from the Bitácora.
-    if (!this.db.setting('upgrade.brief.v4', false)) {
-      const briefTask = this.db.setting<string | null>('morningBrief.taskId', null)
-      if (briefTask && this.tasks.list().some((t) => t.id === briefTask)) this.tasks.update(briefTask, { instructions: MORNING_BRIEF })
-      this.db.setSetting('upgrade.brief.v4', true)
-    }
-    // The «enséñamelo antes» lock is gone: what it left written in her chats no longer tells the agent to stop.
-    if (!this.db.setting('upgrade.lockGone', false)) {
-      unwriteLock(this.db)
-      this.db.setSetting('upgrade.lockGone', true)
-    }
-    // The profile speaks to the person under «Sobre ti»: an older third-person one is rewritten once.
-    migrateProfileVoice(this)
-    // Every memory has a scope (Compartido · Solo de un agente · Sensible): existing ones are classified once.
-    migrateMemoryScopes(this)
-    migrateMemoryOrganization(this)
-    // The team thinks with the main agent's model (agents.ts teamFollowsMain): a team that drifted is put right.
-    this.agents.teamFollowsMain()
-    if (this.agents.list().length) {
-      migrateSoloFaro(this)
-      const main = this.agents.main()
-      if (main) this.conversations.ensureMain(main.id)
+    const existing = this.agents.main()
+    if (existing) {
+      this.conversations.ensureMain(existing.id)
       return
     }
     const configured = this.providers.defaultChoice()
@@ -729,10 +632,6 @@ export class App {
     try {
       if (process.env.FARO_IMPORT_ENV_KEYS === '1') await this.importKeysFromEnv()
       this.seed()
-      // Finanzas left Faro (1 Dec 2026): what it kept of her money goes, once. Here only what is quick (its secrets and
-      // settings, a few seconds at most); the rest once Faro is up (below). What cannot be done now, like a container
-      // whose engine is closed, is retried at the next start.
-      await financeFarewell(this)
       // Answers the person waited for and connections to sign in to become notices on every device.
       this.unwatchNotices ??= watchNotices(this)
       // Her messages and approvals count as presence; checks cut by a restart go back to pending.
@@ -813,13 +712,6 @@ export class App {
       // after migrations, then at most one a day.
       this.backups.resumeOwed()
       this.scheduleCopies()
-      // The farewell to Finanzas' longer part (Actual's server, container and folders, the review's chat, the finance
-      // tools' answers): once Faro is up, with the other timers (stop() clears it).
-      this.timers.push(
-        setTimeout(() => {
-          if (this.db.raw.isOpen) this.farewell = financeFarewellLater(this).finally(() => (this.farewell = undefined))
-        }, 3_000),
-      )
       this.tick()
     } catch (error) {
       // A failed boot never leaves its background work running against half-recovered state.
@@ -833,11 +725,9 @@ export class App {
     if (!this.db.raw.isOpen) return
     try {
       const tsNow = now()
-      const d30 = new Date(Date.now() - 30 * 86_400_000).toISOString()
       const d90 = new Date(Date.now() - 90 * 86_400_000).toISOString()
       const d180 = new Date(Date.now() - 180 * 86_400_000).toISOString()
       this.db.run('DELETE FROM nonces WHERE expires_at < ?', tsNow)
-      try { this.db.run('DELETE FROM notice_deliveries WHERE sent_at < ?', d30) } catch {}
       try { this.db.run("DELETE FROM background_runs WHERE started_at < ? AND status != 'running'", d90) } catch {}
       try { this.db.run('DELETE FROM activity WHERE created_at < ?', d180) } catch {}
       this.db.raw.exec('PRAGMA optimize')
@@ -860,32 +750,35 @@ export class App {
     }
   }
 
+  /**
+   * Each step is on its own: one that fails (a full disk, a row that cannot be read) is tried again at the next beat
+   * and keeps neither the rest, what is due last of all, nor a start from going on.
+   */
   private tick() {
+    const step = (what: string, work: () => unknown) => void (async () => work())().catch((e: any) => log.warn(`${what}:`, e?.message ?? e))
     // A sleep just ended (timers stopped, the wall clock did not): approvals expire by their stored time below.
-    const slept = sleepClock.check()
-    if (slept) this.wokeUp(slept)
+    step('waking up', () => {
+      const slept = sleepClock.check()
+      if (slept) this.wokeUp(slept)
+    })
     // A Mac that changed time zone: quiet hours and daily routines follow it (services/zone.ts).
-    try {
-      followZone(this.db, this.tasks)
-    } catch (e: any) {
-      log.warn('time zone:', e?.message ?? e)
-    }
-    this.approvals.expireDue()
-    this.runtime.pruneExpired()
-    this.challenge.expireDue()
+    step('time zone', () => followZone(this.db, this.tasks))
+    step('approvals', () => this.approvals.expireDue())
+    step('expired turns', () => this.runtime.pruneExpired())
+    step('verifications', () => this.challenge.expireDue())
     // What a full disk refused earlier (approval outcomes, routines' next runs) is written now if it can be.
-    this.approvals.retryWrites()
-    this.runtime.settle()
+    step('approvals not written', () => this.approvals.retryWrites())
+    step('routines not written', () => this.runtime.settle())
     // An incognito chat nobody used for hours has ended.
-    endIncognito(this, { idleMs: INCOGNITO_IDLE_MS })
-    void sweepStaleHandoffs(this).catch((e) => log.warn('handoff sweep failed:', e?.message ?? e))
-    void passExpiryNotice(this).catch(() => undefined)
+    step('incognito', () => endIncognito(this, { idleMs: INCOGNITO_IDLE_MS }))
+    step('handoffs', () => sweepStaleHandoffs(this))
+    step('Proton Pass', () => passExpiryNotice(this))
     // Unanswered proposals whose moment passed leave Hoy.
-    expireProposals(this)
+    step('proposals', () => expireProposals(this))
     // Waking up, due checks, the vigía and questions that expired (services/vigia.ts).
-    void proactiveTick(this).catch((e) => log.warn('proactive tick failed:', e?.message ?? e))
+    step('proactive', () => proactiveTick(this))
     // Everything written down as a task: what is due runs, and what waits for a change looks (services/agenda.ts).
-    agendaTick(this)
+    step('agenda', () => agendaTick(this))
   }
 
   /**
@@ -933,8 +826,6 @@ export class App {
     // What a terminal command runs in the foreground does not outlive Faro; what it left in the background does.
     await killShellGroups()
     await this.mcp.closeAll()
-    // The farewell to Finanzas, if it is under way, a moment: what it has not done by then is done at the next start.
-    if (this.farewell) await Promise.race([this.farewell, sleep(3_000)])
     // The cut turns have ended (and settled what a forget owed them).
     this.unwatchForgets?.()
     await backupsStopped

@@ -1,13 +1,12 @@
-import { useId, useLayoutEffect, useRef, type CSSProperties } from 'react'
-import { DROP, PEN } from '../art/drop.ts'
-import { hatched } from '../components/chat/visual/tones.ts'
+import { useLayoutEffect, useRef, type CSSProperties } from 'react'
+import { Sample } from '../art/Sample.tsx'
 import type { Anchor } from '../components/explore/hits.ts'
 import type { Readout } from '../components/explore/state.ts'
 import type { Plot } from './Light.tsx'
 
 /*
  * The ficha: what other apps call a tooltip, here a slip of raised paper with its long soft shadow and no arrow. The
- * label in capitals, the figure in serif (a small headline), a row per series with its painted drop, and the
+ * label in capitals, the figure in serif (a small headline), a row per series with the mark it is drawn with, and the
  * difference in a soft ink (a chart does not know what is good). Every word in it is a text node.
  *
  *   float   next to the hairline with a cursor (to its right on the left half, to its left on the right half); over
@@ -35,27 +34,6 @@ export function overFinger(finger: { x: number; y: number }, box: { w: number; h
   // Above the chart it stays until the whole lift fits; inside it, until even the chart's top edge is too close.
   const up = above ? lifted < 0 : finger.y - CLEAR - h - below < 0
   return { left, top: up ? -h - 8 : Math.max(0, lifted), above: up }
-}
-
-/**
- * A series' drop of paint, coloured by the row's tone (art/drop.ts): under the pen hatch when its colour has come round
- * again; the ink diluted when its series is a wash (`shape`: a fifth bar), as the legend's drop is.
- */
-function Swatch({ tone, shape = false }: { tone: number; shape?: boolean }) {
-  const id = useId().replace(/[^a-zA-Z0-9]/g, '')
-  return (
-    <svg className={`ex-sw ex-tone-${((tone % 6) + 6) % 6}${shape ? ' ex-shape' : ''}`} viewBox="0 0 24 24" focusable="false">
-      <path d={DROP} />
-      {hatched(tone) && (
-        <>
-          <clipPath id={id}>
-            <path d={DROP} />
-          </clipPath>
-          <path className="ex-sw-pen" d={PEN} clipPath={`url(#${id})`} />
-        </>
-      )}
-    </svg>
-  )
 }
 
 export function Ficha({ readout, mode, anchor, size, plot, finger, below = 0 }: { readout: Readout | undefined; mode: 'float' | 'center'; anchor: Anchor | undefined; size: { W: number; H: number }; plot: Plot; finger?: { x: number; y: number }; below?: number }) {
@@ -109,10 +87,10 @@ export function Ficha({ readout, mode, anchor, size, plot, finger, below = 0 }: 
       <span className="ex-value">{readout.value}</span>
       {readout.delta && <span className="ex-delta">{readout.delta.text}</span>}
       {readout.rows.length > 0 && (
-        <span className="ex-rows">
+        <span className="ex-rows" data-plain={readout.rows.every((row) => row.tone === undefined) ? '' : undefined}>
           {readout.rows.map((row, i) => (
             <span key={i} className={`ex-row${row.strong ? ' ex-strong' : ''}`}>
-              <Swatch tone={row.tone} shape={row.shape} />
+              {row.tone !== undefined && <Sample tone={row.tone} as={row.as} />}
               <span className="ex-name">{row.name}</span>
               <span className="ex-num">{row.value}</span>
             </span>

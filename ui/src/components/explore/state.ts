@@ -47,8 +47,8 @@ export interface Readout {
   kicker: string
   /** The headline figure, formatted in the visual's locale. */
   value: string
-  /** `shape`: its series is a wash (a bar, a web), so in ink or faint ink its drop is the ink diluted, as in the legend. */
-  rows: { tone: number; name: string; value: string; strong?: boolean; shape?: boolean }[]
+  /** A row of a series has the mark it is drawn with before its name (`tone`, `as`: art/Sample.tsx); any other has none. */
+  rows: { tone?: number; as?: 'line' | 'dot'; name: string; value: string; strong?: boolean }[]
   /** A chart does not know what is good: never ok/warn here. */
   delta?: { text: string; tone: 'soft' }
   /** A mark's words, or «Acumulado: …». */

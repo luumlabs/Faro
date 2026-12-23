@@ -30,7 +30,6 @@ import { completeClientHints, observedClientHints, type ClientHints } from './cl
 import { liveViewToken, type LiveViewScope } from '../../shared/live-view'
 import type { LiveCursor } from '../../shared/live-cursor'
 import { challengeMark, verificationProviderHost, verificationProviderHosts, type ChallengeMark } from '../../shared/verification-providers'
-import { collaborationBrowserLease, collaborationConnectionControl, collaborationOriginAllowed, type CollaborationBrowserLease } from '../../shared/collaboration-browser'
 import { vaultHost } from '../../shared/vault-hosts'
 import { HANDED_FOLDER } from '../../shared/handed-file'
 import { UPLOAD_MAX_BYTES, UPLOAD_MAX_WORDS } from '../../shared/upload'
@@ -268,12 +267,8 @@ const hardened = new Set<string>()
  * profile like any other site, to be signed in to by her hands or with a login from the Cofre.
  */
 const privateProfiles = new Set<string>()
-/**
- * What a profile's rules ask of each window of a conversation: whether a collaboration's lease constrains it (only it:
- * the recipient's ordinary windows and cookies are unchanged), who drives it, and what is done with a file its page
- * hands over (true: it is kept).
- */
-const conversationPages = new Map<number, () => { lease?: CollaborationBrowserLease; human: boolean; storeWeb: boolean; file: (item: DownloadItem) => boolean }>()
+/** What a profile's rules ask of each window of a conversation: who drives it, and what is done with a file its page hands over (true: it is kept). */
+const conversationPages = new Map<number, () => { human: boolean; storeWeb: boolean; file: (item: DownloadItem) => boolean }>()
 /** The sessions of the agents' browser (main.ts: a client certificate is chosen there as Electron does). */
 const agentSessions = new WeakSet<ElectronSession>()
 /** The headers of a PDF, made to say «download it» under the name it had; undefined for anything else. */
@@ -324,7 +319,6 @@ function harden(partition: string): ElectronSession {
       }
     }
     if (details.webContentsId !== undefined && stillborn.has(details.webContentsId)) return cb({ cancel: true })
-    if (scope?.lease && !scope.human && (details.resourceType === 'mainFrame' || details.resourceType === 'subFrame') && !collaborationOriginAllowed(scope.lease, details.url)) return cb({ cancel: true })
     if (ALLOW_LOCAL) {
       track(details)
       return cb({})
@@ -525,7 +519,6 @@ interface Session extends PageState {
   reopenedAt?: number
   /** The agent's cookie jar this window uses. */
   partition: string
-  collaboration?: CollaborationBrowserLease
   /** Who drives the window: the agent, or the person after «Tomar el control». */
   control: 'agent' | 'person'
   controlId?: string
@@ -674,7 +667,6 @@ export class AgentBrowser {
   private profileVersions = new Map<string, number>()
   private passPages = new Map<string, Map<string, { url: string; partition: string }>>()
   private sessions = new Map<string, Session>()
-  private collaborationLeases = new Map<string, CollaborationBrowserLease>()
   /** Conversations someone is watching, remembered even before their window exists. */
   private watched = new Set<string>()
   /** …and those driven from a live view. */
@@ -1124,7 +1116,6 @@ export class AgentBrowser {
     })
     s = { ...AgentBrowser.blank(win), partition, control: 'agent', watched: false, lastUsed: Date.now(), refN: 0, acted: 0, dialogs: [], silent: new Set(), drive: false, editAt: 0, gate: new FrameGate(), frames: new FrameBook(), drag: { on: false }, input: new Bucket() }
     const created = s
-    created.collaboration = this.collaborationLeases.get(key)
     this.wire(key, created, win)
     // Its page's own `window.close()` does nothing to the conversation's window (STAYS). As early as the document
     // commits, and again once it is parsed; never in a human-verification page: nothing of Faro's is put there.
@@ -1162,17 +1153,15 @@ export class AgentBrowser {
     return s
   }
 
-  /** A collaboration's lease lets this conversation's page go to `url` (always, without one or while she drives). */
-  private scoped(key: string, url: string): boolean {
-    const current = this.sessions.get(key)
-    if (this.storeWeb && /^https?:/i.test(url) && directLinkOnly(url)) return false
-    return !current?.collaboration || current.control === 'person' || collaborationOriginAllowed(current.collaboration, url)
+  /** The App Store's edition leaves some sites to her own browser (directLinkOnly). */
+  private leaves(url: string): boolean {
+    return this.storeWeb && /^https?:/i.test(url) && directLinkOnly(url)
   }
 
   /**
    * The rules every window of a conversation lives by, the one the agent opened and a pop-up of its page alike: only
-   * http(s), inside a collaboration's lease, no dialog left open, what is known of its document kept true as it
-   * navigates. `s.win` is whichever is in front; a page under a pop-up keeps what is known of it in `s.opener`.
+   * http(s), no dialog left open, what is known of its document kept true as it navigates. `s.win` is whichever is in
+   * front; a page under a pop-up keeps what is known of it in `s.opener`.
    */
   private trackStorage(key: string, s: Session, win: BrowserWindow) {
     const wc = win.webContents
@@ -1217,7 +1206,7 @@ export class AgentBrowser {
     })
     const contentsId = wc.id
     const httpOnly = (url: string) => /^https?:\/\//i.test(url) || url === 'about:blank'
-    const refuse = (url: string) => !httpOnly(url) || !this.scoped(key, url)
+    const refuse = (url: string) => !httpOnly(url) || this.leaves(url)
     const front = () => s.win === win
     /** What is known of this window's own document: the session's while it is in front, set aside under a pop-up. */
     const page = () => this.pageOf(s, win)
@@ -1244,7 +1233,7 @@ export class AgentBrowser {
       e.preventDefault()
       if (e.isMainFrame) AgentBrowser.keptBlob(wc, e.url)
     })
-    conversationPages.set(contentsId, () => ({ lease: s.collaboration, human: s.control === 'person', storeWeb: this.storeWeb, file: (item) => this.handsOver(key, s, win, item) }))
+    conversationPages.set(contentsId, () => ({ human: s.control === 'person', storeWeb: this.storeWeb, file: (item) => this.handsOver(key, s, win, item) }))
     wc.once('destroyed', () => {
       conversationPages.delete(contentsId)
     })
@@ -1364,7 +1353,7 @@ export class AgentBrowser {
     const now = Date.now()
     s.popups = (s.popups ?? []).filter((at) => now - at < 60_000)
     s.newTabs = (s.newTabs ?? []).filter((at) => now - at < 60_000)
-    const how = opening({ url, features: details.features, disposition: details.disposition, named: !!details.frameName, fromPopup: !!s.opener && s.win === from, frozen: !!s.challenge, allowed: this.scoped(key, url), recent: s.popups.length, tabs: s.newTabs.length })
+    const how = opening({ url, features: details.features, disposition: details.disposition, named: !!details.frameName, fromPopup: !!s.opener && s.win === from, frozen: !!s.challenge, allowed: !this.leaves(url), recent: s.popups.length, tabs: s.newTabs.length })
     if (how === 'same') {
       s.newTabs.push(now)
       void from.webContents.loadURL(url, AgentBrowser.asked(details)).catch(() => undefined)
@@ -1409,7 +1398,7 @@ export class AgentBrowser {
       stillborn.add(id)
       setTimeout(() => stillborn.delete(id), 30_000).unref()
       child.destroy()
-      if (mine && sound && !wc.opener && /^https?:\/\//i.test(url) && this.scoped(key, url)) void from.webContents.loadURL(url, AgentBrowser.asked(request)).catch(() => undefined)
+      if (mine && sound && !wc.opener && /^https?:\/\//i.test(url) && !this.leaves(url)) void from.webContents.loadURL(url, AgentBrowser.asked(request)).catch(() => undefined)
       return
     }
     // Hidden windows are throttled unless told otherwise, and this is not among the preferences a child inherits.
@@ -1439,10 +1428,9 @@ export class AgentBrowser {
 
   /** A page of the conversation hands over a file: true, it is being kept for the agent. */
   private handsOver(key: string, s: Session, win: BrowserWindow, item: DownloadItem): boolean {
-    // A password manager's export has every password in it, an incognito chat leaves nothing behind, and a
-    // collaboration's window is only for its sign-in.
+    // A password manager's export has every password in it, and an incognito chat leaves nothing behind.
     const from = [win.webContents.getURL(), ...item.getURLChain()].map((url) => url.replace(/^blob:/, ''))
-    const refused = from.some((url) => vaultHost(url)) ? tx('agentBrowser.downloadVault') : this.traced.has(key) ? tx('agentBrowser.downloadIncognito') : s.collaboration ? tx('agentBrowser.downloadHere') : undefined
+    const refused = from.some((url) => vaultHost(url)) ? tx('agentBrowser.downloadVault') : this.traced.has(key) ? tx('agentBrowser.downloadIncognito') : undefined
     // A window opened only for the file has no page to show: the one that opened it is in front again.
     if (s.opener && s.win === win && !s.address)
       setImmediate(() => {
@@ -1507,7 +1495,6 @@ export class AgentBrowser {
       throw new Error('No hay una página abierta (o Faro se reinició y la ventana se cerró). Usa browser_open primero.')
     }
     if (s.control === 'person') throw new Error('Tu persona tiene el control de este navegador. Espera a que te lo devuelva (browser_handoff espera por ti) y vuelve a leer la página.')
-    if (s.collaboration && !collaborationOriginAllowed(s.collaboration, s.win.webContents.getURL())) throw new Error(tx('agentBrowser.collaborationChanged'))
     this.used(s)
     if (s.pointerError || s.cancellingPointer) throw new Error(tx('agentBrowser.documentChanged'))
     return s
@@ -1580,7 +1567,7 @@ export class AgentBrowser {
   presentWindow(key: string, controlId: string, viewId: string): boolean {
     const s = this.sessions.get(key)
     if (!s || this.stopped || this.ws?.readyState !== WebSocket.OPEN || s.control !== 'person' ||
-      !controlId || s.controlId !== controlId || !s.watched || s.collaboration || this.passFor(key) ||
+      !controlId || s.controlId !== controlId || !s.watched || this.passFor(key) ||
       s.pointer || s.nativePointer || s.localWindow || !this.matchesView(key, s, { controlId, viewId })) return false
     const win = s.win
     const wc = win.webContents
@@ -2062,8 +2049,8 @@ export class AgentBrowser {
 
   /**
    * Faro's own rule cancelled this load, not the site: an address inside this Mac or its network (the proxy's
-   * verdict, or the request cancelled before it left: Faro's own services from another site's page, a page outside a
-   * collaboration's lease). A name that does not exist is not a refusal.
+   * verdict, or the request cancelled before it left: Faro's own services from another site's page). A name that does
+   * not exist is not a refusal.
    */
   private refusedByFaro(f: { code: string; url: string }): boolean {
     const why = this.refusedWhy(f.url)
@@ -2440,15 +2427,7 @@ export class AgentBrowser {
     // way, or the page a pop-up has just come in front of.
     if (!s && (wc.isDestroyed() || [...this.sessions.values()].some((x) => x.opener?.win.webContents === wc))) throw new Error(tx('agentBrowser.documentChanged'))
     if (!s || s.control !== 'agent') throw new Error(tx('agentBrowser.personControls'))
-    if (s.collaboration && !collaborationOriginAllowed(s.collaboration, wc.getURL())) throw new Error(tx('agentBrowser.collaborationChanged'))
     if (expected !== undefined && this.where(wc).documentId !== expected) throw new Error(tx('agentBrowser.documentChanged'))
-  }
-
-  private async requireConnectionControl(s: Session, frame: WebFrameMain, target: { ref?: string; x?: number; y?: number }) {
-    if (!s.collaboration) return
-    if (!collaborationOriginAllowed(s.collaboration, frame.url)) throw new Error(tx('agentBrowser.collaborationOrigin'))
-    const actual = await this.exec<any>(frame, pageScript(connectionProbe, target))
-    if (!actual || !collaborationConnectionControl(actual)) throw new Error(tx('agentBrowser.collaborationControl'))
   }
 
   private frames(wc: WebContents): WebFrameMain[] {
@@ -2878,20 +2857,6 @@ export class AgentBrowser {
     const key = String(p.sessionKey)
     this.storeWeb = p.storeWeb === true
     if (this.storeWeb && op === 'open' && directLinkOnly(p.url)) throw new Error(tx('agentBrowser.externalOnly'))
-    if (p.collaboration !== undefined) {
-      const lease = collaborationBrowserLease(p.collaboration)
-      if (!lease || lease.expiresAt > Date.now() + 60_000) throw new Error(tx('agentBrowser.collaborationLease'))
-      const old = this.collaborationLeases.get(key)
-      if (old && (old.requestId !== lease.requestId || old.origin !== lease.origin)) throw new Error(tx('agentBrowser.collaborationChanged'))
-      this.collaborationLeases.set(key, lease)
-      const active = this.sessions.get(key)
-      if (active) active.collaboration = lease
-    }
-    if (op === 'collaboration_revoke') {
-      const active = this.sessions.get(key)
-      if (active) active.documentVersion = (active.documentVersion ?? 0) + 1
-      return { ok: true }
-    }
     const partition = p.agentId ? partitionFor(p.agentId, p.legacy) : this.sessions.get(key)?.partition ?? this.closed.get(key)?.partition
     const human = ['control', 'handback', 'release', 'take', 'forget', 'profile'].includes(op)
     if (!human && partition && privateProfiles.has(partition)) throw new Error(tx('agentBrowser.passBusy'))
@@ -2994,8 +2959,6 @@ export class AgentBrowser {
       case 'open': {
         const url = String(p.url ?? '')
         if (!/^https?:\/\//i.test(url)) throw new Error('Solo páginas http(s)')
-        const scope = this.collaborationLeases.get(String(p.sessionKey))
-        if (scope && !collaborationOriginAllowed(scope, url)) throw new Error(tx('agentBrowser.collaborationOrigin'))
         const existing = this.sessions.get(String(p.sessionKey))
         if (existing?.control === 'person') this.live(String(p.sessionKey))
         const partition = partitionFor(p.agentId, p.legacy)
@@ -3299,8 +3262,6 @@ export class AgentBrowser {
         if (!at) throw this.gone(s, t.ref)
         if (at.disabled) throw disabled(at.label)
         await this.pointCursor(s, t.frame, at.x, at.y, true)
-        await this.requireConnectionControl(s, t.frame, { ref: t.ref })
-        if (s.collaboration && (button !== 'left' || count !== 1 || modifiers.length)) throw new Error(tx('agentBrowser.collaborationClick'))
         // Measured again, right before pressing: showing the pointer and the checks above take a moment, and a page
         // that draws something meanwhile (a banner, a late image) has moved the element from where it was first seen.
         at = await probe()
@@ -3374,8 +3335,6 @@ export class AgentBrowser {
         const button: 'left' | 'right' = p.button === 'right' ? 'right' : 'left'
         const count = Math.min(3, Math.max(1, Number(p.count) || 1))
         await this.pointCursor(s, wc.mainFrame, x, y, true)
-        await this.requireConnectionControl(s, wc.mainFrame, { x, y })
-        if (s.collaboration && (button !== 'left' || count !== 1)) throw new Error(tx('agentBrowser.collaborationClick'))
         // Looked at again right before pressing (showing the pointer takes a moment): still that picture's page, and
         // what is under the point now is what the agent is told it pressed.
         const pressed = await at()
@@ -3730,7 +3689,6 @@ export class AgentBrowser {
         const wc = s.win.webContents
         const { key, modifiers } = parseKeyCombo(String(p.key ?? ''))
         const times = Math.min(30, Math.max(1, Number(p.repeat) || 1))
-        if (s.collaboration && (times !== 1 || modifiers.length || !['Enter', 'Tab', 'Escape', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(key))) throw new Error(tx('agentBrowser.collaborationKey'))
         const focusedFrame = wc.focusedFrame ?? wc.mainFrame
         const focused = await this.exec<{ sensitive?: boolean } | null>(focusedFrame, pageScript(connectionProbe, {})).catch(() => null)
         if (focused?.sensitive) {
@@ -3740,7 +3698,6 @@ export class AgentBrowser {
           const allowed = (k === 'enter' && noMods) || (k === 'tab' && (noMods || onlyShift)) || (k === 'escape' && noMods) || (noMods && ['backspace', 'delete', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'home', 'end'].includes(k))
           if (!allowed) throw new Error(tx('agentBrowser.secretFieldKey'))
         }
-        if (key === 'Enter') await this.requireConnectionControl(s, focusedFrame, {})
         assertExpectedDomain(wc.getURL(), p.expectedDomain)
         this.assertDocument(wc, p.expectedDocumentId)
         const command = key === 'Enter' || key === 'Escape'
@@ -4600,7 +4557,6 @@ export class AgentBrowser {
     if (!s || s.win.isDestroyed()) throw new Error('No hay una página abierta. Usa browser_open primero.')
     if (typeof p.challengeId !== 'string' || !/^[A-Za-z0-9_-]{12,160}$/.test(p.challengeId)) throw new Error('challenge_invalid')
     if (s.control !== 'person') throw new Error('browser_control_changed')
-    if (s.collaboration) throw new Error(tx('agentBrowser.collaborationChanged'))
     const current = this.where(s.win.webContents).documentId
     if (typeof p.documentId !== 'string' || p.documentId !== current) throw new Error('verification_document_changed')
     if (s.challenge && s.challenge.id !== p.challengeId) throw new Error('challenge_changed')

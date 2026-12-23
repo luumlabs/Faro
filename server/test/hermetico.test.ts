@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 
 const runner = fileURLToPath(new URL('./hermetico.mjs', import.meta.url))
@@ -74,4 +75,45 @@ assert.equal(process.env.FARO_REQUIRE_LIVE_SANDBOX, '1')
 assert.equal(process.env.FARO_DATA_DIR, undefined)
 `, 'mjs', { ...process.env, FARO_REQUIRE_LIVE_SANDBOX: '1', FARO_DATA_DIR: '/invented/base' })
   assert.equal(result.status, 0, result.output)
+})
+
+const LEAVES = `import { test } from 'node:test'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+test('leaves a folder', async () => {
+  const left = mkdtempSync(join(tmpdir(), 'faro-left-'))
+  console.log('left:' + left + (dirname(process.env.FARO_WORK_DIR) === tmpdir() ? '' : ' the work folder is elsewhere'))
+  if (process.env.FIXTURE_STAYS) await new Promise((done) => setTimeout(done, 60_000))
+})
+`
+
+test('what the tests leave in the temporary folder goes with the run', () => {
+  const result = run(LEAVES)
+  assert.equal(result.status, 0, result.output)
+  const left = /left:(\S+)$/m.exec(result.output)?.[1]
+  assert.ok(left, result.output)
+  assert.equal(existsSync(left), false)
+  assert.equal(existsSync(join(left, '..')), false)
+})
+
+test('a run stopped half-way leaves nothing either', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'faro-runner-test-'))
+  try {
+    const file = join(dir, 'fixture.test.mjs')
+    writeFileSync(file, LEAVES)
+    const child = spawn(process.execPath, [runner, '--test-reporter=spec', file], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, FIXTURE_STAYS: '1' } })
+    let output = ''
+    for await (const chunk of child.stdout.setEncoding('utf8')) {
+      output += chunk
+      if (/left:\S+\n/.test(output)) break
+    }
+    child.kill('SIGTERM')
+    if (child.exitCode === null) await once(child, 'exit')
+    assert.notEqual(child.exitCode, 0)
+    const left = /left:(\S+)$/m.exec(output)![1]!
+    assert.equal(existsSync(join(left, '..')), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

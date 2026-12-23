@@ -119,10 +119,12 @@ test('a busy database phase survives 45 seconds; a silent startup still expires'
   await turn(); await silent.advance(45_000); await rejected
 })
 
-test('a port conflict is explained without retrying a server that cannot bind', async (t) => {
-  const f = fixture(t); const rejected = assert.rejects(f.server.start(), /puertoOcupado.*47820/); await turn()
-  f.children[0]!.emit('message', { type: 'startup:error', code: 'EADDRINUSE' }); f.children[0]!.end()
-  await rejected; await f.advance(60_000); assert.equal(f.children.length, 1)
+test('what another try would only find again (the port, the data in use, a full disk) is explained at once, without retrying', async (t) => {
+  for (const [code, says] of [['EADDRINUSE', /puertoOcupado.*47820/], ['EBUSY', /anteriorSigueAbierto/], ['ENOSPC', /sinSitioEnElDisco/]] as const) {
+    const f = fixture(t); const rejected = assert.rejects(f.server.start(), says); await turn()
+    f.children[0]!.emit('message', { type: 'startup:error', code }); f.children[0]!.end()
+    await rejected; await f.advance(60_000); assert.equal(f.children.length, 1)
+  }
 })
 
 test('stop retains the pid until exit and cancels a scheduled restart', async (t) => {
@@ -232,7 +234,7 @@ test('main flushes the database phase before construction and sends a typed port
   const server = Object.assign(new EventEmitter(), { listen() {}, close() {} })
   let workRootChecked = false, databaseFlushed = false, portErrorFlushed = false
   const result = runInNewContext(transformSync(`(async () => {${source}\n})()`, { loader: 'ts' }).code, {
-    process: { env: { FARO_DATA_DIR: '/fixture/never-opened', FARO_PORT: '49999' }, on: events.on.bind(events), off: events.off.bind(events),
+    process: { env: { FARO_DATA_DIR: '/fixture/never-opened', FARO_PORT: '49999' }, on: events.on.bind(events), once: events.once.bind(events), off: events.off.bind(events),
       exit: (code: number) => { assert.equal(portErrorFlushed, true); exits.push(code) },
       send(message: { type: string; phase?: string; code?: string }, callback?: () => void) {
         if (message.phase === 'database') assert.ok(workRootChecked)
@@ -242,7 +244,7 @@ test('main flushes the database phase before construction and sends a typed port
     },
     App: class { db = {}; constructor() { assert.equal(databaseFlushed, true) } },
     Auth: class {}, NewerDatabase: class extends Error {}, NEWER_DATA_EXIT: 78,
-    assertWorkRootApart() { workRootChecked = true },
+    assertWorkRootApart() { workRootChecked = true }, holdData: () => ({ close() {} }),
     createServer: () => server, createApi: () => () => undefined, attachSockets() {}, token: () => 'fixture',
     say: (key: string, params: { port: number }) => `${key} ${params.port}`,
     log: { info() {}, error(line: unknown) { said.push(line) } }, setTimeout, clearTimeout,
