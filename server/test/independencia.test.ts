@@ -42,6 +42,8 @@ class FakeDesktop extends EventEmitter {
   /** Cookies per partition: what each agent's profile holds. */
   jars = new Map<string, { site: string; signedIn: boolean; cookies: number }[]>()
   wiped: string[] = []
+  /** The profiles whose next wipe fails, as when one is already under way there. */
+  busy = new Set<string>()
   storagePreserved = false
   send(raw: string) {
     const msg = JSON.parse(raw)
@@ -54,6 +56,7 @@ class FakeDesktop extends EventEmitter {
     if (msg.op === 'forgetIncognito') { result.storagePreserved = this.storagePreserved; this.storagePreserved = false; result.privateSynced = [...(p.keep ?? []), ...(p.uncertain ?? []).map((x: any) => x.sessionKey)] }
     if (msg.op === 'profile') result = { sites: this.jars.get(partition(p)) ?? [] }
     if (msg.op === 'forget') {
+      if (this.busy.delete(partition(p))) return void this.emit('message', JSON.stringify({ id: msg.id, error: 'Ya se está borrando.' }))
       this.wiped.push(partition(p))
       this.jars.delete(partition(p))
     }
@@ -338,6 +341,23 @@ test('deleting an agent wipes its profile — later if the Mac app is away — a
   cleanup()
 })
 
+
+test('«Borrar todo»: a profile whose wipe fails does not keep the others signed in, and is tried again a minute later', async (t) => {
+  const { app, faro, compras, inv, desktop, cleanup } = setup()
+  t.after(cleanup)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const settle = () => new Promise((r) => setImmediate(r))
+  app.profiles.jar(faro.id)
+  desktop.busy.add('persist:faro-agent')
+  app.profiles.wipeAll()
+  await settle()
+  assert.deepEqual([...desktop.wiped].sort(), [`persist:agent-${compras.id}`, `persist:agent-${inv.id}`].sort())
+  assert.deepEqual(app.profiles.pending(), [{ agentId: faro.id, legacy: true }])
+  t.mock.timers.tick(60_000)
+  await settle()
+  assert.deepEqual(desktop.wiped.slice(2), ['persist:faro-agent'])
+  assert.deepEqual(app.profiles.pending(), [])
+})
 
 test('an incomplete private browser cleanup is visible once without recording private sites or conversations', async () => {
   const { app, desktop, cleanup } = setup()
