@@ -69,8 +69,6 @@ class FakeNotification extends EventEmitter {
 
 async function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'faro-mac-notices-'))
-  // Not the first start of this version (that one only records what the page had shown: see the last test).
-  writeFileSync(join(dir, 'notices-shown.json'), '[]')
   const app = new App({ dataDir: dir, realMac: false })
   // Her quiet hours, far from now: at night (23:00–07:30 by default) Faro rightly holds notices, and these tests
   // are about delivery, not the night.
@@ -108,10 +106,11 @@ async function setup() {
     return idle
   } })
   const made: InstanceType<typeof MacNotices>[] = []
+  let line: WebSocket | undefined
   const make = (attentionChanged?: () => void) => {
     const m = new MacNotices({
       electron: { Notification: FakeNotification as any, powerMonitor },
-      dial: async (path) => new WebSocket(`ws://127.0.0.1:${port}${path}`),
+      dial: async (path) => (line = new WebSocket(`ws://127.0.0.1:${port}${path}`)),
       call,
       ready: () => true,
       token: () => ADMIN,
@@ -136,7 +135,7 @@ async function setup() {
     rmSync(dir, { recursive: true, force: true })
   }
   open.push(cleanup)
-  return { app, agent, dir, call, make, win, commands, powerMonitor, activityReports, answers, onAnswer, failNextActivity: () => { failActivity = true }, setIdle: (s: number | Error) => (idle = s), cleanup }
+  return { app, agent, dir, call, make, win, commands, powerMonitor, activityReports, answers, onAnswer, dropLine: () => line?.terminate(), failNextActivity: () => { failActivity = true }, setIdle: (s: number | Error) => (idle = s), cleanup }
 }
 
 /** Waits until the Mac's socket to the server is open and the server has taken its first report: «she is at the Mac» (instead of a fixed settle time). */
@@ -307,7 +306,6 @@ test('a link put where the shown-notices list goes is replaced: the database it 
   const { app, agent, dir, make } = await setup()
   const victim = join(dir, 'faro.db.victim')
   writeFileSync(victim, 'her database')
-  rmSync(join(dir, 'notices-shown.json'))
   symlinkSync(victim, join(dir, 'notices-shown.json'))
   const mac = make()
   mac.start()
@@ -320,16 +318,20 @@ test('a link put where the shown-notices list goes is replaced: the database it 
   mac.stop()
 })
 
-test('the first start after the update: what the window showed before is recorded, not shown again', async () => {
+test('the first day with Faro: what rings while its server is away is shown once it is back, as on any other day', async () => {
   FakeNotification.shown = []
-  const { app, agent, dir, make } = await setup()
-  rmSync(join(dir, 'notices-shown.json'))
-  const n = app.notifications.send({ agentId: agent.id, title: 'Ya visto por la ventana', body: 'b' })
+  const { app, agent, make, win, dropLine } = await setup()
   const mac = make()
+  // The first launch: the window in front, and nothing waiting.
+  win.focused = true
   mac.start()
-  await new Promise((r) => setTimeout(r, 500))
-  assert.equal(FakeNotification.shown.length, 0)
-  assert.deepEqual(pushService(app).delivered({ kind: 'desktop', strong: false }), [n.id])
+  await connectedTo(app)
+  win.focused = false
+  dropLine()
+  app.notifications.send({ agentId: agent.id, title: 'Terminé lo que me pediste', body: 'b' })
+  await waitFor(() => FakeNotification.shown.length > 0, 5000)
+  assert.deepEqual(FakeNotification.shown.map((n) => n.options.title), ['Terminé lo que me pediste'])
+  mac.stop()
 })
 
 for (const [label, value] of [['error', new Error('Synthetic idle read error')], ['NaN', NaN], ['negative', -1], ['infinite', Infinity]] as const) test(`an unknown or invalid idle sample (${label}) withdraws Mac activity through the normal HTTP route`, async () => {

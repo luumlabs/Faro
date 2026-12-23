@@ -102,15 +102,11 @@ export class MacNotices {
   private asleep = false
   private timer?: NodeJS.Timeout
   private addon?: { settings(): Promise<MacSettings> } | null
-  /** The first start of this version: what the window's page already showed before is not shown again. */
-  private firstRun: boolean
 
   constructor(deps: MacNoticesDeps) {
     this.d = deps
     this.e = deps.electron
-    const kept = this.read('notices-shown.json')
-    this.firstRun = kept === undefined
-    this.shown = parseShown(kept ?? '[]')
+    this.shown = parseShown(this.read('notices-shown.json') ?? '[]')
   }
 
   // ── Files in Faro's data folder ───────────────────────────────────────────────────────────────────────
@@ -337,12 +333,6 @@ export class MacNotices {
     if (w.focused && w.pageReady) return // the page catches up with its own banner
     const fresh = unseen.filter((n) => !this.delivered.has(n.id))
     if (!fresh.length) return
-    if (this.firstRun) {
-      // Before this version the window's page showed them: recorded as shown here, not shown again.
-      this.firstRun = false
-      this.write('notices-shown.json', JSON.stringify(this.shown))
-      return void (await this.claim(fresh.map((n) => n.id), true))
-    }
     const mine = new Set(await this.claim(fresh.map((n) => n.id)))
     const plan = catchUp(fresh.filter((n) => mine.has(n.id)))
     if ('show' in plan) for (const n of plan.show) this.post(n.id, noticeContent(n), tapOf(n))
