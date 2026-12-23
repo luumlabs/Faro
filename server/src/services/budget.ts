@@ -408,7 +408,7 @@ export class Budget {
   private tell(agentId: string | undefined, body: string, title = say('budget.topeDeGastoAlcanzado')) {
     try {
       // It is not Faro's initiative: it rings whatever else did today, though never through her sleep.
-      this.notices.send({ agentId: agentId ?? null, title, body, free: true })
+      this.notices.send({ agentId: agentId ?? null, title, body })
     } catch (e: any) {
       log.warn('budget notice failed:', e?.message)
     }

@@ -77,14 +77,12 @@ export class ActivityLog {
 export type Urgency = 'low' | 'normal' | 'high'
 
 /**
- * notice: an agent's notify_user (spends the day's budget) · brief: the morning brief's own notice · reply: an
+ * notice: an agent's notify_user, or Faro's own · brief: the morning brief's own notice · reply: an
  * answer the person was waiting for · connector: a connection needs them to sign in · test: Ajustes' test ·
- * ask: a question with options (ask_person; spends the budget) · digest: «Mientras dormías», what waited for her.
+ * ask: a question with options (ask_person) · digest: «Mientras dormías», what waited for her.
  */
 export type NoticeKind = 'notice' | 'brief' | 'reply' | 'connector' | 'test' | 'ask' | 'digest'
 const NOTICE_KINDS: readonly NoticeKind[] = ['notice', 'brief', 'reply', 'connector', 'test', 'ask', 'digest']
-/** Kinds that alert without spending the budget: the person asked for them, or must act for Faro to go on. */
-const FREE_KINDS = new Set<NoticeKind>(['brief', 'reply', 'connector', 'test', 'digest'])
 
 /** Triage level a notice was delivered at (docs/proactividad-v2.md §3): it rang, or it waits for the next digest. */
 export type NoticeLevel = 'ahora' | 'resumen'
@@ -278,8 +276,7 @@ export class Notifications {
   }
 
   /**
-   * Alerts per day before notifications go quietly to the inbox. High urgency always alerts; approvals, the
-   * morning brief, an answer the person waited for and a connection to sign in to never spend the budget.
+   * How many a day may ring on Faro's own initiative before the rest go quietly to the inbox.
    * An explicit number (advanced setting) wins over the level.
    */
   budget(): number {
@@ -291,11 +288,6 @@ export class Notifications {
     const start = new Date(at)
     start.setHours(0, 0, 0, 0)
     return rangSince(this.db, start)
-  }
-
-  /** How many rang today on an agent's own initiative (rangToday): what the day's count is compared with. */
-  sentToday(at = new Date()): number {
-    return this.rangToday(at).count
   }
 
   send(input: {
@@ -312,8 +304,6 @@ export class Notifications {
     held?: string | null
     ask?: NoticeAsk
     items?: DigestItem[]
-    /** Rings whatever the day's count: what she asked for, or what an agent chose without reading outside content. */
-    free?: boolean
     /** She asked for it (her reminder, routine or «avísame si…»): it is not counted as Faro's own initiative. */
     hers?: boolean
     /** Deterministic system alarm (e.g. calendar reminderMinutes, never written by a model): never counted by taintedHersSince. */
@@ -339,7 +329,8 @@ export class Notifications {
     // A model may send anything as urgency: what is not low or high is a normal notice.
     const urgency: Urgency = input.urgency === 'low' || input.urgency === 'high' ? input.urgency : 'normal'
     const kind: NoticeKind = input.kind && NOTICE_KINDS.includes(input.kind) ? input.kind : 'notice'
-    const alert = urgency === 'high' || (urgency === 'normal' && (FREE_KINDS.has(kind) || !!input.free || this.sentToday() < this.budget()))
+    // Whether something of an agent rings was decided before (services/attention.ts triage).
+    const alert = urgency !== 'low'
     const n: Notification = {
       id: notificationId,
       agentId: input.agentId,
@@ -359,7 +350,7 @@ export class Notifications {
       why: input.why && alert && !retiredReason(input.why) ? input.why : null,
       thread: input.thread ?? null,
       replacedBy: null,
-      held: input.held ?? (input.nivel === 'ahora' && !alert ? BUDGET_HELD : null),
+      held: input.held ?? null,
       ...(input.redelivered ? { redelivered: true } : {}),
       ...(input.ask ? { ask: input.ask } : {}),
       ...(input.items ? { items: input.items } : {}),

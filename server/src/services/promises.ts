@@ -83,7 +83,6 @@ export function tellPromises(app: App, at = new Date()): void {
     const n = app.notifications.send({
       agentId: looks[0]!.agent_id,
       conversationId: looks[0]!.conversation_id,
-      free: true,
       title: say(`promises.${now}`),
       body: [...lines, ...(now === 'spent' ? [say('promises.gastado')] : [])].join('\n'),
     })

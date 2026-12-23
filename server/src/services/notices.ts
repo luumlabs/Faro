@@ -256,7 +256,6 @@ function networkEnds(app: App, keyEnds: unknown) {
   if (!ends) return
   app.notifications.send({
     agentId: null,
-    free: true,
     title: say('notices.redTermina', { day: ends.day }),
     body: say('notices.redTerminaRuta'),
     idempotencyKey: `tailnet-key:${keyEnds}:${ends.left <= 2 ? 'last' : 'near'}`,
@@ -305,7 +304,6 @@ export function tellBlind(app: App, at = new Date()): void {
   })
   const n = app.notifications.send({
     agentId: null,
-    free: true,
     title: say('notices.noPuedoMirar', { que: listed(blind.map((s) => s.name)) }),
     body: [...lines, say('notices.cuandoPueda')].join(blind.length > 1 ? '\n' : ' '),
     tainted: blind.some((s) => s.tainted),

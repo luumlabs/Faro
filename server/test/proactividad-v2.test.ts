@@ -742,7 +742,7 @@ test('waking up: the first heartbeat sends one free digest with what waited; not
   const seen = A.deliverNotice(app, { ...base, title: 'Boletín', body: 'x', nivel: 'resumen' })
   app.notifications.markRead([seen.notification!.id])
   const ask = A.createAsk(app, { agentId: agent.id, originConversationId: chat.id, conversationId: chat.id, question: '¿Renuevo el seguro del coche?', options: twoOptions, tainted: false, origin: 'background', foreground: false })
-  const spent = app.notifications.sentToday()
+  const spent = app.notifications.rangToday().count
 
   assert.equal(V.notePresence(app, { device: 'iphone' }, tomorrowAt(5, 0)).wake, false, 'too early in the quiet hours')
   const r = V.notePresence(app, { device: 'iphone' }, tomorrowAt(7, 45))
@@ -753,7 +753,7 @@ test('waking up: the first heartbeat sends one free digest with what waited; not
   assert.equal(digest.title, 'Mientras dormías')
   assert.deepEqual(digest.items!.map((i) => [i.kind, i.id]), [['ask', ask.ask.id], ['notice', held.notification!.id]])
   assert.match(digest.body, /1 pregunta y 1 aviso te esperan/)
-  assert.equal(app.notifications.sentToday(), spent, 'the digest spends no budget')
+  assert.equal(app.notifications.rangToday().count, spent, 'the digest spends no budget')
   assert.equal(app.db.get('SELECT digest_id FROM notifications WHERE id = ?', held.notification!.id)!.digest_id, digest.id)
   assert.equal(V.notePresence(app, { device: 'mac' }, tomorrowAt(7, 50)).wake, false, 'once a day')
   assert.equal(R.netDue(app.db, tomorrowAt(8, 30)), false)

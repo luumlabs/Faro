@@ -304,7 +304,8 @@ test('a quiet topic learned in chat crosses midnight, can change hours and leave
     const check = (hour: number, subject = 'Trenes a PARIS', hers = false) => triage(app.db, { subject, nivel: 'ahora', origin: 'background', hers, at: new Date(2026, 10, 12, hour) })
     await assert.rejects(set('25:30'), /HH:MM/)
     await set('18:00')
-    assert.deepEqual(check(18), { nivel: 'resumen', why: null, held: null, asked: null })
+    // It waits without ringing later (no reason kept to ring for), and whoever wrote it is told why.
+    assert.deepEqual(check(18), { nivel: 'resumen', why: null, held: 'ella pidió silencio sobre ese tema a estas horas', asked: null })
     assert.equal(check(8).nivel, 'resumen')
     assert.equal(check(9).nivel, 'ahora')
     assert.equal(check(19, 'Viaje a Roma').nivel, 'ahora')

@@ -112,15 +112,15 @@ test('A1 · M9 · handoffs («Te toca…») and held notices spend neither the b
   const { app, agent, chat, cleanup } = setup()
   quietNow(app, false)
   for (let i = 0; i < 4; i++) app.notifications.send({ agentId: agent.id, title: 'Te toca en accounts.google.com', body: 'Necesita que hagas algo tú en la página.', urgency: 'high', conversationId: chat.id, thread: `browser:${chat.id}` })
-  assert.equal(app.notifications.sentToday(), 0, 'a handoff is not proactive')
+  assert.equal(app.notifications.rangToday().count, 0, 'a handoff is not proactive')
   assert.equal(rangSince(app.db, new Date(Date.now() - 3_600_000)).count, 0)
   const made = A.createAsk(app, { ...askBase(agent.id, chat.id), question: '¿Le confirmo a Laura la cena del jueves?', options: twoOptions, nivel: 'ahora', porQueAhora: 'alguien_espera', asunto: 'cena-laura' })
   assert.equal(made.delivered, 'ahora', 'it rings')
-  assert.equal(app.notifications.sentToday(), 1)
+  assert.equal(app.notifications.rangToday().count, 1)
   // Held by the hour (a turn that read outside content): it does not count (it did not ring).
   const held = A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, title: 'Cargo duplicado de 89 €', body: 'Amazon cobró dos veces.', nivel: 'ahora', porQueAhora: 'dinero', origin: 'background', tainted: true })
   assert.equal(held.held, 'ya hubo un aviso en la última hora')
-  assert.equal(app.notifications.sentToday(), 1, 'what was held spent nothing')
+  assert.equal(app.notifications.rangToday().count, 1, 'what was held spent nothing')
   cleanup()
 })
 
@@ -281,7 +281,7 @@ test('A4 · a reminder she set rings at its hour inside her quiet hours, free of
   const n = app.notifications.list()[0]!
   assert.equal(n.alert, true)
   assert.equal(n.why, null, 'the code an older order told the model to write is not a reason she reads')
-  assert.equal(app.notifications.sentToday(), 0, 'her alarm is free')
+  assert.equal(app.notifications.rangToday().count, 0, 'her alarm is free')
   // Its first run already has a durable owner, before it asks to notify.
   const first = app.tasks.create({ agentId: agent.id, title: 'Llama al casero', instructions: 'Recuérdale llamar.', schedule: { type: 'once', at: inFuture }, createdBy: 'user' })
   const conv2 = app.conversations.get(first.conversationId!)
