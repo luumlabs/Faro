@@ -9,6 +9,7 @@ import { t } from '../i18n/index.ts'
 import { Icon } from '../ui/Icon.tsx'
 import { notNamedAbove } from './conversation-list.ts'
 import { FollowContext } from './follow.ts'
+import { useLasting } from './hooks.ts'
 
 /*
  * «Te toca»: what waits for her in this conversation (a permission, a question), said over the field whenever its card
@@ -27,6 +28,9 @@ interface Owed {
   /** Where its card is, as its notification would say it. */
   tap: Tap
 }
+
+/** How long a card has to be out of sight before the line says so. */
+const OUT_MS = 160
 
 const whereAsked = (agentId: string, conversationId: string | null | undefined): Tap['target'] =>
   conversationId ? { kind: 'conversation', agentId, conversationId } : { kind: 'today' }
@@ -96,7 +100,9 @@ export function Needs({ scroller, namedAbove }: { scroller: RefObject<HTMLElemen
 
   const inThread = new Set(here.split(' ').filter(Boolean))
   const first = owed.find((o) => inThread.has(o.key)) ?? owed[0]
-  if (!first || seen) return null
+  // Whether its card is in sight is known a moment after it came: said before, the line came and went with a jump.
+  const out = useLasting(!!first && !seen, OUT_MS)
+  if (!first || !out) return null
   const go = () => {
     void haptic('soft')
     const card = [...(scroller.current?.querySelectorAll<HTMLElement>('[data-needs]') ?? [])].find((el) => el.dataset.needs === first.key)

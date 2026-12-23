@@ -1,10 +1,11 @@
-import { t, type Key } from '../i18n/index.ts'
+import { lang, t, type Key } from '../i18n/index.ts'
+import type { CardRows } from './approval-model.ts'
+import { deed } from './chat/doing.ts'
 
 /*
  * The words of a permission's rows. The server sends each row with a Spanish key («Para», «Comando», «Red»…): those
  * keys are contract, and what she reads is their name in her language (ui/test/filas-en-su-idioma.test.ts walks the
- * server for every key it writes). Values a tool wrote in machine form («Internet: sí: …») are said plainly. Carried
- * from the previous interface: words, no drawing.
+ * server for every key it writes). Values a tool wrote in machine form («Internet: sí: …») are said plainly.
  */
 
 const FIELD: Record<string, Key> = {
@@ -108,6 +109,27 @@ export function humanValue(key: string, value: string): string {
   if (key === 'Herramientas') return value.replace(/\s*\(riesgo \d\)/g, '')
   if (key === 'Tarjeta' && value.trim() === SAVED_METHOD) return t('approvalCard.metodoGuardadoEnElSitio')
   return value
+}
+
+/** What is asked in the words of its kind, when the thing itself is under the question and says the rest. */
+const ASKS: Record<string, { asks: Key; when: (r: CardRows) => boolean }> = {
+  mail_send: { asks: 'approvalCard.puedoCorreo', when: (r) => !!r.body && r.lead.some(([k]) => k === 'Para') },
+  imessage_send: { asks: 'approvalCard.puedoMensaje', when: (r) => !!r.body && r.lead.some(([k]) => k === 'Para') },
+  shell_run: { asks: 'approvalCard.puedoComando', when: (r) => r.run.some(([k]) => k === 'Comando') },
+  purchase_authorize: { asks: 'approvalCard.puedoComprar', when: (r) => !!r.limit?.what },
+}
+
+/**
+ * What a permission asks, as Faro would say it: «¿Puedo enviar este correo?» over the letter, «¿Puedo crear el evento
+ * “Cena”?» for the rest, made of its title. A title that is not a deed she can be asked for in her language (a name, a
+ * verb it cannot place) stays as it came: nothing is made up about what she is about to allow.
+ */
+export function asking(a: { tool: string; title: string }, rows: CardRows, money: boolean): string {
+  if (money) return t('approvalCard.puedoPagar')
+  const known = Object.hasOwn(ASKS, a.tool) ? ASKS[a.tool] : undefined
+  if (known?.when(rows)) return t(known.asks)
+  const it = deed(a.title)
+  return it?.lang === lang ? t('approvalCard.puedo', { hazlo: it.words }) : a.title
 }
 
 /**

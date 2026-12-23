@@ -54,16 +54,16 @@ function spanish(word: string): string | undefined {
 /** What a person does on a page or in an app, in English: the verbs a purpose begins with. */
 const ENGLISH = new Set(
   (
-    'accept access activate add adjust allow answer apply approve archive ask attach book browse buy call cancel change check choose clean clear click close collapse collect ' +
+    'accept access activate add adjust allow analyze answer apply approve archive ask attach book browse buy call cancel change check choose clean clear click close collapse collect ' +
     'compare complete compose confirm connect continue copy correct create customize cut decline delete deselect disable dismiss download drag draw edit enable enter erase expand explore export fill filter ' +
-    'find finish fix focus follow get give go hide import insert install join keep leave load log look make manage mark move mute navigate open order organize paste pause pay pick place play post ' +
-    'prepare press preview print proceed publish put read refresh register reject reload remove rename reopen reply report request reserve reset resize respond restore resume retry return reveal review save ' +
+    'find finish fix focus follow forget get give go hand hide import insert install join keep leave load log look make manage mark move mute navigate open order organize paste pause pay pick place play post ' +
+    'prepare press preview print proceed publish put read refresh register reject reload remove rename reopen reply report request reserve reset resize respond restore resume retry return reveal review run save ' +
     'scan schedule scroll search see select send set share show sign skip sort start stay stop submit subscribe switch tap test toggle translate try turn type undo unmute unsubscribe update upgrade upload use ' +
     'validate verify view visit wait watch write zoom'
   ).split(' '),
 )
 /** Those that double their last letter: «getting», «putting». */
-const DOUBLED = new Set(['cut', 'drag', 'get', 'log', 'put', 'scan', 'set', 'skip', 'stop', 'submit', 'tap', 'reset'])
+const DOUBLED = new Set(['cut', 'drag', 'forget', 'get', 'log', 'put', 'run', 'scan', 'set', 'skip', 'stop', 'submit', 'tap', 'reset'])
 
 const english = (word: string): string | undefined =>
   !ENGLISH.has(word) ? undefined : DOUBLED.has(word) ? `${word}${word.at(-1)}ing` : `${/[^eoy]e$/.test(word) ? word.slice(0, -1) : word}ing`
@@ -71,13 +71,25 @@ const english = (word: string): string | undefined =>
 /** What a sentence for her may carry before its verb: «Primero: guardar…», «para ver…», «to see…». */
 const LEAD = /^(?:(?:primero|luego|después|ahora|por último|first|then|next|now|finally|(?:paso|step) \d+)\s*[:,]\s*)?(?:para\s+|to\s+)?/i
 
+const bare = (purpose: string) => purpose.replace(/\s+/g, ' ').trim().replace(LEAD, '').replace(/\.+$/, '')
+
+/**
+ * What something is for, without what stands before its verb, and the language of that verb: what a question can be made
+ * of («Guardar el filtro» → «¿Puedo guardar el filtro?»). Nothing when its first word is not a verb it knows.
+ */
+export function deed(purpose: string): { words: string; lang: 'es' | 'en' } | undefined {
+  const words = bare(purpose)
+  const first = words.split(' ')[0]!.toLowerCase()
+  const lang = english(first) ? 'en' : spanish(first) ? 'es' : undefined
+  return lang && { words: words[0]!.toLowerCase() + words.slice(1), lang }
+}
+
 /**
  * What it was for, said as under way: «Ver las salidas del viernes» → «Viendo las salidas del viernes», «Fill and submit
  * the form» → «Filling and submitting the form». Nothing when its first word is not a verb it knows.
  */
 export function underWay(purpose: string): string | undefined {
-  const said = purpose.replace(/\s+/g, ' ').trim().replace(LEAD, '').replace(/\.+$/, '')
-  const [first = '', ...rest] = said.split(' ')
+  const [first = '', ...rest] = bare(purpose).split(' ')
   // English first: some of its verbs end as a Spanish one does («clear»), and none is one.
   const say = [english, spanish].find((turn) => turn(first.toLowerCase()))
   if (!say) return undefined

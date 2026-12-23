@@ -7,9 +7,8 @@ import { stepKind, TAPS, type StepKind } from './step-kind.ts'
 import { noteLine } from './turn.ts'
 
 /*
- * One turn's work as the chat says it (carried from ui/src/components/chat/work.ts, WorkLine.tsx and WorkThread.tsx,
- * without their screens): each tool call with its real arguments and result and the state it is in, the one line
- * that says what is happening now, and the sentence that says what was done («Busqué «precio del oro» y leí
+ * One turn's work as the chat says it: each tool call with its real arguments and result and the state it is in, the
+ * one line that says what is happening now, and the sentence that says what was done («Busqué «precio del oro» y leí
  * kitco.com»). Pure: chat/WorkLine.tsx draws it and ui/test/work.test.ts proves it.
  *
  * The rule that matters most: a step is «done» only when its result says nothing against it. One that only asked

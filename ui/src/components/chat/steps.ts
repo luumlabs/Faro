@@ -11,13 +11,11 @@ import { readVisual } from './visual/read.ts'
 import type { Chart } from './visual/types.ts'
 
 /*
- * Carried from ui/src/components/chat/steps.ts as rules with no screen in them: no React, no store at run time (only
- * its types), no favicon. Its words live in the `chat` catalog (they were `chatSteps` and `gram` in the old one).
- * The names of connections and plugins are given to it (setConnectorNames; chat/hooks.ts loads them).
- *
  * Tool activity in a person's words. Every step says what happened ("Leyó fortune.com", "Buscó «mamá» en
- * Contactos"): never a URL with its query, an id (mem_…, tsk_…), a tool's internal name or JSON. The raw output
- * is only for people who turn on Ajustes › Avanzado › «Mostrar datos de herramientas».
+ * Contactos"): never a URL with its query, an id (mem_…, tsk_…), a tool's internal name or JSON.
+ *
+ * Rules with no screen in them: no React, no store at run time (only its types), no favicon. Its words live in the
+ * `chat` catalog; the names of connections and plugins are given to it (setConnectorNames; chat/hooks.ts loads them).
  */
 
 /** How a kind of work reads in the one-line summary (`did`, `many`) and in the title bar while it runs (`doing`). */

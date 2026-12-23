@@ -1,0 +1,317 @@
+/*
+ * A permission (ui/PermissionCard.tsx). Faro stops and asks: the question in its own voice, beside the small drawing of
+ * what it is about to do, lit because it waits for her hand (the only light here). Under it, on one sheet, the thing
+ * itself: the letter as it will leave, the amount and who takes it, the command. Then her answers. No frame around it
+ * all, no colour of alarm. The same in a conversation and in the Bitácora.
+ */
+.permit-stack {
+  min-width: 0;
+}
+.permit {
+  display: grid;
+  gap: 14px;
+}
+.permit-asks {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+.permit-asks .step-art {
+  flex: none;
+  width: 1.625rem;
+  height: 1.625rem;
+  margin-top: 0.0625rem;
+  /* The wash of its drawing is the lamp's light: it waits for her. */
+  --wash-light: var(--mark-glow-light);
+  --wash-sea: var(--mark-glow-light);
+  --wash-sand: var(--mark-glow-light);
+  --wash-rose: var(--mark-glow-light);
+}
+.permit-asks .step-art svg {
+  width: 100%;
+  height: 100%;
+}
+.permit-asked {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+.permit-question {
+  font: var(--t-lead);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.permit-thing {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 16px 18px 17px;
+  background: var(--paper-raised);
+  border-radius: var(--r-m);
+  box-shadow: var(--edge), var(--lift-1);
+}
+.permit-thing > * {
+  max-width: 100%;
+}
+.permit-thing > .link {
+  margin-top: 0;
+}
+.permit-thing[data-bare] {
+  padding: 0;
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* What it takes from her, alone on its line; under it, who takes it and where, in a lower voice. */
+.permit-sum {
+  display: grid;
+  gap: 3px;
+}
+.permit-amount {
+  font: 400 1.75rem/1.2 var(--serif);
+  letter-spacing: -0.012em;
+  font-variant-numeric: lining-nums;
+}
+.permit-where {
+  font: 400 0.9375rem/1.45 var(--sans);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.permit-site {
+  font-weight: 500;
+  color: var(--ink);
+}
+.permit-of {
+  font: var(--t-small);
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+/* The rows: names as wide as the longest of them, what they say beside. */
+.permit-rows {
+  display: grid;
+  grid-template-columns: fit-content(9.5rem) minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0;
+  font: var(--t-small);
+}
+.permit-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.permit-row dt {
+  color: var(--ink-faint);
+}
+.permit-row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.permit-row dd.mono,
+.permit-command {
+  font: 0.8125rem/1.55 var(--mono);
+}
+.permit-command {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+/* The letter: its words as they will be read, under who it goes to. Whole, or cut with «Ver entero»: never a piece
+   hidden behind a scroll that cannot be seen. */
+.permit-letter {
+  justify-self: stretch;
+  font: var(--t-body);
+  overflow-wrap: anywhere;
+}
+.permit-letter p {
+  white-space: pre-wrap;
+}
+.permit-rows + .permit-letter {
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+.permit-more,
+.permit-from {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: var(--t-small);
+  color: var(--ink-faint);
+  transition: color var(--quick) var(--ease);
+}
+.permit-more:hover,
+.permit-from:hover {
+  color: var(--ink);
+}
+.permit-more .chev {
+  transform: rotate(90deg);
+  transition: transform var(--fluid) var(--spring);
+}
+.permit-more[aria-expanded='true'] .chev {
+  transform: rotate(-90deg);
+}
+.permit-from {
+  margin-top: 12px;
+}
+.permit-how {
+  animation: appear var(--fluid) var(--ease) both;
+}
+.permit-note {
+  font: var(--t-small);
+  color: var(--ink);
+  text-wrap: pretty;
+}
+.permit-answers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.permit-answers .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition:
+    background var(--quick) var(--spring),
+    box-shadow var(--quick) var(--spring),
+    color var(--quick) var(--spring),
+    opacity var(--fluid) var(--ease),
+    transform var(--tap) var(--spring);
+}
+/* On a narrow screen her third answer goes to a line of its own: it starts where the others do. */
+@media (max-width: 480px) {
+  .permit-answers .btn.quiet {
+    padding-inline: 2px 10px;
+  }
+}
+/* With what this device confirms it. */
+.permit-proof {
+  margin-left: 4px;
+  font: var(--t-small);
+  color: var(--ink-faint);
+}
+/* Answered: what she chose stays while it goes, with a stroke of ink on her yes; the rest steps back. */
+.permit[data-answered] {
+  pointer-events: none;
+}
+.permit[data-answered] .btn,
+.permit[data-answered] .permit-proof {
+  opacity: 0.4;
+}
+.permit[data-answered='approve'] .btn.primary,
+.permit[data-answered='always'] .btn.primary,
+.permit[data-answered='deny'] .btn:not(.primary):not(.quiet) {
+  opacity: 1;
+}
+.permit .btn.primary .answer-art {
+  --ink: var(--paper);
+  --wash-light: transparent;
+  margin: -2px 0 -2px -3px;
+}
+.permit-always {
+  display: grid;
+  gap: 10px;
+  font: var(--t-small);
+}
+.permit-cap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-soft);
+}
+.permit-cap input {
+  width: 7rem;
+  padding: 6px 0 7px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: 0 1px 0 var(--line-strong);
+  outline: 0;
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.permit-cap input:focus {
+  box-shadow: 0 1.5px 0 var(--lamp);
+}
+/* Once answered it folds into the line that goes on with the work: the page closes up slowly, never with a jump. */
+.permit-stack[data-folds] {
+  display: grid;
+  overflow: clip;
+  animation: permit-folds 620ms both;
+}
+.permit-stack[data-folds] > * {
+  min-height: 0;
+  overflow: clip;
+}
+@keyframes permit-folds {
+  from {
+    grid-template-rows: 1fr;
+    animation-timing-function: var(--ease-out);
+  }
+  /* Its words first, then its place. */
+  32% {
+    grid-template-rows: 1fr;
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.45, 0, 0.2, 1);
+  }
+  to {
+    grid-template-rows: 0fr;
+    margin-block: 0;
+    padding-block: 0;
+    opacity: 0;
+  }
+}
+
+/* More than one waiting: only one on screen. The device's own chooser keeps a long list usable by touch and VoiceOver. */
+.permit-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0 auto 6px;
+  position: relative;
+  color: var(--ink-soft);
+  font: var(--t-small);
+  font-variant-numeric: tabular-nums;
+}
+.permit-nav button,
+.permit-nav label {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  position: relative;
+  border-radius: 22px;
+  cursor: pointer;
+}
+.permit-nav label {
+  padding: 0 10px;
+}
+.permit-nav button:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+.permit-nav button:enabled:hover,
+.permit-nav label:hover {
+  background: var(--beam-soft);
+}
+.permit-nav label:focus-within {
+  outline: 2px solid var(--ink);
+}
+.permit-nav select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.permit-anchor {
+  position: absolute;
+  top: 0;
+  height: 1px;
+  width: 1px;
+  pointer-events: none;
+}

@@ -6,6 +6,7 @@ import './styles/tokens.css'
 import './styles/base.css'
 import './styles/shell.css'
 import './styles/cards.css'
+import './styles/permit.css'
 import './styles/bitacora.css'
 import './styles/chat.css'
 // Load the shared cascade in the same order for a cold launch and a newly opened chat.

@@ -1,4 +1,11 @@
 export default {
+  puedo: 'May I {hazlo}?',
+  puedoCorreo: 'May I send this email?',
+  puedoMensaje: 'May I send this message?',
+  puedoComando: 'May I run this command?',
+  puedoPagar: 'May I pay for it?',
+  puedoComprar: 'May I buy it without asking you again?',
+  verConversacion: 'See the conversation',
   pairedApproval: 'Open this request on a paired mobile device to verify your identity and approve it.',
   enUnMovilVinculado: 'On a paired mobile device',
   hastaHoyALasTime: 'until {time} today',

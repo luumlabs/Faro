@@ -6,12 +6,12 @@ import { stepStrokes } from './step-art.ts'
 
 /*
  * A step's small drawing (art/step-art.ts): plain paths, no filter, silent (`aria-hidden`): the words beside it say
- * what the step is.
+ * what the step is. `drawn`: always its lines, also for the few that have a stamp, where its wash is to be lit.
  */
 const stamps: Partial<Record<StepKind, StampName>> = { ask: 'conversation', read: 'book', write: 'nib' }
 
-export const StepArt = memo(function StepArt({ kind }: { kind: StepKind }) {
-  const stamp = stamps[kind]
+export const StepArt = memo(function StepArt({ kind, drawn = false }: { kind: StepKind; drawn?: boolean }) {
+  const stamp = drawn ? undefined : stamps[kind]
   return (
     <span className="step-art" aria-hidden="true">
       {stamp ? <InkStamp name={stamp} /> : <svg viewBox="0 0 24 24" focusable="false">
