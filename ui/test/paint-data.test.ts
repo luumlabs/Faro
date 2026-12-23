@@ -32,8 +32,8 @@ test('the drawing hand preserves existing glyphs and seals alongside the redrawn
   }
   // (Two of these tones are not a seal's: the hand draws whatever it is given, and the fingerprint keeps them.)
   for (const tone of ['red', 'sea', 'ink'] as Parameters<typeof sealSpecs>[0][]) for (const s of ['B', 'BB', 'XYZ', '']) all.push(tone, s, draw(sealSpecs(tone, s, seedOf(tone + s)), seedOf(s)))
-  assert.equal(all.length, 356)
-  assert.equal(createHash('sha256').update(JSON.stringify(all)).digest('hex'), 'a66e93bf9c3537aa3047c69a3f62028ebcc91b3ada34c547793781b999840e43')
+  assert.equal(all.length, 358)
+  assert.equal(createHash('sha256').update(JSON.stringify(all)).digest('hex'), 'ef53e21307e33637faa4e9cdd7ac0de471fb97a17fd8002d8382be2cfd44946d')
   assert.equal(redrawn.length, 32)
   // Qwen's mark is its own three arms (brands.ts QWEN_ARM).
   assert.equal(createHash('sha256').update(JSON.stringify(redrawn)).digest('hex'), 'af9beb428711e8ddbb222d7f94bc459bb425096c7d1a5ef947cf974960b93462')

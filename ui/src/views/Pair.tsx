@@ -216,7 +216,11 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
     <div className={`wl wl-pair${step === 'paste' ? ' typing' : ''}`}>
       <div className="wl-column">
         <Wash scene="still" seed={9} />
-        {step === 'scan' || step === 'paste' ? null : <Lighthouse className="wl-light" size={132} lit={step !== 'failed'} working={step === 'working'} />}
+        {step === 'scan' || step === 'paste' ? null : (
+          <div className="wl-lamp">
+            <Lighthouse className="wl-light" size={132} lit={step !== 'failed'} working={step === 'working'} />
+          </div>
+        )}
         <div key={step} className="wl-step">
           {step === 'start' ? (
             <>

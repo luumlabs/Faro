@@ -144,6 +144,22 @@ function useProtection() {
   return { setup, status, perform, expired }
 }
 
+/** Whether Faro opens with the Mac, as macOS has it. `on` is undefined until it is read, and where it cannot be chosen. */
+export function useLoginItem(): { on: boolean | undefined; set: (on: boolean) => Promise<void> } {
+  const [on, setOn] = useState<boolean>()
+  useEffect(() => {
+    let alive = true
+    void window.faroDesktop
+      ?.getLoginItem?.()
+      .then((now) => alive && setOn(!!now))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+  return { on, set: async (next) => setOn(!!(await window.faroDesktop!.setLoginItem(next))) }
+}
+
 /**
  * En la Mac: lo que falta, con lo que lo arregla. Va dentro de «Estado». `children`: las demás líneas de la página
  * (abrir al encender, actualizaciones), que van antes de la línea de la protección: esa se lee de macOS y llega

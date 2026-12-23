@@ -73,7 +73,7 @@ export function Line({ label, detail, children }: { label: ReactNode; detail?: R
 }
 
 /** Una línea que lleva más adentro, dentro de la misma hoja. */
-export function Go({ label, detail, onClick }: { label: string; detail?: string; onClick: () => void }) {
+export function Go({ label, detail, onClick }: { label: ReactNode; detail?: string; onClick: () => void }) {
   return (
     <button type="button" className="aj-line aj-go" onClick={onClick}>
       <span className="aj-line-what">

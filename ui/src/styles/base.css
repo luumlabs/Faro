@@ -225,7 +225,6 @@ a {
   }
   .link,
   .aj-do,
-  .wl-other,
   .aj-model {
     position: relative;
   }
@@ -238,8 +237,7 @@ a {
     inset: -13px -8px;
   }
   /* Palabras vecinas en la misma línea, o en líneas seguidas: el margen es el que cabe sin pisar a la de al lado. */
-  .aj-word::before,
-  .wl-other::before {
+  .aj-word::before {
     content: '';
     position: absolute;
     inset: -9px -7px;

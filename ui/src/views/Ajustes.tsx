@@ -11,7 +11,7 @@ import { Concedido, useGranted, type Granted } from '../ajustes/Concedido.tsx'
 import { PrivacyNotice } from '../ajustes/PrivacyNotice.tsx'
 import { Dictado, useLocalDictation, type Dictation } from '../ajustes/Dictado.tsx'
 import { aloneTodayLine, preferenceKind, readAloneToday, reviewLine, type ReviewStatus } from '../ajustes/concedido.ts'
-import { MacAcceso, useMacAfar } from '../ajustes/Mac.tsx'
+import { MacAcceso, useLoginItem, useMacAfar } from '../ajustes/Mac.tsx'
 import { Conexiones, useConexionesLine } from '../ajustes/Conexiones.tsx'
 import { Devices, PairCode, ThisConnection } from '../ajustes/Iphone.tsx'
 import { clip, erasePhraseTyped, isLive, macEntryWords, modelLine, ruleSentence, sentence, updateInterrupts, updateWords, wayBack, type Rule, type VaultItem } from '../ajustes/logic.ts'
@@ -219,23 +219,10 @@ function cofreLine(items: VaultItem[] | undefined): string {
 // ── 7. Esta Mac ──
 
 function MacState() {
-  const bridge = window.faroDesktop
-  const updates = bridge?.updates
-  const [login, setLogin] = useState<boolean | null>(null)
+  const updates = window.faroDesktop?.updates
+  const login = useLoginItem()
   const update = useMacUpdate(true)
   const goals = useStore((s) => JSON.stringify(Object.keys(s.running).map((c) => s.taskProgress[c]?.goal ?? '')))
-
-  // El acceso a la Mac (lo que falta y lo que lo arregla) y la pantalla bloqueada están en ajustes/Mac.tsx.
-  useEffect(() => {
-    let alive = true
-    void bridge
-      ?.getLoginItem?.()
-      .then((on) => alive && setLogin(!!on))
-      .catch(() => undefined)
-    return () => {
-      alive = false
-    }
-  }, [])
 
   const u = updateWords(update)
   const notes = update?.status === 'available' && update.available?.notes ? clip(update.available.notes, 180) : ''
@@ -243,9 +230,9 @@ function MacState() {
   const back = updates?.rollback ? wayBack(update) : undefined
   return (
     <>
-      {login !== null && bridge?.setLoginItem ? (
+      {login.on !== undefined ? (
         <Line label={t('ajustes.abrirAlEncender')}>
-          <Switch label={t('ajustes.abrirAlEncender')} on={login} onChange={async (on) => setLogin(!!(await bridge.setLoginItem(on)))} />
+          <Switch label={t('ajustes.abrirAlEncender')} on={login.on} onChange={login.set} />
         </Line>
       ) : null}
       {update && u.line ? (

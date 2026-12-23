@@ -12,12 +12,13 @@ import { Fail } from './parts.tsx'
 /**
  * `send` starts the request. A sentence instead of one is what is missing: nothing has been sent, so it is said and what
  * was written stays, to be corrected. `refused` is said in place of the base's own reason, where that one could repeat
- * what was written. `note` is what to know before the button is pressed; `beside`, the other ways out.
+ * what was written. `note` is what to know before the button is pressed; `beside`, the other ways out. Until what
+ * `onDone` starts is over, the form is still at it.
  */
 export function PrivateForm({ children, send, onDone, onCancel, action, doing = t('ajustes.guardando'), refused, note, beside }: {
   children: ReactNode
   send: (fields: Record<string, string>) => string | Promise<unknown>
-  onDone?: () => void
+  onDone?: () => unknown
   onCancel?: () => void
   action: string
   doing?: string
@@ -40,7 +41,7 @@ export function PrivateForm({ children, send, onDone, onCancel, action, doing = 
       await going.catch((e) => {
         throw refused ? new Error(refused) : e
       })
-      onDone?.()
+      await onDone?.()
     })
   }
   return (

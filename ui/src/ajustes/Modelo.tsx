@@ -51,7 +51,7 @@ import { Significado } from './Significado.tsx'
 const canSignIn = platform !== 'mobile'
 
 /** The key a cloud service gives, typed here and sent straight to its route. */
-export function KeyForm({ provider, onDone, action = t('ajustes.conectar') }: { provider: Provider; onDone: () => void; action?: string }) {
+export function KeyForm({ provider, onDone, action = t('ajustes.conectar') }: { provider: Provider; onDone: () => unknown; action?: string }) {
   return (
     <PrivateForm
       action={action}
@@ -67,7 +67,8 @@ export function KeyForm({ provider, onDone, action = t('ajustes.conectar') }: { 
         ) : null
       }
     >
-      <Field name="key" label={t('ajustes.llaveDe', { name: provider.label })} secret hidden />
+      {/* On a phone the keyboard comes when the field is touched, not by itself. */}
+      <Field name="key" label={t('ajustes.llaveDe', { name: provider.label })} secret hidden focus={platform !== 'mobile'} />
     </PrivateForm>
   )
 }
@@ -77,7 +78,7 @@ export function KeyForm({ provider, onDone, action = t('ajustes.conectar') }: { 
  * página no ve nada de lo que pasa allí. «Abrir otra vez» empieza de nuevo (un intento a medias ya no sirve).
  * `onConnected` se llama aunque esta pieza ya no esté en pantalla: quien la puso sigue teniendo algo que hacer.
  */
-export function SignIn({ provider, label, otherAccount, onConnected, onKey }: { provider: Provider; label: string; otherAccount?: boolean; onConnected?: () => void; onKey?: () => void }) {
+export function SignIn({ provider, label, otherAccount, onConnected, onKey }: { provider: Provider; label: string; otherAccount?: boolean; onConnected?: () => unknown; onKey?: () => void }) {
   const disclosure = useId()
   const kind = signInKind(provider)
   const [waiting, setWaiting] = useState(false)
@@ -98,10 +99,10 @@ export function SignIn({ provider, label, otherAccount, onConnected, onKey }: { 
       }
       if (mine.signal.aborted) return
       setWaiting(true)
-      void untilConnected(provider.id, mine.signal).then((connected) => {
+      void untilConnected(provider.id, mine.signal).then(async (connected) => {
         if (!connected) return
+        await onConnected?.()
         setWaiting(false)
-        onConnected?.()
       })
     })
 

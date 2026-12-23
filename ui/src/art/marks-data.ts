@@ -794,6 +794,7 @@ export const GLYPHS: Record<GlyphId, readonly Spec[]> = {
     k('M6.4 8L17.6 8L17.6 11.6Q17.6 16 12 16Q6.4 16 6.4 11.6Z'),
     k('M12 16L12 20.6'),
   ],
+  key: [w('light', O(7.6, 12, 4.2), 0.75), k(ring(7.6, 12, 3.8)), k('M11.4 12L21 12M17.4 12L17.4 15.4M20.2 12L20.2 14.6'), k(ring(7.6, 12, 1.2), 1.1, 0.6)],
 }
 
 // ── Los emblemas del equipo: el dibujo de cada agente al lado de su nombre ──
@@ -883,7 +884,7 @@ export const AGENT_ART: Record<Exclude<AgentGlyph, 'lighthouse'>, readonly Spec[
     k('M2.8 16.4Q6 12.8 9 16.4Q12 20 15 16.4Q18 12.8 21.2 16.4', 1.1, 0.6),
   ],
   cloud: [w('sea', CLOUD, 0.5), k(CLOUD)],
-  key: [w('light', O(7.6, 12, 4.2), 0.75), k(ring(7.6, 12, 3.8)), k('M11.4 12L21 12M17.4 12L17.4 15.4M20.2 12L20.2 14.6'), k(ring(7.6, 12, 1.2), 1.1, 0.6)],
+  key: GLYPHS.key,
   hand: [w('sand', HAND, 0.7), k(HAND)],
   sprout: [w('green', SPROUT, 0.5), k(SPROUT), k('M12 20.6L12 10.2'), k('M7.4 20.8L16.6 20.8', 1.1, 0.6)],
   spiral: [w('light', O(12, 12, 7.8), 0.55), k(spiral(12, 12, 0.8, 7.6, 2.6))],

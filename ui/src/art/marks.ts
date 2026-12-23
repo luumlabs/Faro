@@ -55,6 +55,7 @@ export const GLYPH_IDS = [
   'tag',
   'bank',
   'plug',
+  'key',
 ] as const
 export type GlyphId = (typeof GLYPH_IDS)[number]
 
@@ -309,6 +310,8 @@ const IN_APPS = index<BrandId>(brandEntries.flatMap(([id, b]) => [[id, b.says] a
 
 const brand = (id: BrandId): MarkRef => ({ kind: 'brand', id })
 const glyph = (id: GlyphId): MarkRef => ({ kind: 'glyph', id })
+/** A key to a service, whichever it is. */
+export const keyMark = glyph('key')
 
 /** Palabras que un banco o una empresa llevan en el nombre y no lo distinguen de otro. */
 const PLAIN = new Set(

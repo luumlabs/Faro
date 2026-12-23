@@ -124,7 +124,7 @@
   height: 1.55em;
   height: 1lh;
 }
-.mk:is(.mk-credential, .mk-provider-choice) {
+.mk.mk-credential {
   --mk-size: 1.2em;
   margin-inline-end: .38em;
 }
