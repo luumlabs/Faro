@@ -4,8 +4,7 @@ import type { Action } from '../gate/policy.ts'
 import { bool, defineTool, num, obj, str, ToolError, type ToolContext, type ToolResult } from './types.ts'
 import { currentSearchCommand, type SearchCommand } from './search-command.ts'
 import { searxngBaseUrl } from './private-index.ts'
-import type { ToolSpec } from '../providers/types.ts'
-import { runAgentReach, searchCoolingDown } from './agent-reach.ts'
+import { runAgentReach } from './agent-reach.ts'
 import { asksOf, onReddit, pageKey, research, researchText, worthKeeping, type Question } from './research.ts'
 import { backupSearch, redditBackup } from './search-backup.ts'
 import { askDuck, askInOrder, askOnline, askSearxng, type Ask } from './search-index.ts'
@@ -13,19 +12,17 @@ import { ordinarySearchChat, webSearchScope } from './search-profile.ts'
 import { saveResearchCheckpoint } from '../services/research-checkpoints.ts'
 import { sha256, truncate } from '../util.ts'
 import { canFill, readPage, readThroughJina, type PageReading } from './page-reader.ts'
-import { dayOf } from './public-rows.ts'
+import { dayOf, type Channel, type SourceStatus } from './public-rows.ts'
 import { readThread, threadKey, threadPassage, type ThreadComment } from './reddit-thread.ts'
 import { checkOutboundUrl, checkSearchQuery, rememberOpened, urlOrigin } from './provenance.ts'
 import { ResearchReads } from './research-reads.ts'
 import { roomEach, searchPassage } from './search-passage.ts'
 import { detectStoredSecret } from '../memory/memory.ts'
-import { say, language } from '../i18n/index.ts'
+import { say } from '../i18n/index.ts'
 export { decodeEntities, htmlToText, lowerAscii, extractPageMarkdown } from '../services/html-text.ts'
 export { duck } from './private-index.ts'
 
 export const reach = { run: runAgentReach }
-type Channel = 'web' | 'youtube' | 'reddit'
-type Reading = Awaited<ReturnType<typeof runAgentReach>>
 interface SearchArgs {
   query: string
   also?: string[]
@@ -72,18 +69,6 @@ function searchArgs(args: SearchArgs, ctx: ToolContext) {
 
 const scopeOf = (ctx: ToolContext) => webSearchScope(ctx) === 'private' ? 'private' as const : 'agent-reach' as const
 
-// YouTube has its own provider and its own clock.
-export function availableSearchTools(tools: ToolSpec[]): ToolSpec[] {
-  if (!searchCoolingDown('youtube')) return tools
-  return tools.map(t => {
-    if (t.name !== 'web_search') return t
-    const description = 'YouTube en pausa. Puedes buscar en la web y Reddit.'
-    const source = str(description, { enum: ['web', 'web_only', 'reddit'] })
-    const properties = { ...t.parameters.properties as Record<string, unknown>, source }
-    return { ...t, description, parameters: { ...t.parameters, properties, required: ['query'] } }
-  })
-}
-
 /** Who is asked besides the first index. A delayed or restored approval may only use what it described, kept as a digest and not as a private address. */
 function backupPlan(ctx: ToolContext, { source, also, query, products }: ReturnType<typeof searchArgs>) {
   if (ctx.app.storeWeb || source === 'youtube' || scopeOf(ctx) !== 'agent-reach') return
@@ -93,11 +78,11 @@ function backupPlan(ctx: ToolContext, { source, also, query, products }: ReturnT
   return { label, key: sha256(JSON.stringify([label, products, instance?.url])), instance }
 }
 
-const reasonOf = (status: Reading['status']) => say(status === 'empty' ? 'web.reachEmpty' : status === 'blocked' ? 'web.reachBlocked' :
+const reasonOf = (status: SourceStatus) => say(status === 'empty' ? 'web.reachEmpty' : status === 'blocked' ? 'web.reachBlocked' :
   status === 'rate-limited' ? 'web.reachLimited' : status === 'timeout' ? 'web.reachTimeout' : 'web.reachUnavailable')
 
 async function searchVideos(query: string, limit: number, ctx: ToolContext): Promise<ToolResult> {
-  const { status, items } = await reach.run({ channel: 'youtube', action: 'search', query, limit }, { dataDir: ctx.app.options.dataDir, signal: ctx.signal })
+  const { status, items } = await reach.run({ action: 'search', query, limit }, { dataDir: ctx.app.options.dataDir, signal: ctx.signal })
   if (status !== 'ok' || !items.length) return { content: reasonOf(status), tainted: true, researchSources: [], ...(status === 'empty' ? {} : { outcome: 'unverified' }) }
   return {
     content: items.map(item => ['# ' + item.title, item.url, ['Vídeo', item.author, dayOf(item.published)].filter(Boolean).join(' · '), item.text].filter(Boolean).join('\n')).join('\n\n'),
@@ -293,8 +278,8 @@ const readersOf = (url: string, channel: Channel | undefined) =>
 /** The words of a video: its subtitles or, without them, its description. */
 async function readVideo(url: string, ctx: ToolContext, signal: AbortSignal): Promise<PageReading> {
   const options = { dataDir: ctx.app.options.dataDir, signal }
-  let result = await reach.run({ channel: 'youtube', action: 'subtitle', url, lang: language().lang }, options)
-  if (result.status === 'empty') result = await reach.run({ channel: 'youtube', action: 'read', url }, options)
+  let result = await reach.run({ action: 'subtitle', url }, options)
+  if (result.status === 'empty') result = await reach.run({ action: 'read', url }, options)
   const item = result.status === 'ok' ? result.items[0] : undefined
   if (!item) return { url, title: new URL(url).hostname, text: '', at: Date.now(), gap: result.status === 'blocked' ? 'refused' : result.status === 'timeout' ? 'late' : result.status === 'empty' ? 'empty' : 'failed', note: reasonOf(result.status) }
   const about = [item.kind === 'subtitle' ? 'Subtítulos' : item.kind === 'description' ? 'Descripción del vídeo' : '', item.author, dayOf(item.published)].filter(Boolean).join(' · ')

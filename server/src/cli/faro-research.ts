@@ -78,14 +78,17 @@ interface Answer {
 }
 
 async function answer({ channel, action, text, also, limit, lang }: Request, dataDir: string, signal: AbortSignal): Promise<Answer> {
-  if (channel === 'youtube' || action !== 'search' && channel === 'reddit') {
+  if (channel === 'youtube') {
     const { runAgentReach } = await import('../tools/agent-reach.ts')
-    return runAgentReach({ channel, action, ...(action === 'search' ? { query: text } : { url: text }), limit, lang }, { dataDir, signal })
+    return runAgentReach({ action, ...(action === 'search' ? { query: text } : { url: text }), limit, lang }, { dataDir, signal })
   }
   if (action !== 'search') {
     const { canFill, readPage, readThroughJina } = await import('../tools/page-reader.ts')
-    const own = await readPage(text, { signal })
-    const page = canFill(own) ? await readThroughJina(text, { signal }) ?? own : own
+    const { readThread, threadKey } = await import('../tools/reddit-thread.ts')
+    const thread = threadKey(text)
+    if (channel === 'reddit' && !thread) return { status: 'invalid', items: [] }
+    let page = thread ? await readThread(text, { signal }) : await readPage(text, { signal })
+    if (!thread && canFill(page)) page = await readThroughJina(text, { signal }) ?? page
     return page.gap ? { status: page.gap, items: [], text: page.note } : { status: 'ok', items: [{ url: page.url, title: page.title, text: page.text, kind: 'page' }] }
   }
   const { research, researchText } = await import('../tools/research.ts')

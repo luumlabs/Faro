@@ -228,9 +228,11 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
 - **Códigos de acceso en Mac.** Con acceso a Mail o Mensajes, Faro puede completar el código que corresponda
   a ese inicio de sesión. Si te ofrece buscarlo esta vez, toca *Sí, búscalo* o responde *sí* con la tarjeta
   a la vista. Ese permiso solo vale para esa solicitud. Los códigos de pago los introduces tú.
-- **Búsqueda de respaldo.** Si Exa llega a su límite o no contesta, Faro puede seguir buscando en la web
-  con Mwmbl y en Reddit con DuckDuckGo. Si solo responde una fuente, conserva sus enlaces. Las búsquedas
-  de YouTube siguen con Agent Reach. [Destinos y opciones de privacidad](privacy.es.md).
+- **Búsqueda a fondo.** Prueba «¿Qué robot aspirador va mejor con pelo de perro?». Faro lo busca de varias
+  maneras a la vez, abre las mejores páginas y lee los hilos de Reddit, con los votos y la fecha de cada
+  comentario. Si Reddit no contesta, te lo dice y escucha otros foros donde se habla de ello. Solo da por
+  fuente lo que leyó. Si Exa llega a su límite o no contesta, sigue buscando con Mwmbl.
+  [Destinos y opciones de privacidad](privacy.es.md).
 - **Pasar el control.** Cuando coges el navegador o la Mac, o Faro te los pasa (un CAPTCHA, un código), un control que
   olvidas no se queda para siempre. Una franja con *Devolver control* se ve mientras lo tienes, y a los 10 minutos sin
   actividad dice que llevas un rato con él. Un control del navegador que nadie tocó en 30 minutos se devuelve solo; el

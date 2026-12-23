@@ -1,6 +1,5 @@
 import type { ToolSpec } from '../providers/types.ts'
 import { privateSearchSpec } from './search-command.ts'
-import { availableSearchTools } from './web.ts'
 
 /**
  * The live conversation and its silent review share a provider cache prefix.
@@ -29,5 +28,5 @@ export function chatSpecs(tools: ToolSpec[], scope: {
         parameters: { ...t.parameters, properties } }
     })
   }
-  return scope.incognito || scope.privateSearch ? visible.map(privateSearchSpec) : availableSearchTools(visible)
+  return scope.incognito || scope.privateSearch ? visible.map(privateSearchSpec) : visible
 }

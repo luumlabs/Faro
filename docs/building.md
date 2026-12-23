@@ -305,10 +305,10 @@ Pull requests are welcome. Please read [`CONTRIBUTING.md`](../CONTRIBUTING.md) f
 
 ## Agent Reach on the base
 
-The macOS app, standalone macOS server, Docker image and Debian package carry Agent Reach 1.6.1 in `server/agent-reach`. Mobile clients use the paired base. A development checkout can build the same runtime from the repository root:
+The macOS app, standalone macOS server, Docker image and Debian package carry Agent Reach 1.6.1 in `server/agent-reach`, which finds YouTube videos and reads their subtitles. Mobile clients use the paired base. A development checkout can build the same runtime from the repository root:
 
 ```sh
 python3 server/scripts/provision-agent-reach.py server/agent-reach
 ```
 
-The build downloads a checksum-pinned CPython and wheels for this architecture, checks all SHA-256 digests, then installs offline into a movable directory. The packaged command is `server/agent-reach/bin/agent-reach`. Its Python, CA bundle, distribution lock and license texts travel with it. Normal searches never install software. Set `FARO_DISABLE_CLI_SEARCH=1` on the base to disable CLI research. [Upstream release](https://github.com/Panniantong/Agent-Reach/releases/tag/v1.6.1)
+The build downloads a checksum-pinned CPython and wheels for this architecture, checks all SHA-256 digests, then installs offline into a movable directory. The packaged command is `server/agent-reach/bin/agent-reach`. Its Python, CA bundle, distribution lock and license texts travel with it. Normal searches never install software. Set `FARO_DISABLE_CLI_SEARCH=1` on the base to turn its web search off. [Upstream release](https://github.com/Panniantong/Agent-Reach/releases/tag/v1.6.1)

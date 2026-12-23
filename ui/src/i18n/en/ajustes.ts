@@ -22,7 +22,7 @@ export default {
   privacidadModelos: 'What the model receives',
   privacidadModelosTexto: 'Local models process requests on your base. External AI services you choose may receive messages, attachments and context from chats, memory and tools. This includes background work. Dictation, speech and image generation may share audio, text or descriptions with services you configure. You can disconnect a provider in Settings.',
   privacidadRed: 'Search and connections',
-  privacidadRedTexto: 'Searches send terms to services such as Exa, YouTube and, depending on your settings and availability, Mwmbl or DuckDuckGo. This can also happen with a local model. Each connected service receives the data needed for the task and applies its own retention terms.',
+  privacidadRedTexto: 'Searches send terms to services such as Exa, DuckDuckGo, YouTube and, when needed, Mwmbl. This can also happen with a local model. Each connected service receives the data needed for the task and applies its own retention terms.',
   privacidadAvisos: 'Access and notifications',
   privacidadAvisosTexto: 'The camera scans your pairing code and the microphone lets you dictate. Tailscale coordinates the private connection. If you enable Apple push notifications, the base sends Apple a device notification token and a notice with encrypted content.',
   privacidadControl: 'How to change your choices',

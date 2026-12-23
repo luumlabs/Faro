@@ -12,7 +12,7 @@ const modules = {
   '../tools/agent-reach.ts': data(`
     export async function runAgentReach(request, options) {
       if (process.env.FARO_QA_NO_CALL) throw Error('Unexpected lookup')
-      return {channel:request.channel,action:request.action,status:'ok',
+      return {status:'ok',
         items:[{title:'Fixture',kind:'listing',text:request.query??request.url,url:'https://fixture.example/item'}],
         args:request, scratch:options.dataDir}
     }
@@ -21,6 +21,10 @@ const modules = {
     export const readPage = async url => ({url,title:'Fixture',text:'The whole page',at:0})
     export const canFill = () => false
     export const readThroughJina = () => { throw Error('Unexpected reader') }
+  `),
+  '../tools/reddit-thread.ts': data(`
+    export const threadKey = url => /comments/.test(url) ? url : undefined
+    export const readThread = async url => ({url,title:'Fixture',text:'The whole thread',at:0})
   `),
   '../tools/search-index.ts': data(`
     export async function askOnline(asks) {
@@ -56,15 +60,12 @@ test('the command searches and reads with what the chat uses, and flushes its ou
   assert.match(found.text, /Reddit: hilos encontrados 1, ninguno leído\./)
   assert.deepEqual(json(['reddit', 'search', 'glaze']).items.map((item: { title: string }) => item.title), ['Glaze'])
   assert.deepEqual(json(['web', 'read', 'https://example.org/paper']).items, [{ url: 'https://example.org/paper', title: 'Fixture', text: 'The whole page', kind: 'page' }])
-  for (const [argv, expected] of [
-    [['youtube','subtitle','https://www.youtube.com/watch?v=20SHvU2PKsM','--lang=en'],{channel:'youtube',action:'subtitle',url:'https://www.youtube.com/watch?v=20SHvU2PKsM',lang:'en'}],
-    [['reddit','thread','https://www.reddit.com/r/ceramics/comments/abc123/'],{channel:'reddit',action:'read',url:'https://www.reddit.com/r/ceramics/comments/abc123/'}],
-  ] as const) {
-    const r = json(argv)
-    assert.equal(r.ok,true)
-    assert.deepEqual(r.args,expected)
-    assert.equal(existsSync(r.scratch),false)
-  }
+  assert.deepEqual(json(['reddit', 'thread', 'https://www.reddit.com/r/ceramics/comments/abc123/']).items.map((item: { text: string }) => item.text), ['The whole thread'])
+  const video = json(['youtube', 'subtitle', 'https://www.youtube.com/watch?v=20SHvU2PKsM', '--lang=en'])
+  assert.deepEqual([video.ok, video.channel, video.args], [true, 'youtube', { action: 'subtitle', url: 'https://www.youtube.com/watch?v=20SHvU2PKsM', lang: 'en' }])
+  assert.equal(existsSync(video.scratch), false)
+  // A page of Reddit that is not a thread has nothing to read.
+  assert.equal(run(['reddit', 'thread', 'https://www.reddit.com/r/ceramics/']).status, 1)
 })
 
 test('obsolete scope, cost and subreddit filters fail before the query can reach any provider', () => {

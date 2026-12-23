@@ -241,13 +241,13 @@ test('the actual search and reading tools deliver evidence to the main chat thro
   })
   const main = app.conversations.current(agent.id)
   const found = publicIndex(t, () => [{ title: 'Viaje a Valencia', url, text: 'Índice' }])
-  const run = t.mock.method(reach, 'run', async (request: Parameters<typeof reach.run>[0]) => ({
-    action: request.action, channel: request.channel, status: 'ok',
+  const run = t.mock.method(reach, 'run', async (_: Parameters<typeof reach.run>[0]) => ({
+    status: 'ok',
     items: [{ title: 'Viaje a Valencia', url, kind: 'subtitle', text: 'Estudio de movilidad' }],
   }))
   const result = await app.runtime.turn(main.id, { ...input, source: 'iphone' }, { depth: 0 })
   assert.deepEqual(found.mock.calls.map(c => c.arguments[0].channel), ['web', 'people', 'reddit'])
-  assert.deepEqual(run.mock.calls.map(c => c.arguments[0].channel + '/' + c.arguments[0].action), ['youtube/subtitle'])
+  assert.deepEqual(run.mock.calls.map(c => c.arguments[0].action), ['subtitle'])
   assert.equal(result, 'Revisado.')
   const receipt = app.conversations.messages(main.id).find(m => m.toolCallId === 'start')!
   assert.match(receipt.content, /Reddit: ningún hilo sobre esto\./, 'the supervisor knows what the helper has from Reddit')
@@ -722,7 +722,7 @@ test('two live helpers keep reading after Exa returns 429 and only the pages rea
   silentIndex(t)
   t.mock.method(reach, 'run', async (r: Parameters<typeof reach.run>[0]) => {
     read.push(r.url!)
-    return { action: r.action, channel: r.channel, status: 'ok', items: [{ title: 'Valencia', url: r.url!, kind: 'subtitle', text: 'Estudio de movilidad' }] }
+    return { status: 'ok', items: [{ title: 'Valencia', url: r.url!, kind: 'subtitle', text: 'Estudio de movilidad' }] }
   })
   t.mock.method(globalThis, 'fetch', async (raw: URL) => {
     const u = new URL(raw)
@@ -767,9 +767,9 @@ test('the same question reaches independent indexes and only exact listings go t
     return threadReply('abc123', [{ id: 'def456', text: 'Horario confirmado' }], { title: 'Valencia' })
   })
   t.mock.method(reach, 'run', async (r: Parameters<typeof reach.run>[0]) => {
-    calls.push(r.channel + '/' + r.action)
+    calls.push('youtube/' + r.action)
     if (r.action === 'search') videoStarted.resolve()
-    return { channel: r.channel, action: r.action, status: 'ok',
+    return { status: 'ok',
       items: [{ url: video, title: 'Valencia', text: r.action === 'search' ? 'Solo índice' : 'Horario confirmado', kind: r.action === 'search' ? 'listing' : 'subtitle' }] }
   })
   const main = app.conversations.current(agent.id)

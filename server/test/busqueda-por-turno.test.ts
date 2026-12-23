@@ -55,18 +55,15 @@ for (const channel of ['web', 'youtube', 'reddit'] as const) {
     const w = chatWorld(t, (_, n) => n === 1 ? [search] : n === 2 ? [read] : undefined)
     const web = publicWeb(t, call => call.host === 'www.reddit.com' ? threadReply('abc123', [{ id: 'c1', text: 'The guide is clear enough.' }], { title: 'Accessibility' }) : { body: articleHtml('Accessibility') })
     const found = publicIndex(t, () => [{ url, title: 'Accessibility', text: 'Verified information.' }])
-    const run = t.mock.method(reach, 'run', async (request: Parameters<typeof reach.run>[0]) => ({
-      channel, action:request.action, status:'ok', items:[{url, title:'Accessibility', text:'Verified information.',
-        kind:request.action === 'search' ? 'listing' : request.action === 'subtitle' ? 'subtitle' : 'page'}],
+    const run = t.mock.method(reach, 'run', async ({ action }: Parameters<typeof reach.run>[0]) => ({
+      status:'ok', items:[{url, title:'Accessibility', text:'Verified information.', kind:action === 'search' ? 'listing' : 'subtitle'}],
     }))
     await w.turn('¿Qué dice el W3C sobre accesibilidad?')
     const tools = w.app.conversations.messages(w.chat.id).filter(m => m.role === 'tool')
     assert.deepEqual(found.mock.calls.map(c => c.arguments[0].channel), { web: ['web', 'people', 'reddit'], reddit: ['people', 'reddit'], youtube: [] }[channel])
-    assert.deepEqual(run.mock.calls.map(c => [c.arguments[0]?.channel, c.arguments[0]?.action]),
-      { web: [], reddit: [], youtube: [['youtube', 'search'], ['youtube', 'subtitle']] }[channel])
+    assert.deepEqual(run.mock.calls.map(c => c.arguments[0].action), channel === 'youtube' ? ['search', 'subtitle'] : [])
     // The search opened it. Asking for it whole costs nothing more.
     assert.deepEqual(web.urls(), { web: [url], reddit: ['https://www.reddit.com/comments/abc123/.json?limit=100&sort=top&raw_json=1'], youtube: [] }[channel])
-    assert.equal(!!run.mock.calls.at(-1)?.arguments[0]?.lang, channel === 'youtube')
     assert.deepEqual(publicMessage(tools[0]!).researchSources, [{ url, title: 'Accessibility', ...(channel === 'youtube' ? { listing: true } : {}) }])
     assert.equal(tools.length, 2)
     assert.deepEqual(publicMessage(tools[1]!).researchSources, [{url,title:'Accessibility'}])
@@ -361,7 +358,7 @@ test('a scoped site operator or single-source request issues only one query', as
     if (channel !== 'people') asked.push(query)
     return [listing(thread), listing(glacier)]
   })
-  t.mock.method(reach, 'run', async ({ channel, action, query }: Parameters<typeof reach.run>[0]) => { asked.push(query!); return { channel, action, status: 'empty' as const, items: [] } })
+  t.mock.method(reach, 'run', async ({ query }: Parameters<typeof reach.run>[0]) => { asked.push(query!); return { status: 'empty' as const, items: [] } })
   for (args of [{source:'web_only'}, {query:'site:survey.example glacier'}, {query:'Glacier -site:reddit.com'}, {source:'reddit'}, {source:'youtube'}]) {
     asked.length = 0
     await w.turn('Busca este tema público en la fuente elegida.')
@@ -499,7 +496,7 @@ test('when Exa and the index of Reddit are limited together, keep web results an
   })
   const sent: string[] = []
   silentIndex(t)
-  t.mock.method(reach, 'run', async ({ channel, action }: Parameters<typeof reach.run>[0]) => ({ channel, action, status: 'ok' as const, items: [{ ...listing(video), kind: 'listing' as const }] }))
+  t.mock.method(reach, 'run', async () => ({ status: 'ok' as const, items: [{ ...listing(video), kind: 'listing' as const }] }))
   t.mock.method(globalThis, 'fetch', async (raw: string | URL) => {
     const host = new URL(raw).hostname
     sent.push(host)
