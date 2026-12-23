@@ -942,6 +942,24 @@ test('routines Faro proposes: only after ≥ 3 days at a similar hour, one a wee
   cleanup()
 })
 
+test('what she asked to be told every day is never paused for not being opened: her reminder and her «avísame si…», which she reads on her lock screen', () => {
+  const { app, agent, cleanup } = setup()
+  const old = (title: string, over: Record<string, unknown>) => {
+    const t = app.tasks.create({ agentId: agent.id, title, instructions: title, schedule: { type: 'daily', time: '22:00' }, createdBy: 'user', ...over } as any)
+    app.db.update('tasks', t.id, { created_at: daysAgo(30, 9).toISOString() })
+    for (let i = 0; i < 6; i++) A.deliverNotice(app, { agentId: agent.id, conversationId: t.conversationId, title: `${title}, día ${i}`, body: 'Ya toca.', nivel: 'ahora', origin: 'task', hers: true, asunto: `dia-${i}` })
+    return t.id
+  }
+  const watch = { type: 'watch', command: 'echo 1', minutes: 30 }
+  const pill = old('Tomar la pastilla', { reminder: true })
+  const price = old('El precio del tren a Valdemar', { schedule: watch })
+  const news = old('Noticias de tecnología', {})
+  const own = old('Lo que Faro vigila por su cuenta', { schedule: watch, createdBy: 'agent', own: true })
+  assert.deepEqual(Auto.pauseUnwatchedRoutines(app).map((p) => p.id).sort(), [news, own].sort())
+  assert.deepEqual([pill, price].map((t) => app.tasks.get(t).enabled), [true, true])
+  cleanup()
+})
+
 test('a routine the agent proposes keeps its own buttons: each says what it schedules, one at least schedules it, and a button that schedules nothing is the agent’s own «entonces»', async () => {
   const { app, chat, ctx, resumed, stubResume, cleanup } = setup()
   stubResume()

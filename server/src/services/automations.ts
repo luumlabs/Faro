@@ -1,6 +1,6 @@
 import type { App } from '../app.ts'
 import type { Db } from '../db.ts'
-import { describeSchedule, type DigestItem, type Schedule } from './basics.ts'
+import { describeSchedule, isHers, type DigestItem, type Schedule } from './basics.ts'
 import { containedIn, terms } from '../memory/memory.ts'
 import { dayOf, fromMinutes } from './rhythm.ts'
 import { id, now, sha256, UserError } from '../util.ts'
@@ -345,7 +345,8 @@ export function answerRoutine(app: Pick<App, 'db' | 'tasks' | 'activity'>, input
 
 /**
  * Routines nobody looks at: recurring tasks (not the morning brief) older than two weeks whose last ≥ 3 notices of
- * the last two weeks are all unread and unseen. They are paused, and the digest says so.
+ * the last two weeks are all unread and unseen. They are paused, and the digest says so. Never her reminders nor her
+ * «avísame si…»: she reads those on her lock screen, which leaves no trace here.
  */
 export function pauseUnwatchedRoutines(app: Pick<App, 'db' | 'tasks' | 'activity'>, at = new Date()): DigestItem[] {
   const since = new Date(at.getTime() - UNWATCHED_DAYS * 86_400_000).toISOString()
@@ -353,6 +354,7 @@ export function pauseUnwatchedRoutines(app: Pick<App, 'db' | 'tasks' | 'activity
   const out: DigestItem[] = []
   for (const t of app.tasks.list()) {
     if (!t.enabled || t.schedule.type === 'once' || t.id === brief || !t.conversationId || t.createdAt > since) continue
+    if (t.reminder || (t.schedule.type === 'watch' && isHers(t))) continue
     const notes = app.db.all<{ read: number; seen_at: string | null }>("SELECT read, seen_at FROM notifications WHERE conversation_id = ? AND created_at >= ? AND kind IN ('notice', 'ask')", t.conversationId, since)
     if (notes.length < 3 || notes.some((n) => n.read || n.seen_at)) continue
     app.tasks.update(t.id, { enabled: false })
