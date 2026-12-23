@@ -398,6 +398,7 @@ const local = defineOpenAICompat(
       ...(isQwen4(req.model) && !req.maxTokens ? { max_tokens: 16_384 } : {}),
     }),
     startMs: LOCAL_STARTS_MS,
+    atHome: true,
   },
   localModels,
 )

@@ -13,7 +13,6 @@ import { reacted } from './reactions.ts'
 import { isUp } from './rhythm.ts'
 import { sleepClock } from './sleep.ts'
 import { MISSES, sources, toldBack, toldBlind, type Source } from './sources.ts'
-import { providerById } from '../providers/catalog.ts'
 import { Briefs, localDate } from './today.ts'
 import { log, momentWords, now } from '../util.ts'
 import { language, listed, say } from '../i18n/index.ts'
@@ -338,7 +337,7 @@ function forHer(app: App, s: Pick<Source, 'id' | 'okAt'>): { name: string; who?:
     return server && server.state !== 'needs_sign_in' ? { name: server.name } : undefined
   }
   const agent = kind === 'model' ? app.agents.list().find((a) => a.id === ref) : undefined
-  return agent && { name: agent.role === 'main' ? say('notices.loQueVigilo') : say('notices.loQueVigila', { name: agent.name }), who: providerById(agent.provider)?.label }
+  return agent && { name: agent.role === 'main' ? say('notices.loQueVigilo') : say('notices.loQueVigila', { name: agent.name }), who: app.providers.nameOf(agent) }
 }
 
 /** What a device that comes back catches up on, and the number on its icon. */

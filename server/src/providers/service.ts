@@ -1,5 +1,6 @@
 import { recordTurn, finishReason } from '../services/turn-signals.ts'
 import { ReadingPressure } from './reading-pressure.ts'
+import { localModelName } from '../../../shared/model-name.ts'
 import { settled } from './local-engines.ts'
 import { LocalTurns, standingOf } from './local-turns.ts'
 import { isOnThisComputer } from '../services/side-providers.ts'
@@ -423,6 +424,12 @@ export class ProviderService {
   /** The same without waiting or asking anyone: what its provider last listed, however long ago. */
   known(providerId: string, model: string): ModelInfo | undefined {
     return named(this.modelCache.get(providerId)?.models ?? [], model)
+  }
+
+  /** Who answers her, as she is told: the model itself when it is one of hers, the service otherwise. */
+  nameOf(m: { provider: string; model: string }): string {
+    if (m.provider === 'local') return this.known('local', m.model)?.label ?? localModelName(m.model).name
+    return providerById(m.provider)?.label ?? m.provider
   }
 
   /** The first configured provider, used for new agents and background jobs. */

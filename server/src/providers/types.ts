@@ -264,6 +264,10 @@ export function runsOut(e: unknown): 'out' | 'busy' | undefined {
 
 export const outOfQuota = (e: unknown): boolean => runsOut(e) !== undefined
 
+/** An engine at home that says its model does not fit now in the memory of its computer, in the words of each. */
+export const noRoomFor = (e: unknown): boolean =>
+  /(?:more|enough|insufficient|out of) (?:(?:system|gpu|free|available|unified) )*(?:memory|resources)|(?:unable|failed) to allocate/i.test(String((e as { message?: unknown } | null)?.message ?? ''))
+
 /** A reply that broke after it started and can be asked for again as it was (see StreamFailure). */
 export function streamBroke(e: unknown): boolean {
   const code = (e as { code?: unknown })?.code

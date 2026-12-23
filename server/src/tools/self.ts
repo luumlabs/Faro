@@ -7,6 +7,7 @@ import { SETTINGS, SettingRefused, applySetting, describeSettings, settingEntry,
 import { askSetting } from '../services/setting-asks.ts'
 import { saysYes } from '../services/her-yes.ts'
 import { ownModel } from '../services/means.ts'
+import { ENGINE_NAMES } from '../providers/local-engines.ts'
 import { say } from '../i18n/index.ts'
 import { bool, defineTool, obj, str, type Tool, type ToolContext, type ToolResult } from './types.ts'
 
@@ -112,8 +113,6 @@ async function statusText(ctx: ToolContext): Promise<string> {
   ].join('\n')
 }
 
-const ENGINES = { splash: 'Splash', ollama: 'Ollama', lmstudio: 'LM Studio', llamacpp: 'llama.cpp' }
-
 /** Probe the configured provider, never an address or command from the model.
  * A fresh list verifies reachability, not whether a generation will succeed. */
 async function localModelStatus({ app, agent, signal }: ToolContext): Promise<string> {
@@ -126,7 +125,7 @@ async function localModelStatus({ app, agent, signal }: ToolContext): Promise<st
     signal.throwIfAborted()
     if (app.providers.setup('local') !== version) return 'La configuración local cambió durante la consulta.'
     const known = models.find(m => m.localEngine)?.localEngine
-    const engine = known ? ENGINES[known] : 'El proveedor local'
+    const engine = known ? ENGINE_NAMES[known] : 'El proveedor local'
     const mine = models.find(m => m.id === agent.model || m.aliases?.includes(agent.model))
     const match = agent.provider !== 'local' ? '' : mine
       ? ` El modelo seleccionado figura en la lista${mine.context ? ` y lee hasta ${mine.context} tokens` : ''}.${mine.tools === false ? ' Su programa dice que no sabe usar herramientas.' : ''}`

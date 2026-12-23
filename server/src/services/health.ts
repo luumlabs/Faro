@@ -6,7 +6,8 @@ import type { App } from '../app.ts'
 import type { Db } from '../db.ts'
 import { CONTAINER_HOST, inMacAppSandbox } from '../host-paths.ts'
 import { language, sayIn, type Key, type Lang, type Params } from '../i18n/index.ts'
-import { outOfQuota } from '../providers/types.ts'
+import { noRoomFor, outOfQuota } from '../providers/types.ts'
+import { isOnThisComputer } from './side-providers.ts'
 import { log, now } from '../util.ts'
 
 /*
@@ -263,7 +264,7 @@ function quietly(work: () => void) {
 
 // ── Model providers ──
 
-const providerLabel = (label: string): Said => ({ key: 'health.partProvider', params: { label } })
+const providerLabel = ({ id, label }: { id: string; label: string }): Said => (id === 'local' ? { key: 'service.modeloLocal' } : { key: 'health.partProvider', params: { label } })
 
 function urlOf(value: string | undefined): URL | undefined {
   try {
@@ -281,7 +282,7 @@ export function noteProviderCall(db: Db, p: { id: string; label: string }, error
   quietly(() => {
     const board = health(db)
     const part = `provider:${p.id}`
-    if (error === undefined) return board.ok(part, providerLabel(p.label))
+    if (error === undefined) return board.ok(part, providerLabel(p))
     const status = Number((error as { status?: unknown } | null)?.status)
     const http = Number.isInteger(status) && status >= 400 ? status : undefined
     // A model server on her own computer that never took the connection (providers/http.ts `no_connection`): no internet
@@ -290,9 +291,9 @@ export function noteProviderCall(db: Db, p: { id: string; label: string }, error
     const server = p.id === 'local' && (error as { code?: unknown } | null)?.code === 'no_connection' ? urlOf(baseUrl) : undefined
     if (server) {
       return board.fail(part, {
-        label: providerLabel(p.label),
+        label: providerLabel(p),
         detail: { key: 'health.localUnreachable', params: { where: server.host } },
-        fix: { key: server.hostname === CONTAINER_HOST ? 'health.localUnreachableFixContainer' : 'health.localUnreachableFix' },
+        fix: { key: server.hostname === CONTAINER_HOST ? 'health.localUnreachableFixContainer' : isOnThisComputer(baseUrl) ? 'health.localUnreachableFix' : 'health.localUnreachableFixFar' },
       })
     }
     const params = { label: p.label, status: http }
@@ -305,10 +306,10 @@ export function noteProviderCall(db: Db, p: { id: string; label: string }, error
           : // A plan's limit said in the stream, with no HTTP status of its own (ChatGPT): reached, not unreachable.
             outOfQuota(error)
             ? ['health.providerLimit', 'health.providerQuotaFix']
-            : http
-            ? ['health.providerDown', 'health.providerDownFix']
-            : ['health.providerUnreachable', 'health.providerDownFix']
-    board.fail(part, { label: providerLabel(p.label), detail: { key: detail, params }, fix: { key: fix, params } })
+            : p.id === 'local' && noRoomFor(error)
+            ? ['health.localNoRoom', 'health.localNoRoomFix']
+            : [http ? 'health.providerDown' : 'health.providerUnreachable', p.id === 'local' ? 'health.localDownFix' : 'health.providerDownFix']
+    board.fail(part, { label: providerLabel(p), detail: { key: detail, params }, fix: { key: fix, params } })
   })
 }
 
@@ -511,8 +512,8 @@ function probeProviders(app: App, board: HealthBoard) {
     if (!p || p.auth === 'none') continue
     const part = `provider-setup:${id}`
     const params = { label: p.label, agents: names.join(', ') }
-    if (p.configured) board.ok(part, providerLabel(p.label))
-    else board.degraded(part, { label: providerLabel(p.label), detail: { key: 'health.providerNotConnected', params }, fix: { key: 'health.providerNotConnectedFix', params } })
+    if (p.configured) board.ok(part, providerLabel(p))
+    else board.degraded(part, { label: providerLabel(p), detail: { key: 'health.providerNotConnected', params }, fix: { key: 'health.providerNotConnectedFix', params } })
   }
   for (const id of board.ids()) if (id.startsWith('provider-setup:') && !users.has(id.slice('provider-setup:'.length))) board.forget(id)
 }

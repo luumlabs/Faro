@@ -15,6 +15,7 @@ import { log } from '../util.ts'
 import { bankCarried } from './bank-context.ts'
 import { isBeside } from './companion-there.ts'
 import { savesBattery } from './means.ts'
+import { modelHome, openProgram } from './model-home.ts'
 
 /*
  * What her next message will need read, read before it comes.
@@ -89,6 +90,8 @@ export async function readAhead(app: App, conversationId: string, writing: boole
   const turns = app.providers.turnsOf(agent.provider, cfg, info)
   if (!turns?.hasToRead(conversationId, writing) || underWay.get(app) === conversationId || (!writing && savesBattery(app, agent))) return
   underWay.set(app, conversationId)
+  // Its program may be closed: opened at her first key, it is up by the time she has said what she wants.
+  if (writing) void openProgram(app, modelHome(app, agent, cfg.baseUrl))
   try {
     await read(app, { agent, cfg, info, conversationId, hand: new ChatHand(app, chat, () => ({ provider: agent.provider, info })), reasoning: app.runtime.reasoningFor(agent, info, false) })
   } catch (e: any) {

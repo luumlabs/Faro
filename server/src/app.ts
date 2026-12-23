@@ -50,6 +50,7 @@ import { Backups } from './services/backups.ts'
 import { embedPolicy, isOnDevice, mainProvider, staysOnMac } from './services/side-providers.ts'
 import { sleepClock, type Sleep } from './services/sleep.ts'
 import { followZone } from './services/zone.ts'
+import { wakeModel } from './services/model-home.ts'
 import { endIncognito } from './gate/privacy.ts'
 import { INCOGNITO_IDLE_MS } from './services/erase.ts'
 import { bus } from './bus.ts'
@@ -640,9 +641,7 @@ export class App {
       // A check that follows a source (the internal calendar) runs when that source changes, not on the clock.
       this.unwatchCheckSources ??= watchCheckSources(this)
       initProactive(this)
-      // What her model can do is known before anything runs by itself with it (services/means.ts canLook).
-      const main = this.agents.main()
-      if (main) void this.providers.modelInfo(main.provider, main.model)
+      void wakeModel(this)
       // Her chats get their short titles from now on (a Faro that is only built, as in a test, gives none by itself).
       this.titles.start()
       // Recovery finishes before any heartbeat can run a task from an unsettled queue.

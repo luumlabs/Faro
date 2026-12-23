@@ -38,6 +38,8 @@ export interface Quirks {
   maxTokensField?: 'max_tokens' | 'max_completion_tokens'
   /** How long its first word may take, where that is longer than for a provider in the cloud. */
   startMs?: number
+  /** Served on a computer of hers, where nobody answering means that its program is closed: something she can put right. */
+  atHome?: boolean
 }
 
 function toWireMessages(req: ChatRequest, quirks: Quirks, toolsOn: boolean): any[] {
@@ -155,6 +157,7 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
       body: JSON.stringify(payload),
       signal: req.signal,
       startMs: quirks.startMs,
+      tellsSoon: quirks.atHome && req.interactive,
       beforeSend: req.beforeSend,
       onResponse: providerId ? (r) => noteProviderResponse(providerId, r.headers, { model: req.model, status: r.status, generation }) : undefined,
     },

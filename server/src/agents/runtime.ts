@@ -59,8 +59,9 @@ import { INTERRUPTED_UNKNOWN } from './conversations.ts'
 import { forModel } from '../services/model-images.ts'
 import type { Picture } from '../services/picture-fit.ts'
 import { QueueStore, STALE_PERSON_MS, type QueueOpts, type QueueRow, type StepRow } from './queue-store.ts'
-import { ProviderError, runsOut, streamBroke, withoutToolCalls } from '../providers/types.ts'
+import { ProviderError, noRoomFor, runsOut, streamBroke, withoutToolCalls } from '../providers/types.ts'
 import { answered as providerAnswered, backToHers, owedLine, reliefFor, standIn, undoRelief, withHers } from './relief.ts'
+import { doorOf, modelHome, openProgram, unreachable, type ModelHome } from '../services/model-home.ts'
 import { isOnThisComputer, staysOnMac } from '../services/side-providers.ts'
 import { carriesSecret, withoutSecretArgs } from '../tools/secret-args.ts'
 import { codeLeaves } from '../tools/whole-mac.ts'
@@ -106,7 +107,9 @@ const MODEL_ATTEMPTS = 3
  * waits and asks again, a little longer each time, and goes on from the very step it was at. A person at a desk does
  * not go home because the line dropped for a while. These are the waits, in seconds: about six hours in all, counted
  * in tries and not by the clock, so a Mac that slept through an outage wakes to its next try, not to having given up.
- * A turn that has done nothing yet answers at once that it could not, as before: she is there and can ask again.
+ * A turn that has done nothing yet answers at once that it could not: she is there and can ask again. But not when the
+ * model is one of hers: its program is closed or its computer asleep, she is told so, and what she asked is answered as
+ * soon as it is back (services/model-home.ts).
  */
 export const PATIENCE_WAITS_S: readonly number[] = [20, 40, 90, 180, 300, 600, ...Array<number>(22).fill(900)]
 /** How often one of those waits looks at her clock and at whether she wrote. */
@@ -580,21 +583,22 @@ export function watchNews(lines: string[]): string {
 }
 
 /** What the person reads when the model fails: what happened and what to do, in their language. */
-export function friendlyProviderError(e: any, label: string, model: string): string {
+export function friendlyProviderError(e: any, label: string, model: string, home?: ModelHome): string {
   // Already written for the person: a spending cap (services/budget.ts) or a ChatGPT plan limit.
   if (typeof e?.friendly === 'string' && e.friendly) return e.friendly
   // Configuration failed locally, before asking the provider anything.
   if (e instanceof UserError && e.code === 'provider_key_missing') return e.message
   const status = Number(e?.status ?? 0)
   const m = String(e?.message ?? e ?? '')
+  if (home && noRoomFor(e)) return say('runtime.modelNoRoom', { label })
   if (runsOut(e) === 'out' || /insufficient|credit|balance|saldo|payment required/i.test(m)) return say('runtime.providerNoBalance', { label, model, message: m.slice(0, 200) })
   if (status === 401 || status === 403) return say('runtime.providerBadKey', { label, model, message: m.slice(0, 200) })
   if (status === 429 || /rate.?limit|too many requests/i.test(m)) return say('runtime.providerBusy', { label, model, message: m.slice(0, 200) })
-  if (status === 404 || /model.*(not found|does not exist|no endpoints)/i.test(m)) return say('runtime.providerModelGone', { label, model, message: m.slice(0, 200) })
+  if (status === 404 || /model.*(not found|does not exist|no endpoints)/i.test(m)) return home ? say('runtime.modelNotThere', { label }) : say('runtime.providerModelGone', { label, model, message: m.slice(0, 200) })
   if (e?.code === 'stream_busy') return say('runtime.providerStreamBusy', { label, model, message: m.slice(0, 200) })
   if (e?.code === 'stream_idle') return say('runtime.providerStreamIdle', { label, model, message: m.slice(0, 200) })
   if (streamBroke(e) || /terminated|other side closed|UND_ERR|socket hang up|se cortó/i.test(m)) return say('runtime.providerDisconnected', { label, model, message: m.slice(0, 200) })
-  if (/fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|network/i.test(m)) return say('runtime.providerNoNetwork', { label, model, message: m.slice(0, 200) })
+  if (e?.code === 'no_connection' || /fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|network/i.test(m)) return home ? unreachable(home, label) : say('runtime.providerNoNetwork', { label, model, message: m.slice(0, 200) })
   if (status >= 500) return say('runtime.providerFailed', { label, model, message: m.slice(0, 200) })
   if (/api key|unauthori|invalid.*(key|token)/i.test(m)) return say('runtime.providerBadKey', { label, model, message: m.slice(0, 200) })
   return say('runtime.providerUnknown', { label, model, message: m.slice(0, 200) })
@@ -604,7 +608,7 @@ export function friendlyProviderError(e: any, label: string, model: string): str
 function privateModelFailure(error: any) {
   if (error instanceof UserError) return error
   const status = Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? error.status : undefined
-  const code = streamBroke(error) ? error.code : undefined
+  const code = streamBroke(error) || error?.code === 'no_connection' ? error.code : undefined
   return new ProviderError(status ? `HTTP ${status}` : say('computer.companionModelError'), status, false, code)
 }
 
@@ -1858,7 +1862,7 @@ export class Runtime {
       cfg = await app.providers.config(agent.provider)
     } catch (e: any) {
       // No key: the model is never called, but the person's message stays and is answered with what to do.
-      app.conversations.add(conversationId, { role: 'assistant', content: friendlyProviderError(e, app.providers.list().find((p) => p.id === agent.provider)?.label ?? agent.provider, agent.model), source: 'error', provider: agent.provider, model: agent.model })
+      app.conversations.add(conversationId, { role: 'assistant', content: friendlyProviderError(e, app.providers.nameOf(agent), agent.model), source: 'error', provider: agent.provider, model: agent.model })
       throw e
     }
     const signal = opts.signal ?? new AbortController().signal
@@ -2265,10 +2269,15 @@ export class Runtime {
     // Waits in a row for a model that does not answer (PATIENCE_WAITS_S), and the line she reads meanwhile.
     let patience = 0
     let patienceNote: string | undefined
+    let patienceSaid = ''
+    // A model of hers whose program does not answer: whether Faro opened it, and the look at its door meanwhile.
+    let openedIt = false
+    let door: (() => Promise<boolean>) | undefined
     // That line goes once the model answers or the turn stops asking (it gave up, she stopped it, Faro closes).
     const patienceOver = () => {
       const gone = patienceNote
       patienceNote = undefined
+      patienceSaid = ''
       if (gone) safely(() => app.conversations.updateMessage(gone, { hidden: true }))
     }
     // The step whose opening notes are already written: one that begins again (her words cut its reply short, or the
@@ -2427,7 +2436,7 @@ export class Runtime {
               ownCfg = await app.providers.config(own.provider)
             } catch (e: any) {
               // Her model cannot be read now: the turn ends saying so, never on the stand-in.
-              app.conversations.add(conversationId, { role: 'assistant', content: friendlyProviderError(e, app.providers.list().find((p) => p.id === own.provider)?.label ?? own.provider, own.model), source: 'error', provider: own.provider, model: own.model })
+              app.conversations.add(conversationId, { role: 'assistant', content: friendlyProviderError(e, app.providers.nameOf(own), own.model), source: 'error', provider: own.provider, model: own.model })
               throw e
             }
             await thinkWith(own, ownCfg)
@@ -2532,7 +2541,7 @@ export class Runtime {
         // This request was already tried once without the pictures its provider refused.
         let picturesOut = false
         let staleFrames = 0
-        let label = app.providers.list().find((p) => p.id === agent.provider)?.label ?? agent.provider
+        let label = app.providers.nameOf(agent)
         // A reply that breaks mid-stream (a dropped connection, a hung or cut stream) is asked for again: nothing of it
         // ran, since tool calls only run once a reply is complete. Failures before the stream are retried by the
         // adapter itself (providers/http.ts).
@@ -2597,7 +2606,16 @@ export class Runtime {
                 signal: generationSignal,
                 idleMs: app.db.setting<number>('model.idleMs', 0) || undefined,
                 onRetry: (e) => {
-                  if (!generationSignal.aborted) bus.publish({ type: 'message.delta', conversationId, messageId, agentId: agent.id, kind: 'retry', delta: retryNote(label, e), attempt: e.attempt + 1 })
+                  if (generationSignal.aborted) return
+                  const tell = (delta: string) => bus.publish({ type: 'message.delta', conversationId, messageId, agentId: agent.id, kind: 'retry', delta, attempt: e.attempt + 1 })
+                  tell(retryNote(label, e))
+                  // No answer at all from a model of hers, and something she asked for waits: its program may be closed.
+                  const home = e.status || opts.patient ? undefined : modelHome(app, agent, cfg.baseUrl)
+                  if (home && !openedIt) void openProgram(app, home).then((done) => {
+                    if (!done || generationSignal.aborted) return
+                    openedIt = true
+                    tell(say('runtime.modelOpening', { program: home.program }))
+                  })
                 },
               },
               cfg,
@@ -2610,6 +2628,8 @@ export class Runtime {
                 const ev = next.value
                 // Providers can yield buffered events after abort; none of those belong to a completed answer.
                 generationSignal.throwIfAborted()
+                // It is answering: the line that said it was not has nothing left to say.
+                if (patienceNote && ev.type !== 'retry') patienceOver()
                 if (ev.type === 'text') {
                   partial += ev.delta
                   if (ev.delta.trim()) milestones.advance()
@@ -2720,7 +2740,7 @@ export class Runtime {
                   step--
                   continue steps
                 }
-                label = app.providers.list().find((p) => p.id === agent.provider)?.label ?? agent.provider
+                label = app.providers.nameOf(agent)
                 // What the new model reads: the same history, built for it (her images as it can see them, within
                 // what its provider takes in one request), and cut as before when the chat goes on cut.
                 history = await readHistory(answerNow)
@@ -2739,21 +2759,54 @@ export class Runtime {
             }
             // Work already under way waits for a failure that may pass, and asks again from this very step
             // (PATIENCE_WAITS_S). Not a background pass: the next one looks again.
-            const underWay = !opts.pass && (step > 0 || stepsBefore > 0 || input.source === 'continue')
+            // One of hers comes back when its program is opened, so there everything she asked for waits (but for what
+            // she says beside her window, which is answered at once); not when it has no room for the model.
+            const home = failed.provider === agent.provider ? modelHome(app, agent, cfg.baseUrl) : undefined
+            const underWay = !opts.pass && (step > 0 || stepsBefore > 0 || input.source === 'continue' || (!!home && !panel?.here && !noRoomFor(failed.e)))
             if (underWay && mayPass(failed.e) && patience < PATIENCE_WAITS_S.length) {
               const waitMs = PATIENCE_WAITS_S[patience]! * 1000
               patience++
               log.warn(`${failed.label} did not answer in ${conversationId} (${(failed.e as any)?.code ?? (failed.e as any)?.status ?? 'network'}): work under way waits ${waitMs / 1000} s and asks again (${patience}/${PATIENCE_WAITS_S.length})`)
               // One line while it lasts, whatever the tries: a screen that opens the chat meanwhile reads why it is quiet.
               // Hers to read, as the line about a stand-in is (source `relief`): never part of what the model reads.
-              if (!patienceNote) patienceNote = app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.modelWaits', { label: failed.label, hora: localHour() }), source: 'relief', meta: { modelWaits: true } }).id
+              const shut = home && (failed.e as any)?.code === 'no_connection' ? home : undefined
+              if (shut && !opts.patient) openedIt ||= await openProgram(app, shut)
+              const why = !shut ? 'waits' : !openedIt ? 'shut' : patience < 3 ? 'opened' : 'silent'
+              if (why !== patienceSaid) {
+                patienceOver()
+                patienceSaid = why
+                const content = !shut ? say('runtime.modelWaits', { label: failed.label, hora: localHour() })
+                  : why === 'shut' ? unreachable(shut, failed.label, true)
+                  : say(why === 'opened' ? 'runtime.modelOpened' : 'runtime.modelNotServing', { label: failed.label, program: shut.program, where: shut.where })
+                patienceNote = app.conversations.add(conversationId, { role: 'assistant', content, source: 'relief', meta: { modelWaits: true } }).id
+              }
               messageId = id('msg')
-              bus.publish({ type: 'message.delta', conversationId, messageId, agentId: agent.id, kind: 'retry', attempt: patience, delta: say('runtime.modelWaitsNext', { label: failed.label, hora: localHour(Date.now() + waitMs) }) })
+              bus.publish({ type: 'message.delta', conversationId, messageId, agentId: agent.id, kind: 'retry', attempt: patience, delta: shut ? say('runtime.modelWaitsHome', { label: failed.label }) : say('runtime.modelWaitsNext', { label: failed.label, hora: localHour(Date.now() + waitMs) }) })
               // By her clock, as a pause is (tools/core.ts wait): a Mac that slept through it wakes to its next try.
-              // Her words end it: they are read at once, at this very step, and the model is asked again with them.
+              // It ends with her words, read at once, at this very step; with another model she picks; and when the
+              // program of hers takes connections again.
               const until = Date.now() + waitMs
-              while (Date.now() < until && !generationSignal.aborted && !newerInputWaits()) await sleep(Math.min(PATIENCE_TICK_MS, until - Date.now()), generationSignal).catch(() => undefined)
-              if (!signal.aborted && newerInputWaits()) {
+              if (shut) door ??= doorOf(shut.url)
+              let back = false
+              let other: { agent: Agent; cfg: ProviderConfig } | undefined
+              while (Date.now() < until && !generationSignal.aborted && !newerInputWaits() && !back && !other) {
+                await sleep(Math.min(PATIENCE_TICK_MS, until - Date.now()), generationSignal).catch(() => undefined)
+                const now = privately || ctx.incognito ? withHers(app, agent) : app.agents.get(agent.id)
+                if ((now.provider !== agent.provider || now.model !== agent.model) && !ranOut.has(now.provider)) {
+                  const itsCfg = await app.providers.config(now.provider).catch(() => void ranOut.add(now.provider))
+                  if (itsCfg) other = { agent: now, cfg: itsCfg }
+                } else if (shut) back = await door!()
+              }
+              if (!signal.aborted && other) {
+                patienceOver()
+                patience = 0
+                await thinkWith(other.agent, other.cfg)
+              } else if (!signal.aborted && back) {
+                // What it can do and how much it reads, which nobody could say while it was away.
+                await untilAborted(app.providers.models(agent.provider, true), signal).catch(() => undefined)
+                await thinkWith(agent, cfg)
+              }
+              if (!signal.aborted && (other || back || newerInputWaits())) {
                 step--
                 continue steps
               }
@@ -2765,7 +2818,7 @@ export class Runtime {
             app.conversations.add(conversationId, {
               id: messageId,
               role: 'assistant',
-              content: friendlyProviderError(failure, failed.label, failed.model),
+              content: friendlyProviderError(failure, failed.label, failed.model, home),
               source: 'error',
               provider: failed.provider,
               model: failed.model,

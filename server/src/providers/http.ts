@@ -245,11 +245,12 @@ export async function readTextBounded(res: Response, maxBytes: number, signal?: 
 /**
  * POST with retries on transient failures. Retries happen only before any response body is consumed, so a
  * stream is never duplicated. `onRetry` lets callers surface the wait in the UI. `startMs`: how long is waited for the
- * headers, in all, where they take longer than usual.
+ * headers, in all, where they take longer than usual. `tellsSoon`: somebody waits who can do something about an address
+ * where nobody answers, so that is tried once more and no longer.
  */
 export async function postWithRetry(
   url: string,
-  init: { headers: Record<string, string>; body: string; signal?: AbortSignal; startMs?: number; beforeSend?: () => void; onResponse?: (res: Response) => void },
+  init: { headers: Record<string, string>; body: string; signal?: AbortSignal; startMs?: number; tellsSoon?: boolean; beforeSend?: () => void; onResponse?: (res: Response) => void },
   onRetry?: (e: Extract<StreamEvent, { type: 'retry' }>) => void,
   attempts = 4,
 ): Promise<Response> {
@@ -287,7 +288,7 @@ export async function postWithRetry(
       lastError = refused
       if (!refused.retryable) break
     }
-    const over = attempt === attempts - 1 || Date.now() - began >= (init.startMs ?? Infinity)
+    const over = attempt === attempts - 1 || Date.now() - began >= (init.startMs ?? Infinity) || (!!init.tellsSoon && attempt > 0 && !reached && !res)
     const waitMs = over ? undefined : retryWait(attempt, res, body)
     if (waitMs === undefined) break
     onRetry?.({ type: 'retry', attempt: attempt + 1, attempts, waitMs, status: res?.status, reason: lastError instanceof Error ? lastError.message : String(lastError) })

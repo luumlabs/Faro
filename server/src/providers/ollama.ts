@@ -54,6 +54,7 @@ export async function* ollamaChat(req: ChatRequest, cfg: ProviderConfig, startMs
     }),
     signal: req.signal,
     startMs,
+    tellsSoon: req.interactive,
     beforeSend: req.beforeSend,
   }, req.onRetry)
   if (!res.body) throw new ProviderError('Respuesta vacía del proveedor')

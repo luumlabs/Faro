@@ -26,6 +26,9 @@ import type { ModelInfo, ProviderConfig } from './types.ts'
 /** What is known of a model from its own engine. */
 export type EngineCard = Partial<Pick<ModelInfo, 'localEngine' | 'context' | 'vision' | 'tools' | 'reasoning' | 'reasoningLevels' | 'reasoningDefault' | 'thinks'>>
 
+/** What each is called, as she reads it. */
+export const ENGINE_NAMES = { splash: 'Splash', ollama: 'Ollama', lmstudio: 'LM Studio', llamacpp: 'llama.cpp' } as const satisfies Record<NonNullable<ModelInfo['localEngine']>, string>
+
 const ASK_MS = 2_000
 /** A big model takes this long to come from a slow disk. */
 const LOAD_MS = 5 * 60_000

@@ -2,6 +2,7 @@ import type { App } from '../app.ts'
 import type { Agent } from './agents.ts'
 import { health } from '../services/health.ts'
 import { say } from '../i18n/index.ts'
+import { providerById } from '../providers/catalog.ts'
 
 export { outOfQuota, runsOut } from '../providers/types.ts'
 
@@ -122,10 +123,10 @@ export function standIn(app: App, out: Choice, to: Choice, why: Relief['why']): 
 export function owedLine(app: App): string | undefined {
   const relief = kept(app)
   if (!relief || relief.told) return undefined
-  const label = (provider: string) => app.providers.list().find((p) => p.id === provider)?.label ?? provider
+  const label = (provider: string) => providerById(provider)?.label ?? provider
   app.db.setSetting(RELIEF, { ...relief, told: true } satisfies Relief)
   app.db.setSetting(TOLD, { ...(app.db.setting<Record<string, string>>(TOLD, {}) ?? {}), [relief.from.provider]: new Date().toISOString() })
-  return say(relief.why === 'busy' ? 'runtime.relevoSaturado' : 'runtime.relevo', { label: label(relief.from.provider), next: label(relief.to.provider), model: relief.to.model })
+  return say(relief.why === 'busy' ? 'runtime.relevoSaturado' : 'runtime.relevo', { label: label(relief.from.provider), next: label(relief.to.provider), model: app.providers.known(relief.to.provider, relief.to.model)?.label ?? relief.to.model })
 }
 
 /** A provider answered: if she had been told it was out, the next time it runs out she is told again. */
