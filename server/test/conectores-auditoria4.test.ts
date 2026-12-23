@@ -126,11 +126,12 @@ test('C059: cancelling an actual boxed installer stops its child writer too', as
   assert.equal(readFileSync(heartbeat,'utf8'),after)
 })
 
-test('C040: legacy private arguments and URL migrate without changing launch; removal refreshes old copies', async t=>{
+test('C040: legacy private arguments and URL migrate without changing launch; removal takes it out of the older copies too', async t=>{
   const f=fixture(t),id='mcp_legacy'
   f.db.insert('mcp_servers',{id,name:'Legacy',transport:'stdio',command:'npx',args:JSON.stringify(['-y','@stripe/fixture@1.0.0','--token','FAKE-ARG-SECRET']),env_keys:'[]',url:'https://fixture.invalid/FAKE-PATH?token=FAKE-QUERY',enabled:0,created_at:new Date().toISOString()})
   f.map.set(`mcp:${id}`,JSON.stringify({env:{TOKEN:'FAKE-ENV'},headers:{'X-Key':'FAKE-HEADER'}}))
   let changed=0;f.hub.afterPrivateChange=()=>{changed++}
+  const removed:string[]=[];f.hub.afterDelete=gone=>{removed.push(gone)}
   await f.hub.connectAll()
   const row=f.db.get('SELECT url,args FROM mcp_servers WHERE id = ?',id)!
   assert.doesNotMatch(JSON.stringify(row)+JSON.stringify(f.hub.servers()),/FAKE-/)
@@ -142,7 +143,7 @@ test('C040: legacy private arguments and URL migrate without changing launch; re
   assert.equal(changed,1)
   await f.hub.remove(id)
   assert.equal(f.db.get('SELECT key FROM settings WHERE key = ?', `mcp.money.${id}`), undefined)
-  assert.equal(changed,2);assert.equal(f.map.has(`mcp:${id}`),false)
+  assert.deepEqual(removed,[id]);assert.equal(f.map.has(`mcp:${id}`),false)
 })
 
 test('C109: Clima credits the data and reports HTTP or incomplete responses clearly',async t=>{
