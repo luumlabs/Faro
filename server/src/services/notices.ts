@@ -66,8 +66,9 @@ export function watchNotices(app: App): () => void {
   return bus.subscribe((e: FaroEvent) => {
     try {
       if (e.type === 'activity') {
-        const { kind, detail } = e.item as { kind: string; detail: { paused?: boolean } }
-        if (kind === 'pause' && !detail.paused) goesOn()
+        // (Without an item, only the screens have something to look at again.)
+        const item = e.item as { kind: string; detail: { paused?: boolean } } | undefined
+        if (item?.kind === 'pause' && !item.detail.paused) goesOn()
       } else if (e.type === 'message.created') {
         const m = e.message as { role?: string; source?: string; conversationId?: string; createdAt?: string } | undefined
         if (m?.role !== 'user' || (m.source !== 'mac' && m.source !== 'iphone') || !m.conversationId || isCompanion(m.conversationId)) return
