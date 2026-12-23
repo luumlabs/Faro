@@ -106,7 +106,6 @@ async function run() {
     if (name === 'mediaOffer') return { vision: false, selected: 1, choices: [{ id: 1, label: 'Desk' }, { id: 2, label: 'Studio' }], provider: 'test', model: 'Text' }
     if (name === 'video') {
       starts++
-      assert.equal(data.remote, false)
       assert.equal(data.display, 2)
       wc.send('faro:companionMedia', { key: data.key, video: 'ready' })
     }

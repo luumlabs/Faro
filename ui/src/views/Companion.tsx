@@ -84,7 +84,7 @@ export function Companion() {
     return () => clearTimeout(timeout)
   }, [awaiting, pending, ready, running, latest])
   const blocked = changed || forgetting || !ready || paused || review || status === 'stopping' || status === 'stopFailed'
-  const voice = useScreenMedia({ id, guide: mode === 'guide', busy, onPhrase: text => send(text, true), onError: setError,
+  const voice = useScreenMedia({ id, busy, onPhrase: text => send(text, true), onError: setError,
     onInput: () => reply.cancel(),
     interrupt: () => {
       generation.current++
@@ -95,9 +95,8 @@ export function Companion() {
     },
   })
   const voiceActive = voice.listening || voice.transcribing
-  const localReply = voiceActive && !(voice.cloud && mode === 'guide')
   const reply = useScreenReply({
-    id, enabled: localReply && !blocked && status === 'idle',
+    id, enabled: voiceActive && !blocked && status === 'idle',
     busy: busy || view.writing || !!voice.partial,
     messages, failed: !!view.failed || !!error, holdInput: voice.holdInput,
     onFailure: () => setError(t('quick.readFailed')),
@@ -369,7 +368,7 @@ export function Companion() {
     : busy ? view.line?.text || t('quick.screenWorking')
     : voice.transcribing ? t('quick.screenWriting')
     : voice.segmented ? t('quick.screenListening')
-    : voice.listening ? t(voice.cloud ? 'quick.cloudMic' : 'quick.liveMic')
+    : voice.listening ? t('quick.liveMic')
     : view.failed || problem || (view.answers.length || voice.active ? '' : t('quick.screenIntro')))
   const showStop = busy || voice.active || voice.picture === 'starting' || voiceActive || review || status === 'stopFailed' || status === 'stopping'
   const answer = !changed && status === 'idle' && !pending ? view.answers.at(-1) : ''
@@ -404,7 +403,7 @@ export function Companion() {
   const expandLabel = [line || shortStatus, t('quick.expand')].join(' · ')
   const micLabel = t(reply.speaking ? 'quick.interruptReply' : voiceActive ? 'quick.mute' : 'quick.screenMic')
   const speakerLabel = t(reply.audible ? 'quick.muteReply' : 'quick.enableReply')
-  const speaker = localReply && <button className="os-icon os-talkback" type="button" aria-label={speakerLabel}
+  const speaker = voiceActive && <button className="os-icon os-talkback" type="button" aria-label={speakerLabel}
     title={speakerLabel} aria-pressed={reply.audible} onClick={reply.toggle}><ChatIcon name="listen" size={17} /></button>
   const micButton = <button type="button" className="os-icon os-mic" disabled={blocked || voice.connecting} aria-label={micLabel} title={micLabel}
     aria-pressed={voiceActive} aria-keyshortcuts="Meta+D" onClick={mic}>
@@ -502,9 +501,7 @@ export function Companion() {
           </div>
           <span>{t(voice.offer.vision ? 'quick.shareVision' : 'quick.shareOCR')}</span>
           <span>{t('quick.displayNote')}</span>
-          {voice.offer.gemini && <span>{t('quick.cloudNote')}</span>}
-          <div><button onClick={() => voice.confirm(false)}>{t('quick.startVideo')}</button>
-            {voice.offer.gemini && <button onClick={() => voice.confirm(true)}>{t('quick.startCloud')}</button>}
+          <div><button onClick={voice.confirm}>{t('quick.startVideo')}</button>
             <button onClick={voice.stop}>{t('quick.cancelVideo')}</button></div>
         </div>}
         {!beacon && caption && <div className="os-caption" dir="auto" title={caption}>{caption.slice(-128)}</div>}
@@ -542,7 +539,7 @@ export function Companion() {
         </form>
         {!compact && !incompatible && (line || mark || review || voice.picture === 'live') && <footer>
           {voice.picture === 'live' && <button className="os-indicator" onClick={voice.stop} title={t('quick.stopSharing') + ' · ' + voice.display}>
-            <span>{t(voice.cloud ? 'quick.cloud' : voice.offer?.vision ? 'quick.inVideo' : 'quick.inOCR')} · {voice.display}</span> ×
+            <span>{t(voice.offer?.vision ? 'quick.inVideo' : 'quick.inOCR')} · {voice.display}</span> ×
           </button>}
           <span role="status">{line}</span>
           {mark && <button onClick={clear}>{t('quick.clear')}</button>}

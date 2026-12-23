@@ -247,8 +247,7 @@ export class CompanionWindow {
       case 'video':
       case 'voice': {
         if (!this.media || !q.isVisible()) throw new Error('media_not_ready')
-        return name === 'video' ? this.media.video(data?.key, data?.remote === true, data?.display)
-          : this.media.voice(data?.key, data?.language, data?.guide === true)
+        return name === 'video' ? this.media.video(data?.key, data?.display) : this.media.voice(data?.key, data?.language)
       }
       case 'pcm': return this.media?.audio(data?.key, data?.samples)
       case 'interrupt': {

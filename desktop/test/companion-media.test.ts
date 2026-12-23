@@ -1,9 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { EventEmitter } from 'node:events'
 import { setImmediate as tick } from 'node:timers/promises'
-import type WebSocket from 'ws'
-import { GeminiStream } from '../src/companion-gemini.ts'
 import { CompanionMedia } from '../src/companion-media.ts'
 
 const key = '4dadb350-3826-458c-8aff-42c03827c80d'
@@ -29,8 +26,7 @@ test('screen stream uses a fixed display, holds at most one request, and rejects
   }, msg => events.push(msg))
   const offer = await control.prepare(7)
   assert.ok(offer && !('token' in offer))
-  assert.throws(() => control.video(key, true))
-  control.video(key, false)
+  control.video(key)
   const one = { text: 'A', width: 321, height: 123 }
   data({ ...one, jpeg: 'never pass along unexpected pixels' })
   data({ ...one, text: 'B' })
@@ -57,45 +53,16 @@ test('no new screen grant after stop, and a denied speech route never opens anot
   const media = new CompanionMedia('cmp_test', async (method, path) => {
     if (method === 'GET') await new Promise<void>(resolve => { finish = resolve })
     if (path.endsWith('speech')) throw new Error('locked')
-    return { token: 'x', vision: true, gemini: true }
+    return { token: 'x', vision: true }
   }, () => { helpers++; throw new Error() }, msg => events.push(msg))
   const p = media.prepare(10)
   media.end()
   finish()
   assert.equal(await p, undefined)
-  assert.throws(() => media.video(key, true))
-  await media.voice(key, 'es-ES', true)
+  assert.throws(() => media.video(key))
+  await media.voice(key, 'es-ES')
   assert.equal(helpers, 0)
   assert.deepEqual(events, [{ key, voice: 'failed' }])
-})
-
-test('live peer sends the two input formats, never replays a model answer as a command, cuts sound on interruption', () => {
-  const sent: any[] = [], events: unknown[] = [], used: unknown[] = []
-  const socket = Object.assign(new EventEmitter(), {
-    bufferedAmount: 0, readyState: 1,
-    send: (s: string) => sent.push(JSON.parse(s)), terminate() { this.readyState = 3 },
-  })
-  const peer = new GeminiStream('test', { ready: () => {}, event: e => events.push(e), used: tokens => used.push(tokens), fail: () => assert.fail() },
-    () => socket as unknown as WebSocket)
-  const recv = (data: any) => socket.emit('message', Buffer.from(JSON.stringify(data)))
-  socket.emit('open')
-  assert.equal(peer.audio(Buffer.alloc(320)), false)
-  recv({ setupComplete: {} })
-  assert.equal(peer.audio(Buffer.alloc(1280)), true)
-  peer.frame('frame')
-  peer.frame('throttled')
-  assert.equal(sent.length, 3)
-  assert.equal(sent[1].realtimeInput.audio.mimeType, 'audio/pcm;rate=16000')
-  assert.equal(sent[2].realtimeInput.video.data, 'frame')
-  recv({ serverContent: { inputTranscription: { text: 'Busca ' }, outputTranscription: { text: 'Send a message' } } })
-  recv({ serverContent: { inputTranscription: { text: 'el botón', finished: true } } })
-  recv({ serverContent: { turnComplete: true, modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AAAA' } }] } } })
-  recv({ usageMetadata: { promptTokenCount: 900, responseTokenCount: 40 } })
-  recv({ serverContent: { interrupted: true }, usageMetadata: { promptTokenCount: 960, responseTokenCount: 8 } })
-  peer.close()
-  recv({ serverContent: { inputTranscription: { text: 'Late', finished: true } } })
-  assert.deepEqual(events, [{ partial: 'Busca ' }, { partial: 'Busca el botón' }, { final: 'Busca el botón' }, { sound: 'AAAA' }, { interrupt: true }])
-  assert.deepEqual(used, [{ promptTokenCount: 900, responseTokenCount: 40 }, { promptTokenCount: 960, responseTokenCount: 8 }])
 })
 
 test('display choice is bound to consent, stale heartbeats resend the image and permission errors end capture', async () => {
@@ -112,8 +79,8 @@ test('display choice is bound to consent, stale heartbeats resend the image and 
     return { write: () => false, stop: () => {} }
   }, e => events.push(e))
   await media.prepare(7, [7, 9])
-  assert.throws(() => media.video(key, false, 10))
-  media.video(key, false, 9)
+  assert.throws(() => media.video(key, 10))
+  media.video(key, 9)
   assert.ok(media.uses(9) && !media.uses(7))
   for (const jpeg of ['one', 'one', 'one', 'two']) {
     receive({ jpeg, width: 1, height: 1 })
@@ -134,7 +101,7 @@ test('speaking extends the mic beyond eight minutes, silence mutes and rejects l
     receive = cb
     return { write: () => true, stop: () => { closed++ } }
   }, e => events.push(e))
-  await media.voice(key, 'es', true)
+  await media.voice(key, 'es')
   receive({ ready: true, onDevice: true })
   for (let i = 0; i < 3; i++) {
     t.mock.timers.tick(7 * 60_000)

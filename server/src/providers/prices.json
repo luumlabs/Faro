@@ -79,14 +79,13 @@
     },
     "google": {
       "checked": "2026-11-10",
-      "source": "https://ai.google.dev/gemini-api/docs/pricing — sin la rebaja del 50 % de lanzamiento de 3.6 y 3.8 Flash, que termina el 31 dic de 2026. gemini-live-1 (la voz en directo), a su tarifa de audio, comprobada el 2026-12-22. El nivel gratuito no cuesta, pero en él Google puede usar lo que se envía para mejorar sus productos",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing — sin la rebaja del 50 % de lanzamiento de 3.6 y 3.8 Flash, que termina el 31 dic de 2026. El nivel gratuito no cuesta, pero en él Google puede usar lo que se envía para mejorar sus productos",
       "models": {
         "gemini-4-carbon": { "input": 4, "cachedInput": 0.2, "output": 20 },
         "gemini-4-argon": { "input": 4, "cachedInput": 0.2, "output": 20 },
         "gemini-3.8-flash": { "input": 1.5, "cachedInput": 0.15, "output": 7.5 },
         "gemini-3.6-flash": { "input": 1.5, "cachedInput": 0.15, "output": 7.5 },
-        "gemini-3.5-flash-lite": { "input": 0.3, "cachedInput": 0.03, "output": 2.5 },
-        "gemini-live-1": { "input": 3, "cachedInput": 0.15, "output": 12 }
+        "gemini-3.5-flash-lite": { "input": 0.3, "cachedInput": 0.03, "output": 2.5 }
       }
     },
     "xai": {

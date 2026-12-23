@@ -478,12 +478,11 @@ test('only a private desktop stream can supply a fresh monitor image; mac_ui out
   const events = await f.connect()
   const media = await f.media()
   const { token } = media
-  assert.deepEqual(media, { provider: f.agent.provider, model: 'fake', vision: true, gemini: false, token })
+  assert.deepEqual(media, { provider: f.agent.provider, model: 'fake', vision: true, token })
   assert.ok(token)
   await f.http(f.mediaPath + '/media', undefined, f.phone, 'GET', 403)
   await f.http(f.mediaPath + '/frame', { token, ...picture }, f.phone, 'POST', 403)
   await f.http('companion/sessions/' + f.main + '/media', undefined, ADMIN, 'GET', 409)
-  await f.http(f.mediaPath + '/live', { token }, ADMIN, 'POST', 409)
   assert.deepEqual(await f.upload({ token, ...picture }), { ok: false, waiting: true })
   f.power()
   await f.upload({ ...picture }, 409)
@@ -736,92 +735,6 @@ test('the latest reading is chosen after provider admission, and duplicate heart
   check()
   await f.http(f.path + '/stop', {})
   assert.throws(check)
-})
-
-test('only Electron main can mint a Gemini grant, without exposing the provider key or forwarding client setup', async t => {
-  const f = await streamFixture(t)
-  f.power()
-  // The fixture captured its loopback transport before installing the mock. Every broker fetch is simulated.
-  const fakeKey = 'fixture-only-demo-credential'
-  const issued = 'auth_tokens/demo-fixture-only'
-  const sent: { url: string; options: RequestInit }[] = []
-  let keyReads = 0
-  let oauth = false
-  let failure: 'none' | 'secret' | 'http' | 'format' | 'late' = 'none'
-  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
-    sent.push({ url, options })
-    if (failure === 'http') return new Response(fakeKey, { status: 403 })
-    if (failure === 'format') return Response.json({ name: 'https://fake.invalid/' + fakeKey })
-    if (failure === 'late') f.app.runtime.stop(googleId)
-    return Response.json({ name: issued, secret: fakeKey })
-  })
-  t.mock.method(f.app.providers, 'modelInfo', async () => ({ id: 'demo', vision: true }))
-  t.mock.method(f.app.providers.google, 'session', () => ({ signedIn: oauth }))
-  t.mock.method(f.app.providers, 'config', async (id: string) => {
-    assert.equal(id, 'google')
-    keyReads++
-    if (failure === 'secret') throw new Error(fakeKey)
-    return { apiKey: fakeKey, baseUrl: 'https://example.invalid', extra: oauth ? { accessToken: 'mock-oauth' } : {} }
-  })
-  f.app.db.run("INSERT OR REPLACE INTO providers (id,enabled,has_key,extra,updated_at) VALUES ('google',1,1,'{}','test')")
-  f.app.db.run("UPDATE agents SET provider = 'google', model = 'demo' WHERE id = ?", f.agent.id)
-  // The previous panel belonged to the fake provider, even before its first turn.
-  const closed = await f.http(f.mediaPath + '/media', undefined, ADMIN, 'GET', 409)
-  assert.equal(closed.code, 'companion_destination_changed')
-  const { id: googleId } = await f.http('companion/sessions', {})
-  const path = 'companion/sessions/' + googleId
-  const live = path + '/live'
-  await f.http('companion/sessions', {}, ADMIN, 'POST', 403, '')
-  await f.http(path + '/media', undefined, ADMIN, 'GET', 403, '')
-  await f.http(path + '/media', undefined, ADMIN, 'GET', 403, 'invalid-proof')
-  assert.equal(keyReads, 0)
-  oauth = true
-  const denied = await f.http(path + '/media')
-  assert.equal(denied.gemini, false)
-  await f.http(live, { token: denied.token }, ADMIN, 'POST', 409)
-  assert.equal(keyReads, 0)
-  oauth = false
-  const { token, gemini } = await f.http(path + '/media')
-  assert.equal(gemini, true)
-  const prior = keyReads
-  await f.http(live, { token }, f.phone, 'POST', 403)
-  await f.http(live, { token }, ADMIN, 'POST', 403, '')
-  await f.http(live, { token }, ADMIN, 'POST', 403, 'guessed')
-  await f.http(live, { token: 'wrong' }, ADMIN, 'POST', 409)
-  assert.equal(keyReads, prior)
-  assert.equal(sent.length, 0)
-  assert.deepEqual(await f.http(live, { token, model: 'injected', uses: 50, endpoint: 'https://attacker.invalid' }), { grant: issued })
-  assert.equal(sent.length, 1)
-  const request = sent[0]!
-  assert.equal(request.url, 'https://generativelanguage.googleapis.com/v1beta/auth_tokens')
-  assert.equal(request.options.method, 'POST')
-  assert.equal(request.options.redirect, 'error')
-  assert.equal(new Headers(request.options.headers).get('x-goog-api-key'), fakeKey)
-  const payload = JSON.parse(String(request.options.body))
-  assert.equal(payload.uses, 1)
-  assert.deepEqual(payload.bidiGenerateContentSetup.generationConfig.responseModalities, ['AUDIO'])
-  assert.equal(payload.bidiGenerateContentSetup.model, 'models/gemini-live-1')
-  assert.ok(!payload.bidiGenerateContentSetup.tools)
-  assert.ok(Date.parse(payload.newSessionExpireTime) < Date.parse(payload.expireTime))
-  assert.doesNotMatch(String(request.options.body), /attacker|injected|fixture-only-demo-credential/)
-  for (failure of ['secret', 'http', 'format', 'late'] as const) {
-    const error = await f.http(live, { token }, ADMIN, 'POST', 409)
-    assert.ok(!JSON.stringify(error).includes(fakeKey))
-    assert.ok(!JSON.stringify(error).includes(issued))
-  }
-  const stopped = keyReads
-  await f.http(live, { token }, ADMIN, 'POST', 409)
-  assert.equal(keyReads, stopped)
-  // What it used is counted also when the panel tells it on its way out, its display already closed.
-  await f.http(live + '/used', { promptTokenCount: 900 }, f.phone, 'POST', 403)
-  await f.http(live + '/used', { promptTokenCount: 900 }, ADMIN, 'POST', 403, '')
-  await f.http(live + '/used', { promptTokenCount: 900, cachedContentTokenCount: 100, responseTokenCount: 40, thoughtsTokenCount: 5, totalTokenCount: 945, responseTokensDetails: [{ modality: 'AUDIO', tokenCount: 40 }] })
-  await f.http(live + '/used', { promptTokenCount: '900', responseTokenCount: -3 })
-  assert.deepEqual(f.app.db.all('SELECT provider, agent_id, purpose, input, cached, output FROM model_spend WHERE model = ?', 'gemini-live-1').map(row => ({ ...row })),
-    [{ provider: 'google', agent_id: f.agent.id, purpose: 'voice', input: 900, cached: 100, output: 45 }])
-  assert.equal(sent.length, 4)
-  assert.equal(sent.at(-1)!.options.signal?.aborted, true)
-  assert.ok(!JSON.stringify(f.app.db.all('SELECT * FROM messages')).includes(issued))
 })
 
 test('model checks are main-only, accept Accessibility without video and never fan out on unknown metadata', async t => {

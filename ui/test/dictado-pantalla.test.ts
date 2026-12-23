@@ -40,7 +40,7 @@ test('the floating microphone fences corrections, sends finals once in order, an
   })
   function Panel() {
     media = useMedia({
-      id: 'cmp_fake', guide: true, busy: true,
+      id: 'cmp_fake', busy: true,
       onPhrase: async text => {
         sent.push(text)
         if (sent.length === 1) await new Promise<void>(resolve => { accept = resolve })
@@ -135,7 +135,7 @@ test('a recognizer fallback keeps the same microphone and the first syllables, i
   })
   function Panel() {
     media = useMedia({
-      id: 'cmp_fake', guide: true, busy: false, onPhrase: async text => { sent.push(text) },
+      id: 'cmp_fake', busy: false, onPhrase: async text => { sent.push(text) },
       onInput() {}, interrupt() {}, onError: message => errors.push(message),
     })
     return null

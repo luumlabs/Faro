@@ -15,7 +15,6 @@ interface Offer {
   model: string
   selected: number
   choices: { id: number; label: string }[]
-  gemini: boolean
   vision: boolean
 }
 type StreamEvent = {
@@ -25,12 +24,9 @@ type StreamEvent = {
   partial?: string
   final?: string
   lost?: boolean
-  sound?: string
-  interrupt?: boolean
 }
 interface Options {
   id: string
-  guide: boolean
   busy: boolean
   onPhrase: (text: string) => Promise<void>
   onError: (text: string) => void
@@ -43,31 +39,9 @@ interface Input {
   onFallback?: () => void
   segmented?: (samples: Uint8Array) => void
   recorder?: Recorder
-  speaker?: AudioContext
-  offset: number
   correcting?: Promise<unknown>
   dispatch?: Promise<void>
   pending: number
-}
-
-/** One sink per direct audio connection. Never let old replies play after a correction. */
-function play(input: Input, data: string) {
-  const output = input.speaker
-  if (!output || output.state === 'closed' || input.offset > output.currentTime + 5) return
-  const decoded = atob(data)
-  if (!decoded || decoded.length % 2) return
-  const audio = output.createBuffer(1, decoded.length / 2, 24000)
-  const samples = audio.getChannelData(0)
-  for (let i = 0; i < samples.length; ++i) {
-    const value = decoded.charCodeAt(i * 2) + decoded.charCodeAt(i * 2 + 1) * 256
-    samples[i] = (value >= 32768 ? value - 65536 : value) / 32768
-  }
-  const source = output.createBufferSource()
-  source.buffer = audio
-  source.connect(output.destination)
-  input.offset = Math.max(output.currentTime + 0.018, input.offset)
-  source.start(input.offset)
-  input.offset += audio.duration
 }
 
 export function useScreenMedia(options: Options) {
@@ -77,7 +51,6 @@ export function useScreenMedia(options: Options) {
   const video = useRef('')
   const [offer, setOffer] = useState<Offer>()
   const [picture, setPicture] = useState<'off' | 'loading' | 'offered' | 'starting' | 'live'>('off')
-  const [cloud, setCloud] = useState(false)
   const [state, setState] = useState<'off' | 'starting' | 'listening'>('off')
   const [partial, setPartial] = useState('')
   const [level, setLevel] = useState(0)
@@ -90,7 +63,6 @@ export function useScreenMedia(options: Options) {
     current.current = null
     if (mic) mic.onReady = mic.onFallback = undefined
     if (!mic?.segmented) mic?.recorder?.cancel()
-    void mic?.speaker?.close().catch(() => {})
     if (mic) void command('mute').catch(() => {})
     stopFallback()
     setState('off')
@@ -103,7 +75,6 @@ export function useScreenMedia(options: Options) {
     if (video.current) void command('mediaEnd').catch(() => {})
     video.current = ''
     setOffer(undefined)
-    setCloud(false)
     setPicture('off')
   }, [mute])
 
@@ -130,12 +101,11 @@ export function useScreenMedia(options: Options) {
     if (picture === 'offered' && offer?.choices.some(d => d.id === selected)) setOffer({ ...offer, selected })
   }
 
-  function confirm(remote: boolean) {
+  function confirm() {
     if (picture !== 'offered' || !offer || !video.current) return
     const key = video.current
-    setCloud(remote)
     setPicture('starting')
-    void command('video', { key, remote, display: offer.selected }).catch(() => {
+    void command('video', { key, display: offer.selected }).catch(() => {
       if (video.current === key) report(t('quick.streamFailed'))
     })
   }
@@ -145,9 +115,8 @@ export function useScreenMedia(options: Options) {
     if (current.current || listening) return mute()
     if (picture !== 'off' && picture !== 'live') return
     const key = crypto.randomUUID()
-    const input: Input = { key, offset: 0, pending: 0 }
+    const input: Input = { key, pending: 0 }
     current.current = input
-    if (cloud && options.guide) input.speaker = new AudioContext()
     // Begin local capture with the keypress. A cold recognizer can take a second to open.
     // Never deliver a partial backlog if the input overruns, or retain it across mute.
     const here = () => current.current === input
@@ -164,29 +133,8 @@ export function useScreenMedia(options: Options) {
         else flush()
       }, fail)
     }
-    const begin = () => {
-      const recorder = input.recorder = new Recorder(options.id, rate => new VoiceWav(rate, samples => {
-        if (!here()) return
-        if (input.segmented) return input.segmented(samples)
-        if (queue.length >= (ready ? 100 : 400)) return fail()
-        queue.push(samples)
-        flush()
-      }), true)
-      let next = 0
-      void recorder.start((rms, seconds) => {
-        if (input.segmented || seconds < next || !here()) return
-        next = seconds + 0.06
-        setLevel(Math.min(1, Math.round(rms * 800) / 100))
-      }, mute, fail).then(() => {
-        capturing = true
-        if (here() && ready) setState('listening')
-      }).catch(err => {
-        if (!here()) return
-        report(t(err?.name === 'NotFoundError' ? 'quick.noInput' : err?.name === 'NotAllowedError' ? 'chat.sinMicrofono' : 'quick.microFailed'))
-      })
-    }
     input.onFallback = () => {
-      if (!here() || cloud || ready || !input.recorder) return fail()
+      if (!here() || ready || !input.recorder) return fail()
       input.onReady = input.onFallback = undefined
       setState('off')
       setLevel(0)
@@ -206,13 +154,30 @@ export function useScreenMedia(options: Options) {
       input.onReady = input.onFallback = undefined
       ready = true
       if (capturing) setState('listening')
-      if (cloud) begin()
-      else flush()
+      flush()
     }
     setState('starting')
-    if (!cloud) begin()
+    const recorder = input.recorder = new Recorder(options.id, rate => new VoiceWav(rate, samples => {
+      if (!here()) return
+      if (input.segmented) return input.segmented(samples)
+      if (queue.length >= (ready ? 100 : 400)) return fail()
+      queue.push(samples)
+      flush()
+    }), true)
+    let next = 0
+    void recorder.start((rms, seconds) => {
+      if (input.segmented || seconds < next || !here()) return
+      next = seconds + 0.06
+      setLevel(Math.min(1, Math.round(rms * 800) / 100))
+    }, mute, fail).then(() => {
+      capturing = true
+      if (here() && ready) setState('listening')
+    }).catch(err => {
+      if (!here()) return
+      report(t(err?.name === 'NotFoundError' ? 'quick.noInput' : err?.name === 'NotAllowedError' ? 'chat.sinMicrofono' : 'quick.microFailed'))
+    })
     const language = locale.includes('-') ? locale : locale.startsWith('es') ? 'es-ES' : 'en-US'
-    void command('voice', { key, language, guide: options.guide }).catch(() => {
+    void command('voice', { key, language }).catch(() => {
       if (current.current === input) report(t('quick.microFailed'))
     })
   }
@@ -244,13 +209,7 @@ export function useScreenMedia(options: Options) {
         latest.current.onError(t('quick.idleMic'))
       } else if (msg.voice === 'failed') fail()
       else if (msg.voice === 'ready') mic.onReady?.()
-      else if (msg.interrupt && mic.speaker) {
-        void mic.speaker.close().catch(() => {})
-        mic.speaker = new AudioContext()
-        mic.offset = 0
-      } else if (msg.sound) {
-        try { play(mic, msg.sound) } catch { fail() }
-      } else if (msg.lost) {
+      else if (msg.lost) {
         // Part of it could not be read. The microphone goes on: she only has to say it again.
         mic.correcting = undefined
         setPartial('')
@@ -299,7 +258,7 @@ export function useScreenMedia(options: Options) {
     else current.current?.recorder?.holdInput(hold)
   }, [fallback.holdInput])
 
-  return { holdInput, offer, picture, share, selectDisplay, display: offer?.choices.find(d => d.id === offer.selected)?.label, confirm, stop, mute, toggle, listening, cloud, partial,
+  return { holdInput, offer, picture, share, selectDisplay, display: offer?.choices.find(d => d.id === offer.selected)?.label, confirm, stop, mute, toggle, listening, partial,
     level: state === 'off' ? fallback.level : level, transcribing: fallback.transcribing,
     micStarting: state === 'starting', segmented: fallback.listening, active: picture === 'live',
     connecting: picture !== 'off' && picture !== 'live' }

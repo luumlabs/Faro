@@ -1,7 +1,6 @@
 import { clearScreenHistory, openScreenHistory, screenHistory } from '../services/companion-history.ts'
 import { assertScreenHistoryAccess, acceptCompanionFrame, companionDestination, companionMedia, COMPANION_FRAME_BODY, stopCompanionMedia } from '../services/companion-media.ts'
 import { companionChoice, companionModels } from '../services/companion-models.ts'
-import { companionLive, companionLiveUsed } from '../services/companion-live.ts'
 import { previewDictation } from '../services/preview-dictation.ts'
 import { chatSpeech, companionSpeech, COMPANION_SPEECH_BODY } from '../services/companion-speech.ts'
 import { companionOptions, isCompanion, visibleRuns } from '../agents/companion.ts'
@@ -652,17 +651,6 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
       return clearScreenHistory(app, params.id)
     }, { desktopOnly: true })
   }
-
-  on('POST', '/api/companion/sessions/:id/live', async ({ params, body, req, res }) => {
-    const controller = new AbortController()
-    const cancel = () => controller.abort()
-    res?.once('close', cancel)
-    try {
-      if (req.aborted || res?.destroyed) cancel()
-      return await companionLive(app, params.id!, body.token, controller.signal)
-    } finally { res?.off('close', cancel) }
-  }, { desktopOnly: true })
-  on('POST', '/api/companion/sessions/:id/live/used', ({ body }) => companionLiveUsed(app, body), { desktopOnly: true })
 
   const liveDictation: Handler = async ({ params, body, req, res }) => {
     const controller = new AbortController()

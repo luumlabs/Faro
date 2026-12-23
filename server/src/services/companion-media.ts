@@ -22,7 +22,6 @@ interface Media {
   provider: string
   model: string
   vision: boolean
-  gemini: boolean
 }
 interface Sample {
   at: number
@@ -31,7 +30,6 @@ interface Sample {
 }
 interface Stream {
   media: Media
-  controller: AbortController
   sample?: Sample
 }
 const sessions = new WeakMap<App, Map<string, Stream>>()
@@ -68,7 +66,6 @@ function stopDisplay(app: App, id?: string) {
     if (id !== undefined && id !== key) continue
     clearSample(stream)
     active.delete(key)
-    stream.controller.abort()
   }
   if (!active.size) sessions.delete(app)
 }
@@ -160,17 +157,12 @@ export async function companionMedia(app: App, id: string): Promise<Media> {
     const oldest = active.keys().next().value!
     stopDisplay(app, oldest)
   }
-  const media: Media = { provider, model, token: randomUUID(), vision: false, gemini: false }
-  active.set(id, { media, controller: new AbortController() })
+  const media: Media = { provider, model, token: randomUUID(), vision: false }
+  active.set(id, { media })
   try {
     const info = await app.providers.modelInfo(provider, model)
     if (info?.tools === false) throw changed()
     media.vision = info?.vision === true
-    checked(app, id, media.token)
-    if (provider === 'google' && !app.providers.google.session().signedIn) {
-      const config = await app.providers.config(provider).catch(() => undefined)
-      media.gemini = !!config?.apiKey && !config.extra.accessToken
-    }
     // Stop, deletion, provider changes or another stream may have overtaken the catalog lookup.
     checked(app, id, media.token)
     return { ...media }
@@ -197,13 +189,6 @@ function checked(app: App, id: string, token: unknown) {
     if (error instanceof UserError) throw error
     throw unavailable()
   }
-}
-
-/** The live broker must use the exact destination for which the desktop obtained consent. */
-export function assertCompanionMedia(app: App, id: string, token: unknown) {
-  const { stream, ready } = checked(app, id, token)
-  if (!ready) throw unavailable()
-  return { ...stream.media, signal: stream.controller.signal }
 }
 
 const side = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 4096
@@ -289,8 +274,7 @@ export function latestCompanionFrame(app: App, id: string, model: { provider: st
   if (!stream || !sample || stream.media.provider !== model.provider || stream.media.model !== model.model || stream.media.vision !== vision) return
   const beforeSend = () => {
     try {
-      assertCompanionMedia(app, id, stream.media.token)
-      if (stream.sample === sample && performance.now() - sample.at < FRAME_MS) return
+      if (checked(app, id, stream.media.token).ready && stream.sample === sample && performance.now() - sample.at < FRAME_MS) return
     } catch {}
     throw new ExpiredCompanionFrame()
   }
