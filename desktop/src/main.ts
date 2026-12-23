@@ -907,7 +907,7 @@ function ownerAuth(reason: string): Promise<void> {
     const timer = setTimeout(() => child.kill('SIGTERM'), 200_000)
     child.on('error', () => {
       clearTimeout(timer)
-      reject(new Error('No se pudo confirmar que eres tú'))
+      reject(new Error(tx('launchGuard.noSePudoConfirmarQueEresTu')))
     })
     child.on('close', (code) => {
       clearTimeout(timer)
@@ -1153,7 +1153,7 @@ function registerIpc() {
       shellState.agents = s.agents
         .filter((a: any) => a && typeof a.id === 'string')
         .slice(0, 50)
-        .map((a: any) => ({ id: a.id.slice(0, 100), name: String(a.name ?? '').slice(0, 80) || 'Agente' }))
+        .map((a: any) => ({ id: a.id.slice(0, 100), name: String(a.name ?? '').slice(0, 80) || 'Faro' }))
     if (typeof s.inChat === 'boolean') shellState.inChat = s.inChat
     sayItWorks()
     if (Number.isSafeInteger(s.attention) && s.attention >= 0 && s.attention !== attention) refreshAttentionSoon()

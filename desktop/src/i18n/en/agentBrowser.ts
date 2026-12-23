@@ -4,6 +4,8 @@ export default {
   collaborationOrigin: 'This site is outside the authorized collaboration.',
   collaborationControl: 'This control is outside the sign-in authorized for this collaboration.',
   externalOnly: 'Open this source in your system browser.',
+  addressInside: 'Faro: this address is on this Mac or on the local network.',
+  addressUnknown: 'Faro: that name does not exist.',
   collaborationLease: 'The temporary collaboration permission is invalid.',
   collaborationClick: 'This collaboration permits a single sign-in click.',
   collaborationKey: 'This key is outside the authorized sign-in.',

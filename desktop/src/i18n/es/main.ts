@@ -111,4 +111,6 @@ export default {
   secretosApartadosTitulo: 'Faro no pudo abrir tus secretos',
   secretosApartadosCuerpo: 'Tus claves y el Cofre se apartaron porque no se pudieron descifrar. Si vuelve la llave del llavero, Faro los recupera solo al abrirse; si no, tendrás que volver a ponerlos.',
   secretosTemporalmente: 'No pude leer los secretos de Faro temporalmente ({code})',
+  secretosSinLlavero: 'No pude abrir los secretos de Faro: el llavero de la Mac no está disponible',
+  secretosSinComprobar: 'No pude guardarlo: al releer el almacén de secretos no salió lo mismo. Lo que ya había sigue igual.',
 }

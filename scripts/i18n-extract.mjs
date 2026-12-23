@@ -426,8 +426,12 @@ function process1(file, en, out) {
       }
       if (n.type === 'CallExpression') {
         const cal = n.callee.type === 'MemberExpression' ? `${S(n.callee.object).split('.').pop()}.${n.callee.property.name ?? ''}` : n.callee.name ?? ''
-        // an ignored call's arguments are data (a selector, a key, a separator); what it is called on is not
-        if (IGNORE_CALLS.test(cal)) return void (n.callee.type === 'MemberExpression' && walk(n.callee.object, n))
+        // an ignored call's arguments are data (a selector, a key, a separator); what it is called on is not, nor a function given to it
+        if (IGNORE_CALLS.test(cal)) {
+          if (n.callee.type === 'MemberExpression') walk(n.callee.object, n)
+          for (const a of n.arguments) if (/^(Arrow)?FunctionExpression$/.test(a.type)) walk(a, n)
+          return
+        }
       }
       if (n.type === 'NewExpression' && /^(RegExp|URL|URLSearchParams|Intl\.\w+|Date|Map|Set|WebSocket|Worker|Blob|File|Request|Headers|Response|Event|CustomEvent|KeyboardEvent|MouseEvent|ResizeObserver|MutationObserver|IntersectionObserver)$/.test(S(n.callee))) return
       if (n.type === 'BinaryExpression' && /^([!=]==?|in|instanceof)$/.test(n.operator)) return

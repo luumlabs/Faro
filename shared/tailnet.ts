@@ -188,7 +188,7 @@ export class Tailnet {
     if (!stdin?.writable) return Promise.reject(new Error(this.text('tailscaleNoEstaEnMarcha')))
     if (this.pendingLogout) return Promise.reject(new Error(this.text('yaSeEstaCerrandoLaSesion')))
     return new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => done(new Error('Tailscale no respondió')), 20_000)
+      const timer = setTimeout(() => done(new Error(this.text('tailscaleNoRespondio'))), 20_000)
       const done = (e?: Error) => {
         clearTimeout(timer)
         this.pendingLogout = undefined

@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHmac, randomBytes } from 'node:crypto'
+import type { Socket } from 'node:net'
 import { app, systemPreferences } from 'electron'
 import type WebSocket from 'ws'
 import { dialLocal } from './bridge-socket'
@@ -366,23 +367,28 @@ export class ServerProcess {
     return this.stoppingPromise
   }
 
-  /** A connection to the server that proved it is the one Faro started; nothing has been sent on it yet. */
-  private async proven() {
-    // Nothing (least of all a token) goes to the port while Faro's own server is not the one on it.
+  /**
+   * A connection to the server that proved it is the one Faro started, for `use` alone. Nothing (least of all a token)
+   * goes to the port while Faro's own server is not the one on it, and whatever breaks on the way is said in one way:
+   * it is coming back.
+   */
+  private async reach<T>(use: (socket: Socket) => T | Promise<T>): Promise<T> {
     if (!this.up) throw new Error(t('server.elServidorDeFaroSeEsta'))
-    return provenSocket(this.port, this.tokens.admin)
+    try {
+      return await use(await provenSocket(this.port, this.tokens.admin))
+    } catch (cause) {
+      throw new Error(t('server.elServidorDeFaroSeEsta'), { cause })
+    }
   }
 
   /** A WebSocket to the server (keep-awake, the agents' browser) over a connection that proved itself first. */
   async dial(path: string): Promise<WebSocket> {
-    const socket = await this.proven()
-    return dialLocal(this.port, path, socket)
+    return this.reach((socket) => dialLocal(this.port, path, socket))
   }
 
   /** Server call as the desktop, optionally carrying the strong token (after Touch ID or the login password). What the server refuses is thrown as a ServerRefusal. */
   async call(method: string, path: string, body?: unknown, strong = false) {
-    const socket = await this.proven()
-    const res = await requestOn(socket, {
+    const res = await this.reach((socket) => requestOn(socket, {
       port: this.port,
       method,
       path,
@@ -396,7 +402,7 @@ export class ServerProcess {
         ...(strong ? { 'x-faro-strong': this.tokens.strong } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
-    })
+    }))
     return readAnswer(res.status, res.text)
   }
 }

@@ -28,7 +28,7 @@ class Child extends EventEmitter {
   end(code = 1) { this.exitCode = code; this.emit('exit', code) }
 }
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, proof: Record<string, unknown> = {}) {
   const root = mkdtempSync(join(tmpdir(), 'faro-lifecycle-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   let now = 1, seq = 0
@@ -49,6 +49,7 @@ function fixture(t: TestContext) {
       if (name === './launch-guard') return { serverEnv: () => ({}), serverArgs: () => [] }
       if (name === './safe-write') return safeWrite
       if (name === './server-files') return serverFiles
+      if (name === './server-proof') return proof
       if (name === './server-stop') return { stopRecordedServer: async () => { throw new Error('Unexpected stale process in this fixture') }, stopServerChild: async (child: Child) => { if (child.exitCode === null) await once(child, 'exit') } }
       if (name.includes('i18n')) return { t: (key: string, values?: Record<string, unknown>) => key + (values ? JSON.stringify(values) : '') }
       if (name.startsWith('./')) return {}
@@ -256,4 +257,14 @@ test('C050/C140: main flushes the database phase before construction and sends a
   server.emit('error', { code: 'EADDRINUSE' }); await turn()
   assert.deepEqual(phases, ['database', 'services', 'EADDRINUSE']); assert.deepEqual(exits, [1])
   assert.deepEqual(said, ['app.puertoOcupado 49999'], 'the busy port is said once, in her language')
+})
+
+test('whatever breaks on the way to the server is said in words, with the reason kept for the log', async (t) => {
+  const breaks: { at: 'proof' | 'request' }[] = [{ at: 'proof' }, { at: 'request' }]
+  for (const { at } of breaks) {
+    const reason = new Error('connect ECONNREFUSED 127.0.0.1:47820')
+    const f = fixture(t, { provenSocket: async () => { if (at === 'proof') throw reason; return {} }, requestOn: async () => { throw reason } })
+    await f.ready()
+    await assert.rejects(f.server.call('GET', '/api/state'), (e: Error) => e.message === 'server.elServidorDeFaroSeEsta' && e.cause === reason, at)
+  }
 })

@@ -4,6 +4,8 @@ export default {
   collaborationOrigin: 'Fuera del sitio autorizado para esta colaboración.',
   collaborationControl: 'Este control no corresponde al acceso autorizado para esta colaboración.',
   externalOnly: 'Abre esta fuente en el navegador del sistema.',
+  addressInside: 'Faro: esta dirección está en esta Mac o en la red local.',
+  addressUnknown: 'Faro: ese nombre no existe.',
   collaborationLease: 'El permiso temporal de colaboración no es válido.',
   collaborationClick: 'Esta colaboración permite un clic simple en el acceso.',
   collaborationKey: 'Esta tecla queda fuera del acceso autorizado.',

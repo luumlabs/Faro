@@ -261,7 +261,7 @@ export class Auth {
       this.db.run("UPDATE devices SET last_seen_at = ?, tailnet_node = ?, tailnet_user = ?, paired_via = COALESCE(paired_via, 'tailnet') WHERE id = ?", seen, via.peer.node, via.peer.user || null, r.id)
       // The first node is just remembered; a different one later means the app was reinstalled (or the token
       // travelled): the person hears about it, and the phone keeps working.
-      if (r.tailnet_node) this.onNotice?.(r.id, `${r.name} se conectó desde otro equipo`, say('http.vSiNoFuisteTuRevocaloEn', { v: `Ahora llega desde ${via.peer.node}.` }))
+      if (r.tailnet_node) this.onNotice?.(r.id, say('auth.desdeOtroEquipo', { name: r.name }), say('http.vSiNoFuisteTuRevocaloEn', { v: say('auth.ahoraDesde', { node: via.peer.node }) }))
       bus.publish({ type: 'devices.updated' })
     } else if (!r.paired_via) this.db.run('UPDATE devices SET last_seen_at = ?, paired_via = ? WHERE id = ?', seen, via.kind === 'tailnet' ? 'tailnet' : 'local', r.id)
     else this.db.run('UPDATE devices SET last_seen_at = ? WHERE id = ?', seen, r.id)
@@ -388,7 +388,7 @@ export class Auth {
     const row = typeof input.secret === 'string' && input.secret ? this.db.get('SELECT * FROM pairings WHERE secret_hash = ?', sha256(input.secret)) : undefined
     const invalid = () => fail(say(host === 'server' ? 'auth.codigoInvalidoCreaOtroEnTuBase' : 'auth.codigoInvalidoGeneraUnoEnLaMac'), 401)
     if (!row || row.used || row.expires_at <= now()) throw invalid()
-    if (row.mode === 'tailscale' && caller.via.kind !== 'tailnet') throw fail('Este código solo sirve desde tu iPhone o iPad, por tu red privada.', 403)
+    if (row.mode === 'tailscale' && caller.via.kind !== 'tailnet') throw fail(say('auth.codigoPorRedPrivada'), 403)
     const peer = caller.via.kind === 'tailnet' ? caller.via.peer : undefined
     const deviceToken = token(32)
     const deviceId = id('dev')

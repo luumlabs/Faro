@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { LEGACY_KEEP_MS, LegacyKeychain, parseDump, SecretVault, SecretsUnavailable, type Cipher, type LegacyRead, type LegacySource } from '../src/secret-vault.ts'
+import { setLanguage } from '../src/i18n/index.ts'
 
 /*
  * Faro's secret store (src/secret-vault.ts): one file encrypted with Faro's own key, and the one-time move of the old
@@ -248,6 +249,12 @@ describe('SecretVault', () => {
     c.available = async () => available
     const v = new SecretVault({ file, cipher: c, legacy: old, now: clock().now })
     await assert.rejects(v.get('vault:a'), SecretsUnavailable)
+    setLanguage('en')
+    try {
+      await assert.rejects(v.get('vault:a'), /Keychain isn’t available/, 'in the language of the app')
+    } finally {
+      setLanguage('es')
+    }
     assert.deepEqual(readFileSync(file), before)
     assert.deepEqual(old.calls, [], 'the old items are not touched before the store can be written')
     available = true

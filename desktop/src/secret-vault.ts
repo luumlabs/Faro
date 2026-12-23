@@ -235,7 +235,7 @@ export class SecretVault {
 
   private async load() {
     const { cipher } = this.o
-    if (!(await cipher.available().catch(() => false))) throw new SecretsUnavailable('No pude abrir los secretos de Faro: el llavero de la Mac no está disponible')
+    if (!(await cipher.available().catch(() => false))) throw new SecretsUnavailable(t('main.secretosSinLlavero'))
     this.items = new Map()
     this.meta = {}
     this.deletedHashes = new Set()
@@ -276,7 +276,7 @@ export class SecretVault {
       if (e instanceof SecretsUnavailable) throw e
       // If the Keychain became locked/unavailable mid-decrypt, leave secrets.enc untouched and retry later.
       if (!(await cipher.available().catch(() => false))) {
-        throw new SecretsUnavailable('No pude abrir los secretos de Faro: el llavero de la Mac no está disponible')
+        throw new SecretsUnavailable(t('main.secretosSinLlavero'))
       }
       // Another key or a damaged file: kept aside, never written over, and Faro starts with an empty store.
       const aside = `${file}.unreadable-${Date.now()}`
@@ -461,7 +461,7 @@ export class SecretVault {
     const back = await cipher.decrypt(readFileSync(tmp)).catch(() => ({ text: '' }))
     if (back.text !== plain) {
       rmSync(tmp, { force: true })
-      throw new Error('El almacén de secretos no se pudo comprobar después de escribirlo')
+      throw new Error(t('main.secretosSinComprobar'))
     }
     renameSync(tmp, file)
     try {

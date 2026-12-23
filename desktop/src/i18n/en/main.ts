@@ -111,4 +111,6 @@ export default {
   secretosApartadosTitulo: 'Faro couldn’t open your secrets',
   secretosApartadosCuerpo: 'Your keys and the Vault were set aside because they couldn’t be decrypted. If the Keychain key comes back, Faro recovers them by itself when it opens; if not, you will need to enter them again.',
   secretosTemporalmente: 'I could not read Faro’s secrets temporarily ({code})',
+  secretosSinLlavero: 'I couldn’t open Faro’s secrets: the Mac’s Keychain isn’t available',
+  secretosSinComprobar: 'I couldn’t save it: the secret store didn’t read back the same. What was already there is untouched.',
 }

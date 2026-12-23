@@ -241,7 +241,7 @@ test('health: the server proves it holds the keys, so faro-tsnet and the Mac app
 })
 
 test('pairing notices describe both connection routes in the language selected on the Mac', async () => {
-  const { app, pair, cleanup } = await setup()
+  const { app, call, pair, cleanup } = await setup()
   const { language, setLanguage } = await import('../src/i18n/index.ts')
   const previous = language().choice
   try {
@@ -253,6 +253,12 @@ test('pairing notices describe both connection routes in the language selected o
       const source = mode === 'direct' ? 'Paired from this Mac.' : 'Paired from faro-iphone.tail1234.ts.net over your private network.'
       assert.equal(notice?.body, source + ' If it wasn’t you, revoke it in Settings › Mobile devices.')
     }
+    // A code of the private network tried from here, and a device that later comes in from another node.
+    assert.match((await pair('tailscale', {}, { name: 'Audit' })).json.error, /^This code only works/)
+    const { token } = (await pair('tailscale', viaTsnet('faro-old.tail1234.ts.net'), { name: 'Audit moved' })).json
+    for (const node of ['faro-old', 'faro-new']) assert.equal((await call('GET', '/api/state', { token, headers: viaTsnet(node + '.tail1234.ts.net') })).status, 200)
+    const moved = app.notifications.list(5).find(n => n.title === 'Audit moved connected from another machine')
+    assert.match(moved?.body ?? '', /^It now comes in from faro-new\.tail1234\.ts\.net\. If it wasn’t you/)
   } finally { setLanguage(previous); cleanup() }
 })
 
